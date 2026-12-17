@@ -1,12 +1,14 @@
 # Regenerating the instruction record kits
 
 The kits x86_64-linux/ and aarch64-linux/ are generated, self-contained
-source. They were generated from Kraken at f676c1f2 plus 15
-new test files not yet in any public Kraken tree (Kraken/AArch64/Test/asm:
+source, from a clean Kraken tree (gen_kit refuses test or harness changes
+against its HEAD) plus the kit-local gate tests in kraken_x64/ and kraken_a64/:
+15 tests of the gate's form that are not in the Kraken tree (AArch64:
 test_ldar_stlr, test_cas_xw, test_cas_hb, test_swp, test_ld{add,clr,eor,set,
-smax,smin,umax,umin}, test_ldxr_stxr, test_barriers; Kraken/X64/Test/asm:
-test_tzcnt_zero). kit.json "generated_from" records the commit, the md5 of the
-tests and of the harness, and the uncommitted files.
+smax,smin,umax,umin}, test_ldxr_stxr, test_barriers; x86-64: test_tzcnt_zero).
+They are generated as if they were in Kraken/<ISA>/Test/asm. kit.json
+"generated_from" records the commit and tree, the md5 of the tests and of the
+harness, and the kit-local tests with their md5.
 
 Generate (python 3.12 or later, because the gate harness needs it):
 

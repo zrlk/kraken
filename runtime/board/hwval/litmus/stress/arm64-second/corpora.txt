@@ -15,4 +15,5 @@ weakcore_aarch64-pair
 weakcore_aarch64-wide
 weakcore_gen
 probe_dsbst
+probe_lse_sb
 probe_wb

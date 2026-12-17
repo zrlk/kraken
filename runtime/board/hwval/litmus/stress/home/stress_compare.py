@@ -309,10 +309,8 @@ def compare_second(paths, first, states, out, tmp):
 
 
 def load_states(paths):
-    st = {"tests": {}}
-    for sp in paths:
-        st["tests"].update(json.loads(pathlib.Path(sp).read_text())["tests"])
-    return st
+    """The states files merged; rule-H records checked as ../../home/compare.py checks them."""
+    return compare.load_states_files(paths)
 
 
 def main_states():
@@ -431,8 +429,11 @@ def selftest_extra_pairs():
     """A per-pair run of the AArch64 extra kit's rule-H tests and of the probes (states from
     ../../home/): on 3 ordered pairs of an LSE2 machine, a tear injected on one pair of a
     strict-until-tested test, a SIGBUS on one pair of another, and a Kraken-forbidden state
-    on one pair of a probe. While Kraken H is pending all three are findings; the other
-    strict-until-tested tests tore on no pair."""
+    on one pair of a probe. Two phases, as ../../home/compare.py --selftest: with Kraken H
+    pending (the states files without their recorded kraken_h) all three are findings; with
+    the recorded Kraken H (fault on both rows) the SIGBUS on the strict-until-tested row is
+    information and the other two stay findings. The other strict-until-tested tests tore on
+    no pair."""
     states = load_states(main_states() + [STATES])
     rh = sorted(t for t, r in states["tests"].items() if t.startswith("ruleh-a64/") and r.get("states"))
     probes = sorted(t for t, r in states["tests"].items() if t.startswith("probe/") and r.get("states"))
@@ -441,6 +442,20 @@ def selftest_extra_pairs():
     if not (tear in rh and sig in rh and probe in probes):
         print("SELFTEST pairs (rule-H, probes) FAIL: tests missing from the states files")
         return False
+    # Kraken H pending: the states without the recorded kraken_h
+    pending = dict(states, tests={t: (dict(r, ruleh={k: v for k, v in r["ruleh"].items() if k != "kraken_h"})
+                                      if r.get("ruleh") else r) for t, r in states["tests"].items()})
+    ok = selftest_extra_pairs_phase(pending, rh, probes, tear, sig, probe, recorded=False)
+    rec = [t for t in rh if isinstance(states["tests"][t]["ruleh"].get("kraken_h"), dict)]
+    if rec:
+        if len(rec) != len(rh):
+            print(f"SELFTEST pairs (rule-H, probes) FAIL: Kraken H recorded for {len(rec)} of {len(rh)} rule-H tests")
+            return False
+        ok = selftest_extra_pairs_phase(states, rh, probes, tear, sig, probe, recorded=True) and ok
+    return ok
+
+
+def selftest_extra_pairs_phase(states, rh, probes, tear, sig, probe, recorded):
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp) / "extra"
         (d / "logs").mkdir(parents=True)
@@ -464,21 +479,32 @@ def selftest_extra_pairs():
         n = compare_pairs([d], states, buf)
     text = buf.getvalue()
     print(text)
+    sig_finding = [f"FINDING {sig}: SIGBUS=1; observed 1 times on 1 pairs",
+                   f"FINDING {sig}: fault (strict until tested) under H; 3 pairs"]
     want = [f"FINDING {probe}: 1:X0=1; 1:X4=0; observed 9 times on 1 pairs; no cat states; pairs: 0,2 (0xd80>0xd82) x9",
             f"FINDING {tear}: 1:X2=4660; observed 9 times on 1 pairs",
-            f"FINDING {sig}: SIGBUS=1; observed 1 times on 1 pairs",
             f"FINDING {tear}: fault (strict until tested) under H; 3 pairs",
             "torn on 1, SIGBUS on 0, completed untorn on 2; torn on 1,0 (0xd81>0xd80)",
-            f"FINDING {sig}: fault (strict until tested) under H; 3 pairs",
             "torn on 0, SIGBUS on 1, completed untorn on 2; no tear on any pair\n",
             "ruleh-a64/H-a64-CASAL8o4+2W.litmus: fault (strict until tested) under H; 3 pairs",
             "completed untorn on 3; no tear on any pair; Kraken stricter, evidence for loosening"]
-    good = n == 3 and all(w in text for w in want)
+    absent = []
+    if recorded:   # a SIGBUS on a strict-until-tested row where Kraken H faults: information
+        want.append(f"  {sig}: fault (strict until tested) under H; 3 pairs")
+        absent = sig_finding
+    else:
+        want += sig_finding
+    good = n == (2 if recorded else 3) and all(w in text for w in want) and not any(a in text for a in absent)
     for w in want:
         if w not in text:
             print(f"  missing: {w}")
+    for a in absent:
+        if a in text:
+            print(f"  unexpected: {a}")
+    what = ("Kraken H recorded: 2 findings, the SIGBUS information" if recorded
+            else "Kraken H pending: 3 findings")
     print(f"SELFTEST pairs (rule-H, probes) {'PASS' if good else 'FAIL'}: on 3 pairs, 1 tear and 1 SIGBUS injected "
-          "in strict-until-tested rule-H tests and 1 Kraken-forbidden state in a probe: 3 findings (Kraken H pending); "
+          f"in strict-until-tested rule-H tests and 1 Kraken-forbidden state in a probe: {what}; "
           "the untorn strict-until-tested tests reported as evidence for loosening")
     return good
 

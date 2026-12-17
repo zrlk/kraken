@@ -4,6 +4,7 @@ tests litmus7 7.58 cannot parse (lock cmpxchg, cmpxchg16b, movdqa/%xmm).
 
 Usage:
   gen_extra.py [--litmus7 PATH] [--kraken KRAKENLITMUS_X64] [--kraken-a64 KRAKENLITMUS_AARCH64]
+              [--kraken-h KRAKENLITMUS_X64 --kraken-h-a64 KRAKENLITMUS_AARCH64 --kraken-h-rev REV]
 
 For each test, writes a C file in which every thread's code is the test's
 instructions verbatim, in one asm block (`harness.h` is the runtime: pinned
@@ -24,6 +25,24 @@ cntvct_el0 deadline); --kraken-a64 recomputes their Kraken states. It also runs
 four positive controls in that harness (CONTROLS_A64: SB, MP, R and 2+2W of
 corpus/aarch64, unchanged; hwval item (3)), so that a run whose threads did not
 overlap cannot read as "never torn".
+
+Kraken H (--kraken-h*): the rule-H verdict per row of every misaligned test, from a
+rule-H Kraken build. A split/ or misalign-a64/ test names a plain location (x) and
+its offset lives only in the kit (SPLIT, MISALIGN_A64), so Kraken H runs its
+offset-encoded variant, ../inputs/derived-h/<test>, written by one fixed rewrite
+(offset_variant: x as base register + offset, the ruleh-* inputs' form; checked
+against derived_golden/). Before recording, each variant must pass two checks
+(check_derived): the offset-0 rewrite gives the test's own verdict on every row, and
+every ruleh-* twin of the same ISA, width and offset with the same spec verdict gets
+the same verdict and fault (size, byte in the line). An unaligned access inside the
+location's own bytes (x86 U4o2, U2o1) is a mixed-size access to Kraken: the variant
+is unsupported and the row keeps the test as written, with "derived": the reason.
+
+With --kraken/--kraken-a64, each rule-H record's `states` are its untorn states: Kraken's
+states for the test at offset 0 (a split/misalign test as written, its x being plain; a
+ruleh-* test as its offset0_variant, checked against offset0_golden/ and its refusal
+cases), recorded with states_input, states_input_md5, states_binary_md5 and, with
+--kraken-h-tree, states_kraken_rev/_tree (the tree is pinned as for Kraken H).
 """
 import argparse
 import hashlib
@@ -34,6 +53,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 BASE = HERE.parent
@@ -43,6 +63,7 @@ HOME = BASE.parent / "litmus" / "home"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(LITGEN))
 import gen_kits  # noqa: E402
+import kraken_pin  # noqa: E402  (the rule-H build's tree: rev, tree id, binaries up to date)
 
 # misaligned-access tests (../inputs/split/, valid litmus that Kraken runs): the
 # location's byte offset in its line (Split8: the access straddles two lines; U*: an
@@ -442,8 +463,16 @@ def main():
     ap.add_argument("--kraken-a64", help="krakenlitmus_aarch64 binary, to recompute the AArch64 misaligned tests' states")
     ap.add_argument("--kraken-h", help="krakenlitmus_x64 of a rule-H Kraken build: its verdicts for the rule-H rows")
     ap.add_argument("--kraken-h-a64", help="krakenlitmus_aarch64 of a rule-H Kraken build (run with and without -lse2)")
-    ap.add_argument("--kraken-h-rev", default="unknown", help="the Kraken revision of the rule-H build (recorded)")
+    ap.add_argument("--kraken-h-tree", help="the Kraken checkout whose .lake built --kraken-h/--kraken-h-a64: its HEAD "
+                    "and tree id are recorded; refused if it has changes or the binaries are not its up-to-date outputs")
+    ap.add_argument("--lake", default=kraken_pin.LAKE, help="lake, for the --no-build check of --kraken-h-tree")
     args = ap.parse_args()
+    h_bins = [b for b in (args.kraken_h, args.kraken_h_a64) if b]
+    if h_bins and not args.kraken_h_tree:
+        ap.error("--kraken-h/--kraken-h-a64 need --kraken-h-tree")
+    if args.kraken_h_tree and not h_bins:
+        ap.error("--kraken-h-tree without --kraken-h/--kraken-h-a64")
+    h_pin = kraken_pin.tree_pin(args.kraken_h_tree, h_bins, args.lake, "gen_extra.py") if h_bins else None
     litmus7 = args.litmus7
     # the tests litmus7 refuses: ask litmus7 again (gen_kits' check), so the list is not hand-kept
     refused = {}
@@ -468,17 +497,30 @@ def main():
                                  + [(f, "ruleh_a64") for f in ruleh_a64], ["--isa", "aarch64"])):
         if not binary:
             continue
+        check_offset0_golden()
+        pin = kraken_pin.tree_pin(args.kraken_h_tree, [binary], lake=args.lake, who="gen_extra.py --kraken") \
+            if args.kraken_h_tree else None
         for f, row in tests:
-            rep, r = kraken_run(binary, [], BASE / "inputs" / f)
+            with tempfile.TemporaryDirectory() as td:
+                src, how = ruleh_untorn_input(f, td)
+                rep, r = kraken_run(binary, [], src)
+                src_md5 = hashlib.md5(src.read_bytes()).hexdigest()
             if "fault" in r:
-                raise SystemExit(f"gen_extra.py: {f}: Kraken faults: {r['fault']}")
+                raise SystemExit(f"gen_extra.py: {f}: Kraken faults on {how}: {r['fault']}")
             old = split_states.get(f, {})
-            split_states[f] = {"name": rep.split("\n")[0].split()[1], "verdict": r["verdict"], "states": r["states"],
-                               "status": "kraken only (no herd oracle)", "row": row, "options": opts}
+            split_states[f] = {"name": pathlib.Path(f).stem, "verdict": r["verdict"], "states": r["states"],
+                               "status": "kraken only (no herd oracle)", "row": row, "options": opts,
+                               "states_input": how, "states_input_md5": src_md5,
+                               "states_binary_md5": hashlib.md5(pathlib.Path(binary).read_bytes()).hexdigest()}
+            if pin:
+                split_states[f].update(states_kraken_rev=pin["kraken_rev"], states_kraken_tree=pin["kraken_tree"])
             if "ruleh" in old:
                 split_states[f]["ruleh"] = old["ruleh"]
+    # Kraken H's inputs for the split/misalign tests: one fixed rewrite (offset_variant)
+    if args.kraken_h or args.kraken_h_a64:
+        write_derived(split_tests + a64_tests)
     # rule H: the verdict per machine row; Kraken's own (a rule-H build) when given, else "pending H"
-    for f, r in split_states.items():
+    for f, r in sorted(split_states.items(), key=lambda fr: offset_of(fr[0]) is not None):
         spec = ruleh_of(f)
         if spec is None:
             continue
@@ -486,17 +528,45 @@ def main():
         binary = args.kraken_h if "x86" in spec["h"] else args.kraken_h_a64
         if binary:
             got = {}
+            # a split/misalign test names a plain location (x); its offset is the kit's
+            # (SPLIT / MISALIGN_A64), so Kraken H runs its offset-encoded variant (derived/)
+            src, note = BASE / "inputs" / f, None
+            off = offset_of(f)
+            if off is not None:
+                src = BASE / "inputs" / DERIVED / f
+                note = f"offset-encoded from inputs/{f} (x+{off}): inputs/{DERIVED}/{f}"
             for row in spec["h"]:
-                got[row] = kraken_run(binary, ["-lse2"] if row == "lse2" else [], BASE / "inputs" / f)[1]
-            got["kraken_rev"] = args.kraken_h_rev
+                opts = ["-lse2"] if row == "lse2" else []
+                got[row] = kraken_run(binary, opts, src)[1]
+                if "unsupported" in got[row] and off is not None:
+                    # an unaligned access inside the location's own bytes is a mixed-size
+                    # access to Kraken: the derived test is unsupported, so the row keeps the
+                    # test as written (one event per access), and says so
+                    got[row] = dict(kraken_run(binary, opts, BASE / "inputs" / f)[1],
+                                    derived=f"unsupported: {got[row]['unsupported']}")
+            if note:
+                check_derived(binary, f, spec, got)
+                got["input"] = note
+                got["input_md5"] = hashlib.md5(src.read_bytes()).hexdigest()
+            got["kraken_rev"] = h_pin["kraken_rev"]
+            got["kraken_tree"] = h_pin["kraken_tree"]
             got["binary_md5"] = hashlib.md5(pathlib.Path(binary).read_bytes()).hexdigest()
             spec["kraken_h"] = got
+            if off is None:
+                TWIN_STATES[f] = spec
         r["ruleh"] = spec
+    for line in TWINS_CHECKED:
+        print("twin", line)
     missing = [f for f in split_tests + a64_tests + ruleh_x86 + ruleh_a64 if f in split_states and "ruleh" not in split_states[f]]
     if missing:
         raise SystemExit(f"gen_extra.py: no rule-H verdict for {missing} (RULEH_SPEC)")
     if args.kraken or args.kraken_a64 or args.kraken_h or args.kraken_h_a64 or split_json.exists():
-        split_json.write_text(json.dumps({"meta": {"kraken_rev": gen_kits.git_rev(), "fuel": 64,
+        srcs = sorted({(r.get("states_kraken_rev"), r.get("states_binary_md5")) for r in split_states.values()}, key=str)
+        split_json.write_text(json.dumps({"meta": {"inputs_rev": gen_kits.git_rev(), "fuel": 64,
+            "states_from": [{"kraken_rev": a, "binary_md5": b} for a, b in srcs],
+            "states_input": "each record's states_input: a split/ or misalign-a64/ test as written (x is plain); a "
+                            "ruleh-* test as its offset0_variant (offset 0: the untorn outcomes)",
+            "kraken_h_from": "each rule-H record's ruleh.kraken_h (kraken_rev, kraken_tree, binary_md5)",
             "generated_by": "litmus-extra/gen/gen_extra.py --kraken/--kraken-a64", "states_format": "as kraken_states.json"},
             "tests": dict(sorted(split_states.items()))}, indent=1, sort_keys=True) + "\n")
     states = json.loads((HOME / "kraken_states.json").read_text())["tests"]
@@ -516,12 +586,212 @@ PAIRS_CORPORA = ("split_", "ruleh_", "misalign_")
 OWN_INPUTS = ("split/", "misalign-a64/", "ruleh-x86/", "ruleh-a64/")
 
 
+# offset-encoded variants of the split/misalign tests, for Kraken H (inputs/derived-h/)
+DERIVED = "derived-h"
+DERIVED_GOLDEN = HERE / "derived_golden"
+# offset-0 variants of the ruleh-* tests, for Kraken's untorn states (the --kraken path)
+OFFSET0_GOLDEN = HERE / "offset0_golden"
+
+
+def offset_of(f):
+    """-> the kit's byte offset of x for a split/ or misalign-a64/ test, else None."""
+    stem = pathlib.Path(f).stem
+    if f.startswith("split/"):
+        return SPLIT[stem][0]["x"]
+    if f.startswith("misalign-a64/"):
+        return MISALIGN_A64[stem]["x"]
+    return None
+
+
+def offset_variant(text, isa, off):
+    """The one rewrite: the test's location x, at byte `off` as in the kit, as base
+    register + offset (the ruleh-* inputs' form). x86-64: every thread gets r15=x and
+    `(x)` becomes `off(%r15)`; AArch64 (x is in X1 in every thread): a first row
+    `ADD X9,X1,#off` and `[X1]` becomes `[X9]`. Nothing else changes; the register
+    must be unused."""
+    head, sep, rest = text.partition("\n{\n")
+    init, sep2, body = rest.partition("\n}\n")
+    assert sep and sep2, "no init block"
+    cut = "\nlocations" if "\nlocations" in body else "\nexists"
+    code, _, tail = body.partition(cut)
+    rows = code.split("\n")
+    n = len(rows[0].split("|"))
+    if isa == "x86":
+        assert "r15" not in text, "r15 in use"
+        init += "\n" + " ".join(f"{p}:r15=x;" for p in range(n))
+        rows = rows[:1] + [r.replace("(x)", f"{off}(%r15)") for r in rows[1:]]
+        assert not any("(x)" in r for r in rows) and any(f"{off}(%r15)" in r for r in rows)
+    else:
+        assert "X9" not in text, "X9 in use"
+        assert all(f"{p}:X1=x;" in init.replace(" ", "") for p in range(n)), "x not in X1"
+        w = max(len(c) for r in rows for c in r.split("|"))
+        add = " | ".join(f" ADD X9,X1,#{off}".ljust(w) for _ in range(n)) + " ;"
+        rows = [rows[0], add] + [r.replace("[X1]", "[X9]") for r in rows[1:]]
+        assert any("[X9]" in r for r in rows)
+    return head + "\n{\n" + init + "\n}\n" + "\n".join(rows) + cut + tail
+
+
+def ruleh_offset(f):
+    """-> the byte offset a ruleh-* test names (H-<isa>-<OP><width>o<off>+..., or CASPW4: 4)."""
+    stem = pathlib.Path(f).stem
+    m = re.match(r"H-(?:x86|a64)-[A-Z]+\d+o(\d+)\+", stem) or re.match(r"H-a64-CASPW(\d+)\+", stem)
+    if not m:
+        raise SystemExit(f"gen_extra.py: {f}: no offset in the name")
+    return int(m.group(1))
+
+
+def offset0_variant(text, isa, off):
+    """The ruleh-* test with its offset set to 0, for Kraken's untorn (one event each)
+    states: the same test at an aligned address, which every Kraken, rule H included,
+    runs. The only change: each offset site (AArch64 `ADD Xn,X4,#off`, x86 `off(%rsi)`)
+    has `off` replaced by 0. Refused unless there is at least one site per thread, every
+    site carries exactly `off`, and nothing else in the code names `off` as an immediate
+    or displacement."""
+    head, sep, rest = text.partition("\n{\n")
+    init, sep2, body = rest.partition("\n}\n")
+    assert sep and sep2, "no init block"
+    cut = "\nlocations" if "\nlocations" in body else "\nexists"
+    code, _, tail = body.partition(cut)
+    rows = code.split("\n")
+    n = len(rows[0].split("|"))
+    site = (re.compile(r"(ADD X\d+,X4,#)(\d+)(?=\s*(?:\||;|$))") if isa == "a64"
+            else re.compile(r"(?<![\w$])(\d+)(\(%rsi\))"))
+    other = re.compile(r"#(\d+)\b") if isa == "a64" else re.compile(r"(?<![\w$#])(\d+)\(")
+    seen, out = [0] * n, [rows[0]]
+    for r in rows[1:]:
+        cells = r.split("|")
+        new = []
+        for i, c in enumerate(cells):
+            vals = [m.group(2) if isa == "a64" else m.group(1) for m in site.finditer(c)]
+            if any(int(v) != off for v in vals):
+                raise SystemExit(f"offset0_variant: a site with {vals}, not {off}: {c.strip()}")
+            if i < n:
+                seen[i] += len(vals)
+            z = site.sub((lambda m: m.group(1) + "0") if isa == "a64" else (lambda m: "0" + m.group(2)), c)
+            if any(int(v) == off for v in other.findall(z) if v.isdigit()):
+                raise SystemExit(f"offset0_variant: {off} in a non-offset role: {c.strip()}")
+            new.append(z)
+        out.append("|".join(new))
+    if min(seen) < 1:
+        raise SystemExit(f"offset0_variant: offset sites per thread {seen}: a thread has none")
+    return head + "\n{\n" + init + "\n}\n" + "\n".join(out) + cut + tail
+
+
+def ruleh_untorn_input(f, td):
+    """-> (path of the input Kraken's untorn states come from, its description): a split/ or
+    misalign-a64/ test as written (x is plain: offset 0; the offset is the kit's), a ruleh-*
+    test as its offset0_variant (written under td)."""
+    src = BASE / "inputs" / f
+    if not f.startswith("ruleh-"):
+        return src, f"inputs/{f} as written"
+    isa = "x86" if f.startswith("ruleh-x86/") else "a64"
+    out = pathlib.Path(td) / f
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(offset0_variant(src.read_text(), isa, ruleh_offset(f)))
+    return out, f"offset0_variant of inputs/{f}"
+
+
+def check_offset0_golden():
+    """offset0_variant against the stored goldens (offset0_golden/: one x86, one AArch64) and
+    its refusals (offset0_golden/neg/*.litmus: each must be refused)."""
+    g = sorted(OFFSET0_GOLDEN.glob("ruleh-*/*.litmus"))
+    if len(g) < 2:
+        raise SystemExit(f"gen_extra.py: no goldens in {OFFSET0_GOLDEN}")
+    for p in g:
+        f = f"{p.parent.name}/{p.name}"
+        isa = "x86" if f.startswith("ruleh-x86/") else "a64"
+        if offset0_variant((BASE / "inputs" / f).read_text(), isa, ruleh_offset(f)) != p.read_text():
+            raise SystemExit(f"gen_extra.py: offset0_variant({f}) differs from {p}")
+    negs = sorted((OFFSET0_GOLDEN / "neg").glob("*.litmus"))
+    if len(negs) < 4:
+        raise SystemExit(f"gen_extra.py: fewer than 4 refusal cases in {OFFSET0_GOLDEN}/neg")
+    for p in negs:
+        first = p.read_text().split("\n", 1)[0]
+        isa = "x86" if first.startswith("X86") else "a64"
+        off = int(re.search(r"\boff=(\d+)", p.read_text()).group(1))
+        try:
+            offset0_variant(p.read_text(), isa, off)
+        except SystemExit:
+            continue
+        raise SystemExit(f"gen_extra.py: offset0_variant accepted the refusal case {p.name}")
+
+
+def write_derived(tests):
+    """Writes inputs/derived-h/<test> for each split/misalign test; first checks the
+    rewrite against the stored goldens (derived_golden/: one x86, one AArch64)."""
+    check_derived_golden()
+    d = BASE / "inputs" / DERIVED
+    if d.exists():
+        shutil.rmtree(d)
+    for f in tests:
+        out = d / f
+        out.parent.mkdir(parents=True, exist_ok=True)
+        isa = "x86" if f.startswith("split/") else "a64"
+        out.write_text(offset_variant((BASE / "inputs" / f).read_text(), isa, offset_of(f)))
+
+
+def check_derived(binary, f, spec, got):
+    """Stops unless (a) the offset-0 rewrite of f gives Kraken H the original test's
+    verdict and states on every row (the verdict comes from the offset, not the
+    rewrite), and (b) every ruleh-* twin (same ISA, width and offset, same spec verdict
+    on a row) gets the same verdict and fault text (address, size) on that row."""
+    import tempfile
+    isa = "x86" if f.startswith("split/") else "a64"
+    with tempfile.TemporaryDirectory() as td:
+        neg = pathlib.Path(td) / pathlib.Path(f).name
+        neg.write_text(offset_variant((BASE / "inputs" / f).read_text(), isa, 0))
+        for row in spec["h"]:
+            opts = ["-lse2"] if row == "lse2" else []
+            if kraken_run(binary, opts, neg)[1] != kraken_run(binary, opts, BASE / "inputs" / f)[1]:
+                raise SystemExit(f"gen_extra.py: NEG: the offset-0 rewrite of {f} differs from the test on row {row}")
+    # the access width is the first number of the name (Split8, U8o4); the offset is the kit's
+    key = (isa, re.search(r"\d+", pathlib.Path(f).stem).group(0), offset_of(f))
+    for t, r in TWIN_STATES.items():
+        tm = re.match(r"H-(x86|a64)-[A-Z]+?(\d+)o(\d+)\+", pathlib.Path(t).stem)
+        if not tm or (tm.group(1), tm.group(2), int(tm.group(3))) != key:
+            continue
+        for row in set(spec["h"]) & set(r["h"]):
+            if spec["h"][row] != r["h"][row]:
+                continue
+            a, b = got[row], r["kraken_h"][row]
+            same = ("fault" in a) == ("fault" in b) and ("fault" not in a or fault_key(a) == fault_key(b))
+            TWINS_CHECKED.append(f"{f} ~ {t} [{row}]: {'same' if same else 'DIFFERENT'}")
+            if not same:
+                raise SystemExit(f"gen_extra.py: twin mismatch {f} vs {t} on row {row}: {a} / {b}")
+
+
+def fault_key(r):
+    """A fault's size and the address's byte in its 64-byte line (the twins' layouts put x
+    in different slots: a ruleh-* test declares z first)."""
+    m = re.match(r"unaligned shared access: (\d+) bytes at 0x([0-9a-f]+) ", r["fault"])
+    return (m.group(1), int(m.group(2), 16) % 64) if m else r["fault"]
+
+
+# the ruleh-* tests' Kraken H records (filled before the split/misalign rows), for check_derived
+TWIN_STATES = {}
+TWINS_CHECKED = []
+
+
+def check_derived_golden():
+    for g in sorted(DERIVED_GOLDEN.glob("*/*.litmus")):
+        f = f"{g.parent.name}/{g.name}"
+        isa = "x86" if f.startswith("split/") else "a64"
+        got = offset_variant((BASE / "inputs" / f).read_text(), isa, offset_of(f))
+        if got != g.read_text():
+            raise SystemExit(f"gen_extra.py: offset_variant({f}) differs from {g}")
+    if len(list(DERIVED_GOLDEN.glob("*/*.litmus"))) < 2:
+        raise SystemExit(f"gen_extra.py: no goldens in {DERIVED_GOLDEN}")
+
+
 def kraken_run(binary, opts, path):
     """-> (report text, {"states": [...], "verdict"} or {"fault": message}) of one krakenlitmus run."""
     rep = subprocess.run([binary] + opts + ["-fuel", "64", str(path)], capture_output=True, text=True, timeout=600).stdout
     faults = [l for l in rep.split("\n") if l.startswith("Fault ")]
     if faults:
         return rep, {"fault": faults[0].split(": ", 1)[-1]}
+    unsup = [l for l in rep.split("\n") if l.startswith("Unsupported ")]
+    if unsup:
+        return rep, {"unsupported": unsup[0].split(": ", 1)[-1].removeprefix("unsupported: ")}
     lines = rep.split("\n")
     k = next(n for n, l in enumerate(lines) if l.startswith("States "))
     sts = lines[k + 1:k + 1 + int(lines[k].split()[1])]

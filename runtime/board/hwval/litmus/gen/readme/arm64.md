@@ -10,7 +10,7 @@ python).
 
     cd runtime/board/hwval/litmus/arm64            # or: tar xzf hwval-litmus.tar.gz && cd litmus/arm64
     ./preflight.sh             # checks the tools, gcc -march=armv8.4-a, LSE/RCpc/LSE2
-    ./build.sh                 # compiles 1417 tests (about 4-12 min, depends on cores)
+    ./build.sh                 # compiles 1425 tests (about 4-12 min, depends on cores)
     ./run_kit.sh quick         # about 2-5 min: checks that everything runs
     ./run_kit.sh full          # the measurement: about 90 min (calibrated, see below)
 
@@ -48,7 +48,7 @@ the `lse2/` tests are not meaningful; the rest still runs.
 
 ## Contents
 
-1417 tests in 18 corpora (`corpora.txt`; `src/<corpus>/` holds litmus7's
+1425 tests in 19 corpora (`corpora.txt`; `src/<corpus>/` holds litmus7's
 output for each: C files, Makefile, tests.sh): `corpus/aarch64` (52),
 `generated/aarch64` (304), `corpus/aarch64-views` (97),
 `corpus/aarch64-noret` (465), `corpus/aarch64-pairs` (76), its `lse2/` (3)
@@ -56,9 +56,11 @@ and `open/` (5), `corpus/lowering/aarch64` (159), its `lse2/` (18) and
 `lse2/open/` (2), and WeakCore's suites (`inputs/weakcore/`, 223 tests):
 `weakcore/aarch64` (51), `weakcore/aarch64-acq` (7), `weakcore/aarch64-lse2`
 (4), `weakcore/aarch64-pair` (12), `weakcore/aarch64-wide` (19),
-`weakcore/gen` (130), and the kit's own probes (`inputs/probe/`, 13 tests,
+`weakcore/gen` (130), and the kit's own probes (`inputs/probe/`, 21 tests,
 written for the kit, not from Kraken): `probe/dsbst` (7: DSB ST between a store
-and a later load or store, SB/R/MP with DSB LD) and `probe/wb` (6: MP+dmb.st
+and a later load or store, SB/R/MP with DSB LD), `probe/lse_sb` (8: SB with
+`LDSETAL` or `SWPAL` as each thread's store, or between its store and load, and
+the same with `LDSET`/`SWP` as controls) and `probe/wb` (6: MP+dmb.st
 with the reader's STR writing back its base register, post-index #0 and #8 and
 pre-index, the reader's LDR writing back, the same store without write-back,
 and the address-dependency control). litmus7 refused none. (The `hand/` directories are not

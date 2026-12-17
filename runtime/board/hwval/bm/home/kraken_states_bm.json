@@ -1,7 +1,10 @@
 {
  "meta": {
+  "binary_md5": "750bb82cd859bbff07cd3f9ef1142312",
   "generator": "runtime/board/hwval/bm/gen/kraken_bm.py",
-  "kraken": "krakenlitmus_x64 of the build that wrote ../../litmus/home/kraken_states.json"
+  "kraken": "krakenlitmus_x64 of the build that wrote ../../litmus/home/kraken_states.json",
+  "kraken_rev": "0cdb45a9ecc4fc1b2c3f64488650d296fb2d57d3",
+  "kraken_tree": "5f7e31ee13229c1ad65868ed35684eac2a1f9e51"
  },
  "tests": {
   "bm/x86_64/MP+sfence+lfence.litmus": {

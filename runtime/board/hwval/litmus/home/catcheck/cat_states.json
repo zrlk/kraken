@@ -40764,6 +40764,182 @@
     "verdict": "Never"
    }
   },
+  "probe/lse_sb/SB+ldset-fences.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Sometimes"
+   }
+  },
+  "probe/lse_sb/SB+ldsetal-fences.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/lse_sb/SB+ldsetals.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/lse_sb/SB+ldsets.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Sometimes"
+   }
+  },
+  "probe/lse_sb/SB+swp-fences.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Sometimes"
+   }
+  },
+  "probe/lse_sb/SB+swpal-fences.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/lse_sb/SB+swpals.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/lse_sb/SB+swps.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Sometimes"
+   }
+  },
   "probe/wb/MP+dmb.st+addr.litmus": {
    "aarch64-pair": {
     "loop": false,

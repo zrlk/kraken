@@ -9,7 +9,7 @@ target; a tarball holds one results.json per CPU part (results/results.json
 and results/cpu<N>/results.json) and every one is compared in turn. The kit directory defaults to <this directory>/<kit named in the
 results>. --kraken-bin (or $KRAKEN_BIN) is the .lake/build/bin directory of a
 Kraken build with krakenrunner_x64 / krakenrunner_aarch64 (the kits were made
-from Kraken f676c1f2). For every entry, the runner runs the SAME test text with
+from Kraken 0cdb45a9). For every entry, the runner runs the SAME test text with
 the SAME initial registers; parse_raw_state, get_undefined_flags,
 compare_states and run_kraken* are those of the gate harness copy in
 <kit>/harness/asm_tests.py (python >= 3.12), so the flag masks are the

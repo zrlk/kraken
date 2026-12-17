@@ -73,10 +73,12 @@ KITS = {
             "weakcore/gen",
             # kit-local probes (inputs/probe/, written here, not from Kraken): DSB ST /
             # DSB LD ordering (dsbst/) and DMB ST + register write-back (wb/), where the
-            # first hardware series disagreed with Kraken; Kraken's states from
-            # probe_states.py. The pairs kit runs them on every
+            # first hardware series disagreed with Kraken, and store buffering across
+            # an LSE acquire-release RMW with non-AL controls (lse_sb/); Kraken's states
+            # from probe_states.py. The pairs kit runs them on every
             # ordered pair of CPUs too.
             "probe/dsbst",
+            "probe/lse_sb",
             "probe/wb",
         ],
     },

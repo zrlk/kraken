@@ -50,7 +50,7 @@ To take the inputs from another Kraken revision:
     # then edit inputs/SOURCE.txt, regenerate, and regenerate home/kraken_states.json
     # with Kraken's litmus_tests.py at that revision
 
-Inputs revision of the committed sources: Kraken f676c1f2
+Inputs revision of the committed sources: Kraken 0cdb45a9
 (`inputs/SOURCE.txt`, `inputs/weakcore/SOURCE.txt`).
 
 `home/kraken_states.json`: Kraken's `litmus_tests.py` run at that revision; the

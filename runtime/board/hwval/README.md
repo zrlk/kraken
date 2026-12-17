@@ -26,7 +26,7 @@ setting, HWCAPs) into its tarball; the asm kit records every CPU part and adds
 ## litmus/ and litmus-extra/
 
 Weak-memory litmus tests: `litmus/` holds litmus7's C output for Kraken's
-corpora and WeakCore's suites (x86-64: 291 tests; AArch64: 1417), `litmus-extra/` a small harness for
+corpora and WeakCore's suites (x86-64: 291 tests; AArch64: 1425), `litmus-extra/` a small harness for
 the 25 x86 tests litmus7 cannot parse (lock cmpxchg, cmpxchg16b, movdqa), 5
 controls and 21 misaligned-access tests on x86-64, and 27 misaligned-access tests
 on AArch64 (plain, acquire/release, atomics, exclusives), with Kraken's rule-H

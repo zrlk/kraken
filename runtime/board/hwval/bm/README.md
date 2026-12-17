@@ -21,12 +21,14 @@ Status:
   - P3a: device-ordering tests on the I/O APIC, a PCI function's Interrupt
     Line and the HPET;
   - P3b: the same rule on the GPU's GuC scratch registers (SOFT_SCRATCH),
-    opt-in only.
+    opt-in only;
+  - A-WALK: page walks against a concurrent page-table writer (key `W`).
 
 ## Build
 
 On any x86-64 or Arm Linux machine with the GuC kit's tools (clang, lld-link,
-python3, mkfs.fat), from this directory of the branch:
+python3, mkfs.fat) and nasm (as the runtime's `efi/build.sh` uses), from this
+directory of the branch:
 
     make
 
@@ -43,7 +45,14 @@ with litmus-extra's generator: the same code the Linux extra kit compiles,
 each thread's instructions verbatim in one asm block. `src/xshim.h` stands in
 for the Linux harness and `src/xdesc.h` wraps each test. Kraken's allowed
 states are embedded, and tests the generator cannot translate are listed in
-`skipped.txt`. Currently one is skipped: corpus/x86_64-nt/hand/movntiq,
+`skipped.txt`. Each states file must first pass `compare.py`'s
+provenance check (`check_ruleh_provenance`, as `bm_compare.py` reads them:
+every revision it records must be the inputs' revision, and rule-H records must
+name their inputs); a refused file stops the build. The files' md5s and the Kraken
+revisions and binaries their `meta` names are embedded too: `bm.efi` prints
+them as its first screen line (`Kraken states embedded: ...`) and writes them
+to `facts.txt` (`run.states_source`) and `run_info.txt`. Currently one is skipped:
+corpus/x86_64-nt/hand/movntiq,
 because of a negative value in its condition. Building takes about 30 s.
 
 ## P0: board facts (`bm_facts.efi`)
@@ -226,24 +235,29 @@ At home:
 
 It prints the WB comparison (findings; exit status 1 if any), then WT, UC and
 WC as information. `--selftest` injects a forbidden MP state into a copy of
-the WB log and checks that it is reported.
+the WB log and checks that it is reported; with or without a result it
+also checks that stale states are refused: damaged copies of
+`kraken_states_split.json`, and complete split and bm states files at another
+Kraken revision than the inputs' (`../litmus/inputs/SOURCE.txt`).
 
 Kraken's states come from:
 
 - `../litmus/home/kraken_states.json` and `kraken_states_split.json` (the
   Linux kits');
 - `home/kraken_states_bm.json`, for the kit's own tests.
-`gen/kraken_bm.py KRAKENLITMUS_X64` remakes it from a Kraken build; the
-image's build does not need one.
+`gen/kraken_bm.py KRAKENLITMUS_X64 KRAKEN_TREE` remakes it from a Kraken
+build. The tree must be clean and at the inputs' revision; its revision and
+tree, and the binary's md5, go into the file's meta. The image's build does
+not need one.
 
 ## P3a: device-ordering tests (`bm.efi`, key `D`)
 
 Kraken's rule for device windows (`Views.pcoh`, Promising/Thread.lean) is
 that every access of a thread to one peripheral arrives there in program
-order. Kraken/Litmus/KNOWN_GAPS.md (f676c1f2) lists the conditions under
+order. Kraken/Litmus/KNOWN_GAPS.md (0cdb45a9) lists the conditions under
 which hardware gives this, and says "none is checked". These tests check it
 on real registers. Each one maps a test of Kraken's own
-(Kraken/Promising/DevLitmusX64.lean at f676c1f2):
+(Kraken/Promising/DevLitmusX64.lean at 0cdb45a9):
 
 | Test | Register | Shape | Kraken | Class |
 |---|---|---|---|---|
@@ -351,9 +365,72 @@ warning and the values read, press `G` again. The digest shows
 `GPU FINDINGS n`. Bring back `kraken/bm-*/` (`logs/bm-gpu.log`);
 `bm_compare.py` counts its findings with the P3a ones.
 
+## A-WALK: page walks against a page-table writer (`bm.efi`, key `W`)
+
+The runtime publishes a new translation by storing page-table entries and
+then a mark, and assumes that a CPU which loads the mark and then touches
+the new address makes a page walk that sees every one of those stores,
+including the zero fill of a new table page.
+Intel SDM Vol. 3A (253668-090US) §11.2.2 orders a CPU's loads; it does not
+say that the CPU's own page walks are ordered after them. This test looks for a counterexample
+on the board.
+
+- Writer A, for each iteration: the round's token into the data page, then
+  the entries in the order of `runtime/efi/stub/x64_mmu.cc` `Map4kPage` (a
+  new table page is zeroed with plain 8-byte stores before the entry that
+  points to it, then the leaf), then the mark (`src/awalk_x64.asm`
+  `awalk_publish`).
+- Reader B spins on the mark and at once loads or stores through the new
+  address (`awalk_rd_ld`, `awalk_rd_st`), then acknowledges.
+- Every cross-CPU access (token, entries, mark, acknowledgement, the round
+  barrier, the stop flag, the unexpected-fault record) is a plain MOV or a
+  LOCK-prefixed instruction in `src/awalk_x64.asm` (NASM, `nasm -f win64`);
+  `src/awalk.c` only calls those functions. Their order is program order
+  (Intel SDM Vol. 3A (253668-090US) §11.2.2). No fence is used.
+- Variants, each as a load and as a store, a fresh address every iteration:
+  - V1 cold: a new PTE under a present PT;
+  - V1 warm: the same, B touching another page of the same PT before each
+    spin, so its PDE is cached and only the PTE read is fresh;
+  - V2: a new zeroed PT and the PDE that points to it, then the PTE;
+  - V3: a new zeroed PD, its PDPTE, a new zeroed PT, the PDE, then the PTE.
+- Pairs: the 12 ordered pairs of CPUs 0-3 (two pairs at a time on disjoint
+  CPUs, each in its own free PML4 slot of the kit's tables). At a round's
+  end A clears its entries and both CPUs flush their TLBs and
+  paging-structure caches; each round maps the other of two WB data pages.
+- The #PF hook counts a fault as expected only if RIP is the reader's
+  labelled access, the CPU is that lane's reader, and CR2 is on the page of
+  the current iteration's address (the address + 8 for a store). It records
+  it (iteration, CR2, error code, RIP, TSC, and the first level whose entry
+  reads not-present on a software walk, information only) and retries; after
+  1000 faults in one iteration the access is skipped (a separate status, not
+  a value). **A FINDING** (`bm_compare.py` exit status 1) is any of: an
+  expected fault (`pf`), an error code other than not-present (`bad_err`),
+  or a completed access that returns anything but the round's token
+  (`wrong_token`: another round's token, a stale translation, or 0 from a
+  zero-filled page). Zero of all three is evidence only.
+- Any other #PF stops the run (`AWHUNG unexpected_pf`): on the BSP the hook
+  leaves the run at once; on an AP the CPU spins and the BSP's step deadline
+  (the step's length plus 30 s) reports it. `bm_compare.py` then fails the
+  run as incomplete.
+- Length, chosen on a second screen: `W` normal (each of the 8 variants
+  for about 2 minutes), `S` smoke (50 ms per step), `L` long (about 10
+  minutes per variant).
+- Output: `logs/bm-awalk.log` (`AWSUM` per pair and variant, `AWREC`,
+  `AWWRONG`, `AWTOTAL` per variant, `awalk.*` keys) and a digest table.
+- Negative controls (`make B=build/negN AWALK_NEG=N`; never a board image),
+  each checked by `qemu_bm.py --mode awalk --neg N`:
+
+| N | Edit | Must show |
+|---|---|---|
+| 1 | the mark is stored 200000 or more TSC ticks before the entries | faults in most iterations (error code 0 for a load, 2 for a store), records naming the missing level (PTE for V1, PDE for V2, PDPTE for V3); FINDING |
+| 2 | the BSP, as a reader, loads an unmapped address of its slot outside the access labels | `AWHUNG unexpected_pf slot=0 ... the run stopped`; INCOMPLETE |
+| 3 | a reader's first access goes to another page of its own slot (base + 256 GiB) | `AWHUNG unexpected_pf` with that CR2 (RIP at the access label, CR2 off the iteration's page); INCOMPLETE |
+| 4 | an AP reader loads an unmapped address of its slot outside the access labels | `AWHUNG unexpected_pf slot=N ... did not come back by the deadline`, N an AP; INCOMPLETE |
+| 5 | every leaf maps a zero-filled page instead of the data page | wrong_token in every iteration, `AWWRONG ... value=0`; FINDING |
+
 ## QEMU smoke test (mechanics only)
 
-    KRAKEN_QEMU_DIR=<dir with qemu-system-x86_64 and fw/edk2-*.fd> ./qemu_bm.py [--mode quick|smoke|full|all15|dev|gpu|facts]
+    KRAKEN_QEMU_DIR=<dir with qemu-system-x86_64 and fw/edk2-*.fd> ./qemu_bm.py [--mode quick|smoke|full|all15|dev|gpu|awalk|facts] [--neg 1-5]
 
 This boots `build/esp.img` (or `esp_facts.img` with `--mode facts`) under OVMF (q35, 4 CPUs, TCG, inside
 `unshare -rn`), answers the key prompts through the QEMU monitor, takes a
@@ -365,7 +442,12 @@ injected-forbidden self-test is caught. `--mode dev` runs the device tests on QE
 HPET and virtio function. It checks that the registers are restored, that
 D2x and D17 ran, and that there is no finding (QEMU's devices are
 synchronous, so this checks mechanics only). `--mode gpu` checks that the GPU
-path stops before any write (QEMU has no Intel GPU at 00:02.0). TCG runs guest accesses on the host,
+path stops before any write (QEMU has no Intel GPU at 00:02.0). `--mode awalk` runs the
+page-walk test at smoke length and checks that all 8 variants ran with no fault, no bad
+error code, no wrong token and no stop, and that `bm_compare.py` exits 0 (TCG walks the
+guest's tables through the host's coherent memory, so this checks mechanics only); with
+`--neg N` and the matching image (`--image build/negN/esp.img`), it checks that negative
+control's outcome (table above) and that `bm_compare.py` exits 1 instead. TCG runs guest accesses on the host,
 so the host's tearing of split accesses shows through. On this AMD host,
 Page8 and Split8 tear under TCG; these split/ findings are reported but are
 not a smoke failure. QEMU cannot check memory types
@@ -389,6 +471,7 @@ read as all zero (`mtrr.diff` lines), which QEMU also ignores.
 | `src/xrun.c`, `src/xrun.h` | the litmus harness (barrier, TSC deadline, watchdog, histogram, litmus7 output) |
 | `src/devices.c`, `src/devices.h` | P3a: the device tests |
 | `src/gpu.c`, `src/gpu.h` | P3b: the GPU register tests |
+| `src/awalk.c`, `src/awalk.h`, `src/awalk_x64.asm` | A-WALK: the page-walk test; its reader, writer, guard and #PF hook |
 | `src/xtest.h`, `src/xshim.h`, `src/xdesc.h` | a generated test's descriptor; the stand-in for litmus-extra's harness.h; the wrapper |
 | `tests_bm.txt` | the tests, their memory types and options (offsets, layout, mixed types, labels, M1) |
 | `gen/gen_bm.py` | litmus files -> one C file per test with Kraken's states, via litmus-extra's generator (run by make) |

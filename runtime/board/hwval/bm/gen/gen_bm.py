@@ -12,7 +12,7 @@ uc wc), and options:
   label:NAME        the logs name the test bm-NAME-<type>/<path>
   m1                in the M1 set (the image's menu 1 and 2)
 Paths: corpus/... and generated/... are ../../litmus/inputs/ (Kraken/Litmus at
-f676c1f2); split/... are ../../litmus-extra/inputs/split/ (with litmus-extra's
+0cdb45a9); split/... are ../../litmus-extra/inputs/split/ (with litmus-extra's
 offsets and caps); bm/... are ../inputs/.
 
 Each test's code and tables are those litmus-extra/gen/gen_extra.py's gen_test
@@ -22,8 +22,12 @@ the test. Kraken's allowed states (../../litmus/home/kraken_states.json,
 kraken_states_split.json, ../home/kraken_states_bm.json) are embedded, so the
 image counts the states Kraken forbids. A test the generator cannot translate
 is listed in OUTDIR/skipped.txt with the reason, and the image says so.
+Each states file must pass compare.py's check_ruleh_provenance (a refusal
+stops the build); the files' md5s and the Kraken revisions and binaries their
+meta names go into table.c as bm_states_source, which the image prints.
 Needs python3 only (no Kraken build); `make` runs it on the target.
 """
+import hashlib
 import json
 import pathlib
 import re
@@ -41,13 +45,38 @@ TYPES = ["wb", "wt", "uc", "wc"]
 TYPE_BYTES = 128 * 4096
 
 
+STATES_FILES = (HWVAL / "litmus" / "home" / "kraken_states.json", HWVAL / "litmus" / "home" / "kraken_states_split.json",
+                BM / "home" / "kraken_states_bm.json")
+
+
 def load_states():
+    """-> (the merged states, the source line the image prints). Each file goes through
+    compare.check_ruleh_provenance first, as bm_compare.py and compare.py read them: a
+    refusal stops the build (exit status 1), so a states file from another Kraken
+    cannot be embedded."""
+    sys.path.insert(0, str(HWVAL / "litmus" / "home"))
+    import compare  # noqa: E402
     st = {}
-    for f in (HWVAL / "litmus" / "home" / "kraken_states.json", HWVAL / "litmus" / "home" / "kraken_states_split.json",
-              BM / "home" / "kraken_states_bm.json"):
-        if f.exists():
-            st.update(json.loads(f.read_text())["tests"])
-    return st
+    src = []
+    for f in STATES_FILES:
+        if not f.exists():
+            continue
+        raw = f.read_bytes()
+        d = json.loads(raw)
+        bad = compare.check_ruleh_provenance(d)
+        if bad:
+            sys.exit(f"gen_bm.py: refused {f}: " + "; ".join(bad[:5]) + (f" (+{len(bad) - 5})" if len(bad) > 5 else ""))
+        st.update(d["tests"])
+        meta = d.get("meta", {})
+        part = f"{f.name} md5 {hashlib.md5(raw).hexdigest()}"
+        if meta.get("kraken_rev"):
+            part += f" kraken_rev {meta['kraken_rev']}"
+        if meta.get("binary_md5"):
+            part += f" binary_md5 {meta['binary_md5']}"
+        for x in meta.get("states_from", []):
+            part += f" states_from {x.get('kraken_rev')} binary_md5 {x.get('binary_md5')}"
+        src.append(part)
+    return st, "; ".join(src)
 
 
 def src_path(p):
@@ -174,7 +203,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for f in out.glob("t*.c"):
         f.unlink()
-    states = load_states()
+    states, source = load_states()
     n = 0
     skipped = []
     for line in pathlib.Path(lst).read_text().splitlines():
@@ -194,6 +223,7 @@ def main():
     tab = ['#include "xtest.h"'] + [f"extern const struct bm_xtest bm_xt_{i};" for i in range(n)]
     tab += ["const struct bm_xtest *const bm_xtests[] = {"] + [f"    &bm_xt_{i}," for i in range(n)] + ["    0,", "};",
             f"const int bm_nxtests = {n};",
+            f'const char bm_states_source[] = "{source}";',
             "const char bm_skipped[] = " + ("".join(f'\n    "{s.replace(chr(92), chr(92) * 2).replace(chr(34), chr(39))}\\n"' for s in skipped) or '""') + ";", ""]
     (out / "table.c").write_text("\n".join(tab))
     (out / "skipped.txt").write_text("".join(s + "\n" for s in skipped))

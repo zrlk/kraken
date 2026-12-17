@@ -42,4 +42,5 @@ struct bm_xtest {
 };
 extern const struct bm_xtest *const bm_xtests[];
 extern const int bm_nxtests;
+extern const char bm_states_source[];  /* the embedded states files (md5s) and the Kraken revisions and binaries they name */
 #endif

@@ -27,7 +27,7 @@
  *   after forcewake the acknowledge is set, and SOFT_SCRATCH(1) reads back
  *   two written values.
  *
- * Tests (Kraken/Promising/DevLitmusX64.lean at f676c1f2; the GPU's register
+ * Tests (Kraken/Promising/DevLitmusX64.lean at 0cdb45a9; the GPU's register
  * file as one peripheral, every access of a thread arriving in program order):
  *   GPU-D17   D17 on SOFT_SCRATCH(1): P0 writes 1, then a WB flag; P1 sees the
  *             flag and writes 2; the final value 1 is Forbidden.
@@ -222,7 +222,7 @@ void gpu_run(struct tbuf *log, u64 hz, int scale)
 {
     memset(&GPUSUM, 0, sizeof GPUSUM);
     g_hung = 0;
-    tb_s(log, "# Kraken bare-metal kit: GPU register tests (P3b). Kraken: Kraken/Promising/DevLitmusX64.lean at f676c1f2.\n");
+    tb_s(log, "# Kraken bare-metal kit: GPU register tests (P3b). Kraken: Kraken/Promising/DevLitmusX64.lean at 0cdb45a9.\n");
     tb_s(log, "# Conditions: SOFT_SCRATCH(1), (2) mapped strong UC (PAT entry 3), GuC in reset, forcewake held, each test\n");
     tb_s(log, "# thread on its own CPU, firmware quiet. class=finding: a seen>0 contradicts Kraken's arrival-order rule.\n");
     if (!G.ok) { gskip(log, "GPU", G.why); tb_s(log, "gpu.writes: none\n"); return; }

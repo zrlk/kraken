@@ -1,0 +1,13 @@
+AArch64 SB+ldsetal-fences
+"SB: each thread STR 1 to its own location, LDSETAL on a private third location, then LDR of the other. Expected: forbidden (inferred from the models, not yet run on hardware: an LSE *AL RMW acts as a full barrier between the STR and the LDR)"
+{
+ 0:X1=x; 0:X2=y; 0:X4=z0;
+ 1:X1=y; 1:X2=x; 1:X4=z1;
+}
+ P0               | P1               ;
+ MOV W0,#1        | MOV W0,#1        ;
+ STR W0,[X1]      | STR W0,[X1]      ;
+ LDSETAL W0,W5,[X4] | LDSETAL W0,W5,[X4] ;
+ LDR W3,[X2]      | LDR W3,[X2]      ;
+
+exists (0:X3=0 /\ 1:X3=0)

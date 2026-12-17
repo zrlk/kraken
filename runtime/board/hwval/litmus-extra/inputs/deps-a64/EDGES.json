@@ -34,7 +34,7 @@
    "why": "observing one half of a 16-byte location is a mixed-size access, which Kraken refuses; the STP tests here write two 8-byte (or 4-byte) locations, where depsLSE2 keeps the split (corpus/aarch64-pairs/lse2 covers the 16-byte case)"
   }
  ],
- "kraken_rev": "147dae44",
+ "kraken_rev": "0cdb45a9ecc4fc1b2c3f64488650d296fb2d57d3",
  "tests": {
   "deps-a64/LB+addr-CAS.litmus": {
    "class": "addr-st",

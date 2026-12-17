@@ -81,7 +81,7 @@
   }
  },
  "kit": "x86_64-linux-extra",
- "kraken_rev": "f676c1f2da991380b7b997cee2fcbe91874c5ac3",
+ "kraken_rev": "0cdb45a9ecc4fc1b2c3f64488650d296fb2d57d3",
  "litmus7_version_refusing": "7.58",
  "title": "x86-64 Linux: harness for tests litmus7 cannot parse, and misaligned accesses"
 }

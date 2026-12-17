@@ -1,6 +1,6 @@
 # The bare-metal kit's tests: a litmus file, its memory types, options (gen/gen_bm.py).
 # m1 marks the M1 set (menu 1 and 2); everything runs with menu 3-5.
-# corpus/... generated/...: ../litmus/inputs (Kraken/Litmus at f676c1f2); split/...:
+# corpus/... generated/...: ../litmus/inputs (Kraken/Litmus at 0cdb45a9); split/...:
 # ../litmus-extra/inputs/split; bm/...: inputs/ here. corpus/x86 (the 32-bit Intel
 # dialect, 21 tests) is not translated: the same shapes are in corpus/x86_64 and generated/x86_64.
 

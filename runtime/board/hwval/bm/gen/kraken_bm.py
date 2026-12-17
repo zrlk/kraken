@@ -5,8 +5,14 @@ krakenlitmus_x64 binary of a Kraken build (the one that made
 the same format: {"meta": ..., "tests": {"bm/<path>": {"name", "states",
 "verdict", "kraken_cmd"}}}.
 
-Usage: kraken_bm.py KRAKENLITMUS_X64
+Usage: kraken_bm.py KRAKENLITMUS_X64 KRAKEN_TREE
+
+KRAKEN_TREE is the clean Kraken checkout the binary was built from; its HEAD
+(which must be ../../litmus/inputs/SOURCE.txt's revision) and the binary's
+md5 go into the file's meta (kraken_rev, kraken_tree, binary_md5), which
+compare.check_ruleh_provenance checks and the image prints.
 """
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -37,12 +43,24 @@ def states_of(binary, path):
 
 
 def main():
-    binary = sys.argv[1]
+    if len(sys.argv) != 3:
+        sys.exit("usage: kraken_bm.py KRAKENLITMUS_X64 KRAKEN_TREE")
+    binary, tree = sys.argv[1], sys.argv[2]
+    git = lambda *a: subprocess.run(["git", "-C", tree, *a], capture_output=True, text=True, check=True).stdout.strip()
+    if git("status", "--porcelain", "--untracked-files=no"):
+        sys.exit(f"kraken_bm.py: {tree} has local changes")
+    sys.path.insert(0, str(HERE.parent.parent / "litmus" / "home"))
+    import compare  # noqa: E402
+    rev = git("rev-parse", "HEAD")
+    if rev != compare.inputs_rev():
+        sys.exit(f"kraken_bm.py: {tree} is at {rev[:8]}, the inputs at {compare.inputs_rev()[:8]} (../../litmus/inputs/SOURCE.txt)")
     tests = {}
     for p in sorted(INPUTS.rglob("*.litmus")):
         tests["bm/" + str(p.relative_to(INPUTS))] = states_of(binary, p)
     meta = {"generator": "runtime/board/hwval/bm/gen/kraken_bm.py",
-            "kraken": "krakenlitmus_x64 of the build that wrote ../../litmus/home/kraken_states.json"}
+            "kraken": "krakenlitmus_x64 of the build that wrote ../../litmus/home/kraken_states.json",
+            "kraken_rev": rev, "kraken_tree": git("rev-parse", "HEAD^{tree}"),
+            "binary_md5": hashlib.md5(pathlib.Path(binary).read_bytes()).hexdigest()}
     OUT.write_text(json.dumps({"meta": meta, "tests": tests}, indent=1, sort_keys=True) + "\n")
     for k, v in tests.items():
         print(k, v["verdict"], len(v["states"]))

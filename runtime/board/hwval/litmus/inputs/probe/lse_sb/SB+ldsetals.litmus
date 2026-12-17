@@ -1,0 +1,12 @@
+AArch64 SB+ldsetals
+"SB: each thread LDSETAL 1 to its own location, then LDR of the other. Expected: forbidden (inferred from the models, not yet run on hardware: an LSE *AL RMW orders its write before po-later loads)"
+{
+ 0:X1=x; 0:X2=y;
+ 1:X1=y; 1:X2=x;
+}
+ P0               | P1               ;
+ MOV W0,#1        | MOV W0,#1        ;
+ LDSETAL W0,W5,[X1] | LDSETAL W0,W5,[X1] ;
+ LDR W3,[X2]      | LDR W3,[X2]      ;
+
+exists (0:X3=0 /\ 1:X3=0)

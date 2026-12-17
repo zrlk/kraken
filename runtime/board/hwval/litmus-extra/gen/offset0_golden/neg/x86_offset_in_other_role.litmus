@@ -1,0 +1,10 @@
+X86_64 H-x86-U4o6+2W
+"refusal case (the offset as a displacement off another base), off=6"
+{
+uint64_t z;
+0:rsi=x; 1:rsi=x; 0:rax=0x11111111; 1:rax=0x22222222;
+}
+ P0                | P1                ;
+ movl %eax,6(%rsi) | movl %eax,6(%rsi) ;
+ movl 6(%rsi),%ebx | movl 6(%rdi),%ebx ;
+exists (not ((0:rbx=0x11111111 \/ 0:rbx=0x22222222) /\ (1:rbx=0x11111111 \/ 1:rbx=0x22222222)))

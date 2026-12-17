@@ -45,9 +45,10 @@ Every misaligned test of this directory has a `ruleh` record in
 separates, and Kraken's own verdict from a rule-H build (`kraken_h`, "pending
 H" until there is one). compare.py labels them "rule-H separating" and lists
 each with the hardware's outcome (completed, torn, or SIGBUS) in its section
-(4). While Kraken H is pending, every torn value or SIGBUS is a finding (in
-(1) too), against the Kraken binary that produced the states (base, which makes
-every access one event). Once a rule-H build's verdicts are recorded, it stays a
+(4). The record's `states` are its untorn states: Kraken's states for the test
+at offset 0 (a ruleh-* test as its `offset0_variant`; see REGEN.md), from the
+same revision as `kraken_h`. While Kraken H is pending, every torn value or SIGBUS
+is a finding (in (1) too). Once a rule-H build's verdicts are recorded, it stays a
 finding on a "one event" row and becomes information on a "fault" row, where
 Kraken stops the program and claims nothing. On a "fault (strict until tested)"
 row a torn value stays a finding (it would rule out loosening the rule), a
@@ -68,9 +69,10 @@ the results' machine record (`uscat`).
 | AArch64 `ruleh-a64/H-a64-LDXR8o4` (STR+LDXR, LDXR/STXR loops), `H-a64-CASPW4+2W` | lse2 / base | fault (strict until tested) / fault | exclusives and W-register CASP inside a 16-byte block (SIGBUS expected) |
 | AArch64 `ruleh-a64/H-a64-CASP16o8` | both | fault | CASP of X registers: total-size alignment |
 
-Kraken's states today come from base (f676c1f2), which makes every access one
-event, so a torn value on a fault row is counted as a finding until `kraken_h`
-is filled in; compare.py says so on the line.
+Kraken's states come from a rule-H build (0cdb45a9), and each rule-H row also
+records Kraken H's own verdict (`kraken_h`, per machine row): a tear or SIGBUS on
+a row where Kraken H faults is information, a tear on a one-event or
+strict-until-tested row is a finding; compare.py says so on the line.
 
 ### Every ordered pair of CPUs
 
@@ -103,8 +105,8 @@ completed untorn, and says "no tear on any pair" where none tore.
 Kraken's table claims, or claims is absent: `Operation.deps`
 (`Kraken/AArch64/Deps.lean`), refined per state by `deps`/`depsLSE2`
 (`Kraken/Promising/AArch64.lean`) and turned into views by
-`instrViews`/`finishInstr` (`Kraken/Promising/Machine.lean`), at 147dae44 (f676c1f2
-with the write-back dependency fix). An MP
+`instrViews`/`finishInstr` (`Kraken/Promising/Machine.lean`), at 0cdb45a9
+(which has the write-back dependency fix). An MP
 test (P0: write x, DMB ST, write y; P1: read y, edge, read x) checks an edge that
 should order two reads; an LB test (P0: read x, edge, write y; P1: read y, DMB SY,
 write x) checks an edge that should order a read before a write. The edge is the
@@ -126,7 +128,7 @@ order the accesses by themselves are left out (`EDGES.json`, "excluded").
 | `none` | 50 | negative controls, where the table claims no edge: STXR/STXP data, unselected CSEL source, CSEL condition -> read, control -> read without ISB, the loaded value -> a load's written-back base, CAS Rs after the CAS, MOVZ/MOVN, killed registers and flags, the STP slot that does not depend |
 
 `../litmus/home/kraken_states_deps.json` holds, per test, the table's verdict,
-Kraken's states (krakenlitmus_aarch64 at 147dae44, fuel 64, and with `-lse2`),
+Kraken's states (krakenlitmus_aarch64 at 0cdb45a9, fuel 64, and with `-lse2`),
 the states of a second Kraken binary when given (`alt`; none recorded) and the
 pinned herd's (7.58+1 9574394f, Arm ARM M.d, `-variant mixed`). Kraken agrees
 with the table on 448 of 450 tests. Kraken and herd differ on 8: herd forbids
@@ -149,5 +151,6 @@ prints, per test, FINDING (a hardware state Kraken forbids), information (a stat
 herd forbids but Kraken allows, an `exists` outcome observed where Kraken allows it,
 or a test that did not run) or agree, a table per edge class, and the
 Kraken/herd/table disagreements. `python3 gen/deps_compare.py --selftest` injects a
-forbidden state, a herd-only state and a missing test; `python3 gen/deps_gen.py
+forbidden state, a herd-only state and a missing test, and checks that a states file at
+another Kraken revision than the inputs' is refused (as it is in every run); `python3 gen/deps_gen.py
 --selftest` checks the generator. Regenerating: `REGEN.md`.

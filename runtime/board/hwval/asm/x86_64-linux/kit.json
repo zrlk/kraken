@@ -31051,14 +31051,19 @@
 }
 ],
 "generated_from": {
-"commit": "4c36a4aa38f026d60607d28c7de083e66103bc95",
+"commit": "0cdb45a9ecc4fc1b2c3f64488650d296fb2d57d3",
 "harness": "Kraken/X64/Test/asm_tests.py",
 "harness_md5": "9c425a6e410eb9b065da590bebeb3709",
+"kit_local_tests": {
+"dir": "kraken_x64",
+"files": {
+"test_tzcnt_zero.S": "56cfd3450bcae0c564acf228298c2691"
+}
+},
 "tests_dir": "Kraken/X64/Test/asm",
 "tests_md5": "e522c88628e3c113c1162edb0f50a4c0",
-"uncommitted_test_changes": [
-"?? Kraken/X64/Test/asm/test_tzcnt_zero.S"
-]
+"tree": "5f7e31ee13229c1ad65868ed35684eac2a1f9e51",
+"uncommitted_test_changes": []
 },
 "isa": "x64",
 "kit": "x86_64-linux",

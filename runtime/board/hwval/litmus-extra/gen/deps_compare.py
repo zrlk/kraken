@@ -33,6 +33,11 @@ orders anything.
 
 Exit status 1 if there is a FINDING or a control gap.
 
+Both states files must be at the inputs' revision (../../litmus/inputs/SOURCE.txt): every
+revision they record, as compare.py's check_ruleh_provenance checks it, and every
+kraken_binary's Kraken revision. A stale file is refused (exit status 1) before anything is
+compared; --selftest also checks that copies at another revision are refused.
+
 Reading the logs, the state normalisation and the widths are compare.py's
 (../../litmus/home/compare.py), so a state is the same here as there.
 """
@@ -216,6 +221,49 @@ def selftest(states):
     return 0 if ok else 1
 
 
+def check_states_rev(d):
+    """-> the reasons a states file may not be used: compare.py's check_ruleh_provenance (every
+    revision it records must be the inputs' revision, ../../litmus/inputs/SOURCE.txt), and each
+    "kraken_binary" naming its Kraken revision must name that one too."""
+    bad = C.check_ruleh_provenance(d)
+    want = C.inputs_rev()
+    named = [("meta", d.get("meta", {}).get("kraken_binary"))]
+    named += [(t, r.get("kraken_binary")) for t, r in sorted(d.get("tests", {}).items())]
+    for where, b in named:
+        for rev in re.findall(r"Kraken ([0-9a-f]{40})", b or ""):
+            if rev != want:
+                bad.append(f"{where}: kraken_binary from {rev[:8]}, not the inputs' revision {want[:8]}")
+    return bad
+
+
+def load_states(path):
+    """A states file, refused (SystemExit) if check_states_rev finds it stale."""
+    d = json.loads(pathlib.Path(path).read_text())
+    bad = check_states_rev(d)
+    if bad:
+        raise SystemExit(f"deps_compare.py: refused {path}: " + "; ".join(bad[:5]) + (f" (+{len(bad) - 5})" if len(bad) > 5 else ""))
+    return d
+
+
+def selftest_states_rev(states):
+    """The states file is usable; complete, self-consistent copies at another revision (the
+    file, and one test's kraken_binary alone), and a meta naming no revision, are refused."""
+    text = json.dumps(states)
+    t0 = sorted(states["tests"])[0]
+    one = json.loads(text)
+    one["tests"][t0]["kraken_binary"] = f"krakenlitmus_aarch64 (Kraken {C.OTHER_REV})"
+    nometa = json.loads(text)
+    for k in ("kraken_rev", "inputs_rev", "states_from"):
+        nometa["meta"].pop(k, None)
+    cases = [("the file at another revision", json.loads(C.at_other_rev(text))),
+             ("one test's kraken_binary from another revision", one), ("a meta naming no revision", nometa)]
+    refused = [(why, bool(check_states_rev(c))) for why, c in cases]
+    ok = not check_states_rev(states) and all(r for _, r in refused)
+    print(f"SELFTEST states revision {'PASS' if ok else 'FAIL'}: the states file usable; refused: "
+          + ", ".join(f"{why} ({'refused' if r else 'ACCEPTED'})" for why, r in refused))
+    return ok
+
+
 def controls(control_states, logs, kits, out=sys.stdout):
     """compare.py's (5) for this kit: -> the gaps (printed)."""
     ctl, gaps, na = C.kit_controls(kits)
@@ -270,11 +318,11 @@ def main():
     ap.add_argument("--control-states", default=str(CONTROL_STATES))
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
-    states = json.loads(pathlib.Path(args.states).read_text())
-    control_states = json.loads(pathlib.Path(args.control_states).read_text())
+    states = load_states(args.states)
+    control_states = load_states(args.control_states)
     if args.selftest:
         r = selftest(states)
-        return 0 if selftest_controls(control_states) and r == 0 else 1
+        return 0 if selftest_controls(control_states) and selftest_states_rev(states) and r == 0 else 1
     if not args.results:
         ap.error("no results given")
     with tempfile.TemporaryDirectory() as tmp:

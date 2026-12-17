@@ -2,9 +2,10 @@
  * Bare-metal kit: bm.efi, the litmus runs (M1 and P2).
  *
  * Menu: 1 M1 quick, 2 M1 full, 3/4/5 every test for about 15 min, 1 h or 3 h,
- * F facts only. Records the board facts (facts.c), then runs the tests of the
- * generated table on each memory type they list, all CPUs on the kit's page
- * tables and PAT, and writes on the boot stick:
+ * W the page-walk test (awalk.c), F facts only. Records the board facts
+ * (facts.c), then runs the tests of the generated table on each memory type
+ * they list, all CPUs on the kit's page tables and PAT, and writes on the boot
+ * stick:
  *   \kraken\bm-<time>\facts.txt          the machine record (as bm_facts.efi)
  *   \kraken\bm-<time>\logs\bm-<type>.log litmus7-format logs, one per base type
  *   \kraken\bm-<time>\MANIFEST.json      the tests per log (compare.py reads it)
@@ -17,6 +18,7 @@
 #include "xrun.h"
 #include "devices.h"
 #include "gpu.h"
+#include "awalk.h"
 
 #define MAXT 512
 #define LOGCAP (4u << 20)
@@ -90,6 +92,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
     ST = systab; BS = systab->BootServices; IMG = image;
     BS->SetWatchdogTimer(0, 0, 0, NULL);
     ST->ConOut->ClearScreen(ST->ConOut);
+    con_s("Kraken states embedded: "); con_s(bm_states_source); con_s("\n\n");
     con_s("Kraken bare-metal kit: litmus tests on WB, WT, UC and WC memory (bm.efi)\n\n"
           "Starts every CPU through the firmware's MP services, maps the kit's own\n"
           "RAM with each memory type in its own page tables (PAT), runs the litmus\n"
@@ -103,18 +106,19 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
           "  S  all tests, 50 ms each (about 1 minute: checks that everything runs)\n"
           "  D  device tests (I/O APIC, HPET, a PCI function's Interrupt Line; about 1 minute)\n"
           "  G  GPU register tests (GuC scratch registers; opt-in, read the warning)\n"
+          "  W  page-walk test (A-WALK: page walks against a page-table writer; about 16 min)\n"
           "  F  board facts only\n"
           "  Esc  exit without doing anything\n\n"
-          "Press 1, 2, 3, 4, 5, S, D, G or F.\n");
+          "Press 1, 2, 3, 4, 5, S, D, G, W or F.\n");
     drain_keys();
     int key;
     for (;;) {
         key = wait_key(0);
         if (key == 0x1b) return EFI_ABORTED;
-        if ((key >= '1' && key <= '5') || key == 's' || key == 'S' || key == 'd' || key == 'D' || key == 'g' || key == 'G' || key == 'f' || key == 'F') break;
+        if ((key >= '1' && key <= '5') || key == 's' || key == 'S' || key == 'd' || key == 'D' || key == 'g' || key == 'G' || key == 'w' || key == 'W' || key == 'f' || key == 'F') break;
     }
     static const char *const modes[] = {"m1-quick", "m1-full", "all-15min", "all-1h", "all-3h"};
-    const char *mode = (key >= '1' && key <= '5') ? modes[key - '1'] : (key == 's' || key == 'S') ? "all-smoke" : (key == 'd' || key == 'D') ? "devices" : (key == 'g' || key == 'G') ? "gpu" : "facts";
+    const char *mode = (key >= '1' && key <= '5') ? modes[key - '1'] : (key == 's' || key == 'S') ? "all-smoke" : (key == 'd' || key == 'D') ? "devices" : (key == 'g' || key == 'G') ? "gpu" : (key == 'w' || key == 'W') ? "awalk" : "facts";
     sel_m1 = key == '1' || key == '2';
     u64 total_ms = key == '3' ? 15 * 60000ULL : key == '4' ? 60 * 60000ULL : key == '5' ? 180 * 60000ULL : 0;
     u64 per_ms = key == '1' ? 400 : key == '2' ? 20000 : (key == 's' || key == 'S') ? 50 : 0;
@@ -125,6 +129,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
     s_dir = bm_results_dir(&dir, stamp, sizeof stamp);
     tb_ks(FT, "results.dir", stamp[0] ? stamp : "(none)");
     tb_ks(FT, "run.mode", mode);
+    tb_ks(FT, "run.states_source", bm_states_source);
     facts_status("results.mkdir", s_dir);
     if (!EFI_ERROR(s_dir)) {
         bm_write_file(dir, L"facts.txt", FT->p, FT->n);
@@ -289,6 +294,49 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
     } else if (gpumode) {
         tb_s(FT, "run.refused: the kit's page tables are not usable (see window.*)\n");
     }
+    /* A-WALK: the page-walk test (awalk.c), after a screen that gives its length. */
+    int awmode = key == 'w' || key == 'W';
+    static struct tbuf AL;
+    EFI_STATUS s_aw = EFI_NOT_STARTED;
+    int aw_ran = 0;
+    const char *aw_len = "normal";
+    if (awmode && types_ok) {
+        char *p = (char *)bm_alloc_pages(64);
+        tb_init(&AL, p ? p : info_mem, p ? 64 * 4096 : 1);
+        int a_ok = awalk_prepare(&AL);
+        con_s("\n");
+        con_flush_tb(&AL, 0);
+        if (a_ok) {
+            con_s("The test maps and unmaps pages in unused slots of the kit's own page tables\n"
+                  "only; no device register is touched. Choose its length:\n"
+                  "  W  normal: each of the 8 variants for about 2 minutes (about 16 minutes)\n"
+                  "  S  smoke: 50 ms per step (under a minute: checks that it runs)\n"
+                  "  L  long: each variant for about 10 minutes (about 80 minutes)\n"
+                  "(any other key: skip).\n");
+            drain_keys();
+            int k2 = wait_key(0);
+            u64 combo_ms = 0;
+            if (k2 == 'w' || k2 == 'W') { aw_len = "normal"; combo_ms = 120000; }
+            else if (k2 == 's' || k2 == 'S') { aw_len = "smoke"; combo_ms = 0; }
+            else if (k2 == 'l' || k2 == 'L') { aw_len = "long"; combo_ms = 600000; }
+            else aw_len = "skipped";
+            if (k2 == 'w' || k2 == 'W' || k2 == 's' || k2 == 'S' || k2 == 'l' || k2 == 'L') {
+                EFI_TPL old = BS->RaiseTPL(TPL_HIGH_LEVEL);
+                mp_run(job_enter, NULL, all);
+                awalk_run(&AL, hz, aw_len, combo_ms);
+                if (!awalk_stuck()) mp_run(job_leave, NULL, all);
+                else win_leave_this_cpu(0);
+                BS->RestoreTPL(old);
+                aw_ran = 1;
+            } else {
+                tb_s(&AL, "awalk.skipped: not run, another key at the length prompt\n");
+            }
+        }
+        awalk_finish();
+        if (!EFI_ERROR(s_logs)) s_aw = bm_write_file(logs, L"bm-awalk.log", AL.p, AL.n);
+    } else if (awmode) {
+        tb_s(FT, "run.refused: the kit's page tables are not usable (see window.*)\n");
+    }
     mp_stop();
     tb_kv(FT, "run.hung", (u64)bm_hung);
     tb_kv(FT, "run.aps_left_stuck", (u64)MP.stuck);
@@ -298,6 +346,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
     tb_ks(&I, "kit", "x86_64-bm");
     tb_ks(&I, "mode", mode);
     tb_ks(&I, "stamp", stamp);
+    tb_ks(&I, "states_source", bm_states_source);
     tb_kv(&I, "ms_per_test_and_type", per_ms);
     tb_kv(&I, "pairs", npairs);
     tb_kv(&I, "pairs_run", ran);
@@ -366,6 +415,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
         dg_line(line);
         for (int k = 0; k < GPUSUM.findings && k < 4; k++) { tb_init(&L, line, sizeof line); tb_s(&L, "GPU FINDING "); tb_s(&L, GPUSUM.line[k]); dg_line(line); }
     }
+    if (awmode) awalk_digest(aw_len, aw_ran, s_aw);
     if (per_ms && types_ok) {
         tb_init(&L, line, sizeof line); tb_s(&L, "KRAKEN-FORBIDDEN WB "); tb_u(&L, forbidden_wb);
         tb_s(&L, " OTHER "); tb_u(&L, outside_other); dg_line(line);

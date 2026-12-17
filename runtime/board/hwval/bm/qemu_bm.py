@@ -109,25 +109,30 @@ def monitor(path, cmd):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", default="quick", choices=["facts", "quick", "full", "all15", "smoke", "dev", "gpu"],
+    ap.add_argument("--mode", default="quick", choices=["facts", "quick", "full", "all15", "smoke", "dev", "gpu", "awalk"],
                     help="facts: build/esp_facts.img; quick/full/all15: build/esp.img, menu key 1, 2, 3 or S")
     ap.add_argument("--image", default=None)
     ap.add_argument("--out", default=str(HERE / "build/qemu-out"))
     ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--neg", type=int, default=0, choices=[0, 1, 2, 3, 4, 5],
+                    help="awalk: the image was built with make AWALK_NEG=N; check that control's outcome")
     a = ap.parse_args()
     if a.image is None:
         a.image = str(HERE / ("build/esp_facts.img" if a.mode == "facts" else "build/esp.img"))
     if a.mode == "facts":
         a.prompts, a.keys = "Press any key to start|PRESS A KEY TO POWER OFF", "ret"
     else:
-        a.prompts = "Press 1, 2, 3, 4, 5, S, D, G or F.|PRESS A KEY TO POWER OFF"
-        a.keys = {"quick": "1", "full": "2", "all15": "3", "smoke": "s", "dev": "d", "gpu": "g"}[a.mode] + ",ret"
+        a.prompts = "Press 1, 2, 3, 4, 5, S, D, G, W or F.|PRESS A KEY TO POWER OFF"
+        a.keys = {"quick": "1", "full": "2", "all15": "3", "smoke": "s", "dev": "d", "gpu": "g", "awalk": "w"}[a.mode] + ",ret"
         if a.mode == "dev":
-            a.prompts = "Press 1, 2, 3, 4, 5, S, D, G or F.|Press D again to run them|PRESS A KEY TO POWER OFF"
+            a.prompts = "Press 1, 2, 3, 4, 5, S, D, G, W or F.|Press D again to run them|PRESS A KEY TO POWER OFF"
             a.keys = "d,d,ret"
         if a.mode == "gpu":
-            a.prompts = "Press 1, 2, 3, 4, 5, S, D, G or F.|cannot run (nothing was written). Press any key.|PRESS A KEY TO POWER OFF"
+            a.prompts = "Press 1, 2, 3, 4, 5, S, D, G, W or F.|cannot run (nothing was written). Press any key.|PRESS A KEY TO POWER OFF"
             a.keys = "g,ret,ret"
+        if a.mode == "awalk":
+            a.prompts = "Press 1, 2, 3, 4, 5, S, D, G, W or F.|(any other key: skip).|PRESS A KEY TO POWER OFF"
+            a.keys = "w,s,ret"
     qdir = os.environ.get("KRAKEN_QEMU_DIR")
     if not qdir:
         sys.exit("set KRAKEN_QEMU_DIR (qemu-system-x86_64 and fw/edk2-*.fd)")
@@ -191,6 +196,8 @@ def main():
         return check(files, out, a.mode) | check_dev(out)
     if a.mode == "gpu":
         return check(files, out, a.mode) | check_gpu(out)
+    if a.mode == "awalk":
+        return check(files, out, a.mode) | check_awalk(out, a.neg)
     return check(files, out, a.mode) | (check_bm(out) if a.mode != "facts" else 0)
 
 
@@ -243,6 +250,78 @@ def check_gpu(out):
     for x in fails:
         print("FAIL: " + x)
     print("PASS (gpu skipped cleanly)" if not fails else "FAIL (gpu)")
+    return 1 if fails else 0
+
+
+def check_awalk(out, neg):
+    """The page-walk test (W, smoke length). Under TCG a guest page walk reads the
+    guest's tables through the host's coherent memory, so no fault and no wrong
+    token is expected; the NEG builds must show their control's outcome."""
+    dirs = sorted((out / "kraken").glob("bm-*"))
+    log = dirs[-1] / "logs" / "bm-awalk.log" if dirs else None
+    if not log or not log.exists():
+        print("FAIL: no logs/bm-awalk.log")
+        return 1
+    text = log.read_text()
+    nrec = 0
+    for l in text.splitlines():
+        nrec += l.startswith("AWREC ")
+        if not l.startswith("AWREC ") or nrec <= 6:
+            print("  " + l[:160])
+    tot = {}
+    for l in text.splitlines():
+        m = re.match(r"AWTOTAL (\S+) (\S+) (.*)", l)
+        if m:
+            tot[m.group(1) + " " + m.group(2)] = dict(x.split("=", 1) for x in m.group(3).split())
+    fails = []
+    want = ["%s %s" % (v, k) for v in ("V1cold", "V1warm", "V2", "V3") for k in ("ld", "st")]
+    m = re.search(r"^AWHUNG(.*)$", text, re.M)
+    hung = bool(m)
+    un = re.search(r"unexpected_pf slot=(\d+) cr2=0x([0-9a-f]+)", m.group(1)) if m else None
+    if neg in (2, 3, 4):
+        # 2: the BSP's reader faults outside the labels (it leaves the run); 3: a reader's access
+        # goes to another page of its own slot (RIP at the label, CR2 off the iteration's page);
+        # 4: an AP's reader faults outside the labels (the BSP's deadline reports it).
+        if not un:
+            fails.append("NEG %d: no AWHUNG unexpected_pf" % neg)
+        elif neg == 2 and (un.group(1) != "0" or "the run stopped" not in m.group(1)):
+            fails.append("NEG 2: not the BSP leaving the run: " + m.group(1))
+        elif neg == 3 and int(un.group(2), 16) % (1 << 39) != 256 << 30:
+            fails.append("NEG 3: CR2 is not the wrong address (slot base + 256 GiB)")
+        elif neg == 4 and (un.group(1) == "0" or "did not come back by the deadline" not in m.group(1)):
+            fails.append("NEG 4: not an AP caught by the deadline: " + m.group(1))
+        if "awalk.reading: INCOMPLETE" not in text:
+            fails.append("NEG %d: the reading is not INCOMPLETE" % neg)
+    else:
+        if hung:
+            fails.append("the run stopped (AWHUNG)")
+        miss = [w for w in want if w not in tot]
+        if miss:
+            fails.append("no AWTOTAL for " + ", ".join(miss))
+        for w, kv in tot.items():
+            pf, it, wr, be = (int(kv.get(x, "0")) for x in ("pf", "iters", "wrong_token", "bad_err"))
+            if it == 0:
+                fails.append("%s: no iterations" % w)
+            if neg == 0 and (pf or wr or be):
+                fails.append("%s: pf=%d wrong_token=%d bad_err=%d under TCG" % (w, pf, wr, be))
+            if neg == 1 and (pf < it // 2 or be or wr):
+                fails.append("NEG 1 %s: pf=%d for %d iterations, bad_err=%d, wrong_token=%d" % (w, pf, it, be, wr))
+            if neg == 5 and (wr != it or pf or be):
+                fails.append("NEG 5 %s: wrong_token=%d for %d iterations, pf=%d, bad_err=%d" % (w, wr, it, pf, be))
+        if neg == 1:
+            for v, walk in (("V1cold", "PTE not present"), ("V2", "PDE not present"), ("V3", "PDPTE not present")):
+                if not re.search(r"AWREC %s \S+ .* walk=%s" % (v, walk), text):
+                    fails.append("NEG 1: no %s record with walk=%s" % (v, walk))
+        if neg == 5 and not re.search(r"^AWWRONG .* value=0x0000000000000000$", text, re.M):
+            fails.append("NEG 5: no AWWRONG record with value 0")
+    r = subprocess.run([sys.executable, str(HERE / "home" / "bm_compare.py"), str(dirs[-1])],
+                       capture_output=True, text=True)
+    (out / "bm_compare.txt").write_text(r.stdout + r.stderr)
+    if (r.returncode != 0) != (neg != 0):
+        fails.append("bm_compare rc %d" % r.returncode)
+    for x in fails:
+        print("FAIL: " + x)
+    print(("PASS (awalk%s)" % (" NEG %d" % neg if neg else "")) if not fails else "FAIL (awalk)")
     return 1 if fails else 0
 
 

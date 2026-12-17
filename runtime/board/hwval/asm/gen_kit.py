@@ -25,6 +25,10 @@ x86-64 has no initial-register input in krakenrunner_x64, so non-gate inputs
 are a movabsq prelude that is part of the test text: the same text is run
 natively and by Kraken. rsp is never set; ymm registers are not fuzzed.
 Native-only extras (traps expected): extra_x64/, extra_a64/ next to this script.
+Kit-local gate tests: kraken_x64/, kraken_a64/ next to this script hold gate tests of
+Kraken/<ISA>/Test/asm's form that are not in the Kraken tree. They are generated exactly as
+if they were in that directory (same name, same order, gate inputs and Kraken comparison);
+a name that exists in the tree as well is refused. kit.json lists them with their md5.
 """
 import argparse
 import sys as _sys
@@ -48,11 +52,11 @@ EDGE = [0, 1, (1 << 64) - 1, 1 << 63, (1 << 63) - 1, 0x80000000, 0x7FFFFFFF,
         0x5555555555555555, 0xAAAAAAAAAAAAAAAA, 0x0123456789ABCDEF, 63, 64]
 KITS = {
     "x86_64-linux": dict(isa="x64", alias="n200", harness="Kraken/X64/Test/asm_tests.py",
-                         tests="Kraken/X64/Test/asm", extra="extra_x64", readme="README_x86_64-linux.md",
+                         tests="Kraken/X64/Test/asm", extra="extra_x64", local="kraken_x64", readme="README_x86_64-linux.md",
                          as_default=["as"], as_flags=[], ld_default=["ld"], dump_bytes=(16 + 1) * 8 + 16 * 32,
                          boiler_names=["REGS", "SAFE_YMMS", "get_boilerplate"]),
     "aarch64-linux": dict(isa="a64", alias="arm64", harness="Kraken/AArch64/Test/asm_tests.py",
-                          tests="Kraken/AArch64/Test/asm", extra="extra_a64", readme="README_aarch64-linux.md",
+                          tests="Kraken/AArch64/Test/asm", extra="extra_a64", local="kraken_a64", readme="README_aarch64-linux.md",
                           as_default=["as"], as_flags=["-march=armv8.4-a"], ld_default=["ld"], dump_bytes=33 * 8,
                           boiler_names=["get_boilerplate"]),
 }
@@ -137,12 +141,28 @@ def main():
         sys.exit("unknown kit %s" % args.kit)
     cfg = KITS[name]
     root = Path(args.kraken).resolve()
+    # The kit is generated from a committed tree only: a test or harness change not in HEAD
+    # (modified, staged or untracked) is refused, so generated_from.commit names every input.
+    st = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", cfg["tests"], cfg["harness"]],
+                        capture_output=True, text=True)
+    head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    if st.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", head):
+        sys.exit("gen_kit.py: refused: %s is not a git checkout with a commit at HEAD" % root)
+    if st.stdout.strip():
+        sys.exit("gen_kit.py: refused: %s has test or harness changes against HEAD %s: %s"
+                 % (root, head[:12], "; ".join(st.stdout.splitlines()[:5])))
     hpath = root / cfg["harness"]
     hsrc = hpath.read_text()
     hmd5 = hashlib.md5(hsrc.encode()).hexdigest()
     h = load_module(hpath, "harness_" + cfg["isa"])
     tdir = root / cfg["tests"]
-    files = sorted(tdir.rglob("*.S"))  # the harness's order
+    # the harness's order: by path under the tests directory; kit-local gate tests sort in by name
+    local = sorted((HERE / cfg["local"]).glob("*.S"))
+    clash = [f.name for f in local if (tdir / f.name).exists()]
+    if clash:
+        sys.exit("gen_kit.py: refused: kit-local tests also in %s: %s" % (cfg["tests"], " ".join(clash)))
+    files = sorted(list(tdir.rglob("*.S")) + [tdir / f.name for f in local])
+    local_src = {tdir / f.name: f for f in local}
     extras = sorted((HERE / cfg["extra"]).glob("*.S"))
     out = Path(args.out).resolve() / name
     if out.exists():
@@ -158,7 +178,7 @@ def main():
     for idx, f in enumerate(files + extras):
         is_extra = idx >= len(files)
         rel = "extra/" + f.name if is_extra else f.relative_to(tdir).as_posix()
-        text = f.read_text()
+        text = (local_src.get(f, f)).read_text()
         md5.update(rel.encode() + b"\0" + text.encode())
         (out / "tests" / rel).parent.mkdir(parents=True, exist_ok=True)
         (out / "tests" / rel).write_text(text)
@@ -205,10 +225,12 @@ def main():
         return subprocess.run(["git", "-C", str(root)] + list(a), capture_output=True, text=True).stdout.strip()
     kit = {
         "kit": name, "alias": cfg["alias"], "isa": cfg["isa"], "kit_version": 2,
-        "generated_from": {"commit": git("rev-parse", "HEAD"), "tests_dir": cfg["tests"],
+        "generated_from": {"commit": git("rev-parse", "HEAD"), "tree": git("rev-parse", "HEAD^{tree}"), "tests_dir": cfg["tests"],
                            "tests_md5": md5.hexdigest(), "harness": cfg["harness"], "harness_md5": hmd5,
                            "uncommitted_test_changes": git("status", "--porcelain", "--", cfg["tests"],
-                                                           cfg["harness"]).splitlines()},
+                                                           cfg["harness"]).splitlines(),
+                           "kit_local_tests": {"dir": cfg["local"],
+                                               "files": {f.name: hashlib.md5(f.read_bytes()).hexdigest() for f in local}}},
         "as_default": cfg["as_default"], "as_flags": cfg["as_flags"], "ld_default": cfg["ld_default"],
         "dump_bytes": cfg["dump_bytes"], "seeds": SEEDS, "run_anyway": RUN_ANYWAY, "entries": entries,
     }

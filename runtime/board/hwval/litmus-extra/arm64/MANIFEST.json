@@ -54,6 +54,6 @@
   }
  },
  "kit": "arm64-extra",
- "kraken_rev": "f676c1f2da991380b7b997cee2fcbe91874c5ac3",
+ "kraken_rev": "0cdb45a9ecc4fc1b2c3f64488650d296fb2d57d3",
  "title": "AArch64 Linux: misaligned accesses (plain, acquire/release, atomics, exclusives)"
 }

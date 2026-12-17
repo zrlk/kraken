@@ -3,7 +3,7 @@
 
 Usage:
   gen_stress.py inputs                       writes ../inputs/barrier-a64/ and ../inputs/barrier-x86/
-  gen_stress.py states --kraken-a64 BIN --kraken-x64 BIN [--herd HERD7]
+  gen_stress.py states --kraken-a64 BIN --kraken-x64 BIN --kraken-tree DIR [--herd HERD7]
                                              writes home/kraken_states_stress.json
   gen_stress.py kits [KIT...] [--litmus7 PATH]
                                              writes the kits (default: all four)
@@ -12,7 +12,8 @@ Kits (each a directory here, laid out like ../arm64/: src/<corpus>/, corpora.txt
 MANIFEST.json, REFUSED.txt and the scripts):
 
   arm64-pairs          the barrier tests (../inputs/barrier-a64/) and the kit's probes
-                       (../inputs/probe/: DSB ST/LD ordering, DMB ST with register write-back),
+                       (../inputs/probe/: DSB ST/LD ordering, SB across LSE RMWs, DMB ST with register
+                       write-back),
                        AArch64, run on every ordered pair of CPUs (run_pairs.sh)
   x86_64-linux-pairs   the fence tests (../inputs/barrier-x86/), x86-64, likewise
   arm64-second         the whole corpus of ../arm64/ again, generated with litmus7's
@@ -47,6 +48,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 LITMUS = HERE.parent / "inputs"
 sys.path.insert(0, str(HERE.parent / "gen"))
 import gen_kits  # noqa: E402  (the main generator: gen_corpus, the corpora of the main kits)
+import kraken_pin  # noqa: E402  (the Kraken tree of the binaries: rev, tree id, up to date)
 
 STATES = HERE / "home" / "kraken_states_stress.json"
 
@@ -195,12 +197,13 @@ def md5(path):
 
 
 def write_states(args):
+    pin = kraken_pin.tree_pin(args.kraken_tree, [args.kraken_a64, args.kraken_x64], args.lake, "gen_stress.py")
     rows = {}
     bins = {"barrier-a64": args.kraken_a64, "barrier-x86": args.kraken_x64}
     meta = {"generated_by": "stress/gen_stress.py states",
             "kraken_cmd": "<binary> -fuel 64 <test>",
             "kraken_binaries": {d: f"{pathlib.Path(b).name} md5 {md5(b)}" for d, b in bins.items()},
-            "kraken_rev": args.kraken_rev,
+            "kraken_rev": pin["kraken_rev"], "kraken_tree": pin["kraken_tree"],
             "states_format": "each state is a sorted list of 'obs=value' strings, as ../home/kraken_states.json",
             "cat": "pinned herd7 with our .cat models (../home/catcheck/herd_states.py)" if args.herd else "not run"}
     if args.herd:
@@ -232,7 +235,7 @@ def write_states(args):
 
 KITS = {
     "arm64-pairs": {"title": "AArch64 barriers and the kit's probes on every ordered CPU pair", "cfg": "arm64-pairs.cfg",
-                    "corpora": ["barrier-a64", "probe/dsbst", "probe/wb"], "run": "run_pairs.sh"},
+                    "corpora": ["barrier-a64", "probe/dsbst", "probe/lse_sb", "probe/wb"], "run": "run_pairs.sh"},
     "x86_64-linux-pairs": {"title": "x86-64 fences on every ordered CPU pair", "cfg": "x86_64-linux-pairs.cfg",
                            "corpora": ["barrier-x86"], "run": "run_pairs.sh"},
     "arm64-second": {"title": "AArch64 corpus, second pass (indirect memory, stride, affinity, interference)",
@@ -293,14 +296,16 @@ def main():
     ap.add_argument("--litmus7", default=shutil.which("litmus7") or os.path.expanduser("~/.opam/default/bin/litmus7"))
     ap.add_argument("--kraken-a64")
     ap.add_argument("--kraken-x64")
-    ap.add_argument("--kraken-rev", default="unknown")
+    ap.add_argument("--kraken-tree", help="the Kraken checkout whose .lake built both binaries (recorded; refused if it "
+                    "has changes or the binaries are not its up-to-date outputs)")
+    ap.add_argument("--lake", default=kraken_pin.LAKE)
     ap.add_argument("--herd")
     args = ap.parse_args()
     if args.what == "inputs":
         return write_inputs()
     if args.what == "states":
-        if not (args.kraken_a64 and args.kraken_x64):
-            ap.error("states needs --kraken-a64 and --kraken-x64")
+        if not (args.kraken_a64 and args.kraken_x64 and args.kraken_tree):
+            ap.error("states needs --kraken-a64, --kraken-x64 and --kraken-tree")
         return write_states(args)
     write_kits(args.kits or list(KITS), args.litmus7)
 

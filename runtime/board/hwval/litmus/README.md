@@ -8,7 +8,7 @@ final state the hardware produces that Kraken forbids is a finding.
 | Directory | Machine | Tests |
 |---|---|---|
 | `x86_64-linux/` | any x86-64 Linux (Intel N200, older Intel, AMD) | 291 |
-| `arm64/` | AArch64 Linux user mode with FEAT_LSE2 | 1417 |
+| `arm64/` | AArch64 Linux user mode with FEAT_LSE2 | 1425 |
 
 Each kit has a README with the commands (`./preflight.sh`, `./build.sh`,
 `./run_kit.sh quick`, `./run_kit.sh full`), the expected run time and the file
@@ -20,15 +20,15 @@ Other directories:
   from Kraken at the revision in `inputs/SOURCE.txt` (`inputs/weakcore/`: WeakCore's
   litmus suites with their `expected.txt`, `inputs/weakcore/SOURCE.txt`), and
   `inputs/probe/`: the kit's own AArch64 probes (not from Kraken; DSB ST/LD
-  ordering and DMB ST with register write-back), with Kraken's states from
-  `gen/probe_states.py`.
+  ordering, store buffering across LSE RMWs, and DMB ST with register
+  write-back), with Kraken's states from `gen/probe_states.py`.
 - `gen/`: the generator (`gen_kits.py`), the litmus7 configurations (`cfg/`),
   the kit scripts (`kit/`) and the kit READMEs (`readme/`). See `REGEN.md`.
 - `home/`: for the comparison at home: `compare.py`, Kraken's final states per
   test (`kraken_states.json`, from Kraken's `litmus_tests.py` at the inputs'
   revision, except the entries that name their binary: the probes and
-  `corpus/aarch64-views/MP+dmb.st+wb.litmus`, from Kraken 147dae44, which is that
-  revision with the write-back dependency fix; `kraken_states_split.json` for
+  `corpus/aarch64-views/MP+dmb.st+wb.litmus`, from probe_states.py with the binary
+  of that same revision (0cdb45a9); `kraken_states_split.json` for
   `../litmus-extra/`'s split tests).
 
     python3 home/compare.py RESULTS.tar.gz      # (1) findings, (2) allowed-unseen counts, (3) not run

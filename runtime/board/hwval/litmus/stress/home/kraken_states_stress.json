@@ -4,11 +4,12 @@
   "generated_by": "stress/gen_stress.py states",
   "herd_version": "7.58+1, Rev: 9574394fc4b2bcb1a7ba23dd7877f46bb28ebb34",
   "kraken_binaries": {
-   "barrier-a64": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b",
-   "barrier-x86": "krakenlitmus_x64 md5 7c4aa82112daafdfd89fed689a6b098d"
+   "barrier-a64": "krakenlitmus_aarch64 md5 eb5ea35f07ec857acd7c069aac2765f4",
+   "barrier-x86": "krakenlitmus_x64 md5 750bb82cd859bbff07cd3f9ef1142312"
   },
   "kraken_cmd": "<binary> -fuel 64 <test>",
-  "kraken_rev": "46d75bdfddbbf9d325c130a1c8a2ed41ad949839",
+  "kraken_rev": "0cdb45a9ecc4fc1b2c3f64488650d296fb2d57d3",
+  "kraken_tree": "5f7e31ee13229c1ad65868ed35684eac2a1f9e51",
   "states_format": "each state is a sorted list of 'obs=value' strings, as ../home/kraken_states.json"
  },
  "tests": {

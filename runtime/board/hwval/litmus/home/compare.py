@@ -259,14 +259,16 @@ def ruleh_outcome(test, k, res, widths):
     rows = [row] if row else sorted(rh["h"])
     verdicts = {rh["h"][r] for r in rows}
     verdict = verdicts.pop() if len(verdicts) == 1 else "one event or fault (row unknown)"
+    spec_verdict = verdict
     kh = rh.get("kraken_h", "pending H")
     h_known = isinstance(kh, dict) and row in kh
     if h_known:
         got = "fault" if "fault" in kh[row] else "one event"
         if got == "fault" and verdict == STU:
             got = STU
-        kh_text = f"Kraken H ({kh.get('kraken_rev', '?')[:8]}): {got}" + ("" if got == verdict else f" (the spec says {verdict})")
-        verdict = got
+        kh_text = f"Kraken H ({kh.get('kraken_rev', '?')[:8]}): {got}" + ("" if got == verdict else " (stricter than the spec)"
+                                                                          if got != "one event" else " (looser than the spec)")
+        verdict = got   # Kraken H's verdict decides; the line still shows the spec's ("under H")
         allowed_src = kh[row].get("states") or k["states"]
     else:
         kh_text = "Kraken H: pending H"
@@ -294,7 +296,7 @@ def ruleh_outcome(test, k, res, widths):
     # on a strict-until-tested row a torn value is a finding even under H (it would rule
     # out loosening); a SIGBUS or an untorn completion is information
     bad = (bool(sigbus or torn) and (verdict == "one event" or not h_known)) or (bool(torn) and verdict == STU)
-    line = (f"{test}: {outcome}; row {row or '?'} ({why}): {verdict} under H; {kh_text}; "
+    line = (f"{test}: {outcome}; row {row or '?'} ({why}): {spec_verdict} under H; {kh_text}; "
             f"natural: {rh.get('natural', '?')}; Kraken today (base): one event"
             + ("; a finding against the Kraken that produced the states (base), information once Kraken H "
                "(a rule-H build) says fault" if bad and verdict == "fault" else "")
@@ -539,9 +541,12 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
         p(f"  {test}: {why}")
     if ruleh:
         p()
+        pend = sum("Kraken H: pending H" in line for _, line in ruleh)
         p(f"(4) RULE-H SEPARATING TESTS: {len(ruleh)} ({sum(k == 'finding' for k, _ in ruleh)} with findings, listed in (1) "
-          "too; while Kraken H is pending every tear or SIGBUS is a finding against base; once a rule-H build "
-          "says fault for the row, it is information)")
+          "too; " + (f"Kraken H pending for {pend}: while Kraken H is pending every tear or SIGBUS is a finding against "
+                     "base; once a rule-H build says fault for the row, it is information)" if pend else
+                     "Kraken H recorded for every test: a tear or SIGBUS where Kraken H faults is information; a "
+                     "tear or SIGBUS where Kraken H says one event, or a tear on a strict-until-tested row, is a finding)"))
         for kind, line in ruleh:
             p(f"  {'FINDING ' if kind == 'finding' else ''}rule-H separating {line}")
     return len(findings)
@@ -749,7 +754,69 @@ def selftest(states_json):
           "2 in probes with a second Kraken build: one it allows, one it forbids), 1 test left out")
     ok2 = selftest_ruleh(states_json)
     ok3 = selftest_controls(states_json)
-    return 0 if ok and ok2 and ok3 else 1
+    ok4 = selftest_ruleh_provenance(states_json)
+    return 0 if ok and ok2 and ok3 and ok4 else 1
+
+
+def selftest_ruleh_provenance(states_json):
+    """check_ruleh_provenance on the split file and on 6 stale copies, each of which must be
+    refused: a rule-H record without states_input, one whose untorn states name another
+    revision, one whose Kraken H names another revision than its untorn states, a meta
+    without that revision, and two complete, self-consistent files at another revision than
+    the inputs' (the split file and kraken_states.json, via at_other_rev). Then a torn-value check on the untorn states: an STU row whose
+    recorded states lose one untorn outcome must turn that outcome, observed, into a FINDING
+    (the untorn states decide the finding, so they are not decoration)."""
+    import copy
+    split = DEFAULT_STATES.with_name("kraken_states_split.json")
+    if not split.exists():
+        print("SELFTEST rule-H provenance FAIL: no kraken_states_split.json")
+        return False
+    d = json.loads(split.read_text())
+    ok = not check_ruleh_provenance(d)
+    rh = sorted(t for t, r in d["tests"].items() if r.get("ruleh"))
+    t0 = rh[0]
+    other = "0" * 40
+    cases = []
+    c = copy.deepcopy(d); c["tests"][t0].pop("states_input"); cases.append(("no states_input", c))
+    c = copy.deepcopy(d); c["tests"][t0]["states_kraken_rev"] = other; cases.append(("untorn states from another revision", c))
+    c = copy.deepcopy(d)
+    if isinstance(c["tests"][t0]["ruleh"].get("kraken_h"), dict):
+        c["tests"][t0]["ruleh"]["kraken_h"]["kraken_rev"] = other
+    cases.append(("Kraken H from another revision", c))
+    c = copy.deepcopy(d); c["meta"]["states_from"] = []; cases.append(("meta without the revision", c))
+    cases.append(("a complete split file at another revision", json.loads(at_other_rev(split.read_text()))))
+    cases.append(("kraken_states.json at another revision", json.loads(at_other_rev(DEFAULT_STATES.read_text()))))
+    refused = [(why, bool(check_ruleh_provenance(c))) for why, c in cases]
+    ok = ok and all(r for _, r in refused)
+    # a run time in a record, rule-H or not, is refused too
+    timed = []
+    c = copy.deepcopy(d); c["tests"][t0]["secs"] = 1.0; timed.append(("a rule-H record with a run time", c))
+    c = copy.deepcopy(d); c["tests"]["selftest/timed.litmus"] = {"states": [], "verdict": "Never", "secs": 1.0}
+    timed.append(("a non-rule-H record with a run time", c))
+    timed = [(why, bool(check_ruleh_provenance(c))) for why, c in timed]
+    refused += timed
+    ok = ok and all(r for _, r in timed)
+    # the untorn states decide an STU finding: drop one from the record, observe it
+    stu = [t for t in rh if "fault (strict until tested)" in d["tests"][t]["ruleh"]["h"].values()
+           and len(d["tests"][t]["states"]) >= 2 and isinstance(d["tests"][t]["ruleh"].get("kraken_h"), dict)]
+    found = False
+    if stu:
+        t = stu[0]
+        rec = copy.deepcopy(d["tests"][t])
+        dropped = rec["states"].pop(0)
+        w = obs_widths(t)
+        st = frozenset(norm_state(dropped))
+        res = {"states": {st: 5}, "histogram": True, "error": None, "features": {"uscat"}}
+        kind, verdict, line, bad = ruleh_outcome(t, rec, res, w)
+        found = kind == "finding" and bool(bad)
+        full_kind = ruleh_outcome(t, d["tests"][t], res, w)[0]
+        found = found and full_kind != "finding"
+    ok = ok and found
+    print(f"SELFTEST rule-H provenance {'PASS' if ok else 'FAIL'}: the split file usable; refused: "
+          + ", ".join(f"{why} ({'refused' if r else 'ACCEPTED'})" for why, r in refused)
+          + f"; an untorn outcome removed from an STU record's states, observed: "
+          + ("a FINDING (and not with the full states)" if found else "NOT a finding"))
+    return ok
 
 
 def selftest_ruleh(states_json):
@@ -762,7 +829,19 @@ def selftest_ruleh(states_json):
     if not rh:
         print("SELFTEST rule-H: no rule-H tests in the states files")
         return False
-    ok_pending = selftest_ruleh_phase(states_json, rh, pending=True)
+    # Kraken H pending: the states file without its recorded kraken_h
+    pending = {"tests": {t: (dict(r, ruleh={k: v for k, v in r["ruleh"].items() if k != "kraken_h"})
+                             if r.get("ruleh") else r) for t, r in kraken.items()}}
+    ok_pending = selftest_ruleh_phase(pending, rh, pending=True)
+    # the verdicts recorded from a rule-H build (gen_extra.py --kraken-h), when the file has them
+    recorded = [t for t in rh if isinstance(kraken[t]["ruleh"].get("kraken_h"), dict)]
+    ok_recorded = True
+    if recorded:
+        if len(recorded) != len(rh):
+            print(f"SELFTEST rule-H FAIL: Kraken H recorded for {len(recorded)} of {len(rh)} rule-H tests")
+            ok_recorded = False
+        else:
+            ok_recorded = selftest_ruleh_phase(states_json, rh, pending=False)
     # the same with Kraken H filled in from the spec (fault rows fault, one-event rows keep the states)
     filled = {"tests": {}}
     for t, r in kraken.items():
@@ -772,12 +851,13 @@ def selftest_ruleh(states_json):
                 {row: ({"fault": "synthetic"} if "fault" in v else {"states": r["states"], "verdict": r.get("verdict")})
                  for row, v in r["ruleh"]["h"].items()}, kraken_rev="selftest"))
         filled["tests"][t] = r
-    ok_filled = selftest_ruleh_phase(filled, rh, pending=False)
+    ok_filled = selftest_ruleh_phase(filled, rh, pending=False) and ok_recorded
     print(f"SELFTEST rule-H {'PASS' if ok_pending and ok_filled else 'FAIL'}: {len(rh)} rule-H separating tests on an x86 "
           "and an LSE2 AArch64 machine, 8 torn/SIGBUS injections: Kraken H pending, all 8 are findings (against base); "
           "Kraken H recorded, 3 are findings (a tear on a one-event row, two tears on strict-until-tested rows) and "
           "5 information (on fault rows, and SIGBUS on strict-until-tested rows); an untorn strict-until-tested "
-          "test is reported as evidence for loosening")
+          "test is reported as evidence for loosening"
+          + (f"; the same with the recorded Kraken H ({len(recorded)} tests)" if recorded else ""))
     return ok_pending and ok_filled
 
 
@@ -840,6 +920,101 @@ def selftest_ruleh_phase(states_json, rh, pending):
     return ok
 
 
+def load_states_files(paths):
+    """The states files merged, after check_ruleh_provenance on each (a refusal is fatal)."""
+    states_json = {"tests": {}}
+    for sp in paths:
+        d = json.loads(pathlib.Path(sp).read_text())
+        bad = check_ruleh_provenance(d)
+        if bad:
+            raise SystemExit(f"compare.py: refused {sp}: " + "; ".join(bad[:5]) + (f" (+{len(bad) - 5})" if len(bad) > 5 else ""))
+        states_json["tests"].update(d["tests"])
+    return states_json
+
+
+def inputs_rev():
+    """The Kraken revision the kits' .litmus inputs were copied from (../inputs/SOURCE.txt)."""
+    m = re.search(r"revision ([0-9a-f]{40})", (HERE.parent / "inputs" / "SOURCE.txt").read_text())
+    if not m:
+        raise SystemExit("compare.py: ../inputs/SOURCE.txt names no 40-digit revision")
+    return m.group(1)
+
+
+# The selftests' stale fixture: a complete, self-consistent states file at another Kraken, made
+# from a shipped file by replacing every occurrence of the inputs' revision and of the Kraken
+# trees it names (the form a states file computed at another Kraken revision has). Every reader
+# must refuse it.
+OTHER_REV = "5" * 40
+OTHER_TREE = "6" * 40
+
+
+def at_other_rev(text, rev_to=OTHER_REV, tree_to=OTHER_TREE):
+    """A states file's text moved, self-consistently, to rev_to (every revision, and tree_to for
+    every Kraken tree it names)."""
+    rev = inputs_rev()
+    trees = set(re.findall(r'"(?:states_)?kraken_tree": "([0-9a-f]{40})"', text))
+    text = text.replace(rev, rev_to)
+    for t in trees:
+        text = text.replace(t, tree_to)
+    if rev in text or not json.loads(text):
+        raise SystemExit("compare.py: at_other_rev left the inputs' revision in place")
+    return text
+
+
+def check_ruleh_provenance(d, want_rev=None):
+    """-> the reasons a states file may not be used (empty: usable).
+
+    Revision: every Kraken revision the file records (meta.kraken_rev, meta.inputs_rev,
+    meta.states_from[].kraken_rev, each rule-H record's states_kraken_rev and Kraken H's
+    kraken_rev) must equal `want_rev`, by default the inputs' revision (../inputs/SOURCE.txt),
+    and the file must record at least one of the meta revisions. So a complete,
+    self-consistent states file computed at another Kraken (a stale re-pin) is refused too.
+
+    Rule-H records: a rule-H
+    record's `states` are its untorn states: Kraken's states for the test at offset 0
+    (gen_extra.py --kraken: a split/misalign test as written, a ruleh-* test as its
+    offset0_variant). Each must name that input (states_input, states_input_md5) and the
+    binary and revision it came from (states_binary_md5, states_kraken_rev), and that
+    revision must be the one the file's meta names (meta.states_from) and the one Kraken H's
+    verdicts come from, so that a record from another (unpublished) Kraken cannot slip in."""
+    bad = []
+    meta = d.get("meta", {})
+    want = want_rev or inputs_rev()
+    revs = {x.get("kraken_rev") for x in meta.get("states_from", [])}
+    named = [("meta.kraken_rev", meta["kraken_rev"])] if "kraken_rev" in meta else []
+    named += [("meta.inputs_rev", meta["inputs_rev"])] if "inputs_rev" in meta else []
+    named += [("meta.states_from", x.get("kraken_rev")) for x in meta.get("states_from", [])]
+    if not named:
+        bad.append(f"meta names no Kraken revision (kraken_rev, inputs_rev or states_from); the inputs are at {want[:8]}")
+    for k, v in named:
+        if v != want:
+            bad.append(f"{k} is {str(v)[:8]}, not the inputs' revision {want[:8]} (../inputs/SOURCE.txt)")
+    for t, r in sorted(d.get("tests", {}).items()):
+        if not r.get("ruleh"):
+            continue
+        miss = [k for k in ("states_input", "states_input_md5", "states_binary_md5", "states_kraken_rev") if not r.get(k)]
+        if miss:
+            bad.append(f"{t}: rule-H record without {', '.join(miss)}")
+            continue
+        if r["states_kraken_rev"] not in revs:
+            bad.append(f"{t}: states from {r['states_kraken_rev'][:8]}, not a meta.states_from revision")
+        elif r["states_kraken_rev"] != want:
+            bad.append(f"{t}: states from {r['states_kraken_rev'][:8]}, not the inputs' revision {want[:8]}")
+        kh = r["ruleh"].get("kraken_h")
+        if isinstance(kh, dict) and kh.get("kraken_rev") != r["states_kraken_rev"]:
+            bad.append(f"{t}: untorn states from {r['states_kraken_rev'][:8]} but Kraken H from {str(kh.get('kraken_rev'))[:8]}")
+    return bad + run_time_records(d)
+
+
+def run_time_records(d):
+    """-> a refusal if any record of the states file, rule-H or not, carries a run time (`secs`).
+    A states file is a function of the revision, the inputs and the binaries: a rerun at the same
+    revision must write it again byte for byte, so the generators record no timing (the row logs
+    have it) and a file that does is from an older generator."""
+    timed = sorted(t for t, r in d.get("tests", {}).items() if isinstance(r, dict) and "secs" in r)
+    return [f"{len(timed)} record(s) carry a run time (secs), first {timed[0]}"] if timed else []
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("results", nargs="*")
@@ -848,9 +1023,7 @@ def main():
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
     paths = args.states or [str(DEFAULT_STATES)] + [str(q) for q in [DEFAULT_STATES.with_name("kraken_states_split.json")] if q.exists()]
-    states_json = {"tests": {}}
-    for sp in paths:
-        states_json["tests"].update(json.loads(pathlib.Path(sp).read_text())["tests"])
+    states_json = load_states_files(paths)
     if args.selftest:
         return selftest(states_json)
     if not args.results:

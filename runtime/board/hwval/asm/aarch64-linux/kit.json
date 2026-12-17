@@ -71714,27 +71714,32 @@
 }
 ],
 "generated_from": {
-"commit": "4c36a4aa38f026d60607d28c7de083e66103bc95",
+"commit": "0cdb45a9ecc4fc1b2c3f64488650d296fb2d57d3",
 "harness": "Kraken/AArch64/Test/asm_tests.py",
 "harness_md5": "79ed394ddbd2433a4ac865a6e1d9d98f",
+"kit_local_tests": {
+"dir": "kraken_a64",
+"files": {
+"test_barriers.S": "dbd38d8ca7e7ca634d280dfb78ffd095",
+"test_cas_hb.S": "d6cd5e7d4b1b25e0f02b2d774816a2e0",
+"test_cas_xw.S": "ab917cdf8fb4e91cd0545ddedb3eab2c",
+"test_ldadd.S": "94e039d3731c5d288396536f84acd9f4",
+"test_ldar_stlr.S": "1ceab15a12153b573e7534216b9645af",
+"test_ldclr.S": "150bec4d6197a13983ff81fa74858111",
+"test_ldeor.S": "a7dd8af952479137f2cf794310f30b67",
+"test_ldset.S": "1a64994d30d4f40ab647e65e091cfe1d",
+"test_ldsmax.S": "483e98ecfc200b80594f36eef4abb7ce",
+"test_ldsmin.S": "c5cc8f9c26cd3d6396e9014042840dc0",
+"test_ldumax.S": "586adf5ca2a72147c86dbdde3a2e14c7",
+"test_ldumin.S": "781ab457b5f48222513759b66ec0b638",
+"test_ldxr_stxr.S": "c378a8b7be54a1703112e13b02a27b46",
+"test_swp.S": "10c619f95c55f8cf1834ce6068b41c96"
+}
+},
 "tests_dir": "Kraken/AArch64/Test/asm",
 "tests_md5": "feb4c2313e28a9fa0385c4037b826720",
-"uncommitted_test_changes": [
-"?? Kraken/AArch64/Test/asm/test_barriers.S",
-"?? Kraken/AArch64/Test/asm/test_cas_hb.S",
-"?? Kraken/AArch64/Test/asm/test_cas_xw.S",
-"?? Kraken/AArch64/Test/asm/test_ldadd.S",
-"?? Kraken/AArch64/Test/asm/test_ldar_stlr.S",
-"?? Kraken/AArch64/Test/asm/test_ldclr.S",
-"?? Kraken/AArch64/Test/asm/test_ldeor.S",
-"?? Kraken/AArch64/Test/asm/test_ldset.S",
-"?? Kraken/AArch64/Test/asm/test_ldsmax.S",
-"?? Kraken/AArch64/Test/asm/test_ldsmin.S",
-"?? Kraken/AArch64/Test/asm/test_ldumax.S",
-"?? Kraken/AArch64/Test/asm/test_ldumin.S",
-"?? Kraken/AArch64/Test/asm/test_ldxr_stxr.S",
-"?? Kraken/AArch64/Test/asm/test_swp.S"
-]
+"tree": "5f7e31ee13229c1ad65868ed35684eac2a1f9e51",
+"uncommitted_test_changes": []
 },
 "isa": "a64",
 "kit": "aarch64-linux",

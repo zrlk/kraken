@@ -3,7 +3,7 @@
  *
  * Kraken's rule (Promising/Thread.lean, Views.pcoh): every access of a thread
  * to one peripheral arrives there in program order. Its x86-64 device litmus
- * tests (Kraken/Promising/DevLitmusX64.lean at f676c1f2) give the shapes:
+ * tests (Kraken/Promising/DevLitmusX64.lean at 0cdb45a9) give the shapes:
  *   D2x  UC write, then UC read of another register of the same peripheral:
  *        the read arriving first is Forbidden.        -> IOAPIC index window
  *   D17  P0: UC write 1, WB store; P1: sees it, UC write 2: 2 arriving
@@ -284,7 +284,7 @@ void dev_run(struct tbuf *log, u64 hz, int scale)
     memset(&DEVSUM, 0, sizeof DEVSUM);
     DEVSUM.ran = 1;
     dev_hung = 0;
-    tb_s(log, "# Kraken bare-metal kit: device tests (P3a). Kraken: Kraken/Promising/DevLitmusX64.lean at f676c1f2.\n");
+    tb_s(log, "# Kraken bare-metal kit: device tests (P3a). Kraken: Kraken/Promising/DevLitmusX64.lean at 0cdb45a9.\n");
     tb_s(log, "# Conditions: strong UC mappings (PAT entry 3), one peripheral per test, each test thread on its own CPU,\n");
     tb_s(log, "# firmware quiet (BSP at TPL_HIGH, APs in the kit's loop). class=finding: a seen>0 contradicts Kraken's rule.\n");
     /* IOAPIC: D2x */
