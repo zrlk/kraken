@@ -195,6 +195,8 @@ void debug_wait();
 #define GFXFLIP_SETUP() GfxFlipSetup()
 #if defined(KRAKEN_BOARD_GFX_GUC) && KRAKEN_BOARD_GFX_GUC
 #define GFXFLIP_RUN() GfxGucRun()
+#elif defined(KRAKEN_BOARD_GFX_CURSOR) && KRAKEN_BOARD_GFX_CURSOR
+#define GFXFLIP_RUN() GfxCursorRun()
 #else
 #define GFXFLIP_RUN() GfxFlipRun()
 #endif

@@ -893,4 +893,6 @@ void GfxFlipRun() {
 
 #if defined(KRAKEN_BOARD_GFX_GUC) && KRAKEN_BOARD_GFX_GUC
 #include "gfx_guc_x64.inc"  // the GuC test, on this file's helpers
+#elif defined(KRAKEN_BOARD_GFX_CURSOR) && KRAKEN_BOARD_GFX_CURSOR
+#include "gfx_cursor_x64.inc"  // the cursor test, on this file's helpers
 #endif
