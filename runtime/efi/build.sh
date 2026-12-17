@@ -708,6 +708,18 @@
 #         negative control: the target is a RAM page the unit maps (the
 #         probe must REFUSE); GB2_TEST=6 probes BOARD_P2P_TARGETS like 4,
 #         for a target with nothing behind it (must REFUSE as absent).
+# BOARD_GFX_CURSOR=1 (only with BOARD_GFX_FLIP=1 and GB2_TEST=0) builds the
+#         cursor test image instead (stub/gfx_cursor_x64.inc, directory
+#         -gfxflip-cursor): after the aperture test, plane 1 gives up the top
+#         of the display buffer and a 64x64 cursor moves through it, then
+#         both are restored. BOARD_GFX_CURSOR_WM is required with it: four
+#         0x-hex values, plane 1's level 0 watermark, plane 1's buffer
+#         (start 0), the cursor's level 0 watermark, the cursor's buffer
+#         (after plane 1's); from the run sheet, for the panel's mode.
+#         GB3_TEST=0 (default) is that image; GB3_TEST=1 leaves out plane
+#         1's buffer change (the cursor overlaps it); GB3_TEST=2 takes two
+#         blocks off the cursor's watermark; GB3_TEST=3 leaves out the
+#         restore (the summary must say NO).
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -865,6 +877,43 @@ GB_FORCE_DSM=${GB_FORCE_DSM:-0}
 case "$GB_FORCE_DSM" in 0|1) ;; *) echo "GB_FORCE_DSM: 0 or 1, not $GB_FORCE_DSM" >&2; exit 2 ;; esac
 if [ "$GB_FORCE_DSM" = 1 ] && [ "$BOARD_GFX_FLIP" != 1 ]; then
   echo "GB_FORCE_DSM=1: only with BOARD_GFX_FLIP=1" >&2; exit 2
+fi
+BOARD_GFX_CURSOR=${BOARD_GFX_CURSOR:-0}
+case "$BOARD_GFX_CURSOR" in 0|1) ;; *) echo "BOARD_GFX_CURSOR: 0 or 1, not $BOARD_GFX_CURSOR" >&2; exit 2 ;; esac
+GB3_TEST=${GB3_TEST:-0}
+case "$GB3_TEST" in 0|1|2|3) ;; *) echo "GB3_TEST: 0, 1, 2 or 3, not $GB3_TEST" >&2; exit 2 ;; esac
+BOARD_GFX_CURSOR_WM=${BOARD_GFX_CURSOR_WM:-}
+if [ "$BOARD_GFX_CURSOR" = 1 ]; then
+  if [ "$BOARD_GFX_FLIP" != 1 ] || [ "$GB2_TEST" != 0 ]; then
+    echo "BOARD_GFX_CURSOR=1: only with BOARD_GFX_FLIP=1 and GB2_TEST=0" >&2; exit 2
+  fi
+  if [ -z "$BOARD_GFX_CURSOR_WM" ]; then
+    echo "BOARD_GFX_CURSOR=1: needs BOARD_GFX_CURSOR_WM (plane 1 level 0 watermark, plane 1 buffer, cursor level 0 watermark, cursor buffer: four 0x-hex values from the run sheet)" >&2; exit 2
+  fi
+  # Watermark: enable 31, lines 21:14, blocks 10:0; buffer: end 26:16, start
+  # 10:0, bits 31:27 and 15:11 zero.
+  why=$(printf '%s\n' "$BOARD_GFX_CURSOR_WM" | awk -F, '
+    function h(s,  k, n, c) { n = 0; for (k = 3; k <= length(s); k++) { c = index("0123456789abcdef", tolower(substr(s, k, 1))) - 1; n = n * 16 + c }; return n }
+    NF != 4 { print "four values, not " NF; exit }
+    { for (i = 1; i <= 4; i++) if (!($i ~ /^0[xX][0-9a-fA-F]+$/ && length($i) <= 10)) { print "value " i " is not 0x-hex of at most 8 digits: " $i; exit }
+      for (i = 1; i <= 4; i++) v[i] = h($i)
+      for (i = 1; i <= 3; i += 2) { if (v[i] < 2147483648) { print "watermark " i " lacks the enable bit 31"; exit }
+                                    if (v[i] % 2048 == 0) { print "watermark " i " has no blocks"; exit } }
+      for (i = 2; i <= 4; i += 2) { e = int(v[i] / 65536); s = v[i] % 65536
+                                    if (int(e / 2048) != 0 || int(s / 2048) != 0) { print "buffer " i " has bits set in 31:27 or 15:11"; exit }
+                                    if (s > e) { print "buffer " i " starts after its end"; exit }
+                                    st[i] = s; en[i] = e }
+      if (st[2] != 0) { print "plane 1 buffer must start at block 0"; exit }
+      if (st[4] <= en[2]) { print "cursor buffer must start after plane 1 buffer (overlap)"; exit }
+      if (v[1] % 2048 >= en[2] - st[2] + 1) { print "plane 1 watermark blocks not below its allocation"; exit }
+      if (v[3] % 2048 >= en[4] - st[4] + 1) { print "cursor watermark blocks not below its allocation"; exit } }')
+  if [ -n "$why" ]; then echo "BOARD_GFX_CURSOR_WM: $why ($BOARD_GFX_CURSOR_WM)" >&2; exit 2; fi
+fi
+if [ "$GB3_TEST" != 0 ] && [ "$BOARD_GFX_CURSOR" != 1 ]; then
+  echo "GB3_TEST=$GB3_TEST: only with BOARD_GFX_CURSOR=1" >&2; exit 2
+fi
+if [ -n "$BOARD_GFX_CURSOR_WM" ] && [ "$BOARD_GFX_CURSOR" != 1 ]; then
+  echo "BOARD_GFX_CURSOR_WM: only with BOARD_GFX_CURSOR=1" >&2; exit 2
 fi
 if [ "$GB2_TEST" != 0 ] && [ "$BOARD_GFX_FLIP" != 1 ]; then
   echo "GB2_TEST=$GB2_TEST: only with BOARD_GFX_FLIP=1" >&2; exit 2
@@ -1751,6 +1800,11 @@ isa_config() {
       srcs+=(gfx_flip_x64)
       cflags+=(-DKRAKEN_BOARD_GFX_FLIP=1 "-DKRAKEN_GB2_TEST=$GB2_TEST")
       if [ -n "$BOARD_P2P_TARGETS" ]; then cflags+=("-DKRAKEN_P2P_TARGETS=$BOARD_P2P_TARGETS"); fi
+      if [ "$BOARD_GFX_CURSOR" = 1 ]; then
+        d=$d-cursor
+        if [ "$GB3_TEST" != 0 ]; then d=$d-t$GB3_TEST; fi
+        cflags+=(-DKRAKEN_BOARD_GFX_CURSOR=1 "-DKRAKEN_GB3_TEST=$GB3_TEST" "-DKRAKEN_GB3_TUNING=$BOARD_GFX_CURSOR_WM")
+      fi
     fi
     if [ "$DEVMEM_SELFTEST" = 1 ] && [ "$DEVMEM_TIMING" = 1 ]; then
       echo "DEVMEM_SELFTEST=1 and DEVMEM_TIMING=1: one or the other" >&2
