@@ -625,3 +625,7 @@ void GfxFlipRun() {
   PollDmarFaults("at the end of the flip test");
   End("plane restored; flip test done");
 }
+
+#if defined(KRAKEN_BOARD_GFX_CURSOR) && KRAKEN_BOARD_GFX_CURSOR
+#include "gfx_cursor_x64.inc"  // the cursor test, on this file's helpers
+#endif

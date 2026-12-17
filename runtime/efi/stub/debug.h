@@ -193,7 +193,11 @@ void debug_wait();
 #if defined(KRAKEN_BOARD_GFX_FLIP) && KRAKEN_BOARD_GFX_FLIP
 #include "gfx_flip_x64.h"
 #define GFXFLIP_SETUP() GfxFlipSetup()
+#if defined(KRAKEN_BOARD_GFX_CURSOR) && KRAKEN_BOARD_GFX_CURSOR
+#define GFXFLIP_RUN() GfxCursorRun()
+#else
 #define GFXFLIP_RUN() GfxFlipRun()
+#endif
 #else
 #define GFXFLIP_SETUP() ((void)0)
 #define GFXFLIP_RUN() ((void)0)

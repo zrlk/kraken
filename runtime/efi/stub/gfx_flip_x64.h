@@ -20,4 +20,12 @@ void GfxFlipSetup();
 // halts. Returns at once if GfxFlipSetup left the run out.
 void GfxFlipRun();
 
+#if defined(KRAKEN_BOARD_GFX_CURSOR) && KRAKEN_BOARD_GFX_CURSOR
+// BOARD_GFX_CURSOR=1, in place of GfxFlipRun: the aperture test, then the
+// hardware cursor in display buffer blocks plane 1 gives up, with the
+// watermarks from the build (gfx_cursor_x64.inc); restores both, shows the
+// summary and halts.
+void GfxCursorRun();
+#endif
+
 #endif  // KRAKEN_EFI_GFX_FLIP_X64_H_
