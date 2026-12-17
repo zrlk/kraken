@@ -263,6 +263,14 @@ void DmarSummary();
 // INCLUDE_PCI_ALL unit of its segment), or 0 if none does.
 uint64_t DmarCoveringUnitBase(const PciFunctionId& f);
 
+#if defined(KRAKEN_BOARD_GFX_FLIP) && KRAKEN_BOARD_GFX_FLIP
+// BOARD_GFX_FLIP=1 only (a test image, gfx_flip_x64.cc): maps the page at
+// physical address `page` one to one, read and write, in f's context entry
+// in the unit covering f (made if f has none), then invalidates that page
+// in the unit's IOTLB. False, after saying why, if no unit set up covers f.
+bool DmarTestMapPage(const PciFunctionId& f, uint64_t page);
+#endif
+
 /* K6_NEG=tt_nonzero (K6b, n1): the context entry write sets TT = 01b, so
    KRAKEN_K6_TT_ASSERT must PANIC at the first one. */
 #if defined(KRAKEN_K6_NEG_TT_NONZERO) && KRAKEN_K6_NEG_TT_NONZERO

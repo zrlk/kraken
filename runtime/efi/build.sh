@@ -783,6 +783,44 @@
 #         image's heap budget (stub/runtime_x64.h, the heap counter): what
 #         scc_rt_alloc and device-memory creation may take together. Give
 #         the unit's heapBytes (scc's --layout) in MiB.
+# BOARD_GFX_READOUT=1 builds the x64 image for the GFX read-out
+#         (stub/gfx_readout_x64.h), in its own directory (-gfxro): instead
+#         of setting up any PCI function, it reads 00:02.0's display, GT
+#         and remapping-unit state as the firmware left it, with loads only,
+#         shows it on three pages held GFXRO_HOLD_S seconds each (default
+#         30), GFXRO_CYCLES times (default 2), then one last read of the
+#         plane (the plane compare) and halts. Not with BOARD_IOMMU_CHECK, DB_SELFTEST,
+#         IR_SELFTEST, DOMAINS or a unit start. BOARD_GFX_READOUT=2 builds the
+#         forcewake-page read-out instead (stub/gfx_fwpage_core.h; directory
+#         -gfxfw): one GT forcewake request and its release, the GT-domain
+#         registers read in between, one page held the same way.
+#         BOARD_GFX_READOUT=3 (-gfxfw3) adds two pages: more GT registers
+#         read in that window, and every GGTT entry read after the release.
+# BOARD_GFX_FLIP=1 (x64, only with DMAR_ALL_UNITS=1, not with DOMAINS,
+#         BOARD_GFX_READOUT, BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST or
+#         a unit start) builds the page-flip test image
+#         (stub/gfx_flip_x64.h) in its own directory (-gfxflip): with no
+#         function handed out, the remapping unit of 00:02.0 blocks every
+#         address but the reserved memory; the image first shows whether
+#         the CPU aperture is confined by it (a GGTT entry to a page the
+#         unit does not map), then flips the plane between the firmware's
+#         framebuffer and a buffer of its own from the flip-done interrupt
+#         (MSI through interrupt remapping), counts vblank interrupts, and
+#         restores the plane. GB2_TEST=0 (default) is that image;
+#         GB2_TEST=1 leaves out the test mapping of the positive partner
+#         page (the partner must fail); GB2_TEST=2 maps the negative page
+#         as well (the aperture must read as NOT confined, and the run
+#         stops there). GB2_TEST=4 is the peer-to-peer probe: after the
+#         aperture test, a GGTT entry points at each sibling register page
+#         (BOARD_P2P_TARGETS), read and one store at +04h through the
+#         aperture; each must leave a read and a write remapping fault from
+#         00:02.0, read back other data and leave the target unchanged;
+#         then the run stops. The targets come from
+#         BOARD_P2P_TARGETS (comma-separated BAR addresses in hex, from the
+#         board facts, at most 8; required with GB2_TEST=4 or 6). GB2_TEST=5 is a
+#         negative control: the target is a RAM page the unit maps (the
+#         probe must REFUSE); GB2_TEST=6 probes BOARD_P2P_TARGETS like 4,
+#         for a target with nothing behind it (must REFUSE as absent).
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -970,6 +1008,48 @@ BOARD_IOMMU_DEVICE=${BOARD_IOMMU_DEVICE:-10ec:8168}
 BOARD_READOUTS=${BOARD_READOUTS:-1}
 case "$BOARD_READOUTS" in 0|1) ;; *) echo "BOARD_READOUTS: 0 or 1, not $BOARD_READOUTS" >&2; exit 2 ;; esac
 BOARD_DMA_TEST=${BOARD_DMA_TEST:-1}
+BOARD_GFX_READOUT=${BOARD_GFX_READOUT:-0}
+case "$BOARD_GFX_READOUT" in 0|1|2|3) ;; *) echo "BOARD_GFX_READOUT: 0 to 3, not $BOARD_GFX_READOUT" >&2; exit 2 ;; esac
+GFXRO_HOLD_S=${GFXRO_HOLD_S:-30}
+case "$GFXRO_HOLD_S" in [1-9]|[1-9][0-9]) ;; *) echo "GFXRO_HOLD_S: 1 to 99, not $GFXRO_HOLD_S" >&2; exit 2 ;; esac
+GFXRO_CYCLES=${GFXRO_CYCLES:-2}
+case "$GFXRO_CYCLES" in [1-9]) ;; *) echo "GFXRO_CYCLES: 1 to 9, not $GFXRO_CYCLES" >&2; exit 2 ;; esac
+if [ "$BOARD_GFX_READOUT" != 0 ]; then
+  if [ "$BOARD_IOMMU_CHECK" = 1 ] || [ "${DB_SELFTEST:-0}" != 0 ] || [ "${IR_SELFTEST:-0}" != 0 ] ||
+     [ "${DOMAINS:-0}" != 0 ] || [ "${RAW_UNIT_START:-none}" != none ]; then
+    echo "BOARD_GFX_READOUT=$BOARD_GFX_READOUT: not with BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST, DOMAINS or RAW_UNIT_START" >&2
+    exit 2
+  fi
+fi
+BOARD_GFX_FLIP=${BOARD_GFX_FLIP:-0}
+case "$BOARD_GFX_FLIP" in 0|1) ;; *) echo "BOARD_GFX_FLIP: 0 or 1, not $BOARD_GFX_FLIP" >&2; exit 2 ;; esac
+GB2_TEST=${GB2_TEST:-0}
+case "$GB2_TEST" in 0|1|2|4|5|6) ;; *) echo "GB2_TEST: 0, 1, 2, 4, 5 or 6, not $GB2_TEST" >&2; exit 2 ;; esac
+BOARD_P2P_TARGETS=${BOARD_P2P_TARGETS:-}
+if [ "$GB2_TEST" = 4 ] || [ "$GB2_TEST" = 6 ]; then
+  if [ -z "$BOARD_P2P_TARGETS" ]; then
+    echo "GB2_TEST=$GB2_TEST: needs BOARD_P2P_TARGETS (comma-separated sibling BAR addresses in hex, from the board facts)" >&2; exit 2
+  fi
+  # Each element: 0x and hex digits, page-aligned (a decimal or unaligned
+  # value would make the probe read an address the sheet never meant).
+  if ! printf '%s\n' "$BOARD_P2P_TARGETS" | awk -F, '{ for (i = 1; i <= NF; i++) if ($i !~ /^0[xX][0-9a-fA-F]*000$/) exit 1 }'; then
+    echo "BOARD_P2P_TARGETS: page-aligned 0x-hex addresses separated by commas, not $BOARD_P2P_TARGETS" >&2; exit 2
+  fi
+  if ! printf '%s\n' "$BOARD_P2P_TARGETS" | awk -F, 'NF > 8 { exit 1 }'; then
+    echo "BOARD_P2P_TARGETS: at most 8 addresses (the probe's summary holds 8), not $BOARD_P2P_TARGETS" >&2; exit 2
+  fi
+fi
+if [ "$GB2_TEST" != 0 ] && [ "$BOARD_GFX_FLIP" != 1 ]; then
+  echo "GB2_TEST=$GB2_TEST: only with BOARD_GFX_FLIP=1" >&2; exit 2
+fi
+if [ "$BOARD_GFX_FLIP" = 1 ]; then
+  if [ "${DMAR_ALL_UNITS:-0}" != 1 ] || [ "$BOARD_GFX_READOUT" != 0 ] || [ "$BOARD_IOMMU_CHECK" = 1 ] ||
+     [ "${DB_SELFTEST:-0}" != 0 ] || [ "${IR_SELFTEST:-0}" != 0 ] || [ "${DOMAINS:-0}" != 0 ] ||
+     [ "${RAW_UNIT_START:-none}" != none ]; then
+    echo "BOARD_GFX_FLIP=1: only with DMAR_ALL_UNITS=1; not with BOARD_GFX_READOUT, BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST, DOMAINS or RAW_UNIT_START" >&2
+    exit 2
+  fi
+fi
 DEVMEM_TIMING=${DEVMEM_TIMING:-0}
 TSC=${TSC:-0}
 case "$TSC" in 0|1) ;; *) echo "TSC: 0 or 1, not $TSC" >&2; exit 2 ;; esac
@@ -2035,6 +2115,22 @@ isa_config() {
     if [ "$GC_VERIFY" != 0 ]; then
       srcs+=(gcmark_x64)
     fi
+    if [ "$BOARD_GFX_READOUT" = 1 ]; then
+      d=$d-gfxro
+      srcs+=(gfx_readout_x64)
+      cflags+=(-DKRAKEN_BOARD_GFX_READOUT=1 "-DKRAKEN_GFXRO_HOLD_S=$GFXRO_HOLD_S" "-DKRAKEN_GFXRO_CYCLES=$GFXRO_CYCLES")
+    elif [ "$BOARD_GFX_READOUT" = 2 ] || [ "$BOARD_GFX_READOUT" = 3 ]; then
+      d=$d-gfxfw${BOARD_GFX_READOUT#2}  # -gfxfw, -gfxfw3
+      srcs+=(gfx_fwpage_x64)
+      cflags+=("-DKRAKEN_BOARD_GFX_READOUT=$BOARD_GFX_READOUT" "-DKRAKEN_GFXRO_HOLD_S=$GFXRO_HOLD_S" "-DKRAKEN_GFXRO_CYCLES=$GFXRO_CYCLES")
+    fi
+    if [ "$BOARD_GFX_FLIP" = 1 ]; then
+      d=$d-gfxflip
+      if [ "$GB2_TEST" != 0 ]; then d=$d-t$GB2_TEST; fi
+      srcs+=(gfx_flip_x64)
+      cflags+=(-DKRAKEN_BOARD_GFX_FLIP=1 "-DKRAKEN_GB2_TEST=$GB2_TEST")
+      if [ -n "$BOARD_P2P_TARGETS" ]; then cflags+=("-DKRAKEN_P2P_TARGETS=$BOARD_P2P_TARGETS"); fi
+    fi
     if [ "$DEVMEM_SELFTEST" = 1 ] && [ "$DEVMEM_TIMING" = 1 ]; then
       echo "DEVMEM_SELFTEST=1 and DEVMEM_TIMING=1: one or the other" >&2
       exit 2
@@ -2836,6 +2932,11 @@ build_isa() {
     if [ "$DOMAINS" = 1 ] || [ "$COLOURS" = 1 ]; then  # the heal's and the phase word's accesses
       "$NASM" --reproducible -f win64 -o "$d/heal_ord_x64.obj" "$ROOT/runtime/efi/stub/heal_ord_x64.asm"
       objs+=("$d/heal_ord_x64.obj")
+    fi
+    # The page-flip image's instructions (stub/gfx_ord_x64.asm): BOARD_GFX_FLIP=1 only.
+    if [ "$BOARD_GFX_FLIP" = 1 ]; then
+      "$NASM" --reproducible -f win64 -o "$d/gfx_ord_x64.obj" "$ROOT/runtime/efi/stub/gfx_ord_x64.asm"
+      objs+=("$d/gfx_ord_x64.obj")
     fi
     if [ "$LINE_SELFTEST" != 0 ] || [ "$DTIME_LINE" = 1 ]; then  # DTIME_LINE: its handler
       line_nasm_defs=()  # LINE_PLACE_TEST: its handler (empty elsewhere: the object as before)
