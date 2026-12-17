@@ -229,11 +229,13 @@ theorem seg_thrWorker {Q : Frag isaLSE2} (hp : Lays exe helloProg kp) (hend : en
             fun σ c => wcJE c1 w x29 ra tp σ c ∧ σ.regs.SP.toBitVec = sp0 - (80 : Int64).toBitVec⟩)
           (fun s c => ∃ x, At exe endPc R' F' (Wake.WkTailW.E c3 x29 ra tp x) s c))
     (hK : ms.K = some Scc.Sem.A64.abi) {ar : CoreTerm.At} (hret3 : c3.term = .ret ar)
-    (hSx : StOk ms F exe endPc (tp + 24#64) 1#64) :
+    (hSx : StOk ms F exe endPc (tp + 24#64) 1#64)
+    (htcb8 : ∀ r : Reg64s, r.TPIDR_EL0.toBitVec = tp → (tcbA r 8).toNat % 8 = 0 := by intro _ _; spike_al_nat) :
     SegT p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_thr_worker", ⟨0, []⟩,
         thrJE c0 w tp sp0⟩) Q := by
   let lab := (_root_.Executable.labels exe).label
-  refine SegT.seq (thr_prologue_seg hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi
+  refine SegT.seq (thr_prologue_seg (htcb8 := fun σ c hJ => htcb8 σ.regs hJ.2.2.2.2.2.2.2.1) hp hend hF hR hal
+    (Int.le_trans hlo (by decide)) hhi
     (nb := HThrHead.tN HThrTail.pfx0 lab (thrJ c0 w tp sp0) (fun _ c => c = c1) .e)
     rfl (by simp only [HThrHead.tN]; decide) fun σ c hJ => ?_) ?_
   · obtain ⟨h1, h2, h3, h4⟩ := hlim σ.regs hJ.2.2.2.2.2.2.2.1

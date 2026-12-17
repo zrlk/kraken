@@ -79,8 +79,11 @@ theorem load_jsimNP {s : MachineData} {addr : BitVec 64} {w : Width} {k₁ k₂ 
   | some x => rw [hd] at h; exact hk _ _ _ h
   | none =>
     rw [hd] at h
-    simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-    exact J.load h.1 fun v g' hv => hk _ _ _ (h.2 v g' hv)
+    simp only [Effects.AllEnv, toEv, accessH_eq, EvTree.accessChecked] at h ⊢
+    split
+    · simp only [EvTree.access_empty]
+      exact J.load h.1 fun v g' hv => hk _ _ _ (h.2 v g' hv)
+    · exact J.fault
 
 theorem store_jsimNP {s : MachineData} {addr : BitVec 64} {w : Width} {v : w.type}
     {k₁ k₂ : MachineData → Effects}
@@ -93,8 +96,11 @@ theorem store_jsimNP {s : MachineData} {addr : BitVec 64} {w : Width} {v : w.typ
   | some x => rw [hd] at h; exact hk _ _ h
   | none =>
     rw [hd] at h
-    simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-    exact J.store h.1 fun b g' hb => hk _ _ (h.2 b g' hb)
+    simp only [Effects.AllEnv, toEv, accessH_eq, EvTree.accessChecked] at h ⊢
+    split
+    · simp only [EvTree.access_empty]
+      exact J.store h.1 fun b g' hb => hk _ _ (h.2 b g' hb)
+    · exact J.fault
 
 theorem storeNT_jsimNP {s : MachineData} {addr : BitVec 64} {w : Width} {v : w.type}
     {k₁ k₂ : MachineData → Effects}
@@ -107,8 +113,11 @@ theorem storeNT_jsimNP {s : MachineData} {addr : BitVec 64} {w : Width} {v : w.t
   | some x => rw [hd] at h; exact hk _ _ h
   | none =>
     rw [hd] at h
-    simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-    exact J.store h.1 fun b g' hb => hk _ _ (h.2 b g' hb)
+    simp only [Effects.AllEnv, toEv, accessH_eq, EvTree.accessChecked] at h ⊢
+    split
+    · simp only [EvTree.access_empty]
+      exact J.store h.1 fun b g' hb => hk _ _ (h.2 b g' hb)
+    · exact J.fault
 
 theorem rmwK_jsimNP {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64} {w : Width}
     {op : w.type → Option w.type} {k₁ k₂ : w.type → MachineData → Effects}
@@ -126,8 +135,11 @@ theorem rmwK_jsimNP {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64} {
     · exact hk _ _ _ h
   | none =>
     rw [hd] at h
-    simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-    exact J.rmw h.1 fun old g' hold => hk _ _ _ (h.2 old g' hold)
+    simp only [Effects.AllEnv, toEv, accessH_eq, EvTree.accessChecked] at h ⊢
+    split
+    · simp only [EvTree.access_empty]
+      exact J.rmw h.1 fun old g' hold => hk _ _ _ (h.2 old g' hold)
+    · exact J.fault
 
 theorem rmwPlain_jsimNP {s : MachineData} {addr : BitVec 64} {w : Width} {op : w.type → Option w.type}
     {k₁ k₂ : w.type → MachineData → Effects}

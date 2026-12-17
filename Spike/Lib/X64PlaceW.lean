@@ -122,19 +122,24 @@ theorem wideIn_of_placeWX (h : PlaceWX cfg Λ o) : Scc.Cert.WideX64.wideIn (o.pr
 
 /-- **A8**: the runtime's data words' checks. -/
 theorem rtWordsOk_of_placeWX (h : PlaceWX cfg Λ o) : Scc.Cert.Rt.X64.rtWordsOk Λ o.prog o.secs = true := by
-  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.X64.a8, Bool.and_eq_true] at h8; exact h8.1.1.1
+  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.X64.a8, Bool.and_eq_true] at h8; exact h8.1.1.1.1
 
 /-- **A8**: no runtime word has an initial word in the load. -/
 theorem rtInit_of_placeWX (h : PlaceWX cfg Λ o) : Scc.Cert.Rt.X64.rtInitOk Λ o.prog o.secs = true := by
-  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.X64.a8, Bool.and_eq_true] at h8; exact h8.1.1.2
+  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.X64.a8, Bool.and_eq_true] at h8; exact h8.1.1.1.2
 
 /-- **A8**: the first TCB's words clear of `.data` and the heap. -/
 theorem rtOff_of_placeWX (h : PlaceWX cfg Λ o) : Scc.Cert.Rt.X64.rtOffOk Λ o.prog o.secs = true := by
-  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.X64.a8, Bool.and_eq_true] at h8; exact h8.1.2
+  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.X64.a8, Bool.and_eq_true] at h8; exact h8.1.1.2
 
 /-- **A8**: the heap arena's symbols and size (`heapOk`). -/
 theorem heapOk_of_placeWX (h : PlaceWX cfg Λ o) : heapOk o Λ = true := by
-  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.X64.a8, Bool.and_eq_true] at h8; exact h8.2
+  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.X64.a8, Bool.and_eq_true] at h8; exact h8.1.2
+
+/-- **A8**: the allocator's counter word is 8-aligned (`ctrAlOk`). -/
+theorem ctrAl_of_placeWX (h : PlaceWX cfg Λ o) : Scc.Cert.PlaceOK.heapUseOf Λ % 8 = 0 := by
+  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.X64.a8, Bool.and_eq_true] at h8
+  simpa [Scc.Cert.PlaceOK.X64.ctrAlOk] using h8.2
 
 /-! ## At the link with an immediate table -/
 

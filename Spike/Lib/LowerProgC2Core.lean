@@ -45,7 +45,7 @@ def compiled2 (p : Prog) : Prog := p.filter fun d => !((Frontend.externs p).any 
 /-- The entry shape of an `Accepted2` program: `main` takes the setup
 result and its thread word when `setupOf p` is set, else `Unit`; it returns
 an `Int`. -/
-def entry2 (p : Prog) : Frontend.Entry := ⟨if (setupOf p).isSome then .setupTid else .unit, true⟩
+def entry2 (p : Prog) : Frontend.Entry := ⟨if (setupOf p).isSome then .setupTid else .unit, true, none⟩
 /-- **The checked program of an `Accepted2` program** (`checkedOf_accepted2`). -/
 def checked2 (p : Prog) : Frontend.Checked :=
   { prog := p, entry := entry2 p, externs := Frontend.externs p, adds := [] }

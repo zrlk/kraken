@@ -75,10 +75,11 @@ theorem ghostParams_spinLocs {N : Nat} {l c : BitVec 64} (hlc : l ≠ c) :
   f_inj i _ j _ h := by have := congrArg Loc.bytes h; simp [ghostParams] at this; omega
 
 /-- A start state is a `Frame` at position 0 for any ghost parameters. -/
-theorem StartState.frame {N : Nat} {l c : BitVec 64} {s : State} (h : StartState l c s) :
+theorem StartState.frame {N : Nat} {l c : BitVec 64} {s : State} (h : StartState l c s)
+    (hal : SharedEnv.Layout.Aligned [(l, 4), (c, 4)]) :
     Frame (ghostParams N l c) s ∧ AtPos s 0 :=
   ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.dl, h.dc,
-      Or.inl (by rw [h.pc]; exact (addrOf_label (i := 0) (l := "worker") rfl).symm)⟩, h.pc⟩
+      Or.inl (by rw [h.pc]; exact (addrOf_label (i := 0) (l := "worker") rfl).symm), hal⟩, h.pc⟩
 
 omit layout hv in
 /-- With no threads, nothing steps: the initial configuration is the only
@@ -90,7 +91,7 @@ private theorem reachable_nil {A : Arch} {fuel : Nat} {initMem : List (Loc × Va
 /-- **`counter = N` for the AArch64 SWP spinlock workers**, public form.
 
 For every valid layout of `swpWorker`, every number of threads `N < 2 ^ 32`
-and all addresses `l`, `c` whose 4-byte words are disjoint: if `states` consists of `N` threads, each at the
+and all addresses `l`, `c` whose 4-byte words are disjoint and naturally aligned: if `states` consists of `N` threads, each at the
 start of the worker with `X0 = l`, `X1 = c` (`StartState`), and the initial
 memory has the 4-byte words `⟨l, 4⟩` (lock) and `⟨c, 4⟩` (counter) at `0`
 (an absent entry counts as `0`), then every configuration `Reachable` under
@@ -133,10 +134,12 @@ What is and is not covered:
   statement `ErasedWitness` (`noFaultTheorem_of_erasedWitness`,
   `SLR/Sim/CertExtOpen.lean`), which is not proved; the explorer check finds
   no faults for N = 2 (`SLR/SwpFaults.lean`), which is evidence, not proof.
+- `hal`: both words are naturally aligned, so every access to them is one
+  single-copy atomic event (an unaligned shared access faults).
 - `N < 2 ^ 32`: the counter is a 32-bit word. -/
 theorem swp_counter_public {fuel : Nat} (N : Nat) (l c : BitVec 64)
-    (hdisj : Decls.overlaps l 4 c 4 = false) (hN32 : N < 2 ^ 32)
-    {states : List isa.State} {initMem : List (Loc × Val)}
+    (hdisj : Decls.overlaps l 4 c 4 = false) (hal : SharedEnv.Layout.Aligned [(l, 4), (c, 4)])
+    (hN32 : N < 2 ^ 32) {states : List isa.State} {initMem : List (Loc × Val)}
     (hst : ∀ s ∈ states, StartState l c s) (hN : states.length = N)
     (hC0 : (Config.init states initMem).mem.initVal ⟨c, 4⟩ = 0)
     (hLk0 : (Config.init states initMem).mem.initVal ⟨l, 4⟩ = 0)
@@ -149,7 +152,7 @@ theorem swp_counter_public {fuel : Nat} (N : Nat) (l c : BitVec 64)
     obtain rfl := reachable_nil hc
     simpa [Memory.finalVal, Config.init] using hC0
   · exact swp_counter_armv8 (ghostParams N l c) (ghostParams_spinLocs hlc) hN32
-      (fun _ s h => (hst s (List.mem_of_getElem? h)).frame) hN hN0 hC0 hLk0 hc hf
+      (fun _ s h => (hst s (List.mem_of_getElem? h)).frame hal) hN hN0 hC0 hLk0 hc hf
 
 end General
 
@@ -172,7 +175,7 @@ theorem worker0_start : StartState lockAddr counterAddr worker0 :=
 theorem swp_counter_2' {fuel : Nat} {c : Config isa}
     (hc : Reachable Arch.armv8 fuel (Config.init states2 initMem2) c) (hf : c.final = true) :
     c.mem.finalVal P2.C = 2 :=
-  swp_counter_public 2 lockAddr counterAddr (by decide) (by decide)
+  swp_counter_public 2 lockAddr counterAddr (by decide) (by decide) (by decide)
     (fun s hs => by
       have : s = worker0 := by
         rcases List.mem_cons.mp hs with h | h

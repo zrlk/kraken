@@ -239,6 +239,16 @@ theorem havoc_perm {k : Promises.Knobs} {arch : Arch} {q : Nat} {c c' d : Cfg} (
   | fetch hth hterm ha hv hb hc hwd hn hst =>
     obtain ⟨pd, hthd, hp⟩ := get_of_perm hd hth
     exact ⟨_, .fetch hthd hterm ha hv hb hc hwd hn (by rw [← hmem, ← hpr]; exact hst), perm_upd hd rfl _ pd hp⟩
+  | @alloc th x n a e dI kI τ m rt ws us vals hth hterm hp hev hnum hok hacc hlen hv =>
+    obtain ⟨pd, hthd, hpp⟩ := get_of_perm hd hth
+    have hlb : c.lbase = d.lbase := by have h := congrArg Cfg.lbase hd'; exact h
+    have hn : c.n = d.n := by have h := congrArg Cfg.n hd'; exact h
+    have es : stOf c.mem c.pairs th = stOf d.mem d.pairs { th with permit := pd } := by
+      rw [hmem, hpr] <;> rfl
+    have ef : freshLabel c.lbase c.n q th.nalloc = freshLabel d.lbase d.n q th.nalloc := by rw [hlb, hn]
+    refine ⟨_, .alloc hthd hterm hp hev hnum hok hacc hlen hv, ?_⟩
+    rw [ef, es]
+    exact perm_upd hd rfl _ pd hpp
 
 theorem solo_perm {p : Prog} {k : Promises.Knobs} {arch : Arch} {q : Nat} {c c' : Cfg}
     (h : Solo p k arch q c c') : ∀ d, PermEq q c d → ∃ d', Solo p k arch q d d' ∧ PermEq q c' d' := by

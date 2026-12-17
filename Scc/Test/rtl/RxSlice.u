@@ -1,0 +1,298 @@
+-- RxSlice: the receive side of the RTL8168 for the frame code, tier C (untrusted test code,
+-- `scc --host raw` only): received frames are copied out of device memory, once, into an
+-- ordinary frame (Frm, Frame.u), which the stack then parses as it is.
+--
+-- Interface ("a stable received slice and its release", exchange form): the caller hands
+-- back the frame it has finished with and gets the next received frame in it.
+--   rxNew{d}(h, n)  the RX ring of n + 1 descriptors and its buffers, created, mapped and
+--                   armed; (handle, 0, the ring's bus address), or (null, status, 0)
+--   rxOpen(s)       a handle for a state s (RxS, `load` of a handle) the caller keeps
+--   rxBuf(r)        a frame the caller may hand to rxTake (2048 bytes)
+--   rxTake(r, f)    f handed back; (r, g, v): v = 0, g is the next received frame (L =
+--                   its length without the FCS), stable, in ordinary memory; otherwise g
+--                   is f (unchanged) and v says why
+--   rxDrop(r, f)    f handed back without taking a frame
+-- A later tier (receiving in place under a device ownership contract) can replace this
+-- module alone: the caller never looks inside Rx and hands every frame back.
+--
+-- Single fetch.  WeakCore gives a CPU read of a device cell an arbitrary value, so two
+-- reads of one cell may differ.  rxTake reads the descriptor's opts1 once (an acquire
+-- load) and decides everything from that value; it then reads each 8-byte cell of the
+-- frame's bytes exactly once, into the frame's word of the same index (byte k is lane k
+-- & 7 of word k >> 3 on both sides: the same little-endian layout).  Nothing is read back
+-- from device memory afterwards: every check of the frame is made on the copy.  Bytes of
+-- the last word past L come along; Frame.u never reads at or past L.
+--
+-- Layout: descriptor k is cells 4k .. 4k+3 of one U32 array (opts1, opts2, buffer address
+-- low, high; arrays of records are not in scc's fragment), the ring's bus address 256-byte
+-- aligned (checked); buffer k is cells 256k .. 256k+255 of one U64 array (2048 bytes at
+-- bus address + 2048k; the area keeps its bus address).  The address words are written once, here.  Arming: opts2 := 0,
+-- then opts1 := OWN | 2048 (| RingEnd for the last descriptor) by a release store.
+-- RingEnd comes from this module's own index, never from a value read back.  The next
+-- descriptor's index is the module's own (cell 0 of an ordinary Int array).
+-- The caller programs RxDescStartAddr with the ring's bus address and RxMaxSize below
+-- 2048 (a frame larger than the buffer would be split over descriptors).
+--
+-- rxTake's v: 0 a frame; 1 nothing received (OWN set); 60 a frame split over descriptors
+-- (FirstFrag or LastFrag clear), dropped; 61 the RxRES error bit set, dropped; 62 a bad
+-- length (below 18 or above 2048 with the FCS), dropped; 63 f is smaller than 2048 bytes
+-- (the ring is not touched); 64 the ring's index is out of range.  A dropped frame's
+-- descriptor is armed again.
+-- rxNew's status: 1 the ring's creation returned null, 2 its map returned 0, 3 its bus
+-- address has low bits set, 4 the buffers' creation returned null, 5 their map returned
+-- 0, 6 a descriptor index out of range.
+
+import Frame
+
+type RxRing = exists a. {Loc dev Array[4*a+4] U32 | ini >= 4*a+4} * {Loc pub Array[a+1] Int | ini >= a+1} * Int[a+1]
+
+type RxArea = exists m. {Loc dev Array[m] U64 | ini >= m} * Int[m] * Int
+
+type RxS = RxRing * RxArea
+
+type Rx = Ptr own RxS
+
+def rxOut(a : Ptr? own RxS * Int * Int) : Ptr? own RxS * Int * Int =
+  ret a
+
+def rxFail(st : Int) : Ptr? own RxS * Int * Int =
+  let z = null : Ptr? own RxS
+  tail rxOut(z, st, 0)
+
+-- opts1 of an armed descriptor: OWN | 2048, with RingEnd when it is the last.
+def rxOpts(last : Int) : Int =
+  if last = 1 then
+    ret 3221227520
+  else
+    ret 2147485696
+
+-- Descriptors k .. n: buffer address ba + 2048k, armed.  0, or 6.
+def rxArmAll{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * Int * Int) : Int =
+  let (d, sv, k0, ba) = a
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let ad = ba + (bits shl k0 11)
+    let j2 = e4 + 2
+    let p2 = d[j2]
+    let _ = store p2 (cvt U32 (bits and ad 4294967295))
+    let j3 = e4 + 3
+    let p3 = d[j3]
+    let _ = store p3 (cvt U32 (bits shr ad 32))
+    let j1 = e4 + 1
+    let p1 = d[j1]
+    let _ = store p1 (cvt U32 0)
+    let p0 = d[e4]
+    if (k0 + 1) = sv then
+      let _ = store rel p0 (cvt U32 (rxOpts(1)))
+      ret 0
+    else
+      let _ = store rel p0 (cvt U32 (rxOpts(0)))
+      tail rxArmAll{n}(d, sv, k0 + 1, ba)
+  else
+    ret 6
+
+-- The buffers (256 cells of 8 bytes per descriptor), created and mapped; the descriptors
+-- armed; the state.
+def rxArea{d}(a : Dev[d] * RxRing * Int) : Ptr? own RxS * Int * Int =
+  let (h, rg, rb) = a
+  let <n, rt> = unpack rg
+  let (dd, sh, sv) = rt
+  let nc = nameI (bits shl sv 8)
+  let qa = devNew[U64] h nc
+  ifnull qa then
+    tail rxFail(4)
+  else ar =>
+    let ab = toInt (devMap[d, U64, nc] (h, ar))
+    if ab = 0 then
+      tail rxFail(5)
+    else
+      let st = rxArmAll{n}(dd, sv, 0, ab)
+      if st = 0 then
+        let c = new[RxS] (pack (dd, sh, sv) at n : RxRing, pack (ar, nc, ab) at nc : RxArea)
+        tail rxOut(c, 0, rb)
+      else
+        tail rxFail(st)
+
+-- The ring of n + 1 descriptors for device h (n below 1024), created and mapped, its bus
+-- address checked; then rxArea.
+def rxNew{d}(a : Dev[d] * Int) : Ptr? own RxS * Int * Int =
+  let (h, m) = a
+  let n = nameI m
+  let sv = n + 1
+  let s2 = sv + sv
+  let s4 = s2 + s2
+  let qd = devNew[U32] h s4
+  ifnull qd then
+    tail rxFail(1)
+  else dd =>
+    let rb = toInt (devMap[d, U32, 4*n+4] (h, dd))
+    if rb = 0 then
+      tail rxFail(2)
+    else
+      if (bits and rb 255) = 0 then
+        let sh0 = newBuf[Int] sv
+        let sh = publish sh0
+        let q0 = sh[0]
+        let _ = store q0 0
+        tail rxArea{d}(h, pack (dd, sh, sv) at n : RxRing, rb)
+      else
+        tail rxFail(3)
+
+-- The handle of a receive side whose state s the caller keeps (the state holds no owned
+-- memory, so it can be copied, e.g. into the caller's own state record; the handle is
+-- the one word rxTake passes on).  One allocation per call: call it once.
+def rxOpen(s : RxS) : Rx =
+  let c = new[RxS] s
+  ret c
+
+-- A frame the caller may hand to rxTake.
+def rxBuf(c : Rx) : Rx * Frm =
+  ret (c, newFrm(2048))
+
+-- f handed back without taking a frame.
+def rxDrop(a : Rx * Frm) : Rx =
+  let (c, f) = a
+  ret c
+
+-- f's word count.
+def rxWords(f : Frm) : Frm * Int =
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  ret (pack ((b, nv), len) at n : Frm, nv)
+
+-- f with byte length len.
+def rxSetLen(a : Frm * Int) : Frm =
+  let (f, l) = a
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  ret (pack ((b, nv), l) at n : Frm)
+
+-- Word i of f := the eight byte lanes of x: (f, 1), or (f, 0) when i is out of range.
+def rxPutW(a : Frm * Int * Int) : Frm * Int =
+  let (f, i0, x) = a
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  let i1 = nameI i0
+  iflt i1 < nv as i then
+    let _ = xchg b[i] (asLanes U8 x)
+    ret (pack ((b, nv), len) at n : Frm, 1)
+  else
+    ret (pack ((b, nv), len) at n : Frm, 0)
+
+-- k device cells from cell j on into f's words from i on, each cell read once; ok
+-- accumulated (0 when an index is out of range).
+def rxCopy{m}(a : {Loc dev Array[m] U64 | ini >= m} * Int[m] * Frm * Int * Int * Int * Int) : Frm * Int =
+  let (bf, mv, f, ok, j0, i, k) = a
+  if k = 0 then
+    ret (f, ok)
+  else
+    let j = nameI j0
+    iflt j < mv as q then
+      let pc = bf[q]
+      let x = toInt (load pc)
+      let (f1, o) = rxPutW(f, i, x)
+      tail rxCopy{m}(bf, mv, f1, bits and ok o, j0 + 1, i + 1, bits wsub k 1)
+    else
+      ret (f, 0)
+
+-- Descriptor e armed again (opts2 := 0, then opts1 by a release store) and the next index
+-- advanced; 0, or 64.
+def rxRearm{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * {Loc pub Array[n+1] Int | ini >= n+1} * Int[n+1] * Int) : Int =
+  let (d, sh, sv, k0) = a
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let j1 = e4 + 1
+    let p1 = d[j1]
+    let _ = store p1 (cvt U32 0)
+    let p0 = d[e4]
+    let q0 = sh[0]
+    if (k0 + 1) = sv then
+      let _ = store rel p0 (cvt U32 (rxOpts(1)))
+      let _ = store q0 0
+      ret 0
+    else
+      let _ = store rel p0 (cvt U32 (rxOpts(0)))
+      let _ = store q0 (k0 + 1)
+      ret 0
+  else
+    ret 64
+
+-- The checks of opts1's value v (read once): 0 a whole frame of a good length, else 60,
+-- 61 or 62.
+def rxCheck(v : Int) : Int =
+  if (bits and v 805306368) = 805306368 then
+    if (bits and v 2097152) = 0 then
+      let len = bits and v 16383
+      if below(len, 18) = 1 then
+        ret 62
+      else
+        if below(2048, len) = 1 then
+          ret 62
+        else
+          ret 0
+    else
+      ret 61
+  else
+    ret 60
+
+-- The frame of descriptor e (opts1 value v, checked) copied into f, the descriptor armed
+-- again: (f with L, 0), or (f, 62/64) when a copy index was out of range.
+def rxGet{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * {Loc pub Array[n+1] Int | ini >= n+1} * Int[n+1] * RxArea * Frm * Int * Int) : Frm * Int =
+  let (d, sh, sv, ar, f, k0, v) = a
+  let len = bits and v 16383
+  let l = bits wsub len 4
+  let <m, aq> = unpack ar
+  let (bf, mv, ab) = aq
+  let (f1, ok) = rxCopy{m}(bf, mv, f, 1, bits shl k0 8, 0, bits shr (l + 7) 3)
+  let r = rxRearm{n}(d, sh, sv, k0)
+  if r = 0 then
+    if ok = 1 then
+      ret (rxSetLen(f1, l), 0)
+    else
+      ret (f1, 62)
+  else
+    ret (f1, r)
+
+-- One descriptor: the next index's opts1, read once, decides.
+def rxOne{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * {Loc pub Array[n+1] Int | ini >= n+1} * Int[n+1] * RxArea * Frm) : Frm * Int =
+  let (d, sh, sv, ar, f) = a
+  let q0 = sh[0]
+  let k0 = load q0
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let p0 = d[e4]
+    let v = toInt (load acq p0)
+    if (bits and v 2147483648) = 0 then
+      let ck = rxCheck(v)
+      if ck = 0 then
+        tail rxGet{n}(d, sh, sv, ar, f, k0, v)
+      else
+        let r = rxRearm{n}(d, sh, sv, k0)
+        if r = 0 then
+          ret (f, ck)
+        else
+          ret (f, r)
+    else
+      ret (f, 1)
+  else
+    ret (f, 64)
+
+-- f handed back; the next received frame in it, or the reason there is none.
+def rxTake(a : Rx * Frm) : Rx * Frm * Int =
+  let (c, f) = a
+  let (f1, w) = rxWords(f)
+  if below(w, 256) = 1 then
+    ret (c, f1, 63)
+  else
+    let s = load c
+    let (rg, ar) = s
+    let <n, rt> = unpack rg
+    let (d, sh, sv) = rt
+    let (f2, v) = rxOne{n}(d, sh, sv, ar, f1)
+    ret (c, f2, v)

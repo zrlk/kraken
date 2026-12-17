@@ -29,6 +29,88 @@ structure State where
 /-- The footprint of an access of `n` bytes at `addr`. -/
 def loc (addr : BitVec 64) (n : Nat) : Loc := { addr, bytes := n }
 
+/-! ### Single-copy atomicity of scalar and atomic accesses (rule H)
+
+A scalar access, an atomic read-modify-write or one half of a pair that
+becomes an event is one single-copy atomic access. Any other access is
+reported unsupported (Kraken does not model a torn access). Assumptions:
+shared memory is Normal Write-Back cacheable, and `SCTLR_ELx.A = 0`.
+- Without FEAT_LSE2 (`isa`, `isaD`): naturally aligned. An unaligned plain
+  access is single-copy atomic only per byte (Arm ARM M.d B2.2.1); an
+  unaligned exclusive or atomic access raises an Alignment fault
+  (B2.8.2.1.2), and so does an unaligned acquire/release access
+  (B2.8.2.1.3). The device-window ISA `isaD` has no FEAT_LSE2 variant.
+- With FEAT_LSE2 (`isaLSE2`, `Decls.lse2`): the hardware makes a plain
+  (non-exclusive, not acquire/release) load or store with all bytes inside
+  one 16-byte-aligned block single-copy atomic (B2.2.1.1). Kraken does not
+  use this row yet (`lse2PlainRow = false`): until the transfer of the `isa`
+  results to `isaLSE2` is proved at reachable configurations, a plain access
+  under FEAT_LSE2 is naturally aligned too, so that `isaLSE2` and `isa` give
+  the same step at every cell without a 64-bit `LDP`/`STP` or `CASP`.
+- Deliberately stricter than FEAT_LSE2 until the hardware tests run (a
+  *strict* access, `strict = true`, keeps natural alignment under FEAT_LSE2
+  too): B2.8.2.1.2 permits an unaligned exclusive access or atomic
+  read-modify-write (`CAS`, `SWP`, `LD<op>`) inside a 16-byte block, and
+  B2.8.2.1.3 an unaligned acquire/release access (`LDAR`, `LDAPR`, `STLR`, any
+  width) inside the block, whatever `SCTLR_ELx.nAA`; Kraken keeps all of them
+  naturally aligned. A `CASP` (of `W` or `X` registers) or an exclusive pair
+  performed as two halves is aligned to the pair's total size.
+Each half of a pair, and a one-location 16-byte pair access, is checked by
+the rule (at 16 bytes both rows are 16-byte alignment). The base paths
+(`exec`, `execD`, `execCert`) pass the declarations with `lse2 := false`
+(`State.declsBase`), so no client can enable the LSE2 row under the base
+model. Device windows and the private memory keep their own rules. -/
+
+/-- Does Kraken use FEAT_LSE2's 16-byte-block row for plain accesses? Not
+yet: stricter than the hardware until proved (see the section comment). -/
+def lse2PlainRow : Bool := false
+
+/-- Rule H for AArch64: is an access of `n` bytes at `addr` one single-copy
+atomic access, under FEAT_LSE2 (`lse2`) or not? `strict` marks an exclusive,
+acquire/release or atomic access, naturally aligned in either case. While
+`lse2PlainRow` is `false` every access is naturally aligned. -/
+def atomicOK (lse2 : Bool) (n : Nat) (addr : BitVec 64) (strict : Bool) : Bool :=
+  if lse2 && lse2PlainRow && !strict then addr.toNat % 16 + n ≤ 16 else EvTree.naturallyAligned n addr
+
+/-- While `lse2PlainRow` is `false`, rule H is natural alignment. -/
+theorem atomicOK_eq (lse2 : Bool) (n : Nat) (addr : BitVec 64) (strict : Bool) :
+    atomicOK lse2 n addr strict = EvTree.naturallyAligned n addr := by
+  simp [atomicOK, lse2PlainRow]
+
+/-- Is a load of kind `k` (`xcl`: exclusive) strict under rule H? -/
+def loadStrict (k : LoadKind) (xcl : Bool) : Bool := xcl || k != .plain
+
+/-- Is a store of kind `k` (`xcl`: exclusive) strict under rule H? -/
+def storeStrict (k : StoreKind) (xcl : Bool) : Bool := xcl || k != .plain
+
+/-- Every naturally aligned access of 1, 2, 4, 8 or 16 bytes satisfies rule H. -/
+theorem atomicOK_of_aligned {n : Nat} {addr : BitVec 64} (lse2 strict : Bool) (hn : n ∣ 16)
+    (h : EvTree.naturallyAligned n addr = true) : atomicOK lse2 n addr strict = true := by
+  unfold atomicOK
+  split
+  · simpa using EvTree.naturallyAligned_block hn (by decide) h
+  · exact h
+
+/-- An access checked against rule H (`atomicOK`, under `ds.lse2`; `strict` as
+there). The fault names the rule `AArch64` with or without FEAT_LSE2. -/
+def accessH {σ : Type} (ds : Decls) (strict : Bool) (addr : BitVec 64) (n : Nat) (k : Loc → EvTree σ) :
+    EvTree σ :=
+  EvTree.accessChecked (atomicOK ds.lse2 n addr strict) "AArch64" ds addr n k
+
+theorem accessH_noDev {σ : Type} {ds : Decls} {strict : Bool} {addr : BitVec 64} {n : Nat}
+    {k : Loc → EvTree σ} (h : ∀ l, (k l).NoDev) : (accessH ds strict addr n k).NoDev :=
+  EvTree.NoDev.accessChecked h
+
+/-- `accessH` unfolded, for `simp` (the shape predicates have `accessChecked` lemmas). -/
+@[simp] theorem accessH_eq {σ : Type} (ds : Decls) (strict : Bool) (addr : BitVec 64) (n : Nat)
+    (k : Loc → EvTree σ) :
+    accessH ds strict addr n k = EvTree.accessChecked (atomicOK ds.lse2 n addr strict) "AArch64" ds addr n k :=
+  rfl
+
+/-- The fault of a `CASP` or an exclusive pair not aligned to its total size. -/
+def pairAlignMsg (n : Nat) (addr : BitVec 64) : String :=
+  EvTree.unalignedSharedMsg "AArch64 pair" n addr
+
 /-- Does the opt-in `Decls.pairUndeclOne` make a 16-byte pair access at `addr`
 one footprint `⟨addr, 16⟩`: the flag set, strict mode, `addr` 16-aligned, and
 no declaration touching `[addr, addr + 16)` (a sized one overlapping it, or an
@@ -73,11 +155,12 @@ no write) and is dead when both halves match. -/
 def caspTree {σ : Type} (ds : Decls) (k : RmwKind) (addr : BitVec 64) {w : MemWidth}
     (cmp1 cmp2 new1 new2 : w.type) (ret : w.type → w.type → EvTree σ) : EvTree σ :=
   let half (a : BitVec 64) (op : w.type → Option w.type) (r : w.type → EvTree σ) : EvTree σ :=
-    .access ds a w.bytes fun l =>
+    accessH ds true a w.bytes fun l =>
       .rmw k false l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
         fun old => r (old.setWidth w.bits)
   let cas (cmp new : w.type) (old : w.type) : Option w.type := if old == cmp then some new else none
   let guard (b : Bool) (t : EvTree σ) : EvTree σ := if b then t else .choose 0 nofun
+  if !EvTree.naturallyAligned (2 * w.bytes) addr then .fault (pairAlignMsg (2 * w.bytes) addr) else
   .choose 2 fun succ => .choose 2 fun rev =>
     let op1 := if succ.val == 1 then cas cmp1 new1 else fun _ => none
     let op2 := if succ.val == 1 then cas cmp2 new2 else fun _ => none
@@ -109,33 +192,37 @@ def toEv (ds : Decls) : Effects → EvTree MachineState
   | .syscall info _ => .fault (pendingSyscallMsg info.imm)
   | .unaligned_sp _ => .fault "unaligned sp"
   | .nonmem_load dmem addr w ret =>
-    .access ds addr w.bytes fun l => .load .plain false l fun v => toEv ds (ret (v.setWidth w.bits) dmem)
+    accessH ds false addr w.bytes fun l => .load .plain false l fun v => toEv ds (ret (v.setWidth w.bits) dmem)
   | @Effects.nonmem_store dmem addr w v ret =>
-    .access ds addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEv ds (ret dmem)
+    accessH ds false addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEv ds (ret dmem)
   | .sync_load k xcl dmem addr w ret =>
-    .access ds addr w.bytes fun l => .load k xcl l fun v => toEv ds (ret (v.setWidth w.bits) dmem)
+    accessH ds (loadStrict k xcl) addr w.bytes fun l => .load k xcl l fun v => toEv ds (ret (v.setWidth w.bits) dmem)
   | @Effects.sync_store k xcl dmem addr w v ret =>
-    .access ds addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEv ds (ret ok dmem)
+    accessH ds (storeStrict k xcl) addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEv ds (ret ok dmem)
   | .rmw k noRet dmem addr w op ret =>
-    .access ds addr w.bytes fun l =>
+    accessH ds true addr w.bytes fun l =>
       .rmw k noRet l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
         fun old => toEv ds (ret (old.setWidth w.bits) dmem)
   | .sync_load_pair k xcl dmem addr w ret =>
     if pairIsOneLoc ds addr w then
-      .access ds addr (2 * w.bytes) fun l => .load k xcl l fun v =>
+      accessH ds (loadStrict k xcl) addr (2 * w.bytes) fun l => .load k xcl l fun v =>
         toEv ds (ret (v.setWidth w.bits) ((v >>> w.bits).setWidth w.bits) dmem)
+    else if xcl && !EvTree.naturallyAligned (2 * w.bytes) addr then
+      .fault (pairAlignMsg (2 * w.bytes) addr)
     else
-      .access ds addr w.bytes fun l1 => .load k xcl l1 fun v1 =>
-        .access ds (addr + w.bytesv) w.bytes fun l2 => .load k false l2 fun v2 =>
+      accessH ds (loadStrict k xcl) addr w.bytes fun l1 => .load k xcl l1 fun v1 =>
+        accessH ds (loadStrict k xcl) (addr + w.bytesv) w.bytes fun l2 => .load k false l2 fun v2 =>
           toEv ds (ret (v1.setWidth w.bits) (v2.setWidth w.bits) dmem)
   | @Effects.sync_store_pair k xcl dmem addr w v1 v2 ret =>
     if pairIsOneLoc ds addr w then
-      .access ds addr (2 * w.bytes) fun l =>
+      accessH ds (storeStrict k xcl) addr (2 * w.bytes) fun l =>
         .store k xcl l ((v2.setWidth 128 <<< w.bits) ||| v1.setWidth 128) fun ok => toEv ds (ret ok dmem)
+    else if xcl && !EvTree.naturallyAligned (2 * w.bytes) addr then
+      .fault (pairAlignMsg (2 * w.bytes) addr)
     else
-      .access ds addr w.bytes fun l1 => .store k xcl l1 (v1.setWidth 128) fun ok =>
+      accessH ds (storeStrict k xcl) addr w.bytes fun l1 => .store k xcl l1 (v1.setWidth 128) fun ok =>
         if ok then
-          .access ds (addr + w.bytesv) w.bytes fun l2 => .store k false l2 (v2.setWidth 128) fun _ =>
+          accessH ds (storeStrict k xcl) (addr + w.bytesv) w.bytes fun l2 => .store k false l2 (v2.setWidth 128) fun _ =>
             toEv ds (ret true dmem)
         else toEv ds (ret false dmem)
   | @Effects.rmw_pair k dmem addr _ cmp1 cmp2 new1 new2 ret =>
@@ -156,10 +243,12 @@ theorem caspTree_noDev {σ : Type} (ds : Decls) (k : RmwKind) (addr : BitVec 64)
     (cmp1 cmp2 new1 new2 : w.type) {ret : w.type → w.type → EvTree σ} (h : ∀ a b, (ret a b).NoDev) :
     (caspTree ds k addr cmp1 cmp2 new1 new2 ret).NoDev := by
   unfold caspTree
+  split
+  · trivial
   simp only [EvTree.NoDev]
   intro succ rev
   split <;>
-    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (intro _) | (split) | (exact h _ _) | (exact fun i => i.elim0)))
+    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply accessH_noDev) | (intro _) | (split) | (exact h _ _) | (exact fun i => i.elim0)))
 
 /-- `toEv` builds no device read. -/
 theorem toEv_noDev (ds : Decls) (e : Effects) : (toEv ds e).NoDev := by
@@ -168,7 +257,33 @@ theorem toEv_noDev (ds : Decls) (e : Effects) : (toEv ds e).NoDev := by
     rename_i inst; cases inst <;> simp only [toEv, EvTree.NoDev] <;> (try intro _) <;> (try exact ih _) <;> trivial
   | _ =>
    (try simp only [toEv]) <;>
-    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply caspTree_noDev) | (intro _) | (split) | (solve_by_elim)))
+    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply accessH_noDev) | (apply caspTree_noDev) | (intro _) | (split) | (solve_by_elim)))
+
+/-! While `lse2PlainRow` is `false`, the declarations' `lse2` flag does not
+change `toEv`'s tree (rule H is natural alignment either way). -/
+
+theorem accessH_lse2 {σ : Type} (ds : Decls) (b strict : Bool) (addr : BitVec 64) (n : Nat)
+    (k : Loc → EvTree σ) : accessH { ds with lse2 := b } strict addr n k = accessH ds strict addr n k := by
+  unfold accessH
+  rw [atomicOK_eq, atomicOK_eq]
+  rfl
+
+theorem pairIsOneLoc_lse2 (ds : Decls) (b : Bool) (addr : BitVec 64) (w : MemWidth) :
+    pairIsOneLoc { ds with lse2 := b } addr w = pairIsOneLoc ds addr w := rfl
+
+theorem caspTree_lse2 {σ : Type} (ds : Decls) (b : Bool) (k : RmwKind) (addr : BitVec 64) {w : MemWidth}
+    (cmp1 cmp2 new1 new2 : w.type) (ret : w.type → w.type → EvTree σ) :
+    caspTree { ds with lse2 := b } k addr cmp1 cmp2 new1 new2 ret = caspTree ds k addr cmp1 cmp2 new1 new2 ret := by
+  unfold caspTree
+  simp only [accessH_lse2]
+
+theorem toEv_lse2 (ds : Decls) (b : Bool) : toEv { ds with lse2 := b } = toEv ds := by
+  funext e
+  induction e with
+  | undefined ret ih =>
+    rename_i inst
+    cases inst <;> simp only [toEv, ih]
+  | _ => simp only [toEv, accessH_lse2, pairIsOneLoc_lse2, caspTree_lse2, *]
 
 /-! ### Device windows
 
@@ -210,47 +325,51 @@ def toEvD (dw : List DevWin) (ds : Decls) : Effects → EvTree MachineState
   | .unaligned_sp _ => .fault "unaligned sp"
   | .nonmem_load dmem addr w ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l => .load .plain false l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
+      (accessH ds false addr w.bytes fun l => .load .plain false l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
       fun dv => devLoad dv .plain addr w.bytes fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem)
   | @Effects.nonmem_store dmem addr w v ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvD dw ds (ret dmem))
+      (accessH ds false addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvD dw ds (ret dmem))
       fun dv => devStore dv .plain addr w.bytes (v.setWidth 128) (toEvD dw ds (ret dmem))
   | .sync_load k xcl dmem addr w ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l => .load k xcl l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
+      (accessH ds (loadStrict k xcl) addr w.bytes fun l => .load k xcl l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
       fun dv => if xcl then devRefuse "a load exclusive" dv
         else devLoad dv k addr w.bytes fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem)
   | @Effects.sync_store k xcl dmem addr w v ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvD dw ds (ret ok dmem))
+      (accessH ds (storeStrict k xcl) addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvD dw ds (ret ok dmem))
       fun dv => if xcl then devRefuse "a store exclusive" dv
         else devStore dv k addr w.bytes (v.setWidth 128) (toEvD dw ds (ret true dmem))
   | .rmw k noRet dmem addr w op ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l =>
+      (accessH ds true addr w.bytes fun l =>
         .rmw k noRet l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
           fun old => toEvD dw ds (ret (old.setWidth w.bits) dmem))
       (devRefuse "an atomic access")
   | .sync_load_pair k xcl dmem addr w ret =>
     .devAccess dw addr (2 * w.bytes)
       (if pairIsOneLoc ds addr w then
-        .access ds addr (2 * w.bytes) fun l => .load k xcl l fun v =>
+        accessH ds (loadStrict k xcl) addr (2 * w.bytes) fun l => .load k xcl l fun v =>
           toEvD dw ds (ret (v.setWidth w.bits) ((v >>> w.bits).setWidth w.bits) dmem)
+      else if xcl && !EvTree.naturallyAligned (2 * w.bytes) addr then
+        .fault (pairAlignMsg (2 * w.bytes) addr)
       else
-        .access ds addr w.bytes fun l1 => .load k xcl l1 fun v1 =>
-          .access ds (addr + w.bytesv) w.bytes fun l2 => .load k false l2 fun v2 =>
+        accessH ds (loadStrict k xcl) addr w.bytes fun l1 => .load k xcl l1 fun v1 =>
+          accessH ds (loadStrict k xcl) (addr + w.bytesv) w.bytes fun l2 => .load k false l2 fun v2 =>
             toEvD dw ds (ret (v1.setWidth w.bits) (v2.setWidth w.bits) dmem))
       (devRefuse "a pair access")
   | @Effects.sync_store_pair k xcl dmem addr w v1 v2 ret =>
     .devAccess dw addr (2 * w.bytes)
       (if pairIsOneLoc ds addr w then
-        .access ds addr (2 * w.bytes) fun l =>
+        accessH ds (storeStrict k xcl) addr (2 * w.bytes) fun l =>
           .store k xcl l ((v2.setWidth 128 <<< w.bits) ||| v1.setWidth 128) fun ok => toEvD dw ds (ret ok dmem)
+      else if xcl && !EvTree.naturallyAligned (2 * w.bytes) addr then
+        .fault (pairAlignMsg (2 * w.bytes) addr)
       else
-        .access ds addr w.bytes fun l1 => .store k xcl l1 (v1.setWidth 128) fun ok =>
+        accessH ds (storeStrict k xcl) addr w.bytes fun l1 => .store k xcl l1 (v1.setWidth 128) fun ok =>
           if ok then
-            .access ds (addr + w.bytesv) w.bytes fun l2 => .store k false l2 (v2.setWidth 128) fun _ =>
+            accessH ds (storeStrict k xcl) (addr + w.bytesv) w.bytes fun l2 => .store k false l2 (v2.setWidth 128) fun _ =>
               toEvD dw ds (ret true dmem)
           else toEvD dw ds (ret false dmem))
       (devRefuse "a pair access")
@@ -282,9 +401,13 @@ def State.directive (s : State) : Option Directive :=
   ((s.exe.directivesFromAddress s.st.2).dropWhile (fun (d, _) => match d with | .label _ => true | _ => false))
     |>.head? |>.map (·.1)
 
+/-- The declarations without FEAT_LSE2: `Decls.lse2` cleared, so that the
+base model checks every access against the base row of rule H (`atomicOK`). -/
+def State.declsBase (s : State) : Decls := { s.decls with lse2 := false }
+
 def exec (s : State) : Option (EvTree State) :=
   if s.st.2 == s.endPc || s.directive.isNone then none
-  else some <| (toEv s.decls (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
+  else some <| (toEv s.declsBase (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
 
 /-- `toEv` for certification (`execCert`): a system call, which `toEv` makes a
 fault, is a choice among `results info`, the value `x0` receives, each
@@ -299,33 +422,37 @@ def toEvCert (results : SyscallInfo → List (BitVec 64)) (ds : Decls) : Effects
     .choose rs.length fun i => toEvCert results ds (ret rs[i])
   | .unaligned_sp _ => .fault "unaligned sp"
   | .nonmem_load dmem addr w ret =>
-    .access ds addr w.bytes fun l => .load .plain false l fun v => toEvCert results ds (ret (v.setWidth w.bits) dmem)
+    accessH ds false addr w.bytes fun l => .load .plain false l fun v => toEvCert results ds (ret (v.setWidth w.bits) dmem)
   | @Effects.nonmem_store dmem addr w v ret =>
-    .access ds addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvCert results ds (ret dmem)
+    accessH ds false addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvCert results ds (ret dmem)
   | .sync_load k xcl dmem addr w ret =>
-    .access ds addr w.bytes fun l => .load k xcl l fun v => toEvCert results ds (ret (v.setWidth w.bits) dmem)
+    accessH ds (loadStrict k xcl) addr w.bytes fun l => .load k xcl l fun v => toEvCert results ds (ret (v.setWidth w.bits) dmem)
   | @Effects.sync_store k xcl dmem addr w v ret =>
-    .access ds addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvCert results ds (ret ok dmem)
+    accessH ds (storeStrict k xcl) addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvCert results ds (ret ok dmem)
   | .rmw k noRet dmem addr w op ret =>
-    .access ds addr w.bytes fun l =>
+    accessH ds true addr w.bytes fun l =>
       .rmw k noRet l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
         fun old => toEvCert results ds (ret (old.setWidth w.bits) dmem)
   | .sync_load_pair k xcl dmem addr w ret =>
     if pairIsOneLoc ds addr w then
-      .access ds addr (2 * w.bytes) fun l => .load k xcl l fun v =>
+      accessH ds (loadStrict k xcl) addr (2 * w.bytes) fun l => .load k xcl l fun v =>
         toEvCert results ds (ret (v.setWidth w.bits) ((v >>> w.bits).setWidth w.bits) dmem)
+    else if xcl && !EvTree.naturallyAligned (2 * w.bytes) addr then
+      .fault (pairAlignMsg (2 * w.bytes) addr)
     else
-      .access ds addr w.bytes fun l1 => .load k xcl l1 fun v1 =>
-        .access ds (addr + w.bytesv) w.bytes fun l2 => .load k false l2 fun v2 =>
+      accessH ds (loadStrict k xcl) addr w.bytes fun l1 => .load k xcl l1 fun v1 =>
+        accessH ds (loadStrict k xcl) (addr + w.bytesv) w.bytes fun l2 => .load k false l2 fun v2 =>
           toEvCert results ds (ret (v1.setWidth w.bits) (v2.setWidth w.bits) dmem)
   | @Effects.sync_store_pair k xcl dmem addr w v1 v2 ret =>
     if pairIsOneLoc ds addr w then
-      .access ds addr (2 * w.bytes) fun l =>
+      accessH ds (storeStrict k xcl) addr (2 * w.bytes) fun l =>
         .store k xcl l ((v2.setWidth 128 <<< w.bits) ||| v1.setWidth 128) fun ok => toEvCert results ds (ret ok dmem)
+    else if xcl && !EvTree.naturallyAligned (2 * w.bytes) addr then
+      .fault (pairAlignMsg (2 * w.bytes) addr)
     else
-      .access ds addr w.bytes fun l1 => .store k xcl l1 (v1.setWidth 128) fun ok =>
+      accessH ds (storeStrict k xcl) addr w.bytes fun l1 => .store k xcl l1 (v1.setWidth 128) fun ok =>
         if ok then
-          .access ds (addr + w.bytesv) w.bytes fun l2 => .store k false l2 (v2.setWidth 128) fun _ =>
+          accessH ds (storeStrict k xcl) (addr + w.bytesv) w.bytes fun l2 => .store k false l2 (v2.setWidth 128) fun _ =>
             toEvCert results ds (ret true dmem)
         else toEvCert results ds (ret false dmem)
   | @Effects.rmw_pair k dmem addr _ cmp1 cmp2 new1 new2 ret =>
@@ -347,13 +474,22 @@ theorem toEvCert_noDev (results : SyscallInfo → List (BitVec 64)) (ds : Decls)
     rename_i inst; cases inst <;> simp only [toEvCert, EvTree.NoDev] <;> (try intro _) <;> (try exact ih _) <;> trivial
   | _ =>
    (try simp only [toEvCert]) <;>
-    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply caspTree_noDev) | (intro _) | (split) | (solve_by_elim)))
+    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply accessH_noDev) | (apply caspTree_noDev) | (intro _) | (split) | (solve_by_elim)))
+
+theorem toEvCert_lse2 (results : SyscallInfo → List (BitVec 64)) (ds : Decls) (b : Bool) :
+    toEvCert results { ds with lse2 := b } = toEvCert results ds := by
+  funext e
+  induction e with
+  | undefined ret ih =>
+    rename_i inst
+    cases inst <;> simp only [toEvCert, ih]
+  | _ => simp only [toEvCert, accessH_lse2, pairIsOneLoc_lse2, caspTree_lse2, *]
 
 /-- `exec` for certification only, with `toEvCert results`: same halting, and
 the same tree on every instruction other than a system call. -/
 def execCert (results : SyscallInfo → List (BitVec 64)) (s : State) : Option (EvTree State) :=
   if s.st.2 == s.endPc || s.directive.isNone then none
-  else some <| (toEvCert results s.decls (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
+  else some <| (toEvCert results s.declsBase (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
 
 /-- A thread state for a parsed program: laid out at `0x100000 * (tid + 1)`,
 4 bytes per instruction, halting after the last one; `showPc` prints the
@@ -419,7 +555,7 @@ def isa : ISA where
 /-- `exec` with device windows `dw` (`toEvD`). -/
 def execD (dw : List DevWin) (s : State) : Option (EvTree State) :=
   if s.st.2 == s.endPc || s.directive.isNone then none
-  else some <| (toEvD dw s.decls (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
+  else some <| (toEvD dw s.declsBase (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
 
 /-- The ISA with device windows `dw`. -/
 def isaD (dw : List DevWin) : ISA := { isa with exec := execD dw }
@@ -554,7 +690,8 @@ one 16-byte `rmw` on a 16-aligned declared 16-byte location or such a granule
 (`caspIsOneLoc`; Arm ARM B2.2.1 makes `CASP`
 single-copy atomic at the size of the pair; gating it on `isaLSE2` is a
 modelling choice that keeps `isa` herd-faithful), `caspTree` otherwise.
-Every other instruction, and an unaligned `LDP`/`STP`, is `exec`.
+Every other instruction, and an unaligned `LDP`/`STP`, is the same step as
+`exec`, under the declarations with `lse2 := true` (`State.declsLSE2`).
 The link theorems `SeqLinkAArch64` and `EnvWPAArch64` are about `isa`;
 `isaLSE2` is linked to the FEAT_LSE2 environment logic
 (`Kraken/AArch64/EnvLSE2.lean`) by `env_link_halt_lse2`
@@ -631,14 +768,28 @@ def State.isCaspX (s : State) : Bool :=
   | some d => d.isCaspX
   | none => false
 
+/-- The declarations under FEAT_LSE2: `Decls.lse2` set, so that every access
+is checked against the LSE2 row of rule H (`atomicOK`). -/
+def State.declsLSE2 (s : State) : Decls := { s.decls with lse2 := true }
+
+/-- While `lse2PlainRow` is `false`, `toEv` under FEAT_LSE2 is `toEv` without. -/
+theorem toEv_declsLSE2 (s : State) : toEv s.declsLSE2 = toEv s.declsBase :=
+  (toEv_lse2 s.decls true).trans (toEv_lse2 s.decls false).symm
+
+/-- `toEv` at the base declarations is `toEv` at the state's. -/
+theorem State.toEv_declsBase (s : State) : toEv s.declsBase = toEv s.decls := toEv_lse2 s.decls false
+
+/-- `toEv` at the FEAT_LSE2 declarations is `toEv` at the state's. -/
+theorem State.toEv_declsLSE2 (s : State) : toEv s.declsLSE2 = toEv s.decls := toEv_lse2 s.decls true
+
 def execLSE2 (s : State) : Option (EvTree State) :=
   if s.st.2 == s.endPc || s.directive.isNone then none
   else match lse2Effects s with
-    | some e => some <| (toEv s.decls e).map fun st => { s with st }
+    | some e => some <| (toEv s.declsLSE2 e).map fun st => { s with st }
     | none =>
       if s.isCaspX then
-        some <| (toEvCASP s.decls (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
-      else exec s
+        some <| (toEvCASP s.declsLSE2 (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
+      else some <| (toEv s.declsLSE2 (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
 
 /-- `deps`, except that an `STP` that `isaLSE2` performs as one 16-byte store
 depends on both data registers in that store (no per-store split). -/
@@ -665,6 +816,18 @@ theorem toEvCASP_noDev (ds : Decls) (e : Effects) : (toEvCASP ds e).NoDev := by
     · exact toEv_noDev ds _
   | _ => (try simp only [toEvCASP]) <;> first | exact toEv_noDev ds _ | solve_by_elim
 
+theorem toEvCASP_lse2 (ds : Decls) (b : Bool) : toEvCASP { ds with lse2 := b } = toEvCASP ds := by
+  funext e
+  induction e with
+  | rmw_pair k dmem addr cmp1 cmp2 new1 new2 ret ih =>
+    rename_i w
+    cases w <;> simp only [toEvCASP, toEv_lse2] <;> rfl
+  | _ => simp only [toEvCASP, toEv_lse2, *]
+
+/-- `toEvCASP` at the FEAT_LSE2 declarations is `toEvCASP` at the state's. -/
+theorem State.toEvCASP_declsLSE2 (s : State) : toEvCASP s.declsLSE2 = toEvCASP s.decls :=
+  toEvCASP_lse2 s.decls true
+
 instance isa_noDev : ISA.NoDev isa where
   noDev s t h := by
     simp only [isa, exec] at h
@@ -681,18 +844,18 @@ instance isaLSE2_noDev : ISA.NoDev isaLSE2 where
       · cases h; exact EvTree.NoDev.map _ (toEv_noDev _ _)
       · split at h
         · cases h; exact EvTree.NoDev.map _ (toEvCASP_noDev _ _)
-        · exact isa_noDev.noDev s t h
+        · cases h; exact EvTree.NoDev.map _ (toEv_noDev _ _)
 
 /-- `execLSE2` for certification only: `execCert results` on every instruction
 `isaLSE2` does not perform itself (a system call among them). -/
 def execLSE2Cert (results : SyscallInfo → List (BitVec 64)) (s : State) : Option (EvTree State) :=
   if s.st.2 == s.endPc || s.directive.isNone then none
   else match lse2Effects s with
-    | some e => some <| (toEv s.decls e).map fun st => { s with st }
+    | some e => some <| (toEv s.declsLSE2 e).map fun st => { s with st }
     | none =>
       if s.isCaspX then
-        some <| (toEvCASP s.decls (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
-      else execCert results s
+        some <| (toEvCASP s.declsLSE2 (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
+      else some <| (toEvCert results s.declsLSE2 (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
 
 /-! The non-exclusive pair effects `lse2Effects` emits: one 16-byte access at
 a declared 16-byte location, two 8-byte accesses otherwise. -/
@@ -718,6 +881,31 @@ fault: ok true
 -/
 #guard_msgs in
 #eval printRuns [] (toEv {} (.sync_store_pair .plain false ∅ 0x1000 (w := .W64) 1 2 fun ok _ => okE ok))
+
+/-! Rule H under FEAT_LSE2 (`lse2 := true`) at `0x1004`, inside a 16-byte block
+but not naturally aligned for 8 bytes: a plain `LDR` (while `lse2PlainRow` is
+`false`), an `LDAR` (acquire) and a `SWP` (atomic) are refused. -/
+
+private def lse2D : Decls := { lse2 := true }
+private def got1 {n : Nat} (a : BitVec n) : Effects := .unimplemented s!"got 0x{a.toHex}"
+
+/--
+info: fault: unaligned shared access: 8 bytes at 0x0000000000001004 (AArch64)
+-/
+#guard_msgs in
+#eval printRuns [7] (toEv lse2D (.nonmem_load ∅ 0x1004 .W64 fun a _ => got1 a))
+
+/--
+info: fault: unaligned shared access: 8 bytes at 0x0000000000001004 (AArch64)
+-/
+#guard_msgs in
+#eval printRuns [7] (toEv lse2D (.sync_load .acq false ∅ 0x1004 .W64 fun a _ => got1 a))
+
+/--
+info: fault: unaligned shared access: 8 bytes at 0x0000000000001004 (AArch64)
+-/
+#guard_msgs in
+#eval printRuns [7] (toEv lse2D (.rmw .acqRel false ∅ 0x1004 .W64 (fun _ => some 9) fun a _ => got1 a))
 
 /-! `CASP` of `X` registers under FEAT_LSE2 (`toEvCASP`), comparands `(1, 2)`,
 new values `(3, 4)`: on a declared 16-byte location one 16-byte `rmw` that

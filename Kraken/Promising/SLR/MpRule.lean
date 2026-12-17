@@ -50,9 +50,9 @@ theorem invW_done {P : Params} {tid rd : Nat} {cl : Prop} {c : Config isa} {r : 
   have hnone : isa.exec t.st = none := by simpa [Thread.halted] using hhalt
   rcases PhaseW.pos hph with rfl | rfl | rfl | rfl | rfl
   · rw [exec_w_mov2 t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_w_str t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hnone; cases hnone
+  · rw [exec_w_str t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_w_mov3 t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_w_stlr t.st (hF.at hp (by decide)) hF.x0 hF.df] at hnone; cases hnone
+  · rw [exec_w_stlr t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · exact .inl hph
 
 /-- **The writer's rule** (`ThreadRuleRX`). -/
@@ -122,9 +122,9 @@ theorem invR_done {P : Params} {tid : Nat} {cl : Prop} {c : Config isa} {r : Res
   obtain rfl : t = t' := Option.some.inj ht'
   have hnone : isa.exec t.st = none := by simpa [Thread.halted] using hhalt
   rcases PhaseR.pos hph with rfl | rfl | rfl | rfl
-  · rw [exec_r_ldar t.st (hF.at hp (by decide)) hF.x0 hF.df] at hnone; cases hnone
+  · rw [exec_r_ldar t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_r_cbz t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_r_ldr t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hnone; cases hnone
+  · rw [exec_r_ldr t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · simp only [PhaseR] at hph
     obtain ⟨⟨V, ts, v, hrd, hv, -⟩, hx4⟩ := hph
     exact .inr ⟨⟨⟨t, ht, hx4 hcl⟩, ts, v, hrd, hv⟩, hacq⟩
@@ -137,10 +137,10 @@ theorem reader_not_relFulfils {P : Params} {A : Arch} {tid : Nat} {t : Thread is
   subst hst
   obtain ⟨tree, hex, hrf⟩ := h
   rcases hi with rfl | rfl | rfl | rfl
-  · rw [exec_r_ldar t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex; cases hex
+  · rw [exec_r_ldar t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfils] at hrf
   · rw [exec_r_cbz t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfils] at hrf
-  · rw [exec_r_ldr t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex; cases hex
+  · rw [exec_r_ldr t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfils] at hrf
   · rw [exec_end_r hF hp] at hex; cases hex
 

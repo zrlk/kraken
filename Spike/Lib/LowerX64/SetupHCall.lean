@@ -17,6 +17,7 @@ control at `setupTerm` (`let r = call rodata u in setupRest`).
 -/
 import Spike.Lib.X64CallS
 import Spike.Lib.Src.NumQLower
+import Spike.Lib.Src.SFacts
 
 namespace Spike.Lib.LowerX64
 
@@ -49,6 +50,14 @@ theorem CallTo.unique {p : Prog} {c cE cE' : Ctl} {fr fr' : TermRun.Frame}
   cases ha'
   exact ⟨rfl, rfl⟩
 
+/-- **`hcall_of_setupOf` at the program facts `SFacts`** (any program with them). -/
+theorem hcall_of_setupOfF {p : Prog} (H : Spike.Lib.LowerNode.SFacts p) {s : Ty}
+    (hs : Scc.Lower.setupOf p = some s) {c0 : Ctl} {t : Ty} {ws : List TermRun.Word}
+    (ht : c0.term = setupTerm) (hu : TermRun.evalAt c0.env (.var "u") = some (t, ws)) :
+    ∃ cE fr, Spike.Lib.X64.Flow.CallTo p c0 cE fr :=
+  let ⟨_, hd, _⟩ := H.rodataD hs
+  ⟨_, _, callTo_setupTerm ht hu hd⟩
+
 /-- **`hcall` for an `Accepted2` program with a setup block**: at a control
 at `setupTerm` with `u` bound, the setup block's call is a source call
 (`rodata` is a declaration, `rodata_of_setupOf`). -/
@@ -56,8 +65,14 @@ theorem hcall_of_setupOf {p : Prog} (hp : Scc.Lower.Accepted2 p = true) {s : Ty}
     (hs : Scc.Lower.setupOf p = some s) {c0 : Ctl} {t : Ty} {ws : List TermRun.Word}
     (ht : c0.term = setupTerm) (hu : TermRun.evalAt c0.env (.var "u") = some (t, ws)) :
     ∃ cE fr, Spike.Lib.X64.Flow.CallTo p c0 cE fr :=
-  let ⟨_, hd, _⟩ := rodata_of_setupOf hp hs
-  ⟨_, _, callTo_setupTerm ht hu hd⟩
+  hcall_of_setupOfF (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs ht hu
+
+/-- **`hcall_setupStart` at the program facts `SFacts`** (any program with them). -/
+theorem hcall_setupStartF {p : Prog} (H : Spike.Lib.LowerNode.SFacts p) {s : Ty}
+    (hs : Scc.Lower.setupOf p = some s) (meW : TermRun.Word) :
+    ∃ cE fr, Spike.Lib.X64.Flow.CallTo p ⟨setupTerm, [("me", .ptr .pub .void, [meW]), ("u", .unit, [])], none⟩
+      cE fr :=
+  hcall_of_setupOfF H hs (t := .unit) (ws := []) rfl (by simp [TermRun.evalAt, TermRun.lookupE])
 
 /-- **`hcall` at the start's thread** (`setupStart`'s: `setupTerm`, `me` the
 main thread's word `meW`, `u` the unit). -/
@@ -65,8 +80,7 @@ theorem hcall_setupStart {p : Prog} (hp : Scc.Lower.Accepted2 p = true) {s : Ty}
     (hs : Scc.Lower.setupOf p = some s) (meW : TermRun.Word) :
     ∃ cE fr, Spike.Lib.X64.Flow.CallTo p ⟨setupTerm, [("me", .ptr .pub .void, [meW]), ("u", .unit, [])], none⟩
       cE fr :=
-  hcall_of_setupOf hp hs (t := .unit) (ws := []) rfl (by simp [TermRun.evalAt, TermRun.lookupE])
-
+  hcall_setupStartF (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs meW
 -- No axioms beyond Lean's.
 
 /-- info: 'Spike.Lib.LowerX64.hcall_setupStart' depends on axioms: [propext, Classical.choice, Quot.sound] -/

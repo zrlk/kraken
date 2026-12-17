@@ -1,0 +1,15 @@
+CoreLang.LCell : Type
+CoreLang.LCell.fix : Bool → CoreLang.Wd → CoreLang.LCell
+CoreLang.LCell.lanes : Bool → CoreLang.Wd → CoreLang.LCell
+CoreLang.LCell.prod : CoreLang.LCell → CoreLang.LCell → CoreLang.LCell
+CoreLang.Ty : Type
+CoreLang.Ty.lcell : CoreLang.Ty → CoreLang.LCell
+  eq_def ∀ (x : CoreLang.Ty),
+  x.lcell =
+    match x with
+    | CoreLang.Ty.fix sg w => CoreLang.LCell.fix sg w
+    | CoreLang.Ty.lanes sg w => CoreLang.LCell.lanes sg w
+    | a.prod b => a.lcell.prod b.lcell
+    | x => CoreLang.LCell.fix false CoreLang.Wd.w8
+CoreLang.Wd : Type
+CoreLang.Wd.w8 : CoreLang.Wd

@@ -259,7 +259,9 @@ local macro "posn" hpc:term:max hpk:term:max i:term:max j:term:max : tactic => `
 theorem stepLd {i : Nat} (hi : i = 2 ∨ i = 7) (hpc : u.st.st.2 = pcT i) (hP : PcI u.st.st.1 i) :
     StepOK N u mem o := by
   have hm : i ∈ tPcs ∧ i + 1 ∈ tPcs ∧ i ≠ 16 := by rcases hi with rfl | rfl <;> decide
-  obtain ⟨g, hg, hex⟩ := exec_ldtop _ hi (hS.at hm.1 hm.2.2 hpc) (hS.d8 _)
+  have hA := hS.at hm.1 hm.2.2 hpc
+  obtain ⟨g, hg, hex⟩ := TermX64Treiber2Step.okX (fun hb => exec_ldtop _ hi hA (hS.d8 _) hb)
+    (fun hb => exec_ldtop_f _ hi hA (hS.d8 _) hb) hs ho
   obtain ⟨ts, v, hst, -, -, hmm, hp, -⟩ := spec_load _ _ hex hs ho
   have hpk : o.thread.st.st.2 = pcT (i + 1) := by rw [hst]
   refine ⟨by rw [hst]; exact hS.goto _ _ (hg v).1, ⟨i + 1, hm.2.1, hpk, by
@@ -317,7 +319,9 @@ theorem stepCas {i : Nat} {r : Reg64} (hi : (i = 4 ∧ r = .rbx) ∨ (i = 11 ∧
       have h1 : o.thread.st.st.1.status.zf = true := hzo.mpr he
       simp only [S, hpc, hpk, posOf_pcT hm.1, posOf_pcT hm.2.1]
       rcases hi with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [sOfX, h1]
-  · obtain ⟨g, hg, hex⟩ := exec_cas _ hi (hS.at hm.1 hm.2.2 hpc) (hS.d8 _)
+  · have hA := hS.at hm.1 hm.2.2 hpc
+    obtain ⟨g, hg, hex⟩ := TermX64Treiber2Step.okX (fun hb => exec_cas _ hi hA (hS.d8 _) hb)
+      (fun hb => exec_cas_f _ hi hA (hS.d8 _) hb) hs ho
     obtain ⟨ts, v, hst', hr, h1, h2⟩ := rmw_window_tso _ rfl hf hex hs ho
     have hw := window_rank (stepOne_dord _ hs ho).2.2.1 hb hr h1 h2
     have hc := cnt_step hs ho hb
@@ -580,11 +584,13 @@ end Inv
 /-! ## Termination, given `NoEmptyRead` -/
 
 /-- **Termination of the x64 `treiber2.kl` worker on the semantic machine,
-under every schedule, given `NoEmptyRead`**: any number of threads, each a
-`StartWV` state (`treiber2ImageV`, at `worker`, no declarations, empty private
-memory) whose node `%rbx` is not `top`. At every fuel at which `NoEmptyRead`
-holds from the start, one bound on every semantic trace (`TermBoundSem`). -/
-theorem x64_treiber2_termBoundSem_of_noEmptyRead {fuel : Nat} {states : List isa.State}
+under every schedule, given `NoEmptyRead`** (the termination half of the
+public `x64_treiber2_termBoundSem_of_noEmptyRead`, `LiveTermX64Treiber2PF.lean`):
+any number of threads, each a `StartWV` state (`treiber2ImageV`, at
+`worker`, no declarations, empty private memory) whose node `%rbx` is not
+`top`. At every fuel at which `NoEmptyRead` holds from the start, one bound
+on every semantic trace (`TermBoundSem`). -/
+theorem termBoundSem_of_noEmptyRead {fuel : Nat} {states : List isa.State}
     {initMem : List (Loc × Val)} (hs : ∀ s ∈ states, ∃ n, StartWV n s ∧ n ≠ symT2 "top")
     (hne : NoEmptyRead fuel (Config.init states initMem)) :
     TermBoundSem Arch.tso fuel (Config.init states initMem : Config isa) := by

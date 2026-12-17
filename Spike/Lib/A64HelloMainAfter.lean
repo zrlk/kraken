@@ -103,12 +103,13 @@ theorem main_closed_hello {exe : _root_.Executable} [Kraken.Executable.ValidLayo
     (hra : Int64.ofBitVec ra = (_root_.Executable.labels exe).label mainSp1)
     (hexit : ∀ g s c, WaitLoop.Past c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) c →
       At exe endPc (Rg g) (Fg g) ⟨(_root_.Executable.labels exe).label mainSp1 + 4 + 4 + 4, ⟨0, []⟩,
-        fun σ _ => σ.regs.X0.toBitVec = 0#64⟩ s c → ¬ ms.abortAt s → MainExit helloSrc ms s c 0) :
+        fun σ _ => σ.regs.X0.toBitVec = 0#64⟩ s c → ¬ ms.abortAt s → MainExit helloSrc ms s c 0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ th : Thread isaLSE2, t.1.threads = #[th] ∧ ∃ inv : Frag isaLSE2,
       inv (Kernel.retThread abi (parentPre abi t.2 0 th (r1.lo + r1.size)) r).st cP ∧
       ∀ s c, inv s c → OutL helloSrc lbl ms inv s c := by
   obtain ⟨he, -, hs3, hpe⟩ := LoopCode.loopLabs_hello hp
-  have hseg := seg_mainPostH (exe := exe) (Rg := Rg) (Fg := Fg) (fp := fp) hp hend (cP := cP) g0 hF hRo hal hlo
+  have hseg := seg_mainPostH (hlbl8 := hlbl8) (exe := exe) (Rg := Rg) (Fg := Fg) (fp := fp) hp hend (cP := cP) g0 hF hRo hal hlo
     hhi hrun hterm hev hval htag hdm (fun _ => LoopCode.waitCode_hello hp hend) he hK hS htp4
     (LoopCode.parkCode_hello hp hend (c0 := cP) (x29 := 0) (ra := 0) (tp := 0)) hpe hs3 htls hra hexit
   rw [hRg, hfp] at hseg

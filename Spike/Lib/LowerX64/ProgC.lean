@@ -164,8 +164,9 @@ def FnSpecC (W : FragS isa) (K : State → State → Prop) (p : Prog) (lbl : Wea
         (ms fs).mp ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ false ∧
         (∀ m, F m → Mem.loadInt m.dmem (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec) 8
           = none) ∧
-        ∀ v : Val, (ms fs).G ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ v →
+        (∀ v : Val, (ms fs).G ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt c.fr.size).toBitVec).toNat) ∧
+        (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat % 8 = 0) ∧
       σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧
       (∀ sl, (∀ pr ∈ c.prs, ∀ k, rsOf c.fr pr = some k → sl k = σ.regs.rdi.toBitVec) →
         NJ p lbl (rsOf c.fr) d.body (ofEnv c.env) sl c') ∧
@@ -192,15 +193,15 @@ theorem fnSpecC_of {RaOk : BitVec 64 → Prop}
   · rw [hps] at hpro hWpro
     exact fnC_segS c.hf c.h1 c.hp c.hend hpro hF hR hlo hhi (c.hCd ra hra) hW₀ hG0 hWb hWs hab hnone
       (hbr R F fs fp ra tp G0 Ab hcx hra) c.hr c.hfr (c.hcode ra hra) (c.hbl ra hra) c.hImm c.hOne hg0 hWpro htp
-      fun σ c' h => by
-        obtain ⟨h1, h2, h3, h4, h5⟩ := hedge σ c' h
-        exact ⟨h1, h2, h3, fun sl => h4 sl (by simp [hprs]), h5⟩
+      (hfs8 := fun σ c' h => (hedge σ c' h).1.2.2.2.2) fun σ c' h => by
+        obtain ⟨⟨h1a, h1b, h1c, h1d, -⟩, h2, h3, h4, h5⟩ := hedge σ c' h
+        exact ⟨⟨h1a, h1b, h1c, h1d⟩, h2, h3, fun sl => h4 sl (by simp [hprs]), h5⟩
   · rw [hps] at hpro hWpro
     exact fnC_segSP c.hf c.h1 c.hp c.hend hpro hpr ho hoff hF hR hlo hhi (c.hCd ra hra) hW₀ hG0 hWb hWs hab
       hnone (hbr R F fs fp ra tp G0 Ab hcx hra) c.hr c.hfr (c.hcode ra hra) (c.hbl ra hra) c.hImm c.hOne hg0
-      hWpro htp fun σ c' h => by
-        obtain ⟨h1, h2, h3, h4, h5⟩ := hedge σ c' h
-        exact ⟨h1, h2, h3, fun sl hsl => h4 sl (by simpa [hprs] using hsl), h5⟩
+      hWpro htp (hfs8 := fun σ c' h => (hedge σ c' h).1.2.2.2.2) fun σ c' h => by
+        obtain ⟨⟨h1a, h1b, h1c, h1d, -⟩, h2, h3, h4, h5⟩ := hedge σ c' h
+        exact ⟨⟨h1a, h1b, h1c, h1d⟩, h2, h3, fun sl hsl => h4 sl (by simpa [hprs] using hsl), h5⟩
 
 /-- **Every function of an `Accepted1` program is one segment**: from code
 facts for every code block (`hcode`), each lowered with plain calls

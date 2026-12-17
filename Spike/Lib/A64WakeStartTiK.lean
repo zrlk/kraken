@@ -9,6 +9,7 @@ the take writes only memory (`keep_take`).
 -/
 import Spike.Lib.A64WakeStartTiG
 import Spike.Lib.A64WakeWfW2
+import Spike.Lib.A64AllocG
 
 namespace Spike.Lib.A64.WakePh.StartTi
 
@@ -27,11 +28,16 @@ theorem keep_swp {kk : Kraken.RmwKind} {rs b : XReg}
   have hs : abi.atSys s = false :=
     Scc.Sem.A64.atSvc_false_of_cellAt hc (by intro imm hd; cases hd)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.A64.exec_swp hc hdm] at htr
-    cases htr
-    rw [hdc, EvTree.access_empty] at hl
-    obtain ⟨v, rfl⟩ := hl
-    exact ⟨rfl, rfl, (Scc.Sem.A64.nextPc_of_cellAt hc).symm⟩
+  · cases hal : EvTree.naturallyAligned 8 (s.st.1.regs.getXReg b).toBitVec with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_swp_unalG hc hdm hal
+      rw [hf] at htr; cases htr; cases hl
+    | true =>
+      rw [Kraken.Promising.Lower.A64.exec_swp hc hdm hal] at htr
+      cases htr
+      rw [hdc, EvTree.access_empty] at hl
+      obtain ⟨v, rfl⟩ := hl
+      exact ⟨rfl, rfl, (Scc.Sem.A64.nextPc_of_cellAt hc).symm⟩
   · rw [hs] at hs'; cases hs'
   · exact keep_take m
 
@@ -44,10 +50,15 @@ theorem keep_ldr {b : XReg} {i : Int64}
   have hs : abi.atSys s = false :=
     Scc.Sem.A64.atSvc_false_of_cellAt hc (by intro imm hd; cases hd)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.A64.exec_ldr_agrees hc rfl hdm (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)] at htr
-    cases htr
-    obtain ⟨v, rfl⟩ := hl
-    exact ⟨rfl, rfl, (Scc.Sem.A64.nextPc_of_cellAt hc).symm⟩
+  · cases hal : EvTree.naturallyAligned 8 (Spike.Lib.A64.Flow.rAddr s.st.1.regs b i) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_ldr_unalG hc rfl hdm hal
+      rw [hf] at htr; cases htr; cases hl
+    | true =>
+      rw [Kraken.Promising.Lower.A64.exec_ldr_agrees hc rfl hdm hal (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)] at htr
+      cases htr
+      obtain ⟨v, rfl⟩ := hl
+      exact ⟨rfl, rfl, (Scc.Sem.A64.nextPc_of_cellAt hc).symm⟩
   · rw [hs] at hs'; cases hs'
   · exact keep_take m
 
@@ -60,10 +71,15 @@ theorem keep_stlr {t b : XReg}
   have hs : abi.atSys s = false :=
     Scc.Sem.A64.atSvc_false_of_cellAt hc (by intro imm hd; cases hd)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.A64.exec_stlr_agrees hc hdm (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)] at htr
-    cases htr
-    obtain ⟨v, rfl⟩ := hl
-    exact ⟨rfl, rfl, (Scc.Sem.A64.nextPc_of_cellAt hc).symm⟩
+  · cases hal : EvTree.naturallyAligned 8 (s.st.1.regs.getXReg b).toBitVec with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_stlr_unalG hc hdm hal
+      rw [hf] at htr; cases htr; cases hl
+    | true =>
+      rw [Kraken.Promising.Lower.A64.exec_stlr_agrees hc hdm hal (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)] at htr
+      cases htr
+      obtain ⟨v, rfl⟩ := hl
+      exact ⟨rfl, rfl, (Scc.Sem.A64.nextPc_of_cellAt hc).symm⟩
   · rw [hs] at hs'; cases hs'
   · exact keep_take m
 
@@ -76,11 +92,16 @@ theorem keep_str {t b : XReg} {i : Int64}
   have hs : abi.atSys s = false :=
     Scc.Sem.A64.atSvc_false_of_cellAt hc (by intro imm hd; cases hd)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.A64.exec_str hc rfl hdm] at htr
-    cases htr
-    rw [hdc, EvTree.access_empty] at hl
-    obtain ⟨v, rfl⟩ := hl
-    exact ⟨rfl, rfl, (Scc.Sem.A64.nextPc_of_cellAt hc).symm⟩
+  · cases hal : EvTree.naturallyAligned 8 (Spike.Lib.A64.Flow.rAddr s.st.1.regs b i) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_str_unalG hc rfl hdm hal
+      rw [hf] at htr; cases htr; cases hl
+    | true =>
+      rw [Kraken.Promising.Lower.A64.exec_str hc rfl hdm hal] at htr
+      cases htr
+      rw [hdc, EvTree.access_empty] at hl
+      obtain ⟨v, rfl⟩ := hl
+      exact ⟨rfl, rfl, (Scc.Sem.A64.nextPc_of_cellAt hc).symm⟩
   · rw [hs] at hs'; cases hs'
   · exact keep_take m
 

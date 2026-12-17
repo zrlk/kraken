@@ -22,6 +22,8 @@ node (`NJB.litMask_one`); the walk's `InLits` at the operands are premises.
 import Spike.Lib.LowerA64.Node1
 import Spike.Lib.LowerA64.Node2
 import Spike.Lib.Src.NJLB2
+import Spike.Lib.IR.NodeStepB
+import Spike.Lib.LowerA64.Tmpl
 import Spike.Lib.LowerA64.Body2Arms
 
 namespace Spike.Lib.LowerA64
@@ -75,40 +77,44 @@ theorem add_edge2 {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 :
   show ∃ c', LocalRun p c c' ∧ Lands _ _ (arun _ _ ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩) c'
   have hma := hJ.litMask_one hsa hia
   have hmb := hJ.litMask_one hsb hib
-  obtain ⟨-, va, vb, hva, hvb, hpc, hso, h9, hsl⟩ :=
-    add_block hf h1 h16 ha hb (cx.local "abort_overflow") lab pc σ
-  have hrd : rsOf cx d = some (off - cx.frame) := by simp [rsOf, hd]
-  have hfr' : ∀ q ∈ ofEnv2 env, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, ∀ r k', o = .reg r → rsOf cx r = some k' →
-      k' ≠ off - cx.frame := by
-    intro q hq pl hpl o ho r k' hor hr' hk
-    subst hk
-    exact hfr q hq pl hpl o ho r hor (rsOf_inj hr' hrd)
-  by_cases hlt : va.toNat + vb.toNat < 2 ^ 64
-  · -- the source past the `+`: the node's invariant at the control itself
-    obtain ⟨c2, hr2, hj2, hn2, hb2, hm2, hS2⟩ := hJ.add_ok hsa hsb hia hib hma hmb hva hvb hlt
-      hrd hfr' (v := va + vb) (by rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hlt)
-    refine ⟨c2, hr2, .inl ⟨(), ?_, ?_, ?_, ?_, hc0.trans hr2, ?_⟩⟩
-    · show pc + _ = _
-      rw [hpc]; simp [hlt]
+  have hI := njb_iff_slot.mp hJ
+  obtain ⟨va, hva⟩ := hI.opd hsa
+  obtain ⟨vb, hvb⟩ := hI.opd hsb
+  obtain ⟨hso, hsl, out, hst, hnext, habort⟩ :=
+    add_tmpl hf h1 h16 ha hb (d := d) (k := off - cx.frame) (by simp [rsOf, hd])
+      (cx.local "abort_overflow") lab pc σ rfl (Spike.Lib.Form.locOk_slotVal _ _) hva hvb
+  cases out with
+  | next ι' =>
+    -- the source past the `+`: the node's invariant at the control itself
+    obtain ⟨hpc, hl'⟩ := hnext ι' rfl
+    obtain ⟨c2, hr2, hj2, hn2, hb2, hm2, hS2⟩ :=
+      njb_iff.mpr ⟨ι', hI.addOk hsa hsb hia hib hma hmb hfr hst, hl'⟩
+    refine ⟨c2, hr2, .inl ⟨(), hpc.symm, ?_, ?_, ?_, hc0.trans hr2, ?_⟩⟩
     · show SO.le (oF cx) _ = true
       rw [hso]; exact so_le_refl _ rfl
     · show ∃ L sm B, NJB p lbl (rsOf cx) _ _ _ L sm lsize B e _ (upd _ (off - cx.frame) _) c2
-      rw [hsl, h9]
+      rw [hsl]
       exact ⟨L, sm, B, NJB.of_nodeJE hj2 hn2 hb2 hm2 hS2⟩
     · show FrJ fp ra _
       rw [hsl]; exact hfj
     · show SlotRepAt i lbl (rsOf cx) (upd _ (off - cx.frame) _) c2
-      rw [hsl, h9]
+      rw [hsl]
       exact SlotRepAt.of_nodeJE hj2 htot' hlb' himm'
-  · obtain ⟨c1, hr, hab, hS, ht⟩ := hJ.add_ovf_term hsa hsb hia hib hma hmb hva hvb (by omega) htot
-    refine ⟨c1, hr, .inr ⟨(), ?_, ?_, ?_, hc0.trans hr⟩⟩
-    · show _ = _
-      rw [hpc]; simp [hlt]; rfl
+  | abort k =>
+    cases hst with
+    | addOvf hva' hvb' hge =>
+    obtain ⟨c1, hr, hab, hS, ht⟩ := hJ.add_ovf_term hsa hsb hia hib hma hmb
+      (by rw [← Spike.Lib.Form.irVal_slotVal_apply]; exact hva')
+      (by rw [← Spike.Lib.Form.irVal_slotVal_apply]; exact hvb') hge htot
+    refine ⟨c1, hr, .inr ⟨(), (habort rfl).symm, ?_, ?_, hc0.trans hr⟩⟩
     · show SO.le (oF cx) _ = true
       rw [hso]; exact so_le_refl _ rfl
     · show AbJ2 i T lbl cx fp ra _ c1
       rw [AbJ2, hsl]; exact ⟨⟨_, lits, hab, hS, ht ▸ himm.retype c1.env,
         ht ▸ (LocBaseRegAt.let_add hsa hsb hlb').retype c1.env, ht ▸ hT⟩, hfj⟩
+  | jump _ _ => cases hst
+  | ret _ => cases hst
+  | tcall _ _ => cases hst
 
 /-- **The saturating `-`'s edge** at `bodyN2`: to the pending store with the
 walk's next layouts, known values and buffers. -/
@@ -141,20 +147,15 @@ theorem sub_edge2 {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 :
   show ∃ c', LocalRun p c c' ∧ Lands _ _ (arun _ _ ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩) c'
   have hma := hJ.litMask_one hsa hia
   have hmb := hJ.litMask_one hsb hib
-  obtain ⟨-, va, vb, hva, hvb, hpc, hso, h9, hsl⟩ :=
-    sub_block hf h1 h16 ha hb lab pc σ
-  have hrd : rsOf cx d = some (off - cx.frame) := by simp [rsOf, hd]
-  have hfr' : ∀ q ∈ ofEnv2 env, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, ∀ r k', o = .reg r → rsOf cx r = some k' →
-      k' ≠ off - cx.frame := by
-    intro q hq pl hpl o ho r k' hor hr' hk
-    subst hk
-    exact hfr q hq pl hpl o ho r hor (rsOf_inj hr' hrd)
+  have hI := njb_iff_slot.mp hJ
+  obtain ⟨va, hva⟩ := hI.opd hsa
+  obtain ⟨vb, hvb⟩ := hI.opd hsb
+  obtain ⟨hso, hsl, hpc, ι', hst, hl'⟩ :=
+    sub_tmpl hf h1 h16 ha hb (d := d) (k := off - cx.frame) (by simp [rsOf, hd]) lab pc σ rfl (Spike.Lib.Form.locOk_slotVal _ _) hva hvb
   -- the source past the `-`: the node's invariant at the control itself
   obtain ⟨c2, hr2, hj2, hn2, hb2, hm2, hS2⟩ :=
-    hJ.sub_ok hsa hsb hia hib hma hmb hva hvb hrd hfr' h9
-  refine ⟨c2, hr2, .inl ⟨(), ?_, ?_, ?_, ?_, hc0.trans hr2, ?_⟩⟩
-  · show pc + _ = _
-    rw [hpc]
+    njb_iff.mpr ⟨ι', hI.subSat hsa hsb hia hib hma hmb hfr hst, hl'⟩
+  refine ⟨c2, hr2, .inl ⟨(), hpc.symm, ?_, ?_, ?_, hc0.trans hr2, ?_⟩⟩
   · show SO.le (oF cx) _ = true
     rw [hso]; exact so_le_refl _ rfl
   · show ∃ L sm B, NJB p lbl (rsOf cx) _ _ _ L sm lsize B e _ (upd _ (off - cx.frame) _) c2
@@ -228,25 +229,29 @@ theorem br_edge2 {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : 
     exact okBlk_cmpJcc T
   refine ⟨hne, hok, fun σ c ⟨⟨L, sm, B, hJ⟩, hfj, hc0, hsr⟩ => ?_⟩
   show ∃ c', LocalRun p c c' ∧ Lands _ _ (arun _ _ ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩) c'
-  obtain ⟨-, va, vb, hva, hvb, hpc, hso, hsl⟩ :=
-    br_block hf h1 h16 ha hb T lab pc σ
-  have hJ' := hJ.ifeq hsa hsb hia hib (hJ.litMask_one hsa hia) (hJ.litMask_one hsb hib) hva hvb
+  have hI := njb_iff_slot.mp hJ
+  obtain ⟨va, hva⟩ := hI.opd hsa
+  obtain ⟨vb, hvb⟩ := hI.opd hsb
+  obtain ⟨hso, hsl, hst, hpc⟩ :=
+    br_tmpl hf h1 h16 ha hb T T lab pc σ rfl (Spike.Lib.Form.locOk_slotVal _ _) hva hvb
+  obtain ⟨va', vb', hva', hvb', -, hN⟩ :=
+    hI.brEq hsa hsb hia hib (hJ.litMask_one hsa hia) (hJ.litMask_one hsb hib) hst
+  rw [hva] at hva'; rw [hvb] at hvb'
+  cases hva'; cases hvb'
   refine ⟨c, .refl c, .inl ⟨decide (va = vb), ?_⟩⟩
   by_cases h : va = vb
-  · have : va.toNat = vb.toNat := by rw [h]
-    simp only [h, decide_true, ite_true] at hpc ⊢
+  · simp only [h, decide_true, ite_true] at hpc hN ⊢
     refine ⟨hpc.symm, ?_, ?_⟩
     · rw [hso]; exact so_le_refl _ rfl
     · show (∃ L sm B, NJB _ _ _ _ _ _ L sm lsize B _ _ _ c) ∧ _ ∧ _ ∧ _
       rw [hsl]
-      exact ⟨⟨L, sm, B, by simpa [this] using hJ'⟩, hfj, hc0, hsr⟩
-  · have : va.toNat ≠ vb.toNat := fun e => h (BitVec.eq_of_toNat_eq e)
-    simp only [h, decide_false, Bool.false_eq_true, ite_false] at hpc ⊢
+      exact ⟨⟨L, sm, B, njb_iff_slot.mpr hN⟩, hfj, hc0, hsr⟩
+  · simp only [h, decide_false, Bool.false_eq_true, ite_false] at hpc hN ⊢
     refine ⟨hpc.symm, ?_, ?_⟩
     · rw [hso]; exact so_le_refl _ rfl
     · show (∃ L sm B, NJB _ _ _ _ _ _ L sm lsize B _ _ _ c) ∧ _ ∧ _ ∧ _
       rw [hsl]
-      exact ⟨⟨L, sm, B, by simpa [this] using hJ'⟩, hfj, hc0, hsr⟩
+      exact ⟨⟨L, sm, B, njb_iff_slot.mpr hN⟩, hfj, hc0, hsr⟩
 
 /-- **`b F`'s edge** at `bodyN2`. -/
 theorem jmp_edge2 {cx : FnCtx} (Fl : Label) {pc : Int64} (lab : Label → Int64) {fp ra : BitVec 64} {t : Expr}
@@ -413,6 +418,29 @@ theorem argRegs_ne {r : XReg} (h : r ∈ argRegs) : r ≠ .X29 ∧ r ≠ .X30 :=
   have : ∀ r ∈ argRegs, r ≠ .X29 ∧ r ≠ .X30 := by decide
   exact this r h
 
+/-- **The return's template**: the result loads (`retLoads`) of operands
+`vs`, at a valuation `ι` the slots agree with, perform `ret vs`: each
+result register holds its returned value. -/
+theorem ret_tmplN {cx : FnCtx} {vs : List Scc.IR.Operand} {σ : AS} {R : Reg64s}
+    (hval : ∀ q ∈ vs.zip argRegs, ∃ v : BitVec 64, opdVal (rsOf cx) σ.slot q.1 = some v.toNat ∧
+      R.getXReg q.2 = .ofBitVec v)
+    {ι : Scc.IR.Reg → Option Nat} {ns : List Nat} (hl : Spike.Lib.Form.LocOk (rsOf cx) ι σ.slot)
+    (hs : Spike.Lib.IR.irVals ι vs = some ns) :
+    Spike.Lib.IR.IRTerm (.ret vs) ι (.ret ns) ∧
+      ∀ j (hj : j < vs.length) (hn : j < ns.length) (hr : j < argRegs.length),
+        (R.getXReg argRegs[j]).toBitVec.toNat = ns[j] := by
+  refine ⟨.ret hs, fun j hj hn hr => ?_⟩
+  have hmem : (vs[j], argRegs[j]) ∈ vs.zip argRegs := by
+    have hz : (vs.zip argRegs)[j]'(by simp; omega) = (vs[j], argRegs[j]) := List.getElem_zip
+    rw [← hz]
+    exact List.getElem_mem _
+  obtain ⟨v, hv, hR⟩ := hval _ hmem
+  have h := Spike.Lib.Form.locOk_iff.mp hl _ _ (irVals_getElem hs j hj hn)
+  simp only at hv hR
+  rw [hv] at h
+  rw [hR]
+  simpa using (Option.some.inj h)
+
 /-- **A `ret`'s edge for any number of words** at `bodyN2`: `a`'s words, each
 placed at one operand, loaded into `x0`, `x1`, … (`retLoads`), then the
 epilogue to `retN2`. -/
@@ -432,12 +460,14 @@ theorem ret_edgeN2 {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 
     have := okBlk_epi (F := Int64.ofInt cx.frame) (by rw [hF64]; omega) (by rw [hF64]; omega)
     rwa [hF64] at this
   refine ⟨by rw [hds]; simp [epi], hok, fun σ c ⟨⟨L, sm, B, hJ⟩, hfj, hc0, _⟩ => ?_⟩
-  obtain ⟨c1, hr, hj, -, -, -, -⟩ := hJ
-  obtain ⟨t', ws, he, -, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm _ _) hsa
+  have hI := njb_iff_slot.mp hJ
+  obtain ⟨ns, hns⟩ := hI.retVals hsa
   obtain ⟨R, hrun, -, hval⟩ := arun_retLoads hf h1 lab _ hl pc σ
   have hsnd : ((vs.zip argRegs).map Prod.snd).Nodup := by
     exact argRegs_nodup.sublist (map_snd_zip_sublist _ _)
-  have hwl : ws.length = vs.length := wordsRep_one_length hw
+  obtain ⟨hst, hvals⟩ := ret_tmplN (hval hsnd) (Spike.Lib.Form.locOk_slotVal _ _) hns
+  obtain ⟨_, he', c1, t', ws, hr, hte, hho, he, hwl, hrep⟩ := hI.retN hsa hst
+  cases he'
   refine ⟨c1, hr, .inl ⟨(), ?_⟩⟩
   show Hit (retN2 p lbl fp ra c0) (arun _ (directives (ls ++ cx.leave ++ [ret])) ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩) c1
   rw [hds, arun_append, hrun]
@@ -452,22 +482,15 @@ theorem ret_edgeN2 {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 
   rw [h16', show -(cx.frame : Int) + (cx.frame - 16) = -16 by omega] at h29
   rw [hF64, show -(cx.frame : Int) + cx.frame = 0 by omega] at hso
   obtain ⟨hfp, hra⟩ := hfj
-  refine ⟨?_, ?_, ⟨a, t', ws, hj.1, hj.2.1, he, by omega, fun j hj' hr' => ?_, ?_, ?_⟩, hc0.trans hr⟩
+  refine ⟨?_, ?_, ⟨a, t', ws, hte, hho, he, by omega, fun j hj' hr' => ?_, ?_, ?_⟩, hc0.trans hr⟩
   · rw [hpc]; simp [retN2, hra]
   · rw [hso]; rfl
   · have hjv : j < vs.length := by omega
-    have hmem : (vs[j], argRegs[j]) ∈ vs.zip argRegs := by
-      have hz : (vs.zip argRegs)[j]'(by simp; omega) = (vs[j], argRegs[j]) := List.getElem_zip
-      rw [← hz]
-      exact List.getElem_mem _
-    obtain ⟨v, hv, hR⟩ := hval hsnd _ hmem
-    obtain ⟨v', hv', hrep⟩ := wordsRep_one_get hw j hj' hjv
-    rw [hv] at hv'
-    cases hv'
+    have hjn : j < ns.length := by rw [Spike.Lib.IR.irVals_length hns]; exact hjv
     have hne := argRegs_ne (List.getElem_mem hr')
     rw [hr0 _ hne.1 hne.2]
-    simp only at hR
-    rw [hR]; simpa using hrep
+    simp only
+    rw [hvals j hjv hjn hr']; exact hrep j hj' hjn
   · rw [h29]; exact hfp
   · rw [h30]; exact hra
 

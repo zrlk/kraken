@@ -78,8 +78,8 @@ theorem toEv_noDeadChoice (ds : Decls) (e : Effects) : (toEv ds e).NoDeadChoice 
   | unimplemented => trivial
   | syscall => trivial
   | gp_unaligned => trivial
-  | nonmem_load _ _ _ _ ih => exact EvTree.NoDeadChoice.access fun _ _ => ih _ _
-  | nonmem_store _ _ _ _ ih => exact EvTree.NoDeadChoice.access fun _ _ => ih _
+  | nonmem_load _ _ _ _ ih => exact EvTree.NoDeadChoice.accessChecked fun _ _ => ih _ _
+  | nonmem_store _ _ _ _ ih => exact EvTree.NoDeadChoice.accessChecked fun _ _ => ih _
   | undefined ret ih =>
     rename_i α inst
     cases inst with
@@ -90,9 +90,9 @@ theorem toEv_noDeadChoice (ds : Decls) (e : Effects) : (toEv ds e).NoDeadChoice 
   | require_read_access _ _ _ ih => exact ih _
   | require_write_access _ _ _ ih => exact ih _
   | require_exec_access _ _ ih => exact ih _
-  | sync_load _ _ _ _ _ _ ih => exact EvTree.NoDeadChoice.access fun _ _ => ih _ _
-  | sync_store _ _ _ _ _ _ ih => exact EvTree.NoDeadChoice.access fun _ _ => ih _ _
-  | rmw _ _ _ _ _ _ ih => exact EvTree.NoDeadChoice.access fun _ _ => ih _ _
+  | sync_load _ _ _ _ _ _ ih => exact EvTree.NoDeadChoice.accessChecked fun _ _ => ih _ _
+  | sync_store _ _ _ _ _ _ ih => exact EvTree.NoDeadChoice.accessChecked fun _ _ => ih _ _
+  | rmw _ _ _ _ _ _ ih => exact EvTree.NoDeadChoice.accessChecked fun _ _ => ih _ _
   | fence _ _ ih => exact fun _ => ih _
   | require_read_access_avx _ _ _ _ ih => exact ih _
   | require_write_access_avx _ _ _ _ ih => exact ih _
@@ -134,65 +134,65 @@ variable {st : State} {sz : Nat} {c : AliasCfg}
 
 /-- **`exec_load`, aliased: one rewrite.** -/
 theorem aexec_load {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) :
     (aisa c).exec st = some (EvTree.aliasG c st.decls (.access st.decls a 8 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) }))) :=
-  ISA.aliasedG_exec_of (exec_load hc ha hdm)
+  ISA.aliasedG_exec_of (exec_load hc ha hdm hal)
 
 /-- `mov r64, [m]`, strict sized declarations: `exec_load`'s shape at the normal address. -/
 theorem aexec_load_strict {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
     (hs : st.decls.StrictSized) (hg : EvTree.AliasGoodG c st.decls a 8) :
     (aisa c).exec st = some (.access st.decls (c.norm a) 8 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
-  rw [aexec_load hc ha hdm, EvTree.aliasG_access_load hs hg]
+  rw [aexec_load hc ha hdm hal, EvTree.aliasG_access_load hs hg]
   rfl
 
 /-- **`exec_store`, aliased: one rewrite.** -/
 theorem aexec_store {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.mem m) (.reg r))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) :
     (aisa c).exec st = some (EvTree.aliasG c st.decls (.access st.decls a 8 fun l => .store .plain false l
       ((st.st.1.regs.get r).setWidth 128) fun _ => .done (after st sz st.st.1))) :=
-  ISA.aliasedG_exec_of (exec_store hc ha hdm)
+  ISA.aliasedG_exec_of (exec_store hc ha hdm hal)
 
 /-- `mov [m], r64`, strict sized declarations: `exec_store`'s shape at the normal address. -/
 theorem aexec_store_strict {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.mem m) (.reg r))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
     (hs : st.decls.StrictSized) (hg : EvTree.AliasGoodG c st.decls a 8) :
     (aisa c).exec st = some (.access st.decls (c.norm a) 8 fun l => .store .plain false l
       ((st.st.1.regs.get r).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  rw [aexec_store hc ha hdm, EvTree.aliasG_access_store hs hg]
+  rw [aexec_store hc ha hdm hal, EvTree.aliasG_access_store hs hg]
   rfl
 
 /-- `mov r64, [m]` at an uncoloured agreeing address: `exec_load_agrees`'s tree, unchanged. -/
 theorem aexec_load_agrees {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
     (hag : st.decls.AgreesAt a 8) (hnc : c.coloured a = false) :
     (aisa c).exec st = some (.load .plain false ⟨a, 8⟩ fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
-  refine (ISA.aliasedG_exec_of (exec_load_agrees hc ha hdm hag)).trans ?_
+  refine (ISA.aliasedG_exec_of (exec_load_agrees hc ha hdm hal hag)).trans ?_
   rw [EvTree.aliasG_load_of_not_coloured (l := ⟨a, 8⟩) hnc]
   rfl
 
 /-- `mov r64, [m]` at a coloured address outside `noAlias` whose normal address agrees: the
 load of the normal footprint. -/
 theorem aexec_load_coloured {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
     (hag : st.decls.AgreesAt a 8) (hcol : c.coloured a = true) (hn : c.hitsNoAlias (c.norm a) 8 = false)
     (hagN : st.decls.AgreesAt (c.norm a) 8) :
     (aisa c).exec st = some (.load .plain false ⟨c.norm a, 8⟩ fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
-  refine (ISA.aliasedG_exec_of (exec_load_agrees hc ha hdm hag)).trans ?_
+  refine (ISA.aliasedG_exec_of (exec_load_agrees hc ha hdm hal hag)).trans ?_
   simp only [EvTree.aliasG, EvTree.aliasAtG_of_coloured (l := ⟨a, 8⟩) hcol hn]
   rw [access_agrees hagN]
   rfl
 
 /-- `mov r64, [m]` at a coloured address that normalises into `noAlias`: a fault. -/
 theorem aexec_load_noAlias {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
     (hag : st.decls.AgreesAt a 8) (hcol : c.coloured a = true) (hn : c.hitsNoAlias (c.norm a) 8 = true) :
     (aisa c).exec st = some (.fault EvTree.aliasFaultMsg) := by
-  refine (ISA.aliasedG_exec_of (exec_load_agrees hc ha hdm hag)).trans ?_
+  refine (ISA.aliasedG_exec_of (exec_load_agrees hc ha hdm hal hag)).trans ?_
   simp only [EvTree.aliasG, EvTree.aliasAtG_fault (l := ⟨a, 8⟩) hcol hn]
   rfl
 

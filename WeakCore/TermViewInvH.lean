@@ -87,6 +87,33 @@ theorem envV_bind {n : Nat} {env : Env} {x : String} {u : Ty} {ws : List Word} (
   · exact hw
   · exact he e h
 
+/-- (Lend) `allocBuf_V` for `allocBufL` (per-cell values; the pushed messages have view `0`). -/
+theorem allocBufL_V {lbl : AllocLabel} {n : Nat} {vals : List Val} {s : St} (hs : StV s) :
+    StV (allocBufL lbl n vals s).1 ∧ s.mem.size ≤ (allocBufL lbl n vals s).1.mem.size ∧
+      WV (allocBufL lbl n vals s).1.mem.size (allocBufL lbl n vals s).2 := by
+  have hfp := foldl_push_V (fun j => (⟨offs ⟨lbl, 0⟩ j, vals.getD j .undef, 0⟩ : Msg)) (fun _ => rfl)
+    (List.range n) s.mem hs.1
+  rw [List.length_range] at hfp
+  have em : (allocBufL lbl n vals s).1.mem =
+      (List.range n).foldl (fun m j => m.push ⟨offs ⟨lbl, 0⟩ j, vals.getD j .undef, 0⟩) s.mem := rfl
+  rw [← em] at hfp
+  have hle : s.mem.size ≤ s.mem.size + n := Nat.le_add_right _ _
+  obtain ⟨h1, h2, h3, h4, h5⟩ := hs.2
+  have e1 : (allocBufL lbl n vals s).1.vs.vRd = s.vs.vRd := rfl
+  have e2 : (allocBufL lbl n vals s).1.vs.vWr = max s.vs.vWr (s.mem.size + n - 1) := rfl
+  have e3 : (allocBufL lbl n vals s).1.vs.vCtrl = s.vs.vCtrl := rfl
+  have e4 : (allocBufL lbl n vals s).1.vs.vPreBase = s.vs.vPreBase := rfl
+  have e5 : (allocBufL lbl n vals s).1.vs.vRelSt = s.vs.vRelSt := rfl
+  have e6 : (allocBufL lbl n vals s).2 = cst (.loc ⟨lbl, 0⟩ 0) := rfl
+  refine ⟨⟨hfp.1, ?_⟩, by rw [hfp.2]; exact hle, by rw [e6]; exact WV_cst _ _⟩
+  rw [hfp.2]
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · rw [e1]; exact Nat.le_trans h1 hle
+  · rw [e2]; exact Nat.max_le.2 ⟨Nat.le_trans h2 hle, Nat.sub_le _ _⟩
+  · rw [e3]; exact Nat.le_trans h3 hle
+  · rw [e4]; exact Nat.le_trans h4 hle
+  · rw [e5]; exact Nat.le_trans h5 hle
+
 /-- (Dev) A havoc move keeps `ViewInv`: its bound words are constants, and its store (`casEq`, `fetch`) is a
 `stepStore` of `mth` over the thread's own words (`stepStore_V`). -/
 theorem viewInv_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
@@ -118,6 +145,13 @@ theorem viewInv_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
       exact viewInv_upd hv hm hle
         ⟨envV_bind (T.1.mono hle) (fun w hw => by
           rw [List.mem_singleton.1 hw]; exact ⟨Nat.le_refl _, Nat.zero_le _⟩),
+         fun fr hf => (T.2.1 fr hf).mono hle, hvs⟩
+  | alloc hth _ _ _ _ _ _ _ _ =>
+      have T := hv.2 _ _ hth
+      obtain ⟨⟨hm, hvs⟩, hle, hw1⟩ := allocBufL_V (lbl := freshLabel c.lbase c.n i _) (n := _) (vals := _)
+        (s := stOf c.mem c.pairs _) ⟨hv.1, T.2.2⟩
+      exact viewInv_upd hv hm hle
+        ⟨envV_bind (T.1.mono hle) (fun w hw => by rw [List.mem_singleton.1 hw]; exact hw1),
          fun fr hf => (T.2.1 fr hf).mono hle, hvs⟩
 
 theorem viewInv_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}

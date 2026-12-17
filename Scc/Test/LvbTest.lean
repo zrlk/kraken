@@ -350,4 +350,14 @@ def casShape (f : Func) : List Nat × List Nat × List Nat × Bool :=
   offSame (w_src% "Scc/Test/handoff.w") && offSame (w_src% "Scc/Test/iflt2.w") &&
   offSame srcPtr && offSame srcPair && offSame srcLoc && offSame srcRst && offSame srcCas
 
+-- Sums (`Scc.Lower.Sum`): the copies agree with the barrier off, and with it on every trace
+-- load (a niche word, a wide sum's reference payload) gets its barrier.
+#guard copySame (w_src% "Scc/Test/sum_niche.w") && copySame (w_src% "Scc/Test/sum_wide.w") &&
+  copySame (w_src% "Scc/Test/sum_nested.w") &&
+  offSame (w_src% "Scc/Test/sum_niche.w") && offSame (w_src% "Scc/Test/sum_wide.w") &&
+  offSame (w_src% "Scc/Test/sum_nested.w")
+
+#guard [w_src% "Scc/Test/sum_niche.w", w_src% "Scc/Test/sum_wide.w", w_src% "Scc/Test/sum_nested.w"].all
+  fun src => (report (lowerL .on src)).startsWith "ok"
+
 end Scc.Test.Lvb

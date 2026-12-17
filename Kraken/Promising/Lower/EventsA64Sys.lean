@@ -88,8 +88,8 @@ theorem execLSE2Cert_of_cellAt_free (results : SyscallInfo → List (BitVec 64))
   have hx : st.isCaspX = false := by
     simp only [State.isCaspX, hdir]
     revert hf; unfold Directive.isCaspX; split <;> simp [Directive.LSE2Free]
-  simp only [execLSE2Cert, hdir, hne, hl, hx, execCert, Option.isNone_some, Bool.or_false,
-    Bool.false_eq_true, ite_false]
+  simp only [execLSE2Cert, hdir, hne, hl, hx, Option.isNone_some, Bool.or_false,
+    Bool.false_eq_true, ite_false, State.declsLSE2, toEvCert_lse2]
   congr 2
   unfold Executable.step
   simp only
@@ -191,19 +191,19 @@ load. -/
 theorem exec_ldur {dst : RegOrZr .W64} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W64, .LDUR dst ⟨.low (.reg n) .W64, .int64 i⟩⟩) sz)
     {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
-    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) :
     isaLSE2.exec st = some (.access st.decls a 8 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst (v.setWidth 64) })) := by
-  cell hc [ha, hdm]
+  cell hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `ldur` at an agreeing address: the load of `⟨a, 8⟩`. -/
 theorem exec_ldur_agrees {dst : RegOrZr .W64} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W64, .LDUR dst ⟨.low (.reg n) .W64, .int64 i⟩⟩) sz)
     {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
-    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hag : st.decls.AgreesAt a 8) :
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) (hag : st.decls.AgreesAt a 8) :
     isaLSE2.exec st = some (.load .plain false ⟨a, 8⟩ fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst (v.setWidth 64) })) := by
-  rw [exec_ldur hc ha hdm, access_agrees hag]
+  rw [exec_ldur hc ha hdm hal, access_agrees hag]
 
 /-- `ldur` at an address mapped in `dmem`: no event. -/
 theorem exec_ldur_mapped {dst : RegOrZr .W64} {n : XReg} {i : Int64}
@@ -218,19 +218,19 @@ theorem exec_ldur_mapped {dst : RegOrZr .W64} {n : XReg} {i : Int64}
 theorem exec_stur {src : RegOrZr .W64} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W64, .STUR src ⟨.low (.reg n) .W64, .int64 i⟩⟩) sz)
     {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
-    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) :
     isaLSE2.exec st = some (.access st.decls a 8 fun l => .store .plain false l
       ((st.st.1.regs.getRegOrZr src).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  cell hc [ha, hdm]
+  cell hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `stur` at an agreeing address: the store to `⟨a, 8⟩`. -/
 theorem exec_stur_agrees {src : RegOrZr .W64} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W64, .STUR src ⟨.low (.reg n) .W64, .int64 i⟩⟩) sz)
     {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
-    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hag : st.decls.AgreesAt a 8) :
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) (hag : st.decls.AgreesAt a 8) :
     isaLSE2.exec st = some (.store .plain false ⟨a, 8⟩
       ((st.st.1.regs.getRegOrZr src).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  rw [exec_stur hc ha hdm, access_agrees hag]
+  rw [exec_stur hc ha hdm hal, access_agrees hag]
 
 /-- `stur` at a mapped address: no event (`dmem` updated). -/
 theorem exec_stur_mapped {src : RegOrZr .W64} {n : XReg} {i : Int64}

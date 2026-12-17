@@ -1,4 +1,5 @@
 import Spike.Lib.LowerX64.W2Body
+import Spike.Lib.LowerX64.ProgC3
 import Spike.Lib.LowerX64.UserW
 import Spike.Lib.Rt.X64CodeInSetup
 import Spike.Lib.LowerX64.ProgC2
@@ -252,7 +253,8 @@ theorem proW_noWr {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells lab
     (hps : ∀ q ∈ ps, offOk (-8 - Z.toInt) 0 (-8 + q.2.1.toInt) = true)
     {JE : AS → Ctl → Prop} {tp : UInt64} (htp : ∀ σ c, JE σ c → σ.regs.fsBase = tp)
     {R : Region} {F : MachineData → Prop} (hR : R.OK) (hlo : R.lo ≤ -8 - Z.toInt) (hhi : 0 ≤ R.hi)
-    (hZ : 0 ≤ Z.toInt) (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none) :
+    (hZ : 0 ≤ Z.toInt) (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s _ => (∀ L, ¬ WrAt s L) ∧ abi.atSys s = false) (fun _ _ => False) exe endPc R F ms
       ((_root_.Executable.labels exe).label fn) Z 8 L zl zf z1 z2 zs ps JE := by
   have h := hin
@@ -288,7 +290,7 @@ theorem proW_noWr {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells lab
   have ha' : fsAddr s zf { base := none, idx := none, disp := .int64 8 } = limA tp := by
     rw [← ha]
     simp [fsAddr, eaddr, AddrExpr.interp, ConstExpr.interp, hA.regs]
-  have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+  have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat hL8) (agrees_of_decls hdc _ _)
   exact ⟨⟨noWr_load hex, Scc.Sem.X64.atSyscall_false_of_cellAt hc (by intro w w' h; cases h)⟩, fun _ h => h⟩
 
 /-- **A stack-checked prologue is inside `W2`** at the frames `fs` (for
@@ -314,13 +316,14 @@ theorem proW_w2 {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells lab �
     (hPl : ∀ σ c, JE σ c → ∀ s : State,
       (∀ i < 6, s.st.1.regs.get64 (argXs.getD i .rdi) = σ.regs.get64 (argXs.getD i .rdi)) →
       PlacedS Λ lbl s c fs)
-    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs) :
+    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c fs) K exe endPc R F ms
       ((_root_.Executable.labels exe).label fn) Z 8 L zl zf z1 z2 zs ps JE := by
   have hS := proW_sfactsP (lbl := lbl) (ms := ms) (J := fun σ c => c = X64Consumer.c0 ∧ ∃ c', JE σ c') hI hin hps
     cfacts_c0 (fun _ _ h => h.1) (fun σ _ ⟨_, c', h⟩ => htp σ c' h) hph hR hR8 hlo hhi hl hh hZ hmr hun hsub
     hfit hFO
-  exact XProW.w2 hp hS (XProW.w2Part hab (proW_placedS hPl) (proW_noWr hI hin hps htp hR hlo hhi hZ hun)) hJ
+  exact XProW.w2 hp hS (XProW.w2Part hab (proW_placedS hPl) (proW_noWr (hL8 := hL8) hI hin hps htp hR hlo hhi hZ hun)) hJ
 
 end Pro
 
@@ -414,7 +417,8 @@ theorem proW_abSt {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells lab
     (hent : PosOff cells lab (lab entry))
     {JE : AS → Ctl → Prop} {tp : UInt64} (htp : ∀ σ c, JE σ c → σ.regs.fsBase = tp)
     {R : Region} {F : MachineData → Prop} (hR : R.OK) (hlo : R.lo ≤ -8 - Z.toInt) (hhi : 0 ≤ R.hi)
-    (hZ : 0 ≤ Z.toInt) (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none) :
+    (hZ : 0 ≤ Z.toInt) (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s _ => AbSt μ (X64.WriteAb.Ab lab) s) (fun _ _ => False) exe endPc R F ms
       ((_root_.Executable.labels exe).label fn) Z 8 L zl zf z1 z2 zs ps JE := by
   have h := hin
@@ -449,7 +453,7 @@ theorem proW_abSt {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells lab
     have ha' : fsAddr s zf { base := none, idx := none, disp := .int64 8 } = limA tp := by
       rw [← ha]
       simp [fsAddr, eaddr, AddrExpr.interp, ConstExpr.interp, hA.regs]
-    have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat hL8) (agrees_of_decls hdc _ _)
     have hok : okPc (Scc.Sem.X64.pcOf s) = true := by unfold Scc.Sem.X64.pcOf; rw [hpc']; exact hph.ld.1
     have hP := (hI.off s hok).1
     have hnx : lab sc + Int64.ofNat zl + Int64.ofNat zf ∉ X64.WriteAb.abPcs lab := by
@@ -544,14 +548,36 @@ theorem proW_w2C (c : FnCode2 exe cells endPc RaOk Cd i T d) {ms : MemSide isa} 
     (hPl : ∀ σ c, JE σ c → ∀ s : State,
       (∀ i < 6, s.st.1.regs.get64 (argXs.getD i .rdi) = σ.regs.get64 (argXs.getD i .rdi)) →
       PlacedS Λ lbl s c fs)
-    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs) :
+    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c fs) K exe endPc R F ms
       ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit)
       (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE := by
   have h1 := c.h1
   have hZ : (Int64.ofInt c.fr.size).toInt = c.fr.size := toInt_ofInt_small (by omega) (by omega)
-  exact proW_w2 hI c.hpro c.hps htp hph hR hR8 (by rw [hZ]; exact hlo) hhi hl hh (by rw [hZ]; omega) hmr hun
+  exact proW_w2 (hL8 := hL8) hI c.hpro c.hps htp hph hR hR8 (by rw [hZ]; exact hlo) hhi hl hh (by rw [hZ]; omega) hmr hun
     hsub hfit hFO hp hab hPl hJ
+
+/-- **`proW_abStC` at a tail block's code facts** (`FnCode3`). -/
+theorem proW_abStC3 (c : FnCode3 exe cells endPc RaOk Cd i T d) {ms : MemSide isa} {kp : Nat}
+    (hI : InstOk exe endPc cells lab μ own Tk K okPc ph kp)
+    (hpr : Scc.Cert.Rt.X64.Print.printIn cells = true) (habt : Scc.Cert.Rt.X64.Abort.abortIn cells = true)
+    (hph : ProPh okPc ph lab c.fn (Scc.Emit.X64.labelOf c.fr.fn "chk") (Int64.ofInt c.fr.size) (proL c.fr)
+      c.zl c.zf c.z1 c.z2 c.zs c.ps)
+    (hfr : c.fr.fn = Scc.Lower.Names.user d.name) (hL : PosOff cells lab (lab (proL c.fr)))
+    (hent : PosOff cells lab (lab c.entry))
+    {JE : AS → Ctl → Prop} {tp : UInt64} (htp : ∀ σ c, JE σ c → σ.regs.fsBase = tp)
+    {R : Region} {F : MachineData → Prop} (hR : R.OK) (hlo : R.lo ≤ -8 - (c.fr.size : Int)) (hhi : 0 ≤ R.hi)
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
+    XProW (fun s _ => AbSt μ (X64.WriteAb.Ab lab) s) (fun _ _ => False) exe endPc R F ms
+      ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit)
+      (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE := by
+  have h1 := c.h1
+  have hZ : (Int64.ofInt c.fr.size).toInt = c.fr.size := toInt_ofInt_small (by omega) (by omega)
+  exact proW_abSt (hL8 := hL8) hI hpr habt c.hpro c.hps hph (by rw [c.hfn]; exact user_not_abLabs _)
+    (by rw [hfr]; exact labelOf_user_not_abLabs _ _) hL hent htp hR (by rw [hZ]; exact hlo) hhi
+    (by rw [hZ]; omega) hun
 
 /-- **A compiled block's prologue keeps the write abort's phase**
 (`proW_abSt` at its frame `fr.size` and spill `ps`): its label `fn` a user
@@ -567,15 +593,12 @@ theorem proW_abStC (c : FnCode2 exe cells endPc RaOk Cd i T d) {ms : MemSide isa
     (hent : PosOff cells lab (lab c.entry))
     {JE : AS → Ctl → Prop} {tp : UInt64} (htp : ∀ σ c, JE σ c → σ.regs.fsBase = tp)
     {R : Region} {F : MachineData → Prop} (hR : R.OK) (hlo : R.lo ≤ -8 - (c.fr.size : Int)) (hhi : 0 ≤ R.hi)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s _ => AbSt μ (X64.WriteAb.Ab lab) s) (fun _ _ => False) exe endPc R F ms
       ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit)
-      (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE := by
-  have h1 := c.h1
-  have hZ : (Int64.ofInt c.fr.size).toInt = c.fr.size := toInt_ofInt_small (by omega) (by omega)
-  exact proW_abSt hI hpr habt c.hpro c.hps hph (by rw [c.hfn]; exact user_not_abLabs _)
-    (by rw [hfr]; exact labelOf_user_not_abLabs _ _) hL hent htp hR (by rw [hZ]; exact hlo) hhi
-    (by rw [hZ]; omega) hun
+      (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE :=
+  proW_abStC3 (hL8 := hL8) (FnCode3.ofC2 c) hI hpr habt hph hfr hL hent htp hR hlo hhi hun
 
 /-- **The setup function's prologue inside `W2`** at the setup call's
 frame `fr` (`setupCallWS_ofFnSpec`'s `CalleePre2.hpro`, at the entry
@@ -600,7 +623,8 @@ theorem hpro_setup (c : FnCode2 exe cells endPc RaOk Cd i T d) {ms : MemSide isa
       (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps
       (Spike.Lib.X64.Rt.uN0 (_root_.Executable.labels exe).label ms0 F0 fn ZU g).J)
     (hct : CallTo p c0 g.c0 fr) (hcE : g.c0 = ⟨d.body, [(d.arg, d.argTy, [])], none⟩)
-    (hW0 : ∀ x ty ws, TermRun.lookupE c0.env x = some (ty, ws) → ws = []) (hfo : FrOk2 g.c0 [fr]) :
+    (hW0 : ∀ x ty ws, TermRun.lookupE c0.env x = some (ty, ws) → ws = []) (hfo : FrOk2 g.c0 [fr])
+    (hL8 : (limA g.tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c [fr]) K exe endPc R F ms
       ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit)
       (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps
@@ -613,7 +637,7 @@ theorem hpro_setup (c : FnCode2 exe cells endPc RaOk Cd i T d) {ms : MemSide isa
     rcases henv with rfl | rfl
     · rw [hcE] at hl; exact lookupE_nil_words hl
     · rw [hfr] at hl; exact hW0 x ty ws hl
-  refine proW_w2C c hI (fun _ _ h => h.1.2.2.2.2) hph hR hR8 hlo hhi hl hh hmr hun hsub hfit hFO hp hab
+  refine proW_w2C (hL8 := hL8) c hI (fun _ _ h => h.1.2.2.2.2) hph hR hR8 hlo hhi hl hh hmr hun hsub hfit hFO hp hab
     (fun _ _ h s _ => h.1.1 ▸ hpl s) fun _ _ h => ⟨fun h' => (List.cons_ne_nil _ _ h').elim, h.1.1 ▸ hfo⟩
 
 /-- **`main`'s prologue inside `W2`** after the setup block, at no frames
@@ -640,11 +664,12 @@ theorem hpro_main (c : FnCode2 exe cells endPc RaOk Cd i T d) {ms : MemSide isa}
       (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE)
     (hPl : ∀ c (regs : Reg64s), Pre c regs → ∀ s : State,
       (∀ i < 6, s.st.1.regs.get64 (argXs.getD i .rdi) = regs.get64 (argXs.getD i .rdi)) → PlacedS Λ lbl s c [])
-    (hnr : ∀ c regs, Pre c regs → ∀ a, c.term ≠ .ret a) (hfo : ∀ c regs, Pre c regs → FrOk2 c []) :
+    (hnr : ∀ c regs, Pre c regs → ∀ a, c.term ≠ .ret a) (hfo : ∀ c regs, Pre c regs → FrOk2 c [])
+    (hL8 : (limA g.tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c []) K exe endPc R F ms
       ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit)
       (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE :=
-  proW_w2C c hI (fun σ c h => (hJE σ c h).1.2.2.2.2) hph hR hR8 hlo hhi hl hh hmr hun hsub hfit hFO hp hab
+  proW_w2C (hL8 := hL8) c hI (fun σ c h => (hJE σ c h).1.2.2.2.2) hph hR hR8 hlo hhi hl hh hmr hun hsub hfit hFO hp hab
     (fun σ c h => hPl c σ.regs (hJE σ c h).1.1)
     fun σ c h => ⟨fun _ => hnr c σ.regs (hJE σ c h).1.1, hfo c σ.regs (hJE σ c h).1.1⟩
 
@@ -791,3 +816,6 @@ theorem hnr_setupTerm {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ty :
 #guard_msgs in #print axioms Spike.Lib.LowerX64.hnr_setupTerm
 
 end Spike.Lib.LowerX64
+
+/-- info: 'Spike.Lib.LowerX64.proW_abStC3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.proW_abStC3

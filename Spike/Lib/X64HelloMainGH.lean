@@ -94,7 +94,8 @@ theorem mainInstH_GX {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.
   · have hu := X64WakeMainInstD.unmapped_I (R := ⟨Rm.base, -128, 40⟩) hA0 hoff0
     subst htp
     exact X64HelloOwnLift.ldOk_msXW ⟨X64HelloMainInstD.tp_free hp i hm,
-      ⟨X64WakeLabMapped.mapped_K0_of_shared (X64HelloMainInstD.locIn_tp0_I hp i) false, nofun⟩, hu⟩
+      ⟨X64WakeLabMapped.mapped_K0_of_shared (X64HelloMainInstD.locIn_tp0_I hp i) false, nofun⟩, hu,
+      Spike.Lib.Align.toNat_add8 (Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide)) (k := 8) (by decide)⟩
   · rw [htpM]; exact X64WakeOwnX.ownAt_msXW
   · have h := X64HelloMainInstD.hS_IH hp i hm htp (R := ⟨Rm.base, -128, 40⟩) hA16 hoff16
       (X64HelloMainInstD.hG_permitH hp i (m0' := m0Of (Ly).Λ o.prog o.secs) (cT := cT) htp _)

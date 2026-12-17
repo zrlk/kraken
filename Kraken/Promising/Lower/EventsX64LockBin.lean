@@ -14,7 +14,7 @@ shape is still **a single RMW**: `instrSemInf_lockBin` is
 bit `af`. The old value is dead (only the flags see it), which is the
 WeakCore `fetch op` row with an unused result.
 
-- `exec_lockBin_reg`: the tree at a `lock op %r, (m)` cell, `m` not in `dmem`.
+- `exec_lockBin_reg`: the tree at a `lock op %r, (m)` cell, `m` not in `dmem` and 8-aligned.
 - `run_rmw_choose_iff` (ISA-neutral): a run of an RMW whose continuation is a
   finite choice of `done`s is a run of the RMW with one branch.
 - `instrSemInf_lockBin`.
@@ -88,11 +88,12 @@ abbrev lockBinPost (st : State) (sz : Nat) (op : LockBinOp) (r : Reg .W64) (old 
 writing `op.eval old r`, then a choice of the undefined `AF` bit. -/
 theorem exec_lockBin_reg {st : State} {sz : Nat} {op : LockBinOp} {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt st (op64 (.lockBin op m (.reg r))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = true) :
     isa.exec st = some (.access st.decls a 8 fun l =>
       .rmw .acqRel false l (fun old => some ((op.eval (old.setWidth 64) (st.st.1.regs.get r)).setWidth 128))
         fun v => .choose 2 fun i => .done (lockBinPost st sz op r (v.setWidth 64) (i.val == 1))) := by
-  cell hc [ha, hdm]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 true hal, ha, hdm]
 
 variable (A : Arch) (tid : Nat) {c c' : Config isa} {t : Thread isa}
   (ht : c.threads[tid]? = some t) {sz : Nat}
@@ -104,7 +105,7 @@ include ht
 theorem instrSemInf_lockBin {op : LockBinOp} {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt (stOf t) (op64 (.lockBin op m (.reg r))) sz)
     {a : BitVec 64} (ha : eaddr (stOf t) sz m = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none)
-    (hag : (stOf t).decls.AgreesAt a 8) :
+    (hal : EvTree.naturallyAligned 8 a = true) (hag : (stOf t).decls.AgreesAt a 8) :
     InstrSemInf A tid c c' ↔ ∃ af : Bool, ∃ tr old c1 cf th,
       (tr, old, c1) ∈ readSuccs A (ivOf t) (rmwFenceOpt A (ctx0 tid t c.mem))
           (A.rmwKind .acqRel).loadKind false ⟨a, 8⟩ false ∧
@@ -116,7 +117,7 @@ theorem instrSemInf_lockBin {op : LockBinOp} {r : Reg .W64} {m : AddrExpr}
           cf = rmwFenceOpt A (rmwBump (A.rmwKind .acqRel) false ⟨a, 8⟩ { c2 with rmwWrote := true }))) ∧
       th ∈ finishInstr t (isa.deps t.st) (ivOf t) (lockBinPost (stOf t) sz op r (old.setWidth 64) af) cf ∧
       CertOk A tid th cf.mem ∧ c' = c.withThread tid th cf.mem := by
-  rw [instrSemInf_iff_of_exec A tid ht (by rw [exec_lockBin_reg hc ha hdm, access_agrees hag])]
+  rw [instrSemInf_iff_of_exec A tid ht (by rw [exec_lockBin_reg hc ha hdm hal, access_agrees hag])]
   have hf := fun st c1 => run_rmw_choose_iff A tid (ivOf t) (c := ctx0 tid t c.mem) (c' := c1) (st := st)
     (k := .acqRel) (noRet := false) (l := ⟨a, 8⟩)
     (op := fun old => some ((op.eval (old.setWidth 64) ((stOf t).st.1.regs.get r)).setWidth 128))

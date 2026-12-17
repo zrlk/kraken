@@ -90,7 +90,8 @@ theorem nodeW_W0S_ldrH {n : ND} {t b : XReg} {i : Int64} {l : Label} {k : Nat} {
     (hun : ∀ m, F m → Mem.loadInt m.dmem A 8 = none)
     (hokpc : okPcOf lo SccCode.helloProg L.Λ (L.lab l + Int64.ofNat (4 * k)).toBitVec.toNat = true)
     (hfree : freeAtH l k 2 = true)
-    (hph : Spike.Lib.A64.HelloWf.siOffHC pfxM l k = true) (hJ : ∀ σ c, n.J σ c → c = c0) :
+    (hph : Spike.Lib.A64.HelloWf.siOffHC pfxM l k = true) (hJ : ∀ σ c, n.J σ c → c = c0)
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (WSH L a ar p Dt Cl Ctx lbl lsize frM X0) K L.exe L.endPc R F n := by
   rw [he] at hokpc
   have hf0 : freeNH n.pc.toBitVec.toNat = true := by
@@ -108,7 +109,7 @@ theorem nodeW_W0S_ldrH {n : ND} {t b : XReg} {i : Int64} {l : Label} {k : Nat} {
       (hcode s hs hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
     have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs b i = A := by rw [hA.regs]; exact ha σ c hJ'
     exact ⟨hc, Kraken.Promising.Lower.A64.exec_ldr_agrees hc ha' (hun _ hF)
-      (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)⟩
+      (Spike.Lib.Align.al_of_toNat hA8) (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)⟩
   have hstep : ∀ s c, At L.exe L.endPc R F n s c → ∃ d tree, Kraken.Promising.Lower.A64.CellAt s d 4 ∧
       (∀ imm, d ≠ .instr ⟨.W64, .SVC imm⟩) ∧ isaLSE2.exec s = some tree ∧
       ∀ s', Scc.Sem.TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat 4 := by
@@ -155,7 +156,8 @@ theorem mainPreWH_W0SH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) {ms : Spi
     (hsub : rS.Sub L.Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
     (hFO : ∀ m, F m → Spike.Lib.A64.Flow.Ret0.StackOff rS R m)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 L.Λ) false ⟨Spike.Lib.A64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Flow.ProW (WSH L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F
         ms (L.lab "scc_rt_main") 80 8 ".L1_scc_rt_main.stack_grow" [(.X0, 0)] J ∧
       BlkW (WSH L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F
@@ -217,8 +219,8 @@ theorem mainPreWH_W0SH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) {ms : Spi
       hpc.symm
       (Spike.Lib.A64.Rt.nodeW_ldr_postO hI (by rw [hp]; exact bLd) rfl hpc
         (fun _ _ ⟨_, hJ', _⟩ => (hJ _ _ hJ').1 ▸ hC0) hf.1 hf.2
-        ha hmr hun hR hR8 hl hh hsub hFO)
-      ha hun hf.1 (by hmfree_dec) (by decide +kernel) (fun _ _ ⟨_, hJ', _⟩ => (hJ _ _ hJ').1)
+        ha hmr hun hR hR8 hl hh hsub hFO (ha8 := hL8))
+      ha hun hf.1 (by hmfree_dec) (by decide +kernel) (fun _ _ ⟨_, hJ', _⟩ => (hJ _ _ hJ').1) (hA8 := hL8)
   · -- The branch to the grow stub.
     have hph := bph (l := ".L1_scc_rt_main.stack_check") (k := 3)
       (blk := Spike.Lib.A64.Flow.chkBr ".L1_scc_rt_main.stack_grow") (by simp [mainTabH])

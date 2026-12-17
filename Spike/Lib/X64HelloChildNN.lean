@@ -51,11 +51,12 @@ theorem thr_prologue_segNN (hp : Lays exe SccCode.helloCells kp) (hend : endPc =
         ∀ σ' : AS, σ'.regs = xFrRegs 64 (v.setWidth 64) σ.regs →
           σ'.slot = xStSlots σ'.regs thrPs (xS1 σ).slot → nb.J σ' c)
     (hz : XProW Z (fun _ _ => False) exe endPc R F ms ((_root_.Executable.labels exe).label "scc_rt_thr_worker")
-      64 8 ".Lscc_rt_thr_worker.stk" 5 9 3 2 4 thrPs J) :
+      64 8 ".Lscc_rt_thr_worker.stk" 5 9 3 2 4 thrPs J)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_thr_worker", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofNNA hp hend hello_thrPro (by decide) hF hR
+  prologue_seg_ofNNA (hfs8 := hfs8) hp hend hello_thrPro (by decide) hF hR
     (by have : (64 : Int64).toInt = 64 := by decide
         omega) hhi (by decide) hpc ho hedge hz
 

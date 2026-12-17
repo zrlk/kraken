@@ -554,7 +554,7 @@ theorem mainS_segW {W : Frag isa} {K : State → State → Prop} {kp : Nat} (hp 
   have esp0 := label_labelGapB hp hg0
   have esp1 := label_labelGapB hp hg1
   have hloZ : R.lo ≤ -8 - sc.Z.toInt := by omega
-  refine SegW.seq (prologue_seg_ofW hp hend hpro (nb := mainS1 lab sc g x0) (by omega) hF hR hloZ hhi ?_ rfl
+  refine SegW.seq (prologue_seg_ofW (hfs8 := by rintro σ c ⟨⟨rfl, hsp, htp⟩, hx⟩; rw [show σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec = limA g.tp by rw [limA, htp]]; exact hlimM.al) hp hend hpro (nb := mainS1 lab sc g x0) (by omega) hF hR hloZ hhi ?_ rfl
     (by simp [SO.le, lk, mainS1]) hW.pro ?_)
     (SegW.seq (Q := At exe endPc R F (mainSC lab sc g x0)) ?_
       (SegW.seq (Q := At exe endPc R F (mainS0 lab sc PostS g x0)) ?_

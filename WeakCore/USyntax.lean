@@ -36,14 +36,13 @@ implements I, …`, then `import J, …` and `from J import x, …`; qualified n
 index aliases `N{i}` are rewritten to the hidden type `N»`; every block name is mapped to its core name.  With
 `mods = none` (every entry point that existed before) none of this runs.
 
-Window drop: types are read by `SceSyntax`'s parsers (`Syntax`'s, plus `Win[…]`, `SWin[…]`,
-`SReg[…]`, each taken only where `[` follows; otherwise the word reads as before), and the nine window operations (`SceSyntax.winOpNames`) are in the operation table, in `SceSyntax`'s
-form `name[every index] a` (the bracket is read again after the operand, as `devMap`'s), taken only where the name is
-followed by a window bracket that reads (`SceSyntax.winAhead`): the nine names are not keywords, and every source that
-read before reads as before; `--print-elab` prints operations with `SceSyntax.showOp`.
+Window syntax (drop 1, folded into `Syntax`): types are read by `Syntax`'s parsers, which take `Win[…]`,
+`SWin[…]` and `SReg[…]` only where `[` follows (otherwise the word reads as before), and the nine window
+operations (`Syntax.winOpNames`) are in the operation table, in the form `name[every index] a` (the bracket is read
+again after the operand, as `devMap`'s), taken only where the name is followed by a window bracket that reads
+(`Syntax.winAhead`): the nine names are not keywords, and every source that read before reads as before.
 -/
 import WeakCore.Syntax
-import WeakCore.SceSyntax
 import WeakCore.UnElab
 open CoreLang CoreTerm Syntax UnElab
 
@@ -432,7 +431,7 @@ def opKeywords : List String :=
    "endBorrow", "freeze", "xchg", "fnptr", "callc", "nameI", "bits", "bit1", "vmatch", "zero", "cvt", "toInt",
    "asLanes", "fop", "fcmp", "fop1", "lane", "spawn", "spawnI", "isTy", "emit", "current", "exitEv", "setLane", "ldl", "stl", "ldlw",
    "stlw", "park", "unpark", "mmioRead", "mmioWrite", "regAt", "devRecv", "devWrite", "devChoice", "devIrq",
-   "devOut", "devWriteE", "busWord", "devNew", "mmioReadD", "mmioWriteD", "regAtD", "devMap", "devUnmap"]
+   "devOut", "devWriteE", "busWord", "devNew", "mmioReadD", "mmioWriteD", "regAtD", "devMap", "devUnmap", "counter", "devMapR", "devMapO", "lnNew", "takeBack", "lend", "lnTry", "lendTry"]
 
 def branchKeywords : List String := ["if", "iflt", "case", "parity", "ifnull", "cas", "casp", "let"]
 
@@ -495,7 +494,7 @@ def buildTuple (env : Env) (es : ES) (i0 : Nat) : List (UArg × At) → UP (POp 
       pure ({ head := .pair .unit .unit, args := [u1, ui], ats := [a1, ai], start := i0 }, es)
   | _ => failU "a tuple has at least two components"
 
-def pBrTyU (env : Env) (sc : Sc) : UP Ty := liftP (SceSyntax.pBrTy env sc)
+def pBrTyU (env : Env) (sc : Sc) : UP Ty := liftP (pBrTy env sc)
 
 mutual
 /-- `ITEM ::= ARG | op` (a call argument, a tuple component, a `let` right-hand side): unplaced. -/
@@ -508,7 +507,7 @@ partial def pItemM (env : Env) (es : ES) (allowMul : Bool) : UP (PItem × ES × 
   let i0 ← tokPos
   match (← curU).tk with
   | .id s =>
-      if opKeywords.contains s || (← liftP (SceSyntax.winAhead s es.sc)).isSome then
+      if opKeywords.contains s || (← liftP (winAhead s es.sc)).isSome then
         let (po, es) ← pKwOp env es s i0
         if ← atBinOp then failU msgParen
         if ← isSymU "*" then failU msgParen
@@ -598,7 +597,7 @@ partial def pNamed (env : Env) (es : ES) (calls : Bool) (i0 : Nat) : UP (PItem �
         let save ← tokPos
         let ok ← tryCatch (do
             bumpU
-            let _ ← sepByU (liftP (SceSyntax.pTy env es.sc)) ","
+            let _ ← sepByU (liftP (pTy env es.sc)) ","
             expectSymU "]"
             pure ((← isSymU "(") || (← isSymU "{")))
           (fun _ => pure false)
@@ -616,7 +615,7 @@ partial def pCallRest (env : Env) (es : ES) (f : String) (i0 : Nat) : UP (POp ×
   let tpos ← tokPos
   let hasTs ← isSymU "["
   if hasTs then
-    bumpU; let _ ← sepByU (liftP (SceSyntax.pTy env es.sc)) ","; expectSymU "]"
+    bumpU; let _ ← sepByU (liftP (pTy env es.sc)) ","; expectSymU "]"
   let is ← if ← eatSymU "{" then do
       let is ← sepByU (liftP pNameU) ","; expectSymU "}"; pure is
     else pure []
@@ -641,7 +640,7 @@ partial def pCallRest (env : Env) (es : ES) (f : String) (i0 : Nat) : UP (POp ×
       let (po, es) ← buildTuple env es (i0 + 1) cs
       finish env es (.op po false)
   let ts ← if hasTs then reparse tpos (do
-      bumpU; let ts ← sepByU (liftP (SceSyntax.pTy env es.sc)) ","; expectSymU "]"; pure ts) else pure []
+      bumpU; let ts ← sepByU (liftP (pTy env es.sc)) ","; expectSymU "]"; pure ts) else pure []
   pure ({ head := .call f is .unit ts, args := [u], ats := [a], start := i0 }, es)
 
 /-- `ARG`, placed: the operand of an operation. -/
@@ -698,13 +697,13 @@ partial def pKwOp (env : Env) (es : ES) (s : String) (i0 : Nat) : UP (POp × ES)
   | "bufInit" => three (.bufInit U U U) es
   | "null" =>
       expectSymU ":"
-      match ← liftP (SceSyntax.pTy env es.sc) with
+      match ← liftP (pTy env es.sc) with
       | .ptrOpt μ t => mk (.null μ t) [] [] es
       | _ => failU "null needs a type Ptr? μ τ"
   | "fold" =>
       let (u, a, es) ← pOperand env es
       expectSymU ":"
-      mk (.fold U (← liftP (SceSyntax.pTy env es.sc))) [u] [a] es
+      mk (.fold U (← liftP (pTy env es.sc))) [u] [a] es
   | "fld" => let i ← liftP pNat; one (.fld i U) es
   | "load" =>
       let acq ← eatKwU "acq"
@@ -776,11 +775,11 @@ partial def pKwOp (env : Env) (es : ES) (s : String) (i0 : Nat) : UP (POp × ES)
       let (u, a, es) ← pOperand env es
       expectKwU "at"
       if ← eatSymU "[" then
-        let σ ← liftP (SceSyntax.pTy env es.sc); expectSymU "]"; expectSymU ":"
-        mk (.packT U σ (← liftP (SceSyntax.pTy env es.sc))) [u] [a] es
+        let σ ← liftP (pTy env es.sc); expectSymU "]"; expectSymU ":"
+        mk (.packT U σ (← liftP (pTy env es.sc))) [u] [a] es
       else
         let w ← liftP pNameU; expectSymU ":"
-        mk (.pack U w (← liftP (SceSyntax.pTy env es.sc))) [u] [a] es
+        mk (.pack U w (← liftP (pTy env es.sc))) [u] [a] es
   | "validate" =>
       let (u, a, es) ← pOperand env es
       match a with
@@ -822,12 +821,12 @@ partial def pKwOp (env : Env) (es : ES) (s : String) (i0 : Nat) : UP (POp × ES)
       let tpos ← tokPos
       let hasTs ← isSymU "["
       if hasTs then
-        bumpU; let _ ← sepByU (liftP (SceSyntax.pTy env es.sc)) ","; expectSymU "]"
+        bumpU; let _ ← sepByU (liftP (pTy env es.sc)) ","; expectSymU "]"
       let (u, a, es) ← pOperand env es
       let ts ← if hasTs then reparse tpos (do
-          bumpU; let ts ← sepByU (liftP (SceSyntax.pTy env es.sc)) ","; expectSymU "]"; pure ts) else pure []
+          bumpU; let ts ← sepByU (liftP (pTy env es.sc)) ","; expectSymU "]"; pure ts) else pure []
       expectSymU ":"
-      mk (.tcall .spawn f [] U (← liftP (SceSyntax.pTy env es.sc)) ts) [u] [a] es
+      mk (.tcall .spawn f [] U (← liftP (pTy env es.sc)) ts) [u] [a] es
   | "spawnI" =>
       -- `spawnI f[ts]{is}(ITEM, …) : T`: the call form, as a call's (`pCallRest`), then the checked type
       let f ← liftP pNameU
@@ -835,7 +834,7 @@ partial def pKwOp (env : Env) (es : ES) (s : String) (i0 : Nat) : UP (POp × ES)
       match po.head with
       | .call f is _ ts =>
           expectSymU ":"
-          mk (.tcall .spawnI f is U (← liftP (SceSyntax.pTy env es.sc)) ts) po.args po.ats es
+          mk (.tcall .spawnI f is U (← liftP (pTy env es.sc)) ts) po.args po.ats es
       | _ => failU "spawnI needs a call form f(…)"
   | "isTy" =>
       let tpos ← tokPos
@@ -870,7 +869,7 @@ partial def pKwOp (env : Env) (es : ES) (s : String) (i0 : Nat) : UP (POp × ES)
       -- (devNew operations) `Syntax.pOp`'s `regAtD[k of Blk[d, …]] a`, as `regAt` below; read again after the operand
       let br (sc : Sc) : UP ExtName := liftP (do
         expectSym "["; let k ← pNat; expectKw "of"
-        match ← SceSyntax.pTyAtom env sc with
+        match ← pTyAtom env sc with
         | .opq (.blkD d n w acc st tk) => expectSym "]"; pure (ExtName.regAtD d n w acc st tk k)
         | _ => failP "regAtD: expected a device block type `Blk[d, …]` after `of`")
       let tpos ← tokPos
@@ -878,15 +877,38 @@ partial def pKwOp (env : Env) (es : ES) (s : String) (i0 : Nat) : UP (POp × ES)
       let (u, a, es) ← pOperand env es
       let n ← reparse tpos (br es.sc)
       mk (.ext n U) [u] [a] es
-  | "devMap" | "devUnmap" =>
+  | "devMap" | "devMapR" | "devUnmap" =>
       -- (arrays M1) `Syntax.pOp`'s `devMap[d, τ, k] a` / `devMap[d, τ] a` / `devUnmap[d] a`; read again after the operand
       let br (sc : Sc) : UP ExtName := liftP (do
         expectSym "["; let d ← pIdx sc
         if s == "devUnmap" then do expectSym "]"; pure (ExtName.devUnmap d)
         else do
-          expectSym ","; let t ← SceSyntax.pTy env sc
+          expectSym ","; let t ← pTy env sc
           let k ← if ← eatSym "," then some <$> pIdx sc else pure none
-          expectSym "]"; pure (ExtName.devMap d t k))
+          expectSym "]"; pure (if s == "devMapR" then ExtName.devMapR d t k else ExtName.devMap d t k))
+      let tpos ← tokPos
+      let _ ← br es.sc
+      let (u, a, es) ← pOperand env es
+      let n ← reparse tpos (br es.sc)
+      mk (.ext n U) [u] [a] es
+  | "lend" | "lnNew" | "lnTry" | "takeBack" | "lendTry" =>
+      -- (Lend) `Syntax.pOp`'s `lend/lnNew/lnTry/takeBack[d, τ, k] a`; the bracket is read again after the operand
+      let br (sc : Sc) : UP ExtName := liftP (do
+        expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc; expectSym ","; let k ← pIdx sc
+        expectSym "]"
+        pure (if s == "lend" then ExtName.lend d t k else if s == "lnNew" then ExtName.lnNew d t k
+          else if s == "lnTry" then ExtName.lnTry d t k else if s == "lendTry" then ExtName.lendTry d t k
+          else ExtName.takeBack d t k))
+      let tpos ← tokPos
+      let _ ← br es.sc
+      let (u, a, es) ← pOperand env es
+      let n ← reparse tpos (br es.sc)
+      mk (.ext n U) [u] [a] es
+  | "devMapO" =>
+      -- (devMapO) `Syntax.pOp`'s core `devMapO[d, τ, k] a`; the bracket is read again after the operand
+      let br (sc : Sc) : UP ExtName := liftP (do
+        expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc; expectSym ","; let k ← pIdx sc
+        expectSym "]"; pure (ExtName.devMapO d t k))
       let tpos ← tokPos
       let _ ← br es.sc
       let (u, a, es) ← pOperand env es
@@ -894,11 +916,11 @@ partial def pKwOp (env : Env) (es : ES) (s : String) (i0 : Nat) : UP (POp × ES)
       mk (.ext n U) [u] [a] es
   | "winSplit" | "winReg" | "winSplitD" | "winReadAtD" | "winShare" | "winReadS" | "regShare" | "mmioReadS"
   | "mmioWriteS" =>
-      -- (window drop) `SceSyntax.pOp`'s `name[every index] a`; the bracket is read again after the operand
+      -- (windows) `Syntax.pOp`'s `name[every index] a`; the bracket is read again after the operand
       let tpos ← tokPos
-      let _ ← liftP (SceSyntax.pWinExt s es.sc)
+      let _ ← liftP (pWinExt s es.sc)
       let (u, a, es) ← pOperand env es
-      let n ← reparse tpos (liftP (SceSyntax.pWinExt s es.sc))
+      let n ← reparse tpos (liftP (pWinExt s es.sc))
       mk (.ext n U) [u] [a] es
   | "emit" => one (.ext .emit U) es
   | "current" => one (.ext .current U) es
@@ -919,7 +941,7 @@ partial def pKwOp (env : Env) (es : ES) (s : String) (i0 : Nat) : UP (POp × ES)
   | "regAt" =>
       let n ← liftP (do
         expectSym "["; let k ← pNat; expectKw "of"
-        match ← SceSyntax.pTyAtom env es.sc with
+        match ← pTyAtom env es.sc with
         | .opq (.blk n w acc st tk) => expectSym "]"; pure (ExtName.regAt n w acc st tk k)
         | _ => failP "regAt: expected a block type `Blk[…]` after `of`")
       one (.ext n U) es
@@ -927,6 +949,7 @@ partial def pKwOp (env : Env) (es : ES) (s : String) (i0 : Nat) : UP (POp × ES)
   | "devWrite" => let w ← liftP pWdB; one (.ext (.devWrite w) U) es
   | "devWriteE" => let w ← liftP pWdB; one (.ext (.devWriteE w) U) es
   | "busWord" => one (.ext .busWord U) es
+  | "counter" => one (.ext .counter U) es   -- (counter) `counter ()`
   | "devChoice" => let w ← liftP pWdB; one (.ext (.devChoice w) U) es
   | "devIrq" => one (.ext .devIrq U) es
   | "devOut" => let w ← liftP pWdB; one (.ext (.devOut w) U) es
@@ -1061,6 +1084,45 @@ partial def pExprU (env : Env) (es : ES) : UP UExpr := do
         let pat ← liftP pPat
         let iEq ← tokPos
         expectSymU "="
+        if (← curU).tk == .id "devMapO" then
+          -- (devMapO) `Syntax.pExpr`'s lowering: p = (h, b); w = devMapO[d, τ, k] p; let (h2, b2) = p, with a fresh `p`
+          let (x, y, w) ← match pat with
+            | .pair (.bind (some x)) (.pair (.bind (some y)) (.bind (some w))) => pure (x, y, w)
+            | _ => failU "devMapO binds three names: let (h2, b2, w) = devMapO[d, τ, k] h b"
+          let nts ← nameToksIn iP iEq
+          for (z, ti) in nts do
+            if (nts.filter (·.1 == z)).length > 1 then
+              setPos ti
+              failU (msgPatTwice z)
+          let (xti, yti, wti) := ((nts.getD 0 ("", 0)).2, (nts.getD 1 ("", 0)).2, (nts.getD 2 ("", 0)).2)
+          bumpU
+          let (d, t, k) ← liftP (do
+            expectSym "["; let d ← pIdx es.sc; expectSym ","; let t ← pTy env es.sc; expectSym ","; let k ← pIdx es.sc
+            expectSym "]"; pure (d, t, k))
+          let (uh, ah, es) ← pOperand env es
+          let (ub, ab, es) ← pOperand env es
+          match uh, ub with
+          | .at _, .at _ => pure ()
+          | _, _ => failU "devMapO: its operands are names (bind an operation first)"
+          let tp ← freshName env w
+          recSpan es tp i0
+          modify fun st => { st with gen := st.gen.push (st.block, es.path.reverse) }
+          let es := es.stepLet env tp (.pair ah ab) es.k
+          let o2 : Op := .ext (.devMapO d t k) (.var tp)
+          let (wc, es) ← bindU env es w wti
+          recSpan es wc i0
+          recBind w wti (0 :: es.path)
+          let es := es.stepLet env wc o2 es.k
+          let (pat2, es, _) ← renPat env es [xti, yti] (.pair (.bind (some x)) (.bind (some y)))
+          match pat2 with
+          | .pair p q =>
+              let es ← destrP env i0 es (.var tp) pat2
+              recBind x xti es.path
+              recBind y yti es.path
+              let _ ← eatSymU ";"
+              return .let_ (some tp) (.pair .unit .unit) [uh, ub]
+                (.let_ (some wc) (.ext (.devMapO d t k) .unit) [.at (.var tp)] (.split (.at (.var tp)) p q (← pExprU env es)))
+          | .bind _ => failU "devMapO binds three names: let (h2, b2, w) = devMapO[d, τ, k] h b"
         let (u, a, es) ← pTermOperand env es
         -- a name twice in one pattern is refused; then the names are bound (renamed if rebound)
         let pns := patNames pat
@@ -1130,6 +1192,116 @@ partial def pExprU (env : Env) (es : ES) : UP UExpr := do
         let x ← if (← curU).tk == .id "_" then do bumpU; pure none else some <$> liftP pNameU
         expectSymU "="
         let r0 ← tokPos
+        let ldB : Option (Idx × Ty) ← if (← curU).tk == .id "lend" then do
+            -- (lendTry) `let p = lend[d, τ] h b n else F` (two bracket arguments; three is the core extern)
+            bumpU
+            let r ← liftP (do
+              expectSym "["; let d ← pIdx es.sc; expectSym ","; let t ← pTy env es.sc
+              if ← eatSym "]" then pure (some (d, t)) else pure none)
+            if r.isNone then setPos r0
+            pure r
+          else pure none
+        if let some (d, t) := ldB then
+          -- `Syntax.pExpr`'s lowering: p%k = nameI n; p%a = (h, p%k); p%s = lendTry[d, τ, p%k] p%a;
+          -- if p%s = 0 then F else (p%j = nameI p%k; p%b = (h, b); p = lend[d, τ, p%j] p%b; rest), with fresh names;
+          -- `b` is not passed on the `F` path (still owned)
+          if !t.lendCellOK then failU "lend: the cell type must be lendable (64-bit integers, lanes, records of them)"
+          let (uh, ah, es) ← pOperand env es
+          let (ub, ab, es) ← pOperand env es
+          let (un, an, es) ← pOperand env es
+          match uh, ub, un with
+          | .at _, .at _, .at _ => pure ()
+          | _, _, _ => failU "lend: its operands are names or numbers (bind an operation first)"
+          expectKwU "else"
+          let base := x.getD "ld"
+          let gen (es : ES) (t : String) (h : Op) : UP ES := do
+            recSpan es t r0
+            modify fun st => { st with gen := st.gen.push (st.block, es.path.reverse) }
+            pure (es.stepLet env t h es.k)
+          let tk ← freshName env base
+          let es ← gen es tk (.nameI an)
+          let ta ← freshName env base
+          let es ← gen es ta (.pair ah (.var tk))
+          let tS ← freshName env base
+          let o3 : Op := .ext (.lendTry (d.shift 0) t (.var 0)) (.var ta)
+          let es ← gen es tS o3
+          let hd : Expr := .ifeq (.var tS) (.lit 0) Scope.hole Scope.hole
+          recSpan es "if" r0
+          modify fun st => { st with gen := st.gen.push (st.block, es.path.reverse) }
+          let fe ← pExprU env (es.into env hd 0 id)
+          let es := es.into env hd 1 Sc.barrier
+          let tj ← freshName env base
+          let es ← gen es tj (.nameI (.var tk))
+          let tb ← freshName env base
+          let es ← gen es tb (.pair ah ab)
+          let o6 : Op := .ext (.lend ((d.shift 0).shift 0) t (.var 0)) (.var tb)
+          let (xc, es) ← match x with
+            | some x => do let (c, es) ← bindU env es x ix (idxHead o6); pure (some c, es)
+            | none => pure (none, es)
+          let b := binder xc es.k
+          recSpan es (if xc.isSome then b.1 else "_") r0
+          if let some x := x then recBind x ix (0 :: es.path)
+          let es := es.stepLet env b.1 o6 b.2
+          let _ ← eatSymU ";"
+          return .let_ (some tk) (.nameI .unit) [un] (.let_ (some ta) (.pair .unit .unit) [uh, .at (.var tk)]
+            (.let_ (some tS) (.ext (.lendTry (d.shift 0) t (.var 0)) .unit) [.at (.var ta)]
+              (.ifeq (.at (.var tS)) (.at (.lit 0)) fe
+                (.let_ (some tj) (.nameI .unit) [.at (.var tk)] (.let_ (some tb) (.pair .unit .unit) [uh, ub]
+                  (.let_ xc (.ext (.lend ((d.shift 0).shift 0) t (.var 0)) .unit) [.at (.var tb)] (← pExprU env es)))))))
+        let lnB : Option (Idx × Ty) ← if (← curU).tk == .id "lnNew" then do
+            -- (Lend) `let x = lnNew[d, τ] h n else F` (two bracket arguments; three is the core extern)
+            bumpU
+            let r ← liftP (do
+              expectSym "["; let d ← pIdx es.sc; expectSym ","; let t ← pTy env es.sc
+              if ← eatSym "]" then pure (some (d, t)) else pure none)
+            if r.isNone then setPos r0
+            pure r
+          else pure none
+        if let some (d, t) := lnB then
+          -- `Syntax.pExpr`'s lowering: x%k = nameI n; x%a = (h, x%k); x%s = lnTry[d, τ, x%k] x%a;
+          -- if x%s = 0 then F else (x%j = nameI x%k; x%b = (h, x%j); x = lnNew[d, τ, x%j] x%b; rest), with fresh names
+          if !t.lendCellOK then failU "lnNew: the cell type must be lendable (64-bit integers, lanes, records of them)"
+          let (uh, ah, es) ← pOperand env es
+          let (un, an, es) ← pOperand env es
+          match uh, un with
+          | .at _, .at _ => pure ()
+          | _, _ => failU "lnNew: its operands are names or numbers (bind an operation first)"
+          expectKwU "else"
+          let base := x.getD "ln"
+          let gen (es : ES) (t : String) (h : Op) : UP ES := do
+            recSpan es t r0
+            modify fun st => { st with gen := st.gen.push (st.block, es.path.reverse) }
+            pure (es.stepLet env t h es.k)
+          let tk ← freshName env base
+          let es ← gen es tk (.nameI an)
+          let ta ← freshName env base
+          let es ← gen es ta (.pair ah (.var tk))
+          let tS ← freshName env base
+          let o3 : Op := .ext (.lnTry (d.shift 0) t (.var 0)) (.var ta)
+          let es ← gen es tS o3
+          let hd : Expr := .ifeq (.var tS) (.lit 0) Scope.hole Scope.hole
+          recSpan es "if" r0
+          modify fun st => { st with gen := st.gen.push (st.block, es.path.reverse) }
+          let fe ← pExprU env (es.into env hd 0 id)
+          let es := es.into env hd 1 Sc.barrier
+          let tj ← freshName env base
+          let es ← gen es tj (.nameI (.var tk))
+          let tb ← freshName env base
+          let es ← gen es tb (.pair ah (.var tj))
+          let o6 : Op := .ext (.lnNew ((d.shift 0).shift 0) t (.var 0)) (.var tb)
+          let (xc, es) ← match x with
+            | some x => do let (c, es) ← bindU env es x ix (idxHead o6); pure (some c, es)
+            | none => pure (none, es)
+          let b := binder xc es.k
+          recSpan es (if xc.isSome then b.1 else "_") r0
+          if let some x := x then recBind x ix (0 :: es.path)
+          let es := es.stepLet env b.1 o6 b.2
+          let _ ← eatSymU ";"
+          return .let_ (some tk) (.nameI .unit) [un] (.let_ (some ta) (.pair .unit .unit) [uh, .at (.var tk)]
+            (.let_ (some tS) (.ext (.lnTry (d.shift 0) t (.var 0)) .unit) [.at (.var ta)]
+              (.ifeq (.at (.var tS)) (.at (.lit 0)) fe
+                (.let_ (some tj) (.nameI .unit) [.at (.var tk)] (.let_ (some tb) (.pair .unit .unit) [uh, .at (.var tj)]
+                  (.let_ xc (.ext (.lnNew ((d.shift 0).shift 0) t (.var 0)) .unit) [.at (.var tb)] (← pExprU env es)))))))
         let (it, es, mul) ← pItemM env es true
         if ← isSymU "(" then failU msgParen
         if let some m := mul then return (← pMulLet env es x ix r0 m (pExprU env))
@@ -1315,8 +1487,8 @@ def pSigHead (env : Env) : UP (Decl × Sc) := do
   let sc : Sc := { tvs := (tps.map (·.1)).reverse, ivs := idx.reverse.map some }
   expectSymU "("; recBind (← curName) (← tokPos) []; let ix ← tokPos; let x ← liftP pNameU; expectSymU ":"
   noConst x ix
-  let at_ ← liftP (SceSyntax.pTy env sc); expectSymU ")"
-  expectSymU ":"; let rt ← liftP (SceSyntax.pTy env sc)
+  let at_ ← liftP (pTy env sc); expectSymU ")"
+  expectSymU ":"; let rt ← liftP (pTy env sc)
   pure ({ name, tparams := tps.map (·.2), idx, arg := x, argTy := at_, retTy := rt, body := Scope.hole, kind, swapIdx }, sc)
 
 def pDeclU (env : Env) : UP UDecl := do
@@ -1441,7 +1613,7 @@ which produces no item. -/
 def pTopItem (env : Env) (isI : Bool) : UP (Option UItem × Env) := do
   match (← curU).tk with
   | .id "type" =>
-      bumpU; let iN ← tokPos; let n ← liftP pNameU; noConstItem n iN; expectSymU "="; let t ← liftP (SceSyntax.pTy env {})
+      bumpU; let iN ← tokPos; let n ← liftP pNameU; noConstItem n iN; expectSymU "="; let t ← liftP (pTy env {})
       pure (some (.type n t), env.addType n t)
   | .id "proto" =>
       bumpU; let iN ← tokPos; let n ← liftP pNameU; noConstItem n iN; expectSymU "="
@@ -1607,7 +1779,7 @@ def headerOf (s : String) : Except Err Header := do
 /-- (§15.1 N6) Words the type and protocol syntax reads in context (a python scan of Syntax and USyntax for
 `.id "…"`, `eatKw`, `expectKw` that are not keywords; the kind flags), and the fixed-width type names. -/
 def ctxWords : List String :=
-  ["Array", "Blk", "Bus", "Cap", "Code", "Dev", "EPair", "Int", "Irq", "Line", "Loc", "Pair", "Ptr", "Reg", "Share",
+  ["Array", "Blk", "Bus", "Cap", "Code", "Dev", "EPair", "Int", "Irq", "Loc", "Pair", "Ptr", "Reg", "Share",
    "ThreadId", "Tok", "Unit", "Void", "Word", "atom", "bor", "const", "copy", "dev", "device", "epoch", "from", "frz",
    "fuel", "generic", "ghost", "implements", "import", "ini", "insens", "interface", "k", "k0", "k1", "lends",
    "lendsDown", "live", "local", "loop", "module", "noOwn", "noWord", "none", "norepeat", "own", "pair", "plain",
@@ -1831,7 +2003,8 @@ def prepTokens (toks : Array Tok) (ends : Array (Nat × Nat)) (p0 : Nat) (ifs ia
           throw ⟨t.line, t.col, s!"{n} names a family of states, not one state: only a single-state clause's label is a value"⟩
         match cs.find? fun (x, _, f) => x == n && f ≤ k with
         | some (_, v, _) =>
-            if !declName then
+            -- (B3) a constant or label named `Line` leaves the built-in type `Line[l]` alone
+            if !declName && !((n == "Line" || n == "Lent") && (tokAt ts (k + 1)).tk == .sym "[") then
               if lit && (part == 1 || inIdx) then
                 throw ⟨t.line, t.col, s!"'{n}' is a constant: transitions, lends, lendsDown and recover name families by index or by label, not by a constant"⟩
               ts := ts.set! k ⟨.num v, t.line, t.col⟩
@@ -1929,7 +2102,7 @@ def pTopItemM1 (env : Env) (m : ModCtx) : UP (Option UItem × Env) := do
             let xs ← sepByU (liftP pNameU) ","; expectSymU "}"; pure xs
           else pure []
         expectSymU "="
-        let body ← liftP (SceSyntax.pTy env ({ tvs := tvs.reverse, ivs := ivs.reverse.map some } : Sc))
+        let body ← liftP (pTy env ({ tvs := tvs.reverse, ivs := ivs.reverse.map some } : Sc))
         let nt := tvs.length
         let f : List Ty → Ty := fun ts =>
           let tys := ts.take nt
@@ -2106,7 +2279,7 @@ def parseOpE (s : String) (env : Env := {}) (idx : List String := []) : Except E
       if po.args.all (fun | .at _ => true | .op _ _ => false) then pure (setAts po.head po.ats)
       else .error ⟨1, 1, "type= and as=Op need an operation whose operands are atoms (a nested operation becomes a let «%k»): write a let"⟩
 
-def parseTyE (s : String) (env : Env := {}) (idx : List String := []) : Except Err Ty := SceSyntax.parseTy s env idx
+def parseTyE (s : String) (env : Env := {}) (idx : List String := []) : Except Err Ty := parseTy s env idx
 
 /-! ## `--print-elab`: the elaborated `.w` with `-- line:col` on every node that has a source span -/
 
@@ -2122,7 +2295,7 @@ def posNote (sp : List Span) (block : String) (path : List Nat) : String :=
 def elabLines (env : Env) (sp : List Span) (blk : String) (sc : Sc) (d : Nat) (path : List Nat) :
     Expr → List (Nat × String)
   | .let_ x op e =>
-      (d, "let " ++ nameStr x ++ " = " ++ SceSyntax.showOp env sc op ++ posNote sp blk path) ::
+      (d, "let " ++ nameStr x ++ " = " ++ showOp env sc op ++ posNote sp blk path) ::
         elabLines env sp blk (sc.step env.lib (.let_ x op e) 0 (afterOp · x op)) d (path ++ [0]) e
   | .split a x y e =>
       (d, "let (" ++ nameStr x ++ ", " ++ nameStr y ++ ") = " ++ showAt a ++ posNote sp blk path) ::

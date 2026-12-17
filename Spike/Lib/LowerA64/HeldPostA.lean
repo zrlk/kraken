@@ -692,7 +692,8 @@ theorem mainCallWSF_ofPlaceOKHVC {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = 
         PrintCallCH p lbl lsize c.lcx c.cx (CD g.ra)
           (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
           (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
-        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False)) :
+        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Rt.MainCallWSF (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
       (SetupArgs (SPostC p lbl ty c0) sw x0) (fun c fs v => UPostRF p lbl c fs v ∧ Q c fs v)
       ((LY).lab (setupMC sw).sp1).toBitVec tp := by
@@ -703,7 +704,7 @@ theorem mainCallWSF_ofPlaceOKHVC {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = 
     hpre F' hR0 hal hF' hFF g hra htp cP (hfo _ _ hcP.choose_spec)
   refine ⟨G0, Ab, cP, hP.toPre ?_ ?_ ?_, hcall, hlane, hbuf, hprint, ?_, hAb⟩
   · rw [hra]; exact RaMain.raOk_main h _ hc
-  · exact hpro_main_ofPlaceOK h c hcPro hL (fun _ _ h => h)
+  · exact hpro_main_ofPlaceOK (hL8 := htp ▸ hL8) h c hcPro hL (fun _ _ h => h)
       hP.hR hP.hal hP.hlo hP.hhi hP.hl hP.hh (htp ▸ hmr)
       (fun m hm => htp ▸ hun m (hFF m hm).1) hsub hfit hP.hFO hpN
       (fun c regs hc' => hPl_setupArgs hsT hw hsw hme Λw c regs hc'.1)
@@ -722,6 +723,110 @@ theorem mainCallWSF_ofPlaceOKHVC {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = 
       obtain ⟨rfl, his⟩ := hlitP x g is a ts k (hT d hd)
       rw [hlcx] at hn
       rw [heldLit_print hp hd (hT d hd) hn] at his
+      cases his
+
+/-- **`mainCallWSF_ofPlaceOKHVC` without `Accepted2`**: the extern-less `print` call's index list
+empty as the premise `hLP` (`heldLit_print`'s conclusion). -/
+theorem mainCallWSF_ofPlaceOKHVCF {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d)
+    (hLP : ∀ x is a ts e', TailOf (.let_ x (.call "print" is a ts) e') d.body →
+      (Scc.Frontend.externs p).find? (·.1 == "print") = none → is = [])
+    {im : Expr → String → Nat → Option Nat}
+    (c : FnCode2 (LY).exe (LY).prog (LY).endPc
+      (fun ra => Spike.Lib.A64.PhRec.ph LY (Int64.ofBitVec ra).toBitVec.toNat =
+        Spike.Lib.A64.PhRec.ph LY (Int64.ofBitVec ((LY).lab Spike.Lib.A64.Rt.bareMC.e0 + 4).toBitVec).toBitVec.toNat)
+      (fun ra => CdCLE OP (Spike.Lib.A64.PhRec.okPc LY) (Spike.Lib.A64.PhRec.ph LY) (LY).lab
+        (Int64.ofBitVec ra))
+      im (TailAt2 p j) d)
+    (hcPro : ProOK LY c)
+    (hlcx : c.lcx = lcx2 p cfg.layout.obj d)
+    {Λw : Scc.Sem.Layout} {rd : TermRun.Word → Prop} {G : Loc → Val → Prop} {rS : Range} {ar : Arena} {J : InvS}
+    {Dt : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.AllocLabel → Nat}
+    {ms : List TermRun.Frame → MemSide isaLSE2}
+    {CxOk : Region → (MachineData → Prop) → List TermRun.Frame → BitVec 64 → BitVec 64 → UInt64 →
+      (Ctl → Prop) → FragS isaLSE2 → Prop}
+    (hint : d.retTy = .int) (hok : Scc.Lower.heldRetOk d.body = true)
+    (hlitP : ∀ x g is a ts k, TailOf (.let_ x (.call g is a ts) (.ret (.lit k))) d.body →
+      g = "print" ∧ is.length = 1)
+    {Q : Ctl → List TermRun.Frame → BitVec 64 → Prop}
+    (hQ : ∀ c fs v, HeldTail c fs → HeldRd c fs → UPostRF p lbl c fs v → Q c fs v) {sw : Nat}
+    (hc : rtCodeOkS OP (setupMC sw) = true)
+    {R : Region} {F : MachineData → Prop} {fn : Label} {Z : Int64} {D : Int} {ZU : Int64} {tp : UInt64}
+    (hfn : fn = c.fn)
+    (hL : PosOff OP (LY).lab ((LY).lab (proL c.cx)))
+    {ty : Ty} (hdT : d.argTy = .prod ty (.ptr .pub .void)) (hfd : p.find? (·.name == "main") = some d)
+    (hna : c.na = sw + 1) (hnl : Scc.Lower.shapeOf ty ≠ .loc)
+    (hZU : ZU = Int64.ofInt c.cx.frame)
+    {c0 : Ctl} {x0 : BitVec 64}
+    (hsT : Scc.Lower.simpleTy ty = true) (hw : Scc.Obj.valWords ty = some sw) (hsw : sw ≤ 7)
+    (hc0t : c0.term = Scc.Sem.SrcSem.setupTerm) {tm : Ty} {meW : TermRun.Word}
+    (hmeL : TermRun.lookupE c0.env "me" = some (tm, [meW])) (hmeN : IsNum meW)
+    (hmeV : ValRep lbl meW.val x0.toNat)
+    (hme : ∀ y t ws, TermRun.lookupE c0.env y = some (t, ws) → ∀ k (hk : k < ws.length),
+      ValRep lbl ws[k].val x0.toNat)
+    (hfo : ∀ c regs, SetupArgs (SPostC p lbl ty c0) sw x0 c regs → FrOk2 c [])
+    (hmr : Scc.Sem.Kernel.mapped (K0 Λw) false ⟨limA tp, 8⟩ = true)
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
+    (hsub : rS.Sub Λw.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hpN : ProgNoS ZBad p)
+    (hpre : ∀ F' : MachineData → Prop, (R.callee (-Z.toInt) (-D) 0).OK →
+      (R.callee (-Z.toInt) (-D) 0).base.toNat % 16 = 0 → FStable (R.callee (-Z.toInt) (-D) 0) F' →
+      (∀ m, F' m → F m ∧ CallerCells R (-Z.toInt) (-D) 0 m) →
+      ∀ g : WcG, g.ra = ((LY).lab (setupMC sw).sp1).toBitVec → g.tp = tp → ∀ cP : Ctl,
+      FrOk2 cP [] →
+      ∃ (G0 : Ctl → Prop) (Ab : FragS isaLSE2),
+        CalleePre2R (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl lsize ms CxOk c rS
+          (R.callee (-Z.toInt) (-D) 0) F' [] g.fp g.ra tp G0 Ab cP ∧
+        CallC2R p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab
+          (RetLk d.retTy) ∧
+        LaneC p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
+        NewBufC p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab
+          (RetLk d.retTy) ∧
+        PrintCallC p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
+        CallC2H p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab
+          (RetLk d.retTy) ∧
+        PrintCallCH p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
+        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
+    Spike.Lib.A64.Rt.MainCallWSF (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
+      (SetupArgs (SPostC p lbl ty c0) sw x0) (fun c fs v => UPostRF p lbl c fs v ∧ Q c fs v)
+      ((LY).lab (setupMC sw).sp1).toBitVec tp := by
+  refine mainCallWSF_ofHeldV (lsize := lsize) (CxOk := CxOk) c hint hok
+    (fun _ ht => contNR_tailAt2 hd hok ht) hfn hQ
+    fun F' hR0 hal hF' hFF g hra htp cP hcP => ?_
+  obtain ⟨G0, Ab, hP, hcall, hlane, hbuf, hprint, hcallH, hprintH, hAb⟩ :=
+    hpre F' hR0 hal hF' hFF g hra htp cP (hfo _ _ hcP.choose_spec)
+  refine ⟨G0, Ab, cP, hP.toPre ?_ ?_ ?_, hcall, hlane, hbuf, hprint, ?_, hAb⟩
+  · rw [hra]; exact RaMain.raOk_main h _ hc
+  · exact hpro_main_ofPlaceOK (hL8 := htp ▸ hL8) h c hcPro hL (fun _ _ h => h)
+      hP.hR hP.hal hP.hlo hP.hhi hP.hl hP.hh (htp ▸ hmr)
+      (fun m hm => htp ▸ hun m (hFF m hm).1) hsub hfit hP.hFO hpN
+      (fun c regs hc' => hPl_setupArgs hsT hw hsw hme Λw c regs hc'.1)
+      (fun c regs hc' => hnr_setupArgs (hE_setupTerm hc0t) c regs hc'.1) (fun c regs hc' => hfo c regs hc'.1)
+  · have he := proEdge2_ofUNM (lsize := lsize) c hdT hfd hna (by omega) hnl hc0t hmeL
+      hmeN hmeV (g := g) (lab := (_root_.Executable.labels (LY).exe).label) (ms0 := ms []) (ms1 := ms [])
+      (F := F) (F' := F') (fn := fn) hZU (fun _ _ h => h)
+      (fun m hm => (hFF m hm).1) (cP := cP) (fun _ _ h => h)
+    rwa [htp] at he
+  exact heldTailCX_ofV hpN (Spike.Lib.A64.PhRec.instOk_ofPlaceOK h _) (printIn_of_placeOKAt h)
+    (abortIn_of_placeOKAt h) c.hf c.h1
+    c.h16 hP.hF hP.hR hP.hal hP.hlo hP.hhi hP.hl hP.hh hsub hfit hP.hFO
+    (fun _ _ h => CdCLE.toCdCL h)
+    (by rw [hra]; exact posOff_mainRetS (Spike.Lib.A64.Rt.mainSIn_of_okS hc))
+    c.hfrm hcallH hprintH (fun _ _ _ h => h) fun x g is a ts k hT hn => by
+      obtain ⟨rfl, his⟩ := hlitP x g is a ts k (hT d hd)
+      rw [hlcx] at hn
+      rw [hLP _ _ _ _ _ (hT d hd) hn] at his
       cases his
 
 /-- **`main`'s call after the setup block from the placement check, its
@@ -788,11 +893,12 @@ theorem mainCallWSF_ofPlaceOKHV {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = s
         PrintCallCH p lbl lsize (fnCode2OfP hp h j d hd).lcx (fnCode2OfP hp h j d hd).cx (CD g.ra)
           ((fnCode2OfP hp h j d hd).Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
           (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 (Scc.Lower.imms2Of p) (TailAt2 p j) Ab ∧
-        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False)) :
+        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Rt.MainCallWSF (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
       (SetupArgs (SPostC p lbl ty c0) sw x0) (fun c fs v => UPostRF p lbl c fs v ∧ Q c fs v)
       ((LY).lab (setupMC sw).sp1).toBitVec tp :=
-  mainCallWSF_ofPlaceOKHVC hp h hd (fnCode2OfP hp h j d hd) (fnCode2OfP_spec hp h j d hd).2.2
+  mainCallWSF_ofPlaceOKHVC (hL8 := hL8) hp h hd (fnCode2OfP hp h j d hd) (fnCode2OfP_spec hp h j d hd).2.2
     (fnCode2OfP_spec hp h j d hd).1 hint hok hlitP hQ hc hfn hL hdT hfd hna hnl hZU hsT hw hsw hc0t hmeL hmeN hmeV
     hme hfo hmr hun hsub hfit hpN fun F' h1 h2 h3 h4 g h5 h6 cP h7 =>
       let ⟨G0, Ab, hP, hcall, H⟩ := hpre F' h1 h2 h3 h4 g h5 h6 cP h7

@@ -1,0 +1,14 @@
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+TermRun.TakeW : CoreLang.Ty → List TermRun.Word → Prop
+  eq_def ∀ (x : CoreLang.Ty) (x_1 : List TermRun.Word),
+  TermRun.TakeW x x_1 =
+    match x, x_1 with
+    | CoreLang.Ty.fix sg w, ws => ∃ n, n < TermRun.pw2 w ∧ ws = [{ val := WeakMem.Val.num n, view := 0, rts := 0 }]
+    | CoreLang.Ty.lanes sg w, ws => ∃ n, ws = [{ val := WeakMem.Val.num n, view := 0, rts := 0 }]
+    | a.prod b, ws => ∃ ws1 ws2, ws = ws1 ++ ws2 ∧ TermRun.TakeW a ws1 ∧ TermRun.TakeW b ws2
+    | x, x_2 => False
+TermRun.Word : Type
+TermRun.pw2 : CoreLang.Wd → Nat
+WeakMem.Ts : Type
+WeakMem.Val.num : Nat → WeakMem.Val

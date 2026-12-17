@@ -60,7 +60,8 @@ theorem mainSW_sfacts {ms : MemSide isa} (hI : InstOk exe endPc cells lab μ own
     (hlo : R.lo ≤ -8 - (setupMC sw).Z.toInt - 8) (hhi : 0 ≤ R.hi) (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨limA g.tp, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA g.tp) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA g.tp).toNat % 8 = 0) :
     MainSW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F ms (setupMC sw) PostS Post g x0 := by
   have hZ := setupMC_Z sw hsw
   have hk := setupMC_k sw hsw
@@ -92,7 +93,7 @@ theorem mainSW_sfacts {ms : MemSide isa} (hI : InstOk exe endPc cells lab μ own
         rw [he, show (xS2 (setupMC sw).Z σ0).regs.fsBase = σ0.regs.fsBase by simp [xS2, xS1, hdRegs, Reg64s.set64],
           hJ.1.2.2]
         rfl)
-      hmr hun hR hR8 hl hh hsub hFO
+      hmr hun hR hR8 hl hh hsub hFO (ha8 := hL8)
   · -- the check
     have e : lab (setupMC sw).sc + Int64.ofNat 14 =
         lab "scc_rt_main" + 1 + 3 + Int64.ofNat 5 + Int64.ofNat 9 := by rw [h4, ← ofNat_add']

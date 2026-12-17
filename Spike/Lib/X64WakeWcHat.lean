@@ -215,7 +215,8 @@ theorem wake_wc_mid_hatW {t : UInt64} (hK : ms.K = some Scc.Sem.X64.abi)
           (At exe endPc R' F' (tiN (_root_.Executable.labels exe).label
             (tiQ (t2 (_root_.Executable.labels exe).label) c0 g) .e))
           (fun s c => ∃ x, At exe endPc R' F' (tiX (_root_.Executable.labels exe).label
-            (tiQ (t2 (_root_.Executable.labels exe).label) c0 g) x) s c ∧ M s.st.1)) :
+            (tiQ (t2 (_root_.Executable.labels exe).label) c0 g) x) s c ∧ M s.st.1))
+    (ht8 : (t2 (_root_.Executable.labels exe).label + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms
       (fun s c => (∃ l A, At exe endPc R F (bX ms (_root_.Executable.labels exe).label J0 l A) s c ∧ Q l A c) ∧
         TP t s)
@@ -225,7 +226,7 @@ theorem wake_wc_mid_hatW {t : UInt64} (hK : ms.K = some Scc.Sem.X64.abi)
         (⟨R.base, -64, 16⟩ : Region).OK ∧
         At exe endPc ⟨R.base, -64, 16⟩ F₂ ⟨cloneAt exe, oW, JS c cA fr.1 fr.2 t.toBitVec⟩ s c ∧
         (R.base.toNat : Int) = (s.st.1.regs.get64 .rsp).toNat + 64 ∧ TP t s) :=
-  wake_wc_mid_hat hK hR (by omega) hhi (wake_wc_mid_segW (ms := tpXa ms t) (W := NoSetFsW W K)
+  wake_wc_mid_hat hK hR (by omega) hhi (wake_wc_mid_segW (ht8 := ht8) (ms := tpXa ms t) (W := NoSetFsW W K)
     hp hend hF hR hlo hhi hF₂s hF₂ hW hpub hP
     (fun g => resOkA_tpXa (hres g)) (fun c0 g => stOk_tpXa (hhdr c0 g)) (fun c0 g => tcbOkGA_tpXa (htcb c0 g))
     htid hFK hKR hti)

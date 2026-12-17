@@ -75,9 +75,11 @@ theorem tiW2_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {
     (hunL : ∀ m, F m → Mem.loadInt m.dmem (lockA lab) 8 = none)
     (hunN : ∀ m, F m → Mem.loadInt m.dmem (freeNA lab) 8 = none)
     (hunX : ∀ m, F m → Mem.loadInt m.dmem (nextA lab) 8 = none)
-    (hdisj : Λ.rodata.Disjoint Λ.stackPool) :
+    (hdisj : Λ.rodata.Disjoint Λ.stackPool)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) (hL8 : (lockA lab).toNat % 8 = 0 := by spike_al_nat)
+    (hN8 : (freeNA lab).toNat % 8 = 0 := by spike_al_nat) (hX8 : (nextA lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TiW (fun s c => SFacts Λ μ own (r1Of lab) Tk2 lbl s c) K exe endPc R F (StackM (r1Of lab)) q i P :=
-  tiW_gen hI hown hin hC0 hR hal hlo hhi q hq hra hph hmF hunF hnoF hsub hSM hSM' hin' hphT hmL hmN hmX
+  tiW_gen (htcb8 := htcb8) (hL8 := hL8) (hN8 := hN8) (hX8 := hX8) hI hown hin hC0 hR hal hlo hhi q hq hra hph hmF hunF hnoF hsub hSM hSM' hin' hphT hmL hmN hmX
     hunL hunN hunX (by rw [hk0]; rfl) hdisj
 
 /-- info: 'Spike.Lib.A64.Rt.Ti2.tiW2_gen' depends on axioms: [propext, Classical.choice, Quot.sound] -/

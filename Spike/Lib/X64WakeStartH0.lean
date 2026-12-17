@@ -255,7 +255,10 @@ theorem wake_start_wc_h0 {a : BitVec 64} {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
   refine ⟨⟨c0, "o", .var "z", .int, e, .int, [w], 1, 263#64, 0#64, 0#64⟩,
     ⟨⟨.inr ⟨trivial, .var "z", [w], ⟨_, he⟩, hw, rfl⟩, hbx.hold, by show (1 : Nat) < 2 ^ 64; decide,
       Spike.Lib.X64.Rt.ArenaW.arOf_ctrLab hL .linux, Spike.Lib.X64.Rt.ArenaW.arOf_heapLab hL .linux,
-      by rw [hh]; omega, rfl, by rw [hu2]; decide, by rw [hf1]; simp [Spike.Lib.X64.Alloc.mOf], hacc1, hrt0 _,
+      by rw [hh]; omega, rfl,
+      by rw [hct]; exact Spike.Lib.PlaceWX.ctrAl_of_placeWX hL,
+      Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (by decide : 8 ∣ 16) (Nat.dvd_of_mod_eq_zero (Spike.Lib.X64.Rt.ArenaW.arOf_al hL))),
+      by rw [hu2]; decide, by rw [hf1]; simp [Spike.Lib.X64.Alloc.mOf], hacc1, hrt0 _,
       mp_dataW hpw i hctrB,
       fun _ _ _ => hG _ (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
         (.inr (by rw [hct, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact ⟨hc1, by omega⟩)) _,

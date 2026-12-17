@@ -75,14 +75,15 @@ theorem main_wc_segWSA (hK : (ms []).K = some Scc.Sem.X64.abi) (hK' : (ms [fr]).
     (hmem0 : ∀ q : Call, q.OKB (ms []) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 (ms []).ctr ∨ ∃ o, o + (ms []).units q.n q.τ ≤ (ms []).cells ∧
         a.toNat = q.hdrAt (ms []) o) →
-      ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+      ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWSP W K p lbl ms
       ((At exe endPc (mR R) (mF R F m0 σC)
         (pN (_root_.Executable.labels exe).label Jp Jp' J1 J2 J2' J3 J4 .s0)).at [fr])
       (Frag.at (fun s c => ∃ m1 σ1, At exe endPc (wcR R D) (wcF R D F m1 σ1)
         (wXA (ms []) (_root_.Executable.labels exe).label
           (wcJ0 (mWC (_root_.Executable.labels exe).label σC Jr1).J σ1)) s c ∧ TP t s) []) :=
-  Spike.Lib.X64.Flow.HelloM.hello_main_post_segWST hp hend hK' (by omega) hD8 hF hR hlo hloD hhi hfr
+  Spike.Lib.X64.Flow.HelloM.hello_main_post_segWST (hlbl8 := hlbl8) hp hend hK' (by omega) hD8 hF hR hlo hloD hhi hfr
     hP.hJpT hP.hW hP.hbp hP.hra hP.hmem hP.hr0 hP.h1 hP.h2 hP.hr2 hP.h3 hP.h4 hP.hfen hP.hpubx hP.hlocx hP.hedge hP.hsl
     fun m1 σ1 hR' hF' =>
       Spike.Lib.X64.Flow.HelloWc.hello_wc_entry_segJrA hK hp hend hF' hR' (show -D ≤ -304 by omega)
@@ -107,12 +108,13 @@ theorem land_segWSTA (hK : (ms []).K = some Scc.Sem.X64.abi) (hK' : (ms [fr]).K 
     (hmem0 : ∀ q : Call, q.OKB (ms []) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 (ms []).ctr ∨ ∃ o, o + (ms []).units q.n q.τ ≤ (ms []).cells ∧
         a.toNat = q.hdrAt (ms []) o) →
-      ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+      ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWSP W K p lbl ms (Frag.at (fun s c => LandF ms₀ exe endPc R F J0 J1 m0 σC l b w s c ∧ TP t s) [fr])
       (Frag.at (fun s c => ∃ m1 σ1, At exe endPc (wcR R D) (wcF R D F m1 σ1)
         (wXA (ms []) (_root_.Executable.labels exe).label
           (wcJ0 (mWC (_root_.Executable.labels exe).label σC Jr1).J σ1)) s c ∧ TP t s) []) :=
-  (main_wc_segWSA hK hK' hp hend hD hD8 hF hR hlo hloD hhi hfr hP
+  (main_wc_segWSA (hlbl8 := hlbl8) hK hK' hp hend hD hD8 hF hR hlo hloD hhi hfr hP
     hmem0).mono_pre fun _ _ _ ⟨⟨⟨q, _, hFF, hkeep, hA⟩, ht⟩, hfs⟩ =>
       ⟨at_s0_tp (Spike.Lib.X64.HelloPh.StartWcS.xa_post (J0 := fun _ => J0) (J1 := fun _ => J1) (Jp' := Jp')
         (J1' := Jx1) (J2 := J2) (J2' := J2') (J3 := J3) (J4 := J4) hFF hkeep (hJp q) hbpJ hA) ht, hfs⟩
@@ -130,12 +132,13 @@ theorem land_segWSLA (hK : (ms []).K = some Scc.Sem.X64.abi) (hK' : (ms [fr]).K 
     (hmem0 : ∀ q : Call, q.OKB (ms []) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 (ms []).ctr ∨ ∃ o, o + (ms []).units q.n q.τ ≤ (ms []).cells ∧
         a.toNat = q.hdrAt (ms []) o) →
-      ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+      ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWSP W K p lbl ms (Frag.at (fun s c => LandF ms₀ exe endPc R F J0 J1 m0 σC l b w s c ∧ TP t s) [fr])
       (Frag.at (fun s c => ∃ m1 σ1, At exe endPc (wcR R D) (wcF R D F m1 σ1)
         (wXA (ms []) (_root_.Executable.labels exe).label
           (wcJ0 (mWC (_root_.Executable.labels exe).label σC Jr1).J σ1)) s c ∧ TP t s) []) :=
-  land_segWSTA hK hK' hp hend hD hD8 hF hR hlo hloD hhi hfr (fun q => jpL_of q) (fun _ _ h => jpL_rbp h) hP
+  land_segWSTA (hlbl8 := hlbl8) hK hK' hp hend hD hD8 hF hR hlo hloD hhi hfr (fun q => jpL_of q) (fun _ _ h => jpL_rbp h) hP
     hmem0
 
 end Gen

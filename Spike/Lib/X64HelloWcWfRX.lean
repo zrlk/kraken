@@ -144,13 +144,14 @@ theorem wcPreW_WSgHX (hsep : Spike.Lib.X64.PhRec.TcbSep L) (ha : tcbM L ≠ a)
       ∀ s c, At L.exe L.endPc (wARH R) (fun m => F m ∧ CallerCells R (-144) (-160) 8 m ∧
         WcCtxH ms L.lab R J0 J1 q m) (Spike.Lib.X64.Alloc.N L.lab ms q .rmw) s c → TP t s → Ctx s c [])
     (hctr : ms.ctr = ar.ctr) (hheap : ms.heap = ar.heap) (hoff : ∀ k τ, ms.off k τ = ar.off k τ)
-    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64) :
+    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     WcPreWH (tpG t (WSHX L a ar p Dt Cl Ctx lbl lsize frM X0)) (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc R F
       ms J0 J1 :=
   have hb1 : BandOnP L R (-144) 8 := bandOnP_mono hb (by decide) (Int.le_refl _)
   ⟨Spike.Lib.X64.Flow.XProW.imp
       (Spike.Lib.X64.HelloPh.WcWfSX.proW_WSHX (Dt := Dt) (frM := frM) (rS := rS) hp hlo hΛ hlab hsite hcl hX0
-        hsep ha hW hb1 hR (by omega) (by omega) htp hmr hun hc0J hpl.pro)
+        hsep ha hW hb1 hR (by omega) (by omega) htp hmr hun hc0J hpl.pro (hL8 := hL8))
       Spike.Lib.X64.Flow.XProW.triv fun _ _ h _ _ => h,
     Spike.Lib.X64.AllocG.BlkW.imp
       (Spike.Lib.X64.HelloPh.WcWfSX.eW_WSHX hp hlo hΛ hlab hsite hcl hX0 hsep ha hW hb1 hR hRlo hhi hc0J hpl.e)
@@ -200,7 +201,8 @@ theorem wcSp0W_WSgHX (hsep : Spike.Lib.X64.PhRec.TcbSep L) (ha : tcbM L ≠ a)
         have ha' : eaddr s 3 (mB .rcx 0) = σ.slot (-56) :=
           (eaddr_mB s 3 .rcx 0).trans (by rw [hA.regs]; exact Spike.Lib.X64.HelloPh.WcW.bAddr_boxH hJ)
         refine ⟨_, _, hc, fun w w' h => (by cases h),
-          exec_store_agrees hc ha' (by rw [e]; exact (hbox q o hj hlo' hle).2.1 _ hF) (agrees_of_decls h3' _ _),
+          exec_store_agrees hc ha' (by rw [e]; exact (hbox q o hj hlo' hle).2.1 _ hF)
+            (by rw [e]; exact Spike.Lib.Align.al_of_toNat (hbox q o hj hlo' hle).2.2.2) (agrees_of_decls h3' _ _),
           fun s' hu => ?_⟩
         simp only [TreeLeaf] at hu
         obtain ⟨_, rfl⟩ := hu; rfl)

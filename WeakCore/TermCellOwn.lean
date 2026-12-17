@@ -88,13 +88,13 @@ theorem cellOwn_thread
     (hF : CellOwnerLiveM Eg c) :
     CellOwnerLiveM (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') c' := by
   have hgf := gfoot_of X Y Z
-  have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
+  have hsz : c'.ths.size = c.ths.size := TermMain.stepA_size X.hc'
   have hi : i < c.ths.size := TermCert.arr_lt X.hth
   have hpg : ∀ l f, Eg.pfr l = some f →
       ∃ f', (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr l = some f' :=
     fun l f h => ⟨f, gfoot_pfr hgf h⟩
   obtain ⟨S0, -, hE0, hm0, -⟩ := X.inv.thr i th X.hth
-  have hwr := tstep_writeAt hE0 hm0.2.2.1 X.hr
+  have hwr := TermMain.tstep_writeAtA hE0 hm0.2.2.1 X.hr
   intro l cl hl hg
   rw [hsz]
   have hl' : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto l = some cl := hl

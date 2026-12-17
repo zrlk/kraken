@@ -406,6 +406,7 @@ theorem st0WH {q : TiG} (htcb : q.tcb = tcbWH L) (hun : ∀ m, F m → Mem.loadI
   rw [htcb] at ha'
   obtain ⟨-, -, hdc, -, σ, hA, hD, hJ⟩ := hAt
   have hex := Kraken.Promising.Lower.X64.exec_store_agrees hc ha' (hun _ hD)
+    (Spike.Lib.Align.al_of_toNat (Spike.Lib.Align.toNat_add8 (k := 144) (L.words_al _ L.pin_mem) (by decide)))
     (Spike.Lib.X64.agrees_of_decls hdc _ _)
   have hV : (s.st.1.regs.get (.low .rax .W64)).setWidth 128 = (tcbWH L).setWidth 128 := by
     rw [Spike.Lib.X64.Reg64s.get_low64, hA.regs, Reg64s.get64_rax, hJ.2.2.1, htcb]

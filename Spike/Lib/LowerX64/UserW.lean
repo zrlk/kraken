@@ -158,7 +158,8 @@ theorem proW_sfactsP {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells 
     (hlo : R.lo ≤ -8 - Z.toInt) (hhi : 0 ≤ R.hi) (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hZ : 0 ≤ Z.toInt)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨limA tp, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F ms ((_root_.Executable.labels exe).label fn)
       Z 8 L zl zf z1 z2 zs ps J := by
   have h := hin
@@ -176,7 +177,7 @@ theorem proW_sfactsP {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells 
   · exact blkW_postO hI bLea (by show _ = _ + 1 + 3; rw [h4, Spike.Lib.X64.Flow.ofNat_zero'])
       (xLea_ok (lo := -8 - Z.toInt) (hi := 0) _ _) hR (by omega) hhi hR8 hl hh
       (fun _ _ ⟨_, hJ, _⟩ => hJc _ _ hJ ▸ hC0) hph.lea (hnr' (xLea_noRet _ _)) (fun _ _ _ => rfl) hsub hfit hFO
-  · exact nodeW_fsld_postO (p := lab sc + Int64.ofNat zl) hI bLd rfl
+  · exact nodeW_fsld_postO (ha8 := hL8) (p := lab sc + Int64.ofNat zl) hI bLd rfl
       (by show _ + 1 + 3 + _ = _; rw [h4]) (fun _ _ ⟨_, hJ, _⟩ => hJc _ _ hJ ▸ hC0) hph.ld.1 hph.ld.2
       (fun _ _ ⟨σ0, hJ, he⟩ => by
         rw [he, show (xS2 Z σ0).regs.fsBase = σ0.regs.fsBase by simp [xS2, xS1, hdRegs, Reg64s.set64],
@@ -201,10 +202,11 @@ theorem proW_sfacts {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells l
     (hlo : R.lo ≤ -8 - Z.toInt) (hhi : 0 ≤ R.hi) (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hZ : 0 ≤ Z.toInt)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨limA tp, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F ms ((_root_.Executable.labels exe).label fn)
       Z 8 L zl zf z1 z2 zs [] J :=
-  proW_sfactsP hI hin (by simp) hC0 hJc htp hph hR hR8 hlo hhi hl hh hZ hmr hun hsub hfit hFO
+  proW_sfactsP (hL8 := hL8) hI hin (by simp) hC0 hJc htp hph hR hR8 hlo hhi hl hh hZ hmr hun hsub hfit hFO
 
 /-- **`fn0_seg`'s `hWp` inside `BodyW0`**: a user function's prologue
 (`proInC`) with its phase facts (`hph`), every control of its invariant
@@ -220,11 +222,12 @@ theorem proW_body0 {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells la
     (hlo : R.lo ≤ -8 - (fr.size : Int)) (hhi : 0 ≤ R.hi) (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨limA tp, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (BodyW0 Λ μ own rS Tk lbl c0) K exe endPc R F ms ((_root_.Executable.labels exe).label fn)
       (Int64.ofInt fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit) (proL fr) zl zf z1 z2 zs [] J := by
   have hF64 : (Int64.ofInt fr.size).toInt = fr.size := toInt_ofInt_small (by omega) (by omega)
-  have H := proW_sfacts (J := fun σ c => c = c0 ∧ ∃ c1, J σ c1) (ms := ms) hI hin hC0 (fun _ _ h => h.1)
+  have H := proW_sfacts (hL8 := hL8) (J := fun σ c => c = c0 ∧ ∃ c1, J σ c1) (ms := ms) hI hin hC0 (fun _ _ h => h.1)
     (fun _ _ ⟨_, _, h⟩ => htp _ _ h) hph hR hR8 (by rw [hF64]; exact hlo) hhi hl hh (by rw [hF64]; omega)
     hmr hun hsub hfit hFO
   exact XProW.mapC H fun σ c hJ => ⟨c0, ⟨rfl, c, hJ⟩, fun _ hs => ⟨hQ c (hJr σ c hJ), hs⟩⟩

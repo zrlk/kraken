@@ -394,7 +394,8 @@ theorem abortStubOf_body {c : FnCtx} {f : Scc.IR.Func} (hf : hasAddChk f = true)
 context whose local labels are user labels off the write abort's
 (`hloc`) and a name that is no user label (`hname`). -/
 theorem userFunc_part {abortFn : String} {g : Scc.IR.Growth} {areas : List (Scc.IR.Sym × Nat)} {fi : Nat}
-    {f : Scc.IR.Func} (hcs : f.checkStack = true) (hb : ∀ b ∈ f.blocks, BlockC2 b) (hname : wcL f.name = false)
+    {f : Scc.IR.Func} (hcs : f.checkStack = true) (hb : ∀ b ∈ f.blocks, BlockC2 b)
+    (hnt : ∀ b ∈ f.blocks, ∀ g ws, b.term ≠ .tail g ws) (hname : wcL f.name = false)
     (hloc : ∀ s, wcL ((fnCtx abortFn (some g) areas fi f).local s) = true ∧
       (fnCtx abortFn (some g) areas fi f).local s ∉ abLabs)
     {items : List Item} {sps : List Safepoint} (h : emitFunc abortFn (some g) areas fi f = .ok (items, sps)) :
@@ -410,7 +411,7 @@ theorem userFunc_part {abortFn : String} {g : Scc.IR.Growth} {areas : List (Scc.
     rw [hblocks, List.mem_map] at hmem
     obtain ⟨b, hb', rfl⟩ := hmem
     exact .inr (.inr (.inr ⟨b, hb', hL⟩))
-  obtain ⟨hB, hBm⟩ := body_c2 hbl hb hbody fun ⟨b, hb', i, hi, d, a, b', he⟩ =>
+  obtain ⟨hB, hBm⟩ := body_c2 hbl hb hnt hbody fun ⟨b, hb', i, hi, d, a, b', he⟩ =>
     .inr (.inr (.inl ⟨hasAddChk_of_mem hb' hi he, .inl rfl⟩))
   -- the stubs
   have hstubs : BodyD (UTg c f) (directives (stubsOf c f abortFn (some g))) ∧

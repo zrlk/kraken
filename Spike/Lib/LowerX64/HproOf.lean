@@ -183,7 +183,8 @@ theorem hpro_setup_ofPlaceOK (c : FnCode2 (LY).exe (LY).prog (LY).endPc RaOk Cd 
     (hsub : rS.Sub Λw.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
     (hpN : ProgNoS ZBad p)
     (hct : CallTo p c0 g.c0 fr) (hcE : g.c0 = ⟨d.body, [(d.arg, d.argTy, [])], none⟩)
-    (hW0 : ∀ x ty ws, TermRun.lookupE c0.env x = some (ty, ws) → ws = []) (hfo : FrOk2 g.c0 [fr]) :
+    (hW0 : ∀ x ty ws, TermRun.lookupE c0.env x = some (ty, ws) → ws = []) (hfo : FrOk2 g.c0 [fr])
+    (hL8 : (limA g.tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
         (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c [fr])
       (Spike.Lib.X64.PhRec.K LY rS) (LY).exe (LY).endPc R F ms
@@ -193,8 +194,8 @@ theorem hpro_setup_ofPlaceOK (c : FnCode2 (LY).exe (LY).prog (LY).endPc RaOk Cd 
   obtain ⟨hfr, hen, hph, hent⟩ := hc
   have hI := Spike.Lib.X64.PhRec.instOk_ofPlaceOK h (Scc.Lower.imms2Of p) (rS := rS)
   have hE : PosOff OP (LY).lab ((LY).lab c.entry) := hen ▸ posOff_labelOf_user (hen ▸ hent)
-  exact hpro_setup c hI hph hR hR8 hlo hhi hl hh hmr hun hsub hfit hFO hpN
-    (proW_abStC c hI (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) hph hfr hL hE
+  exact hpro_setup (hL8 := hL8) c hI hph hR hR8 hlo hhi hl hh hmr hun hsub hfit hFO hpN
+    (proW_abStC (hL8 := hL8) c hI (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) hph hfr hL hE
       (fun _ _ h => h.1.2.2.2.2) hR hlo hhi hun) hct hcE hW0 hfo
 
 /-- **`main`'s prologue inside `W2` from the placement check**
@@ -214,7 +215,8 @@ theorem hpro_main_ofPlaceOK (c : FnCode2 (LY).exe (LY).prog (LY).endPc RaOk Cd i
     (hpN : ProgNoS ZBad p)
     (hPl : ∀ c (regs : Reg64s), Pre c regs → ∀ s : State,
       (∀ i < 6, s.st.1.regs.get64 (argXs.getD i .rdi) = regs.get64 (argXs.getD i .rdi)) → PlacedS Λw lbl s c [])
-    (hnr : ∀ c regs, Pre c regs → ∀ a, c.term ≠ .ret a) (hfo : ∀ c regs, Pre c regs → FrOk2 c []) :
+    (hnr : ∀ c regs, Pre c regs → ∀ a, c.term ≠ .ret a) (hfo : ∀ c regs, Pre c regs → FrOk2 c [])
+    (hL8 : (limA g.tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
         (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c [])
       (Spike.Lib.X64.PhRec.K LY rS) (LY).exe (LY).endPc R F ms
@@ -223,8 +225,8 @@ theorem hpro_main_ofPlaceOK (c : FnCode2 (LY).exe (LY).prog (LY).endPc RaOk Cd i
   obtain ⟨hfr, hen, hph, hent⟩ := hc
   have hI := Spike.Lib.X64.PhRec.instOk_ofPlaceOK h (Scc.Lower.imms2Of p) (rS := rS)
   have hE : PosOff OP (LY).lab ((LY).lab c.entry) := hen ▸ posOff_labelOf_user (hen ▸ hent)
-  exact hpro_main c hI hJE hph hR hR8 hlo hhi hl hh hmr hun hsub hfit hFO hpN
-    (proW_abStC c hI (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) hph hfr hL hE
+  exact hpro_main (hL8 := hL8) c hI hJE hph hR hR8 hlo hhi hl hh hmr hun hsub hfit hFO hpN
+    (proW_abStC (hL8 := hL8) c hI (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) hph hfr hL hE
       (fun σ c h => (hJE σ c h).1.2.2.2.2) hR hlo hhi hun) hPl hnr hfo
 
 end Place

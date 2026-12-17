@@ -19,13 +19,20 @@ registers marked as trace words):
   [imm h, n, u]` (`newBufCall`), its return point marked with the `let`;
 * `let x = xchg b[i] v`, `b`'s words a register base and an immediate
   offset, `i` an immediate, one-word elements and `v` one word: one load of
-  the slot into `x%k` and one store of `v` to it (`xchgLoad`, `xchgStore`);
+  the slot into `x%k` and one store of `v` to it (`xchgLoad`, `xchgStore`),
+  when the slot's displacement is a `disp32` (`cellAddrsImm` folds the offset);
+  a slot 2 GiB or more into its object goes through a register (`cellAddrsBig`)
+  and is outside this closed form (`lowerC2` is `none`; the heap's per-object
+  limit is 4 GiB for now);
 * `let x = print{i}(a)` (the extern), `a`'s words `[b, o, m, n]` with `o`
   a register: `callBlock`'s `.print` block (`printInsts`: `ext`, `add`,
   `mul`, `select`, `call scc_rt_print`), its call's return point marked with
   the `let`;
 * `let`s of `+`, `-` and a call of a code block, `if` and `ret` (of any
-  number of words) as `lowerC` without the depth counter.
+  number of words) as `lowerC` without the depth counter;
+* `tail g(a)` of a code block (not an extern), `a`'s words at most
+  six (register arguments on both ISAs): the terminator `tail`, no instruction
+  (`Accepted3a`).
 
 Each construct's instructions are one contiguous run in the open block: no
 construct but `if` closes a block.
@@ -34,8 +41,8 @@ construct but `if` closes a block.
 * `lowerDeclMarks_lowerC2`: the lowering of a code block whose body has the
   closed form is `func2` with the trace `marks2` (as `lowerWithMarks` calls
   `lowerDeclMarks`);
-* `lowerC2_atom_inv` … `lowerC2_ret_inv`: one inversion lemma per
-  constructor.
+* `lowerC2_atom_inv` … `lowerC2_ret_inv`, `lowerC2_tail_inv`: one
+  inversion lemma per constructor.
 -/
 import Scc.Lower.InvC1
 
@@ -192,7 +199,8 @@ def lowerC2 (cx : Scc.Lower.Ctx) (env : Env) (n : Nat) (l : Label) (k : Nat) : E
                                 marks := (.ret l (k + 4), pt) :: r.marks }
               | _ => none
             else none
-    | .newBuf c τ => do
+    | .newBuf c τ =>
+        if Scc.Lower.Sum.zeroIsZero τ then do
         let (_, ks) ← atomV env c
         let kv ← match ks with | [.imm kv] => some kv | _ => none
         let (en, em) ← countsO cx.obj τ
@@ -205,6 +213,7 @@ def lowerC2 (cx : Scc.Lower.Ctx) (env : Env) (n : Nat) (l : Label) (k : Nat) : E
           pure { r with insts := newBufCall p h kv (unitsOf ew kv) :: r.insts,
                         marked := sc ++ r.marked, heaped := hp ++ r.heaped,
                         marks := (.ret l k, (env, .let_ x (.newBuf c τ) e)) :: r.marks }
+        else none
         else none
     | .xchgAt b i v => do
         let (t, bw) ← atomV env b
@@ -222,6 +231,8 @@ def lowerC2 (cx : Scc.Lower.Ctx) (env : Env) (n : Nat) (l : Label) (k : Nat) : E
         let sl ← Scc.Obj.slots u 0 0
         let s1 ← match sl with | [s1] => some s1 | _ => none
         let a := slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1
+        -- the slot's displacement is a `disp32` (`cellAddrsImm` folds the offset into it)
+        if !disp32 a.disp then none
         let d := regName x n
         let (sc, hp) ← markR u [.reg d]
         let r ← lowerC2 cx ((x, u, [.reg d]) :: env) (n + 1) l (k + 2) e
@@ -261,6 +272,14 @@ def lowerC2 (cx : Scc.Lower.Ctx) (env : Env) (n : Nat) (l : Label) (k : Nat) : E
       let (_, ws) ← atomV env a
       pure { insts := [], term := .ret ws, blocks := [], next := n, marked := [], heaped := [], marks := [],
              here := (env, .ret a) }
+  | .tail f is a ts => do
+      if (cx.externs.find? (·.1 == f)).isSome then none
+      else do
+        let (_, ws) ← atomV env a
+        if ws.length ≤ 6 then
+          pure { insts := [], term := .tail (Names.user f) ws, blocks := [], next := n, marked := [], heaped := [],
+                 marks := [], here := (env, .tail f is a ts) }
+        else none
   | _ => none
 
 /-! ## Builder steps -/
@@ -477,6 +496,15 @@ theorem lowerC2_call_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} 
         exact ⟨xe, dg, t, b, o, m, c, r', rfl, rfl, hrt, rfl, rfl, hr.symm⟩
     · simp [hd, hrt] at hr
 
+/-- A `newBuf` with a closed form allocates a type whose zero value is all-zero words. -/
+theorem lowerC2_newBuf_zero {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {k : Nat} {x : String}
+    {c : At} {τ : Ty} {e : Expr} {r : Res2} (hr : lowerC2 cx env n l k (.let_ x (.newBuf c τ) e) = some r) :
+    Scc.Lower.Sum.zeroIsZero τ = true := by
+  simp only [lowerC2] at hr
+  cases hz : Scc.Lower.Sum.zeroIsZero τ with
+  | true => rfl
+  | false => simp [hz] at hr
+
 /-- **`newBuf`'s closed form**: its count an immediate, one `call` of the
 allocator into `x%n` (`newBufCall`), its return point marked with the
 `let`; the buffer's words `[x%n, 0]` (`newBufTy`). -/
@@ -491,7 +519,8 @@ theorem lowerC2_newBuf_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label
         insts := newBufCall (regName x n) h kv (unitsOf ((Scc.Frontend.words τ).getD (en + em)) kv) :: r'.insts,
         marked := sc ++ r'.marked, heaped := hq ++ r'.heaped,
         marks := (.ret l k, (env, .let_ x (.newBuf c τ) e)) :: r'.marks } := by
-  simp only [lowerC2] at hr
+  have hz := lowerC2_newBuf_zero hr
+  simp only [lowerC2, hz, ite_true] at hr
   cases ha : atomV env c with
   | none => simp [ha] at hr
   | some v =>
@@ -528,6 +557,7 @@ theorem lowerC2_xchg_inv' {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label}
       refO bw = some (.reg rb, .imm o) ∧ atomV env i = some (tj, [.imm iv]) ∧ bufElem t = some (μ, u) ∧
       μ ≠ .dev ∧
       Scc.Obj.regOf u = some (nu, mu) ∧ atomV env v = some (tv, [w]) ∧ Scc.Obj.slots u 0 0 = some [s1] ∧
+      disp32 (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1).disp = true ∧
       markR u [.reg (regName x n)] = some (sc, hq) ∧
       lowerC2 cx ((x, u, [.reg (regName x n)]) :: env) (n + 1) l (k + 2) e = some r' ∧
       r = { r' with
@@ -574,15 +604,18 @@ theorem lowerC2_xchg_inv' {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label}
   | none => simp [hrf, hi, he, hμ, hg, hv, hs] at hr
   | some sl =>
   rcases sl with _ | ⟨s1, _ | ⟨_, _⟩⟩ <;> try simp [hrf, hi, he, hμ, hg, hv, hs] at hr
+  cases hf : disp32 (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1).disp with
+  | false => simp [hrf, hi, he, hμ, hg, hv, hs, hf] at hr
+  | true =>
   cases hm : markR u [.reg (regName x n)] with
-  | none => simp [hrf, hi, he, hμ, hg, hv, hs, hm] at hr
+  | none => simp [hrf, hi, he, hμ, hg, hv, hs, hf, hm] at hr
   | some q =>
   obtain ⟨sc, hq⟩ := q
   cases hr' : lowerC2 cx ((x, u, [.reg (regName x n)]) :: env) (n + 1) l (k + 2) e with
-  | none => simp [hrf, hi, he, hμ, hg, hv, hs, hm, hr'] at hr
+  | none => simp [hrf, hi, he, hμ, hg, hv, hs, hf, hm, hr'] at hr
   | some r' =>
-    simp [hrf, hi, he, hμ, hg, hv, hs, hm, hr'] at hr
-    refine ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    simp [hrf, hi, he, hμ, hg, hv, hs, hf, hm, hr'] at hr
+    refine ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hf, ?_,
       ?_, hr.symm⟩ <;> first | rfl | assumption
 
 /-- `lowerC2_xchg_inv'` without the mode: the shape most callers take apart. -/
@@ -597,7 +630,7 @@ theorem lowerC2_xchg_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} 
         insts := xchgLoad (regName x n) (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1) ::
           xchgStore (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1) w :: r'.insts,
         marked := sc ++ r'.marked, heaped := hq ++ r'.heaped } := by
-  obtain ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', h1, h2, h3, h4, -, h5, h6, h7, h8, h9, h10⟩ :=
+  obtain ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', h1, h2, h3, h4, -, h5, h6, h7, -, h8, h9, h10⟩ :=
     lowerC2_xchg_inv' hr
   exact ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
 
@@ -612,6 +645,24 @@ theorem lowerC2_xchg_mode {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label}
   rw [he] at he'
   cases he'
   exact hμ
+
+/-- The slot of an `xchg` that `lowerC2` lowers has a `disp32` displacement. -/
+theorem lowerC2_xchg_fit {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {k : Nat} {x : String}
+    {b i v : At} {e : Expr} {r : Res2} (hr : lowerC2 cx env n l k (.let_ x (.xchgAt b i v) e) = some r)
+    {t : Ty} {bw : List Operand} {rb : Reg} {o : UInt64} {tj : Ty} {iv : UInt64} {μ : Mode} {u : Ty}
+    {nu mu : Nat} {s1 : Bool × Nat} (hb : atomV env b = some (t, bw)) (hrf : refO bw = some (.reg rb, .imm o))
+    (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u))
+    (hg : Scc.Obj.regOf u = some (nu, mu)) (hs : Scc.Obj.slots u 0 0 = some [s1]) :
+    disp32 (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1).disp = true := by
+  obtain ⟨t', bw', rb', o', tj', iv', μ', u', nu', mu', _, _, s1', _, _, _, hb', hrf', hi', he', -, hg', -, hs', hf,
+    -⟩ := lowerC2_xchg_inv' hr
+  rw [hb] at hb'; cases hb'
+  rw [hrf] at hrf'; cases hrf'
+  rw [hi] at hi'; cases hi'
+  rw [he] at he'; cases he'
+  rw [hg] at hg'; cases hg'
+  rw [hs] at hs'; cases hs'
+  exact hf
 
 theorem lowerC2_split_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {k : Nat} {a : At}
     {x y : String} {e : Expr} {r : Res2} (hr : lowerC2 cx env n l k (.split a x y e) = some r) :
@@ -696,6 +747,27 @@ theorem lowerC2_ret_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {
     simp [ha] at hr
     exact ⟨t, ws, rfl, hr.symm⟩
 
+/-- **A tail call's closed form**: a plain callee, its operand's words
+(at most six), the terminator `tail`, no instruction. -/
+theorem lowerC2_tail_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {k : Nat} {f : String}
+    {is : List String} {a : At} {ts : List Ty} {r : Res2} (hr : lowerC2 cx env n l k (.tail f is a ts) = some r) :
+    cx.externs.find? (·.1 == f) = none ∧ ∃ t ws, atomV env a = some (t, ws) ∧ ws.length ≤ 6 ∧
+      r = { insts := [], term := .tail (Names.user f) ws, blocks := [], next := n, marked := [], heaped := [],
+            marks := [], here := (env, .tail f is a ts) } := by
+  simp only [lowerC2] at hr
+  cases hx : cx.externs.find? (·.1 == f) with
+  | some _ => simp [hx] at hr
+  | none =>
+    refine ⟨rfl, ?_⟩
+    cases ha : atomV env a with
+    | none => simp [hx, ha] at hr
+    | some v =>
+      obtain ⟨t, ws⟩ := v
+      by_cases hm : ws.length ≤ 6
+      · simp [hx, ha, hm] at hr
+        exact ⟨t, ws, rfl, hm, hr.symm⟩
+      · simp [hx, ha, hm] at hr
+
 /-! ## The lowering's steps on the new constructs -/
 
 theorem lowerOp_pure (cx : Scc.Lower.Ctx) (env : Env) (x : String) {op : Op} {v : Ty × List Operand}
@@ -757,20 +829,34 @@ theorem header_eq {o : Scc.ObjLayout} {k : Scc.Obj.HeaderKind} {n m h : Nat} (hh
     (s : BState) : header o k n m s = .ok (h, s) := by
   unfold header; rw [hh]; rfl
 
+/-- A new buffer whose words `markR` accepts as two is not a mixed locative (`Scc.Obj.locMixed`):
+a mixed one has three words. -/
+theorem newBuf_notMixed {τ : Ty} {a b : Operand} {q : List Reg × List Reg}
+    (hm : markR (newBufTy τ) [a, b] = some q) : Scc.Obj.locMixed .own (.array (.lit 0) τ) = false := by
+  cases h : Scc.Obj.locMixed .own (.array (.lit 0) τ) with
+  | false => rfl
+  | true => simp [markR, Scc.Obj.traceMask, newBufTy, Scc.Obj.slots, h] at hm
+
+/-- A reference value with `refO`'s one or two words is not a mixed locative's three. -/
+theorem ref3?_of_refO {bw : List Operand} {q : Operand × Operand} (h : refO bw = some q) : ref3? bw = none := by
+  rcases bw with _ | ⟨p, _ | ⟨o, _ | ⟨_, _⟩⟩⟩ <;> simp [refO] at h <;> rfl
+
 /-- **`newBuf`'s lowering** (an immediate count): one `call` of the
 allocator into the fresh `x%n`, its return point marked with the source
 point being lowered. -/
 theorem lowerOp_newBuf (cx : Scc.Lower.Ctx) (env : Env) (x : String) {c : At} {τ : Ty} {tk : Ty} {kv : UInt64}
     {en em h : Nat} (ha : atomV env c = some (tk, [.imm kv])) (hc : countsO cx.obj τ = some (en, em))
     (hh : Scc.Obj.header0 cx.obj .array en em = some h)
-    (hw : en + em ≤ 2 * (Scc.Frontend.words τ).getD (en + em)) {s : BState} {l : Label} {is : Array Inst}
+    (hw : en + em ≤ 2 * (Scc.Frontend.words τ).getD (en + em)) (hz : Scc.Lower.Sum.zeroIsZero τ = true)
+    (hmx : Scc.Obj.locMixed .own (.array (.lit 0) τ) = false)
+    {s : BState} {l : Label} {is : Array Inst}
     {p : Point} (hcur : s.cur = some (l, is)) (hhere : s.here = some p) :
     lowerOp cx env x (.newBuf c τ) s = .ok ((newBufTy τ, [.reg (regName x s.next), imm 0]), { s with
       next := s.next + 1,
       cur := some (l, is.push (newBufCall (regName x s.next) h kv
         (unitsOf ((Scc.Frontend.words τ).getD (en + em)) kv))),
       marks := markOp s.marks (.ret l is.size, p) }) := by
-  simp only [lowerOp]
+  simp only [lowerOp, hz, ite_true, hmx, Bool.false_eq_true, ite_false]
   rw [bind_ok (evalOne_eq ha _ _), bind_ok (countsOf_eq hc _), bind_ok (header_eq hh _), bind_ok (fresh_eq _ _)]
   simp only [hw, ite_true]
   generalize (Scc.Frontend.words τ).getD (en + em) = ew
@@ -802,7 +888,9 @@ theorem lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) {b i v : At} 
     {s1 : Bool × Nat} (hb : atomV env b = some (t, bw)) (hrf : refO bw = some (.reg rb, .imm o))
     (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u)) (hμ : μ ≠ .dev)
     (hg : Scc.Obj.regOf u = some (nu, mu)) (hv : atomV env v = some (tv, [w]))
-    (hs : Scc.Obj.slots u 0 0 = some [s1]) {s : BState} {l : Label} {is : Array Inst}
+    (hs : Scc.Obj.slots u 0 0 = some [s1])
+    (hf : disp32 (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1).disp = true)
+    {s : BState} {l : Label} {is : Array Inst}
     (hcur : s.cur = some (l, is)) :
     lowerOp cx env x (.xchgAt b i v) s = .ok ((u, [.reg (regName x s.next)]), { s with
       next := s.next + 1,
@@ -810,7 +898,9 @@ theorem lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) {b i v : At} 
         (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1))).push
         (xchgStore (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1) w)) }) := by
   simp only [lowerOp]
-  rw [bind_ok (evalAt_eq hb _), bind_ok (refOf_eq hrf _ _), bind_ok (evalOne_eq hi _ _),
+  rw [bind_ok (evalAt_eq hb _)]
+  simp only [ref3?_of_refO hrf]
+  rw [bind_ok (refOf_eq hrf _ _), bind_ok (evalOne_eq hi _ _),
     bind_ok (needSome_eq he _ _)]
   rw [ite_cond_eq_false _ _ (by simpa using hμ)]
   have hsl : slotLoc (.reg rb) (.imm o) (.imm iv) u s =
@@ -823,6 +913,9 @@ theorem lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) {b i v : At} 
       .ok ([slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1], s) := by
     unfold cellAddrs
     rw [bind_ok (needSome_eq hs _ _)]
+    show cellAddrsImm rb (Scc.Obj.traceBias cx.obj) (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) [s1] s = _
+    unfold cellAddrsImm
+    rw [if_pos (by simpa [immAddrs, slotAddr] using hf)]
     rfl
   rw [bind_ok hca]
   cases s
@@ -864,9 +957,9 @@ theorem lowerOp_print (cx : Scc.Lower.Ctx) (env : Env) (x g : String) (is' : Lis
       next := s.next + 4,
       cur := some (l, is ++ (printInsts s.next b (.reg o) m c).toArray),
       marks := markOp s.marks (.ret l (is.size + 4), p) }) := by
-  simp only [lowerOp]
+  simp only [lowerOp, hd]
   have hw : words dg.retTy s = .ok (0, s) := by rw [hrt]; rfl
-  rw [bind_ok (needSome_eq hd _ _), bind_ok (evalAt_eq ha _), bind_ok hw,
+  rw [bind_ok (evalAt_eq ha _), bind_ok hw,
     bind_ok (callBlock_print hx b m c o hcur hhere), hrt]
   rfl
 
@@ -932,10 +1025,11 @@ theorem lowerExpr_lowerC2 (cx : Scc.Lower.Ctx) (hf : cx.frames = none) :
         refine (ih _ _ l _ r' rfl (by simpa [printInsts, Nat.add_assoc] using hr')).trans ?_
         simp
     | newBuf c τ =>
+      have hz := lowerC2_newBuf_zero hr
       obtain ⟨tk, kv, en, em, h, sc, hq, r', ha, hcn, hh, hw, hm, hr', rfl⟩ := lowerC2_newBuf_inv hr
       rw [lowerExpr]
       simp only [setHere]
-      rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_newBuf cx env x ha hcn hh hw (by simpa using hc) rfl)]
+      rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_newBuf cx env x ha hcn hh hw hz (newBuf_notMixed hm) (by simpa using hc) rfl)]
       rw [bind_ok (markWords_eq hm _)]
       refine (ih _ _ l _ r' rfl (by simpa using hr')).trans ?_
       simp [List.foldl_append]
@@ -944,7 +1038,8 @@ theorem lowerExpr_lowerC2 (cx : Scc.Lower.Ctx) (hf : cx.frames = none) :
         rfl⟩ := lowerC2_xchg_inv hr
       rw [lowerExpr]
       simp only [setHere]
-      rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_xchg cx env x hb hrf hi he (lowerC2_xchg_mode hr hb he) hg hv hs (by simpa using hc))]
+      rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_xchg cx env x hb hrf hi he (lowerC2_xchg_mode hr hb he) hg hv hs
+        (lowerC2_xchg_fit hr hb hrf hi he hg hs) (by simpa using hc))]
       rw [bind_ok (markWords_eq hm _)]
       refine (ih _ _ l _ r' rfl (by simpa using hr')).trans ?_
       simp [List.foldl_append]
@@ -996,6 +1091,16 @@ theorem lowerExpr_lowerC2 (cx : Scc.Lower.Ctx) (hf : cx.frames = none) :
     rw [lowerExpr]
     simp only [setHere]
     rw [bind_ok (modify_eq _ _), bind_ok (evalAt_eq ha _), terminate_eq _ (by simpa using hc)]
+    simp
+  | tail f is' a ts =>
+    intro env s l is r hc hr
+    obtain ⟨hx, t, ws, ha, hm, rfl⟩ := lowerC2_tail_inv hr
+    rw [lowerExpr]
+    simp only [setHere]
+    have hgt : ¬ ws.length > maxArgs := by simp only [maxArgs]; omega
+    rw [bind_ok (modify_eq _ _), bind_ok (evalAt_eq ha _)]
+    simp only [hx, Option.isSome_none, Bool.false_eq_true, ite_false, hgt]
+    rw [terminate_eq _ (by simpa using hc)]
     simp
   | _ => intro env s l is r _ hr; simp [lowerC2] at hr
 

@@ -185,11 +185,11 @@ theorem ldW_rpGH (a : BitVec 64) {n : ND} {i : Int64} {k : Nat} (hk : k + 1 < 20
   case neg =>
     rintro s c ⟨-, -, -, -, σ, -, -, hJ, rfl⟩
     exact absurd (hbox σ c hJ) hA
-  obtain ⟨hmw, hun, -⟩ := hA
+  obtain ⟨hmw, hun, -, hA8⟩ := hA
   refine nodeW_wcGH (TkW := fun _ => False) (rS := rS) hlab hsite
     (Spike.Lib.A64.Rt.nodeW_ldr_pre (instOkH hp hlo a (fun _ => False) hsite (rS := rS)) (Λ := Λ) (rS := rS)
       (lbl := fun _ => none) (by rw [hp]; exact hb) rfl he c0N_cfacts hs.1 (fun _ _ h => h) hs.2 ?_
-      (mapped_rd hmw) hun) (by rw [he]; exact freeSp0H hlab (by omega)) ?_ ?_
+      (mapped_rd hmw) hun (ha8 := hA8)) (by rw [he]; exact freeSp0H hlab (by omega)) ?_ ?_
   · rintro σ c ⟨-, c', -, rfl⟩
     rfl
   · rw [he, show L.lab ".L19_wc_rodata.sp0" + Int64.ofNat (4 * k) + Int64.ofNat 4 =
@@ -198,7 +198,7 @@ theorem ldW_rpGH (a : BitVec 64) {n : ND} {i : Int64} {k : Nat} (hk : k + 1 < 20
   · rintro s c ⟨h1, h2, h3', h4', σ, hAb, hF, hJ, hsA⟩
     have hc := cell1H hp hb h1 h2 (by rw [h4', he])
     have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs .X10 i = A := by rw [hAb.regs, hsA]
-    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_ldr hc ha' (hun _ hF), fun s' hu => ?_⟩
+    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_ldr hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat hA8), fun s' hu => ?_⟩
     · cases h
     · rw [h3', EvTree.access_empty] at hu
       obtain ⟨_, hu⟩ := hu
@@ -220,11 +220,11 @@ theorem stW_rpGH (a : BitVec 64) {n : ND} {i : Int64} {k : Nat} (hk : k + 1 < 20
   case neg =>
     rintro s c ⟨-, -, -, -, σ, -, -, hJ, rfl⟩
     exact absurd (hbox σ c hJ) hA
-  obtain ⟨hmw, hun, hno⟩ := hA
+  obtain ⟨hmw, hun, hno, hA8⟩ := hA
   refine nodeW_wcGH (TkW := fun _ => False) (rS := rS) hlab hsite
     (Spike.Lib.A64.Rt.nodeW_st_pre (instOkH hp hlo a (fun _ => False) hsite (rS := rS)) (Λ := Λ) (rS := rS)
       (lbl := fun _ => none) (ownOf := ownH L a) (fun _ => rfl) (by rw [hp]; exact hb) rfl he c0N_cfacts hs.1
-      (fun _ _ h => h) hs.2 ?_ hmw hun hno) (by rw [he]; exact freeSp0H hlab (by omega)) ?_ ?_
+      (fun _ _ h => h) hs.2 ?_ hmw hun hno (ha8 := hA8)) (by rw [he]; exact freeSp0H hlab (by omega)) ?_ ?_
   · rintro σ c ⟨-, c', -, rfl⟩
     rfl
   · rw [he, show L.lab ".L19_wc_rodata.sp0" + Int64.ofNat (4 * k) + Int64.ofNat 4 =
@@ -233,7 +233,7 @@ theorem stW_rpGH (a : BitVec 64) {n : ND} {i : Int64} {k : Nat} (hk : k + 1 < 20
   · rintro s c ⟨h1, h2, h3', h4', σ, hAb, hF, hJ, hsA⟩
     have hc := cell1H hp hb h1 h2 (by rw [h4', he])
     have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs .X10 i = A := by rw [hAb.regs, hsA]
-    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_str hc ha' (hun _ hF), fun s' hu => ?_⟩
+    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_str hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat hA8), fun s' hu => ?_⟩
     · cases h
     · rw [h3', EvTree.access_empty] at hu
       obtain ⟨_, hu⟩ := hu

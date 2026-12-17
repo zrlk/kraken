@@ -143,9 +143,9 @@ theorem callMsOK_arOfL (h : placeOKAt cfg Λ o = true) (hc : CtrZ o) (E : Entry)
   have hlo0 : ∀ o', Spike.Lib.AllocLo.LoOf (arOf Λ).heap (arOf Λ).cells (fun _ => none) ls o' :=
     fun _ _ _ h0 => by cases h0
   cases ab
-  · exact ⟨H.ctr, H.heap, H.room, H.cells, H.units, H.off, hrtc, H.mp, H.grow,
+  · exact ⟨H.ctr, H.heap, H.room, H.cells, H.ctr8, H.heap8, H.units, H.off, hrtc, H.mp, H.grow,
       fun o' hlo ho => ⟨hhdr o' hlo ho, (H.hdr o' (hlo0 o') ho).2⟩⟩
-  · exact ⟨H.ctr, H.heap, H.room, H.cells, H.units, H.off, hrtc, H.mp, H.grow,
+  · exact ⟨H.ctr, H.heap, H.room, H.cells, H.ctr8, H.heap8, H.units, H.off, hrtc, H.mp, H.grow,
       fun o' hlo ho => ⟨hhdr o' hlo ho, (H.hdr o' (hlo0 o') ho).2⟩⟩
 
 /-- **`allocW2At_ofV`'s `hsz` at the rows' memory side over `arOf Λ`**, at

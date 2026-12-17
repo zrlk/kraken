@@ -403,6 +403,13 @@ theorem tall_map {σ τ : Type} {P : τ → Prop} (f : σ → τ) :
   | .devRead .., h => fun v => tall_map f (h v)
   | .devWrite .., h => fun u => tall_map f (h u)
 
+theorem tall_accessH {σ : Type} {P : σ → Prop} {ds : Decls} {lk : Bool} {a : BitVec 64} {n : Nat}
+    {k : Loc → EvTree σ} (h : ∀ l, TAll P (k l)) : TAll P (accessH ds lk a n k) := by
+  unfold accessH EvTree.accessChecked
+  split
+  · exact tall_access h
+  · simp only [TAll]
+
 theorem tall_loadPieces {σ : Type} {P : σ → Prop} {ds : Decls} {dmem : DataMem} :
     ∀ (n : Nat) (addr : BitVec 64) {k : List UInt8 → EvTree σ}, (∀ bs, TAll P (k bs)) →
       TAll P (loadPieces ds dmem addr n k)
@@ -433,8 +440,8 @@ theorem tall_toEv (ds : Decls) {P : MachineData × Int64 → Prop} (e : Effects)
   | done a => exact id
   | unimplemented _ => intro _; trivial
   | gp_unaligned _ _ => intro _; trivial
-  | nonmem_load dmem addr w ret ih => intro h; exact tall_access fun _ v => ih _ _ (h _ _)
-  | @nonmem_store dmem addr w v ret ih => intro h; exact tall_access fun _ _ => ih _ (h _)
+  | nonmem_load dmem addr w ret ih => intro h; exact tall_accessH fun _ v => ih _ _ (h _ _)
+  | @nonmem_store dmem addr w v ret ih => intro h; exact tall_accessH fun _ _ => ih _ (h _)
   | @undefined α inst ret ih =>
     intro h
     cases inst with
@@ -445,9 +452,9 @@ theorem tall_toEv (ds : Decls) {P : MachineData × Int64 → Prop} (e : Effects)
   | require_read_access _ _ ok ih => intro h; exact ih () h
   | require_write_access _ _ ok ih => intro h; exact ih () h
   | require_exec_access _ ok ih => intro h; exact ih () h
-  | sync_load k x dmem addr w ret ih => intro h; exact tall_access fun _ v => ih _ _ (h _ _)
-  | @sync_store k x dmem addr w v ret ih => intro h; exact tall_access fun _ b => ih _ _ (h _ _)
-  | rmw k dmem addr w op ret ih => intro h; exact tall_access fun _ v => ih _ _ (h _ _)
+  | sync_load k x dmem addr w ret ih => intro h; exact tall_accessH fun _ v => ih _ _ (h _ _)
+  | @sync_store k x dmem addr w v ret ih => intro h; exact tall_accessH fun _ b => ih _ _ (h _ _)
+  | rmw k dmem addr w op ret ih => intro h; exact tall_accessH fun _ v => ih _ _ (h _ _)
   | fence k ok ih => intro h; exact fun _ => ih () h
   | require_read_access_avx _ _ _ ok ih => intro h; exact ih () h
   | require_write_access_avx _ _ _ ok ih => intro h; exact ih () h

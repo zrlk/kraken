@@ -118,20 +118,22 @@ theorem stOkG_H (hstat : Λ0.static = fun _ => none)
     {F : MachineData → Prop} {exe : _root_.Executable} {endPc : Int64} {a v : BitVec 64}
     (hby : ∀ j < 8, (Ly).Λ.data.contains (a.toNat + j) ∨ (Ly).Λ.pinned.contains (a.toNat + j))
     (hG : gWH hp i (Spike.Lib.WakeHG.cTW hp i) ⟨a, 8⟩ (v.setWidth 128))
-    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hal : a.toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Flow.Ret0.StOk ms2 F exe endPc a v :=
   ⟨rt_H hp i E ls hstat hf (hby 0 (by decide)),
     ⟨Spike.Lib.A64Consumer.mapped_K0_of_mem hby, fun _ j hj =>
-      (hby j (by simpa [Scc.Sem.Kernel.locBytes] using hj)).elim .inl (.inr ∘ .inr)⟩, hG, hun⟩
+      (hby j (by simpa [Scc.Sem.Kernel.locBytes] using hj)).elim .inl (.inr ∘ .inr)⟩, hG, hun, hal⟩
 
 /-- **`stOkG_H` off both limit words** (any value). -/
 theorem stOk_H (hstat : Λ0.static = fun _ => none)
     (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b n l' b' n')
     {F : MachineData → Prop} {exe : _root_.Executable} {endPc : Int64} {a v : BitVec 64}
     (hby : ∀ j < 8, (Ly).Λ.data.contains (a.toNat + j) ∨ (Ly).Λ.pinned.contains (a.toNat + j))
-    (h1 : a ≠ (Ly).pinA + 16#64) (h2 : a ≠ lim2AH (Ly)) (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+    (h1 : a ≠ (Ly).pinA + 16#64) (h2 : a ≠ lim2AH (Ly)) (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hal : a.toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Flow.Ret0.StOk ms2 F exe endPc a v :=
-  stOkG_H hp i E ls hstat hf hby (Spike.Lib.WakeG.wakeG_of (Spike.Lib.HelloGOf2H.gOf2H_ne h1 h2 _)) hun
+  stOkG_H hp i E ls hstat hf (hal := hal) hby (Spike.Lib.WakeG.wakeG_of (Spike.Lib.HelloGOf2H.gOf2H_ne h1 h2 _)) hun
 
 /-- hello's second limit word is a spawn word (index `5`). -/
 theorem lim2H_mem : lim2AH (Ly) ∈ Scc.Cert.Spawn.A64.spawnWords (Ly).pinA :=
@@ -209,7 +211,7 @@ theorem resA_H2 (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA (Ly).lab) 8 = non
       (Spike.Lib.A64.Flow.HelloWc.rARH R) F ⟨g.1, 0#64, g.2⟩ := by
   have hA := Spike.Lib.A64.WakePh.H1Rt.a13_facts hp i hA13
   exact Spike.Lib.A64.HelloPh.ResA.resA_H hlab (fun _ => rfl)
-    (stOk_H hp i E ls hstat hf hA.1 (hA.2.2.1 _ (Spike.Lib.A64.WakePh.H1Rt.pin16_mem hp i))
+    (stOk_H hp i E ls hstat hf (hal := Spike.Lib.A64.WakePh.CalWf.hN8_W hp i hA13) hA.1 (hA.2.2.1 _ (Spike.Lib.A64.WakePh.H1Rt.pin16_mem hp i))
       (hA.2.2.2.1 _ (lim2H_mem hp i)) hunN)
 
 omit hlab in
@@ -219,7 +221,7 @@ theorem hdrA_H (hunH : ∀ m, F m → Mem.loadInt m.dmem ((Ly).pinA + 136#64) 8 
       ((tcb2QH g c0).h ||| 1#64 <<< 36) := by
   intro c0 g
   rw [tcb2QH_hdrA, (Ly).lab_pin]
-  exact stOk_H hp i E ls hstat hf
+  exact stOk_H hp i E ls hstat hf (hal := by first | exact (Ly).words_al _ ‹_› | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega))
     ((Spike.Lib.A64.WakePh.H1Rt.a13_facts hp i hA13).2.1 _ (List.mem_map.2 ⟨3, List.mem_range.2 (by decide), rfl⟩))
     (Spike.Lib.A64.PhRec.pin_ne (by decide)) (Spike.Lib.HelloGOf2H.pin_ne2H (by decide)) hunH
 
@@ -234,7 +236,7 @@ theorem tid_H (hunT : ∀ m', F m' → Mem.loadInt m'.dmem (tH (Ly).lab + 56#64)
     rw [(Ly).lab_pin, BitVec.add_assoc]; rfl
   rw [e] at hunT ⊢
   have h : Spike.Lib.A64.Flow.Ret0.StOk ms2 F (Ly).exe (Ly).endPc ((Ly).pinA + BitVec.ofNat 64 200) 1#64 :=
-    stOk_H hp i E ls hstat hf
+    stOk_H hp i E ls hstat hf (hal := by first | exact (Ly).words_al _ ‹_› | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega))
       ((Spike.Lib.A64.WakePh.H1Rt.a13_facts hp i hA13).2.1 _ (List.mem_map.2 ⟨11, List.mem_range.2 (by decide), rfl⟩))
       (Spike.Lib.A64.PhRec.pin_ne (by decide)) (Spike.Lib.HelloGOf2H.pin_ne2H (by decide)) hunT
   exact ⟨h.rt, h.mp, h.G, h.unmapped⟩
@@ -249,7 +251,7 @@ theorem tcbA_H (hb : BandSp3H (Ly) R) (hunP : ∀ m, F m → Mem.loadInt m.dmem 
   refine fun c0 g => ⟨?_, fun s c hAt => ?_⟩
   · show Spike.Lib.A64.Flow.Ret0.StOk ms2 F _ _ (Spike.Lib.A64.Flow.Ret0.pnA (Ly).lab) _
     rw [(Ly).lab_pn]
-    exact stOk_H hp i E ls hstat hf ((Ly).words_mapped _ (Ly).pn_mem).2.2
+    exact stOk_H hp i E ls hstat hf (hal := (Ly).words_al _ (Ly).pn_mem) ((Ly).words_mapped _ (Ly).pn_mem).2.2
       (Spike.Lib.A64.WakePh.CalWf.ne_of_sep
         (hd.1 _ (List.mem_append_right _ (List.mem_map.2 ⟨1, List.mem_range.2 (by decide), rfl⟩))))
       (hA.2.2.2.2 _ (lim2H_mem hp i) _ (Ly).pn_mem).symm hunP
@@ -282,22 +284,22 @@ theorem hfld_H (hunF : ∀ e ∈ Spike.Lib.A64.Flow.Ret0.ThreadInit.fields (tH (
   have hun := hunF e he
   simp only [Spike.Lib.A64.Flow.Ret0.ThreadInit.fields, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only at hun ⊢ <;> rw [hq] at hun ⊢
-  · exact stOk_H hp i E ls hstat hf (hA _ (List.mem_map.2 ⟨4, List.mem_range.2 (by decide), rfl⟩))
+  · exact stOk_H hp i E ls hstat hf (hal := by first | exact (Ly).words_al _ ‹_› | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega)) (hA _ (List.mem_map.2 ⟨4, List.mem_range.2 (by decide), rfl⟩))
       (Spike.Lib.A64.PhRec.pin_ne (by decide)) (Spike.Lib.HelloGOf2H.pin_ne2H (by decide)) hun
-  · refine stOkG_H hp i E ls hstat hf (hA _ (List.mem_map.2 ⟨5, List.mem_range.2 (by decide), rfl⟩)) ?_ hun
+  · refine stOkG_H hp i E ls hstat hf (hal := by first | exact (Ly).words_al _ ‹_› | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega)) (hA _ (List.mem_map.2 ⟨5, List.mem_range.2 (by decide), rfl⟩)) ?_ hun
     refine Spike.Lib.WakeG.wakeG_of ?_
     have e : (Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 16384#64 + 4096#64).setWidth 128 =
         Spike.Lib.WakeGOf2.lim2V (Ly) := by
       rw [(Ly).lab_stacks]
     rw [e]
     exact Spike.Lib.HelloGOf2H.gOf2H_lim2V
-  · exact stOk_H hp i E ls hstat hf (hA _ (List.mem_map.2 ⟨6, List.mem_range.2 (by decide), rfl⟩))
+  · exact stOk_H hp i E ls hstat hf (hal := by first | exact (Ly).words_al _ ‹_› | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega)) (hA _ (List.mem_map.2 ⟨6, List.mem_range.2 (by decide), rfl⟩))
       (Spike.Lib.A64.PhRec.pin_ne (by decide)) (Spike.Lib.HelloGOf2H.pin_ne2H (by decide)) hun
-  · exact stOk_H hp i E ls hstat hf (hA _ (List.mem_map.2 ⟨7, List.mem_range.2 (by decide), rfl⟩))
+  · exact stOk_H hp i E ls hstat hf (hal := by first | exact (Ly).words_al _ ‹_› | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega)) (hA _ (List.mem_map.2 ⟨7, List.mem_range.2 (by decide), rfl⟩))
       (Spike.Lib.A64.PhRec.pin_ne (by decide)) (Spike.Lib.HelloGOf2H.pin_ne2H (by decide)) hun
-  · exact stOk_H hp i E ls hstat hf (hA _ (List.mem_map.2 ⟨8, List.mem_range.2 (by decide), rfl⟩))
+  · exact stOk_H hp i E ls hstat hf (hal := by first | exact (Ly).words_al _ ‹_› | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega)) (hA _ (List.mem_map.2 ⟨8, List.mem_range.2 (by decide), rfl⟩))
       (Spike.Lib.A64.PhRec.pin_ne (by decide)) (Spike.Lib.HelloGOf2H.pin_ne2H (by decide)) hun
-  · exact stOk_H hp i E ls hstat hf (hA _ (List.mem_map.2 ⟨9, List.mem_range.2 (by decide), rfl⟩))
+  · exact stOk_H hp i E ls hstat hf (hal := by first | exact (Ly).words_al _ ‹_› | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega)) (hA _ (List.mem_map.2 ⟨9, List.mem_range.2 (by decide), rfl⟩))
       (Spike.Lib.A64.PhRec.pin_ne (by decide)) (Spike.Lib.HelloGOf2H.pin_ne2H (by decide)) hun
 
 omit hlab in
@@ -306,7 +308,7 @@ omit hlab in
 theorem ctr_stH (hFr : ∀ m, F m → Spike.Lib.A64.Rt.rtF (Ly) m) {a v : BitVec 64}
     (ha : a ∈ [(Ly).pnA, (Ly).lockA, (Ly).freeNA, (Ly).nextA]) (har : a ∈ (Ly).rtWords) {exe : _root_.Executable}
     {endPc : Int64} : Spike.Lib.A64.Flow.Ret0.StOk ms2 F exe endPc a v :=
-  stOk_H hp i E ls hstat hf ((Ly).words_mapped _ har).2.2 (Spike.Lib.PlaceW.ctr_neW hp i ha)
+  stOk_H hp i E ls hstat hf (hal := by first | exact (Ly).words_al _ ‹_› | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega)) ((Ly).words_mapped _ har).2.2 (Spike.Lib.PlaceW.ctr_neW hp i ha)
     ((Spike.Lib.A64.WakePh.H1Rt.a13_facts hp i hA13).2.2.2.2 _ (lim2H_mem hp i) _ har).symm
     (fun m hm => hFr m hm _ har)
 
@@ -315,7 +317,7 @@ omit hlab hA13 in
 theorem ctr_ldH (hFr : ∀ m, F m → Spike.Lib.A64.Rt.rtF (Ly) m) {a : BitVec 64} (har : a ∈ (Ly).rtWords)
     {exe : _root_.Executable} {endPc : Int64} : Spike.Lib.A64.Flow.Ret0.LdOk ms2 F exe endPc a :=
   ⟨rt_H hp i E ls hstat hf (by simpa using ((Ly).words_mapped _ har).2.2 0 (by decide)),
-    ⟨((Ly).words_mapped _ har).2.1, fun h => nomatch h⟩, fun m hm => hFr m hm _ har⟩
+    ⟨((Ly).words_mapped _ har).2.1, fun h => nomatch h⟩, fun m hm => hFr m hm _ har, (Ly).words_al _ har⟩
 
 end Fields
 

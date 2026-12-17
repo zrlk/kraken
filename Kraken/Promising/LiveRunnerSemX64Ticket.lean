@@ -60,7 +60,7 @@ theorem ticket3_x64_live_sem_runner [Executable.ValidLayout (layout tk3ImageV)] 
   · exact exists_mapC _ _ _ _
   · rw [mapC_init]
     exact X64SemTicket.ticket3_x64_live_sem fuel N _ initMem
-      ⟨hs.hxo, hs.hxc, hs.hoc, hs.hN32,
+      ⟨hs.hxo, hs.hxc, hs.hoc, hs.hal, hs.hN32,
         fun s h => by
           obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
           exact startStateTk_noDecls (hs.hst s' h'),
@@ -89,7 +89,7 @@ theorem ticket3_x64_live_sem_runnerN (fuel N : Nat) (hN32 : N + 1 < 2 ^ 32) :
     LiveFromSem Arch.tso fuel (Config.init (List.replicate N tk3WorkerD0) tk3InitMemV)
       (fun cfg => WeakFairSem Arch.tso fuel cfg ∧ MemFair Arch.tso cfg)
       (@TicketX64.TkWaitingX tk3LayoutV) (@TicketX64.TkDoneX tk3LayoutV) := by
-  refine ticket3_x64_live_sem_runner_concrete fuel N _ _ ⟨?_, ?_, ?_, ?_, ?_, ?_, hN32,
+  refine ticket3_x64_live_sem_runner_concrete fuel N _ _ ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, hN32,
     fun s hs => (List.eq_of_mem_replicate hs) ▸ tk3WorkerD0_start, List.length_replicate, ?_, ?_, ?_⟩
   · show tk3DeclsD.resolve _ 4 = _; rw [symTk_next]; rfl
   · show tk3DeclsD.resolve _ 4 = _; rw [symTk_owner]; rfl
@@ -97,6 +97,7 @@ theorem ticket3_x64_live_sem_runnerN (fuel N : Nat) (hN32 : N + 1 < 2 ^ 32) :
   · rw [symTk_next, symTk_owner]; decide
   · rw [symTk_next, symTk_counter]; decide
   · rw [symTk_owner, symTk_counter]; decide
+  · rw [symTk_next, symTk_owner, symTk_counter]; decide
   · rw [symTk_next]; simp only [Config.init_mem]; decide
   · rw [symTk_owner]; simp only [Config.init_mem]; decide
   · rw [symTk_counter]; simp only [Config.init_mem]; decide

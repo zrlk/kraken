@@ -58,6 +58,11 @@ theorem treiber2Worker_phase1F [Executable.ValidLayout (layout treiber2Worker)] 
     Phase1TreeF (layout treiber2Worker) :=
   phase1TreeF_of_dirs (by dirs_phase1F treiber2Worker)
 
-theorem treiber2Worker_noFault : DirsNoFault (layout treiber2Worker) := by dirs_no_fault' treiber2Worker
+/-- **`treiber2Worker` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem treiber2Worker_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout treiber2Worker) G := by
+  dirs_no_fault_in treiber2Worker hS
 
 end Kraken.Promising.SLR.EnvG.Treiber2

@@ -103,7 +103,8 @@ theorem hello1_setup_chainWS {W : FragS isaLSE2} {rS : Scc.Sem.Range} {meW : Ter
       (swFSL setupL rS (stacksA (_root_.Executable.labels exe).label + k0 + 16384#64)
         (limA (UInt64.ofBitVec (pinA (_root_.Executable.labels exe).label + n0 + 8#64))) v)
       (setupFrame (.let_ "a" (.pair (.var "r") (.var "me")) (.tail "main" [] (.var "a"))) (setupC meW).env)
-      m0 σC (Jp v m0 σC) (J1 v m0 σC) (J2 v m0 σC) (J3 v m0 σC) (J4 v m0 σC) (Jr v m0 σC) (Jw v m0 σC)) :
+      m0 σC (Jp v m0 σC) (J1 v m0 σC) (J2 v m0 σC) (J3 v m0 σC) (J4 v m0 σC) (Jr v m0 σC) (Jw v m0 σC))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W (TakeK ((_root_.Executable.labels exe).label StackTake.siteL) rS) p lbl ms
       ((At exe endPc R F (entryN (_root_.Executable.labels exe).label (setupC meW))).at [])
       (fun s c fs => ∃ v : BitVec 64,
@@ -123,7 +124,7 @@ theorem hello1_setup_chainWS {W : FragS isaLSE2} {rS : Scc.Sem.Range} {meW : Ter
             .abort) s c)
           [setupFrame (.let_ "a" (.pair (.var "r") (.var "me")) (.tail "main" [] (.var "a"))) (setupC meW).env]
           s c fs) :=
-  hello1_setup_segWS hp hend (by decide) hK hfit hout hfitS rfl hd rfl
+  hello1_setup_segWS (hlbl8 := hlbl8) hp hend (by decide) hK hfit hout hfitS rfl hd rfl
     (startE_segWS hp hend hello1_rtCodeIn0 hK hF hR hal hlo hhi n0 k0 _ hn hhdr htcb hk hfld htk h16 hok hsub hfit
       hout hun hRS hfitS houtS hFt hW) hWe hPre hret hPost
 

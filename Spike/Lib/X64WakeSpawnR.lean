@@ -405,7 +405,7 @@ theorem spawn_R {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Term
       (Ctl.of s1) := hW th hS.threads
   -- main
   obtain ⟨c0', rbp0', ra', tp', hpc⟩ := hM.hpcode
-  obtain ⟨th', hth', inv, hcl, hiW, hinv⟩ := X64WakeMainClosedWS.main_closed_ws hl rfl hR.clone hM.hat hM.hRb
+  obtain ⟨th', hth', inv, hcl, hiW, hinv⟩ := X64WakeMainClosedWS.main_closed_ws (hlbl8 := fun l a h => (hm.lbl_range l a h).1) hl rfl hR.clone hM.hat hM.hRb
     hM.hRlo hM.hRhi hM.hR hM.htop h8 h9 hM.htP hM.hlP hM.hval hM.hloc hM.hin hM.hFR hM.hF hM.hlim hM.hdm rfl
     hM.hT hM.hown hM.hS hM.htp4 hpc hM.hpentry hM.hfp hM.hra hM.hexit hM.hwide hM.hmA hM.hmP hM.hmE
     (X64WakeInst.rtOff_msXW hp i (tcbM (Ly)) (tcb2 (Ly)) (recW T S lbl lsize l' pT w1) (tcbM (Ly)))

@@ -28,9 +28,10 @@ theorem allocLand_of_ea {ar : Arena} (hok : ar.OK) {k : Nat} {τ : Ty} {us : Lis
     (hw : w = k * TermRun.nWords us) (hfit : k * TermRun.nWords us + 1 ≤ ar.cells) :
     AllocLand ar.heap ar.cells b w := by
   have hu := hok.units k τ us hus hfit
-  obtain ⟨-, h8, hoff⟩ := hok.off k τ us hus hfit
+  obtain ⟨ho8, h8, hoff⟩ := hok.off k τ us hus hfit
+  have hh8 := hok.heap8
   subst hb hw
-  refine ⟨by omega, by omega, by omega⟩
+  refine ⟨by omega, by omega, by omega, by omega⟩
 
 /--
 info: 'Spike.Lib.AllocReach.allocLand_of_ea' depends on axioms: [propext, Quot.sound]

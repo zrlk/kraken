@@ -72,7 +72,7 @@ theorem grp_grpL : ∀ (t : Ty) (L : LitV), Compat t L = true → ∀ os, grp t 
   | _ =>
     intro L hc os
     cases L <;> simp only [Compat, Bool.false_eq_true] at hc <;> cases os <;> try rfl
-    all_goals (rename_i o os; cases os <;> rfl)
+    all_goals (rename_i o os; cases os <;> first | rfl | simp_all [grp, grpL])
 
 /-- The placements of a layout with operands exactly `os`. -/
 def groupL (L : LitV) (os : List Operand) : Option (List WordPl) :=
@@ -205,6 +205,11 @@ theorem rawWords_simple {t : Ty} (ht : simpleTy t = true) :
   obtain ⟨w, n, hw, hc, hp⟩ := width_simple t ht Ty.top
   exact ⟨n, by simp [Ty.rawWords, Ty.width, hw, hc], hp⟩
 
+/-- A `simpleTy` type is not one of handler binding's packages (they hold a line token or code). -/
+theorem bindPair_simple {t : Ty} (ht : simpleTy t = true) : Scc.Obj.bindPair t = false := by
+  unfold Scc.Obj.bindPair
+  split <;> simp_all [simpleTy]
+
 /-- **`sstep`'s split count of a `simpleTy` type is its placements' count.** -/
 theorem accs_simple : ∀ (t : Ty), simpleTy t = true → ∀ m, plLen t = some m →
     (TermRun.accs t).map TermRun.nWords = some m := by
@@ -248,7 +253,7 @@ theorem accs_simple : ∀ (t : Ty), simpleTy t = true → ∀ m, plLen t = some 
       · rename_i h1; cases h1; rfl
       · rename_i h2
         cases h2
-        exact absurd (by simp [Scc.Obj.coupledPair, hcnt, hn]) hcp
+        exact absurd (by simp [Scc.Obj.coupledPair, hcnt, hn, bindPair_simple ht]) hcp
       · exact ih ht _ hm
     · exact ih ht _ hm
   | _ => intro ht; simp [simpleTy] at ht
@@ -258,39 +263,33 @@ theorem accsPl_simple {t : Ty} (ht : simpleTy t = true) (hp : (plLen t).isSome =
   simp [accsPl, accs_simple t ht m hm, hm]
 
 /-- **A type with a runtime layout has placements.** -/
-theorem plLen_of_slots : ∀ (t : Ty) (s r : Nat), (Scc.Obj.slots t s r).isSome = true → (plLen t).isSome = true := by
+theorem plLen_of_slots : ∀ (t : Ty) (s r : Nat), simpleTy t = true → (Scc.Obj.slots t s r).isSome = true →
+    (plLen t).isSome = true := by
   intro t
   induction t with
   | prod a b iha ihb =>
-    intro s r h
+    intro s r ht h
+    simp only [simpleTy, Bool.and_eq_true] at ht
     simp only [Scc.Obj.slots] at h
     rcases ha : Scc.Obj.slots a s r with _ | la
     · simp [ha] at h
     rcases hb : Scc.Obj.slots b (s + la.countP (!·.1)) (r + la.countP (·.1)) with _ | lb
     · simp [ha, hb] at h
-    obtain ⟨ma, hma⟩ := Option.isSome_iff_exists.1 (iha s r (by rw [ha]; rfl))
-    obtain ⟨mb, hmb⟩ := Option.isSome_iff_exists.1 (ihb _ _ (by rw [hb]; rfl))
+    obtain ⟨ma, hma⟩ := Option.isSome_iff_exists.1 (iha s r ht.1 (by rw [ha]; rfl))
+    obtain ⟨mb, hmb⟩ := Option.isSome_iff_exists.1 (ihb _ _ ht.2 (by rw [hb]; rfl))
     simp [plLen, hma, hmb]
-  | refine t _ ih => intro s r h; exact ih s r h
-  | iall t ih => intro s r h; exact ih s r h
-  | mu t ih => intro s r h; exact ih s r h
+  | refine t _ ih => intro s r ht h; exact ih s r ht h
   | iex b ih =>
-    intro s r h
+    intro s r ht h
     simp only [Scc.Obj.slots] at h
     split at h
     · simp at h
-    · rename_i hc; simp only [plLen, hc]; exact ih s r h
-  | tex k b ih =>
-    intro s r h
-    simp only [Scc.Obj.slots] at h
-    split at h
-    · simp at h
-    · rename_i hc; simp only [plLen, hc]; exact ih s r h
-  | _ => intro s r h; first | rfl | simp [Scc.Obj.slots] at h
+    · rename_i hc; simp only [plLen, hc]; exact ih s r ht h
+  | _ => intro s r ht h; first | rfl | simp [simpleTy] at ht | simp [Scc.Obj.slots] at h
 
 /-- **Every `simpleTy` type with a runtime layout has `accsPl`.** -/
 theorem accsPl_of_valWords {t : Ty} (ht : simpleTy t = true) {k : Nat} (hk : Scc.Obj.valWords t = some k) :
     accsPl t = true :=
-  accsPl_simple ht (plLen_of_slots t 0 0 (slots_of_valWords hk))
+  accsPl_simple ht (plLen_of_slots t 0 0 ht (slots_of_valWords hk))
 
 end Spike.Lib.LowerNode

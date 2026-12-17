@@ -756,6 +756,32 @@ inductive ExtName
   | regShare (d : Idx) (w : Wd) (acc : RegAcc)                               -- Reg → SReg
   | mmioRS (d : Idx) (w : Wd) (acc : RegAcc) (mo : Mo)                       -- mmioR on an SReg
   | mmioWS (d : Idx) (w : Wd) (acc : RegAcc) (mo : Mo)                       -- mmioW on an SReg
+  -- (counter) a free-running counter read: an arbitrary 64-bit result; not a device step, no memory, no event
+  | counter
+  -- (devMapR) `devMapR d τ k`: `devMap`'s types and step; the program states that the device only reads the buffer.
+  -- Nothing in the model enforces that (a platform obligation); the mapping is stateless, as `devMap`'s.
+  | devMapR (d : Idx) (τ : Ty) (k : Option Idx)
+  -- (Lend) lendable buffers: create (`k` zero cells), lend (own buffer → token + bus word), take back
+  -- (token + its length → a NEW own buffer of the creation type and length). `k` is an index term (a literal is `.lit`).
+  -- (lnTry) A program reaches `lnNew` only after `lnTry` said nonzero (the surface form).  Stopping an unreserved `lnNew`
+  -- is a runtime obligation, not modelled here (the core form is kept for round-trip printing).
+  | lnNew (d : Idx) (τ : Ty) (k : Idx)
+  | lend (d : Idx) (τ : Ty) (k : Idx)
+  | takeBack (d : Idx) (τ : Ty) (k : Idx)
+  -- (Lend) `lnTry d τ k`: the status word before a creation: `0` (the runtime cannot reserve `k` cells
+  -- of `τ` for device `d`; the program takes its failure branch) or nonzero (reserved).  A plain extern with `devMapR`'s
+  -- step (one 64-bit word, chosen by the run); no memory.  The surface `let x = lnNew[d, τ] h n else F` tests it first.
+  | lnTry (d : Idx) (τ : Ty) (k : Idx)
+  -- (lendTry) `lendTry d τ k`: the status word before a lend: `0` (device `d` refuses a lend of `k` cells of `τ`; the
+  -- program takes its failure branch, and the buffer, never passed, stays owned and unchanged) or nonzero (reserved).
+  -- A plain extern with `lnTry`'s step (one 64-bit word, chosen by the run); no memory.  The surface
+  -- `let p = lend[d, τ] h x n else F` tests it first, then runs the core `lend` (which is unchanged and never fails).
+  | lendTry (d : Idx) (τ : Ty) (k : Idx)
+  -- (devMapO) `devMapO d τ k`: map an `own` buffer read-only for device `d` (a peek-map).  The argument, the pair
+  -- `(h, b) : Dev[d] × own Array[k] τ with ini k`, is PEEKED, not used (`isPeek`; `checkOp`'s `.ext`, `OpT.extPeek`), so
+  -- a later `split` gives back the same buffer, still owned.  `devMapR`'s step: one 64-bit word chosen by the run, no
+  -- memory; that the device only reads is a platform obligation.  Unmap is the existing `devUnmap`.
+  | devMapO (d : Idx) (τ : Ty) (k : Idx)
   deriving DecidableEq, Repr
 /-- Trailing zero bits of `n`, with fuel. -/
 def tzN : Nat → Nat → Nat
@@ -790,6 +816,9 @@ def ExtName.sig : ExtName → Ty × Ty
   | .devMap d τ k => (.prod (.opq (.dev d)) (match k with
         | some k => .refine (.loc .dev (.array k τ)) (.ini k)
         | none => .ptr .dev τ), .fix false .w64)
+  | .devMapR d τ k => (.prod (.opq (.dev d)) (match k with
+        | some k => .refine (.loc .dev (.array k τ)) (.ini k)
+        | none => .ptr .dev τ), .fix false .w64)
   | .devUnmap d => (.prod (.opq (.dev d)) (.fix false .w64), .unit)
   | .winSplit d o r al wr mw => (.prod (.opq (.winD d (.add o r) al wr mw)) (.intS o),
       .prod (.opq (.winD d o al wr mw)) (.opq (.winD d r (splitAl al o) wr mw)))
@@ -805,6 +834,14 @@ def ExtName.sig : ExtName → Ty × Ty
   | .regShare d w acc => (.opq (.regD d w acc), .opq (.sreg d w acc))
   | .mmioRS d w acc _ => (.opq (.sreg d w acc), .prod (.opq (.sreg d w acc)) (.fix false w))
   | .mmioWS d w acc _ => (.prod (.opq (.sreg d w acc)) (.fix false w), .opq (.sreg d w acc))
+  | .counter => (.unit, .fix false .w64)
+  | .lnNew d τ k => (.prod (.opq (.dev d)) (.intS k), .refine (.loc .own (.array k τ)) (.ini k))
+  | .lend d τ k => (.prod (.opq (.dev d)) (.refine (.loc .own (.array k τ)) (.ini k)),
+      .prod (.opq (.lent d τ.lcell k)) (.fix false .w64))
+  | .takeBack d τ k => (.prod (.opq (.lent d τ.lcell k)) (.intS k), .refine (.loc .own (.array k τ)) (.ini k))
+  | .lnTry d _ k => (.prod (.opq (.dev d)) (.intS k), .int)
+  | .lendTry d _ k => (.prod (.opq (.dev d)) (.intS k), .int)   -- (lendTry) as `lnTry`
+  | .devMapO d τ k => (.prod (.opq (.dev d)) (.refine (.loc .own (.array k τ)) (.ini k)), .fix false .w64)   -- (devMapO)
 /-- Admissible names (the `.ext` typing arm requires `n.ok`): access and ordering agree; a split index is fresh and in range; the stride is a multiple of the register width in bytes (so every split handle is aligned when the base is). -/
 def ExtName.ok : ExtName → Bool
   | .mmioR _ acc mo => acc.canRead && mo != .rel
@@ -814,11 +851,13 @@ def ExtName.ok : ExtName → Bool
   | .mmioWD _ _ acc mo => acc.canWrite && mo != .acq
   | .regAtD _ n w _ st tk k => k < n && !tk.contains k && Wd.bits w / 8 ≤ st && st % (Wd.bits w / 8) = 0
   | .devMap _ τ _ => τ.devMemCellOK
+  | .devMapR _ τ _ => τ.devMemCellOK
   | .winReg _ n al wr mw w acc => 1 ≤ n && (Wd.bits w / 8 ≤ n && (Wd.bits w ≤ Wd.bits mw && (Wd.bits w / 8 ≤ 2 ^ al && (wr || !acc.canWrite))))
   | .winReadAtD _ _ al _ mw w racc mo => racc.canRead && mo != .rel && (Wd.bits w ≤ Wd.bits mw && Wd.bits w / 8 ≤ 2 ^ al)
   | .winReadS _ _ al _ mw w racc mo => racc.canRead && mo != .rel && (Wd.bits w ≤ Wd.bits mw && Wd.bits w / 8 ≤ 2 ^ al)
   | .mmioRS _ _ acc mo => acc.canRead && mo != .rel
   | .mmioWS _ _ acc mo => acc.canWrite && mo != .acq
+  | .lnNew _ τ _ | .lend _ τ _ | .takeBack _ τ _ | .lnTry _ τ _ | .lendTry _ τ _ | .devMapO _ τ _ => τ.lendCellOK
   | _ => true
 /-- Device-only externs. The lowering refuses them outside a `device` decl, in the code it compiles; the checker refuses
 them only in restricted decls (`restrictedOK`). -/
@@ -834,6 +873,7 @@ def ExtName.pure : ExtName → Bool
   | .winReadAtD _ _ _ _ _ _ .ro _ => true
   | .winReadS _ _ _ _ _ _ .ro _ => true
   | .mmioRS _ _ .ro _ => true
+  | .counter => true                                -- (counter, T6) a read-only body may read the counter
   | _ => false
 /-- (Dev) The device-indexed ACCESSES (their argument starts with the device handle: `mmioD_own_device`). -/
 def ExtName.devIndexed : ExtName → Bool
@@ -841,8 +881,25 @@ def ExtName.devIndexed : ExtName → Bool
   | _ => false
 /-- (arrays S10) Map and unmap: refused in restricted functions (`restrictedCoreOK`), as a handler does not map. -/
 def ExtName.isMapping : ExtName → Bool
-  | .devMap .. | .devUnmap _ => true
+  | .devMap .. | .devMapR .. | .devUnmap _ => true
+  | .lnNew .. | .lend .. | .takeBack .. => true   -- (Lend) a handler does not allocate or lend
+  | .lnTry .. => true                             -- (Lend) nor reserve
+  | .lendTry .. => true                           -- (lendTry) nor reserve a lend
+  | .devMapO .. => true                           -- (devMapO) nor map
   | _ => false
+
+/-- (Lend) The externs that allocate (`HavocStep.alloc`); proofs only. -/
+def ExtName.isAlloc : ExtName → Bool
+  | .lnNew .. | .takeBack .. => true
+  | _ => false
+
+/-- (devMapO) The externs whose argument the checker PEEKS instead of using (`checkOp`'s `.ext`, `OpT.extPeek`). -/
+def ExtName.isPeek : ExtName → Bool
+  | .devMapO .. => true
+  | _ => false
+
+theorem ExtName.isMapping_of_isAlloc {n : ExtName} (h : n.isAlloc = true) : n.isMapping = true := by
+  cases n <;> simp_all [ExtName.isAlloc, ExtName.isMapping]
 
 def _root_.CoreLang.RegAcc.name : RegAcc → String | .ro => "ro" | .wo => "wo" | .rw => "rw" | .re => "re"
 def _root_.CoreLang.Mo.name : Mo → String | .plain => "plain" | .rel => "rel" | .acq => "acq"
@@ -861,6 +918,7 @@ def ExtName.name : ExtName → String
   | .mmioWD d w acc mo => s!"mmioWriteD[{repr d}, {w.bits}, {acc.name}, {mo.name}]"
   | .regAtD d n w acc st tk k => s!"regAtD[{repr d}, {n}, {w.bits}, {acc.name}, {st}, {tk}, {k}]"
   | .devMap d τ k => s!"devMap[{repr d}, {repr τ}" ++ (match k with | some k => s!", {repr k}]" | none => "]")
+  | .devMapR d τ k => s!"devMapR[{repr d}, {repr τ}" ++ (match k with | some k => s!", {repr k}]" | none => "]")
   | .devUnmap d => s!"devUnmap[{repr d}]"
   | .winSplit d o r _ _ _ => s!"winSplit[{repr d}, {repr o}, {repr r}]"
   | .winReg d n _ _ _ w acc => s!"winReg[{repr d}, {n}, {w.bits}, {acc.name}]"
@@ -871,6 +929,13 @@ def ExtName.name : ExtName → String
   | .regShare d w acc => s!"regShare[{repr d}, {w.bits}, {acc.name}]"
   | .mmioRS d w acc mo => s!"mmioReadS[{repr d}, {w.bits}, {acc.name}, {mo.name}]"
   | .mmioWS d w acc mo => s!"mmioWriteS[{repr d}, {w.bits}, {acc.name}, {mo.name}]"
+  | .counter => "counter"
+  | .lnNew d τ k => s!"lnNew[{repr d}, {repr τ}, {repr k}]"
+  | .lend d τ k => s!"lend[{repr d}, {repr τ}, {repr k}]"
+  | .takeBack d τ k => s!"takeBack[{repr d}, {repr τ}, {repr k}]"
+  | .lnTry d τ k => s!"lnTry[{repr d}, {repr τ}, {repr k}]"
+  | .lendTry d τ k => s!"lendTry[{repr d}, {repr τ}, {repr k}]"
+  | .devMapO d τ k => s!"devMapO[{repr d}, {repr τ}, {repr k}]"
 
 /-- An index term as the parser writes it (`Syntax.showIdx`); `names` are the index variables, innermost first.
 A variable without a name prints as `?k`. -/
@@ -972,7 +1037,7 @@ inductive Op
   | isTy (a : At) (τ : Ty)                 -- `Ptr? pub τ`: `a`'s slot reference if its object was allocated at `τ`
   /-- (Dev) Create device memory for device handle `hd`: a fresh cell of type `τ` (fixed-width integers and records of
   them, `Ty.devMemCellOK`), zero-filled and published at creation, as `Ptr? dev τ` (`null` when creation fails).
-  `len` (an array length) is refused by the checker until device arrays. -/
+  With `len` (an array length `k`): `k` zero-filled cells, as `Ptr? dev (Array[k] τ)` (`null` when creation fails). -/
   | devNew (hd : At) (len : Option At) (τ : Ty)
   deriving Repr
 
@@ -1521,6 +1586,8 @@ def tyEq (cx : Cx) : Nat → Ty → Ty → Bool
   | d, .refine t ψ, .refine u χ => (ψ == χ || iniEq cx d ψ χ) && tyEq cx d t u
   | d, .opq (.winD i l al wr mw), .opq (.winD i2 l2 al2 wr2 mw2) =>
       ieqD cx d i i2 && ieqD cx d l l2 && al == al2 && wr == wr2 && mw == mw2
+  -- (Lend) a lent token's device and count compare under the facts, as a window's
+  | d, .opq (.lent i c k), .opq (.lent i2 c2 k2) => ieqD cx d i i2 && ieqD cx d k k2 && c == c2
   | _, a, b => a == b
 
 /-- Subsumption: `Int(i) ≤ Int`, refinements may be forgotten.  (An `own`
@@ -2759,7 +2826,7 @@ def checkOp (p : Prog) (cx : Cx) (x : String) : Op → M Cx
   | .tcall t f is a T ts => t.check p cx x f is a T ts
   | .ext n a => do
       -- (E1) A trusted extern step (`TermExtStep.Ext`): no memory, no fence; `emit`/`exitEv` record an event.
-      let (t, cx) ← cx.use a
+      let (t, cx) ← (if n.isPeek then (fun t => (t, cx)) <$> cx.peek a else cx.use a)   -- (devMapO) a peek-map uses nothing
       if !n.ok then throw s!"{n.nameIn cx.inames}: inadmissible extern"
       if !sub cx t n.sig.1 then throw s!"{n.nameIn cx.inames}: the argument does not have the extern's type"
       cx.bind x n.sig.2
@@ -3780,7 +3847,7 @@ def ruleOK (i : Nat) (ro : Bool) (self : String) (kindOf : String → Option Dec
   | .let_ x op e =>
       (match i with
        | 1 => !opAllocates op &&
-           (match op with | .ext n _ => n != .park && n != .current | .inl _ _ | .inr _ _ => entriesOK tbl x | _ => true)
+           (match op with | .ext n _ => n != .park && n != .current && !n.isMapping | .inl _ _ | .inr _ _ => entriesOK tbl x | _ => true)
        | 2 => (!ro || !opWrites op) && (match op with | .ext n _ => !ro || n.pure | _ => true)
        | 3 => (match op with | .call f _ _ _ => (match kindOf f with | some (.restricted ..) => true | _ => false) | _ => true)
        | 4 => (match op with | .call f _ _ _ => (match kindOf f with | some (.restricted _ _ r _) => !ro || r | _ => true) | _ => true)
@@ -4082,9 +4149,9 @@ def checkDecl (p : Prog) (d : Decl) : M Unit := do
       let kindOf : String → Option DeclKind := fun f => (p.find? (·.name == f)).map (·.kind)
       let rOK := restrictedOK ro d.name kindOf (declTbl p d) d.body
       if !(rOK || ruleOK 1 ro d.name kindOf (declTbl p d) d.body) then
-        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm"
+        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm, nor map, lend or take back a buffer"
       if !(rOK || ruleOK 2 ro d.name kindOf (declTbl p d) d.body) then
-        throw s!"{d.name}: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read or `regAt`"
+        throw s!"{d.name}: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read, `regAt` or `counter`"
       if !(rOK || ruleOK 3 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a restricted function may call only restricted functions"
       if !(rOK || ruleOK 4 ro d.name kindOf (declTbl p d) d.body) then
@@ -4109,9 +4176,9 @@ def restrictedRest (p : Prog) (d : Decl) (tbl : List (String × Ty)) (fuel stack
       let kindOf : String → Option DeclKind := fun f => (p.find? (·.name == f)).map (·.kind)
       let rOK := restrictedOK ro d.name kindOf (declTbl p d) d.body
       if !(rOK || ruleOK 1 ro d.name kindOf (declTbl p d) d.body) then
-        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm" else
+        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm, nor map, lend or take back a buffer" else
       if !(rOK || ruleOK 2 ro d.name kindOf (declTbl p d) d.body) then
-        throw s!"{d.name}: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read or `regAt`" else
+        throw s!"{d.name}: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read, `regAt` or `counter`" else
       if !(rOK || ruleOK 3 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a restricted function may call only restricted functions" else
       if !(rOK || ruleOK 4 ro d.name kindOf (declTbl p d) d.body) then

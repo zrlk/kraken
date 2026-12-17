@@ -164,7 +164,8 @@ theorem hst0_ofU (E : Entry) (hE : E.Ok (Ly).Λ)
     have hcl : (MS).cells = 4194304 := rfl
     have hAL : Spike.Lib.HeapLand.AllocLand (Spike.Lib.WakeOD.arW hp IW).heap
         (Spike.Lib.WakeOD.arW hp IW).cells A 1 := by
-      show (MS).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MS).heap + 16 * (MS).cells ∧ 1 + 1 ≤ (MS).cells
+      have hh8 : (MS).heap % 8 = 0 := q'.2.toS.heap8
+      show (MS).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MS).heap + 16 * (MS).cells ∧ 1 + 1 ≤ (MS).cells ∧ A % 8 = 0
       rw [hf] at hAo; omega
     refine ⟨hAL, fun hU => .inr ⟨l, A, 1, hl, hAL, rfl, rfl, (h1 l A 1 hl hAL).2.1 s c ?_⟩⟩
     exact Spike.Lib.A64.WakePh.Hxa.box_landing hp ls0 Ctx E hA13 hF0 hA' htp hU

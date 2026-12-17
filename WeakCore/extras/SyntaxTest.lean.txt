@@ -371,7 +371,7 @@ def gsRoRead : String :=
   "f: a restricted function may not allocate, spawn, open a region, park or ask for its thread id"
 -- message 2: a store, a non-`ro` register read, a `cas` in an `ro` body
 def gsMsg2 : String :=
-  "f: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read or `regAt`"
+  "f: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read, `regAt` or `counter`"
 #guard gsRefuses "restricted[fuel 8, stack 4, ro] def f(a : Ptr pub Int) : Unit =\n  let u = store a 1\n  ret ()\n" gsMsg2
 #guard gsRefuses "restricted[fuel 6, stack 3, ro] def f(r : Reg[32, rw]) : Reg[32, rw] * U32 =\n  let v = mmioRead[32, rw, plain] r\n  ret v\n" gsMsg2
 #guard gsRefuses "restricted[fuel 12, stack 6, ro] def f{r}(m : Ptr pub (Word[r, Mutex] * Ptr[r] Int)) : Unit =\n  let w = fld 0 m\n  cas acq w 0 -> 1 as t then\n    let u = store rel w 0 with t\n    ret ()\n  else\n    ret ()\n" gsMsg2
@@ -539,7 +539,7 @@ def gsTwo (tl1 tl2 : String) : String :=
 -- the no-allocation arm rule (message 1): a boxed `inl` and a `case` arm binding a boxed sum are refused; an unboxed
 -- `inl` and a `case` ON a boxed sum whose arms are not boxed are accepted
 def gsArmMsg : String :=
-  "f: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm"
+  "f: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm, nor map, lend or take back a buffer"
 #guard gsRefuses "restricted[fuel 8, stack 8] def f(a : Int * (Int * Int)) : (Int * (Int * Int)) + Unit =\n  let s = inl[Unit] a\n  ret s\n" gsArmMsg
 #guard gsAccepts "restricted[fuel 8, stack 8] def f(a : Int) : Int + Unit =\n  let s = inl[Unit] a\n  ret s\n"
 -- `publish` allocates nothing but is refused in a restricted body, with the full message 1; the same body
@@ -609,7 +609,7 @@ run_cmd do
 #guard Syntax.fetchChk "restricted[fuel 64, stack 8] def h(p : Ptr dev U32) : Unit = let v = load p let u = store p v ret u" == none
 #guard Syntax.fetchChk "restricted[fuel 64, stack 8, ro] def h(p : Ptr dev U32) : U32 = let v = load p ret v" == none
 #guard Syntax.fetchChk "restricted[fuel 64, stack 8, ro] def h(p : Ptr dev U32) : Unit = let v = load p let u = store p v ret u" ==
-  some "h: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read or `regAt`"
+  some "h: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read, `regAt` or `counter`"
 #guard Syntax.fetchChk "def f(a : Ptr dev U32 * Int) : Unit = let (p, x) = a let u = store p x ret u" ==
   some "store: the value does not have the cell's type"
 -- a record of fixed-width cells is a device cell type; `devNew` needs a device handle; `cas` on a device cell is refused

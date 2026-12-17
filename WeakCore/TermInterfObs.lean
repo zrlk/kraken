@@ -199,7 +199,7 @@ theorem pairStepper_obs (hnp : NewPairF p k arch Sp Init MintOK c0) (hco : OwnCo
     have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
     have honce : ∀ (u1 u2 : Nat) (n1 n2 : Msg), c.mem.size ≤ u1 → c.mem.size ≤ u2 → c'.mem[u1]? = some n1 →
         c'.mem[u2]? = some n2 → n1.loc = n2.loc → n1.loc.label = l → u1 = u2 := fun u1 u2 n1 n2 a1 a2 a3 a4 a5 a6 =>
-      tstep_once hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
+      TermMain.tstep_onceA hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
         (by rw [a6]; exact hnF)
     have hff : f0 = f := Option.some.inj ((hgf.le.pfr l f0 ep).symm.trans hf2)
     subst hff
@@ -207,7 +207,7 @@ theorem pairStepper_obs (hnp : NewPairF p k arch Sp Init MintOK c0) (hco : OwnCo
     have hpre : ∀ (t : Nat) (m : Msg), c.mem[t]? = some m → c'.mem[t]? = some m :=
       fun t m h => by rw [tctx_pre X t (lt_of_get h)]; exact h
     have hpairs : ∀ q, q ∈ c.pairs → q + 1 < c.mem.size := hm0.1.2.2
-    have hpup : PairsUp c.pairs c'.pairs := by rw [X.e2]; exact tstep_pairsUp X.hr
+    have hpup : PairsUp c.pairs c'.pairs := by rw [X.e2]; exact TermInterf.tstep_pairsUpA X.hr
     rcases Nat.lt_or_ge t0 c.mem.size with a0 | a0 <;> rcases Nat.lt_or_ge t1 c.mem.size with a1 | a1
     · have h0o : c.mem[t0]? = some m0 := by rw [← tctx_pre X t0 a0]; exact h0
       have h1o : c.mem[t1]? = some m1 := by rw [← tctx_pre X t1 a1]; exact h1

@@ -55,12 +55,13 @@ theorem nodeW_xadd_post {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K 
     (hin : ∃ v, (⟨a, 8⟩, v) ∈ ownOf (ph p.toBitVec.toNat))
     (hupd : ∀ σ c, n.J σ c → ownUpdB (ownOf (ph p.toBitVec.toNat)) (ownOf (ph (p + Int64.ofNat z).toBitVec.toNat))
       ⟨a, 8⟩ (fun old => (old.setWidth 64 + σ.regs.get64 r).setWidth 128) = true)
-    (hsub : rS.Sub Λ.stackPool) :
+    (hsub : rS.Sub Λ.stackPool)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R (fun m => F m ∧ StackM rS m) n :=
   nodeW_post hI hp hok hsub fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellOf hI hb he hs hn hpc
     have ha' : eaddr s z (mB b k) = a := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha σ c hJ)
-    have hex := exec_xaddG_agrees (w := .W64) hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_xaddG_agrees (w := .W64) hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     have hpc4 : ∀ m, (after s z m).st.2 = p + Int64.ofNat z := fun _ => by rw [← hpc]
     obtain ⟨hT'', hown', htk⟩ := rmw_facts (Λ := Λ) (own := own) (Tk := Tk) (s := s) (k := .acqRel)
       (nr := false) (z := z)
@@ -139,7 +140,8 @@ theorem reserveW_post {exe : _root_.Executable} [Kraken.Executable.ValidLayout e
     (hq : q.c0 = c0) (hra : q.g.ra = ra.toBitVec) (hph : ResPhP okPc ph Tk ownOf lab ra)
     (hmN : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨ntA lab, 8⟩ = true)
     (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA lab) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hSM : FStable R (StackM rS)) :
+    (hsub : rS.Sub Λ.stackPool) (hSM : FStable R (StackM rS))
+    (hN8 : (ntA lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, ReserveW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R (fun m => F m ∧ StackM rS m) q i := by
   have h := hin
   simp only [reserveIn, siAt, Bool.and_eq_true] at h
@@ -167,7 +169,7 @@ theorem reserveW_post {exe : _root_.Executable} [Kraken.Executable.ValidLayout e
       (hnr rArg_noRet) (fun _ _ _ => rfl) hsub hSM
   case rmw =>
     dsimp only [ReserveW]; rw [hI.labOk]
-    refine nodeW_xadd_post (p := rmwPc lab) hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk
+    refine nodeW_xadd_post (ha8 := hN8) (p := rmwPc lab) hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk
       hph.rmwTk (fun σ _ hJ => ?_) hmN hunN hph.rmwIn (fun σ _ hJ => ?_) hsub
     · obtain ⟨-, -, -, hc⟩ := hJ
       rw [← hc]

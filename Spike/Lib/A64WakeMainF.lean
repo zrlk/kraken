@@ -181,7 +181,12 @@ theorem swp_noLoad {s : State} {sz : Nat} {rs rt : RegOrZr .W64} {n : XReg} {k :
     {k' : Val → EvTree State} : isaLSE2.exec s ≠ some (.load kl false L k') := by
   cases hm : Mem.loadInt s.st.1.dmem (s.st.1.regs.getXReg n).toBitVec 8 with
   | none =>
-    rw [exec_swp hc hm]; intro h
+    cases hal : EvTree.naturallyAligned 8 (s.st.1.regs.getXReg n).toBitVec with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.Flow.exec_swp_unal hc hm hal
+      rw [hf]; intro h; cases h
+    | true =>
+    rw [exec_swp hc hm hal]; intro h
     have h' := Option.some.inj h
     unfold EvTree.access at h'
     split at h' <;> cases h'
@@ -296,7 +301,12 @@ theorem loopW_flag (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -80
   cases hm : Mem.loadInt s.st.1.dmem (s.st.1.regs.getXReg .X10).toBitVec 8 with
   | some j => rw [exec_ldar_mapped hc hm] at hx; cases hx
   | none =>
-    rw [exec_ldar_agrees hc hm (agrees_of_decls hdc _ _)] at hx
+    cases hal : EvTree.naturallyAligned 8 (s.st.1.regs.getXReg .X10).toBitVec with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.Flow.exec_ldar_unal hc hm hal
+      rw [hf] at hx; cases hx
+    | true =>
+    rw [exec_ldar_agrees hc hm hal (agrees_of_decls hdc _ _)] at hx
     simp only [Option.some.injEq, ] at hx
     obtain ⟨-, -, -, rfl⟩ := hx
     refine ⟨_, rfl, ?_, ?_⟩
@@ -339,7 +349,12 @@ theorem tlsW_flag [Kraken.Executable.ValidLayout exe] {kp : Nat} (hp : Lays exe 
   cases hm : Mem.loadInt s.st.1.dmem (tp + 8#64) 8 with
   | some j => rw [exec_ldr_mapped hcell ha hm] at hx; cases hx
   | none =>
-    rw [exec_ldr_agrees hcell ha hm (agrees_of_decls hdc _ _)] at hx
+    cases hal : EvTree.naturallyAligned 8 (tp + 8#64) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.Flow.exec_ldr_unal hcell ha hm hal
+      rw [hf] at hx; cases hx
+    | true =>
+    rw [exec_ldr_agrees hcell ha hm hal (agrees_of_decls hdc _ _)] at hx
     injection hx with hx
     injection hx with _ _ hL
     injection hL with hA

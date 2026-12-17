@@ -166,7 +166,8 @@ theorem hB_land {J1 : FAS → FAS → Ctl → Prop}
     /- named premise: the controls' facts at `wc_main`'s box abort at level 1 -/
     (hhabctl : ∀ l b n (σC σ1 : FAS), HabCtlH ((MS1) l b n []) (Ly).lab helloSrc (Ly).Λ
       (Spike.Lib.A64ConsumerA.upd (LB) l b) (AR) []
-      (wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1)) :
+      (wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1))
+    (hstat : Λ0.static = fun _ => none) :
     ∀ l b n, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
       SegWS (fun s c fs => W1R lbs (asm := asm) hpw i0 E rd ls l b n s c fs ∧ XR hpw i0 l b n s c fs)
         (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) helloSrc (Spike.Lib.A64ConsumerA.upd (LB) l b)
@@ -203,7 +204,8 @@ theorem hB_land {J1 : FAS → FAS → Ctl → Prop}
     obtain ⟨mC, σ', c', -, ⟨⟨σe, hJe, -⟩, -⟩, -⟩ := h2 _ hF'
     exact hs (hJ1 _ _ _ hJe)
   obtain ⟨Jp', Jx1, J2, J2', J3, J4, J5, Jr, hPv⟩ := hP l b n m0 σC hl hb hs
-  refine (Spike.Lib.A64.HelloPh.Level1.land_segWSL rfl rfl hpS hendS (D := helloD) (by decide) (by decide) hF hok hal
+  refine (Spike.Lib.A64.HelloPh.Level1.land_segWSL
+    (hlbl8 := Spike.Lib.WakeLoadT.l0T_upd_al (Spike.Lib.PlaceW.wf_link_of_placeW IH hpw) hstat hb.2.2.2) rfl rfl hpS hendS (D := helloD) (by decide) (by decide) hF hok hal
     (show (-helloLsw : Int) ≤ -288 by decide) (show (-helloLsw : Int) ≤ -80 - helloD by decide)
     (show (0 : Int) ≤ 0 by decide) rfl hPv (hmem0 l b n)).seq ?_
   exact hC.mono_pre fun s c fs ⟨⟨m1, σ1, h, ht⟩, hfs⟩ => ⟨⟨_, m0, σC, m1, σ1, h, ht⟩, hfs⟩
@@ -230,14 +232,15 @@ theorem h1_level1 {J1 : FAS → FAS → Ctl → Prop}
       ∀ m, FS (Ly) (RS) helloLsw 0#64 (TOP) m → Mem.loadInt m.dmem a 8 = none)
     (hhabctl : ∀ l b n (σC σ1 : FAS), HabCtlH ((MS1) l b n []) (Ly).lab helloSrc (Ly).Λ
       (Spike.Lib.A64ConsumerA.upd (LB) l b) (AR) []
-      (wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1)) :
+      (wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1))
+    (hstat : Λ0.static = fun _ => none) :
     Spike.Lib.HelloPreA.H1StmtHF (W1R lbs (asm := asm) hpw i0 E rd ls) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly)))
       (AR) (LB)
       (MS1) (Ly) (RdLandH lbs (asm := asm) hpw i0 E rd I ls J1)
       (Spike.Lib.HelloPreA.H1Gfp.inv1G (W1R lbs (asm := asm) hpw i0 E rd ls) (XR hpw i0)
         (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (LB) (MS1)) [FR] :=
   Spike.Lib.HelloPreA.H1Gfp.h1StmtHF_of_segWS (fun _ _ _ _ _ _ h => h.1)
-    (hB_land hpw i0 E rd I ls hpa hhp hlo0 hJ1 hP hmem0 hhabctl)
+    (hB_land hpw i0 E rd I ls hpa hhp hlo0 hJ1 hP hmem0 hhabctl hstat)
 
 end Spike.Lib.A64.HelloPh.Level1I
 

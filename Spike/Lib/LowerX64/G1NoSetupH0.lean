@@ -9,7 +9,7 @@ through `scc_rt_main` at `bareMC` (`startUF_segWSF`,
 (`Spike/Lib/LowerX64/G1NoSetupDefs.lean`).
 
 - `hstk0_of_placeOKAt`: `scc_rt_main`'s grow stub label in the code
-  without a setup block (A12 at `mainThread0 ⟨.unit, true⟩ 0`);
+  without a setup block (A12 at `mainThread0 ⟨.unit, true, none⟩ 0`);
 - `hfn0_of_placeOKAt`: `main`'s label off the write abort (its prologue's
   head, `mainHead_ofPlaceOK`);
 - `h0_ofPlaceOK_bareF`: the start's segment inside `W2At` at a placed
@@ -44,30 +44,47 @@ open Spike.Lib.X64.Rt.MainU (MainPh)
 /-! ## The code facts -/
 
 /-- **`scc_rt_main`'s grow stub label is in the code without a setup
-block** (the twin of `hstk_of_placeOKAt`): A12 at `mainThread0 ⟨.unit, true⟩ 0`,
+block** (the twin of `hstk_of_placeOKAt`): A12 at `mainThread0 ⟨.unit, true, none⟩ 0`,
 a stack-checked function of the lowered IR. -/
+theorem hstk0_of_placeOKAtF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none) :
+    Scc.Cert.Rt.X64.InRunB (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog
+      ".Lscc_rt_main.stk" 0 := by
+  obtain ⟨n, hn⟩ := mem_starts _ 0 (mainThread0_bareF h H hs)
+  have h12 := Scc.Cert.PlaceOK.X64.fnCode1_of_placeOKAt h (Scc.Cert.PlaceOK.X64.place_ir_ofEmitted _ _ _)
+  exact inRunB_proL_of_fnOk1 (Scc.Cert.Code1X64.fnOk1_of_fnCode1Ok h12 hn rfl)
+
+/-- `hstk0_of_placeOKAtF` at `SFacts.ofAcc2`. -/
 theorem hstk0_of_placeOKAt {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
     {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
     (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) :
     Scc.Cert.Rt.X64.InRunB (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog
-      ".Lscc_rt_main.stk" 0 := by
-  obtain ⟨n, hn⟩ := mem_starts _ 0 (mainThread0_bare h hp hs)
-  have h12 := Scc.Cert.PlaceOK.X64.fnCode1_of_placeOKAt h (Scc.Cert.PlaceOK.X64.place_ir_ofEmitted _ _ _)
-  exact inRunB_proL_of_fnOk1 (Scc.Cert.Code1X64.fnOk1_of_fnCode1Ok h12 hn rfl)
+      ".Lscc_rt_main.stk" 0 :=
+  hstk0_of_placeOKAtF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs
 
 /-- **`main`'s label is a position off the write abort** at an `Accepted2`
 output passing `placeOKAt`: its prologue's head at offset `0`
 (`mainHead_ofPlaceOK`), the label none of the write abort's. -/
+theorem hfn0_of_placeOKAtF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (HR : CodeR3 h) (lab : Label → Int64) :
+    PosOff (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog lab (lab bareMC.fn) := by
+  have hfnB : Scc.Cert.Rt.X64.blockAtB (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog
+      bareMC.fn 0 Spike.Lib.X64.Flow.xHead = true := mainHead_ofPlaceOKF H h HR 0
+  have h' := posOff_of_blockAtB (lab := lab) hfnB (by decide) (by decide)
+  rwa [Spike.Lib.X64.Flow.ofNat_zero'] at h'
+
+/-- `hfn0_of_placeOKAtF` at `SFacts.ofAcc2` and `codeR3_ofAcc2`. -/
 theorem hfn0_of_placeOKAt {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
     {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
     (hp : Scc.Lower.Accepted2 p = true) (lab : Label → Int64) :
-    PosOff (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog lab (lab bareMC.fn) := by
-  have hfnB : Scc.Cert.Rt.X64.blockAtB (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog
-      bareMC.fn 0 Spike.Lib.X64.Flow.xHead = true := mainHead_ofPlaceOK hp h 0
-  have h' := posOff_of_blockAtB (lab := lab) hfnB (by decide) (by decide)
-  rwa [Spike.Lib.X64.Flow.ofNat_zero'] at h'
+    PosOff (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog lab (lab bareMC.fn) :=
+  hfn0_of_placeOKAtF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) (codeR3_ofAcc2 hp h) lab
 
 /-! ## At a placed output -/
 
@@ -185,8 +202,8 @@ which is `c0`, `c0_start_none`): `main`'s call from `HU0X` at the bounds
 `Bounds0X` (`hB`), the stack grow stub and `main`'s label from the
 placement check (`hstk0_of_placeOKAt`, `hfn0_of_placeOKAt`), the phase
 facts at the bare tail (`mainPh_bare_ofPlaceOK`). -/
-theorem h0InW_bare {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa}
-    {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none)
+theorem h0InW_bareF {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa}
+    {Dt : State → Prop} (H : Spike.Lib.LowerNode.SFacts p) (HR : CodeR3 h) (hs : Scc.Lower.setupOf p = none)
     (hE : E.Ok (lay2 Λ p)) {L D : Int} {lM : String} {fM nM : Nat}
     (hB : Bounds0X cfg p sizes labelOffs (Ly) L D lM fM nM) (hU : HU0X h E El Dt) :
     H0InW h E El Dt := by
@@ -201,8 +218,8 @@ theorem h0InW_bare {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Na
   have hpl0 : ∀ s, PlacedS (lay2 Λ p) (fun _ => none) s C0 [] := by
     rw [he]; exact fun _ => placedS_c0
   have hL0 : (0 : Int) ≤ L := by omega
-  have htl := tail_bare_of_accepted2 h hp hs
-  have hin := mainUIn_bare2 h hp hs
+  have htl := tail_bare_of_accepted2F h H hs
+  have hin := mainUIn_bare2F h H hs
   refine ⟨fun J hJ => h0_ofPlaceOK_bareF h (Spike.Lib.LowerNode.imms2Me Λ p) (rd := Spike.Lib.LowerNode.IsNum)
     (J := J) (Dt := Dt) (ls0 := fun _ => 0) (ab := ab2 p (Ly).lab) hE
     (FE := fun m => Spike.Lib.DmemPriv.WordsNone (Ly).Λ (MachineData.dmem m) ∧ rtF (Ly) m) (fun _ hm => hm.2)
@@ -217,11 +234,19 @@ theorem h0InW_bare {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Na
       (by rw [Spike.Lib.X64.Rt.pinA_lab0]; exact Spike.Lib.X64.Rt.rt_hfit _)
       (by rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.stacksA_lab0]; exact Spike.Lib.X64.Rt.rt_houtD _ hL0 hLm)
       (Spike.Lib.X64.Rt.fitS_of_sub _ (Spike.Lib.X64.Rt.rS0_sub _)))
-    (Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp) hf0 hov hC0 hpl0 hL hLm hL8 hin
+    H.zb hf0 hov hC0 hpl0 hL hLm hL8 hin
     (Spike.Lib.X64.Rt.PhRecOf.mainPh_bare_ofPlaceOK h _ htl)
-    ⟨".Lscc_rt_main.stk", 0, hstk0_of_placeOKAt h hp hs, by decide, by simp [bareMC]⟩
-    (hfn0_of_placeOKAt h hp _) hD0 hD8 hLD hZM hZU (fun _ _ _ h => h.1) (fun _ _ _ h => h.2)
+    ⟨".Lscc_rt_main.stk", 0, hstk0_of_placeOKAtF h H hs, by decide, by simp [bareMC]⟩
+    (hfn0_of_placeOKAtF h H HR _) hD0 hD8 hLD hZM hZU (fun _ _ _ h => h.1) (fun _ _ _ h => h.2)
     (hU L D lM fM nM hB J hJ)⟩
+
+/-- `h0InW_bareF` at `SFacts.ofAcc2` and `codeR3_ofAcc2`. -/
+theorem h0InW_bare {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa}
+    {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none)
+    (hE : E.Ok (lay2 Λ p)) {L D : Int} {lM : String} {fM nM : Nat}
+    (hB : Bounds0X cfg p sizes labelOffs (Ly) L D lM fM nM) (hU : HU0X h E El Dt) :
+    H0InW h E El Dt :=
+  h0InW_bareF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) (codeR3_ofAcc2 hp h) hs hE hB hU
 
 end Assembled
 
@@ -238,5 +263,14 @@ end Assembled
 
 /-- info: 'Spike.Lib.LowerX64.h0InW_bare' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms h0InW_bare
+
+/-- info: 'Spike.Lib.LowerX64.hstk0_of_placeOKAtF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms hstk0_of_placeOKAtF
+
+/-- info: 'Spike.Lib.LowerX64.hfn0_of_placeOKAtF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms hfn0_of_placeOKAtF
+
+/-- info: 'Spike.Lib.LowerX64.h0InW_bareF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms h0InW_bareF
 
 end Spike.Lib.LowerX64

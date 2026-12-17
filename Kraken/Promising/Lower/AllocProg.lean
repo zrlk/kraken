@@ -115,6 +115,11 @@ theorem allocP_rmwLive : (layout allocP).rmwLive = true := by rw [Layout.apply_r
 theorem allocP_phase1F [Executable.ValidLayout (layout allocP)] : Phase1TreeF (layout allocP) :=
   phase1TreeF_of_dirs (by dirs_phase1F allocP)
 
-theorem allocP_noFault : DirsNoFault (layout allocP) := by dirs_no_fault' allocP
+
+/-- No cell faults where `SharedEnv.inv S G` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem allocP_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout allocP) G := by
+  dirs_no_fault_in allocP hS
 
 end Kraken.Promising.Lower.Alloc

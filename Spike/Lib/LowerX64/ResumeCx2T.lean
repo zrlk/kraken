@@ -134,7 +134,7 @@ theorem bodyAtPt2WT {T : Expr → Prop} {d : Decl} (c : FnCode2 exe cells endPc 
     (addC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW hWp hab c.lcx tp)
     (subC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW hWp c.lcx tp)
     (pureMv2_of c.lcx tp) (splitMv2_of c.lcx tp) (unpackMv2_of c.lcx tp)
-    (ifC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW c.lcx tp)
+    (ifC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW c.lcx tp) (fun f is a ts h => c.hnt f is a ts h.1)
     t env n l k r kk pc lits cs bufs hr hfr hcode hbl
     (fun q hq => ⟨(hWs q hq).1, ⟨(hWs q hq).2.1, hTr q hq⟩, (hWs q hq).2.2⟩)
     (fun q hq => ⟨(hLs q hq).1, (hLs q hq).2.1⟩) (fun a lits' hq => (hLs _ hq).2.2 a rfl)
@@ -378,7 +378,7 @@ theorem resumeCx2T_ofCxLB (hI : Spike.Lib.X64.Rt.InstOk exe endPc cells lab μ o
   refine ⟨hprog, hF, hR, hlo, hhi, H.hG0, hBl,
     fun s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs, fun _ _ h => h, hW, hWp, habN,
     hcall, ?_, ?_, hpc⟩
-  · exact laneC_w2E hI hpr hab c.hf c.hdv c.h1 H.hR H.hR8 H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
+  · exact laneC_w2E (hlbl8 := H.hlbl8) hI hpr hab c.hf c.hdv c.h1 H.hR H.hR8 H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
       H.hfp (lcx := c.lcx) (tp := tp) (fun _ _ h => h) H.hrd H.hroom H.hrg H.hwn H.hHW H.hG0F
   · exact newBufC_of c.hf c.h1 c.hp c.hend hA H.hFS H.hR H.hloA H.hhi (c.hCd ra hra) hBl
       (W₀ := fun lbl lsize s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) (fun _ _ h => h) H.hK

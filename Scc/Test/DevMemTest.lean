@@ -15,7 +15,7 @@ memory (`Frontend.modeBad`, `Frontend.opBad`).
   `Device.cellLayout` offset 0, 2, 4, 8 and its exact width (`movb`/`movw`/`movl`/`movq`, loads
   zero-extended by `movzbl`/`movzwl`), release and acquire included (plain `mov`s on x86-64, no
   fence); a whole-record load, one access per cell;
-* the unit's routine table: 17 slots and the trampolines of slots 14-16 in every x86-64 unit,
+* the unit's routine table: 24 slots and the trampolines of slots 14-23 in every x86-64 unit,
   whether or not it creates device memory (a unit that does not has no call to them);
 * refusals: `--host linux`, `--arch arm`, a `Ptr dev` to a non-cell type, a `Loc dev` record whose
   cells at a register offset depend on its place, and (WeakCore's checker) an array cell;
@@ -202,7 +202,7 @@ def accessLines (src : String) : List String :=
   let ls := fnLines t "wc_mk"
   ls.contains "\tje .Lwc_mk.null1" && ls.contains ".Lwc_mk.null1:" && ls.contains ".Lwc_mk.nonnull2:"
 
-/-! ## The routine table (slots 14-16 in every x86-64 unit) -/
+/-! ## The routine table (slots 14-23 in every x86-64 unit) -/
 
 /-- The table's slot count line and the device-memory trampoline jumps of a listing. -/
 def kabiLines (src : String) : List String :=
@@ -213,7 +213,7 @@ def kabiLines (src : String) : List String :=
       tbl.drop 2 ++ ls.filter fun l => l.contains "jmp *scc_kabi_1" && l.length > 20
   | .error e => [e]
 
-/-- info: 	.quad 17
+/-- info: 	.quad 24
 	jmp *scc_kabi_1(%rip)
 	jmp *scc_kabi_10(%rip)
 	jmp *scc_kabi_11(%rip)
@@ -221,10 +221,13 @@ def kabiLines (src : String) : List String :=
 	jmp *scc_kabi_13(%rip)
 	jmp *scc_kabi_14(%rip)
 	jmp *scc_kabi_15(%rip)
-	jmp *scc_kabi_16(%rip) -/
+	jmp *scc_kabi_16(%rip)
+	jmp *scc_kabi_17(%rip)
+	jmp *scc_kabi_18(%rip)
+	jmp *scc_kabi_19(%rip) -/
 #guard_msgs in #eval IO.println ("\n".intercalate (kabiLines recSrc))
 
-/-- info: 	.quad 17
+/-- info: 	.quad 24
 	jmp *scc_kabi_1(%rip)
 	jmp *scc_kabi_10(%rip)
 	jmp *scc_kabi_11(%rip)
@@ -232,7 +235,10 @@ def kabiLines (src : String) : List String :=
 	jmp *scc_kabi_13(%rip)
 	jmp *scc_kabi_14(%rip)
 	jmp *scc_kabi_15(%rip)
-	jmp *scc_kabi_16(%rip) -/
+	jmp *scc_kabi_16(%rip)
+	jmp *scc_kabi_17(%rip)
+	jmp *scc_kabi_18(%rip)
+	jmp *scc_kabi_19(%rip) -/
 #guard_msgs in #eval IO.println ("\n".intercalate (kabiLines plainSrc))
 
 -- the same table, but only the unit that creates device memory calls a device-memory routine
@@ -537,7 +543,7 @@ def keepStores (f : Func) : List Operand :=
   | _ => none) ==
   some [(1, Lower.Names.devmemMap, 2), (0, Lower.Names.devmemUnmap, 2)]
 #guard (arrLow.map fun l => errOf (Lower.Device.check l.ir)) == some "ok"
--- a unit that maps or unmaps without creating also gets slots 14-16
+-- a unit that maps or unmaps without creating also gets slots 14-23
 #guard ((lowerSrc rawCfg "
 def um{d}(a : Dev[d] * U64) : Int =
   let v = devUnmap[d] a

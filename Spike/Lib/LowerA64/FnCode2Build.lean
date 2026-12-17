@@ -184,6 +184,7 @@ theorem fnCode2_ofPlaceOKR {cfg : Scc.Config} {p : Prog} (hp : Scc.Lower.Accepte
     hcallL := Spike.Lib.LowerNode.callLk_ofAccepted2 hp hdc
     hcnt := hcnt
     hxchg := hxchg
+    hnt := Spike.Lib.LowerNode.tailAt2_noTail hp hd
     na := w.na
     henv := rfl
     hlits := rfl

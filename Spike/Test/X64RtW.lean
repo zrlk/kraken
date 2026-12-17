@@ -141,7 +141,7 @@ example {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {l : Label} {off : Nat} {p 
     (ha : ∀ σ c, n.J σ c → bAddr σ.regs b k = a) (hw : a ∈ ret0Words) (hFr : ∀ m, F m → ret0F m)
     (hno : ∀ j w, (⟨a, 8⟩, w) ∉ ownOf j) :
     NodeW (Wr rS) (Kr rS) ret0Exe ret0End R F n :=
-  Rt.nodeW_st_pre ret0_instOk ret0_own hb he hp hC hok (fun _ hs => not_tk (by rw [hs]; exact hT)) hph ha
+  Rt.nodeW_st_pre (ha8 := Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ hw) ret0_instOk ret0_own hb he hp hC hok (fun _ hs => not_tk (by rw [hs]; exact hT)) hph ha
     (ret0Words_mapped hw).1 (fun m hm => hFr m hm a hw) hno
 
 /-- The hand `nodeW_xadd_pre` from the generic one. -/
@@ -156,7 +156,7 @@ example {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {l : Label} {off : Nat} {p 
       (ownOf (ph (p + Int64.ofNat z).toBitVec.toNat))
       ⟨a, 8⟩ (fun old => (old.setWidth 64 + σ.regs.get64 r).setWidth 128) = true) :
     NodeW (Wr rS) (Kr rS) ret0Exe ret0End R F n :=
-  Rt.nodeW_xadd_pre ret0_instOk ret0_own hb he hp hC hok (fun _ hs => not_tk (by rw [hs]; exact hT))
+  Rt.nodeW_xadd_pre (ha8 := Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ hw) ret0_instOk ret0_own hb he hp hC hok (fun _ hs => not_tk (by rw [hs]; exact hT))
     (fun _ hs => not_tk (by rw [hs]; exact hT')) ha (ret0Words_mapped hw).1 (fun m hm => hFr m hm a hw) hin hupd
 
 /-- The hand `nodeW_xchg_pre` from the generic one. -/
@@ -171,7 +171,7 @@ example {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {l : Label} {off : Nat} {p 
       (ownOf (ph (p + Int64.ofNat z).toBitVec.toNat))
       ⟨a, 8⟩ (fun _ => (σ.regs.get64 r).setWidth 128) = true) :
     NodeW (Wr rS) (Kr rS) ret0Exe ret0End R F n :=
-  Rt.nodeW_xchg_pre ret0_instOk ret0_own hb he hp hC hok (fun _ hs => not_tk (by rw [hs]; exact hT))
+  Rt.nodeW_xchg_pre (ha8 := Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ hw) ret0_instOk ret0_own hb he hp hC hok (fun _ hs => not_tk (by rw [hs]; exact hT))
     (fun _ hs => not_tk (by rw [hs]; exact hT')) ha (ret0Words_mapped hw).1 (fun m hm => hFr m hm a hw) hin hupd
 
 /-- The hand `nodeW_st_post` from the generic one. -/
@@ -182,7 +182,7 @@ example {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {l : Label} {off : Nat} {p 
     (ha : ∀ σ c, n.J σ c → bAddr σ.regs b k = a) (hw : a ∈ ret0Words) (hFr : ∀ m, F m → ret0F m)
     (hno : ∀ j w, (⟨a, 8⟩, w) ∉ ownOf j) (hsub : rS.Sub ret0Λ.stackPool) :
     NodeW (Wr rS) (Kr rS) ret0Exe ret0End R (fun m => F m ∧ StackM rS m) n :=
-  Rt.nodeW_st_post ret0_instOk ret0_own hb he hp hC hok hph ha (ret0Words_mapped hw).1
+  Rt.nodeW_st_post (ha8 := Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ hw) ret0_instOk ret0_own hb he hp hC hok hph ha (ret0Words_mapped hw).1
     (fun m hm => hFr m hm a hw) hno hsub
 
 /-- The hand `nodeW_fsld_postO` from the generic one. -/
@@ -195,7 +195,7 @@ example {n : ND} {d : Reg64} {k : Int64} {z : Nat} {l : Label} {off : Nat} {p : 
     (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0)
     (hsub : rS.Sub ret0Λ.stackPool) (hFO : ∀ m, F m → StackOff rS R m) :
     NodeW (Wr rS) (Kr rS) ret0Exe ret0End R F n :=
-  Rt.nodeW_fsld_postO ret0_instOk hb he hp hC hok hph ha (ret0Words_mapped hw).2.1 hun hR hR8 hl hh hsub hFO
+  Rt.nodeW_fsld_postO (ha8 := Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ hw) ret0_instOk hb he hp hC hok hph ha (ret0Words_mapped hw).2.1 hun hR hR8 hl hh hsub hFO
 
 /-- The hand `nodeW_syscall_postO` from the generic one. -/
 example {n : ND} {z : Nat} {l : Label} {off : Nat} {p : Int64}

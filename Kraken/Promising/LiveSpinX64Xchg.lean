@@ -52,6 +52,8 @@ threads at `StartStateV` (the image, no declarations, pc at `worker`, end at
 4-byte words, the lock initially `0`. Any number of threads. -/
 structure XchgStart (states : List isa.State) (initMem : List (Loc × Val)) : Prop where
   hlc : Decls.overlaps (symV "lock") 4 (symV "counter") 4 = false
+  /-- Both words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(symV "lock", 4), (symV "counter", 4)]
   hst : ∀ s ∈ states, StartStateV s
   hL0 : (Config.init states initMem).mem.initVal ⟨symV "lock", 4⟩ = 0
 

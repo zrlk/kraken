@@ -69,7 +69,7 @@ theorem hello1_rodata_pre_runW {W : Frag isaLSE2} {K : State → State → Prop}
   have e4 := label_labelGap hp hgap
   let lab := (_root_.Executable.labels exe).label
   have e4' : lab ".L18_wc_rodata.sp0" = lab ".L18_wc_rodata.0_entry" + Int64.ofNat (4 * 4) := e4
-  refine SegW.seq (hello1_rodata_prologue_segW hp hend (nb := rN lab J0 .e)
+  refine SegW.seq (hello1_rodata_prologue_segW (htcb8 := fun σ c hJ => (hlim σ c hJ).al) hp hend (nb := rN lab J0 .e)
     hF hR hal (by omega) hhi rfl (by show SO.le ⟨-48, []⟩ (oFr 48) = true; decide) hW.pro ?_)
     (fn_segW (N := rNL lab J0 J1) (E := rX ms lab lbl J1) (fun i => ?_) RN.e)
   · intro σ c hJ

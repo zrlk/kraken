@@ -18,8 +18,8 @@ final value is `43`.
   the take route by `NPSafe.toP` (`K2₀.toScope`).
 - **Reader**: `npSafeP_of_safelyEnvGTX` (`EnvG/TakeX64Link.lean`) from
   `takeReaderX_envGT`, with `hB_TX` and the start `invTX_init` (`invGTX_init`,
-  `K1` at `σInitX`). No fault: `takeRuleRX_noFault`
-  (`noFaultRule_ofSafelyEnvGTX_struct`); the writer's is
+  `K1` at `σInitX`). No fault, for naturally aligned words: `takeRuleRX_noFault`
+  (`noFaultRule_ofSafelyEnvGTX_struct_in`); the writer's is
   `mpRuleW_envGX_noFault` (its proof does not depend on `hB`).
 - **Final argument** `takeMp_finalX`: both threads cannot hold `W`, so the
   reader's disjunct holds; it holds all of `Dt`, so its maximal write is the
@@ -127,10 +127,10 @@ theorem takeReaderX_phase1 : Phase1TreeX Arch.tso (layout takeReaderX) := by
     simp [h, Kraken.Promising.X64.toEv, DetAccess, SingleAccessS]
 
 omit [Executable.ValidLayout (layout takeReaderX)] in
-theorem takeReaderX_noFault : DirsNoFault (layout takeReaderX) := by
-  dirs_no_fault takeReaderX
-  -- `je spin`, as in `takeReaderX_phase1`
-  all_goals by_cases h : s.status.zf = true <;> simp [h, Kraken.Promising.X64.toEv, EvTree.NoFault]
+/-- The reader never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem takeReaderX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout takeReaderX) := by
+  dirs_no_fault_code_in takeReaderX hS
 
 /-- The reader's postcondition: the end of its text, `Own43`, and `ebx = 43`
 under the clean flag (the counter of `takeReaderX_envGT` projected away). -/
@@ -157,9 +157,10 @@ def takeRuleRX (P : Params) (tid : Nat) : ThreadRuleRXGS (I := isa) G₀ Arch.ts
     postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_TX P tid)
 
 /-- **The x64 reader's no-fault rule** (`NoFaultRuleSX` of its take-route
-rule), unconditional in the thread's promises. -/
-theorem takeRuleRX_noFault (P : Params) (tid : Nat) : NoFaultRuleSX (takeRuleRX (layout := layout) P tid) :=
-  noFaultRule_ofSafelyEnvGTX_struct _ _ _ _ _ _ takeReaderX_noFault
+rule), for naturally aligned words, unconditional in the thread's promises. -/
+theorem takeRuleRX_noFault (P : Params) (tid : Nat) (hal : (mpS P).Aligned) :
+    NoFaultRuleSX (takeRuleRX (layout := layout) P tid) :=
+  noFaultRule_ofSafelyEnvGTX_struct_in _ _ _ _ _ _ (takeReaderX_noFault hal)
 
 end Reader
 

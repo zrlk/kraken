@@ -52,9 +52,10 @@ theorem worker_phase1 [Executable.ValidLayout (layout worker)] : Phase1TreeX Arc
   -- `jmp done`
   all_goals simp [RelRegOrMem.interp, Kraken.Promising.X64.toEv, DetAccess, SingleAccessS]
 
-theorem worker_noFault : DirsNoFault (layout worker) := by
-  dirs_no_fault worker
-  all_goals by_cases h : s.status.zf = true <;> simp [h, Kraken.Promising.X64.toEv, EvTree.NoFault]
+/-- The worker never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem worker_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout worker) := by
+  dirs_no_fault_code_in worker hS
 
 /-- The worker's postcondition: the end of its text and `edx = 1 → D6` (the
 counter of `worker_envG` projected away). -/
@@ -86,10 +87,11 @@ def dkRule [Executable.ValidLayout (layout worker)] (tid : Nat) (f o c : BitVec 
     worker_phase1 postOfX_end (not_instrStepEnv_of_end_labels _ 1)
     (fun cfg t r g cl σ h1 h2 h3 h4 => hB cfg r g (hB_D tid f o c cfg t r g cl σ h1 h2 h3 h4))
 
-/-- **The worker's rule excludes faults.** -/
+/-- **The worker's rule excludes faults**, for naturally aligned flags and
+counter. -/
 theorem dkRule_noFault [Executable.ValidLayout (layout worker)] (tid : Nat) (f o c : BitVec 64)
-    {B : Config isa → Res → Ghost → Prop} (hB : ∀ cfg r g, DkThreadEnd tid f o c cfg r → B cfg r g) :
-    NoFaultRule (dkRule tid f o c hB) :=
-  noFaultRule_ofSafelyEnvGX_struct _ _ _ _ _ _ worker_noFault
+    {B : Config isa → Res → Ghost → Prop} (hB : ∀ cfg r g, DkThreadEnd tid f o c cfg r → B cfg r g)
+    (hal : (dkS f o c).Aligned) : NoFaultRule (dkRule tid f o c hB) :=
+  noFaultRule_ofSafelyEnvGX_struct_in _ _ _ _ _ _ (worker_noFault hal)
 
 end Kraken.Promising.X64.EnvG.Dekker

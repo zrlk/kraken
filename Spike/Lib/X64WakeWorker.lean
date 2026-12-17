@@ -188,14 +188,15 @@ theorem seg_wkTailW (hF : FStable R F) (hR : R.OK) (hlo : R.lo ≤ -32) (hhi : 8
     (hcode : Code c0 c1 c2 A B rbp0 ra tp (R.addr 0) exe endPc)
     (hunpk : SegT p lbl ms
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .unpk))
-      (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .x14))) :
+      (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .x14)))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegT p lbl ms (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .e))
       (fun s c => ∃ x, At exe endPc R F (E c2 rbp0 ra tp x) s c) := by
   refine fn_segT (N := N _ c0 c1 c2 A B rbp0 ra tp (R.addr 0)) (E := E c2 rbp0 ra tp) (fun i => ?_) PN.e
   cases i
   case e => node b0 b0_ok e; rw [N, b0_run]; hit PN.st
   case st =>
-    refine (relStore_nd (A := A) (fun s he hn => hcode.st s he hn) hdm fun m σ c _ _ hJ => ?_).toT
+    refine (relStore_nd (hlbl8 := hlbl8) (A := A) (fun s he hn => hcode.st s he hn) hdm fun m σ c _ _ hJ => ?_).toT
     obtain ⟨⟨rfl, hJ⟩, hc, ha⟩ := hJ
     refine ⟨by rw [bAddr, hc]; simp, d, a, b, e1, ty, tb, w, wb, ht, hev, hv, htag, hevb,
       by rw [ha]; exact hvb, ?_⟩
@@ -292,10 +293,11 @@ theorem seg_wkTailWU (hF : FStable R F) (hR : R.OK) (hlo : R.lo ≤ -72) (hhi : 
     (hpentry : (_root_.Executable.labels exe).label ".Lscc_rt_unpark.entry" =
       (_root_.Executable.labels exe).label "scc_rt_unpark" + 12)
     (hx14 : (_root_.Executable.labels exe).label ".Lwc_worker.x0" =
-      (_root_.Executable.labels exe).label ".Lwc_worker.entry" + 14 + 9) :
+      (_root_.Executable.labels exe).label ".Lwc_worker.entry" + 14 + 9)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegT p lbl ms (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .e))
       (fun s c => ∃ x, At exe endPc R F (E c2 rbp0 ra tp x) s c) :=
-  seg_wkTailW hF hR (Int.le_trans hlo (by decide)) hhi hdm ht hev hv htag hevb hvb hc1 hcode
+  seg_wkTailW (hlbl8 := hlbl8) hF hR (Int.le_trans hlo (by decide)) hhi hdm ht hev hv htag hevb hvb hc1 hcode
     (seg_unparkCallW hF hR hlo hhi hK hS htp4 htu hhu hevu hvu hc2 hpcode hpentry hx14)
 
 end Proof
@@ -407,7 +409,7 @@ theorem seg_thrTailW {Q : Frag isa} (hF : FStable R F) (hR : R.OK) (hlo : R.lo �
     fun _ _ ⟨x, _⟩ => x.elim
   cases i
   case x12 =>
-    refine (ownFsld_nd (by decide) hF (fun s he hn => hcode.x12 s he hn) hown fun m σ c _ hm hJ => ?_).toT
+    refine (ownFsld_nd (hA8 := hT.al) (by decide) hF (fun s he hn => hcode.x12 s he hn) hown fun m σ c _ hm hJ => ?_).toT
     obtain ⟨hc0, hfs, hbp⟩ := hJ
     have ha : σ.regs.fsBase.toBitVec + (0 : Int64).toBitVec = tp := by rw [hfs]; exact BitVec.add_zero tp
     refine ⟨ha, hT.rt, hT.mp, hT.unmapped m hm, c, .refl c, ?_⟩
@@ -423,7 +425,7 @@ theorem seg_thrTailW {Q : Frag isa} (hF : FStable R F) (hR : R.OK) (hlo : R.lo �
     obtain ⟨rfl, hc, ha⟩ := hJ
     have hA : bAddr σ.regs .rcx 24 = tp + 24#64 := by rw [bAddr, hc]; rfl
     rw [hA, ha]
-    exact ⟨hS.rt, hS.mp, hS.G, hS.unmapped m hm, c, .refl c, by hit PN.n2⟩
+    exact ⟨hS.al, hS.rt, hS.mp, hS.G, hS.unmapped m hm, c, .refl c, by hit PN.n2⟩
   case n2 => node b1 b1_ok n2; rw [N, b1_run]; hit PN.sys
   case sys =>
     refine texit_nd hK (fun s he hn => hcode.sys s he hn) fun σ c ⟨hc, h60⟩ => ⟨?_, a, by rw [hc]; exact ht⟩

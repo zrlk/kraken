@@ -69,7 +69,7 @@ theorem main_call_segW {W : Frag isaLSE2} {K : State → State → Prop} {ms : M
   have e1 : (_root_.Executable.labels exe).label ".L1_scc_rt_main.sp0" =
       (_root_.Executable.labels exe).label ".L1_scc_rt_main.0_entry" + Int64.ofNat (4 * 1) :=
     label_labelGap hp hg1
-  refine SegW.seq (prologue_seg_ofW hp hend hello_mainPro (nb := mN0 lab J) (by decide) (by decide) hF hR hal
+  refine SegW.seq (prologue_seg_ofW (htcb8 := fun σ c hJ => (hlimM σ c hJ).al) hp hend hello_mainPro (nb := mN0 lab J) (by decide) (by decide) hF hR hal
     (by show R.lo ≤ -80; omega) hhi (by simp [Spike.Lib.offOk]) rfl
     (by show SO.le ⟨-80, []⟩ (oFr 80) = true; decide) hpro ?_)
     (seg_oneW (seg_ndW (by simp [mB0]) mB0_ok hF hR hal (by omega) hhi

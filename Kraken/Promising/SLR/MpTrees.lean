@@ -101,12 +101,13 @@ theorem exec_w_mov2 (st : State) (h : At mpWriter st 0) :
 /-- `str w2, [x1]` (position 1): a plain store of `X2`'s low word to the data
 word. -/
 theorem exec_w_str (st : State) (h : At mpWriter st 1) {d : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none)
+    (hal : EvTree.naturallyAligned 4 d = true) :
     isa.exec st = some (.store .plain false ⟨d, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X2.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout mpWriter).addrOf 2))) := by
   rw [next_pc h (by decide)]
-  wcell h 1 [hx1, hdd]
+  wcell h 1 [hx1, hdd, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `mov w3, #1` (position 2): silent, `X3 := 1`. -/
 theorem exec_w_mov3 (st : State) (h : At mpWriter st 2) :
@@ -118,12 +119,13 @@ theorem exec_w_mov3 (st : State) (h : At mpWriter st 2) :
 /-- `stlr w3, [x0]` (position 3): a release store of `X3`'s low word to the
 flag. -/
 theorem exec_w_stlr (st : State) (h : At mpWriter st 3) {f : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none)
+    (hal : EvTree.naturallyAligned 4 f = true) :
     isa.exec st = some (.store .rel false ⟨f, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X3.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout mpWriter).addrOf 4))) := by
   rw [next_pc h (by decide)]
-  wcell h 3 [hx0, hdf]
+  wcell h 3 [hx0, hdf, EvTree.accessChecked, atomicOK_eq, hal]
 
 end Writer
 
@@ -164,13 +166,14 @@ local macro "rcell" h:ident i:num "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : ta
 
 /-- `ldar w3, [x0]` (position 1): an acquire load of the flag into `X3`. -/
 theorem exec_r_ldar (st : State) (h : At mpReader st 1) {f : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none)
+    (hal : EvTree.naturallyAligned 4 f = true) :
     isa.exec st = some (.load .acq false ⟨f, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X3 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout mpReader).addrOf 2))) := by
   rw [next_pc h (by decide)]
-  rcell h 1 [hx0, hdf]
+  rcell h 1 [hx0, hdf, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cbz w3, spin` (position 2): silent, back to `spin` when `X3`'s low word
 is zero. -/
@@ -183,13 +186,14 @@ theorem exec_r_cbz (st : State) (h : At mpReader st 2) :
 
 /-- `ldr w4, [x1]` (position 3): a plain load of the data word into `X4`. -/
 theorem exec_r_ldr (st : State) (h : At mpReader st 3) {d : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none)
+    (hal : EvTree.naturallyAligned 4 d = true) :
     isa.exec st = some (.load .plain false ⟨d, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X4 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout mpReader).addrOf 4))) := by
   rw [next_pc h (by decide)]
-  rcell h 3 [hx1, hdd]
+  rcell h 3 [hx1, hdd, EvTree.accessChecked, atomicOK_eq, hal]
 
 end Reader
 

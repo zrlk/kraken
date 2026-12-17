@@ -307,8 +307,9 @@ theorem hlandRd_UX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
       have hf : ((MSU) [FR]).off q.n q.τ = 8 := Spike.Lib.LowerX64.arOf_off_eq (Λ := (Ly).Λ) hqU.accs
       have hu : ((MSU) [FR]).units q.n q.τ = q.n * TermRun.nWords us + 1 :=
         Spike.Lib.LowerX64.arOf_units_fit (Ly).Λ q.n q.τ us hus (Nat.le_trans (Nat.le_add_left _ old) hold)
+      have hh8 : ((MSU) [FR]).heap % 8 = 0 := hqU.heap8
       show ((MSU) [FR]).heap + 8 ≤ b ∧ b + 8 * w ≤ ((MSU) [FR]).heap + 16 * ((MSU) [FR]).cells ∧
-        w + 1 ≤ ((MSU) [FR]).cells
+        w + 1 ≤ ((MSU) [FR]).cells ∧ b % 8 = 0
       rw [hf] at hb'; rw [hu, hcl] at hold; rw [hcl]; subst hw
       omega
     exact ⟨hAL, fun hU' => hRdU (TOP) m0 σC ⟨q, hqU⟩ _ (fun _ h => h.1)

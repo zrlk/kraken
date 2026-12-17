@@ -132,7 +132,7 @@ theorem end_stuckH {m : Nat} (hm : 5 ≤ m) {c' : Cfg} (hS : mstepH pW k0 arch0 
     obtain ⟨th, hth, hb⟩ := Option.map_eq_some_iff.mp e
     have hx := hh'.havocT hth
     generalize th.term = tm at hb hx
-    cases tm <;> simp_all [HavocT]
+    cases tm <;> simp_all [HavocT, AllocT]
 
 theorem rF_fair : FairS (machineE pW k0 arch0) rF D0 := by
   constructor

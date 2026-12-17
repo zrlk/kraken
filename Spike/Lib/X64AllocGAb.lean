@@ -147,7 +147,14 @@ theorem nodeW_ab_st {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc := cellOf hI hb he hs hn hpc
   have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_store_agrees hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b k) with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_store_unalG hc ha' (ha σ c s.st.1 hJ hD) hal
+    refine ⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
+      fun _ h => h⟩
+    rw [hf] at ht; cases ht; trivial
+  | true =>
+  have hex := exec_store_agrees hc ha' (ha σ c s.st.1 hJ hD) hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
   refine ⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
     fun _ h => h⟩
   rw [hex] at ht
@@ -167,7 +174,13 @@ theorem nodeW_ab_xadd {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K ok
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc := cellOf hI hb he hs hn hpc
   have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_xaddG_agrees (w := .W64) hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
+  by_cases hok8 : (bAddr σ.regs b k).toNat % 64 ≤ 56
+  case neg =>
+    obtain ⟨_, hf⟩ := exec_xadd_splitG hc ha' (ha σ c s.st.1 hJ hD) hok8
+    refine ⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
+      fun _ h => h⟩
+    rw [hf] at ht; cases ht; trivial
+  have hex := exec_xadd_lineG hc ha' (ha σ c s.st.1 hJ hD) hok8 (Spike.Lib.X64.agrees_of_decls hdc _ _)
   refine ⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
     fun _ h => h⟩
   rw [hex] at ht

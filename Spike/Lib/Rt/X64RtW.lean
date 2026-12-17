@@ -541,12 +541,13 @@ theorem nodeW_st_pre {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okP
     (hT : ∀ s : State, pcOf s = p.toBitVec.toNat → ¬ Tk s)
     (hph : ph (p + Int64.ofNat z).toBitVec.toNat = ph p.toBitVec.toNat)
     (ha : ∀ σ c, n.J σ c → bAddr σ.regs b k = a) (hmw : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨a, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) (hno : ∀ j w, (⟨a, 8⟩, w) ∉ ownOf j) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) (hno : ∀ j w, (⟨a, 8⟩, w) ∉ ownOf j)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F n :=
   nodeW_pre hI hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellOf hI hb he hs hn hpc
     have ha' : eaddr s z (mB b k) = a := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha σ c hJ)
-    have hex := exec_store_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_store_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown', htk⟩ := store_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := s.st.1) (V := (s.st.1.regs.get (.low r .W64)).setWidth 128) hmw
       (next_same hI hpc hph _).2
@@ -563,12 +564,13 @@ theorem nodeW_st_post {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K ok
     (hph : ph (p + Int64.ofNat z).toBitVec.toNat = ph p.toBitVec.toNat)
     (ha : ∀ σ c, n.J σ c → bAddr σ.regs b k = a) (hmw : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨a, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) (hno : ∀ j w, (⟨a, 8⟩, w) ∉ ownOf j)
-    (hsub : rS.Sub Λ.stackPool) :
+    (hsub : rS.Sub Λ.stackPool)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R (fun m => F m ∧ StackM rS m) n :=
   nodeW_post hI hp hok hsub fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellOf hI hb he hs hn hpc
     have ha' : eaddr s z (mB b k) = a := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha σ c hJ)
-    have hex := exec_store_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_store_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown', htk⟩ := store_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := s.st.1) (V := (s.st.1.regs.get (.low r .W64)).setWidth 128) hmw
       (next_same hI hpc hph _).2
@@ -586,12 +588,13 @@ theorem nodeW_ld_pre {kp : Nat}
     (hT : ∀ s : State, pcOf s = p.toBitVec.toNat → ¬ Tk s)
     (hph : ph (p + Int64.ofNat z).toBitVec.toNat = ph p.toBitVec.toNat)
     (ha : ∀ σ c, n.J σ c → bAddr σ.regs b k = a) (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨a, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F n :=
   nodeW_pre hI hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellOf hI hb he hs hn hpc
     have ha' : eaddr s z (mB b k) = a := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha σ c hJ)
-    have hex := exec_load_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_load_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown', htk⟩ := load_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s) (z := z)
       (m := fun v => { s.st.1 with regs := s.st.1.regs.set (.low r .W64) (v.setWidth 64) })
       hmr (fun _ => (next_same hI hpc hph _).2) (fun _ => (next_same hI hpc hph _).1)
@@ -610,14 +613,15 @@ theorem nodeW_fsld_postO {kp : Nat}
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨a, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) (hR : R.OK) (hR8 : R.base.toNat % 8 = 0)
     (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0)
-    (hsub : rS.Sub Λ.stackPool) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hFO : ∀ m, F m → StackOff rS R m)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F n :=
   nodeW_postO hI hp hok hR hR8 hl hh hsub hFO fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellOf hI hb he hs hn hpc
     have ha' : fsAddr s z { base := none, idx := none, disp := .int64 k } = a := by
       rw [← ha σ c hJ]
       simp [fsAddr, eaddr, AddrExpr.interp, ConstExpr.interp, hA.regs]
-    have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown', htk⟩ := load_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s) (z := z)
       (m := fun v => { s.st.1 with regs := s.st.1.regs.set (.low d .W64) (v.setWidth 64) })
       hmr (fun _ => (next_same hI hpc hph _).2) (fun _ => (next_same hI hpc hph _).1)
@@ -638,12 +642,13 @@ theorem nodeW_xadd_pre {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K o
     (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
     (hin : ∃ v, (⟨a, 8⟩, v) ∈ ownOf (ph p.toBitVec.toNat))
     (hupd : ∀ σ c, n.J σ c → ownUpdB (ownOf (ph p.toBitVec.toNat)) (ownOf (ph (p + Int64.ofNat z).toBitVec.toNat))
-      ⟨a, 8⟩ (fun old => (old.setWidth 64 + σ.regs.get64 r).setWidth 128) = true) :
+      ⟨a, 8⟩ (fun old => (old.setWidth 64 + σ.regs.get64 r).setWidth 128) = true)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F n :=
   nodeW_pre hI hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellOf hI hb he hs hn hpc
     have ha' : eaddr s z (mB b k) = a := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha σ c hJ)
-    have hex := exec_xaddG_agrees (w := .W64) hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_xaddG_agrees (w := .W64) hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     have hpc4 : ∀ m, (after s z m).st.2 = p + Int64.ofNat z := fun _ => by rw [← hpc]
     obtain ⟨hT'', hown', htk⟩ := rmw_facts (Λ := Λ) (own := own) (Tk := Tk) (s := s) (k := .acqRel)
       (nr := false) (z := z)
@@ -674,12 +679,13 @@ theorem nodeW_xchg_pre {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K o
     (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
     (hin : ∃ v, (⟨a, 8⟩, v) ∈ ownOf (ph p.toBitVec.toNat))
     (hupd : ∀ σ c, n.J σ c → ownUpdB (ownOf (ph p.toBitVec.toNat)) (ownOf (ph (p + Int64.ofNat z).toBitVec.toNat))
-      ⟨a, 8⟩ (fun _ => (σ.regs.get64 r).setWidth 128) = true) :
+      ⟨a, 8⟩ (fun _ => (σ.regs.get64 r).setWidth 128) = true)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F n :=
   nodeW_pre hI hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellOf hI hb he hs hn hpc
     have ha' : eaddr s z (mB b k) = a := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha σ c hJ)
-    have hex := exec_xchgG_agrees (w := .W64) hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_xchgG_agrees (w := .W64) hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     have hpc4 : ∀ m, (after s z m).st.2 = p + Int64.ofNat z := fun _ => by rw [← hpc]
     obtain ⟨hT'', hown', htk⟩ := rmw_facts (Λ := Λ) (own := own) (Tk := Tk) (s := s) (k := .acqRel)
       (nr := false) (z := z)
@@ -707,12 +713,13 @@ theorem nodeW_stown_pre {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K 
     (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
     (hin : ∃ v, (⟨a, 8⟩, v) ∈ ownOf (ph p.toBitVec.toNat))
     (hupd : ∀ σ c, n.J σ c → ownUpdB (ownOf (ph p.toBitVec.toNat)) (ownOf (ph (p + Int64.ofNat z).toBitVec.toNat))
-      ⟨a, 8⟩ (fun _ => (σ.regs.get64 r).setWidth 128) = true) :
+      ⟨a, 8⟩ (fun _ => (σ.regs.get64 r).setWidth 128) = true)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F n :=
   nodeW_pre hI hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellOf hI hb he hs hn hpc
     have ha' : eaddr s z (mB b k) = a := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha σ c hJ)
-    have hex := exec_store_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_store_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     have hpc4 : (after s z s.st.1).st.2 = p + Int64.ofNat z := by rw [← hpc]
     obtain ⟨v, hv⟩ := hin
     obtain ⟨hT'', hown', htk⟩ := store_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s) (z := z)

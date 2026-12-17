@@ -181,13 +181,13 @@ theorem x64_start_segW {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true) (hs : o.
       ⟨limA (tpOf (Ret0.pinA (Ly).lab + 0#64 + 8#64)), 8⟩ = true := by
     rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]
     exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
-  have hU := userCallW_sw (ra := ((Ly).lab bareMC.sp0).toBitVec) (tcb := Ret0.pinA (Ly).lab + 0#64 + 8#64)
+  have hU := userCallW_sw (hT8 := by rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (ra := ((Ly).lab bareMC.sp0).toBitVec) (tcb := Ret0.pinA (Ly).lab + 0#64 + 8#64)
     (ms := MS rd G lbl lsize) (Dt := Dt) (Z := bareMC.Z) (L := swL fr.size) (D := (fr.size : Int) + 48)
     hd hf (by omega) hpro hr hbody hI (Int.le_refl _) hD8 h8 hok hL hL8 hZ8 hZ hphB hphP hC0 hmr hsub hfit hab
     (hprog_ofPlaceOK h i) (hsysIn_ofPlaceOK h i) (Spike.Lib.X64.PhRec.abortPhOk_ofPlaceOK h i) himm
     (hrel_ofPlaceOK h i) (htk_ofPlaceOK h i) (hk_ofPlaceOK h i) (hKex_ofPlaceOK h i) (hms_ofPlaceOK h i) rfl
     hwr
-  have hs3 := swUW_gen_dt (F := F') (R := EC E) hI hrc.tail hrc.main hC0
+  have hs3 := swUW_gen_dt (hT8 := by rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (F := F') (R := EC E) hI hrc.tail hrc.main hC0
     (fun c v (hp : UPost [d] lbl Spike.Lib.X64Consumer.c0 c v) => hp.1 ▸ hC0) hmph hsw h8 hok (by omega) hL8 hZ
     hZ8 hps hkm hmr hsub hfit hU
   have hEC := ec_facts _ hE hsub

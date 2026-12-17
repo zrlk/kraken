@@ -60,7 +60,7 @@ theorem spin_cmpx_live_oneShot_pf_runner [Executable.ValidLayout (layout cmpxIma
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   rw [mapC_init]
   exact SpinX64CmpxPF.spin_cmpx_live_oneShot_pf fuel _ initMem
-    ⟨hs.hlc, fun s h => by
+    ⟨hs.hlc, hs.hal, fun s h => by
       obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
       have h'' := hs.hst s' h'
       exact ⟨h''.exe, rfl, h''.pc, h''.endPc, h''.split⟩, hs.hL0⟩
@@ -89,6 +89,7 @@ theorem spin_cmpx_live_oneShot_pf_runnerN (fuel N : Nat) :
   spin_cmpx_live_oneShot_pf_runner_concrete fuel _ _
     ⟨by show cmpxDeclsD.resolve _ 4 = _; rw [symC_lock]; rfl,
      by show cmpxDeclsD.resolve _ 4 = _; rw [symC_counter]; rfl,
+     by rw [symC_lock, symC_counter]; decide,
      by rw [symC_lock, symC_counter]; decide,
      fun s hs => (List.eq_of_mem_replicate hs) ▸ cmpxWorkerD0_start,
      by rw [symC_lock]; simp only [Config.init_mem]; decide⟩
@@ -125,7 +126,7 @@ theorem spin_xchg_live_oneShot_pf_runner [Executable.ValidLayout (layout spinIma
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   rw [mapC_init]
   exact SpinX64XchgPF.spin_xchg_live_oneShot_pf fuel _ initMem
-    ⟨hs.hlc, fun s h => by
+    ⟨hs.hlc, hs.hal, fun s h => by
       obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
       have h'' := hs.hst s' h'
       exact ⟨h''.exe, rfl, h''.pc, h''.endPc, h''.split⟩, hs.hL0⟩
@@ -154,6 +155,7 @@ theorem spin_xchg_live_oneShot_pf_runnerN (fuel N : Nat) :
   spin_xchg_live_oneShot_pf_runner_concrete fuel _ _
     ⟨by show spinDeclsD.resolve _ 4 = _; rw [symV_lock]; rfl,
      by show spinDeclsD.resolve _ 4 = _; rw [symV_counter]; rfl,
+     by rw [symV_lock, symV_counter]; decide,
      by rw [symV_lock, symV_counter]; decide,
      fun s hs => (List.eq_of_mem_replicate hs) ▸ spinWorkerD0_start,
      by rw [symV_lock]; simp only [Config.init_mem]; decide⟩

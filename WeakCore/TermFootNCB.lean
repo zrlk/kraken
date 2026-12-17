@@ -22,7 +22,7 @@ theorem footB1_boxFr {g : G} {n : Nat} {env : Env} {r : Memory × List Ts × TTh
 /-- **(FootNCB) `tstepMF_stepN` at `AllocT`, with `FootNCE` and `FootB1` on the witness.** -/
 theorem tstepMF_stepNB {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     {cx : Cx} {ρ : Nat → Nat} {η : TEnv}
-    (hAl : AllocT th.term) (hP : ProgT p) (hn : 0 < g.n)
+    (hAl : TermFootNC.AllocT th.term) (hP : ProgT p) (hn : 0 < g.n)
     (hsc : StepScope cx th.term)
     (hT : TypedK p η cx th.term) (hi : FInv ρ η th.σs (Resume p th.stack) cx th.env)
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th)) (hbf : g.boxFence = true)
@@ -76,7 +76,7 @@ theorem tstep_footprintK_ncB {p : Prog} {g : G} {mem : Memory} {pairs : List Ts}
         ThInvE p E' r.2.2 ∧ MemInv g E' (stOf r.1 r.2.1 r.2.2) ∧ (∀ l, PubAt th l → E'.pfr l ≠ none) ∧
         FootNCE (CE η) E' r ∧ FootB1 g th.nalloc th.env r E' ∧ TermTyped.BumpIf th E' ∧
         NewCellSto g ρ η th E' := by
-  by_cases hAl : AllocT th.term
+  by_cases hAl : TermFootNC.AllocT th.term
   rotate_left
   · by_cases hbi : ∃ x bb ib v e, th.term = .let_ x (.bufInit bb ib v) e
     · obtain ⟨x, bb, ib, v, e, hterm⟩ := hbi

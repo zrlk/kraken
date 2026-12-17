@@ -113,4 +113,17 @@ theorem noFault_QX64_code {A : Arch} {tid : Nat} {pl : Plan} {S : SharedEnv.Layo
     rw [this] at hex; cases hex
   · exact noFault_of_exec_step he hds hnf hR tree hex
 
+/-- **Every tree from a `QX64`-state is fault-free**, from
+`DirsNoFaultCodeIn S` (`noFault_QX64_code` under rule H). -/
+theorem noFault_QX64_code_in {A : Arch} {tid : Nat} {pl : Plan} {S : SharedEnv.Layout}
+    {e : Kraken.Executable Directive} [Kraken.Executable.ValidLayout e] {endPc : Int64}
+    {post : MachineState × EStateX → Prop} (hnf : DirsNoFaultCodeIn S e) (hpost : ∀ y, post y → y.1.2 = endPc) :
+    ∀ st σ tree, QX64 A tid pl S e endPc post st σ → isa.exec st = some tree → tree.NoFault := by
+  intro st σ tree h hex
+  obtain ⟨he, hds, hend, -, hsafe⟩ := h
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact hpost _ hp)
+    rw [this] at hex; cases hex
+  · exact noFault_of_exec_step_in he hds hnf hR tree hex
+
 end Kraken.Promising.X64.EnvG

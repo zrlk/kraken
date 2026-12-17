@@ -39,7 +39,7 @@ theorem PlaceW.imageIn_of_placeW (h : PlaceW cfg Λ o) : Scc.Cert.Link.A64.image
 
 /-- **A8**: the heap checks. -/
 theorem PlaceW.heapOk_of_placeW (h : PlaceW cfg Λ o) : Scc.Cert.PlaceOK.A64.heapOk o Λ = true := by
-  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.A64.a8, Bool.and_eq_true] at h8; exact h8.2
+  have h8 := h.a8; simp only [Scc.Cert.PlaceOK.A64.a8, Bool.and_eq_true] at h8; exact h8.1.2
 
 /-- **A8**: the arena fits the heap region. -/
 theorem PlaceW.heapSize_of_placeW (h : PlaceW cfg Λ o) : 16 * allocCells ≤ Λ.heap.size := by
@@ -127,7 +127,7 @@ theorem arOf_ok (h : PlaceW cfg Λ o) (hc : CtrZ o) : (arOf Λ).OK :=
   Arena.ofWords_ok (ctr_out_of_placeW h hc) (by decide)
     (by have := ctr_data_of_placeW h hc; have := data_below_of_placeW h
         simp only [Range.contains] at *; omega)
-    fun _ _ _ => Nat.zero_le _
+    (fun _ _ _ => Nat.zero_le _) (by have : Λ.heap.lo % 16 = 0 := (PlaceW.wf_of_placeW h).aligned Λ.heap (by simp [Scc.Sem.Layout.regions]); omega)
 
 /-- **`hsub`: the arena lies in the heap region** (A8's `heapSizeOk`). -/
 theorem arOf_sub (h : PlaceW cfg Λ o) : (Range.mk (arOf Λ).heap (16 * (arOf Λ).cells)).Sub Λ.heap :=

@@ -106,6 +106,8 @@ theorem takeT {a : BitVec 64} {rS : Range} {lbl' : Lbl} {c0 : Ctl} {R : Spike.Li
     (fun m hm => by rw [hlk]; exact Spike.Lib.A64.PhRec.rtF_lock (hFr m hm))
     (fun m hm => by rw [hfr]; exact Spike.Lib.A64.PhRec.rtF_freeN (hFr m hm))
     (fun m hm => by rw [hnx]; exact Spike.Lib.A64.PhRec.rtF_next (hFr m hm)) hrS hsub hro hSM
+    (hL8 := by rw [hlk]; exact L.words_al _ L.lock_mem) (hN8 := by rw [hfr]; exact L.words_al _ L.freeN_mem)
+    (hX8 := by rw [hnx]; exact L.words_al _ L.next_mem)
 
 /-- info: 'Spike.Lib.A64.WakePh.StartTi.take_labs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms take_labs

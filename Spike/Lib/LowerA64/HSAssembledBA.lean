@@ -135,7 +135,7 @@ theorem hS_assembledBAC {Dt : State → Prop} {ty : Ty}
       [meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p))]), ("u", .unit, [])] none := by
     simp only [th02, hty]
   rw [← hrt]
-  exact setupCallWSB_ofPlaceOKC h (Λw := (Ly).Λ) c hc hraS hs hu hna hfn hZU hc0 hcE hms hL
+  exact setupCallWSB_ofPlaceOKC (hL8 := by first | (rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) | (rw [Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))) h (Λw := (Ly).Λ) c hc hraS hs hu hna hfn hZU hc0 hcE hms hL
     (Spike.Lib.LowerNode.imms2Me_setupK hty) (valRep_meW2_of_placeOKAtA h _) hmr hun hsub hfit hpN
     fun F' hR0 hal hF' hFF g fr hra htp hct hGF hbase =>
       hpre F' hR0 hal hF' hFF g fr hra htp hct (fun j G0 => setupBot_ofGF hGF hbase j G0) hbase

@@ -37,7 +37,8 @@ theorem ownFsld_ndW {W : Frag isa} {K : State → State → Prop}
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
       σ.regs.fsBase.toBitVec + k.toBitVec = A ∧ ms.rt A.toNat ∧ ms.mp ⟨A, 8⟩ false ∧
       Mem.loadInt m.dmem A 8 = none ∧
-      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d v σ⟩ c') :
+      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d v σ⟩ c')
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (fsDir d k) z := (hcode s he hn).cell0 rfl rfl hpc
@@ -45,7 +46,7 @@ theorem ownFsld_ndW {W : Frag isa} {K : State → State → Prop}
   have ha : fsAddr s z { base := none, idx := none, disp := .int64 k } = A := by
     rw [← hA0]
     simp [fsAddr, eaddr, AddrExpr.interp, ConstExpr.interp, hA.regs]
-  have hex := exec_movfs_load_agrees hc ha hdm (agrees_of_decls hdc _ _)
+  have hex := exec_movfs_load_agrees hc ha hdm (Spike.Lib.Align.al_of_toNat hA8) (agrees_of_decls hdc _ _)
   refine .rtLoad _ _ _ c' hex hrt hmp hr fun w _ ho => ?_
   obtain rfl := ho _ (hown s he hn hpc)
   rw [setWidth_128_64]
@@ -71,9 +72,10 @@ theorem ownFsld_nd {n : ND} {d : Reg64} {k : Int64} {z : Nat} {A v : BitVec 64} 
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
       σ.regs.fsBase.toBitVec + k.toBitVec = A ∧ ms.rt A.toNat ∧ ms.mp ⟨A, 8⟩ false ∧
       Mem.loadInt m.dmem A 8 = none ∧
-      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d v σ⟩ c') :
+      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d v σ⟩ c')
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  (ownFsld_ndW (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
+  (ownFsld_ndW (hA8 := hA8) (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
     hd hF hcode hown hedge).toSeg
 
 end Fn

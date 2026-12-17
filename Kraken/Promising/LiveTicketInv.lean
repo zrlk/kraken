@@ -79,12 +79,15 @@ structure Static (x o c : BitVec 64) (s : isa.State) : Prop where
   dx : Mem.loadInt s.st.1.dmem x 4 = none
   dO : Mem.loadInt s.st.1.dmem o 4 = none
   dc : Mem.loadInt s.st.1.dmem c 4 = none
+  ax : EvTree.naturallyAligned 4 x = true
+  aO : EvTree.naturallyAligned 4 o = true
+  ac : EvTree.naturallyAligned 4 c = true
 
 omit hv in
 theorem Static.goto {x o c : BitVec 64} {s : isa.State} (h : Static x o c s) (md : MachineData) (pc : Int64)
     (h0 : md.regs.X0 = s.st.1.regs.X0) (h1 : md.regs.X1 = s.st.1.regs.X1) (h2 : md.regs.X2 = s.st.1.regs.X2)
     (hd : md.dmem = s.st.1.dmem) : Static x o c (TicketTrees.goto s md pc) :=
-  ⟨h.exe, h.decls, h.endPc, h0 ▸ h.x0, h1 ▸ h.x1, h2 ▸ h.x2, hd ▸ h.dx, hd ▸ h.dO, hd ▸ h.dc⟩
+  ⟨h.exe, h.decls, h.endPc, h0 ▸ h.x0, h1 ▸ h.x1, h2 ▸ h.x2, hd ▸ h.dx, hd ▸ h.dO, hd ▸ h.dc, h.ax, h.aO, h.ac⟩
 
 /-- The register facts at each pc position, for the ticket now served `m`. -/
 def PcInv (m : Nat) (s : MachineData) : Nat → Prop
@@ -151,14 +154,14 @@ theorem s2 (hpc : t.st.st.2 = pcA 2) :
       oc.mem = (mem.append { loc := L4 x, val := (BitVec.setWidth 128
         (BitVec.setWidth 32 old + BitVec.setWidth 32 t.st.st.1.regs.X6.toBitVec)), tid }).1 ∧
       oc.thread.prom = [] :=
-  spec_rmw _ _ rfl hp (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho
+  spec_rmw _ _ rfl hp (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho
 
 theorem s4 (hpc : t.st.st.2 = pcA 4) :
     ∃ ts v, oc.thread.st = TicketTrees.goto t.st
         { t.st.st.1 with regs := t.st.st.1.regs.setXReg .X4 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) } (pcA 5) ∧
       mem.read? (L4 o) ts = some v ∧ (mem.lastWrite (L4 o) ≤ t.views.getCoh (L4 o) → v = mem.finalVal (L4 o)) ∧
       oc.mem = mem ∧ oc.thread.prom = t.prom ∧ ∃ ν, TraceEv.read (L4 o) ts v ν ∈ oc.log :=
-  spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+  spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
 
 theorem s5 (hpc : t.st.st.2 = pcA 5) :
     ∃ sf : StatusFlags, oc.thread.st = TicketTrees.goto t.st { t.st.st.1 with status := sf } (pcA 6) ∧
@@ -179,7 +182,7 @@ theorem s7 (hpc : t.st.st.2 = pcA 7) :
         { t.st.st.1 with regs := t.st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) } (pcA 8) ∧
       mem.read? (L4 c) ts = some v ∧ oc.mem = mem ∧ oc.thread.prom = t.prom := by
   obtain ⟨ts, v, h1, h2, -, h4, h5, -⟩ :=
-    spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+    spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
   exact ⟨ts, v, h1, h2, h4, h5⟩
 
 theorem s8 (hpc : t.st.st.2 = pcA 8) :
@@ -194,7 +197,7 @@ theorem s9 (hpc : t.st.st.2 = pcA 9) :
     oc.mem = (mem.append { loc := L4 c, val := (BitVec.setWidth 128
       (BitVec.setWidth 32 t.st.st.1.regs.X5.toBitVec)), tid }).1 ∧
       oc.thread.st = TicketTrees.goto t.st t.st.st.1 (pcA 10) ∧ oc.thread.prom = [] :=
-  spec_store _ _ hp (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+  spec_store _ _ hp (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
 
 theorem s10 (hpc : t.st.st.2 = pcA 10) :
     oc.mem = mem ∧ oc.thread.st = TicketTrees.goto t.st
@@ -208,7 +211,7 @@ theorem s11 (hpc : t.st.st.2 = pcA 11) :
     oc.mem = (mem.append { loc := L4 o, val := (BitVec.setWidth 128
       (BitVec.setWidth 32 t.st.st.1.regs.X4.toBitVec)), tid }).1 ∧
       oc.thread.st = TicketTrees.goto t.st t.st.st.1 (pcA 12) ∧ oc.thread.prom = [] :=
-  spec_store _ _ hp (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+  spec_store _ _ hp (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
 
 theorem s12 (hpc : t.st.st.2 = pcA 12) :
     oc.mem = mem ∧ oc.thread.st = TicketTrees.goto t.st t.st.st.1 (pcA 14) ∧
@@ -553,8 +556,9 @@ theorem inv_init {N : Nat} {x o c : BitVec 64} {states : List isa.State} {initMe
   · intro ts w h; simp [Memory.get?, Config.init] at h
   · intro i t h
     obtain ⟨s, hm, rfl⟩ := hthr i t h
+    have hal := hs.hal
     have hs := hs.hst s hm
-    exact ⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.x2, hs.dx, hs.dO, hs.dc⟩, rfl,
+    exact ⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.x2, hs.dx, hs.dO, hs.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, rfl,
       1, by decide, hs.pc.trans addrOf_0, trivial⟩
 
 /-- **The invariant along a promise-free trace from a start configuration.** -/

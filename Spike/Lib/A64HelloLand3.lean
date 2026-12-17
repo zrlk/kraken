@@ -114,6 +114,18 @@ theorem hwr_stH {kp : Nat} (hL : Lays exe SccCode.helloProg kp) (hend : endPc = 
       (fun l A => ⟨(_root_.Executable.labels exe).label ".L22_wc_main.sp0" + Int64.ofNat (4 * 4), ⟨-144, []⟩,
         fun σ c => (bXH ref (_root_.Executable.labels exe).label J1 l A).J σ c ∧ σ.regs.TPIDR_EL0 = t⟩)
       (Spike.Lib.A64.Flow.code_of hL hend (Spike.Lib.A64.Flow.WakeWc.boxSt_eq ▸ hin.2) rfl) ?_ ?_ ?_
+      (hal := by
+        rintro m σ c' - hD ⟨⟨q, o, hwc, rfl, h9, h10, hA104, hle, hlo'⟩, htp'⟩
+        have hh8 : ref.heap % 8 = 0 := q.2.toS.heap8
+        have ho : ref.off q.1.n q.1.τ = 8 * (q.1.n * (Spike.Lib.A64.Alloc.mOf q.1.h).toNat) + 8 := q.2.toS.off
+        rw [q.2.one] at ho
+        have ha' : Spike.Lib.A64.Flow.rAddr σ.regs .X10 0 = BitVec.ofNat 64
+            (ref.heap + 16 * o.toNat + ref.off 1 q.1.τ) := by
+          have ha : Spike.Lib.A64.Flow.rAddr σ.regs .X10 0 = σ.slot (-104) := by
+            rw [Spike.Lib.A64.Flow.Ret0.rAddr_x10 h10]; simp
+          rw [ha, ← hA104, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+        rw [ha']
+        exact Spike.Lib.Align.toNat_of_al (Spike.Lib.Align.al_ofNat (by omega)))
     · rintro l A s' c' - ⟨he, hn, hdc, hpc, σ, hA', hD, hJ, htp'⟩
       exact ⟨rfl, ⟨he, hn, hdc, hpc, σ, hA', hD, hJ⟩, by show s'.st.1.regs.TPIDR_EL0 = _; rw [hA'.regs]; exact htp'⟩
     · rintro m σ c' - hD ⟨⟨q, o, hwc, rfl, h9, h10, hA104, hle, hlo'⟩, htp'⟩

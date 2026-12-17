@@ -106,8 +106,16 @@ theorem nodeW_rtM_ldr {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okP
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc := Spike.Lib.A64.Rt.cellOf hI hb he hs hn hpc
   have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs b i = Spike.Lib.A64.Flow.rAddr σ.regs b i := by rw [hA.regs]
+  cases hal : EvTree.naturallyAligned 8 (Spike.Lib.A64.Flow.rAddr σ.regs b i) with
+  | false =>
+    obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_ldr_unalG hc ha' (ha σ c s.st.1 hJ hD) hal
+    refine ⟨⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc (by intro imm h; cases h))
+      fun tr ht => ?_, fun L hL => ?_⟩, fun _ h => h⟩
+    · rw [hf] at ht; cases ht; trivial
+    · rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h
+  | true =>
   have hex := Kraken.Promising.Lower.A64.exec_ldr_agrees hc ha' (ha σ c s.st.1 hJ hD)
-    (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
+    hal (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
   refine ⟨⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc (by intro imm h; cases h))
     fun tr ht => ?_, fun L hL => (noWr_load hex L hL).elim⟩, fun _ h => h⟩
   rw [hex] at ht
@@ -422,7 +430,7 @@ theorem mainSW_ofPlaceOK {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt 
       exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
     have hsub := Spike.Lib.A64.Rt.rS0_sub (Ly)
     refine MainSW.imp
-      (Spike.Lib.A64.Rt.mainSW_sfacts (lbl := lbl0) hI hin hC0 hCS hCP hph
+      (Spike.Lib.A64.Rt.mainSW_sfacts (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (lbl := lbl0) hI hin hC0 hCS hCP hph
         hok h16 (by show -L ≤ _; omega) (Int.le_refl _) (by show (-L) % 8 = 0; omega)
         (by show (0 : Int) % 8 = 0; rfl) (by rw [hZ]; omega) (by rw [hZ]; omega) (show sw ≤ 7 by omega)
         (by show 8 * (sw : Int) + 8 ≤ _; rw [hZ]; omega)

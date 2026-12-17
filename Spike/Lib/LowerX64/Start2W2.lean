@@ -92,21 +92,21 @@ side** at the empty frames (`msOfAX` shares `rt`, `mp`, `G` with it). -/
 theorem stOk_toAX {ar : Arena} {ab : Option (State → Prop)} {F : MachineData → Prop} {a v : BitVec 64}
     (h : StOk (msOf Λ μ rd G own lbl lsize) F a v) :
     StOk (msOfAX Λ μ p rd G (fun s _ => own s) ar J ab lbl lsize []) F a v := by
-  cases ab <;> exact ⟨h.rt, h.mp, h.G, h.unmapped⟩
+  cases ab <;> exact ⟨h.rt, h.mp, h.G, h.unmapped, h.al⟩
 
 open Spike.Lib.X64.Flow.Ret0 (StOk LdOk LimOk TcbOk TakeOk) in
 /-- `stOk_toAX` for a load. -/
 theorem ldOk_toAX {ar : Arena} {ab : Option (State → Prop)} {F : MachineData → Prop} {a : BitVec 64}
     (h : LdOk (msOf Λ μ rd G own lbl lsize) F a) :
     LdOk (msOfAX Λ μ p rd G (fun s _ => own s) ar J ab lbl lsize []) F a := by
-  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped⟩
+  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped, h.al⟩
 
 open Spike.Lib.X64.Flow.Ret0 (StOk LdOk LimOk TcbOk TakeOk) in
 /-- `stOk_toAX` for the limit word. -/
 theorem limOk_toAX {ar : Arena} {ab : Option (State → Prop)} {F : MachineData → Prop} {a Z : BitVec 64}
     (h : LimOk (msOf Λ μ rd G own lbl lsize) F a Z) :
     LimOk (msOfAX Λ μ p rd G (fun s _ => own s) ar J ab lbl lsize []) F a Z := by
-  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped, h.room⟩
+  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩
 
 /-- `stOk_toAX` for an owned word. -/
 theorem ownAt_toAX {ar : Arena} {ab : Option (State → Prop)} {exe : _root_.Executable} {endPc pc : Int64}
@@ -811,7 +811,8 @@ theorem h0_ofPlaceOK_setup {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {D
     have hb0 : ((((swR (stacksA (Ly).lab + 0#64 + 16384#64) (-L) 0).callee (-8 - 0) (8 - L) 8).base.toNat : Int) =
         (stacksA (Ly).lab + 0#64 + 16384#64).toNat + (-8 - 0)) :=
       Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-    have hS1 := mainSW_sfacts (ms := MSAt h i p rd J ab ls0 []) (lbl := lbl0) hI hsw hin (Post := Post)
+    have hS1 := mainSW_sfacts (hL8 := by show (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))).toNat % 8 = 0; rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))
+      (ms := MSAt h i p rd J ab ls0 []) (lbl := lbl0) hI hsw hin (Post := Post)
       (F := fun m => swFSL L (rS0 (Ly)) (stacksA (Ly).lab + 0#64 + 16384#64)
           (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))) (stacksA (Ly).lab + 0#64 + 16384#64) m ∧
         CallerCells (swR (stacksA (Ly).lab + 0#64 + 16384#64) (-L) 0) (-8 - 0) (8 - L) 8 m)

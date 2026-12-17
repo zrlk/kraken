@@ -115,7 +115,12 @@ theorem nodeW_wfSwpH (hI : InstOk exe endPc prog lab μ' own' Tk K' okPc ph kp) 
     rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJc⟩
     have hc := cellOf hI hb he hs hn hpc
     have ha' : (s.st.1.regs.getXReg b).toBitVec = (σ.regs.getXReg b).toBitVec := by rw [hA.regs]
-    have hex := exec_swp hc (by rw [ha']; exact ha σ c s.st.1 hJc hD)
+    cases hal : EvTree.naturallyAligned 8 (σ.regs.getXReg b).toBitVec with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_swp_unalG hc (by rw [ha']; exact ha σ c s.st.1 hJc hD) (by rw [ha']; exact hal)
+      exact ⟨noWrC_of_only (L0 := ⟨(σ.regs.getXReg b).toBitVec, 8⟩) (fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h) (hoff σ c hJc), fun _ h => h⟩
+    | true =>
+    have hex := exec_swp hc (by rw [ha']; exact ha σ c s.st.1 hJc hD) (by rw [ha']; exact hal)
     rw [hdc, ha'] at hex
     exact ⟨noWrC_of_only (fun L hL => wrAt_rmw hex hL) (hoff σ c hJc), fun _ h => h⟩
   exact nodeW_wf hst (fun s c hA => ⟨(hP s c hA).1.1, fun _ h => h⟩) (fun s c hA => ⟨(hP s c hA).1.2, fun _ h => h⟩)
@@ -144,7 +149,12 @@ theorem nodeW_wfLdrH (hI : InstOk exe endPc prog lab μ' own' Tk K' okPc ph kp) 
     rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJc⟩
     have hc := cellOf hI hb he hs hn hpc
     have ha' : rAddr s.st.1.regs b i = rAddr σ.regs b i := by rw [hA.regs]
-    exact ⟨noWr_load (exec_ldr_agrees hc ha' (ha σ c s.st.1 hJc hD) (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)),
+    cases hal : EvTree.naturallyAligned 8 (rAddr σ.regs b i) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_ldr_unalG hc ha' (ha σ c s.st.1 hJc hD) hal
+      exact ⟨fun L hL => (by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h), fun _ h => h⟩
+    | true =>
+    exact ⟨noWr_load (exec_ldr_agrees hc ha' (ha σ c s.st.1 hJc hD) hal (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)),
       fun _ h => h⟩
   exact nodeW_wf hst (fun s c hA => ⟨(hP s c hA).1.1, fun _ h => h⟩) (fun s c hA => ⟨(hP s c hA).1.2, fun _ h => h⟩)
     hcl (fun s c hA => ⟨⟨((nodeW_ofJ hJ) s c hA).1.1, (hpl s c hA).1, ((nodeW_ofJ hJ) s c hA).1.2⟩, fun _ h => h⟩)
@@ -175,8 +185,13 @@ theorem nodeW_wfStlrH (hI : InstOk exe endPc prog lab μ' own' Tk K' okPc ph kp)
     rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJc⟩
     have hc := cellOf hI hb he hs hn hpc
     have ha' : (s.st.1.regs.getXReg b).toBitVec = (σ.regs.getXReg b).toBitVec := by rw [hA.regs]
+    cases hal : EvTree.naturallyAligned 8 (σ.regs.getXReg b).toBitVec with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_stlr_unalG hc (by rw [ha']; exact ha σ c s.st.1 hJc hD) (by rw [ha']; exact hal)
+      exact ⟨noWrC_of_only (L0 := ⟨(σ.regs.getXReg b).toBitVec, 8⟩) (fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h) (hoff σ c hJc), fun _ h => h⟩
+    | true =>
     have hex := exec_stlr_agrees hc (by rw [ha']; exact ha σ c s.st.1 hJc hD)
-      (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
+      (by rw [ha']; exact hal) (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
     rw [ha'] at hex
     exact ⟨noWrC_of_only (fun L hL => wrAt_store hex hL) (hoff σ c hJc), fun _ h => h⟩
   exact nodeW_wf hst (fun s c hA => ⟨(hP s c hA).1.1, fun _ h => h⟩) (fun s c hA => ⟨(hP s c hA).1.2, fun _ h => h⟩)

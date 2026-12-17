@@ -148,15 +148,15 @@ theorem not_halted {l c : BitVec 64} {t : Thread isa} (hS : Static l c t.st) {p 
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_mov3 _ (hS.at (by decide) (by decide) hpc)]; simp
   · rw [exec_mov2 _ (hS.at (by decide) (by decide) hpc)]; simp
-  · rw [exec_casa _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl]; simp
+  · rw [exec_casa _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl hS.al]; simp
   · rw [exec_cbz _ (hS.at (by decide) (by decide) hpc)]; simp
-  · rw [exec_ldr_l _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl]; simp
+  · rw [exec_ldr_l _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl hS.al]; simp
   · rw [exec_cbnz _ (hS.at (by decide) (by decide) hpc)]; simp
   · rw [exec_b_try _ (hS.at (by decide) (by decide) hpc)]; simp
-  · rw [exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc]; simp
+  · rw [exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac]; simp
   · rw [exec_add5 _ (hS.at (by decide) (by decide) hpc)]; simp
-  · rw [exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc]; simp
-  · rw [exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl]; simp
+  · rw [exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac]; simp
+  · rw [exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl hS.al]; simp
   · rw [exec_b_done _ (hS.at (by decide) (by decide) hpc)]; simp
   · exact absurd rfl h17
 

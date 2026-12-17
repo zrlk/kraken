@@ -77,7 +77,7 @@ def allOk (r : Except String (Lower.X64.Emitted × Lower.X64.Emitted)) : Bool :=
   | .ok (d, u) =>
     labels u.items == withDev (labels d.items) &&
       afterKabi u.items == afterKabi d.items &&
-      -- each of the 14 default trampolines (5 items) becomes 4 items; the 3 device-memory ones are new
+      -- each of the 14 default trampolines (5 items) becomes 4 items; the device slots' ones are new
       u.items.length == d.items.length + Lower.X64.KabiUnit.tableItems.length +
         4 * Tcb.kabiSlotsDev.length - Tcb.kabiSlots.length &&
       u.items.all (·.roundTrips) &&
@@ -113,13 +113,13 @@ info: scc_text_end:
 	.globl scc_kabi
 scc_kabi:
 	.quad 3551442629361353555
-	.quad 17
+	.quad 24
 scc_kabi_0:
 	.quad 0
 scc_kabi_1:
 	.quad 0
 …
-scc_kabi_16:
+scc_kabi_23:
 	.quad 0
 	.balign 4096
 -/

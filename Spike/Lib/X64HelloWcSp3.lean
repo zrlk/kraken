@@ -432,7 +432,8 @@ theorem hello_wc_sp4_pre_segW {W : Frag isa} {K : State → State → Prop}
     {fr : BitVec 64 × BitVec 64}
     (hW : WcSp4WH W K exe endPc R F c0 t sl me cA fr)
     (htid : ms.rt (t + 56#64).toNat ∧ ms.mp ⟨t + 56#64, 8⟩ true ∧ ms.G ⟨t + 56#64, 8⟩ ((1#64).setWidth 128) ∧
-      ∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) :
+      ∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F (aNH (_root_.Executable.labels exe).label c0 t sl me cA fr .n20))
       (At exe endPc R F (wcNIH (_root_.Executable.labels exe).label c0 t sl me cA fr)) := by
   have hin := hello_wcSp3InH
@@ -457,7 +458,7 @@ theorem hello_wc_sp4_pre_segW {W : Frag isa} {K : State → State → Prop}
       have ha : bAddr σ.regs .rcx 56 = t + 56#64 := by rw [bAddr, hcx]; rfl
       have hv : σ.regs.get64 .rax = 1#64 := hax.trans h56
       obtain ⟨hrt, hmp, hG, hun⟩ := htid
-      refine ⟨ha ▸ hrt, ha ▸ hmp, by rw [ha, hv]; exact hG, ha ▸ hun m' hD, c, .refl c,
+      refine ⟨ha ▸ ht8, ha ▸ hrt, ha ▸ hmp, by rw [ha, hv]; exact hG, ha ▸ hun m' hD, c, .refl c,
         .inl ⟨XA.n20p, ?_, rfl, h0, h64, hFr⟩⟩
       show lab x24L + 16 = lab x24L + 12 + Int64.ofNat 4
       rw [Int64.add_assoc]; rfl

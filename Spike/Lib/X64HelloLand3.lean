@@ -114,6 +114,18 @@ theorem hwr_stH {kp : Nat} (hL : Lays exe SccCode.helloCells kp) (hend : endPc =
       (fun l A => ⟨(_root_.Executable.labels exe).label ".Lwc_main.x0" + Int64.ofNat 18, oWRH, fun σ c =>
         (bXRH ref (_root_.Executable.labels exe).label J1 l A).J σ c ∧ σ.regs.fsBase = t⟩)
       (code_field hL hend hin.2 rfl) ?_ ?_ ?_
+      (hal := by
+        rintro m σ c' - hD ⟨⟨q, o, hwc, rfl, h0, hcx, hA56, hle, hlo'⟩, htp'⟩
+        have hh8 : ref.heap % 8 = 0 := q.2.toS.heap8
+        have ho : ref.off q.1.n q.1.τ = 8 * (q.1.n * (Spike.Lib.X64.Alloc.mOf q.1.h).toNat) + 8 := q.2.toS.off
+        rw [q.2.one] at ho
+        have ha' : Spike.Lib.X64.bAddr σ.regs .rcx 0 = BitVec.ofNat 64
+            (ref.heap + 16 * o.toNat + ref.off 1 q.1.τ) := by
+          have ha : Spike.Lib.X64.bAddr σ.regs .rcx 0 = σ.slot (-56) := by
+            rw [← hcx]; simp [Spike.Lib.X64.bAddr, Reg64s.get64]
+          rw [ha, ← hA56, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+        rw [ha']
+        exact Spike.Lib.Align.toNat_of_al (Spike.Lib.Align.al_ofNat (by omega)))
     · rintro l A s' c' - ⟨he, hn, hdc, hpc, σ, hA', hD, hJ, htp'⟩
       exact ⟨rfl, Spike.Lib.X64.Flow.HelloWc.bXRH_rebase ⟨he, hn, hdc, hpc, σ, hA', hD, hJ⟩,
         by show s'.st.1.regs.fsBase = _; rw [hA'.regs]; exact htp'⟩

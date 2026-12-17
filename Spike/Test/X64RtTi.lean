@@ -60,7 +60,7 @@ example (hC0 : CFacts ret0Λ ret0Λ.static c0) {R : Region} (hR : R.OK) (hlo : R
     (hsub : rS.Sub ret0Λ.stackPool) (hSM : FStable R (StackM rS))
     (hSM' : FStable (R.callee (-48 - 0) (-200) 8) (StackM rS)) :
     ∀ i, TiW (Wr rS) (Kr rS) ret0Exe ret0End R F (StackM rS) q i :=
-  tiW_gen ret0_instOk ret0_own Flow.Ret0.ThreadInit.ret0_threadInitIn hC0 hR hlo hhi q hq hra ret0_tiPh
+  tiW_gen (htcb8 := by rw [htcb]; decide) (hL8 := by rw [labT_lockA]; exact Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ (by decide)) (hN8 := by rw [labT_freeNA]; exact Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ (by decide)) (hX8 := by rw [labT_nextA]; exact Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ (by decide)) ret0_instOk ret0_own Flow.Ret0.ThreadInit.ret0_threadInitIn hC0 hR hlo hhi q hq hra ret0_tiPh
     (fun a ha => (ret0Words_mapped (ret0_tiAddrs a (htcb ▸ ha)).1).1)
     (fun a ha m hm => hFr m hm a (ret0_tiAddrs a (htcb ▸ ha)).1)
     (fun a ha => not_own (ret0_tiAddrs a (htcb ▸ ha)).2)
@@ -82,7 +82,7 @@ example (hC0 : CFacts ret0Λ ret0Λ.static c0) {R : Region} (hR : R.OK) (hlo : R
     (hsub : rS.Sub ret0Λ.stackPool) (hSM : FStable R (StackM rS))
     (hSM' : FStable (R.callee (-48 - 0) (-200) 8) (StackM rS)) :
     ∀ i, TiWAt (Wr rS) (Kr rS) ret0Exe ret0End R F (StackM rS) q Flow.Ret0.ThreadInit.x7L i :=
-  tiWAt_gen ret0_instOk ret0_own Flow.Ret0.ThreadInit.ret0_threadInitIn hC0 hR hlo hhi q hq hra ret0_tiPh.toAt
+  tiWAt_gen (htcb8 := by rw [htcb]; decide) (hL8 := by rw [labT_lockA]; exact Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ (by decide)) (hN8 := by rw [labT_freeNA]; exact Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ (by decide)) (hX8 := by rw [labT_nextA]; exact Spike.Lib.X64.Flow.Ret0.Mem.ret0Words_al _ (by decide)) ret0_instOk ret0_own Flow.Ret0.ThreadInit.ret0_threadInitIn hC0 hR hlo hhi q hq hra ret0_tiPh.toAt
     (fun a ha => (ret0Words_mapped (ret0_tiAddrs a (htcb ▸ ha)).1).1)
     (fun a ha m hm => hFr m hm a (ret0_tiAddrs a (htcb ▸ ha)).1)
     (fun a ha => not_own (ret0_tiAddrs a (htcb ▸ ha)).2)

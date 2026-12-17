@@ -67,12 +67,14 @@ theorem fn0_seg {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 2 
         ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt fr.size).toBitVec).toNat) ∧
       σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧
-      (∀ sl, NJ p lbl (rsOf fr) e (ofEnv env) sl c) ∧ LocalRun p c0 c) :
+      (∀ sl, NJ p lbl (rsOf fr) e (ofEnv env) sl c) ∧ LocalRun p c0 c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (fun s c => At exe endPc (rbR R) F (retN p lbl fp ra c0) s c ∨
         At exe endPc (rbR R) F (abortN i T p lbl fr (_root_.Executable.labels exe).label fp ra c0) s c) := by
   have hcode := bodyCode_inBody (fr := fr) hp hend hbody
-  exact (prologue_body_seg_of h1 hp hend hpro hF hR hlo hhi hWp hedge).seq
+  exact (prologue_body_seg_of (hfs8 := hfs8) h1 hp hend hpro hF hR hlo hhi hWp hedge).seq
     (body_seg hf h1 (rbR_fstable hR (by omega) (by omega) hF) (rbR_ok hR (by omega) (by omega))
       (by simp only [rbR, Region.callee]; omega) (by simp only [rbR, Region.callee]; omega)
       (fun _ _ h => h.1) (fun pc t s blk h => hWb pc t s blk h.1 h.2)

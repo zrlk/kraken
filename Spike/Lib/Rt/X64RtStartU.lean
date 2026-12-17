@@ -332,7 +332,7 @@ theorem startAllUW_gen
   · -- `scc_rt_alloc_tcb`.
     have hR' := Region.callee_ok (kc := -48 - 0) (lo' := -184) (hi' := 8) hR (by omega) (by decide) (by omega)
       (by omega)
-    exact tcbW_wmono hW (tcbW_gen hI (fun _ => rfl) hrc.tcb hC0 hR' (by show (-184 : Int) ≤ -184; omega)
+    exact tcbW_wmono hW (tcbW_gen (hP8 := by rw [hpn]; exact (Ly).words_al _ (Ly).pn_mem) (hH8 := by rw [hpin]; exact PhRec.tcb_al h0) hI (fun _ => rfl) hrc.tcb hC0 hR' (by show (-184 : Int) ≤ -184; omega)
       (by show (8 : Int) ≤ 8; omega) ⟨g, 0#64, c0⟩ rfl hg (tcbPh_ofPlaceOK h i)
       (by rw [hpn]; exact ((Ly).words_mapped _ (Ly).pn_mem).1)
       (by rw [hpin]; exact PhRec.mapped_tcb h0)
@@ -345,7 +345,7 @@ theorem startAllUW_gen
       (fun _ _ _ k hk r => (noRet_false startCall2_noRet k hk r).elim) (fun _ _ _ => rfl)
       (noTk_of_ph (ph_of_factOk hl (hf (.ph Code.Start.x0L 0 12) (by simp [startPhTab]))) (by decide)))
   · -- `scc_rt_thread_init`.
-    exact tiW_wmono hW (tiW_gen hI (fun _ => rfl) hrc.ti hC0 hR1 (by show (-248 : Int) ≤ -248; omega)
+    exact tiW_wmono hW (tiW_gen (htcb8 := by rw [(Ly).lab_pin, BitVec.add_zero]; exact Spike.Lib.Align.toNat_add8 (k := 8) ((Ly).words_al _ (Ly).pin_mem) (by decide)) (hL8 := by rw [hlk]; exact (Ly).words_al _ (Ly).lock_mem) (hN8 := by rw [hfr]; exact (Ly).words_al _ (Ly).freeN_mem) (hX8 := by rw [hnx]; exact (Ly).words_al _ (Ly).next_mem) hI (fun _ => rfl) hrc.ti hC0 hR1 (by show (-248 : Int) ≤ -248; omega)
       (by show (8 : Int) ≤ 8; omega) ⟨g, pinA (Ly).lab + 0#64 + 8#64, k0, c0⟩ rfl hg (tiPh_ofPlaceOK h i hs)
       (fun _ ha => PhRec.mapped_tcb (tcb_fld ha))
       (fun _ ha m hm => PhRec.rtF_tcb (hFr m hm) (tcb_fld ha))
@@ -409,7 +409,7 @@ theorem startTiAtW_gen
   have ho2 := Flow.Ret0.Inst.out_callee hR1 (kc := -48 - 0) (lo' := -200) (hi' := 8)
     (by show (-248 : Int) ≤ _; omega) (by decide) (by show (-48 - 0 : Int) < 8; omega)
     (by show (-48 - 0 + 8 : Int) ≤ 8; omega) ho1
-  exact tiWAt_wmono hW (tiWAt_gen hI (fun _ => rfl) hrc.ti hC0 hR1 (by show (-248 : Int) ≤ -248; omega)
+  exact tiWAt_wmono hW (tiWAt_gen (htcb8 := by rw [(Ly).lab_pin, BitVec.add_zero]; exact Spike.Lib.Align.toNat_add8 (k := 8) ((Ly).words_al _ (Ly).pin_mem) (by decide)) (hL8 := by rw [hlk]; exact (Ly).words_al _ (Ly).lock_mem) (hN8 := by rw [hfr]; exact (Ly).words_al _ (Ly).freeN_mem) (hX8 := by rw [hnx]; exact (Ly).words_al _ (Ly).next_mem) hI (fun _ => rfl) hrc.ti hC0 hR1 (by show (-248 : Int) ≤ -248; omega)
     (by show (8 : Int) ≤ 8; omega) ⟨g, pinA (Ly).lab + 0#64 + 8#64, k0, c0⟩ rfl hg (tiPhAt_ofPlaceOK h i)
     (fun _ ha => PhRec.mapped_tcb (tcb_fld ha))
     (fun _ ha m hm => PhRec.rtF_tcb (hFr m hm) (tcb_fld ha))
@@ -558,7 +558,7 @@ theorem st0W_gen
   · -- `scc_rt_alloc_tcb`.
     have hR' := Region.callee_ok (kc := -48 - 0) (lo' := -184) (hi' := 8) hR (by omega) (by decide) (by omega)
       (by omega)
-    exact tcbW_wmono hW (tcbW_gen hI (fun _ => rfl) hrc.tcb hC0 hR' (by show (-184 : Int) ≤ -184; omega)
+    exact tcbW_wmono hW (tcbW_gen (hP8 := by rw [hpn]; exact (Ly).words_al _ (Ly).pn_mem) (hH8 := by rw [hpin]; exact PhRec.tcb_al h0) hI (fun _ => rfl) hrc.tcb hC0 hR' (by show (-184 : Int) ≤ -184; omega)
       (by show (8 : Int) ≤ 8; omega) ⟨g, 0#64, c0⟩ rfl hg (tcbPh_ofPlaceOK h i)
       (by rw [hpn]; exact ((Ly).words_mapped _ (Ly).pn_mem).1)
       (by rw [hpin]; exact PhRec.mapped_tcb h0)

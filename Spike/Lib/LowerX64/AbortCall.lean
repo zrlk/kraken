@@ -194,10 +194,11 @@ theorem userCallW_main {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true) {fr : Sc
     (hms : ∀ s : State, s.exe = exe → s.st.2 = lab Abort.overflow.exit → ms.abortAt s)
     (hK : ms.K = some Scc.Sem.X64.abi)
     (hwr : ∀ (R' : Region) (F' : MachineData → Prop), R'.lo ≤ -24 → 16 ≤ R'.hi →
-      ∀ c s c', At exe endPc R' F' (Abort.N lab Abort.overflow c .sys) s c' → Dt s) :
+      ∀ c s c', At exe endPc R' F' (Abort.N lab Abort.overflow c .sys) s c' → Dt s)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K [d] lbl ms exe endPc R F fn Z D (Int64.ofInt fr.size)
       (UPost [d] lbl Spike.Lib.X64Consumer.c0) ra Spike.Lib.X64Consumer.c0 tp :=
-  userCallW_of_fn hd hf h1 hpro hr hbody hI hR8 hZ8 (by omega) hD8 hphB hphP hC0 hmr hun hsub hfit hFO hK
+  userCallW_of_fn (hL8 := hL8) hd hf h1 hpro hr hbody hI hR8 hZ8 (by omega) hD8 hphB hphP hC0 hmr hun hsub hfit hFO hK
     fun F' hR0 hb0 hF' hFF _ _ =>
       hab_of hf hI (fun ⟨_, _, _, _, hT⟩ => hab (Spike.Lib.LowerNode.insts_ne_of_add_suffix hr hT)) hprog hsysIn
         hphs hC0 himm hrel htk hk hKex hms hK hwr

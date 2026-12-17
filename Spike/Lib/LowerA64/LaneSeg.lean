@@ -179,7 +179,8 @@ theorem lane_segW {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 :
             (∃ tv wv, TermRun.evalAt c1.env v = some (tv, [wv]) ∧ ValRep lbl wv.val vw.toNat) ∧
             ∀ σ2 : AS, σ2.slot = upd σ.slot (off - cx.frame) r → σ2.regs.TPIDR_EL0 = σ.regs.TPIDR_EL0 →
               J' σ2 ⟨e, (x, u, [w']) :: c1.env, none⟩)
-    (hLW : LaneW Cd W₀ Kw exe endPc R F ms lbl cx pc d a w J P) :
+    (hLW : LaneW Cd W₀ Kw exe endPc R F ms lbl cx pc d a w J P)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W₀ Kw p lbl ms (At exe endPc R F ⟨pc, oF cx, J⟩)
       (At exe endPc R F ⟨pc + Int64.ofNat (4 * ((directives l1).length + (directives l2).length)), oF cx, J'⟩) := by
   have hc1 := hCd _ _ hC1
@@ -344,7 +345,7 @@ theorem lane_segW {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 :
   -- the memory side's states
   obtain ⟨hW1, hWL, hW2, hWS⟩ := hLW lb ls lv preL preS dL dS adL adS hb hs hv heL hLd hpL haL heS hSt hpS haS
     hC1 hC2
-  exact XchgSeg.xchg_segW (B1 := B1) (B2 := B2) (pcL := pcL) (pcS := pcS) (oL := oF cx) (oS := oF cx)
+  exact XchgSeg.xchg_segW (hlbl8 := hlbl8) (B1 := B1) (B2 := B2) (pcL := pcL) (pcS := pcS) (oL := oF cx) (oS := oF cx)
     hLd hSt hne1 hne2 hok1 hok2 hF hR hal hlo (by omega) hcB1 hcL hcB2 hcS
     (fun σ => let ⟨_, _, h1, h2, _⟩ := hB1 σ; ⟨h1, h2⟩)
     (fun σ => by rw [hoF]; exact let ⟨_, _, _, _, h1, h2, _⟩ := hB2 σ; ⟨h1, h2⟩)

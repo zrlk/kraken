@@ -22,6 +22,7 @@ everything else is the ISA-independent development of
 * `progress_a64`, `correct_a64`: progress discharged
   (`Spike/Bridge/Progress.lean`), so `Correct` holds without hypotheses.
 -/
+import Spike.Lib.Align
 import Spike.Bridge.Progress
 import Kraken.Promising.Lower.EventsA64Inf
 import Kraken.Promising.Lower.CodeSegA64
@@ -106,13 +107,13 @@ theorem codeR : Kraken.Executable.codeAt st1.exe st1.st.2 = [(dR, 4)] := by
 /-- The writer's tree: one release store of `1` to `⟨0x1000, 8⟩`. -/
 theorem exec_w : isaLSE2.exec st0 = some (.store .rel false ⟨F, 8⟩ 1 fun _ => .done sW) := by
   rw [exec_stlr_agrees (cellAt_of_codeAt validW (by decide) codeW : CellAt st0 dW 4)
-    (by simp [st0, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) rfl]
+    (by simp [st0, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) (by spike_al) rfl]
   rfl
 
 /-- The reader's tree: one acquire load of `⟨0x1000, 8⟩`. -/
 theorem exec_r : isaLSE2.exec st1 = some (.load .acq false ⟨F, 8⟩ fun v => .done (fR v)) := by
   rw [exec_ldar_agrees (cellAt_of_codeAt validR (by decide) codeR : CellAt st1 dR 4)
-    (by simp [st1, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) rfl]
+    (by simp [st1, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) (by spike_al) rfl]
   rfl
 
 /-- At the end of the text there is no next instruction. -/

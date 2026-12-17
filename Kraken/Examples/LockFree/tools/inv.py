@@ -23,6 +23,11 @@ E_ = "SLR/EnvG/"
 # open (text), extra (other theorems about the program).
 A = {}
 
+# Rule H (alignment): the `decls = {}` per-thread no-fault statements of the
+# AArch64 EnvG rules are removed; the runner theorems (nfd, ff) take an
+# alignment premise.
+RULEH_OPEN = "`decls = {}` per-thread no-fault: removed under rule H; the runner theorems take a premise that the shared words are naturally aligned (`Litmus/KNOWN_GAPS.md`, \"Per-thread no-fault statements under rule H (AArch64)\")"
+
 def lockA(prog, n, whole, wholeC, runner, runnerC, nf0, nfd, extra=()):
     A[prog] = dict(whole=[whole] + ([wholeC] if wholeC else []), runner=[runner, runnerC],
                    nf0=nf0, nfd=nfd, extra=list(extra))
@@ -41,8 +46,7 @@ for k, conc in (("spinlock_swp2", True), ("spinlock_swp3", False)):
                 # The EnvG proof closes the runner-exact and decls = ds gaps.
                 runner=[t("SLR.EnvG.SwpEnvG.swp_counter_envG_runner", E_ + "A64SwpRunner.lean"),
                         t("SLR.EnvG.A64SwpRunner.swp_counter_envG_runner_concrete" + k[-1], E_ + "A64SwpRunner.lean")],
-                nf0=[t("SLR.SwpInv.swpRuleX_noFault", "SLR/SwpNoFault.lean"),
-                     t("SLR.EnvG.SwpEnvG.swpRule_envGC_noFault", E_ + "SwpEnvGPublic.lean")],
+                nf0=[t("SLR.SwpInv.swpRuleX_noFault", "SLR/SwpNoFault.lean")],
                 nfd=[t("SLR.EnvG.SwpEnvG.swp_counter_envG_runner_noFault", E_ + "A64SwpNoFault.lean"),
                      t("SLR.EnvG.A64SwpRunner.swp_counter_envG_runner_noFault_concrete", E_ + "A64SwpNoFault.lean")],
                 ff=[t("SLR.EnvG.SwpEnvG.swp_counter_envG_runner_faultFree", E_ + "A64SwpNoFault.lean"),
@@ -54,7 +58,6 @@ for k, c0, cr in (("spinlock_swpl2", "concrete2", "runner_concrete2"), ("spinloc
                        t("SLR.EnvG.ConcreteSwpl.swpl_counter_envG_" + c0, E_ + "ConcreteSwpl.lean")],
                 runner=[t("SLR.EnvG.SwplLock.swpl_counter_envG_runner", E_ + "A64SwplRunner.lean"),
                         t("SLR.EnvG.ConcreteSwpl.swpl_counter_envG_" + cr, E_ + "A64SwplRunner.lean")],
-                nf0=[t("SLR.EnvG.SwplLock.swplRule_envGC_noFault", E_ + "SwplLockPublic.lean")],
                 nfd=[t("SLR.EnvG.SwplLock.swpl_counter_envG_runner_noFault", E_ + "A64NoFaultDLocks.lean"),
                      t("SLR.EnvG.ConcreteSwpl.swpl_counter_envG_runner_noFault_concrete", E_ + "A64NoFaultDLocks.lean")])
 for k, c0, cr in (("spinlock_cas2", "concrete2", "runner_concrete2"), ("spinlock_cas3", "concreteN", "runner_concrete3")):
@@ -62,14 +65,12 @@ for k, c0, cr in (("spinlock_cas2", "concrete2", "runner_concrete2"), ("spinlock
                        t("SLR.EnvG.ConcreteCas.cas_counter_envG_" + c0, E_ + "ConcreteCas.lean")],
                 runner=[t("SLR.EnvG.CasSmoke.cas_counter_envG_runner", E_ + "A64CasRunner.lean"),
                         t("SLR.EnvG.ConcreteCas.cas_counter_envG_" + cr, E_ + "A64CasRunner.lean")],
-                nf0=[t("SLR.EnvG.CasSmoke.casRule_envG_noFault", E_ + "CasLink.lean")],
                 nfd=[t("SLR.EnvG.CasSmoke.cas_counter_envG_runner_noFault", E_ + "A64NoFaultDLocks.lean"),
                      t("SLR.EnvG.ConcreteCas.cas_counter_envG_runner_noFault_concrete", E_ + "A64NoFaultDLocks.lean")])
 for k, cr in (("ticketlock2", "runner_concrete2"), ("ticketlock3", "runner_concrete3")):
     A[k] = dict(whole=[t("SLR.EnvG.TicketLock.ticket_counter_envG", E_ + "TicketLockPublic.lean")],
                 runner=[t("SLR.EnvG.TicketLock.ticket_counter_envG_runner", E_ + "A64TicketRunner.lean"),
                         t("SLR.EnvG.ConcreteTicketD.ticket_counter_envG_" + cr, E_ + "A64TicketRunner.lean")],
-                nf0=[t("SLR.EnvG.TicketLock.tkRule_noFault", E_ + "TicketLockPublic.lean")],
                 nfd=[t("SLR.EnvG.TicketLock.ticket_counter_envG_runner_noFault", E_ + "A64NoFaultDLocks.lean"),
                      t("SLR.EnvG.ConcreteTicketD.ticket_counter_envG_runner_noFault_concrete", E_ + "A64NoFaultDLocks.lean")],
                 live=[t("Live.Ticket.ticketLivePF_of_live", "LiveTicket.lean")])
@@ -90,7 +91,6 @@ for k, c0, cr in (("ticketlock_al2", "concrete2", "runner_concrete2"), ("ticketl
                        t("SLR.EnvG.ConcreteTicketAl.ticket_al_counter_envG_" + c0, E_ + "ConcreteTicketAl.lean")],
                 runner=[t("SLR.EnvG.TicketLock.ticket_al_counter_envG_runner", E_ + "A64TicketRunner.lean"),
                         t("SLR.EnvG.ConcreteTicketAl.ticket_al_counter_envG_" + cr, E_ + "A64TicketRunner.lean")],
-                nf0=[t("SLR.EnvG.TicketLock.tkRuleAl_noFault", E_ + "TicketAlPublic.lean")],
                 nfd=[t("SLR.EnvG.TicketLock.ticket_al_counter_envG_runner_noFault", E_ + "A64NoFaultDLocks.lean"),
                      t("SLR.EnvG.ConcreteTicketD.ticket_al_counter_envG_runner_noFault_concrete", E_ + "A64NoFaultDLocks.lean")])
 A["ticketlock_relaxed2"] = dict(reach=[t("Reach.TicketlockRelaxed2.ticketlock_relaxed2_reachable", "ReachA64TicketlockRelaxed2.lean")])
@@ -100,9 +100,6 @@ A["treiber_pp"] = dict(
            t("SLR.EnvG.Treiber.treiber_pp_envG_whole_concrete", E_ + "A64WholeTreiberConcrete.lean")],
     runner=[t("SLR.EnvG.Treiber.treiber_pp_envG_runner", E_ + "A64WholeTreiberRunner.lean"),
             t("SLR.EnvG.Treiber.treiber_pp_envG_runner_concrete", E_ + "A64WholeTreiberRunner.lean")],
-    nf0=[t("SLR.EnvG.Treiber.treiberImageA_noFault", E_ + "A64WholeTreiberPublic.lean"),
-         t("SLR.EnvG.Treiber.pushRuleW_noFault", E_ + "A64WholeTreiberPublic.lean"),
-         t("SLR.EnvG.Treiber.popRuleW_noFault", E_ + "A64WholeTreiberPublic.lean")],
     extra=[t("SLR.EnvG.Treiber.treiber_pp_envG", E_ + "TreiberPublic.lean"),
            t("SLR.EnvG.ConcreteTreiber.treiber_pp_envG_concrete", E_ + "ConcreteTreiber.lean")],
     open=PTR_OPEN)
@@ -113,7 +110,6 @@ A["treiber2"] = dict(
            t("SLR.EnvG.Treiber2.treiber2_envG_whole_concrete", E_ + "A64WholeTreiber2.lean")],
     runner=[t("SLR.EnvG.Treiber2.treiber2_envG_runner", E_ + "A64WholeTreiber2Runner.lean"),
             t("SLR.EnvG.Treiber2.treiber2_envG_runner_concrete", E_ + "A64WholeTreiber2Runner.lean")],
-    nf0=[t("SLR.EnvG.Treiber2.wRuleD_noFault", E_ + "Treiber2DataPublic.lean")],
     extra=[t("SLR.EnvG.Treiber2.treiber2_envG", E_ + "Treiber2DataPublic.lean"),
            t("SLR.EnvG.ConcreteTreiber2Data.treiber2_envG_concrete", E_ + "ConcreteTreiber2Data.lean")],
     open=PTR_OPEN)
@@ -122,8 +118,6 @@ A["treiber2_nodes"] = dict(
            t("SLR.EnvG.Treiber2.treiber2_nodes_envG_whole_concrete", E_ + "A64WholeTreiber2Nodes.lean")],
     runner=[t("SLR.EnvG.Treiber2.treiber2_nodes_envG_runner", E_ + "A64WholeTreiber2NodesRunner.lean"),
             t("SLR.EnvG.Treiber2.treiber2_nodes_envG_runner_concrete", E_ + "A64WholeTreiber2NodesRunner.lean")],
-    nf0=[t("SLR.EnvG.Treiber2.treiber2NImage_noFault", E_ + "A64WholeTreiber2Nodes.lean"),
-         t("SLR.EnvG.Treiber2.wRuleN_noFault", E_ + "A64WholeTreiber2Nodes.lean")],
     extra=[t("SLR.EnvG.Treiber2.treiber2_nodes_envG", E_ + "Treiber2Public.lean"),
            t("SLR.EnvG.ConcreteTreiber2.treiber2_nodes_envG_concrete", E_ + "ConcreteTreiber2.lean")],
     open=PTR_OPEN)
@@ -132,7 +126,6 @@ A["treiber2_arm"] = dict(
            t("SLR.EnvG.Treiber2Arm.treiber2_arm_envG_whole_concrete", E_ + "A64Treiber2ArmWhole.lean")],
     runner=[t("SLR.EnvG.Treiber2Arm.treiber2_arm_envG_runner", E_ + "A64Treiber2ArmRunner.lean"),
             t("SLR.EnvG.Treiber2Arm.treiber2_arm_envG_runner_concrete", E_ + "A64Treiber2ArmRunner.lean")],
-    nf0=[t("SLR.EnvG.Treiber2Arm.wRuleA_noFault", E_ + "Treiber2ArmPublic.lean")],
     extra=[t("SLR.EnvG.Treiber2Arm.treiber2_arm_envG", E_ + "Treiber2ArmPublic.lean")],
     open=PTR_OPEN)
 A["treiber2_relaxed"] = dict(reach=[t("Reach.Treiber2Relaxed.treiber2_relaxed_reachable", "ReachA64Treiber2Relaxed.lean")])
@@ -141,9 +134,6 @@ A["spsc_queue"] = dict(
            t("SLR.EnvG.SpscA.a64_spsc_envG_whole_concrete", E_ + "A64SpscWholeConcrete.lean")],
     runner=[t("SLR.EnvG.SpscA.a64_spsc_envG_runner", E_ + "A64SpscWholeRunner.lean"),
             t("SLR.EnvG.SpscA.a64_spsc_envG_runner_concrete", E_ + "A64SpscWholeRunner.lean")],
-    nf0=[t("SLR.EnvG.SpscA.spscImageA_noFault", E_ + "A64SpscWholePublic.lean"),
-         t("SLR.EnvG.SpscA.prodRuleW_noFault", E_ + "A64SpscWholePublic.lean"),
-         t("SLR.EnvG.SpscA.consRuleW_noFault", E_ + "A64SpscWholePublic.lean")],
     nfd=[t("SLR.EnvG.SpscA.a64_spscP_envG_runner_noFault", E_ + "A64NoFaultDSpsc.lean"),
          t("SLR.EnvG.SpscA.a64_spscC_envG_runner_noFault", E_ + "A64NoFaultDSpsc.lean"),
          t("SLR.EnvG.SpscA.a64_spsc_envG_runner_noFault_concrete", E_ + "A64NoFaultDSpsc.lean")],
@@ -157,14 +147,11 @@ for n in (1, 2, 3):
     pub = {1: "MsQueuePublic.lean", 2: "MsQueue2Public.lean", 3: "MsQueue3Public.lean"}[n]
     conc = {1: ("ConcreteMsQueue", "ConcreteMsQueue.lean"), 2: ("ConcreteMsQueue2", "ConcreteMsQueue2.lean"),
             3: ("ConcreteMsQueue3", "ConcreteMsQueue3.lean")}[n]
-    rules = {1: ["enqRuleQ1", "deqRuleQ1"], 2: ["enqRuleQ2", "deqRuleQ2"], 3: ["enqRuleQ3", "deqARuleQ3", "deqBRuleQ3"]}[n]
     A[k] = dict(
         whole=[t("SLR.EnvG.MsQueue.%s_envG_whole" % k, E_ + "A64WholeMsQueue%d.lean" % n),
                t("SLR.EnvG.MsQueue.%s_envG_whole_concrete" % k, E_ + "A64WholeMsQueue%dConcrete.lean" % n)],
         runner=[t("SLR.EnvG.MsQueue.%s_envG_runner" % k, E_ + "A64WholeMsQueue%dRunner.lean" % n),
                 t("SLR.EnvG.MsQueue.%s_envG_runner_concrete" % k, E_ + "A64WholeMsQueue%dRunner.lean" % n)],
-        nf0=[t("SLR.EnvG.MsQueue.msq%dImage_noFault" % n, E_ + "A64WholeMsQueue%d.lean" % n)]
-            + [t("SLR.EnvG.MsQueue.%s_noFault" % r, E_ + "A64WholeMsQueue%d.lean" % n) for r in rules],
         extra=[t("SLR.EnvG.MsQueue.%s_envG" % k, E_ + pub),
                t("SLR.EnvG.%s.%s_envG_concrete" % (conc[0], k), E_ + conc[1])],
         open=PTR_OPEN)
@@ -177,8 +164,6 @@ A["mp_relay3"] = dict(
            t("SLR.EnvG.Relay.mp_relay3_envG_whole_concrete", E_ + "A64WholeRelayConcrete.lean")],
     runner=[t("SLR.EnvG.Relay.mp_relay3_envG_runner", E_ + "A64WholeRelayRunner.lean"),
             t("SLR.EnvG.Relay.mp_relay3_envG_runner_concrete", E_ + "A64WholeRelayRunner.lean")],
-    nf0=[t("SLR.EnvG.Relay.relay3Img_noFault", E_ + "A64WholeRelayPublic.lean")]
-        + [t("SLR.EnvG.Relay.relayRule%s3_noFault" % r, E_ + "A64WholeRelayPublic.lean") for r in "WYD"],
     nfd=[t("SLR.EnvG.Relay.mp_relay3%s_envG_runner_noFault" % r, E_ + "A64NoFaultDRelay.lean") for r in "WYD"]
         + [t("SLR.EnvG.Relay.mp_relay3_envG_runner_noFault_concrete", E_ + "A64NoFaultDRelay.lean")],
     extra=[t("SLR.EnvG.Relay.mp_relay3_envG", E_ + "RelayPublic.lean")])
@@ -187,8 +172,6 @@ A["mp_relay3_swpl"] = dict(
            t("SLR.EnvG.Relay.mp_relay3_swpl_envG_whole_concrete", E_ + "A64WholeRelaySwplConcrete.lean")],
     runner=[t("SLR.EnvG.Relay.mp_relay3_swpl_envG_runner", E_ + "A64WholeRelaySwplRunner.lean"),
             t("SLR.EnvG.Relay.mp_relay3_swpl_envG_runner_concrete", E_ + "A64WholeRelaySwplRunner.lean")],
-    nf0=[t("SLR.EnvG.Relay.relaySwpl3Img_noFault", E_ + "A64WholeRelaySwpl.lean")]
-        + [t("SLR.EnvG.Relay.relayRule%sS3_noFault" % r, E_ + "A64WholeRelaySwpl.lean") for r in "WYD"],
     nfd=[t("SLR.EnvG.Relay.mp_relay3_swpl%s_envG_runner_noFault" % r, E_ + "A64NoFaultDRelay.lean") for r in "WYD"]
         + [t("SLR.EnvG.Relay.mp_relay3_swpl_envG_runner_noFault_concrete", E_ + "A64NoFaultDRelay.lean")],
     extra=[t("SLR.EnvG.Relay.mp_relay3_swpl_envG", E_ + "RelaySwplPublic.lean")])
@@ -316,6 +299,14 @@ for ks, nm in ((("ticketlock2", "ticketlock3"), "tk"), (("spinlock_cas2", "spinl
                                              t("Live.WitnessA64.%s_fairSem_exists" % nm, FW)])
 
 # ---------------------------------------------------------------- x64
+# Rule H: the AArch64 programs whose `decls = {}` per-thread no-fault
+# statements were removed (`Litmus/KNOWN_GAPS.md`).
+for k in ("spinlock_cas2", "spinlock_cas3", "spinlock_swp2", "spinlock_swp3", "spinlock_swpl2", "spinlock_swpl3",
+          "ticketlock2", "ticketlock3", "ticketlock_al2", "ticketlock_al3", "mp_relay3", "mp_relay3_swpl",
+          "spsc_queue", "treiber_pp", "treiber2", "treiber2_nodes", "treiber2_arm", "msqueue1", "msqueue2",
+          "msqueue3"):
+    A[k]["open"] = ((A[k]["open"] + "; ") if A[k].get("open") else "") + RULEH_OPEN
+
 X = {}
 XE = "X64.EnvG."
 TX = "Examples/LockFree/TheoremsX64.lean"
@@ -384,7 +375,6 @@ X["treiber2"] = dict(
            t(XE + "Treiber2X.Concrete.x64_treiber2_envG_verbatim_concrete", E_ + "X64Treiber2Concrete.lean")],
     runner=[t(XE + "Treiber2X.x64_treiber2_envG_runner", E_ + "X64Treiber2Runner.lean"),
             t(XE + "Treiber2X.Concrete.x64_treiber2_envG_runner_concrete", E_ + "X64Treiber2Runner.lean")],
-    nf0=[t(XE + "Treiber2X.wRuleV_noFault", E_ + "X64Treiber2Public.lean")],
     ff=[t(XE + "Treiber2X.x64_treiber2_envG_runner_faultFree", E_ + "MemValsTreiber2.lean"),
         t(XE + "Treiber2X.Concrete.x64_treiber2_envG_runner_faultFree_concrete", E_ + "MemValsTreiber2.lean")],
     verdict=[t(E + "treiber2_x64", TX)])
@@ -408,8 +398,6 @@ X["msqueue2"] = dict(
            t(XE + "MsQueueX.Concrete.x64_msqueue2_envG_verbatim_concrete", E_ + "X64MsQueue2Concrete.lean")],
     runner=[t(XE + "MsQueueX.x64_msqueue2_envG_runner", E_ + "X64MsQueue2Runner.lean"),
             t(XE + "MsQueueX.Concrete.x64_msqueue2_envG_runner_concrete", E_ + "X64MsQueue2Runner.lean")],
-    nf0=[t(XE + "MsQueueX.enqRuleV_noFault", E_ + "X64MsQueue2Public.lean"),
-         t(XE + "MsQueueX.deqRuleV_noFault", E_ + "X64MsQueue2Public.lean")],
     ff=[t(XE + "MsQueueX.x64_msqueue2_envG_runner_faultFree", E_ + "MemValsMsQueue.lean"),
         t(XE + "MsQueueX.Concrete.x64_msqueue2_envG_runner_faultFree_concrete", E_ + "MemValsMsQueue.lean")])
 X["msqueue3"] = dict(
@@ -417,8 +405,6 @@ X["msqueue3"] = dict(
            t(XE + "MsQueue3X.Concrete.x64_msqueue3_envG_verbatim_concrete", E_ + "X64MsQueue3Concrete.lean")],
     runner=[t(XE + "MsQueue3X.x64_msqueue3_envG_runner", E_ + "X64MsQueue3Runner.lean"),
             t(XE + "MsQueue3X.Concrete.x64_msqueue3_envG_runner_concrete", E_ + "X64MsQueue3Runner.lean")],
-    nf0=[t(XE + "MsQueue3X.enqRule3_noFault", E_ + "X64MsQueue3Public.lean"),
-         t(XE + "MsQueue3X.deqRule3_noFault", E_ + "X64MsQueue3Public.lean")],
     ff=[t(XE + "MsQueueX.x64_msqueue3_envG_runner_faultFree", E_ + "MemValsMsQueue.lean"),
         t(XE + "MsQueue3X.Concrete.x64_msqueue3_envG_runner_faultFree_concrete", E_ + "MemValsMsQueue.lean")])
 X["publish_movdqa"] = dict(
@@ -468,8 +454,7 @@ X["treiber_pp"] = dict(
            t(XE + "TreiberAbs.Concrete.x64_treiber_pp_envG_verbatim_concrete", E_ + "X64TreiberAbsConcrete.lean")],
     runner=[t(XE + "TreiberAbs.x64_treiber_pp_envG_runner", E_ + "X64TreiberAbsRunner.lean"),
             t(XE + "TreiberAbs.Concrete.x64_treiber_pp_envG_runner_concrete", E_ + "X64TreiberAbsRunner.lean")],
-    nf0=[t(XE + "TreiberAbs.pushRuleV_noFault", E_ + "X64TreiberAbsPublic.lean"),
-         t(XE + "TreiberAbs.popRuleV_noFault", E_ + "X64TreiberAbsPublic.lean")],
+    nf0=[t(XE + "TreiberAbs.pushRuleV_noFault", E_ + "X64TreiberAbsPublic.lean")],
     nfd=[t(XE + "TreiberAbs.x64_treiber_pp_pusher_runner_noFault", E_ + "X64NoFaultDMp.lean"),
          t(XE + "TreiberAbs.Concrete.x64_treiber_pp_pusher_runner_noFault_concrete", E_ + "X64NoFaultDMp.lean")],
     ff=[t(XE + "TreiberAbs.x64_treiber_pp_envG_runner_faultFree", E_ + "MemValsTreiberPP.lean"),
@@ -477,6 +462,16 @@ X["treiber_pp"] = dict(
     extra=[t(XE + "TreiberX.x64_treiber_pp_envG", E_ + "X64TreiberPublic.lean"),
            t(XE + "ConcreteTreiberX.x64_treiber_pp_envG_concrete", E_ + "X64TreiberConcrete.lean")])
 X["treiber_pp_late"] = dict(reach=[t("Reach.TreiberPpLate.treiber_pp_late_reachable", "ReachX64TreiberPpLate.lean")])
+
+# Rule H, x64: the per-thread rule no-fault statements of these programs are
+# removed (their rules run at `sAll`, which is not aligned); the program-level
+# runner theorems (ff) take an alignment premise (`Litmus/KNOWN_GAPS.md`).
+RULEH_OPEN_X64 = "per-thread rule no-fault (%s): removed under rule H (the rule runs at `sAll`, which is not naturally aligned); the program-level runner theorems take a premise that the shared words are naturally aligned (`Litmus/KNOWN_GAPS.md`, \"Per-thread no-fault statements under rule H (x86-64)\")"
+for k, rules in (("msqueue2", "`MsQueueX.enqRuleV_noFault`, `deqRuleV_noFault`"),
+                 ("msqueue3", "`MsQueue3X.enqRule3_noFault`, `deqRule3_noFault`"),
+                 ("treiber2", "`Treiber2X.wRuleV_noFault`"),
+                 ("treiber_pp", "the popper's `TreiberAbs.popRuleV_noFault`; the pusher's is kept")):
+    X[k]["open"] = ((X[k]["open"] + "; ") if X[k].get("open") else "") + RULEH_OPEN_X64 % rules
 
 # Runner-exact safety ∧ Config.FaultFree (`RunnerSafeFFX64.lean`);
 # the concrete is `<namespace>.Concrete.<generic>_<suffix>`.

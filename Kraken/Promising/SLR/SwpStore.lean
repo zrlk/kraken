@@ -57,7 +57,7 @@ theorem wp_str_c {P : Params} {A : Arch} {tid : Nat} (hne : P.c ≠ P.l) (hN32 :
   have hnd : t.prom.Nodup := hM.promNodup tid t ht
   have hCL : P.Lk ≠ P.C := fun h => hne (by simp [Params.Lk, Params.C] at h; exact h.symm)
   have hx3 := hF.x3_at hp (by decide)
-  rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hex
+  rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [Phase] at hph
   obtain ⟨S, k, hh, hm⟩ := hph
@@ -148,7 +148,7 @@ theorem wp_str_c {P : Params} {A : Arch} {tid : Nat} (hne : P.c ≠ P.l) (hN32 :
 theorem wp_ldr_c {P : Params} {A : Arch} {tid : Nat} : CellWP P A tid 10 := by
   intro cl c r g g₀ rF t tree hW ht hF hL hp hph hg₀ hex E hM hWf hpd
   have hx3 := hF.x3_at hp (by decide)
-  rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hex
+  rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [Phase] at hph
   obtain ⟨S, k, hh, hm⟩ := hph

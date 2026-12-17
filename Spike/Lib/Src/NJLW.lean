@@ -86,13 +86,23 @@ theorem post_lowerOp_ty {cx : Scc.Lower.Ctx} {p : Prog} (hcx : CxOK cx p)
     simp only [lowerOp]
     exact Post.bind' fun _ => Post.pure rfl
   case call g is a ts =>
+    -- the callee is not `rebind` (`callee1`)
+    have hgr : g ≠ "rebind" := by
+      intro h
+      subst h
+      simp [body2, Scc.Lower.callee2, Scc.Lower.callee1] at hb
     simp only [lowerOp]
-    refine Post.bind (post_needSome _ _) fun d hd => Post.bind' fun r => ?_
+    split
+    case h_2 =>
+      rw [if_neg (by simpa using hgr)]
+      exact Post.throw
+    rename_i d hd
+    refine Post.bind' fun r => ?_
     refine Post.bind' fun k => Post.bind' fun rs => Post.pure ?_
     rw [hcx.prog] at hd
     exact hret d (List.mem_of_find?_eq_some hd)
   case newBuf n τ =>
-    exact Post.mono (post_newBuf cx env x n τ) fun r ⟨q, hq⟩ => by
+    exact Post.mono (post_newBuf cx env x n τ (by simp only [body2, Bool.and_eq_true] at hb; exact hb.1.2)) fun r ⟨q, hq⟩ => by
       subst hq; simp [bufTy, noRefProd, prodOf]
   case xchgAt b i v =>
     rcases b with b | b | _ <;> rcases i with i | i | _ <;> try (simp [body2] at hb; done)

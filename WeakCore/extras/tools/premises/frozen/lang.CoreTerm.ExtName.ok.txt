@@ -7,6 +7,7 @@ CoreLang.RegAcc.canRead : CoreLang.RegAcc → Bool
 CoreLang.RegAcc.canWrite : CoreLang.RegAcc → Bool
 CoreLang.Ty : Type
 CoreLang.Ty.devMemCellOK : CoreLang.Ty → Bool
+CoreLang.Ty.lendCellOK : CoreLang.Ty → Bool
 CoreLang.Wd : Type
 CoreLang.Wd.bits : CoreLang.Wd → Nat
 CoreLang.instDecidableEqMo : DecidableEq CoreLang.Mo
@@ -23,6 +24,7 @@ CoreTerm.ExtName.ok : CoreTerm.ExtName → Bool
   | CoreTerm.ExtName.regAtD d n w acc st tk k =>
     decide (k < n) && !tk.contains k && decide (w.bits / 8 ≤ st) && decide (st % (w.bits / 8) = 0)
   | CoreTerm.ExtName.devMap d τ k => τ.devMemCellOK
+  | CoreTerm.ExtName.devMapR d τ k => τ.devMemCellOK
   | CoreTerm.ExtName.winReg d n al wr mw w acc =>
     decide (1 ≤ n) &&
       (decide (w.bits / 8 ≤ n) &&
@@ -33,4 +35,10 @@ CoreTerm.ExtName.ok : CoreTerm.ExtName → Bool
     racc.canRead && mo != CoreLang.Mo.rel && (decide (w.bits ≤ mw.bits) && decide (w.bits / 8 ≤ 2 ^ al))
   | CoreTerm.ExtName.mmioRS d w acc mo => acc.canRead && mo != CoreLang.Mo.rel
   | CoreTerm.ExtName.mmioWS d w acc mo => acc.canWrite && mo != CoreLang.Mo.acq
+  | CoreTerm.ExtName.lnNew d τ k => τ.lendCellOK
+  | CoreTerm.ExtName.lend d τ k => τ.lendCellOK
+  | CoreTerm.ExtName.takeBack d τ k => τ.lendCellOK
+  | CoreTerm.ExtName.lnTry d τ k => τ.lendCellOK
+  | CoreTerm.ExtName.lendTry d τ k => τ.lendCellOK
+  | CoreTerm.ExtName.devMapO d τ k => τ.lendCellOK
   | x => true

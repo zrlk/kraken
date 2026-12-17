@@ -4,6 +4,7 @@ import Scc.Lower.KabiX64
 import Scc.Lower.RestrictedX64
 import Scc.Cert.MapsCheckX64
 import Scc.Cert.DefAssignX64
+import Scc.Emit.X64Disp
 
 /-!
 # scc-x64's emission of a lowered program
@@ -27,6 +28,9 @@ def emitWith (extra : Scc.IR.Program → List Scc.Emit.X64.Item → Except Strin
   -- device registers: single definitions, the rules of `Scc.Lower.Device` (the identity
   -- without device registers)
   Scc.Lower.Device.check l.ir
+  -- every memory address's displacement is a signed 32-bit number (`Scc.Emit.X64.checkDisp32`):
+  -- a refusal, never a truncated address
+  Scc.Emit.X64.checkDisp32 l.ir
   let e ← Scc.Lower.X64.Restricted.emitAllR l
   -- `--host raw`: the unit holds its own routine table (`Scc.Lower.X64.KabiUnit`)
   let e ← if l.ir.host == .raw then Scc.Lower.X64.KabiUnit.unitE e else pure e

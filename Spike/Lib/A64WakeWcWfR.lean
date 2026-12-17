@@ -316,11 +316,12 @@ theorem wcPreW_WSg (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -2
       ∀ s c, At L.exe L.endPc (wAR R) (fun m => F m ∧ CallerCells R (-80) (-160) 0 m ∧
         WcCtx ms L.lab R J0 q m) (Spike.Lib.A64.Alloc.N L.lab ms q .rmw) s c → TP t s → Ctx s c [])
     (hctr : ms.ctr = ar.ctr) (hheap : ms.heap = ar.heap) (hoff : ∀ k τ, ms.off k τ = ar.off k τ)
-    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64) :
+    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     WcPreW (tpG t (WS L a ar p Dt Cl Ctx lbl lsize frM X0)) (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F
       ms J0 J0 :=
   have hP := Spike.Lib.A64.WakePh.WcWfS.proW_WS (Dt := Dt) (frM := frM) (rS := rS) hp hlo hΛ hlab hsite hcl hX0
-    hR hal (by omega) hhi htp hmr hun hc0J hpl.pro
+    hR hal (by omega) hhi htp hmr hun hc0J hpl.pro (hL8 := hL8)
   ⟨⟨Spike.Lib.A64.AllocG.BlkW.imp hP.w0 Spike.Lib.A64.Flow.BlkW.triv fun _ _ h _ _ => h,
       Spike.Lib.A64.AllocG.NodeW.imp hP.w1 Spike.Lib.A64.Flow.NodeW.triv fun _ _ h _ _ => h,
       Spike.Lib.A64.AllocG.BlkW.imp hP.w2 Spike.Lib.A64.Flow.BlkW.triv fun _ _ h _ _ => h,
@@ -566,7 +567,7 @@ theorem hTopP_Rpl (ls0 : Entry → Lsize) (hpa : textProgram SccCertificate.asm 
     show (Spike.Lib.A64.Rt.arOf (Ly).Λ).off 1 q.τ ≤ 16 * (Spike.Lib.A64.Rt.arOf (Ly).Λ).units 1 q.τ
     rw [hf]; omega
   refine Spike.Lib.A64.WakePh.WcWfS.wcPreW_nm hprog
-    (wcPreW_WSg hprog hlo hΛ hlab hsite (fun _ h => h.2) hX0 hR hal (by show (-336 : Int) ≤ -240; decide)
+    (wcPreW_WSg (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) hprog hlo hΛ hlab hsite (fun _ h => h.2) hX0 hR hal (by show (-336 : Int) ≤ -240; decide)
       (by show (0 : Int) ≤ 0; decide) ?hpool Spike.Lib.A64.WakePh.WcWfS.tp_wJ0 ?hmr ?hun (fun _ h => h.1)
       ?hmem ?hno (Spike.Lib.A64.WakePh.WcWfS.cf_wJ0 Spike.Lib.WakeC0.c0W_ctl) hpl
       (fun _ _ _ => Spike.Lib.A64.AllocG.AllocW.imp (allocW_free hlab) (Spike.Lib.A64.Alloc.AllocW.triv _ _)

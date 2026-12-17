@@ -45,6 +45,21 @@ def EvTree.AllSeq {σ : Type} (tid : Nat) (mem : Memory) (Q : σ → Memory → 
     ∀ v ∈ vals, (ret v).AllSeq tid (mem.append (devMsg tid (.rd k) pr dl v)).1 Q
   | .devWrite k pr dl wv ret => (ret ()).AllSeq tid (mem.append (devMsg tid (.wr k) pr dl wv)).1 Q
 
+/-- A checked access (`EvTree.accessChecked`) has the sequential runs of the
+access, or none (a fault). -/
+theorem EvTree.allSeq_accessChecked {σ : Type} {tid : Nat} {mem : Memory} {Q : σ → Memory → Prop}
+    {ok : Bool} {rule : String} {ds : Decls} {a : BitVec 64} {n : Nat} {k : Loc → EvTree σ}
+    (h : (EvTree.access ds a n k).AllSeq tid mem Q) : (EvTree.accessChecked ok rule ds a n k).AllSeq tid mem Q := by
+  unfold EvTree.accessChecked; split
+  · exact h
+  · trivial
+
+/-- `allSeq_accessChecked` as an equation, for `simp`. -/
+theorem EvTree.allSeq_accessChecked_iff {σ : Type} {tid : Nat} {mem : Memory} {Q : σ → Memory → Prop}
+    {ok : Bool} {rule : String} {ds : Decls} {a : BitVec 64} {n : Nat} {k : Loc → EvTree σ} :
+    (EvTree.accessChecked ok rule ds a n k).AllSeq tid mem Q ↔ (ok = true → (EvTree.access ds a n k).AllSeq tid mem Q) := by
+  unfold EvTree.accessChecked; split <;> simp_all [EvTree.AllSeq]
+
 theorem EvTree.allSeq_iff {σ : Type} (tid : Nat) (t : EvTree σ) :
     ∀ (mem : Memory) (Q : σ → Memory → Prop), t.AllSeq tid mem Q ↔ ∀ p ∈ seqRun tid mem t, Q p.1 p.2 := by
   induction t with

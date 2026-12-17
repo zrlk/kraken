@@ -114,9 +114,10 @@ theorem boxOkH_q {L : RuntimeLayout} {a : BitVec 64} {F : MachineData → Prop} 
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     refine ⟨Spike.Lib.LowerX64.mapped_K0_of_heap fun k hk => ?_,
       Spike.Lib.X64.Alloc.hbuf_of_wordsNone hwn hH hHi hroom ho' old hle j hj,
-      Spike.Lib.X64.WakePh.WcWfR.not_ownW hoffO (.inr ?_)⟩
+      Spike.Lib.X64.WakePh.WcWfR.not_ownW hoffO (.inr ?_), ?_⟩
     · rw [e]; unfold Scc.Sem.Range.contains; omega
     · rw [e]; omega
+    · rw [e]; have h1 := q.2.heap8; have h2 := q.2.off; rcases hj with rfl | rfl <;> omega
   have hb : ∀ j : Nat, (j = 0 ∨ j = 8) → ∀ i : Int64, i.toInt = j →
       bAddr σ.regs .rax i = BitVec.ofNat 64 (ms.heap + 16 * old + ms.off q.1.n q.1.τ + j) := by
     intro j hj i hi

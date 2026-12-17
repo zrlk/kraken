@@ -96,7 +96,8 @@ theorem seg_waitLoopWX (hp : Lays exe cells kp) (hend : endPc = endOf exe cells 
       (At exe endPc R F (NX xl (_root_.Executable.labels exe).label c0 x e ty (RdOne (ms := ms) lbl) A fp ra tp
         (R.addr 0) .park))
       (At exe endPc R F (NX xl (_root_.Executable.labels exe).label c0 x e ty (RdOne (ms := ms) lbl) A fp ra tp
-        (R.addr 0) .x16))) :
+        (R.addr 0) .x16)))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegLW W p lbl ms
       (At exe endPc R F (NX xl (_root_.Executable.labels exe).label c0 x e ty (RdOne (ms := ms) lbl) A fp ra tp
         (R.addr 0) .e))
@@ -110,7 +111,7 @@ theorem seg_waitLoopWX (hp : Lays exe cells kp) (hend : endPc = endOf exe cells 
     fun _ _ ⟨_, y, h⟩ => ⟨y, h⟩
   cases i
   case e =>
-    refine seg_fixLW () (SegLW.ofSegW (seg_givenW PN.entry (prologue_seg_ofW hp hend hpro (by decide) hF hR
+    refine seg_fixLW () (SegLW.ofSegW (seg_givenW PN.entry (prologue_seg_ofW (hfs8 := by rintro σ c ⟨rfl, hdi, hbp, h0, hsp, htp⟩; rw [htp]; exact hlim.al) hp hend hpro (by decide) hF hR
       (by have : (16 : Int64).toInt = 16 := by decide
           omega) (by omega) (by decide) rfl (by show SO.le oI (oF 16) = true; decide) hLW.pro ?_)))
     rintro σ c ⟨rfl, hdi, hbp, h0, hsp, htp⟩
@@ -124,7 +125,7 @@ theorem seg_waitLoopWX (hp : Lays exe cells kp) (hend : endPc = endOf exe cells 
     · rw [hr]; simp [xFrRegs, hdRegs, Reg64s.set64, hsp]
   case entry => nodeLW b4 b4_ok h4 entry; rw [NX, b4_run]; hit PN.ld
   case ld =>
-    refine seg_fixLW () (ldSt_ndW (V := 1) (by decide) hF (code_field hp hend hld rfl) hdm
+    refine seg_fixLW () (ldSt_ndW (hlbl8 := hlbl8) (V := 1) (by decide) hF (code_field hp hend hld rfl) hdm
       (fun s c h => (hLW.ld s c h).1) ?_)
     rintro m σ c - - ⟨⟨rfl, hK⟩, hcx⟩
     refine ⟨by simp [bAddr, hcx], x, a, e, ty, w, hterm, hev, hval, htag, fun v hv => ?_,

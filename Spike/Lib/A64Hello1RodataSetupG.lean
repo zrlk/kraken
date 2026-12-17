@@ -111,7 +111,8 @@ theorem hello1_rodata_setupGW {W : Frag isaLSE2} {K : State → State → Prop}
     (hstub : ∀ m0 σC c0, σC.regs.X0 = 2 →
       (∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = rdCN ∧ Jfull ms q c0) →
       Abort.Disp.StubHW W K p lbl ms exe endPc (R.callee (-208) (-48) 0)
-        (fun m => F m ∧ CKept R (-208) (-48) 0 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0) :
+        (fun m => F m ∧ CKept R (-208) (-48) 0 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms
       (At exe endPc R F (Spike.Lib.A64.Rt.uN0 (_root_.Executable.labels exe).label ms F0 exe endPc "wc_rodata" 48 g))
       (At exe endPc R F (sXf lbl ms g)) := by
@@ -169,7 +170,7 @@ theorem hello1_rodata_setupGW {W : Frag isaLSE2} {K : State → State → Prop}
   have hpost : SegW (NoMsrW W K) K p lbl ms'
       (At exe endPc R F (pN lab (sJp lbl ms g) (sJh1 lbl ms g) (sJ2 lbl ms g) (sJh2 lbl ms g) (sJ4 lbl ms g) .s0))
       (At exe endPc R F (sX lbl ms g)) := by
-    refine hello1_rodata_post_runW hp hend hF hR hal (by omega) hhi rfl (RdPostLW.noMsr hp hend hWpost)
+    refine hello1_rodata_post_runW (hlbl8 := hlbl8) hp hend hF hR hal (by omega) hhi rfl (RdPostLW.noMsr hp hend hWpost)
       ?hra ?hmem ?hr0 ?h1 ?h2 ?hr2 ?h3 ?h4 ?hedge
     case hra =>
       rintro σ0 c ⟨l, ini, ⟨A, old, -, -, -, -, -, h8⟩, -⟩

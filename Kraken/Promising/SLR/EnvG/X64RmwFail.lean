@@ -147,6 +147,17 @@ theorem noFaultRuleF_ofSafelyEnvGFX_struct {B : Config isa → (model isa).R →
     NoFaultRuleF (ThreadRuleRXF.ofSafelyEnvGFX hpl hS hshape hG hpost hstuck hB) :=
   noFaultRuleF_ofEnvGF_struct _ _ fun st σ tree hQ hex => noFault_QX64 hnf hpost st σ tree hQ.1 hex
 
+/-- **`noFaultRuleF_ofSafelyEnvGFX_struct` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRuleF_ofSafelyEnvGFX_struct_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hpl : pl.Valid) (hS : Le16 S) (hshape : Phase1TreeFX e) (hG : RelRmwGiveOk isa pl rel₀)
+    (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e.instrStepEnv (EnvGX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRuleF (ThreadRuleRXF.ofSafelyEnvGFX hpl hS hshape hG hpost hstuck hB) :=
+  noFaultRuleF_ofEnvGF_struct _ _ fun st σ tree hQ hex => noFault_QX64_in hnf hpost st σ tree hQ.1 hex
+
 end Link
 
 /-! ## The initial state -/

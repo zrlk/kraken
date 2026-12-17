@@ -75,7 +75,7 @@ theorem rtSwp_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {k 
   have hc : Lower.A64.CellAt s (swpDir k rs rt b) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨hb, hS, hL⟩ := hedge _ σ c hA hD hJ
   have hb' : (s.st.1.regs.getXReg b).toBitVec = A := by rw [hA.regs]; exact hb
-  have hex := Lower.A64.exec_swp hc (by rw [hb']; exact hS.unmapped _ hD)
+  have hex := Lower.A64.exec_swp hc (by rw [hb']; exact hS.unmapped _ hD) (by rw [hb']; exact Spike.Lib.Align.al_of_toNat hS.al)
   rw [hb', Lower.A64.access_agrees (agrees_of_decls hdc _ _)] at hex
   refine .rtRmw k _ _ _ c hex hS.rt hS.mp (.refl c) fun old _ _ => ?_
   refine ⟨fun new hnew => ?_, land_ldStep hF he hn hdc hpc hA hD (hL _)⟩

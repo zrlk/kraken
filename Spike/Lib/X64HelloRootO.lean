@@ -186,7 +186,7 @@ theorem oPremH_Rg (own : State → List (Loc × Val)) (hpa : cellsOf asm = some 
     hwf := Spike.Lib.X64WakeOSide.hwf_W hp i
     hGpl := Spike.Lib.X64HelloGOf2H.hGpl_gWH hp i _ hpin2
     hok := let h := Spike.Lib.X64.Rt.ArenaW.arOf_ok (PlaceWX.link i hp) hc
-      ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt⟩
+      ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt, h.heap8⟩
     hB := hB
     hdt := Spike.Lib.X64.WakeWf.hdtW
     hinit := hinit

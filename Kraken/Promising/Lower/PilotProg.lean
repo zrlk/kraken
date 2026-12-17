@@ -29,7 +29,7 @@ with `push`/`pop` as separate functions reached by `bl` and left by `ret`:
 Contents: the program `pilot`; the runner-style layout `pLayout` (text at
 `0x100000`, each directive its `fakeSize`); two concrete start states;
 `#guard_msgs` runs of the Promising explorer under `isa` and `isaLSE2`; the
-static checks of the EnvG link (`rmwLive`, `Phase1TreeF`, `DirsNoFault`).
+static checks of the EnvG link (`rmwLive`, `Phase1TreeF`, `DirsNoFaultIn S` for every aligned `S`).
 -/
 import Kraken.Promising.SLR.EnvG.A64WholeTreiber2
 import Kraken.AArch64.WP.LayoutOfSize
@@ -139,8 +139,12 @@ theorem pilot_rmwLive : (layout pilot).rmwLive = true := by
 theorem pilot_phase1F [Executable.ValidLayout (layout pilot)] : Phase1TreeF (layout pilot) :=
   phase1TreeF_of_dirs (by dirs_phase1F pilot)
 
-/-- No cell faults. -/
-theorem pilot_noFault : DirsNoFault (layout pilot) := by dirs_no_fault' pilot
+
+/-- No cell faults where `SharedEnv.inv S G` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem pilot_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout pilot) G := by
+  dirs_no_fault_in pilot hS
 
 end Static
 

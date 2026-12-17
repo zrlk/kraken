@@ -1,0 +1,1 @@
+reject_sum_zero.w:7:3: error: a zero value of a niche sum whose zero word is not 0 (its first payload-free arm is not its first arm) is not in the accepted fragment (in 'main', binding 'b')

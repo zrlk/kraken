@@ -119,8 +119,11 @@ theorem hw_rmwM {exe : _root_.Executable} {endPc : Int64} {n : ND} {z : Nat} {A 
       WriteTree (fun l _ => (∀ w, (l, w) ∉ tM L) ∧ ∀ w, (l, w) ∉ ([] : List (Loc × Val))) tree := by
   intro s c hAt _ tree he
   obtain ⟨hc, ha, hd, hdc⟩ := h s c hAt
-  rw [Kraken.Promising.Lower.X64.exec_xaddG_agrees (w := .W64) hc ha hd
-    (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
+  by_cases hok : A.toNat % 64 ≤ 56
+  case neg =>
+    obtain ⟨_, hf⟩ := Spike.Lib.X64.AllocG.exec_xadd_splitG hc ha hd hok
+    rw [hf] at he; cases he; trivial
+  rw [Spike.Lib.X64.AllocG.exec_xadd_lineG hc ha hd hok (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
   cases he
   refine ⟨fun _ _ _ => ⟨fun w hw => ?_, fun w hw => by simp at hw⟩, fun _ => trivial⟩
   simp only [tM, List.mem_singleton, Prod.mk.injEq] at hw

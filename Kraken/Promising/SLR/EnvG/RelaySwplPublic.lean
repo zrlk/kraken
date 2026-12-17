@@ -12,8 +12,8 @@ configuration the reader's `W4` is `43` and the data word's final value is
 Reused unchanged from the relay proof: the parameters (`relayParams`, `RelayLocs`),
 the initial ghost and resources (`relayGhost`, `relayRes`) and their erasure
 (`erase_relayInit`), the postcondition `YPost` and the final argument
-`relay_final`, the writer (`relayRuleW`, `invYW_init`, `relayRuleW_noFault`)
-and the reader (`relay_npSafeD`, `invD_init`, `relayRuleR_noFault`).
+`relay_final`, the writer (`relayRuleW`, `invYW_init`)
+and the reader (`relay_npSafeD`, `invD_init`).
 
 New, for the relay only:
 - `StartYS`: `StartY` for the text `relaySwpl`.
@@ -23,10 +23,8 @@ New, for the relay only:
   swap is a release-kind RMW). No `RelRmwGiveOk`, no `Plan.Whole`.
   `relaySwpl_npSafeY` (`npSafeP_of_safelyEnvGTRC`), `invYS_init`
   (`invGTRC_init`).
-- **No fault**, per thread: `relaySwplRuleY_noFault`
-  (`noFaultRule_ofSafelyEnvGTRC_struct`, unconditional in promises), with
-  the relay proof's `relayRuleW_noFault` and `relayRuleR_noFault`. Adequacy does not
-  consume them.
+- **No fault**: no per-thread statement (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
+  Adequacy does not take one.
 - **Purity**: `final_of_relPureSafelyS`, with `mpWriter_relPure`,
   `relaySwpl_relPure` and `mpReader_relPure`.
 -/
@@ -77,7 +75,12 @@ theorem relaySwpl_phase1R : Phase1TreeR Arch.armv8 (layout relaySwpl) :=
   phase1TreeR_of_dirs (by dirs_phase1R relaySwpl)
 
 omit [Executable.ValidLayout (layout relaySwpl)] in
-theorem relaySwpl_noFault : DirsNoFault (layout relaySwpl) := by dirs_no_fault' relaySwpl
+/-- **`relaySwpl` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem relaySwpl_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout relaySwpl) G := by
+  dirs_no_fault_in relaySwpl hS
 
 /-- The relay's postcondition: the end of its text and `RK4` (the counter of
 `relaySwpl_envGTC` projected away). -/
@@ -98,12 +101,6 @@ claim-conditional RMWs). -/
 def relaySwplRuleY (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) : ThreadRuleRXGS G₀ Arch.armv8 (YPost rp) tid :=
   ThreadRuleRXGS.ofSafelyEnvGTRC (e := layout relaySwpl) (post := postYS rp) (mpPlan_valid hL)
     relaySwpl_rmwLive relaySwpl_phase1R postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_YS rp tid)
-
-/-- **The relay's no-fault rule** (`NoFaultRuleS` of its rule; unconditional
-in promises). -/
-theorem relaySwplRuleY_noFault (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) :
-    NoFaultRuleS (relaySwplRuleY rp hL tid) :=
-  noFaultRule_ofSafelyEnvGTRC_struct _ _ _ _ _ _ relaySwpl_noFault
 
 /-- **`NPSafeP` for the relay** from its invariant (`EnvGTC`). -/
 theorem relaySwpl_npSafeY (rp : RP) (hL : MpLocs rp.Q) (n m : Nat) {cl : Prop} {c : Config isa} {r : Res}
@@ -241,4 +238,3 @@ theorem mp_relay3_swpl_envG {fuel : Nat} (lW lY lR : _root_.Layout) [Executable.
 end Kraken.Promising.SLR.EnvG.Relay
 
 #print axioms Kraken.Promising.SLR.EnvG.Relay.mp_relay3_swpl_envG
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relaySwplRuleY_noFault

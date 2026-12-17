@@ -30,3 +30,5 @@ tools/trusted_check.sh HEAD                           # trusted-file review list
 python3 tools/refrep_gate.py                          # RefRep/RefBase seal check
 tools/closure.py --certify --changed <old> <new>      # certify carry-over check
 ```
+
+`rtldev/` (untrusted, not used by the gate): QEMU model of the board's RTL8168h NIC for vfio-user; see `rtldev/README.md`.

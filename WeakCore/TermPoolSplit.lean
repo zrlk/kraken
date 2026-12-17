@@ -45,7 +45,7 @@ theorem plStep_split (hN : PromNodupR p k arch Sp c0) {c cq : Cfg} {Eg : GEnv} {
       pSumAt c i (pl i) key + pSum (stOf r.1 r.2.1 r.2.2) plh key := by
   classical
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
-  have hsub := (TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1
+  have hsub := (TermMain.tstep_fulfilA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1
   have hnd : r.2.2.promises.Nodup := hsub.nodup (hN c X.run i th X.hth)
   rw [pSumAt_some X.hth, pSum_key, pSum_key, pSum_key, pSum_key]
   have e : ∀ t ∈ (stOf r.1 r.2.1 r.2.2).promises,

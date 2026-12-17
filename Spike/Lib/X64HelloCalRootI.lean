@@ -120,7 +120,7 @@ theorem mid_I (B : HelloRootBase (Ly) (LB) (AW) (MS2))
   have e3' : (Ly).pinA + BitVec.ofNat 64 (112 + 8 * 3) = (Ly).pinA + 136#64 := rfl
   have hs := B.hs
   have hunP : ∀ m, F m → Mem.loadInt m.dmem (Ly).pnA 8 = none := fun m h => hFr m h _ (Ly).pn_mem
-  exact ⟨Spike.Lib.X64.HelloPh.WcMidWG.wcMidW_wcGH (Λ := (Ly).Λ) B.hp B.hlo B.hΛ B.hlab B.hsite hR
+  exact ⟨Spike.Lib.X64.HelloPh.WcMidWG.wcMidW_wcGH (hN8 := Spike.Lib.X64.WakePh.CalWf.hN8_W hpw IH hA13) (Λ := (Ly).Λ) B.hp B.hlo B.hΛ B.hlab B.hsite hR
     (by omega) (by omega) hhi ⟨0, 0⟩ (Spike.Lib.X64.WakePh.CalWf.sepN_W hpw IH hA13)
     (Spike.Lib.X64.WakePh.CalWf.hmN_W hpw IH hA13 true) hunN (Spike.Lib.X64.HelloPh.H2Rt.bandSp3H_of hb)
     ⟨hs.pn_lock, hs.pn_freeN, hs.pn_next, hs.pn_a⟩ (e3 ▸ sp3.1) (Spike.Lib.X64.WakePh.LdFacts.hmP_W hpw IH)
@@ -158,7 +158,7 @@ theorem mid_IX (B : HelloRootBase (Ly) (LB) (AW) (MS2))
   have e3' : (Ly).pinA + BitVec.ofNat 64 (112 + 8 * 3) = (Ly).pinA + 136#64 := rfl
   have hs := B.hs
   have hunP : ∀ m, F m → Mem.loadInt m.dmem (Ly).pnA 8 = none := fun m h => hFr m h _ (Ly).pn_mem
-  exact ⟨Spike.Lib.X64.HelloPh.OwnMid.wcMidW_wcGHX (Λ := (Ly).Λ) B.hp B.hlo B.hΛ B.hlab B.hsite
+  exact ⟨Spike.Lib.X64.HelloPh.OwnMid.wcMidW_wcGHX (hN8 := Spike.Lib.X64.WakePh.CalWf.hN8_W hpw IH hA13) (Λ := (Ly).Λ) B.hp B.hlo B.hΛ B.hlab B.hsite
     (Spike.Lib.X64.WakePh.tcbSep_W hpw IH) (Spike.Lib.X64.WakePh.tcbM_ne_ntA_W hpw IH hA13)
     (Spike.Lib.X64.HelloPh.tcbWH_notG_W hpw IH hA13) hband hR (by omega) (by omega) hhi ⟨0, 0⟩
     (Spike.Lib.X64.WakePh.CalWf.sepN_W hpw IH hA13) (Spike.Lib.X64.WakePh.CalWf.hmN_W hpw IH hA13 true) hunN

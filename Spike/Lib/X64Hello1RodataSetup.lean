@@ -48,15 +48,15 @@ section Tp
 variable {ms : MemSide isa} {t : UInt64}
 
 theorem callOK_tp {lab : Label → Int64} {q : Call} (h : q.OK ms lab) : q.OK (tpXa ms t) lab :=
-  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt, h.mp,
+  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt, h.mp,
     h.grow, h.hdr⟩
 
 theorem callOK_untp {lab : Label → Int64} {q : Call} (h : q.OK (tpXa ms t) lab) : q.OK ms lab :=
-  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt, h.mp,
+  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt, h.mp,
     h.grow, h.hdr⟩
 
 theorem limOk_tp {F : MachineData → Prop} {a Z : BitVec 64} (h : LimOk ms F a Z) : LimOk (tpXa ms t) F a Z :=
-  ⟨h.rt, h.mp, h.unmapped, h.room⟩
+  ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩
 
 variable {W : Frag isa} {K : State → State → Prop} {exe : _root_.Executable} {endPc : Int64} {R : Region}
   {F : MachineData → Prop}
@@ -239,7 +239,8 @@ theorem hello1_rodata_setupW {W : Frag isa} {K : State → State → Prop}
     (hstub : ∀ m0 σC c0, σC.regs.rdi.toBitVec = 2#64 →
       (∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = rdCN ∧ Jfull ms q c0) →
       Abort.Disp.StubHW W K p lbl ms exe endPc (R.callee (-208 - 8) (-24) 16)
-        (fun m => F m ∧ CKept R (-208 - 8) (-24) 16 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0) :
+        (fun m => F m ∧ CKept R (-208 - 8) (-24) 16 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms
       (At exe endPc R F (Spike.Lib.X64.Rt.uN0 (_root_.Executable.labels exe).label ms F0 "wc_rodata" 32 g))
       (At exe endPc R F (sXf lbl ms g)) := by
@@ -277,7 +278,7 @@ theorem hello1_rodata_setupW {W : Frag isa} {K : State → State → Prop}
   have hpost : SegW (NoSetFsW W K) K p lbl ms'
       (At exe endPc R F ⟨lab ".Lwc_rodata.x0", ⟨-40, []⟩, sJp lbl ms g R⟩)
       (At exe endPc R F (sX lbl ms g)) := by
-    refine hello1_rodata_post_runW hp hend hF hR (by omega) hhi (show SO.le ⟨8, []⟩ ⟨8, []⟩ = true by decide)
+    refine hello1_rodata_post_runW (hlbl8 := hlbl8) hp hend hF hR (by omega) hhi (show SO.le ⟨8, []⟩ ⟨8, []⟩ = true by decide)
       (RdPostLW.noSetFs hp hend hWpost)
       ?hbp ?hra ?hmem ?hr0 ?h1 ?h2 ?hr2 ?h3 ?h4 ?hedge
     case hbp =>

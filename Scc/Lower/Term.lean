@@ -1,6 +1,7 @@
 import Scc.Frontend
 import Scc.Lower.Builder
 import Scc.Lower.DevMem
+import Scc.Lower.Sum
 
 /-!
 # Lowering WeakCore terms to the IR
@@ -126,6 +127,16 @@ def devmemMap : Sym := "scc_rt_devmem_map"
 /-- `--host raw`: the kernel's device-memory unmapping (WeakCore's `devUnmap`): `(device handle,
 bus word)` (kernel routine slot 16). -/
 def devmemUnmap : Sym := "scc_rt_devmem_unmap"
+/-- `--host raw`: handler binding's `rebind` (kernel routine slot 17). -/
+def rebind : Sym := "scc_rt_rebind"
+/-- `--host raw`: the lending routines (WeakCore's lending operations, `Scc.Lower.DevMem`,
+"Lending"), kernel routine slots 18-23. -/
+def lnTry : Sym := "scc_rt_ln_try"
+def lnNew : Sym := "scc_rt_ln_new"
+def lend : Sym := "scc_rt_lend"
+def lendTry : Sym := "scc_rt_lend_try"
+def takeBack : Sym := "scc_rt_take_back"
+def devMapO : Sym := "scc_rt_devmap_o"
 
 end Names
 
@@ -157,6 +168,12 @@ def layoutErr (t : Ty) : String :=
   match Obj.bigNiche t with
   | some k => s!"a niche sum of {k} arms is refused (at most {Obj.nicheArmsMax}: a payload-free arm's word is its index, and must not pass the header test)"
   | none => s!"no runtime layout for type {repr t}"
+
+/-- The refusal of a zero value (`zero`, `newBuf`) of a type holding a niche sum whose zero
+word is not 0: its zero arm is not arm 0 (`TermRun.zeroWords`), and the lowering zero-fills
+(`Sum.zeroIsZero`). -/
+def zeroErr (t : Ty) : String :=
+  s!"a zero value of a sum whose zero word is not 0 is not lowered yet (the zero arm is not its first arm): {repr t}"
 
 /-- Words of a value of type `t` (`Obj.valWords`: a locative is two). -/
 def words (t : Ty) : B Nat :=
@@ -257,6 +274,26 @@ def refOf (ws : List Operand) (what : String) : B (Operand × Operand) :=
   | [b, o] => pure (b, o)
   | _ => throw s!"{what}: expected a reference, got {ws.length} words"
 
+/-- A lending routine's `(device handle, count)` or `(token, count)` argument: two words. -/
+def lendPair (env : Env) (a : At) (what : String) : B (Operand × Operand) := do
+  let (_, ws) ← evalAt env a
+  match ws with
+  | [h, k] => pure (h, k)
+  | _ => throw s!"{what}: expected two words, got {ws.length}"
+
+/-- The header of a lendable buffer of `k` cells of `τ` at `b - 8`, stored after its creation
+and after each take-back (`Scc.Lower.DevMem`, "Lending"): the header `newBuf` would give, with
+`k` in its length field. `τ` must be a one-word scalar cell, so the header is at `b - 8` under
+either header placement (`Scc/LAYOUT.md` §2) and the cells are `k` words from `b`. -/
+def lendHeader (o : ObjLayout) (τ : Ty) (b : Reg) (k : Operand) : B Unit := do
+  let (en, em) ← countsOf o τ
+  unless en == 1 && em == 0 do
+    throw s!"a lendable buffer holds one-word scalar cells only, not {repr τ}"
+  let h ← header o .array en em
+  let kl ← binR .shl k (imm (Obj.lenShift o)) "len"
+  let hw ← binR .or kl (imm h) "hdr"
+  emit (.store .plain .w64 ⟨b, -8⟩ hw)
+
 /-- `a + b` on offset words, folding immediates. -/
 def offAdd (a b : Operand) : B Operand :=
   match a, b with
@@ -270,19 +307,43 @@ def offMul (i : Operand) (c : Nat) : B Operand :=
   | .imm x => pure (.imm (x * UInt64.ofNat c))
   | _ => if c == 0 then pure (imm 0) else binR .mul i (imm c) "off"
 
+/-- Whether `d` is a signed 32-bit number: an x86-64 memory operand's `disp32`. A displacement
+outside it cannot be encoded (`Scc.Emit.X64.checkDisp32` refuses such an address). -/
+def disp32 (d : Int) : Bool := decide (-2 ^ 31 ≤ d) && decide (d < 2 ^ 31)
+
+/-- `cellAddrs`' addresses for a constant offset whose halves `sb` and `tb` do not fold into
+the displacements (some displacement would not be a `disp32`): the scalar words through a
+register holding `b + sb`, the trace words through one holding `b − tb`. -/
+def cellAddrsBig (b : Reg) (sb tb : Nat) (bias : Int) (sl : List (Bool × Nat)) : B (List Addr) := do
+  let sbase ← if sl.any (!·.1) then inReg (← binR .add (.reg b) (imm sb) "sb") else pure b
+  let tbase ← if sl.any (·.1) then inReg (← binR .sub (.reg b) (imm tb) "tb") else pure b
+  pure (sl.map fun (tr, i) => if tr then ⟨tbase, -(bias + 8 * i)⟩ else ⟨sbase, 8 * i⟩)
+
+/-- The addresses of the words with layout slots `sl` in the cell at base register `b` and
+constant offset word `w`, the offset folded into the displacements: scalar word `i` at
+`b + lo(w) + 8·i`, trace word `j` at `b − hi(w) − bias − 8·j`. -/
+def immAddrs (b : Reg) (bias : Int) (w : UInt64) (sl : List (Bool × Nat)) : List Addr :=
+  let sb : Int := w.toNat % 2 ^ Obj.halfBits
+  let tb : Int := w.toNat / 2 ^ Obj.halfBits
+  sl.map fun (tr, i) => if tr then ⟨b, -(bias + tb + 8 * i)⟩ else ⟨b, sb + 8 * i⟩
+
+/-- `cellAddrs` at a constant offset word `w`: `immAddrs` when every displacement is then a
+`disp32`, else the halves in registers (`cellAddrsBig`): a slot 2 GiB or more into an object. -/
+def cellAddrsImm (b : Reg) (bias : Int) (w : UInt64) (sl : List (Bool × Nat)) : B (List Addr) :=
+  if (immAddrs b bias w sl).all (fun a => disp32 a.disp) then pure (immAddrs b bias w sl)
+  else cellAddrsBig b (w.toNat % 2 ^ Obj.halfBits) (w.toNat / 2 ^ Obj.halfBits) bias sl
+
 /-- The address of each word of a value of type `u` in the cell at locative
 `(base, off)`, in value order (`Obj.slots`): scalar word `i` at
 `base + lo(off) + 8·i`, trace word `j` at `base − hi(off) − traceBias − 8·j`.
-A constant offset folds into the displacements. -/
+A constant offset folds into the displacements when every displacement is then a `disp32`;
+otherwise its halves are added in registers (`cellAddrsImm`). -/
 def cellAddrs (o : ObjLayout) (base off : Operand) (u : Ty) : B (List Addr) := do
   let sl ← needSome (Obj.slots u 0 0) s!"no runtime layout for type {repr u}"
   let b ← inReg base "base"
   let bias := Obj.traceBias o
   match off with
-  | .imm w =>
-      let sb : Int := w.toNat % 2 ^ Obj.halfBits
-      let tb : Int := w.toNat / 2 ^ Obj.halfBits
-      pure (sl.map fun (tr, i) => if tr then ⟨b, -(bias + tb + 8 * i)⟩ else ⟨b, sb + 8 * i⟩)
+  | .imm w => cellAddrsImm b bias w sl
   | .reg _ =>
       let sbase ← if sl.any (!·.1) then do
           let lo ← fresh "lo"
@@ -326,6 +387,90 @@ type `u`: the offset advances by `i` element strides (`Obj.stride`). -/
 def slotLoc (base off i : Operand) (u : Ty) : B (Operand × Operand) := do
   let (n, m) ← regOf u
   pure (base, ← offAdd off (← offMul i (Obj.stride n m)))
+
+/-! ## Mixed locatives: `(base, sOff, tOff)`
+
+A locative to a mixed pointee (scalar and trace words; `Obj.locMixed`) is three words: its base and
+one 64-bit byte offset per region, so neither region is limited to 4 GiB.  Every other locative
+keeps the packed offset word, and its code is unchanged.  The kind is static: a value of three
+words in a reference position is a mixed locative, and `fld` only narrows. -/
+
+/-- A mixed locative's words `(base, sOff, tOff)`, if `ws` has three. -/
+def ref3? (ws : List Operand) : Option (Operand × Operand × Operand) :=
+  match ws with
+  | [b, so, to] => some (b, so, to)
+  | _ => none
+
+/-- The register and displacement that reach a region of the cell at base register `b` and byte
+offset `off` (`sub`: the trace region, below the base).  A constant offset below 2^30 folds into
+the displacement, so that every displacement stays well inside a signed 32-bit field (x86-64's
+disp32); a larger one, or a run-time one, is added to (subtracted from) the base in a register.
+`used`: the value has words in that region (else nothing is emitted). -/
+def regionBase (b : Reg) (sub : Bool) (off : Operand) (used : Bool) : B (Reg × Int) :=
+  match off with
+  | .imm w =>
+      if w.toNat < 2 ^ 30 then pure (b, if sub then -(w.toNat : Int) else w.toNat)
+      else regionAdd b sub off used
+  | .reg _ => regionAdd b sub off used
+where
+  regionAdd (b : Reg) (sub : Bool) (off : Operand) (used : Bool) : B (Reg × Int) :=
+    if used then do
+      let r ← inReg (← binR (if sub then .sub else .add) (.reg b) off (if sub then "tb" else "sb"))
+      pure (r, 0)
+    else pure (b, 0)
+
+/-- The address of each word of a value of type `u` in the cell at the mixed locative
+`(base, sOff, tOff)`, in value order (`Obj.slots`): scalar word `i` at `base + sOff + 8·i`, trace
+word `j` at `base − tOff − traceBias − 8·j`.  Constant offsets below 2^30 fold into the
+displacements. -/
+def cellAddrs3 (o : ObjLayout) (base so to : Operand) (u : Ty) : B (List Addr) := do
+  let sl ← needSome (Obj.slots u 0 0) s!"no runtime layout for type {repr u}"
+  let b ← inReg base "base"
+  let bias := Obj.traceBias o
+  let (sbase, sd) ← regionBase b false so (sl.any (!·.1))
+  let (tbase, td) ← regionBase b true to (sl.any (·.1))
+  pure (sl.map fun (tr, i) => if tr then ⟨tbase, td - (bias + 8 * i)⟩ else ⟨sbase, sd + 8 * i⟩)
+
+/-- The mixed locative of slot `i` of the buffer at `(base, sOff, tOff)` with element type `u`:
+each offset advances by `i` times the element's words in its region. -/
+def slotLoc3 (base so to i : Operand) (u : Ty) : B (Operand × Operand × Operand) := do
+  let (n, m) ← regOf u
+  pure (base, ← offAdd so (← offMul i (8 * n)), ← offAdd to (← offMul i (8 * m)))
+
+/-- `x · 2^32` on offset words, folding immediates. -/
+def offHi (x : Operand) : B Operand :=
+  match x with
+  | .imm v => pure (.imm (v <<< 32))
+  | _ => binR .shl x (imm Obj.halfBits) "hi"
+
+/-- The words of a locative of mode `μ` to `c` at base `b` and byte offsets `(so, to)`: three
+words if `c` is mixed, else the packed form: a scalar-only (or empty) pointee's offset word is
+`so`, a trace-only pointee's is `to · 2^32` (both halves below 2^32: an object is below 4 GiB, as
+the runtime's allocator enforces until the packed form goes). -/
+def locWords (μ : Mode) (c : Ty) (b so to : Operand) : B (List Operand) :=
+  if Obj.locMixed μ c then pure [b, so, to]
+  else do
+    let (_, m) ← regOf c
+    if m == 0 then pure [b, so] else pure [b, ← offHi to]
+
+/-- The words of a locative of mode `μ` to `c` reached by `fld` from a packed one (`(base, off)`):
+the same two words, or, when `c` is mixed (a field of a `Ptr`'s record; a non-mixed pointee has no
+mixed field), `(base, lo(off), hi(off))`, whose offset is then a constant. -/
+def locOf2 (μ : Mode) (c : Ty) (base off : Operand) : B (List Operand) :=
+  if Obj.locMixed μ c then
+    match off with
+    | .imm w => pure [base, .imm (w &&& 0xffffffff), .imm (w >>> 32)]
+    | .reg _ => throw "fld: a mixed field of a packed locative at a run-time offset"
+  else pure [base, off]
+
+/-- `fld i` on the mixed locative `(b, so, to)` to the pair `c1 × c2` (`TermRun`'s field step):
+field 0 at the same offsets, field 1 past `c1`'s words in each region; the result narrows to
+the field's kind (`locWords`). -/
+def fld3 (μ : Mode) (i : Nat) (b so to : Operand) (c1 c2 : Ty) : B (Ty × List Operand) :=
+  if i == 0 then do pure (.loc μ c1, ← locWords μ c1 b so to)
+  else do
+    let (n, m) ← regOf c1
+    pure (.loc μ c2, ← locWords μ c2 b (← offAdd so (imm (8 * n))) (← offAdd to (imm (8 * m))))
 
 /-! ## Device registers -/
 
@@ -374,7 +519,14 @@ def devCells (base off : Operand) (u : Ty) (what : String) : B (Reg × List (Nat
   | .imm w =>
       let cs ← needSome (DevMem.cellsAt w.toNat u)
         s!"{what}: device memory holds only 8/16/32/64-bit integer cells and records of them, not {repr u}"
-      pure (← cellReg base, cs)
+      -- a slot at 2 GiB or more into the buffer: the register holds `base + off` and the cells
+      -- are at their offsets from it, so that every displacement is a `disp32`
+      if cs.all (fun c => disp32 c.1) then do
+        let c ← cellReg base
+        pure (c, cs)
+      else do
+        let c ← cellReg base (some (imm w.toNat))
+        pure (c, cs.map fun (d, wd) => (d - w.toNat, wd))
   | .reg _ =>
       let cs ← needSome (DevMem.relCells u)
         s!"{what}: at a run-time device-memory offset, the cells of {repr u} are not at fixed places"
@@ -639,6 +791,27 @@ def spawn (o : ObjLayout) (f : String) (T : Ty) (args : List Operand) : B Operan
   startBlock ok
   pure (.reg tcb)
 
+/-- Handler binding's `rebind{r, l}((s, ln), (code, env))` (WeakCore's `BindDecls`; the binding
+start, `Frontend.Entry.lines`): kernel routine slot 17 with the slot, the line token and the new
+handler package; it returns the old package (two words). The line token comes back unchanged
+(WeakCore's `rebind` returns the `Line[l]` it was given). The front end refuses a user block named
+`rebind`, so no compiled block is called here. The first rebind of a line returns the runtime's
+default closure `{0, 0}`: unit code can only pass such a package on (WeakCore refuses a load through
+its environment, of an abstract `{share, noOwn}` type, and the front end refuses `callc`), so
+neither word is ever dereferenced. -/
+def lowerRebind (env : Env) (a : At) : B (Ty × List Operand) := do
+  let (t, ws) ← evalAt env a
+  let (sl, ln, c, e) ← match ws with
+    | [sl, ln, c, e] => pure (sl, ln, c, e)
+    | _ => throw s!"rebind: expected a slot, a line token and a handler package, got {ws.length} words"
+  let (lt, ht) ← match t with
+    | .prod (.prod _ lt) ht => pure (lt, ht)
+    | _ => throw "rebind: the argument is not ((slot, line), handler)"
+  let c0 ← fresh "oldc"
+  let e0 ← fresh "olde"
+  emit (.call [c0, e0] Names.rebind [sl, ln, c, e])
+  pure (.prod lt ht, [ln, .reg c0, .reg e0])
+
 /-- Lower one operation: its shape type and words. -/
 def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
   | .atom a => evalAt env a
@@ -696,6 +869,7 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
       | .refine (.loc _ (.array n u)) ψ => pure (.refine (.loc .pub (.array n u)) ψ, ws)
       | _ => throw "publish: not a pointer or buffer"
   | .newBuf n τ => do
+      unless Sum.zeroIsZero τ do throw (zeroErr τ)
       let k ← evalOne env n "newBuf"
       let (en, em) ← countsOf cx.obj τ
       let h ← header cx.obj .array en em
@@ -716,9 +890,16 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
       -- The arena is never reused and starts zeroed: the cells are born zero
       -- (and every trace slot null).
       emit (.call [p] Names.alloc [imm h, k, u])
-      pure (.refine (.loc .own (.array (.lit 0) τ)) (.ini (.lit 0)), [.reg p, imm 0])
+      let bt : Ty := .refine (.loc .own (.array (.lit 0) τ)) (.ini (.lit 0))
+      if Obj.locMixed .own (.array (.lit 0) τ) then pure (bt, [.reg p, imm 0, imm 0])
+      else pure (bt, [.reg p, imm 0])
   | .idx b i => do
       let (t, bw) ← evalAt env b
+      if let some (b3, so, to) := ref3? bw then
+        let iv ← evalOne env i "b[i]"
+        let (μ, u) ← needSome (bufElem t) "b[i]: not a buffer"
+        let (b', so', to') ← slotLoc3 b3 so to iv u
+        return (.loc μ u, [b', so', to'])
       let (base, off) ← refOf bw "b[i]"
       let iv ← evalOne env i "b[i]"
       let (μ, u) ← needSome (bufElem t) "b[i]: not a buffer"
@@ -728,18 +909,26 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
       pure (.loc μ u, [base, off])
   | .fld i a => do
       let (t, aw) ← evalAt env a
+      if let some (b3, so, to) := ref3? aw then
+        let (μ, u) ← needSome (cellOf t) "fld: not a reference"
+        match unfold1 u with
+        | .prod c1 c2 => return ← fld3 μ i b3 so to c1 c2
+        | _ => throw "fld: not a pair cell"
       let (base, off) ← refOf aw "fld"
       let (μ, u) ← needSome (cellOf t) "fld: not a reference"
       match unfold1 u with
       | .prod c1 c2 =>
           if μ == .dev then devFld i base off c1 c2
-          else if i == 0 then pure (.loc μ c1, [base, off])
+          else if i == 0 then pure (.loc μ c1, ← locOf2 μ c1 base off)
           else do
             let (n, m) ← regOf c1
-            pure (.loc μ c2, [base, ← offAdd off (imm (Obj.stride n m))])
+            pure (.loc μ c2, ← locOf2 μ c2 base (← offAdd off (imm (Obj.stride n m))))
       | _ => throw "fld: not a pair cell"
   | .load acq a => do
       let (t, aw) ← evalAt env a
+      if let some (b3, so, to) := ref3? aw then
+        let (_, u) ← needSome (cellOf t) "load: not a reference"
+        return (u, ← loadAt (if acq then .acq else .plain) (← cellAddrs3 cx.obj b3 so to u) x)
       let (base, off) ← refOf aw "load"
       let (μ, u) ← needSome (cellOf t) "load: not a reference"
       if μ == .dev then
@@ -747,6 +936,11 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
       pure (u, ← loadAt (if acq then .acq else .plain) (← cellAddrs cx.obj base off u) x)
   | .loadAt b i => do
       let (t, bw) ← evalAt env b
+      if let some (b3, so, to) := ref3? bw then
+        let iv ← evalOne env i "load b[i]"
+        let (_, u) ← needSome (bufElem t) "load b[i]: not a buffer"
+        let (b', so', to') ← slotLoc3 b3 so to iv u
+        return (u, ← loadAt .plain (← cellAddrs3 cx.obj b' so' to' u) x)
       let (base, off) ← refOf bw "load b[i]"
       let iv ← evalOne env i "load b[i]"
       let (μ, u) ← needSome (bufElem t) "load b[i]: not a buffer"
@@ -756,6 +950,11 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
       pure (u, ← loadAt .plain (← cellAddrs cx.obj base off u) x)
   | .store rel a v _ => do
       let (t, aw) ← evalAt env a
+      if let some (b3, so, to) := ref3? aw then
+        let (_, u) ← needSome (cellOf t) "store: not a reference"
+        let (_, vs) ← evalAt env v
+        storeAt (if rel then .rel else .plain) (← cellAddrs3 cx.obj b3 so to u) vs
+        return (.unit, [])
       let (base, off) ← refOf aw "store"
       let (μ, u) ← needSome (cellOf t) "store: not a reference"
       let (_, vs) ← evalAt env v
@@ -767,6 +966,13 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
   | .xchg a v => do
       -- On a cell this thread holds exclusively: a plain load, then a plain store.
       let (t, aw) ← evalAt env a
+      if let some (b3, so, to) := ref3? aw then
+        let (_, u) ← needSome (cellOf t) "xchg: not a reference"
+        let (_, vs) ← evalAt env v
+        let as ← cellAddrs3 cx.obj b3 so to u
+        let old ← loadAt .plain as x
+        storeAt .plain as vs
+        return (u, old)
       let (base, off) ← refOf aw "xchg"
       let (μ, u) ← needSome (cellOf t) "xchg: not a reference"
       -- WeakCore refuses `xchg` on device memory; the lowering does too
@@ -778,6 +984,15 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
       pure (u, old)
   | .xchgAt b i v => do
       let (t, bw) ← evalAt env b
+      if let some (b3, so, to) := ref3? bw then
+        let iv ← evalOne env i "xchg b[i]"
+        let (_, u) ← needSome (bufElem t) "xchg b[i]: not a buffer"
+        let (b', so', to') ← slotLoc3 b3 so to iv u
+        let (_, vs) ← evalAt env v
+        let as ← cellAddrs3 cx.obj b' so' to' u
+        let old ← loadAt .plain as x
+        storeAt .plain as vs
+        return (u, old)
       let (base, off) ← refOf bw "xchg b[i]"
       let iv ← evalOne env i "xchg b[i]"
       let (μ, u) ← needSome (bufElem t) "xchg b[i]: not a buffer"
@@ -793,6 +1008,13 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
       -- Initialise slot `i` (the checker's `ini`) of an own buffer: a plain
       -- store; the result is the same buffer.
       let (t, bw) ← evalAt env b
+      if let some (b3, so, to) := ref3? bw then
+        let iv ← evalOne env i "bufInit"
+        let (_, u) ← needSome (bufElem t) "bufInit: not a buffer"
+        let (b', so', to') ← slotLoc3 b3 so to iv u
+        let (_, vs) ← evalAt env v
+        storeAt .plain (← cellAddrs3 cx.obj b' so' to' u) vs
+        return (t, bw)
       let (base, off) ← refOf bw "bufInit"
       let iv ← evalOne env i "bufInit"
       let (μ, u) ← needSome (bufElem t) "bufInit: not a buffer"
@@ -809,6 +1031,7 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
   | .packT a _ τ => do pure (τ, (← evalAt env a).2)
   | .nameI a => evalAt env a
   | .zero τ => do
+      unless Sum.zeroIsZero τ do throw (zeroErr τ)
       let n ← words τ
       pure (τ, List.replicate n (imm 0))
   -- `null : Ptr? μ τ`: the word 0 (WeakCore's `null` is the all-zero word, `TermRun.zeroWords`;
@@ -848,10 +1071,13 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
         | _ => .lit 0
       pure (.ptrOpt .dev (.array j τ), [.reg p])
   | .call f _ a _ => do
-      let d ← needSome (cx.prog.find? (·.name == f)) s!"unknown block '{f}'"
-      let (_, ws) ← evalAt env a
-      let n ← words d.retTy
-      pure (d.retTy, ← callBlock cx f ws n)
+      match cx.prog.find? (·.name == f) with
+      | some d =>
+        let (_, ws) ← evalAt env a
+        let n ← words d.retTy
+        pure (d.retTy, ← callBlock cx f ws n)
+      -- `rebind` is no compiled block (the front end refuses a user block of that name)
+      | none => if f == "rebind" then lowerRebind env a else throw s!"unknown block '{f}'"
   -- `spawnI` lowers as `spawn`: the child ignores the index arguments (`Frontend.opBad`), and the
   -- argument's layout is the callee's (`Frontend.spawnILayoutBad`).
   -- Each trusted routine is named, so that a routine added to `Trusted` later is not lowered as a
@@ -897,6 +1123,41 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
   | .ext .unpark a => do
       let (_, ws) ← evalAt env a
       emit (.call [] Names.unpark ws); pure (.unit, [])
+  -- The thread's own id (`current ()`): the thread pointer, the TCB's address (a `ThreadId`).
+  | .ext .current _ => do
+      let d ← fresh x
+      emit (.getTp d)
+      pure (.tid, [.reg d])
+  -- A code value (`fnptr f`, the front end admits it for restricted blocks only): the block's
+  -- address, one scalar word. Handler binding passes it to `rebind`; nothing calls through it.
+  | .fnptr f => do
+      let some dcl := cx.prog.find? (·.name == f) | throw s!"fnptr: no block '{f}'"
+      let k ← match dcl.kind with
+        | .restricted fu st ro _ => pure (CodeKind.restricted fu st ro)
+        | _ => throw s!"fnptr: '{f}' is not a restricted block"
+      let d ← fresh x
+      emit (.la d (Names.user f))
+      pure (.code dcl.argTy dcl.retTy k, [.reg d])
+  -- A shared register (`regShare`): the register's word, unchanged.
+  | .ext (.regShare d w acc) a => do
+      let r ← evalOne env a "regShare"
+      pure (.opq (.sreg d w acc), [r])
+  -- Reads and writes through a shared register (`mmioReadS`, `mmioWriteS`): as `mmioReadD` and
+  -- `mmioWriteD` below, without the device handle's word.
+  | .ext (.mmioRS d w acc mo) a => do
+      let r ← evalOne env a "mmioReadS"
+      let dv ← devReg r
+      let v ← fresh x
+      emit (.load (devOrder mo) (toWidth w) v ⟨dv, 0⟩)
+      pure (.prod (.opq (.sreg d w acc)) (.fix false w), [r, .reg v])
+  | .ext (.mmioWS d w acc mo) a => do
+      let (_, ws) ← evalAt env a
+      let (r, v) ← match ws with
+        | [r, v] => pure (r, v)
+        | _ => throw s!"mmioWriteS: expected a register and a value, got {ws.length} words"
+      let dv ← devReg r
+      emit (.store (devOrder mo) (toWidth w) ⟨dv, 0⟩ v)
+      pure (.opq (.sreg d w acc), [r])
   -- The device-indexed register accesses (`Scc.Lower.Device`): the register word is copied into
   -- a fresh device register (its one definition, whatever the source does with the word), then
   -- one access of the register's width, in the extern's order (WeakCore's `ok` admits `acq` on
@@ -947,6 +1208,63 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
         | _ => throw s!"devUnmap: expected a device handle and a bus word, got {ws.length} words"
       emit (.call [] Names.devmemUnmap [h, w])
       pure (.unit, [])
+  -- `inl[τ] a`, `inr[τ] a` on a niche or wide sum (`Scc.Lower.Sum.inject`, uncertified): `a`
+  -- as an arm of the (flattened) sum.
+  | .inl τ a => do
+      let (t, ws) ← evalAt env a
+      let S := Ty.sum t τ
+      pure (S, ← Sum.inject t ws S 0)
+  | .inr τ a => do
+      let (t, ws) ← evalAt env a
+      let S := Ty.sum τ t
+      pure (S, ← Sum.inject t ws S (Sum.armsOf τ).length)
+  -- WeakCore's lending operations (`Scc.Lower.DevMem`, "Lending"): kernel routine slots 18-23. A
+  -- lendable buffer is an own array of one-word cells (the front end refuses records), laid out as
+  -- every array: the cells from `b`, the header at `b - 8`. Creation, its status, the lend's status
+  -- and the take-back are given the cell count `k`; the lend and the read-only map are given the
+  -- cells' address `q` only (the runtime knows each lendable buffer's length, and the header holds it).
+  | .ext (.lnTry _ _ _) a => do
+      let (h, k) ← lendPair env a "lnTry"
+      let r ← fresh x
+      emit (.call [r] Names.lnTry [h, k])
+      pure (.int, [.reg r])
+  | .ext (.lendTry _ _ _) a => do
+      let (h, k) ← lendPair env a "lendTry"
+      let r ← fresh x
+      emit (.call [r] Names.lendTry [h, k])
+      pure (.int, [.reg r])
+  | .ext (.lnNew _ τ _) a => do
+      let (h, k) ← lendPair env a "lnNew"
+      let b ← fresh x
+      emit (.call [b] Names.lnNew [h, k])
+      lendHeader cx.obj τ b k
+      pure (.refine (.loc .own (.array (.lit 0) τ)) (.ini (.lit 0)), [.reg b, imm 0])
+  | .ext (.lend d τ k) a => do
+      let (_, ws) ← evalAt env a
+      let (h, q) ← match ws with
+        | [h, b, o] => do pure (h, ← offAdd b o)
+        | _ => throw s!"lend: expected a device handle and an own buffer, got {ws.length} words"
+      -- the token is the cells' address, a scalar word in its own register (the buffer's base
+      -- register is a trace word)
+      let t ← fresh "tok"
+      emit (.mov t q)
+      let r ← fresh x
+      emit (.call [r] Names.lend [h, .reg t])
+      pure (.prod (.opq (.lent d τ.lcell k)) (.fix false .w64), [.reg t, .reg r])
+  | .ext (.takeBack _ τ _) a => do
+      let (t, k) ← lendPair env a "takeBack"
+      let b ← fresh x
+      emit (.call [b] Names.takeBack [t, k])
+      lendHeader cx.obj τ b k
+      pure (.refine (.loc .own (.array (.lit 0) τ)) (.ini (.lit 0)), [.reg b, imm 0])
+  | .ext (.devMapO _ _ _) a => do
+      let (_, ws) ← evalAt env a
+      let (h, q) ← match ws with
+        | [h, b, o] => do pure (h, ← offAdd b o)
+        | _ => throw s!"devMapO: expected a device handle and an own buffer, got {ws.length} words"
+      let r ← fresh x
+      emit (.call [r] Names.devMapO [h, q])
+      pure (.fix false .w64, [.reg r])
   | op => throw s!"operation not in the accepted fragment: {repr op}"
 
 /-! ## Terms -/
@@ -1081,25 +1399,64 @@ def lowerExpr (cx : Ctx) (env : Env) (ex : Expr) : B Unit := do
         if ws.length > maxArgs then
           throw s!"tail call of '{f}': {ws.length} argument words (at most {maxArgs})"
         terminate (.tail (Names.user f) ws)
+  | .case a x e₁ y e₂ => do
+      -- `case` on a niche or wide sum (`Scc.Lower.Sum.caseOf`, uncertified): one block per arm
+      -- of the scrutinee, each re-injecting into its branch's type, then the two branches.
+      let (t, ws) ← evalAt env a
+      let (u, w) ← needSome (Sum.armsOfCase t) "case: not a sum"
+      let (lx, jx, ly, jy) ← Sum.caseOf u w ws
+      let envx := (x, u, jx.map .reg) :: env
+      startBlock lx
+      markAt (.block lx) (envx, e₁)
+      lowerExpr cx envx e₁
+      let envy := (y, w, jy.map .reg) :: env
+      startBlock ly
+      markAt (.block ly) (envy, e₂)
+      lowerExpr cx envy e₂
   | _ => throw "term not in the accepted fragment"
 
-/-- Lower one code block, with its placement trace (`lowerExpr`). -/
+/-- The register `retsByRef` addresses the result block with. -/
+def retRefReg : Reg := "scc.res"
+
+/-- **A by-reference result** (`lowerDeclMarks`' `byRef`): every `ret ws` of `f` with words
+becomes `la scc.res s`, the stores of `ws` at `scc.res + 8·i` (plain, 64-bit) and `ret []`.
+`scc.res` holds a data address: a scalar word. -/
+def retsByRef (s : Sym) (f : Func) : Func :=
+  let rw (b : Block) : Option Block := match b.term with
+    | .ret ws@(_ :: _) => some { b with
+        insts := b.insts ++ [.la retRefReg s] ++
+          ws.zipIdx.map (fun (w, i) => .store .plain .w64 ⟨retRefReg, Int.ofNat (8 * i)⟩ w),
+        term := .ret [] }
+    | _ => none
+  let any := f.blocks.any fun b => (rw b).isSome
+  { f with blocks := f.blocks.map (fun b => (rw b).getD b),
+           scalarRegs := if any then f.scalarRegs ++ [retRefReg] else f.scalarRegs }
+
+/-- Lower one code block, with its placement trace (`lowerExpr`). With `byRef = some s` (a
+device start's `setup` whose result exceeds `maxRets` words, `Scc.Lower.lowerBoard`) the result
+words are stored into the data item `s` instead of returned (`retsByRef`), so the result has no
+word limit here; the rewrite runs before the block is split (`splitFuncMarks`), whose pieces
+return too. -/
 def lowerDeclMarks (prog : Prog) (externs : List (String × Frontend.Extern)) (d : Decl)
-    (obj : ObjLayout := {}) (frames : Option Nat := none) :
+    (obj : ObjLayout := {}) (frames : Option Nat := none) (byRef : Option Sym := none) :
     Except String (Func × Array (Node × Point)) := do
   let n ← match Obj.valWords d.argTy with
     | some n => pure n
     | none => throw s!"block '{d.name}': no runtime layout for its argument"
   if n > maxArgs then throw s!"block '{d.name}': {n} argument words (at most {maxArgs})"
   match Obj.valWords d.retTy with
-  | some r => if r > maxRets then throw s!"block '{d.name}': {r} result words (at most {maxRets})"
+  | some r => if r > maxRets then
+      if byRef.isNone then throw s!"block '{d.name}': {r} result words (at most {maxRets})"
   | none => throw s!"block '{d.name}': no runtime layout for its result"
   let params := (List.range n).map fun k => s!"{d.arg}.{k}"
   let cx : Ctx := { prog, externs, fn := d.name, obj, frames }
-  buildFuncMarks (Names.user d.name) params true do
+  let fm := buildFuncMarks (Names.user d.name) params true do
     markWords d.argTy (params.map .reg)
     markAt (.block "entry") ([(d.arg, d.argTy, params.map .reg)], d.body)
     lowerExpr cx [(d.arg, d.argTy, params.map .reg)] d.body
+  match byRef with
+  | none => fm
+  | some s => (fun (f, ms) => (retsByRef s f, ms)) <$> fm
 
 /-- Lower one code block. -/
 def lowerDecl (prog : Prog) (externs : List (String × Frontend.Extern)) (d : Decl)

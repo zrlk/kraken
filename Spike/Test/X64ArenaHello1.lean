@@ -38,7 +38,7 @@ theorem heap_eq : hello1Λ.heap = ⟨ar.heap, 16 * ar.cells⟩ := by decide +ker
 theorem ctr_data : hello1Λ.data.contains ar.ctr := by decide +kernel
 
 /-- `hok`. -/
-theorem ar_ok : ar.OK := Arena.ofWords_ok (by decide) (by decide) (by decide) fun _ _ _ => Nat.zero_le _
+theorem ar_ok : ar.OK := Arena.ofWords_ok (by decide) (by decide) (by decide) (fun _ _ _ => Nat.zero_le _) (by decide)
 
 /-- `hello1`'s buffer of two bytes: its base 8 bytes into the object (past
 the header word). -/

@@ -3,6 +3,7 @@ import WeakCore.TermPtrRts
 import WeakCore.TermWin
 import WeakCore.TermCertScope
 import WeakCore.TermNoFulRun
+import WeakCore.TermAllocStep
 
 /-! # TermPlantAtW: `NoFulT` for `tm := TermPtrRts.tminG`
 
@@ -80,24 +81,33 @@ theorem postTyped [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) (hps : Term
     FInvR_FInv htv.2.2.2.2.2.2.2
       (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) hFI
   have hdrf := TermScope.run_drf hps h0d X.run i th X.hth
-  have hsc : ScopeD th.σs cx th.term :=
-    TermCertScope.scopeD_of hdrf.ok (TermScope.scope_termV hT.1 hT.2 hFi.2.1 hdrf.ok hdrf.env (TermStep.not_spawnT_of_mem X.hr))
   have hn : 0 < (gOf p k arch c i).n := by
     show 0 < c.n
     exact Cfg.n_pos _
   have hnd : isDone th = false := by
-    have hr := X.hr
-    cases hd : isDone th
-    · rfl
-    · rw [tstep_done hd] at hr; simp at hr
+    rcases X.hr with hr | ⟨_, _, _, _, _, _, _, _, ht, -⟩
+    · cases hd : isDone th
+      · rfl
+      · rw [tstep_done hd] at hr; simp at hr
+    · simp [isDone, ht]
   have hpa : PromAbove (stOf r.1 r.2.1 r.2.2) := by
     have h1 := TermTyped.certified_promAboveSt X.cert X.e3
     rw [X.e1, X.e2] at h1
     exact h1
-  have hpx := TermTyped.PAx_of_step X.hc' X.cert X.hth
-  obtain ⟨-, hf⟩ := tstep_footprint (hDy := hDy) (hPS := hPS) (hSub := hSub) (hSig := hSig) hP rfl hn hnd hsc hT hFi hE htv hm X.inv.bf hpx hwin (hRP := hrp)
-    (hTy := by rw [hCE']; exact (X.inv.tyRec X.hth S).1)
-  obtain ⟨E', hF, -, hT', hm'⟩ := hf r X.hr hpa
+  have hTy0 : TyOKE (gOf p k arch c i) (CE η) := by rw [hCE']; exact (X.inv.tyRec X.hth S).1
+  obtain ⟨E', hF, hT', hm'⟩ : ∃ E', Foot (gOf p k arch c i) (CE η) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) ∧
+      ThInvE p E' r.2.2 ∧ MemInv (gOf p k arch c i) E' (stOf r.1 r.2.1 r.2.2) := by
+    rcases X.hr with hr | hAR
+    · have hsc : ScopeD th.σs cx th.term :=
+        TermCertScope.scopeD_of hdrf.ok (TermScope.scope_termV hT.1 hT.2 hFi.2.1 hdrf.ok hdrf.env (TermStep.not_spawnT_of_mem hr))
+      have hpx := TermTyped.PAx_of_step (TermMain.stepA_threadOf X.hc' X.hth (TermMain.hna_of_tstep hr)) X.cert X.hth
+      obtain ⟨-, hf⟩ := tstep_footprint (hDy := hDy) (hPS := hPS) (hSub := hSub) (hSig := hSig) hP rfl hn hnd hsc hT hFi hE htv hm X.inv.bf hpx hwin (hRP := hrp)
+        (hTy := hTy0)
+      obtain ⟨E', h1, -, h3, h4⟩ := hf r hr hpa
+      exact ⟨E', h1, h3, h4⟩
+    · -- (Lend) an alloc move: the F1 footprint
+      obtain ⟨E', h1, -, h3, h4⟩ := TermAllocStep.allocRes_footprint' rfl hT hFi hE htv hm X.inv.bf hrp hTy0 hDy hAR
+      exact ⟨E', h1, h3, h4⟩
   have hF2 : Foot (gOf p k arch c i) (Cut Eg i S) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) := by
     rw [← hCE']; exact hF
   refine ⟨S, E', ⟨ρ, η, cx, hCE', hE, hT, htv, hFi, hrp, hDy⟩, ?_, hF2, hT', hm', hpa, ?_⟩
@@ -119,7 +129,10 @@ theorem noFulStepT_of (hNS : TermPtrRts.NoFulStep p) (hPR : PtrRtsAt p k arch Sp
   have ht : TermPtrRts.tminOf Eg.sto (stOf c.mem c.pairs th) l = some t := by
     rw [← TermPtrRts.tminG_eq X.hth]; exact htm
   exact hNS (Cut Eg i S) Eg.sto (gOf p k arch c i) c.mem c.pairs th l t r hk
-    (fun _ _ h => TermPlantAtT.sto_of_cut h) hT hm hR ht X.hr hpub
+    (fun _ _ h => TermPlantAtT.sto_of_cut h) hT hm hR ht (X.hr.resolve_right fun hA => by
+      have hp := (TermPtrRts.tminOf_spec ht).1
+      change t ∈ th.promises at hp
+      rw [(TermMain.allocRes_shape hA).2.2.2.1] at hp; cases hp) hpub
 
 /-- (shared start, the `noFul_pre` body) **`NFInv` at a reachable configuration** for an own cell
 with a frontier under the key gate, every start fact from `SysInvN` and the run-DRF scope. -/
@@ -203,9 +216,10 @@ theorem winAfterT_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) (hps : TermScop
   have hNo0 := noFul_pre (hV0 := hV0) hps h0d hCW hNP X hk hsto hown hf hnp htm
   have hNo : ∀ c2 th2, TermOwnG0Defs.SoloNP p k arch i l c' c2 → Certified p k arch c2 i → c2.ths[i]? = some th2 →
       t ∈ th2.promises := fun c2 th2 hs hc h2 =>
-    hNo0 c2 th2 (.thread X.hc' (fun th0 h0 => by rw [X.hth] at h0; cases h0; exact hpub) hs) hc h2
+    hNo0 c2 th2 (X.hc'.elim (fun h => .thread h (fun th0 h0 => by rw [X.hth] at h0; cases h0; exact hpub) hs)
+      (fun h => .havoc h.1 hs)) hc h2
   obtain ⟨cs, hs, hn⟩ := X.cert
-  exact TermPtrRts.winLe_gen (j := i) (a := l) (c1 := c') hNo (TermPlantAtN.mem_along X.hr X.e1 hmP) hs hn
+  exact TermPtrRts.winLe_gen (j := i) (a := l) (c1 := c') hNo (TermPlantAtN.mem_alongA X.hr X.e1 hmP) hs hn
     (.refl c') r.2.2 X.e3 h1
 
 /-- **`NoFulT`** for `tminG`. -/

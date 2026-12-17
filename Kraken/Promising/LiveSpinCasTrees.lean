@@ -119,7 +119,8 @@ theorem exec_mov2 (st : State) (h : At st 3) :
 /-- `casa w2, w3, [x0]` (position 4): an acquire RMW that writes `W3` iff the
 old low word is `W2`; `X2` receives the old low word either way. -/
 theorem exec_casa (st : State) (h : At st 4) {l : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.rmw .acq false ⟨l, 4⟩
       (fun old => if BitVec.setWidth 32 old = w32 st.st.1.regs.X2 then
           some (BitVec.setWidth 128 (w32 st.st.1.regs.X3)) else none)
@@ -127,7 +128,7 @@ theorem exec_casa (st : State) (h : At st 4) {l : BitVec 64}
         { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout casTtasWorker).addrOf 5))) := by
   rw [next_pc h (by decide)]
-  cell h 4 [hx0, hdm]
+  cell h 4 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cbz w2, cs` (position 5). -/
 theorem exec_cbz (st : State) (h : At st 5) :
@@ -139,13 +140,14 @@ theorem exec_cbz (st : State) (h : At st 5) :
 
 /-- `ldr w2, [x0]` (position 7): a plain load of the lock into `X2`. -/
 theorem exec_ldr_l (st : State) (h : At st 7) {l : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.load .plain false ⟨l, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout casTtasWorker).addrOf 8))) := by
   rw [next_pc h (by decide)]
-  cell h 7 [hx0, hdm]
+  cell h 7 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cbnz w2, spin` (position 8). -/
 theorem exec_cbnz (st : State) (h : At st 8) :
@@ -162,13 +164,14 @@ theorem exec_b_try (st : State) (h : At st 9) :
 
 /-- `ldr w5, [x1]` (position 11): a plain load of the counter into `X5`. -/
 theorem exec_ldr_c (st : State) (h : At st 11) {c : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.load .plain false ⟨c, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout casTtasWorker).addrOf 12))) := by
   rw [next_pc h (by decide)]
-  cell h 11 [hx1, hdc]
+  cell h 11 [hx1, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `add w5, w5, #1` (position 12). -/
 theorem exec_add5 (st : State) (h : At st 12) :
@@ -181,20 +184,22 @@ theorem exec_add5 (st : State) (h : At st 12) :
 
 /-- `str w5, [x1]` (position 13): a plain store to the counter. -/
 theorem exec_str_c (st : State) (h : At st 13) {c : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.store .plain false ⟨c, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X5.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout casTtasWorker).addrOf 14))) := by
   rw [next_pc h (by decide)]
-  cell h 13 [hx1, hdc]
+  cell h 13 [hx1, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `stlr wzr, [x0]` (position 14): a release store of `0` to the lock. -/
 theorem exec_stlr (st : State) (h : At st 14) {l : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.store .rel false ⟨l, 4⟩ 0#128
       fun _ => .done (goto st st.st.1 ((layout casTtasWorker).addrOf 15))) := by
   rw [next_pc h (by decide)]
-  cell h 14 [hx0, hdm]
+  cell h 14 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `b done` (position 15): to the end of the text. -/
 theorem exec_b_done (st : State) (h : At st 15) :

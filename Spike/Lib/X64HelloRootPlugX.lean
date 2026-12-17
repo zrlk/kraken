@@ -56,7 +56,7 @@ theorem okb_own {Λ : Scc.Sem.Layout} {μ : Marks} {rd : TermRun.Word → Prop} 
     {own own' : OwnS} {ar : Arena} {I : InvS} {L0 : Lbl} {ls0 : Lsize} {fs : List TermRun.Frame}
     {lab : Label → Int64} {q : Spike.Lib.X64.Alloc.Call} (h : q.OKB (msOfA Λ μ rd G own ar I L0 ls0 fs) lab) :
     q.OKB (msOfA Λ μ rd G own' ar I L0 ls0 fs) lab :=
-  ⟨⟨h.toS.site, h.toS.hold, h.toS.n_lt, h.toS.ctr, h.toS.heap, h.toS.room, h.toS.cells, h.toS.units, h.toS.off,
+  ⟨⟨h.toS.site, h.toS.hold, h.toS.n_lt, h.toS.ctr, h.toS.heap, h.toS.room, h.toS.cells, h.toS.ctr8, h.toS.heap8, h.toS.units, h.toS.off,
     h.toS.accs, h.toS.rt, h.toS.mp, h.toS.grow, h.toS.hdr⟩, h.newOk, h.term, h.ev, h.one⟩
 
 end
@@ -73,7 +73,7 @@ theorem hokb_HX (E : Scc.Sem.Entry) (ls : Lsize) (hc : Spike.Lib.X64.Rt.CtrZ o) 
         q.OKB (MS2X E ls l b n l' b' n' []) (Ly).lab := by
   intro l b n l' b' n' hf q h
   have h0 := Spike.Lib.X64.Rt.ArenaW.arOf_ok (PlaceWX.link (IH) hpw) hc
-  have hok : (AW).OK := ⟨h0.ctr_out, h0.units, h0.off, h0.units_lt, h0.cells_lt, h0.ctr_lt⟩
+  have hok : (AW).OK := ⟨h0.ctr_out, h0.units, h0.off, h0.units_lt, h0.cells_lt, h0.ctr_lt, h0.heap8⟩
   exact Spike.Lib.X64.WakeBoxW.okb_ms1 hok (Spike.Lib.X64.WakeOD.arW_newOk hpw (IH)) hf.2.2.1 hf.2.2.2 (okb_own h)
 
 /-- **`RootOkb.hg_H` at `ms2HX`**: `h2`'s side at the self words and the box side read the arena's geometry off

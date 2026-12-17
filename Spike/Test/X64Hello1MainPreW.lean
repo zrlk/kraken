@@ -65,7 +65,8 @@ theorem nodeW_ab_fsld {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K ok
     (hb : blockAtB cells l off [(fsDir d k, z)] = true) (he : lab l + Int64.ofNat off = p) (hp : n.pc = p)
     (hok : okPc p.toBitVec.toNat = true) (hnx : p + Int64.ofNat z ∉ abPcs lab)
     (ha : ∀ σ c, n.J σ c → σ.regs.fsBase.toBitVec + k.toBitVec = a)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s _ => AbSt μ (Ab lab) s) (fun _ _ => False) exe endPc R F n := by
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJ⟩
   rw [hp] at hpc
@@ -74,7 +75,7 @@ theorem nodeW_ab_fsld {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K ok
   have ha' : fsAddr s z { base := none, idx := none, disp := .int64 k } = a := by
     rw [← ha σ c hJ]
     simp [fsAddr, eaddr, AddrExpr.interp, ConstExpr.interp, hA.regs]
-  have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
+  have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (Spike.Lib.X64.agrees_of_decls hdc _ _)
   refine ⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
     fun _ h => h⟩
   rw [hex] at ht
@@ -138,7 +139,8 @@ theorem mainProWr (htp : ∀ σ c, J σ c → σ.regs.fsBase = tp)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
     (hR : R.OK) (hR8 : R.base.toNat % 8 = 0) (hlo : R.lo ≤ -72) (hhi : 0 ≤ R.hi)
     (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hsub : rS.Sub hello1Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
-    (hFO : ∀ m, F m → StackOff rS R m) :
+    (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (Wr rS) (Kr rS) hello1Exe hello1End R F ms (labT "scc_rt_main") 64 8 ".Lscc_rt_main.stk" 5 9 3 2 4
       [(.rdi, -8, 4)] (fun σ c' => c' = Spike.Lib.X64Consumer.c0 ∧ ∃ c, J σ c) := by
   have hI := hello1_instOk (rS := rS)
@@ -155,7 +157,7 @@ theorem mainProWr (htp : ∀ σ c, J σ c → σ.regs.fsBase = tp)
   · exact blkW_postO hI bLea (by show _ = _ + 1 + 3; rw [h4, ofNat_zero'])
       (xLea_ok (lo := -72) (hi := 0) _ _) hR hlo hhi hR8 hl hh
       (fun _ _ ⟨_, hJ, _⟩ => hJ.1 ▸ cfacts_c0) mainPh_lea (hnr (xLea_noRet _ _)) (fun _ _ _ => rfl) hsub hfit hFO
-  · exact nodeW_fsld_postO (p := labT ".Lscc_rt_main.chk" + Int64.ofNat 5) hI bLd rfl
+  · exact nodeW_fsld_postO (ha8 := hL8) (p := labT ".Lscc_rt_main.chk" + Int64.ofNat 5) hI bLd rfl
       (by show _ + 1 + 3 + _ = _; rw [h4]) (fun _ _ ⟨_, hJ, _⟩ => hJ.1 ▸ cfacts_c0) mainPh_ld.1 mainPh_ld.2
       (fun _ _ ⟨σ0, ⟨_, c, hJ⟩, he⟩ => by rw [he, xS2_fsBase, htp _ _ hJ]; rfl)
       hmr hun hR hR8 hl hh hsub hFO
@@ -175,12 +177,13 @@ theorem mainProSt (htp : ∀ σ c, J σ c → σ.regs.fsBase = tp)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
     (hR : R.OK) (hR8 : R.base.toNat % 8 = 0) (hlo : R.lo ≤ -72) (hhi : 0 ≤ R.hi)
     (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hsub : rS.Sub hello1Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
-    (hFO : ∀ m, F m → StackOff rS R m) :
+    (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s _ => SFactsSt hello1Λ μ0 own rS Tk s) (Kr rS) hello1Exe hello1End R F ms
       ((_root_.Executable.labels hello1Exe).label "scc_rt_main") 64 8 ".Lscc_rt_main.stk" 5 9 3 2 4
       [(.rdi, -8, 4)] J := by
   rw [hello1_labT]
-  exact Spike.Lib.LowerX64.XProW.mapC (mainProWr htp hmr hun hR hR8 hlo hhi hl hh hsub hfit hFO)
+  exact Spike.Lib.LowerX64.XProW.mapC (mainProWr (hL8 := hL8) htp hmr hun hR hR8 hlo hhi hl hh hsub hfit hFO)
     fun σ c hJ => ⟨_, ⟨rfl, c, hJ⟩, fun _ h => h.toSt⟩
 
 /-- **`scc_rt_main`'s call of `wc_rodata` inside `Wr`** at the source
@@ -211,7 +214,8 @@ theorem mainCallSt (hR : R.OK) (hR8 : R.base.toNat % 8 = 0) (hlo : R.lo ≤ -80)
 its limit word unmapped in private memory (`hun`). -/
 theorem mainProAb (htp : ∀ σ c, J σ c → σ.regs.fsBase = tp)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
-    (hR : R.OK) (hlo : R.lo ≤ -72) (hhi : 0 ≤ R.hi) :
+    (hR : R.OK) (hlo : R.lo ≤ -72) (hhi : 0 ≤ R.hi)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s _ => AbSt μ0 (Ab labT) s) (fun _ _ => False) hello1Exe hello1End R F ms
       ((_root_.Executable.labels hello1Exe).label "scc_rt_main") 64 8 ".Lscc_rt_main.stk" 5 9 3 2 4
       [(.rdi, -8, 4)] J := by
@@ -229,7 +233,7 @@ theorem mainProAb (htp : ∀ σ c, J σ c → σ.regs.fsBase = tp)
   · exact blkW_ab hI bLea (by show _ = _ + 1 + 3; rw [h4, ofNat_zero'])
       (xLea_ok (lo := -72) (hi := 0) _ _) hR hlo hhi mainPh_lea (hnr (xLea_noRet _ _)) (fun _ _ _ => rfl)
       (by rw [labT_eq_labY]; decide +kernel)
-  · exact nodeW_ab_fsld (p := labT ".Lscc_rt_main.chk" + Int64.ofNat 5) hI bLd rfl
+  · exact nodeW_ab_fsld (ha8 := hL8) (p := labT ".Lscc_rt_main.chk" + Int64.ofNat 5) hI bLd rfl
       (by show _ + 1 + 3 + _ = _; rw [h4]) mainPh_ld.1 (by rw [labT_eq_labY]; decide +kernel)
       (fun _ _ ⟨σ0, hJ, he⟩ => by rw [he, xS2_fsBase, htp _ _ hJ]; rfl) hun
   · exact blkW_ab hI bCmp (by show _ = _ + 1 + 3 + _ + _; rw [h4, ofNat_add'])

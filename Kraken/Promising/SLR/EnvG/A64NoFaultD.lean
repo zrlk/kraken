@@ -132,6 +132,31 @@ theorem noFault_QA64MAD_rootD [Kraken.Executable.ValidLayout e] (hag : ds.Agrees
   obtain ⟨tree', hex', rfl⟩ := QA64M.tree hm hpost hQ h₀
   exact noFault_reresolve_rootD hag _ hin (rootOnlyDA_map _ _ (hro _ rfl rfl _ hex')) hnf₀
 
+/-- **Every tree from a `QA64MAD`-state is fault-free** (rule H):
+`noFault_QA64MAD_rootD` from an image that is fault-free where `invTop S`
+runs it (`DirsNoFaultIn S e`), read at the thread's own address run, for
+declarations that agree on the layout and a single-access mask. -/
+theorem noFault_QA64MAD_rootD_in [Kraken.Executable.ValidLayout e] (hag : ds.AgreesOnA S)
+    (hnp : Kraken.Executable.noPairs e = true) (hm : MaskOf e e') (hlive : e.rmwLive = true)
+    (hnf : DirsNoFaultIn S e) (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hro : ∀ st : State, st.exe = e' → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootOnlyDA) :
+    ∀ st σ tree, QA64MAD ds S E e e' endPc post st σ → isa.exec st = some tree → tree.NoFault := by
+  intro st σ tree h hex
+  have hQ := h.1.noDecls
+  obtain ⟨⟨he, hds, hend, -⟩, ha⟩ := h
+  subst hds he
+  rw [exec_reresolve st hnp] at hex
+  obtain ⟨t₀, h₀, rfl⟩ := Option.map_eq_some_iff.mp hex
+  refine (EvTree.noFault_map _ _).mpr ?_
+  rcases ha.unfold with hp | ⟨R, hR, -⟩
+  · rw [exec_eq_none_of_end (st := st.noDecls) (hp.trans hend.symm)] at h₀; cases h₀
+  have hR' := (instrStepEnv_of_mask hm hR).1
+  have hnf₀ : t₀.NoFault := noFault_of_instrStepEnv_in (st := st.noDecls) rfl rfl hnf hR' t₀ h₀
+  have hin : t₀.RootInSA S :=
+    exec_treeJLive_of_instrStepEnv' (rootInJA S) (st := st.noDecls) rfl rfl hR' (fun _ _ _ => trivial) hlive t₀ h₀
+  obtain ⟨tree', hex', rfl⟩ := QA64M.tree hm hpost hQ h₀
+  exact noFault_reresolve_rootD hag _ hin (rootOnlyDA_map _ _ (hro _ rfl rfl _ hex')) hnf₀
+
 end Generic
 
 /-! ## The families -/
@@ -184,6 +209,20 @@ theorem noFaultRule_ofSafelyEnvGMAD_rootD {B : Config isa → (model isa).R → 
   noFaultRule_ofEnvG_struct _ _ (noFault_QA64MAD_rootD (E := EnvGA A tid pl) hag hnp hm hlive hnf hpost
     (rootOnlyDA_of_phase1Tree hshape))
 
+/-- **No fault for `ofSafelyEnvGMAD`** at declarations agreeing on `S`
+(rule H): `noFaultRule_ofSafelyEnvGMAD_rootD` from an image that is
+fault-free where `invTop S` runs it (`DirsNoFaultIn S e`). -/
+theorem noFaultRule_ofSafelyEnvGMAD_rootD_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hsz : ds.StrictSized) (hnp : Kraken.Executable.noPairs e = true) (hm : MaskOf e e') (hpl : pl.Valid)
+    (hlive : e.rmwLive = true) (hshape : Phase1Tree A e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGA A tid pl) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateA), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultIn S e) (hag : ds.AgreesOnA S) :
+    NoFaultRule (ThreadRuleRX.ofSafelyEnvGMAD S hsz hnp hm hpl hlive hshape hpost hstuck hB) :=
+  noFaultRule_ofEnvG_struct _ _ (noFault_QA64MAD_rootD_in (E := EnvGA A tid pl) hag hnp hm hlive hnf hpost
+    (rootOnlyDA_of_phase1Tree hshape))
+
 omit [Kraken.Executable.ValidLayout e] in
 theorem invGMAD_init {ss : List isa.State} {m : List (Loc × Val)} {s : isa.State} (hs : ss[tid]? = some s)
     {r : Res} {g : Ghost} (hpend : g.pend = [])
@@ -226,6 +265,21 @@ theorem noFaultRule_ofSafelyEnvGTMAD_rootD {B : Config isa → (model isa).R →
   NoFaultRuleS.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp' => by
     obtain ⟨σ, hQ⟩ := InvG.q_at rF t h he hg ht E hnp'
     exact noFault_QA64MAD_rootD (E := EnvGTA A tid pl) hag hnp hm hlive hnf hpost
+      (rootOnlyDA_of_phase1Tree hshape) t.st σ tree hQ hex
+
+/-- `noFaultRule_ofSafelyEnvGTMAD_rootD` under rule H: from an image that is
+fault-free where `invTop S` runs it (`DirsNoFaultIn S e`). -/
+theorem noFaultRule_ofSafelyEnvGTMAD_rootD_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hsz : ds.StrictSized) (hnp : Kraken.Executable.noPairs e = true) (hm : MaskOf e e') (hpl : pl.Valid)
+    (hlive : e.rmwLive = true) (hshape : Phase1Tree A e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGTA A tid pl) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateA), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultIn S e) (hag : ds.AgreesOnA S) :
+    NoFaultRuleS (ThreadRuleRXGS.ofSafelyEnvGTMAD S hsz hnp hm hpl hlive hshape hpost hstuck hB) :=
+  NoFaultRuleS.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp' => by
+    obtain ⟨σ, hQ⟩ := InvG.q_at rF t h he hg ht E hnp'
+    exact noFault_QA64MAD_rootD_in (E := EnvGTA A tid pl) hag hnp hm hlive hnf hpost
       (rootOnlyDA_of_phase1Tree hshape) t.st σ tree hQ hex
 
 omit [Kraken.Executable.ValidLayout e] in
@@ -272,6 +326,21 @@ theorem noFaultRule_ofSafelyEnvGTUMAD_rootD {B : Config isa → (model isa).R �
     exact noFault_QA64MAD_rootD (E := EnvGTUA A tid pl) hag hnp hm hlive hnf hpost
       (rootOnlyDA_of_phase1Tree hshape) t.st σ tree hQ hex
 
+/-- `noFaultRule_ofSafelyEnvGTUMAD_rootD` under rule H: from an image that is
+fault-free where `invTop S` runs it (`DirsNoFaultIn S e`). -/
+theorem noFaultRule_ofSafelyEnvGTUMAD_rootD_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hsz : ds.StrictSized) (hnp : Kraken.Executable.noPairs e = true) (hm : MaskOf e e') (hpl : pl.Valid)
+    (hlive : e.rmwLive = true) (hshape : Phase1Tree A e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGTUA A tid pl) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateA), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultIn S e) (hag : ds.AgreesOnA S) :
+    NoFaultRuleS (ThreadRuleRXGS.ofSafelyEnvGTUMAD S hsz hnp hm hpl hlive hshape hpost hstuck hB) :=
+  NoFaultRuleS.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp' => by
+    obtain ⟨σ, hQ⟩ := InvG.q_at rF t h he hg ht E hnp'
+    exact noFault_QA64MAD_rootD_in (E := EnvGTUA A tid pl) hag hnp hm hlive hnf hpost
+      (rootOnlyDA_of_phase1Tree hshape) t.st σ tree hQ hex
+
 omit [Kraken.Executable.ValidLayout e] in
 theorem invGTUMAD_init {ss : List isa.State} {m : List (Loc × Val)} {s : isa.State} (hs : ss[tid]? = some s)
     {r : Res} {g : Ghost} (hpend : g.pend = [])
@@ -316,6 +385,21 @@ theorem noFaultRule_ofSafelyEnvGTRCMAD_rootD {B : Config isa → (model isa).R �
     exact noFault_QA64MAD_rootD (E := EnvGTCA A tid pl) hag hnp hm hlive hnf hpost
       (rootOnlyDA_of_phase1TreeR hshape) t.st σ tree hQ hex
 
+/-- `noFaultRule_ofSafelyEnvGTRCMAD_rootD` under rule H: from an image that is
+fault-free where `invTop S` runs it (`DirsNoFaultIn S e`). -/
+theorem noFaultRule_ofSafelyEnvGTRCMAD_rootD_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hsz : ds.StrictSized) (hnp : Kraken.Executable.noPairs e = true) (hm : MaskOf e e') (hpl : pl.Valid)
+    (hlive : e.rmwLive = true) (hshape : Phase1TreeR A e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGTCA A tid pl) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateA), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultIn S e) (hag : ds.AgreesOnA S) :
+    NoFaultRuleS (ThreadRuleRXGS.ofSafelyEnvGTRCMAD S hsz hnp hm hpl hlive hshape hpost hstuck hB) :=
+  NoFaultRuleS.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp' => by
+    obtain ⟨σ, hQ⟩ := InvGR.q_at rF t h he hg ht E hnp'
+    exact noFault_QA64MAD_rootD_in (E := EnvGTCA A tid pl) hag hnp hm hlive hnf hpost
+      (rootOnlyDA_of_phase1TreeR hshape) t.st σ tree hQ hex
+
 omit [Kraken.Executable.ValidLayout e] in
 theorem invGTRCMAD_init {ss : List isa.State} {m : List (Loc × Val)} {s : isa.State} (hs : ss[tid]? = some s)
     {r : Res} {g : Ghost} (hpend : g.pend = [])
@@ -356,6 +440,19 @@ theorem noFaultRule_ofSafelyEnvGRCMAD_rootD {B : Config isa → (model isa).R �
     (hnf : DirsNoFault e) (hag : ds.AgreesOnA S) :
     NoFaultRule (ThreadRuleRX.ofSafelyEnvGRCMAD S hsz hnp hm hpl hlive hshape hpost hstuck hB) :=
   noFaultRule_ofEnvGRC_struct _ _ (noFault_QA64MAD_rootD (E := EnvGCA A tid pl) hag hnp hm hlive hnf hpost
+    (rootOnlyDA_of_phase1TreeR hshape))
+
+/-- `noFaultRule_ofSafelyEnvGRCMAD_rootD` under rule H: from an image that is
+fault-free where `invTop S` runs it (`DirsNoFaultIn S e`). -/
+theorem noFaultRule_ofSafelyEnvGRCMAD_rootD_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hsz : ds.StrictSized) (hnp : Kraken.Executable.noPairs e = true) (hm : MaskOf e e') (hpl : pl.Valid)
+    (hlive : e.rmwLive = true) (hshape : Phase1TreeR A e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGCA A tid pl) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateA), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultIn S e) (hag : ds.AgreesOnA S) :
+    NoFaultRule (ThreadRuleRX.ofSafelyEnvGRCMAD S hsz hnp hm hpl hlive hshape hpost hstuck hB) :=
+  noFaultRule_ofEnvGRC_struct _ _ (noFault_QA64MAD_rootD_in (E := EnvGCA A tid pl) hag hnp hm hlive hnf hpost
     (rootOnlyDA_of_phase1TreeR hshape))
 
 omit [Kraken.Executable.ValidLayout e] in
@@ -406,6 +503,21 @@ theorem noFaultRule_ofSafelyEnvGTDMAD_rootD {B : Config isa → (modelX isa D.TX
     exact noFault_QA64MAD_rootD (E := EnvGTDA A tid pl D) hag hnp hm hlive hnf hpost
       (rootOnlyDA_of_phase1Tree hshape) t.st σ tree hQ hex
 
+/-- `noFaultRule_ofSafelyEnvGTDMAD_rootD` under rule H: from an image that is
+fault-free where `invTop S` runs it (`DirsNoFaultIn S e`). -/
+theorem noFaultRule_ofSafelyEnvGTDMAD_rootD_in {B : Config isa → (modelX isa D.TX).R → (modelX isa D.TX).Ghost → Prop}
+    (hsz : ds.StrictSized) (hnp : Kraken.Executable.noPairs e = true) (hm : MaskOf e e') (hpl : pl.Valid)
+    (hlive : e.rmwLive = true) (hshape : Phase1Tree A e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGTDA A tid pl D) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateA), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultIn S e) (hag : ds.AgreesOnA S) :
+    NoFaultRuleSXE (ThreadRuleRXGSXE.ofSafelyEnvGTDMAD S hsz hnp hm hpl hlive hshape hpost hstuck hB) :=
+  NoFaultRuleSXE.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp' => by
+    obtain ⟨σ, hQ⟩ := InvGTD.q_at rF t h he hg ht E hnp'
+    exact noFault_QA64MAD_rootD_in (E := EnvGTDA A tid pl D) hag hnp hm hlive hnf hpost
+      (rootOnlyDA_of_phase1Tree hshape) t.st σ tree hQ hex
+
 omit [Kraken.Executable.ValidLayout e] in
 theorem invGTDMAD_init {ss : List isa.State} {m : List (Loc × Val)} {s : isa.State} (hs : ss[tid]? = some s)
     {r : Res} {g : Ghost} (hpend : g.pend = [])
@@ -447,6 +559,22 @@ theorem noFaultRule_ofSafelyEnvGTDRMAD_rootD
   NoFaultRuleSXE.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp' => by
     obtain ⟨σ, hQ⟩ := InvGTDR.q_at rF t h he hg ht E hnp'
     exact noFault_QA64MAD_rootD (E := EnvGTDRA A tid pl D) hag hnp hm hlive hnf hpost
+      (rootOnlyDA_of_phase1TreeR hshape) t.st σ tree hQ hex
+
+/-- `noFaultRule_ofSafelyEnvGTDRMAD_rootD` under rule H: from an image that is
+fault-free where `invTop S` runs it (`DirsNoFaultIn S e`). -/
+theorem noFaultRule_ofSafelyEnvGTDRMAD_rootD_in
+    {B : Config isa → (modelX isa D.TX).R → (modelX isa D.TX).Ghost → Prop}
+    (hsz : ds.StrictSized) (hnp : Kraken.Executable.noPairs e = true) (hm : MaskOf e e') (hpl : pl.Valid)
+    (hlive : e.rmwLive = true) (hshape : Phase1TreeR A e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGTDRA A tid pl D) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateA), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultIn S e) (hag : ds.AgreesOnA S) :
+    NoFaultRuleSXE (ThreadRuleRXGSXE.ofSafelyEnvGTDRMAD S hsz hnp hm hpl hlive hshape hpost hstuck hB) :=
+  NoFaultRuleSXE.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp' => by
+    obtain ⟨σ, hQ⟩ := InvGTDR.q_at rF t h he hg ht E hnp'
+    exact noFault_QA64MAD_rootD_in (E := EnvGTDRA A tid pl D) hag hnp hm hlive hnf hpost
       (rootOnlyDA_of_phase1TreeR hshape) t.st σ tree hQ hex
 
 omit [Kraken.Executable.ValidLayout e] in

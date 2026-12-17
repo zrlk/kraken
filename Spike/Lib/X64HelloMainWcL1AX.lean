@@ -292,7 +292,7 @@ theorem h1_level1PX
   have hD : (0 : Int) ≤ helloD := by decide
   have hR : (wcR (RS helloLsw (TOP)) helloD).OK :=
     Spike.Lib.Region.callee_ok hR0 (by omega) (by omega) (by omega) (by omega)
-  exact Spike.Lib.X64.HelloPh.Level1IU.h1_level1Ug (own := OX) hpw i0 E rd I ls hpa hhp hlo0
+  exact Spike.Lib.X64.HelloPh.Level1IU.h1_level1Ug (hstat := hstat) (own := OX) hpw i0 E rd I ls hpa hhp hlo0
     (Spike.Lib.X64.HelloPh.Level1I.slot16_rdJ hpw i0 (RM))
     (hP_level1X hpw i0 E rd I ls hpa hhp hlo0 hstat hc hA13 hpin2 hI himm (hzL hpw i0 hz) hX)
     (Spike.Lib.X64.HelloPh.Level1I.hmem0_level1g hpw i0 E rd I ls (own := fun s _ => (OX) s) hc) hz

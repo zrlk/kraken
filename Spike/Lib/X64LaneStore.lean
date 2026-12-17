@@ -108,7 +108,8 @@ theorem lane_storeW {W : Frag isa} {Kw : State → State → Prop} {B1 B2 : List
       (lsNH (_root_.Executable.labels exe).label B1 pc pcL zl o oL t b i w ov bn sg wd K i' e J) B2)
     (hWS : ∀ s c, At exe endPc R F
       (lsNS (_root_.Executable.labels exe).label B1 B2 pc pcL pcS zl o oL oS t b i w ov bn sg wd K i' e J) s c →
-        W s c ∧ ∀ s', ¬ Kw s s') :
+        W s c ∧ ∀ s', ¬ Kw s s')
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W Kw p lbl ms (At exe endPc R F ⟨pc, o, J⟩) (At exe endPc R F ⟨pcS + Int64.ofNat zs, oS, J'⟩) := by
   let lab := (_root_.Executable.labels exe).label
   let nL := lsNL lab B1 pc pcL o oL w ov bn sg wd K i' e J
@@ -127,7 +128,7 @@ theorem lane_storeW {W : Frag isa} {Kw : State → State → Prop} {B1 B2 : List
       · exact x.elim
   -- the load, a hold
   have s2 : SegW W Kw p lbl ms (At exe endPc R F nL) (At exe endPc R F nH) := by
-    refine (holdLd_ndW (N := fun _ : Unit => nH) (E := fun e : Empty => e.elim) htr hF hc2 hWL
+    refine (holdLd_ndW (hlbl8 := hlbl8) (N := fun _ : Unit => nH) (E := fun e : Empty => e.elim) htr hF hc2 hWL
       fun m σ c hA hD ⟨σ0, c0, hJ, hσ, hc⟩ => ?_).mono_post fun s c h => ?_
     · subst hσ hc
       obtain ⟨ty, pw, μ, l, A, hb, hpw, hbuf, hl, hadr, hmem, -⟩ := hsrc σ0 c0 hJ
@@ -150,7 +151,7 @@ theorem lane_storeW {W : Frag isa} {Kw : State → State → Prop} {B1 B2 : List
       · exact x.elim
   -- the store, the exchange
   have s4 : SegW W Kw p lbl ms (At exe endPc R F nS) (At exe endPc R F nX) := by
-    refine (xchgSt_ndW (N := fun e : Empty => e.elim) (E := fun _ : Unit => nX) hc4 hWS
+    refine (xchgSt_ndW (hlbl8 := hlbl8) (N := fun e : Empty => e.elim) (E := fun _ : Unit => nX) hc4 hWS
       fun m σ c hA hD ⟨σ0, c0, r, w', hJ, hσ, hc⟩ => ?_).mono_post fun s c h => ?_
     · subst hσ hc
       obtain ⟨ty, pw, μ, l, A, hb, hpw, hbuf, hl, hadr, hmem, hpost⟩ := hsrc σ0 c0 hJ

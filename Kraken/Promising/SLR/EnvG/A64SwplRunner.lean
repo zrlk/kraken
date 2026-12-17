@@ -13,8 +13,7 @@ link from `EnvG/A64DeclsLinkMore.lean`: `swplRule_envGC_decls`
 (`invGRCMD_init`), `RelPureSpec.holdsD_of_noDecls`,
 `final_of_relPureSafelyD`. The start states are the verbatim `StartState`
 with declarations (`A64Whole.WithDeclsD`). The old theorems are unchanged.
-Faults are not covered (see `EnvG/A64DeclsBridge.lean`);
-`swplRule_envGC_noFault` stays at `decls = {}`.
+Faults are not covered (see `EnvG/A64DeclsBridge.lean`); the `decls = {}` per-thread no-fault statement is removed (not provable under rule H with the current invariant, which does not track address alignment; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 -/
 import Kraken.Promising.SLR.EnvG.A64WholeCounters
 import Kraken.Promising.SLR.EnvG.A64DeclsRunner

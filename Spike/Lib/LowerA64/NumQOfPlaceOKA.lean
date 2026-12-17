@@ -7,6 +7,7 @@ an `Accepted2` program's walk has `numQ` (`numQ_of_lowerIR`): the premise
 -/
 import Spike.Lib.LowerA64.CorrectC
 import Spike.Lib.Src.NumQLower
+import Spike.Lib.Src.SFacts
 
 namespace Spike.Lib.LowerA64
 
@@ -42,6 +43,14 @@ theorem setupValWords_of_placeOK {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Con
     ∀ s, Scc.Lower.setupOf p = some s → ∃ k, Scc.Obj.valWords s = some k := by
   obtain ⟨l, hl⟩ := lowerIR_ok_of_placeOK h
   exact Spike.Lib.LowerNode.setupValWords_of_lowerIR hp hl
+
+/-- **`setupValWords_of_placeOK` at the program facts `SFacts`** (any program with them). -/
+theorem setupValWords_of_placeOKF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+    {Λ : Scc.Sem.Layout} (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) :
+    ∀ s, Scc.Lower.setupOf p = some s → ∃ k, Scc.Obj.valWords s = some k := by
+  obtain ⟨l, hl⟩ := lowerIR_ok_of_placeOK h
+  exact H.sv _ hl
 
 /--
 info: 'Spike.Lib.LowerA64.numQ_of_placeOK' depends on axioms: [propext, Classical.choice, Quot.sound]

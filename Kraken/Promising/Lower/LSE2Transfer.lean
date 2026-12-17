@@ -91,6 +91,8 @@ theorem execLSE2_eq_exec_of_cell {s : State} (h : ∀ d z, s.cell = some (d, z) 
   split
   · unfold exec; rw [ite_eq_left ‹_›]
   · simp only [hx, Bool.false_eq_true, ite_false]
+    unfold exec
+    rw [if_neg ‹_›, toEv_declsLSE2]
 
 /-- **At an `LSE2Free` directive, `depsLSE2` is `deps`.** -/
 theorem depsLSE2_eq_deps_of_directive {s : State} (h : ∀ d, s.directive = some d → d.LSE2Free) :
@@ -179,7 +181,8 @@ instance : ISA.LawfulState isaLSE2 where
       · split at h
         · cases h
           exact EvTree.All.map (P := fun s => static s = static a) (fun st => { a with st }) (fun _ => rfl) _
-        · exact ISA.LawfulState.exec_static (I := isa) a tree h
+        · cases h
+          exact EvTree.All.map (P := fun s => static s = static a) (fun st => { a with st }) (fun _ => rfl) _
 
 /-- `isa → isaLSE2` on configurations. -/
 abbrev toL (c : Config isa) : Config isaLSE2 := castC (I := isa) (ex := execLSE2) (dp := depsLSE2) c

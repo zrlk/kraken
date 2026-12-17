@@ -59,7 +59,7 @@ theorem limOk_msOfS {Λ : Scc.Sem.Layout} {μ' : Scc.Sem.Marks} {rd : TermRun.Wo
     {fs fs' : List TermRun.Frame} {F : MachineData → Prop} {exe : _root_.Executable} {endPc : Int64}
     {a Z : BitVec 64} (h : Ret0.LimOk (msOfS Λ μ' rd G own lbl lsize fs) F exe endPc a Z) :
     Ret0.LimOk (msOfS Λ μ' rd G own lbl lsize fs') F exe endPc a Z :=
-  ⟨h.rt, h.mp, h.unmapped, h.room⟩
+  ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩
 
 section Place
 

@@ -150,7 +150,8 @@ theorem hxa_IU {l : WeakMem.AllocLabel} {b n : Nat} {σC : FAS}
     Spike.Lib.LowerX64.arOf_units_pos (Λ := (Ly).Λ) q.2.toS.accs
   have hcl : 2 ≤ ((MS1) (IU) l b n []).cells := show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide
   show ((MS1) (IU) l b n []).heap + 8 ≤ A ∧ A + 8 * 1 ≤ ((MS1) (IU) l b n []).heap + 16 * ((MS1) (IU) l b n []).cells ∧
-    1 + 1 ≤ ((MS1) (IU) l b n []).cells
+    1 + 1 ≤ ((MS1) (IU) l b n []).cells ∧ A % 8 = 0
+  have hh8 : ((MS1) (IU) l b n []).heap % 8 = 0 := q.2.toS.heap8
   rw [hf] at hAo; omega
 
 /-! ## The layout's `z` -/

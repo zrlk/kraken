@@ -35,7 +35,7 @@ variable {I : ISA} {A : Arch} {tid : Nat} {iv : InstrViews} {rF : Nat → Res} {
 the half's width (`caspTree`'s local `half`). -/
 def caspHalf (ds : Decls) (k : RmwKind) (a : BitVec 64) {w : MemWidth} (op : w.type → Option w.type)
     (r : w.type → EvTree σ) : EvTree σ :=
-  .access ds a w.bytes fun l =>
+  accessH ds true a w.bytes fun l =>
     .rmw k false l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128)) fun old => r (old.setWidth w.bits)
 
 /-- The operation of a `CASP` half on outcome `succ` (`caspTree`'s `op1`/`op2`):
@@ -49,8 +49,11 @@ theorem _root_.Kraken.Promising.EvTree.eraseWP_caspHalf {ds : Decls} {k : RmwKin
     {op : w.type → Option w.type} {cont : w.type → EvTree σ} {r : Res} {g : Ghost} {cx : Ctx}
     (h : ∀ l, (EvTree.rmw k false l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
       fun old => cont (old.setWidth w.bits)).EraseWP A tid iv rF T c t Post r g cx) :
-    (caspHalf ds k a op cont).EraseWP A tid iv rF T c t Post r g cx :=
-  EvTree.eraseWP_access h
+    (caspHalf ds k a op cont).EraseWP A tid iv rF T c t Post r g cx := by
+  unfold caspHalf accessH EvTree.accessChecked
+  split
+  · exact EvTree.eraseWP_access h
+  · trivial
 
 private theorem eraseWP_guard {b : Bool} {tr : EvTree σ} {r : Res} {g : Ghost} {cx : Ctx}
     (h : b = true → tr.EraseWP A tid iv rF T c t Post r g cx) :
@@ -79,6 +82,9 @@ theorem _root_.Kraken.Promising.EvTree.eraseWP_caspTree {ds : Decls} {k : RmwKin
     (hfin : ∀ succ o1 o2 r g cx, S succ (some o1) (some o2) r g cx →
       ((o1 == cmp1 && o2 == cmp2) == (succ.val == 1)) = true → (ret o1 o2).EraseWP A tid iv rF T c t Post r g cx) :
     (caspTree ds k addr cmp1 cmp2 new1 new2 ret).EraseWP A tid iv rF T c t Post r g cx := by
+  unfold caspTree
+  split
+  · trivial
   intro succ rev
   change (if rev.val == 0 then
       caspHalf ds k addr (caspOp succ cmp1 new1) fun o1 => caspHalf ds k (addr + w.bytesv) (caspOp succ cmp2 new2)

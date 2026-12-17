@@ -112,7 +112,10 @@ theorem callMsOK_arOfA (h : placeOKAt cfg Λ o = true) (hc : CtrZ o) (E : Entry)
   have hrt : ∀ a : Nat, (msOfA Λ μ rd G own (arOf Λ) I (fun _ => none) ls fs).rt a := by
     rintro a ⟨l, b, hl, -⟩; cases hl
   refine ⟨Spike.Lib.A64.Rt.arOf_ctrLab h E, Spike.Lib.A64.Rt.arOf_heapLab h E,
-    Scc.Cert.PlaceOK.A64.heapRoom_of_placeOKAt h, rfl, ?_, ?_, hrt _, ?_, fun _ _ _ => hGc _, ?_⟩
+    Scc.Cert.PlaceOK.A64.heapRoom_of_placeOKAt h, rfl,
+    (show heapUseOf Λ % 8 = 0 from Scc.Cert.PlaceOK.A64.ctrAl_of_placeOKAt h),
+    (show (arOf Λ).heap % 8 = 0 by have := Spike.Lib.A64.Rt.arOf_al h; omega),
+    ?_, ?_, hrt _, ?_, fun _ _ _ => hGc _, ?_⟩
   · obtain ⟨us, hus⟩ := hacc
     show (arOf Λ).units q.n q.τ < 2 ^ 63
     simp only [arOf, Arena.ofWords, hus]
@@ -141,7 +144,7 @@ theorem callMsOK_arOf (h : placeOKAt cfg Λ o = true) (hc : CtrZ o) (E : Entry) 
       (_root_.Executable.labels
         (Scc.Sem.A64.threadAt E Λ.code.lo o.prog (Scc.Sem.loadSyms Λ o.secs.rodata)).exe).label q := by
   have H := callMsOK_arOfA (μ := μ) (rd := rd) (own := own) (I := I) (ls := ls) (fs := fs) h hc E hGc hGh hacc hm
-  cases ab <;> exact ⟨H.ctr, H.heap, H.room, H.cells, H.units, H.off, H.rt, H.mp, H.grow, H.hdr⟩
+  cases ab <;> exact ⟨H.ctr, H.heap, H.room, H.cells, H.ctr8, H.heap8, H.units, H.off, H.rt, H.mp, H.grow, H.hdr⟩
 
 /-! ## The value invariant `GOf` -/
 

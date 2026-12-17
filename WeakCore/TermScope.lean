@@ -1193,6 +1193,18 @@ theorem devCell_drf : ∀ (u : Ty), u.devMemCellOK = true → TermScope.drf1L u 
       simp [TermScope.drf1L, iha hd.1, ihb hd.2]
   | _ => intro hd; simp [Ty.devMemCellOK] at hd
 
+/-- (Lend) A lendable cell type (fixed-width leaves, lanes, records of them) is `drf1L`. -/
+theorem lendCell_drf : ∀ (u : Ty), u.lendCellOK = true → TermScope.drf1L u = true := by
+  intro u
+  induction u with
+  | fix sg w => intro _; rfl
+  | lanes sg w => intro _; rfl
+  | prod a b iha ihb =>
+      intro hd
+      simp only [Ty.lendCellOK, Bool.and_eq_true] at hd
+      simp [TermScope.drf1L, iha hd.1, ihb hd.2]
+  | _ => intro hd; simp [Ty.lendCellOK] at hd
+
 /-- (Dev) A havoc move keeps `RunScope` (a `let` continuation binding a havoc or fetch result, or a `cas`
 continuation). -/
 theorem drf_havoc {k : Promises.Knobs} {arch : WeakMem.Arch} {c c' : Cfg} {i : Nat} (h0 : TermScope.RunScopeI c)
@@ -1235,6 +1247,13 @@ theorem drf_havoc {k : Promises.Knobs} {arch : WeakMem.Arch} {c c' : Cfg} {i : N
       cases t <;> simp [cellOf] at hcell <;> obtain ⟨rfl, rfl⟩ := hcell <;> simp [wordOf, cellOf] <;>
         cases sg <;> first | rfl | simp [drf1L]
     exact ⟨hok'.2, hσs, TermScope.envDRF_cons (fun _ => hft)
+      (fun y hy hne => he y (TermScope.free_let_body hy hne)), hstk⟩
+  | alloc hth hterm _ _ _ hok _ _ _ =>
+    refine hset hth rfl ?_
+    obtain ⟨hok', hσs, he, hstk⟩ := h0 _ _ hth
+    rw [hterm] at hok' he
+    simp only [TermScope.allOK, Bool.and_eq_true] at hok'
+    exact ⟨hok'.2, hσs, TermScope.envDRF_cons (fun _ => by simp only [TermScope.drf1L]; exact lendCell_drf _ hok)
       (fun y hy hne => he y (TermScope.free_let_body hy hne)), hstk⟩
 
 /-- **`RunScope` along every run** of a checked program. -/
@@ -1605,11 +1624,12 @@ theorem scope_of {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {Init : R
     ∀ {c c' : Cfg} {Eg : TermCut.GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → WeakMem.Ts → Res} {i : Nat}
     {th : TTh} {r : WeakMem.Memory × List WeakMem.Ts × TTh} {S : WeakMem.AllocLabel → Prop} {ρ : Nat → Nat}
     {η : TEnv} {cx : Cx} {Rf Rs : Res},
-    TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
-    StepScope cx th.term ∨ StepScopeR th.σs cx th.term := by
-  intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs X Y
+    TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → (¬ ∃ x nm a e, th.term = .let_ x (.ext nm a) e) →
+    EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs → StepScope cx th.term ∨ StepScopeR th.σs cx th.term := by
+  intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs X hna Y
   have h := run_drf hp h0 X.run i th X.hth
-  exact scope_term Y.2.2.2.1.1 Y.2.2.2.1.2 Y.2.2.2.2.2.1 h.ok h.env (not_spawnT_of_mem X.hr)
+  exact scope_term Y.2.2.2.1.1 Y.2.2.2.1.2 Y.2.2.2.2.2.1 h.ok h.env
+    (not_spawnT_of_mem (X.hr.resolve_right fun ⟨x, nm, a, e, _, _, _, _, ht, _⟩ => hna ⟨x, nm, a, e, ht⟩))
 
 /-! ## D5: ticket-freedom (`NoTicket`, `ResidualNoTicket`) -/
 

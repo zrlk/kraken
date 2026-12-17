@@ -102,6 +102,14 @@ def ifnullStep (env : Env) (a : At) : B ((Ty × List Scc.IR.Operand) × Scc.IR.O
   let _ ← freshLabel "nonnull"
   pure (yb, p)
 
+/-- The steps of `lowerExpr` on `case a x e₁ y e₂` before its branches: the scrutinee, its
+two arm types, and the dispatch into the two branches' join registers. -/
+def caseStep (env : Env) (a : At) : B (Ty × Ty × List Scc.IR.Reg × List Scc.IR.Reg) := do
+  let (t, ws) ← evalAt env a
+  let (u, w) ← needSome (Scc.Lower.Sum.armsOfCase t) "case: not a sum"
+  let (_, jx, _, jy) ← Scc.Lower.Sum.caseOf u w ws
+  pure (u, w, jx, jy)
+
 /-- **The lowering's walk** over `e` from `env` and `n`, from the
 lowering's own steps: at each point, the term still to lower, the
 environment and the counter (`lowerExpr cx`). -/
@@ -160,6 +168,15 @@ def lowerEnvs2 (cx : Scc.Lower.Ctx) (env : Env) (n : Nat) : Expr → List (Expr 
             lowerEnvs2 cx ((t, .unit, []) :: env) n' ok ++
               match runB (lowerExpr cx ((t, .unit, []) :: env) ok) n' with
               | some (_, m) => lowerEnvs2 cx env m fail
+              | none => []
+        | none => []
+  | .case a x e₁ y e₂ =>
+      (.case a x e₁ y e₂, env, n) ::
+        match runB (caseStep env a) n with
+        | some ((u, w, jx, jy), n') =>
+            lowerEnvs2 cx ((x, u, jx.map .reg) :: env) n' e₁ ++
+              match runB (lowerExpr cx ((x, u, jx.map .reg) :: env) e₁) n' with
+              | some (_, m) => lowerEnvs2 cx ((y, w, jy.map .reg) :: env) m e₂
               | none => []
         | none => []
   | e => [(e, env, n)]
@@ -258,7 +275,7 @@ theorem lowerEnvs2_eq (cx : Scc.Lower.Ctx) {earlier : List String} (hcx : Callee
       rw [ih (x :: scope) _ (n + 1) hb.2 (envScalar_cons h x _ rfl)]
     | call g is a ts =>
       simp only [body1, Scc.Lower.callee1, Scc.Lower.atom1, Bool.and_eq_true] at hb
-      obtain ⟨⟨⟨⟨⟨hg, -⟩, -⟩, -⟩, ha0⟩, he⟩ := hb
+      obtain ⟨⟨⟨⟨⟨⟨hg, -⟩, -⟩, -⟩, -⟩, ha0⟩, he⟩ := hb
       obtain ⟨hx, dg, hd, hrt⟩ := hcx g (by simpa using hg)
       obtain ⟨t, w, ha, -⟩ := atomV_of_atom0 ha0 h
       simp only [lowerEnvs2, lowerEnvsC, runB_letStep_call hx hd hrt ha]
@@ -522,11 +539,34 @@ macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_markWords)
 theorem resp_refOf (ws : List Operand) (what : String) : Resp (refOf ws what) := by unfold refOf; resp
 macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_refOf)
 
+theorem resp_lendPair (env : Env) (a : At) (what : String) : Resp (lendPair env a what) := by
+  unfold lendPair; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_lendPair)
+
+theorem resp_lendHeader (o : Scc.ObjLayout) (τ : Ty) (b : Reg) (k : Operand) :
+    Resp (lendHeader o τ b k) := by
+  unfold lendHeader; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_lendHeader)
+
+theorem resp_lowerRebind (env : Env) (a : At) : Resp (lowerRebind env a) := by
+  unfold lowerRebind; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_lowerRebind)
+
 theorem resp_offAdd (a b : Operand) : Resp (offAdd a b) := by unfold offAdd; resp
 macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_offAdd)
 
 theorem resp_offMul (i : Operand) (c : Nat) : Resp (offMul i c) := by unfold offMul; resp
 macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_offMul)
+
+theorem resp_cellAddrsBig (b : Reg) (sb tb : Nat) (bias : Int) (sl : List (Bool × Nat)) :
+    Resp (cellAddrsBig b sb tb bias sl) := by
+  unfold cellAddrsBig; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_cellAddrsBig)
+
+theorem resp_cellAddrsImm (b : Reg) (bias : Int) (w : UInt64) (sl : List (Bool × Nat)) :
+    Resp (cellAddrsImm b bias w sl) := by
+  unfold cellAddrsImm; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_cellAddrsImm)
 
 theorem resp_cellAddrs (o : Scc.ObjLayout) (base off : Operand) (u : Ty) : Resp (cellAddrs o base off u) := by
   unfold cellAddrs; resp
@@ -632,6 +672,46 @@ theorem resp_devFld (i : Nat) (base off : Operand) (c1 c2 : Ty) : Resp (devFld i
   unfold devFld; resp
 macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_devFld)
 
+theorem resp_regionBase_regionAdd (b : Reg) (sub : Bool) (off : Operand) (used : Bool) :
+    Resp (regionBase.regionAdd b sub off used) := by
+  unfold regionBase.regionAdd; (try dsimp only); resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_regionBase_regionAdd)
+
+theorem resp_regionBase (b : Reg) (sub : Bool) (off : Operand) (used : Bool) :
+    Resp (regionBase b sub off used) := by
+  unfold regionBase; (try dsimp only); resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_regionBase)
+
+theorem resp_cellAddrs3 (o : Scc.ObjLayout) (base so to : Operand) (u : Ty) :
+    Resp (cellAddrs3 o base so to u) := by
+  unfold cellAddrs3; (try dsimp only); resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_cellAddrs3)
+
+theorem resp_slotLoc3 (base so to i : Operand) (u : Ty) :
+    Resp (slotLoc3 base so to i u) := by
+  unfold slotLoc3; (try dsimp only); resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_slotLoc3)
+
+theorem resp_offHi (x : Operand) :
+    Resp (offHi x) := by
+  unfold offHi; (try dsimp only); resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_offHi)
+
+theorem resp_locWords (μ : Mode) (c : Ty) (b so to : Operand) :
+    Resp (locWords μ c b so to) := by
+  unfold locWords; (try dsimp only); resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_locWords)
+
+theorem resp_locOf2 (μ : Mode) (c : Ty) (base off : Operand) :
+    Resp (locOf2 μ c base off) := by
+  unfold locOf2; (try dsimp only); resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_locOf2)
+
+theorem resp_fld3 (μ : Mode) (i : Nat) (b so to : Operand) (c1 c2 : Ty) :
+    Resp (fld3 μ i b so to c1 c2) := by
+  unfold fld3; (try dsimp only); resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_fld3)
+
 theorem resp_ifnullBind (t : Ty) (p : Operand) : Resp (ifnullBind t p) := by
   unfold ifnullBind; resp
 macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_ifnullBind)
@@ -645,13 +725,142 @@ theorem resp_casHead (cx : Scc.Lower.Ctx) (env : Env) (w e v : At) : Resp (Scc.L
   unfold Scc.Lower.casHead; resp
 macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_casHead)
 
+-- The sum steps (`Scc.Lower.Sum`).
+/-- The compare chain of a sum dispatch, given its arm bodies. -/
+theorem resp_sum_chain (v : Operand) (cs : List (Nat × B Unit)) (h : ∀ c ∈ cs, Resp c.2) :
+    Resp (Scc.Lower.Sum.chain v cs) := by
+  induction cs with
+  | nil => simp only [Scc.Lower.Sum.chain]; exact resp_terminate _
+  | cons c rest ih =>
+    obtain ⟨k, body⟩ := c
+    rcases rest with _ | ⟨d, rest⟩
+    · simp only [Scc.Lower.Sum.chain]; exact h _ (List.mem_singleton_self _)
+    · simp only [Scc.Lower.Sum.chain]
+      have hb : Resp body := h _ List.mem_cons_self
+      have hr : Resp (Scc.Lower.Sum.chain v (d :: rest)) :=
+        ih fun c hc => h c (List.mem_cons_of_mem _ hc)
+      resp
+      all_goals first | exact hb | exact hr
+
+theorem resp_sum_chain_map {α : Type} (v : Operand) (xs : List α) (f : α → Nat) (g : α → B Unit)
+    (h : ∀ a, Resp (g a)) : Resp (Scc.Lower.Sum.chain v (xs.map fun a => (f a, g a))) :=
+  resp_sum_chain v _ fun c hc => by
+    simp only [List.mem_map] at hc
+    obtain ⟨a, -, rfl⟩ := hc
+    exact h a
+
+-- `resp` for a sum dispatch, with its arm continuation `hk`; every step is matched
+-- reducibly, so the large arm terms are not unfolded.
+set_option hygiene false in
+macro "resp_disp" : tactic => `(tactic| repeat' (first
+  | with_reducible intro _
+  | with_reducible (first
+    | exact hk _ _
+    | exact Resp.throw _
+    | exact Resp.pure _
+    | exact resp_terminate _
+    | exact resp_startBlock _
+    | exact resp_freshLabel _
+    | exact resp_fresh _
+    | exact resp_emit _
+    | exact resp_binR _ _ _ _
+    | (apply resp_sum_chain_map; intro _)
+    | apply Resp.bind)
+  | split))
+
+theorem resp_sum_dispatch_enum (arms : List Scc.Lower.Sum.Arm) (ws : List Operand)
+    (k : Nat → List Operand → B Unit) (hk : ∀ j p, Resp (k j p)) :
+    Resp (Scc.Lower.Sum.dispatch ⟨arms, .enum⟩ ws k) := by
+  rcases ws with _ | ⟨w, _ | ⟨w2, rest⟩⟩ <;> simp only [Scc.Lower.Sum.dispatch] <;> resp_disp
+
+theorem resp_sum_dispatch_wide (arms : List Scc.Lower.Sum.Arm) (tr : Bool) (sc : Nat) (ws : List Operand)
+    (k : Nat → List Operand → B Unit) (hk : ∀ j p, Resp (k j p)) :
+    Resp (Scc.Lower.Sum.dispatch ⟨arms, .wide tr sc⟩ ws k) := by
+  rcases ws with _ | ⟨t, rest⟩ <;> simp only [Scc.Lower.Sum.dispatch] <;> resp_disp
+
+theorem resp_sum_dispatch_niche (arms : List Scc.Lower.Sum.Arm) (off : Nat) (ws : List Operand)
+    (k : Nat → List Operand → B Unit) (hk : ∀ j p, Resp (k j p)) :
+    Resp (Scc.Lower.Sum.dispatch ⟨arms, .niche off⟩ ws k) := by
+  rcases ws with _ | ⟨w, rest⟩
+  · simp only [Scc.Lower.Sum.dispatch]; exact Resp.throw _
+  unfold Scc.Lower.Sum.dispatch
+  dsimp only
+  generalize List.filter (fun x : Scc.Lower.Sum.Arm × Nat => x.fst.k == .ptr || x.fst.k == .opt) arms.zipIdx = P
+  generalize List.filter (fun x : Scc.Lower.Sum.Arm × Nat => x.fst.k == .nil || x.fst.k == .opt) arms.zipIdx = S
+  resp_disp
+
+theorem resp_sum_dispatch (tb : Scc.Lower.Sum.Table) (ws : List Operand)
+    (k : Nat → List Operand → B Unit) (hk : ∀ j p, Resp (k j p)) : Resp (Scc.Lower.Sum.dispatch tb ws k) := by
+  rcases tb with ⟨arms, _ | off | ⟨tr, sc⟩⟩
+  · exact resp_sum_dispatch_enum arms ws k hk
+  · exact resp_sum_dispatch_niche arms off ws k hk
+  · exact resp_sum_dispatch_wide arms tr sc ws k hk
+
+theorem resp_sum_tableB (t : Ty) : Resp (Scc.Lower.Sum.tableB t) := by
+  unfold Scc.Lower.Sum.tableB; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_tableB)
+
+theorem resp_sum_armAt (tb : Scc.Lower.Sum.Table) (j : Nat) : Resp (Scc.Lower.Sum.armAt tb j) := by
+  unfold Scc.Lower.Sum.armAt; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_armAt)
+
+theorem resp_sum_addSlot (p : Operand) (g : Nat) : Resp (Scc.Lower.Sum.addSlot p g) := by
+  unfold Scc.Lower.Sum.addSlot; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_addSlot)
+
+theorem resp_sum_optWord (p : Operand) (j g : Nat) : Resp (Scc.Lower.Sum.optWord p j g) := by
+  unfold Scc.Lower.Sum.optWord; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_optWord)
+
+theorem resp_sum_encode (tb : Scc.Lower.Sum.Table) (j : Nat) (p : List Operand) :
+    Resp (Scc.Lower.Sum.encode tb j p) := by
+  unfold Scc.Lower.Sum.encode; resp
+  all_goals (dsimp only; resp)
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_encode)
+
+theorem resp_sum_ofArm (t : Ty) (j : Nat) (p : List Operand) : Resp (Scc.Lower.Sum.ofArm t j p) := by
+  unfold Scc.Lower.Sum.ofArm; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_ofArm)
+
+theorem resp_sum_joinRegs (t : Ty) : Resp (Scc.Lower.Sum.joinRegs t) := by
+  unfold Scc.Lower.Sum.joinRegs; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_joinRegs)
+
+theorem resp_sum_intoJoin (js : List Reg) (q : List Operand) (l : Label) :
+    Resp (Scc.Lower.Sum.intoJoin js q l) := by
+  unfold Scc.Lower.Sum.intoJoin; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_intoJoin)
+
+theorem resp_sum_traceRegs (t : Ty) (q : List Operand) : Resp (Scc.Lower.Sum.traceRegs t q) := by
+  unfold Scc.Lower.Sum.traceRegs; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_traceRegs)
+
+theorem resp_sum_inject (t : Ty) (ws : List Operand) (S : Ty) (off : Nat) :
+    Resp (Scc.Lower.Sum.inject t ws S off) := by
+  unfold Scc.Lower.Sum.inject
+  resp
+  all_goals (apply resp_sum_dispatch; intro _ _; resp)
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_inject)
+
+theorem resp_sum_caseOf (u w : Ty) (ws : List Operand) : Resp (Scc.Lower.Sum.caseOf u w ws) := by
+  unfold Scc.Lower.Sum.caseOf
+  resp
+  all_goals (apply resp_sum_dispatch; intro _ _; resp)
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_sum_caseOf)
+
+theorem resp_caseStep (env : Env) (a : At) : Resp (caseStep env a) := by
+  unfold caseStep; resp
+
 /-- Which part of `resp_lowerOp`, `kc_lowerOp` and `hm_lowerOp` an operation's arm is proved in: 0 for the arms
 proved on their own (`tcall`, the cell accesses, `devNew`, `xchg`, `ext`); 1, 2 and 3 for the
-others, in declaration order. Each part is a separate declaration with its own heartbeat budget. -/
+others, in declaration order, except the buffer arms (4: `newBuf`, `idx`; 5: `bufInit`). Each part
+is a separate declaration with its own heartbeat budget. -/
 def opPart : Op → Nat
   | .tcall .. | .fld .. | .load .. | .store .. | .devNew .. | .xchg .. | .ext .. => 0
   | .atom .. | .pair .. | .inl .. | .inr .. | .add .. | .sub .. | .new .. | .null .. | .fold ..
-  | .publish .. | .intoRgn .. | .newBuf .. | .idx .. | .bufInit .. => 1
+  | .publish .. | .intoRgn .. => 1
+  | .newBuf .. | .idx .. => 4
+  | .bufInit .. => 5
   | .fence .. | .mkWord .. | .pack .. | .packT .. | .validate .. | .call .. | .borrow ..
   | .endBorrow .. | .fnptr .. | .callc .. | .rem .. | .nameI .. | .xchgAt .. | .loadAt .. => 2
   | _ => 3
@@ -673,9 +882,196 @@ theorem resp_lowerOp_devNew (cx : Scc.Lower.Ctx) (env : Env) (x : String) (hd : 
     (τ : Ty) : Resp (lowerOp cx env x (.devNew hd n τ)) := by
   cases n <;> simp only [lowerOp] <;> resp
 
+/-! One lemma per `ExtName` constructor: each `simp only [lowerOp]` gets its own heartbeat budget. -/
+
+theorem resp_lowerOp_ext_emit (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    Resp (lowerOp cx env x (.ext (.emit) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_current (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    Resp (lowerOp cx env x (.ext (.current) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_exitEv (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    Resp (lowerOp cx env x (.ext (.exitEv) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_park (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    Resp (lowerOp cx env x (.ext (.park) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_unpark (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    Resp (lowerOp cx env x (.ext (.unpark) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_mmioR (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) (acc) (mo) :
+    Resp (lowerOp cx env x (.ext (.mmioR w acc mo) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_mmioW (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) (acc) (mo) :
+    Resp (lowerOp cx env x (.ext (.mmioW w acc mo) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_regAt (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (n) (w) (acc) (stride) (taken) (k) :
+    Resp (lowerOp cx env x (.ext (.regAt n w acc stride taken k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devRecv (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    Resp (lowerOp cx env x (.ext (.devRecv w) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devWrite (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    Resp (lowerOp cx env x (.ext (.devWrite w) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devChoice (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    Resp (lowerOp cx env x (.ext (.devChoice w) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devIrq (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    Resp (lowerOp cx env x (.ext (.devIrq) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devOut (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    Resp (lowerOp cx env x (.ext (.devOut w) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devWriteE (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    Resp (lowerOp cx env x (.ext (.devWriteE w) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_busWord (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    Resp (lowerOp cx env x (.ext (.busWord) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_mmioRD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) (mo) :
+    Resp (lowerOp cx env x (.ext (.mmioRD d w acc mo) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_mmioWD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) (mo) :
+    Resp (lowerOp cx env x (.ext (.mmioWD d w acc mo) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_regAtD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (n) (w) (acc) (stride) (taken) (k) :
+    Resp (lowerOp cx env x (.ext (.regAtD d n w acc stride taken k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devMap (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    Resp (lowerOp cx env x (.ext (.devMap d τ k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devUnmap (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) :
+    Resp (lowerOp cx env x (.ext (.devUnmap d) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_winSplit (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (o) (r) (al) (wr) (mw) :
+    Resp (lowerOp cx env x (.ext (.winSplit d o r al wr mw) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_winReg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (n) (al) (wr) (mw) (w) (acc) :
+    Resp (lowerOp cx env x (.ext (.winReg d n al wr mw w acc) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_winSplitD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (k) :
+    Resp (lowerOp cx env x (.ext (.winSplitD d a al wr mw k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_winReadAtD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (w) (racc) (mo) :
+    Resp (lowerOp cx env x (.ext (.winReadAtD d a al wr mw w racc mo) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_winShare (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) :
+    Resp (lowerOp cx env x (.ext (.winShare d a al wr mw) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_winReadS (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (w) (racc) (mo) :
+    Resp (lowerOp cx env x (.ext (.winReadS d a al wr mw w racc mo) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_regShare (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) :
+    Resp (lowerOp cx env x (.ext (.regShare d w acc) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_mmioRS (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) (mo) :
+    Resp (lowerOp cx env x (.ext (.mmioRS d w acc mo) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_mmioWS (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) (mo) :
+    Resp (lowerOp cx env x (.ext (.mmioWS d w acc mo) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_counter (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    Resp (lowerOp cx env x (.ext (.counter) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devMapR (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    Resp (lowerOp cx env x (.ext (.devMapR d τ k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_lnNew (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    Resp (lowerOp cx env x (.ext (.lnNew d τ k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_lend (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    Resp (lowerOp cx env x (.ext (.lend d τ k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_takeBack (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    Resp (lowerOp cx env x (.ext (.takeBack d τ k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_lnTry (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    Resp (lowerOp cx env x (.ext (.lnTry d τ k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_lendTry (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    Resp (lowerOp cx env x (.ext (.lendTry d τ k) at0)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_ext_devMapO (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    Resp (lowerOp cx env x (.ext (.devMapO d τ k) at0)) := by
+  simp only [lowerOp]; resp
+
 theorem resp_lowerOp_ext (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : ExtName) (a : At) :
     Resp (lowerOp cx env x (.ext n a)) := by
-  cases n <;> simp only [lowerOp] <;> resp
+  match n with
+  | .emit => exact resp_lowerOp_ext_emit cx env x a
+  | .current => exact resp_lowerOp_ext_current cx env x a
+  | .exitEv => exact resp_lowerOp_ext_exitEv cx env x a
+  | .park => exact resp_lowerOp_ext_park cx env x a
+  | .unpark => exact resp_lowerOp_ext_unpark cx env x a
+  | .mmioR y_w y_acc y_mo => exact resp_lowerOp_ext_mmioR cx env x a y_w y_acc y_mo
+  | .mmioW y_w y_acc y_mo => exact resp_lowerOp_ext_mmioW cx env x a y_w y_acc y_mo
+  | .regAt y_n y_w y_acc y_stride y_taken y_k => exact resp_lowerOp_ext_regAt cx env x a y_n y_w y_acc y_stride y_taken y_k
+  | .devRecv y_w => exact resp_lowerOp_ext_devRecv cx env x a y_w
+  | .devWrite y_w => exact resp_lowerOp_ext_devWrite cx env x a y_w
+  | .devChoice y_w => exact resp_lowerOp_ext_devChoice cx env x a y_w
+  | .devIrq => exact resp_lowerOp_ext_devIrq cx env x a
+  | .devOut y_w => exact resp_lowerOp_ext_devOut cx env x a y_w
+  | .devWriteE y_w => exact resp_lowerOp_ext_devWriteE cx env x a y_w
+  | .busWord => exact resp_lowerOp_ext_busWord cx env x a
+  | .mmioRD y_d y_w y_acc y_mo => exact resp_lowerOp_ext_mmioRD cx env x a y_d y_w y_acc y_mo
+  | .mmioWD y_d y_w y_acc y_mo => exact resp_lowerOp_ext_mmioWD cx env x a y_d y_w y_acc y_mo
+  | .regAtD y_d y_n y_w y_acc y_stride y_taken y_k => exact resp_lowerOp_ext_regAtD cx env x a y_d y_n y_w y_acc y_stride y_taken y_k
+  | .devMap y_d y_τ y_k => exact resp_lowerOp_ext_devMap cx env x a y_d y_τ y_k
+  | .devUnmap y_d => exact resp_lowerOp_ext_devUnmap cx env x a y_d
+  | .winSplit y_d y_o y_r y_al y_wr y_mw => exact resp_lowerOp_ext_winSplit cx env x a y_d y_o y_r y_al y_wr y_mw
+  | .winReg y_d y_n y_al y_wr y_mw y_w y_acc => exact resp_lowerOp_ext_winReg cx env x a y_d y_n y_al y_wr y_mw y_w y_acc
+  | .winSplitD y_d y_a y_al y_wr y_mw y_k => exact resp_lowerOp_ext_winSplitD cx env x a y_d y_a y_al y_wr y_mw y_k
+  | .winReadAtD y_d y_a y_al y_wr y_mw y_w y_racc y_mo => exact resp_lowerOp_ext_winReadAtD cx env x a y_d y_a y_al y_wr y_mw y_w y_racc y_mo
+  | .winShare y_d y_a y_al y_wr y_mw => exact resp_lowerOp_ext_winShare cx env x a y_d y_a y_al y_wr y_mw
+  | .winReadS y_d y_a y_al y_wr y_mw y_w y_racc y_mo => exact resp_lowerOp_ext_winReadS cx env x a y_d y_a y_al y_wr y_mw y_w y_racc y_mo
+  | .regShare y_d y_w y_acc => exact resp_lowerOp_ext_regShare cx env x a y_d y_w y_acc
+  | .mmioRS y_d y_w y_acc y_mo => exact resp_lowerOp_ext_mmioRS cx env x a y_d y_w y_acc y_mo
+  | .mmioWS y_d y_w y_acc y_mo => exact resp_lowerOp_ext_mmioWS cx env x a y_d y_w y_acc y_mo
+  | .counter => exact resp_lowerOp_ext_counter cx env x a
+  | .devMapR y_d y_τ y_k => exact resp_lowerOp_ext_devMapR cx env x a y_d y_τ y_k
+  | .lnNew y_d y_τ y_k => exact resp_lowerOp_ext_lnNew cx env x a y_d y_τ y_k
+  | .lend y_d y_τ y_k => exact resp_lowerOp_ext_lend cx env x a y_d y_τ y_k
+  | .takeBack y_d y_τ y_k => exact resp_lowerOp_ext_takeBack cx env x a y_d y_τ y_k
+  | .lnTry y_d y_τ y_k => exact resp_lowerOp_ext_lnTry cx env x a y_d y_τ y_k
+  | .lendTry y_d y_τ y_k => exact resp_lowerOp_ext_lendTry cx env x a y_d y_τ y_k
+  | .devMapO y_d y_τ y_k => exact resp_lowerOp_ext_devMapO cx env x a y_d y_τ y_k
 
 theorem resp_lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a v : At) :
     Resp (lowerOp cx env x (.xchg a v)) := by
@@ -693,6 +1089,14 @@ theorem resp_lowerOp_3 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (
     Resp (lowerOp cx env x op) := by
   cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> resp
 
+theorem resp_lowerOp_4 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 4) :
+    Resp (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> resp
+
+theorem resp_lowerOp_5 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 5) :
+    Resp (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> resp
+
 theorem resp_lowerOp (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) : Resp (lowerOp cx env x op) := by
   cases op with
   | tcall t f is a T ts => cases t <;> simp only [lowerOp] <;> resp
@@ -707,6 +1111,8 @@ theorem resp_lowerOp (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) : R
       | exact resp_lowerOp_1 cx env x _ rfl
       | exact resp_lowerOp_2 cx env x _ rfl
       | exact resp_lowerOp_3 cx env x _ rfl
+      | exact resp_lowerOp_4 cx env x _ rfl
+      | exact resp_lowerOp_5 cx env x _ rfl
 macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_lowerOp)
 
 /-- The `cas` arm of `resp_lowerExpr`, on its own. -/
@@ -916,11 +1322,34 @@ macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_markWords)
 theorem kc_refOf (ws : List Operand) (what : String) : KC (refOf ws what) := by unfold refOf; kc
 macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_refOf)
 
+theorem kc_lendPair (env : Env) (a : At) (what : String) : KC (lendPair env a what) := by
+  unfold lendPair; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_lendPair)
+
+theorem kc_lendHeader (o : Scc.ObjLayout) (τ : Ty) (b : Reg) (k : Operand) :
+    KC (lendHeader o τ b k) := by
+  unfold lendHeader; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_lendHeader)
+
+theorem kc_lowerRebind (env : Env) (a : At) : KC (lowerRebind env a) := by
+  unfold lowerRebind; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_lowerRebind)
+
 theorem kc_offAdd (a b : Operand) : KC (offAdd a b) := by unfold offAdd; kc
 macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_offAdd)
 
 theorem kc_offMul (i : Operand) (c : Nat) : KC (offMul i c) := by unfold offMul; kc
 macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_offMul)
+
+theorem kc_cellAddrsBig (b : Reg) (sb tb : Nat) (bias : Int) (sl : List (Bool × Nat)) :
+    KC (cellAddrsBig b sb tb bias sl) := by
+  unfold cellAddrsBig; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_cellAddrsBig)
+
+theorem kc_cellAddrsImm (b : Reg) (bias : Int) (w : UInt64) (sl : List (Bool × Nat)) :
+    KC (cellAddrsImm b bias w sl) := by
+  unfold cellAddrsImm; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_cellAddrsImm)
 
 theorem kc_cellAddrs (o : Scc.ObjLayout) (base off : Operand) (u : Ty) : KC (cellAddrs o base off u) := by
   unfold cellAddrs; kc
@@ -1026,11 +1455,92 @@ theorem kc_devFld (i : Nat) (base off : Operand) (c1 c2 : Ty) : KC (devFld i bas
   unfold devFld; kc
 macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_devFld)
 
+theorem kc_regionBase_regionAdd (b : Reg) (sub : Bool) (off : Operand) (used : Bool) :
+    KC (regionBase.regionAdd b sub off used) := by
+  unfold regionBase.regionAdd; (try dsimp only); kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_regionBase_regionAdd)
+
+theorem kc_regionBase (b : Reg) (sub : Bool) (off : Operand) (used : Bool) :
+    KC (regionBase b sub off used) := by
+  unfold regionBase; (try dsimp only); kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_regionBase)
+
+theorem kc_cellAddrs3 (o : Scc.ObjLayout) (base so to : Operand) (u : Ty) :
+    KC (cellAddrs3 o base so to u) := by
+  unfold cellAddrs3; (try dsimp only); kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_cellAddrs3)
+
+theorem kc_slotLoc3 (base so to i : Operand) (u : Ty) :
+    KC (slotLoc3 base so to i u) := by
+  unfold slotLoc3; (try dsimp only); kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_slotLoc3)
+
+theorem kc_offHi (x : Operand) :
+    KC (offHi x) := by
+  unfold offHi; (try dsimp only); kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_offHi)
+
+theorem kc_locWords (μ : Mode) (c : Ty) (b so to : Operand) :
+    KC (locWords μ c b so to) := by
+  unfold locWords; (try dsimp only); kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_locWords)
+
+theorem kc_locOf2 (μ : Mode) (c : Ty) (base off : Operand) :
+    KC (locOf2 μ c base off) := by
+  unfold locOf2; (try dsimp only); kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_locOf2)
+
+theorem kc_fld3 (μ : Mode) (i : Nat) (b so to : Operand) (c1 c2 : Ty) :
+    KC (fld3 μ i b so to c1 c2) := by
+  unfold fld3; (try dsimp only); kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_fld3)
+
 theorem kc_ifnullBind (t : Ty) (p : Operand) : KC (ifnullBind t p) := by
   unfold ifnullBind; kc
 macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_ifnullBind)
 
 -- The arms of `opPart` 0, proved one by one.
+-- The sum steps (`Scc.Lower.Sum`).
+theorem kc_sum_tableB (t : Ty) : KC (Scc.Lower.Sum.tableB t) := by
+  unfold Scc.Lower.Sum.tableB; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_sum_tableB)
+
+theorem kc_sum_armAt (tb : Scc.Lower.Sum.Table) (j : Nat) : KC (Scc.Lower.Sum.armAt tb j) := by
+  unfold Scc.Lower.Sum.armAt; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_sum_armAt)
+
+theorem kc_sum_addSlot (p : Operand) (g : Nat) : KC (Scc.Lower.Sum.addSlot p g) := by
+  unfold Scc.Lower.Sum.addSlot; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_sum_addSlot)
+
+theorem kc_sum_optWord (p : Operand) (j g : Nat) : KC (Scc.Lower.Sum.optWord p j g) := by
+  unfold Scc.Lower.Sum.optWord; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_sum_optWord)
+
+theorem kc_sum_encode (tb : Scc.Lower.Sum.Table) (j : Nat) (p : List Operand) :
+    KC (Scc.Lower.Sum.encode tb j p) := by
+  unfold Scc.Lower.Sum.encode; (try dsimp only); kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_sum_encode)
+
+theorem kc_sum_joinRegs (t : Ty) : KC (Scc.Lower.Sum.joinRegs t) := by
+  unfold Scc.Lower.Sum.joinRegs; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_sum_joinRegs)
+
+theorem kc_sum_traceRegs (t : Ty) (q : List Operand) : KC (Scc.Lower.Sum.traceRegs t q) := by
+  unfold Scc.Lower.Sum.traceRegs; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_sum_traceRegs)
+
+/-- Any step, then a `startBlock`: an open block whatever the step left. -/
+theorem KC.bind_startBlock {α β : Type} (m : B α) (l : Label) {f : Unit → B β} (hf : ∀ a, KC (f a)) :
+    KC (m >>= fun _ => startBlock l >>= f) :=
+  KC.of_akc (AKC.bind fun _ => AKC.startBlock_bind l hf)
+
+theorem kc_sum_inject (t : Ty) (ws : List Operand) (S : Ty) (off : Nat) :
+    KC (Scc.Lower.Sum.inject t ws S off) := by
+  unfold Scc.Lower.Sum.inject; (try dsimp only)
+  repeat' (first | with_reducible intro _ | (with_reducible apply KC.bind_startBlock) | kc_core)
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_sum_inject)
+
 theorem kc_lowerOp_fld (cx : Scc.Lower.Ctx) (env : Env) (x : String) (i : Nat) (a : At) :
     KC (lowerOp cx env x (.fld i a)) := by
   simp only [lowerOp]; kc
@@ -1047,9 +1557,196 @@ theorem kc_lowerOp_devNew (cx : Scc.Lower.Ctx) (env : Env) (x : String) (hd : At
     (τ : Ty) : KC (lowerOp cx env x (.devNew hd n τ)) := by
   cases n <;> simp only [lowerOp] <;> kc
 
+/-! One lemma per `ExtName` constructor: each `simp only [lowerOp]` gets its own heartbeat budget. -/
+
+theorem kc_lowerOp_ext_emit (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    KC (lowerOp cx env x (.ext (.emit) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_current (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    KC (lowerOp cx env x (.ext (.current) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_exitEv (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    KC (lowerOp cx env x (.ext (.exitEv) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_park (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    KC (lowerOp cx env x (.ext (.park) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_unpark (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    KC (lowerOp cx env x (.ext (.unpark) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_mmioR (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) (acc) (mo) :
+    KC (lowerOp cx env x (.ext (.mmioR w acc mo) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_mmioW (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) (acc) (mo) :
+    KC (lowerOp cx env x (.ext (.mmioW w acc mo) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_regAt (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (n) (w) (acc) (stride) (taken) (k) :
+    KC (lowerOp cx env x (.ext (.regAt n w acc stride taken k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devRecv (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    KC (lowerOp cx env x (.ext (.devRecv w) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devWrite (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    KC (lowerOp cx env x (.ext (.devWrite w) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devChoice (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    KC (lowerOp cx env x (.ext (.devChoice w) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devIrq (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    KC (lowerOp cx env x (.ext (.devIrq) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devOut (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    KC (lowerOp cx env x (.ext (.devOut w) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devWriteE (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (w) :
+    KC (lowerOp cx env x (.ext (.devWriteE w) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_busWord (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    KC (lowerOp cx env x (.ext (.busWord) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_mmioRD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) (mo) :
+    KC (lowerOp cx env x (.ext (.mmioRD d w acc mo) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_mmioWD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) (mo) :
+    KC (lowerOp cx env x (.ext (.mmioWD d w acc mo) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_regAtD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (n) (w) (acc) (stride) (taken) (k) :
+    KC (lowerOp cx env x (.ext (.regAtD d n w acc stride taken k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devMap (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    KC (lowerOp cx env x (.ext (.devMap d τ k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devUnmap (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) :
+    KC (lowerOp cx env x (.ext (.devUnmap d) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_winSplit (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (o) (r) (al) (wr) (mw) :
+    KC (lowerOp cx env x (.ext (.winSplit d o r al wr mw) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_winReg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (n) (al) (wr) (mw) (w) (acc) :
+    KC (lowerOp cx env x (.ext (.winReg d n al wr mw w acc) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_winSplitD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (k) :
+    KC (lowerOp cx env x (.ext (.winSplitD d a al wr mw k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_winReadAtD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (w) (racc) (mo) :
+    KC (lowerOp cx env x (.ext (.winReadAtD d a al wr mw w racc mo) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_winShare (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) :
+    KC (lowerOp cx env x (.ext (.winShare d a al wr mw) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_winReadS (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (w) (racc) (mo) :
+    KC (lowerOp cx env x (.ext (.winReadS d a al wr mw w racc mo) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_regShare (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) :
+    KC (lowerOp cx env x (.ext (.regShare d w acc) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_mmioRS (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) (mo) :
+    KC (lowerOp cx env x (.ext (.mmioRS d w acc mo) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_mmioWS (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (w) (acc) (mo) :
+    KC (lowerOp cx env x (.ext (.mmioWS d w acc mo) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_counter (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
+    KC (lowerOp cx env x (.ext (.counter) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devMapR (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    KC (lowerOp cx env x (.ext (.devMapR d τ k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_lnNew (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    KC (lowerOp cx env x (.ext (.lnNew d τ k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_lend (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    KC (lowerOp cx env x (.ext (.lend d τ k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_takeBack (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    KC (lowerOp cx env x (.ext (.takeBack d τ k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_lnTry (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    KC (lowerOp cx env x (.ext (.lnTry d τ k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_lendTry (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    KC (lowerOp cx env x (.ext (.lendTry d τ k) at0)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_ext_devMapO (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (τ) (k) :
+    KC (lowerOp cx env x (.ext (.devMapO d τ k) at0)) := by
+  simp only [lowerOp]; kc
+
 theorem kc_lowerOp_ext (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : ExtName) (a : At) :
     KC (lowerOp cx env x (.ext n a)) := by
-  cases n <;> simp only [lowerOp] <;> kc
+  match n with
+  | .emit => exact kc_lowerOp_ext_emit cx env x a
+  | .current => exact kc_lowerOp_ext_current cx env x a
+  | .exitEv => exact kc_lowerOp_ext_exitEv cx env x a
+  | .park => exact kc_lowerOp_ext_park cx env x a
+  | .unpark => exact kc_lowerOp_ext_unpark cx env x a
+  | .mmioR y_w y_acc y_mo => exact kc_lowerOp_ext_mmioR cx env x a y_w y_acc y_mo
+  | .mmioW y_w y_acc y_mo => exact kc_lowerOp_ext_mmioW cx env x a y_w y_acc y_mo
+  | .regAt y_n y_w y_acc y_stride y_taken y_k => exact kc_lowerOp_ext_regAt cx env x a y_n y_w y_acc y_stride y_taken y_k
+  | .devRecv y_w => exact kc_lowerOp_ext_devRecv cx env x a y_w
+  | .devWrite y_w => exact kc_lowerOp_ext_devWrite cx env x a y_w
+  | .devChoice y_w => exact kc_lowerOp_ext_devChoice cx env x a y_w
+  | .devIrq => exact kc_lowerOp_ext_devIrq cx env x a
+  | .devOut y_w => exact kc_lowerOp_ext_devOut cx env x a y_w
+  | .devWriteE y_w => exact kc_lowerOp_ext_devWriteE cx env x a y_w
+  | .busWord => exact kc_lowerOp_ext_busWord cx env x a
+  | .mmioRD y_d y_w y_acc y_mo => exact kc_lowerOp_ext_mmioRD cx env x a y_d y_w y_acc y_mo
+  | .mmioWD y_d y_w y_acc y_mo => exact kc_lowerOp_ext_mmioWD cx env x a y_d y_w y_acc y_mo
+  | .regAtD y_d y_n y_w y_acc y_stride y_taken y_k => exact kc_lowerOp_ext_regAtD cx env x a y_d y_n y_w y_acc y_stride y_taken y_k
+  | .devMap y_d y_τ y_k => exact kc_lowerOp_ext_devMap cx env x a y_d y_τ y_k
+  | .devUnmap y_d => exact kc_lowerOp_ext_devUnmap cx env x a y_d
+  | .winSplit y_d y_o y_r y_al y_wr y_mw => exact kc_lowerOp_ext_winSplit cx env x a y_d y_o y_r y_al y_wr y_mw
+  | .winReg y_d y_n y_al y_wr y_mw y_w y_acc => exact kc_lowerOp_ext_winReg cx env x a y_d y_n y_al y_wr y_mw y_w y_acc
+  | .winSplitD y_d y_a y_al y_wr y_mw y_k => exact kc_lowerOp_ext_winSplitD cx env x a y_d y_a y_al y_wr y_mw y_k
+  | .winReadAtD y_d y_a y_al y_wr y_mw y_w y_racc y_mo => exact kc_lowerOp_ext_winReadAtD cx env x a y_d y_a y_al y_wr y_mw y_w y_racc y_mo
+  | .winShare y_d y_a y_al y_wr y_mw => exact kc_lowerOp_ext_winShare cx env x a y_d y_a y_al y_wr y_mw
+  | .winReadS y_d y_a y_al y_wr y_mw y_w y_racc y_mo => exact kc_lowerOp_ext_winReadS cx env x a y_d y_a y_al y_wr y_mw y_w y_racc y_mo
+  | .regShare y_d y_w y_acc => exact kc_lowerOp_ext_regShare cx env x a y_d y_w y_acc
+  | .mmioRS y_d y_w y_acc y_mo => exact kc_lowerOp_ext_mmioRS cx env x a y_d y_w y_acc y_mo
+  | .mmioWS y_d y_w y_acc y_mo => exact kc_lowerOp_ext_mmioWS cx env x a y_d y_w y_acc y_mo
+  | .counter => exact kc_lowerOp_ext_counter cx env x a
+  | .devMapR y_d y_τ y_k => exact kc_lowerOp_ext_devMapR cx env x a y_d y_τ y_k
+  | .lnNew y_d y_τ y_k => exact kc_lowerOp_ext_lnNew cx env x a y_d y_τ y_k
+  | .lend y_d y_τ y_k => exact kc_lowerOp_ext_lend cx env x a y_d y_τ y_k
+  | .takeBack y_d y_τ y_k => exact kc_lowerOp_ext_takeBack cx env x a y_d y_τ y_k
+  | .lnTry y_d y_τ y_k => exact kc_lowerOp_ext_lnTry cx env x a y_d y_τ y_k
+  | .lendTry y_d y_τ y_k => exact kc_lowerOp_ext_lendTry cx env x a y_d y_τ y_k
+  | .devMapO y_d y_τ y_k => exact kc_lowerOp_ext_devMapO cx env x a y_d y_τ y_k
 
 theorem kc_lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a v : At) :
     KC (lowerOp cx env x (.xchg a v)) := by
@@ -1067,6 +1764,14 @@ theorem kc_lowerOp_3 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h 
     KC (lowerOp cx env x op) := by
   cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> kc
 
+theorem kc_lowerOp_4 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 4) :
+    KC (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> kc
+
+theorem kc_lowerOp_5 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 5) :
+    KC (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> kc
+
 theorem kc_lowerOp (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) : KC (lowerOp cx env x op) := by
   cases op with
   | tcall t f is a T ts => cases t <;> simp only [lowerOp] <;> kc
@@ -1081,6 +1786,8 @@ theorem kc_lowerOp (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) : KC 
       | exact kc_lowerOp_1 cx env x _ rfl
       | exact kc_lowerOp_2 cx env x _ rfl
       | exact kc_lowerOp_3 cx env x _ rfl
+      | exact kc_lowerOp_4 cx env x _ rfl
+      | exact kc_lowerOp_5 cx env x _ rfl
 macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_lowerOp)
 
 

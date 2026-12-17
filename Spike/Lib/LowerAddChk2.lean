@@ -118,6 +118,9 @@ theorem lowerC2_addIn :
   | cas =>
     intro cx env n l k r hr
     simp [lowerC2] at hr
+  | case =>
+    intro cx env n l k r hr
+    simp [lowerC2] at hr
   | _ =>
     intro cx env n l k r hr x a b e' ht
     cases ht

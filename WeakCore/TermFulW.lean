@@ -208,17 +208,23 @@ theorem tctx_lostNA {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {
     (hna : TermPiece.opAtomP th.term = none) :
     ∀ (t : Nat) (m : Msg), t ∈ th.promises → t ∉ r.2.2.promises → c.mem[t]? = some m →
       WordUnit (CE η) m.loc ∨ RmwAtom (CE η) m.loc := by
-  have hs0 := hsc X Y
-  obtain ⟨-, -, hE, hT, htv, hF, -⟩ := Y
-  have hFi : FInv ρ η th.σs (Resume p th.stack) cx th.env :=
-    FInvR_FInv (htv.2.2.2.2.2.2.2)
-      (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) hF
-  rcases hs0 with hs | hR
-  · exact fun t m ht hn hm1 => tstep_lostNA hE hT.1 htv hFi hm hs X.hr hna t m ht hn hm1
-  · have hk := frame_keep hR hT.1 hT.2 hF hE htv hm r X.hr
-    intro t m ht hn _
-    have hk2 : r.2.2.promises = th.promises := hk.2.1
-    exact absurd (hk2 ▸ ht) hn
+  rcases X.hr with hr0 | hA
+  · have hs0 := hsc X (TermMain.hna_of_tstep hr0) Y
+    obtain ⟨-, -, hE, hT, htv, hF, -⟩ := Y
+    have hFi : FInv ρ η th.σs (Resume p th.stack) cx th.env :=
+      FInvR_FInv (htv.2.2.2.2.2.2.2)
+        (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) hF
+    rcases hs0 with hs | hR
+    · exact fun t m ht hn hm1 => tstep_lostNA hE hT.1 htv hFi hm hs hr0 hna t m ht hn hm1
+    · have hk := frame_keep hR hT.1 hT.2 hF hE htv hm r hr0
+      intro t m ht hn _
+      have hk2 : r.2.2.promises = th.promises := hk.2.1
+      exact absurd (hk2 ▸ ht) hn
+  · obtain ⟨-, -, -, hp, -, -⟩ := TermMain.allocRes_shape hA
+    intro t m ht
+    rw [hp] at ht
+    cases ht
+
 
 #print axioms tctx_lostNA
 
@@ -345,17 +351,23 @@ theorem tctx_wpd {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr 
       ∀ q S usS, TermPiece.Piece cl.ty q S → accs S = some usS → q ≤ m.loc.offset →
         m.loc.offset < q + nWords usS → ∀ o th0, q ≤ o → o < q + nWords usS →
           TermPlant.LowOwn (stOf c.mem c.pairs th) ⟨m.loc.label, o⟩ th0 → th0 ∉ r.2.2.promises := by
-  have hs0 := hsc X Y
-  obtain ⟨-, -, hE, hT, htv, hF, -⟩ := Y
-  have hFi : FInv ρ η th.σs (Resume p th.stack) cx th.env :=
-    FInvR_FInv (htv.2.2.2.2.2.2.2)
-      (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) hF
-  intro t m cl ht hn hmt hcl _ _ hnw
-  rcases hs0 with hs | hR
-  · exact tstep_wpd hE hT.1 htv hFi hm hs X.hr hpa t m cl ht hn hmt hcl hnw
-  · have hk := frame_keep hR hT.1 hT.2 hF hE htv hm r X.hr
-    have hk2 : r.2.2.promises = th.promises := hk.2.1
-    exact absurd (hk2 ▸ ht) hn
+  rcases X.hr with hr0 | hA
+  · have hs0 := hsc X (TermMain.hna_of_tstep hr0) Y
+    obtain ⟨-, -, hE, hT, htv, hF, -⟩ := Y
+    have hFi : FInv ρ η th.σs (Resume p th.stack) cx th.env :=
+      FInvR_FInv (htv.2.2.2.2.2.2.2)
+        (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) hF
+    intro t m cl ht hn hmt hcl _ _ hnw
+    rcases hs0 with hs | hR
+    · exact tstep_wpd hE hT.1 htv hFi hm hs hr0 hpa t m cl ht hn hmt hcl hnw
+    · have hk := frame_keep hR hT.1 hT.2 hF hE htv hm r hr0
+      have hk2 : r.2.2.promises = th.promises := hk.2.1
+      exact absurd (hk2 ▸ ht) hn
+  · obtain ⟨-, -, -, hp, -, -⟩ := TermMain.allocRes_shape hA
+    intro t m cl ht
+    rw [hp] at ht
+    cases ht
+
 
 #print axioms tctx_wpd
 

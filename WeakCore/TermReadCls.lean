@@ -421,21 +421,31 @@ def ReadClsFE (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg �
 /-- **`ReadClsFE` holds** (from the scope obligation). -/
 theorem tctx_readCls (hsc : StepScopeF p k arch Sp Init MintOK c0) : ReadClsFE p k arch Sp Init MintOK c0 := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs X Y _ b cl hsto ho _ hnw hne h1 h2 h3
-  obtain ⟨S0, hRE0, -, hm0, -⟩ := X.inv.thr i th X.hth
-  obtain ⟨ρ2, η2, cx2, Rf2, Rs2, hce2, hE2, hT2, htv2, hi2, hsum2⟩ := hRE0
-  have Y2 : EnvAt p Eg i th (Tot i) S0 ρ2 η2 cx2 Rf2 Rs2 :=
-    ⟨hce2, congrArg (fun E => E.tid) hce2, hE2, hT2, htv2, hi2, hsum2.1⟩
-  have hs0 := hsc X Y2
-  have hm : MemInv (gOf p k arch c i) (CE η2) (stOf c.mem c.pairs th) := by rw [hce2]; exact hm0
-  have hFi : FInv ρ2 η2 th.σs (Resume p th.stack) cx2 th.env :=
-    FInvR_FInv (htv2.2.2.2.2.2.2.2)
-      (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs2 E rd ws R h) hi2
-  have hst : ∀ l, (CE η2).sto l = (CE η).sto l := fun l => by rw [Y.1, hce2]; rfl
-  have hsG : Eg.sto b.label = some cl := cutSto_sub (by rw [Y.1] at hsto; exact hsto)
-  have ho2 : cl.owner = some η2.tid := by rw [Y2.2.1]; exact ho
-  exact tstep_readCls hE2 hT2.1 hT2.2 htv2 hFi hm hs0 X.hr (by rw [hst]; exact hsto) ho2 (X.inv.clo _ _ hsG)
-    (X.inv.cmg _ _ hsG) (fun hw => hnw ((WordUnit_congr (hst _)).1 hw))
-    (fun hp => hne ((EPairUnit_congr (hst _)).1 hp)) h1 h2 h3
+  rcases X.hr with hr0 | hA
+  · obtain ⟨S0, hRE0, -, hm0, -⟩ := X.inv.thr i th X.hth
+    obtain ⟨ρ2, η2, cx2, Rf2, Rs2, hce2, hE2, hT2, htv2, hi2, hsum2⟩ := hRE0
+    have Y2 : EnvAt p Eg i th (Tot i) S0 ρ2 η2 cx2 Rf2 Rs2 :=
+      ⟨hce2, congrArg (fun E => E.tid) hce2, hE2, hT2, htv2, hi2, hsum2.1⟩
+    have hs0 := hsc X (TermMain.hna_of_tstep hr0) Y2
+    have hm : MemInv (gOf p k arch c i) (CE η2) (stOf c.mem c.pairs th) := by rw [hce2]; exact hm0
+    have hFi : FInv ρ2 η2 th.σs (Resume p th.stack) cx2 th.env :=
+      FInvR_FInv (htv2.2.2.2.2.2.2.2)
+        (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs2 E rd ws R h) hi2
+    have hst : ∀ l, (CE η2).sto l = (CE η).sto l := fun l => by rw [Y.1, hce2]; rfl
+    have hsG : Eg.sto b.label = some cl := cutSto_sub (by rw [Y.1] at hsto; exact hsto)
+    have ho2 : cl.owner = some η2.tid := by rw [Y2.2.1]; exact ho
+    exact tstep_readCls hE2 hT2.1 hT2.2 htv2 hFi hm hs0 hr0 (by rw [hst]; exact hsto) ho2 (X.inv.clo _ _ hsG)
+      (X.inv.cmg _ _ hsG) (fun hw => hnw ((WordUnit_congr (hst _)).1 hw))
+      (fun hp => hne ((EPairUnit_congr (hst _)).1 hp)) h1 h2 h3
+  · obtain ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩ := hA
+    simp only [withS, allocBufL, stOf] at h1 h2
+    split at h1
+    · rename_i hb; rw [if_pos hb] at h2
+      first
+      | exact absurd h2 (Nat.not_lt.mpr (Nat.le_add_right _ _))
+      | omega
+    · exact absurd h1 (Nat.lt_irrefl _)
+
 
 #print axioms tctx_readCls
 

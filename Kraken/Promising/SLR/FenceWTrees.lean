@@ -99,12 +99,13 @@ theorem exec_f_mov3 (st : State) (h : At fwriterMp st 1) :
 /-- `str w2, [x1]` (position 2): a plain store of `X2`'s low word to the data
 word. -/
 theorem exec_f_str (st : State) (h : At fwriterMp st 2) {d : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none)
+    (hal : EvTree.naturallyAligned 4 d = true) :
     isa.exec st = some (.store .plain false ⟨d, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X2.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout fwriterMp).addrOf 3))) := by
   rw [next_pc h (by decide)]
-  fcell h 2 [hx1, hdd]
+  fcell h 2 [hx1, hdd, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `dmb ish` (position 3): a full fence. -/
 theorem exec_f_dmb (st : State) (h : At fwriterMp st 3) :
@@ -115,12 +116,13 @@ theorem exec_f_dmb (st : State) (h : At fwriterMp st 3) :
 /-- `str w3, [x0]` (position 4): a plain store of `X3`'s low word to the
 flag. -/
 theorem exec_f_strf (st : State) (h : At fwriterMp st 4) {f : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none)
+    (hal : EvTree.naturallyAligned 4 f = true) :
     isa.exec st = some (.store .plain false ⟨f, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X3.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout fwriterMp).addrOf 5))) := by
   rw [next_pc h (by decide)]
-  fcell h 4 [hx0, hdf]
+  fcell h 4 [hx0, hdf, EvTree.accessChecked, atomicOK_eq, hal]
 
 end Cells
 
@@ -135,6 +137,9 @@ structure FrameF (P : Params) (st : State) : Prop where
   x1 : st.st.1.regs.X1.toBitVec = P.d
   df : Mem.loadInt st.st.1.dmem P.f 4 = none
   dd : Mem.loadInt st.st.1.dmem P.d 4 = none
+  /-- The flag and data words are naturally aligned (rule H: each access to
+  them is one single-copy atomic event). -/
+  al : SharedEnv.Layout.Aligned [(P.f, 4), (P.d, 4)]
 
 /-- The writer's phase at each position (`x2`, `x3`: the low words of `X2`,
 `X3`). At the flag store (position 4) the views are fence-released. -/
@@ -182,7 +187,7 @@ omit hw in
 theorem FrameF.goto {P : Params} {st : State} (h : FrameF P st) {m : MachineData} {pc : Int64}
     (h0 : m.regs.X0 = st.st.1.regs.X0) (h1 : m.regs.X1 = st.st.1.regs.X1) (hd : m.dmem = st.st.1.dmem) :
     FrameF P (A64Trees.goto st m pc) :=
-  ⟨h.exe, h.decls, h.endPc, by simp [h0, h.x0], by simp [h1, h.x1], by simp [hd, h.df], by simp [hd, h.dd]⟩
+  ⟨h.exe, h.decls, h.endPc, by simp [h0, h.x0], by simp [h1, h.x1], by simp [hd, h.df], by simp [hd, h.dd], h.al⟩
 
 /-- Distinct positions `≤ 5` have distinct addresses. -/
 theorem addrOf_ne_f {k n : Nat} (hk : k < n) (hn : n ≤ 5) :

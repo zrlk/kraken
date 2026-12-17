@@ -113,10 +113,12 @@ structure LimOk (ms : MemSide isa) (F : MachineData → Prop) (a Z : BitVec 64) 
   mp : ms.mp ⟨a, 8⟩ false
   unmapped : ∀ m, F m → Mem.loadInt m.dmem a 8 = none
   room : ∀ v : Val, ms.G ⟨a, 8⟩ v → (v.setWidth 64).toNat ≤ Z.toNat
+  /-- The word is 8-aligned (rule H: the prologue's load of it is one access). -/
+  al : a.toNat % 8 = 0
 
 theorem LimOk.mono {ms : MemSide isa} {F F' : MachineData → Prop} {a Z : BitVec 64} (h : LimOk ms F a Z)
     (hFF : ∀ m, F' m → F m) : LimOk ms F' a Z :=
-  ⟨h.rt, h.mp, fun m hm => h.unmapped m (hFF m hm), h.room⟩
+  ⟨h.rt, h.mp, fun m hm => h.unmapped m (hFF m hm), h.room, h.al⟩
 
 /-! ## `wc_main` -/
 
@@ -169,7 +171,7 @@ theorem wc_seg (hp : Lays exe SccCode.ret0Cells) (hend : endPc = endOf exe SccCo
       σ.regs.rbp.toBitVec = g.fp ∧ σ.slot 0 = g.ra ∧ σ.regs.rsp.toBitVec = g.sp ∧ σ.regs.fsBase = g.tp⟩)
       (L := LimOk ms F0 (limA g.tp) (g.sp - 8#64 - (16 : Int64).toBitVec)) (fun hlim0 => ?_) |>.mono_pre ?_
   · have hlim := hlim0.mono hFF
-    refine Seg.seq (ret0_wc_prologue_seg hp hend (nb := wcN1 lab g) hF hR hlo (by omega) rfl wcBody_le ?_)
+    refine Seg.seq (ret0_wc_prologue_seg (hfs8 := by rintro σ c ⟨rfl, hfp, hra, hsp, htp⟩; rw [show σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec = limA g.tp by rw [limA, htp]]; exact hlim.al) hp hend (nb := wcN1 lab g) hF hR hlo (by omega) rfl wcBody_le ?_)
       (ret0_wc_body_seg hp hend hF hR hlo hhi (by show SO.le ⟨8, []⟩ ⟨8, []⟩ = true; decide) ?_ ?_)
     · rintro σ c ⟨rfl, hfp, hra, hsp, htp⟩
       have ha : σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec = limA g.tp := by rw [limA, htp]
@@ -268,7 +270,7 @@ theorem main_seg (hp : Lays exe SccCode.ret0Cells) (hend : endPc = endOf exe Scc
   simp only [mainIn, Bool.and_eq_true] at hin
   have ex2 := label_labelGapB hp hin.2
   have hlo40 : R.lo ≤ -40 := by omega
-  refine Seg.seq (ret0_main_prologue_seg hp hend (nb := mainN1 lab g) hF hR hlo40 hhi rfl
+  refine Seg.seq (ret0_main_prologue_seg (hfs8 := by rintro σ c ⟨rfl, hsp, htp⟩; rw [show σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec = limA g.tp by rw [limA, htp]]; exact hlimM.al) hp hend (nb := mainN1 lab g) hF hR hlo40 hhi rfl
     (by show SO.le oM (oF 32) = true; decide) ?_)
     (Seg.seq (Q := At exe endPc R F (mainNC lab g)) ?_
       (Seg.seq (Q := At exe endPc R F (mainNR lab g)) ?_
@@ -354,10 +356,12 @@ structure StOk (ms : MemSide isa) (F : MachineData → Prop) (a v : BitVec 64) :
   mp : ms.mp ⟨a, 8⟩ true
   G : ms.G ⟨a, 8⟩ (v.setWidth 128)
   unmapped : ∀ m, F m → Mem.loadInt m.dmem a 8 = none
+  /-- The word is 8-aligned (rule H: the access is one access). -/
+  al : a.toNat % 8 = 0 := by spike_al
 
 theorem StOk.mono {ms : MemSide isa} {F F' : MachineData → Prop} {a v : BitVec 64} (h : StOk ms F a v)
     (hFF : ∀ m, F' m → F m) : StOk ms F' a v :=
-  ⟨h.rt, h.mp, h.G, fun m hm => h.unmapped m (hFF m hm)⟩
+  ⟨h.rt, h.mp, h.G, fun m hm => h.unmapped m (hFF m hm), h.al⟩
 
 /-- **What a runtime load needs of its word `a`**: it is the runtime's,
 mapped for a read (`MemSide.mp`), not thread-private memory under `F`
@@ -366,10 +370,12 @@ structure LdOk (ms : MemSide isa) (F : MachineData → Prop) (a : BitVec 64) : P
   rt : ms.rt a.toNat
   mp : ms.mp ⟨a, 8⟩ false
   unmapped : ∀ m, F m → Mem.loadInt m.dmem a 8 = none
+  /-- The word is 8-aligned (rule H: the access is one access). -/
+  al : a.toNat % 8 = 0 := by spike_al
 
 theorem LdOk.mono {ms : MemSide isa} {F F' : MachineData → Prop} {a : BitVec 64} (h : LdOk ms F a)
     (hFF : ∀ m, F' m → F m) : LdOk ms F' a :=
-  ⟨h.rt, h.mp, fun m hm => h.unmapped m (hFF m hm)⟩
+  ⟨h.rt, h.mp, fun m hm => h.unmapped m (hFF m hm), h.al⟩
 
 /-- `scc_rt_alloc_tcb`'s internal nodes: one per block or single
 instruction of its feasible path. -/
@@ -653,7 +659,7 @@ theorem alloc_tcb_seg (hp : Lays exe SccCode.ret0Cells) (hend : endPc = endOf ex
     obtain ⟨h1, h2, h3, h4, h5⟩ := AllocTcb.atArg_walk (_root_.Executable.labels exe).label _ hJ ha
     exact .inl ⟨TN.rmw, by rw [h1]; exact ofNat_add' _ 146 12, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case rmw =>
-    refine ownXadd_nd (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ownXadd_nd (hA8 := htcb.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := AllocTcb.lenL) (off := 158) rfl) htcb.own
       fun m σ c _ hD hJ => ?_
     dsimp only [tcbN] at hJ ⊢
@@ -740,7 +746,7 @@ theorem alloc_tcb_seg (hp : Lays exe SccCode.ret0Cells) (hend : endPc = endOf ex
       rw [← hc]; simp [bAddr, Reg64s.get64]
     have hv : σ.regs.get64 .rax = AllocTcb.hdr0 ||| 1#64 <<< 36 := by rw [← ha]; rfl
     rw [hb, hv]
-    exact ⟨hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
+    exact ⟨hhdr.al, hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
       .refl q.c0, .inl ⟨TN.ret, ofNat_add' _ 140 3, rfl, rfl, hJ⟩⟩
   case ret =>
     tnodeA AllocTcb.atRet AllocTcb.atRet_ok AllocTcb.okL 143 11 AllocTcb.retL
@@ -892,7 +898,7 @@ theorem alloc_tcb_segW {W : Frag isa} {K : State → State → Prop} (hp : Lays 
     obtain ⟨h1, h2, h3, h4, h5⟩ := AllocTcb.atArg_walk (_root_.Executable.labels exe).label _ hJ ha
     exact .inl ⟨TN.rmw, by rw [h1]; exact ofNat_add' _ 146 12, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case rmw =>
-    refine ownXadd_ndW (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ownXadd_ndW (hA8 := htcb.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := AllocTcb.lenL) (off := 158) rfl) htcb.own (hW TN.rmw)
       fun m σ c _ hD hJ => ?_
     dsimp only [tcbN] at hJ ⊢
@@ -979,7 +985,7 @@ theorem alloc_tcb_segW {W : Frag isa} {K : State → State → Prop} (hp : Lays 
       rw [← hc]; simp [bAddr, Reg64s.get64]
     have hv : σ.regs.get64 .rax = AllocTcb.hdr0 ||| 1#64 <<< 36 := by rw [← ha]; rfl
     rw [hb, hv]
-    exact ⟨hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
+    exact ⟨hhdr.al, hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
       .refl q.c0, .inl ⟨TN.ret, ofNat_add' _ 140 3, rfl, rfl, hJ⟩⟩
   case ret =>
     tnodeWA AllocTcb.atRet AllocTcb.atRet_ok AllocTcb.okL 143 11 AllocTcb.retL (hW TN.ret)
@@ -1527,7 +1533,7 @@ theorem stack_take_seg (hp : Lays exe SccCode.ret0Cells) (hend : endPc = endOf e
     obtain ⟨h1, h2, h3, h4, h5⟩ := StackTake.stSwp_walk lab _ hJ
     exact .inl ⟨TK.swp, by rw [h1]; rfl, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case swp =>
-    refine ownXchg_nd (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hF
+    refine ownXchg_nd (hA8 := htk.lock1.al) (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := StackTake.spinL) (off := 11) rfl) htk.ownLock
       fun m σ c _ hD hJ => ?_
     dsimp only [takeN] at hJ ⊢
@@ -1553,7 +1559,7 @@ theorem stack_take_seg (hp : Lays exe SccCode.ret0Cells) (hend : endPc = endOf e
     obtain ⟨h1, h2, h3, h4⟩ := StackTake.stLdN_walk lab _ hJ
     exact .inl ⟨TK.ldn, by rw [h1]; rfl, by rw [h2]; rfl, rfl, h3, h4⟩
   case ldn =>
-    refine ownLd_nd (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hF
+    refine ownLd_nd (hA8 := htk.freeN.al) (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := StackTake.lockedL) (off := 4) rfl) htk.ownFreeN
       fun m σ c _ hD hJ => ?_
     dsimp only [takeN] at hJ ⊢
@@ -1591,7 +1597,7 @@ theorem stack_take_seg (hp : Lays exe SccCode.ret0Cells) (hend : endPc = endOf e
       rw [← hc]; simp [bAddr, Reg64s.get64]
     have hv : σ.regs.get64 .rax = 0#64 := by rw [← ha]; rfl
     rw [hb, hv]
-    exact ⟨htk.lock0.rt, htk.lock0.mp, htk.lock0.G, htk.lock0.unmapped m (hFF m hD),
+    exact ⟨htk.lock0.al, htk.lock0.rt, htk.lock0.mp, htk.lock0.G, htk.lock0.unmapped m (hFF m hD),
       q.c0,
       .refl q.c0, .inl ⟨TK.b31, ofNat_add' _ 28 3, rfl, rfl, hJ⟩⟩
   case b31 =>
@@ -1606,7 +1612,7 @@ theorem stack_take_seg (hp : Lays exe SccCode.ret0Cells) (hend : endPc = endOf e
     obtain ⟨h1, h2, h3, h4, h5⟩ := StackTake.stAdd_walk lab _ hJ ha
     exact .inl ⟨TK.nxt, by rw [h1]; exact ofNat_add' _ 38 18, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case nxt =>
-    refine ownXadd_nd (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ownXadd_nd (hA8 := htk.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := StackTake.bumpL) (off := 56) rfl) htk.ownNext
       fun m σ c _ hD hJ => ?_
     dsimp only [takeN] at hJ ⊢
@@ -1891,7 +1897,7 @@ theorem stack_take_segW {W : Frag isa} {rS : Scc.Sem.Range} (hp : Lays exe SccCo
     exact .inl ⟨TK.swp, by rw [h1]; rfl, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case swp =>
     refine seg_fixW b ?_
-    refine ownXchg_ndW (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
+    refine ownXchg_ndW (hA8 := htk.lock1.al) (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
       (code_field hp hend (by simp only [hin']) (l := StackTake.spinL) (off := 11) rfl) htk.ownLock
       (hWb TK.swp) fun m σ c _ hD hJ => ?_
     dsimp only [takeNG] at hJ ⊢
@@ -1920,7 +1926,7 @@ theorem stack_take_segW {W : Frag isa} {rS : Scc.Sem.Range} (hp : Lays exe SccCo
     exact .inl ⟨TK.ldn, by rw [h1]; rfl, by rw [h2]; rfl, rfl, h3, h4⟩
   case ldn =>
     refine seg_fixW b ?_
-    refine ownLd_ndW (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
+    refine ownLd_ndW (hA8 := htk.freeN.al) (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
       (code_field hp hend (by simp only [hin']) (l := StackTake.lockedL) (off := 4) rfl) htk.ownFreeN
       (hWb TK.ldn) fun m σ c _ hD hJ => ?_
     dsimp only [takeNG] at hJ ⊢
@@ -1962,7 +1968,7 @@ theorem stack_take_segW {W : Frag isa} {rS : Scc.Sem.Range} (hp : Lays exe SccCo
       rw [← hc]; simp [bAddr, Reg64s.get64]
     have hv : σ.regs.get64 .rax = 0#64 := by rw [← ha]; rfl
     rw [hb, hv]
-    exact ⟨htk.lock0.rt, htk.lock0.mp, htk.lock0.G, htk.lock0.unmapped m (hFFb m hD),
+    exact ⟨htk.lock0.al, htk.lock0.rt, htk.lock0.mp, htk.lock0.G, htk.lock0.unmapped m (hFFb m hD),
       q.c0,
       .refl q.c0, .inl ⟨TK.b31, ofNat_add' _ 28 3, rfl, rfl, hJ⟩⟩
   case b31 =>
@@ -1980,7 +1986,7 @@ theorem stack_take_segW {W : Frag isa} {rS : Scc.Sem.Range} (hp : Lays exe SccCo
     exact .inl ⟨TK.nxt, by rw [h1]; exact ofNat_add' _ 38 18, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case nxt =>
     refine seg_fixW b ?_
-    refine ownXadd_ndW (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hFb
+    refine ownXadd_ndW (hA8 := htk.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hFb
       (code_field hp hend (by simp only [hin']) (l := StackTake.bumpL) (off := 56) rfl) htk.ownNext
       (hWb TK.nxt) fun m σ c _ hD hJ => ?_
     dsimp only [takeNG] at hJ ⊢
@@ -2157,7 +2163,7 @@ local macro "snode " i:term:max d:term:max k:term:max z:term:max v:term:max j:te
     have hfi := hfld (8 * $i, $v) (by simp [ThreadInit.fields])
     rw [bAddr_rcx hc, show BitVec.ofInt 64 (Int64.toInt $d) = BitVec.ofNat 64 (8 * $i) by decide,
       show σ.regs.get64 .rax = σ.regs.rax.toBitVec from rfl, ha]
-    exact ⟨hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFF m hD), q.c0,
+    exact ⟨hfi.al, hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFF m hD), q.c0,
       .refl q.c0, .inl ⟨$j, ofNat_add' _ $k $z, rfl, rfl, hJ⟩⟩))
 
 /-- **`scc_rt_thread_init` is one segment** in any valid layout of
@@ -2451,7 +2457,7 @@ local macro "snodeW " i:term:max d:term:max k:term:max z:term:max v:term:max j:t
     have hfi := hfld (8 * $i, $v) (by simp [ThreadInit.fields])
     rw [bAddr_rcx hc, show BitVec.ofInt 64 (Int64.toInt $d) = BitVec.ofNat 64 (8 * $i) by decide,
       show σ.regs.get64 .rax = σ.regs.rax.toBitVec from rfl, ha]
-    exact ⟨hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFFb m hD), q.c0,
+    exact ⟨hfi.al, hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFFb m hD), q.c0,
       .refl q.c0, .inl ⟨$j, ofNat_add' _ $k $z, rfl, rfl, rfl, hJ⟩⟩))
 
 /-- **`scc_rt_thread_init` is one segment inside `W`, the take its outside
@@ -2961,8 +2967,8 @@ theorem start_switch_seg (hp : Lays exe SccCode.ret0Cells) (hend : endPc = endOf
         (by show (-8 : Int) - 0 + 8 ≤ 0; decide) (by show ((-8 : Int) - 0) % 8 = 0; decide) (by decide) (by decide)
         (fun R' F' hR' hlo' hhi' hF' hFF _ => main_seg hp hend hK hF' hR' hlo' (by omega)
           ⟨top - 8#64, tpOf tcb, c0⟩
-          ⟨hlimM.rt, hlimM.mp, fun _ h => (hFF _ h).2, hlimM.room⟩
-          ⟨hlimW.rt, hlimW.mp, fun _ h => (hFF _ h).2, hlimW.room⟩ fun s hAt => hexit _ _ s hAt)
+          ⟨hlimM.rt, hlimM.mp, fun _ h => (hFF _ h).2, hlimM.room, hlimM.al⟩
+          ⟨hlimW.rt, hlimW.mp, fun _ h => (hFF _ h).2, hlimW.room, hlimW.al⟩ fun s hAt => hexit _ _ s hAt)
         (fun _ => rfl) (fun σC c hJ => ⟨(), rfl, hJ.1, hJ.2.1, hJ.2.2.1⟩) fun _ x => x.elim))).mono_post
       fun _ _ h => h.elim (fun ⟨e, _⟩ => e.elim) fun ⟨e, _⟩ => e.elim
     · dsimp only [startN7, startN8] at hJ ⊢
@@ -3143,7 +3149,7 @@ theorem wc_segW {W : Frag isa} {K : State → State → Prop} (hp : Lays exe Scc
   refine SegW.of_imp (P := At exe endPc R F ⟨lab "wc_main", ⟨0, []⟩, wcJ0 g⟩)
       (L := LimOk ms F0 (limA g.tp) (g.sp - 8#64 - (16 : Int64).toBitVec)) (fun hlim0 => ?_) |>.mono_pre ?_
   · have hlim := hlim0.mono hFF
-    refine SegW.seq (ret0_wc_prologue_segW hp hend (nb := wcN1 lab g) hF hR hlo (by omega) rfl wcBody_le
+    refine SegW.seq (ret0_wc_prologue_segW (hfs8 := by rintro σ c ⟨rfl, hfp, hra, hsp, htp⟩; rw [show σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec = limA g.tp by rw [limA, htp]]; exact hlim.al) hp hend (nb := wcN1 lab g) hF hR hlo (by omega) rfl wcBody_le
         hW.pro ?_)
       (ret0_wc_body_segW hp hend hF hR hlo hhi (by show SO.le ⟨8, []⟩ ⟨8, []⟩ = true; decide) hW.body ?_ ?_)
     · rintro σ c ⟨rfl, hfp, hra, hsp, htp⟩
@@ -3181,7 +3187,7 @@ theorem main_segW {W : Frag isa} {K : State → State → Prop} (hp : Lays exe S
   simp only [mainIn, Bool.and_eq_true] at hin
   have ex2 := label_labelGapB hp hin.2
   have hlo40 : R.lo ≤ -40 := by omega
-  refine SegW.seq (ret0_main_prologue_segW hp hend (nb := mainN1 lab g) hF hR hlo40 hhi rfl
+  refine SegW.seq (ret0_main_prologue_segW (hfs8 := by rintro σ c ⟨rfl, hsp, htp⟩; rw [show σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec = limA g.tp by rw [limA, htp]]; exact hlimM.al) hp hend (nb := mainN1 lab g) hF hR hlo40 hhi rfl
     (by show SO.le oM (oF 32) = true; decide) hW.pro ?_)
     (SegW.seq (Q := At exe endPc R F (mainNC lab g)) ?_
       (SegW.seq (Q := At exe endPc R F (mainNR lab g)) ?_
@@ -3456,8 +3462,8 @@ theorem start_switch_segW {W : Frag isa} {K : State → State → Prop} {rS : Sc
         (fun R' F' hR' hlo' hhi' hF' _ hFF hR'e hcc _ _ _ => by
           subst hR'e
           exact main_segW hp hend hK hF' hR' hlo' (by omega) ⟨top - 8#64, tpOf tcb, c0⟩
-            ⟨hlimM.rt, hlimM.mp, fun _ h => (hFF _ h).1.2, hlimM.room⟩
-            ⟨hlimW.rt, hlimW.mp, fun _ h => (hFF _ h).1.2, hlimW.room⟩ (fun s hAt => hexit _ _ s hAt)
+            ⟨hlimM.rt, hlimM.mp, fun _ h => (hFF _ h).1.2, hlimM.room, hlimM.al⟩
+            ⟨hlimW.rt, hlimW.mp, fun _ h => (hFF _ h).1.2, hlimW.room, hlimW.al⟩ (fun s hAt => hexit _ _ s hAt)
             ((hW.main v).mono fun m h => ⟨hFF m h, hcc m h⟩))
         (fun _ => rfl) (fun σC c hJ => ⟨(), rfl, hJ.1, hJ.2.1, hJ.2.2.1⟩) fun _ x => x.elim))).mono_post
       fun _ _ h => h.elim (fun ⟨e, _⟩ => e.elim) fun ⟨e, _⟩ => e.elim

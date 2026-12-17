@@ -29,18 +29,25 @@ theorem ext_of_site {p : Prog} {E : TEnv} {th th' : TTh} {Tot : Res} {x : String
     (hl : Lay th.σs n.sig.2 n.sig.2 ws)
     (hR : ThInvRE p E th Tot) (hE' : ThInvE p E th) :
     ThInvRE p E th' Tot ∧ ThInvE p E th' := by
-  have htb : tb 0 n.sig.2 = true := by cases n <;> simp [ExtName.sig, tb]
-  have hmg : mg n.sig.2 = true := by cases n <;> simp [ExtName.sig, mg]
   constructor
   · obtain ⟨ρ, η, cx, Rf, Rs, hCE, hE, hT, htv, hi, hsum, hpw, hDy⟩ := hR
     have hT2 := hT.2
     rw [hterm] at hT2
     obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
     cases hop with
-    | ext hu _ hsub hb =>
+    | extPeek _ _ hok _ hb =>   -- (devMapO) a peek: nothing is released, FInvR is unchanged at Rf
+      have hret : c'.ret = cx.ret := bind_ret hb
+      have htv' := (bind_TvOK hb htv (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
+      have hf := bindRZ hb hi (RLink_of hE.2.1 hE.2.2.1) (hvr ρ η hCE).2 hl
+      refine ⟨ρ, η, c', Rf, Rs, hCE, hE, ⟨by rw [hpt]; exact he, by rw [hpt]; exact hck⟩, htv',
+        by rw [hps, hpk, hpe]; exact hf, hsum, ?_, by rw [hpt, hps]; exact hDy.letW hterm rfl⟩
+      intro fr rest hst ws1
+      rw [hpk] at hst
+      rw [hret, hps]; exact hpw fr rest hst ws1
+    | ext hu hok hsub hb =>
       have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
       have htv1 := use_TvOK hu htv
-      have htv' := (bind_TvOK hb htv1.1 (by cases n <;> simp [ExtName.sig, tb]) hmg).1
+      have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
       obtain ⟨rt, ws0, R, Rr, -, -, -, -, hi1, hle⟩ := useR hu hi hE.2.2.1
       have hf := bindRZ hb (FInvR_mono hi1 (le_of_add_le hle)) (RLink_of hE.2.1 hE.2.2.1) (hvr ρ η hCE).2 hl
       refine ⟨ρ, η, c', Rf, Rs, hCE, hE, ⟨by rw [hpt]; exact he, by rw [hpt]; exact hck⟩, htv',
@@ -52,10 +59,18 @@ theorem ext_of_site {p : Prog} {E : TEnv} {th th' : TTh} {Tot : Res} {x : String
     rw [hterm] at hT
     obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT.2
     cases hop with
-    | ext hu _ hsub hb =>
+    | extPeek _ _ hok _ hb =>   -- (devMapO) a peek: nothing is used, FInv is unchanged
+      have hret : c'.ret = cx.ret := bind_ret hb
+      have htv' := (bind_TvOK hb htv (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
+      refine ⟨ρ, η, c', hCE, hE, ⟨by rw [hpt]; exact he, by rw [hpt]; exact hck⟩, htv',
+        by rw [hps, hpe, hpk]; exact bind_FInv hb hi (hvr ρ η hCE).1 hl, ?_⟩
+      refine ⟨?_, by rw [hpt, hps]; exact hDy.letW hterm rfl⟩
+      show RetPw th'.σs th'.stack c'.ret
+      rw [hret, hps, hpk]; exact hpw
+    | ext hu hok hsub hb =>
       have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
       have htv1 := use_TvOK hu htv
-      have htv' := (bind_TvOK hb htv1.1 (by cases n <;> simp [ExtName.sig, tb]) hmg).1
+      have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
       obtain ⟨hi1, -⟩ := use_FInv hu hi
       refine ⟨ρ, η, c', hCE, hE, ⟨by rw [hpt]; exact he, by rw [hpt]; exact hck⟩, htv',
         by rw [hps, hpe, hpk]; exact bind_FInv hb hi1 (hvr ρ η hCE).1 hl, ?_⟩
@@ -145,7 +160,8 @@ theorem sysInvN_extSet {i : Nat} {th : TTh} {x : String} {n : ExtName} {a : At} 
 theorem noNames_res {n : ExtName} {i : Nat} {ws rs : List Word} {tr : List Event} (hn : n ≠ .current)
     (hrs : rs ∈ n.resultsL i ws tr) : ∀ w ∈ TermPtrRts.pubWords n.sig.2 rs, ∀ a, ¬ TermPtrRts.Names a w := by
   intro w hw a hna
-  rw [TermPtrRts.pubWords_of_sNo (by cases n <;> first | rfl | exact absurd rfl hn)] at hw
+  rw [TermPtrRts.pubWords_of_sNo (by
+    cases n <;> first | rfl | exact absurd rfl hn | (simp [CoreTerm.ExtName.resultsL] at hrs))] at hw   -- lnNew/takeBack: no results
   obtain ⟨m, rfl⟩ := TermRun.resultsL_num hn hrs w hw
   obtain ⟨a', g, hva, -⟩ := hna
   simp [cst, Promises.TVal.mk0] at hva

@@ -54,10 +54,12 @@ def CasWaiting (tid : Nat) (c : Config isa) : Prop := ∃ t, c.threads[tid]? = s
 def CasDone (tid : Nat) (c : Config isa) : Prop := ∃ t, c.threads[tid]? = some t ∧ t.st.st.2 ∉ casPrePcs
 
 /-- **The start configurations of `cas_counter_envG`**: worker threads at
-`CasSmoke.StartState l c` (lock `l`, counter `c`), disjoint 4-byte words, the
-lock initially `0`. Any number of threads. -/
+`CasSmoke.StartState l c` (lock `l`, counter `c`), disjoint and naturally
+aligned 4-byte words, the lock initially `0`. Any number of threads. -/
 structure CasStart (l c : BitVec 64) (states : List isa.State) (initMem : List (Loc × Val)) : Prop where
   hlc : Decls.overlaps l 4 c 4 = false
+  /-- Both words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(l, 4), (c, 4)]
   hst : ∀ s ∈ states, SLR.EnvG.CasSmoke.StartState l c s
   hL0 : (Config.init states initMem).mem.initVal ⟨l, 4⟩ = 0
 

@@ -3,6 +3,7 @@ CoreLang.CodeKind : Type
 CoreLang.ECounter : Type
 CoreLang.Idx : Type
 CoreLang.Kind : Type
+CoreLang.LCell : Type
 CoreLang.Mode : Type
 CoreLang.Pred : Type
 CoreLang.Proto : Type
@@ -13,6 +14,7 @@ CoreLang.instDecidableEqCap : DecidableEq CoreLang.Cap
 CoreLang.instDecidableEqCodeKind : DecidableEq CoreLang.CodeKind
 CoreLang.instDecidableEqECounter : DecidableEq CoreLang.ECounter
 CoreLang.instDecidableEqKind : DecidableEq CoreLang.Kind
+CoreLang.instDecidableEqLCell : DecidableEq CoreLang.LCell
 CoreLang.instDecidableEqPred : DecidableEq CoreLang.Pred
 CoreLang.instDecidableEqProto : DecidableEq CoreLang.Proto
 CoreLang.instDecidableEqProto2 : DecidableEq CoreLang.Proto2
@@ -55,4 +57,6 @@ CoreTerm.tyEq : CoreTerm.Cx → Nat → CoreLang.Ty → CoreLang.Ty → Bool
     | d, t.refine ψ, u.refine χ => (ψ == χ || CoreTerm.iniEq cx d ψ χ) && CoreTerm.tyEq cx d t u
     | d, CoreLang.Ty.opq (CoreLang.Opq.winD i l al wr mw), CoreLang.Ty.opq (CoreLang.Opq.winD i2 l2 al2 wr2 mw2) =>
       CoreTerm.ieqD cx d i i2 && CoreTerm.ieqD cx d l l2 && al == al2 && wr == wr2 && mw == mw2
+    | d, CoreLang.Ty.opq (CoreLang.Opq.lent i c k), CoreLang.Ty.opq (CoreLang.Opq.lent i2 c2 k2) =>
+      CoreTerm.ieqD cx d i i2 && CoreTerm.ieqD cx d k k2 && c == c2
     | x, a, b => a == b

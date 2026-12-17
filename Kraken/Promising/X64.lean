@@ -35,12 +35,58 @@ at the lowest address holds the low 64 bits.
 
 A piece is *mapped-first*, like `MachineData.load`/`store` for a whole access:
 a piece the private memory maps in full is served by it, and only the other
-pieces become events. The SDM guarantees an 8-byte access only within a
-cache line, so a piece that would become an event and crosses a 64-byte line
-is reported unsupported. -/
+pieces become events. A piece that would become an event is an 8-byte plain
+access, checked by the plain row of rule H below (`atomicOK 8 a false`: the
+piece is 8-byte aligned); any other piece is reported unsupported. -/
 
-/-- An 8-byte piece at `a` crosses a 64-byte cache line. -/
-def crossesLine (a : BitVec 64) : Bool := 56 < a.toNat % 64
+/-! ### Single-copy atomicity of scalar and locked accesses (rule H)
+
+A scalar access, or a locked read-modify-write, that becomes an event is one
+single-copy atomic access. The hardware guarantees that only for some
+addresses; any other access is reported unsupported (Kraken does not model a
+torn access). The rows below are the guarantees common to Intel and AMD, for
+Write-Back cacheable memory:
+- a plain access (`mov`, `movnti`, ...) of `n` bytes at `addr`: naturally
+  aligned, or `n < 8` and inside one 8-byte-aligned quadword
+  (Intel SDM Vol. 3A (253668-090US) §11.1.1, "Guaranteed Atomic Operations";
+  AMD APM Vol. 2 (pub. 24593 rev. 3.46) §7.3.2, §7.3.3);
+- a locked access (a `lock`-prefixed instruction, `xchg` with memory): inside
+  one 64-byte cache line, at any alignment. A locked access that crosses a
+  line (a split lock) is atomic on hardware (SDM §11.1.2.2) but Kraken refuses
+  it, which only makes it unsupported.
+Every 8-byte piece of a non-atomic vector access is checked by the plain row.
+Device windows, the private memory, `cmpxchg16b` and the guaranteed-atomic
+16-byte vector access keep their own rules. -/
+
+/-- Rule H for x86-64: is an access of `n` bytes at `addr` (`locked`: a locked
+read-modify-write) one single-copy atomic access? -/
+def atomicOK (n : Nat) (addr : BitVec 64) (locked : Bool) : Bool :=
+  if locked then addr.toNat % 64 + n ≤ 64
+  else EvTree.naturallyAligned n addr || (n < 8 && addr.toNat % 8 + n ≤ 8)
+
+/-- Every naturally aligned access of 1, 2, 4, 8, 16, 32 or 64 bytes satisfies rule H. -/
+theorem atomicOK_of_aligned {n : Nat} {addr : BitVec 64} (locked : Bool) (hn : n ∣ 64)
+    (h : EvTree.naturallyAligned n addr = true) : atomicOK n addr locked = true := by
+  unfold atomicOK
+  cases locked
+  · simp [h]
+  · simpa using EvTree.naturallyAligned_block hn (by decide) h
+
+/-- An access checked against rule H (`atomicOK`). -/
+def accessH {σ : Type} (ds : Decls) (locked : Bool) (addr : BitVec 64) (n : Nat) (k : Loc → EvTree σ) :
+    EvTree σ :=
+  EvTree.accessChecked (atomicOK n addr locked) (if locked then "x86-64 locked" else "x86-64 plain") ds addr n k
+
+theorem accessH_noDev {σ : Type} {ds : Decls} {locked : Bool} {addr : BitVec 64} {n : Nat}
+    {k : Loc → EvTree σ} (h : ∀ l, (k l).NoDev) : (accessH ds locked addr n k).NoDev :=
+  EvTree.NoDev.accessChecked h
+
+/-- `accessH` unfolded, for `simp` (the shape predicates have `accessChecked` lemmas). -/
+@[simp] theorem accessH_eq {σ : Type} (ds : Decls) (locked : Bool) (addr : BitVec 64) (n : Nat)
+    (k : Loc → EvTree σ) :
+    accessH ds locked addr n k =
+      EvTree.accessChecked (atomicOK n addr locked) (if locked then "x86-64 locked" else "x86-64 plain") ds addr n k :=
+  rfl
 
 /-- The value of an 8-byte piece, from its bytes (little-endian). -/
 def pieceVal (bs : List UInt8) : BitVec 64 := BitVec.ofInt 64 (Int.ofBytes bs)
@@ -56,7 +102,7 @@ def loadPieces {σ : Type} (ds : Decls) (dmem : DataMem) (addr : BitVec 64) :
     match dmem.loadBytes addr 8 with
     | some bs => rest bs
     | none =>
-      if crossesLine addr then .fault "vector piece crosses a cache line"
+      if !atomicOK 8 addr false then .fault (EvTree.unalignedSharedMsg "x86-64 plain" 8 addr)
       else .access ds addr 8 fun l => .load .plain false l fun v => rest (Int.toBytes 8 (v.toNat : Int))
 
 /-- A store of the bytes `bs` as `n` 8-byte pieces at `addr`, in address
@@ -69,7 +115,7 @@ def storePieces {σ : Type} (ds : Decls) (addr : BitVec 64) :
     match dmem.loadBytes addr 8 with
     | some _ => storePieces ds (addr + 8) n (bs.drop 8) (dmem.storeBytes addr (bs.take 8)) k
     | none =>
-      if crossesLine addr then .fault "vector piece crosses a cache line"
+      if !atomicOK 8 addr false then .fault (EvTree.unalignedSharedMsg "x86-64 plain" 8 addr)
       else .access ds addr 8 fun l => .store .plain false l ((pieceVal (bs.take 8)).setWidth 128) fun _ =>
         storePieces ds (addr + 8) n (bs.drop 8) dmem k
 
@@ -89,17 +135,17 @@ def toEv (ds : Decls) : Effects → EvTree MachineState
   | .syscall .. => .fault pendingSyscallMsg
   | .gp_unaligned _ _ => .fault "unaligned access"
   | .nonmem_load dmem addr w ret =>
-    .access ds addr w.bytes fun l => .load .plain false l fun v => toEv ds (ret (v.setWidth w.bits) dmem)
+    accessH ds false addr w.bytes fun l => .load .plain false l fun v => toEv ds (ret (v.setWidth w.bits) dmem)
   | @Effects.nonmem_store dmem addr w v ret =>
-    .access ds addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEv ds (ret dmem)
+    accessH ds false addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEv ds (ret dmem)
   | .sync_load k xcl dmem addr w ret =>
-    .access ds addr w.bytes fun l => .load k xcl l fun v => toEv ds (ret (v.setWidth w.bits) dmem)
+    accessH ds false addr w.bytes fun l => .load k xcl l fun v => toEv ds (ret (v.setWidth w.bits) dmem)
   | @Effects.sync_store k xcl dmem addr w v ret =>
-    .access ds addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEv ds (ret ok dmem)
+    accessH ds false addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEv ds (ret ok dmem)
   -- x86 has no `NoRet` atomics (herd's `NoRet` annotation is AArch64-only, and
   -- every locked RMW is a full barrier under TSO anyway): `noRet := false`.
   | .rmw k dmem addr w op ret =>
-    .access ds addr w.bytes fun l =>
+    accessH ds true addr w.bytes fun l =>
       .rmw k false l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
         fun old => toEv ds (ret (old.setWidth w.bits) dmem)
   | .fence k ok => .fence k fun _ => toEv ds (ok ())
@@ -160,7 +206,7 @@ theorem toEv_noDev (ds : Decls) (e : Effects) : (toEv ds e).NoDev := by
     rename_i inst; cases inst <;> simp only [toEv, EvTree.NoDev] <;> (try intro _) <;> (try exact ih _) <;> trivial
   | _ =>
    (try simp only [toEv]) <;>
-    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply loadPieces_noDev) | (apply storePieces_noDev) | (intro _) | (split) | (solve_by_elim)))
+    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply accessH_noDev) | (apply loadPieces_noDev) | (apply storePieces_noDev) | (intro _) | (split) | (solve_by_elim)))
 
 /-! ### Device windows
 
@@ -203,25 +249,25 @@ def toEvD (dw : List DevWin) (ds : Decls) : Effects → EvTree MachineState
   | .gp_unaligned _ _ => .fault "unaligned access"
   | .nonmem_load dmem addr w ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l => .load .plain false l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
+      (accessH ds false addr w.bytes fun l => .load .plain false l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
       fun dv => devLoad dv .plain addr w.bytes fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem)
   | @Effects.nonmem_store dmem addr w v ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvD dw ds (ret dmem))
+      (accessH ds false addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvD dw ds (ret dmem))
       fun dv => devStore dv .plain addr w.bytes (v.setWidth 128) (toEvD dw ds (ret dmem))
   | .sync_load k xcl dmem addr w ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l => .load k xcl l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
+      (accessH ds false addr w.bytes fun l => .load k xcl l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
       fun dv => if xcl then devRefuse "a load exclusive" dv
         else devLoad dv k addr w.bytes fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem)
   | @Effects.sync_store k xcl dmem addr w v ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvD dw ds (ret ok dmem))
+      (accessH ds false addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvD dw ds (ret ok dmem))
       fun dv => if xcl then devRefuse "a store exclusive" dv
         else devStore dv k addr w.bytes (v.setWidth 128) (toEvD dw ds (ret true dmem))
   | .rmw k dmem addr w op ret =>
     .devAccess dw addr w.bytes
-      (.access ds addr w.bytes fun l =>
+      (accessH ds true addr w.bytes fun l =>
         .rmw k false l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
           fun old => toEvD dw ds (ret (old.setWidth w.bits) dmem))
       (devRefuse "a locked access")
@@ -337,11 +383,10 @@ fault: stored
 #guard_msgs in
 #eval printRun [] (toEv {} (.nonmem_store_avx true ∅ 0x1000 (w := .W256) testVal stored))
 
--- An unaligned non-atomic access: the first piece is within the line, the
--- second crosses it.
+-- An unaligned non-atomic access: its first piece is not 8-byte aligned (rule H,
+-- plain row), so it is refused before any event.
 /--
-info: store 0x0000000000001034/8 := 0x00000000000000000000000000000000
-fault: vector piece crosses a cache line
+info: fault: unaligned shared access: 8 bytes at 0x0000000000001034 (x86-64 plain)
 -/
 #guard_msgs in
 #eval printRun [] (toEv {} (.nonmem_store_avx false ∅ 0x1034 (w := .W128) (testVal.setWidth 128) stored))
@@ -397,17 +442,17 @@ def toEvCert (results : SyscallInfo → List SyscallRet) (ds : Decls) : Effects 
     .choose rs.length fun i => toEvCert results ds (ret rs[i])
   | .gp_unaligned _ _ => .fault "unaligned access"
   | .nonmem_load dmem addr w ret =>
-    .access ds addr w.bytes fun l => .load .plain false l fun v => toEvCert results ds (ret (v.setWidth w.bits) dmem)
+    accessH ds false addr w.bytes fun l => .load .plain false l fun v => toEvCert results ds (ret (v.setWidth w.bits) dmem)
   | @Effects.nonmem_store dmem addr w v ret =>
-    .access ds addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvCert results ds (ret dmem)
+    accessH ds false addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvCert results ds (ret dmem)
   | .sync_load k xcl dmem addr w ret =>
-    .access ds addr w.bytes fun l => .load k xcl l fun v => toEvCert results ds (ret (v.setWidth w.bits) dmem)
+    accessH ds false addr w.bytes fun l => .load k xcl l fun v => toEvCert results ds (ret (v.setWidth w.bits) dmem)
   | @Effects.sync_store k xcl dmem addr w v ret =>
-    .access ds addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvCert results ds (ret ok dmem)
+    accessH ds false addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvCert results ds (ret ok dmem)
   -- x86 has no `NoRet` atomics (herd's `NoRet` annotation is AArch64-only, and
   -- every locked RMW is a full barrier under TSO anyway): `noRet := false`.
   | .rmw k dmem addr w op ret =>
-    .access ds addr w.bytes fun l =>
+    accessH ds true addr w.bytes fun l =>
       .rmw k false l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
         fun old => toEvCert results ds (ret (old.setWidth w.bits) dmem)
   | .fence k ok => .fence k fun _ => toEvCert results ds (ok ())

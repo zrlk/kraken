@@ -65,7 +65,7 @@ structure SwpCode (P : Program) : Prop where
   inj : ∀ {i j : Nat}, i ∈ swPcs → j ∈ swPcs → (layout P).addrOf i = (layout P).addrOf j → i = j
   mov : ∀ st, AtG P st 1 → isa.exec st = some (.done (goto st
     { st.st.1 with regs := st.st.1.regs.setXReg .X3 1#64 } ((layout P).addrOf 3)))
-  swpa : ∀ st (l : BitVec 64), AtG P st 3 → st.st.1.regs.X0.toBitVec = l → Mem.loadInt st.st.1.dmem l 4 = none →
+  swpa : ∀ st (l : BitVec 64), AtG P st 3 → st.st.1.regs.X0.toBitVec = l → Mem.loadInt st.st.1.dmem l 4 = none → EvTree.naturallyAligned 4 l = true →
     isa.exec st = some (.rmw .acq false ⟨l, 4⟩
       (fun _ => some (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X3.toBitVec)))
       fun v => .done (goto st
@@ -73,14 +73,14 @@ structure SwpCode (P : Program) : Prop where
         ((layout P).addrOf 4)))
   cbz : ∀ st, AtG P st 4 → isa.exec st = some (.done (goto st st.st.1
     (if BitVec.setWidth 32 st.st.1.regs.X2.toBitVec = 0#32 then (layout P).addrOf 10 else (layout P).addrOf 6)))
-  ldr : ∀ st (l : BitVec 64), AtG P st 6 → st.st.1.regs.X0.toBitVec = l → Mem.loadInt st.st.1.dmem l 4 = none →
+  ldr : ∀ st (l : BitVec 64), AtG P st 6 → st.st.1.regs.X0.toBitVec = l → Mem.loadInt st.st.1.dmem l 4 = none → EvTree.naturallyAligned 4 l = true →
     isa.exec st = some (.load .plain false ⟨l, 4⟩ fun v => .done (goto st
       { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
       ((layout P).addrOf 7)))
   cbnz : ∀ st, AtG P st 7 → isa.exec st = some (.done (goto st st.st.1
     (if BitVec.setWidth 32 st.st.1.regs.X2.toBitVec = 0#32 then (layout P).addrOf 8 else (layout P).addrOf 6)))
   btry : ∀ st, AtG P st 8 → isa.exec st = some (.done (goto st st.st.1 ((layout P).addrOf 3)))
-  ldrc : ∀ st (c : BitVec 64), AtG P st 10 → st.st.1.regs.X1.toBitVec = c → Mem.loadInt st.st.1.dmem c 4 = none →
+  ldrc : ∀ st (c : BitVec 64), AtG P st 10 → st.st.1.regs.X1.toBitVec = c → Mem.loadInt st.st.1.dmem c 4 = none → EvTree.naturallyAligned 4 c = true →
     isa.exec st = some (.load .plain false ⟨c, 4⟩ fun v => .done (goto st
       { st.st.1 with regs := st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
       ((layout P).addrOf 11)))
@@ -88,11 +88,11 @@ structure SwpCode (P : Program) : Prop where
     { st.st.1 with
       regs := st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (st.st.1.regs.X5.toBitVec.take 32 + 1#32)) }
     ((layout P).addrOf 12)))
-  strc : ∀ st (c : BitVec 64), AtG P st 12 → st.st.1.regs.X1.toBitVec = c → Mem.loadInt st.st.1.dmem c 4 = none →
+  strc : ∀ st (c : BitVec 64), AtG P st 12 → st.st.1.regs.X1.toBitVec = c → Mem.loadInt st.st.1.dmem c 4 = none → EvTree.naturallyAligned 4 c = true →
     isa.exec st = some (.store .plain false ⟨c, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X5.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout P).addrOf 13)))
-  rel : ∀ st (l : BitVec 64), AtG P st 13 → st.st.1.regs.X0.toBitVec = l → Mem.loadInt st.st.1.dmem l 4 = none →
+  rel : ∀ st (l : BitVec 64), AtG P st 13 → st.st.1.regs.X0.toBitVec = l → Mem.loadInt st.st.1.dmem l 4 = none → EvTree.naturallyAligned 4 l = true →
     RelTree st l ((layout P).addrOf 14)
   bdone : ∀ st, AtG P st 14 → isa.exec st = some (.done (goto st st.st.1 ((layout P).addrOf 16)))
 
@@ -156,15 +156,15 @@ theorem swpCode : SwpCode swpWorker where
   a9 := swp_lbl 9 "cs" rfl
   inj hi hj h := addrOf_inj_gen swpWorker swPcs canon swp_addrOf_canon (by decide) hi hj h
   mov st h := by rw [← swp_lbl 2 "try" rfl]; exact SLR.SwpTrees.exec_mov st (toAt h)
-  swpa st l h hx hd := SLR.SwpTrees.exec_swpa st (toAt h) hx hd
+  swpa st l h hx hd ha := SLR.SwpTrees.exec_swpa st (toAt h) hx hd ha
   cbz st h := by rw [← swp_lbl 5 "spin" rfl]; exact SLR.SwpTrees.exec_cbz st (toAt h)
-  ldr st l h hx hd := SLR.SwpTrees.exec_ldr_spin st (toAt h) hx hd
+  ldr st l h hx hd ha := SLR.SwpTrees.exec_ldr_spin st (toAt h) hx hd ha
   cbnz st h := SLR.SwpTrees.exec_cbnz st (toAt h)
   btry st h := SLR.SwpTrees.exec_b_try st (toAt h)
-  ldrc st c h hx hd := SLR.SwpTrees.exec_ldr_c st (toAt h) hx hd
+  ldrc st c h hx hd ha := SLR.SwpTrees.exec_ldr_c st (toAt h) hx hd ha
   add st h := SLR.SwpTrees.exec_add st (toAt h)
-  strc st c h hx hd := SLR.SwpTrees.exec_str_c st (toAt h) hx hd
-  rel st l h hx hd := .inl (SLR.SwpTrees.exec_stlr st (toAt h) hx hd)
+  strc st c h hx hd ha := SLR.SwpTrees.exec_str_c st (toAt h) hx hd ha
+  rel st l h hx hd ha := .inl (SLR.SwpTrees.exec_stlr st (toAt h) hx hd ha)
   bdone st h := SLR.SwpTrees.exec_b_done st (toAt h)
 
 end Swp
@@ -212,14 +212,15 @@ theorem swpl_mov (st : State) (h : AtG swplWorker st 1) :
   cell h 1 []
 
 theorem swpl_swpa (st : State) (h : AtG swplWorker st 3) {l : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.rmw .acq false ⟨l, 4⟩
       (fun _ => some (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X3.toBitVec)))
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout swplWorker).addrOf 4))) := by
   rw [next_pc h (by decide)]
-  cell h 3 [hx0, hdm]
+  cell h 3 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem swpl_cbz (st : State) (h : AtG swplWorker st 4) :
     isa.exec st = some (.done (goto st st.st.1
@@ -229,13 +230,14 @@ theorem swpl_cbz (st : State) (h : AtG swplWorker st 4) :
   by_cases hz : BitVec.setWidth 32 st.st.1.regs.X2.toBitVec = 0#32 <;> cell h 4 [hz]
 
 theorem swpl_ldr (st : State) (h : AtG swplWorker st 6) {l : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.load .plain false ⟨l, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout swplWorker).addrOf 7))) := by
   rw [next_pc h (by decide)]
-  cell h 6 [hx0, hdm]
+  cell h 6 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem swpl_cbnz (st : State) (h : AtG swplWorker st 7) :
     isa.exec st = some (.done (goto st st.st.1
@@ -249,13 +251,14 @@ theorem swpl_btry (st : State) (h : AtG swplWorker st 8) :
   cell h 8 []
 
 theorem swpl_ldrc (st : State) (h : AtG swplWorker st 10) {c : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.load .plain false ⟨c, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout swplWorker).addrOf 11))) := by
   rw [next_pc h (by decide)]
-  cell h 10 [hx1, hdc]
+  cell h 10 [hx1, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem swpl_add (st : State) (h : AtG swplWorker st 11) :
     isa.exec st = some (.done (goto st
@@ -266,22 +269,24 @@ theorem swpl_add (st : State) (h : AtG swplWorker st 11) :
   cell h 11 []
 
 theorem swpl_strc (st : State) (h : AtG swplWorker st 12) {c : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.store .plain false ⟨c, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X5.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout swplWorker).addrOf 13))) := by
   rw [next_pc h (by decide)]
-  cell h 12 [hx1, hdc]
+  cell h 12 [hx1, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `swpl wzr, w2, [x0]` (position 13): a release-only swap writing `0`. -/
 theorem swpl_rel (st : State) (h : AtG swplWorker st 13) {l : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.rmw .rel false ⟨l, 4⟩ (fun _ => some 0#128)
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout swplWorker).addrOf 14))) := by
   rw [next_pc h (by decide)]
-  cell h 13 [hx0, hdm]
+  cell h 13 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem swpl_bdone (st : State) (h : AtG swplWorker st 14) :
     isa.exec st = some (.done (goto st st.st.1 ((layout swplWorker).addrOf 16))) := by
@@ -308,15 +313,15 @@ theorem swplCode : SwpCode swplWorker where
   a9 := swpl_lbl 9 "cs" rfl
   inj hi hj h := addrOf_inj_gen swplWorker swPcs canon swpl_addrOf_canon (by decide) hi hj h
   mov := swpl_mov
-  swpa st l h hx hd := swpl_swpa st h hx hd
+  swpa st l h hx hd ha := swpl_swpa st h hx hd ha
   cbz := swpl_cbz
-  ldr st l h hx hd := swpl_ldr st h hx hd
+  ldr st l h hx hd ha := swpl_ldr st h hx hd ha
   cbnz := swpl_cbnz
   btry := swpl_btry
-  ldrc st c h hx hd := swpl_ldrc st h hx hd
+  ldrc st c h hx hd ha := swpl_ldrc st h hx hd ha
   add := swpl_add
-  strc st c h hx hd := swpl_strc st h hx hd
-  rel st l h hx hd := .inr ⟨_, swpl_rel st h hx hd⟩
+  strc st c h hx hd ha := swpl_strc st h hx hd ha
+  rel st l h hx hd ha := .inr ⟨_, swpl_rel st h hx hd ha⟩
   bdone := swpl_bdone
 
 end Swpl

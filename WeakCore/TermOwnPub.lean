@@ -95,7 +95,7 @@ theorem ownKeyOwn_thread (hb1 : AllocGT p k arch Sp Init MintOK c0)
     (h : OwnKeyOwnG c Eg Tot) :
     OwnKeyOwnG c' (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (upd Tot i Tot') := by
   intro j thj l hj h0
-  have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
+  have hsz : c'.ths.size = c.ths.size := TermMain.stepA_size X.hc'
   have hjs : j < c.ths.size := hsz ▸ lt_of_getq hj
   by_cases hfr : FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l
   · rw [EgT_sto_fresh hfr]

@@ -45,7 +45,7 @@ theorem emitAll_low {l : Scc.Lower.Lowered} {gw : Option (List (Array (List Int)
 /-- The tail of a successful lowering's output is `.bare` when its checked
 program's entry takes `Unit`. -/
 theorem tail_bare_of_checked {cfg : Scc.Config} {p : Prog} {em : Scc.Lower.X64.Emitted}
-    (hc : Scc.Lower.checkedOf p = .ok { prog := p, entry := ⟨.unit, true⟩, externs := [], adds := [] })
+    (hc : Scc.Lower.checkedOf p = .ok { prog := p, entry := ⟨.unit, true, none⟩, externs := [], adds := [] })
     (hlow : Scc.Lower.X64.lowerAll? cfg p = .ok em) (sizes : List Nat) (labelOffs : List (String × Nat)) :
     (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).place.tail = .bare := by
   have he : Scc.Lower.X64.lowerAll cfg p = em := by simp [Scc.Lower.X64.lowerAll, hlow]

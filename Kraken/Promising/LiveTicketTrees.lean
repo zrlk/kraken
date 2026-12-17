@@ -87,23 +87,25 @@ theorem exec_mov (st : State) (h : At st 1) :
   cell h 1 []
 
 theorem exec_ldadda (st : State) (h : At st 2) {x : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = x) (hdm : Mem.loadInt st.st.1.dmem x 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = x) (hdm : Mem.loadInt st.st.1.dmem x 4 = none)
+    (hal : EvTree.naturallyAligned 4 x = true) :
     isa.exec st = some (.rmw .acq false ⟨x, 4⟩
       (fun old => some (BitVec.setWidth 128 (BitVec.setWidth 32 old + BitVec.setWidth 32 st.st.1.regs.X6.toBitVec)))
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X3 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout tkWorker).addrOf 4))) := by
   rw [← addrOf_3, next_pc h (by decide)]
-  cell h 2 [hx0, hdm]
+  cell h 2 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_ldar (st : State) (h : At st 4) {o : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = o) (hdm : Mem.loadInt st.st.1.dmem o 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = o) (hdm : Mem.loadInt st.st.1.dmem o 4 = none)
+    (hal : EvTree.naturallyAligned 4 o = true) :
     isa.exec st = some (.load .acq false ⟨o, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X4 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout tkWorker).addrOf 5))) := by
   rw [next_pc h (by decide)]
-  cell h 4 [hx1, hdm]
+  cell h 4 [hx1, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- The low word of an `X` register, as `CMP`/`ADD`/`STR` on `W` registers see it. -/
 abbrev w32 (r : UInt64) : BitVec 32 := BitVec.setWidth 32 r.toBitVec
@@ -131,13 +133,14 @@ theorem exec_bne (st : State) (h : At st 6) :
 
 /-- `ldr w5, [x2]` (position 7): a plain load of the counter into `X5`. -/
 theorem exec_ldr_c (st : State) (h : At st 7) {c : BitVec 64}
-    (hx2 : st.st.1.regs.X2.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx2 : st.st.1.regs.X2.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.load .plain false ⟨c, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout tkWorker).addrOf 8))) := by
   rw [next_pc h (by decide)]
-  cell h 7 [hx2, hdc]
+  cell h 7 [hx2, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `add w5, w5, #1` (position 8): silent. -/
 theorem exec_add5 (st : State) (h : At st 8) :
@@ -150,12 +153,13 @@ theorem exec_add5 (st : State) (h : At st 8) :
 
 /-- `str w5, [x2]` (position 9): a plain store of `X5`'s low word to the counter. -/
 theorem exec_str_c (st : State) (h : At st 9) {c : BitVec 64}
-    (hx2 : st.st.1.regs.X2.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx2 : st.st.1.regs.X2.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.store .plain false ⟨c, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X5.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout tkWorker).addrOf 10))) := by
   rw [next_pc h (by decide)]
-  cell h 9 [hx2, hdc]
+  cell h 9 [hx2, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `add w4, w3, #1` (position 10): silent. -/
 theorem exec_add4 (st : State) (h : At st 10) :
@@ -168,12 +172,13 @@ theorem exec_add4 (st : State) (h : At st 10) :
 
 /-- `stlr w4, [x1]` (position 11): a release store of `X4`'s low word to the owner. -/
 theorem exec_stlr (st : State) (h : At st 11) {o : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = o) (hdm : Mem.loadInt st.st.1.dmem o 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = o) (hdm : Mem.loadInt st.st.1.dmem o 4 = none)
+    (hal : EvTree.naturallyAligned 4 o = true) :
     isa.exec st = some (.store .rel false ⟨o, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X4.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout tkWorker).addrOf 12))) := by
   rw [next_pc h (by decide)]
-  cell h 11 [hx1, hdm]
+  cell h 11 [hx1, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `b done` (position 12): silent, to the end of the text. -/
 theorem exec_b_done (st : State) (h : At st 12) :

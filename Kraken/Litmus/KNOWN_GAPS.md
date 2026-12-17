@@ -720,7 +720,8 @@ they bound what a theorem about `Reachable`/`Config.final` says.
       `counter = N` at every final configuration of `ticketlock2.kl`'s
       worker (`ldadda` hand-out, `ldar` spin, plain increment, `stlr`
       release), for all layouts, `N` threads with `N + 1 < 2 ^ 32`, disjoint
-      4-byte words initially `0`. No fault: `tkRule_noFault`.
+      4-byte words initially `0`. No per-thread no-fault statement under rule H
+      (see "Per-thread no-fault statements under rule H (AArch64)").
     - Route: one `vcgen` proof on `EnvGTD` (`tkWorker_envGTD`), purity and
       the single-RMW dispenser shape by a second `vcgen` proof in the
       phase-tracking purity env `dispPure` (`EnvG/TicketLockPure.lean`),
@@ -1138,6 +1139,78 @@ AArch64 whole-image theorems (`EnvG/A64Whole*.lean`) started from
   oleans of the modules that `include_str` it (the `*Concrete.lean`,
   `A64LiveTests`, `A64WholeCounters`, `SwpConcrete`, `TheoremsAArch64`).
   Otherwise the `#guard_msgs` comparisons run against the stale text.
+
+## Per-thread no-fault statements under rule H (AArch64)
+
+Rule H (`Promising/AArch64.lean`, `atomicOK`) makes a shared access that is
+not one single-copy atomic access a fault: on AArch64, every access of `n`
+bytes must be naturally aligned (`EvTree.naturallyAligned n addr`).
+
+- **Removed.** The per-thread no-fault statements at `decls = {}` of the
+  AArch64 thread rules built from a `Safely` run in a plan environment
+  (`ofSafelyEnvG*`, no address run) are removed. They covered the CAS, `swp`,
+  `swpl` and ticket spinlocks, the relays (`mp_relay3`, `mp_relay3_swpl` and the
+  separate-program relays), SPSC, the Michael-Scott queues, the Treiber stacks,
+  the message-passing and take rules, and two smoke tests (`stp`/`ldp`, take
+  with skip). Each is not provable with the current invariant, which does not
+  track address alignment: the rule's invariant is a `Safely` run in the plan
+  environment, whose loads accept any address, so it does not exclude a thread
+  state whose address register is misaligned.
+- **Kept.** The closed runner theorems at the runner's declarations
+  (`*_runner_noFault`, with an address run in `SharedEnv.invTop S`) for the
+  CAS, `swpl`, ticket and ticket `ldaddal` spinlocks, `mp_relay3`,
+  `mp_relay3_swpl` and SPSC remain, with one new premise: the shared words are
+  naturally aligned (`SharedEnv.Layout.Aligned S`; `decide` on the runner's
+  concrete layout). The program-level `*_runner_faultFree` theorems
+  (`Config.FaultFree`) of the same programs take the same premise, and so do
+  the `swp` runner theorems (`swp_counter_envG_runner_noFault` /
+  `_runner_faultFree`) and the program-level value-run theorems of the
+  Michael-Scott queues (`msqueue1/2/3_envG_runner_faultFree`) and the Treiber
+  stacks (`treiber2`, `treiber2_arm`, `treiber2_nodes`, `treiber_pp`; x64:
+  `x64_msqueue2/3`, `x64_treiber2`, `x64_treiber_pp`, and
+  `x64_treiber_aba_tagged`, which has no concrete form), the concrete forms
+  discharging the premise by `decide`. The SLR-route rules whose invariant fixes the address
+  registers (`SwpNoFault.swpRuleX_noFault`, `MpNoFault.mpRuleW_noFault`,
+  `MpNoFault.mpRuleR_noFault`) also remain, with the alignment carried in their
+  frame (`Frame*.al`). The Treiber liveness and termination families
+  (`LiveTermTreiber2*`, `LiveTermX64Treiber2*`, `LiveTreiberPp{A64,X64}*`)
+  conclude `Config.FaultFreeSem` themselves, from a pointer-value invariant
+  (`LiveTreiberPtrG.lean`) at `decls = {}`. Still open: only what is listed
+  under "What is lost" below.
+- **What is lost.** A fault guarantee for a program composed from these thread
+  rules outside our runners: such a composition gets no no-fault statement from
+  the rule alone. Left with no fault statement at all: the separate-program
+  forms of SPSC and of the relays, the separate-program Michael-Scott queue and
+  Treiber stack forms, the `EnvG` message-passing rules, the take-based
+  message passing, and the two smoke tests; their whole-image forms keep runner
+  or program-level statements.
+- **Route back.** An alignment premise on the rule (the shared words of its
+  plan are naturally aligned) plus an invariant that tracks alignment: an
+  address run carried in the rule (as the runner rules do), or an address
+  fact in each `vcgen` proof (as `SwpInv.Frame.al` does).
+
+## Per-thread no-fault statements under rule H (x86-64)
+
+Rule H for x86-64 (`Promising/X64.lean`, `atomicOK`) makes a shared access
+that is not one single-copy atomic access a fault: a plain access must be
+naturally aligned or inside one quadword, a locked one inside one cache line.
+
+- **Removed.** The x86-64 rule-level no-fault statements are restored with an
+  alignment premise (`hal : (… S …).Aligned`, by `DirsNoFaultCodeIn S`),
+  except for the rules that run at `sAll`, which is not aligned (it contains
+  every 4- and 8-byte location), so the premise cannot be supplied:
+  `MsQueueX.enqRuleV_noFault` and `deqRuleV_noFault` (`msqueue2`),
+  `MsQueue3X.enqRule3_noFault` and `deqRule3_noFault` (`msqueue3`),
+  `Treiber2X.wRuleV_noFault` (`treiber2`), `TreiberAbs.popRuleV_noFault`
+  (`treiber_pp`; the pusher's `pushRuleV_noFault` is kept), and the popper's
+  rule of the other `treiber_pp` proof, `TreiberX.popRuleX_noFault`, with the
+  popper's static `treiberPopperX_noFault` (`DirsNoFault`) it used (the
+  pusher's `pushRuleX_noFault` is kept, with the premise).
+- **Kept.** These programs keep their program-level runner theorems
+  (`x64_msqueue2/3`, `x64_treiber2`, `x64_treiber_pp` `*_runner_faultFree`),
+  which take a premise that the shared words are naturally aligned, discharged
+  by `decide` in the concrete forms (see "Per-thread no-fault statements under
+  rule H (AArch64)", "Kept").
 
 ## Liveness (LIVEPF)
 
@@ -2374,7 +2447,10 @@ Consequences:
   `Live.TermX64Treiber2.x64_treiber2_termBoundSem_of_noEmptyRead` (any number
   of threads, `decls = {}`) and the runner-layout instance
   `…Concrete.x64_treiber2_termBoundSem_concrete_of_noEmptyRead` prove
-  `TermBoundSem Arch.tso fuel` under the explicit hypothesis `NoEmptyRead`: at
+  `TermBoundSem Arch.tso fuel ∧ Config.FaultFreeSem Arch.tso fuel` (rule H:
+  `top` and each node 8-aligned, every 8-byte initial value null or
+  8-aligned; fault freedom unconditionally, `LiveTermX64Treiber2PF.lean`)
+  with termination under the explicit hypothesis `NoEmptyRead`: at
   every `ReachableSem` configuration, a thread after its pop load of `top` has
   `%rax ≠ 0`. Unlike AArch64 (`cbz` exit), x64 `treiber2.kl` loops on an empty
   stack (`testq; je pop`), and no rank pays for that loop. The hypothesis is
@@ -2400,7 +2476,12 @@ Consequences:
   (the ISA-neutral `TreiberPp.skeleton`, `LiveTreiberPpSkel.lean`, unchanged
   for x64), not by transfer from the SC machine (the popper's loads are
   value-dependent). Stated for `n ≠ 0` (a null node makes the popper spin
-  forever; x64: `symT "n1" ≠ 0`) and `t ≠ n + 8`.
+  forever; x64: `symT "n1" ≠ 0`) and `t ≠ n + 8`. Each public form also
+  concludes `Config.FaultFreeSem` (no reachable faulting step), under rule H:
+  `top` and `n` 8-aligned and every 8-byte initial value null or 8-aligned
+  (no declarations: `LiveTreiberPpA64PF.lean` / `LiveTreiberPpX64PF.lean`, a
+  pointer-value invariant over messages, initial memory and promises), or
+  the declared layout `Aligned` (runner forms).
   **Fuel-free form on AArch64:** `LiveCertBoundedTreiberPpA64.lean`
   proves `treiber_pp_certBounded` / `treiber_pp_certBounded_runner :
   CertBoundedFrom Arch.armv8 c0 51` (program-only bound: a rank `21 + 10·3`

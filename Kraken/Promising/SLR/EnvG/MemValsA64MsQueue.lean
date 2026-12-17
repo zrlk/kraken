@@ -260,22 +260,23 @@ section Msq1
 
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout msq1Image)]
 
-/-- The image's static facts at a value condition `G` and layout `S`, ending
-at `endPc`. -/
-abbrev msq1SpecA (G : Loc → Val → Prop) (S : SharedEnv.Layout) (endPc : Int64) : ValSpecA G :=
-  ValSpecA.ofImageA G S (layout msq1Image) endPc msq1Image_noPairs msq1Image_rmwLive msq1Image_noFault
+/-- The image's static facts at a value condition `G` and an aligned layout
+`S`, ending at `endPc`. -/
+abbrev msq1SpecA (G : Loc → Val → Prop) (S : SharedEnv.Layout) (hal : S.Aligned) (endPc : Int64) : ValSpecA G :=
+  ValSpecA.ofImageAIn G S (layout msq1Image) endPc msq1Image_noPairs msq1Image_rmwLive (msq1Image_noFault hal)
     (phase1TreeF_of_dirs (dirsPhase1F_layout msq1Image_dirs))
 
 /-- The enqueuer (thread `0`, to `pdone`) and the dequeuer (to `ddone1`). -/
-def msq1ValSpecA (h t d n1 : BitVec 64) : Nat → ValSpecA (msqGA h t d n1 n1)
-  | 0 => msq1SpecA _ (msqSA h t d n1 n1) (labQ1 "pdone")
-  | _ + 1 => msq1SpecA _ (msqSA h t d n1 n1) (labQ1 "ddone1")
+def msq1ValSpecA (h t d n1 : BitVec 64) (hal : (msqSA h t d n1 n1).Aligned) : Nat → ValSpecA (msqGA h t d n1 n1)
+  | 0 => msq1SpecA _ (msqSA h t d n1 n1) hal (labQ1 "pdone")
+  | _ + 1 => msq1SpecA _ (msqSA h t d n1 n1) hal (labQ1 "ddone1")
 
 /-- The enqueuer's start state holds its specification. -/
-theorem msq1_enq_holdsD {h t d n1 : BitVec 64} {ds : Decls} {s : isa.State}
-    (hS : WithDeclsD ds (StartEQ1 t n1) s) : (msq1ValSpecA h t d n1 0).HoldsD ds s := by
+theorem msq1_enq_holdsD {h t d n1 : BitVec 64} {hal : (msqSA h t d n1 n1).Aligned} {ds : Decls} {s : isa.State}
+    (hS : WithDeclsD ds (StartEQ1 t n1) s) : (msq1ValSpecA h t d n1 hal 0).HoldsD ds s := by
   obtain ⟨hds, hS⟩ := hS
-  refine holdsD_ofImageA (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq1Image_dirs)) hS.exe hds hS.endPc ?_
+  refine holdsD_ofImageAIn (hnf := msq1Image_noFault hal)
+    (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq1Image_dirs)) hS.exe hds hS.endPc ?_
   rw [show s.st = (s.st.1, labQ1 "enq1") from Prod.ext rfl (hS.pc.trans labQ1_enq)]
   letI : CodeEnv := ⟨layout msq1Image⟩
   exact enq_val_at h t d n1 n1 (Program.PlacedIn.of_placedE msq1Image_placed (by decide))
@@ -283,10 +284,11 @@ theorem msq1_enq_holdsD {h t d n1 : BitVec 64} {ds : Decls} {s : isa.State}
     ⟨hS.d8, hS.d4, hS.x1, .inr (.inl hS.x12), .inl rfl⟩
 
 /-- The dequeuer's start state holds its specification. -/
-theorem msq1_deq_holdsD {h t d n1 : BitVec 64} {ds : Decls} {s : isa.State}
-    (hS : WithDeclsD ds (StartDQ1 h t) s) : (msq1ValSpecA h t d n1 1).HoldsD ds s := by
+theorem msq1_deq_holdsD {h t d n1 : BitVec 64} {hal : (msqSA h t d n1 n1).Aligned} {ds : Decls} {s : isa.State}
+    (hS : WithDeclsD ds (StartDQ1 h t) s) : (msq1ValSpecA h t d n1 hal 1).HoldsD ds s := by
   obtain ⟨hds, hS⟩ := hS
-  refine holdsD_ofImageA (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq1Image_dirs)) hS.exe hds hS.endPc ?_
+  refine holdsD_ofImageAIn (hnf := msq1Image_noFault hal)
+    (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq1Image_dirs)) hS.exe hds hS.endPc ?_
   rw [show s.st = (s.st.1, labQ1 "deq1a") from Prod.ext rfl (hS.pc.trans labQ1_deq1)]
   letI : CodeEnv := ⟨layout msq1Image⟩
   exact deq_val_at h t d n1 n1 (Program.PlacedIn.of_placedE msq1Image_placed (by decide))
@@ -296,25 +298,30 @@ end Msq1
 
 /-- **No reachable configuration of the verbatim `msqueue1.kl` threads with
 the runner's declarations has a faulting step** (one layout `l` for both),
-for strict sized `ds` agreeing on `msqSA h t d n1 n1`, and an initial memory
-with a `V` value (`0`, `d` or `n1`) at every `L` word. -/
+for strict sized `ds` agreeing on `msqSA h t d n1 n1`, a naturally aligned
+layout, and an initial memory with a `V` value (`0`, `d` or `n1`) at every
+`L` word. -/
 theorem msqueue1_envG_runner_faultFree {A : Arch} {fuel : Nat} (l : _root_.Layout)
     [Executable.ValidLayout (l msq1Image)] {ds : Decls} (hsz : ds.StrictSized) (h t d n1 : BitVec 64)
+    (hal : (msqSA h t d n1 n1).Aligned)
     (hag : ds.AgreesOnA (msqSA h t d n1 n1)) {s0 s1 : isa.State} {initMem : List (Loc × Val)}
     (h0 : WithDeclsD ds (StartEQ1 (layout := l) t n1) s0) (h1 : WithDeclsD ds (StartDQ1 (layout := l) h t) s1)
     (hi : ∀ lc, MsqValLA h t d n1 n1 lc → MsqValVA d n1 n1 ((Config.init [s0, s1] initMem).mem.initVal lc)) :
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
-  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (msq1ValSpecA (layout := l) h t d n1) (fun _ => ds)
+  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (msq1ValSpecA (layout := l) h t d n1 hal) (fun _ => ds)
     (fun _ => hsz) (fun | 0 => hag | _ + 1 => hag) (memValsA_msq_init hi)
     (init_threads_of2 (msq1_enq_holdsD h0) (msq1_deq_holdsD h1))
 
-set_option maxRecDepth 8192 in
+/-- The runner's layout is naturally aligned. -/
+theorem msq1SA_aligned : (msqSA 0x1000 0x1200 0x1100 0x1300 0x1300).Aligned := by decide
+
 /-- **`msqueue1.kl` never faults**, from the runner's exact configuration
 (`[enqDQ1, deqDQ1]` with the runner's declarations, initial memory
 `msq1InitMemD`), under any architecture. -/
 theorem msqueue1_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [enqDQ1, deqDQ1] msq1InitMemD) :=
-  msqueue1_envG_runner_faultFree wLayoutQ1 msq1DeclsD_sized 0x1000 0x1200 0x1100 0x1300 (by decls_agrees_on_a)
+  msqueue1_envG_runner_faultFree wLayoutQ1 msq1DeclsD_sized 0x1000 0x1200 0x1100 0x1300 msq1SA_aligned
+    (by decls_agrees_on_a)
     (withDeclsD_of rfl enqWQ1_start) (withDeclsD_of rfl deqWQ1_start)
     (fun lc hl => by
       rcases hl with rfl | rfl | rfl | rfl | rfl | rfl <;>

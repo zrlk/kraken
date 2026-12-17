@@ -225,8 +225,9 @@ theorem rdPostW_WSHX
       (fun σ c h => hcf σ c (.inl h)) hpl.s0
   · have h := Spike.Lib.X64.HelloPh.RdWfSF.ld_stepHF (ar := ar) (p := p) (lbl := lbl) (lsize := lsize)
       (Ctx := Ctx) (R := R) (fs := fs) hp hlo hsite (n := pN L.lab Jp Jp' J1 J2 J2' J3 J4 .l1) (k := 8) bl1 rfl
-      fun σ c m ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ hF => by
-        rw [bAddr_rcx_rax hx]; exact (hbuf σ0 c0 hJp 0 (.inl rfl)).2.1 m hF
+      (fun σ c m ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ hF => by
+        rw [bAddr_rcx_rax hx]; exact (hbuf σ0 c0 hJp 0 (.inl rfl)).2.1 m hF)
+      (fun σ c ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ => by rw [bAddr_rcx_rax hx]; exact (hbuf σ0 c0 hJp 0 (.inl rfl)).2.2.2)
     exact nodeW_rpWSHFg hp hlo hΛ hlab hsite hcl hX0 hfs (l := ".Lwc_rodata.x0") (k := 8) rfl hS.l1
       (by wcfreeH_dec) (by decide) (by unfold Spike.Lib.X64.HelloWf.siOffW; decide +kernel) h.1
       (fun _ c ⟨σ0, _, h, _⟩ => hcf σ0 c (.inr (.inl h))) hpl.l1 h.2
@@ -246,8 +247,9 @@ theorem rdPostW_WSHX
       (fun _ c ⟨σ0, _, h, _⟩ => hcf σ0 c (.inr (.inr (.inr (.inl h))))) hpl.s2
   · have h := Spike.Lib.X64.HelloPh.RdWfSF.ld_stepHF (ar := ar) (p := p) (lbl := lbl) (lsize := lsize)
       (Ctx := Ctx) (R := R) (fs := fs) hp hlo hsite (n := pN L.lab Jp Jp' J1 J2 J2' J3 J4 .l2) (k := 36) bl2 rfl
-      fun σ c m ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ hF => by
-        rw [bAddr_rcx_rax hx]; exact (hbuf σ0 c0 hJp 8 (.inr rfl)).2.1 m hF
+      (fun σ c m ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ hF => by
+        rw [bAddr_rcx_rax hx]; exact (hbuf σ0 c0 hJp 8 (.inr rfl)).2.1 m hF)
+      (fun σ c ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ => by rw [bAddr_rcx_rax hx]; exact (hbuf σ0 c0 hJp 8 (.inr rfl)).2.2.2)
     exact nodeW_rpWSHFg hp hlo hΛ hlab hsite hcl hX0 hfs (l := ".Lwc_rodata.x0") (k := 36) rfl hS.l2
       (by wcfreeH_dec) (by decide) (by unfold Spike.Lib.X64.HelloWf.siOffW; decide +kernel) h.1
       (fun _ c ⟨σ0, _, h, _⟩ => hcf σ0 c (.inr (.inr (.inr (.inr (.inl h)))))) hpl.l2 h.2

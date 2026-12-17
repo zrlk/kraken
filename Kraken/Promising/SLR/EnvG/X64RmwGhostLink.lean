@@ -220,6 +220,16 @@ theorem noFault_QX64C (hnf : DirsNoFault e) (hpost : ∀ y, post y → y.1.2 = e
     rw [this] at hex; cases hex
   · exact noFault_of_exec he hds hnf tree hex
 
+/-- **`noFault_QX64C` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFault_QX64C_in (hnf : DirsNoFaultCodeIn S e) (hpost : ∀ y, post y → y.1.2 = endPc) :
+    ∀ st σ tree, QX64C A tid pl S e endPc post st σ → isa.exec st = some tree → tree.NoFault := by
+  intro st σ tree h hex
+  obtain ⟨he, hds, hend, -, hsafe⟩ := h
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact hpost _ hp)
+    rw [this] at hex; cases hex
+  · exact noFault_of_exec_step_in he hds hnf hR tree hex
+
 /-- **The x64 no-fault rule of `EnvGC`**, unconditional in the thread's
 promises, for fault-free code. -/
 theorem noFaultRule_ofSafelyEnvGRCX_struct {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
@@ -311,6 +321,16 @@ theorem noFault_QX64TC (hnf : DirsNoFault e) (hpost : ∀ y, post y → y.1.2 = 
     rw [this] at hex; cases hex
   · exact noFault_of_exec he hds hnf tree hex
 
+/-- **`noFault_QX64TC` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFault_QX64TC_in (hnf : DirsNoFaultCodeIn S e) (hpost : ∀ y, post y → y.1.2 = endPc) :
+    ∀ st σ tree, QX64TC A tid pl S e endPc post st σ → isa.exec st = some tree → tree.NoFault := by
+  intro st σ tree h hex
+  obtain ⟨he, hds, hend, -, hsafe⟩ := h
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact hpost _ hp)
+    rw [this] at hex; cases hex
+  · exact noFault_of_exec_step_in he hds hnf hR tree hex
+
 /-- **The x64 no-fault rule of `EnvGTC`**, unconditional in the thread's
 promises, for fault-free code (`noFaultRule_ofSafelyEnvGTRC_struct`, x64). -/
 theorem noFaultRule_ofSafelyEnvGTRCX_struct {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
@@ -323,6 +343,18 @@ theorem noFaultRule_ofSafelyEnvGTRCX_struct {B : Config isa → (model isa).R �
   NoFaultRuleSX.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp => by
     obtain ⟨σ, hQ⟩ := InvGR.q_atX rF t h he hg ht E hnp
     exact noFault_QX64TC hnf hpost t.st σ tree hQ hex
+
+/-- **`noFaultRule_ofSafelyEnvGTRCX_struct` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRule_ofSafelyEnvGTRCX_struct_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hpl : pl.Valid) (hS : Le16 S) (hshape : Phase1TreeRX A e) (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e.instrStepEnv (EnvGTCX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRuleSX (ThreadRuleRXGS.ofSafelyEnvGTRCX hpl hS hshape hpost hstuck hB) :=
+  NoFaultRuleSX.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp => by
+    obtain ⟨σ, hQ⟩ := InvGR.q_atX rF t h he hg ht E hnp
+    exact noFault_QX64TC_in hnf hpost t.st σ tree hQ hex
 
 end LinkTC
 

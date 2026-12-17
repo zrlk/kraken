@@ -305,7 +305,7 @@ theorem step_4 (hpc : t.st.st.2 = pcA 4) (hz : w32 t.st.st.1.regs.X2 = 0#32) :
     (oc.thread.st.st.2 = pcA 5 ∧ w32 oc.thread.st.st.1.regs.X2 = 0#32) := by
   have hat := hS.st.at (by decide) (by decide) hpc
   obtain ⟨tree, st, c', hex, hr, hfi, hm⟩ := stepOne_fi Arch.armv8 hs ho
-  rw [exec_casa _ hat hS.st.x0 hS.st.dl] at hex
+  rw [exec_casa _ hat hS.st.x0 hS.st.dl hS.st.al] at hex
   obtain rfl := Option.some.inj hex
   rw [deps_4 _ hat] at hr hfi
   obtain ⟨tr, old, c1, hx, rfl, hc⟩ := run_rmwo_ctx Arch.armv8 tid _ rfl hr
@@ -347,7 +347,7 @@ theorem step_7 (hpc : t.st.st.2 = pcA 7) :
         prom := c'.prom }.setRegView (.x 2) ν ν := by
   have hat := hS.st.at (by decide) (by decide) hpc
   obtain ⟨tree, st, c', hex, hr, hfi, hm⟩ := stepOne_fi Arch.armv8 hs ho
-  rw [exec_ldr_l _ hat hS.st.x0 hS.st.dl] at hex
+  rw [exec_ldr_l _ hat hS.st.x0 hS.st.dl hS.st.al] at hex
   obtain rfl := Option.some.inj hex
   rw [deps_7 _ hat] at hr hfi
   obtain ⟨ts, v, hx, rfl⟩ := run_load_ctx Arch.armv8 tid _ hr
@@ -380,17 +380,17 @@ theorem noXcl {t : Thread isa} (hS : SInv l c t.st) : ∀ tree, isa.exec t.st = 
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_mov3 _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
   · rw [exec_mov2 _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
-  · rw [exec_casa _ (hSt.at (by decide) (by decide) hpc) hSt.x0 hSt.dl] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_casa _ (hSt.at (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al] at hex; cases hex; exact fun _ => trivial
   · rw [exec_cbz _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
-  · rw [exec_ldr_l _ (hSt.at (by decide) (by decide) hpc) hSt.x0 hSt.dl] at hex; cases hex
+  · rw [exec_ldr_l _ (hSt.at (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al] at hex; cases hex
     exact ⟨rfl, fun _ => trivial⟩
   · rw [exec_cbnz _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
   · rw [exec_b_try _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
-  · rw [exec_ldr_c _ (hSt.at (by decide) (by decide) hpc) hSt.x1 hSt.dc] at hex; cases hex
+  · rw [exec_ldr_c _ (hSt.at (by decide) (by decide) hpc) hSt.x1 hSt.dc hSt.ac] at hex; cases hex
     exact ⟨rfl, fun _ => trivial⟩
   · rw [exec_add5 _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
-  · rw [exec_str_c _ (hSt.at (by decide) (by decide) hpc) hSt.x1 hSt.dc] at hex; cases hex; exact fun _ => trivial
-  · rw [exec_stlr _ (hSt.at (by decide) (by decide) hpc) hSt.x0 hSt.dl] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_str_c _ (hSt.at (by decide) (by decide) hpc) hSt.x1 hSt.dc hSt.ac] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_stlr _ (hSt.at (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al] at hex; cases hex; exact fun _ => trivial
   · rw [exec_b_done _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
   · have := stepOne_end hSt hpc Arch.armv8 0 default
     simp [stepOne, hex] at this
@@ -440,7 +440,7 @@ theorem cut_7 {a₁ n : Nat} {q t : Thread isa} {oc : Outcome isa} {r : Thread i
   simp only [Prod.mk.injEq] at hxe
   obtain ⟨rfl, rfl, hc₂⟩ := hxe
   have hat := hqi.sinv.st.at (by decide) (by decide) hqpc
-  have hex := exec_ldr_l _ hat hqi.sinv.st.x0 hqi.sinv.st.dl
+  have hex := exec_ldr_l _ hat hqi.sinv.st.x0 hqi.sinv.st.dl hqi.sinv.st.al
   have hr : .ok (goto q.st { q.st.st.1 with regs := q.st.st.1.regs.setXReg .X2 (BitVec.setWidth 64
       (BitVec.setWidth 32 v)) } (pcA 8), c₂) ∈
       runTree Arch.armv8 tid (instrViews q (isa.deps q.st)) (ctx0 tid q mem) (.load .plain false (L4 l) fun v =>

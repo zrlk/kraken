@@ -103,6 +103,8 @@ structure FnCode2 (exe : _root_.Executable) (prog : List Directive) (endPc : Int
   hcallL : ∀ q ∈ Scc.Lower.litWalk2 lcx.prog lits d.body, CallLk lcx.prog q
   hcnt : Scc.Lower.countsB lcx.prog [] [] lits d.body = true
   hxchg : xchgsB [] [] d.body = true
+  /-- No tail call on the walk (`T`): an `Accepted2` body has none. -/
+  hnt : ∀ f is a ts, ¬ T (.tail f is a ts)
   /-- The parameter's word count: the body's environment (`env2`) and the literal walk's start
   (`params2`, `shapeOf`) are the parameter's, the prologue's spill its registers'. -/
   na : Nat
@@ -132,6 +134,7 @@ def ProEdge2 (p : Prog) (lbl : WeakMem.AllocLabel → Option Nat) (lsize : WeakM
     (c : FnCode2 exe prog endPc RaOk Cd i T d) (fp ra : BitVec 64) (tp : UInt64) (c0 : Ctl)
     (J : AS → Ctl → Prop) : Prop :=
   ∀ σ c', J σ c' →
+    (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0 ∧
     ms.rt (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat ∧
     ms.mp ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ false ∧
     (∀ m, F m → Mem.loadInt m.dmem (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)) 8 = none) ∧
@@ -231,7 +234,8 @@ theorem proSeg2 {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 → List D
   have hF64 : (Int64.ofInt c.cx.frame).toInt = c.cx.frame := toInt_ofInt_small (by omega) (by omega)
   have h16 := c.h16
   exact prologue_seg_ofW c.hp c.hend c.hpro (by rw [hF64]; omega) (by rw [hF64]; omega) hF hR hal
-    (by rw [hF64]; exact hlo) hhi c.hps rfl (oF_le_oFr c.cx hF64) hWpro hedge
+    (by rw [hF64]; exact hlo) hhi c.hps rfl (oF_le_oFr c.cx hF64) hWpro (fun σ c' hJ => (hedge σ c' hJ).2)
+    (htcb8 := fun σ c' hJ => (hedge σ c' hJ).1)
 
 /-- **A function's segment from its body's**: the prologue (`proSeg2`)
 then the body's segment at the same context. -/
@@ -272,7 +276,7 @@ theorem bodySpecC2_of {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 → 
     (addC2_of c.hf c.h1 c.h16 hF hR hal hlo hhi hCd hW₀ hW hWp hab c.lcx tp)
     (subC2_of c.hf c.h1 c.h16 hF hR hal hlo hhi hCd hW₀ hW hWp c.lcx tp)
     (pureMv2_of c.lcx tp) (splitMv2_of c.lcx tp) (unpackMv2_of c.lcx tp)
-    (ifC2_of c.hf c.h1 c.h16 hF hR hal hlo hhi hCd hW₀ hW c.lcx tp)
+    (ifC2_of c.hf c.h1 c.h16 hF hR hal hlo hhi hCd hW₀ hW c.lcx tp) c.hnt
     d.body c.env 0 "entry" 0 c.r 0 _ c.lits [] [] c.hr c.hfr (c.hcode ra hra) (c.hbl ra hra) c.hWk
     (fun q hq => ⟨c.hlit q hq, c.hcallL q hq⟩) c.hretL c.hcnt c.hxchg c0 hg0
 

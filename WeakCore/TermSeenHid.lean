@@ -290,7 +290,7 @@ theorem seenHid_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {M
     {c0 c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
     {th : TTh} {r : Memory × List Ts × TTh}
     (X : TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r)
-    (hsc : ∀ {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx} {Rf Rs : Res},
+    (hsc : (¬ ∃ x nm a e, th.term = .let_ x (.ext nm a) e) → ∀ {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx} {Rf Rs : Res},
       EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs → StepScope cx th.term ∨ StepScopeR th.σs cx th.term)
     (hvr : EnvVR th) {E' : TEnv}
     (hE' : E'.sto = cutSto Eg i ∧ E'.pfr = Eg.pfr ∧ E'.ini = Eg.ini ∧ E'.rini = Eg.rini ∧ E'.tid = i)
@@ -307,7 +307,7 @@ theorem seenHid_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {M
     have e1 : (CE η).ini = Eg.ini := by rw [hCE]; rfl
     have e2 : (CE η).rini = Eg.rini := by rw [hCE]; rfl
     simp only [TEnv.rc, hE'.2.2.1, hE'.2.2.2.1, e1, e2]
-  have hs := hsc ⟨hCE, htid, hE, hT, htv, hFI, hsum⟩
+  have hs := hsc (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h) ⟨hCE, htid, hE, hT, htv, hFI, hsum⟩
   rw [hterm] at hs hT
   obtain ⟨t, μs, u, hpk, hcu, ho⟩ := store_target hT.1 hFI htv hs
   have hi0 := hFI.1

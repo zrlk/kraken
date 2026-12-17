@@ -211,6 +211,20 @@ theorem hm_refOf (h : Option Point) (ws : List Operand) (what : String) :
   unfold refOf <;> hm
 macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_refOf)
 
+theorem hm_lendPair (h : Option Point) (env : Env) (a : At) (what : String) :
+    HM h (lendPair env a what) := by
+  unfold lendPair <;> hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_lendPair)
+
+theorem hm_lendHeader (h : Option Point) (o : Scc.ObjLayout) (τ : Ty) (b : Reg) (k : Operand) :
+    HM h (lendHeader o τ b k) := by
+  unfold lendHeader <;> hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_lendHeader)
+
+theorem hm_lowerRebind (h : Option Point) (env : Env) (a : At) : HM h (lowerRebind env a) := by
+  unfold lowerRebind <;> hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_lowerRebind)
+
 theorem hm_offAdd (h : Option Point) (a b : Operand) :
     HM h (offAdd a b) := by
   unfold offAdd <;> hm
@@ -220,6 +234,16 @@ theorem hm_offMul (h : Option Point) (i : Operand) (c : Nat) :
     HM h (offMul i c) := by
   unfold offMul <;> hm
 macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_offMul)
+
+theorem hm_cellAddrsBig (h : Option Point) (b : Reg) (sb tb : Nat) (bias : Int) (sl : List (Bool × Nat)) :
+    HM h (cellAddrsBig b sb tb bias sl) := by
+  unfold cellAddrsBig <;> hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_cellAddrsBig)
+
+theorem hm_cellAddrsImm (h : Option Point) (b : Reg) (bias : Int) (w : UInt64) (sl : List (Bool × Nat)) :
+    HM h (cellAddrsImm b bias w sl) := by
+  unfold cellAddrsImm <;> hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_cellAddrsImm)
 
 theorem hm_cellAddrs (h : Option Point) (o : Scc.ObjLayout) (base off : Operand) (u : Ty) :
     HM h (cellAddrs o base off u) := by
@@ -347,9 +371,180 @@ theorem hm_devFld (h : Option Point) (i : Nat) (base off : Operand) (c1 c2 : Ty)
   unfold devFld; hm
 macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_devFld)
 
+theorem hm_regionBase_regionAdd (h : Option Point) (b : Reg) (sub : Bool) (off : Operand) (used : Bool) :
+    HM h (regionBase.regionAdd b sub off used) := by
+  unfold regionBase.regionAdd; (try dsimp only); hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_regionBase_regionAdd)
+
+theorem hm_regionBase (h : Option Point) (b : Reg) (sub : Bool) (off : Operand) (used : Bool) :
+    HM h (regionBase b sub off used) := by
+  unfold regionBase; (try dsimp only); hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_regionBase)
+
+theorem hm_cellAddrs3 (h : Option Point) (o : Scc.ObjLayout) (base so to : Operand) (u : Ty) :
+    HM h (cellAddrs3 o base so to u) := by
+  unfold cellAddrs3; (try dsimp only); hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_cellAddrs3)
+
+theorem hm_slotLoc3 (h : Option Point) (base so to i : Operand) (u : Ty) :
+    HM h (slotLoc3 base so to i u) := by
+  unfold slotLoc3; (try dsimp only); hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_slotLoc3)
+
+theorem hm_offHi (h : Option Point) (x : Operand) :
+    HM h (offHi x) := by
+  unfold offHi; (try dsimp only); hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_offHi)
+
+theorem hm_locWords (h : Option Point) (μ : Mode) (c : Ty) (b so to : Operand) :
+    HM h (locWords μ c b so to) := by
+  unfold locWords; (try dsimp only); hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_locWords)
+
+theorem hm_locOf2 (h : Option Point) (μ : Mode) (c : Ty) (base off : Operand) :
+    HM h (locOf2 μ c base off) := by
+  unfold locOf2; (try dsimp only); hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_locOf2)
+
+theorem hm_fld3 (h : Option Point) (μ : Mode) (i : Nat) (b so to : Operand) (c1 c2 : Ty) :
+    HM h (fld3 μ i b so to c1 c2) := by
+  unfold fld3; (try dsimp only); hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_fld3)
+
 theorem hm_ifnullBind (h : Option Point) (t : Ty) (p : Operand) : HM h (ifnullBind t p) := by
   unfold ifnullBind; hm
 macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_ifnullBind)
+
+-- The sum steps (`Scc.Lower.Sum`).
+/-- The compare chain of a sum dispatch, given its arm bodies. -/
+theorem hm_sum_chain (h : Option Point) (v : Operand) (cs : List (Nat × B Unit)) (hc : ∀ c ∈ cs, HM h c.2) :
+    HM h (Scc.Lower.Sum.chain v cs) := by
+  induction cs with
+  | nil => simp only [Scc.Lower.Sum.chain]; exact hm_terminate _ _
+  | cons c rest ih =>
+    obtain ⟨k, body⟩ := c
+    rcases rest with _ | ⟨d, rest⟩
+    · simp only [Scc.Lower.Sum.chain]; exact hc _ (List.mem_singleton_self _)
+    · simp only [Scc.Lower.Sum.chain]
+      have hb : HM h body := hc _ List.mem_cons_self
+      have hr : HM h (Scc.Lower.Sum.chain v (d :: rest)) :=
+        ih fun c hc' => hc c (List.mem_cons_of_mem _ hc')
+      hm
+      all_goals first | exact hb | exact hr
+
+theorem hm_sum_chain_map {α : Type} (h : Option Point) (v : Operand) (xs : List α) (f : α → Nat)
+    (g : α → B Unit) (hg : ∀ a, HM h (g a)) : HM h (Scc.Lower.Sum.chain v (xs.map fun a => (f a, g a))) :=
+  hm_sum_chain h v _ fun c hc => by
+    simp only [List.mem_map] at hc
+    obtain ⟨a, -, rfl⟩ := hc
+    exact hg a
+
+-- `hm` for a sum dispatch, with its arm continuation `hk`; every step is matched
+-- reducibly, so the large arm terms are not unfolded.
+set_option hygiene false in
+macro "hm_disp" : tactic => `(tactic| repeat' (first
+  | with_reducible intro _
+  | with_reducible (first
+    | exact hk _ _
+    | exact HM.throw _
+    | exact HM.pure _
+    | exact hm_terminate _ _
+    | exact hm_startBlock _ _
+    | exact hm_freshLabel _
+    | exact hm_fresh _
+    | exact hm_emit _ _
+    | exact hm_binR _ _ _ _ _
+    | (apply hm_sum_chain_map; intro _)
+    | apply HM.bind)
+  | split))
+
+theorem hm_sum_dispatch_enum (h : Option Point) (arms : List Scc.Lower.Sum.Arm) (ws : List Operand)
+    (k : Nat → List Operand → B Unit) (hk : ∀ j p, HM h (k j p)) :
+    HM h (Scc.Lower.Sum.dispatch ⟨arms, .enum⟩ ws k) := by
+  rcases ws with _ | ⟨w, _ | ⟨w2, rest⟩⟩ <;> simp only [Scc.Lower.Sum.dispatch] <;> hm_disp
+
+theorem hm_sum_dispatch_wide (h : Option Point) (arms : List Scc.Lower.Sum.Arm) (tr : Bool) (sc : Nat)
+    (ws : List Operand) (k : Nat → List Operand → B Unit) (hk : ∀ j p, HM h (k j p)) :
+    HM h (Scc.Lower.Sum.dispatch ⟨arms, .wide tr sc⟩ ws k) := by
+  rcases ws with _ | ⟨t, rest⟩ <;> simp only [Scc.Lower.Sum.dispatch] <;> hm_disp
+
+theorem hm_sum_dispatch_niche (h : Option Point) (arms : List Scc.Lower.Sum.Arm) (off : Nat)
+    (ws : List Operand) (k : Nat → List Operand → B Unit) (hk : ∀ j p, HM h (k j p)) :
+    HM h (Scc.Lower.Sum.dispatch ⟨arms, .niche off⟩ ws k) := by
+  rcases ws with _ | ⟨w, rest⟩
+  · simp only [Scc.Lower.Sum.dispatch]; exact HM.throw _
+  unfold Scc.Lower.Sum.dispatch
+  dsimp only
+  generalize List.filter (fun x : Scc.Lower.Sum.Arm × Nat => x.fst.k == .ptr || x.fst.k == .opt) arms.zipIdx = P
+  generalize List.filter (fun x : Scc.Lower.Sum.Arm × Nat => x.fst.k == .nil || x.fst.k == .opt) arms.zipIdx = S
+  hm_disp
+
+/-- The dispatch on a sum value, given its arm continuation. -/
+theorem hm_sum_dispatch (h : Option Point) (tb : Scc.Lower.Sum.Table) (ws : List Operand)
+    (k : Nat → List Operand → B Unit) (hk : ∀ j p, HM h (k j p)) : HM h (Scc.Lower.Sum.dispatch tb ws k) := by
+  rcases tb with ⟨arms, _ | off | ⟨tr, sc⟩⟩
+  · exact hm_sum_dispatch_enum h arms ws k hk
+  · exact hm_sum_dispatch_niche h arms off ws k hk
+  · exact hm_sum_dispatch_wide h arms tr sc ws k hk
+
+theorem hm_sum_tableB (h : Option Point) (t : Ty) : HM h (Scc.Lower.Sum.tableB t) := by
+  unfold Scc.Lower.Sum.tableB; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_tableB)
+
+theorem hm_sum_armAt (h : Option Point) (tb : Scc.Lower.Sum.Table) (j : Nat) :
+    HM h (Scc.Lower.Sum.armAt tb j) := by
+  unfold Scc.Lower.Sum.armAt; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_armAt)
+
+theorem hm_sum_addSlot (h : Option Point) (p : Operand) (g : Nat) : HM h (Scc.Lower.Sum.addSlot p g) := by
+  unfold Scc.Lower.Sum.addSlot; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_addSlot)
+
+theorem hm_sum_optWord (h : Option Point) (p : Operand) (j g : Nat) : HM h (Scc.Lower.Sum.optWord p j g) := by
+  unfold Scc.Lower.Sum.optWord; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_optWord)
+
+theorem hm_sum_encode (h : Option Point) (tb : Scc.Lower.Sum.Table) (j : Nat) (p : List Operand) :
+    HM h (Scc.Lower.Sum.encode tb j p) := by
+  unfold Scc.Lower.Sum.encode; hm
+  all_goals (dsimp only; hm)
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_encode)
+
+theorem hm_sum_ofArm (h : Option Point) (t : Ty) (j : Nat) (p : List Operand) :
+    HM h (Scc.Lower.Sum.ofArm t j p) := by
+  unfold Scc.Lower.Sum.ofArm; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_ofArm)
+
+theorem hm_sum_joinRegs (h : Option Point) (t : Ty) : HM h (Scc.Lower.Sum.joinRegs t) := by
+  unfold Scc.Lower.Sum.joinRegs; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_joinRegs)
+
+theorem hm_sum_intoJoin (h : Option Point) (js : List Reg) (q : List Operand) (l : Label) :
+    HM h (Scc.Lower.Sum.intoJoin js q l) := by
+  unfold Scc.Lower.Sum.intoJoin; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_intoJoin)
+
+theorem hm_sum_traceRegs (h : Option Point) (t : Ty) (q : List Operand) :
+    HM h (Scc.Lower.Sum.traceRegs t q) := by
+  unfold Scc.Lower.Sum.traceRegs; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_traceRegs)
+
+theorem hm_sum_inject (h : Option Point) (t : Ty) (ws : List Operand) (S : Ty) (off : Nat) :
+    HM h (Scc.Lower.Sum.inject t ws S off) := by
+  unfold Scc.Lower.Sum.inject
+  hm
+  all_goals (apply hm_sum_dispatch; intro _ _; hm)
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_inject)
+
+theorem hm_sum_caseOf (h : Option Point) (u w : Ty) (ws : List Operand) :
+    HM h (Scc.Lower.Sum.caseOf u w ws) := by
+  unfold Scc.Lower.Sum.caseOf
+  hm
+  all_goals (apply hm_sum_dispatch; intro _ _; hm)
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_sum_caseOf)
+
+theorem hm_caseStep (h : Option Point) (env : Env) (a : At) : HM h (caseStep env a) := by
+  unfold caseStep; hm
 
 -- The arms of `opPart` 0, proved one by one.
 theorem hm_lowerOp_fld (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (i : Nat)
@@ -388,6 +583,14 @@ theorem hm_lowerOp_3 (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : St
     (hp : opPart op = 3) : HM h (lowerOp cx env x op) := by
   cases op <;> simp [opPart] at hp <;> simp only [lowerOp] <;> hm
 
+theorem hm_lowerOp_4 (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op)
+    (hp : opPart op = 4) : HM h (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at hp <;> simp only [lowerOp] <;> hm
+
+theorem hm_lowerOp_5 (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op)
+    (hp : opPart op = 5) : HM h (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at hp <;> simp only [lowerOp] <;> hm
+
 theorem hm_lowerOp (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) :
     HM h (lowerOp cx env x op) := by
   cases op with
@@ -403,6 +606,8 @@ theorem hm_lowerOp (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : Stri
       | exact hm_lowerOp_1 h cx env x _ rfl
       | exact hm_lowerOp_2 h cx env x _ rfl
       | exact hm_lowerOp_3 h cx env x _ rfl
+      | exact hm_lowerOp_4 h cx env x _ rfl
+      | exact hm_lowerOp_5 h cx env x _ rfl
 macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_lowerOp)
 
 theorem hm_splitStep (h : Option Point) (env : Env) (a : At) : HM h (splitStep env a) := by
@@ -860,6 +1065,65 @@ theorem lowerExpr_marks (cx : Scc.Lower.Ctx) (e : Expr) : ∀ (env : Env) (s s' 
         · rcases hm8 mk hk with hk | hk
           · rw [hk6] at hk
             rcases hm5 mk hk with hk | hk
+            · exact Or.inl hk
+            · exact Or.inr ⟨_, List.mem_cons_self .., Option.some.inj hk⟩
+          · right; rw [hk]; exact InW.cons (InW.append_left (InW.head (mem_lowerEnvs2_head _ _ _ _)))
+        · exact Or.inr (InW.cons (InW.append_left hk))
+      · right; rw [hk]; exact InW.cons (InW.append_right (InW.head (mem_lowerEnvs2_head _ _ _ _)))
+    · exact Or.inr (InW.cons (InW.append_right hk))
+  | case a x e₁ y e₂ ih1 ih2 =>
+    intro env s s' hc hr
+    have h0 : setHere (env, Expr.case a x e₁ y e₂) s =
+        .ok ((), { s with here := some (env, .case a x e₁ y e₂) }) := rfl
+    rw [lowerExpr, Scc.Lower.Inv.bind_ok h0] at hr
+    have hc1 : ∀ P : Point, (BState.cur { s with here := some P }).isSome = true := fun _ => hc
+    obtain ⟨⟨t, ws⟩, s1, h1, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨⟨u, w⟩, s2, h2, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨⟨lx, jx, ly, jy⟩, s3, h3, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨_, s7, h7, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s8, h8, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s9, h9, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨_, s10, h10, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s11, h11, hr⟩ := bind_ok_inv hr
+    have hl : caseStep env a { s with here := some (env, .case a x e₁ y e₂) } = .ok ((u, w, jx, jy), s3) := by
+      unfold caseStep
+      exact (Scc.Lower.Inv.bind_ok h1).trans ((Scc.Lower.Inv.bind_ok h2).trans
+        ((Scc.Lower.Inv.bind_ok h3).trans rfl))
+    obtain ⟨-, hm3⟩ := hm_caseStep _ env a _ _ s3 rfl hl
+    have hrun : runB (caseStep env a) s.next = some ((u, w, jx, jy), s3.next) :=
+      (runB_some_iff (resp_caseStep env a) (hc1 _)).2 ⟨s3, hl, rfl⟩
+    have hm8 := startMark_marks h7 h8
+    obtain ⟨s7', h7', hn7, hc7⟩ := startBlock_shape lx s3
+    rw [h7'] at h7; cases h7
+    obtain ⟨hn8, hc8, -, -⟩ := markAt_ok h8
+    have hc8' : s8.cur.isSome = true := by rw [hc8]; exact hc7
+    have hrunY : runB (lowerExpr cx ((x, u, jx.map .reg) :: env) e₁) s8.next = _ :=
+      (runB_some_iff (resp_lowerExpr cx e₁ _) hc8').2 ⟨s9, h9, rfl⟩
+    have hm11 := startMark_marks h10 h11
+    obtain ⟨s10', h10', hn10, hc10⟩ := startBlock_shape ly s9
+    rw [h10'] at h10; cases h10
+    obtain ⟨hn11, hc11, -, -⟩ := markAt_ok h11
+    have hc11' : s11.cur.isSome = true := by rw [hc11]; exact hc10
+    have hn83 : s8.next = s3.next := hn8.trans hn7
+    have hW : lowerEnvs2 cx env s.next (.case a x e₁ y e₂) = (.case a x e₁ y e₂, env, s.next) ::
+        (lowerEnvs2 cx ((x, u, jx.map .reg) :: env) s8.next e₁ ++
+          lowerEnvs2 cx ((y, w, jy.map .reg) :: env) s11.next e₂) := by
+      rw [lowerEnvs2, hrun]
+      dsimp only
+      rw [← hn83, hrunY]
+      dsimp only
+      rw [hn11, hn10]
+    intro mk hk
+    rw [hW]
+    rcases ih2 _ s11 s' hc11' hr mk hk with hk | hk
+    · rcases hm11 mk hk with hk | hk
+      · rcases ih1 _ s8 s9 hc8' h9 mk hk with hk | hk
+        · rcases hm8 mk hk with hk | hk
+          · rcases hm3 mk hk with hk | hk
             · exact Or.inl hk
             · exact Or.inr ⟨_, List.mem_cons_self .., Option.some.inj hk⟩
           · right; rw [hk]; exact InW.cons (InW.append_left (InW.head (mem_lowerEnvs2_head _ _ _ _)))

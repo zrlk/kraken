@@ -41,6 +41,8 @@ structure StartW (f d : BitVec 64) (s : State) : Prop where
   x1 : s.st.1.regs.X1.toBitVec = d
   df : Mem.loadInt s.st.1.dmem f 4 = none
   dd : Mem.loadInt s.st.1.dmem d 4 = none
+  /-- The flag and data words are naturally aligned (rule H). -/
+  al : SharedEnv.Layout.Aligned [(f, 4), (d, 4)]
 
 /-- The reader at its start (the label `spin`), as `StartW`. -/
 structure StartR (f d : BitVec 64) (s : State) : Prop where
@@ -52,6 +54,8 @@ structure StartR (f d : BitVec 64) (s : State) : Prop where
   x1 : s.st.1.regs.X1.toBitVec = d
   df : Mem.loadInt s.st.1.dmem f 4 = none
   dd : Mem.loadInt s.st.1.dmem d 4 = none
+  /-- The flag and data words are naturally aligned (rule H). -/
+  al : SharedEnv.Layout.Aligned [(f, 4), (d, 4)]
 
 /-- The parameters with the ghost token chosen. -/
 def ghostParams (f d : BitVec 64) : Params where
@@ -67,11 +71,11 @@ theorem ghostParams_mpLocs {f d : BitVec 64} (hfd : f ≠ d) : MpLocs (ghostPara
 
 theorem StartW.frame {f d : BitVec 64} {s : State} (h : StartW f d s) :
     FrameW (ghostParams f d) s ∧ AtPos mpWriter s 0 :=
-  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.df, h.dd⟩, h.pc⟩
+  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.df, h.dd, h.al⟩, h.pc⟩
 
 theorem StartR.frame {f d : BitVec 64} {s : State} (h : StartR f d s) :
     FrameR (ghostParams f d) s ∧ AtPos mpReader s 0 :=
-  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.df, h.dd⟩, h.pc⟩
+  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.df, h.dd, h.al⟩, h.pc⟩
 
 end Start
 

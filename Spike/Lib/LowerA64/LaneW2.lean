@@ -75,7 +75,12 @@ theorem nodeW_sfacts_ldH {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K 
   nodeW_postO hI rfl hok hR hR8 hl hh hsub hFO fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc : CellAt s d 4 := (hcode s hs hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
     obtain ⟨hmr, hun⟩ := ha σ c s.st.1 hJ hD
-    have hex := hd s _ hc (by rw [hA.regs]) hun (agrees_of_decls hdc _ _)
+    cases hal : EvTree.naturallyAligned 8 (ad σ.regs) with
+    | false =>
+      obtain ⟨_, hf⟩ := hd.2 s _ hc (by rw [hA.regs]) hun hal
+      exact sfacts_fault (hC σ c hJ) hP hc hns hf hO
+    | true =>
+    have hex := hd.1 s _ hc (by rw [hA.regs]) hun hal (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown, htk⟩ := load_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := fun v => { s.st.1 with regs := s.st.1.regs.setRegOrZr (.low (.reg t) .W64) (v.setWidth 64) })
       hmr (fun _ => (next_same hI hpc hph _).2) (fun _ => (next_same hI hpc hph _).1)
@@ -98,7 +103,12 @@ theorem nodeW_sfacts_stH {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K 
   nodeW_postO hI rfl hok hR hR8 hl hh hsub hFO fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc : CellAt s d 4 := (hcode s hs hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
     obtain ⟨hmw, hun, hno⟩ := ha σ c s.st.1 hJ hD
-    have hex := hd s _ hc (by rw [hA.regs]) hun (agrees_of_decls hdc _ _)
+    cases hal : EvTree.naturallyAligned 8 (ad σ.regs) with
+    | false =>
+      obtain ⟨_, hf⟩ := hd.2 s _ hc (by rw [hA.regs]) hun hal
+      exact sfacts_fault (hC σ c hJ) hP hc hns hf hO
+    | true =>
+    have hex := hd.1 s _ hc (by rw [hA.regs]) hun hal (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown', htk⟩ := store_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := s.st.1) (V := (s.st.1.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128) hmw
       (next_same hI hpc hph _).2 (.inl ⟨(next_same hI hpc hph _).1, hno s⟩)
@@ -116,7 +126,13 @@ theorem nodeW_ab_ldH {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJ⟩
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc : CellAt s d 4 := (hcode s hs hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
-  have hex := hd s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) (agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (ad σ.regs) with
+  | false =>
+    obtain ⟨_, hf⟩ := hd.2 s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) hal
+    refine ⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc hns) fun t ht => ?_, fun _ h => h⟩
+    rw [hf] at ht; cases ht; trivial
+  | true =>
+  have hex := hd.1 s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) hal (agrees_of_decls hdc _ _)
   refine ⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc hns) fun t ht => ?_, fun _ h => h⟩
   rw [hex] at ht
   cases ht
@@ -134,7 +150,13 @@ theorem nodeW_ab_stH {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJ⟩
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc : CellAt s d 4 := (hcode s hs hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
-  have hex := hd s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) (agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (ad σ.regs) with
+  | false =>
+    obtain ⟨_, hf⟩ := hd.2 s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) hal
+    refine ⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc hns) fun t ht => ?_, fun _ h => h⟩
+    rw [hf] at ht; cases ht; trivial
+  | true =>
+  have hex := hd.1 s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) hal (agrees_of_decls hdc _ _)
   refine ⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc hns) fun t ht => ?_, fun _ h => h⟩
   rw [hex] at ht
   cases ht
@@ -148,7 +170,13 @@ theorem nodeW_noWr_ldH {n : ND} {d : Directive} {t : XReg} {ad : Reg64s → BitV
     NodeW (fun s _ => (∀ L, ¬ WrAt s L) ∧ abi.atSys s = false) (fun _ _ => False) exe endPc R F n := by
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJ⟩
   have hc : CellAt s d 4 := (hcode s hs hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
-  have hex := hd s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) (agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (ad σ.regs) with
+  | false =>
+    obtain ⟨_, hf⟩ := hd.2 s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) hal
+    exact ⟨⟨fun L hL => (by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h),
+      atSvc_false_of_cellAt hc hns⟩, fun _ h => h⟩
+  | true =>
+  have hex := hd.1 s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) hal (agrees_of_decls hdc _ _)
   exact ⟨⟨noWr_load hex, atSvc_false_of_cellAt hc hns⟩, fun _ h => h⟩
 
 /-- **A heap word's store writes only its word and is off a system
@@ -161,7 +189,13 @@ theorem nodeW_wr_stH {n : ND} {d : Directive} {t : XReg} {ad : Reg64s → BitVec
       abi.atSys s = false) (fun _ _ => False) exe endPc R F n := by
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJ⟩
   have hc : CellAt s d 4 := (hcode s hs hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
-  have hex := hd s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) (agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (ad σ.regs) with
+  | false =>
+    obtain ⟨_, hf⟩ := hd.2 s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) hal
+    exact ⟨⟨⟨σ, hJ, hD, fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h⟩,
+      atSvc_false_of_cellAt hc hns⟩, fun _ h => h⟩
+  | true =>
+  have hex := hd.1 s _ hc (by rw [hA.regs]) (ha σ c s.st.1 hJ hD) hal (agrees_of_decls hdc _ _)
   exact ⟨⟨⟨σ, hJ, hD, fun L hL => wrAt_store hex hL⟩, atSvc_false_of_cellAt hc hns⟩, fun _ h => h⟩
 
 end Node

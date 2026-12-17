@@ -17,7 +17,7 @@
   concrete at the runner's declarations
   (`swp_counter_envG_runner_noFault_concrete`).
 - **Program level**: the address run as a value specification at `G = ⊤`
-  (`swpSpecA`, `ValSpecA.ofAddr`), so no configuration reachable from the
+  (`swpSpecA`, `ValSpecA.ofAddrIn`, both words naturally aligned), so no configuration reachable from the
   runner's start states, under any architecture and promises included, has a
   faulting step (`swp_counter_envG_runner_faultFree`,
   `a64_faultFree_of_addrSpecs`); concrete
@@ -115,12 +115,13 @@ theorem swpInv_init_declsA {ds : Decls} (hsz : ds.StrictSized) {N : Nat} {l c : 
 end Rule
 
 /-- **No fault at the runner's declarations** for the SWP worker's rule:
-for strict sized `ds` agreeing with `{}` on the lock and the counter words. -/
+for strict sized `ds` agreeing with `{}` on the lock and the counter words,
+both words naturally aligned (rule H). -/
 theorem swp_counter_envG_runner_noFault [layout : _root_.Layout]
     [Executable.ValidLayout (layout swpWorker)] {ds : Decls} (hsz : ds.StrictSized) (P : Sys) (tid : Nat)
-    (l c : BitVec 64) (hag : ds.AgreesOnA (casS l c)) :
+    (l c : BitVec 64) (hal : (casS l c).Aligned) (hag : ds.AgreesOnA (casS l c)) :
     NoFaultRule (swpRule_envGC_declsA hsz P tid l c) :=
-  noFaultRule_ofSafelyEnvGRCMAD_rootD _ _ _ _ _ _ _ _ _ swpWorker_noFault hag
+  noFaultRule_ofSafelyEnvGRCMAD_rootD_in _ _ _ _ _ _ _ _ _ (swpWorker_noFault hal) hag
 
 /-! ## Program level -/
 
@@ -129,16 +130,16 @@ section Prog
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout swpWorker)]
 
 /-- The SWP worker's address run as a value specification at `G = ⊤`. -/
-def swpSpecA (l c : BitVec 64) : ValSpecA fun _ _ => True :=
-  .ofAddr (casS l c) (layout swpWorker) (layout swpWorker)
+def swpSpecA (l c : BitVec 64) (hal : (casS l c).Aligned) : ValSpecA fun _ _ => True :=
+  .ofAddrIn (casS l c) (layout swpWorker) (layout swpWorker)
     ((layout swpWorker).addrOf swpWorker.length) swpWorker_noPairs (MaskOf.refl _)
-    swpWorker_rmwLive swpWorker_noFault (rootOnlyDA_of_phase1TreeR swpWorker_phase1R)
+    swpWorker_rmwLive (swpWorker_noFault hal) (rootOnlyDA_of_phase1TreeR swpWorker_phase1R)
 
-theorem swpSpecA_holdsD {ds : Decls} {l c : BitVec 64} {s : isa.State}
-    (hst : WithDeclsD ds (StartState l c) s) : (swpSpecA l c).HoldsD ds s := by
+theorem swpSpecA_holdsD {ds : Decls} {l c : BitVec 64} {hal : (casS l c).Aligned} {s : isa.State}
+    (hst : WithDeclsD ds (StartState l c) s) : (swpSpecA l c hal).HoldsD ds s := by
   letI : CodeEnv := ⟨layout swpWorker⟩
   obtain ⟨hds, hst⟩ := hst
-  exact holdsD_ofAddr (st := s) hst.exe hds hst.endPc
+  exact holdsD_ofAddrIn (st := s) hst.exe hds hst.endPc
     (addrSafeA_of_partialTripleEnv (swpWorker_addr l c).uncount rfl hst.pc ⟨0, hst.x0, hst.x1, hst.dl, hst.dc⟩)
 
 /-- **No reachable configuration of SWP spinlock workers with the runner's
@@ -146,10 +147,10 @@ declarations has a faulting step**, under any architecture (promises
 included), for strict sized `ds` agreeing on the lock and the counter
 words. -/
 theorem swp_counter_envG_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.StrictSized)
-    (l c : BitVec 64) (hag : ds.AgreesOnA (casS l c)) {states : List isa.State} {initMem : List (Loc × Val)}
-    (hst : ∀ s ∈ states, WithDeclsD ds (StartState l c) s) :
+    (l c : BitVec 64) (hal : (casS l c).Aligned) (hag : ds.AgreesOnA (casS l c)) {states : List isa.State}
+    {initMem : List (Loc × Val)} (hst : ∀ s ∈ states, WithDeclsD ds (StartState l c) s) :
     Config.FaultFree A fuel (Config.init states initMem) :=
-  a64_faultFree_of_addrSpecs (fun _ => swpSpecA l c) (fun _ => ds) (fun _ => hsz) (fun _ => hag)
+  a64_faultFree_of_addrSpecs (fun _ => swpSpecA l c hal) (fun _ => ds) (fun _ => hsz) (fun _ => hag)
     (init_threads_ofA fun _ s hs => swpSpecA_holdsD (hst s (List.mem_of_getElem? hs)))
 
 end Prog
@@ -167,18 +168,22 @@ open Kraken.Promising.SLR.EnvG.A64Whole (withDeclsD_of)
 theorem swpDeclsD_agreesA : swpDeclsD.AgreesOnA (casS lockAddr counterAddr) := by
   decls_agrees_on_a
 
+/-- The runner's lock and counter words are naturally aligned. -/
+theorem swpS_aligned : (casS lockAddr counterAddr).Aligned := by
+  unfold lockAddr counterAddr; decide
+
 /-- **No fault at the runner's declarations**, concrete: the SWP worker's
 rule at `SwpConcrete.swpLayout` and `swpDeclsD`. -/
 theorem swp_counter_envG_runner_noFault_concrete (P : SpinCommon.Sys) (tid : Nat) :
     NoFaultRule (swpRule_envGC_declsA (layout := swpLayout) swpDeclsD_sized P tid lockAddr counterAddr) :=
-  swp_counter_envG_runner_noFault (layout := swpLayout) swpDeclsD_sized P tid _ _ swpDeclsD_agreesA
+  swp_counter_envG_runner_noFault (layout := swpLayout) swpDeclsD_sized P tid _ _ swpS_aligned swpDeclsD_agreesA
 
 /-- **`spinlock_swp2.kl` (`N = 2`) and `spinlock_swp3.kl` (`N = 3`) never
 fault**, from the runner's exact configuration (`N` workers `swpWorkerD0`,
 initial memory `SwpConcrete.initMem2`), under any architecture. -/
 theorem swp_counter_envG_runner_faultFree_concreteN (N : Nat) {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init (List.replicate N swpWorkerD0) initMem2) :=
-  swp_counter_envG_runner_faultFree (layout := swpLayout) swpDeclsD_sized _ _ swpDeclsD_agreesA
+  swp_counter_envG_runner_faultFree (layout := swpLayout) swpDeclsD_sized _ _ swpS_aligned swpDeclsD_agreesA
     fun _ hs => (List.eq_of_mem_replicate hs) ▸ withDeclsD_of rfl SwpPublic.worker0_start
 
 end Kraken.Promising.SLR.EnvG.A64SwpRunner

@@ -262,6 +262,36 @@ theorem promise_ths {c : Cfg} {i : Nat} {th : TTh} (hth : c.ths[i]? = some th) (
   simp only [promise, hth]
   simp [Array.set!, hi]
 
+/-- (Lend) Thread `i` stays present along `Solo i`. -/
+theorem solo_present {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' : Cfg}
+    (h : Solo p k arch i c c') : ∀ th, c.ths[i]? = some th → ∃ th', c'.ths[i]? = some th' := by
+  have hset : ∀ (d : Cfg) (th th1 : TTh), d.ths[i]? = some th → (d.ths.set! i th1)[i]? = some th1 := by
+    intro d th th1 hth
+    have hi : i < d.ths.size := by
+      rcases Nat.lt_or_ge i d.ths.size with h | h
+      · exact h
+      · simp [Array.getElem?_eq_none h] at hth
+    simp [Array.set!, hi]
+  induction h with
+  | refl c => intro th hth; exact ⟨th, hth⟩
+  | thread hc _ ih =>
+      intro th hth
+      unfold threadSteps at hc
+      rw [hth] at hc
+      simp only [List.mem_map] at hc
+      obtain ⟨⟨m1, p1, th1⟩, -, rfl⟩ := hc
+      exact ih th1 (hset _ th th1 hth)
+  | prom a v w _ _ ih => intro th hth; exact ih _ (promise_ths hth a v w)
+  | ext hc _ ih =>
+      intro th hth
+      rcases extSteps_thread hc hth with ⟨_, _, _, _, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩
+      · exact ih _ (hset _ th _ hth)
+      · exact ih _ (hset _ th _ hth)
+  | havoc hc _ ih =>
+      intro th hth
+      obtain ⟨-, th', -, h1, -⟩ := hc.stF
+      exact ih th' h1
+
 /-- (E1) Along `Solo i`, a thread of a kind `Q` that promising keeps and that has no thread step
 and no extern move (a spawn site) keeps its term and its promises only grow. -/
 theorem solo_stuck {p : Prog} {k : Promises.Knobs} {arch : Arch} {Q : TTh → Prop}
@@ -285,9 +315,13 @@ theorem solo_stuck {p : Prog} {k : Promises.Knobs} {arch : Arch} {Q : TTh → Pr
       intro th hth hs
       rw [hE th hs _ _ hth] at hc
       cases hc
-  | havoc hc _ ih =>
+  | havoc hc hrest ih =>
       intro th hth hs
-      exact absurd (hc.havocT hth) (hH th hs)
+      rcases hc.havocT hth with hH' | ⟨-, hp⟩
+      · exact absurd hH' (hH th hs)
+      · -- (Lend) an alloc move starts promise-free
+        obtain ⟨th', h1⟩ := solo_present (.havoc hc hrest) th hth
+        exact ⟨th', h1, by simp [hp]⟩
 
 /-- (E1) **A certified thread of such a kind has no promises.** -/
 theorem cert_stuck {p : Prog} {k : Promises.Knobs} {arch : Arch} {Q : TTh → Prop}
@@ -368,7 +402,7 @@ theorem siteNoProm_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cf
   | havoc i _ hh hcert =>
       by_cases hj : j = i
       · subst hj; exact cert_site hth hs hcert
-      · obtain ⟨-, -, -, -, -, -, hne, -⟩ := hh.st
+      · obtain ⟨-, -, -, -, -, -, hne, -⟩ := hh.stF
         rw [hne j hj] at hth; exact h0 j th hth hs
 
 theorem siteNoProm_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}

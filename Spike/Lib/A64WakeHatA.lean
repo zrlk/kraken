@@ -165,7 +165,7 @@ theorem hmid_boxA {ms0 : MemSide isaLSE2} {F0 : MachineData → Prop} (hprog : (
         ⟨⟨⟨hw, WakeH1Inv.x1W_off hc (by rw [haW]; exact ha)⟩, hnm⟩,
           fun s' (hk : KA s s') => hk.elim (fun h => ha (by rw [← haW]; unfold pcOf; rw [h.1]))
             fun h => hc h.1.1⟩) (WcMidW.noMsr hL' (by rw [eW]) hfence)
-    have hseg := WakeWc.wake_wc_mid_hatK (p := WakeT1.wakeSrc) (lbl := A64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+    have hseg := WakeWc.wake_wc_mid_hatK (ht8 := by show (t2 (Ly).lab + 56#64).toNat % 8 = 0; rw [t2, (Ly).lab_pin]; exact Spike.Lib.Align.toNat_add8 (k := 56) (Spike.Lib.Align.toNat_add8 (k := 136) ((Ly).words_al _ (Ly).pin_mem) (by decide)) (by decide)) (p := WakeT1.wakeSrc) (lbl := A64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
       (ms := ms1) (t := t) (W := fun s c => W1X lbs hp i E Dt Ctx ls0 l b n s c []) (K := KA)
       (M := StackM (WakeOSide.r1W hp i)) rfl hL' (by rw [eW]) hF hR hal hlo hhi
       (fun m m' h hd => ⟨hF m m' h.1 hd, WakeWc.stackM_r1 hhi48 hst hfit1 m m' h.2 hd⟩)

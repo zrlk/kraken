@@ -45,21 +45,37 @@ theorem caspTree_total {σ : Type} {ds : Decls} {k : RmwKind} {addr : BitVec 64}
     {cmp1 cmp2 new1 new2 : w.type} {ret : w.type → w.type → EvTree σ} (h : ∀ o1 o2, (ret o1 o2).Total A tid iv) :
     (caspTree ds k addr cmp1 cmp2 new1 new2 ret).Total A tid iv := by
   intro c hc hp hiv
+  unfold caspTree
+  split
+  · exact EvTree.Total.fault _ c hc hp hiv
+  rcases ha1 : atomicOK ds.lse2 w.bytes addr true with _ | _
+  · -- the first half is unaligned
+    simp only [accessH, EvTree.accessChecked, ha1]
+    refine EvTree.exists_run_choose 0 (EvTree.exists_run_choose 0 ?_)
+    simp only [Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, Bool.false_eq_true, ite_false]
+    exact ⟨_, List.mem_singleton.mpr rfl⟩
   rcases h1 : ds.resolve addr w.bytes with m1 | l1
   · -- the first half faults
-    simp only [caspTree, EvTree.access, h1]
+    simp only [accessH, EvTree.accessChecked, ha1, ite_true, EvTree.access, h1]
     refine EvTree.exists_run_choose 0 (EvTree.exists_run_choose 0 ?_)
     simp only [Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true]
     exact ⟨_, List.mem_singleton.mpr rfl⟩
+  rcases ha2 : atomicOK ds.lse2 w.bytes (addr + w.bytesv) true with _ | _
+  · -- the second half is unaligned: `succ = 0`, no write
+    simp only [accessH, EvTree.accessChecked, ha1, ha2, ite_true, EvTree.access, h1]
+    refine EvTree.exists_run_choose 0 (EvTree.exists_run_choose 0 ?_)
+    simp only [Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, Nat.reduceBEq, Bool.false_eq_true, ite_false]
+    refine EvTree.exists_run_rmw hc hp hiv fun c' _ _ _ _ => ?_
+    exact ⟨_, List.mem_singleton.mpr rfl⟩
   rcases h2 : ds.resolve (addr + w.bytesv) w.bytes with m2 | l2
   · -- the second half faults: `succ = 0`, no write
-    simp only [caspTree, EvTree.access, h1, h2]
+    simp only [accessH, EvTree.accessChecked, ha1, ha2, ite_true, EvTree.access, h1, h2]
     refine EvTree.exists_run_choose 0 (EvTree.exists_run_choose 0 ?_)
     simp only [Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, Nat.reduceBEq, Bool.false_eq_true, ite_false]
     refine EvTree.exists_run_rmw hc hp hiv fun c' _ _ _ _ => ?_
     exact ⟨_, List.mem_singleton.mpr rfl⟩
   have hne := halves_ne h1 h2
-  simp only [caspTree, EvTree.access, h1, h2]
+  simp only [accessH, EvTree.accessChecked, ha1, ha2, ite_true, EvTree.access, h1, h2]
   by_cases hm : ((c.mem.finalVal l1).setWidth w.bits == cmp1 && (c.mem.finalVal l2).setWidth w.bits == cmp2) = true
   · -- both halves match: `succ = 1`
     refine EvTree.exists_run_choose 1 (EvTree.exists_run_choose 0 ?_)
@@ -88,24 +104,28 @@ theorem toEv_total (ds : Decls) (e : Effects) : (toEv ds e).Total A tid iv := by
   | unimplemented msg => exact .fault _
   | syscall => exact .fault _
   | unaligned_sp sp => exact .fault _
-  | nonmem_load dmem addr w ret ih => exact .access fun _ => .load fun _ => ih _ _
-  | nonmem_store dmem addr v ret ih => exact .access fun _ => .store fun _ => ih _
-  | sync_load k xcl dmem addr w ret ih => exact .access fun _ => .load fun _ => ih _ _
-  | sync_store k xcl dmem addr v ret ih => exact .access fun _ => .store fun _ => ih _ _
-  | rmw k noRet dmem addr w op ret ih => exact .access fun _ => .rmw fun _ => ih _ _
+  | nonmem_load dmem addr w ret ih => exact .accessChecked fun _ => .load fun _ => ih _ _
+  | nonmem_store dmem addr v ret ih => exact .accessChecked fun _ => .store fun _ => ih _
+  | sync_load k xcl dmem addr w ret ih => exact .accessChecked fun _ => .load fun _ => ih _ _
+  | sync_store k xcl dmem addr v ret ih => exact .accessChecked fun _ => .store fun _ => ih _ _
+  | rmw k noRet dmem addr w op ret ih => exact .accessChecked fun _ => .rmw fun _ => ih _ _
   | sync_load_pair k xcl dmem addr w ret ih =>
     simp only [toEv]
     split
-    · exact .access fun _ => .load fun _ => ih _ _ _
-    · exact .access fun _ => .load fun _ => .access fun _ => .load fun _ => ih _ _ _
+    · exact .accessChecked fun _ => .load fun _ => ih _ _ _
+    split
+    · exact .fault _
+    · exact .accessChecked fun _ => .load fun _ => .accessChecked fun _ => .load fun _ => ih _ _ _
   | sync_store_pair k xcl dmem addr v1 v2 ret ih =>
     simp only [toEv]
     split
-    · exact .access fun _ => .store fun _ => ih _ _
-    · refine .access fun _ => .store fun ok => ?_
+    · exact .accessChecked fun _ => .store fun _ => ih _ _
+    split
+    · exact .fault _
+    · refine .accessChecked fun _ => .store fun ok => ?_
       cases ok
       · exact ih _ _
-      · exact .access fun _ => .store fun _ => ih _ _
+      · exact .accessChecked fun _ => .store fun _ => ih _ _
   | rmw_pair k dmem addr cmp1 cmp2 new1 new2 ret ih => exact caspTree_total fun _ _ => ih _ _ _
   | fence k ok ih => exact .fence (ih ())
   | @undefined α inst ret ih =>
@@ -151,9 +171,6 @@ instance : isaLSE2.ExecTotal where
       · cases h; exact .map _ (toEv_total _ _)
       · split at h
         · cases h; exact .map _ (toEvCASP_total _ _)
-        · simp only [exec] at h
-          split at h
-          · cases h
-          · cases h; exact .map _ (toEv_total _ _)
+        · cases h; exact .map _ (toEv_total _ _)
 
 end Kraken.Promising.AArch64

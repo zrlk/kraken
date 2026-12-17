@@ -998,6 +998,33 @@ theorem ext_resB {bkG : Prop} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {n 
     simp only [ExtName.Admits] at hrs
     obtain ⟨v, hv, rfl⟩ := hrs
     exact ⟨⟨⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩, Lay_fix σs _ _ _⟩
+  | devMapR dd τ kk =>
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩, Lay_fix σs _ _ _⟩
+  | counter =>
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩, Lay_fix σs _ _ _⟩
+  | lend dd τ kk =>   -- (Lend) the token word 0 (`Lent` is an erased handle) and a 64-bit bus word
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    refine ⟨⟨_, _, rfl, .zero, .zero, rfl, by simp [shp, Shp.wc, wc, accs], fun k hk => ?_⟩,
+      Lay_pair (ws := [_]) (us := [_]) (Lay_opq σs _ _) (Lay_fix σs _ _ _)⟩
+    simp [shp, Shp.wc, wc, accs, nWords, Acc.size] at hk; subst hk
+    exact ⟨by simp, ⟨⟨_, rfl⟩, rfl⟩, ⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩
+  | lnTry dd τ kk =>   -- (Lend) the status word: any 64-bit number (`Int`)
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨v, rfl⟩, rfl⟩, Lay_int (t := .int) (o := none) _ rfl⟩
+  | lendTry dd τ kk =>   -- (lendTry) the lend reservation's status word: as `lnTry`
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨v, rfl⟩, rfl⟩, Lay_int (t := .int) (o := none) _ rfl⟩
+  | devMapO dd τ kk =>   -- (devMapO) the read-only mapping's status word: as `devMapR`
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩, Lay_fix σs _ _ _⟩
   | winSplit dd o r al wr mw =>
     obtain ⟨b, w2, rfl, ⟨m, hm, hdm, hal⟩, h2⟩ := extArg_win2B hvr hwc
     simp at hm
@@ -1138,10 +1165,20 @@ theorem ThInvRE_extB {p : Prog} {E : TEnv} {th : TTh} {Tot : Res} {x : String} {
   rw [hterm] at hT2
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
   cases hop with
+  | extPeek hpa _ hok hsub hb =>   -- (devMapO) a peek: nothing is released, FInvRB is unchanged at Rf
+    have hret : c'.ret = cx.ret := bind_ret hb
+    have htv' := (bind_TvOK hb htv (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
+    obtain ⟨rt1, ws1, hev1, hvr1, hl1⟩ := peek_VRB (bkG := False) hi.1.2.1 hpa
+    rw [hev] at hev1; cases hev1
+    obtain ⟨hz, hl⟩ := ext_resB (bkG := False) (σs := th.σs) hn hok (VR_subB (bkG := False) hi.1.1 hsub _ _ hvr1) hl1.2.2.1 hrs
+    have hf := bindRZB hb hi (RLink_ofB hE.2.1 hE.2.2.1) hz hl
+    refine ⟨ρ, η, c', Rf, Rs, hCE, hE, ⟨he, hck⟩, htv', hf, hsum, ?_, hDy.letW hterm rfl⟩
+    intro fr rest hst ws1
+    rw [hret]; exact hpw fr rest hst ws1
   | ext hu hok hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv
-    have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _) (TermTv.extSig_mg _)).1
+    have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
     obtain ⟨rt1, ws1, R, Rr, hev1, hvr1, hl1, -, hi1, hle⟩ := useRB (bkG := False) hu hi hE.2.2.1
     rw [hev] at hev1; cases hev1
     obtain ⟨hz, hl⟩ := ext_resB (bkG := False) (σs := th.σs) hn hok (VR_subB (bkG := False) hi1.1.1 hsub _ _ hvr1) hl1.2.2.1 hrs
@@ -1194,6 +1231,7 @@ theorem ThInvRE_curB {p : Prog} {E : TEnv} {th : TTh} {Tot : Res} {x : String} {
   rw [hterm] at hT2
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
   cases hop with
+  | extPeek _ hiP _ _ _ => simp [ExtName.isPeek] at hiP
   | ext hu _ hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv

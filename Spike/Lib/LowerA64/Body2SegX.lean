@@ -8,6 +8,8 @@ places, as the setup block returns; the twin of the x86-64
 `Spike/Lib/LowerX64/Body2SegX.lean`.
 
 - `RetCX`: a `ret` to the exits `X` (`RetC2` at `X`, `Rk`);
+- `TailCX`, `tailCX_of_not`: a tail call to the exits `X`, vacuous when
+  `T` has no tail call;
 - `seg_contX`, `body2_segS_ofX`: `seg_cont` and `body2_segS_of` at `X`;
 - `ExitC2S`, `ExitC2S.trans`: the body's exits at `retNS`;
 - `retC2S_of`: a `ret`'s premise at `ExitC2S` from its edge (`ret_edgeS`),
@@ -28,7 +30,7 @@ open Scc.Emit.A64 Scc.Lower.InvA64
 open Spike.Lib.LowerNode
 open Spike.Lib.LowerShape (lowerC2 Res2 isPure pureOp markR lowerC2_add_inv lowerC2_sub_inv lowerC2_call_inv
   lowerC2_newBuf_inv lowerC2_xchg_inv lowerC2_pure_inv lowerC2_split_inv lowerC2_unpack_inv lowerC2_ifeq_inv
-  lowerC2_ret_inv walk2_tail_add walk2_tail_sub walk2_tail_call walk2_tail_print walk2_tail_newBuf
+  lowerC2_ret_inv lowerC2_tail_inv walk2_tail_add walk2_tail_sub walk2_tail_call walk2_tail_print walk2_tail_newBuf
   walk2_tail_xchg walk2_tail_pure walk2_tail_split walk2_tail_unpack walk2_tail_yes walk2_tail_no lowerC2_fv
   lowerC2_term_ne)
 open Spike.Lib.LowerCall (Callee)
@@ -61,6 +63,38 @@ def RetCX (p : Prog) (lbl : WeakMem.AllocLabel → Option Nat) (lsize : WeakMem.
     atomV env a = some (t, ws) → CodeC2 cx Cd Bl kk pc [] (.ret ws) →
     SegWS W K p lbl ms (LetAt p lbl lsize i cx exe endPc R F fp ra tp c0 fs pc (.ret a) env lits cs bufs)
       (X c0)
+
+/-- **A tail call to the exits `X`**: `tail f(a)`, `a`'s words `ws` (at
+most six, register arguments only), `tail f ws` the open block's
+terminator. -/
+def TailCX (p : Prog) (lbl : WeakMem.AllocLabel → Option Nat) (lsize : WeakMem.AllocLabel → Nat)
+    (lcx : Scc.Lower.Ctx) (cx : FnCtx)
+    (Cd : Int64 → List Directive → Prop) (Bl : Int64 → Label → Nat → Prop)
+    (exe : _root_.Executable) (endPc : Int64) (R : Region) (F : MachineData → Prop) (W : FragS isaLSE2)
+    (K : State → State → Prop) (ms : List TermRun.Frame → MemSide isaLSE2) (fp ra : BitVec 64) (tp : UInt64)
+    (fs : List TermRun.Frame) (G0 : Ctl → Prop) (i : Expr → String → Nat → Option Nat) (T : Expr → Prop)
+    (Rk : Expr × Scc.Lower.Env × Nat → Prop) (Lk : Expr × List (String × Scc.Lower.LitV) → Prop)
+    (X : Ctl → FragS isaLSE2) : Prop :=
+  ∀ (c0 : Ctl) (pc : Int64) (kk : Nat) (env : Scc.Lower.Env) (n : Nat) (f : String) (is : List String) (a : At)
+    (ts : List Ty) (t : Ty) (ws : List Scc.IR.Operand) (lits : List (String × Scc.Lower.LitV))
+    (cs bufs : List (String × Nat)),
+    PtF lcx G0 i T c0 (.tail f is a ts) env n lits cs bufs → Rk (.tail f is a ts, env, n) →
+    Lk (.tail f is a ts, lits) →
+    lcx.externs.find? (·.1 == f) = none → atomV env a = some (t, ws) → ws.length ≤ 6 →
+    CodeC2 cx Cd Bl kk pc [] (.tail (Scc.Lower.Names.user f) ws) →
+    SegWS W K p lbl ms (LetAt p lbl lsize i cx exe endPc R F fp ra tp c0 fs pc (.tail f is a ts) env lits cs bufs)
+      (X c0)
+
+/-- **No tail call in `T`, no tail call's premise needed.** -/
+theorem tailCX_of_not {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.AllocLabel → Nat}
+    {lcx : Scc.Lower.Ctx} {cx : FnCtx} {Cd : Int64 → List Directive → Prop} {Bl : Int64 → Label → Nat → Prop}
+    {exe : _root_.Executable} {endPc : Int64} {R : Region} {F : MachineData → Prop} {W : FragS isaLSE2}
+    {K : State → State → Prop} {ms : List TermRun.Frame → MemSide isaLSE2} {fp ra : BitVec 64} {tp : UInt64}
+    {fs : List TermRun.Frame} {G0 : Ctl → Prop} {i : Expr → String → Nat → Option Nat} {T : Expr → Prop}
+    {Rk : Expr × Scc.Lower.Env × Nat → Prop} {Lk : Expr × List (String × Scc.Lower.LitV) → Prop}
+    {X : Ctl → FragS isaLSE2} (hnt : ∀ f is a ts, ¬ T (.tail f is a ts)) :
+    TailCX p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Rk Lk X :=
+  fun _ _ _ _ _ f is a ts _ _ _ _ _ hP => absurd hP.2.1 (hnt f is a ts)
 
 /-- **A construct's segment, then its continuation's, at the exits `X`** (`seg_cont` at
 any exit of the ghost closed under the frame runs at `fs`, `hXr`, and taking the aborts, `hAbX`). -/
@@ -110,7 +144,8 @@ theorem body2_segS_ofX {cx : FnCtx} {fp ra : BitVec 64} {Cd : Int64 → List Dir
     (hsplit : SplitMv2 p lbl lsize lcx cx exe endPc R F fp ra tp fs G0 i T)
     (hunpack : UnpackMv2 p lbl lsize lcx cx exe endPc R F fp ra tp fs G0 i T)
     (hif : IfC2 p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T)
-    (hret : RetCX p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Rk Lk X) :
+    (hret : RetCX p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Rk Lk X)
+    (htail : TailCX p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Rk Lk X) :
     ∀ (e : Expr) (env : Scc.Lower.Env) (n : Nat) (l : Scc.IR.Label) (k : Nat) (r : Res2) (kk : Nat) (pc : Int64)
       (lits : List (String × Scc.Lower.LitV)) (cs bufs : List (String × Nat)),
       lowerC2 lcx env n l k e = some r → Fresh env n →
@@ -213,7 +248,7 @@ theorem body2_segS_ofX {cx : FnCtx} {fp ra : BitVec 64} {Cd : Int64 → List Dir
     | newBuf cn τ =>
       obtain ⟨tk, kv, en, em, h, sc, hq, r', ha, hc, hh, hw, hm, hr', rfl⟩ := lowerC2_newBuf_inv hr
       obtain ⟨pc', hi, hrest⟩ := (CodeC2_append r'.insts [_] kk pc).1 hcode
-      have hW' := walk2_tail_newBuf ha hc hh hw hm hW
+      have hW' := walk2_tail_newBuf ha hc hh hw (Spike.Lib.LowerShape.lowerC2_newBuf_zero hr) hm hW
       have hF := hcf hr' hW'
       exact seg_contX hG0 hXr hAbX hG (hbuf c0 pc pc' kk env n x cn τ e tk kv en em h lits cs bufs hG hP.2.1 hfr
           hP.2.2.2.1 hP.2.2.2.2.1 hP.2.2.2.2.2.1 hC ha hc hh hw hi hF.1 hF.2.1 hF.2.2.2.2
@@ -226,7 +261,8 @@ theorem body2_segS_ofX {cx : FnCtx} {fp ra : BitVec 64} {Cd : Int64 → List Dir
       obtain ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', hb, hrf, hj, he, hg, hv, hs, hm, hr', rfl⟩ :=
         lowerC2_xchg_inv hr
       obtain ⟨pc', hi, hrest⟩ := (CodeC2_append r'.insts [_, _] kk pc).1 hcode
-      have hW' := walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs hm hW
+      have hW' := walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs
+        (Spike.Lib.LowerShape.lowerC2_xchg_fit hr hb hrf hj he hg hs) hm hW
       have hF := hcf hr' hW'
       exact seg_contX hG0 hXr hAbX hG (hlane c0 pc pc' kk env n x b j v e t bw rb o tj iv μ u nu mu tv w s1 lits cs bufs
           hG hP.2.1 hfr hP.2.2.2.1 hP.2.2.2.2.1 hP.2.2.2.2.2.1 hC (xchgB_of_ok hX) hb hrf hj he hg hv hs hi
@@ -297,6 +333,12 @@ theorem body2_segS_ofX {cx : FnCtx} {fp ra : BitVec 64} {Cd : Int64 → List Dir
     obtain ⟨t, ws, ha, rfl⟩ := lowerC2_ret_inv hr
     exact hret c0 pc kk env n a t ws lits cs bufs hP (walk2_head hW).2.2.1
       (hL _ (by simp [Scc.Lower.litWalk2])).2.2 ha hcode
+  | tail f is a ts =>
+    intro env n l k r kk pc lits cs bufs hr hfr hcode hbl hW hL hC hX c0 hG
+    have hP := hpt hG hr hfr hW hL hC
+    obtain ⟨hx, t, ws, ha, hm, rfl⟩ := lowerC2_tail_inv hr
+    exact htail c0 pc kk env n f is a ts t ws lits cs bufs hP (walk2_head hW).2.2.1
+      (hL _ (by simp [Scc.Lower.litWalk2])).2.2 hx ha hm hcode
   | _ => intro env n l k r kk pc lits cs bufs hr; simp [lowerC2] at hr
 
 /-! ## The exits by placements -/
@@ -352,7 +394,7 @@ theorem retC2S_of {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 :
 placements** (`body2_segS_ofX` at `ExitC2S`, the `ret`'s premise
 `retC2S_of`): a `ret` of the words its type places, at most `maxRets`. The
 premises and the walk's facts as `body2_segS_of`'s (with `CallLk`), but no
-`RetOk`. -/
+`RetOk`; no tail call in `T` (`hnt`). -/
 theorem body2_segS_ofS {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
     (hF : FStable R F) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(cx.frame : Int))
     (hhi : 0 ≤ R.hi) {fp ra : BitVec 64} {Cd : Int64 → List Directive → Prop}
@@ -374,7 +416,8 @@ theorem body2_segS_ofS {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (
     (hpure : PureMv2 p lbl lsize lcx cx exe endPc R F fp ra tp fs G0 i T)
     (hsplit : SplitMv2 p lbl lsize lcx cx exe endPc R F fp ra tp fs G0 i T)
     (hunpack : UnpackMv2 p lbl lsize lcx cx exe endPc R F fp ra tp fs G0 i T)
-    (hif : IfC2 p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T) :
+    (hif : IfC2 p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T)
+    (hnt : ∀ f is a ts, ¬ T (.tail f is a ts)) :
     ∀ (e : Expr) (env : Scc.Lower.Env) (n : Nat) (l : Scc.IR.Label) (k : Nat) (r : Res2) (kk : Nat) (pc : Int64)
       (lits : List (String × Scc.Lower.LitV)) (cs bufs : List (String × Nat)),
       lowerC2 lcx env n l k e = some r → Fresh env n →
@@ -389,7 +432,8 @@ theorem body2_segS_ofS {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (
   intro e env n l k r kk pc lits cs bufs hr hfr hcode hbl hWk hL
   exact body2_segS_ofX (Rk := fun _ => True) (Lk := fun _ => True) hG0 hfrm (fun _ _ hr => ExitC2S.trans hr)
     (fun _ _ _ _ h => .inr h) hcall hlane hbuf hprint hadd hsub hpure hsplit hunpack hif
-    (retC2S_of hf h1 h16 hF hR hal hlo hhi hCd hW₀ hW lcx tp) e env n l k r kk pc lits cs bufs hr hfr hcode hbl
+    (retC2S_of hf h1 h16 hF hR hal hlo hhi hCd hW₀ hW lcx tp) (tailCX_of_not hnt) e env n l k r kk pc lits cs bufs
+    hr hfr hcode hbl
     (fun q hq => have h := hWk q hq; ⟨h.1, h.2.1, trivial, h.2.2⟩) (fun q hq => ⟨(hL q hq).1, (hL q hq).2, trivial⟩)
 
 end Body2SegX

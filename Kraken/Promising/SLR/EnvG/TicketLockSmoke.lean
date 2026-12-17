@@ -53,9 +53,12 @@ theorem tkWorker_rmwLive : (layout tkWorker).rmwLive = true := by
   rw [Layout.apply_rmwLive]; decide
 
 theorem tkWorker_phase1 [Executable.ValidLayout (layout tkWorker)] : Phase1Tree Arch.armv8 (layout tkWorker) :=
-  phase1Tree_of_dirs (by dirs_phase1 tkWorker; all_goals decide)
+  phase1Tree_of_dirs (by dirs_phase1 tkWorker; all_goals first | decide | (intro _; decide))
 
-theorem tkWorker_noFault : DirsNoFault (layout tkWorker) := by dirs_no_fault' tkWorker
+/-- **The worker never faults where `SharedEnv.inv S ⊤` runs it** (rule H),
+for every aligned `S`. -/
+theorem tkWorker_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultIn S (layout tkWorker) := by
+  dirs_no_fault_in tkWorker hS
 
 /-- A worker thread at its start, with `next`, `owner` and counter addresses
 `x`, `o`, `c` (as `SwplLock.StartState`). -/

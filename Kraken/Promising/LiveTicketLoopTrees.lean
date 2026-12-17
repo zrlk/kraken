@@ -80,23 +80,25 @@ theorem exec_cbz (st : State) (h : At tkLoopWorker st 3) :
   by_cases hz : w32 st.st.1.regs.X7 = 0#32 <;> cell h 3 [hz]
 
 theorem exec_ldadda (st : State) (h : At tkLoopWorker st 4) {x : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = x) (hdm : Mem.loadInt st.st.1.dmem x 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = x) (hdm : Mem.loadInt st.st.1.dmem x 4 = none)
+    (hal : EvTree.naturallyAligned 4 x = true) :
     isa.exec st = some (.rmw .acq false ⟨x, 4⟩
       (fun old => some (BitVec.setWidth 128 (BitVec.setWidth 32 old + BitVec.setWidth 32 st.st.1.regs.X6.toBitVec)))
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X3 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout tkLoopWorker).addrOf 6))) := by
   rw [← addrOf_5, next_pc h (by decide)]
-  cell h 4 [hx0, hdm]
+  cell h 4 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_ldar (st : State) (h : At tkLoopWorker st 6) {o : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = o) (hdm : Mem.loadInt st.st.1.dmem o 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = o) (hdm : Mem.loadInt st.st.1.dmem o 4 = none)
+    (hal : EvTree.naturallyAligned 4 o = true) :
     isa.exec st = some (.load .acq false ⟨o, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X4 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout tkLoopWorker).addrOf 7))) := by
   rw [next_pc h (by decide)]
-  cell h 6 [hx1, hdm]
+  cell h 6 [hx1, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cmp w4, w3` (position 7): silent, sets the flags; `Z` iff the low words
 agree. -/
@@ -120,13 +122,14 @@ theorem exec_bne (st : State) (h : At tkLoopWorker st 8) :
   by_cases hz : st.st.1.status.z = true <;> cell h 8 [hz]
 
 theorem exec_ldr_c (st : State) (h : At tkLoopWorker st 9) {c : BitVec 64}
-    (hx2 : st.st.1.regs.X2.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx2 : st.st.1.regs.X2.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.load .plain false ⟨c, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout tkLoopWorker).addrOf 10))) := by
   rw [next_pc h (by decide)]
-  cell h 9 [hx2, hdc]
+  cell h 9 [hx2, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_add5 (st : State) (h : At tkLoopWorker st 10) :
     isa.exec st = some (.done (goto st
@@ -137,12 +140,13 @@ theorem exec_add5 (st : State) (h : At tkLoopWorker st 10) :
   cell h 10 []
 
 theorem exec_str_c (st : State) (h : At tkLoopWorker st 11) {c : BitVec 64}
-    (hx2 : st.st.1.regs.X2.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx2 : st.st.1.regs.X2.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.store .plain false ⟨c, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X5.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout tkLoopWorker).addrOf 12))) := by
   rw [next_pc h (by decide)]
-  cell h 11 [hx2, hdc]
+  cell h 11 [hx2, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_add4 (st : State) (h : At tkLoopWorker st 12) :
     isa.exec st = some (.done (goto st
@@ -153,12 +157,13 @@ theorem exec_add4 (st : State) (h : At tkLoopWorker st 12) :
   cell h 12 []
 
 theorem exec_stlr (st : State) (h : At tkLoopWorker st 13) {o : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = o) (hdm : Mem.loadInt st.st.1.dmem o 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = o) (hdm : Mem.loadInt st.st.1.dmem o 4 = none)
+    (hal : EvTree.naturallyAligned 4 o = true) :
     isa.exec st = some (.store .rel false ⟨o, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X4.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout tkLoopWorker).addrOf 14))) := by
   rw [next_pc h (by decide)]
-  cell h 13 [hx1, hdm]
+  cell h 13 [hx1, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `sub w7, w7, #1` (position 14): silent, one round fewer left. -/
 theorem exec_sub (st : State) (h : At tkLoopWorker st 14) :

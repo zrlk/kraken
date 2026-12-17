@@ -365,6 +365,15 @@ theorem tstep_newLe {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
 
 /-! ## §2 `OwnCohInv`: the stepper's coherence at its private cells -/
 
+/-- (Lend) `tstep_newLe`, also at an alloc move. -/
+theorem tstep_newLeA {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) {t : Nat} (h1 : mem.size ≤ t)
+    (h2 : t < r.1.size) : t ≤ r.2.2.vs.vWr := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩
+  · exact tstep_newLe h h1 h2
+  · simp only [withS, allocBufL, stOf, TermMem.fold_size] at h2 ⊢
+    exact Nat.le_trans (by omega) (Nat.le_max_right _ _)
+
 /-- Offset `o` lies inside a cell of type `T` (the words of any `CellOK` value list:
 their number depends on `T` only, `CellOK_len`). -/
 def InCell (T : Ty) (o : Nat) : Prop := ∃ (E : TEnv) (n : Nat) (vals : List Word), CellOK E n T vals ∧ o < vals.length
@@ -406,7 +415,7 @@ it, an own promise (`LatestSF` at `pfr = none`, or `FreshLP` at a fresh label) t
 step discharged, so below `vWr` (`tstep_appUp`).  `E0` is the environment of the
 pre-step `MemInv` (another cut of the same global environment). -/
 theorem cohLe_core {g : G} {E E0 E' : TEnv} {mem : Memory} {pairs : List Ts} {th : TTh}
-    {r : Memory × List Ts × TTh} (hr : r ∈ tstep g mem pairs th)
+    {r : Memory × List Ts × TTh} (hr : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r)
     (hm0 : MemInv g E0 (stOf mem pairs th)) (hs0 : E0.sto = E.sto) (hp0 : E0.pfr = E.pfr)
     (ht0 : E0.tid = E.tid) (hinv : OwnCohInv E (stOf mem pairs th))
     (hfoot : EFoot g E E' (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2))
@@ -416,9 +425,9 @@ theorem cohLe_core {g : G} {E E0 E' : TEnv} {mem : Memory} {pairs : List Ts} {th
   intro l cl hsl ho hpn o hin
   obtain ⟨vals', hcv', hlat', -⟩ := hpost l cl hsl ho
   obtain ⟨⟨m, hm, hml, -⟩, hnp, -⟩ := hlat' o _ (List.getElem?_eq_getElem (hin.lt hcv'))
-  obtain ⟨u1, u2, -, u4, -⟩ := tstep_appUp hr
+  obtain ⟨u1, u2, -, u4, -⟩ := TermMain.tstep_appUpA hr
   by_cases hnew : mem.size ≤ r.2.2.vs.coh ⟨l, o⟩
-  · exact tstep_newLe hr hnew (TermLiveProps.lt_of_get hm)
+  · exact tstep_newLeA hr hnew (TermLiveProps.lt_of_get hm)
   have hlt : r.2.2.vs.coh ⟨l, o⟩ < mem.size := Nat.lt_of_not_le hnew
   have hmo : mem[r.2.2.vs.coh ⟨l, o⟩]? = some m := by
     obtain ⟨m0, hm0'⟩ : ∃ m0, mem[r.2.2.vs.coh ⟨l, o⟩]? = some m0 := ⟨_, Array.getElem?_eq_getElem hlt⟩
@@ -444,7 +453,7 @@ theorem cohLe_core {g : G} {E E0 E' : TEnv} {mem : Memory} {pairs : List Ts} {th
 /-- **`OwnCohInv` after the stepper's own step** (the stepper's preservation of the
 clause): an own cell of `E'` without a frontier had none before (`EFoot`). -/
 theorem ownCohInv_step {g : G} {E E0 E' : TEnv} {mem : Memory} {pairs : List Ts} {th : TTh}
-    {r : Memory × List Ts × TTh} (hr : r ∈ tstep g mem pairs th)
+    {r : Memory × List Ts × TTh} (hr : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r)
     (hm0 : MemInv g E0 (stOf mem pairs th)) (hs0 : E0.sto = E.sto) (hp0 : E0.pfr = E.pfr)
     (ht0 : E0.tid = E.tid) (hinv : OwnCohInv E (stOf mem pairs th))
     (hfoot : EFoot g E E' (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2))
@@ -548,8 +557,8 @@ def CertRunC (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg →
 /-- `CertRunC` gives `TermPlantF.CertRunT`: a solo run from the successor, prefixed by
 the step, is one from the source. -/
 theorem certRunT_of (h : CertRunC p k arch Sp Init MintOK c0) : TermPlantF.CertRunT p k arch Sp Init MintOK c0 :=
-  fun X S hS => ⟨(h X S hS _ (.refl _) (TermGlob.certified_back (.thread X.hc' (.refl _)) X.cert)).1,
-    fun c1 hs hc => h X S hS c1 (.thread X.hc' hs) hc⟩
+  fun X S hS => ⟨(h X S hS _ (.refl _) (TermGlob.certified_back (TermMain.stepA_solo X.hc' (.refl _)) X.cert)).1,
+    fun c1 hs hc => h X S hS c1 (TermMain.stepA_solo X.hc' hs) hc⟩
 
 /-- `FlipOK` reads only `sto`, `tid`, `pfr` and `ini`. -/
 theorem flipOK_congr {E E' : TEnv} {s : St} {l : AllocLabel} (hs : E'.sto = E.sto) (ht : E'.tid = E.tid)
@@ -576,8 +585,8 @@ theorem wp_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [TermA
   have hm2 : MemInv (gOf p k arch c i) (CE η2) (stOf c.mem c.pairs th) := by rw [hce2]; exact hmi
   have hc : Certified p k arch c i := by
     obtain ⟨c'', hs, hn⟩ := X.cert
-    exact ⟨c'', .thread X.hc' hs, hn⟩
-  have h := flipOK_cert (l := ad.label) hP (fun c1 h1 h2 => (hrun X S0 hS0 c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc')
+    exact ⟨c'', TermMain.stepA_solo X.hc' hs, hn⟩
+  have h := flipOK_cert (l := ad.label) hP (fun c1 h1 h2 => (hrun X S0 hS0 c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc')
     (fun c1 h1 h2 => by rw [hce2]; exact (hrun X S0 hS0 c1 h1 h2).2) X.hth hT2 hm2 hc hSC X.inv.bf hPS hSub hSig
     (by rw [hce2]; exact X.inv.riniCoh _ _ _ X.hth)
     (fun l cl f hs hp => by rw [hce2] at hs hp; exact X.inv.frlt l cl f (cutSto_sub hs) hp)

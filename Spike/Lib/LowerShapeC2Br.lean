@@ -108,6 +108,13 @@ theorem lowerC2_brClosed (cx : Scc.Lower.Ctx) :
     simp only [List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at ht
     subst ht
     simp [termTgts] at hL
+  | tail f is a ts =>
+    intro env n l k r hr
+    obtain ⟨-, _, _, -, -, rfl⟩ := lowerC2_tail_inv hr
+    intro t ht L hL
+    simp only [List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at ht
+    subst ht
+    simp [termTgts] at hL
   | _ => intro env n l k r hr; simp [lowerC2] at hr
 
 /-- **Every branch of a code block's function goes to a block of the

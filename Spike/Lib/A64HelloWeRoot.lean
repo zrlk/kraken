@@ -75,6 +75,7 @@ theorem hWe_root (hpa : Scc.Sem.A64.textProgram asm = .ok o.prog)
   have hlab := Spike.Lib.A64.HelloPh.RootPlug.hlab_H hp i0 hpa hhp hlo
   obtain ⟨hok, hal, -⟩ := Spike.Lib.A64.HelloPh.Land.fstable_FS hp i0
   refine Spike.Lib.A64.HelloPh.WeS.hWe_WS (c0 := c0S lbs)
+    (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))
     (Spike.Lib.A64.HelloPh.RootPlug.hp_H hp i0 hpa hhp) (Spike.Lib.A64.HelloPh.RootPlug.hlo_H hp i0 hlo)
     (Spike.Lib.A64.HelloPh.RootPlug.hΛ_H hp i0) hlab (Spike.Lib.A64.HelloPh.RootPlug.hsite_H hp i0 hpa hhp hlo)
     Spike.Lib.A64.HelloPh.ClH.cl (Spike.Lib.A64.HelloPh.StartGlue.x0WH_of_freeNH hlab rfl)

@@ -163,7 +163,8 @@ theorem hello1_post_closedWS {W : FragS isaLSE2} {K : State → State → Prop} 
       (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v) fr m0 σC (Jp v m0 σC) (J1 v m0 σC)
       (J2 v m0 σC) (J3 v m0 σC) (J4 v m0 σC) (Jr v m0 σC) (Jw v m0 σC))
     (hsW : ∀ v, v.toNat % 16 = 0 → (swR v (-L) 0).OK →
-      MAbStub W K p lbl ms exe endPc (swR v (-L) 0) (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v) []) :
+      MAbStub W K p lbl ms exe endPc (swR v (-L) 0) (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v) [])
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms (fun s c fs => ∃ v : BitVec 64, v.toNat % 16 = 0 ∧ (swR v (-L) 0).OK ∧ ∃ m0 σC,
       (At exe endPc (mR (swR v (-L) 0)) (mF (swR v (-L) 0) (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v) m0 σC)
         (pN (_root_.Executable.labels exe).label (Jp v m0 σC) (J1 v m0 σC) (J2 v m0 σC) (J3 v m0 σC) (J4 v m0 σC)
@@ -175,7 +176,7 @@ theorem hello1_post_closedWS {W : FragS isaLSE2} {K : State → State → Prop} 
         (pN (_root_.Executable.labels exe).label (Jp v.1 m0 σC) (J1 v.1 m0 σC) (J2 v.1 m0 σC) (J3 v.1 m0 σC)
           (J4 v.1 m0 σC) .s0)).at [fr] s c fs)
     fun v => SegWS.exists_pre fun m0 => SegWS.exists_pre fun σC =>
-      hello1_main_post_closedWS hp hend (fun m m' h hd' =>
+      hello1_main_post_closedWS (hlbl8 := hlbl8) hp hend (fun m m' h hd' =>
           ⟨swF_stableL hfit hout m m' h.1 hd', stackOff_stable hfitS m m' h.2 hd'⟩) v.2.2 v.2.1
         (show -L ≤ -288 by omega) (Int.le_refl _) hK hfr (hPost v.1 v.2.1 v.2.2 m0 σC)
         (hsW v.1 v.2.1 v.2.2)).mono_pre ?_

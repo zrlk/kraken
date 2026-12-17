@@ -317,7 +317,8 @@ theorem n4_wcGH (a : BitVec 64) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo 
 private memory under `F`, off `own2aH L a 0` (`htidW`). -/
 theorem n4s_wcGH (a : BitVec 64)
     (htidW : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 Λ) true ⟨t + 56#64, 8⟩ = true ∧
-      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2aH L a 0) :
+      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2aH L a 0)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s _ => SFactsSt2 Λ (Spike.Lib.A64.PhRec.μ L) (ownGH L a) s) (Spike.Lib.A64.PhRec.K L rS)
       L.exe L.endPc R F (aNH L.lab c0 t sl me cA fr .n4s) := by
   have b4s := sp4InH.2.1
@@ -330,7 +331,7 @@ theorem n4s_wcGH (a : BitVec 64)
   refine node_cH hsite (o := own2aH L a 0)
     (Spike.Lib.A64.Rt.nodeW_st_pre (InstOk.const (instOkH hp hlo a (fun _ => False) hsite (rS := rS)) _ False)
       (Λ := Λ) (rS := rS) (lbl := fun _ => none) (F := F) (ownOf := fun _ => own2aH L a 0) (fun _ => rfl)
-      (hp ▸ b4s) rfl rfl c0N_cfacts hok (fun _ _ h => h) rfl ?_ hmw hun (fun _ w => hno w)) ?_
+      (hp ▸ b4s) rfl rfl c0N_cfacts hok (fun _ _ h => h) rfl ?_ hmw hun (fun _ w => hno w) (ha8 := ht8)) ?_
     (fun s hs => own_sp4H hlab (k := 3) (by decide) hs)
     (fun s hs => own_sp4H hlab (k := 4) (by decide) (by
       rw [hs]; show L.lab ".L22_wc_main.sp4" + Int64.ofNat (4 * 3) + Int64.ofNat 4 = _; rw [Int64.add_assoc]; rfl)) ?_
@@ -342,7 +343,7 @@ theorem n4s_wcGH (a : BitVec 64)
     have hc := Spike.Lib.A64.HelloPh.WcW.cell1H hp b4s h1 h2 h4'
     have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs .X10 56 = t + 56#64 := by
       rw [hAb.regs, Spike.Lib.A64.Flow.Ret0.rAddr_x10 h10]; rfl
-    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_str hc ha' (hun _ hF), fun s' hu => ?_⟩
+    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_str hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat ht8), fun s' hu => ?_⟩
     · cases h
     · rw [h3', EvTree.access_empty] at hu
       obtain ⟨_, hu⟩ := hu
@@ -519,10 +520,11 @@ word's facts (`htidW`). -/
 theorem wcSp4W_wcGH (a : BitVec 64) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -144)
     (hhi : 0 ≤ R.hi) (hband : BandTiH L R)
     (htidW : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 Λ) true ⟨t + 56#64, 8⟩ = true ∧
-      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2aH L a 0) :
+      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2aH L a 0)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     WcSp4WH (fun s _ => SFactsSt2 Λ (Spike.Lib.A64.PhRec.μ L) (ownGH L a) s) (Spike.Lib.A64.PhRec.K L rS)
       L.exe L.endPc R F c0 t sl me cA fr :=
-  ⟨n4_wcGH hp hlo hΛ hlab hsite a hR hal hRlo hhi, n4s_wcGH hp hlo hΛ hlab hsite a htidW,
+  ⟨n4_wcGH hp hlo hΛ hlab hsite a hR hal hRlo hhi, n4s_wcGH hp hlo hΛ hlab hsite a htidW (ht8 := ht8),
     n5_wcGH hp hlo hΛ hlab hsite a hR hal hRlo hhi hband⟩
 
 /-- **`WcSp6W` at `SFactsSt2`/`ownGH`**, at the outside move of any range

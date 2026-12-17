@@ -61,7 +61,7 @@ theorem swpReach_stepPreserves (P : Params) (A : Arch) :
       .inr (.inl ⟨.inl rfl, by simp [Reg64s.setXReg]⟩)⟩
   · rcases hi with rfl | rfl | rfl | rfl | rfl
     · have hx3 := hF.x3_at hp (by decide)
-      rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+      rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
       cases hex
       intro v
       exact ⟨hF.goto (by simp [Reg64s.setXReg]) (by simp [Reg64s.setXReg]) rfl, 4, rfl,
@@ -75,7 +75,7 @@ theorem swpReach_stepPreserves (P : Params) (A : Arch) :
       · exact ⟨hF', 10, by simp [AtPos, hz], .inr (.inr (.inl rfl))⟩
       · exact ⟨hF', 6, by simp [AtPos, hz, addr_6], .inr (.inl ⟨.inr (.inr (.inl rfl)), h3⟩)⟩
     · have hx3 := hF.x3_at hp (by decide)
-      rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+      rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
       cases hex
       intro v
       exact ⟨hF.goto (by simp [Reg64s.setXReg]) (by simp [Reg64s.setXReg]) rfl, 7, rfl,
@@ -93,7 +93,7 @@ theorem swpReach_stepPreserves (P : Params) (A : Arch) :
       cases hex
       exact ⟨hF.goto rfl rfl rfl, 3, rfl, .inr (.inl ⟨.inl rfl, h3⟩)⟩
   · have hx3 := hF.x3_at hp (by decide)
-    rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hex
+    rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     intro v
     exact ⟨hF.goto (by simp [Reg64s.setXReg]) (by simp [Reg64s.setXReg]) rfl, 11, rfl, by simp⟩
@@ -102,12 +102,12 @@ theorem swpReach_stepPreserves (P : Params) (A : Arch) :
     cases hex
     exact ⟨hF.goto (by simp [Reg64s.setXReg]) (by simp [Reg64s.setXReg]) rfl, 12, rfl, by simp⟩
   · have hx3 := hF.x3_at hp (by decide)
-    rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hex
+    rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     intro _
     exact ⟨hF.goto rfl rfl rfl, 13, rfl, by simp⟩
   · have hx3 := hF.x3_at hp (by decide)
-    rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+    rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     intro _
     exact ⟨hF.goto rfl rfl rfl, 14, rfl, by simp⟩
@@ -129,7 +129,7 @@ theorem swp_cell (P : Params) (A : Arch) (hne : P.c ≠ P.l) (st : State) (tree 
   · rw [exec_mov st (hF.at hp (by decide))] at hex
     cases hex; exact .inl trivial
   · rcases hi with rfl | rfl | rfl | rfl | rfl
-    · rw [exec_swpa st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+    · rw [exec_swpa st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
       cases hex
       refine .inl ⟨fun _ new hnew => ?_, fun _ => trivial⟩
       simp only [Option.some.injEq] at hnew
@@ -139,21 +139,21 @@ theorem swp_cell (P : Params) (A : Arch) (hne : P.c ≠ P.l) (st : State) (tree 
       exact absurd h0 (by decide)
     · rw [exec_cbz st (hF.at hp (by decide))] at hex
       cases hex; exact .inl trivial
-    · rw [exec_ldr_spin st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+    · rw [exec_ldr_spin st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
       cases hex; exact .inl fun _ => trivial
     · rw [exec_cbnz st (hF.at hp (by decide))] at hex
       cases hex; exact .inl trivial
     · rw [exec_b_try st (hF.at hp (by decide))] at hex
       cases hex; exact .inl trivial
-  · rw [exec_ldr_c st (hF.at hp (by decide)) hF.x1 hF.dc] at hex
+  · rw [exec_ldr_c st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex
     cases hex; exact .inl fun _ => trivial
   · rw [exec_add st (hF.at hp (by decide))] at hex
     cases hex; exact .inl trivial
-  · rw [exec_str_c st (hF.at hp (by decide)) hF.x1 hF.dc] at hex
+  · rw [exec_str_c st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     refine .inl ⟨fun ⟨hl, _⟩ => hne ?_, fun _ => trivial⟩
     exact congrArg Loc.addr hl
-  · rw [exec_stlr st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+  · rw [exec_stlr st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     exact .inr ⟨_, _, _, _, rfl, rfl⟩
   · rw [exec_b_done st (hF.at hp (by decide))] at hex

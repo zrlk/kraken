@@ -10,8 +10,8 @@
   (`mpWriter_envG`, `mpReader_envGP`) by `qa64_of_partialTripleEnv`.
 - **`NPSafe`** (`mp_envG_npSafe`): `NPSafe.of_ruleRX` at the two EnvG rules
   (`EnvG/MpLink.lean`). No no-fault hypothesis: Theorem 1′'s chain
-  (`final_of_relWrites`) does not take `NoFaultRule`; the rules' no-fault
-  facts are `mpRuleW_envG_noFault`/`mpRuleR_envG_noFault`.
+  (`final_of_relWrites`) does not take `NoFaultRule`; the rules have no
+  no-fault statement (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 - **Assembly** as `Mp.mp_armv8`: purity (`MpReach`, `mpReach_reachable`,
   `mp_cell`, `SLR/MpPure.lean`), initial erasure (`erase_mpInit`) and the
   final argument (`mp_final`) are reused unchanged: they are about the

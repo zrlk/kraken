@@ -131,7 +131,7 @@ theorem BodyPt.newBuf {c : FnCode2 exe cells endPc RaOk Cd i T d} {ra : BitVec 6
   obtain ⟨kk', pc', hi, hrest⟩ := (codeC2_append r'.insts [_] kk pc).1 hcode
   simp only [Scc.Lower.countsB, Bool.and_eq_true] at hC
   exact ⟨tk, kv, en, em, hh, kk, kk', pc', ha, hc, hhd, hw, hi, l, k + 1, r', _, hr', hfr.newBuf x τ, hrest, hbl,
-    walk2_tail_newBuf ha hc hhd hw hm hWs,
+    walk2_tail_newBuf ha hc hhd hw (Spike.Lib.LowerShape.lowerC2_newBuf_zero hr) hm hWs,
     fun q hq => hLs q (by simp only [Scc.Lower.litWalk2]; exact List.mem_cons_of_mem _ hq), hC.2,
     xchgsB_tail hX⟩
 
@@ -175,7 +175,7 @@ theorem bodyAtPt2 (c : FnCode2 exe cells endPc RaOk Cd i T d) {R : Region} {F : 
     (addC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW hWp hab c.lcx tp)
     (subC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW hWp c.lcx tp)
     (pureMv2_of c.lcx tp) (splitMv2_of c.lcx tp) (unpackMv2_of c.lcx tp)
-    (ifC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW c.lcx tp)
+    (ifC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW c.lcx tp) c.hnt
     t env n l k r kk pc lits cs bufs hr hfr hcode hbl (fun q hq => c.hWk q (hWs q hq))
     (fun q hq => ⟨c.hlit q (hLs q hq), c.hcallL q (hLs q hq)⟩) (fun a lits' hq => c.hretL a lits' (hLs _ hq))
     hC hX c0 hg0
@@ -248,7 +248,7 @@ theorem BodyPtW.newBuf {c : FnCode2 exe cells endPc RaOk Cd i T d} {ra : BitVec 
   obtain ⟨kk', pc', hi, hrest⟩ := (codeC2_append r'.insts [_] kk pc).1 hcode
   simp only [Scc.Lower.countsB, Bool.and_eq_true] at hC
   exact ⟨tk, kv, en, em, hh, kk, kk', pc', ha, hc, hhd, hw, hi, l, k + 1, r', _, hr', hfr.newBuf x τ, hrest, hbl,
-    walk2_tail_newBuf ha hc hhd hw hm hWs,
+    walk2_tail_newBuf ha hc hhd hw (Spike.Lib.LowerShape.lowerC2_newBuf_zero hr) hm hWs,
     fun q hq => hLs q (by simp only [Scc.Lower.litWalk2]; exact List.mem_cons_of_mem _ hq), hC.2,
     xchgsB_tail hX⟩
 
@@ -287,7 +287,7 @@ theorem bodyAtPt2W (c : FnCode2 exe cells endPc RaOk Cd i T d) {R : Region} {F :
     (addC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW hWp hab c.lcx tp)
     (subC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW hWp c.lcx tp)
     (pureMv2_of c.lcx tp) (splitMv2_of c.lcx tp) (unpackMv2_of c.lcx tp)
-    (ifC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW c.lcx tp)
+    (ifC2_of c.hf c.h1 hF' hR' hlo' hhi' hCd hW₀ hW c.lcx tp) c.hnt
     t env n l k r kk pc lits cs bufs hr hfr hcode hbl hWs
     (fun q hq => ⟨(hLs q hq).1, (hLs q hq).2.1⟩) (fun a lits' hq => (hLs _ hq).2.2 a rfl)
     hC hX c0 hg0

@@ -66,7 +66,7 @@ theorem ownZ_thread (hb1 : AllocGT p k arch Sp Init MintOK c0) (hN : PromNodupR 
     (hK : ∀ t l, crS t (.own l) = cr i t (.own l))
     {x : AllocLabel} (hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc x) (h : OwnZ c Tot HP HS cr x) :
     OwnZ c' (upd Tot i Tot') (upd HP i HP') HS' (updD cr i cr' δ) x := by
-  have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
+  have hsz : c'.ths.size = c.ths.size := TermMain.stepA_size X.hc'
   have hi : i < c.ths.size := TermLiveProps.lt_of_get X.hth
   obtain ⟨hz, hzS⟩ := h
   have hF0 : F (.own x) = 0 := by
@@ -177,8 +177,8 @@ theorem freshU_thread (hb1 : AllocGT p k arch Sp Init MintOK c0) (hN : PromNodup
     (h : FreshU N Eg c Tot HP HS cr) :
     FreshU N (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') c' (upd Tot i Tot') (upd HP i HP') HS'
       (updD cr i cr' δ) := by
-  have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
-  have hlb : c'.lbase = c.lbase := (threadSteps_lbase X.hc').1
+  have hsz : c'.ths.size = c.ths.size := TermMain.stepA_size X.hc'
+  have hlb : c'.lbase = c.lbase := (TermMain.stepA_lbase X.hc').1
   intro q j hq
   rw [hsz] at hq; rw [hlb]
   obtain ⟨h1, h2⟩ := h q j hq

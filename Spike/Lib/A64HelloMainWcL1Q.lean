@@ -127,7 +127,7 @@ theorem hlim_L1 (hfree : RtFree (Ly) lbl lsize) {Jr : FAS → Spike.Lib.Ctl → 
   rw [(Ly).lab_pin] at hun ⊢
   have h := Spike.Lib.A64.Rt.rt_limOk (μ := μ) (rd := rd)
     (G := Spike.Lib.HelloGOf2H.gWH hpw i (Spike.Lib.WakeHG.cTW hpw i)) (own := fun s => own s fs) hfree hroom
-  exact ⟨h.rt, h.mp, hun, h.room⟩
+  exact ⟨h.rt, h.mp, hun, h.room, h.al⟩
 
 /-! ## The box at `c0H`: `hbox`, `hcell0` -/
 

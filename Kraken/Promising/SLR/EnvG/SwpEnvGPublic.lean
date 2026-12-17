@@ -16,8 +16,8 @@ companions follow as for the `swpl` lock.
 - **Rule** (`swpRule_envGC`): `ThreadRuleRX.ofSafelyEnvGRC`
   (`EnvG/RmwGhostA64.lean`) from `swpWorker_envGC`, with `Phase1TreeR`
   (`swpWorker_phase1R`). `hB` is the `swpl` lock's (`SwplLock.hB_swpl`'s proof).
-- **No fault** (`swpRule_envGC_noFault`): `noFaultRule_ofSafelyEnvGRC_struct`
-  from `DirsNoFault`, unconditional in the thread's promises.
+- **No fault**: no per-thread statement at `decls = {}` (rule H;
+  `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 - **Start** (`swpInv_init`): `invGRC_init` at `σInit` with the spinlock's
   initial resources and ghost, `QA64C` from `swpWorker_envGC` by
   `qa64C_of_partialTripleEnv`.
@@ -70,10 +70,6 @@ noncomputable def swpRule_envGC (P : Sys) (tid : Nat) :
   ThreadRuleRX.ofSafelyEnvGRC (post := postSwp P) (xlockPlan_valid P tid) swpWorker_rmwLive swpWorker_phase1R
     postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_swp P tid)
 
-/-- **The SWP worker's rule excludes faults** (unconditional in promises). -/
-theorem swpRule_envGC_noFault (P : Sys) (tid : Nat) : NoFaultRule (swpRule_envGC P tid) :=
-  noFaultRule_ofSafelyEnvGRC_struct _ _ _ _ _ _ swpWorker_noFault
-
 end Rule
 
 /-! ## The start -/
@@ -107,7 +103,9 @@ end Start
 public form: the statement of `SwpPublic.swp_counter_public` (see there and
 `CasSmoke.cas_counter_envG` for what is and is not covered: undeclared 4-byte
 footprints, `hdisj` for the model's mixed-size gap, final configurations
-only, `N < 2 ^ 32` for the 32-bit counter).
+only, `N < 2 ^ 32` for the 32-bit counter). The alignment hypothesis `_hal`
+is not used by this proof; it keeps the statement that of
+`SwpPublic.swp_counter_public`, whose cell route needs it (rule H).
 
 For every valid layout of `swpWorker` (the worker of `spinlock_swp2.kl`:
 `swpa` acquire, `ldr` test-and-test-and-set spin, plain increment, `stlr wzr`
@@ -121,9 +119,11 @@ word at `N`.
 Proved on the claim-conditional environment: one `vcgen` call per worker
 (`swpWorker_envGC`), `ThreadRuleRX.ofSafelyEnvGRC` (`swpRule_envGC`), purity
 by `vcgen` (`swpPureSpec_holds`), `final_of_relPureSafely` and
-`Spinlock.adequacy`. No-fault for the worker's rule: `swpRule_envGC_noFault`. -/
+`Spinlock.adequacy`. No per-thread no-fault statement at `decls = {}` (rule H;
+`Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)"). -/
 theorem swp_counter_envG [layout : _root_.Layout] [Executable.ValidLayout (layout swpWorker)] {fuel : Nat}
-    (N : Nat) (l c : BitVec 64) (hdisj : Decls.overlaps l 4 c 4 = false) (hN32 : N < 2 ^ 32)
+    (N : Nat) (l c : BitVec 64) (hdisj : Decls.overlaps l 4 c 4 = false)
+    (_hal : SharedEnv.Layout.Aligned [(l, 4), (c, 4)]) (hN32 : N < 2 ^ 32)
     {states : List isa.State} {initMem : List (Loc × Val)}
     (hst : ∀ s ∈ states, StartState l c s) (hN : states.length = N)
     (hC0 : (Config.init states initMem).mem.initVal ⟨c, 4⟩ = 0)
@@ -153,4 +153,3 @@ theorem swp_counter_envG_type_eq :
 end Kraken.Promising.SLR.EnvG.SwpEnvG
 
 #print axioms Kraken.Promising.SLR.EnvG.SwpEnvG.swp_counter_envG
-#print axioms Kraken.Promising.SLR.EnvG.SwpEnvG.swpRule_envGC_noFault

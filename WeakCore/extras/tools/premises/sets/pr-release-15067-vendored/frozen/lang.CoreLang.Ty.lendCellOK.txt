@@ -1,0 +1,10 @@
+CoreLang.Ty : Type
+CoreLang.Ty.lendCellOK : CoreLang.Ty → Bool
+  eq_def ∀ (x : CoreLang.Ty),
+  x.lendCellOK =
+    match x with
+    | CoreLang.Ty.fix sg CoreLang.Wd.w64 => true
+    | CoreLang.Ty.lanes sg w => true
+    | a.prod b => a.lendCellOK && b.lendCellOK
+    | x => false
+CoreLang.Wd : Type

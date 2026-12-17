@@ -61,13 +61,13 @@ theorem stepOK_cas {ds : Decls} {l c : BitVec 64} (hl : ds.AgreesAt l 4) (hc : d
       exact lf _ 3 rfl rfl rfl (by decide)
     · rw [exec_mov2 _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 4 rfl rfl rfl (by decide)
-    · rw [exec_casa _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl] at hex; cases hex
+    · rw [exec_casa _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl hS.al] at hex; cases hex
       exact ⟨hl, fun _ => lf _ 5 rfl rfl rfl (by decide)⟩
     · rw [exec_cbz _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       by_cases hz : w32 s.st.1.regs.X2 = 0#32
       · simp only [hz, ite_true]; exact lf _ 11 rfl rfl rfl (by decide)
       · simp only [hz, ite_false]; exact lf _ 7 rfl rfl rfl (by decide)
-    · rw [exec_ldr_l _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl] at hex; cases hex
+    · rw [exec_ldr_l _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl hS.al] at hex; cases hex
       exact ⟨hl, fun _ => lf _ 8 rfl rfl rfl (by decide)⟩
     · rw [exec_cbnz _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       by_cases hz : w32 s.st.1.regs.X2 = 0#32
@@ -75,13 +75,13 @@ theorem stepOK_cas {ds : Decls} {l c : BitVec 64} (hl : ds.AgreesAt l 4) (hc : d
       · simp only [hz, ite_false]; exact lf _ 7 rfl rfl rfl (by decide)
     · rw [exec_b_try _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 3 rfl rfl rfl (by decide)
-    · rw [exec_ldr_c _ (hat (by decide) (by decide) hpc) hS.x1 hS.dc] at hex; cases hex
+    · rw [exec_ldr_c _ (hat (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac] at hex; cases hex
       exact ⟨hc, fun _ => lf _ 12 rfl rfl rfl (by decide)⟩
     · rw [exec_add5 _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 13 rfl rfl rfl (by decide)
-    · rw [exec_str_c _ (hat (by decide) (by decide) hpc) hS.x1 hS.dc] at hex; cases hex
+    · rw [exec_str_c _ (hat (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac] at hex; cases hex
       exact ⟨hc, fun _ => lf _ 14 rfl rfl rfl (by decide)⟩
-    · rw [exec_stlr _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl] at hex; cases hex
+    · rw [exec_stlr _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl hS.al] at hex; cases hex
       exact ⟨hl, fun _ => lf _ 15 rfl rfl rfl (by decide)⟩
     · rw [exec_b_done _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 17 rfl rfl rfl (by decide)
@@ -93,8 +93,9 @@ theorem stepOK_cas {ds : Decls} {l c : BitVec 64} (hl : ds.AgreesAt l 4) (hc : d
       rw [hn] at hex; cases hex
 
 /-- A start state is in the invariant. -/
-theorem sCas_of_start {l c : BitVec 64} {s : State} (h : StartState l c s) : SCas l c s :=
-  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.dl, h.dc⟩, 1, by decide, h.pc.trans addrOf_0⟩
+theorem sCas_of_start {l c : BitVec 64} {s : State} (hal : SharedEnv.Layout.Aligned [(l, 4), (c, 4)])
+    (h : StartState l c s) : SCas l c s :=
+  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.dl, h.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, 1, by decide, h.pc.trans addrOf_0⟩
 
 /-! ## The statements with declarations -/
 
@@ -106,6 +107,8 @@ structure CasStartD (ds : Decls) (l c : BitVec 64) (states : List isa.State) (in
   agL : ds.AgreesAt l 4
   agC : ds.AgreesAt c 4
   hlc : Decls.overlaps l 4 c 4 = false
+  /-- Both words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(l, 4), (c, 4)]
   hst : ∀ s ∈ states, WithDeclsD ds (StartState l c) s
   hL0 : (Config.init states initMem).mem.initVal ⟨l, 4⟩ = 0
 
@@ -128,7 +131,7 @@ def CasSpinLiveOneShotPFD (ds : Decls) (fuel : Nat) : Prop :=
 omit hv in
 theorem casStart_noDecls {ds : Decls} {l c : BitVec 64} {states : List isa.State} {initMem : List (Loc × Val)}
     (hs : CasStartD ds l c states initMem) : Spin.CasStart l c (states.map State.noDecls) initMem :=
-  ⟨hs.hlc, fun s h => by
+  ⟨hs.hlc, hs.hal, fun s h => by
     obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
     exact (hs.hst s' h').2, hs.hL0⟩
 
@@ -143,7 +146,7 @@ later is. `spin_cas_live_pf` transferred along `State.noDecls`
 theorem spin_cas_live_pf_runner (ds : Decls) (fuel : Nat) : CasSpinLivePFD ds fuel := by
   intro l c states initMem hs
   refine progressFrom_transfer (execSimA casTtasWorker_noPairs (stepOK_cas hs.agL hs.agC))
-    (goodC_initA initMem fun s h => ⟨(hs.hst s h).1, sCas_of_start (hs.hst s h).2⟩)
+    (goodC_initA initMem fun s h => ⟨(hs.hst s h).1, sCas_of_start hs.hal (hs.hst s h).2⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact SpinCasPF.spin_cas_live_pf fuel l c _ initMem (casStart_noDecls hs)
@@ -155,7 +158,7 @@ along `State.noDecls` (`liveFrom_transfer`). -/
 theorem spin_cas_live_oneShot_pf_runner (ds : Decls) (fuel : Nat) : CasSpinLiveOneShotPFD ds fuel := by
   intro l c states initMem hs
   refine liveFrom_transfer (execSimA casTtasWorker_noPairs (stepOK_cas hs.agL hs.agC))
-    (goodC_initA initMem fun s h => ⟨(hs.hst s h).1, sCas_of_start (hs.hst s h).2⟩)
+    (goodC_initA initMem fun s h => ⟨(hs.hst s h).1, sCas_of_start hs.hal (hs.hst s h).2⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact SpinCasPF.spin_cas_live_oneShot_pf fuel l c _ initMem (casStart_noDecls hs)
@@ -182,7 +185,7 @@ theorem spin_cas_live_oneShot_pf_runner_concrete (ds : Decls) (fuel : Nat) :
 
 theorem casStartD_runner (N : Nat) :
     CasStartD casDeclsD lockAddr counterAddr (List.replicate N casWorkerD0) casInitMem :=
-  ⟨rfl, rfl, cas_disj,
+  ⟨rfl, rfl, cas_disj, by unfold lockAddr counterAddr; decide,
     fun s hs => (List.eq_of_mem_replicate hs) ▸ Kraken.Promising.SLR.EnvG.A64Whole.withDeclsD_of rfl casWorker0_start,
     by simp only [Config.init]; decide⟩
 

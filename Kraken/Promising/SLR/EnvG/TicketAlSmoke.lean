@@ -61,7 +61,10 @@ theorem tkWorkerAl_phase1R [Executable.ValidLayout (layout tkWorkerAl)] :
     Phase1TreeR Arch.armv8 (layout tkWorkerAl) :=
   phase1TreeR_of_dirs (by dirs_phase1R tkWorkerAl)
 
-theorem tkWorkerAl_noFault : DirsNoFault (layout tkWorkerAl) := by dirs_no_fault' tkWorkerAl
+/-- **The worker never faults where `SharedEnv.inv S ⊤` runs it** (rule H),
+for every aligned `S`. -/
+theorem tkWorkerAl_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultIn S (layout tkWorkerAl) := by
+  dirs_no_fault_in tkWorkerAl hS
 
 /-- A `tkWorkerAl` thread at its start, with `next`, `owner` and counter
 addresses `x`, `o`, `c` (`StartState` at `tkWorkerAl`). -/

@@ -1,5 +1,6 @@
 import WeakCore.EtaP
 import WeakCore.EtaNC
+import WeakCore.TermAllocFlatN
 variable {glb gnum gi : Nat}  -- free supply geometry of the threaded family
 /-! **EtaR**: the η lineage invariant `EtaInv` on the internal
 RetPw-free layer N, and its preservation by promise steps, extern moves (E1) and thread steps (L4).
@@ -50,10 +51,20 @@ theorem ThInvEBN_ext {p : Prog} {E : TEnv} {th : TTh} {x : String} {n : ExtName}
   | let_ hop he =>
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hCk
   cases hop with
+  | extPeek hpa _ hok hsub hb =>   -- (devMapO) a peek: nothing is used, FInvB is unchanged
+    have hret : c'.ret = cx.ret := bind_ret hb
+    have htv' := (bind_TvOK hb htv (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
+    obtain ⟨rt1, ws1, hev1, hvr1, hl1⟩ := peek_VRB (bkG := False) hi.2.1 hpa
+    rw [hev] at hev1; cases hev1
+    obtain ⟨hz, hl⟩ := ext_resB (bkG := False) (σs := th.σs) hn hok (VR_subB (bkG := False) hi.1 hsub _ _ hvr1)
+      hl1.2.2.1 hrs
+    refine ⟨ρ, η, c', hCE, hE, ⟨he, hck⟩, htv', bind_FInvB hb hi (VRR_VRB _ (RLink_ofB hE.2.1 hE.2.2.1) hz) hl, ?_, hDy.letW hterm rfl⟩
+    show RetPwN th.σs th.stack c'.ret
+    rw [hret]; exact hpw
   | ext hu hok hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv
-    have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _) (TermTv.extSig_mg _)).1
+    have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
     obtain ⟨hi1, rt1, ws1, hev1, hvr1, hl1⟩ := use_FInvB (bkG := False) hu hi
     rw [hev] at hev1; cases hev1
     obtain ⟨hz, hl⟩ := ext_resB (bkG := False) (σs := th.σs) hn hok (VR_subB (bkG := False) hi1.1 hsub _ _ hvr1)
@@ -73,6 +84,7 @@ theorem ThInvEBN_cur {p : Prog} {E : TEnv} {th : TTh} {x : String} {a : At} {e :
   | let_ hop he =>
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hCk
   cases hop with
+  | extPeek _ hiP _ _ _ => simp [ExtName.isPeek] at hiP
   | ext hu _ hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv
@@ -101,12 +113,60 @@ theorem eta_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : N
 
 /-! ### (Dev) havoc moves (a typed thread's havoc move is a `.dev` load: `TermTyped.havoc_shapeT`) -/
 
+/-- (Lend) An alloc move keeps `EtaInv` at a label `x` already allocated at the lineage start: `allocRes_ABN`
+(`ThInvMFBN` at the move's `AllocRes`), closed as `eta_step`'s `fin` (an alloc term is no `bufInit`, so its
+`EFootCN` count holds at `x`). -/
+theorem eta_alloc {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel}
+    {c c' : Cfg} (hI : EtaInv p k arch E0 i x c) (hs : AllocMove c i c') (hsx : E0.sto x ≠ none) :
+    EtaInv p k arch E0 i x c' := by
+  have hg := TermAllocTOut.gOf_alloc (p := p) (k := k) (arch := arch) hs i
+  have hl' : c'.lbase = c.lbase := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, -, -, -, -, rfl, -⟩ := hs; rfl
+  obtain ⟨th1, th', hth1, hth', hAR⟩ := hs.res
+  obtain ⟨th, E, hth, ⟨ρ, η, cx, hCE, hE, ⟨hT, hCk⟩, htv, hi, hRP, hDy⟩, hm, hbf, hx0, hini, hrini, hTy, hRc⟩ := hI
+  subst hCE
+  rw [hth] at hth1; obtain e1 := Option.some.inj hth1; subst th1
+  have hsxE : (CE η).sto x ≠ none := fun h0 => by
+    cases hc0 : E0.sto x with
+    | none => exact hsx hc0
+    | some cl =>
+      have h1 := hx0.2.2.2.2.1 x cl hc0
+      rw [h0] at h1; cases h1
+  have hnb : ¬ BufInitL th x := by
+    obtain ⟨_, _, _, _, _, _, _, _, hterm, -, -, -, -⟩ := hAR
+    rintro ⟨_, _, _, _, _, _, _, _, ht, -⟩
+    rw [hterm] at ht; cases ht
+  obtain ⟨E', ⟨hfoot, hcnt⟩, h1, h2⟩ := TermStep.Flat.allocRes_ABN (g := gOf p k arch c i) (hA := hAR)
+    (hT := hT) (hCk := hCk) (hi := hi) (hE := hE) (htv := htv) (hm := hm) (hRP := hRP) (hDy := hDy)
+  have h1' := h1
+  obtain ⟨ρ', η', cx', hCE', -⟩ := h1'
+  subst hCE'
+  have hext : ExtB (CE η) (CE η') := Foot_extB ⟨hfoot, fun l hl => fresh_blankB hm hl⟩
+  obtain ⟨c4, c5⟩ := hcnt x hsxE hnb
+  have hna := TermAllocTOut.allocRes_nalloc hAR
+  have hsto : ∀ l, l ≠ freshLabel c.lbase c.n i th.nalloc → (CE η').sto l = (CE η).sto l := fun l hl => by
+    rcases hfoot.2.2.1 l with h5 | ⟨⟨j, hj1, hj2, hj3⟩, -⟩
+    · exact h5
+    · have hj1' : th.nalloc ≤ j := hj1
+      have hj2' : j < th.nalloc + 1 := hna ▸ hj2
+      have hjn : j = th.nalloc := by omega
+      rw [hjn] at hj3
+      exact (hl hj3).elim
+  have hk := TermOwnK3.Flat.tyOKE_allocResB hAR hsto hTy hRc
+  rw [TermAllocTOut.tysUpd_alloc hAR] at hk
+  exact ⟨th', CE η', hth', (by rw [hl']; exact h1), (by rw [hg]; exact h2), (by rw [hg]; exact hbf), Ext_transB hx0 hext,
+    Nat.le_trans c4 hini, Nat.le_trans c5 hrini, (by rw [hg]; exact hk.1), (by rw [hg]; exact hk.2)⟩
+
 theorem eta_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel}
-    {c c' : Cfg} (hI : EtaInv p k arch E0 i x c) (hs : HavocStep k arch c i c') : EtaInv p k arch E0 i x c' := by
+    {c c' : Cfg} (hI : EtaInv p k arch E0 i x c) (hs : HavocStep k arch c i c') (hsx : E0.sto x ≠ none) :
+    EtaInv p k arch E0 i x c' := by
+  have hI0 := hI
   obtain ⟨th, E, hth, hT, hm, hb, hx, h4, h5, hTy, hRc⟩ := hI
   obtain ⟨ρ, η, cx, -, -, hT0, -, hi, -, -⟩ := id hT
-  obtain ⟨xv, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ :=
+  obtain ⟨xv, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ | hAM :=
     TermTyped.havoc_shapeT hth hT0.1 (fun hp hea => TermTyped.keyB hi.2.1 hp hea) hs
+  rotate_left
+  · exact eta_alloc hI0 hAM hsx
   obtain ⟨hth', hg⟩ := TermTyped.havocLoad_frame (p := p) (k := k) (arch := arch)
     (th' := { th with term := e, env := (xv, u, ws) :: th.env }) hth rfl
   exact ⟨_, E, hth', TermTyped.ThInvEBN_havocLoad hT hterm hea hcell hok hW, by rw [hg]; exact hm,
@@ -256,6 +316,6 @@ theorem eta_solo {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) (
   | havoc hs hrest ih =>
     intro hc2 hrs hTA hO hI
     exact ih hc2 (TermScope.drf_havoc hrs hs) (TermTyped.tidAt_solo (p := p) (k := k) (arch := arch) (.havoc hs (.refl _)) hTA)
-      (fun c0 h3 => hO c0 (.havoc hs h3)) (eta_havoc hI hs)
+      (fun c0 h3 => hO c0 (.havoc hs h3)) (eta_havoc hI hs hsx)
 
 end CertWinProof

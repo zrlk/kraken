@@ -213,6 +213,7 @@ theorem load_jsim {s : MachineData} {addr : BitVec 64} {w : Width} {k₁ k₂ : 
   | some x => rw [hd] at h; exact hk _ _ _ hs h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (J.W · g)) (fun _ => J.fault) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
     exact J.load h.1 fun v g' hv => hk _ _ _ hs (h.2 v g' hv)
 
@@ -227,6 +228,7 @@ theorem store_jsim {s : MachineData} {addr : BitVec 64} {w : Width} {v : w.type}
   | some x => rw [hd] at h; exact hk _ _ (hs.storeInt _ (Mem.loadBytes_isSome_of_loadInt hd)) h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (J.W · g)) (fun _ => J.fault) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
     exact J.store h.1 fun b g' hb => hk _ _ hs (h.2 b g' hb)
 
@@ -241,6 +243,7 @@ theorem storeNT_jsim {s : MachineData} {addr : BitVec 64} {w : Width} {v : w.typ
   | some x => rw [hd] at h; exact hk _ _ (hs.storeInt _ (Mem.loadBytes_isSome_of_loadInt hd)) h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (J.W · g)) (fun _ => J.fault) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
     exact J.store h.1 fun b g' hb => hk _ _ hs (h.2 b g' hb)
 
@@ -260,6 +263,7 @@ theorem rmwK_jsim {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64} {w 
     · exact hk _ _ _ (hs.storeInt _ (Mem.loadBytes_isSome_of_loadInt hd)) h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (J.W · g)) (fun _ => J.fault) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
     exact J.rmw h.1 fun old g' hold => hk _ _ _ hs (h.2 old g' hold)
 

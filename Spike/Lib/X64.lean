@@ -36,6 +36,7 @@ the entry of each sequence to its exit, the checked `+` with two exits (the
 fall-through, and the abort label with the source thread `OvfReady` and
 unchanged). The code and the abort label's address are hypotheses.
 -/
+import Spike.Lib.Align
 import Spike.Lib.Src
 import Kraken.Promising.Lower.EventsX64Inf
 import Kraken.Promising.Lower.CodeSegX64
@@ -208,7 +209,8 @@ structure Slots (lbl : WeakMem.AllocLabel → Option Nat) (F : Frame) (slot : St
     Mem.loadInt st.st.1.dmem (slotA F.bp o) 8 = some j ∧ ValRep lbl w.val (BitVec.ofInt 64 j).toNat
   mapped : ∀ o, F.Off o → (Mem.loadInt st.st.1.dmem (slotA F.bp o) 8).isSome
   heap : ∀ w (a : BitVec 64), IsLoc w → ValRep lbl w.val a.toNat → Mem.loadInt st.st.1.dmem a 8 = none ∧
-    st.decls.AgreesAt a 8 ∧ a.toNat + 8 ≤ 2 ^ 64 ∧ (a.toNat + 8 + F.size ≤ F.bp.toNat ∨ F.bp.toNat ≤ a.toNat)
+    st.decls.AgreesAt a 8 ∧ a.toNat + 8 ≤ 2 ^ 64 ∧ (a.toNat + 8 + F.size ≤ F.bp.toNat ∨ F.bp.toNat ≤ a.toNat) ∧
+    EvTree.naturallyAligned 8 a = true
 
 /-- The slots are what the statement's `Place.slot` reads, through
 `Scc.Sem.X64.privLoad`. -/
@@ -307,8 +309,8 @@ theorem store (h : Slots lbl F slot st env) {x : String} {od : Int64} (hod : F.O
     · rw [loadInt_storeInt8_disj _ _ _ _ (slot_fit h.ok hod) (slot_fit h.ok ho) (slot_sep h.ok hod ho hoo)]
       exact h.mapped o ho
   heap w a hl hv := by
-    obtain ⟨h1, h2, h3, h4⟩ := h.heap w a hl hv
-    refine ⟨?_, hdc ▸ h2, h3, h4⟩
+    obtain ⟨h1, h2, h3, h4, h5⟩ := h.heap w a hl hv
+    refine ⟨?_, hdc ▸ h2, h3, h4, h5⟩
     rw [hd, loadInt_storeInt8_disj _ _ _ _ (slot_fit h.ok hod) h3 ?_]
     · exact h1
     · have := slotA_toNat h.ok hod
@@ -437,8 +439,8 @@ theorem seg_store {pc : Int64} {u pv vv : String} {e : Expr} {ov op : Int64} {z0
       hS.regs rfl (by simp) rfl, by simpa using hx, by simpa using hval⟩
   · rintro s c ⟨hpc, hcode, rfl, hS, hx, hy⟩
     have hc := hcode.cell (j := 2) rfl rfl rfl (by rw [hpc]; simp [cellOff, storeSeq, loadSeq, addSeq, Nat.add_assoc])
-    obtain ⟨hdm, hag, -, -⟩ := hS.heap wp _ hloc hx
-    refine .store .plain _ _ _ u (.var pv) (.var vv) e tp tv wp wv (exec_store_agrees hc (eaddr_rcx _ _) hdm hag)
+    obtain ⟨hdm, hag, -, -, hal⟩ := hS.heap wp _ hloc hx
+    refine .store .plain _ _ _ u (.var pv) (.var vv) e tp tv wp wv (exec_store_agrees hc (eaddr_rcx _ _) hdm hal hag)
       rfl (by simpa [TermRun.evalAt] using hlp) hx (by simpa [TermRun.evalAt] using hlv)
       (by rw [toNat_setWidth128]; exact hy) ?_ hloc
     exact ⟨by simp only [after, hpc] <;> exact pc_add pc _ _, hcode.after _ _, rfl,
@@ -493,8 +495,8 @@ theorem seg_load {pc : Int64} {x pv : String} {e : Expr} {op od : Int64} {z0 z1 
     exact ⟨by simp [hpc], hcode.after _ _, rfl, hS.regs rfl (by simp) rfl, by simpa using hval⟩
   · rintro s c ⟨hpc, hcode, rfl, hS, hx⟩
     have hc := hcode.cell (j := 1) rfl rfl rfl (by rw [hpc]; simp [cellOff, storeSeq, loadSeq, addSeq, Nat.add_assoc])
-    obtain ⟨hdm, hag, -, -⟩ := hS.heap wp _ hloc hx
-    refine .load .plain _ _ x (.var pv) e tp wp (exec_load_agrees hc (eaddr_rcx _ _) hdm hag) rfl
+    obtain ⟨hdm, hag, -, -, hal⟩ := hS.heap wp _ hloc hx
+    refine .load .plain _ _ x (.var pv) e tp wp (exec_load_agrees hc (eaddr_rcx _ _) hdm hal hag) rfl
       (by simpa [TermRun.evalAt] using hlp) hx (fun v w' _ hval => ?_) hloc
     refine ⟨by simp only [after, hpc] <;> exact pc_add pc _ _, hcode.after _ _, loadTy tp, w', rfl,
       hS.regs rfl (by simp) rfl, ?_⟩

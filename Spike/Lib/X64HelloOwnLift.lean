@@ -72,17 +72,17 @@ variable {ms : MemSide isa} {F : MachineData → Prop} {O T W : BitVec 64}
 
 /-- A runtime load's facts at `msXW` (a read's `mp … false` is unchanged by the narrowing). -/
 theorem ldOk_msXW {a : BitVec 64} (h : LdOk ms F a) : LdOk (msXW ms O T W) F a :=
-  ⟨h.rt, ⟨h.mp, fun h => nomatch h⟩, h.unmapped⟩
+  ⟨h.rt, ⟨h.mp, fun h => nomatch h⟩, h.unmapped, h.al⟩
 
 /-- The prologue's limit load at `msXW`. -/
 theorem limOk_msXW {a Z : BitVec 64} (h : LimOk ms F a Z) : LimOk (msXW ms O T W) F a Z :=
-  ⟨h.rt, ⟨h.mp, fun h => nomatch h⟩, h.unmapped, h.room⟩
+  ⟨h.rt, ⟨h.mp, fun h => nomatch h⟩, h.unmapped, h.room, h.al⟩
 
 /-- **The park's exchange at `T + 16` at `msXW`**: off `T`'s word (no wrap-around, `hT`) and off `W`'s
 (`hW`). -/
 theorem stOk_msXW_park (h : StOk ms F (T + 16#64) 0#64) (hT : T.toNat + 24 ≤ 2 ^ 64)
     (hW : OffTcb W ⟨T + 16#64, 8⟩) : StOk (msXW ms O T W) F (T + 16#64) 0#64 :=
-  ⟨h.rt, msXW_mp_of h.mp (offTcb_add (k := 16) (by decide) (by omega)) hW, h.G, h.unmapped⟩
+  ⟨h.rt, msXW_mp_of h.mp (offTcb_add (k := 16) (by decide) (by omega)) hW, h.G, h.unmapped, h.al⟩
 
 end Gen
 

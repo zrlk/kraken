@@ -624,8 +624,11 @@ theorem step_dec {p : Prog} (hT : ProgT p) (hR : RestrictedCoreProg p) {g : G} {
 
 /-! ### Extern steps -/
 
-theorem sig2_closed (n : ExtName) (σs : List Ty) : close σs n.sig.2 = n.sig.2 := by
-  cases n <;> rfl
+theorem sig2_closed (n : ExtName) (σs : List Ty) (hok : n.ok = true) : close σs n.sig.2 = n.sig.2 := by
+  cases n <;> first
+    | rfl
+    | (simp only [ExtName.ok] at hok
+       simp only [ExtName.sig, close, substTs, substTs_lendCellOK σs 0 0 _ hok])
 
 /-- Past an extern `let`, the segment continues one fuel lower, `x` bound at the extern's result type. -/
 theorem seg_plain {p : Prog} {d : Decl} {c : Nat} {σs : List Ty} {x : String} {n : ExtName} {a : At} {e : Expr}
@@ -638,7 +641,8 @@ theorem seg_plain {p : Prog} {d : Decl} {c : Nat} {σs : List Ty} {x : String} {
       OpRes cx cx' σs x n.sig.2 := by
     intro cx cx' hT _ _
     cases hT with
-    | ext hu _ _ hb => exact opRes_bind (sim_use hu) hb (by rw [sig2_closed])
+    | ext hu hok _ hb => exact opRes_bind (sim_use hu) hb (by rw [sig2_closed _ _ hok])
+    | extPeek _ _ hok _ hb => exact opRes_bind (sim_refl _) hb (by rw [sig2_closed _ _ hok])
   refine ⟨⟨hd, (core_let hcore).1, g1, g2, st_bindRes hSt hres,
     ⟨bs, lits, prs, by rw [← argBad_let_gen hl hpr hc]; exact hb, envN_cons hN, liveL_let hL, livePN_cons (envN_cons hN) hPr⟩,
     loopPart_map (fun h => by simpa [noTailTo] using h) (fun h => loopQB_let (fun {vs dec nam tup guard} =>

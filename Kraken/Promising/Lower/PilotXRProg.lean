@@ -29,7 +29,7 @@ as the x64 pilot (`Lower/PilotX64Prog.lean`) but **without a stack**: no `call`,
 Contents: `pilotXR`; the `.kl`-runner layout `xrLayout`; two concrete start
 states (empty `dmem`); a `#guard_msgs` run of the Promising explorer under
 `Arch.tso`; the static checks of the EnvG link (`Phase1TreeFX`,
-`DirsNoFault`).
+`DirsNoFaultIn S` for every aligned `S`).
 -/
 import Kraken.Promising.SLR.EnvG.X64Treiber2Public
 import Kraken.Promising.SLR.EnvG.ConcreteX64Layout
@@ -142,8 +142,12 @@ theorem pilotXR_phase1FX [Executable.ValidLayout (layout pilotXR)] : Phase1TreeF
     _root_.RelRegOrMem.interp]
   cells_phase1FX
 
-/-- No cell faults. -/
-theorem pilotXR_noFault : DirsNoFault (layout pilotXR) := by dirs_no_fault pilotXR
+
+/-- No cell faults where `SharedEnv.inv S ⊤` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem pilotXR_noFault {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout pilotXR) := by
+  dirs_no_fault_in pilotXR hS
 
 end Static
 

@@ -421,8 +421,8 @@ theorem Slots.of_abs (h : Slots lbl F slot s env) {m' : MachineData} {σ' : AS} 
     obtain ⟨j, hj, -⟩ := hA.slot o ho
     simp [hj]
   heap w a hl hv := by
-    obtain ⟨h1, h2, h3, h4⟩ := h.heap w a hl hv
-    exact ⟨by rw [hD a h3 h4]; exact h1, h2, h3, h4⟩
+    obtain ⟨h1, h2, h3, h4, h5⟩ := h.heap w a hl hv
+    exact ⟨by rw [hD a h3 h4]; exact h1, h2, h3, h4, h5⟩
 
 /-- **After a block that writes no placed slot**: the same placement and
 environment. -/

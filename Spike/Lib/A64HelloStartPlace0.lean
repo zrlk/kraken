@@ -224,17 +224,17 @@ theorem hello_rd_place0 {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
     exact Spike.Lib.A64.Rt.rt_houtD _ (by omega) (by omega)
   · rw [Spike.Lib.A64.Rt.pinA_lab0]
     have h := hG (by rw [BitVec.add_zero]; exact (Ly).pin_mem) (Or.inr (Spike.Lib.HelloGOf2H.hGh_ofPlaceW2H hpw i))
-    exact ⟨h.rt, h.mp, h.G, h.unmapped⟩
+    exact ⟨h.rt, h.mp, h.G, h.unmapped, h.al⟩
   · have h := hG (Ly).pn_mem (Or.inr (Spike.Lib.HelloGOf2H.hGt_ofPlaceW2H hpw i hctr2))
     refine Spike.Lib.A64.HelloPh.StartOwnA.tcbOkA_ownGH hΛ hlab (fun _ => rfl) ?_
       (offE hE (d := 240) (by simp only [Region.callee, Region.addr]; exact bv240 _) (by decide) (by decide))
-    rw [(Ly).lab_pn]; exact ⟨h.rt, h.mp, h.G, h.unmapped⟩
+    rw [(Ly).lab_pn]; exact ⟨h.rt, h.mp, h.G, h.unmapped, h.al⟩
   · rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.stacksA_lab0]
     intro e he
     have h := (Spike.Lib.A64.Rt.rt_hfld (μ := μ) (rd := rd) (G := Spike.Lib.HelloGOf2H.gWH hpw i cT)
       (own := fun s => Spike.Lib.A64.HelloPh.ownGH (Ly) NT s) hfree
       (fun e he => Or.inr (Spike.Lib.HelloGOf2H.hGf_ofPlaceW2H hpw i e he)) e he).mono hFw
-    exact ⟨h.rt, h.mp, h.G, h.unmapped⟩
+    exact ⟨h.rt, h.mp, h.G, h.unmapped, h.al⟩
   · have h1 := hG (Ly).lock_mem (Or.inr (Spike.Lib.HelloGOf2H.hG1_ofPlaceW2H hpw i hctr2))
     have h0 := hG (Ly).lock_mem (Or.inr (Spike.Lib.HelloGOf2H.hG0_ofPlaceW2H hpw i hctr2))
     have hn := hG (Ly).next_mem (Or.inr (Spike.Lib.HelloGOf2H.hGn_ofPlaceW2H hpw i hctr2))
@@ -242,10 +242,10 @@ theorem hello_rd_place0 {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
       (own := fun s => Spike.Lib.A64.HelloPh.ownGH (Ly) NT s) hfree (Ly).freeN_mem).mono hFw
     refine Spike.Lib.A64.HelloPh.StartOwnA.takeOkA_ownGH hΛ hlab (fun _ => rfl) ?_ ?_ ?_ ?_
       (offE hE (d := 304) (by simp only [Region.callee, Region.addr]; exact bv304 _) (by decide) (by decide))
-    · rw [(Ly).lab_lock]; exact ⟨h1.rt, h1.mp, h1.G, h1.unmapped⟩
-    · rw [(Ly).lab_freeN]; exact ⟨hf.rt, hf.mp, hf.unmapped⟩
-    · rw [(Ly).lab_lock]; exact ⟨h0.rt, h0.mp, h0.G, h0.unmapped⟩
-    · rw [(Ly).lab_next]; exact ⟨hn.rt, hn.mp, hn.G, hn.unmapped⟩
+    · rw [(Ly).lab_lock]; exact ⟨h1.rt, h1.mp, h1.G, h1.unmapped, h1.al⟩
+    · rw [(Ly).lab_freeN]; exact ⟨hf.rt, hf.mp, hf.unmapped, hf.al⟩
+    · rw [(Ly).lab_lock]; exact ⟨h0.rt, h0.mp, h0.G, h0.unmapped, h0.al⟩
+    · rw [(Ly).lab_next]; exact ⟨hn.rt, hn.mp, hn.G, hn.unmapped, hn.al⟩
   · intro m hm
     rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]
     exact hm.2 _ ((Ly).fld_mem (by decide))
@@ -255,12 +255,12 @@ theorem hello_rd_place0 {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
   · have h := (Spike.Lib.A64.Rt.rt_limOk (μ := μ) (rd := rd) (G := Spike.Lib.HelloGOf2H.gWH hpw i cT)
       (own := fun s => Spike.Lib.A64.HelloPh.ownGH (Ly) NT s) hfree (Spike.Lib.HelloGOf2H.room_gWH_top
         (Z := 80) hcT (Spike.Lib.PlaceW.limInit_ofPlaceW hpw i) (by decide))).mono hFw
-    exact ⟨h.rt, h.mp, h.unmapped, h.room⟩
+    exact ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩
   · rw [bv128]
     have h := (Spike.Lib.A64.Rt.rt_limOk (μ := μ) (rd := rd) (G := Spike.Lib.HelloGOf2H.gWH hpw i cT)
       (own := fun s => Spike.Lib.A64.HelloPh.ownGH (Ly) NT s) hfree (Spike.Lib.HelloGOf2H.room_gWH_top
         (Z := 128) hcT (Spike.Lib.PlaceW.limInit_ofPlaceW hpw i) (by decide))).mono hFw
-    exact ⟨h.rt, h.mp, h.unmapped, h.room⟩
+    exact ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩
 
 /-- **`hK'` is not vacuous**: the root's level-0 memory side under the frame `fr` runs at the A64 kernel `abi`, by
 `rfl` (the discharge `hello_rd_place0` passes to `StartWcS0.hello_start_rd_segWS0`'s `hK'`). -/

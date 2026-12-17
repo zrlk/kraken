@@ -93,7 +93,8 @@ entry invariant `J` is the start's `c0` at the thread pointer `tp` (`hJ`), the l
 theorem hWe_W0SH (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -288) (hhi : 0 ≤ R.hi)
     {J : FAS → Ctl → Prop} {tp : UInt64} (hJ : ∀ σ c, J σ c → c = c0 ∧ σ.regs.TPIDR_EL0 = tp)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 L.Λ) false ⟨Spike.Lib.A64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     ∀ s c, At L.exe L.endPc R F (mNC L.lab J) s c → WSH L a ar p Dt Cl Ctx lbl lsize frM X0 s c := by
   intro s c h
   obtain ⟨m0, σC, hA⟩ := Spike.Lib.A64.Flow.at_enter (lo' := -208) (hi' := 0)
@@ -105,7 +106,7 @@ theorem hWe_W0SH (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -288
   have hctl : ∀ σ c', rdJe L.lab J c σC σ c' → c' = c0 := by
     rintro σ c' ⟨rfl, -, ⟨σe, hJe, -⟩, -⟩
     exact (hJ σe c' hJe).1
-  have hpro := Spike.Lib.A64.HelloPh.RdWfSF.proW_rdWSHF (fs := []) (a := a) (rS := ⟨0, 0⟩) (ar := ar) (p := p)
+  have hpro := Spike.Lib.A64.HelloPh.RdWfSF.proW_rdWSHF (hL8 := hL8) (fs := []) (a := a) (rS := ⟨0, 0⟩) (ar := ar) (p := p)
     (Dt := Dt) (Ctx := Ctx) (lsize := lsize) (frM := frM) (lbl := lbl) (ms := msT)
     (F := mF R F m0 σC) hp hlo hΛ hlab hsite hcl hX0 (.inl rfl) hmR halR
     (by simp only [mR, Region.callee]; omega) (by simp only [mR, Region.callee]; omega)
@@ -122,10 +123,11 @@ theorem hWe_W0SH (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -288
 theorem hWe_WS (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -288) (hhi : 0 ≤ R.hi)
     {J : FAS → Ctl → Prop} {tp : UInt64} (hJ : ∀ σ c, J σ c → c = c0 ∧ σ.regs.TPIDR_EL0 = tp)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 L.Λ) false ⟨Spike.Lib.A64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     ∀ s c, At L.exe L.endPc R F (mNC L.lab J) s c →
       Spike.Lib.A64.HelloPh.StartWcS.WS L a ar p Dt Cl Ctx lbl lsize frM X0 s c [] :=
-  hWe_W0SH hp hlo hΛ hlab hsite hcl hX0 hc0 hpl0 hR hal hRlo hhi hJ hmr hun
+  hWe_W0SH hp hlo hΛ hlab hsite hcl hX0 hc0 hpl0 hR hal hRlo hhi hJ hmr hun (hL8 := hL8)
 
 end Hello
 

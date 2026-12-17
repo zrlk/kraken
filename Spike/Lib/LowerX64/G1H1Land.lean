@@ -15,6 +15,7 @@ fragment inside `Ab₀`.
   `Ab₀` (`hAbQ`) ending nowhere.
 -/
 import Spike.Lib.LowerX64.ResumeCx2T
+import Spike.Lib.LowerX64.Stk3
 
 namespace Spike.Lib.LowerX64
 
@@ -55,29 +56,50 @@ theorem stkOk_nil_of_one {lbl : WeakMem.AllocLabel → Option Nat} {lsize : Weak
 
 variable [Kraken.Executable.ValidLayout exe]
 
-/-- **A landing's segment at contexts at one frame** (`landStk_segT` with
+omit [Kraken.Executable.ValidLayout exe] in
+/-- **At a context at one frame, no records** (`stkOk_nil_of_one` at
+`StkOk3`). -/
+theorem stkOk3_nil_of_one {hcode3 : ∀ (j : Nat) d, P[j]? = some d → FnCode3 exe cells endPc RaOk Cd i (T j) d}
+    {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.AllocLabel → Nat}
+    (hone : ∀ j R F fs fp ra tp G0 Ab, CxOk j R F fs fp ra tp G0 Ab → fs.length = 1) :
+    ∀ {k : StkKey} {st : List StkFr} {fs : List TermRun.Frame}, fs.length = 1 →
+      StkOk3 (p := p) (lbl := lbl) (lsize := lsize) hcode3 CxOk Bot k st fs → st = []
+  | _, [], _, _, _ => rfl
+  | _, _ :: _, [], _, h => absurd h stkOkB_cons_nil
+  | _, _ :: _, _ :: fs, h1, h => by
+    have h2 := hone _ _ _ _ _ _ _ _ _ (StkFrOk3.cx (StkOk3.uncons h).1).1
+    simp only [List.length_cons] at h1
+    omega
+
+omit [Kraken.Executable.ValidLayout exe] in
+/-- **A landing's segment at contexts at one frame, at a tail blocks' code
+family** (`FnCode3`; the contexts' blocks without tail calls, `hnt`;
+`landStk_segT` with
 no records and the allocating frame's own aborts): the allocating frame's
 `ResumeCx2T` at `Tr j` at some aborts' fragment `Ab'` inside `Ab₀`
 (`hresL`), the continuation's walk inside `Tr j` (`hTr`); no record below
 it (`hone`, `stkOk_nil_of_one`), so its exits are the bottom key's
 (`hbot`); the allocation's own aborts at `Ab'`. -/
-theorem landStk_segH {W : Lbl → Lsize → FragS isa} {K : State → State → Prop}
+theorem landStk_segH3 {hcode : ∀ (j : Nat) d, P[j]? = some d → FnCode3 exe cells endPc RaOk Cd i (T j) d}
+    {W : Lbl → Lsize → FragS isa} {K : State → State → Prop}
     {ms : Lbl → Lsize → List TermRun.Frame → MemSide isa} {Ab₀ Q : FragS isa}
     {L : Lbl} {ls : Lsize} {l : WeakMem.AllocLabel} {b w : Nat} (hl : L l = none) (hz : ls l = 0)
     {Tr : Nat → Expr → Prop}
     (hone : ∀ j R F fs fp ra tp G0 Ab, CxOk j R F fs fp ra tp G0 Ab → fs.length = 1)
+    (hnt : ∀ j d (_ : P[j]? = some d) R F fs fp ra tp G0 Ab, CxOk j R F fs fp ra tp G0 Ab →
+      ∀ f is a ts, ¬ T j (.tail f is a ts))
     (hTn : ∀ j d, P[j]? = some d → ∀ x cn τ e, T j (.let_ x (.newBuf cn τ) e) → Scc.Lower.elem2 τ = true)
     (hAW : ∀ j d (hd : P[j]? = some d) R F fs fp ra tp G0 Ab, CxOk j R F fs fp ra tp G0 Ab → RaOk ra →
       (rbR R).lo ≤ -allocAbortDepth ((hcode j d hd).fr.size : Int) ∧
       AllocStoreAt p L ls (hcode j d hd).lcx (hcode j d hd).fr (Cd ra) ((hcode j d hd).Bl ra)
         (fun L ls s c => W L ls s c fs) K exe endPc (rbR R) F (ms L ls fs) fp ra tp G0 i (T j) (RetLk d.retTy))
     (hTr : ∀ j d, P[j]? = some d → ∀ x cn τ e t, T j (.let_ x (.newBuf cn τ) e) → TailOf t e → Tr j t)
-    (hresL : ∀ j d (hd : P[j]? = some d) R F fs fp ra tp G0 Ab, CxOk j R F fs fp ra tp G0 Ab →
+    (hresL : ∀ j d (hd : P[j]? = some d) R F fs fp ra tp G0 Ab (hc : CxOk j R F fs fp ra tp G0 Ab),
       Bot ⟨j, R, F, fp, ra, tp, G0⟩ fs → RaOk ra →
       ∃ Ab' : FragS isa, (∀ s c fs', Ab' s c fs' → Ab₀ s c fs') ∧
         ResumeCx2T (W (AllocReach.upd L l b) (AllocReach.updN ls l w)) K p (AllocReach.upd L l b)
           (AllocReach.updN ls l w) (ms (AllocReach.upd L l b) (AllocReach.updN ls l w))
-          (hcode j d hd) R F fs fp ra tp G0 Ab' (Tr j))
+          (FnCode3.toC2 (hcode j d hd) (hnt j d hd R F fs fp ra tp G0 Ab hc)) R F fs fp ra tp G0 Ab' (Tr j))
     (hbot : ∀ k fs, Bot k fs → SegWS (W (AllocReach.upd L l b) (AllocReach.updN ls l w)) K p (AllocReach.upd L l b)
       (ms (AllocReach.upd L l b) (AllocReach.updN ls l w))
       (ExitStk p P (AllocReach.upd L l b) exe endPc k fs Ab₀) Q)
@@ -85,7 +107,7 @@ theorem landStk_segH {W : Lbl → Lsize → FragS isa} {K : State → State → 
       (ms (AllocReach.upd L l b) (AllocReach.updN ls l w)) Ab₀ Q) :
     SegWS (W (AllocReach.upd L l b) (AllocReach.updN ls l w)) K p (AllocReach.upd L l b)
       (ms (AllocReach.upd L l b) (AllocReach.updN ls l w))
-      (LandStk (p := p) hcode CxOk Bot ms L ls l b w) Q := by
+      (LandStk3 (p := p) hcode CxOk Bot ms L ls l b w) Q := by
   have hv := Spike.Lib.LowerNode.lvlLe_upd hl hz b w
   refine segWS_of_points fun s c fs hE => ?_
   obtain ⟨j, d, hd, R, F, F', fp, ra, tp, G0, Ab, c0, pc, pcB, x, cn, τ, e, env, n, lits, cs, bufs, h, kv, u, la,
@@ -95,14 +117,14 @@ theorem landStk_segH {W : Lbl → Lsize → FragS isa} {K : State → State → 
   -- no records below the allocating frame: its key is a bottom key
   have hB : Bot ⟨j, R, F, fp, ra, tp, G0⟩ fs := by
     obtain ⟨hc1, st, hst⟩ := hcx
-    have hst0 : st = [] := stkOk_nil_of_one hone (hone _ _ _ _ _ _ _ _ _ hc1) hst
+    have hst0 : st = [] := stkOk3_nil_of_one hone (hone _ _ _ _ _ _ _ _ _ hc1) hst
     subst hst0
-    exact StkOk.bot_drop (st := []) hst
+    exact stkOkB_nil.mp hst
   obtain ⟨Ab', hAb', -, hFs, hR, hlo8, hhi8, hG0, hBl, W₀, hW₀, hW, hWp, hab, hcon⟩ :=
     hresL j d hd R F fs fp ra tp G0 Ab hcx.1 hB hra
   obtain ⟨hFr, hRr, -, hhir⟩ := rbR_facts hFs hR hlo8 hhi8
   obtain ⟨hfr, hT, tk', kv', en, em, hh, kk1, kk1', pc', hat', hco', hhd', hptc, hi, hIt, hIc, hlb, hpt'⟩ :=
-    BodyPtW.newBufP hpt
+    BodyPtW3.newBufP hpt
   obtain ⟨tk, en0, em0, hat, hco, hhd, rfl⟩ := hnb
   rw [hat] at hat'
   simp only [Option.some.injEq, Prod.mk.injEq, List.cons.injEq, Scc.IR.Operand.imm.injEq, and_true] at hat'
@@ -157,7 +179,7 @@ theorem landStk_segH {W : Lbl → Lsize → FragS isa} {K : State → State → 
       fun c0' => ?_).mono_pre fun s' c' fs' ⟨hfs, c0', hr, hA⟩ => ⟨c0', hr, hA, hfs⟩
     by_cases hr : FrameRunM p (c0, fs) (c0', fs)
     · have hg0 := hG0 _ _ hc0 hr
-      have s2 := bodyAtPt2WT (hcode j d hd) hra hFs hR hlo8 hhi8 hW₀ hG0 hW hWp hab hcon hpt' hg0
+      have s2 := bodyAtPt2WT (FnCode3.toC2 (hcode j d hd) (hnt j d hd R F fs fp ra tp G0 Ab hcx.1)) hra hFs hR hlo8 hhi8 hW₀ hG0 hW hWp hab hcon hpt' hg0
         fun q hq => hTr j d hd x cn τ e q.1 hT (lowerEnvs2_tail e _ _ q hq)
       have s3 : SegWS (W (AllocReach.upd L l b) (AllocReach.updN ls l w)) K p (AllocReach.upd L l b)
           (ms (AllocReach.upd L l b) (AllocReach.updN ls l w)) _
@@ -166,6 +188,37 @@ theorem landStk_segH {W : Lbl → Lsize → FragS isa} {K : State → State → 
       exact (s3.seq (hbot _ _ hB)).mono_pre fun _ _ _ h => h.2
     · exact SegWS.empty fun _ _ _ h => hr h.1
   · exact hAbQ.mono_pre fun s c fs h => hAb' s c fs h
+
+set_option linter.unusedSectionVars false in
+/-- **`landStk_segH3` at an `Accepted2` code family** (`FnCode3.ofC2`;
+no tail calls by `FnCode2.hnt`). -/
+theorem landStk_segH {W : Lbl → Lsize → FragS isa} {K : State → State → Prop}
+    {ms : Lbl → Lsize → List TermRun.Frame → MemSide isa} {Ab₀ Q : FragS isa}
+    {L : Lbl} {ls : Lsize} {l : WeakMem.AllocLabel} {b w : Nat} (hl : L l = none) (hz : ls l = 0)
+    {Tr : Nat → Expr → Prop}
+    (hone : ∀ j R F fs fp ra tp G0 Ab, CxOk j R F fs fp ra tp G0 Ab → fs.length = 1)
+    (hTn : ∀ j d, P[j]? = some d → ∀ x cn τ e, T j (.let_ x (.newBuf cn τ) e) → Scc.Lower.elem2 τ = true)
+    (hAW : ∀ j d (hd : P[j]? = some d) R F fs fp ra tp G0 Ab, CxOk j R F fs fp ra tp G0 Ab → RaOk ra →
+      (rbR R).lo ≤ -allocAbortDepth ((hcode j d hd).fr.size : Int) ∧
+      AllocStoreAt p L ls (hcode j d hd).lcx (hcode j d hd).fr (Cd ra) ((hcode j d hd).Bl ra)
+        (fun L ls s c => W L ls s c fs) K exe endPc (rbR R) F (ms L ls fs) fp ra tp G0 i (T j) (RetLk d.retTy))
+    (hTr : ∀ j d, P[j]? = some d → ∀ x cn τ e t, T j (.let_ x (.newBuf cn τ) e) → TailOf t e → Tr j t)
+    (hresL : ∀ j d (hd : P[j]? = some d) R F fs fp ra tp G0 Ab, CxOk j R F fs fp ra tp G0 Ab →
+      Bot ⟨j, R, F, fp, ra, tp, G0⟩ fs → RaOk ra →
+      ∃ Ab' : FragS isa, (∀ s c fs', Ab' s c fs' → Ab₀ s c fs') ∧
+        ResumeCx2T (W (AllocReach.upd L l b) (AllocReach.updN ls l w)) K p (AllocReach.upd L l b)
+          (AllocReach.updN ls l w) (ms (AllocReach.upd L l b) (AllocReach.updN ls l w))
+          (hcode j d hd) R F fs fp ra tp G0 Ab' (Tr j))
+    (hbot : ∀ k fs, Bot k fs → SegWS (W (AllocReach.upd L l b) (AllocReach.updN ls l w)) K p (AllocReach.upd L l b)
+      (ms (AllocReach.upd L l b) (AllocReach.updN ls l w))
+      (ExitStk p P (AllocReach.upd L l b) exe endPc k fs Ab₀) Q)
+    (hAbQ : SegWS (W (AllocReach.upd L l b) (AllocReach.updN ls l w)) K p (AllocReach.upd L l b)
+      (ms (AllocReach.upd L l b) (AllocReach.updN ls l w)) Ab₀ Q) :
+    SegWS (W (AllocReach.upd L l b) (AllocReach.updN ls l w)) K p (AllocReach.upd L l b)
+      (ms (AllocReach.upd L l b) (AllocReach.updN ls l w))
+      (LandStk (p := p) hcode CxOk Bot ms L ls l b w) Q :=
+  landStk_segH3 (hcode := fun j d hd => FnCode3.ofC2 (hcode j d hd)) hl hz hone
+    (fun j d hd _ _ _ _ _ _ _ _ _ => (hcode j d hd).hnt) hTn hAW hTr hresL hbot hAbQ
 
 end LandH
 

@@ -105,6 +105,106 @@ set_option hygiene false in
 /-- The ghosts at the setup frame. -/
 local notation "GR" g:max fr:max => fun c => Spike.Lib.FrameRunM p (g.c0, [fr]) (c, [fr])
 
+/-- **`setupCxLB_ofPreT` at any function code `c`** (the facts `H : SFacts`
+and the frame size `hframe` in place of `Accepted2` and the frame row):
+`CxLB` at the setup frame at `T` at `c`'s fields. -/
+theorem setupCxLB_ofPreTC (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    {Dt : State → Prop} (J : InvS) (v : BitVec 64) {L D1 : Int} {fS nS : Nat} (hfS : fS + 8 ≤ nS)
+    (hnS : (nS : Int) + 48 + 208 ≤ D1) (hL0 : 8 ≤ L) (hLm : L ≤ 16384) (hL8 : L % 8 = 0) (hD18 : D1 % 8 = 0)
+    (hL1 : 8 + 8 + (setupMC (setupWords2 p)).Z.toInt + 8 + D1 ≤ L)
+    {j : Nat} {d : Decl}
+    (fc : FnCode2 (LY0).exe (LY0).prog (LY0).endPc
+      (fun ra => Spike.Lib.X64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+        Spike.Lib.X64.PhRec.ph LY0 ((LY0).lab raL).toBitVec.toNat)
+      (fun ra => CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab
+        (Int64.ofBitVec ra))
+      (imms2Me Λ p) (TailAt2 p j) d) (hframe : fc.fr.size = fS)
+    {F' : MachineData → Prop} {g : WcG} {fr : TermRun.Frame} {Ab' : FragS isa} {T : Expr → Prop}
+    (hR0 : (RC).OK) (hR8 : (RC).base.toNat % 8 = 0) (hF' : FStable (RC) F')
+    (hFF : ∀ m, F' m → (FS v) m ∧
+      CallerCells (RS v) (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8 m)
+    (hct : Spike.Lib.X64.Flow.CallTo p C0 g.c0 fr)
+    (hwn : ∀ m, F' m → Spike.Lib.DmemPriv.WordsNone (Ly).Λ m.dmem)
+    (hAW : AllocW2At p (fun _ => none) (fun _ => 0) fc.lcx fc.fr
+      (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec g.ra))
+      (fc.Bl g.ra)
+      (fun lbl lsize s c => W2 (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly)) p Spike.Lib.LowerNode.IsNum
+        (Spike.Lib.X64.PhRec.GOf Ly M0) (Spike.Lib.X64.PhRec.own (Ly)) (rS0 (Ly)) (Spike.Lib.X64.PhRec.Tk (Ly))
+        (arOf (Ly).Λ) (IN (arOf (Ly).Λ) (fun _ => none) (fun _ => 0) J) Dt (Ab (Ly).lab) lbl lsize s c [fr])
+      (KT) (Ly).exe (Ly).endPc (rbR (RC)) F' ((MSS J) [fr]) g.fp g.ra (TP0) (GR g fr) (imms2Me Λ p)
+      T (RetLk d.retTy))
+    (hAb : ∀ (Jc : Spike.Lib.X64.AS → Ctl → Prop) (pcR : Int64) s c,
+      NbJcOf (imms2Me Λ p) (fun _ => none) fc.fr Jc →
+      (∀ σ c', Jc σ c' → T c'.term) →
+      At (Ly).exe (Ly).endPc (rbR (RC)) F' (nbX ((MSS J) [fr]) (_root_.Executable.labels (Ly).exe).label
+        (fun _ => none) (rbR (RC)) fc.fr.size pcR Jc .abort) s c → Ab' s c [fr]) :
+    CxLB (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly)) p Spike.Lib.LowerNode.IsNum (Spike.Lib.X64.PhRec.GOf Ly M0)
+      (Spike.Lib.X64.PhRec.own (Ly)) (rS0 (Ly)) (Spike.Lib.X64.PhRec.Tk (Ly)) (arOf (Ly).Λ)
+      (IN (arOf (Ly).Λ) (fun _ => none) (fun _ => 0) J) Dt (Ly).lab (KT) (Ly).exe (Ly).endPc (MSS J)
+      (fun _ => none) (fun _ => 0) fc.lcx fc.fr
+      (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec g.ra))
+      (fc.Bl g.ra) (imms2Me Λ p) T (RetLk d.retTy) (rbR (RC)) F' [fr] g.fp g.ra (TP0)
+      (GR g fr) Ab' := by
+  have hpN := H.zb
+  have hlo1 : (RC).lo ≤ -8 := by show -D1 ≤ -8; omega
+  have hhi1 : (0 : Int) ≤ (RC).hi := by show (0 : Int) ≤ 8; decide
+  have hb := rbR_base hR0 hlo1 hhi1
+  have hlo0 : (rbR (RC)).lo ≤ -(fc.fr.size : Int) := by
+    show -D1 + 8 ≤ _; rw [hframe]; omega
+  have hhi : (0 : Int) ≤ (rbR (RC)).hi := by show (0 : Int) ≤ 8 + 8; decide
+  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2F h H hs') (rtCodeOkS_setupWords2F h H hs')).1
+  have hZ := setupMC_Z _ hsw
+  exact {
+    hR := rbR_ok hR0 hlo1 hhi1
+    hR8 := by omega
+    hl := by show (-D1 + 8) % 8 = 0; omega
+    hh := by show ((8 : Int) + 8) % 8 = 0; decide
+    hlo := by
+      show -D1 + 8 ≤ -(fc.fr.size : Int) - 8 + -160 - 32; rw [hframe]; omega
+    hhi := by show (16 : Int) ≤ 8 + 8; decide
+    hFS := rbR_fstable hR0 hlo1 hhi1 hF'
+    hFO := by
+      intro m hm
+      refine stackOff_rbR hR0 hlo1 hhi1 ?_
+      have H := hFF m hm
+      have hv := H.1.1.1.1
+      subst hv
+      have hok : (swR (TOP) (-L) 0).OK := by
+        rw [Spike.Lib.X64.Rt.stacksA_lab0]; exact Spike.Lib.X64.Rt.rt_hokD _ (by omega) hLm
+      have htop8 : (TOP).toNat % 8 = 0 := by
+        rw [Spike.Lib.X64.Rt.stacksA_lab0]; have := Spike.Lib.X64.Rt.rt_h16 (Ly); omega
+      have hR1 : (RS (TOP)).OK :=
+        Region.callee_ok hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
+          (by show _ ≤ (0 : Int); omega)
+      have hb1 : ((RS (TOP)).base.toNat : Int) = (TOP).toNat - 8 :=
+        Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
+      have hb8 : (RS (TOP)).base.toNat % 8 = 0 := by omega
+      exact Spike.Lib.X64.Rt.stackOff_callee hR1 hb8 (by show (8 - L) % 8 = 0; omega)
+        (by show (8 : Int) % 8 = 0; decide) (by show 8 - L ≤ _; omega) (by omega)
+        (by show _ < (8 : Int); omega) (by omega)
+        (Spike.Lib.X64.Rt.stackOff_callee hok htop8 (by show (-L) % 8 = 0; omega)
+          (by show (0 : Int) % 8 = 0; rfl) (by show -L ≤ _; omega) (by omega)
+          (by show _ < (0 : Int); omega) (by decide) H.1.1.2 H.1.2)
+        H.2
+    hrs := fun _ _ hr => regionOff_of_rsOf fc.hf hlo0 hhi hr
+    hfp := fun s _ => framesPlaced_setupF h H hty hct s
+    hrd := by
+      intro w
+      dsimp only [MSAt]
+      generalize ab2 p _ = ab
+      cases ab <;> exact fun hw => hw
+    hroom := fun _ _ hl => nomatch hl
+    hrg := fun _ _ hl => nomatch hl
+    hlbl8 := fun _ _ hl => nomatch hl
+    hwn := hwn
+    hHW := fun _ _ _ _ hl => nomatch hl
+    hG0F := fun _ hc0 => FrOk2.runM hpN hc0 (FrOk2.step hpN (hct.step []) (hf0_start2 hty _))
+    hG0 := fun _ _ h1 h2 => h1.trans h2
+    hK := msOfAX_K_abi
+    hAW := hAW
+    hAb := hAb }
+
 /-- **`setupCxLB_ofPre` at any walk predicate `T`** (`CxLB`'s `hAW` and
 `hAb` the only fields reading it): `CxLB` at the setup frame at `T`, from
 the allocator's `W2` instance and the heap aborts' states at `T`. -/
@@ -144,64 +244,8 @@ theorem setupCxLB_ofPreT (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Sc
   obtain ⟨w, -, -, hmem, hcx⟩ := fnCode2OfPMe_spec2 hp h Λ j d hd
   have hframe : (fnCode2OfPMe hp h Λ j d hd).fr.size = fS := by
     rw [hcx]; exact hrow _ hmem rfl (by show Scc.Lower.Names.user d.name = _; rw [hn])
-  have hpN := Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp
-  have hlo1 : (RC).lo ≤ -8 := by show -D1 ≤ -8; omega
-  have hhi1 : (0 : Int) ≤ (RC).hi := by show (0 : Int) ≤ 8; decide
-  have hb := rbR_base hR0 hlo1 hhi1
-  have hlo0 : (rbR (RC)).lo ≤ -((fnCode2OfPMe hp h Λ j d hd).fr.size : Int) := by
-    show -D1 + 8 ≤ _; rw [hframe]; omega
-  have hhi : (0 : Int) ≤ (rbR (RC)).hi := by show (0 : Int) ≤ 8 + 8; decide
-  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
-  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2 h hp hs') (rtCodeOkS_setupWords2 h hp hs')).1
-  have hZ := setupMC_Z _ hsw
-  exact {
-    hR := rbR_ok hR0 hlo1 hhi1
-    hR8 := by omega
-    hl := by show (-D1 + 8) % 8 = 0; omega
-    hh := by show ((8 : Int) + 8) % 8 = 0; decide
-    hlo := by
-      show -D1 + 8 ≤ -((fnCode2OfPMe hp h Λ j d hd).fr.size : Int) - 8 + -160 - 32; rw [hframe]; omega
-    hhi := by show (16 : Int) ≤ 8 + 8; decide
-    hFS := rbR_fstable hR0 hlo1 hhi1 hF'
-    hFO := by
-      intro m hm
-      refine stackOff_rbR hR0 hlo1 hhi1 ?_
-      have H := hFF m hm
-      have hv := H.1.1.1.1
-      subst hv
-      have hok : (swR (TOP) (-L) 0).OK := by
-        rw [Spike.Lib.X64.Rt.stacksA_lab0]; exact Spike.Lib.X64.Rt.rt_hokD _ (by omega) hLm
-      have htop8 : (TOP).toNat % 8 = 0 := by
-        rw [Spike.Lib.X64.Rt.stacksA_lab0]; have := Spike.Lib.X64.Rt.rt_h16 (Ly); omega
-      have hR1 : (RS (TOP)).OK :=
-        Region.callee_ok hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-          (by show _ ≤ (0 : Int); omega)
-      have hb1 : ((RS (TOP)).base.toNat : Int) = (TOP).toNat - 8 :=
-        Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-      have hb8 : (RS (TOP)).base.toNat % 8 = 0 := by omega
-      exact Spike.Lib.X64.Rt.stackOff_callee hR1 hb8 (by show (8 - L) % 8 = 0; omega)
-        (by show (8 : Int) % 8 = 0; decide) (by show 8 - L ≤ _; omega) (by omega)
-        (by show _ < (8 : Int); omega) (by omega)
-        (Spike.Lib.X64.Rt.stackOff_callee hok htop8 (by show (-L) % 8 = 0; omega)
-          (by show (0 : Int) % 8 = 0; rfl) (by show -L ≤ _; omega) (by omega)
-          (by show _ < (0 : Int); omega) (by decide) H.1.1.2 H.1.2)
-        H.2
-    hrs := fun _ _ hr => regionOff_of_rsOf (fnCode2OfPMe hp h Λ j d hd).hf hlo0 hhi hr
-    hfp := fun s _ => framesPlaced_setup h hp hty hct s
-    hrd := by
-      intro w
-      dsimp only [MSAt]
-      generalize ab2 p _ = ab
-      cases ab <;> exact fun hw => hw
-    hroom := fun _ _ hl => nomatch hl
-    hrg := fun _ _ hl => nomatch hl
-    hwn := hwn
-    hHW := fun _ _ _ _ hl => nomatch hl
-    hG0F := fun _ hc0 => FrOk2.runM hpN hc0 (FrOk2.step hpN (hct.step []) (hf0_start2 hty _))
-    hG0 := fun _ _ h1 h2 => h1.trans h2
-    hK := msOfAX_K_abi
-    hAW := hAW
-    hAb := hAb }
+  exact setupCxLB_ofPreTC h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty J v hfS hnS hL0 hLm hL8 hD18 hL1
+    (fnCode2OfPMe hp h Λ j d hd) hframe hR0 hR8 hF' hFF hct hwn hAW hAb
 
 /-- **`SetupOpen.hcx` at `SetupCxLB`** (`CxLB` at the setup frame): at the
 setup callee's region `RC`, a frame condition `F'` with the setup call's
@@ -247,6 +291,9 @@ end Assembled
 
 /-- info: 'Spike.Lib.LowerX64.setupCxLB_ofPreT' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms setupCxLB_ofPreT
+
+/-- info: 'Spike.Lib.LowerX64.setupCxLB_ofPreTC' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms setupCxLB_ofPreTC
 
 /-- info: 'Spike.Lib.LowerX64.setupCxLB_ofPre' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms setupCxLB_ofPre

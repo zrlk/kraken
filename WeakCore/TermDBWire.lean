@@ -46,7 +46,7 @@ theorem granuleW_T
       by_cases hf : FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l
       · rw [(gfreshL_of H hf).1] at h; cases h
       · rw [TermPtrStab.EgT_sto_old hf]; exact h)
-    hRE.thInvE H.hm H.X.hr H.hsc H.hGW (fun l hf => (gfreshL_of H hf).1)
+    hRE.thInvE H.hm H.hTs H.hsc H.hGW (fun l hf => (gfreshL_of H hf).1)
     (fun l cl h => H.hLay l cl (h1 l cl h))
     (fun u hu m hmu hS => by
       rw [ownProm_sto_keep H.hA H.X H.Y (H.Z.toC _ _ _ _ _) H.hS H.hPfrP hu (by rw [H.X.e1]; exact hmu)]; exact hS)
@@ -70,10 +70,11 @@ theorem granuleW_thread (hK : PtrRtsThreadGL p) (hk : k.storeDepRts = true)
     (hFBP : TermFootBP0.FootBP { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } E' th r)
     (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hBP : BoxPlantSep Eg Tot HP c)
     (hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
-      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0) :
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0)
+    (hTs : r ∈ tstep (gOf p k arch c i) c.mem c.pairs th) :
     GranuleW (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto c'.mem c'.pairs :=
   granuleW_T (S := S) (ρ := ρ) (cx := cx) (F := F)
-    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP, hKz⟩
+    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP, hKz, hTs⟩
 
 /-- **`ptrGL` across a promise step** at a `PCtx`, at the plant map `P` (`hPL`, the `Obligations`
 field `plantL`). -/

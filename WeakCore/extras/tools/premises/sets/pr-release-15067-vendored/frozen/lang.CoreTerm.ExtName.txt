@@ -33,3 +33,11 @@ CoreTerm.ExtName : Type
   | CoreTerm.ExtName.regShare : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreTerm.ExtName
   | CoreTerm.ExtName.mmioRS : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName
   | CoreTerm.ExtName.mmioWS : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName
+  | CoreTerm.ExtName.counter : CoreTerm.ExtName
+  | CoreTerm.ExtName.devMapR : CoreLang.Idx → CoreLang.Ty → Option CoreLang.Idx → CoreTerm.ExtName
+  | CoreTerm.ExtName.lnNew : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
+  | CoreTerm.ExtName.lend : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
+  | CoreTerm.ExtName.takeBack : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
+  | CoreTerm.ExtName.lnTry : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
+  | CoreTerm.ExtName.lendTry : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
+  | CoreTerm.ExtName.devMapO : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName

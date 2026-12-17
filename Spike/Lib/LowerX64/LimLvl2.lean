@@ -51,7 +51,7 @@ theorem limOk_toAXF {Λ : Scc.Sem.Layout} {μ : Marks} {p : Prog} {rd : TermRun.
     {lbl : Lbl} {lsize : Lsize} {fs : List TermRun.Frame} {F : MachineData → Prop} {a Z : BitVec 64}
     (h : LimOk (msOf Λ μ rd G own lbl lsize) F a Z) :
     LimOk (msOfAX Λ μ p rd G own' ar J ab lbl lsize fs) F a Z := by
-  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped, h.room⟩
+  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩
 
 section Place
 

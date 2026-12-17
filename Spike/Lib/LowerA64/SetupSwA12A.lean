@@ -26,6 +26,7 @@ import Spike.Lib.LowerProgC2
 import Spike.Lib.SetupWords2
 import Spike.Lib.RtMainMem
 import Spike.Lib.Rt.A64CodeInSetup
+import Spike.Lib.LowerA64.LowerProgC2A
 
 namespace Spike.Lib.LowerA64
 
@@ -176,9 +177,9 @@ theorem mainLocal (ir : Scc.IR.Program) (e : Scc.Frontend.Entry) (sw : Nat) (s :
 
 /-- `scc_rt_main`'s instructions after a setup block of `sw` words. -/
 theorem mainInsts_setupA (sw : Nat) :
-    Scc.Lower.Inv.mainInsts ⟨.setupTid, true⟩ sw =
-      [.call (Scc.Lower.Inv.mainDs ⟨.setupTid, true⟩ sw) (Scc.Lower.Names.user "rodata") [],
-       .call [Scc.Lower.Inv.regName "v" sw] (Scc.Lower.Names.user "main") (Scc.Lower.Inv.mainArgs ⟨.setupTid, true⟩ sw),
+    Scc.Lower.Inv.mainInsts ⟨.setupTid, true, none⟩ sw =
+      [.call (Scc.Lower.Inv.mainDs ⟨.setupTid, true, none⟩ sw) (Scc.Lower.Names.user "rodata") [],
+       .call [Scc.Lower.Inv.regName "v" sw] (Scc.Lower.Names.user "main") (Scc.Lower.Inv.mainArgs ⟨.setupTid, true, none⟩ sw),
        .syscall (Scc.Lower.Inv.regName "r" (sw + 1)) .exitGroup [.reg (Scc.Lower.Inv.regName "v" sw)]] := by
   rfl
 
@@ -189,7 +190,7 @@ return label `.sp0`, then `2 sw + 1` instructions (`sw` result stores, the
 `.sp1`. -/
 theorem mainCode_dirsA {c : FnCtx} (hm : c.maps = true) (hf : FrameOk c) (hs : c.frame ≤ 32768) {sw : Nat}
     {code : List Item}
-    (h : blockItems c 0 ⟨"entry", Scc.Lower.Inv.mainInsts ⟨.setupTid, true⟩ sw, .unreachable⟩ = .ok code) :
+    (h : blockItems c 0 ⟨"entry", Scc.Lower.Inv.mainInsts ⟨.setupTid, true, none⟩ sw, .unreachable⟩ = .ok code) :
     ∃ (xs rest : List Directive), directives code =
         .instr ⟨.W64, .BL (.label (Scc.Lower.Names.user "rodata"))⟩ :: .label (c.local "sp0") ::
           (xs ++ .label (c.local "sp1") :: rest) ∧
@@ -211,26 +212,26 @@ theorem mainCode_dirsA {c : FnCtx} (hm : c.maps = true) (hf : FrameOk c) (hs : c
   rw [callArgs_nil] at hca0
   cases ok_inj hca0
   -- the results' stores: `sw` of them, at most six
-  have hsw : (Scc.Lower.Inv.mainDs ⟨.setupTid, true⟩ sw).length = sw := by
+  have hsw : (Scc.Lower.Inv.mainDs ⟨.setupTid, true, none⟩ sw).length = sw := by
     simp only [Scc.Lower.Inv.mainDs, List.length_map, List.length_range]; rfl
-  have hle : (Scc.Lower.Inv.mainDs ⟨.setupTid, true⟩ sw).length ≤ Scc.IR.maxRets := by
+  have hle : (Scc.Lower.Inv.mainDs ⟨.setupTid, true, none⟩ sw).length ≤ Scc.IR.maxRets := by
     unfold FnCtx.setResults at hsr0
     split at hsr0
     · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at hsr0
     · omega
   rw [setResults_eq hle] at hsr0
   obtain ⟨hl0, hi0⟩ := dirs_setOps hf hs hsr0
-  have hz0 : ((Scc.Lower.Inv.mainDs ⟨.setupTid, true⟩ sw).zip argRegs).length = sw := by
+  have hz0 : ((Scc.Lower.Inv.mainDs ⟨.setupTid, true, none⟩ sw).zip argRegs).length = sw := by
     rw [List.length_zip, hsw]
     simp only [Scc.IR.maxRets] at hle
     simp [argRegs, xregs]; omega
   -- the arguments' loads: `sw + 1` registers
-  have hal : (Scc.Lower.Inv.mainArgs ⟨.setupTid, true⟩ sw).length = sw + 1 := by
+  have hal : (Scc.Lower.Inv.mainArgs ⟨.setupTid, true, none⟩ sw).length = sw + 1 := by
     simp [Scc.Lower.Inv.mainArgs, hsw]
-  have hle1 : (Scc.Lower.Inv.mainArgs ⟨.setupTid, true⟩ sw).length ≤ 8 := by
+  have hle1 : (Scc.Lower.Inv.mainArgs ⟨.setupTid, true, none⟩ sw).length ≤ 8 := by
     simp only [Scc.IR.maxRets] at hle; omega
   rw [callArgs_eq hle1, getArgs_eq hle1] at hca1
-  have hregs : ∀ x ∈ (Scc.Lower.Inv.mainArgs ⟨.setupTid, true⟩ sw).zip argRegs, ∃ r, x.1 = .reg r := by
+  have hregs : ∀ x ∈ (Scc.Lower.Inv.mainArgs ⟨.setupTid, true, none⟩ sw).zip argRegs, ∃ r, x.1 = .reg r := by
     intro x hx
     have := List.of_mem_zip hx
     simp only [Scc.Lower.Inv.mainArgs, List.mem_append, List.mem_map, List.mem_singleton] at this
@@ -238,7 +239,7 @@ theorem mainCode_dirsA {c : FnCtx} (hm : c.maps = true) (hf : FrameOk c) (hs : c
     · exact ⟨r, he.symm⟩
     · exact ⟨_, he⟩
   have hl1 := dirs_getOps hf hs hregs hca1
-  have hz1 : ((Scc.Lower.Inv.mainArgs ⟨.setupTid, true⟩ sw).zip argRegs).length = sw + 1 := by
+  have hz1 : ((Scc.Lower.Inv.mainArgs ⟨.setupTid, true, none⟩ sw).zip argRegs).length = sw + 1 := by
     rw [List.length_zip, hal]
     simp [argRegs, xregs]; omega
   have hi1 := allIns_getOps hca1
@@ -265,10 +266,10 @@ theorem sw_eq_setupWords2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {
     Spike.Lib.LowerNode.setupWords2 p = sw := by
   obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
   obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted2_a64 cfg hp hem
-  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
   rw [he] at hrt
   generalize hir' : (Scc.Lower.A64.lowerAll cfg p).low.ir = ir at hir
-  generalize hf0 : Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p) = f0
+  generalize hf0 : Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p) = f0
   have hf : (f0, 1) ∈ ir.funcs.zipIdx := by
     rw [List.mem_zipIdx_iff_getElem?, hir, ← hf0]
     simp only [Scc.Lower.Inv.progOf]
@@ -278,11 +279,11 @@ theorem sw_eq_setupWords2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {
   have h12 := fnCode1_of_placeOKAt h ((place_ir_ofEmitted _).trans (congrArg some hir'))
   have hok := Scc.Cert.Code1A64.fnOk1_of_fnCode1Ok h12 hf (by rw [← hf0]; rfl)
   subst hf0
-  have hm : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).maps =
+  have hm : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).maps =
       true := by
     show ir.growth.isSome = true
     rw [hir]; rfl
-  have hfo : FrameOk (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))) :=
+  have hfo : FrameOk (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))) :=
     fnCtx_frameOk _ _ _ _ _
   unfold Scc.Cert.Code1A64.fnOk1 at hok
   split at hok
@@ -290,11 +291,11 @@ theorem sw_eq_setupWords2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {
   rename_i b0 bs ps hb hps
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
   have hfr : (ctxOf ir 1
-      (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame ≤ 32768 := by
+      (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame ≤ 32768 := by
     have := hok.1.1.1.1.1.2; omega
   have hbl : Scc.Cert.Code1A64.blocksOk (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog
-      (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))) 0
-      ([] ++ ⟨"entry", Scc.Lower.Inv.mainInsts ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p),
+      (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))) 0
+      ([] ++ ⟨"entry", Scc.Lower.Inv.mainInsts ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p),
         .unreachable⟩ :: []) = true := by
     exact hok.1.1.1.2
   obtain ⟨l, code, -, hbi, hseg⟩ := blocksOk_block hbl
@@ -307,10 +308,72 @@ theorem sw_eq_setupWords2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {
   have hM := (Scc.Cert.Rt.A64.RtAll.append (Scc.Cert.Rt.A64.RtAll.append (Scc.Cert.Rt.A64.RtAll.append
     (Scc.Cert.Rt.A64.RtAll.append hR).1).1).1).2
   have hgap' := hM.2.2.2.2.2.2.2.1
-  have e0 : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).local "sp0" =
+  have e0 : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).local "sp0" =
       (setupMC sw).sp0 := by
     rw [mainLocal]; show _ = ".L1_scc_rt_main.sp0"; decide +kernel
-  have e1 : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).local "sp1" =
+  have e1 : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).local "sp1" =
+      (setupMC sw).sp1 := by
+    rw [mainLocal]; show _ = ".L1_scc_rt_main.sp1"; decide +kernel
+  rw [e0, e1] at hgap
+  have := labelGap_unique hgap hgap'
+  simp only [setupMC] at this
+  omega
+
+open Spike.Lib.A64.Rt (rtCodeOkS setupMC) in
+/-- **`sw_eq_setupWords2A` at the program facts `SFacts`** (any program with them). -/
+theorem sw_eq_setupWords2AF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {Λ : Scc.Sem.Layout} (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true) {sw : Nat}
+    (hc : rtCodeOkS (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog (setupMC sw) = true) :
+    Spike.Lib.LowerNode.setupWords2 p = sw := by
+  obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
+  obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_a64F cfg H hem
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  rw [he] at hrt
+  generalize hir' : (Scc.Lower.A64.lowerAll cfg p).low.ir = ir at hir
+  generalize hf0 : Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p) = f0
+  have hf : (f0, 1) ∈ ir.funcs.zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?, hir, ← hf0]
+    simp only [Scc.Lower.Inv.progOf]
+    have h1 := mainThread0_idx hrt
+    have hlt : 1 < rt.length := (List.getElem?_eq_some_iff.mp h1).1
+    rw [List.getElem?_append_left hlt, h1]
+  have h12 := fnCode1_of_placeOKAt h ((place_ir_ofEmitted _).trans (congrArg some hir'))
+  have hok := Scc.Cert.Code1A64.fnOk1_of_fnCode1Ok h12 hf (by rw [← hf0]; rfl)
+  subst hf0
+  have hm : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).maps =
+      true := by
+    show ir.growth.isSome = true
+    rw [hir]; rfl
+  have hfo : FrameOk (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))) :=
+    fnCtx_frameOk _ _ _ _ _
+  unfold Scc.Cert.Code1A64.fnOk1 at hok
+  split at hok
+  case h_2 => cases hok
+  rename_i b0 bs ps hb hps
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+  have hfr : (ctxOf ir 1
+      (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame ≤ 32768 := by
+    have := hok.1.1.1.1.1.2; omega
+  have hbl : Scc.Cert.Code1A64.blocksOk (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog
+      (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))) 0
+      ([] ++ ⟨"entry", Scc.Lower.Inv.mainInsts ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p),
+        .unreachable⟩ :: []) = true := by
+    exact hok.1.1.1.2
+  obtain ⟨l, code, -, hbi, hseg⟩ := blocksOk_block hbl
+  obtain ⟨xs, rest, hdirs, hxl, hxi⟩ := mainCode_dirsA hm hfo hfr hbi
+  rw [hdirs] at hseg
+  have hseg0 := segIn_label (xs := [_]) hseg
+  have hgap := labelGap_of_segIn hseg0 hxi
+  have hR := Scc.Cert.Rt.A64.rtIn_sound hc
+  unfold Spike.Lib.A64.Rt.rtCodeTabS at hR
+  have hM := (Scc.Cert.Rt.A64.RtAll.append (Scc.Cert.Rt.A64.RtAll.append (Scc.Cert.Rt.A64.RtAll.append
+    (Scc.Cert.Rt.A64.RtAll.append hR).1).1).1).2
+  have hgap' := hM.2.2.2.2.2.2.2.1
+  have e0 : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).local "sp0" =
+      (setupMC sw).sp0 := by
+    rw [mainLocal]; show _ = ".L1_scc_rt_main.sp0"; decide +kernel
+  have e1 : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).local "sp1" =
       (setupMC sw).sp1 := by
     rw [mainLocal]; show _ = ".L1_scc_rt_main.sp1"; decide +kernel
   rw [e0, e1] at hgap
@@ -333,6 +396,19 @@ theorem valWords_of_rtCodeOkSA {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Confi
   rw [← sw_eq_setupWords2A h hp hs' hc, ← hrt]
   exact Spike.Lib.LowerNode.valWords_setupWords2 hs' hfr (by rw [hrt, hk]; rfl)
 
+open Spike.Lib.A64.Rt (rtCodeOkS setupMC) in
+/-- **`valWords_of_rtCodeOkSA` at the program facts `SFacts`** (any program with them). -/
+theorem valWords_of_rtCodeOkSAF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {Λ : Scc.Sem.Layout} (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) {ty : CoreLang.Ty} (hs : Scc.Lower.setupOf p = some ty) {sw : Nat}
+    (hc : rtCodeOkS (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog (setupMC sw) = true) :
+    Scc.Obj.valWords ty = some sw := by
+  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hs]; rfl
+  obtain ⟨dr, hfr, hrt⟩ := H.rodataD hs
+  obtain ⟨k, hk⟩ := setupValWords_of_placeOKF h H ty hs
+  rw [← sw_eq_setupWords2AF h H hs' hc, ← hrt]
+  exact Spike.Lib.LowerNode.valWords_setupWords2 hs' hfr (by rw [hrt, hk]; rfl)
+
 -- No axioms beyond Lean's.
 
 /-- info: 'Spike.Lib.LowerA64.sw_eq_setupWords2A' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -342,3 +418,9 @@ theorem valWords_of_rtCodeOkSA {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Confi
 #guard_msgs in #print axioms valWords_of_rtCodeOkSA
 
 end Spike.Lib.LowerA64
+
+/-- info: 'Spike.Lib.LowerA64.sw_eq_setupWords2AF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.sw_eq_setupWords2AF
+
+/-- info: 'Spike.Lib.LowerA64.valWords_of_rtCodeOkSAF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.valWords_of_rtCodeOkSAF

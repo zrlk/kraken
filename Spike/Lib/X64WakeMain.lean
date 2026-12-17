@@ -166,7 +166,7 @@ theorem wake_main_pre_segW {W : Frag isa} {K : State → State → Prop}
   obtain ⟨⟨hpro, h0⟩, hg1⟩ := hin
   let lab := (_root_.Executable.labels exe).label
   have e1 : lab ".Lscc_rt_main.x0" = lab ".Lscc_rt_main.entry" + Int64.ofNat 9 := label_labelGapB hp hg1
-  refine SegW.seq (prologue_seg_ofW hp hend hpro (nb := wN0 lab J) (by decide) hF hR
+  refine SegW.seq (prologue_seg_ofW (hfs8 := fun σ c hJ => (hlimM σ c hJ).al) hp hend hpro (nb := wN0 lab J) (by decide) hF hR
     (by show R.lo ≤ -8 - (32 : Int64).toInt; rw [show (32 : Int64).toInt = 32 from rfl]; omega) hhi (by decide) rfl
     (by show SO.le ⟨-40, [(.rbp, -8)]⟩ (oF 32) = true; decide) hW.pro ?_)
     (SegW.seq (Q := At exe endPc R F (wNC lab J))

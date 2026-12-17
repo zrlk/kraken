@@ -24,15 +24,15 @@ theorem noFault_cell {P : Params} {st : State} (hF : Frame P st) {i : Nat} (hp :
       i = 16) {tree : EvTree isa.State} (hex : isa.exec st = some tree) : tree.NoFault := by
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_mov st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_swpa st (hF.at hp (by decide)) hF.x0 hF.dl] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_swpa st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_cbz st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_ldr_spin st (hF.at hp (by decide)) hF.x0 hF.dl] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_ldr_spin st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_cbnz st (hF.at hp (by decide))] at hex; cases hex; trivial
   · rw [exec_b_try st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_ldr_c st (hF.at hp (by decide)) hF.x1 hF.dc] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_ldr_c st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_add st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_str_c st (hF.at hp (by decide)) hF.x1 hF.dc] at hex; cases hex; exact fun _ => trivial
-  · rw [exec_stlr st (hF.at hp (by decide)) hF.x0 hF.dl] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_str_c st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_stlr st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_b_done st (hF.at hp (by decide))] at hex; cases hex; trivial
   · rw [exec_end hF hp] at hex; cases hex
 

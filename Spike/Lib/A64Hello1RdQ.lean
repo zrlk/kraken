@@ -24,7 +24,7 @@ open Spike.Lib.Hello1RodataSrc (rdCN τ8)
 theorem rdQ_ok {ms : MemSide isaLSE2} {lab : Label → Int64}
     (hctr : (lab "scc_rt_heap_use").toBitVec = BitVec.ofNat 64 ms.ctr)
     (hheap : (lab "scc_rt_heap").toBitVec.toNat = ms.heap) (hroom : ms.heap + 2 ^ 46 ≤ 2 ^ 64)
-    (hcells : ms.cells = 4194304) (hunits : ms.units 2 τ8 < 2 ^ 63) (hoff : ms.off 2 τ8 = 8)
+    (hcells : ms.cells = 4194304) (hctr8 : ms.ctr % 8 = 0) (hheap8 : ms.heap % 8 = 0) (hunits : ms.units 2 τ8 < 2 ^ 63) (hoff : ms.off 2 τ8 = 8)
     (hrt : ms.rt (BitVec.ofNat 64 ms.ctr).toNat) (hmp : ms.mp (ctrLoc ms) true)
     (hgrow : ∀ old : Val, ms.G (ctrLoc ms) old → (old.setWidth 64).toNat ≤ ms.cells →
       ms.G (ctrLoc ms) ((old.setWidth 64 + rdQ.u ms).setWidth 128))
@@ -41,6 +41,8 @@ theorem rdQ_ok {ms : MemSide isaLSE2} {lab : Label → Int64}
   heap := hheap
   room := hroom
   cells := hcells
+  ctr8 := hctr8
+  heap8 := hheap8
   units := hunits
   off := by show ms.off 2 τ8 = _; rw [hoff]; decide
   accs := ⟨_, rfl⟩

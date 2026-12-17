@@ -55,13 +55,37 @@ theorem silent_noW {σ : Type} {P : σ → Prop} : ∀ {t : EvTree σ}, Lower.Si
   | .rmw _ _ _ _ _, h => h.elim
   | .fence _ _, h => h.elim
 
+section UnalZ
+
+variable {st : State} {sz : Nat}
+
+/-- `movq r, m` at a misaligned unmapped word: a fault (rule H). -/
+theorem exec_store_unalZ {r : Reg .W64} {m : AddrExpr}
+    (hc : CellAt st (op64 (.mov (.mem m) (.reg r))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+end UnalZ
+
 /-- **`movq %r, k(%b)`**: a plain store (a release store under TSO), or no
 event. -/
 theorem relWS_st {s : State} {z : Nat} {b r : Reg64} {k : Int64} (hc : CellAt s (stDir b k r) z)
     (hd : s.decls = {}) : RelWS s := by
   cases hm : Mem.loadInt s.st.1.dmem (eaddr s z (mB b k)) 8 with
   | none =>
-    exact relWS_of (exec_store_agrees hc rfl hm (agrees_of_decls hd _ _)) (.store (by decide) fun _ => .done _)
+    cases hal : EvTree.naturallyAligned 8 (eaddr s z (mB b k)) with
+    | true =>
+      exact relWS_of (exec_store_agrees hc rfl hm hal (agrees_of_decls hd _ _)) (.store (by decide) fun _ => .done _)
+    | false => obtain ⟨_, h⟩ := exec_store_unalZ hc rfl hm hal; exact relWS_of h (.noW (.fault _))
   | some j => exact relWS_of (exec_store_mapped hc rfl hm) (.noW (.done _))
 
 /-- **A flag-setting register instruction**: silent. -/

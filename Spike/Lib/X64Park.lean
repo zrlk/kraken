@@ -81,7 +81,7 @@ theorem rtXchg_ndW {W : Frag isa} {K : State → State → Prop} {n : ND} {b r :
   have hc : CellAt s (xchgDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨ha, hS, hL⟩ := hedge _ σ c hA hD hJ
   have ha' : eaddr s z (mB b k) = A := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha)
-  have hex := exec_xchgG_agrees (w := .W64) hc ha' (hS.unmapped _ hD) (agrees_of_decls hdc _ _)
+  have hex := exec_xchgG_agrees (w := .W64) hc ha' (hS.unmapped _ hD) (Spike.Lib.Align.al_of_toNat hS.al) (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64] at hex
   refine .rtRmw .acqRel _ _ _ c hex hS.rt hS.mp (.refl c) fun old _ _ => ?_
   refine ⟨fun new hnew => ?_, ?_⟩
@@ -304,7 +304,7 @@ theorem seg_park (hF : FStable R F) (hR : R.OK) (hlo : R.lo ≤ -56) (hhi : 8 �
   cases i
   case e => node b0 b0_ok e; rw [N, b0_run]; hit PN.fsl
   case fsl =>
-    refine ownFsld_nd (by decide) hF (fun s he hn => hcode.fsl s he hn) hown fun m σ c _ hm hJ => ?_
+    refine ownFsld_nd (hA8 := hT.al) (by decide) hF (fun s he hn => hcode.fsl s he hn) hown fun m σ c _ hm hJ => ?_
     obtain ⟨hc0, h8, h0, hfs⟩ := hJ
     have ha : σ.regs.fsBase.toBitVec + (0 : Int64).toBitVec = tp := by rw [hfs]; exact BitVec.add_zero tp
     refine ⟨ha, hT.rt, hT.mp, hT.unmapped m hm, c, .refl c, ?_⟩

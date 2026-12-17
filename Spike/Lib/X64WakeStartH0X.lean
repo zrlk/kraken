@@ -298,7 +298,10 @@ theorem wake_start_wc_h0X {E : Entry} (hE : E.Ok (Ly).Λ)
       ⟨⟨.inr ⟨trivial, .var "z", [w], ⟨_, he⟩, hw, rfl⟩, Spike.Lib.X64.WakeC0.c0W_box.hold,
         by show (1 : Nat) < 2 ^ 64; decide,
         Spike.Lib.X64.Rt.ArenaW.arOf_ctrLab hL .linux, Spike.Lib.X64.Rt.ArenaW.arOf_heapLab hL .linux,
-        by rw [hh]; omega, rfl, by rw [hu2]; decide, by rw [hf1']; simp [Spike.Lib.X64.Alloc.mOf], hacc1, hrt0 _,
+        by rw [hh]; omega, rfl,
+      by rw [hct]; exact Spike.Lib.PlaceWX.ctrAl_of_placeWX hL,
+      Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (by decide : 8 ∣ 16) (Nat.dvd_of_mod_eq_zero (Spike.Lib.X64.Rt.ArenaW.arOf_al hL))),
+      by rw [hu2]; decide, by rw [hf1']; simp [Spike.Lib.X64.Alloc.mOf], hacc1, hrt0 _,
         Spike.Lib.X64.WakePh.StartH0.mp_dataW hpw i hctrB,
         fun _ _ _ => hG _ (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
           (.inr (by rw [hct, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact ⟨hc1, by omega⟩)) _,
@@ -355,7 +358,8 @@ theorem wake_start_wc_h0X {E : Entry} (hE : E.Ok (Ly).Λ)
     have hu' : 1 ≤ (MU).units 1 q.1.τ := hu
     have hf' : (MU).off 1 q.1.τ = 8 := hf
     have hAL : Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells A 1 := by
-      show (MU).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MU).heap + 16 * (MU).cells ∧ 1 + 1 ≤ (MU).cells
+      have hh8 : (MU).heap % 8 = 0 := q.2.toS.heap8
+      show (MU).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MU).heap + 16 * (MU).cells ∧ 1 + 1 ≤ (MU).cells ∧ A % 8 = 0
       rw [hf'] at hAo; omega
     exact ⟨hAL, fun hU => .inr ⟨l, A, 1, hl, hAL, rfl, rfl, hB1 l A 1 hl hAL s c
       (Spike.Lib.X64.WakePh.Hxa.box_landing hpw i hA13 hF0 hA' htp hU)⟩⟩

@@ -97,7 +97,7 @@ theorem proEdge2_ofCallee {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 
   refine proEdge2_ofSpills (na := 1) c hs fun σ c' hJσ => ?_
   obtain ⟨rfl, hfp, hra, hdi, htp⟩ := hJ σ c' hJσ
   have hl := hlim σ _ hJσ
-  refine ⟨⟨hl.rt, hl.mp, hl.unmapped, hl.room⟩, hfp, hra, htp, .refl _, fun sl hsl _ => ?_⟩
+  refine ⟨⟨hl.rt, hl.mp, hl.unmapped, hl.room, hl.al⟩, hfp, hra, htp, .refl _, fun sl hsl _ => ?_⟩
   have hslk : sl k = q.v := by
     rw [hsl _ .rdi (by simp [Spike.Lib.LowerShape.paramsR, argRegs]) k hk, ← hdi]
     simp [Reg64s.get64]

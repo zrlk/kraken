@@ -88,12 +88,13 @@ theorem land_segWS (hK : (ms []).K = some abi) (hK' : (ms [fr]).K = some abi) {k
     (hmem0 : ∀ q : Call, q.OKB (ms []) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 (ms []).ctr ∨ ∃ o, o + (ms []).units q.n q.τ ≤ (ms []).cells ∧
         a.toNat = q.hdrAt (ms []) o) →
-      ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+      ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms (Frag.at (LandF ms₀ exe endPc R F J0 J1 m0 σC l b w) [fr])
       (Frag.at (fun s c => ∃ m1 σ1, At exe endPc (wcR R D) (wcF R D F m1 σ1)
         (wXH (ms []) (_root_.Executable.labels exe).label
           (wcJ0 (mWC (_root_.Executable.labels exe).label σC Jr1).J σ1) .abort) s c ∧ TP t s) []) :=
-  (Spike.Lib.A64.HelloPh.MainGlueS.main_wc_segWS hK hK' hp hend hD hD16 hF hR hal hlo hloD hhi hfr hP
+  (Spike.Lib.A64.HelloPh.MainGlueS.main_wc_segWS (hlbl8 := hlbl8) hK hK' hp hend hD hD16 hF hR hal hlo hloD hhi hfr hP
     hmem0).mono_pre fun _ _ _ ⟨⟨q, _, hFF, hkeep, hA⟩, hfs⟩ =>
       ⟨Spike.Lib.A64.HelloPh.StartWcS.xa_post (J0 := fun _ => J0) (J1 := fun _ => J1) (Jp' := Jp')
         (J1' := Jx1) (J2 := J2) (J2' := J2') (J3 := J3) (J4 := J4) (J5 := J5) hFF hkeep (hJp q) hA, hfs⟩

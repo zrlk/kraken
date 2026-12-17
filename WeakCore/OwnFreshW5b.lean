@@ -35,7 +35,7 @@ theorem oldMsg_not_fresh {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : R
     rw [hl]
     exact X.inv.fresh i th X.hth q hq1
   have hin := hG.2.2.2.2 u m hm0 rfl
-  have hin' := TermPtrRtsThr.alloc_noFulfil X.hr (Nat.lt_of_le_of_lt hq1 hq2) u hin hu
+  have hin' := TermPtrRtsThr.alloc_noFulfilA X.hr (Nat.lt_of_le_of_lt hq1 hq2) u hin hu
   exact (hA X Y Z hS hPfr m.loc.label ⟨q, hq1, hq2, hl⟩ u m hin' hm).1 rfl
 
 end TermPtrRtsK

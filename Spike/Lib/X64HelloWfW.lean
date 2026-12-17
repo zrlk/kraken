@@ -153,7 +153,12 @@ theorem nodeW_wfLdH (hI : InstOk exe endPc cells lab μ' own' Tk K' okPc ph kp) 
     rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJc⟩
     have hc := cellOf hI hb he hs hn hpc
     have ha' : eaddr s z (mB b i) = bAddr σ.regs b i := (eaddr_mB s z b i).trans (by rw [hA.regs]; rfl)
-    exact ⟨noWr_load (exec_load_agrees hc ha' (ha σ c s.st.1 hJc hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)),
+    cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b i) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.X64.WakeWf.exec_load_unalW2 hc ha' (ha σ c s.st.1 hJc hD) hal
+      exact ⟨fun L hL => (by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h), fun _ h => h⟩
+    | true =>
+    exact ⟨noWr_load (exec_load_agrees hc ha' (ha σ c s.st.1 hJc hD) hal (Spike.Lib.X64.agrees_of_decls hdc _ _)),
       fun _ h => h⟩
   exact nodeW_wf hst (fun s c hA => ⟨(hP s c hA).1.1, fun _ h => h⟩) (fun s c hA => ⟨(hP s c hA).1.2, fun _ h => h⟩)
     hcl (fun s c hA => ⟨⟨((nodeW_ofJ hJ) s c hA).1.1, (hpl s c hA).1, ((nodeW_ofJ hJ) s c hA).1.2⟩, fun _ h => h⟩)

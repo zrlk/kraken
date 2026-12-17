@@ -36,10 +36,13 @@ them); `none` off the layout fragment. -/
 def opLen : Ty → Option Nat
   | .unit | .void => some 0
   | .int | .intS _ | .fix _ _ | .lanes _ _ | .ptr _ _ | .ptrOpt _ _ | .tid | .opq _ => some 1
-  | .loc _ _ => some 2
+  -- a code value: one scalar word (`Scc.Obj.slots`)
+  | .code _ _ _ => some 1
+  | .loc μ t => if Scc.Obj.locMixed μ t then some 3 else some 2
   | .prod a b => do pure ((← opLen a) + (← opLen b))
   | .refine t _ | .iall t | .mu t => opLen t
   | t@(.iex b) | t@(.tex _ b) => if Scc.Obj.coupledPair t then none else opLen b
+  | t@(.sum _ _) => Scc.Obj.valWords t
   | _ => none
 
 /-- **The placements a value of type `t` groups into** (a locative's two
@@ -97,12 +100,32 @@ theorem grp_spec : ∀ (t : Ty) (os : List Operand) (p : List WordPl) (r : List 
     · simp at h
     · rename_i hc
       simpa [grp, opLen, plLen, hc] using ih os p r h
+  | loc μ t =>
+    intro os p r h
+    cases hm : Scc.Obj.locMixed μ t
+    · rcases os with _ | ⟨o, _ | ⟨o2, os⟩⟩
+      all_goals simp only [grp, hm, Bool.false_eq_true, ite_false, Option.some.injEq, Prod.mk.injEq,
+        reduceCtorEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨2, by simp [opLen, hm], rfl, by simp, by simp, fun e => by simp [grp, hm]⟩
+    · rcases os with _ | ⟨o, _ | ⟨o2, os⟩⟩
+      all_goals simp [grp, hm] at h
   | _ =>
     intro os p r h
     rcases os with _ | ⟨o, _ | ⟨o2, os⟩⟩
     all_goals simp only [grp, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     all_goals obtain ⟨rfl, rfl⟩ := h
     all_goals exact ⟨_, rfl, rfl, by simp, by simp, fun e => by simp [grp]⟩
+
+/-- A sum's word count does not depend on where its regions start. -/
+theorem slots_sum_len (a b : Ty) (s r s' r' : Nat) :
+    (Scc.Obj.slots (.sum a b) s r).map (·.length) =
+      (Scc.Obj.slots (.sum a b) s' r').map (·.length) := by
+  simp only [Scc.Obj.slots]
+  rcases hE : Scc.Obj.regE (.sum a b) with _ | ⟨n, m, k⟩
+  · simp
+  · simp only [Option.bind_eq_bind, Option.bind_some]
+    cases (Ty.sum a b).tier <;> simp only [] <;> (repeat' split) <;> simp_all
 
 /-- **`opLen` is the layout's word count.** -/
 theorem slots_opLen : ∀ (t : Ty) (s r : Nat) (l : List (Bool × Nat)), Scc.Obj.slots t s r = some l →
@@ -138,6 +161,15 @@ theorem slots_opLen : ∀ (t : Ty) (s r : Nat) (l : List (Bool × Nat)), Scc.Obj
     · simp at h
     · rename_i hc
       simpa [opLen, hc] using ih s r l h
+  | sum a b =>
+    intro s r l h
+    have := slots_sum_len a b s r 0 0
+    rw [h] at this
+    simp only [opLen, Scc.Obj.valWords, ← this, Option.map_some]
+  | loc μ t =>
+    intro s r l h
+    simp only [Scc.Obj.slots] at h
+    cases hm : Scc.Obj.locMixed μ t <;> simp [hm] at h <;> subst h <;> simp [opLen, hm]
   | _ =>
     intro s r l h
     simp only [Scc.Obj.slots, Option.some.injEq, reduceCtorEq] at h

@@ -271,7 +271,7 @@ theorem mainUW_ofPlaceOKU {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt
       rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]
       exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
     have hsub := Spike.Lib.A64.Rt.rS0_sub (Ly)
-    have HS := Spike.Lib.A64.Rt.mainUW_gen (lbl := lbl0) (Post := fun _ _ => False)
+    have HS := Spike.Lib.A64.Rt.mainUW_gen (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (lbl := lbl0) (Post := fun _ _ => False)
       (ms := MSAt h i p rd J ab ls0 [])
       (g := ⟨stacksA (Ly).lab + 0#64 + 16384#64, UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64), c0⟩)
       (F := swFSL L (rS0 (Ly)) (stacksA (Ly).lab + 0#64 + 16384#64)

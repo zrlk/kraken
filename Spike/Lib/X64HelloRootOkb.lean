@@ -73,7 +73,7 @@ theorem hokb_H (hc : Spike.Lib.X64.Rt.CtrZ o) :
         q.OKB (MS2 l b n l' b' n' []) (Ly).lab := by
   intro l b n l' b' n' hf q h
   have h0 := Spike.Lib.X64.Rt.ArenaW.arOf_ok (PlaceWX.link (IH0) hp) hc
-  have hok : (AW).OK := ⟨h0.ctr_out, h0.units, h0.off, h0.units_lt, h0.cells_lt, h0.ctr_lt⟩
+  have hok : (AW).OK := ⟨h0.ctr_out, h0.units, h0.off, h0.units_lt, h0.cells_lt, h0.ctr_lt, h0.heap8⟩
   exact Spike.Lib.X64.WakeBoxW.okb_ms1 hok (Spike.Lib.X64.WakeOD.arW_newOk hp (IH0)) hf.2.2.1 hf.2.2.2 h
 
 /-- **The root's `hg` at `msBH`** (wake's `wake_h1` premise `hg`): `h2`'s side and the box side read the arena's

@@ -301,7 +301,8 @@ theorem hland_segU {E : Entry} {Dt : State → Prop} {frM : TermRun.Frame} {ax :
     have hf' : (MU).off 1 q.1.τ = 8 := hf
     have hcl : (MU).cells = 4194304 := rfl
     have hAL : Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells A 1 := by
-      show (MU).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MU).heap + 16 * (MU).cells ∧ 1 + 1 ≤ (MU).cells
+      have hh8 : (MU).heap % 8 = 0 := q.2.toS.heap8
+      show (MU).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MU).heap + 16 * (MU).cells ∧ 1 + 1 ≤ (MU).cells ∧ A % 8 = 0
       rw [hf'] at hAo; omega
     exact ⟨hAL, fun hU => .inr ⟨l, A, 1, hl, hAL, rfl, rfl, hB1 l A 1 hl hAL s c
       (Spike.Lib.X64.WakePh.Hxa.box_landing hpw i hA13 hF0 hA' htp hU)⟩⟩
@@ -341,7 +342,8 @@ theorem hland1_U {E : Entry} {inv0 : FragS isa} {inv1 : WeakMem.AllocLabel → N
   have hf' : (MS).off 1 q.1.τ = 8 := hf
   have hcl : (MS).cells = 4194304 := rfl
   have hAL : Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells A 1 := by
-    show (MS).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MS).heap + 16 * (MS).cells ∧ 1 + 1 ≤ (MS).cells
+    have hh8 : (MS).heap % 8 = 0 := q.2.toS.heap8
+    show (MS).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MS).heap + 16 * (MS).cells ∧ 1 + 1 ≤ (MS).cells ∧ A % 8 = 0
     rw [hf'] at hAo; omega
   exact ⟨hAL, .inr ⟨l, A, 1, hl, hAL, rfl, rfl, hB1 l A 1 hl hAL s c hB⟩⟩
 

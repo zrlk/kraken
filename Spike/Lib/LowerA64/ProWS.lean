@@ -104,13 +104,14 @@ theorem proW_bodyS {ms : MemSide isaLSE2} {kp : Nat} (hI : InstOk exe endPc prog
     (hlo : R.lo ≤ -(cx.frame : Int)) (hhi : 0 ≤ R.hi) (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 Λ) false ⟨limA tp, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     ProW (fun s c => BodyWS0 Λ μ p own rS Tk lbl cl ctr c0 s c fs) K exe endPc R F ms
       ((_root_.Executable.labels exe).label fn) (Int64.ofInt cx.frame) (Int64.ofNat Scc.IR.Tcb.stackLimit)
       (proL cx) ps J := by
   have hge := frame_ge16 hf
   have hF64 : (Int64.ofInt cx.frame).toInt = cx.frame := toInt_ofInt_small (by omega) (by omega)
-  have H := proW_sfactsP (J := fun σ c => c = c0 ∧ ∃ c1, J σ c1) (ms := ms) hI hin hps hC0 (fun _ _ h => h.1)
+  have H := proW_sfactsP (hL8 := hL8) (J := fun σ c => c = c0 ∧ ∃ c1, J σ c1) (ms := ms) hI hin hps hC0 (fun _ _ h => h.1)
     (fun _ _ ⟨_, _, h⟩ => (hJ _ _ h).1) hph hR hal (by rw [hF64]; exact hlo) hhi hl hh (by rw [hF64]; omega)
     (by rw [hF64]; omega) hmr hun hsub hfit hFO
   exact ProW.mapC H fun σ c hJc =>

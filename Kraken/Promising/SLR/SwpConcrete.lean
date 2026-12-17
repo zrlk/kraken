@@ -94,7 +94,8 @@ def states2 : List State := [worker0, worker0]
 def initMem2 : List (Loc × Val) := [(P2.Lk, 0), (P2.C, 0)]
 
 theorem worker0_frame : Frame P2 worker0 ∧ AtPos worker0 0 := by
-  refine ⟨⟨rfl, rfl, by decide, by decide, by decide, ?_, ?_, Or.inl (by decide)⟩, by unfold AtPos; decide⟩ <;>
+  refine ⟨⟨rfl, rfl, by decide, by decide, by decide, ?_, ?_, Or.inl (by decide), by decide⟩,
+    by unfold AtPos; decide⟩ <;>
     simp [worker0, Mem.loadInt, Mem.loadBytes, List.allSome, List.range_succ]
 
 /-! ## The instance -/

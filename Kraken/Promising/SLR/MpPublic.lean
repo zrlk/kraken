@@ -79,7 +79,7 @@ attribute [local instance] wLayout
 
 theorem writer0_start : StartW flagAddr dataAddr writer0 :=
   let h := writer0_frame.1
-  ⟨h.exe, h.decls, h.endPc, writer0_frame.2, h.x0, h.x1, h.df, h.dd⟩
+  ⟨h.exe, h.decls, h.endPc, writer0_frame.2, h.x0, h.x1, h.df, h.dd, h.al⟩
 
 end
 
@@ -88,7 +88,7 @@ attribute [local instance] rLayout
 
 theorem reader0_start : StartR flagAddr dataAddr reader0 :=
   let h := reader0_frame.1
-  ⟨h.exe, h.decls, h.endPc, reader0_frame.2, h.x0, h.x1, h.df, h.dd⟩
+  ⟨h.exe, h.decls, h.endPc, reader0_frame.2, h.x0, h.x1, h.df, h.dd, h.al⟩
 
 end
 

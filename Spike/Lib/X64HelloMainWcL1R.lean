@@ -130,7 +130,8 @@ theorem jpL_land {R R' : Region} {ms₀ : MemSide isa} {lab : Label → Int64} {
   rw [hu] at hle
   rw [hof] at hb
   rw [hw1] at hw
-  exact ⟨⟨by omega, by omega, by omega⟩, by omega, c', hN⟩
+  have hh8 : ms₀.heap % 8 = 0 := by first | exact q.2.heap8 | exact q.2.toS.heap8
+  exact ⟨⟨by omega, by omega, by omega, by omega⟩, by omega, c', hN⟩
 
 /-- **`.x15`'s saved-`%rbp` cell at a landing image below `rdJH lab R' J`**: `leave` keeps the caller's cell
 `-8` (outside the allocator's region), which `rN .call`'s `rdJ` has at the caller's `%rbp` at `wc_rodata`'s entry,

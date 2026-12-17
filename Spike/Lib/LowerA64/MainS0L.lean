@@ -144,7 +144,7 @@ theorem mainS0_segL {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt : Sta
     (by rw [hZ]; omega) (show sw ≤ 7 by omega) (by show 8 * (sw : Int) + 8 ≤ _; rw [hZ]; omega)
     (by simp only [Spike.Lib.offOk, decide_eq_true_eq, hZ, setupMC_k sw hsw]; refine ⟨?_, ?_, ?_⟩ <;> omega)
     hD20 hD28 msOfAX_K_abi hFS hok h16 (by show -L ≤ _; omega) (Int.le_refl _) ⟨TOP, TP0, c0⟩ (XT)
-    ⟨hlim.rt, hlim.mp, fun _ hm => hm.2.1.2, hlim.room⟩ hU hexit (blkW_mono hWR.sp0 fun _ h => h.2)
+    ⟨hlim.rt, hlim.mp, fun _ hm => hm.2.1.2, hlim.room, hlim.al⟩ hU hexit (blkW_mono hWR.sp0 fun _ h => h.2)
     fun fs => ⟨blkW_mono (hWx fs).w0 fun _ h => h.2, nodeW_mono (hWx fs).w1 fun _ h => h.2⟩
 
 end Place

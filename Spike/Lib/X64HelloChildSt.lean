@@ -55,7 +55,7 @@ theorem unmapped_child {x : KState} {tid : Nat} {th : Thread isa} {r1 : Range} {
 theorem StOk.withBW {ms : MemSide isa} {F : MachineData → Prop} {a v : BitVec 64} (h : StOk ms F a v)
     (bo : isa.State → Nat → Spike.Lib.Ctl → (Spike.Lib.Ctl → Prop) → Prop)
     (we : isa.State → Spike.Lib.Ctl → Prop) : StOk (ms.withBW bo we) F a v :=
-  ⟨h.rt, h.mp, h.G, h.unmapped⟩
+  ⟨h.rt, h.mp, h.G, h.unmapped, h.al⟩
 
 section Place
 
@@ -75,7 +75,8 @@ theorem stOk_pinnedH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memor
     (hG : G ⟨a, 8⟩ (v.setWidth 128))
     {x : KState} {tid : Nat} {th : Thread isa} {r1 : Range} {tls : Nat} {lo : Int}
     (hh : handed x tid (r1.lo + r1.size) = some (tid, r1))
-    (hsub : r1.Sub (Ly).Λ.stackPool) (hlo : -lo ≤ r1.size) :
+    (hsub : r1.Sub (Ly).Λ.stackPool) (hlo : -lo ≤ r1.size)
+    (ha8 : a.toNat % 8 = 0) :
     StOk (helloMs (Ly) G lbl lsize) (DFrame (childR (r1.lo + r1.size) lo)
         (childAfter abi x tid th (r1.lo + r1.size) tls).st.st.1) a v := by
   have hwf := Spike.Lib.X64WakeQ.hwf_ofPlaceOK hpl i
@@ -94,7 +95,7 @@ theorem stOk_pinnedH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memor
     omega
   refine ⟨fun ⟨l, b, hl, hx⟩ => hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩,
     ⟨Spike.Lib.X64Consumer.mapped_K0_of_mem fun k hk => .inr (ha k hk), fun _ => ⟨fun k hk => ?_, ?_⟩⟩, hG,
-    unmapped_child hh (by omega) hlo (by omega) (by omega)⟩
+    unmapped_child hh (by omega) hlo (by omega) (by omega), ha8⟩
   · exact .inr (.inr (ha k (by simpa [Scc.Sem.Kernel.locBytes] using hk)))
   · rintro ⟨l, b, hl, hx⟩
     exact hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩
@@ -114,9 +115,9 @@ theorem childSt_IH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory}
         (childAfter abi x tid th (r1.lo + r1.size) tls).st.st.1) a 1#64 := by
   rcases ha with rfl | rfl
   · exact stOk_pinnedH hpl i hm (Spike.Lib.X64WakeChildSt.pin_pinned hpl i hpin2 (c := 24) (by decide)) hG hh
-      hsub hlo
+      hsub hlo (Spike.Lib.X64WakeChildSt.pinA_al hpl i (c := 24) (by decide) (by decide))
   · exact stOk_pinnedH hpl i hm (Spike.Lib.X64WakeChildSt.pin_pinned hpl i hpin2 (c := 160) (by decide)) hG hh
-      hsub hlo
+      hsub hlo (Spike.Lib.X64WakeChildSt.pinA_al hpl i (c := 160) (by decide) (by decide))
 
 end Place
 

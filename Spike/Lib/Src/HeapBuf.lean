@@ -49,6 +49,26 @@ theorem post_xchgAt_leaf (cx : Scc.Lower.Ctx) {env : Scc.Lower.Env} {lits : List
   rw [he] at he1; cases he1; subst hr
   dsimp only
   rw [ht]
+  split
+  · refine Post.bind' fun _ => Post.bind (post_needSome _ _) fun mu hmu => ?_
+    simp only [bufTy, Scc.Lower.bufElem, Option.some.injEq] at hmu
+    subst hmu
+    refine Post.bind' fun _ => Post.bind (post_evalAt hR (atom1_var hv)) fun rv hrv => ?_
+    obtain ⟨tv, vs⟩ := rv
+    refine Post.bind (post_cellAddrs3 _ _ _ _ _) fun as ⟨sl, hsl, hl⟩ =>
+      Post.bind' fun _ => Post.bind (post_storeAt _ _ _) fun _ hst => Post.pure ?_
+    have h1 : sl.length = 1 := by
+      cases τ <;> simp [elem2] at hτ <;> simp [Scc.Obj.slots] at hsl <;> subst hsl <;> rfl
+    have hlen : vs.length = (flatL (litAt lits v)).length := hrv.2.length
+    have hst' : as.length = vs.length := hst
+    have hf : (flatL (litAt lits v)).length = 1 := by omega
+    obtain ⟨f, hf'⟩ : ∃ f, flatL (litAt lits v) = [f] := by
+      cases h : flatL (litAt lits v) with
+      | nil => rw [h] at hf; cases hf
+      | cons f fs => cases fs with
+        | nil => exact ⟨f, rfl⟩
+        | cons _ _ => rw [h] at hf; simp at hf
+    exact litMask_of_flatL hf'
   refine Post.bind' fun _ => Post.bind' fun _ => Post.bind (post_needSome _ _) fun mu hmu => ?_
   simp only [bufTy, Scc.Lower.bufElem, Option.some.injEq] at hmu
   subst hmu

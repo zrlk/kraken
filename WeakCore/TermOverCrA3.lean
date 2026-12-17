@@ -582,7 +582,7 @@ theorem openOverCrOwnAG_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init :
   obtain ⟨cr0, RSc, RSh, hKq, hcr', hQU, -, hQh, -, hplh, -, -, hcovS, hFul, hRK, -⟩ := hKQ
   -- the old frontier at `l` is the new one: KindA terms are no `publish` (`PfrG` at `PubAt th`)
   have hna : r.2.2.nalloc = th.nalloc := by
-    refine TermNallocF.tstep_nallocEq X.hr ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    refine TermNallocF.tstep_nallocEq (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; have hq := hK.1; rw [h] at hq; simp [TermPiece.opAtomP] at hq)) ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
       (intros; first | (intro ht; have h1 := hK.1; rw [ht] at h1; simp [TermPiece.opAtomP] at h1) | (rename_i ht; have h1 := hK.1; rw [ht] at h1; simp [TermPiece.opAtomP] at h1))
   have hold : (CE η).sto l = some cl ∧ (CE η).pfr l = E'.pfr l := by
     refine TermOverCrOwnCommon.old_of_newP X Y hF hPfr ?_ hs hp (.inl hna)
@@ -609,7 +609,7 @@ theorem openOverCrOwnAG_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init :
   obtain ⟨S0, ρ0, η0, cx0, Rf0, Rs0, hCE0, -, -, -, -, -, -, -, hm0, -, hC0⟩ :=
     (X.inv.thr i th X.hth).env X.inv.clo
   have hsub : ∀ t, t ∈ (stOf r.1 r.2.1 r.2.2).promises → t ∈ (stOf c.mem c.pairs th).promises :=
-    fun t ht => (TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1.subset ht
+    fun t ht => (TermMain.tstep_fulfilA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1.subset ht
   have hOw : TermPlant.OwnFrOp (CE η) cx th := hK.2
   -- the stepper's credits `crS`: `cr i` plus moved-back pool credits off the post promises
   obtain ⟨plq, hcS, hq01, hqP⟩ := hQ
@@ -762,7 +762,7 @@ theorem openOverCrOwnAG_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init :
     have hnPub : ∀ l, ¬ TermOwnG0Defs.PubAt th l := by
       rintro l ⟨a, rt, ws, ad, ⟨y, e, ht⟩ | ⟨r', pn, tn, e, ht⟩ | ⟨y, r', e, ht⟩, -⟩ <;>
         (have h1 := hK.1; rw [ht] at h1; simp [TermPiece.opAtomP] at h1)
-    obtain ⟨s1, hLS, e1, e3, e4⟩ := TermUnitKeepC.tstep_LS hK.1 X.hr
+    obtain ⟨s1, hLS, e1, e3, e4⟩ := TermUnitKeepC.tstep_LS hK.1 (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; have hq := hK.1; rw [h] at hq; simp [TermPiece.opAtomP] at hq))
     have hUK : ∀ a : Address, (∀ t m, t ∈ (stOf c.mem c.pairs th).promises →
         t ∉ (stOf r.1 r.2.1 r.2.2).promises → (stOf c.mem c.pairs th).mem[t]? = some m → m.loc ≠ a) →
         (stOf r.1 r.2.1 r.2.2).vs.coh a ≤ (stOf c.mem c.pairs th).vs.coh a ∧ (PredU (CE η) a ↔ PredU E' a) := by

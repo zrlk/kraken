@@ -25,7 +25,7 @@ The position map `sigN` sends `treiber2DWorker`'s positions `3..17` to
 position-parametric termination theorem `TermTreiber2P.term_sem_genP`
 (`LiveTermTreiber2P.lean`; the rank is `treiber2`'s, unchanged).
 -/
-import Kraken.Promising.LiveTermTreiber2P
+import Kraken.Promising.LiveTermTreiber2PF
 import Kraken.Promising.SLR.EnvG.A64WholeTreiber2Nodes
 
 namespace Kraken.Promising.Live.TermTreiber2Nodes
@@ -97,16 +97,23 @@ theorem cellsN : Cells treiber2NImage sigN false where
   inj hi hj h := sigN_inj _ hi _ hj (addrOf_injN (sigN_mem _ hi) (sigN_mem _ hj) h)
   str_d h := absurd h (by decide)
   ldar i hi st h t hx0 hdm := by
-    rcases hi with rfl | rfl
-    · npos h; rw [SLR.A64Trees.next_pc h (by decide)]; ncell h 2 [hx0, hdm]
-    · npos h; rw [SLR.A64Trees.next_pc h (by decide)]; ncell h 9 [hx0, hdm]
+    rcases hi with rfl | rfl <;> npos h <;> rw [SLR.A64Trees.next_pc h (by decide)]
+    · exact ⟨fun hal => by ncell h 2 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal],
+        fun hal => by ncell h 2 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]⟩
+    · exact ⟨fun hal => by ncell h 9 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal],
+        fun hal => by ncell h 9 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]⟩
   str_n st h n hx1 hdm := by
-    npos h; rw [SLR.A64Trees.next_pc h (by decide)]; ncell h 3 [hx1, TermTreiber2Trees.ofInt_add8, hdm]
+    npos h; rw [SLR.A64Trees.next_pc h (by decide)]
+    exact ⟨fun hal => by ncell h 3 [hx1, TermTreiber2Trees.ofInt_add8, hdm, EvTree.accessChecked, atomicOK_eq, hal],
+      fun hal => by ncell h 3 [hx1, TermTreiber2Trees.ofInt_add8, hdm, EvTree.accessChecked, atomicOK_eq, hal]⟩
   mov i hi st h := by
     rcases hi with rfl | rfl
     · npos h; rw [SLR.A64Trees.next_pc h (by decide)]; ncell h 4 []
     · npos h; rw [SLR.A64Trees.next_pc h (by decide)]; ncell h 12 []
-  casal6 st h t hx0 hdm := by npos h; rw [SLR.A64Trees.next_pc h (by decide)]; ncell h 5 [hx0, hdm]
+  casal6 st h t hx0 hdm := by
+    npos h; rw [SLR.A64Trees.next_pc h (by decide)]
+    exact ⟨fun hal => by ncell h 5 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal],
+      fun hal => by ncell h 5 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]⟩
   cmp i hi st h := by
     rcases hi with rfl | rfl
     · refine ⟨?s, ?e, ?z⟩
@@ -126,8 +133,13 @@ theorem cellsN : Cells treiber2NImage sigN false where
     npos h; rw [SLR.A64Trees.next_pc h (by decide)]
     by_cases hz : st.st.1.regs.X2.toBitVec = 0#64 <;> ncell h 10 [hz]
   ldr12 st h a hx2 hdm := by
-    npos h; rw [SLR.A64Trees.next_pc h (by decide)]; ncell h 11 [hx2, TermTreiber2Trees.ofInt_add8, hdm]
-  casal14 st h t hx0 hdm := by npos h; rw [SLR.A64Trees.next_pc h (by decide)]; ncell h 13 [hx0, hdm]
+    npos h; rw [SLR.A64Trees.next_pc h (by decide)]
+    exact ⟨fun hal => by ncell h 11 [hx2, TermTreiber2Trees.ofInt_add8, hdm, EvTree.accessChecked, atomicOK_eq, hal],
+      fun hal => by ncell h 11 [hx2, TermTreiber2Trees.ofInt_add8, hdm, EvTree.accessChecked, atomicOK_eq, hal]⟩
+  casal14 st h t hx0 hdm := by
+    npos h; rw [SLR.A64Trees.next_pc h (by decide)]
+    exact ⟨fun hal => by ncell h 13 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal],
+      fun hal => by ncell h 13 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]⟩
   bne16 st h := by
     npos h; rw [SLR.A64Trees.next_pc h (by decide)]
     by_cases hz : st.st.1.status.z = true <;> ncell h 15 [hz]
@@ -153,12 +165,15 @@ each with its own node whose link word is not `top` (`StartWN`). At every
 fuel, one bound `K` (depending on `fuel` and on the number of threads) on
 every semantic trace. -/
 theorem treiber2_nodes_term_sem_all {fuel : Nat} (l : _root_.Layout) [Executable.ValidLayout (l treiber2NImage)]
-    (t : BitVec 64) {states : List isa.State} {initMem : List (Loc × Val)}
-    (hs : ∀ s ∈ states, ∃ n, StartWN (layout := l) t n s ∧ t ≠ n + 8) :
-    TermBoundSem Arch.armv8 fuel (Config.init states initMem : Config isa) :=
-  term_sem_genP (layout := l) cellsN t fun s hs' =>
-    let ⟨_, h, hn⟩ := hs s hs'
-    start_of_startWN h hn
+    (t : BitVec 64) (hat : EvTree.naturallyAligned 8 t = true) {states : List isa.State} {initMem : List (Loc × Val)}
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true)
+    (hs : ∀ s ∈ states, ∃ n, StartWN (layout := l) t n s ∧ t ≠ n + 8 ∧ EvTree.naturallyAligned 8 n = true) :
+    TermBoundSem Arch.armv8 fuel (Config.init states initMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init states initMem : Config isa) :=
+  term_faultFree_genP (layout := l) cellsN t hat hI fun s hs' =>
+    let ⟨_, h, hn, ha⟩ := hs s hs'
+    ⟨(start_of_startWN h hn).1, (start_of_startWN h hn).2, by rw [h.x1]; exact ha⟩
 
 /-- **The two-thread Treiber stack `treiber2_nodes.kl` terminates on the
 semantic machine under every schedule** (no fairness): at the hypotheses of
@@ -169,13 +184,17 @@ theorem treiber2_nodes_term_sem {fuel : Nat} (l : _root_.Layout) [Executable.Val
     (t n0 n1 : BitVec 64) (ht0 : t ≠ n0 + 8) (ht1 : t ≠ n1 + 8) (_hn : n0 ≠ n1) (_hn0 : n0 ≠ 0) (_hn1 : n1 ≠ 0)
     {s0 s1 : isa.State} {initMem : List (Loc × Val)}
     (h0 : StartWN (layout := l) t n0 s0) (h1 : StartWN (layout := l) t n1 s1)
-    (_hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨t, 8⟩ = 0) :
-    TermBoundSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) :=
-  treiber2_nodes_term_sem_all l t fun s hs => by
+    (_hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨t, 8⟩ = 0) (hat : EvTree.naturallyAligned 8 t = true)
+    (ha0 : EvTree.naturallyAligned 8 n0 = true) (ha1 : EvTree.naturallyAligned 8 n1 = true)
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true) :
+    TermBoundSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) :=
+  treiber2_nodes_term_sem_all l t hat hI fun s hs => by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
     rcases hs with rfl | rfl
-    · exact ⟨n0, h0, ht0⟩
-    · exact ⟨n1, h1, ht1⟩
+    · exact ⟨n0, h0, ht0, ha0⟩
+    · exact ⟨n1, h1, ht1, ha1⟩
 
 section
 open Kraken.Promising.SLR.EnvG.Treiber2 (wLayout2N wNWorker0 wNWorker1 wNWorker0_start wNWorker1_start)
@@ -187,9 +206,11 @@ the semantic machine under every schedule**: concrete instance of
 `treiber2_nodes_term_sem` (the start configuration of
 `Treiber2.treiber2_nodes_envG_whole_concrete`). -/
 theorem treiber2_nodes_term_sem_concrete {fuel : Nat} :
-    TermBoundSem Arch.armv8 fuel (Config.init [wNWorker0, wNWorker1] treiber2InitMem : Config isa) :=
+    TermBoundSem Arch.armv8 fuel (Config.init [wNWorker0, wNWorker1] treiber2InitMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init [wNWorker0, wNWorker1] treiber2InitMem : Config isa) :=
   treiber2_nodes_term_sem wLayout2N topAddr n1Addr n2Addr (by decide) (by decide) (by decide) (by decide)
     (by decide) wNWorker0_start wNWorker1_start (by simp only [Config.init]; decide)
+    (by decide) (by decide) (by decide) (by decide)
 
 end
 

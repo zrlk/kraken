@@ -253,14 +253,17 @@ theorem fsldG_ndW {W : Frag isa} {K : State → State → Prop}
       ms.rt (σ.regs.fsBase.toBitVec + k.toBitVec).toNat ∧ ms.mp ⟨σ.regs.fsBase.toBitVec + k.toBitVec, 8⟩ false ∧
       Mem.loadInt m.dmem (σ.regs.fsBase.toBitVec + k.toBitVec) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + k.toBitVec, 8⟩ v →
-        Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d (v.setWidth 64) σ⟩ c') :
+        Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d (v.setWidth 64) σ⟩ c')
+    (hal : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c → (σ.regs.fsBase.toBitVec + k.toBitVec).toNat % 8 = 0 := by
+      intro _ _ _ _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (fsDir d k) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨hrt, hmp, hdm, c', hr, hL⟩ := hedge _ σ c hA hD hJ
   have ha : fsAddr s z { base := none, idx := none, disp := .int64 k } = σ.regs.fsBase.toBitVec + k.toBitVec := by
     simp [fsAddr, eaddr, AddrExpr.interp, ConstExpr.interp, hA.regs]
-  have hex := exec_movfs_load_agrees hc ha hdm (agrees_of_decls hdc _ _)
+  have hex := exec_movfs_load_agrees hc ha hdm
+    (Spike.Lib.Align.al_of_toNat (hal _ σ c hA hD hJ)) (agrees_of_decls hdc _ _)
   refine .rtLoad _ _ _ c' hex hrt hmp hr fun v hG _ => ?_
   have hset : s.st.1.regs.set (Reg.low d .W64) (v.setWidth 64) = s.st.1.regs.set64 d (v.setWidth 64) := by
     cases d <;> rfl
@@ -285,9 +288,11 @@ theorem fsldG_nd {n : ND} {d : Reg64} {k : Int64} {z : Nat} (hd : d ≠ .rsp) (h
       ms.rt (σ.regs.fsBase.toBitVec + k.toBitVec).toNat ∧ ms.mp ⟨σ.regs.fsBase.toBitVec + k.toBitVec, 8⟩ false ∧
       Mem.loadInt m.dmem (σ.regs.fsBase.toBitVec + k.toBitVec) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + k.toBitVec, 8⟩ v →
-        Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d (v.setWidth 64) σ⟩ c') :
+        Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d (v.setWidth 64) σ⟩ c')
+    (hal : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c → (σ.regs.fsBase.toBitVec + k.toBitVec).toNat % 8 = 0 := by
+      intro _ _ _ _ _ _; spike_al_nat) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  (fsldG_ndW (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
+  (fsldG_ndW (hal := hal) (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
     hd hF hcode hedge).toSeg
 
 /-- The state after the head. -/
@@ -387,7 +392,8 @@ theorem xPrologue_segW {W : Frag isa} {K : State → State → Prop}
       ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + lim.toBitVec, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - Z.toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = xFrRegs Z (v.setWidth 64) σ.regs →
-          σ'.slot = xStSlots σ'.regs ps (xS1 σ).slot → nb.J σ' c) :
+          σ'.slot = xStSlots σ'.regs ps (xS1 σ).slot → nb.J σ' c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + lim.toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨pc0, ⟨0, []⟩, J⟩) (At exe endPc R F nb) := by
   let pc1 := pc0 + 1 + 3
   let n1 : ND := ⟨pc1, oH, fun σ1 c => ∃ σ, J σ c ∧ σ1 = xS1 σ⟩
@@ -413,7 +419,10 @@ theorem xPrologue_segW {W : Frag isa} {K : State → State → Prop}
     rw [xLea_run _ _ _ hZ]
     exact ⟨rfl, oL_le Z, σ, hJ, rfl⟩
   · refine one (fsldG_ndW (n := n2) (N := fun _ : Unit => n3) (E := fun e : Empty => e.elim) (by decide) hF hc2
-      hW.w2 ?_)
+      hW.w2 ?_ (hal := by
+        rintro m σ2 c hA hFm ⟨σ, hJ, rfl⟩
+        have hfs : (xS2 Z σ).regs.fsBase = σ.regs.fsBase := by simp [xS2, xS1, hdRegs, Reg64s.set64]
+        rw [hfs]; exact hfs8 σ c hJ))
     rintro m σ2 c hA hFm ⟨σ, hJ, rfl⟩
     obtain ⟨hrt, hmp, hdm, hv⟩ := hedge σ c hJ
     have hfs : (xS2 Z σ).regs.fsBase = σ.regs.fsBase := by simp [xS2, xS1, hdRegs, Reg64s.set64]
@@ -467,9 +476,10 @@ theorem xPrologue_seg {Z lim : Int64} {L : String} {zl zf z1 z2 zs : Nat} {ps : 
       ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + lim.toBitVec, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - Z.toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = xFrRegs Z (v.setWidth 64) σ.regs →
-          σ'.slot = xStSlots σ'.regs ps (xS1 σ).slot → nb.J σ' c) :
+          σ'.slot = xStSlots σ'.regs ps (xS1 σ).slot → nb.J σ' c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + lim.toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     Seg p lbl ms (At exe endPc R F ⟨pc0, ⟨0, []⟩, J⟩) (At exe endPc R F nb) :=
-  (xPrologue_segW hZ hF hR hlo hhi hps hc0 hc1 hc2 hc3 hc4 hpc ho XProW.triv hedge).toSeg
+  (xPrologue_segW hZ hF hR hlo hhi hps hc0 hc1 hc2 hc3 hc4 hpc ho XProW.triv hedge hfs8).toSeg
 
 end Fn
 
@@ -792,7 +802,8 @@ theorem prologue_seg_ofW {W : Frag isa} {K : State → State → Prop}
       ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + lim.toBitVec, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - Z.toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = xFrRegs Z (v.setWidth 64) σ.regs →
-          σ'.slot = xStSlots σ'.regs ps (xS1 σ).slot → nb.J σ' c) :
+          σ'.slot = xStSlots σ'.regs ps (xS1 σ).slot → nb.J σ' c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + lim.toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) := by
   simp only [prologueIn, Bool.and_eq_true, and_assoc] at hin
@@ -801,7 +812,7 @@ theorem prologue_seg_ofW {W : Frag isa} {K : State → State → Prop}
   have e1 := label_labelGapB hp g1
   have h4 : (_root_.Executable.labels exe).label fn + 1 + 3 = (_root_.Executable.labels exe).label sc := by
     rw [e0, Int64.add_assoc]; rfl
-  refine xPrologue_segW hZ hF hR hlo hhi hps (code_field hp hend b0 (ofNat_zero' _)) (code_field hp hend b1 ?_)
+  refine xPrologue_segW (hfs8 := hfs8) hZ hF hR hlo hhi hps (code_field hp hend b0 (ofNat_zero' _)) (code_field hp hend b1 ?_)
     (code_field hp hend b2 ?_) (code_field hp hend b3 ?_) (code_field hp hend b4 ?_) ?_ ho hW hedge
   · rw [h4, ofNat_zero']
   · rw [h4]
@@ -826,10 +837,11 @@ theorem prologue_seg_of {kp : Nat} (hp : Lays exe cells kp) (hend : endPc = endO
       ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + lim.toBitVec, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - Z.toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = xFrRegs Z (v.setWidth 64) σ.regs →
-          σ'.slot = xStSlots σ'.regs ps (xS1 σ).slot → nb.J σ' c) :
+          σ'.slot = xStSlots σ'.regs ps (xS1 σ).slot → nb.J σ' c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + lim.toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     Seg p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  (prologue_seg_ofW hp hend hin hZ hF hR hlo hhi hps hpc ho XProW.triv hedge).toSeg
+  (prologue_seg_ofW (hfs8 := hfs8) hp hend hin hZ hF hR hlo hhi hps hpc ho XProW.triv hedge).toSeg
 
 /-- **The `exit_group` tail does not return** in any valid layout of cells
 with `exitIn`: `xExitTail_seg` from a node at its label. Its states lie in `W`, none

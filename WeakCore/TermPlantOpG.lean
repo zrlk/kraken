@@ -58,7 +58,7 @@ theorem plantOp_of {Q : Cfg → GEnv → (Nat → Ts → Res) → (Nat → Ts �
   obtain ⟨wB, hAo, hB, hC⟩ := hA X Y hsto hown hpf
   obtain ⟨Gs, hnd, hit, hcov⟩ := hG X Y hq hOF lab cl hsto hown hpf htg wB hAo hB hC
   obtain ⟨mB, hmB, hwB, hle⟩ := hC hkey
-  obtain ⟨-, -, hsub, hful, -⟩ := TermCert.tstep_appUp X.hr
+  obtain ⟨-, -, hsub, hful, -⟩ := TermMain.tstep_appUpA X.hr
   obtain ⟨m1, hm1, hv⟩ := TermPlantF.promViewLt_run h0 X.run i th wB X.hth (hsub wB hwB)
   rw [hmB, Option.some.injEq] at hm1
   have hv1 : mB.view < wB := by rw [hm1]; exact hv

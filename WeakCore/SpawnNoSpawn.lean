@@ -186,7 +186,7 @@ theorem cfgNoS_prom {c : Cfg} {i : Nat} {a : Address} {v : Val} {w : Ts} (hc : C
 theorem cfgNoS_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (hc : CfgNoS isSpawn c)
     (h : HavocStep k arch c i c') : CfgNoS isSpawn c' := by
   cases h with
-  | load hth ht | fetch hth ht =>
+  | load hth ht | fetch hth ht | alloc hth ht =>
     intro j th0 hj
     rcases getElem?_set!_or hj with rfl | hj
     · have h1 := hc i _ hth; rw [ThNoS, ht] at h1; exact ⟨h1.1.2, h1.2⟩

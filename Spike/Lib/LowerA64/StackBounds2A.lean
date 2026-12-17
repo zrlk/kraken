@@ -47,6 +47,7 @@ import Spike.Lib.LowerA64.MainNeed
 import Spike.Lib.LowerA64.CorrectC
 import Spike.Lib.MainCompiled2
 import Spike.Lib.A64Switch
+import Spike.Lib.Src.SFacts
 
 namespace Spike.Lib.LowerA64
 
@@ -77,23 +78,23 @@ emitted frame (`ctxOf ir 1`), at most `4095` and 16-aligned. -/
 theorem mainZ_eq_frameA {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog} {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
     (hp : Scc.Lower.Accepted2 p = true) (hs : (Scc.Lower.setupOf p).isSome = true) :
-    (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p), 1) ∈
+    (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p), 1) ∈
         (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx ∧
       (setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z = Int64.ofInt (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
-        (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame ∧
+        (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame ∧
       (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
-        (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame ≤ 4095 ∧
+        (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame ≤ 4095 ∧
       (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
-        (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame % 16 = 0 := by
+        (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame % 16 = 0 := by
   have hc := rtCodeOkS_setupWords2A h hp hs
   obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
   obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted2_a64 cfg hp hem
-  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
   rw [he] at hrt
   have h12 := fnCode1_of_placeOKAt h (place_ir_ofEmitted _)
   generalize (Scc.Lower.A64.lowerAll cfg p).low.ir = ir at hir h12 ⊢
   generalize Spike.Lib.LowerNode.setupWords2 p = sw at hrt hc ⊢
-  have hf : (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ sw (Spike.Lib.LowerNode.setupMask2 p), 1) ∈ ir.funcs.zipIdx := by
+  have hf : (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ sw (Spike.Lib.LowerNode.setupMask2 p), 1) ∈ ir.funcs.zipIdx := by
     rw [List.mem_zipIdx_iff_getElem?, hir]
     simp only [Scc.Lower.Inv.progOf]
     have h1 := mainThread0_idx hrt
@@ -116,7 +117,55 @@ theorem mainZ_eq_frameA {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p :
   have hG := (Scc.Cert.Rt.A64.RtAll.append (Scc.Cert.Rt.A64.RtAll.append (Scc.Cert.Rt.A64.RtAll.append
     (Scc.Cert.Rt.A64.RtAll.append hR).1).1).1).2
   have hb2 : blockAt _ (setupMC sw).sc 0 (chkHead (setupMC sw).Z) = true := hG.2.2.1.1
-  have el : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ sw (Spike.Lib.LowerNode.setupMask2 p))).local "stack_check" = (setupMC sw).sc := by
+  have el : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ sw (Spike.Lib.LowerNode.setupMask2 p))).local "stack_check" = (setupMC sw).sc := by
+    rw [mainLocal]; show _ = ".L1_scc_rt_main.stack_check"; decide +kernel
+  rw [el] at hb1
+  exact ⟨chkHead_inj (blockAt_same hb2 hb1 rfl), hok.1.1.1.1.1.2, hok.1.1.1.1.2⟩
+
+/-- **`mainZ_eq_frameA` at the program facts `SFacts`** (any program with them). -/
+theorem mainZ_eq_frameAF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true) :
+    (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p), 1) ∈
+        (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx ∧
+      (setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z = Int64.ofInt (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
+        (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame ∧
+      (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
+        (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame ≤ 4095 ∧
+      (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
+        (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame % 16 = 0 := by
+  have hc := rtCodeOkS_setupWords2AF h H hs
+  obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
+  obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_a64F cfg H hem
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  rw [he] at hrt
+  have h12 := fnCode1_of_placeOKAt h (place_ir_ofEmitted _)
+  generalize (Scc.Lower.A64.lowerAll cfg p).low.ir = ir at hir h12 ⊢
+  generalize Spike.Lib.LowerNode.setupWords2 p = sw at hrt hc ⊢
+  have hf : (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ sw (Spike.Lib.LowerNode.setupMask2 p), 1) ∈ ir.funcs.zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?, hir]
+    simp only [Scc.Lower.Inv.progOf]
+    have h1 := mainThread0_idx hrt
+    have hlt : 1 < rt.length := (List.getElem?_eq_some_iff.mp h1).1
+    rw [List.getElem?_append_left hlt, h1]
+  have hok := fnOk1_of_fnCode1Ok h12 hf rfl
+  refine ⟨hf, ?_⟩
+  unfold fnOk1 at hok
+  split at hok
+  case h_2 => cases hok
+  rename_i b0 bs ps hb hps
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+  have hM := hok.1.1.1.1.1.1
+  split at hM
+  case h_2 => cases hM
+  simp only [prologueIn, Bool.and_eq_true] at hM
+  have hb1 := hM.1.1.1.1.2
+  have hR := Scc.Cert.Rt.A64.rtIn_sound hc
+  unfold Spike.Lib.A64.Rt.rtCodeTabS at hR
+  have hG := (Scc.Cert.Rt.A64.RtAll.append (Scc.Cert.Rt.A64.RtAll.append (Scc.Cert.Rt.A64.RtAll.append
+    (Scc.Cert.Rt.A64.RtAll.append hR).1).1).1).2
+  have hb2 : blockAt _ (setupMC sw).sc 0 (chkHead (setupMC sw).Z) = true := hG.2.2.1.1
+  have el : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ sw (Spike.Lib.LowerNode.setupMask2 p))).local "stack_check" = (setupMC sw).sc := by
     rw [mainLocal]; show _ = ".L1_scc_rt_main.stack_check"; decide +kernel
   rw [el] at hb1
   exact ⟨chkHead_inj (blockAt_same hb2 hb1 rfl), hok.1.1.1.1.1.2, hok.1.1.1.1.2⟩
@@ -147,6 +196,19 @@ theorem userFn2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog} 
   rw [← hir] at hm
   exact ⟨_, _, hm, rfl, by show Scc.Lower.Names.user (Spike.Lib.LowerNode.compiled2 p)[j].name = _; rw [hdj]⟩
 
+/-- **`userFn2A` at the program facts `SFacts`** (any program with them). -/
+theorem userFn2AF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) {j : Nat} {d : Decl} (hd : (Spike.Lib.LowerNode.compiled2 p)[j]? = some d) :
+    ∃ f fi, (f, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx ∧ f.checkStack = true ∧
+      f.name = Scc.Lower.Names.user d.name := by
+  obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
+  obtain ⟨ws, rt, hws, -, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_a64F cfg H hem
+  obtain ⟨hj, hdj⟩ := List.getElem?_eq_some_iff.mp hd
+  have hm := Spike.Lib.LowerNode.mem_progOf_funcs2 cfg.layout rt hws j hj
+  rw [← hir] at hm
+  exact ⟨_, _, hm, rfl, by show Scc.Lower.Names.user (Spike.Lib.LowerNode.compiled2 p)[j].name = _; rw [hdj]⟩
+
 /-- **A stack-checked callee of `scc_rt_main` has a row at its frame**
 (AArch64): at a configuration with `CfgNeedOkA`, a stack-checked function
 `f` of the IR (at index `fi`) that `scc_rt_main` calls has a row of the
@@ -158,7 +220,7 @@ theorem calleeRowA {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog
     (hp : Scc.Lower.Accepted2 p = true) (hs : (Scc.Lower.setupOf p).isSome = true) (hcfg : CfgNeedOkA pcfg = true)
     {f : Scc.IR.Func} {fi : Nat} (hf : (f, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx)
     (hck : f.checkStack = true)
-    (hcall : f.name ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).1) :
+    (hcall : f.name ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).1) :
     ∃ l n, Scc.Cert.NeedA64.row? (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need f.name =
         some (l, (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame, n) ∧
       (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame ≤ n ∧
@@ -174,8 +236,50 @@ theorem calleeRowA {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog
   have he := List.all_eq_true.mp hA.1 _ (List.contains_iff_mem.mp hcfg.1)
   generalize (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame = fr at h1 ⊢
   generalize (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
-    (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame = sg at h2 ⊢
-  have hn0 : (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p)).name =
+    (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame = sg at h2 ⊢
+  have hn0 : (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p)).name =
+      Scc.Lower.Names.mainThread := rfl
+  rw [hn0] at h2
+  unfold needOk1 at h1 h2
+  split at h1
+  · next l1 f1 n1 hr1 =>
+    split at h2
+    · next l2 f2 n2 hr2 =>
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at h1 h2
+      rw [hr2] at he
+      have hc := h2.1.2 f.name hcall
+      rw [hr1] at hc
+      simp only [decide_eq_true_eq] at he hc
+      obtain ⟨⟨⟨hfr, hle⟩, -⟩, -⟩ := h1
+      subst hfr
+      exact ⟨l1, n1, hr1, hle, by omega⟩
+    · simp at h2
+  · simp at h1
+
+/-- **`calleeRowA` at the program facts `SFacts`** (any program with them). -/
+theorem calleeRowAF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true) (hcfg : CfgNeedOkA pcfg = true)
+    {f : Scc.IR.Func} {fi : Nat} (hf : (f, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx)
+    (hck : f.checkStack = true)
+    (hcall : f.name ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).1) :
+    ∃ l n, Scc.Cert.NeedA64.row? (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need f.name =
+        some (l, (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame, n) ∧
+      (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame ≤ n ∧
+      (setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z.toInt + n ≤ 12288 := by
+  obtain ⟨hf0, hZ, h4, -⟩ := mainZ_eq_frameAF h H hs
+  have h12 := fnCode1_of_placeOKAt h (place_ir_ofEmitted _)
+  have h1 := needOk1_of_fnOk1 (fnOk1_of_fnCode1Ok h12 hf hck)
+  have h2 := needOk1_of_fnOk1 (fnOk1_of_fnCode1Ok h12 hf0 rfl)
+  rw [hZ, toInt_ofNat_le4095 h4]
+  simp only [CfgNeedOkA, Bool.and_eq_true, decide_eq_true_eq] at hcfg
+  have hA := needOk_of_placeOKAt h
+  simp only [Scc.Cert.NeedA64.needOk, Bool.and_eq_true] at hA
+  have he := List.all_eq_true.mp hA.1 _ (List.contains_iff_mem.mp hcfg.1)
+  generalize (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame = fr at h1 ⊢
+  generalize (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
+    (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame = sg at h2 ⊢
+  have hn0 : (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p)).name =
       Scc.Lower.Names.mainThread := rfl
   rw [hn0] at h2
   unfold needOk1 at h1 h2
@@ -197,8 +301,8 @@ theorem calleeRowA {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog
 /-- **`scc_rt_main` calls the setup block and `main`** (after a setup block
 of `sw` words). -/
 theorem user_mem_calleesA (sw : Nat) (m : List Bool := []) :
-    Scc.Lower.Names.user "rodata" ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ sw m)).1 ∧
-      Scc.Lower.Names.user "main" ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ sw m)).1 := by
+    Scc.Lower.Names.user "rodata" ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ sw m)).1 ∧
+      Scc.Lower.Names.user "main" ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ sw m)).1 := by
   simp [callees, Scc.Lower.Inv.mainThread0, mainInsts_setupA]
 
 /-! ## The bounds -/
@@ -286,11 +390,11 @@ theorem stackBounds2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : P
         (-(setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z.toInt) := by
   obtain ⟨-, hZ, h4, h16⟩ := mainZ_eq_frameA h hp hs
   have hge : 16 ≤ (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
-      (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame := by
+      (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame := by
     simp only [ctxOf, Scc.Emit.A64.fnCtx, Scc.Emit.A64.align16]; omega
   have hZi := toInt_ofNat_le4095 h4
   have hZb := toBitVec_ofInt_toNat (k := (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
-      (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame) (by omega)
+      (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame) (by omega)
   rw [← hZ] at hZi hZb
   -- the callees' rows
   obtain ⟨ty, hty⟩ := Option.isSome_iff_exists.mp hs
@@ -303,6 +407,76 @@ theorem stackBounds2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : P
   obtain ⟨hcr, hcm⟩ := user_mem_calleesA (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p)
   obtain ⟨lS, nS, hrS, hfS, hnS⟩ := calleeRowA h hp hs hcfg hfr hckr (hnr' ▸ hcr)
   obtain ⟨lM, nM, hrM, hfM, hnM⟩ := calleeRowA h hp hs hcfg hfm hckm (hnm' ▸ hcm)
+  rw [hnr'] at hrS
+  rw [hnm'] at hrM
+  -- every function of each name has the row's frame
+  have huniq : ∀ (nm : String) (l : String) (fx nx : Nat),
+      Scc.Cert.NeedA64.row? (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need nm = some (l, fx, nx) →
+      ∀ f fi, (f, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx → f.checkStack = true →
+        f.name = nm → (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame = fx := by
+    intro nm l fx nx hr f fi hf hck hn
+    have h1 := needOk1_of_fnOk1 (fnOk1_of_fnCode1Ok (fnCode1_of_placeOKAt h (place_ir_ofEmitted _)) hf hck)
+    unfold needOk1 at h1
+    rw [hn, hr] at h1
+    simp only [Bool.and_eq_true, beq_iff_eq] at h1
+    exact h1.1.1.1.symm
+  obtain ⟨hS1, hDS, hS2, hS3⟩ := needDR_ok nS
+  obtain ⟨hM1, hDM, hM2, hM3⟩ := needDR_ok nM
+  refine ⟨(setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z.toInt + max (needDR nS) (needDR nM), needDR nS,
+    needDR nM, lS, lM, _, nS, _, nM, hrS, hfS, by omega, hS1, hrM, hfM, by omega, hM1, huniq _ _ _ _ hrS,
+    huniq _ _ _ _ hrM,
+    by omega, by omega, by omega, hS3, hS2, hM3, hM2, by omega, by omega,
+    room_le_topA Lr (by omega), room_le_topA2 Lr ?_, room_le_topA2 Lr ?_, ?_⟩
+  · rw [toBitVec_ofInt_toNat (by omega)]; omega
+  · rw [toBitVec_ofInt_toNat (by omega)]; omega
+  · refine ⟨?_, ?_, ?_⟩ <;> (try simp only [swR]) <;> omega
+
+/-- **`stackBounds2A` at the program facts `SFacts`** (any program with them). -/
+theorem stackBounds2AF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true) (hcfg : CfgNeedOkA pcfg = true)
+    (Lr : Spike.Lib.A64.Rt.RuntimeLayout) :
+    ∃ (L D1 D2 : Int) (lS lM : String) (fS nS fM nM : Nat),
+      Scc.Cert.NeedA64.row? (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need
+        (Scc.Lower.Names.user "rodata") = some (lS, fS, nS) ∧ fS ≤ nS ∧ (nS : Int) + 48 ≤ D1 ∧
+        (nS : Int) + 48 + 208 ≤ D1 ∧
+      Scc.Cert.NeedA64.row? (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need
+        (Scc.Lower.Names.user "main") = some (lM, fM, nM) ∧ fM ≤ nM ∧ (nM : Int) + 48 ≤ D2 ∧
+        (nM : Int) + 48 + 208 ≤ D2 ∧
+      (∀ f fi, (f, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx → f.checkStack = true →
+        f.name = Scc.Lower.Names.user "rodata" → (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame = fS) ∧
+      (∀ f fi, (f, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx → f.checkStack = true →
+        f.name = Scc.Lower.Names.user "main" → (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame = fM) ∧
+      0 ≤ L ∧ L ≤ 16384 ∧ L % 8 = 0 ∧ 0 ≤ D1 ∧ D1 % 8 = 0 ∧ 0 ≤ D2 ∧ D2 % 8 = 0 ∧
+      (setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z.toInt + D1 ≤ L ∧
+      (setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z.toInt + D2 ≤ L ∧
+      Lr.stacksA.toNat + 4096 ≤ (Spike.Lib.A64.Flow.Ret0.stacksA Lr.lab + 0#64 + 16384#64 -
+        (setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z.toBitVec).toNat ∧
+      Lr.stacksA.toNat + 4096 ≤ (Spike.Lib.A64.Flow.Ret0.stacksA Lr.lab + 0#64 + 16384#64 -
+        (setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z.toBitVec - (Int64.ofInt (fS : Int)).toBitVec).toNat ∧
+      Lr.stacksA.toNat + 4096 ≤ (Spike.Lib.A64.Flow.Ret0.stacksA Lr.lab + 0#64 + 16384#64 -
+        (setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z.toBitVec - (Int64.ofInt (fM : Int)).toBitVec).toNat ∧
+      (swR (Spike.Lib.A64.Flow.Ret0.stacksA Lr.lab + 0#64 + 16384#64) (-L) 0).Off
+        (-(setupMC (Spike.Lib.LowerNode.setupWords2 p)).Z.toInt) := by
+  obtain ⟨-, hZ, h4, h16⟩ := mainZ_eq_frameAF h H hs
+  have hge : 16 ≤ (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
+      (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame := by
+    simp only [ctxOf, Scc.Emit.A64.fnCtx, Scc.Emit.A64.align16]; omega
+  have hZi := toInt_ofNat_le4095 h4
+  have hZb := toBitVec_ofInt_toNat (k := (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir 1
+      (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).frame) (by omega)
+  rw [← hZ] at hZi hZb
+  -- the callees' rows
+  obtain ⟨ty, hty⟩ := Option.isSome_iff_exists.mp hs
+  obtain ⟨jr, dr, hdr, hnr⟩ := H.rodataCompiled hty
+  obtain ⟨jm, dm, hdm, hnm⟩ := H.mainCompiled
+  obtain ⟨fr, ir, hfr, hckr, hnr'⟩ := userFn2AF h H hdr
+  obtain ⟨fm, im, hfm, hckm, hnm'⟩ := userFn2AF h H hdm
+  rw [hnr] at hnr'
+  rw [hnm] at hnm'
+  obtain ⟨hcr, hcm⟩ := user_mem_calleesA (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p)
+  obtain ⟨lS, nS, hrS, hfS, hnS⟩ := calleeRowAF h H hs hcfg hfr hckr (hnr' ▸ hcr)
+  obtain ⟨lM, nM, hrM, hfM, hnM⟩ := calleeRowAF h H hs hcfg hfm hckm (hnm' ▸ hcm)
   rw [hnr'] at hrS
   rw [hnm'] at hrM
   -- every function of each name has the row's frame
@@ -380,3 +554,15 @@ theorem stackBounds2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : P
 #guard_msgs in #print axioms stackBounds2A
 
 end Spike.Lib.LowerA64
+
+/-- info: 'Spike.Lib.LowerA64.mainZ_eq_frameAF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.mainZ_eq_frameAF
+
+/-- info: 'Spike.Lib.LowerA64.userFn2AF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.userFn2AF
+
+/-- info: 'Spike.Lib.LowerA64.calleeRowAF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.calleeRowAF
+
+/-- info: 'Spike.Lib.LowerA64.stackBounds2AF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.stackBounds2AF

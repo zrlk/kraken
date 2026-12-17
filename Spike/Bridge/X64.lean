@@ -14,6 +14,7 @@ everything else is the ISA-independent development of
 `rax` the value read), `correct_x64_of_progress`, and `progress_x64`,
 `correct_x64` (progress discharged, `Spike/Bridge/Progress.lean`).
 -/
+import Spike.Lib.Align
 import Spike.Bridge.Progress
 import Kraken.Promising.Lower.EventsX64Inf
 import Kraken.Promising.Lower.CodeSegX64
@@ -126,13 +127,13 @@ theorem codeR : Kraken.Executable.codeAt st1.exe st1.st.2 = [(dR, 1)] := by
 /-- The writer's tree: one plain store of `1` to `⟨0x1000, 8⟩`. -/
 theorem exec_w : isa.exec st0 = some (.store .plain false ⟨F, 8⟩ 1 fun _ => .done sW) := by
   rw [exec_store_agrees (cellAt_of_codeAt validW (by decide) codeW : CellAt st0 dW 1) (a := F) (by decide)
-    (by simp [st0, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) rfl]
+    (by simp [st0, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) (by spike_al) rfl]
   rfl
 
 /-- The reader's tree: one plain load of `⟨0x1000, 8⟩`. -/
 theorem exec_r : isa.exec st1 = some (.load .plain false ⟨F, 8⟩ fun v => .done (fR v)) := by
   rw [exec_load_agrees (cellAt_of_codeAt validR (by decide) codeR : CellAt st1 dR 1) (a := F) (by decide)
-    (by simp [st1, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) rfl]
+    (by simp [st1, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) (by spike_al) rfl]
 
 /-- At the end of the text there is no next instruction. -/
 theorem exec_end {s : State} (h : (s.st.2 == s.endPc) = true) : isa.exec s = none := by

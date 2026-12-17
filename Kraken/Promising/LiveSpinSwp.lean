@@ -71,6 +71,8 @@ threads. -/
 structure SwpStartG (Start : BitVec 64 → BitVec 64 → isa.State → Prop) (l c : BitVec 64)
     (states : List isa.State) (initMem : List (Loc × Val)) : Prop where
   hlc : Decls.overlaps l 4 c 4 = false
+  /-- Both words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(l, 4), (c, 4)]
   hst : ∀ s ∈ states, Start l c s
   hL0 : (Config.init states initMem).mem.initVal ⟨l, 4⟩ = 0
 
@@ -95,13 +97,13 @@ theorem SwpLiveUnderG.mono {P : Program} {S S' : BitVec 64 → BitVec 64 → isa
     {F F' : (Nat → Config isa) → Prop} (h : SwpLiveUnderG P S fuel F) (hS : ∀ l c s, S' l c s → S l c s)
     (hF : ∀ cfg, F' cfg → F cfg) : SwpLiveUnderG P S' fuel F' :=
   fun l c states initMem hs tr h0 hf =>
-    h l c states initMem ⟨hs.hlc, fun s hm => hS l c s (hs.hst s hm), hs.hL0⟩ tr h0 (hF _ hf)
+    h l c states initMem ⟨hs.hlc, hs.hal, fun s hm => hS l c s (hs.hst s hm), hs.hL0⟩ tr h0 (hF _ hf)
 
 theorem SwpOneShotUnderG.mono {P : Program} {S S' : BitVec 64 → BitVec 64 → isa.State → Prop} {fuel : Nat}
     {F : (Nat → Config isa) → Prop} (h : SwpOneShotUnderG P S fuel F) (hS : ∀ l c s, S' l c s → S l c s) :
     SwpOneShotUnderG P S' fuel F :=
   fun l c states initMem hs =>
-    h l c states initMem ⟨hs.hlc, fun s hm => hS l c s (hs.hst s hm), hs.hL0⟩
+    h l c states initMem ⟨hs.hlc, hs.hal, fun s hm => hS l c s (hs.hst s hm), hs.hL0⟩
 
 /-! ## `spinlock_swp2/3`: `SWPA` lock, `STLR` unlock -/
 

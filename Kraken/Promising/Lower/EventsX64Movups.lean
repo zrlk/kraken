@@ -7,7 +7,7 @@ holding the low 64 bits. `EventsX64.lean` left these rows unstated; this
 file states them and lifts them to `InstrSemInf`.
 
 - `exec_movups_load`/`exec_movups_store`: the tree when neither piece is in
-  the private `dmem` and neither crosses a 64-byte line (so neither faults);
+  the private `dmem` and the first is 8-aligned (`EvTree.naturallyAligned 8 a`, so neither faults);
   `_agrees`: with both accesses resolved to `⟨a, 8⟩` and `⟨a + 8, 8⟩`.
 - `run_load2_iff`/`run_store2_iff`: a run of two reads (two non-exclusive
   writes) in closed form; the second event starts from the first's context.
@@ -62,32 +62,36 @@ section Exec
 
 variable {st : State} {sz : Nat}
 
-/-- **`movups xmm, [m]`**, both pieces unmapped and line-internal: two plain
+/-- **`movups xmm, [m]`**, both pieces unmapped and 8-aligned (rule H): two plain
 8-byte loads, at `a` then `a + 8`; `xmm := pairVal v1 v2`. -/
 theorem exec_movups_load {x : AvxReg .W128} {m : AddrExpr}
     (hc : CellAt st (.instr (.avx .W64 .W128 (.movups (.avx x) (.mem m)))) sz)
     {a : BitVec 64} (ha : eaddr st sz m = a)
     (hdm : Mem.loadInt st.st.1.dmem a 16 = none)
     (hb1 : st.st.1.dmem.loadBytes a 8 = none) (hb2 : st.st.1.dmem.loadBytes (a + 8#64) 8 = none)
-    (hl1 : crossesLine a = false) (hl2 : crossesLine (a + 8#64) = false) :
+    (hal : EvTree.naturallyAligned 8 a = true) :
     isa.exec st = some (.access st.decls a 8 fun l1 => .load .plain false l1 fun v1 =>
       .access st.decls (a + 8#64) 8 fun l2 => .load .plain false l2 fun v2 =>
       .done (after st sz { st.st.1 with zmms := st.st.1.zmms.setLegacy x (pairVal v1 v2) })) := by
+  have hl1 := atomicOK_of_aligned (n := 8) false (by decide) hal
+  have hl2 := atomicOK_of_aligned (n := 8) false (by decide) (EvTree.naturallyAligned8_add8 hal)
   cellV hc [ha, hdm, loadPieces, hb1, hb2, hl1, hl2]
 
-/-- **`movups [m], xmm`**, both pieces unmapped and line-internal: two plain
+/-- **`movups [m], xmm`**, both pieces unmapped and 8-aligned (rule H): two plain
 8-byte stores, `pieceLo` at `a` then `pieceHi` at `a + 8`. -/
 theorem exec_movups_store {x : AvxReg .W128} {m : AddrExpr}
     (hc : CellAt st (.instr (.avx .W64 .W128 (.movups (.mem m) (.avx x)))) sz)
     {a : BitVec 64} (ha : eaddr st sz m = a)
     (hdm : Mem.loadInt st.st.1.dmem a 16 = none)
     (hb1 : st.st.1.dmem.loadBytes a 8 = none) (hb2 : st.st.1.dmem.loadBytes (a + 8#64) 8 = none)
-    (hl1 : crossesLine a = false) (hl2 : crossesLine (a + 8#64) = false) :
+    (hal : EvTree.naturallyAligned 8 a = true) :
     isa.exec st = some (.access st.decls a 8 fun l1 =>
       .store .plain false l1 (pieceLo (st.st.1.zmms.get x)) fun _ =>
       .access st.decls (a + 8#64) 8 fun l2 =>
       .store .plain false l2 (pieceHi (st.st.1.zmms.get x)) fun _ =>
       .done (after st sz st.st.1)) := by
+  have hl1 := atomicOK_of_aligned (n := 8) false (by decide) hal
+  have hl2 := atomicOK_of_aligned (n := 8) false (by decide) (EvTree.naturallyAligned8_add8 hal)
   cellV hc [ha, hdm, storePieces, hb1, hb2, hl1, hl2, pieceLo, pieceHi]
 
 /-- `exec_movups_load` with both accesses resolved. -/
@@ -96,11 +100,11 @@ theorem exec_movups_load_agrees {x : AvxReg .W128} {m : AddrExpr}
     {a : BitVec 64} (ha : eaddr st sz m = a)
     (hdm : Mem.loadInt st.st.1.dmem a 16 = none)
     (hb1 : st.st.1.dmem.loadBytes a 8 = none) (hb2 : st.st.1.dmem.loadBytes (a + 8#64) 8 = none)
-    (hl1 : crossesLine a = false) (hl2 : crossesLine (a + 8#64) = false)
+    (hal : EvTree.naturallyAligned 8 a = true)
     (hag1 : st.decls.AgreesAt a 8) (hag2 : st.decls.AgreesAt (a + 8#64) 8) :
     isa.exec st = some (.load .plain false ⟨a, 8⟩ fun v1 => .load .plain false ⟨a + 8#64, 8⟩ fun v2 =>
       .done (after st sz { st.st.1 with zmms := st.st.1.zmms.setLegacy x (pairVal v1 v2) })) := by
-  rw [exec_movups_load hc ha hdm hb1 hb2 hl1 hl2]
+  rw [exec_movups_load hc ha hdm hb1 hb2 hal]
   simp only [access_agrees hag1, access_agrees hag2]
 
 /-- `exec_movups_store` with both accesses resolved. -/
@@ -109,12 +113,12 @@ theorem exec_movups_store_agrees {x : AvxReg .W128} {m : AddrExpr}
     {a : BitVec 64} (ha : eaddr st sz m = a)
     (hdm : Mem.loadInt st.st.1.dmem a 16 = none)
     (hb1 : st.st.1.dmem.loadBytes a 8 = none) (hb2 : st.st.1.dmem.loadBytes (a + 8#64) 8 = none)
-    (hl1 : crossesLine a = false) (hl2 : crossesLine (a + 8#64) = false)
+    (hal : EvTree.naturallyAligned 8 a = true)
     (hag1 : st.decls.AgreesAt a 8) (hag2 : st.decls.AgreesAt (a + 8#64) 8) :
     isa.exec st = some (.store .plain false ⟨a, 8⟩ (pieceLo (st.st.1.zmms.get x)) fun _ =>
       .store .plain false ⟨a + 8#64, 8⟩ (pieceHi (st.st.1.zmms.get x)) fun _ =>
       .done (after st sz st.st.1)) := by
-  rw [exec_movups_store hc ha hdm hb1 hb2 hl1 hl2]
+  rw [exec_movups_store hc ha hdm hb1 hb2 hal]
   simp only [access_agrees hag1, access_agrees hag2]
 
 end Exec
@@ -169,7 +173,7 @@ theorem instrSemInf_movups_load {x : AvxReg .W128} {m : AddrExpr}
     {a : BitVec 64} (ha : eaddr (stOf t) sz m = a)
     (hdm : Mem.loadInt (stOf t).st.1.dmem a 16 = none)
     (hb1 : (stOf t).st.1.dmem.loadBytes a 8 = none) (hb2 : (stOf t).st.1.dmem.loadBytes (a + 8#64) 8 = none)
-    (hl1 : crossesLine a = false) (hl2 : crossesLine (a + 8#64) = false)
+    (hal : EvTree.naturallyAligned 8 a = true)
     (hag1 : (stOf t).decls.AgreesAt a 8) (hag2 : (stOf t).decls.AgreesAt (a + 8#64) 8) :
     InstrSemInf A tid c c' ↔ ∃ ts1 v1 c1 ts2 v2 c2 th,
       (ts1, v1, c1) ∈ readSuccs A (ivOf t) (ctx0 tid t c.mem) .plain false ⟨a, 8⟩ ∧
@@ -177,7 +181,7 @@ theorem instrSemInf_movups_load {x : AvxReg .W128} {m : AddrExpr}
       th ∈ finishInstr t (isa.deps t.st) (ivOf t)
         (after (stOf t) sz { (stOf t).st.1 with zmms := (stOf t).st.1.zmms.setLegacy x (pairVal v1 v2) }) c2 ∧
       CertOk A tid th c2.mem ∧ c' = c.withThread tid th c2.mem := by
-  rw [instrSemInf_iff_of_exec A tid ht (exec_movups_load_agrees hc ha hdm hb1 hb2 hl1 hl2 hag1 hag2)]
+  rw [instrSemInf_iff_of_exec A tid ht (exec_movups_load_agrees hc ha hdm hb1 hb2 hal hag1 hag2)]
   constructor
   · rintro ⟨th, mem', ⟨st, c2, hr, hth, rfl⟩, hcert, rfl⟩
     obtain ⟨ts1, v1, c1, ts2, v2, h1, h2, rfl⟩ := (run_load2_iff A tid _).mp hr
@@ -193,7 +197,7 @@ theorem instrSemInf_movups_store {x : AvxReg .W128} {m : AddrExpr}
     {a : BitVec 64} (ha : eaddr (stOf t) sz m = a)
     (hdm : Mem.loadInt (stOf t).st.1.dmem a 16 = none)
     (hb1 : (stOf t).st.1.dmem.loadBytes a 8 = none) (hb2 : (stOf t).st.1.dmem.loadBytes (a + 8#64) 8 = none)
-    (hl1 : crossesLine a = false) (hl2 : crossesLine (a + 8#64) = false)
+    (hal : EvTree.naturallyAligned 8 a = true)
     (hag1 : (stOf t).decls.AgreesAt a 8) (hag2 : (stOf t).decls.AgreesAt (a + 8#64) 8) :
     InstrSemInf A tid c c' ↔ ∃ c1 c2 th,
       c1 ∈ writeSuccs A tid ((ivOf t).forStore (ctx0 tid t c.mem).stores) (ctx0 tid t c.mem) .plain false
@@ -202,7 +206,7 @@ theorem instrSemInf_movups_store {x : AvxReg .W128} {m : AddrExpr}
         ⟨a + 8#64, 8⟩ (pieceHi ((stOf t).st.1.zmms.get x)) none ∧
       th ∈ finishInstr t (isa.deps t.st) (ivOf t) (after (stOf t) sz (stOf t).st.1) c2 ∧
       CertOk A tid th c2.mem ∧ c' = c.withThread tid th c2.mem := by
-  rw [instrSemInf_iff_of_exec A tid ht (exec_movups_store_agrees hc ha hdm hb1 hb2 hl1 hl2 hag1 hag2)]
+  rw [instrSemInf_iff_of_exec A tid ht (exec_movups_store_agrees hc ha hdm hb1 hb2 hal hag1 hag2)]
   constructor
   · rintro ⟨th, mem', ⟨st, c2, hr, hth, rfl⟩, hcert, rfl⟩
     obtain ⟨rfl, c1, h1, h2⟩ := (run_store2_iff A tid _).mp hr

@@ -89,8 +89,8 @@ theorem mainESF_segWSFB {W : FragS isa} {K : State → State → Prop} {rS : Scc
   exact mainS_segWSFB hp hend hin hZ8 hsw hZw hk hD10 hD18 hD20 hD28 hK hF hR
     (show 8 - L ≤ -8 - sc.Z.toInt - 8 - D1 by omega) (show 8 - L ≤ -8 - sc.Z.toInt - 8 - D2 by omega)
     (show (0 : Int) ≤ 8 by decide) ⟨top - 8#64, tpOf tcb, c0⟩ (tpOf tcb).toBitVec
-    ⟨hlimM.rt, hlimM.mp, hun, hlimM.room⟩ ⟨hlimS.rt, hlimS.mp, hun, hlimS.room⟩
-    ⟨hlimU.rt, hlimU.mp, hun, hlimU.room⟩ (hS v) hcall hPS (hWC v) (hU v)
+    ⟨hlimM.rt, hlimM.mp, hun, hlimM.room, hlimM.al⟩ ⟨hlimS.rt, hlimS.mp, hun, hlimS.room, hlimS.al⟩
+    ⟨hlimU.rt, hlimU.mp, hun, hlimU.room, hlimU.al⟩ (hS v) hcall hPS (hWC v) (hU v)
     (fun s c fs x hP hAt => hexit _ _ s c fs x hP hAt) (hW v)
     (hWx v)
 

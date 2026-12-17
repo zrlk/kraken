@@ -5,5 +5,12 @@ CoreTerm.ExtName.isMapping : CoreTerm.ExtName → Bool
   := fun x =>
   match x with
   | CoreTerm.ExtName.devMap d τ k => true
+  | CoreTerm.ExtName.devMapR d τ k => true
   | CoreTerm.ExtName.devUnmap d => true
+  | CoreTerm.ExtName.lnNew d τ k => true
+  | CoreTerm.ExtName.lend d τ k => true
+  | CoreTerm.ExtName.takeBack d τ k => true
+  | CoreTerm.ExtName.lnTry d τ k => true
+  | CoreTerm.ExtName.lendTry d τ k => true
+  | CoreTerm.ExtName.devMapO d τ k => true
   | x => false

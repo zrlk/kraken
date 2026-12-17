@@ -24,8 +24,9 @@ and halts at the exit label `done` (`StartStateCV`); no register is assumed.
 
 Not covered here (as for `x64_cmpx_counter_envG'`): the declarations
 (`decls = {}`), `hdisj` for the model's mixed-size gap, final configurations
-only. No-fault is the rule's fact `cmpxRuleV_envGF_noFault`
-(`EnvG/X64ImageNoFault.lean`).
+only. No-fault is the rule's fact `cmpxRuleV_envGF_noFault`, for naturally
+aligned lock and counter words (rule H; `cmpxImageV_noFaultCode`,
+`DirsNoFaultCodeIn`).
 -/
 import Kraken.Promising.SLR.EnvG.X64CmpxAbsVCGen
 import Kraken.Promising.SLR.EnvG.X64CmpxFinal
@@ -105,17 +106,19 @@ noncomputable def cmpxRuleV_envGF (P : Sys) (tid : Nat) (l c : BitVec 64) (rel�
     (postCmpxV_end P) (cmpxImageV_stuck _) (hB_cmpxV P tid)
 
 omit [Executable.ValidLayout (layout cmpxImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem cmpxImageV_noFaultCode : DirsNoFaultCode (layout cmpxImageV) := by
-  dirs_no_fault_code cmpxImageV cmpxWorkerV spinDataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). -/
+theorem cmpxImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout cmpxImageV) := by
+  dirs_no_fault_code_in cmpxImageV hS cmpxWorkerV spinDataV
 
-/-- **The verbatim worker's rule excludes faults** (`DirsNoFaultCode`: the
-thread never runs the trailer's data cells). -/
-theorem cmpxRuleV_envGF_noFault (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀ : Loc → Pred) :
-    NoFaultRuleF (cmpxRuleV_envGF P tid l c rel₀) := by
+/-- **The verbatim worker's rule excludes faults**, for naturally aligned
+lock and counter words. -/
+theorem cmpxRuleV_envGF_noFault (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀ : Loc → Pred)
+    (hal : (spinS l c).Aligned) : NoFaultRuleF (cmpxRuleV_envGF P tid l c rel₀) := by
   unfold cmpxRuleV_envGF ThreadRuleRXF.ofSafelyEnvGFX
   exact noFaultRuleF_ofEnvGF_struct _ _ fun st σ tree hQ hex =>
-    noFault_QX64_code cmpxImageV_noFaultCode (postCmpxV_end P) st σ tree hQ.1 hex
+    noFault_QX64_code_in (cmpxImageV_noFaultCode hal) (postCmpxV_end P) st σ tree hQ.1 hex
 
 /-! ## The start -/
 

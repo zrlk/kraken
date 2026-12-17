@@ -1,0 +1,1 @@
+reject_sum_pair_misaligned.w: error: a type with a 16-byte pair is not lowered yet: CoreLang.Ty.prod (CoreLang.Ty.int) (CoreLang.Ty.sum (CoreLang.Ty.int) (CoreLang.Ty.unit))

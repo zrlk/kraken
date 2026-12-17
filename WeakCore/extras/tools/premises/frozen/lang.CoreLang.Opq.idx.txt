@@ -1,4 +1,5 @@
 CoreLang.Idx : Type
+CoreLang.LCell : Type
 CoreLang.Opq : Type
 CoreLang.Opq.idx : CoreLang.Opq → Option CoreLang.Idx
   := fun x =>
@@ -11,6 +12,7 @@ CoreLang.Opq.idx : CoreLang.Opq → Option CoreLang.Idx
   | CoreLang.Opq.swin d len al wr mw => some d
   | CoreLang.Opq.sreg d w acc => some d
   | CoreLang.Opq.line d => some d
+  | CoreLang.Opq.lent d c k => some d
   | x => none
 CoreLang.RegAcc : Type
 CoreLang.Wd : Type

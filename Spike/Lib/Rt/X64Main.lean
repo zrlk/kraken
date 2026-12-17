@@ -205,7 +205,7 @@ theorem mainU_segW {W : Frag isa} {K : State → State → Prop} {kp : Nat} (hp 
   obtain ⟨⟨⟨hpro, hblk⟩, hgap⟩, hex⟩ := hin
   have esp0 := label_labelGapB hp hgap
   have hloZ : R.lo ≤ -8 - mc.Z.toInt := by omega
-  refine SegW.seq (prologue_seg_ofW hp hend hpro (nb := mainU1 lab mc g) hZ hF hR hloZ hhi hps rfl
+  refine SegW.seq (prologue_seg_ofW (hfs8 := by rintro σ c ⟨rfl, hsp, htp⟩; rw [show σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec = limA g.tp by rw [limA, htp]]; exact hlimM.al) hp hend hpro (nb := mainU1 lab mc g) hZ hF hR hloZ hhi hps rfl
     (by simp [SO.le, lk, mainU1]) hW.pro ?_)
     (SegW.seq (Q := At exe endPc R F (mainUC lab mc g)) ?_
       (SegW.seq (Q := At exe endPc R F (mainUR lab mc Post)) ?_

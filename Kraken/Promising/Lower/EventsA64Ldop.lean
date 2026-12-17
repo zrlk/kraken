@@ -39,6 +39,7 @@ never fails). -/
 theorem instrSemInf_ldopG {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {op : AtomicOp}
     {k : RmwKind} (hc : CellAt (stOf t) (.instr ⟨w, .LDOP op k m rs rt (.low (.reg n) .W64)⟩) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem (baseAddr (stOf t) n) m.bytes = none)
+    (hal : EvTree.naturallyAligned m.bytes (baseAddr (stOf t) n) = true)
     (hag : (stOf t).decls.AgreesAt (baseAddr (stOf t) n) m.bytes) :
     InstrSemInf A tid c c' ↔ ∃ tr old c1 c2 th,
       (tr, old, c1) ∈ readSuccs A (ivOf t) (rmwFenceOpt A (ctx0 tid t c.mem))
@@ -54,7 +55,7 @@ theorem instrSemInf_ldopG {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n :
         { c2 with rmwWrote := true })).mem ∧
       c' = c.withThread tid th (rmwFenceOpt A (rmwBump (A.rmwKind k) rt.isZr ⟨baseAddr (stOf t) n, m.bytes⟩
         { c2 with rmwWrote := true })).mem := by
-  rw [instrSemInf_rmw_at A tid ht (exec_ldopG_agrees hc hdm hag)]
+  rw [instrSemInf_rmw_at A tid ht (exec_ldopG_agrees hc hdm hal hag)]
   constructor
   · rintro ⟨tr, old, c1, cf, th, hx, (⟨h, -⟩ | ⟨new, c2, hnew, hw, rfl⟩), hth, hcert, rfl⟩
     · cases h

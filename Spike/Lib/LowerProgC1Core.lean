@@ -70,7 +70,7 @@ theorem spawned_accepted1 {p : Prog} (hp : Accepted1 p = true) : p.flatMap (fun 
 /-- **The checked program of an `Accepted1` program**: entry `main(Unit) :
 Int`, no externs. -/
 theorem checkedOf_accepted1 {p : Prog} (hp : Accepted1 p = true) :
-    checkedOf p = .ok { prog := p, entry := ⟨.unit, true⟩, externs := [], adds := [] } := by
+    checkedOf p = .ok { prog := p, entry := ⟨.unit, true, none⟩, externs := [], adds := [] } := by
   have hm : p.any (·.name == "main") = true := by
     simp only [Accepted1, Bool.and_eq_true] at hp
     exact hp.1.1.2
@@ -154,9 +154,9 @@ theorem mapM_splitLowerDeclMarks_accepted1 {p : Prog} (hp : Accepted1 p = true) 
 functions, then `funcs1`; the traces `marksAll1`. -/
 theorem lowerWithMarks_accepted1 (cfg : Config) {p : Prog} (hp : Accepted1 p = true)
     (hheap : cfg.layout.heapBytes < 2 ^ 32) {rt : List Func}
-    (hrt : rtFuncs cfg.arch cfg.layout ⟨.unit, true⟩ 0 = .ok rt) :
+    (hrt : rtFuncs cfg.arch cfg.layout ⟨.unit, true, none⟩ 0 = .ok rt) :
     ∃ rs, Pairwise2 (LowC p cfg.layout.obj none) p rs ∧
-      lowerWithMarks cfg { prog := p, entry := ⟨.unit, true⟩, externs := [], adds := [] } =
+      lowerWithMarks cfg { prog := p, entry := ⟨.unit, true, none⟩, externs := [], adds := [] } =
         .ok (progOf cfg.layout rt (funcs1 p rs), marksAll1 p rs) := by
   obtain ⟨rs, hrs, hm⟩ := mapM_splitLowerDeclMarks_accepted1 hp cfg.layout.obj
   refine ⟨rs, hrs, ?_⟩
@@ -172,16 +172,16 @@ theorem lowerWithMarks_accepted1 (cfg : Config) {p : Prog} (hp : Accepted1 p = t
 `lowerWithMarks_accepted1`. -/
 theorem lowerWithMarks_accepted1_ok (cfg : Config) {p : Prog} (hp : Accepted1 p = true)
     {x : IR.Program × List (Sym × Array (Node × Point))}
-    (h : lowerWithMarks cfg { prog := p, entry := ⟨.unit, true⟩, externs := [], adds := [] } = .ok x) :
+    (h : lowerWithMarks cfg { prog := p, entry := ⟨.unit, true, none⟩, externs := [], adds := [] } = .ok x) :
     ∃ rs rt, Pairwise2 (LowC p cfg.layout.obj none) p rs ∧
-      rtFuncs cfg.arch cfg.layout ⟨.unit, true⟩ 0 = .ok rt ∧
+      rtFuncs cfg.arch cfg.layout ⟨.unit, true, none⟩ 0 = .ok rt ∧
       x = (progOf cfg.layout rt (funcs1 p rs), marksAll1 p rs) := by
   have hheap : cfg.layout.heapBytes < 2 ^ 32 := by
     refine Nat.lt_of_not_ge fun hc => ?_
     unfold lowerWithMarks at h
     simp only [hc, ↓reduceIte] at h
     cases h
-  cases hrt : rtFuncs cfg.arch cfg.layout ⟨.unit, true⟩ 0 with
+  cases hrt : rtFuncs cfg.arch cfg.layout ⟨.unit, true, none⟩ 0 with
   | error e =>
     exfalso
     obtain ⟨rs, -, hm⟩ := mapM_splitLowerDeclMarks_accepted1 hp cfg.layout.obj
@@ -205,16 +205,16 @@ closed form `lowerC` without the depth counter (`frames = none`); the traces
 theorem lowerIR_accepted1 (cfg : Config) {p : Prog} (hp : Accepted1 p = true)
     {l : Lowered} (hl : lowerIR cfg p = .ok l) :
     ∃ rs rt, Pairwise2 (LowC p cfg.layout.obj none) p rs ∧
-      rtFuncs cfg.arch cfg.layout ⟨.unit, true⟩ 0 = .ok rt ∧
+      rtFuncs cfg.arch cfg.layout ⟨.unit, true, none⟩ 0 = .ok rt ∧
       l.ir = progOf cfg.layout rt (funcs1 p rs) ∧ l.marks = marksAll1 p rs := by
   unfold lowerIR at hl
   rw [checkedOf_accepted1 hp] at hl
   simp only [bind, Except.bind] at hl
-  cases hb : stackBudget cfg { prog := p, entry := ⟨.unit, true⟩, externs := [], adds := [] } with
+  cases hb : stackBudget cfg { prog := p, entry := ⟨.unit, true, none⟩, externs := [], adds := [] } with
   | error e => rw [hb] at hl; cases hl
   | ok b =>
     rw [hb] at hl
-    cases hw : lowerWithMarks cfg { prog := p, entry := ⟨.unit, true⟩, externs := [], adds := [] } with
+    cases hw : lowerWithMarks cfg { prog := p, entry := ⟨.unit, true, none⟩, externs := [], adds := [] } with
     | error e => simp only [hw] at hl; cases hl
     | ok x =>
       obtain ⟨rs, rt, hrs, hrt, rfl⟩ := lowerWithMarks_accepted1_ok cfg hp hw

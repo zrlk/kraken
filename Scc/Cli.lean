@@ -15,7 +15,7 @@ import Scc.UFront
 # The scc command line
 
 ```
-scc [--arch x64|arm] [--host linux|raw] [--gc none|lvb] [--granule] [-o out.s | -o - | -S] [--report] [--cert c.lean] [--blocks b.lean] [--code c.lean] prog.w
+scc [--arch x64|arm] [--host linux|raw] [--gc none|lvb] [--start virtio-net|rtl8168] [--granule] [-o out.s | -o - | -S] [--report] [--cert c.lean] [--blocks b.lean] [--code c.lean] prog.w
 scc [-I dir]... [--emit-w out.w] <the same options> prog.u
 scc [--emit-w out.w] <the same options> prog.unit
 scc --check-only <the same options> prog.w|prog.u|prog.unit
@@ -29,6 +29,12 @@ which the trampolines reach pc-relatively, `Scc.Emit.Kabi`); it is not certified
 `--cert`, `--blocks` and `--code` refuse it. Its text always goes through the granule pass
 (`--host raw` implies `--granule`): the kernel's reader finds the unit's descriptor through the
 granule word, so every raw unit has one.
+A device start (`Scc.Frontend.EntryArg.board`: `setup`, a device declaration, `main` on
+`CA * ThreadId`) needs `--host raw` and `--start virtio-net|rtl8168`, the layout of the start
+block the kernel passes (`runtime/efi/stub/start.h`): the unit checks its version, and the
+lowering refuses a start type other than the layout's (`Scc.Lower.Raw.startCheck`). `--start`
+is refused (status 2) without `--host raw`, on a program that is not a device start, and with
+any other value; a device start for `--host raw` without it is refused too (status 2).
 A program with `restricted` declarations (`Scc.Lower.Restricted`: no stack check in them, a
 compile-time byte check against their stack budgets, the boundary check in their callers) is
 not certified: `--cert`, `--cert-fails`, `--blocks`, `--code` and `--granule` refuse it.
@@ -139,13 +145,29 @@ structure Opts where
   emitW : Option String := none
   /-- `--check-only`: stop after the frontend. -/
   checkOnly : Bool := false
+  /-- `--start L`: a device start's start block layout (`virtio-net`, `rtl8168`), passed to the
+  lowering (`Scc.Lower.lowerCheckedLvb`), which checks the start type against it. -/
+  start : Option String := none
   /-- `--gc lvb`: the loaded-value barrier (`Scc.Lower.Lvb`); `cfg.gc` stays `none`. -/
   gcLvb : Bool := false
   /-- `--lvb-force` (test only): every bad mask all ones. -/
   lvbForce : Bool := false
 
+/-- The names of the start block layouts (`Scc.Lower.Runtime.startLayouts`), joined by `sep`. -/
+def startNames (sep : String) : String :=
+  sep.intercalate (Lower.Runtime.startLayouts.map (·.name))
+
 def usage : String :=
-  "usage: scc [--arch x64|arm] [--host linux|raw] [--gc none|lvb] [--granule] [-o out.s | -o - | -S] [--report] [--cert c.lean] [--blocks b.lean] [--code c.lean] prog.w\n       scc --check c.lean"
+  s!"usage: scc [--arch x64|arm] [--host linux|raw] [--gc none|lvb] [--start {startNames "|"}] [--granule] [-o out.s | -o - | -S] [--report] [--cert c.lean] [--blocks b.lean] [--code c.lean] prog.w\n       scc --check c.lean"
+
+/-- `--help`'s lines for `--start`, from the layout table. -/
+def startHelp : String :=
+  let ls := Lower.Runtime.startLayouts.map fun L =>
+    s!"                       {L.name} (version {L.version}, {L.words} words)\n"
+  "  --start L          (--host raw, a device start: required there) the start block's layout\n" ++
+  "                     of runtime/efi/stub/start.h, one of:\n" ++ String.join ls ++
+  "                     the start type must be the layout's (--check-only does not compare\n" ++
+  "                     the start type with the layout; a full compile does)\n"
 
 def help : String := usage ++ "
        scc [-I dir]... [--emit-w out.w] <the same options> prog.u
@@ -155,7 +177,7 @@ def help : String := usage ++ "
   --arch x64|arm     target architecture (default x64; arm is AArch64 with FEAT_LSE2)
   --host linux|raw   target host (default linux; raw: a unit for the raw ABI, uncertified,
                      always through the granule pass: raw implies --granule)
-  --gc none          memory manager (default none: a bump allocator that never frees)
+" ++ startHelp ++ "  --gc none          memory manager (default none: a bump allocator that never frees)
   --gc lvb           as none, with the loaded-value barrier after every reference load
                      (uncertified, temporary form; --host raw and the certification
                      options refuse it for now)
@@ -200,6 +222,9 @@ def parseArgs : List String → Opts → Except String Opts
       match Gc.ofString? v with
       | some g => parseArgs rest { o with cfg := { o.cfg with gc := g }, gcLvb := false }
       | none => throw s!"scc: --gc {v}: unknown collector (available: none, lvb)"
+  | "--start" :: v :: rest, o =>
+      if (Lower.Runtime.startLayout? v).isSome then parseArgs rest { o with start := some v }
+      else throw s!"scc: --start {v}: unknown start layout (available: {startNames ", "})"
   | "--granule" :: rest, o => parseArgs rest { o with granule := true }
   | "--lvb-force" :: rest, o => parseArgs rest { o with lvbForce := true }
   | "-I" :: v :: rest, o => parseArgs rest { o with incl := o.incl ++ [v] }
@@ -217,7 +242,7 @@ def parseArgs : List String → Opts → Except String Opts
   | "--code" :: v :: rest, o => parseArgs rest { o with code := some v }
   | "-S" :: rest, o => parseArgs rest { o with out := some "-" }
   | [opt], o =>
-      if opt ∈ ["--arch", "--host", "--gc", "-o", "--cert", "--check", "--blocks", "--code", "--cert-fails", "-I", "--emit-w"] then throw s!"scc: {opt}: missing value\n{usage}"
+      if opt ∈ ["--arch", "--host", "--gc", "--start", "-o", "--cert", "--check", "--blocks", "--code", "--cert-fails", "-I", "--emit-w"] then throw s!"scc: {opt}: missing value\n{usage}"
       else if opt.startsWith "-" then throw s!"scc: {opt}: unknown option\n{usage}"
       else if o.input.isSome then throw s!"scc: more than one input file\n{usage}"
       else pure { o with input := some opt }
@@ -282,7 +307,7 @@ def spawnShape (ir : IR.Program) : Bool :=
 ISA's half of `lowerAll`: `Scc.Lower.A64.emitAll`, `Scc.Lower.X64.emitAll`,
 with the text and the other outputs, `Scc.Lower.Listing`; its first argument
 is `--granule`).  The program is
-lowered by `Scc.Lower.lowerChecked` (`Scc.Lower.lowerIRHost`, which is `Scc.Lower.lowerIR` for `--host linux`, except that a device start is refused),
+lowered by `Scc.Lower.lowerChecked` (`Scc.Lower.lowerIRHost`, which is `Scc.Lower.lowerIR` for `--host linux`; a device start is `Scc.Lower.lowerBoard`, `--host raw` only, with `--start`),
 then emitted by `emit`, so that what `scc`
 writes is the output of the ISA's `lowerAll` (`Scc/Lower/SpecA64.lean`,
 `Scc/Lower/SpecX64.lean`).  Without
@@ -315,6 +340,9 @@ def run (arch : Arch) (emit : Bool → Lower.Lowered → Except String Lower.Lis
     let lvb : Lower.Lvb.Mode := if !o.gcLvb then .off else if o.lvbForce then .force else .on
     if o.cfg.host == .raw && (o.cert.isSome || o.blocks.isSome || o.code.isSome) then
       err "scc: --host raw: --cert, --blocks and --code are not available (a raw unit is not certified)"
+      return 2
+    if o.start.isSome && o.cfg.host != .raw then
+      err "scc: --start: needs --host raw (a device start's start block is the kernel's)"
       return 2
     if o.granule && (o.blocks.isSome || o.code.isSome) then
       err "scc: --granule: --blocks and --code are not available yet"
@@ -393,6 +421,13 @@ def run (arch : Arch) (emit : Bool → Lower.Lowered → Except String Lower.Lis
       let nb := (c.adds.filter (·.boundable)).length
       info s!"{input}: {c.adds.length} checked `+` site(s), {nb} boundable by index facts"
       for s in c.adds do info (place.add s)
+    -- `--start`: exactly for a device start, which needs it under `--host raw`
+    if o.start.isSome && c.entry.arg != .board then
+      err "scc: --start: the program is not a device start (setup, a device declaration, main on CA * ThreadId)"
+      return 2
+    if o.start.isNone && c.entry.arg == .board && o.cfg.host == .raw then
+      err s!"scc: a device start needs --start {startNames "|"}: the layout of the kernel's start block (runtime/efi/stub/start.h)"
+      return 2
     if o.checkOnly then
       for w in c.warnings do err (place.warn w)
       return 0
@@ -409,7 +444,7 @@ def run (arch : Arch) (emit : Bool → Lower.Lowered → Except String Lower.Lis
       err "scc: a program with a device declaration is not certified yet (--cert, --cert-fails, --blocks, --code and --granule are not available)"
       return 2
     for w in c.warnings do err (place.warn w)
-    let low ← match Lower.lowerCheckedLvb lvb o.cfg c with
+    let low ← match Lower.lowerCheckedLvb lvb o.cfg c o.start with
       | .ok l => pure l
       | .error m => err s!"{input}: error: {m}"; return 1
     -- restricted functions: unchecked, within their byte budgets (`Lower.Restricted.apply`;

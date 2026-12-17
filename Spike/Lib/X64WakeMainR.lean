@@ -55,18 +55,91 @@ theorem access_relW1 {σ : Type} {A : Arch} {ds : Decls} {a : BitVec 64} {n : Na
   · exact h _
   · exact .noW (.fault _)
 
+/-! ## Misaligned accesses fault (rule H) -/
+
+section Unal
+
+variable {st : State} {sz : Nat}
+
+theorem exec_load_unal {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+/-- `xchgq r, m` whose 8 bytes stay in one 64-byte line (rule H for a locked
+RMW): one locked RMW. -/
+theorem exec_xchg_line {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.xchg r (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : a.toNat % 64 ≤ 56) :
+    isa.exec st = some (.access st.decls a 8 fun l =>
+      .rmw .acqRel false l (fun _ => some ((st.st.1.regs.get r).setWidth 128)) fun v =>
+      .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
+  show X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hok]
+  try (simp only [map_access, EvTree.map])
+  try rfl
+
+/-- `xchgq r, m` across a 64-byte line: a fault (rule H). -/
+theorem exec_xchg_split {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.xchg r (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : ¬ a.toNat % 64 ≤ 56) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hok]
+  exact ⟨_, rfl⟩
+
+theorem exec_movfs_load_unal {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.movfs (.reg r) (.mem m))) sz)
+    {a : BitVec 64} (ha : fsAddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [fsAddr, eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    Operand.interpSeg, RegOrMem.interpSeg, AddrExpr.interpSeg, MachineData.setSeg,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+end Unal
+
 /-- **`movq m, r`**: a load, or no event. -/
 theorem relWS_load {s : State} {sz : Nat} {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt s (op64 (.mov (.reg r) (.mem m))) sz) : RelWS s := by
   cases hm : Mem.loadInt s.st.1.dmem (eaddr s sz m) 8 with
-  | none => exact relWS_of (exec_load hc rfl hm) (.noW (access_noW fun _ => .load fun _ => .done _))
+  | none =>
+    cases hal : EvTree.naturallyAligned 8 (eaddr s sz m) with
+    | true => exact relWS_of (exec_load hc rfl hm hal) (.noW (access_noW fun _ => .load fun _ => .done _))
+    | false => obtain ⟨_, h⟩ := exec_load_unal hc rfl hm hal; exact relWS_of h (.noW (.fault _))
   | some j => exact relWS_of (exec_load_mapped hc rfl hm) (.noW (.done _))
 
 /-- **`movq %fs:m, r`**: a load, or no event. -/
 theorem relWS_movfs {s : State} {sz : Nat} {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt s (op64 (.movfs (.reg r) (.mem m))) sz) : RelWS s := by
   cases hm : Mem.loadInt s.st.1.dmem (fsAddr s sz m) 8 with
-  | none => exact relWS_of (exec_movfs_load hc rfl hm) (.noW (access_noW fun _ => .load fun _ => .done _))
+  | none =>
+    cases hal : EvTree.naturallyAligned 8 (fsAddr s sz m) with
+    | true => exact relWS_of (exec_movfs_load hc rfl hm hal) (.noW (access_noW fun _ => .load fun _ => .done _))
+    | false => obtain ⟨_, h⟩ := exec_movfs_load_unal hc rfl hm hal; exact relWS_of h (.noW (.fault _))
   | some j => exact relWS_of (exec_movfs_load_mapped hc rfl hm) (.noW (.done _))
 
 /-- **`xchgq r, m`**: one locked RMW, a release write under `tso`, or no
@@ -78,7 +151,10 @@ assumption. -/
 theorem relWS_xchg {s : State} {sz : Nat} {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt s (op64 (.xchg r (.mem m))) sz) : RelWS s := by
   cases hm : Mem.loadInt s.st.1.dmem (eaddr s sz m) 8 with
-  | none => exact relWS_of (exec_xchg hc rfl hm) (access_relW1 fun _ => .rmw (by decide) fun _ => .done _)
+  | none =>
+    by_cases hok : (eaddr s sz m).toNat % 64 ≤ 56
+    · exact relWS_of (exec_xchg_line hc rfl hm hok) (access_relW1 fun _ => .rmw (by decide) fun _ => .done _)
+    · obtain ⟨_, h⟩ := exec_xchg_split hc rfl hm hok; exact relWS_of h (.noW (.fault _))
   | some j =>
     obtain ⟨s', h'⟩ := exec_xchg_mapped hc rfl hm
     exact relWS_done ⟨_, h'⟩

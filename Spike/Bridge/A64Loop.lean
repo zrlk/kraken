@@ -12,6 +12,7 @@ The bridge spike, spinning-reader variant on AArch64: the reader is
   Arch.armv8` against the spinning source program `progL`, with trace
   equality.
 -/
+import Spike.Lib.Align
 import Spike.Bridge.A64
 import Spike.Bridge.LoopCorrect
 
@@ -81,7 +82,7 @@ theorem exec_head (r : Reg64s) (h0 : r.getXReg .X0 = 0x1000) :
     isaLSE2.exec (atL r 0x100000) = some (.load .acq false ⟨F, 8⟩ fun v =>
       .done (atL (r.setRegOrZr (.low (.reg .X2) .W64) (v.setWidth 64)) 0x100004)) := by
   rw [exec_ldar_agrees (cellAt_of_codeAt validL (by dsimp only [atL]; decide) codeH : CellAt (atL r 0x100000) dR 4)
-    (by simp [h0, st1, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) rfl]
+    (by simp [h0, st1, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) (by rw [h0]; rfl) rfl]
   simp only [h0]
   rfl
 

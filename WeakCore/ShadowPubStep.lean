@@ -1,4 +1,5 @@
 import WeakCore.ShadowPub
+import WeakCore.TermAllocFlatK
 variable {glb gnum gi : Nat}  -- free supply geometry of the threaded family
 /-! ### (Dev) Havoc loads on the ♭ layers (`ThInvEB`, `ThInvEBN`): the ports of `TermTyped.havoc_VR(_static)` and
 `ThInvE_havocLoad` (`CohBW` for `Coh`, `peek_VRB`/`bind_FInvB` for `peek_VR`/`bind_FInv`), and the typing exclusion
@@ -69,25 +70,28 @@ theorem havoc_VRF_static {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {opq : L
       intro r ws e hd _
       simp only [close, substTs] at e; subst e; simp [Ty.devMemCellOK] at hd
 
-/-- (♭) A typed thread's havoc move is a load (the `cas`/`fetch` arms are untyped until R4). -/
+/-- (♭) A typed thread's havoc move is a load (the `cas`/`fetch` arms are untyped until R4), or (Lend) an alloc move. -/
 theorem havoc_shapeT {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th : TTh} {cx : Cx}
     (hth : c.ths[i]? = some th) (hT : Typed p cx th.term)
     (key : ∀ {a : At} {tw t : Ty} {pw : Word}, cx.peek a = .ok tw → evalAt th.env a = some (t, [pw]) →
       etok (skel t) = etok (skel (close th.σs tw)))
     (h : HavocStep k arch c i c') :
-    ∃ x acq a e t u pw ws, th.term = .let_ x (.load acq a) e ∧ evalAt th.env a = some (t, [pw]) ∧
+    (∃ x acq a e t u pw ws, th.term = .let_ x (.load acq a) e ∧ evalAt th.env a = some (t, [pw]) ∧
       cellOf t = some (.dev, u) ∧ u.devMemCellOK = true ∧ HavocW u ws ∧
-      c' = { c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } } := by
+      c' = { c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } }) ∨ AllocMove c i c' := by
   cases h with
   | @load th0 x acq a e0 t u pw b ws hth' hterm hea _ hcell hok hW =>
       rw [hth] at hth'; cases hth'
-      exact ⟨x, acq, a, e0, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩
+      exact .inl ⟨x, acq, a, e0, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩
   | casEq hth' hterm hea _ _ _ hcell =>
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (cas_dev_untyped hT key hea hcell).elim
   | casNe hth' hterm hea _ _ _ hcell =>
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (cas_dev_untyped hT key hea hcell).elim
   | fetch hth' hterm hea _ _ hcell =>
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (fetch_dev_untyped hT key hea hcell).elim
+  | alloc hth' hterm hp hev hnum hok hacc hlen hv =>
+      refine .inr ⟨_, _, _, _, _, _, _, _, _, hth', hterm, ?_, hp, rfl, _, _, _, _, hev, hnum, hok, hacc, hlen, hv⟩
+      rcases hv with ⟨_, rfl, -⟩ | ⟨rfl, -⟩ <;> rfl
 
 /-- (♭) The skeleton fact from `VarsOKB`. -/
 theorem keyB {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : Env}
@@ -269,11 +273,14 @@ open WeakMem (Msg Memory Address VState Ts Arch AllocLabel)
 /-- (Dev) A havoc move keeps `OwnXLeB` (a typed havoc move is a `.dev` load: `havoc_shapeT`, `ThInvREB_havocLoad`). -/
 theorem ownXLe_havocB {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel} {n : Nat}
     {c c' : Cfg} (h : OwnXLeB p k arch E0 i x n c) (hs : HavocStep k arch c i c') : OwnXLeB p k arch E0 i x n c' := by
+  have h00 := h
   obtain ⟨th, E, Tot, HP, hth, hT, hm, hP, hb, hn, hsx, hle, hx, hA, hTy, hRc, hZ, hR⟩ := h
   have hT0 := hT
   obtain ⟨ρ, η, cx, Rf, Rs, -, -, hTk, -, hi, -⟩ := hT
-  obtain ⟨x1, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ :=
+  obtain ⟨x1, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ | hAM :=
     TermTyped.havoc_shapeT hth hTk.1 (fun hp hea => TermTyped.keyB hi.1.2.1 hp hea) hs
+  rotate_left
+  · exact ownXLe_allocB h00 hAM
   obtain ⟨hth', hg⟩ := TermTyped.havocLoad_frame (p := p) (k := k) (arch := arch)
     (th' := { th with term := e, env := (x1, u, ws) :: th.env }) hth rfl
   exact ⟨_, E, Tot, HP, hth', TermTyped.ThInvREB_havocLoad hT0 hterm hea hcell hok hW, by rw [hg]; exact hm, hP,

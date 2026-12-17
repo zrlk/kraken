@@ -251,7 +251,8 @@ theorem hB_landAg {own : Spike.Lib.X64Consumer.Own} {J1 : FAS → FAS → Spike.
           (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) (FR) (X0WH (Ly) (AX))
           s c []) (fun _ _ => False) (Ly).exe
         (Ly).endPc ((wcR (RS helloLsw (TOP)) helloD).callee (-304 - 8) (-24) 16) F' c0
-        ((Ly).lab ".Lscc_rt_alloc.full" + 12).toBitVec) :
+        ((Ly).lab ".Lscc_rt_alloc.full" + 12).toBitVec)
+    (hstat : Λ0.static = fun _ => none) :
     ∀ l b n, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
       SegWSP (fun s c fs => Spike.Lib.X64.HelloPh.Level1I.W1Rg lbs (asm := asm) hpw i0 E rd ls own l b n s c fs ∧
           XR hpw i0 l b n s c fs)
@@ -295,7 +296,8 @@ theorem hB_landAg {own : Spike.Lib.X64Consumer.Own} {J1 : FAS → FAS → Spike.
     (fun _ _ _ => habCtlHA_jr1L hpw i0 hl hs hz rfl rfl rfl
       (show (-helloD : Int) ≤ -304 by decide) (show (0 : Int) ≤ 8 by decide)) (hP0 l b n)
   obtain ⟨Jp', Jx1, J2, J2', J3, J4, J4x, J5, Jr, hPv⟩ := hP l b n m0 σC hl hb hs
-  refine (Spike.Lib.X64.HelloPh.Level1.land_segWSLA rfl rfl hpS hendS (D := helloD) (by decide) (by decide) hF
+  refine (Spike.Lib.X64.HelloPh.Level1.land_segWSLA
+    (hlbl8 := Spike.Lib.X64WakeLoadT.l0T_upd_al (Spike.Lib.PlaceWX.wf_link_of_placeWX IH hpw) hstat hb.2.2.2) rfl rfl hpS hendS (D := helloD) (by decide) (by decide) hF
     hok (show (8 - helloLsw : Int) ≤ -288 by decide) (show (8 - helloLsw : Int) ≤ -80 - helloD by decide)
     (show (8 : Int) ≤ 8 by decide) rfl hPv (hmem0 l b n)).seq ?_
   exact hC.toP.mono_pre fun s c fs ⟨⟨m1, σ1, h, ht⟩, hfs⟩ => ⟨⟨_, m1, σ1, h, ht⟩, hfs⟩

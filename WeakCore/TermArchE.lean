@@ -72,7 +72,7 @@ theorem Step_trace {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
   cases h with
   | thread i hin _ => exact threadSteps_trace hin
   | prom i a v w _ _ _ => exact promise_trace c i a v w
-  | havoc i _ hh _ => obtain ⟨_, _, _, _, _, _, _, rfl, -⟩ := hh.frame; rfl
+  | havoc i _ hh _ => obtain ⟨_, _, rfl⟩ := hh.cfg; rfl
 
 theorem Step_simT {p : Prog} {k : Promises.Knobs} {ca ct ct' : Cfg} (h : CfgLeT ca ct)
     (hs : Step p k .tso ct ct') : ∃ ca', Step p k .arm ca ca' ∧ CfgLeT ca' ct' := by

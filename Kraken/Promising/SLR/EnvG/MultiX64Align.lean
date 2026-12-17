@@ -4,13 +4,13 @@ loads read in pieces, under an alignment hypothesis on the shared layout**.
 
 A non-atomic vector access outside `dmem` is read in 8-byte pieces
 (`loadPieces`/`storePieces`, `Promising/X64.lean`); a piece that becomes an
-event and crosses a 64-byte cache line (`crossesLine a := 56 < a % 64`) is a
-`.fault`. So `dirs_no_fault` rejects every vector load from memory (the load-then-release design's
+event and is not 8-aligned (`atomicOK 8 a false`, the x86 plain row of rule H)
+is a `.fault`. So `dirs_no_fault` rejects every vector load from memory (the load-then-release design's
 `movups` smoke), and `noFaultRule_ofSafelyEnvG2X_struct` does not apply.
 
-**The fault condition.** An 8-aligned piece never crosses a line, and the
+**The fault condition.** An 8-aligned piece satisfies the rule, and the
 pieces of an access at an 8-aligned address are 8-aligned
-(`crossesLine_of_al8`, `al8_add8`, `loadPieces_noFault_al8`). The address is
+(`atomicOK_of_al8`, `al8_add8`, `loadPieces_noFault_al8`). The address is
 known from the `Safely` judgment: the environment's side of the access
 (`Effects.AllEnv`, `SharedEnv.LoadPieces`) asks the environment for the
 *first* piece, whatever the private memory, and an environment fitting `S`
@@ -45,12 +45,9 @@ open Kraken Kraken.Promising Kraken.Promising.SLR Kraken.Promising.SLR.EnvG
 /-- **Every 8-byte location of the layout is 8-aligned.** -/
 def Al8 (S : SharedEnv.Layout) : Prop := ∀ a : BitVec 64, (a, 8) ∈ S → a.toNat % 8 = 0
 
-/-- An 8-aligned piece does not cross a cache line. -/
-theorem crossesLine_of_al8 {a : BitVec 64} (h : a.toNat % 8 = 0) : crossesLine a = false := by
-  have : a.toNat % 64 % 8 = 0 := by rw [Nat.mod_mod_of_dvd _ (by decide : 8 ∣ 64)]; exact h
-  have : a.toNat % 64 < 64 := Nat.mod_lt _ (by decide)
-  simp only [crossesLine, decide_eq_false_iff_not, Nat.not_lt]
-  omega
+/-- An 8-aligned piece satisfies the x86 plain row of rule H. -/
+theorem atomicOK_of_al8 {a : BitVec 64} (h : a.toNat % 8 = 0) : atomicOK 8 a false = true :=
+  atomicOK_of_aligned false (by decide) (by simp [EvTree.naturallyAligned, h])
 
 /-- The next piece of an 8-aligned access is 8-aligned. -/
 theorem al8_add8 {a : BitVec 64} (h : a.toNat % 8 = 0) : (a + 8).toNat % 8 = 0 := by
@@ -69,8 +66,8 @@ theorem loadPieces_noFault_al8 {σ : Type} {dmem : DataMem} :
     simp only
     split
     · exact loadPieces_noFault_al8 n (addr + 8) _ (al8_add8 ha) fun _ => hk _
-    · rw [crossesLine_of_al8 ha]
-      simp only [Bool.false_eq_true, ite_false, EvTree.access_empty, EvTree.NoFault]
+    · rw [atomicOK_of_al8 ha]
+      simp only [Bool.not_true, Bool.false_eq_true, ite_false, EvTree.access_empty, EvTree.NoFault]
       exact fun _ => loadPieces_noFault_al8 n (addr + 8) _ (al8_add8 ha) fun _ => hk _
 
 /-- **The pieces of a store at an 8-aligned address do not fault.** -/
@@ -82,8 +79,8 @@ theorem storePieces_noFault_al8 {σ : Type} :
     unfold storePieces
     split
     · exact storePieces_noFault_al8 n (addr + 8) _ _ _ (al8_add8 ha) hk
-    · rw [crossesLine_of_al8 ha]
-      simp only [Bool.false_eq_true, ite_false, EvTree.access_empty, EvTree.NoFault]
+    · rw [atomicOK_of_al8 ha]
+      simp only [Bool.not_true, Bool.false_eq_true, ite_false, EvTree.access_empty, EvTree.NoFault]
       exact fun _ => storePieces_noFault_al8 n (addr + 8) _ _ _ (al8_add8 ha) hk
 
 /-! ## No fault at the environment's states, per directive -/

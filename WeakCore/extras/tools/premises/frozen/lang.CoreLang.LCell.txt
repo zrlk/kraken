@@ -1,0 +1,5 @@
+CoreLang.LCell : Type
+  | CoreLang.LCell.fix : Bool → CoreLang.Wd → CoreLang.LCell
+  | CoreLang.LCell.lanes : Bool → CoreLang.Wd → CoreLang.LCell
+  | CoreLang.LCell.prod : CoreLang.LCell → CoreLang.LCell → CoreLang.LCell
+CoreLang.Wd : Type

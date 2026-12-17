@@ -109,8 +109,9 @@ structure CalleePre (W : FragS isaLSE2) (K : State → State → Prop) (p : Prog
     ((ms fs).rt (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat ∧
       (ms fs).mp ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ false ∧
       (∀ m, F m → Mem.loadInt m.dmem (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)) 8 = none) ∧
-      ∀ v : Val, (ms fs).G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
+      (∀ v : Val, (ms fs).G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (Int64.ofInt c.cx.frame).toBitVec).toNat) ∧
+      (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0) ∧
     σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧
     (∀ sl, (∀ pr ∈ c.prs, ∀ k, rsOf c.cx pr = some k → sl k = σ.regs.X0.toBitVec) →
       NJ p lbl (rsOf c.cx) d.body (ofEnv c.env) sl c') ∧

@@ -255,7 +255,7 @@ end walk
 
 section frames
 
-open Scc.Lower (LitV litAt opLit shapeOf params2 litWalk2 litWalks2 simpleTy body2 unbuf constOf bindC elem2 atom1
+open Scc.Lower (LitV litAt opLit shapeOf params2 litWalk2 litWalks2 simpleTy body2 body3 unbuf constOf bindC elem2 atom1
   mentions termKey2 argShape)
 
 /-- **The numbers a lowered body keeps** at a point of the walk: `xchgLeafQ`,
@@ -317,7 +317,19 @@ block's result type: `numQ`, `layQ`, and `callsOk2`'s layouts. -/
 def GoodQ (p : Prog) (R : Ty) (q : Expr × List (String × LitV)) : Prop :=
   numQ q = true ∧ layQ q = true ∧
     (∀ x g is a ts e, q.1 = .let_ x (.call g is a ts) e → (litAt q.2 a).erase = argShape p g) ∧
-    (∀ a, q.1 = .ret a → (litAt q.2 a).erase = shapeOf R)
+    (∀ a, q.1 = .ret a → (litAt q.2 a).erase = shapeOf R) ∧
+    (∀ g is a ts, q.1 = .tail g is a ts →
+      (litAt q.2 a).erase = argShape p g ∧ (p.find? (·.name == g)).map (·.retTy) = some R)
+
+/-- **A frame's callees**: the extern's loop excluded; its tail callees
+ordinary blocks, the frame then reading every binding (no name of `X`). -/
+def TlOK (p : Prog) (cx : Scc.Lower.Cx3) (X : String → Prop) : Prop :=
+  (Scc.Lower.hasPrint p = true → cx.excl.contains "printL" = true) ∧
+    ∀ g, cx.tails.contains g = true → g ∈ Scc.Lower.plainNames p ∧ ∀ z, ¬ X z
+
+theorem TlOK.anti {p : Prog} {cx : Scc.Lower.Cx3} {X Y : String → Prop} (h : TlOK p cx X)
+    (hXY : ∀ z, Y z → X z) : TlOK p cx Y :=
+  ⟨h.1, fun g hg => ⟨(h.2 g hg).1, fun z hz => (h.2 g hg).2 z (hXY z hz)⟩⟩
 
 /-- **A frame at a point of an `Accepted2` body** (result type `R`): `body2`,
 its scope bound in the walk, its buffers and known values, the walk's
@@ -325,11 +337,11 @@ bindings but `X`'s (never mentioned), the program's facts at every later
 point, `countsOk2` from here with every binding's slices (`EnvSl`), and the
 extern's loop excluded from the callees. -/
 def WN (p : Prog) (mem : WeakMem.Memory) (R : Ty) (e : Expr) (env : Env) : Prop :=
-  ∃ (cx : Scc.Lower.Cx2) (cs bufs : List (String × Nat)) (scope : List String) (lits : List (String × LitV))
-    (X : String → Prop), body2 cx cs bufs scope e = true ∧ (∀ z ∈ scope, (lits.lookup z).isSome = true) ∧
+  ∃ (cx : Scc.Lower.Cx3) (cs bufs : List (String × Nat)) (scope : List String) (lits : List (String × LitV))
+    (X : String → Prop), body3 cx cs bufs scope e = true ∧ (∀ z ∈ scope, (lits.lookup z).isSome = true) ∧
     SBufsA env bufs LAll mem ∧ SCs env cs ∧ EnvN X lits env ∧ (∀ z, X z → mentions z e = false) ∧
     (∀ q ∈ litWalk2 p lits e, GoodQ p R q) ∧ Scc.Lower.countsB p cs bufs lits e = true ∧
-    EnvSl (SlP LAll mem) lits env ∧ (Scc.Lower.hasPrint p = true → cx.excl.contains "printL" = true)
+    EnvSl (SlP LAll mem) lits env ∧ TlOK p cx X
 
 /-- A memory's slices are a larger memory's. -/
 theorem SliceL.memExt {mem mem' : WeakMem.Memory} (hm : MemExt mem mem') {V : LitV} {ws : List Word}
@@ -347,11 +359,11 @@ theorem WN.mono {p : Prog} {mem mem' : WeakMem.Memory} {R : Ty} {e : Expr} {env 
     hX, hG, hK, hS.memExt hm, hL⟩
 
 /-- **A `body2` `let` mentions what its body mentions.** -/
-theorem mentions_let {cx : Scc.Lower.Cx2} {cs bufs : List (String × Nat)} {scope : List String} {x z : String}
-    {op : Op} {e : Expr} (hb : body2 cx cs bufs scope (.let_ x op e) = true) (h : mentions z (.let_ x op e) = false) :
+theorem mentions_let {cx : Scc.Lower.Cx3} {cs bufs : List (String × Nat)} {scope : List String} {x z : String}
+    {op : Op} {e : Expr} (hb : body3 cx cs bufs scope (.let_ x op e) = true) (h : mentions z (.let_ x op e) = false) :
     mentions z e = false := by
   unfold mentions at *
-  cases op <;> (try simp only [body2, Bool.false_eq_true] at hb) <;> simp_all [termKey2]
+  cases op <;> (try simp only [body3, Bool.false_eq_true] at hb) <;> simp_all [termKey2]
 
 /-- An operand in the scope is bound in the walk. -/
 theorem inLits_of_atom1' {scope : List String} {lits : List (String × LitV)}
@@ -364,7 +376,7 @@ end frames
 
 section wstep
 
-open Scc.Lower (LitV litAt opLit shapeOf params2 litWalk2 litWalks2 simpleTy body2 unbuf constOf bindC elem2 atom1
+open Scc.Lower (LitV litAt opLit shapeOf params2 litWalk2 litWalks2 simpleTy body2 body3 unbuf constOf bindC elem2 atom1
   mentions termKey2 argShape atKey)
 
 theorem evalOp_xchgAt_ty {g : G} {env : Env} {σs : List Ty} {s s' : St} {b i v : At} {t : Ty} {ws : List Word}
@@ -408,13 +420,13 @@ theorem wN_let (_hp : g.p = p) {x : String} {op : Op} {e : Expr} {env : Env}
       exact hsc z ((List.mem_cons.1 hz).resolve_left hzx)
   have hmx : ∀ z, X z → mentions z (.let_ x op e) = false := hX
   -- assemble the frame from the binding's facts
-  have fin : ∀ (cs' bufs' : List (String × Nat)), body2 cx cs' bufs' (x :: scope) e = true →
+  have fin : ∀ (cs' bufs' : List (String × Nat)), body3 cx cs' bufs' (x :: scope) e = true →
       SBufsA ((x, t, ws) :: env) bufs' LAll s'.mem → SCs ((x, t, ws) :: env) cs' →
       BindN t (opLit p lits op) ws → Scc.Lower.countsB p cs' bufs' ((x, opLit p lits op) :: lits) e = true →
       SliceL (SlP LAll s'.mem) (opLit p lits op) ws → WN p s'.mem R e ((x, t, ws) :: env) :=
     fun cs' bufs' hb' hB' hC' hbind hK1 hsl =>
       ⟨cx, cs', bufs', x :: scope, (x, opLit p lits op) :: lits, fun z => z ≠ x ∧ X z, hb', hsc', hB', hC',
-        hN.cons hbind, hX', hG', hK1, (hS.memExt hm).cons hsl, hXL⟩
+        hN.cons hbind, hX', hG', hK1, (hS.memExt hm).cons hsl, hXL.anti fun _ h => h.2⟩
   have hBm : SBufsA ((x, t, ws) :: env) (unbuf x bufs) LAll s'.mem :=
     (hB.cons x t ws).mono (fun _ h => h) (fun _ => hasCell_of_memExt hm)
   -- an operand's facts
@@ -424,21 +436,21 @@ theorem wN_let (_hp : g.p = p) {x : String} {op : Op} {e : Expr} {env : Env}
       (fun z hz hxz => by have h1 := hmen z hz; rw [hmx z hxz] at h1; cases h1) he
   cases op with
   | atom a =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     simp only [evalOp, ol, Option.mem_toList, Option.map_eq_some_iff, Prod.mk.injEq] at hev
     obtain ⟨⟨t0, w0⟩, he, rfl, rfl, rfl⟩ := hev
     refine fin _ _ hb.2 hBm (hC.after x (.atom a) _ _ fun a' h => ?_) ?_ hK' (slm (hS.evalAt he))
     · rcases h with h | h <;> cases h; exact ⟨_, he⟩
     · exact opd a _ _ hb.1 (fun z hz => by subst hz; simp [mentions, termKey2, atKey]) he
   | nameI a =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     simp only [evalOp, ol, Option.mem_toList, Option.map_eq_some_iff, Prod.mk.injEq] at hev
     obtain ⟨⟨t0, w0⟩, he, rfl, rfl, rfl⟩ := hev
     refine fin _ _ hb.2 hBm (hC.after x (.nameI a) _ _ fun a' h => ?_) ?_ hK' (slm (hS.evalAt he))
     · rcases h with h | h <;> cases h; exact ⟨_, he⟩
     · exact opd a _ _ hb.1 (fun z hz => by subst hz; simp [mentions, termKey2, atKey]) he
   | add a b =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     have hq := hG0.1
     simp only [numQ, xchgLeafQ, Bool.and_eq_true, beq_iff_eq, Bool.true_and] at hq
     simp only [evalOp, ol, Option.mem_toList, Option.bind_eq_bind, Option.bind_eq_some_iff] at hev
@@ -453,7 +465,7 @@ theorem wN_let (_hp : g.p = p) {x : String} {op : Op} {e : Expr} {env : Env}
     simp only [List.mem_singleton] at hw; subst hw
     exact ⟨n + m, by simp [addW, hn, hm', cst, Promises.TVal.mk0]⟩
   | sub a b =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     have hq := hG0.1
     simp only [numQ, xchgLeafQ, Bool.and_eq_true, beq_iff_eq, Bool.true_and] at hq
     simp only [evalOp, ol, Option.mem_toList, Option.bind_eq_bind, Option.bind_eq_some_iff] at hev
@@ -468,7 +480,7 @@ theorem wN_let (_hp : g.p = p) {x : String} {op : Op} {e : Expr} {env : Env}
     simp only [List.mem_singleton] at hw; subst hw
     exact ⟨n - m, by simp [subW, hn, hm', cst, Promises.TVal.mk0]⟩
   | pair a b =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     simp only [evalOp, ol, Option.mem_toList, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq] at hev
     obtain ⟨⟨ta, wa⟩, hea, ⟨tb, wb⟩, heb, -, rfl, rfl⟩ := hev
@@ -477,7 +489,7 @@ theorem wN_let (_hp : g.p = p) {x : String} {op : Op} {e : Expr} {env : Env}
     exact fin _ _ hb.2 hBm (hC.cons x _ _) (ha.pair hb2) hK'
       (slm (hB.1.elim fun _ hB' => sliceL_pairOp hpo hS hB' (fun y n _ hl => hB.2 y n hl) hC hea heb ha.2.2.1))
   | pack a w τ =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     have hL := hG0.2.1
     have hcτ := compat_pack_of_layQ hL
     simp only [layQ, Bool.and_eq_true] at hL
@@ -488,7 +500,7 @@ theorem wN_let (_hp : g.p = p) {x : String} {op : Op} {e : Expr} {env : Env}
     rw [show TermRun.close [] τ = τ from TermStep.substTs_nil' τ 0 0]
     exact ⟨hcτ, hL.1.2, ha.2.2⟩
   | asLanes sg w a =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     simp only [evalOp, ol, Option.mem_toList, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq] at hev
     obtain ⟨_, _, n, -, -, rfl, rfl⟩ := hev
@@ -500,7 +512,7 @@ theorem wN_let (_hp : g.p = p) {x : String} {op : Op} {e : Expr} {env : Env}
     | var bb =>
       cases i with
       | lit ii =>
-        simp only [body2, Bool.and_eq_true] at hb
+        simp only [body3, Bool.and_eq_true] at hb
         obtain ⟨⟨⟨-, hn⟩, -⟩, hb'⟩ := hb
         cases hl : bufs.lookup bb with
         | none => rw [hl] at hn; simp at hn
@@ -516,11 +528,11 @@ theorem wN_let (_hp : g.p = p) {x : String} {op : Op} {e : Expr} {env : Env}
           have hc := compat_elem2 he2 none
           refine fin _ _ hb' hBm (hC.cons x _ _) ⟨hc.1, hc.2, rfl, NumLN.of_all fun w' hw' => ?_⟩ hK' trivial
           simp only [List.mem_singleton] at hw'; subst hw'; exact hw
-      | _ => simp [body2] at hb
-    | _ => simp [body2] at hb
+      | _ => simp [body3] at hb
+    | _ => simp [body3] at hb
   | newBuf n τ =>
     obtain ⟨ta, wn, k, us, z, ini, hn, hk, hus, rfl, rfl, rfl⟩ := evalOp_newBuf_inv hev
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     obtain ⟨⟨⟨-, -⟩, he2⟩, hmt⟩ := hb
     cases hco : constOf cs n with
     | none => rw [hco] at hmt; simp at hmt
@@ -533,11 +545,15 @@ theorem wN_let (_hp : g.p = p) {x : String} {op : Op} {e : Expr} {env : Env}
       simp only [Scc.Lower.bufsAfter, hco] at hK'
       refine fin _ _ hmt.2
         ((sBufsA_newBuf (s := stOf mem pairs th) hB x he2 hus z hmt.1.2).mono (fun _ _ => trivial) (fun _ h => h))
-        (hC.cons x _ _) ⟨rfl, rfl, rfl, fun i w hw hi => ?_⟩ hK' trivial
+        (hC.cons x _ _) ⟨by cases τ <;> simp [Scc.Lower.elem2] at he2 <;> first | rfl | simp [simpleTy, close,
+          Scc.Obj.locMixed, Scc.Obj.regE, Scc.Obj.regA, Scc.Obj.regP, Scc.Obj.locR, Scc.Obj.mixedR],
+          by cases τ <;> simp [Scc.Lower.elem2] at he2 <;> first | rfl | simp [simpleTy, close,
+          Scc.Obj.locMixed, Scc.Obj.regE, Scc.Obj.regA, Scc.Obj.regP, Scc.Obj.locR, Scc.Obj.mixedR], rfl,
+          fun i w hw hi => ?_⟩ hK' trivial
       simp only [opLit, litMask] at hi
       rcases i with _ | i <;> simp at hi
   | call _ _ _ _ => simp [Robust.isCallOp] at hc
-  | _ => simp [body2] at hb
+  | _ => simp [body3] at hb
 
 end wstep
 
@@ -545,7 +561,7 @@ end wstep
 
 section thread
 
-open Scc.Lower (LitV litAt opLit shapeOf params2 litWalk2 litWalks2 simpleTy body2 unbuf constOf bindC elem2 atom1
+open Scc.Lower (LitV litAt opLit shapeOf params2 litWalk2 litWalks2 simpleTy body2 body3 unbuf constOf bindC elem2 atom1
   mentions termKey2 argShape atKey Accepted2 decl2 setupOf hasPrint mainArgOk)
 open Scc.Sem.SrcSem (setupTerm setupStart)
 
@@ -553,11 +569,21 @@ open Scc.Sem.SrcSem (setupTerm setupStart)
 parameter in scope (the extern's loop excluded from its callees), its types
 with their layouts, not the loop's name, `countsOk2` from its parameter. -/
 structure BlockW (p : Prog) (d : Decl) : Prop where
-  body : ∃ cx, body2 cx [] [] (params2 d) d.body = true ∧ (hasPrint p = true → cx.excl.contains "printL" = true)
+  body : ∃ cx : Scc.Lower.Cx3, body3 cx [] [] (params2 d) d.body = true ∧
+    (hasPrint p = true → cx.excl.contains "printL" = true) ∧ (∀ g, cx.tails.contains g = true → g ∈ Scc.Lower.plainNames p) ∧
+    (d.name = "main" → cx.tails = [])
   arg : Compat d.argTy (shapeOf d.argTy) = true ∧ simpleTy d.argTy = true
   ret : Compat d.retTy (shapeOf d.retTy) = true ∧ simpleTy d.retTy = true
   notL : hasPrint p = true → d.name ≠ "printL"
   cnt : Scc.Lower.countsB p [] [] ((params2 d).map (·, shapeOf d.argTy)) d.body = true
+
+/-- A `body2` body is a W block's body, with no tail callee. -/
+theorem blockW_body2 {p : Prog} {d : Decl} {cx : Scc.Lower.Cx2} (hb : body2 cx [] [] (params2 d) d.body = true)
+    (hx : hasPrint p = true → cx.excl.contains "printL" = true) :
+    ∃ cx : Scc.Lower.Cx3, body3 cx [] [] (params2 d) d.body = true ∧
+      (hasPrint p = true → cx.excl.contains "printL" = true) ∧
+      (∀ g, cx.tails.contains g = true → g ∈ Scc.Lower.plainNames p) ∧ (d.name = "main" → cx.tails = []) :=
+  ⟨⟨cx, []⟩, Spike.Lib.LowerShape.body3_of_body2 cx [] _ _ _ _ hb, hx, fun _ h => by simp at h, fun _ => rfl⟩
 
 theorem reserved_printL {p : Prog} (s : Option Ty) (h : hasPrint p = true) :
     (Scc.Lower.reserved s (hasPrint p)).contains "printL" = true := by
@@ -596,7 +622,7 @@ theorem block_kind {p : Prog} (hacc : Accepted2 p = true)
       · rename_i hm
         simp only [Scc.Lower.main2, Bool.and_eq_true, beq_iff_eq] at hE
         obtain ⟨⟨⟨⟨-, -⟩, hr⟩, ha⟩, hb⟩ := hE
-        refine Or.inr ⟨⟨_, hb, rsv⟩, ?_, by rw [hr]; exact ⟨rfl, rfl⟩, notL, cnt⟩
+        refine Or.inr ⟨blockW_body2 hb rsv, ?_, by rw [hr]; exact ⟨rfl, rfl⟩, notL, cnt⟩
         cases hs : setupOf p with
         | none => rw [hs] at ha; simp only [beq_iff_eq] at ha; rw [ha]; exact ⟨rfl, rfl⟩
         | some s =>
@@ -608,14 +634,14 @@ theorem block_kind {p : Prog} (hacc : Accepted2 p = true)
           split at hE
           · simp only [Scc.Lower.setup2, Bool.and_eq_true, beq_iff_eq] at hE
             obtain ⟨⟨⟨⟨⟨⟨-, -⟩, ha⟩, hr⟩, -⟩, hsim⟩, hb⟩ := hE
-            refine Or.inr ⟨⟨_, by unfold params2; rw [ha]; exact hb, rsv⟩, by rw [ha]; exact ⟨rfl, rfl⟩,
+            refine Or.inr ⟨blockW_body2 (by unfold params2; rw [ha]; exact hb) rsv, by rw [ha]; exact ⟨rfl, rfl⟩,
               by rw [hr]; exact ⟨hset s hs, hsim.1⟩, notL, cnt⟩
           · simp only [Scc.Lower.plain2, Bool.and_eq_true, beq_iff_eq] at hE
             obtain ⟨⟨⟨⟨-, -⟩, hr⟩, ha⟩, hb⟩ := hE
-            exact Or.inr ⟨⟨_, hb, rsv⟩, by rw [ha]; exact ⟨rfl, rfl⟩, by rw [hr]; exact ⟨rfl, rfl⟩, notL, cnt⟩
+            exact Or.inr ⟨blockW_body2 hb rsv, by rw [ha]; exact ⟨rfl, rfl⟩, by rw [hr]; exact ⟨rfl, rfl⟩, notL, cnt⟩
         · simp only [Scc.Lower.plain2, Bool.and_eq_true, beq_iff_eq] at hE
           obtain ⟨⟨⟨⟨-, -⟩, hr⟩, ha⟩, hb⟩ := hE
-          exact Or.inr ⟨⟨_, hb, rsv⟩, by rw [ha]; exact ⟨rfl, rfl⟩, by rw [hr]; exact ⟨rfl, rfl⟩, notL, cnt⟩
+          exact Or.inr ⟨blockW_body2 hb rsv, by rw [ha]; exact ⟨rfl, rfl⟩, by rw [hr]; exact ⟨rfl, rfl⟩, notL, cnt⟩
 
 
 theorem close_nil' (τ : Ty) : close [] τ = τ := TermStep.substTs_nil' τ 0 0
@@ -731,9 +757,9 @@ theorem wN_entry {p : Prog} (hgood : GoodBlocks p) {d : Decl} (hd : d ∈ p) (hW
     (mem : WeakMem.Memory) {ws : List Word} (hb : BindN d.argTy (shapeOf d.argTy) ws)
     (hs : SliceL (SlP LAll mem) (shapeOf d.argTy) ws) :
     WN p mem d.retTy d.body [(d.arg, d.argTy, ws)] := by
-  obtain ⟨cx, hbody, hxl⟩ := hW.body
+  obtain ⟨cx, hbody, hxl, htl, -⟩ := hW.body
   refine ⟨cx, [], [], params2 d, (params2 d).map (·, shapeOf d.argTy), fun _ => False, hbody, ?_,
-    sBufsA_nil _ _ _, SCs.nil _, envN_entry hb, fun _ h => h.elim, hgood.1 d hd, hW.cnt, envSl_entry hs, hxl⟩
+    sBufsA_nil _ _ _, SCs.nil _, envN_entry hb, fun _ h => h.elim, hgood.1 d hd, hW.cnt, envSl_entry hs, ⟨hxl, fun g hg => ⟨htl g hg, fun _ h => h⟩⟩⟩
   intro z hz
   unfold params2 at hz ⊢
   split at hz
@@ -855,6 +881,58 @@ theorem main_argTy_none {p : Prog} (hacc : Accepted2 p = true) (hs : setupOf p =
     beq_iff_eq, hnp] at hE
   exact hE.1.2
 
+/-! ### The program's facts the thread invariant uses -/
+
+/-- **The facts of the program the invariant's steps use**: its blocks'
+kinds, `setupArgOk2`, the extern's loop by name, the setup block, `main`'s
+parameter without one, distinct names. -/
+structure NumF (p : Prog) : Prop where
+  kind : ∀ d, d ∈ p →
+    ((d = Scc.Frontend.printExtD ∨ d = Scc.Frontend.printLoopD) ∧ hasPrint p = true) ∨ BlockW p d
+  setupArg : Scc.Lower.setupArgOk2 p = true
+  printL : Scc.Frontend.printExtD ∈ p → p.find? (·.name == "printL") = some Scc.Frontend.printLoopD
+  rodataW : ∀ {s : Ty}, setupOf p = some s →
+    ∃ d, p.find? (·.name == "rodata") = some d ∧ d.argTy = .unit ∧ d.retTy = s ∧ BlockW p d
+  mainArg : setupOf p = none → ∀ d, p.find? (·.name == "main") = some d → d.argTy = .unit
+  nodup : (p.map (·.name)).Nodup
+
+/-- **The loop by name** is `printLoopD`. -/
+theorem NumF.printL_find {p : Prog} (h : NumF p) (hP : hasPrint p = true) {d : Decl}
+    (hf : p.find? (·.name == "printL") = some d) : d = Scc.Frontend.printLoopD := by
+  obtain ⟨hd, hname⟩ := find_name hf
+  rcases h.kind _ hd with ⟨h | h, -⟩ | h
+  · subst h; exact absurd hname (by decide)
+  · exact h
+  · exact absurd hname (h.notL hP)
+
+/-- **An ordinary block by name** is a W block. -/
+theorem NumF.plain {p : Prog} (h : NumF p) {g : String} (hg : g ∈ Scc.Lower.plainNames p) :
+    ∃ d, p.find? (·.name == g) = some d ∧ BlockW p d := by
+  simp only [Scc.Lower.plainNames, List.mem_map, List.mem_filter] at hg
+  obtain ⟨d0, ⟨hd0, hc0⟩, rfl⟩ := hg
+  obtain ⟨dg, hdg⟩ := Option.isSome_iff_exists.1
+    (List.find?_isSome.2 ⟨d0, hd0, by simp⟩ : (p.find? (·.name == d0.name)).isSome = true)
+  have hdm := List.mem_of_find?_eq_some hdg
+  have hdn : dg.name = d0.name := by simpa using List.find?_some hdg
+  have := eq_of_name_nodup h.nodup hdm hd0 hdn
+  subst this
+  refine ⟨dg, hdg, ?_⟩
+  simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq] at hc0
+  obtain ⟨⟨⟨h1, h2⟩, -⟩, -⟩ := hc0
+  rcases h.kind _ hdm with ⟨he | he, hP⟩ | hb
+  · subst he
+    rw [show Scc.Lower.isPrintExt Scc.Frontend.printExtD = true by decide] at h1; cases h1
+  · subst he
+    have hn : Scc.Frontend.printLoopD.name = "printL" := rfl
+    simp [hP, hn] at h2
+  · exact hb
+
+/-- **An `Accepted2` program's facts.** -/
+theorem NumF.ofAcc2 {p : Prog} (hacc : Accepted2 p = true)
+    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) : NumF p :=
+  ⟨fun _ hd => block_kind hacc hset hd, (accepted2_parts hacc).2.2.2.2, printL_of_ext hacc hset,
+    fun hs => rodata_find hacc hset hs, fun hs _ hf => main_argTy_none hacc hs hf, nodup_of_accepted2 hacc⟩
+
 /-! ### A W frame's other steps -/
 
 theorem scope_cons {scope : List String} {lits : List (String × LitV)}
@@ -872,7 +950,7 @@ theorem wN_split {p : Prog} {mem : WeakMem.Memory} {R : Ty} {a : At} {x y : Stri
     (he : TermRun.evalAt env a = some (.prod u w, ws)) (hu : accs u = some us) :
     WN p mem R e ((y, w, ws.drop (nWords us)) :: (x, u, ws.take (nWords us)) :: env) := by
   obtain ⟨cx, cs, bufs, scope, lits, X, hb, hsc, hB, hC, hN, hX, hG, hK, hS, hXL⟩ := hW
-  simp only [body2, Bool.and_eq_true] at hb
+  simp only [body3, Bool.and_eq_true] at hb
   have hba : BindN (.prod u w) (litAt lits a) ws :=
     hN.evalAt (inLits_of_atom1' hsc hb.1) (fun z hz hxz => by
       have h1 := hX z hxz; subst hz; simp [mentions, termKey2, atKey] at h1) he
@@ -890,7 +968,7 @@ theorem wN_split {p : Prog} {mem : WeakMem.Memory} {R : Ty} {a : At} {x y : Stri
   refine ⟨cx, _, _, y :: x :: scope, (y, r) :: (x, l) :: lits, fun z => z ≠ y ∧ (z ≠ x ∧ X z), hb.2,
     scope_cons (scope_cons hsc x l) y r, (hB.cons x _ _).cons y _ _, (hC.cons x _ _).cons y _ _,
     (hN.cons h1).cons h2, fun z hz => ?_, fun q hq => hG q (by rw [hwalk]; exact List.mem_cons_of_mem _ hq),
-    countsB_split hl hK, hS.split he hl hk, hXL⟩
+    countsB_split hl hK, hS.split he hl hk, hXL.anti fun _ h => h.2.2⟩
   have h := hX z hz.2.2
   revert h
   simp (config := { contextual := true }) [mentions, termKey2]
@@ -901,14 +979,14 @@ theorem wN_unpack {p : Prog} {mem : WeakMem.Memory} {R : Ty} {a : At} {i x : Str
     (he : TermRun.evalAt env a = some (.iex b, ws)) :
     WN p mem R e ((x, b, ws) :: env) := by
   obtain ⟨cx, cs, bufs, scope, lits, X, hb, hsc, hB, hC, hN, hX, hG, hK, hS, hXL⟩ := hW
-  simp only [body2, Bool.and_eq_true] at hb
+  simp only [body3, Bool.and_eq_true] at hb
   have hba : BindN (.iex b) (litAt lits a) ws :=
     hN.evalAt (inLits_of_atom1' hsc hb.1) (fun z hz hxz => by
       have h1 := hX z hxz; subst hz; simp [mentions, termKey2, atKey] at h1) he
   refine ⟨cx, _, _, x :: scope, (x, litAt lits a) :: lits, fun z => z ≠ x ∧ X z, hb.2,
     scope_cons hsc x _, (hB.unbuf i).cons x _ _, (hC.unbuf i).cons x _ _, hN.cons hba.unpack, fun z hz => ?_,
     fun q hq => hG q (by rw [litWalk2]; exact List.mem_cons_of_mem _ hq), countsB_unpack hK,
-    hS.cons (hS.evalAt he), hXL⟩
+    hS.cons (hS.evalAt he), hXL.anti fun _ h => h.2⟩
   have h := hX z hz.2
   revert h
   simp (config := { contextual := true }) [mentions, termKey2]
@@ -917,7 +995,7 @@ theorem wN_unpack {p : Prog} {mem : WeakMem.Memory} {R : Ty} {a : At} {i x : Str
 theorem wN_ifeq {p : Prog} {mem : WeakMem.Memory} {R : Ty} {a b : At} {yes no : Expr} {env : Env}
     (hW : WN p mem R (.ifeq a b yes no) env) : WN p mem R yes env ∧ WN p mem R no env := by
   obtain ⟨cx, cs, bufs, scope, lits, X, hb, hsc, hB, hC, hN, hX, hG, hK, hS, hXL⟩ := hW
-  simp only [body2, Bool.and_eq_true] at hb
+  simp only [body3, Bool.and_eq_true] at hb
   refine ⟨⟨cx, cs, bufs, scope, lits, X, hb.1.2, hsc, hB, hC, hN, fun z hz => ?_, fun q hq => hG q ?_,
       (countsB_ifeq hK).1, hS, hXL⟩,
     ⟨cx, cs, bufs, scope, lits, X, hb.2, hsc, hB, hC, hN, fun z hz => ?_, fun q hq => hG q ?_,
@@ -933,11 +1011,11 @@ theorem wN_ret {p : Prog} {mem : WeakMem.Memory} {R : Ty} {a : At} {env : Env} (
     (hR : RetOK R) {t : Ty} {ws : List Word} (he : TermRun.evalAt env a = some (t, ws)) :
     BindN R (shapeOf R) ws ∧ SliceL (SlP LAll mem) (shapeOf R) ws := by
   obtain ⟨cx, cs, bufs, scope, lits, X, hb, hsc, hB, hC, hN, hX, hG, -, hS, -⟩ := hW
-  simp only [body2] at hb
+  simp only [body3] at hb
   have hba : BindN t (litAt lits a) ws :=
     hN.evalAt (inLits_of_atom1' hsc hb) (fun z hz hxz => by
       have h1 := hX z hxz; subst hz; simp [mentions, termKey2, atKey] at h1) he
-  have hr := (hG (.ret a, lits) (by simp [litWalk2])).2.2.2 a rfl
+  have hr := (hG (.ret a, lits) (by simp [litWalk2])).2.2.2.1 a rfl
   exact ⟨hba.decl hr hR.1 hR.2, (hS.evalAt he).of_erase hr⟩
 
 /-- **A W frame's call**: the argument's words at the callee's parameter
@@ -948,7 +1026,7 @@ theorem wN_call_arg {p : Prog} {mem : WeakMem.Memory} {R : Ty} {x g : String} {i
     (he : TermRun.evalAt env a = some (t, ws)) :
     BindN d'.argTy (shapeOf d'.argTy) ws ∧ SliceL (SlP LAll mem) (shapeOf d'.argTy) ws := by
   obtain ⟨cx, cs, bufs, scope, lits, X, hb, hsc, hB, hC, hN, hX, hG, -, hS, -⟩ := hW
-  simp only [body2, Bool.and_eq_true] at hb
+  simp only [body3, Bool.and_eq_true] at hb
   have hba : BindN t (litAt lits a) ws :=
     hN.evalAt (inLits_of_atom1' hsc hb.1.2) (fun z hz hxz => by
       have h1 := hX z hxz; subst hz; simp [mentions, termKey2, atKey] at h1) he
@@ -965,15 +1043,35 @@ theorem wN_after_call {p : Prog} {mem : WeakMem.Memory} {R : Ty} {x g : String} 
     WN p mem R e ((x, d'.retTy, ws) :: env) := by
   obtain ⟨cx, cs, bufs, scope, lits, X, hb, hsc, hB, hC, hN, hX, hG, hK, hS, hXL⟩ := hW
   have hb' := hb
-  simp only [body2, Bool.and_eq_true] at hb'
+  simp only [body3, Bool.and_eq_true] at hb'
   have hop : Scc.Lower.opLit p lits (.call g is a ts) = shapeOf d'.retTy := by
     simp only [Scc.Lower.opLit]; exact retShape_of_find hf
   have hK' := (countsB_let hK).2
   rw [hop] at hK'
   refine ⟨cx, _, _, x :: scope, (x, shapeOf d'.retTy) :: lits, fun z => z ≠ x ∧ X z, hb'.2,
     scope_cons hsc x _, hB.cons x _ _, hC.cons x _ _, hN.cons hr, fun z hz => mentions_let hb (hX z hz.2),
-    fun q hq => hG q ?_, hK', hS.cons hsl, hXL⟩
+    fun q hq => hG q ?_, hK', hS.cons hsl, hXL.anti fun _ h => h.2⟩
   rw [litWalk2, hop]; exact List.mem_cons_of_mem _ hq
+
+/-- **A W frame's tail call** (`body3`): of an ordinary block, a W block,
+at its result type, its parameter at its layout (`tailsOk3`'s checks, in
+`GoodQ`). -/
+theorem wN_tail {p : Prog} (hNF : NumF p) (hgood : GoodBlocks p) {mem : WeakMem.Memory} {R : Ty} {f : String}
+    {is : List String} {a : At} {ts : List Ty} {env : Env} (hW : WN p mem R (.tail f is a ts) env) {d : Decl}
+    (hf : p.find? (·.name == f) = some d) {t : Ty} {ws : List Word} (he : TermRun.evalAt env a = some (t, ws)) :
+    ts = [] ∧ d.retTy = R ∧ WN p mem d.retTy d.body [(d.arg, d.argTy, ws)] := by
+  obtain ⟨cx, cs, bufs, scope, lits, X, hb, hsc, hB, hC, hN, hX, hG, hK, hS, hXL⟩ := hW
+  simp only [body3, Bool.and_eq_true, List.isEmpty_iff] at hb
+  obtain ⟨⟨⟨htl, -⟩, rfl⟩, ha⟩ := hb
+  obtain ⟨hpl, hnX⟩ := hXL.2 f htl
+  obtain ⟨d', hf', hBW⟩ := hNF.plain hpl
+  rw [hf] at hf'; cases hf'
+  have hba : BindN t (litAt lits a) ws := hN.evalAt (inLits_of_atom1' hsc ha) (fun z _ => hnX z) he
+  obtain ⟨hc, hr⟩ := (hG (.tail f is a [], lits) (by simp [litWalk2])).2.2.2.2 f is a [] rfl
+  rw [argShape_of_find hf] at hc
+  rw [hf] at hr
+  simp only [Option.map_some, Option.some.injEq] at hr
+  exact ⟨rfl, hr, wN_entry hgood (find_name hf).1 hBW mem (hba.decl hc hBW.arg.1 hBW.arg.2) ((hS.evalAt he).of_erase hc)⟩
 
 /-! ### Returning into a suspended frame -/
 
@@ -1005,8 +1103,8 @@ theorem thN_pop {p : Prog} {mem : WeakMem.Memory} {R : Ty} {fr : Frame} {rest : 
 /-- **`main`'s first step from the start**: the split of its parameter
 binds the setup result (`x`) and the thread word (`y`, never mentioned, as
 the parameter itself: `mainArgOk`). -/
-theorem wN_main {p : Prog} (hacc : Accepted2 p = true)
-    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p) (mem : WeakMem.Memory)
+theorem wN_mainF {p : Prog} (hNF : NumF p)
+    (hgood : GoodBlocks p) (mem : WeakMem.Memory)
     {e : Expr} {env : Env} (hM : MainN p mem e env) {a : At} {x y : String} {e1 : Expr} (hE : e = .split a x y e1)
     {u w : Ty} {ws : List Word} {us : List Acc} (he : TermRun.evalAt env a = some (.prod u w, ws))
     (hu : accs u = some us) :
@@ -1020,15 +1118,15 @@ theorem wN_main {p : Prog} (hacc : Accepted2 p = true)
     · rename_i h; cases hs'; exact h
     · cases hs'
   have hm : mainArgOk d = true := by
-    have h := (accepted2_parts hacc).2.2.2.2
+    have h := hNF.setupArg
     simp only [Scc.Lower.setupArgOk2, hs, List.all_eq_true] at h
     simpa [hname] using h d hd
   have hBW : BlockW p d := by
-    rcases block_kind hacc hset hd with ⟨h | h, -⟩ | h
+    rcases hNF.kind _ hd with ⟨h | h, -⟩ | h
     · subst h; exact absurd hname (by decide)
     · subst h; exact absurd hname (by decide)
     · exact h
-  obtain ⟨cx, hb, hxl⟩ := hBW.body
+  obtain ⟨cx, hb, hxl, -, hmn⟩ := hBW.body
   unfold mainArgOk at hm
   split at hm
   · rename_i a' x' y' e' hbody
@@ -1047,7 +1145,7 @@ theorem wN_main {p : Prog} (hacc : Accepted2 p = true)
       have := accs_simple u hsim _ (compat_plLen u _ hbs.1)
       rw [hu] at this; rw [Option.some.inj this, hbs.2.2.1]
     rw [hn, List.take_left, List.drop_left]
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     have hl0 : litAt ((params2 d).map (·, shapeOf d.argTy)) (.var d.arg) =
         .node (shapeOf u) (shapeOf (.ptr .pub .void)) := by
       simp [hp2, litAt, harg, shapeOf]
@@ -1066,7 +1164,8 @@ theorem wN_main {p : Prog} (hacc : Accepted2 p = true)
       scope_cons (scope_cons (fun z hz => by simp [hp2] at hz; subst hz; simp [hp2]) x _) y _,
       ((sBufsA_nil _ _ _).cons x _ _).cons y _ _, ((SCs.nil _).cons x _ _).cons y _ _, ?_, ?_,
       fun q hq => hgood.1 d hd q (by rw [hbody, hwalk]; exact List.mem_cons_of_mem _ hq), countsB_split hl0 hK0,
-      ((envSl_entry hsa).cons hss).cons trivial, hxl⟩, hBW.ret⟩
+      ((envSl_entry hsa).cons hss).cons trivial,
+      ⟨hxl, fun g hg => by simp [hmn hname] at hg⟩⟩, hBW.ret⟩
     · intro z L hz hnX
       simp only [not_or] at hnX
       rw [lookup_cons_name, lookup_cons_name] at hz
@@ -1086,13 +1185,13 @@ theorem wN_main {p : Prog} (hacc : Accepted2 p = true)
 /-! ### A call -/
 
 /-- **`main`'s body starts with a split** (`mainArgOk`). -/
-theorem mainN_split {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} {e : Expr} {env : Env}
+theorem mainN_splitF {p : Prog} (hsa : Scc.Lower.setupArgOk2 p = true) {mem : WeakMem.Memory} {e : Expr} {env : Env}
     (hM : MainN p mem e env) :
     ∃ a x y e1, e = .split a x y e1 := by
   obtain ⟨s, d, wr, wm, hs, hf, rfl, -, -⟩ := hM
   obtain ⟨hd, hname⟩ := find_name hf
   have hm : mainArgOk d = true := by
-    have h := (accepted2_parts hacc).2.2.2.2
+    have h := hsa
     simp only [Scc.Lower.setupArgOk2, hs, List.all_eq_true] at h
     simpa [hname] using h d hd
   unfold mainArgOk at hm
@@ -1138,8 +1237,8 @@ theorem ldOK_ext {p : Prog} {mem : WeakMem.Memory}
 /-- **A call keeps the thread invariant**: a W frame enters a W block or the
 extern (suspending itself, the extern's loads reading its operand's buffer),
 the start enters `rodata`. -/
-theorem thN_call {p : Prog} (hacc : Accepted2 p = true)
-    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p) {g : G} (hp : g.p = p)
+theorem thN_callF {p : Prog} (hNF : NumF p)
+    (hgood : GoodBlocks p) {g : G} (hp : g.p = p)
     {mem : WeakMem.Memory} {th th' : TTh} (hT : ThN p mem th) {x f : String} {is : List String} {a : At}
     {ts : List Ty} {e : Expr} (hterm : th.term = .let_ x (.call f is a ts) e)
     (h : ((callFrame g th f ts x e).bind fun fr => enter g { th with stack := fr :: th.stack } f ts a) = some th') :
@@ -1153,7 +1252,7 @@ theorem thN_call {p : Prog} (hacc : Accepted2 p = true)
     rw [hterm] at hW
     have hts : ts = [] := by
       obtain ⟨cx, cs, bufs, scope, lits, X, hb, -⟩ := hW
-      simp only [body2, Bool.and_eq_true] at hb
+      simp only [body3, Bool.and_eq_true] at hb
       have := hb.1.1
       split at this <;> simp_all
     subst hts
@@ -1161,20 +1260,20 @@ theorem thN_call {p : Prog} (hacc : Accepted2 p = true)
     have hsus : StackN p mem d.retTy ({ x, body := e, env := th.env, σs := [], ty := d.retTy } :: th.stack) :=
       ⟨rfl, Or.inl ⟨R, ⟨rfl, hR, f, is, a, [], d, hf, rfl, hW⟩, hS⟩⟩
     refine ⟨hσ', d.retTy, ?_, by rw [hst']; exact hsus⟩
-    rcases block_kind hacc hset (find_name hf).1 with ⟨hd | hd, hP⟩ | hBW
+    rcases hNF.kind _ (find_name hf).1 with ⟨hd | hd, hP⟩ | hBW
     · -- the extern: its loads read its operand's buffer
       subst hd
       obtain ⟨hb, hsl⟩ := wN_call_arg hW hf retOK_ownSlice he
       refine Or.inr (Or.inl ⟨by rw [ht']; exact pureE_printExt, rfl, hP, ?_⟩)
       rw [ht', henv']
-      exact ldOK_ext (printL_of_ext hacc hset (find_name hf).1) hb hsl
+      exact ldOK_ext (hNF.printL (find_name hf).1) hb hsl
     · -- the loop: no `body2` call of it
       subst hd
       have hname : f = "printL" := (find_name hf).2.symm
       subst hname
       obtain ⟨cx, cs, bufs, scope, lits, X, hb, -, -, -, -, -, -, -, -, hxl⟩ := hW
-      simp [body2, Scc.Lower.callee2] at hb
-      exact absurd (by simpa using hxl hP) hb.1.1.1.2
+      simp [body3, Scc.Lower.callee2] at hb
+      exact absurd (by simpa using hxl.1 hP) hb.1.1.1.2
     · obtain ⟨hb, hsl⟩ := wN_call_arg hW hf hBW.arg he
       exact Or.inl ⟨by rw [ht', henv']; exact wN_entry hgood (find_name hf).1 hBW mem hb hsl, hBW.ret⟩
   · rw [hterm] at hE; simp [PureE, pureOp] at hE
@@ -1183,7 +1282,7 @@ theorem thN_call {p : Prog} (hacc : Accepted2 p = true)
       rw [hterm, setupTerm_eq] at hst
       simp only [Expr.let_.injEq, Op.call.injEq] at hst
       obtain ⟨rfl, ⟨rfl, rfl, rfl, rfl⟩, rfl⟩ := hst
-      obtain ⟨d0, hf0, harg, hret, hBW⟩ := rodata_find hacc hset hs
+      obtain ⟨d0, hf0, harg, hret, hBW⟩ := hNF.rodataW hs
       rw [hf] at hf0; cases hf0
       simp only [List.map_nil, List.reverse_nil, close_nil'] at henv' hσ' hst'
       simp only [TermRun.evalAt, hu, Option.some.injEq, Prod.mk.injEq] at he
@@ -1196,7 +1295,7 @@ theorem thN_call {p : Prog} (hacc : Accepted2 p = true)
     · rw [hterm, setupRest] at hst; simp at hst
     · rw [hterm] at hst; cases hst
     · rw [hterm] at hst; cases hst
-    · obtain ⟨_, _, _, _, hsp⟩ := mainN_split hacc hM
+    · obtain ⟨_, _, _, _, hsp⟩ := mainN_splitF hNF.setupArg hM
       rw [hterm] at hsp; cases hsp
 
 /-! ### A `let` but a call -/
@@ -1204,7 +1303,7 @@ theorem thN_call {p : Prog} (hacc : Accepted2 p = true)
 /-- **A `let` but a call keeps the thread invariant**: a W frame by
 `wN_let`, the extern's pure `let`s, the start's pair of `rodata`'s result
 with the thread word. -/
-theorem thN_let {p : Prog} (hacc : Accepted2 p = true) {g : G} (hp : g.p = p) {mem : WeakMem.Memory}
+theorem thN_letF {p : Prog} (hsa : Scc.Lower.setupArgOk2 p = true) {g : G} (hp : g.p = p) {mem : WeakMem.Memory}
     {pairs : List WeakMem.Ts} {th th' : TTh}
     (hT : ThN p mem th) {x : String} {op : Op} {e : Expr} (hterm : th.term = .let_ x op e)
     (hc : Robust.isCallOp op = false) {s' : St} {t : Ty} {ws : List Word}
@@ -1243,7 +1342,7 @@ theorem thN_let {p : Prog} (hacc : Accepted2 p = true) {g : G} (hp : g.p = p) {m
       · rw [he, lookupE_cons]; simp
     · rw [hterm] at hst; cases hst
     · rw [hterm] at hst; cases hst
-    · obtain ⟨_, _, _, _, hsp⟩ := mainN_split hacc hM
+    · obtain ⟨_, _, _, _, hsp⟩ := mainN_splitF hsa hM
       rw [hterm] at hsp; cases hsp
 
 /-! ### The other steps -/
@@ -1257,8 +1356,8 @@ theorem setupN_cases {p : Prog} {mem : WeakMem.Memory} {e : Expr} {env : Env} (h
   · exact Or.inr (Or.inr h)
 
 /-- **`let (x, y) = a`** keeps the thread invariant (as `tstep` splits). -/
-theorem thN_split {p : Prog} (hacc : Accepted2 p = true)
-    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p)
+theorem thN_splitF {p : Prog} (hNF : NumF p)
+    (hgood : GoodBlocks p)
     {mem : WeakMem.Memory} {th th' : TTh} (hT : ThN p mem th) {a : At} {x y : String} {e : Expr}
     (hterm : th.term = .split a x y e) {u w : Ty} {ws : List Word} {us : List Acc}
     (hev : TermRun.evalAt th.env a = some (.prod u w, ws)) (hu : accs u = some us) (ht : th'.term = e)
@@ -1272,11 +1371,11 @@ theorem thN_split {p : Prog} (hacc : Accepted2 p = true)
   · rw [hterm] at hE
     exact ⟨hσ.trans hσ0, R, Or.inr (Or.inl ⟨by rw [ht]; exact hE, hRu, hP, hL.step hTS⟩), by rw [hs]; exact hS⟩
   · rcases setupN_cases hSM with h | h | h <;> rw [hterm] at h <;> cases h
-  · obtain ⟨R', hW, hR'⟩ := wN_main hacc hset hgood mem hM hterm hev hu
+  · obtain ⟨R', hW, hR'⟩ := wN_mainF hNF hgood mem hM hterm hev hu
     exact ⟨hσ.trans hσ0, R', Or.inl ⟨by rw [ht, he]; exact hW, hR'⟩, by rw [hs, hnil]; trivial⟩
 
 /-- **An index unpack** keeps the thread invariant. -/
-theorem thN_unpack {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} {th th' : TTh}
+theorem thN_unpackF {p : Prog} (hsa : Scc.Lower.setupArgOk2 p = true) {mem : WeakMem.Memory} {th th' : TTh}
     (hT : ThN p mem th) {a : At} {i x : String} {e : Expr} (hterm : th.term = .unpack a i x e) {b : Ty}
     {ws : List Word} (hev : TermRun.evalAt th.env a = some (.iex b, ws)) (ht : th'.term = e)
     (he : th'.env = (x, b, ws) :: th.env) (hσ : th'.σs = th.σs) (hs : th'.stack = th.stack) : ThN p mem th' := by
@@ -1286,11 +1385,11 @@ theorem thN_unpack {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory}
     exact ⟨hσ.trans hσ0, R, Or.inl ⟨by rw [ht, he]; exact wN_unpack hW hev, hR⟩, by rw [hs]; exact hS⟩
   · rw [hterm] at hE; simp [PureE] at hE
   · rcases setupN_cases hSM with h | h | h <;> rw [hterm] at h <;> cases h
-  · obtain ⟨_, _, _, _, hsp⟩ := mainN_split hacc hM
+  · obtain ⟨_, _, _, _, hsp⟩ := mainN_splitF hsa hM
     rw [hterm] at hsp; cases hsp
 
 /-- **An `if`** keeps the thread invariant, either branch. -/
-theorem thN_ifeq {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} {th th' : TTh}
+theorem thN_ifeqF {p : Prog} (hsa : Scc.Lower.setupArgOk2 p = true) {mem : WeakMem.Memory} {th th' : TTh}
     (hT : ThN p mem th) {a b : At} {yes no : Expr} (hterm : th.term = .ifeq a b yes no)
     (ht : th'.term = yes ∨ th'.term = no) (he : th'.env = th.env) (hσ : th'.σs = th.σs)
     (hs : th'.stack = th.stack) (hTS : TStepE p (th.term, th.env) (th'.term, th'.env)) : ThN p mem th' := by
@@ -1308,7 +1407,7 @@ theorem thN_ifeq {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} {
     · exact Or.inr (Or.inl ⟨by rw [ht]; exact hE.1, hRu, hP, hL.step hTS⟩)
     · exact Or.inr (Or.inl ⟨by rw [ht]; exact hE.2, hRu, hP, hL.step hTS⟩)
   · rcases setupN_cases hSM with h | h | h <;> rw [hterm] at h <;> cases h
-  · obtain ⟨_, _, _, _, hsp⟩ := mainN_split hacc hM
+  · obtain ⟨_, _, _, _, hsp⟩ := mainN_splitF hsa hM
     rw [hterm] at hsp; cases hsp
 
 /-- **A return into a suspended frame** keeps the thread invariant. -/
@@ -1343,8 +1442,8 @@ theorem enter_step_inv {g : G} {th th' : TTh} {f : String} {ts : List Ty} {a : A
 /-- **A tail call** keeps the thread invariant: the extern's loop, or the
 start's call of `main` (on the pair, or a W block on `()` without a setup
 block). -/
-theorem thN_tail {p : Prog} (hacc : Accepted2 p = true)
-    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p) {g : G} (hp : g.p = p)
+theorem thN_tailF {p : Prog} (hNF : NumF p)
+    (hgood : GoodBlocks p) {g : G} (hp : g.p = p)
     {mem : WeakMem.Memory} {th th' : TTh} (hT : ThN p mem th) {f : String} {is : List String} {a : At}
     {ts : List Ty} (hterm : th.term = .tail f is a ts) (h : enter g th f ts a = some th')
     (hTS : TStepE p (th.term, th.env) (th'.term, th'.env)) : ThN p mem th' := by
@@ -1352,13 +1451,16 @@ theorem thN_tail {p : Prog} (hacc : Accepted2 p = true)
   rw [hp] at hf
   obtain ⟨hσ0, R, hF, hS⟩ := hT
   rw [hσ0] at he hσ'
-  rcases hF with ⟨hW, -⟩ | ⟨hE, hRu, hP, hL⟩ | ⟨hSM | hM, hnil⟩
-  · obtain ⟨cx, cs, bufs, scope, lits, X, hb, -⟩ := hW
-    rw [hterm] at hb; simp [body2] at hb
+  rcases hF with ⟨hW, hR⟩ | ⟨hE, hRu, hP, hL⟩ | ⟨hSM | hM, hnil⟩
+  · rw [hterm] at hW
+    obtain ⟨rfl, hR', hWN⟩ := wN_tail hNF hgood hW hf hev
+    subst hR'
+    simp only [List.map_nil, List.reverse_nil, close_nil'] at he hσ'
+    exact ⟨hσ', d.retTy, Or.inl ⟨by rw [ht, he]; exact hWN, hR⟩, by rw [hs]; exact hS⟩
   · rw [hterm] at hE
     simp only [PureE, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hE
     obtain ⟨rfl, rfl⟩ := hE
-    have hd := printL_find hacc hset hP hf
+    have hd := hNF.printL_find hP hf
     subst hd
     simp only [List.map_nil, List.reverse_nil] at hσ'
     exact ⟨hσ', R, Or.inr (Or.inl ⟨by rw [ht]; exact pureE_printLoop, hRu, hP, hL.step hTS⟩), by rw [hs]; exact hS⟩
@@ -1381,23 +1483,23 @@ theorem thN_tail {p : Prog} (hacc : Accepted2 p = true)
       obtain ⟨-, rfl⟩ := hev
       simp only [List.map_nil, List.reverse_nil, close_nil'] at he hσ'
       obtain ⟨hd, hname⟩ := find_name hf
-      have harg := main_argTy_none hacc hs0 hf
+      have harg := hNF.mainArg hs0 _ hf
       have hBW : BlockW p d := by
-        rcases block_kind hacc hset hd with ⟨h | h, -⟩ | h
+        rcases hNF.kind _ hd with ⟨h | h, -⟩ | h
         · subst h; exact absurd hname (by decide)
         · subst h; exact absurd hname (by decide)
         · exact h
       have hWN := wN_entry hgood hd hBW mem (ws := []) (by rw [harg]; exact bindN_unit) (by rw [harg]; trivial)
       exact ⟨hσ', d.retTy, Or.inl ⟨by rw [ht, he]; exact hWN, hBW.ret⟩, by rw [hs, hnil]; trivial⟩
-  · obtain ⟨_, _, _, _, hsp⟩ := mainN_split hacc hM
+  · obtain ⟨_, _, _, _, hsp⟩ := mainN_splitF hNF.setupArg hM
     rw [hterm] at hsp; cases hsp
 
 /-! ### One step of the thread -/
 
 /-- **The terms the invariant allows**: a `body2` body, the extern's, the
 start's three, or `main`'s split. -/
-theorem thN_shape {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} {th : TTh} (hT : ThN p mem th) :
-    (∃ cx cs bufs scope, body2 cx cs bufs scope th.term = true) ∨ PureE th.term = true ∨
+theorem thN_shapeF {p : Prog} (hsa : Scc.Lower.setupArgOk2 p = true) {mem : WeakMem.Memory} {th : TTh} (hT : ThN p mem th) :
+    (∃ cx cs bufs scope, body3 cx cs bufs scope th.term = true) ∨ PureE th.term = true ∨
       th.term = setupTerm ∨ th.term = setupRest ∨ th.term = .tail "main" [] (.var "a") ∨
       ∃ a x y e, th.term = .split a x y e := by
   obtain ⟨-, R, hF, -⟩ := hT
@@ -1408,23 +1510,23 @@ theorem thN_shape {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} 
     · exact Or.inr (Or.inr (Or.inl h))
     · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
     · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (mainN_split hacc hM)))))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (mainN_splitF hsa hM)))))
 
 /-- **One thread step keeps the thread invariant** (`tstep`), given that the
 memory grows and that a one-word exchange reads a number. -/
-theorem tstep_thN {p : Prog} (hacc : Accepted2 p = true)
-    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p) {g : G} (hp : g.p = p)
+theorem tstep_thNF {p : Prog} (hNF : NumF p)
+    (hgood : GoodBlocks p) {g : G} (hp : g.p = p)
     {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh} (hT : ThN p mem th)
     {r : WeakMem.Memory × List WeakMem.Ts × TTh} (hr : r ∈ tstep g mem pairs th) (hm : MemExt mem r.1)
     (hrd : ∀ x b i v e s' t ws, th.term = .let_ x (.xchgAt b i v) e →
       (s', t, ws) ∈ evalOp g th.env th.σs (stOf mem pairs th) (.xchgAt b i v) → s'.mem = r.1 →
       s'.vs = r.2.2.vs → s'.promises = r.2.2.promises → accs t = some [.one] → ∃ w, ws = [w] ∧ NumW w) :
     ThN p r.1 r.2.2 := by
-  have bad : ∀ (hb : ∀ cx cs bufs scope, body2 cx cs bufs scope th.term = false) (hE : PureE th.term = false)
+  have bad : ∀ (hb : ∀ cx cs bufs scope, body3 cx cs bufs scope th.term = false) (hE : PureE th.term = false)
       (h1 : th.term ≠ setupTerm) (h2 : th.term ≠ setupRest) (h3 : th.term ≠ .tail "main" [] (.var "a"))
       (h4 : ∀ a x y e, th.term ≠ .split a x y e), False := by
     intro hb hE h1 h2 h3 h4
-    rcases thN_shape hacc hT with ⟨cx, cs, bufs, scope, h⟩ | h | h | h | h | ⟨a, x, y, e, h⟩
+    rcases thN_shapeF hNF.setupArg hT with ⟨cx, cs, bufs, scope, h⟩ | h | h | h | h | ⟨a, x, y, e, h⟩
     · rw [hb] at h; cases h
     · rw [hE] at h; cases h
     · exact h1 h
@@ -1441,7 +1543,7 @@ theorem tstep_thN {p : Prog} (hacc : Accepted2 p = true)
     case call f is a ts =>
       simp only [tstep, hterm, ol, Option.mem_toList, Option.map_eq_some_iff, Prod.mk.injEq] at hr
       obtain ⟨th1, h1, rfl, rfl, rfl⟩ := hr
-      exact thN_call hacc hset hgood hp hT hterm h1
+      exact thN_callF hNF hgood hp hT hterm h1
     case callc f a =>
       exact (bad (fun _ _ _ _ => by rw [hterm]; rfl) (by rw [hterm]; rfl) (by rw [hterm, setupTerm_eq]; simp)
         (by rw [hterm, setupRest]; simp) (by rw [hterm]; simp) (fun _ _ _ _ => by rw [hterm]; simp)).elim
@@ -1449,12 +1551,12 @@ theorem tstep_thN {p : Prog} (hacc : Accepted2 p = true)
       obtain ⟨s', t, ws, hev, tys, hr'⟩ := TermRun.tstep_new_mem hterm hr
       simp only [Prod.mk.injEq] at hr'
       obtain ⟨rfl, rfl, rfl⟩ := hr'
-      exact thN_let hacc hp hT hterm rfl hev hm (fun b' i' v' hop _ => by cases hop) rfl rfl rfl rfl
+      exact thN_letF hNF.setupArg hp hT hterm rfl hev hm (fun b' i' v' hop _ => by cases hop) rfl rfl rfl rfl
         (hTS (by rw [hterm]; exact ⟨fun _ h => (by cases h), fun _ _ _ _ _ _ h => (by cases h)⟩))
     all_goals
       simp only [tstep, hterm, List.mem_map, Prod.mk.injEq] at hr
       obtain ⟨⟨s', t, ws⟩, hev, rfl, rfl, rfl⟩ := hr
-      exact thN_let hacc hp hT hterm rfl hev hm
+      exact thN_letF hNF.setupArg hp hT hterm rfl hev hm
         (fun b' i' v' hop hu => by cases hop <;> exact hrd _ _ _ _ _ _ _ _ hterm hev rfl rfl rfl hu) rfl rfl rfl rfl
         (hTS (by rw [hterm]; exact ⟨fun _ h => (by cases h), fun _ _ _ _ _ _ h => (by cases h)⟩))
   | split a x y e =>
@@ -1463,14 +1565,14 @@ theorem tstep_thN {p : Prog} (hacc : Accepted2 p = true)
     split at hr <;> try (simp at hr; done)
     simp only [List.mem_singleton, Prod.mk.injEq] at hr
     obtain ⟨rfl, rfl, rfl⟩ := hr
-    exact thN_split hacc hset hgood hT hterm (by assumption) (by assumption) rfl rfl rfl rfl
+    exact thN_splitF hNF hgood hT hterm (by assumption) (by assumption) rfl rfl rfl rfl
       (hTS (by rw [hterm]; exact ⟨fun _ h => (by cases h), fun _ _ _ _ _ _ h => (by cases h)⟩))
   | unpack a i x e =>
     simp only [tstep, hterm] at hr
     split at hr <;> try (simp at hr; done)
     simp only [List.mem_singleton, Prod.mk.injEq] at hr
     obtain ⟨rfl, rfl, rfl⟩ := hr
-    exact thN_unpack hacc hT hterm (by assumption) rfl rfl rfl rfl
+    exact thN_unpackF hNF.setupArg hT hterm (by assumption) rfl rfl rfl rfl
   | ifeq a b yes no =>
     simp only [tstep, hterm] at hr
     split at hr <;> try (simp at hr; done)
@@ -1478,7 +1580,7 @@ theorem tstep_thN {p : Prog} (hacc : Accepted2 p = true)
     all_goals
       simp only [List.mem_singleton, Prod.mk.injEq] at hr
       obtain ⟨rfl, rfl, rfl⟩ := hr
-      exact thN_ifeq hacc hT hterm (by dsimp only; split <;> simp) rfl rfl rfl
+      exact thN_ifeqF hNF.setupArg hT hterm (by dsimp only; split <;> simp) rfl rfl rfl
         (hTS (by rw [hterm]; exact ⟨fun _ h => (by cases h), fun _ _ _ _ _ _ h => (by cases h)⟩))
   | ret a =>
     simp only [tstep, hterm] at hr
@@ -1489,11 +1591,100 @@ theorem tstep_thN {p : Prog} (hacc : Accepted2 p = true)
   | tail f is a ts =>
     simp only [tstep, hterm, ol, Option.mem_toList, Option.map_eq_some_iff, Prod.mk.injEq] at hr
     obtain ⟨th1, h1, rfl, rfl, rfl⟩ := hr
-    exact thN_tail hacc hset hgood hp hT hterm h1
+    exact thN_tailF hNF hgood hp hT hterm h1
       (hTS (by rw [hterm]; exact ⟨fun _ h => (by cases h), fun _ _ _ _ _ _ h => (by cases h)⟩))
   | _ =>
     exact (bad (fun _ _ _ _ => by rw [hterm]; rfl) (by rw [hterm]; rfl) (by rw [hterm, setupTerm_eq]; simp)
       (by rw [hterm, setupRest]; simp) (by rw [hterm]; simp) (fun _ _ _ _ => by rw [hterm]; simp)).elim
+
+/-! ### At an `Accepted2` program -/
+
+/-- `wN_mainF` at an `Accepted2` program. -/
+theorem wN_main {p : Prog} (hacc : Accepted2 p = true)
+    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p) (mem : WeakMem.Memory)
+    {e : Expr} {env : Env} (hM : MainN p mem e env) {a : At} {x y : String} {e1 : Expr} (hE : e = .split a x y e1)
+    {u w : Ty} {ws : List Word} {us : List Acc} (he : TermRun.evalAt env a = some (.prod u w, ws))
+    (hu : accs u = some us) :
+    ∃ R, WN p mem R e1 ((y, w, ws.drop (nWords us)) :: (x, u, ws.take (nWords us)) :: env) ∧ RetOK R :=
+  wN_mainF (NumF.ofAcc2 hacc hset) hgood mem hM hE he hu
+
+/-- `thN_callF` at an `Accepted2` program. -/
+theorem thN_call {p : Prog} (hacc : Accepted2 p = true)
+    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p) {g : G} (hp : g.p = p)
+    {mem : WeakMem.Memory} {th th' : TTh} (hT : ThN p mem th) {x f : String} {is : List String} {a : At}
+    {ts : List Ty} {e : Expr} (hterm : th.term = .let_ x (.call f is a ts) e)
+    (h : ((callFrame g th f ts x e).bind fun fr => enter g { th with stack := fr :: th.stack } f ts a) = some th') :
+    ThN p mem th' :=
+  thN_callF (NumF.ofAcc2 hacc hset) hgood hp hT hterm h
+
+/-- `thN_splitF` at an `Accepted2` program. -/
+theorem thN_split {p : Prog} (hacc : Accepted2 p = true)
+    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p)
+    {mem : WeakMem.Memory} {th th' : TTh} (hT : ThN p mem th) {a : At} {x y : String} {e : Expr}
+    (hterm : th.term = .split a x y e) {u w : Ty} {ws : List Word} {us : List Acc}
+    (hev : TermRun.evalAt th.env a = some (.prod u w, ws)) (hu : accs u = some us) (ht : th'.term = e)
+    (he : th'.env = (y, w, ws.drop (nWords us)) :: (x, u, ws.take (nWords us)) :: th.env)
+    (hσ : th'.σs = th.σs) (hs : th'.stack = th.stack) (hTS : TStepE p (th.term, th.env) (th'.term, th'.env)) :
+    ThN p mem th' :=
+  thN_splitF (NumF.ofAcc2 hacc hset) hgood hT hterm hev hu ht he hσ hs hTS
+
+/-- `thN_tailF` at an `Accepted2` program. -/
+theorem thN_tail {p : Prog} (hacc : Accepted2 p = true)
+    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p) {g : G} (hp : g.p = p)
+    {mem : WeakMem.Memory} {th th' : TTh} (hT : ThN p mem th) {f : String} {is : List String} {a : At}
+    {ts : List Ty} (hterm : th.term = .tail f is a ts) (h : enter g th f ts a = some th')
+    (hTS : TStepE p (th.term, th.env) (th'.term, th'.env)) : ThN p mem th' :=
+  thN_tailF (NumF.ofAcc2 hacc hset) hgood hp hT hterm h hTS
+
+/-- `tstep_thNF` at an `Accepted2` program. -/
+theorem tstep_thN {p : Prog} (hacc : Accepted2 p = true)
+    (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p) {g : G} (hp : g.p = p)
+    {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh} (hT : ThN p mem th)
+    {r : WeakMem.Memory × List WeakMem.Ts × TTh} (hr : r ∈ tstep g mem pairs th) (hm : MemExt mem r.1)
+    (hrd : ∀ x b i v e s' t ws, th.term = .let_ x (.xchgAt b i v) e →
+      (s', t, ws) ∈ evalOp g th.env th.σs (stOf mem pairs th) (.xchgAt b i v) → s'.mem = r.1 →
+      s'.vs = r.2.2.vs → s'.promises = r.2.2.promises → accs t = some [.one] → ∃ w, ws = [w] ∧ NumW w) :
+    ThN p r.1 r.2.2 :=
+  tstep_thNF (NumF.ofAcc2 hacc hset) hgood hp hT hr hm hrd
+
+/-- `mainN_splitF` at an `Accepted2` program. -/
+theorem mainN_split {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} {e : Expr} {env : Env}
+    (hM : MainN p mem e env) :
+    ∃ a x y e1, e = .split a x y e1 :=
+  mainN_splitF (accepted2_parts hacc).2.2.2.2 hM
+
+/-- `thN_letF` at an `Accepted2` program. -/
+theorem thN_let {p : Prog} (hacc : Accepted2 p = true) {g : G} (hp : g.p = p) {mem : WeakMem.Memory}
+    {pairs : List WeakMem.Ts} {th th' : TTh}
+    (hT : ThN p mem th) {x : String} {op : Op} {e : Expr} (hterm : th.term = .let_ x op e)
+    (hc : Robust.isCallOp op = false) {s' : St} {t : Ty} {ws : List Word}
+    (hev : (s', t, ws) ∈ evalOp g th.env th.σs (stOf mem pairs th) op) (hm : MemExt mem s'.mem)
+    (hrd : ∀ b i v, op = .xchgAt b i v → accs t = some [.one] → ∃ w, ws = [w] ∧ NumW w)
+    (ht : th'.term = e) (he : th'.env = (x, t, ws) :: th.env) (hσ : th'.σs = th.σs) (hs : th'.stack = th.stack)
+    (hTS : TStepE p (th.term, th.env) (th'.term, th'.env)) :
+    ThN p s'.mem th' :=
+  thN_letF (accepted2_parts hacc).2.2.2.2 hp hT hterm hc hev hm hrd ht he hσ hs hTS
+
+/-- `thN_unpackF` at an `Accepted2` program. -/
+theorem thN_unpack {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} {th th' : TTh}
+    (hT : ThN p mem th) {a : At} {i x : String} {e : Expr} (hterm : th.term = .unpack a i x e) {b : Ty}
+    {ws : List Word} (hev : TermRun.evalAt th.env a = some (.iex b, ws)) (ht : th'.term = e)
+    (he : th'.env = (x, b, ws) :: th.env) (hσ : th'.σs = th.σs) (hs : th'.stack = th.stack) : ThN p mem th' :=
+  thN_unpackF (accepted2_parts hacc).2.2.2.2 hT hterm hev ht he hσ hs
+
+/-- `thN_ifeqF` at an `Accepted2` program. -/
+theorem thN_ifeq {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} {th th' : TTh}
+    (hT : ThN p mem th) {a b : At} {yes no : Expr} (hterm : th.term = .ifeq a b yes no)
+    (ht : th'.term = yes ∨ th'.term = no) (he : th'.env = th.env) (hσ : th'.σs = th.σs)
+    (hs : th'.stack = th.stack) (hTS : TStepE p (th.term, th.env) (th'.term, th'.env)) : ThN p mem th' :=
+  thN_ifeqF (accepted2_parts hacc).2.2.2.2 hT hterm ht he hσ hs hTS
+
+/-- `thN_shapeF` at an `Accepted2` program. -/
+theorem thN_shape {p : Prog} (hacc : Accepted2 p = true) {mem : WeakMem.Memory} {th : TTh} (hT : ThN p mem th) :
+    (∃ cx cs bufs scope, body3 cx cs bufs scope th.term = true) ∨ PureE th.term = true ∨
+      th.term = setupTerm ∨ th.term = setupRest ∨ th.term = .tail "main" [] (.var "a") ∨
+      ∃ a x y e, th.term = .split a x y e :=
+  thN_shapeF (accepted2_parts hacc).2.2.2.2 hT
 
 end thread
 

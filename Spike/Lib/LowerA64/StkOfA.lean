@@ -14,6 +14,7 @@ function off the write abort's labels its `PosOff`.
 -/
 import Spike.Lib.LowerA64.SetupSwA12A
 import Spike.Lib.LowerA64.UserAb
+import Spike.Lib.LowerA64.LowerProgC2A
 
 namespace Spike.Lib.LowerA64
 
@@ -55,10 +56,10 @@ theorem hstkA_of_placeOKAt {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {
       ".L1_scc_rt_main.stack_grow" 0 := by
   obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
   obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted2_a64 cfg hp hem
-  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
   rw [he] at hrt
   generalize hir' : (Scc.Lower.A64.lowerAll cfg p).low.ir = ir at hir
-  generalize hf0 : Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p) = f0
+  generalize hf0 : Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p) = f0
   have hf : (f0, 1) ∈ ir.funcs.zipIdx := by
     rw [List.mem_zipIdx_iff_getElem?, hir, ← hf0]
     simp only [Scc.Lower.Inv.progOf]
@@ -69,7 +70,39 @@ theorem hstkA_of_placeOKAt {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {
     ((Scc.Cert.PlaceOK.A64.place_ir_ofEmitted _).trans (congrArg some hir'))
   have hok := Scc.Cert.Code1A64.fnOk1_of_fnCode1Ok h12 hf (by rw [← hf0]; rfl)
   subst hf0
-  have hm : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).maps =
+  have hm : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).maps =
+      true := by
+    show ir.growth.isSome = true
+    rw [hir]; rfl
+  have hL := inRun_proL_of_fnOk1 hok
+  simp only [proL, hm, ↓reduceIte, mainLocal] at hL
+  exact hL
+
+/-- **`hstkA_of_placeOKAt` at the program facts `SFacts`** (any program with them). -/
+theorem hstkA_of_placeOKAtF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {Λ : Scc.Sem.Layout}
+    (h : Scc.Cert.PlaceOK.A64.placeOKAt pcfg Λ (Scc.Cert.PlaceOK.A64.Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p))
+      = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true) :
+    Scc.Cert.Rt.A64.InRun (Scc.Cert.PlaceOK.A64.Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog
+      ".L1_scc_rt_main.stack_grow" 0 := by
+  obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
+  obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_a64F cfg H hem
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  rw [he] at hrt
+  generalize hir' : (Scc.Lower.A64.lowerAll cfg p).low.ir = ir at hir
+  generalize hf0 : Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p) = f0
+  have hf : (f0, 1) ∈ ir.funcs.zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?, hir, ← hf0]
+    simp only [Scc.Lower.Inv.progOf]
+    have h1 := mainThread0_idx hrt
+    have hlt : 1 < rt.length := (List.getElem?_eq_some_iff.mp h1).1
+    rw [List.getElem?_append_left hlt, h1]
+  have h12 := Scc.Cert.PlaceOK.A64.fnCode1_of_placeOKAt h
+    ((Scc.Cert.PlaceOK.A64.place_ir_ofEmitted _).trans (congrArg some hir'))
+  have hok := Scc.Cert.Code1A64.fnOk1_of_fnCode1Ok h12 hf (by rw [← hf0]; rfl)
+  subst hf0
+  have hm : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).maps =
       true := by
     show ir.growth.isSome = true
     rw [hir]; rfl
@@ -89,3 +122,6 @@ end Spike.Lib.LowerA64
 
 /-- info: 'Spike.Lib.LowerA64.hstkA_of_placeOKAt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.hstkA_of_placeOKAt
+
+/-- info: 'Spike.Lib.LowerA64.hstkA_of_placeOKAtF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.hstkA_of_placeOKAtF

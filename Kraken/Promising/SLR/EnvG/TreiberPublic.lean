@@ -78,10 +78,6 @@ noncomputable def pushRule (P : Params) (hL : TLocs P) (n : BitVec 64) : ThreadR
   ThreadRuleRXF.ofSafelyEnvGFC (post := postPush P) (pushPlan_valid hL) treiberPusher_rmwLive treiberPusher_phase1F
     postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_push P n)
 
-/-- **The pusher's rule excludes faults** (unconditional in promises). -/
-theorem pushRule_noFault (P : Params) (hL : TLocs P) (n : BitVec 64) : NoFaultRuleF (pushRule P hL n) :=
-  noFaultRuleF_ofSafelyEnvGFC_struct _ _ _ _ _ _ treiberPusher_noFault
-
 end Pusher
 
 section Popper
@@ -106,10 +102,6 @@ theorem hB_pop (P : Params) (n : BitVec 64) : ∀ (c : Config isa) (t : Thread i
 noncomputable def popRule (P : Params) (hL : TLocs P) (n : BitVec 64) : ThreadRuleRXF (I := isa) Arch.armv8 (TB P n) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFC (post := postPop n) (popPlan_valid hL) treiberPopper_rmwLive treiberPopper_phase1F
     postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_pop P n)
-
-/-- **The popper's rule excludes faults** (unconditional in promises). -/
-theorem popRule_noFault (P : Params) (hL : TLocs P) (n : BitVec 64) : NoFaultRuleF (popRule P hL n) :=
-  noFaultRuleF_ofSafelyEnvGFC_struct _ _ _ _ _ _ treiberPopper_noFault
 
 end Popper
 

@@ -120,7 +120,9 @@ theorem hS_I (g : Gh) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memo
   have hfree := WakeHS.permit_free hp i hm
   have ha := pinned_j hp i (j := 3) (by decide) (by decide)
   rw [← WakeHS.permit_eq] at ha
-  refine ⟨hfree, ⟨WakeChildSt.stOk_pinned.mapped_K0_pinned hp i ha, fun _ => ⟨fun k hk => ?_, ?_⟩⟩, .inr ?_, hu⟩
+  refine ⟨hfree, ⟨WakeChildSt.stOk_pinned.mapped_K0_pinned hp i ha, fun _ => ⟨fun k hk => ?_, ?_⟩⟩, .inr ?_, hu,
+    (RuntimeLayout.ofPlaceW hp i).words_al _
+      (by rw [WakeHS.permit_eq]; exact (RuntimeLayout.ofPlaceW hp i).fld_mem (by decide))⟩
   · exact .inr (.inr (ha k (by simpa [Scc.Sem.Kernel.locBytes] using hk)))
   · rintro ⟨l, b, hl, hx⟩
     exact hfree ⟨l, b, hl, by simpa using hx⟩
@@ -169,7 +171,8 @@ theorem limOk_I {g : Gh} (hg : GhOK (RuntimeLayout.ofPlaceW hp i).Λ g)
   have ha := pinned_j hp i (j := 2) (by decide) (by decide)
   rw [← WakeHS.lim_eq] at ha
   refine ⟨WakeHS.lim_free hp i hm, ⟨Spike.Lib.A64Consumer.mapped_K0_of_mem fun k hk => .inr (ha k hk), nofun⟩,
-    hu, fun v hv => ?_⟩
+    hu, fun v hv => ?_, (RuntimeLayout.ofPlaceW hp i).words_al _
+      (by rw [WakeHS.lim_eq]; exact (RuntimeLayout.ofPlaceW hp i).fld_mem (by decide))⟩
   have hg' := Spike.Lib.WakeG.wakeG_off hv (cT_ne_I hp i hg hm)
   rw [WakeHS.lim_eq, ← Spike.Lib.A64.Rt.limA_tcb0] at hg'
   exact PlaceW.room_of_le hp i hZ v (WakeGOf2.gOf_of_gOf2 hg')
@@ -230,7 +233,7 @@ theorem htls_I (hprog : o.prog = wakeProg) (hw : Scc.Cert.WideA64.ExeWide (Runti
   intro m σ c hA hD hJ
   have ha : rAddr σ.regs .X10 8 = tp + 8#64 := Ret0.rAddr_x10 hJ.2 8
   rw [ha]
-  refine ⟨hL.rt, hL.mp, hL.unmapped m hD, c, .refl c, fun v hv => ⟨rfl, ?_, ?_⟩⟩
+  refine ⟨hL.al, hL.rt, hL.mp, hL.unmapped m hD, c, .refl c, fun v hv => ⟨rfl, ?_, ?_⟩⟩
   · show SO.le Spike.Lib.A64.WaitLoop.oX (Spike.Lib.A64.WaitLoop.oX.kill .X10) = true; decide
   · have hroom := hL.room v hv
     obtain ⟨⟨h1, h2, h3, h4, h5⟩, -⟩ := hJ

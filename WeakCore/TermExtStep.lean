@@ -137,7 +137,7 @@ theorem emitNoProm_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cf
   | havoc i _ hh hcert =>
       by_cases hj : j = i
       · subst hj; exact cert_emit hth hs hcert
-      · obtain ⟨-, -, -, -, -, -, hne, -⟩ := hh.st
+      · obtain ⟨-, -, -, -, -, -, hne, -⟩ := hh.stF
         rw [hne j hj] at hth; exact h0 j th hth hs
 
 theorem emitNoProm_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}

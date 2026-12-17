@@ -68,7 +68,7 @@ theorem swp_live_sem_runner_gen (hC : SwpCode P) (hnp : Kraken.Executable.noPair
     {fuel : Nat} (h : SwpLiveSemUnderG P Start fuel) (ds : Decls) : SwpLiveSemUnderGD P Start ds fuel := by
   intro l c states initMem hs
   refine progressFromSem_transfer (execSimA hnp (stepOK_swp hC hs.agL hs.agC))
-    (goodS_init initMem fun s h' => ⟨(hs.hst s h').1, sSwp_of_start hC (hStart _ _ _ (hs.hst s h').2)⟩)
+    (goodS_init initMem fun s h' => ⟨(hs.hst s h').1, sSwp_of_start hC hs.hal (hStart _ _ _ (hs.hst s h').2)⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact h l c _ initMem (swpStart_noDecls hs)
@@ -79,7 +79,7 @@ theorem swp_live_oneShot_sem_runner_gen (hC : SwpCode P) (hnp : Kraken.Executabl
     {fuel : Nat} (h : SwpOneShotSemUnderG P Start fuel) (ds : Decls) : SwpOneShotSemUnderGD P Start ds fuel := by
   intro l c states initMem hs
   refine liveFromSem_transfer (execSimA hnp (stepOK_swp hC hs.agL hs.agC))
-    (goodS_init initMem fun s h' => ⟨(hs.hst s h').1, sSwp_of_start hC (hStart _ _ _ (hs.hst s h').2)⟩)
+    (goodS_init initMem fun s h' => ⟨(hs.hst s h').1, sSwp_of_start hC hs.hal (hStart _ _ _ (hs.hst s h').2)⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact h l c _ initMem (swpStart_noDecls hs)

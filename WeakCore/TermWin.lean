@@ -33,7 +33,7 @@ theorem winM_of (hrun : TermCohLe.CertRunC p k arch Sp Init MintOK c0) :
   rw [hCE]
   have hc : Certified p k arch c i := by
     obtain ⟨c'', hs, hn⟩ := X.cert
-    exact ⟨c'', .thread X.hc' hs, hn⟩
+    exact ⟨c'', TermMain.stepA_solo X.hc' hs, hn⟩
   have hw := (hrun X S hS c (.refl _) hc).2 th X.hth
   rw [← hCE1] at hw
   have hTy : TyOKE (gOf p k arch c i) (CE η1) := by rw [hCE1]; exact (X.inv.tyRec X.hth S).1

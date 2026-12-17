@@ -114,7 +114,7 @@ example {top : BitVec 64} (h8 : top.toNat % 8 = 0) (hok : (swR top (-120) 0).OK)
     rw [Spike.Lib.X64.Flow.Ret0.Inst.ret0_labT]; exact ret0_bodyPh
   have hex : (labT Abort.overflow.exit).toBitVec.toNat = 4198593 := by
     rw [labT_labR]; exact Spike.Lib.X64.StubW.Test.ret0_exit
-  exact userCallW_main main0_accepted mainFr_ok mainFr_small ret0_proInC ret0_lower0 ret0_bodyIn ret0_instOk
+  exact userCallW_main (hL8 := by rw [Spike.Lib.X64.Flow.Ret0.Inst.limA_tcb0]; decide) main0_accepted mainFr_ok mainFr_small ret0_proInC ret0_lower0 ret0_bodyIn ret0_instOk
     hb8 (by decide) (by rw [mainFr_size]; decide) (by decide) hph ret0_proPhFr cfacts_c0 ret0_limMapped
     (fun _ h => (hF' _ h).1.1.2) hsub hfit
     (fun _ h hc => stackOff_callee hR hb8 (by show (8 - 120 : Int) % 8 = 0; decide)

@@ -31,7 +31,7 @@ theorem Frame.goto {P : Params} {st : State} (h : Frame P st) {m : MachineData} 
       first | assumption | (simp only [Reg64s.setXReg]; assumption)) :
     Frame P (goto st m pc) :=
   ⟨h.exe, h.decls, h.endPc, by simp [h0, h.x0], by simp [h1, h.x1], by simp [hd, h.dl],
-    by simp [hd, h.dc], .inr h3⟩
+    by simp [hd, h.dc], .inr h3, h.al⟩
 
 /-- The step context of a cell: `At` from `Frame` and the position (positions
 below `15` are not the end: position `15` is the label `done`, at the end
@@ -286,7 +286,7 @@ theorem wp_ldr_spin (hW : World P g) (ht : c.threads[tid]? = some t) (hF : Frame
     (hex : isa.exec t.st = some tree) :
     tree.EraseWPR A tid iv rF (fun _ => True) c t (WpPostR (Inv P tid) cl' c tid r g t) r g (ctx₀ t tid c.mem) := by
   have hx3 := hF.x3_at hp (by decide)
-  rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+  rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   refine EvTree.eraseWPR_load fun x hx => ?_
   obtain ⟨hm, hpr⟩ := readSuccs_memProm A iv hx

@@ -172,7 +172,7 @@ theorem mainCallWSF_ofMainSeg2F {Dt : State → Prop} (hp : Scc.Lower.Accepted2 
   obtain ⟨w, hLw, hna, hmem, hfr⟩ := fnCode2OfPMe_spec2 hp h Λ j d hd
   have hframe : (FC).fr.size = fM := by
     rw [hfr]; exact hrowM _ hmem rfl (by show Scc.Lower.Names.user d.name = _; rw [hdn])
-  refine mainCallWSF_ofPlaceOKHMVCR (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
+  refine mainCallWSF_ofPlaceOKHMVCR (hL8 := by rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
     (fnCode2OfPMe_spec hp h Λ j d hd).2.2 (fnCode2OfPMe_spec hp h Λ j d hd).1 (mainRetInt_of_accepted2 hp hfd)
     hok (hlitP_of_mainRetOk hm hfd) hc
     (by rw [(FC).hfn, hdn]; rfl) (posOff_proL_main h hp hd) (simpleTy_of_accepted2 hp ty hty) hw

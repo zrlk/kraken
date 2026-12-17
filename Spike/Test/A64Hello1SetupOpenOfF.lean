@@ -217,7 +217,7 @@ theorem hS_ofOpenFA {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = true) {t
   have hZ := setupMC_Z _ hsw
   have hpN := Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp
   rw [← hrt]
-  refine setupCallWSB_ofPlaceOKC h (Λw := (Ly).Λ) (fnCode2OfPMe hp h Λ j dr hd)
+  refine setupCallWSB_ofPlaceOKC (hL8 := by first | (rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) | (rw [Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))) h (Λw := (Ly).Λ) (fnCode2OfPMe hp h Λ j dr hd)
     (fnCode2OfPMe_spec hp h Λ j dr hd).2.2 (raOk_setup _ _) HO.hs (hu dr hf) hna0
     (by rw [(fnCode2OfPMe hp h Λ j dr hd).hfn, hn]; rfl) (by rw [hframe]) hc0 ?_ ?_ hL
     (Spike.Lib.LowerNode.imms2Me_setupK hty) (valRep_meW2_of_placeOKAtA h _) ?_ (fun _ hm => hm.2.1.2)
@@ -229,7 +229,7 @@ theorem hS_ofOpenFA {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = true) {t
     revert hl
     dsimp only [MSAt]
     generalize ab2 p _ = ab
-    cases ab <;> exact fun hl => ⟨hl.rt, hl.mp, hl.unmapped, hl.room⟩
+    cases ab <;> exact fun hl => ⟨hl.rt, hl.mp, hl.unmapped, hl.room, hl.al⟩
   · rw [(Ly).lab_pin, Spike.Lib.A64.Rt.limA_tcb0]
     exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
   · intro F' hR0 hal hF' hFF g fr hra htp hct hGF hbase

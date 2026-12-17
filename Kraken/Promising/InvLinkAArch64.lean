@@ -52,6 +52,7 @@ theorem load_isim {s : MachineData} {addr : BitVec 64} {w : MemWidth} {k₁ k₂
   | some x => rw [hd] at h; exact hk _ _ h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (EvTree.AllInv G Q ·)) (fun _ => trivial) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
     exact fun v hv => hk _ _ (h.2 v () hv)
 
@@ -66,6 +67,7 @@ theorem loadK_isim {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {addr :
   | some x => rw [hd] at h; exact hk _ _ h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (EvTree.AllInv G Q ·)) (fun _ => trivial) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
     exact fun v hv => hk _ _ (h.2 v () hv)
 
@@ -80,6 +82,7 @@ theorem store_isim {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w.ty
   | some x => rw [hd] at h; exact hk _ h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (EvTree.AllInv G Q ·)) (fun _ => trivial) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
     exact ⟨h.1.2, fun b _ => hk _ (h.2 true () (.inl rfl))⟩
 
@@ -104,6 +107,7 @@ theorem storeK_isim {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {addr
         exact hk _ _ hi
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (EvTree.AllInv G Q ·)) (fun _ => trivial) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
     exact ⟨h.1.2, fun b hb => hk _ _ (h.2 b () hb)⟩
 
@@ -121,6 +125,7 @@ theorem rmwK_isim {s : MachineData} {rk : Kraken.RmwKind} {nr : Bool} {addr : Bi
     cases hop : op (BitVec.ofInt w.bits x) <;> rw [hop] at h <;> exact hk _ _ h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (EvTree.AllInv G Q ·)) (fun _ => trivial) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
     exact fun old hold => ⟨fun v hv => h.1.2 old hold v hv, hk _ _ (h.2 old () hold)⟩
 
@@ -135,9 +140,10 @@ theorem loadPairK_isim {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {ad
   unfold MachineData.loadPairK at h ⊢
   simp only [Effects.AllEnv, toEv] at h ⊢
   cases hd₁ : Mem.loadInt s.dmem addr w.bytes <;> cases hd₂ : Mem.loadInt s.dmem (addr + w.bytesv) w.bytes <;>
-    rw [hd₁, hd₂] at h <;> simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
-  · exact fun v hv => hk _ _ _ (h.2 v () hv)
-  · exact fun v hv => hk _ _ _ (h.2 v () hv)
+    rw [hd₁, hd₂] at h <;>
+    simp only [Effects.AllEnv, toEv, accessH, EvTree.allInv_accessChecked, EvTree.access_empty, EvTree.AllInv] at h ⊢
+  · exact fun _ v hv => hk _ _ _ (h.2 v () hv)
+  · exact fun _ v hv => hk _ _ _ (h.2 v () hv)
   · exact hk _ _ _ h
 
 theorem storePairK_isim {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {addr : BitVec 64}
@@ -148,11 +154,12 @@ theorem storePairK_isim {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {
   unfold MachineData.storePairK at h ⊢
   simp only [Effects.AllEnv, toEv] at h ⊢
   cases hd₁ : Mem.loadInt s.dmem addr w.bytes <;> cases hd₂ : Mem.loadInt s.dmem (addr + w.bytesv) w.bytes <;>
-    rw [hd₁, hd₂] at h <;> simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
-  · refine ⟨h.1.2, fun b hb => ?_⟩
+    rw [hd₁, hd₂] at h <;>
+    simp only [Effects.AllEnv, toEv, accessH, EvTree.allInv_accessChecked, EvTree.access_empty, EvTree.AllInv] at h ⊢
+  · refine fun _ => ⟨h.1.2, fun b hb => ?_⟩
     have h' := h.2 b () hb
     cases b <;> simp only [ite_true, ite_false, Bool.false_eq_true] at h' ⊢ <;> exact hk _ _ h'
-  · refine ⟨h.1.2, fun b hb => ?_⟩
+  · refine fun _ => ⟨h.1.2, fun b hb => ?_⟩
     have h' := h.2 b () hb
     cases b <;> simp only [ite_true, ite_false, Bool.false_eq_true] at h' ⊢ <;> exact hk _ _ h'
   · cases xcl with
@@ -179,41 +186,43 @@ theorem caspTree_isim {k : Kraken.RmwKind} {addr : BitVec 64} {w : MemWidth} {c�
     (h : (IE).CaspEnv k addr w c₁ c₂ n₁ n₂ () K) :
     (caspTree {} k addr c₁ c₂ n₁ n₂ ret).AllInv G Q := by
   unfold caspTree
-  simp only [EvTree.AllInv, EvTree.access_empty]
+  split
+  · trivial
+  simp only [EvTree.AllInv, accessH, EvTree.allInv_accessChecked, EvTree.access_empty]
   rintro ⟨sv, hsv⟩ ⟨rv, hrv⟩
   obtain rfl | rfl : sv = 0 ∨ sv = 1 := (by omega)
   all_goals obtain rfl | rfl : rv = 0 ∨ rv = 1 := (by omega)
   · have hs := h false false
     simp only [Bool.false_eq_true, ite_false, ite_true, SharedEnv.inv_ok_rmw, 
-      rmwOpBits, Nat.reduceBEq] at hs ⊢
-    intro o₁ h₁
+      rmwOpBits, Nat.reduceBEq, EvTree.allInv_accessChecked, EvTree.access_empty, EvTree.AllInv] at hs ⊢
+    intro _ o₁ h₁
     obtain ⟨⟨-, hop₁⟩, hs⟩ := hs
     obtain ⟨⟨-, hop₂⟩, hs⟩ := hs o₁ () h₁
-    refine ⟨hop₁ o₁ h₁, fun o₂ h₂ => ⟨hop₂ o₂ h₂, ?_⟩⟩
+    refine ⟨hop₁ o₁ h₁, fun _ o₂ h₂ => ⟨hop₂ o₂ h₂, ?_⟩⟩
     exact allInv_guard fun hc => hk _ _ (hs o₂ () h₂ (beq_iff_eq.mp hc))
   · have hs := h false true
     simp only [Bool.false_eq_true, ite_false, ite_true, SharedEnv.inv_ok_rmw, 
-      rmwOpBits, Nat.reduceBEq] at hs ⊢
-    intro o₁ h₁
+      rmwOpBits, Nat.reduceBEq, EvTree.allInv_accessChecked, EvTree.access_empty, EvTree.AllInv] at hs ⊢
+    intro _ o₁ h₁
     obtain ⟨⟨-, hop₂⟩, hs⟩ := hs
     obtain ⟨⟨-, hop₁⟩, hs⟩ := hs o₁ () h₁
-    refine ⟨hop₂ o₁ h₁, fun o₂ h₂ => ⟨hop₁ o₂ h₂, ?_⟩⟩
+    refine ⟨hop₂ o₁ h₁, fun _ o₂ h₂ => ⟨hop₁ o₂ h₂, ?_⟩⟩
     exact allInv_guard fun hc => hk _ _ (hs o₂ () h₂ (beq_iff_eq.mp hc))
   · have hs := h true false
     simp only [Bool.false_eq_true, ite_false, ite_true, SharedEnv.inv_ok_rmw, 
-      rmwOpBits, Nat.reduceBEq] at hs ⊢
-    intro o₁ h₁
+      rmwOpBits, Nat.reduceBEq, EvTree.allInv_accessChecked, EvTree.access_empty, EvTree.AllInv] at hs ⊢
+    intro _ o₁ h₁
     obtain ⟨⟨-, hop₁⟩, hs⟩ := hs
     obtain ⟨⟨-, hop₂⟩, hs⟩ := hs o₁ () h₁
-    refine ⟨hop₁ o₁ h₁, fun o₂ h₂ => ⟨hop₂ o₂ h₂, ?_⟩⟩
+    refine ⟨hop₁ o₁ h₁, fun _ o₂ h₂ => ⟨hop₂ o₂ h₂, ?_⟩⟩
     exact allInv_guard fun hc => hk _ _ (hs o₂ () h₂ (beq_iff_eq.mp hc))
   · have hs := h true true
     simp only [Bool.false_eq_true, ite_false, ite_true, SharedEnv.inv_ok_rmw, 
-      rmwOpBits, Nat.reduceBEq] at hs ⊢
-    intro o₁ h₁
+      rmwOpBits, Nat.reduceBEq, EvTree.allInv_accessChecked, EvTree.access_empty, EvTree.AllInv] at hs ⊢
+    intro _ o₁ h₁
     obtain ⟨⟨-, hop₂⟩, hs⟩ := hs
     obtain ⟨⟨-, hop₁⟩, hs⟩ := hs o₁ () h₁
-    refine ⟨hop₂ o₁ h₁, fun o₂ h₂ => ⟨hop₁ o₂ h₂, ?_⟩⟩
+    refine ⟨hop₂ o₁ h₁, fun _ o₂ h₂ => ⟨hop₁ o₂ h₂, ?_⟩⟩
     exact allInv_guard fun hc => hk _ _ (hs o₂ () h₂ (beq_iff_eq.mp hc))
 theorem rmwPairK_isim {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64} {w : MemWidth}
     {c₁ c₂ n₁ n₂ : w.type} {k₁ k₂ : w.type → w.type → MachineData → Effects}
@@ -223,13 +232,14 @@ theorem rmwPairK_isim {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64}
   unfold MachineData.rmwPairK at h ⊢
   simp only [Effects.AllEnv, toEv] at h ⊢
   cases hd₁ : Mem.loadInt s.dmem addr w.bytes <;> cases hd₂ : Mem.loadInt s.dmem (addr + w.bytesv) w.bytes <;>
-    rw [hd₁, hd₂] at h <;> simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
+    rw [hd₁, hd₂] at h <;>
+    simp only [Effects.AllEnv, toEv, accessH, EvTree.allInv_accessChecked, EvTree.access_empty, EvTree.AllInv] at h ⊢
   · exact caspTree_isim (fun o₁ o₂ h => hk _ _ _ h) h
-  · intro old hold
+  · intro _ old hold
     refine ⟨fun v hv => h.1.2 old hold v hv, ?_⟩
     have h' := h.2 old () hold
     split at h' <;> rename_i hc <;> simp only [hc, ite_true, ite_false, Bool.false_eq_true] <;> exact hk _ _ _ h'
-  · intro old hold
+  · intro _ old hold
     refine ⟨fun v hv => h.1.2 old hold v hv, ?_⟩
     have h' := h.2 old () hold
     split at h' <;> rename_i hc <;> simp only [hc, ite_true, ite_false, Bool.false_eq_true] <;> exact hk _ _ _ h'

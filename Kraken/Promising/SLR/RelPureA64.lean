@@ -40,11 +40,11 @@ theorem mpW_relPure (P : Params) (A : Arch) (tid rd : Nat) (hL : MpLocs P) (hA :
   obtain rfl : t = t' := Option.some.inj ht'
   rcases PhaseW.pos hph with rfl | rfl | rfl | rfl | rfl
   · rw [exec_w_mov2 t.st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_w_str t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex
+  · rw [exec_w_str t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     exact ⟨fun _ => hW.2 _, fun _ => trivial⟩
   · rw [exec_w_mov3 t.st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_w_stlr t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex
+  · rw [exec_w_stlr t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     exact EvTree.relWrites_relStore rfl
   · rw [exec_end_w hF hp] at hex; cases hex
@@ -63,9 +63,9 @@ theorem mpR_noNonRel (P : Params) (A : Arch) (tid : Nat) (hA1 : (A.loadKind .acq
   rw [ht] at ht'
   obtain rfl : t = t' := Option.some.inj ht'
   rcases PhaseR.pos hph with rfl | rfl | rfl | rfl
-  · rw [exec_r_ldar t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_r_ldar t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_r_cbz t.st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_r_ldr t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_r_ldr t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_end_r hF hp] at hex; cases hex
 
 /-- **(i), witness form, for the MP reader**: its existing rule is a
@@ -106,7 +106,7 @@ theorem swp_relPure (P : Params) (A : Arch) (tid : Nat) (H : HardCellsX P A tid)
   rcases Phase.pos hph with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_mov t.st (hF.at hp (by decide))] at hex; cases hex; trivial
   · have hx3 := hF.x3_at hp (by decide)
-    rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+    rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     refine ⟨fun _ _ new hnew => ?_, fun _ => trivial⟩
     simp only [Option.some.injEq] at hnew
@@ -115,15 +115,15 @@ theorem swp_relPure (P : Params) (A : Arch) (tid : Nat) (H : HardCellsX P A tid)
     rw [hW.1]
     exact Spinlock.lockPred_pure fun h0 => by rw [hx3] at h0; exact absurd h0 (by decide)
   · rw [exec_cbz t.st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_cbnz t.st (hF.at hp (by decide))] at hex; cases hex; trivial
   · rw [exec_b_try t.st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_add t.st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hex
+  · rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     exact ⟨fun _ => hW.2.1 _, fun _ => trivial⟩
-  · rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+  · rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     exact EvTree.relWrites_relStore rfl
   · rw [exec_b_done t.st (hF.at hp (by decide))] at hex; cases hex; trivial

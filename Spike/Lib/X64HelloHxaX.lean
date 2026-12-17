@@ -116,8 +116,9 @@ theorem hxa_ofRdU (own : State → List (Loc × Val)) (E : Entry) {rd : TermRun.
     have hf : ((MSU) fs).off q.1.n q.1.τ = 8 := Spike.Lib.LowerX64.arOf_off_eq (Λ := (Ly).Λ) q.2.accs
     have hu : ((MSU) fs).units q.1.n q.1.τ = q.1.n * TermRun.nWords us + 1 :=
       Spike.Lib.LowerX64.arOf_units_fit (Ly).Λ q.1.n q.1.τ us hus (Nat.le_trans (Nat.le_add_left _ old) hold)
+    have hh8 : ((MSU) fs).heap % 8 = 0 := q.2.heap8
     show ((MSU) fs).heap + 8 ≤ b ∧ b + 8 * w ≤ ((MSU) fs).heap + 16 * ((MSU) fs).cells ∧
-      w + 1 ≤ ((MSU) fs).cells
+      w + 1 ≤ ((MSU) fs).cells ∧ b % 8 = 0
     rw [hf] at hb'; rw [hu, hcl] at hold; rw [hcl]; subst hw
     omega
   exact ⟨hAL, fun hU => hRdU v m0 σC q F' hF1 hF2 l b w s c hl hA hAL hU ht⟩

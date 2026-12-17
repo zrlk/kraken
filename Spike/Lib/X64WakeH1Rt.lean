@@ -97,11 +97,12 @@ theorem stOk_W (hstat : Λ0.static = fun _ => none)
     {F : MachineData → Prop} {a v : BitVec 64}
     (hby : ∀ j < 8, (Ly).Λ.data.contains (a.toNat + j) ∨ (Ly).Λ.pinned.contains (a.toNat + j))
     (h1 : a ≠ (Ly).pinA + 16#64) (h2 : a ≠ Spike.Lib.X64WakeGOf2.lim2A (Ly))
-    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) : StOk ms1 F a v :=
+    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hal : a.toNat % 8 = 0 := by spike_al_nat) : StOk ms1 F a v :=
   ⟨rt_W asm hp i E cT ls0 hstat hland (hby 0 (by decide)),
     ⟨Spike.Lib.X64Consumer.mapped_K0_of_mem hby, fun _ j hj =>
       (hby j (by simpa [Scc.Sem.Kernel.locBytes] using hj)).elim .inl (.inr ∘ .inr)⟩,
-    Spike.Lib.WakeG.wakeG_of (Spike.Lib.X64WakeGOf2.gOf2_ne h1 h2 _), hun⟩
+    Spike.Lib.WakeG.wakeG_of (Spike.Lib.X64WakeGOf2.gOf2_ne h1 h2 _), hun, hal⟩
 
 /-- A13's facts at `ofPlaceWX`: `ntA`'s and the spawn words' bytes, `ntA`
 apart from the runtime's and the spawn words, the spawn words from the runtime's. -/
@@ -143,7 +144,7 @@ theorem resA_W (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA (Ly).lab) 8 = none
       (rAR R) F ⟨g.1, 0#64, g.2⟩ := by
   have hA := a13_facts hp i hA13
   have hlab := Spike.Lib.X64WakeOAb.hlab_W hp i hpa hwp hlo0
-  refine fun g => ⟨stOk_W asm hp i E cT ls0 hstat hland hA.1 (hA.2.2.1 _ (pin16_mem hp i))
+  refine fun g => ⟨stOk_W asm hp i E cT ls0 hstat hland (hal := Spike.Lib.X64.WakePh.CalWf.hN8_W hp i hA13) hA.1 (hA.2.2.1 _ (pin16_mem hp i))
     (hA.2.2.2.1 _ (lim2_mem hp i)) hunN, fun s c hAt => ?_⟩
   have hs : s.st.2 = Spike.Lib.X64.Flow.Reserve.rmwPc (Ly).lab := hAt.2.2.2.1
   have hpc : pcOf s = 4199477 := by
@@ -168,7 +169,7 @@ theorem tcbA_W (hb : Tcb2CallW.BandSp3 (Ly) R) (hunP : ∀ m, F m → Mem.loadIn
   refine fun c0 g => ⟨?_, fun s c hAt => ?_⟩
   · show StOk ms1 F (Spike.Lib.X64.Flow.Ret0.pnA (Ly).lab) _
     rw [(Ly).lab_pn]
-    exact stOk_W asm hp i E cT ls0 hstat hland ((Ly).words_mapped _ (Ly).pn_mem).2.2
+    exact stOk_W asm hp i E cT ls0 hstat hland (hal := (Ly).words_al _ (Ly).pn_mem) ((Ly).words_mapped _ (Ly).pn_mem).2.2
       (CalWf.ne_of_sep (hd.1 _ (List.mem_append_right _ (List.mem_map.2 ⟨1, List.mem_range.2 (by decide), rfl⟩))))
       (hA.2.2.2.2 _ (lim2_mem hp i) _ (Ly).pn_mem).symm hunP
   obtain ⟨-, -, -, hs, σ, hAb, -, -⟩ := hAt
@@ -192,7 +193,7 @@ theorem hdrA_W (hunH : ∀ m, F m → Mem.loadInt m.dmem ((Ly).pinA + 128#64) 8 
     ∀ c0 g, StOk ms1 F (hdrA (Ly).lab (tcb2Q g c0)) ((tcb2Q g c0).h ||| 1#64 <<< 36) := by
   intro c0 g
   rw [Tcb2Call.tcb2Q_hdrA, (Ly).lab_pin]
-  exact stOk_W asm hp i E cT ls0 hstat hland
+  exact stOk_W asm hp i E cT ls0 hstat hland (hal := by first | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega))
     ((a13_facts hp i hA13).2.1 _ (List.mem_map.2 ⟨2, List.mem_range.2 (by decide), rfl⟩))
     (Spike.Lib.X64.PhRec.pin_ne (by decide)) (Spike.Lib.X64WakeGOf2.pin_ne2 (by decide)) hunH
 
@@ -207,7 +208,7 @@ theorem tid_W (hunT : ∀ m', F m' → Mem.loadInt m'.dmem (t2 (Ly).lab + 56#64)
     rw [(Ly).lab_pin, BitVec.add_assoc]; rfl
   rw [e] at hunT ⊢
   have h : StOk ms1 F ((Ly).pinA + BitVec.ofNat 64 192) 1#64 :=
-    stOk_W asm hp i E cT ls0 hstat hland
+    stOk_W asm hp i E cT ls0 hstat hland (hal := by first | exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide) | (have := (Ly).words_al _ (Ly).pin_mem; simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at *; omega))
       ((a13_facts hp i hA13).2.1 _ (List.mem_map.2 ⟨10, List.mem_range.2 (by decide), rfl⟩))
       (Spike.Lib.X64.PhRec.pin_ne (by decide)) (Spike.Lib.X64WakeGOf2.pin_ne2 (by decide)) hunT
   exact ⟨h.rt, h.mp, h.G, h.unmapped⟩

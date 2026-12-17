@@ -71,9 +71,10 @@ theorem wcWf_W2Hb (hR : R.OK) (hR8 : R.base.toNat % 8 = 0) (hRlo : R.lo ≤ -320
     (hpl : WcMainWH (fun s c => PlacedSE L.Λ lbl s c []) (fun _ _ => False) L.exe L.endPc R F F ms J1
       (QBH lbs l b ws))
     (hoff56 : ¬ (ar.heap ≤ (tH L.lab + 56#64).toNat ∧ (tH L.lab + 56#64).toNat < ar.heap + 16 * ar.cells) ∧
-      (⟨tH L.lab + 56#64, 8⟩ : Loc) ≠ ar.ctrLoc) :
+      (⟨tH L.lab + 56#64, 8⟩ : Loc) ≠ ar.ctrLoc)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (QBH lbs l b ws) :=
-  wcWf_W2H (Dt := Dt) (Ctx := Ctx) (lsize := lsize) hp hlo hΛ hlab hsite hR hR8 hRlo hhi hsepN hmN hunN hb hsep
+  wcWf_W2H (hN8 := hN8) (Dt := Dt) (Ctx := Ctx) (lsize := lsize) hp hlo hΛ hlab hsite hR hR8 hRlo hhi hsepN hmN hunN hb hsep
     hhdr hmP hmH hunP hunH (Spike.Lib.X64.HelloPh.StackB.bandTiH_of hbase) htidW hpl hoff56
 
 end Main

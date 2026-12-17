@@ -77,11 +77,14 @@ def main (args : List String) : IO UInt32 := do
     | .ok (l, _) => pure l
     | .error m => IO.eprintln s!"{input}: {m}"; return 1
   let o : Scc.Be.EmitX64.Opts := { level := lv, check := true }
-  let orig := low.ir
-  let passed := (Lower.Restricted.syms low.checked.prog).isEmpty
-  let p := if passed then Scc.Be.EmitX64.passes lv orig else orig
+  -- the IR passes, restricted functions included (`Scc.Be.EmitX64.passesR`)
+  let (l0, l1) ← match Scc.Be.EmitX64.passesR lv low with
+    | .ok r => pure r
+    | .error m => IO.eprintln s!"{input}: {m}"; return 1
+  let orig := l0.ir
+  let p := l1.ir
   if wit then
-    match Scc.Be.EmitX64.witLines o orig p (passed && lv ≥ 3) with
+    match Scc.Be.EmitX64.witLines o orig p (lv ≥ 3) with
     | .ok ls => IO.FS.writeFile dir ("\n".intercalate ls ++ "\n"); return 0
     | .error m => IO.eprintln s!"{input}: {m}"; return 1
   let ks ← match Scc.Be.EmitX64.checkInputs o orig p with

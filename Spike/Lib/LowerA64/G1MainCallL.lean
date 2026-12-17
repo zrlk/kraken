@@ -19,6 +19,7 @@ memory sides at every placement).
 import Spike.Lib.LowerA64.G1MainStmtL
 import Spike.Lib.LowerA64.G1MainCall
 import Spike.Lib.LowerA64.G1H1Stmt
+import Spike.Lib.LowerA64.G1CalleeFacts
 
 namespace Spike.Lib.LowerA64
 
@@ -157,7 +158,7 @@ theorem mainCallWSF_ofMainSeg2FL {Dt : State → Prop} (hp : Scc.Lower.Accepted2
   have hmeW : (meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p))).val =
       .num (Scc.Cert.Rt.A64.rtA (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog
         (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).secs "scc_rt_pinned" + 8#64).toNat := rfl
-  refine mainCallWSF_ofPlaceOKHMVCR (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
+  refine mainCallWSF_ofPlaceOKHMVCR (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
     (fnCode2OfPMe_spec hp h Λ j d hd).2.2 (fnCode2OfPMe_spec hp h Λ j d hd).1 (mainRetInt_of_accepted2 hp hfd)
     hok (hlitP_of_mainRetOk hm hfd) hc
     (by rw [(FC).hfn, hdn]; rfl) (posOff_proL_mainA h hp hd) hdT hfd
@@ -192,6 +193,154 @@ theorem mainLU_ofMainSeg2L (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : 
     (HM : ∀ J, MainSeg2L h hp (fun _ => True) J) : MainLUStmt h ty :=
   fun J _ _ hR _ _ _ _ _ _ _ _ _ hB => mainCallWSF_ofMainSeg2FL h hp hty hm hcfg hB J (HM J) hR _
 
+set_option hygiene false in
+/-- The runtime's layout of the output at the compiler's immediates. -/
+local notation "LY0" => RuntimeLayout.ofPlaceOK h (Scc.Lower.imms2Of p)
+
+set_option hygiene false in
+/-- The output's code. -/
+local notation "OP" => Scc.Cert.PlaceOK.Out.prog (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p))
+
+set_option hygiene false in
+/-- `main`'s code facts at a chooser `FCm`. -/
+local notation "FCM" => FCm j d hd hdn
+
+set_option hygiene false in
+/-- The code predicate at the return address `ra`. -/
+local notation "CD" ra:max => CdCLE OP (Spike.Lib.A64.PhRec.okPc LY0) (Spike.Lib.A64.PhRec.ph LY0) (LY0).lab
+  (Int64.ofBitVec ra)
+
+set_option linter.unusedVariables false in
+/-- **`main`'s segment at every reachable placement at a chooser of
+`main`'s code facts** `FCm` (`MainSeg2L`'s statement at `FCm` instead of
+`fnCode2OfPMe`). -/
+def MainSegLC (FCm : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d → d.name = "main" →
+      FnCode2 (LY0).exe (LY0).prog (LY0).endPc
+      (fun ra => Spike.Lib.A64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+        Spike.Lib.A64.PhRec.ph LY0
+          (Int64.ofBitVec ((LY0).lab Spike.Lib.A64.Rt.bareMC.e0 + 4).toBitVec).toBitVec.toNat)
+      (fun ra => CdCLE OP (Spike.Lib.A64.PhRec.okPc LY0) (Spike.Lib.A64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
+      (imms2Me Λ p) (TailAt2 p j) d) (Dt : State → Prop) (J : InvS) : Prop :=
+  ∀ (L : WeakMem.AllocLabel → Option Nat) (ls : WeakMem.AllocLabel → Nat),
+    Reach (arOf (Ly).Λ) (fun _ => none) (fun _ => 0) L ls →
+  ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d) (hdn : d.name = "main"),
+    ∀ (R : Region) (F' : MachineData → Prop) (g : WcG) (cP : Ctl), MainCx2L h L ls R F' g.ra g.tp →
+    FrOk2 cP [] →
+    ∃ Ab : FragS isaLSE2,
+      CalleePre2R (W2L J L ls) (KT) p L ls (MSL J L ls) (fun _ _ _ _ _ _ _ _ => True) (FCM)
+        (rS0 (Ly)) R F' [] g.fp g.ra g.tp (GM cP) Ab cP ∧
+      CallC2R p L ls (FCM).lcx (FCM).cx (CD g.ra) ((FCM).Bl g.ra) (LY0).exe (LY0).endPc
+        R F' (W2L J L ls) (KT) (MSL J L ls) g.fp g.ra g.tp [] (GM cP) (imms2Me Λ p) (TailAt2 p j) Ab
+        (RetLk d.retTy) ∧
+      LaneC p L ls (FCM).lcx (FCM).cx (CD g.ra) ((FCM).Bl g.ra) (LY0).exe (LY0).endPc
+        R F' (W2L J L ls) (KT) (MSL J L ls) g.fp g.ra g.tp [] (GM cP) (imms2Me Λ p) (TailAt2 p j) Ab ∧
+      NewBufC p L ls (FCM).lcx (FCM).cx (CD g.ra) ((FCM).Bl g.ra) (LY0).exe (LY0).endPc
+        R F' (W2L J L ls) (KT) (MSL J L ls) g.fp g.ra g.tp [] (GM cP) (imms2Me Λ p) (TailAt2 p j) Ab
+        (RetLk d.retTy) ∧
+      PrintCallC p L ls (FCM).lcx (FCM).cx (CD g.ra) ((FCM).Bl g.ra) (LY0).exe (LY0).endPc
+        R F' (W2L J L ls) (KT) (MSL J L ls) g.fp g.ra g.tp [] (GM cP) (imms2Me Λ p) (TailAt2 p j) Ab ∧
+      CallC2H p L ls (FCM).lcx (FCM).cx (CD g.ra) ((FCM).Bl g.ra) (LY0).exe (LY0).endPc
+        R F' (W2L J L ls) (KT) (MSL J L ls) g.fp g.ra g.tp [] (GM cP) (imms2Me Λ p) (TailAt2 p j) Ab
+        (RetLk d.retTy) ∧
+      PrintCallCH p L ls (FCM).lcx (FCM).cx (CD g.ra) ((FCM).Bl g.ra) (LY0).exe (LY0).endPc
+        R F' (W2L J L ls) (KT) (MSL J L ls) g.fp g.ra g.tp [] (GM cP) (imms2Me Λ p) (TailAt2 p j) Ab ∧
+      SegWS (W2L J L ls) (KT) p L (MSL J L ls) Ab (fun _ _ _ => False)
+
+set_option linter.unusedVariables false in
+/-- **`mainCallWSF_ofMainSeg2FL` at a chooser of `main`'s code facts**
+`FCm` and the program facts `SFacts`/`CodeR3` (its proof, `main`'s code
+facts' prologue, lowering context and lowering as premises `hpro`, `hlcx`,
+`hs2`, the extern-less `print` call's index list `hLP`). -/
+theorem mainCallWSF_ofMainSegCL {Dt : State → Prop} (H : SFacts p) (HR : CodeR3 h)
+    (FCm : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d → d.name = "main" →
+      FnCode2 (LY0).exe (LY0).prog (LY0).endPc
+      (fun ra => Spike.Lib.A64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+        Spike.Lib.A64.PhRec.ph LY0
+          (Int64.ofBitVec ((LY0).lab Spike.Lib.A64.Rt.bareMC.e0 + 4).toBitVec).toBitVec.toNat)
+      (fun ra => CdCLE OP (Spike.Lib.A64.PhRec.okPc LY0) (Spike.Lib.A64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
+      (imms2Me Λ p) (TailAt2 p j) d)
+    (hpro : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d) (hdn : d.name = "main"), ProOK LY0 (FCM))
+    (hlcx : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d) (hdn : d.name = "main"),
+      (FCM).lcx = lcx2 p cfg.layout.obj d)
+    (hs2 : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d) (hdn : d.name = "main"),
+      ∃ (w : Spike.Lib.LowerNode.Low2) (fi : Nat), Spike.Lib.LowerNode.LowC2 p cfg.layout.obj d w ∧
+        (FCM).na = w.na ∧
+        (Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+          w.hp w.r, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx ∧
+        (FCM).cx = Scc.Cert.Code1A64.ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi
+          (Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+            w.hp w.r))
+    (hLP : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d → d.name = "main" → ∀ x is a ts e',
+      TailOf (.let_ x (.call "print" is a ts) e') d.body →
+      (Scc.Frontend.externs p).find? (·.1 == "print") = none → is = [])
+    {ty : Ty} (hty : Scc.Lower.setupOf p = some ty) (hm : Scc.Lower.mainRetOk p = true)
+    (hcfg : CfgNeedOkA pcfg = true)
+    {L D1 D2 : Int} {lS lM : String} {fS nS fM nM : Nat}
+    (hB : Bounds2A cfg p (Ly) L D1 D2 lS lM fS nS fM nM) (J : InvS) (HM : MainSegLC h FCm Dt J)
+    {L0 : Lbl} {ls : Lsize} (hR : Reach (arOf (Ly).Λ) (fun _ => none) (fun _ => 0) L0 ls) (v : BitVec 64) :
+    MainCallWSF (W2L J L0 ls) (KT) p L0 (MSL J L0 ls) (Ly).exe (Ly).endPc (swR v (-L) 0) (FWS v)
+      (SC).fn (SC).Z D2 (Int64.ofInt (fM : Int)) (SetupArgs (SPostC p L0 ty C0) (SC).sw (X0))
+      (fun c fs v => UPostRF p L0 c fs v ∧ MainCtlV (lay2 Λ p) L0 c fs v)
+      ((Ly).lab (SC).sp1).toBitVec TP0 := by
+  -- off the first stack's top, no state is in the switch region's frame condition (`swF`)
+  refine (Classical.em (v = TOP)).elim (fun hv => ?pos) (fun hv => ?neg)
+  case neg =>
+    intro F' _ _ _ hFF _ _ _
+    refine ⟨fun _ _ _ => False, fun s c fs hP => ?_, fun _ _ _ h => h.elim, fun _ _ _ h => h.elim⟩
+    obtain ⟨⟨-, -, -, -, σ, -, hF, -⟩, -⟩ := hP
+    exact hv (hFF _ hF).1.2.1.1
+  subst hv
+  obtain ⟨-, -, -, -, -, -, -, -, -, hrowM, -⟩ := id hB
+  obtain ⟨d, hfd⟩ : ∃ d, p.find? (·.name == "main") = some d := by
+    simp only [Scc.Lower.setupOf] at hty
+    split at hty
+    · exact ⟨_, ‹_›⟩
+    · cases hty
+  have hdT : d.argTy = .prod ty (.ptr .pub .void) := by
+    simp only [Scc.Lower.setupOf, hfd] at hty
+    split at hty
+    · next s hs => cases hty; exact hs
+    · cases hty
+  obtain ⟨j, hd, hdn⟩ := Spike.Lib.LowerNode.main_compiled2 hfd
+  have hok : Scc.Lower.heldRetOk d.body = true := by simpa [Scc.Lower.mainRetOk, hfd] using hm
+  have hs : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
+  have hc := rtCodeOkS_setupWords2AF h H hs
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2AF h H hs) hc).1
+  have hsub := Spike.Lib.A64.Rt.rS0_sub (Ly)
+  have hw := valWords_of_rtCodeOkSAF h H hty hc
+  have hargW : Scc.Obj.valWords d.argTy = some (setupWords2 p + 1) := by
+    rw [hdT]; exact valWords_setupArg hw
+  obtain ⟨w, fi, hLw, hna, hmem, hcx⟩ := hs2 j d hd hdn
+  have hZU : Int64.ofInt (fM : Int) = Int64.ofInt (FCM).cx.frame := by
+    rw [hcx, hrowM _ _ hmem rfl (by show Scc.Lower.Names.user d.name = _; rw [hdn])]
+  have hmeW : (meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p))).val =
+      .num (Scc.Cert.Rt.A64.rtA (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog
+        (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).secs "scc_rt_pinned" + 8#64).toNat := rfl
+  refine mainCallWSF_ofPlaceOKHMVCRF (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) h hd
+    (hLP j d hd hdn) (FCM) (hpro j d hd hdn) (hlcx j d hd hdn) (H.mainRetInt hfd)
+    hok (hlitP_of_mainRetOk hm hfd) hc
+    (by rw [(FCM).hfn, hdn]; rfl) (posOff_proLF h (hs2 j d hd hdn) (hpro j d hd hdn).1 _) hdT hfd
+    (hna.trans (Option.some.inj (hLw.1.symm.trans hargW))) (H.hloc ty hty) hZU
+    (H.simpleTy ty hty) hw (Nat.le_of_lt_succ hsw) (th02_term_setup hty _)
+    (by rw [th02_setupA hty]; rfl) ⟨_, hmeW, BitVec.isLt _⟩
+    (by rw [x0_start2A h]; exact valRep_meW2_of_placeOKAtA h _) (hme_start2A h hty L0) ?_ ?_
+    (fun m hm => hm.2.1.2) hsub (Spike.Lib.A64.Rt.fitS_of_sub _ hsub) H.zb ?_
+  · rintro c regs ⟨_, ⟨cE, fr, cr, a, t, ws, hct, -, -, -, hc'⟩, -⟩
+    obtain ⟨x, f, a', e, d', t', ws', ht, -, -, -, rfl⟩ := hct
+    have ht' : (th02 p (meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)))).term =
+        .let_ x (.call f [] a' []) e := ht
+    rw [th02_term_setup hty, setupTerm_eq] at ht'
+    cases ht'
+    subst hc'
+    exact ⟨⟨fun h => h, trivial⟩, fun _ h => nomatch h⟩
+  · rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]
+    exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
+  · intro F' hok' h16 hst hF g hra htp cP hcP
+    have hC := mainCx2_setupF h H hty hcfg hB hok' h16 hst hF hra htp
+    obtain ⟨Ab, hab, hC2, hL, hN, hP, hCH, hPH, hA⟩ := HM L0 ls hR j d hd hdn _ F' g cP (hC.toLAt h) hcP
+    rw [htp] at hab hC2 hL hN hP hCH hPH
+    exact ⟨GM cP, Ab, hab, hC2, hL, hN, hP, hCH, hPH, hA⟩
+
 end GenericL
 
 end Spike.Lib.LowerA64
@@ -209,3 +358,6 @@ info: 'Spike.Lib.LowerA64.mainCallWSF_ofMainSeg2FL' depends on axioms: [propext,
 
 /-- info: 'Spike.Lib.LowerA64.mainLU_ofMainSeg2L' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.mainLU_ofMainSeg2L
+
+/-- info: 'Spike.Lib.LowerA64.mainCallWSF_ofMainSegCL' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.mainCallWSF_ofMainSegCL

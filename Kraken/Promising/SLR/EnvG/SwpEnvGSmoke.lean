@@ -17,7 +17,8 @@ Static hypotheses of `ThreadRuleRX.ofSafelyEnvGRC` and
 - `swpWorker_rmwLive`: `e.rmwLive` (the `swpa` returns into `w2`);
 - `swpWorker_phase1R`: `Phase1TreeR` (single-access trees; no release-kind
   RMW), by `dirs_phase1R`;
-- `swpWorker_noFault`: `DirsNoFault`, by `dirs_no_fault'`.
+- `swpWorker_noFault`: `DirsNoFaultIn S` for every aligned `S`, by
+  `dirs_no_fault_in`.
 
 Phase-1 limits: single-access trees, read-side acquire only (the `swpa`
 acquire is an RMW claim), releases are stores.
@@ -45,6 +46,10 @@ theorem swpWorker_rmwLive : (layout swpWorker).rmwLive = true := by
 theorem swpWorker_phase1R [Executable.ValidLayout (layout swpWorker)] : Phase1TreeR Arch.armv8 (layout swpWorker) :=
   phase1TreeR_of_dirs (by dirs_phase1R swpWorker)
 
-theorem swpWorker_noFault : DirsNoFault (layout swpWorker) := by dirs_no_fault' swpWorker
+/-- The worker never faults where `SharedEnv.inv S G` runs it, for every
+aligned `S` (rule H). -/
+theorem swpWorker_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout swpWorker) G := by
+  dirs_no_fault_in swpWorker hS
 
 end Kraken.Promising.SLR.EnvG.SwpEnvG

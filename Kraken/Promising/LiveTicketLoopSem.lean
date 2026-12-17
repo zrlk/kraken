@@ -88,15 +88,15 @@ theorem replay_loop {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem0 mem :
   rcases hpp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact replay_done _ _ hp hb hs ho hm (exec_mov _ (hA (by decide)))
   · exact replay_done _ _ hp hb hs ho hm (exec_cbz _ (hA (by decide)))
-  · exact replay_rmw _ _ hp hb hs ho hm rfl (exec_ldadda _ (hA (by decide)) hSt.x0 hSt.dx)
-  · exact replay_load _ _ hp hb hs ho hm (exec_ldar _ (hA (by decide)) hSt.x1 hSt.dO)
+  · exact replay_rmw _ _ hp hb hs ho hm rfl (exec_ldadda _ (hA (by decide)) hSt.x0 hSt.dx hSt.ax)
+  · exact replay_load _ _ hp hb hs ho hm (exec_ldar _ (hA (by decide)) hSt.x1 hSt.dO hSt.aO)
   · exact replay_done _ _ hp hb hs ho hm (exec_cmp _ (hA (by decide))).choose_spec.1
   · exact replay_done _ _ hp hb hs ho hm (exec_bne _ (hA (by decide)))
-  · exact replay_load _ _ hp hb hs ho hm (exec_ldr_c _ (hA (by decide)) hSt.x2 hSt.dc)
+  · exact replay_load _ _ hp hb hs ho hm (exec_ldr_c _ (hA (by decide)) hSt.x2 hSt.dc hSt.ac)
   · exact replay_done _ _ hp hb hs ho hm (exec_add5 _ (hA (by decide)))
-  · exact replay_store _ _ hp hb hs ho hm (exec_str_c _ (hA (by decide)) hSt.x2 hSt.dc)
+  · exact replay_store _ _ hp hb hs ho hm (exec_str_c _ (hA (by decide)) hSt.x2 hSt.dc hSt.ac)
   · exact replay_done _ _ hp hb hs ho hm (exec_add4 _ (hA (by decide)))
-  · exact replay_store _ _ hp hb hs ho hm (exec_stlr _ (hA (by decide)) hSt.x1 hSt.dO)
+  · exact replay_store _ _ hp hb hs ho hm (exec_stlr _ (hA (by decide)) hSt.x1 hSt.dO hSt.aO)
   · exact replay_done _ _ hp hb hs ho hm (exec_sub _ (hA (by decide)))
   · exact replay_done _ _ hp hb hs ho hm (exec_b_round _ (hA (by decide)))
   · rw [stepOne_end hSt hpc] at hs; cases hs

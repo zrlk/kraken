@@ -96,7 +96,8 @@ def MainSeg (cfg : Scc.Config) (d : Decl) (sizes : List Nat) : Prop :=
           (Scc.Emit.X64.labelOf (Scc.Lower.Names.user "main") "entry") m r.insts r.ret pc blk →
         BlkW W K exe endPc (rbR R) F (pendN p lbl fr fp ra c0 pc t s k) blk) →
       (∀ σ c, J σ c →
-        (ms.rt (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat ∧
+        ((σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat % 8 = 0 ∧
+          ms.rt (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat ∧
           ms.mp ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ false ∧
           (∀ m, F m → Mem.loadInt m.dmem (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec) 8
             = none) ∧
@@ -135,6 +136,7 @@ theorem main_seg_of_placeOK {cfg : Scc.Config} {d : Decl} (hd : Scc.Lower.Accept
     (Scc.Lower.Inv.accepted0_ret_singleton hd hr).choose_spec
   refine ⟨r, 0, hr, hm, hfo, hle, h16, zl, zf, z1, z2, zs, ?_⟩
   intro p lbl ms exe _ endPc R F W K J fp ra c0 hp hend hF hR hlo hhi hWp hWb hWs hedge
-  exact fn0_seg hfo (by omega) hp hend hpro hr (fresh_unit d.arg) hbody (walk_immsOf d) hF hR hlo hhi hWp hWb hWs hedge
+  exact fn0_seg (hfs8 := fun σ c hJ => (hedge σ c hJ).1.1) hfo (by omega) hp hend hpro hr (fresh_unit d.arg) hbody
+    (walk_immsOf d) hF hR hlo hhi hWp hWb hWs fun σ c hJ => ⟨(hedge σ c hJ).1.2, (hedge σ c hJ).2⟩
 
 end Spike.Lib.LowerX64

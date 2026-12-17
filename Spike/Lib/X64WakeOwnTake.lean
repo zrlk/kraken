@@ -176,7 +176,7 @@ theorem nodeW_st0X (hp : L.prog = wakeCells)
   have eS : L.lab "scc_rt_take_site" = Int64.ofNat 4200277 := labV hlab (by decide +kernel)
   have e1 : L.lab ".Lscc_rt_start.x1" = Int64.ofNat 4198500 := labV hlab (by decide +kernel)
   have eM : L.lab "scc_rt_main" = Int64.ofNat 4198540 := labV hlab (by decide +kernel)
-  have hex := exec_store_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+  have hex := exec_store_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat (Spike.Lib.Align.toNat_add8 (k := 8) (L.words_al _ L.pin_mem) (by decide))) (agrees_of_decls hdc _ _)
   have hV : (s.st.1.regs.get (.low .rax .W64)).setWidth 128 = (tcbM L).setWidth 128 := by
     rw [Spike.Lib.X64.Reg64s.get_low64, hA.regs, Reg64s.get64_rax, hJ.2.2.1, htcb]
   rw [hV] at hex

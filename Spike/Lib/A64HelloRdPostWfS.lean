@@ -173,7 +173,8 @@ omit hlo hΛ hlab hsite hcl hX0 in
 theorem ld_stepH {n : ND} {t b : XReg} {i : Int64} {l : Label} {k : Nat}
     (hb : blockAt SccCode.helloProg l k [Spike.Lib.A64.Flow.ldrDir t b i] = true)
     (he : L.lab l + Int64.ofNat (4 * k) = n.pc)
-    (ha : ∀ σ c m, n.J σ c → F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.rAddr σ.regs b i) 8 = none) :
+    (ha : ∀ σ c m, n.J σ c → F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.rAddr σ.regs b i) 8 = none)
+    (hal8 : ∀ σ c, n.J σ c → (Spike.Lib.A64.Flow.rAddr σ.regs b i).toNat % 8 = 0) :
     (∀ s c, At L.exe L.endPc R F n s c → ∃ d tree, Kraken.Promising.Lower.A64.CellAt s d 4 ∧
       (∀ imm, d ≠ .instr ⟨.W64, .SVC imm⟩) ∧ isaLSE2.exec s = some tree ∧
       ∀ s' : State, Scc.Sem.TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat 4) ∧
@@ -186,7 +187,7 @@ theorem ld_stepH {n : ND} {t b : XReg} {i : Int64} {l : Label} {k : Nat}
     have hc := cell1H hp hb hs hn (by rw [hpc, he])
     have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs b i = Spike.Lib.A64.Flow.rAddr σ.regs b i := by rw [hA.regs]
     exact ⟨hc, Kraken.Promising.Lower.A64.exec_ldr_agrees hc rfl (ha' ▸ ha σ c s.st.1 hJ hF)
-      (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)⟩
+      (Spike.Lib.Align.al_of_toNat (ha' ▸ hal8 σ c hJ)) (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)⟩
   refine ⟨fun s c hA => ?_, Spike.Lib.A64.WakeWf.nodeW_noWrC fun s c hA =>
     let ⟨_, hx⟩ := key s c hA; ⟨Spike.Lib.A64ConsumerA.noWr_load hx, fun _ h => h⟩⟩
   obtain ⟨hc, hx⟩ := key s c hA
@@ -234,8 +235,9 @@ theorem rdPostW_WSH (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -
       (ofNat4_zero _) rpB0_ok hR hal hRlo hhi hS.s0 (by decide) (fun _ h => by cases h) (by decide +kernel)
       (nr (by decide)) (by free_decH) (fun σ c h => hcf σ c (.inl h)) hpl.s0
   · have h := ld_stepH (ar := ar) (p := p) (lbl := lbl) (lsize := lsize) (Ctx := Ctx) (R := R) hp
-      (n := pN L.lab Jp Jp' J1 J2 J2' J3 J4 J5 .l1) (k := 2) bl1 rfl fun σ c m ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ hF => by
-        rw [rAddr_x10_x0 hx]; exact (hbuf σ0 c0 hJp 0 (.inl rfl)).2.1 m hF
+      (n := pN L.lab Jp Jp' J1 J2 J2' J3 J4 J5 .l1) (k := 2) bl1 rfl (fun σ c m ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ hF => by
+        rw [rAddr_x10_x0 hx]; exact (hbuf σ0 c0 hJp 0 (.inl rfl)).2.1 m hF)
+      (fun σ c ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ => by rw [rAddr_x10_x0 hx]; exact (hbuf σ0 c0 hJp 0 (.inl rfl)).2.2.2)
     exact nodeW_rpWSH hp hlo hΛ hlab hsite hcl hX0 (l := ".L19_wc_rodata.sp0") (k := 2) rfl hS.l1 (by free_decH)
       (by decide) (by decide +kernel) h.1 (fun _ c ⟨σ0, _, h, _⟩ => hcf σ0 c (.inr (.inl h))) hpl.l1 h.2
   · exact blkW_rpWSH hp hlo hΛ hlab hsite hcl hX0 (rl := ".L19_wc_rodata.sp0") (k := 3) (ra := none) b1
@@ -250,8 +252,9 @@ theorem rdPostW_WSH (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -
       rfl rpB2_ok hR hal hRlo hhi hS.s2 (by decide) (fun _ h => by cases h) (by decide +kernel)
       (nr (by decide)) (by free_decH) (fun _ c ⟨σ0, _, h, _⟩ => hcf σ0 c (.inr (.inr (.inr (.inl h))))) hpl.s2
   · have h := ld_stepH (ar := ar) (p := p) (lbl := lbl) (lsize := lsize) (Ctx := Ctx) (R := R) hp
-      (n := pN L.lab Jp Jp' J1 J2 J2' J3 J4 J5 .l2) (k := 11) bl2 rfl fun σ c m ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ hF => by
-        rw [rAddr_x10_x0 hx]; exact (hbuf σ0 c0 hJp 8 (.inr rfl)).2.1 m hF
+      (n := pN L.lab Jp Jp' J1 J2 J2' J3 J4 J5 .l2) (k := 11) bl2 rfl (fun σ c m ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ hF => by
+        rw [rAddr_x10_x0 hx]; exact (hbuf σ0 c0 hJp 8 (.inr rfl)).2.1 m hF)
+      (fun σ c ⟨σ0, ⟨c0, hJp⟩, _, _, hx⟩ => by rw [rAddr_x10_x0 hx]; exact (hbuf σ0 c0 hJp 8 (.inr rfl)).2.2.2)
     exact nodeW_rpWSH hp hlo hΛ hlab hsite hcl hX0 (l := ".L19_wc_rodata.sp0") (k := 11) rfl hS.l2
       (by free_decH) (by decide) (by decide +kernel) h.1
       (fun _ c ⟨σ0, _, h, _⟩ => hcf σ0 c (.inr (.inr (.inr (.inr (.inl h)))))) hpl.l2 h.2

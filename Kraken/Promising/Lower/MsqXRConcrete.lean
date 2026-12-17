@@ -15,8 +15,8 @@ and `threadD` (pc `main_d`, `rbx = &head = 0x1000`, `r14 = &tail`), both with
 - `labMX_main_e`, `labMX_main_d`, `labMX_done`: the label addresses (through
   `Program.label_addrOf_drop` and `MsqXR.labX_done`).
 - `threadE_start`, `threadD_start`, `initMemMX_initV`: the start facts.
-- `msqXR_noFault`: no cell of `msqXR` faults (`DirsNoFault`, as the x64 register-link pilot's
-  `pilotXR_noFault`; the x64 MS queue pilot dropped it to fit its cap).
+- `msqXR_noFault`: no cell of `msqXR` faults where `SharedEnv.inv S ⊤` runs it, for every
+  aligned `S` (`DirsNoFaultIn S`, rule H).
 - `msqXR_concrete`: every final configuration reachable under `Arch.tso`
   from that configuration has the dequeuer's `r12 = 0x2100` and
   `r13 = 0x2200` (FIFO). Its only hypotheses are the reachability `hc` and
@@ -88,24 +88,31 @@ variable [layout : _root_.Layout]
 
 set_option hygiene false in
 set_option linter.unusedSimpArgs false in
-/-- No cell of `msqXR` faults (`dirs_no_fault`'s script, with `msqXR`'s
-parts unfolded first). -/
-theorem msqXR_noFault : DirsNoFault (layout msqXR) := by
-  refine Kraken.Promising.X64.dirsNoFault_layout (p := msqXR) ?_
-  intro d hd e z s pc
+/-- No cell of `msqXR` faults where `SharedEnv.inv S ⊤` runs it, for every
+aligned `S` (rule H; `dirs_no_fault_in`'s script, with `msqXR`'s parts
+unfolded first). -/
+theorem msqXR_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultIn S (layout msqXR) := by
+  refine Kraken.Promising.X64.dirsNoFaultIn_layout (p := msqXR) ?_
+  intro d hd e z s pc post hstep
   simp only [msqXR, fragE, fragD, mainETxt, enqFrag, mainDTxt, deqFrag, mainEBody, retE1Body, retE2Body,
     mainDBody, retD1Body, retD2Body, List.cons_append, List.nil_append,
     List.mem_cons, List.not_mem_nil, or_false] at hd
   repeat' (rcases hd with rfl | hd)
-  all_goals try simp [_root_.Directive.interp, _root_.Instr.interp, _root_.Operation.interp,
+  all_goals try simp [Kraken.Executable.stepAtEnv, Effects.AllEnv,
+    _root_.Directive.interp, _root_.Instr.interp, _root_.Operation.interp,
     Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault, _root_.MachineData.load, _root_.MachineData.store,
     _root_.MachineData.rmwK, _root_.RegOrMem.interp, _root_.Operand.interp, _root_.MachineData.set,
-    _root_.RegOrMem.rmw, Kraken.Promising.EvTree.access_empty, _root_.RelRegOrMem.interp]
-  all_goals (repeat' (first | split |
-    simp [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault, Kraken.Promising.EvTree.access_empty]))
-  all_goals try (refine Kraken.Promising.prop_ite (P := fun x =>
-                Kraken.Promising.EvTree.NoFault (Kraken.Promising.X64.toEv {} x)) ?_ ?_ <;>
-    simp [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault])
+    _root_.RegOrMem.rmw, Kraken.Promising.EvTree.access_empty, _root_.RelRegOrMem.interp] at hstep ⊢
+  all_goals (try rcases hstep with hstep | hstep)
+  all_goals (repeat' (first | split | (simp_all [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault,
+    Kraken.Promising.EvTree.access_empty, Effects.AllEnv, Kraken.SharedEnv.inv]; done)))
+  all_goals (try simp_all [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault,
+    Kraken.Promising.EvTree.access_empty, Effects.AllEnv, Kraken.SharedEnv.inv])
+  all_goals first
+    | (apply Kraken.Promising.X64.atomicOK_of_mem_aligned hS; first | exact hstep.1 | simp_all)
+    | (refine Kraken.Promising.prop_ite (P := fun x =>
+          Kraken.Promising.EvTree.NoFault (Kraken.Promising.X64.toEv {} x)) ?_ ?_ <;>
+        simp [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault])
 
 end Static
 
@@ -125,4 +132,3 @@ theorem msqXR_concrete {fuel : Nat} {cfg : Config isa}
 end Kraken.Promising.Lower.MsqXR.Concrete
 
 #print axioms Kraken.Promising.Lower.MsqXR.Concrete.msqXR_concrete
-#print axioms Kraken.Promising.Lower.MsqXR.Concrete.msqXR_noFault

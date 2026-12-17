@@ -178,8 +178,8 @@ theorem w3K_T {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK
     exact Nat.lt_trans hlt (TermMem.lt_of_get hmP)
   have hwin := TermNoBufOwn.winT (hV0 := hV0) hps h0d hCW hNP X hk hEg hoi hfg hKey htm hmP hnpub
   obtain ⟨S', -, -, hmi0, -⟩ := X.inv.thr i th X.hth
-  have hsub := (TermFul.tstep_fulfil (MemInv_promLt hmi0) (MemInv_nopair hmi0) X.hr).1
-  have hgr := (TermFul.tstep_grow X.hr).1
+  have hsub := (TermMain.tstep_fulfilA (MemInv_promLt hmi0) (MemInv_nopair hmi0) X.hr).1
+  have hgr := (TermMain.tstep_growA X.hr).1
   have hiniLe : Eg.ini l ≤ E'.ini l := by
     have h := (hF.2.2.2.2.1 l).1
     rw [hCE] at h

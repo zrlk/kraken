@@ -51,6 +51,7 @@ def ret0L : RuntimeLayout where
   lab_freeN := ret0_freeNA
   words_small a ha := ret0Words_small a (by rwa [show rtWordsOf _ _ _ _ _ = ret0Words by decide] at ha)
   words_pool a ha := ret0Words_pool a (by rwa [show rtWordsOf _ _ _ _ _ = ret0Words by decide] at ha)
+  words_al a ha := Spike.Lib.A64.Flow.Ret0.Mem.ret0Words_al a (by rwa [show rtWordsOf _ _ _ _ _ = ret0Words by decide] at ha)
   words_mapped a ha := ret0Words_mapped (by rwa [show rtWordsOf _ _ _ _ _ = ret0Words by decide] at ha)
   pool_fit := pool_fit
   stacks_al := by decide

@@ -144,7 +144,7 @@ theorem hello_wc_pre_segW {W : Frag isaLSE2} {K : State → State → Prop}
   obtain ⟨h0, hgap⟩ := hin
   let lab := (_root_.Executable.labels exe).label
   have e4 : lab ".L22_wc_main.sp0" = lab ".L22_wc_main.0_entry" + Int64.ofNat (4 * 4) := label_labelGap hp hgap
-  refine SegW.seq (prologue_seg_ofW hp hend hello_wcPro (nb := wNH lab J0 J1 .e) (by decide) (by decide) hF hR hal
+  refine SegW.seq (prologue_seg_ofW (htcb8 := fun σ c hJ => (hlim σ c hJ).al) hp hend hello_wcPro (nb := wNH lab J0 J1 .e) (by decide) (by decide) hF hR hal
     (by show R.lo ≤ -144; omega) hhi (by decide) rfl
     (by show SO.le ⟨-144, []⟩ (oFr 144) = true; decide) hW.pro ?_)
     (fn_segW (N := wNH lab J0 J1) (E := wXH ms lab J1) (fun i => ?_) WN.e)

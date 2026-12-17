@@ -63,18 +63,18 @@ variable {st : State} {sz : Nat}
 /-- **`ldr Wt|Xt, [Xn, #i]`**, unmapped: one plain `w.bytes`-byte load. -/
 theorem exec_ldrG {w : RegWidth} {dst : RegOrZr w} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨w, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a w.bytes = none) :
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a w.bytes = none) (hal : EvTree.naturallyAligned w.bytes a = true) :
     isaLSE2.exec st = some (.access st.decls a w.bytes fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst (v.setWidth w.bits) })) := by
-  cases w <;> cellW hc [ha, hdm]
+  cases w <;> cellW hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_ldrG_agrees {w : RegWidth} {dst : RegOrZr w} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨w, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a w.bytes = none)
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a w.bytes = none) (hal : EvTree.naturallyAligned w.bytes a = true)
     (hag : st.decls.AgreesAt a w.bytes) :
     isaLSE2.exec st = some (.load .plain false ⟨a, w.bytes⟩ fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst (v.setWidth w.bits) })) := by
-  rw [exec_ldrG hc ha hdm, access_agrees hag]
+  rw [exec_ldrG hc ha hdm hal, access_agrees hag]
 
 theorem exec_ldrG_mapped {w : RegWidth} {dst : RegOrZr w} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨w, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
@@ -86,35 +86,35 @@ theorem exec_ldrG_mapped {w : RegWidth} {dst : RegOrZr w} {n : XReg} {i : Int64}
 /-- **`ldrb Wt, [Xn, #i]`**, unmapped: one plain 1-byte load. -/
 theorem exec_ldrb {dst : RegOrZr .W32} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W32, .LDRB dst ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 1 = none) :
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 1 = none) (hal : EvTree.naturallyAligned 1 a = true) :
     isaLSE2.exec st = some (.access st.decls a 1 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst ((v.setWidth 8).zeroExtend 32) })) := by
-  cellW hc [ha, hdm]
+  cellW hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- **`ldrh Wt, [Xn, #i]`**, unmapped: one plain 2-byte load. -/
 theorem exec_ldrh {dst : RegOrZr .W32} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W32, .LDRH dst ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 2 = none) :
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 2 = none) (hal : EvTree.naturallyAligned 2 a = true) :
     isaLSE2.exec st = some (.access st.decls a 2 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst ((v.setWidth 16).zeroExtend 32) })) := by
-  cellW hc [ha, hdm]
+  cellW hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- **`ldar`/`ldapr`/`ldaxr` (+`b`/`h`) `Wt|Xt, [Xn]`** (kind `k`,
 exclusivity `xcl`, access width `m`), unmapped: one `m.bytes`-byte load of
 kind `k`. -/
 theorem exec_ldarG {w : RegWidth} {m : MemWidth} {dst : RegOrZr w} {n : XReg} {k : LoadKind} {xcl : Bool}
     (hc : CellAt st (.instr ⟨w, .LDAR k xcl m dst (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true) :
     isaLSE2.exec st = some (.access st.decls (baseAddr st n) m.bytes fun l => .load k xcl l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst ((v.setWidth m.bits).zeroExtend w.bits) })) := by
-  cases w <;> cellW hc [hdm]
+  cases w <;> cellW hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_ldarG_agrees {w : RegWidth} {m : MemWidth} {dst : RegOrZr w} {n : XReg} {k : LoadKind} {xcl : Bool}
     (hc : CellAt st (.instr ⟨w, .LDAR k xcl m dst (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hag : st.decls.AgreesAt (baseAddr st n) m.bytes) :
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true) (hag : st.decls.AgreesAt (baseAddr st n) m.bytes) :
     isaLSE2.exec st = some (.load k xcl ⟨baseAddr st n, m.bytes⟩ fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst ((v.setWidth m.bits).zeroExtend w.bits) })) := by
-  rw [exec_ldarG hc hdm, access_agrees hag]
+  rw [exec_ldarG hc hdm hal, access_agrees hag]
 
 theorem exec_ldarG_mapped {w : RegWidth} {m : MemWidth} {dst : RegOrZr w} {n : XReg} {k : LoadKind} {xcl : Bool}
     (hc : CellAt st (.instr ⟨w, .LDAR k xcl m dst (.low (.reg n) .W64)⟩) sz)
@@ -126,18 +126,18 @@ theorem exec_ldarG_mapped {w : RegWidth} {m : MemWidth} {dst : RegOrZr w} {n : X
 /-- **`str Wt|Xt, [Xn, #i]`**, unmapped: one plain `w.bytes`-byte store. -/
 theorem exec_strG {w : RegWidth} {src : RegOrZr w} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨w, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a w.bytes = none) :
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a w.bytes = none) (hal : EvTree.naturallyAligned w.bytes a = true) :
     isaLSE2.exec st = some (.access st.decls a w.bytes fun l => .store .plain false l
       ((st.st.1.regs.getRegOrZr src).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  cases w <;> cellW hc [ha, hdm]
+  cases w <;> cellW hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_strG_agrees {w : RegWidth} {src : RegOrZr w} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨w, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a w.bytes = none)
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a w.bytes = none) (hal : EvTree.naturallyAligned w.bytes a = true)
     (hag : st.decls.AgreesAt a w.bytes) :
     isaLSE2.exec st = some (.store .plain false ⟨a, w.bytes⟩
       ((st.st.1.regs.getRegOrZr src).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  rw [exec_strG hc ha hdm, access_agrees hag]
+  rw [exec_strG hc ha hdm hal, access_agrees hag]
 
 theorem exec_strG_mapped {w : RegWidth} {src : RegOrZr w} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨w, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
@@ -149,34 +149,34 @@ theorem exec_strG_mapped {w : RegWidth} {src : RegOrZr w} {n : XReg} {i : Int64}
 /-- **`strb Wt, [Xn, #i]`**, unmapped: one plain 1-byte store. -/
 theorem exec_strb {src : RegOrZr .W32} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W32, .STRB src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 1 = none) :
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 1 = none) (hal : EvTree.naturallyAligned 1 a = true) :
     isaLSE2.exec st = some (.access st.decls a 1 fun l => .store .plain false l
       (((st.st.1.regs.getRegOrZr src).take 8).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  cellW hc [ha, hdm]
+  cellW hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- **`strh Wt, [Xn, #i]`**, unmapped: one plain 2-byte store. -/
 theorem exec_strh {src : RegOrZr .W32} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W32, .STRH src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 2 = none) :
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 2 = none) (hal : EvTree.naturallyAligned 2 a = true) :
     isaLSE2.exec st = some (.access st.decls a 2 fun l => .store .plain false l
       (((st.st.1.regs.getRegOrZr src).take 16).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  cellW hc [ha, hdm]
+  cellW hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- **`stlr` (+`b`/`h`) `Wt|Xt, [Xn]`**, unmapped: one `m.bytes`-byte
 release store of the register's low `m.bits`. -/
 theorem exec_stlrG {w : RegWidth} {m : MemWidth} {src : RegOrZr w} {n : XReg}
     (hc : CellAt st (.instr ⟨w, .STLR m src (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true) :
     isaLSE2.exec st = some (.access st.decls (baseAddr st n) m.bytes fun l => .store .rel false l
       (((st.st.1.regs.getRegOrZr src).take m.bits).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  cases w <;> cellW hc [hdm]
+  cases w <;> cellW hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_stlrG_agrees {w : RegWidth} {m : MemWidth} {src : RegOrZr w} {n : XReg}
     (hc : CellAt st (.instr ⟨w, .STLR m src (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hag : st.decls.AgreesAt (baseAddr st n) m.bytes) :
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true) (hag : st.decls.AgreesAt (baseAddr st n) m.bytes) :
     isaLSE2.exec st = some (.store .rel false ⟨baseAddr st n, m.bytes⟩
       (((st.st.1.regs.getRegOrZr src).take m.bits).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  rw [exec_stlrG hc hdm, access_agrees hag]
+  rw [exec_stlrG hc hdm hal, access_agrees hag]
 
 theorem exec_stlrG_mapped {w : RegWidth} {m : MemWidth} {src : RegOrZr w} {n : XReg}
     (hc : CellAt st (.instr ⟨w, .STLR m src (.low (.reg n) .W64)⟩) sz)
@@ -191,20 +191,20 @@ iff the old value is `Rs`'s; `Rs` gets the old value. `noRet` iff `Rs` is the
 zero register. -/
 theorem exec_casG {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {k : RmwKind}
     (hc : CellAt st (.instr ⟨w, .CAS k m rs rt (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true) :
     isaLSE2.exec st = some (.access st.decls (baseAddr st n) m.bytes fun l =>
       .rmw k rs.isZr l (casOpG m.bits ((st.st.1.regs.getRegOrZr rs).take m.bits)
         ((st.st.1.regs.getRegOrZr rt).take m.bits)) fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr rs ((v.setWidth m.bits).zeroExtend w.bits) })) := by
-  cases w <;> cellW hc [hdm, casOpG]
+  cases w <;> cellW hc [hdm, casOpG, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_casG_agrees {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {k : RmwKind}
     (hc : CellAt st (.instr ⟨w, .CAS k m rs rt (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hag : st.decls.AgreesAt (baseAddr st n) m.bytes) :
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true) (hag : st.decls.AgreesAt (baseAddr st n) m.bytes) :
     isaLSE2.exec st = some (.rmw k rs.isZr ⟨baseAddr st n, m.bytes⟩ (casOpG m.bits ((st.st.1.regs.getRegOrZr rs).take m.bits)
         ((st.st.1.regs.getRegOrZr rt).take m.bits)) fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr rs ((v.setWidth m.bits).zeroExtend w.bits) })) := by
-  rw [exec_casG hc hdm, access_agrees hag]
+  rw [exec_casG hc hdm hal, access_agrees hag]
 
 theorem exec_casG_mapped {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {k : RmwKind}
     (hc : CellAt st (.instr ⟨w, .CAS k m rs rt (.low (.reg n) .W64)⟩) sz)
@@ -217,11 +217,11 @@ theorem exec_casG_mapped {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : 
 RMW writing `Rs`'s low `m.bits`; `Rt` gets the old value. -/
 theorem exec_swpG {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {k : RmwKind}
     (hc : CellAt st (.instr ⟨w, .SWP k m rs rt (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true) :
     isaLSE2.exec st = some (.access st.decls (baseAddr st n) m.bytes fun l =>
       .rmw k rt.isZr l (fun _ => some (((st.st.1.regs.getRegOrZr rs).take m.bits).setWidth 128)) fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr rt ((v.setWidth m.bits).zeroExtend w.bits) })) := by
-  cases w <;> cellW hc [hdm]
+  cases w <;> cellW hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_swpG_mapped {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {k : RmwKind}
     (hc : CellAt st (.instr ⟨w, .SWP k m rs rt (.low (.reg n) .W64)⟩) sz)
@@ -234,12 +234,12 @@ one `m.bytes`-byte RMW writing `op old Rs` at `m.bits`; `Rt` gets the old
 value. -/
 theorem exec_ldopG {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {op : AtomicOp} {k : RmwKind}
     (hc : CellAt st (.instr ⟨w, .LDOP op k m rs rt (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true) :
     isaLSE2.exec st = some (.access st.decls (baseAddr st n) m.bytes fun l =>
       .rmw k rt.isZr l (fun old => some ((op.apply (old.setWidth m.bits)
         ((st.st.1.regs.getRegOrZr rs).take m.bits)).setWidth 128))
         fun v => .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr rt ((v.setWidth m.bits).zeroExtend w.bits) })) := by
-  cases w <;> cellW hc [hdm]
+  cases w <;> cellW hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 theorem exec_ldopG_mapped {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {op : AtomicOp} {k : RmwKind}
     (hc : CellAt st (.instr ⟨w, .LDOP op k m rs rt (.low (.reg n) .W64)⟩) sz)
@@ -251,25 +251,25 @@ theorem exec_ldopG_mapped {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n :
 address, one RMW at `⟨Xn, m.bytes⟩`; `instrSemInf_rmw_at` applies to it. -/
 theorem exec_swpG_agrees {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {k : RmwKind}
     (hc : CellAt st (.instr ⟨w, .SWP k m rs rt (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none)
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true)
     (hag : st.decls.AgreesAt (baseAddr st n) m.bytes) :
     isaLSE2.exec st = some (.rmw k rt.isZr ⟨baseAddr st n, m.bytes⟩
       (fun _ => some (((st.st.1.regs.getRegOrZr rs).take m.bits).setWidth 128)) fun v =>
       .done (after st sz { st.st.1 with
         regs := st.st.1.regs.setRegOrZr rt ((v.setWidth m.bits).zeroExtend w.bits) })) := by
-  rw [exec_swpG hc hdm, access_agrees hag]
+  rw [exec_swpG hc hdm hal, access_agrees hag]
 
 /-- **`ldadd` and the other `ld<op>` (+`a`/`l`/`al`, +`b`/`h`)**: the tree
 resolved at an agreeing address; `instrSemInf_rmw_at` applies to it. -/
 theorem exec_ldopG_agrees {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {op : AtomicOp}
     {k : RmwKind} (hc : CellAt st (.instr ⟨w, .LDOP op k m rs rt (.low (.reg n) .W64)⟩) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none)
+    (hdm : Mem.loadInt st.st.1.dmem (baseAddr st n) m.bytes = none) (hal : EvTree.naturallyAligned m.bytes (baseAddr st n) = true)
     (hag : st.decls.AgreesAt (baseAddr st n) m.bytes) :
     isaLSE2.exec st = some (.rmw k rt.isZr ⟨baseAddr st n, m.bytes⟩
       (fun old => some ((op.apply (old.setWidth m.bits) ((st.st.1.regs.getRegOrZr rs).take m.bits)).setWidth 128))
       fun v => .done (after st sz { st.st.1 with
         regs := st.st.1.regs.setRegOrZr rt ((v.setWidth m.bits).zeroExtend w.bits) })) := by
-  rw [exec_ldopG hc hdm, access_agrees hag]
+  rw [exec_ldopG hc hdm hal, access_agrees hag]
 
 end Rows
 
@@ -278,17 +278,17 @@ events. -/
 
 example {st : State} {sz : Nat} {dst : RegOrZr .W32} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W32, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 4 = none) (hag : st.decls.AgreesAt a 4) :
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 4 = none) (hal : EvTree.naturallyAligned 4 a = true) (hag : st.decls.AgreesAt a 4) :
     isaLSE2.exec st = some (.load .plain false ⟨a, 4⟩ fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst (v.setWidth 32) })) :=
-  exec_ldrG_agrees hc ha hdm hag
+  exec_ldrG_agrees hc ha hdm hal hag
 
 example {st : State} {sz : Nat} {src : RegOrZr .W32} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W32, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
-    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 4 = none) (hag : st.decls.AgreesAt a 4) :
+    {a : BitVec 64} (ha : immAddr st n i = a) (hdm : Mem.loadInt st.st.1.dmem a 4 = none) (hal : EvTree.naturallyAligned 4 a = true) (hag : st.decls.AgreesAt a 4) :
     isaLSE2.exec st = some (.store .plain false ⟨a, 4⟩
       ((st.st.1.regs.getRegOrZr src).setWidth 128) fun _ => .done (after st sz st.st.1)) :=
-  exec_strG_agrees hc ha hdm hag
+  exec_strG_agrees hc ha hdm hal hag
 
 /-! ## On the fuel-free machine -/
 
@@ -301,20 +301,21 @@ include ht
 /-- **`ldr Wt|Xt, [Xn, #i]`**: one plain read of `⟨a, w.bytes⟩`. -/
 theorem instrSemInf_ldrG {w : RegWidth} {dst : RegOrZr w} {n : XReg} {i : Int64}
     (hc : CellAt (stOf t) (.instr ⟨w, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
-    {a : BitVec 64} (ha : immAddr (stOf t) n i = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a w.bytes = none)
+    {a : BitVec 64} (ha : immAddr (stOf t) n i = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a w.bytes = none) (hal : EvTree.naturallyAligned w.bytes a = true)
     (hag : (stOf t).decls.AgreesAt a w.bytes) :
     InstrSemInf A tid c c' ↔ ∃ ts v c1 th,
       (ts, v, c1) ∈ readSuccs A (ivOf t) (ctx0 tid t c.mem) .plain false ⟨a, w.bytes⟩ ∧
       th ∈ finishInstr t (isaLSE2.deps t.st) (ivOf t)
         (after (stOf t) sz { (stOf t).st.1 with regs := (stOf t).st.1.regs.setRegOrZr dst (v.setWidth w.bits) }) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_load_iff A tid ht (exec_ldrG_agrees hc ha hdm hag)
+  instrSemInf_load_iff A tid ht (exec_ldrG_agrees hc ha hdm hal hag)
 
 /-- **`ldar`/`ldapr`/`ldaxr` (+`b`/`h`) `Wt|Xt, [Xn]`**: one read of kind `k`
 of `⟨Xn, m.bytes⟩`. -/
 theorem instrSemInf_ldarG {w : RegWidth} {m : MemWidth} {dst : RegOrZr w} {n : XReg} {k : LoadKind} {xcl : Bool}
     (hc : CellAt (stOf t) (.instr ⟨w, .LDAR k xcl m dst (.low (.reg n) .W64)⟩) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem (baseAddr (stOf t) n) m.bytes = none)
+    (hal : EvTree.naturallyAligned m.bytes (baseAddr (stOf t) n) = true)
     (hag : (stOf t).decls.AgreesAt (baseAddr (stOf t) n) m.bytes) :
     InstrSemInf A tid c c' ↔ ∃ ts v c1 th,
       (ts, v, c1) ∈ readSuccs A (ivOf t) (ctx0 tid t c.mem) k xcl ⟨baseAddr (stOf t) n, m.bytes⟩ ∧
@@ -322,32 +323,33 @@ theorem instrSemInf_ldarG {w : RegWidth} {m : MemWidth} {dst : RegOrZr w} {n : X
         (after (stOf t) sz { (stOf t).st.1 with
           regs := (stOf t).st.1.regs.setRegOrZr dst ((v.setWidth m.bits).zeroExtend w.bits) }) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_load_iff A tid ht (exec_ldarG_agrees hc hdm hag)
+  instrSemInf_load_iff A tid ht (exec_ldarG_agrees hc hdm hal hag)
 
 /-- **`str Wt|Xt, [Xn, #i]`**: one plain write to `⟨a, w.bytes⟩`. -/
 theorem instrSemInf_strG {w : RegWidth} {src : RegOrZr w} {n : XReg} {i : Int64}
     (hc : CellAt (stOf t) (.instr ⟨w, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
-    {a : BitVec 64} (ha : immAddr (stOf t) n i = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a w.bytes = none)
+    {a : BitVec 64} (ha : immAddr (stOf t) n i = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a w.bytes = none) (hal : EvTree.naturallyAligned w.bytes a = true)
     (hag : (stOf t).decls.AgreesAt a w.bytes) :
     InstrSemInf A tid c c' ↔ ∃ c1 th,
       c1 ∈ writeSuccs A tid ((ivOf t).forStore 0) (ctx0 tid t c.mem) .plain false ⟨a, w.bytes⟩
         (((stOf t).st.1.regs.getRegOrZr src).setWidth 128) none ∧
       th ∈ finishInstr t (isaLSE2.deps t.st) (ivOf t) (after (stOf t) sz (stOf t).st.1) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_store_iff A tid ht (exec_strG_agrees hc ha hdm hag)
+  instrSemInf_store_iff A tid ht (exec_strG_agrees hc ha hdm hal hag)
 
 /-- **`stlr` (+`b`/`h`) `Wt|Xt, [Xn]`**: one release write to
 `⟨Xn, m.bytes⟩`. -/
 theorem instrSemInf_stlrG {w : RegWidth} {m : MemWidth} {src : RegOrZr w} {n : XReg}
     (hc : CellAt (stOf t) (.instr ⟨w, .STLR m src (.low (.reg n) .W64)⟩) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem (baseAddr (stOf t) n) m.bytes = none)
+    (hal : EvTree.naturallyAligned m.bytes (baseAddr (stOf t) n) = true)
     (hag : (stOf t).decls.AgreesAt (baseAddr (stOf t) n) m.bytes) :
     InstrSemInf A tid c c' ↔ ∃ c1 th,
       c1 ∈ writeSuccs A tid ((ivOf t).forStore 0) (ctx0 tid t c.mem) .rel false ⟨baseAddr (stOf t) n, m.bytes⟩
         ((((stOf t).st.1.regs.getRegOrZr src).take m.bits).setWidth 128) none ∧
       th ∈ finishInstr t (isaLSE2.deps t.st) (ivOf t) (after (stOf t) sz (stOf t).st.1) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_store_iff A tid ht (exec_stlrG_agrees hc hdm hag)
+  instrSemInf_store_iff A tid ht (exec_stlrG_agrees hc hdm hal hag)
 
 /-- **`cas`/`casa`/`casl`/`casal` (+`b`/`h`) `Ws|Xs, Wt|Xt, [Xn]`**: one RMW
 at `⟨Xn, m.bytes⟩` with operation `casOpG m.bits Rs Rt` (no write when the
@@ -355,6 +357,7 @@ comparison fails). -/
 theorem instrSemInf_casG {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {k : RmwKind}
     (hc : CellAt (stOf t) (.instr ⟨w, .CAS k m rs rt (.low (.reg n) .W64)⟩) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem (baseAddr (stOf t) n) m.bytes = none)
+    (hal : EvTree.naturallyAligned m.bytes (baseAddr (stOf t) n) = true)
     (hag : (stOf t).decls.AgreesAt (baseAddr (stOf t) n) m.bytes) :
     InstrSemInf A tid c c' ↔ ∃ tr old c1 cf th,
       (tr, old, c1) ∈ readSuccs A (ivOf t) (rmwFenceOpt A (ctx0 tid t c.mem))
@@ -371,13 +374,14 @@ theorem instrSemInf_casG {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : 
         (after (stOf t) sz { (stOf t).st.1 with
           regs := (stOf t).st.1.regs.setRegOrZr rs ((old.setWidth m.bits).zeroExtend w.bits) }) cf ∧
       CertOk A tid th cf.mem ∧ c' = c.withThread tid th cf.mem :=
-  instrSemInf_rmw_iff A tid ht (exec_casG_agrees hc hdm hag)
+  instrSemInf_rmw_iff A tid ht (exec_casG_agrees hc hdm hal hag)
 
 /-- **`swp` at every width on the fuel-free machine**: `instrSemInf_rmw_at`
 at the resolved tree (`exec_swpG_agrees`). -/
 theorem instrSemInf_swpG {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : XReg} {k : RmwKind}
     (hc : CellAt (stOf t) (.instr ⟨w, .SWP k m rs rt (.low (.reg n) .W64)⟩) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem (baseAddr (stOf t) n) m.bytes = none)
+    (hal : EvTree.naturallyAligned m.bytes (baseAddr (stOf t) n) = true)
     (hag : (stOf t).decls.AgreesAt (baseAddr (stOf t) n) m.bytes) :
     InstrSemInf A tid c c' ↔ ∃ tr old c1 cf th,
       (tr, old, c1) ∈ readSuccs A (ivOf t) (rmwFenceOpt A (ctx0 tid t c.mem))
@@ -392,7 +396,7 @@ theorem instrSemInf_swpG {w : RegWidth} {m : MemWidth} {rs rt : RegOrZr w} {n : 
         (after (stOf t) sz { (stOf t).st.1 with
           regs := (stOf t).st.1.regs.setRegOrZr rt ((old.setWidth m.bits).zeroExtend w.bits) }) cf ∧
       CertOk A tid th cf.mem ∧ c' = c.withThread tid th cf.mem :=
-  instrSemInf_rmw_at A tid ht (exec_swpG_agrees hc hdm hag)
+  instrSemInf_rmw_at A tid ht (exec_swpG_agrees hc hdm hal hag)
 
 end Inf
 

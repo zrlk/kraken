@@ -1,6 +1,6 @@
 /-
 **The walk after `rodata`'s allocation** (x86-64; the twin of the `Tr`
-part of `Spike/Test/A64Hello1ResL.lean`): plan b1's walk-restricted
+part of `Spike/Test/A64Hello1ResL.lean`): the walk-restricted
 resumption takes a landing's context at the points `Tr` after a buffer's
 allocation (`TrNb`, the strict tails of an allocation's `let` among the
 walk's points), closed under the walk (`TrNb.tail`) and inside it
@@ -45,8 +45,10 @@ theorem tailOf_trans {t u e : Expr} (h1 : TailOf t u) (h2 : TailOf u e) : TailOf
   | nonnull a isNull y _ ih => exact .nonnull a isNull y ih
   | casOk acq rel w e v x fail _ ih => exact .casOk acq rel w e v x fail ih
   | casFail acq rel w e v x ok _ ih => exact .casFail acq rel w e v x ok ih
+  | caseL a x y e₂ _ ih => exact .caseL a x y e₂ ih
+  | caseR a x e₁ y _ ih => exact .caseR a x e₁ y ih
 
-/-- **The walk's points after a buffer's allocation** (plan b1's `Tr`):
+/-- **The walk's points after a buffer's allocation** (`Tr`):
 the points of the continuation `e` of some `let x = newBuf cn τ; e` at a
 walk point (`T`), i.e. the strict tails of an allocation's `let`. -/
 def TrNb (T : Expr → Prop) (t : Expr) : Prop :=
@@ -111,14 +113,14 @@ theorem hello1_rodata_nbOnce : ∀ (j : Nat) (d : Decl), (compiled2 P1)[j]? = so
   have hc : ∀ d ∈ compiled2 P1, d.name = "rodata" → nbOnceL d.body = true := by decide
   exact fun j d hd hn => hc d (List.mem_of_getElem? hd) hn
 
-/-- **No allocation in `rodata`'s `Tr`** (plan b1): no point after its
+/-- **No allocation in `rodata`'s `Tr`**: no point after its
 buffer's allocation is an allocation's `let`. -/
 theorem hello1_rodata_trNoNb {j : Nat} {d : Decl} (hd : (compiled2 P1)[j]? = some d) (hn : d.name = "rodata") :
     ∀ x cn τ b, ¬ TrNb (TailAt2 P1 j) (.let_ x (.newBuf cn τ) b) := by
   rintro x cn τ b ⟨y, cn', τ', e', hL, ht⟩
   exact noNb_of_nbOnceL (hello1_rodata_nbOnce j d hd hn) x cn τ b ⟨y, cn', τ', e', hL d hd, ht⟩
 
-/-- **No call in `rodata`'s `Tr`** (plan b1; `rodata` is call-free). -/
+/-- **No call in `rodata`'s `Tr`** (`rodata` is call-free). -/
 theorem hello1_rodata_trNoCall {j : Nat} {d : Decl} (hd : (compiled2 P1)[j]? = some d) (hn : d.name = "rodata") :
     ∀ x g is a ts e, ¬ TrNb (TailAt2 P1 j) (.let_ x (.call g is a ts) e) := fun x g is a ts e h =>
   hello1_rodata_noCallT hd hn x g is a ts e h.tailAt2

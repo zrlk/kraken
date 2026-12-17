@@ -59,7 +59,7 @@ def reachA64Exec (s : State) : Option (EvTree State) :=
 theorem reachA64Exec_eq : (reachA64Exec : isa.State → Option (EvTree isa.State)) = isa.exec := by
   funext s
   show reachA64Exec s = AArch64.exec s
-  simp only [reachA64Exec, AArch64.exec, reachA64Directive_eq, reachA64ExeStep_eq]
+  simp only [reachA64Exec, AArch64.exec, reachA64Directive_eq, reachA64ExeStep_eq, State.toEv_declsBase]
 
 /- `reachA64Exec` with the private-memory lookups kernel-evaluable on an
 empty map (`ReachMem`): `reachA64ExecK`, with `reachA64ExecK._reach_eq`. -/

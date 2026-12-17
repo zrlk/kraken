@@ -86,6 +86,9 @@ structure Frame (P : Params) (st : State) : Prop where
   rsi : st.st.1.regs.get64 .rsi = P.c
   dl : Mem.loadInt st.st.1.dmem P.l 4 = none
   dc : Mem.loadInt st.st.1.dmem P.c 4 = none
+  /-- The lock and counter words are naturally aligned (rule H: each access
+  to them is one single-copy atomic event). -/
+  al : SharedEnv.Layout.Aligned [(P.l, 4), (P.c, 4)]
 
 /-- The thread is at position `i`. -/
 def AtPos (st : State) (i : Nat) : Prop := st.st.2 = (layout spinWorker).addrOf i

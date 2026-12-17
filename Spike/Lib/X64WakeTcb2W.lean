@@ -124,7 +124,10 @@ theorem tcb2W_ownG (hp : L.prog = wakeCells) (hlo : L.Λ.code.lo = lo) (a : BitV
       (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc R (fun m => F m ∧ StackM rS m) (tcb2Q g c0) i := by
   obtain ⟨eFn, eEn, eLen, eOk, eX20, eSite⟩ := tcb_labs hlab (L := L)
   have hpn : Spike.Lib.X64.Flow.Ret0.pnA L.lab = L.pnA := L.lab_pn
-  have hT := Spike.Lib.X64.Rt.tcbW_postG (instOk2aP hp hlo a hsite (rS := rS)) (fun _ => rfl)
+  have hH8 : (Spike.Lib.X64.Rt.hdrA L.lab (tcb2Q g c0)).toNat % 8 = 0 := by
+    rw [Spike.Lib.X64.WakePh.Tcb2Call.tcb2Q_hdrA, L.lab_pin]
+    exact Spike.Lib.Align.toNat_add8 (k := 128) (L.words_al _ L.pin_mem) (by decide)
+  have hT := Spike.Lib.X64.Rt.tcbW_postG (hP8 := by rw [hpn]; exact L.words_al _ L.pn_mem) (hH8 := hH8) (instOk2aP hp hlo a hsite (rS := rS)) (fun _ => rfl)
     (hp ▸ wake_allocTcbIn) hC0 hR hlo' hhi (tcb2Q g c0) rfl
     (ra := fun _ => L.lab ".Lwc_main.x2") hra (tcbPh2a hΛ hlab hsep hhdr)
     (hpn ▸ hmP) hmH (hpn ▸ hunP) hunH hsub hSM

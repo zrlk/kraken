@@ -106,6 +106,9 @@ structure FrameW (P : Params) (st : State) : Prop where
   x1 : st.st.1.regs.X1.toBitVec = P.d
   df : Mem.loadInt st.st.1.dmem P.f 4 = none
   dd : Mem.loadInt st.st.1.dmem P.d 4 = none
+  /-- The flag and data words are naturally aligned (rule H: each access to
+  them is one single-copy atomic event). -/
+  al : SharedEnv.Layout.Aligned [(P.f, 4), (P.d, 4)]
 
 /-- Before the data store: all of `Dt` (only the initial write), all of `W`,
 a share of `Fl`. -/
@@ -177,6 +180,9 @@ structure FrameR (P : Params) (st : State) : Prop where
   x1 : st.st.1.regs.X1.toBitVec = P.d
   df : Mem.loadInt st.st.1.dmem P.f 4 = none
   dd : Mem.loadInt st.st.1.dmem P.d 4 = none
+  /-- The flag and data words are naturally aligned (rule H: each access to
+  them is one single-copy atomic event). -/
+  al : SharedEnv.Layout.Aligned [(P.f, 4), (P.d, 4)]
 
 /-- The memory has a flag message with a non-zero low word at a timestamp
 `≤ V`. -/

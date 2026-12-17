@@ -101,7 +101,7 @@ theorem lowerC_callOk (cx : Scc.Lower.Ctx) {earlier : List String} :
     | call g is a ts =>
       obtain ⟨dg, t, w, -, -, -, -, h⟩ := lowerC_call_inv hr
       simp only [body1, callee1, atom1, Bool.and_eq_true] at hb
-      have hg : g ∈ earlier := by simpa using hb.1.1.1.1.1
+      have hg : g ∈ earlier := by simpa using hb.1.1.1.1.1.1
       have hcall : ∀ d, CallOk earlier (.call d (Names.user g) [w]) := by
         intro d ds f ws he
         cases he

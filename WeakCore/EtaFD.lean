@@ -1,4 +1,5 @@
 import WeakCore.EtaP
+import WeakCore.TermAllocFlatE
 import WeakCore.ContIV
 import WeakCore.WinPremises
 import WeakCore.TermPtrKey
@@ -229,10 +230,20 @@ theorem ThInvEB_extD {p : Prog} {E : TEnv} {th : TTh} {x : String} {n : ExtName}
   | let_ hop he =>
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hCk
   cases hop with
+  | extPeek hpa _ hok hsub hb =>   -- (devMapO) a peek: nothing is used, FInvB is unchanged
+    have hret : c'.ret = cx.ret := bind_ret hb
+    have htv' := (bind_TvOK hb htv (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
+    obtain ⟨rt1, ws1, hev1, hvr1, hl1⟩ := peek_VRB (bkG := False) hi.2.1 hpa
+    rw [hev] at hev1; cases hev1
+    obtain ⟨hz, hl⟩ := ext_resB (bkG := False) (σs := th.σs) hn hok (VR_subB (bkG := False) hi.1 hsub _ _ hvr1)
+      hl1.2.2.1 hrs
+    refine ⟨ρ, η, c', hCE, hE, ⟨he, hck⟩, htv', bind_FInvB hb hi (VRR_VRB _ (RLink_ofB hE.2.1 hE.2.2.1) hz) hl, ?_, hDy.letW hterm rfl⟩
+    show RetPw th.σs th.stack c'.ret
+    rw [hret]; exact hpw
   | ext hu hok hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv
-    have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _) (TermTv.extSig_mg _)).1
+    have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
     obtain ⟨hi1, rt1, ws1, hev1, hvr1, hl1⟩ := use_FInvB (bkG := False) hu hi
     rw [hev] at hev1; cases hev1
     obtain ⟨hz, hl⟩ := ext_resB (bkG := False) (σs := th.σs) hn hok (VR_subB (bkG := False) hi1.1 hsub _ _ hvr1)
@@ -252,6 +263,7 @@ theorem ThInvEB_curD {p : Prog} {E : TEnv} {th : TTh} {x : String} {a : At} {e :
   | let_ hop he =>
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hCk
   cases hop with
+  | extPeek _ hiP _ _ _ => simp [ExtName.isPeek] at hiP
   | ext hu _ hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv
@@ -611,14 +623,52 @@ theorem eta_stepFD {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p)
         (fun c0 t hc0 _ => by rw [hnone] at hc0; cases hc0)
       exact fin _ h1 (MemInv_sameB hm hsm) (Ext_reflB (Coh_CEB η) (CohR_CEB η)) hf0 hk.1 hk.2
 
-/-- (Dev) Havoc moves (a typed thread's havoc move is a `.dev` load). -/
+/-- (Lend) An alloc move keeps `EtaFD`: `allocRes_AB` (`ThInvMFB` at the move's `AllocRes`), closed as
+`eta_stepFD`'s `fin`/`footStep` (an alloc keeps the records: `gOf_alloc`, `tysUpd_alloc`). -/
+theorem eta_allocFD {p : Prog} {k : Promises.Knobs} {arch : Arch} {lb nn : Nat} {E0 : TEnv} {n0 i : Nat}
+    {c c' : Cfg} (hI : EtaFD p k arch lb nn E0 n0 i c) (hs : AllocMove c i c') : EtaFD p k arch lb nn E0 n0 i c' := by
+  have hg := TermAllocTOut.gOf_alloc (p := p) (k := k) (arch := arch) hs i
+  have hl' : c'.lbase = c.lbase := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, -, -, -, -, rfl, -⟩ := hs; rfl
+  obtain ⟨th1, th', hth1, hth', hAR⟩ := hs.res
+  obtain ⟨th, E, hth, ⟨ρ, η, cx, hCE, hE, ⟨hT, hCk⟩, htv, hi, hRP, hDy⟩, hm, hbf, hx0, hlb, hnn0, hn0, hf0, hTy, hRc⟩ := hI
+  subst hCE hlb hnn0
+  rw [hth] at hth1; obtain e1 := Option.some.inj hth1; subst th1
+  obtain ⟨E', hfoot, h1, h2⟩ := TermStep.Flat.allocRes_AB (g := gOf p k arch c i) (hA := hAR)
+    (hT := hT) (hCk := hCk) (hi := hi) (hE := hE) (htv := htv) (hm := hm) (hRP := hRP) (hDy := hDy)
+  have h1' := h1
+  obtain ⟨ρ', η', cx', hCE', -⟩ := h1'
+  subst hCE'
+  have hext : ExtB (CE η) (CE η') := Foot_extB ⟨hfoot, fun l hl => fresh_blankB hm hl⟩
+  have hna := TermAllocTOut.allocRes_nalloc hAR
+  have hsto : ∀ l, l ≠ freshLabel c.lbase c.n i th.nalloc → (CE η').sto l = (CE η).sto l := fun l hl => by
+    rcases hfoot.2.2.1 l with h5 | ⟨⟨j, hj1, hj2, hj3⟩, -⟩
+    · exact h5
+    · have hj1' : th.nalloc ≤ j := hj1
+      have hj2' : j < th.nalloc + 1 := hna ▸ hj2
+      have hjn : j = th.nalloc := by omega
+      rw [hjn] at hj3
+      exact (hl hj3).elim
+  have hk := TermOwnK3.Flat.tyOKE_allocResB hAR hsto hTy hRc
+  rw [TermAllocTOut.tysUpd_alloc hAR] at hk
+  refine ⟨th', CE η', hth', (by rw [hl']; exact h1), (by rw [hg]; exact h2), (by rw [hg]; exact hbf), Ext_transB hx0 hext,
+    hl', rfl, ?_, fun l => ?_, (by rw [hg]; exact hk.1), (by rw [hg]; exact hk.2)⟩
+  · rw [hna]; omega
+  · rcases hfoot.2.2.1 l with h5 | ⟨⟨j, hj1, -, hj3⟩, -⟩
+    · rw [h5]; exact hf0 l
+    · exact .inr ⟨j, Nat.le_trans hn0 hj1, hj3⟩
+
+/-- (Dev) Havoc moves (a typed thread's havoc move is a `.dev` load; (Lend) or an alloc move: `eta_allocFD`). -/
 theorem eta_havocFD {p : Prog} {k : Promises.Knobs} {arch : Arch} {lb nn : Nat} {E0 : TEnv} {n0 i : Nat}
     {c c' : Cfg} (hI : EtaFD p k arch lb nn E0 n0 i c) (hs : HavocStep k arch c i c') :
     EtaFD p k arch lb nn E0 n0 i c' := by
+  have hI0 := hI
   obtain ⟨th, E, hth, hT, hm, hb, hx, hl, hnn, hn, hf, hTy, hRc⟩ := hI
   obtain ⟨ρ, η, cx, -, -, hT0, -, hi, -, -⟩ := id hT
-  obtain ⟨xv, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ :=
+  obtain ⟨xv, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ | hAM :=
     TermTyped.havoc_shapeT hth hT0.1 (fun hp hea => TermTyped.keyB hi.2.1 hp hea) hs
+  rotate_left
+  · exact eta_allocFD hI0 hAM
   obtain ⟨hth', hg⟩ := TermTyped.havocLoad_frame (p := p) (k := k) (arch := arch)
     (th' := { th with term := e, env := (xv, u, ws) :: th.env }) hth rfl
   exact ⟨_, E, hth', TermTyped.ThInvEB_havocLoad hT hterm hea hcell hok hW, by rw [hg]; exact hm,

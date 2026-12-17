@@ -21,6 +21,8 @@ goes to a user label of the function (`userFunc_tgts`,
 import Spike.Lib.LowerX64.G1TgHT
 import Spike.Lib.LowerX64.G1TgUserStmt
 import Spike.Lib.LowerX64.G1TgTgt
+import Spike.Lib.LowerShapeC2NoTail
+import Spike.Lib.Src.Walk2Facts
 
 namespace Spike.Lib.LowerX64
 
@@ -40,10 +42,12 @@ theorem not_wcL_user (g : String) : ¬ WcL (Scc.Lower.Names.user g) := by
 
 /-- **A user function of an `Accepted2` program**: a user name, every block
 of `lowerC2`'s shape, every branch to one of its blocks. -/
-theorem funcs2_c2 {p : CoreTerm.Prog} {obj : Scc.ObjLayout} {ws : List Spike.Lib.LowerNode.Low2}
+theorem funcs2_c2 {p : CoreTerm.Prog} (hp : Scc.Lower.Accepted2 p = true) {obj : Scc.ObjLayout}
+    {ws : List Spike.Lib.LowerNode.Low2}
     (hws : Pairwise2 (LowC2 p obj) (compiled2 p) ws) {f : Scc.IR.Func} (hf : f ∈ funcs2 p ws) :
     (∃ g, f.name = Scc.Lower.Names.user g) ∧ (∀ b ∈ f.blocks, BlockC2 b) ∧
-      ∀ b ∈ f.blocks, ∀ L ∈ termTgts b.term, ∃ b' ∈ f.blocks, b'.label = L := by
+      (∀ b ∈ f.blocks, ∀ L ∈ termTgts b.term, ∃ b' ∈ f.blocks, b'.label = L) ∧
+      ∀ b ∈ f.blocks, ∀ g ws, b.term ≠ .tail g ws := by
   unfold funcs2 at hf
   rw [← List.map_uncurry_zip_eq_zipWith, List.mem_map] at hf
   obtain ⟨⟨d, w⟩, hdw, rfl⟩ := hf
@@ -51,11 +55,17 @@ theorem funcs2_c2 {p : CoreTerm.Prog} {obj : Scc.ObjLayout} {ws : List Spike.Lib
   obtain ⟨-, -, hlow⟩ := hws.2 _ hdw
   have hres := lowerC2_resC2 _ _ _ _ _ _ _ hlow
   have hbr := lowerC2_brClosed _ _ _ _ _ _ _ hlow
-  refine ⟨⟨_, rfl⟩, fun b hb => ?_, func2_brClosed hbr⟩
-  simp only [Spike.Lib.LowerShape.func2, List.mem_cons] at hb
-  rcases hb with rfl | hb
-  · exact ⟨hres.1, hres.2.1⟩
-  · exact hres.2.2 b hb
+  have hnt := Spike.Lib.LowerShape.lowerC2_noTail _ _ _ _ _ _ _ hlow
+    (Spike.Lib.LowerNode.noTail_ofCompiled2 hp (List.of_mem_zip hdw).1)
+  refine ⟨⟨_, rfl⟩, fun b hb => ?_, func2_brClosed hbr, fun b hb => ?_⟩
+  · simp only [Spike.Lib.LowerShape.func2, List.mem_cons] at hb
+    rcases hb with rfl | hb
+    · exact ⟨hres.1, hres.2.1⟩
+    · exact hres.2.2 b hb
+  · simp only [Spike.Lib.LowerShape.func2, List.mem_cons] at hb
+    rcases hb with rfl | hb
+    · exact hnt.1
+    · exact hnt.2 b hb
 
 /-- **A user function's directives form a `UserPart`**, from its blocks'
 shape and its direct jumps' targets (user labels of the function, none of
@@ -79,9 +89,9 @@ theorem userPart_of {P : Scc.IR.Program} {areas} {f : Scc.IR.Func} {n : Nat} {r}
 /-- **Each user function's code is a user function's segment**
 (`UserPartStmt`). -/
 theorem userPartStmt : UserPartStmt := by
-  intro cfg p ws rt _ hws _ f hf areas n r h
-  obtain ⟨⟨g, hname⟩, hblk, hbr⟩ := funcs2_c2 hws hf
-  exact userPart_of h hname hblk (userFunc_tgts h g hname hblk hbr)
+  intro cfg p ws rt hp hws _ f hf areas n r h
+  obtain ⟨⟨g, hname⟩, hblk, hbr, hnt⟩ := funcs2_c2 hp hws hf
+  exact userPart_of h hname hblk (userFunc_tgts h g hname hblk hbr hnt)
 
 /-- info: 'Spike.Lib.LowerX64.userPartStmt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

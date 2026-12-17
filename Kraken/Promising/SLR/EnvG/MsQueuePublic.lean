@@ -15,9 +15,8 @@ configuration reachable under `Arch.armv8`, for all layouts.
   the first (`hB_D`, from `Dn`: its anchor's facts lift to the final memory
   by `DoneD.mono`, and `prom = []` makes the resource the thread's).
 - **Rules**: `ThreadRuleRXF.ofSafelyEnvGFCAdj` from `enq_envGCAdj` /
-  `deq_envGCAdj` (`EnvG/MsQueueVCGen.lean`); per-thread no-fault by
-  `noFaultRuleF_ofSafelyEnvGFCAdj_struct` (`enqRule_noFault`,
-  `deqRule_noFault`).
+  `deq_envGCAdj` (`EnvG/MsQueueVCGen.lean`); no per-thread no-fault
+  statement (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 - **Start**: `invGFCAdj_init` at `σInit` with `tRes`/`ghost₀`
   (`EnvG/MsQueueGhost.lean`): the enqueuer holds half of `head`/`tail` and
   every other location whole (`E0`, `e0_init`), the dequeuer the other
@@ -77,10 +76,6 @@ noncomputable def enqRule (P : Params) : ThreadRuleRXF (I := isa) Arch.armv8 (MB
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postE P) (planE_valid P) enqProg_rmwLive
     enqProg_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_E P)
 
-/-- **The enqueuer's rule excludes faults** (unconditional in promises). -/
-theorem enqRule_noFault (P : Params) : NoFaultRuleF (enqRule P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ enqProg_noFault
-
 end RuleE
 
 section RuleD
@@ -108,10 +103,6 @@ theorem hB_D (P : Params) : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : E
 noncomputable def deqRule (P : Params) : ThreadRuleRXF (I := isa) Arch.armv8 (MB P) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postD P) (planD_valid P) deqProg_rmwLive
     deqProg_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_D P)
-
-/-- **The dequeuer's rule excludes faults** (unconditional in promises). -/
-theorem deqRule_noFault (P : Params) : NoFaultRuleF (deqRule P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ deqProg_noFault
 
 end RuleD
 

@@ -131,6 +131,8 @@ theorem call_mem_lowerC2 {cx : Scc.Lower.Ctx} {x g : String} {is : List String} 
   | nonnull => intro env n l k r hr; simp [lowerC2] at hr
   | casOk => intro env n l k r hr; simp [lowerC2] at hr
   | casFail => intro env n l k r hr; simp [lowerC2] at hr
+  | caseL => intro env n l k r hr; simp [lowerC2] at hr
+  | caseR => intro env n l k r hr; simp [lowerC2] at hr
 
 /-- **A `call` of a closed form is a callee of its `func2`** (`callees`). -/
 theorem mem_callees_func2 {name : Scc.IR.Sym} {ps sc hq : List Scc.IR.Reg} {r : Res2} {ds : List Scc.IR.Reg}
@@ -259,9 +261,117 @@ theorem limOk2 (hp : Scc.Lower.Accepted2 p = true) : LimOk2Stmt h hp := by
     (J := Spike.Lib.AllocReach.IN (Spike.Lib.A64.Rt.arOf (Ly).Λ) (fun _ => none) (fun _ => 0) J)
     (ab := ab2 p (Ly).lab) h0
   rw [← e] at h1
+  have hal : (limA (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64))).toNat % 8 = 0 := by
+    rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))
   revert hroom
   generalize ab2 p (Ly).lab = ab at h1 ⊢
-  cases ab <;> exact fun hroom => ⟨h1.rt, h1.mp, hun, hroom⟩
+  cases ab <;> exact fun hroom => ⟨h1.rt, h1.mp, hun, hroom, hal⟩
+
+section Fam
+
+variable {exe : _root_.Executable} {prog : List Directive} {endPc : Int64} {RaOk : BitVec 64 → Prop}
+  {Cd : BitVec 64 → Int64 → List Directive → Prop} {i : Expr → String → Nat → Option Nat}
+  {T : Nat → Expr → Prop}
+  (F : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d → FnCode3 exe prog endPc RaOk Cd i (T j) d)
+  (hs2 : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d),
+    ∃ (w : Spike.Lib.LowerNode.Low2) (fi : Nat), Spike.Lib.LowerNode.LowC2 p cfg.layout.obj d w ∧
+      (F j d hd).na = w.na ∧
+      (func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc w.hp w.r, fi) ∈
+        (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx ∧
+      (F j d hd).cx = Scc.Cert.Code1A64.ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi
+        (func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc w.hp w.r))
+
+include h hs2 in
+/-- **A compiled block's row at its frame** (`row2_of_placeOK` at a family). -/
+theorem rowF_of_placeOK {j : Nat} {d : Decl}
+    (hd : (compiled2 p)[j]? = some d) :
+    ∃ (w : Spike.Lib.LowerNode.Low2) (a : String) (nf : Nat),
+      Spike.Lib.LowerNode.LowC2 p cfg.layout.obj d w ∧
+      row? (OUT).place.need (Scc.Lower.Names.user d.name) = some (a, (F j d hd).cx.frame, nf) ∧
+      (F j d hd).cx.frame ≤ nf ∧
+      ∀ g ∈ (callees (func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc w.hp
+          w.r)).1, ∀ a' fg ng, row? (OUT).place.need g = some (a', fg, ng) → (F j d hd).cx.frame + ng ≤ nf := by
+  obtain ⟨w, fi, hw, -, hmem, hcx⟩ := hs2 j d hd
+  have hc := fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p)
+  have h1 := needOk1_of_fnOk1 (fnOk1_of_fnCode1Ok hc hmem rfl)
+  rw [← hcx] at h1
+  obtain ⟨a, nf, hr, hle, hcal⟩ := needOk1_row h1
+  exact ⟨w, a, nf, hw, hr, hle, hcal⟩
+
+include h hs2 in
+/-- **A compiled block's room covers its frame and the slack** (`room2Own` at a family). -/
+theorem roomOwnF : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d) (s : Nat) (lo : Int),
+    NeedRoomA (OUT).place.need (Scc.Lower.Names.user d.name) s lo →
+      lo ≤ -(((F j d hd).cx.frame : Int) + s) := by
+  intro j d hd s lo hR
+  obtain ⟨-, a, nf, -, hr, hle, -⟩ := rowF_of_placeOK h F hs2 hd
+  obtain ⟨a', f', n, hr', hlo⟩ := hR
+  rw [hr] at hr'
+  cases hr'
+  omega
+
+variable (hlcx : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d),
+    (F j d hd).lcx = Spike.Lib.LowerNode.lcx2 p cfg.layout.obj d)
+  (hord : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d → ∀ {x g : String} {is : List String} {a : At}
+    {ts : List Ty} {e' : Expr}, Spike.Lib.LowerNode.TailOf (.let_ x (.call g is a ts) e') d.body →
+    (Scc.Frontend.externs p).find? (·.1 == g) = none → ∀ {dg : Decl}, p.find? (·.name == g) = some dg →
+    ∃ j', j' < j ∧ (compiled2 p)[j']? = some dg)
+
+include h hs2 hlcx hord in
+/-- **The callee of a plain call at a point of a compiled block** (`callee2_of_placeOK` at a family). -/
+theorem calleeF_of_placeOK {j : Nat} {d : Decl}
+    (hd : (compiled2 p)[j]? = some d) {x g : String} {a : At} {e : Expr}
+    (ht : TailAt2 p j (.let_ x (.call g [] a []) e)) (hcl : Spike.Lib.LowerCall.Callee (F j d hd).lcx g) :
+    ∃ (j' : Nat) (dg : Decl) (_ : (compiled2 p)[j']? = some dg), j' < j ∧ dg.name = g ∧
+      ∃ (a1 : String) (nd : Nat) (a2 : String) (fg ng : Nat),
+        row? (OUT).place.need (Scc.Lower.Names.user d.name) = some (a1, (F j d hd).cx.frame, nd) ∧
+        row? (OUT).place.need (Scc.Lower.Names.user g) = some (a2, fg, ng) ∧
+        (F j d hd).cx.frame + ng ≤ nd := by
+  have hl := hlcx j d hd
+  obtain ⟨hx, dg, hf, -⟩ := hcl
+  rw [hl] at hx hf
+  obtain ⟨j', hlt, hj'⟩ := hord j d hd (ht d hd) hx hf
+  have hn : dg.name = g := by simpa using List.find?_some hf
+  obtain ⟨w, a1, nd, hw, hr, -, hcal⟩ := rowF_of_placeOK h F hs2 hd
+  obtain ⟨-, a2, ng, -, hrg, -, -⟩ := rowF_of_placeOK h F hs2 hj'
+  rw [hn] at hrg
+  obtain ⟨ds, ws, hm⟩ := call_mem_lowerC2 (cx := Spike.Lib.LowerNode.lcx2 p cfg.layout.obj d) (ht d hd) hx hw.2.2
+  exact ⟨j', dg, hj', hlt, hn, a1, nd, a2, _, ng, hr, hrg, hcal _ (mem_callees_func2 hm) _ _ _ hrg⟩
+
+include h hs2 hlcx hord in
+/-- **`room2Callee` at a family.** -/
+theorem roomCalleeF : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d) (x g : String) (a : At) (e : Expr)
+    (s : Nat) (lo : Int),
+    TailAt2 p j (.let_ x (.call g [] a []) e) → Spike.Lib.LowerCall.Callee (F j d hd).lcx g →
+    NeedRoomA (OUT).place.need (Scc.Lower.Names.user d.name) s lo →
+    ∃ (j' : Nat) (dg : Decl) (_ : (compiled2 p)[j']? = some dg), j' < j ∧ dg.name = g ∧
+      NeedRoomA (OUT).place.need (Scc.Lower.Names.user g) s (lo + ((F j d hd).cx.frame : Int)) := by
+  intro j d hd x g a e s lo ht hcl hR
+  obtain ⟨j', dg, hj', hlt, hn, a1, nd, a2, fg, ng, hr, hrg, hle⟩ := calleeF_of_placeOK h F hs2 hlcx hord hd ht hcl
+  refine ⟨j', dg, hj', hlt, hn, a2, fg, ng, hrg, ?_⟩
+  obtain ⟨a', f', n, hr', hlo⟩ := hR
+  rw [hr] at hr'
+  cases hr'
+  omega
+
+include h hs2 hlcx hord in
+/-- **`lim2Callee` at a family.** -/
+theorem limCalleeF : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d) (x g : String) (a : At) (e : Expr)
+    (G : Val → Prop) (sp sp' : Nat),
+    TailAt2 p j (.let_ x (.call g [] a []) e) → Spike.Lib.LowerCall.Callee (F j d hd).lcx g →
+    sp' + (F j d hd).cx.frame = sp →
+    LimRoomA (OUT).place.need (Scc.Lower.Names.user d.name) G sp →
+    LimRoomA (OUT).place.need (Scc.Lower.Names.user g) G sp' := by
+  intro j d hd x g a e G sp sp' ht hcl hsp hL
+  obtain ⟨j', dg, hj', hlt, hn, a1, nd, a2, fg, ng, hr, hrg, hle⟩ := calleeF_of_placeOK h F hs2 hlcx hord hd ht hcl
+  refine ⟨a2, fg, ng, hrg, fun v hv => ?_⟩
+  obtain ⟨a', f', n, hr', hv'⟩ := hL
+  rw [hr] at hr'
+  cases hr'
+  have := hv' v hv
+  omega
+
+end Fam
 
 end Place
 
@@ -295,3 +405,18 @@ end Spike.Lib.LowerA64
 
 /-- info: 'Spike.Lib.LowerA64.limOk2' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.limOk2
+
+/-- info: 'Spike.Lib.LowerA64.rowF_of_placeOK' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.rowF_of_placeOK
+
+/-- info: 'Spike.Lib.LowerA64.roomOwnF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.roomOwnF
+
+/-- info: 'Spike.Lib.LowerA64.calleeF_of_placeOK' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.calleeF_of_placeOK
+
+/-- info: 'Spike.Lib.LowerA64.roomCalleeF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.roomCalleeF
+
+/-- info: 'Spike.Lib.LowerA64.limCalleeF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.limCalleeF

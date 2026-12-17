@@ -145,7 +145,7 @@ theorem wake_main_pre_segW {W : Frag isaLSE2} {K : State → State → Prop}
   let lab := (_root_.Executable.labels exe).label
   have e1 : lab ".L1_scc_rt_main.sp0" = lab ".L1_scc_rt_main.0_entry" + Int64.ofNat (4 * 2) :=
     label_labelGap hp hg1
-  refine SegW.seq (prologue_seg_ofW hp hend hpro (nb := wN0 lab J) (by decide) (by decide) hF hR hal
+  refine SegW.seq (prologue_seg_ofW (htcb8 := fun σ c hJ => (hlimM σ c hJ).al) hp hend hpro (nb := wN0 lab J) (by decide) (by decide) hF hR hal
     (by show R.lo ≤ -48; omega) hhi (by simp [Spike.Lib.offOk]) rfl
     (by show SO.le ⟨-48, []⟩ (oFr 48) = true; decide) hW.pro ?_)
     (SegW.seq (Q := At exe endPc R F (wNC lab J))

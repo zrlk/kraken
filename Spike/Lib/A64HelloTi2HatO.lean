@@ -136,6 +136,7 @@ theorem hti_HO {L : RuntimeLayout} {W X : FragS isaLSE2} {ms : List TermRun.Fram
     exact hS.2.1
   -- the nodes inside `WSH ∧ OffW` at `X0TH`, then at `NoMsrAt`
   have hT := Spike.Lib.A64.HelloPh.Ti2OffW.ti2_WSH_off (P := Pz (r1Of L.lab))
+    (htcb8 := by show (Spike.Lib.A64.Flow.Ret0.pinA L.lab + 144#64).toNat % 8 = 0; rw [L.lab_pin]; exact Spike.Lib.Align.toNat_add8 (L.words_al _ L.pin_mem) (by decide))
     (L := L) (a := a) (rS := r1Of L.lab) (ar := ar) (p := p) (Dt := Dt) (Cl := Cw)
     (Ctx := Ctx) (lbl := lbl) (lsize := lsize) (frM := frM c0)
     (X0 := X0TH L (L.lab siteL))

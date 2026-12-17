@@ -166,7 +166,7 @@ theorem reserve_segW {W : Frag isa} {K : State → State → Prop} {kp : Nat}
     obtain ⟨h1, h2, h3, h4, h5⟩ := rArg_walk (_root_.Executable.labels exe).label _ hJ ha
     exact .inl ⟨RN.rmw, by rw [h1]; exact ofNat_add' _ 7 15, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case rmw =>
-    refine ownXadd_ndW (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ownXadd_ndW (hA8 := hres.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend bRmw rfl) hres.own (hW RN.rmw) fun m σ c _ hD hJ => ?_
     dsimp only [rvN] at hJ ⊢
     obtain ⟨rfl, hJ, ha, hc⟩ := hJ
@@ -248,7 +248,8 @@ theorem reserveW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout ex
     {R : Region} (hR : R.OK) (hlo : R.lo ≤ -40) (hhi : 8 ≤ R.hi) (q : ResG)
     (hq : q.c0 = c0) (hra : q.g.ra = ra.toBitVec) (hph : ResPh okPc ph Tk ownOf lab ra)
     (hmN : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨ntA lab, 8⟩ = true)
-    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA lab) 8 = none) :
+    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA lab) 8 = none)
+    (hN8 : (ntA lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, ReserveW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F q i := by
   have h := hin
   simp only [reserveIn, siAt, Bool.and_eq_true] at h
@@ -278,7 +279,7 @@ theorem reserveW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout ex
       (hnr rArg_noRet) (fun _ _ _ => rfl) (hT _ (by simp [resPcs]))
   case rmw =>
     dsimp only [ReserveW]; rw [hI.labOk]
-    refine nodeW_xadd_pre (p := rmwPc lab) hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk
+    refine nodeW_xadd_pre (ha8 := hN8) (p := rmwPc lab) hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk
       (hT _ (by simp [resPcs])) (hT _ (by simp [resPcs])) (fun σ _ hJ => ?_) hmN hunN hph.rmwIn
       fun σ _ hJ => ?_
     · obtain ⟨-, -, -, hc⟩ := hJ

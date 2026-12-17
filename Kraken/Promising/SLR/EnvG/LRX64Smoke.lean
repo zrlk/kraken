@@ -17,8 +17,8 @@ address, `MachineData.rmwPlain`; under `Arch.tso` the store is a release).
   resource and the ghost's release predicates). The same VC by `vcgen`:
   `incRelX_vcgen` (`vcgen [inc32_shared_spec]`, at `CodeEnv := layout incRelX`).
 - The rule: `incRelX_rule` (`ThreadRuleRX.ofSafelyEnvGLRX`, the shape from
-  `dirs_lrX`), `incRelX_noFault` (`noFaultRule_ofSafelyEnvGLRX_struct`,
-  `dirs_no_fault`), and `incRelX_inv_init` (the rule's invariant at the
+  `dirs_lrX`), `incRelX_noFault` (`noFaultRule_ofSafelyEnvGLRX_struct_in`,
+  `dirs_no_fault_code_in`, for an aligned layout), and `incRelX_inv_init` (the rule's invariant at the
   initial configuration from the VC, `invGLRX_init`).
 
 What is shown: the load-then-release tree is accepted by the rule link, and
@@ -75,8 +75,10 @@ example : True := by
   fail_if_success (have : DirsLRX Arch.tso (layout lockIncX) := by dirs_lrX lockIncX)
   trivial
 
-/-- The unlocked increment is fault-free. -/
-theorem incRelX_noFaultDirs : DirsNoFault (layout incRelX) := by dirs_no_fault incRelX
+/-- The unlocked increment never faults where an environment restricted to
+an aligned `S` runs it (rule H). -/
+theorem incRelX_noFaultDirs {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout incRelX) := by
+  dirs_no_fault_code_in incRelX hS
 
 /-! ## The VC in `EnvGLRX` -/
 
@@ -132,10 +134,10 @@ def incRelX_rule (hpl : pl.Valid) (hS : Le16 S) :
   ThreadRuleRX.ofSafelyEnvGLRX (S := S) (post := incPost) hpl hS (lrTreeX_of_dirs incRelX_lr)
     postOfX_end (not_instrStepEnv_of_end_labels _ 0) (fun _ _ _ _ _ _ _ _ _ _ => trivial)
 
-/-- **The increment's rule excludes faults.** -/
-theorem incRelX_noFault (hpl : pl.Valid) (hS : Le16 S) :
+/-- **The increment's rule excludes faults**, for an aligned layout. -/
+theorem incRelX_noFault (hpl : pl.Valid) (hS : Le16 S) (hal : S.Aligned) :
     NoFaultRule (incRelX_rule (tid := tid) hpl hS) :=
-  noFaultRule_ofSafelyEnvGLRX_struct _ _ _ _ _ _ incRelX_noFaultDirs
+  noFaultRule_ofSafelyEnvGLRX_struct_in _ _ _ _ _ _ (incRelX_noFaultDirs hal)
 
 /-- **The rule's invariant at the initial configuration**, from the VC. -/
 theorem incRelX_inv_init [CodeEnv] (henv : cenv = layout incRelX) {ss : List isa.State} {m : List (Loc × Val)}

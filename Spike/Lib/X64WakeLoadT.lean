@@ -58,6 +58,22 @@ theorem l0T_some (hstat : Λ.static = fun _ => none) {l : WeakMem.AllocLabel} {b
   · exact ⟨by assumption, (Option.some.inj h).symm⟩
   · rw [hstat] at h; cases h
 
+/-- **Every placed label of `L0T` is 8-aligned** (no static label; the box at `tcb0`, `pinned` 16-aligned). -/
+theorem l0T_al (hwf : Λ.WF) (hstat : Λ.static = fun _ => none) :
+    ∀ l b, L0T lbs Λ l = some b → b % 8 = 0 := fun _ _ h => by
+  obtain ⟨-, rfl⟩ := l0T_some hstat h
+  have hal : Λ.pinned.lo % 16 = 0 := hwf.aligned _ (by simp [Scc.Sem.Layout.regions])
+  unfold tcb0; omega
+
+/-- **Every placed label of `upd L0T l b` is 8-aligned** at an 8-aligned `b`. -/
+theorem l0T_upd_al (hwf : Λ.WF) (hstat : Λ.static = fun _ => none) {l : WeakMem.AllocLabel} {b : Nat}
+    (hb : b % 8 = 0) : ∀ l' a, Spike.Lib.X64ConsumerA.upd (L0T lbs Λ) l b l' = some a → a % 8 = 0 := by
+  intro l' a h
+  unfold Spike.Lib.X64ConsumerA.upd at h
+  split at h
+  · cases h; exact hb
+  · exact l0T_al hwf hstat _ _ h
+
 /-- The box's range: no word, inside `Λ.pinned`, aligned. -/
 theorem tcb0_range (hwf : Λ.WF) (hpz : 8 ≤ Λ.pinned.size) {ls : Lsize} :
     tcb0 Λ % 8 = 0 ∧ ls0T lbs ls (mainTidLbl lbs) = 0 ∧ (lrange (ls0T lbs ls) (mainTidLbl lbs) (tcb0 Λ)).Sub Λ.pinned := by

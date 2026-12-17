@@ -55,6 +55,14 @@ theorem pinA_add {c : Nat} (hc : c < 2 ^ 32) :
   have := pinA_small hpl i
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : c < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
 
+/-- **`pinA + c` is 8-aligned** for `c % 8 = 0` (`words_al` at `pinA`). -/
+theorem pinA_al {c : Nat} (hc : c < 2 ^ 32) (h8 : c % 8 = 0) :
+    ((RuntimeLayout.ofPlaceW hpl i).pinA + BitVec.ofNat 64 c).toNat % 8 = 0 := by
+  have h0 := (RuntimeLayout.ofPlaceW hpl i).words_al _ (RuntimeLayout.ofPlaceW hpl i).pin_mem
+  change (RuntimeLayout.ofPlaceW hpl i).pinA.toNat % 8 = 0 at h0
+  rw [pinA_add hpl i hc]
+  omega
+
 /-- **A word of the first TCB clear of `.data` has its bytes in `pinned`.** -/
 theorem tcb_pinned {j : Nat} (hj : j < 7) (hj0 : 0 < j) :
     ∀ k < 8, (RuntimeLayout.ofPlaceW hpl i).Λ.pinned.contains
@@ -89,7 +97,8 @@ theorem stOk_pinned (g : Gh) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakM
     {x : KState} {tid : Nat} {th : Thread isaLSE2} {r1 : Range} {tls : Nat}
     (hh : handed x tid (r1.lo + r1.size) = some (tid, r1))
     (hsub : r1.Sub (RuntimeLayout.ofPlaceW hpl i).Λ.stackPool) (hsz : r1.size = 16384)
-    {exe : _root_.Executable} {endPc : Int64} :
+    {exe : _root_.Executable} {endPc : Int64}
+    (ha8 : a.toNat % 8 = 0) :
     StOk (wakeMs hpl i g) (DFrame (childR (r1.lo + r1.size) (-16384))
         (childAfter abi x tid th (r1.lo + r1.size) tls).st.st.1) exe endPc a v := by
   have hwf := Spike.Lib.WakeQ.hwf_ofPlaceOK hpl i
@@ -107,7 +116,7 @@ theorem stOk_pinned (g : Gh) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakM
     have hk' := ha k hk
     simp only [Range.contains] at hs hk'
     omega
-  refine ⟨fun ⟨l, b, hl, hx⟩ => hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩, ⟨mapped_K0_pinned ha, fun _ => ⟨fun k hk => ?_, ?_⟩⟩, hG, ?_⟩
+  refine ⟨fun ⟨l, b, hl, hx⟩ => hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩, ⟨mapped_K0_pinned ha, fun _ => ⟨fun k hk => ?_, ?_⟩⟩, hG, ?_, ha8⟩
   · exact .inr (.inr (ha k (by simpa [Scc.Sem.Kernel.locBytes] using hk)))
   · rintro ⟨l, b, hl, hx⟩
     exact hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩
@@ -137,7 +146,7 @@ theorem childSt_I (g : Gh) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem
         (childAfter abi x tid th (r1.lo + r1.size) tls).st.st.1) exe endPc a 1#64 := by
   have hlo := pinned_lo_le hpl i
   rcases ha with rfl | rfl
-  · refine stOk_pinned hpl i g hm (fun k hk => ?_) (.inr ?_) hh hsub hsz
+  · refine stOk_pinned hpl i g hm (fun k hk => ?_) (.inr ?_) hh hsub hsz (pinA_al hpl i (c := 24) (by decide) (by decide))
     · have := tcb_pinned hpl i (j := 3) (by decide) (by decide) k hk
       rw [show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl, pinA_add hpl i (by decide)]
       exact this
@@ -145,7 +154,7 @@ theorem childSt_I (g : Gh) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem
         | exact Spike.Lib.A64.PhRec.gOf_ne (Spike.Lib.A64.PhRec.pin_ne (by decide)) _
         | exact Spike.Lib.WakeGOf2.gOf2_ne (Spike.Lib.A64.PhRec.pin_ne (by decide))
             (Spike.Lib.WakeGOf2.pin_ne2 (by decide)) _
-  · refine stOk_pinned hpl i g hm (fun k hk => ?_) (.inr ?_) hh hsub hsz
+  · refine stOk_pinned hpl i g hm (fun k hk => ?_) (.inr ?_) hh hsub hsz (pinA_al hpl i (c := 160) (by decide) (by decide))
     · rw [show (160#64 : BitVec 64) = BitVec.ofNat 64 160 from rfl, pinA_add hpl i (by decide)]
       simp only [Range.contains]; omega
     · first

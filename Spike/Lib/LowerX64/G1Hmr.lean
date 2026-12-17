@@ -31,6 +31,13 @@ theorem hmr_tp0 (L : Spike.Lib.X64.Rt.RuntimeLayout) :
   rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]
   exact (L.words_mapped _ (L.fld_mem (by decide))).2.1
 
+/-- **The first TCB's limit word is 8-aligned** at any runtime layout `L`
+(`words_al` at the limit field, `fld_mem`; rule H). -/
+theorem hL8_tp0 (L : Spike.Lib.X64.Rt.RuntimeLayout) :
+    (limA (tpOf (pinA L.lab + 0#64 + 8#64))).toNat % 8 = 0 := by
+  rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]
+  exact L.words_al _ (L.fld_mem (by decide))
+
 section G1Hmr
 
 variable {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {Λ : Scc.Sem.Layout} {p : Prog}
@@ -49,6 +56,10 @@ local notation "TP0" => tpOf (pinA (Ly).lab + 0#64 + 8#64)
 layout (`hmr_tp0`): `hmr` at `CxCore2.htp`'s thread pointer. -/
 theorem hmr_TP0 : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 (Ly).Λ) false ⟨limA TP0, 8⟩ = true :=
   hmr_tp0 _
+
+/-- **The first TCB's limit word is 8-aligned** at the assembled theorem's layout (`hL8_tp0`). -/
+theorem hL8_TP0 : (limA TP0).toNat % 8 = 0 :=
+  hL8_tp0 _
 
 end G1Hmr
 

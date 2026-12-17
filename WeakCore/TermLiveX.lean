@@ -251,7 +251,7 @@ theorem stepsX_size {c c' : Cfg} (h : StepsX p k arch c c') : c.ths.size ≤ c'.
     · cases hs with
       | thread i h1 _ => have := threadSteps_size h1; omega
       | prom i a v w _ _ _ => simpa [promise_size] using ih
-      | havoc i _ h1 _ => obtain ⟨-, -, -, -, -, hsz, -⟩ := h1.st; omega
+      | havoc i _ h1 _ => obtain ⟨-, -, -, -, -, hsz, -⟩ := h1.stF; omega
     · obtain ⟨i, hb⟩ := spawn_iff.1 hs
       have := (spawnBy_sound hb).2.2
       omega

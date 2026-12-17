@@ -158,15 +158,17 @@ theorem wcMidW_wcGH (hR : R.OK) (hR8 : R.base.toNat % 8 = 0) (hRlo : R.lo ≤ -3
     (hband : BandTiH L R)
     (htidW : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 Λ) true ⟨tH L.lab + 56#64, 8⟩ = true ∧
       (∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none) ∧
-      ∀ w, (⟨tH L.lab + 56#64, 8⟩, w) ∉ own2aH L (ntA L.lab) 0) :
+      ∀ w, (⟨tH L.lab + 56#64, 8⟩, w) ∉ own2aH L (ntA L.lab) 0)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     WcMidWH (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGH L (ntA L.lab)) s)
       (Spike.Lib.X64.PhRec.K L rK) L.exe L.endPc R F F₂ ms J1 Q :=
-  ⟨WcW.wcResW_wcGH hp hlo hΛ hlab hsite (rS := rK) hR hR8 (by omega) hhi hsepN hmN hunN,
+  ⟨WcW.wcResW_wcGH hp hlo hΛ hlab hsite (rS := rK) hR hR8 (by omega) hhi hsepN hmN hunN (hN8 := hN8),
     fun c0 sl me cA fr _ => wcSp3W_wcGH hp hlo hΛ hlab hsite (ntA L.lab) hR hRlo hhi
       (rS := ⟨Λ.stackPool.lo, 0⟩) rK (fun m _ => stackM_nil _ m) (by simp only [Range.Sub]; omega)
       (fun _ m' _ _ => stackM_nil _ m') (fun _ m' _ _ => stackM_nil _ m') hb hsep hhdr hmP hmH hunP hunH
       c0 sl me cA fr,
-    fun _ _ _ _ _ _ => wcSp4W_wcGH hp hlo hΛ hlab hsite (rS := rK) (ntA L.lab) hR (by omega) hhi hband htidW,
+    fun _ _ _ _ _ _ => wcSp4W_wcGH hp hlo hΛ hlab hsite (rS := rK) (ntA L.lab) hR (by omega) hhi hband htidW
+      (ht8 := by show (tH L.lab + 56#64).toNat % 8 = 0; rw [tH, L.lab_pin]; exact Spike.Lib.Align.toNat_add8 (k := 56) (Spike.Lib.Align.toNat_add8 (k := 144) (L.words_al _ L.pin_mem) (by decide)) (by decide)),
     fun _ _ _ _ _ _ _ _ => wcSp6PW_wcGH hp hlo hΛ hlab hsite (ntA L.lab) hR (by omega) hhi⟩
 
 end Inst

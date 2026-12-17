@@ -1,12 +1,13 @@
 import Spike.Lib.Src.NoAcq
 import Spike.Lib.Src.NJLB
+import Scc.Lower.Spec3
 
 /-!
 **The source's exchange cells are written** (ISA-neutral): a source-reach
 invariant for the `xchg` side of the source safety (`SrcSafeS.xchg`). Every
 frame of every thread is either
 
-- (W) at a point of an `Accepted2` body (`body2` with its known values `cs`
+- (W) at a point of an `Accepted3a` body (`body3`, which contains `Accepted2`'s `body2` with its known values `cs`
   and buffers `bufs`), its environment binding each buffer of `bufs` to a
   label whose first cells have messages (`SBufsA`) and each known value to its
   number (`SCs`); or
@@ -16,11 +17,11 @@ frame of every thread is either
 A suspended frame is W after its call's result (`unbuf` of the result's name)
 or E. Entering a block gives a W frame with no buffer, or an E frame
 (`BlocksB`). Nothing about values or types is tracked: an exchange's cell
-needs only its buffer's binding and `body2`'s index bound.
+needs only its buffer's binding and `body3`'s index bound.
 
 - `XOp`, `WB`, `FrB`, `SusB`, `ThB`, `CfgB`: the invariant; `.mono` in the
   memory;
-- `BlocksB p`: every block is E or a `body2` body from no buffer;
+- `BlocksB p`: every block is E or a `body3` body from no buffer;
 - `tstep_thB`: one step of a thread; `reach_cfgB`: every reachable
   configuration (with `CfgNoS AcqOp`, which excludes spawns);
 - `WB.xchgSite_cell`, `CfgB.xchg`: an exchange site's cell has a message.
@@ -29,7 +30,7 @@ needs only its buffer's binding and `body2`'s index bound.
 namespace Spike.Lib.LowerNode
 
 open CoreLang CoreTerm A9NoSpawn TermRun Scc.Sem
-open Scc.Lower (body2 unbuf constOf bindC elem2 atom1)
+open Scc.Lower (body3 unbuf constOf bindC elem2 atom1)
 
 /-- **The exchanges**: of a cell and of a buffer's slot. -/
 def XOp : Op → Prop
@@ -41,7 +42,7 @@ abbrev LAll : WeakMem.AllocLabel → Prop := fun _ => True
 
 /-- **A frame at a point of an `Accepted2` body** with its buffers written. -/
 def WB (mem : WeakMem.Memory) (e : Expr) (env : Env) : Prop :=
-  ∃ cx cs bufs scope, body2 cx cs bufs scope e = true ∧ SBufsA env bufs LAll mem ∧ SCs env cs
+  ∃ cx cs bufs scope, body3 cx cs bufs scope e = true ∧ SBufsA env bufs LAll mem ∧ SCs env cs
 
 /-- **A current frame**: W or free of exchanges. -/
 def FrB (mem : WeakMem.Memory) (e : Expr) (env : Env) : Prop := WB mem e env ∨ NoS XOp e
@@ -49,7 +50,7 @@ def FrB (mem : WeakMem.Memory) (e : Expr) (env : Env) : Prop := WB mem e env ∨
 /-- **A suspended frame**: W once its call's result is bound, or free of
 exchanges. -/
 def SusB (mem : WeakMem.Memory) (fr : Frame) : Prop :=
-  (∃ cx cs bufs scope, body2 cx (unbuf fr.x cs) (unbuf fr.x bufs) (fr.x :: scope) fr.body = true ∧
+  (∃ cx cs bufs scope, body3 cx (unbuf fr.x cs) (unbuf fr.x bufs) (fr.x :: scope) fr.body = true ∧
     SBufsA fr.env bufs LAll mem ∧ SCs fr.env cs) ∨ NoS XOp fr.body
 
 /-- **A thread**: its current frame and every suspended one. -/
@@ -60,7 +61,7 @@ def CfgB (c : Cfg) : Prop := ∀ (i : Nat) (th : TTh), c.ths[i]? = some th → T
 
 /-- **Every block is E or an `Accepted2` body from no buffer.** -/
 def BlocksB (p : Prog) : Prop :=
-  ∀ d ∈ p, NoS XOp d.body ∨ ∃ cx scope, body2 cx [] [] scope d.body = true
+  ∀ d ∈ p, NoS XOp d.body ∨ ∃ cx scope, body3 cx [] [] scope d.body = true
 
 /-! ## Memory growth -/
 
@@ -115,17 +116,17 @@ theorem frB_entry {p : Prog} (hp : BlocksB p) {d : Decl} (hd : d ∈ p) (mem : W
 
 section step
 
-variable {mem mem' : WeakMem.Memory} {cx : Scc.Lower.Cx2} {cs bufs : List (String × Nat)} {scope : List String}
+variable {mem mem' : WeakMem.Memory} {cx : Scc.Lower.Cx3} {cs bufs : List (String × Nat)} {scope : List String}
   {env : Env} {x : String} {t : Ty} {ws : List Word} {e : Expr}
 
 /-- **`let x = op`** that drops `x` from the known values and buffers. -/
-theorem wB_let (hm : TermCert.MemExt mem mem') (hb : body2 cx (unbuf x cs) (unbuf x bufs) (x :: scope) e = true)
+theorem wB_let (hm : TermCert.MemExt mem mem') (hb : body3 cx (unbuf x cs) (unbuf x bufs) (x :: scope) e = true)
     (hB : SBufsA env bufs LAll mem) (hC : SCs env cs) : WB mem' e ((x, t, ws) :: env) :=
   ⟨cx, _, _, _, hb, (hB.cons x t ws).mono (fun _ h => h) (fun _ => hasCell_of_memExt hm), hC.cons x t ws⟩
 
 /-- **`let x = a`** (or `nameI a`): `x` known when `a` is. -/
 theorem wB_letC {a : At} (hm : TermCert.MemExt mem mem')
-    (hb : body2 cx (bindC x (constOf cs a) cs) (unbuf x bufs) (x :: scope) e = true)
+    (hb : body3 cx (bindC x (constOf cs a) cs) (unbuf x bufs) (x :: scope) e = true)
     (hB : SBufsA env bufs LAll mem) (hC : SCs env cs) (he : ∃ t', evalAt env a = some (t', ws)) :
     WB mem' e ((x, t, ws) :: env) :=
   ⟨cx, _, _, _, hb, (hB.cons x t ws).mono (fun _ h => h) (fun _ => hasCell_of_memExt hm),
@@ -179,7 +180,7 @@ theorem susB_call {mem : WeakMem.Memory} {x : String} {op : Op} {e : Expr} {env 
   · left
     refine ⟨cx, cs, bufs, scope, ?_, by rw [he]; exact hB, by rw [he]; exact hC⟩
     rw [hx, hb]
-    cases op <;> simp [Robust.isCallOp] at hop <;> simp only [body2, Bool.and_eq_true, Bool.false_eq_true] at hb2
+    cases op <;> simp [Robust.isCallOp] at hop <;> simp only [body3, Bool.and_eq_true, Bool.false_eq_true] at hb2
     exact hb2.2
   · right; rw [hb]; exact hn.2
 
@@ -245,7 +246,7 @@ theorem thB_let (hT : ThB mem th) {x : String} {op : Op} {e : Expr} (hterm : th.
     rw [hterm] at hF
     rcases hF with hF | hn
     · obtain ⟨cx, cs, bufs, scope, hb, -, -⟩ := hF
-      simp [body2] at hb
+      simp [body3] at hb
     · exact Or.inr hn.2
   rw [TermLocal.tstep_let_gen hterm hc (fun a T h => hn ⟨a, T, h⟩)] at hr
   simp only [List.mem_map] at hr
@@ -261,20 +262,20 @@ theorem thB_let (hT : ThB mem th) {x : String} {op : Op} {e : Expr} (hterm : th.
   left
   cases op with
   | atom a =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     exact wB_letC hm hb.2 hB hC (evalOp_atom_inv hev)
   | nameI a =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     exact wB_letC hm hb.2 hB hC (evalOp_nameI_inv hev)
   | add a b | sub a b | pair a b | asLanes _ _ a | pack a _ _ =>
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     exact wB_let hm hb.2 hB hC
   | xchgAt b i v =>
-    cases b <;> cases i <;> simp only [body2, Bool.and_eq_true, Bool.false_eq_true] at hb
+    cases b <;> cases i <;> simp only [body3, Bool.and_eq_true, Bool.false_eq_true] at hb
     exact wB_let hm hb.2 hB hC
   | newBuf n τ =>
     obtain ⟨ta, wn, k, us, z, ini, hn, hk, hus, rfl, rfl, rfl⟩ := evalOp_newBuf_inv hev
-    simp only [body2, Bool.and_eq_true] at hb
+    simp only [body3, Bool.and_eq_true] at hb
     obtain ⟨⟨⟨-, -⟩, he2⟩, hmt⟩ := hb
     cases hco : constOf cs n with
     | none => rw [hco] at hmt; simp at hmt
@@ -288,7 +289,7 @@ theorem thB_let (hT : ThB mem th) {x : String} {op : Op} {e : Expr} (hterm : th.
         (sBufsA_newBuf (s := stOf mem pairs th) hB x he2 hus z hmt.1.2).mono (fun _ _ => trivial) (fun _ h => h),
         hC.cons x _ _⟩
   | call _ _ _ _ | callc _ _ => simp [Robust.isCallOp] at hc
-  | _ => simp [body2] at hb
+  | _ => simp [body3] at hb
 
 /-- **A return**: the suspended frame resumes. -/
 theorem thB_ret (hT : ThB mem th) {a : At} (hterm : th.term = .ret a) (hr : r ∈ tstep g mem pairs th) :
@@ -331,7 +332,7 @@ theorem tstep_thB (hp : BlocksB g.p) (hT : ThB mem th) (hr : r ∈ tstep g mem p
     subst hr
     refine thB_of (TermCert.MemExt.rfl' _) hT ?_ rfl
     rcases hF with ⟨cx, cs, bufs, scope, hb, hB, hC⟩ | hn
-    · simp only [body2, Bool.and_eq_true] at hb
+    · simp only [body3, Bool.and_eq_true] at hb
       exact Or.inl ⟨cx, _, _, _, hb.2, (hB.cons x _ _).cons y _ _, (hC.cons x _ _).cons y _ _⟩
     · exact Or.inr hn
   | unpack a i x e =>
@@ -343,7 +344,7 @@ theorem tstep_thB (hp : BlocksB g.p) (hT : ThB mem th) (hr : r ∈ tstep g mem p
     subst hr
     refine thB_of (TermCert.MemExt.rfl' _) hT ?_ rfl
     rcases hF with ⟨cx, cs, bufs, scope, hb, hB, hC⟩ | hn
-    · simp only [body2, Bool.and_eq_true] at hb
+    · simp only [body3, Bool.and_eq_true] at hb
       exact Or.inl ⟨cx, _, _, _, hb.2, (hB.unbuf i).cons x _ _, (hC.unbuf i).cons x _ _⟩
     · exact Or.inr hn
   | ifeq a b yes no =>
@@ -356,7 +357,7 @@ theorem tstep_thB (hp : BlocksB g.p) (hT : ThB mem th) (hr : r ∈ tstep g mem p
       subst hr
       refine thB_of (TermCert.MemExt.rfl' _) hT ?_ rfl
       rcases hF with ⟨cx, cs, bufs, scope, hb, hB, hC⟩ | hn
-      · simp only [body2, Bool.and_eq_true] at hb
+      · simp only [body3, Bool.and_eq_true] at hb
         first
           | exact Or.inl ⟨cx, cs, bufs, scope, hb.1.2, hB, hC⟩
           | exact Or.inl ⟨cx, cs, bufs, scope, hb.2, hB, hC⟩
@@ -366,7 +367,7 @@ theorem tstep_thB (hp : BlocksB g.p) (hT : ThB mem th) (hr : r ∈ tstep g mem p
   | _ =>
     rw [hterm] at hF
     rcases hF with ⟨_, _, _, _, hb, -⟩ | hn
-    · simp [body2] at hb
+    · simp [body3] at hb
     · exact thB_E hT (by rw [hterm]; rfl) (hterm ▸ hn) hr
 
 end tstep
@@ -401,18 +402,18 @@ theorem cfgB_prom {c : Cfg} {i : Nat} {a : WeakMem.Address} {v : WeakMem.Val} {w
     · exact (hc j th0 hj).mono hm
 
 /-- **An extern step keeps the invariant**: its site is in an E frame
-(`body2` has no extern), so its body is E; the stack and the memory are kept. -/
+(`body3` has no extern), so its body is E; the stack and the memory are kept. -/
 theorem cfgB_ext {c : Cfg} {i : Nat} {th : TTh} (hth : c.ths[i]? = some th) {x : String} {n : ExtName}
     {a : At} {e : Expr} (hterm : th.term = .let_ x (.ext n a) e) (hc : CfgB c) (ws rs : List Word) :
     CfgB (extCfg c i th x n e ws rs) := by
   have hT := hc i th hth
   have he : FrB c.mem e ((x, (n.sig.2 : Ty), rs) :: th.env) := by
     rcases hT.1 with ⟨cx, cs, bufs, scope, hb, -⟩ | hn
-    · rw [hterm] at hb; simp [body2] at hb
+    · rw [hterm] at hb; simp [body3] at hb
     · rw [hterm] at hn; exact Or.inr hn.2
   have hE : NoS XOp e := by
     rcases hT.1 with ⟨cx, cs, bufs, scope, hb, -⟩ | hn
-    · rw [hterm] at hb; simp [body2] at hb
+    · rw [hterm] at hb; simp [body3] at hb
     · rw [hterm] at hn; exact hn.2
   have key : ∀ {th' : TTh} (j : Nat) (th0 : TTh), (c.ths.set! i th')[j]? = some th0 →
       th'.term = e → th'.stack = th.stack → ThB c.mem th0 := by

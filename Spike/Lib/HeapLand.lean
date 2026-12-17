@@ -76,10 +76,11 @@ theorem _root_.Spike.Lib.AllocInvAt.prom_keep (h : AllocInvAt Λ lbl lsize t tm 
 
 /-- **The arena at an allocation's landing**: the buffer of `n` words at `b`
 lies in the arena's `cells` past its first header word (`heap + 8 ≤ b`,
-`b + 8 · n ≤ heap + 16 · cells`), and the object, `n + 1` cells with the
-header, fits the arena's `cells` (`Arena.OK`'s fit premise). -/
+`b + 8 · n ≤ heap + 16 · cells`), the object, `n + 1` cells with the
+header, fits the arena's `cells` (`Arena.OK`'s fit premise), and the buffer
+is 8-aligned (`b % 8 = 0`: the arena's base and the header offset are, rule H). -/
 def AllocLand (heap cells b n : Nat) : Prop :=
-  heap + 8 ≤ b ∧ b + 8 * n ≤ heap + 16 * cells ∧ n + 1 ≤ cells
+  heap + 8 ≤ b ∧ b + 8 * n ≤ heap + 16 * cells ∧ n + 1 ≤ cells ∧ b % 8 = 0
 
 /-- A held counter word of `AllocInvAt` at `hu` is `hu`'s. -/
 theorem _root_.Spike.Lib.AllocInvAt.held (h : AllocInvAt Λ lbl lsize t tm heap cells ctr units off hu c)

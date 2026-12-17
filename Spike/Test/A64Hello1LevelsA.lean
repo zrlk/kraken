@@ -82,7 +82,8 @@ theorem xa_of_land {Λ : Scc.Sem.Layout} {μ : Marks} {rd : TermRun.Word → Pro
   change old + ar.units 2 (.lanes false .w8) ≤ ar.cells at hold
   rw [off_bytes2] at hb
   rw [units_bytes2] at hold
-  have hAL : AllocLand ar.heap ar.cells b 2 := ⟨by omega, by omega, by omega⟩
+  have hh8 := Spike.Test.A64ArenaHello1.al
+  have hAL : AllocLand ar.heap ar.cells b 2 := ⟨by omega, by omega, by omega, by omega⟩
   exact ⟨hAL, .inr ⟨l, b, 2, hl, hAL, rfl, rfl, h⟩⟩
 
 /-! ## The invariants -/

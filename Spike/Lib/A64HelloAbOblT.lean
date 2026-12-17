@@ -18,6 +18,7 @@ the atomic and `svc` cells (`nodeW_abX` takes neither).
 - `thrPro_abX`, `thrHead_abX`, `thrTail_abX`: P2's fields.
 -/
 import Spike.Lib.A64HelloAbOblC
+import Spike.Lib.A64AllocG
 
 namespace Spike.Lib.A64.Flow.Worker.Hello.AbObl
 
@@ -60,7 +61,12 @@ theorem ldr_leaf {s : State} {t b : XReg} {i : Int64} (hc : CellAt s (ldrDir t b
     ∃ tree, isaLSE2.exec s = some tree ∧ ∀ s', TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat 4 := by
   cases h : Mem.loadInt s.st.1.dmem (BitVec.ofInt 64 ((s.st.1.regs.getXReg b).toBitVec.toInt + i.toInt)) 8 with
   | none =>
-    refine ⟨_, exec_ldr hc rfl h, fun s' hs' => ?_⟩
+    cases hal : EvTree.naturallyAligned 8 (BitVec.ofInt 64 ((s.st.1.regs.getXReg b).toBitVec.toInt + i.toInt)) with
+    | false =>
+      obtain ⟨_, hx⟩ := Spike.Lib.A64.AllocG.exec_ldr_unalG hc rfl h hal
+      exact ⟨_, hx, fun s' hs' => by cases hs'⟩
+    | true => ?_
+    refine ⟨_, exec_ldr hc rfl h hal, fun s' hs' => ?_⟩
     rw [hd, EvTree.access_empty] at hs'
     obtain ⟨_, rfl⟩ := hs'
     rfl
@@ -75,7 +81,12 @@ theorem stlr_leaf {s : State} {src : RegOrZr .W64} {n : XReg}
     ∃ tree, isaLSE2.exec s = some tree ∧ ∀ s', TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat 4 := by
   cases h : Mem.loadInt s.st.1.dmem (s.st.1.regs.getXReg n).toBitVec 8 with
   | none =>
-    refine ⟨_, exec_stlr hc h, fun s' hs' => ?_⟩
+    cases hal : EvTree.naturallyAligned 8 (s.st.1.regs.getXReg n).toBitVec with
+    | false =>
+      obtain ⟨_, hx⟩ := Spike.Lib.A64.AllocG.exec_stlr_unalG hc h hal
+      exact ⟨_, hx, fun s' hs' => by cases hs'⟩
+    | true => ?_
+    refine ⟨_, exec_stlr hc h hal, fun s' hs' => ?_⟩
     rw [hd, EvTree.access_empty] at hs'
     obtain ⟨_, rfl⟩ := hs'
     rfl
@@ -90,7 +101,12 @@ theorem swp_leaf {s : State} {rs rt : RegOrZr .W64} {n : XReg} {k : RmwKind}
     ∃ tree, isaLSE2.exec s = some tree ∧ ∀ s', TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat 4 := by
   cases h : Mem.loadInt s.st.1.dmem (s.st.1.regs.getXReg n).toBitVec 8 with
   | none =>
-    refine ⟨_, exec_swp hc h, fun s' hs' => ?_⟩
+    cases hal : EvTree.naturallyAligned 8 (s.st.1.regs.getXReg n).toBitVec with
+    | false =>
+      obtain ⟨_, hx⟩ := Spike.Lib.A64.AllocG.exec_swp_unalG hc h hal
+      exact ⟨_, hx, fun s' hs' => by cases hs'⟩
+    | true => ?_
+    refine ⟨_, exec_swp hc h hal, fun s' hs' => ?_⟩
     rw [hd, EvTree.access_empty] at hs'
     obtain ⟨_, _, rfl⟩ := hs'
     rfl

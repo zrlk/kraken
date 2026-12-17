@@ -121,9 +121,13 @@ theorem msq2ImageM_phase1FX : Phase1TreeFX (layout msq2ImageM) :=
   phase1TreeFX_maskKeep_range fun d hd => msq2ImageV_dirsPhase1FX d (List.mem_of_mem_drop (List.mem_of_mem_take hd))
 
 omit [Executable.ValidLayout (layout msq2ImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem msq2ImageV_noFaultCode : DirsNoFaultCode (layout msq2ImageV) := by
-  dirs_no_fault_code msq2ImageV msq2CodeV msq2DataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). The threads'
+rules run at `sAll`, which is not aligned, so their rule-level no-fault fact
+is not stated; the runner's (`MemValsMsQueue`) runs at `msqS`. -/
+theorem msq2ImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout msq2ImageV) := by
+  dirs_no_fault_code_in msq2ImageV hS msq2CodeV msq2DataV
 
 /-! ## The rules -/
 
@@ -151,10 +155,6 @@ noncomputable def enqRuleV (P : Params) : ThreadRuleRXF (I := isa) Arch.tso (MQX
   ThreadRuleRXF.ofSafelyEnvGFCAdjXM (S := sAll) (post := postEV P) msq2ImageM_mask (planE_valid P) sAll_le16
     msq2ImageM_phase1FX (postEV_end P) (enqM_stuck _) (hB_EV P)
 
-/-- **The verbatim enqueuer's rule excludes faults.** -/
-theorem enqRuleV_noFault (P : Params) : NoFaultRuleF (enqRuleV P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdjXM _ _ _ _ _ _ _ msq2ImageV_noFaultCode
-
 /-- The dequeuer's postcondition: the exit label and `Dn`. -/
 abbrev postDV (P : Params) : MachineState × EStateX → Prop :=
   fun x => ∃ _ : Nat, (x.1.2 = labV "ddone" ∧ Dn P (x.1.1.regs.get64 .r12) (x.1.1.regs.get64 .r13) x.2) ∨ False
@@ -180,13 +180,6 @@ whole image). -/
 noncomputable def deqRuleV (P : Params) : ThreadRuleRXF (I := isa) Arch.tso (MQX P) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCAdjX (S := sAll) (post := postDV P) (planD_valid P) sAll_le16
     msq2ImageV_phase1FX (postDV_end P) (deqV_stuck _) (hB_DV P)
-
-/-- **The verbatim dequeuer's rule excludes faults** (unconditional in
-promises). -/
-theorem deqRuleV_noFault (P : Params) : NoFaultRuleF (deqRuleV P) := by
-  unfold deqRuleV ThreadRuleRXF.ofSafelyEnvGFCAdjX
-  exact noFaultRuleF_ofEnvGFCAdj_struct _ _
-    (Treiber2X.noFault_QX64CAdjCode msq2ImageV_noFaultCode (postDV_end P))
 
 /-! ## The start -/
 
@@ -335,5 +328,3 @@ theorem x64_msqueue2_envG_verbatim {fuel : Nat} (hht : symV "head" ≠ symV "tai
 end Kraken.Promising.X64.EnvG.MsQueueX
 
 #print axioms Kraken.Promising.X64.EnvG.MsQueueX.x64_msqueue2_envG_verbatim
-#print axioms Kraken.Promising.X64.EnvG.MsQueueX.enqRuleV_noFault
-#print axioms Kraken.Promising.X64.EnvG.MsQueueX.deqRuleV_noFault

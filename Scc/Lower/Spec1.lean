@@ -56,9 +56,10 @@ literal below `2 ^ 63` (`atom0`). -/
 abbrev atom1 (scope : List String) (a : At) : Bool := atom0 scope a
 
 /-- A callee of an `Accepted1` body: a code block of `earlier` (the code
-blocks declared before the caller), not `main`. -/
+blocks declared before the caller), not `main`, and not `rebind` (handler binding's kernel
+routine, which the lowering calls when no block has that name). -/
 def callee1 (earlier : List String) (g : String) : Bool :=
-  earlier.contains g && g != "main"
+  earlier.contains g && g != "main" && g != "rebind"
 
 /-- An `Accepted1` body (see the module docstring): `scope` the variables
 bound so far, `earlier` the code blocks it may call. -/

@@ -34,7 +34,11 @@ theorem mpIncWriterX_lr : LRTreeX Arch.tso (layout mpIncWriterX) :=
   lrTreeX_of_dirs (by dirs_lrX mpIncWriterX)
 
 omit [Executable.ValidLayout (layout mpIncWriterX)] in
-theorem mpIncWriterX_noFault : DirsNoFault (layout mpIncWriterX) := by dirs_no_fault mpIncWriterX
+/-- The writer never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem mpIncWriterX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout mpIncWriterX) := by
+  dirs_no_fault_code_in mpIncWriterX hS
 
 /-- The writer's postcondition: the end of its text and `W3I`. -/
 abbrev postWI (P : Params) : MachineState × EStateX → Prop := postOfX mpIncWriterX fun _ σ => W3I P σ
@@ -55,10 +59,11 @@ def mpIncRuleW (P : Params) (hL : MpLocs P) (tid rd : Nat) :
   ThreadRuleRX.ofSafelyEnvGLRX (S := mpS P) (post := postWI P) (mpIncPlan_valid hL) (mpS_le16 P) mpIncWriterX_lr
     postOfX_end (not_instrStepEnv_of_end_labels _ 0) (hB_WI P tid rd)
 
-/-- **The x64 `incl` writer's rule excludes faults.** -/
-theorem mpIncRuleW_noFault (P : Params) (hL : MpLocs P) (tid rd : Nat) :
+/-- **The x64 `incl` writer's rule excludes faults**, for naturally aligned
+words. -/
+theorem mpIncRuleW_noFault (P : Params) (hL : MpLocs P) (tid rd : Nat) (hal : (mpS P).Aligned) :
     NoFaultRule (mpIncRuleW P hL tid rd) :=
-  noFaultRule_ofSafelyEnvGLRX_struct _ _ _ _ _ _ mpIncWriterX_noFault
+  noFaultRule_ofSafelyEnvGLRX_struct_in _ _ _ _ _ _ (mpIncWriterX_noFault hal)
 
 end Writer
 
@@ -86,9 +91,10 @@ def mpIncRuleR (P : Params) (hL : MpLocs P) (tid : Nat) :
   ThreadRuleRX.ofSafelyEnvGX (S := mpS P) (post := postRI P) (mpPlan_valid hL) (mpS_le16 P) mpReaderX_phase1
     postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_RI P tid)
 
-/-- **The reader's rule excludes faults.** -/
-theorem mpIncRuleR_noFault (P : Params) (hL : MpLocs P) (tid : Nat) : NoFaultRule (mpIncRuleR P hL tid) :=
-  noFaultRule_ofSafelyEnvGX_struct _ _ _ _ _ _ mpReaderX_noFault
+/-- **The reader's rule excludes faults**, for naturally aligned words. -/
+theorem mpIncRuleR_noFault (P : Params) (hL : MpLocs P) (tid : Nat) (hal : (mpS P).Aligned) :
+    NoFaultRule (mpIncRuleR P hL tid) :=
+  noFaultRule_ofSafelyEnvGX_struct_in _ _ _ _ _ _ (mpReaderX_noFault hal)
 
 end Reader
 

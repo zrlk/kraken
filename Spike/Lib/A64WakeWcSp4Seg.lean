@@ -118,7 +118,8 @@ theorem wake_wc_sp4_pre_segW {W : Frag isaLSE2} {K : State → State → Prop} {
     {c0 : Ctl} {t cA m : BitVec 64} {fr : BitVec 64 × BitVec 64}
     (hW : WcSp4W W K exe endPc R F F₂ c0 t cA m fr)
     (htid : ms.rt (t + 56#64).toNat ∧ ms.mp ⟨t + 56#64, 8⟩ true ∧ ms.G ⟨t + 56#64, 8⟩ ((1#64).setWidth 128) ∧
-      ∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) :
+      ∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F (aN (_root_.Executable.labels exe).label c0 t cA m fr .n4))
       (At exe endPc R F (wcNI (_root_.Executable.labels exe).label c0 t cA m fr)) := by
   have hin := wake_wcSp4In
@@ -145,7 +146,7 @@ theorem wake_wc_sp4_pre_segW {W : Frag isaLSE2} {K : State → State → Prop} {
       have ha : rAddr σ.regs .X10 56 = t + 56#64 := by rw [Ret0.rAddr_x10 h10]; rfl
       have hv : σ.regs.getRegOrZr (.low (.reg .X9) .W64) = 1#64 := by rw [Ret0.getRegOrZr_x9, h9, h64]
       obtain ⟨hrt, hmp, hG, hun⟩ := htid
-      refine ⟨ha ▸ hrt, ha ▸ hmp, by rw [ha, hv]; exact hG, ha ▸ hun m' hD, c, .refl c,
+      refine ⟨ha ▸ ht8, ha ▸ hrt, ha ▸ hmp, by rw [ha, hv]; exact hG, ha ▸ hun m' hD, c, .refl c,
         .inl ⟨XA.n5, ?_, rfl, h0, h56, hFr⟩⟩
       show lab ".L21_wc_main.sp4" + Int64.ofNat (4 * 4) = lab ".L21_wc_main.sp4" + Int64.ofNat (4 * 3) + Int64.ofNat 4
       rw [Int64.add_assoc]; rfl
@@ -267,11 +268,12 @@ theorem wake_wc_sp4_segW {W : Frag isaLSE2} {K : State → State → Prop} {M F�
           ∀ k, R.Off k → ¬ R'.Off (k - -80) → Mem.loadInt m'.dmem (R.addr k) 8 = Mem.loadInt mC.dmem (R.addr k) 8) →
         SegW W K p lbl ms (At exe endPc R' F' (tiN (_root_.Executable.labels exe).label (tiQ t c0 g) .e))
           (fun s c => ∃ x, At exe endPc R' F' (tiX (_root_.Executable.labels exe).label (tiQ t c0 g) x) s c ∧
-            M s.st.1)) :
+            M s.st.1))
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F (aN (_root_.Executable.labels exe).label c0 t cA m fr .n4))
       (At exe endPc R F₂
         (wcNS (_root_.Executable.labels exe).label c0 t (kOf (_root_.Executable.labels exe).label) cA m fr)) := by
-  exact (wake_wc_sp4_pre_segW hp hend hF hR hal hlo hhi hW htid).seq
+  exact (wake_wc_sp4_pre_segW (ht8 := ht8) hp hend hF hR hal hlo hhi hW htid).seq
     ((wake_wc_sp4_call_segW (P := fun _ => True) hp hend hF hR hal hlo hhi hF₂s hF₂ hW hFK hKR
       fun R' F' hR' hal' hlo' hhi' hF' hK' hFF hR'e hcc g hg hkeep =>
         (hti R' F' hR' hal' hlo' hhi' hF' hK' hFF hR'e hcc g hg hkeep).mono_pre fun _ _ h => h.1).mono_pre

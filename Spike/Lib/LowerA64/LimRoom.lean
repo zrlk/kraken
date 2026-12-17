@@ -131,17 +131,17 @@ theorem mainRow_of_placeOKAt {cfg : Scc.Config} {p : Prog} (hp : Scc.Lower.Accep
     (hf : (f, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx)
     (hname : f.name = Scc.Lower.Names.user "main") (hck : f.checkStack = true) :
     ∃ (m : Nat) (a : String) (n : Nat),
-      (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0, m) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx ∧
+      (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0, m) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx ∧
       row? (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need f.name =
         some (a, (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame, n) ∧
-      (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir m (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0)).frame + n ≤
+      (ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir m (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0)).frame + n ≤
         pcfg.needBudget := by
   obtain ⟨rs, rt, -, hrt, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted1_a64 cfg hp hlow
   have hc := fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p)
-  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0 ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs := by
+  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs := by
     rw [hir]; simp only [Scc.Lower.Inv.progOf]; exact List.mem_append_left _ (mainThread0_mem hrt)
   obtain ⟨m, hm⟩ := List.getElem_of_mem hg
-  have hgz : (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0, m) ∈
+  have hgz : (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0, m) ∈
       (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx := by
     obtain ⟨hlt, he⟩ := hm
     rw [List.mem_zipIdx_iff_getElem?]; exact List.getElem?_eq_some_iff.mpr ⟨hlt, he⟩

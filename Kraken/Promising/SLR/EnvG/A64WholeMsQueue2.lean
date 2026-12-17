@@ -150,7 +150,11 @@ abbrev labQ2 (x : Label) : Int64 := (_root_.Executable.labels (layout msq2Image)
 
 theorem msq2Image_rmwLive : (layout msq2Image).rmwLive = true := by rw [Layout.apply_rmwLive]; decide
 
-theorem msq2Image_noFault : DirsNoFault (layout msq2Image) := by dirs_no_fault' msq2Image
+/-- The image never faults where `SharedEnv.inv S G` runs it, for every
+aligned `S` (rule H). -/
+theorem msq2Image_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout msq2Image) G := by
+  dirs_no_fault_in msq2Image hS
 
 variable [Executable.ValidLayout (layout msq2Image)]
 
@@ -251,19 +255,11 @@ noncomputable def enqRuleQ2 (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 
     (phase1TreeF_maskKeep_range msq2Image_dirs) (fun _ ⟨_, h⟩ => h.elim And.left False.elim) (enqQ2_stuck _)
     (hB_EQ2 P)
 
-/-- **The whole-image enqueuer's rule excludes faults.** -/
-theorem enqRuleQ2_noFault (P : Params2) : NoFaultRuleF (enqRuleQ2 P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdjM _ _ _ _ _ _ _ msq2Image_noFault
-
 /-- **The whole-image dequeuer's rule** (thread `1`, over its mask). -/
 noncomputable def deqRuleQ2 (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 (MB2 P) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCAdjM (post := postDQ2 P) (maskOf_layout _ _) (planD2_valid P) msq2Image_rmwLive
     (phase1TreeF_maskKeep_range msq2Image_dirs) (fun _ ⟨_, h⟩ => h.elim And.left False.elim) (deqQ2_stuck _)
     (hB_DQ2 P)
-
-/-- **The whole-image dequeuer's rule excludes faults.** -/
-theorem deqRuleQ2_noFault (P : Params2) : NoFaultRuleF (deqRuleQ2 P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdjM _ _ _ _ _ _ _ msq2Image_noFault
 
 end Rules
 
@@ -407,5 +403,3 @@ theorem msqueue2_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLa
 end Kraken.Promising.SLR.EnvG.MsQueue
 
 #print axioms Kraken.Promising.SLR.EnvG.MsQueue.msqueue2_envG_whole
-#print axioms Kraken.Promising.SLR.EnvG.MsQueue.enqRuleQ2_noFault
-#print axioms Kraken.Promising.SLR.EnvG.MsQueue.deqRuleQ2_noFault

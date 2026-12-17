@@ -235,7 +235,7 @@ theorem other_moveH {c c' : Cfg} {l : Nat × Lbl} {i : Nat} {th : TTh} (hm : mst
       have hlb : lb = .thr := hl2
       subst hlb
       exact hl rfl
-    obtain ⟨_, _, -, -, -, -, ho, -⟩ := hh.st
+    obtain ⟨_, _, -, -, -, -, ho, -⟩ := hh.stF
     exact ⟨th, by rw [ho i hj]; exact hth, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- The invoking term: a call of `h`, a `callc` of a code word naming `h` (any code reference whose label selects `h`,
@@ -257,16 +257,26 @@ theorem thr_steps {c c' : Cfg} {i : Nat} {th : TTh} (hm : mstepE p k arch c (i, 
 
 /-- A `machineH` thread move from a term that is not a havoc term is a `machineE` move. -/
 theorem mstepE_of_H {c c' : Cfg} {i : Nat} {th : TTh} (hm : mstepH p k arch c (i, .thr) c')
-    (hth : c.ths[i]? = some th) (hn : ¬ HavocT th.term) : mstepE p k arch c (i, .thr) c' := by
+    (hth : c.ths[i]? = some th) (hn : ¬ HavocT th.term) (hna : ¬ AllocT th.term) :
+    mstepE p k arch c (i, .thr) c' := by
   rcases mstepH_cases hm with h | ⟨-, hh, -⟩
   · exact h
   · have hh' : HavocStep k arch c i c' := hh
-    exact absurd (hh'.havocT hth) hn
+    rcases hh'.havocT hth with h | h
+    · exact absurd h hn
+    · exact absurd h.1 hna
 
 theorem entry_notHavoc {th : TTh} {h : Decl} {lp : Option Nat} (hc : EntryTerm p th h lp) : ¬ HavocT th.term := by
   unfold EntryTerm at hc
   rcases hc with (⟨_, _, _, _, _, ht⟩ | ⟨_, _, _, _, _, _, _, _, ht, -⟩) | ⟨-, _, _, _, ht⟩ <;> rw [ht] <;>
     intro hx <;> exact hx
+
+/-- (Lend) An invoking term is not an allocating extern. -/
+theorem entry_notAlloc {th : TTh} {h : Decl} {lp : Option Nat} (hc : EntryTerm p th h lp) : ¬ AllocT th.term := by
+  unfold EntryTerm at hc
+  rintro ⟨_, _, _, _, hA, -⟩
+  rcases hc with (⟨_, _, _, _, _, ht⟩ | ⟨_, _, _, _, _, _, _, _, ht, -⟩) | ⟨-, _, _, _, ht⟩ <;> rw [ht] at hA <;>
+    cases hA
 
 theorem fuelOf_pos (cf : String → Nat) (self : String) (tbl : RSkel.Tbl) (e : Expr) : 1 ≤ fuelOf cf self tbl e := by
   cases e <;> simp only [fuelOf] <;> (try split) <;> omega
@@ -289,6 +299,14 @@ theorem seg_not_park {d : Decl} {c : Nat} {σs : List Ty} {e : Expr} {env : Env}
   rintro x a e' rfl
   have h := hS.2.1
   simp [restrictedCoreOK] at h
+
+/-- (Lend) A thread in a restricted segment is never at an allocating extern (`restrictedCoreOK` refuses
+every mapping extern, and an allocating extern is a mapping one). -/
+theorem seg_not_alloc {d : Decl} {c : Nat} {σs : List Ty} {e : Expr} {env : Env} (hS : Seg p d c σs e env) :
+    ¬ AllocT e := by
+  rintro ⟨x, n, a, e', rfl, hn⟩
+  have h := hS.2.1
+  simp [restrictedCoreOK, CoreTerm.ExtName.isMapping_of_isAlloc hn] at h
 
 /-- An own move of `i` inside an invocation: a return at the entry level, or `Inv` kept with a smaller measure. -/
 theorem own_move (hT : ProgT p) (hR : RestrictedCoreProg p) {c c' : Cfg} {i : Nat} {th : TTh} {E : TEnv}
@@ -322,8 +340,12 @@ theorem havoc_own {c c' : Cfg} {i : Nat} {th : TTh} {E : TEnv} {Tot : Res} {d : 
     (hth : c.ths[i]? = some th) (hre : ThInvRE p E th Tot) (hI : InvP p th d cc ds) (hh : HavocStep k arch c i c') :
     ∃ th', c'.ths[i]? = some th' ∧ InvP p th' d cc ds ∧ muP p th' d cc ds < muP p th d cc ds ∧
       th'.stack = th.stack ∧ th'.nalloc = th.nalloc := by
-  obtain ⟨x, acq, a, e, t, u, pw, ws, ht, hea, hcell, hok, -, rfl⟩ :=
-    TermTyped.havoc_shape hth (TermSound.ThInvRE.thInvE hre) hh
+  rcases TermTyped.havoc_shape hth (TermSound.ThInvRE.thInvE hre) hh with
+    ⟨x, acq, a, e, t, u, pw, ws, ht, hea, hcell, hok, -, rfl⟩ | hA
+  rotate_left
+  · obtain ⟨th0, hth0, hT0⟩ := hA.allocT
+    rw [hth] at hth0; cases hth0
+    exact absurd hT0 (seg_not_alloc hI.1)
   obtain ⟨hS, hfr⟩ := hI
   rw [ht] at hS
   obtain ⟨hS', hlt⟩ := S4Fuel.seg_havoc hS hea hcell hok ws
@@ -350,7 +372,8 @@ theorem own_nallocH (hT : ProgT p) {c c' : Cfg} {i : Nat} {th : TTh} {d : Decl} 
   rcases mstepH_cases hm with hm | ⟨-, hh, -⟩
   · exact S4NoAlloc.own_move_nalloc hT hth hS hm
   · have hh' : HavocStep k arch c i c' := hh
-    obtain ⟨th0, th1, h0, h1, -, -, -, hna, -⟩ := hh'.st
+    obtain ⟨th0, th1, h0, h1, -, -, -, hna, -⟩ :=
+      hh'.st_noAlloc fun th2 h2 => by rw [hth] at h2; cases h2; exact seg_not_alloc hS
     rw [hth] at h0; cases h0
     exact ⟨th1, h1, hna⟩
 
@@ -493,7 +516,7 @@ theorem entry (O : ObligationsFX p k arch (SpH p k arch c0) Init (fun _ => True)
   rw [hs] at hrun
   obtain ⟨_gs, _hgs, _hfq, fn, _hqd, hAQ⟩ := gq_runH O hk h0 hR hS hrun i th hth
   have hmv : mstepE p k arch (r.cfg n) (i, .thr) (r.cfg (n + 1)) :=
-    mstepE_of_H (by have := hr n; rw [hl] at this; exact this) hth (entry_notHavoc hc')
+    mstepE_of_H (by have := hr n; rw [hl] at this; exact this) hth (entry_notHavoc hc') (entry_notAlloc hc')
   obtain ⟨th', cc, hget, hI, hmu⟩ := entry_move O.typed hR hmv hth hre hAQ hh hkd hc'
   exact ⟨th', h, cc, [], hget, hI, by simp [depthAt_of hget], hmu⟩
 

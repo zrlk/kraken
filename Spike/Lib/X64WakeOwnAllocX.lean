@@ -271,7 +271,10 @@ theorem allocL (hR : R.OK) (hlo' : R.lo ≤ -160) (hhi : 8 ≤ R.hi) {ms : Spike
     · dsimp only [N]; simp only [eOk]; decide +kernel
     · intro _ tree hex
       obtain ⟨A, hAM, hc, hea, hun, hd⟩ := hE s c hAt
-      rw [Kraken.Promising.Lower.X64.exec_store_agrees hc hea hun (Spike.Lib.X64.agrees_of_decls hd _ _)] at hex
+      cases hal : EvTree.naturallyAligned 8 A with
+      | false => obtain ⟨_, hf⟩ := Spike.Lib.X64.WakePh.Tcb2W.exec_store_unal hc hea hun hal; rw [hf] at hex; cases hex; trivial
+      | true => ?_
+      rw [Kraken.Promising.Lower.X64.exec_store_agrees hc hea hun hal (Spike.Lib.X64.agrees_of_decls hd _ _)] at hex
       cases hex
       refine ⟨⟨fun w hw => ?_, fun w hw => by simp at hw⟩, fun _ => trivial⟩
       simp only [tM, List.mem_singleton, Prod.mk.injEq] at hw

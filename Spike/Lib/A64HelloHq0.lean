@@ -84,7 +84,10 @@ theorem ok_arW (hc : Spike.Lib.A64.Rt.CtrZ o)
     ⟨rfl, rfl, rfl, rfl, by decide,
       Spike.Lib.A64.Rt.ArenaW.arOf_ctrLab (Spike.Lib.PlaceW.link i hpw) .linux,
       Spike.Lib.A64.Rt.ArenaW.arOf_heapLab (Spike.Lib.PlaceW.link i hpw) .linux,
-      by rw [hh]; omega, rfl, by rw [hu3]; decide, by rw [hf8]; decide, ⟨_, rfl⟩, hrtC,
+      by rw [hh]; omega, rfl,
+      by rw [hct]; exact Spike.Lib.PlaceW.ctrAl_of_placeW (Spike.Lib.PlaceW.link i hpw),
+      Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (by decide : 8 ∣ 16) (Nat.dvd_of_mod_eq_zero (Spike.Lib.A64.Rt.ArenaW.arOf_al (Spike.Lib.PlaceW.link i hpw)))),
+      by rw [hu3]; decide, by rw [hf8]; decide, ⟨_, rfl⟩, hrtC,
       Spike.Lib.A64.HelloPh.StartH0.mp_dataH hpw i hctrB,
       fun _ _ _ => hG' _ (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
         (.inr (by rw [hct, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact ⟨hc1, by omega⟩)) _,

@@ -81,9 +81,12 @@ noncomputable def pushRuleX (t n : BitVec 64) (hL : TLocs (tPX t n)) :
   ThreadRuleRXF.ofSafelyEnvGFCX (S := pushS t n) (post := postPushX (tPX t n)) (pushPlan_valid hL)
     (pushS_le16 t n) treiberPusherX_phase1FX postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_pushX _ n)
 
-/-- **The x64 pusher's rule excludes faults** (unconditional in promises). -/
-theorem pushRuleX_noFault (t n : BitVec 64) (hL : TLocs (tPX t n)) : NoFaultRuleF (pushRuleX t n hL) :=
-  noFaultRuleF_ofSafelyEnvGFCX_struct _ _ _ _ _ _ treiberPusherX_noFault
+/-- **The x64 pusher's rule excludes faults**, for naturally aligned words
+(unconditional in promises). The popper's rule (layout `sAll`, which is not
+aligned) is not covered. -/
+theorem pushRuleX_noFault (t n : BitVec 64) (hL : TLocs (tPX t n)) (hal : (pushS t n).Aligned) :
+    NoFaultRuleF (pushRuleX t n hL) :=
+  noFaultRuleF_ofSafelyEnvGFCX_struct_in _ _ _ _ _ _ (treiberPusherX_noFault hal)
 
 end Pusher
 
@@ -110,10 +113,6 @@ noncomputable def popRuleX (t n : BitVec 64) (hL : TLocs (tPX t n)) :
     ThreadRuleRXF (I := isa) Arch.tso (TBX (tPX t n) n) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCX (S := sAll) (post := postPopX n) (popPlan_valid hL) sAll_le16
     treiberPopperX_phase1FX postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_popX _ n)
-
-/-- **The x64 popper's rule excludes faults** (unconditional in promises). -/
-theorem popRuleX_noFault (t n : BitVec 64) (hL : TLocs (tPX t n)) : NoFaultRuleF (popRuleX t n hL) :=
-  noFaultRuleF_ofSafelyEnvGFCX_struct _ _ _ _ _ _ treiberPopperX_noFault
 
 end Popper
 
@@ -212,4 +211,3 @@ end Kraken.Promising.X64.EnvG.TreiberX
 
 #print axioms Kraken.Promising.X64.EnvG.TreiberX.x64_treiber_pp_envG
 #print axioms Kraken.Promising.X64.EnvG.TreiberX.pushRuleX_noFault
-#print axioms Kraken.Promising.X64.EnvG.TreiberX.popRuleX_noFault

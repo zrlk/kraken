@@ -222,11 +222,11 @@ theorem mainRow_of_placeOKAt {cfg : Scc.Config} {p : Prog} (hp : Scc.Lower.Accep
     (hck : f.checkStack = true) :
     ∃ a n, row? (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).place.need f.name =
         some (a, (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size + 8, n) ∧
-      (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0)).size + 8 + 8 + n ≤
+      (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0)).size + 8 + 8 + n ≤
         pcfg.needBudget := by
   obtain ⟨rs, rt, -, hrt, hir, -⟩ := lowerAll_accepted1_x64 cfg hp hlow
   have hc := fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p sizes labelOffs)
-  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0 ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs := by
+  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs := by
     rw [hir]; simp only [Scc.Lower.Inv.progOf]; exact List.mem_append_left _ (mainThread0_mem hrt)
   obtain ⟨n0, hn⟩ := mem_starts _ 0 hf
   obtain ⟨m, hm⟩ := mem_starts _ 0 hg

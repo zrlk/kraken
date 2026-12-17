@@ -75,7 +75,8 @@ theorem laneC_w2 {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph 
     (hJn : ∀ c0 pc t env lits cs bufs σ c, G0 c0 → T t →
       laneJ p lbl lsize Λ.imms cx fp ra tp c0 pc t env lits cs bufs σ c →
       (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs)
-    (hnz : ∀ (c0 : Ctl) (t : Expr), G0 c0 → T t → NoS ZBad t) :
+    (hnz : ∀ (c0 : Ctl) (t : Expr), G0 c0 → T t → NoS ZBad t)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     LaneC p lbl lsize lcx cx (CdC prog okPc ph lab ra0) Bl exe endPc R F W K ms fp ra tp fs G0 Λ.imms T Ab' := by
   have hCd : ∀ pc blk, CdC prog okPc ph lab ra0 pc blk → CdOf exe endPc pc blk := by
     rw [← hI.labOk]; exact cdOf_cdC hI.lays hI.endOk
@@ -129,7 +130,8 @@ theorem laneC_w2G {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph
     (hHW : ∀ l b k (A : BitVec 64), lbl l = some b → k < lsize l → A.toNat = b + 8 * k →
       HeapW Λ own ar lbl lsize F A)
     {G0 : Ctl → Prop} {T : Expr → Prop} {Ab' : FragS isaLSE2}
-    (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs) :
+    (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     LaneC p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 Λ.imms T Ab' := by
   have hna : ∀ t, PosOff prog lab t → t ∉ abPcs lab := fun t h => by
     have := notAbPc_of_posOff hI.lays hpr hab (t := t) (by rw [hI.labOk]; exact h)
@@ -186,7 +188,8 @@ theorem laneC_w2' {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph
     (hHW : ∀ l b k (A : BitVec 64), lbl l = some b → k < lsize l → A.toNat = b + 8 * k →
       HeapW Λ own ar lbl lsize F A)
     {G0 : Ctl → Prop} {T : Expr → Prop} {Ab' : FragS isaLSE2}
-    (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs) :
+    (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     LaneC p lbl lsize lcx cx (CdCL prog okPc ph lab ra0) Bl exe endPc R F W K ms fp ra tp fs G0 Λ.imms T Ab' :=
   laneC_w2G hI hpr hab hf hdv h1 h16 hR hal hlo hhi hl hh hsub hfit hFO hFS hp (fun _ _ h => h) hend hrs hfp lcx tp
     hW₀ hrd hroom hrg hwn hHW hG0F
@@ -215,7 +218,8 @@ theorem laneC_w2E {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph
     (hHW : ∀ l b k (A : BitVec 64), lbl l = some b → k < lsize l → A.toNat = b + 8 * k →
       HeapW Λ own ar lbl lsize F A)
     {G0 : Ctl → Prop} {T : Expr → Prop} {Ab' : FragS isaLSE2}
-    (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs) :
+    (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     LaneC p lbl lsize lcx cx (CdCLE prog okPc ph lab ra0) Bl exe endPc R F W K ms fp ra tp fs G0 Λ.imms T Ab' :=
   laneC_w2G hI hpr hab hf hdv h1 h16 hR hal hlo hhi hl hh hsub hfit hFO hFS hp (fun _ _ h => h.toCdCL)
     (fun _ _ _ h => posOff_end_lane h) hrs hfp lcx tp hW₀ hrd hroom hrg hwn hHW hG0F

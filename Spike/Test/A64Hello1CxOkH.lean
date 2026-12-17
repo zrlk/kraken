@@ -110,6 +110,49 @@ def CxOkH (hp : Scc.Lower.Accepted2 p = true) (j : Nat) (R : Region) (F : Machin
     R = RC ∧ fs = [fr] ∧ fp = g.fp ∧ ra = g.ra ∧ tp = TP0 ∧ G0 = GR g fr ∧
     Ab = AbU2 p (MSS J) (fun _ => none) (fnCode2OfPMe hp h Λ j d hd) (RC) F [fr] g.fp g.ra (GR g fr)
 
+set_option hygiene false in
+/-- The runtime's layout of the output at the compiler's immediates. -/
+local notation "LY0" => Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceOK h (Scc.Lower.imms2Of p)
+
+/-- **`CxOkH` at a chooser of the setup block's code facts** `FCr`
+(`CxOkH` is its instance at `fnCode2OfPMe`, `cxOkH_iffF`). -/
+def CxOkHF (FCr : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d → d.name = "rodata" →
+      FnCode2 (LY0).exe (LY0).prog (LY0).endPc
+        (fun ra => Spike.Lib.A64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+          Spike.Lib.A64.PhRec.ph LY0
+            (Int64.ofBitVec ((LY0).lab Spike.Lib.A64.Rt.bareMC.e0 + 4).toBitVec).toBitVec.toNat)
+        (fun ra => CdCLE (Scc.Cert.PlaceOK.Out.prog (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)))
+          (Spike.Lib.A64.PhRec.okPc LY0) (Spike.Lib.A64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
+        (imms2Me Λ p) (Spike.Lib.LowerNode.TailAt2 p j) d)
+    (j : Nat) (R : Region) (F : MachineData → Prop)
+    (fs : List TermRun.Frame) (fp ra : BitVec 64) (tp : UInt64) (G0 : Ctl → Prop) (Ab : FragS isaLSE2) : Prop :=
+  ∃ (d : Decl) (hd : (compiled2 p)[j]? = some d) (L D1 : Int) (fS nS : Nat) (v : BitVec 64) (g : WcG)
+    (fr : TermRun.Frame) (J : InvS),
+    ∃ hn : d.name = "rodata", fS ≤ nS ∧ (nS : Int) + 48 + 208 ≤ D1 ∧ 0 ≤ L ∧ L ≤ 16384 ∧ L % 8 = 0 ∧ D1 % 8 = 0 ∧
+    (setupMC (setupWords2 p)).Z.toInt + D1 ≤ L ∧
+    (∀ f fi, (f, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx → f.checkStack = true →
+      f.name = Scc.Lower.Names.user "rodata" →
+        (Scc.Cert.Code1A64.ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi f).frame = fS) ∧
+    -- `PRE F g fr`
+    ((RC).OK ∧ (RC).base.toNat % 16 = 0 ∧ FStable (RC) F ∧
+      (∀ m, F m → (FS v) m ∧ CallerCells (swR v (-L) 0) (-(setupMC (setupWords2 p)).Z.toInt) (-D1) 0 m) ∧
+      g.ra = ((Ly).lab (setupMC (setupWords2 p)).e0 + 4).toBitVec ∧ g.tp = TP0 ∧
+      Spike.Lib.A64.Flow.CallTo p C0 g.c0 fr ∧ (RC).base = g.sp) ∧
+    (∀ m, F m → Spike.Lib.DmemPriv.WordsNone (Ly).Λ m.dmem) ∧
+    SetupBot p (Ly).lab ((MSS J) []) (Ly).exe (Ly).endPc (swR v (-L) 0) (FW v)
+      (setupMC (setupWords2 p)) D1 (Int64.ofInt fS) ⟨TOP, TP0, C0⟩ (X0)
+      ⟨j, RC, F, g.fp, g.ra, TP0, GR g fr⟩ [fr] ∧
+    R = RC ∧ fs = [fr] ∧ fp = g.fp ∧ ra = g.ra ∧ tp = TP0 ∧ G0 = GR g fr ∧
+    Ab = AbU2 p (MSS J) (fun _ => none) (FCr j d hd hn) (RC) F [fr] g.fp g.ra (GR g fr)
+
+/-- **`CxOkH` is `CxOkHF` at `fnCode2OfPMe`.** -/
+theorem cxOkH_iffF (hp : Scc.Lower.Accepted2 p = true) (j : Nat) (R : Region) (F : MachineData → Prop)
+    (fs : List TermRun.Frame) (fp ra : BitVec 64) (tp : UInt64) (G0 : Ctl → Prop) (Ab : FragS isaLSE2) :
+    CxOkH h hp j R F fs fp ra tp G0 Ab ↔
+      CxOkHF h (fun j d hd _ => fnCode2OfPMe hp h Λ j d hd) j R F fs fp ra tp G0 Ab :=
+  ⟨fun ⟨d, hd, L, D1, fS, nS, v, g, fr, J, hn, hr⟩ => ⟨d, hd, L, D1, fS, nS, v, g, fr, J, hn, hr⟩,
+    fun ⟨d, hd, L, D1, fS, nS, v, g, fr, J, hn, hr⟩ => ⟨d, hd, L, D1, fS, nS, v, g, fr, J, hn, hr⟩⟩
+
 /-- **The setup frame's bottom keys at some family and bounds**
 (`SetupOpenA`'s `SB J v D1 fS`, at a switch region's depth `L`), the bounds
 an instance of `Bounds2A` (the setup call's and `main`'s, at the same `L`:
@@ -131,3 +174,6 @@ def ElH (hp : Scc.Lower.Accepted2 p = true) : Lbl → Lsize → WeakMem.AllocLab
 end Assembled
 
 end Spike.Lib.LowerA64
+
+/-- info: 'Spike.Lib.LowerA64.cxOkH_iffF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.cxOkH_iffF

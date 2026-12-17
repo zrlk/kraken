@@ -158,6 +158,40 @@ theorem x64_faultFree_of_valSpecs {A : Arch} {fuel : Nat} (sp : Nat → ValSpecX
     Config.FaultFree A fuel c₀ :=
   x64_faultFree_of_valSpecs_env sp ds hsz hag (fun tid => (hnf tid).toEnvX) hro hm h0
 
+/-- **`noFault_valSpecD` under rule H** (`DirsNoFaultCodeIn sp.S`). -/
+theorem noFault_valSpecD_in (sp : ValSpecX L V) {ds : Decls} (hag : ds.AgreesOn sp.S)
+    (hnf : DirsNoFaultCodeIn sp.S sp.e)
+    (hro : ∀ st : State, st.exe = sp.e → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootOnlyD)
+    {st : State} (h : sp.HoldsD ds st) (tree : EvTree State) (hex : isa.exec st = some tree) : tree.NoFault := by
+  haveI := sp.valid
+  obtain ⟨he, hend, hds, hs, hsafe⟩ := h
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact sp.post_end _ hp)
+    rw [this] at hex; cases hex
+  · rw [exec_underDecls] at hex
+    obtain ⟨t₀, h₀, rfl⟩ := Option.map_eq_some_iff.mp hex
+    refine (EvTree.noFault_map _ _).mpr ?_
+    have hnf₀ := noFault_of_exec_step_in (st := st.noDecls) he rfl hnf hR t₀ h₀
+    have hin : t₀.RootInS sp.S :=
+      exec_treeJLive_of_instrStepEnv (rootInJ _ sp.S (valEnv_fenceTotal L V)) (within_fit _ _) sp.le16
+        (st := st.noDecls) he rfl hs hR (fun _ _ _ _ => trivial) t₀ h₀
+    rw [hds]
+    exact noFault_underDecls_rootD hag _ hin (hro st.noDecls he rfl _ h₀) hnf₀
+
+/-- **`x64_faultFree_of_valSpecs` under rule H** (`DirsNoFaultCodeIn`). -/
+theorem x64_faultFree_of_valSpecs_in {A : Arch} {fuel : Nat} (sp : Nat → ValSpecX L V) (ds : Nat → Decls)
+    (hsz : ∀ tid, (ds tid).Sized) (hag : ∀ tid, (ds tid).AgreesOn (sp tid).S)
+    (hnf : ∀ tid, DirsNoFaultCodeIn (sp tid).S (sp tid).e)
+    (hro : ∀ tid, ∀ st : State, st.exe = (sp tid).e → st.decls = {} → ∀ tree, isa.exec st = some tree →
+      tree.RootOnlyD)
+    {c₀ : Config isa} (hm : MemVals L V c₀.mem)
+    (h0 : ∀ tid t, c₀.threads[tid]? = some t → (sp tid).HoldsD (ds tid) t.st) :
+    Config.FaultFree A fuel c₀ :=
+  faultFree_of_valInv (L := L) (V := V) (P := fun st => ∃ tid, (sp tid).HoldsD (ds tid) st)
+    (fun _ tree ⟨tid, h⟩ hex => ValX.mono (fun _ h' => ⟨tid, h'⟩) (valSpecX_stepD (sp tid) (hsz tid) h tree hex))
+    (fun _ tree ⟨tid, h⟩ hex => noFault_valSpecD_in (sp tid) (hag tid) (hnf tid) (hro tid) h tree hex)
+    ⟨hm, fun i t ht => ⟨i, h0 i t ht⟩⟩
+
 /-! ## From `vcgen` triples -/
 
 /-- The specification of a laid-out program `p` on the layout `S`: the end
@@ -237,6 +271,28 @@ theorem x64_faultFree_of_relPureSpecsQXD {fuel : Nat} {A' : Arch} (sp : Nat → 
     Config.FaultFree A' fuel c₀ :=
   x64_faultFree_of_relPureSpecsQXD' sp ds hsz
     (fun tid _ tree h hex => noFault_relPureSpecQXD (sp tid) (hag tid) (hnf tid) (hro tid) h tree hex) h0
+
+/-- **`noFault_relPureSpecQXD` under rule H** (`DirsNoFaultCodeIn sp.S`). -/
+theorem noFault_relPureSpecQXD_in (sp : RelPureSpecQX A Q) {ds : Decls} (hag : ds.AgreesOn sp.S)
+    (hnf : DirsNoFaultCodeIn sp.S sp.e)
+    (hro : ∀ st : State, st.exe = sp.e → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootOnlyD)
+    {st : State} (h : sp.HoldsD ds st) (tree : EvTree State) (hex : isa.exec st = some tree) : tree.NoFault :=
+  haveI := sp.valid
+  noFault_QX64MD_rootD_in hag (relPureQ_fenceTotal A Q) (MaskOf.refl _) sp.le16 hnf sp.post_end hro st () tree
+    ⟨h.1, h.2.2.1, h.2.1, h.2.2.2⟩ hex
+
+/-- **`x64_faultFree_of_relPureSpecsQXD` under rule H**: each image
+fault-free where an environment restricted to its layout runs it
+(`DirsNoFaultCodeIn`). -/
+theorem x64_faultFree_of_relPureSpecsQXD_in {fuel : Nat} {A' : Arch} (sp : Nat → RelPureSpecQX A Q)
+    (ds : Nat → Decls) (hsz : ∀ tid, (ds tid).Sized) (hag : ∀ tid, (ds tid).AgreesOn (sp tid).S)
+    (hnf : ∀ tid, DirsNoFaultCodeIn (sp tid).S (sp tid).e)
+    (hro : ∀ tid, ∀ st : State, st.exe = (sp tid).e → st.decls = {} → ∀ tree, isa.exec st = some tree →
+      tree.RootOnlyD)
+    {c₀ : Config isa} (h0 : ∀ tid t, c₀.threads[tid]? = some t → (sp tid).HoldsD (ds tid) t.st) :
+    Config.FaultFree A' fuel c₀ :=
+  x64_faultFree_of_relPureSpecsQXD' sp ds hsz
+    (fun tid _ tree h hex => noFault_relPureSpecQXD_in (sp tid) (hag tid) (hnf tid) (hro tid) h tree hex) h0
 
 /-- The threads of `Config.init states initMem` are the start states: a
 per-state hypothesis gives the per-thread one. -/

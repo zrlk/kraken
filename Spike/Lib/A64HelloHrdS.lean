@@ -131,7 +131,8 @@ theorem hrd_WSHF (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -288
         RdCtx ms L.lab (mR R) (mRdJ0 (rdJH L.lab J) σC) (mRdJ0 (rdJH L.lab J) σC) q m)
         (Spike.Lib.A64.Alloc.N L.lab ms q .rmw) s c → Ctx s c [frH env])
     (hctr : ms.ctr = ar.ctr) (hheap : ms.heap = ar.heap) (hoff : ∀ k τ, ms.off k τ = ar.off k τ)
-    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64) :
+    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     RdPreW (WSHF L a ar Spike.Lib.HelloSrc.helloSrc Dt Cl Ctx lbl lsize (frH env) X0 [frH env])
       (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc (mR R) (mF R F m0 σC) ms (mRdJ0 (rdJH L.lab J) σC)
       (mRdJ0 (rdJH L.lab J) σC) := by
@@ -143,7 +144,7 @@ theorem hrd_WSHF (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -288
       Spike.Lib.A64.WakeWf.RunWf Spike.Lib.HelloSrc.helloSrc c [frH env] := fun σ c h => by
     rw [hctl σ c h]
     exact Spike.Lib.HelloRdCf.hcf_frH (Spike.Lib.HelloRdCf.rd_terms 0 0 (cst (.num 0)) (cst (.num 0))).2.1
-  refine Spike.Lib.A64.HelloPh.RdWfSF.rdPreW_WSHF (fs := [frH env]) (frM := frH env) (rS := rS) hp hlo hΛ hlab
+  refine Spike.Lib.A64.HelloPh.RdWfSF.rdPreW_WSHF (hL8 := hL8) (fs := [frH env]) (frM := frH env) (rS := rS) hp hlo hΛ hlab
     hsite hcl hX0 (.inr rfl) hmR halR (by simp only [mR, Region.callee]; omega)
     (by simp only [mR, Region.callee]; omega) hpool (tp := tp) ?_ hmr (fun m hm => hun m hm.1) hmp
     (fun q hq w hw m hm => hmem q hq w hw m hm.1) hno hcf hcf ?_ hX0a hctx hctr hheap hoff hnew hlt h64

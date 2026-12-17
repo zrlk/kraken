@@ -67,7 +67,8 @@ theorem childPrem_St {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memor
       (hG _ (.inl rfl)) hh hsub hlo) _ _,
     Spike.Lib.X64WakeChildSt.childSt_al hpl i,
     Spike.Lib.X64HelloChildSt.StOk.withBW (Spike.Lib.X64HelloChildSt.stOk_pinnedH hpl i hm
-      (Spike.Lib.X64WakeChildSt.pin_pinned hpl i hpin2 (c := 168) (by decide)) (hG _ (.inr rfl)) hh hsub hlo) _ _⟩
+      (Spike.Lib.X64WakeChildSt.pin_pinned hpl i hpin2 (c := 168) (by decide)) (hG _ (.inr rfl)) hh hsub hlo
+      (Spike.Lib.X64WakeChildSt.pinA_al hpl i (c := 168) (by decide) (by decide))) _ _⟩
 
 end Spike.Lib.X64HelloChildStW
 

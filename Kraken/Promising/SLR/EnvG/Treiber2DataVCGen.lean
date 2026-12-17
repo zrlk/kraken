@@ -60,7 +60,11 @@ theorem treiber2DWorker_phase1F [Executable.ValidLayout (layout treiber2DWorker)
     Phase1TreeF (layout treiber2DWorker) :=
   phase1TreeF_of_dirs (by dirs_phase1F treiber2DWorker)
 
-theorem treiber2DWorker_noFault : DirsNoFault (layout treiber2DWorker) := by dirs_no_fault' treiber2DWorker
+/-- The worker never faults where `SharedEnv.inv S G` runs it, for every
+aligned `S` (rule H). -/
+theorem treiber2DWorker_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout treiber2DWorker) G := by
+  dirs_no_fault_in treiber2DWorker hS
 
 end Static
 

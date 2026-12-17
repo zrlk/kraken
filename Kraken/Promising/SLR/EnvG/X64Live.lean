@@ -25,6 +25,13 @@ theorem access_live {σ : Type} {ds : Decls} {addr : BitVec 64} {n : Nat} {k : L
   · exact hk _
   · trivial
 
+theorem accessH_live {σ : Type} {ds : Decls} {locked : Bool} {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ}
+    (hk : ∀ l, (k l).RmwLive) : (accessH ds locked addr n k).RmwLive := by
+  unfold accessH EvTree.accessChecked
+  split
+  · exact access_live hk
+  · trivial
+
 theorem loadPieces_live {σ : Type} {ds : Decls} {dmem : DataMem} :
     ∀ (n : Nat) {addr : BitVec 64} {k : List UInt8 → EvTree σ}, (∀ bs, (k bs).RmwLive) →
       (loadPieces ds dmem addr n k).RmwLive
@@ -58,8 +65,8 @@ theorem toEv_rmwLive (ds : Decls) (e : Effects) : (toEv ds e).RmwLive := by
   | unimplemented => trivial
   | syscall => trivial
   | gp_unaligned => trivial
-  | nonmem_load _ _ _ _ ih => exact access_live fun _ _ => ih _ _
-  | nonmem_store _ _ _ _ ih => exact access_live fun _ _ => ih _
+  | nonmem_load _ _ _ _ ih => exact accessH_live fun _ _ => ih _ _
+  | nonmem_store _ _ _ _ ih => exact accessH_live fun _ _ => ih _
   | undefined ret ih =>
     rename_i α inst
     cases inst with
@@ -70,9 +77,9 @@ theorem toEv_rmwLive (ds : Decls) (e : Effects) : (toEv ds e).RmwLive := by
   | require_read_access _ _ _ ih => exact ih _
   | require_write_access _ _ _ ih => exact ih _
   | require_exec_access _ _ ih => exact ih _
-  | sync_load _ _ _ _ _ _ ih => exact access_live fun _ _ => ih _ _
-  | sync_store _ _ _ _ _ _ ih => exact access_live fun _ _ => ih _ _
-  | rmw _ _ _ _ _ _ ih => exact access_live fun _ => ⟨rfl, fun _ => ih _ _⟩
+  | sync_load _ _ _ _ _ _ ih => exact accessH_live fun _ _ => ih _ _
+  | sync_store _ _ _ _ _ _ ih => exact accessH_live fun _ _ => ih _ _
+  | rmw _ _ _ _ _ _ ih => exact accessH_live fun _ => ⟨rfl, fun _ => ih _ _⟩
   | fence _ _ ih => exact fun _ => ih _
   | require_read_access_avx _ _ _ _ ih => exact ih _
   | require_write_access_avx _ _ _ _ ih => exact ih _

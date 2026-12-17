@@ -89,12 +89,6 @@ theorem pilotT_start (l : _root_.Layout) [Executable.ValidLayout (l pilot)] {P :
   exact ⟨⟨he, hds, hend, hpc, 0, h30, h21, h27, h28, hd8, hd4⟩,
     0, h30, h21, h27, h28, h9, ⟨hd8, hd4⟩, pu0_init P hL hw _ hT0⟩
 
-/-- `pilotT`'s rule excludes faults (`ruleP_noFault` through the kit). -/
-theorem pilotT_noFault (l : _root_.Layout) [Executable.ValidLayout (l pilot)] (P : Params) (w : Nat)
-    (hL : TLocs P) (hw : w < 2) (d9 : BitVec 32) (hD hd hn) :
-    NoFaultRuleF (pilotT l P w hL hw d9 hD hd hn).rule :=
-  LowerThread.rule_noFault _ (pilot_noFault (layout := l))
-
 /-! ## The headline through the kit -/
 
 /-- **`pilot_promising` through the kit** (same statement as the first lowering pilot's

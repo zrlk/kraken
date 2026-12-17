@@ -364,13 +364,13 @@ theorem nbArgs_seg {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 
 /-- A call's premises under `tpXa` (`callOK_tp`). -/
 theorem callOK_tpXa {ms0 : MemSide isaLSE2} {t : UInt64} {lab : Label → Int64} {q : Call} (h : q.OK ms0 lab) :
     q.OK (tpXa ms0 t) lab :=
-  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt, h.mp,
+  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt, h.mp,
     h.grow, h.hdr⟩
 
 /-- A call's premises from `tpXa` (`callOK_untp`). -/
 theorem callOK_untpXa {ms0 : MemSide isaLSE2} {t : UInt64} {lab : Label → Int64} {q : Call}
     (h : q.OK (tpXa ms0 t) lab) : q.OK ms0 lab :=
-  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt, h.mp,
+  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt, h.mp,
     h.grow, h.hdr⟩
 
 omit [Kraken.Executable.ValidLayout exe] in
@@ -496,7 +496,7 @@ theorem nbStore_seg {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16
   have hds : directives [ins (.STR (rz .W64 .X0) ⟨spW64, .imm ⟨i64 o, none⟩⟩)] =
       [spStr .X0 (Int64.ofInt o)] := rfl
   rw [hds] at hc hok hWB ⊢
-  rw [ofEnv2_cons (group_newBufTy τ _)] at hIt hIc hlb ⊢
+  rw [ofEnv2_cons (group_newBufTy τ _ (by assumption))] at hIt hIc hlb ⊢
   -- the frame's cells are kept by the allocator
   have hout : ∀ (r : Scc.IR.Reg) (k' : Int), rsOf cx r = some k' →
       R.Off k' ∧ ¬ (R.callee (-(cx.frame : Int)) (-160) 0).Off (k' - -(cx.frame : Int)) := by

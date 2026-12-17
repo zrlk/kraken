@@ -182,7 +182,7 @@ theorem x64_start_segWSG (hs : o.place.tail = .bare) {p : Prog} (hp : Scc.Lower.
     fun F' hF' hK' hFF => by
       have hEC := ec_facts _ hE hsub
       -- the switch's and `scc_rt_main`'s states, the user field at a room no region holds
-      have hs3 := swUW_gen_dt (F := F') (R := EC E) (D := 2 ^ 65) (Dt := Dt) (p := p) (lbl' := lbl) (ms := ms [])
+      have hs3 := swUW_gen_dt (hT8 := by rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (F := F') (R := EC E) (D := 2 ^ 65) (Dt := Dt) (p := p) (lbl' := lbl) (ms := ms [])
         (Post := UPostS p lbl Spike.Lib.X64Consumer.c0) (ZU := ZU) hI hrc.tail hrc.main hC0
         (fun c v hv => hv.1 ▸ hC0) hmph hsw h8 hok (by omega) (by omega) hZ hZ8 hps hkm hmr hsub hfit
         (fun v F'' _ F''' hR0 => by

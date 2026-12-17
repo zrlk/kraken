@@ -144,7 +144,7 @@ theorem henH (j : Nat) (hj : n ≤ j) : InstrEnabled Arch.tso fuel H (tr.cfg j) 
   have hb' := hb H t ht
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · obtain ⟨g, -, hex⟩ := exec_ldo _ (hS.at (by decide) (by decide) hpc) hS.dO
+  · obtain ⟨g, -, hex⟩ := exec_ldo _ (hS.at (by decide) (by decide) hpc) hS.dO hS.aO
     obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.tso H hT.prom hex (mem := (tr.cfg j).mem)
     exact instrEnabled_of Arch.tso H ht h1 h2 h3
   · obtain ⟨md, -, -, -, -, hex⟩ := exec_cmp _ (hS.at (by decide) (by decide) hpc)
@@ -153,16 +153,16 @@ theorem henH (j : Nat) (hj : n ≤ j) : InstrEnabled Arch.tso fuel H (tr.cfg j) 
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso H (exec_jne _ (hS.at (by decide) (by decide) hpc))
        (mem := (tr.cfg j).mem)
     exact instrEnabled_of Arch.tso H ht h1 h2 (h3.trans hT.prom)
-  · obtain ⟨g, -, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  · obtain ⟨g, -, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
     obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.tso H hT.prom hex (mem := (tr.cfg j).mem)
     exact instrEnabled_of Arch.tso H ht h1 h2 h3
   · obtain ⟨md, -, -, -, hex⟩ := exec_addd _ (hS.at (by decide) (by decide) hpc)
     obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso H hex (mem := (tr.cfg j).mem)
     exact instrEnabled_of Arch.tso H ht h1 h2 (h3.trans hT.prom)
-  · obtain ⟨v, md, -, -, -, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  · obtain ⟨v, md, -, -, -, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
     obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.tso H hT.prom hb' hex
     exact instrEnabled_of Arch.tso H ht h1 h2 h3
-  · obtain ⟨g, -, hex⟩ := exec_inc _ (hS.at (by decide) (by decide) hpc) hS.dO
+  · obtain ⟨g, -, hex⟩ := exec_inc _ (hS.at (by decide) (by decide) hpc) hS.dO hS.aO
     obtain ⟨_, _, h1, h2, h3⟩ := en_ldst Arch.tso H hT.prom hb' hex
     exact instrEnabled_of Arch.tso H ht h1 h2 h3
 

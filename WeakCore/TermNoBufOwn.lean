@@ -58,7 +58,7 @@ theorem noBufT_noKey [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {Ini
   intro c1 h1 hc1 th1 hth1
   obtain ⟨S, hS⟩ := X.inv.thr i th X.hth
   obtain ⟨th2, hth2, h⟩ := ownXLe0_run_noOwnUse hP (winQC hsc hw X hS) (TermViewInv.viewInv_run hV0 X.run)
-    (ownXLe_start_le X.inv X.hth hS hsto hin (Nat.le_of_eq hk0)) (TermMain.tidAt_cut X.inv i S) (.thread X.hc' h1) hc1 hPS hSub hSig
+    (ownXLe_start_le X.inv X.hth hS hsto hin (Nat.le_of_eq hk0)) (TermMain.tidAt_cut X.inv i S) (TermMain.stepA_solo X.hc' h1) hc1 hPS hSub hSig
   obtain rfl : th2 = th1 := Option.some.inj (hth2.symm.trans hth1)
   exact not_bufInitOn h
 
@@ -149,7 +149,7 @@ theorem noBufT_pub [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init 
   obtain ⟨a1, rt1, ws1, ad1, hterm1, hea1, hws1, hx1⟩ := hpub
   obtain ⟨S, hS⟩ := X.inv.thr i th X.hth
   obtain ⟨th3, hth3, h⟩ := ownXLe_fence_noOwnUse hP (winQC hsc hw X hS) (TermViewInv.viewInv_run hV0 X.run) (ownXLe_start X.inv X.hth hS hsto hin)
-    (TermMain.tidAt_cut X.inv i S) (.thread X.hc' h1) hs hth1 hterm1 hea1 hws1 hx1 h2 hc2 hPS hSub hSig
+    (TermMain.tidAt_cut X.inv i S) (TermMain.stepA_solo X.hc' h1) hs hth1 hterm1 hea1 hws1 hx1 h2 hc2 hPS hSub hSig
   obtain rfl : th3 = th2 := Option.some.inj (hth3.symm.trans hth2)
   exact not_bufInitOn h
 
@@ -171,9 +171,10 @@ theorem winT {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK 
   have hNo0 := TermPlantAtW.noFul_pre (hV0 := hV0) hps h0d hCW hNP X hk hsto hown hf hnp htm
   have hNo : ∀ c3 th3, TermOwnG0Defs.SoloNP p k arch i l c' c3 → Certified p k arch c3 i →
       c3.ths[i]? = some th3 → t ∈ th3.promises := fun c3 th3 hs hc h3 =>
-    hNo0 c3 th3 (.thread X.hc' (fun th0 h0 => by rw [X.hth] at h0; cases h0; exact hpub) hs) hc h3
+    hNo0 c3 th3 (X.hc'.elim (fun h => .thread h (fun th0 h0 => by rw [X.hth] at h0; cases h0; exact hpub) hs)
+      (fun h => .havoc h.1 hs)) hc h3
   obtain ⟨cs, hs, hn⟩ := hc2
-  exact TermPtrRts.winLe_gen (j := i) (a := l) hNo (TermPlantAtN.mem_along X.hr X.e1 hmP) hs hn h2 th2 hth2
+  exact TermPtrRts.winLe_gen (j := i) (a := l) hNo (TermPlantAtN.mem_alongA X.hr X.e1 hmP) hs hn h2 th2 hth2
     (hNo c2 th2 h2 ⟨cs, hs, hn⟩ hth2)
 
 
@@ -197,7 +198,7 @@ theorem ownXLe_post_devArr [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch
   obtain ⟨hfr, hpf, cl, _, _, hcl, _, _⟩ := hda
   have hCE : CE η = Cut Eg i S := Y.1
   have hAP := TermXFO.anchPost (hV0 := hV0) X hCE Z hS hPfrP hsc
-  have hg := TermTyped.gOf_thread X.hc'
+  have hg := TermMain.stepA_gOf X.hc'
   have hst : stOf c'.mem c'.pairs r.2.2 = stOf r.1 r.2.1 r.2.2 := by rw [X.e1, X.e2]
   have hTy := TermNoHold.TCtxX.tyPost X hCE Z.1 (TermMain.TOutC.newTy Z)
   obtain ⟨hk1, hk2⟩ := TermMain.TOutC.devKeyZ Z x cl hfr hcl hpf
@@ -228,8 +229,8 @@ theorem noBufT_devArr [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {In
       ¬ BufInitOn th1 x := by
   intro c1 h1 hc1 th1 hth1
   obtain ⟨th2, hth2, h⟩ := ownXLe0_run_noOwnUse hP hQ
-    (TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc')
-    (ownXLe_post_devArr hV0 X Y Z hPfrP hS hsc hda) (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))
+    (TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc')
+    (ownXLe_post_devArr hV0 X Y Z hPfrP hS hsc hda) (TermMain.stepA_tidAt X.hc' (TermMain.tidAt_cut X.inv i S))
     h1 hc1 hPS hSub hSig
   obtain rfl : th2 = th1 := Option.some.inj (hth2.symm.trans hth1)
   exact not_bufInitOn h

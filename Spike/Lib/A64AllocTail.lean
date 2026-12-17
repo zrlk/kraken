@@ -174,7 +174,7 @@ theorem seg_allocW_tailA {W : Frag isaLSE2} {K : State → State → Prop} {F : 
     · simp [h160, h152, Call.hdr]
     · simp [h9, h128, h152, h104]
   case hdr =>
-    refine rtst_ndW (fun s he hn => hcode.hdr s he hn) hW.hdr fun m σ c hA hD hJ => ?_
+    refine rtst_ndW (fun s he hn => hcode.hdr s he hn) hW.hdr (fun m σ c hA hD hJ => ?_)
     obtain ⟨o, ⟨hc, hle, hF, hn28, h128, hlo⟩, hb, h9, h10⟩ := hJ
     have hk := Call.k_toNat hq.n_lt
     have hcl := hq.cells
@@ -187,7 +187,7 @@ theorem seg_allocW_tailA {W : Frag isaLSE2} {K : State → State → Prop} {F : 
       rw [← hAeq]; simp
     obtain ⟨hrt, hmp, hG⟩ := hq.hdr o.toNat hlo hle
     have hnone := hmem _ (.inr ⟨o.toNat, hle, hAeq⟩)
-    refine ⟨hAeq ▸ hrt, hofn ▸ hmp, ?_, hnone _ hD, c, .refl c, .inl ⟨TN.n13, rfl, rfl, o,
+    refine ⟨by have := hq.heap8; rw [hAeq]; simp only [Call.hdrAt]; omega, hAeq ▸ hrt, hofn ▸ hmp, ?_, hnone _ hD, c, .refl c, .inl ⟨TN.n13, rfl, rfl, o,
       ⟨hc, hle, hF, hn28, h128, hlo⟩, hb⟩⟩
     rw [← hofn, getRegOrZr_x]
     simpa [Reg64s.getXReg, h9] using hG

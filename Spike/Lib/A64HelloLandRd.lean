@@ -253,8 +253,9 @@ theorem hlandRd_U (hpa : textProgram asm = .ok o.prog)
         Spike.Lib.Arena.ofWords_units_fit (heap := (Ly).Λ.heap.lo) (cells := Scc.Cert.PlaceOK.allocCells)
           (ctr := Scc.Cert.PlaceOK.heapUseOf (Ly).Λ) (m := fun _ => 0) (by decide) hus
           (Nat.le_trans (Nat.le_add_left _ old) hold)
+      have hh8 : ((MSU) [FR]).heap % 8 = 0 := hqU.heap8
       show ((MSU) [FR]).heap + 8 ≤ b ∧ b + 8 * w ≤ ((MSU) [FR]).heap + 16 * ((MSU) [FR]).cells ∧
-        w + 1 ≤ ((MSU) [FR]).cells
+        w + 1 ≤ ((MSU) [FR]).cells ∧ b % 8 = 0
       rw [hf] at hb'; rw [hu, hcl] at hold; rw [hcl]; subst hw
       omega
     exact ⟨hAL, fun hU' => hRdU (TOP) m0 σC ⟨q, hqU⟩ _ (fun _ h => h.1)

@@ -102,20 +102,25 @@ theorem rmw_of
     (hsc : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
       {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
       {Rf Rs : Res},
-      TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
-      StepScope cx th.term ∨ StepScopeR th.σs cx th.term) :
+      TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → (¬ ∃ x nm a e, th.term = .let_ x (.ext nm a) e) →
+      EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs → StepScope cx th.term ∨ StepScopeR th.σs cx th.term) :
     ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
       {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
       {Rf Rs : Res},
       TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
       NoPlantRMW (CE η) th := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs X Y
-  obtain ⟨S0, hRE0, -, hm0, -⟩ := X.inv.thr i th X.hth
-  obtain ⟨ρ2, η2, cx2, Rf2, Rs2, hce2, hE2, hT2, htv2, hi2, hsum2, -⟩ := hRE0
-  have Y2 : EnvAt p Eg i th (Tot i) S0 ρ2 η2 cx2 Rf2 Rs2 :=
-    ⟨hce2, congrArg (fun E => E.tid) hce2, hE2, hT2, htv2, hi2, hsum2⟩
-  have h2 := noPlantRMW_core (hsc X Y2) hT2.1 hi2 hE2 htv2 (by rw [hce2]; exact hm0)
-  refine noPlantRMW_congr ?_ ?_ ?_ ?_ ?_ h2 <;> rw [Y.1, hce2] <;> rfl
+  rcases X.hr with hr0 | hA
+  · obtain ⟨S0, hRE0, -, hm0, -⟩ := X.inv.thr i th X.hth
+    obtain ⟨ρ2, η2, cx2, Rf2, Rs2, hce2, hE2, hT2, htv2, hi2, hsum2, -⟩ := hRE0
+    have Y2 : EnvAt p Eg i th (Tot i) S0 ρ2 η2 cx2 Rf2 Rs2 :=
+      ⟨hce2, congrArg (fun E => E.tid) hce2, hE2, hT2, htv2, hi2, hsum2⟩
+    have h2 := noPlantRMW_core (hsc X (TermMain.hna_of_tstep hr0) Y2) hT2.1 hi2 hE2 htv2 (by rw [hce2]; exact hm0)
+    refine noPlantRMW_congr ?_ ?_ ?_ ?_ ?_ h2 <;> rw [Y.1, hce2] <;> rfl
+  · obtain ⟨_, _, _, _, _, _, _, _, ht, -⟩ := hA
+    intro w rt pw ad hcase
+    rcases hcase with ⟨_, _, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, h⟩ <;> rw [ht] at h <;> cases h
+
 
 end
 

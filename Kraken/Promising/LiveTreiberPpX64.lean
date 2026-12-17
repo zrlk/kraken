@@ -28,12 +28,13 @@ invariant of `LiveTreiberPpX64Inv.lean`:
 
 The fault-freedom side (`OkStepsPF`) is a hypothesis of the generic
 `x64_treiber_pp_live_gen`; `x64_treiber_pp_live_sem` discharges it with no
-declarations (every non-data cell of the image is fault-free,
-`treiberImageV_noFaultCode`), the runner forms
+declarations from `Config.FaultFreeSem` (`LiveTreiberPpX64PF.lean`, for
+`top` and `n1` 8-aligned and pointer-valued 8-byte initial values), which it
+also concludes; the runner forms
 (`LiveTreiberPpX64Runner.lean`) by
 `x64_treiber_pp_envG_runner_faultFree_sem`.
 -/
-import Kraken.Promising.LiveTreiberPpX64Inv
+import Kraken.Promising.LiveTreiberPpX64PF
 import Kraken.Promising.LiveOkStepsX64
 import Kraken.Promising.SLR.Sim.NoFault
 import Kraken.Promising.SLR.EnvG.X64TreiberAbsConcrete
@@ -110,15 +111,6 @@ theorem halted_false {ds : Decls} {t n : BitVec 64} {r : Nat} {u : Thread isa} (
   obtain ⟨d, z, rest, hc, -⟩ := codeAt_of hS hP hne
   simp [Thread.halted, exec_eq_of_codeAtD hS.exe (by simpa using hne) hc]
 
-/-- With no declarations, off its end a thread's tree is fault-free. -/
-theorem noFault_at {t n : BitVec 64} {r : Nat} {s : isa.State} (hS : Static {} t n r s) (hP : PcOK r s)
-    (hne : s.st.2 ≠ s.endPc) : ∀ tree, isa.exec s = some tree → tree.NoFault := by
-  obtain ⟨d, z, rest, hc, hb⟩ := codeAt_of hS hP hne
-  intro tree h
-  rw [exec_eq_of_codeAtD hS.exe (by simpa using hne) hc, hS.decls] at h
-  cases h
-  exact (EvTree.noFault_map _ _).mpr (treiberImageV_noFaultCode d z (X64.EnvG.mem_of_codeAt hc) hb _ _)
-
 /-- The start states. -/
 theorem start0 {ds : Decls} {s : isa.State} (h : StartPushVD ds s) :
     Static ds (symT "top") (symT "n1") 0 s ∧ s.st.2 = pcT 1 :=
@@ -132,24 +124,6 @@ theorem start1 {ds : Decls} {n : BitVec 64} {s : isa.State} (h : StartPopVD ds s
   ⟨⟨h.exe, h.decls, h.endPc.trans label_qdone, hf.1, hf.2.1 _, fun e => absurd e (by decide),
     fun e => absurd e (by decide), fun e => absurd e (by decide), fun _ => hf.2.1, fun _ => hf.2.2⟩,
     h.pc.trans label_popper⟩
-
-/-- **`OkStepsPF` with no declarations**, under the invariant. -/
-theorem okSteps_empty {t n : BitVec 64} {fuel : Nat} {c : Config isa} (h : Inv {} t n fuel c) :
-    OkStepsPF Arch.tso c := by
-  intro tid u hu hh hp
-  have hTI := h.thr tid u hu
-  have hne : u.st.st.2 ≠ u.st.endPc := fun e => by
-    rw [Thread.halted, exec_end hTI.st (e.trans hTI.st.endPc)] at hh; cases hh
-  cases hs : stepOne Arch.tso u tid c.mem with
-  | none => rw [halted_of_stepOne_none hs] at hh; cases hh
-  | some outs =>
-    obtain ⟨r, hr⟩ := List.exists_mem_of_ne_nil outs (stepOne_ne_nil _ (h.bnd tid u hu) hp hs)
-    cases r with
-    | error m =>
-      exact absurd ⟨outs, by show (c.threads[tid]?.bind fun t => stepOne Arch.tso t tid c.mem) = some outs; rw [hu]; exact hs,
-        hr⟩ (Config.not_faultStep_of_noFaultRun _ hu (fun tree hex =>
-          (noFault_at hTI.st hTI.pc hne tree hex).run _ _ _ _) m)
-    | ok o => exact ⟨outs, o, rfl, hr⟩
 
 omit layout hv in
 /-- `top`'s final value: its initial value (no write) or a message's. -/
@@ -571,39 +545,46 @@ theorem x64_treiber_pp_live_gen {ds : Decls} (hT : ds.AgreesAt (symT "top") 8) (
     (fun k u hu => Config.init_prom (h0 ▸ hu)) (fun ts => by rw [h0]; simp [Config.init, Memory.get?]) (h0 ▸ hT0)
     hn hmf fun j => hok _ (h0 ▸ reach tr j)) hwf tid htid i
 
-/-- **Liveness of `treiber_pp.kl` for x64 on the semantic machine**: from
-the start configuration of `x64_treiber_pp_envG_verbatim` (any valid layout
-of `treiberImageV`, the `.kl`'s code verbatim, no declarations; any fuel;
-`n1 ≠ 0`, `top ≠ n1 + 8`), on every weakly fair and memory fair semantic
-trace under `Arch.tso` (promises included), the pusher and the popper both
-reach their end addresses (`pdone`, `qdone`). -/
+/-- **Liveness and fault freedom of `treiber_pp.kl` for x64 on the semantic
+machine**: from the start configuration of `x64_treiber_pp_envG_verbatim` (any
+valid layout of `treiberImageV`, the `.kl`'s code verbatim, no declarations;
+any fuel; `n1 ≠ 0`, `top ≠ n1 + 8`, `top` and `n1` 8-aligned, every 8-byte
+initial value null or 8-aligned), on every weakly fair and memory fair
+semantic trace under `Arch.tso` (promises included), the pusher and the
+popper both reach their end addresses (`pdone`, `qdone`); and no reachable
+configuration has a faulting step (`Config.FaultFreeSem`). -/
 theorem x64_treiber_pp_live_sem {fuel : Nat} (htn : symT "top" ≠ symT "n1" + 8) (hn : symT "n1" ≠ 0)
     {sP sQ : isa.State} {initMem : List (Loc × Val)} (hP : StartPushV sP) (hQ : StartPopV sQ)
-    (hT0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨symT "top", 8⟩ = 0) :
+    (hT0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨symT "top", 8⟩ = 0)
+    (hat : EvTree.naturallyAligned 8 (symT "top") = true) (hn8 : EvTree.naturallyAligned 8 (symT "n1") = true)
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true) :
     LiveFromSem Arch.tso fuel (Config.init [sP, sQ] initMem)
-      (fun cfg => WeakFairSem Arch.tso fuel cfg ∧ MemFair Arch.tso cfg) (fun tid _ => tid < 2) Done := by
+      (fun cfg => WeakFairSem Arch.tso fuel cfg ∧ MemFair Arch.tso cfg) (fun tid _ => tid < 2) Done ∧
+      Config.FaultFreeSem Arch.tso fuel (Config.init [sP, sQ] initMem) := by
   have hP' : StartPushVD {} sP := ⟨hP.exe, hP.decls, hP.pc, hP.endPc, hP.rdi, hP.rbx, hP.split⟩
   have hQ' : StartPopVD {} sQ := ⟨hQ.exe, hQ.decls, hQ.pc, hQ.endPc, hQ.rdi, hQ.dmem⟩
   have hE := fun a k => Decls.agreesAt_empty a k
-  refine x64_treiber_pp_live_gen (hE _ _) (hE _ _) (hE _ _) htn hn hP' hQ' hT0 fun c hr => ?_
-  refine okSteps_empty (Live.NoStuck.reachableSem_inv (Inv {} (symT "top") (symT "n1") fuel)
-    (fun _ c _ h hs => ?_) hr (Inv.init (start0 hP').1 (start0 hP').2 (start1 (n := symT "n1") hQ').1 (start1 (n := symT "n1") hQ').2))
-  obtain ⟨u, hu⟩ := TreiberPp.stepSem_get hs
-  exact h.step (hE _ _) (hE _ _) (hE _ _) htn hu hs
+  have hff : Config.FaultFreeSem Arch.tso fuel (Config.init [sP, sQ] initMem) :=
+    faultFree_of_GI hat hn8 htn
+      (GI.start hI (start0 hP').1 (start0 hP').2 (start1 (n := symT "n1") hQ').1 (start1 (n := symT "n1") hQ').2)
+  exact ⟨x64_treiber_pp_live_gen (hE _ _) (hE _ _) (hE _ _) htn hn hP' hQ' hT0
+    fun _ hr => NoStuck.okStepsPF_of_faultFreeSem (Config.init_bnd _ _) hff hr, hff⟩
 
 section
 open Kraken.Promising.X64.EnvG.TreiberAbs.Concrete Kraken.Promising.SLR.EnvG
 
 omit layout hv in
-/-- **`treiber_pp.kl` (x64) is live in the runner's executable**:
-`x64_treiber_pp_live_sem` at `[treiberP0, treiberP1]`, `treiberLayoutV`,
-`treiberInitMemV`. -/
+/-- **`treiber_pp.kl` (x64) is live and fault-free in the runner's
+executable**: `x64_treiber_pp_live_sem` at `[treiberP0, treiberP1]`,
+`treiberLayoutV`, `treiberInitMemV`. -/
 theorem x64_treiber_pp_live_sem_concrete (fuel : Nat) :
     LiveFromSem Arch.tso fuel (Config.init [treiberP0, treiberP1] treiberInitMemV)
-      (fun cfg => WeakFairSem Arch.tso fuel cfg ∧ MemFair Arch.tso cfg) (fun tid _ => tid < 2) Done :=
+      (fun cfg => WeakFairSem Arch.tso fuel cfg ∧ MemFair Arch.tso cfg) (fun tid _ => tid < 2) Done ∧
+      Config.FaultFreeSem Arch.tso fuel (Config.init [treiberP0, treiberP1] treiberInitMemV : Config isa) :=
   x64_treiber_pp_live_sem (layout := treiberLayoutV) (by rw [symT_top, symT_n1]; decide) (by rw [symT_n1]; decide)
     treiberP0_start treiberP1_start (by rw [symT_top]; simp only [Config.init_mem]; decide)
-
+    (by rw [symT_top]; decide) (by rw [symT_n1]; decide) (by decide)
 end
 
 end Kraken.Promising.Live.TreiberPpX64

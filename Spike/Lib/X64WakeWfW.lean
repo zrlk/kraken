@@ -47,6 +47,43 @@ variable {Λ : Scc.Sem.Layout} {μ : Marks} {own : Own} {ar : Arena} {p : Prog} 
   {cells : List (Directive × Nat)} {lab : Label → Int64} {μ' : Marks} {own' : Own} {Tk : State → Prop}
   {K' : State → State → Prop} {okPc : Nat → Bool} {ph : Nat → Nat} {kp : Nat}
 
+section UnalW
+
+variable {st : State} {sz : Nat}
+
+/-- `xchgq r, m` within one 64-byte line: one locked RMW (rule H). -/
+theorem exec_xchg_lineW {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.xchg r (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : a.toNat % 64 ≤ 56) :
+    isa.exec st = some (.access st.decls a 8 fun l =>
+      .rmw .acqRel false l (fun _ => some ((st.st.1.regs.get r).setWidth 128)) fun v =>
+      .done (Kraken.Promising.Lower.X64.after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
+  show X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, Kraken.Promising.X64.accessH,
+    EvTree.accessChecked, atomicOK, ha, hdm, hok]
+  try (simp only [Kraken.Promising.Lower.X64.map_access, EvTree.map])
+  try rfl
+
+/-- `xchgq r, m` across a 64-byte line: a fault (rule H). -/
+theorem exec_xchg_splitW {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.xchg r (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : ¬ a.toNat % 64 ≤ 56) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, Kraken.Promising.X64.accessH,
+    EvTree.accessChecked, atomicOK, ha, hdm, hok]
+  exact ⟨_, rfl⟩
+
+end UnalW
+
 /-! ## The steps -/
 
 /-- **A store of an unmapped word steps to `pc + z`**, its cell not a
@@ -60,8 +97,13 @@ theorem st_step (hI : InstOk exe endPc cells lab μ' own' Tk K' okPc ph kp) {n :
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hF, hJ⟩
   have hc := cellOf hI hb he hs hn hpc
   have ha' : eaddr s z (mB b i) = bAddr σ.regs b i := (eaddr_mB s z b i).trans (by rw [hA.regs]; rfl)
+  cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b i) with
+  | false =>
+    obtain ⟨_, hf⟩ := Spike.Lib.X64.AllocG.exec_store_unalG hc ha' (ha σ c s.st.1 hJ hF) hal
+    exact ⟨_, _, hc, fun w w' h => (by cases h), hf, fun s' hu => by simp only [TreeLeaf] at hu⟩
+  | true =>
   refine ⟨_, _, hc, fun w w' h => (by cases h),
-    exec_store_agrees hc ha' (ha σ c s.st.1 hJ hF) (Spike.Lib.X64.agrees_of_decls hdc _ _), fun s' hu => ?_⟩
+    exec_store_agrees hc ha' (ha σ c s.st.1 hJ hF) hal (Spike.Lib.X64.agrees_of_decls hdc _ _), fun s' hu => ?_⟩
   simp only [TreeLeaf] at hu
   obtain ⟨_, rfl⟩ := hu; rfl
 
@@ -76,8 +118,12 @@ theorem xadd_step (hI : InstOk exe endPc cells lab μ' own' Tk K' okPc ph kp) {n
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hF, hJ⟩
   have hc := cellOf hI hb he hs hn hpc
   have ha' : eaddr s z (mB b i) = bAddr σ.regs b i := (eaddr_mB s z b i).trans (by rw [hA.regs]; rfl)
+  by_cases hok : (bAddr σ.regs b i).toNat % 64 ≤ 56
+  case neg =>
+    obtain ⟨_, hf⟩ := Spike.Lib.X64.AllocG.exec_xadd_splitG hc ha' (ha σ c s.st.1 hJ hF) hok
+    exact ⟨_, _, hc, fun w w' h => (by cases h), hf, fun s' hu => by simp only [TreeLeaf] at hu⟩
   refine ⟨_, _, hc, fun w w' h => (by cases h),
-    exec_xaddG_agrees (w := .W64) hc ha' (ha σ c s.st.1 hJ hF) (Spike.Lib.X64.agrees_of_decls hdc _ _),
+    Spike.Lib.X64.AllocG.exec_xadd_lineG hc ha' (ha σ c s.st.1 hJ hF) hok (Spike.Lib.X64.agrees_of_decls hdc _ _),
     fun s' hu => ?_⟩
   simp only [TreeLeaf] at hu
   obtain ⟨_, rfl⟩ := hu; rfl
@@ -93,7 +139,11 @@ theorem xchg_step (hI : InstOk exe endPc cells lab μ' own' Tk K' okPc ph kp) {n
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hF, hJ⟩
   have hc := cellOf hI hb he hs hn hpc
   have ha' : eaddr s z (mB b i) = bAddr σ.regs b i := (eaddr_mB s z b i).trans (by rw [hA.regs]; rfl)
-  refine ⟨_, _, hc, fun w w' h => (by cases h), exec_xchg hc ha' (ha σ c s.st.1 hJ hF), fun s' hu => ?_⟩
+  by_cases hok : (bAddr σ.regs b i).toNat % 64 ≤ 56
+  case neg =>
+    obtain ⟨_, hf⟩ := exec_xchg_splitW hc ha' (ha σ c s.st.1 hJ hF) hok
+    exact ⟨_, _, hc, fun w w' h => (by cases h), hf, fun s' hu => by simp only [TreeLeaf] at hu⟩
+  refine ⟨_, _, hc, fun w w' h => (by cases h), exec_xchg_lineW hc ha' (ha σ c s.st.1 hJ hF) hok, fun s' hu => ?_⟩
   rw [access_agrees (Spike.Lib.X64.agrees_of_decls hdc _ _)] at hu
   simp only [TreeLeaf] at hu
   obtain ⟨_, rfl⟩ := hu
@@ -138,7 +188,12 @@ theorem nodeW_wrC_xchg (hI : InstOk exe endPc cells lab μ' own' Tk K' okPc ph k
   rw [hp] at hpc
   have hc := cellOf hI hb he hs hn hpc
   have ha' : eaddr s z (mB b i) = bAddr σ.regs b i := (eaddr_mB s z b i).trans (by rw [hA.regs]; rfl)
-  have hex := exec_xchg hc ha' (ha σ c s.st.1 hJ hF)
+  by_cases hok : (bAddr σ.regs b i).toNat % 64 ≤ 56
+  case neg =>
+    obtain ⟨_, hf⟩ := exec_xchg_splitW hc ha' (ha σ c s.st.1 hJ hF) hok
+    exact ⟨noWrC_of_only (L0 := ⟨bAddr σ.regs b i, 8⟩) (fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h)
+      (hoff σ c s.st.1 hJ hF), fun _ h => h⟩
+  have hex := exec_xchg_lineW hc ha' (ha σ c s.st.1 hJ hF) hok
   rw [access_agrees (Spike.Lib.X64.agrees_of_decls hdc _ _)] at hex
   exact ⟨noWrC_of_only (fun L hL => wrAt_rmw hex hL) (hoff σ c s.st.1 hJ hF), fun _ h => h⟩
 

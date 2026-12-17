@@ -241,10 +241,11 @@ theorem hland2_ofU {W2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLab
     Spike.Lib.LowerA64.arOf_units_pos (Λ := (Ly).Λ) q.2.toS.accs
   have hcl : 2 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).cells := show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide
   have hAL : Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells A 1 := by
+    have hh8 : (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).heap % 8 = 0 := q.2.toS.heap8
     show (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).heap + 8 ≤ A ∧
       A + 8 * 1 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).heap + 16 * (ref1H lbs (asm := asm) hpw i0 E rd ls l b n
           []).cells ∧
-      1 + 1 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).cells
+      1 + 1 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).cells ∧ A % 8 = 0
     rw [hf] at hAo; omega
   exact ⟨hAL, Spike.Lib.A64ConsumerA.land_I3b hl hb hl' hAL ((h2 l b n l' A 1 hl hb hl' hAL).2.1 s c hBx)⟩
 

@@ -103,6 +103,16 @@ theorem noFaultRuleF_ofSafelyEnvGFCX_struct {B : Config isa → (model isa).R �
     NoFaultRuleF (ThreadRuleRXF.ofSafelyEnvGFCX hpl hS hshape hpost hstuck hB) :=
   noFaultRuleF_ofEnvGFC_struct _ _ (noFault_QX64C hnf hpost)
 
+/-- **`noFaultRuleF_ofSafelyEnvGFCX_struct` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRuleF_ofSafelyEnvGFCX_struct_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hpl : pl.Valid) (hS : Le16 S) (hshape : Phase1TreeFX e) (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e.instrStepEnv (EnvGCX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRuleF (ThreadRuleRXF.ofSafelyEnvGFCX hpl hS hshape hpost hstuck hB) :=
+  noFaultRuleF_ofEnvGFC_struct _ _ (noFault_QX64C_in hnf hpost)
+
 end Link
 
 /-- **The rule's invariant of the x64 `FC` link at the initial

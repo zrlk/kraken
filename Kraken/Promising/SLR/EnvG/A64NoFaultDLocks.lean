@@ -100,12 +100,13 @@ theorem casInv_init_declsA {ds : Decls} (hsz : ds.StrictSized) {N : Nat} {l c : 
 end Rule
 
 /-- **No fault at the runner's declarations** for the CAS worker's rule:
-declarations agreeing on the lock and the counter words. -/
+declarations agreeing on the lock and the counter words, both words
+naturally aligned (rule H). -/
 theorem cas_counter_envG_runner_noFault [layout : _root_.Layout]
     [Executable.ValidLayout (layout casTtasWorker)] {ds : Decls} (hsz : ds.StrictSized) (P : Sys) (tid : Nat)
-    (l c : BitVec 64) (hag : ds.AgreesOnA (casS l c)) :
+    (l c : BitVec 64) (hal : (casS l c).Aligned) (hag : ds.AgreesOnA (casS l c)) :
     NoFaultRule (casRule_envG_declsA hsz P tid l c) :=
-  noFaultRule_ofSafelyEnvGMAD_rootD _ _ _ _ _ _ _ _ _ casTtasWorker_noFault hag
+  noFaultRule_ofSafelyEnvGMAD_rootD_in _ _ _ _ _ _ _ _ _ (casTtasWorker_noFault hal) hag
 
 end Kraken.Promising.SLR.EnvG.CasSmoke
 
@@ -117,11 +118,15 @@ open Kraken Kraken.Promising Kraken.Promising.AArch64 Kraken.Promising.SLR.EnvG.
 theorem casDeclsD_agreesA : casDeclsD.AgreesOnA (casS lockAddr counterAddr) := by
   decls_agrees_on_a
 
+/-- The runner's lock and counter words are naturally aligned. -/
+theorem casS_aligned : (casS lockAddr counterAddr).Aligned := by
+  unfold lockAddr counterAddr; decide
+
 /-- **No fault at the runner's declarations**, concrete: the CAS worker's
 rule at `casLayout` and `casDeclsD`. -/
 theorem cas_counter_envG_runner_noFault_concrete (P : SpinCommon.Sys) (tid : Nat) :
     NoFaultRule (casRule_envG_declsA (layout := casLayout) casDeclsD_sized P tid lockAddr counterAddr) :=
-  cas_counter_envG_runner_noFault (layout := casLayout) casDeclsD_sized P tid _ _ casDeclsD_agreesA
+  cas_counter_envG_runner_noFault (layout := casLayout) casDeclsD_sized P tid _ _ casS_aligned casDeclsD_agreesA
 
 end Kraken.Promising.SLR.EnvG.ConcreteCas
 
@@ -212,9 +217,9 @@ end Rule
 declarations agreeing on the lock and the counter words. -/
 theorem swpl_counter_envG_runner_noFault [layout : _root_.Layout]
     [Executable.ValidLayout (layout swplWorker)] {ds : Decls} (hsz : ds.StrictSized) (P : Sys) (tid : Nat)
-    (l c : BitVec 64) (hag : ds.AgreesOnA (casS l c)) :
+    (l c : BitVec 64) (hal : (casS l c).Aligned) (hag : ds.AgreesOnA (casS l c)) :
     NoFaultRule (swplRule_envGC_declsA hsz P tid l c) :=
-  noFaultRule_ofSafelyEnvGRCMAD_rootD _ _ _ _ _ _ _ _ _ swplWorker_noFault hag
+  noFaultRule_ofSafelyEnvGRCMAD_rootD_in _ _ _ _ _ _ _ _ _ (swplWorker_noFault hal) hag
 
 end Kraken.Promising.SLR.EnvG.SwplLock
 
@@ -227,11 +232,15 @@ open Kraken.Promising.SLR.EnvG.CasSmoke (casS)
 theorem swplDeclsD_agreesA : swplDeclsD.AgreesOnA (casS lockAddr counterAddr) := by
   decls_agrees_on_a
 
+/-- The runner's lock and counter words are naturally aligned. -/
+theorem swplS_aligned : (casS lockAddr counterAddr).Aligned := by
+  unfold lockAddr counterAddr; decide
+
 /-- **No fault at the runner's declarations**, concrete: the `swpl` worker's
 rule at `swplLayout` and `swplDeclsD`. -/
 theorem swpl_counter_envG_runner_noFault_concrete (P : SpinCommon.Sys) (tid : Nat) :
     NoFaultRule (swplRule_envGC_declsA (layout := swplLayout) swplDeclsD_sized P tid lockAddr counterAddr) :=
-  swpl_counter_envG_runner_noFault (layout := swplLayout) swplDeclsD_sized P tid _ _ swplDeclsD_agreesA
+  swpl_counter_envG_runner_noFault (layout := swplLayout) swplDeclsD_sized P tid _ _ swplS_aligned swplDeclsD_agreesA
 
 end Kraken.Promising.SLR.EnvG.ConcreteSwpl
 
@@ -336,9 +345,9 @@ theorem tkInv_init_declsA [Executable.ValidLayout (layout tkWorker)] {ds : Decls
 rule: declarations agreeing on `next`, `owner` and the counter. -/
 theorem ticket_counter_envG_runner_noFault [Executable.ValidLayout (layout tkWorker)] {ds : Decls}
     (hsz : ds.StrictSized) (P : Sys) (hL : Locs P) (tid : Nat) (x o c : BitVec 64)
-    (hag : ds.AgreesOnA (tkS x o c)) :
+    (hal : (tkS x o c).Aligned) (hag : ds.AgreesOnA (tkS x o c)) :
     NoFaultRuleSXE (tkRule_envGTD_declsA hsz P hL tid x o c) :=
-  noFaultRule_ofSafelyEnvGTDMAD_rootD _ _ _ _ _ _ _ _ _ tkWorker_noFault hag
+  noFaultRule_ofSafelyEnvGTDMAD_rootD_in _ _ _ _ _ _ _ _ _ (tkWorker_noFault hal) hag
 
 /-- **The `ldaddal` worker's rule with declarations and the address run**
 (through `ofSafelyEnvGTDRMAD`). -/
@@ -370,9 +379,9 @@ theorem tkAlInv_init_declsA [Executable.ValidLayout (layout tkWorkerAl)] {ds : D
 rule. -/
 theorem ticket_al_counter_envG_runner_noFault [Executable.ValidLayout (layout tkWorkerAl)] {ds : Decls}
     (hsz : ds.StrictSized) (P : Sys) (hL : Locs P) (tid : Nat) (x o c : BitVec 64)
-    (hag : ds.AgreesOnA (tkS x o c)) :
+    (hal : (tkS x o c).Aligned) (hag : ds.AgreesOnA (tkS x o c)) :
     NoFaultRuleSXE (tkAlRule_envGTDR_declsA hsz P hL tid x o c) :=
-  noFaultRule_ofSafelyEnvGTDRMAD_rootD _ _ _ _ _ _ _ _ _ tkWorkerAl_noFault hag
+  noFaultRule_ofSafelyEnvGTDRMAD_rootD_in _ _ _ _ _ _ _ _ _ (tkWorkerAl_noFault hal) hag
 
 end Rule
 
@@ -388,19 +397,24 @@ counter. -/
 theorem tkDeclsD_agreesA : tkDeclsD.AgreesOnA (tkS nextAddr ownerAddr counterAddr) := by
   decls_agrees_on_a
 
+/-- The runner's `next`, `owner` and counter words are naturally aligned. -/
+theorem tkS_aligned : (tkS nextAddr ownerAddr counterAddr).Aligned := by
+  unfold nextAddr ownerAddr counterAddr; decide
+
 /-- **No fault at the runner's declarations**, concrete: the `ldadda`
 worker's rule at `tkLayoutD` and `tkDeclsD`. -/
 theorem ticket_counter_envG_runner_noFault_concrete (P : Sys) (hL : Locs P) (tid : Nat) :
     NoFaultRuleSXE (tkRule_envGTD_declsA (layout := tkLayoutD) tkDeclsD_sized P hL tid nextAddr ownerAddr
       counterAddr) :=
-  ticket_counter_envG_runner_noFault (layout := tkLayoutD) tkDeclsD_sized P hL tid _ _ _ tkDeclsD_agreesA
+  ticket_counter_envG_runner_noFault (layout := tkLayoutD) tkDeclsD_sized P hL tid _ _ _ tkS_aligned tkDeclsD_agreesA
 
 /-- **No fault at the runner's declarations**, concrete: the `ldaddal`
 worker's rule at `tkAlLayout` and `tkDeclsD`. -/
 theorem ticket_al_counter_envG_runner_noFault_concrete (P : Sys) (hL : Locs P) (tid : Nat) :
     NoFaultRuleSXE (tkAlRule_envGTDR_declsA (layout := tkAlLayout) tkDeclsD_sized P hL tid nextAddr ownerAddr
       counterAddr) :=
-  ticket_al_counter_envG_runner_noFault (layout := tkAlLayout) tkDeclsD_sized P hL tid _ _ _ tkDeclsD_agreesA
+  ticket_al_counter_envG_runner_noFault (layout := tkAlLayout) tkDeclsD_sized P hL tid _ _ _ tkS_aligned
+    tkDeclsD_agreesA
 
 end Kraken.Promising.SLR.EnvG.ConcreteTicketD
 

@@ -114,23 +114,29 @@ theorem exec_mov1 (st : State) (h : At st 1) :
 /-- `lock xaddl %eax,(next)` (position 2): a locked (`acqRel`) RMW of `next`
 that always writes the old low word plus `%eax`'s; `%eax` gets the old low
 word, and the private memory is unchanged. -/
-theorem exec_xadd (st : State) (h : At st 2) (hdm : Mem.loadInt st.st.1.dmem (symTk2 "next") 4 = none) :
+theorem exec_xadd (st : State) (h : At st 2) (hdm : Mem.loadInt st.st.1.dmem (symTk2 "next") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symTk2 "next") = true) :
     ∃ g : Val → MachineData, (∀ v, (g v).dmem = st.st.1.dmem ∧ eax (g v) = BitVec.setWidth 32 v) ∧
       isa.exec st = some (.rmw .acqRel false ⟨symTk2 "next", 4⟩
         (fun old => some (BitVec.setWidth 128 (BitVec.setWidth 32 old + eax st.st.1)))
         fun v => .done (goto st (g v) (pcA 4))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [← addrOf_3, next_pc h (by decide)]
-  refine ⟨_, fun v => ⟨?_, ?_⟩, by cell h 2 [hdm, symTk2]; rfl⟩
+  refine ⟨_, fun v => ⟨?_, ?_⟩, by cell h 2 [hdm, symTk2, EvTree.accessChecked, hal_ok0, hal_ok1]; rfl⟩
   · rfl
   · regs
 
 /-- `movl (owner),%ecx` (position 4): a plain load of `owner` into `%ecx`. -/
-theorem exec_ldo (st : State) (h : At st 4) (hdm : Mem.loadInt st.st.1.dmem (symTk2 "owner") 4 = none) :
+theorem exec_ldo (st : State) (h : At st 4) (hdm : Mem.loadInt st.st.1.dmem (symTk2 "owner") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symTk2 "owner") = true) :
     ∃ g : Val → MachineData, (∀ v, (g v).dmem = st.st.1.dmem ∧ eax (g v) = eax st.st.1 ∧
         ecx (g v) = BitVec.setWidth 32 v) ∧
       isa.exec st = some (.load .plain false ⟨symTk2 "owner", 4⟩ fun v => .done (goto st (g v) (pcA 5))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [next_pc h (by decide)]
-  refine ⟨_, fun v => ⟨?_, ?_, ?_⟩, by cell h 4 [hdm, symTk2]; rfl⟩
+  refine ⟨_, fun v => ⟨?_, ?_, ?_⟩, by cell h 4 [hdm, symTk2, EvTree.accessChecked, hal_ok0, hal_ok1]; rfl⟩
   · rfl
   · regs
   · regs
@@ -157,12 +163,15 @@ theorem exec_jne (st : State) (h : At st 6) :
   by_cases hz : st.st.1.status.zf <;> cell h 6 [hz]
 
 /-- `movl (counter),%edx` (position 7): a plain load of the counter. -/
-theorem exec_ldc (st : State) (h : At st 7) (hdc : Mem.loadInt st.st.1.dmem (symTk2 "counter") 4 = none) :
+theorem exec_ldc (st : State) (h : At st 7) (hdc : Mem.loadInt st.st.1.dmem (symTk2 "counter") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symTk2 "counter") = true) :
     ∃ g : Val → MachineData, (∀ v, (g v).dmem = st.st.1.dmem ∧ eax (g v) = eax st.st.1 ∧
         ecx (g v) = ecx st.st.1) ∧
       isa.exec st = some (.load .plain false ⟨symTk2 "counter", 4⟩ fun v => .done (goto st (g v) (pcA 8))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [next_pc h (by decide)]
-  refine ⟨_, fun v => ⟨?_, ?_, ?_⟩, by cell h 7 [hdc, symTk2]; rfl⟩
+  refine ⟨_, fun v => ⟨?_, ?_, ?_⟩, by cell h 7 [hdc, symTk2, EvTree.accessChecked, hal_ok0, hal_ok1]; rfl⟩
   · rfl
   · regs
   · regs
@@ -178,11 +187,14 @@ theorem exec_addd (st : State) (h : At st 8) :
   · regs
 
 /-- `movl %edx,(counter)` (position 9): a plain store to the counter. -/
-theorem exec_stc (st : State) (h : At st 9) (hdc : Mem.loadInt st.st.1.dmem (symTk2 "counter") 4 = none) :
+theorem exec_stc (st : State) (h : At st 9) (hdc : Mem.loadInt st.st.1.dmem (symTk2 "counter") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symTk2 "counter") = true) :
     ∃ (v : Val) (md : MachineData), md.dmem = st.st.1.dmem ∧ eax md = eax st.st.1 ∧ ecx md = ecx st.st.1 ∧
       isa.exec st = some (.store .plain false ⟨symTk2 "counter", 4⟩ v fun _ => .done (goto st md (pcA 10))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [next_pc h (by decide)]
-  refine ⟨_, _, ?_, ?_, ?_, by cell h 9 [hdc, symTk2]; exact ⟨rfl, rfl⟩⟩
+  refine ⟨_, _, ?_, ?_, ?_, by cell h 9 [hdc, symTk2, EvTree.accessChecked, hal_ok0, hal_ok1]; exact ⟨rfl, rfl⟩⟩
   · rfl
   · rfl
   · rfl
@@ -190,13 +202,16 @@ theorem exec_stc (st : State) (h : At st 9) (hdc : Mem.loadInt st.st.1.dmem (sym
 /-- `incl (owner)` (position 10): the unlocked release, a plain load of
 `owner`, then a plain store of the low word read plus one; the private
 memory and `%eax` are kept. -/
-theorem exec_inc (st : State) (h : At st 10) (hdm : Mem.loadInt st.st.1.dmem (symTk2 "owner") 4 = none) :
+theorem exec_inc (st : State) (h : At st 10) (hdm : Mem.loadInt st.st.1.dmem (symTk2 "owner") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symTk2 "owner") = true) :
     ∃ g : Val → MachineData, (∀ v, (g v).dmem = st.st.1.dmem ∧ eax (g v) = eax st.st.1) ∧
       isa.exec st = some (.load .plain false ⟨symTk2 "owner", 4⟩ fun v =>
         .store .plain false ⟨symTk2 "owner", 4⟩ (BitVec.setWidth 128 (BitVec.setWidth 32 v + 1))
           fun _ => .done (goto st (g v) (pcA 11))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [next_pc h (by decide)]
-  refine ⟨_, fun v => ⟨?_, ?_⟩, by cell h 10 [hdm, symTk2]; rfl⟩
+  refine ⟨_, fun v => ⟨?_, ?_⟩, by cell h 10 [hdm, symTk2, EvTree.accessChecked, hal_ok0, hal_ok1]; rfl⟩
   · rfl
   · regs
 

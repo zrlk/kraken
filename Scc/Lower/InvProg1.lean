@@ -62,7 +62,7 @@ theorem accepted1_main {d : Decl} (hd : Accepted1 [d] = true) :
 /-- **The checked program of a one-block `Accepted1` program**: entry
 `main(Unit) : Int`, no externs. -/
 theorem checkedOf_accepted1main {d : Decl} (hd : Accepted1 [d] = true) :
-    checkedOf [d] = .ok { prog := [d], entry := ⟨.unit, true⟩, externs := [], adds := [] } := by
+    checkedOf [d] = .ok { prog := [d], entry := ⟨.unit, true, none⟩, externs := [], adds := [] } := by
   obtain ⟨hn, -, ht, hi, ha, hr, -⟩ := accepted1_main hd
   simp [checkedOf, Frontend.entryOf, Frontend.externs, externOf_main hn, hn, ht, hi, ha, hr,
     Except.mapError, bind, Except.bind, pure, Except.pure]
@@ -80,9 +80,9 @@ runtime functions, then `func1 main [] r` for the body's closed form `r`; the
 trace of `main` is `marks1 d r`. -/
 theorem lowerWithMarks_accepted1main (cfg : Config) {d : Decl} (hd : Accepted1 [d] = true)
     (hheap : cfg.layout.heapBytes < 2 ^ 32) {rt : List Func}
-    (hrt : rtFuncs cfg.arch cfg.layout ⟨.unit, true⟩ 0 = .ok rt) :
+    (hrt : rtFuncs cfg.arch cfg.layout ⟨.unit, true, none⟩ 0 = .ok rt) :
     ∃ r, lower1 [(d.arg, .unit, [])] 0 d.body = some r ∧
-      lowerWithMarks cfg { prog := [d], entry := ⟨.unit, true⟩, externs := [], adds := [] } =
+      lowerWithMarks cfg { prog := [d], entry := ⟨.unit, true, none⟩, externs := [], adds := [] } =
         .ok (progOf cfg.layout rt [func1 (Names.user "main") [] r],
           [(Names.user "main", marks1 d r)]) := by
   obtain ⟨hn, hdl, -, -, ha, -, hbody⟩ := accepted1_main hd
@@ -105,10 +105,10 @@ theorem lowerWithMarks_accepted1main (cfg : Config) {d : Decl} (hd : Accepted1 [
 one of `lowerWithMarks_accepted1main`. -/
 theorem lowerWithMarks_accepted1main_ok (cfg : Config) {d : Decl} (hd : Accepted1 [d] = true)
     {x : IR.Program × List (Sym × Array (Node × Point))}
-    (h : lowerWithMarks cfg { prog := [d], entry := ⟨.unit, true⟩, externs := [], adds := [] } =
+    (h : lowerWithMarks cfg { prog := [d], entry := ⟨.unit, true, none⟩, externs := [], adds := [] } =
       .ok x) :
     ∃ r rt, lower1 [(d.arg, .unit, [])] 0 d.body = some r ∧
-      rtFuncs cfg.arch cfg.layout ⟨.unit, true⟩ 0 = .ok rt ∧
+      rtFuncs cfg.arch cfg.layout ⟨.unit, true, none⟩ 0 = .ok rt ∧
       x = (progOf cfg.layout rt [func1 (Names.user "main") [] r],
         [(Names.user "main", marks1 d r)]) := by
   have hheap : cfg.layout.heapBytes < 2 ^ 32 := by
@@ -116,7 +116,7 @@ theorem lowerWithMarks_accepted1main_ok (cfg : Config) {d : Decl} (hd : Accepted
     unfold lowerWithMarks at h
     simp only [hc, ↓reduceIte] at h
     cases h
-  cases hrt : rtFuncs cfg.arch cfg.layout ⟨.unit, true⟩ 0 with
+  cases hrt : rtFuncs cfg.arch cfg.layout ⟨.unit, true, none⟩ 0 with
   | error e =>
     exfalso
     obtain ⟨hn, hdl, -, -, -, -, hbody⟩ := accepted1_main hd
@@ -141,17 +141,17 @@ program**: the runtime functions, then `func1 main [] r`; the trace of
 theorem lowerIR_accepted1main (cfg : Config) {d : Decl} (hd : Accepted1 [d] = true)
     {l : Lowered} (hl : lowerIR cfg [d] = .ok l) :
     ∃ r rt, lower1 [(d.arg, .unit, [])] 0 d.body = some r ∧
-      rtFuncs cfg.arch cfg.layout ⟨.unit, true⟩ 0 = .ok rt ∧
+      rtFuncs cfg.arch cfg.layout ⟨.unit, true, none⟩ 0 = .ok rt ∧
       l.ir = progOf cfg.layout rt [func1 (Names.user "main") [] r] ∧
       l.marks = [(Names.user "main", marks1 d r)] := by
   unfold lowerIR at hl
   rw [checkedOf_accepted1main hd] at hl
   simp only [bind, Except.bind] at hl
-  cases hb : stackBudget cfg { prog := [d], entry := ⟨.unit, true⟩, externs := [], adds := [] } with
+  cases hb : stackBudget cfg { prog := [d], entry := ⟨.unit, true, none⟩, externs := [], adds := [] } with
   | error e => rw [hb] at hl; cases hl
   | ok b =>
     rw [hb] at hl
-    cases hw : lowerWithMarks cfg { prog := [d], entry := ⟨.unit, true⟩, externs := [], adds := [] } with
+    cases hw : lowerWithMarks cfg { prog := [d], entry := ⟨.unit, true, none⟩, externs := [], adds := [] } with
     | error e => simp only [hw] at hl; cases hl
     | ok x =>
       obtain ⟨r, rt, hr, hrt, rfl⟩ := lowerWithMarks_accepted1main_ok cfg hd hw

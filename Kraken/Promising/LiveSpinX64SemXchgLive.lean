@@ -113,25 +113,25 @@ theorem not_halted {t : Thread isa} (hS : SInv t.st) (h13 : t.st.st.2 ≠ pcA 13
   simp only [Thread.halted]
   mems hp
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · obtain ⟨g, -, hex⟩ := exec_ldl _ (hSt.at (by decide) (by decide) hpc) hSt.dl
+  · obtain ⟨g, -, hex⟩ := exec_ldl _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al
     rw [hex]; simp
   · obtain ⟨g, -, hex⟩ := exec_test _ (.inl rfl) (hSt.at (by decide) (by decide) hpc)
     rw [hex]; simp
   · rw [exec_jne _ (.inl rfl) (hSt.at (by decide) (by decide) hpc)]; simp
   · obtain ⟨md, -, hex⟩ := exec_mov1 _ (hSt.at (by decide) (by decide) hpc)
     rw [hex]; simp
-  · obtain ⟨g, -, hex⟩ := exec_xchg _ (hSt.at (by decide) (by decide) hpc) hSt.dl
+  · obtain ⟨g, -, hex⟩ := exec_xchg _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al
     rw [hex]; simp
   · obtain ⟨g, -, hex⟩ := exec_test _ (.inr rfl) (hSt.at (by decide) (by decide) hpc)
     rw [hex]; simp
   · rw [exec_jne _ (.inr rfl) (hSt.at (by decide) (by decide) hpc)]; simp
-  · obtain ⟨g, -, hex⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨g, -, hex⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [hex]; simp
   · obtain ⟨md, -, hex⟩ := exec_add _ (hSt.at (by decide) (by decide) hpc)
     rw [hex]; simp
-  · obtain ⟨v, md, -, hex⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨v, md, -, hex⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [hex]; simp
-  · rw [exec_unlock _ (hSt.at (by decide) (by decide) hpc) hSt.dl]; simp
+  · rw [exec_unlock _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al]; simp
   · rw [exec_jmp _ (hSt.at (by decide) (by decide) hpc)]; simp
   · exact absurd hpc h13
 
@@ -508,7 +508,7 @@ theorem at_false {Z : Time} (hZ : ZeroAt LkL (tr.cfg n).mem Z)
     obtain ⟨k, hk, u, hu, e1, e2, outs, oc, hso, ho, he⟩ := adv hinf ht
     have hSt := ((inv k).thr S u hu).sinv.st
     have hpc' : u.st.st.2 = pcA 5 := by rw [e1]; exact hpc
-    obtain ⟨g, hg, hex⟩ := exec_xchg _ (hSt.at (by decide) (by decide) hpc') hSt.dl
+    obtain ⟨g, hg, hex⟩ := exec_xchg _ (hSt.at (by decide) (by decide) hpc') hSt.dl hSt.al
     obtain ⟨tr', old, hst, hrd, hw⟩ := spec_rmw_w_tso _ _ rfl hex hso ho
     have h0' : old = 0 := read_zero hrd hw (hzk k (by omega)) (by rw [e2]; exact hc) (habove k (by omega))
     refine holder_false hs h0 hnd hwf hmf (j := k + 1) (by omega) (wt_self hu he) (.inl ⟨by rw [hst], ?_⟩)
@@ -541,7 +541,7 @@ theorem at_false {Z : Time} (hZ : ZeroAt LkL (tr.cfg n).mem Z)
     obtain ⟨k, hk, u, hu, e1, e2, outs, oc, hso, ho, he⟩ := adv hinf ht
     have hSt := ((inv k).thr S u hu).sinv.st
     have hpc' : u.st.st.2 = pcA 1 := by rw [e1]; exact hpc
-    obtain ⟨g, hg, hex⟩ := exec_ldl _ (hSt.at (by decide) (by decide) hpc') hSt.dl
+    obtain ⟨g, hg, hex⟩ := exec_ldl _ (hSt.at (by decide) (by decide) hpc') hSt.dl hSt.al
     obtain ⟨ts, v, hst, hrd, hw⟩ := spec_load_w _ _ hex hso ho
     have hv : v = 0 := read_zero hrd hw (hzk k (by omega)) (by rw [e2]; exact hc) (habove k (by omega))
     exact p2z (k + 1) (by omega) _ (wt_self hu he) (by rw [hst])

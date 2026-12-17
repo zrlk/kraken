@@ -24,6 +24,7 @@ block producers (`blkW_w2CP`, `blkW_w2Call`, `nodeW_w2CalleeEntry`,
   abort and the callee's prologue head from its code facts (`FnCode2`,
   `ProPh`).
 -/
+import Spike.Lib.LowerX64.ProgC3
 import Spike.Lib.LowerX64.AllocW2W2
 import Spike.Lib.LowerX64.G1CallW
 import Spike.Lib.LowerX64.ProW2
@@ -151,18 +152,77 @@ theorem callW2_hWR {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc 
     fun σ c h => ⟨(hJ σ c h).2.2.2, hG0F c (hJ σ c h).1⟩
 
 omit [Kraken.Executable.ValidLayout exe] in
-/-- **A compiled block's label is a position off the write abort**: its
-prologue head's first cell (`c'.hpro`), its label a user function's name
-(`c'.hfn`), none of the write abort's. -/
-theorem posOff_fnCode2 {dg' : Decl} {RaOk : BitVec 64 → Prop}
+/-- **`posOff_fnCode2` at a tail block's code facts** (`FnCode3`). -/
+theorem posOff_fnCode3 {dg' : Decl} {RaOk : BitVec 64 → Prop}
     {Cd' : BitVec 64 → Int64 → List (Directive × Nat) → Prop} {i' : Expr → String → Nat → Option Nat}
-    {T' : Expr → Prop} (c' : FnCode2 exe cells endPc RaOk Cd' i' T' dg') : PosOff cells lab (lab c'.fn) := by
+    {T' : Expr → Prop} (c' : FnCode3 exe cells endPc RaOk Cd' i' T' dg') : PosOff cells lab (lab c'.fn) := by
   have hin := c'.hpro
   simp only [Spike.Lib.X64.Flow.prologueIn, Bool.and_eq_true] at hin
   obtain ⟨⟨⟨⟨⟨⟨-, bHd⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hin
   have := posOff_blockAtB (lab := lab) (i := 0) bHd (by rw [c'.hfn]; exact user_not_abLabs _)
     (by simp [xHead])
   rwa [Spike.Lib.X64.cellOff_zero, show Int64.ofNat (0 + 0) = 0 from rfl, Int64.add_zero] at this
+
+omit [Kraken.Executable.ValidLayout exe] in
+/-- **A compiled block's label is a position off the write abort**: its
+prologue head's first cell (`c'.hpro`), its label a user function's name
+(`c'.hfn`), none of the write abort's. -/
+theorem posOff_fnCode2 {dg' : Decl} {RaOk : BitVec 64 → Prop}
+    {Cd' : BitVec 64 → Int64 → List (Directive × Nat) → Prop} {i' : Expr → String → Nat → Option Nat}
+    {T' : Expr → Prop} (c' : FnCode2 exe cells endPc RaOk Cd' i' T' dg') : PosOff cells lab (lab c'.fn) :=
+  posOff_fnCode3 (FnCode3.ofC2 c')
+
+/-- **`callW2_hWBl` at tail blocks' code facts** (`FnCode3`). -/
+theorem callW2_hWBl3 {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc ph kp)
+    (hpr : Scc.Cert.Rt.X64.Print.printIn cells = true) (hab : Scc.Cert.Rt.X64.Abort.abortIn cells = true)
+    {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h16 : fr.size % 16 = 0) (hFS : FStable R F)
+    (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(fr.size : Int) - 8) (hhi : 16 ≤ R.hi)
+    (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
+    (hFO : ∀ m, F m → StackOff rS R m) (hp : ProgNoS ZBad p)
+    (hfp : ∀ s : State, F s.st.1 → ∃ B, FramesPlacedInI Λ lbl s fs B)
+    {G0 : Ctl → Prop} (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs) {fp ra : BitVec 64} {ra0 : Int64}
+    {Bl : Int64 → Nat → Label → Nat → Prop} (hBl : ∀ pc zc g k, Bl pc zc g k → BlC cells okPc ph lab fr ra0 pc zc g k)
+    {lcx : Scc.Lower.Ctx} {T : Expr → Prop}
+    (hcf : ∀ (g : String), Spike.Lib.LowerCall.Callee lcx g → (∃ x a e, T (.let_ x (.call g [] a []) e)) →
+      ∃ (dg' : Decl) (RaOk : BitVec 64 → Prop) (Cd' : BitVec 64 → Int64 → List (Directive × Nat) → Prop)
+        (i' : Expr → String → Nat → Option Nat) (T' : Expr → Prop) (c' : FnCode3 exe cells endPc RaOk Cd' i' T' dg'),
+        dg'.name = g ∧ c'.fr.fn = Scc.Lower.Names.user dg'.name ∧
+        ProPh okPc ph lab c'.fn (Scc.Emit.X64.labelOf c'.fr.fn "chk") (Int64.ofInt c'.fr.size) (proL c'.fr)
+          c'.zl c'.zf c'.z1 c'.z2 c'.zs c'.ps) :
+    ∀ (n : ND) zc (g : String) k, Bl n.pc zc (Scc.Lower.Names.user g) k → Spike.Lib.LowerCall.Callee lcx g →
+      (∃ x a e, T (.let_ x (.call g [] a []) e)) → n.o = oB fr →
+      (∀ σ c, n.J σ c → G0 c ∧ FrJ fp ra σ.slot ∧ SlotRepAt Λ.imms lbl (rsOf fr) σ.slot c ∧
+        (fs = [] → ∀ a, c.term ≠ .ret a)) →
+      BlkW (fun s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) K exe endPc R F n
+        [(i64 (.call (rel (Scc.Lower.Names.user g))), zc)] := by
+  intro n zc g k hb hcl hT hno hJ
+  have hT' : PosOff cells lab (lab (Scc.Lower.Names.user g)) := by
+    obtain ⟨dg', RaOk, Cd', i', T', c', hnm, -, -⟩ := hcf g hcl hT
+    have := posOff_fnCode3 (lab := lab) c'
+    rwa [c'.hfn, hnm] at this
+  have hbl := hBl _ _ _ _ hb
+  have hbl' := hbl
+  obtain ⟨L, j, off, hpc, hbk, -, hph, -⟩ := hbl'
+  have hcode : ∀ s : State, s.exe = exe → s.endPc = endPc →
+      CodeAt s n.pc [(i64 (.call (rel (Scc.Lower.Names.user g))), zc)] := by
+    intro s hs hn
+    have := Scc.Cert.Rt.X64.codeAt_blockAt_lays hI.lays hs (hn.trans hI.endOk) hbk
+    rwa [hI.labOk, hpc] at this
+  refine blkW_w2Call hI (by omega) hR (by omega) hlo hhi hl hh hsub hfit hFO hFS hp hno hbl ?_
+    (fun σ c h => (hJ σ c h).2.2.1) (rsOf_off hf (by omega) (by omega)) hfp
+    fun σ c h => ⟨(hJ σ c h).2.2.2, hG0F c (hJ σ c h).1⟩
+  refine blkW_abSt_pos (lo := -(fr.size : Int) - 8) (hi := 16) hI hpr hab hcode
+    (okBlk_callqC _ zc (by rw [hno]; simp [offOk, oB]; omega)) hR hlo hhi hph (noRet_callq _ zc) ?_
+  intro σ c _ k' hk a ha t' ht
+  obtain rfl : k' = 0 := by simp at hk; omega
+  have h0 : Spike.Lib.X64.classify (i64 (.call (rel (Scc.Lower.Names.user g)))) =
+    some (AI.call (Scc.Lower.Names.user g)) := rfl
+  simp only [List.getElem_cons_zero] at ha
+  rw [h0] at ha
+  cases ha
+  simp only [aiTgts, List.mem_singleton] at ht
+  subst ht
+  exact .inl hT'
 
 /-- **`CallC2FW`'s `hWBl` at `W2`**: a call's `callq` to a callee `g` of
 `Bl` inside `BlC` (`hBl`), its target `g`'s compiled block's label (`hcf`,
@@ -191,46 +251,11 @@ theorem callW2_hWBl {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc
       (∀ σ c, n.J σ c → G0 c ∧ FrJ fp ra σ.slot ∧ SlotRepAt Λ.imms lbl (rsOf fr) σ.slot c ∧
         (fs = [] → ∀ a, c.term ≠ .ret a)) →
       BlkW (fun s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) K exe endPc R F n
-        [(i64 (.call (rel (Scc.Lower.Names.user g))), zc)] := by
-  intro n zc g k hb hcl hT hno hJ
-  have hT' : PosOff cells lab (lab (Scc.Lower.Names.user g)) := by
-    obtain ⟨dg', RaOk, Cd', i', T', c', hnm, -, -⟩ := hcf g hcl hT
-    have := posOff_fnCode2 (lab := lab) c'
-    rwa [c'.hfn, hnm] at this
-  have hbl := hBl _ _ _ _ hb
-  have hbl' := hbl
-  obtain ⟨L, j, off, hpc, hbk, -, hph, -⟩ := hbl'
-  have hcode : ∀ s : State, s.exe = exe → s.endPc = endPc →
-      CodeAt s n.pc [(i64 (.call (rel (Scc.Lower.Names.user g))), zc)] := by
-    intro s hs hn
-    have := Scc.Cert.Rt.X64.codeAt_blockAt_lays hI.lays hs (hn.trans hI.endOk) hbk
-    rwa [hI.labOk, hpc] at this
-  refine blkW_w2Call hI (by omega) hR (by omega) hlo hhi hl hh hsub hfit hFO hFS hp hno hbl ?_
-    (fun σ c h => (hJ σ c h).2.2.1) (rsOf_off hf (by omega) (by omega)) hfp
-    fun σ c h => ⟨(hJ σ c h).2.2.2, hG0F c (hJ σ c h).1⟩
-  refine blkW_abSt_pos (lo := -(fr.size : Int) - 8) (hi := 16) hI hpr hab hcode
-    (okBlk_callqC _ zc (by rw [hno]; simp [offOk, oB]; omega)) hR hlo hhi hph (noRet_callq _ zc) ?_
-  intro σ c _ k' hk a ha t' ht
-  obtain rfl : k' = 0 := by simp at hk; omega
-  have h0 : Spike.Lib.X64.classify (i64 (.call (rel (Scc.Lower.Names.user g)))) =
-    some (AI.call (Scc.Lower.Names.user g)) := rfl
-  simp only [List.getElem_cons_zero] at ha
-  rw [h0] at ha
-  cases ha
-  simp only [aiTgts, List.mem_singleton] at ht
-  subst ht
-  exact .inl hT'
+        [(i64 (.call (rel (Scc.Lower.Names.user g))), zc)] :=
+  callW2_hWBl3 hI hpr hab hf h16 hFS hR hal hlo hhi hl hh hsub hfit hFO hp hfp hG0F hBl (fun g hcl hT => let ⟨dg', R', C', i', T', c', h1, h2, h3⟩ := hcf g hcl hT; ⟨dg', R', C', i', T', FnCode3.ofC2 c', h1, h2, h3⟩)
 
-/-- **`CallC2FW`'s `hWC` at `W2`** (`nodeW_w2CalleeEntry`): for a callee
-`g` of `p`, some compiled block named `g` whose code facts `c'` place its
-prologue (`c'.hpro`: its head right after its label, the check label `4`
-bytes on) with its frame's function `g`'s and its prologue's phase facts
-(`hcf`, `ProOK`'s first and third conjuncts); the entry's write abort
-phase from the head's (`blkW_abSt_at`: two fall-throughs, the pc after them
-the check's first cell, a position off the write abort as the check label
-is none of its labels), the node's controls placed in the slot file,
-`FrOk2` from the ghosts' (`hG0F`). -/
-theorem callW2_hWC {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc ph kp)
+/-- **`callW2_hWC` at tail blocks' code facts** (`FnCode3`). -/
+theorem callW2_hWC3 {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc ph kp)
     (hpr : Scc.Cert.Rt.X64.Print.printIn cells = true) (hab : Scc.Cert.Rt.X64.Abort.abortIn cells = true)
     {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h16 : fr.size % 16 = 0)
     (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(fr.size : Int) - 16) (hhi : 16 ≤ R.hi)
@@ -241,7 +266,7 @@ theorem callW2_hWC {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc 
     {T : Expr → Prop}
     (hcf : ∀ (g : String), Spike.Lib.LowerCall.Callee lcx g → (∃ x a e, T (.let_ x (.call g [] a []) e)) →
       ∃ (dg' : Decl) (RaOk : BitVec 64 → Prop) (Cd' : BitVec 64 → Int64 → List (Directive × Nat) → Prop)
-        (i' : Expr → String → Nat → Option Nat) (T' : Expr → Prop) (c' : FnCode2 exe cells endPc RaOk Cd' i' T' dg'),
+        (i' : Expr → String → Nat → Option Nat) (T' : Expr → Prop) (c' : FnCode3 exe cells endPc RaOk Cd' i' T' dg'),
         dg'.name = g ∧ c'.fr.fn = Scc.Lower.Names.user dg'.name ∧
         ProPh okPc ph lab c'.fn (Scc.Emit.X64.labelOf c'.fr.fn "chk") (Int64.ofInt c'.fr.size) (proL c'.fr)
           c'.zl c'.zf c'.z1 c'.z2 c'.zs c'.ps) :
@@ -282,6 +307,40 @@ theorem callW2_hWC {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc 
     (fun σ c h => (hJ σ c h).2.2.1) (rsOf_off hf (by omega) (by omega)) hfp
     (fun σ c h => ⟨(hJ σ c h).2.2.2, hG0F c (hJ σ c h).1⟩) s c hA).1
 
+/-- **`CallC2FW`'s `hWC` at `W2`** (`nodeW_w2CalleeEntry`): for a callee
+`g` of `p`, some compiled block named `g` whose code facts `c'` place its
+prologue (`c'.hpro`: its head right after its label, the check label `4`
+bytes on) with its frame's function `g`'s and its prologue's phase facts
+(`hcf`, `ProOK`'s first and third conjuncts); the entry's write abort
+phase from the head's (`blkW_abSt_at`: two fall-throughs, the pc after them
+the check's first cell, a position off the write abort as the check label
+is none of its labels), the node's controls placed in the slot file,
+`FrOk2` from the ghosts' (`hG0F`). -/
+theorem callW2_hWC {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc ph kp)
+    (hpr : Scc.Cert.Rt.X64.Print.printIn cells = true) (hab : Scc.Cert.Rt.X64.Abort.abortIn cells = true)
+    {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h16 : fr.size % 16 = 0)
+    (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(fr.size : Int) - 16) (hhi : 16 ≤ R.hi)
+    (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
+    (hFO : ∀ m, F m → StackOff rS R m) (hp : ProgNoS ZBad p)
+    (hfp : ∀ s : State, F s.st.1 → ∃ B, FramesPlacedInI Λ lbl s fs B)
+    {G0 : Ctl → Prop} (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs) {fp ra : BitVec 64} {lcx : Scc.Lower.Ctx}
+    {T : Expr → Prop}
+    (hcf : ∀ (g : String), Spike.Lib.LowerCall.Callee lcx g → (∃ x a e, T (.let_ x (.call g [] a []) e)) →
+      ∃ (dg' : Decl) (RaOk : BitVec 64 → Prop) (Cd' : BitVec 64 → Int64 → List (Directive × Nat) → Prop)
+        (i' : Expr → String → Nat → Option Nat) (T' : Expr → Prop) (c' : FnCode2 exe cells endPc RaOk Cd' i' T' dg'),
+        dg'.name = g ∧ c'.fr.fn = Scc.Lower.Names.user dg'.name ∧
+        ProPh okPc ph lab c'.fn (Scc.Emit.X64.labelOf c'.fr.fn "chk") (Int64.ofInt c'.fr.size) (proL c'.fr)
+          c'.zl c'.zf c'.z1 c'.z2 c'.zs c'.ps) :
+    ∀ (g : String) (dg : Decl), p.find? (·.name == g) = some dg → Spike.Lib.LowerCall.Callee lcx g →
+      (∃ x a e, T (.let_ x (.call g [] a []) e)) → ∀ (n : ND),
+      n.pc = (_root_.Executable.labels exe).label (Scc.Lower.Names.user g) →
+      n.o = { oB fr with sp := (oB fr).sp - 8 } →
+      (∀ σ c, n.J σ c → G0 c ∧ FrJ fp ra σ.slot ∧ SlotRepAt Λ.imms lbl (rsOf fr) σ.slot c ∧
+        (fs = [] → ∀ a, c.term ≠ .ret a)) →
+      ∀ s c, Spike.Lib.X64.At exe endPc R F n s c →
+        W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs :=
+  callW2_hWC3 hI hpr hab hf h16 hR hal hlo hhi hl hh hsub hfit hFO hp hfp hG0F (fun g hcl hT => let ⟨dg', R', C', i', T', c', h1, h2, h3⟩ := hcf g hcl hT; ⟨dg', R', C', i', T', FnCode3.ofC2 c', h1, h2, h3⟩)
+
 end W
 
 end Spike.Lib.LowerX64
@@ -308,3 +367,12 @@ end Spike.Lib.LowerX64
 
 /-- info: 'Spike.Lib.LowerX64.callW2_hWC' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.callW2_hWC
+
+/-- info: 'Spike.Lib.LowerX64.posOff_fnCode3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.posOff_fnCode3
+
+/-- info: 'Spike.Lib.LowerX64.callW2_hWBl3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.callW2_hWBl3
+
+/-- info: 'Spike.Lib.LowerX64.callW2_hWC3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.callW2_hWC3

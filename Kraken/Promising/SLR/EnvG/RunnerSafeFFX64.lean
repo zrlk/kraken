@@ -46,6 +46,7 @@ at `N`, and no step faults.** -/
 theorem x64_spin_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout spinImageV)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized) (N : Nat)
     (hdisj : Decls.overlaps (symV "lock") 4 (symV "counter") 4 = false) (hN32 : N < 2 ^ 32)
+    (hal : SharedEnv.Layout.Aligned [(symV "lock", 4), (symV "counter", 4)])
     (hag : ds.AgreesOn [(symV "lock", 4), (symV "counter", 4)]) {states : List isa.State}
     {initMem : List (Loc × Val)} (hst : ∀ s ∈ states, StartStateVD ds s) (hN : states.length = N)
     (hC0 : (Config.init states initMem).mem.initVal ⟨symV "counter", 4⟩ = 0)
@@ -54,7 +55,7 @@ theorem x64_spin_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
       cfg.mem.finalVal ⟨symV "counter", 4⟩ = BitVec.ofNat 128 N) ∧
     Config.FaultFree A fuel (Config.init states initMem) :=
   ⟨fun _ hc hf => x64_spin_counter_envG_runner hsz N hdisj hN32 hst hN hC0 hLk0 hc hf,
-    x64_spin_counter_envG_runner_faultFree hsz hag hst⟩
+    x64_spin_counter_envG_runner_faultFree hsz hal hag hst⟩
 
 /-- **`spinlock2.kl` / `spinlock3.kl`** from the runner's exact
 configuration: safety and fault freedom. -/
@@ -79,6 +80,7 @@ counter ends at `N`, and no step faults.** -/
 theorem x64_cmpx_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout cmpxImageV)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized) (N : Nat)
     (hdisj : Decls.overlaps (symC "lock") 4 (symC "counter") 4 = false) (hN32 : N < 2 ^ 32)
+    (hal : SharedEnv.Layout.Aligned [(symC "lock", 4), (symC "counter", 4)])
     (hag : ds.AgreesOn [(symC "lock", 4), (symC "counter", 4)]) {states : List isa.State}
     {initMem : List (Loc × Val)} (hst : ∀ s ∈ states, StartStateCVD ds s) (hN : states.length = N)
     (hC0 : (Config.init states initMem).mem.initVal ⟨symC "counter", 4⟩ = 0)
@@ -87,7 +89,7 @@ theorem x64_cmpx_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
       cfg.mem.finalVal ⟨symC "counter", 4⟩ = BitVec.ofNat 128 N) ∧
     Config.FaultFree A fuel (Config.init states initMem) :=
   ⟨fun _ hc hf => x64_cmpx_counter_envG_runner hsz N hdisj hN32 hst hN hC0 hLk0 hc hf,
-    x64_cmpx_counter_envG_runner_faultFree hsz hag hst⟩
+    x64_cmpx_counter_envG_runner_faultFree hsz hal hag hst⟩
 
 /-- **`spinlock_cmpxchg2.kl` / `spinlock_cmpxchg3.kl`** from the runner's
 exact configuration: safety and fault freedom. -/
@@ -115,6 +117,7 @@ faults.** -/
 theorem x64_dekker_public_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout dkImageV)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
     (hL : Locs (symD "flag0") (symD "flag1") (symD "counter"))
+    (hal : SharedEnv.Layout.Aligned [(symD "flag0", 4), (symD "flag1", 4), (symD "counter", 4)])
     (hag : ds.AgreesOn [(symD "flag0", 4), (symD "flag1", 4), (symD "counter", 4)]) {s0 s1 : isa.State}
     {initMem : List (Loc × Val)}
     (h0 : StartDVD ds (symD "flag0") (symD "flag1") s0) (h1 : StartDVD ds (symD "flag1") (symD "flag0") s1)
@@ -127,7 +130,7 @@ theorem x64_dekker_public_runner_safe_faultFree [layout : _root_.Layout]
         cfg.mem.finalVal ⟨symD "counter", 4⟩ = 1)) ∧
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
   ⟨fun _ hc hf => x64_dekker_public_runner hsz hL h0 h1 hF0 hF1 hC hc hf,
-    x64_dekker_public_runner_faultFree hsz hag h0 h1⟩
+    x64_dekker_public_runner_faultFree hsz hal hag h0 h1⟩
 
 /-- **`dekker_mfence.kl`** from the runner's exact configuration: safety
 and fault freedom. -/
@@ -157,6 +160,7 @@ theorem ticket3_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
     (hxc : Decls.overlaps (symTk "next") 4 (symTk "counter") 4 = false)
     (hoc : Decls.overlaps (symTk "owner") 4 (symTk "counter") 4 = false) (hN32 : N + 1 < 2 ^ 32)
     (hxo' : symTk "next" ≠ symTk "owner") (hxc' : symTk "next" ≠ symTk "counter")
+    (hal : SharedEnv.Layout.Aligned [(symTk "next", 4), (symTk "owner", 4), (symTk "counter", 4)])
     (hag : ds.AgreesOn [(symTk "next", 4), (symTk "owner", 4), (symTk "counter", 4)])
     {states : List isa.State} {initMem : List (Loc × Val)}
     (hst : ∀ s ∈ states, StartStateTk ds s) (hN : states.length = N)
@@ -167,7 +171,7 @@ theorem ticket3_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
       cfg.mem.finalVal ⟨symTk "counter", 4⟩ = BitVec.ofNat 128 N) ∧
     Config.FaultFree A fuel (Config.init states initMem) :=
   ⟨fun _ hc hf => ticket3_counter_envG_runner hsz N hxo hxc hoc hN32 hst hN hX0 hO0 hC0 hc hf,
-    ticket3_counter_envG_runner_faultFree hsz N hN32 hxo' hxc' hag hst⟩
+    ticket3_counter_envG_runner_faultFree hsz N hN32 hxo' hxc' hal hag hst⟩
 
 /-- **`ticketlock3.kl`** (any `N`) from the runner's exact configuration:
 safety and fault freedom. -/
@@ -194,6 +198,7 @@ open Kraken.Promising.X64.EnvG.RelayX
 theorem mp_relay3_xchg_envG_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout relayImageV)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
     (hL : RelayLocs (symY "f1") (symY "f2") (symY "d"))
+    (hal : SharedEnv.Layout.Aligned [(symY "f1", 4), (symY "d", 4), (symY "f2", 4)])
     (hag : ds.AgreesOn [(symY "f1", 4), (symY "d", 4), (symY "f2", 4)])
     {sW sY sR : isa.State} {initMem : List (Loc × Val)} (hW : StartWVD ds sW) (hY : StartYVD ds sY)
     (hR : StartRVD ds sR)
@@ -204,7 +209,7 @@ theorem mp_relay3_xchg_envG_runner_safe_faultFree [layout : _root_.Layout]
         cfg.mem.finalVal ⟨symY "d", 4⟩ = 43#128) ∧
     Config.FaultFree A fuel (Config.init [sW, sY, sR] initMem) :=
   ⟨fun _ hc hf => mp_relay3_xchg_envG_runner hsz hL hW hY hR hF1 hF2 hc hf,
-    mp_relay3_xchg_envG_runner_faultFree hsz hag hW hY hR⟩
+    mp_relay3_xchg_envG_runner_faultFree hsz hal hag hW hY hR⟩
 
 /-- **`mp_relay3_xchg.kl`** from the runner's exact configuration: safety
 and fault freedom. -/
@@ -229,7 +234,8 @@ namespace Kraken.Promising.X64.EnvG.MpInclAbs
 `d = 42` and `f = 1` at the end, and no step faults.** -/
 theorem x64_mp_incl_envGV_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout mpInclImageV)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
-    (hfd : symM "f" ≠ symM "d") (hag : ds.AgreesOn [(symM "f", 4), (symM "d", 4)]) {sW sR : isa.State}
+    (hfd : symM "f" ≠ symM "d") (hal : SharedEnv.Layout.Aligned [(symM "f", 4), (symM "d", 4)])
+    (hag : ds.AgreesOn [(symM "f", 4), (symM "d", 4)]) {sW sR : isa.State}
     {initMem : List (Loc × Val)} (hW : StartWMD ds sW) (hR : StartRMD ds sR)
     (hF0 : (Config.init [sW, sR] initMem).mem.initVal ⟨symM "f", 4⟩ = 0) :
     (∀ cfg : Config isa, Reachable Arch.tso fuel (Config.init [sW, sR] initMem) cfg → cfg.final = true →
@@ -237,7 +243,7 @@ theorem x64_mp_incl_envGV_runner_safe_faultFree [layout : _root_.Layout]
         cfg.mem.finalVal ⟨symM "d", 4⟩ = 42#128 ∧ cfg.mem.finalVal ⟨symM "f", 4⟩ = 1#128) ∧
     Config.FaultFree A fuel (Config.init [sW, sR] initMem) :=
   ⟨fun _ hc hf => x64_mp_incl_envGV_runner hsz hfd hW hR hF0 hc hf,
-    x64_mp_incl_envGV_runner_faultFree hsz hag hW hR⟩
+    x64_mp_incl_envGV_runner_faultFree hsz hal hag hW hR⟩
 
 /-- **`mp_incl.kl`** from the runner's exact configuration: safety and
 fault freedom. -/
@@ -264,7 +270,7 @@ open Kraken.Promising.X64.EnvG.SpscX
 reads `1, 2, 3`, and no step faults.** -/
 theorem x64_spsc_envG_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout spscImageV)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
-    (hL : SpscLocs spscP) (hag : ds.AgreesOn (spscS spscP)) {sP sC : isa.State} {initMem : List (Loc × Val)}
+    (hL : SpscLocs spscP) (hal : (spscS spscP).Aligned) (hag : ds.AgreesOn (spscS spscP)) {sP sC : isa.State} {initMem : List (Loc × Val)}
     (hP : StartPVD ds sP) (hC : StartCVD ds sC)
     (hT0 : (Config.init [sP, sC] initMem).mem.initVal ⟨symS "tail", 4⟩ = 0)
     (hH0 : (Config.init [sP, sC] initMem).mem.initVal ⟨symS "head", 4⟩ = 0) :
@@ -273,7 +279,7 @@ theorem x64_spsc_envG_runner_safe_faultFree [layout : _root_.Layout]
         BitVec.setWidth 32 (th.st.st.1.regs.get64 .r13) = 2 ∧ BitVec.setWidth 32 (th.st.st.1.regs.get64 .r14) = 3) ∧
     Config.FaultFree A fuel (Config.init [sP, sC] initMem) :=
   ⟨fun _ hc hf => x64_spsc_envG_runner hsz hL hP hC hT0 hH0 hc hf,
-    x64_spsc_envG_runner_faultFree hsz hL hag hP hC hT0 hH0⟩
+    x64_spsc_envG_runner_faultFree hsz hL hal hag hP hC hT0 hH0⟩
 
 /-- **x64 `spsc_queue.kl`** from the runner's exact configuration: safety
 and fault freedom. -/
@@ -299,7 +305,8 @@ the pushed node and its data, and no step faults.** `hag`, `hN0` are the
 fault-freedom side's. -/
 theorem x64_treiber_pp_envG_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout treiberImageV)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
-    (htn : symT "top" ≠ symT "n1" + 8) (hag : ds.AgreesOn (pushS (symT "top") (symT "n1")))
+    (htn : symT "top" ≠ symT "n1" + 8) (hal : (pushS (symT "top") (symT "n1")).Aligned)
+    (hag : ds.AgreesOn (pushS (symT "top") (symT "n1")))
     {sP sQ : isa.State} {initMem : List (Loc × Val)} (hP : StartPushVD ds sP) (hQ : StartPopVD ds sQ)
     (hT0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨symT "top", 8⟩ = 0)
     (hN0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨symT "n1" + 8, 8⟩ = 0) :
@@ -308,7 +315,7 @@ theorem x64_treiber_pp_envG_runner_safe_faultFree [layout : _root_.Layout]
         BitVec.setWidth 32 (th.st.st.1.regs.get64 .r11) = 1) ∧
     Config.FaultFree A fuel (Config.init [sP, sQ] initMem) :=
   ⟨fun _ hc hf => x64_treiber_pp_envG_runner hsz htn hP hQ hT0 hc hf,
-    x64_treiber_pp_envG_runner_faultFree hsz hag hP hQ hT0 hN0⟩
+    x64_treiber_pp_envG_runner_faultFree hsz hal hag hP hQ hT0 hN0⟩
 
 /-- **x64 `treiber_pp.kl`** from the runner's exact configuration: safety
 and fault freedom. -/
@@ -336,6 +343,7 @@ theorem x64_treiber2_envG_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout treiber2ImageV)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
     (h1 : symT2 "top" ≠ symT2 "n1") (h2 : symT2 "top" ≠ symT2 "n2") (hn : symT2 "n1" ≠ symT2 "n2")
     (hn1 : symT2 "n1" ≠ 0) (hn2 : symT2 "n2" ≠ 0)
+    (hal : (treiber2S (symT2 "top") (symT2 "n1") (symT2 "n2")).Aligned)
     (hag : ds.AgreesOn (treiber2S (symT2 "top") (symT2 "n1") (symT2 "n2"))) {s0 s1 : isa.State}
     {initMem : List (Loc × Val)} (h0 : StartWVD ds (symT2 "n1") s0) (h1' : StartWVD ds (symT2 "n2") s1)
     (hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨symT2 "top", 8⟩ = 0)
@@ -347,7 +355,7 @@ theorem x64_treiber2_envG_runner_safe_faultFree [layout : _root_.Layout]
           (th0.st.st.1.regs.get64 .r12 = symT2 "n2" ∧ th1.st.st.1.regs.get64 .r12 = symT2 "n1"))) ∧
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
   ⟨fun _ hc hf => x64_treiber2_envG_runner hsz h1 h2 hn hn1 hn2 h0 h1' hT0 hc hf,
-    x64_treiber2_envG_runner_faultFree hsz hag h0 h1' hT0 hN1 hN2⟩
+    x64_treiber2_envG_runner_faultFree hsz hal hag h0 h1' hT0 hN1 hN2⟩
 
 /-- **x64 `treiber2.kl`** from the runner's exact configuration: safety and
 fault freedom. -/
@@ -379,6 +387,7 @@ theorem x64_msqueue2_envG_runner_safe_faultFree [layout : _root_.Layout]
     (hts : symV "tail" ≠ symV "s") (ht1 : symV "tail" ≠ symV "n1") (ht2 : symV "tail" ≠ symV "n2")
     (hs1 : symV "s" ≠ symV "n1") (hs2 : symV "s" ≠ symV "n2") (h12 : symV "n1" ≠ symV "n2")
     (hn1 : symV "n1" ≠ 0) (hn2 : symV "n2" ≠ 0)
+    (hal : (msqS (symV "head") (symV "tail") (symV "s") (symV "n1") (symV "n2")).Aligned)
     (hag : ds.AgreesOn (msqS (symV "head") (symV "tail") (symV "s") (symV "n1") (symV "n2")))
     {s0 s1 : isa.State} {initMem : List (Loc × Val)}
     (h0 : StartEVD ds s0) (h1 : StartDVD ds s1) (hi : InitV (Config.init [s0, s1] initMem).mem paramsV)
@@ -389,7 +398,7 @@ theorem x64_msqueue2_envG_runner_safe_faultFree [layout : _root_.Layout]
         th1.st.st.1.regs.get64 .r13 = symV "n2") ∧
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
   ⟨fun _ hc hf => x64_msqueue2_envG_runner hsz hht hhs hh1 hh2 hts ht1 ht2 hs1 hs2 h12 hn1 hn2 h0 h1 hi hc hf,
-    x64_msqueue2_envG_runner_faultFree hsz hag h0 h1 hinit⟩
+    x64_msqueue2_envG_runner_faultFree hsz hal hag h0 h1 hinit⟩
 
 /-- **x64 `msqueue2.kl`** from the runner's exact configuration: safety
 and fault freedom. -/
@@ -419,6 +428,7 @@ theorem x64_msqueue3_envG_runner_safe_faultFree [layout : _root_.Layout]
     (hts : symV3 "tail" ≠ symV3 "s") (ht1 : symV3 "tail" ≠ symV3 "n1") (ht2 : symV3 "tail" ≠ symV3 "n2")
     (hs1 : symV3 "s" ≠ symV3 "n1") (hs2 : symV3 "s" ≠ symV3 "n2") (h12 : symV3 "n1" ≠ symV3 "n2")
     (hn1 : symV3 "n1" ≠ 0) (hn2 : symV3 "n2" ≠ 0)
+    (hal : (msqS (symV3 "head") (symV3 "tail") (symV3 "s") (symV3 "n1") (symV3 "n2")).Aligned)
     (hag : ds.AgreesOn (msqS (symV3 "head") (symV3 "tail") (symV3 "s") (symV3 "n1") (symV3 "n2")))
     {s0 s1 s2 : isa.State} {initMem : List (Loc × Val)}
     (h0 : StartEV3D ds s0) (h1 : StartDV3D ds s1) (h2 : StartDV3D ds s2)
@@ -429,7 +439,7 @@ theorem x64_msqueue3_envG_runner_safe_faultFree [layout : _root_.Layout]
       MsQueue3FinalX (symV3 "n1") (symV3 "n2") cfg) ∧
     Config.FaultFree A fuel (Config.init [s0, s1, s2] initMem) :=
   ⟨fun _ hc hf => x64_msqueue3_envG_runner hsz hht hhs hh1 hh2 hts ht1 ht2 hs1 hs2 h12 hn1 hn2 h0 h1 h2 hi hc hf,
-    x64_msqueue3_envG_runner_faultFree hsz hag h0 h1 h2 hinit⟩
+    x64_msqueue3_envG_runner_faultFree hsz hal hag h0 h1 h2 hinit⟩
 
 /-- **x64 `msqueue3.kl`** from the runner's exact configuration: safety
 and fault freedom. -/

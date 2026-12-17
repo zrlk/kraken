@@ -12,8 +12,8 @@ shape of `X64SpscPublic.x64_spsc_envG`, on the cumulative take route).
   `ThreadRuleRXGS.ofSafelyEnvGTU` from the `vcgen` proofs
   `spscProdA_envGTU`, `spscConsA_envGTU` (`EnvG/A64SpscVCGen.lean`), with
   `hB_P`, `hB_C`; starts by `invGTU_init` (`PR 1`, `CE 1` at `σInit`:
-  `PR_init`, `CE_init`); `NPSafeP.of_ruleRXGS`. No fault: `prodRule_noFault`,
-  `consRule_noFault` (`noFaultRule_ofSafelyEnvGTU_struct`).
+  `PR_init`, `CE_init`); `NPSafeP.of_ruleRXGS`. No per-thread no-fault
+  statement (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 - **Final argument** `spsc_final`: the two threads cannot both hold all of
   `T` (`Erase.q_add_le_one`), and the consumer's `hB` gives `ConsDone`
   under the clean flag.
@@ -75,7 +75,12 @@ theorem spscProdA_phase1 : Phase1Tree Arch.armv8 (layout spscProdA) :=
     all_goals (by_cases hz : s.status.z = true <;> simp [hz, DetAccess, SingleAccessS, toEv]))
 
 omit [Executable.ValidLayout (layout spscProdA)] in
-theorem spscProdA_noFault : DirsNoFault (layout spscProdA) := by dirs_no_fault' spscProdA
+/-- **`spscProdA` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem spscProdA_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout spscProdA) G := by
+  dirs_no_fault_in spscProdA hS
 
 /-- The producer's postcondition: the end of its text and all of `T` (the
 counter of `spscProdA_envGTU` projected away). -/
@@ -100,11 +105,6 @@ def prodRule (P : SP) (hL : SpscLocs P) (tid : Nat) : ThreadRuleRXGS G₀ Arch.a
   ThreadRuleRXGS.ofSafelyEnvGTU (e := layout spscProdA) (post := postP P) (prodPlan_valid hL) spscProdA_rmwLive
     spscProdA_phase1 postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_P P tid)
 
-/-- **The AArch64 SPSC producer's no-fault rule**, unconditional in the
-thread's promises. -/
-theorem prodRule_noFault (P : SP) (hL : SpscLocs P) (tid : Nat) : NoFaultRuleS (prodRule P hL tid) :=
-  noFaultRule_ofSafelyEnvGTU_struct _ _ _ _ _ _ spscProdA_noFault
-
 end Producer
 
 /-! ## The consumer -/
@@ -123,7 +123,12 @@ theorem spscConsA_phase1 : Phase1Tree Arch.armv8 (layout spscConsA) :=
     all_goals (by_cases hz : s.status.z = true <;> simp [hz, DetAccess, SingleAccessS, toEv]))
 
 omit [Executable.ValidLayout (layout spscConsA)] in
-theorem spscConsA_noFault : DirsNoFault (layout spscConsA) := by dirs_no_fault' spscConsA
+/-- **`spscConsA` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem spscConsA_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout spscConsA) G := by
+  dirs_no_fault_in spscConsA hS
 
 /-- The consumer's postcondition: the end of its text and, under the clean
 flag, `1, 2, 3` (the counter of `spscConsA_envGTU` projected away). -/
@@ -144,11 +149,6 @@ theorem hB_C (P : SP) : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStat
 def consRule (P : SP) (hL : SpscLocs P) : ThreadRuleRXGS G₀ Arch.armv8 (SpscPost P) 1 :=
   ThreadRuleRXGS.ofSafelyEnvGTU (e := layout spscConsA) (post := postC) (consPlan_valid hL) spscConsA_rmwLive
     spscConsA_phase1 postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_C P)
-
-/-- **The AArch64 SPSC consumer's no-fault rule**, unconditional in the
-thread's promises. -/
-theorem consRule_noFault (P : SP) (hL : SpscLocs P) : NoFaultRuleS (consRule P hL) :=
-  noFaultRule_ofSafelyEnvGTU_struct _ _ _ _ _ _ spscConsA_noFault
 
 end Consumer
 
@@ -308,9 +308,8 @@ needed.
 thread's start label; the whole-image form needs the guarded exit link
 (`Litmus/KNOWN_GAPS.md`). The frame "no private byte at the shared words"
 holds for the `.kl` (its threads have no private data). Only final
-configurations are constrained (no fairness), and faults are not covered by
-the conclusion (`prodRule_noFault`, `consRule_noFault` are the per-thread
-no-fault facts). -/
+configurations are constrained (no fairness), and faults are not covered (no
+per-thread no-fault statement under rule H). -/
 theorem a64_spsc_envG {fuel : Nat} (lP lC : _root_.Layout) [Executable.ValidLayout (lP spscProdA)]
     [Executable.ValidLayout (lC spscConsA)] (b h t : BitVec 64) (hL : SpscLocs ⟨b, h, t⟩)
     {sP sC : isa.State} {initMem : List (Loc × Val)}
@@ -329,5 +328,3 @@ theorem a64_spsc_envG {fuel : Nat} (lP lC : _root_.Layout) [Executable.ValidLayo
 end Kraken.Promising.SLR.EnvG.SpscA
 
 #print axioms Kraken.Promising.SLR.EnvG.SpscA.a64_spsc_envG
-#print axioms Kraken.Promising.SLR.EnvG.SpscA.prodRule_noFault
-#print axioms Kraken.Promising.SLR.EnvG.SpscA.consRule_noFault

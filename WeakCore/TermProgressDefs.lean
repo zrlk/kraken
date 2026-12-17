@@ -51,7 +51,7 @@ theorem movesBy_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i 
   · exact ⟨_, .inr (.inl (.ofSpawn i x f a T ts e th rt ws h1 h2 h3 h5))⟩
   · exact ⟨_, .inr (.inl (.ofSpawnI i x f is a T ts e th d rt ws h1 h2 h3 h5 h6))⟩
   · exact ⟨_, .inr (.inr (.mk i x n a e th rt ws rs h1 h2 h3 h4 h5 h6))⟩
-  · obtain ⟨th, -, -, -, -, -, hth, -⟩ := hh.frame
+  · obtain ⟨th, -, hth, -⟩ := hh.stF
     have hi : i < c.ths.size := by
       rcases Nat.lt_or_ge i c.ths.size with h | h
       · exact h

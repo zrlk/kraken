@@ -11,10 +11,8 @@ test**.
   positive write shares of both slots with pure predicates, both stores are
   permitted and keep them.
 - `stpRule`: the `ThreadRuleRX` of `ofSafelyEnvG3`; `stp_npSafe`: `NPSafe`
-  from the initial configuration (`invG_init`, `qa64_of_partialTripleEnv`);
-  `stpRule_noFault`: its no-fault rule (`noFaultRule_ofSafelyEnvG3_struct`).
-- `ldpRule_noFault`: the phase-2 no-fault rule (`noFaultRule_ofSafelyEnvG2_struct`,
-  `MultiNoFault.lean`) for `MultiA64Smoke`'s `ldp` thread.
+  from the initial configuration (`invG_init`, `qa64_of_partialTripleEnv`).
+  No no-fault rule for the `stp` and `ldp` threads (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 -/
 import Kraken.Promising.SLR.EnvG.MultiWriteA64
 import Kraken.Promising.SLR.EnvG.MultiNoFault
@@ -61,8 +59,6 @@ example : True := by
 theorem stpProg_phase3 : DirsPhase3 Arch.armv8 (layout stpProg) := by dirs_phase3 stpProg
 
 theorem ldpStpStlrProg_phase3 : DirsPhase3 Arch.armv8 (layout ldpStpStlrProg) := by dirs_phase3 ldpStpStlrProg
-
-theorem stpProg_noFault : DirsNoFault (layout stpProg) := by dirs_no_fault' stpProg
 
 /-! ## The VC on the toy plan -/
 
@@ -147,10 +143,6 @@ def stpRule (tid : Nat) (a : BitVec 64) : ThreadRuleRX (I := isa) Arch.armv8 (BS
   ThreadRuleRX.ofSafelyEnvG3 (post := postS a) toyPlan_valid stpProg_rmwLive
     (phase3Tree_of_dirs stpProg_phase3) postOf_end (not_instrStepEnv_of_end_labels _ 0) (hB_S tid a)
 
-/-- **No fault for the `stp` thread**, with or without promises. -/
-theorem stpRule_noFault (tid : Nat) (a : BitVec 64) : NoFaultRule (stpRule tid a) :=
-  noFaultRule_ofSafelyEnvG3_struct _ _ _ _ _ _ stpProg_noFault
-
 /-- **`NPSafe` for the `stp` thread** from the initial configuration: the
 thread at the start of `stpProg`, `x0 = a` with both slots unmapped, the
 resource owning both slots with pure predicates. -/
@@ -170,25 +162,7 @@ theorem stp_npSafe (tid : Nat) (a : BitVec 64) (n m : Nat) {ss : List isa.State}
 
 end Rule
 
-/-! ## Phase-2 no fault: the `ldp` thread of `MultiA64Smoke` -/
-
-section Ldp
-
-open MultiA64Smoke in
-theorem ldpProg_noFault : DirsNoFault (layout MultiA64Smoke.ldpProg) := by dirs_no_fault' ldpProg
-
-variable [Executable.ValidLayout (layout MultiA64Smoke.ldpProg)]
-
-/-- **No fault for the `ldp` thread** (`MultiA64Smoke.ldpRule`, phase 2):
-`noFaultRule_ofSafelyEnvG2_struct`. -/
-theorem ldpRule_noFault (tid : Nat) (r₀ : Res) : NoFaultRule (MultiA64Smoke.ldpRule tid r₀) :=
-  noFaultRule_ofSafelyEnvG2_struct _ _ _ _ _ _ ldpProg_noFault
-
-end Ldp
-
 end Kraken.Promising.SLR.EnvG.MultiWriteA64Smoke
 
 #print axioms Kraken.Promising.SLR.EnvG.MultiWriteA64Smoke.stp_npSafe
-#print axioms Kraken.Promising.SLR.EnvG.MultiWriteA64Smoke.stpRule_noFault
 #print axioms Kraken.Promising.SLR.EnvG.MultiWriteA64Smoke.ldpStpStlrProg_phase3
-#print axioms Kraken.Promising.SLR.EnvG.MultiWriteA64Smoke.ldpRule_noFault

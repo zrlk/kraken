@@ -1,5 +1,7 @@
 import WeakCore.Syntax
 import WeakCore.TermScopeW
+import WeakCore.BindRules
+import WeakCore.BindDecls
 import Scc.Lower.Obj
 import Scc.PrintModel
 
@@ -308,6 +310,68 @@ def externs (p : Prog) : List (String × Extern) :=
 
 /-! ## The accepted fragment -/
 
+/-! ### Handler binding's types (WeakCore's binding start, `TermStartL`)
+
+The binding start hands `main`, per line, the package `∃l. (∃r. Sl{r, l}) * Line[l]`
+(`TermStartL.linePkgTy F S`); `rebind` takes the slot, the line token and a handler package
+`∃(E : {share, noOwn}). Code(Ptr pub E, Unit; restricted F S) * Ptr pub E` (`TermStartL.slHTy F S`).
+The slot `Sl{r, l}` holds a protocol word and a region pointer, which the fragment refuses, but no
+program can touch them: WeakCore's slot rule lets a program only pass a slot on (`checkDecl`), and
+no operation of the fragment makes a protocol word or a region. So a slot is one opaque word (a
+pointer to the runtime's slot record), recognised by its shape at any index variables. -/
+
+/-- Mirror of `TermStartL.slProto` (WeakCore/TermStartL.lean): the slot word's protocol. -/
+def bindProto : CoreLang.Proto := { clauses := [⟨0, 0, true⟩, ⟨0, 1, false⟩], trans := [(0, 1, 0), (1, 0, 0)] }
+
+/-- Mirror of `TermStartL.slHTy` (WeakCore/TermStartL.lean): the handler package at budgets `F S`. -/
+def bindHTy (F S : Nat) : Ty :=
+  .tex { share := true, noOwn := true } (.prod (.code (.ptr .pub (.tvar 0)) .unit (.restricted F S false)) (.ptr .pub (.tvar 0)))
+
+/-- A handler package `∃(E : {share, noOwn}). Code(Ptr pub E, Unit; restricted F S) * Ptr pub E`,
+for some budgets `F S` (`bindHTy F S`). -/
+def handlerPkg : Ty → Bool
+  | t@(.tex _ (.prod (.code _ _ (.restricted F S false)) _)) => t == bindHTy F S
+  | _ => false
+
+/-- A line's slot `Sl{r, l}` (`TermStartL.slTy`) at any index variables `r`, `l`: a `pub` pointer
+to the slot word of protocol `bindProto` at `r`, the handler package's cell in region `r`, the
+line thread's id cell and `Line[l]`. -/
+def slotTy : Ty → Bool
+  | .ptr .pub (.prod (.word (.var i) P) (.prod (.ptr (.rgn (.var i')) H)
+      (.prod (.ptr .pub .tid) (.opq (.line (.var _)))))) =>
+      i == i' && P == bindProto && handlerPkg H
+  | _ => false
+
+/-- A line package `∃l. (∃r. Sl{r, l}) * Line[l]` (`TermStartL.linePkgTy`): two words, the slot
+and the line token. -/
+def linePkg : Ty → Bool
+  | .iex (.prod (.iex s) (.opq (.line (.var 0)))) => slotTy s
+  | _ => false
+
+/-- Mirror of `TermStartL.slTy` (WeakCore/TermStartL.lean): `Sl{r, l}` with `r = .var 0`, `l = .var 1`. -/
+def bindSlTy (F S : Nat) : Ty :=
+  .ptr .pub (.prod (.word (.var 0) bindProto)
+    (.prod (.ptr (.rgn (.var 0)) (bindHTy F S)) (.prod (.ptr .pub .tid) (.opq (.line (.var 1))))))
+
+/-- Mirror of `TermStartL.linePkgTy` (WeakCore/TermStartL.lean): what `main` receives per line. -/
+def bindLinePkgTy (F S : Nat) : Ty := .iex (.prod (.iex (bindSlTy F S)) (.opq (.line (.var 0))))
+
+/-- The budgets `F S` of a line package `bindLinePkgTy F S`. -/
+def bindLinePkgFS : Ty → Option (Nat × Nat)
+  | t@(.iex (.prod (.iex (.ptr .pub (.prod _ (.prod (.ptr _ (.tex _ (.prod (.code _ _ (.restricted F S false)) _))) _)))) _)) =>
+      if t == bindLinePkgTy F S then some (F, S) else none
+  | _ => none
+
+/-- **The lines of a binding start's `main`**: `Z` in `main(m : CA * (ThreadId * Z))` is one line
+package, or a pair of one and the packages of the further lines (right-nested, as the binding
+start's wrapper builds it, `TermStartL.zLets`), all at the same budgets `F S`: `some (L, F, S)`. -/
+def bindLinesOf : Ty → Option (Nat × Nat × Nat)
+  | .prod a b => do
+      let (F, S) ← bindLinePkgFS a
+      let (L, F', S') ← bindLinesOf b
+      if F == F' && S == S' then some (L + 1, F, S) else none
+  | t => (bindLinePkgFS t).map fun (F, S) => (1, F, S)
+
 /-- Runtime words of a value of type `t` (as `TermRun.accs`, restricted to
 the fragment's types: every access is one word).  `none` off the fragment. -/
 def words : Ty → Option Nat
@@ -316,16 +380,26 @@ def words : Ty → Option Nat
   | .ptr _ _ | .ptrOpt _ _ | .loc _ _ => some 1
   -- a device handle (`devBad`): one word
   | .opq _ => some 1
+  -- a code value (of a restricted block, `tyBad`): its address, one word
+  | .code _ _ _ => some 1
   | .prod a b => do pure ((← words a) + (← words b))
+  -- a niche sum: one word; a wide sum: two (one 16-byte unit, `TermRun.accs`); a boxed sum is
+  -- not lowered (`tyBad`)
+  | t@(.sum _ _) => if t.tier == .boxed then none else t.rawWords
   | .refine t _ | .iall t | .mu t => words t
   | .iex t =>
-      if t.countI 0 ≥ 2 then
+      -- a line package: the slot and the line token, two words in values (`tyBad` refuses it in a cell)
+      if linePkg (.iex t) then some 2
+      else if t.countI 0 ≥ 2 then
         match (Ty.iex t).rawWords with
         | some 0 => some 0 | some 1 => some 1 | some 2 => none  -- a 16-byte granule
         | _ => words t
       else words t
   | .tex κ t =>
-      if t.countT 0 ≥ 2 then
+      -- a handler package: the code value and the environment, two words in values (`tyBad`
+      -- refuses it in a cell)
+      if handlerPkg (.tex κ t) then some 2
+      else if t.countT 0 ≥ 2 then
         match (Ty.tex κ t).rawWords with
         | some 0 => some 0 | some 1 => some 1 | some 2 => none
         | _ => words t
@@ -350,6 +424,41 @@ def hasDev : Ty → Bool
   | .iall t => hasDev t
   | _ => false
 
+/-- Does `t` hold a device handle (`Opq`) other than a device `Dev[d]` or a shared register
+`SReg[d, w, acc]`? Those two are copyable one-word handles (`Opq.copyable`) that grant nothing
+by being stored: a cell may hold them (a handler's environment holds its shared registers,
+handler binding), every other handle stays out of memory. -/
+def hasCellDev : Ty → Bool
+  | .opq (.dev _) | .opq (.sreg ..) => false
+  | .opq _ => true
+  | .prod a b | .sum a b | .code a b _ => hasCellDev a || hasCellDev b
+  | .ptr _ t | .ptrOpt _ t | .loc _ t | .array _ t | .refine t _ | .iex t | .tex _ t | .mu t
+  | .iall t => hasCellDev t
+  | _ => false
+
+/-- A line's slot (`slotTy`) in a cell type `t`, through products, sums, arrays, refinements and
+binders (a reference inside has its own check). A slot stays in values: WeakCore's slot rule lets a
+program only pass it on (`checkDecl`), and no layout of a slot in memory is tested. -/
+def cellSlot : Ty → Bool
+  | t@(.ptr ..) => slotTy t
+  | .prod a b | .sum a b => cellSlot a || cellSlot b
+  | .array _ t | .refine t _ | .iall t | .iex t | .tex _ t | .mu t => cellSlot t
+  | _ => false
+
+/-- `hasCellDev` for the cells of a reference of mode `own` (`own = true`) or another mode: an
+`own` cell, or an own buffer's slot, may also hold a lent buffer's token `Lent[d, c, k]` (one
+scalar word, affine: WeakCore reads it out only by `xchg`/`xchgAt`, and a `publish` of the cell
+gives a `pub` reference, refused here). A reference inside the cell is judged by its own mode; a
+type package inside the cell holds no token, as in a value (`devBad`). -/
+def hasCellDevM (own : Bool) : Ty → Bool
+  | .opq (.lent ..) => !own
+  | .opq o => hasCellDev (.opq o)
+  | .prod a b | .sum a b | .code a b _ => hasCellDevM own a || hasCellDevM own b
+  | .ptr μ t | .ptrOpt μ t | .loc μ t => hasCellDevM (μ == .own) t
+  | .tex _ t => hasCellDev t
+  | .array _ t | .refine t _ | .iex t | .mu t | .iall t => hasCellDevM own t
+  | _ => false
+
 /-- **A device handle** (`Opq`) as a value's type: `none` if admitted, else the offending construct
 (see `devBad`). One arm per constructor and NO catch-all: a new `Opq` constructor fails to build
 here until it is decided. -/
@@ -361,16 +470,26 @@ def devBadO : Opq → Option String
   | .irq => some "an interrupt line"
   | .winD .. => some "a device window (`Win[…]`)"
   | .swin .. => some "a shared device window (`SWin[…]`)"
-  | .sreg .. => some "a shared register (`SReg[…]`)"
-  | .line _ => some "a line token (`Line[l]`)"
+  -- A shared register (WeakCore's `regShare`): copyable, one scalar word, the register's address;
+  -- read and written by `mmioReadS`/`mmioWriteS` (`Scc.Lower.Device`).
+  | .sreg .. => none
+  -- A line token (handler binding): affine, one scalar word. Only the binding start makes one
+  -- (`TermStartL`); every other start refuses it in its argument types (`boardChecks`).
+  | .line _ => none
+  -- A lent buffer's token (WeakCore's `lend`, `takeBack`): affine, one scalar word (the address of the
+  -- buffer's cells, `Scc.Lower.DevMem`), in values only (`devBad` refuses it in a memory cell).
+  | .lent .. => none
 
 /-- **Device handles** (`Opq`): `none` if every handle in `t` is admitted, else the offending
-construct. Admitted: the device-indexed handles `Dev[d]`, `Reg[d, w, acc]` and `Blk[d, …]`, each
-one scalar word (`Scc.Obj.regE`), in values (frames, arguments, results). Refused: the unindexed
+construct. Admitted: the device-indexed handles `Dev[d]`, `Reg[d, w, acc]` and `Blk[d, …]`, and a
+lent buffer's token `Lent[d, c, k]`, each one scalar word (`Scc.Obj.regE`), in values (frames,
+arguments, results). Refused: the unindexed
 `Reg[w, acc]`, `Blk[n, w, acc …]`, `Bus`, `Irq` and the indexed `Bus[d]`; the window handles
 `Win[…]`, `SWin[…]`, `SReg[…]` and the line token `Line[l]` (no window operation is lowered, and
 no scc start supplies a window or a line); a handle in a memory
-cell (behind `Ptr`, `Ptr?`, `Loc`, or as an array element: device words stay out of memory); a
+cell (behind `Ptr`, `Ptr?`, `Loc`, or as an array element: device words stay out of memory), but
+for the copyable `Dev[d]` and `SReg[…]` (`hasCellDev`), and a lent buffer's token in an `own` cell
+outside a type package (`hasCellDevM`); a line's slot in a memory cell (`cellSlot`); such a
 handle in a type package (`∃ α. …`). An index package (`∃ d. …`, a device start's package) is
 checked as its body: WeakCore lays it out as its body's words (`TermRun.accs`), except a coupled
 package of exactly two words, one 16-byte granule, for which `words` gives no layout (so the
@@ -379,20 +498,77 @@ lowering refuses it, as every coupled two-word package). Applied to signatures a
 def devBad : Ty → Option String
   | .opq o => devBadO o
   | .prod a b | .sum a b | .code a b _ => devBad a <|> devBad b
-  | .ptr _ t | .ptrOpt _ t | .loc _ t | .array _ t =>
-      if hasDev t then some "a device handle in a memory cell" else none
+  | t'@(.ptr μ t) | t'@(.ptrOpt μ t) | t'@(.loc μ t) =>
+      if slotTy t' then none
+      else if cellSlot t then some "a line's slot in a memory cell"
+      else if hasCellDevM (μ == .own) t then some "a device handle in a memory cell" else none
+  -- An array is a reference's pointee (an array is never a value), and that reference's arm has
+  -- judged its slots at the reference's mode; here a slot may hold what an own buffer's may.
+  | .array _ t =>
+      if cellSlot t then some "a line's slot in a memory cell"
+      else if hasCellDevM true t then some "a device handle in a memory cell" else none
   | .iex t => devBad t
-  | .tex _ t => if hasDev t then some "a device handle in an existential package" else none
+  | .tex _ t => if hasCellDev t then some "a device handle in an existential package" else none
   | .refine t _ | .iall t | .mu t => devBad t
   | _ => none
+
+/-- A value of handler binding or lending in a sum's arm (through products, nested sums,
+refinements and binders; a reference's pointee is not the sum's): a code value, a handler or line
+package, a line's slot, a line token or a lent buffer's token. No sum layout of these is tested
+yet, so they stay out of sums. -/
+def sumArmBad : Ty → Option String
+  | .code .. => some "a code value in a sum"
+  | t@(.iex u) => if linePkg t then some "a line package in a sum" else sumArmBad u
+  | t@(.tex _ u) => if handlerPkg t then some "a handler package in a sum" else sumArmBad u
+  | t@(.ptr ..) => if slotTy t then some "a line's slot in a sum" else none
+  | .opq (.line _) => some "a line token in a sum"
+  | .opq (.lent ..) => some "a lent buffer's token in a sum"
+  | .prod a b | .sum a b => sumArmBad a <|> sumArmBad b
+  | .refine t _ | .iall t | .mu t => sumArmBad t
+  | _ => none
+
+/-- A sum node the lowering has no layout for (`Scc.Lower.Sum`): a boxed sum (an arm of more
+than one word), or a niche sum of more than `Obj.nicheArmsMax` flattened arms (a payload-free
+arm's word is its index, which must stay below the header test's floor, `Scc/LAYOUT.md` §8); or
+a sum with a value of handler binding or lending in an arm (`sumArmBad`). -/
+def sumNodeBad (t : Ty) : Option String :=
+  (match t with | .sum a b => sumArmBad a <|> sumArmBad b | _ => none) <|>
+  if t.tier == .boxed then some "a boxed sum (an arm of more than one word)"
+  else if t.tier == .niche && Obj.nicheArmsMax < Obj.sumArms t then
+    some s!"a niche sum of {Obj.sumArms t} arms (at most {Obj.nicheArmsMax})"
+  else none
+
+/-- `sumNodeBad` anywhere in `t`, behind references and in arrays too: applied to every
+binding's type (`sumE`), since a binding's type need not appear in a signature or in the type
+an operation names (`inl[Unit] a` with a two-word `a` binds a boxed sum). -/
+def sumBad : Ty → Option String
+  | t@(.sum a b) => sumBad a <|> sumBad b <|> sumNodeBad t
+  | .prod a b => sumBad a <|> sumBad b
+  | .ptr _ t | .ptrOpt _ t | .loc _ t | .array _ t | .refine t _ | .iall t | .iex t | .mu t
+  | .tex _ t => sumBad t
+  | _ => none
+
+/-- A two-word package of handler binding (a line package or a handler package) in a cell type `t`,
+through products, sums, arrays, refinements and binders (a reference inside has its own check):
+it would be a 16-byte granule in memory, which no access reads or writes as one. -/
+def cellPkg : Ty → Bool
+  | t@(.iex u) | t@(.tex _ u) => linePkg t || handlerPkg t || cellPkg u
+  | .prod a b | .sum a b => cellPkg a || cellPkg b
+  | .array _ t | .refine t _ | .iall t | .mu t => cellPkg t
+  | _ => false
 
 /-- `none` if type `t` is in the fragment, else the offending construct. -/
 def tyBad : Ty → Option String
   | .unit | .void | .int | .intS _ | .fix _ _ | .lanes _ _ => none
   | .prod a b => tyBad a <|> tyBad b
   -- `Ptr? μ τ` (own and pub modes) is one trace word, 0 for `null` (`Obj.slots`; WeakCore's
-  -- `TermRun.zeroWords` gives `null` as the all-zero word).
-  | t@(.ptr μ u) | t@(.ptrOpt μ u) | t@(.loc μ u) => devBad t <|> modeBad μ <|> tyBad u
+  -- `TermRun.zeroWords` gives `null` as the all-zero word). A line's slot is one opaque word
+  -- (`slotTy`).
+  | t@(.ptr μ u) | t@(.ptrOpt μ u) | t@(.loc μ u) =>
+      if slotTy t then none
+      else devBad t <|> modeBad μ <|>
+        (if cellPkg u then some "a two-word package of handler binding in a memory cell" else none) <|>
+        tyBad u
   | t@(.array _ u) =>
       match devBad t <|> tyBad u with
       | some s => some s
@@ -401,7 +577,11 @@ def tyBad : Ty → Option String
   | t@(.iex u) => devBad t <|> tyBad u
   | t@(.tex _ u) => devBad t <|> tyBad u
   | .tvar _ => none
-  | .sum _ _ => some "a sum type"
+  -- Niche and wide sums (`Scc.Lower.Sum`, uncertified: no certified fragment has a sum form).
+  | t@(.sum a b) => tyBad a <|> tyBad b <|> sumNodeBad t
+  -- A code value of a restricted block (`fnptr`, admitted for those only: `fnptrBad`): one word, its
+  -- address (`Scc.Lower.Term`); handler binding passes it to `rebind`. No `callc` is admitted.
+  | .code a b (.restricted ..) => tyBad a <|> tyBad b
   | .code _ _ _ => some "a code pointer type"
   | t@(.opq _) => devBad t
   | .share _ => some "a read share"
@@ -411,6 +591,60 @@ def tyBad : Ty → Option String
   | .mu _ => some "a recursive type"
   | .iall _ => some "an index universal"
   | .tid => none
+
+/-- Is the first flattened arm of a sum (`TermRun.armsOf`'s head) payload-free? -/
+def firstFree : Ty → Bool
+  | .sum a b => if (armAny (fun _ => true) a) then firstFree a else firstFree b
+  | .refine t _ | .iall t | .iex t | .mu t | .tex _ t => firstFree t
+  | t => t.payloadFree
+where
+  /-- Does some flattened arm satisfy `q`? -/
+  armAny (q : Ty → Bool) : Ty → Bool
+    | .sum a b => armAny q a || armAny q b
+    | .refine t _ | .iall t | .iex t | .mu t | .tex _ t => armAny q t
+    | .void => false
+    | t => q t
+
+/-- Is some flattened arm of a sum payload-free (so it is `Zeroable` as a niche sum)? -/
+def anyFree (t : Ty) : Bool := firstFree.armAny Ty.payloadFree t
+
+mutual
+
+/-- A zero value (`zero`, `newBuf`) whose words are not all 0: the lowering writes all-zero words
+(and the arena is zero-filled), while WeakCore's zero (`TermRun.zeroWords`) of a sum is its zero
+arm with that arm's zero payload, over the flattened arms (`TermRun.armsOf`):
+* a niche sum: its first payload-free arm `j` (`TermRun.zeroIdx`), whose word is `j`: refused
+  unless `j = 0` (`firstFree`; with no payload-free arm WeakCore's checker refuses the zero);
+* a wide sum: arm 0 (tag 0) with arm 0's zero payload, which may hold a sum (`zeroArmBad`);
+* a boxed sum: not `Zeroable` (and refused by `sumNodeBad`).
+An inner sum is not judged on its own: its arms are the outer sum's.  Products, inline arrays
+and wrappers hold their components' zero values.  `Scc/Test/SumZeroTest.lean` checks this against
+`TermRun.zeroWords`. -/
+def zeroBad : Ty → Option String
+  | .sum a b =>
+      match (Ty.sum a b).tier with
+      | .niche =>
+          if !firstFree (.sum a b) && anyFree (.sum a b) then
+            some "a zero value of a niche sum whose zero word is not 0 (its first payload-free arm is not its first arm)"
+          else none
+      | .wide => if firstFree.armAny (fun _ => true) a then zeroArmBad a else zeroArmBad b
+      | .boxed => none
+  | .prod a b => zeroBad a <|> zeroBad b
+  -- an inline array's elements are zero values too (`ptr`, `ptrOpt` and `loc` hold no inline
+  -- value: a `Loc`'s zero is null)
+  | .array _ t => zeroBad t
+  | .refine t _ | .iall t | .iex t | .mu t | .tex _ t => zeroBad t
+  | _ => none
+
+/-- `zeroBad` of the first flattened arm of a nest of `+` (a wide sum's zero arm). -/
+def zeroArmBad : Ty → Option String
+  | .sum a b => if firstFree.armAny (fun _ => true) a then zeroArmBad a else zeroArmBad b
+  | .refine t _ | .iall t | .iex t | .mu t | .tex _ t => zeroArmBad t
+  | .prod a b => zeroBad a <|> zeroBad b
+  | .array _ t => zeroBad t
+  | _ => none
+
+end
 
 /-- `none` if operation `op` is in the fragment, else the offending construct. -/
 def opBad : Op → Option String
@@ -425,8 +659,8 @@ def opBad : Op → Option String
   | .rem _ _ | .band _ _ => none
   | .store _ _ _ none => none
   | .store _ _ _ (some _) => some "a store with a token (`store … with t`)"
-  | .newBuf _ τ => tyBad τ
-  | .zero τ => tyBad τ
+  | .newBuf _ τ => tyBad τ <|> zeroBad τ
+  | .zero τ => tyBad τ <|> zeroBad τ
   | .pack _ _ τ => tyBad τ
   | .packT _ σ τ => tyBad σ <|> tyBad τ
   | .call _ _ _ ts => ts.findSome? tyBad
@@ -444,12 +678,19 @@ def opBad : Op → Option String
   | .tcall .spawnI _ _ _ T ts => tyBad T <|> (ts.findSome? tyBad)
   | .bits .msb16 _ _ => some "`bits msb16`"
   | .bits _ _ _ => none
-  | .inl _ _ | .inr _ _ => some "a sum injection (`inl`/`inr`)"
+  -- the other arm's type; the sum's layout is the lowering's (`Scc.Lower.Sum`)
+  | .inl τ _ | .inr τ _ => tyBad τ
   | .null μ τ => tyBad (.ptrOpt μ τ)
   | .fold _ _ => some "`fold`"
   | .intoRgn _ _ => some "`intoRgn`"
   | .mkWord .. => some "`mkWord`"
   | .ext .park _ | .ext .unpark _ => none
+  -- The thread's own id (`current`): the thread pointer (`Tcb.self`). WeakCore's checker refuses
+  -- it in a restricted function (`restrictedCoreOK`).
+  | .ext .current _ => none
+  -- Shared registers (WeakCore's `regShare`, `mmioReadS`, `mmioWriteS`): the share is the register's
+  -- word unchanged, each read or write one access of its width (`Scc.Lower.Device`).
+  | .ext (.regShare ..) _ | .ext (.mmioRS ..) _ | .ext (.mmioWS ..) _ => none
   -- The device-indexed register accesses and the static split (WeakCore's `mmioReadD`,
   -- `mmioWriteD`, `regAtD`): each read or write is one access of its width through a device
   -- register (`Scc.Lower.Device`), the split is address arithmetic.  Their handle types are
@@ -459,6 +700,16 @@ def opBad : Op → Option String
   -- `Scc.Lower.DevMem`), lowered on `--host raw`, x86-64 only (`DevMem.check`), never certified.
   -- WeakCore's checker refuses them in a restricted function (`restrictedCoreOK`).
   | .ext (.devMap ..) _ | .ext (.devUnmap _) _ => none
+  -- WeakCore's lending operations (the core forms its parser writes for `lnNew[d, τ] h n else F` and
+  -- `lend[d, τ] h b n else F`, and `takeBack`, `devMapO`): calls of the kernel's routines (slots 18-23,
+  -- `Scc.Lower.DevMem`), lowered on `--host raw`, x86-64 only, never certified. WeakCore admits 64-bit
+  -- cells, lanes and records of them (`Ty.lendCellOK`, `ExtName.ok`); scc lays out arrays of one-word
+  -- elements only, so a record cell is refused here. WeakCore's checker refuses all six in a restricted
+  -- function (`restrictedCoreOK`, `ExtName.isMapping`).
+  | .ext (.lnTry _ τ _) _ | .ext (.lnNew _ τ _) _ | .ext (.lendTry _ τ _) _ | .ext (.lend _ τ _) _
+  | .ext (.takeBack _ τ _) _ | .ext (.devMapO _ τ _) _ =>
+      if words τ == some 1 then none
+      else some "a lending operation on a record cell (scc lays out arrays of one-word elements only)"
   -- Every other extern is refused, the unindexed register externs and the device-only externs
   -- included.  Do not narrow this arm: WeakCore's checker does not refuse a device extern in a
   -- plain block, so this arm is what refuses it (test `reject_devext`).
@@ -466,7 +717,8 @@ def opBad : Op → Option String
   | .validate _ => some "`validate`"
   | .borrow _ _ => some "`borrow`"
   | .endBorrow _ => some "`endBorrow`"
-  | .fnptr _ => some "`fnptr`"
+  -- A code value: of a restricted block only (`fnptrBad`, which needs the program).
+  | .fnptr _ => none
   | .callc _ _ => some "`callc`"
   -- Device memory creation: admitted with the `dev` mode (`modeBad`); WeakCore's checker refuses
   -- arrays and non-device handles, the lowering refuses other hosts (`Scc.Lower.DevMem`).
@@ -570,10 +822,20 @@ def spawnILayoutBad (p : Prog) : Op → Option String
       | none => none
   | _ => none
 
+/-- A `fnptr` of a block that is not a `restricted` declaration of the program: scc lowers code
+values only for handler binding, whose handlers are restricted (WeakCore's slot type). -/
+def fnptrBad (p : Prog) : Op → Option String
+  | .fnptr f => match p.find? (·.name == f) with
+      | some d => match d.kind with
+        | CoreTerm.DeclKind.restricted .. => none
+        | _ => some s!"`fnptr` of '{f}', which is not a restricted declaration,"
+      | none => some s!"`fnptr` of '{f}', which is not a restricted declaration,"
+  | _ => none
+
 /-- Check one block's body against the fragment. -/
 partial def exprDiags (p : Prog) (src fn : String) : Expr → List Diag
   | .let_ x op e =>
-      let here := match opBad op <|> spawnILayoutBad p op with
+      let here := match opBad op <|> spawnILayoutBad p op <|> fnptrBad p op with
         | some c => [diagAt src fn (bindPats x) s!"{c} is not in the accepted fragment (in '{fn}', binding '{x}')"]
         | none =>
           match bufTooBig op with
@@ -591,7 +853,7 @@ partial def exprDiags (p : Prog) (src fn : String) : Expr → List Diag
   | .tail _ _ a _ => bigLitDiag src fn ["tail "] [a]
   | .region _ _ _ _ _ => [diagAt src fn ["region"] s!"`region` is not in the accepted fragment (in '{fn}')"]
   | .openPub _ _ _ _ _ => [diagAt src fn ["openPub"] s!"`openPub` is not in the accepted fragment (in '{fn}')"]
-  | .case _ _ _ _ _ => [diagAt src fn ["case "] s!"`case` is not in the accepted fragment (in '{fn}')"]
+  | .case a _ e₁ _ e₂ => bigLitDiag src fn ["case "] [a] ++ exprDiags p src fn e₁ ++ exprDiags p src fn e₂
   | .ifnull a e₁ _ e₂ => bigLitDiag src fn ["ifnull"] [a] ++ exprDiags p src fn e₁ ++ exprDiags p src fn e₂
   | .parity _ _ _ _ => [diagAt src fn ["parity"] s!"`parity` is not in the accepted fragment (in '{fn}')"]
   -- This arm admits `cas` with no check of its own. It relies on `tyBad`/`modeBad`
@@ -617,6 +879,7 @@ partial def zeroBufs : Expr → List String
   | .iflt _ _ _ e₁ e₂ => zeroBufs e₁ ++ zeroBufs e₂
   | .ifnull _ e₁ _ e₂ => zeroBufs e₁ ++ zeroBufs e₂
   | .cas _ _ _ _ _ _ e₁ e₂ => zeroBufs e₁ ++ zeroBufs e₂
+  | .case _ _ e₁ _ e₂ => zeroBufs e₁ ++ zeroBufs e₂
   | _ => []
 
 /-- **The code check's limits on the source** (`scc --code`, both ISAs):
@@ -656,6 +919,10 @@ inductive EntryArg
 structure Entry where
   arg : EntryArg
   retInt : Bool
+  /-- **The binding start** (WeakCore's `TermStartL.startDL`), for a device start (`arg = .board`)
+  whose `main` takes `CA * (ThreadId * Z)` with `Z` the packages of `L` lines at handler budgets
+  `F S` (`bindLinesOf`): `some (L, F, S)`. The program checked is `progL p F S` (`bindProgL`). -/
+  lines : Option (Nat × Nat × Nat) := none
   deriving Repr, Inhabited
 
 /-- Check the entry point `main`.  `dev`: the source has a `device` declaration (`Frontend.run`
@@ -675,6 +942,16 @@ def entryOf (src : String) (p : Prog) (dev : Bool := false) : Except Diag Entry 
   let arg ← match d.argTy with
     | .unit => pure EntryArg.unit
     | .ptr .pub .void | .tid => pure .tid
+    | .prod _ (.prod .tid Z) =>
+        match bindLinesOf Z with
+        | some lfs =>
+            if !dev then throw (bad "a binding start ('main(m : CA * (ThreadId * lines))') needs a device declaration")
+            else if (p.find? (·.name == "setup")).isNone then
+              throw (bad "a binding start ('main(m : CA * (ThreadId * lines))') needs a block 'setup'")
+            else if (p.find? (·.name == "rodata")).isSome then
+              throw (bad "a binding start's block 'setup' and a setup block 'rodata' cannot both start 'main'")
+            else return ⟨.board, retInt, some lfs⟩
+        | none => throw (bad "'main' must take Unit, ThreadId, or S * ThreadId")
     | .prod s (.ptr .pub .void) | .prod s .tid =>
         if dev && d.argTy == .prod s .tid && (p.find? (·.name == "setup")).isSome then
           if (p.find? (·.name == "rodata")).isSome then
@@ -687,7 +964,7 @@ def entryOf (src : String) (p : Prog) (dev : Bool := false) : Except Diag Entry 
             else throw (bad "'main(a : S * ThreadId)' needs a setup block 'rodata(u : Unit) : S'")
         | none => throw (bad "'main(a : S * ThreadId)' needs a setup block 'rodata(u : Unit) : S'")
     | _ => throw (bad "'main' must take Unit, ThreadId, or S * ThreadId")
-  pure ⟨arg, retInt⟩
+  pure ⟨arg, retInt, none⟩
 
 /-- All fragment diagnostics of a program.  A `device` declaration is not checked: it is not
 compiled (`deviceDiags`). -/
@@ -852,6 +1129,7 @@ def boardNoWinO : Opq → Bool
   | .winD .. | .swin .. | .sreg .. => false
   | .reg .. | .blk .. | .bus | .irq | .dev _ | .regD .. | .blkD .. | .busD _ => true
   | .line _ => true
+  | .lent .. => true
 
 /-- Mirror of `TermStartD.noWin` (WeakCore/TermStartD.lean). No catch-all, as there. -/
 def boardNoWin : Ty → Bool
@@ -889,7 +1167,161 @@ def boardChecks (p : Prog) (dev : String) (T A : Ty) : List String :=
     "the device start's argument type is not closed, or carries a key" ++
   chk (boardDevPkgOK A)
     "the device start's argument type is not a list of device packages (each `exists d.` holds exactly one `Dev[d]` and uses `d` only as the whole index of its handles; no `Bus[d]`)" ++
-  chk (boardNoWin A) "the device start's argument type holds a window, a shared window or a shared register"
+  chk (boardNoWin A) "the device start's argument type holds a window, a shared window or a shared register" ++
+  chk (BindRules.noLine A && BindRules.noLine T)
+    "the device start's argument type or its device's argument type holds a line token (`Line[l]`): only the binding start makes one"
+
+/-! ## The binding start (`Entry.lines`)
+
+WeakCore's binding start (`TermStartL.startDL`) runs the program `progL p F S`, the user's blocks
+followed by the six routines of handler binding at budgets `F S` (`BindDecls.bindDecls`), with the
+wrapper `TermStartL.boardTermL`. Its decidable conditions are the fields of `TermStartL.BoardOKL`.
+That module's imports hold an executable's `main` (as `TermStartD`'s), so the definitions the
+checks need are restated here, verbatim (`bind*` below), and `Scc/Test/BoardStartTest.lean`
+proves each equal to WeakCore's. scc runs no line thread and no device thread: its runtime makes
+the line slots, runs a line's handler on the line's interrupt and implements `rebind` natively;
+the user's blocks are compiled, the six routines are not (`rebind` is a kernel routine,
+`Scc.Lower.Term`). -/
+
+/-- The binding start's program: the user's blocks, then the six routines (`TermStartL.progL`). -/
+def bindProgL (p : Prog) (F S : Nat) : Prog := p ++ BindDecls.bindDecls F S
+
+/-- Mirror of `TermStartL.lineP` (WeakCore/TermStartL.lean). -/
+def bindLineP : Ty := .iex (.prod (.opq (.line (.var 0))) (.opq (.line (.var 0))))
+
+/-- Mirror of `TermStartL.lineTy` (WeakCore/TermStartL.lean). -/
+def bindLineTy : Nat → Ty
+  | 0 => .unit
+  | 1 => bindLineP
+  | n + 2 => .prod bindLineP (bindLineTy (n + 1))
+
+/-- Mirror of `TermStartL.blN` (WeakCore/TermStartL.lean). -/
+def bindBlN (x : String) (k : Nat) : String := "bl_" ++ x ++ toString k
+
+/-- Mirror of `TermStartL.lineSeg` (WeakCore/TermStartL.lean). -/
+def bindLineSeg (F S k : Nat) (pk : String) (rest : Expr) : Expr :=
+  .unpack (.var pk) (bindBlN "l" k) (bindBlN "g" k) <|
+  .split (.var (bindBlN "g" k)) (bindBlN "g1" k) (bindBlN "g2" k) <|
+  .let_ (bindBlN "c" k) (.new (.var "bl_me") (some .tid)) <|
+  .let_ (bindBlN "tc" k) (.publish (.var (bindBlN "c" k))) <|
+  .let_ (bindBlN "a" k) (.pair (.var (bindBlN "tc" k)) (.var (bindBlN "g1" k))) <|
+  .let_ (bindBlN "b" k) (.call "mkSlot" [bindBlN "l" k] (.var (bindBlN "a" k))) <|
+  .unpack (.var (bindBlN "b" k)) (bindBlN "r" k) (bindBlN "s" k) <|
+  .let_ (bindBlN "t" k) (.tcall .spawnI "lineForever" [bindBlN "r" k, bindBlN "l" k] (.var (bindBlN "s" k)) (bindSlTy F S)) <|
+  .let_ (bindBlN "x" k) (.store false (.var (bindBlN "tc" k)) (.var (bindBlN "t" k)) none) <|
+  .let_ (bindBlN "q" k) (.pair (.var (bindBlN "b" k)) (.var (bindBlN "g2" k))) <|
+  .let_ (bindBlN "P" k) (.pack (.var (bindBlN "q" k)) (bindBlN "l" k) (bindLinePkgTy F S)) rest
+
+/-- Mirror of `TermStartL.linesGo` (WeakCore/TermStartL.lean). -/
+def bindLinesGo (F S : Nat) (body : Expr) : Nat → Nat → String → Expr
+  | _, 0, _ => body
+  | k, 1, cur => bindLineSeg F S k cur body
+  | k, n + 2, cur =>
+      .split (.var cur) (bindBlN "p" k) (bindBlN "n" k)
+        (bindLineSeg F S k (bindBlN "p" k) (bindLinesGo F S body (k + 1) (n + 1) (bindBlN "n" k)))
+
+/-- Mirror of `TermStartL.zName` (WeakCore/TermStartL.lean). -/
+def bindZName (L k : Nat) : String := if k = L then bindBlN "P" k else bindBlN "z" k
+
+/-- Mirror of `TermStartL.zLets` (WeakCore/TermStartL.lean). -/
+def bindZLets (L : Nat) (e : Expr) : Expr :=
+  ((List.range (L - 1)).reverse).foldr
+    (fun i acc => .let_ (bindBlN "z" (i + 1)) (.pair (.var (bindBlN "P" (i + 1))) (.var (bindZName L (i + 2)))) acc) e
+
+/-- Mirror of `TermStartL.idName` (WeakCore/TermStartL.lean). -/
+def bindIdName (L k : Nat) : String := if k = L then bindBlN "t" k else bindBlN "i" k
+
+/-- Mirror of `TermStartL.idLets` (WeakCore/TermStartL.lean). -/
+def bindIdLets (L : Nat) (e : Expr) : Expr :=
+  ((List.range (L - 1)).reverse).foldr
+    (fun i acc => .let_ (bindBlN "i" (i + 1)) (.pair (.var (bindBlN "t" (i + 1))) (.var (bindIdName L (i + 2)))) acc) e
+
+/-- Mirror of `TermStartL.boardTermL` (WeakCore/TermStartL.lean): the binding start's wrapper. -/
+def bindTermL (dev : String) (T : Ty) (rt : Option Ty) (L F S : Nat) : Expr :=
+  .let_ "s" (.call "setup" [] (.var "a")) <|
+  .split (.var "s") "ca" "da" <|
+  if L = 0 then
+    .let_ "d" (.tcall .spawnI dev [] (.var "da") T) <|
+    .let_ "m" (.pair (.var "ca") (.var "d")) (.let_ "r" (.call "main" [] (.var "m")) (boardExitTail rt))
+  else
+    .let_ "bl_me" (.ext .current .unit) <|
+    bindLinesGo F S
+      (bindIdLets L <|
+        .let_ "bl_da" (.pair (.var "da") (.var (bindIdName L 1))) <|
+        .let_ "d" (.tcall .spawnI dev [] (.var "bl_da") T) <|
+        bindZLets L <|
+        .let_ "bl_dl" (.pair (.var "d") (.var (bindZName L 1))) <|
+        .let_ "m" (.pair (.var "ca") (.var "bl_dl")) (.let_ "r" (.call "main" [] (.var "m")) (boardExitTail rt)))
+      1 L "ln"
+
+/-- Mirror of `TermStartL.bcxL` (WeakCore/TermStartL.lean) at a start with argument type `A` and
+`L` lines. -/
+def bindCxL (A : Ty) (L : Nat) : Cx := { vars := [("a", A, true), ("ln", bindLineTy L, true)], ret := .unit }
+
+/-- **A binding start's checks** on the user's program `p` (its device declarations included),
+for the device declaration `dev(x : T)`, the start argument type `A` (`setup`'s), `L` lines and
+handler budgets `F S`: the failed ones' messages. With `bl := {b := {dev, devTy := T, argTy := A,
+args := []}, nLines := L}` these are the decidable fields of WeakCore's
+`TermStartL.BoardOKL p bl F S` that do not concern the start's words (`checked`, `scope`,
+`devKind`, `wrap`, `wrapW`, `wrapScope`, `wrapScan`, `argDrf`, `argTv`, `reserved`, `noLineArg`,
+`devCells`, `lineDrf`, `lineTv`, `noWinArg`; `Scc/Test/BoardStartTest.lean`:
+`boardOKL_of_bindChecks`), and the device start's shape part `TermStartD.DevPkgOK A`. The
+remaining fields (`arg`, `lineArg`, `lines`, `regsIn`, `regsNodup`, `devCode`) are about the
+start's words and registers, which the platform supplies at run time. -/
+def bindChecks (p : Prog) (dev : String) (T A : Ty) (L F S : Nat) : List String :=
+  let pl := bindProgL p F S
+  let w := bindTermL dev T (boardMainRet pl) L F S
+  let cx := bindCxL A L
+  let err (r : M Unit) (m : String) : List String := match r with
+    | .ok () => []
+    | .error x => [s!"{m}: {x}"]
+  let chk (ok : Bool) (m : String) : List String := if ok then [] else [m]
+  let sc := scan annNew (progTgts pl) [] w
+  err (checkProg pl) "a binding start's program (with the six routines of handler binding) does not check as a whole" ++
+  chk (TermScope.ProgScopeOKW pl) "a binding start's program is outside WeakCore's scope (`ProgScopeOKW`)" ++
+  chk (((pl.find? (·.name == dev)).map (·.kind == .device)).getD false)
+    s!"the binding start's device '{dev}' is not a device declaration" ++
+  err (check pl cx w) s!"the binding start (setup(a), the {L} line slots, spawn of '{dev}', main) does not check" ++
+  err (TermScope.checkW pl cx w)
+    s!"the binding start (setup(a), the {L} line slots, spawn of '{dev}', main) does not check (`checkW`)" ++
+  chk (TermScope.allOK w) "the binding start is outside WeakCore's scope (`allOK`)" ++
+  chk (sc.1.isEmpty && sc.2.all (·.2.isEmpty))
+    "the binding start allocates a refused type or makes a tainted call (`scan`)" ++
+  chk (TermScope.drf A) "the binding start's argument type holds a region mode or an index universal" ++
+  chk (TermClose.tb 0 A && TermTv.mg A && TermScope.wrapOK A)
+    "the binding start's argument type is not closed, or carries a key" ++
+  chk (BindRules.bindReservedOK p)
+    "a block calls, tail-calls, spawns or takes a code value of 'lineRun', 'lineForever' or 'mkSlot'" ++
+  chk (BindRules.noLine A && BindRules.noLine T)
+    "the binding start's argument type or its device's argument type holds a line token (`Line[l]`)" ++
+  chk ((CoreTerm.devCells T).all devCellOK) "the binding start's device argument hands the device a cell it may not hold" ++
+  chk (TermScope.drf (bindLineTy L)) "the binding start's line type holds a region mode or an index universal" ++
+  chk (TermClose.tb 0 (bindLineTy L) && TermTv.mg (bindLineTy L) && TermScope.wrapOK (bindLineTy L))
+    "the binding start's line type is not closed, or carries a key" ++
+  chk (boardNoWin A) "the binding start's argument type holds a window, a shared window or a shared register" ++
+  chk (boardDevPkgOK A)
+    "the binding start's argument type is not a list of device packages (each `exists d.` holds exactly one `Dev[d]` and uses `d` only as the whole index of its handles; no `Bus[d]`)"
+
+/-- The six routines of handler binding (`BindDecls.bindDecls`' declarations, in order). -/
+def bindNames : List String := ["nop", "mkDefault", "mkSlot", "rebind", "lineRun", "lineForever"]
+
+/-- The six routines' names (`bindNames`), which a binding start's program supplies:
+a user block may not have one of them, and no compiled block may reach one but `rebind` (which
+the lowering calls as a kernel routine). -/
+def bindDiags (src : String) (p : Prog) : List Diag :=
+  (p.filter (bindNames.contains ·.name)).map (fun d =>
+    diagAt src d.name [] s!"a block may not be named '{d.name}': the binding start supplies it") ++
+  p.flatMap fun d =>
+    if d.kind == .device then [] else
+    ((reachedE d.body).filter fun f => f != "rebind" && bindNames.contains f).eraseDups.map fun f =>
+      diagAt src d.name [] s!"'{f}' is a routine of the binding start, which scc does not compile; only 'rebind' may be called (in '{d.name}')"
+
+/-- **No block named `rebind`** in any program: the lowering calls handler binding's kernel routine
+for a call of `rebind` that names no block (`Scc.Lower.Term`), and lays out the call as a device
+operation (`Scc.Lower.DevMem`). A binding start reports it through `bindDiags`. -/
+def rebindNameDiags (src : String) (p : Prog) : List Diag :=
+  (p.filter (·.name == "rebind")).map fun d =>
+    diagAt src d.name [] "a block may not be named 'rebind': it is handler binding's kernel routine"
 
 /-- **A device start's diagnostics** (`EntryArg.board`), on the whole program `p`: exactly one
 `device` declaration, `setup` without type or index parameters, and `boardChecks`. Empty unless
@@ -900,7 +1332,10 @@ def boardDiags (src : String) (p : Prog) (e : Entry) : List Diag :=
   | [dv], some s =>
       let tps := if s.tparams.isEmpty && s.idx.isEmpty then [] else
         ["a device start's block 'setup' may not have type or index parameters"]
-      (tps ++ boardChecks p dv.name dv.argTy s.argTy).map fun m => diagAt src "setup" [] m
+      let cs := match e.lines with
+        | some (L, F, S) => bindChecks p dv.name dv.argTy s.argTy L F S
+        | none => boardChecks p dv.name dv.argTy s.argTy
+      (tps ++ cs).map fun m => diagAt src "setup" [] m
   | [], _ => [diagAt src "main" [] "a device start needs a device declaration"]
   | dvs@(_ :: _ :: _), _ =>
       [diagAt src "main" [] s!"a device start needs exactly one device declaration (found {dvs.length}: {", ".intercalate (dvs.map (·.name))})"]
@@ -927,11 +1362,23 @@ where
     | .refine t _ => elem t
     | t => t
 
+/-- Does a value of type `t` hold a wide sum inline (a 16-byte single-copy-atomic unit, which
+the lowering has no access for yet)? -/
+def inlineWide : Ty → Bool
+  | t@(.sum _ _) => t.tier == .wide
+  | .prod a b => inlineWide a || inlineWide b
+  | .refine t _ | .iall t | .iex t | .mu t | .tex _ t => inlineWide t
+  | _ => false
+
 /-- `some u` if a shared cell type `u` in `t` holds a mixed unit inline
-(`Scc.Obj.inlineMixed`). -/
-def homogBad (t : Ty) : Option Ty := (sharedCells t).find? Obj.inlineMixed
+(`Scc.Obj.inlineMixed`) or a wide sum (`inlineWide`). -/
+def homogBad (t : Ty) : Option Ty := (sharedCells t).find? fun u => Obj.inlineMixed u || inlineWide u
 
 def homogMsg (u : Ty) : String :=
+  if inlineWide u then
+    s!"the shared cell type `{Syntax.showType u}` holds a wide sum inline, which is not supported: " ++
+      "a 16-byte single-copy-atomic access is not lowered yet"
+  else
   s!"the shared cell type `{Syntax.showType u}` holds a locative inline, which is not supported: " ++
     "its base and offset words live in different regions and a racing access could tear them"
 
@@ -940,7 +1387,8 @@ checker's context, at the first place it is found. -/
 partial def homogE (p : Prog) (src fn : String) (cx : Option Cx) (e : Expr) : List Diag :=
   let kids : List Expr := match e with
     | .let_ _ _ k | .split _ _ _ k | .unpack _ _ _ k | .unpackT _ _ _ k => [k]
-    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n | .cas _ _ _ _ _ _ y n => [y, n]
+    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n
+    | .cas _ _ _ _ _ _ y n | .case _ _ y _ n => [y, n]
     | _ => []
   let here := match cx with
     | some c => c.vars.filterMap fun (x, t, _) =>
@@ -955,9 +1403,9 @@ fragment: a locative) may live in a frame, an argument or an own cell, but not
 inline in a shared cell, where a racing reader could pair the base of one
 write with the offset of another.  Checked on every signature and every
 binding's type.  To be removed when WeakCore's checker has the rule. -/
-def regionHomog (src : String) (p : Prog) : List Diag :=
+def regionHomog (src : String) (p : Prog) (blocks : List Decl := p) : List Diag :=
   let ext := externs p
-  p.flatMap fun d =>
+  blocks.flatMap fun d =>
     let sig := match homogBad d.argTy <|> homogBad d.retTy with
       | some u => [diagAt src d.name [] s!"{homogMsg u} (in the signature of '{d.name}')"]
       | none => []
@@ -970,7 +1418,8 @@ the first place it is found (as `homogE`). -/
 partial def devE (p : Prog) (src fn : String) (cx : Option Cx) (e : Expr) : List Diag :=
   let kids : List Expr := match e with
     | .let_ _ _ k | .split _ _ _ k | .unpack _ _ _ k | .unpackT _ _ _ k => [k]
-    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n | .cas _ _ _ _ _ _ y n => [y, n]
+    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n
+    | .cas _ _ _ _ _ _ y n | .case _ _ y _ n => [y, n]
     | _ => []
   let here := match cx with
     | some c => c.vars.filterMap fun (x, t, _) =>
@@ -981,12 +1430,37 @@ partial def devE (p : Prog) (src fn : String) (cx : Option Cx) (e : Expr) : List
   | [] => (kids.zipIdx.flatMap fun (k, i) => devE p src fn (Scope.nth p cx e i) k).take 1
 
 /-- Device handles in binding types (`devBad`, beyond the signatures and the types operations
-name, which `acceptDiags` checks): on every compiled block. -/
-def devBindDiags (src : String) (p : Prog) : List Diag :=
+name, which `acceptDiags` checks): on every compiled block (`blocks`, by default every block of
+`p`; a binding start's checks follow the user's blocks in `progL p F S`, `ofProg`). -/
+def devBindDiags (src : String) (p : Prog) (blocks : List Decl := p) : List Diag :=
+  let ext := externs p
+  blocks.flatMap fun d =>
+    if d.kind == .device || ext.any (·.1 == d.name) then [] else
+    devE p src d.name (some (Scope.start d)) d.body
+
+/-- The `sumBad` diagnostics of a block body: every binding's type in the checker's context, at
+the first place it is found (as `devE`). -/
+partial def sumE (p : Prog) (src fn : String) (cx : Option Cx) (e : Expr) : List Diag :=
+  let kids : List Expr := match e with
+    | .let_ _ _ k | .split _ _ _ k | .unpack _ _ _ k | .unpackT _ _ _ k => [k]
+    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n
+    | .cas _ _ _ _ _ _ y n | .case _ _ y _ n => [y, n]
+    | _ => []
+  let here := match cx with
+    | some c => c.vars.filterMap fun (x, t, _) =>
+        (sumBad t).map fun m => diagAt src fn (bindPats x) s!"{m} is not in the accepted fragment (in '{fn}', binding '{x}')"
+    | none => []
+  match here with
+  | d :: _ => [d]
+  | [] => (kids.zipIdx.flatMap fun (k, i) => sumE p src fn (Scope.nth p cx e i) k).take 1
+
+/-- Sums with no layout in binding types (`sumBad`, beyond the signatures and the types
+operations name, which `acceptDiags` checks with `tyBad`): on every compiled block. -/
+def sumBindDiags (src : String) (p : Prog) : List Diag :=
   let ext := externs p
   p.flatMap fun d =>
     if d.kind == .device || ext.any (·.1 == d.name) then [] else
-    devE p src d.name (some (Scope.start d)) d.body
+    sumE p src d.name (some (Scope.start d)) d.body
 
 /-! ## `Int` addition sites -/
 
@@ -1037,7 +1511,8 @@ def addBounded (cx : Cx) (a b : At) : Bool :=
 partial def addSitesE (p : Prog) (src fn : String) (cx : Option Cx) (e : Expr) : List AddSite :=
   let kids : List Expr := match e with
     | .let_ _ _ k | .split _ _ _ k | .unpack _ _ _ k | .unpackT _ _ _ k => [k]
-    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n | .cas _ _ _ _ _ _ y n => [y, n]
+    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n
+    | .cas _ _ _ _ _ _ y n | .case _ _ y _ n => [y, n]
     | _ => []
   let here := match e with
     | .let_ x (.add a b) _ =>
@@ -1048,9 +1523,9 @@ partial def addSitesE (p : Prog) (src fn : String) (cx : Option Cx) (e : Expr) :
   here ++ (kids.zipIdx.flatMap fun (k, i) => addSitesE p src fn (Scope.nth p cx e i) k)
 
 /-- All `Int` addition sites of the compiled blocks. -/
-def addSites (src : String) (p : Prog) : List AddSite :=
+def addSites (src : String) (p : Prog) (blocks : List Decl := p) : List AddSite :=
   let ext := externs p
-  p.flatMap fun d =>
+  blocks.flatMap fun d =>
     if ext.any (·.1 == d.name) then []
     else addSitesE p src d.name (some (Scope.start d)) d.body
 
@@ -1080,18 +1555,34 @@ or the core text of an elaborated `.u` (`Scc.UFront`).  The program checked is t
 the program compiled (`Checked.prog`) leaves out its `device` declarations (see "Device
 declarations"), which no compiled block reaches. -/
 def ofProg (src : String) (p : Prog) : Except (List Diag) Checked := do
-  (typecheck src p).mapError ([·])
+  -- A binding start (`Entry.lines`) is checked as WeakCore's `progL p F S`: the user's blocks with
+  -- the six routines of handler binding (`bindProgL`); its shape is read off `main`'s type alone.
+  let lines := ((entryOf src (p.filter (·.kind != .device)) !(deviceDecls p).isEmpty).toOption.bind (·.lines))
+  if lines.isSome then
+    let bs := bindDiags src p
+    if !bs.isEmpty then throw bs
+  else
+    let rs := rebindNameDiags src p
+    if !rs.isEmpty then throw rs
+  let pc := match lines with
+    | some (_, F, S) => bindProgL p F S
+    | none => p
+  (typecheck src pc).mapError ([·])
   let ds := acceptDiags src p ++ modelDiags src p ++ deviceDiags src p ++ stackNoEscape p
   if !ds.isEmpty then throw ds
-  let hs := regionHomog src p
+  -- (the checker's contexts follow `pc`, where `rebind` is a block; the blocks checked are the program's own)
+  let hs := regionHomog src pc p
   if !hs.isEmpty then throw hs
-  let vs := devBindDiags src p
+  let vs := devBindDiags src pc p
   if !vs.isEmpty then throw vs
+  let ss := sumBindDiags src p
+  if !ss.isEmpty then throw ss
   let cp := p.filter (·.kind != .device)
   let entry ← (entryOf src cp (!(deviceDecls p).isEmpty)).mapError ([·])
   let bs := boardDiags src p entry
   if !bs.isEmpty then throw bs
-  pure { prog := cp, entry, externs := externs cp, adds := addSites src cp, devices := deviceDecls p,
+  pure { prog := cp, entry, externs := externs cp, adds := addSites src (pc.filter (·.kind != .device)) cp,
+         devices := deviceDecls p,
          warnings := deviceWarnings src p }
 
 /-- Parse, type-check, and check the fragment.  Errors: all diagnostics.  The program checked is

@@ -213,7 +213,8 @@ and none gets stuck. `casInc_correctEnv` through `env_link_terminates`;
 theorem casInc_terminates_promising (A : Arch) (fuel : Nat) (showPc : Int64 → String)
     (d : MachineData) (v : BitVec 64) (mem : Memory) (hm : mem.msgs = #[])
     (hsplit : ∀ k, SharedLayout.Covers [(d.regs.X0.toBitVec, 8)] k → d.dmem.get? k = none)
-    (h_slot : (mem.finalVal (sharedLoc d.regs.X0.toBitVec 8)).setWidth 64 = v) :
+    (h_slot : (mem.finalVal (sharedLoc d.regs.X0.toBitVec 8)).setWidth 64 = v)
+    (hal : SharedEnv.Layout.Aligned [(d.regs.X0.toBitVec, 8)]) :
     Eventually (StepPF' A fuel) (fun (c : Config isa) => ∃ t' : Thread isa, c.threads = #[t'] ∧
         t'.st.st.2 = (layout casInc).addrOf casInc.length ∧ t'.st.st.1.regs.X1.toBitVec = v ∧
         (c.mem.finalVal (sharedLoc d.regs.X0.toBitVec 8)).setWidth 64 = v + 1)
@@ -227,7 +228,7 @@ theorem casInc_terminates_promising (A : Arch) (fuel : Nat) (showPc : Int64 → 
   have henv : envRel [(d.regs.X0.toBitVec, 8)] g mem := envRel_slot _ _ _
   have hev := Program.instrStepEnv_of_tripleEnv (casInc_correctEnv d.regs.X0.toBitVec v)
     (s := d) (g := g) ⟨rfl, hnone, h_slot⟩
-  have hnf : DirsNoFault (layout casInc) := by dirs_no_fault casInc
+  have hnf : DirsNoFaultLW [(d.regs.X0.toBitVec, 8)] (layout casInc) := by dirs_no_fault_lw casInc hal
   refine eventually_weaken _ _ _ _ ?_ (env_link_terminates _ (layout casInc)
     (slot_layout_wf _ 8 (by decide) (by decide)) A fuel _ showPc d _ mem g _ hm hsplit henv
     (fun x hx => hx.elim And.left False.elim) (not_instrStepEnv_of_end _) hnf hev)
@@ -458,7 +459,8 @@ and the lock's last write `1`. Through `env_link_terminates`. -/
 theorem swpAcquire_terminates_promising (A : Arch) (fuel : Nat) (showPc : Int64 → String)
     (d : MachineData) (mem : Memory) (hm : mem.msgs = #[])
     (h_free : (mem.finalVal (sharedLoc d.regs.X0.toBitVec 4)).setWidth 32 = 0)
-    (hsplit : ∀ k, SharedLayout.Covers [(d.regs.X0.toBitVec, 4)] k → d.dmem.get? k = none) :
+    (hsplit : ∀ k, SharedLayout.Covers [(d.regs.X0.toBitVec, 4)] k → d.dmem.get? k = none)
+    (hal : SharedEnv.Layout.Aligned [(d.regs.X0.toBitVec, 4)]) :
     Eventually (StepPF' A fuel) (fun (c : Config isa) => ∃ t' : Thread isa, c.threads = #[t'] ∧
         t'.st.st.2 = (layout swpAcquire).addrOf swpAcquire.length ∧
         t'.st.st.1.regs.X2.toBitVec.setWidth 32 = 0 ∧
@@ -473,7 +475,7 @@ theorem swpAcquire_terminates_promising (A : Arch) (fuel : Nat) (showPc : Int64 
   have henv : envRel [(d.regs.X0.toBitVec, 4)] g mem := envRel_slot _ _ _
   have hev := Program.instrStepEnv_of_tripleEnv (swpAcquire_correctEnv d.regs.X0.toBitVec)
     (s := d) (g := g) ⟨rfl, hnone, h_free⟩
-  have hnf : DirsNoFault (layout swpAcquire) := by dirs_no_fault swpAcquire
+  have hnf : DirsNoFaultLW [(d.regs.X0.toBitVec, 4)] (layout swpAcquire) := by dirs_no_fault_lw swpAcquire hal
   refine eventually_weaken _ _ _ _ ?_ (env_link_terminates _ (layout swpAcquire)
     (slot_layout_wf _ 4 (by decide) (by decide)) A fuel _ showPc d _ mem g _ hm hsplit henv
     (fun x hx => hx.elim And.left False.elim) (not_instrStepEnv_of_end _) hnf hev)
@@ -547,7 +549,8 @@ handled by `not_instrStepEnv_of_end_labels _ 1`. -/
 theorem swpAcquireNat_terminates_promising (A : Arch) (fuel : Nat) (showPc : Int64 → String)
     (d : MachineData) (mem : Memory) (hm : mem.msgs = #[])
     (h_free : (mem.finalVal (sharedLoc d.regs.X0.toBitVec 4)).setWidth 32 = 0)
-    (hsplit : ∀ k, SharedLayout.Covers [(d.regs.X0.toBitVec, 4)] k → d.dmem.get? k = none) :
+    (hsplit : ∀ k, SharedLayout.Covers [(d.regs.X0.toBitVec, 4)] k → d.dmem.get? k = none)
+    (hal : SharedEnv.Layout.Aligned [(d.regs.X0.toBitVec, 4)]) :
     Eventually (StepPF' A fuel) (fun (c : Config isa) => ∃ t' : Thread isa, c.threads = #[t'] ∧
         t'.st.st.2 = (layout swpAcquireNat).addrOf swpAcquireNat.length ∧
         t'.st.st.1.regs.X2.toBitVec.setWidth 32 = 0 ∧
@@ -562,7 +565,7 @@ theorem swpAcquireNat_terminates_promising (A : Arch) (fuel : Nat) (showPc : Int
   have henv : envRel [(d.regs.X0.toBitVec, 4)] g mem := envRel_slot _ _ _
   have hev := Program.instrStepEnv_of_tripleEnv (swpAcquireNat_correctEnv d.regs.X0.toBitVec)
     (s := d) (g := g) ⟨rfl, hnone, h_free⟩
-  have hnf : DirsNoFault (layout swpAcquireNat) := by dirs_no_fault swpAcquireNat
+  have hnf : DirsNoFaultLW [(d.regs.X0.toBitVec, 4)] (layout swpAcquireNat) := by dirs_no_fault_lw swpAcquireNat hal
   refine eventually_weaken _ _ _ _ ?_ (env_link_terminates _ (layout swpAcquireNat)
     (slot_layout_wf _ 4 (by decide) (by decide)) A fuel _ showPc d _ mem g _ hm hsplit henv
     (fun x hx => hx.elim And.left False.elim) (not_instrStepEnv_of_end_labels _ 1) hnf hev)

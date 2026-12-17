@@ -158,12 +158,13 @@ theorem seg_childStub {Q : Frag isa} (hp : Lays exe SccCode.wakeCells kp)
     {ar : CoreTerm.At} (hret3 : c3.term = .ret ar)
     (hT : LdOk ms F tp)
     (hown : OwnAt ms exe endPc ((_root_.Executable.labels exe).label ".Lscc_rt_thr_worker.x0") tp tp)
-    (hSx : StOk ms F (tp + 24#64) 1#64) :
+    (hSx : StOk ms F (tp + 24#64) 1#64)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegT p lbl ms (At exe endPc R F (childN (_root_.Executable.labels exe).label cW A B tp sp0)) Q := by
   have hlo8 : R.lo ≤ -8 := by omega
   have hhi8 : -8 < R.hi := by omega
   refine SegT.seq (Seg.toT (seg_child hp hend wake_childIn hF hR hlo hhi)) ?_
-  refine (seg_thrWorker hp hend (FStable.thrR hF hR hlo8 hhi8) (thrR_ok hR hlo8 hhi8)
+  refine (seg_thrWorker (hlbl8 := hlbl8) hp hend (FStable.thrR hF hR hlo8 hhi8) (thrR_ok hR hlo8 hhi8)
     (by show R.lo + 8 ≤ -120; omega) (by show 8 ≤ R.hi + 8; omega) hlim hlimW hsplit hdm ht hev hv htag hevb
     hvb hc2 hK hS htp4 htu hhu hevu hvu hc3 hret3 hT hown hSx).mono_pre fun s c h => At.toThr h ?_
   rintro σ c ⟨h1, h2, h3, -, h5, h6, -⟩
@@ -199,7 +200,8 @@ theorem seg_childPre {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : 
       (stacksA lab).toNat + 32768 ≤ (tcbOf lab q).toNat + 8)
     (hK : ms.K = some Scc.Sem.X64.abi)
     (hpw : ∃ d, p.find? (·.name == "worker") = some d ∧ d.body = workerBody ∧ d.arg = "a" ∧ d.argTy = workerTy)
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isa) (cA meW : Nat), t.1.threads = #[th] ∧
       callOf abi th = some (.clone (r1.lo + r1.size) (tcbOf lab q).toNat) ∧
       ∀ w1 w2 : TermRun.Word,
@@ -262,8 +264,13 @@ theorem seg_childPre {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : 
   have hl := preChild_hlim (t := th) hA hh hbd hsz htls hout
     { th.st.st.1.regs with fsBase := UInt64.ofNat (tcbOf lab q).toNat } rfl
   obtain ⟨l1, l2, l3, l4⟩ := hl
-  refine seg_childStub hp hend (FStable.dframe _ _) hR hlo' hhi'
-    ⟨l1, l2, l3, fun v hv => ?_⟩ ⟨l1, l2, l3, fun v hv => ?_⟩
+  have hal8 : (BitVec.ofNat 64 (tcbOf lab q).toNat + (8 : Int64).toBitVec).toNat % 8 = 0 := by
+    have := hA.al
+    rw [show (8 : Int64).toBitVec = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add, BitVec.toNat_ofNat,
+      Nat.mod_mod_of_dvd _ (by decide : 8 ∣ 2 ^ 64)]
+    omega
+  refine seg_childStub (hlbl8 := hlbl8) hp hend (FStable.dframe _ _) hR hlo' hhi'
+    ⟨l1, l2, l3, fun v hv => ?_, hal8⟩ ⟨l1, l2, l3, fun v hv => ?_, hal8⟩
     (kid_split hdf hb ha hty w1 w2) ?_ (d := "d") (a := .var "c") (b := .lit 1)
     (e1 := .let_ "w" (.ext .unpark (.var "j")) (.ret .unit)) rfl rfl
     (by rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcA]) htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, ValRep, ValRepT])

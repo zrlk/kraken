@@ -5,15 +5,17 @@ pattern of `mp_incl.kl`).
 
 - `allJTk2`: the tree judgment "every leaf is at `Post` for some protocol
   state" of `tk2Env` (every access of `tk2Env` has an answer).
-- `tk2ImageV_noFaultCode`, `tk2ImageV_rootSame`: the image's non-data cells
-  are fault-free and its trees repeat their root's location (`incl (owner)`
-  loads and stores `owner`; every other cell is single-access).
+- `tk2ImageV_noFaultCode`, `tk2ImageV_rootSame`: the image's cells are
+  fault-free where an environment restricted to an aligned layout runs them
+  (rule H), and its trees repeat their root's location (`incl (owner)` loads
+  and stores `owner`; every other cell is single-access).
 - **`ticket2_counter_envG_runner_faultFree`**: no configuration reachable
   from the runner's start states (any architecture, promises included) has a
-  faulting step, for declarations agreeing on `next`, `owner` and `counter`:
+  faulting step, for declarations agreeing on `next`, `owner` and `counter`,
+  all naturally aligned:
   `SpTk2` (any protocol state) holds at every reachable thread
   (`MemValsX64` at `L = ∅`, by `allJTk2`), and its trees are fault-free
-  (`noFault_QX64MD_rootSameD`). `_concreteN` at the runner's own threads,
+  (`noFault_QX64MD_rootSameD_in`). `_concreteN` at the runner's own threads,
   declarations and initial memory.
 - `ticket2_counter_envG_runner_safe_faultFree` (`_concreteN`): the counter
   theorem and fault freedom together (`RunnerSafeFFX64.lean`'s pattern).
@@ -51,9 +53,10 @@ section
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout tk2ImageV)]
 
 omit [Executable.ValidLayout (layout tk2ImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem tk2ImageV_noFaultCode : DirsNoFaultCode (layout tk2ImageV) := by
-  dirs_no_fault_code tk2ImageV tk2WorkerV tk2DataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). -/
+theorem tk2ImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout tk2ImageV) := by
+  dirs_no_fault_code_in tk2ImageV hS tk2WorkerV tk2DataV
 
 omit layout [Executable.ValidLayout (layout tk2ImageV)] in
 /-- Every cell of the image repeats its root's location (`incl (owner)`
@@ -70,9 +73,10 @@ theorem tk2ImageV_rootSame :
 
 /-- **No reachable configuration of verbatim `ticketlock2` workers with the
 runner's declarations has a faulting step**, for `ds` agreeing on `next`,
-`owner` and `counter` (the specification `SpTk2`, in any protocol state, at
-every reachable thread). -/
+`owner` and `counter`, all naturally aligned (the specification `SpTk2`, in
+any protocol state, at every reachable thread). -/
 theorem ticket2_counter_envG_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
+    (hal : SharedEnv.Layout.Aligned [(symTk2 "next", 4), (symTk2 "owner", 4), (symTk2 "counter", 4)])
     (hag : ds.AgreesOn [(symTk2 "next", 4), (symTk2 "owner", 4), (symTk2 "counter", 4)])
     {states : List isa.State} {initMem : List (Loc × Val)} (hst : ∀ s ∈ states, StartStateTk2 ds s) :
     Config.FaultFree A fuel (Config.init states initMem) :=
@@ -81,8 +85,8 @@ theorem ticket2_counter_envG_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decl
     (fun _ tree ⟨_, h⟩ hex => valX_of_all_empty _
       (treeJ_of_QX64MD (allJTk2 _ _ _ fun s g => SpTk2 ds _ _ _ 0 g s) (.inl hsz) (tkS_le16 _ _ _)
         (fun _ _ h => h) postTk2_end h tree hex))
-    (fun _ tree ⟨g, h⟩ hex => noFault_QX64MD_rootSameD hag (tk2Env_fenceTotal _ _ _) (MaskOf.refl _)
-      (tkS_le16 _ _ _) tk2ImageV_noFaultCode postTk2_end tk2ImageV_rootSame _ g tree h hex)
+    (fun _ tree ⟨g, h⟩ hex => noFault_QX64MD_rootSameD_in hag (tk2Env_fenceTotal _ _ _) (MaskOf.refl _)
+      (tkS_le16 _ _ _) (tk2ImageV_noFaultCode hal) postTk2_end tk2ImageV_rootSame _ g tree h hex)
     ⟨memVals_empty _ _, init_threads_of
       (P := fun _ st => ∃ g, SpTk2 ds (symTk2 "next") (symTk2 "owner") (symTk2 "counter") 0 g st)
       fun _ s hs => ⟨_, spTk2_start (hst s (List.mem_of_getElem? hs))⟩⟩
@@ -104,6 +108,7 @@ workers, from the runner's exact configuration. -/
 theorem ticket2_counter_envG_runner_faultFree_concreteN (N : Nat) {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init (List.replicate N tk2WorkerD0) tk2InitMemV) :=
   ticket2_counter_envG_runner_faultFree tk2DeclsD_sized
+    (by rw [symTk2_next, symTk2_owner, symTk2_counter]; decide)
     (by rw [symTk2_next, symTk2_owner, symTk2_counter]; decls_agrees_on)
     fun s hs => (List.eq_of_mem_replicate hs) ▸ tk2WorkerD0_start
 
@@ -125,6 +130,7 @@ theorem ticket2_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
     (hxo : Decls.overlaps (symTk2 "next") 4 (symTk2 "owner") 4 = false)
     (hxc : Decls.overlaps (symTk2 "next") 4 (symTk2 "counter") 4 = false)
     (hoc : Decls.overlaps (symTk2 "owner") 4 (symTk2 "counter") 4 = false) (hN32 : N + 1 < 2 ^ 32)
+    (hal : SharedEnv.Layout.Aligned [(symTk2 "next", 4), (symTk2 "owner", 4), (symTk2 "counter", 4)])
     (hag : ds.AgreesOn [(symTk2 "next", 4), (symTk2 "owner", 4), (symTk2 "counter", 4)])
     {states : List isa.State} {initMem : List (Loc × Val)}
     (hst : ∀ s ∈ states, StartStateTk2 ds s) (hN : states.length = N)
@@ -135,7 +141,7 @@ theorem ticket2_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
       cfg.mem.finalVal ⟨symTk2 "counter", 4⟩ = BitVec.ofNat 128 N) ∧
     Config.FaultFree A fuel (Config.init states initMem) :=
   ⟨fun _ hc hf => ticket2_counter_envG_runner hsz N hxo hxc hoc hN32 hst hN hX0 hO0 hC0 hc hf,
-    ticket2_counter_envG_runner_faultFree hsz hag hst⟩
+    ticket2_counter_envG_runner_faultFree hsz hal hag hst⟩
 
 /-- **`ticketlock2.kl`** (any `N`) from the runner's exact configuration:
 safety and fault freedom. -/

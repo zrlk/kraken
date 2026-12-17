@@ -193,11 +193,12 @@ theorem wake_wc_sp4_pub_segW {W : Frag isa} {K : State → State → Prop} {M F�
           ∀ k, R.Off k → ¬ R'.Off (k - -72) → Mem.loadInt m'.dmem (R.addr k) 8 = Mem.loadInt mC.dmem (R.addr k) 8) →
         SegW W K p lbl ms (At exe endPc R' F' (tiN (_root_.Executable.labels exe).label (tiQ t c0 g) .e))
           (fun s c => ∃ x, At exe endPc R' F' (tiX (_root_.Executable.labels exe).label (tiQ t c0 g) x) s c ∧
-            M s.st.1)) :
+            M s.st.1))
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F (aN (_root_.Executable.labels exe).label c0 t cA m fr .n20))
       (At exe endPc R F₂ (wcNS (_root_.Executable.labels exe).label (boxPubCtl c0 ty l) t
         (kOf (_root_.Executable.labels exe).label) cA m fr)) := by
-  refine (wake_wc_sp4_pre_segW hp hend hF hR (by omega) hhi hW.toWcSp4PreW htid).seq ?_
+  refine (wake_wc_sp4_pre_segW (ht8 := ht8) hp hend hF hR (by omega) hhi hW.toWcSp4PreW htid).seq ?_
   refine ((wake_wc_sp4_ret_segW (P := fun _ => True) hF hR hlo hhi hF₂ hFK hKR
       fun R' F' hR' hlo' hhi' hF' hK' hFF hR'e hcc g hg hkeep =>
         (hti R' F' hR' hlo' hhi' hF' hK' hFF hR'e hcc g hg hkeep).mono_pre fun _ _ h => h.1).seq

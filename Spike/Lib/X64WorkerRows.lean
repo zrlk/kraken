@@ -80,13 +80,14 @@ theorem relStore_nd {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {A : BitVec 64}
       ∃ x a bb e ty tb w wb, c.term = .let_ x (.store true a bb none) e ∧
         TermRun.evalAt c.env a = some (ty, [w]) ∧ ValRep lbl w.val A.toNat ∧ (∃ sa, w.val = .loc sa 0) ∧
         TermRun.evalAt c.env bb = some (tb, [wb]) ∧ ValRep lbl wb.val (σ.regs.get64 r).toNat ∧
-        Lands N E ⟨n.pc + Int64.ofNat z, n.o, σ⟩ ⟨e, (x, .unit, []) :: c.env, none⟩) :
+        Lands N E ⟨n.pc + Int64.ofNat z, n.o, σ⟩ ⟨e, (x, .unit, []) :: c.env, none⟩)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine Seg.step fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (stDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨ha, x, a, bb, e, ty, tb, w, wb, ht, hev, hv, htag, hevb, hvb, hL⟩ := hedge _ σ c hA hD hJ
   have ha' : eaddr s z (mB b k) = A := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha)
-  have hex := exec_store_agrees hc ha' (hdm _ hD) (agrees_of_decls hdc _ _)
+  have hex := exec_store_agrees hc ha' (hdm _ hD) (Spike.Lib.Align.al_of_toNat (by obtain ⟨sa, hsa⟩ := htag; rw [hsa] at hv; exact Spike.Lib.Align.al_of_valRep hlbl8 hv)) (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64, hA.regs] at hex
   refine .store .plain A _ _ x a bb e ty tb w wb hex ht hev hv hevb
     (by rw [toNat_setWidth128]; exact hvb) ?_ htag
@@ -121,7 +122,7 @@ theorem unpkXchg_nd {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {A B : BitVec 6
   have hc : CellAt s (xchgDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨ha, h1, hS, hAB, x, a, e, ty, jw, ht, hh, hev, hv, hL⟩ := hedge _ σ c hA hD hJ
   have ha' : eaddr s z (mB b k) = A := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha)
-  have hex := exec_xchgG_agrees (w := .W64) hc ha' (hS.unmapped _ hD) (agrees_of_decls hdc _ _)
+  have hex := exec_xchgG_agrees (w := .W64) hc ha' (hS.unmapped _ hD) (Spike.Lib.Align.al_of_toNat hS.al) (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64] at hex
   refine .unpk .acqRel A B _ _ x a e ty jw hex hS.rt hS.mp (fun _ => by rw [hA.regs, h1, one_setWidth])
     ht hh hev hv hAB fun old _ _ => ⟨?_, ?_⟩

@@ -53,7 +53,7 @@ theorem Frame.goto {P : Params} {st : State} (h : Frame P st) {m : MachineData} 
     (hd : m.dmem = st.st.1.dmem) :
     Frame P (goto st m pc) :=
   ⟨h.exe, h.decls, h.endPc, by simp [h0, h.rdi], by simp [h1, h.rsi], by simp [hd, h.dl],
-    by simp [hd, h.dc]⟩
+    by simp [hd, h.dc], h.al⟩
 
 /-- The step context of a cell: `At` from `Frame` and the position
 (positions below `13` are not the end: position `13` is the label `done`, at
@@ -129,7 +129,7 @@ theorem wp_load_lock (hW : World P.sys g) (ht : c.threads[tid]? = some t) (hF : 
     (hph : Phase P tid cl 1 (eaxOf t.st) (ecxOf t.st) t.st.st.1.status.zf t.views r)
     (hex : isa.exec t.st = some tree) :
     tree.EraseWPR A tid iv rF (fun _ => True) c t (WpPostR (Inv P tid) cl' c tid r g t) r g (ctx₀ t tid c.mem) := by
-  rw [exec_load_lock t.st (hF.at hp (by decide)) hF.rdi hF.dl] at hex
+  rw [exec_load_lock t.st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   refine EvTree.eraseWPR_load fun x hx => ?_
   obtain ⟨hm, hpr⟩ := readSuccs_memProm A iv hx

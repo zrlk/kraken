@@ -284,7 +284,7 @@ theorem knetT_core {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
   rw [upd_self, thread_pSumAt_self X, pSumAt_some X.hth] at hs2
   unfold KeyLoad KeyDebt at hroom
   unfold KeyNet
-  rw [TermStep.threadSteps_size X.hc']
+  rw [TermMain.stepA_size X.hc']
   simp only [Res.add_apply] at hs1 hs2 hroom hI hT ⊢
   omega
 
@@ -331,7 +331,7 @@ theorem balT_proof (hM : MintClosedT p k arch Sp Init MintOK c0) {c c' : Cfg} {E
     sum_range_upd (f := (fun n => pSumAt c n (db n) key)) (g := (fun n => pSumAt c' n (upd db i db' n) key)) hi (fun n hn => by rw [upd_other _ _ hn, thread_pSumAt_other X hn])
   rw [upd_self, upd_self, upd_self, thread_pSumAt_self X, pSumAt_some X.hth] at hs1
   rw [upd_self, thread_pSumAt_self X, pSumAt_some X.hth] at hs2
-  rw [TermStep.threadSteps_size X.hc']
+  rw [TermMain.stepA_size X.hc']
   simp only [Res.add_apply, thSum_apply] at hs1 hs2 hold hI hT ⊢
   omega
 
@@ -627,7 +627,14 @@ theorem promNodupR_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg �
         | none => simp only [TermFul.promsOf, hc, Option.map_none, Option.getD_none] at hpj; rw [hpj]; exact List.nodup_nil
         | some th0 => rw [TermFul.promsOf_some hc] at hpj; rw [hpj]; exact hn _ _ hc
   | havoc i _ hs' _ =>
-      obtain ⟨th, th1, hth, hth1, -, -, hoth, -, -, hm⟩ := hs'.st
+      rcases hs'.st with hA | ⟨th, th1, hth, hth1, -, -, hoth, -, -, hm⟩
+      · obtain ⟨_, th1, -, hth1, -, -, hoth, -, -, -, hp1, -⟩ := hA.st
+        intro n th' hn'
+        by_cases hni : n = i
+        · subst hni
+          rw [hth1] at hn'; cases hn'
+          rw [hp1]; exact List.nodup_nil
+        · rw [hoth n hni] at hn'; exact hn _ _ hn'
       intro n th' hn'
       by_cases hni : n = i
       · subst hni
@@ -699,7 +706,7 @@ theorem knetT_coreD {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
   rw [upd_self, thread_pSumAt_self X, pSumAt_some X.hth (db i)] at hs2
   unfold KeyLoad KeyDebt at hroom'
   unfold KeyNet
-  rw [TermStep.threadSteps_size X.hc']
+  rw [TermMain.stepA_size X.hc']
   simp only [Res.add_apply] at hs1 hs2 hroom' hI hT hsp ⊢
   omega
 
@@ -786,7 +793,7 @@ theorem balT_D (hM : MintClosedT p k arch Sp Init MintOK c0) (hN : PromNodupR p 
         rw [upd_other _ _ hn, thread_pSumAt_other X hn])
   rw [upd_self, upd_self, updD_self, thread_pSumAt_self X, pSumAt_some X.hth (cr i)] at hs1
   rw [upd_self, thread_pSumAt_self X, pSumAt_some X.hth (db i)] at hs2
-  rw [TermStep.threadSteps_size X.hc']
+  rw [TermMain.stepA_size X.hc']
   simp only [Res.add_apply, thSum_apply] at hs1 hs2 hold hI hT hsp ⊢
   omega
 
@@ -836,7 +843,7 @@ theorem knetT_keyB {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
   rw [upd_self, upd_self, updD_self, thread_pSumAt_self X, pSumAt_some X.hth (cr i)] at hs1
   rw [upd_self, thread_pSumAt_self X, pSumAt_some X.hth (db i)] at hs2
   unfold KeyLoad KeyDebt at hroom' ⊢
-  rw [TermStep.threadSteps_size X.hc']
+  rw [TermMain.stepA_size X.hc']
   simp only [Res.add_apply] at hs1 hs2 hroom' hI hT hsp ⊢
   omega
 

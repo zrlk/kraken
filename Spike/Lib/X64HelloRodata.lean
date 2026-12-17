@@ -174,7 +174,7 @@ theorem hello_rodata_pre_runWF {W : Frag isa} {K : State → State → Prop}
   obtain ⟨h0, hgap⟩ := hin
   let lab := (_root_.Executable.labels exe).label
   have e26 : lab ".Lwc_rodata.x0" = lab ".Lwc_rodata.entry" + Int64.ofNat 26 := label_labelGapB hp hgap
-  refine (SegW.seq (prologue_seg_ofW hp hend hello_rdPro (nb := ⟨lab ".Lwc_rodata.entry", oR, rdJ J0⟩)
+  refine (SegW.seq (prologue_seg_ofW (hfs8 := fun σ c hJ => (hlim σ c hJ).al) hp hend hello_rdPro (nb := ⟨lab ".Lwc_rodata.entry", oR, rdJ J0⟩)
     (by decide) hF hR
     (by show R.lo ≤ -8 - (32 : Int64).toInt; rw [show (32 : Int64).toInt = 32 from rfl]; omega) (by omega)
     (by decide) rfl (by show SO.le oR (oF 32) = true; decide) hW.pro ?_)
@@ -358,7 +358,8 @@ theorem hello_rodata_post_runW {W : Frag isa} {K : State → State → Prop}
     (hedge : ∀ σ0 c, (∃ c0, Jp σ0 c0) → J5 σ0 c → ∀ σ' : AS, σ'.regs.rax.toBitVec = σ0.regs.rax.toBitVec →
       σ'.regs.rdx.toBitVec = 0#64 → σ'.regs.rcx.toBitVec = 2#64 → σ'.regs.rsi.toBitVec = 13#64 →
       σ'.regs.rbp.toBitVec = σ0.slot (-8) → σ'.regs.rsp.toBitVec = σ0.regs.rbp.toBitVec + 8#64 + 8#64 →
-      ∃ c', LocalRun p c c' ∧ x.J σ' c') :
+      ∃ c', LocalRun p c c' ∧ x.J σ' c')
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     Spike.Lib.X64SegWPub.SegWP W K p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label ".Lwc_rodata.x0", ⟨-40, []⟩, Jp⟩)
       (At exe endPc R F x) := by
@@ -488,7 +489,7 @@ theorem hello_rodata_post_runW {W : Frag isa} {K : State → State → Prop}
       · simp only [Reg64s.set64]; exact hfr.2.2.2
       · rw [Reg64s.get64_set64_ne _ (by decide), Reg64s.get64_set64_self]; exact hfr.1
   case x2 =>
-    refine xchgSt_ndW (r := .rax) (b := .rcx) (k := 8) (code_field hp hend c7 rfl) hW.x2
+    refine xchgSt_ndW (hlbl8 := hlbl8) (r := .rax) (b := .rcx) (k := 8) (code_field hp hend c7 rfl) hW.x2
       fun m σ c hA hD ⟨σ0, ⟨c0', hJp⟩, hJ, hfr, hax, hcx⟩ => ?_
     have hr := bAddr_rcx_rax hcx 8
     have hm := hmem σ0 c0' hJp 8 (.inr rfl)

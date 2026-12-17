@@ -139,19 +139,21 @@ abbrev fsAddr (st : State) (sz : Nat) (m : AddrExpr) : BitVec 64 :=
 /-- **`movq %fs:m, r64`**, address unmapped in `dmem`: one plain 8-byte
 load. -/
 theorem exec_movfs_load {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.movfs (.reg r) (.mem m))) sz)
-    {a : BitVec 64} (ha : fsAddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    {a : BitVec 64} (ha : fsAddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = true) :
     isa.exec st = some (.access st.decls a 8 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
   simp only [fsAddr, eaddr, BitVec.setWidth_eq] at ha
-  cell hc [ha, hdm]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 false hal, ha, hdm]
 
 /-- `movq %fs:m, r64` at an agreeing address: the load of `⟨a, 8⟩`. -/
 theorem exec_movfs_load_agrees {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.movfs (.reg r) (.mem m))) sz)
     {a : BitVec 64} (ha : fsAddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = true)
     (hag : st.decls.AgreesAt a 8) :
     isa.exec st = some (.load .plain false ⟨a, 8⟩ fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
-  rw [exec_movfs_load hc ha hdm, access_agrees hag]
+  rw [exec_movfs_load hc ha hdm hal, access_agrees hag]
 
 /-- `movq %fs:m, r64` at an address mapped in `dmem`: no event. -/
 theorem exec_movfs_load_mapped {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.movfs (.reg r) (.mem m))) sz)

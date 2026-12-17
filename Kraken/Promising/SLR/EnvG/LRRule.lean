@@ -102,6 +102,16 @@ theorem LRShape.of_load {A : Arch} {σ : Type} {k : LoadKind} {xcl : Bool} {l : 
     LRShape A (.load k xcl l ret) :=
   .inr (.inr ⟨l, trivial, h⟩)
 
+/-- **An alignment-checked access is `LRShape`** when its aligned branch is
+(the unaligned branch is a fault, a phase-1 tree). -/
+theorem LRShape.accessChecked {A : Arch} {σ : Type} {ok : Bool} {rule : String} {ds : Decls}
+    {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ} (h : ok = true → LRShape A (EvTree.access ds addr n k)) :
+    LRShape A (EvTree.accessChecked ok rule ds addr n k) := by
+  unfold EvTree.accessChecked
+  split
+  · exact h ‹_›
+  · exact .inl ⟨trivial, trivial⟩
+
 /-- Phase-1 trees are `LRShape`. -/
 theorem Phase1Shape.toLR {A : Arch} {σ : Type} {tree : EvTree σ} (h : Phase1Shape A tree) : LRShape A tree :=
   .inl h

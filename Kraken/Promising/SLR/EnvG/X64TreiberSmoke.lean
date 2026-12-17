@@ -85,10 +85,10 @@ theorem treiberPopperX_phase1FX [Executable.ValidLayout (layout treiberPopperX)]
       SingleAccessS2 True (fun _ _ => True) (fun _ _ _ => True) True (toEv {} x)) ?_ ?_ <;>
     simp [Kraken.Promising.X64.toEv, DetAccess, SingleAccessS2])
 
-theorem treiberPusherX_noFault : DirsNoFault (layout treiberPusherX) := by
-  dirs_no_fault treiberPusherX
-
-theorem treiberPopperX_noFault : DirsNoFault (layout treiberPopperX) := by
-  dirs_no_fault treiberPopperX
+/-- The pusher never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem treiberPusherX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout treiberPusherX) := by
+  dirs_no_fault_code_in treiberPusherX hS
 
 end Kraken.Promising.X64.EnvG.TreiberX

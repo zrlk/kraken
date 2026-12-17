@@ -21,7 +21,7 @@
 #   W  WeakCore release: the module is in the WeakCore release (WeakCore.lean), its own trust base,
 #      pinned by the @weakcore line (tree of WeakCore/ . md5 of WeakCore.lean)
 #   ?  not yet reviewed (counts as a difference)
-@weakcore	86df95ca379860730ee3518cb4a20d849d258a6c.e869078ef163a5c69478b567202f0451
+@weakcore	c19d4849aa2633816c78b70de8d2843698a1c093.eacb440bab7e3ce0cf56702f84f7360f
 @pin	Scc.Cert.A12StageA64	ef1c46e46ff65d512458a516b3b5c04d
 @pin	Scc.Cert.A12StageX64	428e9a05570a823d8df799b963017475
 @pin	Scc.Cert.Arm	3bfc0ac5bda39bdf58fb54f72a8999ed
@@ -30,27 +30,27 @@
 @pin	Scc.Cert.Place	bdf518d1e1d21bfba69adcbce9f6d2cd
 @pin	Scc.Cert.PlaceOK	4f6327ecc0e8b6527861e143086ad660
 @pin	Scc.Cert.X64	ecab3a3dbe0677581661449d7d6aa7f6
-@pin	Scc.Emit.A64Func	169784cb177ad010301daf0c3392aa74
+@pin	Scc.Emit.A64Func	86e2fd53676c5faa0159eeee641f8221
 @pin	Scc.Emit.X64Func	257b659456a3780fff0a936f0d9be96f
-@pin	Scc.IR.Core	a44de9ebfa2365b55f91c5fc8770f4b0
+@pin	Scc.IR.Core	fc2ed957ad99d4ade27fb355849cf7e5
 @pin	Scc.IR.StackMap	cbabe86c362b47632301d230609edca1
-@pin	Scc.Lower.Obj	8ff33685ceb5302b8efb58e09094db51
+@pin	Scc.Lower.Obj	432feae744c3077da451cfdd04c00ece
 @pin	Scc.PrintModel	ad7fdab58ce35492099e591cb22674e6
 @pin	Spike.Lib.A64Abort	e097697cf052892438b690aad45c7b3f
-@pin	Spike.Lib.A64Alloc	27b9d4e32b7d8ee55b82d36adf1d3c1d
+@pin	Spike.Lib.A64Alloc	70abbc522240fadd2e2c4e7931a1c572
 @pin	Spike.Lib.A64Flow	55c748a85b8ad1ab4a6641341652ebac
 @pin	Spike.Lib.A64Print	e36eca491d40d6482dd09d7684a6af13
 @pin	Spike.Lib.A64Switch	0958d71a11fee7edcdb76e1f05c3a2fc
-@pin	Spike.Lib.X64	e5818cfab5e69e6bf97a52eddb2cc6d3
+@pin	Spike.Lib.X64	52cb5fa3d2db4e27315561682468fb3c
 @pin	Spike.Lib.X64Abort	829329a9cca9675d0bdb6a10e6135f64
 @pin	Spike.Lib.X64Block	e9224ffcfd0846cb0b7a1b8e82ac60b5
-@pin	Spike.Lib.X64CodeSegs	4ae84c2327464502de0f7499cbd22d6d
+@pin	Spike.Lib.X64CodeSegs	984105edf0e07f8bc6bcf54459afbcfb
 @pin	Spike.Lib.X64Flags	ffaeb75ebd78229ebded8d7fa7fda89e
 @pin	Spike.Lib.X64Print	169b38b907a673f3d97ca1dcdad3a1a5
 @pin	Spike.Lib.X64PrintL	e856084690a9f66ca86fa3a54ecb1d38
-@pin	Spike.Lib.X64RtNodes	c860f2810095faa645bef7ff4bfaee51
+@pin	Spike.Lib.X64RtNodes	e5548db20363bbe4058abaae3be48f8e
 @pin	Spike.Lib.X64Switch	429febcb6a06417ebf062d04c8553523
-Scc/Cert/Gen.lean	Scc.Cert.Sha256	D	d: ofString@render(def),renderOutside(def); the SHA-256 lines of the rendered certificate text (:1594, :1636); not C: the hash is a label in the cert text; the cert embeds and checks the full source
+Scc/Cert/Gen.lean	Scc.Cert.Sha256	D	d: ofString@render(def),renderOutside(def); the SHA-256 lines of the rendered certificate text; not C: the hash is a label in the cert text; the cert embeds and checks the full source
 Scc/Cert/MapsA64.lean	Scc.Emit.A64Func	C	d: argRegs/blockLabel/FnCtx in defs regTags, tagsOf, bodyRange, stubLabels: the map meaning follows emitter conventions
 Scc/Cert/MapsSer.lean	Scc.IR.StackMap	C	d: msRetLabel/morestackSym/tableSym/text*Sym in def DescLabels: symbol-name conventions
 Scc/Cert/MapsTcb.lean	Scc.IR.Core	C	d: TCB layout names (allocBlk, ckpt, depth, badMask, ...) in defs words, current, reserved_ok
@@ -104,6 +104,8 @@ Scc/Cli.lean	Scc.Lower.Restricted	D	d: has@run(def); not C: has only gates certi
 Scc/Cli.lean	Scc.UFront	D	d: Err@run(def), Placer@run(def), elaborateUIO@run(def), elaborateUnitIO@run(def), ofU@run(def); not C: the .u elaboration produces the core text; certificates are about that text (--emit-w shows it)
 Scc/Frontend.lean	Scc.Lower.Obj	C	d: object-layout checks in defs devBad, homogBad, spawnILayoutBad, boardPkgOK
 Scc/Frontend.lean	Scc.PrintModel	C	d: declIs/printLoopD/printLoopPubD in defs isPrintLoop, externOf
+Scc/Frontend.lean	WeakCore.BindDecls	W	d: bindDecls in def bindProgL (a binding start's six handler-binding routines); release module (WeakCore.lean)
+Scc/Frontend.lean	WeakCore.BindRules	W	d: noLine/bindReservedOK in the binding-start checks; release module (WeakCore.lean)
 Scc/Frontend.lean	WeakCore.Syntax	W	d: parseProg/parseTy/render in front-end defs; release module (WeakCore.lean)
 Scc/Frontend.lean	WeakCore.TermScopeW	W	d: ProgScopeOKW in def boardChecks; release module (WeakCore.lean)
 Scc/Lower/Spec.lean	Scc.Cert.Place	S	d: FnPlace is only the type of Lowered.places, a field of the compiler output record
@@ -117,11 +119,11 @@ Scc/Lower/SpecX64.lean	Scc.Emit.PostX64	S	d: postEmit in Emitted.listing, the em
 Scc/Lower/SpecX64.lean	Scc.Emit.X64	S	d: emitItemsMaps (emitAll) and kabiFirst (Emitted.listing), the emitter the theorems are about
 Scc/MainArm.lean	Scc.Cert.Arm	D	p: no name of the module in a def body, theorem statement or #guard (driver)
 Scc/MainArm.lean	Scc.Cert.WideCheckA64	D	d: Scc.Cert.WideCheckA64.check passed to Scc.Cli.run in def main (the --code refusal); not C: check only refuses; PlaceOKA64 decides wideIn itself
-Scc/MainArm.lean	Scc.DriverA64	D	d: emit@main(def); not C: without --granule, the emitted asm is bound by the cert's #guard parsesTo (defined in trusted Scc/Sem/LoadA64.lean:106; guard at Scc/Cert/Gen.lean:1549) to out = Out.ofEmitted of the trusted spec lowerAll (Scc/Lower/SpecA64.lean:195; Gen.lean:1575), and the kernel proves placeOK/placeOK2 of out; with --granule, the guard (Gen.lean:1210) and the placement theorem are about outF, the post-pass output, which the kernel theorem outF_out ties to out through the pass check final_check (Gen.lean:1173, :1202-1206); the #guard is an evaluation, not a kernel proof (the trust boundary, as the cert's own comment says: Gen.lean:1208-1209, :1547-1548)
+Scc/MainArm.lean	Scc.DriverA64	D	d: emit@main(def); not C: without --granule, the emitted asm is bound by the cert's #guard parsesTo (defined in trusted Scc/Sem/LoadA64.lean; the guard in Scc/Cert/Gen.lean) to out = Out.ofEmitted of the trusted spec lowerAll (Scc/Lower/SpecA64.lean; Gen.lean), and the kernel proves placeOK/placeOK2 of out; with --granule, the guard (Gen.lean) and the placement theorem are about outF, the post-pass output, which the kernel theorem outF_out ties to out through the pass check final_check (Gen.lean); the #guard is an evaluation, not a kernel proof (the trust boundary, as the cert's own comment in Gen.lean says)
 Scc/MainX64.lean	Scc.Cert.Sizes	D	d: sizesOf@main(def); not C: the sizes are re-checked (walk_eq/sizesOk in the cert, the loader's SizeCheck)
 Scc/MainX64.lean	Scc.Cert.WideCheckX64	D	d: Scc.Cert.WideCheckX64.check passed to Scc.Cli.run in def main (the --code refusal); not C: check only refuses; PlaceOKX64 decides wideIn itself
 Scc/MainX64.lean	Scc.Cert.X64	D	p: no name of the module in a def body, theorem statement or #guard (driver)
-Scc/MainX64.lean	Scc.DriverX64	D	d: emit@main(def); not C: without --granule, the emitted asm is bound by the cert's #guard parsesTo (defined in trusted Scc/Sem/LoadX64.lean:108; guard at Scc/Cert/Gen.lean:1549) to out = Out.ofEmitted of the trusted spec lowerAll (Scc/Lower/SpecX64.lean:197; Gen.lean:1575), and the kernel proves placeOK/placeOK2 of out; with --granule, the guard (Gen.lean:1210) and the placement theorem are about outF, the post-pass output, which the kernel theorem outF_out ties to out through the pass check final_check (Gen.lean:1173, :1202-1206); the #guard is an evaluation, not a kernel proof (the trust boundary, as the cert's own comment says: Gen.lean:1208-1209, :1547-1548)
+Scc/MainX64.lean	Scc.DriverX64	D	d: emit@main(def); not C: without --granule, the emitted asm is bound by the cert's #guard parsesTo (defined in trusted Scc/Sem/LoadX64.lean; the guard in Scc/Cert/Gen.lean) to out = Out.ofEmitted of the trusted spec lowerAll (Scc/Lower/SpecX64.lean; Gen.lean), and the kernel proves placeOK/placeOK2 of out; with --granule, the guard (Gen.lean) and the placement theorem are about outF, the post-pass output, which the kernel theorem outF_out ties to out through the pass check final_check (Gen.lean); the #guard is an evaluation, not a kernel proof (the trust boundary, as the cert's own comment in Gen.lean says)
 Scc/Sem/Correct.lean	Scc.PrintModel	C	d: printBody/printLBody/printLPubBody in def externModelTerms
 Scc/Sem/PubFree.lean	WeakCore.SpawnArmZ	W	p: theorem machine_tokens_main_spawn; release module (WeakCore.lean)
 Scc/Sem/Scope.lean	WeakCore.TermScope	W	statement: TermScope.freeA/freeB/opAts in the bridge theorems mem_atVars, mem_exprFv; release module (WeakCore.lean)

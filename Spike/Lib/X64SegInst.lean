@@ -426,6 +426,15 @@ theorem sfacts_site {n sz : Nat} (hC : CFacts Λ lbl c)
   · rw [hs] at h; cases h
   · rw [hs] at h; cases h
 
+/-- **`SFacts` at an instruction that faults** (`sfacts_ev` at a `.fault`
+tree: it touches nothing, keeps every owned word, has no leaf). -/
+theorem sfacts_fault {d : Directive} {sz : Nat} {m : String} (hC : CFacts Λ lbl c) (hP : PcOff μ s)
+    (hc : CellAt s d sz) (hd : ∀ w w', d ≠ .instr (.regular w w' .syscall)) (hex : isa.exec s = some (.fault m))
+    (hO : Tk s → Owned Λ rS s) :
+    SFacts Λ μ own rS Tk lbl s c :=
+  sfacts_ev hC hP hc hd hex (fun h => nomatch h)
+    (.inl ⟨trivial, trivial⟩) trivial hO
+
 end Ev
 
 /-! ## A covered block's states -/

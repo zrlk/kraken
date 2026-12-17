@@ -240,13 +240,19 @@ def heapOk (o : Out) (Λ : Scc.Sem.Layout) : Bool :=
     decide (Rt.X64.symLab Λ.code.lo o.prog (loadSyms Λ o.secs.rodata) heapUseSym = some (heapUseOf Λ)) &&
     heapSizeOk Λ && dataBelowHeap Λ
 
+/-- **The allocator's counter word is 8-aligned** (A8): `scc_rt_heap_use`
+at `heapUseOf`. 8-aligned keeps the locked 8-byte add inside one 64-byte line
+(rule H); the check is stricter than rule H needs on x86-64, matching the
+runtime's other words (`wordOk`). -/
+def ctrAlOk (Λ : Scc.Sem.Layout) : Bool := decide (heapUseOf Λ % 8 = 0)
+
 /-- **A8**: the runtime's data words in the link, none of them with an
 initial word in the load (`rtInitOk`), the first TCB's words clear of
 `.data` and the heap (`rtOffOk`); the heap arena's symbols and size
-(`heapOk`). -/
+(`heapOk`); the allocator's counter word 8-aligned (`ctrAlOk`). -/
 def a8 (o : Out) (t : Tables) : Bool :=
   Rt.X64.rtWordsOk t.Λ o.prog o.secs && Rt.X64.rtInitOk t.Λ o.prog o.secs && Rt.X64.rtOffOk t.Λ o.prog o.secs &&
-    heapOk o t.Λ
+    heapOk o t.Λ && ctrAlOk t.Λ
 
 /-- `scc_rt_main`'s facts (`Spike.Lib.X64.Rt.MainCode`) from the placement
 data's shape of its tail: today's emitter writes one `scc_rt_main` without a
@@ -371,9 +377,10 @@ theorem a7_of_parts (h : Rt.X64.rtIn o.prog (Rt.X64.RtIn.rtTab (mainGrps o.place
 
 theorem a8_of_parts (h : Rt.X64.rtWordsOk (tablesOf cfg o).Λ o.prog o.secs = true)
     (hi : Rt.X64.rtInitOk (tablesOf cfg o).Λ o.prog o.secs = true)
-    (hc : Rt.X64.rtOffOk (tablesOf cfg o).Λ o.prog o.secs = true) (hh : heapOk o (tablesOf cfg o).Λ = true) :
+    (hc : Rt.X64.rtOffOk (tablesOf cfg o).Λ o.prog o.secs = true) (hh : heapOk o (tablesOf cfg o).Λ = true)
+    (hca : ctrAlOk (tablesOf cfg o).Λ = true) :
     a8 o (tablesOf cfg o) = true := by
-  simp only [a8, h, hi, hc, hh, Bool.and_self]
+  simp only [a8, h, hi, hc, hh, hca, Bool.and_self]
 
 theorem a11_of_parts {mc : Spike.Lib.X64.Rt.MainCode} (hs : mcOf o.place.tail = some mc)
     (h : Spike.Lib.X64.Rt.rtCodeOk o.prog mc = true)
@@ -501,9 +508,10 @@ theorem a7_of_partsAt {Λ : Scc.Sem.Layout} (h : Rt.X64.rtIn o.prog (Rt.X64.RtIn
 
 theorem a8_of_partsAt {Λ : Scc.Sem.Layout} (h : Rt.X64.rtWordsOk Λ o.prog o.secs = true)
     (hi : Rt.X64.rtInitOk Λ o.prog o.secs = true)
-    (hc : Rt.X64.rtOffOk Λ o.prog o.secs = true) (hh : heapOk o Λ = true) :
+    (hc : Rt.X64.rtOffOk Λ o.prog o.secs = true) (hh : heapOk o Λ = true)
+    (hca : ctrAlOk Λ = true) :
     a8 o ⟨Λ⟩ = true := by
-  simp only [a8, h, hi, hc, hh, Bool.and_self]
+  simp only [a8, h, hi, hc, hh, hca, Bool.and_self]
 
 theorem a11_of_partsAt {Λ : Scc.Sem.Layout} {mc : Spike.Lib.X64.Rt.MainCode} (hs : mcOf o.place.tail = some mc)
     (h : Spike.Lib.X64.Rt.rtCodeOk o.prog mc = true)
@@ -623,21 +631,26 @@ private theorem a8_of' (h : placeOKAt cfg Λ o = true) : a8 o ⟨Λ⟩ = true :=
   Checks.a8_of_ok (C := checks cfg) (tablesOf := fun _ => ⟨Λ⟩) h
 
 private theorem a8_of (h : placeOKAt cfg Λ o = true) : Rt.X64.rtWordsOk Λ o.prog o.secs = true := by
-  have h8 := a8_of' h; simp only [a8, Bool.and_eq_true] at h8; exact h8.1.1.1
+  have h8 := a8_of' h; simp only [a8, Bool.and_eq_true] at h8; exact h8.1.1.1.1
 
 /-- **A8**: no runtime word has an initial word in the load
 (`Rt.X64.initVal_rt_of_rtInitOk`: each starts at `0`). -/
 theorem rtInit_of_placeOKAt (h : placeOKAt cfg Λ o = true) : Rt.X64.rtInitOk Λ o.prog o.secs = true := by
-  have h8 := a8_of' h; simp only [a8, Bool.and_eq_true] at h8; exact h8.1.1.2
+  have h8 := a8_of' h; simp only [a8, Bool.and_eq_true] at h8; exact h8.1.1.1.2
 
 /-- **A8**: the first TCB's words are clear of `.data` and the heap
 (`Rt.X64.clear_of_rtOffOk`). -/
 theorem rtOff_of_placeOKAt (h : placeOKAt cfg Λ o = true) : Rt.X64.rtOffOk Λ o.prog o.secs = true := by
-  have h8 := a8_of' h; simp only [a8, Bool.and_eq_true] at h8; exact h8.1.2
+  have h8 := a8_of' h; simp only [a8, Bool.and_eq_true] at h8; exact h8.1.1.2
 
 /-- **A8**: the heap arena's symbols and size (`heapOk`). -/
 theorem heapOk_of_placeOKAt (h : placeOKAt cfg Λ o = true) : heapOk o Λ = true := by
-  have h8 := a8_of' h; simp only [a8, Bool.and_eq_true] at h8; exact h8.2
+  have h8 := a8_of' h; simp only [a8, Bool.and_eq_true] at h8; exact h8.1.2
+
+/-- **A8**: the allocator's counter word is 8-aligned (`ctrAlOk`). -/
+theorem ctrAl_of_placeOKAt (h : placeOKAt cfg Λ o = true) : heapUseOf Λ % 8 = 0 := by
+  have h8 := a8_of' h; simp only [a8, Bool.and_eq_true] at h8
+  simpa [ctrAlOk] using h8.2
 
 private theorem a9_of (h : placeOKAt cfg Λ o = true) : a9 o ⟨Λ⟩ = true :=
   Checks.a9_of_ok (C := checks cfg) (tablesOf := fun _ => ⟨Λ⟩) h

@@ -199,7 +199,7 @@ theorem h0L_ofPreUL (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Low
       (hU0 F' a b (fun m hm => ⟨⟨(hFF m hm).1.1.2, (hFF m hm).1.2⟩, (hFF m hm).2⟩) g hra htp).mono_pre
         fun _ _ _ ⟨⟨he, hn, hdc, hpc, σ, hA, hF, hJ⟩, hfs⟩ =>
           ⟨⟨he, hn, hdc, hpc, σ, hA, hF, hJ.1,
-            ⟨hJ.2.rt, hJ.2.mp, fun m hm => by rw [htp]; exact hm.1.1.2, hJ.2.room⟩⟩, hfs⟩)
+            ⟨hJ.2.rt, hJ.2.mp, fun m hm => by rw [htp]; exact hm.1.1.2, hJ.2.room, hJ.2.al⟩⟩, hfs⟩)
     (fun s c fs w hP hA => uPostRF_exit hpl _ _ s c fs w hP.1 hA) v
 
 end Generic

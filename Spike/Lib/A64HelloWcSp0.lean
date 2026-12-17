@@ -156,7 +156,16 @@ theorem hello_wc_sp0_segW {W : Frag isaLSE2} {K : State → State → Prop} {Q :
       · simpa [Spike.Lib.upd] using hx0
   case st =>
     refine Alloc.newStore_ndW (t := .X9) (b := .X10) (i := 0) (bXH ms lab J1)
-      (code_of hp hend (boxSt_eq ▸ h3) rfl) hxa hW.st fun m σ c hA hD hJ => ?_
+      (code_of hp hend (boxSt_eq ▸ h3) rfl) hxa hW.st (fun m σ c hA hD hJ => ?_) ?_
+    rotate_left
+    · intro m σ c hA hD hJ
+      obtain ⟨q, o, hwc, rfl, h9, h10, hA104, hle, hlo'⟩ := hJ
+      have ha0 : rAddr σ.regs .X10 0 = σ.slot (-104) := by
+        rw [Ret0.rAddr_x10 h10]; simp
+      have h8 := q.2.toS.heap8
+      have hoff := q.2.toS.off
+      rw [q.2.one] at hoff
+      rw [ha0, hA104, hoff]; omega
     obtain ⟨q, o, hwc, rfl, h9, h10, hA104, hle, hlo'⟩ := hJ
     have hj : ∃ σ, J1 σ q.1.c0 := let ⟨σe, hJe, _⟩ := hwc; ⟨σe, hJe⟩
     obtain ⟨w, hws, hacc, hrep⟩ := hbox q hj

@@ -72,21 +72,21 @@ theorem cmpx_tree {s : isa.State} (hS : SInv s) {tree : EvTree isa.State} (hex :
     exact ⟨fun _ => trivial, fun _ => trivial⟩
   · rw [exec_movc _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex
     exact ⟨trivial, trivial⟩
-  · obtain ⟨g, -, he⟩ := exec_cmpxchg _ (hSt.at (by decide) (by decide) hpc) hSt.dl
+  · obtain ⟨g, -, he⟩ := exec_cmpxchg _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al
     rw [he] at hex; cases hex
     exact ⟨⟨by decide, fun _ => trivial⟩, fun _ => trivial⟩
   · rw [exec_jne _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex
     exact ⟨trivial, trivial⟩
-  · obtain ⟨g, -, he⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨g, -, he⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [he] at hex; cases hex
     exact ⟨fun _ => trivial, fun _ => trivial⟩
   · obtain ⟨md, -, he⟩ := exec_add _ (hSt.at (by decide) (by decide) hpc)
     rw [he] at hex; cases hex
     exact ⟨trivial, trivial⟩
-  · obtain ⟨v, md, -, he⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨v, md, -, he⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [he] at hex; cases hex
     exact ⟨⟨by decide, fun _ => trivial⟩, fun _ => trivial⟩
-  · rw [exec_unlock _ (hSt.at (by decide) (by decide) hpc) hSt.dl] at hex; cases hex
+  · rw [exec_unlock _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al] at hex; cases hex
     exact ⟨⟨by decide, fun _ => trivial⟩, fun _ => trivial⟩
   · rw [exec_jmp _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex
     exact ⟨trivial, trivial⟩
@@ -171,21 +171,21 @@ theorem xchg_tree {s : isa.State} (hS : SInv s) {tree : EvTree isa.State} (hex :
   obtain ⟨p, hpp, hpc⟩ := hS.pc
   simp only [spPcs, List.mem_cons, List.not_mem_nil, or_false] at hpp
   rcases hpp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · obtain ⟨g, -, he⟩ := exec_ldl _ (hSt.at (by decide) (by decide) hpc) hSt.dl
+  · obtain ⟨g, -, he⟩ := exec_ldl _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al
     rw [he] at hex; cases hex; treeok
   · rw [(exec_test _ (.inl rfl) (hSt.at (by decide) (by decide) hpc)).choose_spec.2] at hex; cases hex; treeok
   · rw [exec_jne _ (.inl rfl) (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
   · rw [(exec_mov1 _ (hSt.at (by decide) (by decide) hpc)).choose_spec.2] at hex; cases hex; treeok
-  · obtain ⟨g, -, he⟩ := exec_xchg _ (hSt.at (by decide) (by decide) hpc) hSt.dl
+  · obtain ⟨g, -, he⟩ := exec_xchg _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al
     rw [he] at hex; cases hex; treeok
   · rw [(exec_test _ (.inr rfl) (hSt.at (by decide) (by decide) hpc)).choose_spec.2] at hex; cases hex; treeok
   · rw [exec_jne _ (.inr rfl) (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
-  · obtain ⟨g, -, he⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨g, -, he⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [he] at hex; cases hex; treeok
   · rw [(exec_add _ (hSt.at (by decide) (by decide) hpc)).choose_spec.2] at hex; cases hex; treeok
-  · obtain ⟨v, md, -, he⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨v, md, -, he⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [he] at hex; cases hex; treeok
-  · rw [exec_unlock _ (hSt.at (by decide) (by decide) hpc) hSt.dl] at hex; cases hex; treeok
+  · rw [exec_unlock _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al] at hex; cases hex; treeok
   · rw [exec_jmp _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
   · exact (stepOne_none_exec (stepOne_end (t := Thread.init s) hSt hpc Arch.tso 0
       (Config.init ([] : List isa.State) []).mem) hex).elim
@@ -265,22 +265,22 @@ theorem tk3_tree {s : isa.State} (hS : SInv s) {tree : EvTree isa.State} (hex : 
   rcases hpp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · obtain ⟨_, -, -, he⟩ := exec_mov1 _ (hSt.at (by decide) (by decide) hpc)
     rw [he] at hex; cases hex; treeok
-  · obtain ⟨_, -, he⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx
+  · obtain ⟨_, -, he⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx hSt.ax
     rw [he] at hex; cases hex; treeok
-  · obtain ⟨_, -, he⟩ := exec_ldo _ (hSt.at (by decide) (by decide) hpc) hSt.dO
+  · obtain ⟨_, -, he⟩ := exec_ldo _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO
     rw [he] at hex; cases hex; treeok
   · obtain ⟨_, -, -, -, -, he⟩ := exec_cmp _ (hSt.at (by decide) (by decide) hpc)
     rw [he] at hex; cases hex; treeok
   · rw [exec_jne _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
-  · obtain ⟨_, -, he⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨_, -, he⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [he] at hex; cases hex; treeok
   · obtain ⟨_, -, -, -, he⟩ := exec_addd _ (hSt.at (by decide) (by decide) hpc)
     rw [he] at hex; cases hex; treeok
-  · obtain ⟨_, _, -, -, -, he⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨_, _, -, -, -, he⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [he] at hex; cases hex; treeok
   · obtain ⟨_, -, -, -, he⟩ := exec_addc _ (hSt.at (by decide) (by decide) hpc)
     rw [he] at hex; cases hex; treeok
-  · rw [exec_rel _ (hSt.at (by decide) (by decide) hpc) hSt.dO] at hex; cases hex; treeok
+  · rw [exec_rel _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO] at hex; cases hex; treeok
   · rw [exec_jmp _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
   · exact (stepOne_none_exec (stepOne_end (t := Thread.init s) hSt hpc Arch.tso 0
       (Config.init ([] : List isa.State) []).mem) hex).elim
@@ -353,20 +353,20 @@ theorem tk2_tree {s : isa.State} (hS : SInv s) {tree : EvTree isa.State} (hex : 
   rcases hpp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · obtain ⟨_, -, -, he⟩ := exec_mov1 _ (hSt.at (by decide) (by decide) hpc)
     rw [he] at hex; cases hex; treeok
-  · obtain ⟨_, -, he⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx
+  · obtain ⟨_, -, he⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx hSt.ax
     rw [he] at hex; cases hex; treeok
-  · obtain ⟨_, -, he⟩ := exec_ldo _ (hSt.at (by decide) (by decide) hpc) hSt.dO
+  · obtain ⟨_, -, he⟩ := exec_ldo _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO
     rw [he] at hex; cases hex; treeok
   · obtain ⟨_, -, -, -, -, he⟩ := exec_cmp _ (hSt.at (by decide) (by decide) hpc)
     rw [he] at hex; cases hex; treeok
   · rw [exec_jne _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
-  · obtain ⟨_, -, he⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨_, -, he⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [he] at hex; cases hex; treeok
   · obtain ⟨_, -, -, -, he⟩ := exec_addd _ (hSt.at (by decide) (by decide) hpc)
     rw [he] at hex; cases hex; treeok
-  · obtain ⟨_, _, -, -, -, he⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨_, _, -, -, -, he⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [he] at hex; cases hex; treeok
-  · obtain ⟨_, -, he⟩ := exec_inc _ (hSt.at (by decide) (by decide) hpc) hSt.dO
+  · obtain ⟨_, -, he⟩ := exec_inc _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO
     rw [he] at hex; cases hex; treeok
   · rw [exec_jmp _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
   · exact (stepOne_none_exec (stepOne_end (t := Thread.init s) hSt hpc Arch.tso 0

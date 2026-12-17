@@ -41,11 +41,10 @@ theorem spinWorkerG_phase1 : Phase1TreeRX Arch.tso (layout spinWorkerG) := by
   dirs_phase1RX spinWorkerG
 
 omit [Executable.ValidLayout (layout spinWorkerG)] in
-theorem spinWorkerG_noFault : DirsNoFault (layout spinWorkerG) := by
-  dirs_no_fault spinWorkerG
-  -- `jmp done`: `RelRegOrMem.interp` is not a `kstep` definition (and
-  -- `dirs_no_fault`, `Promising/EnvLinkTermX64.lean`, does not unfold it)
-  all_goals simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, EvTree.NoFault]
+/-- The worker never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem spinWorkerG_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout spinWorkerG) := by
+  dirs_no_fault_code_in spinWorkerG hS
 
 /-- The worker's postcondition: the end of its text and `QEnd` (the counter
 of `spinWorkerG_envG` projected away). -/
@@ -71,9 +70,10 @@ noncomputable def spinRule_envG (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀ 
     (spinS_le16 l c) spinWorkerG_phase1 (RelRmwGiveOk.of_gives_nil (xlockPlan_gives P tid))
     postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_spin P tid)
 
-/-- **The x64 spinlock worker's rule excludes faults.** -/
-theorem spinRule_envG_noFault (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀ : Loc → Pred) :
-    NoFaultRule (spinRule_envG P tid l c rel₀) :=
-  noFaultRule_ofSafelyEnvGRX_struct _ _ _ _ _ _ _ spinWorkerG_noFault
+/-- **The x64 spinlock worker's rule excludes faults**, for naturally aligned
+lock and counter words. -/
+theorem spinRule_envG_noFault (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀ : Loc → Pred)
+    (hal : (spinS l c).Aligned) : NoFaultRule (spinRule_envG P tid l c rel₀) :=
+  noFaultRule_ofSafelyEnvGRX_struct_in _ _ _ _ _ _ _ (spinWorkerG_noFault hal)
 
 end Kraken.Promising.X64.EnvG.SpinLink

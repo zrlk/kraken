@@ -120,7 +120,7 @@ theorem hWx_ofPlaceOK {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt : S
       rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]
       exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
     have hsub := Spike.Lib.A64.Rt.rS0_sub (Ly)
-    have H1 := (Spike.Lib.A64.Rt.mainSW_sfacts (lbl := lbl0) (PostS := fun _ _ => False)
+    have H1 := (Spike.Lib.A64.Rt.mainSW_sfacts (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (lbl := lbl0) (PostS := fun _ _ => False)
       (Post := fun c v => Post c fs v)
       (g := ⟨stacksA (Ly).lab + 0#64 + 16384#64, UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64), c0⟩)
       (x0 := pinA (Ly).lab + 0#64 + 8#64) (ms := MSAt h i p rd J none ls0 [])

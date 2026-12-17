@@ -574,7 +574,7 @@ theorem nodeW_st_pre {n : ND} {t b : XReg} {i : Int64} {l : Label} {k : Nat} {p 
   nodeW_pre hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellT hb he hs hn hpc
     have ha' : rAddr s.st.1.regs b i = a := by rw [hA.regs]; exact ha σ c hJ
-    have hex := exec_str_agrees hc ha' (hFr _ hD a hw) (agrees_of_decls hdc _ _)
+    have hex := exec_str_agrees hc ha' (hFr _ hD a hw) (Spike.Lib.Align.al_of_toNat (Spike.Lib.A64.Flow.Ret0.Mem.ret0Words_al a hw)) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown, htk⟩ := store_facts (Λ := ret0Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := s.st.1) (V := (s.st.1.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128) (ret0Words_mapped hw).1
       (next_same hpc hph _).2 (.inl ⟨(next_same hpc hph _).1, fun w h => by rw [own_at hpc] at h; exact hno _ w h⟩)
@@ -597,7 +597,7 @@ theorem nodeW_ldop_pre {n : ND} {op : AtomicOp} {kk : RmwKind} {rs rt b : XReg} 
   nodeW_pre hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellT hb he hs hn hpc
     have ha' : (s.st.1.regs.getXReg b).toBitVec = a := by rw [hA.regs]; exact ha σ c hJ
-    have hex := exec_ldop hc (by rw [ha']; exact hFr _ hD a hw)
+    have hex := exec_ldop hc (by rw [ha']; exact hFr _ hD a hw) (by rw [ha']; exact Spike.Lib.Align.al_of_toNat (Spike.Lib.A64.Flow.Ret0.Mem.ret0Words_al a hw))
     rw [ha', access_agrees (agrees_of_decls hdc _ _)] at hex
     have hpc4 : ∀ m, (after s 4 m).st.2 = p + Int64.ofNat 4 := fun _ => by rw [← hpc]
     obtain ⟨hT', hown, htk⟩ := rmw_facts (Λ := ret0Λ) (own := own) (Tk := Tk) (s := s) (k := kk)
@@ -629,7 +629,7 @@ theorem nodeW_swp_pre {n : ND} {kk : RmwKind} {rs rt b : XReg} {l : Label} {k : 
   nodeW_pre hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellT hb he hs hn hpc
     have ha' : (s.st.1.regs.getXReg b).toBitVec = a := by rw [hA.regs]; exact ha σ c hJ
-    have hex := exec_swp hc (by rw [ha']; exact hFr _ hD a hw)
+    have hex := exec_swp hc (by rw [ha']; exact hFr _ hD a hw) (by rw [ha']; exact Spike.Lib.Align.al_of_toNat (Spike.Lib.A64.Flow.Ret0.Mem.ret0Words_al a hw))
     rw [ha', access_agrees (agrees_of_decls hdc _ _)] at hex
     have hpc4 : ∀ m, (after s 4 m).st.2 = p + Int64.ofNat 4 := fun _ => by rw [← hpc]
     obtain ⟨hT', hown, htk⟩ := rmw_facts (Λ := ret0Λ) (own := own) (Tk := Tk) (s := s) (k := kk)
@@ -654,7 +654,7 @@ theorem nodeW_ldr_pre {n : ND} {t b : XReg} {i : Int64} {l : Label} {k : Nat} {p
   nodeW_pre hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellT hb he hs hn hpc
     have ha' : rAddr s.st.1.regs b i = a := by rw [hA.regs]; exact ha σ c hJ
-    have hex := exec_ldr_agrees hc ha' (hFr _ hD a hw) (agrees_of_decls hdc _ _)
+    have hex := exec_ldr_agrees hc ha' (hFr _ hD a hw) (Spike.Lib.Align.al_of_toNat (Spike.Lib.A64.Flow.Ret0.Mem.ret0Words_al a hw)) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown, htk⟩ := load_facts (Λ := ret0Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := fun v => { s.st.1 with regs := s.st.1.regs.setRegOrZr (.low (.reg t) .W64) (v.setWidth 64) })
       (ret0Words_mapped hw).2.1 (fun _ => (next_same hpc hph _).2) (fun _ => (next_same hpc hph _).1)
@@ -676,7 +676,7 @@ theorem nodeW_stlr_pre {n : ND} {t b : XReg} {l : Label} {k : Nat} {p : Int64} {
   nodeW_pre hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellT hb he hs hn hpc
     have ha' : (s.st.1.regs.getXReg b).toBitVec = a := by rw [hA.regs]; exact ha σ c hJ
-    have hex := exec_stlr_agrees hc (by rw [ha']; exact hFr _ hD a hw) (agrees_of_decls hdc _ _)
+    have hex := exec_stlr_agrees hc (by rw [ha']; exact hFr _ hD a hw) (by rw [ha']; exact Spike.Lib.Align.al_of_toNat (Spike.Lib.A64.Flow.Ret0.Mem.ret0Words_al a hw)) (agrees_of_decls hdc _ _)
     rw [ha'] at hex
     have hpc4 : (after s 4 s.st.1).st.2 = p + Int64.ofNat 4 := by rw [← hpc]
     obtain ⟨v, hv⟩ := hin
@@ -727,12 +727,13 @@ theorem nodeW_ldr_postO {n : ND} {t b : XReg} {i : Int64} {l : Label} {k : Nat} 
     (ha : ∀ σ c, n.J σ c → rAddr σ.regs b i = a) (hw : a ∈ ret0Words)
     (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) (hR : R.OK) (hR8 : R.base.toNat % 8 = 0)
     (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0)
-    (hsub : rS.Sub ret0Λ.stackPool) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub ret0Λ.stackPool) (hFO : ∀ m, F m → StackOff rS R m)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (Wr rS) (Kr rS) ret0Exe ret0End R F n :=
   nodeW_postO hp hok hR hR8 hl hh hsub hFO fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellT hb he hs hn hpc
     have ha' : rAddr s.st.1.regs b i = a := by rw [hA.regs]; exact ha σ c hJ
-    have hex := exec_ldr_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_ldr_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown, htk⟩ := load_facts (Λ := ret0Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := fun v => { s.st.1 with regs := s.st.1.regs.setRegOrZr (.low (.reg t) .W64) (v.setWidth 64) })
       (ret0Words_mapped hw).2.1 (fun _ => (next_same hpc hph _).2) (fun _ => (next_same hpc hph _).1)
@@ -803,7 +804,7 @@ theorem nodeW_st_post {n : ND} {t b : XReg} {i : Int64} {l : Label} {k : Nat} {p
   nodeW_post hp hok hsub fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellT hb he hs hn hpc
     have ha' : rAddr s.st.1.regs b i = a := by rw [hA.regs]; exact ha σ c hJ
-    have hex := exec_str_agrees hc ha' (hFr _ hD a hw) (agrees_of_decls hdc _ _)
+    have hex := exec_str_agrees hc ha' (hFr _ hD a hw) (Spike.Lib.Align.al_of_toNat (Spike.Lib.A64.Flow.Ret0.Mem.ret0Words_al a hw)) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown, htk⟩ := store_facts (Λ := ret0Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := s.st.1) (V := (s.st.1.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128) (ret0Words_mapped hw).1
       (next_same hpc hph _).2 (.inl ⟨(next_same hpc hph _).1, fun w h => by rw [own_at hpc] at h; exact hno _ w h⟩)
@@ -1357,7 +1358,7 @@ theorem mainW (hC0 : CFacts ret0Λ ret0Λ.static c0) {top : BitVec 64} (h16 : to
   · show BlkW _ _ _ _ _ _ _ _; rw [ret0_labT]
     mblk ".L1_scc_rt_main.stack_check" 0 (chkHead_ok (-48) 0 _) (fun _ _ hJ => hJ.1 ▸ hC0) hFO
   · show NodeW _ _ _ _ _ _ _; rw [ret0_labT]
-    exact nodeW_ldr_postO (t := .X10) (b := .X10) (i := 8) (l := ".L1_scc_rt_main.stack_check") (k := 2)
+    exact nodeW_ldr_postO (ha8 := by decide) (t := .X10) (b := .X10) (i := 8) (l := ".L1_scc_rt_main.stack_check") (k := 2)
       (p := labT "scc_rt_main" + 4 + 4) (a := 134217744#64) (by pcdec) (by pcdec) rfl
       (fun _ _ ⟨_, hJ, _⟩ => hJ.1 ▸ hC0) (by pcdec) (by pcdec)
       (fun _ _ ⟨_, hJ, he⟩ => by rw [he]; exact rAddr_lim _ hJ.2.2) (by rdec)
@@ -1378,7 +1379,7 @@ theorem mainW (hC0 : CFacts ret0Λ ret0Λ.static c0) {top : BitVec 64} (h16 : to
       (by rdec) (fun _ _ hJ => hJ.1 ▸ hc0 ▸ hC0) (by pcdec)
       (fun _ _ _ k hk r hr => (noRet_false (by rdec) k hk r hr).elim) (fun _ _ _ => rfl) hsub hfit hFO'
   · show NodeW _ _ _ _ _ _ _; rw [ret0_labT]
-    exact nodeW_ldr_postO (t := .X10) (b := .X10) (i := 8) (l := ".L18_wc_main.stack_check") (k := 2)
+    exact nodeW_ldr_postO (ha8 := by decide) (t := .X10) (b := .X10) (i := 8) (l := ".L18_wc_main.stack_check") (k := 2)
       (p := labT "wc_main" + 4 + 4) (a := 134217744#64) (by pcdec) (by pcdec) rfl
       (fun _ _ ⟨_, hJ, _⟩ => hJ.1 ▸ hc0 ▸ hC0) (by pcdec) (by pcdec)
       (fun _ _ ⟨_, hJ, he⟩ => by rw [he]; exact rAddr_lim _ (hJ.2.2.2.2.trans htp)) (by rdec)

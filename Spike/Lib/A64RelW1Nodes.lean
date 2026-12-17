@@ -27,13 +27,69 @@ def RelZ : Frag isaLSE2 := fun s _ => ∀ e, isaLSE2.exec s = some e → EvTree.
 theorem relZ_of_done {s : State} {c : Ctl} {s' : State} (h : isaLSE2.exec s = some (.done s')) : RelZ s c := by
   intro e he; rw [h] at he; cases he; exact .noW (.done _)
 
+section UnalZ
+
+variable {st : State} {sz : Nat}
+
+local macro "cell2" _hc:ident "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  simp [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad, AddrExpr.interpLoad,
+    AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load, MachineData.store,
+    MachineData.loadK, MachineData.storeK, MachineData.rmwK, MachineData.rmwPairK, RegOrSp.interpBase,
+    toEv, EvTree.map, MachineData.setRegOrZr, MachineData.setRegOrSp, Reg64s.getRegOrSp,
+    Reg64s.getRegOrSp64, RegOrSp.base, $ts,*]))
+
+theorem exec_ldr_unalZ {dst : RegOrZr .W64} {n : XReg} {i : Int64}
+    (hc : CellAt st (.instr ⟨.W64, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
+    {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_stlr_unalZ {src : RegOrZr .W64} {n : XReg}
+    (hc : CellAt st (.instr ⟨.W64, .STLR .W64 src (.low (.reg n) .W64)⟩) sz)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.getXReg n).toBitVec = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_ldar_unalZ {dst : RegOrZr .W64} {n : XReg} {k : LoadKind} {xcl : Bool}
+    (hc : CellAt st (.instr ⟨.W64, .LDAR k xcl .W64 dst (.low (.reg n) .W64)⟩) sz)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.getXReg n).toBitVec = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_swp_unalZ {rs rt : RegOrZr .W64} {n : XReg} {k : RmwKind}
+    (hc : CellAt st (.instr ⟨.W64, .SWP k .W64 rs rt (.low (.reg n) .W64)⟩) sz)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.getXReg n).toBitVec = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+end UnalZ
+
 /-- **A runtime load** (`ldr Xt, [Xn, #i]`). -/
 theorem relZ_ldr {s : State} {c : Ctl} {t b : XReg} {i : Int64} (hc : CellAt s (ldrDir t b i) 4)
     (hd : s.decls = {}) : RelZ s c := by
   cases h : Mem.loadInt s.st.1.dmem (BitVec.ofInt 64 ((s.st.1.regs.getXReg b).toBitVec.toInt + i.toInt)) 8 with
   | none =>
     intro e he
-    rw [exec_ldr hc rfl h, hd, EvTree.access_empty] at he
+    cases hal : EvTree.naturallyAligned 8 (BitVec.ofInt 64 ((s.st.1.regs.getXReg b).toBitVec.toInt + i.toInt)) with
+    | false => obtain ⟨_, hf⟩ := exec_ldr_unalZ hc rfl h hal; rw [hf] at he; cases he; exact .noW (.fault _)
+    | true =>
+    rw [exec_ldr hc rfl h hal, hd, EvTree.access_empty] at he
     cases he
     exact .noW (.load fun _ => .done _)
   | some j => exact relZ_of_done (exec_ldr_mapped hc rfl h)
@@ -44,7 +100,10 @@ theorem relZ_stlr {s : State} {c : Ctl} {src : RegOrZr .W64} {n : XReg}
   cases h : Mem.loadInt s.st.1.dmem (s.st.1.regs.getXReg n).toBitVec 8 with
   | none =>
     intro e he
-    rw [exec_stlr hc h, hd, EvTree.access_empty] at he
+    cases hal : EvTree.naturallyAligned 8 (s.st.1.regs.getXReg n).toBitVec with
+    | false => obtain ⟨_, hf⟩ := exec_stlr_unalZ hc h hal; rw [hf] at he; cases he; exact .noW (.fault _)
+    | true =>
+    rw [exec_stlr hc h hal, hd, EvTree.access_empty] at he
     cases he
     exact .store EvTree.storeKind_rel_armv8 fun _ => .done _
   | some j => exact relZ_of_done (exec_stlr_mapped hc h)
@@ -55,7 +114,10 @@ theorem relZ_swpal {s : State} {c : Ctl} {rs rt b : XReg} (hc : CellAt s (Park.s
   cases h : Mem.loadInt s.st.1.dmem (s.st.1.regs.getXReg b).toBitVec 8 with
   | none =>
     intro e he
-    rw [exec_swp hc h, hd, EvTree.access_empty] at he
+    cases hal : EvTree.naturallyAligned 8 (s.st.1.regs.getXReg b).toBitVec with
+    | false => obtain ⟨_, hf⟩ := exec_swp_unalZ hc h hal; rw [hf] at he; cases he; exact .noW (.fault _)
+    | true =>
+    rw [exec_swp hc h hal, hd, EvTree.access_empty] at he
     cases he
     exact .rmw EvTree.storeKind_rmw_acqRel_armv8 fun _ => .done _
   | some j =>

@@ -158,6 +158,11 @@ def ret0Words : List (BitVec 64) :=
 the thread's private memory. -/
 def ret0F (m : MachineData) : Prop := ∀ a ∈ ret0Words, Mem.loadInt m.dmem a 8 = none
 
+/-- The words of `ret0Words` are 8-aligned. -/
+theorem ret0Words_al : ∀ a ∈ ret0Words, a.toNat % 8 = 0 := by
+  intro a ha; simp only [ret0Words, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
 /-- The word `a` is clear of the range `r`. -/
 def clearOf (r : Scc.Sem.Range) (a : BitVec 64) : Bool :=
   decide (a.toNat + 8 ≤ r.lo) || decide (r.lo + r.size ≤ a.toNat)
@@ -225,18 +230,18 @@ theorem mp_ret0 {a : BitVec 64} (ha : a ∈ ret0Words) (w : Bool) : (msR μ rd G
 invariant there. -/
 theorem stOk_ret0 {a v : BitVec 64} (ha : a ∈ ret0Words) (hG : G ⟨a, 8⟩ (v.setWidth 128)) :
     StOk (msR μ rd G own lsize) ret0F ret0Exe ret0End a v :=
-  ⟨rt_static _, mp_ret0 ha true, hG, fun _ hm => hm a ha⟩
+  ⟨rt_static _, mp_ret0 ha true, hG, fun _ hm => hm a ha, ret0Words_al a ha⟩
 
 /-- **A runtime load's facts** at a word of `ret0Words`. -/
 theorem ldOk_ret0 {a : BitVec 64} (ha : a ∈ ret0Words) :
     LdOk (msR μ rd G own lsize) ret0F ret0Exe ret0End a :=
-  ⟨rt_static _, mp_ret0 ha false, fun _ hm => hm a ha⟩
+  ⟨rt_static _, mp_ret0 ha false, fun _ hm => hm a ha, ret0Words_al a ha⟩
 
 /-- **A limit load's facts** at a word of `ret0Words`, given its room. -/
 theorem limOk_ret0 {a Z : BitVec 64} (ha : a ∈ ret0Words)
     (hroom : ∀ v : Val, G ⟨a, 8⟩ v → (v.setWidth 64).toNat ≤ Z.toNat) :
     LimOk (msR μ rd G own lsize) ret0F ret0Exe ret0End a Z :=
-  ⟨rt_static _, mp_ret0 ha false, fun _ hm => hm a ha, hroom⟩
+  ⟨rt_static _, mp_ret0 ha false, fun _ hm => hm a ha, hroom, ret0Words_al a ha⟩
 
 /-! ## `start_seg`'s premises at `n0 = k0 = 0` -/
 

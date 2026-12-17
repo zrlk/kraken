@@ -194,7 +194,7 @@ theorem nfInv_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a : A
       exact hNa th hth
   have hpw : ∀ w, w ∈ TermPtrRts.pubWords n1.sig.2 rs1 → ∀ a, ¬ TermPtrRts.Names a w := by
     intro w hw a hn
-    rw [TermPtrRts.pubWords_of_sNo (by cases n1 <;> rfl)] at hw
+    rw [TermPtrRts.pubWords_of_sNo (by cases n1 <;> first | rfl | (exfalso; simp [ExtName.resultsL] at hrs1))] at hw
     obtain ⟨m, rfl⟩ := TermRun.resultsL_num hn1 hrs1 w hw
     obtain ⟨a', g, hva, -⟩ := hn
     simp [cst, Promises.TVal.mk0] at hva
@@ -215,7 +215,7 @@ theorem nfInv_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a : A
   · obtain ⟨hok, hσs, he, hstk⟩ := hD
     rw [hterm] at hok he
     simp only [TermScope.allOK, Bool.and_eq_true] at hok
-    exact ⟨hok.2, hσs, TermScope.envDRF_cons (fun _ => by first | rfl | (cases n1 <;> rfl))
+    exact ⟨hok.2, hσs, TermScope.envDRF_cons (fun _ => by first | rfl | (cases n1 <;> first | rfl | (exfalso; simp [ExtName.resultsL] at hrs1)))
       (fun y hy hne => he y (TermScope.free_let_body hy hne)), hstk⟩
   · intro th2 hth2
     rw [set_self hth] at hth2
@@ -235,14 +235,28 @@ theorem devCell_sNo_drf : ∀ (u : Ty), u.devMemCellOK = true → TermPtrRts.sNo
       simp [TermPtrRts.sNo, TermScope.drf1L, a1, a2, b1, b2]
   | _ => intro hd; simp [Ty.devMemCellOK] at hd
 
+/-- (Lend) `NFInv` across an alloc move: vacuous.  `NFInv`'s `tminOf … a = some t` puts `t` in
+the thread's promises, and an alloc move starts with `th.promises = []` (`AllocMove.st`). -/
+theorem nfInv_alloc {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a : AllocLabel} {t : Ts} {Eu Ea : TEnv}
+    {c c' : Cfg} (hJ : NFInv p k arch j a t Eu Ea c) (hA : AllocMove c j c') : NFInv p k arch j a t Eu Ea c' := by
+  -- NFInv's `tminOf S … a = some t` puts `t` in the thread's promises; an alloc move needs `th.promises = []`.
+  obtain ⟨th, E, S, hth, -, -, -, -, ht, -⟩ := hJ
+  obtain ⟨th0, _, hth0, -, -, -, -, -, -, hp, -⟩ := hA.st
+  obtain rfl := Option.some.inj (hth.symm.trans hth0)
+  have h1 : t ∈ th.promises := (TermPtrRts.tminOf_spec ht).1
+  rw [hp] at h1
+  cases h1
+
 /-- (Dev) A havoc move keeps `NFInv` (a typed thread's havoc move is a `.dev` load binding numbers, which name
 nothing; memory, promises and views unchanged). -/
 theorem nfInv_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a : AllocLabel} {t : Ts} {Eu Ea : TEnv}
     {c c' : Cfg} (hJ : NFInv p k arch j a t Eu Ea c) (hs : HavocStep k arch c j c') : NFInv p k arch j a t Eu Ea c' := by
+  rcases Classical.em (AllocMove c j c') with hAM | hAM
+  · exact nfInv_alloc hJ hAM
   obtain ⟨th, E, S, hth, hE, hm, hES, hR, ht, hbf, hfr, hL, hSC, hD, hC, hG, hLay, hsa, hpa0, hba, hBS, hA, hXa, hTA, hNa, hTyJ, hRcJ⟩ := hJ
   have hTA' : TermTyped.TidAt j c' Ea := TermTyped.tidAt_solo (p := p) (k := k) (arch := arch) (.havoc hs (.refl _)) hTA
-  obtain ⟨th', hth', -, -, -, hg, hst, -, -, -, -, -, -, -, hE'⟩ := TermTyped.havoc_typed hth hE hs
-  obtain ⟨x1, acq, a1, e1, t1, u, pw, ws, hterm, -, -, hok, hW, rfl⟩ := TermTyped.havoc_shape hth hE hs
+  obtain ⟨th', hth', -, -, -, hg, hst, -, -, -, -, -, -, -, hE'⟩ := (TermTyped.havoc_typed hth hE hs).resolve_right hAM
+  obtain ⟨x1, acq, a1, e1, t1, u, pw, ws, hterm, -, -, hok, hW, rfl⟩ := (TermTyped.havoc_shape hth hE hs).resolve_right hAM
   obtain rfl := Option.some.inj ((TermCert.arr_set (y := { th with term := e1, env := (x1, u, ws) :: th.env }) hth).symm.trans hth')
   have hsd := devCell_sNo_drf u hok
   have hpw : ∀ w, w ∈ TermPtrRts.pubWords u ws → ∀ a, ¬ TermPtrRts.Names a w := by

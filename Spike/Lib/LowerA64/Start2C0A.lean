@@ -44,6 +44,10 @@ theorem th02_setupA {ty : Ty} (hty : Scc.Lower.setupOf p = some ty) (meW : TermR
 theorem hp0_start2A (hp : Scc.Lower.Accepted2 p = true) : ProgNoS ZBad p :=
   Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp
 
+/-- **`hp0_start2A` at the program facts `SFacts`**. -/
+theorem hp0_start2AF (H : Spike.Lib.LowerNode.SFacts p) : ProgNoS ZBad p :=
+  H.zb
+
 /-- **`hf0`**: the start's control is free of `ZBad` (a call and a pair
 before `main`'s tail call), at no frame. -/
 theorem hf0_start2A {ty : Ty} (hty : Scc.Lower.setupOf p = some ty) (meW : TermRun.Word) :
@@ -118,6 +122,13 @@ theorem hcall_start2A (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.L
     ∃ cE fr, Spike.Lib.A64.Flow.CallTo p ⟨(th02 p meW).term, (th02 p meW).env, none⟩ cE fr := by
   rw [th02_setupA hty]
   exact hcall_setupStart hp hty meW
+
+/-- **`hcall_start2A` at the program facts `SFacts`**. -/
+theorem hcall_start2AF (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (meW : TermRun.Word) :
+    ∃ cE fr, Spike.Lib.A64.Flow.CallTo p ⟨(th02 p meW).term, (th02 p meW).env, none⟩ cE fr := by
+  rw [th02_setupA hty]
+  exact hcall_setupStartF H hty meW
 
 set_option hygiene false in
 /-- The runtime's layout of the output at the theorem's immediates. -/
@@ -194,3 +205,9 @@ end Start
 #guard_msgs in #print axioms hme_start2A
 
 end Spike.Lib.LowerA64
+
+/-- info: 'Spike.Lib.LowerA64.hp0_start2AF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.hp0_start2AF
+
+/-- info: 'Spike.Lib.LowerA64.hcall_start2AF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.hcall_start2AF

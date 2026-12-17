@@ -216,7 +216,12 @@ theorem msqA_rmwLive : (layout msqA).rmwLive = true := by rw [Layout.apply_rmwLi
 theorem msqA_phase1F [Executable.ValidLayout (layout msqA)] : Phase1TreeF (layout msqA) :=
   phase1TreeF_of_dirs (by dirs_phase1F msqA)
 
-theorem msqA_noFault : DirsNoFault (layout msqA) := by dirs_no_fault' msqA
+
+/-- No cell faults where `SharedEnv.inv S G` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem msqA_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout msqA) G := by
+  dirs_no_fault_in msqA hS
 
 end Static
 

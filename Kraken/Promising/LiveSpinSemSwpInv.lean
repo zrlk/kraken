@@ -337,8 +337,9 @@ theorem inv_init {fuel : Nat} {l c : BitVec 64} {states : List isa.State} {initM
   refine ⟨loc_ne hs.hlc, Config.init_bnd _ _, hs.hL0, fun z m w _ _ _ _ hw => ?_, fun i t h => ?_⟩
   · simp [Config.init, Memory.get?] at hw
   · obtain ⟨s, hm, rfl⟩ := hthr i t h
+    have hal := hs.hal
     have hs := hs.hst s hm
-    refine ⟨⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.dl, hs.dc⟩, 1, by decide, hs.pc.trans hC.a0,
+    refine ⟨⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.dl, hs.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, 1, by decide, hs.pc.trans hC.a0,
       fun h => absurd h (by decide)⟩, fun ts h => by simp [Thread.init] at h,
       good_nil rfl, fun ts h => by simp [Thread.init] at h, fun _ => ⟨_, .refl _ _, rfl⟩, ?_⟩
     intro m w hw

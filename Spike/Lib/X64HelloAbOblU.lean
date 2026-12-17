@@ -100,10 +100,13 @@ theorem xchg_leaf {s : State} {z : Nat} {b r : Reg64} {k : Int64} (hc : CellAt s
     ∃ tree, isa.exec s = some tree ∧ ∀ s', TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat z := by
   cases hm : Mem.loadInt s.st.1.dmem (eaddr s z (mB b k)) 8 with
   | none =>
-    refine ⟨_, exec_xchg hc rfl hm, fun s' hs' => ?_⟩
-    rw [hd, EvTree.access_empty] at hs'
-    obtain ⟨_, rfl⟩ := hs'
-    rfl
+    by_cases hok : (eaddr s z (mB b k)).toNat % 64 ≤ 56
+    · refine ⟨_, Spike.Lib.X64WakeMainR.exec_xchg_line hc rfl hm hok, fun s' hs' => ?_⟩
+      rw [hd, EvTree.access_empty] at hs'
+      obtain ⟨_, rfl⟩ := hs'
+      rfl
+    · obtain ⟨_, h⟩ := Spike.Lib.X64WakeMainR.exec_xchg_split hc rfl hm hok
+      exact ⟨_, h, fun s' hs' => by cases hs'⟩
   | some j =>
     obtain ⟨_, h⟩ := exec_xchg_mapped hc rfl hm
     refine ⟨_, h, fun s' hs' => ?_⟩

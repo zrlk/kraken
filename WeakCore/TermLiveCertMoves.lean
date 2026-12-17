@@ -128,6 +128,33 @@ theorem havocVals_complete {V : List Nat} (u : Ty) : ∀ (ws : List Word), Havoc
         ihb ws2 h2 (fun w hw => hv w (List.mem_append_right _ hw)), rfl⟩
   | _ => intro ws h; simp [HavocW] at h
 
+/-- (Lend) A `takeBufs` choice of `takeVals` cells of `w` words each is a take-back buffer: it flattens to
+`m * w` values, and its `j`-th `w`-value chunk (as words) is a `TakeW` cell. -/
+theorem takeBufs_sound {V : List Nat} {τ : Ty} {w : Nat} :
+    ∀ (m : Nat) (L : List (List Val)), L ∈ takeBufs (takeVals V τ) m → (∀ p ∈ L, p.length = w) →
+      L.flatten.length = m * w ∧ ∀ j, j < m → TakeW τ (((L.flatten.map cst).drop (j * w)).take w)
+  | 0, L, hL, _ => by
+      simp only [takeBufs, List.mem_singleton] at hL
+      subst hL
+      exact ⟨(Nat.zero_mul w).symm, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
+  | m + 1, L, hL, hw => by
+      simp only [takeBufs, List.mem_flatMap, List.mem_map] at hL
+      obtain ⟨p, hp, L', hL', rfl⟩ := hL
+      have hpw : p.length = w := hw p List.mem_cons_self
+      obtain ⟨ih1, ih2⟩ := takeBufs_sound m L' hL' fun q hq => hw q (List.mem_cons_of_mem _ hq)
+      have hpm : (p.map cst).length = w := by rw [List.length_map]; exact hpw
+      refine ⟨?_, fun j hj => ?_⟩
+      · rw [List.flatten_cons, List.length_append, hpw, ih1, Nat.succ_mul] <;> omega
+      · rw [List.flatten_cons, List.map_append]
+        cases j with
+        | zero => rw [Nat.zero_mul, List.drop_zero, List.take_left' hpm]; exact takeVals_sound τ p hp
+        | succ j =>
+          have e : List.drop ((j + 1) * w) (p.map cst ++ L'.flatten.map cst) =
+              List.drop (j * w) (List.drop w (p.map cst ++ L'.flatten.map cst)) := by
+            rw [List.drop_drop]; congr 1; rw [Nat.succ_mul]; omega
+          rw [e, List.drop_left' hpm]
+          exact ih2 j (by omega)
+
 /-- (Dev, R5) Every move of `havocSuccs` is a havoc move. -/
 theorem havocSuccs_sound {k : Promises.Knobs} {arch : Arch} {V : List Nat} {c e : Cfg} {i : Nat}
     (h : e ∈ havocSuccs k arch V c i) : HavocStep k arch c i e := by
@@ -184,6 +211,39 @@ theorem havocSuccs_sound {k : Promises.Knobs} {arch : Arch} {V : List Nat} {c e 
           next => simp at h
         next => simp at h
       next => simp at h
+    next x d τ kI a e0 hterm =>
+      -- (Lend) `lnNew`: the zero-filled buffer, `HavocStep.alloc`'s target (`allocCfg`)
+      split at h
+      next rt ws us zs hev hacc hz =>
+        split at h
+        next m hm =>
+          split at h
+          next hif =>
+            simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at hif
+            obtain ⟨⟨hp, hok⟩, hlen⟩ := hif
+            simp only [List.mem_singleton] at h
+            subst h
+            exact .alloc hth hterm hp hev hm hok hacc hlen (Or.inl ⟨zs, rfl, hz, rfl⟩)
+          next => simp at h
+        next => simp at h
+      next => simp at h
+    next x d τ kI a e0 hterm =>
+      -- (Lend) `takeBack`: each listed buffer is a `TakeW` choice (`takeBufs_sound`)
+      split at h
+      next rt ws us hev hacc =>
+        split at h
+        next m hm =>
+          split at h
+          next hif =>
+            simp only [Bool.and_eq_true, List.isEmpty_iff] at hif
+            obtain ⟨hp, hok⟩ := hif
+            simp only [List.mem_map, List.mem_filter, List.all_eq_true, beq_iff_eq] at h
+            obtain ⟨L, ⟨hL, hw⟩, rfl⟩ := h
+            obtain ⟨hlen, hT⟩ := takeBufs_sound m L hL hw
+            exact .alloc hth hterm hp hev hm hok hacc hlen (Or.inr ⟨rfl, hT⟩)
+          next => simp at h
+        next => simp at h
+      next => simp at h
     next => simp at h
 
 /-- **Soundness.** A move of `movesPF` after which thread `i` has no promise out is a `machineH` thread move. -/
@@ -202,9 +262,16 @@ theorem movesPF_complete {p : Prog} {k : Promises.Knobs} {arch : Arch} {V : List
     (hc : noPromises c i = true) (h : mstepE p k arch c (i, .thr) e)
     (hV : ∀ th x w a e', c.ths[i]? = some th → th.term = .let_ x (.ext (.devChoice w) a) e' →
       ∃ v, v ∈ V ∧ (e.ths[i]?).bind (·.env.head?) = some (x, (ExtName.devChoice w).sig.2, [cst (.num v)]))
-    (hVm : ∀ th x d τ kq a e', c.ths[i]? = some th → th.term = .let_ x (.ext (.devMap d τ kq) a) e' →
+    (hVm : ∀ th x m d τ kq a e', c.ths[i]? = some th →
+      (m = .devMap d τ kq ∨ m = .devMapR d τ kq ∨ (∃ kI, m = .lnTry d τ kI) ∨ (∃ kI, m = .lendTry d τ kI) ∨ ∃ kI, m = .devMapO d τ kI) →
+      th.term = .let_ x (.ext m a) e' →
       ∃ v, (v = 0 ∨ v ∈ V ∧ v < 2 ^ 64) ∧
-        (e.ths[i]?).bind (·.env.head?) = some (x, (ExtName.devMap d τ kq).sig.2, [cst (.num v)])) :
+        (e.ths[i]?).bind (·.env.head?) = some (x, m.sig.2, [cst (.num v)]))
+    -- (Lend) `lend`'s bus word lies in V or is 0 (ScriptedRun's 5th conjunct)
+    (hVl : ∀ th x d τ kq a e', c.ths[i]? = some th → th.term = .let_ x (.ext (.lend d τ kq) a) e' →
+      ∃ v, (v = 0 ∨ v ∈ V ∧ v < 2 ^ 64) ∧
+        (e.ths[i]?).bind (·.env.head?) = some (x, (ExtName.lend d τ kq).sig.2, [cst (.num 0), cst (.num v)]))
+    (hC : ∀ th x a e', c.ths[i]? = some th → th.term ≠ .let_ x (.ext .counter a) e') :
     e ∈ movesPF p k arch V c i := by
   refine List.mem_append.2 (Or.inl ?_)
   simp only [List.mem_append]
@@ -231,7 +298,7 @@ theorem movesPF_complete {p : Prog} {k : Promises.Knobs} {arch : Arch} {V : List
       case devMap d τ kq =>
         -- [K-el] the devChoice case's shape: the run's value is 0 (the head of the list) or a nonzero member of V
         obtain ⟨v, -, rfl⟩ := hadm
-        obtain ⟨v', hv', hhd⟩ := hVm th x d τ kq a e' h1 h2
+        obtain ⟨v', hv', hhd⟩ := hVm th x _ d τ kq a e' h1 (Or.inl rfl) h2
         have hi : i < c.ths.size := (Array.getElem?_eq_some_iff.mp h1).1
         simp [wake, extCfg, hi, cst, Promises.TVal.mk0] at hhd
         subst hhd
@@ -241,6 +308,72 @@ theorem movesPF_complete {p : Prog} {k : Promises.Knobs} {arch : Arch} {V : List
         · by_cases h0 : v = 0
           · subst h0; exact Or.inl rfl
           · exact Or.inr ⟨v, ⟨hvV, by simp [h0, hvlt]⟩, rfl⟩
+      case devMapR d τ kq =>
+        -- (devMapR) as `devMap`
+        obtain ⟨v, -, rfl⟩ := hadm
+        obtain ⟨v', hv', hhd⟩ := hVm th x _ d τ kq a e' h1 (Or.inr (Or.inl rfl)) h2
+        have hi : i < c.ths.size := (Array.getElem?_eq_some_iff.mp h1).1
+        simp [wake, extCfg, hi, cst, Promises.TVal.mk0] at hhd
+        subst hhd
+        simp only [extRs, List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter]
+        rcases hv' with rfl | ⟨hvV, hvlt⟩
+        · exact Or.inl rfl
+        · by_cases h0 : v = 0
+          · subst h0; exact Or.inl rfl
+          · exact Or.inr ⟨v, ⟨hvV, by simp [h0, hvlt]⟩, rfl⟩
+      case lend d τ kq =>
+        -- (Lend) as `devMap`, at the two-word result [0, v] (token word 0, bus word v)
+        obtain ⟨v, -, rfl⟩ := hadm
+        obtain ⟨v', hv', hhd⟩ := hVl th x d τ kq a e' h1 h2
+        have hi : i < c.ths.size := (Array.getElem?_eq_some_iff.mp h1).1
+        simp [wake, extCfg, hi, cst, Promises.TVal.mk0] at hhd
+        subst hhd
+        simp only [extRs, List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter]
+        rcases hv' with rfl | ⟨hvV, hvlt⟩
+        · exact Or.inl rfl
+        · by_cases h0 : v = 0
+          · subst h0; exact Or.inl rfl
+          · exact Or.inr ⟨v, ⟨hvV, by simp [h0, hvlt]⟩, rfl⟩
+      case lnTry d τ kI =>
+        -- (Lend) as `devMapR`; the `kq` slot of `hVm` is unused at `lnTry`
+        obtain ⟨v, -, rfl⟩ := hadm
+        obtain ⟨v', hv', hhd⟩ := hVm th x _ d τ none a e' h1 (Or.inr (Or.inr (Or.inl ⟨kI, rfl⟩))) h2
+        have hi : i < c.ths.size := (Array.getElem?_eq_some_iff.mp h1).1
+        simp [wake, extCfg, hi, cst, Promises.TVal.mk0] at hhd
+        subst hhd
+        simp only [extRs, List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter]
+        rcases hv' with rfl | ⟨hvV, hvlt⟩
+        · exact Or.inl rfl
+        · by_cases h0 : v = 0
+          · subst h0; exact Or.inl rfl
+          · exact Or.inr ⟨v, ⟨hvV, by simp [h0, hvlt]⟩, rfl⟩
+      case lendTry d τ kI =>
+        -- (lendTry) as `lnTry`; the `kq` slot of `hVm` is unused at `lendTry`
+        obtain ⟨v, -, rfl⟩ := hadm
+        obtain ⟨v', hv', hhd⟩ := hVm th x _ d τ none a e' h1 (Or.inr (Or.inr (Or.inr (Or.inl ⟨kI, rfl⟩)))) h2
+        have hi : i < c.ths.size := (Array.getElem?_eq_some_iff.mp h1).1
+        simp [wake, extCfg, hi, cst, Promises.TVal.mk0] at hhd
+        subst hhd
+        simp only [extRs, List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter]
+        rcases hv' with rfl | ⟨hvV, hvlt⟩
+        · exact Or.inl rfl
+        · by_cases h0 : v = 0
+          · subst h0; exact Or.inl rfl
+          · exact Or.inr ⟨v, ⟨hvV, by simp [h0, hvlt]⟩, rfl⟩
+      case devMapO d τ kI =>
+        -- (devMapO) as `devMapR` (status word 0 or a member of V); the `kq` slot of `hVm` is unused at `devMapO`
+        obtain ⟨v, -, rfl⟩ := hadm
+        obtain ⟨v', hv', hhd⟩ := hVm th x _ d τ none a e' h1 (Or.inr (Or.inr (Or.inr (Or.inr ⟨kI, rfl⟩)))) h2
+        have hi : i < c.ths.size := (Array.getElem?_eq_some_iff.mp h1).1
+        simp [wake, extCfg, hi, cst, Promises.TVal.mk0] at hhd
+        subst hhd
+        simp only [extRs, List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter]
+        rcases hv' with rfl | ⟨hvV, hvlt⟩
+        · exact Or.inl rfl
+        · by_cases h0 : v = 0
+          · subst h0; exact Or.inl rfl
+          · exact Or.inr ⟨v, ⟨hvV, by simp [h0, hvlt]⟩, rfl⟩
+      case counter => exact absurd h2 (hC th x a e' h1)   -- (counter) the run takes no move at a counter read
       all_goals exact (mem_resultsL _ _ _ _ _).2 hadm
     unfold extSuccs
     simp only [h1, h2, hp, List.isEmpty_nil, Bool.not_true, Bool.and_false, decide_eq_true hen, Bool.or_false,
@@ -253,15 +386,22 @@ theorem movesPF_completeH {p : Prog} {k : Promises.Knobs} {arch : Arch} {V : Lis
     (hc : noPromises c i = true) (h : mstepH p k arch c (i, .thr) e)
     (hV : ∀ th x w a e', c.ths[i]? = some th → th.term = .let_ x (.ext (.devChoice w) a) e' →
       ∃ v, v ∈ V ∧ (e.ths[i]?).bind (·.env.head?) = some (x, (ExtName.devChoice w).sig.2, [cst (.num v)]))
-    (hVm : ∀ th x d τ kq a e', c.ths[i]? = some th → th.term = .let_ x (.ext (.devMap d τ kq) a) e' →
+    (hVm : ∀ th x m d τ kq a e', c.ths[i]? = some th →
+      (m = .devMap d τ kq ∨ m = .devMapR d τ kq ∨ (∃ kI, m = .lnTry d τ kI) ∨ (∃ kI, m = .lendTry d τ kI) ∨ ∃ kI, m = .devMapO d τ kI) →
+      th.term = .let_ x (.ext m a) e' →
       ∃ v, (v = 0 ∨ v ∈ V ∧ v < 2 ^ 64) ∧
-        (e.ths[i]?).bind (·.env.head?) = some (x, (ExtName.devMap d τ kq).sig.2, [cst (.num v)]))
-    (hH : HavocStep k arch c i e → mstepE p k arch c (i, .thr) e ∨ e ∈ havocSuccs k arch V c i) :
+        (e.ths[i]?).bind (·.env.head?) = some (x, m.sig.2, [cst (.num v)]))
+    -- (Lend) `lend`'s bus word lies in V or is 0 (ScriptedRun's 5th conjunct)
+    (hVl : ∀ th x d τ kq a e', c.ths[i]? = some th → th.term = .let_ x (.ext (.lend d τ kq) a) e' →
+      ∃ v, (v = 0 ∨ v ∈ V ∧ v < 2 ^ 64) ∧
+        (e.ths[i]?).bind (·.env.head?) = some (x, (ExtName.lend d τ kq).sig.2, [cst (.num 0), cst (.num v)]))
+    (hH : HavocStep k arch c i e → mstepE p k arch c (i, .thr) e ∨ e ∈ havocSuccs k arch V c i)
+    (hC : ∀ th x a e', c.ths[i]? = some th → th.term ≠ .let_ x (.ext .counter a) e') :
     e ∈ movesPF p k arch V c i := by
   rcases h with h | ⟨hh, -⟩
-  · exact movesPF_complete hc h hV hVm
+  · exact movesPF_complete hc h hV hVm hVl hC
   · rcases hH hh with h | h
-    · exact movesPF_complete hc h hV hVm
+    · exact movesPF_complete hc h hV hVm hVl hC
     · exact List.mem_append.2 (Or.inr h)
 
 /-- (D4) **Env soundness.** A move of `wakesPF` from a configuration where thread `i` has no promise out is a

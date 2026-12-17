@@ -84,8 +84,8 @@ theorem mainESF_segWSFB {W : FragS isaLSE2} {K : State → State → Prop} {kp :
   have hF2 : FStable (swR v (-L) 0) (fun m => Fw m.dmem ∧ swFSL L rS top a v m) := hFwS v
   exact mainS_segWSFB hp hend hin h16 hZ hsw hZw hk hD10 hD18 hD20 hD28 hK hF2 hR hv
     (show -L ≤ -sc.Z.toInt - D1 by omega) (show -L ≤ -sc.Z.toInt - D2 by omega) (Int.le_refl _)
-    ⟨top, UInt64.ofBitVec tcb, c0⟩ tcb ⟨hlimM.rt, hlimM.mp, fun _ h => h.2.1.2, hlimM.room⟩
-    ⟨hlimS.rt, hlimS.mp, fun _ h => h.2.1.2, hlimS.room⟩ ⟨hlimU.rt, hlimU.mp, fun _ h => h.2.1.2, hlimU.room⟩
+    ⟨top, UInt64.ofBitVec tcb, c0⟩ tcb ⟨hlimM.rt, hlimM.mp, fun _ h => h.2.1.2, hlimM.room, hlimM.al⟩
+    ⟨hlimS.rt, hlimS.mp, fun _ h => h.2.1.2, hlimS.room, hlimS.al⟩ ⟨hlimU.rt, hlimU.mp, fun _ h => h.2.1.2, hlimU.room, hlimU.al⟩
     (hS v) hcall hPS (hWC v) (hU v) (fun s c fs x hP hAt => hexit _ _ s c fs x hP hAt) (hW v) (hWx v)
 
 /-- **`startS_segWSFB` with the extra frame `Fw` after the switch**

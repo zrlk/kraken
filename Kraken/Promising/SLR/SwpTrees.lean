@@ -113,14 +113,15 @@ theorem exec_mov (st : State) (h : At st 1) :
 /-- `swpa w3, w2, [x0]` (position 3): an acquire swap of `X3`'s low word into
 the lock, the old value into `X2`. -/
 theorem exec_swpa (st : State) (h : At st 3) {l : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.rmw .acq false ⟨l, 4⟩
       (fun _ => some (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X3.toBitVec)))
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout swpWorker).addrOf 4))) := by
   rw [next_pc h (by decide)]
-  cell h 3 [hx0, hdm]
+  cell h 3 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cbz w2, cs` (position 4): silent, to `cs` when `X2`'s low word is zero. -/
 theorem exec_cbz (st : State) (h : At st 4) :
@@ -132,13 +133,14 @@ theorem exec_cbz (st : State) (h : At st 4) :
 
 /-- `ldr w2, [x0]` (position 6): a plain load of the lock into `X2`. -/
 theorem exec_ldr_spin (st : State) (h : At st 6) {l : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.load .plain false ⟨l, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout swpWorker).addrOf 7))) := by
   rw [next_pc h (by decide)]
-  cell h 6 [hx0, hdm]
+  cell h 6 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cbnz w2, spin` (position 7): silent, back to `spin` when `X2`'s low word is
 nonzero. -/
@@ -156,13 +158,14 @@ theorem exec_b_try (st : State) (h : At st 8) :
 
 /-- `ldr w5, [x1]` (position 10): a plain load of the counter into `X5`. -/
 theorem exec_ldr_c (st : State) (h : At st 10) {c : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.load .plain false ⟨c, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout swpWorker).addrOf 11))) := by
   rw [next_pc h (by decide)]
-  cell h 10 [hx1, hdc]
+  cell h 10 [hx1, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `add w5, w5, #1` (position 11): silent, increments `X5`'s low word. -/
 theorem exec_add (st : State) (h : At st 11) :
@@ -176,20 +179,22 @@ theorem exec_add (st : State) (h : At st 11) :
 /-- `str w5, [x1]` (position 12): a plain store of `X5`'s low word to the
 counter. -/
 theorem exec_str_c (st : State) (h : At st 12) {c : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.store .plain false ⟨c, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X5.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout swpWorker).addrOf 13))) := by
   rw [next_pc h (by decide)]
-  cell h 12 [hx1, hdc]
+  cell h 12 [hx1, hdc, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `stlr wzr, [x0]` (position 13): a release store of zero to the lock. -/
 theorem exec_stlr (st : State) (h : At st 13) {l : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.store .rel false ⟨l, 4⟩ 0#128
       fun _ => .done (goto st st.st.1 ((layout swpWorker).addrOf 14))) := by
   rw [next_pc h (by decide)]
-  cell h 13 [hx0, hdm]
+  cell h 13 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `b done` (position 14): silent, to the end of the text. -/
 theorem exec_b_done (st : State) (h : At st 14) :

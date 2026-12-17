@@ -140,6 +140,14 @@ theorem post_storeAt (o : Order) (as : List Addr) (ws : List Operand) :
       | exact Post.bind Post.throw fun _ _ => Post.throw
       | exact Post.bind' fun _ => Post.throw
 
+theorem post_slotLoc3 (base so to i : Operand) (u : Ty) :
+    Post (slotLoc3 base so to i u) fun _ => ∃ r, Scc.Obj.regOf u = some r := by
+  unfold slotLoc3 regOf
+  refine Post.bind (P := fun r => Scc.Obj.regOf u = some r) ?_ fun r hr => Post.mono (post_true _) fun _ _ => ⟨r, hr⟩
+  split
+  · rename_i r' h; exact Post.pure h
+  · exact Post.throw
+
 theorem post_slotLoc (base off i : Operand) (u : Ty) :
     Post (slotLoc base off i u) fun _ => ∃ r, Scc.Obj.regOf u = some r := by
   unfold slotLoc regOf
@@ -181,24 +189,43 @@ theorem post_pureOp (cx : Scc.Lower.Ctx) (env : Env) (x : String) {op : Op} (hp 
     exact Post.bind (post_evalOneV env a _) fun p ⟨t, hp⟩ => Post.pure (by simp [pureOp, hp])
   | _ => simp [isPure] at hp
 
+/-- A one-word element type (`Scc.Lower.elem2`) makes no mixed locative. -/
+theorem elem2_notMixed {τ : Ty} (h : Scc.Lower.elem2 τ = true) :
+    Scc.Obj.locMixed .own (.array (.lit 0) τ) = false := by
+  cases τ <;> simp [Scc.Lower.elem2] at h <;> rfl
+
 /-- A call's operand (`evalAt`), with any property `P` of its successful runs. -/
 theorem post_call_arg (cx : Scc.Lower.Ctx) (env : Env) (x g : String) (is : List String) (a : At) (ts : List Ty)
     {P : Ty × List Operand → Prop} (hP : Post (evalAt env a) P) :
     Post (lowerOp cx env x (.call g is a ts)) fun _ => ∃ v, P v := by
   simp only [lowerOp]
-  exact Post.bind' fun _ => Post.bind hP fun v hv => Post.mono (post_true _) fun _ _ => ⟨v, hv⟩
+  split
+  · exact Post.bind hP fun v hv => Post.mono (post_true _) fun _ _ => ⟨v, hv⟩
+  · split
+    · unfold lowerRebind
+      exact Post.bind hP fun v hv => Post.mono (post_true _) fun _ _ => ⟨v, hv⟩
+    · exact Post.throw
 
 theorem post_newBuf2 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (c : At) (τ : Ty) :
     Post (lowerOp cx env x (.newBuf c τ)) fun _ => ∃ tk w en em h, atomV env c = some (tk, [w]) ∧
       countsO cx.obj τ = some (en, em) ∧ Scc.Obj.header0 cx.obj .array en em = some h ∧
-      en + em ≤ 2 * (Scc.Frontend.words τ).getD (en + em) := by
+      en + em ≤ 2 * (Scc.Frontend.words τ).getD (en + em) ∧ Scc.Lower.Sum.zeroIsZero τ = true := by
   simp only [lowerOp]
+  cases hz : Scc.Lower.Sum.zeroIsZero τ with
+  | false =>
+    simp only [Bool.false_eq_true, ite_false]
+    first
+      | exact Post.throw
+      | exact Post.bind Post.throw fun _ _ => Post.throw
+      | exact Post.bind' fun _ => Post.throw
+  | true =>
+  simp only [ite_true]
   refine Post.bind (post_evalOneV _ _ _) fun w ⟨tk, hw⟩ => ?_
   refine Post.bind (post_countsOf _ _) fun c hc => ?_
   obtain ⟨en, em⟩ := c
   refine Post.bind (post_header _ _ _ _) fun h hh => Post.bind' fun _ => ?_
   by_cases hle : en + em ≤ 2 * (Scc.Frontend.words τ).getD (en + em)
-  · exact Post.mono (post_true _) fun _ _ => ⟨tk, w, en, em, h, hw, hc, hh, hle⟩
+  · exact Post.mono (post_true _) fun _ _ => ⟨tk, w, en, em, h, hw, hc, hh, hle, by simp⟩
   · simp only [hle, ite_false]
     first
       | exact Post.throw
@@ -210,7 +237,19 @@ theorem post_xchg2 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (b i v : At) :
       atomV env i = some (tj, [j]) ∧ bufElem t = some (μ, u) ∧ Scc.Obj.regOf u = some r ∧
       Scc.Obj.slots u 0 0 = some sl ∧ atomV env v = some (tv, vs) ∧ sl.length = vs.length := by
   simp only [lowerOp]
-  refine Post.bind (post_evalAtV _ _) fun ⟨t, bw⟩ hb => Post.bind' fun ⟨base, off⟩ => ?_
+  refine Post.bind (post_evalAtV _ _) fun ⟨t, bw⟩ hb => ?_
+  dsimp only
+  split
+  · refine Post.bind (post_evalOneV _ _ _) fun j ⟨tj, hj⟩ => ?_
+    refine Post.bind (post_needSome _ _) fun ⟨μ, u⟩ he => ?_
+    dsimp only
+    refine Post.bind (post_slotLoc3 _ _ _ _ _) fun _ ⟨r, hr⟩ => ?_
+    refine Post.bind (post_evalAtV _ _) fun ⟨tv, vs⟩ hv => ?_
+    refine Post.bind (Spike.Lib.LowerNode.post_cellAddrs3 _ _ _ _ _) fun as ⟨sl, hsl, hl⟩ =>
+      Post.bind' fun _ => ?_
+    refine Post.bind (post_storeAt _ _ _) fun _ hst => Post.mono (post_true _) fun _ _ =>
+      ⟨t, bw, tj, j, μ, u, r, sl, tv, vs, hb, hj, he, hr, hsl, hv, by rw [← hl, hst]⟩
+  refine Post.bind' fun ⟨base, off⟩ => ?_
   refine Post.bind (post_evalOneV _ _ _) fun j ⟨tj, hj⟩ => ?_
   refine Post.bind (post_needSome _ _) fun ⟨μ, u⟩ he => ?_
   dsimp only
@@ -229,10 +268,10 @@ theorem post_xchg2 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (b i v : At) :
 def CsW (env : Env) (cs : List (String × Nat)) : Prop :=
   ∀ x k, cs.lookup x = some k → ∃ b v, env.find? (·.1 == x) = some b ∧ b.2.2 = [.imm v]
 
-/-- **A buffer is a register base and an immediate offset**: every variable
-of `bufs` (`body2`'s buffers). -/
+/-- **A buffer is a register base and the offset word 0**, of fewer than `2 ^ 28` elements:
+every variable of `bufs` (`body2`'s buffers). -/
 def BufW (env : Env) (bufs : List (String × Nat)) : Prop :=
-  ∀ x k, bufs.lookup x = some k → ∃ b q o, env.find? (·.1 == x) = some b ∧ b.2.2 = [.reg q, .imm o]
+  ∀ x k, bufs.lookup x = some k → k < 2 ^ 28 ∧ ∃ b q, env.find? (·.1 == x) = some b ∧ b.2.2 = [.reg q, imm 0]
 
 /-- The words at a layout's locative positions (`flatL`'s `none`) are
 registers. -/
@@ -337,18 +376,40 @@ theorem BufW.cons {env : Env} {bufs : List (String × Nat)} (h : BufW env bufs) 
   split at hy
   · cases hy
   · rename_i hyx
-    obtain ⟨b, q, o, hb, hv⟩ := h y k hy
-    exact ⟨b, q, o, by rw [find?_cons_name]; simp only [Ne.symm hyx, ↓reduceIte]; exact hb, hv⟩
+    obtain ⟨hk, b, q, hb, hv⟩ := h y k hy
+    exact ⟨hk, b, q, by rw [find?_cons_name]; simp only [Ne.symm hyx, ↓reduceIte]; exact hb, hv⟩
 
 theorem BufW.new {env : Env} {bufs : List (String × Nat)} (h : BufW env bufs) (x : String) (t : Ty)
-    (q : Reg) (o : UInt64) (k : Nat) : BufW ((x, t, [.reg q, .imm o]) :: env) ((x, k) :: unbuf x bufs) := by
+    (q : Reg) {k : Nat} (hk : k < 2 ^ 28) : BufW ((x, t, [.reg q, imm 0]) :: env) ((x, k) :: unbuf x bufs) := by
   intro y k' hy
   rw [lookup_cons_name] at hy
   split at hy
   · rename_i hyx
     subst hyx
-    exact ⟨(y, t, [.reg q, .imm o]), q, o, by rw [find?_cons_name]; simp, rfl⟩
+    cases hy
+    exact ⟨hk, (y, t, [.reg q, imm 0]), q, by rw [find?_cons_name]; simp, rfl⟩
   · exact h.cons x t _ y k' hy
+
+/-- **A lane store's slot fits a `disp32`**: a one-word scalar element at index `i < 2 ^ 28`
+of a buffer at offset word 0 is at displacement `8 · i < 2 ^ 31`. -/
+theorem slotAddr_fit2 (o : Scc.ObjLayout) (q : Reg) {u : Ty} {nu mu i : Nat}
+    (hs : Scc.Obj.slots u 0 0 = some [(false, 0)]) (hg : Scc.Obj.regOf u = some (nu, mu)) (hi : i < 2 ^ 28) :
+    disp32 (slotAddr o q (UInt64.ofNat 0 + UInt64.ofNat i * UInt64.ofNat (Scc.Obj.stride nu mu)) (false, 0)).disp
+      = true := by
+  simp only [Scc.Obj.regOf, hs, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hg
+  obtain ⟨h1, h2⟩ := hg
+  have hn : nu = 1 := by rw [← h1]; rfl
+  have hm : mu = 0 := by rw [← h2]; rfl
+  subst hn hm
+  have hi' : (UInt64.ofNat i).toNat = i := Nat.mod_eq_of_lt (by omega)
+  have hst : (UInt64.ofNat (Scc.Obj.stride 1 0)).toNat = 8 := rfl
+  have h0 : (UInt64.ofNat 0).toNat = 0 := rfl
+  have h8 : (UInt64.ofNat 0 + UInt64.ofNat i * UInt64.ofNat (Scc.Obj.stride 1 0)).toNat = 8 * i := by
+    rw [UInt64.toNat_add, UInt64.toNat_mul, hi', hst, h0]
+    omega
+  simp only [slotAddr, Bool.false_eq_true, ↓reduceIte, h8, disp32, Scc.Obj.halfBits]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  omega
 
 theorem atomV_var {env : Env} {y : String} {v : Ty × List Operand} (h : atomV env (.var y) = some v) :
     ∃ b, env.find? (·.1 == y) = some b ∧ v = (b.2.1, b.2.2) := by
@@ -572,21 +633,21 @@ theorem lowerC2_isSome {cx : Scc.Lower.Ctx} (hf : cx.frames = none) {p : Prog} (
         rw [lowerExpr] at h; simp only [setHere] at h; rw [bind_ok (modify_eq _ _)] at h
         obtain ⟨⟨t0, ws0⟩, s2, h1, -⟩ := bind_ok_inv h
         have hQ := hpost _ _ _ h1
-        obtain ⟨tk, w, en, em, hh, hcv, hcn, hhh, hw⟩ := post_newBuf2 cx env x c τ _ _ _ h1
+        obtain ⟨tk, w, en, em, hh, hcv, hcn, hhh, hw, hz⟩ := post_newBuf2 cx env x c τ _ _ _ h1
         obtain ⟨kv, hkv⟩ := atomV_const hCs hkk hcv
         simp only [List.cons.injEq, and_true] at hkv
         subst hkv
-        have hf1 := lowerOp_newBuf cx env x hcv hcn hhh hw hc1 rfl
+        have hf1 := lowerOp_newBuf cx env x hcv hcn hhh hw hz (elem2_notMixed hτ) hc1 rfl
         rw [hf1] at h1; cases h1
         rw [bind_ok hf1] at h
         obtain ⟨_, _, hmw, -⟩ := bind_ok_inv h
         obtain ⟨sc, hq, hmr⟩ := post_markWords _ _ _ _ _ hmw
         rw [bind_ok (markWords_eq hmr _)] at h
-        have hI := ih _ _ _ _ _ _ _ hm.2 (hR.cons hQ.1) (hB.new x hτ _ kk) (hBW.new x _ _ _ kk) (hCs.cons x _ _)
+        have hI := ih _ _ _ _ _ _ _ hm.2 (hR.cons hQ.1) (hB.new x hτ _ kk) (hBW.new x _ _ (of_decide_eq_true hm.1.2)) (hCs.cons x _ _)
           (fun h0 => by rw [halloc] at h0; cases h0) hWt (by simp [hc]) h l (k + 1)
         dsimp only at hI
         obtain ⟨r', hr'⟩ := Option.isSome_iff_exists.1 hI
-        simp [lowerC2, hcv, hcn, hhh, hw, hmr, hr']
+        simp [lowerC2, hz, hcv, hcn, hhh, hw, hmr, hr']
       · cases hm
     | xchgAt b i v =>
       rcases b with b | b | _ <;> rcases i with i | i | _ <;> try (simp [body2] at hb; done)
@@ -595,7 +656,7 @@ theorem lowerC2_isSome {cx : Scc.Lower.Ctx} (hf : cx.frames = none) {p : Prog} (
       split at hk
       · rename_i kk hbk
         obtain ⟨e0, τ, he0, ht0, hτ⟩ := hB b kk hbk
-        obtain ⟨e1, q, o, he1, hw1⟩ := hBW b kk hbk
+        obtain ⟨hk28, e1, q, he1, hw1⟩ := hBW b kk hbk
         rw [he0] at he1; cases he1
         rw [lowerExpr] at h; simp only [setHere] at h; rw [bind_ok (modify_eq _ _)] at h
         obtain ⟨⟨t0, ws0⟩, s2, h1, -⟩ := bind_ok_inv h
@@ -620,8 +681,11 @@ theorem lowerC2_isSome {cx : Scc.Lower.Ctx} (hf : cx.frames = none) {p : Prog} (
           exact ⟨w, rfl⟩
         obtain ⟨nu, mu⟩ := r
         have hbe' : bufElem e0.2.1 = some (.own, τ) := by rw [ht0]; rfl
-        have hrf : refO e0.2.2 = some (.reg q, .imm o) := by rw [hw1]; rfl
-        have hf1 := lowerOp_xchg cx env x hbv hrf hiv hbe' (by decide) hr hvv hsl hc1
+        have hrf : refO e0.2.2 = some (.reg q, .imm (UInt64.ofNat 0)) := by rw [hw1]; rfl
+        have hfit : disp32 (slotAddr cx.obj q (UInt64.ofNat 0 + UInt64.ofNat i * UInt64.ofNat (Scc.Obj.stride nu mu))
+            (false, 0)).disp = true :=
+          slotAddr_fit2 cx.obj q (i := i) hsl hr (by simp only [decide_eq_true_eq] at hk; omega)
+        have hf1 := lowerOp_xchg cx env x hbv hrf hiv hbe' (by decide) hr hvv hsl hfit hc1
         rw [hf1] at h1; cases h1
         rw [bind_ok hf1] at h
         obtain ⟨_, _, hmw, -⟩ := bind_ok_inv h
@@ -631,7 +695,11 @@ theorem lowerC2_isSome {cx : Scc.Lower.Ctx} (hf : cx.frames = none) {p : Prog} (
           (fun h0 => (hLoc h0).cons (locW_of_regs (by simp [IsReg]) hQ.1.2)) hWt (by simp [hc]) h l (k + 2)
         dsimp only at hI
         obtain ⟨r', hr'⟩ := Option.isSome_iff_exists.1 hI
-        simp [lowerC2, hbv, hrf, hiv, hbe', hr, hvv, hsl, hmr, hr', imm]
+        -- stepwise: a plain `simp` with the `disp32` test in the goal runs out of memory
+        simp only [lowerC2, hbv, hrf, hiv, hbe', hr, hvv, hsl]
+        dsimp only [bind, Option.bind, imm]
+        simp only [hrf, hbe', hr, hsl, hfit, hmr, hr', Bool.not_true, Bool.false_eq_true, ite_false]
+        rfl
       · cases hk
     | atom a =>
       simp only [body2, Bool.and_eq_true] at hb
@@ -908,7 +976,7 @@ theorem callee_plain {p : Prog} (hp : Accepted2 p = true) {cx2 : Cx2}
     exact hp.1.1.1.1.1.1.1.2
   simp only [callee2, callee1, Bool.and_eq_true, List.contains_iff_mem, bne_iff_ne, ne_eq,
     Bool.not_eq_true', hex] at hg
-  obtain ⟨⟨hgE, hgm⟩, hgx⟩ := hg
+  obtain ⟨⟨⟨hgE, hgm⟩, -⟩, hgx⟩ := hg
   obtain ⟨d0, hd0, hd0n⟩ := List.mem_map.1 (hearl g hgE)
   obtain ⟨dg, hdg⟩ := Option.isSome_iff_exists.1
     (List.find?_isSome.2 ⟨d0, hd0, by simp [hd0n]⟩ : (p.find? (·.name == g)).isSome = true)

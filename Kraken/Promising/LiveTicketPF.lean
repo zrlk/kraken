@@ -152,7 +152,7 @@ theorem henH (j : Nat) (hj : n ≤ j) : InstrEnabled Arch.armv8 fuel H (tr.cfg j
   have hb' := hb H t ht
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.armv8 H hT.prom (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO)
+  · obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.armv8 H hT.prom (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO)
        (mem := (tr.cfg j).mem)
     exact instrEnabled_of Arch.armv8 H ht h1 h2 h3
   · obtain ⟨sf, hex, -⟩ := exec_cmp _ (hS.at (by decide) (by decide) hpc)
@@ -161,20 +161,20 @@ theorem henH (j : Nat) (hj : n ≤ j) : InstrEnabled Arch.armv8 fuel H (tr.cfg j
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.armv8 H (exec_bne _ (hS.at (by decide) (by decide) hpc))
        (mem := (tr.cfg j).mem)
     exact instrEnabled_of Arch.armv8 H ht h1 h2 (h3.trans hT.prom)
-  · obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.armv8 H hT.prom (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc)
+  · obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.armv8 H hT.prom (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac)
        (mem := (tr.cfg j).mem)
     exact instrEnabled_of Arch.armv8 H ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.armv8 H (exec_add5 _ (hS.at (by decide) (by decide) hpc))
        (mem := (tr.cfg j).mem)
     exact instrEnabled_of Arch.armv8 H ht h1 h2 (h3.trans hT.prom)
   · obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.armv8 H hT.prom hb'
-      (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) 
+      (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) 
     exact instrEnabled_of Arch.armv8 H ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.armv8 H (exec_add4 _ (hS.at (by decide) (by decide) hpc))
        (mem := (tr.cfg j).mem)
     exact instrEnabled_of Arch.armv8 H ht h1 h2 (h3.trans hT.prom)
   · obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.armv8 H hT.prom hb'
-      (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) 
+      (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) 
     exact instrEnabled_of Arch.armv8 H ht h1 h2 h3
 
 /-- **`H`'s next step** (weak fairness): from index `j`, `H` is unchanged

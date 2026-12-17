@@ -12,6 +12,7 @@ placement at every state is not available.
 - `proW_w2_ofF`: `proW_w2` at the restricted placement;
 - `proW_w2F`: `proW_w2C` at the restricted placement.
 -/
+import Spike.Lib.LowerX64.ProgC3
 import Spike.Lib.LowerX64.ProW2
 
 namespace Spike.Lib.LowerX64
@@ -105,13 +106,14 @@ theorem proW_w2_ofF {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells l
     (hPl : ∀ σ c, JE σ c → ∀ s : State, F s.st.1 →
       (∀ i < 6, s.st.1.regs.get64 (argXs.getD i .rdi) = σ.regs.get64 (argXs.getD i .rdi)) →
       PlacedS Λ lbl s c fs)
-    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs) :
+    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c fs) K exe endPc R F ms
       ((_root_.Executable.labels exe).label fn) Z 8 L zl zf z1 z2 zs ps JE := by
   have hS := proW_sfactsP (lbl := lbl) (ms := ms) (J := fun σ c => c = X64Consumer.c0 ∧ ∃ c', JE σ c') hI hin hps
     Spike.Lib.X64.Flow.Ret0.Inst.cfacts_c0 (fun _ _ h => h.1) (fun σ _ ⟨_, c', h⟩ => htp σ c' h) hph hR hR8 hlo
     hhi hl hh hZ hmr hun hsub hfit hFO
-  exact XProW.w2 hp hS (XProW.w2Part hab (proW_placedSF hFS hPl) (proW_noWr hI hin hps htp hR hlo hhi hZ hun)) hJ
+  exact XProW.w2 hp hS (XProW.w2Part hab (proW_placedSF hFS hPl) (proW_noWr (hL8 := hL8) hI hin hps htp hR hlo hhi hZ hun)) hJ
 
 end Pro
 
@@ -124,6 +126,34 @@ variable {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : 
   {lsize : Lsize} {fs : List TermRun.Frame}
   {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 → List (Directive × Nat) → Prop}
   {i : Expr → String → Nat → Option Nat} {T : Expr → Prop} {d : Decl}
+
+/-- **`proW_w2F` at a tail block's code facts** (`FnCode3`). -/
+theorem proW_w2F3 (c : FnCode3 exe cells endPc RaOk Cd i T d) {ms : MemSide isa} {kp : Nat}
+    (hI : InstOk exe endPc cells lab μ own Tk K okPc ph kp)
+    {JE : AS → Ctl → Prop} {tp : UInt64} (htp : ∀ σ c, JE σ c → σ.regs.fsBase = tp)
+    (hph : ProPh okPc ph lab c.fn (Scc.Emit.X64.labelOf c.fr.fn "chk") (Int64.ofInt c.fr.size) (proL c.fr)
+      c.zl c.zf c.z1 c.z2 c.zs c.ps)
+    {R : Region} {F : MachineData → Prop} (hR : R.OK) (hR8 : R.base.toNat % 8 = 0)
+    (hlo : R.lo ≤ -8 - (c.fr.size : Int)) (hhi : 0 ≤ R.hi) (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0)
+    (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨limA tp, 8⟩ = true)
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hp : ProgNoS ZBad p) (hFS : FStable R F)
+    (hab : XProW (fun s _ => AbSt μ Ab s) (fun _ _ => False) exe endPc R F ms
+      ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit)
+      (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE)
+    (hPl : ∀ σ c, JE σ c → ∀ s : State, F s.st.1 →
+      (∀ i < 6, s.st.1.regs.get64 (argXs.getD i .rdi) = σ.regs.get64 (argXs.getD i .rdi)) →
+      PlacedS Λ lbl s c fs)
+    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
+    XProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c fs) K exe endPc R F ms
+      ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit)
+      (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE := by
+  have h1 := c.h1
+  have hZ : (Int64.ofInt c.fr.size).toInt = c.fr.size := toInt_ofInt_small (by omega) (by omega)
+  exact proW_w2_ofF (hL8 := hL8) hI c.hpro c.hps htp hph hR hR8 (by rw [hZ]; exact hlo) hhi hl hh (by rw [hZ]; omega) hmr hun
+    hsub hfit hFO hp hFS hab hPl hJ
 
 /-- **A compiled block's prologue inside `W2`, placed under the frame
 condition**: `proW_w2C` with the placement `hPl` asked only at states in
@@ -145,14 +175,12 @@ theorem proW_w2F (c : FnCode2 exe cells endPc RaOk Cd i T d) {ms : MemSide isa} 
     (hPl : ∀ σ c, JE σ c → ∀ s : State, F s.st.1 →
       (∀ i < 6, s.st.1.regs.get64 (argXs.getD i .rdi) = σ.regs.get64 (argXs.getD i .rdi)) →
       PlacedS Λ lbl s c fs)
-    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs) :
+    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c fs) K exe endPc R F ms
       ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit)
-      (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE := by
-  have h1 := c.h1
-  have hZ : (Int64.ofInt c.fr.size).toInt = c.fr.size := toInt_ofInt_small (by omega) (by omega)
-  exact proW_w2_ofF hI c.hpro c.hps htp hph hR hR8 (by rw [hZ]; exact hlo) hhi hl hh (by rw [hZ]; omega) hmr hun
-    hsub hfit hFO hp hFS hab hPl hJ
+      (proL c.fr) c.zl c.zf c.z1 c.z2 c.zs c.ps JE :=
+  proW_w2F3 (hL8 := hL8) (FnCode3.ofC2 c) hI htp hph hR hR8 hlo hhi hl hh hmr hun hsub hfit hFO hp hFS hab hPl hJ
 
 end Code
 
@@ -166,3 +194,6 @@ end Spike.Lib.LowerX64
 #guard_msgs in #print axioms Spike.Lib.LowerX64.proW_w2_ofF
 /-- info: 'Spike.Lib.LowerX64.proW_w2F' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.proW_w2F
+
+/-- info: 'Spike.Lib.LowerX64.proW_w2F3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.proW_w2F3

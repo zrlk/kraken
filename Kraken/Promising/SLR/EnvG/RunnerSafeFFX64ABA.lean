@@ -37,14 +37,15 @@ theorem split_get_none [_root_.Layout] {m : DataMem} (hs : Split abaS m) :
 
 /-- **`treiber_aba_tagged.kl` with the runner's declarations: the ABA
 outcome is impossible, and no step faults.** For every valid layout of the
-image in which `head` is 16-aligned and `A`, `B` are distinct and non-null,
+image in which `head` is 16-aligned, `A`, `B` are distinct and non-null and
+`head`, `A`, `B` are naturally aligned (`abaS.Aligned`),
 both threads with sized declarations `ds` agreeing on `abaS`, thread `0`
 from `p0` and thread `1` from `p1` on private stacks split from `abaS`, and
 the initial memory `head = {A, 0}`, `A.next = B`, `B.next = 0` (`IV`). -/
 theorem x64_treiber_aba_tagged_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout abaImageV)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
     (hal : isAligned 16 (symV "head") = true) (hA : symV "A" ≠ 0) (hB : symV "B" ≠ 0)
-    (hAB : symV "A" ≠ symV "B") (hag : ds.AgreesOn abaS)
+    (hAB : symV "A" ≠ symV "B") (halS : abaS.Aligned) (hag : ds.AgreesOn abaS)
     {s0 s1 : isa.State} {initMem : List (Loc × Val)} (h0 : StartV ds "p0" s0) (h1 : StartV ds "p1" s1)
     (hs0 : Split abaS s0.st.1.dmem) (hs1 : Split abaS s1.st.1.dmem)
     (hiv : IV abaP (Config.init [s0, s1] initMem).mem) :
@@ -55,7 +56,7 @@ theorem x64_treiber_aba_tagged_runner_safe_faultFree [layout : _root_.Layout]
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
   ⟨fun _ hc hf => x64_treiber_aba_tagged_never hsz hal hA hB hAB h0 h1 (split_get_none hs0).1
       (split_get_none hs1).1 (split_get_none hs1).2 hiv hc hf,
-    x64_treiber_aba_tagged_runner_faultFree hsz hal hag h0 h1 hs0 hs1 hiv⟩
+    x64_treiber_aba_tagged_runner_faultFree hsz hal halS hag h0 h1 hs0 hs1 hiv⟩
 
 end Kraken.Promising.X64.EnvG.VecABA
 

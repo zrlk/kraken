@@ -1,290 +1,93 @@
-# scc release note: `wake.w` and `hello.w` certified on AArch64 and x86-64 at their executables; `hello1.w` and `ret0.w` on AArch64 and x86-64; `--granule` certificates for `Accepted0`/`Accepted1` programs; sources at the program's label base
+# scc release note: `wake.w` and `hello.w` certified on AArch64 and x86-64 at their executables; `hello1.w` and `ret0.w` on AArch64 and x86-64; `--granule` certificates for `Accepted0`/`Accepted1` programs; sources at the program's label base; single-copy atomicity per ISA (rule H) in Kraken's model
 
 This note states what this release of `scc` proves, what it trusts, and what
 it does not cover. Statements are quoted from the source tree.
 
-## New in this release: label bases, the morestack return map, self-identifying object headers, parameter roots and GC maps format version 2, WeakCore's creation release and later releases, device accesses, device memory, device arrays and the `.u` front end (uncertified), the import check of the trusted files, address aliases in the Promising model, a Wi-Fi library, compare-and-swap (uncertified), WeakCore's windows release, an optional quality back end (untrusted), and the AArch64 written-back base fix in Kraken's model
+## New in this release: single-copy atomicity per ISA (rule H) in Kraken's model, the x86-64 runtime with 24 routine slots, sums, handler binding and lending, device-start layouts, three-word locatives to mixed pointees, and WeakCore's lending release
 
 The certified programs, ISAs and `certify.sh` paths are those of the
 previous release. Every statement the previous release quoted in §1 was
-compared with its text in this tree; the changed ones are quoted in §1 as
-they now read. The only changes are these:
+compared with its text in this tree, and none of them changed. The changes
+are these:
 
-- **The source machine starts at the program's label base.** WeakCore
-  release 11 reserves the allocation labels below a configuration's label
-  base for code labels (`TermInit.InitShape`). Every start of the source
-  semantics takes the base as an argument, and a program's starts are at
-  `labelBase p` (`Scc/Sem/SrcExt.lean`), the number of its declarations.
-  The single-thread source parameters take it too (`Spike.Lib.srcP1 arch
-  b`). The generic compiler theorems and the `ret0` theorems now hold at
-  every base: they gain an implicit `{lbs : Nat}` and state the source as
-  `srcP1 arch lbs` (`a64_scc_correctE_text_closedAt1`,
-  `x64_scc_correctE_text_closedAt1`, the `_final` and `_tail` forms,
-  `ret0_correct`, `ret0_linked_correct`, `ret0_linked_correctG`,
-  `lld_linked_correctG`, `ret0_correctG`). The `wake` and `hello` root
-  statements name the program's base (`wakeLbs`, `helloLbs`, defined as
-  `labelBase` of the program and kept folded). The final `wake`, `hello`
-  and `hello1` statements read as before; their source semantics now start
-  at the program's base. `certify.sh`'s generated `prog_correct_linked`
-  states the source at `srcP1 arch (labelBase prog_src)`.
-- **Every unit's GC tables carry the morestack return map.** All checked-in
-  executables under `Scc/Test/elf/` are relinked; their SHA-256 pins and
-  the layouts derived from them change (§2). `Scc/Test/elf.sh
-  --relink-check` reproduces them byte for byte. The x86-64 `ld.lld` test
-  executable is linked with `-z separate-code`.
-- **A root-map slot read before it is written is refused.** In every mode,
-  scc refuses (status 2) a program in which a GC root map lists a heap slot
-  that is not written on every path to the map's safe point
-  (`Scc/Cert/DefAssign.lean`, untrusted); stack slots are not refused. The
-  survey compilers `scc_da_x64` and `scc_da_arm` (new lake executables, not
-  default targets) list every such slot.
-- **Certificates fail fast** when their placement statement is false, and
-  the AArch64 frame-map check classifies frame allocations over 4 KiB (the
-  whole `x16` run) and the epilogue's frame-record reloads.
-- **Trusted definitions that changed.** `tools/trusted_check.sh 236ebedf`
-  lists the trusted files that differ from the previous release (§3). Those
-  under the quoted statements:
-  - *Value representations* (`Scc/Sem/Correct.lean`). `ValRep` and
-    `LocRep`, which `Correct`'s register and memory clauses use, are now
-    `ValRepT Tint.exact` and `LocRepT Tint.exact`, defined over the
-    reference representations `RefRep` and `RefBase`. A tint relates a
-    reference to the target words that may represent it; `Tint.exact`
-    admits only the word itself. At the exact tint both relations are the
-    previous ones by definition: two `example … := Iff.rfl` in the file
-    state it, so `Correct` means what it meant. `RefRep` and `RefBase` are
-    sealed (`irreducible`), and `tools/refrep_gate.py` refuses unfolding
-    them outside `Correct.lean`.
-  - *Device events* (`Scc/Sem/Kernel.lean`, `Wide.lean`, `Fits.lean`,
-    `Coh.lean`, `OwnWord.lean`, `CertProm.lean`, `ViewCut.lean`). Kraken's
-    device observer adds device reads and writes to its instruction trees
-    and a device field to memory messages; the kernel model's `Touches`
-    treats a device read as a load and a device write as a store, and the
-    run invariants prove their device cases. scc's target model uses
-    Kraken's semantics without device windows, which is the previous
-    semantics (`toEvD [] = toEv`, `toEvD_nil`), so these cases do not arise
-    for scc's output.
-  - *The source machine* (`Scc/Sem/SrcExt.lean`, `SrcExtStep.lean`,
-    `SrcStart.lean`, `SrcOut.lean`, `Target.lean`, `PubFree.lean`): the
-    label base (above); WeakCore's `TrustedStep` in place of `Spawn`, with
-    scc's own thread bound `SrcParams.cap` kept in `SpawnBy`, which only
-    narrows the source's runs; `SrcParams.init` has no default. WeakCore's
-    `TermRun.Step` has a third case, a havoc move on device memory
-    (`TermRun.HavocStep`), which is not a `StepBy` step, and
-    `StepBy.of_step` takes as a hypothesis that the step is not a havoc
-    move. The certified fragments (`Accepted0`, `Accepted1`, `Accepted2`)
-    list the operations they admit, and `devNew`, which creates device
-    memory, is not among them, so no certified program has device memory.
-    This holds by the fragments' definitions; no theorem states it. `pf_havoc` shows a havoc move keeps `RunPF`.
-  - *The front end* (`Scc/Frontend.lean`): the forms accepted below
-    (uncertified). It now admits WeakCore's mode `dev` and `devNew`; the
-    lowering accepts device memory only for `--host raw` on x86-64 (below).
-  - *The certificate specification* (`Scc/Lower/SpecA64.lean`,
-    `SpecX64.lean`, `Spec1.lean`, `Spec2.lean`): `framesOf` computes the
-    argument areas once per program and `framesOf_eq_ctxOf` (`rfl`) equates
-    it with the previous definition; under `--host raw` the listing re-runs
-    `kabiFirst` after the granule pass; the fragment walkers refuse `iflt`.
-  - *The GC tables* (`Scc/Cert/Maps*.lean`): every unit's tables carry a
-    rootless, frameless map entry (kind word 258, `msRetKindWord`) at
-    morestack's return, `readTables` reads it back and `checkTablesWith`
-    refuses tables without it; the AArch64 frame-map classification of
-    frames over 4 KiB and of the epilogue's frame-record reloads.
-  - *The driver* (`Scc/Cli.lean`): `--host raw` always runs the granule
-    pass; `.u` and `.unit` inputs, and `--check-only` on programs that are
-    not whole; `--gc lvb`; the device refusals of `--cert`,
-    `--blocks`, `--code` and `--granule`.
-  - *Certificates and drivers* (`Scc/Cert/Gen.lean`, `Spike/Test/Cert/*`,
-    `Scc/Test/certify.sh`): fail-fast certificates; the 12 checked-in
-    certificates regenerated for the new tables; `prog_correct_linked` at
-    the program's label base. `Spike/Test/HelloLinkedX64.lean`'s concrete
-    layout has `.data` at `0x407a30`.
-  - *Kraken*: device windows and the device observer, address aliases (new
-    modules), barrier domains (`DMB NSH`/`ISH`/`OSH` read as `SY`), and the
-    opt-in AArch64 pair flag `Decls.pairUndeclOne` (off by default; off, the
-    pair predicates equal their previous definitions,
-    `pairIsOneLoc_of_flag_false`, `caspIsOneLoc_of_flag_false`).
-  - *Statement-level definitions moved into trusted files.* The loader's
-    parse checks `Link.X64.parsesTo` and `Link.A64.parsesTo` (now in
-    `Scc/Sem/LoadX64.lean` and `Scc/Sem/LoadA64.lean`) and the allocator
-    arena size `PlaceOK.allocCells` (now in `Scc/Cert/Link.lean`), with their
-    names and bodies unchanged. `Spike/Test/HelloLinkedX64.lean` gains a
-    `#guard` tying `helloAsm.text` byte for byte to
-    `Scc/Test/elf/hellox64/hello.s`. The trusted filter now also covers
-    `Scc/Cert/SrcTerm.lean`, `Scc/Test/Src.lean`, `Scc/Test/hello.w`,
-    `Kraken.lean`, `Scc.lean`, `Scc/MainX64.lean`, `Scc/MainArm.lean`,
-    `Scc/Cli.lean` (exactly) and the check's own two files.
-- **Imports from trusted files are checked.** `tools/trusted_check.sh` also
-  lists every import from a trusted `.lean` file to an untrusted module and
-  compares the list with `tools/trusted_imports.txt`, where each such edge
-  (129) has a class and the evidence for it; a new, removed or unreviewed
-  edge is a difference. The WeakCore release is pinned by the `@weakcore`
-  line (the git tree of `WeakCore/` and the md5 of `WeakCore.lean`), and the
-  file of every module that a class-C edge imports (a trusted meaning
-  depends on it) by an `@pin` line. A pin covers the module's own file only,
-  not the modules it imports; the C edges remain open gaps, listed in
-  `tools/trusted_imports.txt`. The release redacts comments in some WeakCore
-  files; the `@weakcore` pin in trusted_imports.txt therefore names the
-  redacted tree, not WeakCore's published release. Likewise, the `@pin`
-  lines of the pinned modules whose comments the release redacts name the
-  files as released. WeakCore's own release 4eb9d4e0 and its follow-up is the `WeakCore/` tree
-  08f7d8896eb6c76df202dfb1b88228015886fbd3 with `WeakCore.lean` md5
-  e869078ef163a5c69478b567202f0451; the released files differ from it only in the
-  redacted comments and README text, which `git diff` between the two trees
-  shows.
-- **WeakCore** moves from release 7 through its creation release, release
-  7630fcf5 (whose bounds test learns in the "not less" branch of `iflt`) and
-  the device-arrays release to release 4eb9d4e0 (device windows, code
-  values as code labels, handler binding) and its follow-up (next section).
-- **Accepted, lowered, uncertified.** These are outside every certified
-  fragment: `certify.sh` answers exit 3 for programs that use them, and
-  `--cert`, `--blocks`, `--code` and `--granule` refuse programs with device
-  accesses.
-  - device registers and device declarations, indexed device registers,
-    device starts (`EntryArg.board`) and device loads that wait for their
-    value (`dsb ld` on AArch64, `lfence` on x86-64); exact-width device
-    stores; device-memory cells in the IR;
-  - nullable references (`Ptr?`, `null`, `ifnull`), restricted functions,
-    index `mod` and `&`, the comparison form `iflt`, and fence spellings
-    `sy`/`ld`/`st` with the device barriers;
-  - `spawnI`, lowered as `spawn` (no compiler theorem covers it);
-  - the `.u` front end (`Scc/UFront.lean`): `scc prog.u` elaborates a unit
-    file to core text and checks it with the frontend; interface files
-    (`.i`), byte-string and constant-array literals;
-  - `--gc lvb`: a loaded-value barrier in a temporary IR form;
-  - device memory (`devNew`, `Ptr dev` and `Loc dev` cells), for `--host
-    raw` on x86-64 only (`Scc/Lower/DevMem.lean`; `--host linux` and AArch64
-    are refused): creation is a call of kernel routine slot 14, and each
-    integer cell is accessed at its exact width. Every x86-64 raw unit has
-    the 17-slot routine table (the 14 base slots and the three device-memory
-    slots 14-16), whether or not it uses device memory; AArch64 units keep
-    the 14 base slots. Nothing frees device memory (there is no collector).
-    Tests: `Scc/Test/devmem/`;
-  - device arrays (`devNew[t] h n`: `n` zero-filled slots of a fixed-width
-    integer type or a record of them; `ifnull` binds the device buffer, and
-    `b[i]` adds `i` times the stride to the locative's byte offset), and
-    `devMap`/`devUnmap`, lowered to kernel routine slots 15 and 16 (refused
-    in restricted functions). `xchg`, `cas`, `loadAt`, `xchgAt` and
-    `bufInit` are refused on device memory, as are element types other than
-    fixed-width integers and records of them, and indexing before the null
-    test (fixtures
-    `Scc/Test/reject_devarr_*.w`, `reject_devmap_restricted.w`);
-  - `.unit` inputs (WeakCore's unit elaborator) and `--check-only` on
-    programs that are not whole (`Scc/Test/units.sh`), and an implicit unit
-    for a plain `.u` root (`SCC_IMPLICIT_UNIT`; a prototype, off by
-    default). The names the literal pass generates are now plain
-    identifiers (`lit_L_C_...`), so the core text of a program with
-    byte-string or constant-array literals changes in those names.
-- **`--host raw`** always emits the unit routine table, and its output goes
-  through the granule pass.
-- **Kraken.** Address aliases as an event-tree transformation on both ISAs
-  (`Kraken/Promising/Alias*.lean`, `ALIAS.md`), device windows and a device
-  observer, barrier domain options following the Arm ARM M.d edition, and a
-  pinned herd7 oracle (binary, models and run directory) with the lowering
-  litmus corpus regenerated under it (`Kraken/Litmus/corpus/ORACLE.txt`).
-- **`wifi/`**: a WPA2-PSK station library in the `.u` surface language
-  (SHA-1, HMAC, PBKDF2, the 802.11 PRF, AES-128, AES key wrap, AES-CMAC,
-  802.11 frames, the supplicant and station state machine) with tests
-  against the published vectors (`wifi/README.md`). Nothing in it is
-  certified.
-- `Scc/Test/ping/`: Ethernet, ARP, ICMP and a split virtqueue in the
-  surface language, tested against an independent reference
-  (`Scc/Test/ping/ref.py`). Uncertified.
-- **Self-identifying object headers.** The header word now starts with
-  three tag bits, all ones (`ObjLayout`: tag 3, kind 2, gc 3, then `n`,
-  `m` and `len` at their previous shifts). The header test
-  (`Scc.Obj.isHeader`: low bits `111` and at least `2^8`) separates every
-  header from every trace word, kernel-checked against WeakCore's niche
-  encoding (`Scc/Lower/HeaderTag.lean`). The front end and the lowering
-  refuse the two shapes that would break it: a niche sum of 256 or more
-  arms and an array of zero-width elements (`Scc/Test/reject_nichearms.w`,
-  `reject_zerowidth.w`). `Scc/LAYOUT.md` §2 and §8 state the encoding and
-  the reservation. Every header immediate changes, so the certificates and
-  the ELF fixtures are regenerated (§2).
-- **Parameter roots at a function's entry.** The root maps at a function's
-  own entry list exactly its tagged parameters: the register parameters,
-  and every tagged stack parameter in place at `16 + 8j` above the frame
-  record. Before, a collection at the entry of a function whose parameters
-  arrive on the stack could miss those words, and one taken in the grow
-  stub could keep stale words alive. The table checker cross-checks the
-  grow stub's call map against the parameters (`growOk`). The GC
-  descriptor's version is 2, and version-1 tables are refused.
-- **GC maps format version 2** on both ISAs: six-word entries, whose sixth
-  word `n_saves` is always 0, as `n_derived` is. scc's reader refuses other
-  versions and a non-zero `n_saves`.
-- **`--gc lvb`**: every function, restricted ones included, reads the
-  barrier mask from the TCB (`Tcb.badMask`); no unit has a mask data word.
-- **More untrusted checks of the GC tables** over scc's assembler text:
-  `Scc/Test/derivchk.py` (no derived address live at a safe point; the grow
-  stubs' entries; tagged stack parameters), `mapsv2check.py` (a static
-  check of the version-2 maps), `stackparam2.py` (tagged stack parameters
-  without the grow stub), and `plantcheck.py`, their negative controls
-  (planted defects must fail them). `Scc/Test/kabislots.py` checks scc's
-  x86-64 routine count against the runtime's.
-- **`wifi/`**: aborting writes (`putBx`, `put2x`, `put4x`) for the PRF label
-  and the AES test fixtures, and an untrusted lint (`tools/z5_lint.py`,
-  with a fixture test) that refuses a dropped status of a checked writer;
-  `wifi/run_tests.sh` runs it first.
-- `runtime/efi/` loads raw units with their own routine table (x86-64). It
-  remains an unverified preview outside every statement. Its loader
-  accepts 14 kernel routine slots, fewer than the 17 that this scc emits
-  for x86-64 (see "Known issues").
-- **Compare-and-swap.** The IR has a compare-and-swap instruction, `cas`,
-  lowered on `pub` cells on both ISAs, with defensive refusals in the
-  lowerings. The front end accepts it outside the certified fragment:
-  `certify.sh` answers exit 3 for a program that uses it
-  (`Scc/Test/cas_lock.w`). The Spike inductions and lowering lemmas gain
-  its arms; run, reject and coverage tests (`Scc/Test/cas_*.w`).
-- **An optional quality back end** (`Scc/Be/`, untrusted): register
-  allocation and inlining for x86-64, in three executables that are not
-  default targets and that `scc` does not run (`scc-be-x64`,
-  `scc-be-lean`, `scc-be-check`), with comparison and inspection scripts
-  (`tools/be_*`) and fixtures. Nothing it emits is certified, and it
-  refuses `cas`.
-- **A parser comparison harness** (`Scc/Test/ParserEquiv.lean`): it runs
-  two parser and printer pairs on every core text the repository holds and
-  compares the parses, the printed programs and the round trips; both
-  sides are WeakCore's core parser and printer for now. It also records
-  the core text scc prints for every `.u` and `.unit` program
-  (`Scc/Test/parser_equiv_golden/`) and checks it byte for byte.
-- **Device starts and windows.** scc's device-start checks follow
-  WeakCore's windows release: an argument type that holds a window, a
-  shared window or a shared register is refused, as are window handles and
-  line tokens; no window operation is lowered.
-- **Kraken: the AArch64 written-back base.** A pre- or post-indexed `STR`,
-  `STRB` or `STRH` no longer makes its written-back base register depend
-  on the stored data: the data feeds the store only. This makes Kraken
-  weaker than herd7 on `MP+dmb.st+wb`, which herd7 forbids and hardware
-  shows; the litmus corpus records that test with an Arm ARM oracle, and
-  `Kraken/Litmus/KNOWN_GAPS.md` lists the difference. Every other verdict
-  in the five AArch64 corpora is unchanged.
-- **Kraken: `MemFair` is an assumption about the platform.** The liveness
-  theorems' fairness premise `MemFair` is documented as an assumption, not
-  a fact of the hardware: the Arm ARM text supports it, but Cortex-A720
-  erratum 2659723 can break it, and on x86 it is a modelling assumption
-  (`Kraken/Promising/LiveTrace.lean`). The liveness theorems apply to a
-  machine only if its runs meet `MemFair`.
-
-The trusted files that changed since the previous release are listed by
-`tools/trusted_check.sh 236ebedf` against this release's
-`tools/trusted_paths.md5` (§3).
+- **Rule H: single-copy atomicity per ISA.** Kraken's memory model now
+  says, per ISA, which accesses are one single-copy-atomic event, and
+  treats every other access as a fault (`atomicOK` in
+  `Kraken/Promising/X64.lean` and `Kraken/Promising/AArch64.lean`). On
+  x86-64 a plain access is one event if it is naturally aligned, or if it
+  is smaller than 8 bytes and stays inside one aligned 8-byte word; a
+  locked read-modify-write is one event if it stays inside one 64-byte
+  cache line. On AArch64 every access must be naturally aligned (the
+  FEAT_LSE2 row for unaligned plain accesses inside a 16-byte block is in
+  the model and switched off). An access that is not one event is a fault,
+  and Kraken makes no claim about the execution after it. The previous
+  model treated every access as one event, which tearing observed on x86-64
+  and AArch64 hardware contradicts (see the commit message).
+- **What rule H costs the statements.** For certified scc output it adds
+  no premise: `Correct`'s progress clause forbids every reachable fault, and
+  under rule H a misaligned shared access is a fault, so every shared access
+  of a certified program satisfies rule H. The lowering proofs derive the
+  alignment from facts they already had (8-aligned runtime and allocator
+  words, 16-aligned arena and pair granules); no end theorem gained a
+  hypothesis. In Kraken's own examples, specifications and per-thread
+  invariants carry an alignment premise for every shared access, the
+  no-fault premises are stated in the layout-aware form `DirsNoFaultLW`
+  (`DirsNoFault` implies it, by `DirsNoFault.toLW`), and
+  `Kraken/Examples/LockFree/THEOREMS.md` is regenerated. The x86-64
+  Treiber popper's per-thread no-fault statements that relied on the old
+  rule are removed (`Kraken/Litmus/KNOWN_GAPS.md`, "Per-thread no-fault
+  statements under rule H (x86-64)").
+- **The target semantics' unmapped-store examples.** `Scc/Sem/TargetA64.lean`
+  and `Scc/Sem/TargetX64.lean` check a store just past the heap at an
+  aligned address; an 8-byte store straddling the heap's end is now an
+  alignment fault before any access, and a new `#guard_msgs` example states
+  that fault message.
+- **The x86-64 runtime accepts exactly 24 routine slots.** This scc emits 24
+  kernel routine slots for an x86-64 raw unit, and the EFI runtime in this
+  release (`runtime/efi/`) has the same 24 slots and refuses a unit with any
+  other count; the older 17-slot count is gone. The runtime is still not
+  verified and not covered ("5. Scope and caveats").
+- **The runtime's font host tool** (`runtime/efi/generate_font.cc`) no
+  longer needs the C++ standard library, so `runtime/efi/build.sh` builds
+  with current toolchains; the font tables it writes are unchanged.
+- **Sums (uncertified).** scc lays out and lowers sums with a niche,
+  enumeration sums, wide sums and boxed sums; a trace word is classified by
+  its value (`Scc/LAYOUT.md`). Sums are outside the certified fragment.
+- **Handler binding and lending (uncertified).** scc carries handler binding
+  and lending from the front end to the lowering. A call to a block named
+  `rebind` is not a `callOk` call (`Scc/Lower/Spec1.lean`): `rebind` is
+  handler binding's kernel routine.
+- **Locatives to a mixed pointee.** A locative whose pointee has both scalar
+  and trace words is three words (base and one offset per region); the
+  fragment's one-word types exclude it (`Scc/Lower/Spec2.lean`).
+- **Device starts.** `--start virtio-net|rtl8168` gives the layout of a
+  device start's start block (`runtime/efi/stub/start.h`); the unit checks
+  its version.
+- **Compiler theorems on the post-pass text.** The closed compiler theorems
+  on the post-pass text reach `Accepted3a` on both ISAs
+  (`x64_scc_correctE_text_closed3_final`,
+  `a64_scc_correctE_text_closed3_final`; untrusted proofs).
+- **Trusted definitions that changed.** `tools/trusted_check.sh 7ca5791a`
+  against this release's `tools/trusted_paths.md5` lists 8 files added,
+  none removed and 380 changed. 354 of the changes are under
+  `Kraken/Promising/` (rule H and its proofs); the others are the target
+  semantics' examples above, `Scc/Lower/Spec1.lean` and
+  `Scc/Lower/Spec2.lean` (above), `Scc/Sem/PubFree.lean` and
+  `Scc/Sem/SrcExt.lean` (WeakCore's allocation step), the runtime
+  certificates' alignment facts (`Scc/Cert/Rt/Dom*.lean`,
+  `Scc/Cert/Rt/Wide*.lean`), the trusted drivers and fixtures
+  (`certify.sh`, `run.sh`, the `hello1rawx64` executable), and the
+  trusted-file lists themselves.
 
 ## Known issues
 
-- **Split and mixed-size accesses are unsound against observed hardware.**
-  Kraken's rules for accesses split across a cache line and for mixed-size
-  accesses do not match tearing observed on real machines: on x86-64, an
-  access split across a cache line; on AArch64, an 8-byte access that
-  crosses byte 60 of a 64-byte line. Kraken's model treats such an access
-  as if it could not tear, so a statement that depends on such an access
-  may not hold on that hardware. A repair is pending, and a follow-up
-  release will carry it.
-- **x86-64 raw units need a newer runtime.** For x86-64, this scc emits a
-  kernel routine table of 17 slots: the 14 base slots and the three
-  device-memory slots. The EFI runtime in this release (`runtime/efi/`)
-  accepts only 14, so its loader refuses every x86-64 raw unit that this
-  scc builds. Such units need the runtime of the published `rt-unitkabi`
-  branch at commit a7dcc820, which accepts 17 slots; the follow-up release
-  will carry that runtime. This release makes no claim about running
-  x86-64 raw units with the runtime it contains.
+- **Kraken is stricter than the hardware in three places.** The FEAT_LSE2
+  row for unaligned plain AArch64 accesses inside a 16-byte block is
+  switched off until its proof is done; AArch64 exclusive, atomic and
+  acquire/release accesses must be naturally aligned; and an x86-64 split
+  lock is a fault. A program that relies on any of these hardware
+  guarantees is outside the statements; loosening a rule is a later
+  decision.
 - **An x86 platform erratum.** Intel documents erratum 018 of the Alder
   Lake-N and Twin Lake processors (stepping N0), "CPU May Not Load The
   Most Recent Data": a read on one logical processor may not receive the
@@ -295,84 +98,38 @@ The trusted files that changed since the previous release are listed by
   theorems apply to such a machine only if its firmware carries the fix,
   and we have not verified that for any board (`Kraken/Litmus/KNOWN_GAPS.md`,
   "Platform errata (x86)").
+- **The device start drift test reports N/A.** `Scc/Test/devpage/board.sh`
+  checks the start block layouts against a runtime's
+  `runtime/efi/stub/start.h`. The device start drift test needs a runtime
+  with start.h; this release ships none, so it reports N/A (and
+  `tools/quick_gate.sh` shows "drift N/A") unless `RT` and `RT_REV` name a
+  runtime that has one. The board script's other checks run as before.
 
-## WeakCore release 4eb9d4e0 and its follow-up
+## WeakCore's lending release
 
-The vendored WeakCore (`WeakCore/`) moves from release 7 (47e9c32c) through
-release 8 (d2caa4fb) and release 11 (d0cc3e02) to the creation release
-(aebda51f), with the follow-up on release 11 (6a2c2d9f, on d0cc3e02), on
-to release 7630fcf5, which includes the three follow-ups since the creation
-release,
-the device-arrays release, and release 4eb9d4e0 (device windows, code
-values as code labels, handler binding) and its follow-up (the window
-syntax in the sce front end).
-`WeakCore/README.md` has
-what is proved, open and assumed. What changes for scc:
+The vendored WeakCore (`WeakCore/`) moves from the windows release and its
+follow-up to the lending release. `WeakCore/README.md` has what is proved,
+open and assumed. What changes for scc:
 
-- **Release 8** replaces `Op.spawn` and `Op.spawnI` by one trusted-call form
-  `Op.tcall` and the step `Spawn` by `TrustedStep`. Its checker no longer
-  refuses device externs in plain blocks; scc's fragment check refuses them.
-- **Release 11** removes the thread maximum from `TrustedStep` and `StepsX`
-  (scc's `SpawnBy` keeps its own thread bound `SrcParams.cap`), adds the
-  code-label fields of `InitShape` (the label base above), and adds the
-  comparison form `iflt`.
-- **The follow-up on release 11** (6a2c2d9f): literals, shadowing, `const`,
-  indexed stores and scaled `let`.
-- **The creation release**: device-memory creation (`devNew`, mode `dev`;
-  a read of device memory returns an arbitrary value of the cell's type),
-  and the unit-file front end (units, interfaces, conformance). scc lowers
-  device memory only for uncertified `--host raw` output on x86-64 (above). `check-herd.sh` pins the
-  herd7 version and, for AArch64, the Arm ARM M.d model by digest.
-- **Release 7630fcf5**: in `iflt a < b as x then e1 else e2` the second
-  branch learns `x >= b`, so `x - b` is accepted there. Because `x`'s index
-  is then fixed in that branch, some uses accepted before are refused: some
-  equality tests, a further `iflt` bound, the modulus of `mod`, the mask of
-  `&`, and parity (WeakCore's release notice lists them exactly). The
-  checker reads the branch context through a new helper, `CoreTerm.geCx?`,
-  and the typing rule `CoreTyping.Typed` changes the same way.
-- **The device-arrays release**: `devNew[t] h n` creates `n` zero-filled
-  slots of device memory, published like one cell; its null test gives a
-  device buffer with every slot initialised, accessed through `b[i]` with
-  the existing load and store rules. The own-buffer forms, `xchg`, `cas` and
-  `fetch` are refused on device memory, and `ifnull` on a device pointer
-  whose target holds an array but is not one is refused. The new externs
-  `devMap` and `devUnmap` map a whole creation result for a device and
-  unmap it (external steps that write no memory, refused in restricted
-  functions). Six theorem statements that the premise check names change
-  in wording.
-- **Release 4eb9d4e0**: device windows. Three handle types,
-  `Win[d, n, align al, rw|ro, mw]` for `n` bytes of device `d`'s register
-  space and the copyable shared forms `SWin` and `SReg` (whose meaning is
-  not yet fixed), with nine trusted extern operations on them, and a
-  device start `TermStartP.startDP` that hands the program a generated
-  package of windows for its PCI functions. The device starts `BoardOK`
-  and `BoardOKI` gain the condition that no window type occurs in their
-  argument type. A code value is now a constant reference to its
-  declaration's code label. Handler binding adds the slot rule for
-  references to a cell that holds a line, a device thread-id rule and a
-  binding start. Now refused: reading, writing, opening or folding through
-  a reference to a cell that holds a line outside the six binding
-  routines, a thread id leaving device code other than to device code or
-  `unpark`, and `Line` used as a type, a type argument or (in a unit's
-  `.u` file) a protocol state label or constant. No frozen theorem
-  statement changes in wording. scc lowers no window operation and its
-  device-start checks refuse windows (above). WeakCore's `README.md` is
-  not yet updated for the windows, code-value and binding changes.
-- **The follow-up on 4eb9d4e0**: the module `SceSyntax`, the core parser and
-  printer with the window arms, so that `.u` source and the sce front end
-  read and print the window types and operations. The core parser and
-  printer are unchanged and still refuse window programs; `WeakCore.lean`
-  is unchanged.
-- **Memory model.** See `WeakCore/README.md`.
+- **Lending a buffer to a device**: `lnNew`, `lnTry`, `lend` and
+  `takeBack`.
+- **Read-only mapping**: `devMapO` and `devMapR`.
+- **A free-running counter**: `counter ()`.
+- **Windows in the core parser**: `Syntax` reads the window types and
+  operations, so `SceSyntax` is now an alias of `Syntax`, kept for one
+  release.
+- **A fourth device start**, `TermStartLP.BoardOKLP`, for programs that hold
+  both windows and handler-bound lines, and device ownership at every start.
+- **Memory model.** No change (`WeakCore/README.md`).
 
 **The premise guard.** `WeakCore/extras/tools/premises/guard.sh` freezes
 the meaning of the statements of WeakCore's final theorems, as in the
-previous release. It ships 682 frozen texts in each set (650 in the
-device-arrays release; release 4eb9d4e0 changes 92 and adds 32, 9 of them
+previous release. It ships 712 frozen texts in each set (682 in the
+windows release; the lending release changes 57 and adds 30, 9 of them
 language definitions), and its signature-only census runs, with its tool
 and an allowed list of 58 names. On this release's build, with this
 repository's toolchain and the set `sets/pr-release-15067-vendored`, the
-guard reports the meaning of all 682 finals and premises unchanged.
+guard reports the meaning of all 712 finals and premises unchanged.
 
 ## 0. The claim
 
@@ -2029,8 +1786,8 @@ specification. In addition:
     semantics; WeakCore's premise guard freezes their text as language
     definitions, so a change to them is a change the guard reports. The body
     of `CoreTerm.scopeAllocOK` is part of the source semantics too and is
-    not frozen by the guard. This is the definition text of WeakCore
-    4eb9d4e0 and its follow-up as vendored.
+    not frozen by the guard. This is the definition text of WeakCore's
+    lending release as vendored.
 16. **The AArch64 link of `wake` and `hello`** (`Scc/Test/a64link.sh`,
     sourced by `run.sh`, `certify.sh` and `elf.sh`). Their proofs are stated
     with `.text` at `0x210550`, so their executables are linked with the
@@ -2062,8 +1819,8 @@ quantifier) and its notes on AArch64 alignment.
     `blocksOfFinal`, `textCells` and `ofFinal` appear in the `_final`
     statements' premises, and the MapsFast equalities are proved for all
     inputs; the trusted files that changed are listed by
-    `tools/trusted_check.sh` (against the previous release, 236ebedf:
-    169 added, 142 removed, 550 changed).
+    `tools/trusted_check.sh` (against the previous release, 7ca5791a:
+    8 added, 0 removed, 380 changed).
 
 ## 4. Reproducing
 
@@ -2275,19 +2032,24 @@ times in the table are with it built.
 **Tests.**
 
 - Every `#print axioms` of a §1 final: `propext`, `Classical.choice` and
-  `Quot.sound` (88 names in 35 modules; of the other names this note lists, `hlo`, `ret0_codeEnd` and `wakeSrc_eq` depend on no axiom, `hnz` and `hz_H` on `propext` only, and the definitions `codeEnd` and `Λe` on none);
-  `#print axioms` over every theorem of the 12 certificate modules `Spike/Test/Cert/*.lean` (4112 names) and over the 600 Kraken theorems that `Kraken/Examples/LockFree/THEOREMS.md` names reports no other axiom, except that the 13 Stage 1 instances of `Theorems{AArch64,X64}.lean` also depend on the compiled explorer through `native_decide`, as that file states.
-- `Scc/Test/run.sh`, both ISAs: 159 checks, 152 passed, 0 failed,
-  7 not certifiable; certificates 28 certified, 7 not certifiable
+  `Quot.sound` (previous release; not re-measured) (88 names in 35 modules; of the other names this note lists, `hlo`, `ret0_codeEnd` and `wakeSrc_eq` depend on no axiom, `hnz` and `hz_H` on `propext` only, and the definitions `codeEnd` and `Λe` on none);
+  `#print axioms` (previous release; not re-measured) over every theorem of the 12 certificate modules `Spike/Test/Cert/*.lean` (4112 names) and over the 600 Kraken theorems that `Kraken/Examples/LockFree/THEOREMS.md` names reports no other axiom, except that the 13 Stage 1 instances of `Theorems{AArch64,X64}.lean` also depend on the compiled explorer through `native_decide`, as that file states.
+- `Scc/Test/run.sh`, each ISA (x86-64 and AArch64 alike): 190 checks,
+  182 passed, 0 failed, 8 not certifiable; certificates: 33 with
+  placement and lowerability checked and no correctness theorem, 8 outside
   (`deeprec`, `growmany`, `spill`, `stackcap`, `stackdepth` and
   `stackparams` without a stack need table, `tailwide` refused by A12).
-  The checks include a `--granule` run of each of the 35 programs; `run.sh` checks no
+  `sum_niche`, new in this release, is outside for the same reason as
+  `tailwide`. The run read no `certify_test.sh` record, so its
+  "correct by theorem" count printed as unknown; `certify_test.sh` below
+  gives the programs correct by theorem.
+  The checks include a `--granule` run of each of the 41 programs; `run.sh` checks no
   granule certificate.
-- `Scc/Test/blocks.sh --check`: 70 passed; `Spike/Gen/drift.sh`: clean;
+- `Scc/Test/blocks.sh --check`: 82 passed; `Spike/Gen/drift.sh`: clean;
   `Scc/Test/elf.sh`: ok; `Scc/Test/elf.sh --relink-check`: ok
   (including the eight `*g/` executables); `Scc/Test/elf.sh --raw-check`:
-  ok; `Scc/Test/textalign.sh`: ok (35 programs).
-- `Scc/Test/certify_test.sh`: 132 ok, 0 failed, 0 skipped, with `lake env`
+  ok; `Scc/Test/textalign.sh`: ok (41 programs).
+- `Scc/Test/certify_test.sh`: 175 ok, 0 failed, 0 skipped; on each ISA 8 programs correct by theorem (verdict 0 at `run.sh`'s link, `--instantiate`: `call1`, `chain5`, `hello`, `hello1`, `hello1L`, `ifsub1`, `ret0`, `wake`), with `lake env`
   processes allowed 6 GiB (`KRAKEN_ENV_MAX=6G`, as in `tools/quick_gate.sh`),
   without
   `CERTIFY_TEST_SKIP_MISSING` (including the `--granule` cases: `ret0` on
@@ -2296,21 +2058,21 @@ times in the table are with it built.
   with `--granule` on both ISAs; and the refusals of `reject_devext.w` and
   `reject_spawnidx.w`). Tool versions of the linker
   matrix: GNU ld 2.47, gold 1.16, LLD 21.1.8 and clang 21.1.8.
-- `tools/diff_place.sh`: ok on both ISAs (wide: 0 certifiable, 19 refused by
+- `tools/diff_place.sh` (previous release; not re-measured): ok on both ISAs (wide: 0 certifiable, 19 refused by
   A12, 11 without a stack need table; narrow: 21 certifiable, 9 without a
   stack need table; 0 failed). The placement diagnostics took 2855 s
   (wide) and 2040 s (narrow) on AArch64 and 2751 s and 1976 s on x86-64,
   with both ISAs and the other check groups of `tools/quick_gate.sh`
   running at the same time.
-- `Kraken/AArch64/Test/asm_tests.py`: 66/66; `Kraken/X64/Test/asm_tests.py`:
+- `Kraken/AArch64/Test/asm_tests.py` (previous release; not re-measured): 66/66; `Kraken/X64/Test/asm_tests.py`:
   63/63.
-- `tools/diff_place.sh`'s differential runs, each ISA (its fixed sample of
+- `tools/diff_place.sh`'s differential runs (previous release; not re-measured), each ISA (its fixed sample of
   300 generated programs): 300/300 agree with the reference interpreter
   (39 overflow aborts), 0 mismatches; for the narrow programs 299 agree
   and 1 has no reference verdict, 0 mismatches.
 - `tools/trusted_check.sh` at the release commit: no difference from
-  `tools/trusted_paths.md5` (5860 trusted files, 129 import edges); against the
-  previous release, 169 added, 142 removed, 550 changed.
+  `tools/trusted_paths.md5` (5868 trusted files, 131 import edges); against
+  the previous release, see "Trusted definitions that changed" above.
 ## 5. Scope and caveats
 
 In this release `ret0.w` is certified at linked binaries and by `certify.sh
@@ -2449,8 +2211,8 @@ files byte for byte; and, with `--granule`, `Accepted0`/`Accepted1` programs by 
   a test.
 - **The EFI runtime (`runtime/efi/`) is not verified and not covered.** It is ordinary C++ and
   assembly, tested only by `runtime/efi/qemu_smoke.py` under QEMU and by booting it. It
-  implements 3 of the 14 kernel routines a raw unit calls (`scc_rt_alloc`, `scc_rt_print`,
-  `scc_rt_exit_process`); the other 11 stop the machine with a panic message, so only raw units
+  implements 3 of the 24 kernel routines a raw unit calls (`scc_rt_alloc`, `scc_rt_print`,
+  `scc_rt_exit_process`); the other 21 stop the machine with a panic message, so only raw units
   that use those three, such as `hello1`, run. There is one thread, on the boot CPU. The raw-host
   `hello1` executable it runs is the checked-in `Scc/Test/elf/hello1rawx64/hello1`, which is not
   certified either (see "Raw-host executables are not certified"). Building it needs GNU Unifont

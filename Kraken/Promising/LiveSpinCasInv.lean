@@ -50,12 +50,14 @@ structure Static (l c : BitVec 64) (s : isa.State) : Prop where
   x1 : s.st.1.regs.X1.toBitVec = c
   dl : Mem.loadInt s.st.1.dmem l 4 = none
   dc : Mem.loadInt s.st.1.dmem c 4 = none
+  al : EvTree.naturallyAligned 4 l = true
+  ac : EvTree.naturallyAligned 4 c = true
 
 omit hv in
 theorem Static.goto {l c : BitVec 64} {s : isa.State} (h : Static l c s) (md : MachineData) (pc : Int64)
     (h0 : md.regs.X0 = s.st.1.regs.X0) (h1 : md.regs.X1 = s.st.1.regs.X1) (hd : md.dmem = s.st.1.dmem) :
     Static l c (SpinCasTrees.goto s md pc) :=
-  ⟨h.exe, h.decls, h.endPc, h0 ▸ h.x0, h1 ▸ h.x1, hd ▸ h.dl, hd ▸ h.dc⟩
+  ⟨h.exe, h.decls, h.endPc, h0 ▸ h.x0, h1 ▸ h.x1, hd ▸ h.dl, hd ▸ h.dc, h.al, h.ac⟩
 
 /-- The register fact at each position: `W2 = 0` at the `CASA`. -/
 def PcInv (s : MachineData) : Nat → Prop
@@ -122,7 +124,7 @@ theorem s4 (hpc : t.st.st.2 = pcA 4) :
        (BitVec.setWidth 32 old = w32 t.st.st.1.regs.X2 ∧
          oc.mem = (mem.append { loc := L4 l, val := BitVec.setWidth 128 (w32 t.st.st.1.regs.X3), tid }).1)) := by
   obtain ⟨tr, old, hst, hrd, hlw, hpr, hcase⟩ :=
-    spec_rmwo _ _ rfl hp (exec_casa _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl) hs ho
+    spec_rmwo _ _ rfl hp (exec_casa _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl hS.al) hs ho
   refine ⟨tr, old, hst, hrd, hlw, hpr, ?_⟩
   rcases hcase with ⟨h1, h2, -⟩ | ⟨new, h1, -, h3⟩
   · refine .inl ⟨fun e => ?_, h2⟩
@@ -144,7 +146,7 @@ theorem s7 (hpc : t.st.st.2 = pcA 7) :
       mem.read? (L4 l) ts = some v ∧ (mem.lastWrite (L4 l) ≤ t.views.getCoh (L4 l) → v = mem.finalVal (L4 l)) ∧
       oc.mem = mem ∧ oc.thread.prom = t.prom ∧ (∃ ν, TraceEv.read (L4 l) ts v ν ∈ oc.log) ∧
       ∀ l', t.views.getCoh l' ≤ oc.thread.views.getCoh l' := by
-  have hex := exec_ldr_l _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl
+  have hex := exec_ldr_l _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl hS.al
   obtain ⟨ts, v, h1, h2, h3, h4, h5, h6⟩ := spec_load _ _ hex hs ho
   exact ⟨ts, v, h1, h2, h3, h4, h5, h6, spec_load_coh _ _ hex hs ho⟩
 
@@ -164,7 +166,7 @@ theorem s11 (hpc : t.st.st.2 = pcA 11) :
         { t.st.st.1 with regs := t.st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) } (pcA 12) ∧
       mem.read? (L4 c) ts = some v ∧ oc.mem = mem ∧ oc.thread.prom = t.prom := by
   obtain ⟨ts, v, h1, h2, -, h4, h5, -⟩ :=
-    spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc) hs ho
+    spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac) hs ho
   exact ⟨ts, v, h1, h2, h4, h5⟩
 
 theorem s12 (hpc : t.st.st.2 = pcA 12) :
@@ -179,13 +181,13 @@ theorem s13 (hpc : t.st.st.2 = pcA 13) :
     oc.mem = (mem.append { loc := L4 c, val := (BitVec.setWidth 128
       (BitVec.setWidth 32 t.st.st.1.regs.X5.toBitVec)), tid }).1 ∧
       oc.thread.st = SpinCasTrees.goto t.st t.st.st.1 (pcA 14) ∧ oc.thread.prom = [] :=
-  spec_store _ _ hp (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc) hs ho
+  spec_store _ _ hp (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac) hs ho
 
 include hp in
 theorem s14 (hpc : t.st.st.2 = pcA 14) :
     oc.mem = (mem.append { loc := L4 l, val := 0#128, tid }).1 ∧
       oc.thread.st = SpinCasTrees.goto t.st t.st.st.1 (pcA 15) ∧ oc.thread.prom = [] :=
-  spec_store _ _ hp (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl) hs ho
+  spec_store _ _ hp (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl hS.al) hs ho
 
 theorem s15 (hpc : t.st.st.2 = pcA 15) :
     oc.mem = mem ∧ oc.thread.st = SpinCasTrees.goto t.st t.st.st.1 (pcA 17) ∧
@@ -368,8 +370,10 @@ theorem inv_init {l c : BitVec 64} {states : List isa.State} {initMem : List (Lo
   refine ⟨loc_ne hs.hlc, Config.init_bnd _ _, ?_, fun hne => absurd ?_ hne⟩
   · intro i t h
     obtain ⟨s, hm, rfl⟩ := hthr i t h
+    have hal := hs.hal
     have hs := hs.hst s hm
-    exact ⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.dl, hs.dc⟩, rfl,
+    exact ⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.dl, hs.dc,
+      hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, rfl,
       1, by decide, hs.pc.trans addrOf_0, trivial⟩
   · have := hs.hL0; simp only [Memory.finalVal, Config.init] at this ⊢; simp [this]
 

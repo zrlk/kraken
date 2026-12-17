@@ -89,7 +89,7 @@ theorem s6r {l c : BitVec 64} {t : Thread isa} {tid : Nat} {mem : Memory}
     ∃ ts v, oc.thread.st = goto t.st
         { t.st.st.1 with regs := t.st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) } (pcA 7) ∧
       mem.read? (L4 l) ts = some v ∧ mem.writeIn (L4 l) ts (t.views.getCoh (L4 l)) = false :=
-  let ⟨ts, v, hst, hrd, hw⟩ := spec_load_w _ _ (hC.ldr _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl) hs ho
+  let ⟨ts, v, hst, hrd, hw⟩ := spec_load_w _ _ (hC.ldr _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl hS.al) hs ho
   ⟨ts, v, hst, hrd, hw⟩
 
 include hC hR in
@@ -122,15 +122,15 @@ theorem not_halted {l c : BitVec 64} {t : Thread isa} (hS : Static P l c t.st) {
   simp only [swPcs, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rw [hC.mov _ (hS.at hC (by decide) (by decide) hpc)]; simp
-  · rw [hC.swpa _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl]; simp
+  · rw [hC.swpa _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl hS.al]; simp
   · rw [hC.cbz _ (hS.at hC (by decide) (by decide) hpc)]; simp
-  · rw [hC.ldr _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl]; simp
+  · rw [hC.ldr _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl hS.al]; simp
   · rw [hC.cbnz _ (hS.at hC (by decide) (by decide) hpc)]; simp
   · rw [hC.btry _ (hS.at hC (by decide) (by decide) hpc)]; simp
-  · rw [hC.ldrc _ c (hS.at hC (by decide) (by decide) hpc) hS.x1 hS.dc]; simp
+  · rw [hC.ldrc _ c (hS.at hC (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac]; simp
   · rw [hC.add _ (hS.at hC (by decide) (by decide) hpc)]; simp
-  · rw [hC.strc _ c (hS.at hC (by decide) (by decide) hpc) hS.x1 hS.dc]; simp
-  · rcases hR _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl with hex | hex <;> rw [hex] <;> simp
+  · rw [hC.strc _ c (hS.at hC (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac]; simp
+  · rcases hR _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl hS.al with hex | hex <;> rw [hex] <;> simp
   · rw [hC.bdone _ (hS.at hC (by decide) (by decide) hpc)]; simp
   · exact absurd rfl h16
 
@@ -649,11 +649,11 @@ section Instances
 
 /-- `swpWorker`'s release is a release store (`STLR`). -/
 theorem relR_swp [Executable.ValidLayout (layout swpWorker)] : RelR swpWorker :=
-  fun st _ h hx hd => .inl (SLR.SwpTrees.exec_stlr st (toAt h) hx hd)
+  fun st _ h hx hd ha => .inl (SLR.SwpTrees.exec_stlr st (toAt h) hx hd ha)
 
 /-- `swplWorker`'s release is a release swap (`SWPL`). -/
 theorem relR_swpl [Executable.ValidLayout (layout swplWorker)] : RelR swplWorker :=
-  fun st _ h hx hd => .inr (swpl_rel st h hx hd)
+  fun st _ h hx hd ha => .inr (swpl_rel st h hx hd ha)
 
 /-- **SWP-spinlock deadlock-freedom with promises** (`SWPA`/`STLR`, Stage 3,
 on the machine with semantic certification): on a valid layout of

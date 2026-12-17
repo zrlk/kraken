@@ -128,7 +128,10 @@ abbrev labS3 (x : Label) : Int64 := (_root_.Executable.labels (layout relaySwpl3
 
 theorem relaySwpl3Img_rmwLive : (layout relaySwpl3Img).rmwLive = true := by rw [Layout.apply_rmwLive]; decide
 
-theorem relaySwpl3Img_noFault : DirsNoFault (layout relaySwpl3Img) := by dirs_no_fault' relaySwpl3Img
+/-- **The image never faults where `SharedEnv.inv S ⊤` runs it** (rule H),
+for every aligned `S`. -/
+theorem relaySwpl3Img_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultIn S (layout relaySwpl3Img) := by
+  dirs_no_fault_in relaySwpl3Img hS
 
 variable [Executable.ValidLayout (layout relaySwpl3Img)]
 
@@ -364,10 +367,6 @@ def relayRuleWS3 (rp : RP) (hL : MpLocs rp.P) (tid : Nat) : ThreadRuleRX (I := i
   ThreadRuleRX.ofSafelyEnvGM (post := postWS3 rp) (maskOf_layout _ _) (mpPlan_valid hL) relaySwpl3Img_rmwLive
     relaySwpl3ImgW_phase1 (postWS3_end rp) (writerS3_stuck _) (hB_WS3 rp tid)
 
-/-- **The whole-image writer's rule excludes faults.** -/
-theorem relayRuleWS3_noFault (rp : RP) (hL : MpLocs rp.P) (tid : Nat) : NoFaultRule (relayRuleWS3 rp hL tid) :=
-  noFaultRule_ofSafelyEnvGM _ _ _ _ _ _ _ relaySwpl3Img_noFault
-
 /-- The whole-image relay's postcondition: its exit label and `RK4` (the
 counter projected away). -/
 abbrev postYS3 (rp : RP) : MachineState × EStateA → Prop :=
@@ -392,10 +391,6 @@ theorem hB_YS3 (rp : RP) (tid : Nat) : ∀ (c : Config isa) (t : Thread isa) r g
 def relayRuleYS3 (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) : ThreadRuleRXGS (I := isa) G₀ Arch.armv8 (YPost rp) tid :=
   ThreadRuleRXGS.ofSafelyEnvGTRCM (post := postYS3 rp) (maskOf_layout _ _) (mpPlan_valid hL) relaySwpl3Img_rmwLive
     relaySwpl3ImgY_phase1R (postYS3_end rp) (relayS3_stuck _) (hB_YS3 rp tid)
-
-/-- **The whole-image relay's rule excludes faults.** -/
-theorem relayRuleYS3_noFault (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) : NoFaultRuleS (relayRuleYS3 rp hL tid) :=
-  noFaultRule_ofSafelyEnvGTRCM _ _ _ _ _ _ _ relaySwpl3Img_noFault
 
 /-- The whole-image reader's postcondition: its exit label, `Own43`, and
 `W4 = 43` under the clean flag (the counter projected away). -/
@@ -423,10 +418,6 @@ theorem hB_DS3 (rp : RP) : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : ES
 def relayRuleDS3 (rp : RP) : ThreadRuleRXGS (I := isa) G₀ Arch.armv8 (YPost rp) 2 :=
   ThreadRuleRXGS.ofSafelyEnvGTM (post := postDS3 rp) (maskOf_layout _ _) rdPlan_valid relaySwpl3Img_rmwLive
     relaySwpl3ImgD_phase1 (postDS3_end rp) (readerS3_stuck _) (hB_DS3 rp)
-
-/-- **The whole-image reader's rule excludes faults.** -/
-theorem relayRuleDS3_noFault (rp : RP) : NoFaultRuleS (relayRuleDS3 rp) :=
-  noFaultRule_ofSafelyEnvGTM _ _ _ _ _ _ _ relaySwpl3Img_noFault
 
 end Rules
 
@@ -605,8 +596,8 @@ This is `mp_relay3_swpl_envG` with the runner's executable: every role runs
 over its own mask (the dead `NOP`s behind `wdone:` and `rdone:` masked, and
 the relay's `swpl` outside the writer's and the reader's phase-1 code;
 `EnvG/A64MaskLink.lean`, `EnvG/A64MaskTC.lean`). As there, only final configurations are
-constrained, faults are covered by `relayRuleWS3_noFault`,
-`relayRuleYS3_noFault` and `relayRuleDS3_noFault`, and the threads have no
+constrained, faults are covered only at the runner's declarations
+(`mp_relay3_swpl*_envG_runner_noFault`; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)"), and the threads have no
 declarations (the runner sets `decls` from the init block). -/
 theorem mp_relay3_swpl_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLayout (l relaySwpl3Img)]
     (f1 f2 d : BitVec 64) (hL : RelayLocs f1 f2 d) {sW sY sR : isa.State} {initMem : List (Loc × Val)}
@@ -628,6 +619,3 @@ theorem mp_relay3_swpl_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.V
 end Kraken.Promising.SLR.EnvG.Relay
 
 #print axioms Kraken.Promising.SLR.EnvG.Relay.mp_relay3_swpl_envG_whole
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relayRuleWS3_noFault
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relayRuleYS3_noFault
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relayRuleDS3_noFault

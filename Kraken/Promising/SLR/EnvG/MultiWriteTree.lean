@@ -87,6 +87,22 @@ def MultiWriteS (Lok : Prop) (Sok : Loc → Val → Prop) (Rok : RmwKind → Pro
   | .devRead .. => False
   | .devWrite .. => False
 
+/-- `WritesOnly` of an alignment-checked access: the unaligned branch is a fault. -/
+@[simp] theorem writesOnly_accessChecked {Sok : Loc → Val → Prop} {σ : Type} {ok : Bool} {rule : String}
+    {ds : Kraken.Promising.Decls} {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ} :
+    WritesOnly Sok (EvTree.accessChecked ok rule ds addr n k) ↔ (ok = true → WritesOnly Sok (EvTree.access ds addr n k)) := by
+  unfold EvTree.accessChecked
+  cases ok <;> simp [WritesOnly]
+
+/-- `MultiWriteS` of an alignment-checked access: the unaligned branch is a fault. -/
+@[simp] theorem multiWriteS_accessChecked {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKind → Prop} {D : Prop}
+    {σ : Type} {ok : Bool} {rule : String} {ds : Kraken.Promising.Decls} {addr : BitVec 64} {n : Nat}
+    {k : Loc → EvTree σ} :
+    MultiWriteS Lok Sok Rok D (EvTree.accessChecked ok rule ds addr n k) ↔
+      (ok = true → MultiWriteS Lok Sok Rok D (EvTree.access ds addr n k)) := by
+  unfold EvTree.accessChecked
+  cases ok <;> simp [MultiWriteS]
+
 theorem MultiWriteS.mono {Lok Lok' : Prop} {Sok Sok' : Loc → Val → Prop} {Rok Rok' : RmwKind → Prop}
     {D D' : Prop} (hL : Lok → Lok') (hS : ∀ l v, Sok l v → Sok' l v) (hR : ∀ k, Rok k → Rok' k) (hD : D → D')
     {σ : Type} : ∀ {tree : EvTree σ}, MultiWriteS Lok Sok Rok D tree → MultiWriteS Lok' Sok' Rok' D' tree

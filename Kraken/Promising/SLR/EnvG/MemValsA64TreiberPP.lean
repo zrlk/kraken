@@ -204,7 +204,7 @@ theorem popperW_val (t n : BitVec 64) :
   treiberPopper_val_at t n popA_placedIn (Program.last_of_check treiberPopper_exit)
 
 /-- A thread of the image as a value specification, ending at `endPc`. -/
-def treiberSpecA (t n : BitVec 64) (endPc : Int64) : ValSpecA (treiberGA t n) where
+def treiberSpecA (t n : BitVec 64) (hal : (treiberSA t n).Aligned) (endPc : Int64) : ValSpecA (treiberGA t n) where
   S := treiberSA t n
   e := layout treiberImageA
   e' := layout treiberImageA
@@ -215,25 +215,26 @@ def treiberSpecA (t n : BitVec 64) (endPc : Int64) : ValSpecA (treiberGA t n) wh
   noPairs := treiberImageA_noPairs
   mask := MaskOf.refl _
   rmwLive := treiberImageA_rmwLive
-  noFault := treiberImageA_noFault
+  noFault := noFaultSteps_of_dirsIn (MaskOf.refl _) (treiberImageA_noFault hal)
   rootOnly st he hd tree hex := rootOnlyDA_of_phase1ShapeF (treiberImageA_phase1F st he hd tree hex)
 
 /-- The pusher (thread `0`) and the popper. -/
-def treiberValSpecA (t n : BitVec 64) : Nat → ValSpecA (treiberGA t n)
-  | 0 => treiberSpecA t n (labT "pdone")
-  | _ + 1 => treiberSpecA t n (labT "qdone")
+def treiberValSpecA (t n : BitVec 64) (hal : (treiberSA t n).Aligned) : Nat → ValSpecA (treiberGA t n)
+  | 0 => treiberSpecA t n hal (labT "pdone")
+  | _ + 1 => treiberSpecA t n hal (labT "qdone")
 
 /-- **No reachable configuration of the verbatim `treiber_pp.kl` threads
 with the runner's declarations has a faulting step**, for strict sized `ds`
-agreeing on `top`, `n1`'s data word and its `next` word, a popper with no
+agreeing on `top`, `n1`'s data word and its `next` word (a naturally
+aligned layout), a popper with no
 private `n1 + 8`, and an initial memory with `top` and `n1 + 8` at `0`. -/
 theorem treiber_pp_envG_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.StrictSized)
-    (t n : BitVec 64) (hag : ds.AgreesOnA (treiberSA t n)) {sP sQ : isa.State} {initMem : List (Loc × Val)}
+    (t n : BitVec 64) (hal : (treiberSA t n).Aligned) (hag : ds.AgreesOnA (treiberSA t n)) {sP sQ : isa.State} {initMem : List (Loc × Val)}
     (hP : StartPushWD ds t n sP) (hQ : StartPopWD ds t sQ) (hdnQ : Mem.loadInt sQ.st.1.dmem (n + 8) 8 = none)
     (hT0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨t, 8⟩ = 0)
     (hN0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨n + 8, 8⟩ = 0) :
     Config.FaultFree A fuel (Config.init [sP, sQ] initMem) := by
-  refine a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (treiberValSpecA t n) (fun _ => ds) (fun _ => hsz)
+  refine a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (treiberValSpecA t n hal) (fun _ => ds) (fun _ => hsz)
     (fun | 0 => hag | _ + 1 => hag) (memValsA_treiber_init hT0 hN0) (init_threads_of2 ?_ ?_)
   · obtain ⟨he, hds, hpc, hend, hx0, hx1, -, hdt, hdd, hdn⟩ := hP
     refine ⟨he, hds, hend, ?_⟩
@@ -256,7 +257,7 @@ set_option maxRecDepth 8192 in
 theorem treiber_pp_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [pusherWD0, popperWD1] treiberInitMem) :=
   treiber_pp_envG_runner_faultFree (layout := wLayoutT) treiberDeclsD_sized topAddr n1Addr
-    (by decls_agrees_on_a) pusherWD0_start popperWD1_start
+    (by decide) (by decls_agrees_on_a) pusherWD0_start popperWD1_start
     (by simp [popperWD1, popperW1, Mem.loadInt, Mem.loadBytes, List.allSome, List.range_succ, n1Addr])
     (by simp only [Config.init]; decide) (by simp only [Config.init]; decide)
 

@@ -70,10 +70,11 @@ def windowTypes : List String := ["Win", "SWin", "SReg"]
 as a window type and reported apart. -/
 def provisionalTypes : List String := ["Line"]
 
-/-- The nine window operations (constructors of WeakCore's `ExtName` in the release that carries
-windows): a use is the name followed by `[`. -/
+/-- The nine window operations, by printed name (WeakCore's `SceSyntax.winOpNames`; the
+constructors of `ExtName` are `mmioRS` / `mmioWS`, printed `mmioReadS` / `mmioWriteS`): a use is
+the name followed by `[`. -/
 def windowOps : List String :=
-  ["winSplit", "winReg", "winSplitD", "winReadAtD", "winShare", "winReadS", "regShare", "mmioRS", "mmioWS"]
+  ["winSplit", "winReg", "winSplitD", "winReadAtD", "winShare", "winReadS", "regShare", "mmioReadS", "mmioWriteS"]
 
 /-- Does the word `n` occur in `s` followed (after white space) by `[`? A word is not preceded by
 an identifier character (`Syntax.isIdChar`). -/
@@ -102,7 +103,7 @@ def windowNames (s : String) : List String :=
 
 #guard usesWindow "def f(a : Win[d, n, align 3, rw, 64]) : Unit = ret ()"
 #guard usesWindow "let x = winSplit [d, o, r, 3, rw, 64] a"
-#guard usesWindow "SReg[d]" && usesWindow "(SWin[d])" && usesWindow "Line [d]" && usesWindow "mmioWS[d] a"
+#guard usesWindow "SReg[d]" && usesWindow "(SWin[d])" && usesWindow "Line [d]" && usesWindow "mmioWriteS[d] a"
 #guard !usesWindow "def Win(a : Int) : Int = ret a" && !usesWindow "let x = MyWin[0]"
 #guard !usesWindow "let w = load b[i]" && !usesWindow ""
 

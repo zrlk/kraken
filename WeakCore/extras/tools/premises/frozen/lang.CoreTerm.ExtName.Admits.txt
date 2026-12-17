@@ -67,6 +67,20 @@ CoreTerm.ExtName.Admits : CoreTerm.ExtName → Nat → List TermRun.Word → Lis
   | CoreTerm.ExtName.devChoice w, x, x_5, x_6, rs => ∃ v, v < 2 ^ w.bits ∧ rs = [TermRun.cst (WeakMem.Val.num v)]
   | CoreTerm.ExtName.devMap d τ k, x, x_5, x_6, rs =>
     ∃ v, v < 2 ^ CoreLang.Wd.w64.bits ∧ rs = [TermRun.cst (WeakMem.Val.num v)]
+  | CoreTerm.ExtName.devMapR d τ k, x, x_5, x_6, rs =>
+    ∃ v, v < 2 ^ CoreLang.Wd.w64.bits ∧ rs = [TermRun.cst (WeakMem.Val.num v)]
+  | CoreTerm.ExtName.counter, x, x_5, x_6, rs =>
+    ∃ v, v < 2 ^ CoreLang.Wd.w64.bits ∧ rs = [TermRun.cst (WeakMem.Val.num v)]
+  | CoreTerm.ExtName.lend d τ k, x, x_5, x_6, rs =>
+    ∃ v, v < 2 ^ CoreLang.Wd.w64.bits ∧ rs = [TermRun.cst (WeakMem.Val.num 0), TermRun.cst (WeakMem.Val.num v)]
+  | CoreTerm.ExtName.lnNew d τ k, x, x_5, x_6, x_7 => False
+  | CoreTerm.ExtName.takeBack d τ k, x, x_5, x_6, x_7 => False
+  | CoreTerm.ExtName.lnTry d τ k, x, x_5, x_6, rs =>
+    ∃ v, v < 2 ^ CoreLang.Wd.w64.bits ∧ rs = [TermRun.cst (WeakMem.Val.num v)]
+  | CoreTerm.ExtName.lendTry d τ k, x, x_5, x_6, rs =>
+    ∃ v, v < 2 ^ CoreLang.Wd.w64.bits ∧ rs = [TermRun.cst (WeakMem.Val.num v)]
+  | CoreTerm.ExtName.devMapO d τ k, x, x_5, x_6, rs =>
+    ∃ v, v < 2 ^ CoreLang.Wd.w64.bits ∧ rs = [TermRun.cst (WeakMem.Val.num v)]
   | x, x_5, x_6, x_7, rs => rs = []
 TermRun.Event : Type
 TermRun.Word : Type

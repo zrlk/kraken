@@ -25,6 +25,7 @@ is the effective address `eaddr s z (mB b i)` (A64's `rAddr`); `Keep` is
 short).
 -/
 import Spike.Lib.X64WakeStartTiL2
+import Spike.Lib.X64WakeMainR
 
 namespace Spike.Lib.X64.Flow.Ret0
 
@@ -85,11 +86,14 @@ theorem keep_xchg {b : Reg64} {i : Int64} (hc : CellAt s (xchgDir b i .rax) z) (
   have hs : abi.atSys s = false :=
     Scc.Sem.X64.atSyscall_false_of_cellAt hc (by intro w w' h; cases h)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.X64.exec_xchg hc ha hdm] at htr
-    cases htr
-    rw [hdc, EvTree.access_empty] at hl
-    obtain ⟨v, rfl⟩ := hl
-    exact ⟨rfl, rfl, (Scc.Sem.X64.nextPc_of_cellAt hc).symm⟩
+  · by_cases hok : a.toNat % 64 ≤ 56
+    · rw [Spike.Lib.X64WakeMainR.exec_xchg_line hc ha hdm hok] at htr
+      cases htr
+      rw [hdc, EvTree.access_empty] at hl
+      obtain ⟨v, rfl⟩ := hl
+      exact ⟨rfl, rfl, (Scc.Sem.X64.nextPc_of_cellAt hc).symm⟩
+    · obtain ⟨_, h⟩ := Spike.Lib.X64WakeMainR.exec_xchg_split hc ha hdm hok
+      rw [h] at htr; cases htr; cases hl
   · rw [hs] at hs'; cases hs'
   · exact keep_take m
 
@@ -101,7 +105,12 @@ theorem keep_ld {b r : Reg64} {i : Int64} (hr : r ≠ .rsp ∧ r ≠ .rbp) (hc :
   have hs : abi.atSys s = false :=
     Scc.Sem.X64.atSyscall_false_of_cellAt hc (by intro w w' h; cases h)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.X64.exec_load_agrees hc ha hdm (Spike.Lib.X64.agrees_of_decls hdc _ _)] at htr
+  · cases hal : EvTree.naturallyAligned 8 a with
+    | false =>
+      obtain ⟨_, h⟩ := Spike.Lib.X64WakeMainR.exec_load_unal hc ha hdm hal
+      rw [h] at htr; cases htr; cases hl
+    | true => ?_
+    rw [Kraken.Promising.Lower.X64.exec_load_agrees hc ha hdm hal (Spike.Lib.X64.agrees_of_decls hdc _ _)] at htr
     cases htr
     obtain ⟨v, rfl⟩ := hl
     obtain ⟨h1, h2⟩ := hr
@@ -118,7 +127,12 @@ theorem keep_st {b r : Reg64} {i : Int64} (hc : CellAt s (stDir b i r) z) (hdc :
   have hs : abi.atSys s = false :=
     Scc.Sem.X64.atSyscall_false_of_cellAt hc (by intro w w' h; cases h)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hdm (Spike.Lib.X64.agrees_of_decls hdc _ _)] at htr
+  · cases hal : EvTree.naturallyAligned 8 a with
+    | false =>
+      obtain ⟨_, h⟩ := Spike.Lib.X64.WakePh.Tcb2W.exec_store_unal hc ha hdm hal
+      rw [h] at htr; cases htr; cases hl
+    | true => ?_
+    rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hdm hal (Spike.Lib.X64.agrees_of_decls hdc _ _)] at htr
     cases htr
     obtain ⟨b, rfl⟩ := hl
     exact ⟨rfl, rfl, (Scc.Sem.X64.nextPc_of_cellAt hc).symm⟩

@@ -77,6 +77,36 @@ set_option hygiene false in
 /-- The first stack's top. -/
 local notation "TOP" => stacksA (Ly).lab + 0#64 + 16384#64
 
+/-- **`h0In_setup_assembledS` at the program facts `SFacts` and the code facts `CodeR3`**. -/
+theorem h0In_setup_assembledSF {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa}
+    {Dt : State → Prop} (HR : CodeR3 h) (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (hE : E.Ok (lay2 Λ p)) {L : Int}
+    (hL : 8 ≤ L) (hLm : L ≤ 16384) (hL8 : L % 8 = 0)
+    {D1 D2 : Int} (hD10 : 0 ≤ D1) (hD18 : D1 % 8 = 0) (hD20 : 0 ≤ D2) (hD28 : D2 % 8 = 0) {ZU1 ZU2 : Int64}
+    (hPost : ∀ c fs v, UPostRF p (fun _ => none) c fs v → MainCtlN (lay2 Λ p) (fun _ => none) c fs)
+    (hOff : (RS TOP).Off (-16) ∧ ∀ j < (setupMC (setupWords2 p)).sw, (RS TOP).Off (-24 - 8 * (j : Int)))
+    (hL1 : 8 + 8 + (setupMC (setupWords2 p)).Z.toInt + 8 + D1 ≤ L)
+    (hL2 : 8 + 8 + (setupMC (setupWords2 p)).Z.toInt + 8 + D2 ≤ L)
+    (hZM : (Ly).stacksA.toNat + 4096 ≤ (TOP - 8#64 - 8#64 - (setupMC (setupWords2 p)).Z.toBitVec).toNat)
+    (hZS : (Ly).stacksA.toNat + 4096 ≤ (TOP - 8#64 - 8#64 - (setupMC (setupWords2 p)).Z.toBitVec -
+      8#64 - 8#64 - ZU1.toBitVec).toNat)
+    (hZU : (Ly).stacksA.toNat + 4096 ≤ (TOP - 8#64 - 8#64 - (setupMC (setupWords2 p)).Z.toBitVec -
+      8#64 - 8#64 - ZU2.toBitVec).toNat)
+    (hS : ∀ J : InvS, StJ J → ∀ v, SetupCallWS (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+      (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (RS v) (FS v)
+      (setupMC (setupWords2 p)).setup (setupMC (setupWords2 p)).Z D1 ZU1 (SRetR (fun _ => none) ty)
+      ((Ly).lab (setupMC (setupWords2 p)).sp0).toBitVec C0 TP0)
+    (hD8 : 8 ≤ D1)
+    (hU : ∀ J : InvS, StJ J → ∀ v, MainCallWSF (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+      (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (RS v) (FS v)
+      (setupMC (setupWords2 p)).fn (setupMC (setupWords2 p)).Z D2 ZU2
+      (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (TP0).toBitVec)
+      (UPostRF p (fun _ => none)) ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec TP0) :
+    H0In h E El Dt :=
+  h0In_setup_assembledCF h HR H hty hE (hp0_start2F H) (hf0_start2 hty _) (hov_start2 hty _) (hC0_start2 h hty _)
+    (hpl0_start2 h hty _) hL hLm hL8 hD10 hD18 hD20 hD28 hPost hOff (hme_start2 h hty _) hL1 hL2 hZM hZS hZU
+    hS (hcall_start2F H hty _) hD8 hU
+
 /-- **`H0In` for a program with a setup block, assembled, its code and start
 facts discharged** (x86-64): `h0In_setup_assembledC` without `hp0`, `hf0`,
 `hov`, `hC0`, `hpl0`, `hcall`, `hme` (`hp0_start2` … `hme_start2` at the
@@ -106,10 +136,7 @@ theorem h0In_setup_assembledS {E : Entry} {El : Lbl → Lsize → WeakMem.AllocL
       (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (TP0).toBitVec)
       (UPostRF p (fun _ => none)) ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec TP0) :
     H0In h E El Dt :=
-  h0In_setup_assembledC h hp hty hE (hp0_start2 hp) (hf0_start2 hty _) (hov_start2 hty _) (hC0_start2 h hty _)
-    (hpl0_start2 h hty _) hL hLm hL8 hD10 hD18 hD20 hD28 hPost hOff (hme_start2 h hty _) hL1 hL2 hZM hZS hZU
-    hS (hcall_start2 hp hty _) hD8 hU
-
+  h0In_setup_assembledSF h (codeR3_ofAcc2 hp h) (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty hE hL hLm hL8 hD10 hD18 hD20 hD28 hPost hOff hL1 hL2 hZM hZS hZU hS hD8 hU
 end Assembled
 
 -- No axioms beyond Lean's.

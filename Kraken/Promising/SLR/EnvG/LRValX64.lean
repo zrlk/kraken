@@ -105,6 +105,19 @@ theorem noFaultRule_ofSafelyEnvGLRVX_struct {B : Config isa → (model isa).R �
       rw [this] at hex; cases hex
     · exact noFault_of_exec he hds hnf tree hex
 
+/-- **`noFaultRule_ofSafelyEnvGLRVX_struct` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRule_ofSafelyEnvGLRVX_struct_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hpl : pl.Valid) (hwhole : ∀ e ∈ pl.entries, e.split = none) (hS : Le16 S) (hshape : LRTreeX A e)
+    (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e.instrStepEnv (EnvGLRVX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRule (ThreadRuleRX.ofSafelyEnvGLRVX hpl hwhole hS hshape hpost hstuck hB) :=
+  noFaultRule_ofEnvGLRV_struct _ _ fun st σ tree h hex => by
+    obtain ⟨he, hds, hend, -, hsafe⟩ := h
+    exact noFault_of_safelyWithin_in hnf hpost he hds hend hsafe tree hex
+
 end Link
 
 section Triple

@@ -300,10 +300,11 @@ theorem thr_prologue_seg (hp : Lays exe helloProg kp) (hend : endPc = endOf exe 
       ∀ v : Val, ms.G ⟨tcbA σ.regs 8, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (80 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs 80 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 80 σ.regs }).regs →
-          σ'.slot = stSlots (-(80 : Int64).toInt) σ'.regs thrPs (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-(80 : Int64).toInt) σ'.regs thrPs (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegT p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_thr_worker", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  (prologue_seg_of hp hend hello_thrPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge).toT
+  (prologue_seg_of (htcb8 := htcb8) hp hend hello_thrPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge).toT
 
 end Pro
 

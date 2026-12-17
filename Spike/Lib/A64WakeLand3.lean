@@ -126,6 +126,19 @@ theorem hwr_R (hpa : textProgram SccCertificate.asm = .ok o.prog)
       (fun l A => ⟨(LyW).lab ".L21_wc_main.sp0" + Int64.ofNat (4 * 4), ⟨-80, []⟩, fun σ c =>
         (bX (refW lbs hp IW ls0 E) (LyW).lab ((JWW) σC) l A).J σ c ∧ σ.regs.TPIDR_EL0 = TV⟩)
       (Spike.Lib.A64.Flow.code_of hL hend (Spike.Lib.A64.Flow.WakeWc.boxSt_eq ▸ hin.2) rfl) ?_ ?_ ?_
+      (hal := by
+        rintro m σ c' - hD ⟨⟨q, o', hwc, rfl, h9, h10, hA72, hle, hlo'⟩, htp'⟩
+        have hc0 := c0_of_wcJ hwc
+        have hh8 : (refW lbs hp IW ls0 E).heap % 8 = 0 := q.2.toS.heap8
+        have ho : (refW lbs hp IW ls0 E).off 1 q.1.τ = 8 := by
+          obtain ⟨_, hτ', -⟩ := box_c0W q hc0; rw [hτ']; exact hf1
+        have ha' : Spike.Lib.A64.Flow.rAddr σ.regs .X10 0 = BitVec.ofNat 64
+            ((refW lbs hp IW ls0 E).heap + 16 * o'.toNat + (refW lbs hp IW ls0 E).off 1 q.1.τ) := by
+          have ha : Spike.Lib.A64.Flow.rAddr σ.regs .X10 0 = σ.slot (-72) := by
+            rw [Spike.Lib.A64.Flow.Ret0.rAddr_x10 h10]; simp
+          rw [ha, ← hA72, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+        rw [ha']
+        exact Spike.Lib.Align.toNat_of_al (Spike.Lib.Align.al_ofNat (by rw [ho]; omega)))
     · rintro l A s' c' - ⟨he, hn, hdc, hpc, σ, hA', hD, hJ, htp'⟩
       exact ⟨rfl, ⟨he, hn, hdc, hpc, σ, hA', hD, hJ⟩, by show s'.st.1.regs.TPIDR_EL0 = _; rw [hA'.regs]; exact htp'⟩
     · rintro m σ c' - hD ⟨⟨q, o', hwc, rfl, h9, h10, hA72, hle, hlo'⟩, htp'⟩

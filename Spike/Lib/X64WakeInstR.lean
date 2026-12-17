@@ -171,7 +171,8 @@ theorem seg_mainPostWR (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endO
       Spike.Lib.X64WakeMappedRow.LabMapped lbl (Spike.Lib.X64Consumer.K0 Λ) c)
     (hwb : c0.term = Spike.Lib.X64WakeM0.wlBody) (hin : ∃ sa, w.val = .loc sa 0 ∧ sa.offset < lsize sa.label)
     (hcPf : cP.term ≠ Spike.Lib.X64WakeM0.wlBody ∧ cP.term ≠ Spike.Lib.X64WakeM0.wlIf)
-    (hms : RtOff lbl lsize ms) :
+    (hms : RtOff lbl lsize ms)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegLW (mainWR (_root_.Executable.labels exe).label exe Λ lbl lsize) p lbl ms
       (At exe endPc R F (pN (_root_.Executable.labels exe).label cP A fp ra tp .ts))
       (fun _ _ => False) := by
@@ -197,7 +198,7 @@ theorem seg_mainPostWR (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endO
           (ParentW.and (Spike.Lib.X64WakeMainL.parentW_ctl hmP)
             (ParentW.and (Spike.Lib.X64WakeMainS.parentW_sys hp hend wake_parentIn hR (by omega) (by omega))
               (Spike.Lib.X64WakeMainF.parentW_flag hcPf))))))).seq
-    ((seg_waitLoopW hp hend wake_waitIn hF' hR' hlo' hhi' hlim hterm hev hval htag hdm
+    ((seg_waitLoopW (hlbl8 := hlbl8) hp hend wake_waitIn hF' hR' hlo' hhi' hlim hterm hev hval htag hdm
       (LoopW.and (loopW_main (wake_waitRuns_offA hp) hwide hlo' hhi' hc0 hE hfv0 hfvE hxc hl hloc)
         (LoopW.and (Spike.Lib.X64WakeMainR.loopW_relW hp hend wake_waitIn hR' hlo' hhi')
           (LoopW.and (Spike.Lib.X64WakeMainL.loopW_ctl hm0 hmE)
@@ -287,13 +288,14 @@ theorem main_closed_wakeWR {exe : _root_.Executable} [Kraken.Executable.ValidLay
       Spike.Lib.X64WakeMappedRow.LabMapped lbl (Spike.Lib.X64Consumer.K0 Λ') c)
     (hwb : c0.term = Spike.Lib.X64WakeM0.wlBody) (hin : ∃ sa, w.val = .loc sa 0 ∧ sa.offset < lsize sa.label)
     (hcPf : cP.term ≠ Spike.Lib.X64WakeM0.wlBody ∧ cP.term ≠ Spike.Lib.X64WakeM0.wlIf)
-    (hms : RtOff lbl lsize ms) :
+    (hms : RtOff lbl lsize ms)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ th : Thread isa, t.1.threads = #[th] ∧ ∃ inv : Frag isa,
       (∀ s c, inv s c → OutL Spike.Lib.X64WakeT1.wakeSrc lbl ms inv s c) ∧
       (∀ s c, inv s c → mainWR (_root_.Executable.labels exe).label exe Λ' lbl lsize s c) ∧
       inv (Kernel.retThread abi (parentPre abi t.2 0 th (r1.lo + r1.size)) r).st cP :=
   main_closed_of_cloneW hp hend h hat hRb hRlo hRhi hR htop hr0 hrm hFR
-    (seg_mainPostWR (Λ := Λ') hp hend hF hR (by omega) (by omega) hrun hlim hterm hev hval htag hdm hK hT hown hS
+    (seg_mainPostWR (hlbl8 := hlbl8) (Λ := Λ') hp hend hF hR (by omega) (by omega) hrun hlim hterm hev hval htag hdm hK hT hown hS
       htp4 hpcode hpentry hfp hra hexit hwide hcP hfvP hlP hc0 hfv0 hl hloc hE hfvE hxc hmA hmP hmE hwb hin hcPf
       hms)
 

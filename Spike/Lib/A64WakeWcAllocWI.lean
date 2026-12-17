@@ -200,7 +200,8 @@ theorem allocAgree (a : BitVec 64) {ms : Spike.Lib.MemSide isaLSE2} {q : Call}
     have hc := cell1 hp h6 h1' h2' (h4'.trans he.symm)
     have hdm : Mem.loadInt s.st.1.dmem (s.st.1.regs.getXReg .X10).toBitVec 8 = none := by
       rw [hAb.regs]; simp only [Reg64s.getXReg]; rw [hJ.2.1]; exact hmem _ (.inl rfl) _ hF
-    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_ldop hc hdm, fun s' hu => ?_⟩
+    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_ldop hc hdm
+      (by rw [hAb.regs]; simp only [Reg64s.getXReg]; rw [hJ.2.1]; exact Spike.Lib.Align.al_ofNat (hq _ hF).ctr8), fun s' hu => ?_⟩
     · cases h
     · rw [h3', EvTree.access_empty] at hu
       simp only [TreeLeaf] at hu
@@ -274,7 +275,8 @@ theorem allocAgree (a : BitVec 64) {ms : Spike.Lib.MemSide isaLSE2} {q : Call}
     have ha : BitVec.ofInt 64 ((s.st.1.regs.getXReg .X10).toBitVec.toInt + (0 : Int64).toInt) =
         Spike.Lib.A64.Flow.rAddr σ.regs .X10 0 := by rw [hAb.regs]; rfl
     refine ⟨_, _, hc, fun imm h => ?_,
-      Kraken.Promising.Lower.A64.exec_str hc ha (hmem _ (.inr ⟨o.toNat, hle, hAeq⟩) _ hF), fun s' hu => ?_⟩
+      Kraken.Promising.Lower.A64.exec_str hc ha (hmem _ (.inr ⟨o.toNat, hle, hAeq⟩) _ hF)
+        (Spike.Lib.Align.al_of_toNat (by have := (hq _ hF).heap8; rw [hAeq]; simp only [Spike.Lib.A64.Alloc.Call.hdrAt]; omega)), fun s' hu => ?_⟩
     · cases h
     · rw [h3', EvTree.access_empty] at hu
       simp only [TreeLeaf] at hu

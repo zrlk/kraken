@@ -584,7 +584,8 @@ def grp : Ty → List Operand → Option (List WordPl × List Operand)
   | .int, o :: os | .intS _, o :: os | .fix _ _, o :: os | .lanes _ _, o :: os | .ptr _ _, o :: os
   | .opq _, o :: os =>
       some ([.one o], os)
-  | .loc _ _, b :: off :: os => some ([.loc b off], os)
+  -- a mixed locative (`Scc.Obj.locMixed`: three words, `(base, sOff, tOff)`) has no placement here
+  | .loc μ t, b :: off :: os => if Scc.Obj.locMixed μ t then none else some ([.loc b off], os)
   | .prod a b, os => do
       let (p, os) ← grp a os
       let (q, os) ← grp b os

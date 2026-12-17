@@ -144,19 +144,21 @@ theorem seg_childR (hp : Lays exe helloProg kp) (hend : endPc = endOf exe helloP
     (hS : StOk (ms []) F exe endPc (w.w5 + 16#64) 1#64) (htp4 : (w.w5 + 16#64).toNat % 4 = 0)
     (hSx : StOk (ms []) F exe endPc (tp + 24#64) 1#64)
     (habt : ∀ fr s, s.exe = exe → s.st.2 = (_root_.Executable.labels exe).label Abort.write.exit →
-      (ms [fr]).abortAt s) :
+      (ms [fr]).abortAt s)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption)
+    (htcb8 : ∀ r : Reg64s, r.TPIDR_EL0.toBitVec = tp → (tcbA r 8).toNat % 8 = 0) :
     SegTCS (SH exe endPc (ZR exe kp)) helloSrc lbl ms
       ((At exe endPc R F (childN pfxM (_root_.Executable.labels exe).label (kidH T w0 w1 w2 w3 w4) w tp sp0)).at [])
       (fun _ _ _ => False) := by
   refine Child.seg_childStubS hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi ?_
     (fun i => Z.childR_hZc hp hend hR hal (Int.le_trans hlo (by decide)) hhi (kidH_notPass T w0 w1 w2 w3 w4) i)
-  refine Child.seg_thrWorkerS (c1 := wcP w0 w1 w2 w3 w4) (c3 := cS2 w0 w1 w2 w3 w4) hp hend hF hR hal hlo hhi
+  refine Child.seg_thrWorkerS (ht8 := htcb8) (c1 := wcP w0 w1 w2 w3 w4) (c3 := cS2 w0 w1 w2 w3 w4) hp hend hF hR hal hlo hhi
     hlimT (kid_splitH worker_find w0 w1 w2 w3 w4).toLocalRun ?_ (hK []) (ar := .unit) rfl hSx
     (Z.thrR_hz hp hend hR hal (Int.le_trans hlo (by decide)) hhi (kidH_notPass T w0 w1 w2 w3 w4))
     (Z.thrR_hZE hp hend hR hal (Int.le_trans hlo (by decide)) hhi (kidH_notPass T w0 w1 w2 w3 w4))
     (fun i => Z.thrR_hZT hp hend hR hal (Int.le_trans hlo (by decide)) hhi c2_pass i)
   intro R' F' hR' hal' hlo' hhi' hF' hFF x29 ra _
-  exact Wk.seg_wcWorkerS (c1 := cS1 w0 w1 w2 w3 w4) (c2 := cS2 w0 w1 w2 w3 w4)
+  exact Wk.seg_wcWorkerS (htcb8 := fun σ c hJ _ => htcb8 _ hJ.2.2.2.2.2.2.2.2.2) (c1 := cS1 w0 w1 w2 w3 w4) (c2 := cS2 w0 w1 w2 w3 w4)
     (X := fun σ => σ.regs.SP.toBitVec = sp0 - (80 : Int64).toBitVec)
     (Pr := fun _ => PrW w0 w2 n m) (Qa := fun _ => PrW w0 w2 n m) (Kc := KcW w0 w1 w2 w3 w4 n m)
     hp hend hF' hR' hal' hlo' hhi'

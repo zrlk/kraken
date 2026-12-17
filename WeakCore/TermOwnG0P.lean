@@ -160,7 +160,16 @@ theorem solo_typedXRP {cP c : Cfg} {E0 : TEnv} {n0 v0 : Nat} {thP : TTh} {l : Al
     obtain ⟨th', hth', hB'⟩ := invAtXRB_ext hth hB hs (TermTyped.tidAt_solo hc0N.toSolo hTA)
     exact ⟨soloNP_trans hc0N (.ext hs (.refl _)), th', E, hth', hB', hpf0⟩
   · rintro c0 c0' ⟨hc0N, th, E, hth, ⟨hx, hTE, hm, hSC, hbo, hfb, hfr, hrh, hTy, hRc⟩, hpf0⟩ hs _
-    obtain ⟨th', hth', -, -, -, hg, hst, hvs, -, hna, -, -, -, -, hTE'⟩ := TermTyped.havoc_typed hth hTE hs
+    rcases TermTyped.havoc_typed hth hTE hs with ⟨th', hth', -, -, -, hg, hst, hvs, -, hna, -, -, -, -, hTE'⟩ | hM
+    rotate_left
+    · obtain ⟨th', E', hth', -, -, hwu, -, hx', hTE', hm', hSC', hbo', hfb', hfr', hTy', hRc', hpf, -, hrini⟩ :=
+        TermTyped.allocX_core (Z := fun _ => True) hth hx hTE hm hSC hbo hfb hfr hTy hRc hM
+      refine ⟨soloNP_trans hc0N (.havoc hs (.refl _)), th', E', hth', ⟨hx', hTE', hm', hSC', hbo', hfb', hfr', ?_,
+        hTy', hRc'⟩, by rw [hpf]; exact hpf0⟩
+      intro N e us hT0 hus o ho hno
+      rw [hrini l (by rw [hx.2.2.2.2.1 _ _ hcl]; exact fun h => by cases h)] at ho
+      obtain ⟨τ, h1, h2⟩ := hrh N e us hT0 hus o ho hno
+      exact ⟨τ, Nat.le_trans h1 hwu.1, h2⟩
     exact ⟨soloNP_trans hc0N (.havoc hs (.refl _)), th', E, hth', ⟨hx, hTE', by rw [hg, hst]; exact hm, hSC,
       by rw [hg]; exact hbo, hfb, by rw [hst]; exact hfr, by rw [hvs]; exact hrh, by rw [hg]; exact hTy,
       by rw [hg, hna]; exact hRc⟩, hpf0⟩

@@ -83,6 +83,42 @@ allocation's arguments (`lowerC2_newBuf_inv`), its resumption facts
 (`PtC2` at `RetLk`, counter `kk`) and code (`InstsC2` from `kk` to `kk'`),
 the continuation's free variables bound, immediates and register bases at
 the extended environment, and its resumption point at `pc'`. -/
+theorem BodyPtW3.newBufP {c : FnCode3 exe cells endPc RaOk Cd i T d} {ra : BitVec 64} {pc : Int64} {x : String}
+    {cn : CoreTerm.At} {τ : Ty} {e : Expr} {env : Scc.Lower.Env} {n : Nat}
+    {lits : List (String × Scc.Lower.LitV)} {cs bufs : List (String × Nat)}
+    (h : BodyPtW3 c ra pc (.let_ x (.newBuf cn τ) e) env n lits cs bufs) :
+    Fresh env n ∧ T (.let_ x (.newBuf cn τ) e) ∧
+    ∃ (tk : Ty) (kv : UInt64) (en em hh kk kk' : Nat) (pc' : Int64),
+      atomV env cn = some (tk, [.imm kv]) ∧ countsO c.lcx.obj τ = some (en, em) ∧
+      Scc.Obj.header0 c.lcx.obj .array en em = some hh ∧
+      PtC2 c.lcx c.fr (Cd ra) (c.Bl ra) (_root_.Executable.labels exe).label i T (RetLk d.retTy) kk pc env n lits
+        cs bufs (.let_ x (.newBuf cn τ) e) ∧
+      InstsC2 c.fr (Cd ra) (c.Bl ra) kk pc
+        [newBufCall (regName x n) hh kv (unitsOf ((Scc.Frontend.words τ).getD (en + em)) kv)] kk' pc' ∧
+      (∀ y ∈ Scc.Sem.exprFv e,
+        (lookupS (ofEnv2 ((x, newBufTy τ, [.reg (regName x n), Scc.Lower.imm 0]) :: env)) y).isSome) ∧
+      ImmIn i (ofEnv2 ((x, newBufTy τ, [.reg (regName x n), Scc.Lower.imm 0]) :: env)) e ∧
+      LocBaseRegAt (ofEnv2 ((x, newBufTy τ, [.reg (regName x n), Scc.Lower.imm 0]) :: env)) e ∧
+      BodyPtW3 c ra pc' e ((x, newBufTy τ, [.reg (regName x n), Scc.Lower.imm 0]) :: env) (n + 1)
+        ((x, Scc.Lower.opLit c.lcx.prog lits (.newBuf cn τ)) :: lits) (Scc.Lower.csAfter x cs (.newBuf cn τ))
+        (Scc.Lower.bufsAfter x cs bufs (.newBuf cn τ)) := by
+  obtain ⟨l, k, r, kk, hr, hfr, hcode, hbl, hWs, hLs, hC, hX⟩ := h
+  have hT := (walk2_head hWs).2.1
+  have hpt : PtC2 c.lcx c.fr (Cd ra) (c.Bl ra) (_root_.Executable.labels exe).label i T (RetLk d.retTy) kk pc env
+      n lits cs bufs (.let_ x (.newBuf cn τ) e) := ⟨l, k, r, hr, hcode, hbl, hWs, hLs, hC, hX⟩
+  obtain ⟨tk, kv, en, em, hh, sc, hq, r', ha, hc, hhd, hw, hm, hr', rfl⟩ := Spike.Lib.LowerShape.lowerC2_newBuf_inv hr
+  obtain ⟨kk', pc', hi, hrest⟩ := (codeC2_append r'.insts [_] kk pc).1 hcode
+  have hC' := hC
+  simp only [Scc.Lower.countsB, Bool.and_eq_true] at hC'
+  have hW' := Spike.Lib.LowerShape.walk2_tail_newBuf ha hc hhd hw (Spike.Lib.LowerShape.lowerC2_newBuf_zero hr) hm hWs
+  have hh' := walk2_head hW'
+  exact ⟨hfr, hT, tk, kv, en, em, hh, kk, kk', pc', ha, hc, hhd, hpt, hi,
+    fun y hy => isSome_lookupS_ofEnv2 (Spike.Lib.LowerShape.lowerC2_fv c.lcx e _ _ _ _ _ hr' y hy), hh'.1, hh'.2.2.2.2,
+    l, k + 1, r', _, hr', hfr.newBuf x τ, hrest, hbl, hW',
+    fun q hq => hLs q (by simp only [Scc.Lower.litWalk2]; exact List.mem_cons_of_mem _ hq), hC'.2,
+    xchgsB_tail hX⟩
+
+/-- **`BodyPtW3.newBufP` at `FnCode2`** (`FnCode3.ofC2`). -/
 theorem BodyPtW.newBufP {c : FnCode2 exe cells endPc RaOk Cd i T d} {ra : BitVec 64} {pc : Int64} {x : String}
     {cn : CoreTerm.At} {τ : Ty} {e : Expr} {env : Scc.Lower.Env} {n : Nat}
     {lits : List (String × Scc.Lower.LitV)} {cs bufs : List (String × Nat)}
@@ -101,22 +137,8 @@ theorem BodyPtW.newBufP {c : FnCode2 exe cells endPc RaOk Cd i T d} {ra : BitVec
       LocBaseRegAt (ofEnv2 ((x, newBufTy τ, [.reg (regName x n), Scc.Lower.imm 0]) :: env)) e ∧
       BodyPtW c ra pc' e ((x, newBufTy τ, [.reg (regName x n), Scc.Lower.imm 0]) :: env) (n + 1)
         ((x, Scc.Lower.opLit c.lcx.prog lits (.newBuf cn τ)) :: lits) (Scc.Lower.csAfter x cs (.newBuf cn τ))
-        (Scc.Lower.bufsAfter x cs bufs (.newBuf cn τ)) := by
-  obtain ⟨l, k, r, kk, hr, hfr, hcode, hbl, hWs, hLs, hC, hX⟩ := h
-  have hT := (walk2_head hWs).2.1
-  have hpt : PtC2 c.lcx c.fr (Cd ra) (c.Bl ra) (_root_.Executable.labels exe).label i T (RetLk d.retTy) kk pc env
-      n lits cs bufs (.let_ x (.newBuf cn τ) e) := ⟨l, k, r, hr, hcode, hbl, hWs, hLs, hC, hX⟩
-  obtain ⟨tk, kv, en, em, hh, sc, hq, r', ha, hc, hhd, hw, hm, hr', rfl⟩ := Spike.Lib.LowerShape.lowerC2_newBuf_inv hr
-  obtain ⟨kk', pc', hi, hrest⟩ := (codeC2_append r'.insts [_] kk pc).1 hcode
-  have hC' := hC
-  simp only [Scc.Lower.countsB, Bool.and_eq_true] at hC'
-  have hW' := Spike.Lib.LowerShape.walk2_tail_newBuf ha hc hhd hw hm hWs
-  have hh' := walk2_head hW'
-  exact ⟨hfr, hT, tk, kv, en, em, hh, kk, kk', pc', ha, hc, hhd, hpt, hi,
-    fun y hy => isSome_lookupS_ofEnv2 (Spike.Lib.LowerShape.lowerC2_fv c.lcx e _ _ _ _ _ hr' y hy), hh'.1, hh'.2.2.2.2,
-    l, k + 1, r', _, hr', hfr.newBuf x τ, hrest, hbl, hW',
-    fun q hq => hLs q (by simp only [Scc.Lower.litWalk2]; exact List.mem_cons_of_mem _ hq), hC'.2,
-    xchgsB_tail hX⟩
+        (Scc.Lower.bufsAfter x cs bufs (.newBuf cn τ)) :=
+  BodyPtW3.newBufP (c := FnCode3.ofC2 c) h
 
 end NewBufP
 

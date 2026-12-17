@@ -68,7 +68,7 @@ theorem argTy_callee {p : Prog} (hp : Scc.Lower.Accepted1 p = true) {j : Nat} {d
   have hg1 := Spike.Lib.LowerCallOrder.decl1_of_decls1 hp'.1.2 hd'
   simp only [Scc.Lower.decl1, Bool.and_eq_true, beq_iff_eq] at hg1
   have := hg1.1.2
-  simpa [hname, hc.2] using this
+  simpa [hname, hc.1.2] using this
 
 section Pre
 
@@ -294,7 +294,7 @@ theorem calleePre_of (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout} (
   · exact hWsS_of (hcode j' dg hd').hf (hcode j' dg hd').h1 (hcode j' dg hd').h16 hI hR' hb16' (by omega)
       (by omega) hl8' hh8' hsub hfit hcx'.hFO Spike.Lib.A64.Flow.Ret0.Inst.cfacts_c0 hp (good1_tail rfl) rfl hG0'
       fun _ h => h
-  · exact proW_bodyS hI (hcode j' dg hd').hf (hcode j' dg hd').h1 (hcode j' dg hd').h16 (hcode j' dg hd').hpro
+  · exact proW_bodyS (hL8 := hcx'.limAl) hI (hcode j' dg hd').hf (hcode j' dg hd').h1 (hcode j' dg hd').h16 (hcode j' dg hd').hpro
       (spillsOk_of_paramSpill (hcode j' dg hd').hf (hcode j' dg hd').h1 (hcode j' dg hd').hsp) hphP'
       Spike.Lib.A64.Flow.Ret0.Inst.cfacts_c0 hp (good1_tail rfl)
       (fun σ c ⟨⟨hc0, _, _, _, htp⟩, _⟩ => ⟨htp, by rw [hc0]; exact hg0.1, by rw [hc0]; exact hg0.2⟩)
@@ -302,7 +302,7 @@ theorem calleePre_of (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout} (
   · rintro σ c ⟨⟨rfl, hfp, hsl, hx0, htp⟩, hsp⟩
     rw [show tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit) = Spike.Lib.A64.Flow.Ret0.limA tp from
       Spike.Lib.A64.Flow.Ret0.tcbA_limA htp]
-    refine ⟨⟨hcx'.limRt, hcx'.limMp, hcx'.limUn, fun v hv => ?_⟩, hfp, hsl, fun sl hsl' => ?_, .refl _⟩
+    refine ⟨⟨hcx'.limRt, hcx'.limMp, hcx'.limUn, fun v hv => ?_, hcx'.limAl⟩, hfp, hsl, fun sl hsl' => ?_, .refl _⟩
     · have := ownLim_of_placeOK h hrs hir hd' hr' (hcx'.lim dg hd') v hv
       rw [← hcxe'] at this
       rw [hsp]

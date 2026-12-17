@@ -186,8 +186,8 @@ theorem openOverCrOwnC_ofG {G : TermGuardG.Guard} (hGd : TermGuardG.GuardOK G) {
   have hP : ∀ t, t ∈ (stOf c.mem c.pairs th).promises → t < (stOf c.mem c.pairs th).mem.size :=
     fun t ht => X.inv.plt i th t X.hth ht
   have hsub : ∀ t, t ∈ (stOf r.1 r.2.1 r.2.2).promises → t ∈ (stOf c.mem c.pairs th).promises :=
-    fun t ht => (TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1.subset ht
-  have hgrow := TermFul.tstep_grow X.hr
+    fun t ht => (TermMain.tstep_fulfilA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1.subset ht
+  have hgrow := TermMain.tstep_growA X.hr
   have hpre : ∀ t, t < (stOf c.mem c.pairs th).mem.size →
       (stOf r.1 r.2.1 r.2.2).mem[t]? = (stOf c.mem c.pairs th).mem[t]? := by
     intro t ht
@@ -290,7 +290,9 @@ theorem openOverCrOwnC_ofG {G : TermGuardG.Guard} (hGd : TermGuardG.GuardOK G) {
     · by_cases hIr : InitRr (CE η) cl l o
       · exact .inl hIr
       · exact .inr ⟨hpf0, hIW, fun hw => hIr fun N e us h1 h2 => hw cl N e us hold h1 h2⟩
-  have hFC := TermTyped.tstep_fulC (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr
+  have hFC : TermTyped.FulC (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) :=
+    X.hr.elim (TermTyped.tstep_fulC (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0))
+      (fun hA t ht => by simp [stOf, (TermMain.allocRes_shape hA).2.2.2.1] at ht)
   have hNCl : ∀ t m, (stOf c.mem c.pairs th).mem.size ≤ t → (stOf r.1 r.2.1 r.2.2).mem[t]? = some m →
       m.loc.label = l → t ≤ (stOf r.1 r.2.1 r.2.2).vs.coh m.loc :=
     fun t m h1 h2 h3 => hNC X Y t m cl h1 h2 (by rw [h3]; exact hold)
@@ -318,9 +320,9 @@ theorem openOverCrOwnC_ofG {G : TermGuardG.Guard} (hGd : TermGuardG.GuardOK G) {
         · exact h2 ((TermStep.termIsRgn_iff _).2 h')
         · exact h3 ((TermStep.termIsInto_iff _).2 h'))) with hpub | hpub
   · -- `publish` / `region` / `intoRgn`: memory, promises and coherence kept; the old credits kept (`PubKeep`)
-    obtain ⟨hPr, -, hCo, -⟩ := hpub.elim (fun ⟨_, _, _, hterm⟩ => TermOwnCPub.tstep_publish_keep hterm X.hr) fun hpub =>
-      hpub.elim (fun ⟨_, _, _, _, _, hterm⟩ => TermOwnCPub.tstep_region_keep hterm X.hr)
-        (fun ⟨_, _, _, _, hterm⟩ => TermOwnCPub.tstep_intoRgn_keep hterm X.hr)
+    obtain ⟨hPr, -, hCo, -⟩ := hpub.elim (fun ⟨_, _, _, hterm⟩ => TermOwnCPub.tstep_publish_keep hterm (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))) fun hpub =>
+      hpub.elim (fun ⟨_, _, _, _, _, hterm⟩ => TermOwnCPub.tstep_region_keep hterm (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h)))
+        (fun ⟨_, _, _, _, hterm⟩ => TermOwnCPub.tstep_intoRgn_keep hterm (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h)))
     have hkeep : ∀ t m, t ∈ (stOf r.1 r.2.1 r.2.2).promises → (stOf c.mem c.pairs th).mem[t]? = some m →
         m.loc.label = l → cr' t = cr i t :=
       fun t m ht hm hl => (hPKt hpub t m ht hm (by rw [hl]; exact hpf0)

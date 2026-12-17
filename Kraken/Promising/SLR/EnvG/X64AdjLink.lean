@@ -124,6 +124,16 @@ theorem noFault_QX64CAdj (hnf : DirsNoFault e) (hpost : ∀ y, post y → y.1.2 
     rw [this] at hex; cases hex
   · exact noFault_of_exec he hds hnf tree hex
 
+/-- **`noFault_QX64CAdj` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFault_QX64CAdj_in (hnf : DirsNoFaultCodeIn S e) (hpost : ∀ y, post y → y.1.2 = endPc) :
+    ∀ st σ tree, QX64CAdj A tid pl S e endPc post st σ → isa.exec st = some tree → tree.NoFault := by
+  intro st σ tree h hex
+  obtain ⟨he, hds, hend, -, hsafe⟩ := h
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact hpost _ hp)
+    rw [this] at hex; cases hex
+  · exact noFault_of_exec_step_in he hds hnf hR tree hex
+
 /-- **The x64 no-fault rule of the `EnvGCAdj` link**, unconditional in the
 thread's promises, for fault-free code (`DirsNoFault e`;
 `noFaultRuleF_ofSafelyEnvGFCAdj_struct`, x64). -/
@@ -135,6 +145,16 @@ theorem noFaultRuleF_ofSafelyEnvGFCAdjX_struct {B : Config isa → (model isa).R
     (hnf : DirsNoFault e) :
     NoFaultRuleF (ThreadRuleRXF.ofSafelyEnvGFCAdjX hpl hS hshape hpost hstuck hB) :=
   noFaultRuleF_ofEnvGFCAdj_struct _ _ (noFault_QX64CAdj hnf hpost)
+
+/-- **`noFaultRuleF_ofSafelyEnvGFCAdjX_struct` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRuleF_ofSafelyEnvGFCAdjX_struct_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hpl : pl.Valid) (hS : Le16 S) (hshape : Phase1TreeFX e) (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e.instrStepEnv (EnvGCAdjX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRuleF (ThreadRuleRXF.ofSafelyEnvGFCAdjX hpl hS hshape hpost hstuck hB) :=
+  noFaultRuleF_ofEnvGFCAdj_struct _ _ (noFault_QX64CAdj_in hnf hpost)
 
 end Link
 

@@ -121,7 +121,7 @@ end Spike.Lib.LowerX64
 /-- info: 'Spike.Lib.LowerX64.regOf_elem2' depends on axioms: [propext] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.regOf_elem2
 
-/-- info: 'Spike.Lib.LowerX64.countsO_elem2' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Spike.Lib.LowerX64.countsO_elem2' depends on axioms: [propext] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.countsO_elem2
 
 /-- info: 'Spike.Lib.LowerX64.mOf_header_elem2' depends on axioms: [propext, Quot.sound] -/

@@ -168,7 +168,87 @@ local notation "SXT" J:max Dt:max hd:max T:max =>
     (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
     ((fnCode2OfPMe hp h Λ j d hd).Bl ra) (imms2Me Λ p) T (RetLk d.retTy)
 
+set_option hygiene false in
+/-- **`CXT` at a function code `fc`**. -/
+local notation "CXTC" J:max Dt:max L0:max ls0:max fc:max T:max =>
+  CxLB (lay2 Λ p) (Mk) p Spike.Lib.LowerNode.IsNum (G2 h p) (Spike.Lib.X64.PhRec.own (Ly)) (rS0 (Ly))
+    (Spike.Lib.X64.PhRec.Tk (Ly)) (Ar) (IN (Ar) (fun _ => none) (fun _ => 0) J) Dt (Ly).lab (KT) (Ly).exe
+    (Ly).endPc (MSR J L0 ls0) L0 ls0 (fc).lcx (fc).fr
+    (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
+    ((fc).Bl ra) (imms2Me Λ p) T (RetLk d.retTy)
+
+set_option hygiene false in
+/-- **`SXT` at a function code `fc`**. -/
+local notation "SXTC" J:max Dt:max fc:max T:max =>
+  CxLB (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly)) p Spike.Lib.LowerNode.IsNum (Spike.Lib.X64.PhRec.GOf Ly M0)
+    (Spike.Lib.X64.PhRec.own (Ly)) (rS0 (Ly)) (Spike.Lib.X64.PhRec.Tk (Ly)) (arOf (Ly).Λ)
+    (IN (arOf (Ly).Λ) (fun _ => none) (fun _ => 0) J) Dt (Ly).lab (KT) (Ly).exe (Ly).endPc (MSS J)
+    (fun _ => none) (fun _ => 0) (fc).lcx (fc).fr
+    (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
+    ((fc).Bl ra) (imms2Me Λ p) T (RetLk d.retTy)
+
 /-! ## The placement transport at any walk predicate -/
+
+/-- **`cxLB_updT` at any function code `fc`** (`cxLB_updT` is its instance
+at `fnCode2OfPMe`). -/
+theorem cxLB_updTC {Dt : State → Prop} (J : InvS) {T₁ T₂ : Expr → Prop}
+    {L : Lbl} {ls : Lsize} {l : WeakMem.AllocLabel} {b n : Nat} (hL : Reach (Ar) (fun _ => none) (fun _ => 0) L ls)
+    (hl : L l = none) (hAL : Spike.Lib.HeapLand.AllocLand (Ar).heap (Ar).cells b n)
+    {j : Nat} {d : Decl}
+    (fc : FnCode2 (LY0).exe (LY0).prog (LY0).endPc
+      (fun ra => Spike.Lib.X64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+        Spike.Lib.X64.PhRec.ph LY0 ((LY0).lab raL).toBitVec.toNat)
+      (fun ra => CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab
+        (Int64.ofBitVec ra))
+      (imms2Me Λ p) (TailAt2 p j) d) {R : Region} {F : MachineData → Prop}
+    {fs : List TermRun.Frame} {fp ra : BitVec 64} {tp : UInt64} {G0 : Ctl → Prop} {Ab' : FragS isa}
+    (H : (SXTC J Dt fc T₁) R F fs fp ra tp G0 Ab')
+    (hAW : AllocW2At p (Spike.Lib.AllocReach.upd L l b) (Spike.Lib.AllocReach.updN ls l n)
+      (fc).lcx (fc).fr
+      (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
+      (fc.Bl ra)
+      (fun lbl lsize s c => W2 (lay2 Λ p) (Mk) p Spike.Lib.LowerNode.IsNum (G2 h p) (Spike.Lib.X64.PhRec.own (Ly))
+        (rS0 (Ly)) (Spike.Lib.X64.PhRec.Tk (Ly)) (Ar) (IN (Ar) (fun _ => none) (fun _ => 0) J) Dt
+        (Ab (Ly).lab) lbl lsize s c fs)
+      (KT) (Ly).exe (Ly).endPc R F
+      ((MSR J (Spike.Lib.AllocReach.upd L l b) (Spike.Lib.AllocReach.updN ls l n)) fs) fp ra tp G0 (imms2Me Λ p)
+      T₂ (RetLk d.retTy))
+    (hAb : ∀ (Jc : Spike.Lib.X64.AS → Ctl → Prop) (pcR : Int64) s c,
+      NbJcOf (imms2Me Λ p) (Spike.Lib.AllocReach.upd L l b) fc.fr Jc →
+      (∀ σ c', Jc σ c' → T₂ c'.term) →
+      At (Ly).exe (Ly).endPc R F
+        (nbX ((MSR J (Spike.Lib.AllocReach.upd L l b) (Spike.Lib.AllocReach.updN ls l n)) fs)
+          (_root_.Executable.labels (Ly).exe).label (Spike.Lib.AllocReach.upd L l b) R
+          fc.fr.size pcR Jc .abort) s c → Ab' s c fs) :
+    (CXTC J Dt (Spike.Lib.AllocReach.upd L l b) (Spike.Lib.AllocReach.updN ls l n) fc T₂) R F fs fp ra tp G0 Ab' := by
+  have hR' := hL.step hl hAL
+  have hsub := Spike.Lib.X64.Rt.arOf_sub h
+  exact {
+    hR := H.hR
+    hR8 := H.hR8
+    hl := H.hl
+    hh := H.hh
+    hlo := H.hlo
+    hhi := H.hhi
+    hFS := H.hFS
+    hFO := H.hFO
+    hrs := H.hrs
+    hfp := fun s hs => (H.hfp s hs).imp fun _ hB =>
+      FramesPlacedInI.mono_lbl (fun _ _ h0 => by cases h0) hB
+    hrd := by
+      intro w
+      generalize ab2 p _ = ab
+      cases ab <;> exact fun hw => hw
+    hroom := hR'.lblRoom Spike.Lib.AllocReach.lblRoom_none hsub (Scc.Cert.PlaceOK.X64.below32_of_placeOKAt h)
+    hrg := Spike.Lib.lblRange_upd hsub (fun _ => rfl) hL hAL
+    hlbl8 := Spike.Lib.lblAl_upd (fun _ => rfl) hL hAL
+    hwn := H.hwn
+    hHW := heapW_ofReach h (Spike.Lib.X64.Rt.ctrZ_ofPlaceOK h) H.hwn (fun _ => rfl) hR'
+    hG0F := H.hG0F
+    hG0 := H.hG0
+    hK := msOfAX_K_abi
+    hAW := hAW
+    hAb := hAb }
 
 /-- **`CxLB` at the start's placement moved to an extended placement**, at
 any walk predicates `T₁`, `T₂` (a field copy): at a reachable
@@ -202,34 +282,8 @@ theorem cxLB_updT (hp : Scc.Lower.Accepted2 p = true) {Dt : State → Prop} (J :
         (nbX ((MSR J (Spike.Lib.AllocReach.upd L l b) (Spike.Lib.AllocReach.updN ls l n)) fs)
           (_root_.Executable.labels (Ly).exe).label (Spike.Lib.AllocReach.upd L l b) R
           (fnCode2OfPMe hp h Λ j d hd).fr.size pcR Jc .abort) s c → Ab' s c fs) :
-    (CXT J Dt (Spike.Lib.AllocReach.upd L l b) (Spike.Lib.AllocReach.updN ls l n) hd T₂) R F fs fp ra tp G0 Ab' := by
-  have hR' := hL.step hl hAL
-  have hsub := Spike.Lib.X64.Rt.arOf_sub h
-  exact {
-    hR := H.hR
-    hR8 := H.hR8
-    hl := H.hl
-    hh := H.hh
-    hlo := H.hlo
-    hhi := H.hhi
-    hFS := H.hFS
-    hFO := H.hFO
-    hrs := H.hrs
-    hfp := fun s hs => (H.hfp s hs).imp fun _ hB =>
-      FramesPlacedInI.mono_lbl (fun _ _ h0 => by cases h0) hB
-    hrd := by
-      intro w
-      generalize ab2 p _ = ab
-      cases ab <;> exact fun hw => hw
-    hroom := hR'.lblRoom Spike.Lib.AllocReach.lblRoom_none hsub (Scc.Cert.PlaceOK.X64.below32_of_placeOKAt h)
-    hrg := Spike.Lib.lblRange_upd hsub (fun _ => rfl) hL hAL
-    hwn := H.hwn
-    hHW := heapW_ofReach h (Spike.Lib.X64.Rt.ctrZ_ofPlaceOK h) H.hwn (fun _ => rfl) hR'
-    hG0F := H.hG0F
-    hG0 := H.hG0
-    hK := msOfAX_K_abi
-    hAW := hAW
-    hAb := hAb }
+    (CXT J Dt (Spike.Lib.AllocReach.upd L l b) (Spike.Lib.AllocReach.updN ls l n) hd T₂) R F fs fp ra tp G0 Ab' :=
+  cxLB_updTC h J hL hl hAL (fnCode2OfPMe hp h Λ j d hd) H hAW hAb
 
 end Assembled
 
@@ -237,5 +291,8 @@ end Assembled
 
 /-- info: 'Spike.Lib.LowerX64.cxLB_updT' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms cxLB_updT
+
+/-- info: 'Spike.Lib.LowerX64.cxLB_updTC' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms cxLB_updTC
 
 end Spike.Lib.LowerX64

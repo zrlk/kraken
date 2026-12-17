@@ -63,6 +63,32 @@ def xchgCell (lvb : Lvb.Mode) (cx : Ctx) (base off : Operand) (u : Ty) (vs : Lis
   storeAt .plain as vs
   pure old
 
+/-- `barriers` for a cell at a mixed locative `(base, sOff, tOff)` (`Scc.Lower.cellAddrs3`):
+trace word `j` lies `tOff + traceBias + 8·j` below the base. -/
+def barriers3 (lvb : Lvb.Mode) (cx : Ctx) (base to : Operand) (u : Ty) (ws : List Operand) : B Unit := do
+  if lvb == .off then return
+  let sl ← needSome (Obj.slots u 0 0) s!"no runtime layout for type {repr u}"
+  for ((tr, j), w) in sl.zip ws do
+    if tr then Lvb.barrier base (offAdd to (imm ((Obj.traceBias cx.obj).toNat + 8 * j))) (← inReg w)
+
+/-- `loadCell` at a mixed locative `(base, sOff, tOff)`. -/
+def loadCell3 (lvb : Lvb.Mode) (cx : Ctx) (o : Order) (base so to : Operand) (u : Ty) (hint : String) :
+    B (List Operand) := do
+  let ws ← loadAt o (← cellAddrs3 cx.obj base so to u) hint
+  barriers3 lvb cx base to u ws
+  pure ws
+
+/-- `xchgCell` at a mixed locative `(base, sOff, tOff)`. -/
+def xchgCell3 (lvb : Lvb.Mode) (cx : Ctx) (base so to : Operand) (u : Ty) (vs : List Operand) (hint : String) :
+    B (List Operand) := do
+  let as ← cellAddrs3 cx.obj base so to u
+  let old ← loadAt .plain as hint
+  let as ← if lvb == .off then pure as else do
+    barriers3 lvb cx base to u old
+    cellAddrs3 cx.obj base so to u
+  storeAt .plain as vs
+  pure old
+
 /-- A compare-and-swap of the one-word value of type `u` in the cell at
 `(base, off)`, `e` to `n` (`casPlain`), under barrier mode `lvb`; the word read is
 returned in a scalar register, and the caller branches on it being `e`. On a trace
@@ -168,6 +194,7 @@ def lowerOpLvb (lvb : Lvb.Mode) (cx : Ctx) (env : Env) (x : String) : Op → B (
       | .refine (.loc _ (.array n u)) ψ => pure (.refine (.loc .pub (.array n u)) ψ, ws)
       | _ => throw "publish: not a pointer or buffer"
   | .newBuf n τ => do
+      unless Sum.zeroIsZero τ do throw (zeroErr τ)
       let k ← evalOne env n "newBuf"
       let (en, em) ← countsOf cx.obj τ
       let h ← header cx.obj .array en em
@@ -188,9 +215,16 @@ def lowerOpLvb (lvb : Lvb.Mode) (cx : Ctx) (env : Env) (x : String) : Op → B (
       -- The arena is never reused and starts zeroed: the cells are born zero
       -- (and every trace slot null).
       emit (.call [p] Names.alloc [imm h, k, u])
-      pure (.refine (.loc .own (.array (.lit 0) τ)) (.ini (.lit 0)), [.reg p, imm 0])
+      let bt : Ty := .refine (.loc .own (.array (.lit 0) τ)) (.ini (.lit 0))
+      if Obj.locMixed .own (.array (.lit 0) τ) then pure (bt, [.reg p, imm 0, imm 0])
+      else pure (bt, [.reg p, imm 0])
   | .idx b i => do
       let (t, bw) ← evalAt env b
+      if let some (b3, so, to) := ref3? bw then
+        let iv ← evalOne env i "b[i]"
+        let (μ, u) ← needSome (bufElem t) "b[i]: not a buffer"
+        let (b', so', to') ← slotLoc3 b3 so to iv u
+        return (.loc μ u, [b', so', to'])
       let (base, off) ← refOf bw "b[i]"
       let iv ← evalOne env i "b[i]"
       let (μ, u) ← needSome (bufElem t) "b[i]: not a buffer"
@@ -198,22 +232,35 @@ def lowerOpLvb (lvb : Lvb.Mode) (cx : Ctx) (env : Env) (x : String) : Op → B (
       pure (.loc μ u, [base, off])
   | .fld i a => do
       let (t, aw) ← evalAt env a
+      if let some (b3, so, to) := ref3? aw then
+        let (μ, u) ← needSome (cellOf t) "fld: not a reference"
+        match unfold1 u with
+        | .prod c1 c2 => return ← fld3 μ i b3 so to c1 c2
+        | _ => throw "fld: not a pair cell"
       let (base, off) ← refOf aw "fld"
       let (μ, u) ← needSome (cellOf t) "fld: not a reference"
       match unfold1 u with
       | .prod c1 c2 =>
-          if i == 0 then pure (.loc μ c1, [base, off])
+          if i == 0 then pure (.loc μ c1, ← locOf2 μ c1 base off)
           else do
             let (n, m) ← regOf c1
-            pure (.loc μ c2, [base, ← offAdd off (imm (Obj.stride n m))])
+            pure (.loc μ c2, ← locOf2 μ c2 base (← offAdd off (imm (Obj.stride n m))))
       | _ => throw "fld: not a pair cell"
   | .load acq a => do
       let (t, aw) ← evalAt env a
+      if let some (b3, so, to) := ref3? aw then
+        let (_, u) ← needSome (cellOf t) "load: not a reference"
+        return (u, ← loadCell3 lvb cx (if acq then .acq else .plain) b3 so to u x)
       let (base, off) ← refOf aw "load"
       let (_, u) ← needSome (cellOf t) "load: not a reference"
       pure (u, ← loadCell lvb cx (if acq then .acq else .plain) base off u x)
   | .loadAt b i => do
       let (t, bw) ← evalAt env b
+      if let some (b3, so, to) := ref3? bw then
+        let iv ← evalOne env i "load b[i]"
+        let (_, u) ← needSome (bufElem t) "load b[i]: not a buffer"
+        let (b', so', to') ← slotLoc3 b3 so to iv u
+        return (u, ← loadCell3 lvb cx .plain b' so' to' u x)
       let (base, off) ← refOf bw "load b[i]"
       let iv ← evalOne env i "load b[i]"
       let (_, u) ← needSome (bufElem t) "load b[i]: not a buffer"
@@ -221,6 +268,11 @@ def lowerOpLvb (lvb : Lvb.Mode) (cx : Ctx) (env : Env) (x : String) : Op → B (
       pure (u, ← loadCell lvb cx .plain base off u x)
   | .store rel a v _ => do
       let (t, aw) ← evalAt env a
+      if let some (b3, so, to) := ref3? aw then
+        let (_, u) ← needSome (cellOf t) "store: not a reference"
+        let (_, vs) ← evalAt env v
+        storeAt (if rel then .rel else .plain) (← cellAddrs3 cx.obj b3 so to u) vs
+        return (.unit, [])
       let (base, off) ← refOf aw "store"
       let (_, u) ← needSome (cellOf t) "store: not a reference"
       let (_, vs) ← evalAt env v
@@ -229,12 +281,22 @@ def lowerOpLvb (lvb : Lvb.Mode) (cx : Ctx) (env : Env) (x : String) : Op → B (
   | .xchg a v => do
       -- On a cell this thread holds exclusively: a plain load, then a plain store.
       let (t, aw) ← evalAt env a
+      if let some (b3, so, to) := ref3? aw then
+        let (_, u) ← needSome (cellOf t) "xchg: not a reference"
+        let (_, vs) ← evalAt env v
+        return (u, ← xchgCell3 lvb cx b3 so to u vs x)
       let (base, off) ← refOf aw "xchg"
       let (_, u) ← needSome (cellOf t) "xchg: not a reference"
       let (_, vs) ← evalAt env v
       pure (u, ← xchgCell lvb cx base off u vs x)
   | .xchgAt b i v => do
       let (t, bw) ← evalAt env b
+      if let some (b3, so, to) := ref3? bw then
+        let iv ← evalOne env i "xchg b[i]"
+        let (_, u) ← needSome (bufElem t) "xchg b[i]: not a buffer"
+        let (b', so', to') ← slotLoc3 b3 so to iv u
+        let (_, vs) ← evalAt env v
+        return (u, ← xchgCell3 lvb cx b' so' to' u vs x)
       let (base, off) ← refOf bw "xchg b[i]"
       let iv ← evalOne env i "xchg b[i]"
       let (_, u) ← needSome (bufElem t) "xchg b[i]: not a buffer"
@@ -245,6 +307,13 @@ def lowerOpLvb (lvb : Lvb.Mode) (cx : Ctx) (env : Env) (x : String) : Op → B (
       -- Initialise slot `i` (the checker's `ini`) of an own buffer: a plain
       -- store; the result is the same buffer.
       let (t, bw) ← evalAt env b
+      if let some (b3, so, to) := ref3? bw then
+        let iv ← evalOne env i "bufInit"
+        let (_, u) ← needSome (bufElem t) "bufInit: not a buffer"
+        let (b', so', to') ← slotLoc3 b3 so to iv u
+        let (_, vs) ← evalAt env v
+        storeAt .plain (← cellAddrs3 cx.obj b' so' to' u) vs
+        return (t, bw)
       let (base, off) ← refOf bw "bufInit"
       let iv ← evalOne env i "bufInit"
       let (_, u) ← needSome (bufElem t) "bufInit: not a buffer"
@@ -259,6 +328,7 @@ def lowerOpLvb (lvb : Lvb.Mode) (cx : Ctx) (env : Env) (x : String) : Op → B (
   | .packT a _ τ => do pure (τ, (← evalAt env a).2)
   | .nameI a => evalAt env a
   | .zero τ => do
+      unless Sum.zeroIsZero τ do throw (zeroErr τ)
       let n ← words τ
       pure (τ, List.replicate n (imm 0))
   -- `null : Ptr? μ τ`: the word 0 (WeakCore's `null` is the all-zero word, `TermRun.zeroWords`;
@@ -344,6 +414,16 @@ def lowerOpLvb (lvb : Lvb.Mode) (cx : Ctx) (env : Env) (x : String) : Op → B (
       if k * st ≥ 2 ^ 64 then throw s!"regAtD: the offset {k * st} does not fit in 64 bits"
       let r ← offAdd b (imm (k * st))
       pure (.prod (.opq (.regD d w acc)) (.opq (.blkD d n w acc st (k :: tk))), [r, b])
+  -- `inl[τ] a`, `inr[τ] a` on a niche or wide sum (`Scc.Lower.Sum.inject`, uncertified): `a`
+  -- as an arm of the (flattened) sum.
+  | .inl τ a => do
+      let (t, ws) ← evalAt env a
+      let S := Ty.sum t τ
+      pure (S, ← Sum.inject t ws S 0)
+  | .inr τ a => do
+      let (t, ws) ← evalAt env a
+      let S := Ty.sum τ t
+      pure (S, ← Sum.inject t ws S (Sum.armsOf τ).length)
   | op => throw s!"operation not in the accepted fragment: {repr op}"
 
 
@@ -465,6 +545,20 @@ def lowerExprLvb (lvb : Lvb.Mode) (cx : Ctx) (env : Env) (ex : Expr) : B Unit :=
         if ws.length > maxArgs then
           throw s!"tail call of '{f}': {ws.length} argument words (at most {maxArgs})"
         terminate (.tail (Names.user f) ws)
+  | .case a x e₁ y e₂ => do
+      -- `case` on a niche or wide sum (`Scc.Lower.Sum.caseOf`, uncertified): one block per arm
+      -- of the scrutinee, each re-injecting into its branch's type, then the two branches.
+      let (t, ws) ← evalAt env a
+      let (u, w) ← needSome (Sum.armsOfCase t) "case: not a sum"
+      let (lx, jx, ly, jy) ← Sum.caseOf u w ws
+      let envx := (x, u, jx.map .reg) :: env
+      startBlock lx
+      markAt (.block lx) (envx, e₁)
+      lowerExprLvb lvb cx envx e₁
+      let envy := (y, w, jy.map .reg) :: env
+      startBlock ly
+      markAt (.block ly) (envy, e₂)
+      lowerExprLvb lvb cx envy e₂
   | _ => throw "term not in the accepted fragment"
 
 /-- `lowerDeclMarks` with loaded-value barriers in mode `lvb`. -/

@@ -301,7 +301,11 @@ theorem treiber2NImage_phase1F : Phase1TreeF (layout treiber2NImage) :=
   phase1TreeF_of_dirs (by dirs_phase1F treiber2NImage)
 
 omit [Executable.ValidLayout (layout treiber2NImage)] in
-theorem treiber2NImage_noFault : DirsNoFault (layout treiber2NImage) := by dirs_no_fault' treiber2NImage
+/-- The image never faults where `SharedEnv.inv S G` runs it, for every
+aligned `S` (rule H). -/
+theorem treiber2NImage_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout treiber2NImage) G := by
+  dirs_no_fault_in treiber2NImage hS
 
 set_option maxRecDepth 8192 in
 /-- **The entry `worker` is `push`'s address** (the label cell has size
@@ -366,11 +370,6 @@ theorem hB_wN (P : Params) {w : Nat} (hw : w < 2) : ∀ (c : Config isa) (t : Th
 noncomputable def wRuleN (P : Params) (w : Nat) (hw : w < 2) : ThreadRuleRXF (I := isa) Arch.armv8 (TB2 P) w :=
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postWN P w) (plan_valid P w) treiber2NImage_rmwLive
     treiber2NImage_phase1F (postWN_end P w) (workerN_stuck _) (hB_wN P hw)
-
-/-- **The whole-image thread `w`'s rule excludes faults** (unconditional in
-promises). -/
-theorem wRuleN_noFault (P : Params) (w : Nat) (hw : w < 2) : NoFaultRuleF (wRuleN P w hw) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ treiber2NImage_noFault
 
 end Rule
 
@@ -475,7 +474,8 @@ reachable under `Arch.armv8` has
 This is `treiber2_nodes_envG` with the runner's executable (the `code` block
 with its `worker:` label, one layout for both threads). As there, only the
 addresses' `Loc`s are distinguished and only final configurations are
-constrained; faults are covered by `wRuleN_noFault`; the threads have no
+constrained; faults are not covered (no per-thread no-fault statement under
+rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)"); the threads have no
 declarations (the runner sets `decls` from the init block). -/
 theorem treiber2_nodes_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLayout (l treiber2NImage)]
     (t n0 n1 : BitVec 64) (ht0 : t ≠ n0 + 8) (ht1 : t ≠ n1 + 8) (hn : n0 ≠ n1) (hn0 : n0 ≠ 0) (hn1 : n1 ≠ 0)
@@ -600,4 +600,3 @@ end Kraken.Promising.SLR.EnvG.Treiber2
 
 #print axioms Kraken.Promising.SLR.EnvG.Treiber2.treiber2_nodes_envG_whole
 #print axioms Kraken.Promising.SLR.EnvG.Treiber2.treiber2_nodes_envG_whole_concrete
-#print axioms Kraken.Promising.SLR.EnvG.Treiber2.wRuleN_noFault

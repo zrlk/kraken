@@ -270,6 +270,7 @@ theorem hti_H {L : RuntimeLayout} {W X : FragS isa} {ms : List TermRun.Frame →
     CallerCells (R.callee (-136) (-248) 8) (-48 - 0) (-200) 8 m
   -- the nodes inside `WSH` at `X0TH`, then at `NoSetFsAt`
   have hT := Spike.Lib.X64.HelloPh.StartTi.ti2_WSPH (P := PT)
+    (htcb8 := by show (Ret0.pinA L.lab + 144#64).toNat % 8 = 0; rw [L.lab_pin]; exact Spike.Lib.Align.toNat_add8 (L.words_al _ L.pin_mem) (by decide))
     (L := L) (a := a) (rS := r1Of L.lab) (ar := ar) (p := p) (Dt := Dt) (Cl := Cw)
     (Ctx := Ctx) (lbl := lbl) (lsize := lsize) (frM := frM c0)
     (X0 := X0TH L (L.lab siteL))

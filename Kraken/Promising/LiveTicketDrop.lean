@@ -129,10 +129,10 @@ theorem step_sinv {x o c : BitVec 64} {t : Thread isa} {tid : Nat} {mem : Memory
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · obtain ⟨-, hst, hp, -⟩ := spec_done _ _ (exec_mov _ (hS.at (by decide) (by decide) hpc)) hs ho
     exact ⟨sinv hS hst, 2, by rw [hp]; omega⟩
-  · obtain ⟨old, hst, hl⟩ := spec_rmw_len _ _ rfl (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho
+  · obtain ⟨old, hst, hl⟩ := spec_rmw_len _ _ rfl (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho
     exact ⟨sinv hS hst, 4, hl⟩
   · obtain ⟨ts, v, hst, -, -, -, hp, -⟩ :=
-      spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+      spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     exact ⟨sinv hS hst, 5, by rw [hp]; omega⟩
   · obtain ⟨sf, hex, -⟩ := exec_cmp _ (hS.at (by decide) (by decide) hpc)
     obtain ⟨-, hst, hp, -⟩ := spec_done _ _ hex hs ho
@@ -143,15 +143,15 @@ theorem step_sinv {x o c : BitVec 64} {t : Thread isa} {tid : Nat} {mem : Memory
     · rw [ite_eq_left hz] at hst; exact sinv hS hst, 7
     · rw [ite_eq_right hz] at hst; exact sinv hS hst, 4
   · obtain ⟨ts, v, hst, -, -, -, hp, -⟩ :=
-      spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+      spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     exact ⟨sinv hS hst, 8, by rw [hp]; omega⟩
   · obtain ⟨-, hst, hp, -⟩ := spec_done _ _ (exec_add5 _ (hS.at (by decide) (by decide) hpc)) hs ho
     exact ⟨sinv hS hst, 9, by rw [hp]; omega⟩
-  · obtain ⟨hst, hl⟩ := spec_store_len _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+  · obtain ⟨hst, hl⟩ := spec_store_len _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     exact ⟨sinv hS hst, 10, hl⟩
   · obtain ⟨-, hst, hp, -⟩ := spec_done _ _ (exec_add4 _ (hS.at (by decide) (by decide) hpc)) hs ho
     exact ⟨sinv hS hst, 11, by rw [hp]; omega⟩
-  · obtain ⟨hst, hl⟩ := spec_store_len _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+  · obtain ⟨hst, hl⟩ := spec_store_len _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     exact ⟨sinv hS hst, 12, hl⟩
   · obtain ⟨-, hst, hp, -⟩ := spec_done _ _ (exec_b_done _ (hS.at (by decide) (by decide) hpc)) hs ho
     exact ⟨sinv hS hst, 14, by rw [hp]; omega⟩

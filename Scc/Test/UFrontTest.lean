@@ -81,8 +81,8 @@ def rootA : String := "import Q\ndef main(u : Unit) : Int =\n  tail inc(41)\n"
 
 -- … also when the block comes from an import: the position is in the imported file.
 #guard verdict [("a.u", rootA),
-    ("Q.u", libQ ++ "\ndef h(x : Int + Int) : Int =\n  ret 0\n")] "a.u" ==
-  "accept: Q.u:4:5: error: a sum type is not in the accepted fragment (in the signature of 'h')"
+    ("Q.u", libQ ++ "\ndef h(x : Int * Int + Int) : Int =\n  ret 0\n")] "a.u" ==
+  "accept: Q.u:4:5: error: a boxed sum (an arm of more than one word) is not in the accepted fragment (in the signature of 'h')"
 
 -- `--report`'s lines are placed at the block's site too (`Placer.ofU`'s `add`).
 #guard (match elaborate "a.u" [] (fsOf [("a.u", rootA), ("Q.u", libQ)]) with

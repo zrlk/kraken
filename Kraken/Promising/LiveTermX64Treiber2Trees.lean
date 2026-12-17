@@ -96,39 +96,80 @@ omit layout hv in
 private theorem int64_add_sub (a b : Int64) : a + (b - a) = b := by
   rw [Int64.add_comm, Int64.sub_add_cancel]
 
+omit layout hv in
+/-- Rule H for a plain 8-byte access is natural alignment. -/
+theorem atomicOK_plain8 (a : BitVec 64) : atomicOK 8 a false = EvTree.naturallyAligned 8 a := by
+  simp [atomicOK]
+
+omit layout hv in
+/-- An 8-aligned locked 8-byte access satisfies rule H. -/
+theorem atomicOK_locked8 {a : BitVec 64} (h : EvTree.naturallyAligned 8 a = true) : atomicOK 8 a true = true :=
+  atomicOK_of_aligned true (by decide) h
+
 /-- `movq (top),%rax` (positions 2 and 7): a plain load of `top` into
 `%rax`; `%rbx` and the private memory unchanged. -/
 theorem exec_ldtop (st : State) {i : Nat} (hi : i = 2 ∨ i = 7) (h : At st i)
-    (hdm : Mem.loadInt st.st.1.dmem (symT2 "top") 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (symT2 "top") 8 = none) (hal : EvTree.naturallyAligned 8 (symT2 "top") = true) :
     ∃ g : Val → MachineData, (∀ v, (g v).dmem = st.st.1.dmem ∧ (g v).regs.get64 .rax = BitVec.setWidth 64 v ∧
         (g v).regs.get64 .rbx = st.st.1.regs.get64 .rbx) ∧
       isa.exec st = some (.load .plain false ⟨symT2 "top", 8⟩ fun v => .done (goto st (g v) (pcT (i + 1)))) := by
+  have hok : atomicOK 8 (symT2 "top") false = true := by rw [atomicOK_plain8]; exact hal
   rcases hi with rfl | rfl
   · rw [next_pc h (by decide)]
-    refine ⟨_, ?_, by cell h 2 [hdm, symT2]; rfl⟩
+    refine ⟨_, ?_, by cell h 2 [hdm, symT2, EvTree.accessChecked, hok]; rfl⟩
     intro v; refine ⟨rfl, ?_, ?_⟩ <;> simp
   · rw [next_pc h (by decide)]
-    refine ⟨_, ?_, by cell h 7 [hdm, symT2]; rfl⟩
+    refine ⟨_, ?_, by cell h 7 [hdm, symT2, EvTree.accessChecked, hok]; rfl⟩
     intro v; refine ⟨rfl, ?_, ?_⟩ <;> simp
+
+/-- `exec_ldtop` off natural alignment: the access faults (rule H). -/
+theorem exec_ldtop_f (st : State) {i : Nat} (hi : i = 2 ∨ i = 7) (h : At st i)
+    (hdm : Mem.loadInt st.st.1.dmem (symT2 "top") 8 = none) (hal : EvTree.naturallyAligned 8 (symT2 "top") = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  have hok : atomicOK 8 (symT2 "top") false = false := by rw [atomicOK_plain8]; exact hal
+  rcases hi with rfl | rfl
+  · cell h 2 [hdm, symT2, EvTree.accessChecked, hok]
+  · cell h 7 [hdm, symT2, EvTree.accessChecked, hok]
 
 /-- `movq %rax,(%rbx)` (position 3): a plain store of `%rax` to the node's
 link. -/
 theorem exec_stlink (st : State) (h : At st 3)
-    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.get64 .rbx) 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.get64 .rbx) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.get64 .rbx) = true) :
     isa.exec st = some (.store .plain false ⟨st.st.1.regs.get64 .rbx, 8⟩
       (BitVec.setWidth 128 (st.st.1.regs.get64 .rax)) fun _ => .done (goto st st.st.1 (pcT 4))) := by
   have hdm' : Mem.loadInt st.st.1.dmem (st.st.1.regs.rbx.toBitVec.take 64) 8 = none := by
     first | exact hdm | simpa [BitVec.take] using hdm
+  have hok : atomicOK 8 st.st.1.regs.rbx.toBitVec false = true := by
+    rw [atomicOK_plain8, ← show st.st.1.regs.get64 .rbx = st.st.1.regs.rbx.toBitVec from rfl]; exact hal
+  have hokT : atomicOK 8 (st.st.1.regs.rbx.toBitVec.take 64) false = true := by simpa [BitVec.take] using hok
   rw [next_pc h (by decide)]
-  cell h 3 [hdm']
-  simp [BitVec.take]
+  cell h 3 [hdm', EvTree.accessChecked, hok]
+  split
+  · first | rfl | (simp [BitVec.take, EvTree.map]; done) | (simp [BitVec.take, EvTree.map]; rfl)
+  · first | exact absurd hok ‹_› | exact absurd hokT ‹_›
+
+/-- `exec_stlink` off natural alignment: the access faults (rule H). -/
+theorem exec_stlink_f (st : State) (h : At st 3)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.get64 .rbx) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.get64 .rbx) = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  have hdm' : Mem.loadInt st.st.1.dmem (st.st.1.regs.rbx.toBitVec.take 64) 8 = none := by
+    first | exact hdm | simpa [BitVec.take] using hdm
+  have hok : atomicOK 8 st.st.1.regs.rbx.toBitVec false = false := by
+    rw [atomicOK_plain8, ← show st.st.1.regs.get64 .rbx = st.st.1.regs.rbx.toBitVec from rfl]; exact hal
+  have hokT : atomicOK 8 (st.st.1.regs.rbx.toBitVec.take 64) false = false := by simpa [BitVec.take] using hok
+  cell h 3 [hdm', EvTree.accessChecked, hok]
+  split
+  · next hh => first | exact absurd (hh.symm.trans hok) (by decide) | exact absurd (hh.symm.trans hokT) (by decide)
+  · exact ⟨_, rfl⟩
 
 /-- `lock cmpxchgq %R,(top)` (positions 4 with `%rbx`, 11 with `%rcx`): a
 locked (`acqRel`) RMW of `top` that writes `%R` iff the old value is `%rax`;
 afterwards `ZF` iff it was, `%rax` holds the old value (unchanged on success),
 and `%rbx` is unchanged. -/
 theorem exec_cas (st : State) {i : Nat} {r : Reg64} (hi : (i = 4 ∧ r = .rbx) ∨ (i = 11 ∧ r = .rcx)) (h : At st i)
-    (hdm : Mem.loadInt st.st.1.dmem (symT2 "top") 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (symT2 "top") 8 = none) (hok : atomicOK 8 (symT2 "top") true = true) :
     ∃ g : Val → MachineData, (∀ v, (g v).dmem = st.st.1.dmem ∧
         ((g v).status.zf = true ↔ BitVec.setWidth 64 v = st.st.1.regs.get64 .rax) ∧
         (g v).regs.get64 .rax = BitVec.setWidth 64 v ∧ (g v).regs.get64 .rbx = st.st.1.regs.get64 .rbx) ∧
@@ -139,7 +180,7 @@ theorem exec_cas (st : State) {i : Nat} {r : Reg64} (hi : (i = 4 ∧ r = .rbx) �
   have hr : st.st.1.regs.get64 .rax = st.st.1.regs.rax.toBitVec := rfl
   rcases hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · rw [next_pc h (by decide)]
-    refine ⟨_, ?_, by cell h 4 [hdm, symT2]; exact ⟨rfl, funext fun v => rfl⟩⟩
+    refine ⟨_, ?_, by cell h 4 [hdm, symT2, EvTree.accessChecked, hok]; exact ⟨rfl, funext fun v => rfl⟩⟩
     intro v
     refine ⟨by split <;> rfl, ?_, ?_, ?_⟩
     · change (st.st.1.regs.get64 .rax - BitVec.setWidth 64 v == 0#64) = true ↔ _
@@ -152,7 +193,7 @@ theorem exec_cas (st : State) {i : Nat} {r : Reg64} (hi : (i = 4 ∧ r = .rbx) �
       · rw [ite_eq_left_of_eq_true _ _ (eq_true (hr ▸ e))]
       · rw [ite_eq_right_of_eq_false _ _ (eq_false (hr ▸ e))]; simp
   · rw [next_pc h (by decide)]
-    refine ⟨_, ?_, by cell h 11 [hdm, symT2]; exact ⟨rfl, funext fun v => rfl⟩⟩
+    refine ⟨_, ?_, by cell h 11 [hdm, symT2, EvTree.accessChecked, hok]; exact ⟨rfl, funext fun v => rfl⟩⟩
     intro v
     refine ⟨by split <;> rfl, ?_, ?_, ?_⟩
     · change (st.st.1.regs.get64 .rax - BitVec.setWidth 64 v == 0#64) = true ↔ _
@@ -164,6 +205,14 @@ theorem exec_cas (st : State) {i : Nat} {r : Reg64} (hi : (i = 4 ∧ r = .rbx) �
     · by_cases e : BitVec.setWidth 64 v = st.st.1.regs.get64 .rax
       · rw [ite_eq_left_of_eq_true _ _ (eq_true (hr ▸ e))]
       · rw [ite_eq_right_of_eq_false _ _ (eq_false (hr ▸ e))]; simp
+
+/-- `exec_cas` off rule H: the access faults. -/
+theorem exec_cas_f (st : State) {i : Nat} {r : Reg64} (hi : (i = 4 ∧ r = .rbx) ∨ (i = 11 ∧ r = .rcx)) (h : At st i)
+    (hdm : Mem.loadInt st.st.1.dmem (symT2 "top") 8 = none) (hok : atomicOK 8 (symT2 "top") true = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  rcases hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · cell h 4 [hdm, symT2, EvTree.accessChecked, hok]
+  · cell h 11 [hdm, symT2, EvTree.accessChecked, hok]
 
 /-- `jne push` (position 5): back to `push` unless `ZF`. -/
 theorem exec_jne5 (st : State) (h : At st 5) :
@@ -196,15 +245,39 @@ theorem exec_je (st : State) (h : At st 9) :
 /-- `movq (%rax),%rcx` (position 10): a plain load of the link of the node
 `%rax` into `%rcx`. -/
 theorem exec_ldlink (st : State) (h : At st 10)
-    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.get64 .rax) 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.get64 .rax) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.get64 .rax) = true) :
     ∃ g : Val → MachineData, (∀ v, (g v).dmem = st.st.1.dmem ∧ (g v).regs.get64 .rax = st.st.1.regs.get64 .rax ∧
         (g v).regs.get64 .rbx = st.st.1.regs.get64 .rbx ∧ (g v).regs.get64 .rcx = BitVec.setWidth 64 v) ∧
       isa.exec st = some (.load .plain false ⟨st.st.1.regs.get64 .rax, 8⟩ fun v => .done (goto st (g v) (pcT 11))) := by
   have hdm' : Mem.loadInt st.st.1.dmem (st.st.1.regs.rax.toBitVec.take 64) 8 = none := by
     simpa [BitVec.take] using hdm
+  have hok : atomicOK 8 st.st.1.regs.rax.toBitVec false = true := by
+    rw [atomicOK_plain8, ← show st.st.1.regs.get64 .rax = st.st.1.regs.rax.toBitVec from rfl]; exact hal
+
+  have hokT : atomicOK 8 (st.st.1.regs.rax.toBitVec.take 64) false = true := by simpa [BitVec.take] using hok
   rw [next_pc h (by decide)]
-  refine ⟨_, ?_, by cell h 10 [hdm']; exact ⟨by simp [BitVec.take], rfl⟩⟩
+  refine ⟨_, ?_, by
+    cell h 10 [hdm', EvTree.accessChecked, hok]
+    split
+    · first | rfl | exact ⟨by simp [BitVec.take], rfl⟩ | (simp [BitVec.take, EvTree.map]; done) | (simp [BitVec.take, EvTree.map]; rfl)
+    · first | exact absurd hok ‹_› | exact absurd hokT ‹_›⟩
   intro v; refine ⟨rfl, ?_, ?_, ?_⟩ <;> simp
+
+/-- `exec_ldlink` off natural alignment: the access faults (rule H). -/
+theorem exec_ldlink_f (st : State) (h : At st 10)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.get64 .rax) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.get64 .rax) = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  have hdm' : Mem.loadInt st.st.1.dmem (st.st.1.regs.rax.toBitVec.take 64) 8 = none := by
+    simpa [BitVec.take] using hdm
+  have hok : atomicOK 8 st.st.1.regs.rax.toBitVec false = false := by
+    rw [atomicOK_plain8, ← show st.st.1.regs.get64 .rax = st.st.1.regs.rax.toBitVec from rfl]; exact hal
+  have hokT : atomicOK 8 (st.st.1.regs.rax.toBitVec.take 64) false = false := by simpa [BitVec.take] using hok
+  cell h 10 [hdm', EvTree.accessChecked, hok]
+  split
+  · next hh => first | exact absurd (hh.symm.trans hok) (by decide) | exact absurd (hh.symm.trans hokT) (by decide)
+  · exact ⟨_, rfl⟩
 
 /-- `jne pop` (position 12): back to `pop` unless `ZF`. -/
 theorem exec_jne12 (st : State) (h : At st 12) :

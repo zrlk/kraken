@@ -109,7 +109,7 @@ theorem step_eff {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memory}
     exact Q 2 (by decide) (by rw [hst]) (by decide)
       (iff_of_false (fun h => h.2 (by rw [hst])) (fun h => h.1 hpc)) (fun h => absurd hpc h.1) hm hpr
   · obtain ⟨tr, old, hst, hrd, hw⟩ :=
-      spec_rmw_p _ _ rfl (exec_ldadda _ (hSt.at (by decide) (by decide) hpc) hSt.x0 hSt.dx) hs ho
+      spec_rmw_p _ _ rfl (exec_ldadda _ (hSt.at (by decide) (by decide) hpc) hSt.x0 hSt.dx hSt.ax) hs ho
     have h6 := hR.f2 hpc
     have htk1 : Ticketed oc.thread := ticketed_at (by rw [hst]) (by decide) (by decide) (by decide)
     have hk : tk oc.thread = old.toNat % 2 ^ 32 := by unfold tk; rw [hst]; exact wn_setWidth old
@@ -132,7 +132,7 @@ theorem step_eff {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memory}
       · exact hxo (hl.symm.trans h)
     · exact .inr ⟨ts, hts, _, hgw, rfl, hval, hm, hpr⟩
   · obtain ⟨ts, v, hst, -, -, hm, hpr, -⟩ :=
-      spec_load _ _ (exec_ldar _ (hSt.at (by decide) (by decide) hpc) hSt.x1 hSt.dO) hs ho
+      spec_load _ _ (exec_ldar _ (hSt.at (by decide) (by decide) hpc) hSt.x1 hSt.dO hSt.aO) hs ho
     exact Q 5 (by decide) (by rw [hst]) (by decide)
       (iff_of_true (ticketed_at (by rw [hst]) (by decide) (by decide) (by decide)) (tkd 4 (by decide) (by decide) (by decide) hpc))
       (fun _ => by unfold tk; rw [hst]; rfl) hm hpr
@@ -152,7 +152,7 @@ theorem step_eff {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memory}
         (iff_of_true (ticketed_at (by rw [hst]) (by decide) (by decide) (by decide)) (tkd 6 (by decide) (by decide) (by decide) hpc))
         (fun _ => by unfold tk; rw [hst]) hm hpr
   · obtain ⟨ts, v, hst, -, -, hm, hpr, -⟩ :=
-      spec_load _ _ (exec_ldr_c _ (hSt.at (by decide) (by decide) hpc) hSt.x2 hSt.dc) hs ho
+      spec_load _ _ (exec_ldr_c _ (hSt.at (by decide) (by decide) hpc) hSt.x2 hSt.dc hSt.ac) hs ho
     exact Q 8 (by decide) (by rw [hst]) (by decide)
       (iff_of_true (ticketed_at (by rw [hst]) (by decide) (by decide) (by decide)) (tkd 7 (by decide) (by decide) (by decide) hpc))
       (fun _ => by unfold tk; rw [hst]; rfl) hm hpr
@@ -160,7 +160,7 @@ theorem step_eff {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memory}
     exact Q 9 (by decide) (by rw [hst]) (by decide)
       (iff_of_true (ticketed_at (by rw [hst]) (by decide) (by decide) (by decide)) (tkd 8 (by decide) (by decide) (by decide) hpc))
       (fun _ => by unfold tk; rw [hst]; rfl) hm hpr
-  · obtain ⟨hst, hw⟩ := spec_store_p _ _ (exec_str_c _ (hSt.at (by decide) (by decide) hpc) hSt.x2 hSt.dc) hs ho
+  · obtain ⟨hst, hw⟩ := spec_store_p _ _ (exec_str_c _ (hSt.at (by decide) (by decide) hpc) hSt.x2 hSt.dc hSt.ac) hs ho
     have htk := iff_of_true (ticketed_at (by rw [hst]) (by decide) (by decide) (by decide))
       (tkd 9 (by decide) (by decide) (by decide) hpc)
     have hpast : Past oc.thread ↔ Past t :=
@@ -176,7 +176,7 @@ theorem step_eff {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memory}
     exact Q 11 (by decide) (by rw [hst]) (by decide)
       (iff_of_true (ticketed_at (by rw [hst]) (by decide) (by decide) (by decide)) (tkd 10 (by decide) (by decide) (by decide) hpc))
       (fun _ => by unfold tk; rw [hst]; rfl) hm hpr
-  · obtain ⟨hst, hw⟩ := spec_store_p _ _ (exec_stlr _ (hSt.at (by decide) (by decide) hpc) hSt.x1 hSt.dO) hs ho
+  · obtain ⟨hst, hw⟩ := spec_store_p _ _ (exec_stlr _ (hSt.at (by decide) (by decide) hpc) hSt.x1 hSt.dO hSt.aO) hs ho
     have h0 := tkd 11 (by decide) (by decide) (by decide) hpc
     have h1 : Ticketed oc.thread := ticketed_at (by rw [hst]) (by decide) (by decide) (by decide)
     have hk : tk oc.thread = tk t := by unfold tk; rw [hst]
@@ -788,10 +788,11 @@ theorem inv_init {fuel N : Nat} {x o c : BitVec 64} {states : List isa.State} {i
   · obtain ⟨-, rfl⟩ := hrd x ts v h; rw [hfx]; have := hs.hX0; simp only [Config.init] at this ⊢; simp [this]
   · obtain ⟨-, rfl⟩ := hrd o ts v h; rw [hfo]; have := hs.hO0; simp only [Config.init] at this ⊢; simp [this]
   · obtain ⟨s, hm, rfl⟩ := hthr i t h
+    have hal := hs.hal
     have hs := hs.hst s hm
     have hpc : (Thread.init s : Thread isa).st.st.2 = pcA 1 := hs.pc.trans addrOf_0
     have hS : SInv x o c (Thread.init s : Thread isa).st :=
-      ⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.x2, hs.dx, hs.dO, hs.dc⟩, 1, by decide, hpc⟩
+      ⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.x2, hs.dx, hs.dO, hs.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, 1, by decide, hpc⟩
     have hne : ∀ j ∈ tkPcs, j ≠ 1 → (Thread.init s : Thread isa).st.st.2 = pcA j → False :=
       fun j hj h1 e => pc_ne hpc e (by decide) hj (Ne.symm h1)
     refine ⟨hS, ⟨fun e => (hne 2 (by decide) (by decide) e).elim, fun e => (hne 5 (by decide) (by decide) e).elim,

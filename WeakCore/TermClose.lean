@@ -389,6 +389,7 @@ theorem cl_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
   | refine _ ih => intro ρ W e hs; simp [cl, ih W e hs]
   | refineIni h _ ih => intro ρ W e hs; simp [cl, clP, clI_ieq h hs, ih W e hs]
   | winD h1 h2 => intro ρ W e hs; simp [cl, Opq.mapI, clI_ieq h1 hs, clI_ieq h2 hs]
+  | lent h1 h2 => intro ρ W e hs; simp [cl, Opq.mapI, clI_ieq h1 hs, clI_ieq h2 hs]
 
 /-! ## §6 Shifting by `n`, and closing a term shifted past the binders -/
 
@@ -887,6 +888,7 @@ theorem TyEqS_pos {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) : 0 < d �
   | iex _ ih => intro _; rw [ih (by omega)]
   | refineIni h _ ih => intro hd; rw [hi hd h, ih hd]
   | winD h1 h2 => intro hd; rw [hi hd h1, hi hd h2]
+  | lent h1 h2 => intro hd; rw [hi hd h1, hi hd h2]
   | _ => intro hd; simp_all
 
 /-- `TyEqS` at any depth gives equal closures at index depth 0. -/

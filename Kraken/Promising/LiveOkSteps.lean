@@ -249,6 +249,14 @@ theorem access {ds : Decls} {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ}
   · exact h _
   · exact fault _
 
+/-- An alignment-checked access: the access, or an unaligned fault. -/
+theorem accessChecked {ok : Bool} {rule : String} {ds : Decls} {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ}
+    (h : ∀ l, (k l).Total A tid iv) : (EvTree.accessChecked ok rule ds addr n k).Total A tid iv := by
+  unfold EvTree.accessChecked
+  split
+  · exact access h
+  · exact fault _
+
 theorem map {τ : Type} (f : σ → τ) {tree : EvTree σ} (h : tree.Total A tid iv) : (tree.map f).Total A tid iv := by
   intro c hc hp hiv
   obtain ⟨r, hr⟩ := h c hc hp hiv

@@ -174,6 +174,7 @@ theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog
     let ⟨mC, σC, _, hA, hJ, _, hk⟩ := hFm m' h; ⟨mC, σC, hA, hJ.2.2.2.2.1, hJ.2.2.2.2.2.1, hk⟩
   -- the nodes inside `WS` at `X0T`, then at `NoMsrAt`
   have hT := Spike.Lib.A64.WakePh.StartTi.ti2_WS (P := Spike.Lib.A64Consumer.Pz (WakeOSide.r1W hp i))
+    (htcb8 := by show (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 136#64).toNat % 8 = 0; rw [(Ly).lab_pin]; exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide))
     (L := Ly) (a := Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)
     (rS := WakeOSide.r1W hp i) (ar := WakeOD.arW hp i) (p := WakeT1.wakeSrc) (Dt := Dt) (Cl := WakeOD.ClW hp i)
     (Ctx := fun _ _ _ => False) (lbl := A64ConsumerA.upd (L0T lbs (Ly).Λ) l b)

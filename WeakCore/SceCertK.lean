@@ -33,6 +33,7 @@ deriving instance ToExpr for CoreLang.Pred
 deriving instance ToExpr for CoreTerm.FetchOp
 deriving instance ToExpr for CoreTerm.At
 deriving instance ToExpr for CoreLang.CodeKind
+deriving instance ToExpr for CoreLang.LCell
 deriving instance ToExpr for CoreLang.Opq
 deriving instance ToExpr for CoreLang.Ty
 deriving instance ToExpr for CoreTerm.ExtName

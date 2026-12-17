@@ -30,6 +30,7 @@ CoreLang.Kind : Type
 CoreLang.Kind.copy : CoreLang.Kind → Bool
 CoreLang.Kind.noOwn : CoreLang.Kind → Bool
 CoreLang.Kind.share : CoreLang.Kind → Bool
+CoreLang.LCell : Type
 CoreLang.Mo.acq : CoreLang.Mo
 CoreLang.Mode : Type
 CoreLang.Mode.dev : CoreLang.Mode
@@ -2416,6 +2417,7 @@ TermStartD.noWinO : CoreLang.Opq → Bool
   | CoreLang.Opq.blkD d n w acc stride taken => true
   | CoreLang.Opq.busD d => true
   | CoreLang.Opq.line l => true
+  | CoreLang.Opq.lent d c k => true
 TermStartD.slotP : CoreLang.Proto
   := {
   clauses :=

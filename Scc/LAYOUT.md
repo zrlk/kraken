@@ -37,12 +37,23 @@ ten cases of the width law):
 - `word2`, `epair`: (2, 0).
 - `code`: (1, 0).
 - `Ptr?`: (0, 1).
-- niche sum: `(max n_arm, 1)`.
+- niche sum: `(max n_arm, 1)`; with no pointer-like arm (an enumeration):
+  (1, 0), one scalar word, its arm index (a deviation from WeakCore's GC
+  design, which puts it in the trace region: the word's value is WeakCore's,
+  only its region is ours).
 - wide sum: `(1 + max n_arm, max m_arm)`.
 - boxed sum: (0, 1).
 - tokens, shares, caps: (0, 0).
 
-None of these is lowered.
+Of these, niche and wide sums are lowered (`Scc/Lower/Sum.lean`,
+uncertified); the others are not.  A sum value's words (`slots`): niche,
+the trace word then a `Loc` arm's offset word if an arm is a `Loc`;
+enumeration, the scalar word; wide, the tag (scalar), the payload's trace
+word if an arm has one, its scalar word if an arm has one (an arm leaves
+the other payload word 0, so a wide sum's trace word is 0 or a plain
+reference); boxed, the box reference.  In a cell (`place`) a scalar wide
+sum is a 16-byte pair at an even index; every other sum is its words, one
+unit each.
 
 **In registers, frames and arguments** a value is its words in the model's
 order. Products are concatenated, and every locative is expanded to two
@@ -354,15 +365,35 @@ None is in the fragment, and neither emitter has a pair access yet: A64
   `runtime/efi/stub/runtime_x64.h`, the routines the kernel implements), and
   the loader accepts a unit whose table is no longer than the kernel's.
   `Scc/Test/kabislots.py` checks every copy of the list.
+- **A device start's result block (`--host raw`).** When `setup`'s result
+  `S = CA * DA` has more than `maxRets` (6) words, `setup` stores its words
+  into the unit's own `.bss` block `scc_start_res` (`8·S` bytes, 16-aligned,
+  `Runtime.startRes`) and returns nothing; `scc_rt_main` loads `CA`'s words,
+  then zeroes the whole block, then calls `main` by value. Only `scc_rt_main`
+  may call `setup` then (its own tail calls aside). The block may hold trace
+  words, but it is no GC root: it is in no stack map and no GC table, so the
+  lowering refuses a collector on such a unit (`lowerCheckedLvb`). With at
+  most 6 words the result is returned in registers as for any call.
 - **ThreadId.** It is the TCB's address, both `main`'s argument and
-  `spawn`'s result. The model value `num i` is related to it by type. The thread index is stored in the TCB (`index`, 0 for main). A
-  trace slot never holds a small integer.
+  `spawn`'s result. The model value `num i` is related to it by type. The thread index is stored in the TCB (`index`, 0 for main).
+- **Trace words by value.** A trace word (in a register, frame slot,
+  argument, result or object's trace region) is 0; or `1 ≤ w ≤ 254`, a
+  niche sum's payload-free arm or a `Ptr?`/`Loc` arm's null, at that arm
+  index; or `b + g` with `b` an 8-aligned base (object, locative base, TCB,
+  device memory) and `0 ≤ g ≤ 6`, `g > 0` only in a niche sum with two or
+  more pointer-like arms (§8).  A collector classifies every trace word by
+  value, the same rule everywhere: `w < 256` is not a reference; otherwise
+  `w & ~7` is the base.  No register class, map entry or flag says which
+  slots may hold such words.
 
 ## 8. Niche tags and metadata bits
 
 Every object base is 8-aligned, which leaves the three low bits of a
 reference for WeakCore's niche encoding (`tagSlots = 8`).
-Sums are not in the fragment, so scc emits no tagged reference yet.
+scc lowers niche sums (`Scc/Lower/Sum.lean`, uncertified), so it
+emits tagged references: the dispatch untags with `w & ~7` before a
+reference is used, and only when the sum has two or more pointer-like arms
+(otherwise the slot is 0).
 
 `gc none` uses no metadata bits. A collector's metadata bits must lie above
 bit 2. Its loaded-value barrier must mask them and preserve the
@@ -390,10 +421,11 @@ below `2^8`. Any later trace word (code values, closures, device handles)
 must keep the reservation: 8-aligned, one of the two shapes above, or
 otherwise below `2^8` whenever its low bits are `111`.
 
-**Two refusals keep the test sound** (both refused by the front end on
-today's fragment, which has neither sums nor arrays of non-one-word
-elements, `Frontend.tyBad`; the lowering refuses them too, so that widening
-the front end cannot break the test):
+**Two refusals keep the test sound** (the front end refuses both: a niche
+sum over the arm limit in every signature, named type and binding type,
+`Frontend.sumNodeBad`, and arrays of non-one-word elements, `Frontend.tyBad`;
+the lowering refuses them too, so that a front end change cannot break the
+test):
 
 - **a niche sum of 256 or more arms** (`Obj.nicheArmsMax = 255`): `Obj.regE`
   gives it no layout, and `Lower.layoutErr` names it (`Obj.bigNiche`);

@@ -32,17 +32,17 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ : S
 
 /-- The park's thread-pointer load at `msM`. -/
 theorem ldOk_msM {a : BitVec 64} (h : LdOk (wakeMs hp i g) F a) : LdOk (msM hp i T W g) F a :=
-  ⟨h.rt, ⟨h.mp, fun h => nomatch h⟩, h.unmapped⟩
+  ⟨h.rt, ⟨h.mp, fun h => nomatch h⟩, h.unmapped, h.al⟩
 
 /-- The prologue's limit load at `msM`. -/
 theorem limOk_msM {a Z : BitVec 64} (h : LimOk (wakeMs hp i g) F a Z) : LimOk (msM hp i T W g) F a Z :=
-  ⟨h.rt, ⟨h.mp, fun h => nomatch h⟩, h.unmapped, h.room⟩
+  ⟨h.rt, ⟨h.mp, fun h => nomatch h⟩, h.unmapped, h.room, h.al⟩
 
 /-- **The park's exchange at `T + 16` at `msM`**: off `T`'s word (no
 wrap-around, `hT`) and off `W`'s (`hW`). -/
 theorem stOk_msM_park (h : StOk (wakeMs hp i g) F (T + 16#64) 0#64) (hT : T.toNat + 24 ≤ 2 ^ 64)
     (hW : OffTcb W ⟨T + 16#64, 8⟩) : StOk (msM hp i T W g) F (T + 16#64) 0#64 :=
-  ⟨h.rt, msXW_mp_of h.mp (offTcb_add (k := 16) (by decide) (by omega)) hW, h.G, h.unmapped⟩
+  ⟨h.rt, msXW_mp_of h.mp (offTcb_add (k := 16) (by decide) (by omega)) hW, h.G, h.unmapped, h.al⟩
 
 end Spike.Lib.X64WakeInst
 

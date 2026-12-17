@@ -69,22 +69,38 @@ local macro "cell" h:ident i:num "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tac
 
 /-- `str w9, [x1]` (position 1): a plain store of the data word. -/
 theorem exec_str_d (st : State) (h : At treiber2DWorker st 1) {n : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem n 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem n 4 = none)
+    (hal : EvTree.naturallyAligned 4 n = true) :
     isa.exec st = some (.store .plain false ⟨n, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X9.toBitVec))
       fun _ => .done (goto st st.st.1 (pcT 3))) := by
   rw [← addrOf_2, next_pc h (by decide)]
-  cell h 1 [hx1, hdm]
+  cell h 1 [hx1, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_str_d` off natural alignment: the access faults (rule H). -/
+theorem exec_str_d_f (st : State) (h : At treiber2DWorker st 1) {n : BitVec 64}
+    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem n 4 = none)
+    (hal : EvTree.naturallyAligned 4 n = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  cell h 1 [hx1, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `ldar x2, [x0]` (position 3, and 10): a load of `top` into `X2` (stated
 for some load kind, so that the statement is shared with the variants whose
 load of `top` is plain). -/
 theorem exec_ldar3 (st : State) (h : At treiber2DWorker st 3) {t : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = true) :
     ∃ k : LoadKind, isa.exec st = some (.load k false ⟨t, 8⟩
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 v) } (pcT 4))) := by
   rw [next_pc h (by decide)]
-  cell h 3 [hx0, hdm]
+  cell h 3 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_ldar3` off natural alignment: the access faults (rule H). -/
+theorem exec_ldar3_f (st : State) (h : At treiber2DWorker st 3) {t : BitVec 64}
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  cell h 3 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 omit layout hv in
 /-- The address `[xN, #8]`. -/
@@ -94,11 +110,19 @@ theorem ofInt_add8 (n : BitVec 64) : BitVec.ofInt 64 (n.toInt + 8) = n + 8 := by
 
 /-- `str x2, [x1, #8]` (position 4): a plain store of the link. -/
 theorem exec_str_n (st : State) (h : At treiber2DWorker st 4) {n : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (n + 8#64) = true) :
     isa.exec st = some (.store .plain false ⟨n + 8, 8⟩ (BitVec.setWidth 128 st.st.1.regs.X2.toBitVec)
       fun _ => .done (goto st st.st.1 (pcT 5))) := by
   rw [next_pc h (by decide)]
-  cell h 4 [hx1, ofInt_add8, hdm]
+  cell h 4 [hx1, ofInt_add8, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_str_n` off natural alignment: the access faults (rule H). -/
+theorem exec_str_n_f (st : State) (h : At treiber2DWorker st 4) {n : BitVec 64}
+    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (n + 8#64) = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  cell h 4 [hx1, ofInt_add8, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `mov x3, x2` (position 5). -/
 theorem exec_mov5 (st : State) (h : At treiber2DWorker st 5) :
@@ -110,13 +134,21 @@ theorem exec_mov5 (st : State) (h : At treiber2DWorker st 5) :
 /-- `casal x3, x1, [x0]` (position 6): an RMW of `top` (of some kind) that
 writes `X1` iff the old value is `X3`; `X3` receives the old value. -/
 theorem exec_casal6 (st : State) (h : At treiber2DWorker st 6) {t : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = true) :
     ∃ k : RmwKind, isa.exec st = some (.rmw k false ⟨t, 8⟩
       (fun old => if BitVec.setWidth 64 old = st.st.1.regs.X3.toBitVec then
           some (BitVec.setWidth 128 st.st.1.regs.X1.toBitVec) else none)
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X3 (BitVec.setWidth 64 v) } (pcT 7))) := by
   rw [next_pc h (by decide)]
-  cell h 6 [hx0, hdm]
+  cell h 6 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_casal6` off natural alignment: the access faults (rule H). -/
+theorem exec_casal6_f (st : State) (h : At treiber2DWorker st 6) {t : BitVec 64}
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  cell h 6 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cmp x3, x2` (position 7, and 15): silent, sets the flags; `Z` iff
 `X3 = X2`. -/
@@ -141,11 +173,19 @@ theorem exec_bne8 (st : State) (h : At treiber2DWorker st 8) :
 
 /-- `ldar x2, [x0]` (position 10). -/
 theorem exec_ldar10 (st : State) (h : At treiber2DWorker st 10) {t : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = true) :
     ∃ k : LoadKind, isa.exec st = some (.load k false ⟨t, 8⟩
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 v) } (pcT 11))) := by
   rw [next_pc h (by decide)]
-  cell h 10 [hx0, hdm]
+  cell h 10 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_ldar10` off natural alignment: the access faults (rule H). -/
+theorem exec_ldar10_f (st : State) (h : At treiber2DWorker st 10) {t : BitVec 64}
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  cell h 10 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cbz x2, done` (position 11). -/
 theorem exec_cbz11 (st : State) (h : At treiber2DWorker st 11) :
@@ -157,11 +197,19 @@ theorem exec_cbz11 (st : State) (h : At treiber2DWorker st 11) :
 /-- `ldr x4, [x2, #8]` (position 12): a plain load of the link of the node
 read. -/
 theorem exec_ldr12 (st : State) (h : At treiber2DWorker st 12) {a : BitVec 64}
-    (hx2 : st.st.1.regs.X2.toBitVec = a) (hdm : Mem.loadInt st.st.1.dmem (a + 8#64) 8 = none) :
+    (hx2 : st.st.1.regs.X2.toBitVec = a) (hdm : Mem.loadInt st.st.1.dmem (a + 8#64) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (a + 8#64) = true) :
     isa.exec st = some (.load .plain false ⟨a + 8, 8⟩
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X4 (BitVec.setWidth 64 v) } (pcT 13))) := by
   rw [next_pc h (by decide)]
-  cell h 12 [hx2, ofInt_add8, hdm]
+  cell h 12 [hx2, ofInt_add8, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_ldr12` off natural alignment: the access faults (rule H). -/
+theorem exec_ldr12_f (st : State) (h : At treiber2DWorker st 12) {a : BitVec 64}
+    (hx2 : st.st.1.regs.X2.toBitVec = a) (hdm : Mem.loadInt st.st.1.dmem (a + 8#64) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (a + 8#64) = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  cell h 12 [hx2, ofInt_add8, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `mov x3, x2` (position 13). -/
 theorem exec_mov13 (st : State) (h : At treiber2DWorker st 13) :
@@ -172,13 +220,21 @@ theorem exec_mov13 (st : State) (h : At treiber2DWorker st 13) :
 
 /-- `casal x3, x4, [x0]` (position 14). -/
 theorem exec_casal14 (st : State) (h : At treiber2DWorker st 14) {t : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = true) :
     ∃ k : RmwKind, isa.exec st = some (.rmw k false ⟨t, 8⟩
       (fun old => if BitVec.setWidth 64 old = st.st.1.regs.X3.toBitVec then
           some (BitVec.setWidth 128 st.st.1.regs.X4.toBitVec) else none)
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X3 (BitVec.setWidth 64 v) } (pcT 15))) := by
   rw [next_pc h (by decide)]
-  cell h 14 [hx0, hdm]
+  cell h 14 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_casal14` off natural alignment: the access faults (rule H). -/
+theorem exec_casal14_f (st : State) (h : At treiber2DWorker st 14) {t : BitVec 64}
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  cell h 14 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cmp x3, x2` (position 15). -/
 theorem exec_cmp15 (st : State) (h : At treiber2DWorker st 15) :
@@ -209,12 +265,20 @@ theorem exec_mov17 (st : State) (h : At treiber2DWorker st 17) :
 
 /-- `ldr w11, [x2]` (position 18): a plain load of the popped node's data. -/
 theorem exec_ldr18 (st : State) (h : At treiber2DWorker st 18) {a : BitVec 64}
-    (hx2 : st.st.1.regs.X2.toBitVec = a) (hdm : Mem.loadInt st.st.1.dmem a 4 = none) :
+    (hx2 : st.st.1.regs.X2.toBitVec = a) (hdm : Mem.loadInt st.st.1.dmem a 4 = none)
+    (hal : EvTree.naturallyAligned 4 a = true) :
     isa.exec st = some (.load .plain false ⟨a, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X11 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) } (pcT 19))) := by
   rw [next_pc h (by decide)]
-  cell h 18 [hx2, hdm]
+  cell h 18 [hx2, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_ldr18` off natural alignment: the access faults (rule H). -/
+theorem exec_ldr18_f (st : State) (h : At treiber2DWorker st 18) {a : BitVec 64}
+    (hx2 : st.st.1.regs.X2.toBitVec = a) (hdm : Mem.loadInt st.st.1.dmem a 4 = none)
+    (hal : EvTree.naturallyAligned 4 a = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  cell h 18 [hx2, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `b done` (position 19): to the end of the text. -/
 theorem exec_b19 (st : State) (h : At treiber2DWorker st 19) :

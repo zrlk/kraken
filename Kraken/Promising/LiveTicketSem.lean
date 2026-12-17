@@ -84,9 +84,9 @@ theorem pos_step {x o c : BitVec 64} {u : Thread isa} {A : Nat} {mem : Memory}
   simp only [tkPcs, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · obtain ⟨-, hst, -⟩ := spec_done _ _ (exec_mov _ (hS.at (by decide) (by decide) hpc)) hs ho; rw [hst]; rfl
-  · obtain ⟨tr, old, hst, -⟩ := spec_rmw_p _ _ rfl (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho
+  · obtain ⟨tr, old, hst, -⟩ := spec_rmw_p _ _ rfl (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho
     rw [hst]; rfl
-  · obtain ⟨ts, v, hst, -⟩ := spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+  · obtain ⟨ts, v, hst, -⟩ := spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     rw [hst]; rfl
   · obtain ⟨sf, hex, -⟩ := exec_cmp _ (hS.at (by decide) (by decide) hpc)
     obtain ⟨-, hst, -⟩ := spec_done _ _ hex hs ho; rw [hst]; rfl
@@ -98,13 +98,13 @@ theorem pos_step {x o c : BitVec 64} {u : Thread isa} {A : Nat} {mem : Memory}
     · rw [ite_eq_right hz] at hst
       have : nextPc u.st.st.1.status.z 6 = 4 := by simp [nextPc, hz]
       rw [this, hst]
-  · obtain ⟨ts, v, hst, -⟩ := spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+  · obtain ⟨ts, v, hst, -⟩ := spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     rw [hst]; rfl
   · obtain ⟨-, hst, -⟩ := spec_done _ _ (exec_add5 _ (hS.at (by decide) (by decide) hpc)) hs ho; rw [hst]; rfl
-  · obtain ⟨hst, -⟩ := spec_store_p _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+  · obtain ⟨hst, -⟩ := spec_store_p _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     rw [hst]; rfl
   · obtain ⟨-, hst, -⟩ := spec_done _ _ (exec_add4 _ (hS.at (by decide) (by decide) hpc)) hs ho; rw [hst]; rfl
-  · obtain ⟨hst, -⟩ := spec_store_p _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+  · obtain ⟨hst, -⟩ := spec_store_p _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     rw [hst]; rfl
   · obtain ⟨-, hst, -⟩ := spec_done _ _ (exec_b_done _ (hS.at (by decide) (by decide) hpc)) hs ho; rw [hst]; rfl
   · rw [stepOne_end hS hpc] at hs; cases hs
@@ -202,7 +202,7 @@ theorem reads_inf (hwfi : WeakFairInstrSem Arch.armv8 fuel tr.cfg) {A n : Nat}
     obtain ⟨k, hk, u', hu', e1, -, outs, oc, hso, ho, he⟩ := adv hwfi hen hj hu
     have hS := ((trace_invP hs tr h0 k).thr A u' hu').sinv.st
     obtain ⟨ts, v, -, -, -, -, -, ν, hlog⟩ :=
-      spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) (by rw [e1]; exact hpc)) hS.x1 hS.dO) hso ho
+      spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) (by rw [e1]; exact hpc)) hS.x1 hS.dO hS.aO) hso ho
     exact ⟨k, hk, ts, u', outs, oc, hu', hso, ho, he, v, ν, hlog⟩
   | succ d ih =>
     intro j hj u p hu hpc hp hd
@@ -334,7 +334,7 @@ private theorem cells : TkHolderP.SpinCells Arch.armv8 tr.cfg (L4 o) H n K (fun 
   ld k hk u outs oc hu hso ho hpc := by
     have hS := ((trace_invP hs tr h0 k).thr H u hu).sinv.st
     obtain ⟨ts, v, hst, -, hv, -, -, ν, hlog⟩ :=
-      spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hso ho
+      spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hso ho
     refine ⟨by rw [hst], fun hc => ?_, ts, v, ν, hlog⟩
     have hm' : v.toNat = K := by rw [hv hc]; exact hM k hk
     rw [hst, hv hc]; show (BitVec.setWidth 64 (BitVec.setWidth 32 _)).toNat % 2 ^ 32 = _

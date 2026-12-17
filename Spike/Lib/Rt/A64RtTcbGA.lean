@@ -167,7 +167,7 @@ theorem allocTcbG_segWA {W : Frag isaLSE2} {K : State → State → Prop} {prog 
     have ha : rAddr σ.regs .X10 0 = hdrA (_root_.Executable.labels exe).label q := by
       rw [← h10]; simp [rAddr, Reg64s.getXReg]
     rw [ha, Spike.Lib.A64.Alloc.getRegOrZr_x]
-    refine ⟨hhdr.rt, hhdr.mp, ?_, hhdr.unmapped m (hFF m hD), q.c0, .refl q.c0,
+    refine ⟨hhdr.al, hhdr.rt, hhdr.mp, ?_, hhdr.unmapped m (hFF m hD), q.c0, .refl q.c0,
       .inl ⟨TN.ret, (ofNat4_succ' _ 29).symm, rfl, rfl, hJ⟩⟩
     have : (σ.regs.getXReg .X9).toBitVec = q.h ||| 1#64 <<< 36 := by
       rw [← h9]; simp [Reg64s.getXReg]

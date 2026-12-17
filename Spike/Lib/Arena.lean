@@ -57,6 +57,8 @@ structure Arena.OK (ar : Arena) : Prop where
   units_lt : ∀ k τ, ar.units k τ < 2 ^ 63
   cells_lt : ar.cells < 2 ^ 63
   ctr_lt : ar.ctr < 2 ^ 64
+  /-- The arena's base is 8-aligned (rule H: its buffers' words are single accesses). -/
+  heap8 : ar.heap % 8 = 0
 
 /-- **The arena of a placement**: at `heap`, of `cells` cells, the counter at
 `ctr`, an object's units and base offset by its type's words `us` and trace
@@ -80,9 +82,11 @@ the arena, the cells below `2^63`, the counter an address and at most a
 type's words as its trace words meets it. -/
 theorem Arena.ofWords_ok {heap cells ctr : Nat} {m : Ty → Nat} (hout : ¬ (heap ≤ ctr ∧ ctr < heap + 16 * cells))
     (hc : cells < 2 ^ 63) (hctr : ctr < 2 ^ 64)
-    (hm : ∀ τ us, TermRun.accs (TermRun.close [] τ) = some us → m τ ≤ TermRun.nWords us) :
+    (hm : ∀ τ us, TermRun.accs (TermRun.close [] τ) = some us → m τ ≤ TermRun.nWords us)
+    (hh8 : heap % 8 = 0) :
     (Arena.ofWords heap cells ctr m).OK where
   ctr_out := hout
+  heap8 := hh8
   units k τ us hus hfit := by
     simp only [Arena.ofWords, hus] at hfit ⊢; split <;> omega
   off k τ us hus hfit := by

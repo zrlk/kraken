@@ -172,7 +172,7 @@ theorem mainU_segW {W : Frag isaLSE2} {K : State → State → Prop} {kp : Nat} 
   obtain ⟨⟨⟨hpro, hblk⟩, hgap⟩, hex⟩ := hin
   have esp0 := label_labelGap hp hgap
   have hloZ : R.lo ≤ -mc.Z.toInt := by omega
-  refine SegW.seq (prologue_seg_ofW hp hend hpro (nb := mainU1 lab mc g) h16 hZ hF hR hal hloZ hhi
+  refine SegW.seq (prologue_seg_ofW (htcb8 := by rintro σ c ⟨rfl, hsp, htp⟩; rw [tcbA_limA htp]; exact hlimM.al) hp hend hpro (nb := mainU1 lab mc g) h16 hZ hF hR hal hloZ hhi
     (by simp [Spike.Lib.offOk]; omega) rfl (by simp [SO.le, oFr, mainU1]) hW.pro ?_)
     (SegW.seq (Q := At exe endPc R F (mainUC lab mc g)) ?_
       (SegW.seq (Q := At exe endPc R F (mainUR lab mc Post)) ?_

@@ -47,25 +47,25 @@ include ht
 theorem instrSemInf_load {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt (stOf t) (op64 (.mov (.reg r) (.mem m))) sz)
     {a : BitVec 64} (ha : eaddr (stOf t) sz m = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none)
-    (hag : (stOf t).decls.AgreesAt a 8) :
+    (hag : (stOf t).decls.AgreesAt a 8) (hal : EvTree.naturallyAligned 8 a = true) :
     InstrSemInf A tid c c' ↔ ∃ ts v c1 th,
       (ts, v, c1) ∈ readSuccs A (ivOf t) (ctx0 tid t c.mem) .plain false ⟨a, 8⟩ ∧
       th ∈ finishInstr t (isa.deps t.st) (ivOf t)
         (after (stOf t) sz { (stOf t).st.1 with regs := (stOf t).st.1.regs.set r (v.setWidth 64) }) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_load_iff A tid ht (exec_load_agrees hc ha hdm hag)
+  instrSemInf_load_iff A tid ht (exec_load_agrees hc ha hdm hal hag)
 
 /-- **`mov [m], r64`**: one plain, non-exclusive write to `⟨a, 8⟩`. -/
 theorem instrSemInf_store {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt (stOf t) (op64 (.mov (.mem m) (.reg r))) sz)
     {a : BitVec 64} (ha : eaddr (stOf t) sz m = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none)
-    (hag : (stOf t).decls.AgreesAt a 8) :
+    (hag : (stOf t).decls.AgreesAt a 8) (hal : EvTree.naturallyAligned 8 a = true) :
     InstrSemInf A tid c c' ↔ ∃ c1 th,
       c1 ∈ writeSuccs A tid ((ivOf t).forStore 0) (ctx0 tid t c.mem) .plain false ⟨a, 8⟩
         (((stOf t).st.1.regs.get r).setWidth 128) none ∧
       th ∈ finishInstr t (isa.deps t.st) (ivOf t) (after (stOf t) sz (stOf t).st.1) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_store_iff A tid ht (exec_store_agrees hc ha hdm hag)
+  instrSemInf_store_iff A tid ht (exec_store_agrees hc ha hdm hal hag)
 
 /-! ## RMWs -/
 
@@ -91,7 +91,7 @@ theorem instrSemInf_rmw_at {k : RmwKind} {l : Loc} {op : Val → Option Val}
 theorem instrSemInf_cmpxchg {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt (stOf t) (op64 (.cmpxchg true (.mem m) r)) sz)
     {a : BitVec 64} (ha : eaddr (stOf t) sz m = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none)
-    (hag : (stOf t).decls.AgreesAt a 8) :
+    (hag : (stOf t).decls.AgreesAt a 8) (hal : EvTree.naturallyAligned 8 a = true) :
     InstrSemInf A tid c c' ↔ ∃ tr old c1 cf th,
       (tr, old, c1) ∈ readSuccs A (ivOf t) (rmwFenceOpt A (ctx0 tid t c.mem))
           (A.rmwKind .acqRel).loadKind false ⟨a, 8⟩ false ∧
@@ -103,13 +103,13 @@ theorem instrSemInf_cmpxchg {r : Reg .W64} {m : AddrExpr}
           cf = rmwFenceOpt A (rmwBump (A.rmwKind .acqRel) false ⟨a, 8⟩ { c2 with rmwWrote := true }))) ∧
       th ∈ finishInstr t (isa.deps t.st) (ivOf t) (after (stOf t) sz (cmpxPost (stOf t).st.1 (old.setWidth 64))) cf ∧
       CertOk A tid th cf.mem ∧ c' = c.withThread tid th cf.mem :=
-  instrSemInf_rmw_at A tid ht (exec_cmpxchg_agrees hc ha hdm hag)
+  instrSemInf_rmw_at A tid ht (exec_cmpxchg_agrees hc ha hdm hal hag)
 
 /-- **`xchg r64, [m]`**: one locked RMW at `⟨a, 8⟩` writing `r`. -/
 theorem instrSemInf_xchg {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt (stOf t) (op64 (.xchg r (.mem m))) sz)
     {a : BitVec 64} (ha : eaddr (stOf t) sz m = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none)
-    (hag : (stOf t).decls.AgreesAt a 8) :
+    (hag : (stOf t).decls.AgreesAt a 8) (hal : EvTree.naturallyAligned 8 a = true) :
     InstrSemInf A tid c c' ↔ ∃ tr old c1 cf th,
       (tr, old, c1) ∈ readSuccs A (ivOf t) (rmwFenceOpt A (ctx0 tid t c.mem))
           (A.rmwKind .acqRel).loadKind false ⟨a, 8⟩ false ∧
@@ -122,13 +122,13 @@ theorem instrSemInf_xchg {r : Reg .W64} {m : AddrExpr}
         (after (stOf t) sz { (stOf t).st.1 with regs := (stOf t).st.1.regs.set r (old.setWidth 64) }) cf ∧
       CertOk A tid th cf.mem ∧ c' = c.withThread tid th cf.mem :=
   instrSemInf_rmw_at A tid ht (op := fun _ => some (((stOf t).st.1.regs.get r).setWidth 128))
-    (by rw [exec_xchg hc ha hdm, access_agrees hag])
+    (by rw [exec_xchg hc ha hdm hal, access_agrees hag])
 
 /-- **`lock xadd [m], r64`**: one locked RMW at `⟨a, 8⟩` writing `old + r`. -/
 theorem instrSemInf_xadd {r : Reg .W64} {m : AddrExpr}
     (hc : CellAt (stOf t) (op64 (.xadd true (.mem m) r)) sz)
     {a : BitVec 64} (ha : eaddr (stOf t) sz m = a) (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none)
-    (hag : (stOf t).decls.AgreesAt a 8) :
+    (hag : (stOf t).decls.AgreesAt a 8) (hal : EvTree.naturallyAligned 8 a = true) :
     InstrSemInf A tid c c' ↔ ∃ tr old c1 cf th,
       (tr, old, c1) ∈ readSuccs A (ivOf t) (rmwFenceOpt A (ctx0 tid t c.mem))
           (A.rmwKind .acqRel).loadKind false ⟨a, 8⟩ false ∧
@@ -143,7 +143,7 @@ theorem instrSemInf_xadd {r : Reg .W64} {m : AddrExpr}
           status := LockBinOp.add.status (old.setWidth 64) ((stOf t).st.1.regs.get r)
             (old.setWidth 64 + (stOf t).st.1.regs.get r) false }) cf ∧
       CertOk A tid th cf.mem ∧ c' = c.withThread tid th cf.mem :=
-  instrSemInf_rmw_at A tid ht (by rw [exec_xadd hc ha hdm, access_agrees hag])
+  instrSemInf_rmw_at A tid ht (by rw [exec_xadd hc ha hdm hal, access_agrees hag])
 
 /-- **`lock cmpxchg16b [m]`** (16-aligned): one locked 16-byte RMW at
 `⟨a, 16⟩` with operation `cmpx16Op rdx:rax rcx:rbx`. -/
@@ -295,7 +295,7 @@ address to `⟨rsp - 8, 8⟩`. -/
 theorem instrSemInf_call_label_shared {L : Label}
     (hc : CellAt (stOf t) (op64 (.call (.rel (.sub (.label L) .after_current_instruction)))) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem (rspOf (stOf t).st.1 - 8#64) 8 = none)
-    (hag : (stOf t).decls.AgreesAt (rspOf (stOf t).st.1 - 8#64) 8) :
+    (hag : (stOf t).decls.AgreesAt (rspOf (stOf t).st.1 - 8#64) 8) (hal : EvTree.naturallyAligned 8 (rspOf (stOf t).st.1 - 8#64) = true) :
     InstrSemInf A tid c c' ↔ ∃ c1 th,
       c1 ∈ writeSuccs A tid ((ivOf t).forStore 0) (ctx0 tid t c.mem) .plain false
         ⟨rspOf (stOf t).st.1 - 8#64, 8⟩ ((retAddr (stOf t) sz).setWidth 128) none ∧
@@ -303,19 +303,19 @@ theorem instrSemInf_call_label_shared {L : Label}
         (jumpTo (stOf t) { (stOf t).st.1 with regs := (stOf t).st.1.regs.set64 .rsp (rspOf (stOf t).st.1 - 8#64) }
           (labelAddr (stOf t) L)) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_store_iff A tid ht (by rw [exec_call_label_shared hc hdm, access_agrees hag])
+  instrSemInf_store_iff A tid ht (by rw [exec_call_label_shared hc hdm hal, access_agrees hag])
 
 /-- **`ret`, slot not mapped**: one plain shared read of `⟨rsp, 8⟩`; jump to
 the value read. -/
 theorem instrSemInf_ret_shared (hc : CellAt (stOf t) (op64 .ret) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem (rspOf (stOf t).st.1) 8 = none)
-    (hag : (stOf t).decls.AgreesAt (rspOf (stOf t).st.1) 8) :
+    (hag : (stOf t).decls.AgreesAt (rspOf (stOf t).st.1) 8) (hal : EvTree.naturallyAligned 8 (rspOf (stOf t).st.1) = true) :
     InstrSemInf A tid c c' ↔ ∃ ts v c1 th,
       (ts, v, c1) ∈ readSuccs A (ivOf t) (ctx0 tid t c.mem) .plain false ⟨rspOf (stOf t).st.1, 8⟩ ∧
       th ∈ finishInstr t (isa.deps t.st) (ivOf t)
         (jumpTo (stOf t) { (stOf t).st.1 with regs := (stOf t).st.1.regs.set64 .rsp (rspOf (stOf t).st.1 + 8#64) }
           (Int64.ofBitVec (v.setWidth 64))) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_load_iff A tid ht (by rw [exec_ret_shared hc hdm, access_agrees hag])
+  instrSemInf_load_iff A tid ht (by rw [exec_ret_shared hc hdm hal, access_agrees hag])
 
 end Kraken.Promising.Lower.X64

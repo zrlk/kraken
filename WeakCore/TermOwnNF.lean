@@ -43,7 +43,7 @@ theorem nf_of
     ¬ TermPlant.OverT E2 (stOf c'.mem c'.pairs r.2.2) ⟨l, o⟩ tw := by
   rintro ⟨t, m, hlt, hm, hloc, hnp⟩
   obtain ⟨htw, ⟨mw, hmw, hlw⟩, -⟩ := hlo
-  obtain ⟨-, u2, u3, -, -⟩ := TermCert.tstep_appUp X.hr
+  obtain ⟨-, u2, u3, -, -⟩ := TermMain.tstep_appUpA X.hr
   have hext : ∀ u mu, c.mem[u]? = some mu → c'.mem[u]? = some mu := fun u mu h => by
     rw [X.e1]; exact u2 u mu h
   have back : ∀ u mu, u < c.mem.size → c'.mem[u]? = some mu → c.mem[u]? = some mu := fun u mu hu h => by
@@ -71,13 +71,13 @@ theorem nf_of
     · exact TermNewCoh.tctx_newCoh X Y t m cl hnew (by rw [← X.e1]; exact hm) hclm
     have hm0 : c.mem[t]? = some m := back t m (Nat.lt_of_not_le hnew) hm
     by_cases hth : t ∈ th.promises
-    · exact TermPlantAtF.tstep_fulCoh X.hr hcc t hth htp' m hm0
+    · exact TermPlantAtF.tstep_fulCohA X.hr hcc t hth htp' m hm0
     obtain ⟨S0, -, -, hMI, -⟩ := X.inv.thr i th X.hth
     have e := Y.1
     rw [e] at hcl hpf hcown
     have hle := TermOverCrProm.priv_le_coh (l := l) (cl := cl) hMI hcl hcown
       hpf (X.inv.msgWords t m cl hm0 (by rw [hloc]; exact cutSto_sub hcl)) hth hm0 (by rw [hloc])
-    exact Nat.le_trans hle ((TermLiveProps.tstep_mono _ _ _ _ r X.hr hcc).2 m.loc)
+    exact Nat.le_trans hle ((TermMain.tstep_monoA X.hr hcc).2 m.loc)
   have hpa := TermTyped.certified_promAboveSt X.cert X.e3 tw htw mw hmw
   rw [hlw, ← hloc] at hpa
   exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt hcoh (Nat.lt_trans hpa hlt))

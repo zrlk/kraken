@@ -10,22 +10,27 @@ it; `Scc/LAYOUT.md` is the prose version and lists the open items.
 * `regE t = (n, m, ext)`: `n` scalar words, `m` trace (reference) words, and
   the number of target words beyond the model's width `wc` (one
   recursion, so `n + m = wc + ext`).  Defined on every closed type with a
-  width, sums included (sums only for the width-law test: they are not in the
-  accepted fragment).
-* `slots t s0 t0`: the layout map `φ_t` on the fragment's types: for each word
+  width, sums included.  A niche sum with no pointer-like arm (an
+  enumeration) is one scalar word, `(1, 0, 0)`: its word is an arm index,
+  never a reference (`Scc/LAYOUT.md` §1).
+* `slots t s0 t0`: the layout map `φ_t` on the lowered types: for each word
   of a value of type `t`, in value order, its region (`true` = trace) and its
   index in that region, the value's regions starting at `s0`/`t0`.  A value
   in registers, frames and arguments is its words in model order with every
-  locative expanded to two words `(base, offset)`; `φ_t` is applied only where
-  the value meets memory.
+  locative expanded to two words `(base, offset)`, or three `(base, sOff, tOff)`
+  for a mixed pointee; `φ_t` is applied only where the value meets memory.
 * An object at `base` keeps its scalar word `i` at `base + 8·i` and its trace
   word `j` at `base − traceBias − 8·j` (the trace region grows down from the
   base, so a locative's addresses do not depend on the enclosing object's
   `m`); one header word (`header0`, `Scc.ObjLayout`) describes it.
 * A locative is `(base, offset)`; the offset word packs the pointee's start in
   both regions as byte offsets (`offWord`): scalar offset in the low 32 bits,
-  trace offset in the high 32.  A `Loc` type names only the pointee, not the
-  enclosing object, so the model offset alone could not be dereferenced.
+  trace offset in the high 32.  A locative to a **mixed** pointee (scalar and
+  trace words; an array's element decides, `locMixed`) is `(base, sOff, tOff)`
+  instead: one 64-bit byte offset per region, so no 4 GiB limit per region.
+  The kind is static: `fld` only narrows it, and casts keep the pointee.  A
+  `Loc` type names only the pointee, not the enclosing object, so the model
+  offset alone could not be dereferenced.
 -/
 
 open CoreLang
@@ -55,54 +60,91 @@ def bigNiche : Ty → Option Nat
   | .refine t _ | .iall t | .iex t | .mu t | .tex _ t => bigNiche t
   | _ => none
 
+/-- A pointee of regions `(n, m, _)` is **mixed** when it has both scalar and trace words.  Device
+memory has no trace words (`Scc/LAYOUT.md` §10), so a device locative is never mixed. -/
+def mixedR (μ : Mode) : Option (Nat × Nat × Nat) → Bool
+  | some (n, m, _) => μ != .dev && 0 < n && 0 < m
+  | none => false
+
+/-- `regE` and `armMax` of a locative whose pointee (or array element) has regions `r`: one trace
+word (the base) and one scalar offset word, or two for a mixed pointee (`mixedR`). -/
+def locR (μ : Mode) (r : Option (Nat × Nat × Nat)) : Option (Nat × Nat × Nat) × Option (Nat × Nat) :=
+  if mixedR μ r then (some (2, 1, 2), some (2, 1)) else (some (1, 1, 1), some (1, 1))
+
 mutual
+/-- `regE` and `armMax` of a type together, by structural recursion (so that the kernel can
+reduce them: a certificate's `frames_eq`/`ir_eq` run the lowering, which lays out sums through
+`slots`).  The first component is `regE`, the second `armMax`. -/
+def regA : Ty → Option (Nat × Nat × Nat) × Option (Nat × Nat)
+  | .unit | .void | .tok _ _ | .tok2 _ _ _ _ | .tokE _ _ _ | .share _ | .cap _ _ => (some (0, 0, 0), some (0, 0))
+  | .int | .intS _ | .fix _ _ | .lanes _ _ | .code _ _ _ => (some (1, 0, 0), some (1, 0))
+  | .word _ P => if P.ghost then (some (0, 0, 0), some (0, 0)) else (some (1, 0, 0), some (1, 0))
+  | .word2 _ _ | .epair _ _ => (some (2, 0, 0), some (2, 0))
+  -- Every mode, `dev` included: a device-memory address (`Scc.Lower.DevMem`) is a trace word too,
+  -- with no collector to read it (`Scc/LAYOUT.md` §10, "Device memory").
+  | .ptr _ _ | .ptrOpt _ _ | .tid => (some (0, 1, 0), some (0, 1))
+  -- A device handle (the front end admits `Dev[d]`, `Reg[d, w, acc]`, `Blk[d, …]`, never in a
+  -- cell or a package) is one scalar word: an opaque device word or a register address.
+  | .opq _ => (some (1, 0, 0), some (1, 0))
+  -- A locative by its pointee's kind (`locR`): `(base, offset)` for a scalar-only, trace-only
+  -- or empty pointee, `(base, sOff, tOff)` for a mixed one (an array's: its element's, under any
+  -- refinements and packages, `regP`).
+  | .loc μ t => locR μ ((regP t).getD (regA t).1)
+  | .prod a b =>
+      let r : Option (Nat × Nat × Nat) := do
+        let (na, ma, ea) ← (regA a).1
+        let (nb, mb, eb) ← (regA b).1
+        pure (na + nb, ma + mb, ea + eb)
+      (r, r.map fun (n, m, _) => (n, m))
+  | .sum a b =>
+      let am : Option (Nat × Nat) := do
+        let (n1, m1) ← (regA a).2
+        let (n2, m2) ← (regA b).2
+        pure (max n1 n2, max m1 m2)
+      let r : Option (Nat × Nat × Nat) := do
+        let (mn, mm) ← am
+        match (Ty.sum a b).tier with
+        -- One shared trace word; a `Loc` arm's offset word beside it.  At most `nicheArmsMax`
+        -- arms: a payload-free arm's word is its index, below the header test's floor.  With no
+        -- pointer-like arm (an enumeration, `mm = 0`) the word is only ever an arm index: one
+        -- scalar word.
+        | .niche =>
+            if sumArms (.sum a b) ≤ nicheArmsMax then pure (if mm = 0 then (1, 0, 0) else (mn, 1, mn))
+            else none
+        -- Tag and scalar payloads in the scalar region, references in the trace
+        -- region: the unit spans both when an arm has a reference.
+        | .wide => pure (1 + mn, mm, mn + mm - 1)
+        | .boxed => pure (0, 1, 0)
+      (r, am)
+  | .array _ _ | .tvar _ => (none, none)
+  | .mu t | .iall t | .iex t | .tex _ t | .refine t _ =>
+      let r := (regA t).1
+      (r, r.map fun (n, m, _) => (n, m))
+
+/-- The regions of the element of an array pointee, seen through refinements, index and type
+packages and recursive types (`some`); `none` if the pointee is no array under such wrappers (its
+regions are then its own, `regA`).  A locative's kind is its element's for every such pointee, so
+that the lowering, which reaches an array's element through these wrappers, and the layout agree. -/
+def regP : Ty → Option (Option (Nat × Nat × Nat))
+  | .array _ u => some (regA u).1
+  | .refine t _ | .iall t | .iex t | .tex _ t | .mu t => regP t
+  | _ => none
+end
 
 /-- `(n, m, ext)` of a closed type; `none` for
 types with no value width (`array`, type variables). -/
-def regE : Ty → Option (Nat × Nat × Nat)
-  | .unit | .void | .tok _ _ | .tok2 _ _ _ _ | .tokE _ _ _ | .share _ | .cap _ _ => some (0, 0, 0)
-  | .int | .intS _ | .fix _ _ | .lanes _ _ | .code _ _ _ => some (1, 0, 0)
-  | .word _ P => some (if P.ghost then (0, 0, 0) else (1, 0, 0))
-  | .word2 _ _ | .epair _ _ => some (2, 0, 0)
-  -- Every mode, `dev` included: a device-memory address (`Scc.Lower.DevMem`) is a trace word too,
-  -- with no collector to read it (`Scc/LAYOUT.md` §10, "Device memory").
-  | .ptr _ _ | .ptrOpt _ _ | .tid => some (0, 1, 0)
-  -- A device handle (the front end admits `Dev[d]`, `Reg[d, w, acc]`, `Blk[d, …]`, never in a
-  -- cell or a package) is one scalar word: an opaque device word or a register address.
-  | .opq _ => some (1, 0, 0)
-  | .loc _ _ => some (1, 1, 1)
-  | .prod a b => do
-      let (na, ma, ea) ← regE a
-      let (nb, mb, eb) ← regE b
-      pure (na + nb, ma + mb, ea + eb)
-  | .sum a b => do
-      let (n1, m1) ← armMax a
-      let (n2, m2) ← armMax b
-      let mn := max n1 n2
-      let mm := max m1 m2
-      match (Ty.sum a b).tier with
-      -- One shared trace word; a `Loc` arm's offset word beside it.  At most `nicheArmsMax`
-      -- arms: a payload-free arm's word is its index, below the header test's floor.
-      | .niche => if sumArms (.sum a b) ≤ nicheArmsMax then pure (mn, 1, mn) else none
-      -- Tag and scalar payloads in the scalar region, references in the trace
-      -- region: the unit spans both when an arm has a reference.
-      | .wide => pure (1 + mn, mm, mn + mm - 1)
-      | .boxed => pure (0, 1, 0)
-  | .array _ _ | .tvar _ => none
-  | .mu t | .iall t | .iex t | .tex _ t | .refine t _ => regE t
+def regE (t : Ty) : Option (Nat × Nat × Nat) := (regA t).1
 
 /-- The largest `(n, m)` over the arms of a (nested) sum. -/
-def armMax : Ty → Option (Nat × Nat)
-  | .sum a b => do
-      let (n1, m1) ← armMax a
-      let (n2, m2) ← armMax b
-      pure (max n1 n2, max m1 m2)
-  | t => do let (n, m, _) ← regE t; pure (n, m)
-
-end
+def armMax (t : Ty) : Option (Nat × Nat) := (regA t).2
 
 /-- `(n, m)` of a closed type. -/
 def reg (t : Ty) : Option (Nat × Nat) := (regE t).map fun (n, m, _) => (n, m)
+
+/-- Is a locative of mode `μ` to `t` (an array: to its elements) **mixed**, so three words
+`(base, sOff, tOff)` with 64-bit byte offsets?  Otherwise it is `(base, offset)`, the offset word
+packing both byte offsets (`offWord`). -/
+def locMixed (μ : Mode) (t : Ty) : Bool := regE (.loc μ t) == some (2, 1, 2)
 
 /-- Does a value of type `t` contain, inline, a **mixed unit**: a
 single-copy-atomic unit with both a scalar and a trace word (a locative, a
@@ -123,30 +165,70 @@ def inlineMixed : Ty → Bool
 
 /-! ## The layout map on the accepted fragment -/
 
+/-- Handler binding's two-word packages (`Scc.Frontend.linePkg`, `Scc.Frontend.handlerPkg`): a
+line package `∃l. (∃r. Sl{r, l}) * Line[l]` (the slot, a trace word, and the line token) or a
+handler package `∃E. Code(…; restricted F S) * Ptr pub E` (the code value and the environment).
+Each is laid out as its body, one scalar and one trace word, never as a 16-byte granule: the front
+end admits them in values only (`Frontend.cellPkg`), and a value's words need no single-copy
+atomicity. -/
+def bindPair : Ty → Bool
+  | .iex (.prod (.iex (.ptr .pub _)) (.opq (.line (.var 0)))) => true
+  | .tex _ (.prod (.code (.ptr .pub (.tvar 0)) .unit (.restricted ..)) (.ptr .pub (.tvar 0))) => true
+  | _ => false
+
 /-- Is `t` a type-coupled or index-coupled package of two model words (one
-16-byte granule, not in the fragment; as `Scc.Frontend.words`)? -/
+16-byte granule, not in the fragment; as `Scc.Frontend.words`)? Handler binding's packages are
+not (`bindPair`). -/
 def coupledPair : Ty → Bool
-  | t@(.iex b) => b.countI 0 ≥ 2 && t.rawWords == some 2
-  | t@(.tex _ b) => b.countT 0 ≥ 2 && t.rawWords == some 2
+  | t@(.iex b) => b.countI 0 ≥ 2 && t.rawWords == some 2 && !bindPair t
+  | t@(.tex _ b) => b.countT 0 ≥ 2 && t.rawWords == some 2 && !bindPair t
   | _ => false
 
 /-- The layout map `φ_t` (see the module docstring): for each word of a value
 of type `t`, in value order, `(isTrace, index in its region)`, with the
 value's regions starting at scalar index `s` and trace index `r`.  `none` off
-the fragment's types. -/
+the lowered types.
+
+A sum's words (`regE`, WeakCore's encoding `TermRun.encodeArm` word for word):
+* niche: the one model word, a trace word (a reference tagged with its slot,
+  or a payload-free arm's index), then the offset words of a `Loc` arm if the
+  sum has one (one or two: as many as the widest `Loc` arm has); an
+  enumeration: one scalar word, the arm index;
+* wide: the tag (scalar), then the payload's trace word if an arm has one,
+  then its scalar words if an arm has one (one, or two for a `Loc` payload
+  with two offset words; so a `Loc` payload is `(base, offset…)`, adjacent);
+  an arm leaves the payload words it has not 0;
+* boxed: one trace word, the box's base. -/
 def slots : Ty → Nat → Nat → Option (List (Bool × Nat))
   | .unit, _, _ | .void, _, _ => some []
   | .int, s, _ | .intS _, s, _ | .fix _ _, s, _ | .lanes _ _, s, _ => some [(false, s)]
   -- a device handle: one scalar word (`regE`)
   | .opq _, s, _ => some [(false, s)]
+  -- a code value (`fnptr`, handler binding): one scalar word, the code address (`regE`)
+  | .code _ _ _, s, _ => some [(false, s)]
   | .ptr _ _, _, r | .ptrOpt _ _, _, r | .tid, _, r => some [(true, r)]
-  | .loc _ _, s, r => some [(true, r), (false, s)]
+  | .loc μ t, s, r =>
+      if locMixed μ t then some [(true, r), (false, s), (false, s + 1)] else some [(true, r), (false, s)]
   | .prod a b, s, r => do
       let la ← slots a s r
       let lb ← slots b (s + la.countP (!·.1)) (r + la.countP (·.1))
       pure (la ++ lb)
   | .refine t _, s, r | .iall t, s, r | .mu t, s, r => slots t s r
   | t@(.iex b), s, r | t@(.tex _ b), s, r => if coupledPair t then none else slots b s r
+  | t@(.sum _ _), s, r => do
+      let (n, m, _) ← regE t
+      match t.tier with
+      | .niche =>
+          if m = 0 then pure [(false, s)]
+          else if n = 0 then pure [(true, r)]
+          else if n = 1 then pure [(true, r), (false, s)]
+          else if n = 2 then pure [(true, r), (false, s), (false, s + 1)]
+          else none
+      | .wide =>
+          if n = 0 ∨ 3 < n ∨ 1 < m ∨ (n = 3 ∧ m = 0) then none
+          else pure ((false, s) :: (if m = 1 then [(true, r)] else []) ++
+            (if 2 ≤ n then [(false, s + 1)] else []) ++ (if n = 3 then [(false, s + 2)] else []))
+      | .boxed => pure [(true, r)]
   | _, _, _ => none
 
 /-- Words of a value of type `t` in registers (`n + m`). -/
@@ -270,9 +352,11 @@ and the two form one aligned 16-byte granule, so:
   is never read and needs no header, since nothing walks the heap linearly
   (`Scc/LAYOUT.md` §2).
 
-No pair type is in the accepted fragment yet, so the lowering still uses
-`slots` (which has no case for pairs) and the runtime allocator does not
-align; `place`, `strideOf` and `allocGap` fix the layout those will use. -/
+The lowering accesses a value word by word (`slots`, which gives a scalar
+wide sum's two words as two adjacent scalar words) and refuses a type whose
+header counts (`counts`, gaps included) differ from `regOf`; it has no pair
+access yet (wide sums stay out of shared cells), and the runtime allocator does
+not align; `place`, `strideOf` and `allocGap` fix the layout those will use. -/
 
 /-- The region of a pair type's two words: `some false` for a scalar pair,
 `some true` for a trace pair; `none` for a type that is not a pair or a
@@ -321,10 +405,15 @@ scalar and trace indices (gaps included).  `none` off the fragment's types
 and the pairs. -/
 def place (o : ObjLayout) : Ty → Nat → Nat → Option (List MemUnit × Nat × Nat)
   | .unit, s, r | .void, s, r => some ([], s, r)
-  | .int, s, r | .intS _, s, r | .fix _ _, s, r | .lanes _ _, s, r | .opq _, s, r =>
+  | .int, s, r | .intS _, s, r | .fix _ _, s, r | .lanes _ _, s, r | .opq _, s, r
+  | .code _ _ _, s, r =>
       some ([{ trace := false, idx := s }], s + 1, r)
   | .ptr _ _, s, r | .ptrOpt _ _, s, r | .tid, s, r => some ([{ trace := true, idx := r }], s, r + 1)
-  | .loc _ _, s, r => some ([{ trace := true, idx := r }, { trace := false, idx := s }], s + 1, r + 1)
+  | .loc μ t, s, r =>
+      if locMixed μ t then
+        some ([{ trace := true, idx := r }, { trace := false, idx := s }, { trace := false, idx := s + 1 }],
+          s + 2, r + 1)
+      else some ([{ trace := true, idx := r }, { trace := false, idx := s }], s + 1, r + 1)
   | .prod a b, s, r => do
       let (ua, s1, r1) ← place o a s r
       let (ub, s2, r2) ← place o b s1 r1
@@ -332,8 +421,18 @@ def place (o : ObjLayout) : Ty → Nat → Nat → Option (List MemUnit × Nat �
   | .refine t _, s, r | .iall t, s, r | .mu t, s, r => place o t s r
   | t@(.iex b), s, r | t@(.tex _ b), s, r =>
       if coupledPair t then pairUnit (pairRegion t) s r else place o b s r
-  | t@(.word2 _ _), s, r | t@(.epair _ _), s, r | t@(.sum _ _), s, r =>
+  | t@(.word2 _ _), s, r | t@(.epair _ _), s, r =>
       pairUnit (pairRegion t) s r
+  -- A scalar wide sum is a pair; any other sum is its words (`slots`), one unit each: a niche
+  -- word (with a `Loc` arm's offset word beside it), a mixed wide sum's tag, trace and scalar
+  -- words, a box reference.
+  | t@(.sum _ _), s, r =>
+      match pairRegion t with
+      | some pr => pairUnit (some pr) s r
+      | none => do
+          let ws ← slots t s r
+          pure (ws.map (fun (tr, i) => ({ trace := tr, idx := i } : MemUnit)),
+            s + ws.countP (!·.1), r + ws.countP (·.1))
   | _, _, _ => none
 where
   /-- A pair in region `pr` at the first aligned index. -/

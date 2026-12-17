@@ -28,7 +28,9 @@ thread takes a step in `C`":
   view; the exit read a newer one (the only other nondeterminism in a thread
   step is the message read).  A run that takes the inside edge forever reads a
   stale value forever while a newer write stands in memory --- which the
-  hardware does not do: writes become visible.  So that run is unfair too.
+  fairness hypotheses exclude (field `prog` of `TermLiveMach.Fair`,
+  `TermLiveCert.FairS`, `TermLiveGrow.FairX`; that a machine's runs meet them
+  is the platform assumption in README.md).  So that run is unfair too.
 * Hence a fair infinite run exists in `C` iff no thread step leaves `C`.
 
 The spin of a waiter on a lock whose holder is still running is therefore
@@ -108,7 +110,7 @@ def successorsLT (p : Prog) (k : Promises.Knobs) (arch : Arch) (b : Bounds) (spa
     match c.ths[i]? with
     | some th => !isDone th && !touchesMem th && !(threadSteps p k arch c i).isEmpty
     | none => false
-  let nt := nodeTrunc true spawnOff b c
+  let nt := (nodeTrunc true spawnOff b c).or { io := c.ths.any atCounterB }   -- (counter)
   match silent with
   | some i => ((threadSteps p k arch c i).map fun c' => (i, true, c'), nt)
   | none =>

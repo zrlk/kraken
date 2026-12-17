@@ -63,10 +63,11 @@ def mpInclRuleWM (P : Params) (hL : MpLocs P) (tid rd : Nat) :
   ThreadRuleRX.ofSafelyEnvGLRVXM (S := mpS P) (post := postWM P) mpInclImageW_mask (mpIncPlan_valid hL)
     (mpIncPlan_whole P) (mpS_le16 P) mpInclImageW_lr (postWM_end P) (writerW_stuck _) (hB_WM P tid rd)
 
-/-- **The verbatim writer's rule excludes faults.** -/
-theorem mpInclRuleWM_noFault (P : Params) (hL : MpLocs P) (tid rd : Nat) :
+/-- **The verbatim writer's rule excludes faults**, for naturally aligned
+words. -/
+theorem mpInclRuleWM_noFault (P : Params) (hL : MpLocs P) (tid rd : Nat) (hal : (mpS P).Aligned) :
     NoFaultRule (mpInclRuleWM P hL tid rd) :=
-  noFaultRule_ofSafelyEnvGLRVXM _ _ _ _ _ _ _ _ mpInclImageV_noFaultCode
+  noFaultRule_ofSafelyEnvGLRVXM_in _ _ _ _ _ _ _ _ (mpInclImageV_noFaultCode hal)
 
 /-- The reader's postcondition: the exit label, `R4I`, and `ebx = 42` under
 the clean flag. -/
@@ -96,9 +97,11 @@ def mpInclRuleRM (P : Params) (hL : MpLocs P) (tid : Nat) :
   ThreadRuleRX.ofSafelyEnvGXM (S := mpS P) (post := postRM P) mpInclImageR_mask (mpPlan_valid hL) (mpS_le16 P)
     mpInclImageR_phase1 (postRM_end P) (readerR_stuck _) (hB_RM P tid)
 
-/-- **The verbatim reader's rule excludes faults.** -/
-theorem mpInclRuleRM_noFault (P : Params) (hL : MpLocs P) (tid : Nat) : NoFaultRule (mpInclRuleRM P hL tid) :=
-  noFaultRule_ofSafelyEnvGXM _ _ _ _ _ _ _ mpInclImageV_noFaultCode
+/-- **The verbatim reader's rule excludes faults**, for naturally aligned
+words. -/
+theorem mpInclRuleRM_noFault (P : Params) (hL : MpLocs P) (tid : Nat) (hal : (mpS P).Aligned) :
+    NoFaultRule (mpInclRuleRM P hL tid) :=
+  noFaultRule_ofSafelyEnvGXM_in _ _ _ _ _ _ _ (mpInclImageV_noFaultCode hal)
 
 /-! ## The start -/
 

@@ -28,6 +28,15 @@ section JSim
 
 variable {E : SharedEnv} (J : TreeJ E MachineState) {P₁ : MachineState → E.State → Prop}
 
+/-- An alignment-checked access with no declarations: its single location, or
+an unaligned fault. -/
+theorem accessH_jsim' {xcl : Bool} {a : BitVec 64} {n : Nat} {k : Loc → EvTree MachineState} {g : E.State}
+    (h : J.W (k ⟨a, n⟩) g) : J.W (accessH {} xcl a n k) g := by
+  unfold accessH EvTree.accessChecked
+  split
+  · rw [EvTree.access_empty]; exact h
+  · exact J.fault
+
 theorem load_jsim {s : MachineData} {addr : BitVec 64} {w : MemWidth} {k₁ k₂ : w.type → MachineData → Effects}
     (hk : ∀ v s g, (k₁ v s).AllEnv E g P₁ → J.W (toEv {} (k₂ v s)) g) {g : E.State}
     (h : (MachineData.load s addr w k₁).AllEnv E g P₁) :
@@ -39,7 +48,7 @@ theorem load_jsim {s : MachineData} {addr : BitVec 64} {w : MemWidth} {k₁ k₂
   | none =>
     rw [hd] at h
     simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-    exact J.load h.1 fun v g' hs => hk _ _ _ (h.2 v g' hs)
+    exact accessH_jsim' J (J.load h.1 fun v g' hs => hk _ _ _ (h.2 v g' hs))
 
 theorem loadK_jsim {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {addr : BitVec 64} {w : MemWidth}
     {k₁ k₂ : w.type → MachineData → Effects}
@@ -53,7 +62,7 @@ theorem loadK_jsim {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {addr :
   | none =>
     rw [hd] at h
     simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-    exact J.load h.1 fun v g' hs => hk _ _ _ (h.2 v g' hs)
+    exact accessH_jsim' J (J.load h.1 fun v g' hs => hk _ _ _ (h.2 v g' hs))
 
 theorem store_jsim {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w.type}
     {k₁ k₂ : MachineData → Effects}
@@ -67,7 +76,7 @@ theorem store_jsim {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w.ty
   | none =>
     rw [hd] at h
     simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-    exact J.store h.1 fun b g' hs => hk _ _ (h.2 b g' hs)
+    exact accessH_jsim' J (J.store h.1 fun b g' hs => hk _ _ (h.2 b g' hs))
 
 theorem storeK_jsim {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {addr : BitVec 64} {w : MemWidth}
     {v : w.type} {k₁ k₂ : Bool → MachineData → Effects}
@@ -91,7 +100,7 @@ theorem storeK_jsim {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {addr
   | none =>
     rw [hd] at h
     simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-    exact J.store h.1 fun b g' hs => hk _ _ _ (h.2 b g' hs)
+    exact accessH_jsim' J (J.store h.1 fun b g' hs => hk _ _ _ (h.2 b g' hs))
 
 theorem rmwK_jsim {s : MachineData} {rk : Kraken.RmwKind} {nr : Bool} {addr : BitVec 64} {w : MemWidth}
     {op : w.type → Option w.type} {k₁ k₂ : w.type → MachineData → Effects}
@@ -108,7 +117,7 @@ theorem rmwK_jsim {s : MachineData} {rk : Kraken.RmwKind} {nr : Bool} {addr : Bi
   | none =>
     rw [hd] at h
     simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-    exact J.rmw h.1 fun old g' hs => hk _ _ _ (h.2 old g' hs)
+    exact accessH_jsim' J (J.rmw h.1 fun old g' hs => hk _ _ _ (h.2 old g' hs))
 
 theorem loadPairK_jsim {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {addr : BitVec 64}
     {w : MemWidth} {k₁ k₂ : w.type → w.type → MachineData → Effects}
@@ -119,8 +128,8 @@ theorem loadPairK_jsim {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {ad
   simp only [Effects.AllEnv, toEv] at h ⊢
   cases hd₁ : Mem.loadInt s.dmem addr w.bytes <;> cases hd₂ : Mem.loadInt s.dmem (addr + w.bytesv) w.bytes <;>
     rw [hd₁, hd₂] at h <;> simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-  · exact J.load h.1 fun v g' hs => hk _ _ _ _ (h.2 v g' hs)
-  · exact J.load h.1 fun v g' hs => hk _ _ _ _ (h.2 v g' hs)
+  · exact accessH_jsim' J (J.load h.1 fun v g' hs => hk _ _ _ _ (h.2 v g' hs))
+  · exact accessH_jsim' J (J.load h.1 fun v g' hs => hk _ _ _ _ (h.2 v g' hs))
   · exact hk _ _ _ _ h
 
 theorem storePairK_jsim {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {addr : BitVec 64}
@@ -132,10 +141,10 @@ theorem storePairK_jsim {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {
   simp only [Effects.AllEnv, toEv] at h ⊢
   cases hd₁ : Mem.loadInt s.dmem addr w.bytes <;> cases hd₂ : Mem.loadInt s.dmem (addr + w.bytesv) w.bytes <;>
     rw [hd₁, hd₂] at h <;> simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
-  · refine J.store h.1 fun b g' hb => ?_
+  · refine accessH_jsim' J (J.store h.1 fun b g' hb => ?_)
     have h' := h.2 b g' hb
     cases b <;> simp only [ite_true, ite_false, Bool.false_eq_true] at h' ⊢ <;> exact hk _ _ _ h'
-  · refine J.store h.1 fun b g' hb => ?_
+  · refine accessH_jsim' J (J.store h.1 fun b g' hb => ?_)
     have h' := h.2 b g' hb
     cases b <;> simp only [ite_true, ite_false, Bool.false_eq_true] at h' ⊢ <;> exact hk _ _ _ h'
   · cases xcl with
@@ -155,7 +164,8 @@ theorem caspTree_jsim {k : Kraken.RmwKind} {addr : BitVec 64} {w : MemWidth} {c�
     (h : E.CaspEnv k addr w c₁ c₂ n₁ n₂ g K) :
     J.W (caspTree {} k addr c₁ c₂ n₁ n₂ ret) g := by
   unfold caspTree
-  simp only [EvTree.access_empty]
+  split
+  · exact J.fault
   refine J.choose fun ⟨sv, hsv⟩ => J.choose fun ⟨rv, hrv⟩ => ?_
   have hguard : ∀ (b : Bool) (t : EvTree MachineState) (g' : E.State), (b = true → J.W t g') →
       J.W (if b = true then t else EvTree.choose 0 nofun) g' := by
@@ -167,20 +177,20 @@ theorem caspTree_jsim {k : Kraken.RmwKind} {addr : BitVec 64} {w : MemWidth} {c�
   all_goals obtain rfl | rfl : rv = 0 ∨ rv = 1 := (by omega)
   · have hs := h false false
     simp only [Bool.false_eq_true, ite_false, ite_true, Nat.reduceBEq] at hs ⊢
-    exact J.rmw hs.1 fun o₁ g₁ h₁ => J.rmw (hs.2 o₁ g₁ h₁).1 fun o₂ g₂ h₂ =>
-      hguard _ _ _ fun hc => hk _ _ _ ((hs.2 o₁ g₁ h₁).2 o₂ g₂ h₂ (beq_iff_eq.mp hc))
+    exact accessH_jsim' J (J.rmw hs.1 fun o₁ g₁ h₁ => accessH_jsim' J (J.rmw (hs.2 o₁ g₁ h₁).1 fun o₂ g₂ h₂ =>
+      hguard _ _ _ fun hc => hk _ _ _ ((hs.2 o₁ g₁ h₁).2 o₂ g₂ h₂ (beq_iff_eq.mp hc))))
   · have hs := h false true
     simp only [Bool.false_eq_true, ite_false, ite_true, Nat.reduceBEq] at hs ⊢
-    exact J.rmw hs.1 fun o₁ g₁ h₁ => J.rmw (hs.2 o₁ g₁ h₁).1 fun o₂ g₂ h₂ =>
-      hguard _ _ _ fun hc => hk _ _ _ ((hs.2 o₁ g₁ h₁).2 o₂ g₂ h₂ (beq_iff_eq.mp hc))
+    exact accessH_jsim' J (J.rmw hs.1 fun o₁ g₁ h₁ => accessH_jsim' J (J.rmw (hs.2 o₁ g₁ h₁).1 fun o₂ g₂ h₂ =>
+      hguard _ _ _ fun hc => hk _ _ _ ((hs.2 o₁ g₁ h₁).2 o₂ g₂ h₂ (beq_iff_eq.mp hc))))
   · have hs := h true false
     simp only [Bool.false_eq_true, ite_false, ite_true, Nat.reduceBEq] at hs ⊢
-    exact J.rmw hs.1 fun o₁ g₁ h₁ => J.rmw (hs.2 o₁ g₁ h₁).1 fun o₂ g₂ h₂ =>
-      hguard _ _ _ fun hc => hk _ _ _ ((hs.2 o₁ g₁ h₁).2 o₂ g₂ h₂ (beq_iff_eq.mp hc))
+    exact accessH_jsim' J (J.rmw hs.1 fun o₁ g₁ h₁ => accessH_jsim' J (J.rmw (hs.2 o₁ g₁ h₁).1 fun o₂ g₂ h₂ =>
+      hguard _ _ _ fun hc => hk _ _ _ ((hs.2 o₁ g₁ h₁).2 o₂ g₂ h₂ (beq_iff_eq.mp hc))))
   · have hs := h true true
     simp only [Bool.false_eq_true, ite_false, ite_true, Nat.reduceBEq] at hs ⊢
-    exact J.rmw hs.1 fun o₁ g₁ h₁ => J.rmw (hs.2 o₁ g₁ h₁).1 fun o₂ g₂ h₂ =>
-      hguard _ _ _ fun hc => hk _ _ _ ((hs.2 o₁ g₁ h₁).2 o₂ g₂ h₂ (beq_iff_eq.mp hc))
+    exact accessH_jsim' J (J.rmw hs.1 fun o₁ g₁ h₁ => accessH_jsim' J (J.rmw (hs.2 o₁ g₁ h₁).1 fun o₂ g₂ h₂ =>
+      hguard _ _ _ fun hc => hk _ _ _ ((hs.2 o₁ g₁ h₁).2 o₂ g₂ h₂ (beq_iff_eq.mp hc))))
 
 theorem rmwPairK_jsim {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64} {w : MemWidth}
     {c₁ c₂ n₁ n₂ : w.type} {k₁ k₂ : w.type → w.type → MachineData → Effects}
@@ -192,10 +202,10 @@ theorem rmwPairK_jsim {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64}
   cases hd₁ : Mem.loadInt s.dmem addr w.bytes <;> cases hd₂ : Mem.loadInt s.dmem (addr + w.bytesv) w.bytes <;>
     rw [hd₁, hd₂] at h <;> simp only [Effects.AllEnv, toEv, EvTree.access_empty] at h ⊢
   · exact caspTree_jsim J (fun o₁ o₂ g h => hk _ _ _ _ h) h
-  · refine J.rmw h.1 fun old g' hold => ?_
+  · refine accessH_jsim' J (J.rmw h.1 fun old g' hold => ?_)
     have h' := h.2 old g' hold
     split at h' <;> rename_i hc <;> simp only [hc, ite_true, ite_false, Bool.false_eq_true] <;> exact hk _ _ _ _ h'
-  · refine J.rmw h.1 fun old g' hold => ?_
+  · refine accessH_jsim' J (J.rmw h.1 fun old g' hold => ?_)
     have h' := h.2 old g' hold
     split at h' <;> rename_i hc <;> simp only [hc, ite_true, ite_false, Bool.false_eq_true] <;> exact hk _ _ _ _ h'
   · split at h <;> rename_i hc <;> simp only [hc, ite_true, ite_false, Bool.false_eq_true] <;> exact hk _ _ _ _ h

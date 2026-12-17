@@ -31,8 +31,11 @@ theorem _root_.Kraken.Promising.EvTree.eraseWPR_caspHalf {ds : Decls} {k : RmwKi
     {op : w.type → Option w.type} {cont : w.type → EvTree σ}
     (h : ∀ l, (EvTree.rmw k false l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
       fun old => cont (old.setWidth w.bits)).EraseWPR A tid iv rF T c t Post r g cx) :
-    (caspHalf ds k a op cont).EraseWPR A tid iv rF T c t Post r g cx :=
-  EvTree.eraseWPR_access h
+    (caspHalf ds k a op cont).EraseWPR A tid iv rF T c t Post r g cx := by
+  unfold caspHalf accessH EvTree.accessChecked
+  split
+  · exact EvTree.eraseWPR_access h
+  · trivial
 
 private theorem eraseWPR_guard {b : Bool} {tr : EvTree σ} {r : Res} {g : Ghost} {cx : Ctx}
     (h : b = true → tr.EraseWPR A tid iv rF T c t Post r g cx) :
@@ -56,6 +59,9 @@ theorem _root_.Kraken.Promising.EvTree.eraseWPR_caspTree {ds : Decls} {k : RmwKi
     (hfin : ∀ succ o1 o2 r g cx, S succ (some o1) (some o2) r g cx →
       ((o1 == cmp1 && o2 == cmp2) == (succ.val == 1)) = true → (ret o1 o2).EraseWPR A tid iv rF T c t Post r g cx) :
     (caspTree ds k addr cmp1 cmp2 new1 new2 ret).EraseWPR A tid iv rF T c t Post r g cx := by
+  unfold caspTree
+  split
+  · trivial
   intro succ rev
   change (if rev.val == 0 then
       caspHalf ds k addr (caspOp succ cmp1 new1) fun o1 => caspHalf ds k (addr + w.bytesv) (caspOp succ cmp2 new2)

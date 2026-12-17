@@ -66,7 +66,7 @@ theorem wpW_str {P : Params} {A : Arch} {tid : Nat} (hA : A.storeKind .plain ≠
   intro cl' c r g rF t tree hW ht hF hp hph hex E hM hpd
   have hn := lt_size_of_get? ht
   have hnd : t.prom.Nodup := hM.promNodup tid t ht
-  rw [exec_w_str t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex
+  rw [exec_w_str t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [PhaseW] at hph
   obtain ⟨⟨hq, h0, hWq, hFq⟩, hx2⟩ := hph
@@ -270,7 +270,7 @@ theorem wpW_stlr_prepaid {P : Params} {A : Arch} {tid : Nat} {cl' : Prop} {c : C
 /-- **The flag release** `stlr w3, [x0]` (position 3 → 4). -/
 theorem wpW_stlr {P : Params} {A : Arch} {tid : Nat} (hL : MpLocs P) : CellWX P A tid 3 := by
   intro cl' c r g rF t tree hW ht hF hp hph hpp hex E hM hOP
-  rw [exec_w_stlr t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex
+  rw [exec_w_stlr t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [PhaseW] at hph
   obtain ⟨hph, hx3⟩ := hph
@@ -341,10 +341,10 @@ theorem relFulfils_posW {P : Params} {A : Arch} {tid : Nat} (hA : A.plainStore �
   obtain ⟨tree, hex, hrf⟩ := h
   rcases hi with rfl | rfl | rfl | rfl | rfl
   · rw [exec_w_mov2 t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_w_str t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex; cases hex
+  · rw [exec_w_str t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfilsLive, Arch.storeKind, hA] at hrf
   · rw [exec_w_mov3 t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_w_stlr t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex; cases hex
+  · rw [exec_w_stlr t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp only [EvTree.RelFulfilsLive, or_false] at hrf
     obtain ⟨cx', hc, ⟨hk, hin, hout⟩, hnd⟩ := hrf
     obtain ⟨hw, hok, hlive⟩ := SpinCommon.writeSuccs_fulfil_live hc hb hin hout hnd

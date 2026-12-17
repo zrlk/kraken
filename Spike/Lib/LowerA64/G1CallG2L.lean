@@ -10,6 +10,7 @@ contexts `CxG2ML` (`Spike/Lib/LowerA64/G1FnSpecL.lean`).
 -/
 import Spike.Lib.LowerA64.G1CallG2
 import Spike.Lib.LowerA64.G1CallCxL
+import Spike.Lib.LowerA64.G1FamL
 
 namespace Spike.Lib.LowerA64
 
@@ -120,6 +121,40 @@ def WCallG2L (hp : Scc.Lower.Accepted2 p = true) : Prop :=
       n.pc = (_root_.Executable.labels (LY0).exe).label (Scc.Lower.Names.user g) → n.o = oF (FC j d hd).cx →
       (∀ σ c, n.J σ c → G0 c ∧ FrJ fp ra σ.slot ∧
         SlotRepAt (imms2Me Λ p) L (rsOf (FC j d hd).cx) σ.slot c ∧
+        (fs = [] → ∀ a, c.term ≠ .ret a)) →
+      ∀ s c, Spike.Lib.A64.Flow.At (LY0).exe (LY0).endPc R F n s c → (W2L J L ls) s c fs)
+
+set_option linter.unusedVariables false in
+/-- **`WCallG2L` at a code facts family** `Fm` (over `CxGMLF`). -/
+def WCallLF (Fm : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d →
+      FnCode3 (Ly).exe (Ly).prog (Ly).endPc (fun ra => RAOK ra) (fun ra => CD ra) (imms2Me Λ p) (TailAt2 p j) d) : Prop :=
+  ∀ (Dt : State → Prop) (J : InvS) (L : WeakMem.AllocLabel → Option Nat)
+    (ls : WeakMem.AllocLabel → Nat) (j : Nat) (d : Decl)
+    (hd : (compiled2 p)[j]? = some d) (R : Region) (F : MachineData → Prop) (fs : List TermRun.Frame)
+    (fp ra : BitVec 64) (tp : UInt64) (G0 : Ctl → Prop) (Ab : FragS isaLSE2),
+    CxGMLF h Fm Dt J L ls j R F fs fp ra tp G0 Ab → RAOK ra →
+    (∀ (n : ND) blk, SubCd (CD ra) n.pc blk → n.o = oF (Fm j d hd).cx →
+      (∀ σ c, n.J σ c → G0 c ∧ FrJ fp ra σ.slot ∧
+        SlotRepAt (imms2Me Λ p) L (rsOf (Fm j d hd).cx) σ.slot c ∧
+        (fs = [] → ∀ a, c.term ≠ .ret a)) →
+      CallBlk (Fm j d hd).cx blk → BlkW (fun s c => (W2L J L ls) s c fs) (KT) (LY0).exe (LY0).endPc R F n blk) ∧
+    (∀ (n : ND) blk (k0 : Int), SubCd (CD ra) n.pc blk → n.o = oF (Fm j d hd).cx → blk.length ≤ 1 →
+      (∀ σ c, n.J σ c → G0 c ∧ FrJ fp ra σ.slot ∧
+        SlotRepAt (imms2Me Λ p) L (rsOf (Fm j d hd).cx) (Spike.Lib.upd σ.slot k0 σ.regs.X0.toBitVec) c ∧
+        (fs = [] → ∀ a, c.term ≠ .ret a)) →
+      CallBlk (Fm j d hd).cx blk → BlkW (fun s c => (W2L J L ls) s c fs) (KT) (LY0).exe (LY0).endPc R F n blk) ∧
+    (∀ (n : ND) (g : String) k, (Fm j d hd).Bl ra n.pc (Scc.Lower.Names.user g) k →
+      Spike.Lib.LowerCall.Callee (Fm j d hd).lcx g → (∃ x a e, TailAt2 p j (.let_ x (.call g [] a []) e)) →
+      n.o = oF (Fm j d hd).cx →
+      (∀ σ c, n.J σ c → G0 c ∧ FrJ fp ra σ.slot ∧
+        SlotRepAt (imms2Me Λ p) L (rsOf (Fm j d hd).cx) σ.slot c ∧
+        (fs = [] → ∀ a, c.term ≠ .ret a)) →
+      BlkW (fun s c => (W2L J L ls) s c fs) (KT) (LY0).exe (LY0).endPc R F n [blD (Scc.Lower.Names.user g)]) ∧
+    (∀ (g : String) (dg : Decl), p.find? (·.name == g) = some dg → Spike.Lib.LowerCall.Callee (Fm j d hd).lcx g →
+      (∃ x a e, TailAt2 p j (.let_ x (.call g [] a []) e)) → ∀ (n : ND),
+      n.pc = (_root_.Executable.labels (LY0).exe).label (Scc.Lower.Names.user g) → n.o = oF (Fm j d hd).cx →
+      (∀ σ c, n.J σ c → G0 c ∧ FrJ fp ra σ.slot ∧
+        SlotRepAt (imms2Me Λ p) L (rsOf (Fm j d hd).cx) σ.slot c ∧
         (fs = [] → ∀ a, c.term ≠ .ret a)) →
       ∀ s c, Spike.Lib.A64.Flow.At (LY0).exe (LY0).endPc R F n s c → (W2L J L ls) s c fs)
 

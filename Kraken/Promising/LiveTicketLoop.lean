@@ -120,6 +120,8 @@ structure TkLoopStart (k N : Nat) (x o c : BitVec 64) (states : List isa.State)
   hxo : Decls.overlaps x 4 o 4 = false
   hxc : Decls.overlaps x 4 c 4 = false
   hoc : Decls.overlaps o 4 c 4 = false
+  /-- The three words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(x, 4), (o, 4), (c, 4)]
   hNk32 : N * k + 1 < 2 ^ 32
   hst : ∀ s ∈ states, LoopStartState k x o c s
   hN : states.length = N

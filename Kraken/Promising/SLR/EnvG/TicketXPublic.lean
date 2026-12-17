@@ -18,8 +18,9 @@ declarations (`ticket3_counter_envG_runner`).
 - **Purity and phases** (`tk3DispSpec`, `tk3DispSpec_holds`):
   `tk3WorkerV_dispPure`.
 - **Assembly**: `ticket_counter_ofX` (`EnvG/TicketXPure.lean`).
-- **No fault** at `decls = {}`: `ruleTk3_noFault` (`DirsNoFaultCode`: the
-  thread never runs the trailer's data cells). As in `X64DeclsLink`, the
+- **No fault** at `decls = {}`: `ruleTk3_noFault`, for naturally aligned
+  words (rule H; `DirsNoFaultCodeIn`: the thread never runs the trailer's
+  data cells). As in `X64DeclsLink`, the
   no-fault side at `decls = ds` is not covered.
 -/
 import Kraken.Promising.SLR.EnvG.TicketXVCGen
@@ -92,9 +93,10 @@ theorem tk3ImageV_stuck (env : SharedEnv) :
   exact not_instrStepEnv_of_byteArray (i := 14) (b := .mk #[]) env (by decide)
 
 omit [Executable.ValidLayout (layout tk3ImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem tk3ImageV_noFaultCode : DirsNoFaultCode (layout tk3ImageV) := by
-  dirs_no_fault_code tk3ImageV tk3WorkerV tk3DataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). -/
+theorem tk3ImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout tk3ImageV) := by
+  dirs_no_fault_code_in tk3ImageV hS tk3WorkerV tk3DataV
 
 end Image
 
@@ -155,17 +157,18 @@ noncomputable def ruleTk3 {ds : Decls} (hsz : ds.Sized ∨ ds = {}) (N : Nat) (x
       (fun c' r _ => TPost (tkSysX N x o c) c' r) tid :=
   ThreadRuleRXGSXE.ofEnvGTDR (linkHypsTDR_QTk3 hsz N x o c hL tid) (hB_QTk3 N x o c hL tid)
 
-/-- **The verbatim worker's rule excludes faults** at `decls = {}`
-(`DirsNoFaultCode`; unconditional in the thread's promises). -/
-theorem ruleTk3_noFault (N : Nat) (x o c : BitVec 64) (hL : Locs (tkSysX N x o c)) (tid : Nat) :
-    NoFaultRuleSXE (ruleTk3 (Or.inr rfl) N x o c hL tid) :=
+/-- **The verbatim worker's rule excludes faults** at `decls = {}`, for
+naturally aligned words (`DirsNoFaultCodeIn`; unconditional in the thread's
+promises). -/
+theorem ruleTk3_noFault (N : Nat) (x o c : BitVec 64) (hL : Locs (tkSysX N x o c)) (tid : Nat)
+    (hal : (tkS x o c).Aligned) : NoFaultRuleSXE (ruleTk3 (Or.inr rfl) N x o c hL tid) :=
   NoFaultRuleSXE.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp => by
     obtain ⟨σ, hQ⟩ := InvGTDR.q_at rF t h he hg ht E hnp
     obtain ⟨he', hds, hend, -, hsafe⟩ := hQ
     rcases hsafe.unfold with hp | ⟨R, hR, -⟩
     · have := exec_eq_none_of_end (st := t.st) (by rw [hend]; exact postTk3_end _ _ _ hp)
       rw [this] at hex; cases hex
-    · exact noFault_of_exec_step he' hds tk3ImageV_noFaultCode hR tree hex
+    · exact noFault_of_exec_step_in he' hds (tk3ImageV_noFaultCode hal) hR tree hex
 
 end Rule
 

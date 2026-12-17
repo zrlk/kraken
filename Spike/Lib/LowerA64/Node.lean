@@ -20,6 +20,9 @@ slots (`rsOf`), and the frame's saved `x29`/`x30` are the ghosts `fp`/`ra`
   at the saved return address with `x0` representing `a`'s word (`RetJ`).
 -/
 import Spike.Lib.LowerA64.Construct
+import Spike.Lib.LowerA64.LocOk
+import Spike.Lib.LowerA64.Tmpl
+import Spike.Lib.IR.NodeStep
 import Spike.Lib.LowerNode
 import Spike.Lib.LowerEnvImm
 import Spike.Lib.A64Nodes
@@ -77,26 +80,6 @@ def AbJ (i : Expr → String → Nat → Option Nat) (T : Expr → Prop) (lbl : 
 def abortN (i : Expr → String → Nat → Option Nat) (T : Expr → Prop) (p : Prog) (lbl : WeakMem.AllocLabel → Option Nat)
     (cx : FnCtx) (lab : Label → Int64) (fp ra : BitVec 64) (c0 : Ctl) : ND :=
   ⟨lab (cx.local "abort_overflow"), oF cx, fun σ c => AbJ i T lbl cx fp ra σ c ∧ LocalRun p c0 c⟩
-
-/-- Different IR registers have different cells. -/
-theorem rsOf_inj {cx : FnCtx} {r d : Scc.IR.Reg} {k : Int} (hr : rsOf cx r = some k) (hd : rsOf cx d = some k) :
-    r = d := by
-  unfold rsOf at hr hd
-  cases h1 : cx.slotOff r with
-  | error _ => simp [h1] at hr
-  | ok o1 =>
-    cases h2 : cx.slotOff d with
-    | error _ => simp [h2] at hd
-    | ok o2 =>
-      simp only [h1, h2, Option.some.injEq] at hr hd
-      exact slotOff_inj h1 (by rw [h2]; congr 1; omega)
-
-/-- **Binding `d` at its slot keeps the location relation** (`LocOk` at
-`rsOf`, the slots injective). -/
-theorem locOk_bind_rsOf {cx : FnCtx} {ι : Scc.IR.Reg → Option Nat} {sl : Int → BitVec 64} {d : Scc.IR.Reg}
-    {k : Int} (h : Spike.Lib.Form.LocOk (rsOf cx) ι sl) (hd : rsOf cx d = some k) (w : BitVec 64) :
-    Spike.Lib.Form.LocOk (rsOf cx) (setV ι d w.toNat) (upd sl k w) :=
-  locOk_bind h hd (fun _ _ _ hrd hr => hrd (rsOf_inj hr hd)) w
 
 theorem so_le_refl (o : SO) (h : o.regs = []) : SO.le o o = true := by
   obtain ⟨sp, regs⟩ := o
@@ -180,31 +163,33 @@ theorem add_edge {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : 
     exact okBlk_addChecked _
   refine ⟨hne, hok, fun σ c ⟨hJ, hfj, hc0⟩ => ?_⟩
   show ∃ c', LocalRun p c c' ∧ Lands _ _ (arun _ _ ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩) c'
-  obtain ⟨-, va, vb, hva, hvb, hpc, hso, h9, hsl⟩ :=
-    add_block hf h1 h16 ha hb (cx.local "abort_overflow") lab pc σ
-  by_cases hlt : va.toNat + vb.toNat < 2 ^ 64
-  · refine ⟨c, .refl c, .inl ⟨(), ?_, ?_, ?_, ?_, hc0⟩⟩
-    · show pc + _ = _
-      rw [hpc]; simp [hlt]
+  have hI := nj_iff_slot.mp hJ
+  obtain ⟨va, hva⟩ := hI.opd hsa
+  obtain ⟨vb, hvb⟩ := hI.opd hsb
+  obtain ⟨hso, hsl, out, hst, hnext, habort⟩ := add_tmpl hf h1 h16 ha hb (d := d) (k := off - cx.frame) (by simp [rsOf, hd])
+    (cx.local "abort_overflow") lab pc σ rfl (Spike.Lib.Form.locOk_slotVal _ _) hva hvb
+  obtain ⟨hN, hA⟩ := hI.addChk hsa hsb hfr htot hst
+  cases out with
+  | next ι' =>
+    obtain ⟨hpc, hl'⟩ := hnext ι' rfl
+    refine ⟨c, .refl c, .inl ⟨(), hpc.symm, ?_, ?_, ?_, hc0⟩⟩
     · show SO.le (oF cx) _ = true
       rw [hso]; exact so_le_refl _ rfl
     · show NJ p lbl (rsOf cx) e _ (upd _ (off - cx.frame) _) c
-      rw [hsl, h9]
-      refine hJ.add_ok hsa hsb hva hvb hlt (by simp [rsOf, hd]) ?_ ?_
-      · intro q hq pl hpl o ho r k' hor hr' hk
-        subst hk
-        exact hfr q hq pl hpl o ho r hor (rsOf_inj hr' (by simp [rsOf, hd]))
-      · rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hlt
+      rw [hsl]; exact nj_iff.mpr ⟨ι', hN ι' rfl, hl'⟩
     · show FrJ fp ra _
       rw [hsl]; exact hfj
-  · obtain ⟨c1, hr, hab, ht⟩ := hJ.add_ovf_term hsa hsb hva hvb (by omega) htot
-    refine ⟨c1, hr, .inr ⟨(), ?_, ?_, ?_, hc0.trans hr⟩⟩
-    · show _ = _
-      rw [hpc]; simp [hlt]; rfl
+  | abort k =>
+    obtain rfl : k = .overflow := by cases hst; rfl
+    obtain ⟨c1, hr, hab, ht⟩ := hA rfl
+    refine ⟨c1, hr, .inr ⟨(), (habort rfl).symm, ?_, ?_, hc0.trans hr⟩⟩
     · show SO.le (oF cx) _ = true
       rw [hso]; exact so_le_refl _ rfl
     · show AbJ i T lbl cx fp ra _ c1
-      rw [AbJ, hsl]; exact ⟨⟨s, hab, ht ▸ himm, ht ▸ hT⟩, hfj⟩
+      rw [AbJ, hsl]; exact ⟨⟨s, abSrc_iff_slot.mpr hab, ht ▸ himm, ht ▸ hT⟩, hfj⟩
+  | jump _ _ => cases hst
+  | ret _ => cases hst
+  | tcall _ _ => cases hst
 
 /-- **The checked `+`'s block is one segment**: from the node at
 `let x = a + b` (operands placed at `pa`, `pb`, loaded into `x9`, `x10`) to
@@ -298,37 +283,25 @@ theorem ret_edge {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : 
     have := okBlk_epi (F := Int64.ofInt cx.frame) (by rw [hF64]; omega) (by rw [hF64]; omega)
     rwa [hF64] at this
   refine ⟨by rw [hds]; simp [epi], hok, fun σ c ⟨hJ, hfj, hc0⟩ => ?_⟩
-  obtain ⟨c1, hr, hj, hnum⟩ := hJ
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm _ _) hsa
-  have hwn := hnum.evalAt hsa he
-  obtain ⟨v, hv, hrun⟩ := arun_getOp hf h1 ha lab pc σ
-  match ws, hw with
-  | [w], ⟨⟨v', hv', hrep⟩, _⟩ =>
-  rw [hv] at hv'
-  cases hv'
-  refine ⟨c1, hr, .inl ⟨(), ?_⟩⟩
-  show Hit (retN p lbl fp ra c0) (arun _ (directives (l ++ cx.leave ++ [ret])) ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩) c1
-  rw [hds, arun_append, hrun]
-  obtain ⟨hpc, hso, hsl, -, h29, h30, hr0⟩ := arun_epi lab
-    (pc + Int64.ofNat (4 * (directives l).length)) (-(cx.frame : Int)) { σ with regs := σ.regs.setXReg .X0 v }
-    (Int64.ofInt cx.frame)
-  have h8 : (Int64.ofInt cx.frame - 8).toInt = cx.frame - 8 := by
-    rw [Int64.toInt_sub, show (8 : Int64).toInt = 8 from rfl, bmod_sub (by omega) (by rw [hF64]; omega), hF64]
-  have h16' : (Int64.ofInt cx.frame - 16).toInt = cx.frame - 16 := by
-    rw [Int64.toInt_sub, show (16 : Int64).toInt = 16 from rfl, bmod_sub (by omega) (by rw [hF64]; omega), hF64]
-  rw [h8, show -(cx.frame : Int) + (cx.frame - 8) = -8 by omega] at hpc h30
-  rw [h16', show -(cx.frame : Int) + (cx.frame - 16) = -16 by omega] at h29
-  rw [hF64, show -(cx.frame : Int) + cx.frame = 0 by omega] at hso
+  have hI := nj_iff_slot.mp hJ
+  obtain ⟨v, hv⟩ := hI.opd hsa
+  obtain ⟨hst, hx0, hpc, hso, h29, h30⟩ :=
+    ret_tmpl hf h1 hge ha lab pc σ
+      (congrArg (fun bl => arun lab bl ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩) hds.symm) (Spike.Lib.Form.locOk_slotVal _ _) hv
+  obtain ⟨_, he, c1, w, hr, hte, hho, hea, hn, hrep⟩ := hI.ret hsa hst
+  cases he
   obtain ⟨hfp, hra⟩ := hfj
-  obtain ⟨n, hn, -⟩ := hwn w (List.mem_singleton_self w)
-  refine ⟨?_, ?_, ⟨a, t, w, hj.1, hj.2.1, he, ⟨n, hn⟩, ?_, ?_, ?_⟩, hc0.trans hr⟩
-  · rw [hpc]; simp [retN, hra]
-  · rw [hso]; rfl
-  · have := hr0 .X0 (by decide) (by decide)
-    simp only [Reg64s.getXReg_X0] at this
-    rw [this]; simpa using hrep
-  · rw [h29]; exact hfp
-  · rw [h30]; exact hra
+  refine ⟨c1, hr, .inl ⟨(), ?_, ?_, ⟨a, t, w, hte, hho, hea, hn, ?_, ?_, ?_⟩, hc0.trans hr⟩⟩
+  · show (retN p lbl fp ra c0).pc = (arun lab _ ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩).pc
+    rw [hpc]; simp [retN, hra]
+  · show SO.le ⟨0, []⟩ (arun lab _ ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩).so = true
+    rw [hso]; rfl
+  · show ValRep lbl w.val (arun lab _ ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩).σ.regs.X0.toBitVec.toNat
+    rw [hx0]; exact hrep
+  · show (arun lab _ ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩).σ.regs.X29.toBitVec = fp
+    rw [h29]; exact hfp
+  · show (arun lab _ ⟨pc, ⟨-(cx.frame : Int), []⟩, σ⟩).σ.regs.X30.toBitVec = ra
+    rw [h30]; exact hra
 
 /-- **`ret a` is one segment**: from the node at `ret a` (`a` placed at
 `pa`) through the load of `pa` into `x0` and the epilogue to the saved return

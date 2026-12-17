@@ -82,7 +82,8 @@ theorem main_closed_wsH {exe : _root_.Executable} [Kraken.Executable.ValidLayout
     (hmP : Spike.Lib.X64WakeMappedRow.LabMapped lbl (Spike.Lib.X64Consumer.K0 Λ') cP)
     (hmE : ∀ c, Past (waitC w) "d" wlIf (.ptr .pub .int) (RdOne (ms := ms) lbl) c →
       Spike.Lib.X64WakeMappedRow.LabMapped lbl (Spike.Lib.X64Consumer.K0 Λ') c)
-    (hms : RtOff lbl lsize ms) :
+    (hms : RtOff lbl lsize ms)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ th : Thread isa, t.1.threads = #[th] ∧
       mainInvP helloSrc lbl ms (mainWRH (_root_.Executable.labels exe).label exe Λ' lbl lsize)
         (Kernel.retThread abi (parentPre abi t.2 0 th (r1.lo + r1.size)) r).st cP := by

@@ -63,7 +63,7 @@ theorem proEdge2_ofUN0 {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 →
   have hl := (hms _ _ hlim).mono hFF
   have hl' := limOk_fsBase (σ := σ) htp hl
   rw [← hsp, hZU] at hl'
-  refine ⟨⟨hl'.rt, hl'.mp, hl'.unmapped, hl'.room⟩, hfp, hra, htp, .refl _, fun sl _ _ => ?_⟩
+  refine ⟨⟨hl'.rt, hl'.mp, hl'.unmapped, hl'.room, hl'.al⟩, hfp, hra, htp, .refl _, fun sl _ _ => ?_⟩
   rw [henv] at htot hW ⊢
   rw [hlits]
   exact ⟨⟨fun _ => False, #[], 0, entry2U_njB (B := 0) hu hterm hhold henv0⟩,

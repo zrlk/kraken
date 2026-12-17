@@ -64,9 +64,10 @@ theorem promPos_promise {c : Cfg} {i : Nat} {a : Address} {v : WeakMem.Val} {w :
 /-- (Dev) A havoc move only removes promises of its thread (`stepStore_appUp`). -/
 theorem promPos_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
     (h : HavocStep k arch c i c') (hc : PromPos c) : PromPos c' := by
-  obtain ⟨th, th', hth, hth', -, -, hoth, -, -, -⟩ := h.st
+  obtain ⟨th, th', hth, hth', -, -, hoth, -⟩ := h.stF
   obtain ⟨th2, hth2, hsub⟩ := TermCert.havoc_keep (fun _ _ P => ∀ t ∈ P, t ∈ th.promises) h hth (fun _ h => h)
-    fun _ _ _ _ _ _ hs hq t ht => hq t ((TermCert.stepStore_appUp hs).2.2.1 t ht)
+    (fun _ _ _ _ _ _ hs hq t ht => hq t ((TermCert.stepStore_appUp hs).2.2.1 t ht))
+    (fun _ _ _ _ _ _ ht => nomatch ht)
   intro j t1 hj t ht
   by_cases e : j = i
   · subst e

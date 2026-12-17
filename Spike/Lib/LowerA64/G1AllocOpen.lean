@@ -305,7 +305,7 @@ theorem openAPtV_of_accepted2 (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty
         (Spike.Lib.AllocReach.IN (Spike.Lib.A64.Rt.arOf (lay2 Λ p)) (fun _ => none) (fun _ => 0) J')
         (ab2 p (Ly).lab) (fun _ => none) (fun _ => 0) fs) (_root_.Executable.labels (Ly).exe).label := by
       cases hab : ab2 p (Ly).lab <;> rw [hab] at hq <;>
-        exact ⟨hq.term, hq.ev, hq.num, hq.hold, hq.n_lt, hq.ctr, hq.heap, hq.room, hq.cells, hq.units, hq.off,
+        exact ⟨hq.term, hq.ev, hq.num, hq.hold, hq.n_lt, hq.ctr, hq.heap, hq.room, hq.cells, hq.ctr8, hq.heap8, hq.units, hq.off,
           hq.accs, hq.rt, hq.mp, hq.grow, hq.hdr⟩
     exact landStk_hxa (J := J') (Spike.Lib.A64.Rt.arOf_ok h hc) hJ' Spike.Lib.AllocReach.Reach.base hd hcx hra
       hc0 hpt' ⟨tk, en, em, hat, hco, hhd, rfl⟩ hla (arOf_units_fit _) ⟨q, hq'⟩ _ (fun m hm => hm.1)
@@ -328,7 +328,7 @@ end Spike.Lib.LowerA64
 
 -- No axioms beyond Lean's.
 
-/-- info: 'Spike.Lib.LowerA64.countsO_elem2' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Spike.Lib.LowerA64.countsO_elem2' depends on axioms: [propext] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.countsO_elem2
 
 /-- info: 'Spike.Lib.LowerA64.mOf_header_elem2' depends on axioms: [propext, Quot.sound] -/

@@ -171,6 +171,7 @@ CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
 CoreTerm.Decl.tparams : CoreTerm.Decl → List CoreLang.Kind
 CoreTerm.DeclKind : Type
 CoreTerm.ExtName : Type
+CoreTerm.ExtName.isPeek : CoreTerm.ExtName → Bool
 CoreTerm.ExtName.ok : CoreTerm.ExtName → Bool
 CoreTerm.ExtName.sig : CoreTerm.ExtName → CoreLang.Ty × CoreLang.Ty
 CoreTerm.FCmp : Type
@@ -799,6 +800,12 @@ CoreTyping.OpT : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → Co
     n.ok = true →
       CoreTyping.SubS c₁ t n.sig.fst →
         c₁.bind x n.sig.snd = Except.ok c' → CoreTyping.OpT p cx x (CoreTerm.Op.ext n a) c'
+  | CoreTyping.OpT.extPeek : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {x : String} {n : CoreTerm.ExtName} {a : CoreTerm.At} {t : CoreLang.Ty},
+  cx.peek a = Except.ok t →
+    n.isPeek = true →
+      n.ok = true →
+        CoreTyping.SubS cx t n.sig.fst →
+          cx.bind x n.sig.snd = Except.ok c' → CoreTyping.OpT p cx x (CoreTerm.Op.ext n a) c'
   | CoreTyping.OpT.borrow : ∀ {p : CoreTerm.Prog} {cx c₁ c' : CoreTerm.Cx} {x y : String} {c : CoreLang.Cap} {a : CoreTerm.At} {t t' : CoreLang.Ty}
   {r : CoreLang.Idx},
   CoreTerm.varOf a = Except.ok y →

@@ -43,11 +43,11 @@ variable {ms : MemSide isa} {o : State → List (Loc × Val)} {F0 F : MachineDat
 
 /-- `StOk` reads no owned words. -/
 theorem stOk_own {a v : BitVec 64} (h : StOk ms F0 a v) : StOk { ms with own := o } F0 a v :=
-  ⟨h.rt, h.mp, h.G, h.unmapped⟩
+  ⟨h.rt, h.mp, h.G, h.unmapped, h.al⟩
 
 /-- `LdOk` reads no owned words. -/
 theorem ldOk_own {a : BitVec 64} (h : LdOk ms F0 a) : LdOk { ms with own := o } F0 a :=
-  ⟨h.rt, h.mp, h.unmapped⟩
+  ⟨h.rt, h.mp, h.unmapped, h.al⟩
 
 /-- `ResOkA` at larger owned words. -/
 theorem resOkA_own {q} (ho : ∀ s x, x ∈ ms.own s → x ∈ o s)

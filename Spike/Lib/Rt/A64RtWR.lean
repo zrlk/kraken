@@ -257,9 +257,10 @@ theorem mainSW_sfactsR {ms : MemSide isaLSE2} {kp : Nat} (hI : InstOk exe endPc 
     (hk : Spike.Lib.offOk (-sc.Z.toInt) 0 (-sc.Z.toInt + sc.k.toInt) = true)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨limA g.tp, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA g.tp) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA g.tp).toNat % 8 = 0 := by spike_al_nat) :
     MainSW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F ms sc PostS Post g x0 := by
-  have H := mainSW_sfacts (μ := μ) (own := own) (Tk := Tk) (rS := rS) (ms := ms) (PostS := fun _ _ => False)
+  have H := mainSW_sfacts (hL8 := hL8) (μ := μ) (own := own) (Tk := Tk) (rS := rS) (ms := ms) (PostS := fun _ _ => False)
     (Post := fun _ _ => False) (x0 := x0) hI hin hC0 (fun _ _ h => h.elim) (fun _ _ h => h.elim) hph hR hal hlo
     hhi hl hh h16 hZ hsw hZw hk hmr hun hsub hfit hFO
   have h := hin

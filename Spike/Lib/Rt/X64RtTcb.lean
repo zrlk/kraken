@@ -157,7 +157,8 @@ theorem tcbW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {
     (hmP : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨pnA lab, 8⟩ = true)
     (hmH : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨pinA lab + q.n0, 8⟩ = true)
     (hunP : ∀ m, F m → Mem.loadInt m.dmem (pnA lab) 8 = none)
-    (hunH : ∀ m, F m → Mem.loadInt m.dmem (pinA lab + q.n0) 8 = none) :
+    (hunH : ∀ m, F m → Mem.loadInt m.dmem (pinA lab + q.n0) 8 = none)
+    (hP8 : (pnA lab).toNat % 8 = 0 := by spike_al_nat) (hH8 : (pinA lab + q.n0).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TcbW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F q i := by
   have h := hin
   simp only [allocTcbIn, fiAt, siAt, hdrBlk_eq, rmwBlk_eq, Bool.and_eq_true] at h
@@ -203,7 +204,7 @@ theorem tcbW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {
   case arg => tblk atArg_ok hph.arg atArg_noRet
   case rmw =>
     dsimp only [TcbW]; rw [hI.labOk]
-    refine nodeW_xadd_pre (p := rmwPc lab) hI hown (by assumption) (by rfl) rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk
+    refine nodeW_xadd_pre (ha8 := hP8) (p := rmwPc lab) hI hown (by assumption) (by rfl) rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk
       (hT _ (List.mem_append_right _ (.head _))) (hT _ (List.mem_append_right _ (.tail _ (.head _)))) (fun σ _ hJ => ?_) hmP hunP hph.rmwIn
       fun σ _ hJ => ?_
     · obtain ⟨-, -, -, hc⟩ := hJ
@@ -228,7 +229,7 @@ theorem tcbW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {
   case hdr =>
     dsimp only [TcbW]; rw [hI.labOk]
     have hs := hstep (lab okL + Int64.ofNat 140, 3) (by simp [stepPcs])
-    refine nodeW_st_pre (p := lab okL + Int64.ofNat 140) hI hown (by assumption) rfl rfl (hC _ fun _ _ hJ => hJ.1) hs.1
+    refine nodeW_st_pre (ha8 := hH8) (p := lab okL + Int64.ofNat 140) hI hown (by assumption) rfl rfl (hC _ fun _ _ hJ => hJ.1) hs.1
       (hT _ (by simp [tcbPcs, stepPcs])) hs.2 (fun σ _ hJ => ?_) hmH hunH hph.hdrNo
     obtain ⟨-, -, -, hc⟩ := hJ
     have he : σ.regs.rcx.toBitVec = pinA lab + q.n0 := hc

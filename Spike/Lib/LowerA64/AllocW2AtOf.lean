@@ -68,7 +68,7 @@ theorem PtC2.newBufW {lcx : Scc.Lower.Ctx} {cx : FnCtx} {Cd : Int64 → List Dir
   have hh := Spike.Lib.LowerNode.walk2_head hWs
   obtain ⟨tk, kv, en, em, hh', sc, hq, r', ha, hc, hhd, hw, hm, hr', rfl⟩ :=
     Spike.Lib.LowerShape.lowerC2_newBuf_inv hr
-  have h2 := Spike.Lib.LowerNode.walk2_head (Spike.Lib.LowerShape.walk2_tail_newBuf ha hc hhd hw hm hWs)
+  have h2 := Spike.Lib.LowerNode.walk2_head (Spike.Lib.LowerShape.walk2_tail_newBuf ha hc hhd hw (Spike.Lib.LowerShape.lowerC2_newBuf_zero hr) hm hWs)
   refine ⟨fun y hy => isSome_lookupS_ofEnv2 (Spike.Lib.LowerShape.lowerC2_fv lcx _ _ _ _ _ _ hr y hy),
     hh.2.2.2.2, hh.1, hh.2.2.2.1, ?_,
     fun y hy => isSome_lookupS_ofEnv2 (Spike.Lib.LowerShape.lowerC2_fv lcx e _ _ _ _ _ hr' y hy),

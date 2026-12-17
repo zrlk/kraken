@@ -68,7 +68,9 @@ theorem seg_childStubNN {Q : Frag isaLSE2} (hp : Lays exe wakeProg kp) (hend : e
     {ar : CoreTerm.At} (hret3 : c3.term = .ret ar)
     (hSx : StOk ms F exe endPc (tp + 24#64) 1#64)
     (hZc : ∀ i, NodeZ Z exe (cN pfxM (_root_.Executable.labels exe).label cW A B tp sp0 i) (cLen i))
-    (hZ : ThrZ Z exe cW c1 c2 c3 A B tp sp0) :
+    (hZ : ThrZ Z exe cW c1 c2 c3 A B tp sp0)
+    (htcb8 : ∀ r : Reg64s, r.TPIDR_EL0.toBitVec = tp → (tcbA r 8).toNat % 8 = 0 := by intro _ _; spike_al_nat)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F (childN pfxM (_root_.Executable.labels exe).label cW A B tp sp0)) Q := by
   have hin := wake_stubIn
@@ -77,7 +79,7 @@ theorem seg_childStubNN {Q : Frag isaLSE2} (hp : Lays exe wakeProg kp) (hend : e
   let lab := (_root_.Executable.labels exe).label
   let nT : ND := ⟨lab "scc_rt_thr_worker", ⟨0, []⟩, thrJE cW A B tp sp0⟩
   refine SegTC.seq (Q := At exe endPc R F nT) ?_
-    (seg_thrWorkerNN hp hend hF hR hal hlo hhi hlim hsplit hdm ht hev hv htag hevb hvb hc2 hK hS htp4
+    (seg_thrWorkerNN (htcb8 := htcb8) (hlbl8 := hlbl8) hp hend hF hR hal hlo hhi hlim hsplit hdm ht hev hv htag hevb hvb hc2 hK hS htp4
       htu hhu hevu hvu hc3 hret3 hSx hZ)
   refine ((fn_segTS (N := cN pfxM lab cW A B tp sp0) (E := fun _ : Unit => nT) (fun i => ?_) CN.cb).mono_post
     fun _ _ ⟨_, h⟩ => h)
@@ -105,7 +107,7 @@ open Kraken.Promising.Lower.A64
 open Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel Spike.Lib.Handover
 open Spike.Lib.A64.Flow
 open Spike.Lib.A64.Flow.Worker.Wake.Split (workerBody workerTy wc1 kid_split)
-open Spike.Lib.A64.Rt.PreChild (r1Of PreChild preChild_hlim)
+open Spike.Lib.A64.Rt.PreChild (r1Of PreChild preChild_hlim preChild_htcb8)
 open Spike.Lib.A64.Flow.Ret0 (stacksA)
 open Spike.Lib.A64.Rt (TcbGG tcbOf)
 open Spike.Lib.A64Consumer (Own)
@@ -127,7 +129,8 @@ theorem seg_childPreNN {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms 
       (stacksA lab).toNat + 32768 ≤ (tcbOf lab q).toNat + 8)
     (hK : ms.K = some Scc.Sem.A64.abi)
     (hpw : ∃ d, p.find? (·.name == "worker") = some d ∧ d.body = workerBody ∧ d.arg = "a" ∧ d.argTy = workerTy)
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isaLSE2) (cA meW : Nat), t.1.threads = #[th] ∧
       callOf abi th = some (.clone (r1.lo + r1.size) (tcbOf lab q).toNat) ∧
       ∀ w1 w2 : TermRun.Word,
@@ -186,7 +189,7 @@ theorem seg_childPreNN {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms 
   · rw [← h9', ← h10']
     exact child_at hcode he hn hd (he ▸ hpc) hh htop hlo0 hsz
   obtain ⟨d, hdf, hb, ha, hty⟩ := hpw
-  refine seg_childStubNN hp hend (FStable.dframe _ _) hR hal' hlo' hhi'
+  refine seg_childStubNN (htcb8 := preChild_htcb8 hA) (hlbl8 := hlbl8) hp hend (FStable.dframe _ _) hR hal' hlo' hhi'
     (preChild_hlim hA hh hbd hsz htls hout)
     (kid_split hdf hb ha hty w1 w2) ?_ (d := "d") (a := .var "c") (b := .lit 1)
     (e1 := .let_ "w" (.ext .unpark (.var "j")) (.ret .unit)) rfl rfl

@@ -99,10 +99,9 @@ theorem lowerOp_call {cx : Ctx} (env : Env) (x g : String) {is' : List String} {
     (ha : atomV env a = some (t, [w])) {s s' : BState} {rs : List Operand}
     (hcb : callBlock cx g [w] 1 s = .ok (rs, s')) :
     lowerOp cx env x (.call g is' a ts) s = .ok ((.int, rs), s') := by
-  simp only [lowerOp]
+  simp only [lowerOp, hd]
   have hw : words d.retTy s = .ok (1, s) := by rw [hr]; rfl
-  rw [bind_ok (show needSome (cx.prog.find? (·.name == g)) s!"unknown block '{g}'" s = .ok (d, s) by
-    rw [hd]; rfl), bind_ok (evalAt_eq ha _), bind_ok hw, bind_ok hcb, hr]
+  rw [bind_ok (evalAt_eq ha _), bind_ok hw, bind_ok hcb, hr]
   rfl
 
 
@@ -609,7 +608,7 @@ theorem lowerC_isSome (cx : Ctx) {earlier : List String} (hcx : CalleesC cx.prog
       exact ⟨_, by simp [lowerC, ha, hb', hr]; rfl⟩
     | call g is a ts =>
       simp only [body1, callee1, atom1, Bool.and_eq_true] at hb
-      obtain ⟨⟨⟨⟨⟨hg, -⟩, -⟩, -⟩, ha0⟩, he⟩ := hb
+      obtain ⟨⟨⟨⟨⟨⟨hg, -⟩, -⟩, -⟩, -⟩, ha0⟩, he⟩ := hb
       obtain ⟨hx, dg, hd, hrt⟩ := hcx g (by simpa using hg)
       obtain ⟨t, w, ha, -⟩ := atomV_of_atom0 ha0 h
       have hs := envScalar_cons h x (t := .int) (.reg (regName "r" n)) rfl

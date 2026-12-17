@@ -132,6 +132,16 @@ theorem protosTy_substTs {P : Proto} (σs : List Ty) (t : Ty) : ∀ (c d : Nat),
 theorem protosTy_close {P : Proto} {σs : List Ty} {t : Ty} (h : P ∈ protosTy (close σs t)) :
     P ∈ protosTy t ∨ ∃ σ ∈ σs, P ∈ protosTy σ := protosTy_substTs σs t 0 0 h
 
+/-- (Lend) A lendable cell type (`Ty.lendCellOK`: fixed-width leaves, lanes, records) names no protocol. -/
+theorem protosTy_of_lendCellOK {τ : Ty} (h : τ.lendCellOK = true) : protosTy τ = [] := by
+  induction τ with
+  | fix _ _ => rfl
+  | lanes _ _ => rfl
+  | prod a b iha ihb =>
+      simp only [Ty.lendCellOK, Bool.and_eq_true] at h
+      simp only [protosTy, iha h.1, ihb h.2, List.append_nil]
+  | _ => simp [Ty.lendCellOK] at h
+
 /-- Every protocol in `t` satisfies `Q`. -/
 def TyIn (Q : Proto → Prop) (t : Ty) : Prop := ∀ P ∈ protosTy t, Q P
 
@@ -711,6 +721,13 @@ theorem progTypedM_step {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {M
           refine progTypedM_set hc ?_ hj
           exact ⟨fun P hP => hT P (by simp only [protosExpr, List.mem_append]; exact .inr hP), hσ,
             env_cons hE (fetchRtTy_tyIn (evalAt_tyIn hE h3)), hS⟩
+      | alloc h1 h2 _ _ _ hok _ _ _ =>
+          obtain ⟨hT, hσ, hE, hS⟩ := hc i _ h1
+          rw [h2] at hT
+          refine progTypedM_set hc ?_ hj
+          exact ⟨fun P hP => hT P (by simp only [protosExpr, List.mem_append]; exact .inr hP), hσ,
+            env_cons hE (tyIn_nil (by first | exact protosTy_of_lendCellOK hok |
+              (simp only [protosTy]; exact protosTy_of_lendCellOK hok))), hS⟩
 
 theorem progTypedM_spawn {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {M : List Proto}
     {c c' : Cfg} (hM : ∀ P ∈ protosOf p, P ∈ M) (hc : ProgTypedM M c) (h : TrustedStep p k arch c c') :
@@ -808,7 +825,7 @@ theorem progTypedM_ext {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {M 
           rcases hb with rfl | hb
           · intro P hP; simp [protosTy] at hP
           · exact hE b hb
-      · exact progTypedM_set hc (hnew _ (by cases n <;> rfl) _ _ _) hj
+      · exact progTypedM_set hc (hnew _ (by cases n <;> first | rfl | exact False.elim h5) _ _ _) hj
 
 /-- **S2.** Provenance along an EM0 run, for any protocol list containing the program's. -/
 theorem progTypedM_stepsE {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {M : List Proto}

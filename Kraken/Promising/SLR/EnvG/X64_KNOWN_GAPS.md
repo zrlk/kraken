@@ -60,7 +60,7 @@ Status:
   worker goes through the `F` link `ThreadRuleRXF.ofSafelyEnvGFX`
   (`X64RmwFail.lean`, `dirs_phase1FX` accepts `lock cmpxchg`) and gets
   `NPSafeF` (`CmpxLink.cmpxRule_envGF`, no-fault `cmpxRule_envGF_noFault`
-  unconditional). `CmpxPublic.x64_cmpx_counter_envG` (`spinlock_cmpxchg2.kl`)
+  for naturally aligned lock and counter words). `CmpxPublic.x64_cmpx_counter_envG` (`spinlock_cmpxchg2.kl`)
   has `x64_spin_counter_envG`'s shape plus the explicit hypothesis
   `hchain : Theorem1FChain (I := isa) Arch.tso fuel`, consumed by
   `CmpxPublic.final_of_relPureSafelyQX_tsoF` (`RelPureEnvX64F.lean`). The

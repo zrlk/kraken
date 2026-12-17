@@ -30,8 +30,8 @@ on the cell is `CellAt st d sz`. All rows are 64-bit (`Instr.regular .W64
   16-byte `.rmw` (`rmw16`); `exec_movdqa_load`/`exec_movdqa_store` (aligned
   `movdqa`, which the SDM guarantees single-copy atomic): one 16-byte event;
   `exec_movups_load`/`exec_movups_store` (unaligned-form `movups`, not single-copy atomic):
-  **two** 8-byte events, lower address first, both pieces unmapped and within
-  one cache line.
+  **two** 8-byte events, lower address first, both pieces unmapped and
+  8-aligned (rule H's x86 plain row).
 - **No-event rows** (`.done`): `exec_mov_rr`, `exec_mov_ri`, `exec_lea`,
   `exec_add_rr` (`exec_add_flags` with the flags, `addFlags_cf` the carry), `exec_cmp_rr`, `exec_jmp_label`, `exec_jcc`, `exec_jmp_reg`.
 - **Calls** (`call`, `ret` touch the stack, `X64/Semantics.lean` `.call`/`.ret`):
@@ -141,24 +141,30 @@ local macro "cell" hc:ident "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic =
   try (simp only [map_access, EvTree.map])
   try rfl))
 
+/-- An 8-aligned 8-byte access satisfies rule H (plain or locked). -/
+theorem atomicOK8 (locked : Bool) {a : BitVec 64} (h : EvTree.naturallyAligned 8 a = true) :
+    atomicOK 8 a locked = true :=
+  atomicOK_of_aligned locked (by decide) h
+
 section Loads
 
 variable {st : State} {sz : Nat}
 
 /-- **`mov r64, [m]`**, address unmapped in `dmem`: one plain 8-byte load. -/
 theorem exec_load {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = true) :
     isa.exec st = some (.access st.decls a 8 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
-  cell hc [ha, hdm]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 false hal, ha, hdm]
 
 /-- `mov r64, [m]` at an agreeing address: the load of `⟨a, 8⟩`. -/
 theorem exec_load_agrees {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
     (hag : st.decls.AgreesAt a 8) :
     isa.exec st = some (.load .plain false ⟨a, 8⟩ fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
-  rw [exec_load hc ha hdm, access_agrees hag]
+  rw [exec_load hc ha hdm hal, access_agrees hag]
 
 /-- `mov r64, [m]` at an address mapped in `dmem`: no event. -/
 theorem exec_load_mapped {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
@@ -175,17 +181,18 @@ variable {st : State} {sz : Nat}
 /-- **`mov [m], r64`**, address unmapped: one plain, non-exclusive 8-byte
 store. -/
 theorem exec_store {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.mem m) (.reg r))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = true) :
     isa.exec st = some (.access st.decls a 8 fun l => .store .plain false l
       ((st.st.1.regs.get r).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  cell hc [ha, hdm]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 false hal, ha, hdm]
 
 theorem exec_store_agrees {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.mem m) (.reg r))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
     (hag : st.decls.AgreesAt a 8) :
     isa.exec st = some (.store .plain false ⟨a, 8⟩
       ((st.st.1.regs.get r).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
-  rw [exec_store hc ha hdm, access_agrees hag]
+  rw [exec_store hc ha hdm hal, access_agrees hag]
 
 /-- `mov [m], r64` at a mapped address: no event (`dmem` updated). -/
 theorem exec_store_mapped {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.mem m) (.reg r))) sz)
@@ -220,18 +227,19 @@ def cmpxPost (s : MachineData) (old : BitVec 64) : MachineData :=
 /-- **`lock cmpxchg [m], r64`**, address unmapped: one locked (`.acqRel`) RMW,
 writing `r` iff the old value is `rax`'s (`cmpxOp`); then `cmpxPost`. -/
 theorem exec_cmpxchg {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.cmpxchg true (.mem m) r)) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = true) :
     isa.exec st = some (.access st.decls a 8 fun l =>
       .rmw .acqRel false l (cmpxOp (st.st.1.regs.get (.low .rax .W64)) (st.st.1.regs.get r)) fun v =>
       .done (after st sz (cmpxPost st.st.1 (v.setWidth 64)))) := by
-  cell hc [ha, hdm, cmpxOp, cmpxPost]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 true hal, ha, hdm, cmpxOp, cmpxPost]
 
 theorem exec_cmpxchg_agrees {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.cmpxchg true (.mem m) r)) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
     (hag : st.decls.AgreesAt a 8) :
     isa.exec st = some (.rmw .acqRel false ⟨a, 8⟩ (cmpxOp (st.st.1.regs.get (.low .rax .W64)) (st.st.1.regs.get r))
       fun v => .done (after st sz (cmpxPost st.st.1 (v.setWidth 64)))) := by
-  rw [exec_cmpxchg hc ha hdm, access_agrees hag]
+  rw [exec_cmpxchg hc ha hdm hal, access_agrees hag]
 
 /-- `lock cmpxchg` at a mapped address: no event. -/
 theorem exec_cmpxchg_mapped {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.cmpxchg true (.mem m) r)) sz)
@@ -243,11 +251,12 @@ theorem exec_cmpxchg_mapped {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 
 /-- **`xchg r64, [m]`** (locked with or without the prefix), address
 unmapped: one locked RMW writing `r`; `r` gets the old value. -/
 theorem exec_xchg {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.xchg r (.mem m))) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = true) :
     isa.exec st = some (.access st.decls a 8 fun l =>
       .rmw .acqRel false l (fun _ => some ((st.st.1.regs.get r).setWidth 128)) fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
-  cell hc [ha, hdm]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 true hal, ha, hdm]
 
 theorem exec_xchg_mapped {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.xchg r (.mem m))) sz)
     {a : BitVec 64} (ha : eaddr st sz m = a) {j : Int} (hdm : Mem.loadInt st.st.1.dmem a 8 = some j) :
@@ -257,14 +266,15 @@ theorem exec_xchg_mapped {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.x
 /-- **`lock xadd [m], r64`**, address unmapped: one locked RMW writing
 `old + r`; `r` gets the old value, the flags those of the addition. -/
 theorem exec_xadd {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.xadd true (.mem m) r)) sz)
-    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = true) :
     isa.exec st = some (.access st.decls a 8 fun l =>
       .rmw .acqRel false l (fun old => some ((old.setWidth 64 + st.st.1.regs.get r).setWidth 128)) fun v =>
       .done (after st sz { st.st.1 with
         regs := st.st.1.regs.set r (v.setWidth 64)
         status := LockBinOp.add.status (v.setWidth 64) (st.st.1.regs.get r)
           (v.setWidth 64 + st.st.1.regs.get r) false })) := by
-  cell hc [ha, hdm]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 true hal, ha, hdm]
 
 theorem exec_xadd_mapped {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.xadd true (.mem m) r)) sz)
     {a : BitVec 64} (ha : eaddr st sz m = a) {j : Int} (hdm : Mem.loadInt st.st.1.dmem a 8 = some j) :
@@ -492,21 +502,23 @@ theorem exec_call_reg {r : Reg .W64} (hc : CellAt st (op64 (.call (.reg r))) sz)
 of the return address at `rsp - 8`. -/
 theorem exec_call_label_shared {L : Label}
     (hc : CellAt st (op64 (.call (.rel (.sub (.label L) .after_current_instruction)))) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (rspOf st.st.1 - 8#64) 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (rspOf st.st.1 - 8#64) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (rspOf st.st.1 - 8#64) = true) :
     isa.exec st = some (.access st.decls (rspOf st.st.1 - 8#64) 8 fun l =>
       .store .plain false l ((retAddr st sz).setWidth 128) fun _ =>
       .done (jumpTo st { st.st.1 with regs := st.st.1.regs.set64 .rsp (rspOf st.st.1 - 8#64) }
         (labelAddr st L))) := by
-  cell hc [hdm, int64_add_sub]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 false hal, hdm, int64_add_sub]
 
 /-- **`call *r64`, slot not mapped**: one plain 8-byte shared store. -/
 theorem exec_call_reg_shared {r : Reg .W64} (hc : CellAt st (op64 (.call (.reg r))) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (rspOf st.st.1 - 8#64) 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (rspOf st.st.1 - 8#64) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (rspOf st.st.1 - 8#64) = true) :
     isa.exec st = some (.access st.decls (rspOf st.st.1 - 8#64) 8 fun l =>
       .store .plain false l ((retAddr st sz).setWidth 128) fun _ =>
       .done (jumpTo st { st.st.1 with regs := st.st.1.regs.set64 .rsp (rspOf st.st.1 - 8#64) }
         (Int64.ofBitVec (st.st.1.regs.get r)))) := by
-  cell hc [hdm]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 false hal, hdm]
 
 /-- **`ret`, stack slot `[rsp, rsp+8)` mapped in `dmem`**: no event; `rsp
 += 8`, jump to the address the slot held. -/
@@ -519,11 +531,12 @@ theorem exec_ret (hc : CellAt st (op64 .ret) sz)
 /-- **`ret`, slot not mapped**: a **shared event**, one plain 8-byte load at
 `rsp`; jump to the value read. -/
 theorem exec_ret_shared (hc : CellAt st (op64 .ret) sz)
-    (hdm : Mem.loadInt st.st.1.dmem (rspOf st.st.1) 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem (rspOf st.st.1) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (rspOf st.st.1) = true) :
     isa.exec st = some (.access st.decls (rspOf st.st.1) 8 fun l => .load .plain false l fun v =>
       .done (jumpTo st { st.st.1 with regs := st.st.1.regs.set64 .rsp (rspOf st.st.1 + 8#64) }
         (Int64.ofBitVec (v.setWidth 64)))) := by
-  cell hc [hdm]
+  cell hc [accessH, EvTree.accessChecked, atomicOK8 false hal, hdm]
 
 end Calls
 

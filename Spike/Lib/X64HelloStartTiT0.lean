@@ -80,7 +80,8 @@ theorem takeTH {a : BitVec 64} {rS : Range} {lbl' : Lbl} {c0 : Spike.Lib.Ctl} {R
   have hlk : Spike.Lib.X64.Flow.Ret0.lockA L.lab = L.lockA := L.lab_lock
   have hfr : Spike.Lib.X64.Flow.Ret0.freeNA L.lab = L.freeNA := L.lab_freeN
   have hnx : Spike.Lib.X64.Flow.Ret0.nextA L.lab = L.nextA := L.lab_next
-  exact Spike.Lib.X64.Rt.takeW_gen (instOkHS (a := a) (rS := rS) hp hlo hlab) (fun _ => rfl) (hp ▸ hello_takeIn) hC0
+  exact Spike.Lib.X64.Rt.takeW_gen (hL8 := by rw [hlk]; exact L.words_al _ L.lock_mem) (hN8 := by rw [hfr]; exact L.words_al _ L.freeN_mem)
+    (hX8 := by rw [hnx]; exact L.words_al _ L.next_mem) (instOkHS (a := a) (rS := rS) hp hlo hlab) (fun _ => rfl) (hp ▸ hello_takeIn) hC0
     hR hRlo hhi q hq hra
     (takePhH hp hlo hΛ hlab hs.pn_next hs.pn_lock hs.pn_freeN hs.next_lock hs.next_freeN hs.lock_freeN
       hs.lock_a hs.next_a)

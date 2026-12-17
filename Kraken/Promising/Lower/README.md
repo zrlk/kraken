@@ -151,7 +151,9 @@ register-link calls: [FragSpecCallsX64.lean](FragSpecCallsX64.lean)
 Each judgment is a whole-text `PartialTripleEnv`: the thread starts at
 `(l p).addrOf 0` and ends at `(l p).addrOf p.length`. `LowerThread.rule` and
 `LowerThread.rule_noFault` (needs the static `DirsNoFault`) give the thread rule
-and its no-fault corollary.
+and its no-fault corollary. Under rule H no pilot proves the static
+`DirsNoFault` (an access through a register may be misaligned); the pilots'
+no-fault results return with the address-run form.
 
 **x64** ([KitX64.lean](KitX64.lean), the x64 kit), namespace `KitX`: `LowerCoreX tid S B`,
 `LowerThreadX`, `LowerThreadXV`, with every judgment a `Safely` judgment of a
@@ -243,7 +245,7 @@ r := pop(&top); if r ≠ null then res := r.v }`, two threads, AArch64.
 
 1. **Program** ([AllocProg.lean](AllocProg.lean)): `allocP` (`main`, the runtime
    leaf `alloc`, the first lowering pilot's `push`/`pop`); static facts `allocP_rmwLive`,
-   `allocP_phase1F`, `allocP_noFault` (and `allocP_placed` in `AllocSpecs`).
+   `allocP_phase1F` (and `allocP_placed` in `AllocSpecs`).
 2. **Function specs** ([AllocSpecs.lean](AllocSpecs.lean)): `alloc_spec` (for
    every environment: `alloc` makes no memory access), `push_spec`, `pop_spec`
    in `counted (EW P w)`. The same follow in one line each from the fragment

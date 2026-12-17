@@ -64,7 +64,8 @@ def MainSeg (cfg : Scc.Config) (d : Decl) : Prop :=
         InBody (_root_.Executable.labels exe).label cx (cx.prefix ++ "0_entry") r.insts r.ret pc blk →
         BlkW W K exe endPc R F (pendN p lbl cx fp ra c0 pc t s k) blk) →
       (∀ σ c, J σ c →
-        (ms.rt (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat ∧
+        ((tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0 ∧
+          ms.rt (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat ∧
           ms.mp ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ false ∧
           (∀ m, F m → Mem.loadInt m.dmem (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)) 8 = none) ∧
           ∀ v : Val, ms.G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
@@ -92,7 +93,7 @@ theorem main_seg_of_placeOK {cfg : Scc.Config} {d : Decl} (hd : Scc.Lower.Accept
   obtain ⟨w, hw⟩ := Scc.Lower.Inv.accepted0_ret_singleton hd hr
   obtain ⟨hpro, hbody⟩ := Scc.Cert.PlaceOK.A64.fnCode_of_placeOKAt hpl
     (Scc.Cert.PlaceOK.A64.lowerAll_place_ir cfg [d]) hmem hI hw
-  exact fn0_seg hfo hle h16 hp hend hpro hr (fresh_unit d.arg) hbody (walk_immsOf d) hF hR hal hlo hhi hWp hWb hWs
-    hedge
+  exact fn0_seg (htcb8 := fun σ c hJ => (hedge σ c hJ).1.1) hfo hle h16 hp hend hpro hr (fresh_unit d.arg) hbody
+    (walk_immsOf d) hF hR hal hlo hhi hWp hWb hWs fun σ c hJ => ⟨(hedge σ c hJ).1.2, (hedge σ c hJ).2⟩
 
 end Spike.Lib.LowerA64

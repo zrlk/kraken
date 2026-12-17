@@ -50,6 +50,13 @@ def AccessFree {σ : Type} : EvTree σ → Prop
   | .devRead .. => False
   | .devWrite .. => False
 
+/-- `AccessFree` of an alignment-checked access: the unaligned branch is a fault. -/
+@[simp] theorem accessFree_accessChecked {σ : Type} {ok : Bool} {rule : String} {ds : Kraken.Promising.Decls}
+    {addr : BitVec 64} {n : Nat} {k : Kraken.Promising.Loc → Kraken.Promising.EvTree σ} :
+    AccessFree (Kraken.Promising.EvTree.accessChecked ok rule ds addr n k) ↔ (ok = true → AccessFree (Kraken.Promising.EvTree.access ds addr n k)) := by
+  unfold Kraken.Promising.EvTree.accessChecked
+  cases ok <;> simp [AccessFree]
+
 /-- **At most one access on every path** (the environment
 resets the instruction-local context fields at every access, which is exact
 when the instruction has one load, store or RMW; fences do not count). -/

@@ -108,7 +108,7 @@ theorem step_reginv {x o c : BitVec 64} {t : Thread isa} {tid : Nat} {mem : Memo
     · rw [ite_eq_right hz] at hst
       exact regInv_of (j := 4) (by decide) (by rw [hst] <;> rfl) (by rw [hst]; exact h6) (by decide)
   · obtain ⟨old, hst, -⟩ := TicketDrop.spec_rmw_len _ _ rfl
-      (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho
+      (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho
     have h6 := hR.x6' hi hpc (by decide)
     exact regInv_of (j := 6) (by decide) (by rw [hst] <;> rfl) (by rw [hst]; exact h6) (by decide)
   · obtain ⟨ts, v, hst, -⟩ := s6 hS hs ho hpc
@@ -130,7 +130,7 @@ theorem step_reginv {x o c : BitVec 64} {t : Thread isa} {tid : Nat} {mem : Memo
   · obtain ⟨-, hst, -, -⟩ := s10 hS hs ho hpc
     have h6 := hR.x6' hi hpc (by decide)
     exact regInv_of (j := 11) (by decide) (by rw [hst] <;> rfl) (by rw [hst]; exact h6) (by decide)
-  · obtain ⟨hst, -⟩ := TicketDrop.spec_store_len _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc)
+  · obtain ⟨hst, -⟩ := TicketDrop.spec_store_len _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac)
       hs ho
     have h6 := hR.x6' hi hpc (by decide)
     exact regInv_of (j := 12) (by decide) (by rw [hst] <;> rfl) (by rw [hst]; exact h6) (by decide)
@@ -139,7 +139,7 @@ theorem step_reginv {x o c : BitVec 64} {t : Thread isa} {tid : Nat} {mem : Memo
     refine ⟨.inr (by rw [hst]; exact h6), fun _ => ?_⟩
     rw [hst]
     exact wn_add4 _
-  · obtain ⟨hst, -⟩ := TicketDrop.spec_store_len _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO)
+  · obtain ⟨hst, -⟩ := TicketDrop.spec_store_len _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO)
       hs ho
     have h6 := hR.x6' hi hpc (by decide)
     exact regInv_of (j := 14) (by decide) (by rw [hst] <;> rfl) (by rw [hst]; exact h6) (by decide)
@@ -213,7 +213,7 @@ theorem win_step {x o c : BitVec 64} {θ : Time} {t : Thread isa} {tid : Nat} {m
     · obtain ⟨-, hst, hpr, -⟩ := s12 hS hs ho hpc'
       have hv := spec_done_vw _ _ (exec_add4 _ (hS.at (by decide) (by decide) hpc')) hs ho
       exact ⟨hsinv, hle, p, hpr ▸ hp, hlt, .inr (.inl ⟨.inr (by rw [hst] <;> rfl), hv ▸ hvw⟩)⟩
-    · obtain ⟨hst, hw⟩ := spec_store_rel _ _ rfl (exec_stlr _ (hS.at (by decide) (by decide) hpc') hS.x1 hS.dO) hs ho
+    · obtain ⟨hst, hw⟩ := spec_store_rel _ _ rfl (exec_stlr _ (hS.at (by decide) (by decide) hpc') hS.x1 hS.dO hS.aO) hs ho
       have hpc2 : oc.thread.st.st.2 = pcA 14 := by rw [hst] <;> rfl
       rcases hw with ⟨-, hpr, hvr⟩ | ⟨ts, -, -, hvo, -, hpr, hvr⟩
       · refine ⟨hsinv, hle, p, ?_, hlt, .inr (.inr ⟨.inl hpc2, by omega_t⟩)⟩
@@ -239,7 +239,7 @@ theorem win_step {x o c : BitVec 64} {θ : Time} {t : Thread isa} {tid : Nat} {m
         exact ⟨hsinv, hle, p, hpr ▸ hp, hlt,
           .inr (.inr ⟨.inr (.inr (.inr (.inl (by rw [hst] <;> rfl)))), hv ▸ hvr⟩)⟩
     · obtain ⟨hvw, hful⟩ := spec_rmw_acq _ _ rfl rfl
-        (exec_ldadda _ (hS.at (by decide) (by decide) hpc') hS.x0 hS.dx) hs ho
+        (exec_ldadda _ (hS.at (by decide) (by decide) hpc') hS.x0 hS.dx hS.ax) hs ho
       have hin : p ∈ oc.thread.prom := Classical.byContradiction fun hn => by
         have := hful p hp hn; omega_t
       exact ⟨hsinv, hle, p, hin, hlt, .inl ⟨hin, .inl (by omega_t)⟩⟩
@@ -315,7 +315,7 @@ theorem phase_step {t : Thread isa} {tid : Nat} {mem : Memory} {outs : List (Exc
     exact .inl ⟨hm, phase_quiet h hs ho hm hpr fun h1 => absurd h1 (notk (by decide))⟩
   · -- 4: `LDADDA`
     obtain ⟨tr, old, hst, -, -, hw⟩ := SpinSemShape.spec_rmwo_p _ _ rfl
-      (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho
+      (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho
     -- the holder has reserved `M`
     obtain ⟨tsM, htsM, wM, hwM, hlM, hvM⟩ : ∃ ts ∈ t.prom, ∃ w, mem.get? ts = some w ∧ w.loc = L4 x ∧
         w.val.toNat = M + 1 := h.hold.resolve_left (notk (by decide))
@@ -381,7 +381,7 @@ theorem phase_step {t : Thread isa} {tid : Nat} {mem : Memory} {outs : List (Exc
     exact .inl ⟨hm, phase_quiet h hs ho hm hpr (keep 11 (by decide) (by rw [hst] <;> rfl) (by rw [hst] <;> rfl)
       (fun _ => by decide))⟩
   · -- 11: `STR` counter
-    obtain ⟨hst, hw⟩ := spec_store_p _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+    obtain ⟨hst, hw⟩ := spec_store_p _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     have hpc' : oc.thread.st.st.2 = pcA 12 := by rw [hst] <;> rfl
     rcases hw with ⟨hm, hpr, hvw⟩ | ⟨ts, -, hg, -, -, hm, hpr, -⟩
     · -- fresh: `vwOld` past every promise, before the `STLR`
@@ -401,7 +401,7 @@ theorem phase_step {t : Thread isa} {tid : Nat} {mem : Memory} {outs : List (Exc
     exact .inl ⟨hm, phase_quiet h hs ho hm hpr (keep 13 (by decide) (by rw [hst] <;> rfl) (by rw [hst] <;> rfl)
       (fun _ => by decide))⟩
   · -- 13: `STLR`
-    obtain ⟨hst, hw⟩ := spec_store_rel _ _ rfl (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+    obtain ⟨hst, hw⟩ := spec_store_rel _ _ rfl (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     have hpc' : oc.thread.st.st.2 = pcA 14 := by rw [hst] <;> rfl
     rcases hw with ⟨hm, hpr, hvr⟩ | ⟨ts, -, hg, -, hm, hpr, -⟩
     · -- fresh: `vRel` past every promise, before the `LDADDA`

@@ -129,14 +129,15 @@ theorem main_wc_segW {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : 
     {t : UInt64} (hP : MainWcP W K p lbl ms exe endPc R D F m0 σC Jp Jp' J1 J2 J2' J3 J4 J5 Jr Jr1 t)
     (hmem0 : ∀ q : Call, q.OKB ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
-      ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+      ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0) :
     SegW W K p lbl ms
       (Spike.Lib.A64.Flow.At exe endPc (mR R) (mF R F m0 σC)
         (pN (_root_.Executable.labels exe).label Jp Jp' J1 J2 J2' J3 J4 J5 .s0))
       (fun s c => ∃ m1 σ1, Spike.Lib.A64.Flow.At exe endPc (wcR R D) (wcF R D F m1 σ1)
         (wXH ms (_root_.Executable.labels exe).label (wcJ0 (mWC (_root_.Executable.labels exe).label σC Jr1).J σ1)
           .abort) s c ∧ TP t s) :=
-  Spike.Lib.A64.Flow.HelloM.hello_main_post_segW hp hend (by omega) hD16 hF hR hal hlo hloD hhi hP.hW hP.hra
+  Spike.Lib.A64.Flow.HelloM.hello_main_post_segW (hlbl8 := hlbl8) hp hend (by omega) hD16 hF hR hal hlo hloD hhi hP.hW hP.hra
     hP.hmem hP.hr0 hP.h1 hP.h2 hP.hr2 hP.h3 hP.h4 hP.hfen hP.hedge
     (Q := fun m1 σ1 s c => Spike.Lib.A64.Flow.At exe endPc (wcR R D) (wcF R D F m1 σ1)
       (wXH ms (_root_.Executable.labels exe).label (wcJ0 (mWC (_root_.Executable.labels exe).label σC Jr1).J σ1)
@@ -250,7 +251,8 @@ theorem hello_start_wc_segW (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
     (hret : ∀ v m0 σC σ c, (rX ms L.lab lblS (J1 σC) .sp0).J σ c → Jp v m0 σC σ c)
     (hPw : ∀ v m0 σC, MainWcP (WSH L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.A64.PhRec.K L rS) pS lblS ms
       L.exe L.endPc (swR v (-Lsw) 0) D (FS L rS Lsw k0 v) m0 σC (Jp v m0 σC) (Jp' v m0 σC) (Jx1 v m0 σC)
-      (J2 v m0 σC) (J2' v m0 σC) (J3 v m0 σC) (J4 v m0 σC) (J5 v m0 σC) (Jr v m0 σC) (Jr1 v m0 σC) t) :
+      (J2 v m0 σC) (J2' v m0 σC) (J3 v m0 σC) (J4 v m0 σC) (J5 v m0 σC) (Jr v m0 σC) (Jr1 v m0 σC) t)
+    (hlbl8 : ∀ l a, lblS l = some a → a % 8 = 0) :
     SegW (WSH L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.A64.PhRec.K L rS) pS lblS ms
       (Spike.Lib.A64.Flow.At L.exe L.endPc R (fun m => F m ∧ P m) (entryN L.lab c0))
       (fun s c => (∃ v m0 σC m1 σ1,
@@ -271,7 +273,7 @@ theorem hello_start_wc_segW (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       Spike.Lib.A64.Flow.At L.exe L.endPc (swR g.1 (-Lsw) 0) (FS L rS Lsw k0 g.1) (mainE0 L.lab (gS L k0 c0)))
     fun g => ?_).mono_pre fun _ _ ⟨v, h1, h2, hA⟩ => ⟨⟨v, h1, h2⟩, hA⟩
   obtain ⟨v, hv, hR'⟩ := g
-  have hpre := MainWf.mainPreWH_W0SH (R := swR v (-Lsw) 0) (F := FS L rS Lsw k0 v) (ms := ms)
+  have hpre := MainWf.mainPreWH_W0SH (hL8 := hlim80.al) (R := swR v (-Lsw) 0) (F := FS L rS Lsw k0 v) (ms := ms)
     (J := JS L k0 c0) (tp := UInt64.ofBitVec (pinA L.lab + 0#64 + 8#64)) (a := a) (ar := ar) (Dt := Dt) (Ctx := Ctx)
     (lsize := lsize) (frM := frM)
     hp hlo hlab hsite hcl hc0 hpl0 hX0 hΛ (fun _ _ h => ⟨h.1.1, h.1.2.2⟩) hC0
@@ -286,7 +288,7 @@ theorem hello_start_wc_segW (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
         (wcF (swR v (-Lsw) 0) D (FS L rS Lsw k0 v) m1 σ1)
         (wXH ms L.lab (wcJ0 (mWC L.lab σC (Jr1 v m0 σC)).J σ1) .abort) s c ∧ TP t s) :=
     SegW.exists_pre fun m0 => SegW.exists_pre fun σC => SegW.mono_post (
-    main_wc_segW (W := WSH L a ar p Dt Cl Ctx lbl lsize frM X0) (K := Spike.Lib.A64.PhRec.K L rS) (p := pS)
+    main_wc_segW (hlbl8 := hlbl8) (W := WSH L a ar p Dt Cl Ctx lbl lsize frM X0) (K := Spike.Lib.A64.PhRec.K L rS) (p := pS)
       (lbl := lblS) (F := FS L rS Lsw k0 v) (Jp := Jp v m0 σC) (Jp' := Jp' v m0 σC) (J1 := Jx1 v m0 σC)
       (J2 := J2 v m0 σC) (J2' := J2' v m0 σC) (J3 := J3 v m0 σC) (J4 := J4 v m0 σC) (J5 := J5 v m0 σC)
       (Jr := Jr v m0 σC) (Jr1 := Jr1 v m0 σC) (t := t) hK hpS hendS hD hD16 (hFwS v) hR' hv
@@ -297,14 +299,14 @@ theorem hello_start_wc_segW (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       (mF (swR v (-Lsw) 0) (FS L rS Lsw k0 v) m0 σC) (rX ms L.lab lblS (J1 σC) .abort) s c)
     ((Spike.Lib.A64.Flow.HelloM.hello_main_pre_segW hpS hendS (hFwS v) hR' hv
     (show -Lsw ≤ -288 by omega) (Int.le_refl 0) ⟨hpre.1, hpre.2, hWrd v⟩
-    (Spike.Lib.A64.WakePh.MainWf.limOk_mainE0 ⟨hlim80.rt, hlim80.mp, fun _ h => h.2.1.2, hlim80.room⟩)
+    (Spike.Lib.A64.WakePh.MainWf.limOk_mainE0 ⟨hlim80.rt, hlim80.mp, fun _ h => h.2.1.2, hlim80.room, hlim80.al⟩)
     ?hlimR hloc hq
     (Spike.Lib.A64.Alloc.hmem_of_wordsNone hwf (fun _ h => h.1.wn) hH hHi hctr hoff)
     (Spike.Lib.A64.Flow.HelloM.hello_main_hxa_of_post (hJp v) (hpost v))).mono_post ?conv) hS).mono_post ?pack)
   case hlimR =>
     rintro σ c ⟨⟨-, hsp, htp⟩, -⟩
     rw [Spike.Lib.A64.Flow.Ret0.tcbA_limA htp, hsp]
-    exact ⟨hlim128.rt, hlim128.mp, fun _ h => h.2.1.2, hlim128.room⟩
+    exact ⟨hlim128.rt, hlim128.mp, fun _ h => h.2.1.2, hlim128.room, hlim128.al⟩
   case conv =>
     rintro s c ⟨m0, σC, y, h⟩
     cases y

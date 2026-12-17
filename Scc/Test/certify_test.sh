@@ -19,6 +19,11 @@
 # end).  `lake` from `$LAKE`, default
 # `lake`.  Prints one line per case and exits 1 when a case differs.
 #
+# The record of the programs correct by theorem: every case expecting 0 at run.sh's link (with
+# --instantiate, without --elf and --granule) on a program `Scc/Test/T.w` that passes adds
+# `ARCH T`; at the end the script prints them per ISA, and writes them with the revision and the
+# date to .lake/certify/theorem_record (read by Scc/Test/run.sh's summary).
+#
 # Parallel runs: CERTIFY_TEST_PAR (default 4) cases at once, CERTIFY_TEST_PAR=1 the cases one after
 # another, as before. certify.sh's work directory is fixed per (arch, program[, -granule]), so the
 # cases on one work directory, and the checks that read it, form a lane run in the script's order;
@@ -37,6 +42,10 @@ cd "$ROOT"
 C=Scc/Test/certify.sh
 N=.lake/certify/neg
 fails=0
+# The verdict-0 record (see the header): one file per passing case, so that parallel lanes do not
+# share a file.
+V0=.lake/certify/v0
+rm -rf "$V0"; mkdir -p "$V0"
 
 PAR=${CERTIFY_TEST_PAR:-4}
 MINGB=${CERTIFY_TEST_MINAVAIL_GB:-20}
@@ -49,7 +58,9 @@ Spike.Lib.LowerX64.Correct1 Spike.Lib.LowerA64.Correct1 Spike.Lib.LowerX64.Corre
 Spike.Lib.LowerA64.CorrectFinal Scc.Frontend Scc.Lower.Spec2 Spike.Test.X64Hello1FinalC \
 Spike.Test.A64Hello1FinalCA Spike.Test.Cert.X64Hello1Cert Spike.Test.Cert.A64Hello1Cert \
 Spike.Test.WakeLinkedX64Root Spike.Test.WakeLinkedA64Root Spike.Test.HelloLinkedX64Root \
-Spike.Test.HelloLinkedA64Root"
+Spike.Test.HelloLinkedA64Root Scc.Lower.Spec3 Spike.Lib.LowerX64.G1Closed3Final \
+Spike.Lib.LowerA64.G1Closed3Final Spike.Lib.LowerX64.G1Closed3PostFinal \
+Spike.Lib.LowerA64.G1Closed3PostFinal Scc.Cert.ElfBytesX64 Scc.Cert.ElfBytesA64"
 P=.lake/certify/ctpar
 slot=0; SCMD=(); SLANE=(); SONE=(); LKEYS=(); declare -A LIDX=() LW=()
 if [ "$PAR" -gt 1 ]; then
@@ -137,6 +148,21 @@ run() { # expected-status expected-verdict-prefix args...: a step of its work di
   case "$p:$1" in hello1:*|wake:0|hello:0) w=0 ;; esac
   lane "$a/$p$g" 1 $w run_now "$@"
 }
+# v0rec status args...: a passing case with status 0 at run.sh's link on Scc/Test/T.w goes in
+# the verdict-0 record.
+v0rec() {
+  local want=$1 a=x64 p="" inst=0; shift
+  [ "$want" = 0 ] || return 0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --arch) a=$2; shift ;; --elf|--granule) return 0 ;; --instantiate) inst=1 ;; -*) ;; *) p=$1 ;;
+    esac; shift
+  done
+  [ $inst = 1 ] || return 0
+  case "$p" in Scc/Test/*.w) ;; *) return 0 ;; esac
+  p=${p#Scc/Test/}; case "$p" in */*) return 0 ;; esac
+  : >"$V0/$a.${p%.w}"
+}
 run_now() {
   local want=$1 pre=$2; shift 2
   local out rc
@@ -144,7 +170,7 @@ run_now() {
   out=$(bash "$C" "$@" 2>&1); rc=$?
   out=$(printf '%s\n' "$out" | tail -n 1)
   case "$out" in
-    *": $pre"*) [ "$rc" = "$want" ] && { echo "ok   $*: $out"; return; } ;;
+    *": $pre"*) [ "$rc" = "$want" ] && { echo "ok   $*: $out"; v0rec "$want" "$@"; return; } ;;
   esac
   echo "FAIL $* (status $rc, want $want, '$pre'): $out"; fails=$((fails+1))
 }
@@ -229,6 +255,24 @@ for A in x64 arm; do
   run 3 "not certifiable: outside the certified fragment (not Scc.Lower.Accepted1; no proved theorem for this program/text)" \
     --arch $A --instantiate Scc/Test/cas_lock.w
 done
+# The closed3 path for run.sh's corpus (certify.sh's header): `call1`, `chain5` (`Accepted1` with
+# calls, `mainRetOk`) and `hello1L` (below) certified at run.sh's link, both ISAs, with the theorem
+# named in T.post.lean; and arm `ifsub1` (closedAt1), so that each ISA's record holds the same
+# programs.
+thmG() { local k=${2#.lake/certify/}; lane "${k%/*}" 1 0 thmG_now "$@"; } # in the post file's lane
+thmG_now() { # case, post file, expected theorem[, its configuration (default config)]
+  if grep -Eq "^  Spike\.Lib\.Lower(X64|A64)\.$3 ${4:-config} prog_hobj placeCfg prog_src" "$2" 2>/dev/null; then
+    echo "ok   $1: $3"
+  else echo "FAIL $1: not $3"; fails=$((fails+1)); fi
+}
+for A in x64 arm; do
+  I=${A/arm/a64}
+  for p in call1 chain5; do
+    run 0 "certified" --arch $A --instantiate Scc/Test/$p.w
+    thmG "$A $p" .lake/certify/$A/$p/$p.post.lean ${I}_scc_correctE_text_closed3
+  done
+done
+run 0 "certified" --arch arm --instantiate Scc/Test/ifsub1.w
 run 10 "placement decided" --arch arm Scc/Test/ret0.w
 run 0 "certified" --arch arm --instantiate Scc/Test/ret0.w
 # Programs that take their thread id and spawn: `placeOK2At` decided
@@ -242,9 +286,9 @@ run 0 "certified" --arch arm --instantiate Scc/Test/wake.w
 run 0 "certified" --arch x64 --instantiate Scc/Test/wake.w
 
 # hello1 (the registry), both ISAs: certified at run.sh's link and at a link moved by the
-# linker (--elf); exit 3 naming the component at a link above 4 GiB (A1); exit 3 for another
-# Accepted2 program (`hello1L.w`, the registry message) and for hello1.w with one byte changed
-# (`13` -> `12`: no proved theorem).
+# linker (--elf); exit 3 naming the component at a link above 4 GiB (A1); exit 3 for hello1.w
+# with one byte changed (`13` -> `12`: no proved theorem). `hello1L.w`, an `Accepted2` program
+# with `mainRetOk` (so `Accepted3a`), is certified on the closed3 path.
 sed 's/let n = 13/let n = 12/' Scc/Test/hello1.w >"$N/hello1.w"
 cmp -s Scc/Test/hello1.w "$N/hello1.w" && { echo "FAIL hello1 variant: unchanged"; fails=$((fails+1)); }
 for a in x64 arm; do
@@ -262,10 +306,38 @@ for a in x64 arm; do
   run 0 "certified" --arch $a --instantiate --elf "$ROOT/$N/h1_${a}_moved" Scc/Test/hello1.w
   run 3 "not certifiable: placeOKAt fails at the executable's layout (component A1" \
     --arch $a --instantiate --elf "$ROOT/$N/h1_${a}_high" Scc/Test/hello1.w
-  run 3 "not certifiable: outside the certified fragment (Accepted2 programs other than Scc/Test/hello1.w" \
-    --arch $a --instantiate Scc/Test/hello1L.w
+  run 0 "certified" --arch $a --instantiate Scc/Test/hello1L.w
+  thmG "$a hello1L" .lake/certify/$a/hello1L/hello1L.post.lean ${a/arm/a64}_scc_correctE_text_closed3
   run 3 "not certifiable: outside the certified fragment (not Scc.Lower.Accepted1; no proved theorem" \
     --arch $a --instantiate "$N/hello1.w"
+done
+
+# The closed3 path (`Scc.Lower.Accepted3a` with `Scc.Lower.mainRetOk`), both ISAs: `units/ring.w`
+# (tail calls between blocks; `main` ends `let a = f(40)  ret a`) is certified; the same program with
+# `main` ending `let b = a + 1  ret b` is `Accepted3a` but not `mainRetOk` (the theorem's coverage
+# condition), exit 3 naming it; without --instantiate, ring.w's placement is decided (exit 10: the
+# placement-only file imports `Scc.Lower.Spec3` for `prog_accepted3a`). At a link above 4 GiB
+# (--elf, scc's own output linked with `.text` at 0x100000000, as hello1's high case above),
+# `placeOKAt` fails at component A1 (exit 3): the closed3 path refuses a moved link too.
+sed 's/^  ret a$/  let b = a + 1\n  ret b/' Scc/Test/units/ring.w >"$N/ring_noret.w"
+cmp -s Scc/Test/units/ring.w "$N/ring_noret.w" && { echo "FAIL ring variant: unchanged"; fails=$((fails+1)); }
+for a in x64 arm; do
+  if "$ROOT/.lake/build/bin/scc" --arch $a -o "$N/ring_$a.s" Scc/Test/units/ring.w; then
+    if [ $a = x64 ]; then
+      as -o "$N/ring_x64.o" "$N/ring_x64.s" && ld -static -Ttext-segment=0x100000000 -o "$N/ring_x64_high" "$N/ring_x64.o"
+    else
+      clang --target=aarch64-linux-gnu -march=armv8.4-a -nostdlib -static -fuse-ld=lld \
+        -Wl,--image-base=0x100000000 -o "$N/ring_arm_high" "$N/ring_arm.s"
+    fi || { echo "FAIL ring $a: high link"; fails=$((fails+1)); }
+  else echo "FAIL ring $a: scc"; fails=$((fails+1)); fi
+  run 0 "certified" --arch $a --instantiate Scc/Test/units/ring.w
+  thmG "$a units/ring" .lake/certify/$a/ring/ring.post.lean ${a/arm/a64}_scc_correctE_text_closed3
+  # after thmG: the high case rewrites ring.post.lean in the same work directory
+  run 3 "not certifiable: placeOKAt fails at the executable's layout (component A1" \
+    --arch $a --instantiate --elf "$ROOT/$N/ring_${a}_high" Scc/Test/units/ring.w
+  run 10 "placement decided" --arch $a Scc/Test/units/ring.w
+  run 3 "not certifiable: outside the certified fragments (Scc.Lower.Accepted3a but not Scc.Lower.mainRetOk" \
+    --arch $a --instantiate "$N/ring_noret.w"
 done
 
 # hello (the registry's entry): certified on arm at its theorem's link (`.text` and `.rodata`
@@ -509,8 +581,8 @@ fi
 # `Scc.Cert.ElfBytes`): ret0 on both ISAs (arm over `Accepted1`; x64 over `Accepted1` with
 # `main`'s frame bound, and with CERTIFY_X64_FRAGMENT=0 over `Accepted0`), ifsub1 on x64
 # (`Accepted1`, outside `Accepted0`), and ret0's post-pass listing linked by x64 `ld.lld` (--elf;
-# the pass aligns `.text` to a granule). A registry program with --granule is not certifiable:
-# the registry's theorems are about the text without the pass.
+# the pass aligns `.text` to a granule), and the closed3 path (below). A registry program with
+# --granule is not certifiable: the registry's theorems are about the text without the pass.
 G=.lake/certify
 run 0 "certified" --arch arm --granule --instantiate Scc/Test/ret0.w
 thm "arm ret0 --granule" $G/arm/ret0-granule/ret0.post.lean a64_scc_correctE_text_closedAt1_final 0 configW
@@ -532,6 +604,61 @@ fi
 for a in x64 arm; do
   run 3 "not certifiable: no proved theorem for the post-pass text (--granule" \
     --arch $a --granule --instantiate Scc/Test/hello1.w
+done
+# --granule on the closed3 path (`Spike.Lib.Lower{X64,A64}.G1Closed3PostFinal`, the `_final`
+# theorems at `configW`): hello1L, call1 and chain5, both ISAs.
+for A in x64 arm; do
+  I=${A/arm/a64}
+  for p in hello1L call1 chain5; do
+    run 0 "certified" --arch $A --granule --instantiate Scc/Test/$p.w
+    thmG "$A $p --granule" $G/$A/$p-granule/$p.post.lean ${I}_scc_correctE_text_closed3_final configW
+  done
+done
+# Refusals on the closed3 --granule path, both ISAs, as on the plain closed3 path above: ring_noret.w
+# (Accepted3a, not mainRetOk) is outside the fragments (exit 3); ring.w's post-pass listing linked with
+# `.text` at 0x100000000 fails placeOKAt at A1 (exit 3); ring.w without --instantiate is placement
+# decided (exit 10); and call1's certified post-pass executable with one byte flipped in what the post
+# file's byte check (`Scc.Cert.ElfBytes`) compares fails it (exit 1): the byte at `.text` + 0xfffa, inside
+# the first granule's word (at `.text` + 0xfff8, the word `.quad scc_gc_desc - .`), and a byte of `.rodata`.
+# Ordinary `.text` bytes are NOT compared (the byte check covers `.rodata` and the granule words only;
+# the verdict's "the .text bytes are not compared with the encoding of asm" states this non-claim), so
+# no case here flips one.
+# Each runs in the lane of the work directory it reuses, after that lane's certified case.
+ringg() { # the post-pass ring listing linked high (its lane); $1 = arch
+  if "$ROOT/.lake/build/bin/scc" --arch $1 --granule -o "$N/ringg_$1.s" Scc/Test/units/ring.w; then
+    if [ $1 = x64 ]; then
+      as -o "$N/ringg_x64.o" "$N/ringg_x64.s" && ld -static -Ttext-segment=0x100000000 -o "$N/ringg_x64_high" "$N/ringg_x64.o"
+    else
+      clang --target=aarch64-linux-gnu -march=armv8.4-a -nostdlib -static -fuse-ld=lld \
+        -Wl,--image-base=0x100000000 -o "$N/ringg_arm_high" "$N/ringg_arm.s"
+    fi || { echo "FAIL ring --granule $1: high link"; fails=$((fails+1)); }
+  else echo "FAIL ring --granule $1: scc"; fails=$((fails+1)); fi
+}
+flipg() { # call1's post-pass executable with one byte flipped (its lane); $1 = arch, $2 = word | rodata
+  local e=$G/$1/call1-granule/call1 sec=.text add=65530 off
+  [ $2 = rodata ] && { sec=.rodata; add=16; }
+  off=$(readelf -SW "$e" 2>/dev/null | awk -v s=$sec '{sub(/^ *\[ *[0-9]+\] */, "")} $1 == s {print strtonum("0x" $4); exit}')
+  # The word case runs first in the lane, right after the certified case: it keeps the executable
+  # that case linked, before its own --elf run overwrites $e; every flip starts from that copy.
+  [ $2 = word ] && cp "$e" "$N/call1g_$1_orig"
+  if [ -n "$off" ] && cp "$N/call1g_$1_orig" "$N/call1g_$1_$2"; then
+    python3 -c 'import sys; p, o = sys.argv[1], int(sys.argv[2]); b = bytearray(open(p, "rb").read()); b[o] ^= 0xff; open(p, "wb").write(b)' \
+      "$N/call1g_$1_$2" $((off + add))
+  else echo "FAIL call1 --granule $1: no $sec to flip"; fails=$((fails+1)); fi
+}
+for a in x64 arm; do
+  run 3 "not certifiable: outside the certified fragments (Scc.Lower.Accepted3a but not Scc.Lower.mainRetOk" \
+    --arch $a --granule --instantiate "$N/ring_noret.w"
+  lane $a/ring-granule 0 0 ringg $a
+  run 3 "not certifiable: placeOKAt fails at the executable's layout (component A1" \
+    --arch $a --granule --instantiate --elf "$ROOT/$N/ringg_${a}_high" Scc/Test/units/ring.w
+  run 10 "placement decided" --arch $a --granule Scc/Test/units/ring.w
+  lane $a/call1-granule 0 0 flipg $a word
+  run 1 "byte check: .text word of granule 0" \
+    --arch $a --granule --instantiate --elf "$ROOT/$N/call1g_${a}_word" Scc/Test/call1.w
+  lane $a/call1-granule 0 0 flipg $a rodata
+  run 1 "byte check: .rodata byte 16" \
+    --arch $a --granule --instantiate --elf "$ROOT/$N/call1g_${a}_rodata" Scc/Test/call1.w
 done
 
 lmskips=0
@@ -618,4 +745,17 @@ if [ "$lmskips" != 0 ]; then
     fails=$((fails+lmskips)); sk=" ($lmskips linker matrix cases skipped: a tool not found)"
   fi
 fi
+# The verdict-0 record (see the header).
+rec=""
+for A in x64 arm; do
+  l=$(cd "$V0" && ls 2>/dev/null | sed -n "s/^$A\.//p" | sort | tr '\n' ' '); l=${l% }
+  n=0; [ -n "$l" ] && n=$(echo "$l" | wc -w)
+  rec="$rec$A $n: $l
+"
+  echo "certify_test: correct by theorem (verdict 0 at run.sh's link, --instantiate), $A: $n${l:+ ($l)}"
+done
+{ echo "revision $(git rev-parse --short=8 HEAD 2>/dev/null)$(git diff --quiet HEAD -- 2>/dev/null || echo '+dirty')"
+  echo "date $(date -u '+%F %TZ')"
+  echo "failed $fails"
+  printf '%s' "$rec"; } >.lake/certify/theorem_record
 [ "$fails" = 0 ] && echo "certify_test: all passed$sk" || { echo "certify_test: $fails failed$sk"; exit 1; }

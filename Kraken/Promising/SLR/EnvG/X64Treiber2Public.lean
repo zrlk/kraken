@@ -14,8 +14,9 @@ trailer `top`, `n1`, `n2`), over every valid layout of the image.
 - **Rules**: `ThreadRuleRXF.ofSafelyEnvGFCAdjX` (`EnvG/X64AdjLink.lean`) at
   the whole image with `S := sAll`: both threads' exit label `done` is
   followed by the data trailer (`workerV_stuck`), the image is phase-1
-  (`treiber2ImageV_phase1FX`); no-fault from the code cells
-  (`noFault_QX64CAdjCode`, the data cells never run).
+  (`treiber2ImageV_phase1FX`). Rule H's alignment check is not discharged
+  at `sAll`, so the rules carry no no-fault fact; the runner's fault freedom
+  (`MemValsTreiber2`) uses `treiber2ImageV_noFaultCode` at `treiber2S`.
 - **Shared postcondition** (`TB2X`) and `hB`: the Treiber node proof's (`DoneR` of some
   thread on the resource), with `r12`.
 - **Assembly**: `CmpxPublic.final_of_relPureSafelyQX_tsoF'`, purity from
@@ -130,9 +131,13 @@ theorem treiber2ImageV_phase1FX : Phase1TreeFX (layout treiber2ImageV) :=
   phase1TreeFX_of_dirs (dirsPhase1FX_layout treiber2ImageV_dirsPhase1FX)
 
 omit [Executable.ValidLayout (layout treiber2ImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem treiber2ImageV_noFaultCode : DirsNoFaultCode (layout treiber2ImageV) := by
-  dirs_no_fault_code treiber2ImageV treiber2CodeV treiber2DataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). The workers'
+rules run at `sAll`, which is not aligned, so their rule-level no-fault fact
+is not stated; the runner's (`MemValsTreiber2`) runs at `treiber2S`. -/
+theorem treiber2ImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout treiber2ImageV) := by
+  dirs_no_fault_code_in treiber2ImageV hS treiber2CodeV treiber2DataV
 
 /-- `done`'s address is the trailer's first data cell. -/
 theorem labT2_done : labT2 "done" = (layout treiber2ImageV).addrOf 16 := by
@@ -176,11 +181,6 @@ theorem hB_wV (P : Params) {w : Nat} (hw : w < 2) : ∀ (c : Config isa) (t : Th
 noncomputable def wRuleV (P : Params) (w : Nat) (hw : w < 2) : ThreadRuleRXF (I := isa) Arch.tso (TB2X P) w :=
   ThreadRuleRXF.ofSafelyEnvGFCAdjX (S := sAll) (post := postWV P w) (plan_valid P w) sAll_le16
     treiber2ImageV_phase1FX (postWV_end P w) (workerV_stuck _) (hB_wV P hw)
-
-/-- **Thread `w`'s rule excludes faults** (unconditional in promises). -/
-theorem wRuleV_noFault (P : Params) (w : Nat) (hw : w < 2) : NoFaultRuleF (wRuleV P w hw) := by
-  unfold wRuleV ThreadRuleRXF.ofSafelyEnvGFCAdjX
-  exact noFaultRuleF_ofEnvGFCAdj_struct _ _ (noFault_QX64CAdjCode treiber2ImageV_noFaultCode (postWV_end P w))
 
 /-! ## The start -/
 
@@ -308,4 +308,3 @@ theorem x64_treiber2_envG_verbatim {fuel : Nat} (h1 : symT2 "top" ≠ symT2 "n1"
 end Kraken.Promising.X64.EnvG.Treiber2X
 
 #print axioms Kraken.Promising.X64.EnvG.Treiber2X.x64_treiber2_envG_verbatim
-#print axioms Kraken.Promising.X64.EnvG.Treiber2X.wRuleV_noFault

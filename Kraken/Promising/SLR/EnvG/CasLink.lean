@@ -49,8 +49,4 @@ noncomputable def casRule_envG (P : Sys) (tid : Nat) :
   ThreadRuleRX.ofSafelyEnvG (post := postCas P) (lockPlan_valid P tid) casTtasWorker_rmwLive casTtasWorker_phase1
     postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_cas P tid)
 
-/-- **The CAS worker's rule excludes faults.** -/
-theorem casRule_envG_noFault (P : Sys) (tid : Nat) : NoFaultRule (casRule_envG P tid) :=
-  noFaultRule_ofSafelyEnvG_struct _ _ _ _ _ _ casTtasWorker_noFault
-
 end Kraken.Promising.SLR.EnvG.CasSmoke

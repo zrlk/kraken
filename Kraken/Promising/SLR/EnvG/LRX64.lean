@@ -128,6 +128,9 @@ macro "cells_lrX " p:ident hd:ident : tactic => `(tactic| (
               Kraken.Promising.SLR.EnvG.AccessFree, Kraken.Promising.EvTree.access_empty, *]
             done)
          | (simp only [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.access_empty, *]
+            try (simp only [Kraken.Promising.X64.accessH_eq]
+                 refine Kraken.Promising.SLR.EnvG.LRShape.accessChecked fun _ => ?_
+                 simp only [Kraken.Promising.EvTree.access_empty])
             refine Kraken.Promising.SLR.EnvG.LRShape.of_load fun _ => ?_
             simp [Kraken.Promising.X64.toEv, Kraken.Promising.SLR.EnvG.MultiAccessS,
               Kraken.Promising.SLR.EnvG.AccessFree, Kraken.Promising.EvTree.access_empty, *]
@@ -230,6 +233,16 @@ theorem noFault_QX64LR (hnf : DirsNoFault e) (hpost : ∀ y, post y → y.1.2 = 
     rw [this] at hex; cases hex
   · exact noFault_of_exec he hds hnf tree hex
 
+/-- **`noFault_QX64LR` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFault_QX64LR_in (hnf : DirsNoFaultCodeIn S e) (hpost : ∀ y, post y → y.1.2 = endPc) :
+    ∀ st σ tree, QX64LR A tid pl S e endPc post st σ → isa.exec st = some tree → tree.NoFault := by
+  intro st σ tree h hex
+  obtain ⟨he, hds, hend, -, hsafe⟩ := h
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact hpost _ hp)
+    rw [this] at hex; cases hex
+  · exact noFault_of_exec_step_in he hds hnf hR tree hex
+
 /-- **The x64 `EnvGLR` no-fault rule** for fault-free code, unconditional in
 the thread's promises. -/
 theorem noFaultRule_ofSafelyEnvGLRX_struct {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
@@ -240,6 +253,16 @@ theorem noFaultRule_ofSafelyEnvGLRX_struct {B : Config isa → (model isa).R →
     (hnf : DirsNoFault e) :
     NoFaultRule (ThreadRuleRX.ofSafelyEnvGLRX hpl hS hshape hpost hstuck hB) :=
   noFaultRule_ofEnvGLR_struct _ _ (noFault_QX64LR hnf hpost)
+
+/-- **`noFaultRule_ofSafelyEnvGLRX_struct` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRule_ofSafelyEnvGLRX_struct_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hpl : pl.Valid) (hS : Le16 S) (hshape : LRTreeX A e) (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e.instrStepEnv (EnvGLRX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRule (ThreadRuleRX.ofSafelyEnvGLRX hpl hS hshape hpost hstuck hB) :=
+  noFaultRule_ofEnvGLR_struct _ _ (noFault_QX64LR_in hnf hpost)
 
 end Link
 

@@ -158,7 +158,8 @@ theorem hxa_IU {l : WeakMem.AllocLabel} {b n : Nat} {σC : FAS}
     Spike.Lib.LowerA64.arOf_units_pos (Λ := (Ly).Λ) q.2.toS.accs
   have hcl : 2 ≤ ((MS1) (IU) l b n []).cells := show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide
   show ((MS1) (IU) l b n []).heap + 8 ≤ A ∧ A + 8 * 1 ≤ ((MS1) (IU) l b n []).heap + 16 * ((MS1) (IU) l b n []).cells ∧
-    1 + 1 ≤ ((MS1) (IU) l b n []).cells
+    1 + 1 ≤ ((MS1) (IU) l b n []).cells ∧ A % 8 = 0
+  have hh8 : ((MS1) (IU) l b n []).heap % 8 = 0 := q.2.toS.heap8
   rw [hf] at hAo; omega
 
 /-! ## `hP` -/
@@ -252,7 +253,7 @@ theorem h1_level1P
       (AR) (LB) ((MS1) I) (Ly) (RdLandH lbs (asm := asm) hpw i0 E rd I ls (mRdJ0 (J')))
       (Spike.Lib.HelloPreA.H1Gfp.inv1G (W1R lbs (asm := asm) hpw i0 E rd ls) (XR hpw i0)
         (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (LB) ((MS1) I)) [FR] :=
-  Spike.Lib.A64.HelloPh.Level1IU.h1_level1U hpw i0 E rd I ls hpa hhp hlo0 hA13
+  Spike.Lib.A64.HelloPh.Level1IU.h1_level1U (hstat := hstat) hpw i0 E rd I ls hpa hhp hlo0 hA13
     (Spike.Lib.A64.HelloPh.Level1I.slot80_rdJ hpw i0)
     (hP_level1 hpw i0 E rd I ls hpa hhp hlo0 hstat hc hA13 hpin2 hI himm (hzL hpw i0 hz) hX)
     (Spike.Lib.A64.HelloPh.Level1I.hmem0_level1 hpw i0 E rd I ls hc) hz

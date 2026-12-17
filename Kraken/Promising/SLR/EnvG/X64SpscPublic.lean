@@ -13,8 +13,8 @@
   the `vcgen` proofs `spscProducerX_envGT`, `spscConsumerX_envGT`
   (`EnvG/X64SpscVCGen.lean`), with `hB_P`, `hB_C`; starts by `invGTX_init`
   (`PR 1`, `CS` at `σInitX`: `PR_init`, `CS_init`); `NPSafeP.of_ruleRXGS`.
-  No fault: `prodRule_noFault`, `consRule_noFault`
-  (`noFaultRule_ofSafelyEnvGTX_struct`).
+  No fault, for naturally aligned words: `prodRule_noFault`, `consRule_noFault`
+  (`noFaultRule_ofSafelyEnvGTX_struct_in`).
 - **Final argument** `spsc_final`: the two threads cannot both hold all of
   `T` (`Erase.q_add_le_one`), and the consumer's `hB` gives `ConsDone`
   under the clean flag, so `ConsDone` holds.
@@ -75,11 +75,11 @@ theorem spscProducerX_phase1 : Phase1TreeX Arch.tso (layout spscProducerX) := by
     | simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, DetAccess, SingleAccessS]
 
 omit [Executable.ValidLayout (layout spscProducerX)] in
-theorem spscProducerX_noFault : DirsNoFault (layout spscProducerX) := by
-  dirs_no_fault spscProducerX
-  all_goals first
-    | (by_cases h : s.status.zf = true <;> simp [h, Kraken.Promising.X64.toEv, EvTree.NoFault]; done)
-    | simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, EvTree.NoFault]
+/-- The producer never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem spscProducerX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout spscProducerX) := by
+  dirs_no_fault_code_in spscProducerX hS
 
 /-- The producer's postcondition: the end of its text and all of `T` (the
 counter of `spscProducerX_envGT` projected away). -/
@@ -104,11 +104,11 @@ def prodRule (P : SP) (hL : SpscLocs P) (tid : Nat) : ThreadRuleRXGS (I := isa) 
   ThreadRuleRXGS.ofSafelyEnvGTX (S := spscS P) (post := postPX P) (prodPlan_valid hL) (spscS_le16 P)
     spscProducerX_phase1 postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_P P tid)
 
-/-- **The x64 SPSC producer's no-fault rule**, unconditional in the thread's
-promises. -/
-theorem prodRule_noFault (P : SP) (hL : SpscLocs P) (tid : Nat) :
+/-- **The x64 SPSC producer's no-fault rule**, for naturally aligned words,
+unconditional in the thread's promises. -/
+theorem prodRule_noFault (P : SP) (hL : SpscLocs P) (tid : Nat) (hal : (spscS P).Aligned) :
     NoFaultRuleSX (prodRule (layout := layout) P hL tid) :=
-  noFaultRule_ofSafelyEnvGTX_struct _ _ _ _ _ _ spscProducerX_noFault
+  noFaultRule_ofSafelyEnvGTX_struct_in _ _ _ _ _ _ (spscProducerX_noFault hal)
 
 end Producer
 
@@ -128,11 +128,11 @@ theorem spscConsumerX_phase1 : Phase1TreeX Arch.tso (layout spscConsumerX) := by
     | simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, DetAccess, SingleAccessS]
 
 omit [Executable.ValidLayout (layout spscConsumerX)] in
-theorem spscConsumerX_noFault : DirsNoFault (layout spscConsumerX) := by
-  dirs_no_fault spscConsumerX
-  all_goals first
-    | (by_cases h : s.status.zf = true <;> simp [h, Kraken.Promising.X64.toEv, EvTree.NoFault]; done)
-    | simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, EvTree.NoFault]
+/-- The consumer never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem spscConsumerX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout spscConsumerX) := by
+  dirs_no_fault_code_in spscConsumerX hS
 
 /-- The consumer's postcondition: the end of its text and, under the clean
 flag, `Got 3` (the counter of `spscConsumerX_envGT` projected away). -/
@@ -153,10 +153,11 @@ def consRule (P : SP) (hL : SpscLocs P) : ThreadRuleRXGS (I := isa) G₀ Arch.ts
   ThreadRuleRXGS.ofSafelyEnvGTX (S := spscS P) (post := postCX) (consPlan_valid hL) (spscS_le16 P)
     spscConsumerX_phase1 postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_C P)
 
-/-- **The x64 SPSC consumer's no-fault rule**, unconditional in the thread's
-promises. -/
-theorem consRule_noFault (P : SP) (hL : SpscLocs P) : NoFaultRuleSX (consRule (layout := layout) P hL) :=
-  noFaultRule_ofSafelyEnvGTX_struct _ _ _ _ _ _ spscConsumerX_noFault
+/-- **The x64 SPSC consumer's no-fault rule**, for naturally aligned words,
+unconditional in the thread's promises. -/
+theorem consRule_noFault (P : SP) (hL : SpscLocs P) (hal : (spscS P).Aligned) :
+    NoFaultRuleSX (consRule (layout := layout) P hL) :=
+  noFaultRule_ofSafelyEnvGTX_struct_in _ _ _ _ _ _ (spscConsumerX_noFault hal)
 
 end Consumer
 

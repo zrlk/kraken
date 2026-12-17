@@ -34,12 +34,12 @@ variable [layout : _root_.Layout] [Executable.ValidLayout (layout spscImageV)]
 
 /-- **The producer's and the consumer's rules at `decls = ds` exclude
 faults** (`prodRuleAD`, `consRuleAD`), for `ds` agreeing on the four words
-(`buf0`, `buf0 + 256`, `head`, `tail`). -/
+(`buf0`, `buf0 + 256`, `head`, `tail`), all naturally aligned. -/
 theorem x64_spsc_envG_runner_noFault {ds : Decls} (hsz : ds.Sized) (P : SP) (hL : SpscLocs P)
-    (hag : ds.AgreesOn (spscS P)) (tid : Nat) :
+    (hal : (spscS P).Aligned) (hag : ds.AgreesOn (spscS P)) (tid : Nat) :
     NoFaultRuleSX (prodRuleAD hsz P hL tid) ∧ NoFaultRuleSX (consRuleAD hsz P hL) :=
-  ⟨noFaultRule_ofSafelyEnvGTXMD_rootD _ _ _ _ _ _ _ _ spscImageV_noFaultCode hag,
-    noFaultRule_ofSafelyEnvGTXMD_rootD _ _ _ _ _ _ _ _ spscImageV_noFaultCode hag⟩
+  ⟨noFaultRule_ofSafelyEnvGTXMD_rootD_in _ _ _ _ _ _ _ _ (spscImageV_noFaultCode hal) hag,
+    noFaultRule_ofSafelyEnvGTXMD_rootD_in _ _ _ _ _ _ _ _ (spscImageV_noFaultCode hal) hag⟩
 
 end Kraken.Promising.X64.EnvG.SpscAbs
 
@@ -56,6 +56,8 @@ attribute [local instance] spscLayoutV
 theorem x64_spsc_envG_runner_noFault_concrete (hL : SpscLocs spscP) (tid : Nat) :
     NoFaultRuleSX (prodRuleAD spscDeclsD_sized spscP hL tid) ∧ NoFaultRuleSX (consRuleAD spscDeclsD_sized spscP hL) :=
   x64_spsc_envG_runner_noFault spscDeclsD_sized spscP hL (by
+    show SharedEnv.Layout.Aligned [(symS "buf0", 4), (symS "buf0" + 256, 4), (symS "head", 4), (symS "tail", 4)]
+    rw [symS_buf0, symS_head, symS_tail]; decide) (by
     show spscDeclsD.AgreesOn [(symS "buf0", 4), (symS "buf0" + 256, 4), (symS "head", 4), (symS "tail", 4)]
     rw [symS_buf0, symS_head, symS_tail]; decls_agrees_on) tid
 
@@ -77,20 +79,28 @@ variable [layout : _root_.Layout] [Executable.ValidLayout (layout relayImageV)]
 set_option linter.unusedSimpArgs false in
 /-- **The writer's, the relay's and the reader's rules at `decls = ds`
 exclude faults** (`relayRuleWVD`, `relayRuleYVD`, `relayRuleDVD`), for `ds`
-agreeing on `f1`, `d` and `f2`. -/
+agreeing on `f1`, `d` and `f2`, all naturally aligned. -/
 theorem mp_relay3_xchg_envG_runner_noFault {ds : Decls} (hsz : ds.Sized) (rp : RP)
+    (hal : SharedEnv.Layout.Aligned [(rp.f1, 4), (rp.d, 4), (rp.f2, 4)])
     (hag : ds.AgreesOn [(rp.f1, 4), (rp.d, 4), (rp.f2, 4)]) (hLP : MpLocs rp.P) (hLQ : MpLocs rp.Q)
     (tW tY : Nat) :
     NoFaultRule (relayRuleWVD hsz rp hLP tW) ∧ NoFaultRuleSX (relayRuleYVD hsz rp hLQ tY) ∧
       NoFaultRuleSX (relayRuleDVD hsz rp) := by
   have hsub : ∀ S : SharedEnv.Layout, (∀ p ∈ S, p ∈ [(rp.f1, 4), (rp.d, 4), (rp.f2, 4)]) → ds.AgreesOn S :=
     fun S h p hp => hag p (h p hp)
-  refine ⟨noFaultRule_ofSafelyEnvGXMD_rootD _ _ _ _ _ _ _ _ relayImageV_noFaultCode (hsub _ ?_),
-    noFaultRule_ofSafelyEnvGTRCXMD_rootD _ _ _ _ _ _ _ _ relayImageV_noFaultCode hag,
-    noFaultRule_ofSafelyEnvGTXMD_rootD _ _ _ _ _ _ _ _ relayImageV_noFaultCode (hsub _ ?_)⟩ <;>
-  · intro p hp
-    simp only [mpS, RP.P, RP.Q, List.mem_cons, List.not_mem_nil, or_false] at hp ⊢
+  have hasub : ∀ S : SharedEnv.Layout, (∀ p ∈ S, p ∈ [(rp.f1, 4), (rp.d, 4), (rp.f2, 4)]) → S.Aligned :=
+    fun S h p hp => hal p (h p hp)
+  have hP : ∀ p ∈ mpS rp.P, p ∈ [(rp.f1, 4), (rp.d, 4), (rp.f2, 4)] := by
+    intro p hp
+    simp only [mpS, RP.P, List.mem_cons, List.not_mem_nil, or_false] at hp ⊢
     rcases hp with rfl | rfl <;> simp
+  have hQ : ∀ p ∈ mpS rp.Q, p ∈ [(rp.f1, 4), (rp.d, 4), (rp.f2, 4)] := by
+    intro p hp
+    simp only [mpS, RP.Q, List.mem_cons, List.not_mem_nil, or_false] at hp ⊢
+    rcases hp with rfl | rfl <;> simp
+  exact ⟨noFaultRule_ofSafelyEnvGXMD_rootD_in _ _ _ _ _ _ _ _ (relayImageV_noFaultCode (hasub _ hP)) (hsub _ hP),
+    noFaultRule_ofSafelyEnvGTRCXMD_rootD_in _ _ _ _ _ _ _ _ (relayImageV_noFaultCode hal) hag,
+    noFaultRule_ofSafelyEnvGTXMD_rootD_in _ _ _ _ _ _ _ _ (relayImageV_noFaultCode (hasub _ hQ)) (hsub _ hQ)⟩
 
 end Kraken.Promising.X64.EnvG.RelayAbs
 
@@ -109,6 +119,8 @@ theorem mp_relay3_xchg_envG_runner_noFault_concrete (hLP : MpLocs rpV.P) (hLQ : 
     NoFaultRule (relayRuleWVD relayDeclsD_sized rpV hLP 0) ∧ NoFaultRuleSX (relayRuleYVD relayDeclsD_sized rpV hLQ 1) ∧
       NoFaultRuleSX (relayRuleDVD relayDeclsD_sized rpV) :=
   mp_relay3_xchg_envG_runner_noFault relayDeclsD_sized rpV (by
+    show SharedEnv.Layout.Aligned [(symY "f1", 4), (symY "d", 4), (symY "f2", 4)]
+    rw [symY_f1, symY_d, symY_f2]; decide) (by
     show relayDeclsD.AgreesOn [(symY "f1", 4), (symY "d", 4), (symY "f2", 4)]
     rw [symY_f1, symY_d, symY_f2]; decls_agrees_on) hLP hLQ 0 1
 
@@ -128,10 +140,10 @@ open Kraken.Promising.X64.EnvG.MpInc Kraken.Promising.X64.EnvG.MpIncV
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout mpInclImageV)]
 
 /-- **The reader's rule at `decls = ds` excludes faults** (`mpInclRuleRMD`),
-for `ds` agreeing on `f` and `d`. -/
+for `ds` agreeing on `f` and `d`, both naturally aligned. -/
 theorem x64_mp_incl_reader_runner_noFault {ds : Decls} (hsz : ds.Sized) (P : Params) (hL : MpLocs P) (tid : Nat)
-    (hag : ds.AgreesOn (mpS P)) : NoFaultRule (mpInclRuleRMD hsz P hL tid) :=
-  noFaultRule_ofSafelyEnvGXMD_rootD _ _ _ _ _ _ _ _ mpInclImageV_noFaultCode hag
+    (hal : (mpS P).Aligned) (hag : ds.AgreesOn (mpS P)) : NoFaultRule (mpInclRuleRMD hsz P hL tid) :=
+  noFaultRule_ofSafelyEnvGXMD_rootD_in _ _ _ _ _ _ _ _ (mpInclImageV_noFaultCode hal) hag
 
 end Kraken.Promising.X64.EnvG.MpInclAbs
 
@@ -146,11 +158,12 @@ open Kraken.Promising.X64.EnvG.TreiberX
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout treiberImageV)]
 
 /-- **The pusher's rule at `decls = ds` excludes faults** (`pushRuleVD`),
-for `ds` agreeing on `top`, the node's value word and its `next` field. The
-popper's rule (`popRuleVD`, layout `sAll`) is not covered. -/
+for `ds` agreeing on `top`, the node's value word and its `next` field, all
+naturally aligned. The popper's rule (`popRuleVD`, layout `sAll`) is not
+covered. -/
 theorem x64_treiber_pp_pusher_runner_noFault {ds : Decls} (hsz : ds.Sized) (t n : BitVec 64) (hL : TLocs (tPX t n))
-    (hag : ds.AgreesOn (pushS t n)) : NoFaultRuleF (pushRuleVD hsz t n hL) :=
-  noFaultRuleF_ofSafelyEnvGFCXMD_rootD _ _ _ _ _ _ _ _ treiberImageV_noFaultCode hag
+    (hal : (pushS t n).Aligned) (hag : ds.AgreesOn (pushS t n)) : NoFaultRuleF (pushRuleVD hsz t n hL) :=
+  noFaultRuleF_ofSafelyEnvGFCXMD_rootD_in _ _ _ _ _ _ _ _ (treiberImageV_noFaultCode hal) hag
 
 end Kraken.Promising.X64.EnvG.TreiberAbs
 
@@ -169,6 +182,8 @@ undeclared, its own footprint). -/
 theorem x64_treiber_pp_pusher_runner_noFault_concrete (hL : TLocs (tPX (symT "top") (symT "n1"))) :
     NoFaultRuleF (pushRuleVD treiberDeclsD_sized (symT "top") (symT "n1") hL) :=
   x64_treiber_pp_pusher_runner_noFault treiberDeclsD_sized _ _ hL (by
+    show SharedEnv.Layout.Aligned [(symT "top", 8), (symT "n1", 4), (symT "n1" + 8, 8)]
+    rw [symT_top, symT_n1]; decide) (by
     show treiberDeclsD.AgreesOn [(symT "top", 8), (symT "n1", 4), (symT "n1" + 8, 8)]
     rw [symT_top, symT_n1]; decls_agrees_on)
 

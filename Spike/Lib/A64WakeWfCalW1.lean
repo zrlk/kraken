@@ -111,7 +111,8 @@ theorem reserveW_wf (E : Scc.Sem.Entry)
       ∀ nd, ReserveW (fun s c => PlacedSE (Ly).Λ (Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b)
           s c []) (fun _ _ => False) (Ly).exe (Ly).endPc (rAR R)
         (fun m => F m ∧ CallerCells R (-80) (-48) 0 m ∧ ResCtx (Ly).lab R (rN ms (Ly).lab J0 S .call).J g m)
-        ⟨g.1, 0#64, g.2⟩ nd) :
+        ⟨g.1, 0#64, g.2⟩ nd)
+    (hN8 : (ntA (Ly).lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ g : Spike.Lib.A64.Flow.Reserve.G × Ctl, g.1.ra = ((Ly).lab ".L21_wc_main.sp3").toBitVec →
       ∀ nd, ReserveW (fun s c => WakeOPremW.W1W lbs hpw i E Dt Ctx ls0 l b n s c []) (fun _ _ => False)
         (Ly).exe (Ly).endPc (rAR R)
@@ -132,7 +133,7 @@ theorem reserveW_wf (E : Scc.Sem.Entry)
     have hst0 := Spike.Lib.A64.WakePh.WcW.reserveW_wcG (Λ := (Ly).Λ) (rS := ⟨0, 0⟩)
       (F := fun m => F m ∧ CallerCells R (-80) (-48) 0 m ∧ ResCtx (Ly).lab R (rN ms (Ly).lab J0 S .call).J g m) hpL hlo hΛ hlab hsite hsep hR'
       hal' (by simp [Spike.Lib.Region.callee]) (by simp [Spike.Lib.Region.callee]) g hra hmN
-      (fun m hm => hunN m hm.1)
+      (fun m hm => hunN m hm.1) (hN8 := hN8)
     have hW := reserveW_wfG (Dt := Dt) (ar := WakeOD.arW hpw i) (p := wakeSrc) (Cl := WakeOD.ClW hpw i)
       (Ctx := fun _ _ _ => False) (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T lbs ls0) l n)
       (fs := []) hpL hlo hΛ hlab hsite (fun _ h => h.2) hR' hal' (by simp [Spike.Lib.Region.callee])

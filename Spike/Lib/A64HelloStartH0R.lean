@@ -166,7 +166,7 @@ theorem hst0_ofH_i0 (E : Entry) (hE : E.Ok (Ly).Λ)
         (Ly))) helloSrc (LB)
       (MSF) (StartPH lbs hpw IH E) (fun _ _ _ => False) :=
   Spike.Lib.A64.HelloPh.StartH0B.hst0_ofH hpw IH E hE hpa hhp
-    (Spike.Lib.A64.HelloPh.StartH0G.hello_start_wc_h0G hpw IH hE hpa hhp hlo0 hstat hA13 hctr2 hc
+    (Spike.Lib.A64.HelloPh.StartH0G.hello_start_wc_h0G (hlbl8 := Spike.Lib.WakeLoadT.l0T_al (Spike.Lib.PlaceW.wf_link_of_placeW IH hpw) hstat) hpw IH hE hpa hhp hlo0 hstat hA13 hctr2 hc
       (Spike.Lib.A64.HelloPh.C0S.immsH_start Λ0 _) hWe hrd hloc hq hxa hret hPw)
     (Spike.Lib.A64.HelloPh.StartH0C.hello_hab_closed hpw IH hpa hhp hlo0 hhabctl)
     (Spike.Lib.A64.HelloPh.RdHAb.hello_rd_hab_closed hpw IH (Ctx := Ctx) (ls0 := ls0) hpa hhp hlo0 hhabctlRd)

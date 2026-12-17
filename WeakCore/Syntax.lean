@@ -115,6 +115,11 @@ so rather than guess.
 
 Build: LEAN_PATH=build lean -o build/Syntax.olean Syntax.lean
 (after Scope.olean)
+Window forms (drop 1's `SceSyntax`, folded in): `Win[d, n, align al, rw|ro, mw]`, `SWin[…]` and
+`SReg[d, w, acc]` are read as window types only where `[` follows (otherwise the word reads as before), and the
+nine window operations (`winOpNames`) print and read as `name[every index] a`, taken only where the name is followed
+by a window bracket that reads (`winAhead`): no word is reserved, and every text that read before reads as before.
+`SceSyntax` is now an alias of this parser and printer.
 -/
 import WeakCore.Scope
 open CoreLang CoreTerm
@@ -329,7 +334,7 @@ def keywords : List String :=
    "mkWord2", "ldp", "stp", "casp", "mkEPair", "mkTicket", "claim", "fetch",
    "spawn", "spawnI", "isTy", "devNew", "emit", "current", "exitEv",
    "park", "unpark", "mmioRead", "mmioWrite", "regAt", "devRecv", "devWrite", "devChoice", "devIrq", "devOut", "devWriteE", "busWord", "swap",
-   "mmioReadD", "mmioWriteD", "regAtD", "devMap", "devUnmap"]
+   "mmioReadD", "mmioWriteD", "regAtD", "devMap", "devUnmap", "counter", "devMapR", "devMapO", "lnNew", "takeBack", "lend", "lnTry", "lendTry"]
 
 def validName (s : String) : Bool :=
   match s.toList with
@@ -646,6 +651,73 @@ partial def pNatsTill (s : String) : P (List Nat) := do
 /-- (M1) A width in brackets: `[32]`. -/
 def pWdB : P Wd := do expectSym "["; let w ← pWd; expectSym "]"; pure w
 
+/-! ## The window forms (drop 1) -/
+
+/-- The nine window operations, by printed name. -/
+def winOpNames : List String :=
+  ["winSplit", "winReg", "winSplitD", "winReadAtD", "winShare", "winReadS", "regShare", "mmioReadS", "mmioWriteS"]
+
+/-- A window's write flag: `rw` or `ro`. -/
+def pWr : P Bool := do
+  if ← eatKw "rw" then pure true
+  else if ← eatKw "ro" then pure false
+  else failP s!"expected rw or ro, found {(← cur).tk.show}"
+
+def showWr (wr : Bool) : String := if wr then "rw" else "ro"
+
+/-- `, i` -/
+def pIdxC (sc : Sc) : P Idx := do expectSym ","; pIdx sc
+
+/-- `, al, rw|ro, mw`: a window's shape. -/
+def pShape : P (Nat × Bool × Wd) := do
+  expectSym ","; let al ← pNat; expectSym ","; let wr ← pWr; expectSym ","; let mw ← pWd; pure (al, wr, mw)
+
+def showShape (al : Nat) (wr : Bool) (mw : Wd) : String := s!", {al}, {showWr wr}, {mw.bits}"
+
+/-- `, w, acc`: a register's width and access. -/
+def pWAcc : P (Wd × RegAcc) := do expectSym ","; let w ← pWd; expectSym ","; let acc ← pAcc; pure (w, acc)
+
+/-- `, mo` -/
+def pMoC : P Mo := do expectSym ","; pMo
+
+/-- The bracket of a window type, `[d, n, align al, rw|ro, mw]`. -/
+def pWinTyBr (sc : Sc) : P (Idx × Idx × Nat × Bool × Wd) := do
+  expectSym "["; let d ← pIdx sc; let l ← pIdxC sc; expectSym ","; expectKw "align"; let al ← pNat
+  expectSym ","; let wr ← pWr; expectSym ","; let mw ← pWd; expectSym "]"; pure (d, l, al, wr, mw)
+
+/-- The bracket of the window operation `s` (its name already read): every index of the constructor, in order. -/
+def pWinExt (s : String) (sc : Sc) : P ExtName := do
+  expectSym "["
+  let d ← pIdx sc
+  let n ← match s with
+    | "winSplit" => do
+        let o ← pIdxC sc; let r ← pIdxC sc; let (al, wr, mw) ← pShape; pure (ExtName.winSplit d o r al wr mw)
+    | "winReg" => do
+        expectSym ","; let n ← pNat; let (al, wr, mw) ← pShape; let (w, acc) ← pWAcc
+        pure (ExtName.winReg d n al wr mw w acc)
+    | "winSplitD" => do
+        let a ← pIdxC sc; let (al, wr, mw) ← pShape; expectSym ","; let k ← pNat; pure (ExtName.winSplitD d a al wr mw k)
+    | "winReadAtD" => do
+        let a ← pIdxC sc; let (al, wr, mw) ← pShape; let (w, racc) ← pWAcc; let mo ← pMoC
+        pure (ExtName.winReadAtD d a al wr mw w racc mo)
+    | "winShare" => do let a ← pIdxC sc; let (al, wr, mw) ← pShape; pure (ExtName.winShare d a al wr mw)
+    | "winReadS" => do
+        let a ← pIdxC sc; let (al, wr, mw) ← pShape; let (w, racc) ← pWAcc; let mo ← pMoC
+        pure (ExtName.winReadS d a al wr mw w racc mo)
+    | "regShare" => do let (w, acc) ← pWAcc; pure (ExtName.regShare d w acc)
+    | "mmioReadS" => do let (w, acc) ← pWAcc; let mo ← pMoC; pure (ExtName.mmioRS d w acc mo)
+    | "mmioWriteS" => do let (w, acc) ← pWAcc; let mo ← pMoC; pure (ExtName.mmioWS d w acc mo)
+    | _ => failP s!"'{s}' is not a window operation"
+  expectSym "]"; pure n
+
+/-- (lookahead) The window operation that the name `s` and the bracket after it read as, if `s` is one of the nine and
+a bracket follows that reads; nothing is consumed. -/
+def winAhead (s : String) (sc : Sc) : P (Option ExtName) := do
+  if !(winOpNames.contains s) || (← peekAt 1) != .sym "[" then return none
+  let save ← get
+  let r ← (do bump; some <$> pWinExt s sc) <|> pure none
+  set save; pure r
+
 mutual
 partial def pTy (env : Env) (sc : Sc) : P Ty := do
   match (← cur).tk with
@@ -708,7 +780,31 @@ partial def pTyAtom (env : Env) (sc : Sc) : P Ty := do
       bump
       if ← eatSym "[" then let d ← pIdx sc; expectSym "]"; pure (.opq (.busD d)) else pure (.opq .bus)
   | .id "Irq" => bump; pure (.opq .irq)
-  | .id "Line" => bump; expectSym "["; let l ← pIdx sc; expectSym "]"; pure (.opq (.line l))
+  | .id "Line" =>
+      -- (B3) the built-in `Line[l]` only where `[` follows; otherwise `Line` is a name (a type parameter or alias)
+      if (← peekAt 1) == .sym "[" then do bump; expectSym "["; let l ← pIdx sc; expectSym "]"; pure (.opq (.line l))
+      else pTyName env sc
+  | .id "Lent" =>
+      -- (Lend) a lent buffer's token `Lent[d, τ, k]` only where `[` follows (as `Line`); `τ` is a lendable cell type
+      if (← peekAt 1) == .sym "[" then do
+        bump; expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc; expectSym ","; let k ← pIdx sc
+        expectSym "]"
+        if !t.lendCellOK then failP "Lent: the cell type must be lendable (64-bit integers, lanes, records of them)"
+        pure (.opq (.lent d t.lcell k))
+      else pTyName env sc
+  -- (windows) a window type only where `[` follows; otherwise core's path for the word (`pTyName`)
+  | .id "Win" =>
+      if (← peekAt 1) != Tk.sym "[" then pTyName env sc
+      else
+        bump; let (d, l, al, wr, mw) ← pWinTyBr sc; pure (.opq (.winD d l al wr mw))
+  | .id "SWin" =>
+      if (← peekAt 1) != Tk.sym "[" then pTyName env sc
+      else
+        bump; let (d, l, al, wr, mw) ← pWinTyBr sc; pure (.opq (.swin d l al wr mw))
+  | .id "SReg" =>
+      if (← peekAt 1) != Tk.sym "[" then pTyName env sc
+      else
+        bump; expectSym "["; let d ← pIdx sc; let (w, acc) ← pWAcc; expectSym "]"; pure (.opq (.sreg d w acc))
   | .id "Int" =>
       bump
       if ← eatSym "[" then let i ← pIdx sc; expectSym "]"; pure (.intS i) else pure .int
@@ -864,6 +960,8 @@ def pOp (env : Env) (sc : Sc) : P Op := do
           (do set save; pAfterAtom (.var f))
       else pAfterAtom (.var f)
   | .id s =>
+    -- (windows) one of the nine names, followed by a window bracket that reads: the operation; else as before
+    if let some n ← winAhead s sc then bump; let _ ← pWinExt s sc; return .ext n (← a1)
     match s with
     | "inl" => bump; let t ← pBrTy env sc; pure (.inl t (← a1))
     | "inr" => bump; let t ← pBrTy env sc; pure (.inr t (← a1))
@@ -1004,14 +1102,33 @@ def pOp (env : Env) (sc : Sc) : P Op := do
     | "devWrite" => bump; let w ← pWdB; pure (.ext (.devWrite w) (← a1))
     | "devWriteE" => bump; let w ← pWdB; pure (.ext (.devWriteE w) (← a1))
     | "busWord" => bump; pure (.ext .busWord (← a1))
+    | "counter" => bump; pure (.ext .counter (← a1))   -- (counter) `counter ()`
     | "devChoice" => bump; let w ← pWdB; pure (.ext (.devChoice w) (← a1))
     | "devMap" =>
         -- (arrays M1) `devMap[d, τ, k] hq` (a buffer of length `k`) or `devMap[d, τ] hq` (one cell)
         bump; expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc
         let k ← if ← eatSym "," then some <$> pIdx sc else pure none
         expectSym "]"; pure (.ext (.devMap d t k) (← a1))
+    | "devMapR" =>
+        -- (devMapR) `devMapR[d, τ, k] hq` / `devMapR[d, τ] hq`: `devMap`'s forms
+        bump; expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc
+        let k ← if ← eatSym "," then some <$> pIdx sc else pure none
+        expectSym "]"; pure (.ext (.devMapR d t k) (← a1))
     | "devUnmap" =>
         bump; expectSym "["; let d ← pIdx sc; expectSym "]"; pure (.ext (.devUnmap d) (← a1))
+    | "lend" | "lnNew" | "lnTry" | "takeBack" | "lendTry" =>
+        -- (Lend) the externs `lend/lnNew/lnTry/takeBack[d, τ, k] a` (core forms, printed so).  A program creates a
+        -- buffer with `let x = lnNew[d, τ] h n else F` (`pExpr`), which asks `lnTry` first; stopping an
+        -- unreserved `lnNew` is a runtime obligation (not modelled); this core form is kept for round-trip printing
+        bump; expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc; expectSym ","; let k ← pIdx sc
+        expectSym "]"
+        let n : ExtName := if s == "lend" then .lend d t k else if s == "lnNew" then .lnNew d t k
+          else if s == "lnTry" then .lnTry d t k else if s == "lendTry" then .lendTry d t k else .takeBack d t k
+        pure (.ext n (← a1))
+    | "devMapO" =>
+        -- (devMapO) the core extern `devMapO[d, τ, k] a` (printed so); a program writes `let (h2, b2, w) = devMapO[d, τ, k] h b`
+        bump; expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc; expectSym ","; let k ← pIdx sc
+        expectSym "]"; pure (.ext (.devMapO d t k) (← a1))
     | "devIrq" => bump; pure (.ext .devIrq (← a1))
     | "devOut" => bump; let w ← pWdB; pure (.ext (.devOut w) (← a1))
     | "setLane" => bump; pure (.setLane (← a1) (← a1) (← a1))
@@ -1044,7 +1161,26 @@ partial def pExpr (env : Env) (sc : Sc) : P Expr := do
   | .id "let" =>
       bump
       if ← eatSym "(" then
-        let x ← pName; expectSym ","; let y ← pName; expectSym ")"; expectSym "="
+        let x ← pName; expectSym ","; let y ← pName
+        if ← eatSym "," then
+          -- (devMapO) `let (h2, b2, w) = devMapO[d, τ, k] h b`: w%p = (h, b); w = devMapO[d, τ, k] w%p; let (h2, b2) = w%p.
+          -- `devMapO` peeks its argument, so `w%p` is split afterwards into the NEW names (no shadowing: `h`/`b` are used)
+          let w ← pName; expectSym ")"; expectSym "="; expectKw "devMapO"
+          expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc; expectSym ","; let k ← pIdx sc
+          expectSym "]"
+          let h ← pAt; let b ← pAt
+          let xp := w ++ "%p"
+          let toks ← (read : P (Array Tok))
+          if toks.any (fun q => q.tk == .qid xp || q.tk == .id xp) then
+            failP s!"devMapO: the name {xp} is reserved for its lowering"
+          let o1 : Op := .pair h b
+          let sc1 := sc.step env.lib (.let_ xp o1 Scope.hole) 0 (afterOp · xp o1)
+          let o2 : Op := .ext (.devMapO d t k) (.var xp)
+          let sc2 := sc1.step env.lib (.let_ w o2 Scope.hole) 0 (afterOp · w o2)
+          let _ ← eatSym ";"
+          let rest ← pExpr env (sc2.step env.lib (.split (.var xp) x y Scope.hole) 0 id)
+          return .let_ xp o1 (.let_ w o2 (.split (.var xp) x y rest))
+        expectSym ")"; expectSym "="
         let a ← pAt
         pure (.split a x y (← pExpr env (sc.step env.lib (.split a x y Scope.hole) 0 id)))
       else if ← eatSym "<" then
@@ -1075,6 +1211,72 @@ partial def pExpr (env : Env) (sc : Sc) : P Expr := do
       else
         let x ← pName
         expectSym "="
+        if (← cur).tk == .id "lnNew" && (← peekAt 1) == .sym "[" then
+          -- (Lend) `let x = lnNew[d, τ] h n else F` (two bracket arguments; three is the core extern):
+          --   x%k = nameI n; x%a = (h, x%k); x%s = lnTry[d, τ, x%k] x%a;
+          --   if x%s = 0 then F else (x%j = nameI x%k; x%b = (h, x%j); x = lnNew[d, τ, x%j] x%b; rest)
+          -- `F` (reservation refused) ends in `ret` or `tail`; `x%…` cannot be written in the source
+          let save ← get
+          bump; expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc
+          if ← eatSym "]" then
+            if !t.lendCellOK then failP "lnNew: the cell type must be lendable (64-bit integers, lanes, records of them)"
+            let h ← pAt; let n ← pAt
+            expectKw "else"
+            let xk := x ++ "%k"; let xa := x ++ "%a"; let xs := x ++ "%s"; let xj := x ++ "%j"; let xb := x ++ "%b"
+            let toks ← (read : P (Array Tok))
+            if toks.any (fun q => [xk, xa, xs, xj, xb].any fun y => q.tk == .qid y || q.tk == .id y) then
+              failP s!"lnNew: the names {xk}, {xa}, {xs}, {xj} and {xb} are reserved for its lowering"
+            let o1 : Op := .nameI n
+            let sc1 := sc.step env.lib (.let_ xk o1 Scope.hole) 0 (afterOp · xk o1)
+            let o2 : Op := .pair h (.var xk)
+            let sc2 := sc1.step env.lib (.let_ xa o2 Scope.hole) 0 (afterOp · xa o2)
+            let o3 : Op := .ext (.lnTry (d.shift 0) t (.var 0)) (.var xa)
+            let sc3 := sc2.step env.lib (.let_ xs o3 Scope.hole) 0 (afterOp · xs o3)
+            let hd : Expr := .ifeq (.var xs) (.lit 0) Scope.hole Scope.hole
+            let fe ← pExpr env (sc3.step env.lib hd 0 id)
+            let sc4 := sc3.step env.lib hd 1 Sc.barrier
+            let o4 : Op := .nameI (.var xk)
+            let sc5 := sc4.step env.lib (.let_ xj o4 Scope.hole) 0 (afterOp · xj o4)
+            let o5 : Op := .pair h (.var xj)
+            let sc6 := sc5.step env.lib (.let_ xb o5 Scope.hole) 0 (afterOp · xb o5)
+            let o6 : Op := .ext (.lnNew ((d.shift 0).shift 0) t (.var 0)) (.var xb)
+            let rest ← pExpr env (sc6.step env.lib (.let_ x o6 Scope.hole) 0 (afterOp · x o6))
+            return .let_ xk o1 (.let_ xa o2 (.let_ xs o3 (.ifeq (.var xs) (.lit 0) fe
+              (.let_ xj o4 (.let_ xb o5 (.let_ x o6 rest))))))
+          set save
+        if (← cur).tk == .id "lend" && (← peekAt 1) == .sym "[" then
+          -- (lendTry) `let x = lend[d, τ] h b n else F` (two bracket arguments; three is the core extern):
+          --   x%k = nameI n; x%a = (h, x%k); x%s = lendTry[d, τ, x%k] x%a;
+          --   if x%s = 0 then F else (x%j = nameI x%k; x%b = (h, b); x = lend[d, τ, x%j] x%b; rest)
+          -- `F` (the lend refused) ends in `ret` or `tail`; `b` is not passed on that path (still owned, unchanged)
+          let save ← get
+          bump; expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc
+          if ← eatSym "]" then
+            if !t.lendCellOK then failP "lend: the cell type must be lendable (64-bit integers, lanes, records of them)"
+            let h ← pAt; let bf ← pAt; let n ← pAt
+            expectKw "else"
+            let xk := x ++ "%k"; let xa := x ++ "%a"; let xs := x ++ "%s"; let xj := x ++ "%j"; let xb := x ++ "%b"
+            let toks ← (read : P (Array Tok))
+            if toks.any (fun q => [xk, xa, xs, xj, xb].any fun y => q.tk == .qid y || q.tk == .id y) then
+              failP s!"lend: the names {xk}, {xa}, {xs}, {xj} and {xb} are reserved for its lowering"
+            let o1 : Op := .nameI n
+            let sc1 := sc.step env.lib (.let_ xk o1 Scope.hole) 0 (afterOp · xk o1)
+            let o2 : Op := .pair h (.var xk)
+            let sc2 := sc1.step env.lib (.let_ xa o2 Scope.hole) 0 (afterOp · xa o2)
+            let o3 : Op := .ext (.lendTry (d.shift 0) t (.var 0)) (.var xa)
+            let sc3 := sc2.step env.lib (.let_ xs o3 Scope.hole) 0 (afterOp · xs o3)
+            let hd : Expr := .ifeq (.var xs) (.lit 0) Scope.hole Scope.hole
+            let fe ← pExpr env (sc3.step env.lib hd 0 id)
+            let sc4 := sc3.step env.lib hd 1 Sc.barrier
+            let o4 : Op := .nameI (.var xk)
+            let sc5 := sc4.step env.lib (.let_ xj o4 Scope.hole) 0 (afterOp · xj o4)
+            let o5 : Op := .pair h bf
+            let sc6 := sc5.step env.lib (.let_ xb o5 Scope.hole) 0 (afterOp · xb o5)
+            let o6 : Op := .ext (.lend ((d.shift 0).shift 0) t (.var 0)) (.var xb)
+            let rest ← pExpr env (sc6.step env.lib (.let_ x o6 Scope.hole) 0 (afterOp · x o6))
+            return .let_ xk o1 (.let_ xa o2 (.let_ xs o3 (.ifeq (.var xs) (.lit 0) fe
+              (.let_ xj o4 (.let_ xb o5 (.let_ x o6 rest))))))
+          set save
         let op ← pOp env sc
         let _ ← eatSym ";"
         pure (.let_ x op (← pExpr env (sc.step env.lib (.let_ x op Scope.hole) 0 (afterOp · x op))))
@@ -1258,6 +1460,22 @@ def showIdx (sc : Sc) : Nat → Idx → String
   | p, .sub i j => paren (p > 0) (showIdx sc 0 i ++ " - " ++ showIdx sc 1 j)
   | p, .smul n i => paren (p > 1) (toString n ++ "*" ++ showIdx sc 2 i)
 
+/-- The printed head of a window operation (name and bracket); `none` for every other extern. -/
+def showWinExt (sc : Sc) : ExtName → Option String
+  | .winSplit d o r al wr mw =>
+      some s!"winSplit[{showIdx sc 0 d}, {showIdx sc 0 o}, {showIdx sc 0 r}{showShape al wr mw}]"
+  | .winReg d n al wr mw w acc => some s!"winReg[{showIdx sc 0 d}, {n}{showShape al wr mw}, {w.bits}, {acc.name}]"
+  | .winSplitD d a al wr mw k => some s!"winSplitD[{showIdx sc 0 d}, {showIdx sc 0 a}{showShape al wr mw}, {k}]"
+  | .winReadAtD d a al wr mw w racc mo =>
+      some s!"winReadAtD[{showIdx sc 0 d}, {showIdx sc 0 a}{showShape al wr mw}, {w.bits}, {racc.name}, {mo.name}]"
+  | .winShare d a al wr mw => some s!"winShare[{showIdx sc 0 d}, {showIdx sc 0 a}{showShape al wr mw}]"
+  | .winReadS d a al wr mw w racc mo =>
+      some s!"winReadS[{showIdx sc 0 d}, {showIdx sc 0 a}{showShape al wr mw}, {w.bits}, {racc.name}, {mo.name}]"
+  | .regShare d w acc => some s!"regShare[{showIdx sc 0 d}, {w.bits}, {acc.name}]"
+  | .mmioRS d w acc mo => some s!"mmioReadS[{showIdx sc 0 d}, {w.bits}, {acc.name}, {mo.name}]"
+  | .mmioWS d w acc mo => some s!"mmioWriteS[{showIdx sc 0 d}, {w.bits}, {acc.name}, {mo.name}]"
+  | _ => none
+
 /-- A mode after `Ptr`/`Ptr?`/`Loc`: ` own`, ` pub`, ` dev`, or `[r]` (no space). -/
 def showMode (sc : Sc) : Mode → String
   | .own => " own" | .pub => " pub" | .rgn r => "[" ++ showIdx sc 0 r ++ "]" | .dev => " dev"
@@ -1354,6 +1572,7 @@ partial def showTy (env : Env) (sc : Sc) (p : Nat) : Ty → String
       s!", align {al}, {if wr then "rw" else "ro"}, {mw.bits}]"
   | .opq (.sreg d w acc) => "SReg[" ++ showIdx sc 0 d ++ s!", {w.bits}, {acc.name}]"
   | .opq (.line d) => "Line[" ++ showIdx sc 0 d ++ "]"
+  | .opq (.lent d c k) => "Lent[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 c.toTy ++ ", " ++ showIdx sc 0 k ++ "]"   -- (Lend) the token of a lent buffer
   | .intS i => "Int[" ++ showIdx sc 0 i ++ "]"
   | .fix sg w => fixName sg w
   | .lanes sg w => "Lanes" ++ fixName sg w
@@ -1437,11 +1656,26 @@ def showOp (env : Env) (sc : Sc) : Op → String
       "mmioWriteD[" ++ showIdx sc 0 d ++ s!", {w.bits}, {acc.name}, {mo.name}] " ++ showAt a
   | .ext (.regAtD d n w acc st tk k) a =>
       "regAtD[" ++ toString k ++ " of " ++ showTy env sc 0 (.opq (.blkD d n w acc st tk)) ++ "] " ++ showAt a
+  | .ext (.lnNew d τ k) a =>   -- (Lend) as the parser reads it
+      "lnNew[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 τ ++ ", " ++ showIdx sc 0 k ++ "] " ++ showAt a
+  | .ext (.lend d τ k) a =>   -- (Lend) as the parser reads it
+      "lend[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 τ ++ ", " ++ showIdx sc 0 k ++ "] " ++ showAt a
+  | .ext (.takeBack d τ k) a =>   -- (Lend) as the parser reads it
+      "takeBack[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 τ ++ ", " ++ showIdx sc 0 k ++ "] " ++ showAt a
+  | .ext (.lnTry d τ k) a =>   -- (Lend) as the parser reads it
+      "lnTry[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 τ ++ ", " ++ showIdx sc 0 k ++ "] " ++ showAt a
+  | .ext (.lendTry d τ k) a =>   -- (lendTry) as the parser reads it
+      "lendTry[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 τ ++ ", " ++ showIdx sc 0 k ++ "] " ++ showAt a
+  | .ext (.devMapO d τ k) a =>   -- (devMapO) as the parser reads it
+      "devMapO[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 τ ++ ", " ++ showIdx sc 0 k ++ "] " ++ showAt a
   | .ext (.devMap d τ k) a =>
       "devMap[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 τ ++
         (match k with | some k => ", " ++ showIdx sc 0 k | none => "") ++ "] " ++ showAt a
+  | .ext (.devMapR d τ k) a =>
+      "devMapR[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 τ ++
+        (match k with | some k => ", " ++ showIdx sc 0 k | none => "") ++ "] " ++ showAt a
   | .ext (.devUnmap d) a => "devUnmap[" ++ showIdx sc 0 d ++ "] " ++ showAt a
-  | .ext n a => n.name ++ " " ++ showAt a
+  | .ext n a => (showWinExt sc n).getD n.name ++ " " ++ showAt a
   | .isTy a τ => "isTy[" ++ showTy env sc 0 τ ++ "] " ++ showAt a
   | .devNew hd len τ => "devNew[" ++ showTy env sc 0 τ ++ "] " ++ showAt hd ++
       (match len with | some l => " " ++ showAt l | none => "")

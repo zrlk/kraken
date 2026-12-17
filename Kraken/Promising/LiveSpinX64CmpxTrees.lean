@@ -107,15 +107,18 @@ theorem exec_movc (st : State) (h : At st 2) :
 /-- `lock cmpxchgl %ecx,(lock)` (position 3): a locked (`acqRel`) RMW of the
 lock that writes `%ecx`'s low word iff the old low word is `%eax`'s; after
 it, `ZF` is set iff it was, and the private memory is unchanged. -/
-theorem exec_cmpxchg (st : State) (h : At st 3) (hdm : Mem.loadInt st.st.1.dmem (symC "lock") 4 = none) :
+theorem exec_cmpxchg (st : State) (h : At st 3) (hdm : Mem.loadInt st.st.1.dmem (symC "lock") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symC "lock") = true) :
     ∃ g : Val → MachineData, (∀ v, (g v).dmem = st.st.1.dmem ∧
         ((g v).status.zf = true ↔ BitVec.setWidth 32 v = eax st.st.1)) ∧
       isa.exec st = some (.rmw .acqRel false ⟨symC "lock", 4⟩
         (fun old => if BitVec.setWidth 32 old = eax st.st.1 then
           some (BitVec.setWidth 128 (st.st.1.regs.get (.low .rcx .W32))) else none)
         fun v => .done (goto st (g v) (pcA 4))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [next_pc h (by decide)]
-  refine ⟨_, ?_, by cell h 3 [hdm, symC]; rfl⟩
+  refine ⟨_, ?_, by cell h 3 [hdm, symC, EvTree.accessChecked, hal_ok0, hal_ok1]; rfl⟩
   intro v
   refine ⟨by split <;> rfl, ?_⟩
   change (eax st.st.1 - BitVec.setWidth 32 v == 0#32) = true ↔ _
@@ -129,11 +132,14 @@ theorem exec_jne (st : State) (h : At st 4) :
   by_cases hz : st.st.1.status.zf <;> cell h 4 [hz]
 
 /-- `movl (counter),%edx` (position 5): a plain load of the counter. -/
-theorem exec_ldc (st : State) (h : At st 5) (hdc : Mem.loadInt st.st.1.dmem (symC "counter") 4 = none) :
+theorem exec_ldc (st : State) (h : At st 5) (hdc : Mem.loadInt st.st.1.dmem (symC "counter") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symC "counter") = true) :
     ∃ g : Val → MachineData, (∀ v, (g v).dmem = st.st.1.dmem) ∧
       isa.exec st = some (.load .plain false ⟨symC "counter", 4⟩ fun v => .done (goto st (g v) (pcA 6))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [next_pc h (by decide)]
-  refine ⟨_, ?_, by cell h 5 [hdc, symC]; rfl⟩
+  refine ⟨_, ?_, by cell h 5 [hdc, symC, EvTree.accessChecked, hal_ok0, hal_ok1]; rfl⟩
   intro _; rfl
 
 /-- `addl $1,%edx` (position 6). -/
@@ -144,18 +150,24 @@ theorem exec_add (st : State) (h : At st 6) :
   rfl
 
 /-- `movl %edx,(counter)` (position 7): a plain store to the counter. -/
-theorem exec_stc (st : State) (h : At st 7) (hdc : Mem.loadInt st.st.1.dmem (symC "counter") 4 = none) :
+theorem exec_stc (st : State) (h : At st 7) (hdc : Mem.loadInt st.st.1.dmem (symC "counter") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symC "counter") = true) :
     ∃ (v : Val) (md : MachineData), md.dmem = st.st.1.dmem ∧
       isa.exec st = some (.store .plain false ⟨symC "counter", 4⟩ v fun _ => .done (goto st md (pcA 8))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [next_pc h (by decide)]
-  refine ⟨_, _, ?_, by cell h 7 [hdc, symC]; exact ⟨rfl, rfl⟩⟩
+  refine ⟨_, _, ?_, by cell h 7 [hdc, symC, EvTree.accessChecked, hal_ok0, hal_ok1]; exact ⟨rfl, rfl⟩⟩
   rfl
 
 /-- `movl $0,(lock)` (position 8): the unlock, a plain store of `0`. -/
-theorem exec_unlock (st : State) (h : At st 8) (hdm : Mem.loadInt st.st.1.dmem (symC "lock") 4 = none) :
+theorem exec_unlock (st : State) (h : At st 8) (hdm : Mem.loadInt st.st.1.dmem (symC "lock") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symC "lock") = true) :
     isa.exec st = some (.store .plain false ⟨symC "lock", 4⟩ 0#128 fun _ => .done (goto st st.st.1 (pcA 9))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [next_pc h (by decide)]
-  cell h 8 [hdm, symC]
+  cell h 8 [hdm, symC, EvTree.accessChecked, hal_ok0, hal_ok1]
 
 /-- `jmp done` (position 9): to the exit label. -/
 theorem exec_jmp (st : State) (h : At st 9) :

@@ -46,6 +46,10 @@ inductive TailOf : Expr → Expr → Prop
       TailOf t ok → TailOf t (.cas acq rel w e v x ok fail)
   | casFail {t : Expr} (acq rel : Bool) (w e v : At) (x : String) (ok : Expr) {fail : Expr} :
       TailOf t fail → TailOf t (.cas acq rel w e v x ok fail)
+  | caseL {t : Expr} (a : At) (x : String) {e₁ : Expr} (y : String) (e₂ : Expr) :
+      TailOf t e₁ → TailOf t (.case a x e₁ y e₂)
+  | caseR {t : Expr} (a : At) (x : String) (e₁ : Expr) (y : String) {e₂ : Expr} :
+      TailOf t e₂ → TailOf t (.case a x e₁ y e₂)
 
 /-- **Every point of the lowering walk is a `TailOf` the body.** -/
 theorem lowerEnvs2_tail {cx : Scc.Lower.Ctx} :
@@ -136,6 +140,19 @@ theorem lowerEnvs2_tail {cx : Scc.Lower.Ctx} :
           · intro hq; exact .casFail _ _ _ _ _ _ _ (ihn _ _ q hq)
           · simp
       · simp
+  | case a x e₁ y e₂ ih1 ih2 =>
+    intro env n q hq
+    simp only [lowerEnvs2, List.mem_cons] at hq
+    rcases hq with rfl | hq
+    · exact .refl _
+    · revert hq; split
+      · intro hq
+        rcases List.mem_append.1 hq with hq | hq
+        · exact .caseL _ _ _ _ (ih1 _ _ q hq)
+        · revert hq; split
+          · intro hq; exact .caseR _ _ _ _ (ih2 _ _ q hq)
+          · simp
+      · simp
   | _ =>
     intro env n q hq
     simp only [lowerEnvs2, List.mem_singleton] at hq
@@ -191,6 +208,8 @@ theorem body2_tail {c2 : Cx2} {t e : Expr} (ht : TailOf t e) :
   | nonnull => intro cs bufs scope h; simp [body2] at h
   | casOk => intro cs bufs scope h; simp [body2] at h
   | casFail => intro cs bufs scope h; simp [body2] at h
+  | caseL => intro cs bufs scope h; simp [body2] at h
+  | caseR => intro cs bufs scope h; simp [body2] at h
 
 /-- **A call at a `TailOf` an `Accepted2` body passes `body2`'s call
 check**: the output extern's name with the extern, or an ordinary callee
@@ -275,6 +294,9 @@ theorem body2_call {cx : Scc.Lower.Ctx} {c2 : Cx2} :
     intro env n cs bufs scope hb
     simp [body2] at hb
   | cas =>
+    intro env n cs bufs scope hb
+    simp [body2] at hb
+  | case =>
     intro env n cs bufs scope hb
     simp [body2] at hb
   | _ =>
@@ -377,7 +399,7 @@ theorem callOrder2T {p : Prog} (hacc : Accepted2 p = true) {j : Nat} {d : Decl}
     rw [hx] at this; cases this
   · -- `g` is among the names before `d`: the block it names is in `A`, compiled.
     simp only [callee2, Scc.Lower.callee1, Bool.and_eq_true, List.contains_iff_mem] at hcl
-    obtain ⟨ag, hag, hagn⟩ := List.mem_map.1 (hE g hcl.1.1)
+    obtain ⟨ag, hag, hagn⟩ := List.mem_map.1 (hE g hcl.1.1.1)
     have hdgm := List.mem_of_find?_eq_some hf
     have hdgn : dg.name = g := by simpa using List.find?_some hf
     have hagp : ag ∈ p := by rw [hp]; simp [hag]

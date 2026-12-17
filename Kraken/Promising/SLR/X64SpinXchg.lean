@@ -222,7 +222,7 @@ theorem wp_xchg {P : Params} {A : Arch} {tid : Nat} (hLC : P.Lk ≠ P.C) (hxo : 
   intro cl c r g g₀ rF t tree hW ht hF hL hp hph hpp hg₀ hex E hM hWf hnp hOP
   have hn := lt_size_of_get? ht
   have hnd : t.prom.Nodup := hM.promNodup tid t ht
-  rw [exec_xchg t.st (hF.at hp (by decide)) hF.rdi hF.dl] at hex
+  rw [exec_xchg t.st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [Phase] at hph
   obtain ⟨hfr, hfw, heax⟩ := hph

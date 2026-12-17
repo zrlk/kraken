@@ -196,7 +196,7 @@ theorem a64_start_segWSG (hs : o.place.tail = .bare) {p : Prog} (hp : Scc.Lower.
     exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
   have hK0 : (ms []).K = some Scc.Sem.A64.abi := by rw [hms]; rfl
   -- the switch's and `scc_rt_main`'s states, the user field at a room no region holds
-  have hs3 := swUW_gen_dt (F := FE) (R := entryR E) (D := 2 ^ 65) (Dt := Dt) (p := p) (lbl' := lbl)
+  have hs3 := swUW_gen_dt (hT8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (F := FE) (R := entryR E) (D := 2 ^ 65) (Dt := Dt) (p := p) (lbl' := lbl)
     (ms := ms []) (Post := UPostS p lbl Spike.Lib.A64Consumer.c0) (ZU := ZU) (L := D + 48) hI hrc.tail hrc.main
     hC0 (fun c v hv => hv.1 ▸ hC0) hmph hsw h16' hok (by omega) (by omega) (by omega) (by omega) (by decide)
     hmr hsub hfit

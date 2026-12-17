@@ -44,7 +44,7 @@ namespace Kraken.Promising.X64
 /-! ## The split run: unmapped accesses against the Promising memory -/
 
 /-- `loadPieces` against the Promising memory `mem`, as `seqRun` serves it:
-`k` holds of the bytes read (a piece that crosses a cache line faults, which
+`k` holds of the bytes read (a piece that is not 8-byte aligned faults, which
 has no run). -/
 def loadPiecesMem (dmem : DataMem) (mem : Memory) (addr : BitVec 64) : Nat → (List UInt8 → Prop) → Prop
   | 0, k => k []
@@ -52,7 +52,7 @@ def loadPiecesMem (dmem : DataMem) (mem : Memory) (addr : BitVec 64) : Nat → (
     let rest (bs : List UInt8) : Prop := loadPiecesMem dmem mem (addr + 8) n fun bs' => k (bs ++ bs')
     match dmem.loadBytes addr 8 with
     | some bs => rest bs
-    | none => if crossesLine addr then True else rest (Int.toBytes 8 ((mem.finalVal (loc addr 8)).toNat : Int))
+    | none => if (!atomicOK 8 addr false) then True else rest (Int.toBytes 8 ((mem.finalVal (loc addr 8)).toNat : Int))
 
 /-- `storePieces` against the Promising memory `mem`: `k` holds of the
 private memory and the Promising memory after it. -/
@@ -63,7 +63,7 @@ def storePiecesMem (tid : Nat) (addr : BitVec 64) :
     match dmem.loadBytes addr 8 with
     | some _ => storePiecesMem tid (addr + 8) n (bs.drop 8) (dmem.storeBytes addr (bs.take 8)) mem k
     | none =>
-      if crossesLine addr then True
+      if (!atomicOK 8 addr false) then True
       else storePiecesMem tid (addr + 8) n (bs.drop 8) dmem
         (mem.append { loc := loc addr 8, val := (pieceVal (bs.take 8)).setWidth 128, tid }).1 k
 
@@ -130,7 +130,7 @@ theorem loadPiecesMem_sound {σ : Type} {tid : Nat} {Q : σ → Memory → Prop}
     | none =>
       rw [hbs] at h
       dsimp only at h ⊢
-      cases hc : crossesLine addr
+      cases hc : (!atomicOK 8 addr false)
       · simp only [hc, Bool.false_eq_true, ite_false] at h ⊢
         exact ih _ _ _ (fun bs' h' => hk _ h') h
       · simp only [hc, ite_true, EvTree.AllSeq]
@@ -153,7 +153,7 @@ theorem storePiecesMem_sound {σ : Type} {tid : Nat} {Q : σ → Memory → Prop
     | none =>
       rw [hbs] at h
       dsimp only at h ⊢
-      cases hc : crossesLine addr
+      cases hc : (!atomicOK 8 addr false)
       · simp only [hc, Bool.false_eq_true, ite_false] at h ⊢
         exact ⟨ih _ _ _ _ _ _ hk h, fun h => nomatch h⟩
       · simp only [hc, ite_true, EvTree.AllSeq]
@@ -167,8 +167,8 @@ theorem _root_.Effects.allMem_sound {tid : Nat} {Q : MachineState → Memory →
   | unimplemented msg => intro mem h; exact h.elim
   | syscall => intro mem h; exact h.elim
   | gp_unaligned addr w => intro mem h; exact h.elim
-  | nonmem_load dmem addr w ret ih => intro mem h; exact ih _ _ mem h
-  | nonmem_store dmem addr v ret ih => intro mem h; exact ⟨ih _ _ h, fun h => nomatch h⟩
+  | nonmem_load dmem addr w ret ih => intro mem h; exact EvTree.allSeq_accessChecked (ih _ _ mem h)
+  | nonmem_store dmem addr v ret ih => intro mem h; exact EvTree.allSeq_accessChecked ⟨ih _ _ h, fun h => nomatch h⟩
   | @undefined α inst ret ih =>
     intro mem h
     cases inst with
@@ -179,12 +179,15 @@ theorem _root_.Effects.allMem_sound {tid : Nat} {Q : MachineState → Memory →
   | require_read_access addr w ok ih => intro mem h; exact ih () mem h
   | require_write_access addr w ok ih => intro mem h; exact ih () mem h
   | require_exec_access p ok ih => intro mem h; exact ih () mem h
-  | sync_load k xcl dmem addr w ret ih => intro mem h; exact ih _ _ mem h
-  | sync_store k xcl dmem addr v ret ih => intro mem h; exact ⟨ih _ _ _ h.1, fun hx => ih _ _ _ (h.2 hx)⟩
+  | sync_load k xcl dmem addr w ret ih => intro mem h; exact EvTree.allSeq_accessChecked (ih _ _ mem h)
+  | sync_store k xcl dmem addr v ret ih =>
+    intro mem h; exact EvTree.allSeq_accessChecked ⟨ih _ _ _ h.1, fun hx => ih _ _ _ (h.2 hx)⟩
   | rmw k dmem addr w op ret ih =>
     intro mem h
     simp only [Effects.AllMem, loc] at h
-    simp only [toEv, EvTree.access_empty, EvTree.AllSeq, Option.map]
+    simp only [toEv, accessH]
+    apply EvTree.allSeq_accessChecked
+    simp only [EvTree.access_empty, EvTree.AllSeq, Option.map]
     split at h <;> rename_i hop <;> simp only [hop] <;> exact ih _ _ _ h
   | fence k ok ih => intro mem h; exact ih () mem h
   | require_read_access_avx addr w atomic ok ih => intro mem h; exact ih () mem h

@@ -95,35 +95,37 @@ set_option hygiene false in
 /-- The first stack's top. -/
 local notation "TOP" => stacksA (Ly).lab + 0#64 + 16384#64
 
-/-- **`H1RestXW.hAW` at the setup frame's contexts `CxOkH`**: at every
-family `J`, reachable placement `L`, `ls` and context `CxOkH` of the `j`th
-block, the rebased region `rbR RC` below the allocator's frame (`-D1 + 8`
-past the frame row `fS + 8 ≤ nS` and `nS + 48 + 208 ≤ D1`) and at every
-allocation of the body the returned base's store inside `W2`
-(`allocStore_w2`: the region's facts from `PRE` and the bounds, `hFO` by
-`stackOff_callee` twice and `stackOff_rbR`, the frame `[fr]` placed at no
-label and so at every placement, the continuation's walk facts by
-`PtC2.newBufW`, `elem2` by `hTn`, `FrOk2` along the setup frame's run). -/
-theorem hAW_CxOkHX (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+/-- **`hAW_CxOkHX` at a chooser `FCr`** (`CxOkHF`; the facts `H : SFacts` in
+place of `Accepted2`, the chooser's frames at the frame row `hfr`). -/
+theorem hAW_CxOkHXF (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (FCr : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d → d.name = "rodata" →
+      FnCode2 (LY0).exe (LY0).prog (LY0).endPc
+        (fun ra => Spike.Lib.X64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+          Spike.Lib.X64.PhRec.ph LY0 ((LY0).lab raL).toBitVec.toNat)
+        (fun ra => CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab
+          (Int64.ofBitVec ra)) (imms2Me Λ p) (TailAt2 p j) d)
+    (hfr : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d) (hn : d.name = "rodata") (fS : Nat),
+      (∀ f, f ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs → f.checkStack = true →
+        f.name = Scc.Lower.Names.user "rodata" → (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size = fS) →
+      (FCr j d hd hn).fr.size = fS)
     (hTn : ∀ j d, (compiled2 p)[j]? = some d →
       ∀ x cn τ e, TailAt2 p j (.let_ x (.newBuf cn τ) e) → Scc.Lower.elem2 τ = true)
     {Dt : State → Prop} (J : InvS) :
     ∀ L ls, Reach (Ar) (fun _ => none) (fun _ => 0) L ls →
-    ∀ j d (hd : (compiled2 p)[j]? = some d) R F fs fp ra tp G0 Ab, CxOkH h hp j R F fs fp ra tp G0 Ab →
-      (rbR R).lo ≤ -Spike.Lib.X64.Flow.NewBuf.allocAbortDepth ((fnCode2OfPMe hp h Λ j d hd).fr.size : Int) ∧
-      AllocStoreAt p L ls (fnCode2OfPMe hp h Λ j d hd).lcx (fnCode2OfPMe hp h Λ j d hd).fr
+    ∀ j d (hd : (compiled2 p)[j]? = some d) (hn : d.name = "rodata") R F fs fp ra tp G0 Ab,
+      CxOkHF h FCr j R F fs fp ra tp G0 Ab →
+      (rbR R).lo ≤ -Spike.Lib.X64.Flow.NewBuf.allocAbortDepth ((FCr j d hd hn).fr.size : Int) ∧
+      AllocStoreAt p L ls (FCr j d hd hn).lcx (FCr j d hd hn).fr
         (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
-        ((fnCode2OfPMe hp h Λ j d hd).Bl ra)
+        ((FCr j d hd hn).Bl ra)
         (fun L ls s c => (W2R J Dt L ls) s c fs) KT (LY0).exe (LY0).endPc (rbR R) F ((MSR J L ls) fs) fp ra tp
         G0 (imms2Me Λ p) (TailAt2 p j) (RetLk d.retTy) := by
-  intro L ls _ j d hd R F fs fp ra tp G0 Ab hc
-  obtain ⟨d', hd', L', D1, fS, nS, v, g, fr, J', hn, hfS, hnS, hL0, hLm, hL8, hD18, hL1, hrow,
+  intro L ls _ j d hd hn R F fs fp ra tp G0 Ab hc
+  obtain ⟨d', hd', L', D1, fS, nS, v, g, fr, J', hn', hfS, hnS, hL0, hLm, hL8, hD18, hL1, hrow,
     ⟨hR0, hR8, hF', hFF, -, -, hct, -⟩, -, -, rfl, rfl, rfl, rfl, rfl, rfl, -⟩ := hc
   obtain rfl : d = d' := Option.some.inj (hd.symm.trans hd')
-  obtain ⟨w, -, -, hmem, hcx⟩ := fnCode2OfPMe_spec2 hp h Λ j d hd
-  have hframe : (fnCode2OfPMe hp h Λ j d hd).fr.size = fS := by
-    rw [hcx]; exact hrow _ hmem rfl (by show Scc.Lower.Names.user d.name = _; rw [hn])
-  have hpN := Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp
+  have hframe : (FCr j d hd hn).fr.size = fS := hfr j d hd hn fS hrow
+  have hpN := H.zb
   have hlo1 : ((swR v (-L') 0).callee (-8 - 0) (8 - L') 8
       |>.callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8).lo ≤ -8 := by
     show -D1 ≤ -8; omega
@@ -133,26 +135,26 @@ theorem hAW_CxOkHX (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lowe
   have hb := rbR_base hR0 hlo1 hhi1
   have hlo : (rbR ((swR v (-L') 0).callee (-8 - 0) (8 - L') 8
       |>.callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8)).lo ≤
-      -Spike.Lib.X64.Flow.NewBuf.allocAbortDepth ((fnCode2OfPMe hp h Λ j d hd).fr.size : Int) := by
+      -Spike.Lib.X64.Flow.NewBuf.allocAbortDepth ((FCr j d hd hn).fr.size : Int) := by
     simp only [Spike.Lib.X64.Flow.NewBuf.allocAbortDepth, Spike.Lib.X64.Flow.NewBuf.allocFrame]
     show -D1 + 8 ≤ _; rw [hframe]; omega
   have hlo0 : (rbR ((swR v (-L') 0).callee (-8 - 0) (8 - L') 8
       |>.callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8)).lo ≤
-      -((fnCode2OfPMe hp h Λ j d hd).fr.size : Int) := by
+      -((FCr j d hd hn).fr.size : Int) := by
     show -D1 + 8 ≤ _; rw [hframe]; omega
   have hhi : (0 : Int) ≤ (rbR ((swR v (-L') 0).callee (-8 - 0) (8 - L') 8
       |>.callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8)).hi := by
     show (0 : Int) ≤ 8 + 8; decide
   have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
-  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2 h hp hs') (rtCodeOkS_setupWords2 h hp hs')).1
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2F h H hs') (rtCodeOkS_setupWords2F h H hs')).1
   have hZ := setupMC_Z _ hsw
   refine ⟨hlo, ?_⟩
   intro c0 pc kk x cn τ e env n lits cs bufs tk kv en em hh hc0 hT hfr _ _ _ hpt
   obtain ⟨-, -, -, -, -, hIt, hIc, hlbe⟩ := PtC2.newBufW hpt
   intro lw off zs zc z k _ hoff _ _ _ hCd' lbl' lsize' hl' _
   have hI := Spike.Lib.X64.PhRec.instOk_ofPlaceOK h (Scc.Lower.imms2Of p) (rS := rS0 (Ly))
-  exact allocStore_w2 hI (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) (fnCode2OfPMe hp h Λ j d hd).hf
-    (fnCode2OfPMe hp h Λ j d hd).h1 (rbR_ok hR0 hlo1 hhi1) (by omega) hlo
+  exact allocStore_w2 hI (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) (FCr j d hd hn).hf
+    (FCr j d hd hn).h1 (rbR_ok hR0 hlo1 hhi1) (by omega) hlo
     (by show (16 : Int) ≤ 8 + 8; decide) (by show (-D1 + 8) % 8 = 0; omega)
     (by show ((8 : Int) + 8) % 8 = 0; decide)
     (Spike.Lib.X64.Rt.rS0_sub _) (Spike.Lib.X64.Rt.fitS_of_sub _ (Spike.Lib.X64.Rt.rS0_sub _))
@@ -180,11 +182,42 @@ theorem hAW_CxOkHX (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lowe
           (by show _ < (0 : Int); omega) (by decide) H.1.1.2.2 H.1.2)
         H.2)
     (rbR_fstable hR0 hlo1 hhi1 hF') hpN
-    (fun _ _ hr => regionOff_of_rsOf (fnCode2OfPMe hp h Λ j d hd).hf hlo0 hhi hr)
-    (fun s _ => (framesPlaced_setup h hp hty hct s).imp fun _ hB =>
+    (fun _ _ hr => regionOff_of_rsOf (FCr j d hd hn).hf hlo0 hhi hr)
+    (fun s _ => (framesPlaced_setupF h H hty hct s).imp fun _ hB =>
       framesPlacedInI_mono_lbl (fun _ _ hl => by cases hl) hB)
     (hTn j d hd x cn τ e hT) hfr hl' (fun h => nomatch h)
     (FrOk2.runM hpN hc0 (FrOk2.step hpN (hct.step []) (hf0_start2 hty _))) hoff hCd' hIt hIc hlbe
+
+/-- **`H1RestXW.hAW` at the setup frame's contexts `CxOkH`**: at every
+family `J`, reachable placement `L`, `ls` and context `CxOkH` of the `j`th
+block, the rebased region `rbR RC` below the allocator's frame (`-D1 + 8`
+past the frame row `fS + 8 ≤ nS` and `nS + 48 + 208 ≤ D1`) and at every
+allocation of the body the returned base's store inside `W2`
+(`allocStore_w2`: the region's facts from `PRE` and the bounds, `hFO` by
+`stackOff_callee` twice and `stackOff_rbR`, the frame `[fr]` placed at no
+label and so at every placement, the continuation's walk facts by
+`PtC2.newBufW`, `elem2` by `hTn`, `FrOk2` along the setup frame's run). -/
+theorem hAW_CxOkHX (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (hTn : ∀ j d, (compiled2 p)[j]? = some d →
+      ∀ x cn τ e, TailAt2 p j (.let_ x (.newBuf cn τ) e) → Scc.Lower.elem2 τ = true)
+    {Dt : State → Prop} (J : InvS) :
+    ∀ L ls, Reach (Ar) (fun _ => none) (fun _ => 0) L ls →
+    ∀ j d (hd : (compiled2 p)[j]? = some d) R F fs fp ra tp G0 Ab, CxOkH h hp j R F fs fp ra tp G0 Ab →
+      (rbR R).lo ≤ -Spike.Lib.X64.Flow.NewBuf.allocAbortDepth ((fnCode2OfPMe hp h Λ j d hd).fr.size : Int) ∧
+      AllocStoreAt p L ls (fnCode2OfPMe hp h Λ j d hd).lcx (fnCode2OfPMe hp h Λ j d hd).fr
+        (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
+        ((fnCode2OfPMe hp h Λ j d hd).Bl ra)
+        (fun L ls s c => (W2R J Dt L ls) s c fs) KT (LY0).exe (LY0).endPc (rbR R) F ((MSR J L ls) fs) fp ra tp
+        G0 (imms2Me Λ p) (TailAt2 p j) (RetLk d.retTy) := by
+  intro L ls hR j d hd R F fs fp ra tp G0 Ab hc
+  obtain ⟨d', hd', _, _, _, _, _, _, _, _, hn, -⟩ := id hc
+  have hn' : d.name = "rodata" := by rw [Option.some.inj (hd.symm.trans hd')]; exact hn
+  exact hAW_CxOkHXF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty (fun j d hd _ => fnCode2OfPMe hp h Λ j d hd)
+    (fun j d hd hn fS hrow => by
+      obtain ⟨w, -, -, hmem, hcx⟩ := fnCode2OfPMe_spec2 hp h Λ j d hd
+      show (fnCode2OfPMe hp h Λ j d hd).fr.size = fS
+      rw [hcx]; exact hrow _ hmem rfl (by show Scc.Lower.Names.user d.name = _; rw [hn]))
+    hTn J L ls hR j d hd hn' R F fs fp ra tp G0 Ab ((cxOkH_iffF h hp j R F fs fp ra tp G0 Ab).1 hc)
 
 /-- **`H1RestXW.hAW` at `CxOkH`** in the field's shape (`hAW_CxOkHX`, the
 family's start premise and the return address's phase unused): at the code
@@ -243,6 +276,9 @@ end Spike.Lib.LowerX64
 
 /-- info: 'Spike.Lib.LowerX64.hAW_CxOkHX' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.hAW_CxOkHX
+
+/-- info: 'Spike.Lib.LowerX64.hAW_CxOkHXF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.hAW_CxOkHXF
 
 /-- info: 'Spike.Lib.LowerX64.hAW_H1RestXW' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.hAW_H1RestXW

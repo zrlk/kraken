@@ -92,6 +92,13 @@ private theorem setWidth12_add_ne (addr : BitVec 64) (w : MemWidth) :
     (addr + w.bytesv).setWidth 12 ≠ addr.setWidth 12 := by
   cases w <;> simp [MemWidth.bytesv] <;> bv_omega
 
+/-- A 16-byte-aligned pair has naturally aligned halves. -/
+private theorem half_aligned {addr : BitVec 64} {w : MemWidth}
+    (h : EvTree.naturallyAligned (2 * w.bytes) addr = true) :
+    EvTree.naturallyAligned w.bytes addr = true ∧ EvTree.naturallyAligned w.bytes (addr + w.bytesv) = true := by
+  cases w <;> simp only [EvTree.naturallyAligned, MemWidth.bytes, MemWidth.bytesv, beq_iff_eq] at h ⊢ <;>
+    exact ⟨by omega, by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega⟩
+
 /-- **The aliased `CASP` tree is total**: as `caspTree_total`, with the effective locations of
 the two halves, which differ (normalising keeps the page offset). -/
 theorem caspTree_aliasG_total {σ : Type} {cf : AliasCfg} {ds' ds : Decls} {k : RmwKind} {addr : BitVec 64}
@@ -99,26 +106,33 @@ theorem caspTree_aliasG_total {σ : Type} {cf : AliasCfg} {ds' ds : Decls} {k : 
     (h : ∀ o1 o2, (EvTree.aliasG cf ds' (ret o1 o2)).Total A tid iv) :
     (EvTree.aliasG cf ds' (caspTree ds k addr cmp1 cmp2 new1 new2 ret)).Total A tid iv := by
   intro c hc hp hiv
+  unfold caspTree
+  split
+  · exact EvTree.Total.fault _ c hc hp hiv
+  rename_i hpa
+  obtain ⟨hal1, hal2⟩ := half_aligned (by simpa using hpa)
+  have ha1 : atomicOK ds.lse2 w.bytes addr true = true := by rw [atomicOK_eq]; exact hal1
+  have ha2 : atomicOK ds.lse2 w.bytes (addr + w.bytesv) true = true := by rw [atomicOK_eq]; exact hal2
   rcases h1 : ds.resolve addr w.bytes with m1 | l1
   · -- the first half faults
     refine EvTree.exists_run_choose 0 (EvTree.exists_run_choose 0 ?_)
-    simp only [EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, EvTree.access, h1]
+    simp only [accessH, EvTree.accessChecked, ha1, ha2, ite_true, EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, EvTree.access, h1]
     exact ⟨_, List.mem_singleton.mpr rfl⟩
   rcases EvTree.aliasAtG_eff cf ds' l1 with ⟨f1, hf1⟩ | ⟨L1, hL1, he1⟩
   · -- the first half's alias faults
     refine EvTree.exists_run_choose 0 (EvTree.exists_run_choose 0 ?_)
-    simp only [EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, EvTree.access, h1, hf1]
+    simp only [accessH, EvTree.accessChecked, ha1, ha2, ite_true, EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, EvTree.access, h1, hf1]
     exact ⟨_, List.mem_singleton.mpr rfl⟩
   rcases h2 : ds.resolve (addr + w.bytesv) w.bytes with m2 | l2
   · -- the second half faults: `succ = 0`, no write
     refine EvTree.exists_run_choose 0 (EvTree.exists_run_choose 0 ?_)
-    simp only [EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, Nat.reduceBEq,
+    simp only [accessH, EvTree.accessChecked, ha1, ha2, ite_true, EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, Nat.reduceBEq,
       Bool.false_eq_true, ite_false, EvTree.access, h1, h2, he1]
     refine EvTree.exists_run_rmw hc hp hiv fun _ _ _ _ _ => ?_
     exact ⟨_, List.mem_singleton.mpr rfl⟩
   rcases EvTree.aliasAtG_eff cf ds' l2 with ⟨f2, hf2⟩ | ⟨L2, hL2, he2⟩
   · refine EvTree.exists_run_choose 0 (EvTree.exists_run_choose 0 ?_)
-    simp only [EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, Nat.reduceBEq,
+    simp only [accessH, EvTree.accessChecked, ha1, ha2, ite_true, EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, Nat.reduceBEq,
       Bool.false_eq_true, ite_false, EvTree.access, h1, h2, he1, hf2]
     refine EvTree.exists_run_rmw hc hp hiv fun _ _ _ _ _ => ?_
     exact ⟨_, List.mem_singleton.mpr rfl⟩
@@ -133,7 +147,7 @@ theorem caspTree_aliasG_total {σ : Type} {cf : AliasCfg} {ds' ds : Decls} {k : 
   by_cases hm : ((c.mem.finalVal L1).setWidth w.bits == cmp1 && (c.mem.finalVal L2).setWidth w.bits == cmp2) = true
   · -- both halves match: `succ = 1`
     refine EvTree.exists_run_choose 1 (EvTree.exists_run_choose 0 ?_)
-    simp only [EvTree.aliasG, Fin.isValue, Fin.val_zero, Fin.val_one, beq_self_eq_true, ite_true, EvTree.access,
+    simp only [accessH, EvTree.accessChecked, ha1, ha2, ite_true, EvTree.aliasG, Fin.isValue, Fin.val_zero, Fin.val_one, beq_self_eq_true, ite_true, EvTree.access,
       h1, h2, he1, he2]
     obtain ⟨hm1, hm2⟩ := Bool.and_eq_true_iff.mp hm
     refine EvTree.exists_run_rmw hc hp hiv fun c' hb' hp' hiv' hmem' => ?_
@@ -145,13 +159,22 @@ theorem caspTree_aliasG_total {σ : Type} {cf : AliasCfg} {ds' ds : Decls} {k : 
     exact h _ _ c'' hb'' hp'' hiv''
   · -- some half mismatches: `succ = 0`, no write
     refine EvTree.exists_run_choose 0 (EvTree.exists_run_choose 0 ?_)
-    simp only [EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, Nat.reduceBEq,
+    simp only [accessH, EvTree.accessChecked, ha1, ha2, ite_true, EvTree.aliasG, Fin.isValue, Fin.val_zero, beq_self_eq_true, ite_true, Nat.reduceBEq,
       Bool.false_eq_true, ite_false, EvTree.access, h1, h2, he1, he2]
     refine EvTree.exists_run_rmw hc hp hiv fun c' hb' hp' hiv' hmem' => ?_
     simp only [Option.map_none] at hmem'
     refine EvTree.exists_run_rmw hb' hp' hiv' fun c'' hb'' hp'' hiv'' _ => ?_
     rw [hmem', Bool.eq_false_iff.mpr hm]
     exact h _ _ c'' hb'' hp'' hiv''
+
+/-- `Total` of an aliased alignment-checked access: the unaligned branch is a fault. -/
+theorem Total.aliasG_accessChecked {σ : Type} {cf : AliasCfg} {ds' ds : Decls} {ok : Bool} {rule : String}
+    {a : BitVec 64} {n : Nat} {k : Loc → EvTree σ}
+    (h : (EvTree.aliasG cf ds' (EvTree.access ds a n k)).Total A tid iv) :
+    (EvTree.aliasG cf ds' (EvTree.accessChecked ok rule ds a n k)).Total A tid iv := by
+  unfold EvTree.accessChecked; split
+  · exact h
+  · exact EvTree.Total.fault _
 
 /-- **Every aliased AArch64 event tree is total.** -/
 theorem toEv_aliasG_total (cf : AliasCfg) (ds' ds : Decls) (e : Effects) :
@@ -162,38 +185,61 @@ theorem toEv_aliasG_total (cf : AliasCfg) (ds' ds : Decls) (e : Effects) :
   | syscall => exact .fault _
   | unaligned_sp sp => exact .fault _
   | nonmem_load dmem addr w ret ih =>
-    simp only [toEv, EvTree.aliasG_access, EvTree.aliasG]
+    simp only [toEv, accessH]
+    refine Total.aliasG_accessChecked ?_
+    simp only [EvTree.aliasG_access, EvTree.aliasG]
     exact .access fun _ => .aliasAtG fun _ => .load fun _ => ih _ _
   | nonmem_store dmem addr v ret ih =>
-    simp only [toEv, EvTree.aliasG_access, EvTree.aliasG]
+    simp only [toEv, accessH]
+    refine Total.aliasG_accessChecked ?_
+    simp only [EvTree.aliasG_access, EvTree.aliasG]
     exact .access fun _ => .aliasAtG fun _ => .store fun _ => ih _
   | sync_load k xcl dmem addr w ret ih =>
-    simp only [toEv, EvTree.aliasG_access, EvTree.aliasG]
+    simp only [toEv, accessH]
+    refine Total.aliasG_accessChecked ?_
+    simp only [EvTree.aliasG_access, EvTree.aliasG]
     exact .access fun _ => .aliasAtG fun _ => .load fun _ => ih _ _
   | sync_store k xcl dmem addr v ret ih =>
-    simp only [toEv, EvTree.aliasG_access, EvTree.aliasG]
+    simp only [toEv, accessH]
+    refine Total.aliasG_accessChecked ?_
+    simp only [EvTree.aliasG_access, EvTree.aliasG]
     exact .access fun _ => .aliasAtG fun _ => .store fun _ => ih _ _
   | rmw k noRet dmem addr w op ret ih =>
-    simp only [toEv, EvTree.aliasG_access, EvTree.aliasG]
+    simp only [toEv, accessH]
+    refine Total.aliasG_accessChecked ?_
+    simp only [EvTree.aliasG_access, EvTree.aliasG]
     exact .access fun _ => .aliasAtG fun _ => .rmw fun _ => ih _ _
   | sync_load_pair k xcl dmem addr w ret ih =>
-    simp only [toEv]
+    simp only [toEv, accessH]
     split
-    · simp only [EvTree.aliasG_access, EvTree.aliasG]
+    · refine Total.aliasG_accessChecked ?_
+      simp only [EvTree.aliasG_access, EvTree.aliasG]
       exact .access fun _ => .aliasAtG fun _ => .load fun _ => ih _ _ _
-    · simp only [EvTree.aliasG_access, EvTree.aliasG]
-      exact .access fun _ => .aliasAtG fun _ => .load fun _ => .access fun _ => .aliasAtG fun _ => .load fun _ => ih _ _ _
+    · split
+      · exact EvTree.Total.fault _
+      · refine Total.aliasG_accessChecked ?_
+        simp only [EvTree.aliasG_access, EvTree.aliasG]
+        refine .access fun _ => .aliasAtG fun _ => .load fun _ => ?_
+        refine Total.aliasG_accessChecked ?_
+        simp only [EvTree.aliasG_access, EvTree.aliasG]
+        exact .access fun _ => .aliasAtG fun _ => .load fun _ => ih _ _ _
   | sync_store_pair k xcl dmem addr v1 v2 ret ih =>
-    simp only [toEv]
+    simp only [toEv, accessH]
     split
-    · simp only [EvTree.aliasG_access, EvTree.aliasG]
+    · refine Total.aliasG_accessChecked ?_
+      simp only [EvTree.aliasG_access, EvTree.aliasG]
       exact .access fun _ => .aliasAtG fun _ => .store fun _ => ih _ _
-    · simp only [EvTree.aliasG_access, EvTree.aliasG]
-      refine .access fun _ => .aliasAtG fun _ => .store fun ok => ?_
-      cases ok
-      · simpa using ih _ _
-      · simp only [ite_true, EvTree.aliasG_access, EvTree.aliasG]
-        exact .access fun _ => .aliasAtG fun _ => .store fun _ => ih _ _
+    · split
+      · exact EvTree.Total.fault _
+      · refine Total.aliasG_accessChecked ?_
+        simp only [EvTree.aliasG_access, EvTree.aliasG]
+        refine .access fun _ => .aliasAtG fun _ => .store fun ok => ?_
+        cases ok
+        · simpa using ih _ _
+        · simp only [ite_true]
+          refine Total.aliasG_accessChecked ?_
+          simp only [EvTree.aliasG_access, EvTree.aliasG]
+          exact .access fun _ => .aliasAtG fun _ => .store fun _ => ih _ _
   | rmw_pair k dmem addr cmp1 cmp2 new1 new2 ret ih =>
     simp only [toEv]
     exact caspTree_aliasG_total fun _ _ => ih _ _ _
@@ -251,10 +297,7 @@ instance aisaLSE2_execTotal (c : AliasCfg) : (aisaLSE2 c).ExecTotal where
       · cases h0; exact EvTree.Total.map_aliasG (toEv_aliasG_total _ _ _ _)
       · split at h0
         · cases h0; exact EvTree.Total.map_aliasG (toEvCASP_aliasG_total _ _ _ _)
-        · simp only [exec] at h0
-          split at h0
-          · cases h0
-          · cases h0; exact EvTree.Total.map_aliasG (toEv_aliasG_total _ _ _ _)
+        · cases h0; exact EvTree.Total.map_aliasG (toEv_aliasG_total _ _ _ _)
 
 variable {st : State} {sz : Nat} {c : AliasCfg}
 
@@ -262,20 +305,20 @@ variable {st : State} {sz : Nat} {c : AliasCfg}
 theorem aexec_ldr {dst : RegOrZr .W64} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W64, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
     {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
-    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) :
     (aisaLSE2 c).exec st = some (EvTree.aliasG c st.decls (.access st.decls a 8 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst (v.setWidth 64) }))) :=
-  ISA.aliasedG_exec_of (exec_ldr hc ha hdm)
+  ISA.aliasedG_exec_of (exec_ldr hc ha hdm hal)
 
 /-- `ldr`, strict sized declarations: `exec_ldr`'s shape at the normal address. -/
 theorem aexec_ldr_strict {dst : RegOrZr .W64} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W64, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
     {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
-    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hs : st.decls.StrictSized)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) (hs : st.decls.StrictSized)
     (hg : EvTree.AliasGoodG c st.decls a 8) :
     (aisaLSE2 c).exec st = some (.access st.decls (c.norm a) 8 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst (v.setWidth 64) })) := by
-  refine (aexec_ldr hc ha hdm).trans ?_
+  refine (aexec_ldr hc ha hdm hal).trans ?_
   rw [EvTree.aliasG_access_load hs hg]
   rfl
 
@@ -284,12 +327,12 @@ normal footprint. -/
 theorem aexec_ldr_coloured {dst : RegOrZr .W64} {n : XReg} {i : Int64}
     (hc : CellAt st (.instr ⟨.W64, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
     {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
-    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hag : st.decls.AgreesAt a 8)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) (hag : st.decls.AgreesAt a 8)
     (hcol : c.coloured a = true) (hn : c.hitsNoAlias (c.norm a) 8 = false)
     (hagN : st.decls.AgreesAt (c.norm a) 8) :
     (aisaLSE2 c).exec st = some (.load .plain false ⟨c.norm a, 8⟩ fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst (v.setWidth 64) })) := by
-  refine (ISA.aliasedG_exec_of (exec_ldr_agrees hc ha hdm hag)).trans ?_
+  refine (ISA.aliasedG_exec_of (exec_ldr_agrees hc ha hdm hal hag)).trans ?_
   simp only [EvTree.aliasG, EvTree.aliasAtG_of_coloured (l := ⟨a, 8⟩) hcol hn]
   rw [access_agrees hagN]
   rfl

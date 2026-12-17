@@ -148,6 +148,10 @@ theorem term2_allIns {k : Nat} {t : Scc.IR.Term} (ht : TermC2 t) (hr : ∀ ws, t
     cases ok_inj h
     refine allIns_append (allIns_append (allIns_getOp ha) (allIns_getOp hb)) ?_
     simp [AllIns, cmpReg, jcc, jmp, directives, ins, isIns]
+  | tail g ws hn =>
+    obtain ⟨ls, hg, rfl⟩ := term_tail_inv hn h
+    refine allIns_append (allIns_append (allIns_getOps hg) (allIns_leave cx)) ?_
+    simp [AllIns, jmp, directives, ins, isIns]
 
 end Emit
 
@@ -240,6 +244,10 @@ theorem term2_head {k : Nat} {t : Scc.IR.Term} (ht : TermC2 t) {c2 : List Item} 
     obtain ⟨F, -, h⟩ := bind_eq_ok h
     cases ok_inj h
     simp [directives_append, cmpReg, ins, directives]
+  | tail g ws hn =>
+    refine headIns_of_all (term2_allIns (.tail g ws hn) (fun _ h => by cases h) h) ?_
+    obtain ⟨ls, -, rfl⟩ := term_tail_inv hn h
+    simp [directives_append, jmp, ins, directives]
 
 /-- **An `InstC2` instruction's code keeps a following instruction first**:
 instructions only, or a call's (its arguments' loads, then the `bl`). -/
@@ -465,6 +473,7 @@ theorem codeC2_of_seg (hm : cx.maps = true)
       cases htm with
       | ret ws => exact ⟨ws, rfl⟩
       | br => exact absurd (fun _ h => by cases h) hr
+      | tail => exact absurd (fun _ h => by cases h) hr
     obtain ⟨hn, lw, hg, rfl⟩ := term_retN_inv ht
     generalize hX : cx.local s!"x{k}" = X at hseg hph hrl
     generalize hT : directives (lw ++ cx.leave) = T

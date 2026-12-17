@@ -55,7 +55,7 @@ example (hC0 : CFacts ret0Λ ret0Λ.static c0) {top : BitVec 64} (h8 : top.toNat
     (by decide) (by show _ < (0 : Int); decide) (by show _ ≤ (0 : Int); decide)
   have hb0 : (((swR top (-80) 0).callee (-8 - 0) (-72) 8).base.toNat : Int) = top.toNat + (-8 - 0) :=
     Region.callee_base hok (by show (-80 : Int) ≤ _; decide) (by decide) (by show _ < (0 : Int); decide)
-  exact mainUW_gen ret0_instOk ret0_mainUIn hC0 (fun _ _ h => h.1 ▸ hC0) ret0_mainPh hR (by omega)
+  exact mainUW_gen (hL8 := by simp only []; decide) ret0_instOk ret0_mainUIn hC0 (fun _ _ h => h.1 ▸ hC0) ret0_mainPh hR (by omega)
     (by show (-72 : Int) ≤ _; decide) (by show (0 : Int) ≤ 8; decide) (by show (-72 : Int) % 8 = 0; decide)
     (by show (8 : Int) % 8 = 0; decide) (by decide) (by decide) (by decide) (by decide) ret0_limMapped
     (fun _ h => h.1.1.2) hsub hfit

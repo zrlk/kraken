@@ -89,7 +89,7 @@ theorem startTcb_WS (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep L
   have hpin : Spike.Lib.A64.Flow.Ret0.pinA L.lab = L.pinA := L.lab_pin
   have h0 : ∃ j < 7, L.pinA + 0#64 = L.pinA + BitVec.ofNat 64 (8 * j) := ⟨0, by decide, by simp⟩
   have hP := tcbPhW (Λ := L.Λ) (a := a) hΛ hlab hs
-  have hT := Spike.Lib.A64.Rt.tcbW_gen (rS := rS) (lbl := lbl') (instOkWS (a := a) (rS := rS) hp hlo hlab) (fun _ => rfl)
+  have hT := Spike.Lib.A64.Rt.tcbW_gen (hP8 := by rw [hpn]; exact L.words_al _ L.pn_mem) (hH8 := by rw [hpin]; exact Spike.Lib.A64.PhRec.tcb_al h0) (rS := rS) (lbl := lbl') (instOkWS (a := a) (rS := rS) hp hlo hlab) (fun _ => rfl)
     (hp ▸ wake_allocTcbIn) hC0 hR' hal' hlo2 hhi2 ⟨g, 0#64, c0⟩ rfl hg hP
     (by rw [hpn]; exact (L.words_mapped _ L.pn_mem).1)
     (by rw [hpin]; exact Spike.Lib.A64.PhRec.mapped_tcb h0)

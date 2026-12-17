@@ -146,7 +146,8 @@ theorem seg_mainPostW (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf
     (hlP : TermRun.lookupE cP.env cv = some (tyP, [w]))
     (hc0 : c0.term ≠ WakeMLive.wlRet) (hfv0 : ∀ y ∈ Scc.Sem.exprFv c0.term, y = cv)
     (hl : TermRun.lookupE c0.env cv = some (tyv, [w])) (hloc : LocRep lbl w.val A.toNat 0)
-    (hE : e ≠ WakeMLive.wlRet) (hfvE : ∀ y ∈ Scc.Sem.exprFv e, y = x ∨ y = cv) (hxc : x ≠ cv) :
+    (hE : e ≠ WakeMLive.wlRet) (hfvE : ∀ y ∈ Scc.Sem.exprFv e, y = x ∨ y = cv) (hxc : x ≠ cv)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegLW (mainW (_root_.Executable.labels exe).label exe Λ lbl) p lbl ms
       (At exe endPc R F (pN (_root_.Executable.labels exe).label cP A fp ra tp .ts))
       (fun _ _ => False) := by
@@ -163,7 +164,7 @@ theorem seg_mainPostW (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf
   -- the parent on `R`, then the loop on `R.fp 8` (`pE_rebase`: `At.rebase` at `d = 8`), then the tail
   refine ((SegLW.ofSegW (seg_parentW hp hend wake_parentIn (c0 := c0) hF hR (by omega) (by omega) hrun
       (parentW_main (wake_parentRuns_offA hp) hwide h16 hcP hfvP hlP hloc))).seq
-    ((seg_waitLoopW hp hend wake_waitIn hF' hR' hlo' hhi' hlim hterm hev hval htag hdm
+    ((seg_waitLoopW (hlbl8 := hlbl8) hp hend wake_waitIn hF' hR' hlo' hhi' hlim hterm hev hval htag hdm
       (loopW_main (wake_waitRuns_offA hp) hwide hlo' hhi' hc0 hE hfv0 hfvE hxc hl hloc)
       (seg_parkCallW hp wake_waitIn hF' hR' hlo' hhi' hK hT hown hS htp4 hpcode hpentry
         (parkGW_main (wake_parkRuns_offA hp) hwide hR' hlo' hhi' hc0 hfv0 hl hloc))).mono_pre
@@ -220,13 +221,14 @@ theorem main_closed_wakeW {exe : _root_.Executable} [Kraken.Executable.ValidLayo
     (hlP : TermRun.lookupE cP.env cv = some (tyP, [w]))
     (hc0 : c0.term ≠ WakeMLive.wlRet) (hfv0 : ∀ y ∈ Scc.Sem.exprFv c0.term, y = cv)
     (hl : TermRun.lookupE c0.env cv = some (tyv, [w])) (hloc : LocRep lbl w.val A.toNat 0)
-    (hE : e ≠ WakeMLive.wlRet) (hfvE : ∀ y ∈ Scc.Sem.exprFv e, y = x ∨ y = cv) (hxc : x ≠ cv) :
+    (hE : e ≠ WakeMLive.wlRet) (hfvE : ∀ y ∈ Scc.Sem.exprFv e, y = x ∨ y = cv) (hxc : x ≠ cv)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ th : Thread isa, t.1.threads = #[th] ∧ ∃ inv : Frag isa,
       (∀ s c, inv s c → OutL Spike.Lib.X64WakeT1.wakeSrc lbl ms inv s c) ∧
       (∀ s c, inv s c → mainW (_root_.Executable.labels exe).label exe Λ' lbl s c) ∧
       inv (Kernel.retThread abi (parentPre abi t.2 0 th (r1.lo + r1.size)) r).st cP :=
   main_closed_of_cloneW hp hend h hat hRb hRlo hRhi hR htop hr0 hrm hFR
-    (seg_mainPostW (Λ := Λ') hp hend hF hR (by omega) (by omega) hrun hlim hterm hev hval htag hdm hK hT hown hS
+    (seg_mainPostW (hlbl8 := hlbl8) (Λ := Λ') hp hend hF hR (by omega) (by omega) hrun hlim hterm hev hval htag hdm hK hT hown hS
       htp4 hpcode hpentry hfp hra hexit hwide hcP hfvP hlP hc0 hfv0 hl hloc hE hfvE hxc)
 
 end Spike.Lib.X64WakeMainClosedW

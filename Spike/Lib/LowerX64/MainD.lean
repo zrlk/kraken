@@ -1,6 +1,6 @@
 /-
 **`main`'s user depth from the placement check** (x86-64): the `D` of
-`x64_start_segWS` (`Spike/Lib/LowerX64/StartSegS.lean`) for the user
+`x64_start_segWS` (`Spike/Lib/LowerX64/StartSegS.lean`) for the
 function `main` of an `Accepted1` program passing `placeOKAt` at a
 configuration with `CfgNeedOk`, with no per-program frame bound
 (`MainFrame1Ok`'s `4096` is not needed: `CfgNeedOk`'s budget bounds `main`'s

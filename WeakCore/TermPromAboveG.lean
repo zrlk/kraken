@@ -86,7 +86,7 @@ theorem promAboveG_Step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cf
       exact promAboveG_step (TermLiveProps.promise_ext c i a v w) (fun j th => promise_oth j th) hc
         hlt h
   | havoc i _ hs hc =>
-      obtain ⟨-, -, -, -, -, -, hoth, -⟩ := hs.st
+      obtain ⟨-, -, -, -, -, -, hoth, -⟩ := hs.stF
       exact promAboveG_step (TermLiveProps.havoc_ext hs)
         (fun j th hji hj => by rw [hoth j hji] at hj; exact hj) hc hlt h
 

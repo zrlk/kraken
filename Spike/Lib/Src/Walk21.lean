@@ -8,10 +8,10 @@ symbolic environment `ofEnv2` is `ofEnv`: so a premise over the walk at
 `ofEnv2` (what `walk_imms2Of` gives) is the closed form's premise at
 `ofEnv` (what `body1_seg` takes).
 
-- `grp_scalar`, `group_scalar1`: a scalar one-word type groups its word as
-  one placement;
 - `Grp1 env`: every binding of `env` groups its words one placement each;
   `grp1_nil`, `grp1_unit`;
+- `group_atom1`: a one-word atom of a `Grp1` environment groups its word as
+  one placement;
 - `lowerEnvs2_eq1`: where `lower1` succeeds, `lowerEnvs2 lc` is `lowerEnvs1`
   (any lowering context `lc`: the call-free fragment reads none of it);
 - `grp1_walk1`: `Grp1` holds at each point of the closed form's walk;
@@ -27,75 +27,6 @@ open Scc.Lower (Env lowerExpr)
 open Scc.Lower.Inv (lower1 atomV Res1 scalar1 regName lowerExpr_lower1)
 open Spike.Lib.Form (SEnv WordPl)
 
-/-! ## Scalar one-word types group as one placement -/
-
-/-- **An all-scalar layout groups each word as one placement.** -/
-theorem grp_scalar : ∀ (t : Ty) (s r : Nat) (sl : List (Bool × Nat)), Scc.Obj.slots t s r = some sl →
-    (∀ x ∈ sl, x.1 = false) → ∀ (os rest : List Operand), os.length = sl.length →
-      Spike.Lib.Form.grp t (os ++ rest) = some (os.map .one, rest) := by
-  intro t
-  induction t with
-  | prod a b iha ihb =>
-    intro s r sl hs hf os rest hl
-    simp only [Scc.Obj.slots] at hs
-    cases ha : Scc.Obj.slots a s r with
-    | none => simp [ha] at hs
-    | some la =>
-      cases hb : Scc.Obj.slots b (s + la.countP (!·.1)) (r + la.countP (·.1)) with
-      | none => simp [ha, hb] at hs
-      | some lb =>
-        simp only [ha, hb, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq] at hs
-        subst hs
-        simp only [List.length_append] at hl
-        have h1 := iha s r la ha (fun x hx => hf x (List.mem_append_left _ hx)) (os.take la.length)
-          (os.drop la.length ++ rest) (by simp; omega)
-        have h2 := ihb _ _ lb hb (fun x hx => hf x (List.mem_append_right _ hx)) (os.drop la.length) rest
-          (by simp; omega)
-        have : os ++ rest = os.take la.length ++ (os.drop la.length ++ rest) := by
-          rw [← List.append_assoc, List.take_append_drop]
-        rw [this]
-        simp only [Spike.Lib.Form.grp, h1, h2, Option.bind_eq_bind, Option.bind_some, Option.pure_def,
-          ← List.map_append, List.take_append_drop]
-  | refine t _ ih => intro s r sl hs; exact ih s r sl hs
-  | iall t ih => intro s r sl hs; exact ih s r sl hs
-  | mu t ih => intro s r sl hs; exact ih s r sl hs
-  | iex b ih =>
-    intro s r sl hs hf os rest hl
-    simp only [Scc.Obj.slots] at hs
-    split at hs
-    · simp at hs
-    · rename_i hc
-      simp only [Spike.Lib.Form.grp, hc]
-      exact ih s r sl hs hf os rest hl
-  | tex k b ih =>
-    intro s r sl hs hf os rest hl
-    simp only [Scc.Obj.slots] at hs
-    split at hs
-    · simp at hs
-    · rename_i hc
-      simp only [Spike.Lib.Form.grp, hc]
-      exact ih s r sl hs hf os rest hl
-  | _ =>
-    intro s r sl hs hf os rest hl
-    simp only [Scc.Obj.slots, Option.some.injEq, reduceCtorEq] at hs
-    all_goals subst hs
-    all_goals rcases os with _ | ⟨o, _ | ⟨_, _⟩⟩
-    all_goals simp_all [Spike.Lib.Form.grp]
-
-/-- **A scalar one-word type groups its word as one placement.** -/
-theorem group_scalar1 {t : Ty} (ht : scalar1 t = true) (w : Operand) :
-    Spike.Lib.Form.group t [w] = some [.one w] := by
-  simp only [scalar1, Scc.Obj.traceMask, beq_iff_eq] at ht
-  cases hs : Scc.Obj.slots t 0 0 with
-  | none => simp [hs] at ht
-  | some sl =>
-    rw [hs] at ht
-    rcases sl with _ | ⟨⟨c, k⟩, _ | _⟩ <;> simp at ht
-    subst ht
-    have := grp_scalar t 0 0 _ hs (by simp) [w] [] rfl
-    simp only [List.append_nil] at this
-    simp [Spike.Lib.Form.group, this]
-
 /-! ## One-placement environments -/
 
 /-- **Every binding of `env` groups its words one placement each.** -/
@@ -109,6 +40,26 @@ theorem grp1_cons {env : Env} (h : Grp1 env) {x : String} {t : Ty} {ws : List Op
   rcases List.mem_cons.1 hb' with rfl | hb'
   · exact hb
   · exact h b hb'
+
+/-- **A one-word atom of a `Grp1` environment groups its word as one placement**: a variable
+by `Grp1`, a literal as an integer word. -/
+theorem group_atom1 {env : Env} (h : Grp1 env) {a : At} {t : Ty} {w : Operand}
+    (ha : atomV env a = some (t, [w])) : Spike.Lib.Form.group t [w] = some [.one w] := by
+  cases a with
+  | var x =>
+    simp only [atomV, Option.map_eq_some_iff] at ha
+    obtain ⟨⟨y, t', ws⟩, hf, he⟩ := ha
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    exact h _ (List.mem_of_find?_eq_some hf)
+  | lit n =>
+    simp only [atomV] at ha
+    split at ha
+    · cases ha
+    · simp only [Option.some.injEq, Prod.mk.injEq, List.cons.injEq, and_true] at ha
+      obtain ⟨rfl, rfl⟩ := ha
+      rfl
+  | unit => simp [atomV] at ha
 
 /-- A `unit` argument with no words. -/
 theorem grp1_unit (x : String) : Grp1 [(x, .unit, [])] :=
@@ -244,7 +195,7 @@ theorem grp1_walk1 :
             simp only [lowerEnvs1, ha, List.mem_cons] at hq
             rcases hq with rfl | hq
             · exact hg
-            · exact ih _ n r' hr' (grp1_cons hg (group_scalar1 ht w)) q hq
+            · exact ih _ n r' hr' (grp1_cons hg (group_atom1 hg ha)) q hq
     | add a b =>
       simp only [lower1] at hr
       cases ha : atomV env a with

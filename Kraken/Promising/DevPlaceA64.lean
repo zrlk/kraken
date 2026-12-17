@@ -30,6 +30,8 @@ theorem caspTree_devPlaced {σ : Type} (hlow : DevWin.NoLow dw) {ds : Decls} {k 
   have hlo : DevWin.Out dw addr w.bytes := ho.le hlow (by omega) (by omega) h1
   have hhi : DevWin.Out dw (addr + w.bytesv) w.bytes := ho.at hlow (j := w.bytes) (by omega) (by omega) h1
   unfold caspTree
+  split
+  · trivial
   refine EvTree.choose_placed fun succ => EvTree.choose_placed fun rev => ?_
   dsimp only
   have hg : ∀ (b : Bool) (t : EvTree σ), t.DevPlaced (DevWin.inWin dw) →
@@ -38,10 +40,10 @@ theorem caspTree_devPlaced {σ : Type} (hlow : DevWin.NoLow dw) {ds : Decls} {k 
     · exact EvTree.choose_placed fun i => i.elim0
     · exact ht
   split
-  · exact EvTree.access_devPlaced hlo fun _ hl => EvTree.rmw_placed hl fun _ =>
-      EvTree.access_devPlaced hhi fun _ hl' => EvTree.rmw_placed hl' fun _ => hg _ _ (h _ _)
-  · exact EvTree.access_devPlaced hhi fun _ hl => EvTree.rmw_placed hl fun _ =>
-      EvTree.access_devPlaced hlo fun _ hl' => EvTree.rmw_placed hl' fun _ => hg _ _ (h _ _)
+  · exact EvTree.accessChecked_devPlaced hlo fun _ hl => EvTree.rmw_placed hl fun _ =>
+      EvTree.accessChecked_devPlaced hhi fun _ hl' => EvTree.rmw_placed hl' fun _ => hg _ _ (h _ _)
+  · exact EvTree.accessChecked_devPlaced hhi fun _ hl => EvTree.rmw_placed hl fun _ =>
+      EvTree.accessChecked_devPlaced hlo fun _ hl' => EvTree.rmw_placed hl' fun _ => hg _ _ (h _ _)
 
 private theorem devLoad_placed {σ : Type} {w : DevWin} (hw : w ∈ dw) {k : LoadKind} {addr : BitVec 64}
     {n : Nat} (hc : w.contains addr n = true) (hn : 1 ≤ n) {ret : Val → EvTree σ}
@@ -71,29 +73,29 @@ theorem toEvD_devPlaced (hlow : DevWin.NoLow dw) (ds : Decls) (e : Effects) :
   | unaligned_sp => trivial
   | nonmem_load dmem addr w ret ih =>
     exact EvTree.devAccess_devPlaced
-      (fun ho => EvTree.access_devPlaced ho fun _ hl => EvTree.load_placed hl fun _ => ih _ _)
+      (fun ho => EvTree.accessChecked_devPlaced ho fun _ hl => EvTree.load_placed hl fun _ => ih _ _)
       (fun dv hw hc => devLoad_placed hw hc (bytes_pos w) fun _ => ih _ _)
   | nonmem_store dmem addr v ret ih =>
     exact EvTree.devAccess_devPlaced
-      (fun ho => EvTree.access_devPlaced ho fun _ hl => EvTree.store_placed hl fun _ => ih _)
+      (fun ho => EvTree.accessChecked_devPlaced ho fun _ hl => EvTree.store_placed hl fun _ => ih _)
       (fun dv hw hc => devStore_placed hw hc (bytes_pos _) (ih _))
   | sync_load k xcl dmem addr w ret ih =>
     refine EvTree.devAccess_devPlaced
-      (fun ho => EvTree.access_devPlaced ho fun _ hl => EvTree.load_placed hl fun _ => ih _ _)
+      (fun ho => EvTree.accessChecked_devPlaced ho fun _ hl => EvTree.load_placed hl fun _ => ih _ _)
       (fun dv hw hc => ?_)
     split
     · trivial
     · exact devLoad_placed hw hc (bytes_pos w) fun _ => ih _ _
   | sync_store k xcl dmem addr v ret ih =>
     refine EvTree.devAccess_devPlaced
-      (fun ho => EvTree.access_devPlaced ho fun _ hl => EvTree.store_placed hl fun _ => ih _ _)
+      (fun ho => EvTree.accessChecked_devPlaced ho fun _ hl => EvTree.store_placed hl fun _ => ih _ _)
       (fun dv hw hc => ?_)
     split
     · trivial
     · exact devStore_placed hw hc (bytes_pos _) (ih _ _)
   | rmw k noRet dmem addr w op ret ih =>
     exact EvTree.devAccess_devPlaced
-      (fun ho => EvTree.access_devPlaced ho fun _ hl => EvTree.rmw_placed hl fun _ => ih _ _)
+      (fun ho => EvTree.accessChecked_devPlaced ho fun _ hl => EvTree.rmw_placed hl fun _ => ih _ _)
       (fun _ _ _ => trivial)
   | fence k ok ih => exact EvTree.fence_placed fun _ => ih _
   | undefined ret ih =>
@@ -107,10 +109,12 @@ theorem toEvD_devPlaced (hlow : DevWin.NoLow dw) (ds : Decls) (e : Effects) :
     have hb := bytes_le w
     have h1 := bytes_pos w
     split
-    · exact EvTree.access_devPlaced ho fun _ hl => EvTree.load_placed hl fun _ => ih _ _ _
-    · exact EvTree.access_devPlaced (ho.le hlow (by omega) (by omega) h1) fun _ hl =>
+    · exact EvTree.accessChecked_devPlaced ho fun _ hl => EvTree.load_placed hl fun _ => ih _ _ _
+    split
+    · trivial
+    · exact EvTree.accessChecked_devPlaced (ho.le hlow (by omega) (by omega) h1) fun _ hl =>
         EvTree.load_placed hl fun _ =>
-          EvTree.access_devPlaced (ho.at hlow (j := w.bytes) (by omega) (by omega) h1) fun _ hl' =>
+          EvTree.accessChecked_devPlaced (ho.at hlow (j := w.bytes) (by omega) (by omega) h1) fun _ hl' =>
             EvTree.load_placed hl' fun _ => ih _ _ _
   | sync_store_pair k xcl dmem addr v1 v2 ret ih =>
     rename_i w
@@ -118,11 +122,13 @@ theorem toEvD_devPlaced (hlow : DevWin.NoLow dw) (ds : Decls) (e : Effects) :
     have hb := bytes_le w
     have h1 := bytes_pos w
     split
-    · exact EvTree.access_devPlaced ho fun _ hl => EvTree.store_placed hl fun _ => ih _ _
-    · refine EvTree.access_devPlaced (ho.le hlow (by omega) (by omega) h1) fun _ hl =>
+    · exact EvTree.accessChecked_devPlaced ho fun _ hl => EvTree.store_placed hl fun _ => ih _ _
+    split
+    · trivial
+    · refine EvTree.accessChecked_devPlaced (ho.le hlow (by omega) (by omega) h1) fun _ hl =>
         EvTree.store_placed hl fun ok => ?_
       split
-      · exact EvTree.access_devPlaced (ho.at hlow (j := w.bytes) (by omega) (by omega) h1) fun _ hl' =>
+      · exact EvTree.accessChecked_devPlaced (ho.at hlow (j := w.bytes) (by omega) (by omega) h1) fun _ hl' =>
           EvTree.store_placed hl' fun _ => ih _ _
       · exact ih _ _
   | rmw_pair k dmem addr cmp1 cmp2 new1 new2 ret ih =>

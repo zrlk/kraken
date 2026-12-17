@@ -63,7 +63,7 @@ def XchgSpinLiveOneShotSemD (ds : Decls) (fuel : Nat) : Prop :=
 theorem xchgStart_noDecls {ds : Decls} {states : List isa.State} {initMem : List (Loc × Val)}
     (hs : XchgStartD ds states initMem) :
     SpinX64Xchg.XchgStart (states.map State.noDecls) initMem :=
-  ⟨hs.hlc, fun s h => by
+  ⟨hs.hlc, hs.hal, fun s h => by
     obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
     have h'' := hs.hst s' h'
     exact ⟨h''.exe, rfl, h''.pc, h''.endPc, h''.split⟩, hs.hL0⟩
@@ -125,6 +125,7 @@ theorem xchgStartD_runnerN (N : Nat) :
     @XchgStartD spinLayoutV spinDeclsD (List.replicate N spinWorkerD0) spinInitMemV :=
   ⟨by show spinDeclsD.resolve _ 4 = _; rw [symV_lock]; rfl,
    by show spinDeclsD.resolve _ 4 = _; rw [symV_counter]; rfl,
+   by rw [symV_lock, symV_counter]; decide,
    by rw [symV_lock, symV_counter]; decide,
    fun s hs => (List.eq_of_mem_replicate hs) ▸ spinWorkerD0_start,
    by rw [symV_lock]; simp only [Config.init_mem]; decide⟩

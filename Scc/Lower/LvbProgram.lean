@@ -135,11 +135,21 @@ def lowerWithMarksLvb (lvb : Lvb.Mode) (cfg : Config) (c : Frontend.Checked) :
 module docstring). The stack depth limit is the formula of `stackBudget` on
 the lowered program's own frames (`Raw.rawBudget`), since the barriers change
 the frames. -/
-def lowerCheckedLvb (lvb : Lvb.Mode) (cfg : Config) (c : Frontend.Checked) :
-    Except String Lowered := do
+def lowerCheckedLvb (lvb : Lvb.Mode) (cfg : Config) (c : Frontend.Checked)
+    (start : Option String := none) : Except String Lowered := do
   -- device memory: --host raw and x86-64 only (`DevMem.check`), before either lowering
   DevMem.check cfg c.prog
-  if lvb == .off then return ← lowerChecked cfg c
+  if lvb == .off then return ← lowerChecked cfg c start
+  -- A raw collector would have to know `Runtime.startRes`: a device start's by-reference result
+  -- (`lowerBoard`) is in no stack map and no GC table, so a collector running between `setup`'s
+  -- stores and `scc_rt_main`'s loads would miss its trace words. Today no collector runs there
+  -- (the barrier is Linux only, below); this refusal keeps it so when a raw mode is enabled.
+  -- A binding start's slot words are `Ptr`s (trace words) that point at the runtime's slot
+  -- records, not into the heap; no collector may see them (`Runtime.boardMainF`).
+  if c.entry.lines.isSome then
+    throw "--gc lvb: a binding start (handler binding) passes main the runtime's line slots, which are no heap objects"
+  if cfg.host == .raw && c.entry.arg == .board && Raw.byRefTrace c then
+    throw "--gc lvb: a device start whose setup result is passed by reference holds trace words in scc_start_res, which is no GC root"
   if cfg.host != .linux then throw "--gc lvb: only --host linux for now"
   if c.entry.arg == .board then
     throw "--gc lvb: a device start is not lowered yet"

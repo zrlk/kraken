@@ -60,6 +60,7 @@ def ofPlaceWX {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {�
     lab_freeN := hl (by decide)
     words_small := Scc.Cert.Rt.X64.words_small_of_wordsOk hw
     words_pool := Scc.Cert.Rt.X64.words_pool_of_wordsOk hw
+    words_al := Scc.Cert.Rt.X64.words_al_of_wordsOk hw
     words_mapped a ha :=
       have hm := (Scc.Cert.Rt.X64.words_mapped_of_wordsOk hw a ha).2.2
       ⟨Spike.Lib.X64Consumer.mapped_K0_of_mem hm, Spike.Lib.X64Consumer.mapped_K0_of_mem hm, hm⟩

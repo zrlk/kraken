@@ -229,7 +229,10 @@ theorem tcb2W_ownGH {L : RuntimeLayout} (hp : L.prog = SccCode.helloProg) (hlo :
       (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R (fun m => F m ∧ StackM rS m) (HelloWc.tcb2QH g c0) i := by
   obtain ⟨eFn, eEn, eLen, eOk, eSp4, eSite⟩ := tcb_labsH hlab (L := L)
   have hpn : Spike.Lib.A64.Flow.Ret0.pnA L.lab = L.pnA := L.lab_pn
-  have hT := Spike.Lib.A64.Rt.Tcb.tcbW_postG (instOk2aPH hp hlo a hsite (rS := rS)) (fun _ => rfl)
+  have hH8 : (Spike.Lib.A64.Rt.hdrA L.lab (Spike.Lib.A64.Flow.HelloWc.tcb2QH g c0)).toNat % 8 = 0 := by
+    rw [Spike.Lib.A64.Flow.HelloWc.tcb2QH_hdrA, L.lab_pin]
+    exact Spike.Lib.Align.toNat_add8 (k := 136) (L.words_al _ L.pin_mem) (by decide)
+  have hT := Spike.Lib.A64.Rt.Tcb.tcbW_postG (hP8 := by rw [hpn]; exact L.words_al _ L.pn_mem) (hH8 := hH8) (instOk2aPH hp hlo a hsite (rS := rS)) (fun _ => rfl)
     (hp ▸ HelloWc.hello_allocTcbIn) hC0 hR hal hlo' hhi (HelloWc.tcb2QH g c0) rfl
     (ra := fun _ => L.lab ".L22_wc_main.sp4") hra (tcbPh2aH hΛ hlab hsep hhdr)
     (hpn ▸ hmP) hmH (hpn ▸ hunP) hunH hsub hSM

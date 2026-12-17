@@ -72,6 +72,8 @@ structure CxLB (Λ : Scc.Sem.Layout) (μ : Marks) (p : Prog) (rd : TermRun.Word 
   hrd : ∀ w', (ms fs).rd w' → IsNum w'
   hroom : LblRoom lbl
   hrg : LblRange Λ lbl lsize
+  /-- Every placed label is 8-aligned (rule H: the lane exchange is one access). -/
+  hlbl8 : ∀ l b, lbl l = some b → b % 8 = 0
   hwn : ∀ m, F m → Spike.Lib.DmemPriv.WordsNone Λ m.dmem
   hHW : ∀ l b k (A : BitVec 64), lbl l = some b → k < lsize l → A.toNat = b + 8 * k →
     HeapW Λ own ar lbl lsize F A
@@ -143,7 +145,7 @@ theorem fnSpecC2_ofCxLB (hI : InstOk exe endPc cells lab μ own Tk K okPc ph kp)
     FnSpecC2 (fun s c fs => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) K p lbl lsize ms CxOk c := by
   refine fnSpecC2_ofLaneBuf c hT hnc fun R F fs fp ra tp G0 Ab' hc hra => ?_
   have H := hcx R F fs fp ra tp G0 Ab' hc hra
-  refine ⟨laneC_w2E hI hpr hab c.hf c.hdv c.h1 H.hR H.hR8 H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
+  refine ⟨laneC_w2E (hlbl8 := H.hlbl8) hI hpr hab c.hf c.hdv c.h1 H.hR H.hR8 H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
     H.hfp (lcx := c.lcx) (tp := tp) (fun _ _ h => h) H.hrd H.hroom H.hrg H.hwn H.hHW H.hG0F, ?_⟩
   exact newBufC_of c.hf c.h1 c.hp c.hend hA H.hFS H.hR H.hloA H.hhi (c.hCd ra hra) (hBl ra hra)
     (W₀ := fun lbl lsize s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) (fun _ _ h => h) H.hK

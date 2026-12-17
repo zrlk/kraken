@@ -78,6 +78,8 @@ theorem contNR_of_tail {t e : Expr} (ht : TailOf t e) (h : Scc.Lower.heldRetOk e
   | nonnull => simp [Scc.Lower.heldRetOk] at h
   | casOk => simp [Scc.Lower.heldRetOk] at h
   | casFail => simp [Scc.Lower.heldRetOk] at h
+  | caseL => simp [Scc.Lower.heldRetOk] at h
+  | caseR => simp [Scc.Lower.heldRetOk] at h
 
 /-- **`ContNR` at every term of `TailAt2 p j`**, the `j`th compiled
 block's body passing `heldRetOk` (`contNR_of_tail`). -/

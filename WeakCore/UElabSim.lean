@@ -748,7 +748,7 @@ theorem layer_cas_inv {k : Nat} {t : UExpr} {acq rel : Bool} {w ea v : At} {tv :
 gaining at most that head's binder; only its term, environment, view, promises, and memory change. -/
 theorem havocStep_shape {k : Promises.Knobs} {arch : Arch} {c d : Cfg} {i : Nat} {th : TTh}
     (h : HavocStep k arch c i d) (hth : c.ths[i]? = some th) :
-    ∃ e env vs ps m, d = { c with mem := m, ths := c.ths.set! i { th with term := e, env := env, vs := vs, promises := ps } } ∧
+    ∃ e env vs ps na m, d = { c with mem := m, ths := c.ths.set! i { th with term := e, env := env, vs := vs, promises := ps, nalloc := na } } ∧
       (∀ y ∈ env, y.1 ∈ binders th.term ∨ y ∈ th.env) ∧
       ((∃ x o, th.term = .let_ x o e) ∨ (∃ acq rel w ea v tv fail, th.term = .cas acq rel w ea v tv e fail) ∨
        (∃ acq rel w ea v tv ok, th.term = .cas acq rel w ea v tv ok e)) := by
@@ -761,24 +761,27 @@ theorem havocStep_shape {k : Promises.Knobs} {arch : Arch} {c d : Cfg} {i : Nat}
   cases h with
   | load h1 h2 =>
     obtain rfl := Option.some.inj (hth.symm.trans h1)
-    exact ⟨_, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inl ⟨_, _, h2⟩⟩
+    exact ⟨_, _, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inl ⟨_, _, h2⟩⟩
   | casEq h1 h2 =>
     obtain rfl := Option.some.inj (hth.symm.trans h1)
-    exact ⟨_, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inr (.inl ⟨_, _, _, _, _, _, _, h2⟩)⟩
+    exact ⟨_, _, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inr (.inl ⟨_, _, _, _, _, _, _, h2⟩)⟩
   | casNe h1 h2 =>
     obtain rfl := Option.some.inj (hth.symm.trans h1)
-    exact ⟨_, _, _, _, _, rfl, fun y hy => .inr hy, .inr (.inr ⟨_, _, _, _, _, _, _, h2⟩)⟩
+    exact ⟨_, _, _, _, _, _, rfl, fun y hy => .inr hy, .inr (.inr ⟨_, _, _, _, _, _, _, h2⟩)⟩
   | fetch h1 h2 =>
     obtain rfl := Option.some.inj (hth.symm.trans h1)
-    exact ⟨_, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inl ⟨_, _, h2⟩⟩
+    exact ⟨_, _, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inl ⟨_, _, h2⟩⟩
+  | alloc h1 h2 =>
+    obtain rfl := Option.some.inj (hth.symm.trans h1)
+    exact ⟨_, _, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inl ⟨_, _, h2⟩⟩
 
 /-- (Dev) A havoc move's result read back: the image of the read-back configuration is the core result. -/
 theorem havoc_cfg_back {c : UCfg} {i : Nat} {th : UTTh} (m : Memory) (env : Env) (vs : VState) (ps : List Ts)
-    (eU : UExpr) (j : Nat) :
+    (na : Nat) (eU : UExpr) (j : Nat) :
     ({ toCoreCfg c with mem := m, ths := ((toCoreCfg c).ths.set! i
-        { toCoreTh th with term := elabT j eU, env := env, vs := vs, promises := ps }) } : Cfg) =
+        { toCoreTh th with term := elabT j eU, env := env, vs := vs, promises := ps, nalloc := na }) } : Cfg) =
       toCoreCfg { c with mem := m, ths := (c.ths.set! i
-        (backTh th { toCoreTh th with term := elabT j eU, env := env, vs := vs, promises := ps } eU j)) } := by
+        (backTh th { toCoreTh th with term := elabT j eU, env := env, vs := vs, promises := ps, nalloc := na } eU j)) } := by
   simp [toCoreCfg, toCoreTh, backTh, Array.set!]
 
 /-! ## §5 The lifts (T2, both directions) -/
@@ -806,26 +809,26 @@ theorem UHavocStep.toCore {i : Nat} {c c' : UCfg} (h : UHavocStep k arch c i c')
 theorem UHavocStep.ofCore {i : Nat} {c : UCfg} {d : Cfg} (h : HavocStep k arch (toCoreCfg c) i d) :
     ∃ c', UHavocStep k arch c i c' ∧ d = toCoreCfg c' := by
   obtain ⟨th, hth⟩ : ∃ th, c.ths[i]? = some th := by
-    obtain ⟨T, -, -, -, -, -, hT, -⟩ := h.frame
+    obtain ⟨T, -, hT, -⟩ := h.stF
     rw [toCoreCfg_get] at hT
     cases hc : c.ths[i]? with
     | none => rw [hc] at hT; cases hT
     | some th => exact ⟨th, rfl⟩
   have hT : (toCoreCfg c).ths[i]? = some (toCoreTh th) := by rw [toCoreCfg_get, hth]; rfl
-  obtain ⟨e, env, vs, ps, m, rfl, -, hsh⟩ := havocStep_shape h hT
+  obtain ⟨e, env, vs, ps, na, m, rfl, -, hsh⟩ := havocStep_shape h hT
   have hel : (toCoreTh th).term = elabT th.ctr th.term := rfl
   rcases hsh with ⟨x, o, ht⟩ | ⟨acq, rel, w, ea, v, tv, fail, ht⟩ | ⟨acq, rel, w, ea, v, tv, ok, ht⟩
   · obtain ⟨j, eU, hl, rfl⟩ := layer_let_inv (hel ▸ ht)
-    refine ⟨_, UHavocStep.mk (th' := backTh th { toCoreTh th with term := elabT j eU, env := env, vs := vs, promises := ps } eU j)
-      m hth rfl (.inl ⟨x, o, hl⟩) ?_, havoc_cfg_back m env vs ps eU j⟩
+    refine ⟨_, UHavocStep.mk (th' := backTh th { toCoreTh th with term := elabT j eU, env := env, vs := vs, promises := ps, nalloc := na } eU j)
+      m hth rfl (.inl ⟨x, o, hl⟩) ?_, havoc_cfg_back m env vs ps na eU j⟩
     rw [← havoc_cfg_back]; exact h
   · obtain ⟨j, okU, failU, hl, rfl, -⟩ := layer_cas_inv (hel ▸ ht)
-    refine ⟨_, UHavocStep.mk (th' := backTh th { toCoreTh th with term := elabT j okU, env := env, vs := vs, promises := ps } okU j)
-      m hth rfl (.inr ⟨_, _, hl, by simp [backTh]⟩) ?_, havoc_cfg_back m env vs ps okU j⟩
+    refine ⟨_, UHavocStep.mk (th' := backTh th { toCoreTh th with term := elabT j okU, env := env, vs := vs, promises := ps, nalloc := na } okU j)
+      m hth rfl (.inr ⟨_, _, hl, by simp [backTh]⟩) ?_, havoc_cfg_back m env vs ps na okU j⟩
     rw [← havoc_cfg_back]; exact h
   · obtain ⟨j, okU, failU, hl, -, rfl⟩ := layer_cas_inv (hel ▸ ht)
-    refine ⟨_, UHavocStep.mk (th' := backTh th { toCoreTh th with term := elabT j failU, env := env, vs := vs, promises := ps } failU j)
-      m hth rfl (.inr ⟨_, _, hl, by simp [backTh]⟩) ?_, havoc_cfg_back m env vs ps failU j⟩
+    refine ⟨_, UHavocStep.mk (th' := backTh th { toCoreTh th with term := elabT j failU, env := env, vs := vs, promises := ps, nalloc := na } failU j)
+      m hth rfl (.inr ⟨_, _, hl, by simp [backTh]⟩) ?_, havoc_cfg_back m env vs ps na failU j⟩
     rw [← havoc_cfg_back]; exact h
 
 /-- `USolo` → `Solo` on the images. -/

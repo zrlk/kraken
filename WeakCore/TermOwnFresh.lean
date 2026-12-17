@@ -76,12 +76,12 @@ theorem ownFresh_thread (hb1 : AllocGT p k arch Sp Init MintOK c0) (hN : PromNod
     (h : OwnFreshZ c Tot HP HS cr) :
     OwnFreshZ c' (upd Tot i Tot') (upd HP i HP') HS' (updD cr i cr' δ) := by
   intro q thq j hq hj
-  have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
-  have hlb : c'.lbase = c.lbase := threadSteps_lbase X.hc'
-  rw [hsz, TermStep.threadSteps_n X.hc', hlb]
+  have hsz : c'.ths.size = c.ths.size := TermMain.stepA_size X.hc'
+  have hlb : c'.lbase = c.lbase := (TermMain.stepA_lbase X.hc').1
+  rw [hsz, TermMain.stepA_n X.hc', hlb]
   have hi : i < c.ths.size := lt_of_getq X.hth
   have hqs : q < c.ths.size := hsz ▸ lt_of_getq hq
-  have hnal : th.nalloc ≤ r.2.2.nalloc := (TermTyped.tstep_wrUp _ _ _ _ r X.hr).2.2.1
+  have hnal : th.nalloc ≤ r.2.2.nalloc := (TermMain.tstep_wrUpA X.hr).2.2.1
   -- the old freshness of `q`'s label `j`
   obtain ⟨thq0, hq0, hle0⟩ : ∃ thq0, c.ths[q]? = some thq0 ∧ thq0.nalloc ≤ j := by
     by_cases hqi : q = i

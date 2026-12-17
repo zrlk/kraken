@@ -246,7 +246,7 @@ local macro "ist " j:term:max k:term:max off:term:max z:term:max : tactic =>
       (a := q.tcb + BitVec.ofNat 64 (8 * $j)) (p := lab x + Int64.ofNat $off) hI hown (by assumption) rfl rfl
       (hC _ fun _ _ hJ => hJ.1) hs.1 hs.2
       (fun σ _ hJ => by rw [bAddr_rcx hJ.2.2.2]; exact congrArg (q.tcb + ·) (by decide))
-      (hmF _ ha) (hunF _ ha) (hnoF _ ha) hsub))
+      (hmF _ ha) (hunF _ ha) (hnoF _ ha) hsub (Spike.Lib.Align.toNat_add8 htcb8 (by omega))))
 
 set_option maxHeartbeats 800000 in
 open Ti Take Spike.Lib.X64.Flow.Ret0.ThreadInit in
@@ -280,7 +280,9 @@ theorem tiWAt_gen {x : Label} {exe : _root_.Executable} [Kraken.Executable.Valid
     (hunL : ∀ m, F m → Mem.loadInt m.dmem (lockA lab) 8 = none)
     (hunN : ∀ m, F m → Mem.loadInt m.dmem (freeNA lab) 8 = none)
     (hunX : ∀ m, F m → Mem.loadInt m.dmem (nextA lab) 8 = none)
-    (hrS : rS = ⟨(stacksA lab + q.k0).toNat, 16384⟩) (hdisj : Λ.rodata.Disjoint Λ.stackPool) :
+    (hrS : rS = ⟨(stacksA lab + q.k0).toNat, 16384⟩) (hdisj : Λ.rodata.Disjoint Λ.stackPool)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) (hL8 : (lockA lab).toNat % 8 = 0 := by spike_al_nat)
+    (hN8 : (freeNA lab).toNat % 8 = 0 := by spike_al_nat) (hX8 : (nextA lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TiWAt (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F (StackM rS) q x i := by
   have h := hin
   simp only [threadInitInAt, storeOff, storeBlks_eq, List.zip_cons_cons, List.zip_nil_right, List.all_cons,
@@ -305,7 +307,7 @@ theorem tiWAt_gen {x : Label} {exe : _root_.Executable} [Kraken.Executable.Valid
     rw [hI.labOk] at hg
     have hR' := Region.callee_ok (kc := -48 - 0) (lo' := -200) (hi' := 8) hR (by omega) (by decide) (by omega)
       (by omega)
-    exact takeW_gen hI hown hin' hC0 hR' (by show (-200 : Int) ≤ -200; omega) (by show (8 : Int) ≤ 8; omega)
+    exact takeW_gen (hL8 := hL8) (hN8 := hN8) (hX8 := hX8) hI hown hin' hC0 hR' (by show (-200 : Int) ≤ -200; omega) (by show (8 : Int) ≤ 8; omega)
       (tiTake q g) hq hg hphT hmL hmN hmX hunL hunN hunX hrS hsub hdisj hSM' j
   case x7 => iblk tiSp_ok hph.x7 tiSp_noRet
   case st0 => ist 0 0 48 3
@@ -358,10 +360,12 @@ theorem tiW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {e
     (hunL : ∀ m, F m → Mem.loadInt m.dmem (lockA lab) 8 = none)
     (hunN : ∀ m, F m → Mem.loadInt m.dmem (freeNA lab) 8 = none)
     (hunX : ∀ m, F m → Mem.loadInt m.dmem (nextA lab) 8 = none)
-    (hrS : rS = ⟨(stacksA lab + q.k0).toNat, 16384⟩) (hdisj : Λ.rodata.Disjoint Λ.stackPool) :
+    (hrS : rS = ⟨(stacksA lab + q.k0).toNat, 16384⟩) (hdisj : Λ.rodata.Disjoint Λ.stackPool)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) (hL8 : (lockA lab).toNat % 8 = 0 := by spike_al_nat)
+    (hN8 : (freeNA lab).toNat % 8 = 0 := by spike_al_nat) (hX8 : (nextA lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TiW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F (StackM rS) q i := fun i =>
   tiWAt_x7 (W := fun s c => SFacts Λ μ own rS Tk lbl s c) i ▸
-    tiWAt_gen hI hown hin hC0 hR hlo hhi q hq hra hph.toAt hmF hunF hnoF hsub hSM hSM' hin' hphT hmL hmN hmX hunL
+    tiWAt_gen (htcb8 := htcb8) (hL8 := hL8) (hN8 := hN8) (hX8 := hX8) hI hown hin hC0 hR hlo hhi q hq hra hph.toAt hmF hunF hnoF hsub hSM hSM' hin' hphT hmL hmN hmX hunL
       hunN hunX hrS hdisj i
 
 end Spike.Lib.X64.Rt

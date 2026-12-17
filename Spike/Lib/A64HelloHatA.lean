@@ -185,7 +185,7 @@ theorem hmid_boxAH {L : RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData
       Spike.Lib.A64.Flow.HelloWc.WcMidWH.mapWK (fun s c ⟨⟨hw, hc, ha⟩, hnm, _⟩ _ =>
         ⟨⟨⟨hw, hX s c hc ha⟩, hnm⟩,
           fun s' hk => hk.elim (fun h => ha (by unfold pcOf; rw [h.1])) fun h => hc (hCl s h.1)⟩) hfence
-    have hseg := hello_wc_mid_hatK (p := p) (lbl := lbl) (ms := ms []) (tp := t)
+    have hseg := hello_wc_mid_hatK (ht8 := by show (tH L.lab + 56#64).toNat % 8 = 0; rw [tH, L.lab_pin]; exact Spike.Lib.Align.toNat_add8 (k := 56) (Spike.Lib.Align.toNat_add8 (k := 144) (L.words_al _ L.pin_mem) (by decide)) (by decide)) (p := p) (lbl := lbl) (ms := ms []) (tp := t)
       (W := fun s c => W s c [] ∧ X s c []) (K := TakeCK (L.lab Ret0.StackTake.siteL) (r1Of L.lab) Cl)
       (M := StackM (r1Of L.lab)) (F₂ := fun m => F m ∧ StackM (r1Of L.lab) m)
       hK hpS hendS hF hR hal hlo hhi

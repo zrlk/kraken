@@ -61,7 +61,10 @@ theorem hw_ldH {exe : _root_.Executable} {endPc : Int64} {n : ND} {c1 c2 : List 
       WriteTree (fun l _ => (∀ w, (l, w) ∉ c1) ∧ ∀ w, (l, w) ∉ c2) tree := by
   intro s c hAt _ tree he
   obtain ⟨hc, ha, hd, hdc⟩ := h s c hAt
-  rw [Kraken.Promising.Lower.X64.exec_load_agrees hc ha hd (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
+  cases hal : EvTree.naturallyAligned 8 A with
+  | false => obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_load_unal hc ha hd hal; rw [hf] at he; cases he; trivial
+  | true => ?_
+  rw [Kraken.Promising.Lower.X64.exec_load_agrees hc ha hd hal (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
   cases he
   exact fun _ => trivial
 

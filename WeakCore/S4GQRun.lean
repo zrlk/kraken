@@ -55,8 +55,9 @@ the arm analysis of `TermTyped.havoc_typedR`, keeping the new term and environme
 TODO(rebase): merge with `TermTyped.havoc_typedR`/`havoc_shape`. -/
 theorem havoc_loadR {c c' : Cfg} {i : Nat} {th : TTh} {E : TEnv} {Tot : Res} (hth : c.ths[i]? = some th)
     (hR : ThInvRE p E th Tot) (h : HavocStep k arch c i c') :
-    ∃ x acq a e u ws, th.term = .let_ x (.load acq a) e ∧
-      c' = { c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } } := by
+    (∃ x acq a e u ws, th.term = .let_ x (.load acq a) e ∧
+      c' = { c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } }) ∨
+      AllocMove c i c' := by
   obtain ⟨ρ, η, cx, Rf, Rs, hCE, hE, hT, htv, hi, hsum, hpw, hDy⟩ := hR
   have key' : ∀ {a : At} {tw t : Ty} {pw : Word}, cx.peek a = .ok tw → evalAt th.env a = some (t, [pw]) →
       etok (skel t) = etok (skel (close th.σs tw)) := fun hp hea => by
@@ -65,13 +66,17 @@ theorem havoc_loadR {c c' : Cfg} {i : Nat} {th : TTh} {E : TEnv} {Tot : Res} (ht
   cases h with
   | @load th0 x acq a e0 t u pw b ws hth' hterm =>
       rw [hth] at hth'; cases hth'
-      exact ⟨x, acq, a, e0, u, ws, hterm, rfl⟩
+      exact .inl ⟨x, acq, a, e0, u, ws, hterm, rfl⟩
   | casEq hth' hterm hea _ _ _ hcell =>
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (cas_dev_untyped hT.1 key' hea hcell).elim
   | casNe hth' hterm hea _ _ _ hcell =>
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (cas_dev_untyped hT.1 key' hea hcell).elim
   | fetch hth' hterm hea _ _ hcell =>
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (fetch_dev_untyped hT.1 key' hea hcell).elim
+  | alloc hth' hterm hp hev hnum hok hacc hlen hv =>
+      exact .inr ⟨_, _, _, _, _, _, _, _, _, hth', hterm,
+        (by rcases hv with ⟨_, rfl, -⟩ | ⟨rfl, -⟩ <;> rfl), hp, rfl,
+        ⟨_, _, _, _, hev, hnum, hok, hacc, hlen, hv⟩⟩
 end
 
 /-- `LoopQA` across a `let` of a plain op, for any bound value. -/
@@ -203,10 +208,13 @@ theorem gq_step (hQ : QStep p (LoopQA p)) {c c' : Cfg}
     split
     · exact hG
     · rename_i th hth; exact gqAll_set hG (hG i th hth)
-  · obtain ⟨th, -, hth, -⟩ := hh.st
+  · obtain ⟨th, -, hth, -⟩ := hh.stF
     obtain ⟨E, Tot, hE⟩ := hre i th hth
-    obtain ⟨x, acq, a, e, u, ws, hterm, rfl⟩ := havoc_loadR hth hE hh
-    exact gqAll_set hG (gq_bind (hG i th hth) hterm (plainOp_load ..) rfl rfl rfl)
+    rcases havoc_loadR hth hE hh with ⟨x, acq, a, e, u, ws, hterm, rfl⟩ |
+        ⟨th1, x, n, a, e, τ, m, us, vals, hth1, hterm, -, -, rfl, -⟩
+    · exact gqAll_set hG (gq_bind (hG i th hth) hterm (plainOp_load ..) rfl rfl rfl)
+    · rw [hth] at hth1; cases hth1
+      exact gqAll_set hG (gq_bind (hG i th hth) hterm (plainOp_ext ..) rfl rfl rfl)
   · have hpar := gq_bind (th' := spawnPar c i th x e) (hG i th hth) hterm (plainOp_tcall ..) rfl rfl rfl
     cases t
     · obtain ⟨rt, ws, -, -, -, -, rfl⟩ := hst

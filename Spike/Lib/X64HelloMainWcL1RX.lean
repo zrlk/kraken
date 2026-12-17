@@ -204,7 +204,7 @@ theorem hW_L1X (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
   have hcl := Spike.Lib.X64.HelloPh.ClH.cl (L := Ly)
   have har : (Spike.Lib.X64.WakeOD.arW hpw IH).OK :=
     let h := Spike.Lib.X64.Rt.ArenaW.arOf_ok (Spike.Lib.PlaceWX.link IH hpw) hc
-    ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt⟩
+    ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt, h.heap8⟩
   -- `ownGHXW`'s separation, from A13's data part (as `HrdRootX.hrd_RX`)
   have hs := Spike.Lib.X64.WakePh.StartPlaceLy.wsep_W hpw IH hA13
   have hsep : Spike.Lib.X64.PhRec.TcbSep (Ly) := hs.tcb

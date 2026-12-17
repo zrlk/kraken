@@ -144,7 +144,9 @@ theorem seg_childStub {Q : Frag isaLSE2} (hp : Lays exe wakeProg kp) (hend : end
     (hevu : TermRun.evalAt c2.env au = some (tu, [jw])) (hvu : ValRep lbl jw.val B.toNat)
     (hc3 : c3 = ⟨e, (x, ExtName.unpark.sig.2, []) :: c2.env, none⟩)
     {ar : CoreTerm.At} (hret3 : c3.term = .ret ar)
-    (hSx : StOk ms F exe endPc (tp + 24#64) 1#64) :
+    (hSx : StOk ms F exe endPc (tp + 24#64) 1#64)
+    (htcb8 : ∀ r : Reg64s, r.TPIDR_EL0.toBitVec = tp → (tcbA r 8).toNat % 8 = 0 := by intro _ _; spike_al_nat)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegT p lbl ms (At exe endPc R F (childN pfxM (_root_.Executable.labels exe).label cW A B tp sp0)) Q := by
   have hin := wake_stubIn
   simp only [stubIn, Bool.and_eq_true] at hin
@@ -152,7 +154,7 @@ theorem seg_childStub {Q : Frag isaLSE2} (hp : Lays exe wakeProg kp) (hend : end
   let lab := (_root_.Executable.labels exe).label
   let nT : ND := ⟨lab "scc_rt_thr_worker", ⟨0, []⟩, thrJE cW A B tp sp0⟩
   refine SegT.seq (Q := At exe endPc R F nT) ?_
-    (seg_thrWorker hp hend hF hR hal hlo hhi hlim hsplit hdm ht hev hv htag hevb hvb hc2 hK hS htp4
+    (seg_thrWorker (htcb8 := htcb8) (hlbl8 := hlbl8) hp hend hF hR hal hlo hhi hlim hsplit hdm ht hev hv htag hevb hvb hc2 hK hS htp4
       htu hhu hevu hvu hc3 hret3 hSx)
   refine ((fn_segT (N := cN pfxM lab cW A B tp sp0) (E := fun _ : Unit => nT) (fun i => ?_) CN.cb).mono_post
     fun _ _ ⟨_, h⟩ => h)

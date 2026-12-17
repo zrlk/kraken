@@ -5,11 +5,13 @@ CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx
 CoreLang.Idx.var : Nat → CoreLang.Idx
 CoreLang.Mo : Type
 CoreLang.Mode.dev : CoreLang.Mode
+CoreLang.Mode.own : CoreLang.Mode
 CoreLang.Opq.blk : Nat → CoreLang.Wd → CoreLang.RegAcc → Nat → List Nat → CoreLang.Opq
 CoreLang.Opq.blkD : CoreLang.Idx → Nat → CoreLang.Wd → CoreLang.RegAcc → Nat → List Nat → CoreLang.Opq
 CoreLang.Opq.bus : CoreLang.Opq
 CoreLang.Opq.dev : CoreLang.Idx → CoreLang.Opq
 CoreLang.Opq.irq : CoreLang.Opq
+CoreLang.Opq.lent : CoreLang.Idx → CoreLang.LCell → CoreLang.Idx → CoreLang.Opq
 CoreLang.Opq.reg : CoreLang.Wd → CoreLang.RegAcc → CoreLang.Opq
 CoreLang.Opq.regD : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Opq
 CoreLang.Opq.sreg : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Opq
@@ -26,6 +28,7 @@ CoreLang.Ty.fix : Bool → CoreLang.Wd → CoreLang.Ty
 CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.int : CoreLang.Ty
 CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.lcell : CoreLang.Ty → CoreLang.LCell
 CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.opq : CoreLang.Opq → CoreLang.Ty
 CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
@@ -83,6 +86,12 @@ CoreTerm.ExtName.sig : CoreTerm.ExtName → CoreLang.Ty × CoreLang.Ty
         | some k => (CoreLang.Ty.loc CoreLang.Mode.dev (CoreLang.Ty.array k τ)).refine (CoreLang.Pred.ini k)
         | none => CoreLang.Ty.ptr CoreLang.Mode.dev τ),
       CoreLang.Ty.fix false CoreLang.Wd.w64)
+  | CoreTerm.ExtName.devMapR d τ k =>
+    ((CoreLang.Ty.opq (CoreLang.Opq.dev d)).prod
+        (match k with
+        | some k => (CoreLang.Ty.loc CoreLang.Mode.dev (CoreLang.Ty.array k τ)).refine (CoreLang.Pred.ini k)
+        | none => CoreLang.Ty.ptr CoreLang.Mode.dev τ),
+      CoreLang.Ty.fix false CoreLang.Wd.w64)
   | CoreTerm.ExtName.devUnmap d =>
     ((CoreLang.Ty.opq (CoreLang.Opq.dev d)).prod (CoreLang.Ty.fix false CoreLang.Wd.w64), CoreLang.Ty.unit)
   | CoreTerm.ExtName.winSplit d o r al wr mw =>
@@ -122,4 +131,22 @@ CoreTerm.ExtName.sig : CoreTerm.ExtName → CoreLang.Ty × CoreLang.Ty
   | CoreTerm.ExtName.mmioWS d w acc mo =>
     ((CoreLang.Ty.opq (CoreLang.Opq.sreg d w acc)).prod (CoreLang.Ty.fix false w),
       CoreLang.Ty.opq (CoreLang.Opq.sreg d w acc))
+  | CoreTerm.ExtName.counter => (CoreLang.Ty.unit, CoreLang.Ty.fix false CoreLang.Wd.w64)
+  | CoreTerm.ExtName.lnNew d τ k =>
+    ((CoreLang.Ty.opq (CoreLang.Opq.dev d)).prod (CoreLang.Ty.intS k),
+      (CoreLang.Ty.loc CoreLang.Mode.own (CoreLang.Ty.array k τ)).refine (CoreLang.Pred.ini k))
+  | CoreTerm.ExtName.lend d τ k =>
+    ((CoreLang.Ty.opq (CoreLang.Opq.dev d)).prod
+        ((CoreLang.Ty.loc CoreLang.Mode.own (CoreLang.Ty.array k τ)).refine (CoreLang.Pred.ini k)),
+      (CoreLang.Ty.opq (CoreLang.Opq.lent d τ.lcell k)).prod (CoreLang.Ty.fix false CoreLang.Wd.w64))
+  | CoreTerm.ExtName.takeBack d τ k =>
+    ((CoreLang.Ty.opq (CoreLang.Opq.lent d τ.lcell k)).prod (CoreLang.Ty.intS k),
+      (CoreLang.Ty.loc CoreLang.Mode.own (CoreLang.Ty.array k τ)).refine (CoreLang.Pred.ini k))
+  | CoreTerm.ExtName.lnTry d τ k => ((CoreLang.Ty.opq (CoreLang.Opq.dev d)).prod (CoreLang.Ty.intS k), CoreLang.Ty.int)
+  | CoreTerm.ExtName.lendTry d τ k =>
+    ((CoreLang.Ty.opq (CoreLang.Opq.dev d)).prod (CoreLang.Ty.intS k), CoreLang.Ty.int)
+  | CoreTerm.ExtName.devMapO d τ k =>
+    ((CoreLang.Ty.opq (CoreLang.Opq.dev d)).prod
+        ((CoreLang.Ty.loc CoreLang.Mode.own (CoreLang.Ty.array k τ)).refine (CoreLang.Pred.ini k)),
+      CoreLang.Ty.fix false CoreLang.Wd.w64)
 CoreTerm.splitAl : Nat → CoreLang.Idx → Nat

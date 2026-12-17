@@ -271,7 +271,12 @@ theorem hCP_root (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .
     hS := hS
     htp4 := htp4
     hSx := hSx
-    habt := HelloAssemblyI.habt_I hp i ho (G0H lbs hp i) w }
+    habt := HelloAssemblyI.habt_I hp i ho (G0H lbs hp i) w
+    hlbl8 := by rw [hlb]; exact fun l' a h => (hR.pre.inv1.mem.lbl_range l' a h).1
+    htcb8 := fun r htp => by
+      have h0 : (Ly).pinA.toNat % 8 = 0 := (Ly).words_al _ (Ly).pin_mem
+      rw [Spike.Lib.A64.Rt.tcbA_ofNat htp, BitVec.ofNat_add, htlsB]
+      exact Spike.Lib.Align.toNat_add8 (Spike.Lib.Align.toNat_add8 h0 (by decide)) (by decide) }
 
 end Root
 

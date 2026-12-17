@@ -132,7 +132,7 @@ example {n : ND} {op : AtomicOp} {kk : RmwKind} {rs rt b : XReg} {l : Label} {k 
       ⟨a, 8⟩ (fun old => (op.apply (old.setWidth 64) (σ.regs.getRegOrZr (.low (.reg rs) .W64))).setWidth 128)
       = true) :
     NodeW (Wr rS) (Kr rS) ret0Exe ret0End R F n :=
-  Rt.nodeW_ldop_pre ret0_instOk ret0_own hb he hp hC hok (fun _ hs => not_tk (by rw [hs]; exact hT))
+  Rt.nodeW_ldop_pre (ha8 := Spike.Lib.A64.Flow.Ret0.Mem.ret0Words_al _ hw) ret0_instOk ret0_own hb he hp hC hok (fun _ hs => not_tk (by rw [hs]; exact hT))
     (fun _ hs => not_tk (by rw [hs]; exact hT4)) ha (ret0Words_mapped hw).1 (fun m hm => hFr m hm a hw) hin hupd
 
 /-- The hand `nodeW_st_post` from the generic one. -/
@@ -143,7 +143,7 @@ example {n : ND} {t b : XReg} {i : Int64} {l : Label} {k : Nat} {p : Int64} {a :
     (ha : ∀ σ c, n.J σ c → rAddr σ.regs b i = a) (hw : a ∈ ret0Words) (hFr : ∀ m, F m → ret0F m)
     (hno : ∀ j w, (⟨a, 8⟩, w) ∉ ownOf j) (hsub : rS.Sub ret0Λ.stackPool) :
     NodeW (Wr rS) (Kr rS) ret0Exe ret0End R (fun m => F m ∧ StackM rS m) n :=
-  Rt.nodeW_st_post ret0_instOk ret0_own hb he hp hC hok hph ha (ret0Words_mapped hw).1 (fun m hm => hFr m hm a hw)
+  Rt.nodeW_st_post (ha8 := Spike.Lib.A64.Flow.Ret0.Mem.ret0Words_al _ hw) ret0_instOk ret0_own hb he hp hC hok hph ha (ret0Words_mapped hw).1 (fun m hm => hFr m hm a hw)
     hno hsub
 
 /-- The hand `nodeW_svc_postO` from the generic one. -/

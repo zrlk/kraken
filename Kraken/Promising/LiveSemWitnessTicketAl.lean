@@ -39,15 +39,15 @@ theorem goodT_tkAl {x o c : BitVec 64} {m tid : Nat} {t : Thread isa} {mem : Mem
   simp only [tkPcs, List.mem_cons, List.not_mem_nil, or_false] at hi
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact goodT_done hp (exec_mov _ (hA (by decide) (by decide)))
-  · exact goodT_rmw hp hb hf (exec_ldaddal _ (hA (by decide) (by decide)) hS.x0 hS.dx)
-  · exact goodT_load hp hf (exec_ldar _ (hA (by decide) (by decide)) hS.x1 hS.dO)
+  · exact goodT_rmw hp hb hf (exec_ldaddal _ (hA (by decide) (by decide)) hS.x0 hS.dx hS.ax)
+  · exact goodT_load hp hf (exec_ldar _ (hA (by decide) (by decide)) hS.x1 hS.dO hS.aO)
   · exact goodT_done hp (exec_cmp _ (hA (by decide) (by decide))).choose_spec.1
   · exact goodT_done hp (exec_bne _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (exec_ldr_c _ (hA (by decide) (by decide)) hS.x2 hS.dc)
+  · exact goodT_load hp hf (exec_ldr_c _ (hA (by decide) (by decide)) hS.x2 hS.dc hS.ac)
   · exact goodT_done hp (exec_add5 _ (hA (by decide) (by decide)))
-  · exact goodT_store hp hb (exec_str_c _ (hA (by decide) (by decide)) hS.x2 hS.dc)
+  · exact goodT_store hp hb (exec_str_c _ (hA (by decide) (by decide)) hS.x2 hS.dc hS.ac)
   · exact goodT_done hp (exec_add4 _ (hA (by decide) (by decide)))
-  · exact goodT_store hp hb (exec_stlr _ (hA (by decide) (by decide)) hS.x1 hS.dO)
+  · exact goodT_store hp hb (exec_stlr _ (hA (by decide) (by decide)) hS.x1 hS.dO hS.aO)
   · exact goodT_done hp (exec_b_done _ (hA (by decide) (by decide)))
   · exact absurd (stepOne_end hS hpc Arch.armv8 tid mem) (stepOne_ne_none hh)
 
@@ -83,9 +83,9 @@ theorem tkAl_progressive_runner {ds : Decls} {N : Nat} {x o c : BitVec 64} {stat
     Progressive Arch.armv8 (Config.init states initMem) := by
   refine progressive_of_mapC (execSimA SLR.EnvG.TicketLock.tkWorkerAl_noPairs
       (RunnerA64TicketAl.stepOK_tk hs.agX hs.agO hs.agC))
-    (goodC_initA initMem fun s h => ⟨(hs.hst s h).1, RunnerA64TicketAl.sTk_of_start (hs.hst s h).2⟩) ?_
+    (goodC_initA initMem fun s h => ⟨(hs.hst s h).1, RunnerA64TicketAl.sTk_of_start hs.hal (hs.hst s h).2⟩) ?_
   erw [mapC_init]
-  refine tkAl_progressive ⟨hs.hxo, hs.hxc, hs.hoc, hs.hN32, fun s h => ?_,
+  refine tkAl_progressive ⟨hs.hxo, hs.hxc, hs.hoc, hs.hal, hs.hN32, fun s h => ?_,
     (@List.length_map _ _ states State.noDecls).trans hs.hN, hs.hX0, hs.hO0, hs.hC0⟩
   obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
   exact (hs.hst s' h').2

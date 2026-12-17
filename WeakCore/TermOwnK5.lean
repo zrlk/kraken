@@ -5,6 +5,7 @@ import WeakCore.TermCertScope
 import WeakCore.TermOwnK2
 import WeakCore.TermOwnK3
 import WeakCore.TermOwnK4
+import WeakCore.TermAllocK3
 
 /-!
 # TermOwnK5 (own-key layer, package K5 prep): the publish chain and the assembled step
@@ -83,10 +84,10 @@ theorem ownXLe_pub_chain [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} 
   have hpub : OwnXPub1 p k arch i x := TermOwnK4.ownXPub1 hP hPS
   have hc1' : Certified p k arch c1' i := certified_back h2 hc2
   have hc1 : Certified p k arch c1 i := certified_back (.thread hs h2) hc2
-  have hI1 := ownXLe_run (hT 1) (ownXStepP_all 1) hQ hvI h0 hTA h1 hc1
+  have hI1 := ownXLe_run (hT 1) (ownXStepP_all 1) TermAllocK3.ownXStepA_all hQ hvI h0 hTA h1 hc1
   obtain ⟨hsc1, hw1⟩ := hQ c1 h1 hc1
   have hI1' := hpub E0 c1 c1' th y a e rt ws ad g' hsc1 hw1 (TermViewInv.viewInv_solo hvI h1) hI1 hs hc1' hth hterm hea hws hx
-  exact ownXLe_run (hT 0) (ownXStepP_all 0) (fun c0 h3 h4 => hQ c0 (solo_trans h1 (.thread hs h3)) h4)
+  exact ownXLe_run (hT 0) (ownXStepP_all 0) TermAllocK3.ownXStepA_all (fun c0 h3 h4 => hQ c0 (solo_trans h1 (.thread hs h3)) h4)
     (TermViewInv.viewInv_thread (TermViewInv.viewInv_solo hvI h1) hs) hI1'
     (TermTyped.tidAt_thread hs (TermTyped.tidAt_solo h1 hTA)) h2 hc2
 
@@ -123,10 +124,10 @@ theorem ownXLe_fence_chain [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch
   have hT : ∀ n, OwnXStepT p k arch i x n := ownXStepT_all hP hPS hSub hSig
   have hc1' : Certified p k arch c1' i := certified_back h2 hc2
   have hc1 : Certified p k arch c1 i := certified_back (.thread hs h2) hc2
-  have hI1 := ownXLe_run (hT 1) (ownXStepP_all 1) hQ hvI h0 hTA h1 hc1
+  have hI1 := ownXLe_run (hT 1) (ownXStepP_all 1) TermAllocK3.ownXStepA_all hQ hvI h0 hTA h1 hc1
   obtain ⟨hsc1, hw1⟩ := hQ c1 h1 hc1
   have hI1' := TermOwnK4.ownXFence1 hP hPS hsc1 hw1 (TermViewInv.viewInv_solo hvI h1) hI1 hs hc1' hth hterm hea hws hx
-  exact ownXLe_run (hT 0) (ownXStepP_all 0) (fun c0 h3 h4 => hQ c0 (solo_trans h1 (.thread hs h3)) h4)
+  exact ownXLe_run (hT 0) (ownXStepP_all 0) TermAllocK3.ownXStepA_all (fun c0 h3 h4 => hQ c0 (solo_trans h1 (.thread hs h3)) h4)
     (TermViewInv.viewInv_thread (TermViewInv.viewInv_solo hvI h1) hs) hI1'
     (TermTyped.tidAt_thread hs (TermTyped.tidAt_solo h1 hTA)) h2 hc2
 
@@ -160,7 +161,7 @@ theorem ownXLe0_run_noOwnUse [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Ar
       ∀ a t c₁ rt ws ad g, cx.use a = .ok (t, c₁) →
         ((∃ u, cellOf t = some (.own, u)) ∨ ∃ n u k, bufOf t = some (.own, n, u, k)) →
         evalAt th.env a = some (rt, ws) → ws.map (·.val) = [.loc ad g] → ad.label ≠ x :=
-  (ownXLe_run (ownXStepT_all hP hPS hSub hSig 0) (ownXStepP_all 0) hQ hvI h0 hTA h hc2).use_ne
+  (ownXLe_run (ownXStepT_all hP hPS hSub hSig 0) (ownXStepP_all 0) TermAllocK3.ownXStepA_all hQ hvI h0 hTA h hc2).use_ne
 
 /-- **No own use of a start-published `x`** along the certificate of a promise step. -/
 theorem ownXLe0_prom_noOwnUse [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel}
@@ -256,7 +257,7 @@ theorem bufInitIniT_pub [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {
     ∀ rt w' ad' g0, evalAt th1.env bb = some (rt, [w']) → w'.val = .loc ad' g0 → ad'.label ≠ l := by
   obtain ⟨S, hS⟩ := X.inv.thr i th X.hth
   obtain ⟨th2, hth2, h⟩ := ownXLe_pub_noOwnUse hP (winQC hsc hw X hS) (TermViewInv.viewInv_run hV0 X.run)
-    (ownXLe_start X.inv X.hth hS hsto (.inl hown)) (TermMain.tidAt_cut X.inv i S) (.refl _) X.hc' X.hth hterm hea hws hx h1 hc1 hPS hSub hSig
+    (ownXLe_start X.inv X.hth hS hsto (.inl hown)) (TermMain.tidAt_cut X.inv i S) (.refl _) (TermMain.stepA_threadOf X.hc' X.hth (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h)) X.hth hterm hea hws hx h1 hc1 hPS hSub hSig
   obtain rfl : th2 = th1 := Option.some.inj (hth2.symm.trans hth1)
   exact bufInit_ne_of_use hterm1 h
 
@@ -280,7 +281,7 @@ theorem bufInitIniT_fence [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch}
     ∀ rt w' ad' g0, evalAt th1.env bb = some (rt, [w']) → w'.val = .loc ad' g0 → ad'.label ≠ l := by
   obtain ⟨S, hS⟩ := X.inv.thr i th X.hth
   obtain ⟨th2, hth2, h⟩ := ownXLe_fence_noOwnUse hP (winQC hsc hw X hS) (TermViewInv.viewInv_run hV0 X.run)
-    (ownXLe_start X.inv X.hth hS hsto (.inl hown)) (TermMain.tidAt_cut X.inv i S) (.refl _) X.hc' X.hth hterm hea hws hx h1 hc1 hPS hSub hSig
+    (ownXLe_start X.inv X.hth hS hsto (.inl hown)) (TermMain.tidAt_cut X.inv i S) (.refl _) (TermMain.stepA_threadOf X.hc' X.hth (by rintro ⟨_, _, _, _, h⟩; rcases hterm with ⟨_, _, ht⟩ | ⟨_, _, _, _, ht⟩ | ⟨_, _, _, ht⟩ <;> rw [ht] at h <;> cases h)) X.hth hterm hea hws hx h1 hc1 hPS hSub hSig
   obtain rfl : th2 = th1 := Option.some.inj (hth2.symm.trans hth1)
   exact bufInit_ne_of_use hterm1 h
 

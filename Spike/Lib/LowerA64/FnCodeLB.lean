@@ -82,6 +82,7 @@ theorem codeC2L_of_segB (hm : cx.maps = true)
       cases htm with
       | ret ws => exact ⟨ws, rfl⟩
       | br => exact absurd (fun _ h => by cases h) hr
+      | tail => exact absurd (fun _ h => by cases h) hr
     obtain ⟨hn, lw, hg, rfl⟩ := term_retN_inv ht
     have hQX := local_wc hfi hun s!"x{k}"
     generalize hX : cx.local s!"x{k}" = X at hseg hph hrl hQX

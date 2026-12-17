@@ -128,7 +128,8 @@ theorem userCallW_of_fn {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true) {cx : F
         (Lag [d] (· = Spike.Lib.A64Consumer.c0) (At exe endPc (R.callee (-Z.toInt) (-D) 0) F'
           (abortN (immsOf d) (InWalk d) [d] lbl cx (_root_.Executable.labels exe).label fp ra'
             Spike.Lib.A64Consumer.c0)))
-        (fun _ _ => False)) :
+        (fun _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K [d] lbl ms exe endPc R F fn Z D (Int64.ofInt cx.frame)
       (UPost [d] lbl Spike.Lib.A64Consumer.c0) ra Spike.Lib.A64Consumer.c0 tp := by
   intro F' hR0 hal0 hF' hFF g hra hc htp
@@ -147,11 +148,13 @@ theorem userCallW_of_fn {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true) {cx : F
   have hh0 : (R.callee (-Z.toInt) (-D) 0).hi % 8 = 0 := rfl
   have hFO' : ∀ m, F' m → StackOff rS (R.callee (-Z.toInt) (-D) 0) m :=
     fun m h => hFO m (hFF m h).1 (hFF m h).2
-  have hseg := fn0_seg (W := BodyW0 Λ μ own rS Tk lbl Spike.Lib.A64Consumer.c0) (K := K) (p := [d]) (lbl := lbl)
+  have hseg := fn0_seg (htcb8 := fun σ c h => by
+      rw [show Int64.ofNat Scc.IR.Tcb.stackLimit = 8 from rfl, tcbA_limA h.1.2.2.2.2]; exact h.2.al)
+    (W := BodyW0 Λ μ own rS Tk lbl Spike.Lib.A64Consumer.c0) (K := K) (p := [d]) (lbl := lbl)
     (ms := ms) (J := (uN0 (_root_.Executable.labels exe).label ms F exe endPc fn (Int64.ofInt cx.frame) g).J)
     (fp := g.fp) (ra := g.ra) (c0 := Spike.Lib.A64Consumer.c0)
     hf h1 h16 hI.lays hI.endOk hpro hr (fresh_unit d.arg) hbody (walk_immsOf d) hF' hR0 hal0 hlo0 hhi0
-    (proW_body0 hI hf h1 h16 hpro hC0 (fun _ _ h => h.1.1.trans hc ▸ .refl _) hQ
+    (proW_body0 (hL8 := hL8) hI hf h1 h16 hpro hC0 (fun _ _ h => h.1.1.trans hc ▸ .refl _) hQ
       (fun _ _ h => h.1.2.2.2.2.trans htp) hphP hR0 hal0 hlo0 hhi0 hl0 hh0 hmr
       (fun m h => hun m (hFF m h).1) hsub hfit hFO')
     (hWb_of hI hf h1 h16 hbody (hra ▸ hphB) hR0 hal0 hlo0 hhi0 hl0 hh0 hsub hfit hFO' hC0 hQ)

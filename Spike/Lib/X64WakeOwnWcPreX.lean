@@ -68,7 +68,12 @@ theorem keep_fsld {k : Int64} (hc : CellAt s (fsDir .r11 k) z) (hdc : s.decls = 
   have hs : abi.atSys s = false :=
     Scc.Sem.X64.atSyscall_false_of_cellAt hc (by intro w w' h; cases h)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.X64.exec_movfs_load_agrees hc ha hdm (Spike.Lib.X64.agrees_of_decls hdc _ _)]
+  · cases hal : EvTree.naturallyAligned 8 A with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_movfs_load_unal hc ha hdm hal
+      rw [hf] at htr; cases htr; cases hl
+    | true => ?_
+    rw [Kraken.Promising.Lower.X64.exec_movfs_load_agrees hc ha hdm hal (Spike.Lib.X64.agrees_of_decls hdc _ _)]
       at htr
     cases htr
     obtain ⟨v, rfl⟩ := hl
@@ -86,7 +91,10 @@ theorem hw_fsld {exe : _root_.Executable} {endPc : Int64} {n : ND} {c1 c2 : List
       WriteTree (fun l _ => (∀ w, (l, w) ∉ c1) ∧ ∀ w, (l, w) ∉ c2) tree := by
   intro s c hAt _ tree he
   obtain ⟨hc, ha, hd, hdc⟩ := h s c hAt
-  rw [Kraken.Promising.Lower.X64.exec_movfs_load_agrees hc ha hd (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
+  cases hal : EvTree.naturallyAligned 8 A with
+  | false => obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_movfs_load_unal hc ha hd hal; rw [hf] at he; cases he; trivial
+  | true => ?_
+  rw [Kraken.Promising.Lower.X64.exec_movfs_load_agrees hc ha hd hal (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
   cases he
   exact fun _ => trivial
 
@@ -292,7 +300,8 @@ theorem proW_wcGX (hR : R.OK) (hRlo : R.lo ≤ -72) (hhi : 0 ≤ R.hi)
     {ms : Spike.Lib.MemSide isa} {J0 : Spike.Lib.X64.AS → Spike.Lib.Ctl → Prop} {tp : UInt64}
     (htp : ∀ σ c, J0 σ c → σ.regs.fsBase = tp)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 Λ) false ⟨Spike.Lib.X64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGXW L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F ms (L.lab "wc_main") 64 8 ".Lwc_main.stk" 5 9 3 6 4 [(.rdi, -8, 4)] J0 :=
   Spike.Lib.X64.Flow.XProW.imp (WcW.proW_wcG hp hlo hΛ hlab hsite a hR hRlo hhi htp hmr hun)

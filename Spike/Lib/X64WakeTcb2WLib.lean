@@ -219,6 +219,77 @@ theorem keep_lea {L' : Label} {z : Nat} (hc : CellAt s (SI.leaRip .rax L').toDir
   · rw [hs] at hs'; cases hs'
   · exact keep_take m
 
+section Unal
+
+open Kraken.Promising.Lower.X64
+
+variable {st : State} {sz : Nat}
+
+/-- `lock xaddq r, m` across a 64-byte line: a fault (rule H). -/
+theorem exec_xadd_split {r : Reg .W64} {m : AddrExpr}
+    (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.xadd true (.mem m) r)) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : ¬ a.toNat % 64 ≤ 56) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hok]
+  exact ⟨_, rfl⟩
+
+/-- `lock xaddq r, m` within one 64-byte line: one locked RMW. -/
+theorem exec_xadd_lineA {r : Reg .W64} {m : AddrExpr}
+    (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.xadd true (.mem m) r)) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : a.toNat % 64 ≤ 56) :
+    isa.exec st = some (.access st.decls a 8 fun l =>
+      .rmw .acqRel false l (fun old => some ((old.setWidth 64 + st.st.1.regs.get r).setWidth 128)) fun v =>
+      .done (after st sz { st.st.1 with
+        regs := st.st.1.regs.set r (v.setWidth 64)
+        status := LockBinOp.add.status (v.setWidth 64) (st.st.1.regs.get r)
+          (v.setWidth 64 + st.st.1.regs.get r) false })) := by
+  show X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hok]
+  try (simp only [Kraken.Promising.Lower.X64.map_access, EvTree.map])
+  try rfl
+
+theorem exec_xadd_line {r : Reg .W64} {m : AddrExpr}
+    (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.xadd true (.mem m) r)) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : a.toNat % 64 ≤ 56) (hag : st.decls.AgreesAt a 8) :
+    isa.exec st = some (.rmw .acqRel false ⟨a, 8⟩
+      (fun old => some ((old.setWidth 64 + st.st.1.regs.get r).setWidth 128)) fun v =>
+      .done (after st sz { st.st.1 with
+        regs := st.st.1.regs.set r (v.setWidth 64)
+        status := LockBinOp.add.status (v.setWidth 64) (st.st.1.regs.get r)
+          (v.setWidth 64 + st.st.1.regs.get r) false })) := by
+  rw [exec_xadd_lineA hc ha hdm hok, Kraken.Promising.Lower.X64.access_agrees hag]
+
+/-- `movq r, m` at a misaligned unmapped word: a fault (rule H). -/
+theorem exec_store_unal {r : Reg .W64} {m : AddrExpr}
+    (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.mov (.mem m) (.reg r))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+end Unal
+
 /-- **The counter's add `lock xaddq %rax, (%rcx)`** at a word `a`
 unmapped in private memory keeps `%rsp` and `%rbp`. -/
 theorem keep_rmw {z : Nat} (hc : CellAt s (xaddDir .rcx 0 .rax) z) (hdc : s.decls = {}) {a : BitVec 64}
@@ -227,8 +298,9 @@ theorem keep_rmw {z : Nat} (hc : CellAt s (xaddDir .rcx 0 .rax) z) (hdc : s.decl
   have hs : abi.atSys s = false :=
     Scc.Sem.X64.atSyscall_false_of_cellAt hc (by intro w w' h; cases h)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.X64.exec_xaddG_agrees (w := .W64) hc ha hdm
-      (Spike.Lib.X64.agrees_of_decls hdc _ _)] at htr
+  · by_cases hok : a.toNat % 64 ≤ 56
+    case neg => obtain ⟨_, h⟩ := exec_xadd_split hc ha hdm hok; rw [h] at htr; cases htr; exact hl.elim
+    rw [exec_xadd_line hc ha hdm hok (Spike.Lib.X64.agrees_of_decls hdc _ _)] at htr
     cases htr
     obtain ⟨v, rfl⟩ := hl
     exact ⟨rfl, rfl, (Scc.Sem.X64.nextPc_of_cellAt hc).symm⟩
@@ -243,7 +315,10 @@ theorem keep_hdr {z : Nat} (hc : CellAt s (stDir .rcx 0 .rax) z) (hdc : s.decls 
   have hs : abi.atSys s = false :=
     Scc.Sem.X64.atSyscall_false_of_cellAt hc (by intro w w' h; cases h)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hdm (Spike.Lib.X64.agrees_of_decls hdc _ _)] at htr
+  · cases hal : EvTree.naturallyAligned 8 a with
+    | false => obtain ⟨_, h⟩ := exec_store_unal hc ha hdm hal; rw [h] at htr; cases htr; exact hl.elim
+    | true =>
+    rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hdm hal (Spike.Lib.X64.agrees_of_decls hdc _ _)] at htr
     cases htr
     obtain ⟨b, rfl⟩ := hl
     exact ⟨rfl, rfl, (Scc.Sem.X64.nextPc_of_cellAt hc).symm⟩

@@ -52,16 +52,17 @@ theorem rtst_ndW {W : Frag isa} {K : State → State → Prop} {n : ND} {b r : R
     (hcode : ∀ s : State, s.exe = exe → s.endPc = endPc → CodeAt s n.pc [(stDir b k r, z)])
     (hW : ∀ s c, At exe endPc R F n s c → W s c ∧ ∀ s', ¬ K s s')
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
-      ms.rt (bAddr σ.regs b k).toNat ∧ ms.mp ⟨bAddr σ.regs b k, 8⟩ true ∧
+      (bAddr σ.regs b k).toNat % 8 = 0 ∧ ms.rt (bAddr σ.regs b k).toNat ∧ ms.mp ⟨bAddr σ.regs b k, 8⟩ true ∧
       ms.G ⟨bAddr σ.regs b k, 8⟩ ((σ.regs.get64 r).setWidth 128) ∧
       Mem.loadInt m.dmem (bAddr σ.regs b k) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o, σ⟩ c') :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (stDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
-  obtain ⟨hrt, hmp, hG, hdm, c', hr, hL⟩ := hedge _ σ c hA hD hJ
+  obtain ⟨hal8, hrt, hmp, hG, hdm, c', hr, hL⟩ := hedge _ σ c hA hD hJ
   have ha : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_store_agrees hc ha (by exact hdm) (agrees_of_decls hdc _ _)
+  have hex := exec_store_agrees hc ha (by exact hdm)
+    (Spike.Lib.Align.al_of_toNat hal8) (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64, hA.regs] at hex
   refine .rtStore _ _ _ _ c' hex hrt hmp hG hr ?_
   have hs1 : after s z s.st.1 = { s with st := (s.st.1, n.pc + Int64.ofNat z) } := by
@@ -75,7 +76,7 @@ theorem rtst_ndW {W : Frag isa} {K : State → State → Prop} {n : ND} {b r : R
 theorem rtst_nd {n : ND} {b r : Reg64} {k : Int64} {z : Nat}
     (hcode : ∀ s : State, s.exe = exe → s.endPc = endPc → CodeAt s n.pc [(stDir b k r, z)])
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
-      ms.rt (bAddr σ.regs b k).toNat ∧ ms.mp ⟨bAddr σ.regs b k, 8⟩ true ∧
+      (bAddr σ.regs b k).toNat % 8 = 0 ∧ ms.rt (bAddr σ.regs b k).toNat ∧ ms.mp ⟨bAddr σ.regs b k, 8⟩ true ∧
       ms.G ⟨bAddr σ.regs b k, 8⟩ ((σ.regs.get64 r).setWidth 128) ∧
       Mem.loadInt m.dmem (bAddr σ.regs b k) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o, σ⟩ c') :
@@ -220,13 +221,14 @@ theorem ownXadd_ndW {W : Frag isa} {K : State → State → Prop}
       bAddr σ.regs b k = A ∧ ms.rt A.toNat ∧ ms.mp ⟨A, 8⟩ true ∧
       ms.G ⟨A, 8⟩ ((v + σ.regs.get64 r).setWidth 128) ∧ Mem.loadInt m.dmem A 8 = none ∧
       ∃ c', LocalRun p c c' ∧
-        ∀ fl, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, { ownStep r v σ with status := fl }⟩ c') :
+        ∀ fl, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, { ownStep r v σ with status := fl }⟩ c')
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (xaddDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨ha, hrt, hmp, hG, hdm, c', hrun, hL⟩ := hedge _ σ c hA hD hJ
   have ha' : eaddr s z (mB b k) = A := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha)
-  have hex := exec_xaddG_agrees (w := .W64) hc ha' hdm (agrees_of_decls hdc _ _)
+  have hex := exec_xaddG_agrees (w := .W64) hc ha' hdm (Spike.Lib.Align.al_of_toNat hA8) (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64] at hex
   refine .rtRmw .acqRel _ _ _ c' hex hrt hmp hrun fun old _ ho => ?_
   obtain rfl := ho _ (hown s he hn hpc)
@@ -245,9 +247,10 @@ theorem ownXadd_nd {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {A v : BitVec 64
       bAddr σ.regs b k = A ∧ ms.rt A.toNat ∧ ms.mp ⟨A, 8⟩ true ∧
       ms.G ⟨A, 8⟩ ((v + σ.regs.get64 r).setWidth 128) ∧ Mem.loadInt m.dmem A 8 = none ∧
       ∃ c', LocalRun p c c' ∧
-        ∀ fl, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, { ownStep r v σ with status := fl }⟩ c') :
+        ∀ fl, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, { ownStep r v σ with status := fl }⟩ c')
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  (ownXadd_ndW (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
+  (ownXadd_ndW (hA8 := hA8) (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
     hr hF hcode hown hedge).toSeg
 
 /-- **A node at an own word's `xchgq %r, k(%b)`**: as `ownXadd_nd`, the new
@@ -261,13 +264,14 @@ theorem ownXchg_ndW {W : Frag isa} {K : State → State → Prop}
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
       bAddr σ.regs b k = A ∧ ms.rt A.toNat ∧ ms.mp ⟨A, 8⟩ true ∧
       ms.G ⟨A, 8⟩ ((σ.regs.get64 r).setWidth 128) ∧ Mem.loadInt m.dmem A 8 = none ∧
-      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ c') :
+      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ c')
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (xchgDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨ha, hrt, hmp, hG, hdm, c', hrun, hL⟩ := hedge _ σ c hA hD hJ
   have ha' : eaddr s z (mB b k) = A := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha)
-  have hex := exec_xchgG_agrees (w := .W64) hc ha' hdm (agrees_of_decls hdc _ _)
+  have hex := exec_xchgG_agrees (w := .W64) hc ha' hdm (Spike.Lib.Align.al_of_toNat hA8) (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64] at hex
   refine .rtRmw .acqRel _ _ _ c' hex hrt hmp hrun fun old _ ho => ?_
   obtain rfl := ho _ (hown s he hn hpc)
@@ -285,9 +289,10 @@ theorem ownXchg_nd {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {A v : BitVec 64
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
       bAddr σ.regs b k = A ∧ ms.rt A.toNat ∧ ms.mp ⟨A, 8⟩ true ∧
       ms.G ⟨A, 8⟩ ((σ.regs.get64 r).setWidth 128) ∧ Mem.loadInt m.dmem A 8 = none ∧
-      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ c') :
+      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ c')
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  (ownXchg_ndW (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
+  (ownXchg_ndW (hA8 := hA8) (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
     hr hF hcode hown hedge).toSeg
 
 /-- **A node at an own word's load** `movq k(%b), %r`: the address `A` is
@@ -302,13 +307,14 @@ theorem ownLd_ndW {W : Frag isa} {K : State → State → Prop}
     (hW : ∀ s c, At exe endPc R F n s c → W s c ∧ ∀ s', ¬ K s s')
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
       bAddr σ.regs b k = A ∧ ms.rt A.toNat ∧ ms.mp ⟨A, 8⟩ false ∧ Mem.loadInt m.dmem A 8 = none ∧
-      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ c') :
+      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ c')
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (ldDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨ha, hrt, hmp, hdm, c', hrun, hL⟩ := hedge _ σ c hA hD hJ
   have ha' : eaddr s z (mB b k) = A := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha)
-  have hex := exec_load_agrees hc ha' hdm (agrees_of_decls hdc _ _)
+  have hex := exec_load_agrees hc ha' hdm (Spike.Lib.Align.al_of_toNat hA8) (agrees_of_decls hdc _ _)
   refine .rtLoad _ _ _ c' hex hrt hmp hrun fun w _ ho => ?_
   obtain rfl := ho _ (hown s he hn hpc)
   rw [setWidth_128_64]
@@ -320,9 +326,10 @@ theorem ownLd_nd {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {A v : BitVec 64} 
     (hown : OwnAt ms exe endPc n.pc A v)
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
       bAddr σ.regs b k = A ∧ ms.rt A.toNat ∧ ms.mp ⟨A, 8⟩ false ∧ Mem.loadInt m.dmem A 8 = none ∧
-      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ c') :
+      ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ c')
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  (ownLd_ndW (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
+  (ownLd_ndW (hA8 := hA8) (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
     hr hF hcode hown hedge).toSeg
 
 end Fn

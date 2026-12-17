@@ -77,7 +77,7 @@ theorem ext_shape {c c' : Cfg} (h : Ext p k arch c c') :
       (TermViewInv.VSB c.mem.size th.vs → TermViewInv.VSB c.mem.size th'.vs) ∧ th'.stack = th.stack ∧ th'.σs = th.σs ∧
       (∃ (x : String) (n : ExtName) (a : At) (e : Expr) (ws : List Word), th.term = .let_ x (.ext n a) e ∧
         th'.term = e ∧ th'.env = (x, n.sig.2, ws) :: th.env ∧ (∀ w ∈ ws, w.view = 0 ∧ w.rts = 0) ∧
-        (ExtNeedsNoProm n th → th.promises = [])) ∧
+        (ExtNeedsNoProm n th → th.promises = []) ∧ (n.isAlloc = true → False)) ∧
       c' = wake (TermSetTh.setC c i th' tr) i wv wn wws := by
   obtain ⟨i, x, n, a, e, th, rt, ws, rs, hth, hterm, hnp, -, hadm, hcert, rfl⟩ := h.elim
   have hrs := (mem_resultsL n i ws c.trace rs).2 hadm
@@ -92,7 +92,7 @@ theorem ext_shape {c c' : Cfg} (h : Ext p k arch c c') :
     | some l =>
       refine ⟨i, th, { th with term := e, env := (x, ExtName.current.sig.2, [cst (.loc ⟨l, 0⟩ 0)]) :: th.env },
         c.trace, .current, ws, relView th.vs, hth, by rw [← curCfg_some htl]; exact hcert, rfl, rfl, id, rfl, rfl,
-        ⟨x, .current, a, e, [cst (.loc ⟨l, 0⟩ 0)], hterm, rfl, rfl, by simp [cst, Promises.TVal.mk0], hnp⟩, ?_⟩
+        ⟨x, .current, a, e, [cst (.loc ⟨l, 0⟩ 0)], hterm, rfl, rfl, by simp [cst, Promises.TVal.mk0], hnp, fun h => by cases h⟩, ?_⟩
       rw [hw]; exact curCfg_some htl
     | none =>
       have hcc : curCfg c i th x e = TermSetTh.setC c i
@@ -104,7 +104,7 @@ theorem ext_shape {c c' : Cfg} (h : Ext p k arch c c') :
                   env := (x, .tid, [cst (.loc ⟨freshLabel c.lbase c.n i th.nalloc, 0⟩ 0)]) :: th.env },
         c.trace, .current, ws, relView th.vs, hth, by rw [← hcc]; exact hcert, rfl, rfl, id, rfl, rfl,
         ⟨x, .current, a, e, [cst (.loc ⟨freshLabel c.lbase c.n i th.nalloc, 0⟩ 0)], hterm, rfl, rfl,
-          by simp [cst, Promises.TVal.mk0], hnp⟩, ?_⟩
+          by simp [cst, Promises.TVal.mk0], hnp, fun h => by cases h⟩, ?_⟩
       rw [hw]; exact hcc
   · have hcfg : extCfg c i th x n e ws rs = TermSetTh.setC c i
         { th with term := e, env := (x, n.sig.2, rs) :: th.env, vs := if n = .park then parkVs c.mem.size th else th.vs,
@@ -124,7 +124,7 @@ theorem ext_shape {c c' : Cfg} (h : Ext p k arch c c') :
     generalize hR : c.trace ++ n.events ws rs = tr1 at hcert ⊢
     refine ⟨i, th, th1, tr1, n, ws, relView th.vs, hth, hcert, by rw [← hT], by rw [← hT]; exact hvs,
       fun h => by rw [← hT]; exact TermViewInv.parkVs_vsb_if n h, by rw [← hT], by rw [← hT],
-      ⟨x, n, a, e, rs, hterm, by rw [← hT], by rw [← hT], ?_, hnp⟩, rfl⟩
+      ⟨x, n, a, e, rs, hterm, by rw [← hT], by rw [← hT], ?_, hnp, fun hA => by cases n <;> first | (cases hA; done) | (simp [ExtName.resultsL] at hrs)⟩, rfl⟩
     intro w hw
     obtain ⟨m, rfl⟩ := TermRun.resultsL_num hc hrs w hw
     simp [cst, Promises.TVal.mk0]
@@ -147,7 +147,7 @@ theorem viewInv_ext {c c' : Cfg} (h : Ext p k arch c c') (hv : TermViewInv.ViewI
   · exact hv.2 j t hj'
 
 theorem runScope_ext {c c' : Cfg} (h : Ext p k arch c c') (hd : TermScope.RunScopeI c) : TermScope.RunScopeI c' := by
-  obtain ⟨i, th, th', tr, wn, wws, wv, hth, -, -, -, -, hst, hσ, ⟨x, n, a, e, ws, hterm, hte, henv, -⟩, rfl⟩ :=
+  obtain ⟨i, th, th', tr, wn, wws, wv, hth, -, -, -, -, hst, hσ, ⟨x, n, a, e, ws, hterm, hte, henv, -, -, hna⟩, rfl⟩ :=
     ext_shape h
   refine runScope_wake ?_
   intro j t hj
@@ -157,7 +157,7 @@ theorem runScope_ext {c c' : Cfg} (h : Ext p k arch c c') (hd : TermScope.RunSco
     simp only [TermScope.allOK, Bool.and_eq_true] at hok
     refine ⟨by rw [hte]; exact hok.2, by rw [hσ]; exact hσs, ?_, by rw [hst]; exact hstk⟩
     rw [hte, henv]
-    exact TermScope.envDRF_cons (fun _ => by cases n <;> rfl)
+    exact TermScope.envDRF_cons (fun _ => by cases n <;> first | rfl | exact (hna rfl).elim)
       (fun y hy hne => he y (TermScope.free_let_body hy hne))
   · exact hd j t hj'
 
@@ -228,7 +228,7 @@ theorem step_trace {c c' : Cfg} (h : Step p k arch c c') : c'.trace = c.trace :=
   | prom i a v w _ _ _ =>
       unfold promise; split <;> rfl
   | havoc i _ hh _ =>
-      obtain ⟨_, _, _, _, _, _, _, rfl, -⟩ := hh.frame
+      obtain ⟨_, _, rfl⟩ := hh.cfg
       rfl
 
 /-- No spawn changes the trace. -/

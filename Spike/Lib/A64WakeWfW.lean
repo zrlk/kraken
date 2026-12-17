@@ -47,8 +47,13 @@ theorem st_step (hI : InstOk exe endPc prog lab μ' own' Tk K' okPc ph kp) {n : 
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hF, hJ⟩
   have hc := cellOf hI hb he hs hn hpc
   have ha' : rAddr s.st.1.regs b i = rAddr σ.regs b i := by rw [hA.regs]
+  cases hal : EvTree.naturallyAligned 8 (rAddr σ.regs b i) with
+  | false =>
+    obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_str_unalG hc ha' (ha σ c s.st.1 hJ hF) hal
+    exact ⟨_, _, hc, fun imm h => (by simp [strDir] at h), hf, fun s' hu => by simp only [TreeLeaf] at hu⟩
+  | true =>
   refine ⟨_, _, hc, fun imm h => (by simp [strDir] at h),
-    exec_str_agrees hc ha' (ha σ c s.st.1 hJ hF) (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _), fun s' hu => ?_⟩
+    exec_str_agrees hc ha' (ha σ c s.st.1 hJ hF) hal (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _), fun s' hu => ?_⟩
   simp only [TreeLeaf] at hu
   obtain ⟨_, rfl⟩ := hu; rfl
 
@@ -63,8 +68,14 @@ theorem ldop_step (hI : InstOk exe endPc prog lab μ' own' Tk K' okPc ph kp) {n 
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hF, hJ⟩
   have hc := cellOf hI hb he hs hn hpc
   have ha' : (s.st.1.regs.getXReg b).toBitVec = (σ.regs.getXReg b).toBitVec := by rw [hA.regs]
-  refine ⟨_, _, hc, fun imm h => (by simp [ldopDir] at h), exec_ldop hc (by rw [ha']; exact ha σ c s.st.1 hJ hF),
-    fun s' hu => ?_⟩
+  cases hal : EvTree.naturallyAligned 8 (σ.regs.getXReg b).toBitVec with
+  | false =>
+    obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_ldop_unalG hc (by rw [ha']; exact ha σ c s.st.1 hJ hF)
+      (by rw [ha']; exact hal)
+    exact ⟨_, _, hc, fun imm h => (by simp [ldopDir] at h), hf, fun s' hu => by simp only [TreeLeaf] at hu⟩
+  | true =>
+  refine ⟨_, _, hc, fun imm h => (by simp [ldopDir] at h), exec_ldop hc (by rw [ha']; exact ha σ c s.st.1 hJ hF)
+    (by rw [ha']; exact hal), fun s' hu => ?_⟩
   rw [hdc, EvTree.access_empty] at hu
   simp only [TreeLeaf] at hu
   obtain ⟨_, rfl⟩ := hu

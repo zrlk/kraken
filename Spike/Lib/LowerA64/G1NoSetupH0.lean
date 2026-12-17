@@ -8,7 +8,7 @@ the switch as after a setup block (`startEW_w2G`), then `scc_rt_main` at
 `main` returning at held frames placed by its value.
 
 - `hstk0A_of_placeOKAt`: `scc_rt_main`'s grow stub label in the code
-  without a setup block (`hstkA_of_placeOKAt` at `mainThread0 ⟨.unit, true⟩ 0`);
+  without a setup block (`hstkA_of_placeOKAt` at `mainThread0 ⟨.unit, true, none⟩ 0`);
 - `hfn0A_of_placeOKAt`: `main`'s label a position off the write abort;
 - `h0_ofPlaceOK_bareF`: the start's segment at a placed output, from
   `main`'s call `UserCallWSF` under the extra frame `Fw` after the switch;
@@ -20,6 +20,9 @@ import Spike.Lib.LowerA64.G1NoSetupCallStmt
 import Spike.Lib.LowerA64.RtMainXNBF
 import Spike.Lib.LowerA64.SetupCodeOf
 import Spike.Lib.Rt.A64SwWordsNone
+import Spike.Lib.LowerA64.LowerProgC2A
+import Spike.Lib.LowerA64.CodeR3
+import Spike.Lib.LowerA64.G1NoSetupBounds
 
 namespace Spike.Lib.LowerA64
 
@@ -41,7 +44,7 @@ open Spike.Lib.A64.Flow.Ret0 (blkW_mono nodeW_mono proW_mono)
 /-! ## The code facts -/
 
 /-- **`scc_rt_main`'s grow stub label is in the code without a setup
-block** (the twin of `hstkA_of_placeOKAt`): A12 at `mainThread0 ⟨.unit, true⟩ 0`,
+block** (the twin of `hstkA_of_placeOKAt`): A12 at `mainThread0 ⟨.unit, true, none⟩ 0`,
 a function of the lowered IR with stack growth. -/
 theorem hstk0A_of_placeOKAt {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
     {Λ : Scc.Sem.Layout}
@@ -50,12 +53,12 @@ theorem hstk0A_of_placeOKAt {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} 
     Scc.Cert.Rt.A64.InRun (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog ".L1_scc_rt_main.stack_grow" 0 := by
   obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
   obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted2_a64 cfg hp hem
-  have he : Spike.Lib.LowerNode.entry2 p = ⟨.unit, true⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.unit, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
   have hw : Spike.Lib.LowerNode.setupWords2 p = 0 := by simp [Spike.Lib.LowerNode.setupWords2, hs]
   have hmk : Spike.Lib.LowerNode.setupMask2 p = [] := by simp [Spike.Lib.LowerNode.setupMask2, hs]
   rw [he, hw, hmk] at hrt
   generalize hir' : (Scc.Lower.A64.lowerAll cfg p).low.ir = ir at hir
-  have hf : (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0 [], 1) ∈ ir.funcs.zipIdx := by
+  have hf : (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 [], 1) ∈ ir.funcs.zipIdx := by
     rw [List.mem_zipIdx_iff_getElem?, hir]
     simp only [Scc.Lower.Inv.progOf]
     have h1 := mainThread0_idx hrt
@@ -64,7 +67,36 @@ theorem hstk0A_of_placeOKAt {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} 
   have h12 := Scc.Cert.PlaceOK.A64.fnCode1_of_placeOKAt h
     ((Scc.Cert.PlaceOK.A64.place_ir_ofEmitted _).trans (congrArg some hir'))
   have hok := fnOk1_of_fnCode1Ok h12 hf rfl
-  have hm : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0 [])).maps = true := by
+  have hm : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 [])).maps = true := by
+    show ir.growth.isSome = true
+    rw [hir]; rfl
+  have hL := inRun_proL_of_fnOk1 hok
+  simp only [proL, hm, ↓reduceIte, mainLocal] at hL
+  exact hL
+
+/-- **`hstk0A_of_placeOKAt` at the program facts `SFacts`**. -/
+theorem hstk0_of_placeOKAtF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none) :
+    Scc.Cert.Rt.A64.InRun (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog ".L1_scc_rt_main.stack_grow" 0 := by
+  obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
+  obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_a64F cfg H hem
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.unit, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  have hw : Spike.Lib.LowerNode.setupWords2 p = 0 := by simp [Spike.Lib.LowerNode.setupWords2, hs]
+  have hmk : Spike.Lib.LowerNode.setupMask2 p = [] := by simp [Spike.Lib.LowerNode.setupMask2, hs]
+  rw [he, hw, hmk] at hrt
+  generalize hir' : (Scc.Lower.A64.lowerAll cfg p).low.ir = ir at hir
+  have hf : (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 [], 1) ∈ ir.funcs.zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?, hir]
+    simp only [Scc.Lower.Inv.progOf]
+    have h1 := mainThread0_idx hrt
+    have hlt : 1 < rt.length := (List.getElem?_eq_some_iff.mp h1).1
+    rw [List.getElem?_append_left hlt, h1]
+  have h12 := Scc.Cert.PlaceOK.A64.fnCode1_of_placeOKAt h
+    ((Scc.Cert.PlaceOK.A64.place_ir_ofEmitted _).trans (congrArg some hir'))
+  have hok := fnOk1_of_fnCode1Ok h12 hf rfl
+  have hm : (ctxOf ir 1 (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 [])).maps = true := by
     show ir.growth.isSome = true
     rw [hir]; rfl
   have hL := inRun_proL_of_fnOk1 hok
@@ -82,6 +114,21 @@ theorem hfn0A_of_placeOKAt {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {
     PosOff (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog (_root_.Executable.labels exe).label
       ((_root_.Executable.labels exe).label bareMC.fn) := by
   obtain ⟨chk, entry, Z, lim, Lg, ps, hpr, hab⟩ := mainPro_ofPlaceOK hp h 0
+  simp only [prologueIn, Bool.and_eq_true] at hpr
+  have hb := posOff_of_blockAt (lab := (_root_.Executable.labels exe).label) hpr.1.1.1.1.2 hab (i := 0)
+    (by simp [chkHead])
+  rw [show 4 * (0 + 0) = 4 * 0 from rfl, ofNat4_zero] at hb
+  exact posOff_of_labelGap hl hpr.1.1.1.1.1 hb
+
+/-- **`hfn0A_of_placeOKAt` at the program facts `SFacts` and code facts `CodeR3`**. -/
+theorem hfn0_of_placeOKAtF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {Λ : Scc.Sem.Layout} {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe]
+    {kp : Nat} (hl : Scc.Cert.Rt.A64.Lays exe (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog kp)
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (HR : CodeR3 h) :
+    PosOff (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog (_root_.Executable.labels exe).label
+      ((_root_.Executable.labels exe).label bareMC.fn) := by
+  obtain ⟨chk, entry, Z, lim, Lg, ps, hpr, hab⟩ := mainPro_ofPlaceOKF H h HR 0
   simp only [prologueIn, Bool.and_eq_true] at hpr
   have hb := posOff_of_blockAt (lab := (_root_.Executable.labels exe).label) hpr.1.1.1.1.2 hab (i := 0)
     (by simp [chkHead])
@@ -249,6 +296,46 @@ theorem h0InAW_bare {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → N
     (hfn0A_of_placeOKAt (Ly).lays h hp) hD0 hD8 hLD hZM hZU (fun _ _ _ h => h.1) (fun _ _ _ h => h.2)
     (hU L D lM fM nM hB J hJ)⟩
 
+/-- **`h0InAW_bare` at the program facts `SFacts` and code facts `CodeR3`**. -/
+theorem h0InW_bareF {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
+    {Dt : State → Prop} (H : Spike.Lib.LowerNode.SFacts p) (HR : CodeR3 h) (hs : Scc.Lower.setupOf p = none)
+    (hE : E.Ok (lay2 Λ p)) {L D : Int} {lM : String} {fM nM : Nat}
+    (hB : Bounds0A cfg p (Ly) L D lM fM nM) (hU : HU0A h E El Dt) :
+    H0InAW h E El Dt := by
+  obtain ⟨-, -, -, -, -, hL0, hLm, hL8, hD0, hD8, hLD, hZM, hZU, -⟩ := id hB
+  have hwf := wf_link_of_placeOKAt (Spike.Lib.LowerNode.imms2Me Λ p) h
+  have he := c0_start_none hs (meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)))
+  have hf0 : FrOk2 C0 [] := by rw [he]; exact frOk2_c0
+  have hov : ¬ OvfReady C0 := by
+    rw [he]; rintro ⟨_, _, _, _, _, _, _, _, _, _, ht, -⟩; cases ht
+  have hC0 : CFacts (lay2 Λ p) (fun _ => none) C0 := by
+    rw [he]; exact Spike.Lib.A64.Flow.Ret0.Inst.cfacts_c0
+  have hpl0 : ∀ s, PlacedS (lay2 Λ p) (fun _ => none) s C0 [] := by
+    rw [he]; exact fun _ => placedS_c0
+  have hZ := bareMC_Z
+  have hL8' : (8 : Int) ≤ L := by omega
+  have htl := tail_bare_of_accepted2F h H hs
+  have hin := mainUIn_bare2F h H hs
+  refine ⟨fun J hJ => h0_ofPlaceOK_bareF h (Spike.Lib.LowerNode.imms2Me Λ p) (rd := Spike.Lib.LowerNode.IsNum)
+    (J := J) (Dt := Dt) (ls0 := fun _ => 0) (ab := ab2 p (Ly).lab) hE
+    (FE := fun m => Spike.Lib.DmemPriv.WordsNone (Ly).Λ (MachineData.dmem m) ∧ rtF (Ly) m) (fun _ hm => hm.2)
+    (Spike.Lib.A64.Alloc.wordsNone_and_fstable hwf hE.1 (Spike.Lib.A64.Rt.entryR_ok hE)
+      (.inl (Spike.Lib.cellsR_entry hE)) (Spike.Lib.A64.Rt.rtF_stable _ hE)).1
+    (fun _ _ hm => ⟨Spike.Lib.A64.Rt.wordsNone_takeMem hwf (Spike.Lib.A64.Rt.rS0_sub _) hm.1,
+      Spike.Lib.A64.Rt.rtF_takeMem _ (Spike.Lib.A64.Rt.rS0_sub _) hm.2⟩)
+    (Fw := Spike.Lib.DmemPriv.WordsNone (Ly).Λ) (fun _ hm => hm.1)
+    (fun _ => Spike.Lib.A64.Rt.wordsNone_swFSL_fstable hwf (Spike.Lib.A64.Rt.rS0_sub _)
+      (by rw [Spike.Lib.A64.Rt.stacksA_lab0]; exact Spike.Lib.A64.Rt.rt_hokD _ hL0 hLm) hL8' hL8
+      (by rw [Spike.Lib.A64.Rt.stacksA_lab0]; exact Spike.Lib.A64.Rt.rS0_subRD _ hL0 hLm)
+      (by rw [Spike.Lib.A64.Rt.pinA_lab0]; exact Spike.Lib.A64.Rt.rt_hfit _)
+      (by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.stacksA_lab0]; exact Spike.Lib.A64.Rt.rt_houtD _ hL0 hLm)
+      (Spike.Lib.A64.Rt.fitS_of_sub _ (Spike.Lib.A64.Rt.rS0_sub _)))
+    (H.zb) hf0 hov hC0 hpl0 hL0 hLm hL8 hin
+    (Spike.Lib.A64.PhRec.hmph_ofPlaceOK h _ htl)
+    ⟨".L1_scc_rt_main.stack_grow", 0, hstk0_of_placeOKAtF h H hs, by decide, ofNat4_zero _⟩
+    (hfn0_of_placeOKAtF (Ly).lays h H HR) hD0 hD8 hLD hZM hZU (fun _ _ _ h => h.1) (fun _ _ _ h => h.2)
+    (hU L D lM fM nM hB J hJ)⟩
+
 end Assembled
 
 -- No axioms beyond Lean's.
@@ -266,3 +353,12 @@ end Assembled
 #guard_msgs in #print axioms h0InAW_bare
 
 end Spike.Lib.LowerA64
+
+/-- info: 'Spike.Lib.LowerA64.hstk0_of_placeOKAtF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.hstk0_of_placeOKAtF
+
+/-- info: 'Spike.Lib.LowerA64.hfn0_of_placeOKAtF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.hfn0_of_placeOKAtF
+
+/-- info: 'Spike.Lib.LowerA64.h0InW_bareF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.h0InW_bareF

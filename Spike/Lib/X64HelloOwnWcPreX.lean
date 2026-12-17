@@ -209,7 +209,7 @@ theorem sp0stLH (hb : BandOnP L R (-144) 8) {ms : Spike.Lib.MemSide isa}
     obtain ⟨q, o, hj, hlo', hle, e⟩ := slot_boxH hJ
     exact absurd (e.symm.trans (hsA.trans hM)) (hboxM q o hj hlo' hle)
   have hAM : A ≠ tcbM L := hM
-  obtain ⟨-, hunA, -⟩ := hA
+  obtain ⟨-, hunA, -, -⟩ := hA
   have hE : ∀ s c, At L.exe L.endPc R F
       ⟨(sNH ms L.lab R J0 .st).pc, (sNH ms L.lab R J0 .st).o,
         fun σ c => (sNH ms L.lab R J0 .st).J σ c ∧ σ.slot (-56) = A⟩ s c →
@@ -260,7 +260,8 @@ theorem proW_wcGHX (hR : R.OK) (hRlo : R.lo ≤ -136) (hhi : 0 ≤ R.hi)
     {ms : Spike.Lib.MemSide isa} {J0 : Spike.Lib.X64.AS → Spike.Lib.Ctl → Prop} {tp : UInt64}
     (htp : ∀ σ c, J0 σ c → σ.regs.fsBase = tp)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 Λ) false ⟨Spike.Lib.X64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGHXW L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F ms (L.lab "wc_main") 128 8 ".Lwc_main.stk" 5 9 3 6 7
       [(.rdi, -8, 4), (.rsi, -16, 4), (.rdx, -24, 4), (.rcx, -32, 4), (.r8, -40, 4)] J0 :=

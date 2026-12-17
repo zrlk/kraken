@@ -7749,7 +7749,7 @@ theorem tstepMF_stepBN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th :
   | let_ hop _ =>
     cases hop with
     | tcall => exact False.elim hsc
-    | ext => exact False.elim hsc
+    | ext | extPeek => exact False.elim hsc
     | isTy => exact paW <| tstepM_isTyBN (hDy := hDy) ht hP hT hCk hi hE htv hm hRP hPS hTy
     | atom | pair | addS | addI | subS | pack | rem | nameI | nameIP | bits | bit1 | vmatch | band
     | cvt | toInt | asLanes | fop | fcmp | fop1 | lane | setLane =>

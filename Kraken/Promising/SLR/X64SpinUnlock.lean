@@ -187,7 +187,7 @@ releases (`Arch.tso`). -/
 theorem x64_unlock {P : Params} {A : Arch} {tid : Nat} (hA : A.storeKind .plain = .rel)
     (hL : SpinLocs P.N P.Lk P.C P.K P.F) : CellWPX P A tid 11 := by
   intro cl c r g g₀ rF t tree hW ht hF hLW hp hph hpp hg₀ hex E hM hWf hpd hOP
-  rw [exec_unlock t.st (hF.at hp (by decide)) hF.rdi hF.dl] at hex
+  rw [exec_unlock t.st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [Phase] at hph
   rcases hph with ⟨S, k, hh, hm⟩ | hpre

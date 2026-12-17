@@ -65,9 +65,9 @@ theorem stepOK_tk {ds : Decls} {x o c : BitVec 64} (hx : ds.AgreesAt x 4) (ho : 
     rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · rw [exec_mov _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 2 rfl rfl rfl rfl (by decide)
-    · rw [exec_ldadda _ (hat (by decide) (by decide) hpc) hS.x0 hS.dx] at hex; cases hex
+    · rw [exec_ldadda _ (hat (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax] at hex; cases hex
       exact ⟨hx, fun _ => lf _ 4 rfl rfl rfl rfl (by decide)⟩
-    · rw [exec_ldar _ (hat (by decide) (by decide) hpc) hS.x1 hS.dO] at hex; cases hex
+    · rw [exec_ldar _ (hat (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO] at hex; cases hex
       exact ⟨ho, fun _ => lf _ 5 rfl rfl rfl rfl (by decide)⟩
     · obtain ⟨sf, hex', -⟩ := exec_cmp _ (hat (by decide) (by decide) hpc)
       rw [hex'] at hex; cases hex
@@ -76,15 +76,15 @@ theorem stepOK_tk {ds : Decls} {x o c : BitVec 64} (hx : ds.AgreesAt x 4) (ho : 
       by_cases hz : s.st.1.status.z = true
       · simp only [hz, ite_true]; exact lf _ 7 rfl rfl rfl rfl (by decide)
       · simp only [hz]; exact lf _ 4 rfl rfl rfl rfl (by decide)
-    · rw [exec_ldr_c _ (hat (by decide) (by decide) hpc) hS.x2 hS.dc] at hex; cases hex
+    · rw [exec_ldr_c _ (hat (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac] at hex; cases hex
       exact ⟨hc, fun _ => lf _ 8 rfl rfl rfl rfl (by decide)⟩
     · rw [exec_add5 _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 9 rfl rfl rfl rfl (by decide)
-    · rw [exec_str_c _ (hat (by decide) (by decide) hpc) hS.x2 hS.dc] at hex; cases hex
+    · rw [exec_str_c _ (hat (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac] at hex; cases hex
       exact ⟨hc, fun _ => lf _ 10 rfl rfl rfl rfl (by decide)⟩
     · rw [exec_add4 _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 11 rfl rfl rfl rfl (by decide)
-    · rw [exec_stlr _ (hat (by decide) (by decide) hpc) hS.x1 hS.dO] at hex; cases hex
+    · rw [exec_stlr _ (hat (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO] at hex; cases hex
       exact ⟨ho, fun _ => lf _ 12 rfl rfl rfl rfl (by decide)⟩
     · rw [exec_b_done _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 14 rfl rfl rfl rfl (by decide)
@@ -96,8 +96,9 @@ theorem stepOK_tk {ds : Decls} {x o c : BitVec 64} (hx : ds.AgreesAt x 4) (ho : 
       rw [hn] at hex; cases hex
 
 /-- A start state is in the invariant. -/
-theorem sTk_of_start {x o c : BitVec 64} {s : State} (h : StartState x o c s) : STk x o c s :=
-  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.x2, h.dx, h.dO, h.dc⟩, 1, by decide, h.pc.trans addrOf_0⟩
+theorem sTk_of_start {x o c : BitVec 64} {s : State} (hal : SharedEnv.Layout.Aligned [(x, 4), (o, 4), (c, 4)])
+    (h : StartState x o c s) : STk x o c s :=
+  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.x2, h.dx, h.dO, h.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, 1, by decide, h.pc.trans addrOf_0⟩
 
 /-! ## The statement with declarations -/
 
@@ -113,6 +114,8 @@ structure TkStartD (ds : Decls) (N : Nat) (x o c : BitVec 64) (states : List isa
   hxo : Decls.overlaps x 4 o 4 = false
   hxc : Decls.overlaps x 4 c 4 = false
   hoc : Decls.overlaps o 4 c 4 = false
+  /-- The three words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(x, 4), (o, 4), (c, 4)]
   hN32 : N + 1 < 2 ^ 32
   hst : ∀ s ∈ states, WithDeclsD ds (StartState x o c) s
   hN : states.length = N
@@ -139,11 +142,11 @@ spin loop. `ticket_live_pf` transferred along `State.noDecls`
 theorem ticket_live_pf_runner (ds : Decls) (fuel : Nat) : TicketLivePFD ds fuel := by
   intro N x o c states initMem hs
   refine liveFrom_transfer (execSimA tkWorker_noPairs (stepOK_tk hs.agX hs.agO hs.agC))
-    (goodC_initA initMem fun s h => ⟨(hs.hst s h).1, sTk_of_start (hs.hst s h).2⟩)
+    (goodC_initA initMem fun s h => ⟨(hs.hst s h).1, sTk_of_start hs.hal (hs.hst s h).2⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact TicketPF.ticket_live_pf fuel N x o c _ initMem
-    ⟨hs.hxo, hs.hxc, hs.hoc, hs.hN32,
+    ⟨hs.hxo, hs.hxc, hs.hoc, hs.hal, hs.hN32,
       fun s h => by
         obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
         exact (hs.hst s' h').2,
@@ -175,7 +178,7 @@ theorem ticket_live_pf_runnerN (fuel N : Nat) (hN32 : N + 1 < 2 ^ 32) :
       (fun cfg => WeakFair Arch.armv8 fuel cfg ∧ MemFair Arch.armv8 cfg ∧ PromiseFree Arch.armv8 cfg)
       (@Ticket.TkWaiting tkLayoutD) (@Ticket.TkDone tkLayoutD) :=
   ticket_live_pf_runner_concrete tkDeclsD fuel N nextAddr ownerAddr counterAddr _ _
-    ⟨rfl, rfl, rfl, tkAl_disj_xo, tkAl_disj_xc, tkAl_disj_oc, hN32,
+    ⟨rfl, rfl, rfl, tkAl_disj_xo, tkAl_disj_xc, tkAl_disj_oc, by unfold nextAddr ownerAddr counterAddr; decide, hN32,
       fun s hs => (List.eq_of_mem_replicate hs) ▸
         Kraken.Promising.SLR.EnvG.A64Whole.withDeclsD_of rfl tkWorker0_start,
       List.length_replicate, by simp only [Config.init]; decide, by simp only [Config.init]; decide,

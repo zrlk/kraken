@@ -33,7 +33,7 @@ open Scc.Emit.X64 (labelOf)
 open Spike.Lib.LowerNode
 open Spike.Lib.LowerShape (lowerC2 Res2 isPure pureOp markR lowerC2_add_inv lowerC2_sub_inv lowerC2_call_inv
   lowerC2_newBuf_inv lowerC2_xchg_inv lowerC2_pure_inv lowerC2_split_inv lowerC2_unpack_inv lowerC2_ifeq_inv
-  lowerC2_ret_inv walk2_tail_add walk2_tail_sub walk2_tail_call walk2_tail_print walk2_tail_newBuf
+  lowerC2_ret_inv lowerC2_tail_inv walk2_tail_add walk2_tail_sub walk2_tail_call walk2_tail_print walk2_tail_newBuf
   walk2_tail_xchg walk2_tail_pure walk2_tail_split walk2_tail_unpack walk2_tail_yes walk2_tail_no lowerC2_fv
   lowerC2_term_ne)
 open Spike.Lib.LowerCall (Callee)
@@ -261,6 +261,10 @@ theorem lowerC2_next_ge (cx : Scc.Lower.Ctx) :
     intro env n l k r hr
     obtain ⟨_, _, -, rfl⟩ := lowerC2_ret_inv hr
     simp
+  | tail f is a ts =>
+    intro env n l k r hr
+    obtain ⟨-, _, _, -, -, rfl⟩ := lowerC2_tail_inv hr
+    simp
   | _ => intro env n l k r hr; simp [lowerC2] at hr
 
 /-- **A construct's segment, then its continuation's**: from the node at
@@ -318,7 +322,8 @@ theorem body2_segS_of {fr : Scc.Emit.X64.Frame} {fp ra : BitVec 64} {Cd : Int64 
     (hsplit : SplitMv2 p lbl lsize lcx fr exe endPc R F fp ra tp fs G0 i T)
     (hunpack : UnpackMv2 p lbl lsize lcx fr exe endPc R F fp ra tp fs G0 i T)
     (hif : IfC2 p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T)
-    (hret : RetC2 p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab) :
+    (hret : RetC2 p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab)
+    (hnt : ∀ f is a ts, ¬ T (.tail f is a ts)) :
     ∀ (e : Expr) (env : Scc.Lower.Env) (n : Nat) (l : Scc.IR.Label) (k : Nat) (r : Res2) (kk : Nat) (pc : Int64)
       (lits : List (String × Scc.Lower.LitV)) (cs bufs : List (String × Nat)),
       lowerC2 lcx env n l k e = some r → Fresh env n →
@@ -419,7 +424,7 @@ theorem body2_segS_of {fr : Scc.Emit.X64.Frame} {fp ra : BitVec 64} {Cd : Int64 
     | newBuf cn τ =>
       obtain ⟨tk, kv, en, em, h, sc, hq, r', ha, hc, hh, hw, hm, hr', rfl⟩ := lowerC2_newBuf_inv hr
       obtain ⟨kk', pc', hi, hrest⟩ := (codeC2_append r'.insts [_] kk pc).1 hcode
-      have hW' := walk2_tail_newBuf ha hc hh hw hm hW
+      have hW' := walk2_tail_newBuf ha hc hh hw (Spike.Lib.LowerShape.lowerC2_newBuf_zero hr) hm hW
       have hF := hcf hr' hW'
       exact seg_cont hG0 hG (hbuf c0 pc pc' kk kk' env n x cn τ e tk kv en em h lits cs bufs hG hP.2.1 hfr
           hP.2.2.2.1 hP.2.2.2.2.1 hP.2.2.2.2.2.1 hC ha hc hh hw hi hF.1 hF.2.1 hF.2.2.2.2
@@ -433,7 +438,8 @@ theorem body2_segS_of {fr : Scc.Emit.X64.Frame} {fp ra : BitVec 64} {Cd : Int64 
       obtain ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', hb, hrf, hj, he, hg, hv, hs, hm, hr', rfl⟩ :=
         lowerC2_xchg_inv hr
       obtain ⟨kk', pc', hi, hrest⟩ := (codeC2_append r'.insts [_, _] kk pc).1 hcode
-      have hW' := walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs hm hW
+      have hW' := walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs
+        (Spike.Lib.LowerShape.lowerC2_xchg_fit hr hb hrf hj he hg hs) hm hW
       have hF := hcf hr' hW'
       exact seg_cont hG0 hG (hlane c0 pc pc' kk kk' env n x b j v e t bw rb o tj iv μ u nu mu tv w s1 lits cs bufs
           hG hP.2.1 hfr hP.2.2.2.1 hP.2.2.2.2.1 hP.2.2.2.2.2.1 hC (xchgB_of_ok hX) hb hrf hj he hg hv hs hi
@@ -502,6 +508,9 @@ theorem body2_segS_of {fr : Scc.Emit.X64.Frame} {fp ra : BitVec 64} {Cd : Int64 
     have hP := hpt hG hr hfr hW hL hC
     obtain ⟨t, ws, ha, rfl⟩ := lowerC2_ret_inv hr
     exact hret c0 pc kk env n a t ws lits cs bufs hP (walk2_head hW).2.2.1 ha hcode
+  | tail f is a ts =>
+    intro env n l k r kk pc lits cs bufs hr hfr hcode hbl hW hL hC hX c0 hG
+    exact absurd (hpt hG hr hfr hW hL hC).2.1 (hnt f is a ts)
   | _ => intro env n l k r kk pc lits cs bufs hr; simp [lowerC2] at hr
 
 end Body2Seg

@@ -143,7 +143,9 @@ theorem seg_wcWorkerS (hp : Lays exe helloProg kp) (hend : endPc = endOf exe hel
       0 ≤ R'.hi → FStable R' F' → (∀ m, F' m → F m) → ∀ x29' ra',
       Int64.ofBitVec ra' = (_root_.Executable.labels exe).label ".L20_wc_worker.sp6" →
       ∀ i, NodeZA (fun s c => Z s c []) exe endPc R' F'
-        (Unpark.N (_root_.Executable.labels exe).label c1 c2 w.w5 x29' ra' tp i) (Unpark.blkN i)) :
+        (Unpark.N (_root_.Executable.labels exe).label c1 c2 w.w5 x29' ra' tp i) (Unpark.blkN i))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption)
+    (htcb8 : ∀ σ c, wcJE c0 w x29 ra tp σ c → X σ → (tcbA σ.regs 8).toNat % 8 = 0) :
     SegTCS (fun s c fs => NNH exe endPc s ∧ Z s c fs ∧ (fs = [] → SysSafe s)) p lbl ms
       ((At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩,
         fun σ c => wcJE c0 w x29 ra tp σ c ∧ X σ⟩).at [])
@@ -156,7 +158,7 @@ theorem seg_wcWorkerS (hp : Lays exe helloProg kp) (hend : endPc = endOf exe hel
   have h1 : SegTCS (fun s c fs => NNH exe endPc s ∧ Z s c fs ∧ (fs = [] → SysSafe s)) p lbl ms
       ((At exe endPc R F ⟨lab "wc_worker", ⟨0, []⟩, fun σ c => wcJE c0 w x29 ra tp σ c ∧ X σ⟩).at [])
       ((At exe endPc R F nE).at []) := by
-    refine SegTCS.ofTC (wc_prologue_segNN (Z := fun s c => Z s c []) (ms := ms []) hp hend hF hR hal
+    refine SegTCS.ofTC (wc_prologue_segNN (htcb8 := fun σ c hJX => htcb8 σ c hJX.1 hJX.2) (Z := fun s c => Z s c []) (ms := ms []) hp hend hF hR hal
       (Int.le_trans hlo (by decide)) hhi (nb := nE) rfl (by simp only [nE, Body.wN]; decide)
       (fun σ c hJ => ?_) hz) fun _ _ h => ⟨h.1.toH, h.2, fun _ => h.1.2.2.2⟩
     obtain ⟨hJ, hX⟩ := hJ

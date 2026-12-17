@@ -442,4 +442,16 @@ theorem tstep_riseLoc {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : M
 
 #print axioms tstep_riseLoc
 
+/-- (Lend) `allocBuf_mono` for `allocBufL` (the original is generic in the values). -/
+theorem allocBufL_monoRL (lbl : AllocLabel) (n : Nat) (vals : List WeakMem.Val) (s : St) :
+    Mono s (allocBufL lbl n vals s).1 := allocCoh lbl n _
+
+/-- (Lend) `tstep_riseLoc`, also at an alloc move. -/
+theorem tstep_riseLocA {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) {b : Address} (hb : th.vs.coh b < r.2.2.vs.coh b) :
+    ∃ m, r.1[r.2.2.vs.coh b]? = some m ∧ m.loc = b := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, hp, rfl, -⟩
+  · exact tstep_riseLoc h hb
+  · exact ((allocBufL_monoRL _ _ _ (stOf mem pairs th)).2 b).resolve_left (fun e => Nat.lt_irrefl _ (e ▸ hb))
+
 end TermRiseLoc

@@ -198,8 +198,9 @@ theorem rootOpen_U (E : Entry) (hE : E.Ok (Ly).Λ)
       show (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).heap + 8 ≤ A.toNat ∧
         A.toNat + 8 * 1 ≤ (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).heap +
           16 * (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).cells ∧
-        1 + 1 ≤ (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).cells
-      rw [hf] at hAo; exact ⟨by omega, by omega, hcl2⟩
+        1 + 1 ≤ (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).cells ∧ A.toNat % 8 = 0
+      have hh8 : (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).heap % 8 = 0 := q.2.toS.heap8
+      rw [hf] at hAo; exact ⟨by omega, by omega, hcl2, by omega⟩
     exact ⟨hAL, .inr ⟨l, _, 1, hl, hAL, rfl, rfl, (h1 l _ 1 hl hAL).2.1 _ _ hB⟩⟩
 
 /-- **Non-vacuity**: the start pair is in `inv0R` at `CtxRU` (`hst0_U`'s

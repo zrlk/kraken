@@ -103,6 +103,8 @@ import Spike.Lib.LowerX64.CalleeRow
 import Spike.Lib.LowerX64.Checks
 import Spike.Lib.LowerX64.Construct
 import Spike.Lib.LowerX64.Construct1
+import Spike.Lib.LowerX64.LocOk
+import Spike.Lib.LowerX64.Tmpl
 import Spike.Lib.LowerX64.Correct
 import Spike.Lib.LowerX64.Entry2
 import Spike.Lib.LowerX64.Correct1
@@ -118,6 +120,18 @@ import Spike.Lib.LowerX64.MainNeed
 import Spike.Lib.LowerX64.MainPh
 import Spike.Lib.LowerX64.Node
 import Spike.Lib.LowerX64.Node1
+import Spike.Lib.X64Tail
+import Spike.Lib.LowerX64.TailTmpl
+import Spike.Lib.LowerX64.Node2Tail
+import Spike.Lib.LowerX64.Body3SegSL
+import Spike.Lib.LowerX64.ProgC3
+import Spike.Lib.LowerX64.ProEdge3Of
+import Spike.Lib.LowerX64.TailPre3
+import Spike.Lib.LowerX64.FnCode3Build
+import Spike.Lib.LowerX64.TailRoom
+import Spike.Lib.LowerX64.StkTail
+import Spike.Lib.LowerX64.G1CxTail3
+import Spike.Lib.LowerX64.CxBlk3Of
 import Spike.Lib.LowerX64.OvfCode
 import Spike.Lib.LowerX64.OvfDt
 import Spike.Lib.LowerX64.PhCheck

@@ -162,14 +162,15 @@ theorem seg_wkTailW (hF : FStable R F) (hR : R.OK) (hal : R.base.toNat % 16 = 0)
     (hc1 : c1 = ⟨e1, (d, .unit, []) :: c0.env, none⟩)
     (hcode : Code pfx c0 c1 c2 A B x29 ra tp exe endPc)
     (hunpk : SegT p lbl ms (At exe endPc R F (N pfx (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .unpk))
-      (At exe endPc R F (N pfx (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .sp1))) :
+      (At exe endPc R F (N pfx (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .sp1)))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegT p lbl ms (At exe endPc R F (N pfx (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .e))
       (fun s c => ∃ x, At exe endPc R F (E c2 x29 ra tp x) s c) := by
   refine fn_segT (N := N pfx _ c0 c1 c2 A B x29 ra tp) (E := E c2 x29 ra tp) (fun i => ?_) PN.e
   cases i
   case e => node b0 b0_ok e; rw [N, b0_run]; hit PN.st
   case st =>
-    refine (relStore_nd (A := A) (fun s he hn => hcode.st s he hn) hdm fun m σ c _ _ hJ => ?_).toT
+    refine (relStore_nd (hlbl8 := hlbl8) (A := A) (fun s he hn => hcode.st s he hn) hdm fun m σ c _ _ hJ => ?_).toT
     obtain ⟨⟨rfl, hJ⟩, h10, h9⟩ := hJ
     refine ⟨h10, d, a, b, e1, ty, tb, w, wb, ht, hev, hv, htag, hevb,
       by rw [Spike.Lib.A64.Flow.Ret0.getRegOrZr_x9, h9]; exact hvb, ?_⟩
@@ -251,10 +252,11 @@ theorem seg_wkTailWU (hF : FStable R F) (hR : R.OK) (hal : R.base.toNat % 16 = 0
     (hpentry : (_root_.Executable.labels exe).label ".L11_scc_rt_unpark.0_entry" =
       (_root_.Executable.labels exe).label "scc_rt_unpark" + 4 + 4 + 4 + 4 + 4)
     (hsp1 : (_root_.Executable.labels exe).label (pfx ++ ".sp1") =
-      pcBl pfx (_root_.Executable.labels exe).label + 4) :
+      pcBl pfx (_root_.Executable.labels exe).label + 4)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegT p lbl ms (At exe endPc R F (N pfx (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .e))
       (fun s c => ∃ x, At exe endPc R F (E c2 x29 ra tp x) s c) :=
-  seg_wkTailW hF hR hal (Int.le_trans hlo (by decide)) hhi hdm ht hev hv htag hevb hvb hc1 hcode
+  seg_wkTailW (hlbl8 := hlbl8) hF hR hal (Int.le_trans hlo (by decide)) hhi hdm ht hev hv htag hevb hvb hc1 hcode
     (seg_unparkCallW hF hR hal hlo hhi hK hS htp4 htu hhu hevu hvu hc2 hpcode hpentry hsp1)
 
 end Proof

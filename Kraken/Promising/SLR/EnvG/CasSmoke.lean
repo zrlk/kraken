@@ -60,7 +60,7 @@ theorem casTtasWorker_rmwLive : (layout casTtasWorker).rmwLive = true := by
 
 theorem casTtasWorker_phase1 [Executable.ValidLayout (layout casTtasWorker)] :
     Phase1Tree Arch.armv8 (layout casTtasWorker) :=
-  phase1Tree_of_dirs (by dirs_phase1 casTtasWorker; all_goals decide)
+  phase1Tree_of_dirs (by dirs_phase1 casTtasWorker; all_goals first | decide | (intro _; decide))
 
 /-- A worker thread at its start, with lock address `l` and counter address
 `c` (as `SwpPublic.StartState`): it runs the laid-out `casTtasWorker` from
@@ -76,6 +76,11 @@ structure StartState (l c : BitVec 64) (s : isa.State) : Prop where
   dl : Mem.loadInt s.st.1.dmem l 4 = none
   dc : Mem.loadInt s.st.1.dmem c 4 = none
 
-theorem casTtasWorker_noFault : DirsNoFault (layout casTtasWorker) := by dirs_no_fault' casTtasWorker
+/-- **The worker never faults where `SharedEnv.inv S ⊤` runs it** (rule H),
+for every aligned `S`: every shared access of such a run is a location of
+`S`, so it is naturally aligned. -/
+theorem casTtasWorker_noFault {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout casTtasWorker) := by
+  dirs_no_fault_in casTtasWorker hS
 
 end Kraken.Promising.SLR.EnvG.CasSmoke

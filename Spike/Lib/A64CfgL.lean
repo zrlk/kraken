@@ -80,13 +80,14 @@ theorem ldarSt_nd {n : ND} {t b : XReg} {A : BitVec 64} {V : Nat} (hF : FStable 
         ValRep lbl w.val A.toNat ∧ (∃ sa, w.val = .loc sa 0) ∧
         (∀ v : BitVec 64, v.toNat ≠ V → Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t v σ⟩ c) ∧
         (∀ (v : BitVec 64) (w' : TermRun.Word), v.toNat = V → ms.rd w' → ValRep lbl w'.val V →
-          Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t v σ⟩ ⟨e, (x, loadTy ty, [w']) :: c.env, none⟩)) :
+          Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t v σ⟩ ⟨e, (x, loadTy ty, [w']) :: c.env, none⟩))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegL p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegL.step fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (ldarDir t b) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨hb, x, a, e, ty, w, ht, hev, hv, htag, hne, heq⟩ := hedge _ σ c hA hD hJ
   have hb' : (s.st.1.regs.getXReg b).toBitVec = A := by rw [hA.regs]; exact hb
-  have hex := exec_ldar_agrees hc (by rw [hb']; exact hdm _ hD) (agrees_of_decls hdc _ _)
+  have hex := exec_ldar_agrees hc (by rw [hb']; exact hdm _ hD) (by rw [hb']; exact Spike.Lib.Align.al_of_toNat (by obtain ⟨sa, hsa⟩ := htag; rw [hsa] at hv; exact Spike.Lib.Align.al_of_valRep hlbl8 hv)) (agrees_of_decls hdc _ _)
   rw [hb'] at hex
   refine .ldSt .acq A _ x a e ty w V hex ht hev hv (fun v hvV => ?_) (fun v w' hvV hr hr' => ?_) htag
   · exact land_ldStep hF he hn hdc hpc hA hD (hne _ hvV)

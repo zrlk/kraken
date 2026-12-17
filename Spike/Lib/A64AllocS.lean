@@ -149,10 +149,11 @@ theorem lane_storeWS {W : Frag isaLSE2} {W' : FragS isaLSE2} {Kw : State → Sta
     (hWS : NodeW W Kw exe endPc R F
       (lsNS (_root_.Executable.labels exe).label B1 B2 pc pcL pcS o oL oS t b i w ov bn sg wd K i' e J))
     (msS : List TermRun.Frame → MemSide isaLSE2) (frs : List TermRun.Frame)
-    (hWS' : ∀ s c, W s c → W' s c frs) :
+    (hWS' : ∀ s c, W s c → W' s c frs)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W' Kw p lbl msS (Frag.at (At exe endPc R F ⟨pc, o, J⟩) frs)
       (Frag.at (At exe endPc R F ⟨pcS + Int64.ofNat 4, oS, J'⟩) frs) := by
-  have h := lane_storeW (p := p) (lbl := lbl) (ms := msS frs) h1ne h2ne hok1 hok2 hF hR hal hlo hhi
+  have h := lane_storeW (hlbl8 := hlbl8) (p := p) (lbl := lbl) (ms := msS frs) h1ne h2ne hok1 hok2 hF hR hal hlo hhi
     hc1 hc2 hc3 hc4 ha1 ha2 hle hbw hK ht hsrc hW1 hWL hW2 hWS
   exact SegWS.liftS frs h hWS'
 

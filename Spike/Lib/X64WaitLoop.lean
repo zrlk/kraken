@@ -256,7 +256,8 @@ theorem seg_waitLoop (hp : Lays exe cells kp) (hend : endPc = endOf exe cells kp
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 x e ty (RdOne (ms := ms) lbl) A fp ra tp
         (R.addr 0) .park))
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 x e ty (RdOne (ms := ms) lbl) A fp ra tp
-        (R.addr 0) .x16))) :
+        (R.addr 0) .x16)))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegL p lbl ms
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 x e ty (RdOne (ms := ms) lbl) A fp ra tp
         (R.addr 0) .e))
@@ -270,7 +271,7 @@ theorem seg_waitLoop (hp : Lays exe cells kp) (hend : endPc = endOf exe cells kp
     fun _ _ ⟨_, y, h⟩ => ⟨y, h⟩
   cases i
   case e =>
-    refine seg_fixL () (seg_given PN.entry (prologue_seg_of hp hend hpro (by decide) hF hR
+    refine seg_fixL () (seg_given PN.entry (prologue_seg_of (hfs8 := by rintro σ c ⟨rfl, hdi, hbp, h0, hsp, htp⟩; rw [htp]; exact hlim.al) hp hend hpro (by decide) hF hR
       (by have : (16 : Int64).toInt = 16 := by decide
           omega) (by omega) (by decide) rfl (by show SO.le oI (oF 16) = true; decide) ?_)).toL
     rintro σ c ⟨rfl, hdi, hbp, h0, hsp, htp⟩
@@ -284,7 +285,7 @@ theorem seg_waitLoop (hp : Lays exe cells kp) (hend : endPc = endOf exe cells kp
     · rw [hr]; simp [xFrRegs, hdRegs, Reg64s.set64, hsp]
   case entry => node b4 b4_ok h4; rw [N, b4_run]; hit PN.ld
   case ld =>
-    refine seg_fixL () (ldSt_nd (V := 1) (by decide) hF (code_field hp hend hld rfl) hdm ?_)
+    refine seg_fixL () (ldSt_nd (hlbl8 := hlbl8) (V := 1) (by decide) hF (code_field hp hend hld rfl) hdm ?_)
     rintro m σ c - - ⟨⟨rfl, hK⟩, hcx⟩
     refine ⟨by simp [bAddr, hcx], x, a, e, ty, w, hterm, hev, hval, htag, fun v hv => ?_,
       fun v w' hv hr hr' => ?_⟩
@@ -405,12 +406,13 @@ theorem seg_waitLoopP (hp : Lays exe cells kp) (hend : endPc = endOf exe cells k
     (hS : StOk ms F (tp + 16#64) 0#64) (htp4 : (tp + 16#64).toNat % 4 = 0)
     {c0' : Ctl} {rbp0' ra' tp' : BitVec 64} (hpcode : Park.Code c0' rbp0' ra' tp' exe endPc)
     (hpentry : (_root_.Executable.labels exe).label ".Lscc_rt_park.entry" =
-      (_root_.Executable.labels exe).label "scc_rt_park" + 8) :
+      (_root_.Executable.labels exe).label "scc_rt_park" + 8)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegL p lbl ms
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 x e ty (RdOne (ms := ms) lbl) A fp ra tp
         (R.addr 0) .e))
       (fun s c => ∃ y, At exe endPc R F (E c0 x e ty (RdOne (ms := ms) lbl) A fp ra tp (R.addr 0) y) s c) :=
-  seg_waitLoop hp hend hin hF hR hlo hhi hlim hterm hev hval htag hdm
+  seg_waitLoop (hlbl8 := hlbl8) hp hend hin hF hR hlo hhi hlim hterm hev hval htag hdm
     (seg_parkCall hp hin hF hR hlo hhi hK hT hown hS htp4 hpcode hpentry)
 
 end Proof

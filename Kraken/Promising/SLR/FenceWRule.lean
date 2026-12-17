@@ -141,7 +141,7 @@ theorem wpF_str {P : Params} {A : Arch} {tid : Nat} (hA : A.storeKind .plain ≠
   intro cl' c r g rF t tree hW ht hF hp hph hex E hM hpd
   have hn := lt_size_of_get? ht
   have hnd : t.prom.Nodup := hM.promNodup tid t ht
-  rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex
+  rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [PhaseF] at hph
   obtain ⟨⟨hq, h0, hWq, hFq⟩, hx2, hx3⟩ := hph
@@ -316,7 +316,7 @@ theorem wpF_strf_prepaid {P : Params} {A : Arch} {tid : Nat} {cl' : Prop} {c : C
 /-- **The flag store** `str w3, [x0]` (position 4 → 5). -/
 theorem wpF_strf {P : Params} {A : Arch} {tid : Nat} (hL : MpLocs P) : CellFX P A tid 4 := by
   intro cl' c r g rF t tree hW ht hF hp hph hpp hex E hM hOP
-  rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex
+  rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [PhaseF] at hph
   obtain ⟨hph, hx3, hFR⟩ := hph
@@ -383,10 +383,10 @@ theorem relFulfils_posF_G₀ {P : Params} {A : Arch} {tid : Nat} (hA : A.plainSt
   rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5) with rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_f_mov2 t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_f_mov3 t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex; cases hex
+  · rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfilsLive, Arch.storeKind, hA] at hrf
   · rw [exec_f_dmb t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex; cases hex
+  · rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfilsLive, Arch.storeKind, hA] at hrf
   · rw [exec_end_f hF hp] at hex; cases hex
 
@@ -406,13 +406,13 @@ theorem relFulfilsF_posF {P : Params} {A : Arch} {tid : Nat}
   rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5) with rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_f_mov2 t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLiveF] at hrf
   · rw [exec_f_mov3 t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLiveF] at hrf
-  · rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex; cases hex
+  · rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp only [EvTree.RelFulfilsLiveF, or_false] at hrf
     obtain ⟨cx', hc, ⟨-, hin, hout⟩, hnd⟩ := hrf
     obtain ⟨⟨w, hw, hl, -⟩, -, -⟩ := SpinCommon.writeSuccs_fulfil_live hc hb hin hout hnd
     exact .inl ⟨rfl, w, hw, hl⟩
   · rw [exec_f_dmb t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLiveF] at hrf
-  · rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex; cases hex
+  · rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp only [EvTree.RelFulfilsLiveF, or_false] at hrf
     obtain ⟨cx', hc, ⟨hk, hin, hout⟩, hnd⟩ := hrf
     obtain ⟨hw, -, hlive⟩ := SpinCommon.writeSuccs_fulfil_live hc hb hin hout hnd
@@ -563,9 +563,9 @@ theorem invF_done {P : Params} {tid rd : Nat} {cl : Prop} {c : Config isa} {r : 
   rcases PhaseF.pos hph with rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_f_mov2 t.st (hF.at hp (by decide))] at hnone; cases hnone
   · rw [exec_f_mov3 t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hnone; cases hnone
+  · rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_f_dmb t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df] at hnone; cases hnone
+  · rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · exact .inl hph
 
 /-- **The fence-released writer's rule** at the hybrid guard `GHyb rel`, for

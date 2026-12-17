@@ -207,7 +207,7 @@ theorem t2_clientRely (C : Cells W σ true) {t : BitVec 64} {nd : Nat → Node} 
         or_false] at hi
       omega
     rcases hi' with rfl | rfl | rfl | rfl | rfl
-    · obtain ⟨hst, h⟩ := spec_store_p _ _ (C.str_d rfl _ (hSt.at C (by decide) (by decide) hpc) rfl (hSt.d4 rfl _))
+    · obtain ⟨hst, h⟩ := spec_store_p _ _ (ok_of (C.str_d rfl _ (hSt.at C (by decide) (by decide) hpc) rfl (hSt.d4 rfl _)) hs ho)
         hs ho
       exact fin 3 (pos_of_pc C memC (by rw [hst])) (.inl ⟨rfl, rfl⟩) (by rw [hst] <;> rfl)
         (commitOK_store hS hu (fun _ => cw_d4) (WEff.of_store h))
@@ -215,7 +215,7 @@ theorem t2_clientRely (C : Cells W σ true) {t : BitVec 64} {nd : Nat → Node} 
       exact fin 18 (pos_of_pc C (by decide) (by rw [hst] <;> rfl)) (.inr (.inl rfl)) (by rw [hst] <;> rfl)
         (commitOK_nop hm hp)
     · obtain ⟨ts, v, hst, -, -, hm, hp, -⟩ :=
-        spec_load _ _ (C.ldr18 rfl _ (hSt.at C (by decide) (by decide) hpc) rfl (hSt.d4 rfl _)) hs ho
+        spec_load _ _ (ok_of (C.ldr18 rfl _ (hSt.at C (by decide) (by decide) hpc) rfl (hSt.d4 rfl _)) hs ho) hs ho
       exact fin 19 (pos_of_pc C memC (by rw [hst])) (.inr (.inr (.inl rfl))) (by rw [hst] <;> rfl)
         (commitOK_nop hm hp)
     · obtain ⟨hm, hst, hp, -⟩ := spec_done _ _ (C.b19 _ (hSt.at C memC (by decide) hpc)) hs ho

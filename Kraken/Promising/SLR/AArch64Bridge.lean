@@ -48,7 +48,8 @@ theorem exec_eq_of_codeAt {e : Kraken.Executable Directive} [Kraken.Executable.V
       unfold Kraken.Executable.codeAt
       congr 1, hcode]
     rfl
-  simp only [isa, exec, hdir, Option.isNone_some, Bool.or_false, hne, Bool.false_eq_true, ↓reduceIte]
+  simp only [isa, exec, hdir, Option.isNone_some, Bool.or_false, hne, Bool.false_eq_true, ↓reduceIte,
+    State.toEv_declsBase]
   congr 2
   unfold Executable.step
   letI := Executable.labels exe

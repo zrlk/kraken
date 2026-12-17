@@ -347,11 +347,21 @@ theorem ownXLe_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i 
       by rw [gOf_ext hs]; exact hm, hP, by rw [gOf_ext hs]; exact hb, hn, hsx, hle, hx, hA,
       by rw [gOf_ext hs]; exact hTy, by rw [gOf_ext hs]; exact hRc⟩
 
-/-- (Dev) A havoc move keeps `OwnXLe` (a typed havoc move is a `.dev` load: `havoc_typedR`). -/
+/-- (Lend) **The alloc arm of a havoc move keeps `OwnXLe`** (obligation; the take-back `HavocStep.alloc`
+pushes a fresh buffer, so its proof needs `TermAllocStep`/`TermOwnK3`; it is discharged as
+`TermAllocK3.ownXStepA_all`). -/
+def OwnXStepA (p : Prog) (k : Promises.Knobs) (arch : Arch) (i : Nat) (x : AllocLabel) (n : Nat) : Prop :=
+  ∀ (E0 : TEnv) (c0 c0' : Cfg), OwnXLe p k arch E0 i x n c0 → HavocStep k arch c0 i c0' → AllocMove c0 i c0' →
+    OwnXLe p k arch E0 i x n c0'
+
+/-- (Dev) A havoc move keeps `OwnXLe` (a typed havoc move is a `.dev` load: `havoc_typedR`; the alloc arm is `hAl`). -/
 theorem ownXLe_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel} {n : Nat}
-    {c c' : Cfg} (h : OwnXLe p k arch E0 i x n c) (hs : HavocStep k arch c i c') : OwnXLe p k arch E0 i x n c' := by
+    {c c' : Cfg} (hAl : OwnXStepA p k arch i x n) (h : OwnXLe p k arch E0 i x n c) (hs : HavocStep k arch c i c') :
+    OwnXLe p k arch E0 i x n c' := by
   obtain ⟨th, E, Tot, HP, hth, hT, hm, hP, hb, hn, hsx, hle, hx, hA, hTy, hRc⟩ := h
-  obtain ⟨th', hth', -, -, -, hg, hst, -, -, hna, -, -, -, -, hT'⟩ := TermTyped.havoc_typedR hth hT hs
+  rcases TermTyped.havoc_typedR hth hT hs with ⟨th', hth', -, -, -, hg, hst, -, -, hna, -, -, -, -, hT'⟩ | hM
+  rotate_left
+  · exact hAl E0 c c' ⟨th, E, Tot, HP, hth, hT, hm, hP, hb, hn, hsx, hle, hx, hA, hTy, hRc⟩ hs hM
   exact ⟨th', E, Tot, HP, hth', hT', by rw [hg, hst]; exact hm, by rw [hst]; exact hP, by rw [hg]; exact hb, hn, hsx,
     hle, hx, by rw [hst]; exact hA, by rw [hg]; exact hTy, by rw [hg, hna]; exact hRc⟩
 
@@ -570,7 +580,7 @@ def OwnXStepP (p : Prog) (k : Promises.Knobs) (arch : Arch) (i : Nat) (x : Alloc
 /-- **`OwnXLe` along a certified solo run** (`run_ind_win`, `Q = ScopeAt ∧ NoHoldPub3`).
 Formerly it could not be used for G-c (the `certWinC` field supplied `hQ`; circular); see TermOwnK5's circularity note. -/
 theorem ownXLe_run {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel} {n : Nat}
-    {c c2 : Cfg} (hT : OwnXStepT p k arch i x n) (hPr : OwnXStepP p k arch i x n)
+    {c c2 : Cfg} (hT : OwnXStepT p k arch i x n) (hPr : OwnXStepP p k arch i x n) (hAl : OwnXStepA p k arch i x n)
     (hQ : ∀ c0, Solo p k arch i c c0 → Certified p k arch c0 i → ScopeAt p i c0 ∧ NoHoldPubA p k arch E0 E0 i c0)
     (hvI : TermViewInv.ViewInv c)
     (h0 : OwnXLe p k arch E0 i x n c) (hTA : TermTyped.TidAt i c E0) (h : Solo p k arch i c c2) (hc2 : Certified p k arch c2 i) :
@@ -579,7 +589,7 @@ theorem ownXLe_run {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i 
     (fun c0 h1 h2 _ => ⟨(hQ c0 h1 h2).1, (hQ c0 h1 h2).2, TermViewInv.viewInv_solo hvI h1⟩)
     (fun c0 c0' _ hI hq hs hc => hT E0 c0 c0' hq.1 hq.2.1 hq.2.2 hI hs hc)
     (fun c0 a v w _ hI hw hc => hPr E0 c0 a v w hI hw hc) (fun _ _ h1 hI hs => ownXLe_ext hI hs (TermTyped.tidAt_solo h1 hTA))
-    (fun _ _ _ hI hs => ownXLe_havoc hI hs) h0 h hc2).1
+    (fun _ _ _ hI hs => ownXLe_havoc hAl hI hs) h0 h hc2).1
 
 /-! ## Package split of the thread-step obligation (the packages deliver, `TermOwnK5` assembles) -/
 

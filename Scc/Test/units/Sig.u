@@ -1,5 +1,5 @@
 module Main
-def pick(x : Int + Int) : Int =
+def pick(x : Int * Int + Unit) : Int =
   ret 0
 
 def main(u : Unit) : Int =

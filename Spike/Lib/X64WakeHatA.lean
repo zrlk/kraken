@@ -184,7 +184,7 @@ theorem hmid_boxA {ms0 : MemSide isa} {F0 : MachineData → Prop} (hprog : (Ly).
         ⟨⟨⟨hw, WakeH1Inv.x1W_off hc (by rw [haW]; exact ha)⟩, hnm⟩,
           fun s' (hk : KA s s') => hk.elim (fun h => ha (by rw [← haW]; unfold pcOf; rw [h.1]))
             fun h => hc h.1.1⟩) (WakeWc.WcMidW.noSetFs hL rfl hfence)
-    have hseg := WakeWc.wake_wc_mid_hatK (p := X64WakeT1.wakeSrc)
+    have hseg := WakeWc.wake_wc_mid_hatK (ht8 := by show (t2 (Ly).lab + 56#64).toNat % 8 = 0; rw [t2, (Ly).lab_pin]; exact Spike.Lib.Align.toNat_add8 (k := 56) (Spike.Lib.Align.toNat_add8 (k := 136) ((Ly).words_al _ (Ly).pin_mem) (by decide)) (by decide)) (p := X64WakeT1.wakeSrc)
       (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b) (ms := ms1) (t := t)
       (W := fun s c => W1X lbs asm hp i E Dt Ctx ls0 l b n s c []) (K := KA)
       (M := StackM (X64WakeOSide.r1W hp i)) rfl hL rfl hF hR hlo hhi

@@ -50,13 +50,17 @@ theorem treiber2_term_sem {fuel : Nat} (l : _root_.Layout) [Executable.ValidLayo
     (t n0 n1 : BitVec 64) (ht0 : t ≠ n0 + 8) (ht1 : t ≠ n1 + 8) (_hn : n0 ≠ n1) (_hn0 : n0 ≠ 0) (_hn1 : n1 ≠ 0)
     {s0 s1 : isa.State} {initMem : List (Loc × Val)}
     (h0 : StartWD (layout := l) t n0 1 s0) (h1 : StartWD (layout := l) t n1 2 s1)
-    (_hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨t, 8⟩ = 0) :
-    TermBoundSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) :=
-  treiber2_term_sem_gen (layout := l) t fun s hs => by
+    (_hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨t, 8⟩ = 0) (hat : EvTree.naturallyAligned 8 t = true)
+    (ha0 : EvTree.naturallyAligned 8 n0 = true) (ha1 : EvTree.naturallyAligned 8 n1 = true)
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true) :
+    TermBoundSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) :=
+  treiber2_term_sem_gen (layout := l) t hat hI fun s hs => by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
     rcases hs with rfl | rfl
-    · exact ⟨n0, 1, h0, ht0⟩
-    · exact ⟨n1, 2, h1, ht1⟩
+    · exact ⟨⟨n0, 1, h0, ht0⟩, by rw [h0.x1]; exact ha0⟩
+    · exact ⟨⟨n1, 2, h1, ht1⟩, by rw [h1.x1]; exact ha1⟩
 
 section
 attribute [local instance] wLayout2D
@@ -66,9 +70,11 @@ semantic machine under every schedule**: concrete instance of
 `treiber2_term_sem` (the start configuration of
 `Treiber2.treiber2_envG_whole_concrete`). -/
 theorem treiber2_term_sem_concrete {fuel : Nat} :
-    TermBoundSem Arch.armv8 fuel (Config.init [wWorker0, wWorker1] treiber2InitMem : Config isa) :=
+    TermBoundSem Arch.armv8 fuel (Config.init [wWorker0, wWorker1] treiber2InitMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init [wWorker0, wWorker1] treiber2InitMem : Config isa) :=
   treiber2_term_sem wLayout2D topAddr n1Addr n2Addr (by decide) (by decide) (by decide) (by decide)
     (by decide) wWorker0_start wWorker1_start (by simp only [Config.init]; decide)
+    (by decide) (by decide) (by decide) (by decide)
 
 end
 
@@ -87,10 +93,15 @@ every schedule** (no fairness): any number of `treiber2ArmWorker` threads on
 one valid layout, sharing `top`, each with its own node whose link word is
 not `top`. -/
 theorem treiber2_arm_term_sem_all {fuel : Nat} (l : _root_.Layout) [Executable.ValidLayout (l treiber2ArmWorker)]
-    (t : BitVec 64) {states : List isa.State} {initMem : List (Loc × Val)}
-    (hs : ∀ s ∈ states, ∃ n d, StartWA (layout := l) t n d s ∧ t ≠ n + 8) :
-    TermBoundSem Arch.armv8 fuel (Config.init states initMem : Config isa) :=
-  treiber2_arm_term_sem_gen (layout := l) t hs
+    (t : BitVec 64) (hat : EvTree.naturallyAligned 8 t = true) {states : List isa.State} {initMem : List (Loc × Val)}
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true)
+    (hs : ∀ s ∈ states, ∃ n d, StartWA (layout := l) t n d s ∧ t ≠ n + 8 ∧ EvTree.naturallyAligned 8 n = true) :
+    TermBoundSem Arch.armv8 fuel (Config.init states initMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init states initMem : Config isa) :=
+  treiber2_arm_term_sem_gen (layout := l) t hat hI fun s hm =>
+    let ⟨n, d, h, hn, ha⟩ := hs s hm
+    ⟨⟨n, d, h, hn⟩, by rw [h.x1]; exact ha⟩
 
 /-- **`treiber2_arm.kl` terminates on the semantic machine under every
 schedule**: at the hypotheses of `Treiber2Arm.treiber2_arm_envG_whole`
@@ -99,13 +110,17 @@ theorem treiber2_arm_term_sem {fuel : Nat} (l : _root_.Layout) [Executable.Valid
     (t n0 n1 : BitVec 64) (ht0 : t ≠ n0 + 8) (ht1 : t ≠ n1 + 8) (_hn : n0 ≠ n1) (_hn0 : n0 ≠ 0) (_hn1 : n1 ≠ 0)
     {s0 s1 : isa.State} {initMem : List (Loc × Val)}
     (h0 : StartWA (layout := l) t n0 1 s0) (h1 : StartWA (layout := l) t n1 2 s1)
-    (_hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨t, 8⟩ = 0) :
-    TermBoundSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) :=
-  treiber2_arm_term_sem_all l t fun s hs => by
+    (_hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨t, 8⟩ = 0) (hat : EvTree.naturallyAligned 8 t = true)
+    (ha0 : EvTree.naturallyAligned 8 n0 = true) (ha1 : EvTree.naturallyAligned 8 n1 = true)
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true) :
+    TermBoundSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) :=
+  treiber2_arm_term_sem_all l t hat hI fun s hs => by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
     rcases hs with rfl | rfl
-    · exact ⟨n0, 1, h0, ht0⟩
-    · exact ⟨n1, 2, h1, ht1⟩
+    · exact ⟨n0, 1, h0, ht0, ha0⟩
+    · exact ⟨n1, 2, h1, ht1, ha1⟩
 
 section
 attribute [local instance] wLayoutA
@@ -114,9 +129,11 @@ attribute [local instance] wLayoutA
 semantic machine under every schedule** (the start configuration of
 `Treiber2Arm.treiber2_arm_envG_whole_concrete`). -/
 theorem treiber2_arm_term_sem_concrete {fuel : Nat} :
-    TermBoundSem Arch.armv8 fuel (Config.init [wWorkerA0, wWorkerA1] treiber2InitMem : Config isa) :=
+    TermBoundSem Arch.armv8 fuel (Config.init [wWorkerA0, wWorkerA1] treiber2InitMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init [wWorkerA0, wWorkerA1] treiber2InitMem : Config isa) :=
   treiber2_arm_term_sem wLayoutA topAddr n1Addr n2Addr (by decide) (by decide) (by decide) (by decide)
     (by decide) wWorkerA0_start wWorkerA1_start (by simp only [Config.init]; decide)
+    (by decide) (by decide) (by decide) (by decide)
 
 end
 
@@ -132,22 +149,32 @@ under every schedule** (no fairness): any number of
 `Reach.Treiber2Relaxed.code` threads on one valid layout, sharing `top`, each
 with its own node whose link word is not `top`. -/
 theorem treiber2_relaxed_term_sem_all {fuel : Nat} (l : _root_.Layout)
-    [Executable.ValidLayout (l Reach.Treiber2Relaxed.code)] (t : BitVec 64) {states : List isa.State}
-    {initMem : List (Loc × Val)} (hs : ∀ s ∈ states, ∃ n d, StartWR (layout := l) t n d s ∧ t ≠ n + 8) :
-    TermBoundSem Arch.armv8 fuel (Config.init states initMem : Config isa) :=
-  treiber2_relaxed_term_sem_gen (layout := l) t hs
+    [Executable.ValidLayout (l Reach.Treiber2Relaxed.code)] (t : BitVec 64) (hat : EvTree.naturallyAligned 8 t = true)
+    {states : List isa.State} {initMem : List (Loc × Val)}
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true)
+    (hs : ∀ s ∈ states, ∃ n d, StartWR (layout := l) t n d s ∧ t ≠ n + 8 ∧ EvTree.naturallyAligned 8 n = true) :
+    TermBoundSem Arch.armv8 fuel (Config.init states initMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init states initMem : Config isa) :=
+  treiber2_relaxed_term_sem_gen (layout := l) t hat hI fun s hm =>
+    let ⟨n, d, h, hn, ha⟩ := hs s hm
+    ⟨⟨n, d, h, hn⟩, by rw [h.x1]; exact ha⟩
 
 /-- **`treiber2_relaxed.kl`'s two workers terminate on the semantic machine
 under every schedule** (the shape of `treiber2_envG_whole`'s start). -/
 theorem treiber2_relaxed_term_sem {fuel : Nat} (l : _root_.Layout)
     [Executable.ValidLayout (l Reach.Treiber2Relaxed.code)] (t n0 n1 : BitVec 64) (ht0 : t ≠ n0 + 8)
     (ht1 : t ≠ n1 + 8) {s0 s1 : isa.State} {initMem : List (Loc × Val)}
-    (h0 : StartWR (layout := l) t n0 1 s0) (h1 : StartWR (layout := l) t n1 2 s1) :
-    TermBoundSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) :=
-  treiber2_relaxed_term_sem_all l t fun s hs => by
+    (h0 : StartWR (layout := l) t n0 1 s0) (h1 : StartWR (layout := l) t n1 2 s1)
+    (hat : EvTree.naturallyAligned 8 t = true) (ha0 : EvTree.naturallyAligned 8 n0 = true) (ha1 : EvTree.naturallyAligned 8 n1 = true)
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true) :
+    TermBoundSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init [s0, s1] initMem : Config isa) :=
+  treiber2_relaxed_term_sem_all l t hat hI fun s hs => by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
     rcases hs with rfl | rfl
-    · exact ⟨n0, 1, h0, ht0⟩
-    · exact ⟨n1, 2, h1, ht1⟩
+    · exact ⟨n0, 1, h0, ht0, ha0⟩
+    · exact ⟨n1, 2, h1, ht1, ha1⟩
 
 end Kraken.Promising.Live.TermTreiber2Relaxed

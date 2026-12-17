@@ -268,15 +268,11 @@ local notation "SB" J:max v:max D1:max fS:max => fun k fs =>
   SetupBot p (Ly).lab ((MSS J) []) (RS v) (FS v) (setupMC (setupWords2 p)) D1 (Int64.ofInt fS)
     ⟨TOP - 8#64, TP0, C0⟩ (TP0).toBitVec k fs
 
-/-- **The setup frame is placed** at any state: the start's call of the
-setup block leaves the frame `fr` (`callTo_setupTerm`), whose only live
-word, `me`'s, is at the immediate `imms2Me_setupK` (the first TCB, which
-the start's `me` word is, `valRep_meW2_of_placeOKAt`). The twin of the
-AArch64 `framesPlaced_setup` (`Spike/Test/A64Hello1CxLBOf.lean`). -/
-theorem framesPlaced_setup (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+/-- **`framesPlaced_setup` at the program facts `SFacts`**. -/
+theorem framesPlaced_setupF (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
     {cE : Ctl} {fr : TermRun.Frame} (hct : Spike.Lib.X64.Flow.CallTo p C0 cE fr) (s : State) :
     ∃ B, FramesPlacedInI (Ly).Λ (fun _ => none) s [fr] B := by
-  obtain ⟨dr, hf, -⟩ := Spike.Lib.LowerNode.rodata_of_setupOf hp hty
+  obtain ⟨dr, hf, -⟩ := H.rodataD hty
   have hc0 : C0 = Spike.Lib.Ctl.mk Scc.Sem.SrcSem.setupTerm [("me", .ptr .pub .void,
       [meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs)]), ("u", .unit, [])]
       none := by
@@ -331,6 +327,16 @@ theorem framesPlaced_setup (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : 
       exact Spike.Lib.LowerNode.imms2Me_setupK hty
     · simp only [hc, ite_false] at hwp
       exact absurd hwp (by simp)
+
+/-- **The setup frame is placed** at any state: the start's call of the
+setup block leaves the frame `fr` (`callTo_setupTerm`), whose only live
+word, `me`'s, is at the immediate `imms2Me_setupK` (the first TCB, which
+the start's `me` word is, `valRep_meW2_of_placeOKAt`). The twin of the
+AArch64 `framesPlaced_setup` (`Spike/Test/A64Hello1CxLBOf.lean`). -/
+theorem framesPlaced_setup (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    {cE : Ctl} {fr : TermRun.Frame} (hct : Spike.Lib.X64.Flow.CallTo p C0 cE fr) (s : State) :
+    ∃ B, FramesPlacedInI (Ly).Λ (fun _ => none) s [fr] B :=
+  framesPlaced_setupF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty hct s
 
 /-- **The setup frame's open premises** at the bounds `L`, `D1`, `fS`, the
 invariant `J`, the top `v`, the setup block's compiled index `j` and a base
@@ -437,7 +443,7 @@ theorem hS_ofOpen {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = true) {ty 
     revert hl
     dsimp only [MSAt]
     generalize ab2 p _ = ab
-    cases ab <;> exact fun hl => ⟨hl.rt, hl.mp, hl.unmapped, hl.room⟩
+    cases ab <;> exact fun hl => ⟨hl.rt, hl.mp, hl.unmapped, hl.room, hl.al⟩
   · rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]
     exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
   · intro F' hR0 hF' hFF g fr hra htp hct hSB hbase

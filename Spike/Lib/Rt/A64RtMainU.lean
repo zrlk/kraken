@@ -154,7 +154,8 @@ theorem mainUW_gen {ms : MemSide isaLSE2} {kp : Nat} (hI : InstOk exe endPc prog
     (hk : Spike.Lib.offOk (-mc.Z.toInt) 0 (-mc.Z.toInt + mc.k.toInt) = true)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨limA g.tp, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA g.tp) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA g.tp).toNat % 8 = 0 := by spike_al_nat) :
     MainUW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F ms mc Post g := by
   have h := hin
   simp only [mainUIn, prologueIn, exitIn, Bool.and_eq_true] at h
@@ -167,7 +168,7 @@ theorem mainUW_gen {ms : MemSide isaLSE2} {kp : Nat} (hI : InstOk exe endPc prog
     refine ⟨?_, ?_, ?_, ?_⟩
     · exact blkW_postO hI bHd (by rw [esc, ofNat4_zero, ofNat4_zero]) (chkHead_ok _ _ _) hR hal hlo hhi
         (fun _ _ hJ => hJ.1 ▸ hC0) hph.hd (hnr (chkHead_noRet _)) (fun _ _ _ => rfl) hl hh hsub hfit hFO
-    · exact nodeW_ldr_postO hI bLd rfl (by show _ + 4 + 4 = _; rw [esc, ofNat4_zero, pc2])
+    · exact nodeW_ldr_postO (ha8 := hL8) hI bLd rfl (by show _ + 4 + 4 = _; rw [esc, ofNat4_zero, pc2])
         (fun _ _ ⟨_, hJ, _⟩ => hJ.1 ▸ hC0) hph.ld.1 hph.ld.2
         (fun _ _ ⟨_, hJ, he⟩ => by rw [he, rAddr_chkRegs]; exact tcbA_limA hJ.2.2) hmr hun hR hR8 hl hh hsub hFO
     · exact blkW_postO hI bBr (by rw [esc, ofNat4_zero, pc3]; rfl) (chkBr_ok _ _ _ _) hR hal hlo hhi
@@ -211,7 +212,8 @@ theorem swUW_gen {p : Prog} {lbl' : WeakMem.AllocLabel → Option Nat} {ms : Mem
     (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
     (hU : ∀ v, UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c) K p lbl' ms exe endPc (swR v (-L) 0)
       (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v) mc.fn mc.Z D ZU Post
-      ((_root_.Executable.labels exe).label mc.e0 + 4).toBitVec c0 (UInt64.ofBitVec tcb)) :
+      ((_root_.Executable.labels exe).label mc.e0 + 4).toBitVec c0 (UInt64.ofBitVec tcb))
+    (hT8 : (limA (UInt64.ofBitVec tcb)).toNat % 8 = 0 := by spike_al_nat) :
     SwUW (fun s c => SFacts Λ μ own rS Tk lbl s c) K p lbl' exe endPc R (fun m => F m ∧ StackM rS m) ms rS tcb
       top c0 L mc D ZU Post := by
   have h := hin
@@ -230,7 +232,7 @@ theorem swUW_gen {p : Prog} {lbl' : WeakMem.AllocLabel → Option Nat} {ms : Mem
     · exact blkW_ofFalse fun _ h => hv h.1.1
   · by_cases hv : v = top
     · subst hv
-      exact mainUW_gen hI hmain hC0 hPost hph hok h16 (by show -L ≤ _; omega) (Int.le_refl _)
+      exact mainUW_gen (hL8 := hT8) hI hmain hC0 hPost hph hok h16 (by show -L ≤ _; omega) (Int.le_refl _)
         (by show (-L) % 8 = 0; omega) (by show (0 : Int) % 8 = 0; rfl) hZ16 hZ hk hmr (fun _ h => h.1.2) hsub hfit
         (fun _ h => h.2)
     · exact mainUW_ofFalse fun _ h => hv h.1.1

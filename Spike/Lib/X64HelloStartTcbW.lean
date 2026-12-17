@@ -141,7 +141,8 @@ theorem startTcb_WSH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep 
   have h0 : ∃ j < 7, L.pinA = L.pinA + BitVec.ofNat 64 (8 * j) := ⟨0, by decide, by simp⟩
   have hP := tcbPhH (Λ := L.Λ) (a := a) hΛ hlab hs
   have hH : pinA L.lab + q.n0 = L.pinA := by rw [hn0, hpin, BitVec.add_zero]
-  have hT := Spike.Lib.X64.Rt.tcbW_gen (rS := rS) (lbl := lbl') (instOkHS (a := a) (rS := rS) hp hlo hlab)
+  have hT := Spike.Lib.X64.Rt.tcbW_gen (hP8 := by rw [hpn]; exact L.words_al _ L.pn_mem)
+    (hH8 := by rw [hH]; exact L.words_al _ L.pin_mem) (rS := rS) (lbl := lbl') (instOkHS (a := a) (rS := rS) hp hlo hlab)
     (fun _ => rfl) (hp ▸ hello_allocTcbIn) hC0 hR hRlo hhi q hq (ra := fun _ => L.lab Spike.Lib.X64.Flow.Ret0.x0L)
     hra (hn0 ▸ hP)
     (by rw [hpn]; exact (L.words_mapped _ L.pn_mem).1)

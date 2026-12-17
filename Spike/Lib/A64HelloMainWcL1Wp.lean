@@ -179,7 +179,7 @@ theorem hWp_L1G (hp : o.prog = SccCode.helloProg) (hlo0 : Λ0.code.lo = lo) (hc 
   have hh : (MS).heap = (Ly).Λ.heap.lo := rfl
   have hcl : (MS).cells = Scc.Cert.PlaceOK.allocCells := rfl
   have hct : (MS).ctr = Scc.Cert.PlaceOK.heapUseOf (Ly).Λ := rfl
-  have h := Spike.Lib.A64.HelloPh.WcWfR.wcPreW_WSgH (a := NT) (ar := AR) (p := helloSrc) (Dt := DtW)
+  have h := Spike.Lib.A64.HelloPh.WcWfR.wcPreW_WSgH (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (a := NT) (ar := AR) (p := helloSrc) (Dt := DtW)
     (Cl := Spike.Lib.A64.HelloPh.ClH (Ly)) (Ctx := Ctx1 l b n) (lbl := Spike.Lib.A64ConsumerA.upd (LB) l b)
     (lsize := Spike.Lib.A64ConsumerA.updN lsW l n) (frM := Spike.Lib.HelloRdCf.frH (c0S lbs).env)
     (X0 := X0WH (Ly) (AX)) (rS := RS) (t := TV) (ms := MS) (F := FW) hprog hlo hΛ hlab
@@ -264,10 +264,15 @@ theorem hWs_L1G (hp : o.prog = SccCode.helloProg) (hlo0 : Λ0.code.lo = lo)
     obtain ⟨w0, w1, w2, mw, hc0⟩ := hJ_L1 (lbs := lbs) hpw i0 σ _ hjσ
     have hτ := (Spike.Lib.A64.HelloPh.MainWcL1Q.box_c0H q.2 hc0).2.1
     refine ⟨hc.1.1, fun m hm => hc.2 m hm.1, Spike.Lib.A64.WakePh.WcWfR.not_ownW (heap := (MS).heap)
-      (cells := (MS).cells) (ctr := (MS).ctr) (Spike.Lib.A64.HelloPh.HrdArena.offH_own hpw i0 hA13) (.inr ?_)⟩
-    rw [hτ, hu2, hcl] at hle
-    rw [hτ, hf1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hh]; omega), hh, hcl]
-    omega
+      (cells := (MS).cells) (ctr := (MS).ctr) (Spike.Lib.A64.HelloPh.HrdArena.offH_own hpw i0 hA13) (.inr ?_), ?_⟩
+    · rw [hτ, hu2, hcl] at hle
+      rw [hτ, hf1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hh]; omega), hh, hcl]
+      omega
+    · have h8 : (MS).heap % 8 = 0 := q.2.toS.heap8
+      rw [hh] at h8
+      rw [hτ, hu2, hcl] at hle
+      rw [hτ, hf1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (b := 2 ^ 64) (by rw [hh]; omega), hh]
+      omega
   exact Spike.Lib.A64.HelloPh.WcWfS.wcSp0W_nmH hprog h
 
 end Spike.Lib.A64.HelloPh.MainWcL1Wp

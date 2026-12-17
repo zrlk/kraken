@@ -54,11 +54,13 @@ structure Static (s : isa.State) : Prop where
   endPc : s.endPc = pcA 10
   dl : Mem.loadInt s.st.1.dmem (symC "lock") 4 = none
   dc : Mem.loadInt s.st.1.dmem (symC "counter") 4 = none
+  al : EvTree.naturallyAligned 4 (symC "lock") = true
+  ac : EvTree.naturallyAligned 4 (symC "counter") = true
 
 omit hv in
 theorem Static.goto {s : isa.State} (h : Static s) (md : MachineData) (pc : Int64) (hd : md.dmem = s.st.1.dmem) :
     Static (SpinX64CmpxTrees.goto s md pc) :=
-  ⟨h.exe, h.decls, h.endPc, hd ▸ h.dl, hd ▸ h.dc⟩
+  ⟨h.exe, h.decls, h.endPc, hd ▸ h.dl, hd ▸ h.dc, h.al, h.ac⟩
 
 /-- The register fact at each position: `%eax`'s low word `0` before the
 `lock cmpxchg`. -/
@@ -129,7 +131,7 @@ theorem s3 (hpc : t.st.st.2 = pcA 3) :
       ((BitVec.setWidth 32 old ≠ eax t.st.st.1 ∧ md.status.zf = false ∧ oc.mem = mem) ∨
        (BitVec.setWidth 32 old = eax t.st.st.1 ∧ md.status.zf = true ∧
          ∃ v, oc.mem = (mem.append { loc := LkL, val := v, tid }).1)) := by
-  obtain ⟨g, hg, hex⟩ := exec_cmpxchg _ (hS.at (by decide) (by decide) hpc) hS.dl
+  obtain ⟨g, hg, hex⟩ := exec_cmpxchg _ (hS.at (by decide) (by decide) hpc) hS.dl hS.al
   obtain ⟨tr, old, hst, hrd, hlw, hpr, hlog, hco, hcase⟩ := spec_rmwo_tso _ _ rfl hp hex hs ho
   refine ⟨g old, (hg old).1, tr, old, hst, hrd, hlw, hpr, hlog, hco, ?_⟩
   have hz := (hg old).2
@@ -152,7 +154,7 @@ theorem s4 (hpc : t.st.st.2 = pcA 4) :
 theorem s5 (hpc : t.st.st.2 = pcA 5) :
     ∃ md : MachineData, md.dmem = t.st.st.1.dmem ∧ oc.thread.st = SpinX64CmpxTrees.goto t.st md (pcA 6) ∧
       oc.mem = mem ∧ oc.thread.prom = t.prom := by
-  obtain ⟨g, hg, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  obtain ⟨g, hg, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
   obtain ⟨ts, v, h1, -, -, h4, h5, -⟩ := spec_load _ _ hex hs ho
   exact ⟨g v, hg v, h1, h4, h5⟩
 
@@ -167,7 +169,7 @@ include hp in
 theorem s7 (hpc : t.st.st.2 = pcA 7) :
     ∃ md : MachineData, md.dmem = t.st.st.1.dmem ∧ oc.thread.st = SpinX64CmpxTrees.goto t.st md (pcA 8) ∧
       (∃ v, oc.mem = (mem.append { loc := CtL, val := v, tid }).1) ∧ oc.thread.prom = [] := by
-  obtain ⟨v, md, hd, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  obtain ⟨v, md, hd, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
   obtain ⟨h1, h2, h3⟩ := spec_store _ _ hp hex hs ho
   exact ⟨md, hd, h2, ⟨v, h1⟩, h3⟩
 
@@ -175,7 +177,7 @@ include hp in
 theorem s8 (hpc : t.st.st.2 = pcA 8) :
     oc.mem = (mem.append { loc := LkL, val := 0#128, tid }).1 ∧
       oc.thread.st = SpinX64CmpxTrees.goto t.st t.st.st.1 (pcA 9) ∧ oc.thread.prom = [] :=
-  spec_store _ _ hp (exec_unlock _ (hS.at (by decide) (by decide) hpc) hS.dl) hs ho
+  spec_store _ _ hp (exec_unlock _ (hS.at (by decide) (by decide) hpc) hS.dl hS.al) hs ho
 
 theorem s9 (hpc : t.st.st.2 = pcA 9) :
     oc.mem = mem ∧ oc.thread.st = SpinX64CmpxTrees.goto t.st t.st.st.1 (pcA 10) ∧
@@ -344,9 +346,11 @@ theorem inv_init {states : List isa.State} {initMem : List (Loc × Val)}
   refine ⟨loc_ne hs.hlc, Config.init_bnd _ _, ?_, fun hne => absurd ?_ hne⟩
   · intro i t h
     obtain ⟨s, hm, rfl⟩ := hthr i t h
+    have hal := hs.hal
     have hs := hs.hst s hm
     refine ⟨⟨hs.exe, hs.decls, by show s.endPc = _; rw [hs.endPc, hs.exe]; exact label_done,
-      X64.EnvG.SpinPublicG.split_dl hs.split, X64.EnvG.SpinPublicG.split_dc hs.split⟩, rfl,
+      X64.EnvG.SpinPublicG.split_dl hs.split, X64.EnvG.SpinPublicG.split_dc hs.split,
+      hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, rfl,
       1, by decide, by show s.st.2 = _; rw [hs.pc, hs.exe]; exact label_worker, trivial⟩
   · have := hs.hL0; simp only [Memory.finalVal, Config.init] at this ⊢; simp [this]
 

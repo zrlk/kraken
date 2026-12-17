@@ -120,7 +120,9 @@ theorem seg_childRPX {X : FragS isaLSE2} (hp : Lays exe helloProg kp) (hend : en
     (habt : ∀ fr s, s.exe = exe → s.st.2 = (_root_.Executable.labels exe).label Abort.write.exit →
       (ms [fr]).abortAt s)
     (hX : ZObl X exe endPc ms R F w tp sp0 T w0 w1 w2 w3 w4 n m)
-    (hXX : ZXObl X exe endPc R F w tp w0 w1 w2 w3 w4 n m) :
+    (hXX : ZXObl X exe endPc R F w tp w0 w1 w2 w3 w4 n m)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption)
+    (htcb8 : ∀ r : Reg64s, r.TPIDR_EL0.toBitVec = tp → (tcbA r 8).toNat % 8 = 0) :
     SegTCSX (SH exe endPc (fun s c fs => ZR exe kp s c fs ∧ X s c fs)) X helloSrc lbl ms
       ((At exe endPc R F (childN pfxM (_root_.Executable.labels exe).label (kidH T w0 w1 w2 w3 w4) w tp sp0)).at [])
       (fun _ _ _ => False) := by
@@ -129,7 +131,7 @@ theorem seg_childRPX {X : FragS isaLSE2} (hp : Lays exe helloProg kp) (hend : en
     (Int.le_trans hlo (by decide)) hhi hZX ?_
     (fun i => NodeZA.and (Z.childR_hZc hp hend hR hal (Int.le_trans hlo (by decide)) hhi
       (kidH_notPass T w0 w1 w2 w3 w4) i) (hX.hZc i))
-  refine Child.seg_thrWorkerSX (Z := fun s c fs => ZR exe kp s c fs ∧ X s c fs) (c1 := wcP w0 w1 w2 w3 w4)
+  refine Child.seg_thrWorkerSX (ht8 := htcb8) (Z := fun s c fs => ZR exe kp s c fs ∧ X s c fs) (c1 := wcP w0 w1 w2 w3 w4)
     (c3 := cS2 w0 w1 w2 w3 w4) hp hend hF hR hal hlo hhi
     hlimT (kid_splitH worker_find w0 w1 w2 w3 w4).toLocalRun hZX ?_ (hK []) (ar := .unit) rfl hSx
     (Wake.ZX.ProW.and (Z.thrR_hz hp hend hR hal (Int.le_trans hlo (by decide)) hhi
@@ -140,7 +142,7 @@ theorem seg_childRPX {X : FragS isaLSE2} (hp : Lays exe helloProg kp) (hend : en
   intro R' F' hR' hal' hlo' hhi' hF' hFF x29 ra hra
   have hW := hX.hwc R' F' hR' hal' hlo' hhi' hF' hFF x29 ra hra
   have hWX := hXX.hwcX R' F' hR' hal' hlo' hhi' hF' hFF x29 ra hra
-  exact Wk.seg_wcWorkerSX (Z := fun s c fs => ZR exe kp s c fs ∧ X s c fs)
+  exact Wk.seg_wcWorkerSX (htcb8 := fun σ c hJ _ => htcb8 _ hJ.2.2.2.2.2.2.2.2.2) (Z := fun s c fs => ZR exe kp s c fs ∧ X s c fs)
     (c1 := cS1 w0 w1 w2 w3 w4) (c2 := cS2 w0 w1 w2 w3 w4)
     (X := fun σ => σ.regs.SP.toBitVec = sp0 - (80 : Int64).toBitVec)
     (Pr := fun _ => PrW w0 w2 n m) (Qa := fun _ => PrW w0 w2 n m) (Kc := KcW w0 w1 w2 w3 w4 n m)
@@ -209,7 +211,7 @@ theorem seg_childPPX {lbl : WeakMem.AllocLabel → Option Nat} {ms : List TermRu
       (kidH d.T d.w0 d.w1 d.w2 d.w3 d.w4) d.w d.tp d.sp0)).at []) fun ⟨hok, h⟩ =>
       have ⟨hF, hR, hal, hlo, hhi⟩ := hok
       seg_childRPX hp hend hK hF hR hal hlo hhi h.hlimT h.hlimW h.hm h.hx1 h.hwm h.hm0 h.hwn h.hsvc h.hdm h.hv
-        h.htag h.hvu h.hS h.htp4 h.hSx h.habt (hX d hok h) (hXX d hok h)).mono_pre ?_)
+        h.htag h.hvu h.hS h.htp4 h.hSx h.habt (hX d hok h) (hXX d hok h) (hlbl8 := h.hlbl8) (htcb8 := h.htcb8)).mono_pre ?_)
   rintro s c fs ⟨rfl, d, hok, hpr, hA⟩
   exact ⟨d, ⟨hok, hpr⟩, hA, rfl⟩
 
@@ -243,7 +245,7 @@ theorem seg_childPPXc {lbl : WeakMem.AllocLabel → Option Nat} {ms : List TermR
       (kidH d.T d.w0 d.w1 d.w2 d.w3 d.w4) d.w d.tp d.sp0)).at []) fun ⟨hok, h, hcS⟩ =>
       have ⟨hF, hR, hal, hlo, hhi⟩ := hok
       seg_childRPX hp hend hK hF hR hal hlo hhi h.hlimT h.hlimW h.hm h.hx1 h.hwm h.hm0 h.hwn h.hsvc h.hdm h.hv
-        h.htag h.hvu h.hS h.htp4 h.hSx h.habt (hX d hok h hcS) (hXX d hok h hcS)).mono_pre ?_)
+        h.htag h.hvu h.hS h.htp4 h.hSx h.habt (hX d hok h hcS) (hXX d hok h hcS) (hlbl8 := h.hlbl8) (htcb8 := h.htcb8)).mono_pre ?_)
   rintro s c fs ⟨rfl, d, hok, hpr, hcS, hA⟩
   exact ⟨d, ⟨hok, hpr, hcS⟩, hA, rfl⟩
 

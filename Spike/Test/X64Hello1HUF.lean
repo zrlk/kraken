@@ -43,7 +43,7 @@ theorem MainCallWSF.mono_F {W : FragS isa} {K : State → State → Prop} {p : P
   refine (h F' hR hS (fun m hm => ⟨hF _ (hFF m hm).1, (hFF m hm).2⟩) g hra htp).mono_pre ?_
   rintro s c fs ⟨⟨he, hn, hdc, hpc, σ, hA, hF', hpre, hlim⟩, hfs⟩
   subst htp
-  exact ⟨⟨he, hn, hdc, hpc, σ, hA, hF', hpre, ⟨hlim.rt, hlim.mp, hU, hlim.room⟩⟩, hfs⟩
+  exact ⟨⟨he, hn, hdc, hpc, σ, hA, hF', hpre, ⟨hlim.rt, hlim.mp, hU, hlim.room, hlim.al⟩⟩, hfs⟩
 
 /-- The program. -/
 local notation "P1" => Spike.Test.Hello1MainSrc.hello1o

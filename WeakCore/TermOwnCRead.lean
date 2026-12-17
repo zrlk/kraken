@@ -84,12 +84,12 @@ theorem caseC_ofG {Gu : TermGuardG.Guard} (hGd : TermGuardG.GuardOK Gu) (hRd : T
   -- the step's state facts
   obtain ⟨S0, ρ0, η0, cx0, Rf0, Rs0, hCE0, -, -, -, -, -, -, -, hm0, -, -⟩ := (X.inv.thr i th X.hth).env X.inv.clo
   have hsub : ∀ t, t ∈ r.2.2.promises → t ∈ th.promises :=
-    fun t ht => (TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1.subset ht
+    fun t ht => (TermMain.tstep_fulfilA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1.subset ht
   have hback : ∀ t m, t ∈ th.promises → r.1[t]? = some m → c.mem[t]? = some m := by
     intro t m ht hm
     have hlt' : t < c.mem.size := X.inv.plt i th t X.hth ht
     have h := Array.getElem?_eq_getElem hlt'
-    have h2 := (TermFul.tstep_grow X.hr).1 _ _ h
+    have h2 := (TermMain.tstep_growA X.hr).1 _ _ h
     rw [h]
     exact congrArg some (Option.some.inj (h2.symm.trans hm))
   -- the owner's invariant afterwards
@@ -130,11 +130,11 @@ theorem caseC_ofG {Gu : TermGuardG.Guard} (hGd : TermGuardG.GuardOK Gu) (hRd : T
     · obtain ⟨v, hv⟩ := vals_at hc hP.1 hU hq hqo
       exact TermOwnCPin.pin_of_winAU hlo hPA (hGd.winA hPD.2.2.2.1) hc hI hv (hL o v hv)
     · -- the coherence message (`CohAt` afterwards)
-      obtain ⟨m', hm', hml'⟩ := TermRiseLoc.tstep_riseLoc X.hr hgt
+      obtain ⟨m', hm', hml'⟩ := TermRiseLoc.tstep_riseLocA X.hr hgt
       have hm'r : r.1[r.2.2.vs.coh ⟨l, o⟩]? = some m' := hm'
       have hcm' : c.mem[r.2.2.vs.coh ⟨l, o⟩]? = some m' := by
         have h := Array.getElem?_eq_getElem hlt
-        have h2 := (TermFul.tstep_grow X.hr).1 _ _ h
+        have h2 := (TermMain.tstep_growA X.hr).1 _ _ h
         rw [h]
         exact congrArg some (Option.some.inj (h2.symm.trans hm'r))
       -- the unit is predicted before the step

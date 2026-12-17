@@ -65,7 +65,19 @@ theorem drf_ext {c c' : Cfg} {i : Nat} (h0 : TermScope.RunScopeI c) (hs : c' ∈
     · obtain ⟨hok, hσs, he, hstk⟩ := h0 _ th hth
       rw [hterm] at hok he
       simp only [TermScope.allOK, Bool.and_eq_true] at hok
-      exact ⟨hok.2, hσs, TermScope.envDRF_cons (fun _ => by first | rfl | (cases n <;> rfl))
+      exact ⟨hok.2, hσs, TermScope.envDRF_cons (fun _ => by
+          first
+          | rfl
+          | (cases n <;> first
+              | rfl
+              | (-- (Lend) `lnNew`/`takeBack` are alloc moves: no `extSteps` result (`resultsL` is `[]`)
+                 exfalso
+                 obtain ⟨_, _, _, _, _, _, _, _, hth', hterm', -, -, hrs, -⟩ := extSteps_elim hs
+                 rw [hth] at hth'
+                 cases hth'
+                 rw [hterm] at hterm'
+                 cases hterm'
+                 simp [ExtName.resultsL] at hrs)))
         (fun y hy hne => he y (TermScope.free_let_body hy hne)), hstk⟩
     · exact h0 j t hj'
 

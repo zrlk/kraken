@@ -552,9 +552,17 @@ theorem nodeW_rtX_ldr {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okP
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc := Spike.Lib.A64.Rt.cellOf hI hb he hs hn hpc
   have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs b i = Spike.Lib.A64.Flow.rAddr σ.regs b i := by rw [hA.regs]
-  have hex := Kraken.Promising.Lower.A64.exec_ldr_agrees hc ha' (ha σ c s.st.1 hJ hD)
-    (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
   obtain rfl := hc0 σ c hJ
+  cases hal : EvTree.naturallyAligned 8 (Spike.Lib.A64.Flow.rAddr σ.regs b i) with
+  | false =>
+    obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_ldr_unalG hc ha' (ha σ _ s.st.1 hJ hD) hal
+    refine ⟨⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc (by intro imm h; cases h))
+      fun tr ht => ?_, hpl0 _, fun L hL => ?_, rfl⟩, fun _ h => h⟩
+    · rw [hf] at ht; cases ht; trivial
+    · rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h
+  | true =>
+  have hex := Kraken.Promising.Lower.A64.exec_ldr_agrees hc ha' (ha σ _ s.st.1 hJ hD)
+    hal (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
   refine ⟨⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc (by intro imm h; cases h))
     fun tr ht => ?_, hpl0 _, fun L hL => (noWr_load hex L hL).elim, rfl⟩, fun _ h => h⟩
   rw [hex] at ht
@@ -580,8 +588,17 @@ theorem nodeW_rtX_swp {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okP
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc := Spike.Lib.A64.Rt.cellOf hI hb he hs hn hpc
   have ha' : (s.st.1.regs.getXReg b).toBitVec = (σ.regs.getXReg b).toBitVec := by rw [hA.regs]
-  have hex := Kraken.Promising.Lower.A64.exec_swp hc (by rw [ha']; exact ha σ c s.st.1 hJ hD)
   obtain rfl := hc0 σ c hJ
+  cases hal : EvTree.naturallyAligned 8 (σ.regs.getXReg b).toBitVec with
+  | false =>
+    obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_swp_unalG hc (by rw [ha']; exact ha σ _ s.st.1 hJ hD)
+      (by rw [ha']; exact hal)
+    refine ⟨⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc (by intro imm h; cases h))
+      fun tr ht => ?_, hpl0 _, fun L hL => ?_, rfl⟩, fun _ h => h⟩
+    · rw [hf] at ht; cases ht; trivial
+    · rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h
+  | true =>
+  have hex := Kraken.Promising.Lower.A64.exec_swp hc (by rw [ha']; exact ha σ _ s.st.1 hJ hD) (by rw [ha']; exact hal)
   refine ⟨⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc (by intro imm h; cases h))
     fun tr ht => ?_, hpl0 _, fun L hL => ?_, rfl⟩, fun _ h => h⟩
   · rw [hex] at ht
@@ -611,10 +628,19 @@ theorem nodeW_rtX_stlr {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K ok
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc := Spike.Lib.A64.Rt.cellOf hI hb he hs hn hpc
   have ha' : (s.st.1.regs.getXReg b).toBitVec = (σ.regs.getXReg b).toBitVec := by rw [hA.regs]
-  have hex := Kraken.Promising.Lower.A64.exec_stlr_agrees hc (by rw [ha']; exact ha σ c s.st.1 hJ hD)
-    (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
-  rw [ha'] at hex
   obtain rfl := hc0 σ c hJ
+  cases hal : EvTree.naturallyAligned 8 (σ.regs.getXReg b).toBitVec with
+  | false =>
+    obtain ⟨_, hf⟩ := Spike.Lib.A64.AllocG.exec_stlr_unalG hc (by rw [ha']; exact ha σ _ s.st.1 hJ hD)
+      (by rw [ha']; exact hal)
+    refine ⟨⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc (by intro imm h; cases h))
+      fun tr ht => ?_, hpl0 _, fun L hL => ?_, rfl⟩, fun _ h => h⟩
+    · rw [hf] at ht; cases ht; trivial
+    · rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h
+  | true =>
+  have hex := Kraken.Promising.Lower.A64.exec_stlr_agrees hc (by rw [ha']; exact ha σ _ s.st.1 hJ hD)
+    (by rw [ha']; exact hal) (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
+  rw [ha'] at hex
   refine ⟨⟨AbSt.ofLeaves hP.noTake (atSvc_false_of_cellAt hc (by intro imm h; cases h))
     fun tr ht => ?_, hpl0 _, fun L hL => (wrAt_store hex hL) ▸ hoff σ _ hJ, rfl⟩,
     fun _ h => h⟩

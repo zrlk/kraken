@@ -17,6 +17,8 @@ depth `D` (`calleeR (rbR R) size D`).
 - `calleePre2_callG2`: the same under a context with its records.
 -/
 import Spike.Lib.LowerX64.G1CalleeFacts
+import Spike.Lib.LowerX64.G1Fam
+import Spike.Lib.Src.G1Facts3
 import Spike.Lib.LowerX64.CxBlk2Of
 import Spike.Lib.LowerX64.ProEdge2Callee
 
@@ -83,9 +85,90 @@ local notation "CD" ra:max => CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib
   (Int64.ofBitVec ra)
 
 set_option hygiene false in
+/-- The contexts with their stack records at the family `Fm`. -/
+local notation "CXS3" => CxOkS3 (p := p) (lbl := fun _ => none) (lsize := fun _ => 0) Fm
+  (CxGF h Fm Dt J) Bot
+
+set_option hygiene false in
 /-- The contexts with their records over the base context. -/
 local notation "CXS" => CxOkS (p := p) (lbl := fun _ => none) (lsize := fun _ => 0) (fnCode2OfPMe hp h Λ)
   (CxG2 h hp Dt J) Bot
+
+/-- **The callee's base context at a plain call of a code facts family**
+(`CxG2M.callG2`'s proof at a family `Fm` of `FnCode3` code facts, over
+`CxGMF`/`CxGF`): from the family's lowering contexts (`hlcx`), room and
+limit statements and the program's plain call facts (`PFacts`). -/
+theorem CxGMF.callF {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 → List (Directive × Nat) → Prop}
+    (Fm : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d →
+      FnCode3 (Ly).exe (Ly).prog (Ly).endPc RaOk Cd (imms2Me Λ p) (TailAt2 p j) d)
+    (hpf : Spike.Lib.LowerNode.PFacts p)
+    (hlcx : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d),
+      (Fm j d hd).lcx = Spike.Lib.LowerNode.lcx2 p cfg.layout.obj d)
+    (hown : OwnRoomF h Fm) (hrc : CalleeRoomF h Fm) (hlc : CalleeLimF h Fm)
+    {Dt : State → Prop} {J : InvS}
+    {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d) {R : Region} {F : MachineData → Prop}
+    {fs : List TermRun.Frame} {fp ra : BitVec 64} {tp : UInt64} {G0 : Ctl → Prop} {Ab : FragS isa}
+    (hcx : CxGMF h Fm Dt J j R F fs fp ra tp G0 Ab)
+    {D : Int} (hDe : (rbR R).lo = -((Fm j d hd).fr.size : Int) - 8 - D)
+    {g : String} {q : CallG} {frm : TermRun.Frame} {F' : MachineData → Prop}
+    (hF' : FStable (calleeR (rbR R) (Fm j d hd).fr.size D) F')
+    (hCF : CalleeF2 p (fun _ => none) (fun _ => 0) (Fm j d hd).fr (rbR R) F D fp ra (imms2Me Λ p) (TailAt2 p j)
+      q frm F')
+    (hex : ∃ c x a e, G0 c ∧ TailAt2 p j (.let_ x (.call g [] a []) e) ∧ c.term = .let_ x (.call g [] a []) e ∧
+      CallTo p c q.cE frm)
+    (hsite : CallSite2F p (fun _ => none) (fun _ => 0) (Fm j d hd).lcx (Fm j d hd).fr (Cd ra)
+      ((Fm j d hd).Bl ra) G0 (TailAt2 p j) (_root_.Executable.labels (LY0).exe).label (imms2Me Λ p)
+      (RetLk d.retTy) g q (rbR R) D fp ra frm F')
+    {j' : Nat} {dg : Decl} (hd' : (compiled2 p)[j']? = some dg) (hf : p.find? (·.name == g) = some dg) :
+    CxGF h Fm Dt J j' (calleeR (rbR R) (Fm j d hd).fr.size D) F' (frm :: fs) q.fp q.ra tp
+      (fun c => FrameRunM p (q.cE, frm :: fs) (c, frm :: fs)) Ab := by
+  have hc := hcx.1
+  have hR := hc.hR
+  have hl := hc.hl
+  have h16 := (Fm j d hd).h16
+  have hgn : dg.name = g := by simpa using List.find?_some hf
+  obtain ⟨-, -, -, -, -, -, -, x, a, e, -, -, -, -, -, -, -, -, -, hT, -, -, -, -, -, hcl, -⟩ := id hsite
+  have hx : (Scc.Frontend.externs p).find? (·.1 == g) = none := by
+    have e1 := hlcx j d hd
+    have := hcl.1
+    rw [e1] at this
+    exact this
+  have hrow := hown j d hd 256 ((rbR R).lo - 8) (hc.room d hd)
+  have hD0 : 0 ≤ D := by omega
+  have hD8 : D % 8 = 0 := by omega
+  have hlo : (rbR R).lo ≤ -((Fm j d hd).fr.size : Int) - 8 - D := by omega
+  have hcall : ∃ c, G0 c ∧ CallTo p c q.cE frm := by
+    obtain ⟨c, -, -, -, hc0, -, -, hct⟩ := hex
+    exact ⟨c, hc0, hct⟩
+  have hnb : ¬ HasNewBuf2 p j' := by
+    rintro ⟨y, cn, τ, e', hn⟩
+    exact hpf.cnb hd (hT d hd) hx hf (hn dg hd')
+  have hroom : ∀ dg', (compiled2 p)[j']? = some dg' →
+      NeedRoomX (OUT).place.need (Scc.Lower.Names.user dg'.name) 256 (-D) := by
+    intro dg' hdg'
+    rw [hd'] at hdg'
+    cases hdg'
+    obtain ⟨-, -, -, -, -, hr⟩ := hrc j d hd x g a e 256 ((rbR R).lo - 8) hT hcl (hc.room d hd)
+    have e2 : (rbR R).lo - 8 + ((Fm j d hd).fr.size : Int) + 16 = -D := by omega
+    rw [e2] at hr
+    rw [hgn]
+    exact hr
+  have hD : 8 ≤ D := by
+    have := hown j' dg hd' 256 (-D) (hroom dg hd')
+    omega
+  have hlim : ∀ m, F' m → ∀ dg', (compiled2 p)[j']? = some dg' →
+      LimRoomX (OUT).place.need (Scc.Lower.Names.user dg'.name) (((MSS J) []).G ⟨limA tp, 8⟩)
+        ((rbR R).base.toNat - (Fm j d hd).fr.size - 8) := by
+    intro m hm dg' hdg'
+    rw [hd'] at hdg'
+    cases hdg'
+    have hb := hR.lo
+    rw [hgn]
+    exact hlc j d hd x g a e _ ((rbR R).base.toNat + 8) ((rbR R).base.toNat - (Fm j d hd).fr.size - 8) hT hcl
+      (by omega) (hc.lim m (hCF m hm).1 d hd)
+  have core := CxCore3.call h Fm hpf.zb hc hd hD hD8 hlo hF' hCF hcall hroom hlim
+    (fun dg' hdg' s lo hr => hown j' dg' hdg' s lo hr) hnb
+  exact ⟨⟨core, hcx.2⟩, List.cons_ne_nil _ _⟩
 
 /-- **The callee's base context at a plain call** (`CxCore2.call`): from
 the caller's base context at any frames (`CxG2M`) at the `j`th compiled
@@ -118,54 +201,65 @@ theorem CxG2M.callG2 (hp : Scc.Lower.Accepted2 p = true) (hown : Room2OwnStmt h 
       (RetLk d.retTy) g q (rbR R) D fp ra frm F')
     {j' : Nat} {dg : Decl} (hd' : (compiled2 p)[j']? = some dg) (hf : p.find? (·.name == g) = some dg) :
     CxG2 h hp Dt J j' (calleeR (rbR R) (FC j d hd).fr.size D) F' (frm :: fs) q.fp q.ra tp
+      (fun c => FrameRunM p (q.cE, frm :: fs) (c, frm :: fs)) Ab :=
+  (cxGF_iff2 h hp).1 (CxGMF.callF h (FC2 h hp) (Spike.Lib.LowerNode.PFacts.ofAcc2 hp)
+    (fun j d hd => (fnCode2OfPMe_spec hp h Λ j d hd).1) hown hrc hlc hd ((cxGMF_iff2 h hp).2 hcx) hDe hF' hCF hex
+    hsite hd' hf)
+
+/-- **The callee's context at a plain call of a code facts family**
+(`CxOkS.callG2`'s proof at a family `Fm`, over `CxOkS3` and `CxGF`). -/
+theorem CxOkS3.callF {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 → List (Directive × Nat) → Prop}
+    (Fm : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d →
+      FnCode3 (Ly).exe (Ly).prog (Ly).endPc RaOk Cd (imms2Me Λ p) (TailAt2 p j) d)
+    (hpf : Spike.Lib.LowerNode.PFacts p)
+    (hlcx : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d),
+      (Fm j d hd).lcx = Spike.Lib.LowerNode.lcx2 p cfg.layout.obj d)
+    (hown : OwnRoomF h Fm) (hrc : CalleeRoomF h Fm) (hlc : CalleeLimF h Fm)
+    {Dt : State → Prop} {J : InvS} {Bot : StkKey → List TermRun.Frame → Prop}
+    {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d) {R : Region} {F : MachineData → Prop}
+    {fs : List TermRun.Frame} {fp ra : BitVec 64} {tp : UInt64} {G0 : Ctl → Prop} {Ab : FragS isa}
+    (hcx : CXS3 j R F fs fp ra tp G0 Ab)
+    (hra : RaOk ra)
+    {D : Int} (hDe : (rbR R).lo = -((Fm j d hd).fr.size : Int) - 8 - D)
+    {g : String} {q : CallG} {frm : TermRun.Frame} {F' : MachineData → Prop}
+    (hF' : FStable (calleeR (rbR R) (Fm j d hd).fr.size D) F')
+    (hCF : CalleeF2 p (fun _ => none) (fun _ => 0) (Fm j d hd).fr (rbR R) F D fp ra (imms2Me Λ p) (TailAt2 p j)
+      q frm F')
+    (hex : ∃ c x a e, G0 c ∧ TailAt2 p j (.let_ x (.call g [] a []) e) ∧ c.term = .let_ x (.call g [] a []) e ∧
+      CallTo p c q.cE frm)
+    (hbl : ∃ pcB zc k, (Fm j d hd).Bl ra pcB zc (Scc.Lower.Names.user g) k ∧
+      q.ra = (pcB + Int64.ofNat zc).toBitVec)
+    (hsite : CallSite2F p (fun _ => none) (fun _ => 0) (Fm j d hd).lcx (Fm j d hd).fr (Cd ra)
+      ((Fm j d hd).Bl ra) G0 (TailAt2 p j) (_root_.Executable.labels (LY0).exe).label (imms2Me Λ p)
+      (RetLk d.retTy) g q (rbR R) D fp ra frm F')
+    {j' : Nat} {dg : Decl} (hd' : (compiled2 p)[j']? = some dg) (hf : p.find? (·.name == g) = some dg) :
+    CXS3 j' (calleeR (rbR R) (Fm j d hd).fr.size D) F' (frm :: fs) q.fp q.ra tp
       (fun c => FrameRunM p (q.cE, frm :: fs) (c, frm :: fs)) Ab := by
-  have hc := hcx.1
-  have hR := hc.hR
+  have hc := hcx.1.1.1
   have hl := hc.hl
-  have h16 := (FC j d hd).h16
-  have hgn : dg.name = g := by simpa using List.find?_some hf
+  have h16 := (Fm j d hd).h16
   obtain ⟨-, -, -, -, -, -, -, x, a, e, -, -, -, -, -, -, -, -, -, hT, -, -, -, -, -, hcl, -⟩ := id hsite
   have hx : (Scc.Frontend.externs p).find? (·.1 == g) = none := by
-    have e1 := (fnCode2OfPMe_spec hp h Λ j d hd).1
+    have e1 := hlcx j d hd
     have := hcl.1
     rw [e1] at this
     exact this
+  have hint : dg.retTy = .int := hpf.cint hd (hT d hd) hx hf
+  have hfty : frm.ty = .int := by
+    obtain ⟨c, x1, a1, e1, -, -, hterm, x', f', a', e', d', t', ws', hct, hfd, -, -, hfr⟩ := hex
+    subst hfr
+    rw [hterm] at hct
+    cases hct
+    rw [hf] at hfd
+    cases hfd
+    exact hint
   have hrow := hown j d hd 256 ((rbR R).lo - 8) (hc.room d hd)
   have hD0 : 0 ≤ D := by omega
   have hD8 : D % 8 = 0 := by omega
-  have hlo : (rbR R).lo ≤ -((FC j d hd).fr.size : Int) - 8 - D := by omega
-  have hcall : ∃ c, G0 c ∧ CallTo p c q.cE frm := by
-    obtain ⟨c, -, -, -, hc0, -, -, hct⟩ := hex
-    exact ⟨c, hc0, hct⟩
-  have hnb : ¬ HasNewBuf2 p j' := by
-    rintro ⟨y, cn, τ, e', hn⟩
-    exact Spike.Lib.LowerNode.callee_noNewBuf hp hd (hT d hd) hx hf (hn dg hd')
-  have hroom : ∀ dg', (compiled2 p)[j']? = some dg' →
-      NeedRoomX (OUT).place.need (Scc.Lower.Names.user dg'.name) 256 (-D) := by
-    intro dg' hdg'
-    rw [hd'] at hdg'
-    cases hdg'
-    obtain ⟨-, -, -, -, -, hr⟩ := hrc j d hd x g a e 256 ((rbR R).lo - 8) hT hcl (hc.room d hd)
-    have e2 : (rbR R).lo - 8 + ((FC j d hd).fr.size : Int) + 16 = -D := by omega
-    rw [e2] at hr
-    rw [hgn]
-    exact hr
-  have hD : 8 ≤ D := by
-    have := hown j' dg hd' 256 (-D) (hroom dg hd')
-    omega
-  have hlim : ∀ m, F' m → ∀ dg', (compiled2 p)[j']? = some dg' →
-      LimRoomX (OUT).place.need (Scc.Lower.Names.user dg'.name) (((MSS J) []).G ⟨limA tp, 8⟩)
-        ((rbR R).base.toNat - (FC j d hd).fr.size - 8) := by
-    intro m hm dg' hdg'
-    rw [hd'] at hdg'
-    cases hdg'
-    have hb := hR.lo
-    rw [hgn]
-    exact hlc j d hd x g a e _ ((rbR R).base.toNat + 8) ((rbR R).base.toNat - (FC j d hd).fr.size - 8) hT hcl
-      (by omega) (hc.lim m (hCF m hm).1 d hd)
-  have core := CxCore2.call h hp hc hd hD hD8 hlo hF' hCF hcall hroom hlim
-    (fun dg' hdg' s lo hr => hown j' dg' hdg' s lo hr) hnb
-  exact ⟨⟨core, hcx.2⟩, List.cons_ne_nil _ _⟩
+  have hlo : (rbR R).lo ≤ -((Fm j d hd).fr.size : Int) - 8 - D := by omega
+  exact CxOkS3.callSite hd hcx hra hsite hD0 hD8 hlo hF' hCF hbl
+    (CxGMF.callF h Fm hpf hlcx hown hrc hlc hd hcx.1.1 hDe hF' hCF hex hsite hd' hf) rfl rfl rfl (fun _ h => h)
+    ⟨dg, hd', hint⟩ hfty
 
 /-- **The callee's context at a plain call** (`CxOkS.callSite` at
 `CxG2M.callG2`): from the caller's context with its records at the `j`th
@@ -194,31 +288,9 @@ theorem CxOkS.callG2 (hp : Scc.Lower.Accepted2 p = true) (hown : Room2OwnStmt h 
     {j' : Nat} {dg : Decl} (hd' : (compiled2 p)[j']? = some dg) (hf : p.find? (·.name == g) = some dg) :
     CXS j' (calleeR (rbR R) (FC j d hd).fr.size D) F' (frm :: fs) q.fp q.ra tp
       (fun c => FrameRunM p (q.cE, frm :: fs) (c, frm :: fs)) Ab := by
-  have hc := hcx.1.1.1
-  have hl := hc.hl
-  have h16 := (FC j d hd).h16
-  obtain ⟨-, -, -, -, -, -, -, x, a, e, -, -, -, -, -, -, -, -, -, hT, -, -, -, -, -, hcl, -⟩ := id hsite
-  have hx : (Scc.Frontend.externs p).find? (·.1 == g) = none := by
-    have e1 := (fnCode2OfPMe_spec hp h Λ j d hd).1
-    have := hcl.1
-    rw [e1] at this
-    exact this
-  have hint : dg.retTy = .int := Spike.Lib.LowerNode.callee_int hp hd (hT d hd) hx hf
-  have hfty : frm.ty = .int := by
-    obtain ⟨c, x1, a1, e1, -, -, hterm, x', f', a', e', d', t', ws', hct, hfd, -, -, hfr⟩ := hex
-    subst hfr
-    rw [hterm] at hct
-    cases hct
-    rw [hf] at hfd
-    cases hfd
-    exact hint
-  have hrow := hown j d hd 256 ((rbR R).lo - 8) (hc.room d hd)
-  have hD0 : 0 ≤ D := by omega
-  have hD8 : D % 8 = 0 := by omega
-  have hlo : (rbR R).lo ≤ -((FC j d hd).fr.size : Int) - 8 - D := by omega
-  exact CxOkS.callSite hd hcx hra hsite hD0 hD8 hlo hF' hCF hbl
-    (CxG2M.callG2 h hp hown hrc hlc hd hcx.1.1 hDe hF' hCF hex hsite hd' hf) rfl rfl rfl (fun _ h => h)
-    ⟨dg, hd', hint⟩ hfty
+  rw [← cxGF_eq2 h hp] at hcx ⊢
+  exact CxOkS3.callF h (FC2 h hp) (Spike.Lib.LowerNode.PFacts.ofAcc2 hp)
+    (fun j d hd => (fnCode2OfPMe_spec hp h Λ j d hd).1) hown hrc hlc hd hcx hra hDe hF' hCF hex hbl hsite hd' hf
 
 /-- **The callee's context premises at a plain call** (`CalleePre2` at the
 callee's block `j'`, region `calleeR (rbR R) size D` below the caller's
@@ -419,3 +491,9 @@ end Spike.Lib.LowerX64
 
 /-- info: 'Spike.Lib.LowerX64.calleePre2_callG2' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.calleePre2_callG2
+
+/-- info: 'Spike.Lib.LowerX64.CxGMF.callF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.CxGMF.callF
+
+/-- info: 'Spike.Lib.LowerX64.CxOkS3.callF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.CxOkS3.callF

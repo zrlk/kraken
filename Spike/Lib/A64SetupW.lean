@@ -95,16 +95,16 @@ section Tp
 variable {ms : MemSide isaLSE2} {t : UInt64}
 
 theorem callOK_tp {lab : Label → Int64} {q : Call} (h : q.OK ms lab) : q.OK (tpXa ms t) lab :=
-  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt, h.mp,
+  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt, h.mp,
     h.grow, h.hdr⟩
 
 theorem callOK_untp {lab : Label → Int64} {q : Call} (h : q.OK (tpXa ms t) lab) : q.OK ms lab :=
-  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt, h.mp,
+  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt, h.mp,
     h.grow, h.hdr⟩
 
 theorem limOk_tp {F : MachineData → Prop} {exe : _root_.Executable} {endPc : Int64} {a Z : BitVec 64}
     (h : LimOk ms F exe endPc a Z) : LimOk (tpXa ms t) F exe endPc a Z :=
-  ⟨h.rt, h.mp, h.unmapped, h.room⟩
+  ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩
 
 theorem proW_tp {W : Frag isaLSE2} {K : State → State → Prop} {exe : _root_.Executable} {endPc : Int64}
     {R : Region} {F : MachineData → Prop} {pc0 Z lim : Int64} {L : Label} {ps : List (XReg × Int64)}
@@ -246,10 +246,11 @@ theorem lane_stepW {X : Frag isaLSE2} {B1 B2 : List Directive}
     (hW2 : BlkW W K exe endPc R F
       (LaneStore.lsNH (_root_.Executable.labels exe).label B1 pc pcL o oL t b i w ov bn sg wd Kw i' e J) B2)
     (hWS : NodeW W K exe endPc R F
-      (LaneStore.lsNS (_root_.Executable.labels exe).label B1 B2 pc pcL pcS o oL oS t b i w ov bn sg wd Kw i' e J)) :
+      (LaneStore.lsNS (_root_.Executable.labels exe).label B1 B2 pc pcL pcS o oL oS t b i w ov bn sg wd Kw i' e J))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F ⟨pc, o, J⟩)
       (fun s c => At exe endPc R F ⟨pcS + Int64.ofNat 4, oS, J'⟩ s c ∨ X s c) :=
-  (LaneStore.lane_storeW h1ne h2ne hok1 hok2 hF hR hal hlo hhi hc1 hc2 hc3 hc4 ha1 ha2 hle hbw hK ht hsrc
+  (LaneStore.lane_storeW (hlbl8 := hlbl8) h1ne h2ne hok1 hok2 hF hR hal hlo hhi hc1 hc2 hc3 hc4 ha1 ha2 hle hbw hK ht hsrc
     hW1 hWL hW2 hWS).mono_post fun _ _ h => .inl h
 
 end Steps
@@ -317,7 +318,7 @@ theorem setup_callW {W : Frag isaLSE2} {K : State → State → Prop} {prog : Li
       · rw [e0]; simp only [ofNat4_succ, ofNat4_zero]; rfl
       · rw [e0]; simp only [ofNat4_succ, ofNat4_zero]; rfl
       · rw [e0]; simp only [ofNat4_succ, ofNat4_zero]; rfl
-    refine prologue_seg_ofW hp hend hin h16 hZ hF hR hal (by simp only [hAD] at hlo; omega) hhi
+    refine prologue_seg_ofW (htcb8 := by intro σ c hJ; obtain ⟨⟨hc, h29, h30, hsp, htp⟩, hl⟩ := id hJ; rw [tcbA_limA htp]; exact hl.al) hp hend hin h16 hZ hF hR hal (by simp only [hAD] at hlo; omega) hhi
       (by simp) rfl (by simp [SO.le, sEn, oFr]) (proW_tp hWN) ?_
     intro σ c hJ
     obtain ⟨⟨hc, h29, h30, hsp, htp⟩, hl⟩ := id hJ

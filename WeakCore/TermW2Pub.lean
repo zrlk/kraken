@@ -28,7 +28,7 @@ theorem pubWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
   have hmE := Z.2.2.1
   have hAP := TermXFO.anchPost (hV0 := hV0) X Y.1 (Z.toC Rf Rs (HP i + HS) (cr i) (db i)) hS hPfrP (hrunT X S hS).1
   have hCE : CE η = Cut Eg i S := Y.1
-  have hg := TermTyped.gOf_thread X.hc'
+  have hg := TermMain.stepA_gOf X.hc'
   have hSC0 : StoClo (CE η) := by
     rw [hCE]; exact fun l cl hl => X.inv.clo l cl (cutSto_sub hl)
   have hst : stOf c'.mem c'.pairs r.2.2 = stOf r.1 r.2.1 r.2.2 := by rw [X.e1, X.e2]
@@ -49,7 +49,7 @@ theorem pubWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
   have ZC := Z.toC Rf Rs (HP i + HS) (cr i) (db i)
   have hlt : t < c'.mem.size := TermPlant.lt_size_of_some hm
   obtain ⟨-, c2, th2, E2, h2, hc2, hth2, hx2, -, hm2, hw2, hfb2, hIL2, hIH2, hPO2⟩ :=
-    TermXFO.certified_promNotUndefXO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert hrlE
+    TermXFO.certified_promNotUndefXO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermMain.stepA_tidAt X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert hrlE
       (hbtr X Y Z hPfrP hS) ht' hm (fun c1 h1 hc1 th1 hth1 l hb hz => hz.elim (hbp X c1 h1 hc1 th1 hth1 l hb) (hbd X Y Z hPfrP hS c1 h1 hc1 th1 hth1 l hb)) hHrT
   obtain ⟨-, hTr, -, hnT, hrT⟩ := hmE.2.2.2.2.2.2.2.2.1.2.2.1 l cl f hcl' hf
   have hnS := noOwn_seg hseg hnT
@@ -67,7 +67,7 @@ theorem pubWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
   have hR := hagree X Y Z hPfrP c2 th2 E2 h2 hc2 hth2 hx2 hm2 hfb2 hIL2 hIH2 hPO2
   have hbi := hm2.2.2.2.2.2.2.2.2.2.1
   have hpvl : m.view < t := by
-    obtain ⟨m', hm', hvl⟩ := promViewLt_step (promViewLt_run h0 X.run) (Step.thread i X.hc' X.cert) i r.2.2 t X.e3 ht
+    obtain ⟨m', hm', hvl⟩ := promViewLt_step (promViewLt_run h0 X.run) (TermMain.stepA_step X.hc' X.cert (Array.getElem?_eq_some_iff.mp X.hth).1) i r.2.2 t X.e3 ht
     rw [hm] at hm'; cases hm'; exact hvl
   obtain ⟨n, hn1⟩ : ∃ n, c'.mem.size = n + 1 :=
     ⟨c'.mem.size - 1, (Nat.sub_add_cancel (Nat.lt_of_le_of_lt (Nat.zero_le _) hlt)).symm⟩

@@ -51,7 +51,7 @@ theorem wp_swpa {P : Params} {A : Arch} {tid : Nat} (htid : tid < P.N) (hN0 : 0 
   intro cl c r g g₀ rF t tree hW ht hF hL hp hph hla hg₀ hex E hM hWf hnp
   have hn := lt_size_of_get? ht
   have hx3 := hF.x3_at hp (by decide)
-  rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+  rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [Phase] at hph
   obtain ⟨hfr, hfw⟩ := hph

@@ -103,7 +103,8 @@ theorem nodeW_W0S_fsld {n : ND} {d : Reg64} {k : Int64} {l : Label} {o z : Nat} 
     (hun : ∀ m, F m → Mem.loadInt m.dmem A 8 = none)
     (hokpc : okPcOf lo wakeCells L.Λ (L.lab l + Int64.ofNat o).toBitVec.toNat = true)
     (hfree : freeAt l [o, o + z] = true)
-    (hph : Spike.Lib.X64.WakeWf.siOffW pfxM l o z = true) (hJ : ∀ σ c, n.J σ c → c = c0) :
+    (hph : Spike.Lib.X64.WakeWf.siOffW pfxM l o z = true) (hJ : ∀ σ c, n.J σ c → c = c0)
+    (hA8 : A.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (WS L a ar p Dt Cl Ctx lbl lsize frM X0) K L.exe L.endPc R F n := by
   have hI := instOkW hp hlo a (fun _ => False) hsite (rS := rS)
   have hcell : ∀ s c, At L.exe L.endPc R F n s c → CellAt s (fsDir d k) z :=
@@ -119,7 +120,7 @@ theorem nodeW_W0S_fsld {n : ND} {d : Reg64} {k : Int64} {l : Label} {o z : Nat} 
       simp [Kraken.Promising.Lower.X64.fsAddr, Kraken.Promising.Lower.X64.eaddr, AddrExpr.interp,
         ConstExpr.interp, hAb.regs]
     exact Kraken.Promising.Lower.X64.exec_movfs_load_agrees (hcell s c hA) ha' (hun _ hF)
-      (Spike.Lib.X64.agrees_of_decls hdc _ _)
+      (Spike.Lib.Align.al_of_toNat hA8) (Spike.Lib.X64.agrees_of_decls hdc _ _)
   refine nodeW_W0S_step hp hlo hlab hsite hcl hc0 hpl0 hX0 he hS hokpc hfree hph (fun s c hA => ?_)
     (fun s c hA => ⟨Spike.Lib.X64ConsumerA.noWr_load (hex s c hA), fun _ h => h⟩) hJ
   refine ⟨_, _, hcell s c hA, fun w w' h => ?_, hex s c hA, fun s' hu => ?_⟩
@@ -145,7 +146,8 @@ theorem mainPreWW_W0S (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) {ms : Spik
     (hsub : rS.Sub L.Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
     (hFO : ∀ m, F m → Spike.Lib.X64.Flow.Ret0.StackOff rS R m)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 L.Λ) false ⟨Spike.Lib.X64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.X64.Flow.WakeM.MainPreWW (WS L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F ms J := by
   have hI := instOkWS (a := a) (rS := rS) hp hlo hlab
@@ -223,9 +225,9 @@ theorem mainPreWW_W0S (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) {ms : Spik
       hpc.symm
       (Spike.Lib.X64.Rt.nodeW_fsld_postO (p := L.lab ".Lscc_rt_main.chk" + Int64.ofNat 5) hI
         (by rw [hp]; exact bLd) rfl hpc (fun _ _ ⟨_, hJ', _⟩ => (hJ _ _ hJ').1 ▸ hC0) hf.1 hf.2
-        ha hmr hun hR hR8 hl hh hsub hFO)
+        ha hmr hun hR hR8 hl hh hsub hFO (ha8 := hL8))
       ha hun hf.1 (by wsfree_dec) (by unfold Spike.Lib.X64.WakeWf.siOffW; decide +kernel)
-      (fun _ _ ⟨_, hJ', _⟩ => (hJ _ _ hJ').1)
+      (fun _ _ ⟨_, hJ', _⟩ => (hJ _ _ hJ').1) (hA8 := hL8)
   · -- The check.
     have hph := bph (l := ".Lscc_rt_main.chk") (k := 14) (blk := xCmp ".Lscc_rt_main.stk" 3 2)
       (by simp [mainTabW])

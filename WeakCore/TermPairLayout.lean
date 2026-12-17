@@ -438,15 +438,16 @@ theorem havoc_grow {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th
     (h : HavocStep k arch c i c') (hth : c.ths[i]? = some th) :
     ∃ th', c'.ths[i]? = some th' ∧ MemExt c.mem c'.mem ∧ ∀ t ∈ th'.promises, t ∈ th.promises :=
   havoc_keep (fun m _ P => MemExt c.mem m ∧ ∀ t ∈ P, t ∈ th.promises) h hth
-    ⟨MemExt.rfl' _, fun _ h => h⟩ fun _ _ _ _ _ _ hs hq =>
-      ⟨hq.1.trans (stepStore_ful hs).1, fun t ht => hq.2 t ((stepStore_ful hs).2.1.subset ht)⟩
+    ⟨MemExt.rfl' _, fun _ h => h⟩ (fun _ _ _ _ _ _ hs hq =>
+      ⟨hq.1.trans (stepStore_ful hs).1, fun t ht => hq.2 t ((stepStore_ful hs).2.1.subset ht)⟩)
+    (fun _ _ _ _ _ => ⟨TermFul.memExt_fold _ _ _, fun _ h => nomatch h⟩)
 
 /-- (Dev) A havoc move keeps `PairInv` and is a `PairStep`: memory only grows (a `stepStore` or nothing),
 `pairs` is unchanged, and thread `i`'s promises only shrink. -/
 theorem havoc_pairInv {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
     (hh : HavocStep k arch c i c') (h : PairInv c) : PairInv c' ∧ PairStep c c' := by
   obtain ⟨h1, h2, h3⟩ := h
-  obtain ⟨th, -, hth, -, hp, -, hoth, -⟩ := hh.st
+  obtain ⟨th, -, hth, -, hp, -, hoth, -⟩ := hh.stF
   obtain ⟨th', hth', hm, hsub⟩ := havoc_grow hh hth
   have hs := memExt_size hm
   refine ⟨⟨fun q hq => ?_, by rw [hp]; exact h2, fun j thj hj t ht => ?_⟩,

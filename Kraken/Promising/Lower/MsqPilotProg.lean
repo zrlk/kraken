@@ -314,8 +314,17 @@ theorem progE_phase1F [Executable.ValidLayout (layout progE)] : Phase1TreeF (lay
 theorem progD_phase1F [Executable.ValidLayout (layout progD)] : Phase1TreeF (layout progD) :=
   phase1TreeF_of_dirs (by dirs_phase1F progD)
 
-theorem progE_noFault : DirsNoFault (layout progE) := by dirs_no_fault' progE
-theorem progD_noFault : DirsNoFault (layout progD) := by dirs_no_fault' progD
+/-- No cell faults where `SharedEnv.inv S G` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem progE_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout progE) G := by
+  dirs_no_fault_in progE hS
+
+/-- No cell faults where `SharedEnv.inv S G` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem progD_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout progD) G := by
+  dirs_no_fault_in progD hS
 
 end Static
 

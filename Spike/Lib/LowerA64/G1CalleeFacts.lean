@@ -85,6 +85,25 @@ theorem posOff_proL_FC (Λm : Scc.Sem.Layout) (j : Nat) (d : Decl) (hd : (compil
   rw [hcx] at hfi ⊢
   exact posOff_proL_of_fnOk1 hok (local_not_abLabs hfi _) lab
 
+include h in
+/-- **A compiled block's overflow target is a position off the write abort, at any code facts** (`posOff_proL_FC`'s proof at a context `cx` of the placement check, off the runtime's, `hfi`). -/
+theorem posOff_proLF {d : Decl} {na : Nat} {cx : FnCtx}
+    (hs : ∃ (w : Spike.Lib.LowerNode.Low2) (fi : Nat), Spike.Lib.LowerNode.LowC2 p cfg.layout.obj d w ∧ na = w.na ∧
+      (Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+        w.hp w.r, fi) ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx ∧
+      cx = Scc.Cert.Code1A64.ctxOf (Scc.Lower.A64.lowerAll cfg p).low.ir fi
+        (Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+          w.hp w.r))
+    (hfi : cx.fi ≠ 9 ∧ cx.fi ≠ 12 ∧ cx.fi ≠ 16)
+    (lab : Label → Int64) :
+    PosOff (Scc.Cert.PlaceOK.Out.prog (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p))) lab
+      (lab (proL cx)) := by
+  obtain ⟨w, fi, -, -, hmem, hcx⟩ := hs
+  have h12 := Scc.Cert.PlaceOK.A64.fnCode1_of_placeOKAt h (place_ir_ofEmitted _)
+  have hok := Scc.Cert.Code1A64.fnOk1_of_fnCode1Ok h12 hmem rfl
+  rw [hcx] at hfi ⊢
+  exact posOff_proL_of_fnOk1 hok (local_not_abLabs hfi _) lab
+
 end Place
 
 /-! ## The limit room -/
@@ -181,3 +200,6 @@ end Spike.Lib.LowerA64
 
 /-- info: 'Spike.Lib.LowerA64.hcal_ofSO' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.hcal_ofSO
+
+/-- info: 'Spike.Lib.LowerA64.posOff_proLF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.posOff_proLF

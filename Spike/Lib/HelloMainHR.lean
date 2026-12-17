@@ -132,7 +132,7 @@ theorem hMainRH_of {Fr : HelloSpawnR.FrP}
   obtain ⟨X, hcl⟩ := hR.clone
   have h8 : 0 < r.toNat := hP.2.2.2.2.2.2.2.1
   have h9 : r.toNat < pidMax := hP.2.2.2.2.2.2.2.2.1
-  obtain ⟨th', hth', hmi⟩ := A64HelloMainClosedWS.main_closed_wsH hp hend hcl hM.hat hM.hRb hM.hRlo hM.hRhi
+  obtain ⟨th', hth', hmi⟩ := A64HelloMainClosedWS.main_closed_wsH (hlbl8 := fun l a h => (hR.pre.inv1.mem.lbl_range l a h).1) hp hend hcl hM.hat hM.hRb hM.hRlo hM.hRhi
     hM.hR hM.htop h8 h9 hM.htP hM.hlP hM.hval hM.hloc hM.hin g0 hM.hRg hM.hfp hM.hFg hM.hF hM.hRo hM.hal
     hM.hlo hM.hhi hM.hdm (hK w) hM.hS hM.htp4 hM.htls hM.hra hM.hexit hM.hwide hM.hmA hM.hmP hM.hmE
   have e' : th' = th := by

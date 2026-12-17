@@ -180,6 +180,15 @@ theorem tstep_newCoh {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Me
            | (obtain ⟨mem', pairs', th'⟩ := x
               exact .inr (stepRmwPair_newCoh hx t m ht hm)))
 
+/-- (Lend) `tstep_newCoh`, also at an alloc move (every new message is at its fresh label). -/
+theorem tstep_newCohA {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (hpl : PromLt (stOf mem pairs th)) (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    ∀ (t : Nat) (m : Msg), mem.size ≤ t → r.1[t]? = some m →
+      FreshIn g th.nalloc r.2.2.nalloc m.loc.label ∨ r.2.2.vs.coh m.loc = t := by
+  rcases h with h | h
+  · exact tstep_newCoh hpl h
+  · exact fun t m ht hm => .inl (TermMain.allocRes_fresh h t m ht hm)
+
 /-! ## §4 `NewCohF` -/
 
 section
@@ -191,7 +200,7 @@ theorem tctx_newCoh : NewCohF p k arch Sp Init MintOK c0 := by
   obtain ⟨S0, hRE0, -, hm0, -⟩ := X.inv.thr i th X.hth
   obtain ⟨ρ2, η2, cx2, Rf2, Rs2, hce2, -, -, -, -, -⟩ := hRE0
   have hmi : MemInv (gOf p k arch c i) (CE η2) (stOf c.mem c.pairs th) := by rw [hce2]; exact hm0
-  rcases tstep_newCoh (MemInv_promLt hmi) X.hr t m ht hm with hF | hc
+  rcases tstep_newCohA (MemInv_promLt hmi) X.hr t m ht hm with hF | hc
   · have hsG : Eg.sto m.loc.label = some cl := cutSto_sub (by rw [Y.1] at hsto; exact hsto)
     rw [(X.inv.gfresh X.hth r.2.2.nalloc _ hF).1] at hsG
     cases hsG

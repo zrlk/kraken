@@ -55,6 +55,8 @@ at `done`, neither word in private memory; no register assumed), disjoint
 4-byte words, the lock initially `0`. Any number of threads. -/
 structure CmpxStart (states : List isa.State) (initMem : List (Loc × Val)) : Prop where
   hlc : Decls.overlaps (symC "lock") 4 (symC "counter") 4 = false
+  /-- Both words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(symC "lock", 4), (symC "counter", 4)]
   hst : ∀ s ∈ states, StartStateCV s
   hL0 : (Config.init states initMem).mem.initVal ⟨symC "lock", 4⟩ = 0
 

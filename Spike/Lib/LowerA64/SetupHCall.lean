@@ -16,6 +16,7 @@ control at `setupTerm` (`let r = call rodata u in setupRest`).
 -/
 import Spike.Lib.A64CallS
 import Spike.Lib.Src.NumQLower
+import Spike.Lib.Src.SFacts
 
 namespace Spike.Lib.LowerA64
 
@@ -58,6 +59,14 @@ theorem hcall_of_setupOf {p : Prog} (hp : Scc.Lower.Accepted2 p = true) {s : Ty}
   let ⟨_, hd, _⟩ := rodata_of_setupOf hp hs
   ⟨_, _, callTo_setupTerm ht hu hd⟩
 
+/-- **`hcall_of_setupOf` at the program facts `SFacts`** (any program with them). -/
+theorem hcall_of_setupOfF {p : Prog} (H : Spike.Lib.LowerNode.SFacts p) {s : Ty}
+    (hs : Scc.Lower.setupOf p = some s) {c0 : Ctl} {t : Ty} {ws : List TermRun.Word}
+    (ht : c0.term = setupTerm) (hu : TermRun.evalAt c0.env (.var "u") = some (t, ws)) :
+    ∃ cE fr, Spike.Lib.A64.Flow.CallTo p c0 cE fr :=
+  let ⟨_, hd, _⟩ := H.rodataD hs
+  ⟨_, _, callTo_setupTerm ht hu hd⟩
+
 /-- **`hcall` at the start's thread** (`setupStart`'s: `setupTerm`, `me` the
 main thread's word `meW`, `u` the unit). -/
 theorem hcall_setupStart {p : Prog} (hp : Scc.Lower.Accepted2 p = true) {s : Ty}
@@ -65,6 +74,13 @@ theorem hcall_setupStart {p : Prog} (hp : Scc.Lower.Accepted2 p = true) {s : Ty}
     ∃ cE fr, Spike.Lib.A64.Flow.CallTo p ⟨setupTerm, [("me", .ptr .pub .void, [meW]), ("u", .unit, [])], none⟩
       cE fr :=
   hcall_of_setupOf hp hs (t := .unit) (ws := []) rfl (by simp [TermRun.evalAt, TermRun.lookupE])
+
+/-- **`hcall_setupStart` at the program facts `SFacts`** (any program with them). -/
+theorem hcall_setupStartF {p : Prog} (H : Spike.Lib.LowerNode.SFacts p) {s : Ty}
+    (hs : Scc.Lower.setupOf p = some s) (meW : TermRun.Word) :
+    ∃ cE fr, Spike.Lib.A64.Flow.CallTo p ⟨setupTerm, [("me", .ptr .pub .void, [meW]), ("u", .unit, [])], none⟩
+      cE fr :=
+  hcall_of_setupOfF H hs (t := .unit) (ws := []) rfl (by simp [TermRun.evalAt, TermRun.lookupE])
 
 -- No axioms beyond Lean's.
 
@@ -75,3 +91,9 @@ theorem hcall_setupStart {p : Prog} (hp : Scc.Lower.Accepted2 p = true) {s : Ty}
 #guard_msgs in #print axioms CallTo.unique
 
 end Spike.Lib.LowerA64
+
+/-- info: 'Spike.Lib.LowerA64.hcall_of_setupOfF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.hcall_of_setupOfF
+
+/-- info: 'Spike.Lib.LowerA64.hcall_setupStartF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.hcall_setupStartF

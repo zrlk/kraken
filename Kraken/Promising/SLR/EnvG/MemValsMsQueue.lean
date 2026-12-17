@@ -164,7 +164,6 @@ scoped macro "msq_val_cases" sv:term : tactic => `(tactic| (
        · msq_frame
        · first | exact .inl (by decide) | exact .inr fun ⟨_, hg⟩ => by subst hg; cnt_all; omega)))
 
-
 /-- Every location of `msqS` is 8 bytes wide. -/
 theorem msqS_le16 (h t s n1 n2 : BitVec 64) : Le16 (msqS h t s n1 n2) := fun x hx => by
   simp only [msqS, List.mem_cons, List.not_mem_nil, or_false] at hx
@@ -259,17 +258,18 @@ theorem msq2ValSpec_initD {ds : Decls} {s0 s1 : State} (h0 : StartEVD ds s0) (h1
   | _ + 2, _, hs => by cases hs
 
 /-- **No reachable configuration of the verbatim `msqueue2` threads with the
-runner's declarations has a faulting step**, for `ds` agreeing on `msqS`
-and an initial memory with node values at `L`. -/
+runner's declarations has a faulting step**, for `ds` agreeing on `msqS`,
+all naturally aligned, and an initial memory with node values at `L`. -/
 theorem x64_msqueue2_envG_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
+    (hal : (msqS (symV "head") (symV "tail") (symV "s") (symV "n1") (symV "n2")).Aligned)
     (hag : ds.AgreesOn (msqS (symV "head") (symV "tail") (symV "s") (symV "n1") (symV "n2")))
     {s0 s1 : isa.State} {initMem : List (Loc × Val)} (h0 : StartEVD ds s0) (h1 : StartDVD ds s1)
     (hinit : ∀ l, MsqValL (symV "head") (symV "tail") (symV "s") (symV "n1") (symV "n2") l →
       MsqValV (symV "s") (symV "n1") (symV "n2") ((Config.init [s0, s1] initMem).mem.initVal l)) :
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
-  x64_faultFree_of_valSpecs msq2ValSpec (fun _ => ds) (fun _ => hsz)
+  x64_faultFree_of_valSpecs_in msq2ValSpec (fun _ => ds) (fun _ => hsz)
     (fun tid => by rcases tid with _ | _ <;> exact hag)
-    (fun tid => by rcases tid with _ | _ <;> exact msq2ImageV_noFaultCode)
+    (fun tid => by rcases tid with _ | _ <;> exact msq2ImageV_noFaultCode hal)
     (fun tid => by rcases tid with _ | _ <;> exact rootOnlyD_of_phase1TreeFX msq2ImageV_phase1FX)
     (memVals_init_of hinit) (init_threads_of (msq2ValSpec_initD h0 h1))
 
@@ -364,18 +364,19 @@ theorem msq3ValSpec_initD {ds : Decls} {s0 s1 s2 : State} (h0 : StartEV3D ds s0)
   | _ + 3, _, hs => by cases hs
 
 /-- **No reachable configuration of the verbatim `msqueue3` threads with the
-runner's declarations has a faulting step**, for `ds` agreeing on `msqS`
-and an initial memory with node values at `L`. -/
+runner's declarations has a faulting step**, for `ds` agreeing on `msqS`,
+all naturally aligned, and an initial memory with node values at `L`. -/
 theorem x64_msqueue3_envG_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
+    (hal : (msqS (symV3 "head") (symV3 "tail") (symV3 "s") (symV3 "n1") (symV3 "n2")).Aligned)
     (hag : ds.AgreesOn (msqS (symV3 "head") (symV3 "tail") (symV3 "s") (symV3 "n1") (symV3 "n2")))
     {s0 s1 s2 : isa.State} {initMem : List (Loc × Val)} (h0 : StartEV3D ds s0) (h1 : StartDV3D ds s1)
     (h2 : StartDV3D ds s2)
     (hinit : ∀ l, MsqValL (symV3 "head") (symV3 "tail") (symV3 "s") (symV3 "n1") (symV3 "n2") l →
       MsqValV (symV3 "s") (symV3 "n1") (symV3 "n2") ((Config.init [s0, s1, s2] initMem).mem.initVal l)) :
     Config.FaultFree A fuel (Config.init [s0, s1, s2] initMem) :=
-  x64_faultFree_of_valSpecs msq3ValSpec (fun _ => ds) (fun _ => hsz)
+  x64_faultFree_of_valSpecs_in msq3ValSpec (fun _ => ds) (fun _ => hsz)
     (fun tid => by rcases tid with _ | _ <;> exact hag)
-    (fun tid => by rcases tid with _ | _ <;> exact msq3ImageV_noFaultCode)
+    (fun tid => by rcases tid with _ | _ <;> exact msq3ImageV_noFaultCode hal)
     (fun tid => by rcases tid with _ | _ <;> exact rootOnlyD_of_phase1TreeFX msq3ImageV_phase1FX)
     (memVals_init_of hinit) (init_threads_of (msq3ValSpec_initD h0 h1 h2))
 
@@ -396,6 +397,7 @@ attribute [local instance] msq2LayoutV
 theorem x64_msqueue2_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [msq2P0D, msq2P1D] msq2InitMemV) :=
   x64_msqueue2_envG_runner_faultFree msq2DeclsD_sized
+    (by rw [symV_head, symV_tail, symV_s, symV_n1, symV_n2]; decide)
     (by rw [symV_head, symV_tail, symV_s, symV_n1, symV_n2]; decls_agrees_on) msq2P0D_start msq2P1D_start
     (by
       rintro ⟨a, b⟩ ⟨hb, ha⟩
@@ -424,6 +426,7 @@ initial memory `msq3InitMemV`). -/
 theorem x64_msqueue3_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [msq3P0D, msq3PDD, msq3PDD] msq3InitMemV) :=
   x64_msqueue3_envG_runner_faultFree msq3DeclsD_sized
+    (by rw [symV3_head, symV3_tail, symV3_s, symV3_n1, symV3_n2]; decide)
     (by rw [symV3_head, symV3_tail, symV3_s, symV3_n1, symV3_n2]; decls_agrees_on) msq3P0D_start msq3PDD_start
     msq3PDD_start
     (by

@@ -133,7 +133,8 @@ theorem swUW_gen_dt {p : Prog} {lbl' : WeakMem.AllocLabel → Option Nat} {ms : 
     (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
     (hU : ∀ v, UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K p lbl' ms exe endPc (swR v (-L) 0)
       (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v) mc.fn mc.Z D ZU Post
-      ((_root_.Executable.labels exe).label mc.e0 + 4).toBitVec c0 (UInt64.ofBitVec tcb)) :
+      ((_root_.Executable.labels exe).label mc.e0 + 4).toBitVec c0 (UInt64.ofBitVec tcb))
+    (hT8 : (limA (UInt64.ofBitVec tcb)).toNat % 8 = 0 := by spike_al_nat) :
     SwUW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K p lbl' exe endPc R (fun m => F m ∧ StackM rS m) ms rS
       tcb top c0 L mc D ZU Post := by
   have h := hin
@@ -156,7 +157,7 @@ theorem swUW_gen_dt {p : Prog} {lbl' : WeakMem.AllocLabel → Option Nat} {ms : 
     · exact Spike.Lib.A64.Rt.blkW_ofFalse fun _ h => hv h.1.1
   · by_cases hv : v = top
     · subst hv
-      exact MainUW.dt (Spike.Lib.A64.Rt.mainUW_gen hI hmain hC0 hPost hph hok h16 (by show -L ≤ _; omega)
+      exact MainUW.dt (Spike.Lib.A64.Rt.mainUW_gen (hL8 := hT8) hI hmain hC0 hPost hph hok h16 (by show -L ≤ _; omega)
         (Int.le_refl _) (by show (-L) % 8 = 0; omega) (by show (0 : Int) % 8 = 0; rfl) hZ16 hZ hk hmr
         (fun _ h => h.1.2) hsub hfit (fun _ h => h.2))
     · exact Spike.Lib.A64.Rt.mainUW_ofFalse fun _ h => hv h.1.1
@@ -202,11 +203,12 @@ theorem userCallW_sw {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true) {cx : FnCt
     (hms : ∀ s : State, s.exe = exe → s.st.2 = lab A64.Abort.overflow.exit → ms.abortAt s)
     (hK : ms.K = some Scc.Sem.A64.abi)
     (hwr : ∀ (R' : Region) (F' : MachineData → Prop), R'.base.toNat % 16 = 0 → R'.lo ≤ -48 → 0 ≤ R'.hi →
-      ∀ c s c', At exe endPc R' F' (A64.Abort.N lab A64.Abort.overflow c .svc) s c' → Dt s) :
+      ∀ c s c', At exe endPc R' F' (A64.Abort.N lab A64.Abort.overflow c .svc) s c' → Dt s)
+    (hT8 : (limA (UInt64.ofBitVec tcb)).toNat % 8 = 0 := by spike_al_nat) :
     ∀ v, UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K [d] lbl ms exe endPc (swR v (-L) 0)
       (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v) fn Z D (Int64.ofInt cx.frame)
       (UPost [d] lbl Spike.Lib.A64Consumer.c0) ra Spike.Lib.A64Consumer.c0 (UInt64.ofBitVec tcb) := fun v =>
-  userCallW_main hd hf h1 h16 hpro hr hbody hI hD hD8 hphB hphP hC0 hmr (fun _ h => h.1.2) hsub hfit
+  userCallW_main (hL8 := hT8) hd hf h1 h16 hpro hr hbody hI hD hD8 hphB hphP hC0 hmr (fun _ h => h.1.2) hsub hfit
     (fun m h hcc => by
       obtain ⟨⟨rfl, -⟩, hso⟩ := h
       have hR8 : (swR v (-L) 0).base.toNat % 8 = 0 := by show v.toNat % 8 = 0; omega

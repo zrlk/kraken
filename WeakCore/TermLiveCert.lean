@@ -34,6 +34,48 @@ def havocVals (V : List Nat) : Ty → List (List Word)
   | .prod a b => (havocVals V a).flatMap fun ws1 => (havocVals V b).map (ws1 ++ ·)
   | _ => []
 
+/-- (Lend) The cell values a take-back may leave when every leaf value is taken from `V` (`TakeW` restricted
+to `V`): `havocVals`' fix/prod arms, plus lanes (one number word, any value of `V`). As values (`cst` gives the words). -/
+def takeVals (V : List Nat) : Ty → List (List Val)
+  | .fix _ w => (V.filter (· < pw2 w)).map fun n => [.num n]
+  | .lanes _ _ => V.map fun n => [.num n]
+  | .prod a b => (takeVals V a).flatMap fun vs1 => (takeVals V b).map (vs1 ++ ·)
+  | _ => []
+
+/-- (Lend) The words of a `takeVals` cell are a take-back of the cell type (`TakeW`). -/
+theorem takeVals_sound {V : List Nat} (u : Ty) : ∀ (vs : List Val), vs ∈ takeVals V u → TakeW u (vs.map cst) := by
+  induction u with
+  | fix sg w =>
+      intro vs h
+      simp only [takeVals, List.mem_map, List.mem_filter, decide_eq_true_eq] at h
+      obtain ⟨n, ⟨-, hlt⟩, rfl⟩ := h
+      exact ⟨n, hlt, rfl⟩
+  | lanes sg w =>
+      intro vs h
+      simp only [takeVals, List.mem_map] at h
+      obtain ⟨n, -, rfl⟩ := h
+      exact ⟨n, rfl⟩
+  | prod a b iha ihb =>
+      intro vs h
+      simp only [takeVals, List.mem_flatMap, List.mem_map] at h
+      obtain ⟨vs1, h1, vs2, h2, rfl⟩ := h
+      exact ⟨vs1.map cst, vs2.map cst, by simp only [List.map_append], iha vs1 h1, ihb vs2 h2⟩
+  | _ => intro vs h; simp [takeVals] at h
+
+/-- (Lend) Every choice of `m` cells, each from `opts` (cells listed in order). -/
+def takeBufs (opts : List (List Val)) : Nat → List (List (List Val))
+  | 0 => [[]]
+  | m + 1 => opts.flatMap fun p => (takeBufs opts m).map (p :: ·)
+
+/-- (Lend) The configuration after an alloc move (`HavocStep.alloc`'s target). -/
+def allocCfg (c : Cfg) (i : Nat) (th : TTh) (x : String) (e : Expr) (τ : Ty) (m : Nat) (us : List Acc) (vals : List Val) :
+    Cfg :=
+  { c with mem := (allocBufL (freshLabel c.lbase c.n i th.nalloc) (m * nWords us) vals (stOf c.mem c.pairs th)).1.mem,
+           ths := c.ths.set! i (withS { th with
+             term := e, env := (x, .refine (.loc .own (.array (.lit m) τ)) (.ini (.lit m)),
+               [(allocBufL (freshLabel c.lbase c.n i th.nalloc) (m * nWords us) vals (stOf c.mem c.pairs th)).2]) :: th.env }
+             (allocBufL (freshLabel c.lbase c.n i th.nalloc) (m * nWords us) vals (stOf c.mem c.pairs th)).1) }
+
 /-- (Dev, R5) Thread `i`'s havoc moves (`HavocStep`) at `c` whose read values lie in `V`: a `load` of a `.dev` cell
 binds one word list of `havocVals V u` each; a `cas` of a 32/64-bit `.dev` cell succeeds (stores) for a value of `V`
 equal to the expected one and fails if some value of `V` in range differs from it; a `fetch` reads `n ∈ V` and stores
@@ -86,6 +128,29 @@ def havocSuccs (k : Promises.Knobs) (arch : Arch) (V : List Nat) (c : Cfg) (i : 
           else []
         | _, _ => []
       | _, _ => []
+    -- (Lend) `lnNew`: the one zero-filled buffer; `takeBack`: one buffer per choice of cell values from `V`
+    -- (`takeVals`). Both only with no promise outstanding, as `HavocStep.alloc`.
+    | .let_ x (.ext (.lnNew _ τ _) a) e =>
+      match evalAt th.env a, accs τ, zeroWords τ with
+      | some (_, ws), some us, some zs =>
+        match numOf (ws.drop 1) with
+        | some m =>
+          if th.promises.isEmpty && τ.lendCellOK && ((List.replicate m zs).flatten.length == m * nWords us) then
+            [allocCfg c i th x e τ m us (List.replicate m zs).flatten]
+          else []
+        | none => []
+      | _, _, _ => []
+    | .let_ x (.ext (.takeBack _ τ _) a) e =>
+      match evalAt th.env a, accs τ with
+      | some (_, ws), some us =>
+        match numOf (ws.drop 1) with
+        | some m =>
+          if th.promises.isEmpty && τ.lendCellOK then
+            ((takeBufs (takeVals V τ) m).filter fun L => L.all fun p => p.length == nWords us).map fun L =>
+              allocCfg c i th x e τ m us L.flatten
+          else []
+        | none => []
+      | _, _ => []
     | _ => []
 
 /-- (Dev, R5) The scenario guard: if thread `i` stands at a havoc site of `c` (a `load` of a `.dev` cell, or a
@@ -117,6 +182,7 @@ def havocVOK (V : List Nat) (c : Cfg) (i : Nat) : Bool :=
         | some _, some (.dev, .fix _ wd) => !wd.wide32 || V.any (· < pw2 wd)
         | _, _ => true
       | _ => true
+    | .let_ _ (.ext (.takeBack _ τ _) _) _ => !τ.lendCellOK || !(takeVals V τ).isEmpty   -- (Lend)
     | _ => true
 
 /-- (Dev, R5) `machineE` with the havoc move as a further thread move: `(i, .thr)` is a `machineE` thread move, or a
@@ -263,24 +329,32 @@ def PromiseFreeRunH {p : Prog} {k : Promises.Knobs} {arch : Arch} (r : LRun (mac
   ∀ n i, r.lbl n ≠ some (i, .prom)
 
 /-- The run's `devChoice` results lie in the scenario's device value set `V`: every thread move `(i, .thr)` taken at a
-`devChoice` site binds `cst (.num v)` with `v ∈ V`. Its `devMap` results are `0` or in `V`: every thread move taken at a
-`devMap` site binds `cst (.num v)` with `v = 0`, or `v ∈ V` and `v < 2 ^ 64`; with no value of `V` in range, no run past a `devChoice` site is covered, and with no nonzero value below `2 ^ 64` in `V`, only `devMap`'s
+`devChoice` site binds `cst (.num v)` with `v ∈ V`. Its `devMap`, `devMapR`, `lnTry`, `lendTry`
+and `devMapO` results are `0` or in `V`: every thread move taken at a `devMap`, `devMapR`, `lnTry`, `lendTry` or
+`devMapO` site binds `cst (.num v)` with `v = 0`, or `v ∈ V` and `v < 2 ^ 64`; with no value of `V` in range, no run past a `devChoice` site is covered, and with no nonzero value below `2 ^ 64` in `V`, only `devMap`'s
 failure result is covered. (Dev, R5) And every havoc move the run takes
 (a read of device memory) is a `machineE` move or one with read values from `V` (`havocSuccs`). Environment and promise
 moves are unconstrained; vacuous for programs without `devChoice` or `devMap` and runs without havoc moves. The theorems cover only havoc
 reads with values in `V`. (`V` is not `X`, the exempt thread set.) Liveness under havoc holds only when a poll's
 progress does not depend on the device: a thread polling a device cell may read "not ready" forever (havoc is
-adversarial within `V`), so `check` rejects it unless the poller is in `X` or `V` is restricted. -/
+adversarial within `V`), so `check` rejects it unless the poller is in `X` or `V` is restricted. (counter) And the
+run takes no thread move at a counter read: the theorems cover a run only up to its first counter read. -/
 def ScriptedRun {p : Prog} {k : Promises.Knobs} {arch : Arch} (V : List Nat) (r : LRun (machineH p k arch).L) : Prop :=
   (∀ n i th x w a e, r.lbl n = some (i, .thr) → (r.cfg n).ths[i]? = some th →
     th.term = .let_ x (.ext (.devChoice w) a) e →
     ∃ v, v ∈ V ∧ ((r.cfg (n + 1)).ths[i]?).bind (·.env.head?) = some (x, (ExtName.devChoice w).sig.2, [cst (.num v)])) ∧
-  (∀ n i th x d τ kq a e, r.lbl n = some (i, .thr) → (r.cfg n).ths[i]? = some th →
-    th.term = .let_ x (.ext (.devMap d τ kq) a) e →
+  (∀ n i th x m d τ kq a e, r.lbl n = some (i, .thr) → (r.cfg n).ths[i]? = some th →
+    (m = .devMap d τ kq ∨ m = .devMapR d τ kq ∨ (∃ kI, m = .lnTry d τ kI) ∨ (∃ kI, m = .lendTry d τ kI) ∨ ∃ kI, m = .devMapO d τ kI) → th.term = .let_ x (.ext m a) e →
     ∃ v, (v = 0 ∨ v ∈ V ∧ v < 2 ^ 64) ∧
-      ((r.cfg (n + 1)).ths[i]?).bind (·.env.head?) = some (x, (ExtName.devMap d τ kq).sig.2, [cst (.num v)])) ∧
-  ∀ n i, r.lbl n = some (i, .thr) → HavocStep k arch (r.cfg n) i (r.cfg (n + 1)) →
-    mstepE p k arch (r.cfg n) (i, .thr) (r.cfg (n + 1)) ∨ r.cfg (n + 1) ∈ havocSuccs k arch V (r.cfg n) i
+      ((r.cfg (n + 1)).ths[i]?).bind (·.env.head?) = some (x, m.sig.2, [cst (.num v)])) ∧
+  (∀ n i, r.lbl n = some (i, .thr) → HavocStep k arch (r.cfg n) i (r.cfg (n + 1)) →
+    mstepE p k arch (r.cfg n) (i, .thr) (r.cfg (n + 1)) ∨ r.cfg (n + 1) ∈ havocSuccs k arch V (r.cfg n) i) ∧
+  (∀ n i th x a e, r.lbl n = some (i, .thr) → (r.cfg n).ths[i]? = some th → th.term ≠ .let_ x (.ext .counter a) e) ∧
+  -- (Lend) `lend`'s bus word: 0 or a nonzero value of `V` below `2 ^ 64` (as `devMap`'s result)
+  ∀ n i th x d τ kq a e, r.lbl n = some (i, .thr) → (r.cfg n).ths[i]? = some th →
+    th.term = .let_ x (.ext (.lend d τ kq) a) e →
+    ∃ v, (v = 0 ∨ v ∈ V ∧ v < 2 ^ 64) ∧
+      ((r.cfg (n + 1)).ths[i]?).bind (·.env.head?) = some (x, (ExtName.lend d τ kq).sig.2, [cst (.num 0), cst (.num v)])
 
 /-- `Doc.finalOutcomes`' row of a configuration: each thread's result, then the last value at each watched
 `(label, offset)`. -/

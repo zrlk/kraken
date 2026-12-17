@@ -1,0 +1,1 @@
+reject_sum_nichearms_bind.w:7:3: error: a niche sum of 256 arms (at most 255) is not in the accepted fragment (in 'main', binding 's')

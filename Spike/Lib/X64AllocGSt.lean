@@ -205,7 +205,12 @@ theorem nodeW_st_postA {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K o
     have hc := cellOf hI hb he hs hn hpc
     obtain ⟨hmw, hun, hno⟩ := ha σ c s.st.1 hJ hD
     have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-    have hex := exec_store_agrees hc ha' hun (Spike.Lib.X64.agrees_of_decls hdc _ _)
+    cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b k) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.X64.AllocG.exec_store_unalG hc ha' hun hal
+      exact sfacts_fault (hC σ c hJ) hP hc (hd := by intro w w' h; cases h) hf hO
+    | true =>
+    have hex := exec_store_agrees hc ha' hun hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
     obtain ⟨hT', hown', htk⟩ := store_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := s.st.1) (V := (s.st.1.regs.get (.low r .W64)).setWidth 128) hmw
       (next_same hI hpc hph _).2
@@ -230,7 +235,11 @@ theorem nodeW_xadd_postA {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K
     have hc := cellOf hI hb he hs hn hpc
     obtain ⟨hmw, hun, hno⟩ := ha σ c s.st.1 hJ hD
     have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-    have hex := exec_xaddG_agrees (w := .W64) hc ha' hun (Spike.Lib.X64.agrees_of_decls hdc _ _)
+    by_cases hok : (bAddr σ.regs b k).toNat % 64 ≤ 56
+    case neg =>
+      obtain ⟨_, hf⟩ := Spike.Lib.X64.AllocG.exec_xadd_splitG hc ha' hun hok
+      exact sfacts_fault (hC σ c hJ) hP hc (hd := by intro w w' h; cases h) hf hO
+    have hex := Spike.Lib.X64.AllocG.exec_xadd_lineG hc ha' hun hok (Spike.Lib.X64.agrees_of_decls hdc _ _)
     refine sfacts_ev (hC σ c hJ) hP hc (by intro w w' h; cases h) hex (fun h => ?_)
       (.inl ⟨fun v _ => ⟨fun _ _ => trivial, (next_same hI hpc hph _).1⟩,
         ⟨fun _ _ _ w h => by rw [own_at hown hpc] at h; exact hno _ w h, fun _ => trivial⟩⟩)

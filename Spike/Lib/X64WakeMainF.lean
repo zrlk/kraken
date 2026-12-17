@@ -206,6 +206,71 @@ theorem nodeW_off {n : ND} (h : ∀ σ c, n.J σ c → FlagOff lbl c) :
   rintro s c ⟨-, -, -, -, σ, -, -, hJ⟩
   exact ⟨flagW_off (h σ c hJ), fun _ h => h⟩
 
+section Unal
+
+variable {st : State} {sz : Nat}
+
+theorem exec_load_unal {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+/-- `xchgq r, m` whose 8 bytes stay in one 64-byte line (rule H for a locked
+RMW): one locked RMW. -/
+theorem exec_xchg_line {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.xchg r (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : a.toNat % 64 ≤ 56) :
+    isa.exec st = some (.access st.decls a 8 fun l =>
+      .rmw .acqRel false l (fun _ => some ((st.st.1.regs.get r).setWidth 128)) fun v =>
+      .done (after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
+  show X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hok]
+  try (simp only [map_access, EvTree.map])
+  try rfl
+
+/-- `xchgq r, m` across a 64-byte line: a fault (rule H). -/
+theorem exec_xchg_split {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.xchg r (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : ¬ a.toNat % 64 ≤ 56) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hok]
+  exact ⟨_, rfl⟩
+
+theorem exec_movfs_load_unal {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.movfs (.reg r) (.mem m))) sz)
+    {a : BitVec 64} (ha : fsAddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [fsAddr, eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    Operand.interpSeg, RegOrMem.interpSeg, AddrExpr.interpSeg, MachineData.setSeg,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+end Unal
+
 /-- A `syscall` is no load. -/
 theorem syscall_noLoad {s : State} {sz : Nat} (hc : CellAt s (op64 .syscall) sz) {kl : LoadKind} {L : Loc}
     {k' : Val → EvTree State} : isa.exec s ≠ some (.load kl false L k') := by
@@ -217,7 +282,9 @@ theorem xchg_noLoad {s : State} {sz : Nat} {r : Reg .W64} {m : AddrExpr}
     {k' : Val → EvTree State} : isa.exec s ≠ some (.load kl false L k') := by
   cases hm : Mem.loadInt s.st.1.dmem (eaddr s sz m) 8 with
   | none =>
-    rw [exec_xchg hc rfl hm]; intro h
+    by_cases hok : (eaddr s sz m).toNat % 64 ≤ 56
+    case neg => obtain ⟨_, h'⟩ := exec_xchg_split hc rfl hm hok; rw [h']; intro h; cases h
+    rw [exec_xchg_line hc rfl hm hok]; intro h
     have h' := Option.some.inj h
     unfold EvTree.access at h'
     split at h' <;> cases h'
@@ -383,7 +450,10 @@ theorem loopW_flag [Executable.ValidLayout exe] {cells : List (Directive × Nat)
     cases hm : Mem.loadInt s.st.1.dmem (tp + 8#64) 8 with
     | some j => rw [exec_movfs_load_mapped hc ha hm] at hx; cases hx
     | none =>
-      rw [exec_movfs_load_agrees hc ha hm (agrees_of_decls hdc _ _)] at hx
+      cases hal : EvTree.naturallyAligned 8 (tp + 8#64) with
+      | false => obtain ⟨_, h⟩ := exec_movfs_load_unal hc ha hm hal; rw [h] at hx; cases hx
+      | true =>
+      rw [exec_movfs_load_agrees hc ha hm hal (agrees_of_decls hdc _ _)] at hx
       injection hx with hx
       injection hx with _ _ hL
       injection hL with hA'
@@ -394,7 +464,10 @@ theorem loopW_flag [Executable.ValidLayout exe] {cells : List (Directive × Nat)
     cases hm : Mem.loadInt s.st.1.dmem A 8 with
     | some j => rw [exec_load_mapped hc ha hm] at hx; cases hx
     | none =>
-      rw [exec_load_agrees hc ha hm (agrees_of_decls hdc _ _)] at hx
+      cases hal : EvTree.naturallyAligned 8 A with
+      | false => obtain ⟨_, h⟩ := exec_load_unal hc ha hm hal; rw [h] at hx; cases hx
+      | true =>
+      rw [exec_load_agrees hc ha hm hal (agrees_of_decls hdc _ _)] at hx
       simp only [Option.some.injEq] at hx
       obtain ⟨-, -, -, rfl⟩ := hx
       refine fun v => ⟨_, rfl, ?_, ?_⟩
@@ -462,7 +535,10 @@ theorem parkGW_flag {rbp0 ra tp : BitVec 64} (hR : R.OK) (hlo : R.lo ≤ -56) (h
   cases hm : Mem.loadInt s.st.1.dmem tp 8 with
   | some j => rw [exec_movfs_load_mapped hc ha hm] at hx; cases hx
   | none =>
-    rw [exec_movfs_load_agrees hc ha hm (agrees_of_decls hdc _ _)] at hx
+    cases hal : EvTree.naturallyAligned 8 tp with
+    | false => obtain ⟨_, h⟩ := exec_movfs_load_unal hc ha hm hal; rw [h] at hx; cases hx
+    | true =>
+    rw [exec_movfs_load_agrees hc ha hm hal (agrees_of_decls hdc _ _)] at hx
     injection hx with hx
     injection hx with _ _ hL
     injection hL with hA'

@@ -269,6 +269,12 @@ def capName : Cap → String
   | .rd  => "rd"
   | .frz => "frz"
 
+/-- (Lend) A lent-cell code as `fmtTy` prints its type (not through `fmtTy`: `LCell.toTy` is not a subterm). -/
+def fmtLCell : LCell → String
+  | .fix sg w => ty ((if sg then "I" else "U") ++ w.name)
+  | .lanes sg w => ty ("Lanes" ++ (if sg then "I" else "U") ++ w.name)
+  | .prod a b => "(" ++ fmtLCell a ++ " \\times " ++ fmtLCell b ++ ")"
+
 /-- Precedence: 0 binders (extend right), 1 `+`, 2 `×`, 3 application, 4 atoms.
 `+` and `×` associate to the right.  The one-argument formers (`Ptr`, `Ptr?`,
 `Loc`, `Array`) are prefix and chain without parentheses: `Ptr_a Ptr_own Int`. -/
@@ -296,6 +302,7 @@ def fmtTy (n : Names) (p : Nat) (t : Ty) : String :=
       toString al ++ ", " ++ (if wr then "rw" else "ro") ++ ", " ++ toString mw.bits ++ "]"
   | _, .opq (.sreg d w a) => ty "SReg" ++ "[" ++ fmtIdx n 0 d ++ ", " ++ toString w.bits ++ ", " ++ a.name ++ "]"
   | _, .opq (.line d) => ty "Line" ++ "[" ++ fmtIdx n 0 d ++ "]"
+  | _, .opq (.lent d c k) => ty "Lent" ++ "[" ++ fmtIdx n 0 d ++ ", " ++ fmtLCell c ++ ", " ++ fmtIdx n 0 k ++ "]"   -- (Lend)
   | _, .fix sg w   => ty ((if sg then "I" else "U") ++ w.name)
   | _, .lanes sg w => ty ("Lanes" ++ (if sg then "I" else "U") ++ w.name)
   | _, .intS i     => ty "Int" ++ "(" ++ fmtIdx n 0 i ++ ")"

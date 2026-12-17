@@ -123,7 +123,8 @@ theorem ti2_WSH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep L a)
       Scc.Sem.Kernel.siteRange abi s = rS → F s.st.1 → P s.st.1 →
       Spike.Lib.A64.Flow.Ret0.CallerCells R oI.sp (-208) 0 s.st.1 →
       (∀ k, (R.callee oI.sp (-208) 0).Off k →
-        (Mem.loadInt s.st.1.dmem ((R.callee oI.sp (-208) 0).addr k) 8).isSome) → X0 s) :
+        (Mem.loadInt s.st.1.dmem ((R.callee oI.sp (-208) 0).addr k) 8).isSome) → X0 s)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TiW (WSH L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F
       (StackM rS) q i P := by
   have hrc : Spike.Lib.A64.Rt.RtCodeIn0 L.prog := hp ▸ hello_rtCodeIn0
@@ -136,7 +137,7 @@ theorem ti2_WSH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep L a)
   -- `Ti2C0.tiW_c0`; the real control's facts (its placement) enter at `blk2_WSH` / `node2_WSstH` (`hc0`, `hpl0`)
   have hT := Spike.Lib.A64.WakePh.Ti2C0.tiW_c0 (P := P) (c0' := Spike.Lib.A64Consumer.c0)
     (fun s _ c' (h : Spike.Lib.A64Consumer.SFacts L.Λ _ _ rS _ (fun _ => none) s c') => h.toSt) <|
-    Spike.Lib.A64.Rt.tiW_gen (rS := rS) (lbl := fun _ => none) (instOk2bPH (rS := rS) hp hlo a hsite)
+    Spike.Lib.A64.Rt.tiW_gen (htcb8 := htcb8) (hL8 := by rw [hlk]; exact L.words_al _ L.lock_mem) (hN8 := by rw [hfr]; exact L.words_al _ L.freeN_mem) (hX8 := by rw [hnx]; exact L.words_al _ L.next_mem) (rS := rS) (lbl := fun _ => none) (instOk2bPH (rS := rS) hp hlo a hsite)
     (fun _ => rfl) hrc.ti Spike.Lib.A64.Flow.Ret0.Inst.cfacts_c0 hR hal hRlo hhi _ rfl hra (tiPh2bH hΛ hlab)
     hmF hunF hnoF hsub hSM hSMt hrc.take
     (takePh2bH hp hlo hΛ hlab hs.pn_next hs.pn_lock hs.pn_freeN hs.next_lock hs.next_freeN hs.lock_freeN

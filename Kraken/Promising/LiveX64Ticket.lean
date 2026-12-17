@@ -56,6 +56,8 @@ structure TkStartX (N : Nat) (states : List isa.State) (initMem : List (Loc × V
   hxo : Decls.overlaps (symTk "next") 4 (symTk "owner") 4 = false
   hxc : Decls.overlaps (symTk "next") 4 (symTk "counter") 4 = false
   hoc : Decls.overlaps (symTk "owner") 4 (symTk "counter") 4 = false
+  /-- The three words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(symTk "next", 4), (symTk "owner", 4), (symTk "counter", 4)]
   hN32 : N + 1 < 2 ^ 32
   hst : ∀ s ∈ states, StartStateTk {} s
   hN : states.length = N

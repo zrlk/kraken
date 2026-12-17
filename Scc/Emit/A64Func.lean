@@ -458,11 +458,15 @@ def plainLoad (w : IR.Width) (disp : Int) : List Item :=
 /-- A byte or halfword store of `x9` at the address in `x10`, without a
 sub-word store (clause 6): the containing 8-byte-aligned doubleword is read,
 the lane replaced, and the doubleword written back (with `stlr` for a release
-store). WeakCore's only sub-word store is a lane store into the writer's own
-buffer (`WeakCore/SubWord.lean`), and buffers are made of whole 64-bit words,
-so no other thread writes that doubleword concurrently and no access of a
-different size to it is introduced. The lowering is valid only because the
-fragment never emits a sub-word store to a cell another thread can write; if a
+store). The current lowering never reaches this path: its narrow stores all go
+through device or cell registers (`narrowStore` picks `devSubWordStore` for them),
+and every other store is `w64`, lane updates included. The path is kept for
+WeakCore's sub-word store, a lane store into the writer's own buffer
+(`WeakCore/SubWord.lean`): buffers are made of whole 64-bit words, so no other
+thread writes that doubleword concurrently and no access of a different size to
+it is introduced. It is valid only while the fragment never emits a sub-word
+store to a cell another thread can write, and only while object bases stay
+8-aligned (so the doubleword never covers a header word); if a
 later fragment admits sub-word stores to shared cells, the IR needs an
 ownership marker on stores so that the emitter can tell the cases apart. Temporaries `x11`–`x14`. -/
 def subWordStoreDyn (w : IR.Width) (release : Bool) : List Item :=

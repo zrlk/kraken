@@ -115,7 +115,7 @@ theorem pos_step_st {x o c : BitVec 64} {u : Thread isa} {A : Nat} {mem : Memory
         simp [nextPc, hz']
       rw [this]; pos hst
   · obtain ⟨tr, old, hst, -⟩ := SpinSemShape.spec_rmwo_p _ _ rfl
-      (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho
+      (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho
     exact ⟨by rw [hst] <;> rfl, fun e => absurd rfl e, fun _ => by rw [hst] <;> rfl, fun e => absurd e (by decide)⟩
   · obtain ⟨ts, v, hst, -⟩ := s6 hS hs ho hpc; pos hst
   · obtain ⟨sf, hst, -⟩ := s7 hS hs ho hpc; pos hst
@@ -129,10 +129,10 @@ theorem pos_step_st {x o c : BitVec 64} {u : Thread isa} {A : Nat} {mem : Memory
       rw [this]; pos hst
   · obtain ⟨v, hst, -⟩ := s9 hS hs ho hpc; pos hst
   · obtain ⟨-, hst, -⟩ := s10 hS hs ho hpc; pos hst
-  · obtain ⟨hst, -⟩ := SemShape.spec_store_p _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+  · obtain ⟨hst, -⟩ := SemShape.spec_store_p _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     pos hst
   · obtain ⟨-, hst, -⟩ := s12 hS hs ho hpc; pos hst
-  · obtain ⟨hst, -⟩ := SemShape.spec_store_p _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+  · obtain ⟨hst, -⟩ := SemShape.spec_store_p _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     pos hst
   · obtain ⟨-, hst, -⟩ := s14 hS hs ho hpc
     have h7 : wn u.st.st.1.regs.X7 ≠ 0 := h7 rfl
@@ -171,15 +171,15 @@ theorem _root_.Kraken.Promising.Live.TicketLoopSem.en_nil {x o c : BitVec 64} {u
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact hd (exec_mov _ (hA (by decide)))
   · exact hd (exec_cbz _ (hA (by decide)))
-  · exact en_rmw Arch.armv8 A rfl hp0 hb (exec_ldadda _ (hA (by decide)) hS.x0 hS.dx)
-  · exact en_load Arch.armv8 A hp0 (exec_ldar _ (hA (by decide)) hS.x1 hS.dO)
+  · exact en_rmw Arch.armv8 A rfl hp0 hb (exec_ldadda _ (hA (by decide)) hS.x0 hS.dx hS.ax)
+  · exact en_load Arch.armv8 A hp0 (exec_ldar _ (hA (by decide)) hS.x1 hS.dO hS.aO)
   · exact hd (exec_cmp _ (hA (by decide))).choose_spec.1
   · exact hd (exec_bne _ (hA (by decide)))
-  · exact en_load Arch.armv8 A hp0 (exec_ldr_c _ (hA (by decide)) hS.x2 hS.dc)
+  · exact en_load Arch.armv8 A hp0 (exec_ldr_c _ (hA (by decide)) hS.x2 hS.dc hS.ac)
   · exact hd (exec_add5 _ (hA (by decide)))
-  · exact en_store Arch.armv8 A hp0 hb (exec_str_c _ (hA (by decide)) hS.x2 hS.dc)
+  · exact en_store Arch.armv8 A hp0 hb (exec_str_c _ (hA (by decide)) hS.x2 hS.dc hS.ac)
   · exact hd (exec_add4 _ (hA (by decide)))
-  · exact en_store Arch.armv8 A hp0 hb (exec_stlr _ (hA (by decide)) hS.x1 hS.dO)
+  · exact en_store Arch.armv8 A hp0 hb (exec_stlr _ (hA (by decide)) hS.x1 hS.dO hS.aO)
   · exact hd (exec_sub _ (hA (by decide)))
   · exact hd (exec_b_round _ (hA (by decide)))
   · exact absurd hpc hne

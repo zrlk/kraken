@@ -426,8 +426,10 @@ theorem run_step (hc : check p k arch X V ct c0 = true) (hr : (machineH p k arch
   obtain ⟨hpfv, -⟩ := nodeOK_spec (hall _ hv)
   have hin := movesPF_completeH (pfB_noPromises hpfv i) hst
     (fun th x w a e' h1 h2 => hsr.1 n i th x w a e' hl (by rw [heq]; exact h1) h2)
-    (fun th x d τ kq a e' h1 h2 => hsr.2.1 n i th x d τ kq a e' hl (by rw [heq]; exact h1) h2)
-    (fun hh => by rw [← heq] at hh ⊢; exact hsr.2.2 n i hl hh)
+    (fun th x m d τ kq a e' h1 hm h2 => hsr.2.1 n i th x m d τ kq a e' hl (by rw [heq]; exact h1) hm h2)
+    (fun th x d τ kq a e' h1 h2 => hsr.2.2.2.2 n i th x d τ kq a e' hl (by rw [heq]; exact h1) h2)
+    (fun hh => by rw [← heq] at hh ⊢; exact hsr.2.2.1 n i hl hh)
+    (fun th x a e' h1 => hsr.2.2.2.1 n i th x a e' hl (by rw [heq]; exact h1))
   obtain ⟨w, hw, -⟩ := move_node hc hv hin
   have hex : ∃ w, (r.cfg (n + 1), w) ∈ ct.mt p k arch V (idx p k arch V ct r n) i := ⟨w, hw⟩
   have hi : idx p k arch V ct r (n + 1) = Classical.choose hex := by simp [idx, idxNext, hl, hex]
@@ -565,8 +567,10 @@ theorem no_move_lbl (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr 
     obtain ⟨hpfv, -⟩ := nodeOK_spec (hall _ hv)
     have hin := movesPF_completeH (pfB_noPromises hpfv i) hst
       (fun th x w a e' h1 h2 => hsr.1 m i th x w a e' hl (by rw [heq]; exact h1) h2)
-      (fun th x d τ kq a e' h1 h2 => hsr.2.1 m i th x d τ kq a e' hl (by rw [heq]; exact h1) h2)
-      (fun hh => by rw [← heq] at hh ⊢; exact hsr.2.2 m i hl hh)
+      (fun th x m' d τ kq a e' h1 hm' h2 => hsr.2.1 m i th x m' d τ kq a e' hl (by rw [heq]; exact h1) hm' h2)
+      (fun th x d τ kq a e' h1 h2 => hsr.2.2.2.2 m i th x d τ kq a e' hl (by rw [heq]; exact h1) h2)
+      (fun hh => by rw [← heq] at hh ⊢; exact hsr.2.2.1 m i hl hh)
+      (fun th x a e' h1 => hsr.2.2.2.1 m i th x a e' hl (by rw [heq]; exact h1))
     rw [hno i] at hin
     cases hin
 
@@ -741,7 +745,7 @@ theorem move_size {c e : Cfg} {i : Nat} (he : e ∈ movesPF p k arch V c i)
   · obtain ⟨x, n, a, e', th, rt, ws, rs, h1, -, -, -, -, -, -, rfl⟩ := extSuccs0_extBy he
     rw [wake_size]
     exact (extCfg_facts h1 x n e' ws rs).2.1
-  · obtain ⟨-, -, -, -, -, hsz, -⟩ := (havocSuccs_sound he).st
+  · obtain ⟨-, -, -, -, -, hsz, -⟩ := (havocSuccs_sound he).stF
     exact hsz
 
 theorem noSpawnB_spec (h : noSpawnB p ct = true) {v i : Nat} (hv : v < ct.nodes.size)

@@ -210,7 +210,7 @@ def has (s t : String) : Bool := (s.splitOn t).length > 1
   { r with proof := none, proved := [] } == { run ["ep.u"] fs with stderr := "" } &&
   r.proved == ["live def f: PROVED (under the standard obligations)"] &&
   match r.proof with
-  | some (f, t) => f == "ep.live.lean" && t.startsWith (SceText.proofHeader "ep" ++ "\nimport SceProof\n") &&
+  | some (f, t) => f == "ep.live.lean" && t.startsWith (SceText.proofHeader "ep" ++ "\nimport WeakCore.SceProof\n") &&
       has t "theorem «live_f» : SceProof.MainInst prog := SceProof.mainInst prog robust_main\n"
   | none => false
 #guard match (run ["--live-proof", "live.u"] fs).proof with

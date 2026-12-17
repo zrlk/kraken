@@ -332,17 +332,17 @@ theorem memVals_spsc_init {h t : BitVec 64} {states : List isa.State} {initMem :
 /-- **No reachable configuration of the verbatim `spsc_queue.kl` threads
 with the runner's declarations has a faulting step**, under any
 architecture (promises included), for `ds` agreeing on `spscS` (`buf0`,
-`buf0 + 256`, `head`, `tail`) and an initial memory with `head` and `tail`
-at `0`. -/
+`buf0 + 256`, `head`, `tail`), all naturally aligned, and an initial memory
+with `head` and `tail` at `0`. -/
 theorem x64_spsc_envG_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
-    (hL : SpscLocs spscP) (hag : ds.AgreesOn (spscS spscP)) {sP sC : isa.State} {initMem : List (Loc × Val)}
-    (hP : StartPVD ds sP) (hC : StartCVD ds sC)
+    (hL : SpscLocs spscP) (hal : (spscS spscP).Aligned) (hag : ds.AgreesOn (spscS spscP)) {sP sC : isa.State}
+    {initMem : List (Loc × Val)} (hP : StartPVD ds sP) (hC : StartCVD ds sC)
     (hT0 : (Config.init [sP, sC] initMem).mem.initVal ⟨symS "tail", 4⟩ = 0)
     (hH0 : (Config.init [sP, sC] initMem).mem.initVal ⟨symS "head", 4⟩ = 0) :
     Config.FaultFree A fuel (Config.init [sP, sC] initMem) :=
-  x64_faultFree_of_valSpecs spscValSpec (fun _ => ds) (fun _ => hsz)
+  x64_faultFree_of_valSpecs_in spscValSpec (fun _ => ds) (fun _ => hsz)
     (fun tid => by rcases tid with _ | _ <;> exact hag)
-    (fun tid => by rcases tid with _ | _ <;> exact spscImageV_noFaultCode)
+    (fun tid => by rcases tid with _ | _ <;> exact spscImageV_noFaultCode hal)
     (fun tid => by rcases tid with _ | _ <;> exact rootOnlyD_of_phase1TreeX spscImageV_phase1X)
     (memVals_spsc_init hH0 hT0) (init_threads_of (spscValSpec_initD hL hP hC))
 
@@ -365,6 +365,9 @@ theorem x64_spsc_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     (by
       refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;>
         simp only [symS_buf0, symS_head, symS_tail] <;> decide)
+    (by
+      show SharedEnv.Layout.Aligned [(symS "buf0", 4), (symS "buf0" + 256, 4), (symS "head", 4), (symS "tail", 4)]
+      rw [symS_buf0, symS_head, symS_tail]; decide)
     (by
       show spscDeclsD.AgreesOn [(symS "buf0", 4), (symS "buf0" + 256, 4), (symS "head", 4), (symS "tail", 4)]
       rw [symS_buf0, symS_head, symS_tail]; decls_agrees_on)

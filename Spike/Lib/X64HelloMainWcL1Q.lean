@@ -144,7 +144,7 @@ theorem hlim_L1 (hfree : RtFree (Ly) lbl lsize) {Jr : FAS → Spike.Lib.Ctl → 
   simp only [tcbS, Spike.Lib.X64.Rt.pinA_lab0] at hun
   show LimOk _ _ (limA (tpOf (Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64))) _
   rw [Spike.Lib.X64.Rt.pinA_lab0]
-  exact ⟨h.rt, h.mp, hun, h.room⟩
+  exact ⟨h.rt, h.mp, hun, h.room, h.al⟩
 
 /-! ## The box at `c0H`: `hbox`, `hcell0` -/
 

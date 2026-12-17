@@ -419,12 +419,13 @@ theorem decls_mk (R : Reg64s) (F : StatusFlags) (D : DataMem) (pc : Nat) : (mk R
 theorem sgLdSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} {val : Val}
     (hc : CellAt (mk R F D pc) (op64 (.mov (.reg r) (.mem m))) sz) (hs : pc < 2 ^ 64 ∧ pc ≠ 4200314 ∧ pc ≠ 4200354)
     (ha : eaddr (mk R F D pc) sz m = a) (hdm : Mem.loadInt D a 8 = none) (hv : M.finalVal ⟨a, 8⟩ = val)
-    (hR : R.set r (val.setWidth 64) = R') (hp : pc + sz = pc') :
+    (hR : R.set r (val.setWidth 64) = R') (hp : pc + sz = pc')
+    (ha8 : a.toNat % 8 = 0 := by first | decide | spike_al_nat) :
     Sg (· = mk R F D pc) M X (· = mk R' F D pc') M X :=
   segP_load ⟨a, 8⟩ fun s e => by
     subst e
     refine ⟨atSyscall_false_of_cellAt hc (by intro _ _ h; cases h), hsiteMk hparse R F D hs.1 hs.2, .plain, _,
-      exec_load_agrees hc ha hdm (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8), ?_⟩
+      exec_load_agrees hc ha hdm (Spike.Lib.Align.al_of_toNat ha8) (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8), ?_⟩
     show after (mk R F D pc) sz _ = _
     rw [after_mk' _ _ _ _ _ _ rfl, hv]
     subst hR hp; rfl
@@ -433,12 +434,13 @@ theorem sgLdSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} {v
 theorem sgFsSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} {val : Val}
     (hc : CellAt (mk R F D pc) (op64 (.movfs (.reg r) (.mem m))) sz) (hs : pc < 2 ^ 64 ∧ pc ≠ 4200314 ∧ pc ≠ 4200354)
     (ha : fsAddr (mk R F D pc) sz m = a) (hdm : Mem.loadInt D a 8 = none) (hv : M.finalVal ⟨a, 8⟩ = val)
-    (hR : R.set r (val.setWidth 64) = R') (hp : pc + sz = pc') :
+    (hR : R.set r (val.setWidth 64) = R') (hp : pc + sz = pc')
+    (ha8 : a.toNat % 8 = 0 := by first | decide | spike_al_nat) :
     Sg (· = mk R F D pc) M X (· = mk R' F D pc') M X :=
   segP_load ⟨a, 8⟩ fun s e => by
     subst e
     refine ⟨atSyscall_false_of_cellAt hc (by intro _ _ h; cases h), hsiteMk hparse R F D hs.1 hs.2, .plain, _,
-      exec_movfs_load_agrees hc ha hdm (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8), ?_⟩
+      exec_movfs_load_agrees hc ha hdm (Spike.Lib.Align.al_of_toNat ha8) (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8), ?_⟩
     show after (mk R F D pc) sz _ = _
     rw [after_mk' _ _ _ _ _ _ rfl, hv]
     subst hR hp; rfl
@@ -447,11 +449,12 @@ theorem sgFsSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} {v
 theorem sgStSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} {val : Val}
     (hc : CellAt (mk R F D pc) (op64 (.mov (.mem m) (.reg r))) sz) (hs : pc < 2 ^ 64 ∧ pc ≠ 4200314 ∧ pc ≠ 4200354)
     (ha : eaddr (mk R F D pc) sz m = a) (hdm : Mem.loadInt D a 8 = none) (hv : (R.get r).setWidth 128 = val)
-    (hp : pc + sz = pc') :
+    (hp : pc + sz = pc')
+    (ha8 : a.toNat % 8 = 0 := by first | decide | spike_al_nat) :
     Sg (· = mk R F D pc) M X (· = mk R F D pc') (M.append { loc := ⟨a, 8⟩, val := val, tid := 0 }).1 X :=
   segP_store ⟨a, 8⟩ val fun s e => by
     subst e
-    have hx := exec_store_agrees hc ha hdm (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8)
+    have hx := exec_store_agrees hc ha hdm (Spike.Lib.Align.al_of_toNat ha8) (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8)
     rw [show (mk R F D pc).st.1.regs = R from rfl, hv] at hx
     refine ⟨atSyscall_false_of_cellAt hc (by intro _ _ h; cases h), hsiteMk hparse R F D hs.1 hs.2, .plain, _,
       hx, ?_⟩
@@ -465,7 +468,8 @@ theorem sgXaddSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} 
     (ha : eaddr (mk R F D pc) sz m = a) (hdm : Mem.loadInt D a 8 = none) (hv : M.finalVal ⟨a, 8⟩ = old)
     (hn : (old.setWidth 64 + R.get r).setWidth 128 = nv) (hR : R.set r (old.setWidth 64) = R')
     (hF : LockBinOp.add.status (old.setWidth 64) (R.get r) (old.setWidth 64 + R.get r) false = F')
-    (hp : pc + sz = pc') :
+    (hp : pc + sz = pc')
+    (ha8 : a.toNat % 8 = 0 := by first | decide | spike_al_nat) :
     Sg (· = mk R F D pc) M X (· = mk R' F' D pc') (M.append { loc := ⟨a, 8⟩, val := nv, tid := 0 }).1 X := by
   have h := segP_rmw (I := isa) (A := Arch.tso) (H := kernel 2) (rv := regVal) (pl := privLoad) (pcf := pcOf)
     (μ := μ0) (tid := 0) (P := (· = mk R F D pc)) (P1 := (· = mk R' F' D pc')) (M := M) (X := X) rfl ⟨a, 8⟩
@@ -473,7 +477,7 @@ theorem sgXaddSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} 
       subst e
       refine ⟨atSyscall_false_of_cellAt hc (by intro _ _ h; cases h), hsiteMk hparse R F D hs.1 hs.2, .acqRel,
         fun (v : Val) => after (mk R F D pc) sz { regs := R.set r (v.setWidth 64), status := LockBinOp.add.status (v.setWidth 64) (R.get r) (v.setWidth 64 + R.get r) false, dmem := D },
-        (by rw [exec_xadd hc ha hdm, access_agrees (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8)] <;> rfl), ?_⟩
+        (by rw [exec_xadd hc ha hdm (Spike.Lib.Align.al_of_toNat ha8), access_agrees (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8)] <;> rfl), ?_⟩
       show after (mk R F D pc) sz _ = _
       rw [after_mk' _ _ _ _ _ _ rfl, hv]
       subst hR hF hp; rfl
@@ -484,7 +488,8 @@ theorem sgXaddSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} 
 theorem sgXchgSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} {old nv : Val}
     (hc : CellAt (mk R F D pc) (op64 (.xchg r (.mem m))) sz) (hs : pc < 2 ^ 64 ∧ pc ≠ 4200314 ∧ pc ≠ 4200354)
     (ha : eaddr (mk R F D pc) sz m = a) (hdm : Mem.loadInt D a 8 = none) (hv : M.finalVal ⟨a, 8⟩ = old)
-    (hn : (R.get r).setWidth 128 = nv) (hR : R.set r (old.setWidth 64) = R') (hp : pc + sz = pc') :
+    (hn : (R.get r).setWidth 128 = nv) (hR : R.set r (old.setWidth 64) = R') (hp : pc + sz = pc')
+    (ha8 : a.toNat % 8 = 0 := by first | decide | spike_al_nat) :
     Sg (· = mk R F D pc) M X (· = mk R' F D pc') (M.append { loc := ⟨a, 8⟩, val := nv, tid := 0 }).1 X := by
   have h := segP_rmw (I := isa) (A := Arch.tso) (H := kernel 2) (rv := regVal) (pl := privLoad) (pcf := pcOf)
     (μ := μ0) (tid := 0) (P := (· = mk R F D pc)) (P1 := (· = mk R' F D pc')) (M := M) (X := X) rfl ⟨a, 8⟩
@@ -492,7 +497,7 @@ theorem sgXchgSh (hparse : Parse) {r : Reg .W64} {m : AddrExpr} {a : BitVec 64} 
       subst e
       refine ⟨atSyscall_false_of_cellAt hc (by intro _ _ h; cases h), hsiteMk hparse R F D hs.1 hs.2, .acqRel,
         fun (v : Val) => after (mk R F D pc) sz { regs := R.set r (v.setWidth 64), status := F, dmem := D },
-        (by rw [exec_xchg hc ha hdm, access_agrees (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8)] <;> rfl), ?_⟩
+        (by rw [exec_xchg hc ha hdm (Spike.Lib.Align.al_of_toNat ha8), access_agrees (Spike.Lib.X64.agrees_of_decls (decls_mk R F D pc) a 8)] <;> rfl), ?_⟩
       show after (mk R F D pc) sz _ = _
       rw [after_mk' _ _ _ _ _ _ rfl, hv]
       subst hR hp; rfl

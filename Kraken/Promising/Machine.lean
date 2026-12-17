@@ -42,10 +42,12 @@ section Step
 variable (A : Arch) {I : ISA}
 
 /-- The views an instruction's register dependencies give it. With per-store
-data registers (`STP`), each store gets its own data views (`dataPer`) and
-the instruction-wide data views are `0`: the data feeds the stores only, not
-a written-back base (herd's `stp_wback` writes the base without reading the
-data registers). -/
+data registers (`dataRegsPer`: an instruction that performs several stores,
+`STP`, or a single store with pre- or post-index write-back, `STR`, `STRB`,
+`STRH`), each store gets its own data views (`dataPer`) and the
+instruction-wide data views are `0`: the data feeds the stores only, not a
+written-back base (herd's `stp_wback` writes the base without reading the
+data registers; for a single store, Arm ARM B2.3.2). -/
 def instrViews (t : Thread I) (d : InstrDeps I.RegId) : InstrViews :=
   let (addrR, addrW) := t.joinViews d.addrRegs
   let dv := if d.dataRegsPer.isEmpty then t.joinViews d.dataRegs else (0, 0)

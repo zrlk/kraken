@@ -2,7 +2,13 @@ CoreLang.Idx : Type
 CoreLang.Ty : Type
 CoreTerm.At : Type
 CoreTerm.Expr : Type
+CoreTerm.ExtName.counter : CoreTerm.ExtName
 CoreTerm.ExtName.devMap : CoreLang.Idx → CoreLang.Ty → Option CoreLang.Idx → CoreTerm.ExtName
+CoreTerm.ExtName.devMapO : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
+CoreTerm.ExtName.devMapR : CoreLang.Idx → CoreLang.Ty → Option CoreLang.Idx → CoreTerm.ExtName
+CoreTerm.ExtName.lend : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
+CoreTerm.ExtName.lendTry : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
+CoreTerm.ExtName.lnTry : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
 TermRun.Cfg : Type
 TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
 TermRun.TTh : Type
@@ -23,6 +29,36 @@ TermRun.extStepsX : TermRun.Cfg → Nat → List TermRun.Cfg
       match TermRun.evalAt th.env a with
       | some (fst, ws) =>
         [TermRun.extCfg c i th x (CoreTerm.ExtName.devMap d τ k) e ws [TermRun.cst (WeakMem.Val.num 0)]]
+      | none => []
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.ext (CoreTerm.ExtName.devMapR d τ k) a) e =>
+      match TermRun.evalAt th.env a with
+      | some (fst, ws) =>
+        [TermRun.extCfg c i th x (CoreTerm.ExtName.devMapR d τ k) e ws [TermRun.cst (WeakMem.Val.num 0)]]
+      | none => []
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.ext (CoreTerm.ExtName.lnTry d τ k) a) e =>
+      match TermRun.evalAt th.env a with
+      | some (fst, ws) =>
+        [TermRun.extCfg c i th x (CoreTerm.ExtName.lnTry d τ k) e ws [TermRun.cst (WeakMem.Val.num 0)]]
+      | none => []
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.ext (CoreTerm.ExtName.lendTry d τ k) a) e =>
+      match TermRun.evalAt th.env a with
+      | some (fst, ws) =>
+        [TermRun.extCfg c i th x (CoreTerm.ExtName.lendTry d τ k) e ws [TermRun.cst (WeakMem.Val.num 0)]]
+      | none => []
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.ext (CoreTerm.ExtName.devMapO d τ k) a) e =>
+      match TermRun.evalAt th.env a with
+      | some (fst, ws) =>
+        [TermRun.extCfg c i th x (CoreTerm.ExtName.devMapO d τ k) e ws [TermRun.cst (WeakMem.Val.num 0)]]
+      | none => []
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.ext CoreTerm.ExtName.counter a) e =>
+      match TermRun.evalAt th.env a with
+      | some (fst, ws) => [TermRun.extCfg c i th x CoreTerm.ExtName.counter e ws [TermRun.cst (WeakMem.Val.num 0)]]
+      | none => []
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.ext (CoreTerm.ExtName.lend d τ k) a) e =>
+      match TermRun.evalAt th.env a with
+      | some (fst, ws) =>
+        [TermRun.extCfg c i th x (CoreTerm.ExtName.lend d τ k) e ws
+            [TermRun.cst (WeakMem.Val.num 0), TermRun.cst (WeakMem.Val.num 0)]]
       | none => []
     | x => TermRun.extSteps c i
   | none => []

@@ -117,7 +117,7 @@ theorem mainU_segWSF {W : FragS isa} {K : State → State → Prop} {kp : Nat} (
   have hloZ : R.lo ≤ -8 - mc.Z.toInt := by omega
   -- the prologue and `call fn`
   have h1 : SegW (nilW W) K p lbl (ms []) (At exe endPc R F (mainN0 lab g)) (At exe endPc R F (mainUC lab mc g)) := by
-    refine SegW.seq (prologue_seg_ofW hp hend hpro (nb := mainU1 lab mc g) hZ hF hR hloZ hhi hps rfl
+    refine SegW.seq (prologue_seg_ofW (hfs8 := by rintro σ c ⟨rfl, hsp, htp⟩; rw [show σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec = limA g.tp by rw [limA, htp]]; exact hlimM.al) hp hend hpro (nb := mainU1 lab mc g) hZ hF hR hloZ hhi hps rfl
       (by simp [SO.le, lk, mainU1]) hW.pro ?_) ?_
     · -- the prologue
       rintro σ c ⟨rfl, hsp, htp⟩
@@ -244,7 +244,7 @@ theorem mainEUF_segWSF {W : FragS isa} {K : State → State → Prop} {rS : Scc.
       Mem.loadInt m.dmem (limA (tpOf tcb)) 8 = none := fun _ h => h.1.2.1.2
   exact mainU_segWSF hp hend hin hZ hZ8 hps hk hD0 hD8 hK hF hR
     (show 8 - L ≤ -8 - mc.Z.toInt - 8 - D by omega) (show (0 : Int) ≤ 8 by decide) ⟨top - 8#64, tpOf tcb, c0⟩
-    ⟨hlimM.rt, hlimM.mp, hun, hlimM.room⟩ ⟨hlimU.rt, hlimU.mp, hun, hlimU.room⟩ (hU v)
+    ⟨hlimM.rt, hlimM.mp, hun, hlimM.room, hlimM.al⟩ ⟨hlimU.rt, hlimU.mp, hun, hlimU.room, hlimU.al⟩ (hU v)
     (fun s c fs x hP hAt => hexit _ _ s c fs x hP hAt) (hW v) (hWx v)
 
 /-- **The program without a setup block never returns, at depth, from

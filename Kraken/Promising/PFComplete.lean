@@ -333,15 +333,18 @@ the register views of `finishInstr`. -/
 def absPath (n : Nat) (d : InstrDeps Nat) (s : OrdBits) (path : List EvKind) : OrdBits × Bool :=
   let cv (r : Nat) := s.cov.contains r
   let rdep := d.addrRegs.any cv
-  -- with per-store data registers (`STP`), only a dependency of every store
-  -- counts (`absWrite` clears `wdep` after the first write anyway)
+  -- with per-store data registers (`dataRegsPer`: `STP`, or a single `STR`,
+  -- `STRB` or `STRH` with pre- or post-index write-back), only a dependency
+  -- of every store counts (`absWrite` clears `wdep` after the first write
+  -- anyway)
   let dataDep := if d.dataRegsPer.isEmpty then d.dataRegs.any cv else d.dataRegsPer.all (·.any cv)
   let wdep := (d.addrRegs ++ d.condRegs).any cv || dataDep
   let x0 : OrdScratch := { s, rdep, wdep, writes := 0, ok := true, memEvents := 0, loadCov := false }
   let x := path.foldl (absEvent A) x0
   -- registers: with no memory event the frontier is unchanged
   let frontierSame := x.memEvents == 0
-  -- per-store data (`STP`) feeds the stores only (`instrViews`)
+  -- per-store data (`dataRegsPer`: `STP`, or a single store with write-back)
+  -- feeds the stores only (`instrViews`)
   let inCov := (d.addrRegs ++ (if d.dataRegsPer.isEmpty then d.dataRegs else []) ++
     (if d.isPick then [] else d.condRegs)).any cv
   let written := d.defs ++ d.loadDefs ++ d.statusDefs

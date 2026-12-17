@@ -16,6 +16,7 @@ while `cmp` gives a register-only `.done` tree.
 * `sim_loop_x64`: the `Sim.sim` clause for `Target.ofBase isa Arch.tso`
   against the spinning source program `progL`, with trace equality.
 -/
+import Spike.Lib.Align
 import Spike.Bridge.X64
 import Spike.Bridge.LoopCorrect
 
@@ -134,7 +135,7 @@ theorem exec_head (r : Reg64s) (fl : StatusFlags) (h0 : r.rdi = 0x1000) :
   rw [exec_load_agrees (cellAt_of_codeAt validL (by dsimp only [atL]; decide) code0 :
       CellAt (atL r fl 0x100000) dR 1) (a := F)
     (by simp [h0, mF, eaddr, AddrExpr.interp]; rfl)
-    (by simp [st1, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) rfl]
+    (by simp [st1, Mem.loadInt, Mem.loadBytes, List.allSome]; rfl) (by spike_al) rfl]
   rfl
 
 /-- The tree at the `cmp`: flags only, the zero flag set iff `rax = 0`. -/

@@ -38,13 +38,6 @@ section Reader
 
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout takeReader)]
 
-/-- **The reader's no-fault rule through the combined link.** -/
-theorem takeRuleR_noFaultR (P : Params) (tid : Nat) (rel₀ : Loc → Pred) :
-    NoFaultRuleS (ThreadRuleRXGS.ofSafelyEnvGTR (e := layout takeReader) (post := postT P) (rel₀ := rel₀)
-      rdPlan_valid takeReader_rmwLive takeReader_phase1.toR (rdPlan_giveOk rel₀) postOf_end
-      (not_instrStepEnv_of_end_labels _ 1) (hB_T P tid)) :=
-  noFaultRule_ofSafelyEnvGTR_struct _ _ _ _ _ _ _ takeReader_noFault
-
 end Reader
 
 section Start
@@ -144,4 +137,3 @@ example [layout : _root_.Layout] (A : Arch) : True := by
 end Kraken.Promising.AArch64.EnvG.TakeRSmoke
 
 #print axioms Kraken.Promising.SLR.EnvG.TakeMp.takeMp_envGR
-#print axioms Kraken.Promising.SLR.EnvG.TakeMp.takeRuleR_noFaultR

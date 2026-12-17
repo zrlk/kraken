@@ -56,10 +56,6 @@ noncomputable def enq2Rule (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 (
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postE2 P) (planE2_valid P) enq2Prog_rmwLive
     enq2Prog_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_E2 P)
 
-/-- **The enqueuer's rule excludes faults**. -/
-theorem enq2Rule_noFault (P : Params2) : NoFaultRuleF (enq2Rule P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ enq2Prog_noFault
-
 end RuleE
 
 section RuleD
@@ -84,10 +80,6 @@ theorem hB_D2 (P : Params2) : ∀ (c : Config isa) (t : Thread isa) r g cl (σ :
 noncomputable def deq2Rule (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 (MB2 P) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postD2 P) (planD2_valid P) deq2Prog_rmwLive
     deq2Prog_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_D2 P)
-
-/-- **The dequeuer's rule excludes faults**. -/
-theorem deq2Rule_noFault (P : Params2) : NoFaultRuleF (deq2Rule P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ deq2Prog_noFault
 
 end RuleD
 

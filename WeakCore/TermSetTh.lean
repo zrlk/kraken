@@ -380,11 +380,13 @@ load (the `cas`/`fetch` arms are untyped until R4), an in-place replacement (`sy
 which are numbers (`havocW_num`) and so name no label. -/
 theorem sysInvN_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
     {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
-    (h : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c') :
+    (h : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c')
+    (hna : ¬ AllocMove c i c') :
     SysInvN p k arch Init MintOK c' Eg Tot HP HS cr db := by
-  obtain ⟨th, -, -, -, -, -, hth, -⟩ := hs.frame
+  obtain ⟨th, -, hth, -⟩ := hs.stF
   obtain ⟨S, hRE, hE, hrest⟩ := h.thr i th hth
-  obtain ⟨x, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ := TermTyped.havoc_shape hth hE hs
+  obtain ⟨x, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ :=
+    (TermTyped.havoc_shape hth hE hs).resolve_right hna
   have hnn : ∀ w ∈ TermPtrRts.pubWords u ws, ∀ l, ¬ TermPtrRts.Names l w := by
     intro w hw l hn
     obtain ⟨w0, hw0, a', g, hv, -⟩ := (TermPtrRts.pubWords_lblSub u).1 ws w hw l hn
@@ -412,15 +414,20 @@ theorem sysInvN_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res}
     · exact hR1 y rt ws1 h' w hw hn
 
 /-- (Dev, R1) Under `SysInvN` a havoc move is an in-place replacement of thread `i` (a `.dev` load,
-`havoc_shape`): memory, pairs and the thread count are unchanged. -/
+`havoc_shape`): memory, pairs and the thread count are unchanged.  (Lend, F7) Or it is an alloc move
+(`HavocStep.alloc`), which is not such a replacement; the first case says it is not one. -/
 theorem havoc_setC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
     {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
     (h : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c') :
-    ∃ th', c' = setC c i th' c.trace := by
-  obtain ⟨th, -, -, -, -, -, hth, -⟩ := hs.frame
+    (∃ th', c' = setC c i th' c.trace ∧ ¬ AllocMove c i c') ∨ AllocMove c i c' := by
+  obtain ⟨th, -, hth, -⟩ := hs.stF
   obtain ⟨S, -, hE, -⟩ := h.thr i th hth
-  obtain ⟨x, acq, a, e, t, u, pw, ws, -, -, -, -, -, rfl⟩ := TermTyped.havoc_shape hth hE hs
-  exact ⟨_, rfl⟩
+  rcases TermTyped.havoc_shape hth hE hs with ⟨x, acq, a, e, t, u, pw, ws, hterm, -, -, -, -, rfl⟩ | hA
+  · refine .inl ⟨_, rfl, fun hA => ?_⟩
+    obtain ⟨th1, h1, x1, n1, a1, e1, hterm1, -⟩ := hA.allocT
+    rw [hth] at h1; cases h1
+    rw [hterm] at hterm1; cases hterm1
+  · exact .inr hA
 
 end TermSetTh
 

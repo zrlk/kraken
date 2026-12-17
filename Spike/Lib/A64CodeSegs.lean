@@ -93,7 +93,8 @@ theorem prologue_seg_ofW {W : Frag isaLSE2} {K : State → State → Prop} {kp :
       ∀ v : Val, ms.G ⟨tcbA σ.regs lim, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - Z.toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs Z (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs Z σ.regs }).regs →
-          σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs lim).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) := by
   simp only [prologueIn, Bool.and_eq_true, and_assoc] at hin
@@ -101,7 +102,7 @@ theorem prologue_seg_ofW {W : Frag isaLSE2} {K : State → State → Prop} {kp :
   have e0 := label_labelGap hp g0
   have e1 := label_labelGap hp g1
   rw [ofNat4_zero] at e0
-  refine prologue_segW h16 hZ hF hR hal hlo hhi hps (code_of hp hend b0 ?_) (code_of hp hend b1 ?_)
+  refine prologue_segW (htcb8 := htcb8) h16 hZ hF hR hal hlo hhi hps (code_of hp hend b0 ?_) (code_of hp hend b1 ?_)
     (code_of hp hend b2 ?_) (code_of hp hend b3 ?_) ?_ ho ?_ hedge
   · rw [e0, ofNat4_zero]
   · rw [e0]; simp only [ofNat4_succ, ofNat4_zero]
@@ -125,10 +126,11 @@ theorem prologue_seg_of {kp : Nat} (hp : Lays exe prog kp) (hend : endPc = endOf
       ∀ v : Val, ms.G ⟨tcbA σ.regs lim, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - Z.toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs Z (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs Z σ.regs }).regs →
-          σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs lim).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     Seg p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  (prologue_seg_ofW hp hend hin h16 hZ hF hR hal hlo hhi hps hpc ho ProW.triv hedge).toSeg
+  (prologue_seg_ofW (htcb8 := htcb8) hp hend hin h16 hZ hF hR hal hlo hhi hps hpc ho ProW.triv hedge).toSeg
 
 end Fn
 

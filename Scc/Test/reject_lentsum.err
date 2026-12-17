@@ -1,0 +1,1 @@
+reject_lentsum.w:3:1: error: a lent buffer's token in a sum is not in the accepted fragment (in the signature of 'f')

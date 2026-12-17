@@ -99,7 +99,7 @@ has the counter word at `N`.
 Proved by the EnvG route: one `vcgen` call per worker (`casWorker_envG`),
 `ThreadRuleRX.ofSafelyEnvG` (`casRule_envG`), purity by `vcgen`
 (`casPureSpec_holds`), `final_of_relPureSafely` and `Spinlock.adequacy`.
-No-fault for the worker's rule: `casRule_envG_noFault`. -/
+No per-thread no-fault statement at `decls = {}` (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)"). -/
 theorem cas_counter_envG [layout : _root_.Layout] [Executable.ValidLayout (layout casTtasWorker)] {fuel : Nat}
     (N : Nat) (l c : BitVec 64) (hdisj : Decls.overlaps l 4 c 4 = false) (hN32 : N < 2 ^ 32)
     {states : List isa.State} {initMem : List (Loc × Val)}

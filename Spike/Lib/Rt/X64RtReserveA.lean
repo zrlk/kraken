@@ -99,7 +99,7 @@ theorem reserve_segWA {W : Frag isa} {K : State → State → Prop} {kp : Nat}
     obtain ⟨h1, h2, h3, h4, h5⟩ := rArg_walk (_root_.Executable.labels exe).label _ hJ ha
     exact .inl ⟨RN.rmw, by rw [h1]; exact ofNat_add' _ 7 15, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case rmw =>
-    refine ownXadd_ndWA (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ownXadd_ndWA (hA8 := hres.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend bRmw rfl) hres.own (hW RN.rmw) fun m σ c _ hD hJ => ?_
     dsimp only [rvN] at hJ ⊢
     obtain ⟨rfl, hJ, ha, hc⟩ := hJ

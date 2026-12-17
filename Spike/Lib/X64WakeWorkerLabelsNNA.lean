@@ -110,11 +110,12 @@ theorem wc_prologue_segNNA (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = 
         ∀ σ' : AS, σ'.regs = xFrRegs 16 (v.setWidth 64) σ.regs →
           σ'.slot = xStSlots σ'.regs [(.rdi, -8, 4), (.rsi, -16, 4)] (xS1 σ).slot → nb.J σ' c)
     (hz : XProW Z (fun _ _ => False) exe endPc R F ms ((_root_.Executable.labels exe).label "wc_worker") 16 8 ".Lwc_worker.stk" 5 9 3 2 4
-      [(.rdi, -8, 4), (.rsi, -16, 4)] J) :
+      [(.rdi, -8, 4), (.rsi, -16, 4)] J)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofNNA hp hend wake_wcPro (by decide) hF hR
+  prologue_seg_ofNNA (hfs8 := hfs8) hp hend wake_wcPro (by decide) hF hR
     (by have : (16 : Int64).toInt = 16 := by decide
         omega) hhi (by decide) hpc ho hedge hz
 
@@ -133,11 +134,12 @@ theorem thr_prologue_segNNA (hp : Lays exe SccCode.wakeCells kp) (hend : endPc =
         ∀ σ' : AS, σ'.regs = xFrRegs 32 (v.setWidth 64) σ.regs →
           σ'.slot = xStSlots σ'.regs [(.rdi, -8, 4), (.rsi, -16, 4)] (xS1 σ).slot → nb.J σ' c)
     (hz : XProW Z (fun _ _ => False) exe endPc R F ms ((_root_.Executable.labels exe).label "scc_rt_thr_worker") 32 8 ".Lscc_rt_thr_worker.stk" 5 9 3 2 4
-      [(.rdi, -8, 4), (.rsi, -16, 4)] J) :
+      [(.rdi, -8, 4), (.rsi, -16, 4)] J)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_thr_worker", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofNNA hp hend wake_thrPro (by decide) hF hR
+  prologue_seg_ofNNA (hfs8 := hfs8) hp hend wake_thrPro (by decide) hF hR
     (by have : (32 : Int64).toInt = 32 := by decide
         omega) hhi (by decide) hpc ho hedge hz
 
@@ -169,16 +171,19 @@ theorem seg_wcWorkerXNNA (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = en
       CallerF R F (WkTailW.N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .unpk) 0 (-40) 8
         R' F' →
       ∀ rbp1 ra1 i, NodeZA Z exe endPc R' F' (Unpark.N (_root_.Executable.labels exe).label c1 c2 B rbp1 ra1 tp i)
-        (Unpark.blkN i)) :
+        (Unpark.blkN i))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩,
         fun σ c => wcJE c0 A B rbp0 ra tp σ c ∧ X σ⟩)
       (fun s c => ∃ x, At exe endPc R F (WkTailW.E c2 rbp0 ra tp x) s c) := by
-  refine (SegTC.seq (wc_prologue_segNNA hp hend hF hR (Int.le_trans hlo (by decide)) (by omega)
+  refine (SegTC.seq (wc_prologue_segNNA (hfs8 := by
+      rintro σ c ⟨⟨hJ, hX⟩, hsp⟩; have hl := hlim σ c hJ hX; obtain ⟨rfl, hdi, hsi, hbp, h0, htp⟩ := hJ
+      rw [htp]; exact hl.al) hp hend hF hR (Int.le_trans hlo (by decide)) (by omega)
     (J := fun σ c => (wcJE c0 A B rbp0 ra tp σ c ∧ X σ) ∧ σ.regs.rsp.toBitVec = R.addr 0)
     (nb := WkTailW.N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .e)
     rfl (by show SO.le WkTailW.oI (oF 16) = true; decide) (fun σ c hJ => ?_)
     (XProW.monoJ hz fun _ _ h => h.1))
-    (WkTailW.seg_wkTailWUNNA hF hR hlo hhi hdm ht hev hv htag hevb hvb hc1 (wkCode hp hend) hK hS htp4
+    (WkTailW.seg_wkTailWUNNA (hlbl8 := hlbl8) hF hR hlo hhi hdm ht hev hv htag hevb hvb hc1 (wkCode hp hend) hK hS htp4
       htu hhu hevu hvu hc2 (unpkCode hp hend (c0 := c0) (c1 := c1) (B := B) (rbp0 := rbp0) (ra := ra) (tp := tp))
       (hpentry hp) (hx14 hp) hZW hZU)).mono_pre fun _ _ h => At.rspAt h
   obtain ⟨⟨hJ, hX⟩, hsp⟩ := hJ
@@ -218,7 +223,8 @@ theorem seg_thrWorkerNNA {Q : Frag isa} (hp : Lays exe SccCode.wakeCells kp)
     (hT : LdOk ms F tp)
     (hown : OwnAt ms exe endPc ((_root_.Executable.labels exe).label ".Lscc_rt_thr_worker.x0") tp tp)
     (hSx : StOk ms F (tp + 24#64) 1#64)
-    (hZ : ThrZA Z exe endPc R F ms c0 c1 c2 c3 A B tp sp0) :
+    (hZ : ThrZA Z exe endPc R F ms c0 c1 c2 c3 A B tp sp0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_thr_worker", ⟨0, []⟩,
         thrJE c0 A B tp sp0⟩) Q := by
@@ -229,7 +235,8 @@ theorem seg_thrWorkerNNA {Q : Frag isa} (hp : Lays exe SccCode.wakeCells kp)
     exact hsp (hJ.2.2.2.2.symm.trans hr)
   subst hsp
   let lab := (_root_.Executable.labels exe).label
-  refine SegTC.seq (thr_prologue_segNNA hp hend hF hR (Int.le_trans hlo (by decide)) (by omega)
+  refine SegTC.seq (thr_prologue_segNNA (hfs8 := by rintro σ c ⟨rfl, hdi, hsi, htp, hsp⟩; rw [htp]; exact hlim.al)
+    hp hend hF hR (Int.le_trans hlo (by decide)) (by omega)
     (nb := ThrHeadW.tN lab (thrJ c0 A B tp (R.addr 0)) (fun _ c => c = c1) .e)
     rfl (by show SO.le ThrHeadW.oI (oF 32) = true; decide) (fun σ c hJ => ?_) hZ.pro) ?_
   · obtain ⟨rfl, hdi, hsi, htp, hsp⟩ := hJ
@@ -249,7 +256,7 @@ theorem seg_thrWorkerNNA {Q : Frag isa} (hp : Lays exe SccCode.wakeCells kp)
       fun σ c => wcJE c1 A B g.1 g.2 tp σ c ∧ σ.regs.rsp.toBitVec = R.addr 0 - 48#64⟩)
     (Ex := fun g y => WkTailW.E c3 g.1 g.2 tp y)
     (fun R' F' hC g =>
-      seg_wcWorkerXNNA hp hend hC.stab hC.ok hC.lo hC.hi
+      seg_wcWorkerXNNA (hlbl8 := hlbl8) hp hend hC.stab hC.ok hC.lo hC.hi
         (fun σ c _ hX => by rw [hX]; exact hlimW.mono fun m hm => (hC.sees m hm).1)
         (fun m hm => hdm m (hC.sees m hm).1) ht hev hv htag hevb hvb hc2 hK (hS.mono fun m hm => (hC.sees m hm).1)
         htp4 htu hhu hevu hvu hc3 (hZ.wpro R' F' hC g.1 g.2) (hZ.wk R' F' hC g.1 g.2) (hZ.unpk R' F' hC g.1 g.2))

@@ -174,6 +174,41 @@ section Keep
 
 variable {μ : Marks} {s s' : State}
 
+section Unal
+
+variable {st : State} {sz : Nat}
+
+local macro "cell2" _hc:ident "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  simp [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad, AddrExpr.interpLoad,
+    AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load, MachineData.store,
+    MachineData.loadK, MachineData.storeK, MachineData.rmwK, MachineData.rmwPairK, RegOrSp.interpBase,
+    Kraken.Promising.AArch64.toEv, EvTree.map, MachineData.setRegOrZr, MachineData.setRegOrSp, Reg64s.getRegOrSp,
+    Reg64s.getRegOrSp64, RegOrSp.base, $ts,*]))
+
+/-- `ldop` at a misaligned unmapped word faults (rule H). -/
+theorem exec_ldop_unal {rs rt : RegOrZr .W64} {n : XReg} {op : AtomicOp} {k : RmwKind}
+    (hc : Kraken.Promising.Lower.A64.CellAt st (.instr ⟨.W64, .LDOP op k .W64 rs rt (.low (.reg n) .W64)⟩) sz)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.getXReg n).toBitVec = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [Kraken.Promising.Lower.A64.execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+/-- `str` at a misaligned unmapped word faults (rule H). -/
+theorem exec_str_unal {src : RegOrZr .W64} {n : XReg} {i : Int64}
+    (hc : Kraken.Promising.Lower.A64.CellAt st (.instr ⟨.W64, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
+    {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [Kraken.Promising.Lower.A64.execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+end Unal
+
 /-- **The counter's add `ldaddal x9, x11, [x10]`** at an unmapped word keeps
 `sp` and `x30`. -/
 theorem keep_rmw (hc : Kraken.Promising.Lower.A64.CellAt s Spike.Lib.A64.Flow.Ret0.AllocTcb.rmwDir 4)
@@ -182,7 +217,10 @@ theorem keep_rmw (hc : Kraken.Promising.Lower.A64.CellAt s Spike.Lib.A64.Flow.Re
   have hs : abi.atSys s = false :=
     Scc.Sem.A64.atSvc_false_of_cellAt hc (by intro imm hd; cases hd)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.A64.exec_ldop hc hdm] at htr
+  · cases hal : EvTree.naturallyAligned 8 (s.st.1.regs.getXReg .X10).toBitVec with
+    | false => obtain ⟨_, h⟩ := exec_ldop_unal hc hdm hal; rw [h] at htr; cases htr; exact hl.elim
+    | true =>
+    rw [Kraken.Promising.Lower.A64.exec_ldop hc hdm hal] at htr
     cases htr
     rw [hdc, EvTree.access_empty] at hl
     obtain ⟨v, rfl⟩ := hl
@@ -199,7 +237,10 @@ theorem keep_hdr (hc : Kraken.Promising.Lower.A64.CellAt s Spike.Lib.A64.Flow.Re
   have hs : abi.atSys s = false :=
     Scc.Sem.A64.atSvc_false_of_cellAt hc (by intro imm hd; cases hd)
   rcases h with ⟨-, tree, htr, hl⟩ | ⟨hs', -⟩ | ⟨-, -, -, m, rfl⟩
-  · rw [Kraken.Promising.Lower.A64.exec_str hc ha hdm] at htr
+  · cases hal : EvTree.naturallyAligned 8 a with
+    | false => obtain ⟨_, h⟩ := exec_str_unal hc ha hdm hal; rw [h] at htr; cases htr; exact hl.elim
+    | true =>
+    rw [Kraken.Promising.Lower.A64.exec_str hc ha hdm hal] at htr
     cases htr
     rw [hdc, EvTree.access_empty] at hl
     obtain ⟨v, rfl⟩ := hl
@@ -302,7 +343,12 @@ theorem tcb2W_ownG {L : RuntimeLayout} (hp : L.prog = wakeProg) (hlo : L.Λ.code
       (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R (fun m => F m ∧ StackM rS m) (tcb2Q g c0) i := by
   obtain ⟨eFn, eEn, eLen, eOk, eSp4, eSite⟩ := tcb_labs hlab (L := L)
   have hpn : Spike.Lib.A64.Flow.Ret0.pnA L.lab = L.pnA := L.lab_pn
-  have hT := Spike.Lib.A64.Rt.Tcb.tcbW_postG (instOk2aP hp hlo a hsite (rS := rS)) (fun _ => rfl)
+  have hH8 : (Spike.Lib.A64.Rt.hdrA L.lab (tcb2Q g c0)).toNat % 8 = 0 := by
+    have hm : Spike.Lib.A64.Flow.Ret0.AllocTcb.mOf hdr2 <<< 3 = 16#64 := by decide
+    simp only [Spike.Lib.A64.Rt.hdrA, tcb2Q, hm, L.lab_pin, BitVec.add_assoc]
+    exact Spike.Lib.Align.toNat_add8 (k := 128) (L.words_al _ L.pin_mem) (by decide)
+  have hT := Spike.Lib.A64.Rt.Tcb.tcbW_postG (hP8 := by rw [hpn]; exact L.words_al _ L.pn_mem) (hH8 := hH8)
+    (instOk2aP hp hlo a hsite (rS := rS)) (fun _ => rfl)
     (hp ▸ wake_allocTcbIn) hC0 hR hal hlo' hhi (tcb2Q g c0) rfl
     (ra := fun _ => L.lab ".L21_wc_main.sp4") hra (tcbPh2a hΛ hlab hsep hhdr)
     (hpn ▸ hmP) hmH (hpn ▸ hunP) hunH hsub hSM

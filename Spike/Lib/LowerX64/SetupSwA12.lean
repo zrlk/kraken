@@ -219,9 +219,9 @@ theorem emitInst_call_out {fr : Frame} (hm : fr.maps = true) {sm : Option Scc.IR
 
 /-- `scc_rt_main`'s instructions after a setup block of `sw` words. -/
 theorem mainInsts_setup (sw : Nat) :
-    Scc.Lower.Inv.mainInsts ⟨.setupTid, true⟩ sw =
-      [.call (Scc.Lower.Inv.mainDs ⟨.setupTid, true⟩ sw) (Scc.Lower.Names.user "rodata") [],
-       .call [Scc.Lower.Inv.regName "v" sw] (Scc.Lower.Names.user "main") (Scc.Lower.Inv.mainArgs ⟨.setupTid, true⟩ sw),
+    Scc.Lower.Inv.mainInsts ⟨.setupTid, true, none⟩ sw =
+      [.call (Scc.Lower.Inv.mainDs ⟨.setupTid, true, none⟩ sw) (Scc.Lower.Names.user "rodata") [],
+       .call [Scc.Lower.Inv.regName "v" sw] (Scc.Lower.Names.user "main") (Scc.Lower.Inv.mainArgs ⟨.setupTid, true, none⟩ sw),
        .syscall (Scc.Lower.Inv.regName "r" (sw + 1)) .exitGroup [.reg (Scc.Lower.Inv.regName "v" sw)]] := by
   rfl
 
@@ -231,7 +231,7 @@ return label, `sw` result stores, then a move into a register (the user
 function's first argument). -/
 theorem mainCode_dirs {fr : Frame} (hm : fr.maps = true) {sw n : Nat} {ms : List (Option Scc.IR.StackMap.Entry)}
     (hms : ms.length = 3) {code : List Item} {n' : Nat}
-    (h : Scc.Cert.Code1X64.blockItems fr n ⟨"entry", Scc.Lower.Inv.mainInsts ⟨.setupTid, true⟩ sw, .unreachable⟩ ms =
+    (h : Scc.Cert.Code1X64.blockItems fr n ⟨"entry", Scc.Lower.Inv.mainInsts ⟨.setupTid, true, none⟩ sw, .unreachable⟩ ms =
       .ok (code, n')) :
     ∃ (k : Nat) (sr : List Directive) (d : Directive) (rest : List Directive),
       directives code = i64 (.call (rel (Scc.Lower.Names.user "rodata"))) :: .label s!".L{fr.fn}.x{k}" ::
@@ -263,7 +263,7 @@ theorem mainCode_dirs {fr : Frame} (hm : fr.maps = true) {sw n : Nat} {ms : List
       directives (c4 ++ c3).reverse, ?_, ?_, hst, hd⟩
   · rw [hc4, hc3, ho2, hc, ho1]
     simp [directives, List.filterMap_append, List.filterMap_map, Function.comp_def]
-  · have : Scc.Lower.mainSetup ⟨.setupTid, true⟩ sw = sw := rfl
+  · have : Scc.Lower.mainSetup ⟨.setupTid, true, none⟩ sw = sw := rfl
     rw [hl]; simp [Scc.Lower.Inv.mainDs, this]
 
 /-! ## The two store runs agree -/
@@ -397,34 +397,32 @@ theorem callMaps_single {f : Scc.IR.Func} {b : Scc.IR.Block} (hb : f.blocks = [b
   exact (foldr_snd_length _ (fun i p => by obtain ⟨a, c⟩ := p; rfl) _ _).trans (by simp)
 
 open Spike.Lib.X64.Rt (rtCodeOkS setupMC) in
-/-- **A11's setup words are the lowering's** (x86-64): on an `Accepted2`
-program with a setup block whose output passes `placeOKAt`, every `sw`
-with the runtime's code at `setupMC sw` is `setupWords2 p`. -/
-theorem sw_eq_setupWords2 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+/-- **`sw_eq_setupWords2` at the program facts `SFacts`** (any program with them). -/
+theorem sw_eq_setupWords2F {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
     {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
     (h : Scc.Cert.PlaceOK.X64.placeOKAt pcfg Λ
       (Scc.Cert.PlaceOK.X64.Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
-    (hp : Scc.Lower.Accepted2 p = true) (hs : (Scc.Lower.setupOf p).isSome = true) {sw : Nat}
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true) {sw : Nat}
     (hc : rtCodeOkS (Scc.Cert.PlaceOK.X64.Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog
       (setupMC sw) = true) :
     Spike.Lib.LowerNode.setupWords2 p = sw := by
   obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
-  obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted2_x64 cfg hp hem
-  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_x64F cfg H hem
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
   rw [he] at hrt
   generalize hir' : (Scc.Lower.X64.lowerAll cfg p).low.ir = ir at hir
-  have hf : Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p) ∈ ir.funcs := by
+  have hf : Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p) ∈ ir.funcs := by
     rw [hir]
     exact List.mem_append_left _ (Spike.Lib.mainThread0_mem hrt)
   obtain ⟨n, hn⟩ := mem_starts ir 0 hf
   have h12 := Scc.Cert.PlaceOK.X64.fnCode1_of_placeOKAt h
     ((Scc.Cert.PlaceOK.X64.place_ir_ofEmitted _ _ _).trans (congrArg some hir'))
   have hok := Scc.Cert.Code1X64.fnOk1_of_fnCode1Ok h12 hn rfl
-  have hm : (frOf ir (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).maps =
+  have hm : (frOf ir (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))).maps =
       true := by
     show ir.growth.isSome = true
     rw [hir]; rfl
-  obtain ⟨ms, hms, hml⟩ := callMaps_single (f := Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩
+  obtain ⟨ms, hms, hml⟩ := callMaps_single (f := Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩
     (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p)) rfl
   unfold Scc.Cert.Code1X64.fnOk1 at hok
   split at hok
@@ -434,8 +432,8 @@ theorem sw_eq_setupWords2 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p
   case h_2 => cases hok
   simp only [Bool.and_eq_true] at hok
   have hbl : Scc.Cert.Code1X64.blocksOk (Scc.Cert.PlaceOK.X64.Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes
-      labelOffs).prog (frOf ir (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))) n
-      ([] ++ (⟨"entry", Scc.Lower.Inv.mainInsts ⟨.setupTid, true⟩ (Spike.Lib.LowerNode.setupWords2 p),
+      labelOffs).prog (frOf ir (Scc.Lower.Inv.mainThread0 ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p))) n
+      ([] ++ (⟨"entry", Scc.Lower.Inv.mainInsts ⟨.setupTid, true, none⟩ (Spike.Lib.LowerNode.setupWords2 p),
         .unreachable⟩, ms) :: []) = true := by
     have := hok.1.1.1.2
     rw [hms] at this
@@ -453,6 +451,36 @@ theorem sw_eq_setupWords2 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p
   exact sw_eq_of_cells hseg rfl hst hd hgap hblk
 
 open Spike.Lib.X64.Rt (rtCodeOkS setupMC) in
+/-- **A11's setup words are the lowering's** (x86-64): on an `Accepted2`
+program with a setup block whose output passes `placeOKAt`, every `sw`
+with the runtime's code at `setupMC sw` is `setupWords2 p`. -/
+theorem sw_eq_setupWords2 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
+    (h : Scc.Cert.PlaceOK.X64.placeOKAt pcfg Λ
+      (Scc.Cert.PlaceOK.X64.Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
+    (hp : Scc.Lower.Accepted2 p = true) (hs : (Scc.Lower.setupOf p).isSome = true) {sw : Nat}
+    (hc : rtCodeOkS (Scc.Cert.PlaceOK.X64.Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog
+      (setupMC sw) = true) :
+    Spike.Lib.LowerNode.setupWords2 p = sw :=
+  sw_eq_setupWords2F h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs hc
+
+open Spike.Lib.X64.Rt (rtCodeOkS setupMC) in
+/-- **`valWords_of_rtCodeOkS` at the program facts `SFacts`** (any program with them). -/
+theorem valWords_of_rtCodeOkSF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
+    (h : Scc.Cert.PlaceOK.X64.placeOKAt pcfg Λ
+      (Scc.Cert.PlaceOK.X64.Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
+    (H : Spike.Lib.LowerNode.SFacts p) {ty : CoreLang.Ty} (hs : Scc.Lower.setupOf p = some ty) {sw : Nat}
+    (hc : rtCodeOkS (Scc.Cert.PlaceOK.X64.Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog
+      (setupMC sw) = true) :
+    Scc.Obj.valWords ty = some sw := by
+  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hs]; rfl
+  obtain ⟨dr, hfr, hrt⟩ := H.rodataD hs
+  obtain ⟨k, hk⟩ := setupValWords_of_placeOKF h H ty hs
+  rw [← sw_eq_setupWords2F h H hs' hc, ← hrt]
+  exact Spike.Lib.LowerNode.valWords_setupWords2 hs' hfr (by rw [hrt, hk]; rfl)
+
+open Spike.Lib.X64.Rt (rtCodeOkS setupMC) in
 /-- **The setup block's result has A11's `sw` value words** (x86-64): the
 premise `hw` of `hPlS_ofSPostC` / `hPl_setupArgs` at the setup block's
 result type, from the placement check alone. -/
@@ -463,13 +491,8 @@ theorem valWords_of_rtCodeOkS {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config
     (hp : Scc.Lower.Accepted2 p = true) {ty : CoreLang.Ty} (hs : Scc.Lower.setupOf p = some ty) {sw : Nat}
     (hc : rtCodeOkS (Scc.Cert.PlaceOK.X64.Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog
       (setupMC sw) = true) :
-    Scc.Obj.valWords ty = some sw := by
-  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hs]; rfl
-  obtain ⟨dr, hfr, hrt⟩ := Spike.Lib.LowerNode.rodata_of_setupOf hp hs
-  obtain ⟨k, hk⟩ := setupValWords_of_placeOK h hp ty hs
-  rw [← sw_eq_setupWords2 h hp hs' hc, ← hrt]
-  exact Spike.Lib.LowerNode.valWords_setupWords2 hs' hfr (by rw [hrt, hk]; rfl)
-
+    Scc.Obj.valWords ty = some sw :=
+  valWords_of_rtCodeOkSF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs hc
 -- No axioms beyond Lean's.
 
 /-- info: 'Spike.Lib.LowerX64.sw_eq_setupWords2' depends on axioms: [propext, Classical.choice, Quot.sound] -/

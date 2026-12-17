@@ -219,18 +219,30 @@ theorem post_lowerOp_ok {cx : Scc.Lower.Ctx} {p : Prog} (hcx : CxOK cx p) {cx2 :
     exact Post.bind' fun _ => Post.pure ⟨rfl, fun pls hp b o hm => by
       simp only [group, grp, Option.some.injEq] at hp; subst hp; simp at hm⟩
   case call g is a ts =>
+    -- the callee is not `rebind` (`callee1`)
+    have hgr : g ≠ "rebind" := by
+      intro h
+      subst h
+      simp [body2, Scc.Lower.callee2, Scc.Lower.callee1] at hb
     simp only [Scc.Lower.lowerOp]
-    refine Post.bind (post_needSome _ _) fun d hd => Post.bind' fun r => ?_
+    split
+    case h_2 =>
+      rw [if_neg (by simpa using hgr)]
+      exact Post.throw
+    rename_i d hd
+    refine Post.bind' fun r => ?_
     refine Post.bind' fun k => Post.bind (post_callBlock cx g _ k) fun rs hrs => Post.pure ⟨?_, ?_⟩
     · rw [hcx.prog] at hd; exact hcx.ret d (List.mem_of_find?_eq_some hd)
     · rcases hrs with ⟨rfl, -⟩ | ⟨-, hr⟩
       · exact locRegs_regs (by simp)
       · exact locRegs_regs hr
   case newBuf n τ =>
-    exact Post.mono (post_newBuf cx env x n τ) fun r ⟨q, hq⟩ => by
+    have hτ : Scc.Lower.elem2 τ = true := by simp only [body2, Bool.and_eq_true] at hb; exact hb.1.2
+    have hmx := Spike.Lib.LowerNode.elem2_notMixed hτ
+    exact Post.mono (post_newBuf cx env x n τ hτ) fun r ⟨q, hq⟩ => by
       subst hq
-      refine ⟨rfl, fun pls hp b o hm => ?_⟩
-      simp only [group, grp, bufTy, Option.some.injEq] at hp
+      refine ⟨by simp [Scc.Lower.simpleTy, bufTy, hmx], fun pls hp b o hm => ?_⟩
+      simp only [group, grp, bufTy, hmx, Bool.false_eq_true, ite_false, Option.some.injEq] at hp
       subst hp
       simp only [List.mem_singleton, WordPl.loc.injEq] at hm
       exact ⟨q, hm.1⟩

@@ -150,7 +150,7 @@ theorem seg_thrWorkerSX {Q : FragS isa} (hp : Lays exe SccCode.helloCells kp)
     exact hsp (hJ.2.2.2.2.2.2.2.2.symm.trans hr)
   subst hsp
   let lab := (_root_.Executable.labels exe).label
-  refine SegTCSX.ofTC_seq (thr_prologue_segNN (ms := ms []) (Z := fun s c => Z s c []) hp hend hF hR
+  refine SegTCSX.ofTC_seq (thr_prologue_segNN (hfs8 := by rintro σ c ⟨rfl, hdi, hsi, hdx, hcx, h8, h9, htp, hsp⟩; rw [htp]; exact hlim.al) (ms := ms []) (Z := fun s c => Z s c []) hp hend hF hR
     (Int.le_trans hlo (by decide)) (by omega)
     (nb := HThrHead.tN lab (thrJ c0 w tp (R.addr 0)) (fun _ c => c = c1) .e)
     rfl (by show SO.le HThrHead.oI (oF 64) = true; decide) (fun σ c hJ => ?_) hz) (fun _ _ h => nnzS h)

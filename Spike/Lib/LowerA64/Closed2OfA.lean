@@ -185,18 +185,13 @@ def Closed2RestA : Prop :=
     Rest2A (lay2 Λ p) p h' arch E
 
 open Scc.Cert.Link Scc.Cert.Link.A64 in
-/-- **`Correct` on the parsed output from the open premises**, at an
-output `o` passing `placeOKAt` at `Λ` with the counter's zero word
-(`CtrZ`), for an `Accepted2` program whose printed cells hold numbers
-(`hnum`) and whose extern's loop, with the extern, is `printLD` (`hd`),
-whose reads are numbers (`hrdN`, the world's `rd`; see `hrd2`), at
-an admissible entry state:
-`correctKOnA'` (no abort predicate for the node obligations) or
-`correctKOnAEP` (with one, the `print` premises `Print2A`) at the start
-`start2` at `meW2`, the arena `arOf`. -/
-theorem correct2_of {pcfg : Scc.Cert.PlaceOK.Config} {Λ : Scc.Sem.Layout} {p : Prog}
-    {o : Scc.Cert.PlaceOK.A64.Out} (hp : Scc.Lower.Accepted2 p = true) (h : placeOKAt pcfg Λ o = true)
-    (hc : Spike.Lib.A64.Rt.CtrZ o) {B : Budget} (hB : B.cells = allocCells) {arch : WeakMem.Arch} {E : Entry}
+/-- **`Correct` on the parsed output from the source's facts** (`HookOK`,
+the start `progInit`, `SrcSafeS`), as `correct2_of` without `Accepted2`. -/
+theorem correct2_ofF {pcfg : Scc.Cert.PlaceOK.Config} {Λ : Scc.Sem.Layout} {p : Prog}
+    {o : Scc.Cert.PlaceOK.A64.Out} {arch : WeakMem.Arch} (hhook : Spike.Lib.HookOK (SrcSem.srcP1o arch p) p)
+    (hpi : ∀ meW, SrcSem.progInit p (start2 p meW))
+    (hsafe : ∀ I, Spike.Lib.A64ConsumerS.SrcSafeS (SrcSem.srcP1o arch p) p I) (h : placeOKAt pcfg Λ o = true)
+    (hc : Spike.Lib.A64.Rt.CtrZ o) {B : Budget} (hB : B.cells = allocCells) {E : Entry}
     (hE : E.Ok (lay2 Λ p))
     (hnum : Spike.Lib.LowerNode.SrcNumSP (SrcSem.srcP1o arch p) p Spike.Lib.LowerNode.PrintLd)
     (hd : Scc.Lower.hasPrint p = true → p.find? (·.name == "printL") = some Spike.Lib.PrintSrc.printLD)
@@ -213,8 +208,8 @@ theorem correct2_of {pcfg : Scc.Cert.PlaceOK.Config} {Λ : Scc.Sem.Layout} {p : 
       (lsize := fun _ => 0) (name := fun _ => "") (rd := Spike.Lib.LowerNode.IsNum) hB rfl
       (imageIn_link_of_placeOKAt (i := LowerNode.imms2Me Λ p) h') (StaticSyms.of_none fun _ => rfl)
       (wideIn_of_placeOKAt h') (startOk2 p _) R.hst (AllocInv.FreshInv.init _ _ 0) ⟨_, he⟩
-      (Spike.Lib.LowerNode.hookOK_srcP1o hp arch) (progInit2 hp _) R.hN
-      (Spike.Lib.LowerNode.srcSafeS_srcP1oA hp arch I) R.hT R.htk0
+      hhook (hpi _) R.hN
+      (hsafe I) R.hT R.htk0
       (Spike.Lib.A64.PhRec.hown0_of_pcE h' _ hE.1 hpc) (writeNoPromA_b R.hN R.hT)
       hrdN (wf_link_of_placeOKAt (i := LowerNode.imms2Me Λ p) h')
       (Spike.Lib.A64.PhRec.G0_ofPlaceOKE h' _ hE.1)
@@ -232,9 +227,9 @@ theorem correct2_of {pcfg : Scc.Cert.PlaceOK.Config} {Λ : Scc.Sem.Layout} {p : 
       (lsize := fun _ => 0) (name := fun _ => "") (rd := Spike.Lib.LowerNode.IsNum) hB rfl
       (imageIn_link_of_placeOKAt (i := LowerNode.imms2Me Λ p) h') (StaticSyms.of_none fun _ => rfl)
       (wideIn_of_placeOKAt h') (startOk2 p _) R.hst (AllocInv.FreshInv.init _ _ 0) ⟨_, he⟩
-      (Spike.Lib.LowerNode.hookOK_srcP1o hp arch) (Spike.Lib.LowerNode.usesWc_srcP1o arch p) hnum
-      (progInit2 hp _) R.hN (hd hq.hext) hq.hsv
-      (Spike.Lib.LowerNode.srcSafeS_srcP1oA hp arch I) R.hT R.htk0
+      hhook (Spike.Lib.LowerNode.usesWc_srcP1o arch p) hnum
+      (hpi _) R.hN (hd hq.hext) hq.hsv
+      (hsafe I) R.hT R.htk0
       (Spike.Lib.A64.PhRec.hown0_of_pcE h' _ hE.1 hpc)
       hrdN (wf_link_of_placeOKAt (i := LowerNode.imms2Me Λ p) h')
       (Spike.Lib.A64.PhRec.G0_ofPlaceOKE h' _ hE.1)
@@ -247,6 +242,27 @@ theorem correct2_of {pcfg : Scc.Cert.PlaceOK.Config} {Λ : Scc.Sem.Layout} {p : 
         change loadParsed (kernel 1) E (lay2 Λ p) o.prog o.secs = some t0 at hl
         rw [he] at hl; cases hl; exact Spike.Lib.A64.Rt.arOf_c0 h' hc rfl)
       hE.1
+
+/-- **`Correct` on the parsed output from the open premises**, at an
+output `o` passing `placeOKAt` at `Λ` with the counter's zero word
+(`CtrZ`), for an `Accepted2` program whose printed cells hold numbers
+(`hnum`) and whose extern's loop, with the extern, is `printLD` (`hd`),
+whose reads are numbers (`hrdN`, the world's `rd`; see `hrd2`), at
+an admissible entry state:
+`correctKOnA'` (no abort predicate for the node obligations) or
+`correctKOnAEP` (with one, the `print` premises `Print2A`) at the start
+`start2` at `meW2`, the arena `arOf`. -/
+theorem correct2_of {pcfg : Scc.Cert.PlaceOK.Config} {Λ : Scc.Sem.Layout} {p : Prog}
+    {o : Scc.Cert.PlaceOK.A64.Out} (hp : Scc.Lower.Accepted2 p = true) (h : placeOKAt pcfg Λ o = true)
+    (hc : Spike.Lib.A64.Rt.CtrZ o) {B : Budget} (hB : B.cells = allocCells) {arch : WeakMem.Arch} {E : Entry}
+    (hE : E.Ok (lay2 Λ p))
+    (hnum : Spike.Lib.LowerNode.SrcNumSP (SrcSem.srcP1o arch p) p Spike.Lib.LowerNode.PrintLd)
+    (hd : Scc.Lower.hasPrint p = true → p.find? (·.name == "printL") = some Spike.Lib.PrintSrc.printLD)
+    (hrdN : SrcRd (SrcSem.srcP1o arch p) p Spike.Lib.LowerNode.IsNum)
+    (R : Rest2A (lay2 Λ p) p h arch E) :
+    Correct (TParE E) (SrcSem.source (SrcSem.srcP1o arch p) p) (lay2 Λ p) B (asm2 o) :=
+  correct2_ofF (Spike.Lib.LowerNode.hookOK_srcP1o hp arch) (progInit2 hp)
+    (Spike.Lib.LowerNode.srcSafeS_srcP1oA hp arch) h hc hB hE hnum hd hrdN R
 
 /-- **The printed cells hold numbers** (`correct2_of`'s `hnum`) for an
 `Accepted2` program whose lowering's output passes `placeOKAt` at some

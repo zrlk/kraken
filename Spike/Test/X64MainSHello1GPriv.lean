@@ -69,7 +69,8 @@ theorem hello1_mainS_segGW_priv {Λ : Scc.Sem.Layout}
         Int64.ofNat 5, oU (setupMC 4).Z, fun σ _ => σ.regs.rdi.toBitVec = v⟩ s c →
         ¬ ms.abortAt s → MainExit p ms s c v.toNat)
     (hW : MainSW W K exe endPc R F ms (setupMC 4) (SetupPostS lbl rdX64 hello1Pl) Post g x0)
-    {Q : Frag isa} :
+    {Q : Frag isa}
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F (mainSN0 (_root_.Executable.labels exe).label g x0)) Q := by
   have hoff : ms.off 2 τ8 = 8 := by
     have h := hQ.off
@@ -78,7 +79,7 @@ theorem hello1_mainS_segGW_priv {Λ : Scc.Sem.Layout}
   have hroom := hQ.room
   have hcells := hQ.cells
   exact
-    hello1_mainS_segGW hp hend hK hF hR hD20 hD28 hlo hlo2 hhi g x0 hc0 hlimM hlimS hlimU hQ hu
+    hello1_mainS_segGW (hlbl8 := hlbl8) hp hend hK hF hR hD20 hD28 hlo hlo2 hhi g x0 hc0 hlimM hlimS hlimU hQ hu
       (Alloc.hmem_of_wordsNone hwf hwn hH hHi hctr hoffU) (Alloc.hbuf_of_wordsNone hwn hH hHi (by omega) (by omega))
       hxa hWR hstub hU hexit hW
 

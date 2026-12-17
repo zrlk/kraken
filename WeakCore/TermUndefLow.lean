@@ -701,4 +701,28 @@ theorem tstep_newV {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memo
 #print axioms evalOp_newV
 #print axioms tstep_newV
 
+/-- (Lend) `newOrd_allocBuf` for `allocBufL` (copy; the proof never reads a value). -/
+theorem newOrd_allocBufL {lbl : AllocLabel} {n : Nat} {vals : List WeakMem.Val} {s : St} :
+    NewOrdM s.mem (allocBufL lbl n vals s).1.mem := by
+  intro t1 t2 m1 m2 h1 h12 hm1 hm2 hl
+  simp only [allocBufL] at hm1 hm2
+  rw [TermMem.fold_get, ite_eq_right (by omega)] at hm1 hm2
+  split at hm1
+  · split at hm2
+    · rw [← Option.some.inj hm1, ← Option.some.inj hm2] at hl
+      simp only [offs] at hl
+      have h3 : t1 - s.mem.size = t2 - s.mem.size := by
+        have := congrArg WeakMem.Address.offset hl
+        simpa using this
+      omega
+    · cases hm2
+  · cases hm1
+
+/-- (Lend) `tstep_newOrd`, also at an alloc move. -/
+theorem tstep_newOrdA {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) : NewOrdM mem r.1 := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, hp, rfl, -⟩
+  · exact tstep_newOrd h
+  · exact newOrd_allocBufL (s := stOf mem pairs th)
+
 end TermUndefLow

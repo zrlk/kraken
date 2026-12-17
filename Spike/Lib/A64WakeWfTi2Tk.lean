@@ -126,7 +126,7 @@ theorem ctr_st (hstat : (Ly).Λ.static = fun _ => none)
     ⟨((Ly).words_mapped _ ha).1, fun _ j hj =>
       (((Ly).words_mapped _ ha).2.2 j (by simpa [Scc.Sem.Kernel.locBytes] using hj)).elim (.inl ·)
         (fun h => .inr (.inr h))⟩,
-    .inr (gOf2_ne h1 h2 _), fun m hm => hFr m hm _ ha⟩
+    .inr (gOf2_ne h1 h2 _), fun m hm => hFr m hm _ ha, (Ly).words_al _ ha⟩
 
 /-- **A load of a runtime word at `ms1`.** -/
 theorem ctr_ld (hstat : (Ly).Λ.static = fun _ => none)
@@ -134,7 +134,7 @@ theorem ctr_ld (hstat : (Ly).Λ.static = fun _ => none)
     (hFr : ∀ m, F m → Spike.Lib.A64.Rt.rtF (Ly) m) {a : BitVec 64} (ha : a ∈ (Ly).rtWords) :
     Ret0.LdOk ms1 F (Ly).exe ep a :=
   ⟨Ti2Fld.rt_dp hp i E cT ls0 l b n hstat hland (by simpa using ((Ly).words_mapped _ ha).2.2 0 (by decide)),
-    ⟨((Ly).words_mapped _ ha).2.1, fun h => nomatch h⟩, fun m hm => hFr m hm _ ha⟩
+    ⟨((Ly).words_mapped _ ha).2.1, fun h => nomatch h⟩, fun m hm => hFr m hm _ ha, (Ly).words_al _ ha⟩
 
 /-- **`hti_W`'s `htk`**: the second take's lock, free count and next offset
 (`k0 = 16384`) at `ms1`, owned at their nodes' states on the first stack. -/

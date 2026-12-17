@@ -879,7 +879,7 @@ theorem promPredTX {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {M
     (fun l cl f hs hp => X.inv.frlt l cl f (cutSto_sub hs) hp)
   have hc : Certified p k arch c i := by
     obtain ⟨c'', hs, hn⟩ := X.cert
-    exact ⟨c'', .thread X.hc' hs, hn⟩
+    exact ⟨c'', TermMain.stepA_solo X.hc' hs, hn⟩
   have hv : m.view < t := by
     obtain ⟨m1, hm1, hv1⟩ := TermPlantF.promViewLt_run hz X.run i th t X.hth ht
     rw [hm] at hm1
@@ -892,7 +892,7 @@ theorem promPredTX {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {M
     refine ⟨t0, m0, h1m, h2m, h3m, fun h4 => ?_⟩
     rw [TermFul.promsOf_some X.hth] at h4
     exact X.inv.promNU i th t0 m0 X.hth h4 h1m h3m
-  exact certified_promPredEX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hstep (fun c1 h1 h2 => (hrun S' hS' c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') (fun c1 h1 h2 => (hrun S' hS' c1 h1 h2).2)
+  exact certified_promPredEX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hstep (fun c1 h1 h2 => (hrun S' hS' c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') (fun c1 h1 h2 => (hrun S' hS' c1 h1 h2).2)
     h0 (TermMain.tidAt_cut X.inv i S') hc (by rw [TermFul.promsOf_some X.hth]; exact ht) hm hIW hW hep hv hund
 
 #print axioms promPredTX

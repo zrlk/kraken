@@ -11,8 +11,7 @@ The proof is `Treiber2DataPublic`'s with the D forms of
 unmasked), `invWD_init_decls` (`invGFCAdjMD_init`), `RelPureSpec.HoldsD`,
 `final_of_relPureSafelyFD`. The start states are the verbatim `StartWD`
 with declarations (`A64Whole.WithDeclsD`). The old theorems are unchanged.
-Faults are not covered (see `EnvG/A64DeclsBridge.lean`); `wRuleD_noFault`
-stays at `decls = {}`.
+Faults are not covered (see `EnvG/A64DeclsBridge.lean`); the `decls = {}` per-thread no-fault statement is removed (not provable under rule H with the current invariant, which does not track address alignment; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 -/
 import Kraken.Promising.SLR.EnvG.A64WholeTreiber2
 import Kraken.Promising.SLR.EnvG.A64DeclsRunner

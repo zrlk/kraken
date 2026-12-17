@@ -7,7 +7,7 @@ link** (`EnvG/X64AdjLink.lean`): one x64 thread running a single
 The thread has the empty plan (its write is not a release) and the
 location's release predicate is `Pred.emp` (pure), so `RmwOkCAdj` holds from
 a share of `top` alone. The run is by `vcgen` (`cfgEnv_partial` in the counted
-`EnvGCAdjX`), the static checks by `dirs_phase1FX` / `dirs_no_fault`; the
+`EnvGCAdjX`), the static checks by `dirs_phase1FX` / `dirs_no_fault_code_in`; the
 start by `qx64CAdj_of_partialTripleEnv` and `invGFCAdjX_init`.
 -/
 import Kraken.Promising.SLR.EnvG.X64AdjVCGen
@@ -63,8 +63,10 @@ theorem smokeX_phase1FX [Executable.ValidLayout (layout smokeX)] : Phase1TreeFX 
   dirs_phase1FX smokeX
   all_goals try simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, DetAccess, SingleAccessS2]
 
-theorem smokeX_noFault : DirsNoFault (layout smokeX) := by
-  dirs_no_fault smokeX
+/-- The smoke text never faults where an environment restricted to an
+aligned `S` runs it (rule H). -/
+theorem smokeX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout smokeX) := by
+  dirs_no_fault_code_in smokeX hS
 
 section Run
 
@@ -110,9 +112,10 @@ noncomputable def smokeRule (t : BitVec 64) [Executable.ValidLayout (layout smok
     (fun x hx => by simp only [List.mem_singleton] at hx; subst hx; simp) smokeX_phase1FX postOfX_end
     (not_instrStepEnv_of_end_labels _ 1) fun _ _ _ _ _ _ _ _ _ _ => trivial
 
-theorem smokeRule_noFault (t : BitVec 64) [Executable.ValidLayout (layout smokeX)] :
-    NoFaultRuleF (smokeRule t) :=
-  noFaultRuleF_ofSafelyEnvGFCAdjX_struct _ _ _ _ _ _ smokeX_noFault
+/-- The smoke thread's rule excludes faults, for an 8-byte aligned `t`. -/
+theorem smokeRule_noFault (t : BitVec 64) [Executable.ValidLayout (layout smokeX)]
+    (hal : SharedEnv.Layout.Aligned [(t, 8)]) : NoFaultRuleF (smokeRule t) :=
+  noFaultRuleF_ofSafelyEnvGFCAdjX_struct_in _ _ _ _ _ _ (smokeX_noFault hal)
 
 /-- **`NPSafeF` of the smoke thread at the initial configuration** (a share
 of `top` in its initial resource, `Pred.emp` at `top`, `rdi = t`, `top` not in

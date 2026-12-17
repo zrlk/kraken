@@ -14,9 +14,8 @@ reachable under `Arch.armv8`, for all layouts.
   (`DonePop.mono`, `DoneCbz.mono`) and `prom = []` makes the resource the
   thread's (`hB_w`).
 - **Rules**: `ThreadRuleRXF.ofSafelyEnvGFCAdj` from `worker_envGCAdj`
-  (`EnvG/Treiber2VCGen.lean`), with `Phase1TreeF`; per-thread no-fault by
-  `noFaultRuleF_ofSafelyEnvGFCAdj_struct` (`DirsNoFault`), unconditional in
-  the threads' promises (`wRule_noFault`).
+  (`EnvG/Treiber2VCGen.lean`), with `Phase1TreeF`; no per-thread no-fault
+  statement (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 - **Start**: `invGFCAdj_init` at `σInit` with `tRes`/`ghost₀`
   (`EnvG/Treiber2Ghost.lean`), `QA64CAdj` by `qa64CAdj_of_partialTripleEnv`
   (`EnvG/AdjVCGenA64.lean`, an instance of the generic
@@ -101,10 +100,6 @@ theorem hB_w (P : Params) {w : Nat} (hw : w < 2) : ∀ (c : Config isa) (t : Thr
 noncomputable def wRule (P : Params) (w : Nat) (hw : w < 2) : ThreadRuleRXF (I := isa) Arch.armv8 (TB2 P) w :=
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postW P w) (plan_valid P w) treiber2Worker_rmwLive
     treiber2Worker_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_w P hw)
-
-/-- **Thread `w`'s rule excludes faults** (unconditional in promises). -/
-theorem wRule_noFault (P : Params) (w : Nat) (hw : w < 2) : NoFaultRuleF (wRule P w hw) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ treiber2Worker_noFault
 
 end Rule
 

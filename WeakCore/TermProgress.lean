@@ -136,6 +136,9 @@ theorem site_eval {p : Prog} {cx : Cx} {ρ : Nat → Nat} {η : TEnv} {th : TTh}
         obtain ⟨-, rt, ws, hea, -⟩ := use_FInv hu hi
         exact ⟨rt, ws, hea⟩
     · cases hop' with
+      | extPeek hpa =>   -- (devMapO) a peek: the argument evaluates (peek_VR)
+        obtain ⟨rt, ws, hea, -⟩ := peek_VR hi.2.1 hpa
+        exact ⟨rt, ws, hea⟩
       | ext hu =>
         obtain ⟨-, rt, ws, hea, -⟩ := use_FInv hu hi
         exact ⟨rt, ws, hea⟩
@@ -238,14 +241,102 @@ theorem pf_progress {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {Init 
     hm h.bf (Or.inl hnp) hwin hRP pwSkel_ok pwSubS_ok pwSig_ok (by rw [hCE]; exact (h.tyRec hth S).1)).1
   exact hstep key
 
+/-! ### An allocating extern site moves by `HavocStep.alloc` -/
+
+/-- A lendable cell type has accesses and a zero fill of the same width. -/
+theorem lendCell_accsZero : ∀ (τ : Ty), τ.lendCellOK = true →
+    ∃ us zs, accs τ = some us ∧ zeroWords τ = some zs ∧ zs.length = nWords us := by
+  intro τ
+  induction τ with
+  | fix sg w =>
+      intro _
+      exact ⟨[.one], [.num 0], by first | rfl | simp [accs], by first | rfl | simp [zeroWords], by first | rfl | simp [nWords, Acc.size]⟩
+  | lanes sg w =>
+      intro _
+      exact ⟨[.one], [.num 0], by first | rfl | simp [accs], by first | rfl | simp [zeroWords], by first | rfl | simp [nWords, Acc.size]⟩
+  | prod a b iha ihb =>
+      intro hd
+      simp only [Ty.lendCellOK, Bool.and_eq_true] at hd
+      obtain ⟨ua, za, hua, hza, hla⟩ := iha hd.1
+      obtain ⟨ub, zb, hub, hzb, hlb⟩ := ihb hd.2
+      exact ⟨ua ++ ub, za ++ zb, by simp [accs, hua, hub], by simp [zeroWords, hza, hzb],
+        by rw [List.length_append, nWords_append, hla, hlb]⟩
+  | _ => intro hd; simp [Ty.lendCellOK] at hd
+
+/-- The length of `m` copies of a block. -/
+theorem prg_flatten_len {α : Type} (zs : List α) : ∀ m : Nat, ((List.replicate m zs).flatten).length = m * zs.length
+  | 0 => by simp
+  | m + 1 => by
+      have ih := prg_flatten_len zs m
+      first
+        | (rw [List.replicate_succ, List.flatten_cons, List.length_append, ih, Nat.add_mul, Nat.one_mul, Nat.add_comm])
+        | (simp only [List.replicate_succ, List.flatten_cons, List.length_append, ih]; rw [Nat.add_mul]; omega)
+
+/-- **An allocating extern site (`lnNew`/`takeBack`) with no promise out has a certified alloc move**: the
+zero fill (`lnNew`'s cells; take-back words for `takeBack`, `zero_takeW`), certified by the empty run (the thread
+keeps no promise). -/
+theorem alloc_movesBy {p : Prog} {k : Promises.Knobs} {arch : Arch} {cx : Cx} {ρ : Nat → Nat} {η : TEnv}
+    {c : Cfg} {i : Nat} {th : TTh} {x : String} {n : ExtName} {a : At} {e : Expr}
+    (hth : c.ths[i]? = some th) (hterm : th.term = .let_ x (.ext n a) e) (hp : th.promises = [])
+    (hal : n.isAlloc = true)
+    (hT : Typed p cx th.term) (hi : FInv ρ η th.σs (Resume p th.stack) cx th.env) :
+    ∃ c', HavocStep k arch c i c' ∧ Certified p k arch c' i := by
+  have hi0 : i < c.ths.size := lt_of_get hth
+  have hnm : ∃ d τ kI, n = .lnNew d τ kI ∨ n = .takeBack d τ kI := by
+    cases n <;> first | exact ⟨_, _, _, Or.inl rfl⟩ | exact ⟨_, _, _, Or.inr rfl⟩ | simp [ExtName.isAlloc] at hal
+  obtain ⟨d, τ, kI, hnm⟩ := hnm
+  have hT1 := hT
+  rw [hterm] at hT1
+  cases hT1 with
+  | let_ hop _ =>
+    cases hop with
+    | extPeek _ hpk _ _ _ =>
+      have key : ∀ n : ExtName, n.isPeek = true → n.isAlloc = true → False := by
+        intro n; cases n <;> simp [ExtName.isPeek, ExtName.isAlloc]
+      exact (key n hpk hal).elim
+    | ext hu hok hsub _ =>
+      obtain ⟨hi1, rt, ws, hev, hvr1, hl1⟩ := use_FInv hu hi
+      have hvr := VR_sub hi1.1 hsub _ _ hvr1
+      have hwc : (shp rt).wc ≠ none := by rw [shp_wc]; exact hl1.2.2.1
+      have hm : numOf (ws.drop 1) = some (ev ρ kI) := by
+        rcases hnm with rfl | rfl <;> exact TermAllocStep.extArg_opqInt hvr hwc
+      have hd : τ.lendCellOK = true := by
+        rcases hnm with rfl | rfl <;> simpa [ExtName.ok] using hok
+      obtain ⟨us, zs, hus, hzs, hlz⟩ := lendCell_accsZero τ hd
+      have hlen : ((List.replicate (ev ρ kI) zs).flatten).length = ev ρ kI * nWords us := by
+        rw [prg_flatten_len, hlz]
+      have hv : (∃ zs', n = .lnNew d τ kI ∧ zeroWords τ = some zs' ∧
+            (List.replicate (ev ρ kI) zs).flatten = (List.replicate (ev ρ kI) zs').flatten) ∨
+          (n = .takeBack d τ kI ∧ ∀ j, j < ev ρ kI →
+            TakeW τ (((((List.replicate (ev ρ kI) zs).flatten).map cst).drop (j * nWords us)).take (nWords us))) := by
+        rcases hnm with h | h
+        · exact .inl ⟨zs, h, hzs, rfl⟩
+        · refine .inr ⟨h, fun j hj => ?_⟩
+          have hT0 := TermAllocStep.zero_takeW τ zs hd hzs
+          have hs := TermAllocStep.slice_replicate (zs.map cst) (ev ρ kI) j hj
+          rw [List.length_map, hlz] at hs
+          rw [List.map_flatten, List.map_replicate, hs]
+          exact hT0
+      refine ⟨_, .alloc hth hterm hp hev hm hd hus hlen hv, _, .refl _, ?_⟩
+      have hpr := (TermAllocStep.allocBufL_grows (freshLabel c.lbase c.n i th.nalloc) (ev ρ kI * nWords us)
+        ((List.replicate (ev ρ kI) zs).flatten) (stOf c.mem c.pairs th)).2.1
+      have hsp : (stOf c.mem c.pairs th).promises = [] := hp
+      first
+        | simp [noPromises, Array.set!, hi0, withS, hpr, hsp]
+        | simp [noPromises, Array.set!, hi0, withS, allocBufL, stOf, hp]
+
 end
 
 /-! ## Progress -/
 
-/-- (M1) Every extern call admits some result list (`resultsL` is never empty; `devChoice w`: the value 0). -/
-theorem exists_admits (n : ExtName) (i : Nat) (ws : List Word) (tr : List Event) : ∃ rs, n.Admits i ws tr rs := by
+/-- (M1) Every extern call admits some result list (`resultsL` is never empty; `devChoice w`: the value 0).
+Except an allocating one (`lnNew`/`takeBack`: `resultsL` is `[]`, no extern step; its move is `HavocStep.alloc`,
+`alloc_movesBy`), hence `hna`. -/
+theorem exists_admits (n : ExtName) (hna : n.isAlloc = false) (i : Nat) (ws : List Word) (tr : List Event) :
+    ∃ rs, n.Admits i ws tr rs := by
   have hne : n.resultsL i ws tr ≠ [] := by
-    cases n <;> rcases ws with _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, ws⟩⟩⟩⟩ <;>
+    cases n <;> (try simp [CoreTerm.ExtName.isAlloc] at hna) <;>
+      rcases ws with _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, ws⟩⟩⟩⟩ <;>
       simp [CoreTerm.ExtName.resultsL, List.range_eq_nil]
   obtain ⟨rs, hrs⟩ := List.exists_mem_of_ne_nil _ hne
   exact ⟨rs, (mem_resultsL _ _ _ _ _).1 hrs⟩
@@ -296,7 +387,10 @@ theorem progress_main {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Term
             · exact absurd ⟨x, a, e, hterm, hpm⟩ hpk
             · exact Or.inr (by rw [hpm]; rfl)
           · exact Or.inl hn
-        obtain ⟨rs, hadm⟩ := exists_admits n i ws c.trace
+        -- an allocating extern moves by `HavocStep.alloc` (MovesBy's 5th disjunct)
+        by_cases hal : n.isAlloc = true
+        · exact .inl (.inr (.inr (.inr (.inr (alloc_movesBy hth hterm hp hal hT hi)))))
+        obtain ⟨rs, hadm⟩ := exists_admits n (by simpa using hal) i ws c.trace
         exact .inl (.inr (.inr (.inr (.inl ⟨_, x, n, a, e, th, rt, ws, rs, hth, hterm, fun _ => hp, hen, hev, hadm,
           ⟨_, .refl _, by rw [extCfg_noPromises hth, hp]; rfl⟩, rfl⟩))))
     · have hPSc : TermScope.ProgScopeOK p = true := TermScope.ProgScopeOKW.scope O.progScope
@@ -353,6 +447,9 @@ theorem stuck_sharp {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i :
       | casEq h1 h2 => rw [hth] at h1; cases h1; rw [hterm] at h2; cases h2
       | casNe h1 h2 => rw [hth] at h1; cases h1; rw [hterm] at h2; cases h2
       | fetch h1 h2 => rw [hth] at h1; cases h1; rw [hterm] at h2; cases h2
+      | alloc h1 h2 _ _ _ _ _ _ h9 =>   -- (Lend) `.ext` matches `.park`; the alloc kind refutes it
+        rw [hth] at h1; cases h1; rw [hterm] at h2; cases h2
+        rcases h9 with ⟨_, h, -⟩ | ⟨h, -⟩ <;> cases h
 
 /-- **Progress (configuration level).** A reachable configuration (final or not) has a machine move, or every
 unfinished thread is stuck for a listed reason. -/

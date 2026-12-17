@@ -218,7 +218,8 @@ theorem hxa_R (E : Entry) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.se
   have hu : 1 ≤ (MS).units 1 q.1.τ := Spike.Lib.LowerA64.arOf_units_pos (Λ := (Ly).Λ) q.2.toS.accs
   have hcl : 2 ≤ (MS).cells := show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide
   have hAL : Spike.Lib.HeapLand.AllocLand (Spike.Lib.WakeOD.arW hp IW).heap (Spike.Lib.WakeOD.arW hp IW).cells A 1 := by
-    show (MS).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MS).heap + 16 * (MS).cells ∧ 1 + 1 ≤ (MS).cells
+    have hh8 : (MS).heap % 8 = 0 := q.2.toS.heap8
+    show (MS).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MS).heap + 16 * (MS).cells ∧ 1 + 1 ≤ (MS).cells ∧ A % 8 = 0
     rw [hf] at hAo; omega
   exact ⟨hAL, .inr ⟨l, A, 1, hl, hAL, rfl, rfl, (h1 l A 1 hl hAL).2.1 s c hB⟩⟩
 

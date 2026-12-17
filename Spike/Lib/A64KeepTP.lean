@@ -372,6 +372,13 @@ theorem tall_access {σ : Type} {P : σ → Prop} {ds : Decls} {a : BitVec 64} {
   · exact h _
   · simp only [TAll]
 
+theorem tall_accessH {σ : Type} {P : σ → Prop} {ds : Decls} {st : Bool} {a : BitVec 64} {n : Nat}
+    {k : Loc → EvTree σ} (h : ∀ l, TAll P (k l)) : TAll P (accessH ds st a n k) := by
+  simp only [accessH_eq, EvTree.accessChecked]
+  split
+  · exact tall_access h
+  · simp only [TAll]
+
 theorem tall_map {σ τ : Type} {P : τ → Prop} (f : σ → τ) :
     ∀ {tr : EvTree σ}, TAll (fun s => P (f s)) tr → TAll P (tr.map f)
   | .done _, h => h
@@ -388,15 +395,17 @@ theorem tall_caspTree {σ : Type} {P : σ → Prop} {ds : Decls} {k : RmwKind} {
     {c1 c2 n1 n2 : w.type} {ret : w.type → w.type → EvTree σ} (h : ∀ o1 o2, TAll P (ret o1 o2)) :
     TAll P (caspTree ds k addr c1 c2 n1 n2 ret) := by
   unfold caspTree
+  split
+  · simp only [TAll]
   simp only [TAll]
   intro succ rev
   split
-  · refine tall_access fun l v => tall_access fun l' v' => ?_
+  · refine tall_accessH fun l v => tall_accessH fun l' v' => ?_
     dsimp only
     split
     · exact h _ _
     · intro i; exact i.elim0
-  · refine tall_access fun l v => tall_access fun l' v' => ?_
+  · refine tall_accessH fun l v => tall_accessH fun l' v' => ?_
     dsimp only
     split
     · exact h _ _
@@ -407,8 +416,8 @@ theorem tall_toEv (ds : Decls) {P : MachineData × Int64 → Prop} (e : Effects)
   induction e with
   | done a => exact id
   | unimplemented _ => intro _; trivial
-  | nonmem_load dmem addr w ret ih => intro h; exact tall_access fun _ v => ih _ _ (h _ _)
-  | @nonmem_store dmem addr w v ret ih => intro h; exact tall_access fun _ _ => ih _ (h _)
+  | nonmem_load dmem addr w ret ih => intro h; exact tall_accessH fun _ v => ih _ _ (h _ _)
+  | @nonmem_store dmem addr w v ret ih => intro h; exact tall_accessH fun _ _ => ih _ (h _)
   | @undefined α inst ret ih =>
     intro h
     cases inst with
@@ -419,26 +428,30 @@ theorem tall_toEv (ds : Decls) {P : MachineData × Int64 → Prop} (e : Effects)
   | require_write_access _ _ ok ih => intro h; exact ih () h
   | require_exec_access _ ok ih => intro h; exact ih () h
   | @unaligned_sp _ _ => intro _; trivial
-  | sync_load k x dmem addr w ret ih => intro h; exact tall_access fun _ v => ih _ _ (h _ _)
-  | @sync_store k x dmem addr w v ret ih => intro h; exact tall_access fun _ b => ih _ _ (h _ _)
-  | rmw k nr dmem addr w op ret ih => intro h; exact tall_access fun _ v => ih _ _ (h _ _)
+  | sync_load k x dmem addr w ret ih => intro h; exact tall_accessH fun _ v => ih _ _ (h _ _)
+  | @sync_store k x dmem addr w v ret ih => intro h; exact tall_accessH fun _ b => ih _ _ (h _ _)
+  | rmw k nr dmem addr w op ret ih => intro h; exact tall_accessH fun _ v => ih _ _ (h _ _)
   | fence k ok ih => intro h; exact fun _ => ih () h
   | sync_load_pair k x dmem addr w ret ih =>
     intro h
     simp only [toEv]
     split
-    · exact tall_access fun _ v => ih _ _ _ (h _ _ _)
-    · exact tall_access fun _ v1 => tall_access fun _ v2 => ih _ _ _ (h _ _ _)
+    · exact tall_accessH fun _ v => ih _ _ _ (h _ _ _)
+    · split
+      · simp only [TAll]
+      · exact tall_accessH fun _ v1 => tall_accessH fun _ v2 => ih _ _ _ (h _ _ _)
   | @sync_store_pair k x dmem addr w v1 v2 ret ih =>
     intro h
     simp only [toEv]
     split
-    · exact tall_access fun _ b => ih _ _ (h _ _)
-    · refine tall_access fun _ b => ?_
-      dsimp only
-      split
-      · exact tall_access fun _ _ => ih _ _ (h _ _)
-      · exact ih _ _ (h _ _)
+    · exact tall_accessH fun _ b => ih _ _ (h _ _)
+    · split
+      · simp only [TAll]
+      · refine tall_accessH fun _ b => ?_
+        dsimp only
+        split
+        · exact tall_accessH fun _ _ => ih _ _ (h _ _)
+        · exact ih _ _ (h _ _)
   | @rmw_pair k dmem addr w c1 c2 n1 n2 ret ih =>
     intro h; exact tall_caspTree fun _ _ => ih _ _ _ (h _ _ _)
   | syscall _ _ _ => intro _; trivial

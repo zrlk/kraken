@@ -233,7 +233,7 @@ the emitted sections; wake's `WakeOD.hok_W`, by `Rt.ArenaW.arOf_ok`, as `Arena.O
 `pub`). -/
 theorem har_W (hc : Spike.Lib.A64.Rt.CtrZ o) : (AW).OK :=
   let h := Spike.Lib.A64.Rt.ArenaW.arOf_ok (Spike.Lib.PlaceW.link IH hpw) hc
-  ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt⟩
+  ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt, h.heap8⟩
 
 end ToPrem
 

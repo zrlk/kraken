@@ -115,10 +115,11 @@ theorem hello1_main_prologue_segW {W : Frag isa} {K : State → State → Prop}
       ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (64 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = xFrRegs 64 (v.setWidth 64) σ.regs →
-          σ'.slot = xStSlots σ'.regs [(.rdi, -8, 4)] (xS1 σ).slot → nb.J σ' c) :
+          σ'.slot = xStSlots σ'.regs [(.rdi, -8, 4)] (xS1 σ).slot → nb.J σ' c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_main", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofW hp hend hello1_mainPro (by decide) hF hR hlo hhi (by decide) hpc ho hW hedge
+  prologue_seg_ofW (hfs8 := hfs8) hp hend hello1_mainPro (by decide) hF hR hlo hhi (by decide) hpc ho hW hedge
 
 /-- **`wc_rodata`'s prologue** in any valid layout of `hello1Cells`. Its
 states lie in `W`, none moved by `K` (`hW`). -/
@@ -136,10 +137,11 @@ theorem hello1_rodata_prologue_segW {W : Frag isa} {K : State → State → Prop
       ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (32 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = xFrRegs 32 (v.setWidth 64) σ.regs →
-          σ'.slot = xStSlots σ'.regs [] (xS1 σ).slot → nb.J σ' c) :
+          σ'.slot = xStSlots σ'.regs [] (xS1 σ).slot → nb.J σ' c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_rodata", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofW hp hend hello1_rodataPro (by decide) hF hR hlo hhi (by decide) hpc ho hW hedge
+  prologue_seg_ofW (hfs8 := hfs8) hp hend hello1_rodataPro (by decide) hF hR hlo hhi (by decide) hpc ho hW hedge
 
 /-- **`wc_main`'s prologue** in any valid layout of `hello1Cells`. Its
 states lie in `W`, none moved by `K` (`hW`). -/
@@ -158,10 +160,11 @@ theorem hello1_wc_prologue_segW {W : Frag isa} {K : State → State → Prop}
         (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (80 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = xFrRegs 80 (v.setWidth 64) σ.regs →
           σ'.slot = xStSlots σ'.regs [(.rdi, -8, 4), (.rsi, -16, 4), (.rdx, -24, 4), (.rcx, -32, 4), (.r8, -40, 4)]
-            (xS1 σ).slot → nb.J σ' c) :
+            (xS1 σ).slot → nb.J σ' c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofW hp hend hello1_wcPro (by decide) hF hR hlo hhi (by decide) hpc ho hW hedge
+  prologue_seg_ofW (hfs8 := hfs8) hp hend hello1_wcPro (by decide) hF hR hlo hhi (by decide) hpc ho hW hedge
 
 /-- **S6: `scc_rt_main`'s `exit_group` tail** in any valid layout of
 `hello1Cells`: from the return of `wc_main` (`%rbp` at `-8`, its offset

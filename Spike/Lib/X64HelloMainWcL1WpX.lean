@@ -203,7 +203,11 @@ theorem hWp_L1GX (hp : o.prog = SccCode.helloCells) (hpa : Scc.Sem.X64.cellsOf a
   have ha : tcbM (Ly) ≠ NT := hs.tcb_a 1 (by decide)
   have hW := Spike.Lib.X64.HelloPh.tcbWH_notG_W hpw IH hA13
   have hbW : BandOnP (Ly) (RW) (-304) 8 := bandOnP_RW hpw i0
-  have h := Spike.Lib.X64.HelloPh.WcWfRX.wcPreW_WSgHX (a := NT) (ar := AR) (p := helloSrc) (Dt := DtW)
+  have h := Spike.Lib.X64.HelloPh.WcWfRX.wcPreW_WSgHX
+    (hL8 := by
+      show (Spike.Lib.X64.Flow.Ret0.limA (tpOf (Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64))).toNat % 8 = 0
+      rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]
+      exact (Ly).words_al _ ((Ly).fld_mem (i := 1) (by decide))) (a := NT) (ar := AR) (p := helloSrc) (Dt := DtW)
     (Cl := Spike.Lib.X64.HelloPh.ClH (Ly)) (Ctx := Ctx1 l b n) (lbl := Spike.Lib.X64ConsumerA.upd (LB) l b)
     (lsize := Spike.Lib.X64ConsumerA.updN lsW l n) (frM := Spike.Lib.X64HelloRdCf.frH (c0S lbs).env)
     (X0 := X0WH (Ly) (AX)) (rS := RS0) (t := TV) (ms := MS) (F := FW) hprog hlo hΛ hlab
@@ -322,10 +326,15 @@ theorem hWs_L1GX (hp : o.prog = SccCode.helloCells) (hpa : Scc.Sem.X64.cellsOf a
     obtain ⟨w0, w1, w2, mw, hc0⟩ := hJ_L1 (lbs := lbs) hpw i0 σ _ hjσ
     have hτ := (Spike.Lib.X64.HelloPh.MainWcL1Q.box_c0H q.2 hc0).2.1
     refine ⟨hc.1.1, fun m hm => hc.2 m hm.1, Spike.Lib.X64.WakePh.WcWfR.not_ownW (heap := (MS).heap)
-      (cells := (MS).cells) (ctr := (MS).ctr) (Spike.Lib.X64.HelloPh.HrdArena.offH_own hpw i0 hA13) (.inr ?_)⟩
-    rw [hτ, hu2, hcl] at hle
-    rw [hτ, hf1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hh]; omega), hh, hcl]
-    omega
+      (cells := (MS).cells) (ctr := (MS).ctr) (Spike.Lib.X64.HelloPh.HrdArena.offH_own hpw i0 hA13) (.inr ?_), ?_⟩
+    · rw [hτ, hu2, hcl] at hle
+      rw [hτ, hf1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hh]; omega), hh, hcl]
+      omega
+    · have h8 : (MS).heap % 8 = 0 := q.2.toS.heap8
+      rw [hh] at h8
+      rw [hτ, hu2, hcl] at hle
+      rw [hτ, hf1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (b := 2 ^ 64) (by rw [hh]; omega), hh]
+      omega
   exact Spike.Lib.X64.HelloPh.WcWfS.wcSp0W_nsH hprog h
 
 end Spike.Lib.X64.HelloPh.MainWcL1Wp

@@ -114,12 +114,13 @@ theorem seg_mainPost (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeP
     (hra : Int64.ofBitVec ra = (_root_.Executable.labels exe).label mainSp0)
     (hexit : ∀ g s c, WaitLoop.Past c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) c →
       At exe endPc (Rg g) (Fg g) ⟨(_root_.Executable.labels exe).label mainSp0 + 4 + 4 + 4, ⟨0, []⟩,
-        fun σ _ => σ.regs.X0.toBitVec = 0#64⟩ s c → ¬ ms.abortAt s → MainExit p ms s c 0) :
+        fun σ _ => σ.regs.X0.toBitVec = 0#64⟩ s c → ¬ ms.abortAt s → MainExit p ms s c 0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegL p lbl ms (At exe endPc (Rg g0) (Fg g0) (pN pfxM (_root_.Executable.labels exe).label cP A (fp g0) ra tp .cb))
       (fun _ _ => False) :=
   ((seg_parent hp hend (hF g0) (hR g0) (hal g0) (by have := hlo g0; omega) (by have := hhi g0; omega)
       hrun).toL.seq
-    (WaitLoop.seg_waitLoopP hF hR hal hlo (fun g => by have := hhi g; omega) hterm hev hval htag hdm hcode hentry
+    (WaitLoop.seg_waitLoopP (hlbl8 := hlbl8) hF hR hal hlo (fun g => by have := hhi g; omega) hterm hev hval htag hdm hcode hentry
       hK hS htp4 hpcode hpentry hsp3 htls g0)).seq
     (SegL.exists_pre fun g => SegL.exists_pre fun x' =>
       (seg_waitExit hp hend (hF g) (hR g) (hal g) (by have := hlo g; omega) (hhi g) hK hra (hexit g) x').toL)

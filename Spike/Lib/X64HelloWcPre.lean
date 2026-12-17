@@ -167,7 +167,7 @@ theorem hello_wc_pre_segW {W : Frag isa} {K : State → State → Prop}
   obtain ⟨h0, hgap⟩ := hin
   let lab := (_root_.Executable.labels exe).label
   have e26 : lab ".Lwc_main.x0" = lab ".Lwc_main.entry" + Int64.ofNat 26 := label_labelGapB hp hgap
-  refine SegW.seq (prologue_seg_ofW hp hend hello_wcPro (nb := ⟨lab ".Lwc_main.entry", oWRH, wcJH J0⟩)
+  refine SegW.seq (prologue_seg_ofW (hfs8 := fun σ c hJ => (hlim σ c hJ).al) hp hend hello_wcPro (nb := ⟨lab ".Lwc_main.entry", oWRH, wcJH J0⟩)
     (by decide) hF hR
     (by show R.lo ≤ -8 - (128 : Int64).toInt; rw [show (128 : Int64).toInt = 128 from rfl]; omega) (by omega)
     (by decide) rfl (by show SO.le oWRH (oF 128) = true; decide) hW.pro ?_)

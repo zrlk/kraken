@@ -318,7 +318,7 @@ theorem allocTcbG_segW {W : Frag isa} {K : State → State → Prop} {kp : Nat} 
     obtain ⟨h1, h2, h3, h4, h5⟩ := AllocTcb.atArg_walkG (_root_.Executable.labels exe).label _ hJ ha
     exact .inl ⟨TN.rmw, by rw [h1]; exact ofNat_add' _ 146 12, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case rmw =>
-    refine ownXadd_ndW (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ownXadd_ndW (hA8 := htcb.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := AllocTcb.lenL) (off := 158) rfl) htcb.own (hW TN.rmw)
       fun m σ c _ hD hJ => ?_
     dsimp only [tcbNG] at hJ ⊢
@@ -405,7 +405,7 @@ theorem allocTcbG_segW {W : Frag isa} {K : State → State → Prop} {kp : Nat} 
       rw [← hc]; simp [bAddr, Reg64s.get64]
     have hv : σ.regs.get64 .rax = q.h ||| 1#64 <<< 36 := by rw [← ha]; rfl
     rw [hb, hv]
-    exact ⟨hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
+    exact ⟨hhdr.al, hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
       .refl q.c0, .inl ⟨TN.ret, ofNat_add' _ 140 3, rfl, rfl, hJ⟩⟩
   case ret =>
     tnodeWA AllocTcb.atRet AllocTcb.atRet_ok AllocTcb.okL 143 11 AllocTcb.retL (hW TN.ret)

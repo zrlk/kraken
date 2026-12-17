@@ -171,7 +171,8 @@ theorem hello_start_wc_h0G {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
     (hret : ∀ v m0 σC σ c, (rX ((MSF) [FR]) (Ly).lab lblS (J1 σC) .sp0).J σ c → Jp v m0 σC σ c)
     (hPw : ∀ v m0 σC, MainWcPS (WP) KR helloSrc lblS (MSF) (Ly).exe (Ly).endPc (swR v (-helloLsw) 0) helloD
       (FS (Ly) RS helloLsw 0#64 v) (FR) m0 σC (Jp v m0 σC) (Jp' v m0 σC) (Jx1 v m0 σC) (J2 v m0 σC) (J2' v m0 σC)
-      (J3 v m0 σC) (J4 v m0 σC) (J5 v m0 σC) (Jr v m0 σC) (Jr1 v m0 σC) t) :
+      (J3 v m0 σC) (J4 v m0 σC) (J5 v m0 σC) (Jr v m0 σC) (Jr1 v m0 σC) t)
+    (hlbl8 : ∀ l a, lblS l = some a → a % 8 = 0 := by assumption) :
     SegWS (WP) KR helloSrc lblS (MSF)
       ((At (Ly).exe (Ly).endPc (entryR E) (fun m => FWN m ∧ Spike.Lib.A64Consumer.Pz RS m)
         (entryN (Ly).lab (c0S lbs))).at [])
@@ -185,7 +186,8 @@ theorem hello_start_wc_h0G {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
             (rX ((MSF) [FR]) (Ly).lab lblS (J1 σC) .abort) s c) [FR] s c fs) := by
   have hp : o.prog = SccCode.helloProg := Except.ok.inj (hpa.symm.trans hhp)
   have hme' : (Ly).Λ.imms Scc.Sem.SrcSem.setupTerm "me" 0 = some (tcb0 (Ly).Λ) := hme
-  exact Spike.Lib.A64.HelloPh.StartPlace.hello_start_wc_place hpw i hE hp hlo0
+  exact Spike.Lib.A64.HelloPh.StartPlace.hello_start_wc_place
+    (hlbl8 := hlbl8) hpw i hE hp hlo0
     Spike.Lib.A64.HelloPh.C0S.c0S_ctl (Spike.Lib.A64.HelloPh.C0S.placedSE_c0S hme') rfl hA13
     (Spike.Lib.WakeOSide.hro_W hpw i) (Spike.Lib.A64.HelloPh.C0S.cfacts_c0S hme')
     (Spike.Lib.A64.WakePh.StartPlaceLy.hfree_W hpw i hstat ls)

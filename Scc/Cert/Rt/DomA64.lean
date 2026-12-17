@@ -233,6 +233,17 @@ theorem lse2Effects_ed {s : State} (he : ExeWide s.exe) {e : Effects} (h : lse2E
     · cases h
   · cases h
 
+/-- A leaf of an alignment-checked access (rule H) is a leaf of its
+continuation: the unaligned branch is a fault, and so is an unresolved access. -/
+theorem accessH_leaf {σ : Type} {ds : Decls} {strict : Bool} {a : BitVec 64} {n : Nat} {k : Loc → EvTree σ} {x : σ}
+    (hl : TreeLeaf (accessH ds strict a n k) x) : ∃ l, TreeLeaf (k l) x := by
+  unfold accessH EvTree.accessChecked EvTree.access at hl
+  split at hl
+  · split at hl
+    · exact ⟨_, hl⟩
+    · exact hl.elim
+  · exact hl.elim
+
 /-- **`toEv` of domain-keeping effects**: every leaf maps exactly `D`. -/
 theorem toEv_leaf {ds : Decls} {D : DataMem} {e : Effects} (h : ED D e) {x : MachineState}
     (hl : TreeLeaf (toEv ds e) x) : SameDom D x.1 := by
@@ -240,17 +251,11 @@ theorem toEv_leaf {ds : Decls} {D : DataMem} {e : Effects} (h : ED D e) {x : Mac
   | done h0 => simp only [toEv, TreeLeaf] at hl; subst hl; exact h0
   | unimplemented | unaligned_sp | syscall => simp only [toEv, TreeLeaf] at hl
   | nonmem_load _ ih | sync_load _ ih =>
-    simp only [toEv, EvTree.access] at hl; split at hl
-    · obtain ⟨_, hl⟩ := hl; exact ih _ hl
-    · exact hl.elim
+    simp only [toEv] at hl; obtain ⟨_, ⟨_, hl⟩⟩ := accessH_leaf hl; exact ih _ hl
   | nonmem_store _ ih =>
-    simp only [toEv, EvTree.access] at hl; split at hl
-    · obtain ⟨_, hl⟩ := hl; exact ih hl
-    · exact hl.elim
+    simp only [toEv] at hl; obtain ⟨_, ⟨_, hl⟩⟩ := accessH_leaf hl; exact ih hl
   | sync_store _ ih | rmw _ ih =>
-    simp only [toEv, EvTree.access] at hl; split at hl
-    · obtain ⟨_, hl⟩ := hl; exact ih _ hl
-    · exact hl.elim
+    simp only [toEv] at hl; obtain ⟨_, ⟨_, hl⟩⟩ := accessH_leaf hl; exact ih _ hl
   | fence _ ih => simp only [toEv, TreeLeaf] at hl; obtain ⟨_, hl⟩ := hl; exact ih _ hl
   | require_read_access _ ih | require_write_access _ ih | require_exec_access _ ih =>
     simp only [toEv] at hl; exact ih _ hl
@@ -260,14 +265,11 @@ theorem toEv_leaf {ds : Decls} {D : DataMem} {e : Effects} (h : ED D e) {x : Mac
   | sync_load_pair _ ih =>
     simp only [toEv] at hl
     split at hl
-    · simp only [EvTree.access] at hl; split at hl
-      · obtain ⟨_, hl⟩ := hl; exact ih _ _ hl
+    · obtain ⟨_, ⟨_, hl⟩⟩ := accessH_leaf hl; exact ih _ _ hl
+    · split at hl
       · exact hl.elim
-    · simp only [EvTree.access] at hl; split at hl
-      · obtain ⟨_, hl⟩ := hl; split at hl
-        · obtain ⟨_, hl⟩ := hl; exact ih _ _ hl
-        · exact hl.elim
-      · exact hl.elim
+      · obtain ⟨_, ⟨_, hl⟩⟩ := accessH_leaf hl
+        obtain ⟨_, ⟨_, hl⟩⟩ := accessH_leaf hl; exact ih _ _ hl
 
 
 /-- **The FEAT_LSE2 semantics on the fragment keeps the private memory's
@@ -295,12 +297,9 @@ theorem execLSE2_dom {s : State} (hs : WideSt s) {t : EvTree State} (h : execLSE
           · simp [Directive.wideOk, Operation.wideOk] at hw
           · cases hx
         · cases hx
-      · unfold exec at h
-        split at h
-        · cases h
-        · cases h
-          obtain ⟨x, hx, rfl⟩ := leaf_of_map _ hl
-          exact toEv_leaf (step_ed hs.2 _) hx k
+      · cases h
+        obtain ⟨x, hx, rfl⟩ := leaf_of_map _ hl
+        exact toEv_leaf (step_ed hs.2 _) hx k
 
 /-- **The AArch64 instance of `Kernel.DomHyps`** on the fragment: every leaf
 keeps `WideSt` and the private memory's domain; the ABI's return,

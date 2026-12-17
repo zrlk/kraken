@@ -235,6 +235,36 @@ theorem threadStepW {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : S
             exact ⟨c1, (cutSto_some.1 h1).1, (cutSto_some.1 h1).2⟩)
   exact ⟨Eg', Tot', HP', HS', cr', db', hSys, hO, hX, ⟨hE1.1, hE1.2, hW⟩, hC⟩
 
+/-- (Lend, F7) **The alloc arm with the witness frame**: `threadStepW`'s twin over `TermSpawn.sysInvO_allocRW`
+(`HavocStep.alloc`). -/
+theorem allocStepW {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : StepsE p k arch c₀ c)
+    {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res}
+    (hN : SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db) (hOL : OwnLive Eg c) (hObs : ObsAll Eg c)
+    {j : Nat} (hh : HavocStep k arch c j c') (hM : AllocMove c j c') (hcert : Certified p k arch c' j) :
+    ∃ (Eg' : GEnv) (Tot' HP' : Nat → Res) (HS' : Res) (cr' db' : Nat → Ts → Res),
+      SysInvN p k arch Init (fun _ => True) c' Eg' Tot' HP' HS' cr' db' ∧ OwnLive Eg' c' ∧ ObsAll Eg' c' ∧
+        WitExt c.ths.size j Eg Eg' Tot Tot' db db' := by
+  have O := obl_of_setting S
+  obtain ⟨pl, hPI⟩ := TermPoolThread.poolInv_of hN.pool
+  obtain ⟨Eg', Tot', HP', HS', cr', db', hSys, hO, hX, hE1, hW⟩ :=
+    sysInvO_allocRW O (TermMain.poolStaging_of O) (TermFgnNew.fgnNew_of O.scope) hrun hN ⟨hh, hM⟩ hcert hPI hOL hObs
+      (fun Eg' => StoIniExt Eg Eg')
+      (fun th r S0 ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z hPub hPfrP hS hF0 => by
+        have hfr : ∀ l, FreshIn (gOf p k arch c j) th.nalloc r.2.2.nalloc l → Eg.sto l = none := by
+          intro l hf
+          obtain ⟨q, hq1, -, hq⟩ := hf
+          have h2 : Eg.sto (freshLabel c.lbase c.n j q) = none := (X.inv.fresh j th X.hth q hq1).1
+          have h3 : l = freshLabel c.lbase c.n j q := hq
+          rw [h3]; exact h2
+        refine ⟨fun l cl hl => ?_, fun l => ?_⟩
+        · simp only [EgT, GEnv.withFp, GEnv.post]
+          split
+          · rename_i hf; rw [hfr l hf] at hl; cases hl
+          · exact hl
+        · show Eg.ini l ≤ E'.ini l
+          exact (hF0.2.2.2.2.1 l).1)
+  exact ⟨Eg', Tot', HP', HS', cr', db', hSys, hO, hX, ⟨hE1.1, hE1.2, hW⟩⟩
+
 /-- **The promise arm with the witness frame.** -/
 theorem promStepW {c₀ c : Cfg} (S : Setting p k arch Init c₀) (hrun : StepsE p k arch c₀ c)
     {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res}
@@ -312,19 +342,21 @@ and the thread count are unchanged, and `SysInvN` is kept with the same witness 
 theorem havoc_frame {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c c' : Cfg}
     {Eg : TermCut.GEnv} {Tot HP : Nat → TermSound.Res} {HS : TermSound.Res}
     {cr db : Nat → WeakMem.Ts → TermSound.Res} {i : Nat}
-    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c') :
+    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c')
+    (hna : ¬ AllocMove c i c') :
     c'.mem = c.mem ∧ c'.pairs = c.pairs ∧ c'.ths.size = c.ths.size := by
-  obtain ⟨th', rfl⟩ := TermSetTh.havoc_setC hN hs
-  exact ⟨rfl, rfl, TermSetTh.setC_size⟩
+  rcases TermSetTh.havoc_setC hN hs with ⟨th', rfl, -⟩ | hM
+  · exact ⟨rfl, rfl, TermSetTh.setC_size⟩
+  · exact absurd hM hna
 
 /-- A havoc move keeps `OwnLive` and `ObsAll` for the same global environment. -/
 theorem havoc_ownObs {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c c' : Cfg}
     {Eg : TermCut.GEnv} {Tot HP : Nat → TermSound.Res} {HS : TermSound.Res}
     {cr db : Nat → WeakMem.Ts → TermSound.Res} {i : Nat}
-    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c')
+    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c') (hna : ¬ AllocMove c i c')
     (hOL : TermSpawn.OwnLive Eg c) (hObs : TermSpawn.ObsAll Eg c) :
     TermSpawn.OwnLive Eg c' ∧ TermSpawn.ObsAll Eg c' := by
-  obtain ⟨hm, hp, hz⟩ := havoc_frame hN hs
+  obtain ⟨hm, hp, hz⟩ := havoc_frame hN hs hna
   refine ⟨?_, ?_⟩
   · obtain ⟨h1, h2⟩ := hOL
     exact ⟨fun l cl j a b => hz ▸ h1 l cl j a b, fun l B a => hz ▸ h2 l B a⟩
@@ -337,17 +369,32 @@ views, allocation and undefined counts (`TermSetTh.pSumAt_setC`). -/
 theorem havoc_debt {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c c' : Cfg}
     {Eg : TermCut.GEnv} {Tot HP : Nat → TermSound.Res} {HS : TermSound.Res}
     {cr db : Nat → WeakMem.Ts → TermSound.Res} {i : Nat}
-    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c')
+    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c') (hna : ¬ AllocMove c i c')
     (f : Nat → WeakMem.Ts → TermSound.Res) (key : TermSound.Key) :
     TermMain.Debt c' f key = TermMain.Debt c f key := by
-  obtain ⟨th, -, -, -, -, -, hth, -⟩ := hs.frame
+  obtain ⟨th, -, hth, -⟩ := hs.stF
   obtain ⟨S0, -, hE, -⟩ := hN.thr i th hth
-  obtain ⟨x, acq, a, e, t, u, pw, ws, -, -, -, -, -, rfl⟩ := TermTyped.havoc_shape hth hE hs
+  obtain ⟨x, acq, a, e, t, u, pw, ws, -, -, -, -, -, rfl⟩ := (TermTyped.havoc_shape hth hE hs).resolve_right hna
   have e1 : ({ c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } } : Cfg) =
       TermSetTh.setC c i { th with term := e, env := (x, u, ws) :: th.env } c.trace := rfl
   have hS : TermSetTh.Same th { th with term := e, env := (x, u, ws) :: th.env } := ⟨rfl, rfl, rfl, rfl, rfl⟩
   rw [e1]
   simp only [TermMain.Debt, TermSetTh.setC_size, TermSetTh.pSumAt_setC hth hS]
+
+/-- (Lend, F7) **An alloc move keeps every latest value**: its new messages are at the mover's next fresh label,
+at which memory has no message (`SysInvN.fresh`: such a message would be a promise of the mover, which has none). -/
+theorem alloc_latest_keep {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c c' : Cfg}
+    {Eg : TermCut.GEnv} {Tot HP : Nat → TermSound.Res} {HS : TermSound.Res}
+    {cr db : Nat → WeakMem.Ts → TermSound.Res} {i : Nat}
+    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db) (hM : AllocMove c i c') :
+    ∀ b v, Latest c b v → Latest c' b v := by
+  obtain ⟨th, th', hth, hth', hA⟩ := hM.res
+  obtain ⟨th2, _, hth2, -, -, -, -, -, -, hp, -, -⟩ := hM.st
+  rw [hth] at hth2; cases hth2
+  intro b v hL
+  exact TermAllocStep.allocRes_latest_keep hA (fun t m hm hl => by
+    have hpr := (hN.fresh i th hth th.nalloc (Nat.le_refl _)).2.2.2.2 t m hm hl
+    rw [hp] at hpr; cases hpr) b v hL
 
 /-- `sysInvO_mstepE_ext` for `machineH` moves: a havoc move keeps the witness. -/
 theorem sysInvO_mstepH_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c₀ c c' : Cfg}
@@ -359,11 +406,14 @@ theorem sysInvO_mstepH_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init :
     (hs : TermLiveCert.mstepH p k arch c l c') :
     ∃ Eg' Tot' HP' HS' cr' db', TermMain.SysInvN p k arch Init (fun _ => True) c' Eg' Tot' HP' HS' cr' db' ∧
       TermSpawn.OwnLive Eg' c' ∧ TermSpawn.ObsAll Eg' c' ∧ WitExt c.ths.size l.1 Eg Eg' Tot Tot' db db' := by
-  rcases TermLiveCert.mstepH_cases hs with h | ⟨-, hh, -⟩
+  rcases TermLiveCert.mstepH_cases hs with h | ⟨-, hh, hcert⟩
   · exact sysInvO_mstepE_ext S hrun hN hOL hObs h
-  · obtain ⟨g1, g2⟩ := havoc_ownObs hN hh hOL hObs
-    exact ⟨Eg, Tot, HP, HS, cr, db, TermSetTh.sysInvN_havoc hN hh, g1, g2,
-      ⟨fun _ _ h => h, fun _ => Nat.le_refl _, fun _ _ _ => ⟨rfl, rfl⟩⟩⟩
+  · rcases TermSetTh.havoc_setC hN hh with ⟨_, _, hna⟩ | hM
+    · obtain ⟨g1, g2⟩ := havoc_ownObs hN hh hna hOL hObs
+      exact ⟨Eg, Tot, HP, HS, cr, db, TermSetTh.sysInvN_havoc hN hh hna, g1, g2,
+        ⟨fun _ _ h => h, fun _ => Nat.le_refl _, fun _ _ _ => ⟨rfl, rfl⟩⟩⟩
+    · -- (Lend, F7) an alloc move: the new witness of `allocStepW`
+      exact allocStepW S hrun hN hOL hObs hh hM hcert
 
 /-- Every configuration of a `machineH` run from a `Setting` start carries an invariant witness. -/
 theorem wit_of_runH {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c₀ : Cfg}
@@ -415,6 +465,10 @@ theorem promise_not_allNoProm {c : Cfg} {j : Nat} {a : Address} {v : WeakMem.Val
   have := hA j _ hpj
   simp at this
 
+/-- (Lend, F7) Equal memory keeps every latest value. -/
+theorem latest_of_mem_eq {c c' : Cfg} (e : c'.mem = c.mem) : ∀ b v, Latest c b v → Latest c' b v :=
+  fun b v h => by show Promises.LatestIs c'.mem b v; rw [e]; exact h
+
 /-- **A machine step with the witness frame** (between promise-free configurations): the new witness, the frame
 `WitExt`, the thread count only grows, and either memory is unchanged (spawn, extern) or the step is a certified
 thread step with `CutNew`. -/
@@ -425,7 +479,8 @@ theorem mstep_witE {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : St
     ∃ (Eg' : GEnv) (Tot' HP' : Nat → Res) (HS' : Res) (cr' db' : Nat → Ts → Res),
       SysInvN p k arch Init (fun _ => True) c' Eg' Tot' HP' HS' cr' db' ∧ OwnLive Eg' c' ∧ ObsAll Eg' c' ∧
       WitExt c.ths.size l.1 Eg Eg' Tot Tot' db db' ∧ c.ths.size ≤ c'.ths.size ∧
-      (c'.mem = c.mem ∨ (c' ∈ threadSteps p k arch c l.1 ∧ Certified p k arch c' l.1 ∧ CutNew c c' l.1 Eg)) := by
+      ((∀ b v, Latest c b v → Latest c' b v) ∨
+        (c' ∈ threadSteps p k arch c l.1 ∧ Certified p k arch c' l.1 ∧ CutNew c c' l.1 Eg)) := by
   obtain ⟨j, bb⟩ := l
   cases bb with
   | thr =>
@@ -447,12 +502,12 @@ theorem mstep_witE {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : St
         spawnStepW hN hOL hObs hS.1 (ExtArmZ.runScopeI_em0 S.obl hrun)
           S.obl.progScope S.obl.typed
       exact ⟨Eg', Tot', HP', HS', cr', db', k1, k2, k3, ⟨k4.1, k4.2, fun i hij hi => k5 i hi (hS.2.2.2 i hij hi)⟩,
-        hS.2.1, .inl hS.2.2.1⟩
+        hS.2.1, .inl (latest_of_mem_eq hS.2.2.1)⟩
     · have hX : Ext p k arch c c' := extBy_ext hx
       obtain ⟨Eg', Tot', HP', HS', cr', db', k1, k2, k3, k4, k5⟩ := extStepW hN hOL hObs hX
       have hfr := Ext.frame hX
       exact ⟨Eg', Tot', HP', HS', cr', db', k1, k2, k3, ⟨k4.1, k4.2, fun i _ hi => k5 i hi⟩,
-        Nat.le_of_eq hfr.2.2.2.1.symm, .inl hfr.1⟩
+        Nat.le_of_eq hfr.2.2.2.1.symm, .inl (latest_of_mem_eq hfr.1)⟩
   | prom =>
     obtain ⟨a, v', w, hj, -, -, rfl⟩ := hs
     exact absurd hA' (promise_not_allNoProm hj)
@@ -461,7 +516,7 @@ theorem mstep_witE {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : St
     obtain ⟨Eg', Tot', HP', HS', cr', db', k1, k2, k3, k4, k5⟩ := extStepW hN hOL hObs hX
     have hfr := Ext.frame hX
     exact ⟨Eg', Tot', HP', HS', cr', db', k1, k2, k3, ⟨k4.1, k4.2, fun i _ hi => k5 i hi⟩,
-      Nat.le_of_eq hfr.2.2.2.1.symm, .inl hfr.1⟩
+      Nat.le_of_eq hfr.2.2.2.1.symm, .inl (latest_of_mem_eq hfr.1)⟩
 
 /-- `mstep_witE` for `machineH` moves (a havoc move keeps the witness, memory and the thread count). -/
 theorem mstep_wit {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : StepsE p k arch c₀ c)
@@ -471,13 +526,19 @@ theorem mstep_wit {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : Ste
     ∃ (Eg' : GEnv) (Tot' HP' : Nat → Res) (HS' : Res) (cr' db' : Nat → Ts → Res),
       SysInvN p k arch Init (fun _ => True) c' Eg' Tot' HP' HS' cr' db' ∧ OwnLive Eg' c' ∧ ObsAll Eg' c' ∧
       WitExt c.ths.size l.1 Eg Eg' Tot Tot' db db' ∧ c.ths.size ≤ c'.ths.size ∧
-      (c'.mem = c.mem ∨ (c' ∈ threadSteps p k arch c l.1 ∧ Certified p k arch c' l.1 ∧ CutNew c c' l.1 Eg)) := by
-  rcases TermLiveCert.mstepH_cases hs with h | ⟨-, hh, -⟩
+      ((∀ b v, Latest c b v → Latest c' b v) ∨
+        (c' ∈ threadSteps p k arch c l.1 ∧ Certified p k arch c' l.1 ∧ CutNew c c' l.1 Eg)) := by
+  rcases TermLiveCert.mstepH_cases hs with h | ⟨-, hh, hcert⟩
   · exact mstep_witE S hrun hN hOL hObs hA' h
-  · obtain ⟨hm, -, hz⟩ := havoc_frame hN hh
-    obtain ⟨g1, g2⟩ := havoc_ownObs hN hh hOL hObs
-    exact ⟨Eg, Tot, HP, HS, cr, db, TermSetTh.sysInvN_havoc hN hh, g1, g2,
-      ⟨fun _ _ h => h, fun _ => Nat.le_refl _, fun _ _ _ => ⟨rfl, rfl⟩⟩, Nat.le_of_eq hz.symm, .inl hm⟩
+  · rcases TermSetTh.havoc_setC hN hh with ⟨_, _, hna⟩ | hM
+    · obtain ⟨hm, -, hz⟩ := havoc_frame hN hh hna
+      obtain ⟨g1, g2⟩ := havoc_ownObs hN hh hna hOL hObs
+      exact ⟨Eg, Tot, HP, HS, cr, db, TermSetTh.sysInvN_havoc hN hh hna, g1, g2,
+        ⟨fun _ _ h => h, fun _ => Nat.le_refl _, fun _ _ _ => ⟨rfl, rfl⟩⟩, Nat.le_of_eq hz.symm, .inl (latest_of_mem_eq hm)⟩
+    · -- (Lend, F7) an alloc move: the new witness of `allocStepW`; every latest value is kept
+      obtain ⟨Eg', Tot', HP', HS', cr', db', h1, h2, h3, hX⟩ := allocStepW S hrun hN hOL hObs hh hM hcert
+      obtain ⟨_, _, -, -, -, hsz, -⟩ := hM.st
+      exact ⟨Eg', Tot', HP', HS', cr', db', h1, h2, h3, hX, Nat.le_of_eq hsz.symm, .inl (alloc_latest_keep hN hM)⟩
 
 /-- The witness frame keeps a typed, initialised unit at `b` (its cell and its `IniAt`) and the token count of a
 thread other than the stepper. -/
@@ -515,9 +576,9 @@ theorem thread_new_env {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun 
   obtain ⟨S0, hS⟩ := hN.thr j th hth
   obtain ⟨ρ, η, cx, Rf, Rs, hCE, htid, hE, hT, htv, hFI, hsum, -, hm, hH, -, -⟩ := ThSysAt.env hN.clo hS
   have X : TCtxX p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init (fun _ => True) c₀ c c'
-      Eg Tot HP HS cr db j th r := ⟨hrun, hN, hth, hr, hc', e1, e2, e3, ho, hcert⟩
+      Eg Tot HP HS cr db j th r := ⟨hrun, hN, hth, .inl hr, .inl hc', e1, e2, e3, ho, hcert⟩
   have Y : EnvAt p Eg j th (Tot j) S0 ρ η cx Rf Rs := ⟨hCE, htid, hE, hT, htv, hFI, hsum⟩
-  rcases O.scope X Y with hsc | hR
+  rcases O.scope X (TermMain.hna_of_tstep hr) Y with hsc | hR
   · have hini' : η.ini = Eg.ini := congrArg TEnv.ini hCE
     refine .inr ⟨th, r, ρ, η, cx, Rf, Rs, hr, e1, hj, hsum, hT, hFI, hE, htv, hm, hsc, hH, hini', fun c1 hc1 => ?_,
       fun t m ht hm0 hlab => ?_⟩
@@ -587,8 +648,7 @@ theorem heldAt_step {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : S
   refine ⟨Eg', Tot', HP', HS', cr', db', h1, h2, h3, ⟨cl, hcl', hat, hg⟩, hI', hpwf, ?_, hV,
     Nat.lt_of_lt_of_le hh hsz, by rw [hT']; exact hT1⟩
   rcases hmem with hm | ⟨hc', hcert, hCN⟩
-  · show Promises.LatestIs c'.mem b v
-    rw [hm]; exact hL
+  · exact hm b v hL
   · exact thread_latest_keep S hrun hN ⟨cl, hcl, hat, hg⟩ hI hpwf hL hV hh hT1 hA hA' hlh hc' hcert hCN
 
 /-- **Run induction on a promise-free suffix past `h`'s crash point**: an invariant kept by every machine step of a

@@ -143,7 +143,8 @@ example {W : FragS isa} {K : State → State → Prop} {p : Prog} {lbl : WeakMem
     (hmem0 : ∀ q : Call, q.OKB (ms []) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 (ms []).ctr ∨ ∃ o, o + (ms []).units q.n q.τ ≤ (ms []).cells ∧
         a.toNat = q.hdrAt (ms []) o) →
-      ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+      ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0) :
     Spike.Lib.X64SegWPub.SegWSP W K p lbl ms
       ((At exe endPc (mR R) (mF R F m0 σC)
         (Spike.Lib.X64.Flow.HelloRd.pN (_root_.Executable.labels exe).label Jp Jp' J1 J2 J2' J3 J4 .s0)).at [fr])

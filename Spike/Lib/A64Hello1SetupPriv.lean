@@ -62,7 +62,8 @@ theorem hello1_rodata_setupGW_priv {Λ : Scc.Sem.Layout}
     (hstub : ∀ m0 σC c0, σC.regs.X0 = 2 →
       (∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = rdCN ∧ Jfull ms q c0) →
       Abort.Disp.StubHW W K p lbl ms exe endPc (R.callee (-208) (-48) 0)
-        (fun m => F m ∧ CKept R (-208) (-48) 0 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0) :
+        (fun m => F m ∧ CKept R (-208) (-48) 0 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms
       (At exe endPc R F (Spike.Lib.A64.Rt.uN0 (_root_.Executable.labels exe).label ms F0 exe endPc "wc_rodata" 48 g))
       (At exe endPc R F (sXf lbl ms g)) :=
@@ -72,7 +73,7 @@ theorem hello1_rodata_setupGW_priv {Λ : Scc.Sem.Layout}
     rw [h]; decide
   have hroom := hQ.room
   have hcells := hQ.cells
-  hello1_rodata_setupGW hp hend hK hF hR hal hlo hhi hFF g hc0 hQ hu
+  hello1_rodata_setupGW (hlbl8 := hlbl8) hp hend hK hF hR hal hlo hhi hFF g hc0 hQ hu
     (Alloc.hmem_of_wordsNone hwf hwn hH hHi hctr hoffU)
     (Alloc.hbuf_of_wordsNone hwn hH hHi (by omega) (by omega)) hxa hWpre hWpost hstub
 

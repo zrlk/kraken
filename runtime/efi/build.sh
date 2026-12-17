@@ -63,7 +63,9 @@ CFLAGS_COMMON=(
 )
 
 FONT_TOOL_SRC=$ROOT/runtime/efi/generate_font.cc
-FONT_TOOL_CMD=("$HOSTCXX" -std=c++20 -O2 -Wall -Wextra -Werror
+# -nostdlib++: the tool uses the C library only (its header comment), so it
+# builds whatever C++ standard library the host has, or none.
+FONT_TOOL_CMD=("$HOSTCXX" -std=c++20 -O2 -Wall -Wextra -Werror -nostdlib++ -fno-exceptions -fno-rtti
                -o "$OUT/font/generate_font" "$FONT_TOOL_SRC")
 
 build_font() {

@@ -162,10 +162,11 @@ theorem wc_prologue_seg (hp : Lays exe helloProg kp) (hend : endPc = endOf exe h
       ∀ v : Val, ms.G ⟨tcbA σ.regs 8, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (96 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs 96 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 96 σ.regs }).regs →
-          σ'.slot = stSlots (-(96 : Int64).toInt) σ'.regs wcPs (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-(96 : Int64).toInt) σ'.regs wcPs (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegT p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  (prologue_seg_of hp hend hello_wcPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge).toT
+  (prologue_seg_of (htcb8 := htcb8) hp hend hello_wcPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge).toT
 
 end Pro
 

@@ -163,6 +163,7 @@ theorem load_isim {s : MachineData} {addr : BitVec 64} {w : Width} {k₁ k₂ : 
   | some x => rw [hd] at h; exact hk _ _ hs h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (EvTree.AllInv G Q ·)) (fun _ => trivial) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
     exact fun v hv => hk _ _ hs (h.2 v () hv)
 
@@ -177,6 +178,7 @@ theorem store_isim {s : MachineData} {addr : BitVec 64} {w : Width} {v : w.type}
   | some x => rw [hd] at h; exact hk _ (hs.storeInt _ (Mem.loadBytes_isSome_of_loadInt hd)) h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (EvTree.AllInv G Q ·)) (fun _ => trivial) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
     exact ⟨h.1.2, fun b _ => hk _ hs (h.2 true () (.inl rfl))⟩
 
@@ -191,6 +193,7 @@ theorem storeNT_isim {s : MachineData} {addr : BitVec 64} {w : Width} {v : w.typ
   | some x => rw [hd] at h; exact hk _ (hs.storeInt _ (Mem.loadBytes_isSome_of_loadInt hd)) h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (EvTree.AllInv G Q ·)) (fun _ => trivial) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
     exact ⟨h.1.2, fun b hb => hk _ hs (h.2 b () hb)⟩
 
@@ -210,6 +213,7 @@ theorem rmwK_isim {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64} {w 
     · exact hk _ _ (hs.storeInt _ (Mem.loadBytes_isSome_of_loadInt hd)) h
   | none =>
     rw [hd] at h
+    refine EvTree.accessChecked_of (P := (EvTree.AllInv G Q ·)) (fun _ => trivial) fun _ => ?_
     simp only [Effects.AllEnv, toEv, EvTree.access_empty, EvTree.AllInv] at h ⊢
     exact fun old hold => ⟨fun v hv => h.1.2 old hold v hv, hk _ _ hs (h.2 old () hold)⟩
 

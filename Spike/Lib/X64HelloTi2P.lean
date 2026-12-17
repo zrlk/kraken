@@ -482,7 +482,8 @@ theorem ti2_WSncH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep L a
     (hSM : Spike.Lib.X64.FStable R (StackM rS))
     (hSMt : Spike.Lib.X64.FStable (R.callee (-48 - 0) (-200) 8) (StackM rS))
     (hoffT : ∀ b ∈ Spike.Lib.X64.Rt.Ti.tiAddrs q.tcb,
-      ¬ (ar.heap ≤ b.toNat ∧ b.toNat < ar.heap + 16 * ar.cells) ∧ (⟨b, 8⟩ : Loc) ≠ ar.ctrLoc) :
+      ¬ (ar.heap ≤ b.toNat ∧ b.toNat < ar.heap + 16 * ar.cells) ∧ (⟨b, 8⟩ : Loc) ≠ ar.ctrLoc)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, i ≠ .call → TiWAt (WSH L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc R F
       (StackM rS) q x8L i := by
   have hPl2 : ∀ m m', (F m ∧ StackM rS m) → Spike.Lib.X64.DFrame R m m' → Pl m' :=
@@ -494,7 +495,7 @@ theorem ti2_WSncH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep L a
   -- `tiWAt_c0`; the real control's facts (its placement) enter at `blk2_WSH` / `node2_WSstH` (`hc0`, `hpl0`)
   have hT := tiWAt_c0 (c0' := Spike.Lib.X64Consumer.c0)
     (fun s _ c' (h : Spike.Lib.X64Consumer.SFacts L.Λ _ _ rS _ (fun _ => none) s c') => h.toSt) <|
-    Spike.Lib.X64.Rt.tiWAt_gen (x := x8L) (rS := rS) (lbl := fun _ => none) (instOk2bPH (rS := rS) hp hlo a hsite)
+    Spike.Lib.X64.Rt.tiWAt_gen (htcb8 := htcb8) (hL8 := by rw [hlk]; exact L.words_al _ L.lock_mem) (hN8 := by rw [hfr]; exact L.words_al _ L.freeN_mem) (hX8 := by rw [hnx]; exact L.words_al _ L.next_mem) (x := x8L) (rS := rS) (lbl := fun _ => none) (instOk2bPH (rS := rS) hp hlo a hsite)
     (fun _ => rfl) (hp ▸ hello_tiIn) Spike.Lib.X64.Flow.Ret0.Inst.cfacts_c0 hR hRlo hhi _ rfl hra (tiPh2bH hΛ hlab)
     hmF hunF hnoF hsub hSM hSMt (hp ▸ hello_takeIn)
     (takePh2bH hp hlo hΛ hlab hs.pn_next hs.pn_lock hs.pn_freeN hs.next_lock hs.next_freeN hs.lock_freeN
@@ -622,7 +623,8 @@ theorem ti2_WSPH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep L a)
     (hXs : ∀ s, pcOf s = (L.lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat →
       Scc.Sem.Kernel.siteRange abi s = rS → F s.st.1 → P s.st.1 →
       (∀ k, (R.callee (-48 - 0) (-200) 8).Off k →
-        (Mem.loadInt s.st.1.dmem ((R.callee (-48 - 0) (-200) 8).addr k) 8).isSome) → X0 s) :
+        (Mem.loadInt s.st.1.dmem ((R.callee (-48 - 0) (-200) 8).addr k) 8).isSome) → X0 s)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, Spike.Lib.X64.Rt.TiWAtP (WSH L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.X64.PhRec.K L rS) L.exe
       L.endPc R F (StackM rS) q x8L P i := by
   intro i
@@ -630,7 +632,7 @@ theorem ti2_WSPH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep L a)
   case neg =>
     rw [Spike.Lib.X64.Rt.tiWAtP_eq hic]
     exact ti2_WSncH hp hlo hlab hsite hcl hc0 hpl0 hPl hX0 hbdI hΛ hs hro hR hRlo hhi hFr q hq hmF hunF hnoF hra hrS
-      hsub hSM hSMt hoffT i hic
+      hsub hSM hSMt hoffT i hic (htcb8 := htcb8)
   subst hic
   intro g hg j
   have hR' := Spike.Lib.Region.callee_ok (kc := -48 - 0) (lo' := -200) (hi' := 8) hR (by omega) (by decide)

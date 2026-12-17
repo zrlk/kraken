@@ -883,27 +883,30 @@ theorem tctx_newPosR {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} 
       FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc m.loc.label ∨
         ∃ S0, NewPosR (Cut Eg i S0) c.mem.size c'.mem c'.pairs t m.loc := by
   intro t m ht hm
-  obtain ⟨S0, hRE0, -, hm0, -⟩ := X.inv.thr i th X.hth
-  have hmt : r.1[t]? = some m := by rw [← X.e1]; exact hm
-  obtain ⟨ρ2, η2, cx2, Rf2, Rs2, hce2, hEO2, hTy2, hTv2, hF2, hRt2, -⟩ := hRE0
-  have Y2 : EnvAt p Eg i th (Tot i) S0 ρ2 η2 cx2 Rf2 Rs2 :=
-    ⟨hce2, congrArg TEnv.tid hce2, hEO2, hTy2, hTv2, hF2, hRt2⟩
-  have hm2 : MemInv (gOf p k arch c i) (CE η2) (stOf c.mem c.pairs th) := by rw [hce2]; exact hm0
-  have hs : StepScope cx2 th.term := by
-    rcases hsc X Y2 with hs | hR
-    · exact hs
-    · have hk : r.1 = c.mem := (frame_keep hR hTy2.1 hTy2.2 hF2 hEO2 hTv2 hm2 r X.hr).1
-      rw [hk, Array.getElem?_eq_none ht] at hmt; cases hmt
-  have hFi : FInv ρ2 η2 th.σs (Resume p th.stack) cx2 th.env :=
-    FInvR_FInv (hTv2.2.2.2.2.2.2.2)
-      (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs2 E rd ws R h) hF2
-  rcases tstep_newPosR hEO2 hTy2.1 hTv2 hFi hm2 hs X.hr t m ht hmt with hF | hN0
-  · exact .inl hF
-  · right
-    refine ⟨S0, ?_⟩
-    have hN : NewPosR (Cut Eg (gOf p k arch c i).i S0) c.mem.size r.1 r.2.1 t m.loc := by
-      rw [← hce2]; exact hN0
-    rw [X.e1, X.e2]; exact hN
+  rcases X.hr with hr0 | hA
+  · obtain ⟨S0, hRE0, -, hm0, -⟩ := X.inv.thr i th X.hth
+    have hmt : r.1[t]? = some m := by rw [← X.e1]; exact hm
+    obtain ⟨ρ2, η2, cx2, Rf2, Rs2, hce2, hEO2, hTy2, hTv2, hF2, hRt2, -⟩ := hRE0
+    have Y2 : EnvAt p Eg i th (Tot i) S0 ρ2 η2 cx2 Rf2 Rs2 :=
+      ⟨hce2, congrArg TEnv.tid hce2, hEO2, hTy2, hTv2, hF2, hRt2⟩
+    have hm2 : MemInv (gOf p k arch c i) (CE η2) (stOf c.mem c.pairs th) := by rw [hce2]; exact hm0
+    have hs : StepScope cx2 th.term := by
+      rcases hsc X (TermMain.hna_of_tstep hr0) Y2 with hs | hR
+      · exact hs
+      · have hk : r.1 = c.mem := (frame_keep hR hTy2.1 hTy2.2 hF2 hEO2 hTv2 hm2 r hr0).1
+        rw [hk, Array.getElem?_eq_none ht] at hmt; cases hmt
+    have hFi : FInv ρ2 η2 th.σs (Resume p th.stack) cx2 th.env :=
+      FInvR_FInv (hTv2.2.2.2.2.2.2.2)
+        (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs2 E rd ws R h) hF2
+    rcases tstep_newPosR hEO2 hTy2.1 hTv2 hFi hm2 hs hr0 t m ht hmt with hF | hN0
+    · exact .inl hF
+    · right
+      refine ⟨S0, ?_⟩
+      have hN : NewPosR (Cut Eg (gOf p k arch c i).i S0) c.mem.size r.1 r.2.1 t m.loc := by
+        rw [← hce2]; exact hN0
+      rw [X.e1, X.e2]; exact hN
+  · exact .inl (TermMain.allocRes_fresh (g := gOf p k arch c i) hA t m ht (by rw [← X.e1]; exact hm))
+
 
 /-- **N14 `newPair`** (B5): new messages in a two-word unit of a cell come as
 recorded pairs. -/
@@ -980,7 +983,7 @@ theorem newForeignTyped_of (hsc : StepScopeF p k arch Sp Init MintOK c0) : NewFo
     · exact absurd hF hnF
   have hI : InitR E' c1 l o := initR_mono (hF0.2.2.2.2.1 l).1 hI0
   have hnp : t ∉ (stOf r.1 r.2.1 r.2.2).promises :=
-    tstep_newNotProm (MemInv_promLt hm0) (MemInv_nopair hm0) X.hr ht
+    TermMain.tstep_newNotPromA (MemInv_promLt hm0) (MemInv_nopair hm0) X.hr ht
   exact newMsg_wordOK_other Z.2.2.1 hsto' (by rw [htid]; exact hown) hpf' (X.inv.frle l c1 f hc hpf) hI ht hnp
     hmt hlo
 
@@ -1078,7 +1081,7 @@ theorem promNoTwoOK_thread (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetI
       rw [← e]; exact hsto
     have hAP := TermXFO.anchPost (hV0 := hV0) X Y.1 Z hS hPfr (hrun X S hS).1
     obtain ⟨hFt, hRE, hm', -⟩ := id Z
-    have hg := TermTyped.gOf_thread X.hc'
+    have hg := TermMain.stepA_gOf X.hc'
     have hSC0 : StoClo (CE η) := by
       rw [Y.1]; exact fun l cl hl => X.inv.clo l cl (cutSto_sub hl)
     have hbo : (gOf p k arch c' k').boxFence = true := by rw [hg]; exact X.inv.bf
@@ -1091,7 +1094,7 @@ theorem promNoTwoOK_thread (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetI
     have hwin := fun c1 h1 h2 => ((hrun X S hS).2 c1 h1 h2).2
     have htp : t ∈ TermFul.promsOf c' k' := by rw [TermFul.promsOf_some X.e3]; exact ht
     obtain ⟨c1, c2, th1, th2, ρ1, η1, cx1, E2, -, -, -, -, -, hx1, hE, hT, htv, hi, hmi, hscope, hpa, -, -, -, -, -,
-      -, -, hfs, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv k' S))) X.cert htp hm
+      -, -, hfs, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermTyped.tidAt_mono hAP.2 (TermMain.stepA_tidAt X.hc' (TermMain.tidAt_cut X.inv k' S))) X.cert htp hm
     have hsw := ((FulStep.sw_of_typed hT hi hfs)).2
     obtain ⟨cl1, o1, U, us, j1, hcl1, h1o, hus, hj, ho⟩ :=
       SWOne_holds p _ _ _ _ ρ1 η1 cx1 _ _ hE hT htv hi hmi (TermTyped.scopeD_SW hscope hsw) hpa hsw

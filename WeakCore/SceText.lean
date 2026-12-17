@@ -156,12 +156,12 @@ def certOptThreads : String := optError "--live-cert" "with --threads, needs --l
 def certOptPromises : String := optError "--live-cert" "needs --promises=0 (certificates cover promise-free runs)"
 /-- `--live-proof` (§3a): printed at the end once scenario `s`'s certificate files have built, each with `rechecked`. -/
 def certProvedLivelock (s : String) (crash : Option Nat) (spawn : Bool) : String :=
-  s!"live[{s}]: no fair livelock: PROVED for promise-free runs (under the standard obligations; kernel-checked certificate; arm" ++
+  s!"live[{s}]: no fair livelock: PROVED for promise-free runs (under the standard obligations and the fairness and platform assumptions of README.md; kernel-checked certificate; arm" ++
     certClauses crash spawn ++ ")"
 def certProvedFinals (s : String) : String :=
   s!"live[{s}]: final states: exhaustive: PROVED for promise-free runs (under the standard obligations; kernel-checked certificate; arm)"
 def certProvedTerminates (s : String) : String :=
-  s!"live[{s}]: every fair run reaches a final state: PROVED for promise-free runs (under the standard obligations; kernel-checked certificate; arm)"
+  s!"live[{s}]: every fair run reaches a final state: PROVED for promise-free runs (under the standard obligations and the fairness and platform assumptions of README.md; kernel-checked certificate; arm)"
 /-- Why there is no kernel line (§3b). -/
 def certOver (k : Nat) : String := s!"  not re-checked in Lean: the certificate has {k} configurations (limit 1100)"
 def certNoReduce : String := "  not re-checked in Lean: the scenario's start does not reduce in the kernel"

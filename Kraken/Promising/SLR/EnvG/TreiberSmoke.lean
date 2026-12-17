@@ -80,8 +80,16 @@ theorem treiberPopper_phase1F [Executable.ValidLayout (layout treiberPopper)] :
     Phase1TreeF (layout treiberPopper) :=
   phase1TreeF_of_dirs (by dirs_phase1F treiberPopper)
 
-theorem treiberPusher_noFault : DirsNoFault (layout treiberPusher) := by dirs_no_fault' treiberPusher
+/-- The thread never faults where `SharedEnv.inv S G` runs it, for every
+aligned `S` (rule H). -/
+theorem treiberPusher_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout treiberPusher) G := by
+  dirs_no_fault_in treiberPusher hS
 
-theorem treiberPopper_noFault : DirsNoFault (layout treiberPopper) := by dirs_no_fault' treiberPopper
+/-- The thread never faults where `SharedEnv.inv S G` runs it, for every
+aligned `S` (rule H). -/
+theorem treiberPopper_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout treiberPopper) G := by
+  dirs_no_fault_in treiberPopper hS
 
 end Kraken.Promising.SLR.EnvG.Treiber

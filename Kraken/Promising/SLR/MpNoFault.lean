@@ -27,9 +27,9 @@ theorem noFault_cellW {P : Params} {st : State} (hF : FrameW P st) {i : Nat} (hp
     tree.NoFault := by
   rcases hi with rfl | rfl | rfl | rfl | rfl
   · rw [exec_w_mov2 st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_w_str st (hF.at hp (by decide)) hF.x1 hF.dd] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_w_str st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_w_mov3 st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_w_stlr st (hF.at hp (by decide)) hF.x0 hF.df] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_w_stlr st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_end_w hF hp] at hex; cases hex
 
 /-- **The MP writer's rule excludes faults.** -/
@@ -53,9 +53,9 @@ theorem noFault_cellR {P : Params} {st : State} (hF : FrameR P st) {i : Nat} (hp
     (hi : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4) {tree : EvTree isa.State} (hex : isa.exec st = some tree) :
     tree.NoFault := by
   rcases hi with rfl | rfl | rfl | rfl
-  · rw [exec_r_ldar st (hF.at hp (by decide)) hF.x0 hF.df] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_r_ldar st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_r_cbz st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_r_ldr st (hF.at hp (by decide)) hF.x1 hF.dd] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_r_ldr st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_end_r hF hp] at hex; cases hex
 
 /-- **The MP reader's rule excludes faults** (as a `ThreadRuleRX`, through

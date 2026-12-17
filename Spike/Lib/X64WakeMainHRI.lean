@@ -145,7 +145,7 @@ theorem hMainR_I {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Ter
     (cT := w.val.cT) hM.htp (R := RW Rm) (hA0 h16) (hoff h16)
   have hSw : StOk (wakeMs hp i w.val) (DFrame (RW Rm) (m0 hp i d th r)) (tp + 16#64) 0#64 :=
     ⟨hS0.rt, ⟨hS0.mp.1, fun _ => ⟨hS0.mp.2 rfl, by rw [hM.htp]; exact X64WakeMainInstD.permit_notIn hp i hm⟩⟩,
-      hS0.G, hS0.unmapped⟩
+      hS0.G, hS0.unmapped, hS0.al⟩
   rw [htpT] at hSw
   have hS := Spike.Lib.X64WakeInst.stOk_msM_park hp i (T := tcbM (Ly)) (W := tcb2 (Ly)) hSw
     (Spike.Lib.X64WakeInst.tcbM_room _ (by omega)) (Spike.Lib.X64WakeInst.offTcb_park_tcb2 _ hroom)
@@ -166,12 +166,16 @@ theorem hMainR_I {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Ter
     rw [this]
   have hLw : LimOk (wakeMs hp i w.val) (DFrame (RW Rm) (m0 hp i d th r)) (tp + (8 : Int64).toBitVec)
       (((RW Rm).fp 8).addr 0 - 8#64 - (16 : Int64).toBitVec) := by
-    rw [e8]; exact ⟨hL0.rt, ⟨hL0.mp.1, nofun⟩, hL0.unmapped, hL0.room⟩
+    rw [e8]; exact ⟨hL0.rt, ⟨hL0.mp.1, nofun⟩, hL0.unmapped, hL0.room, hL0.al⟩
   -- `hT`
   have hTw : LdOk (wakeMs hp i w.val) (DFrame (RW Rm) (m0 hp i d th r)) tp := by
     refine ⟨?_, ⟨X64WakeLabMapped.mapped_K0_of_shared h0 false, nofun⟩,
-      X64WakeMainInstD.unmapped_I (hA0 h0) (hoff h0)⟩
-    rw [htpT]; exact hself.2.1
+      X64WakeMainInstD.unmapped_I (hA0 h0) (hoff h0), ?_⟩
+    · rw [htpT]; exact hself.2.1
+    · have h16a := hS0.al
+      have := tp.isLt
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at h16a
+      omega
   refine ⟨Rm, F₂, cA, fp, ra, tp, TermRun.cst (.loc ⟨l, 0⟩ 0), .ptr .pub .int, ?_⟩
   exact {
     seg := hM

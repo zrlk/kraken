@@ -88,7 +88,8 @@ theorem main_closed_ws {exe : _root_.Executable} [Kraken.Executable.ValidLayout 
     (hmP : Spike.Lib.X64WakeMappedRow.LabMapped lbl (Spike.Lib.X64Consumer.K0 Λ') cP)
     (hmE : ∀ c, Past (waitC w) "d" wlIf (.ptr .pub .int) (RdOne (ms := ms) lbl) c →
       Spike.Lib.X64WakeMappedRow.LabMapped lbl (Spike.Lib.X64Consumer.K0 Λ') c)
-    (hms : RtOff lbl lsize ms) :
+    (hms : RtOff lbl lsize ms)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ th : Thread isa, t.1.threads = #[th] ∧ ∃ inv : Frag isa,
       (∀ s c, inv s c → OutL Spike.Lib.X64WakeT1.wakeSrc lbl ms inv s c) ∧
       (∀ s c, inv s c → mainWR (_root_.Executable.labels exe).label exe Λ' lbl lsize s c) ∧
@@ -101,7 +102,7 @@ theorem main_closed_ws {exe : _root_.Executable} [Kraken.Executable.ValidLayout 
   have hfv0 : ∀ y ∈ Scc.Sem.exprFv (waitC w).term, y = "c" := by
     simp [waitC, Spike.Lib.X64WakeMainSrc.waitBody, Scc.Sem.exprFv, Scc.Sem.atVars, Scc.Sem.opVars,
       Scc.Sem.opAts]
-  exact Spike.Lib.X64WakeInst.main_closed_wakeWR hp hend h hat hRb hRlo hRhi hR htop hr0 hrm hFR hF
+  exact Spike.Lib.X64WakeInst.main_closed_wakeWR (hlbl8 := hlbl8) hp hend h hat hRb hRlo hRhi hR htop hr0 hrm hFR hF
     (Spike.Lib.X64WakeMainSrc.main_src_run htP hlP) hlim rfl (Spike.Lib.X64WakeMainSrc.waitC_ev w) hval
     (hin.imp fun _ h => h.1) hdm hK hT hown hS htp4 hpcode hpentry hfp hra hexit hwide hcP hfvP hlP hc0 hfv0
     (show TermRun.lookupE (waitC w).env "c" = some (.ptr .pub .int, [w]) by simp [waitC, TermRun.lookupE])

@@ -39,6 +39,10 @@ theorem th02_setup {ty : Ty} (hty : Scc.Lower.setupOf p = some ty) (meW : TermRu
     th02 p meW = { term := SrcSem.setupTerm, env := [("me", .ptr .pub .void, [meW]), ("u", .unit, [])] } := by
   unfold th02; rw [hty]
 
+/-- **`hp0_start2` at the program facts `SFacts`** (any program with them). -/
+theorem hp0_start2F (H : Spike.Lib.LowerNode.SFacts p) : ProgNoS ZBad p :=
+  H.zb
+
 /-- **`hp0`**: an `Accepted2` program is free of `ZBad`. -/
 theorem hp0_start2 (hp : Scc.Lower.Accepted2 p = true) : ProgNoS ZBad p :=
   Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp
@@ -111,13 +115,18 @@ theorem hpl0_start2 (h : placeOKAt pcfg (lay2 Λ p) o = true) {ty : Ty} (hty : S
     PlacedS (lay2 Λ p) lbl s ⟨(th02 p (meW2 (lay2 Λ p) o)).term, (th02 p (meW2 (lay2 Λ p) o)).env, none⟩ [] :=
   PlacedS.ofNil ((hC0_start2 h hty lbl).place s)
 
-/-- **`hcall`**: the start's control calls the setup block. -/
-theorem hcall_start2 (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+/-- **`hcall_start2` at the program facts `SFacts`** (any program with them). -/
+theorem hcall_start2F (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
     (meW : TermRun.Word) :
     ∃ cE fr, Spike.Lib.X64.Flow.CallTo p ⟨(th02 p meW).term, (th02 p meW).env, none⟩ cE fr := by
   rw [th02_setup hty]
-  exact hcall_setupStart hp hty meW
+  exact hcall_setupStartF H hty meW
 
+/-- **`hcall`**: the start's control calls the setup block. -/
+theorem hcall_start2 (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (meW : TermRun.Word) :
+    ∃ cE fr, Spike.Lib.X64.Flow.CallTo p ⟨(th02 p meW).term, (th02 p meW).env, none⟩ cE fr :=
+  hcall_start2F (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty meW
 set_option hygiene false in
 /-- The runtime's layout of the output at the theorem's immediates. -/
 local notation "Ly" => Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceOK h (Spike.Lib.LowerNode.imms2Me Λ p)

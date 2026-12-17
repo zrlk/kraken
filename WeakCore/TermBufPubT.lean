@@ -83,8 +83,8 @@ theorem bufInitPubTR_of [TermTyped.WrIniC] {p : Prog} {k : Promises.Knobs} {arch
       ∃ K e, cl.ty = .array (.lit K) e ∧ e.devMemCellOK = true
   · obtain ⟨hfr, K, e, hT, hd⟩ := hda
     exact TermNoBufOwn.noBufT_devArr hV0 hP X Y (Z.toC Rf Rs (HP i + HS) (cr i) (db i)) hPfrP hS
-      (hsc X c (.refl _) (TermGlob.certified_back (.thread X.hc' (.refl _)) X.cert))
-      (fun c2 h0 hc0 => TermOwnK5.winQC hsc hw X hS c2 (.thread X.hc' h0) hc0)
+      (hsc X c (.refl _) (TermGlob.certified_back (TermMain.stepA_solo X.hc' (.refl _)) X.cert))
+      (fun c2 h0 hc0 => TermOwnK5.winQC hsc hw X hS c2 (TermMain.stepA_solo X.hc' h0) hc0)
       ⟨hfr, by rw [hf]; exact Option.some_ne_none _, cl, K, e, hcl, hT, hd⟩ hPS hSub hSig c3
       (TermGlob.solo_trans h1.toSolo (.thread hs h2)) hc3 th3 hth3
   obtain ⟨cl0, hsto, hoi⟩ : ∃ cl0, Eg.sto l = some cl0 ∧ cl0.owner = some i := by

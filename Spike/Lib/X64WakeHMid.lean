@@ -258,7 +258,7 @@ theorem hmid_box {ms0 : MemSide isa} {F0 : MachineData → Prop} (hprog : (Ly).p
         (tpXa ms1 t) (WakeM.wJ0 (WakeM.wNC (Ly).lab J).J σC) (QB lbs l b) :=
       WcMidW.mapWK (fun _ _ ⟨⟨hc, ha⟩, hw⟩ hk => ⟨⟨hw, WakeWc.pcOf_ne hc, WakeWc.pcOf_ne ha⟩, hk⟩)
         (WcMidW.and (WakeWc.wcMidW_offC hL) (wcMidW_w1 asm hp i E Dt Ctx ls0 l b n hp'.wcWf hp'.res hp'.tcb))
-    have hseg := WakeWc.wake_wc_mid_hatW (p := X64WakeT1.wakeSrc)
+    have hseg := WakeWc.wake_wc_mid_hatW (ht8 := by show (t2 (Ly).lab + 56#64).toNat % 8 = 0; rw [t2, (Ly).lab_pin]; exact Spike.Lib.Align.toNat_add8 (k := 56) (Spike.Lib.Align.toNat_add8 (k := 136) ((Ly).words_al _ (Ly).pin_mem) (by decide)) (by decide)) (p := X64WakeT1.wakeSrc)
       (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b) (ms := ms1) (t := t) rfl (M := fun _ => True)
       (F₂ := F) hL rfl hF hR hlo hhi hF (fun _ h _ => h) (WakeWc.WcMidW.noSetFs hL rfl hfence)
       (by rintro l' A c ⟨rfl, -, ht, hh, ho, -⟩; exact ⟨ht, hh, _, ho⟩) (WakeOD.arW_pub hp i)

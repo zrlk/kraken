@@ -92,7 +92,8 @@ theorem hS_ofPlaceOK {lbl : WeakMem.AllocLabel → Option Nat}
       F ((RuntimeLayout.ofPlaceWX hp i).pinA + 0#64 + 8#64 + 16#64) 0#64 := by
   have ha : (RuntimeLayout.ofPlaceWX hp i).pinA + 0#64 + 8#64 + 16#64 ∈ (RuntimeLayout.ofPlaceWX hp i).rtWords := by
     rw [permit_eq]; exact (RuntimeLayout.ofPlaceWX hp i).fld_mem (by decide)
-  refine ⟨permit_free hp i h, mp_rt ha true, .inr ?_, fun m hm => hF m hm _ ha⟩
+  refine ⟨permit_free hp i h, mp_rt ha true, .inr ?_, fun m hm => hF m hm _ ha,
+    (RuntimeLayout.ofPlaceWX hp i).words_al _ ha⟩
   rw [permit_eq]
   exact gOf2_ne (pin_ne (by decide)) (pin_ne2 (by decide)) _
 
@@ -141,7 +142,8 @@ theorem limOk_ofPlaceOK {lbl : WeakMem.AllocLabel → Option Nat}
       F ((RuntimeLayout.ofPlaceWX hp i).pinA + 0#64 + 8#64 + 8#64) Z := by
   have ha : (RuntimeLayout.ofPlaceWX hp i).pinA + 0#64 + 8#64 + 8#64 ∈ (RuntimeLayout.ofPlaceWX hp i).rtWords := by
     rw [lim_eq]; exact (RuntimeLayout.ofPlaceWX hp i).fld_mem (by decide)
-  refine ⟨lim_free hp i h, mp_rt ha false, fun m hm => hF m hm _ ha, fun v hv => ?_⟩
+  refine ⟨lim_free hp i h, mp_rt ha false, fun m hm => hF m hm _ ha, fun v hv => ?_,
+    (RuntimeLayout.ofPlaceWX hp i).words_al _ ha⟩
   have hg := Spike.Lib.WakeG.wakeG_off hv hcT
   rw [lim_eq, ← Spike.Lib.X64.Rt.limA_tcb0] at hg
   exact PlaceWX.room_of_le hp i hZ v (gOf_of_gOf2 hg)

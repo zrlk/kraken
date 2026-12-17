@@ -12,8 +12,7 @@ The proof is `Treiber2ArmPublic`'s with the D forms of
 unmasked), `invWA_init_decls` (`invGFCAdjMD_init`), `RelPureSpec.HoldsD`,
 `final_of_relPureSafelyFD`. The runner's declarations and initial memory are
 `treiber2.kl`'s (`Treiber2.treiber2DeclsD`, `Treiber2.treiber2InitMemD`: the
-same typed header). Faults are not covered (see `EnvG/A64DeclsBridge.lean`);
-`wRuleA_noFault` stays at `decls = {}`.
+same typed header). Faults are not covered (see `EnvG/A64DeclsBridge.lean`); the `decls = {}` per-thread no-fault statement is removed (not provable under rule H with the current invariant, which does not track address alignment; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 -/
 import Kraken.Promising.SLR.EnvG.A64Treiber2ArmWhole
 import Kraken.Promising.SLR.EnvG.A64WholeTreiber2Runner

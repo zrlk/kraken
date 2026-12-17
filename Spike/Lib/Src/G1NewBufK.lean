@@ -170,6 +170,8 @@ theorem newBufK_walk (p : Prog) (cx2 : Cx2) {x : String} {cn : At} {τ : Ty} {e'
   | nonnull => intro cs bufs scope lits hb _; simp [body2] at hb
   | casOk => intro cs bufs scope lits hb _; simp [body2] at hb
   | casFail => intro cs bufs scope lits hb _; simp [body2] at hb
+  | caseL => intro cs bufs scope lits hb _; simp [body2] at hb
+  | caseR => intro cs bufs scope lits hb _; simp [body2] at hb
 
 /-- **A compiled block's allocation's count** in an `Accepted2` program: at
 an allocation `let x = newBuf cn τ in e` of the `j`th compiled block

@@ -156,6 +156,7 @@ CoreLang.Kind.noOwn : CoreLang.Kind → Bool
 CoreLang.Kind.noWord : CoreLang.Kind → Bool
 CoreLang.Kind.share : CoreLang.Kind → Bool
 CoreLang.Kind.zero : CoreLang.Kind → Bool
+CoreLang.LCell : Type
 CoreLang.Mode : Type
 CoreLang.Mode.dev : CoreLang.Mode
 CoreLang.Mode.pub : CoreLang.Mode
@@ -2880,6 +2881,7 @@ TermStartD.noWinO : CoreLang.Opq → Bool
   | CoreLang.Opq.blkD d n w acc stride taken => true
   | CoreLang.Opq.busD d => true
   | CoreLang.Opq.line l => true
+  | CoreLang.Opq.lent d c k => true
 TermStartL.BoardL : Type
   | TermStartL.BoardL.mk : TermStartD.Board → Nat → List TermRun.Word → TermStartL.BoardL
 TermStartL.BoardL.b : TermStartL.BoardL → TermStartD.Board

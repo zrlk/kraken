@@ -385,8 +385,6 @@ theorem caspTree_reresolve {σ : Type} (ds : Decls) (k : RmwKind) (addr : BitVec
     (caspTree {} k addr c₁ c₂ n₁ n₂ ret).reresolve ds =
       caspTree ds k addr c₁ c₂ n₁ n₂ fun o₁ o₂ => (ret o₁ o₂).reresolve ds := by
   unfold caspTree
-  simp only [EvTree.access_empty, EvTree.reresolve]
-  congr 1; funext succ; congr 1; funext rev
   have hguard : ∀ (b : Bool) (t : EvTree σ),
       (if b = true then t else EvTree.choose 0 nofun).reresolve ds =
         if b = true then t.reresolve ds else EvTree.choose 0 nofun := by
@@ -395,8 +393,26 @@ theorem caspTree_reresolve {σ : Type} (ds : Decls) (k : RmwKind) (addr : BitVec
     · simp only [Bool.false_eq_true, ↓reduceIte, EvTree.reresolve]
       congr 1; funext i; exact i.elim0
     · rfl
-  split <;> simp only [EvTree.reresolve] <;>
-    (congr 1; funext l₁; congr 1; funext v₁; congr 1; funext l₂; congr 1; funext v₂; exact hguard _ _)
+  have hhalf : ∀ (c : Bool) (m : String) (t : EvTree σ) (t' : EvTree σ),
+      t.reresolve ds = t' →
+      (if c = true then t else EvTree.fault m).reresolve ds = if c = true then t' else EvTree.fault m := by
+    intro c m t t' h
+    cases c
+    · rfl
+    · exact h
+  simp only [accessH, atomicOK_eq, EvTree.accessChecked, EvTree.access_empty]
+  rw [EvTree.reresolve_ite]
+  split
+  · rfl
+  simp only [EvTree.reresolve]
+  congr 1; funext succ; congr 1; funext rev
+  split <;>
+    (refine hhalf _ _ _ _ ?_
+     simp only [EvTree.reresolve]
+     congr 1; funext l₁; congr 1; funext v₁
+     refine hhalf _ _ _ _ ?_
+     simp only [EvTree.reresolve]
+     congr 1; funext l₂; congr 1; funext v₂; exact hguard _ _)
 
 /-- With no declarations no pair is one location. -/
 theorem pairIsOneLoc_empty (addr : BitVec 64) (w : MemWidth) : pairIsOneLoc {} addr w = false := rfl
@@ -413,12 +429,16 @@ theorem toEv_reresolve (ds : Decls) : ∀ eff : Effects, eff.NoPairMerge ds →
   | unaligned_sp _ => exact fun _ => rfl
   | nonmem_load dmem addr w ret ih =>
     intro h
-    simp only [toEv, EvTree.access_empty, EvTree.reresolve]
-    congr 1; funext l; congr 1; funext v; exact ih _ _ (h _ _)
+    simp only [toEv, accessH, atomicOK_eq, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve]
+    split
+    · congr 1; funext l; congr 1; funext v; exact ih _ _ (h _ _)
+    · rfl
   | nonmem_store dmem addr v ret ih =>
     intro h
-    simp only [toEv, EvTree.access_empty, EvTree.reresolve]
-    congr 1; funext l; congr 1; funext b; exact ih _ (h _)
+    simp only [toEv, accessH, atomicOK_eq, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve]
+    split
+    · congr 1; funext l; congr 1; funext b; exact ih _ (h _)
+    · rfl
   | undefined ret ih =>
     intro h
     rename_i inst
@@ -429,35 +449,54 @@ theorem toEv_reresolve (ds : Decls) : ∀ eff : Effects, eff.NoPairMerge ds →
   | require_exec_access _ ok ih => exact fun h => ih () h
   | sync_load k xcl dmem addr w ret ih =>
     intro h
-    simp only [toEv, EvTree.access_empty, EvTree.reresolve]
-    congr 1; funext l; congr 1; funext v; exact ih _ _ (h _ _)
+    simp only [toEv, accessH, atomicOK_eq, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve]
+    split
+    · congr 1; funext l; congr 1; funext v; exact ih _ _ (h _ _)
+    · rfl
   | sync_store k xcl dmem addr v ret ih =>
     intro h
-    simp only [toEv, EvTree.access_empty, EvTree.reresolve]
-    congr 1; funext l; congr 1; funext b; exact ih _ _ (h _ _)
+    simp only [toEv, accessH, atomicOK_eq, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve]
+    split
+    · congr 1; funext l; congr 1; funext b; exact ih _ _ (h _ _)
+    · rfl
   | rmw k nr dmem addr w op ret ih =>
     intro h
-    simp only [toEv, EvTree.access_empty, EvTree.reresolve]
-    congr 1; funext l; congr 1; funext v; exact ih _ _ (h _ _)
+    simp only [toEv, accessH, atomicOK_eq, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve]
+    split
+    · congr 1; funext l; congr 1; funext v; exact ih _ _ (h _ _)
+    · rfl
   | fence k ok ih =>
     intro h
     simp only [toEv, EvTree.reresolve]
     congr 1; funext u; exact ih () h
   | sync_load_pair k xcl dmem addr w ret ih =>
     intro ⟨hp, h⟩
-    simp only [toEv, hp, pairIsOneLoc_empty, Bool.false_eq_true, ↓reduceIte, EvTree.access_empty,
-      EvTree.reresolve]
-    congr 1; funext l₁; congr 1; funext v₁; congr 1; funext l₂; congr 1; funext v₂
-    exact ih _ _ _ (h _ _ _)
+    simp only [toEv, hp, pairIsOneLoc_empty, Bool.false_eq_true, ↓reduceIte, accessH, atomicOK_eq,
+      EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve]
+    split
+    · rfl
+    split
+    · congr 1; funext l₁; congr 1; funext v₁
+      split
+      · congr 1; funext l₂; congr 1; funext v₂
+        exact ih _ _ _ (h _ _ _)
+      · rfl
+    · rfl
   | sync_store_pair k xcl dmem addr v₁ v₂ ret ih =>
     intro ⟨hp, h⟩
-    simp only [toEv, hp, pairIsOneLoc_empty, Bool.false_eq_true, ↓reduceIte, EvTree.access_empty,
-      EvTree.reresolve]
-    congr 1; funext l₁; congr 1; funext ok
-    cases ok
-    · exact ih _ _ (h _ _)
-    · simp only [↓reduceIte, EvTree.reresolve]
-      congr 1; funext l₂; congr 1; funext b; exact ih _ _ (h _ _)
+    simp only [toEv, hp, pairIsOneLoc_empty, Bool.false_eq_true, ↓reduceIte, accessH, atomicOK_eq,
+      EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve]
+    split
+    · rfl
+    split
+    · congr 1; funext l₁; congr 1; funext ok
+      cases ok
+      · exact ih _ _ (h _ _)
+      · simp only [↓reduceIte]
+        split
+        · congr 1; funext l₂; congr 1; funext b; exact ih _ _ (h _ _)
+        · rfl
+    · rfl
   | rmw_pair k dmem addr c₁ c₂ n₁ n₂ ret ih =>
     intro h
     simp only [toEv, caspTree_reresolve]
@@ -499,6 +538,7 @@ theorem exec_reresolve (st : State) [Kraken.Executable.ValidLayout st.exe] (hnp 
   show exec st = (exec st.noDecls).map _
   have hdir : st.noDecls.directive = st.directive := rfl
   unfold exec
+  simp only [State.declsBase, toEv_lse2]
   rw [hdir]
   split
   · rfl

@@ -240,7 +240,7 @@ theorem allocAgreeH (a : BitVec 64) {ms : Spike.Lib.MemSide isa} {q : Call}
       (eaddr_mB s 5 .rcx 0).trans (by
         rw [hA.regs, ← Spike.Lib.X64.AllocG.ctr_addrS (hq _ hF) hJ.2.1]; rfl)
     refine ⟨_, _, hc, fun w w' h => (by cases h),
-      exec_xaddG_agrees (w := .W64) hc ha' (hmem _ (.inl rfl) _ hF) (agrees_of_decls h3' _ _), fun s' hu => ?_⟩
+      exec_xaddG_agrees (w := .W64) hc ha' (hmem _ (.inl rfl) _ hF) (Spike.Lib.Align.al_ofNat (hq _ hF).ctr8) (agrees_of_decls h3' _ _), fun s' hu => ?_⟩
     simp only [TreeLeaf] at hu
     obtain ⟨_, rfl⟩ := hu; rfl
   · refine blkAgreeLH hp hlab hsite a h6 (by pc_tac) bC2_ok hR hlo' hhi (by wcfreeBH_dec) fun σ c _ => ?_
@@ -319,6 +319,9 @@ theorem allocAgreeH (a : BitVec 64) {ms : Spike.Lib.MemSide isa} {q : Call}
       (eaddr_mB s 3 .rcx 0).trans (by rw [hA.regs]; rfl)
     refine ⟨_, _, hc, fun w w' h => (by cases h), exec_store_agrees hc ha'
       (hmem _ (.inr ⟨o.toNat, hle, Spike.Lib.X64.AllocG.hdr_addrS (hq _ hF) hle hn28 hcx⟩) _ hF)
+      (Spike.Lib.Align.al_of_toNat (by
+        have := (hq _ hF).heap8
+        rw [Spike.Lib.X64.AllocG.hdr_addrS (hq _ hF) hle hn28 hcx]; simp only [Spike.Lib.X64.Alloc.Call.hdrAt]; omega))
       (agrees_of_decls h3' _ _), fun s' hu => ?_⟩
     simp only [TreeLeaf] at hu
     obtain ⟨_, rfl⟩ := hu; rfl

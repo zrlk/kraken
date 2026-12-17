@@ -35,6 +35,24 @@ theorem lblRange_upd (hs : (Range.mk ar.heap (16 * ar.cells)).Sub Λ.heap) (hL0 
     LblRange Λ (upd L l b) (updN ls l n) :=
   ((LblArena.reach (fun l b h => by rw [hL0 l] at h; cases h) hR).alloc hland).lblRange hs
 
+/-- **Every placed label is 8-aligned at a reachable placement** from a start placing no label (`hL0`):
+each landing's base is (`AllocLand`'s alignment). -/
+theorem lblAl_reach (hL0 : ∀ l, L0 l = none) (hR : Reach ar L0 ls0 L ls) :
+    ∀ l b, L l = some b → b % 8 = 0 := fun l b hl => by
+  rcases hR.placed hl with ⟨h, -⟩ | h
+  · rw [hL0 l] at h; cases h
+  · exact h.2.2.2
+
+/-- **Every placed label is 8-aligned at a fresh allocation's placement** (`lblAl_reach`, the new label
+at the landing `hland`). -/
+theorem lblAl_upd (hL0 : ∀ l, L0 l = none) (hR : Reach ar L0 ls0 L ls) {l : WeakMem.AllocLabel} {b n : Nat}
+    (hland : AllocLand ar.heap ar.cells b n) : ∀ l' a, upd L l b l' = some a → a % 8 = 0 := by
+  intro l' a h
+  unfold upd at h
+  split at h
+  · cases h; exact hland.2.2.2
+  · exact lblAl_reach hL0 hR _ _ h
+
 end Spike.Lib
 
 /-- info: 'Spike.Lib.lblRange_upd' depends on axioms: [propext, Classical.choice, Quot.sound] -/

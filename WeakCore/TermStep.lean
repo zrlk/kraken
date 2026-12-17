@@ -37927,7 +37927,7 @@ theorem tstepMF_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
       | let_ hop _ =>
         cases hop with
         | tcall => exact False.elim hsc
-        | ext => exact False.elim hsc
+        | ext | extPeek => exact False.elim hsc
         | isTy => exact paW <| tstepM_isTy (hDy := hDy) ht hP hT hi hE htv hm hRP hPS hTy
         | atom | pair | addS | addI | subS | pack | rem | nameI | nameIP | bits | bit1 | vmatch | band
         | cvt | toInt | asLanes | fop | fcmp | fop1 | lane | setLane =>
@@ -50523,7 +50523,7 @@ theorem tstepMCF_stepK {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
   | let_ hop _ =>
     cases hop with
     | tcall => exact False.elim hsc'
-    | ext => exact False.elim hsc'
+    | ext | extPeek => exact False.elim hsc'
     | isTy => exact cN <| paW <| tstepMC_isTy (hDy := hDy) ht hP hT hCk hi hE htv hm hH hC hRP hPS hTy
     | devNew | devNewArr => exact cN <| paW <| tstepMC_devNew (hDy := hDy) ht hP hn hT hCk hi hE htv hm hH hC hfo (hfpD _ _ _ _ _ ht).1 (hfpD _ _ _ _ _ ht).2 hRP hPS
     | atom | pair | addS | addI | subS | pack | rem | nameI | nameIP | bits | bit1 | vmatch | band
@@ -51562,8 +51562,8 @@ theorem step_inv {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
       · rw [e]
       · rw [e]
   | havoc i hi hs hc =>
-      obtain ⟨th, th', hth, -, -, hsz, ho, -⟩ := hs.st
-      obtain ⟨_, _, _, _, _, _, _, e, _⟩ := hs.frame
+      obtain ⟨th, th', hth, -, -, hsz, ho, -⟩ := hs.stF
+      obtain ⟨_, _, e⟩ := hs.cfg
       exact ⟨i, hi, hsz, ho, hc, by rw [e], by rw [e], th, hth, .inr (.inr hs)⟩
 
 theorem steps_size {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}

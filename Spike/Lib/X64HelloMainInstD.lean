@@ -152,7 +152,7 @@ theorem hS_IH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tq0
   subst htp
   exact ⟨X64WakeHS.permit_free hp i hm,
     ⟨X64WakeLabMapped.mapped_K0_of_shared (locIn_tp16_I hp i) true,
-      fun _ => ⟨locIn_tp16_I hp i, permit_notIn hp i hm⟩⟩, hG, hu⟩
+      fun _ => ⟨locIn_tp16_I hp i, permit_notIn hp i hm⟩⟩, hG, hu, Spike.Lib.Align.toNat_add8 (Spike.Lib.Align.toNat_add8 (Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide)) (by decide)) (k := 16) (by decide)⟩
 
 /-- **`htp4` at the instance**: main's permit word is 4-aligned. -/
 theorem htp4_IH {tp : BitVec 64} (htp : tp = (Ly).pinA + 0#64 + 8#64) : (tp + 16#64).toNat % 4 = 0 := by
@@ -182,7 +182,7 @@ theorem limOk_IH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {
   have hu := unmapped_I hA0 hoff
   subst htp
   exact ⟨X64WakeHS.lim_free hp i hm, ⟨X64WakeLabMapped.mapped_K0_of_shared (locIn_tp8_I hp i) false, nofun⟩,
-    hu, hroom⟩
+    hu, hroom, Spike.Lib.Align.toNat_add8 (Spike.Lib.Align.toNat_add8 (Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide)) (by decide)) (k := 8) (by decide)⟩
 
 /-- **`MainInstH` at the instance** (`limOk_IH`, `hS_IH`, `htp4_IH`, `hexit_IH`, the TCB load from
 `locIn_tp0_I`/`tp_free`, at the region `⟨Rm.base, -128, 40⟩`): `G` at the permit word (`hG`), the limit
@@ -214,7 +214,8 @@ theorem mainInstH_I {exe : _root_.Executable} {endPc : Int64}
   hT := by
     have hu := unmapped_I (R := ⟨Rm.base, -128, 40⟩) hA0 hoff0
     subst htp
-    exact ⟨tp_free hp i hm, ⟨X64WakeLabMapped.mapped_K0_of_shared (locIn_tp0_I hp i) false, nofun⟩, hu⟩
+    exact ⟨tp_free hp i hm, ⟨X64WakeLabMapped.mapped_K0_of_shared (locIn_tp0_I hp i) false, nofun⟩, hu,
+      Spike.Lib.Align.toNat_add8 (Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide)) (k := 8) (by decide)⟩
   hown := hown
   hS := hS_IH hp i hm htp (R := ⟨Rm.base, -128, 40⟩) hA16 hoff16 hG
   htp4 := htp4_IH hp i htp

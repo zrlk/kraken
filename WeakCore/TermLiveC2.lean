@@ -289,8 +289,7 @@ theorem heldAt2_step {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : 
   obtain ⟨hcl', hI', hT'⟩ := wit_keep hX hcl hI hlh hh
   have hL' : Latest c' b v0 ∧ Latest c' b.next v1 := by
     rcases hmem with hm | ⟨hc', hcert, hCN⟩
-    · show Promises.LatestIs c'.mem b v0 ∧ Promises.LatestIs c'.mem b.next v1
-      rw [hm]; exact ⟨hL0, hL1⟩
+    · exact ⟨hm b v0 hL0, hm b.next v1 hL1⟩
     · exact thread_latest_keep2 S hrun hN ⟨cl, hcl, hat⟩ hI hpwf hL0 hL1 hV hh hT1 hA hA' hlh hc' hcert hCN
   exact ⟨Eg', Tot', HP', HS', cr', db', h1, h2, h3, ⟨cl, hcl', hat⟩, hI', hpwf, hL'.1, hL'.2, hV,
     Nat.lt_of_lt_of_le hh hsz, by rw [hT']; exact hT1⟩

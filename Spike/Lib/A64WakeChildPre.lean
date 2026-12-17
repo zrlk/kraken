@@ -37,7 +37,7 @@ open Scc.Cert.Rt.A64 (Lays endOf)
 open Spike.Lib.A64.Flow
 open Spike.Lib.A64.WakeLabels (wakeProg)
 open Spike.Lib.A64.Flow.Worker.Wake.Split (workerBody workerTy wc1 kid_split)
-open Spike.Lib.A64.Rt.PreChild (r1Of PreChild preChild_hlim)
+open Spike.Lib.A64.Rt.PreChild (r1Of PreChild preChild_hlim preChild_htcb8)
 open Spike.Lib.A64.Flow.Ret0 (stacksA StOk)
 open Spike.Lib.A64.Rt (TcbGG tcbOf)
 open Spike.Lib.A64Consumer (Own)
@@ -71,7 +71,8 @@ theorem seg_childPre {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : 
       (stacksA lab).toNat + 32768 ≤ (tcbOf lab q).toNat + 8)
     (hK : ms.K = some Scc.Sem.A64.abi)
     (hpw : ∃ d, p.find? (·.name == "worker") = some d ∧ d.body = workerBody ∧ d.arg = "a" ∧ d.argTy = workerTy)
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isaLSE2) (cA meW : Nat), t.1.threads = #[th] ∧
       callOf abi th = some (.clone (r1.lo + r1.size) (tcbOf lab q).toNat) ∧
       ∀ w1 w2 : TermRun.Word,
@@ -121,7 +122,7 @@ theorem seg_childPre {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : 
   · rw [← h9', ← h10']
     exact child_at hcode he hn hd (he ▸ hpc) hh htop hlo0 hsz
   obtain ⟨d, hdf, hb, ha, hty⟩ := hpw
-  refine seg_childStub hp hend (FStable.dframe _ _) hR hal' hlo' hhi'
+  refine seg_childStub (hlbl8 := hlbl8) (htcb8 := preChild_htcb8 hA) hp hend (FStable.dframe _ _) hR hal' hlo' hhi'
     (preChild_hlim hA hh hbd hsz htls hout)
     (kid_split hdf hb ha hty w1 w2) ?_ (d := "d") (a := .var "c") (b := .lit 1)
     (e1 := .let_ "w" (.ext .unpark (.var "j")) (.ret .unit)) rfl rfl

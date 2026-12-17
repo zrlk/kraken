@@ -77,6 +77,14 @@ theorem pinA_add {c : Nat} (hc : c < 2 ^ 32) :
   have := pinA_small hpl i
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : c < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
 
+/-- **`pinA + c` is 8-aligned** for `c % 8 = 0` (`words_al` at `pinA`). -/
+theorem pinA_al {c : Nat} (hc : c < 2 ^ 32) (h8 : c % 8 = 0) : ((Ly).pinA + BitVec.ofNat 64 c).toNat % 8 = 0 := by
+  have hw := Scc.Cert.Rt.X64.wordsOk_of_rtWordsOk (PlaceWX.rtWordsOk_link_of_placeWX i hpl)
+  have h0 := Scc.Cert.Rt.X64.words_al_of_wordsOk hw _ (Ly).pin_mem
+  change (Ly).pinA.toNat % 8 = 0 at h0
+  rw [pinA_add hpl i hc]
+  omega
+
 /-- **A word `pinA + c` below `pinA + 200` has its bytes in `pinned`.** -/
 theorem pin_pinned (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size)
     {c : Nat} (hc : c + 8 ≤ 200) :
@@ -96,7 +104,8 @@ theorem stOk_pinned (T W : BitVec 64) (g : Gh) {ts : Nat → Option Nat} {tm : M
     (hG : (wakeMs hpl i g).G ⟨a, 8⟩ (v.setWidth 128)) (hT : OffTcb T ⟨a, 8⟩) (hW : OffTcb W ⟨a, 8⟩)
     {x : KState} {tid : Nat} {th : Thread isa} {r1 : Range} {tls : Nat}
     (hh : handed x tid (r1.lo + r1.size) = some (tid, r1))
-    (hsub : r1.Sub (Ly).Λ.stackPool) (hsz : r1.size = 16384) :
+    (hsub : r1.Sub (Ly).Λ.stackPool) (hsz : r1.size = 16384)
+    (ha8 : a.toNat % 8 = 0) :
     StOk (msW hpl i T W g) (DFrame (childR (r1.lo + r1.size) (-16384))
         (childAfter abi x tid th (r1.lo + r1.size) tls).st.st.1) a v := by
   have hwf := Spike.Lib.X64WakeQ.hwf_ofPlaceOK hpl i
@@ -116,7 +125,7 @@ theorem stOk_pinned (T W : BitVec 64) (g : Gh) {ts : Nat → Option Nat} {tm : M
     omega
   refine ⟨fun ⟨l, b, hl, hx⟩ => hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩,
     ⟨⟨Spike.Lib.X64Consumer.mapped_K0_of_mem fun k hk => .inr (ha k hk), fun _ => ⟨fun k hk => ?_, ?_⟩⟩,
-      fun _ => ⟨hT, hW⟩⟩, hG, ?_⟩
+      fun _ => ⟨hT, hW⟩⟩, hG, ?_, ha8⟩
   · exact .inr (.inr (ha k (by simpa [Scc.Sem.Kernel.locBytes] using hk)))
   · rintro ⟨l, b, hl, hx⟩
     exact hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩
@@ -134,7 +143,8 @@ theorem ldOk_pinned (T W : BitVec 64) (g : Gh) {ts : Nat → Option Nat} {tm : M
     {a : BitVec 64} (ha : ∀ k < 8, (Ly).Λ.pinned.contains (a.toNat + k))
     {x : KState} {tid : Nat} {th : Thread isa} {r1 : Range} {tls : Nat}
     (hh : handed x tid (r1.lo + r1.size) = some (tid, r1))
-    (hsub : r1.Sub (Ly).Λ.stackPool) (hsz : r1.size = 16384) :
+    (hsub : r1.Sub (Ly).Λ.stackPool) (hsz : r1.size = 16384)
+    (ha8 : a.toNat % 8 = 0) :
     LdOk (msW hpl i T W g) (DFrame (childR (r1.lo + r1.size) (-16384))
         (childAfter abi x tid th (r1.lo + r1.size) tls).st.st.1) a := by
   have hwf := Spike.Lib.X64WakeQ.hwf_ofPlaceOK hpl i
@@ -152,7 +162,7 @@ theorem ldOk_pinned (T W : BitVec 64) (g : Gh) {ts : Nat → Option Nat} {tm : M
     simp only [Range.contains] at hs hk'
     omega
   refine ⟨fun ⟨l, b, hl, hx⟩ => hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩,
-    ⟨⟨Spike.Lib.X64Consumer.mapped_K0_of_mem fun k hk => .inr (ha k hk), nofun⟩, nofun⟩, ?_⟩
+    ⟨⟨Spike.Lib.X64Consumer.mapped_K0_of_mem fun k hk => .inr (ha k hk), nofun⟩, nofun⟩, ?_, ha8⟩
   intro m hF
   have htop : (BitVec.ofNat 64 (r1.lo + r1.size)).toNat = r1.lo + r1.size := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -180,12 +190,12 @@ theorem childSt_I {T W : BitVec 64} (hT : T = tcbM (Ly)) (hW : W = tcb2 (Ly)) (g
   rcases ha with rfl | rfl
   · have e : ((Ly).pinA + 24#64).toNat = (Ly).pinA.toNat + 24 := pinA_add hpl i (c := 24) (by decide)
     refine stOk_pinned hpl i T W g hm (pin_pinned hpl i hpin2 (c := 24) (by decide)) (.inr ?_)
-      (.inr (by simp only [e, eT]; omega)) (.inl (by simp only [e, eW]; omega)) hh hsub hsz
+      (.inr (by simp only [e, eT]; omega)) (.inl (by simp only [e, eW]; omega)) hh hsub hsz (pinA_al hpl i (c := 24) (by decide) (by decide))
     exact Spike.Lib.X64WakeGOf2.gOf2_ne (Spike.Lib.X64.PhRec.pin_ne (by decide))
       (Spike.Lib.X64WakeGOf2.pin_ne2 (by decide)) _
   · have e : ((Ly).pinA + 160#64).toNat = (Ly).pinA.toNat + 160 := pinA_add hpl i (c := 160) (by decide)
     refine stOk_pinned hpl i T W g hm (pin_pinned hpl i hpin2 (c := 160) (by decide)) (.inr ?_)
-      (.inr (by simp only [e, eT]; omega)) (.inr (by simp only [e, eW]; omega)) hh hsub hsz
+      (.inr (by simp only [e, eT]; omega)) (.inr (by simp only [e, eW]; omega)) hh hsub hsz (pinA_al hpl i (c := 160) (by decide) (by decide))
     exact Spike.Lib.X64WakeGOf2.gOf2_ne (Spike.Lib.X64.PhRec.pin_ne (by decide))
       (Spike.Lib.X64WakeGOf2.pin_ne2 (by decide)) _
 
@@ -202,6 +212,7 @@ theorem childLd_I (T : BitVec 64) {W : BitVec 64} (hW : W = tcb2 (Ly)) (g : Gh)
         (childAfter abi x tid th (r1.lo + r1.size) tls).st.st.1) W := by
   subst hW
   exact ldOk_pinned hpl i T _ g hm (pin_pinned hpl i hpin2 (c := 136) (by decide)) hh hsub hsz
+    (pinA_al hpl i (c := 136) (by decide) (by decide))
 
 /-- **`hown` at the instance**: `msW` owns `⟨W, 8⟩` with value `W` at every
 pc. -/

@@ -166,7 +166,8 @@ theorem seg_mainPostWH (hp : Lays exe SccCode.helloCells kp) (hend : endPc = end
       Spike.Lib.X64WakeMappedRow.LabMapped lbl (Spike.Lib.X64Consumer.K0 Λ) c)
     (hwb : c0.term = Spike.Lib.X64WakeM0.wlBody) (hin : ∃ sa, w.val = .loc sa 0 ∧ sa.offset < lsize sa.label)
     (hcPf : cP.term ≠ Spike.Lib.X64WakeM0.wlBody ∧ cP.term ≠ Spike.Lib.X64WakeM0.wlIf)
-    (hms : RtOff lbl lsize ms) :
+    (hms : RtOff lbl lsize ms)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegLW (mainWRH (_root_.Executable.labels exe).label exe Λ lbl lsize) p lbl ms
       (At exe endPc R F (pN (_root_.Executable.labels exe).label cP A fp ra tp .ts))
       (fun _ _ => False) := by
@@ -279,7 +280,8 @@ theorem main_closed_helloW {p : Prog} {exe : _root_.Executable} [Kraken.Executab
       Spike.Lib.X64WakeMappedRow.LabMapped lbl (Spike.Lib.X64Consumer.K0 Λ') c)
     (hwb : c0.term = Spike.Lib.X64WakeM0.wlBody) (hin : ∃ sa, w.val = .loc sa 0 ∧ sa.offset < lsize sa.label)
     (hcPf : cP.term ≠ Spike.Lib.X64WakeM0.wlBody ∧ cP.term ≠ Spike.Lib.X64WakeM0.wlIf)
-    (hms : RtOff lbl lsize ms) :
+    (hms : RtOff lbl lsize ms)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ th : Thread isa, t.1.threads = #[th] ∧
       mainInvP p lbl ms (mainWRH (_root_.Executable.labels exe).label exe Λ' lbl lsize)
         (Kernel.retThread abi (parentPre abi t.2 0 th (r1.lo + r1.size)) r).st cP :=

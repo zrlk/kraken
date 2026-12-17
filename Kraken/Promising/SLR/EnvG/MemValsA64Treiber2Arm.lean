@@ -135,15 +135,16 @@ variable [layout : _root_.Layout] [Executable.ValidLayout (layout treiber2ArmWor
 
 /-- Both `treiber2_arm` workers' value specification: the worker image,
 ending at `done`. -/
-def treiber2ArmValSpecA (t n0 n1 : BitVec 64) : ValSpecA (treiber2GA t n0 n1) :=
-  ValSpecA.ofProgram (treiber2GA t n0 n1) (treiber2SA t n0 n1) treiber2ArmWorker treiber2ArmWorker_noPairs
-    treiber2ArmWorker_rmwLive treiber2ArmWorker_noFault
+def treiber2ArmValSpecA (t n0 n1 : BitVec 64) (hal : (treiber2SA t n0 n1).Aligned) :
+    ValSpecA (treiber2GA t n0 n1) :=
+  ValSpecA.ofProgramIn (treiber2GA t n0 n1) (treiber2SA t n0 n1) treiber2ArmWorker treiber2ArmWorker_noPairs
+    treiber2ArmWorker_rmwLive (treiber2ArmWorker_noFault hal)
     fun st he hd tree hex => rootOnlyDA_of_phase1ShapeF (treiber2ArmWorker_phase1F st he hd tree hex)
 
 /-- **A `treiber2_arm` worker's start state holds the specification**, for
 its node `n ∈ {n0, n1}`, with declarations `ds`. -/
-theorem treiber2ArmValSpecA_start {t n0 n1 n : BitVec 64} (hn : n = n0 ∨ n = n1) {d : BitVec 32} {ds : Decls}
-    {s : isa.State} (h : WithDeclsD ds (StartWA t n d) s) : (treiber2ArmValSpecA t n0 n1).HoldsD ds s := by
+theorem treiber2ArmValSpecA_start {t n0 n1 n : BitVec 64} {hal : (treiber2SA t n0 n1).Aligned} (hn : n = n0 ∨ n = n1) {d : BitVec 32} {ds : Decls}
+    {s : isa.State} (h : WithDeclsD ds (StartWA t n d) s) : (treiber2ArmValSpecA t n0 n1 hal).HoldsD ds s := by
   obtain ⟨hds, hS⟩ := h
   letI : CodeEnv := ⟨layout treiber2ArmWorker⟩
   exact holdsD_inv_of_partialTripleEnv (st := s) (treiber2ArmWorker_val t n0 n1 n hn).uncount rfl hS.exe hds
@@ -154,18 +155,18 @@ end Spec
 /-- **No reachable configuration of the verbatim `treiber2_arm.kl` workers
 with the runner's declarations has a faulting step** (one layout `l` for
 both, as the runner sets them up), for strict sized `ds` agreeing on `top`
-and both nodes' data words and links, and an initial memory with `top`,
-`n0 + 8` and `n1 + 8` at `0`. Any data words `d0 d1`. -/
+and both nodes' data words and links, a naturally aligned layout, and an
+initial memory with `top`, `n0 + 8` and `n1 + 8` at `0`. Any data words `d0 d1`. -/
 theorem treiber2_arm_envG_runner_faultFree {A : Arch} {fuel : Nat} (l : _root_.Layout)
     [Executable.ValidLayout (l treiber2ArmWorker)] {ds : Decls} (hsz : ds.StrictSized) (t n0 n1 : BitVec 64)
-    (hag : ds.AgreesOnA (treiber2SA t n0 n1)) {d0 d1 : BitVec 32} {s0 s1 : isa.State}
+    (hal : (treiber2SA t n0 n1).Aligned) (hag : ds.AgreesOnA (treiber2SA t n0 n1)) {d0 d1 : BitVec 32} {s0 s1 : isa.State}
     {initMem : List (Loc × Val)} (h0 : WithDeclsD ds (StartWA (layout := l) t n0 d0) s0)
     (h1 : WithDeclsD ds (StartWA (layout := l) t n1 d1) s1)
     (hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨t, 8⟩ = 0)
     (hN0 : (Config.init [s0, s1] initMem).mem.initVal ⟨n0 + 8, 8⟩ = 0)
     (hN1 : (Config.init [s0, s1] initMem).mem.initVal ⟨n1 + 8, 8⟩ = 0) :
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
-  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (fun _ => treiber2ArmValSpecA (layout := l) t n0 n1)
+  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (fun _ => treiber2ArmValSpecA (layout := l) t n0 n1 hal)
     (fun _ => ds) (fun _ => hsz) (fun _ => hag) (memValsA_treiber2_init hT0 hN0 hN1)
     (init_threads_of2 (treiber2ArmValSpecA_start (.inl rfl) h0) (treiber2ArmValSpecA_start (.inr rfl) h1))
 
@@ -177,7 +178,8 @@ initial memory `treiber2InitMemD`; `runnerMatchesDA`), under any
 architecture. -/
 theorem treiber2_arm_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [wWorkerDA0, wWorkerDA1] treiber2InitMemD) :=
-  treiber2_arm_envG_runner_faultFree wLayoutA treiber2DeclsD_sized topAddr n1Addr n2Addr (by decls_agrees_on_a)
+  treiber2_arm_envG_runner_faultFree wLayoutA treiber2DeclsD_sized topAddr n1Addr n2Addr (by decide)
+    (by decls_agrees_on_a)
     (withDeclsD_of rfl wWorkerA0_start) (withDeclsD_of rfl wWorkerA1_start)
     (by simp only [Config.init]; decide) (by simp only [Config.init]; decide) (by simp only [Config.init]; decide)
 

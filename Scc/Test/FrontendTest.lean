@@ -455,9 +455,9 @@ def main(u : Unit) : Int =
   ret z
 "
 
--- Refused: a line token in a device start's argument type (`devBadO`; WeakCore's `Line[l]`).
-/-- info: "t.w:5:1: error: a line token (`Line[l]`) is not in the accepted fragment (in the signature of 'setup')" -/
-#guard_msgs in #eval entryVerdict "
+-- Refused: a line token in a device start's argument type (`boardChecks`; only the binding start
+-- makes a `Line[l]`).
+#guard ((entryVerdict "
 device def nic(x : Int) : Unit =
   ret ()
 
@@ -469,15 +469,18 @@ def setup(a : (exists l. Line[l]) * Int) : Int * Int =
 def main(m : Int * ThreadId) : Int =
   let (c, d) = m
   ret c
-"
+").splitOn "holds a line token (`Line[l]`): only the binding start makes one").length > 1
 
 -- Refused: the window handles (`devBadO`). This release's core parser reads no window text, so
 -- these are checked on the types; and `boardNoWin` (WeakCore's `noWinArg`) refuses each in a
 -- start argument type, at any depth, and admits a line token.
 #guard Frontend.devBadO (.winD (.var 0) (.lit 16) 3 true .w64) == some "a device window (`Win[…]`)"
 #guard Frontend.devBadO (.swin (.var 0) (.lit 16) 3 false .w32) == some "a shared device window (`SWin[…]`)"
-#guard Frontend.devBadO (.sreg (.var 0) .w32 .ro) == some "a shared register (`SReg[…]`)"
-#guard Frontend.devBadO (.line (.var 0)) == some "a line token (`Line[l]`)"
+-- admitted in values: a shared register and a line token (handler binding)
+#guard Frontend.devBadO (.sreg (.var 0) .w32 .ro) == none
+#guard Frontend.devBadO (.line (.var 0)) == none
+-- refused in a memory cell
+#guard Frontend.tyBad (.ptr .pub (.opq (.line (.var 0)))) == some "a device handle in a memory cell"
 #guard Frontend.devBad (.iex (.prod (.opq (.dev (.var 0))) (.opq (.winD (.var 0) (.lit 16) 3 true .w64)))) ==
   some "a device window (`Win[…]`)"
 #guard !Frontend.boardNoWin (.prod .int (.iex (.prod (.opq (.dev (.var 0))) (.opq (.winD (.var 0) (.lit 16) 3 true .w64)))))
@@ -485,5 +488,401 @@ def main(m : Int * ThreadId) : Int =
 #guard !Frontend.boardNoWin (.iex (.opq (.sreg (.var 0) .w32 .ro)))
 #guard Frontend.boardNoWin (.iex (.opq (.line (.var 0))))
 #guard Frontend.boardNoWin (.iex (.prod (.opq (.dev (.var 0))) (.opq (.regD (.var 0) .w32 .ro))))
+
+/-! ## Sums (niche and wide tiers; `Scc.Lower.Sum`) -/
+
+-- Niche and wide sums, `inl`/`inr` and `case` are in the fragment, both branches of `case`
+-- checked (`exprDiags`); the `+` in a branch is found (`addSitesE` follows `case`).
+/-- info: "accepted; + sites [w:unbounded]" -/
+#guard_msgs in #eval verdict "
+def f(s : Ptr pub Int + Unit) : Int =
+  case s of
+  | inl p =>
+    let v = load p
+    ret v
+  | inr u =>
+    let z = zero[Int]
+    let w = z + 1
+    ret w
+
+def main(u : Unit) : Int =
+  let k = 3
+  let a = inl[Unit] k
+  case a of
+  | inl x =>
+    ret x
+  | inr y =>
+    ret 0
+"
+
+-- A boxed sum (an arm of more than one word) is refused in a signature (`tyBad`).
+/-- info: "t.w:2:1: error: a boxed sum (an arm of more than one word) is not in the accepted fragment (in the signature of 'f')" -/
+#guard_msgs in #eval verdict "
+def f(s : Int * Int + Unit) : Int =
+  ret 0
+
+def main(u : Unit) : Int =
+  ret 0
+"
+
+-- A wide sum inline in a shared cell is refused (no 16-byte access yet), also when bound in a
+-- `case` branch (`homogE` follows `case`).
+/-- info: "t.w:9:5: error: the shared cell type `Int + Unit` holds a wide sum inline, which is not supported: a 16-byte single-copy-atomic access is not lowered yet (in 'main', binding 'p')" -/
+#guard_msgs in #eval verdict "
+def main(u : Unit) : Int =
+  let z = zero[Int]
+  let a = inl[Unit] z
+  case a of
+  | inl x =>
+    let b = inl[Unit] x
+    let c = new[Int + Unit] b
+    let p = publish c
+    ret 0
+  | inr y =>
+    ret 0
+"
+
+-- A niche sum of references is one word and may live in a shared cell.
+/-- info: "accepted; + sites []" -/
+#guard_msgs in #eval verdict "
+def main(u : Unit) : Int =
+  let z = zero[Int]
+  let c = new[Int] z
+  let p = publish c
+  let s = inl[Unit] p
+  let d = new[Ptr pub Int + Unit] s
+  let dp = publish d
+  ret 0
+"
+
+-- A zero value of a niche sum whose zero word is not 0 is refused (`zeroBad`): the zero arm of
+-- `Ptr pub Int + Unit` is `Unit`, arm 1.  `Unit + Ptr pub Int` (zero arm 0) is accepted.
+/-- info: "t.w:3:3: error: a zero value of a niche sum whose zero word is not 0 (its first payload-free arm is not its first arm) is not in the accepted fragment (in 'main', binding 'z')" -/
+#guard_msgs in #eval verdict "
+def main(u : Unit) : Int =
+  let z = zero[Ptr pub Int + Unit]
+  ret 0
+"
+
+/-- info: "accepted; + sites []" -/
+#guard_msgs in #eval verdict "
+def main(u : Unit) : Int =
+  let z = zero[Unit + Ptr pub Int]
+  ret 0
+"
+
+-- `zeroBad` looks through inline arrays as through products (WeakCore's checker already
+-- refuses an array held by value in a zero value or a buffer slot, below, so this is a defence).
+#guard (zeroBad (.array (.lit 2) (.sum (.ptr .pub .int) .unit))).isSome &&
+  (zeroBad (.prod .int (.array (.lit 2) (.sum (.ptr .pub .int) .unit)))).isSome &&
+  (zeroBad (.array (.lit 2) (.sum .unit (.ptr .pub .int)))).isNone
+
+/-- info: "t.w:2:1: error: type error in 'main': z would hold an array by value (an array lives behind a Loc)" -/
+#guard_msgs in #eval verdict "
+def main(u : Unit) : Int =
+  let z = zero[Array[2] (Ptr pub Int + Unit)]
+  ret 0
+"
+
+-- … and in a binding's type that no signature or operation names (`sumE`, with a line): `inl` of
+-- a two-word pair binds `(Int * Int) + Unit`.
+/-- info: "t.w:5:3: error: a boxed sum (an arm of more than one word) is not in the accepted fragment (in 'main', binding 's')" -/
+#guard_msgs in #eval verdict "
+def main(u : Unit) : Int =
+  let z = zero[Int]
+  let pr = (z, z)
+  let s = inl[Unit] pr
+  ret 0
+"
+
+-- A niche sum of 256 arms is refused by the front end, in a binding's type (`sumE`) and in the
+-- type an operation names (`tyBad`); 255 arms are accepted.
+def unitsSrc : Nat → String
+  | 0 => "Unit"
+  | k + 1 => "Unit + " ++ unitsSrc k
+
+/-- info: "t.w:3:3: error: a niche sum of 256 arms (at most 255) is not in the accepted fragment (in 'main', binding 'z')" -/
+#guard_msgs in #eval verdict s!"
+def main(u : Unit) : Int =
+  let z = zero[{unitsSrc 255}]
+  ret 0
+"
+
+/-- info: "accepted; + sites []" -/
+#guard_msgs in #eval verdict s!"
+def main(u : Unit) : Int =
+  let z = zero[{unitsSrc 254}]
+  ret 0
+"
+
+-- A 256-arm niche sum built by `inr` from a 255-arm one: its type appears in no signature or
+-- operation, so the binding-type walk refuses it.
+/-- info: "t.w:4:3: error: a niche sum of 256 arms (at most 255) is not in the accepted fragment (in 'main', binding 's')" -/
+#guard_msgs in #eval verdict s!"
+def main(u : Unit) : Int =
+  let e = zero[{unitsSrc 254}]
+  let s = inr[Unit] e
+  ret 0
+"
+
+-- Nested sums are judged over WeakCore's flattened arms: the zero of `Unit + (Ptr + Unit)` is
+-- arm 0 (word 0), and that of the wide `Int + (Ptr + Unit)` is tag 0 with a zero `Int`.
+/-- info: "accepted; + sites []" -/
+#guard_msgs in #eval verdict "
+def main(u : Unit) : Int =
+  let a = zero[Unit + (Ptr pub Int + Unit)]
+  let b = zero[Int + (Ptr pub Int + Unit)]
+  ret 0
+"
+
+/-! ## Handler binding's types and operations (WeakCore's binding start) -/
+
+/-- A line's slot `Sl{r, l}` at budgets 16 5 (`TermStartL.slTy`), `r` = `.var i`, `l` = `.var j`. -/
+def slotAt (i j : Nat) : CoreLang.Ty :=
+  .ptr .pub (.prod (.word (.var i) Frontend.bindProto)
+    (.prod (.ptr (.rgn (.var i)) (Frontend.bindHTy 16 5)) (.prod (.ptr .pub .tid) (.opq (.line (.var j))))))
+
+/-- The line package at budgets 16 5 (`TermStartL.linePkgTy`). -/
+def linePkgT : CoreLang.Ty := .iex (.prod (.iex (slotAt 0 1)) (.opq (.line (.var 0))))
+
+-- the slot is one opaque word at any index variables; its parts stay refused elsewhere
+#guard Frontend.slotTy (slotAt 0 1) && Frontend.slotTy (slotAt 2 5)
+#guard Frontend.tyBad (slotAt 0 1) == none && Frontend.tyBad (slotAt 3 4) == none
+#guard !Frontend.slotTy (.ptr .pub (.prod (.word (.var 0) Frontend.bindProto)
+    (.prod (.ptr (.rgn (.var 1)) (Frontend.bindHTy 16 5)) (.prod (.ptr .pub .tid) (.opq (.line (.var 2)))))))
+#guard Frontend.tyBad (.word (.var 0) Frontend.bindProto) == some "a protocol word"
+-- the line package: two words in values, refused in a cell
+#guard Frontend.linePkg linePkgT && Frontend.words linePkgT == some 2 && Frontend.tyBad linePkgT == none
+#guard Frontend.tyBad (.ptr .own linePkgT) == some "a line's slot in a memory cell"
+-- the handler package: two words in values, refused in a cell (also inside a product)
+#guard Frontend.handlerPkg (Frontend.bindHTy 16 5) && Frontend.words (Frontend.bindHTy 16 5) == some 2
+#guard Frontend.tyBad (Frontend.bindHTy 16 5) == none
+#guard Frontend.tyBad (.ptr .pub (Frontend.bindHTy 16 5)) ==
+  some "a two-word package of handler binding in a memory cell"
+#guard Frontend.tyBad (.ptr .own (.prod .int (Frontend.bindHTy 8 4))) ==
+  some "a two-word package of handler binding in a memory cell"
+-- a read-only handler's package is not the slot's (WeakCore's slot spells `restricted F S`)
+#guard !Frontend.handlerPkg (.tex { share := true, noOwn := true }
+  (.prod (.code (.ptr .pub (.tvar 0)) .unit (.restricted 16 5 true)) (.ptr .pub (.tvar 0))))
+-- code values: of restricted code only
+#guard Frontend.tyBad (.code (.ptr .pub .int) .unit (.restricted 16 5 false)) == none
+#guard Frontend.tyBad (.code (.ptr .pub .int) .unit .plain) == some "a code pointer type"
+
+/-- A handler, its code value, the thread's own id and a shared register's type. -/
+def handlerSrc : String := "
+restricted[fuel 16, stack 5] def h(e : Ptr pub ThreadId) : Unit =
+  let t = load e
+  let u = unpark t
+  ret ()
+
+def mk(u : Unit) : Code(Ptr pub ThreadId, Unit; restricted 16 5) =
+  let f = fnptr h
+  ret f
+
+def main(u : Unit) : Int =
+  let me = current u
+  let c = new[ThreadId] me
+  let e = publish c
+  let z = 0
+  ret z
+"
+
+#guard (verdict handlerSrc).startsWith "accepted"
+
+-- Refused: a code value of a block that is not restricted.
+#guard ((verdict "
+def g(u : Unit) : Unit =
+  ret ()
+
+def main(u : Unit) : Int =
+  let f = fnptr g
+  let z = 0
+  ret z
+").splitOn "`fnptr` of 'g', which is not a restricted declaration,").length > 1
+
+/-! ## Copyable handles in cells (a handler's environment) -/
+
+-- admitted in a cell: `Dev[d]` and `SReg[d, w, acc]`, alone or in an index package
+#guard Frontend.tyBad (.ptr .pub (.opq (.sreg (.var 0) .w16 .rw))) == none
+#guard Frontend.tyBad (.ptr .pub (.prod (.iex (.opq (.sreg (.var 0) .w16 .rw))) (.prod (.ptr .pub .int) .tid))) == none
+#guard Frontend.tyBad (.ptr .own (.opq (.dev (.var 0)))) == none
+-- refused: an affine register, a line token, a lent buffer's token, a window
+#guard Frontend.tyBad (.ptr .pub (.opq (.regD (.var 0) .w16 .rw))) == some "a device handle in a memory cell"
+#guard Frontend.tyBad (.ptr .own (.opq (.line (.var 0)))) == some "a device handle in a memory cell"
+#guard Frontend.tyBad (.ptr .pub (.opq (.lent (.var 0) (.fix false .w64) (.var 1)))) == some "a device handle in a memory cell"
+#guard Frontend.tyBad (.ptr .pub (.opq (.swin (.var 0) (.lit 16) 3 false .w32))) == some "a device handle in a memory cell"
+
+/-! ## Lent buffers' tokens in own cells -/
+
+/-- `Lent[d, U64, k]` at index variables `d = .var 0`, `k = .var 1`. -/
+def lentT : CoreLang.Ty := .opq (.lent (.var 0) (.fix false .w64) (.var 1))
+
+-- admitted: an own cell, an own buffer's slot, a pair in an own cell
+#guard Frontend.tyBad (.ptr .own lentT) == none
+#guard Frontend.tyBad (.refine (.loc .own (.array (.lit 16) lentT)) (.ini (.lit 0))) == none
+#guard Frontend.tyBad (.ptr .own (.prod lentT (.fix false .w64))) == none
+-- refused: a pub cell, a pub buffer, a pub reference inside an own cell, a device-memory cell
+#guard Frontend.tyBad (.loc .pub (.array (.lit 16) lentT)) == some "a device handle in a memory cell"
+#guard Frontend.tyBad (.ptr .own (.ptr .pub lentT)) == some "a device handle in a memory cell"
+#guard Frontend.tyBad (.ptr .dev lentT) == some "a device handle in a memory cell"
+-- other affine handles stay out of own cells
+#guard Frontend.tyBad (.ptr .own (.opq (.line (.var 0)))) == some "a device handle in a memory cell"
+
+/-- A ring of 16 lent buffers' tokens in an own buffer: lend, store the token at slot 3 by
+`xchgAt`, take the old one out, take it back. -/
+def lentRingSrc : String := "
+def f{d, k}(a : Dev[d] * (Int[k] * {Loc own Array[16] Lent[d, U64, k] | ini >= 16})) : Unit =
+  let (h, nr) = a
+  let (n, ring) = nr
+  let b = lnNew[d, U64] h n else ret ()
+  let p = (h, b)
+  let r = lend[d, U64, k] p
+  let (t, w) = r
+  let old = xchg ring[3] t
+  let q = (old, n)
+  let b2 = takeBack[d, U64, k] q
+  ret ()
+
+def main(u : Unit) : Int =
+  ret 0
+"
+
+#guard (verdict lentRingSrc).startsWith "accepted"
+
+-- Refused: a token cell made shared by `publish` (the published reference's binding type).
+#guard ((verdict "
+def f{d, k}(t : Lent[d, U64, k]) : Unit =
+  let c = new[Lent[d, U64, k]] t
+  let e = publish c
+  ret ()
+
+def main(u : Unit) : Int =
+  ret 0
+").splitOn "a device handle in a memory cell").length > 1
+
+/-! ## The binding start (`Entry.lines`; WeakCore's `TermStartL`) -/
+
+/-- WeakCore's binding start at budgets 8 4 with one line: a handler bound by `rebind` (accepted
+by WeakCore's checker with every decidable `BoardOKL` field). -/
+def bindSrc : String := "
+device def nic(x : Int * ThreadId) : Unit =
+  ret ()
+
+def setup(a : Int) : Int * Int =
+  let z = zero[Int]
+  let r = (a, z)
+  ret r
+
+restricted[fuel 8, stack 4] def h(e : Ptr pub Int) : Unit =
+  ret ()
+
+def main(m : Int * (ThreadId * (exists l. (exists r. Ptr pub (Word[r, <0!, 1 ; 0->1, 1->0>] * (Ptr[r] (exists (E : {share, noOwn}). Code(Ptr pub E, Unit; restricted 8 4) * Ptr pub E) * (Ptr pub ThreadId * Line[l])))) * Line[l]))) : Int =
+  let (ca, dl) = m
+  let (d, pk) = dl
+  let <l, g> = unpack pk
+  let (sp, ln) = g
+  let <r, s> = unpack sp
+  let z = zero[Int]
+  let c0 = new[Int] z
+  let e = publish c0
+  let f = fnptr h
+  let c = (f, e)
+  let hp = pack c at [Int] : exists (E : {share, noOwn}). Code(Ptr pub E, Unit; restricted 8 4) * Ptr pub E
+  let sg = (s, ln)
+  let a2 = (sg, hp)
+  let res = rebind{r, l}(a2)
+  ret z
+"
+
+#guard (run bindSrc).toOption.any (·.entry.lines == some (1, 8, 4))
+#guard (run bindSrc).toOption.any (·.entry.arg == .board)
+-- the compiled program holds the user's blocks only
+#guard (run bindSrc).toOption.any fun c => (c.prog.map (·.name)) == ["setup", "h", "main"]
+
+/-- Whether the frontend refuses `src` with a message containing `pat`. -/
+def refusedWith (src pat : String) : Bool :=
+  match run src with
+  | .ok _ => false
+  | .error ds => ds.any fun d => (d.msg.splitOn pat).length > 1
+
+-- Refused: a user block with the name of one of the six routines.
+#guard refusedWith (bindSrc ++ "
+def lineRun(u : Unit) : Unit =
+  ret ()
+") "a block may not be named 'lineRun': the binding start supplies it"
+
+-- Refused in every program: a block named `rebind` (the lowering's kernel routine), declared only or
+-- also called; a block whose name merely starts with it is accepted.
+#guard refusedWith "
+def rebind(x : Int) : Int =
+  ret x
+
+def main(u : Unit) : Int =
+  ret 0
+" "a block may not be named 'rebind': it is handler binding's kernel routine"
+#guard refusedWith "
+def rebind(x : Int) : Int =
+  ret x
+
+def main(u : Unit) : Int =
+  let z = 0
+  let r = rebind(z)
+  ret r
+" "a block may not be named 'rebind': it is handler binding's kernel routine"
+#guard (run "
+def rebindX(x : Int) : Int =
+  ret x
+
+def main(u : Unit) : Int =
+  let z = 0
+  let r = rebindX(z)
+  ret r
+").toOption.isSome
+
+-- Refused: a code value of the binding start's own handler `nop` (not compiled).
+#guard refusedWith ((bindSrc.replace "let f = fnptr h" "let f = fnptr nop")) "'nop' is a routine of the binding start"
+
+-- Refused: a binding start whose line budgets differ from the handler package's.
+#guard !(run (bindSrc.replace "pack c at [Int] : exists (E : {share, noOwn}). Code(Ptr pub E, Unit; restricted 8 4)"
+    "pack c at [Int] : exists (E : {share, noOwn}). Code(Ptr pub E, Unit; restricted 8 5)")).toOption.isSome
+
+
+/-! ## Handler binding and lending values: out of sums, slots out of cells, tokens out of type packages -/
+
+/-- A type package `∃ α. Lent[d, U64, k] * α`. -/
+def lentPkgT : CoreLang.Ty := .tex { share := true, noOwn := true } (.prod lentT (.tvar 0))
+
+-- refused in a sum's arm until a sum layout of them is tested (`sumArmBad`), at any depth
+#guard Frontend.tyBad (.sum (.code (.ptr .pub .int) .unit (.restricted 16 5 false)) .unit) ==
+  some "a code value in a sum"
+#guard Frontend.tyBad (.sum .unit (Frontend.bindHTy 16 5)) == some "a handler package in a sum"
+#guard Frontend.tyBad (.sum (.prod .int (Frontend.bindHTy 8 4)) .unit) == some "a handler package in a sum"
+#guard Frontend.tyBad (.sum linePkgT .unit) == some "a line package in a sum"
+#guard Frontend.tyBad (.sum (slotAt 0 1) .unit) == some "a line's slot in a sum"
+#guard Frontend.tyBad (.sum (.opq (.line (.var 0))) .unit) == some "a line token in a sum"
+#guard Frontend.tyBad (.sum lentT .unit) == some "a lent buffer's token in a sum"
+#guard Frontend.tyBad (.sum .unit (.sum (.prod .int lentT) .unit)) == some "a lent buffer's token in a sum"
+#guard Frontend.tyBad (.ptr .own (.sum lentT .unit)) == some "a lent buffer's token in a sum"
+-- binding types too, behind references (`sumBad`, `sumE`)
+#guard Frontend.sumBad (.ptr .pub (.sum .unit (Frontend.bindHTy 16 5))) == some "a handler package in a sum"
+#guard Frontend.sumBad (.prod .int (.sum lentT .unit)) == some "a lent buffer's token in a sum"
+-- admitted: a sum of a reference to an own cell holding a token (the arm is the reference)
+#guard Frontend.tyBad (.sum (.ptr .own lentT) .unit) == none
+#guard Frontend.tyBad (.sum (.ptr .pub .int) .unit) == none
+
+-- refused: a line's slot in a memory cell, own or pub, in a record or a buffer (`cellSlot`)
+#guard Frontend.tyBad (.ptr .own (slotAt 0 1)) == some "a line's slot in a memory cell"
+#guard Frontend.tyBad (.ptr .pub (slotAt 0 1)) == some "a line's slot in a memory cell"
+#guard Frontend.tyBad (.ptr .own (.prod .int (slotAt 2 3))) == some "a line's slot in a memory cell"
+#guard Frontend.tyBad (.refine (.loc .own (.array (.lit 4) (slotAt 0 1))) (.ini (.lit 0))) ==
+  some "a line's slot in a memory cell"
+#guard Frontend.devBad (.ptr .own (slotAt 0 1)) == some "a line's slot in a memory cell"
+
+-- refused: a lent buffer's token inside a type package, in a value and in an own cell
+#guard Frontend.tyBad lentPkgT == some "a device handle in an existential package"
+#guard Frontend.devBad (.ptr .own lentPkgT) == some "a device handle in a memory cell"
+#guard Frontend.tyBad (.ptr .own (.prod .int lentPkgT)) == some "a device handle in a memory cell"
+#guard Frontend.devBad (.refine (.loc .own (.array (.lit 4) lentPkgT)) (.ini (.lit 0))) ==
+  some "a device handle in a memory cell"
 
 end Scc.Test

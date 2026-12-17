@@ -194,6 +194,119 @@ theorem noFault_of_exec {e : Kraken.Executable Directive} [Kraken.Executable.Val
   tree_of_codeAt (Φ := EvTree.NoFault) (fun f t ht => (EvTree.noFault_map f t).mpr ht)
     (fun d z hm => hnf d z hm) he hds htree
 
+/-! ## Rule H: fault-free where a layout-restricted environment runs it -/
+
+/-- **The directive's tree has no fault leaf wherever an environment
+restricted to `S` runs it**: for every environment `E` and state, if
+`E.within S` answers the directive's effects (`stepAtEnv`), its tree has no
+fault leaf. Every shared access of the cell is then exactly a location of
+`S`, so with `SharedEnv.Layout.Aligned S` rule H's alignment check passes
+(`DirNoFault`, over every machine state, cannot exclude that fault for an
+access through a register). A data cell is never run (its effects are
+`unimplemented`), so it holds of data cells vacuously. -/
+def DirNoFaultWithin (S : SharedEnv.Layout) (e : _root_.Executable) (d : Directive) (z : Nat) : Prop :=
+  ∀ (E : SharedEnv) (g : E.State) (s : MachineData) (pc : Int64) (post : MachineState × E.State → Prop),
+    Kraken.Executable.stepAtEnv e (E.within S) d z ((s, pc), g) post →
+    (toEv {} (@Directive.interp (_root_.Executable.labels e) d s (.mk pc (pc + .ofNat z))
+      (fun s' => .done (s', pc + .ofNat z)) (fun pc' s' => .done (s', pc')))).NoFault
+
+/-- Every cell of the executable is fault-free wherever an environment
+restricted to `S` runs it (`DirsNoFaultCode` under rule H). -/
+def DirsNoFaultCodeIn (S : SharedEnv.Layout) (e : _root_.Executable) : Prop :=
+  ∀ d z, (d, z) ∈ e.2 → DirNoFaultWithin S e d z
+
+/-- The directives of a laid-out program are the program's (`DirsNoFaultCodeIn`). -/
+theorem dirsNoFaultCodeIn_layout [layout : _root_.Layout] {S : SharedEnv.Layout} {p : Program}
+    (h : ∀ d ∈ p, ∀ (e : _root_.Executable) z, DirNoFaultWithin S e d z) : DirsNoFaultCodeIn S (layout p) := by
+  intro d z hm
+  obtain ⟨i, hi, he⟩ := List.mem_mapIdx.mp hm
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+  exact h _ (List.getElem_mem hi) _ _
+
+set_option hygiene false in
+/-- `dirs_no_fault_code_in p hS q₁ … qₙ` proves `DirsNoFaultCodeIn S (layout p)`
+from `hS : SharedEnv.Layout.Aligned S`: per directive of `p` (unfolding `p`
+and the definitions `qᵢ` it is built from) it unfolds the instruction and
+the environment step (`stepAtEnv` in `E.within S`), splits on whether an
+access is mapped in `dmem`, and closes rule H's check from `(a, n) ∈ S` and
+`hS`; a data cell's step is `unimplemented`. (Unhygienic, with qualified
+names, as `dirs_no_fault_code`.) -/
+macro "dirs_no_fault_code_in " p:ident hS:term:max ps:ident* : tactic => `(tactic| (
+  refine Kraken.Promising.X64.EnvG.dirsNoFaultCodeIn_layout (p := $p) ?_
+  intro d hd e z E g s pc post hstep
+  simp only [$p:ident] at hd
+  try simp only [$[$ps:ident],*] at hd
+  simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hd
+  repeat' (rcases hd with rfl | hd)
+  all_goals try simp [Kraken.Executable.stepAtEnv, Effects.AllEnv,
+    _root_.Directive.interp, _root_.Instr.interp, _root_.Operation.interp,
+    Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault, _root_.MachineData.load, _root_.MachineData.store,
+    _root_.MachineData.rmwK, _root_.RegOrMem.interp, _root_.Operand.interp, _root_.MachineData.set,
+    _root_.RegOrMem.rmw, Kraken.Promising.EvTree.access_empty, _root_.RelRegOrMem.interp] at hstep ⊢
+  all_goals (try rcases hstep with hstep | hstep)
+  all_goals (repeat' (first | split | (simp_all [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault,
+    Kraken.Promising.EvTree.access_empty, Effects.AllEnv]; done)))
+  all_goals (try simp_all [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault,
+    Kraken.Promising.EvTree.access_empty, Effects.AllEnv])
+  all_goals first
+    | (apply Kraken.Promising.X64.atomicOK_of_mem_aligned $hS
+       first | exact hstep.1.2 | simp_all [Kraken.SharedEnv.within, Kraken.SharedEnv.AccessIn])
+    | (refine Kraken.Promising.prop_ite (P := fun x =>
+          Kraken.Promising.EvTree.NoFault (Kraken.Promising.X64.toEv {} x)) ?_ ?_ <;>
+        simp [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault])))
+
+/-- **A state with an instruction step of an environment restricted to `S`
+has a fault-free tree**, from `DirsNoFaultCodeIn S` (`noFault_of_exec_step`
+under rule H). -/
+theorem noFault_of_exec_step_in {S : SharedEnv.Layout} {e : Kraken.Executable Directive}
+    [Kraken.Executable.ValidLayout e] {st : State}
+    (he : st.exe = e) (hds : st.decls = {}) (hnf : DirsNoFaultCodeIn S e) {E : SharedEnv} {g : E.State}
+    {R : MachineState × E.State → Prop} (hR : e.instrStepEnv (E.within S) (st.st, g) R) :
+    ∀ tree, isa.exec st = some tree → tree.NoFault := by
+  intro tree htree
+  obtain ⟨d', z', rest', hcode', hstep⟩ := hR
+  obtain ⟨d, z, rest, hcode⟩ := codeAt_of_exec htree
+  have hdir := directive_of_codeAt hcode
+  have hmem := mem_of_codeAt hcode
+  rw [he] at hcode hmem
+  have hdz : d = d' ∧ z = z' := by
+    have := hcode.symm.trans hcode'
+    simp only [List.cons.injEq, Prod.mk.injEq] at this
+    exact this.1
+  obtain ⟨rfl, rfl⟩ := hdz
+  obtain ⟨ls, hat, hls⟩ := directivesAtAddress_of_codeAt hcode
+  obtain ⟨exe, endPc, ⟨s, pc⟩, showPc, decls⟩ := st
+  simp only at he hds hcode hat hdir hstep ⊢
+  subst he hds
+  simp only [isa, exec, hdir, Option.isNone_some, Bool.or_false] at htree
+  split at htree
+  · cases htree
+  · cases htree
+    refine (EvTree.noFault_map _ _).mpr ?_
+    unfold Executable.step
+    letI := Executable.labels exe
+    simp only
+    rw [hat, Directives.interp_label_prefix ls _ _ _ _ hls]
+    simp only [Directives.interp]
+    exact hnf d z hmem E g s pc _ hstep
+
+/-- **No fault on a run of a layout-restricted environment**, short of its
+end: at a thread state of `e` (no declarations) with a `Safely` judgment of
+`E.within S` that has not reached `endPc`, every tree is fault-free, from
+`DirsNoFaultCodeIn S e`. Every x64 thread invariant (`QX64`, `QX64LR`,
+`QX64C`, `QX64TC`, `QX64CAdj`, `QX64TDR`, …) is of this form. -/
+theorem noFault_of_safelyWithin_in {S : SharedEnv.Layout} {e : Kraken.Executable Directive}
+    [Kraken.Executable.ValidLayout e] {E : SharedEnv} {endPc : Int64} {post : MachineState × E.State → Prop}
+    (hnf : DirsNoFaultCodeIn S e) (hpost : ∀ y, post y → y.1.2 = endPc) {st : State} {σ : E.State}
+    (he : st.exe = e) (hds : st.decls = {}) (hend : st.endPc = endPc)
+    (hsafe : Safely (e.instrStepEnv (E.within S)) post (st.st, σ)) :
+    ∀ tree, isa.exec st = some tree → tree.NoFault := by
+  intro tree hex
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact hpost _ hp)
+    rw [this] at hex; cases hex
+  · exact noFault_of_exec_step_in he hds hnf hR tree hex
+
 /-! ## The phase-1 shape, per directive -/
 
 /-- `EnvG`'s phase-1 shape of the code, x64 (`A64Link.Phase1Tree`). -/
@@ -409,6 +522,16 @@ theorem noFault_QX64 (hnf : DirsNoFault e) (hpost : ∀ y, post y → y.1.2 = en
     rw [this] at hex; cases hex
   · exact noFault_of_exec he hds hnf tree hex
 
+/-- **`noFault_QX64` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFault_QX64_in (hnf : DirsNoFaultCodeIn S e) (hpost : ∀ y, post y → y.1.2 = endPc) :
+    ∀ st σ tree, QX64 A tid pl S e endPc post st σ → isa.exec st = some tree → tree.NoFault := by
+  intro st σ tree h hex
+  obtain ⟨he, hds, hend, -, hsafe⟩ := h
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact hpost _ hp)
+    rw [this] at hex; cases hex
+  · exact noFault_of_exec_step_in he hds hnf hR tree hex
+
 /-- **The x64 no-fault rule**, unconditional in the thread's promises
 (`noFaultRule_ofSafelyEnvG_struct`, x64). -/
 theorem noFaultRule_ofSafelyEnvGX_struct {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
@@ -419,6 +542,16 @@ theorem noFaultRule_ofSafelyEnvGX_struct {B : Config isa → (model isa).R → (
     (hnf : DirsNoFault e) :
     NoFaultRule (ThreadRuleRX.ofSafelyEnvGX hpl hS hshape hpost hstuck hB) :=
   noFaultRule_ofEnvG_struct _ _ (noFault_QX64 hnf hpost)
+
+/-- **`noFaultRule_ofSafelyEnvGX_struct` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRule_ofSafelyEnvGX_struct_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hpl : pl.Valid) (hS : Le16 S) (hshape : Phase1TreeX A e) (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e.instrStepEnv (EnvGX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRule (ThreadRuleRX.ofSafelyEnvGX hpl hS hshape hpost hstuck hB) :=
+  noFaultRule_ofEnvG_struct _ _ (noFault_QX64_in hnf hpost)
 
 variable {rel₀ : Loc → Pred}
 
@@ -461,6 +594,17 @@ theorem noFaultRule_ofSafelyEnvGRX_struct {B : Config isa → (model isa).R → 
     (hnf : DirsNoFault e) :
     NoFaultRule (ThreadRuleRX.ofSafelyEnvGRX hpl hS hshape hG hpost hstuck hB) :=
   noFaultRule_ofEnvGR_structX _ _ fun st σ tree hQ hex => noFault_QX64 hnf hpost st σ tree hQ.1 hex
+
+/-- **`noFaultRule_ofSafelyEnvGRX_struct` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRule_ofSafelyEnvGRX_struct_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hpl : pl.Valid) (hS : Le16 S) (hshape : Phase1TreeRX A e) (hG : RelRmwGiveOk isa pl rel₀)
+    (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e.instrStepEnv (EnvGX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRule (ThreadRuleRX.ofSafelyEnvGRX hpl hS hshape hG hpost hstuck hB) :=
+  noFaultRule_ofEnvGR_structX _ _ fun st σ tree hQ hex => noFault_QX64_in hnf hpost st σ tree hQ.1 hex
 
 end Link
 

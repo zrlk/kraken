@@ -69,7 +69,7 @@ is a release write (`SwpCode.rel` allows an RMW of any kind; a promise of a
 non-release RMW could be fulfilled after the counter store's fresh write). -/
 def RelR (P : Program) : Prop :=
   ∀ st (l : BitVec 64), AtG P st 13 → st.st.1.regs.X0.toBitVec = l → Mem.loadInt st.st.1.dmem l 4 = none →
-    RelTreeR st l ((layout P).addrOf 14)
+    EvTree.naturallyAligned 4 l = true → RelTreeR st l ((layout P).addrOf 14)
 
 /-- The register fact: `W3 = 1` from the `SWPA` up to the counter store. -/
 def PcI (s : MachineData) (i : Nat) : Prop := i ∈ [3, 4, 6, 7, 8, 10, 11, 12] → w32 s.regs.X3 = 1#32
@@ -246,7 +246,7 @@ theorem s3p (hpc : t.st.st.2 = pcA 3) :
         oc.mem = mem ∧ oc.thread.prom = t.prom.erase ts ∧ t.views.vwOld ≤ oc.thread.views.vwOld ∧
         ts ≤ oc.thread.views.getCoh (L4 l) ∧ tr < ts ∧ mem.atomic (L4 l) tid tr ts = true)) := by
   obtain ⟨tr, old, hst, hrd, hw, h⟩ :=
-    spec_swp_p _ _ rfl (hC.swpa _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl) hs ho
+    spec_swp_p _ _ rfl (hC.swpa _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl hS.al) hs ho
   refine ⟨tr, old, hst, hrd, hw, ?_⟩
   rcases h with h | ⟨ts, hts, e1, -, -, e4, e5, e6, e7, e8, e9⟩
   · exact .inl h
@@ -260,7 +260,7 @@ theorem s12p (hpc : t.st.st.2 = pcA 12) :
       oc.thread.prom = (t.prom ++ [mem.last + 1]).erase (mem.last + 1) ∧ mem.last + 1 ≤ oc.thread.views.vwOld) ∨
      (∃ ts ∈ t.prom, (∃ w, mem.get? ts = some w ∧ w.loc = L4 c) ∧ oc.mem = mem ∧
       oc.thread.prom = t.prom.erase ts ∧ t.views.vwOld ≤ oc.thread.views.vwOld)) := by
-  obtain ⟨hst, h⟩ := spec_store_p _ _ (hC.strc _ c (hS.at hC (by decide) (by decide) hpc) hS.x1 hS.dc) hs ho
+  obtain ⟨hst, h⟩ := spec_store_p _ _ (hC.strc _ c (hS.at hC (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac) hs ho
   refine ⟨hst, ?_⟩
   rcases h with ⟨e1, e2, e3⟩ | ⟨ts, hts, e1, -, -, e4, e5, e6⟩
   · exact .inl ⟨e1, e2, e3 rfl⟩
@@ -276,7 +276,7 @@ theorem s13p (hpc : t.st.st.2 = pcA 13) :
       oc.thread.prom = (t.prom ++ [mem.last + 1]).erase (mem.last + 1)) ∨
      (∃ ts ∈ t.prom, mem.get? ts = some { loc := L4 l, val := 0#128, tid } ∧ t.views.getCoh (L4 l) < ts ∧
       t.views.vwOld < ts ∧ oc.mem = mem ∧ oc.thread.prom = t.prom.erase ts)) := by
-  rcases hR _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl with hex | hex
+  rcases hR _ l (hS.at hC (by decide) (by decide) hpc) hS.x0 hS.dl hS.al with hex | hex
   · obtain ⟨hst, h⟩ := spec_store_p _ _ hex hs ho
     refine ⟨⟨_, hst, rfl, rfl, rfl⟩, ?_⟩
     rcases h with ⟨e1, e2, -⟩ | ⟨ts, hts, e1, e2, e3, e4, e5, -⟩
@@ -530,7 +530,7 @@ theorem step_solo {l c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memory}
         (by rw [preAcq_iff hC (p := 6) (by decide) (by rw [hst]), preAcq_iff hC hp hpc]; simp [rk, hz])
         (fun h => absurd ((holder_iff hC hp hpc).mp h) (by simp [hz]))
   · -- 6: `LDR` lock
-    have hex := hC.ldr _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl
+    have hex := hC.ldr _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al
     obtain ⟨ts, v, hst, -, hm, hpr, -, -⟩ := s6 hC hSt hs ho hpc
     refine quiet 7 (by decide) (by rw [hst]) (by decide) hm hpr (Nat.le_of_eq (spec_load_vw _ _ hex hs ho).symm)
       (by rw [preAcq_iff hC (p := 7) (by decide) (by rw [hst]), preAcq_iff hC hp hpc]; simp [rk])
@@ -555,7 +555,7 @@ theorem step_solo {l c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memory}
       (by rw [preAcq_iff hC (p := 3) (by decide) (by rw [hst]), preAcq_iff hC hp hpc]; simp [rk])
       (fun h => absurd h (nh (by decide) (by decide)))
   · -- 10: `LDR` counter
-    have hex := hC.ldrc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc
+    have hex := hC.ldrc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc hSt.ac
     obtain ⟨v, hst, hm, hpr, -⟩ := s10 hC hSt hs ho hpc
     refine quiet 11 (by decide) (by rw [hst]) (by decide) hm hpr (Nat.le_of_eq (spec_load_vw _ _ hex hs ho).symm)
       (by rw [preAcq_iff hC (p := 11) (by decide) (by rw [hst]), preAcq_iff hC hp hpc]; simp [rk])
@@ -726,15 +726,15 @@ theorem replay_swp {l c : BitVec 64} {tid : Nat} {t : Thread isa} {mem0 mem : Me
   simp only [swPcs, List.mem_cons, List.not_mem_nil, or_false] at hpp
   rcases hpp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact replay_done _ _ hp hb hs ho hm (hC.mov _ (hSt.at hC (by decide) (by decide) hpc))
-  · exact replay_rmw _ _ hp hb hs ho hm rfl (hC.swpa _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl)
+  · exact replay_rmw _ _ hp hb hs ho hm rfl (hC.swpa _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al)
   · exact replay_done _ _ hp hb hs ho hm (hC.cbz _ (hSt.at hC (by decide) (by decide) hpc))
-  · exact replay_load _ _ hp hb hs ho hm (hC.ldr _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl)
+  · exact replay_load _ _ hp hb hs ho hm (hC.ldr _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al)
   · exact replay_done _ _ hp hb hs ho hm (hC.cbnz _ (hSt.at hC (by decide) (by decide) hpc))
   · exact replay_done _ _ hp hb hs ho hm (hC.btry _ (hSt.at hC (by decide) (by decide) hpc))
-  · exact replay_load _ _ hp hb hs ho hm (hC.ldrc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc)
+  · exact replay_load _ _ hp hb hs ho hm (hC.ldrc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc hSt.ac)
   · exact replay_done _ _ hp hb hs ho hm (hC.add _ (hSt.at hC (by decide) (by decide) hpc))
-  · exact replay_store _ _ hp hb hs ho hm (hC.strc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc)
-  · rcases hR _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl with hex | hex
+  · exact replay_store _ _ hp hb hs ho hm (hC.strc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc hSt.ac)
+  · rcases hR _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al with hex | hex
     · exact replay_store _ _ hp hb hs ho hm hex
     · exact replay_rmw _ _ hp hb hs ho hm rfl hex
   · exact replay_done _ _ hp hb hs ho hm (hC.bdone _ (hSt.at hC (by decide) (by decide) hpc))
@@ -775,22 +775,22 @@ theorem instrEnabledSem_of {l c : BitVec 64} {fuel tid : Nat} {cfg : Config isa}
     rcases hpp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact dn (hC.mov _ (hSt.at hC (by decide) (by decide) hpc))
     · obtain ⟨_, _, h1, h2, h3⟩ := en_rmw Arch.armv8 tid rfl hp0 hb
-        (hC.swpa _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl)
+        (hC.swpa _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al)
       exact fin _ _ h1 h2 h3
     · exact dn (hC.cbz _ (hSt.at hC (by decide) (by decide) hpc))
     · obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.armv8 tid hp0
-        (hC.ldr _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl) (mem := cfg.mem)
+        (hC.ldr _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al) (mem := cfg.mem)
       exact fin _ _ h1 h2 h3
     · exact dn (hC.cbnz _ (hSt.at hC (by decide) (by decide) hpc))
     · exact dn (hC.btry _ (hSt.at hC (by decide) (by decide) hpc))
     · obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.armv8 tid hp0
-        (hC.ldrc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc) (mem := cfg.mem)
+        (hC.ldrc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc hSt.ac) (mem := cfg.mem)
       exact fin _ _ h1 h2 h3
     · exact dn (hC.add _ (hSt.at hC (by decide) (by decide) hpc))
     · obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.armv8 tid hp0 hb
-        (hC.strc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc)
+        (hC.strc _ c (hSt.at hC (by decide) (by decide) hpc) hSt.x1 hSt.dc hSt.ac)
       exact fin _ _ h1 h2 h3
-    · rcases hR _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl with hex | hex
+    · rcases hR _ l (hSt.at hC (by decide) (by decide) hpc) hSt.x0 hSt.dl hSt.al with hex | hex
       · obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.armv8 tid hp0 hb hex
         exact fin _ _ h1 h2 h3
       · obtain ⟨_, _, h1, h2, h3⟩ := en_rmw Arch.armv8 tid rfl hp0 hb hex

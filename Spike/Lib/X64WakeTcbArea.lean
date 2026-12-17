@@ -180,7 +180,9 @@ theorem tcbArea_q2 (hinit2 : (m0Of (Ly).Λ o.prog o.secs).initVal ⟨lim2A Ly, 8
   have e : ∀ c : Nat, (Ly).pinA + 136#64 + BitVec.ofNat 64 c = (Ly).pinA + BitVec.ofNat 64 (136 + c) := by
     intro c; rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
   have hstk : Spike.Lib.X64.Flow.Ret0.stacksA (Ly).lab = (Ly).stacksA := (Ly).lab_stacks
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  rotate_right
+  · rw [hT]; exact Spike.Lib.Align.toNat_add8 (k := 136) ((Ly).words_al _ (Ly).pin_mem) (by decide)
   · intro a ha
     simp only [tidA, hT, hH, Spike.Lib.X64.Rt.Ti.tiAddrs, List.mem_cons, List.not_mem_nil, or_false] at ha
     rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl

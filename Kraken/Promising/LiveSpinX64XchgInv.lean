@@ -59,11 +59,13 @@ structure Static (s : isa.State) : Prop where
   endPc : s.endPc = pcA 13
   dl : Mem.loadInt s.st.1.dmem (symV "lock") 4 = none
   dc : Mem.loadInt s.st.1.dmem (symV "counter") 4 = none
+  al : EvTree.naturallyAligned 4 (symV "lock") = true
+  ac : EvTree.naturallyAligned 4 (symV "counter") = true
 
 omit hv in
 theorem Static.goto {s : isa.State} (h : Static s) (md : MachineData) (pc : Int64) (hd : md.dmem = s.st.1.dmem) :
     Static (SpinX64XchgTrees.goto s md pc) :=
-  ⟨h.exe, h.decls, h.endPc, hd ▸ h.dl, hd ▸ h.dc⟩
+  ⟨h.exe, h.decls, h.endPc, hd ▸ h.dl, hd ▸ h.dc, h.al, h.ac⟩
 
 /-- **The per-thread invariant.** -/
 structure TInv (t : Thread isa) : Prop where
@@ -116,7 +118,7 @@ theorem s1 (hpc : t.st.st.2 = pcA 1) :
       oc.thread.st = SpinX64XchgTrees.goto t.st md (pcA 2) ∧
       (mem.lastWrite LkL ≤ t.views.getCoh LkL → v = mem.finalVal LkL) ∧
       oc.mem = mem ∧ oc.thread.prom = t.prom ∧ (∃ ν, TraceEv.read LkL ts v ν ∈ oc.log) ∧ CohMono t oc := by
-  obtain ⟨g, hg, hex⟩ := exec_ldl _ (hS.at (by decide) (by decide) hpc) hS.dl
+  obtain ⟨g, hg, hex⟩ := exec_ldl _ (hS.at (by decide) (by decide) hpc) hS.dl hS.al
   obtain ⟨ts, v, h1, -, h3, h4, h5, h6⟩ := spec_load _ _ hex hs ho
   exact ⟨ts, v, g v, (hg v).1, (hg v).2, h1, h3, h4, h5, h6, spec_load_coh _ _ hex hs ho⟩
 
@@ -154,7 +156,7 @@ theorem s5 (hpc : t.st.st.2 = pcA 5) (hown : OwnLe mem tid LkL (t.views.getCoh L
       oc.thread.st = SpinX64XchgTrees.goto t.st md (pcA 6) ∧
       oc.mem = (mem.append { loc := LkL, val := BitVec.setWidth 128 (eax t.st.st.1), tid }).1 ∧
       oc.thread.prom = [] ∧ CohMono t oc ∧ mem.last + 1 ≤ oc.thread.views.getCoh LkL := by
-  obtain ⟨g, hg, hex⟩ := exec_xchg _ (hS.at (by decide) (by decide) hpc) hS.dl
+  obtain ⟨g, hg, hex⟩ := exec_xchg _ (hS.at (by decide) (by decide) hpc) hS.dl hS.al
   obtain ⟨tr, old, hst, -, -, hpr, -, hco, hcase⟩ := spec_rmwo_tso _ _ rfl hp hex hs ho
   rcases hcase with ⟨h1, -⟩ | ⟨new, h1, -, hm, hlc, hold⟩
   · cases h1
@@ -166,7 +168,7 @@ theorem s5 (hpc : t.st.st.2 = pcA 5) (hown : OwnLe mem tid LkL (t.views.getCoh L
 theorem s8 (hpc : t.st.st.2 = pcA 8) :
     ∃ md : MachineData, md.dmem = t.st.st.1.dmem ∧ oc.thread.st = SpinX64XchgTrees.goto t.st md (pcA 9) ∧
       oc.mem = mem ∧ oc.thread.prom = t.prom ∧ CohMono t oc := by
-  obtain ⟨g, hg, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  obtain ⟨g, hg, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
   obtain ⟨ts, v, h1, -, -, h4, h5, -⟩ := spec_load _ _ hex hs ho
   exact ⟨g v, hg v, h1, h4, h5, spec_load_coh _ _ hex hs ho⟩
 
@@ -181,7 +183,7 @@ include hp in
 theorem s10 (hpc : t.st.st.2 = pcA 10) :
     ∃ md : MachineData, md.dmem = t.st.st.1.dmem ∧ oc.thread.st = SpinX64XchgTrees.goto t.st md (pcA 11) ∧
       (∃ v, oc.mem = (mem.append { loc := CtL, val := v, tid }).1) ∧ oc.thread.prom = [] ∧ CohMono t oc := by
-  obtain ⟨v, md, hd, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  obtain ⟨v, md, hd, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
   obtain ⟨h1, h2, h3⟩ := spec_store _ _ hp hex hs ho
   exact ⟨md, hd, h2, ⟨v, h1⟩, h3, (TsoRmw.spec_store_coh _ _ hp hex hs ho).1⟩
 
@@ -191,7 +193,7 @@ theorem s11 (hpc : t.st.st.2 = pcA 11) :
     oc.mem = (mem.append { loc := LkL, val := 0#128, tid }).1 ∧
       oc.thread.st = SpinX64XchgTrees.goto t.st t.st.st.1 (pcA 12) ∧ oc.thread.prom = [] ∧
       CohMono t oc ∧ mem.last + 1 ≤ oc.thread.views.getCoh LkL := by
-  have hex := exec_unlock _ (hS.at (by decide) (by decide) hpc) hS.dl
+  have hex := exec_unlock _ (hS.at (by decide) (by decide) hpc) hS.dl hS.al
   obtain ⟨h1, h2, h3⟩ := spec_store _ _ hp hex hs ho
   obtain ⟨h4, h5⟩ := TsoRmw.spec_store_coh _ _ hp hex hs ho
   exact ⟨h1, h2, h3, h4, h5⟩
@@ -407,9 +409,11 @@ theorem inv_init {states : List isa.State} {initMem : List (Loc × Val)}
   refine ⟨loc_ne hs.hlc, Config.init_bnd _ _, ?_, ?_, fun hne => absurd ?_ hne⟩
   · intro i t h
     obtain ⟨s, hm, rfl⟩ := hthr i t h
+    have hal := hs.hal
     have hs := hs.hst s hm
     exact ⟨⟨hs.exe, hs.decls, by show s.endPc = _; rw [hs.endPc, hs.exe]; exact label_done,
-      X64.EnvG.SpinPublicG.split_dl hs.split, X64.EnvG.SpinPublicG.split_dc hs.split⟩, rfl,
+      X64.EnvG.SpinPublicG.split_dl hs.split, X64.EnvG.SpinPublicG.split_dc hs.split,
+      hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, rfl,
       1, by decide, by show s.st.2 = _; rw [hs.pc, hs.exe]; exact label_worker⟩
   · intro i t _ ts w hw
     simp [Config.init, Memory.get?] at hw

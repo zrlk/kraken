@@ -169,9 +169,14 @@ theorem post_sub (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a b : At) :
   simp only [lowerOp]
   repeat' first | exact Post.pure ⟨_, rfl⟩ | refine Post.bind' fun _ => ?_
 
-theorem post_newBuf (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : At) (τ : Ty) :
+/-- A buffer of a one-word element is not a mixed locative (`Scc.Obj.locMixed`). -/
+theorem elem2_notMixed {τ : Ty} (h : elem2 τ = true) : Scc.Obj.locMixed .own (.array (.lit 0) τ) = false := by
+  cases τ <;> simp [elem2] at h <;> first | rfl | simp [Scc.Obj.locMixed, Scc.Obj.regE, Scc.Obj.regA, Scc.Obj.regP,
+    Scc.Obj.locR, Scc.Obj.mixedR]
+
+theorem post_newBuf (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : At) (τ : Ty) (hτ : elem2 τ = true) :
     Post (lowerOp cx env x (.newBuf n τ)) fun r => ∃ q, r = (bufTy τ, [.reg q, Scc.Lower.imm 0]) := by
-  simp only [lowerOp]
+  simp only [lowerOp, elem2_notMixed hτ, Bool.false_eq_true, ↓reduceIte]
   repeat' first | exact Post.pure ⟨_, rfl⟩ | refine Post.bind' fun _ => ?_ | split | dsimp only
 
 theorem post_callBlock (cx : Scc.Lower.Ctx) (f : String) (args : List Operand) (nres : Nat) :
@@ -202,6 +207,14 @@ theorem post_xchgAt (cx : Scc.Lower.Ctx) {env : Env} (x b : String) (i : Nat) (v
   rw [he] at he1; cases he1; subst hr
   dsimp only
   rw [ht]
+  split
+  · refine Post.bind' fun _ => Post.bind (post_needSome _ _) fun mu hmu => ?_
+    simp only [bufTy, Scc.Lower.bufElem, Option.some.injEq] at hmu
+    subst hmu
+    refine Post.bind' fun _ => Post.bind' fun _ => Post.bind (post_cellAddrs3 _ _ _ _ _) fun as ⟨sl, hsl, hl⟩ =>
+      Post.bind (post_loadAt _ _ _) fun old ⟨hol, hreg⟩ => Post.bind' fun _ => Post.pure ⟨rfl, ?_, hreg⟩
+    rw [hol, hl]
+    cases τ <;> simp [elem2] at hτ <;> simp [Scc.Obj.slots] at hsl <;> subst hsl <;> rfl
   refine Post.bind' fun _ => Post.bind' fun _ => Post.bind (post_needSome _ _) fun mu hmu => ?_
   simp only [bufTy, Scc.Lower.bufElem, Option.some.injEq] at hmu
   subst hmu
@@ -289,9 +302,20 @@ theorem let_step {cx : Scc.Lower.Ctx} {p : Prog} (hcx : CxOK cx p) {cx2 : Cx2} {
     · cases hL
   case call g is a ts =>
     simp only [body2, Bool.and_eq_true] at hb
+    -- the callee is not `rebind` (`callee1`), nor is `print`
+    have hgr : g ≠ "rebind" := by
+      have h1 := hb.1.1
+      intro h
+      subst h
+      simp [Scc.Lower.callee2, Scc.Lower.callee1] at h1
     refine ⟨_, _, hb.2, ?_⟩
     simp only [lowerOp]
-    refine Post.bind (post_needSome _ _) fun d hd => Post.bind' fun r => ?_
+    split
+    case h_2 =>
+      rw [if_neg (by simpa using hgr)]
+      exact Post.throw
+    rename_i d hd
+    refine Post.bind' fun r => ?_
     refine Post.bind (post_words _) fun k hk => Post.bind (post_callBlock cx g _ k) fun rs hrs =>
       Post.pure ⟨?_, hB.cons x _ _⟩
     rw [hcx.prog] at hd
@@ -312,9 +336,10 @@ theorem let_step {cx : Scc.Lower.Ctx} {p : Prog} (hcx : CxOK cx p) {cx2 : Cx2} {
     split at hm
     · rename_i k _
       simp only [Bool.and_eq_true] at hm
-      exact ⟨_, _, hm.2, Post.mono (post_newBuf cx env x n τ) fun r ⟨q, hq⟩ => by
+      exact ⟨_, _, hm.2, Post.mono (post_newBuf cx env x n τ hτ) fun r ⟨q, hq⟩ => by
         subst hq
-        exact ⟨⟨rfl, by simp [AgreeW, flatL, opLit]⟩, hB.new x hτ _ k⟩⟩
+        exact ⟨⟨by simp [Compat, opLit, bufTy, elem2_notMixed hτ], by simp [AgreeW, flatL, opLit]⟩,
+          hB.new x hτ _ k⟩⟩
     · cases hm
   case xchgAt b i v =>
     rcases b with b | b | _ <;> rcases i with i | i | _ <;> try (simp [body2] at hb; done)

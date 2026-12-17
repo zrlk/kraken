@@ -41,7 +41,8 @@ theorem emits_unique {x : E Unit} {c c' : List Item} (h : Emits x c) (h' : Emits
   simp only [Except.ok.injEq, Prod.mk.injEq, S.mk.injEq, List.append_nil, true_and, and_true] at e
   exact List.reverse_inj.mp e
 
-/-- **A `TermC2` terminator's last directive is a `jmp` or a `ret`.** -/
+/-- **A `TermC2` terminator's last directive is a `jmp` or a `ret`** (a
+tail call's its `jmp f`). -/
 theorem emitTerm2_last {fr : Scc.Emit.X64.Frame} {t : Scc.IR.Term} (ht : TermC2 t) {c : List Item}
     (hc : Emits (emitTerm fr t) c) : ∃ d, (dirs c).getLast? = some d ∧ isJR d = true := by
   have h := hc { out := [], next := 0, maps := [] }
@@ -57,6 +58,11 @@ theorem emitTerm2_last {fr : Scc.Emit.X64.Frame} {t : Scc.IR.Term} (ht : TermC2 
     obtain rfl := emits_unique hc
       (((emits_ld ha).seq ((emits_ld hb).seq (emits_ins _))).seq ((emits_ins _).seq (emits_ins _)))
     simp [dirs, isJR, Spike.Lib.X64.classify, Scc.Emit.X64.i64, Scc.Emit.X64.op, Scc.Emit.X64.rel]
+  | tail g ws hn =>
+    obtain ⟨lw, hlw⟩ := emitTerm_tailN_ok hn h
+    obtain rfl := emits_unique hc (emits_tailN hn hlw)
+    simp [dirs_append, tailItems, dirs, isJR, Spike.Lib.X64.classify, Scc.Emit.X64.i64, Scc.Emit.X64.op,
+      Scc.Emit.X64.rel]
 
 /-- **A piece's size**: its cells' sizes. -/
 theorem cellOff_zip {ds : List Directive} {zs : List Nat} (h : zs.length = ds.length) :

@@ -6,8 +6,8 @@ cumulative take route `ofSafelyEnvGTU`).
 - `SPost P rd`: the reader `rd`, if its `W3` is `2`, holds all of `Dt` with
   maximal write `(43, tw)` (`Own43`) and has `W4 = 43`.
 - `skipRuleR : ThreadRuleRXGS G₀ Arch.armv8 (SPost P tid) tid`
-  (`ThreadRuleRXGS.ofSafelyEnvGTU` from `skipReader_envGTU`), and its no-fault
-  rule `skipRuleR_noFault` (`noFaultRule_ofSafelyEnvGTU_struct`).
+  (`ThreadRuleRXGS.ofSafelyEnvGTU` from `skipReader_envGTU`); no no-fault rule
+  under rule H (`Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 - **`skipReader_npSafeP`**: `NPSafeP (model isa) Arch.armv8 (SPost P tid) tid
   G₀ (K2Scope (model isa) AllocIds)` at the initial configuration, for any
   initial resource and ghost in which the flag's release predicate is
@@ -39,9 +39,6 @@ theorem skipReader_rmwLive : (layout skipReader).rmwLive = true := by rw [Layout
 theorem skipReader_phase1 : Phase1Tree Arch.armv8 (layout skipReader) :=
   phase1Tree_of_dirs (by dirs_phase1 skipReader)
 
-omit [Executable.ValidLayout (layout skipReader)] in
-theorem skipReader_noFault : DirsNoFault (layout skipReader) := by dirs_no_fault' skipReader
-
 /-- The reader's postcondition at the end of its text (the counter of
 `skipReader_envGTU` projected away). -/
 abbrev postS (P : Params) : MachineState × EStateA → Prop :=
@@ -64,10 +61,6 @@ theorem hB_S (P : Params) (tid : Nat) : ∀ (c : Config isa) (t : Thread isa) r 
 def skipRuleR (P : Params) (tid : Nat) : ThreadRuleRXGS G₀ Arch.armv8 (SPost P tid) tid :=
   ThreadRuleRXGS.ofSafelyEnvGTU (e := layout skipReader) (post := postS P) rdPlan_valid skipReader_rmwLive
     skipReader_phase1 postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_S P tid)
-
-/-- **The reader's no-fault rule.** -/
-theorem skipRuleR_noFault (P : Params) (tid : Nat) : NoFaultRuleS (skipRuleR P tid) :=
-  noFaultRule_ofSafelyEnvGTU_struct _ _ _ _ _ _ skipReader_noFault
 
 end Reader
 
@@ -109,4 +102,3 @@ end Start
 end Kraken.Promising.SLR.EnvG.TakeUSkip
 
 #print axioms Kraken.Promising.SLR.EnvG.TakeUSkip.skipReader_npSafeP
-#print axioms Kraken.Promising.SLR.EnvG.TakeUSkip.skipRuleR_noFault

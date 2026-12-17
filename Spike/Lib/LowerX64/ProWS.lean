@@ -77,12 +77,13 @@ theorem proW_bodyS {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells la
     (hlo : R.lo ≤ -8 - (fr.size : Int)) (hhi : 0 ≤ R.hi) (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨limA tp, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s c => BodyWS0 Λ μ p own rS Tk lbl cl ctr c0 s c fs) K exe endPc R F ms
       ((_root_.Executable.labels exe).label fn) (Int64.ofInt fr.size) (Int64.ofNat Scc.IR.Tcb.stackLimit)
       (proL fr) zl zf z1 z2 zs ps J := by
   have hF64 : (Int64.ofInt fr.size).toInt = fr.size := toInt_ofInt_small (by omega) (by omega)
-  have H := proW_sfactsP (J := fun σ c => c = c0 ∧ ∃ c1, J σ c1) (ms := ms) hI hin hps hC0 (fun _ _ h => h.1)
+  have H := proW_sfactsP (hL8 := hL8) (J := fun σ c => c = c0 ∧ ∃ c1, J σ c1) (ms := ms) hI hin hps hC0 (fun _ _ h => h.1)
     (fun _ _ ⟨_, _, h⟩ => (hJ _ _ h).1) hph hR hR8 (by rw [hF64]; exact hlo) hhi hl hh (by rw [hF64]; omega)
     hmr hun hsub hfit hFO
   exact XProW.mapC H fun σ c hJc =>

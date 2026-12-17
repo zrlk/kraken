@@ -39,20 +39,20 @@ theorem step_pf {x o c : BitVec 64} {t : Thread isa} {tid : Nat} {mem : Memory}
   · exact (spec_done _ _ (exec_mov _ (hS.at (by decide) (by decide) hpc)) hs ho).2.2.1.trans hp0
   · exact (spec_done _ _ (exec_cbz _ (hS.at (by decide) (by decide) hpc)) hs ho).2.2.1.trans hp0
   · obtain ⟨-, -, -, -, -, -, h⟩ :=
-      spec_rmw _ _ rfl hp0 (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho
+      spec_rmw _ _ rfl hp0 (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho
     exact h
-  · obtain ⟨-, -, -, -, -, -, h, -⟩ := spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+  · obtain ⟨-, -, -, -, -, -, h, -⟩ := spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     exact h.trans hp0
   · obtain ⟨sf, hex, -⟩ := exec_cmp _ (hS.at (by decide) (by decide) hpc)
     exact (spec_done _ _ hex hs ho).2.2.1.trans hp0
   · exact (spec_done _ _ (exec_bne _ (hS.at (by decide) (by decide) hpc)) hs ho).2.2.1.trans hp0
   · obtain ⟨-, -, -, -, -, -, h, -⟩ :=
-      spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+      spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     exact h.trans hp0
   · exact (spec_done _ _ (exec_add5 _ (hS.at (by decide) (by decide) hpc)) hs ho).2.2.1.trans hp0
-  · exact (spec_store _ _ hp0 (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho).2.2
+  · exact (spec_store _ _ hp0 (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho).2.2
   · exact (spec_done _ _ (exec_add4 _ (hS.at (by decide) (by decide) hpc)) hs ho).2.2.1.trans hp0
-  · exact (spec_store _ _ hp0 (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho).2.2
+  · exact (spec_store _ _ hp0 (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho).2.2
   · exact (spec_done _ _ (exec_sub _ (hS.at (by decide) (by decide) hpc)) hs ho).2.2.1.trans hp0
   · exact (spec_done _ _ (exec_b_round _ (hS.at (by decide) (by decide) hpc)) hs ho).2.2.1.trans hp0
   · rw [stepOne_end hS hpc] at hs; cases hs
@@ -67,15 +67,15 @@ theorem goodT_loop {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memor
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact goodT_done hp (exec_mov _ (hA (by decide) (by decide)))
   · exact goodT_done hp (exec_cbz _ (hA (by decide) (by decide)))
-  · exact goodT_rmw hp hb hf (exec_ldadda _ (hA (by decide) (by decide)) hS.x0 hS.dx)
-  · exact goodT_load hp hf (exec_ldar _ (hA (by decide) (by decide)) hS.x1 hS.dO)
+  · exact goodT_rmw hp hb hf (exec_ldadda _ (hA (by decide) (by decide)) hS.x0 hS.dx hS.ax)
+  · exact goodT_load hp hf (exec_ldar _ (hA (by decide) (by decide)) hS.x1 hS.dO hS.aO)
   · exact goodT_done hp (exec_cmp _ (hA (by decide) (by decide))).choose_spec.1
   · exact goodT_done hp (exec_bne _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (exec_ldr_c _ (hA (by decide) (by decide)) hS.x2 hS.dc)
+  · exact goodT_load hp hf (exec_ldr_c _ (hA (by decide) (by decide)) hS.x2 hS.dc hS.ac)
   · exact goodT_done hp (exec_add5 _ (hA (by decide) (by decide)))
-  · exact goodT_store hp hb (exec_str_c _ (hA (by decide) (by decide)) hS.x2 hS.dc)
+  · exact goodT_store hp hb (exec_str_c _ (hA (by decide) (by decide)) hS.x2 hS.dc hS.ac)
   · exact goodT_done hp (exec_add4 _ (hA (by decide) (by decide)))
-  · exact goodT_store hp hb (exec_stlr _ (hA (by decide) (by decide)) hS.x1 hS.dO)
+  · exact goodT_store hp hb (exec_stlr _ (hA (by decide) (by decide)) hS.x1 hS.dO hS.aO)
   · exact goodT_done hp (exec_sub _ (hA (by decide) (by decide)))
   · exact goodT_done hp (exec_b_round _ (hA (by decide) (by decide)))
   · exact absurd (stepOne_end hS hpc Arch.armv8 tid mem) (stepOne_ne_none hh)
@@ -91,7 +91,7 @@ theorem tk_loop_progressive {k N : Nat} {x o c : BitVec 64} {states : List isa.S
   · intro tid t ht
     simp only [Config.init, List.getElem?_toArray, List.getElem?_map, Option.map_eq_some_iff] at ht
     obtain ⟨s, hs', rfl⟩ := ht
-    exact ⟨sinv_start (hs.hst s (List.mem_of_getElem? hs')), rfl⟩
+    exact ⟨sinv_start hs.hal (hs.hst s (List.mem_of_getElem? hs')), rfl⟩
   · rintro cf _ tid h - ⟨u, outs, oc, hu, hso, ho, rfl⟩ j t ht
     rcases SpinStep.wt_get hu ht with ⟨-, rfl⟩ | ⟨-, ht⟩
     · exact ⟨(step_sinv (h tid u hu).1 hso ho).1, step_pf (h tid u hu).1 (h tid u hu).2 hso ho⟩

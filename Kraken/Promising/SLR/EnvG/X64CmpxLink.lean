@@ -39,10 +39,11 @@ theorem cmpxWorkerG_phase1 : Phase1TreeFX (layout cmpxWorkerG) := by
   all_goals simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, DetAccess, SingleAccessS2]
 
 omit [Executable.ValidLayout (layout cmpxWorkerG)] in
-theorem cmpxWorkerG_noFault : DirsNoFault (layout cmpxWorkerG) := by
-  dirs_no_fault cmpxWorkerG
-  -- `jmp done`, as in `cmpxWorkerG_phase1`
-  all_goals simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, EvTree.NoFault]
+/-- The worker never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem cmpxWorkerG_noFault {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout cmpxWorkerG) := by
+  dirs_no_fault_code_in cmpxWorkerG hS
 
 /-- The worker's postcondition: the end of its text and `QEnd` (the counter
 of `cmpxWorkerG_envG` projected away). -/
@@ -69,8 +70,8 @@ noncomputable def cmpxRule_envGF (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀
     postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_cmpx P tid)
 
 /-- **The x64 `lock cmpxchg` spinlock worker's rule excludes faults.** -/
-theorem cmpxRule_envGF_noFault (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀ : Loc → Pred) :
-    NoFaultRuleF (cmpxRule_envGF P tid l c rel₀) :=
-  noFaultRuleF_ofSafelyEnvGFX_struct _ _ _ _ _ _ _ cmpxWorkerG_noFault
+theorem cmpxRule_envGF_noFault (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀ : Loc → Pred)
+    (hal : (spinS l c).Aligned) : NoFaultRuleF (cmpxRule_envGF P tid l c rel₀) :=
+  noFaultRuleF_ofSafelyEnvGFX_struct_in _ _ _ _ _ _ _ (cmpxWorkerG_noFault hal)
 
 end Kraken.Promising.X64.EnvG.CmpxLink

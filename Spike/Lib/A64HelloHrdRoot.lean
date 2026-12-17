@@ -160,7 +160,9 @@ theorem hrd_R (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok 
   have hcl := Spike.Lib.A64.HelloPh.ClH.cl (L := Ly)
   obtain ⟨hok, hal, -⟩ := Spike.Lib.A64.HelloPh.Land.fstable_FS hpw i0
   -- `hrd_WSHF` at the context guarded by the thread pointer, then the guard discharged inside `tpG`
-  have h := Spike.Lib.A64.HelloPh.HrdS.hrd_WSHF (rS := RS) (a := NT) (ar := AR) (Dt := DtW)
+  have h := Spike.Lib.A64.HelloPh.HrdS.hrd_WSHF
+    (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))
+    (rS := RS) (a := NT) (ar := AR) (Dt := DtW)
     (Cl := Spike.Lib.A64.HelloPh.ClH (Ly)) (Ctx := fun s c fs => TP (TV) s → Ctx s c fs) (lbl := LB)
     (lsize := ls0T lbs ls0) (X0 := X0WH (Ly) (AX)) hprog hlo hΛ hlab hsite hcl hX0 hok hal
     (show (-helloLsw : Int) ≤ -288 by decide) (show (0 : Int) ≤ 0 by decide)

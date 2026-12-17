@@ -46,6 +46,40 @@ open Spike.Lib.X64.Flow.Ret0 (StackOff)
 open Spike.Lib.X64.WriteAb (Ab abPcs not_ab_of_pc)
 open Spike.Lib.X64.AllocG (not_ab_after)
 
+section UnalL
+
+variable {st : State} {sz : Nat}
+
+/-- `movq m, r` at a misaligned unmapped word: a fault (rule H). -/
+theorem exec_load_unalL {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+/-- `movq r, m` at a misaligned unmapped word: a fault (rule H). -/
+theorem exec_store_unalL {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.mem m) (.reg r))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+end UnalL
+
 section Node
 
 variable {exe : _root_.Executable} {endPc : Int64}
@@ -71,7 +105,12 @@ theorem nodeW_sfacts_ldH {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K
     have hc : CellAt s (X64.ldDir b k r) z := (hcode s hs hn).cell0 rfl rfl hpc
     obtain ⟨hmr, hun⟩ := ha σ c s.st.1 hJ hD
     have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-    have hex := exec_load_agrees hc ha' hun (Spike.Lib.X64.agrees_of_decls hdc _ _)
+    cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b k) with
+    | false =>
+      obtain ⟨_, hf⟩ := exec_load_unalL hc ha' hun hal
+      exact sfacts_fault (hC σ c hJ) hP hc (hd := by intro w w' h; cases h) hf hO
+    | true =>
+    have hex := exec_load_agrees hc ha' hun hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
     obtain ⟨hT', hown, htk⟩ := load_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s) (z := z)
       (m := fun v => { s.st.1 with regs := s.st.1.regs.set (.low r .W64) (v.setWidth 64) })
       hmr (fun _ => (next_same hI hpc hph _).2) (fun _ => (next_same hI hpc hph _).1)
@@ -94,7 +133,12 @@ theorem nodeW_sfacts_stH {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K
     have hc : CellAt s (X64.stDir b k r) z := (hcode s hs hn).cell0 rfl rfl hpc
     obtain ⟨hmw, hun, hno⟩ := ha σ c s.st.1 hJ hD
     have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-    have hex := exec_store_agrees hc ha' hun (Spike.Lib.X64.agrees_of_decls hdc _ _)
+    cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b k) with
+    | false =>
+      obtain ⟨_, hf⟩ := exec_store_unalL hc ha' hun hal
+      exact sfacts_fault (hC σ c hJ) hP hc (hd := by intro w w' h; cases h) hf hO
+    | true =>
+    have hex := exec_store_agrees hc ha' hun hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
     obtain ⟨hT', hown', htk⟩ := store_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := s.st.1) (V := (s.st.1.regs.get (.low r .W64)).setWidth 128) hmw
       (next_same hI hpc hph _).2 (.inl ⟨(next_same hI hpc hph _).1, hno s⟩)
@@ -112,7 +156,14 @@ theorem nodeW_ab_ldH {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okP
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc : CellAt s (X64.ldDir b k r) z := (hcode s hs hn).cell0 rfl rfl hpc
   have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_load_agrees hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b k) with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_load_unalL hc ha' (ha σ c s.st.1 hJ hD) hal
+    refine ⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
+      fun _ h => h⟩
+    rw [hf] at ht; cases ht; trivial
+  | true =>
+  have hex := exec_load_agrees hc ha' (ha σ c s.st.1 hJ hD) hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
   refine ⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
     fun _ h => h⟩
   rw [hex] at ht
@@ -131,7 +182,14 @@ theorem nodeW_ab_stH {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okP
   have hP := (hI.off s (by unfold pcOf; rw [hpc]; exact hok)).1
   have hc : CellAt s (X64.stDir b k r) z := (hcode s hs hn).cell0 rfl rfl hpc
   have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_store_agrees hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b k) with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_store_unalL hc ha' (ha σ c s.st.1 hJ hD) hal
+    refine ⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
+      fun _ h => h⟩
+    rw [hf] at ht; cases ht; trivial
+  | true =>
+  have hex := exec_store_agrees hc ha' (ha σ c s.st.1 hJ hD) hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
   refine ⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
     fun _ h => h⟩
   rw [hex] at ht
@@ -146,7 +204,12 @@ theorem nodeW_noWr_ldH {n : ND} {b r : Reg64} {k : Int64} {z : Nat}
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJ⟩
   have hc : CellAt s (X64.ldDir b k r) z := (hcode s hs hn).cell0 rfl rfl hpc
   have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_load_agrees hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b k) with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_load_unalL hc ha' (ha σ c s.st.1 hJ hD) hal
+    exact ⟨⟨fun L hL => (by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h), atSyscall_false_of_cellAt hc (by intro w w' h; cases h)⟩, fun _ h => h⟩
+  | true =>
+  have hex := exec_load_agrees hc ha' (ha σ c s.st.1 hJ hD) hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
   exact ⟨⟨noWr_load hex, atSyscall_false_of_cellAt hc (by intro w w' h; cases h)⟩, fun _ h => h⟩
 
 /-- **A heap word's store writes only its word and is off a system
@@ -159,7 +222,13 @@ theorem nodeW_wr_stH {n : ND} {b r : Reg64} {k : Int64} {z : Nat}
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJ⟩
   have hc : CellAt s (X64.stDir b k r) z := (hcode s hs hn).cell0 rfl rfl hpc
   have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_store_agrees hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b k) with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_store_unalL hc ha' (ha σ c s.st.1 hJ hD) hal
+    exact ⟨⟨⟨σ, hJ, hD, fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h⟩, atSyscall_false_of_cellAt hc (by intro w w' h; cases h)⟩,
+      fun _ h => h⟩
+  | true =>
+  have hex := exec_store_agrees hc ha' (ha σ c s.st.1 hJ hD) hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
   exact ⟨⟨⟨σ, hJ, hD, fun L hL => wrAt_store hex hL⟩, atSyscall_false_of_cellAt hc (by intro w w' h; cases h)⟩,
     fun _ h => h⟩
 

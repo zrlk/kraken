@@ -112,7 +112,7 @@ theorem hello_main_pre_segW {W : Frag isaLSE2} {K : State → State → Prop}
   let lab := (_root_.Executable.labels exe).label
   have e1 : lab ".L1_scc_rt_main.sp0" = lab ".L1_scc_rt_main.0_entry" + Int64.ofNat (4 * 1) :=
     label_labelGap hp hg1
-  refine SegW.seq (prologue_seg_ofW hp hend hello_mainPro (nb := mN0 lab J) (by decide) (by decide) hF hR hal
+  refine SegW.seq (prologue_seg_ofW (htcb8 := fun σ c hJ => (hlimM σ c hJ).al) hp hend hello_mainPro (nb := mN0 lab J) (by decide) (by decide) hF hR hal
     (by show R.lo ≤ -80; omega) hhi (by simp [Spike.Lib.offOk]) rfl
     (by show SO.le ⟨-80, []⟩ (oFr 80) = true; decide) hW.pro ?_)
     (SegW.seq (Q := At exe endPc R F (mNC lab J))
@@ -250,7 +250,8 @@ theorem hello_main_post_segW {W : Frag isaLSE2} {K : State → State → Prop}
     (hWc : ∀ m1 σ1, (wcR R D).OK → (wcR R D).base.toNat % 16 = 0 → FStable (wcR R D) (wcF R D F m1 σ1) →
       SegW W K p lbl ms (At exe endPc (wcR R D) (wcF R D F m1 σ1)
         ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩,
-          wcJ0 (mWC (_root_.Executable.labels exe).label σC Jr).J σ1⟩) (Q m1 σ1)) :
+          wcJ0 (mWC (_root_.Executable.labels exe).label σC Jr).J σ1⟩) (Q m1 σ1))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms
       (At exe endPc (mR R) (mF R F m0 σC) (pN (_root_.Executable.labels exe).label Jp Jp' J1 J2 J2' J3 J4 J5 .s0))
       (fun s c => ∃ m1 σ1, Q m1 σ1 s c) := by
@@ -262,7 +263,7 @@ theorem hello_main_post_segW {W : Frag isaLSE2} {K : State → State → Prop}
     label_labelGap hp hg2
   obtain ⟨hR', hal', hF'⟩ := mR_ok hR hal hF hlo hhi m0 σC
   refine SegW.seq (Q := At exe endPc R F (mS0 lab R σC Jr))
-    ((hello_rodata_post_runW hp hend hF' hR' hal' (by show (-208 : Int) ≤ -48; decide)
+    ((hello_rodata_post_runW (hlbl8 := hlbl8) hp hend hF' hR' hal' (by show (-208 : Int) ≤ -48; decide)
       (by show (0 : Int) ≤ 0; decide) (x := ⟨lab ".L1_scc_rt_main.sp0", ⟨0, []⟩, Jr⟩) rfl hW.rd hra hmem
       hr0 h1 h2 hr2 h3 h4 hfen hedge).mono_post fun s c h => ?_)
     (SegW.seq (Q := At exe endPc R F (mWC lab σC Jr))

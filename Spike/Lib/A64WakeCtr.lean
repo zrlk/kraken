@@ -44,13 +44,14 @@ theorem ctrRow_ndS {n : ND} {k : RmwKind} {rs rt b : XReg} (hF : FStable R F)
           ms.G (ctrLoc ms) ((old.setWidth 64 + BitVec.ofNat 64 (ms.units nn τ)).setWidth 128) ∧
           Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill rt, ldStep rt (old.setWidth 64) σ⟩
             (holdCtr ms c (old.setWidth 64)))
-    {s : State} {c : Ctl} (hAt : At exe endPc R F n s c) :
+    {s : State} {c : Ctl} (hAt : At exe endPc R F n s c)
+    (hctr8 : ms.ctr % 8 = 0 := by assumption) :
     CtrRow ms (Next exe endPc R F N E) s c := by
   obtain ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ := hAt
   have hc : CellAt s (ldopDir .ADD k rs rt b) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨hb, hrt, hmp, hdm, x, τ, e, nn, hs, hh, hrs, hX⟩ := hedge _ σ c hA hD hJ
   have hb' : (s.st.1.regs.getXReg b).toBitVec = BitVec.ofNat 64 ms.ctr := by rw [hA.regs]; exact hb
-  have hex := exec_ldop hc (by rw [hb']; exact hdm)
+  have hex := exec_ldop hc (by rw [hb']; exact hdm) (by rw [hb']; exact Spike.Lib.Align.al_ofNat hctr8)
   rw [hb', access_agrees (agrees_of_decls hdc _ _)] at hex
   refine ⟨k, _, _, x, τ, e, nn, hex, hrt, hmp, hs, hh, fun old => ?_, fun old hG _ hle hlo => ?_⟩
   · rw [hA.regs, hrs, add_apply]
@@ -101,7 +102,7 @@ theorem ctrRow_allocS_n4 (hF : FStable R F) (hq : q.OKS ms (_root_.Executable.la
     obtain ⟨⟨rfl, hF, hn28⟩, h10, h9⟩ := hJ
     exact ⟨h10, hq.rt, hq.mp, hmem _ hD, q.x, q.τ, q.e, q.n, hq.site, hq.hold,
       by rw [Spike.Lib.A64.Alloc.getRegOrZr_x]; exact h9, fun old hG hle hlo =>
-        ⟨hq.grow old hG hle, .inl ⟨(), rfl, rfl, _, rfl, hle, hF, hn28, rfl, hlo⟩⟩⟩) hAt
+        ⟨hq.grow old hG hle, .inl ⟨(), rfl, rfl, _, rfl, hle, hF, hn28, rfl, hlo⟩⟩⟩) hAt hq.ctr8
 
 /-- **The counter add's call facts**: a box call (`Call.OKB`), the frame
 condition stable in the allocator's region with the counter unmapped. -/

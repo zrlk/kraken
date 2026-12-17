@@ -35,12 +35,15 @@ theorem newStM_nd {n : ND} {b r : Reg64} {k : Int64} {z : Nat} (Eb : WeakMem.All
         (bAddr σ.regs b k).toNat = ms.heap + 16 * old + ms.off 1 ty ∧ old + ms.units 1 ty ≤ ms.cells ∧
         ∀ l, lbl l = none → Hit (Eb l (bAddr σ.regs b k).toNat) ⟨n.pc + Int64.ofNat z, n.o, σ⟩
           ⟨e, (x, .ptr .own ty, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) :: c.env, none⟩)
-    {s : State} {c : Ctl} (hAt : At exe endPc R F n s c) : NewStM p lbl ms s c := by
+    {s : State} {c : Ctl} (hAt : At exe endPc R F n s c)
+    (hal : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c → (bAddr σ.regs b k).toNat % 8 = 0 := by
+      intro _ _ _ _ _ _; spike_al_nat) : NewStM p lbl ms s c := by
   obtain ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ := hAt
   have hc : CellAt s (stDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨hN, hmp, hdm, x, a, ty, e, w, wold, old, ht, hev, hu, hv, hh, hold, hAeq, hcl, hX⟩ := hedge _ σ c hA hD hJ
   have ha : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_store_agrees hc ha (by exact hdm) (agrees_of_decls hdc _ _)
+  have hex := exec_store_agrees hc ha (by exact hdm) (Spike.Lib.Align.al_of_toNat (hal _ σ c hA hD hJ))
+    (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64, hA.regs] at hex
   have hs1 : after s z s.st.1 = { s with st := (s.st.1, n.pc + Int64.ofNat z) } := by
     simp only [after, hpc]

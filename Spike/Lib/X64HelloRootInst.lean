@@ -191,7 +191,7 @@ theorem wn_GJ1RH {lbl1 : Lbl} {lr : WeakMem.AllocLabel} {R : Spike.Lib.Region} {
 the emitted sections; by `Rt.ArenaW.arOf_ok`, as `Arena.OK` reads neither `newOk` nor `pub`). -/
 theorem har_W (hc : Spike.Lib.X64.Rt.CtrZ o) : (AW).OK :=
   let h := Spike.Lib.X64.Rt.ArenaW.arOf_ok (Spike.Lib.PlaceWX.link IH hpw) hc
-  ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt⟩
+  ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt, h.heap8⟩
 
 end ToPrem
 

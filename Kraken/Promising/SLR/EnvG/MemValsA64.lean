@@ -108,12 +108,62 @@ theorem noFault_QA64MD_invD {ds : Decls} {S : SharedEnv.Layout} {G : Loc → Val
   obtain ⟨tree', hex', rfl⟩ := QA64M.tree hm hpost hQ h₀
   exact noFault_reresolve_rootD hag _ hin (rootOnlyDA_map _ _ (hro _ rfl rfl _ hex')) hnf₀
 
+/-- **The image's trees are fault-free on the mask's steps in `E`**: at a
+thread state of the image `e` (no declarations) where the mask `e'` has a
+step in `E`, every tree of the thread is fault-free. From a fault-free image
+(`noFaultSteps_of_dirs`) or, at `E = inv S G`, from an image that is
+fault-free where `inv S G` runs it (`noFaultSteps_of_dirsIn`, rule H). -/
+def NoFaultSteps (E : SharedEnv) (e e' : Kraken.Executable Directive) : Prop :=
+  ∀ st : State, st.exe = e → st.decls = {} → ∀ (σ : E.State) (R : MachineState × E.State → Prop),
+    e'.instrStepEnv E (st.st, σ) R → ∀ tree, isa.exec st = some tree → tree.NoFault
+
+/-- `NoFaultSteps` from a fault-free image (`DirsNoFault e`). -/
+theorem noFaultSteps_of_dirs {E : SharedEnv} {e e' : Kraken.Executable Directive}
+    [Kraken.Executable.ValidLayout e] (hm : MaskOf e e') (hnf : DirsNoFault e) : NoFaultSteps E e e' := by
+  intro st he hds σ R hR tree hex
+  obtain ⟨d, z, rest, hcode, -⟩ := (instrStepEnv_of_mask hm hR).1
+  exact noFault_of_codeAt he hds hcode (hnf d z (mem_of_codeAt hcode)) tree hex
+
+/-- `NoFaultSteps` at `inv S G` from an image that is fault-free where
+`inv S G` runs it (`DirsNoFaultIn S e G`, rule H; at `G = ⊤`, `invTop S`). -/
+theorem noFaultSteps_of_dirsIn {S : SharedEnv.Layout} {G : Loc → Val → Prop} {e e' : Kraken.Executable Directive}
+    [Kraken.Executable.ValidLayout e] (hm : MaskOf e e') (hnf : DirsNoFaultIn S e G) :
+    NoFaultSteps (SharedEnv.inv S G) e e' :=
+  fun _ he hds _ _ hR => noFault_of_instrStepEnv_in he hds hnf (instrStepEnv_of_mask hm hR).1
+
+/-- **Every tree from a `QA64MD`-state over `inv S G` is fault-free**
+(`noFault_QA64MD_invD` from `NoFaultSteps` in place of a fault-free image). -/
+theorem noFault_QA64MD_invD_steps {ds : Decls} {S : SharedEnv.Layout} {G : Loc → Val → Prop}
+    {e e' : Kraken.Executable Directive} [Kraken.Executable.ValidLayout e] {endPc : Int64}
+    {post : MachineState × (SharedEnv.inv S G).State → Prop} (hag : ds.AgreesOnA S)
+    (hnp : Kraken.Executable.noPairs e = true) (hm : MaskOf e e') (hlive : e.rmwLive = true)
+    (hnf : NoFaultSteps (SharedEnv.inv S G) e e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hro : ∀ st : State, st.exe = e' → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootOnlyDA) :
+    ∀ st σ tree, QA64MD ds (SharedEnv.inv S G) e e' endPc post st σ → isa.exec st = some tree →
+      tree.NoFault := by
+  intro st σ tree h hex
+  have hQ := h.noDecls
+  obtain ⟨he, hds, hend, hsafe⟩ := h
+  subst hds he
+  rw [exec_reresolve st hnp] at hex
+  obtain ⟨t₀, h₀, rfl⟩ := Option.map_eq_some_iff.mp hex
+  refine (EvTree.noFault_map _ _).mpr ?_
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · rw [exec_eq_none_of_end (st := st.noDecls) ((hpost _ hp).trans hend.symm)] at h₀; cases h₀
+  have hnf₀ : t₀.NoFault := hnf st.noDecls rfl rfl σ R hR t₀ h₀
+  have hin : t₀.RootInSA S :=
+    exec_treeJLive_of_instrStepEnv' (rootInJG S G) (st := st.noDecls) rfl rfl
+      (instrStepEnv_of_mask hm hR).1 (fun _ _ _ => trivial) hlive t₀ h₀
+  obtain ⟨tree', hex', rfl⟩ := QA64M.tree hm hpost hQ h₀
+  exact noFault_reresolve_rootD hag _ hin (rootOnlyDA_map _ _ (hro _ rfl rfl _ hex')) hnf₀
+
 /-! ## Value specifications -/
 
 /-- **A thread's value specification, AArch64**: the layout, the image `e`
 and its mask `e'`, the end address and a postcondition there, and the static
-facts of the image the link needs (no pairs, live RMWs, fault-free cells,
-single-access mask trees). The invariant is `QA64MD` over `inv S G`. -/
+facts of the image the link needs (no pairs, live RMWs, fault-free trees on
+the mask's steps in `inv S G`, single-access mask trees). The invariant is
+`QA64MD` over `inv S G`. -/
 structure ValSpecA (G : Loc → Val → Prop) where
   S : SharedEnv.Layout
   e : Kraken.Executable Directive
@@ -125,7 +175,7 @@ structure ValSpecA (G : Loc → Val → Prop) where
   noPairs : Kraken.Executable.noPairs e = true
   mask : MaskOf e e'
   rmwLive : e.rmwLive = true
-  noFault : DirsNoFault e
+  noFault : NoFaultSteps (SharedEnv.inv S G) e e'
   rootOnly : ∀ st : State, st.exe = e' → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootOnlyDA
 
 variable {G : Loc → Val → Prop} {L : Loc → Prop} {V : Val → Prop}
@@ -148,7 +198,7 @@ for declarations agreeing on its layout. -/
 theorem noFault_valSpecAD (sp : ValSpecA G) {ds : Decls} (hag : ds.AgreesOnA sp.S) {st : State}
     (h : sp.HoldsD ds st) (tree : EvTree State) (hex : isa.exec st = some tree) : tree.NoFault :=
   haveI := sp.valid
-  noFault_QA64MD_invD hag sp.noPairs sp.mask sp.rmwLive sp.noFault sp.post_end sp.rootOnly st () tree h hex
+  noFault_QA64MD_invD_steps hag sp.noPairs sp.mask sp.rmwLive sp.noFault sp.post_end sp.rootOnly st () tree h hex
 
 /-- **Program-level fault freedom from value specifications, AArch64.** One
 value specification per thread id (all over the same value condition `G`
@@ -202,7 +252,28 @@ def ValSpecA.ofProgram [layout : _root_.Layout] (G : Loc → Val → Prop) (S : 
   noPairs := hnp
   mask := MaskOf.refl _
   rmwLive := hlive
-  noFault := hnf
+  noFault := noFaultSteps_of_dirs (MaskOf.refl _) hnf
+  rootOnly := hro
+
+/-- **The value specification of a laid-out program under rule H**
+(`ofProgram` with an image that is fault-free where `inv S G` runs it,
+`DirsNoFaultIn S (layout p) G`). -/
+def ValSpecA.ofProgramIn [layout : _root_.Layout] (G : Loc → Val → Prop) (S : SharedEnv.Layout) (p : Program)
+    [hv : Kraken.Executable.ValidLayout (layout p)] (hnp : Kraken.Executable.noPairs (layout p) = true)
+    (hlive : (layout p).rmwLive = true) (hnf : DirsNoFaultIn S (layout p) G)
+    (hro : ∀ st : State, st.exe = layout p → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootOnlyDA) :
+    ValSpecA G where
+  S := S
+  e := layout p
+  e' := layout p
+  valid := hv
+  endPc := (layout p).addrOf p.length
+  post y := y.1.2 = (layout p).addrOf p.length
+  post_end _ h := h
+  noPairs := hnp
+  mask := MaskOf.refl _
+  rmwLive := hlive
+  noFault := noFaultSteps_of_dirsIn (MaskOf.refl _) hnf
   rootOnly := hro
 
 /-! ## Fixed layouts: the address runs at `G = ⊤` -/
@@ -235,7 +306,7 @@ def ValSpecA.ofAddr (S : SharedEnv.Layout) (e e' : Kraken.Executable Directive)
   noPairs := hnp
   mask := hm
   rmwLive := hlive
-  noFault := hnf
+  noFault := noFaultSteps_of_dirs hm hnf
   rootOnly := hro
 
 /-- **An address run is a specification at `G = ⊤`**: the state's code,
@@ -247,6 +318,36 @@ theorem holdsD_ofAddr {S : SharedEnv.Layout} {e e' : Kraken.Executable Directive
     {hro : ∀ st : State, st.exe = e' → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootOnlyDA}
     {ds : Decls} {st : State} (he : st.exe = e) (hds : st.decls = ds) (hend : st.endPc = endPc)
     (ha : AddrSafeA S e' endPc st.st) : (ValSpecA.ofAddr S e e' endPc hnp hm hlive hnf hro).HoldsD ds st :=
+  ⟨he, hds, hend, ha⟩
+
+/-- **The specification of an address run under rule H** (`ofAddr` with
+an image that is fault-free where `invTop S` runs it, `DirsNoFaultIn S e`). -/
+def ValSpecA.ofAddrIn (S : SharedEnv.Layout) (e e' : Kraken.Executable Directive)
+    [hv : Kraken.Executable.ValidLayout e] (endPc : Int64) (hnp : Kraken.Executable.noPairs e = true)
+    (hm : MaskOf e e') (hlive : e.rmwLive = true) (hnf : DirsNoFaultIn S e)
+    (hro : ∀ st : State, st.exe = e' → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootOnlyDA) :
+    ValSpecA fun _ _ => True where
+  S := S
+  e := e
+  e' := e'
+  valid := hv
+  endPc := endPc
+  post y := y.1.2 = endPc
+  post_end _ h := h
+  noPairs := hnp
+  mask := hm
+  rmwLive := hlive
+  noFault := noFaultSteps_of_dirsIn hm hnf
+  rootOnly := hro
+
+/-- **An address run is a specification at `G = ⊤`** (`holdsD_ofAddr` for
+`ofAddrIn`). -/
+theorem holdsD_ofAddrIn {S : SharedEnv.Layout} {e e' : Kraken.Executable Directive}
+    [Kraken.Executable.ValidLayout e] {endPc : Int64} {hnp : Kraken.Executable.noPairs e = true}
+    {hm : MaskOf e e'} {hlive : e.rmwLive = true} {hnf : DirsNoFaultIn S e}
+    {hro : ∀ st : State, st.exe = e' → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootOnlyDA}
+    {ds : Decls} {st : State} (he : st.exe = e) (hds : st.decls = ds) (hend : st.endPc = endPc)
+    (ha : AddrSafeA S e' endPc st.st) : (ValSpecA.ofAddrIn S e e' endPc hnp hm hlive hnf hro).HoldsD ds st :=
   ⟨he, hds, hend, ha⟩
 
 /-- The threads of `Config.init states initMem` are the start states: a
@@ -320,7 +421,7 @@ def ValSpecA.ofImageA (G : Loc → Val → Prop) (S : SharedEnv.Layout) (e : Kra
   noPairs := hnp
   mask := MaskOf.refl _
   rmwLive := hlive
-  noFault := hnf
+  noFault := noFaultSteps_of_dirs (MaskOf.refl _) hnf
   rootOnly st he hd tree hex := rootOnlyDA_of_phase1ShapeF (hph st he hd tree hex)
 
 /-- **A counted value run to `endPc` is the specification**: the state's
@@ -333,6 +434,35 @@ theorem holdsD_ofImageA {G : Loc → Val → Prop} {S : SharedEnv.Layout} {e : K
     (hrun : Safely (e.instrStepEnv (SharedEnv.counted (SharedEnv.inv S G)))
       (fun x => (x.1.2 = endPc ∧ True) ∨ False) (st.st, ((), 0))) :
     (ValSpecA.ofImageA G S e endPc hnp hlive hnf hph).HoldsD ds st :=
+  ⟨he, hds, hend, (Safely.uncountA hrun).mono fun _ ⟨_, h⟩ => h.elim And.left False.elim⟩
+
+/-- **A value specification of an image under rule H** (`ofImageA` with an
+image that is fault-free where `inv S G` runs it, `DirsNoFaultIn S e G`). -/
+def ValSpecA.ofImageAIn (G : Loc → Val → Prop) (S : SharedEnv.Layout) (e : Kraken.Executable Directive)
+    [hv : Kraken.Executable.ValidLayout e] (endPc : Int64) (hnp : Kraken.Executable.noPairs e = true)
+    (hlive : e.rmwLive = true) (hnf : DirsNoFaultIn S e G) (hph : Phase1TreeF e) : ValSpecA G where
+  S := S
+  e := e
+  e' := e
+  valid := hv
+  endPc := endPc
+  post y := y.1.2 = endPc
+  post_end _ h := h
+  noPairs := hnp
+  mask := MaskOf.refl _
+  rmwLive := hlive
+  noFault := noFaultSteps_of_dirsIn (MaskOf.refl _) hnf
+  rootOnly st he hd tree hex := rootOnlyDA_of_phase1ShapeF (hph st he hd tree hex)
+
+/-- **A counted value run to `endPc` is the specification** (`holdsD_ofImageA`
+for `ofImageAIn`). -/
+theorem holdsD_ofImageAIn {G : Loc → Val → Prop} {S : SharedEnv.Layout} {e : Kraken.Executable Directive}
+    [Kraken.Executable.ValidLayout e] {endPc : Int64} {hnp : Kraken.Executable.noPairs e = true}
+    {hlive : e.rmwLive = true} {hnf : DirsNoFaultIn S e G} {hph : Phase1TreeF e} {ds : Decls} {st : isa.State}
+    (he : st.exe = e) (hds : st.decls = ds) (hend : st.endPc = endPc)
+    (hrun : Safely (e.instrStepEnv (SharedEnv.counted (SharedEnv.inv S G)))
+      (fun x => (x.1.2 = endPc ∧ True) ∨ False) (st.st, ((), 0))) :
+    (ValSpecA.ofImageAIn G S e endPc hnp hlive hnf hph).HoldsD ds st :=
   ⟨he, hds, hend, (Safely.uncountA hrun).mono fun _ ⟨_, h⟩ => h.elim And.left False.elim⟩
 
 end Kraken.Promising.SLR.EnvG.MsQueue

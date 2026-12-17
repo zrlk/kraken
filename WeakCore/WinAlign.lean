@@ -224,6 +224,7 @@ theorem winAl_of_od {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
   rw [hterm] at hT2
   obtain ⟨c', -, hop, -, -, -⟩ := TermA4.CkW_let hT2
   cases hop with
+  | extPeek _ hpk _ _ _ => simp [ExtName.isPeek] at hpk
   | ext hu hok hsub hb =>
     obtain ⟨hi1, rt1, ws1, hev1, hvr1, hl1⟩ := use_FInv hu hFI.1
     rw [hev] at hev1; cases hev1
@@ -272,6 +273,7 @@ theorem regAl_of_od {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
   have hT2 := hT.2
   rcases hterm with hterm | hterm <;> rw [hterm] at hT2 <;> obtain ⟨c', -, hop, -, -, -⟩ := TermA4.CkW_let hT2 <;>
     cases hop with
+    | extPeek _ hpk _ _ _ => simp [ExtName.isPeek] at hpk
     | ext hu hok hsub hb =>
       obtain ⟨hi1, rt1, ws1, hev1, hvr1, hl1⟩ := use_FInv hu hFI.1
       rw [hev] at hev1; cases hev1
@@ -414,6 +416,7 @@ theorem winAlS_of_od {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
   rw [hterm] at hT2
   obtain ⟨c', -, hop, -, -, -⟩ := TermA4.CkW_let hT2
   cases hop with
+  | extPeek _ hpk _ _ _ => simp [ExtName.isPeek] at hpk
   | ext hu hok hsub hb =>
     obtain ⟨hi1, rt1, ws1, hev1, hvr1, hl1⟩ := use_FInv hu hFI.1
     rw [hev] at hev1; cases hev1
@@ -458,6 +461,7 @@ theorem sregAl_of_od {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
   have hT2 := hT.2
   rcases hterm with hterm | hterm <;> rw [hterm] at hT2 <;> obtain ⟨c', -, hop, -, -, -⟩ := TermA4.CkW_let hT2 <;>
     cases hop with
+    | extPeek _ hpk _ _ _ => simp [ExtName.isPeek] at hpk
     | ext hu hok hsub hb =>
       obtain ⟨hi1, rt1, ws1, hev1, hvr1, hl1⟩ := use_FInv hu hFI.1
       rw [hev] at hev1; cases hev1

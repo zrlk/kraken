@@ -369,7 +369,8 @@ theorem n20_wcG (a : BitVec 64) (hR : R.OK) (hRlo : R.lo ≤ -64) (hhi : 16 ≤ 
 private memory under `F`, off `own2a L a 0` (`htidW`). -/
 theorem n20s_wcG (a : BitVec 64)
     (htidW : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨t + 56#64, 8⟩ = true ∧
-      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2a L a 0) :
+      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2a L a 0)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownG L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F (aN L.lab c0 t cA m fr .n20s) := by
   obtain ⟨hmw, hun, hno⟩ := htidW
@@ -389,7 +390,7 @@ theorem n20s_wcG (a : BitVec 64)
     have hc := Spike.Lib.X64.Rt.cellOf hI hb (p := L.lab x20L + Int64.ofNat 12) rfl h1 h2 h4'
     have ha' : eaddr s 4 (mB .rcx 56) = t + 56#64 :=
       (eaddr_mB s 4 .rcx 56).trans (by rw [hA.regs, hcx]; rfl)
-    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_store_agrees hc ha' (hun _ hF) (agrees_of_decls h3' _ _),
+    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_store_agrees hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat ht8) (agrees_of_decls h3' _ _),
       fun s' hu => ?_⟩
     simp only [TreeLeaf] at hu
     obtain ⟨_, rfl⟩ := hu; rfl
@@ -572,11 +573,12 @@ word's facts (`htidW`), both from `h1` (`X64WakeWcInv.H1Stmt`, at
 theorem wcSp4W_wcG (a : BitVec 64) (hR : R.OK) (hRlo : R.lo ≤ -80) (hhi : 16 ≤ R.hi) {F₂ : MachineData → Prop}
     (hband : BandTi L R)
     (htidW : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨t + 56#64, 8⟩ = true ∧
-      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2a L a 0) :
+      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2a L a 0)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     WcSp4W (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownG L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F F₂ c0 t cA m fr :=
   { n20 := n20_wcG hp hlo hΛ hlab hsite a hR (by omega) hhi
-    n20s := n20s_wcG hp hlo hΛ hlab hsite a htidW
+    n20s := n20s_wcG hp hlo hΛ hlab hsite a htidW (ht8 := ht8)
     n20p := n20p_wcG hp hlo hΛ hlab hsite a hR (by omega) hhi hband
     nI := nI_wcG hp hlo hΛ hlab hsite a hR hRlo hhi hband
     clone := wcCloneW_wcG hp hlo hΛ hlab hsite a hR (by omega) hhi }

@@ -13,4 +13,5 @@ CoreTerm.ExtName.pure : CoreTerm.ExtName → Bool
   | CoreTerm.ExtName.winReadAtD d a al wr mw w CoreLang.RegAcc.ro mo => true
   | CoreTerm.ExtName.winReadS d a al wr mw w CoreLang.RegAcc.ro mo => true
   | CoreTerm.ExtName.mmioRS d w CoreLang.RegAcc.ro mo => true
+  | CoreTerm.ExtName.counter => true
   | x => false

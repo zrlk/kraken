@@ -86,7 +86,7 @@ theorem seg_thrTailNN {Q : Frag isa} (hF : FStable R F) (hR : R.OK) (hlo : R.lo 
     fun _ _ ⟨x, _⟩ => x.elim
   cases i
   case x13 =>
-    refine ownFsld_ndNNA (by decide) hF (fun s he hn => hcode.x13 s he hn) hown
+    refine ownFsld_ndNNA (hA8 := hT.al) (by decide) hF (fun s he hn => hcode.x13 s he hn) hown
       (fun m σ c _ hm hJ => ?_) (hZ .x13).toW
     obtain ⟨hc0, hfs, hbp⟩ := hJ
     have ha : σ.regs.fsBase.toBitVec + (0 : Int64).toBitVec = tp := by rw [hfs]; exact BitVec.add_zero tp
@@ -105,7 +105,7 @@ theorem seg_thrTailNN {Q : Frag isa} (hF : FStable R F) (hR : R.OK) (hlo : R.lo 
     obtain ⟨rfl, hc, ha⟩ := hJ
     have hA : bAddr σ.regs .rcx 24 = tp + 24#64 := by rw [bAddr, hc]; rfl
     rw [hA, ha]
-    exact ⟨hS.rt, hS.mp, hS.G, hS.unmapped m hm, c, .refl c, by thit PN.n2⟩
+    exact ⟨hS.al, hS.rt, hS.mp, hS.G, hS.unmapped m hm, c, .refl c, by thit PN.n2⟩
   case n2 => tnode b1 b1_ok n2 PN.n2; rw [N, b1_run]; thit PN.sys
   case sys =>
     refine texit_ndNNA hK (fun s he hn => hcode.sys s he hn)

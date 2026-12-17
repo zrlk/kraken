@@ -265,12 +265,14 @@ theorem ret0_fn0_segW {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms :
         ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt mainFr.size).toBitVec).toNat) ∧
       σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧
-      (∀ sl, NJ p lbl (rsOf mainFr) main0.body (ofEnv [(main0.arg, .unit, [])]) sl c) ∧ LocalRun p c0 c) :
+      (∀ sl, NJ p lbl (rsOf mainFr) main0.body (ofEnv [(main0.arg, .unit, [])]) sl c) ∧ LocalRun p c0 c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩, J⟩)
       (fun s c => At exe endPc (rbR R) F (retN p lbl fp ra c0) s c ∨
         At exe endPc (rbR R) F (abortN (immsOf main0) (InWalk main0) p
           lbl mainFr (_root_.Executable.labels exe).label fp ra c0) s c) :=
-  fn0_seg mainFr_ok mainFr_small hp hend ret0_proInC ret0_lower0 ret0_fresh ret0_bodyIn (walk_immsOf main0)
+  fn0_seg (hfs8 := hfs8) mainFr_ok mainFr_small hp hend ret0_proInC ret0_lower0 ret0_fresh ret0_bodyIn (walk_immsOf main0)
     hF hR (by rw [mainFr_size]; exact hlo) hhi hWp hWb hWs hedge
 
 /-- info: 'Spike.Test.LowerX64Ret0Oracle.ret0_fn0_segW' depends on axioms: [propext, Classical.choice, Quot.sound] -/

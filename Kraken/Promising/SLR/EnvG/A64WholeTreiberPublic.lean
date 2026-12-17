@@ -65,7 +65,11 @@ theorem treiberImageP_phase1F : Phase1TreeF (layout treiberImageP) :=
     (fun l => label_dirPhase1F l) (byteArray_dirPhase1F _)))
 
 omit [Executable.ValidLayout (layout treiberImageA)] in
-theorem treiberImageA_noFault : DirsNoFault (layout treiberImageA) := by dirs_no_fault' treiberImageA
+/-- The image never faults where `SharedEnv.inv S G` runs it, for every
+aligned `S` (rule H). -/
+theorem treiberImageA_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout treiberImageA) G := by
+  dirs_no_fault_in treiberImageA hS
 
 /-! ## The halts -/
 
@@ -138,11 +142,6 @@ noncomputable def pushRuleW (P : Params) (hL : TLocs P) (n : BitVec 64) :
   ThreadRuleRXF.ofSafelyEnvGFCM (post := postPushW P) treiberImageP_mask (pushPlan_valid hL)
     treiberImageA_rmwLive treiberImageP_phase1F (postPushW_end P) (pushP_stuck _) (hB_pushW P n)
 
-/-- **The whole-image pusher's rule excludes faults** (unconditional in
-promises). -/
-theorem pushRuleW_noFault (P : Params) (hL : TLocs P) (n : BitVec 64) : NoFaultRuleF (pushRuleW P hL n) :=
-  noFaultRuleF_ofSafelyEnvGFCM _ _ _ _ _ _ _ treiberImageA_noFault
-
 /-- The whole-image popper's postcondition: its exit label and, under the
 clean flag, its registers. -/
 abbrev postPopW (n : BitVec 64) : MachineState × EStateA → Prop :=
@@ -168,10 +167,6 @@ noncomputable def popRuleW (P : Params) (hL : TLocs P) (n : BitVec 64) :
     ThreadRuleRXF (I := isa) Arch.armv8 (TB P n) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCM (post := postPopW n) (MaskOf.refl _) (popPlan_valid hL)
     treiberImageA_rmwLive treiberImageA_phase1F (postPopW_end n) (popA_stuck _) (hB_popW P n)
-
-/-- **The whole-image popper's rule excludes faults.** -/
-theorem popRuleW_noFault (P : Params) (hL : TLocs P) (n : BitVec 64) : NoFaultRuleF (popRuleW P hL n) :=
-  noFaultRuleF_ofSafelyEnvGFCM _ _ _ _ _ _ _ treiberImageA_noFault
 
 end Rules
 
@@ -317,8 +312,8 @@ deviation is resolved here (the dead `NOP` at `pdone`, which broke the halt,
 and the popper's code, which is not the pusher's phase-1 obligation, are
 handled by the pusher's mask: `EnvG/A64MaskLink.lean`). As there, only the
 addresses' `Loc`s are distinguished (`t ≠ n + 8`), only final configurations
-are constrained, faults are covered by `pushRuleW_noFault`/`popRuleW_noFault`,
-and the threads have no declarations (the runner sets `decls` from the init
+are constrained, faults are not covered (no per-thread no-fault statement
+under rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)"), and the threads have no declarations (the runner sets `decls` from the init
 block). -/
 theorem treiber_pp_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLayout (l treiberImageA)]
     (t n : BitVec 64) (htn : t ≠ n + 8) {sP sQ : isa.State} {initMem : List (Loc × Val)}
@@ -349,5 +344,3 @@ theorem treiber_pp_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.Valid
 end Kraken.Promising.SLR.EnvG.Treiber
 
 #print axioms Kraken.Promising.SLR.EnvG.Treiber.treiber_pp_envG_whole
-#print axioms Kraken.Promising.SLR.EnvG.Treiber.pushRuleW_noFault
-#print axioms Kraken.Promising.SLR.EnvG.Treiber.popRuleW_noFault

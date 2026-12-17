@@ -144,7 +144,9 @@ theorem tcbW_postG {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe]
     (hmH : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨hdrA lab q, 8⟩ = true)
     (hunP : ∀ m, F m → Mem.loadInt m.dmem (pnA lab) 8 = none)
     (hunH : ∀ m, F m → Mem.loadInt m.dmem (hdrA lab q) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hSM : FStable R (StackM rS)) :
+    (hsub : rS.Sub Λ.stackPool) (hSM : FStable R (StackM rS))
+    (hP8 : (pnA lab).toNat % 8 = 0 := by spike_al_nat)
+    (hH8 : (hdrA lab q).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TcbWG (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R (fun m => F m ∧ StackM rS m) q i := by
   have h := hin
   simp only [allocTcbIn, fiAt, siAt, hdrBlk_eq, rmwBlk_eq, Bool.and_eq_true] at h
@@ -189,7 +191,7 @@ theorem tcbW_postG {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe]
   case arg => tblkP atArg_ok hph.arg atArg_noRet
   case rmw =>
     dsimp only [TcbWG]; rw [hI.labOk]
-    refine nodeW_xadd_post (p := rmwPc lab) hI hown (by assumption) (by rfl) rfl (hC _ fun _ _ hJ => hJ.1)
+    refine nodeW_xadd_post (ha8 := hP8) (p := rmwPc lab) hI hown (by assumption) (by rfl) rfl (hC _ fun _ _ hJ => hJ.1)
       hph.rmwOk hph.rmwTk (fun σ _ hJ => ?_) hmP hunP hph.rmwIn (fun σ _ hJ => ?_) hsub
     · obtain ⟨-, -, -, hc⟩ := hJ
       rw [← hc]
@@ -213,7 +215,7 @@ theorem tcbW_postG {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe]
   case hdr =>
     dsimp only [TcbWG]; rw [hI.labOk]
     have hs := hstep (lab okL + Int64.ofNat 140, 3) (by simp [stepPcs])
-    refine nodeW_st_post (p := lab okL + Int64.ofNat 140) hI hown (by assumption) rfl rfl
+    refine nodeW_st_post (ha8 := hH8) (p := lab okL + Int64.ofNat 140) hI hown (by assumption) rfl rfl
       (hC _ fun _ _ hJ => hJ.1) hs.1 hs.2 (fun σ _ hJ => ?_) hmH hunH hph.hdrNo hsub
     obtain ⟨-, -, -, hc⟩ := hJ
     have he : σ.regs.rcx.toBitVec = hdrA lab q := hc

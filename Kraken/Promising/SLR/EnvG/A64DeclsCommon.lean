@@ -87,6 +87,11 @@ def reresolve {σ : Type} (ds : Decls) : EvTree σ → EvTree σ
   | .devRead k p e vs ret => .devRead k p e vs fun v => reresolve ds (ret v)
   | .devWrite k p e v ret => .devWrite k p e v fun u => reresolve ds (ret u)
 
+/-- `reresolve` of a conditional tree (rule H's alignment check). -/
+theorem reresolve_ite {σ : Type} (ds : Decls) (b : Bool) (t f : EvTree σ) :
+    (if b = true then t else f).reresolve ds = if b = true then t.reresolve ds else f.reresolve ds := by
+  cases b <;> rfl
+
 theorem map_access_reresolve {σ τ : Type} (f : σ → τ) (ds : Decls) (a : BitVec 64) (n : Nat)
     (k : Loc → EvTree σ) : (EvTree.access ds a n k).map f = EvTree.access ds a n fun l => (k l).map f := by
   unfold EvTree.access; split <;> rfl

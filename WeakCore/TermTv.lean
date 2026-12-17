@@ -1095,10 +1095,30 @@ theorem instantiate_mg {p : Prog} {cx : Cx} {d : Decl} {is : List String} {ts : 
 
 /-! ## §3 Every operation rule preserves `TvOK` -/
 
-/-- (E1) An extern's result type is closed and guarded. -/
-theorem extSig_tb (n : ExtName) (k : Nat) : tb k n.sig.2 = true := by cases n <;> simp [ExtName.sig, tb]
+/-- (Lend) A lendable cell type is closed (at any depth). -/
+theorem wf_of_lendCellOK (t : Ty) (h : t.lendCellOK = true) (nt ni : Nat) : t.wf nt ni = true := by
+  induction t with
+  | prod a b iha ihb =>
+      simp only [Ty.lendCellOK, Bool.and_eq_true] at h
+      simp only [Ty.wf, Bool.and_eq_true]; exact ⟨iha h.1, ihb h.2⟩
+  | fix => rfl
+  | lanes => rfl
+  | _ => simp [Ty.lendCellOK] at h
 
-theorem extSig_mg (n : ExtName) : mg n.sig.2 = true := by cases n <;> simp [ExtName.sig, mg]
+/-- (Lend) An allocating extern (`lnNew`/`takeBack`) at a lendable cell type passes `ExtName.ok`. -/
+theorem ok_of_alloc {n : ExtName} {d kI : Idx} {τ : Ty} (h : n = .lnNew d τ kI ∨ n = .takeBack d τ kI)
+    (hd : τ.lendCellOK = true) : n.ok = true := by
+  rcases h with rfl | rfl <;> simpa [ExtName.ok] using hd
+
+/-- (E1) An extern's result type is closed and guarded.  (Lend) Under `ExtName.ok`: `lnNew`/`takeBack` return
+`own Array[k] τ`, closed because `ok` makes `τ` lendable. -/
+theorem extSig_tb (n : ExtName) (k : Nat) (hok : n.ok = true) : tb k n.sig.2 = true := by
+  cases n <;> simp [ExtName.sig, tb] <;>
+    exact tb_of_wf _ (wf_of_lendCellOK _ (by simpa [ExtName.ok] using hok) k 0)
+
+theorem extSig_mg (n : ExtName) (hok : n.ok = true) : mg n.sig.2 = true := by
+  cases n <;> simp [ExtName.sig, mg] <;>
+    exact mg_of_wf _ (wf_of_lendCellOK _ (by simpa [ExtName.ok] using hok) 0 0)
 
 /-- (Dev) A device-memory cell type is closed. -/
 theorem wf_of_devMemCellOK (t : Ty) (h : t.devMemCellOK = true) : t.wf 0 0 = true := by
@@ -1315,7 +1335,8 @@ theorem OpT_TvOK {p : Prog} (hP : ProgT p) {cx c' : Cx} {x : String} {op : Op}
       | spawn hu _ _ _ _ _ _ _ _ _ _ _ _ _ _ hb => exact (bind_TvOK hb (use_TvOK hu hv).1 (by simp [tb]) (by simp [mg])).1
       | spawnI _ _ hu _ _ _ _ _ _ _ _ _ hb =>
           exact (bind_TvOK hb (handOffR_TvOK _ (use_TvOK hu hv).1) (by simp [tb]) (by simp [mg])).1
-  | ext hu _ _ hb => exact (bind_TvOK hb (use_TvOK hu hv).1 (extSig_tb _ _) (extSig_mg _)).1
+  | extPeek _ _ hok _ hb => exact (bind_TvOK hb hv (extSig_tb _ _ hok) (extSig_mg _ hok)).1   -- (devMapO) peek: cx unchanged
+  | ext hu hok _ hb => exact (bind_TvOK hb (use_TvOK hu hv).1 (extSig_tb _ _ hok) (extSig_mg _ hok)).1
   | xchgAt hp hbuf _ _ _ _ hu _ hb =>
       have hu' := tb_bufOf (peek_tb hv hp) hbuf
       obtain ⟨h1, -, hk⟩ := use_TvOK hu hv

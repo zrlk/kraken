@@ -82,24 +82,19 @@ set_option hygiene false in
 /-- `main`'s callee region below the first stack's top, at the room `D2`. -/
 local notation "RCM" => (RS (TOP)).callee (-8 - (SC).Z.toInt - 8 - 0) (-D2) 8
 
-/-- **`main`'s limit room at the callee's entry `%rsp`** (`MainCx2.lim`,
-`(rbR RCM).base + 8`): `main` is a stack-checked callee of `scc_rt_main`
-whose need `n` fits `Z + 16 + n ≤ 12288` (`calleeRow` at `CfgNeedOk`), so
-above the limit `stacksA + 4096` or the limit word's initial `0`
-(`room_of_le`) the need fits below the callee's entry `TOP - 24 - Z`
-(`limS_setup`'s argument at `main`). -/
-theorem limS_main (hp : Scc.Lower.Accepted2 p = true) (hs : (Scc.Lower.setupOf p).isSome = true)
+/-- **`limS_main` at the program facts `SFacts`**. -/
+theorem limS_mainF (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true)
     (hcfg : CfgNeedOk pcfg = true) {L D2 : Int} (hL0 : 8 ≤ L) (hLm : L ≤ 16384) (hD8 : 8 ≤ D2)
     (hL2 : 8 + 8 + (SC).Z.toInt + 8 + D2 ≤ L) (J : InvS)
     {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d) (hn : d.name = "main") :
     LimRoomX (OUT).place.need (Scc.Lower.Names.user d.name)
       (((MSS J) []).G ⟨limA (TP0), 8⟩) ((rbR (RCM)).base.toNat + 8) := by
-  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2 h hp hs) (rtCodeOkS_setupWords2 h hp hs)).1
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2F h H hs) (rtCodeOkS_setupWords2F h H hs)).1
   have hZ := setupMC_Z _ hsw
-  obtain ⟨f, hf, hck, hfn⟩ := userFn2 h hp hd
+  obtain ⟨f, hf, hck, hfn⟩ := userFn2F h H hd
   have hcall := (user_mem_callees2 (setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p)).2
   rw [← hn, ← hfn] at hcall
-  obtain ⟨l, n, hr, -, hn'⟩ := calleeRow h hp hs hcfg hf hck hcall
+  obtain ⟨l, n, hr, -, hn'⟩ := calleeRowF h H hs hcfg hf hck hcall
   rw [hfn] at hr
   refine ⟨l, _, n, hr, fun w hw => ?_⟩
   -- the callee's entry: `TOP - 8 - 16 - Z`
@@ -125,14 +120,22 @@ theorem limS_main (hp : Scc.Lower.Accepted2 p = true) (hs : (Scc.Lower.setupOf p
       dsimp only [MSAt]; generalize ab2 p _ = ab; cases ab <;> exact fun h' => h')
   omega
 
-/-- **`main`'s context facts at its callee frame after the setup block**
-(`MainCx2` at the rebased region `rbR RCM`): from `hpre`'s premises (the
-callee region `OK`, the frame condition stable and inside `FS TOP` with the
-caller's cells, the return address `sp1`, the first TCB), the region's
-facts as `cxCore2_setup`'s, the return point off the write abort
-(`posOff_mainRetS`), the room from `Bounds2`'s `nM + 48 + 208 ≤ D2` and the
-limit room by `limS_main`. -/
-theorem mainCx2_setup (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+/-- **`main`'s limit room at the callee's entry `%rsp`** (`MainCx2.lim`,
+`(rbR RCM).base + 8`): `main` is a stack-checked callee of `scc_rt_main`
+whose need `n` fits `Z + 16 + n ≤ 12288` (`calleeRow` at `CfgNeedOk`), so
+above the limit `stacksA + 4096` or the limit word's initial `0`
+(`room_of_le`) the need fits below the callee's entry `TOP - 24 - Z`
+(`limS_setup`'s argument at `main`). -/
+theorem limS_main (hp : Scc.Lower.Accepted2 p = true) (hs : (Scc.Lower.setupOf p).isSome = true)
+    (hcfg : CfgNeedOk pcfg = true) {L D2 : Int} (hL0 : 8 ≤ L) (hLm : L ≤ 16384) (hD8 : 8 ≤ D2)
+    (hL2 : 8 + 8 + (SC).Z.toInt + 8 + D2 ≤ L) (J : InvS)
+    {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d) (hn : d.name = "main") :
+    LimRoomX (OUT).place.need (Scc.Lower.Names.user d.name)
+      (((MSS J) []).G ⟨limA (TP0), 8⟩) ((rbR (RCM)).base.toNat + 8) :=
+  limS_mainF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs hcfg hL0 hLm hD8 hL2 J hd hn
+
+/-- **`mainCx2_setup` at the program facts `SFacts`**. -/
+theorem mainCx2_setupF (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
     (hcfg : CfgNeedOk pcfg = true) {L D1 D2 : Int} {lS lM : String} {fS nS fM nM : Nat}
     (hB : Bounds2 cfg p sizes labelOffs (Ly) L D1 D2 lS lM fS nS fM nM) {F' : MachineData → Prop} {g : WcG}
     (hok' : (RCM).OK) (hst : FStable (RCM) F')
@@ -141,10 +144,10 @@ theorem mainCx2_setup (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.L
     MainCx2 h (rbR (RCM)) F' g.ra g.tp := by
   obtain ⟨-, -, -, -, -, hrM, -, -, hnM2, -, -, -, hL0, hLm, hL8, -, -, hD20, hD28, -, -, hL2, -⟩ := id hB
   have hs : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
-  have hc := rtCodeOkS_setupWords2 h hp hs
-  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2 h hp hs) hc).1
+  have hc := rtCodeOkS_setupWords2F h H hs
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2F h H hs) hc).1
   have hZ := setupMC_Z _ hsw
-  obtain ⟨j, d, hd, hn⟩ := Spike.Lib.LowerNode.main_compiled2_ofAccepted2 hp
+  obtain ⟨j, d, hd, hn⟩ := H.mainCompiled
   -- the regions: the switch region, its callee `RS TOP`, `main`'s `RCM`
   have hok : (swR (TOP) (-L) 0).OK := by
     rw [Spike.Lib.X64.Rt.stacksA_lab0]; exact Spike.Lib.X64.Rt.rt_hokD _ (by omega) hLm
@@ -186,11 +189,26 @@ theorem mainCx2_setup (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.L
       hun := fun m hm => by rw [htp]; exact (hFF m hm).1.1.2.1.2
       room := ⟨lM, fM + 8, nM, hrM, by show -D2 + 8 - 8 ≤ _; omega⟩
       lim := fun m hm J => ?_ }
-  have := limS_main h hp hs hcfg hL0 hLm (by omega) hL2 J hd hn
+  have := limS_mainF h H hs hcfg hL0 hLm (by omega) hL2 J hd hn
   rw [hn] at this
   rw [htp]
   exact this
 
+/-- **`main`'s context facts at its callee frame after the setup block**
+(`MainCx2` at the rebased region `rbR RCM`): from `hpre`'s premises (the
+callee region `OK`, the frame condition stable and inside `FS TOP` with the
+caller's cells, the return address `sp1`, the first TCB), the region's
+facts as `cxCore2_setup`'s, the return point off the write abort
+(`posOff_mainRetS`), the room from `Bounds2`'s `nM + 48 + 208 ≤ D2` and the
+limit room by `limS_main`. -/
+theorem mainCx2_setup (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (hcfg : CfgNeedOk pcfg = true) {L D1 D2 : Int} {lS lM : String} {fS nS fM nM : Nat}
+    (hB : Bounds2 cfg p sizes labelOffs (Ly) L D1 D2 lS lM fS nS fM nM) {F' : MachineData → Prop} {g : WcG}
+    (hok' : (RCM).OK) (hst : FStable (RCM) F')
+    (hFF : ∀ m, F' m → (FS (TOP)) m ∧ CallerCells (RS (TOP)) (-8 - (SC).Z.toInt - 8 - 0) (-D2) 8 m)
+    (hra : g.ra = ((Ly).lab (SC).sp1).toBitVec) (htp : g.tp = TP0) :
+    MainCx2 h (rbR (RCM)) F' g.ra g.tp :=
+  mainCx2_setupF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty hcfg hB hok' hst hFF hra htp
 end MainCx
 
 end Spike.Lib.LowerX64

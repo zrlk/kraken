@@ -93,7 +93,7 @@ open Spike.Lib.X64WakeOwnX (OffTcb msXW msXW_mp_of)
 /-- **A runtime store's facts at `msXW`**, the word off both self words. -/
 theorem stOk_msXW {ms : MemSide isa} {F : MachineData → Prop} {O T W a v : BitVec 64} (h : StOk ms F a v)
     (hT : OffTcb T ⟨a, 8⟩) (hW : OffTcb W ⟨a, 8⟩) : StOk (msXW ms O T W) F a v :=
-  ⟨h.rt, msXW_mp_of h.mp hT hW, h.G, h.unmapped⟩
+  ⟨h.rt, msXW_mp_of h.mp hT hW, h.G, h.unmapped, h.al⟩
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : Scc.Sem.Layout}
   (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
@@ -303,7 +303,8 @@ theorem hCP_root (hpa : Scc.Sem.X64.cellsOf asm = some o.prog) (hhp : Scc.Sem.X6
     hSx := by
       rw [e168] at hSx ⊢
       exact stOk_msXW hSx (offTcb_childSt hp i (.inr rfl)).1 (offTcb_childSt hp i (.inr rfl)).2
-    habt := Spike.Lib.X64HelloAssemblyI.habt_I hp i (G0H lbs hp i) w }
+    habt := Spike.Lib.X64HelloAssemblyI.habt_I hp i (G0H lbs hp i) w
+    hlbl8 := by rw [hlb]; exact fun l' a h => (hR.pre.inv1.mem.lbl_range l' a h).1 }
 
 end Root
 

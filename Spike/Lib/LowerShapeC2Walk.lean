@@ -44,12 +44,12 @@ variable {cx : Scc.Lower.Ctx} {env : Env} {x : String} {e : Expr}
 theorem runB_letStep_newBuf {c : At} {τ : Ty} {tk : Ty} {kv : UInt64} {en em h : Nat} {sc hq : List Reg}
     (ha : atomV env c = some (tk, [.imm kv])) (hc : countsO cx.obj τ = some (en, em))
     (hh : Scc.Obj.header0 cx.obj .array en em = some h)
-    (hw : en + em ≤ 2 * (Scc.Frontend.words τ).getD (en + em))
+    (hw : en + em ≤ 2 * (Scc.Frontend.words τ).getD (en + em)) (hz : Scc.Lower.Sum.zeroIsZero τ = true)
     (n : Nat) (hm : markR (newBufTy τ) [.reg (regName x n), imm 0] = some (sc, hq)) :
     runB (letStep cx env x (.newBuf c τ) e) n = some ((newBufTy τ, [.reg (regName x n), imm 0]), n + 1) := by
   unfold runB
   simp only [letStep, setHere]
-  rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_newBuf cx env x ha hc hh hw rfl rfl), bind_ok (markWords_eq hm _)]
+  rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_newBuf cx env x ha hc hh hw hz (newBuf_notMixed hm) rfl rfl), bind_ok (markWords_eq hm _)]
   rfl
 
 theorem runB_letStep_xchg {b i v : At} {t : Ty} {bw : List Operand} {rb : Reg} {o : UInt64} {tj : Ty}
@@ -57,12 +57,13 @@ theorem runB_letStep_xchg {b i v : At} {t : Ty} {bw : List Operand} {rb : Reg} {
     (hb : atomV env b = some (t, bw)) (hrf : refO bw = some (.reg rb, .imm o))
     (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u)) (hμ : μ ≠ .dev)
     (hg : Scc.Obj.regOf u = some (nu, mu)) (hv : atomV env v = some (tv, [w]))
-    (hs : Scc.Obj.slots u 0 0 = some [s1]) (n : Nat)
+    (hs : Scc.Obj.slots u 0 0 = some [s1])
+    (hf : disp32 (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1).disp = true) (n : Nat)
     (hm : markR u [.reg (regName x n)] = some (sc, hq)) :
     runB (letStep cx env x (.xchgAt b i v) e) n = some ((u, [.reg (regName x n)]), n + 1) := by
   unfold runB
   simp only [letStep, setHere]
-  rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_xchg cx env x hb hrf hi he hμ hg hv hs rfl),
+  rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_xchg cx env x hb hrf hi he hμ hg hv hs hf rfl),
     bind_ok (markWords_eq hm _)]
   rfl
 
@@ -150,21 +151,23 @@ theorem walk2_tail_print {x g : String} {is : List String} {a : At} {ts : List T
 theorem walk2_tail_newBuf {x : String} {c : At} {τ : Ty} {e : Expr} {tk : Ty} {kv : UInt64} {en em hh : Nat}
     {sc hq : List Reg} (ha : atomV env c = some (tk, [.imm kv])) (hc : countsO cx.obj τ = some (en, em))
     (hh' : Scc.Obj.header0 cx.obj .array en em = some hh)
-    (hw : en + em ≤ 2 * (Scc.Frontend.words τ).getD (en + em))
+    (hw : en + em ≤ 2 * (Scc.Frontend.words τ).getD (en + em)) (hz : Scc.Lower.Sum.zeroIsZero τ = true)
     (hm : markR (newBufTy τ) [.reg (regName x n), imm 0] = some (sc, hq))
     (h : ∀ q ∈ lowerEnvs2 cx env n (.let_ x (.newBuf c τ) e), P q) :
     ∀ q ∈ lowerEnvs2 cx ((x, newBufTy τ, [.reg (regName x n), imm 0]) :: env) (n + 1) e, P q :=
-  walk2_tail_let (runB_letStep_newBuf ha hc hh' hw n hm) h
+  walk2_tail_let (runB_letStep_newBuf ha hc hh' hw hz n hm) h
 
 theorem walk2_tail_xchg {x : String} {b i v : At} {e : Expr} {t : Ty} {bw : List Operand} {rb : Reg} {o : UInt64}
     {tj : Ty} {iv : UInt64} {μ : Mode} {u : Ty} {nu mu : Nat} {tv : Ty} {w : Operand} {s1 : Bool × Nat}
     {sc hq : List Reg} (hb : atomV env b = some (t, bw)) (hrf : refO bw = some (.reg rb, .imm o))
     (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u)) (hμ : μ ≠ .dev)
     (hg : Scc.Obj.regOf u = some (nu, mu)) (hv : atomV env v = some (tv, [w]))
-    (hs : Scc.Obj.slots u 0 0 = some [s1]) (hm : markR u [.reg (regName x n)] = some (sc, hq))
+    (hs : Scc.Obj.slots u 0 0 = some [s1])
+    (hf : disp32 (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1).disp = true)
+    (hm : markR u [.reg (regName x n)] = some (sc, hq))
     (h : ∀ q ∈ lowerEnvs2 cx env n (.let_ x (.xchgAt b i v) e), P q) :
     ∀ q ∈ lowerEnvs2 cx ((x, u, [.reg (regName x n)]) :: env) (n + 1) e, P q :=
-  walk2_tail_let (runB_letStep_xchg hb hrf hi he hμ hg hv hs n hm) h
+  walk2_tail_let (runB_letStep_xchg hb hrf hi he hμ hg hv hs hf n hm) h
 
 theorem walk2_tail_pure {x : String} {op : Op} {e : Expr} {t : Ty} {ws : List Operand} {sc hq : List Reg}
     (hp : isPure op = true) (hpo : pureOp env op = some (t, ws)) (hm : markR t ws = some (sc, hq))
@@ -355,6 +358,10 @@ theorem lowerC2_fv (cx : Scc.Lower.Ctx) :
     intro env n l k r hr z hz
     obtain ⟨_, _, ha, -⟩ := lowerC2_ret_inv hr
     exact atomV_bound ha z hz
+  | tail f is a ts =>
+    intro env n l k r hr z hz
+    obtain ⟨-, _, _, ha, -, -⟩ := lowerC2_tail_inv hr
+    exact atomV_bound ha z hz
   | _ => intro env n l k r hr; simp [lowerC2] at hr
 
 /-! ## The terminator -/
@@ -402,6 +409,10 @@ theorem lowerC2_term_ne (cx : Scc.Lower.Ctx) :
   | ret a =>
     intro env n l k r hr
     obtain ⟨_, _, -, rfl⟩ := lowerC2_ret_inv hr
+    simp
+  | tail f is a ts =>
+    intro env n l k r hr
+    obtain ⟨-, _, _, -, -, rfl⟩ := lowerC2_tail_inv hr
     simp
   | _ => intro env n l k r hr; simp [lowerC2] at hr
 

@@ -285,10 +285,10 @@ theorem scopeFail_none {p : Prog} (h : scopeFail p = none) : TermScope.ProgScope
 /-- Re-parse an emitted text (in `env`) and re-check it against the program it was printed from (`ctx`: the
 blocks it may call that it does not contain); `some reason` if that fails. -/
 def recheck (text : String) (env : Env) (ctx want : Prog) : Option String :=
-  match SceSyntax.parseProg text env with
+  match parseProg text env with
   | .error e => some (toString e)
   | .ok q =>
-    if !(q.length == want.length && (want.zip q).all fun (a, b) => SceSyntax.sameDecl a b) then some SceText.rDiffers
+    if !(q.length == want.length && (want.zip q).all fun (a, b) => sameDecl a b) then some SceText.rDiffers
     else match q.forM (checkDecl (ctx ++ q)) with
       | .error m => some m
       | .ok _ => if ctx.isEmpty then (scopeFail q).map fun (_, r) => SceText.rScope r else none
@@ -416,19 +416,17 @@ def elaborateIO (input : String) (incl : List String) (checkOnly : Bool := false
 
 /-- Decides `RoundTrip` by printing and re-parsing. -/
 def rtCheck (p : Prog) : Bool :=
-  match SceSyntax.parseProg (SceSyntax.showProg p) with
-  | .ok q => q.length == p.length && (p.zip q).all fun (a, b) => SceSyntax.sameDecl a b
+  match parseProg (showProg p) with
+  | .ok q => q.length == p.length && (p.zip q).all fun (a, b) => sameDecl a b
   | .error _ => false
 
-/-- The printed program parses back to the same program: `SceSyntax.parseProg (SceSyntax.showProg p)` succeeds
-(window drop: `SceSyntax`, which prints and reads the window forms; on our window-free test programs it prints as
-`Syntax.showProg` and reads as `Syntax.parseProg`), with as many
+/-- The printed program parses back to the same program: `parseProg (showProg p)` succeeds, with as many
 blocks as `p`, each `sameDecl` to its original. `sameDecl` compares the blocks' fields and the `repr` text
 of their bodies. Stated for the empty environment and for the program text alone (no header line); this is
 how `sce` emits a whole program. -/
 def RoundTrip (p : Prog) : Prop :=
-  ∃ q, SceSyntax.parseProg (SceSyntax.showProg p) = .ok q ∧ q.length = p.length ∧
-    ∀ a b, (a, b) ∈ p.zip q → SceSyntax.sameDecl a b = true
+  ∃ q, parseProg (showProg p) = .ok q ∧ q.length = p.length ∧
+    ∀ a b, (a, b) ∈ p.zip q → sameDecl a b = true
 
 /-- The check decides exactly the property. -/
 theorem rtCheck_iff (p : Prog) : rtCheck p = true ↔ RoundTrip p := by

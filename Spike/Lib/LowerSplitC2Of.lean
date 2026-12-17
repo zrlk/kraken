@@ -61,11 +61,12 @@ theorem retsLe_of_walk (cx : Scc.Lower.Ctx) (hf : cx.frames = none) (rw : Nat) :
       · exact ih _ _ _ _ r' hr' (walk2_tail_print hx hdg hrt ha hW)
     | newBuf c τ =>
       obtain ⟨tk, kv, en, em, h, sc, hq, r', ha, hc, hh, hw, hm, hr', rfl⟩ := lowerC2_newBuf_inv hr
-      exact ih _ _ _ _ r' hr' (walk2_tail_newBuf ha hc hh hw hm hW)
+      exact ih _ _ _ _ r' hr' (walk2_tail_newBuf ha hc hh hw (Spike.Lib.LowerShape.lowerC2_newBuf_zero hr) hm hW)
     | xchgAt b j v =>
       obtain ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', hb, hrf, hj, he, hg, hv, hs, hm, hr', rfl⟩ :=
         lowerC2_xchg_inv hr
-      exact ih _ _ _ _ r' hr' (walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs hm hW)
+      exact ih _ _ _ _ r' hr' (walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs
+        (Spike.Lib.LowerShape.lowerC2_xchg_fit hr hb hrf hj he hg hs) hm hW)
     | _ => first | exact absurd rfl hp | simp [lowerC2, pureOp] at hr
   | split a x y e ih =>
     intro env n l k r hr hW
@@ -97,6 +98,10 @@ theorem retsLe_of_walk (cx : Scc.Lower.Ctx) (hf : cx.frames = none) (rw : Nat) :
     simp only [Term.ret.injEq] at h
     subst h
     exact hW _ (Spike.Lib.LowerNode.mem_lowerEnvs2_head cx env n _) a rfl t ws ha
+  | tail f is a ts =>
+    intro env n l k r hr hW
+    obtain ⟨-, t, ws, -, -, rfl⟩ := lowerC2_tail_inv hr
+    exact ⟨fun ws' h => by simp at h, fun b hb => by simp at hb⟩
   | _ => intro env n l k r hr; simp [lowerC2] at hr
 
 /-- **A `ret` on the walk of a compiled block of an `Accepted2` program is

@@ -55,6 +55,19 @@ theorem term_retN_inv {cx : FnCtx} {k : Nat} {vs : List Scc.IR.Operand} {c2 : Li
       simp [hr, Except.map, bind, Except.bind, pure, Except.pure] at h
       exact ⟨by omega, ls, rfl, by rw [← h, List.append_assoc]; rfl⟩
 
+/-- **A tail call's terminator code** (at most six words): their loads
+into `x0`, `x1`, … (`getOps`), the frame's exit and `b f`. -/
+theorem term_tail_inv {cx : FnCtx} {k : Nat} {f : String} {vs : List Scc.IR.Operand} {c2 : List Item}
+    (hn : vs.length ≤ 6) (h : cx.term k (.tail f vs) = .ok c2) :
+    ∃ ls, getOps cx (vs.zip argRegs) = .ok ls ∧ c2 = ls ++ cx.leave ++ [jmp f] := by
+  simp only [FnCtx.term, callArgs_eq (by omega : vs.length ≤ 8), getArgs_eq (by omega : vs.length ≤ 8)] at h
+  cases hg : getOps cx (vs.zip argRegs) with
+  | error e =>
+    split at h <;> split at h <;> simp_all [bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+  | ok ls =>
+    refine ⟨ls, rfl, ?_⟩
+    split at h <;> split at h <;> simp_all [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
+
 /-! ## `CodeC2`'s arms -/
 
 section Arms

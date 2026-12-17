@@ -42,6 +42,7 @@ unchanged. The rank table (`rk`, `sOf`, `fl`, `PcI`, `topL`, `cntBound`,
 `isInstr`) is in `LiveTermTreiber2Rank.lean`.
 -/
 import Kraken.Promising.LiveTermTreiber2P
+import Kraken.Promising.LiveTermTreiber2PF
 import Kraken.Promising.LiveTermTreiber2Trees
 import Kraken.Promising.SLR.EnvG.Treiber2DataRelPure
 
@@ -107,28 +108,28 @@ theorem mem_pcsD {i : Nat} : i ∈ tPcs ↔ i ∈ TermTreiber2P.pcsD true := by
 `TermTreiber2P.Cells` at `σ = id`, with the data cells. -/
 theorem cells : TermTreiber2P.Cells treiber2DWorker id true where
   inj hi hj h := addrOf_inj (mem_pcsD.mpr hi) (mem_pcsD.mpr hj) h
-  str_d _ := exec_str_d
-  ldar i hi st h := by
+  str_d _ st h n hx1 hdm := ⟨exec_str_d st h hx1 hdm, exec_str_d_f st h hx1 hdm⟩
+  ldar i hi st h t hx0 hdm := by
     rcases hi with rfl | rfl
-    · exact exec_ldar3 st h
-    · exact exec_ldar10 st h
-  str_n := exec_str_n
+    · exact ⟨exec_ldar3 st h hx0 hdm, exec_ldar3_f st h hx0 hdm⟩
+    · exact ⟨exec_ldar10 st h hx0 hdm, exec_ldar10_f st h hx0 hdm⟩
+  str_n st h n hx1 hdm := ⟨exec_str_n st h hx1 hdm, exec_str_n_f st h hx1 hdm⟩
   mov i hi st h := by
     rcases hi with rfl | rfl
     · exact exec_mov5 st h
     · exact exec_mov13 st h
-  casal6 := exec_casal6
+  casal6 st h t hx0 hdm := ⟨exec_casal6 st h hx0 hdm, exec_casal6_f st h hx0 hdm⟩
   cmp i hi st h := by
     rcases hi with rfl | rfl
     · exact exec_cmp7 st h
     · exact exec_cmp15 st h
   bne8 := exec_bne8
   cbz11 := exec_cbz11
-  ldr12 := exec_ldr12
-  casal14 := exec_casal14
+  ldr12 st h a hx2 hdm := ⟨exec_ldr12 st h hx2 hdm, exec_ldr12_f st h hx2 hdm⟩
+  casal14 st h t hx0 hdm := ⟨exec_casal14 st h hx0 hdm, exec_casal14_f st h hx0 hdm⟩
   bne16 := exec_bne16
   mov17 := exec_mov17
-  ldr18 _ := exec_ldr18
+  ldr18 _ st h a hx2 hdm := ⟨exec_ldr18 st h hx2 hdm, exec_ldr18_f st h hx2 hdm⟩
   b19 := exec_b19
 
 /-- `posOf` is `TermTreiber2P.posOf` at `σ = id`. -/
@@ -287,7 +288,7 @@ theorem step5 (hpc : u.st.st.2 = pcT 5) : StepOK t N u mem o :=
 
 theorem step6 (hpc : u.st.st.2 = pcT 6) (hI : u.st.st.1.regs.X3.toBitVec = u.st.st.1.regs.X2.toBitVec) :
     StepOK t N u mem o := by
-  obtain ⟨k, hex⟩ := exec_casal6 _ (hS.at (by decide) (by decide) hpc) hS.x0 (hS.d8 _)
+  obtain ⟨k, hex⟩ := TermTreiber2P.ok_of (cells.casal6 _ (hS.at (by decide) (by decide) hpc) hS.x0 (hS.d8 _)) hs ho
   exact StepOK.ofP (TermTreiber2P.stepCas cells hS.toP hs ho (.inl rfl) hpc hI hex)
 
 theorem step7 (hpc : u.st.st.2 = pcT 7) : StepOK t N u mem o :=
@@ -310,7 +311,7 @@ theorem step13 (hpc : u.st.st.2 = pcT 13) : StepOK t N u mem o :=
 
 theorem step14 (hpc : u.st.st.2 = pcT 14) (hI : u.st.st.1.regs.X3.toBitVec = u.st.st.1.regs.X2.toBitVec) :
     StepOK t N u mem o := by
-  obtain ⟨k, hex⟩ := exec_casal14 _ (hS.at (by decide) (by decide) hpc) hS.x0 (hS.d8 _)
+  obtain ⟨k, hex⟩ := TermTreiber2P.ok_of (cells.casal14 _ (hS.at (by decide) (by decide) hpc) hS.x0 (hS.d8 _)) hs ho
   exact StepOK.ofP (TermTreiber2P.stepCas cells hS.toP hs ho (.inr rfl) hpc hI hex)
 
 theorem step15 (hpc : u.st.st.2 = pcT 15) : StepOK t N u mem o :=
@@ -458,18 +459,24 @@ theorem inv_init {fuel : Nat} {t : BitVec 64} {states : List isa.State} {initMem
     rw [this]
     exact Nat.zero_le _
 
-/-- **Termination of the Treiber workers on the semantic machine, under
-every schedule** (no fairness): any number of `treiber2DWorker` threads on a
-valid layout, sharing `top`, each with its own node whose link word is not
-`top`. At every fuel, one bound `K` (depending on `fuel` and on the number of
-threads) on every semantic trace. -/
-theorem treiber2_term_sem_gen {fuel : Nat} (t : BitVec 64) {states : List isa.State}
-    {initMem : List (Loc × Val)} (hs : ∀ s ∈ states, Start t s) :
-    TermBoundSem Arch.armv8 fuel (Config.init states initMem : Config isa) :=
-  TermTreiber2P.term_sem_genP cells t fun s hm => by
-    obtain ⟨n, d, hW, hn⟩ := hs s hm
+/-- **Termination and fault freedom of the Treiber workers on the semantic
+machine, under every schedule** (no fairness): any number of
+`treiber2DWorker` threads on a valid layout, sharing an 8-aligned `top`,
+each with its own 8-aligned node whose link word is not `top`, from an
+initial memory whose 8-byte entries are `0` or 8-aligned. At every fuel, one
+bound `K` (depending on `fuel` and on the number of threads) on every
+semantic trace, and no reachable configuration has a fault step. -/
+theorem treiber2_term_sem_gen {fuel : Nat} (t : BitVec 64) (hat : EvTree.naturallyAligned 8 t = true)
+    {states : List isa.State} {initMem : List (Loc × Val)}
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true)
+    (hs : ∀ s ∈ states, Start t s ∧ EvTree.naturallyAligned 8 s.st.1.regs.X1.toBitVec = true) :
+    TermBoundSem Arch.armv8 fuel (Config.init states initMem : Config isa) ∧
+      Config.FaultFreeSem Arch.armv8 fuel (Config.init states initMem : Config isa) :=
+  TermTreiber2P.term_faultFree_genP cells t hat hI fun s hm => by
+    obtain ⟨⟨n, d, hW, hn⟩, ha⟩ := hs s hm
     exact ⟨⟨hW.exe, hW.decls, hW.endPc, hW.x0,
       by show s.st.1.regs.X1.toBitVec + 8#64 ≠ t; rw [hW.x1]; exact fun e => hn e.symm, hW.d8, fun _ => hW.d4⟩,
-      hW.pc.trans addrOf_0⟩
+      hW.pc.trans addrOf_0, ha⟩
 
 end Kraken.Promising.Live.TermTreiber2

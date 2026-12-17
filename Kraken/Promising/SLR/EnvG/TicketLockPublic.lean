@@ -6,8 +6,8 @@ ticket lock** (`ticketlock2.kl`), public form.
   proof `tkWorker_envGTD`, with `hB_tk` (`TPost` from `QEnd` under the clean
   flag: the resource is the thread's own, the own `next` message and the
   matching `owner` message move from the snapshot to the configuration).
-- **No fault** (`tkRule_noFault`): `noFaultRule_ofSafelyEnvGTD_struct` from
-  `DirsNoFault`, unconditional in the thread's promises.
+- **No fault**: no per-thread statement at `decls = {}` (rule H;
+  `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 - **Start** (`tkInv_init`): `invGTD_init` at `σInit` with `thRes`/`tkGhost`
   (`start_init`: `1/N` of `next` and `owner`, all of `kLoc tid`, initial
   views), `QA64TD` by `qa64TD_of_partialTripleEnv`.
@@ -58,10 +58,6 @@ noncomputable def tkRule (P : Sys) (hL : Locs P) (tid : Nat) :
     ThreadRuleRXGSXE (I := isa) G₀ (disp P hL.xo).TX Arch.armv8 (fun c r _ => TPost P c r) tid :=
   ThreadRuleRXGSXE.ofSafelyEnvGTD (post := postTk P tid) (tkPlan_valid P) tkWorker_rmwLive tkWorker_phase1
     postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_tk P tid)
-
-/-- **The worker's rule excludes faults** (unconditional in promises). -/
-theorem tkRule_noFault (P : Sys) (hL : Locs P) (tid : Nat) : NoFaultRuleSXE (tkRule P hL tid) :=
-  noFaultRule_ofSafelyEnvGTD_struct _ _ _ _ _ _ tkWorker_noFault
 
 end Rule
 
@@ -141,8 +137,8 @@ counter word at `N`.
 Proved on the ticket environment `EnvGTD`: one `vcgen` call per worker
 (`tkWorker_envGTD`), `ThreadRuleRXGSXE.ofSafelyEnvGTD` (`tkRule`), purity and
 the dispenser phases by `vcgen` (`tkWorker_dispPure`),
-`theorem1IIPureX_G₀_S_singleRmw` and `ticket_final`. No fault for the
-worker's rule: `tkRule_noFault`. -/
+`theorem1IIPureX_G₀_S_singleRmw` and `ticket_final`. No per-thread no-fault
+statement at `decls = {}` (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)"). -/
 theorem ticket_counter_envG [layout : _root_.Layout] [Executable.ValidLayout (layout tkWorker)] {fuel : Nat}
     (N : Nat) (x o c : BitVec 64) (hxo : Decls.overlaps x 4 o 4 = false) (hxc : Decls.overlaps x 4 c 4 = false)
     (hoc : Decls.overlaps o 4 c 4 = false) (hN32 : N + 1 < 2 ^ 32)
@@ -164,5 +160,4 @@ theorem ticket_counter_envG [layout : _root_.Layout] [Executable.ValidLayout (la
 
 end Kraken.Promising.SLR.EnvG.TicketLock
 
-#print axioms Kraken.Promising.SLR.EnvG.TicketLock.tkRule_noFault
 #print axioms Kraken.Promising.SLR.EnvG.TicketLock.ticket_counter_envG

@@ -123,7 +123,8 @@ theorem childSeg_XL {L : RuntimeLayout} (hwf : L.Λ.WF) (hb : ∀ r ∈ L.Λ.reg
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     {own : Own} {q : TcbGG} (hPC : ∀ st, X st → PreChild ms own L.lab q st)
     (hflag : ∀ x, Scc.Sem.wordAddr lbl cSf = some x → Consumer1.LocIn L.Λ.shared (Scc.Sem.wordLoc x))
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isaLSE2) (cA meW : Nat), cA < 2 ^ 64 ∧ meW < 2 ^ 64 ∧ t.1.threads = #[th] ∧
       (th.st.st.1.regs.getXReg .X9).toNat = cA ∧ (th.st.st.1.regs.getXReg .X10).toNat = meW ∧
       callOf abi th = some (.clone ((r1Of L.lab).lo + (r1Of L.lab).size) (tcbOf L.lab q).toNat) ∧
@@ -207,7 +208,8 @@ theorem childSeg_XI {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.O
     {own : Own} {q : TcbGG} (hPC : ∀ st, X st → PreChild (wakeMs hpl i g) own (RuntimeLayout.ofPlaceW hpl i).lab q st)
     (hflag : ∀ x, Scc.Sem.wordAddr g.lbl cSf = some x →
       Consumer1.LocIn (RuntimeLayout.ofPlaceW hpl i).Λ.shared (Scc.Sem.wordLoc x))
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, g.lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isaLSE2) (cA meW : Nat), cA < 2 ^ 64 ∧ meW < 2 ^ 64 ∧ t.1.threads = #[th] ∧
       (th.st.st.1.regs.getXReg .X9).toNat = cA ∧ (th.st.st.1.regs.getXReg .X10).toNat = meW ∧
       callOf abi th = some (.clone ((r1Of (RuntimeLayout.ofPlaceW hpl i).lab).lo +

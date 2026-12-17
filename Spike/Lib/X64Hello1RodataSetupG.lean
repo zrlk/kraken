@@ -298,7 +298,8 @@ theorem hello1_rodata_setupGW {W : Frag isa} {K : State → State → Prop}
     (hstub : ∀ m0 σC c0, σC.regs.rdi.toBitVec = 2#64 →
       (∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = rdCN ∧ Jfull ms q c0) →
       Abort.Disp.StubHW W K p lbl ms exe endPc (R.callee (-216) (-24) 16)
-        (fun m => F m ∧ CKept R (-216) (-24) 16 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0) :
+        (fun m => F m ∧ CKept R (-216) (-24) 16 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms
       (At exe endPc R F (uN0 (_root_.Executable.labels exe).label ms F0 "wc_rodata" 32 g))
       (At exe endPc R F (uNxS (rdPostS lbl ms) g)) := by
@@ -408,7 +409,7 @@ theorem hello1_rodata_setupGW {W : Frag isa} {K : State → State → Prop}
     have hc3 := code_field hp hend c6 (q := lab ".Lwc_rodata.x0" + Int64.ofNat 36 + Int64.ofNat 4)
       (by rw [Int64.add_assoc]; rfl)
     have hc4 := code_field hp hend c7 (q := lab ".Lwc_rodata.x0" + Int64.ofNat 58) rfl
-    refine lane_stepW (W := W') (B1 := rpB2) (B2 := rpB3) (zl := 4) (zs := 4) (o := oR) (oL := oR) (oS := oR)
+    refine lane_stepW (hlbl8 := hlbl8) (W := W') (B1 := rpB2) (B2 := rpB3) (zl := 4) (zs := 4) (o := oR) (oL := oR) (oS := oR)
       (t := .rax) (b := .rcx) (i := 8) (t' := .rax) (w := "w1") (ov := "o1") (bn := "b") (sg := false) (wd := .w8)
       (Kw := rdK2) (i' := 1) (e := eN) (J := sJ2 lbl ms g R) (J' := sJ4 lbl ms g R)
       (by simp [rpB2]) (by simp [rpB3]) rpB2_ok rpB3_ok hF hR (by omega) hhi (by decide) hc1 hc2 hc3 hc4
@@ -507,11 +508,12 @@ theorem hello1_rodata_setupGW_ret {W : Frag isa} {K : State → State → Prop}
     (hstub : ∀ m0 σC c0, σC.regs.rdi.toBitVec = 2#64 →
       (∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = rdCN ∧ Jfull ms q c0) →
       Abort.Disp.StubHW W K p lbl ms exe endPc (R.callee (-216) (-24) 16)
-        (fun m => F m ∧ CKept R (-216) (-24) 16 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0) :
+        (fun m => F m ∧ CKept R (-216) (-24) 16 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms
       (At exe endPc R F (uN0 (_root_.Executable.labels exe).label ms F0 "wc_rodata" 32 g))
       (At exe endPc R F (uNxS (SetupPostS lbl rdX64 hello1Pl) g)) :=
-  (hello1_rodata_setupGW hp hend hK hF hR hlo hhi hFF g hc0 hQ hu hmem hbuf hxa hW hstub).mono_post
+  (hello1_rodata_setupGW (hlbl8 := hlbl8) hp hend hK hF hR hlo hhi hFF g hc0 hQ hu hmem hbuf hxa hW hstub).mono_post
     fun _ _ ⟨he, hn, hdc, hpc, σ, hA, hD, hP, hrest⟩ => ⟨he, hn, hdc, hpc, σ, hA, hD, rdPostS_setupPostS hP, hrest⟩
 
 end Proof

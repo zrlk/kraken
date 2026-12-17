@@ -234,7 +234,8 @@ theorem hello1_main_post_segWS {W : FragS isaLSE2} {K : State → State → Prop
       ∃ c', LocalRun p c c' ∧ Jw σ' c')
     (hok : ∀ s c σx, Jw σx c →
       At exe endPc R F ⟨(_root_.Executable.labels exe).label ".L1_scc_rt_main.sp1" + 4 + 4 + 4, ⟨-80, []⟩,
-        fun _ _ => True⟩ s c → SysOk p (ms []) s c (.exitGroup σx.regs.X0.toNat)) :
+        fun _ _ => True⟩ s c → SysOk p (ms []) s c (.exitGroup σx.regs.X0.toNat))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms
       ((At exe endPc (mR R) (mF R F m0 σC) (pN (_root_.Executable.labels exe).label Jp J1 J2 J3 J4 .s0)).at [fr])
       ((At exe endPc R F (mAb (_root_.Executable.labels exe).label)).at []) := by
@@ -243,7 +244,7 @@ theorem hello1_main_post_segWS {W : FragS isaLSE2} {K : State → State → Prop
   refine SegWS.seq (Q := (At exe endPc R F (mS0 lab R σC Jr)).at []) (SegWS.post_run ?_)
     (SegWS.liftS [] (hello1_main_sp0_segW hp hend hF hR hal hlo hhi hK hW.tl hlimW hsvc hedgeW hok)
       fun _ _ h => h)
-  refine (SegWS.liftS [fr] (hello1_rodata_post_segW hp hend hF' hR' hal' (by show (-208 : Int) ≤ -48; decide)
+  refine (SegWS.liftS [fr] (hello1_rodata_post_segW (hlbl8 := hlbl8) hp hend hF' hR' hal' (by show (-208 : Int) ≤ -48; decide)
     (by show (0 : Int) ≤ 0; decide) (x := ⟨lab ".L1_scc_rt_main.sp0", ⟨0, []⟩, retJ fr Jr⟩) rfl hW.rd hra hmem
     h1 h2 h3 h4 hedge) fun _ _ h => h).mono_post ?_
   rintro s c fs ⟨h, rfl⟩

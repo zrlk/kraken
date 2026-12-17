@@ -220,7 +220,8 @@ c₀ (fun cfg => WeakFairSemU A cfg ∧ MemFair A cfg) …`. The statement repla
 the constants `TermBoundSemU`, `LiveFromSemU`, `ProgressFromSemU`,
 `TermFromSemU`, `WeakFairSemU` by their `…SemInf` counterparts
 (`LiveSemInf.lean`, same arguments); a statement whose head is a definition
-named `…SemU` is unfolded first. Proofs: `termBoundSemInf_iff`,
+named `…SemU` is unfolded first; a `∧` component mentioning none of them
+(e.g. `Config.FaultFreeSemInf A c₀`) is kept as is. Proofs: `termBoundSemInf_iff`,
 `liveFromSemInf_of_semU`, `progressFromSemInf_of_semU`,
 `termFromSemInf_of_semU`. -/
 
@@ -267,6 +268,8 @@ partial def transportU (e tU : Expr) : MetaM Expr := do
       let l ← transportU (mkApp3 (.const ``And.left []) L R e) L
       let r ← transportU (mkApp3 (.const ``And.right []) L R e) R
       return mkApp4 (.const ``And.intro []) (← unfoldU L) (← unfoldU R) l r
+    -- a position not mentioning the fuel-free machine (e.g. `FaultFreeSemInf`) is kept as is
+    if uInfType tU == tU then return e
     let tI ← unfoldU tU
     let p ← if tU.isAppOfArity ``Live.CertBounded.TermBoundSemU 3 then
         mkAppM ``Iff.mpr #[← mkAppOptM ``termBoundSemInf_iff #[none, tU.getArg! 1, tU.getArg! 2], e]

@@ -54,10 +54,6 @@ noncomputable def ruleP (P : Params) (w : Nat) (hw : w < 2) : ThreadRuleRXF (I :
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postP P w) (plan_valid P w) pilot_rmwLive
     pilot_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_P P hw)
 
-/-- **Thread `w`'s rule excludes faults**. -/
-theorem ruleP_noFault (P : Params) (w : Nat) (hw : w < 2) : NoFaultRuleF (ruleP P w hw) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ pilot_noFault
-
 end Rule
 
 /-! ## The start -/

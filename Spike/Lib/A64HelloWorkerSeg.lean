@@ -96,7 +96,10 @@ theorem seg_wcWorkerH (hp : Lays exe helloProg kp) (hend : endPc = endOf exe hel
     {x : String} {au : CoreTerm.At} {e : Expr} {tu : Ty} {jw : TermRun.Word}
     (htu : c1.term = .let_ x (.ext .unpark au) e) (hhu : c1.hold = none)
     (hevu : TermRun.evalAt c1.env au = some (tu, [jw])) (hvu : ValRep lbl jw.val w.w5.toNat)
-    (hc2 : c2 = ⟨e, (x, ExtName.unpark.sig.2, []) :: c1.env, none⟩) :
+    (hc2 : c2 = ⟨e, (x, ExtName.unpark.sig.2, []) :: c1.env, none⟩)
+    (htcb8 : ∀ σ c, wcJE c0 w x29 ra tp σ c → X σ → (tcbA σ.regs 8).toNat % 8 = 0 := by
+      intro _ _ _ _; spike_al_nat)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegT p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩,
         fun σ c => wcJE c0 w x29 ra tp σ c ∧ X σ⟩)
       (fun s c => (∃ y, At exe endPc R F (Wake.WkTailW.E c2 x29 ra tp y) s c) ∨
@@ -106,7 +109,8 @@ theorem seg_wcWorkerH (hp : Lays exe helloProg kp) (hend : endPc = endOf exe hel
       At exe endPc R F (Body.wX (_root_.Executable.labels exe).label Qa
         (HelloTail.N (_root_.Executable.labels exe).label cw c1 c2 w.w4 w.w5 x29 ra tp .sp4) .abort) s c) ?_
     fun s c h => h.imp_left fun ⟨y, hy⟩ => by cases y; exact ⟨.ret, tailE_eq c2 x29 ra tp ▸ hy⟩
-  refine SegT.seq (wc_prologue_seg hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi
+  refine SegT.seq (wc_prologue_seg (htcb8 := fun σ c ⟨hJ, hX⟩ => htcb8 σ c hJ hX) hp hend hF hR hal
+    (Int.le_trans hlo (by decide)) hhi
     (nb := Body.wN (_root_.Executable.labels exe).label (wkJ c0 w x29 ra tp) Pr .e)
     rfl (by simp only [Body.wN]; decide) fun σ c hJ => ?_) ?_
   · obtain ⟨hJ, hX⟩ := hJ
@@ -173,11 +177,14 @@ theorem seg_wcWorkerHA (hp : Lays exe helloProg kp) (hend : endPc = endOf exe he
       (Body.wX (_root_.Executable.labels exe).label Qa
         (HelloTail.N (_root_.Executable.labels exe).label cw c1 c2 w.w4 w.w5 x29 ra tp .sp4) .abort).J σC c0' →
       Abort.Disp.StubWW (fun _ _ => True) (fun _ _ => False) p lbl ms exe endPc (R.callee (-144) (-48) 0)
-        (fun m => F m ∧ CKept R (-144) (-48) 0 m0 m ∧ Abs R ⟨-144, []⟩ m0 σC) c0') :
+        (fun m => F m ∧ CKept R (-144) (-48) 0 m0 m ∧ Abs R ⟨-144, []⟩ m0 σC) c0')
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption)
+    (htcb8 : ∀ σ c, wcJE c0 w x29 ra tp σ c → X σ → (tcbA σ.regs 8).toNat % 8 = 0 := by
+      intro _ _ _ _; spike_al_nat) :
     SegT p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩,
         fun σ c => wcJE c0 w x29 ra tp σ c ∧ X σ⟩)
       (fun s c => ∃ y, At exe endPc R F (Wake.WkTailW.E c2 x29 ra tp y) s c) :=
-  ((seg_wcWorkerH hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi hlim hm hcall hdone hsvc hdm ht hev hv htag
+  ((seg_wcWorkerH (hlbl8 := hlbl8) (htcb8 := htcb8) hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi hlim hm hcall hdone hsvc hdm ht hev hv htag
     hevb hvb hc1 hK hS htp4 htu hhu hevu hvu hc2).mono_post fun _ _ h => h.symm).seq_or
     (Abort.seg_jabort4T (Q := fun s c => ∃ y, At exe endPc R F (Wake.WkTailW.E c2 x29 ra tp y) s c)
       (nC := Body.wX (_root_.Executable.labels exe).label Qa

@@ -41,6 +41,26 @@ variable {Λ : Scc.Sem.Layout} {μ : Marks} {own : Own} {ar : Arena} {p : Prog} 
   {cells : List (Directive × Nat)} {lab : Label → Int64} {μ' : Marks} {own' : Own} {Tk : State → Prop}
   {K' : State → State → Prop} {okPc : Nat → Bool} {ph : Nat → Nat} {kp : Nat}
 
+section UnalW2
+
+variable {st : State} {sz : Nat}
+
+/-- `movq m, r` at a misaligned unmapped word: a fault (rule H). -/
+theorem exec_load_unalW2 {r : Reg .W64} {m : AddrExpr} (hc : CellAt st (op64 (.mov (.reg r) (.mem m))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, Kraken.Promising.X64.accessH,
+    EvTree.accessChecked, atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+end UnalW2
+
 /-- **A load of an unmapped word steps to `pc + z`**, its cell not a
 `syscall`. -/
 theorem ld_step (hI : InstOk exe endPc cells lab μ' own' Tk K' okPc ph kp) {n : ND} {b r : Reg64} {i : Int64}
@@ -52,8 +72,13 @@ theorem ld_step (hI : InstOk exe endPc cells lab μ' own' Tk K' okPc ph kp) {n :
   rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hF, hJ⟩
   have hc := cellOf hI hb he hs hn hpc
   have ha' : eaddr s z (mB b i) = bAddr σ.regs b i := (eaddr_mB s z b i).trans (by rw [hA.regs]; rfl)
+  cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b i) with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_load_unalW2 hc ha' (ha σ c s.st.1 hJ hF) hal
+    exact ⟨_, _, hc, fun w w' h => (by cases h), hf, fun s' hu => by simp only [TreeLeaf] at hu⟩
+  | true =>
   refine ⟨_, _, hc, fun w w' h => (by cases h),
-    exec_load_agrees hc ha' (ha σ c s.st.1 hJ hF) (Spike.Lib.X64.agrees_of_decls hdc _ _), fun s' hu => ?_⟩
+    exec_load_agrees hc ha' (ha σ c s.st.1 hJ hF) hal (Spike.Lib.X64.agrees_of_decls hdc _ _), fun s' hu => ?_⟩
   simp only [TreeLeaf] at hu
   obtain ⟨_, rfl⟩ := hu; rfl
 
@@ -80,7 +105,12 @@ theorem nodeW_wfLd (hI : InstOk exe endPc cells lab μ' own' Tk K' okPc ph kp) {
     rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJc⟩
     have hc := cellOf hI hb he hs hn hpc
     have ha' : eaddr s z (mB b i) = bAddr σ.regs b i := (eaddr_mB s z b i).trans (by rw [hA.regs]; rfl)
-    exact ⟨noWr_load (exec_load_agrees hc ha' (ha σ c s.st.1 hJc hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)),
+    cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b i) with
+    | false =>
+      obtain ⟨_, hf⟩ := exec_load_unalW2 hc ha' (ha σ c s.st.1 hJc hD) hal
+      exact ⟨fun L hL => (by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h), fun _ h => h⟩
+    | true =>
+    exact ⟨noWr_load (exec_load_agrees hc ha' (ha σ c s.st.1 hJc hD) hal (Spike.Lib.X64.agrees_of_decls hdc _ _)),
       fun _ h => h⟩
   exact nodeW_wf hst (fun s c hA => ⟨(hP s c hA).1.1, fun _ h => h⟩) (fun s c hA => ⟨(hP s c hA).1.2, fun _ h => h⟩)
     hcl (fun s c hA => ⟨⟨((nodeW_ofJ hJ) s c hA).1.1, (hpl s c hA).1, ((nodeW_ofJ hJ) s c hA).1.2⟩, fun _ h => h⟩)

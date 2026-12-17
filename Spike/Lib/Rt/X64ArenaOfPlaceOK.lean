@@ -114,7 +114,7 @@ theorem arOf_ok (h : placeOKAt cfg Λ o = true) (hc : CtrZ o) : (arOf Λ).OK := 
   have hsz := heapSize_of_placeOKAt h
   have hdl := data_lt h
   simp only [Range.contains, Range.Disjoint] at hd hdh
-  exact Arena.ofWords_ok (by omega) (by decide) (by omega) fun _ _ _ => Nat.zero_le _
+  exact Arena.ofWords_ok (by omega) (by decide) (by omega) (fun _ _ _ => Nat.zero_le _) (by have : Λ.heap.lo % 16 = 0 := (wf_of_placeOKAt h).aligned Λ.heap (by simp [Scc.Sem.Layout.regions]); omega)
 
 /-- **The arena lies in the heap region** (`hsub`, A8). -/
 theorem arOf_sub (h : placeOKAt cfg Λ o = true) : (Range.mk (arOf Λ).heap (16 * (arOf Λ).cells)).Sub Λ.heap :=

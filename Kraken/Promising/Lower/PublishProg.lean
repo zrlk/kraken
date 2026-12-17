@@ -15,7 +15,7 @@ pilot published through the `casal` alone. `publishP` is the allocation pilot's 
   `Pilot.pushFrag_spec` is reused, not re-proved (`FragSpecEnvL.tail`).
 - `alloc`, `push`, `pop`: the allocation pilot's text, unchanged (`publishP_funs`).
 
-Also `rmwLive`/`Phase1TreeF`/`DirsNoFault`, `publishP_wcLowerable`.
+Also `rmwLive`/`Phase1TreeF`/`DirsNoFaultIn S` (every aligned `S`), `publishP_wcLowerable`.
 -/
 import Kraken.Promising.Lower.FragSpecClients
 import Kraken.Promising.Lower.LowerablePilots
@@ -102,6 +102,11 @@ theorem publishP_rmwLive : (layout publishP).rmwLive = true := by rw [Layout.app
 theorem publishP_phase1F [Executable.ValidLayout (layout publishP)] : Phase1TreeF (layout publishP) :=
   phase1TreeF_of_dirs (by dirs_phase1F publishP)
 
-theorem publishP_noFault : DirsNoFault (layout publishP) := by dirs_no_fault' publishP
+
+/-- No cell faults where `SharedEnv.inv S G` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem publishP_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout publishP) G := by
+  dirs_no_fault_in publishP hS
 
 end Kraken.Promising.Lower.Publish

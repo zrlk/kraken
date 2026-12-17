@@ -69,9 +69,14 @@ theorem ld_leaf {s : State} {z : Nat} {b r : Reg64} {k : Int64} (hc : CellAt s (
     ∃ tree, isa.exec s = some tree ∧ ∀ s', TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat z := by
   cases hm : Mem.loadInt s.st.1.dmem (eaddr s z (mB b k)) 8 with
   | none =>
-    refine ⟨_, exec_load_agrees hc rfl hm (agrees_of_decls hd _ _), fun s' hs' => ?_⟩
-    obtain ⟨_, rfl⟩ := hs'
-    rfl
+    cases hal : EvTree.naturallyAligned 8 (eaddr s z (mB b k)) with
+    | true =>
+      refine ⟨_, exec_load_agrees hc rfl hm hal (agrees_of_decls hd _ _), fun s' hs' => ?_⟩
+      obtain ⟨_, rfl⟩ := hs'
+      rfl
+    | false =>
+      obtain ⟨_, h⟩ := Spike.Lib.X64WakeMainR.exec_load_unal hc rfl hm hal
+      exact ⟨_, h, fun s' hs' => by cases hs'⟩
   | some j =>
     refine ⟨_, exec_load_mapped hc rfl hm, fun s' hs' => ?_⟩
     cases hs'

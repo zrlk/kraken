@@ -115,14 +115,14 @@ theorem room_r1Of (lab : Label → Int64) :
 
 /-- `TlsTcb` is inhabited at any TCB whose limit word fits and lies off the second take: the memory side that
 allows at the limit word exactly `TcbArea`'s bound and anything elsewhere. -/
-example (lab : Label → Int64) (q : TcbGG) (hfit : (tcbOf lab q).toNat + 16 ≤ 2 ^ 64)
+example (lab : Label → Int64) (q : TcbGG) (hal8 : (tcbOf lab q).toNat % 8 = 0) (hfit : (tcbOf lab q).toNat + 16 ≤ 2 ^ 64)
     (hout : (tcbOf lab q).toNat + 16 ≤ (r1Of lab).lo ∨ (r1Of lab).lo + (r1Of lab).size ≤ (tcbOf lab q).toNat + 8) :
     ∃ M : MemSide isa, TlsTcb M lab q (tcbOf lab q).toNat (r1Of lab) := by
   let M : MemSide isa :=
     { rd := fun _ => True, rt := fun _ => True, K := none,
       G := fun l v => l = ⟨tcbOf lab q + 8#64, 8⟩ → (v.setWidth 64).toNat ≤ (r1Of lab).lo + 4096,
       heap := 0, ctr := 0, units := fun _ _ => 0, off := fun _ _ => 0, cells := 0, mp := fun _ _ => True }
-  refine ⟨M, ⟨⟨fun _ _ => trivial, fun _ _ => trivial, trivial, ?_, ?_, ?_, fun _ h => h rfl⟩, rfl, hfit, hout,
+  refine ⟨M, ⟨⟨fun _ _ => trivial, fun _ _ => trivial, trivial, ?_, ?_, ?_, fun _ h => h rfl, hal8⟩, rfl, hfit, hout,
     room_r1Of lab⟩⟩
   · intro h
     simp only [Loc.mk.injEq, and_true] at h

@@ -45,6 +45,27 @@ def inv (S : Layout) (G : Loc → Val → Prop) : SharedEnv where
     | .rmw _ addr n _, old => G ⟨addr, n⟩ old
     | .fence _, _ => True
 
+/-- **Every location of `S` is naturally aligned**, of 1, 2, 4, 8 or 16
+bytes: its address is a multiple of its width, and the width divides 16. Rule
+H then makes every access exactly at a location of `S` one single-copy atomic
+event on both ISAs (`Kraken.Promising.AArch64.atomicOK_of_aligned`,
+`Kraken.Promising.X64.atomicOK_of_aligned`). Decidable on a concrete layout. -/
+def Layout.Aligned (S : Layout) : Prop :=
+  ∀ p ∈ S, p.2 ∣ 16 ∧ Kraken.Promising.EvTree.naturallyAligned p.2 p.1 = true
+
+instance (S : Layout) : Decidable S.Aligned := by
+  unfold Layout.Aligned; infer_instance
+
+/-- A location of an aligned layout is naturally aligned. -/
+theorem Layout.Aligned.naturallyAligned {S : Layout} (h : S.Aligned) {a : BitVec 64} {n : Nat}
+    (hm : (a, n) ∈ S) : Kraken.Promising.EvTree.naturallyAligned n a = true :=
+  (h _ hm).2
+
+/-- A location of an aligned layout is at most 16 bytes wide (its width divides 16). -/
+theorem Layout.Aligned.dvd16 {S : Layout} (h : S.Aligned) {a : BitVec 64} {n : Nat} (hm : (a, n) ∈ S) :
+    n ∣ 16 :=
+  (h _ hm).1
+
 variable {S : Layout} {G : Loc → Val → Prop}
 
 theorem inv_fencesSkip (S : Layout) (G : Loc → Val → Prop) : (inv S G).FencesSkip :=

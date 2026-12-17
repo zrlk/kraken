@@ -116,7 +116,7 @@ theorem wcMidW_st (hpa : Scc.Sem.A64.textProgram SccCertificate.asm = .ok o.prog
   have hlo := Spike.Lib.A64.WakePh.StartPlaceLy.hlo_W hp i hlo0
   have hs := Spike.Lib.A64.WakePh.StartPlaceLy.wsep_W hp i hA13
   obtain ⟨⟨hR, hal, -, hRlo, hhi, -, -⟩, -⟩ := hB
-  exact Spike.Lib.A64.WakePh.WcMidWG.wcMidW_wcG (L := Ly) hpg hlo
+  exact Spike.Lib.A64.WakePh.WcMidWG.wcMidW_wcG (hN8 := Spike.Lib.A64.WakePh.CalWf.hN8_W hp i hA13) (L := Ly) hpg hlo
     (Spike.Lib.PlaceW.abortLbl_of_placeW (Spike.Lib.PlaceW.link i hp))
     (fun l x h => Spike.Lib.PlaceW.hlab_ofPlaceW hp i l x (by rw [hlo, hpg]; exact h))
     (Spike.Lib.PlaceW.site_ofPlaceW hp i) hR hal hRlo hhi ⟨0, 0⟩

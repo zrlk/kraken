@@ -235,6 +235,7 @@ theorem c0X_start : TkStartX 2 [tk3WorkerE, tk3WorkerE] tk3InitMemV where
   hxo := by rw [symTk_next, symTk_owner]; decide
   hxc := by rw [symTk_next, symTk_counter]; decide
   hoc := by rw [symTk_owner, symTk_counter]; decide
+  hal := by rw [symTk_next, symTk_owner, symTk_counter]; decide
   hN32 := by decide
   hst := fun s hs => by
     rcases List.mem_cons.mp hs with rfl | hs

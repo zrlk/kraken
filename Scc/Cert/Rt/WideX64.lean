@@ -152,13 +152,13 @@ theorem toEv_w8 {ds : Decls} (hds : DeclsWide ds) {e : Effects} (h : EW e) : Wid
   induction h with
   | done | unimplemented | gp_unaligned | syscall => simp only [X64.toEv]; trivial
   | nonmem_load _ ih | sync_load _ ih =>
-    simp only [X64.toEv]; exact access_any fun _ v => ih _ _
+    simp only [X64.toEv, X64.accessH]; exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_any fun _ v => ih _ _
   | nonmem_store _ ih =>
-    simp only [X64.toEv]; exact access_w8 hds fun _ hl => ⟨hl, fun _ => ih _⟩
+    simp only [X64.toEv, X64.accessH]; exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_w8 hds fun _ hl => ⟨hl, fun _ => ih _⟩
   | sync_store _ ih =>
-    simp only [X64.toEv]; exact access_w8 hds fun _ hl => ⟨hl, fun _ => ih _ _⟩
+    simp only [X64.toEv, X64.accessH]; exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_w8 hds fun _ hl => ⟨hl, fun _ => ih _ _⟩
   | rmw _ ih =>
-    simp only [X64.toEv]; exact access_w8 hds fun _ hl => ⟨hl, fun _ => ih _ _⟩
+    simp only [X64.toEv, X64.accessH]; exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_w8 hds fun _ hl => ⟨hl, fun _ => ih _ _⟩
   | fence _ ih => simp only [X64.toEv]; exact fun _ => ih _
   | require_read_access _ ih | require_write_access _ ih | require_exec_access _ ih
   | require_read_access_avx _ ih | require_write_access_avx _ ih =>
@@ -461,14 +461,14 @@ theorem toEv_fit {ds : Decls} {e : Effects} (h : EW e) : Fit64Tree (X64.toEv ds 
   induction h with
   | done | unimplemented | gp_unaligned | syscall => simp only [X64.toEv]; trivial
   | nonmem_load _ ih | sync_load _ ih =>
-    simp only [X64.toEv]; exact access_fit fun _ v => ih _ _
+    simp only [X64.toEv, X64.accessH]; exact EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun _ v => ih _ _
   | nonmem_store _ ih =>
-    simp only [X64.toEv]; exact access_fit fun _ => ⟨fit64_setWidth _ _, fun _ => ih _⟩
+    simp only [X64.toEv, X64.accessH]; exact EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun _ => ⟨fit64_setWidth _ _, fun _ => ih _⟩
   | sync_store _ ih =>
-    simp only [X64.toEv]; exact access_fit fun _ => ⟨fit64_setWidth _ _, fun _ => ih _ _⟩
+    simp only [X64.toEv, X64.accessH]; exact EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun _ => ⟨fit64_setWidth _ _, fun _ => ih _ _⟩
   | rmw _ ih =>
-    simp only [X64.toEv]
-    refine access_fit fun l => ⟨fun old v he => ?_, fun _ => ih _ _⟩
+    simp only [X64.toEv, X64.accessH]
+    refine EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun l => ⟨fun old v he => ?_, fun _ => ih _ _⟩
     obtain ⟨x, -, rfl⟩ := Option.map_eq_some_iff.mp he
     exact fit64_setWidth _ x
   | fence _ ih => simp only [X64.toEv]; exact fun _ => ih _

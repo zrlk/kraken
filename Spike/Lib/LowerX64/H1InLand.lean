@@ -47,25 +47,35 @@ variable {p : Prog} {exe : _root_.Executable} {cells : List (Directive × Nat)} 
 /-- **A landing at another family**: `msOfAX` at two families differs only
 in its allocation fragment, which `LandStk` does not read, so a landing
 read at the family `I0` is one at `I1`. -/
-theorem LandStk.fam {hcode : ∀ (j : Nat) d, P[j]? = some d → FnCode2 exe cells endPc RaOk Cd i (T j) d}
+theorem LandStk3.fam {hcode : ∀ (j : Nat) d, P[j]? = some d → FnCode3 exe cells endPc RaOk Cd i (T j) d}
     {CxOk : Nat → Region → (MachineData → Prop) → List TermRun.Frame → BitVec 64 → BitVec 64 → UInt64 →
       (Ctl → Prop) → FragS isa → Prop} {Bot : StkKey → List TermRun.Frame → Prop}
     {I0 I1 : InvS} {L : Lbl} {ls : Lsize} {l : WeakMem.AllocLabel} {b w : Nat} {s : State} {c : Ctl}
     {fs : List TermRun.Frame}
-    (hE : LandStk (p := p) hcode CxOk Bot (msOfAX Λ μ p rd G own' ar I0 ab) L ls l b w s c fs) :
-    LandStk (p := p) hcode CxOk Bot (msOfAX Λ μ p rd G own' ar I1 ab) L ls l b w s c fs := by
+    (hE : LandStk3 (p := p) hcode CxOk Bot (msOfAX Λ μ p rd G own' ar I0 ab) L ls l b w s c fs) :
+    LandStk3 (p := p) hcode CxOk Bot (msOfAX Λ μ p rd G own' ar I1 ab) L ls l b w s c fs := by
   obtain ⟨j, d, hd, R, F, F', fp, ra, tp, G0, Ab, c0, pc, pcB, x, cn, τ, e, env, n, lits, cs, bufs, h, kv, u, la,
     zs, zc, kk, q, hcx, hra, hc0, hpt, hnb, hla, hzs, hcla, hbl, hpcB, hqra, hF', hctx, hAt, htp⟩ := hE
   have hq1 : q.1.OK (msOfAX Λ μ p rd G own' ar I1 ab L ls fs) (_root_.Executable.labels exe).label := by
     have h := q.2
     cases ab <;>
-      exact ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt,
+      exact ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt,
         h.mp, h.grow, h.hdr⟩
   refine ⟨j, d, hd, R, F, F', fp, ra, tp, G0, Ab, c0, pc, pcB, x, cn, τ, e, env, n, lits, cs, bufs, h, kv, u, la,
     zs, zc, kk, ⟨q.1, hq1⟩, hcx, hra, hc0, hpt, hnb, hla, hzs, hcla, hbl, hpcB, hqra, hF', fun m hm => ?_, ?_, htp⟩
   · have h := hctx m hm
     cases ab <;> exact h
   · cases ab <;> exact hAt
+
+/-- **`LandStk3.fam` at an `Accepted2` code family.** -/
+theorem LandStk.fam {hcode : ∀ (j : Nat) d, P[j]? = some d → FnCode2 exe cells endPc RaOk Cd i (T j) d}
+    {CxOk : Nat → Region → (MachineData → Prop) → List TermRun.Frame → BitVec 64 → BitVec 64 → UInt64 →
+      (Ctl → Prop) → FragS isa → Prop} {Bot : StkKey → List TermRun.Frame → Prop}
+    {I0 I1 : InvS} {L : Lbl} {ls : Lsize} {l : WeakMem.AllocLabel} {b w : Nat} {s : State} {c : Ctl}
+    {fs : List TermRun.Frame}
+    (hE : LandStk (p := p) hcode CxOk Bot (msOfAX Λ μ p rd G own' ar I0 ab) L ls l b w s c fs) :
+    LandStk (p := p) hcode CxOk Bot (msOfAX Λ μ p rd G own' ar I1 ab) L ls l b w s c fs :=
+  LandStk3.fam (hcode := fun j d hd => FnCode3.ofC2 (hcode j d hd)) hE
 
 end Fam
 
@@ -113,6 +123,14 @@ def ElX (hcode : ∀ (j : Nat) d, P[j]? = some d → FnCode2 exe cells endPc RaO
       (Ctl → Prop) → FragS isa → Prop) (Bot : StkKey → List TermRun.Frame → Prop) :
     Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa :=
   fun L ls l b w => LandStk (p := p) hcode CxOk Bot (fun L ls => MSR (fun _ _ _ _ _ => True) L ls) L ls l b w
+
+/-- **The landings' states at a tail blocks' code family** (`ElX` at
+`FnCode3`, `LandStk3`). -/
+def ElX3 (hcode : ∀ (j : Nat) d, P[j]? = some d → FnCode3 exe cells endPc RaOk Cd i (T j) d)
+    (CxOk : Nat → Region → (MachineData → Prop) → List TermRun.Frame → BitVec 64 → BitVec 64 → UInt64 →
+      (Ctl → Prop) → FragS isa → Prop) (Bot : StkKey → List TermRun.Frame → Prop) :
+    Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa :=
+  fun L ls l b w => LandStk3 (p := p) hcode CxOk Bot (fun L ls => MSR (fun _ _ _ _ _ => True) L ls) L ls l b w
 
 /-- **The facts `landStk_seg` asks at the record** for the landings `ElX`
 and the write tail `Dt`, at every family `J` containing the starts
@@ -201,6 +219,9 @@ end In
 
 /-- info: 'Spike.Lib.LowerX64.LandStk.fam' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms LandStk.fam
+
+/-- info: 'Spike.Lib.LowerX64.LandStk3.fam' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms LandStk3.fam
 
 /-- info: 'Spike.Lib.LowerX64.h1In_ofLand' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms h1In_ofLand

@@ -1,0 +1,700 @@
+-- Realtek RTL8168 bring-up, stage R-rx (untrusted test program, `scc --host raw` only,
+-- compiled with `--start rtl8168 -I Scc/Test/ping -I Scc/Test/rtl`): stage R-b (R-a's find,
+-- reset, MAC, PHY and link, then one ARP request sent by DMA, polled), then the receive side:
+-- frames received by DMA into an RX ring, polled, no interrupts, until the ARP reply to
+-- that request arrives.  A device start on the carved 18-word RTL8168 package
+-- (runtime/efi/stub/start.h, start version 3).  Run under QEMU with the rtldev model by
+-- Scc/Test/rtl/run_qemu.sh UNIT=rtl_rx (a peer on QEMU's hub answers the ARP request).
+--
+-- setup: as R-b, and before the registers the receive side: RxSlice's ring of rxRing() + 1
+-- descriptors and their 2048-byte buffers in device memory, created, mapped and armed (the
+-- ring's bus address 256-byte aligned, checked).  Registers in Linux rtl_hw_start's order:
+-- Cfg9346 unlocked, MaxTxPacketSize, TxDescStartAddr high then low, RxDescAddr high then
+-- low, RxMaxSize := 1536 (below the buffer, so a frame is never split), Cfg9346 locked,
+-- ChipCmd := TE | RE (read back), TxConfig, RxConfig := 0xcf0a (AcceptMyPhys and
+-- AcceptBroadcast).  None of Linux's ERI, EPHY or MAC OCP words is written and no PHY
+-- firmware is loaded.
+--
+-- main: R-b's link wait and ARP request; then rxTake (RxSlice) is called until a frame
+-- arrives that Frame.u's arpSender takes as the ARP reply addressed to 10.0.2.15.  RxSlice
+-- copies each frame out of device memory once (single fetch) into an ordinary frame, and
+-- every check is made on that copy.
+--
+-- Link wait: R-d's (rtl_d.u, linkWaitAn() = 1), which follows Linux's genphy_update_link: the
+-- first BMSR read one poll interval after the BMCR write, BMSR read twice, the link up only
+-- with the link and auto-negotiation complete bits set; it prints "wait <first BMSR><second
+-- BMSR> <polls used>" before "link up".  The ARP request's descriptor is compared as written
+-- but for its length, which the board's chip writes back as 0.
+--
+-- Output lines: R-b's, then "rx skip <verdict>" for each other frame (Frame.u's verdict),
+-- "rx drop <code>" for each dropped one (RxSlice's code), and "rx arp <sender MAC>".
+-- Failures: R-b's, "timeout rx", or "err <hex byte>".
+--
+-- Result (the exit status): 0 after "rx arp"; R-b's 1-44; 45 no ARP reply within the
+-- polls; 49-54 rxNew's status 1-6 plus 48 (the RX ring or buffers could not be created or
+-- mapped, the ring is misaligned, an index out of range); 63 or 64 from rxTake (RxSlice
+-- header).  The exit status is printed by the runtime in hex.
+
+import Out
+import RtlDec
+import RxSlice
+
+-- The TX ring: its cells (4 per descriptor), its descriptor count and its bus address.
+type Tx = exists a. {Loc dev Array[4*a+4] U32 | ini >= 4*a+4} * Int[a+1] * Int
+
+-- The packet buffer: its bytes, its length and its bus address.
+type Bufs = exists m. {Loc dev Array[m] U8 | ini >= m} * Int[m] * Int
+
+-- The driver state main keeps in ordinary memory: the TX ring, the buffer, the MAC and the
+-- receive side (RxSlice).
+type Net = Tx * Bufs * Int * RxS
+
+-- main's share of the package: the device, TxPoll, IntrStatus, GPHY_OCP, the state, a status.
+type CB = exists e. Dev[e] * Reg[e, 8, rw] * Reg[e, 16, rw] * Reg[e, 32, rw] * Ptr? own Net * Int
+
+-- The TX ring has txRing() + 1 descriptors.
+def txRing(u : Unit) : Int =
+  ret 3
+
+-- The RX ring has rxRing() + 1 descriptors (RxSlice: a 2048-byte buffer each).
+def rxRing(u : Unit) : Int =
+  ret 7
+
+-- The descriptor opts1 bits (Linux r8169_main.c): DescOwn bit 31 (2147483648), RingEnd
+-- bit 30 (1073741824), FirstFrag | LastFrag bits 29 and 28 (805306368); the length in 15:0.
+
+-- ---------------------------------------------------------------- output
+
+-- Append the ASCII bytes of t, lowest byte first, up to its first zero byte.
+def oTag(a : Frm * Int * Int) : Frm * Int =
+  let (o, k, t) = a
+  if t = 0 then
+    ret (o, k)
+  else
+    let (o1, k1) = oPut(o, k, bits and t 255)
+    tail oTag(o1, k1, bits shr t 8)
+
+-- The lower-case hex digit of d < 16.
+def hexDigit(d : Int) : Int =
+  if below(d, 10) = 1 then
+    ret (d + 48)
+  else
+    ret (d + 87)
+
+-- The low n hex digits of v, most significant first.
+def oNib(a : Frm * Int * Int * Int) : Frm * Int =
+  let (o, k, v, n) = a
+  if n = 0 then
+    ret (o, k)
+  else
+    let m = bits wsub n 1
+    let (o1, k1) = oPut(o, k, hexDigit(bits and (bits shr v (bits shl m 2)) 15))
+    tail oNib(o1, k1, v, m)
+
+-- A space and n hex digits of v, or nothing when n is 0.
+def oField(a : Frm * Int * Int * Int) : Frm * Int =
+  let (o, k, v, n) = a
+  if n = 0 then
+    ret (o, k)
+  else
+    let (o1, k1) = oPut(o, k, 32)
+    tail oNib(o1, k1, v, n)
+
+-- Print a line: the tag t, then n1 hex digits of v1 and n2 of v2 (each after a space,
+-- left out when its count is 0).
+def pLine(a : Int * Int * Int * Int * Int) : Unit =
+  let (t, v1, n1, v2, n2) = a
+  let (o, k) = oTag(newOut(48), 1, t)
+  let (o1, k1) = oField(o, k, v1, n1)
+  let (o2, k2) = oField(o1, k1, v2, n2)
+  let (o3, k3) = oPut(o2, k2, 10)
+  tail flushK(o3, k3)
+
+-- Print a line of three tags.
+def pText(a : Int * Int * Int) : Unit =
+  let (t1, t2, t3) = a
+  let (o, k) = oTag(newOut(32), 1, t1)
+  let (o1, k1) = oTag(o, k, t2)
+  let (o2, k2) = oTag(o1, k1, t3)
+  let (o3, k3) = oPut(o2, k2, 10)
+  tail flushK(o3, k3)
+
+-- "err <code>", and the code (the exit status).
+def fail(c : Int) : Int =
+  let _ = pLine(7500389, c, 2, 0, 0)
+  ret c
+
+-- ---------------------------------------------------------------- indirect access
+
+-- Polls an indirect command register until bit 31 equals want, at most n + 1 reads: the
+-- register, the last value read and 1, or 0 on a timeout.
+def flagWait{d}(a : Dev[d] * Reg[d, 32, rw] * Int * Int) : Reg[d, 32, rw] * Int * Int =
+  let (dv, r, want, n) = a
+  let rr1 = mmioReadD[d, 32, rw, acq] (dv, r)
+  let (r1, x) = rr1
+  let v = toInt x
+  if (bits shr v 31) = want then
+    ret (r1, v, 1)
+  else
+    if n = 0 then
+      ret (r1, v, 0)
+    else
+      tail flagWait{d}(dv, r1, want, bits wsub n 1)
+
+-- An ERI (EXGMAC) read of the 4 bytes at addr: the command (byte mask 0xf, read) to
+-- ERIAR, the flag polled high, ERIDR read: ERIDR, ERIAR, the value and 1, or 0.
+def eriRead{d}(a : Dev[d] * Reg[d, 32, rw] * Reg[d, 32, rw] * Int) : Reg[d, 32, rw] * Reg[d, 32, rw] * Int * Int =
+  let (dv, dr, ar, addr) = a
+  let ar1 = mmioWriteD[d, 32, rw, rel] (dv, (ar, cvt U32 (bits or 61440 addr)))
+  let (ar2, v, ok) = flagWait{d}(dv, ar1, 1, 1000)
+  if ok = 1 then
+    let rr2 = mmioReadD[d, 32, rw, acq] (dv, dr)
+    let (dr1, x) = rr2
+    ret (dr1, ar2, toInt x, 1)
+  else
+    ret (dr, ar2, 0, 0)
+
+-- A PHY OCP read of the word at reg (even, 0xa400 and up): the command reg << 15 to
+-- GPHY_OCP, the flag polled high; the answer must name the same address.  GPHY_OCP, the
+-- 16-bit value and 1, or 0.
+def phyRead{d}(a : Dev[d] * Reg[d, 32, rw] * Int) : Reg[d, 32, rw] * Int * Int =
+  let (dv, g, reg) = a
+  let cmd = bits shl reg 15
+  let g1 = mmioWriteD[d, 32, rw, rel] (dv, (g, cvt U32 cmd))
+  let (g2, v, ok) = flagWait{d}(dv, g1, 1, 1000)
+  if ok = 1 then
+    if (bits and v 2147418112) = cmd then
+      ret (g2, bits and v 65535, 1)
+    else
+      ret (g2, 0, 0)
+  else
+    ret (g2, 0, 0)
+
+-- A PHY OCP write of the 16-bit value x to reg, the flag polled low: GPHY_OCP and 1, or 0.
+def phyWrite{d}(a : Dev[d] * Reg[d, 32, rw] * Int * Int) : Reg[d, 32, rw] * Int =
+  let (dv, g, reg, x) = a
+  let g1 = mmioWriteD[d, 32, rw, rel] (dv, (g, cvt U32 (bits or 2147483648 (bits or (bits shl reg 15) x))))
+  let (g2, v, ok) = flagWait{d}(dv, g1, 0, 1000)
+  ret (g2, ok)
+
+-- ---------------------------------------------------------------- bring-up (setup)
+
+-- setup's result, through one block (its rets would disagree on whether the state word
+-- is a reference: a null literal against a register).
+def sOut(a : CB * Unit) : CB * Unit =
+  ret a
+
+def sFail{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Int) : CB * Unit =
+  let (dv, tp, is, g, c) = a
+  let z = null : Ptr? own Net
+  tail sOut(pack (dv, tp, is, g, z, c) at d : CB, ())
+
+-- Reads ChipCmd until bit 4 (reset) is clear, at most n + 1 times: the register and 1,
+-- 0 on a timeout, or 2 when it reads all ones.
+def waitReset{d}(a : Dev[d] * Reg[d, 8, rw] * Int) : Reg[d, 8, rw] * Int =
+  let (dv, c, n) = a
+  let rr3 = mmioReadD[d, 8, rw, acq] (dv, c)
+  let (c1, x) = rr3
+  let v = toInt x
+  if v = 255 then
+    ret (c1, 2)
+  else
+    if (bits and v 16) = 0 then
+      ret (c1, 1)
+    else
+      if n = 0 then
+        ret (c1, 0)
+      else
+        tail waitReset{d}(dv, c1, bits wsub n 1)
+-- BMCR: read (not all ones), power-down and isolate cleared, auto-negotiation enabled
+-- and restarted; then IntrMask := LinkChg, and the driver state.
+def phyUp{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Tx * Bufs * RxS * Int) : CB * Unit =
+  let (dv, tp, im, is, g, tx, bs, rx, mac) = a
+  let (g1, bmcr, ok) = phyRead{d}(dv, g, 41984)
+  if ok = 0 then
+    tail sFail{d}(dv, tp, is, g1, 7)
+  else
+    if bmcr = 65535 then
+      tail sFail{d}(dv, tp, is, g1, 10)
+    else
+      let nb = bits or (bits and bmcr 62463) 4608
+      let (g2, wok) = phyWrite{d}(dv, g1, 41984, nb)
+      if wok = 0 then
+        tail sFail{d}(dv, tp, is, g2, 9)
+      else
+        let im1 = mmioWriteD[d, 16, rw, rel] (dv, (im, cvt U16 32))
+        let c = new[Net] (tx, bs, mac, rx)
+        tail sOut(pack (dv, tp, is, g2, c, 0) at d : CB, ())
+
+-- The PHY id (0xa404, 0xa406), printed and checked, then phyUp.
+def phyId{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Tx * Bufs * RxS * Int) : CB * Unit =
+  let (dv, tp, im, is, g, tx, bs, rx, mac) = a
+  let (g1, i1, ok1) = phyRead{d}(dv, g, 41988)
+  let (g2, i2, ok2) = phyRead{d}(dv, g1, 41990)
+  if (bits and ok1 ok2) = 0 then
+    tail sFail{d}(dv, tp, is, g2, 7)
+  else
+    let _ = pLine(7956592, i1, 4, i2, 4)
+    if phyIdOk(i1, i2) = 1 then
+      tail phyId2{d}(dv, tp, im, is, g2, tx, bs, rx, mac)
+    else
+      tail sFail{d}(dv, tp, is, g2, 8)
+
+-- phyUp, through one block.
+def phyId2{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Tx * Bufs * RxS * Int) : CB * Unit =
+  tail phyUp{d}(a)
+
+-- The MAC both ways: MAC0/MAC4 as 32-bit reads, ERI 0xe0/0xe4; printed, compared and
+-- checked, then phyId.
+def macs{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Tx * Bufs * RxS) : CB * Unit =
+  let (dv, tp, im, is, g, m0, m4, dr, ar, tx, bs, rx) = a
+  let rr4 = mmioReadD[d, 32, rw, acq] (dv, m0)
+  let (m0a, x0) = rr4
+  let rr5 = mmioReadD[d, 32, rw, acq] (dv, m4)
+  let (m4a, x4) = rr5
+  let mac = macOf(toInt x0, toInt x4)
+  let _ = pLine(6513005, mac, 12, 0, 0)
+  let (dr1, ar1, e0, ok0) = eriRead{d}(dv, dr, ar, 224)
+  let (dr2, ar2, e4, ok4) = eriRead{d}(dv, dr1, ar1, 228)
+  if (bits and ok0 ok4) = 0 then
+    tail sFail{d}(dv, tp, is, g, 4)
+  else
+    let em = macOf(e0, e4)
+    let _ = pLine(6910565, em, 12, 0, 0)
+    if em = mac then
+      if macOk(mac) = 1 then
+        tail phyId{d}(dv, tp, im, is, g, tx, bs, rx, mac)
+      else
+        tail sFail{d}(dv, tp, is, g, 6)
+    else
+      tail sFail{d}(dv, tp, is, g, 5)
+
+-- Descriptor k's opts1 := RingEnd (the last descriptor; OWN clear: the driver's).  0, or 39.
+def ringEnd{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * Int) : Int =
+  let (d, sv, k0) = a
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let p0 = d[e4]
+    let _ = store p0 (cvt U32 1073741824)
+    ret 0
+  else
+    ret 39
+
+-- The receive side (RxSlice: the RX ring and its buffers, created, mapped and armed), then
+-- the registers (Linux rtl_hw_start's order): Cfg9346 unlocked, MaxTxPacketSize,
+-- TxDescStartAddr high then low, RxDescAddr high then low, RxMaxSize := 1536, Cfg9346
+-- locked, ChipCmd := TE | RE (both read back), TxConfig, RxConfig := 0xcf0a (Linux's
+-- RX128_INT_EN | RX_MULTI_EN | RX_EARLY_OFF | RX_DMA_BURST, AcceptMyPhys | AcceptBroadcast).
+def txRegs{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Tx * Bufs * Int * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw]) : CB * Unit =
+  let (dv, tp, im, is, g, cmd, cfg, tlo, thi, txc, mtx, m0, m4, dr, ar, tx, bs, bd, rlo, rhi, rxc, rxm) = a
+  let (q, rs, rb) = rxNew{d}(dv, rxRing(()))
+  ifnull q then
+    tail sFail{d}(dv, tp, is, g, rs + 48)
+  else rq =>
+    let rx = load rq
+    let cfg1 = mmioWriteD[d, 8, rw, rel] (dv, (cfg, cvt U8 192))
+    let mtx1 = mmioWriteD[d, 8, rw, rel] (dv, (mtx, cvt U8 63))
+    let thi1 = mmioWriteD[d, 32, rw, rel] (dv, (thi, cvt U32 (bits shr bd 32)))
+    let tlo1 = mmioWriteD[d, 32, rw, rel] (dv, (tlo, cvt U32 (bits and bd 4294967295)))
+    let rhi1 = mmioWriteD[d, 32, rw, rel] (dv, (rhi, cvt U32 (bits shr rb 32)))
+    let rlo1 = mmioWriteD[d, 32, rw, rel] (dv, (rlo, cvt U32 (bits and rb 4294967295)))
+    let rxm1 = mmioWriteD[d, 16, rw, rel] (dv, (rxm, cvt U16 1536))
+    let cfg2 = mmioWriteD[d, 8, rw, rel] (dv, (cfg1, cvt U8 0))
+    let cmd1 = mmioWriteD[d, 8, rw, rel] (dv, (cmd, cvt U8 12))
+    let rr20 = mmioReadD[d, 8, rw, acq] (dv, cmd1)
+    let (cmd2, x) = rr20
+    if (bits and (toInt x) 12) = 12 then
+      let txc1 = mmioWriteD[d, 32, rw, rel] (dv, (txc, cvt U32 50333440))
+      let rxc1 = mmioWriteD[d, 32, rw, rel] (dv, (rxc, cvt U32 53002))
+      tail macs{d}(dv, tp, im, is, g, m0, m4, dr, ar, tx, bs, rx)
+    else
+      tail sFail{d}(dv, tp, is, g, 40)
+
+-- The packet buffer: 2048 bytes of device memory, created and mapped; then txRegs.
+def txBuf{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Tx * Int * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw]) : CB * Unit =
+  let (dv, tp, im, is, g, cmd, cfg, tlo, thi, txc, mtx, m0, m4, dr, ar, tx, bd, rlo, rhi, rxc, rxm) = a
+  let nb = nameI 2048
+  let qb = devNew[U8] dv nb
+  ifnull qb then
+    tail sFail{d}(dv, tp, is, g, 35)
+  else b =>
+    let bb = toInt (devMap[d, U8, nb] (dv, b))
+    if bb = 0 then
+      tail sFail{d}(dv, tp, is, g, 36)
+    else
+      tail txRegs{d}(dv, tp, im, is, g, cmd, cfg, tlo, thi, txc, mtx, m0, m4, dr, ar, tx, pack (b, nb, bb) at nb : Bufs, bd, rlo, rhi, rxc, rxm)
+
+-- The TX ring: txRing() + 1 descriptors of device memory (zero: all the driver's),
+-- created and mapped; RingEnd in the last; the bus address must be 256-byte aligned
+-- (the chip ignores TxDescStartAddrLow bits 7:0).  Then txBuf.
+def txInit{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw]) : CB * Unit =
+  let (dv, tp, im, is, g, cmd, cfg, tlo, thi, txc, mtx, m0, m4, dr, ar, rlo, rhi, rxc, rxm) = a
+  let n = nameI (txRing(()))
+  let sv = n + 1
+  let s2 = sv + sv
+  let s4 = s2 + s2
+  let qd = devNew[U32] dv s4
+  ifnull qd then
+    tail sFail{d}(dv, tp, is, g, 32)
+  else dd =>
+    let bd = toInt (devMap[d, U32, 4*n+4] (dv, dd))
+    if bd = 0 then
+      tail sFail{d}(dv, tp, is, g, 33)
+    else
+      if (bits and bd 255) = 0 then
+        let re = ringEnd{n}(dd, sv, txRing(()))
+        if re = 0 then
+          tail txBuf{d}(dv, tp, im, is, g, cmd, cfg, tlo, thi, txc, mtx, m0, m4, dr, ar, pack (dd, sv, bd) at n : Tx, bd, rlo, rhi, rxc, rxm)
+        else
+          tail sFail{d}(dv, tp, is, g, re)
+      else
+        let _ = pLine(113723913173108, bd, 16, 0, 0)
+        tail sFail{d}(dv, tp, is, g, 34)
+
+-- Reset, wait, XID; IntrMask := 0 and IntrStatus acknowledged; then txInit.
+def chip{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw]) : CB * Unit =
+  let (dv, cmd, tp, im, is, txc, m0, m4, dr, ar, g, cfg, tlo, thi, mtx, rlo, rhi, rxc, rxm) = a
+  let cmd1 = mmioWriteD[d, 8, rw, rel] (dv, (cmd, cvt U8 16))
+  let (cmd2, rs) = waitReset{d}(dv, cmd1, 1000)
+  if rs = 1 then
+    let rr6 = mmioReadD[d, 32, rw, acq] (dv, txc)
+    let (txc1, x) = rr6
+    let tc = toInt x
+    if tc = 4294967295 then
+      tail sFail{d}(dv, tp, is, g, 2)
+    else
+      let xid = xidOf(tc)
+      let _ = pLine(6580600, xid, 3, 0, 0)
+      if xid = 1345 then
+        let im1 = mmioWriteD[d, 16, rw, rel] (dv, (im, cvt U16 0))
+        let is1 = mmioWriteD[d, 16, rw, rel] (dv, (is, cvt U16 65535))
+        tail txInit{d}(dv, tp, im1, is1, g, cmd2, cfg, tlo, thi, txc1, mtx, m0, m4, dr, ar, rlo, rhi, rxc, rxm)
+      else
+        tail sFail{d}(dv, tp, is, g, 3)
+  else
+    if rs = 2 then
+      tail sFail{d}(dv, tp, is, g, 2)
+    else
+      tail sFail{d}(dv, tp, is, g, 1)
+
+def setup(a : exists d. Dev[d] * Blk[d, 6, 32, rw] * Blk[d, 2, 32, rw] * Blk[d, 2, 8, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 8, ro] * Blk[d, 2, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Int) : CB * Unit =
+  let <d, p> = unpack a
+  let (dv, macb, txd, cmdb, intrb, trc, cfg, phs, erib, ephy, ocp, g, rxm, cpc, rxd, mtx, misc, tps) = p
+  let rr7 = regAtD[0 of Blk[d, 6, 32, rw]] macb
+  let (m0, mb1) = rr7
+  let rr8 = regAtD[1 of Blk[d, 6, 32, rw; 0]] mb1
+  let (m4, mb2) = rr8
+  let rr9 = regAtD[0 of Blk[d, 2, 8, rw]] cmdb
+  let (cmd, cb1) = rr9
+  let rr10 = regAtD[1 of Blk[d, 2, 8, rw; 0]] cb1
+  let (tp, cb2) = rr10
+  let rr11 = regAtD[0 of Blk[d, 2, 16, rw]] intrb
+  let (im, ib1) = rr11
+  let rr12 = regAtD[1 of Blk[d, 2, 16, rw; 0]] ib1
+  let (is, ib2) = rr12
+  let rr13 = regAtD[0 of Blk[d, 2, 32, rw]] trc
+  let (txc, tb1) = rr13
+  let rr18 = regAtD[1 of Blk[d, 2, 32, rw; 0]] tb1
+  let (rxc, tb2) = rr18
+  let rr19 = regAtD[0 of Blk[d, 2, 32, rw]] rxd
+  let (rlo, rb1) = rr19
+  let rr20 = regAtD[1 of Blk[d, 2, 32, rw; 0]] rb1
+  let (rhi, rb2) = rr20
+  let rr14 = regAtD[0 of Blk[d, 2, 32, rw]] erib
+  let (dr, eb1) = rr14
+  let rr15 = regAtD[1 of Blk[d, 2, 32, rw; 0]] eb1
+  let (ar, eb2) = rr15
+  let rr16 = regAtD[0 of Blk[d, 2, 32, rw]] txd
+  let (tlo, xb1) = rr16
+  let rr17 = regAtD[1 of Blk[d, 2, 32, rw; 0]] xb1
+  let (thi, xb2) = rr17
+  tail chip{d}(dv, cmd, tp, im, is, txc, m0, m4, dr, ar, g, cfg, tlo, thi, mtx, rlo, rhi, rxc, rxm)
+
+device def nic(x : Unit) : Unit =
+  ret ()
+
+-- ---------------------------------------------------------------- transmit (main)
+
+-- The bound on the polls of descriptor 0's opts1 (one load each) and of IntrStatus for
+-- TxOK (one uncached read each) after the TxPoll write.  The model returns the descriptor
+-- within a few reads; on the board a frame of 60 bytes takes under 1 us at 1000 Mb/s.
+def txPolls(u : Unit) : Int =
+  ret 1000000
+
+-- Arms descriptor k (of n + 1): the buffer at bus address ba, opts2 0, then opts1 = OWN |
+-- FirstFrag | LastFrag | len (| RingEnd for the last) by a release store.  0, or 39.
+def txArmAt{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * Int * Int * Int) : Int =
+  let (d, sv, k0, ba, len) = a
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let j2 = e4 + 2
+    let p2 = d[j2]
+    let _ = store p2 (cvt U32 (bits and ba 4294967295))
+    let j3 = e4 + 3
+    let p3 = d[j3]
+    let _ = store p3 (cvt U32 (bits shr ba 32))
+    let j1 = e4 + 1
+    let p1 = d[j1]
+    let _ = store p1 (cvt U32 0)
+    let p0 = d[e4]
+    let o = bits or 2952790016 len
+    if (k0 + 1) = sv then
+      let _ = store rel p0 (cvt U32 (bits or o 1073741824))
+      ret 0
+    else
+      let _ = store rel p0 (cvt U32 o)
+      ret 0
+  else
+    ret 39
+
+-- Polls descriptor k's opts1 (acquire loads) until OWN is clear, at most n more times:
+-- 0 when it then reads want but the length (bits 15:0, which the board's chip writes back
+-- as 0), 42 when it reads otherwise, 41 when OWN stays set.
+def txWaitAt{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * Int * Int * Int) : Int =
+  let (d, sv, k0, want, c) = a
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let p0 = d[e4]
+    let v = toInt (load acq p0)
+    if (bits and v 2147483648) = 0 then
+      if (bits and v 4294901760) = (bits and want 4294901760) then
+        ret 0
+      else
+        let _ = pLine(7500389, v, 8, 0, 0)
+        ret 42
+    else
+      if c = 0 then
+        ret 41
+      else
+        tail txWaitAt{n}(d, sv, k0, want, bits wsub c 1)
+  else
+    ret 39
+
+-- Frame bytes k .. e-1 to buffer bytes k ..; ok accumulated.
+def toDev{m}(a : {Loc dev Array[m] U8 | ini >= m} * Int[m] * Frm * Int * Int * Int) : Frm * Int =
+  let (b, mv, f, ok, k, e) = a
+  if below(k, e) = 1 then
+    let (f1, r, x) = rd8(f, k)
+    let kn = nameI k
+    iflt kn < mv as i then
+      let p = b[i]
+      let _ = store p (cvt U8 (bits and x 255))
+      tail toDev{m}(b, mv, f1, bits and ok r, k + 1, e)
+    else
+      ret (f1, 0)
+  else
+    ret (f, ok)
+
+-- Transmit, first half: the ARP request into the buffer and descriptor 0 armed.  The
+-- state, 0 and the frame's length, or a status (37, 38, 39).
+def txPut(c : Ptr own Net) : Ptr own Net * Int * Int =
+  let net = load c
+  let (tx, bs, mac, rx) = net
+  let (f, ea) = arpRequest(newFrm(42), mac, 167772687, 167772674)
+  if ea = 0 then
+    let <m, bt> = unpack bs
+    let (b, mv, bw) = bt
+    let (f1, len) = flen(f)
+    let (f2, ok) = toDev{m}(b, mv, f1, 1, 0, len)
+    if ok = 1 then
+      let <n, r> = unpack tx
+      let (d, sv, bd) = r
+      let s = txArmAt{n}(d, sv, 0, bw, len)
+      ret (c, s, len)
+    else
+      ret (c, 38, 0)
+  else
+    ret (c, 37, 0)
+
+-- Transmit, second half: descriptor 0 polled back (OWN clear, the rest as written).
+def txReap(a : Ptr own Net * Int) : Ptr own Net * Int =
+  let (c, len) = a
+  let net = load c
+  let (tx, bs, mac, rx) = net
+  let <n, r> = unpack tx
+  let (d, sv, bd) = r
+  let want = bits or 805306368 len
+  let s = txWaitAt{n}(d, sv, 0, want, txPolls(()))
+  ret (c, s)
+
+-- IntrStatus polled for TxOK (bit 2), at most n more times, then acknowledged.
+def txAck{e}(a : Dev[e] * Reg[e, 16, rw] * Int * Int) : Int =
+  let (dv, is, len, n) = a
+  let rr18 = mmioReadD[e, 16, rw, acq] (dv, is)
+  let (is1, x) = rr18
+  let v = toInt x
+  if v = 65535 then
+    tail fail(44)
+  else
+    if (bits and v 4) = 0 then
+      if n = 0 then
+        let _ = pText(2338623227815618932, 1802467444, 0)
+        ret 43
+      else
+        tail txAck{e}(dv, is1, len, bits wsub n 1)
+    else
+      let is2 = mmioWriteD[e, 16, rw, rel] (dv, (is1, cvt U16 4))
+      let _ = pLine(461425899636, len, 2, 0, 0)
+      ret 0
+
+-- Send the ARP request: txPut, TxPoll := NPQ, txReap, txAck; the state and 0, or a status.
+-- (No load in a block that names the index e: such a block is refused.)
+def txOne{e}(a : Dev[e] * Reg[e, 8, rw] * Reg[e, 16, rw] * Ptr own Net) : Ptr own Net * Int =
+  let (dv, tp, is, c) = a
+  let (c1, ps, len) = txPut(c)
+  if ps = 0 then
+    let tp1 = mmioWriteD[e, 8, rw, rel] (dv, (tp, cvt U8 64))
+    let (c2, st) = txReap(c1, len)
+    if st = 0 then
+      let sa = txAck{e}(dv, is, len, txPolls(()))
+      ret (c2, sa)
+    else
+      if st = 41 then
+        let _ = pText(2338623227815618932, 121459244562548, 0)
+        ret (c2, 41)
+      else
+        ret (c2, fail(st))
+  else
+    ret (c1, fail(ps))
+
+-- ---------------------------------------------------------------- receive (main)
+
+-- The bound on rxTake calls (one load of device memory each when nothing has arrived).
+def rxPolls(u : Unit) : Int =
+  ret 20000000
+
+-- Receive until the ARP reply to our request (from 10.0.2.2, for 10.0.2.15) arrives, at
+-- most n more rxTake calls: each other frame prints "rx skip <Frame.u verdict>", each
+-- dropped one "rx drop <RxSlice code>"; the reply prints "rx arp <sender MAC>" and gives 0.
+-- 45 nothing within the polls ("timeout rx"); RxSlice's 63 and 64 end the run.
+def rxLoop(a : Rx * Frm * Int) : Int =
+  let (r, f, n) = a
+  let (r1, g, v) = rxTake(r, f)
+  if v = 0 then
+    let (g1, vd, smac) = arpSender(g, 167772687)
+    if vd = 0 then
+      let _ = pLine(123636558100594, smac, 12, 0, 0)
+      ret 0
+    else
+      let _ = pLine(31641107605518450, vd, 2, 0, 0)
+      tail rxNext(r1, g1, n)
+  else
+    if v = 1 then
+      tail rxNext(r1, g, n)
+    else
+      if below(v, 63) = 1 then
+        let _ = pLine(31647734488397938, v, 2, 0, 0)
+        tail rxNext(r1, g, n)
+      else
+        tail fail(v)
+
+def rxNext(a : Rx * Frm * Int) : Int =
+  let (r, f, n) = a
+  if n = 0 then
+    let _ = pText(2338623227815618932, 30834, 0)
+    ret 45
+  else
+    tail rxLoop(r, f, bits wsub n 1)
+
+-- The receive side of the state: rxLoop from a fresh frame.
+def rxRun(c : Ptr own Net) : Int =
+  let net = load c
+  let (tx, bs, mac, rs) = net
+  let (r1, f) = rxBuf(rxOpen(rs))
+  tail rxLoop(r1, f, rxPolls(()))
+
+-- ---------------------------------------------------------------- link (main)
+
+-- The bound on main's polls of IntrStatus (one uncached read each; BMSR every 256).
+-- Sized for the board: at about 1 us per read, the board's 2.6 s from PHY attach to
+-- link-up needs at least about 2.6 M reads; 30 M leaves room and gives up after about
+-- 30 s if there is no link.  A counted wait until the language gives units a counter
+-- read, then a time bound from word 17.  Under QEMU a read goes through vfio-user and
+-- takes about 72 us (5 M polls took 360 s), so the no-partner case takes about 36 min.
+def linkPolls(u : Unit) : Int =
+  ret 30000000
+
+-- The link is up (BMSR bit 2): PHYSR gives the speed and duplex; then txOne.
+def linkUp{e}(a : Dev[e] * Reg[e, 8, rw] * Reg[e, 16, rw] * Reg[e, 32, rw] * Ptr own Net) : Int =
+  let (dv, tp, is, g, c) = a
+  let (g1, s, ok) = phyRead{e}(dv, g, 42036)
+  if ok = 0 then
+    tail fail(7)
+  else
+    let sp = speedOf(s)
+    if (bits and s 4) = 0 then
+      tail fail(17)
+    else
+      if sp = 0 then
+        tail fail(17)
+      else
+        let _ = pText(2337496988707088748, speedText(sp), duplexText(s))
+        let (c1, st) = txOne{e}(dv, tp, is, c)
+        if st = 0 then
+          tail rxRun(c1)
+        else
+          ret st
+
+-- Poll IntrStatus, at most n more times; BMSR on LinkChg and when k reaches 0.
+def loop{e}(a : Dev[e] * Reg[e, 8, rw] * Reg[e, 16, rw] * Reg[e, 32, rw] * Ptr own Net * Int * Int) : Int =
+  let (dv, tp, is, g, c, n, k) = a
+  let rr16 = mmioReadD[e, 16, rw, acq] (dv, is)
+  let (is1, x) = rr16
+  let v = toInt x
+  if v = 65535 then
+    tail fail(18)
+  else
+    if (bits and v 32) = 0 then
+      if k = 0 then
+        tail bmsr{e}(dv, tp, is1, g, c, n)
+      else
+        if n = 0 then
+          let _ = pText(2338623227815618932, 1802398060, 0)
+          ret 16
+        else
+          tail loop{e}(dv, tp, is1, g, c, bits wsub n 1, bits wsub k 1)
+    else
+      let is2 = mmioWriteD[e, 16, rw, rel] (dv, (is1, cvt U16 32))
+      tail bmsr{e}(dv, tp, is2, g, c, n)
+
+-- BMSR, read twice (its link bit latches low, so the second read is the present state): the
+-- link is up when the second read has the link (bit 2) and auto-negotiation complete (bit 5),
+-- as R-d's link wait in rtl_d.u: "wait <first read><second read> <polls used>", then linkUp;
+-- else back to polling.
+def bmsr{e}(a : Dev[e] * Reg[e, 8, rw] * Reg[e, 16, rw] * Reg[e, 32, rw] * Ptr own Net * Int) : Int =
+  let (dv, tp, is, g, c, n) = a
+  let (g1, b1, ok1) = phyRead{e}(dv, g, 41986)
+  let (g2, b2, ok2) = phyRead{e}(dv, g1, 41986)
+  if ok1 = 0 then
+    tail fail(7)
+  else
+    if ok2 = 0 then
+      tail fail(7)
+    else
+      if (bits and b2 36) = 36 then
+        let lp = linkPolls(())
+        let _ = pLine(1953063287, bits or (bits shl b1 16) b2, 8, bits wsub lp n, 8)
+        tail linkUp{e}(dv, tp, is, g2, c)
+      else
+        if n = 0 then
+          let _ = pText(2338623227815618932, 1802398060, 0)
+          ret 16
+        else
+          tail loop{e}(dv, tp, is, g2, c, bits wsub n 1, 255)
+def main(m : CB * ThreadId) : Int =
+  let (cb, t) = m
+  let <e, p> = unpack cb
+  let (dv, tp, is, g, cn, s) = p
+  if s = 0 then
+    ifnull cn then
+      tail fail(255)
+    else c =>
+      tail loop{e}(dv, tp, is, g, c, linkPolls(()), 255)
+  else
+    tail fail(s)

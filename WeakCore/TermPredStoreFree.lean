@@ -654,8 +654,8 @@ theorem ownPredStoreFree_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init 
     (hsc : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
       {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
       {Rf Rs : Res},
-      TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
-      StepScope cx th.term ∨ StepScopeR th.σs cx th.term)
+      TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → (¬ ∃ x nm a e, th.term = .let_ x (.ext nm a) e) →
+      EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs → StepScope cx th.term ∨ StepScopeR th.σs cx th.term)
     (h0 : TermViewInv.ViewInvR p k arch Sp c0)
     {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
     {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {E' : TEnv}
@@ -669,7 +669,7 @@ theorem ownPredStoreFree_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init 
   intro a cl h hcl ho hnp hPU hFW hh hnh
   obtain ⟨S0, ρ, η, cx, Rf, Rs, hCE, htid, hE, hT, htv, hFI, hsum, -, hm, -, -⟩ :=
     (X.inv.thr i th X.hth).env X.inv.clo
-  have hs := hsc X ⟨hCE, htid, hE, hT, htv, hFI, hsum⟩
+  have hs := hsc X (TermMain.hna_of_tstep (TermMain.hrA_of_prom X.hr hh)) ⟨hCE, htid, hE, hT, htv, hFI, hsum⟩
   have hi := hFI.1
   have eS : η.sto = cutSto Eg i := congrArg TEnv.sto hCE
   have eI : η.ini = Eg.ini := congrArg TEnv.ini hCE
@@ -677,7 +677,7 @@ theorem ownPredStoreFree_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init 
   have hhF : ∀ F, Eg.pfr a.label = some F → h ≤ F := by
     obtain ⟨h', hFW', -, hle⟩ := hPH i th S a X.hth ⟨cl, hcl, ho⟩ hnp hPU
     rw [FirstW_uniq hFW hFW']; exact hle
-  obtain ⟨-, hful⟩ := TermFul.tstep_fulfil (MemInv_promLt hm) (MemInv_nopair hm) X.hr
+  obtain ⟨-, hful⟩ := TermMain.tstep_fulfilA (MemInv_promLt hm) (MemInv_nopair hm) X.hr
   obtain ⟨m, hmt, hsw, -, -⟩ := hful h hh hnh
   obtain ⟨⟨m', hm', hml, -⟩, -⟩ := hFW
   have hmt' : c.mem[h]? = some m := hmt
@@ -710,7 +710,7 @@ theorem ownPredStoreFree_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init 
           · obtain ⟨-, rt, rv, μr, ru, hea, hev, hcr, hb, hus⟩ := hu
             have hle := pub_low (k := k) hm hCE hcl ho hPU hsto hmo
               (hvr _ _ _ pw hea (List.mem_singleton_self _)) hhF
-            have hr := X.hr
+            have hr := (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))
             rw [TermLocal.tstep_let_gen hterm rfl, List.mem_map] at hr
             obtain ⟨⟨s', t', ws'⟩, hin, hreq⟩ := hr
             rw [← hreq] at hnh
@@ -727,7 +727,7 @@ theorem ownPredStoreFree_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init 
           · obtain ⟨-, rt, rv, μr, ru, hea, hev, hcr, hb, hus⟩ := hu
             have hle := pub_low (k := k) hm hCE hcl ho hPU hsto hmo
               (hvr _ _ _ pw hea (List.mem_singleton_self _)) hhF
-            have hr := X.hr
+            have hr := (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))
             rw [TermLocal.tstep_let_gen hterm rfl, List.mem_map] at hr
             obtain ⟨⟨s', t', ws'⟩, hin, hreq⟩ := hr
             rw [← hreq] at hnh
@@ -778,7 +778,7 @@ theorem ownPredStoreFree_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init 
         · exact (own_false (b := a) (j := 0) hCE hcl ho hPU rfl rfl hsto hus' hini (by decide)).elim
         · have hle := pub_low (k := k) hm hCE hcl ho hPU hsto hmo
             (hvr _ _ _ pw hea (List.mem_singleton_self _)) hhF
-          have hr := X.hr
+          have hr := (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))
           rw [TermLocal.tstep_let_gen hterm rfl, List.mem_map] at hr
           obtain ⟨⟨s', t'', ws'⟩, hin, hreq⟩ := hr
           rw [← hreq] at hnh
@@ -794,7 +794,7 @@ theorem ownPredStoreFree_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init 
     · exact (own_false (b := a) (j := 0) hCE hcl ho hPU rfl rfl hsto hus' hini (by decide)).elim
     · have hle := pub_low (k := k) hm hCE hcl ho hPU hsto hmo
         (hvr _ _ _ pw hea (List.mem_singleton_self _)) hhF
-      have hr := X.hr
+      have hr := (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))
       simp only [tstep, hterm, hea, hee, hev, hb, List.mem_map] at hr
       obtain ⟨⟨mem', th'⟩, hst, hreq⟩ := hr
       rw [← hreq] at hnh

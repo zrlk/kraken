@@ -38,14 +38,14 @@ theorem reachW_step (P : Params) {st : State} (h : ReachW P st) (tree : EvTree S
   · rw [exec_w_mov2 st (hF.at hp (by decide))] at hex
     cases hex
     exact ⟨hF.goto (by simp [Reg64s.setXReg]) (by simp [Reg64s.setXReg]) rfl, 1, rfl, by decide⟩
-  · rw [exec_w_str st (hF.at hp (by decide)) hF.x1 hF.dd] at hex
+  · rw [exec_w_str st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     intro _
     exact ⟨hF.goto rfl rfl rfl, 2, rfl, by decide⟩
   · rw [exec_w_mov3 st (hF.at hp (by decide))] at hex
     cases hex
     exact ⟨hF.goto (by simp [Reg64s.setXReg]) (by simp [Reg64s.setXReg]) rfl, 3, rfl, by decide⟩
-  · rw [exec_w_stlr st (hF.at hp (by decide)) hF.x0 hF.df] at hex
+  · rw [exec_w_stlr st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     intro _
     exact ⟨hF.goto rfl rfl rfl, 4, rfl, by decide⟩
@@ -59,13 +59,13 @@ theorem cellW (P : Params) (hL : MpLocs P) (A : Arch) (st : State) (tree : EvTre
   obtain ⟨hF, i, hp, hi⟩ := h
   rcases hi with rfl | rfl | rfl | rfl | rfl
   · rw [exec_w_mov2 st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_w_str st (hF.at hp (by decide)) hF.x1 hF.dd] at hex
+  · rw [exec_w_str st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     exact ⟨fun _ => by
       show Pred.Pure ((mpGhost P).rel P.Dt) _
       rw [mpGhost_rel_ne (Ne.symm hL.fl_dt)]; exact Pred.emp_pure _, fun _ => trivial⟩
   · rw [exec_w_mov3 st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_w_stlr st (hF.at hp (by decide)) hF.x0 hF.df] at hex
+  · rw [exec_w_stlr st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     exact EvTree.relWrites_relStore rfl
   · rw [exec_end_w hF hp] at hex; cases hex
@@ -87,7 +87,7 @@ theorem reachR_step (P : Params) {st : State} (h : ReachR P st) (tree : EvTree S
     (hex : isa.exec st = some tree) : tree.All (ReachR P) := by
   obtain ⟨hF, i, hp, hi⟩ := h
   rcases hi with rfl | rfl | rfl | rfl
-  · rw [exec_r_ldar st (hF.at hp (by decide)) hF.x0 hF.df] at hex
+  · rw [exec_r_ldar st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     intro _
     exact ⟨hF.goto (by simp [Reg64s.setXReg]) (by simp [Reg64s.setXReg]) rfl, 2, rfl, by decide⟩
@@ -98,7 +98,7 @@ theorem reachR_step (P : Params) {st : State} (h : ReachR P st) (tree : EvTree S
     by_cases hz : BitVec.setWidth 32 st.st.1.regs.X3.toBitVec = 0#32
     · exact ⟨hF', 1, by simp [AtPos, hz], by decide⟩
     · exact ⟨hF', 3, by simp [AtPos, hz], by decide⟩
-  · rw [exec_r_ldr st (hF.at hp (by decide)) hF.x1 hF.dd] at hex
+  · rw [exec_r_ldr st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     intro _
     exact ⟨hF.goto (by simp [Reg64s.setXReg]) (by simp [Reg64s.setXReg]) rfl, 4, rfl, by decide⟩
@@ -111,9 +111,9 @@ theorem cellR (P : Params) (A : Arch) (st : State) (tree : EvTree State)
     tree.RelWrites A fun l v => Pred.Pure ((mpGhost P).rel l) v := by
   obtain ⟨hF, i, hp, hi⟩ := h
   rcases hi with rfl | rfl | rfl | rfl
-  · rw [exec_r_ldar st (hF.at hp (by decide)) hF.x0 hF.df] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_r_ldar st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_r_cbz st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_r_ldr st (hF.at hp (by decide)) hF.x1 hF.dd] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_r_ldr st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex; cases hex; exact fun _ => trivial
   · rw [exec_end_r hF hp] at hex; cases hex
 
 end Reader

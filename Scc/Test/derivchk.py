@@ -19,6 +19,13 @@ Per function (its `.type f, @function` line to the next), over the text:
   `hder` (`stk` or `sder`) value; a store copies the register's taint to the slot; a load from
   any other memory and a call's results are clean. At a safe point the registers the map lists
   get their tag's taint.
+* Sum words (Scc/Lower/Sum.lean, Scc/LAYOUT.md section 7: trace words are classified by
+  value). With the constant operand `c` of an `and` or `add` known (a constant load into the
+  register earlier in the same straight-line code): `and` with `0 <= c < 256` gives a clean
+  value (a niche slot or arm index, below 256); `and` with `c = -8` (untagging) keeps the
+  source's taint (an untagged reference is its base); `add` with `1 <= c <= 6` keeps `ref`
+  (a reference tagged with its niche slot). A conditional select (`cmov`, `csel`) copies its
+  operands' taints (their union), as a move does.
 * Liveness, backward (strong: a store to a dead slot does not use its register): slots read
   and written by the text (and the slots a map lists, read at its safe point); registers read
   and written, calls reading the argument registers, `ret`
@@ -91,10 +98,37 @@ def split_args(s):
     return out
 
 
+def known_consts(ins):
+    """Per instruction, the registers holding a known constant before it: constant loads in
+    straight-line code (forgotten at a label, a call and every other write of the register)."""
+    out, cur = [], {}
+    for pend, d in ins:
+        if pend:
+            cur = {}
+        out.append(dict(cur))
+        if d.flow in ('call', 'sys'):
+            cur = {}
+        if d.const is not None:
+            r, v, part = d.const
+            if part:
+                sh, x = part
+                if r in cur:
+                    cur[r] = (cur[r] & ~(0xffff << sh) | (x << sh)) % 2 ** 64
+            else:
+                cur[r] = v
+            for w in d.wregs - {r}:
+                cur.pop(w, None)
+        else:
+            for w in d.wregs:
+                cur.pop(w, None)
+    return out
+
+
 class Ins:
     """One decoded instruction: control flow, slot and register effects."""
     __slots__ = ('text', 'flow', 'target', 'load', 'store', 'rd_slots', 'wr_slots', 'taken',
-                 'rregs', 'wregs', 'move', 'src', 'dst', 'stk_src', 'addr', 'memload')
+                 'rregs', 'wregs', 'move', 'src', 'dst', 'stk_src', 'addr', 'memload',
+                 'const', 'alu', 'select')
 
     def __init__(self, text):
         self.text = text
@@ -113,6 +147,9 @@ class Ins:
         self.stk_src = False  # writes a stack address (a slot's address, sp or fp)
         self.addr = set()     # registers read only as a memory operand's base or index
         self.memload = False  # a load from memory other than a slot: its result is clean
+        self.const = None     # (reg, value, partial): a constant load (arm movk: partial)
+        self.alu = None       # (op 'and'/'add', dst, src reg, constant operand reg)
+        self.select = False   # a conditional select (cmov, csel): copies its operands' taints
 
 
 def x64_reg(tok):
@@ -209,6 +246,15 @@ def decode_x64(s):
         if (op.startswith('mov') and len(a) == 2 and '(' in a[0] and x64_reg(a[1])
                 and not X64_SLOT.match(a[0])):
             d.memload = True
+    if op in ('movq', 'movabsq') and len(a) == 2 and a[0].startswith('$') and x64_reg(a[1]):
+        try:
+            d.const = (x64_reg(a[1]), int(a[0][1:], 0) % 2 ** 64, False)
+        except ValueError:
+            pass
+    if op in ('andq', 'addq') and len(a) == 2 and x64_reg(a[0]) and x64_reg(a[1]):
+        d.alu = (op[:3], x64_reg(a[1]), x64_reg(a[1]), x64_reg(a[0]))
+    if op.startswith('cmov'):
+        d.select = True
     return d
 
 
@@ -305,6 +351,20 @@ def decode_arm(s, fpoff):
     d.addr = inmem - direct
     if op.startswith(('ld', 'swp', 'cas')) and any(x.startswith('[') for x in a) and d.load is None:
         d.memload = True
+    if op in ('movz', 'movk', 'movn', 'mov') and len(a) >= 2 and arm_reg(a[0]) and a[1].startswith('#'):
+        try:
+            v = int(a[1][1:], 0)
+            sh = int(a[2].split('#')[1]) if len(a) > 2 and 'lsl' in a[2] else 0
+            if op == 'movn':
+                v = ~(v << sh)
+            d.const = (arm_reg(a[0]), (v << sh if op != 'movn' else v) % 2 ** 64,
+                       (sh, v) if op == 'movk' else False)
+        except (ValueError, IndexError):
+            pass
+    if op in ('and', 'add') and len(a) == 3 and all(arm_reg(x) for x in a):
+        d.alu = (op, arm_reg(a[0]), arm_reg(a[1]), arm_reg(a[2]))
+    if op == 'csel':
+        d.select = True
     return d
 
 
@@ -640,6 +700,7 @@ ARCH = ['x64']  # the architecture of the text being analysed (main())
 def analyse(fn, maps, arch):
     """Findings (kind, function, label, location, taint) at the map keys of fn."""
     ins, lab = view(fn, arch)
+    consts = known_consts(ins)
     n = len(ins)
     if n == 0:
         return []
@@ -751,6 +812,30 @@ def analyse(fn, maps, arch):
                 if w not in (FP[arch], SP[arch]):
                     st[('r', w)] = frozenset()
             return st
+        if d.select:
+            t = frozenset()
+            for r in rr - d.addr:
+                t |= get(('r', r))
+            for w in ww:
+                if w not in (FP[arch], SP[arch]):
+                    st[('r', w)] = t
+            return st
+        if d.alu is not None and d.alu[3] in consts[k]:
+            op, dst, a0, cr = d.alu
+            c = consts[k][cr]
+            ta = get(('r', a0))
+            t = None
+            if op == 'and' and c < 256:
+                t = frozenset()
+            elif op == 'and' and c == 2 ** 64 - 8:
+                t = frozenset(SDER if x == STK else x for x in ta)
+            elif op == 'add' and 1 <= c <= 6 and ta <= {REF}:
+                t = ta
+            if t is not None:
+                for w in ww:
+                    if w not in (FP[arch], SP[arch]):
+                        st[('r', w)] = t
+                return st
         src = frozenset()
         for r in rr - d.addr:
             src |= get(('r', r))

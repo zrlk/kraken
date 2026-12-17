@@ -78,6 +78,13 @@ def EvTree.NoFault {σ : Type} : EvTree σ → Prop
   | .devRead _ _ _ vals ret => vals ≠ [] ∧ ∀ v, (ret v).NoFault
   | .devWrite _ _ _ _ ret => (ret ()).NoFault
 
+/-- `NoFault` of an alignment-checked access (rule H): the check passes and the
+access has no fault leaf. -/
+@[simp] theorem EvTree.noFault_accessChecked {σ : Type} {ok : Bool} {rule : String} {ds : Decls}
+    {a : BitVec 64} {n : Nat} {k : Loc → EvTree σ} :
+    (EvTree.accessChecked ok rule ds a n k).NoFault ↔ ok = true ∧ (EvTree.access ds a n k).NoFault := by
+  unfold EvTree.accessChecked; cases ok <;> simp [EvTree.NoFault]
+
 /-- A tree without faults has a sequential run the machine takes, at every
 memory. -/
 theorem EvTree.NoFault.seqOk {σ : Type} (tid : Nat) {t : EvTree σ} (h : t.NoFault) :

@@ -7,6 +7,7 @@ core checker; the refused forms are refused with their messages; spans, `--print
 signatures, and resynchronisation after errors.
 -/
 import WeakCore.USyntax
+import WeakCore.SceSyntax
 import WeakCore.SceRun
 import WeakCore.CoreTyping
 import WeakCore.TermRun
@@ -596,8 +597,216 @@ def devL (rhs : String) : String := devLHead ++ "  let p = " ++ rhs ++ "\n  ret 
 -- boundary pin: an operation keyword after the handle is not a length; the term reader refuses it, as today
 #guard refused (devL "devNew[U32] h load n") "expected a term"
 
+/-! ## (counter) `counter ()`: an arbitrary 64-bit value (tests T-C1..T-C4) -/
+def ctrW : String := "def f(u : Unit) : U64 =\n  let t = counter ()\n  ret t"
+-- T-C1: the core parser reads it, the checker accepts it, and it survives print-then-parse
+#guard match parseProg ctrW with
+  | .ok p => accepts (checkProg p) && coreRT p
+  | .error _ => false
+-- T-C2: `.u` reads the same text to the same core program
+#guard elabW ctrW == ctrW
+-- T-C3: a read-only restricted function may read the counter (T6)
+#guard match parseProg "restricted[fuel 6, stack 3, ro] def cond(u : Unit) : U64 =\n  let t = counter ()\n  ret t\n" with
+  | .ok p => accepts (checkProg p)
+  | .error _ => false
+-- T-C4: the word is reserved in both parsers, with the name-reader's message (Syntax `pName`)
+def ctrKwMsg : String := "'counter' is a keyword; write «counter» for a name"
+#guard match parseProg "def f(counter : Int) : Int =\n  ret counter" with
+  | .error e => (e.msg.splitOn ctrKwMsg).length > 1
+  | .ok _ => false
+#guard refused "def f(counter : Int) : Int = ret counter" ctrKwMsg
 
-/-! ## Window drop: `SceSyntax` and the window forms in `.u` source -/
+/-! ## (devMapR) `devMapR`: `devMap`'s types and step on a `dev` buffer (tests T-L1..T-L4) -/
+def dmW : String := "def f{d}(a : Dev[d] * Ptr dev U32) : U64 =\n  let m = devMap[d, U32] a\n  ret m"
+def dmrW : String := "def f{d}(a : Dev[d] * Ptr dev U32) : U64 =\n  let m = devMapR[d, U32] a\n  ret m"
+-- T-L1: the core parser reads it, the checker accepts it, and it survives print-then-parse (as `devMap`)
+#guard match parseProg dmrW, parseProg dmW with
+  | .ok p, .ok q => accepts (checkProg p) && coreRT p && accepts (checkProg q) && coreRT q
+  | _, _ => false
+-- T-L2: `.u` reads it to the same core text as `devMap`'s, but for the name
+#guard elabW dmrW == (elabW dmW).replace "devMap[" "devMapR["
+#guard ((elabW dmrW).splitOn "devMapR[").length == 2
+-- T-L3: a restricted function may not map (`isMapping`), with either name
+#guard ["devMap", "devMapR"].all fun o =>
+  match parseProg ("restricted[fuel 6, stack 3] def f{d}(a : Dev[d] * Ptr dev U32) : U64 =\n  let m = " ++ o ++ "[d, U32] a\n  ret m\n") with
+  | .ok p => !accepts (checkProg p)
+  | .error _ => false
+-- T-L4: the word is reserved in both parsers, with the name-reader's message (Syntax `pName`)
+def dmrKwMsg : String := "'devMapR' is a keyword; write «devMapR» for a name"
+#guard match parseProg "def f(devMapR : Int) : Int =\n  ret devMapR" with
+  | .error e => (e.msg.splitOn dmrKwMsg).length > 1
+  | .ok _ => false
+#guard refused "def f(devMapR : Int) : Int = ret devMapR" dmrKwMsg
+
+/-! ## (B3) `Line` is read as the built-in type only before `[` (tests T-B1..T-B5) -/
+-- T-B1: a type parameter named `Line` (core parser): accepted, and it survives print-then-parse
+#guard match parseProg "def f[Line](x : Line) : Line =\n  ret x" with
+  | .ok p => accepts (checkProg p) && coreRT p
+  | .error _ => false
+-- T-B2: a type alias named `Line` (core parser)
+#guard match parseProg "type Line = Int\ndef f(x : Line) : Int =\n  ret x" with
+  | .ok p => accepts (checkProg p)
+  | .error _ => false
+-- T-B3: `Line[l]` is still the built-in line type (`USyntax.parseTyE` is `Syntax.parseTy`, :2095)
+#guard (Syntax.parseTy "Line[3]").toOption == some (.opq (.line (.lit 3)))
+-- T-B4: `.u`: a unit constant named `Line` is accepted and is its number in an operand position
+#guard elabW "const Line = 3\ndef f(u : Unit) : Int =\n  let x = Line\n  ret x" ==
+  elabW "def f(u : Unit) : Int =\n  let x = 3\n  ret x"
+-- T-B5: `.u`: beside a constant `Line`, `Line[l]` still reads as the type (the token pass skips it)
+#guard ((elabW "const Line = 3\ndef g{l}(x : Line[l]) : Line[l] =\n  ret x").splitOn "Line[l]").length == 3
+
+/-! ## (Lend) `Lent[d, τ, k]`; the externs `lend/lnTry/takeBack/lnNew[d, τ, k] a`; the creation
+form `let x = lnNew[d, τ] h n else F` (asks `lnTry` first); tests T-L1..T-L9 -/
+-- T-L1: the type `Lent[d, τ, k]` (k innermost: `var 0`), print-then-parse; a narrow cell is refused
+#guard (Syntax.parseTy "Lent[d, U64, k]" (idx := ["d", "k"])).toOption ==
+  some (.opq (.lent (.var 1) (Ty.fix false .w64).lcell (.var 0)))
+def lentT : Ty := .opq (.lent (.lit 0) (Ty.prod (.fix false .w64) (.lanes false .w8)).lcell (.lit 4))
+#guard (Syntax.parseTy (Syntax.showType lentT)).toOption == some lentT
+#guard (Syntax.parseTy "Lent[0, U8, 4]").toOption.isNone
+#guard (Syntax.parseTy "Lent[0, Int, 4]").toOption.isNone
+-- T-L2: the four externs read and print in their written form
+#guard ["lend", "lnTry", "takeBack", "lnNew"].all fun w =>
+  match Syntax.parseOp (w ++ "[d, U64, 4] a") (idx := ["d"]) with
+  | .ok o => (Syntax.showOp {} { ivs := [some "d"] } o).startsWith (w ++ "[d, U64, 4] ") &&
+      ((Syntax.parseOp (Syntax.showOp {} { ivs := [some "d"] } o) (idx := ["d"])).toOption.map (Syntax.sameOp o) == some true)
+  | .error _ => false
+#guard match Syntax.parseOp "lnTry[d, LanesU8, 4] a" (idx := ["d"]) with
+  | .ok o => Syntax.sameOp o (.ext (.lnTry (.var 0) (.lanes false .w8) (.lit 4)) (.var "a"))
+  | .error _ => false
+def ringP : String := "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let p = (h, b)\n  let r = lend[d, U64, k] p\n  let (t, w) = r\n  let q = (t, n)\n  let b2 = takeBack[d, U64, k] q\n  let p2 = (h, b2)\n  let r2 = lend[d, U64, k] p2\n  ret ()"
+def lnChk (s : String) : Except String Unit := match parseProg s with
+  | .ok p => match checkProg p with
+    | .ok _ => .ok ()
+    | .error e => .error e
+  | .error e => .error s!"parse: {e.msg}"
+def lnRefusedWith (s msg : String) : Bool := match lnChk s with
+  | .ok _ => false
+  | .error e => (e.splitOn msg).length > 1
+-- T-L3: the creation form lowers to nameI, pair, lnTry, `if … = 0 then F else` nameI, pair, lnNew
+#guard match parseProg ringP with
+  | .ok [d] => match d.body with
+    | .split _ _ _ (.let_ "b%k" (.nameI (.var "n")) (.let_ "b%a" (.pair (.var "h") (.var "b%k"))
+        (.let_ "b%s" (.ext (.lnTry _ _ (.var 0)) (.var "b%a")) (.ifeq (.var "b%s") (.lit 0) (.ret .unit)
+          (.let_ "b%j" (.nameI (.var "b%k")) (.let_ "b%b" (.pair (.var "h") (.var "b%j"))
+            (.let_ "b" (.ext (.lnNew _ _ (.var 0)) (.var "b%b")) _))))))) => true
+    | _ => false
+  | _ => false
+-- T-L4: the ring lnNew → lend → takeBack → lend is accepted (own take-back: the buffer can be lent again)
+#guard (lnChk ringP).toOption.isSome
+#guard acceptsU ringP
+-- T-L5: `lnNew[d, τ] h n` with no failure branch is refused (both parsers)
+#guard (parseProg "def f{d}(a : Dev[d] * Int) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n\n  ret ()").toOption.isNone
+#guard !acceptsU "def f{d}(a : Dev[d] * Int) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n\n  ret ()"
+-- T-L6: a narrow cell is refused at creation (both parsers)
+#guard (parseProg "def f{d}(a : Dev[d] * Int) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U8] h n else ret ()\n  ret ()").toOption.isNone
+#guard !acceptsU "def f{d}(a : Dev[d] * Int) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U8] h n else ret ()\n  ret ()"
+-- T-L7: a token of another device is refused by takeBack (the checker's argument test: tyEq on `Lent`)
+#guard lnRefusedWith "def f{d, e, k}(a : Dev[d] * (Lent[e, U64, k] * Int[k])) : Unit =\n  let (h, r) = a\n  let b = takeBack[d, U64, k] r\n  ret ()" "the argument does not have the extern's type"
+-- T-L8: the lowering's names cannot be written in the source
+#guard (parseProg "def f{d}(a : Dev[d] * Int) : Unit =\n  let (h, n) = a\n  let «b%s» = 0\n  let b = lnNew[d, U64] h n else ret ()\n  ret ()").toOption.isNone
+-- T-L9: the four words are reserved in both parsers, with the name-reader's message (Syntax `pName`)
+#guard ["lnNew", "takeBack", "lend", "lnTry"].all fun w =>
+  (match parseProg ("def f(" ++ w ++ " : Int) : Int =\n  ret " ++ w) with
+   | .error e => (e.msg.splitOn s!"'{w}' is a keyword; write «{w}» for a name").length > 1
+   | .ok _ => false) &&
+  refused ("def f(" ++ w ++ " : Int) : Int = ret " ++ w) s!"'{w}' is a keyword; write «{w}» for a name"
+
+/-! ## (lendTry) the extern `lendTry[d, τ, k] a`; the lend form `let p = lend[d, τ] h b n else F` (asks `lendTry` first;
+on `F` the buffer was never passed and is still owned); tests T-F1..T-F9 -/
+-- T-F1: the extern reads and prints in its written form
+#guard match Syntax.parseOp "lendTry[d, U64, 4] a" (idx := ["d"]) with
+  | .ok o => Syntax.sameOp o (.ext (.lendTry (.var 0) (.fix false .w64) (.lit 4)) (.var "a")) &&
+      (Syntax.showOp {} { ivs := [some "d"] } o).startsWith "lendTry[d, U64, 4] " &&
+      ((Syntax.parseOp (Syntax.showOp {} { ivs := [some "d"] } o) (idx := ["d"])).toOption.map (Syntax.sameOp o) == some true)
+  | .error _ => false
+def lendP : String := "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let p = lend[d, U64] h b n else ret ()\n  let (t, w) = p\n  ret ()"
+/-- The lend form's lowering: nameI, pair, lendTry, `if … = 0 then F else` nameI, pair, lend. -/
+def lendLow : Expr → Bool
+  | .let_ "p%k" (.nameI (.var "n")) (.let_ "p%a" (.pair (.var "h") (.var "p%k"))
+      (.let_ "p%s" (.ext (.lendTry _ _ (.var 0)) (.var "p%a")) (.ifeq (.var "p%s") (.lit 0) (.ret .unit)
+        (.let_ "p%j" (.nameI (.var "p%k")) (.let_ "p%b" (.pair (.var "h") (.var "b"))
+          (.let_ "p" (.ext (.lend _ _ (.var 0)) (.var "p%b")) _)))))) => true
+  | _ => false
+-- T-F2: under the creation's lowering (T-L3's shape), the lend form lowers to nameI, pair, lendTry,
+-- `if … = 0 then F else` nameI, pair, lend
+#guard match parseProg lendP with
+  | .ok [d] => match d.body with
+    | .split _ _ _ (.let_ _ _ (.let_ _ _ (.let_ _ _ (.ifeq _ _ _ (.let_ _ _ (.let_ _ _ (.let_ "b" _ e))))))) => lendLow e
+    | _ => false
+  | _ => false
+-- T-F3: lnNew → lend (asked first) is accepted (both parsers)
+#guard (lnChk lendP).toOption.isSome
+#guard acceptsU lendP
+-- T-F4: on the failure branch the buffer is still owned: `F` may lend it with the core extern (both parsers)
+def lendF : String := "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let p = lend[d, U64] h b n else let q = (h, b); let r = lend[d, U64, k] q; ret ()\n  ret ()"
+#guard (lnChk lendF).toOption.isSome
+#guard acceptsU lendF
+-- T-F5: `lend[d, τ] h b n` with no failure branch is refused (both parsers)
+#guard (parseProg "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let p = lend[d, U64] h b n\n  ret ()").toOption.isNone
+#guard !acceptsU "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let p = lend[d, U64] h b n\n  ret ()"
+-- T-F6: a narrow cell is refused at the lend form (both parsers)
+#guard (parseProg "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let p = lend[d, U8] h b n else ret ()\n  ret ()").toOption.isNone
+#guard !acceptsU "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let p = lend[d, U8] h b n else ret ()\n  ret ()"
+-- T-F7: the lowering's names cannot be written in the source
+#guard (parseProg "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let «p%s» = 0\n  let b = lnNew[d, U64] h n else ret ()\n  let p = lend[d, U64] h b n else ret ()\n  ret ()").toOption.isNone
+-- T-F8: the word is reserved in both parsers, with the name-reader's message (Syntax `pName`)
+#guard (match parseProg "def f(lendTry : Int) : Int =\n  ret lendTry" with
+   | .error e => (e.msg.splitOn "'lendTry' is a keyword; write «lendTry» for a name").length > 1
+   | .ok _ => false) &&
+  refused "def f(lendTry : Int) : Int = ret lendTry" "'lendTry' is a keyword; write «lendTry» for a name"
+-- T-F9: the extern is checked as `Dev[d] × Int[k] → Int`; a restricted function may not ask (`isMapping`)
+#guard (lnChk "def f{d, k}(a : Dev[d] * Int[k]) : Int =\n  let s = lendTry[d, U64, k] a\n  ret s").toOption.isSome
+#guard match parseProg "restricted[fuel 6, stack 3] def f{d, k}(a : Dev[d] * Int[k]) : Int =\n  let s = lendTry[d, U64, k] a\n  ret s\n" with
+  | .ok p => !accepts (checkProg p)
+  | .error _ => false
+
+/-! ## (devMapO) the peek-map `devMapO[d, τ, k] a` and `let (h2, b2, w) = devMapO[d, τ, k] h b` (tests T-R1..T-R8) -/
+-- T-R1: the core extern reads and prints in its written form
+#guard match Syntax.parseOp "devMapO[d, U64, 4] a" (idx := ["d"]) with
+  | .ok o => Syntax.sameOp o (.ext (.devMapO (.var 0) (.fix false .w64) (.lit 4)) (.var "a")) &&
+      (Syntax.showOp {} { ivs := [some "d"] } o).startsWith "devMapO[d, U64, 4] " &&
+      ((Syntax.parseOp (Syntax.showOp {} { ivs := [some "d"] } o) (idx := ["d"])).toOption.map (Syntax.sameOp o) == some true)
+  | .error _ => false
+def romP : String := "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let (h2, b2, w) = devMapO[d, U64, k] h b\n  let p = (h2, b2)\n  let r = lend[d, U64, k] p\n  ret ()"
+-- T-R2: the form lowers to pair, devMapO (peeking the pair), split into the new names
+#guard match parseProg romP with
+  | .ok [d] => match d.body with
+    | .split _ _ _ (.let_ _ _ (.let_ _ _ (.let_ _ _ (.ifeq _ _ _ (.let_ _ _ (.let_ _ _ (.let_ "b" _
+        (.let_ "w%p" (.pair (.var "h") (.var "b")) (.let_ "w" (.ext (.devMapO _ _ (.var _)) (.var "w%p"))
+          (.split (.var "w%p") "h2" "b2" _)))))))))) => true
+    | _ => false
+  | _ => false
+-- T-R3: the checker accepts it (both parsers), and the core text survives print-then-parse
+#guard (lnChk romP).toOption.isSome
+#guard acceptsU romP
+#guard coreRT (progU romP)
+#guard ((elabW romP).splitOn "devMapO[").length == 2
+-- T-R4: no shadowing: the old names `h`/`b` cannot be bound again (core parser, the checker's `bind`)
+#guard lnRefusedWith "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let (h, b, w) = devMapO[d, U64, k] h b\n  ret ()" "already bound (no shadowing)"
+-- T-R5: after the map the old buffer name is used up (affine): only `b2` carries on
+#guard lnRefusedWith "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let (h2, b2, w) = devMapO[d, U64, k] h b\n  let p = (h2, b)\n  let r = lend[d, U64, k] p\n  ret ()" "already used"
+-- T-R6: a restricted function may not map (`isMapping`)
+#guard match parseProg ("restricted[fuel 6, stack 3] " ++ romP) with
+  | .ok p => !accepts (checkProg p)
+  | .error _ => false
+-- T-R7: three names are required, and the lowering's name cannot be written in the source
+#guard (parseProg "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let «w%p» = 0\n  let b = lnNew[d, U64] h n else ret ()\n  let (h2, b2, w) = devMapO[d, U64, k] h b\n  ret ()").toOption.isNone
+#guard !acceptsU "def f{d, k}(a : Dev[d] * Int[k]) : Unit =\n  let (h, n) = a\n  let b = lnNew[d, U64] h n else ret ()\n  let (h2, b2) = devMapO[d, U64, k] h b\n  ret ()"
+-- T-R8: the word is reserved in both parsers, with the name-reader's message (Syntax `pName`)
+def dmoKwMsg : String := "'devMapO' is a keyword; write «devMapO» for a name"
+#guard match parseProg "def f(devMapO : Int) : Int =\n  ret devMapO" with
+  | .error e => (e.msg.splitOn dmoKwMsg).length > 1
+  | .ok _ => false
+#guard refused "def f(devMapO : Int) : Int = ret devMapO" dmoKwMsg
+
+/-! ## Window syntax (drop 1, folded in): the core parser/printer, the `SceSyntax` alias, `.u` source -/
+
+-- one parser: `SceSyntax` is `Syntax`
+example : @SceSyntax.parseProg = @Syntax.parseProg := rfl
+example : @SceSyntax.showProg = @Syntax.showProg := rfl
+example : @SceSyntax.pTy = @Syntax.pTy := rfl
+-- no word is reserved: the nine names are not keywords
+#guard Syntax.winOpNames.all (!Syntax.keywords.contains ·)
 
 namespace WinDrop
 
@@ -618,16 +827,16 @@ def form (n : ExtName) (s : String) : Bool :=
 #guard form (.mmioRS (.var 0) .w32 .rw .plain) "mmioReadS[d, 32, rw, plain] a"
 #guard form (.mmioWS (.var 0) .w8 .wo .rel) "mmioWriteS[d, 8, wo, rel] a"
 
-/-- The window types read back from `showTy`'s form (index names `[d, n]`); the core parser refuses them. -/
+/-- The window types read back from `showTy`'s form (index names `[d, n]`), in the core parser too (one parser). -/
 def tyForm (t : Ty) (s : String) : Bool :=
   showType t (idx := ["d", "n"]) == s && (SceSyntax.parseTy s (idx := ["d", "n"])).toOption == some t &&
-  (match parseTy s (idx := ["d", "n"]) with | .ok _ => false | .error _ => true)
+  (parseTy s (idx := ["d", "n"])).toOption == some t
 
 #guard tyForm (.opq (.winD (.var 1) (.var 0) 3 true .w64)) "Win[d, n, align 3, rw, 64]"
 #guard tyForm (.opq (.swin (.var 1) (.lit 16) 12 false .w32)) "SWin[d, 16, align 12, ro, 32]"
 #guard tyForm (.opq (.sreg (.var 1) .w32 .rw)) "SReg[d, 32, rw]"
 
-/-- (i) Window programs: print → parse gives the same program, and the core parser refuses the printed text. -/
+/-- (i) Window programs: print → parse gives the same program, also through the core names (one parser). -/
 def winDecls : List Decl :=
   [Q1Probe.walkDecl .ro 12, Q1Probe.walkDecl .rw 3, Q1Probe.atLeastDecl, Q1Probe.checkedReadDecl,
    WinShareTest.shareRead true .plain, WinShareTest.reuseAfterShare, WinShareTest.carveShared,
@@ -637,11 +846,13 @@ def winProgs : List Prog := [WinStartBoard.winProg, WinShareBoard.progF, WinShar
 def sceRT (p : Prog) : Bool := match SceSyntax.parseProg (SceSyntax.showProg p) with
   | .ok q => q.length == p.length && (p.zip q).all fun (a, b) => SceSyntax.sameDecl a b
   | .error _ => false
-def coreRefuses (p : Prog) : Bool := match parseProg (SceSyntax.showProg p) with | .ok _ => false | .error _ => true
+def coreRT (p : Prog) : Bool := match parseProg (showProg p) with
+  | .ok q => q.length == p.length && (p.zip q).all fun (a, b) => sameDecl a b
+  | .error _ => false
 
 #guard winDecls.all (SceSyntax.roundTrips ·)
 #guard winProgs.all sceRT
-#guard (winDecls.map ([·]) ++ winProgs).all coreRefuses
+#guard (winDecls.map ([·]) ++ winProgs).all coreRT
 -- all nine operations occur in the printed window programs
 #guard SceSyntax.winOpNames.all fun n =>
   ((winDecls.map ([·]) ++ winProgs).map SceSyntax.showProg).any fun s => (s.splitOn (n ++ "[")).length > 1
@@ -697,7 +908,8 @@ def sd{d, a}(q : (Win[d, a, align 12, ro, 32] * Int[a]) * U64) : Unit =
 #guard SceSyntax.winOpNames.all fun n => ((SceSyntax.showProg (progU winU)).splitOn (n ++ "[")).length > 1
 
 /-- No word is reserved: a window-free program whose block, call and variable are named like window operations
-reads and prints under `SceSyntax` exactly as under `Syntax`, and reads back; and the same `.u` source is accepted. -/
+reads (two blocks) and prints under `SceSyntax` exactly as under `Syntax`, and reads back; and the same text as
+`.u` source elaborates to two blocks that read back (A3: the guards check reading, not acceptance). -/
 def namesW : String := "
 def winShare[t](x : Int) : Int = ret x
 def regShare{r}(x : Int) : Int =
@@ -755,8 +967,8 @@ def frontW : SceFront.Front := SceFront.elaborate "w.u" [] fsW
   | none => false
 #guard SceRun.run ["w.u"] fsW == { stdout := SceText.header "w.u" ++ "\n" ++ SceSyntax.showProg frontW.prog ++ "\n" }
 #guard SceFront.rtCheck frontW.prog
--- the core round trip refuses the same program (the reason `rtCheck` reads through `SceSyntax`)
-#guard !(match parseProg (showProg frontW.prog) with | .ok _ => true | .error _ => false)
+-- one parser: the core round trip reads the same program back
+#guard (match parseProg (showProg frontW.prog) with | .ok _ => true | .error _ => false)
 
 /-- The core round trip, as `SceFront.rtCheck` was before the window syntax. -/
 def coreRtCheck (p : Prog) : Bool := match parseProg (showProg p) with
@@ -774,7 +986,7 @@ def plainUS : List String := [preludeU, em0U, scen, m1U, spiU, hexW, nW, shU, de
 #guard plainUS.all fun s => let r := SceRun.run ["p.u"] (fsOne s); r.code != 0 || r.stdout == emitOld s
 #guard (plainUS.filter fun s => (SceRun.run ["p.u"] (fsOne s)).code == 0).length == 5
 
-/-! ### `.w` input: read and printed with `SceSyntax` -/
+/-! ### `.w` input: read and printed with the core syntax -/
 
 def fsOneW (s : String) : SceRun.FS := fun f => if f == "p.w" then .ok s else .error s!"no such file ({f})"
 def winW : String := SceSyntax.showProg frontW.prog ++ "\n"

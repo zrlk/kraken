@@ -332,7 +332,7 @@ theorem mainCtxB {Λ : Scc.Sem.Layout} (h : placeOKAt pcfg Λ (O) = true) {jm : 
     omega
   have htop8 : (TOP h).toNat % 8 = 0 := by omega
   refine ⟨hF', hR0, by omega,
-    by show (-needDA n) % 8 = 0; omega, rfl, ?_, ?_, ?_, hL.rt, hL.mp, fun m hm => hL.unmapped m (hFF m hm).1, ?_,
+    by show (-needDA n) % 8 = 0; omega, rfl, ?_, ?_, ?_, hL.rt, hL.mp, fun m hm => hL.unmapped m (hFF m hm).1, hL.al, ?_,
     fun _ _ => ⟨fun _ => False, Spike.Lib.A64ConsumerS.FramesPlacedInI.nil _⟩, fun _ _ f hf => by simp at hf⟩
   · intro d hd
     rw [hdm] at hd
@@ -435,7 +435,7 @@ theorem mainPre_of (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout} (h 
       hsub hfit hc.hFO Spike.Lib.A64.Flow.Ret0.Inst.cfacts_c0 hp (good1_tail rfl) rfl hG0' fun _ h => h
   · exact hWsS_of (hcode jm dm hdm).hf (hcode jm dm hdm).h1 (hcode jm dm hdm).h16 hI hR hb16 hlo (by omega) hl8 hh8
       hsub hfit hc.hFO Spike.Lib.A64.Flow.Ret0.Inst.cfacts_c0 hp (good1_tail rfl) rfl hG0' fun _ h => h
-  · exact proW_bodyS hI (hcode jm dm hdm).hf (hcode jm dm hdm).h1 (hcode jm dm hdm).h16 (hcode jm dm hdm).hpro
+  · exact proW_bodyS (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly h).words_al _ ((Ly h).fld_mem (by decide))) hI (hcode jm dm hdm).hf (hcode jm dm hdm).h1 (hcode jm dm hdm).h16 (hcode jm dm hdm).hpro
       (spillsOk_of_paramSpill (hcode jm dm hdm).hf (hcode jm dm hdm).h1 (hcode jm dm hdm).hsp) hphP
       Spike.Lib.A64.Flow.Ret0.Inst.cfacts_c0 hp (good1_tail rfl)
       (fun σ c ⟨⟨⟨hc0, _, _, _, htp0⟩, _⟩, _⟩ =>
@@ -448,7 +448,7 @@ theorem mainPre_of (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout} (h 
     rw [htp] at hlim'
     rw [show tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit) = Ret0.limA (TP0 h) from
       Spike.Lib.A64.Flow.Ret0.tcbA_limA (htp0.trans htp)]
-    refine ⟨⟨hlim'.rt, hlim'.mp, hlim'.unmapped, fun v hv => ?_⟩, hfp, hsl, fun sl _ => ?_, .refl _⟩
+    refine ⟨⟨hlim'.rt, hlim'.mp, hlim'.unmapped, fun v hv => ?_, hlim'.al⟩, hfp, hsl, fun sl _ => ?_, .refl _⟩
     · rw [hsp0, ← hZU]; exact hlim'.room v hv
     · rw [henv]
       simp only [env1, params1R, hu]

@@ -80,7 +80,10 @@ theorem hw_st
       WriteTree (fun l _ => (∀ w, (l, w) ∉ c1) ∧ ∀ w, (l, w) ∉ c2) tree := by
   intro s c hAt _ tree he
   obtain ⟨hc, ha, hd, hdc⟩ := h s c hAt
-  rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hd (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
+  cases hal : EvTree.naturallyAligned 8 A with
+  | false => obtain ⟨_, hf⟩ := Spike.Lib.X64.WakePh.Tcb2W.exec_store_unal hc ha hd hal; rw [hf] at he; cases he; trivial
+  | true => ?_
+  rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hd hal (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
   cases he
   exact ⟨hA, fun _ => trivial⟩
 
@@ -93,7 +96,10 @@ theorem hw_stK {k : Int64}
       WriteTree (fun l _ => (∀ w, (l, w) ∉ c1) ∧ ∀ w, (l, w) ∉ c2) tree := by
   intro s c hAt _ tree he
   obtain ⟨hc, ha, hd, hdc⟩ := h s c hAt
-  rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hd (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
+  cases hal : EvTree.naturallyAligned 8 A with
+  | false => obtain ⟨_, hf⟩ := Spike.Lib.X64.WakePh.Tcb2W.exec_store_unal hc ha hd hal; rw [hf] at he; cases he; trivial
+  | true => ?_
+  rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hd hal (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
   cases he
   exact ⟨hA, fun _ => trivial⟩
 
@@ -106,7 +112,9 @@ theorem hw_xchg
       WriteTree (fun l _ => (∀ w, (l, w) ∉ c1) ∧ ∀ w, (l, w) ∉ c2) tree := by
   intro s c hAt _ tree he
   obtain ⟨hc, ha, hd, hdc⟩ := h s c hAt
-  rw [Kraken.Promising.Lower.X64.exec_xchg hc ha hd] at he
+  by_cases hok : A.toNat % 64 ≤ 56
+  case neg => obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_xchg_split hc ha hd hok; rw [hf] at he; cases he; trivial
+  rw [Spike.Lib.X64WakeMainR.exec_xchg_line hc ha hd hok] at he
   cases he
   rw [hdc, EvTree.access_empty]
   exact ⟨fun _ _ _ => hA, fun _ => trivial⟩
@@ -119,7 +127,10 @@ theorem hw_ld
       WriteTree (fun l _ => (∀ w, (l, w) ∉ c1) ∧ ∀ w, (l, w) ∉ c2) tree := by
   intro s c hAt _ tree he
   obtain ⟨hc, ha, hd, hdc⟩ := h s c hAt
-  rw [Kraken.Promising.Lower.X64.exec_load_agrees hc ha hd (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
+  cases hal : EvTree.naturallyAligned 8 A with
+  | false => obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_load_unal hc ha hd hal; rw [hf] at he; cases he; trivial
+  | true => ?_
+  rw [Kraken.Promising.Lower.X64.exec_load_agrees hc ha hd hal (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
   cases he
   exact fun _ => trivial
 
@@ -132,8 +143,9 @@ theorem hw_rmw
       WriteTree (fun l _ => (∀ w, (l, w) ∉ c1) ∧ ∀ w, (l, w) ∉ c2) tree := by
   intro s c hAt _ tree he
   obtain ⟨hc, ha, hd, hdc⟩ := h s c hAt
-  rw [Kraken.Promising.Lower.X64.exec_xaddG_agrees (w := .W64) hc ha hd
-    (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
+  by_cases hok : A.toNat % 64 ≤ 56
+  case neg => obtain ⟨_, hf⟩ := Spike.Lib.X64.AllocG.exec_xadd_splitG hc ha hd hok; rw [hf] at he; cases he; trivial
+  rw [Spike.Lib.X64.AllocG.exec_xadd_lineG hc ha hd hok (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
   cases he
   exact ⟨fun _ _ _ => hA, fun _ => trivial⟩
 
@@ -497,6 +509,7 @@ theorem st0W {q : TiG} (htcb : q.tcb = tcb2 L) (hun : ∀ m, F m → Mem.loadInt
   rw [htcb] at ha'
   obtain ⟨-, -, hdc, -, σ, hA, hD, hJ⟩ := hAt
   have hex := Kraken.Promising.Lower.X64.exec_store_agrees hc ha' (hun _ hD)
+    (Spike.Lib.Align.al_of_toNat (Spike.Lib.Align.toNat_add8 (k := 136) (L.words_al _ L.pin_mem) (by decide)))
     (Spike.Lib.X64.agrees_of_decls hdc _ _)
   have hV : (s.st.1.regs.get (.low .rax .W64)).setWidth 128 = (tcb2 L).setWidth 128 := by
     rw [Spike.Lib.X64.Reg64s.get_low64, hA.regs, Reg64s.get64_rax, hJ.2.2.1, htcb]

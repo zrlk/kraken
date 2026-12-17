@@ -44,9 +44,10 @@ theorem solo_pub_split {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {
   | havoc hs hrest _ =>
       intro th1 y a e hth hterm
       exfalso
-      have hh := hs.havocT hth
-      rw [hterm] at hh
-      simp [HavocT] at hh
+      rcases hs.havocT hth with hh | ⟨⟨_, _, _, _, ht, -⟩, -⟩
+      · rw [hterm] at hh
+        simp [HavocT] at hh
+      · rw [hterm] at ht; cases ht
 
 /-- **(P2) The site of a fulfilling write at count 0**: a thread step from `c` (♭ `OwnXLeB … 0`) that fulfils
 an own promise `t` at label `x` writes an initialised unit of the lineage env `E`, which is `InitRr`, or

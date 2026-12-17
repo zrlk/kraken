@@ -197,7 +197,8 @@ theorem userCallW_main_ofPlaceOK {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true
     (himm : i = Spike.Lib.LowerNode.immsOf d)
     (hwr : ∀ (R' : Region) (F' : MachineData → Prop), R'.base.toNat % 16 = 0 → R'.lo ≤ -48 → 0 ≤ R'.hi →
       ∀ c s c', At (RuntimeLayout.ofPlaceOK h i).exe (RuntimeLayout.ofPlaceOK h i).endPc R' F'
-        (A64.Abort.N (RuntimeLayout.ofPlaceOK h i).lab A64.Abort.overflow c .svc) s c' → Dt s) :
+        (A64.Abort.N (RuntimeLayout.ofPlaceOK h i).lab A64.Abort.overflow c .svc) s c' → Dt s)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Rt.UserCallW (fun s c => Spike.Lib.A64Consumer.SFacts (RuntimeLayout.ofPlaceOK h i).Λ
         (μ (RuntimeLayout.ofPlaceOK h i)) (Spike.Lib.A64.PhRec.own (RuntimeLayout.ofPlaceOK h i)) rS
         (Spike.Lib.A64.PhRec.Tk (RuntimeLayout.ofPlaceOK h i)) lbl s c Dt)
@@ -206,7 +207,7 @@ theorem userCallW_main_ofPlaceOK {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true
         (Spike.Lib.A64.PhRec.own (RuntimeLayout.ofPlaceOK h i)) lbl lsize)
       (RuntimeLayout.ofPlaceOK h i).exe (RuntimeLayout.ofPlaceOK h i).endPc R F fn Z D
       (Int64.ofInt cx.frame) (UPost [d] lbl Spike.Lib.A64Consumer.c0) ra Spike.Lib.A64Consumer.c0 tp :=
-  userCallW_main hd hf h1 h16 hpro hr hbody (Spike.Lib.A64.PhRec.instOk_ofPlaceOK h i) hD hD8 hphB hphP hC0 hmr
+  userCallW_main (hL8 := hL8) hd hf h1 h16 hpro hr hbody (Spike.Lib.A64.PhRec.instOk_ofPlaceOK h i) hD hD8 hphB hphP hC0 hmr
     hun hsub hfit hFO hab (hprog_ofPlaceOK h i) (Spike.Lib.A64.PhRec.abortPhOk_ofPlaceOK h i) himm
     (hrel_ofPlaceOK h i) (htk_ofPlaceOK h i)
     (hk_ofPlaceOK h i) (hKex_ofPlaceOK h i) (hms_ofPlaceOK h i) rfl hwr

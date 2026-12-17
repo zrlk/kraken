@@ -78,11 +78,12 @@ theorem wcPreW_wcG (a : BitVec 64) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hR
       ∀ m, F m → Mem.loadInt m.dmem w 8 = none)
     (hno : ∀ q : Call, q.OKB ms L.lab → ∀ w : BitVec 64,
       (w = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ w.toNat = q.hdrAt ms o) →
-      ∀ j v, (⟨w, 8⟩, v) ∉ ownW L a j) :
+      ∀ j v, (⟨w, 8⟩, v) ∉ ownW L a j)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     WcPreW (fun s _ => SFactsSt2 Λ (Spike.Lib.A64.PhRec.μ L) (ownG L a) s) (Spike.Lib.A64.PhRec.K L rS)
       L.exe L.endPc R F ms J0 Jc := by
   obtain ⟨hR', hal'⟩ := wAR_ok hR hal hRlo hhi
-  refine ⟨proW_wcG hp hlo hΛ hlab hsite a hR hal (by omega) hhi htp hmr hun,
+  refine ⟨proW_wcG hp hlo hΛ hlab hsite a hR hal (by omega) hhi htp hmr hun (hL8 := hL8),
     eW_wcG hp hlo hΛ hlab hsite a hR hal hRlo hhi, fun q hq hra => ?_⟩
   exact allocW_wcG hp hlo hΛ hlab hsite a hR' hal' (by simp [Spike.Lib.Region.callee])
     (by simp [Spike.Lib.Region.callee]) (by simp [Spike.Lib.Region.callee]) (by simp [Spike.Lib.Region.callee])
@@ -98,13 +99,14 @@ theorem wcResW_wcG (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -1
     {S Q : WeakMem.AllocLabel → Nat → Spike.Lib.Ctl → Prop}
     (hsep : ntA L.lab ≠ L.pnA ∧ ntA L.lab ≠ L.lockA ∧ ntA L.lab ≠ L.freeNA ∧ ntA L.lab ≠ L.nextA)
     (hmN : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 Λ) true ⟨ntA L.lab, 8⟩ = true)
-    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none) :
+    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     WcResW (fun s _ => SFactsSt2 Λ (Spike.Lib.A64.PhRec.μ L) (ownG L (ntA L.lab)) s)
       (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F ms J0 S Q := by
   obtain ⟨hR', hal'⟩ := rAR_ok hR hal hRlo hhi
   refine ⟨fenceW_wcG hp hlo hΛ hlab hsite (ntA L.lab),
     resBlW_wcG hp hlo hΛ hlab hsite (ntA L.lab) hR hal (by omega) hhi, fun g hra => ?_⟩
-  exact reserveW_wcG hp hlo hΛ hlab hsite hsep hR' hal' (by simp [Spike.Lib.Region.callee])
+  exact reserveW_wcG (hN8 := hN8) hp hlo hΛ hlab hsite hsep hR' hal' (by simp [Spike.Lib.Region.callee])
     (by simp [Spike.Lib.Region.callee]) g hra hmN (fun m hm => hunN m hm.1)
 
 end Inst

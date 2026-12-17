@@ -186,6 +186,31 @@ theorem mk {i j : Nat} (hS : Static ds t n r u.st) (hpc : u.st.st.2 = pcT i) (hi
   rw [so, su]; exact heff
 
 omit hS in
+/-- **An `.ok` outcome rules out the faulting branch of a cell** (rule H). -/
+theorem okA {P : Prop} {b : Bool} (h1 : b = true → P) (h2 : b = false → ∃ m, isa.exec u.st = some (.fault m)) :
+    P := by
+  cases b
+  · obtain ⟨m, hex⟩ := h2 rfl
+    obtain ⟨_, _, hr, -⟩ := TicketStep.stepOne_out Arch.tso tid hex hs ho
+    simp [runTree] at hr
+  · exact h1 rfl
+
+omit hS in
+/-- An alignment-checked access through the declarations: a fault
+(misaligned or unresolved) has no outcome. -/
+theorem accessC_ok {ok : Bool} {rule : String} {a : BitVec 64} {sz : Nat} {k : Loc → EvTree isa.State}
+    (hex : isa.exec u.st = some (EvTree.accessChecked ok rule u.st.decls a sz k)) :
+    ∃ l, isa.exec u.st = some (k l) := by
+  unfold EvTree.accessChecked EvTree.access at hex
+  split at hex
+  · split at hex
+    · exact ⟨_, hex⟩
+    · obtain ⟨_, _, hr, -⟩ := TicketStep.stepOne_out Arch.tso tid hex hs ho
+      simp [runTree] at hr
+  · obtain ⟨_, _, hr, -⟩ := TicketStep.stepOne_out Arch.tso tid hex hs ho
+    simp [runTree] at hr
+
+omit hS in
 /-- An access through the declarations: a fault has no outcome. -/
 theorem access_ok {a : BitVec 64} {sz : Nat} {k : Loc → EvTree isa.State}
     (hex : isa.exec u.st = some (EvTree.access u.st.decls a sz k)) :
@@ -214,25 +239,25 @@ theorem thread_step (hpc : PcOK r u.st) : StepOK ds t n r u mem o := by
   rcases hil with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · -- 1: `movl $1,(%rbx)`
     obtain rfl := hz (by decide)
-    obtain ⟨hst, h⟩ := spec_store_p _ _ (exec_st1 _ (hat (by decide)) (by rw [hS.decls]; exact hD)
-      (hS.rbx rfl) (hS.dd rfl)) hs ho
+    obtain ⟨hst, h⟩ := spec_store_p _ _ (okA hs ho (exec_st1 _ (hat (by decide)) (by rw [hS.decls]; exact hD)
+      (hS.rbx rfl) (hS.dd rfl)) (exec_st1_f _ (hat (by decide)) (hS.rbx rfl) (hS.dd rfl))) hs ho
     exact mk hS hpc hi hst (by decide) rfl K (by simp [PcI]) (fun _ _ _ _ => rfl) (by simp) (by simp)
       (.inr ⟨_, WEff.of_store h, by simp [sOf, topL], by simp [Q, topL]⟩)
   · -- 3: `movq (%rdi),%rax`
     obtain rfl := hz (by decide)
-    obtain ⟨g, hg, hex⟩ := exec_ld 3 (.inl rfl) _ (hat (by decide)) hdT hS.rdi hS.dt
+    obtain ⟨g, hg, hex⟩ := okA hs ho (exec_ld 3 (.inl rfl) _ (hat (by decide)) hdT hS.rdi hS.dt) (exec_ld_f 3 (.inl rfl) _ (hat (by decide)) hS.rdi hS.dt)
     obtain ⟨ts, v, hst, -, hlw, hm, hp, -⟩ := spec_load _ _ hex hs ho
     exact mk hS hpc hi hst (by decide) rfl (hg v).1 (by simp [PcI]) (by simp) (fun _ hl => by rw [(hg v).2, hlw hl])
       (by simp) (.inl ⟨hm, hp, by simp [sOf]⟩)
   · -- 4: `movq %rax,8(%rbx)`
     obtain rfl := hz (by decide)
-    obtain ⟨hst, h⟩ := spec_store_p _ _ (exec_st4 _ (hat (by decide)) (by rw [hS.decls]; exact hN)
-      (hS.rbx rfl) (hS.dn rfl)) hs ho
+    obtain ⟨hst, h⟩ := spec_store_p _ _ (okA hs ho (exec_st4 _ (hat (by decide)) (by rw [hS.decls]; exact hN)
+      (hS.rbx rfl) (hS.dn rfl)) (exec_st4_f _ (hat (by decide)) (hS.rbx rfl) (hS.dn rfl))) hs ho
     exact mk hS hpc hi hst (by decide) rfl K (by simp [PcI]) (fun _ _ _ _ => rfl) (by simp) (by simp)
       (.inr ⟨_, WEff.of_store h, by simp [sOf, hloc], by simp [Q, hloc]⟩)
   · -- 5: `lock cmpxchgq %rbx,(%rdi)`
     obtain rfl := hz (by decide)
-    obtain ⟨g, hg, hex⟩ := exec_cas 5 (.inl ⟨rfl, rfl⟩) _ (hat (by decide)) hdT hS.rdi hS.dt
+    obtain ⟨g, hg, hex⟩ := okA hs ho (exec_cas 5 (.inl ⟨rfl, rfl⟩) _ (hat (by decide)) hdT hS.rdi hS.dt) (exec_cas_f 5 (.inl ⟨rfl, rfl⟩) _ (hat (by decide)) hS.rdi hS.dt)
     obtain ⟨tr, old, hst, -, hlw, hcase⟩ := spec_rmwo_p_tso _ _ rfl hex hs ho
     obtain ⟨hK, hzf, -⟩ := hg old
     refine mk hS hpc hi hst (by decide) rfl hK (by simp [PcI]) (by simp) (by simp)
@@ -269,7 +294,7 @@ theorem thread_step (hpc : PcOK r u.st) : StepOK ds t n r u mem o := by
     rw [stepOne_end' hS hpc] at hs; cases hs
   · -- 11: `movq (%rdi),%rax`
     have r1 := hnz (by decide)
-    obtain ⟨g, hg, hex⟩ := exec_ld 11 (.inr rfl) _ (hat (by rw [e1 r1]; decide)) hdT hS.rdi hS.dt
+    obtain ⟨g, hg, hex⟩ := okA hs ho (exec_ld 11 (.inr rfl) _ (hat (by rw [e1 r1]; decide)) hdT hS.rdi hS.dt) (exec_ld_f 11 (.inr rfl) _ (hat (by rw [e1 r1]; decide)) hS.rdi hS.dt)
     obtain ⟨ts, v, hst, -, hlw, hm, hp, -⟩ := spec_load _ _ hex hs ho
     exact mk hS hpc hi hst (by rw [p1 r1]; decide) rfl (hg v).1 (by simp [PcI]) (by simp)
       (fun _ hl => by rw [(hg v).2, hlw hl]) (by simp) (.inl ⟨hm, hp, by simp [sOf]⟩)
@@ -295,13 +320,13 @@ theorem thread_step (hpc : PcOK r u.st) : StepOK ds t n r u mem o := by
   · -- 14: `movq 8(%rax),%rcx`
     have r1 := hnz (by decide)
     obtain ⟨g, hg, hex⟩ := exec_ld14 _ (hat (by rw [e1 r1]; decide)) (hS.d8 r1 _)
-    obtain ⟨l, hex⟩ := access_ok hs ho hex
+    obtain ⟨l, hex⟩ := accessC_ok hs ho hex
     obtain ⟨ts, v, hst, -, -, hm, hp, -⟩ := spec_load _ _ hex hs ho
-    exact mk hS hpc hi hst (by rw [p1 r1]; decide) rfl (hg v).1 (by simp [PcI]) (fun _ _ _ _ => (hg v).2)
+    exact mk hS hpc hi hst (by rw [p1 r1]; decide) rfl (hg v).1 (by simp [PcI]) (fun _ _ _ _ => (hg v).2.1)
       (by simp) (by simp) (.inl ⟨hm, hp, by simp [sOf]⟩)
   · -- 15: `lock cmpxchgq %rcx,(%rdi)`
     have r1 := hnz (by decide)
-    obtain ⟨g, hg, hex⟩ := exec_cas 15 (.inr ⟨rfl, rfl⟩) _ (hat (by rw [e1 r1]; decide)) hdT hS.rdi hS.dt
+    obtain ⟨g, hg, hex⟩ := okA hs ho (exec_cas 15 (.inr ⟨rfl, rfl⟩) _ (hat (by rw [e1 r1]; decide)) hdT hS.rdi hS.dt) (exec_cas_f 15 (.inr ⟨rfl, rfl⟩) _ (hat (by rw [e1 r1]; decide)) hS.rdi hS.dt)
     obtain ⟨tr, old, hst, -, hlw, hcase⟩ := spec_rmwo_p_tso _ _ rfl hex hs ho
     obtain ⟨hK, hzf, -⟩ := hg old
     refine mk hS hpc hi hst (by rw [p1 r1]; decide) rfl hK (by simp [PcI]) (by simp) (by simp)
@@ -335,7 +360,7 @@ theorem thread_step (hpc : PcOK r u.st) : StepOK ds t n r u mem o := by
   · -- 18: `movl (%rax),%r11d`
     have r1 := hnz (by decide)
     obtain ⟨g, hg, hex⟩ := exec_ld18 _ (hat (by rw [e1 r1]; decide)) (hS.d4 r1 _)
-    obtain ⟨l, hex⟩ := access_ok hs ho hex
+    obtain ⟨l, hex⟩ := accessC_ok hs ho hex
     obtain ⟨ts, v, hst, -, -, hm, hp, -⟩ := spec_load _ _ hex hs ho
     exact mk hS hpc hi hst (by rw [p1 r1]; decide) rfl (hg v).1 (by simp [PcI]) (fun _ _ _ _ => (hg v).2)
       (by simp) (by simp) (.inl ⟨hm, hp, by simp [sOf]⟩)
@@ -356,7 +381,7 @@ theorem step_reads (hpc : PcOK r u.st) (h3 : pos u = 3 ∨ pos u = 11) :
   have hi' : i = 3 ∨ i = 11 := by rwa [pos, hpc, posOf_pcT (mem_tPcs hi)] at h3
   have he : i ≠ endP r := by
     unfold endP; split <;> rcases hi' with rfl | rfl <;> first | decide | (simp_all [pcsR])
-  obtain ⟨g, -, hex⟩ := exec_ld i hi' _ (hS.at hi he hpc) (by rw [hS.decls]; exact hT) hS.rdi hS.dt
+  obtain ⟨g, -, hex⟩ := okA hs ho (exec_ld i hi' _ (hS.at hi he hpc) (by rw [hS.decls]; exact hT) hS.rdi hS.dt) (exec_ld_f i hi' _ (hS.at hi he hpc) hS.rdi hS.dt)
   obtain ⟨ts, v, -, -, -, -, -, ν, hl⟩ := spec_load _ _ hex hs ho
   exact ⟨ts, v, ν, hl⟩
 

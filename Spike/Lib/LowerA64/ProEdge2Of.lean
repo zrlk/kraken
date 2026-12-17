@@ -190,8 +190,9 @@ theorem proEdge2_of {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 → Li
       (ms0.rt (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat ∧
         ms0.mp ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ false ∧
         (∀ m, F m → Mem.loadInt m.dmem (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)) 8 = none) ∧
-        ∀ v : Val, ms0.G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
+        (∀ v : Val, ms0.G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (Int64.ofInt c.cx.frame).toBitVec).toNat) ∧
+        (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0) ∧
       σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧ σ.regs.TPIDR_EL0 = tp ∧ LocalRun p c0 c' ∧
       ∀ sl : Int → BitVec 64,
         (∀ pr r, (pr, r) ∈ prs.zip argRegs → ∀ k, rsOf c.cx pr = some k → sl k = (σ.regs.getXReg r).toBitVec) →
@@ -202,8 +203,8 @@ theorem proEdge2_of {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 → Li
   have h1 := c.h1
   have hF64 : (Int64.ofInt c.cx.frame).toInt = c.cx.frame := toInt_ofInt_small (by omega) (by omega)
   intro σ c' hJ
-  obtain ⟨⟨hrt, hmp, hld, hG⟩, h29, h30, htp, hc0, hN⟩ := hedge σ c' hJ
-  refine ⟨hrt, hmp, hld, fun v hv => ⟨hG v hv, fun σ' hr hsl => ?_⟩⟩
+  obtain ⟨⟨hrt, hmp, hld, hG, hal8⟩, h29, h30, htp, hc0, hN⟩ := hedge σ c' hJ
+  refine ⟨hal8, hrt, hmp, hld, fun v hv => ⟨hG v hv, fun σ' hr hsl => ?_⟩⟩
   have hfr : FrJ fp ra σ'.slot := by
     rw [hsl, hF64]
     have h16 := stSlots_off (-(c.cx.frame : Int)) σ'.regs c.ps (frSlot σ) (-16)
@@ -234,8 +235,9 @@ theorem proEdge2_ofSpills {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 
       (ms0.rt (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat ∧
         ms0.mp ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ false ∧
         (∀ m, F m → Mem.loadInt m.dmem (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)) 8 = none) ∧
-        ∀ v : Val, ms0.G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
+        (∀ v : Val, ms0.G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (Int64.ofInt c.cx.frame).toBitVec).toNat) ∧
+        (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0) ∧
       σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧ σ.regs.TPIDR_EL0 = tp ∧ LocalRun p c0 c' ∧
       ∀ sl : Int → BitVec 64,
         (∀ pr r, (pr, r) ∈ (Spike.Lib.LowerShape.paramsR d na).zip argRegs → ∀ k, rsOf c.cx pr = some k →

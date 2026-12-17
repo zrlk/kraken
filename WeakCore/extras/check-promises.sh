@@ -10147,9 +10147,8 @@ else
   fi
 fi
 
-# --- SceSyntax.lean (the window syntax for the sce front end) -----------------
-# The core parser and printer with the window forms added; USyntax reads types and the window operations
-# through it, so it is built before USyntax.
+# --- SceSyntax.lean (drop 1's window syntax; now an alias of Syntax, A1b) -----
+# The window forms are in Syntax; SceSyntax re-exports its parser and printer for code written against drop 1.
 echo "building SceSyntax.lean ..."
 if ! scesyn_out=$(leanb SceSyntax 2>&1); then
   echo "$scesyn_out"
@@ -14347,7 +14346,7 @@ echo "checking the front end's import closure ..."
 if ! fe_out=$(python3 - <<'EOF' 2>&1
 import os, re, sys
 want = {'CoreLang', 'CoreTerm', 'Scope', 'Syntax', 'TermWrapDefs', 'TermScopeDefs', 'TermScopeW',
-        'SceText', 'SceCli', 'UnElab', 'USyntax', 'UCheck', 'UDiag', 'SceFront', 'SceSyntax'}
+        'SceText', 'SceCli', 'UnElab', 'USyntax', 'UCheck', 'UDiag', 'SceFront'}
 root = '.' if os.path.exists('SceFront.lean') else '..'
 def name(m):
     return m[len('WeakCore.'):] if m.startswith('WeakCore.') else m

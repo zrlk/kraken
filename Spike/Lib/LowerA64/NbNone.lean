@@ -1,7 +1,7 @@
 /-
 **The allocation premises at a walk with no allocation** (AArch64; the
 twin of `Spike/Lib/LowerX64/NbNone.lean`): at a walk predicate `T` holding
-at no allocation's `let` (e.g. plan b1's restriction `T ∧ Tr` to the points
+at no allocation's `let` (e.g. the restriction `T ∧ Tr` to the points
 after a program's only allocation), `CxLB`'s two fields reading the walk
 hold vacuously: the allocator's `W2` instance `AllocW2At` (its premise
 `T (.let_ x (.newBuf cn τ) e)`) and the heap aborts' states (a heap abort

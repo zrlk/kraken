@@ -162,7 +162,7 @@ theorem hMidP_of (hpa : textProgram SccCertificate.asm = .ok o.prog)
   refine ⟨hG.wcWf, ?_, ?_, hG.resA, hG.hdrA, hG.tcbA, hG.tid, hG.ti, hG.wcl⟩
   · rw [← hE]
     exact Spike.Lib.A64.WakePh.CalWf.reserveW_wf hp i E Dt Ctx ls0 l b n hpg hlo hpa hR hal (by omega) hhi hSctl
-      ⟨hs.pn_a.symm, hs.lock_a.symm, hs.freeN_a.symm, hs.next_a.symm⟩ hmN hG.hunN hoffN hG.hplR
+      ⟨hs.pn_a.symm, hs.lock_a.symm, hs.freeN_a.symm, hs.next_a.symm⟩ hmN hG.hunN hoffN hG.hplR (hN8 := Spike.Lib.A64.WakePh.CalWf.hN8_W hp i hA13)
   · rw [← hE]
     intro c0 cA m fr hM g hra
     have hS : ∃ l' A', SB lbs l b l' A' c0 := hM.1.imp fun _ => .imp fun _ h => h.1

@@ -669,6 +669,12 @@ theorem NoDeadChoice.access {σ : Type} {ds : Decls} {a : BitVec 64} {n : Nat} {
   · exact h _
   · trivial
 
+theorem NoDeadChoice.accessChecked {σ : Type} {ok : Bool} {rule : String} {ds : Decls} {a : BitVec 64} {n : Nat}
+    {k : Loc → EvTree σ} (h : ∀ l, (k l).NoDeadChoice) : (EvTree.accessChecked ok rule ds a n k).NoDeadChoice := by
+  unfold EvTree.accessChecked; split
+  · exact NoDeadChoice.access h
+  · trivial
+
 theorem NoDeadChoice.aliasAtG {σ : Type} {c : AliasCfg} {ds : Decls} {l : Loc} {k : Loc → EvTree σ}
     (h : ∀ l', (k l').NoDeadChoice) : (aliasAtG c ds l k).NoDeadChoice := by
   unfold EvTree.aliasAtG

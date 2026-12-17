@@ -55,7 +55,7 @@ theorem main_call_segW {W : Frag isa} {K : State → State → Prop} {ms : MemSi
   let lab := (_root_.Executable.labels exe).label
   have e5 : (_root_.Executable.labels exe).label ".Lscc_rt_main.x0" =
       (_root_.Executable.labels exe).label ".Lscc_rt_main.entry" + Int64.ofNat 5 := label_labelGapB hp hg1
-  refine SegW.seq (prologue_seg_ofW hp hend hello_mainPro (nb := ⟨lab ".Lscc_rt_main.entry", mO, mJ J⟩)
+  refine SegW.seq (prologue_seg_ofW (hfs8 := fun σ c hJ => (hlimM σ c hJ).al) hp hend hello_mainPro (nb := ⟨lab ".Lscc_rt_main.entry", mO, mJ J⟩)
     (by decide) hF hR (by have : (64 : Int64).toInt = 64 := (by decide); omega) (by omega) (by decide)
     rfl (by show SO.le mO (oF 64) = true; decide) hpro ?_)
     ((seg_oneW (seg_ndW (n := mN0 lab R J) (by simp [mB0]) mB0_ok hF hR hlo hhi

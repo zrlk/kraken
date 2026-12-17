@@ -1,4 +1,5 @@
 import WeakCore.TermPlantF
+import WeakCore.TermAllocStep
 
 /-!
 # TermBNamed: box payloads stay named across a thread step (`bnamedT`, T18)
@@ -650,6 +651,28 @@ theorem tstep_wrV {L : AllocLabel → Prop} {g : G} {mem : Memory} {pairs : List
                (by rw [rmwNewVal_dataE1]; exact allNV_head (hw.1 _ _ (by assumption)))
                (by rw [rmwNewVal_dataE2]; exact allNV_head (hw.2 _ _ (by assumption))))
 
+/-- (Lend) **`tstep_wrV` over `TCtxX.hr`'s `tstep ∨ AllocRes`**: an alloc move pushes only its
+buffer's cells, each a number or `.undef` (`TermAllocStep.allocVals_num`), so it names no label; promises unchanged. -/
+theorem tstep_wrVA {L : AllocLabel → Prop} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
+    {r : Memory × List Ts × TTh} (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r)
+    (hw : TermWOK L g (stOf mem pairs th) th) (hpl : PromLt (stOf mem pairs th))
+    (hpa : PromAbove (stOf r.1 r.2.1 r.2.2)) : WrV L (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) := by
+  rcases h with h | h
+  · exact tstep_wrV h hw hpl hpa
+  · obtain ⟨_, _, _, _, _, m, us, vals, -, -, -, rfl, hV⟩ := h
+    show WrVM L mem th.promises
+      (allocBufL (freshLabel g.lbase g.n g.i th.nalloc) (m * nWords us) vals (stOf mem pairs th)).1.mem th.promises
+    rw [TermAllocStep.allocBufL_mem]
+    refine WrVM.fold _ _ fun j => ?_
+    show NV L (TermAllocStep.bufValL vals j)
+    unfold TermAllocStep.bufValL
+    rw [List.getD_eq_getElem?_getD]
+    cases hg : vals[j]? with
+    | none => exact nv_undef _
+    | some v =>
+        obtain ⟨q, rfl⟩ := TermAllocStep.allocVals_num hV v (List.mem_of_getElem? hg)
+        exact nv_num _ q
+
 /-! ## §2 Typed operands name allocated labels -/
 
 theorem NV.mono {L L' : AllocLabel → Prop} (f : ∀ l, L l → L' l) {v : WeakMem.Val} (h : NV L v) : NV L' v :=
@@ -858,7 +881,7 @@ theorem bnamedT_of :
     have h1 := TermTyped.certified_promAboveSt X.cert X.e3
     rw [X.e1, X.e2] at h1
     exact h1
-  have hwr := tstep_wrV X.hr hw hm.2.2.1 hpa
+  have hwr := tstep_wrVA X.hr hw hm.2.2.1 hpa
   -- labels `E_g` allocates are not the step's fresh labels
   have hnf : ∀ l, GAlloc Eg l → ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := by
     rintro l hl ⟨j, hj, -, e⟩

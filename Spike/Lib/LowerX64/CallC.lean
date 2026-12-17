@@ -275,13 +275,9 @@ theorem calleeP_seg {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) {lcx : Scc.Lower
     · refine ⟨⟨rfl, rfl, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
       · show SRep lbl _ ((x, .int, [.one (.reg (regName "r" n))]) :: ofEnv env) ((x, dd.retTy, [w']) :: c.env)
         rw [hretTy]
-        refine (hj.2.2.congr fun b hb pl hpl o ho => opdVal_upd fun r k' hr' hk' => ?_).bind x .int
-          ⟨⟨_, by simp [opdVal, hoff, upd_apply], hvr'⟩, trivial⟩
-        have hne := Fresh.ofEnv hfresh "r" b hb pl hpl o ho r hr'
-        rw [upd_apply]
-        split
-        · next hk => subst hk; exact absurd (rsOf_inj hf hk' hoff) hne
-        exact hsl k' (hout r k' hk').1 (hout r k' hk').2
+        exact (srep_bind_setV (Spike.Lib.Form.nodeJ_iff_slot.mp hj).2.2 (Fresh.ofEnv hfresh "r") x .int
+          hvr').mono_val (Spike.Lib.Form.locOk_iff.mp (locOk_bind_rsOf hf (locOk_agree
+            (Spike.Lib.Form.locOk_slotVal _ _) fun r k hk => hsl k (hout r k hk).1 (hout r k hk).2) hoff _))
       · refine hen.cons fun w hw => ?_
         simp only [List.mem_singleton] at hw
         subst hw

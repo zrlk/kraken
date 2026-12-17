@@ -215,7 +215,7 @@ theorem mainCtxB {Λ : Scc.Sem.Layout} (h : placeOKAt pcfg Λ (O) = true) {jm : 
   have htop8 : (TOP h).toNat % 8 = 0 := by omega
   have hb8 : (RS1 h (needD fr n)).base.toNat % 8 = 0 := by omega
   refine ⟨hF', hR0, by omega, by show (-needD fr n) % 8 = 0; omega,
-    rfl, ?_, ?_, ?_, hL.rt, hL.mp, fun m hm => hL.unmapped m (hFF m hm).1, ?_,
+    rfl, ?_, ?_, ?_, hL.rt, hL.mp, fun m hm => hL.unmapped m (hFF m hm).1, hL.al, ?_,
     fun _ _ => ⟨fun _ => False, Spike.Lib.X64ConsumerS.FramesPlacedInI.nil _⟩, fun _ _ f hf => by simp at hf⟩
   · intro d hd
     rw [hdm] at hd
@@ -312,7 +312,7 @@ theorem mainPre_of (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout} (h 
   · exact hWsS_of (hcode jm dm hdm).hf (hcode jm dm hdm).h1 hI hrbOK (by omega)
       (by rw [e1]; omega) (by rw [e2]; omega) (by rw [e1]; omega) (by rw [e2]; omega) hsub hfit hFOb
       Spike.Lib.X64.Flow.Ret0.Inst.cfacts_c0 hp (good1_tail rfl) rfl hG0' fun _ h => h
-  · exact proW_bodyS hI (hcode jm dm hdm).h1 (hcode jm dm hdm).hpro
+  · exact proW_bodyS (hL8 := hc.limAl) hI (hcode jm dm hdm).h1 (hcode jm dm hdm).hpro
       (spillsOk_of_hps (hcode jm dm hdm).h1 (hcode jm dm hdm).hps) hphP
       Spike.Lib.X64.Flow.Ret0.Inst.cfacts_c0 hp (good1_tail rfl)
       (fun σ c ⟨⟨⟨hc0, _, _, _, htp0⟩, _⟩, _⟩ =>
@@ -326,7 +326,7 @@ theorem mainPre_of (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout} (h 
     have ha : σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec = limA (TP0 h) := by
       rw [limA, htp0, htp]; rfl
     rw [ha]
-    refine ⟨⟨hlim'.rt, hlim'.mp, hlim'.unmapped, fun v hv => ?_⟩, hfp, hsl, fun sl _ => ?_, .refl _⟩
+    refine ⟨⟨hlim'.rt, hlim'.mp, hlim'.unmapped, fun v hv => ?_, hlim'.al⟩, hfp, hsl, fun sl _ => ?_, .refl _⟩
     · rw [hsp0, ← hZU]; exact hlim'.room v hv
     · rw [henv]
       simp only [env1, params1R, hu]

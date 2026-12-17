@@ -170,13 +170,13 @@ theorem wake_start_wc_segW (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
   obtain ⟨v, hv, hR'⟩ := g
   refine (Spike.Lib.A64.Flow.WakeM.wake_main_pre_segW hpS hendS (by omega) hD16 (hFwS v) hR' hv
     (show -Lsw ≤ -48 - D by omega) (Int.le_refl 0)
-    (MainWf.mainPreWW_W0S hp hlo hlab hsite hcl hc0 hpl0 hX0 hΛ (fun _ _ h => ⟨h.1.1, h.1.2.2⟩) hC0 hR' hv
+    (MainWf.mainPreWW_W0S (hL8 := hlim48.al) hp hlo hlab hsite hcl hc0 hpl0 hX0 hΛ (fun _ _ h => ⟨h.1.1, h.1.2.2⟩) hC0 hR' hv
       (show -Lsw ≤ -48 by omega) (Int.le_refl 0) (show (-Lsw) % 8 = 0 by omega) (show (0 : Int) % 8 = 0 by decide) hsub hfit
       (fun _ h => h.2.2) hmr (fun _ h => h.2.1.2))
-    (MainWf.limOk_mainE0 ⟨hlim48.rt, hlim48.mp, fun _ h => h.2.1.2, hlim48.room⟩)
+    (MainWf.limOk_mainE0 ⟨hlim48.rt, hlim48.mp, fun _ h => h.2.1.2, hlim48.room, hlim48.al⟩)
     fun m0 σC hok' hal' hFS' => Spike.Lib.A64.Flow.WakeWc.wake_wc_entry_segJm hK hpS hendS hFS' hok' hal'
       (show -D ≤ -240 by omega) (Int.le_refl 0) (fun _ _ h => Spike.Lib.A64.Flow.WakeHtp.mainJ_tp h)
-      (hWp v m0 σC) (hWs v m0 σC) (MainWf.limOk_mainE0 ⟨hlim128.rt, hlim128.mp, fun _ h => h.2.1.2, hlim128.room⟩)
+      (hWp v m0 σC) (hWs v m0 σC) (MainWf.limOk_mainE0 ⟨hlim128.rt, hlim128.mp, fun _ h => h.2.1.2, hlim128.room, hlim128.al⟩)
       (MainWf.ctl_mainE0 (P := fun c => ∃ q : Call, q.OKB ms L.lab ∧ q.c0 = c ∧ q.h = 263#64 ∧ q.k = 1#64 ∧
         q.u ms = 2#64) hq0)
       (StartGlue.hmemB_of_wordsNone hwf (fun _ h => h.1.wn) hH hHi hctr hoff)

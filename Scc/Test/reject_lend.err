@@ -1,0 +1,1 @@
+reject_lend.w: error: device memory (`Ptr dev`, `devNew`) needs --host raw: a Linux process has no device memory

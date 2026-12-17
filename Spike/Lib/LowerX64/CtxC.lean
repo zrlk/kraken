@@ -58,6 +58,7 @@ structure CtxB (p : Prog) (tbl : List Scc.Cert.NeedX64.Row) (Λ : Scc.Sem.Layout
   limRt : (ms []).rt (limA tp).toNat
   limMp : (ms []).mp ⟨limA tp, 8⟩ false
   limUn : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none
+  limAl : (limA tp).toNat % 8 = 0
   g16 : ∀ v, (ms []).G ⟨limA tp, 8⟩ v → (v.setWidth 64).toNat % 16 = 0
   hFP : ∀ s : State, F s.st.1 → ∃ A, FramesPlacedInI Λ lbl s fs A
   hes : ∀ m, F m → ∀ f ∈ fs, EnvSmall f.env
@@ -111,7 +112,7 @@ theorem CtxB.call {j : Nat} {R : Region} {F : MachineData → Prop} {fs : List T
   have hb := rbR_base hR (by omega) (by omega)
   have hcb := calleeR_base hR hhi (size := size) (by omega)
   have hrb8 : (rbR R).base.toNat % 8 = 0 := by omega
-  refine ⟨hF', ?_, ?_, ?_, rfl, ?_, ?_, ?_, hc.limRt, hc.limMp, ?_, hc.g16, hFP, ?_⟩
+  refine ⟨hF', ?_, ?_, ?_, rfl, ?_, ?_, ?_, hc.limRt, hc.limMp, ?_, hc.limAl, hc.g16, hFP, ?_⟩
   · exact calleeR_ok hrb (by omega) (by simp only [rbR, Region.callee]; omega)
       (by simp only [rbR, Region.callee]; omega)
   · omega

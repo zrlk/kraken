@@ -23,7 +23,8 @@ theorem.
 - **Start** (`cmpxInv_init`): `invGFX_init` at `σInitX` with the spinlock's
   initial resources and ghost, `QX64` from `cmpxWorkerG_envG`.
 - **`NPSafeF`** (`cmpx_npSafeF`): `NPSafeF.of_ruleRXF` at `cmpxRule_envGF`.
-- **No-fault**: `cmpxRule_envGF_noFault` (`NoFaultRuleF`, unconditional).
+- **No-fault**: `cmpxRule_envGF_noFault` (`NoFaultRuleF`, for naturally aligned
+  lock and counter words).
 - **Assembly**: `final_of_relPureSafelyQX_tsoF` (the `F` copy of
   `final_of_relPureSafelyQX_tso`: `hchain` in place of `theorem1IIPure`,
   `promisePure_of_relWrites` and the all-release specification

@@ -161,7 +161,8 @@ theorem seg_mainPost (hp : Lays exe cells kp) (hend : endPc = endOf exe cells kp
     (hra : Int64.ofBitVec ra = (_root_.Executable.labels exe).label mainX2)
     (hexit : ∀ s c, Past c0 x e ty (RdOne (ms := ms) lbl) c →
       At exe endPc (R.fp 8) F ⟨(_root_.Executable.labels exe).label mainX2 + 4 + 4 + 5, ⟨8, [(.rbp, 40)]⟩,
-        fun σ _ => σ.regs.rdi.toBitVec = 0#64⟩ s c → ¬ ms.abortAt s → MainExit p ms s c 0) :
+        fun σ _ => σ.regs.rdi.toBitVec = 0#64⟩ s c → ¬ ms.abortAt s → MainExit p ms s c 0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegL p lbl ms (At exe endPc R F (pN (_root_.Executable.labels exe).label cP A fp ra tp .ts))
       (fun _ _ => False) := by
   have h1 : R.lo ≤ 8 := by omega
@@ -172,7 +173,7 @@ theorem seg_mainPost (hp : Lays exe cells kp) (hend : endPc = endOf exe cells kp
   have hhi' : (8 : Int) ≤ (R.fp 8).hi := by show 8 ≤ R.hi - 8; omega
   have hfp' : fp = (R.fp 8).addr 40 := by rw [Region.fp_addr]; exact hfp
   exact ((seg_parent hp hend hpin hF hR (by omega) (by omega) hrun).toL.seq
-    ((seg_waitLoopP hp hend hwin hF' hR' hlo' hhi' hlim hterm hev hval htag hdm hK hT hown hS htp4 hpcode
+    ((seg_waitLoopP (hlbl8 := hlbl8) hp hend hwin hF' hR' hlo' hhi' hlim hterm hev hval htag hdm hK hT hown hS htp4 hpcode
       hpentry).mono_pre fun _ _ h => pE_rebase h)).seq
     (SegL.exists_pre fun y =>
       (seg_waitExit hp hend hxin hF' hR' (by show R.lo - 8 ≤ 0; omega) (by show 32 ≤ R.hi - 8; omega) hK hfp'

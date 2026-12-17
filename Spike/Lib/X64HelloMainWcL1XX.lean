@@ -212,7 +212,8 @@ theorem hxa_IUX {l : WeakMem.AllocLabel} {b n : Nat} {σC : FAS}
   have hcl : 2 ≤ ((MS1X) (IU) l b n []).cells := show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide
   show ((MS1X) (IU) l b n []).heap + 8 ≤ A ∧
     A + 8 * 1 ≤ ((MS1X) (IU) l b n []).heap + 16 * ((MS1X) (IU) l b n []).cells ∧
-    1 + 1 ≤ ((MS1X) (IU) l b n []).cells
+    1 + 1 ≤ ((MS1X) (IU) l b n []).cells ∧ A % 8 = 0
+  have hh8 : ((MS1X) (IU) l b n []).heap % 8 = 0 := q.2.toS.heap8
   rw [hf] at hAo; omega
 
 end Spike.Lib.X64.HelloPh.MainWcL1A

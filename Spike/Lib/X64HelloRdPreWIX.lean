@@ -195,10 +195,11 @@ theorem proW_rdGHX (hR : R.OK) (hRlo : R.lo ≤ -40) (hhi : 0 ≤ R.hi)
     {ms : Spike.Lib.MemSide isa} {J0 : Spike.Lib.X64.AS → Spike.Lib.Ctl → Prop} {tp : UInt64}
     (htp : ∀ σ c, J0 σ c → σ.regs.fsBase = tp)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨Spike.Lib.X64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGHXW L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F ms (L.lab "wc_rodata") 32 8 ".Lwc_rodata.stk" 5 9 3 2 4 [] J0 :=
-  Spike.Lib.X64.Flow.XProW.imp (WcW.proW_rdGH hp hlo hΛ hlab hsite a hR hRlo hhi htp hmr hun)
+  Spike.Lib.X64.Flow.XProW.imp (WcW.proW_rdGH hp hlo hΛ hlab hsite a hR hRlo hhi htp hmr hun (hL8 := hL8))
     (proRLH (Λ := Λ) (Dt := fun _ => False) hp hlab hsite hsep ha hW hb hR hRlo hhi htp hun)
     fun _ _ h1 h2 => h2 h1
 
@@ -228,11 +229,12 @@ theorem rdPreW_wcGHX (hR : R.OK) (hR8 : R.base.toNat % 8 = 0) (hRlo : R.lo ≤ -
       ∀ j v, (⟨w, 8⟩, v) ∉ ownH L a j)
     (hnoM : ∀ q : Call, q.OK ms L.lab → ∀ w : BitVec 64,
       (w = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ w.toNat = q.hdrAt ms o) →
-      w ≠ tcbM L) :
+      w ≠ tcbM L)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     RdPreW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGHXW L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F ms J0 J1 := by
   obtain ⟨hR', hR8'⟩ := WcW.aRH_ok hR hR8 hRlo hhi
-  refine ⟨proW_rdGHX hp hlo hΛ hlab hsite hsep ha hW hb hR (by omega) (by omega) htp hmr hun,
+  refine ⟨proW_rdGHX hp hlo hΛ hlab hsite hsep ha hW hb hR (by omega) (by omega) htp hmr hun (hL8 := hL8),
     eW_rdGHX hp hlo hΛ hlab hsite hsep ha hW hb hR hRlo hhi, fun q hq hra => ?_⟩
   exact OwnAlloc.allocW_wcGHX hp hlab hsite hsep ha hW (bandOnP_aR hb) hlo hΛ hR' hR8'
     (by simp [aR, Spike.Lib.Region.callee]) (by simp [aR, Spike.Lib.Region.callee])

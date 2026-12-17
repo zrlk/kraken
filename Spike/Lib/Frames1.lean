@@ -28,7 +28,7 @@ open Scc.Lower (body1 decls1 decl1 callee1 Accepted1 params1)
 theorem callee1_mono {E E' : List String} (hE : ∀ g, g ∈ E → g ∈ E') {g : String} (h : callee1 E g = true) :
     callee1 E' g = true := by
   simp only [callee1, Bool.and_eq_true, List.contains_iff_mem] at h ⊢
-  exact ⟨hE _ h.1, h.2⟩
+  exact ⟨⟨hE _ h.1.1, h.1.2⟩, h.2⟩
 
 /-- **`body1` is monotone in the code blocks it may call.** -/
 theorem body1_mono {E E' : List String} (hE : ∀ g, g ∈ E → g ∈ E') (e : Expr) :

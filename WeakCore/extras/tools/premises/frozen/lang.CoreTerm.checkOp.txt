@@ -175,6 +175,7 @@ CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
 CoreTerm.Decl.tparams : CoreTerm.Decl → List CoreLang.Kind
 CoreTerm.DeclKind : Type
 CoreTerm.ExtName : Type
+CoreTerm.ExtName.isPeek : CoreTerm.ExtName → Bool
 CoreTerm.ExtName.nameIn : List String → CoreTerm.ExtName → String
 CoreTerm.ExtName.ok : CoreTerm.ExtName → Bool
 CoreTerm.ExtName.sig : CoreTerm.ExtName → CoreLang.Ty × CoreLang.Ty
@@ -1535,7 +1536,7 @@ CoreTerm.checkOp : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → 
         __do_jp __x
   | CoreTerm.Op.tcall t f is a T ts => CoreTerm.Trusted.check p cx x f is a T ts t
   | CoreTerm.Op.ext n a => do
-    let __x ← cx.use a
+    let __x ← if n.isPeek = true then (fun t => (t, cx)) <$> cx.peek a else cx.use a
     match __x with
       | (t, cx) =>
         have __do_jp := fun __r =>

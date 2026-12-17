@@ -30,6 +30,8 @@ import Spike.Lib.Src.XchgB
 import Spike.Lib.Src.GroupPl
 import Spike.Lib.Src.XchgSiteB
 import Spike.Lib.Src.LblRange
+import Spike.Lib.IR.NodeStepXchg
+import Spike.Lib.LowerX64.LocOk
 
 namespace Spike.Lib.LowerX64
 
@@ -326,7 +328,8 @@ theorem lane_segW {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 
             (∃ tv wv, TermRun.evalAt c1.env v = some (tv, [wv]) ∧ ValRep lbl wv.val vw.toNat) ∧
             ∀ σ2 : AS, σ2.slot = upd σ.slot off r → σ2.regs.fsBase = σ.regs.fsBase →
               J' σ2 ⟨e, (x, u, [w']) :: c1.env, none⟩)
-    (hLW : LaneW Cd W₀ Kw exe endPc R F ms lbl fr pc d a w J P) :
+    (hLW : LaneW Cd W₀ Kw exe endPc R F ms lbl fr pc d a w J P)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W₀ Kw p lbl ms (At exe endPc R F ⟨pc, oB fr, J⟩) (At exe endPc R F ⟨pc', oB fr, J'⟩) := by
   obtain ⟨lb, lw, off, z0, zL, zt, z1, z2, zS, hb, hw, hoff, hcB1, hcL, hcB2, hcS, -, rfl, hC1, hC2⟩ :=
     xchg_code hCd hI hdv
@@ -413,7 +416,7 @@ theorem lane_segW {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 
     exact hdm1 σ0 c0 c1 hJ hP _ hFs
   -- the memory side's states
   obtain ⟨hW1, hWL, hW2, hWS⟩ := hLW lb lw off z0 zL zt z1 z2 zS hb hw hoff hC1 hC2
-  exact Flow.XchgSeg.xchg_segW (B1 := B1) (B2 := B2) (oL := oB fr) (oS := oB fr) hne1 hne2 hok1
+  exact Flow.XchgSeg.xchg_segW (hlbl8 := hlbl8) (B1 := B1) (B2 := B2) (oL := oB fr) (oS := oB fr) hne1 hne2 hok1
     (by rw [hoK]; exact hok2) hF hR hlo hhi (by decide) hcB1 hcL hcB2 hcS
     (fun σ => by obtain ⟨_, _, he⟩ := hB1 σ; rw [he]; exact ⟨rfl, rfl⟩)
     (fun σ => by rw [hoK]; obtain ⟨_, _, _, _, he⟩ := hB2 σ; rw [he]; exact ⟨rfl, rfl⟩)
@@ -494,7 +497,8 @@ theorem laneC_of {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {lsize : W
       LaneH lbl lsize i fr t env d a (laneJ p lbl lsize i fr fp ra tp c0 pc t env lits cs bufs)
         (laneP p lbl lsize fr (laneJ p lbl lsize i fr fp ra tp c0 pc t env lits cs bufs) t env lits cs bufs) →
       LaneW Cd W₀ K exe endPc R F (ms fs) lbl fr pc d a w (laneJ p lbl lsize i fr fp ra tp c0 pc t env lits cs bufs)
-        (laneP p lbl lsize fr (laneJ p lbl lsize i fr fp ra tp c0 pc t env lits cs bufs) t env lits cs bufs)) :
+        (laneP p lbl lsize fr (laneJ p lbl lsize i fr fp ra tp c0 pc t env lits cs bufs) t env lits cs bufs))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     LaneC p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab := by
   intro c0 pc pc' kk kk' env n x b j v e t bw rb o tj iv μ u nu mu tv w s1 lits cs bufs hG0 hT hfresh _ _ hgrp _ hXB
     hab hrf haj hbe hro hav hsl hI htot' himm' hlb' htot himm hlb
@@ -562,7 +566,15 @@ theorem laneC_of {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {lsize : W
     have hfr : ∀ q ∈ ofEnv2 env, ∀ pl ∈ q.2.2, ∀ o' ∈ pl.opds, ∀ r' k', o' = .reg r' → rsOf fr r' = some k' →
         k' ≠ off := fun q hq pl hpl o' ho' r' k' hor hr' hk =>
       fresh_ofEnv2 hfresh x q hq pl hpl o' ho' r' hor (rsOf_inj hf hr' (hk ▸ hoff))
-    have hN := NJB.xchg2 (p := p) hj hn hb hm hS hel (hrd w' hrd') hoff hfr hr
+    -- the source past the exchange as the lane store's IR step (`IRLane`) at the slot
+    -- valuation, then back at the slots with `d`'s slot updated (`LocOk`)
+    have hfrI : ∀ q ∈ ofEnv2 env, ∀ pl ∈ q.2.2, ∀ o' ∈ pl.opds, ∀ r', o' = .reg r' → r' ≠ d :=
+      fun q hq pl hpl o' ho' r' hor hrd => hfr q hq pl hpl o' ho' r' off hor (hrd ▸ hoff) rfl
+    have hst : Spike.Lib.IR.IRLane d w (Spike.Lib.Form.slotVal (rsOf fr) σ.slot) r.toNat
+        (.next (setV (Spike.Lib.Form.slotVal (rsOf fr) σ.slot) d r.toNat)) :=
+      .xchg (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hnv)
+    have hN := njb_iff.mpr ⟨_, NIB.xchg2 (p := p) (Spike.Lib.Form.nodeJE_iff_slot.mp hj) hn hb hm hS hel
+      (hrd w' hrd') hfrI hst hr, locOk_bind_rsOf hf (Spike.Lib.Form.locOk_slotVal _ _) hoff r⟩
     have hlit : Scc.Lower.opLit lcx.prog lits (.xchgAt b j v) = .leaf none := rfl
     have henv : ofEnv2 env' = (x, u, [.one (.reg d)]) :: ofEnv2 env := by
       simp only [env', ofEnv2, List.map_cons, group_elem2 hel, Option.getD_some]
@@ -602,7 +614,7 @@ theorem laneC_of {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {lsize : W
     · rw [hab'] at hvb
       have hvN : vb.toNat = vbN := Option.some.inj (hvb.symm.trans hvbN)
       exact ⟨_, _, _, hlv, hks, by rw [hdk', toNat_add_ofInt8 (by omega), hvN]⟩
-  have hseg := lane_segW (ms := ms fs) (J := J) (J' := J') (P := P) hf h1 hF hR hlo hhi hCd hI (by simp [hdv]) hsrc hsite
+  have hseg := lane_segW (hlbl8 := hlbl8) (ms := ms fs) (J := J) (J' := J') (P := P) hf h1 hF hR hlo hhi hCd hI (by simp [hdv]) hsrc hsite
     (hLW c0 pc _ env lits cs bufs _ _ _ hG0 hT htot hlb himm hH)
   refine (SegWS.liftS fs hseg hW₀).mono_post ?_
   rintro s c fs' ⟨⟨he, hn, hdc, hpc, σ, hA, hD, c0', hrun, hJ⟩, rfl⟩

@@ -18,9 +18,8 @@ reader's `W4` is `43` and the data word's final value is `43`.
 - **Writer**: `ThreadRuleRX.ofSafelyEnvG` from MP's `mpWriter_envG` with
   `hB_YW`, into the take route by `NPSafe.toP`. **Relay** and **reader**:
   `npSafeP_of_safelyEnvGT` from `relay_envGT` / `reader_envGT`.
-- **No fault**, per thread: `relayRuleW_noFault` (`noFaultRule_ofSafelyEnvG_struct`),
-  `relayRuleY_noFault`, `relayRuleR_noFault` (`noFaultRule_ofSafelyEnvGT_struct`,
-  unconditional in promises). Adequacy does not consume them.
+- **No fault**: no per-thread statement (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
+  Adequacy does not take one.
 - **Final argument** `relay_final`: three threads, two tokens, so some
   thread has the reader's disjunct (`Erase.q_add_le_one`); it holds all of
   `Dt` (`total_max_of_thread`), hence the final value.
@@ -303,10 +302,6 @@ def relayRuleW (rp : RP) (hL : MpLocs rp.P) (tid : Nat) : ThreadRuleRX (I := isa
   ThreadRuleRX.ofSafelyEnvG (post := postW rp.P) (mpPlan_valid hL) mpWriter_rmwLive mpWriter_phase1 postOf_end
     (not_instrStepEnv_of_end_labels _ 1) (hB_YW rp tid)
 
-/-- **The writer's rule excludes faults.** -/
-theorem relayRuleW_noFault (rp : RP) (hL : MpLocs rp.P) (tid : Nat) : NoFaultRule (relayRuleW rp hL tid) :=
-  noFaultRule_ofSafelyEnvG_struct _ _ _ _ _ _ mpWriter_noFault
-
 end Writer
 
 /-! ## The relay -/
@@ -321,7 +316,12 @@ theorem relay_rmwLive : (layout relay).rmwLive = true := by rw [Layout.apply_rmw
 theorem relay_phase1 : Phase1Tree Arch.armv8 (layout relay) := phase1Tree_of_dirs (by dirs_phase1 relay)
 
 omit [Executable.ValidLayout (layout relay)] in
-theorem relay_noFault : DirsNoFault (layout relay) := by dirs_no_fault' relay
+/-- **`relay` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem relay_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout relay) G := by
+  dirs_no_fault_in relay hS
 
 /-- The relay's postcondition: the end of its text and `RK4` (the counter of
 `relay_envGT` projected away). -/
@@ -336,12 +336,6 @@ theorem hB_Y (rp : RP) (tid : Nat) : ∀ (c : Config isa) (t : Thread isa) r g c
   rcases hrel.res with ⟨rfl, -⟩ | ⟨ts, -, -, hts, -⟩
   · exact .inr (.inl hW)
   · rw [hp] at hts; cases hts
-
-/-- **The relay's no-fault rule** (`NoFaultRuleS` of its take-route rule). -/
-theorem relayRuleY_noFault (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) :
-    NoFaultRuleS (ThreadRuleRXGS.ofSafelyEnvGT (e := layout relay) (post := postY rp) (mpPlan_valid hL)
-      relay_rmwLive relay_phase1 postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_Y rp tid)) :=
-  noFaultRule_ofSafelyEnvGT_struct _ _ _ _ _ _ relay_noFault
 
 /-- **`NPSafeP` for the relay** from its invariant (the take route). -/
 theorem relay_npSafeY (rp : RP) (hL : MpLocs rp.Q) (n m : Nat) {cl : Prop} {c : Config isa} {r : Res} {g : Ghost}
@@ -375,12 +369,6 @@ theorem hB_D (rp : RP) : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : ESta
     · rfl
     · rw [hp] at hts; cases hts
   exact .inr (.inr ⟨⟨t, hrel.ht, hx4 (hrel.cl hcl)⟩, hown⟩)
-
-/-- **The reader's no-fault rule** (`NoFaultRuleS` of its take-route rule). -/
-theorem relayRuleR_noFault (rp : RP) :
-    NoFaultRuleS (ThreadRuleRXGS.ofSafelyEnvGT (e := layout mpReader) (post := postD rp) (tid := 2) rdPlan_valid
-      mpReader_rmwLive mpReader_phase1 postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_D rp)) :=
-  noFaultRule_ofSafelyEnvGT_struct _ _ _ _ _ _ mpReader_noFault
 
 /-- **`NPSafeP` for the reader** (thread `2`) from its invariant (the take
 route). -/
@@ -537,6 +525,3 @@ theorem mp_relay3_envG {fuel : Nat} (lW lY lR : _root_.Layout) [Executable.Valid
 end Kraken.Promising.SLR.EnvG.Relay
 
 #print axioms Kraken.Promising.SLR.EnvG.Relay.mp_relay3_envG
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relayRuleW_noFault
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relayRuleY_noFault
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relayRuleR_noFault

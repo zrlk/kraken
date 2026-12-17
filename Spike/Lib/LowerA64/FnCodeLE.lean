@@ -38,7 +38,8 @@ open Spike.Lib.A64.AllocG (abLabs)
 
 /-! ## A terminator's last instruction -/
 
-/-- **A `TermC2` terminator's code ends with a `b` or a `ret`.** -/
+/-- **A `TermC2` terminator's code ends with a `b` or a `ret`** (a tail
+call's with its `b f`). -/
 theorem term2_endJ {cx : FnCtx} {k : Nat} {t : Scc.IR.Term} (ht : TermC2 t) {c2 : List Item}
     (h : cx.term k t = .ok c2) : endJ (directives c2) = true := by
   cases ht with
@@ -50,6 +51,10 @@ theorem term2_endJ {cx : FnCtx} {k : Nat} {t : Scc.IR.Term} (ht : TermC2 t) {c2 
   | br p q l l' =>
     obtain ⟨la, lb, T, Fl, -, -, -, -, hd⟩ := term_br_inv h
     rw [hd]
+    exact endJ_snoc _ _ ▸ rfl
+  | tail g ws hn =>
+    obtain ⟨ls, -, rfl⟩ := term_tail_inv hn h
+    rw [directives_append]
     exact endJ_snoc _ _ ▸ rfl
 
 /-! ## The code at `CdCLE` -/

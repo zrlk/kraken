@@ -112,7 +112,7 @@ theorem hello1_openAPtA : ∀ E : Entry, E.Ok (lay2 LeA P1A) →
         (Spike.Lib.AllocReach.IN (Spike.Lib.A64.Rt.arOf (lay2 LeA P1A)) (fun _ => none) (fun _ => 0) J')
         (ab2 P1A (Ly).lab) (fun _ => none) (fun _ => 0) fs) (_root_.Executable.labels (Ly).exe).label := by
       cases hab : ab2 P1A (Ly).lab <;> rw [hab] at hq <;>
-        exact ⟨hq.term, hq.ev, hq.num, hq.hold, hq.n_lt, hq.ctr, hq.heap, hq.room, hq.cells, hq.units, hq.off,
+        exact ⟨hq.term, hq.ev, hq.num, hq.hold, hq.n_lt, hq.ctr, hq.heap, hq.room, hq.cells, hq.ctr8, hq.heap8, hq.units, hq.off,
           hq.accs, hq.rt, hq.mp, hq.grow, hq.hdr⟩
     exact landStk_hxa (J := J') (Spike.Lib.A64.Rt.arOf_ok h' hc) hJ' Spike.Lib.AllocReach.Reach.base hd hcx hra
       hc0 hpt' ⟨tk, en, em, hat, hco, hhd, rfl⟩ hla (arOf_units_fit _) ⟨q, hq'⟩ _ (fun m hm => hm.1)

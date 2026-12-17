@@ -351,6 +351,33 @@ theorem allocBuf_ext (lbl : AllocLabel) (n : Nat) (zero : Option (List Val)) (s 
       (∀ t ∈ (allocBuf lbl n zero s).1.promises, t ∈ s.promises) :=
   ⟨fold_push_ext _ _ _, fun _ ht => ht⟩
 
+/-- (Lend) `allocBuf_sim` for `allocBufL` (the same per-cell values on both sides). -/
+theorem allocBufL_sim (lbl : AllocLabel) (n : Nat) (vals : List Val) {sa st : St}
+    (h : StLe O sa st) :
+    StLe O (allocBufL lbl n vals sa).1 (allocBufL lbl n vals st).1 ∧
+      (allocBufL lbl n vals sa).2 = (allocBufL lbl n vals st).2 := by
+  have hsz := h.mem.1
+  refine ⟨⟨fold_push_le _ _ h.mem, h.pairs, ?_, h.promises, by simp only [allocBufL, h.nalloc],
+    h.undefs, Agree.ext h.agree h.mem (fold_push_ext _ _ _) (fold_push_ext _ _ _) (fun _ ht => ht),
+    Agree.ext h.other h.mem (fold_push_ext _ _ _) (fold_push_ext _ _ _) (fun _ ht => ht)⟩, rfl⟩
+  refine ⟨fun b => ?_, h.vs.vRd, ?_, h.vs.vCtrl, h.vs.vPreBase, h.vs.vRelSt, h.vs.mine, h.vs.fwd⟩
+  · show (if b.label = lbl ∧ b.offset < n then sa.mem.size + b.offset else sa.vs.coh b) ≤
+      (if b.label = lbl ∧ b.offset < n then st.mem.size + b.offset else st.vs.coh b)
+    rw [hsz]
+    split
+    · exact Nat.le_refl _
+    · exact h.vs.coh b
+  · show max sa.vs.vWr (sa.mem.size + n - 1) ≤ max st.vs.vWr (st.mem.size + n - 1)
+    rw [hsz]
+    exact Nat.max_le.2 ⟨Nat.le_trans h.vs.vWr (Nat.le_max_left _ _), Nat.le_max_right _ _⟩
+
+/-- (Lend) `WsLe` survives dropping the head word. -/
+theorem wsLe_drop1 : ∀ {wa wt : List Word}, WsLe wa wt → WsLe (wa.drop 1) (wt.drop 1)
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, ⟨_, h⟩ => h
+  | [], _ :: _, h => h.elim
+  | _ :: _, [], h => h.elim
+
 theorem fenceS_sim {sa st : St} (h : StLe O sa st) (f : WeakMem.Fence) : StLe O (fenceS sa f) (fenceS st f) :=
   ⟨h.mem, h.pairs,
    (Promises.Sim.fence_le (mth_le h (tvle_refl _) (tvle_refl _) (tvle_refl _)) f).vs,
@@ -2034,6 +2061,20 @@ theorem HavocStep_sim (k : Promises.Knobs) {ca ct ct' : Cfg} (h : CfgLe ca ct) (
     exact ⟨_, .fetch ha (hta.term.trans hterm) hqa hqv (by rw [addrOf_congr hpa]; exact haddr) hcell hwd hn hq,
       havoc_cfgLe h hb hmq hea.1 het.1 het.2
         (tthLe_upd hta _ (envLe_cons hta.env) htq.vs htq.promises) htl⟩
+  | @alloc tt x n a e d kI τ m rt ws us vals hb hterm hp h1 hnum hok hacc hlen hv =>
+    obtain ⟨ta, ha, hta, htl⟩ := ths_some_tid h.ths hb
+    obtain ⟨wa, hqa, hwa⟩ := evalAt_tso hta.env h1
+    have hS := hst hb hta
+    obtain ⟨hA, hB⟩ := allocBufL_sim (freshLabel ct.lbase ct.n i tt.nalloc) (m * nWords us) vals hS
+    refine ⟨_, .alloc ha (hta.term.trans hterm) (hta.promises.trans hp) hqa
+      ((numOf_congr (wsLe_drop1 hwa)).trans hnum) hok hacc hlen hv, ?_⟩
+    have eL : freshLabel ca.lbase ca.n i ta.nalloc = freshLabel ct.lbase ct.n i tt.nalloc := by
+      rw [h.lbase, hta.nalloc]; rfl
+    have eS : stOf ca.mem ca.pairs ta = stOf ca.mem ct.pairs ta := by rw [h.pairs]
+    rw [eL, eS]
+    exact havoc_cfgLe h hb hA.mem (fold_push_ext _ _ _) (fold_push_ext _ _ _) (fun _ ht => ht)
+      ⟨rfl, by rw [hB]; exact envLe_cons hta.env, hta.σs, hta.stack, hA.vs, hA.promises, hA.nalloc, hA.undefs,
+        hta.permit, hta.tys⟩ htl
 
 theorem Solo_sim (p : Prog) (k : Promises.Knobs) (i : Nat) {ct ct' : Cfg}
     (hs : Solo p k .tso i ct ct') :

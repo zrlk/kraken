@@ -149,13 +149,16 @@ local macro "cell" h:ident i:num "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tac
 /-- `movl (%rdi),%eax` (position 1): a plain load of the lock into `%eax`
 (zero-extended). -/
 theorem exec_load_lock (st : State) (h : At st 1) {l : BitVec 64}
-    (hx : st.st.1.regs.get64 .rdi = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx : st.st.1.regs.get64 .rdi = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.load .plain false ⟨l, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.set (.low .rax .W32) (BitVec.setWidth 32 v) }
         ((layout spinWorker).addrOf 2))) := by
   rw [next_pc h (by decide)]
-  cell h 1 [hx, hdm]
+  have hok := atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hok' := atomicOK_of_aligned (n := 4) true (by decide) hal
+  cell h 1 [hx, hdm, EvTree.accessChecked, hok, hok']
 
 /-- `testl %eax,%eax` (position 2): silent, sets the flags from `%eax`'s low
 word; the undefined `AF` is a two-way choice. -/
@@ -185,14 +188,17 @@ theorem exec_mov_one (st : State) (h : At st 4) :
 /-- `xchgl %eax,(%rdi)` (position 5): a locked (`acqRel`) swap of `%eax`'s low
 word into the lock, the old value into `%eax`. -/
 theorem exec_xchg (st : State) (h : At st 5) {l : BitVec 64}
-    (hx : st.st.1.regs.get64 .rdi = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx : st.st.1.regs.get64 .rdi = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.rmw .acqRel false ⟨l, 4⟩
       (fun _ => some (BitVec.setWidth 128 (st.st.1.regs.get (.low .rax .W32))))
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.set (.low .rax .W32) (BitVec.setWidth 32 v) }
         ((layout spinWorker).addrOf 6))) := by
   rw [next_pc h (by decide)]
-  cell h 5 [hx, hdm]
+  have hok := atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hok' := atomicOK_of_aligned (n := 4) true (by decide) hal
+  cell h 5 [hx, hdm, EvTree.accessChecked, hok, hok']
 
 /-- `testl %eax,%eax` (position 6), as at position 2. -/
 theorem exec_test2 (st : State) (h : At st 6) :
@@ -214,13 +220,16 @@ theorem exec_jne_retry (st : State) (h : At st 7) :
 
 /-- `movl (%rsi),%ecx` (position 8): a plain load of the counter into `%ecx`. -/
 theorem exec_load_counter (st : State) (h : At st 8) {c : BitVec 64}
-    (hx : st.st.1.regs.get64 .rsi = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx : st.st.1.regs.get64 .rsi = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.load .plain false ⟨c, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.set (.low .rcx .W32) (BitVec.setWidth 32 v) }
         ((layout spinWorker).addrOf 9))) := by
   rw [next_pc h (by decide)]
-  cell h 8 [hx, hdc]
+  have hok := atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hok' := atomicOK_of_aligned (n := 4) true (by decide) hal
+  cell h 8 [hx, hdc, EvTree.accessChecked, hok, hok']
 
 /-- `addl $1,%ecx` (position 9): silent, increments `%ecx`'s low word and sets
 the flags. -/
@@ -242,21 +251,27 @@ theorem exec_add (st : State) (h : At st 9) :
 /-- `movl %ecx,(%rsi)` (position 10): a plain store of `%ecx`'s low word to the
 counter. -/
 theorem exec_store_counter (st : State) (h : At st 10) {c : BitVec 64}
-    (hx : st.st.1.regs.get64 .rsi = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none) :
+    (hx : st.st.1.regs.get64 .rsi = c) (hdc : Mem.loadInt st.st.1.dmem c 4 = none)
+    (hal : EvTree.naturallyAligned 4 c = true) :
     isa.exec st = some (.store .plain false ⟨c, 4⟩
       (BitVec.setWidth 128 (st.st.1.regs.get (.low .rcx .W32)))
       fun _ => .done (goto st st.st.1 ((layout spinWorker).addrOf 11))) := by
   rw [next_pc h (by decide)]
-  cell h 10 [hx, hdc]
+  have hok := atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hok' := atomicOK_of_aligned (n := 4) true (by decide) hal
+  cell h 10 [hx, hdc, EvTree.accessChecked, hok, hok']
 
 /-- `movl $0,(%rdi)` (position 11): the unlock, a plain store of zero to the
 lock. -/
 theorem exec_unlock (st : State) (h : At st 11) {l : BitVec 64}
-    (hx : st.st.1.regs.get64 .rdi = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none) :
+    (hx : st.st.1.regs.get64 .rdi = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true) :
     isa.exec st = some (.store .plain false ⟨l, 4⟩ 0#128
       fun _ => .done (goto st st.st.1 ((layout spinWorker).addrOf 12))) := by
   rw [next_pc h (by decide)]
-  cell h 11 [hx, hdm]
+  have hok := atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hok' := atomicOK_of_aligned (n := 4) true (by decide) hal
+  cell h 11 [hx, hdm, EvTree.accessChecked, hok, hok']
 
 /-- `jmp done` (position 12): silent, to the end of the text. -/
 theorem exec_jmp_done (st : State) (h : At st 12) :

@@ -38,6 +38,7 @@ def tailsL : Expr → List Expr
   | .iflt a b x y n => .iflt a b x y n :: (tailsL y ++ tailsL n)
   | .ifnull a y x n => .ifnull a y x n :: (tailsL y ++ tailsL n)
   | .cas acq rel w e v x y n => .cas acq rel w e v x y n :: (tailsL y ++ tailsL n)
+  | .case a x y z n => .case a x y z n :: (tailsL y ++ tailsL n)
   | e => [e]
 
 /-- `e` is the first of its listed points. -/
@@ -60,6 +61,8 @@ theorem tailOf_mem_tailsL {t e : Expr} (h : TailOf t e) : t ∈ tailsL e := by
   | nonnull _ _ _ _ ih => exact List.mem_cons_of_mem _ (List.mem_append_right _ ih)
   | casOk _ _ _ _ _ _ _ _ ih => exact List.mem_cons_of_mem _ (List.mem_append_left _ ih)
   | casFail _ _ _ _ _ _ _ _ ih => exact List.mem_cons_of_mem _ (List.mem_append_right _ ih)
+  | caseL _ _ _ _ _ ih => exact List.mem_cons_of_mem _ (List.mem_append_left _ ih)
+  | caseR _ _ _ _ _ ih => exact List.mem_cons_of_mem _ (List.mem_append_right _ ih)
 
 /-- A call's `let`. -/
 def isCallLet : Expr → Bool

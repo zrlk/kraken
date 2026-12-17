@@ -163,7 +163,9 @@ theorem tcbArea_H (hinit2 : (m0Of (LH hp i).Λ o.prog o.secs).initVal ⟨lim2AH 
   have hG : ∀ c : Nat, BitVec.ofNat 64 c ≠ 16#64 → BitVec.ofNat 64 c ≠ 152#64 → ∀ v,
       (msH (LH hp i) (GH lbs hp i (G0H lbs hp i)) (SRH lbs hp i) w).G ⟨(LH hp i).pinA + BitVec.ofNat 64 c, 8⟩ v :=
     fun c h16 h152 v => .inr (gOf2H_ne (pin_ne h16) (pin_ne2H h152) v)
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  rotate_right
+  · rw [hT]; exact Spike.Lib.Align.toNat_add8 (k := 144) ((LH hp i).words_al _ (LH hp i).pin_mem) (by decide)
   · intro a ha
     simp only [tidA, hT, hH, Spike.Lib.A64.Rt.Ti.tiAddrs, List.mem_cons, List.not_mem_nil, or_false] at ha
     rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl

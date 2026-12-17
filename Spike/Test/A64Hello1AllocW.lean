@@ -57,6 +57,41 @@ theorem nodeW_si_postA {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K ok
   nodeW_postO hI hp hok hR hR8 hl hh hsub hFO fun _s c σ hs hn _ hpc _ _ hJ hP hO =>
     sfacts_si (hC σ c hJ) hP (Spike.Lib.A64.Rt.cellOf hI hb he hs hn hpc) (next_same hI hpc hph) hO
 
+section UnalG
+
+variable {st : State} {sz : Nat}
+
+local macro "cell2" _hc:ident "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  simp [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad, AddrExpr.interpLoad,
+    AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load, MachineData.store,
+    MachineData.loadK, MachineData.storeK, MachineData.rmwK, MachineData.rmwPairK, RegOrSp.interpBase,
+    Kraken.Promising.AArch64.toEv, EvTree.map, MachineData.setRegOrZr, MachineData.setRegOrSp, Reg64s.getRegOrSp,
+    Reg64s.getRegOrSp64, RegOrSp.base, $ts,*]))
+
+/-- `ldop` at a misaligned unmapped word faults (rule H). -/
+theorem exec_ldop_unalG {rs rt : RegOrZr .W64} {n : XReg} {op : AtomicOp} {k : Kraken.RmwKind}
+    (hc : Kraken.Promising.Lower.A64.CellAt st (.instr ⟨.W64, .LDOP op k .W64 rs rt (.low (.reg n) .W64)⟩) sz)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.getXReg n).toBitVec = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [Kraken.Promising.Lower.A64.execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+/-- `str` at a misaligned unmapped word faults (rule H). -/
+theorem exec_str_unalG {src : RegOrZr .W64} {n : XReg} {i : Int64}
+    (hc : Kraken.Promising.Lower.A64.CellAt st (.instr ⟨.W64, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
+    {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [Kraken.Promising.Lower.A64.execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+end UnalG
+
 /-- **A node at a store** `str Xt, [Xn, #i]` after the take, in a region
 whose frame condition gives the words of `rS` off it (`hFO`), its next pc
 in its phase: the word at the abstract state's address mapped, unmapped in
@@ -76,7 +111,12 @@ theorem nodeW_st_postA {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K ok
     have hc := Spike.Lib.A64.Rt.cellOf hI hb he hs hn hpc
     obtain ⟨hmw, hun, hno⟩ := ha σ c s.st.1 hJ hD
     have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs b i = Spike.Lib.A64.Flow.rAddr σ.regs b i := by rw [hA.regs]
-    have hex := exec_str_agrees hc ha' hun (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
+    cases hal : EvTree.naturallyAligned 8 (Spike.Lib.A64.Flow.rAddr σ.regs b i) with
+    | false =>
+      obtain ⟨_, hf⟩ := exec_str_unalG hc ha' hun hal
+      exact sfacts_fault (hC σ c hJ) hP hc (hd := by intro imm h; cases h) hf hO
+    | true =>
+    have hex := exec_str_agrees hc ha' hun hal (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
     obtain ⟨hT', hown', htk⟩ := store_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := s.st.1) (V := (s.st.1.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128) hmw
       (next_same hI hpc hph _).2
@@ -102,7 +142,12 @@ theorem nodeW_ldop_postA {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K 
     have hc := Spike.Lib.A64.Rt.cellOf hI hb he hs hn hpc
     obtain ⟨hmw, hun, hno⟩ := ha σ c s.st.1 hJ hD
     have ha' : (s.st.1.regs.getXReg b).toBitVec = (σ.regs.getXReg b).toBitVec := by rw [hA.regs]
-    have hex := exec_ldop hc (by rw [ha']; exact hun)
+    cases hal : EvTree.naturallyAligned 8 (σ.regs.getXReg b).toBitVec with
+    | false =>
+      obtain ⟨_, hf⟩ := exec_ldop_unalG hc (by rw [ha']; exact hun) (by rw [ha']; exact hal)
+      exact sfacts_fault (hC σ c hJ) hP hc (hd := by intro imm h; cases h) hf hO
+    | true =>
+    have hex := exec_ldop hc (by rw [ha']; exact hun) (by rw [ha']; exact hal)
     rw [ha', access_agrees (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)] at hex
     refine sfacts_ev (hC σ c hJ) hP hc (by intro imm h; cases h) hex (fun h => ?_)
       (.inl ⟨fun v _ => ⟨fun _ _ => trivial, (next_same hI hpc hph _).1⟩,

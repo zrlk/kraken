@@ -177,7 +177,8 @@ theorem childSeg_X {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Ou
     (hK : ms.K = some Scc.Sem.X64.abi)
     (hpw : ∃ d, p.find? (·.name == "worker") = some d ∧ d.body = workerBody ∧ d.arg = "a" ∧ d.argTy = workerTy)
     (htpW : BitVec.ofNat 64 (tcbOf lab q).toNat = W) (hW2 : W = tcb2 (RuntimeLayout.ofPlaceWX hpl i))
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isa) (cA meW : Nat), cA < 2 ^ 64 ∧ meW < 2 ^ 64 ∧ t.1.threads = #[th] ∧
       (th.st.st.1.regs.get64 .r12).toNat = cA ∧ (th.st.st.1.regs.get64 .rbx).toNat = meW ∧
       callOf abi th = some (.clone (r1.lo + r1.size) (tcbOf lab q).toNat) ∧

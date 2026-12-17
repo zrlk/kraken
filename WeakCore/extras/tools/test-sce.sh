@@ -72,9 +72,9 @@ tools/sce --live-proof -o "$T/cert.w" "$T/cert.u" >"$T/out" 2>"$T/err"; rc=$?
 err=$(cat "$T/err")
 [ $rc -eq 0 ] || bad "cert.u --live-proof: exit $rc: $err"
 want=$(printf '%s\n  re-checked in Lean: %s\n' \
-  "live[S]: no fair livelock: PROVED for promise-free runs (under the standard obligations; kernel-checked certificate; arm)" "$T/cert.cert/S/main.lean" \
+  "live[S]: no fair livelock: PROVED for promise-free runs (under the standard obligations and the fairness and platform assumptions of README.md; kernel-checked certificate; arm)" "$T/cert.cert/S/main.lean" \
   "live[S]: final states: exhaustive: PROVED for promise-free runs (under the standard obligations; kernel-checked certificate; arm)" "$T/cert.cert/S/main.lean" \
-  "live[S]: every fair run reaches a final state: PROVED for promise-free runs (under the standard obligations; kernel-checked certificate; arm)" "$T/cert.cert/S/main.lean")
+  "live[S]: every fair run reaches a final state: PROVED for promise-free runs (under the standard obligations and the fairness and platform assumptions of README.md; kernel-checked certificate; arm)" "$T/cert.cert/S/main.lean")
 [ "$(printf '%s\n' "$err" | tail -6)" = "$want" ] || bad "cert.u --live-proof: stderr: $err"
 [ "$(printf '%s\n' "$err" | sed -n 4p)" = "  no fair livelock: certificate checked for promise-free runs (compiled evaluation)" ] \
   || bad "cert.u --live-proof: no mode-A line: $err"

@@ -189,7 +189,7 @@ theorem wp_store_counter {P : Params} {A : Arch} {tid : Nat} (hne : P.c ≠ P.l)
   intro cl c r g g₀ rF t tree hW ht hF hL hp hph hpp hg₀ hex E hM hWf hpd hOP
   have hn := lt_size_of_get? ht
   have hnd : t.prom.Nodup := hM.promNodup tid t ht
-  rw [exec_store_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc] at hex
+  rw [exec_store_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   by_cases hnp : ∀ ts ∈ t.prom, ts ∉ g.pend
   · exact x64_lift P A tid rF t _ ht E hM hnp

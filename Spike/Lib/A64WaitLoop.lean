@@ -401,7 +401,8 @@ theorem seg_waitLoop (hF : ∀ g, FStable (Rg g) (Fg g)) (hR : ∀ g, (Rg g).OK)
           (N (_root_.Executable.labels exe).label pfx c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g) ra tp .park))
         (fun s c => ∃ g', At exe endPc (Rg g') (Fg g')
           (N (_root_.Executable.labels exe).label pfx c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g') ra tp .sp3) s c))
-    (g0 : γ) :
+    (g0 : γ)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegL p lbl ms (At exe endPc (Rg g0) (Fg g0)
         (N (_root_.Executable.labels exe).label pfx c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g0) ra tp .e))
       (fun s c => ∃ g x', At exe endPc (Rg g) (Fg g)
@@ -422,7 +423,7 @@ theorem seg_waitLoop (hF : ∀ g, FStable (Rg g) (Fg g)) (hR : ∀ g, (Rg g).OK)
   case n2 => node b2 b2_ok n2; rw [N, b2_run]; hit PN.entry
   case entry => node b3 b3_ok entry; rw [N, b3_run]; hit PN.ld
   case ld =>
-    refine seg_fixL g (ldarSt_nd (V := 1) hF (fun s he hn => hcode.ld s he hn) (hdm g) ?_)
+    refine seg_fixL g (ldarSt_nd (hlbl8 := hlbl8) (V := 1) hF (fun s he hn => hcode.ld s he hn) (hdm g) ?_)
     rintro m σ c - - ⟨⟨rfl, hJ, htp⟩, h10⟩
     refine ⟨h10, x, a, e, ty, w, hterm, hev, hval, htag, fun v hv => ?_, fun v w' hv hr hr' => ?_⟩
     · refine .inl ⟨PN.n4, rfl, (by decide : SO.le oI (oI.kill .X9) = true), hJ, by rw [ldStep_tp, htp], .inr ⟨?_, rfl⟩⟩
@@ -525,12 +526,13 @@ theorem seg_waitLoopP (hF : ∀ g, FStable (Rg g) (Fg g)) (hR : ∀ g, (Rg g).OK
           (N (_root_.Executable.labels exe).label pfx c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g) ra tp .tls))
         (At exe endPc (Rg g) (Fg g)
           (N (_root_.Executable.labels exe).label pfx c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g) ra tp .n1)))
-    (g0 : γ) :
+    (g0 : γ)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegL p lbl ms (At exe endPc (Rg g0) (Fg g0)
         (N (_root_.Executable.labels exe).label pfx c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g0) ra tp .e))
       (fun s c => ∃ g x', At exe endPc (Rg g) (Fg g)
         (E c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g) ra tp x') s c) :=
-  seg_waitLoop hF hR hal (fun g => Int.le_trans (hlo g) (by decide)) hhi hterm hev hval htag hdm hcode hentry
+  seg_waitLoop (hlbl8 := hlbl8) hF hR hal (fun g => Int.le_trans (hlo g) (by decide)) hhi hterm hev hval htag hdm hcode hentry
     htls (fun g => (seg_parkCall (hF g) (hR g) (hal g) (hlo g) (hhi g) hK (hS g) htp4 hpcode hpentry hsp3).mono_post
       fun _ _ h => ⟨g, h⟩) g0
 

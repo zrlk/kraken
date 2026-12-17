@@ -55,6 +55,8 @@ structure TcbArea (ms : MemSide isaLSE2) (lab : Label → Int64) (q : TcbGG) : P
   fldG : ∀ e ∈ Spike.Lib.A64.Flow.Ret0.ThreadInit.fields (tcbOf lab q) (stacksA lab + 16384#64),
     ms.G ⟨tcbOf lab q + BitVec.ofNat 64 e.1, 8⟩ (e.2.setWidth 128)
   lim : ∀ v : Val, ms.G ⟨tcbOf lab q + 8#64, 8⟩ v → (v.setWidth 64).toNat ≤ (r1Of lab).lo + 4096
+  /-- The TCB is 8-aligned (rule H). -/
+  al : (tcbOf lab q).toNat % 8 = 0
 
 /-- **Main's runtime facts at its `clone`** (`ClonePre`'s `X`): `x3` the
 second TCB, the thread counter at 1 (from `0`, `.bss`) and `scc_rt_stack_next` at `32768` in
@@ -62,6 +64,13 @@ the own map, the TCB's words (`TcbArea`). -/
 def PreChild (ms : MemSide isaLSE2) (own : Own) (lab : Label → Int64) (q : TcbGG) (s : State) : Prop :=
   (s.st.1.regs.getXReg .X3).toBitVec = tcbOf lab q ∧ NthOk own lab 1#64 s ∧
     (⟨nextA lab, 8⟩, (32768#64 : BitVec 64).setWidth 128) ∈ own s ∧ TcbArea ms lab q
+
+/-- **The child's limit word is 8-aligned** (`TcbArea.al`), as `seg_thrWorker`'s `htcb8`. -/
+theorem preChild_htcb8 {ms : MemSide isaLSE2} {lab : Label → Int64} {q : TcbGG} (hA : TcbArea ms lab q) :
+    ∀ r : Reg64s, r.TPIDR_EL0.toBitVec = BitVec.ofNat 64 (tcbOf lab q).toNat → (tcbA r 8).toNat % 8 = 0 := by
+  intro r h
+  rw [Spike.Lib.A64.Rt.tcbA_ofNat h, BitVec.toNat_ofNat, Nat.mod_mod_of_dvd _ (by decide : 8 ∣ 2 ^ 64)]
+  have := hA.al; omega
 
 /-- **The child stub's limit premise from `TcbArea`**: with `tls` the TCB,
 `r1 = r1Of lab` not wrapping, and the limit word off `r1`. -/

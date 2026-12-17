@@ -13,8 +13,8 @@ release-only swap claims nothing and gives from the thread's own resource.
 - **Rule** (`swplRule_envGC`): `ThreadRuleRX.ofSafelyEnvGRC`
   (`EnvG/RmwGhostA64.lean`) from `swplWorker_envGC`, with `Phase1TreeR`
   (`swplWorker_phase1R`). `hB` is the CAS lock's (`CasSmoke.hB_cas`'s proof).
-- **No fault** (`swplRule_envGC_noFault`): `noFaultRule_ofSafelyEnvGRC_struct`
-  from `DirsNoFault`, unconditional in the thread's promises.
+- **No fault**: no per-thread statement at `decls = {}` (rule H;
+  `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 - **Start** (`swplInv_init`): `invGRC_init` at `σInit` with the spinlock's
   initial resources and ghost, `QA64C` from `swplWorker_envGC` by
   `qa64C_of_partialTripleEnv`.
@@ -64,10 +64,6 @@ noncomputable def swplRule_envGC (P : Sys) (tid : Nat) :
     ThreadRuleRX (I := isa) Arch.armv8 (fun _ r _ => Post P.N P.Lk P.K r) tid :=
   ThreadRuleRX.ofSafelyEnvGRC (post := postSwpl P) (xlockPlan_valid P tid) swplWorker_rmwLive swplWorker_phase1R
     postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_swpl P tid)
-
-/-- **The `swpl` worker's rule excludes faults** (unconditional in promises). -/
-theorem swplRule_envGC_noFault (P : Sys) (tid : Nat) : NoFaultRule (swplRule_envGC P tid) :=
-  noFaultRule_ofSafelyEnvGRC_struct _ _ _ _ _ _ swplWorker_noFault
 
 end Rule
 
@@ -123,8 +119,8 @@ the counter word at `N`.
 Proved on the claim-conditional environment: one `vcgen` call per worker
 (`swplWorker_envGC`), `ThreadRuleRX.ofSafelyEnvGRC` (`swplRule_envGC`),
 purity by `vcgen` (`swplPureSpec_holds`), `final_of_relPureSafely` and
-`Spinlock.adequacy`. No-fault for the worker's rule:
-`swplRule_envGC_noFault`. -/
+`Spinlock.adequacy`. No per-thread no-fault statement at `decls = {}` (rule H;
+`Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)"). -/
 theorem swpl_counter_envG [layout : _root_.Layout] [Executable.ValidLayout (layout swplWorker)] {fuel : Nat}
     (N : Nat) (l c : BitVec 64) (hdisj : Decls.overlaps l 4 c 4 = false) (hN32 : N < 2 ^ 32)
     {states : List isa.State} {initMem : List (Loc × Val)}

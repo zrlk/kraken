@@ -54,10 +54,12 @@ theorem prologue_body_seg_of {fr : Scc.Emit.X64.Frame} (h1 : fr.size ≤ 2 ^ 31)
           = none) ∧
         ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt fr.size).toBitVec).toNat) ∧
-      σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧ (∀ sl, NJ p lbl (rsOf fr) t s sl c) ∧ LocalRun p c0 c) :
+      σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧ (∀ sl, NJ p lbl (rsOf fr) t s sl c) ∧ LocalRun p c0 c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc (rbR R) F (bodyN p lbl fr fp ra c0 ((_root_.Executable.labels exe).label entry) t s)) :=
-  prologue_body_seg h1 hp hend hin hF hR hlo hhi hW hedge
+  prologue_body_seg (hfs8 := hfs8) h1 hp hend hin hF hR hlo hhi hW hedge
 
 end Pro
 

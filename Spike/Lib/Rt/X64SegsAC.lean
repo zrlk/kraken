@@ -78,7 +78,7 @@ local macro "snodeWA " i:term:max d:term:max k:term:max z:term:max v:term:max j:
     have hfi := hfld (8 * $i, $v) (by simp [ThreadInit.fields])
     rw [bAddr_rcx hc, show BitVec.ofInt 64 (Int64.toInt $d) = BitVec.ofNat 64 (8 * $i) by decide,
       show σ.regs.get64 .rax = σ.regs.rax.toBitVec from rfl, ha]
-    exact ⟨hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFFb m hD), q.c0,
+    exact ⟨hfi.al, hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFFb m hD), q.c0,
       .refl q.c0, .inl ⟨$j, ofNat_add' _ $k $z, rfl, rfl, rfl, hJ⟩⟩))
 
 /-- **`threadInit_segWAtA` with the take's caller cells at its site**: as

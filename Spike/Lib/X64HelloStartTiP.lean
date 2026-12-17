@@ -460,7 +460,7 @@ theorem startTi_WSncH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep
   have hlk : Spike.Lib.X64.Flow.Ret0.lockA L.lab = L.lockA := L.lab_lock
   have hfr : Spike.Lib.X64.Flow.Ret0.freeNA L.lab = L.freeNA := L.lab_freeN
   have hnx : Spike.Lib.X64.Flow.Ret0.nextA L.lab = L.nextA := L.lab_next
-  have hT := Spike.Lib.X64.Rt.tiWAt_gen (x := x8L) (rS := rS) (lbl := lbl') (instOkHS (a := a) (rS := rS) hp hlo hlab)
+  have hT := Spike.Lib.X64.Rt.tiWAt_gen (htcb8 := by rw [htcb, L.lab_pin, BitVec.add_zero]; exact Spike.Lib.Align.toNat_add8 (k := 8) (L.words_al _ L.pin_mem) (by decide)) (hL8 := by rw [hlk]; exact L.words_al _ L.lock_mem) (hN8 := by rw [hfr]; exact L.words_al _ L.freeN_mem) (hX8 := by rw [hnx]; exact L.words_al _ L.next_mem) (x := x8L) (rS := rS) (lbl := lbl') (instOkHS (a := a) (rS := rS) hp hlo hlab)
     (fun _ => rfl) (hp ▸ hello_tiIn) hC0 hR hRlo hhi q hq hra (tiPhH hΛ hlab)
     (fun _ hb => Spike.Lib.X64.PhRec.mapped_tcb (hfld _ hb))
     (fun _ hb m hm => Spike.Lib.X64.PhRec.rtF_tcb (hFr m hm) (hfld _ hb))

@@ -235,8 +235,8 @@ example (tcb : Nat) {Λ : Scc.Sem.Layout} {μ : Scc.Sem.Marks} {rd : TermRun.Wor
         (A64ConsumerA.updN ls0 (Spike.Lib.HelloOkW.lBH lbs) 2) []).xa (boxH lbs) 48 1 s c := by
   intro I
   obtain ⟨hl, hl'⟩ := fresh2 tcb
-  have hb : AllocLand arX.heap arX.cells 8 2 := by simp only [AllocLand, arX]; omega
-  have hb' : AllocLand arX.heap arX.cells 48 1 := by simp only [AllocLand, arX]; omega
+  have hb : AllocLand arX.heap arX.cells 8 2 := by unfold AllocLand arX; decide
+  have hb' : AllocLand arX.heap arX.cells 48 1 := by unfold AllocLand arX; decide
   have h := Spike.Lib.A64ConsumerA.land_I3b (inv0 := fun _ _ _ => True) (inv1 := fun _ _ _ _ _ _ => True)
     (inv2 := fun _ _ _ _ _ _ _ _ _ => True) (ls0 := ls0) (s := s) (c := c) (fs := []) hl hb hl' hb' trivial
   exact ⟨h, hb', h⟩

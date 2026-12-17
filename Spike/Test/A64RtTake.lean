@@ -16,7 +16,7 @@ open Spike.Lib.A64Consumer Spike.Lib.A64
 open Spike.Lib.A64.Rt Spike.Lib.A64.Rt.Take Spike.Lib.A64.Flow.Ret0.Inst
 open Spike.Lib.A64.Flow (FStable)
 open Spike.Lib.A64.Flow.Ret0 (TakeG TakeW StackM stacksA)
-open Spike.Lib.A64.Flow.Ret0.Mem (ret0Exe ret0End ret0F ret0Words_mapped)
+open Spike.Lib.A64.Flow.Ret0.Mem (ret0Exe ret0End ret0F ret0Words_mapped ret0Words_al)
 open SccCode (ret0Λ ret0Prog)
 
 /-- `scc_rt_stack_take` returns to `scc_rt_thread_init`'s `.sp0`. -/
@@ -73,7 +73,7 @@ example (hC0 : CFacts ret0Λ ret0Λ.static c0) {R : Region} (hR : R.OK) (hal : R
     (hrS : rS = ⟨(stacksA labT + q.k0).toNat, 16384⟩)
     (hsub : rS.Sub ret0Λ.stackPool) (hSM : FStable R (StackM rS)) :
     ∀ i, TakeW (Wr rS) (Kr rS) ret0Exe ret0End R F (StackM rS) q i :=
-  takeW_gen ret0_instOk ret0_own Flow.Ret0.StackTake.ret0_stackTakeIn hC0 hR hal hlo hhi q hq hra ret0_takePh
+  takeW_gen (hL8 := by rw [labT_lockA]; exact ret0Words_al _ (by decide)) (hN8 := by rw [labT_freeNA]; exact ret0Words_al _ (by decide)) (hX8 := by rw [labT_nextA]; exact ret0Words_al _ (by decide)) ret0_instOk ret0_own Flow.Ret0.StackTake.ret0_stackTakeIn hC0 hR hal hlo hhi q hq hra ret0_takePh
     (by rw [labT_lockA]; exact (ret0Words_mapped (by decide)).1)
     (by rw [labT_freeNA]; exact (ret0Words_mapped (by decide)).2.1)
     (by rw [labT_nextA]; exact (ret0Words_mapped (by decide)).1)

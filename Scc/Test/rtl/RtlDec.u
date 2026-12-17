@@ -1,0 +1,78 @@
+-- RtlDec: decoding of RTL8168 register values for the stage R-a unit (untrusted test
+-- code, pure: no device access), shared by rtl_a.u and the host test t_dec.u.
+-- References: Linux r8169_main.c (XID mask 0xfcf, the MAC byte order of MAC0-5 and ERI
+-- 0xe0/0xe4), the PHY's PHYSR (0xa434: link bit 2, duplex bit 3, speed bits 5:4).
+
+-- The XID: TxConfig bits 31:20 masked with 0xfcf.
+def xidOf(v : Int) : Int =
+  ret (bits and (bits shr v 20) 4047)
+
+-- The MAC as a 48-bit big-endian number from MAC0-3 (w0, little-endian) and MAC4-5 (the
+-- low 16 bits of w4).
+def macOf(a : Int * Int) : Int =
+  let (w0, w4) = a
+  let b0 = bits and w0 255
+  let b1 = bits and (bits shr w0 8) 255
+  let b2 = bits and (bits shr w0 16) 255
+  let b3 = bits and (bits shr w0 24) 255
+  let b4 = bits and w4 255
+  let b5 = bits and (bits shr w4 8) 255
+  let hi = bits or (bits shl b0 8) b1
+  let mid = bits or (bits shl b2 8) b3
+  let lo = bits or (bits shl b4 8) b5
+  ret (bits or (bits or (bits shl hi 32) (bits shl mid 16)) lo)
+
+-- 1 when the MAC m is usable: not zero, not all ones, and unicast (bit 0 of byte 0 clear).
+def macOk(m : Int) : Int =
+  if m = 0 then
+    ret 0
+  else
+    if m = 281474976710655 then
+      ret 0
+    else
+      if (bits and (bits shr m 40) 1) = 0 then
+        ret 1
+      else
+        ret 0
+
+-- 1 when the PHY id is the RTL8168h's internal PHY: id1 0x001c, id2 0xc80x.
+def phyIdOk(a : Int * Int) : Int =
+  let (i1, i2) = a
+  if i1 = 28 then
+    if (bits and i2 65520) = 51200 then
+      ret 1
+    else
+      ret 0
+  else
+    ret 0
+
+-- The speed from PHYSR bits 5:4: 10, 100, 1000, or 0 (reserved).
+def speedOf(s : Int) : Int =
+  let f = bits and (bits shr s 4) 3
+  if f = 0 then
+    ret 10
+  else
+    if f = 1 then
+      ret 100
+    else
+      if f = 2 then
+        ret 1000
+      else
+        ret 0
+
+-- The speed's text (ASCII, lowest byte first).
+def speedText(sp : Int) : Int =
+  if sp = 1000 then
+    ret 808464433
+  else
+    if sp = 100 then
+      ret 3158065
+    else
+      ret 12337
+
+-- The duplex's text from PHYSR bit 3, with its leading space.
+def duplexText(s : Int) : Int =
+  if (bits and s 8) = 0 then
+    ret 439904987168
+  else
+    ret 465676101152

@@ -100,6 +100,7 @@ theorem c0E_start : @TkStart tkLayoutE 2 0x1000 0x1100 0x1200 [thE, thE] initMem
     { hxo := by decide
       hxc := by decide
       hoc := by decide
+      hal := by decide
       hN32 := by decide
       hst := by
         intro s hs

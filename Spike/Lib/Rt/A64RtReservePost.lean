@@ -49,12 +49,13 @@ theorem nodeW_ldop_post {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K o
     (hin : ∃ v, (⟨a, 8⟩, v) ∈ ownOf (ph p.toBitVec.toNat))
     (hupd : ∀ σ c, n.J σ c → ownUpdB (ownOf (ph p.toBitVec.toNat)) (ownOf (ph (p + Int64.ofNat 4).toBitVec.toNat))
       ⟨a, 8⟩ (fun old => (op.apply (old.setWidth 64) (σ.regs.getRegOrZr (.low (.reg rs) .W64))).setWidth 128)
-      = true) (hsub : rS.Sub Λ.stackPool) :
+      = true) (hsub : rS.Sub Λ.stackPool)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R (fun m => F m ∧ StackM rS m) n :=
   nodeW_post hI hp hok hsub fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellOf hI hb he hs hn hpc
     have ha' : (s.st.1.regs.getXReg b).toBitVec = a := by rw [hA.regs]; exact ha σ c hJ
-    have hex := exec_ldop hc (by rw [ha']; exact hun _ hD)
+    have hex := exec_ldop hc (by rw [ha']; exact hun _ hD) (by rw [ha']; exact Spike.Lib.Align.al_of_toNat ha8)
     rw [ha', access_agrees (agrees_of_decls hdc _ _)] at hex
     have hpc4 : ∀ m, (after s 4 m).st.2 = p + Int64.ofNat 4 := fun _ => by rw [← hpc]
     obtain ⟨hT', hown', htk⟩ := rmw_facts (Λ := Λ) (own := own) (Tk := Tk) (s := s) (k := kk)
@@ -130,7 +131,8 @@ theorem reserveW_post {exe : _root_.Executable} [Kraken.Executable.ValidLayout e
     (hq : q.c0 = c0) (hra : q.g.ra = ra.toBitVec) (hph : ResPhP okPc ph Tk ownOf lab ra)
     (hmN : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨ntA lab, 8⟩ = true)
     (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA lab) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hSM : FStable R (StackM rS)) :
+    (hsub : rS.Sub Λ.stackPool) (hSM : FStable R (StackM rS))
+    (hN8 : (ntA lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, ReserveW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R (fun m => F m ∧ StackM rS m) q i := by
   have h := hin
   simp only [reserveIn, Bool.and_eq_true] at h
@@ -163,7 +165,7 @@ theorem reserveW_post {exe : _root_.Executable} [Kraken.Executable.ValidLayout e
       (hnr rArg_noRet) (fun _ _ _ => rfl) hsub hSM
   case rmw =>
     dsimp only [ReserveW]; rw [hI.labOk]
-    refine nodeW_ldop_post hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk hph.rmwTk
+    refine nodeW_ldop_post (ha8 := hN8) hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk hph.rmwTk
       (fun σ _ hJ => hJ.2.2.2) hmN hunN hph.rmwIn (fun σ _ hJ => ?_) hsub
     rw [Spike.Lib.A64.Alloc.getRegOrZr_x]
     simp only [Reg64s.getXReg]

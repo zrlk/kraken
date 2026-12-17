@@ -118,7 +118,7 @@ theorem wcWf_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2
     rw [BitVec.add_assoc]; rfl
   have e3' : (Ly).pinA + BitVec.ofNat 64 (112 + 8 * 3) = (Ly).pinA + 136#64 := rfl
   have hs := B.hs
-  exact Spike.Lib.A64.HelloPh.WcW2.wcWf_W2Hb (L := Ly) (ar := AW) (Dt := B.Dt) (Ctx := fun _ _ _ => False)
+  exact Spike.Lib.A64.HelloPh.WcW2.wcWf_W2Hb (hN8 := Spike.Lib.A64.WakePh.CalWf.hN8_W hpw IH hA13) (L := Ly) (ar := AW) (Dt := B.Dt) (Ctx := fun _ _ _ => False)
     (lbl := lbl2H (LB) l b l' b')
     (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.A64ConsumerA.updN (ls0T lbs B.ls) l n) l' n')
     B.hp B.hlo B.hΛ B.hlab B.hsite hR hal (by omega) hhi

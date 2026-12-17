@@ -57,7 +57,8 @@ theorem exec_eq_of_codeAtD {e : Kraken.Executable Directive} [Kraken.Executable.
       unfold Kraken.Executable.codeAt
       congr 1, hcode]
     rfl
-  simp only [isa, exec, hdir, Option.isNone_some, Bool.or_false, hne, Bool.false_eq_true, ↓reduceIte]
+  simp only [isa, exec, hdir, Option.isNone_some, Bool.or_false, hne, Bool.false_eq_true, ↓reduceIte,
+    State.toEv_declsBase]
   congr 2
   unfold Executable.step
   letI := Executable.labels exe
@@ -129,30 +130,53 @@ open TermTreiber2Trees (ofInt_add8)
 
 /-- `str w9, [x1]` (position 1): a plain store of the data word. -/
 theorem exec_str1 (st : State) (h : AtD st 1) {n : BitVec 64} (hag : st.decls.AgreesAt n 4)
-    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem n 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem n 4 = none)
+    (hal : EvTree.naturallyAligned 4 n = true) :
     isa.exec st = some (.store .plain false ⟨n, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X9.toBitVec))
       fun _ => .done (goto st st.st.1 (pcT 3))) := by
   rw [addrOf_label (i := 2) (l := "push") (by decide), next_pc h (by decide)]
-  cellD h 1 [hx1, hdm, EvTree.access_of_agreesAt hag]
+  cellD h 1 [hx1, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_str1` off natural alignment: the access faults (rule H). -/
+theorem exec_str1_f (st : State) (h : AtD st 1) {n : BitVec 64}
+    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem n 4 = none)
+    (hal : EvTree.naturallyAligned 4 n = false) : ∃ m, isa.exec st = some (.fault m) := by
+  cellD h 1 [hx1, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `ldar x2, [x0]` (positions 3 and 13): a load of `top` into `X2`. -/
 theorem exec_ldar (i : Nat) (hi : i = 3 ∨ i = 13) (st : State) (h : AtD st i) {t : BitVec 64}
-    (hag : st.decls.AgreesAt t 8) (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none) :
+    (hag : st.decls.AgreesAt t 8) (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = true) :
     ∃ k : LoadKind, isa.exec st = some (.load k false ⟨t, 8⟩
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 v) }
         (pcT (i + 1)))) := by
   rcases hi with rfl | rfl
-  · rw [next_pc h (by decide)]; cellD h 3 [hx0, hdm, EvTree.access_of_agreesAt hag]
-  · rw [next_pc h (by decide)]; cellD h 13 [hx0, hdm, EvTree.access_of_agreesAt hag]
+  · rw [next_pc h (by decide)]; cellD h 3 [hx0, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, atomicOK_eq, hal]
+  · rw [next_pc h (by decide)]; cellD h 13 [hx0, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_ldar` off natural alignment: the access faults (rule H). -/
+theorem exec_ldar_f (i : Nat) (hi : i = 3 ∨ i = 13) (st : State) (h : AtD st i) {t : BitVec 64}
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = false) : ∃ m, isa.exec st = some (.fault m) := by
+  rcases hi with rfl | rfl
+  · cellD h 3 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  · cellD h 13 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `str x2, [x1, #8]` (position 4): a plain store of the link. -/
 theorem exec_str4 (st : State) (h : AtD st 4) {n : BitVec 64} (hag : st.decls.AgreesAt (n + 8#64) 8)
-    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (n + 8#64) = true) :
     isa.exec st = some (.store .plain false ⟨n + 8, 8⟩ (BitVec.setWidth 128 st.st.1.regs.X2.toBitVec)
       fun _ => .done (goto st st.st.1 (pcT 5))) := by
   rw [next_pc h (by decide)]
-  cellD h 4 [hx1, ofInt_add8, hdm, EvTree.access_of_agreesAt hag]
+  cellD h 4 [hx1, ofInt_add8, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_str4` off natural alignment: the access faults (rule H). -/
+theorem exec_str4_f (st : State) (h : AtD st 4) {n : BitVec 64}
+    (hx1 : st.st.1.regs.X1.toBitVec = n) (hdm : Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none)
+    (hal : EvTree.naturallyAligned 8 (n + 8#64) = false) : ∃ m, isa.exec st = some (.fault m) := by
+  cellD h 4 [hx1, ofInt_add8, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `mov x3, x2` (positions 5 and 16). -/
 theorem exec_mov (i : Nat) (hi : i = 5 ∨ i = 16) (st : State) (h : AtD st i) :
@@ -166,15 +190,24 @@ theorem exec_mov (i : Nat) (hi : i = 5 ∨ i = 16) (st : State) (h : AtD st i) :
 of `top` that writes `xS` iff the old value is `X3`; `X3` receives the old
 value. -/
 theorem exec_casal (i : Nat) (hi : i = 6 ∨ i = 17) (st : State) (h : AtD st i) {t : BitVec 64}
-    (hag : st.decls.AgreesAt t 8) (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none) :
+    (hag : st.decls.AgreesAt t 8) (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = true) :
     ∃ k : RmwKind, isa.exec st = some (.rmw k false ⟨t, 8⟩
       (fun old => if BitVec.setWidth 64 old = st.st.1.regs.X3.toBitVec then
           some (BitVec.setWidth 128 (if i = 6 then st.st.1.regs.X1 else st.st.1.regs.X4).toBitVec) else none)
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X3 (BitVec.setWidth 64 v) }
         (pcT (i + 1)))) := by
   rcases hi with rfl | rfl
-  · rw [next_pc h (by decide)]; cellD h 6 [hx0, hdm, EvTree.access_of_agreesAt hag]
-  · rw [next_pc h (by decide)]; cellD h 17 [hx0, hdm, EvTree.access_of_agreesAt hag]
+  · rw [next_pc h (by decide)]; cellD h 6 [hx0, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, atomicOK_eq, hal]
+  · rw [next_pc h (by decide)]; cellD h 17 [hx0, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, atomicOK_eq, hal]
+
+/-- `exec_casal` off natural alignment: the access faults (rule H). -/
+theorem exec_casal_f (i : Nat) (hi : i = 6 ∨ i = 17) (st : State) (h : AtD st i) {t : BitVec 64}
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = false) : ∃ m, isa.exec st = some (.fault m) := by
+  rcases hi with rfl | rfl
+  · cellD h 6 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  · cellD h 17 [hx0, hdm, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `cmp x3, x2` (positions 7 and 18): silent, sets the flags; `Z` iff
 `X3 = X2`. -/
@@ -209,21 +242,32 @@ theorem exec_cbz14 (st : State) (h : AtD st 14) :
 
 /-- `ldr x4, [x2, #8]` (position 15): from the thread's private memory if it
 holds the word, else a plain load of the link of the node read, through the
-declarations. -/
+declarations, checked against rule H (natural alignment). -/
 theorem exec_ldr15 (st : State) (h : AtD st 15) :
     (∃ v4 : BitVec 64, isa.exec st = some (.done (goto st
       { st.st.1 with regs := st.st.1.regs.setXReg .X4 v4 } (pcT 16)))) ∨
-    isa.exec st = some (EvTree.access st.decls (st.st.1.regs.X2.toBitVec + 8) 8 fun l => .load .plain false l
+    isa.exec st = some (EvTree.accessChecked (EvTree.naturallyAligned 8 (st.st.1.regs.X2.toBitVec + 8)) "AArch64"
+      st.decls (st.st.1.regs.X2.toBitVec + 8) 8 fun l => .load .plain false l
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X4 (BitVec.setWidth 64 v) } (pcT 16))) := by
   rw [next_pc h (by decide)]
   cases hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.X2.toBitVec + 8#64) 8 with
   | none =>
     refine .inr ?_
-    cellD h 15 [ofInt_add8, hdm]
-    congr 1; unfold EvTree.access; split <;> rfl
+    cellD h 15 [ofInt_add8, hdm, atomicOK_eq]
+    congr 1; unfold EvTree.accessChecked EvTree.access; split <;> (try split) <;> rfl
   | some i =>
     refine .inl ⟨BitVec.ofInt 64 i, ?_⟩
     cellD h 15 [ofInt_add8, hdm]
+
+/-- `exec_ldr15` with no private word at the link: the rule-H checked load. -/
+theorem exec_ldr15n (st : State) (h : AtD st 15)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.X2.toBitVec + 8#64) 8 = none) :
+    isa.exec st = some (EvTree.accessChecked (EvTree.naturallyAligned 8 (st.st.1.regs.X2.toBitVec + 8)) "AArch64"
+      st.decls (st.st.1.regs.X2.toBitVec + 8) 8 fun l => .load .plain false l
+      fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X4 (BitVec.setWidth 64 v) } (pcT 16))) := by
+  rw [next_pc h (by decide)]
+  cellD h 15 [ofInt_add8, hdm, atomicOK_eq]
+  congr 1; unfold EvTree.accessChecked EvTree.access; split <;> (try split) <;> rfl
 
 /-- `b.ne popper` (position 19). -/
 theorem exec_bne19 (st : State) (h : AtD st 19) :
@@ -239,14 +283,15 @@ theorem exec_mov20 (st : State) (h : AtD st 20) :
   cellD h 20 []
 
 /-- `ldr w11, [x2]` (position 21): a plain load of the popped node's data,
-through the declarations. -/
+through the declarations, checked against rule H (natural alignment). -/
 theorem exec_ldr21 (st : State) (h : AtD st 21) (hdm : Mem.loadInt st.st.1.dmem st.st.1.regs.X2.toBitVec 4 = none) :
-    isa.exec st = some (EvTree.access st.decls st.st.1.regs.X2.toBitVec 4 fun l => .load .plain false l
+    isa.exec st = some (EvTree.accessChecked (EvTree.naturallyAligned 4 st.st.1.regs.X2.toBitVec) "AArch64"
+      st.decls st.st.1.regs.X2.toBitVec 4 fun l => .load .plain false l
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X11 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) } (pcT 22))) := by
   rw [next_pc h (by decide)]
-  cellD h 21 [hdm]
-  congr 1; unfold EvTree.access; split <;> rfl
+  cellD h 21 [hdm, atomicOK_eq]
+  congr 1; unfold EvTree.accessChecked EvTree.access; split <;> (try split) <;> rfl
 
 /-- `b qdone` (position 22). -/
 theorem exec_b22 (st : State) (h : AtD st 22) : isa.exec st = some (.done (goto st st.st.1 (pcT 24))) := by

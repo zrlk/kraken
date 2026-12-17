@@ -60,7 +60,7 @@ variable {Λ : Scc.Sem.Layout} {μ : Marks} {rd : TermRun.Word → Prop} {G : Lo
 fragment** (`Call.OK` reads none of `msOfA`'s `xa`). -/
 theorem okA {lab : Label → Int64} {q : Call} (h : q.OK (msOfA Λ μ rd G own ar I lbl lsize fs) lab) :
     q.OK (msOfA Λ μ rd G own ar I' lbl lsize fs) lab :=
-  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt, h.mp,
+  ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt, h.mp,
     h.grow, h.hdr⟩
 
 /-- **The landing does not depend on the allocation fragment**: the call
@@ -82,7 +82,18 @@ theorem allocLand_of_land {b old : Nat} (hb : b = ar.heap + 16 * old + ar.off 2 
   change old + ar.units 2 (.lanes false .w8) ≤ ar.cells at hold
   rw [off_bytes2] at hb
   rw [units_bytes2] at hold
-  exact ⟨by omega, by omega, by omega⟩
+  have hh8 := Spike.Test.X64ArenaHello1.al
+  exact ⟨by omega, by omega, by omega, by omega⟩
+
+/-- **The placement past a landing is 8-aligned**: the landed base (`AllocLand`'s alignment) and no static
+label (`hello1Λ.static` places none). -/
+theorem upd8 {l : WeakMem.AllocLabel} {b n : Nat} (hAL : AllocLand ar.heap ar.cells b n) :
+    ∀ l' a, upd hello1Λ.static l b l' = some a → a % 8 = 0 := by
+  intro l' a h
+  unfold upd at h
+  split at h
+  · cases h; exact hAL.2.2.2
+  · exact absurd h (by rw [show hello1Λ.static = fun _ => none from rfl]; simp)
 
 /-! ## The levels' starts and premises -/
 
@@ -211,7 +222,7 @@ theorem h1W_of {W1 : WeakMem.AllocLabel → Nat → Nat → FragS isa}
       SegWS (W1 l b n) K p (upd hello1Λ.static l b)
         (msOfA hello1Λ μ rd G own ar (fun _ _ _ _ _ => False) (upd hello1Λ.static l b) (updN lsize l n))
         (P1A μ rd G own lsize exe endPc rT tcb top c0 L e env l b n) (fun _ _ _ => False) := fun l b n hl hAL =>
-  (hello1_post_closedWS hp hend (show 296 ≤ L by simp only [setupL] at hL; omega) hL8 rfl rfl hfit hout hfitS
+  (hello1_post_closedWS (hlbl8 := upd8 hAL) hp hend (show 296 ≤ L by simp only [setupL] at hL; omega) hL8 rfl rfl hfit hout hfitS
     (Jp := fun v _ σC => landJ
       (msOfA hello1Λ μ rd G own ar (fun _ _ _ _ _ => False) hello1Λ.static lsize [setupFrame e env])
       (_root_.Executable.labels exe).label (mainR v L) (rdJ' ⟨top - 8#64, tpOf tcb, c0⟩) l b n σC)

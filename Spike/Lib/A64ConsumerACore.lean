@@ -424,7 +424,7 @@ theorem core_stepA (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I ab Cl)
     have hai1' : AllocInvAt Λ lbl lsize o.thread o.mem ar.heap ar.cells ar.ctr ar.units ar.off
         (heapUse ({ s with ths := #[thAt th0 c₁ fs₁] } : TermRun.Cfg)) c₁ := by rw [hheap1]; exact hai'
     have hfit : k * TermRun.nWords us + 1 ≤ ar.cells :=
-      (hland : HeapLand.AllocLand ar.heap ar.cells A.toNat (k * TermRun.nWords us)).2.2
+      (hland : HeapLand.AllocLand ar.heap ar.cells A.toNat (k * TermRun.nWords us)).2.2.1
     obtain ⟨hoff, -, hoffit⟩ := hok.off k τ us hus hfit
     obtain ⟨hold', th', hstep, hte, hen, hp', hσ', hst', hna', hheap', hinv'', hai'', hfr''⟩ :=
       HeapLand.alloc_rowS (kn := P.k) (arch := P.arch) (p := p) (c' := ⟨e, [], none⟩) hai1' hinv' h1 rfl rfl hσ

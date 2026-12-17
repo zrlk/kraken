@@ -229,7 +229,8 @@ theorem mainCallWSF_ofPlaceOKHC {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = s
         PrintCallCH p lbl lsize c.lcx c.cx (CD g.ra)
           (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
           (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
-        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False)) :
+        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Rt.MainCallWSF (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
       (SetupArgs (SPostC p lbl ty c0) sw x0) (UPostRF p lbl) ((LY).lab (setupMC sw).sp1).toBitVec tp := by
   refine mainCallWSF_ofHeld (lsize := lsize) (CxOk := CxOk) c hint hok
@@ -239,7 +240,7 @@ theorem mainCallWSF_ofPlaceOKHC {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = s
     hpre F' hR0 hal hF' hFF g hra htp cP (hfo _ _ hcP.choose_spec)
   refine ⟨G0, Ab, cP, hP.toPre ?_ ?_ ?_, hcall, hlane, hbuf, hprint, ?_, hAb⟩
   · rw [hra]; exact RaMain.raOk_main h _ hc
-  · exact hpro_main_ofPlaceOK h c hcPro hL (fun _ _ h => h)
+  · exact hpro_main_ofPlaceOK (hL8 := htp ▸ hL8) h c hcPro hL (fun _ _ h => h)
       hP.hR hP.hal hP.hlo hP.hhi hP.hl hP.hh (htp ▸ hmr)
       (fun m hm => htp ▸ hun m (hFF m hm).1) hsub hfit hP.hFO hpN
       (fun c regs hc' => hPl_setupArgs hsT hw hsw hme Λw c regs hc'.1)
@@ -323,10 +324,11 @@ theorem mainCallWSF_ofPlaceOKH {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = so
         PrintCallCH p lbl lsize (fnCode2OfP hp h j d hd).lcx (fnCode2OfP hp h j d hd).cx (CD g.ra)
           ((fnCode2OfP hp h j d hd).Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
           (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 (Scc.Lower.imms2Of p) (TailAt2 p j) Ab ∧
-        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False)) :
+        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Rt.MainCallWSF (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
       (SetupArgs (SPostC p lbl ty c0) sw x0) (UPostRF p lbl) ((LY).lab (setupMC sw).sp1).toBitVec tp :=
-  mainCallWSF_ofPlaceOKHC h hd (fnCode2OfP hp h j d hd) (fnCode2OfP_spec hp h j d hd).2.2 hint hok hc hfn hL
+  mainCallWSF_ofPlaceOKHC (hL8 := hL8) h hd (fnCode2OfP hp h j d hd) (fnCode2OfP_spec hp h j d hd).2.2 hint hok hc hfn hL
     hdT hfd hna hnl hZU hsT hw hsw hc0t hmeL hmeN hmeV hme hfo hmr hun hsub hfit hpN hpre
 
 end Place

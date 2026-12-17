@@ -49,7 +49,7 @@ def rawText : Except String String := do
 #eval do IO.println (some (← IO.FS.readFile "Scc/Test/elf/hello1rawx64/hello1.s") == rawText.toOption)
 
 -- The file read is the executable linked (evaluation, not a proof).
-/-- info: a16473a7ef403028fa0746a5365ee6cbdc6e5ee7e78156e2579afce4848faf2e -/
+/-- info: ad791a9bc98a7477858fc3beb34bdc316e07812c8905952cd5a1adb698b76d28 -/
 #guard_msgs in
 #eval do IO.println (Scc.Cert.Sha256.ofBytes (← IO.FS.readBinFile path))
 

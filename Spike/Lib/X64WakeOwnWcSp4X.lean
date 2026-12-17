@@ -262,11 +262,12 @@ theorem wcSp4W_wcGX (hR : R.OK) (hRlo : R.lo ≤ -80) (hhi : 16 ≤ R.hi) {F₂ 
     {c0 : Spike.Lib.Ctl} {t cA m : BitVec 64} {fr : BitVec 64 × BitVec 64}
     (htidW : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 Λ) true ⟨t + 56#64, 8⟩ = true ∧
       (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2a L a 0)
-    (htM : t + 56#64 ≠ tcbM L) :
+    (htM : t + 56#64 ≠ tcbM L)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     WcSp4W (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGXW L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F F₂ c0 t cA m fr :=
   have h := WcSp4W.wcSp4W_wcG hp hlo hΛ hlab hsite a (rS := rS) (F₂ := F₂) (c0 := c0) (cA := cA) (m := m)
-    (fr := fr) hR hRlo hhi (bandTi_of hb) htidW
+    (fr := fr) hR hRlo hhi (bandTi_of hb) htidW (ht8 := ht8)
   { n20 := Spike.Lib.X64.AllocG.BlkW.imp h.n20
       (n20L (Λ := Λ) (Dt := fun _ => False) hp hlab hsite hsep ha hW hb hR (by omega) hhi) fun _ _ h1 h2 => h2 h1
     n20s := Spike.Lib.X64.AllocG.NodeW.imp h.n20s

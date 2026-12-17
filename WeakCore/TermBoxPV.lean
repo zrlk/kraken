@@ -49,7 +49,7 @@ theorem boxPV_thread {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} 
       · contradiction
     have hC0 : (CE η).box l = none := by rw [Y.1]; exact hb0
     have hT := (hV.2 i th X.hth)
-    rcases TermEnvExt.tstep_env_ext X.hr with en | ⟨e, he⟩
+    rcases TermEnvExt.tstep_env_extA X.hr with en | ⟨e, he⟩
     · obtain ⟨j, h1, h2, -⟩ := hf
       omega
     · exact hBV l B' hC0 hBE e th.env he ⟨hV.1, hT.2.2⟩ hT.1

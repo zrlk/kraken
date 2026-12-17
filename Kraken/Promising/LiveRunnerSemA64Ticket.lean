@@ -60,11 +60,11 @@ loop. `ticket_live_sem` transferred along `State.noDecls`
 theorem ticket_live_sem_runner (ds : Decls) (fuel : Nat) : TicketLiveSemD ds fuel := by
   intro N x o c states initMem hs
   refine liveFromSem_transfer (execSimA tkWorker_noPairs (stepOK_tk hs.agX hs.agO hs.agC))
-    (goodS_init initMem fun s h => ⟨(hs.hst s h).1, sTk_of_start (hs.hst s h).2⟩)
+    (goodS_init initMem fun s h => ⟨(hs.hst s h).1, sTk_of_start hs.hal (hs.hst s h).2⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact TicketSem.ticket_live_sem fuel N x o c _ initMem
-    ⟨hs.hxo, hs.hxc, hs.hoc, hs.hN32,
+    ⟨hs.hxo, hs.hxc, hs.hoc, hs.hal, hs.hN32,
       fun s h => by
         obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
         exact (hs.hst s' h').2,
@@ -96,7 +96,7 @@ theorem ticket_live_sem_runnerN (fuel N : Nat) (hN32 : N + 1 < 2 ^ 32) :
       (fun cfg => WeakFairSem Arch.armv8 fuel cfg ∧ MemFair Arch.armv8 cfg)
       (@Ticket.TkWaiting tkLayoutD) (@Ticket.TkDone tkLayoutD) :=
   ticket_live_sem_runner_concrete tkDeclsD fuel N nextAddr ownerAddr counterAddr _ _
-    ⟨rfl, rfl, rfl, tkAl_disj_xo, tkAl_disj_xc, tkAl_disj_oc, hN32,
+    ⟨rfl, rfl, rfl, tkAl_disj_xo, tkAl_disj_xc, tkAl_disj_oc, by unfold nextAddr ownerAddr counterAddr; decide, hN32,
       fun s hs => (List.eq_of_mem_replicate hs) ▸
         Kraken.Promising.SLR.EnvG.A64Whole.withDeclsD_of rfl tkWorker0_start,
       List.length_replicate, by simp only [Config.init]; decide, by simp only [Config.init]; decide,

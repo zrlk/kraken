@@ -56,7 +56,8 @@ theorem take2TH {a : BitVec 64} {rS : Range} {R : Spike.Lib.Region} {F : Machine
   have hnx : Spike.Lib.A64.Flow.Ret0.nextA L.lab = L.nextA := L.lab_next
   refine Spike.Lib.A64.WakePh.Ti2C0.takeW_c0 (c0' := Spike.Lib.A64Consumer.c0)
     (fun s _ c' (h : Spike.Lib.A64Consumer.SFacts L.Λ _ _ rS _ (fun _ => none) s c') => h.toSt) ?_
-  exact Spike.Lib.A64.Rt.takeW_gen (lbl := fun _ => none) (instOk2bPH (rS := rS) hp hlo a hsite) (fun _ => rfl)
+  exact Spike.Lib.A64.Rt.takeW_gen (hL8 := by rw [hlk]; exact L.words_al _ L.lock_mem) (hN8 := by rw [hfr]; exact L.words_al _ L.freeN_mem)
+    (hX8 := by rw [hnx]; exact L.words_al _ L.next_mem) (lbl := fun _ => none) (instOk2bPH (rS := rS) hp hlo a hsite) (fun _ => rfl)
     (hp ▸ hello_takeIn) Spike.Lib.A64.Flow.Ret0.Inst.cfacts_c0 hR hal hRlo hhi _ rfl hra
     (takePh2bH hp hlo hΛ hlab hs.pn_next hs.pn_lock hs.pn_freeN hs.next_lock hs.next_freeN
       hs.lock_freeN hs.lock_a hs.next_a)

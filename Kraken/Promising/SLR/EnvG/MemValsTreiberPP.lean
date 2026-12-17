@@ -355,16 +355,18 @@ theorem memVals_treiber_init {t n : BitVec 64} {states : List isa.State} {initMe
 
 /-- **No reachable configuration of the verbatim `treiber_pp` threads with
 the runner's declarations has a faulting step**, for `ds` agreeing on
-`pushS top n1` and an initial memory with `top` and `n1 + 8` at `0`. -/
+`pushS top n1`, naturally aligned, and an initial memory with `top` and
+`n1 + 8` at `0`. -/
 theorem x64_treiber_pp_envG_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
+    (hal : (pushS (symT "top") (symT "n1")).Aligned)
     (hag : ds.AgreesOn (pushS (symT "top") (symT "n1"))) {sP sQ : isa.State} {initMem : List (Loc × Val)}
     (hP : StartPushVD ds sP) (hQ : StartPopVD ds sQ)
     (hT0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨symT "top", 8⟩ = 0)
     (hN0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨symT "n1" + 8, 8⟩ = 0) :
     Config.FaultFree A fuel (Config.init [sP, sQ] initMem) :=
-  x64_faultFree_of_valSpecs treiberValSpec (fun _ => ds) (fun _ => hsz)
+  x64_faultFree_of_valSpecs_in treiberValSpec (fun _ => ds) (fun _ => hsz)
     (fun tid => by rcases tid with _ | _ <;> exact hag)
-    (fun tid => by rcases tid with _ | _ <;> exact treiberImageV_noFaultCode)
+    (fun tid => by rcases tid with _ | _ <;> exact treiberImageV_noFaultCode hal)
     (fun tid => by rcases tid with _ | _ <;> exact rootOnlyD_of_phase1TreeFX treiberImageV_phase1FX)
     (memVals_treiber_init hT0 hN0) (init_threads_of (treiberValSpec_initD hP hQ))
 
@@ -381,7 +383,7 @@ memory `treiberInitMemV`). -/
 theorem x64_treiber_pp_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [treiberP0D, treiberP1D] treiberInitMemV) :=
   x64_treiber_pp_envG_runner_faultFree (layout := treiberLayoutV) treiberDeclsD_sized
-    (by rw [symT_top, symT_n1]; decls_agrees_on) treiberP0D_start treiberP1D_start
+    (by rw [symT_top, symT_n1]; decide) (by rw [symT_top, symT_n1]; decls_agrees_on) treiberP0D_start treiberP1D_start
     (by rw [symT_top]; simp only [Config.init_mem]; decide)
     (by rw [symT_n1]; simp only [Config.init_mem]; decide)
 

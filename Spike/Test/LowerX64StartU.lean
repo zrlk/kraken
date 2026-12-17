@@ -66,10 +66,10 @@ example {R : Region} {F : MachineData → Prop} {top : BitVec 64} (h8 : top.toNa
   have hph : bodyPhOk okPc ph (fun _ => false) labT ret0Cells mainFr ".Lwc_main.entry" 0 ret0Res.insts ret0Res.ret
       (Int64.ofBitVec ((_root_.Executable.labels ret0Exe).label ret0MC.sp0).toBitVec) = true := by
     rw [Spike.Lib.X64.Flow.Ret0.Inst.ret0_labT]; exact ret0_bodyPh
-  exact swUW_gen_dt ret0_instOk Flow.Ret0.ret0_startTailIn ret0_mainUIn cfacts_c0 (fun _ _ h => h.1 ▸ cfacts_c0)
+  exact swUW_gen_dt (hT8 := by rw [Spike.Lib.X64.Flow.Ret0.Inst.limA_tcb0]; decide) ret0_instOk Flow.Ret0.ret0_startTailIn ret0_mainUIn cfacts_c0 (fun _ _ h => h.1 ▸ cfacts_c0)
     ret0_mainPh ret0_swPh h8 hok (by omega) hL.2.1 (by decide) (by decide) (by decide) (by decide)
     ret0_limMapped hsub hfit
-    (userCallW_sw main0_accepted mainFr_ok mainFr_small ret0_proInC ret0_lower0 ret0_bodyIn ret0_instOk
+    (userCallW_sw (hT8 := by rw [Spike.Lib.X64.Flow.Ret0.Inst.limA_tcb0]; decide) main0_accepted mainFr_ok mainFr_small ret0_proInC ret0_lower0 ret0_bodyIn ret0_instOk
       (by omega) hL.2.2.2.2 h8 hok (by omega) hL.2.1 (by decide) (by decide) hph ret0_proPhFr cfacts_c0
       ret0_limMapped hsub hfit (fun _ => ⟨ret0_hblk, ret0_hphA⟩) ret0_hprog Spike.Lib.X64.StubW.Test.ret0_sysIn
       ret0_hphs himm

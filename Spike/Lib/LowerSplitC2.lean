@@ -37,13 +37,15 @@ def RetsLe (rw : Nat) (r : Res2) : Prop :=
 
 /-- **The extern calls of `e`**: every call of an extern (`isExt`) is a
 call of `print` in a program with the extern (`ext`), the calls
-`openW2` weighs as `printInsts`. -/
+`openW2` weighs as `printInsts`; and no tail call (which `openW2` does not
+weigh: `Accepted2` has none). -/
 def extCallsOk (isExt : String → Bool) (ext : Bool) : Expr → Bool
   | .let_ _ (.call g ..) e => (!isExt g || (ext && g == "print")) && extCallsOk isExt ext e
   | .let_ _ _ e => extCallsOk isExt ext e
   | .split _ _ _ e => extCallsOk isExt ext e
   | .unpack _ _ _ e => extCallsOk isExt ext e
   | .ifeq _ _ y n => extCallsOk isExt ext y && extCallsOk isExt ext n
+  | .tail .. => false
   | _ => true
 
 /-- `RetsLe` of a closed form with other instructions in its open block. -/
@@ -154,6 +156,7 @@ theorem lowerC2_weight (cx : Scc.Lower.Ctx) (ext : Bool) (rw : Nat) :
     simp only [instsWeight, List.map_nil, List.sum_nil, termWeight, openW2, armsW2, List.not_mem_nil,
       false_imp_iff, implies_true, and_true]
     omega
+  | tail f is a ts => intro env n l k r hx; simp [extCallsOk] at hx
   | _ => intro env n l k r _ hr; simp [lowerC2] at hr
 
 theorem paramsR_length (d : Decl) (na : Nat) : (paramsR d na).length = na := by

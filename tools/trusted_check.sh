@@ -63,8 +63,8 @@ git rev-parse --verify -q "$REV^{tree}" > /dev/null || { echo "trusted_check: un
 [ "$WRITE" != 0 ] || [ -f "$LIST" ] || { echo "trusted_check: no list $LIST" >&2; exit 2; }
 [ "$WRITE" != 0 ] || [ -f "$IMPORTS" ] || { echo "trusted_check: no import list $IMPORTS" >&2; exit 2; }
 
-TRUSTED_RE='Scc/Cert/Gen|^Scc/Cli[.]lean$|^Main|certify|Scc/Cert/Spawn|Scc/Sem|a64link|elf.sh|^Kraken/|Scc/Cert/Rt/|Frontend|CertTest|Scc/Test/Rt|Spike/Test/Cert|Cert/Link.lean|LinkImage|Maps[A-Za-z0-9]*[.]lean|Scc/Config|Lower/Spec|OutStage(X64|A64)[.]lean|Cert/SrcTerm[.]lean|Scc/Test/Src[.]lean|^Scc/Test/hello[.]w$|^tools/trusted_check[.]sh$|^tools/trusted_imports[.]txt$|^Scc[.]lean$|^Scc/MainX64[.]lean$|^Scc/MainArm[.]lean$'
-TRUSTED_NAMES='HelloLinkedX64.lean ElfTest.lean run.sh Kraken.lean'
+TRUSTED_RE='^Scc/Test/run[.]sh$|Scc/Cert/Gen|^Scc/Cli[.]lean$|^Main|certify|Scc/Cert/Spawn|Scc/Sem|a64link|elf.sh|^Kraken/|Scc/Cert/Rt/|Frontend|CertTest|Scc/Test/Rt|Spike/Test/Cert|Cert/Link.lean|LinkImage|Maps[A-Za-z0-9]*[.]lean|Scc/Config|Lower/Spec|OutStage(X64|A64)[.]lean|Cert/SrcTerm[.]lean|Scc/Test/Src[.]lean|^Scc/Test/hello[.]w$|^tools/trusted_check[.]sh$|^tools/trusted_imports[.]txt$|^Scc[.]lean$|^Scc/MainX64[.]lean$|^Scc/MainArm[.]lean$'
+TRUSTED_NAMES='HelloLinkedX64.lean ElfTest.lean Kraken.lean'
 export TRUSTED_RE TRUSTED_NAMES
 
 python3 - "$WRITE" "$REV" "$LIST" "$IMPORTS" <<'EOF'

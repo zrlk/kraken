@@ -58,7 +58,10 @@ globs = ["WeakCore.*"]
 # scc: the WeakCore-to-assembler compiler (not a default target yet).
 [[lean_lib]]
 name = "Scc"
-globs = ["Scc.*"]
+# `Scc.+`, not `Scc.*`: the module `Scc` is the root of the executable `scc`, which
+# builds it with its own `needs` in the trace; a library that owned it too would
+# rebuild Scc.olean on every switch between `lake build Scc` and `lake build scc`.
+globs = ["Scc.+"]
 
 # `scc` is a driver that runs `scc-x64` or `scc-arm` (no module may import
 # both emitters: Kraken's x64 and AArch64 syntaxes share names); building it

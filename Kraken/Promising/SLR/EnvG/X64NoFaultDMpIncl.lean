@@ -66,7 +66,7 @@ macro "cells_root_same " p:ident hd:ident : tactic => `(tactic| (
     _root_.RegOrMem.rmw, _root_.RelRegOrMem.interp]
   all_goals (repeat' (first | split |
     simp [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.RootSameD, Kraken.Promising.EvTree.AtLocD,
-      Kraken.Promising.EvTree.access_empty]))))
+      Kraken.Promising.EvTree.access_empty, Kraken.Promising.EvTree.accessChecked]))))
 
 /-! ## The `EnvGLRV` family -/
 
@@ -88,6 +88,19 @@ theorem noFaultRule_ofSafelyEnvGLRVXMD_rootSameD (hsz : ds.Sized) (hm : MaskOf e
     (hsame : ∀ st : State, st.exe = e' → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootSameD) :
     NoFaultRule (ThreadRuleRX.ofSafelyEnvGLRVXMD hsz hm hpl hwhole hS hshape hpost hstuck hB) :=
   noFaultRule_ofEnvGLRV_struct _ _ (noFault_QX64MD_rootSameD (E := Kraken.Promising.SLR.EnvGLRV isa A tid pl) hag
+    (fun _ _ => ⟨_, rfl⟩) hm hS hnf hpost hsame)
+
+/-- **`noFaultRule_ofSafelyEnvGLRVXMD_rootSameD` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRule_ofSafelyEnvGLRVXMD_rootSameD_in (hsz : ds.Sized) (hm : MaskOf e e') (hpl : pl.Valid)
+    (hwhole : ∀ e ∈ pl.entries, e.split = none) (hS : Le16 S)
+    (hshape : LRTreeX A e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGLRVX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) (hag : ds.AgreesOn S)
+    (hsame : ∀ st : State, st.exe = e' → st.decls = {} → ∀ tree, isa.exec st = some tree → tree.RootSameD) :
+    NoFaultRule (ThreadRuleRX.ofSafelyEnvGLRVXMD hsz hm hpl hwhole hS hshape hpost hstuck hB) :=
+  noFaultRule_ofEnvGLRV_struct _ _ (noFault_QX64MD_rootSameD_in (E := Kraken.Promising.SLR.EnvGLRV isa A tid pl) hag
     (fun _ _ => ⟨_, rfl⟩) hm hS hnf hpost hsame)
 
 end Families
@@ -126,12 +139,14 @@ theorem mpInclImageW_rootSame :
     simp [_root_.Directive.interp, Kraken.Promising.X64.toEv, EvTree.RootSameD]
 
 /-- **Both of `mp_incl.kl`'s rules at `decls = ds` exclude faults**
-(`mpInclRuleWMD`, `mpInclRuleRMD`), for `ds` agreeing on `f` and `d`. -/
+(`mpInclRuleWMD`, `mpInclRuleRMD`), for `ds` agreeing on `f` and `d`, both
+naturally aligned. -/
 theorem x64_mp_incl_envGV_runner_noFault {ds : Decls} (hsz : ds.Sized) (P : Params) (hL : MpLocs P)
-    (hag : ds.AgreesOn (mpS P)) (tW tR rd : Nat) :
+    (hal : (mpS P).Aligned) (hag : ds.AgreesOn (mpS P)) (tW tR rd : Nat) :
     NoFaultRule (mpInclRuleWMD hsz P hL tW rd) ∧ NoFaultRule (mpInclRuleRMD hsz P hL tR) :=
-  ⟨noFaultRule_ofSafelyEnvGLRVXMD_rootSameD _ _ _ _ _ _ _ _ _ mpInclImageV_noFaultCode hag mpInclImageW_rootSame,
-    x64_mp_incl_reader_runner_noFault hsz P hL tR hag⟩
+  ⟨noFaultRule_ofSafelyEnvGLRVXMD_rootSameD_in _ _ _ _ _ _ _ _ _ (mpInclImageV_noFaultCode hal) hag
+      mpInclImageW_rootSame,
+    x64_mp_incl_reader_runner_noFault hsz P hL tR hal hag⟩
 
 end Kraken.Promising.X64.EnvG.MpInclAbs
 
@@ -150,6 +165,8 @@ theorem x64_mp_incl_envGV_runner_noFault_concrete (hL : MpLocs (ghostParams (sym
     NoFaultRule (mpInclRuleWMD mpInclDeclsD_sized (ghostParams (symM "f") (symM "d")) hL 0 1) ∧
       NoFaultRule (mpInclRuleRMD mpInclDeclsD_sized (ghostParams (symM "f") (symM "d")) hL 1) :=
   x64_mp_incl_envGV_runner_noFault mpInclDeclsD_sized _ hL (by
+    show SharedEnv.Layout.Aligned [(symM "f", 4), (symM "d", 4)]
+    rw [symM_f, symM_d]; decide) (by
     show mpInclDeclsD.AgreesOn [(symM "f", 4), (symM "d", 4)]
     rw [symM_f, symM_d]; decls_agrees_on) 0 1 1
 

@@ -51,6 +51,7 @@ theorem TyEqS_facts {d : Nat} {a b : Ty} (h : TyEqS c d a b) : TyEqS c' d a b :=
   | refine _ h => exact .refine h
   | refineIni h _ h2 => exact .refineIni (IEq_facts hf h) h2
   | winD h1 h2 => exact .winD (IEq_facts hf h1) (IEq_facts hf h2)
+  | lent h1 h2 => exact .lent (IEq_facts hf h1) (IEq_facts hf h2)
 
 theorem SubS_facts {a b : Ty} (h : SubS c a b) : SubS c' a b := by
   induction h with

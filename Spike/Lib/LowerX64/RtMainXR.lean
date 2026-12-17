@@ -65,7 +65,8 @@ theorem mainSW_sfactsR {ms : MemSide isa} (hI : InstOk exe endPc cells lab μ ow
       (mainS0R (_root_.Executable.labels exe).label (setupMC sw) PostS g x0) (marshal (setupMC sw).sw (setupMC sw).fn))
     (hPlX : XExitW (fun s c => Placed Λ lbl s c) (fun _ _ => False) exe endPc R F
       (mainSRR (_root_.Executable.labels exe).label (setupMC sw) Post) (-8 - (setupMC sw).Z.toInt) (-8)
-      (setupMC sw).k 4 4 5) :
+      (setupMC sw).k 4 4 5)
+    (hL8 : (limA g.tp).toNat % 8 = 0) :
     MainSW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F ms (setupMC sw) PostS Post g x0 := by
   have hZ := setupMC_Z sw hsw
   have hk := setupMC_k sw hsw
@@ -98,7 +99,7 @@ theorem mainSW_sfactsR {ms : MemSide isa} (hI : InstOk exe endPc cells lab μ ow
         rw [he, show (xS2 (setupMC sw).Z σ0).regs.fsBase = σ0.regs.fsBase by simp [xS2, xS1, hdRegs, Reg64s.set64],
           hJ.1.2.2]
         rfl)
-      hmr hun hR hR8 hl hh hsub hFO
+      hmr hun hR hR8 hl hh hsub hFO (ha8 := hL8)
   · -- the check
     have e : lab (setupMC sw).sc + Int64.ofNat 14 =
         lab "scc_rt_main" + 1 + 3 + Int64.ofNat 5 + Int64.ofNat 9 := by rw [h4, ← ofNat_add']
@@ -281,7 +282,8 @@ theorem mainSW_ofPlaceOKR {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt
     have hb0 : ((((swR (stacksA (Ly).lab + 0#64 + 16384#64) (-L) 0).callee (-8 - 0) (8 - L) 8).base.toNat : Int) =
         (stacksA (Ly).lab + 0#64 + 16384#64).toNat + (-8 - 0)) :=
       Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-    have hS1 := mainSW_sfactsR (ms := MSAt h i p rd J ab ls0 []) (lbl := lbl0) hI hsw hin (Post := Post)
+    have hS1 := mainSW_sfactsR (ms := MSAt h i p rd J ab ls0 []) (hL8 := by show (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))).toNat % 8 = 0; rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))
+      (lbl := lbl0) hI hsw hin (Post := Post)
       (F := fun m => swFSL L (rS0 (Ly)) (stacksA (Ly).lab + 0#64 + 16384#64)
           (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))) (stacksA (Ly).lab + 0#64 + 16384#64) m ∧
         CallerCells (swR (stacksA (Ly).lab + 0#64 + 16384#64) (-L) 0) (-8 - 0) (8 - L) 8 m)
@@ -375,7 +377,8 @@ theorem hWx_ofPlaceOKR {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt : 
     have hb0 : ((((swR (stacksA (Ly).lab + 0#64 + 16384#64) (-L) 0).callee (-8 - 0) (8 - L) 8).base.toNat : Int) =
         (stacksA (Ly).lab + 0#64 + 16384#64).toNat + (-8 - 0)) :=
       Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-    have H1 := (mainSW_sfactsR (ms := MSAt h i p rd J none ls0 []) (lbl := lbl0) hI hsw hin
+    have H1 := (mainSW_sfactsR (ms := MSAt h i p rd J none ls0 []) (hL8 := by show (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))).toNat % 8 = 0; rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))
+      (lbl := lbl0) hI hsw hin
       (PostS := fun _ _ => False) (Post := fun c v => Post c fs v)
       (F := fun m => swFSL L (rS0 (Ly)) (stacksA (Ly).lab + 0#64 + 16384#64)
           (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))) (stacksA (Ly).lab + 0#64 + 16384#64) m ∧

@@ -333,7 +333,7 @@ theorem allocTcb_segWA {W : Frag isa} {K : State → State → Prop} {kp : Nat} 
     obtain ⟨h1, h2, h3, h4, h5⟩ := AllocTcb.atArg_walk (_root_.Executable.labels exe).label _ hJ ha
     exact .inl ⟨TN.rmw, by rw [h1]; exact ofNat_add' _ 146 12, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case rmw =>
-    refine ownXadd_ndWA (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ownXadd_ndWA (hA8 := htcb.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := AllocTcb.lenL) (off := 158) rfl) htcb.own (hW TN.rmw)
       fun m σ c _ hD hJ => ?_
     dsimp only [tcbN] at hJ ⊢
@@ -420,7 +420,7 @@ theorem allocTcb_segWA {W : Frag isa} {K : State → State → Prop} {kp : Nat} 
       rw [← hc]; simp [bAddr, Reg64s.get64]
     have hv : σ.regs.get64 .rax = AllocTcb.hdr0 ||| 1#64 <<< 36 := by rw [← ha]; rfl
     rw [hb, hv]
-    exact ⟨hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
+    exact ⟨hhdr.al, hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
       .refl q.c0, .inl ⟨TN.ret, ofNat_add' _ 140 3, rfl, rfl, hJ⟩⟩
   case ret =>
     tnodeWX AllocTcb.atRet AllocTcb.atRet_ok AllocTcb.okL 143 11 AllocTcb.retL (hW TN.ret)
@@ -609,7 +609,7 @@ theorem stackTake_segWA {W : Frag isa} {rS : Scc.Sem.Range} {kp : Nat} (hp : Lay
     exact .inl ⟨TK.swp, by rw [h1]; rfl, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case swp =>
     refine seg_fixW b ?_
-    refine ownXchg_ndWA (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
+    refine ownXchg_ndWA (hA8 := htkb.lock1.al) (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
       (code_field hp hend (by simp only [hin']) (l := StackTake.spinL) (off := 11) rfl) (htkb.ownLock b)
       (hWt TK.swp nofun) fun m σ c _ hD hJ => ?_
     dsimp only [takeNG] at hJ ⊢
@@ -638,7 +638,7 @@ theorem stackTake_segWA {W : Frag isa} {rS : Scc.Sem.Range} {kp : Nat} (hp : Lay
     exact .inl ⟨TK.ldn, by rw [h1]; rfl, by rw [h2]; rfl, rfl, h3, h4⟩
   case ldn =>
     refine seg_fixW b ?_
-    refine ownLd_ndWA (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
+    refine ownLd_ndWA (hA8 := htkb.freeN.al) (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
       (code_field hp hend (by simp only [hin']) (l := StackTake.lockedL) (off := 4) rfl) (htkb.ownFreeN b)
       (hWt TK.ldn nofun) fun m σ c _ hD hJ => ?_
     dsimp only [takeNG] at hJ ⊢
@@ -680,7 +680,7 @@ theorem stackTake_segWA {W : Frag isa} {rS : Scc.Sem.Range} {kp : Nat} (hp : Lay
       rw [← hc]; simp [bAddr, Reg64s.get64]
     have hv : σ.regs.get64 .rax = 0#64 := by rw [← ha]; rfl
     rw [hb, hv]
-    exact ⟨htk.lock0.rt, htk.lock0.mp, htk.lock0.G, htk.lock0.unmapped m (hFFb m hD),
+    exact ⟨htk.lock0.al, htk.lock0.rt, htk.lock0.mp, htk.lock0.G, htk.lock0.unmapped m (hFFb m hD),
       q.c0,
       .refl q.c0, .inl ⟨TK.b31, ofNat_add' _ 28 3, rfl, rfl, hJ⟩⟩
   case b31 =>
@@ -698,7 +698,7 @@ theorem stackTake_segWA {W : Frag isa} {rS : Scc.Sem.Range} {kp : Nat} (hp : Lay
     exact .inl ⟨TK.nxt, by rw [h1]; exact ofNat_add' _ 38 18, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case nxt =>
     refine seg_fixW b ?_
-    refine ownXadd_ndWA (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hFb
+    refine ownXadd_ndWA (hA8 := htkb.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hFb
       (code_field hp hend (by simp only [hin']) (l := StackTake.bumpL) (off := 56) rfl) (htkb.ownNext b)
       (hWt TK.nxt nofun) fun m σ c _ hD hJ => ?_
     dsimp only [takeNG] at hJ ⊢
@@ -793,7 +793,7 @@ local macro "snodeWA " i:term:max d:term:max k:term:max z:term:max v:term:max j:
     have hfi := hfld (8 * $i, $v) (by simp [ThreadInit.fields])
     rw [bAddr_rcx hc, show BitVec.ofInt 64 (Int64.toInt $d) = BitVec.ofNat 64 (8 * $i) by decide,
       show σ.regs.get64 .rax = σ.regs.rax.toBitVec from rfl, ha]
-    exact ⟨hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFFb m hD), q.c0,
+    exact ⟨hfi.al, hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFFb m hD), q.c0,
       .refl q.c0, .inl ⟨$j, ofNat_add' _ $k $z, rfl, rfl, rfl, hJ⟩⟩))
 
 /-- **`threadInit_segWAt` with the take's words owned at its nodes' states

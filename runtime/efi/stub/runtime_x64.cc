@@ -110,6 +110,50 @@ KRAKEN_SCC_ABI void SccRtSpawn() {
   PANIC("SccRtSpawn");
 }
 
+/* Device memory needs the full runtime (devmem_x64.cc there); here the
+   slots exist so that a unit's table of 24 slots can be filled. */
+KRAKEN_SCC_ABI void SccRtDevmemCreate() {
+  PANIC("SccRtDevmemCreate");
+}
+
+KRAKEN_SCC_ABI void SccRtDevmemMap() {
+  PANIC("SccRtDevmemMap");
+}
+
+KRAKEN_SCC_ABI void SccRtDevmemUnmap() {
+  PANIC("SccRtDevmemUnmap");
+}
+
+/* Handler binding and lending need the full runtime; the slots exist so that
+   a unit's table of 24 slots can be filled. */
+KRAKEN_SCC_ABI void SccRtRebind() {
+  PANIC("SccRtRebind");
+}
+
+KRAKEN_SCC_ABI void SccRtLnTry() {
+  PANIC("SccRtLnTry");
+}
+
+KRAKEN_SCC_ABI void SccRtLnNew() {
+  PANIC("SccRtLnNew");
+}
+
+KRAKEN_SCC_ABI void SccRtLend() {
+  PANIC("SccRtLend");
+}
+
+KRAKEN_SCC_ABI void SccRtLendTry() {
+  PANIC("SccRtLendTry");
+}
+
+KRAKEN_SCC_ABI void SccRtTakeBack() {
+  PANIC("SccRtTakeBack");
+}
+
+KRAKEN_SCC_ABI void SccRtDevmapO() {
+  PANIC("SccRtDevmapO");
+}
+
 /* The kernel's routines, in SccKabiSlot order: what FillUnitKabi copies
    into each unit's table. */
 #define KABI(f) reinterpret_cast<const void*>(&f)
@@ -118,7 +162,10 @@ const SccKabi gKabi = {{
     KABI(SccRtPark),         KABI(SccRtUnpark),       KABI(SccRtAbort),
     KABI(SccRtExitThread),   KABI(SccRtExitProcess),  KABI(SccRtStackTake),
     KABI(SccRtStackRelease), KABI(SccRtGrow),         KABI(SccRtThreadReserve),
-    KABI(SccRtThreadInit),   KABI(SccRtSpawn),
+    KABI(SccRtThreadInit),   KABI(SccRtSpawn),        KABI(SccRtDevmemCreate),
+    KABI(SccRtDevmemMap),    KABI(SccRtDevmemUnmap),  KABI(SccRtRebind),
+    KABI(SccRtLnTry),        KABI(SccRtLnNew),        KABI(SccRtLend),
+    KABI(SccRtLendTry),      KABI(SccRtTakeBack),     KABI(SccRtDevmapO),
 }};
 #undef KABI
 
@@ -128,12 +175,12 @@ bool CheckUnitKabi(const SccUnitKabi* table) {
                   "start of its writable segment\n");
     return false;
   }
-  if (table->slot_count == 0 || table->slot_count > kSccKabiSlotCount) {
+  if (table->slot_count != kSccKabiSlotCount) {
     DisplayString("raw unit refused: its routine table uses 0x");
     DisplayUint64(table->slot_count);
-    DisplayString(" slots; this kernel has 1 to 0x");
+    DisplayString(" slots; this kernel needs exactly 0x");
     DisplayUint64(kSccKabiSlotCount);
-    DisplayString("\n");
+    DisplayString(": recompile the unit\n");
     return false;
   }
   for (uint64_t i = 0; i < table->slot_count; ++i) {

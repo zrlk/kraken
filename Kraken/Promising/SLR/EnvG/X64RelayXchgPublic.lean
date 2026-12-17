@@ -24,8 +24,8 @@ and resources (`relayGhost`, `relayRes`) and their erasure
   `Phase1TreeRX` (`dirs_phase1RX`). `invYX_init` (`invGTRCX_init`).
 - **Reader**: `ThreadRuleRXGS.ofSafelyEnvGTX` from `readerX_envGT`
   (`invDX_init`, `invGTX_init`).
-- **No fault**, per thread: `relayRuleWX_noFault`, `relayRuleYX_noFault`,
-  `relayRuleDX_noFault`. Adequacy does not consume them.
+- **No fault**, per thread, for naturally aligned words: `relayRuleWX_noFault`,
+  `relayRuleYX_noFault`, `relayRuleDX_noFault`. Adequacy does not consume them.
 - **Assembly**: `final_of_relPureSafelyQX_tsoS` with one all-release
   specification per thread (`mpWriterX_noNT`, `relayX_noNT`,
   `mpReaderX_noNT`).
@@ -319,10 +319,10 @@ def relayRuleWX (rp : RP) (hL : MpLocs rp.P) (tid : Nat) : ThreadRuleRX (I := is
   ThreadRuleRX.ofSafelyEnvGX (S := mpS rp.P) (post := postW rp.P) (mpPlan_valid hL) (mpS_le16 rp.P)
     mpWriterX_phase1 postOfX_end (not_instrStepEnv_of_end_labels _ 0) (hB_YW rp tid)
 
-/-- **The x64 writer's rule excludes faults.** -/
-theorem relayRuleWX_noFault (rp : RP) (hL : MpLocs rp.P) (tid : Nat) :
+/-- **The x64 writer's rule excludes faults**, for naturally aligned words. -/
+theorem relayRuleWX_noFault (rp : RP) (hL : MpLocs rp.P) (tid : Nat) (hal : (mpS rp.P).Aligned) :
     NoFaultRule (relayRuleWX (layout := layout) rp hL tid) :=
-  noFaultRule_ofSafelyEnvGX_struct _ _ _ _ _ _ mpWriterX_noFault
+  noFaultRule_ofSafelyEnvGX_struct_in _ _ _ _ _ _ (mpWriterX_noFault hal)
 
 end Writer
 
@@ -342,10 +342,10 @@ theorem relayX_phase1 : Phase1TreeRX Arch.tso (layout relayX) := by
     simp [h, Kraken.Promising.X64.toEv, DetAccess, SingleAccessS2]
 
 omit [Executable.ValidLayout (layout relayX)] in
-theorem relayX_noFault : DirsNoFault (layout relayX) := by
-  dirs_no_fault relayX
-  -- `je spin`, as in `relayX_phase1`
-  all_goals by_cases h : s.status.zf = true <;> simp [h, Kraken.Promising.X64.toEv, EvTree.NoFault]
+/-- The relay never faults where an environment restricted to an aligned `S`
+runs it (rule H). -/
+theorem relayX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout relayX) := by
+  dirs_no_fault_code_in relayX hS
 
 /-- The relay's postcondition: the end of its text and `RK4` (the counter of
 `relayX_envGTC` projected away). -/
@@ -367,11 +367,11 @@ def relayRuleYX (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) : ThreadRuleRXGS (I := 
   ThreadRuleRXGS.ofSafelyEnvGTRCX (S := relayS rp) (post := postYX rp) (mpPlan_valid hL) (relayS_le16 rp)
     relayX_phase1 postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_YX rp tid)
 
-/-- **The x64 relay's no-fault rule** (`NoFaultRuleSX` of its rule;
-unconditional in promises). -/
-theorem relayRuleYX_noFault (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) :
+/-- **The x64 relay's no-fault rule** (`NoFaultRuleSX` of its rule), for
+naturally aligned words; unconditional in promises. -/
+theorem relayRuleYX_noFault (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) (hal : (relayS rp).Aligned) :
     NoFaultRuleSX (relayRuleYX (layout := layout) rp hL tid) :=
-  noFaultRule_ofSafelyEnvGTRCX_struct _ _ _ _ _ _ relayX_noFault
+  noFaultRule_ofSafelyEnvGTRCX_struct_in _ _ _ _ _ _ (relayX_noFault hal)
 
 end Relay
 
@@ -404,9 +404,10 @@ def relayRuleDX (rp : RP) : ThreadRuleRXGS (I := isa) G₀ Arch.tso (YPost rp) 2
     mpReaderX_phase1 postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_DX rp)
 
 /-- **The x64 reader's no-fault rule** (`NoFaultRuleSX` of its take-route
-rule). -/
-theorem relayRuleDX_noFault (rp : RP) : NoFaultRuleSX (relayRuleDX (layout := layout) rp) :=
-  noFaultRule_ofSafelyEnvGTX_struct _ _ _ _ _ _ mpReaderX_noFault
+rule), for naturally aligned words. -/
+theorem relayRuleDX_noFault (rp : RP) (hal : (mpS rp.Q).Aligned) :
+    NoFaultRuleSX (relayRuleDX (layout := layout) rp) :=
+  noFaultRule_ofSafelyEnvGTX_struct_in _ _ _ _ _ _ (mpReaderX_noFault hal)
 
 end Reader
 

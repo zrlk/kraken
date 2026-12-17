@@ -274,7 +274,7 @@ theorem ownStlr_ndNN {n : ND} {t b : XReg} {A : BitVec 64}
 theorem rtld_ndNN {n : ND} {t b : XReg} {i : Int64} (hF : FStable R F)
     (hcode : ∀ s : State, s.exe = exe → s.endPc = endPc → CodeAt s n.pc [ldrDir t b i])
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
-      ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ false ∧
+      (rAddr σ.regs b i).toNat % 8 = 0 ∧ ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ false ∧
       Mem.loadInt m.dmem (rAddr σ.regs b i) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ ∀ v : Val, ms.G ⟨rAddr σ.regs b i, 8⟩ v →
         Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t (v.setWidth 64) σ⟩ c') (hz : NodeZ Z exe n 1) :
@@ -320,7 +320,7 @@ theorem ownStlr_ndNNA {n : ND} {t b : XReg} {A : BitVec 64}
 theorem rtld_ndNNA {n : ND} {t b : XReg} {i : Int64} (hF : FStable R F)
     (hcode : ∀ s : State, s.exe = exe → s.endPc = endPc → CodeAt s n.pc [ldrDir t b i])
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
-      ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ false ∧
+      (rAddr σ.regs b i).toNat % 8 = 0 ∧ ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ false ∧
       Mem.loadInt m.dmem (rAddr σ.regs b i) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ ∀ v : Val, ms.G ⟨rAddr σ.regs b i, 8⟩ v →
         Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t (v.setWidth 64) σ⟩ c')
@@ -348,7 +348,8 @@ theorem relStore_ndS {n : ND} {t b : XReg} {A : BitVec 64} (hS : ∀ s c, At exe
         TermRun.evalAt c.env a = some (ty, [w]) ∧ ValRep lbl w.val A.toNat ∧ (∃ sa, w.val = .loc sa 0) ∧
         TermRun.evalAt c.env bb = some (tb, [wb]) ∧
         ValRep lbl wb.val (σ.regs.getRegOrZr (.low (.reg t) .W64)).toNat ∧
-        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, .unit, []) :: c.env, none⟩) :
+        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, .unit, []) :: c.env, none⟩)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC S p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegTC.step hS fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => .outL (.out ?_)
   have hc : Lower.A64.CellAt s (.instr ⟨.W64, .STLR .W64 (.low (.reg t) .W64) (.low (.reg b) .W64)⟩) 4 :=
@@ -356,7 +357,7 @@ theorem relStore_ndS {n : ND} {t b : XReg} {A : BitVec 64} (hS : ∀ s c, At exe
   obtain ⟨hb, x, a, bb, e, ty, tb, w, wb, ht, hev, hv, htag, hevb, hvb, hL⟩ := hedge _ σ c hA hD hJ
   have hb' : (s.st.1.regs.getXReg b).toBitVec = A := by rw [hA.regs]; exact hb
   have hex := Lower.A64.exec_stlr_agrees hc (by rw [hb']; exact hdm _ hD)
-    (by rw [hb']; exact agrees_of_decls hdc _ _)
+    (by rw [hb']; exact Spike.Lib.Align.al_of_toNat (by obtain ⟨sa, hsa⟩ := htag; rw [hsa] at hv; exact Spike.Lib.Align.al_of_valRep hlbl8 hv)) (by rw [hb']; exact agrees_of_decls hdc _ _)
   rw [hb'] at hex
   refine .store .rel A _ _ x a bb e ty tb w wb hex ht hev hv hevb
     (by rw [Spike.Lib.A64.toNat_setWidth128, hA.regs]; exact hvb) ?_ htag
@@ -384,7 +385,7 @@ theorem unpkSwp_ndS {n : ND} {k : RmwKind} {rs rt b : XReg} {A B : BitVec 64} (h
     (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨hb, h1, hS, hAB, x, a, e, ty, jw, ht, hh, hev, hv, hL⟩ := hedge _ σ c hA hD hJ
   have hb' : (s.st.1.regs.getXReg b).toBitVec = A := by rw [hA.regs]; exact hb
-  have hex := Lower.A64.exec_swp hc (by rw [hb']; exact hS.unmapped _ hD)
+  have hex := Lower.A64.exec_swp hc (by rw [hb']; exact hS.unmapped _ hD) (by rw [hb']; exact Spike.Lib.Align.al_of_toNat hS.al)
   rw [hb', Lower.A64.access_agrees (agrees_of_decls hdc _ _)] at hex
   have hz : (RegOrZr.low (.reg rt) .W64).isZr = false := rfl
   rw [hz] at hex
@@ -605,9 +606,10 @@ theorem relStore_ndNN {n : ND} {t b : XReg} {A : BitVec 64}
         TermRun.evalAt c.env a = some (ty, [w]) ∧ ValRep lbl w.val A.toNat ∧ (∃ sa, w.val = .loc sa 0) ∧
         TermRun.evalAt c.env bb = some (tb, [wb]) ∧
         ValRep lbl wb.val (σ.regs.getRegOrZr (.low (.reg t) .W64)).toNat ∧
-        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, .unit, []) :: c.env, none⟩) (hz : NodeZ Z exe n 1) :
+        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, .unit, []) :: c.env, none⟩) (hz : NodeZ Z exe n 1)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  relStore_ndS (at_nnz (nodeW_nn hcode rfl) hz) hcode hdm hedge
+  relStore_ndS (hlbl8 := hlbl8) (at_nnz (nodeW_nn hcode rfl) hz) hcode hdm hedge
 
 /-- **`unpkSwp_nd` off the transfer sites.** -/
 theorem unpkSwp_ndNN {n : ND} {k : RmwKind} {rs rt b : XReg} {A B : BitVec 64} (hF : FStable R F)
@@ -643,9 +645,10 @@ theorem relStore_ndNNA {n : ND} {t b : XReg} {A : BitVec 64}
         TermRun.evalAt c.env bb = some (tb, [wb]) ∧
         ValRep lbl wb.val (σ.regs.getRegOrZr (.low (.reg t) .W64)).toNat ∧
         Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, .unit, []) :: c.env, none⟩)
-    (hz : NodeW Z (fun _ _ => False) exe endPc R F n) :
+    (hz : NodeW Z (fun _ _ => False) exe endPc R F n)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  relStore_ndS (at_nnzA (nodeW_nn hcode rfl) hz) hcode hdm hedge
+  relStore_ndS (hlbl8 := hlbl8) (at_nnzA (nodeW_nn hcode rfl) hz) hcode hdm hedge
 
 /-- **`unpkSwp_ndNN` with `Z` at the node's states** (`NodeW`). -/
 theorem unpkSwp_ndNNA {n : ND} {k : RmwKind} {rs rt b : XReg} {A B : BitVec 64} (hF : FStable R F)
@@ -705,10 +708,11 @@ theorem prologue_seg_ofNN {kp : Nat} (hp : Lays exe prog kp)
         ∀ σ' : AS, σ'.regs = frRegs Z (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs Z σ.regs }).regs →
           σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c)
     {Zf : Frag isaLSE2} (hz : ∀ (s : State) σ c (k : Nat), k < 9 + ps.length → s.exe = exe →
-      s.st.2 = (_root_.Executable.labels exe).label fn + Int64.ofNat (4 * k) → J σ c → Zf s c) :
+      s.st.2 = (_root_.Executable.labels exe).label fn + Int64.ofNat (4 * k) → J σ c → Zf s c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs lim).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegTC (NNZ exe endPc Zf) p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) := by
-  refine SegW.toTC (prologue_seg_ofW hp hend hin h16 hZ hF hR hal hlo hhi hps hpc ho ?_ hedge)
+  refine SegW.toTC (prologue_seg_ofW (htcb8 := htcb8) hp hend hin h16 hZ hF hR hal hlo hhi hps hpc ho ?_ hedge)
   simp only [prologueIn, Bool.and_eq_true, and_assoc] at hin
   obtain ⟨g0, b0, b1, b2, b3, -⟩ := hin
   have e0 := label_labelGap hp g0
@@ -773,10 +777,11 @@ theorem prologue_seg_ofNNA {kp : Nat} (hp : Lays exe prog kp)
         ∀ σ' : AS, σ'.regs = frRegs Z (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs Z σ.regs }).regs →
           σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c)
     {Zf : Frag isaLSE2}
-    (hz : ProW Zf (fun _ _ => False) exe endPc R F ms ((_root_.Executable.labels exe).label fn) Z lim L ps J) :
+    (hz : ProW Zf (fun _ _ => False) exe endPc R F ms ((_root_.Executable.labels exe).label fn) Z lim L ps J)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs lim).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegTC (NNZ exe endPc Zf) p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) := by
-  refine SegW.toTC (prologue_seg_ofW hp hend hin h16 hZ hF hR hal hlo hhi hps hpc ho ?_ hedge)
+  refine SegW.toTC (prologue_seg_ofW (htcb8 := htcb8) hp hend hin h16 hZ hF hR hal hlo hhi hps hpc ho ?_ hedge)
   simp only [prologueIn, Bool.and_eq_true, and_assoc] at hin
   obtain ⟨g0, b0, b1, b2, b3, -⟩ := hin
   have e0 := label_labelGap hp g0

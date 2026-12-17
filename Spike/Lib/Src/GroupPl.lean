@@ -49,6 +49,12 @@ theorem grp_opds : ∀ (t : Ty) (os : List Scc.IR.Operand) (p : List WordPl) (r 
     split at h
     · cases h
     · exact ih os p r h
+  | loc μ t =>
+    intro os p r h
+    rcases os with _ | ⟨o, _ | ⟨o', os⟩⟩ <;> simp only [grp, reduceCtorEq] at h
+    split at h
+    · cases h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h; rfl
   | _ =>
     intro os p r h
     first
@@ -85,17 +91,12 @@ theorem group_buf {t : Ty} {bw : List Scc.IR.Operand} {μ : Mode} {u : Ty} {rb :
     split at hg
     · rename_i q hq; simp only [Option.some.injEq] at hg; subst hg; exact hq
     · simp at hg
-  have hloc : ∀ b0 b1, grp t [b0, b1] = some ([.loc b0 b1], []) := by
-    intro b0 b1
-    unfold Scc.Lower.bufElem at hb
-    split at hb <;> simp_all [grp]
   match bw, hrf with
   | [b0, b1], hrf =>
     simp only [refO, Option.some.injEq, Prod.mk.injEq] at hrf
     obtain ⟨rfl, rfl⟩ := hrf
-    rw [hloc] at hg'
-    simp only [Option.some.injEq, Prod.mk.injEq] at hg'
-    exact hg'.1.symm
+    unfold Scc.Lower.bufElem at hb
+    split at hb <;> (try simp only [grp] at hg') <;> (try split at hg') <;> simp_all
   | [b0], hrf =>
     simp only [refO, Option.some.injEq, Prod.mk.injEq] at hrf
     obtain ⟨rfl, h⟩ := hrf

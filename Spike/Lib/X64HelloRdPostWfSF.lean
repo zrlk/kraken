@@ -56,7 +56,8 @@ omit hΛ hlab hcl hX0 hfs in
 /-- **A load `movq i(%b), %r` of a word unmapped under `F`** (`ha`) steps to `pc + z` and writes nothing. -/
 theorem ld_stepHF {n : ND} {b r : Reg64} {i : Int64} {l : Label} {k z : Nat}
     (hb : blockAtB helloCells l k [(ldDir b i r, z)] = true) (he : L.lab l + Int64.ofNat k = n.pc)
-    (ha : ∀ σ c m, n.J σ c → F m → Mem.loadInt m.dmem (bAddr σ.regs b i) 8 = none) :
+    (ha : ∀ σ c m, n.J σ c → F m → Mem.loadInt m.dmem (bAddr σ.regs b i) 8 = none)
+    (hal8 : ∀ σ c, n.J σ c → (bAddr σ.regs b i).toNat % 8 = 0) :
     (∀ s c, At L.exe L.endPc R F n s c → ∃ d tree, CellAt s d z ∧
       (∀ w w', d ≠ .instr (.regular w w' .syscall)) ∧ isa.exec s = some tree ∧
       ∀ s' : State, TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat z) ∧
@@ -67,7 +68,7 @@ theorem ld_stepHF {n : ND} {b r : Reg64} {i : Int64} {l : Label} {k z : Nat}
   obtain ⟨hs, hn, hdc, hpc, σ, hA', hD, hJc⟩ := hA
   have hc := Spike.Lib.X64.Rt.cellOf hI hb' he hs hn hpc
   have ha' : eaddr s z (mB b i) = bAddr σ.regs b i := (eaddr_mB s z b i).trans (by rw [hA'.regs]; rfl)
-  exact ⟨Spike.Lib.X64ConsumerA.noWr_load (exec_load_agrees hc ha' (ha σ c s.st.1 hJc hD) (agrees_of_decls hdc _ _)),
+  exact ⟨Spike.Lib.X64ConsumerA.noWr_load (exec_load_agrees hc ha' (ha σ c s.st.1 hJc hD) (Spike.Lib.Align.al_of_toNat (hal8 σ c hJc)) (agrees_of_decls hdc _ _)),
     fun _ h => h⟩
 
 end Gen

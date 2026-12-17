@@ -586,25 +586,33 @@ theorem tctx_forWU {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {c
     (∀ (t : Nat) (m : Msg) (cel : Cell), t ∈ th.promises → t ∉ r.2.2.promises → c.mem[t]? = some m →
         (CE η).sto m.loc.label = some cel → cel.owner ≠ some i → ¬ TermPiece.PubShape cx th →
         WordUnit (CE η) m.loc ∨ RmwAtom (CE η) m.loc) := by
-  have hs0 := hsc X Y
-  obtain ⟨-, htid, hE, hT, htv, hF, -⟩ := Y
-  have hFi : FInv ρ η th.σs (Resume p th.stack) cx th.env :=
-    FInvR_FInv (htv.2.2.2.2.2.2.2)
-      (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) hF
-  have fin : ∀ {a : Address}, WordUnit (CE η) a ∨ RmwAtom (CE η) a ∨ TermPiece.PubShape cx th → ¬ TermPiece.PubShape cx th →
-      WordUnit (CE η) a ∨ RmwAtom (CE η) a := fun h hp => h.imp_right (fun h => h.resolve_right hp)
-  rcases hs0 with hs | hR
-  · refine ⟨fun t m cel ht hm1 hc hown hp => ?_, fun t m cel ht hn hm1 hc hown hp => ?_⟩
-    · have hmt : r.1[t]? = some m := by rw [← X.e1]; exact hm1
-      exact fin (tstep_newFW hE hT.1 htv hFi hm hs X.hr t m cel ht hmt hc (by rw [htid]; exact hown)) hp
-    · exact fin (tstep_lostFW hE hT.1 htv hFi hm hs X.hr t m cel ht hn hm1 hc (by rw [htid]; exact hown)) hp
-  · have hk := frame_keep hR hT.1 hT.2 hF hE htv hm r X.hr
-    refine ⟨fun t m cel ht hm1 _ _ _ => ?_, fun t m cel ht hn _ _ _ _ => ?_⟩
-    · have hmt : r.1[t]? = some m := by rw [← X.e1]; exact hm1
-      have hk1 : r.1 = c.mem := hk.1
-      rw [hk1, Array.getElem?_eq_none ht] at hmt; cases hmt
-    · have hk2 : r.2.2.promises = th.promises := hk.2.1
-      exact absurd (hk2 ▸ ht) hn
+  rcases X.hr with hr0 | hA
+  · have hs0 := hsc X (TermMain.hna_of_tstep hr0) Y
+    obtain ⟨-, htid, hE, hT, htv, hF, -⟩ := Y
+    have hFi : FInv ρ η th.σs (Resume p th.stack) cx th.env :=
+      FInvR_FInv (htv.2.2.2.2.2.2.2)
+        (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) hF
+    have fin : ∀ {a : Address}, WordUnit (CE η) a ∨ RmwAtom (CE η) a ∨ TermPiece.PubShape cx th → ¬ TermPiece.PubShape cx th →
+        WordUnit (CE η) a ∨ RmwAtom (CE η) a := fun h hp => h.imp_right (fun h => h.resolve_right hp)
+    rcases hs0 with hs | hR
+    · refine ⟨fun t m cel ht hm1 hc hown hp => ?_, fun t m cel ht hn hm1 hc hown hp => ?_⟩
+      · have hmt : r.1[t]? = some m := by rw [← X.e1]; exact hm1
+        exact fin (tstep_newFW hE hT.1 htv hFi hm hs hr0 t m cel ht hmt hc (by rw [htid]; exact hown)) hp
+      · exact fin (tstep_lostFW hE hT.1 htv hFi hm hs hr0 t m cel ht hn hm1 hc (by rw [htid]; exact hown)) hp
+    · have hk := frame_keep hR hT.1 hT.2 hF hE htv hm r hr0
+      refine ⟨fun t m cel ht hm1 _ _ _ => ?_, fun t m cel ht hn _ _ _ _ => ?_⟩
+      · have hmt : r.1[t]? = some m := by rw [← X.e1]; exact hm1
+        have hk1 : r.1 = c.mem := hk.1
+        rw [hk1, Array.getElem?_eq_none ht] at hmt; cases hmt
+      · have hk2 : r.2.2.promises = th.promises := hk.2.1
+        exact absurd (hk2 ▸ ht) hn
+  · obtain ⟨-, -, -, hp, -, -⟩ := TermMain.allocRes_shape hA
+    refine ⟨fun t m cel ht hm1 hc _ _ => ?_, fun t m cel ht _ _ _ _ _ => by rw [hp] at ht; cases ht⟩
+    have hF := TermMain.allocRes_fresh (g := gOf p k arch c i) hA t m ht (by rw [← X.e1]; exact hm1)
+    have hsG : Eg.sto m.loc.label = some cel := TermCut.cutSto_sub (by rw [Y.1] at hc; exact hc)
+    rw [(X.inv.gfresh X.hth r.2.2.nalloc _ hF).1] at hsG
+    cases hsG
+
 
 #print axioms tctx_forWU
 

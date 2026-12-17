@@ -578,6 +578,140 @@ variable {cfg : Scc.Config} {p : Prog} (hp : Scc.Lower.Accepted2 p = true)
 local notation "LY" => RuntimeLayout.ofPlaceOK h (Scc.Lower.imms2Of p)
 local notation "OP" => Scc.Cert.PlaceOK.Out.prog (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs)
 
+/-- **`mainCallWSF_ofPlaceOKHVC` without `Accepted2`**: the extern-less `print` call's index list empty as the
+premise `hLP` (`heldLit_print`'s conclusion). -/
+theorem mainCallWSF_ofPlaceOKHVCF {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d)
+    (hLP : ∀ x is a ts e', TailOf (.let_ x (.call "print" is a ts) e') d.body →
+      (Scc.Frontend.externs p).find? (·.1 == "print") = none → is = [])
+    {im : Expr → String → Nat → Option Nat}
+    (c : FnCode2 (LY).exe (LY).prog (LY).endPc
+      (fun ra => Spike.Lib.X64.PhRec.ph LY (Int64.ofBitVec ra).toBitVec.toNat =
+        Spike.Lib.X64.PhRec.ph LY ((LY).lab raL).toBitVec.toNat)
+      (fun ra => CdCLE OP (Spike.Lib.X64.PhRec.okPc LY) (Spike.Lib.X64.PhRec.ph LY) (LY).lab
+        (Int64.ofBitVec ra))
+      im (TailAt2 p j) d)
+    (hcPro : ProOK LY d c)
+    (hlcx : c.lcx = lcx2 p cfg.layout.obj d)
+    {Λw : Scc.Sem.Layout} {rd : TermRun.Word → Prop} {G : Loc → Val → Prop} {rS : Range} {ar : Arena} {J : InvS}
+    {Dt : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.AllocLabel → Nat}
+    {ms : List TermRun.Frame → MemSide isa}
+    {CxOk : Region → (MachineData → Prop) → List TermRun.Frame → BitVec 64 → BitVec 64 → UInt64 →
+      (Ctl → Prop) → FragS isa → Prop}
+    (hint : d.retTy = .int) (hok : Scc.Lower.heldRetOk d.body = true)
+    (hlitP : ∀ x g is a ts k, TailOf (.let_ x (.call g is a ts) (.ret (.lit k))) d.body →
+      g = "print" ∧ is.length = 1)
+    {Q : Ctl → List TermRun.Frame → BitVec 64 → Prop}
+    (hQ : ∀ c fs v, HeldTail c fs → HeldRd c fs → UPostRF p lbl c fs v → Q c fs v) {sw : Nat}
+    (hc : rtCodeOkS OP (setupMC sw) = true)
+    {R : Region} {F : MachineData → Prop} {fn : Label} {Z : Int64} {D : Int} {ZU : Int64} {tp : UInt64}
+    (hfn : fn = c.fn)
+    (hL : PosOff OP (LY).lab ((LY).lab (proL c.fr)))
+    {ty : Ty} {c0 : Ctl} {x0 : BitVec 64}
+    (hsT : Scc.Lower.simpleTy ty = true) (hw : Scc.Obj.valWords ty = some sw) (hsw : sw ≤ 5)
+    (hme : ∀ y t ws, TermRun.lookupE c0.env y = some (t, ws) → ∀ k (hk : k < ws.length),
+      ValRep lbl ws[k].val x0.toNat)
+    (hE : ∀ x f a e, c0.term = .let_ x (.call f [] a []) e → ∀ b, e ≠ .ret b)
+    (hfo : ∀ c regs, SetupArgs (SPostC p lbl ty c0) sw x0 c regs → FrOk2 c [])
+    (hmr : Scc.Sem.Kernel.mapped (K0 Λw) false ⟨limA tp, 8⟩ = true)
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
+    (hsub : rS.Sub Λw.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hpN : ProgNoS ZBad p)
+    (hpre : ∀ F' : MachineData → Prop, (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8).OK →
+      FStable (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8) F' →
+      (∀ m, F' m → F m ∧ CallerCells R (-8 - Z.toInt - 8 - 0) (-D) 8 m) →
+      ∀ g : WcG, g.ra = ((LY).lab (setupMC sw).sp1).toBitVec → g.tp = tp →
+      (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8).base = g.sp → ∀ cP : Ctl,
+      FrOk2 cP [] →
+      ∃ (G0 : Ctl → Prop) (Ab : FragS isa) (c0' : Ctl),
+        CalleePre2R (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
+            (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
+          (Spike.Lib.X64.PhRec.K LY rS) p lbl lsize ms CxOk c rS
+          (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8) F' [] g.fp g.ra tp G0 Ab
+          (Spike.Lib.X64.Rt.uNM (_root_.Executable.labels (LY).exe).label (ms []) F fn ZU
+            (fun c rs => SetupArgs (SPostC p lbl ty c0) sw x0 c rs ∧ c = cP) g).J c0' ∧
+        CallC2R p lbl lsize c.lcx c.fr
+          (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY) (Spike.Lib.X64.PhRec.ph LY) (LY).lab (Int64.ofBitVec g.ra))
+          (c.Bl g.ra) (LY).exe (LY).endPc (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)) F'
+          (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
+            (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
+          (Spike.Lib.X64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab
+          (RetLk d.retTy) ∧
+        LaneC p lbl lsize c.lcx c.fr
+          (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY) (Spike.Lib.X64.PhRec.ph LY) (LY).lab (Int64.ofBitVec g.ra))
+          (c.Bl g.ra) (LY).exe (LY).endPc (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)) F'
+          (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
+            (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
+          (Spike.Lib.X64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
+        NewBufC p lbl lsize c.lcx c.fr
+          (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY) (Spike.Lib.X64.PhRec.ph LY) (LY).lab (Int64.ofBitVec g.ra))
+          (c.Bl g.ra) (LY).exe (LY).endPc (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)) F'
+          (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
+            (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
+          (Spike.Lib.X64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab
+          (RetLk d.retTy) ∧
+        PrintCallC p lbl lsize c.lcx c.fr
+          (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY) (Spike.Lib.X64.PhRec.ph LY) (LY).lab (Int64.ofBitVec g.ra))
+          (c.Bl g.ra) (LY).exe (LY).endPc (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)) F'
+          (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
+            (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
+          (Spike.Lib.X64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
+        CallC2H p lbl lsize c.lcx c.fr
+          (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY) (Spike.Lib.X64.PhRec.ph LY) (LY).lab (Int64.ofBitVec g.ra))
+          (c.Bl g.ra) (LY).exe (LY).endPc (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)) F'
+          (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
+            (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
+          (Spike.Lib.X64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab
+          (RetLk d.retTy) ∧
+        PrintCallCH p lbl lsize c.lcx c.fr
+          (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY) (Spike.Lib.X64.PhRec.ph LY) (LY).lab (Int64.ofBitVec g.ra))
+          (c.Bl g.ra) (LY).exe (LY).endPc (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)) F'
+          (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
+            (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
+          (Spike.Lib.X64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
+        SegWS (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
+            (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
+          (Spike.Lib.X64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
+    Spike.Lib.X64.Rt.MainCallWSF
+      (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
+        (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
+      (Spike.Lib.X64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
+      (SetupArgs (SPostC p lbl ty c0) sw x0) (fun c fs v => UPostRF p lbl c fs v ∧ Q c fs v)
+      ((LY).lab (setupMC sw).sp1).toBitVec tp := by
+  refine mainCallWSF_ofHeldV (lsize := lsize) (CxOk := CxOk) c hint hok
+    (fun _ ht => contNR_tailAt2 hd hok ht) hfn hQ
+    fun F' hR0 hF' hFF g hra htp hbase cP hcP => ?_
+  obtain ⟨G0, Ab, c0', hP, hcall, hlane, hbuf, hprint, hcallH, hprintH, hAb⟩ :=
+    hpre F' hR0 hF' hFF g hra htp hbase cP (hfo _ _ hcP.choose_spec)
+  have hP2 := hP.toPre (by rw [hra]; exact RaMain.raOk_main h _ hc)
+    (hpro_main_ofPlaceOK (hL8 := htp ▸ hL8) h c hcPro hL (fun _ _ h => h)
+      hP.hR hP.hR8 hP.hlo (by have := hP.hhi; omega) hP.hl hP.hh (htp ▸ hmr)
+      (fun m hm => htp ▸ hun m (hFF m hm).1) hsub hfit hP.hFO hpN
+      (fun c regs hc' => hPl_setupArgs hsT hw hsw hme Λw c regs hc'.1)
+      (fun c regs hc' => hnr_setupArgs hE c regs hc'.1) (fun c regs hc' => hfo c regs hc'.1))
+  refine ⟨G0, Ab, c0', hP2, hcall, hlane, hbuf, hprint, ?_, hAb⟩
+  have hlo := hP.hlo
+  have hhi := hP.hhi
+  obtain ⟨hF2, hR2, hlo2, hhi2⟩ := rbR_facts hP.hF hP.hR hlo hhi
+  have hb := rbR_base hP.hR (by omega) (by omega)
+  have hR8 := hP.hR8
+  have hl := hP.hl
+  have hh := hP.hh
+  have hR8' : (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)).base.toNat % 8 = 0 := by omega
+  exact heldTailCX_mainV hpN (Spike.Lib.X64.PhRec.instOk_ofPlaceOK h _) (printIn_of_placeOKAt h)
+    (abortIn_of_placeOKAt h) c.hf c.h1 hF2 hR2 hR8' hlo2
+    hhi2 (by have e : (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)).lo
+          = (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8).lo + 8 := rfl; omega)
+    (by have e : (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)).hi
+          = (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8).hi + 8 := rfl; omega) hsub hfit
+    (fun m hm => stackOff_rbR hP.hR (by omega) (by omega) (hP.hFO m hm)) (fun _ _ h => CdCLE.toCdCL h)
+    (by rw [hra]; exact posOff_mainRetS (Spike.Lib.X64.Rt.mainSIn_of_okS hc))
+    c.hfrm hcallH hprintH (fun _ _ _ h => h) fun x g is a ts k hT hn => by
+      obtain ⟨rfl, his⟩ := hlitP x g is a ts k (hT d hd)
+      rw [hlcx] at hn
+      rw [hLP _ _ _ _ _ (hT d hd) hn] at his
+      cases his
+
+
 include hp in
 /-- **`main`'s call after the setup block from the placement check, its
 paths held, at `UPostRF ∧ Q`, at any code facts of the check's output**
@@ -673,47 +807,15 @@ theorem mainCallWSF_ofPlaceOKHVC {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = 
           (Spike.Lib.X64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
         SegWS (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
             (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
-          (Spike.Lib.X64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False)) :
+          (Spike.Lib.X64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.X64.Rt.MainCallWSF
       (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
         (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
       (Spike.Lib.X64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
       (SetupArgs (SPostC p lbl ty c0) sw x0) (fun c fs v => UPostRF p lbl c fs v ∧ Q c fs v)
-      ((LY).lab (setupMC sw).sp1).toBitVec tp := by
-  refine mainCallWSF_ofHeldV (lsize := lsize) (CxOk := CxOk) c hint hok
-    (fun _ ht => contNR_tailAt2 hd hok ht) hfn hQ
-    fun F' hR0 hF' hFF g hra htp hbase cP hcP => ?_
-  obtain ⟨G0, Ab, c0', hP, hcall, hlane, hbuf, hprint, hcallH, hprintH, hAb⟩ :=
-    hpre F' hR0 hF' hFF g hra htp hbase cP (hfo _ _ hcP.choose_spec)
-  have hP2 := hP.toPre (by rw [hra]; exact RaMain.raOk_main h _ hc)
-    (hpro_main_ofPlaceOK h c hcPro hL (fun _ _ h => h)
-      hP.hR hP.hR8 hP.hlo (by have := hP.hhi; omega) hP.hl hP.hh (htp ▸ hmr)
-      (fun m hm => htp ▸ hun m (hFF m hm).1) hsub hfit hP.hFO hpN
-      (fun c regs hc' => hPl_setupArgs hsT hw hsw hme Λw c regs hc'.1)
-      (fun c regs hc' => hnr_setupArgs hE c regs hc'.1) (fun c regs hc' => hfo c regs hc'.1))
-  refine ⟨G0, Ab, c0', hP2, hcall, hlane, hbuf, hprint, ?_, hAb⟩
-  have hlo := hP.hlo
-  have hhi := hP.hhi
-  obtain ⟨hF2, hR2, hlo2, hhi2⟩ := rbR_facts hP.hF hP.hR hlo hhi
-  have hb := rbR_base hP.hR (by omega) (by omega)
-  have hR8 := hP.hR8
-  have hl := hP.hl
-  have hh := hP.hh
-  have hR8' : (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)).base.toNat % 8 = 0 := by omega
-  exact heldTailCX_mainV hpN (Spike.Lib.X64.PhRec.instOk_ofPlaceOK h _) (printIn_of_placeOKAt h)
-    (abortIn_of_placeOKAt h) c.hf c.h1 hF2 hR2 hR8' hlo2
-    hhi2 (by have e : (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)).lo
-          = (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8).lo + 8 := rfl; omega)
-    (by have e : (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)).hi
-          = (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8).hi + 8 := rfl; omega) hsub hfit
-    (fun m hm => stackOff_rbR hP.hR (by omega) (by omega) (hP.hFO m hm)) (fun _ _ h => CdCLE.toCdCL h)
-    (by rw [hra]; exact posOff_mainRetS (Spike.Lib.X64.Rt.mainSIn_of_okS hc))
-    c.hfrm hcallH hprintH (fun _ _ _ h => h) fun x g is a ts k hT hn => by
-      obtain ⟨rfl, his⟩ := hlitP x g is a ts k (hT d hd)
-      rw [hlcx] at hn
-      rw [heldLit_print hp hd (hT d hd) hn] at his
-      cases his
-
+      ((LY).lab (setupMC sw).sp1).toBitVec tp :=
+  mainCallWSF_ofPlaceOKHVCF (hL8 := hL8) h hd (fun _ _ _ _ _ ht hn => heldLit_print hp hd ht hn) c hcPro hlcx hint hok hlitP hQ hc hfn hL hsT hw hsw hme hE hfo hmr hun hsub hfit hpN hpre
 /-- **`main`'s call after the setup block from the placement check, its
 paths held, at `UPostRF ∧ Q`** (`mainCallWSF_ofPlaceOKH` through
 `mainCallWSF_ofHeldV` and `heldTailCX_mainV`): a literal tail only after
@@ -798,14 +900,15 @@ theorem mainCallWSF_ofPlaceOKHV {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = s
           (Spike.Lib.X64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 (Scc.Lower.imms2Of p) (TailAt2 p j) Ab ∧
         SegWS (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
             (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
-          (Spike.Lib.X64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False)) :
+          (Spike.Lib.X64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.X64.Rt.MainCallWSF
       (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
         (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
       (Spike.Lib.X64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
       (SetupArgs (SPostC p lbl ty c0) sw x0) (fun c fs v => UPostRF p lbl c fs v ∧ Q c fs v)
       ((LY).lab (setupMC sw).sp1).toBitVec tp :=
-  mainCallWSF_ofPlaceOKHVC hp h hd (fnCode2OfP hp h j d hd) (fnCode2OfP_spec hp h j d hd).2.2
+  mainCallWSF_ofPlaceOKHVC (hL8 := hL8) hp h hd (fnCode2OfP hp h j d hd) (fnCode2OfP_spec hp h j d hd).2.2
     (fnCode2OfP_spec hp h j d hd).1 hint hok hlitP hQ hc hfn hL hsT hw hsw hme hE hfo hmr hun hsub hfit hpN
     fun F' h1 h2 h3 g h4 h5 h6 cP h7 =>
       let ⟨G0, Ab, c0', hP, hcall, H⟩ := hpre F' h1 h2 h3 g h4 h5 h6 cP h7

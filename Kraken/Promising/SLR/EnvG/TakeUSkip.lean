@@ -36,8 +36,8 @@ message read) makes `Dt` the reader's.
 - `skipReader_envGTU`: the whole reader by `vcgen` (`cfgEnv_partial`): at
   `done_s`, if `W3 = 2` then `Own43` (all of `Dt`, maximal write `(43, tw)`)
   and, under the clean flag, `W4 = 43`.
-- The rule: `skipRuleR` (`ThreadRuleRXGS.ofSafelyEnvGTU`), its no-fault rule
-  `skipRuleR_noFault`, and **`skipReader_npSafeP`**: `NPSafeP … G₀
+- The rule: `skipRuleR` (`ThreadRuleRXGS.ofSafelyEnvGTU`; no no-fault rule
+  under rule H), and **`skipReader_npSafeP`**: `NPSafeP … G₀
   (K2Scope AllocIds)` from any initial resource and ghost giving the reader
   an acquire id of `Fl` with `skipPred` (the input of `final_of_relWritesJS`).
 

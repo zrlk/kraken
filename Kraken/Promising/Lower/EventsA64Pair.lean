@@ -130,18 +130,25 @@ def CaspRun (c : Ctx) (k : RmwKind) (a : BitVec 64) (cmp1 cmp2 new1 new2 : BitVe
     RmwStep A tid iv c1 k false ⟨a, 8⟩ (caspHalfOp succ cmp1 new1) v1 cf)
 
 /-- **Every run of a `CASP` tree, both orders** (both halves' declarations
-agreeing): an outcome `succ`, two `RmwStep`s in one of the two orders
+agreeing, the pair 16-aligned so rule H's total-size check passes): an outcome `succ`, two `RmwStep`s in one of the two orders
 (`CaspRun`), reads that agree with `succ` (both halves match iff `succ`), and
 the continuation at the halves read. -/
 theorem run_caspTree_iff {σ : Type} {ds : Decls} {k : RmwKind} {a : BitVec 64} {cmp1 cmp2 new1 new2 : BitVec 64}
     {f : BitVec 64 → BitVec 64 → σ} {c c' : Ctx} {st : σ}
+    (hal : EvTree.naturallyAligned 16 a = true)
     (hag1 : ds.AgreesAt a 8) (hag2 : ds.AgreesAt (a + 8#64) 8) :
     .ok (st, c') ∈ runTree A tid iv c
         (caspTree ds k a (w := .W64) cmp1 cmp2 new1 new2 fun o1 o2 => .done (f o1 o2)) ↔
       ∃ (succ : Bool) (v1 v2 : Val), CaspRun A tid iv c k a cmp1 cmp2 new1 new2 succ v1 v2 c' ∧
         (v1.setWidth 64 == cmp1 && v2.setWidth 64 == cmp2) = succ ∧ st = f (v1.setWidth 64) (v2.setWidth 64) := by
   have hb : (MemWidth.W64.bytesv : BitVec 64) = 8#64 := rfl
+  have hal' : EvTree.naturallyAligned (2 * MemWidth.W64.bytes) a = true := hal
+  have h8a : EvTree.naturallyAligned 8 a = true := by
+    simp only [EvTree.naturallyAligned, beq_iff_eq] at hal ⊢; omega
+  have h8b : EvTree.naturallyAligned 8 (a + 8#64) = true := EvTree.naturallyAligned8_add8 h8a
   unfold caspTree
+  simp only [hal', Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [accessH_eq, atomicOK_eq, MemWidth.bytes, hb, h8a, h8b, EvTree.accessChecked, ↓reduceIte]
   simp only [run_choose_iff, hb, access_agrees hag1, access_agrees hag2, MemWidth.bytes]
   constructor
   · rintro ⟨succ, rev, h⟩
@@ -227,7 +234,8 @@ variable (A : Arch) (tid : Nat) {c c' : Config isaLSE2} {t : Thread isaLSE2}
 include ht
 
 /-- **`casp Xs1, Xs2, Xt1, Xt2, [Xn]`** (any kind `k`), both halves unmapped
-and their declarations agreeing, not a granule of the opt-in `Decls.pairUndeclOne`:
+and their declarations agreeing, not a granule of the opt-in `Decls.pairUndeclOne`,
+the pair 16-aligned (rule H's total-size check in `caspTree`):
 one instruction step carrying **two** RMW events, one per half, in either
 order (`CaspRun`), on an outcome `succ` the reads agree with; then
 `finishInstr` with `Xs1`/`Xs2` := the halves read. -/
@@ -235,6 +243,7 @@ theorem instrSemInf_casp {rs1 rs2 rt1 rt2 : RegOrZr .W64} {n : XReg} {k : RmwKin
     (hc : CellAt (stOf t) (.instr ⟨.W64, .CASP k rs1 rs2 rt1 rt2 (.low (.reg n) .W64)⟩) sz)
     (hdm1 : Mem.loadInt (stOf t).st.1.dmem ((stOf t).st.1.regs.getXReg n).toBitVec 8 = none)
     (hdm2 : Mem.loadInt (stOf t).st.1.dmem (((stOf t).st.1.regs.getXReg n).toBitVec + 8#64) 8 = none)
+    (hal : EvTree.naturallyAligned 16 ((stOf t).st.1.regs.getXReg n).toBitVec = true)
     (hag1 : (stOf t).decls.AgreesAt ((stOf t).st.1.regs.getXReg n).toBitVec 8)
     (hag2 : (stOf t).decls.AgreesAt (((stOf t).st.1.regs.getXReg n).toBitVec + 8#64) 8)
     (hf : pairUndeclOneAt (stOf t).decls ((stOf t).st.1.regs.getXReg n).toBitVec = false) :
@@ -251,10 +260,10 @@ theorem instrSemInf_casp {rs1 rs2 rt1 rt2 : RegOrZr .W64} {n : XReg} {k : RmwKin
   rw [instrSemInf_iff_of_exec A tid ht (exec_casp hc hdm1 hdm2 (caspIsOneLoc_false_of_agreesAt hf hag1))]
   constructor
   · rintro ⟨th, mem', ⟨st, cf, hr, hth, rfl⟩, hcert, rfl⟩
-    obtain ⟨succ, v1, v2, hrun, hg, rfl⟩ := (run_caspTree_iff A tid _ hag1 hag2).mp hr
+    obtain ⟨succ, v1, v2, hrun, hg, rfl⟩ := (run_caspTree_iff A tid _ hal hag1 hag2).mp hr
     exact ⟨succ, v1, v2, cf, th, hrun, hg, hth, hcert, rfl⟩
   · rintro ⟨succ, v1, v2, cf, th, hrun, hg, hth, hcert, rfl⟩
-    exact ⟨th, cf.mem, ⟨_, cf, (run_caspTree_iff A tid _ hag1 hag2).mpr ⟨succ, v1, v2, hrun, hg, rfl⟩,
+    exact ⟨th, cf.mem, ⟨_, cf, (run_caspTree_iff A tid _ hal hag1 hag2).mpr ⟨succ, v1, v2, hrun, hg, rfl⟩,
       hth, rfl⟩, hcert, rfl⟩
 
 /-- **`casp Xs1, Xs2, Xt1, Xt2, [Xn]`** (any kind `k`) on a 16-aligned declared

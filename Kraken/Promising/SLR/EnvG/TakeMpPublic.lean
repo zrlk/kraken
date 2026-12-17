@@ -18,7 +18,7 @@ is `43`.
 - **Reader**: `npSafeP_of_safelyEnvGT` from `takeReader_envGT`, with `hB_T`
   and the start `invT_init` (`invGT_init`, `K1` at `σInit`: the flag's
   release predicate `φ`, `Dt` pure, MP's acquire id `0` with predicate `φ`).
-  No fault: `takeRuleR_noFault` (`noFaultRule_ofSafelyEnvGT_struct`).
+  No per-thread no-fault statement (rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 - **Final argument** `takeMp_final`: both threads cannot hold `W`, so the
   reader's disjunct holds; it holds all of `Dt`, so its maximal write is the
   total's (`total_max_of_thread`), hence the final value.
@@ -135,7 +135,12 @@ theorem takeReader_phase1 : Phase1Tree Arch.armv8 (layout takeReader) :=
   phase1Tree_of_dirs (by dirs_phase1 takeReader)
 
 omit [Executable.ValidLayout (layout takeReader)] in
-theorem takeReader_noFault : DirsNoFault (layout takeReader) := by dirs_no_fault' takeReader
+/-- **`takeReader` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem takeReader_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout takeReader) G := by
+  dirs_no_fault_in takeReader hS
 
 /-- The reader's postcondition: the end of its text, `Own43`, and `W4 = 43`
 under the clean flag (the counter of `takeReader_envGT` projected away). -/
@@ -154,12 +159,6 @@ theorem hB_T (P : Params) (tid : Nat) : ∀ (c : Config isa) (t : Thread isa) r 
     · rfl
     · rw [hp] at hts; cases hts
   exact .inr ⟨⟨t, hrel.ht, hx4 (hrel.cl hcl)⟩, hown⟩
-
-/-- **The reader's no-fault rule** (`NoFaultRuleS` of its take-route rule). -/
-theorem takeRuleR_noFault (P : Params) (tid : Nat) :
-    NoFaultRuleS (ThreadRuleRXGS.ofSafelyEnvGT (e := layout takeReader) (post := postT P) rdPlan_valid
-      takeReader_rmwLive takeReader_phase1 postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_T P tid)) :=
-  noFaultRule_ofSafelyEnvGT_struct _ _ _ _ _ _ takeReader_noFault
 
 end Reader
 
@@ -262,4 +261,3 @@ theorem takeMp_envG {fuel : Nat} (lW lR : _root_.Layout) [Executable.ValidLayout
 end Kraken.Promising.SLR.EnvG.TakeMp
 
 #print axioms Kraken.Promising.SLR.EnvG.TakeMp.takeMp_envG
-#print axioms Kraken.Promising.SLR.EnvG.TakeMp.takeRuleR_noFault

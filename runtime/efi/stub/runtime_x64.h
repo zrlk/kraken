@@ -42,7 +42,22 @@ enum SccKabiSlot : uint32_t {
   kSccRtThreadInit = 12,
   kSccRtSpawn = 13,          // (child TCB, stack top, entry, arg, words...)
                              // -> negative if the thread was not created
-  kSccKabiSlotCount = 14,
+  // Device memory: the next free slots after spawn. This runtime does not
+  // provide them (runtime_x64.cc).
+  kSccRtDevmemCreate = 14,   // (device handle, bytes, alignment) -> the
+                             // memory's address, 0 on failure
+  kSccRtDevmemMap = 15,      // (device handle, address) -> bus word, 0 on
+                             // failure
+  kSccRtDevmemUnmap = 16,    // (device handle, bus word)
+  // Handler binding and lending (cw v3): this runtime does not implement them.
+  kSccRtRebind = 17,
+  kSccRtLnTry = 18,
+  kSccRtLnNew = 19,
+  kSccRtLend = 20,
+  kSccRtLendTry = 21,
+  kSccRtTakeBack = 22,
+  kSccRtDevmapO = 23,
+  kSccKabiSlotCount = 24,
 };
 
 /* The kernel's routines in slot order (scc: `struct scc_kabi`): one
@@ -68,8 +83,10 @@ static_assert(sizeof(SccKabi) == 8 * kSccKabiSlotCount);
 
    What the kernel does with a unit in this form: it finds the table at the
    start of the unit's writable segment; it refuses the unit unless word 0
-   is the magic, word 1 is at least 1 and at most the number of slots it
-   implements, and those slots' routine words are zero (CheckUnitKabi); it
+   is the magic, word 1 is exactly the number of slots it has (scc gives
+   every x86-64 unit all of them, Tcb.kabiSlotsX64), and those slots'
+   routine words are zero (CheckUnitKabi), so a unit from an older compiler
+   (14 or 17 slots) is refused; it
    writes routine[0 .. slot_count) before the unit's
    first instruction (FillUnitKabi); it may then map the table's page
    read-only. Compiled code never writes the table. The TCB's kabi word is
@@ -80,7 +97,7 @@ constexpr uint64_t kSccUnitKabiMagic = 0x314942414b434353ull;  // "SCCKABI1"
 constexpr uint64_t kSccUnitKabiAlign = 4096;
 struct SccUnitKabi {
   uint64_t magic;       // kSccUnitKabiMagic
-  uint64_t slot_count;  // slots the unit uses, at most kSccKabiSlotCount
+  uint64_t slot_count;  // kSccKabiSlotCount
   const void* routine[];
 };
 static_assert(offsetof(SccUnitKabi, slot_count) == 8);
@@ -89,7 +106,7 @@ static_assert(16 + 8 * kSccKabiSlotCount <= kSccUnitKabiAlign);
 
 /* Whether `table`, the first kSccUnitKabiAlign bytes of a unit's writable
    segment as in the file, is a routine table this kernel can fill: the
-   magic, 1 to kSccKabiSlotCount slots, and those slots' routine words zero.
+   magic, kSccKabiSlotCount slots, and those slots' routine words zero.
    If not, says why (DisplayString) and returns false. */
 bool CheckUnitKabi(const SccUnitKabi* table);
 /* Writes the kernel's routines into a table CheckUnitKabi accepted:

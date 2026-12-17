@@ -201,7 +201,7 @@ theorem hello1_wcAb_segW {W : Frag isaLSE2} {K : State → State → Prop}
       ∃ c', LocalRun p c c' ∧ x.J σ' c') :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩, J0⟩)
       (fun s c => ∃ y, At exe endPc R F (aX (_root_.Executable.labels exe).label (wcJ J0) Qr x y) s c) := by
-  refine SegW.seq (hello1_wc_prologue_segW hp hend
+  refine SegW.seq (hello1_wc_prologue_segW (htcb8 := fun σ c hJ => (hlim σ c hJ).al) hp hend
     (nb := aN (_root_.Executable.labels exe).label (wcJ J0) Pr .e)
     hF hR hal (by omega) hhi rfl (by show SO.le ⟨-96, []⟩ (oFr 96) = true; decide) hW.pro ?_)
     (hello1_wc_bodyAb_segW hp hend hF hR hal hlo hhi ho hW.body ?_ ?_ hcall hsvc hedge)

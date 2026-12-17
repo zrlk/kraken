@@ -62,11 +62,14 @@ structure Static (s : isa.State) : Prop where
   dx : Mem.loadInt s.st.1.dmem (symTk "next") 4 = none
   dO : Mem.loadInt s.st.1.dmem (symTk "owner") 4 = none
   dc : Mem.loadInt s.st.1.dmem (symTk "counter") 4 = none
+  ax : EvTree.naturallyAligned 4 (symTk "next") = true
+  aO : EvTree.naturallyAligned 4 (symTk "owner") = true
+  ac : EvTree.naturallyAligned 4 (symTk "counter") = true
 
 omit hv in
 theorem Static.goto {s : isa.State} (h : Static s) (md : MachineData) (pc : Int64) (hd : md.dmem = s.st.1.dmem) :
     Static (TicketX64Trees.goto s md pc) :=
-  ⟨h.exe, h.decls, h.endPc, hd ▸ h.dx, hd ▸ h.dO, hd ▸ h.dc⟩
+  ⟨h.exe, h.decls, h.endPc, hd ▸ h.dx, hd ▸ h.dO, hd ▸ h.dc, h.ax, h.aO, h.ac⟩
 
 /-- The register facts at each pc position, for the ticket now served `m`
 (`%eax`: the ticket; `%ecx`: the value read from `owner`). -/
@@ -156,7 +159,7 @@ theorem s2 (hpc : t.st.st.2 = pcA 2) :
       oc.mem = (mem.append
         { loc := XL, val := BitVec.setWidth 128 (BitVec.setWidth 32 old + eax t.st.st.1), tid }).1 ∧
       oc.thread.prom = [] := by
-  obtain ⟨g, hg, hex⟩ := exec_xadd _ (hS.at (by decide) (by decide) hpc) hS.dx
+  obtain ⟨g, hg, hex⟩ := exec_xadd _ (hS.at (by decide) (by decide) hpc) hS.dx hS.ax
   obtain ⟨tr, old, h1, h2, h3, h4, h5⟩ := spec_rmw_tso _ _ rfl hp hex hs ho
   exact ⟨g old, (hg old).1, tr, old, (hg old).2, h1, h2, h3, h4, h5⟩
 
@@ -165,7 +168,7 @@ theorem s4 (hpc : t.st.st.2 = pcA 4) :
       ecx md = BitVec.setWidth 32 v ∧ oc.thread.st = TicketX64Trees.goto t.st md (pcA 5) ∧
       mem.read? OL ts = some v ∧ (mem.lastWrite OL ≤ t.views.getCoh OL → v = mem.finalVal OL) ∧
       oc.mem = mem ∧ oc.thread.prom = t.prom ∧ ∃ ν, TraceEv.read OL ts v ν ∈ oc.log := by
-  obtain ⟨g, hg, hex⟩ := exec_ldo _ (hS.at (by decide) (by decide) hpc) hS.dO
+  obtain ⟨g, hg, hex⟩ := exec_ldo _ (hS.at (by decide) (by decide) hpc) hS.dO hS.aO
   obtain ⟨ts, v, h1, h2, h3, h4, h5, h6⟩ := spec_load _ _ hex hs ho
   exact ⟨g v, (hg v).1, (hg v).2.1, ts, v, (hg v).2.2, h1, h2, h3, h4, h5, h6⟩
 
@@ -187,7 +190,7 @@ theorem s6 (hpc : t.st.st.2 = pcA 6) :
 theorem s7 (hpc : t.st.st.2 = pcA 7) :
     ∃ md : MachineData, md.dmem = t.st.st.1.dmem ∧ eax md = eax t.st.st.1 ∧ ecx md = ecx t.st.st.1 ∧
       oc.thread.st = TicketX64Trees.goto t.st md (pcA 8) ∧ oc.mem = mem ∧ oc.thread.prom = t.prom := by
-  obtain ⟨g, hg, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  obtain ⟨g, hg, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
   obtain ⟨ts, v, h1, -, -, h4, h5, -⟩ := spec_load _ _ hex hs ho
   exact ⟨g v, (hg v).1, (hg v).2.1, (hg v).2.2, h1, h4, h5⟩
 
@@ -203,7 +206,7 @@ theorem s9 (hpc : t.st.st.2 = pcA 9) :
     ∃ md : MachineData, md.dmem = t.st.st.1.dmem ∧ eax md = eax t.st.st.1 ∧ ecx md = ecx t.st.st.1 ∧
       oc.thread.st = TicketX64Trees.goto t.st md (pcA 10) ∧
       (∃ v, oc.mem = (mem.append { loc := CL, val := v, tid }).1) ∧ oc.thread.prom = [] := by
-  obtain ⟨v, md, h1, h2, h3, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  obtain ⟨v, md, h1, h2, h3, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
   obtain ⟨k1, k2, k3⟩ := spec_store _ _ hp hex hs ho
   exact ⟨md, h1, h2, h3, k2, ⟨v, k1⟩, k3⟩
 
@@ -218,7 +221,7 @@ include hp in
 theorem s11 (hpc : t.st.st.2 = pcA 11) :
     oc.mem = (mem.append { loc := OL, val := BitVec.setWidth 128 (ecx t.st.st.1), tid }).1 ∧
       oc.thread.st = TicketX64Trees.goto t.st t.st.st.1 (pcA 12) ∧ oc.thread.prom = [] :=
-  spec_store _ _ hp (exec_rel _ (hS.at (by decide) (by decide) hpc) hS.dO) hs ho
+  spec_store _ _ hp (exec_rel _ (hS.at (by decide) (by decide) hpc) hS.dO hS.aO) hs ho
 
 theorem s12 (hpc : t.st.st.2 = pcA 12) :
     oc.mem = mem ∧ oc.thread.st = TicketX64Trees.goto t.st t.st.st.1 (pcA 14) ∧
@@ -526,7 +529,8 @@ theorem inv_init {N : Nat} {states : List isa.State} {initMem : List (Loc × Val
     obtain ⟨s, hm, rfl⟩ := hthr i t h
     have hst := hs.hst s hm
     obtain ⟨d1, d2, d3⟩ := hst.frame
-    exact ⟨⟨hst.exe, hst.decls, by show s.endPc = _; rw [hst.endPc, hst.exe]; exact label_done, d1, d2, d3⟩, rfl,
+    exact ⟨⟨hst.exe, hst.decls, by show s.endPc = _; rw [hst.endPc, hst.exe]; exact label_done, d1, d2, d3,
+      hs.hal.naturallyAligned (by simp), hs.hal.naturallyAligned (by simp), hs.hal.naturallyAligned (by simp)⟩, rfl,
       1, by decide, hpc s hm, trivial⟩
 
 /-- **The invariant along a promise-free trace from a start configuration.** -/

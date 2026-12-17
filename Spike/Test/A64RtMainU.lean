@@ -49,7 +49,7 @@ example (hC0 : CFacts ret0Λ ret0Λ.static c0) {top : BitVec 64} (h16 : top.toNa
     (hok : (swR top (-80) 0).OK) (hsub : rS.Sub ret0Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) :
     MainUW (Wr rS) (Kr rS) ret0Exe ret0End (swR top (-80) 0) (swFS rS top (limA (UInt64.ofBitVec 134217736#64)) top)
       ms ret0MC (ret0Post c0) ⟨top, UInt64.ofBitVec 134217736#64, c0⟩ :=
-  mainUW_gen ret0_instOk ret0_mainUIn hC0 (fun _ _ h => h.1 ▸ hC0) ret0_mainPh hok h16 (by show (-80 : Int) ≤ _; decide)
+  mainUW_gen (hL8 := by simp only []; decide) ret0_instOk ret0_mainUIn hC0 (fun _ _ h => h.1 ▸ hC0) ret0_mainPh hok h16 (by show (-80 : Int) ≤ _; decide)
     (by show (0 : Int) ≤ 0; decide) (by show (-80 : Int) % 8 = 0; decide) (by show (0 : Int) % 8 = 0; decide)
     (by decide) (by decide) (by decide) ret0_limMapped (fun _ h => h.1.2) hsub hfit (fun _ h => h.2)
 

@@ -76,7 +76,7 @@ open Kraken.Promising.Live.Bridge
   only ["x64_mp_incl_envGV"]
 
 #chaink_clone' "../../SLR/EnvG/MemValsX64.lean"
-  only ["x64_faultFree_of_valSpecs_env", "x64_faultFree_of_valSpecs", "x64_faultFree_of_relPureSpecsQXD'", "x64_faultFree_of_relPureSpecsQXD"]
+  only ["x64_faultFree_of_valSpecs_env", "x64_faultFree_of_valSpecs", "x64_faultFree_of_valSpecs_in", "x64_faultFree_of_relPureSpecsQXD'", "x64_faultFree_of_relPureSpecsQXD", "x64_faultFree_of_relPureSpecsQXD_in"]
 
 #chaink_clone' "../../SLR/EnvG/X64TreiberPublic.lean"
   only ["x64_treiber_pp_envG"]

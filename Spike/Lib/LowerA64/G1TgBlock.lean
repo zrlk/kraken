@@ -192,8 +192,8 @@ theorem inst_c2 {c : FnCtx} {k : Nat} {i : Scc.IR.Inst} (hi : InstC2 i) {code : 
 
 /-- **An `Accepted2` terminator's code is a piece ending with an
 instruction**, its direct branches (an `if`'s) to block labels. -/
-theorem term_c2 {c : FnCtx} {k : Nat} {t : Scc.IR.Term} (ht : TermC2 t) {code : List Item}
-    (h : c.term k t = .ok code) {Tg : Label → Prop} (hbl : ∀ l L, c.blockLabel l = .ok L → Tg L) :
+theorem term_c2 {c : FnCtx} {k : Nat} {t : Scc.IR.Term} (ht : TermC2 t) (hnt : ∀ g ws, t ≠ .tail g ws)
+    {code : List Item} (h : c.term k t = .ok code) {Tg : Label → Prop} (hbl : ∀ l L, c.blockLabel l = .ok L → Tg L) :
     PieceD Tg (directives code) ∧ ∀ d, (directives code).getLast? = some d → isIns d = true := by
   cases ht with
   | ret vs =>
@@ -251,6 +251,7 @@ theorem term_c2 {c : FnCtx} {k : Nat} {t : Scc.IR.Term} (ht : TermC2 t) {code : 
     simp only [cmpReg, jcc, jmp, ins, directives, List.filterMap_cons, List.filterMap_nil, List.getLast?_cons_cons,
       List.getLast?_singleton, Option.some.injEq] at hd
     subst hd; rfl
+  | tail g ws _ => exact absurd rfl (hnt _ _)
 
 /-! ## A block's code -/
 
@@ -275,7 +276,8 @@ theorem instsItems_c2 {c : FnCtx} {Tg : Label → Prop} : ∀ {k : Nat} {is : Li
 
 /-- **An `Accepted2` block's code after its label is a piece ending with an
 instruction.** -/
-theorem blockItems_c2 {c : FnCtx} {k : Nat} {b : Scc.IR.Block} (hb : BlockC2 b) {code : List Item}
+theorem blockItems_c2 {c : FnCtx} {k : Nat} {b : Scc.IR.Block} (hb : BlockC2 b)
+    (hnt : ∀ g ws, b.term ≠ .tail g ws) {code : List Item}
     (h : blockItems c k b = .ok code) {Tg : Label → Prop}
     (hovf : (∃ i ∈ b.insts, ∃ d a b, i = .addChk d a b) → Tg (c.local "abort_overflow"))
     (hbl : ∀ l L, c.blockLabel l = .ok L → Tg L) :
@@ -284,7 +286,7 @@ theorem blockItems_c2 {c : FnCtx} {k : Nat} {b : Scc.IR.Block} (hb : BlockC2 b) 
   obtain ⟨l1, h1, h⟩ := ok_bind h
   obtain ⟨l2, h2, h⟩ := ok_bind h
   ok_fin h
-  obtain ⟨hp, hl⟩ := term_c2 hb.2 h2 hbl
+  obtain ⟨hp, hl⟩ := term_c2 hb.2 hnt h2 hbl
   rw [directives_append']
   refine ⟨(instsItems_c2 hb.1 h1 hovf).append_piece hp, fun d hd => hl d ?_⟩
   rwa [getLast?_append_of_ne hp.ne] at hd
@@ -356,24 +358,26 @@ label, its direct branches to the overflow abort (only where a checked `+`
 occurs) and to block labels. -/
 theorem body_c2 {c : FnCtx} {Tg : Label → Prop}
     (hbl : ∀ l L, c.blockLabel l = .ok L → Tg L) :
-    ∀ {k : Nat} {bs : List Scc.IR.Block}, (∀ b ∈ bs, BlockC2 b) → ∀ {bodyL : List (List Item)},
+    ∀ {k : Nat} {bs : List Scc.IR.Block}, (∀ b ∈ bs, BlockC2 b) → (∀ b ∈ bs, ∀ g ws, b.term ≠ .tail g ws) →
+    ∀ {bodyL : List (List Item)},
     codesFromN (fun k b => blockCode c k b) blockAdv k bs = .ok bodyL →
     ((∃ b ∈ bs, ∃ i ∈ b.insts, ∃ d a b', i = .addChk d a b') → Tg (c.local "abort_overflow")) →
     BodyD Tg (directives bodyL.flatten) ∧
       ∀ b ∈ bs, ∀ L, c.blockLabel b.label = .ok L → Directive.label L ∈ directives bodyL.flatten
-  | _, [], _, bodyL, h, _ => by
+  | _, [], _, _, bodyL, h, _ => by
     simp only [codesFromN, Except.ok.injEq] at h
     subst h
     exact ⟨BodyD.nil, fun b hb => by simp at hb⟩
-  | k, b :: bs, hbs, bodyL, h, hovf => by
+  | k, b :: bs, hbs, hnt, bodyL, h, hovf => by
     simp only [codesFromN] at h
     obtain ⟨ys, hys, h⟩ := ok_bind h
     obtain ⟨xs, hxs, h⟩ := ok_bind h
     ok_fin h
     obtain ⟨L, body, hL, hbody, rfl⟩ := blockCode_eq hys
-    obtain ⟨hp, hl⟩ := blockItems_c2 (hbs b List.mem_cons_self) hbody
+    obtain ⟨hp, hl⟩ := blockItems_c2 (hbs b List.mem_cons_self) (hnt b List.mem_cons_self) hbody
       (fun ⟨i, hi, he⟩ => hovf ⟨b, List.mem_cons_self, i, hi, he⟩) hbl
-    obtain ⟨ih, ihm⟩ := body_c2 hbl (fun b' hb' => hbs b' (List.mem_cons_of_mem _ hb')) hxs
+    obtain ⟨ih, ihm⟩ := body_c2 hbl (fun b' hb' => hbs b' (List.mem_cons_of_mem _ hb'))
+      (fun b' hb' => hnt b' (List.mem_cons_of_mem _ hb')) hxs
       fun ⟨b', hb', he⟩ => hovf ⟨b', List.mem_cons_of_mem _ hb', he⟩
     rw [List.flatten_cons, directives_append', directives_cons_lbl]
     refine ⟨(BodyD.label L hp hl).append ih, fun b' hb' L' hL' => ?_⟩

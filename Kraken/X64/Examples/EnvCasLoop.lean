@@ -137,7 +137,8 @@ gets stuck. `casLoop_correctEnv` through `env_link_terminates`. -/
 theorem casLoop_terminates (A : Arch) (fuel : Nat) (showPc : Int64 → String) (d : MachineData)
     (v : BitVec 64) (mem : Memory) (hm : mem.msgs = #[])
     (hsplit : ∀ k, SharedLayout.Covers [(d.regs.get64 .rdi, 8)] k → d.dmem.get? k = none)
-    (h_slot : (mem.finalVal (sharedLoc (d.regs.get64 .rdi) 8)).setWidth 64 = v) :
+    (h_slot : (mem.finalVal (sharedLoc (d.regs.get64 .rdi) 8)).setWidth 64 = v)
+    (hal : SharedEnv.Layout.Aligned [(d.regs.get64 .rdi, 8)]) :
     Eventually (StepPF' A fuel) (fun (c : Config isa) => ∃ t' : Thread isa, c.threads = #[t'] ∧
         t'.st.st.2 = (layout casLoop).addrOf casLoop.length ∧ t'.st.st.1.regs.get64 .rax = v ∧
         (c.mem.finalVal (sharedLoc (d.regs.get64 .rdi) 8)).setWidth 64 = v + 1)
@@ -161,7 +162,7 @@ theorem casLoop_terminates (A : Arch) (fuel : Nat) (showPc : Int64 → String) (
     rfl
   have hev := Program.instrStepEnv_of_tripleEnv (casLoop_correctEnv (d.regs.get64 .rdi) v)
     (s := d) (g := g) ⟨rfl, hnone, h_slot⟩
-  have hnf : DirsNoFault (layout casLoop) := by dirs_no_fault casLoop
+  have hnf : DirsNoFaultLW [(d.regs.get64 .rdi, 8)] (layout casLoop) := by dirs_no_fault_lw casLoop hal
   refine eventually_weaken _ _ _ _ ?_ (env_link_terminates _ (layout casLoop) (casLoop_layout_wf _) A fuel _
     showPc d _ mem g _ hm hsplit henv (fun x hx => hx.elim And.left False.elim)
     (not_instrStepEnv_of_end _) hnf hev)

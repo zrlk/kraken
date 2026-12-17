@@ -30,7 +30,7 @@ parse 1 → import/interface 3 → check 2 → live 5; usage/IO 4; internal 6):
    when the checker accepts the start wrapper's call `main(())` (`mainCallable`); otherwise it would hold
    vacuously, so a bare `live def` is exit 5 and a `live[S]` def gets a note (only its scenario instance).
 5. emission (no errors): the header, then the program; re-parsed, compared with `sameDecl`, re-checked.
-A `.w` input is parsed (`SceSyntax.parseProg`, window drop), checked block by block, scope-checked and reprinted; the live stage
+A `.w` input is parsed (`Syntax.parseProg`), checked block by block, scope-checked and reprinted; the live stage
 runs only for `--threads`.
 -/
 import WeakCore.SceCli
@@ -230,9 +230,9 @@ def proofText (root : String) (prog : Prog) (i : Inst) : String :=
     s!"theorem {q ("robust_" ++ f)} : SceProof.robustOK (TermLiveL3.protosOf prog ++ TermLiveL3.kidProtos {k}) = true := by\n  decide\n" ++
     s!"theorem {q ("live_" ++ f ++ "_" ++ sc)} : SceProof.ScenInst prog {k} := SceProof.scenInst prog _ {q ("robust_" ++ f)}\n"
   let names := i.mains.map (fun f => q ("live_" ++ f)) ++ i.scens.map fun (f, sc, _) => q ("live_" ++ f ++ "_" ++ sc)
-  SceText.proofHeader root ++ "\nimport SceProof\nimport SceRun\n\n" ++
+  SceText.proofHeader root ++ "\nimport WeakCore.SceProof\nimport WeakCore.SceRun\n\n" ++
   s!"def prog : CoreTerm.Prog :=\n{lit (repr (show List Decl from prog))}\n\n" ++
-  s!"def text : String := {repr (SceSyntax.showProg prog)}\n\n" ++
+  s!"def text : String := {repr (showProg prog)}\n\n" ++
   "#guard SceRun.recheck text {} [] prog == none\n\n" ++
   "theorem robust_main : SceProof.robustOK (TermLiveL3.protosOf prog) = true := by\n  decide\n\n" ++
   String.join mains ++ String.join scens ++ "\n" ++ String.join (names.map (s!"#print axioms {·}\n"))
@@ -252,7 +252,7 @@ def certOf (input : String) (prog : Prog) (jobs : List SceCert.CertJob) :
 
 /-- The `.w` mode. -/
 def runW (o : Opts) (fs : FS) (src : String) (corrupt : String → String) : Result :=
-  match SceSyntax.parseProg src with
+  match parseProg src with
   | .error e => finish o fs [mkD 1 o.input e.msg (errRng e)] none corrupt
   | .ok p =>
     let lines := (src.splitOn "\n").toArray
@@ -274,7 +274,7 @@ def runW (o : Opts) (fs : FS) (src : String) (corrupt : String → String) : Res
     withCert <|
     if ds.any isErr || o.mode == .checkOnly then finish o fs ds none corrupt report
     else
-      let t := SceText.header o.input ++ "\n" ++ SceSyntax.showProg p ++ "\n"
+      let t := SceText.header o.input ++ "\n" ++ showProg p ++ "\n"
       finish o fs ds (some (t, fun t => recheck t {} [] p)) corrupt report
 
 /-- The `.u` mode. -/
@@ -318,8 +318,8 @@ def runU (o : Opts) (fs : FS) (corrupt : String → String) : Result :=
         let (own, env) := match f.units.getLast? with
           | some u => (u.blocks, u.env)
           | none => ([], {})
-        finish o fs ds (some (hdr ++ SceSyntax.showProg own env ++ "\n", fun t => recheck t env env.lib.reverse own)) corrupt report ok
-    | _ => finish o fs ds (some (hdr ++ SceSyntax.showProg f.prog ++ "\n", fun t => recheck t {} [] f.prog)) corrupt report ok
+        finish o fs ds (some (hdr ++ showProg own env ++ "\n", fun t => recheck t env env.lib.reverse own)) corrupt report ok
+    | _ => finish o fs ds (some (hdr ++ showProg f.prog ++ "\n", fun t => recheck t {} [] f.prog)) corrupt report ok
 
 /-- The `.unit` mode: `SceFront.elaborateUnit`, then the live stage on the root
 module and emission, as `runU`.  Every message and report line shows source names (`UFront.names`); `--threads`
@@ -363,7 +363,7 @@ def runUnit (o : Opts) (fs : FS) (corrupt : String → String) : Result :=
     | .printElab =>
         let body := "\n\n".intercalate (f.units.map fun u => showProgElab u.blocks u.spans u.env)
         finish o fs ds (some (hdr ++ body ++ "\n", fun t => recheck t {} [] f.prog)) corrupt report ok
-    | _ => finish o fs ds (some (hdr ++ SceSyntax.showProg f.prog ++ "\n", fun t => recheck t {} [] f.prog)) corrupt report ok
+    | _ => finish o fs ds (some (hdr ++ showProg f.prog ++ "\n", fun t => recheck t {} [] f.prog)) corrupt report ok
 
 /-- The files `run args fs` may read: the input and every import candidate looked up (with `fs` so far). -/
 def probes (args : List String) (fs : FS) : List String :=

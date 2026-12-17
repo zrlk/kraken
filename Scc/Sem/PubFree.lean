@@ -379,7 +379,7 @@ theorem pf_ext {c c' : Cfg} {i : Nat} (h0 : RunPF c) (hc : c' ∈ extSteps c i) 
     exact h0 j thj hj
 
 /-- A havoc move on device memory keeps `RunPF`: it only advances thread `i` to the `let`'s
-body (`load`, `fetch`) or to a branch of the `cas`. -/
+body (`load`, `fetch`, `alloc`) or to a branch of the `cas`. -/
 theorem pf_havoc {c c' : Cfg} {i : Nat} (h0 : RunPF c) (hh : HavocStep k arch c i c') : RunPF c' := by
   have key : ∀ (th th' : TTh) (m : WeakMem.Memory), c.ths[i]? = some th → pubFree th'.term = true →
       th'.stack = th.stack → RunPF { c with mem := m, ths := c.ths.set! i th' } := by
@@ -409,6 +409,11 @@ theorem pf_havoc {c c' : Cfg} {i : Nat} (h0 : RunPF c) (hh : HavocStep k arch c 
     simp only [pubFree, Bool.and_eq_true] at hok
     exact key _ _ c.mem hth hok.2 rfl
   | fetch hth ht =>
+    have hok := (h0 i _ hth).term
+    rw [ht] at hok
+    simp only [pubFree, Bool.and_eq_true] at hok
+    exact key _ _ _ hth hok.2 rfl
+  | alloc hth ht =>
     have hok := (h0 i _ hth).term
     rw [ht] at hok
     simp only [pubFree, Bool.and_eq_true] at hok

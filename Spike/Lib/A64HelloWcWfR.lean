@@ -237,11 +237,12 @@ theorem wcPreW_WSgH (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -
       ∀ s c, At L.exe L.endPc (wARH R) (fun m => F m ∧ CallerCells R (-144) (-160) 0 m ∧
         WcCtxH ms L.lab R J0 J1 q m) (Spike.Lib.A64.Alloc.N L.lab ms q .rmw) s c → TP t s → Ctx s c [])
     (hctr : ms.ctr = ar.ctr) (hheap : ms.heap = ar.heap) (hoff : ∀ k τ, ms.off k τ = ar.off k τ)
-    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64) :
+    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     WcPreWH (tpG t (WSH L a ar p Dt Cl Ctx lbl lsize frM X0)) (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F
       ms J0 J1 :=
   have hP := Spike.Lib.A64.HelloPh.WcWfS.proW_WSH (Dt := Dt) (frM := frM) (rS := rS) hp hlo hΛ hlab hsite hcl
-    hX0 hR hal (by omega) hhi htp hmr hun hc0J hpl.pro
+    hX0 hR hal (by omega) hhi htp hmr hun hc0J hpl.pro (hL8 := hL8)
   ⟨⟨Spike.Lib.A64.AllocG.BlkW.imp hP.w0 Spike.Lib.A64.Flow.BlkW.triv fun _ _ h _ _ => h,
       Spike.Lib.A64.AllocG.NodeW.imp hP.w1 Spike.Lib.A64.Flow.NodeW.triv fun _ _ h _ _ => h,
       Spike.Lib.A64.AllocG.BlkW.imp hP.w2 Spike.Lib.A64.Flow.BlkW.triv fun _ _ h _ _ => h,

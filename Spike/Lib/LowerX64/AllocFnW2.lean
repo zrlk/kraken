@@ -195,7 +195,7 @@ theorem ctrRow_alloc_n4 [Kraken.Executable.ValidLayout exe] {kp : Nat} (hp : Lay
   have hin' := hin
   simp only [allocIn, fiAt, iCtr, iHeap, iRmw, iHdr, iRet, Bool.and_eq_true] at hin'
   refine ctrRow_nd (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
-    (code_field hp hend (by simp only [hin']) (l := cntL) (off := 19) rfl) (fun m σ c _ hD hJ => ?_) hAt
+    (code_field hp hend (by simp only [hin']) (l := cntL) (off := 19) rfl) (fun m σ c _ hD hJ => ?_) hAt hq.ctr8
   obtain ⟨⟨rfl, hFr, hn28⟩, hcx, hax⟩ := hJ
   have hb : bAddr σ.regs .rcx 0 = BitVec.ofNat 64 ms.ctr := by
     rw [← hq.ctr, ← hcx]; simp [bAddr, Reg64s.get64]

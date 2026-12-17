@@ -268,6 +268,15 @@ theorem access_leaf {σ : Type} {ds : Decls} {a : BitVec 64} {n : Nat} {k : Loc 
   · exact ⟨_, hl⟩
   · exact hl.elim
 
+/-- A leaf of an alignment-checked access (rule H) is a leaf of its
+continuation: the unaligned branch is a fault, which has no leaf. -/
+theorem accessH_leaf {σ : Type} {ds : Decls} {locked : Bool} {a : BitVec 64} {n : Nat} {k : Loc → EvTree σ} {x : σ}
+    (hl : TreeLeaf (X64.accessH ds locked a n k) x) : ∃ l, TreeLeaf (k l) x := by
+  unfold X64.accessH EvTree.accessChecked at hl
+  split at hl
+  · exact access_leaf hl
+  · exact hl.elim
+
 /-- A leaf of a non-atomic vector load is a leaf of its continuation. -/
 theorem loadPieces_leaf {σ : Type} {ds : Decls} {dmem : DataMem} :
     ∀ {addr : BitVec 64} {n : Nat} {k : List UInt8 → EvTree σ} {x : σ},
@@ -289,11 +298,11 @@ theorem toEv_leaf {ds : Decls} {D : DataMem} {e : Effects} (h : ED D e) {x : Mac
   | done h0 => simp only [X64.toEv, TreeLeaf] at hl; subst hl; exact h0
   | unimplemented | gp_unaligned | syscall => simp only [X64.toEv, TreeLeaf] at hl
   | nonmem_load _ ih | sync_load _ ih =>
-    simp only [X64.toEv] at hl; obtain ⟨_, _, hl⟩ := access_leaf hl; exact ih _ hl
+    simp only [X64.toEv] at hl; obtain ⟨_, hl⟩ := accessH_leaf hl; obtain ⟨_, hl⟩ := hl; exact ih _ hl
   | nonmem_store _ ih =>
-    simp only [X64.toEv] at hl; obtain ⟨_, _, hl⟩ := access_leaf hl; exact ih hl
+    simp only [X64.toEv] at hl; obtain ⟨_, hl⟩ := accessH_leaf hl; obtain ⟨_, hl⟩ := hl; exact ih hl
   | sync_store _ ih | rmw _ ih =>
-    simp only [X64.toEv] at hl; obtain ⟨_, _, hl⟩ := access_leaf hl; exact ih _ hl
+    simp only [X64.toEv] at hl; obtain ⟨_, hl⟩ := accessH_leaf hl; obtain ⟨_, hl⟩ := hl; exact ih _ hl
   | fence _ ih => simp only [X64.toEv, TreeLeaf] at hl; obtain ⟨_, hl⟩ := hl; exact ih _ hl
   | require_read_access _ ih | require_write_access _ ih | require_exec_access _ ih
   | require_read_access_avx _ ih | require_write_access_avx _ ih =>

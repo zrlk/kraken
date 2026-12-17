@@ -69,12 +69,13 @@ variable [layout : _root_.Layout] [hv : Executable.ValidLayout (layout spinWorke
 /-- `movl (%rdi),%eax` (position 1). -/
 theorem wp_load_lock (st : State) (h : At st 1) {l : BitVec 64}
     (hx : st.st.1.regs.get64 .rdi = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true)
     (hk : ∀ x ∈ readSuccs A iv cx .plain false ⟨l, 4⟩,
       Post (goto st { st.st.1 with regs := st.st.1.regs.set (.low .rax .W32) (BitVec.setWidth 32 x.2.1) }
         ((layout spinWorker).addrOf 2)) r g x.2.2) :
     ∀ tree, isa.exec st = some tree → tree.EraseWPR A tid iv rF T c t Post r g cx := by
   intro tree ht
-  rw [exec_load_lock st h hx hdm, Option.some.injEq] at ht
+  rw [exec_load_lock st h hx hdm hal, Option.some.injEq] at ht
   subst ht
   exact EvTree.eraseWPR_load hk
 
@@ -114,6 +115,7 @@ theorem wp_mov_one (st : State) (h : At st 4)
 swap's tree. -/
 theorem wp_xchg (st : State) (h : At st 5) {l : BitVec 64}
     (hx : st.st.1.regs.get64 .rdi = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true)
     (hn : tid < c.threads.size)
     (hp : ∀ x ∈ readSuccs A iv (fenceOptCtx A cx) (A.rmwKind .acqRel).loadKind false ⟨l, 4⟩ false,
       ∀ cx' tw,
@@ -145,7 +147,7 @@ theorem wp_xchg (st : State) (h : At st 5) {l : BitVec 64}
           (rmwAfter A .acqRel false ⟨l, 4⟩ cx')) :
     ∀ tree, isa.exec st = some tree → tree.EraseWPR A tid iv rF T c t Post r g cx := by
   intro tree ht
-  rw [exec_xchg st h hx hdm, Option.some.injEq] at ht
+  rw [exec_xchg st h hx hdm hal, Option.some.injEq] at ht
   subst ht
   refine EvTree.eraseWPR_rmw_pend' hn (fun _ _ hop => by cases hop) ?_ ?_
   · intro x hx new hop cx' tw hc hev hpd
@@ -180,12 +182,13 @@ theorem wp_jne_retry (st : State) (h : At st 7)
 /-- `movl (%rsi),%ecx` (position 8). -/
 theorem wp_load_counter (st : State) (h : At st 8) {cc : BitVec 64}
     (hx : st.st.1.regs.get64 .rsi = cc) (hdc : Mem.loadInt st.st.1.dmem cc 4 = none)
+    (hal : EvTree.naturallyAligned 4 cc = true)
     (hk : ∀ x ∈ readSuccs A iv cx .plain false ⟨cc, 4⟩,
       Post (goto st { st.st.1 with regs := st.st.1.regs.set (.low .rcx .W32) (BitVec.setWidth 32 x.2.1) }
         ((layout spinWorker).addrOf 9)) r g x.2.2) :
     ∀ tree, isa.exec st = some tree → tree.EraseWPR A tid iv rF T c t Post r g cx := by
   intro tree ht
-  rw [exec_load_counter st h hx hdc, Option.some.injEq] at ht
+  rw [exec_load_counter st h hx hdc hal, Option.some.injEq] at ht
   subst ht
   exact EvTree.eraseWPR_load hk
 
@@ -229,6 +232,7 @@ private theorem wp_store_done (hn : tid < c.threads.size) {a : BitVec 64} {v : V
 /-- `movl %ecx,(%rsi)` (position 10). -/
 theorem wp_store_counter (st : State) (h : At st 10) {cc : BitVec 64}
     (hx : st.st.1.regs.get64 .rsi = cc) (hdc : Mem.loadInt st.st.1.dmem cc 4 = none)
+    (hal : EvTree.naturallyAligned 4 cc = true)
     (hn : tid < c.threads.size)
     (hp : ∀ cx' tw, cx' ∈ writeSuccs A tid (iv.forStore cx.stores) cx .plain false ⟨cc, 4⟩
         (BitVec.setWidth 128 (st.st.1.regs.get (.low .rcx .W32))) none →
@@ -248,7 +252,7 @@ theorem wp_store_counter (st : State) (h : At st 10) {cc : BitVec 64}
         Post (goto st st.st.1 ((layout spinWorker).addrOf 11)) r' (storeGhost g ⟨cc, 4⟩ tw rel ss) cx') :
     ∀ tree, isa.exec st = some tree → tree.EraseWPR A tid iv rF T c t Post r g cx := by
   intro tree ht
-  rw [exec_store_counter st h hx hdc, Option.some.injEq] at ht
+  rw [exec_store_counter st h hx hdc hal, Option.some.injEq] at ht
   subst ht
   exact wp_store_done hn hp hk
 
@@ -256,6 +260,7 @@ theorem wp_store_counter (st : State) (h : At st 10) {cc : BitVec 64}
 pending) takes `hp`. -/
 theorem wp_unlock (st : State) (h : At st 11) {l : BitVec 64}
     (hx : st.st.1.regs.get64 .rdi = l) (hdm : Mem.loadInt st.st.1.dmem l 4 = none)
+    (hal : EvTree.naturallyAligned 4 l = true)
     (hn : tid < c.threads.size)
     (hp : ∀ cx' tw, cx' ∈ writeSuccs A tid (iv.forStore cx.stores) cx .plain false ⟨l, 4⟩ 0#128 none →
       WriteEv tid cx cx' ⟨l, 4⟩ 0#128 none tw → tw ∈ g.pend →
@@ -272,7 +277,7 @@ theorem wp_unlock (st : State) (h : At st 11) {l : BitVec 64}
         Post (goto st st.st.1 ((layout spinWorker).addrOf 12)) r' (storeGhost g ⟨l, 4⟩ tw rel ss) cx') :
     ∀ tree, isa.exec st = some tree → tree.EraseWPR A tid iv rF T c t Post r g cx := by
   intro tree ht
-  rw [exec_unlock st h hx hdm, Option.some.injEq] at ht
+  rw [exec_unlock st h hx hdm hal, Option.some.injEq] at ht
   subst ht
   exact wp_store_done hn hp hk
 

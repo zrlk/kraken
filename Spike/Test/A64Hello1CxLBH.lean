@@ -85,7 +85,7 @@ theorem cxLB_ofCxOkH (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lo
   · dsimp only [MSAt] at hq ⊢
     generalize ab2 p _ = ab at hq ⊢
     cases ab <;>
-      exact ⟨hq.term, hq.ev, hq.num, hq.hold, hq.n_lt, hq.ctr, hq.heap, hq.room, hq.cells, hq.units, hq.off, hq.accs,
+      exact ⟨hq.term, hq.ev, hq.num, hq.hold, hq.n_lt, hq.ctr, hq.heap, hq.room, hq.cells, hq.ctr8, hq.heap8, hq.units, hq.off, hq.accs,
         hq.rt, hq.mp, hq.grow, hq.hdr⟩
   · dsimp only [MSAt] at hJf ⊢
     generalize ab2 p _ = ab at hJf ⊢

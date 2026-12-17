@@ -197,8 +197,9 @@ def FnSpecC (W : FragS isaLSE2) (K : State → State → Prop) (p : Prog) (lbl :
       ((ms fs).rt (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat ∧
         (ms fs).mp ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ false ∧
         (∀ m, F m → Mem.loadInt m.dmem (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)) 8 = none) ∧
-        ∀ v : Val, (ms fs).G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
+        (∀ v : Val, (ms fs).G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (Int64.ofInt c.cx.frame).toBitVec).toNat) ∧
+        (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0) ∧
       σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧
       (∀ sl, (∀ pr ∈ c.prs, ∀ k, rsOf c.cx pr = some k → sl k = σ.regs.X0.toBitVec) →
         NJ p lbl (rsOf c.cx) d.body (ofEnv c.env) sl c') ∧
@@ -216,7 +217,9 @@ theorem fnSpecC_of_body {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 �
     FnSpecC W K p lbl ms CxOk c := by
   intro R F fs fp ra tp G0 Ab W₀ J c0 hcx hra hF hR hal hlo hhi hW₀ hG0 hWb hWs hab hg0 hWpro htp hedge
   exact fnC_segB c.hf c.h1 c.h16 c.hp c.hend c.hpro c.hsp hF hR hal hlo hhi hW₀
-    (hb R F fs fp ra tp G0 Ab hcx hra W₀ c0 hF hR hal hlo hhi hW₀ hG0 hWb hWs hab hg0) hWpro htp hedge
+    (hb R F fs fp ra tp G0 Ab hcx hra W₀ c0 hF hR hal hlo hhi hW₀ hG0 hWb hWs hab hg0) hWpro htp
+    (fun σ c' hJ => let h := hedge σ c' hJ; ⟨⟨h.1.1, h.1.2.1, h.1.2.2.1, h.1.2.2.2.1⟩, h.2⟩)
+    (htcb8 := fun σ c' hJ => (hedge σ c' hJ).1.2.2.2.2)
 
 omit [Kraken.Executable.ValidLayout exe] in
 /-- **A body's segment from its plain calls** (`bodyC_segS`): lowered

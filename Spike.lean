@@ -1033,7 +1033,7 @@ bottom keys `BotH`, landings `ElH := ElA … CxOkH BotH`),
 the region facts from `Bounds2A`, the frame pop `hPS_framed`: `exitStk_ofSetupBotBA`, `exitStk_ofBotHA`,
 `BotHRA`, `exitStk_ofBotHRA`, `h0_ofMainS0LA`, `exitStk_ofBotHRL`),
 `Spike.Test.A64Hello1ResL` (`ResumeCx2T`'s placement-independent fields at `CxOkH`: the block `CxBlk2` and the
-abort's `none`: `cxBlk2_ofCxOkHA`, `habN_ofCxOkHA`; plan b1's walk after the allocation: `TrNb`, `TrNb.tail`,
+abort's `none`: `cxBlk2_ofCxOkHA`, `habN_ofCxOkHA`; the walk after the allocation: `TrNb`, `TrNb.tail`,
 `tailOf_trans`, `TrNb.intro`, `TrNb.tailAt2`, `nbOnceL`, `hello1_rodata_trNoNb(T)`, `hello1_rodata_trNoCall`),
 `Spike.Lib.LowerA64.ResumeCxLBP` (a call-free compiled block's `ResumeCx2` at `fnCode2OfPMe`: `resumeCx2_ofCxLBMe`),
 `Spike.Test.A64Hello1HBot` (`hello1`'s `H1LandAW.hbot` at the bottom keys `BotHRA`, the aborts and `main`'s
@@ -1248,7 +1248,7 @@ restriction `Tr` and `OpenAHA`, `out_eq`: `hello1_finalA'`),
 `Spike.Test.A64Hello1FinalO` (`hello1_finalA`'s conclusion and `hpa` at `outLit` from `H1LandAWT` at `TrNb`
 (the walk after `rodata`'s allocation) and `OpenAHA`, `out_eq`: `hello1_finalA'`),
 `Spike.Test.A64Hello1FinalT` (`hello1_finalWA_of` with `H1LandAWT` for `H1LandAW`: `hello1_finalAW_ofT`),
-`Spike.Lib.LowerA64.ResumeCx2T` (plan b1: the resumption at the walk's points in `Tr`, without call blocks:
+`Spike.Lib.LowerA64.ResumeCx2T` (the resumption at the walk's points in `Tr`, without call blocks:
 `ResumeCx2T`, `bodyAtPt2WT`; the records' `ResumeCx2` asked of contexts with a plain call: `resume_stkT`; the
 landing's segment: `landStk_segT`; from `CxLB` at `T ∧ Tr`: `resumeCx2T_ofCxLB`, `resumeCx2T_ofCxLB_noCall`),
 `Spike.Lib.LowerA64.H1LandAWT` (`H1LandAW` with `hres` split as `landStk_segT` takes it: `H1LandAWT` (`hAW`, `hTr`,
@@ -1318,7 +1318,7 @@ segments `hello1_printCallCL`/`CHL` at the labels' range `hrg`: `MainBlkL`, `hel
 `hello1_rodata_addFree`, `hello1_hS`; the aborts' segment closed at an addition-free setup block),
 `Spike.Test.X64Hello1NoCall` (x86-64, imported by `Spike.X64`: `hello1o`'s `rodata` has no call:
 `hello1_rodata_noCall`, `hello1_rodata_noCallT`),
-`Spike.Test.X64Hello1ResT` (x86-64, imported by `Spike.X64`: plan b1's `Tr` after an allocation, `TrNb`, closed
+`Spike.Test.X64Hello1ResT` (x86-64, imported by `Spike.X64`: `Tr` after an allocation, `TrNb`, closed
 under the walk; at `hello1o`'s `rodata` no allocation and no call there: `hello1_rodata_trNoNb`,
 `hello1_rodata_trNoCall`),
 `Spike.Test.X64Hello1HsOf` (`SetupOpen.hs` from `fnSpecC2_ofCxLBMe`, `CxLB` in the rebased region:
@@ -2152,6 +2152,7 @@ import Spike.Lib.Place
 import Spike.Lib.RtRmw
 import Spike.Lib.SegLag
 import Spike.Lib.SegS
+import Spike.Lib.SegSCfg
 import Spike.Lib.FrameRunM
 import Spike.Test.SegS
 import Spike.Lib.SrcMemN
@@ -2181,8 +2182,21 @@ import Spike.Lib.LowerA64.MovImm
 import Spike.Lib.LowerA64.Checks
 import Spike.Lib.LowerA64.Construct
 import Spike.Lib.LowerA64.Construct1
+import Spike.Lib.LowerA64.LocOk
+import Spike.Lib.LowerA64.Tmpl
 import Spike.Lib.LowerA64.Node
 import Spike.Lib.LowerA64.Node1
+import Spike.Lib.A64Tail
+import Spike.Lib.LowerA64.Node2Tail
+import Spike.Lib.LowerA64.Body3SegSL
+import Spike.Lib.LowerA64.ProgC3
+import Spike.Lib.LowerA64.ProEdge3Of
+import Spike.Lib.LowerA64.TailPre3
+import Spike.Lib.LowerA64.FnCode3Build
+import Spike.Lib.LowerA64.TailRoom
+import Spike.Lib.LowerA64.StkTail
+import Spike.Lib.LowerA64.G1CxTail3
+import Spike.Lib.LowerA64.CxBlk3Of
 import Spike.Lib.LowerA64.Body1
 import Spike.Lib.LowerA64.Body
 import Spike.Lib.LowerA64.Prologue
@@ -2216,6 +2230,9 @@ import Spike.Lib.Rt.A64EntryOfPlaceOK
 import Spike.Lib.LowerA64.Correct
 import Spike.Lib.LowerNode
 import Spike.Lib.LowerNode1
+import Spike.Lib.IR.Step
+import Spike.Lib.IR.NodeStep
+import Spike.Lib.IR.NodeStepB
 import Spike.Lib.LowerEnvImm1
 import Spike.Lib.LowerEnvImm
 import Spike.Lib.LowerEnvImm1Of
@@ -2233,6 +2250,7 @@ import Spike.Lib.LowerShapeC1
 import Spike.Lib.LowerShapeC2
 import Spike.Lib.LowerShapeC2Walk
 import Spike.Lib.LowerShapeC2Shape
+import Spike.Lib.LowerShapeC2NoTail
 import Spike.Lib.LowerShapeC2Some
 import Spike.Lib.LowerProgC2Core
 import Spike.Lib.LowerSetupRet
@@ -2870,3 +2888,5 @@ import Spike.Lib.Src.G1LeafMask
 import Spike.Lib.Src.G1NewBufK
 import Spike.Lib.Src.MainNoBuf2
 import Spike.Test.A64Hello1G1
+import Spike.Lib.StepSimP
+import Spike.Lib.SrcRunE

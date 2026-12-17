@@ -105,11 +105,12 @@ theorem thr_prologue_segNN (hp : Lays exe helloProg kp) (hend : endPc = endOf ex
         ∀ σ' : AS, σ'.regs = frRegs 80 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 80 σ.regs }).regs →
           σ'.slot = stSlots (-(80 : Int64).toInt) σ'.regs thrPs (frSlot σ) → nb.J σ' c)
     (hz : ProW Z (fun _ _ => False) exe endPc R F ms ((_root_.Executable.labels exe).label "scc_rt_thr_worker") 80 8
-      (HThrTail.pfx0 ++ ".stack_grow") thrPs J) :
+      (HThrTail.pfx0 ++ ".stack_grow") thrPs J)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_thr_worker", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofNNA hp hend hello_thrPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge hz
+  prologue_seg_ofNNA (htcb8 := htcb8) hp hend hello_thrPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge hz
 
 end ProNN
 
@@ -155,12 +156,13 @@ theorem seg_thrWorkerH {Q : Frag isaLSE2} (hp : Lays exe helloProg kp) (hend : e
     (hZE : NodeZA Z exe endPc R F (HThrHead.tN HThrTail.pfx0 (_root_.Executable.labels exe).label (thrJ c0 w tp sp0)
       (fun _ c => c = c1) .e) HThrHead.thE)
     (hZT : ∀ i, NodeZA Z exe endPc R F (HThrTail.N HThrTail.pfx0 (_root_.Executable.labels exe).label c3 tp i)
-      (HThrTail.blkN i)) :
+      (HThrTail.blkN i))
+    (ht8 : ∀ r : Reg64s, r.TPIDR_EL0.toBitVec = tp → (tcbA r 8).toNat % 8 = 0 := by spike_al) :
     SegTC (NNZH exe endPc Z) p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_thr_worker", ⟨0, []⟩,
         thrJE c0 w tp sp0⟩) Q := by
   let lab := (_root_.Executable.labels exe).label
-  refine SegTC.seq (SegTC.toH (thr_prologue_segNN hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi
+  refine SegTC.seq (SegTC.toH (thr_prologue_segNN (htcb8 := fun σ c hJ => ht8 σ.regs hJ.2.2.2.2.2.2.2.1) hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi
     (nb := HThrHead.tN HThrTail.pfx0 lab (thrJ c0 w tp sp0) (fun _ c => c = c1) .e)
     rfl (by simp only [HThrHead.tN]; decide) (fun σ c hJ => ?_) hz)) ?_
   · obtain ⟨h1, h2, h3, h4⟩ := hlim σ.regs hJ.2.2.2.2.2.2.2.1

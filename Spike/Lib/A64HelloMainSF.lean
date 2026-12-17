@@ -213,7 +213,12 @@ theorem tlsW_flag {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.All
   cases hm : Mem.loadInt s.st.1.dmem (tp + 8#64) 8 with
   | some j => rw [exec_ldr_mapped hcell ha hm] at hx; cases hx
   | none =>
-    rw [exec_ldr_agrees hcell ha hm (agrees_of_decls hdc _ _)] at hx
+    cases hal : EvTree.naturallyAligned 8 (tp + 8#64) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.A64.Flow.exec_ldr_unal hcell ha hm hal
+      rw [hf] at hx; cases hx
+    | true =>
+    rw [exec_ldr_agrees hcell ha hm hal (agrees_of_decls hdc _ _)] at hx
     injection hx with hx
     injection hx with _ _ hL
     injection hL with hA

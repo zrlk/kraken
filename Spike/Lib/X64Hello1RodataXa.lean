@@ -113,7 +113,8 @@ theorem hello1_rodata_post_tpW {W : Frag isa} {K : State → State → Prop}
     (hbuf : ∀ old : Nat, old + ms.units 2 τ8 ≤ ms.cells → ∀ i : Nat, (i = 0 ∨ i = 8) → ∀ m, F m →
       Mem.loadInt m.dmem (BitVec.ofNat 64 (ms.heap + 16 * old + ms.off 2 τ8 + i)) 8 = none)
     (hWpost : RdPostLW W K exe endPc R F (sJp lbl ms g R) (sJp' lbl ms g R) (sJh1 lbl ms g R) (sJ2 lbl ms g R)
-      (sJ2' lbl ms g R) (sJh2 lbl ms g R) (sJ4 lbl ms g R)) :
+      (sJ2' lbl ms g R) (sJh2 lbl ms g R) (sJ4 lbl ms g R))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms
       (fun s c => At exe endPc R F ⟨(_root_.Executable.labels exe).label ".Lwc_rodata.x0", ⟨-40, []⟩,
         sJp lbl ms g R⟩ s c ∧ TP g.tp s)
@@ -134,7 +135,7 @@ theorem hello1_rodata_post_tpW {W : Frag isa} {K : State → State → Prop}
   have hpost : SegW (NoSetFsW W K) K p lbl ms'
       (At exe endPc R F ⟨lab ".Lwc_rodata.x0", ⟨-40, []⟩, sJp lbl ms g R⟩)
       (At exe endPc R F (sX lbl ms g)) := by
-    refine hello1_rodata_post_runW hp hend hF hR (by omega) hhi (show SO.le ⟨8, []⟩ ⟨8, []⟩ = true by decide)
+    refine hello1_rodata_post_runW (hlbl8 := hlbl8) hp hend hF hR (by omega) hhi (show SO.le ⟨8, []⟩ ⟨8, []⟩ = true by decide)
       (RdPostLW.noSetFs hp hend hWpost)
       ?hbp ?hra ?hmem ?hr0 ?h1 ?h2 ?hr2 ?h3 ?h4 ?hedge
     case hbp =>
@@ -257,11 +258,12 @@ theorem hello1_rodata_setupPW {W : Frag isa} {K : State → State → Prop}
     (hstub : ∀ m0 σC c0, σC.regs.rdi.toBitVec = 2#64 →
       (∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = rdCN ∧ Jfull ms q c0) →
       Abort.Disp.StubHW W K p lbl ms exe endPc (R.callee (-208 - 8) (-24) 16)
-        (fun m => F m ∧ CKept R (-208 - 8) (-24) 16 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0) :
+        (fun m => F m ∧ CKept R (-208 - 8) (-24) 16 m0 m ∧ Abs R ⟨-208, []⟩ m0 σC) c0)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms
       (At exe endPc R F (Spike.Lib.X64.Rt.uN0 (_root_.Executable.labels exe).label ms F0 "wc_rodata" 32 g))
       (At exe endPc R F (sXf lbl ms g)) := by
-  refine (SegW.of_imp (L := R.addr 0 = g.sp) fun hL => hello1_rodata_setupW hp hend hK hF hR hlo hhi hFF g
+  refine (SegW.of_imp (L := R.addr 0 = g.sp) fun hL => hello1_rodata_setupW (hlbl8 := hlbl8) hp hend hK hF hR hlo hhi hFF g
     hc0 hQ hu hmem hbuf (fun q F' hFF' hkeep l b w s c hl hAt htp =>
       hpost l b w s c hl hL (fun lbl' hl' => rd_xa_post hl' hFF' hkeep hAt) htp) hWpre hWpost hstub).mono_pre
     fun s c h => ⟨h, ?_⟩

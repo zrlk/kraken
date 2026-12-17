@@ -63,7 +63,7 @@ theorem childPrem_St {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memor
       (hG _ (.inl rfl)) hh hsub (by omega)) _ _
   · have hlo' := Spike.Lib.WakeChildSt.pinned_lo_le hpl i
     refine Spike.Lib.HelloChildSt.StOk.withBW (Spike.Lib.HelloChildSt.stOk_pinnedH hpl i hm (fun k hk => ?_)
-      (hG _ (.inr rfl)) hh hsub (by omega)) _ _
+      (hG _ (.inr rfl)) hh hsub (by omega) (Spike.Lib.WakeChildSt.pinA_al hpl i (c := 168) (by decide) (by decide))) _ _
     rw [show (168#64 : BitVec 64) = BitVec.ofNat 64 168 from rfl, Spike.Lib.WakeChildSt.pinA_add hpl i (by decide)]
     simp only [Range.contains]; omega
 

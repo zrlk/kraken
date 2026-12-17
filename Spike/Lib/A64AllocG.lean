@@ -75,6 +75,71 @@ end Imp
 
 /-! ## Generic nodes' writes -/
 
+section UnalG
+
+variable {st : State} {sz : Nat}
+
+local macro "cell2" _hc:ident "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  simp [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad, AddrExpr.interpLoad,
+    AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load, MachineData.store,
+    MachineData.loadK, MachineData.storeK, MachineData.rmwK, MachineData.rmwPairK, RegOrSp.interpBase,
+    Kraken.Promising.AArch64.toEv, EvTree.map, MachineData.setRegOrZr, MachineData.setRegOrSp, Reg64s.getRegOrSp,
+    Reg64s.getRegOrSp64, RegOrSp.base, $ts,*]))
+
+/-- `ldop` at a misaligned unmapped word faults (rule H). -/
+theorem exec_ldop_unalG {rs rt : RegOrZr .W64} {n : XReg} {op : AtomicOp} {k : Kraken.RmwKind}
+    (hc : Kraken.Promising.Lower.A64.CellAt st (.instr ⟨.W64, .LDOP op k .W64 rs rt (.low (.reg n) .W64)⟩) sz)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.getXReg n).toBitVec = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [Kraken.Promising.Lower.A64.execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+/-- `str` at a misaligned unmapped word faults (rule H). -/
+theorem exec_str_unalG {src : RegOrZr .W64} {n : XReg} {i : Int64}
+    (hc : Kraken.Promising.Lower.A64.CellAt st (.instr ⟨.W64, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
+    {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [Kraken.Promising.Lower.A64.execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_ldr_unalG {dst : RegOrZr .W64} {n : XReg} {i : Int64}
+    (hc : Kraken.Promising.Lower.A64.CellAt st (.instr ⟨.W64, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
+    {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [Kraken.Promising.Lower.A64.execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [ha, hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_swp_unalG {rs rt : RegOrZr .W64} {n : XReg} {k : Kraken.RmwKind}
+    (hc : Kraken.Promising.Lower.A64.CellAt st (.instr ⟨.W64, .SWP k .W64 rs rt (.low (.reg n) .W64)⟩) sz)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.getXReg n).toBitVec = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [Kraken.Promising.Lower.A64.execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_stlr_unalG {src : RegOrZr .W64} {n : XReg}
+    (hc : Kraken.Promising.Lower.A64.CellAt st (.instr ⟨.W64, .STLR .W64 src (.low (.reg n) .W64)⟩) sz)
+    (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 (st.st.1.regs.getXReg n).toBitVec = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  show ∃ m, execLSE2 _ = _
+  rw [Kraken.Promising.Lower.A64.execLSE2_of_cellAt_free hc trivial]
+  cell2 hc [hdm, EvTree.accessChecked, atomicOK_eq, hal]
+  exact ⟨_, rfl⟩
+
+end UnalG
+
 section Gen
 
 variable {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64} {prog : List Directive}
@@ -145,7 +210,13 @@ theorem nodeW_wr_st {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc 
   rw [hp] at hpc
   have hc := cellOf hI hb he hs hn hpc
   have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs b i = Spike.Lib.A64.Flow.rAddr σ.regs b i := by rw [hA.regs]
-  have hex := exec_str_agrees hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (Spike.Lib.A64.Flow.rAddr σ.regs b i) with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_str_unalG hc ha' (ha σ c s.st.1 hJ hD) hal
+    exact ⟨⟨σ, hJ, hD, fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h⟩,
+      fun _ h => h⟩
+  | true =>
+  have hex := exec_str_agrees hc ha' (ha σ c s.st.1 hJ hD) hal (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)
   exact ⟨⟨σ, hJ, hD, fun L hL => wrAt_store hex hL⟩, fun _ h => h⟩
 
 /-- **An RMW** `ld<op><k> Xs, Xt, [Xn]` (`Xt` a register) of a word
@@ -162,7 +233,13 @@ theorem nodeW_wr_ldop {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okP
   rw [hp] at hpc
   have hc := cellOf hI hb he hs hn hpc
   have ha' : (s.st.1.regs.getXReg b).toBitVec = (σ.regs.getXReg b).toBitVec := by rw [hA.regs]
-  have hex := exec_ldop hc (by rw [ha']; exact ha σ c s.st.1 hJ hD)
+  cases hal : EvTree.naturallyAligned 8 (σ.regs.getXReg b).toBitVec with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_ldop_unalG hc (by rw [ha']; exact ha σ c s.st.1 hJ hD) (by rw [ha']; exact hal)
+    exact ⟨⟨σ, hJ, fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h⟩,
+      fun _ h => h⟩
+  | true =>
+  have hex := exec_ldop hc (by rw [ha']; exact ha σ c s.st.1 hJ hD) (by rw [ha']; exact hal)
   rw [hdc, ha'] at hex
   exact ⟨⟨σ, hJ, fun L hL => wrAt_rmw hex hL⟩, fun _ h => h⟩
 

@@ -85,28 +85,32 @@ structure Cells (W : Program) (σ : Nat → Nat) (data : Bool) : Prop where
   inj : ∀ {i j : Nat}, i ∈ pcsD data → j ∈ pcsD data → pcS W σ i = pcS W σ j → i = j
   str_d : data = true → ∀ (st : State), At W st (σ 1) → ∀ {n : BitVec 64}, st.st.1.regs.X1.toBitVec = n →
     Mem.loadInt st.st.1.dmem n 4 = none →
-    isa.exec st = some (.store .plain false ⟨n, 4⟩
+    (EvTree.naturallyAligned 4 n = true → isa.exec st = some (.store .plain false ⟨n, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X9.toBitVec))
-      fun _ => .done (goto st st.st.1 (pcS W σ 3)))
+      fun _ => .done (goto st st.st.1 (pcS W σ 3)))) ∧
+    (EvTree.naturallyAligned 4 n = false → ∃ msg, isa.exec st = some (.fault msg))
   ldar : ∀ i, (i = 3 ∨ i = 10) → ∀ (st : State), At W st (σ i) → ∀ {t : BitVec 64},
     st.st.1.regs.X0.toBitVec = t → Mem.loadInt st.st.1.dmem t 8 = none →
-    ∃ k : LoadKind, isa.exec st = some (.load k false ⟨t, 8⟩
+    (EvTree.naturallyAligned 8 t = true → ∃ k : LoadKind, isa.exec st = some (.load k false ⟨t, 8⟩
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 v) }
-        (pcS W σ (i + 1))))
+        (pcS W σ (i + 1))))) ∧
+    (EvTree.naturallyAligned 8 t = false → ∃ msg, isa.exec st = some (.fault msg))
   str_n : ∀ (st : State), At W st (σ 4) → ∀ {n : BitVec 64}, st.st.1.regs.X1.toBitVec = n →
     Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none →
-    isa.exec st = some (.store .plain false ⟨n + 8, 8⟩ (BitVec.setWidth 128 st.st.1.regs.X2.toBitVec)
-      fun _ => .done (goto st st.st.1 (pcS W σ 5)))
+    (EvTree.naturallyAligned 8 (n + 8#64) = true → isa.exec st = some (.store .plain false ⟨n + 8, 8⟩ (BitVec.setWidth 128 st.st.1.regs.X2.toBitVec)
+      fun _ => .done (goto st st.st.1 (pcS W σ 5)))) ∧
+    (EvTree.naturallyAligned 8 (n + 8#64) = false → ∃ msg, isa.exec st = some (.fault msg))
   mov : ∀ i, (i = 5 ∨ i = 13) → ∀ (st : State), At W st (σ i) →
     isa.exec st = some (.done (goto st
       { st.st.1 with regs := st.st.1.regs.setXReg .X3 st.st.1.regs.X2.toBitVec } (pcS W σ (i + 1))))
   casal6 : ∀ (st : State), At W st (σ 6) → ∀ {t : BitVec 64}, st.st.1.regs.X0.toBitVec = t →
     Mem.loadInt st.st.1.dmem t 8 = none →
-    ∃ k : RmwKind, isa.exec st = some (.rmw k false ⟨t, 8⟩
+    (EvTree.naturallyAligned 8 t = true → ∃ k : RmwKind, isa.exec st = some (.rmw k false ⟨t, 8⟩
       (fun old => if BitVec.setWidth 64 old = st.st.1.regs.X3.toBitVec then
           some (BitVec.setWidth 128 st.st.1.regs.X1.toBitVec) else none)
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X3 (BitVec.setWidth 64 v) }
-        (pcS W σ 7)))
+        (pcS W σ 7)))) ∧
+    (EvTree.naturallyAligned 8 t = false → ∃ msg, isa.exec st = some (.fault msg))
   cmp : ∀ i, (i = 7 ∨ i = 15) → ∀ (st : State), At W st (σ i) →
     ∃ s : StatusFlags, isa.exec st = some (.done (goto st { st.st.1 with status := s } (pcS W σ (i + 1))))
       ∧ (s.z = true ↔ st.st.1.regs.X3.toBitVec = st.st.1.regs.X2.toBitVec)
@@ -117,16 +121,18 @@ structure Cells (W : Program) (σ : Nat → Nat) (data : Bool) : Prop where
       (if st.st.1.regs.X2.toBitVec = 0#64 then pcS W σ 21 else pcS W σ 12)))
   ldr12 : ∀ (st : State), At W st (σ 12) → ∀ {a : BitVec 64}, st.st.1.regs.X2.toBitVec = a →
     Mem.loadInt st.st.1.dmem (a + 8#64) 8 = none →
-    isa.exec st = some (.load .plain false ⟨a + 8, 8⟩
+    (EvTree.naturallyAligned 8 (a + 8#64) = true → isa.exec st = some (.load .plain false ⟨a + 8, 8⟩
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X4 (BitVec.setWidth 64 v) }
-        (pcS W σ 13)))
+        (pcS W σ 13)))) ∧
+    (EvTree.naturallyAligned 8 (a + 8#64) = false → ∃ msg, isa.exec st = some (.fault msg))
   casal14 : ∀ (st : State), At W st (σ 14) → ∀ {t : BitVec 64}, st.st.1.regs.X0.toBitVec = t →
     Mem.loadInt st.st.1.dmem t 8 = none →
-    ∃ k : RmwKind, isa.exec st = some (.rmw k false ⟨t, 8⟩
+    (EvTree.naturallyAligned 8 t = true → ∃ k : RmwKind, isa.exec st = some (.rmw k false ⟨t, 8⟩
       (fun old => if BitVec.setWidth 64 old = st.st.1.regs.X3.toBitVec then
           some (BitVec.setWidth 128 st.st.1.regs.X4.toBitVec) else none)
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X3 (BitVec.setWidth 64 v) }
-        (pcS W σ 15)))
+        (pcS W σ 15)))) ∧
+    (EvTree.naturallyAligned 8 t = false → ∃ msg, isa.exec st = some (.fault msg))
   bne16 : ∀ (st : State), At W st (σ 16) →
     isa.exec st = some (.done (goto st st.st.1 (if st.st.1.status.z = true then pcS W σ 17 else pcS W σ 10)))
   mov17 : ∀ (st : State), At W st (σ 17) →
@@ -135,10 +141,11 @@ structure Cells (W : Program) (σ : Nat → Nat) (data : Bool) : Prop where
       (pcS W σ (if data then 18 else 19))))
   ldr18 : data = true → ∀ (st : State), At W st (σ 18) → ∀ {a : BitVec 64}, st.st.1.regs.X2.toBitVec = a →
     Mem.loadInt st.st.1.dmem a 4 = none →
-    isa.exec st = some (.load .plain false ⟨a, 4⟩
+    (EvTree.naturallyAligned 4 a = true → isa.exec st = some (.load .plain false ⟨a, 4⟩
       fun v => .done (goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X11 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
-        (pcS W σ 19)))
+        (pcS W σ 19)))) ∧
+    (EvTree.naturallyAligned 4 a = false → ∃ msg, isa.exec st = some (.fault msg))
   b19 : ∀ (st : State), At W st (σ 19) → isa.exec st = some (.done (goto st st.st.1 (pcS W σ 21)))
 
 /-- The position of an address (`0` off the positions). -/
@@ -222,6 +229,19 @@ theorem stepOne_end {t : BitVec 64} {u : Thread isa} (h : Static W σ data t u.s
 
 end Static
 
+/-- **A cell that may fault**: a successful outcome rules the fault out (a
+faulting tree has no successful run), so the cell's expected tree is the one
+executed. -/
+theorem ok_of {P : Prop} {b : Bool} {A : Arch} {u : Thread isa} {tid : Nat} {mem : Memory}
+    {outs : List (Except String (Outcome isa))} {o : Outcome isa}
+    (h : (b = true → P) ∧ (b = false → ∃ msg, isa.exec u.st = some (.fault msg)))
+    (hs : stepOne A u tid mem = some outs) (ho : .ok o ∈ outs) : P := by
+  cases b
+  · obtain ⟨msg, hex⟩ := h.2 rfl
+    obtain ⟨st, c', hr, -⟩ := TicketStep.stepOne_out A tid hex hs ho
+    simp [runTree] at hr
+  · exact h.1 rfl
+
 /-! ## One step of a worker -/
 
 section Steps
@@ -247,7 +267,7 @@ local macro "posn" i:term:max j:term:max : tactic => `(tactic|
 
 theorem step1 (hd : data = true) (hpc : u.st.st.2 = pcS W σ 1) : StepOK W σ data t N u mem o := by
   subst hd
-  obtain ⟨hst, h⟩ := spec_store_p _ _ (C.str_d rfl _ (hS.at C (by decide) (by decide) hpc) rfl (hS.d4 rfl _)) hs ho
+  obtain ⟨hst, h⟩ := spec_store_p _ _ (ok_of (C.str_d rfl _ (hS.at C (by decide) (by decide) hpc) rfl (hS.d4 rfl _)) hs ho) hs ho
   have hp3 : o.thread.st.st.2 = pcS W σ 3 := by rw [hst]
   refine ⟨by rw [hst]; exact hS.goto _ _ rfl rfl rfl, ⟨3, memC, hp3, trivial⟩, .inr ⟨_, WEff.of_store h, ?_⟩,
     fun _ _ _ => ?_⟩
@@ -260,7 +280,7 @@ theorem step1 (hd : data = true) (hpc : u.st.st.2 = pcS W σ 1) : StepOK W σ da
 theorem stepLd {i : Nat} (hi : i = 3 ∨ i = 10) (hpc : u.st.st.2 = pcS W σ i) : StepOK W σ data t N u mem o := by
   have hm : i ∈ pcsD data ∧ i + 1 ∈ pcsD data ∧ i ≠ 21 := by
     rcases hi with rfl | rfl <;> exact ⟨memC, memC, by decide⟩
-  obtain ⟨k, hex⟩ := C.ldar i hi _ (hS.at C hm.1 hm.2.2 hpc) hS.x0 (hS.d8 _)
+  obtain ⟨k, hex⟩ := ok_of (C.ldar i hi _ (hS.at C hm.1 hm.2.2 hpc) hS.x0 (hS.d8 _)) hs ho
   obtain ⟨ts, v, hst, -, -, hm', hp, -⟩ := spec_load _ _ hex hs ho
   have hpk : o.thread.st.st.2 = pcS W σ (i + 1) := by rw [hst]
   refine ⟨by rw [hst]; exact hS.goto _ _ rfl rfl rfl, ⟨i + 1, hm.2.1, hpk, by rcases hi with rfl | rfl <;> trivial⟩,
@@ -283,7 +303,7 @@ theorem stepLd {i : Nat} (hi : i = 3 ∨ i = 10) (hpc : u.st.st.2 = pcS W σ i) 
         omega
 
 theorem step4 (hpc : u.st.st.2 = pcS W σ 4) : StepOK W σ data t N u mem o := by
-  obtain ⟨hst, h⟩ := spec_store_p _ _ (C.str_n _ (hS.at C memC (by decide) hpc) rfl (hS.d8 _)) hs ho
+  obtain ⟨hst, h⟩ := spec_store_p _ _ (ok_of (C.str_n _ (hS.at C memC (by decide) hpc) rfl (hS.d8 _)) hs ho) hs ho
   have hpk : o.thread.st.st.2 = pcS W σ 5 := by rw [hst]
   refine ⟨by rw [hst]; exact hS.goto _ _ rfl rfl rfl, ⟨5, memC, hpk, trivial⟩, .inr ⟨_, WEff.of_store h, ?_⟩,
     fun hf hb hN => ?_⟩
@@ -414,7 +434,7 @@ theorem step11 (hpc : u.st.st.2 = pcS W σ 11) : StepOK W σ data t N u mem o :=
       rw [e1, e2, hst]; simp only [rk]; omega
 
 theorem step12 (hpc : u.st.st.2 = pcS W σ 12) : StepOK W σ data t N u mem o := by
-  have hex := C.ldr12 _ (hS.at C memC (by decide) hpc) rfl (hS.d8 _)
+  have hex := ok_of (C.ldr12 _ (hS.at C memC (by decide) hpc) rfl (hS.d8 _)) hs ho
   obtain ⟨ts, v, hst, -, -, hm, hp, -⟩ := spec_load _ _ hex hs ho
   have hpk : o.thread.st.st.2 = pcS W σ 13 := by rw [hst]
   refine ⟨by rw [hst]; exact hS.goto _ _ rfl rfl rfl, ⟨13, memC, hpk, trivial⟩, .inl ⟨hm, hp, ?_⟩,
@@ -456,7 +476,7 @@ theorem step17 (hpc : u.st.st.2 = pcS W σ 17) : StepOK W σ data t N u mem o :=
 theorem step18 (hd : data = true) (hpc : u.st.st.2 = pcS W σ 18) : StepOK W σ data t N u mem o := by
   have h18 : 18 ∈ pcsD data := by rw [hd]; decide
   obtain ⟨ts, v, hst, -, -, hm, hp, -⟩ :=
-    spec_load _ _ (C.ldr18 hd _ (hS.at C h18 (by decide) hpc) rfl (hS.d4 hd _)) hs ho
+    spec_load _ _ (ok_of (C.ldr18 hd _ (hS.at C h18 (by decide) hpc) rfl (hS.d4 hd _)) hs ho) hs ho
   have hpk : o.thread.st.st.2 = pcS W σ 19 := by rw [hst]
   refine ⟨by rw [hst]; exact hS.goto _ _ rfl rfl rfl, ⟨19, memC, hpk, trivial⟩,
     .inl ⟨hm, hp, by rw [S, S, hpc, hpk]; posn h18 (memC (i := 19)); simp [sOf]⟩,
@@ -495,7 +515,7 @@ theorem thread_step (hpc : PcOK W σ data u.st) : StepOK W σ data t N u mem o :
   · exact stepLd C hS hs ho (.inl rfl) hpc
   · exact step4 C hS hs ho hpc
   · exact stepMov C hS hs ho (.inl rfl) hpc
-  · obtain ⟨k, hex⟩ := C.casal6 _ (hS.at C memC (by decide) hpc) hS.x0 (hS.d8 _)
+  · obtain ⟨k, hex⟩ := ok_of (C.casal6 _ (hS.at C memC (by decide) hpc) hS.x0 (hS.d8 _)) hs ho
     exact stepCas C hS hs ho (.inl rfl) hpc hI hex
   · exact stepCmp C hS hs ho (.inl rfl) hpc
   · exact step8 C hS hs ho hpc
@@ -503,7 +523,7 @@ theorem thread_step (hpc : PcOK W σ data u.st) : StepOK W σ data t N u mem o :
   · exact step11 C hS hs ho hpc
   · exact step12 C hS hs ho hpc
   · exact stepMov C hS hs ho (.inr rfl) hpc
-  · obtain ⟨k, hex⟩ := C.casal14 _ (hS.at C memC (by decide) hpc) hS.x0 (hS.d8 _)
+  · obtain ⟨k, hex⟩ := ok_of (C.casal14 _ (hS.at C memC (by decide) hpc) hS.x0 (hS.d8 _)) hs ho
     exact stepCas C hS hs ho (.inr rfl) hpc hI hex
   · exact stepCmp C hS hs ho (.inr rfl) hpc
   · exact step16 C hS hs ho hpc

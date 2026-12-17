@@ -57,6 +57,21 @@ CoreTerm.ExtName.resultsL : CoreTerm.ExtName → Nat → List TermRun.Word → L
     List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.range (2 ^ w.bits))
   | CoreTerm.ExtName.devMap d τ k, x, x_4, x_5 =>
     List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.range (2 ^ CoreLang.Wd.w64.bits))
+  | CoreTerm.ExtName.devMapR d τ k, x, x_4, x_5 =>
+    List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.range (2 ^ CoreLang.Wd.w64.bits))
+  | CoreTerm.ExtName.counter, x, x_4, x_5 =>
+    List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.range (2 ^ CoreLang.Wd.w64.bits))
+  | CoreTerm.ExtName.lend d τ k, x, x_4, x_5 =>
+    List.map (fun v => [TermRun.cst (WeakMem.Val.num 0), TermRun.cst (WeakMem.Val.num v)])
+      (List.range (2 ^ CoreLang.Wd.w64.bits))
+  | CoreTerm.ExtName.lnNew d τ k, x, x_4, x_5 => []
+  | CoreTerm.ExtName.takeBack d τ k, x, x_4, x_5 => []
+  | CoreTerm.ExtName.lnTry d τ k, x, x_4, x_5 =>
+    List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.range (2 ^ CoreLang.Wd.w64.bits))
+  | CoreTerm.ExtName.lendTry d τ k, x, x_4, x_5 =>
+    List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.range (2 ^ CoreLang.Wd.w64.bits))
+  | CoreTerm.ExtName.devMapO d τ k, x, x_4, x_5 =>
+    List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.range (2 ^ CoreLang.Wd.w64.bits))
   | x, x_4, x_5, x_6 => [[]]
 TermRun.Event : Type
 TermRun.Word : Type

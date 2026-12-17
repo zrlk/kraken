@@ -271,7 +271,7 @@ theorem allocStore_w2 {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K ok
   have hok := okBlk_stDir hf h1 hoff z
   have hfb := fallBlk_stDir off z
   have hend := hcd.2 (endJ_stDir off z)
-  rw [ofEnv2_cons (group_newBufTy τ _)] at hIt hIc hlb
+  rw [ofEnv2_cons (group_newBufTy τ _ (by assumption))] at hIt hIc hlb
   -- the frame's cells are kept by the allocator
   have hout : ∀ k : Int, k % 8 = 0 → -(fr.size : Int) ≤ k → k + 8 ≤ 16 →
       R.Off k ∧ ¬ (R.callee (-(fr.size : Int) - 8) (-160) 8).Off (k - (-(fr.size : Int) - 8)) :=
@@ -334,6 +334,8 @@ structure CallMsOK (ms : MemSide isa) (lab : Label → Int64) (q : Call) : Prop 
   heap : (lab "scc_rt_heap").toBitVec.toNat = ms.heap
   room : ms.heap + 2 ^ 46 ≤ 2 ^ 64
   cells : ms.cells = 4194304
+  ctr8 : ms.ctr % 8 = 0
+  heap8 : ms.heap % 8 = 0
   units : ms.units q.n q.τ < 2 ^ 63
   off : ms.off q.n q.τ = 8 * (q.n * (Spike.Lib.X64.Alloc.mOf q.h).toNat) + 8
   rt : ms.rt (BitVec.ofNat 64 ms.ctr).toNat
@@ -349,7 +351,7 @@ theorem Call.OK.ofMs {ms : MemSide isa} {lab : Label → Int64} {q : Call}
     (hterm : q.c0.term = .let_ q.x (.newBuf q.a q.τ) q.e) (hev : TermRun.evalAt q.c0.env q.a = some (q.ta, q.ws))
     (hnum : TermRun.numOf q.ws = some q.n) (hhold : q.c0.hold = none) (hlt : q.n < 2 ^ 64)
     (hacc : ∃ us, TermRun.accs (TermRun.close [] q.τ) = some us) (h : CallMsOK ms lab q) : q.OK ms lab :=
-  ⟨hterm, hev, hnum, hhold, hlt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, hacc, h.rt, h.mp, h.grow, h.hdr⟩
+  ⟨hterm, hev, hnum, hhold, hlt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, hacc, h.rt, h.mp, h.grow, h.hdr⟩
 
 /-- **The call's arguments at the call's source relation** (`AllocW2`'s
 `hq`, `nbJ1` at the header `imm h`, the count `.imm kv` and the units

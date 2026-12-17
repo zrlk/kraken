@@ -74,7 +74,7 @@ theorem load_live {s : MachineData} {addr : BitVec 64} {w : MemWidth} {k : w.typ
   simp only [toEv]
   cases hd : Mem.loadInt s.dmem addr w.bytes with
   | some x => exact hk _ _
-  | none => simp only [toEv, EvTree.access_empty, EvTree.RmwLive]; exact fun _ => hk _ _
+  | none => simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]; exact fun _ _ => hk _ _
 
 theorem loadK_live {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {addr : BitVec 64} {w : MemWidth}
     {k : w.type → MachineData → Effects} (hk : ∀ v s, Lv (k v s)) :
@@ -83,7 +83,7 @@ theorem loadK_live {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {addr :
   simp only [toEv]
   cases hd : Mem.loadInt s.dmem addr w.bytes with
   | some x => exact hk _ _
-  | none => simp only [toEv, EvTree.access_empty, EvTree.RmwLive]; exact fun _ => hk _ _
+  | none => simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]; exact fun _ _ => hk _ _
 
 theorem store_live {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w.type}
     {k : MachineData → Effects} (hk : ∀ s, Lv (k s)) : Lv (MachineData.store s addr v k) := by
@@ -91,7 +91,7 @@ theorem store_live {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w.ty
   simp only [toEv]
   cases hd : Mem.loadInt s.dmem addr w.bytes with
   | some x => exact hk _
-  | none => simp only [toEv, EvTree.access_empty, EvTree.RmwLive]; exact fun _ => hk _
+  | none => simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]; exact fun _ _ => hk _
 
 theorem storeK_live {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {addr : BitVec 64} {w : MemWidth}
     {v : w.type} {k : Bool → MachineData → Effects} (hk : ∀ b s, Lv (k b s)) :
@@ -107,7 +107,7 @@ theorem storeK_live {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {addr
       simp only [ite_true, toEv, EvTree.RmwLive]
       intro i
       split <;> exact hk _ _
-  | none => simp only [toEv, EvTree.access_empty, EvTree.RmwLive]; exact fun _ => hk _ _
+  | none => simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]; exact fun _ _ => hk _ _
 
 /-- The one primitive that needs the check: `rmwK` with `noRet = false`. -/
 theorem rmwK_live {s : MachineData} {rk : Kraken.RmwKind} {nr : Bool} {addr : BitVec 64} {w : MemWidth}
@@ -119,7 +119,7 @@ theorem rmwK_live {s : MachineData} {rk : Kraken.RmwKind} {nr : Bool} {addr : Bi
   | some x =>
     simp only
     cases op (BitVec.ofInt w.bits x) <;> exact hk _ _
-  | none => simp only [toEv, EvTree.access_empty, EvTree.RmwLive]; exact ⟨hnr, fun _ => hk _ _⟩
+  | none => simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]; exact fun _ => ⟨hnr, fun _ => hk _ _⟩
 
 theorem loadPairK_live {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {addr : BitVec 64}
     {w : MemWidth} {k : w.type → w.type → MachineData → Effects} (hk : ∀ v₁ v₂ s, Lv (k v₁ v₂ s)) :
@@ -127,12 +127,12 @@ theorem loadPairK_live {s : MachineData} {lk : Kraken.LoadKind} {xcl : Bool} {ad
   unfold MachineData.loadPairK
   simp only [toEv]
   cases Mem.loadInt s.dmem addr w.bytes <;> cases Mem.loadInt s.dmem (addr + w.bytesv) w.bytes <;>
-    simp only [toEv, EvTree.access_empty, EvTree.RmwLive]
+    simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]
   all_goals repeat' first
     | exact hk _ _ _
     | intro _
     | split
-    | simp only [toEv, EvTree.access_empty, EvTree.RmwLive]
+    | simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]
 
 set_option linter.unusedSimpArgs false in
 theorem storePairK_live {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {addr : BitVec 64}
@@ -141,19 +141,21 @@ theorem storePairK_live {s : MachineData} {sk : Kraken.StoreKind} {xcl : Bool} {
   unfold MachineData.storePairK
   simp only [toEv]
   cases Mem.loadInt s.dmem addr w.bytes <;> cases Mem.loadInt s.dmem (addr + w.bytesv) w.bytes <;>
-    simp only [toEv, EvTree.access_empty, EvTree.RmwLive]
+    simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]
   all_goals repeat' first
     | exact hk _ _
     | intro _
     | split
-    | simp only [toEv, EvTree.access_empty, EvTree.RmwLive]
+    | simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]
 
 /-- `caspTree` emits `noRet = false` in both halves. -/
 theorem caspTree_live {σ : Type} {k : Kraken.RmwKind} {addr : BitVec 64} {w : MemWidth}
     {c₁ c₂ n₁ n₂ : w.type} {ret : w.type → w.type → EvTree σ} (hk : ∀ o₁ o₂, (ret o₁ o₂).RmwLive) :
     (caspTree {} k addr c₁ c₂ n₁ n₂ ret).RmwLive := by
   unfold caspTree
-  simp only [EvTree.access_empty, EvTree.RmwLive]
+  split
+  · trivial
+  simp only [accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]
   have hguard : ∀ (b : Bool) (t : EvTree σ), t.RmwLive →
       (if b = true then t else EvTree.choose 0 nofun).RmwLive := by
     intro b t ht
@@ -161,9 +163,9 @@ theorem caspTree_live {σ : Type} {k : Kraken.RmwKind} {addr : BitVec 64} {w : M
     · exact fun i => i.elim0
     · exact ht
   intro i j
-  split
-  · exact ⟨rfl, fun _ => ⟨rfl, fun _ => hguard _ _ (hk _ _)⟩⟩
-  · exact ⟨rfl, fun _ => ⟨rfl, fun _ => hguard _ _ (hk _ _)⟩⟩
+  split <;> simp only [EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]
+  · exact fun _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ => hguard _ _ (hk _ _)⟩⟩
+  · exact fun _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ => hguard _ _ (hk _ _)⟩⟩
 
 theorem rmwPairK_live {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64} {w : MemWidth}
     {c₁ c₂ n₁ n₂ : w.type} {k : w.type → w.type → MachineData → Effects}
@@ -171,11 +173,11 @@ theorem rmwPairK_live {s : MachineData} {rk : Kraken.RmwKind} {addr : BitVec 64}
   unfold MachineData.rmwPairK
   simp only [toEv]
   cases Mem.loadInt s.dmem addr w.bytes <;> cases Mem.loadInt s.dmem (addr + w.bytesv) w.bytes <;>
-    simp only [toEv, EvTree.access_empty, EvTree.RmwLive]
+    simp only [toEv, accessH, EvTree.rmwLive_accessChecked, EvTree.access_empty, EvTree.RmwLive]
   · exact caspTree_live fun _ _ => hk _ _ _
-  · refine ⟨trivial, fun old => ?_⟩
+  · refine fun _ => ⟨trivial, fun old => ?_⟩
     split <;> exact hk _ _ _
-  · refine ⟨trivial, fun old => ?_⟩
+  · refine fun _ => ⟨trivial, fun old => ?_⟩
     split <;> exact hk _ _ _
   · split <;> exact hk _ _ _
 

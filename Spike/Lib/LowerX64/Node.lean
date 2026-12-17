@@ -36,6 +36,9 @@ Where x86-64 differs from AArch64:
 - no region alignment hypothesis (`seg_ndW` on x64 has none).
 -/
 import Spike.Lib.LowerX64.Construct
+import Spike.Lib.LowerX64.LocOk
+import Spike.Lib.LowerX64.Tmpl
+import Spike.Lib.IR.NodeStep
 import Spike.Lib.LowerX64.Checks
 import Spike.Lib.LowerNode
 import Spike.Lib.LowerEnvImm
@@ -91,45 +94,6 @@ def abortN (i : Expr → String → Nat → Option Nat) (T : Expr → Prop) (p :
     (lbl : WeakMem.AllocLabel → Option Nat) (fr : Scc.Emit.X64.Frame) (lab : String → Int64) (fp ra : BitVec 64)
     (c0 : Ctl) : ND :=
   ⟨lab (ovfL fr), oB fr, fun σ c => AbJ i T lbl fr fp ra σ c ∧ LocalRun p c0 c⟩
-
-/-- A slot's bounds: a negative multiple of 8 inside the frame. -/
-theorem rsOf_bounds {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) {r : Scc.IR.Reg} {k : Int}
-    (h : rsOf fr r = some k) : k ≤ -8 ∧ k % 8 = 0 ∧ -k ≤ (fr.size : Int) := by
-  obtain ⟨areas, f, hsl, hsz⟩ := hf
-  unfold rsOf at h
-  cases h1 : fr.slotOff r {} with
-  | error _ => simp [h1] at h
-  | ok q =>
-    obtain ⟨o, s'⟩ := q
-    simp only [h1, Option.some.injEq] at h
-    subst h
-    obtain ⟨h8, hm, hle, hsize⟩ := slotOff_bounds hsl hsz h1
-    refine ⟨h8, hm, by omega⟩
-
-/-- Different IR registers have different cells. -/
-theorem rsOf_inj {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) {r d : Scc.IR.Reg} {k : Int}
-    (hr : rsOf fr r = some k) (hd : rsOf fr d = some k) : r = d := by
-  obtain ⟨areas, f, hsl, -⟩ := hf
-  unfold rsOf at hr hd
-  cases h1 : fr.slotOff r {} with
-  | error _ => simp [h1] at hr
-  | ok q1 =>
-    cases h2 : fr.slotOff d {} with
-    | error _ => simp [h2] at hd
-    | ok q2 =>
-      obtain ⟨o1, s1⟩ := q1
-      obtain ⟨o2, s2⟩ := q2
-      simp only [h1, h2, Option.some.injEq] at hr hd
-      subst hr hd
-      exact slotOff_inj hsl h1 h2
-
-/-- **Binding `d` at its slot keeps the location relation** (`LocOk` at
-`rsOf`, the slots injective in a well-formed frame). -/
-theorem locOk_bind_rsOf {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) {ι : Scc.IR.Reg → Option Nat}
-    {sl : Int → BitVec 64} {d : Scc.IR.Reg} {k : Int} (h : Spike.Lib.Form.LocOk (rsOf fr) ι sl)
-    (hd : rsOf fr d = some k) (w : BitVec 64) :
-    Spike.Lib.Form.LocOk (rsOf fr) (setV ι d w.toNat) (upd sl k w) :=
-  locOk_bind h hd (fun _ _ _ hrd hr => hrd (rsOf_inj hf hr hd)) w
 
 theorem so_le_oB (fr : Scc.Emit.X64.Frame) : SO.le (oB fr) (oB fr) = true := by
   simp [SO.le, oB, lk]
@@ -217,31 +181,33 @@ theorem add_edge {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 2
     exact okBlk_addChecked (by simp [oB, SO.kill, rm]) _
   refine ⟨hne, hok, fun σ c ⟨hJ, hfj, hc0⟩ => ?_⟩
   show ∃ c', LocalRun p c c' ∧ Lands _ _ (arun _ _ ⟨pc, oB fr, σ⟩) c'
-  obtain ⟨-, va, vb, hva, hvb, hpc, hso, h9, hsl⟩ :=
-    add_block hf h1 ha hb (ovfL fr) lab pc σ hz
-  by_cases hlt : va.toNat + vb.toNat < 2 ^ 64
-  · refine ⟨c, .refl c, .inl ⟨(), ?_, ?_, ?_, ?_, hc0⟩⟩
-    · show pc + _ = _
-      rw [hpc]; simp [hlt]
+  have hI := nj_iff_slot.mp hJ
+  obtain ⟨va, hva⟩ := hI.opd hsa
+  obtain ⟨vb, hvb⟩ := hI.opd hsb
+  obtain ⟨hso, hsl, out, hst, hnext, habort⟩ :=
+    add_tmpl hf h1 ha hb hd (ovfL fr) lab pc σ hz rfl (Spike.Lib.Form.locOk_slotVal _ _) hva hvb
+  obtain ⟨hN, hA⟩ := hI.addChk hsa hsb hfr htot hst
+  cases out with
+  | next ι' =>
+    obtain ⟨hpc, hl'⟩ := hnext ι' rfl
+    refine ⟨c, .refl c, .inl ⟨(), hpc.symm, ?_, ?_, ?_, hc0⟩⟩
     · show SO.le (oB fr) _ = true
       rw [hso]; exact so_le_oB fr
     · show NJ p lbl (rsOf fr) e _ (upd _ off _) c
-      rw [hsl, h9]
-      refine hJ.add_ok hsa hsb hva hvb hlt hd ?_ ?_
-      · intro q hq pl hpl o ho r k' hor hr' hk
-        subst hk
-        exact hfr q hq pl hpl o ho r hor (rsOf_inj hf hr' hd)
-      · rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hlt
+      rw [hsl]; exact nj_iff.mpr ⟨ι', hN ι' rfl, hl'⟩
     · show FrJ fp ra _
       rw [hsl]; exact hfj
-  · obtain ⟨c1, hr, hab, ht⟩ := hJ.add_ovf_term hsa hsb hva hvb (by omega) htot
-    refine ⟨c1, hr, .inr ⟨(), ?_, ?_, ?_, hc0.trans hr⟩⟩
-    · show _ = _
-      rw [hpc]; simp [hlt]; rfl
+  | abort k =>
+    obtain rfl : k = .overflow := by cases hst; rfl
+    obtain ⟨c1, hr, hab, ht⟩ := hA rfl
+    refine ⟨c1, hr, .inr ⟨(), (habort rfl).symm, ?_, ?_, hc0.trans hr⟩⟩
     · show SO.le (oB fr) _ = true
       rw [hso]; exact so_le_oB fr
     · show AbJ i T lbl fr fp ra _ c1
-      rw [AbJ, hsl]; exact ⟨⟨s, hab, ht ▸ himm, ht ▸ hT⟩, hfj⟩
+      rw [AbJ, hsl]; exact ⟨⟨s, abSrc_iff_slot.mpr hab, ht ▸ himm, ht ▸ hT⟩, hfj⟩
+  | jump _ _ => cases hst
+  | ret _ => cases hst
+  | tcall _ _ => cases hst
 
 /-- **The checked `+`'s block is one segment**: from the node at
 `let x = a + b` (operands placed at `pa`, `pb`, loaded into `%rax`, `%rcx`)
@@ -320,8 +286,9 @@ theorem ret_edge {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 2
       (fun _ : Unit => retN p lbl fp ra c0) (fun e : Empty => e.elim) := by
   obtain ⟨dl, hdl⟩ := dirs_getOp ha
   have hds : dirs (l ++ epiItems) = dirs l ++ epi := by rw [dirs_append, dirs_epiItems]
-  rw [hds, hdl] at hz
-  match zs, hz with
+  have hz' := hz
+  rw [hds, hdl] at hz'
+  match zs, hz' with
   | [z0, z1, z2, z3], _ =>
   have hsplit : (dirs (l ++ epiItems)).zip [z0, z1, z2, z3] = (dirs l).zip [z0] ++ epi.zip [z1, z2, z3] := by
     rw [hds, hdl]; rfl
@@ -329,32 +296,21 @@ theorem ret_edge {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 2
     rw [hsplit, okBlk_getOp hf h1 (by decide) (by decide) ha (by simp [hdl])]
     exact okBlk_epi (by omega) z1 z2 z3
   refine ⟨by rw [hsplit]; simp [epi], hok, fun σ c ⟨hJ, hfj, hc0⟩ => ?_⟩
-  obtain ⟨c1, hr, hj, hnum⟩ := hJ
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm _ _) hsa
-  have hwn := hnum.evalAt hsa he
-  obtain ⟨v, hv, hrun⟩ := arun_getOp hf h1 (by decide) ha lab pc σ
-    (zs := [z0]) (by simp [hdl])
-  match ws, hw with
-  | [w], ⟨⟨v', hv', hrep⟩, _⟩ =>
-  rw [hv] at hv'
-  cases hv'
-  refine ⟨c1, hr, .inl ⟨(), ?_⟩⟩
-  show Hit (retN p lbl fp ra c0)
-    (arun _ ((dirs (l ++ epiItems)).zip [z0, z1, z2, z3]) ⟨pc, oB fr, σ⟩) c1
-  rw [hsplit, arun_append, hrun]
-  obtain ⟨hpc, hso, hsl, -, hbp, -, hr0⟩ := arun_epi lab
-    (pc + Int64.ofNat [z0].sum) (-(fr.size : Int)) { σ with regs := σ.regs.set64 .rax v } z1 z2 z3
+  have hI := nj_iff_slot.mp hJ
+  obtain ⟨v, hv⟩ := hI.opd hsa
+  obtain ⟨hst, hrax, hpc, hso, hbp⟩ :=
+    ret_tmpl hf h1 ha lab pc σ hz rfl (Spike.Lib.Form.locOk_slotVal _ _) hv
+  obtain ⟨_, he, c1, w, hr, hte, hho, hea, hn, hrep⟩ := hI.ret hsa hst
+  cases he
   obtain ⟨hfp, hra⟩ := hfj
-  obtain ⟨n, hn, -⟩ := hwn w (List.mem_singleton_self w)
-  refine ⟨?_, ?_, ⟨a, t, w, hj.1, hj.2.1, he, ⟨n, hn⟩, ?_, ?_⟩, hc0.trans hr⟩
-  · show _ = (arun _ _ ⟨_, oR _, _⟩).pc
+  refine ⟨c1, hr, .inl ⟨(), ?_, ?_, ⟨a, t, w, hte, hho, hea, hn, ?_, ?_⟩, hc0.trans hr⟩⟩
+  · show (retN p lbl fp ra c0).pc = (arun lab _ ⟨pc, oB fr, σ⟩).pc
     rw [hpc]; simp [retN, hra]
-  · show SO.le ⟨16, []⟩ (arun _ _ ⟨_, oR _, _⟩).so = true
+  · show SO.le ⟨16, []⟩ (arun lab _ ⟨pc, oB fr, σ⟩).so = true
     rw [hso]; rfl
-  · show ValRep lbl w.val ((arun _ _ ⟨_, oR _, _⟩).σ.regs.get64 .rax).toNat
-    rw [hr0 .rax (by decide) (by decide), Reg64s.get64_set64_self]
-    simpa using hrep
-  · show (arun _ _ ⟨_, oR _, _⟩).σ.regs.get64 .rbp = fp
+  · show ValRep lbl w.val ((arun lab _ ⟨pc, oB fr, σ⟩).σ.regs.get64 .rax).toNat
+    rw [hrax]; exact hrep
+  · show (arun lab _ ⟨pc, oB fr, σ⟩).σ.regs.get64 .rbp = fp
     rw [hbp]; exact hfp
 
 /-- **`ret a` is one segment**: from the node at `ret a` (`a` placed at

@@ -45,7 +45,8 @@ theorem segN_ext {d : Decl} {σs : List Ty} {x : String} {n : ExtName} {a : At} 
     (hS : SegN p d σs (.let_ x (.ext n a) e) env) (ws : List Word) : SegN p d σs e ((x, n.sig.2, ws) :: env) := by
   refine segN_bind (fun cx cx' hT _ _ => ?_) hS ws
   cases hT with
-  | ext hu _ _ hb => exact opRes_bind (sim_use hu) hb (by rw [sig2_closed])
+  | ext hu hok _ hb => exact opRes_bind (sim_use hu) hb (by rw [sig2_closed _ _ hok])
+  | extPeek _ _ hok _ hb => exact opRes_bind (sim_refl _) hb (by rw [sig2_closed _ _ hok])
 
 theorem segN_let_step (hT : ProgT p) {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh}
     {d : Decl} {x : String} {op : Op} {e : Expr} (hg : g.p = p) (hterm : th.term = .let_ x op e)
@@ -236,6 +237,12 @@ theorem segN_not_park {d : Decl} {σs : List Ty} {e : Expr} {env : Env} (hS : Se
   have h := hS.2.2.1
   simp [restrictedCoreOK] at h
 
+/-- (Lend) A restricted (`SegN`) thread is never at an allocating extern (`segN_not_park`'s twin). -/
+theorem segN_not_alloc {d : Decl} {σs : List Ty} {e : Expr} {env : Env} (hS : SegN p d σs e env) : ¬ AllocT e := by
+  rintro ⟨x, n, a, e', rfl, hn⟩
+  have h := hS.2.2.1
+  simp [restrictedCoreOK, CoreTerm.ExtName.isMapping_of_isAlloc hn] at h
+
 /-! ### One own move -/
 
 /-- An own move of `i` in `InvN`: a return at the entry level, or `InvN` again; and it keeps `nalloc`. -/
@@ -274,8 +281,12 @@ theorem own_moveNH (hT : ProgT p) (hR : RestrictedCoreProg p) {c c' : Cfg} {i : 
   rcases mstepH_cases hm with hm | ⟨-, hh, -⟩
   · exact own_moveN hT hR hth hre hI hm
   · have hh' : HavocStep k arch c i c' := hh
-    obtain ⟨x, acq, a, e, t, u, pw, ws, ht, hea, hcell, hok, -, rfl⟩ :=
-      TermTyped.havoc_shape hth (TermSound.ThInvRE.thInvE hre) hh'
+    rcases TermTyped.havoc_shape hth (TermSound.ThInvRE.thInvE hre) hh' with
+      ⟨x, acq, a, e, t, u, pw, ws, ht, hea, hcell, hok, -, rfl⟩ | hA
+    rotate_left
+    · obtain ⟨th0, hth0, hT0⟩ := hA.allocT
+      rw [hth] at hth0; cases hth0
+      exact absurd hT0 (segN_not_alloc hI.1)
     have hS := hI.1
     rw [ht] at hS
     exact ⟨{ th with term := e, env := (x, u, ws) :: th.env }, TermCert.arr_set hth, rfl,
@@ -296,6 +307,11 @@ def AtTail (p : Prog) (th : TTh) : Prop :=
 theorem atTail_notHavoc {th : TTh} (hA : AtTail p th) : ¬ HavocT th.term := by
   obtain ⟨_, _, _, _, _, ht, -⟩ := hA
   rw [ht]; intro hx; exact hx
+
+/-- (Lend) A tail call is not an allocating extern. -/
+theorem atTail_notAlloc {th : TTh} (hA : AtTail p th) : ¬ AllocT th.term := by
+  obtain ⟨_, _, _, _, _, ht, -⟩ := hA
+  rw [ht]; rintro ⟨_, _, _, _, h, -⟩; cases h
 
 /-- The own move from a tail call of a restricted function enters its body in `InvN` (no frame), keeping the stack
 and `nalloc`. No call-site condition is used: the callee's whole body was checked. -/
@@ -375,7 +391,7 @@ theorem nalloc_runN (O : ObligationsFX p k arch (SpH p k arch c0) Init (fun _ =>
               simp only [List.length_nil, Nat.zero_add] at hlen
               omega
             · exact .inl ⟨d', ds', hI', by omega⟩
-          · obtain ⟨th', d, hget, hna', hst, hI'⟩ := tail_moveN hR hth hre hA (S4Hand.mstepE_of_H hm hth (atTail_notHavoc hA))
+          · obtain ⟨th', d, hget, hna', hst, hI'⟩ := tail_moveN hR hth hre hA (S4Hand.mstepE_of_H hm hth (atTail_notHavoc hA) (atTail_notAlloc hA))
             exact ⟨th', hget, hna'.trans hna, fun _ => .inl ⟨d, [], hI', by rw [hst]; simpa using hlen.symm⟩⟩
         · obtain ⟨th', hget, ht', he', hs', hσ', hna'⟩ := S4Hand.other_moveH hm hth hne (pn_not_park hPn)
           refine ⟨th', hget, hna'.trans hna, fun _ => ?_⟩
@@ -444,7 +460,7 @@ theorem new_thread_tailH {c c' : Cfg} {l : Nat × Lbl} (h : mstepH p k arch c l 
     ∃ f is a ts, th.term = .tail f is a ts ∧ th.stack = [] := by
   rcases mstepH_cases h with h | ⟨-, hh, -⟩
   · exact new_thread_tail h hj hth
-  · obtain ⟨th0, _, h0, -, -, -, ho, -⟩ := hh.st
+  · obtain ⟨th0, _, h0, -, -, -, ho, -⟩ := hh.stF
     match Nat.decEq j l.1 with
     | isTrue hji => subst hji; rw [hj] at h0; cases h0
     | isFalse hji => rw [ho j hji, hj] at hth; cases hth
@@ -480,6 +496,7 @@ theorem handler_noalloc_tail {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init
   obtain ⟨S, hre⟩ := H i th hth
   have hmv : mstepE p k arch (r.cfg n) (i, .thr) (r.cfg (n + 1)) :=
     S4Hand.mstepE_of_H (by have := hr n; rw [hl] at this; exact this) hth (by rw [ht]; intro hx; exact hx)
+      (by rw [ht]; rintro ⟨_, _, _, _, h, -⟩; cases h)
   have hd : p.find? (·.name == h.name) = some h := by
     obtain ⟨d, hd⟩ : ∃ d, p.find? (·.name == h.name) = some d :=
       Option.isSome_iff_exists.1 (List.find?_isSome.2 ⟨h, hh, by simp⟩)

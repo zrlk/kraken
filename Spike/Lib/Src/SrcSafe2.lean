@@ -1,6 +1,7 @@
 import Spike.Lib.Src.SrcB
 import Spike.Lib.Seg
 import Spike.Test.Hello1MainSrc
+import Spike.Lib.LowerC3Accepted
 
 /-!
 **The source safety of an `Accepted2` program** (`SrcSafeS`, both ISAs),
@@ -22,7 +23,7 @@ The source safety itself is per ISA (`SrcSafe2A`, `SrcSafe2X`).
 namespace Spike.Lib.LowerNode
 
 open CoreLang CoreTerm A9NoSpawn TermRun Scc.Sem
-open Scc.Lower (body2 unbuf constOf Accepted2 decl2 decls2)
+open Scc.Lower (body2 body3 unbuf constOf Accepted2 decl2 decls2)
 
 /-! ## The blocks of an `Accepted2` program -/
 
@@ -114,7 +115,8 @@ theorem blocksB_of_accepted2 {p : Prog} (hp : Accepted2 p = true) : BlocksB p :=
   rcases blocks_of_accepted2 hp d hd with (rfl | rfl) | h
   · exact Or.inl printExt_noX
   · exact Or.inl printLoop_noX
-  · exact Or.inr h
+  · obtain ⟨cx, scope, h⟩ := h
+    exact Or.inr ⟨⟨cx, []⟩, scope, Spike.Lib.LowerShape.body3_of_body2 cx [] _ _ _ _ h⟩
 
 /-- **No block of an `Accepted2` program has an acquire load, a release store or a spawn.** -/
 theorem progNoS_acq_of_accepted2 {p : Prog} (hp : Accepted2 p = true) : ProgNoS AcqOp p := by
@@ -148,13 +150,13 @@ theorem WB.xchgSite_cell {sm : WeakMem.Memory} {c : Ctl} (h : WB sm c.term c.env
     {sa : WeakMem.Address} {u : Ty} {v : At} {e : Expr} (hs : XchgSite c x sa u v e) : HasCell sm sa := by
   obtain ⟨cx, cs, bufs, scope, hb, ⟨⟨_, hB⟩, -⟩, -⟩ := h
   rcases hs.2 with ⟨a, t, pw, μ, ht, -⟩ | ⟨b', i', t, pw, ti, iws, μ, sb, k, ht, heb, hpw, -, hei, hk, rfl⟩
-  · rw [ht] at hb; simp [body2] at hb
+  · rw [ht] at hb; simp [body3] at hb
   · rw [ht] at hb
     cases b' with
     | var b =>
       cases i' with
       | lit i =>
-        simp only [body2, Bool.and_eq_true] at hb
+        simp only [body3, Bool.and_eq_true] at hb
         obtain ⟨⟨⟨-, hn⟩, -⟩, -⟩ := hb
         cases hl : bufs.lookup b with
         | none => rw [hl] at hn; simp at hn
@@ -173,8 +175,8 @@ theorem WB.xchgSite_cell {sm : WeakMem.Memory} {c : Ctl} (h : WB sm c.term c.env
           have ho : TermRun.offs ⟨lbl, 0⟩ i = ⟨lbl, i⟩ := by simp [TermRun.offs]
           rw [ho]
           exact hc i hn
-      | _ => simp [body2] at hb
-    | _ => simp [body2] at hb
+      | _ => simp [body3] at hb
+    | _ => simp [body3] at hb
 
 /-- **An exchange site of a thread has a message at its cell.** -/
 theorem CfgB.xchg {c : Cfg} (h : CfgB c) {i : Nat} {th : TTh} (hi : c.ths[i]? = some th)

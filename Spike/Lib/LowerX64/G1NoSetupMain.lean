@@ -329,7 +329,7 @@ theorem mainUW_ofPlaceOKU {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt
     have hb0 : ((((swR (stacksA (Ly).lab + 0#64 + 16384#64) (-L) 0).callee (-8 - 0) (8 - L) 8).base.toNat : Int) =
         (stacksA (Ly).lab + 0#64 + 16384#64).toNat + (-8 - 0)) :=
       Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-    have HS := Spike.Lib.X64.Rt.mainUW_gen (ms := MSAt h i p rd J ab ls0 []) (lbl := lbl0) hI hin
+    have HS := Spike.Lib.X64.Rt.mainUW_gen (hL8 := by rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (ms := MSAt h i p rd J ab ls0 []) (lbl := lbl0) hI hin
       (Post := fun _ _ => False)
       (F := fun m => (Fw m.dmem ∧ swFSL L (rS0 (Ly)) (stacksA (Ly).lab + 0#64 + 16384#64)
           (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))) (stacksA (Ly).lab + 0#64 + 16384#64) m) ∧

@@ -126,9 +126,11 @@ theorem relayImageR_phase1 : Phase1TreeX Arch.tso (layout relayImageR) := by
     simp [_root_.Directive.interp, Kraken.Promising.X64.toEv, Phase1Shape, DetAccess, SingleAccessS, AccessFree]
 
 omit [Executable.ValidLayout (layout relayImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem relayImageV_noFaultCode : DirsNoFaultCode (layout relayImageV) := by
-  dirs_no_fault_code relayImageV relayCodeV relayDataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). -/
+theorem relayImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout relayImageV) := by
+  dirs_no_fault_code_in relayImageV hS relayCodeV relayDataV
 
 /-! ## The halts -/
 
@@ -217,9 +219,11 @@ def relayRuleWV (rp : RP) (hL : MpLocs rp.P) (tid : Nat) : ThreadRuleRX (I := is
   ThreadRuleRX.ofSafelyEnvGXM (S := mpS rp.P) (post := postWV rp) relayImageW_mask (mpPlan_valid hL)
     (mpS_le16 rp.P) relayImageW_phase1 (postWV_end rp) (writerW_stuck _) (hB_WV rp tid)
 
-/-- **The verbatim writer's rule excludes faults.** -/
-theorem relayRuleWV_noFault (rp : RP) (hL : MpLocs rp.P) (tid : Nat) : NoFaultRule (relayRuleWV rp hL tid) :=
-  noFaultRule_ofSafelyEnvGXM _ _ _ _ _ _ _ relayImageV_noFaultCode
+/-- **The verbatim writer's rule excludes faults**, for naturally aligned
+words. -/
+theorem relayRuleWV_noFault (rp : RP) (hL : MpLocs rp.P) (tid : Nat) (hal : (mpS rp.P).Aligned) :
+    NoFaultRule (relayRuleWV rp hL tid) :=
+  noFaultRule_ofSafelyEnvGXM_in _ _ _ _ _ _ _ (relayImageV_noFaultCode hal)
 
 /-- The relay's postcondition: the exit label and `RK4` (the counter
 projected away). -/
@@ -245,9 +249,11 @@ def relayRuleYV (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) : ThreadRuleRXGS (I := 
   ThreadRuleRXGS.ofSafelyEnvGTRCXM (S := relayS rp) (post := postYV rp) relayImageY_mask (mpPlan_valid hL)
     (relayS_le16 rp) relayImageY_phase1 (postYV_end rp) (relayY_stuck _) (hB_YV rp tid)
 
-/-- **The verbatim relay's rule excludes faults.** -/
-theorem relayRuleYV_noFault (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) : NoFaultRuleSX (relayRuleYV rp hL tid) :=
-  noFaultRule_ofSafelyEnvGTRCXM _ _ _ _ _ _ _ relayImageV_noFaultCode
+/-- **The verbatim relay's rule excludes faults**, for naturally aligned
+words. -/
+theorem relayRuleYV_noFault (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) (hal : (relayS rp).Aligned) :
+    NoFaultRuleSX (relayRuleYV rp hL tid) :=
+  noFaultRule_ofSafelyEnvGTRCXM_in _ _ _ _ _ _ _ (relayImageV_noFaultCode hal)
 
 /-- The reader's postcondition: the exit label, `Own43`, and `ebx = 43`
 under the clean flag (the counter projected away). -/
@@ -276,9 +282,10 @@ def relayRuleDV (rp : RP) : ThreadRuleRXGS (I := isa) G₀ Arch.tso (YPost rp) 2
   ThreadRuleRXGS.ofSafelyEnvGTXM (S := mpS rp.Q) (post := postDV rp) relayImageR_mask rdPlanX_valid
     (mpS_le16 rp.Q) relayImageR_phase1 (postDV_end rp) (readerR_stuck _) (hB_DV rp)
 
-/-- **The verbatim reader's rule excludes faults.** -/
-theorem relayRuleDV_noFault (rp : RP) : NoFaultRuleSX (relayRuleDV rp) :=
-  noFaultRule_ofSafelyEnvGTXM _ _ _ _ _ _ _ relayImageV_noFaultCode
+/-- **The verbatim reader's rule excludes faults**, for naturally aligned
+words. -/
+theorem relayRuleDV_noFault (rp : RP) (hal : (mpS rp.Q).Aligned) : NoFaultRuleSX (relayRuleDV rp) :=
+  noFaultRule_ofSafelyEnvGTXM_in _ _ _ _ _ _ _ (relayImageV_noFaultCode hal)
 
 /-! ## The start -/
 

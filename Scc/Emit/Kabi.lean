@@ -55,7 +55,7 @@ def lines (progbits : String) (sl : List (String × Nat) := Scc.IR.Tcb.kabiSlots
 #guard slots == 14
 #guard 16 + 8 * slots ≤ size
 #guard (Scc.IR.Tcb.kabiSlots.map (·.2)) == List.range slots
-#guard slotsX64 == 17
+#guard slotsX64 == 24
 #guard 16 + 8 * slotsX64 ≤ size
 #guard (Scc.IR.Tcb.kabiSlotsX64.map (·.2)) == List.range slotsX64
 

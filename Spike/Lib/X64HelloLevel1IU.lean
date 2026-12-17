@@ -219,7 +219,8 @@ theorem hB_landUg {own : Spike.Lib.X64Consumer.Own} {J1 : FAS → FAS → Spike.
           (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) (FR) (X0WH (Ly) (AX))
           s c []) (fun _ _ => False) (Ly).exe
         (Ly).endPc ((wcR (RS helloLsw (TOP)) helloD).callee (-304 - 8) (-24) 16) F' c0
-        ((Ly).lab ".Lscc_rt_alloc.full" + 12).toBitVec) :
+        ((Ly).lab ".Lscc_rt_alloc.full" + 12).toBitVec)
+    (hstat : Λ0.static = fun _ => none) :
     ∀ l b n, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
       SegWSP (fun s c fs => Spike.Lib.X64.HelloPh.Level1I.W1Rg lbs (asm := asm) hpw i0 E rd ls own l b n s c fs ∧
           XR hpw i0 l b n s c fs)
@@ -228,7 +229,7 @@ theorem hB_landUg {own : Spike.Lib.X64Consumer.Own} {J1 : FAS → FAS → Spike.
         (Frag.at (Spike.Lib.X64.HelloPh.StartH0H1.RdLandHg lbs (asm := asm) hpw i0 own E rd I ls J1 l b n) [FR])
         (fun _ _ _ => False) := by
   intro l b n hl hb
-  have h := Spike.Lib.X64.HelloPh.Level1HA.hB_landAg hpw i0 E rd (IU) ls hpa hhp hlo0 hz hJ1 hP
+  have h := Spike.Lib.X64.HelloPh.Level1HA.hB_landAg (hstat := hstat) hpw i0 E rd (IU) ls hpa hhp hlo0 hz hJ1 hP
     (fun l b n q hq => hmem0 l b n q (okb_xa rfl hq)) hP0 l b n hl hb
   have hX := SegWSP.mono_xa (ms' := fun fs => unXa ((MS1g) own I l b n fs) (R1)) h
     (fun _ => rfl) fun _ _ _ _ _ _ hx hu => ⟨hx.1, hx.2 hu⟩
@@ -271,14 +272,15 @@ theorem h1_level1Ug {own : Spike.Lib.X64Consumer.Own} {J1 : FAS → FAS → Spik
           (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) (FR) (X0WH (Ly) (AX))
           s c []) (fun _ _ => False) (Ly).exe
         (Ly).endPc ((wcR (RS helloLsw (TOP)) helloD).callee (-304 - 8) (-24) 16) F' c0
-        ((Ly).lab ".Lscc_rt_alloc.full" + 12).toBitVec) :
+        ((Ly).lab ".Lscc_rt_alloc.full" + 12).toBitVec)
+    (hstat : Λ0.static = fun _ => none) :
     Spike.Lib.X64HelloPreA.H1StmtHF (Spike.Lib.X64.HelloPh.Level1I.W1Rg lbs (asm := asm) hpw i0 E rd ls own)
       (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (AR) (LB)
       ((MS1g) own I) (Ly) (Spike.Lib.X64.HelloPh.StartH0H1.RdLandHg lbs (asm := asm) hpw i0 own E rd I ls J1)
       (Spike.Lib.X64HelloPreA.H1Gfp.inv1G (Spike.Lib.X64.HelloPh.Level1I.W1Rg lbs (asm := asm) hpw i0 E rd ls own)
         (XR hpw i0) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (LB) ((MS1g) own I)) [FR] :=
   Spike.Lib.X64HelloPreA.H1Gfp.h1StmtHF_of_segWSP (fun _ _ _ _ _ _ h => h.1)
-    (hB_landUg hpw i0 E rd I ls hpa hhp hlo0 hJ1 hP hmem0 hz hP0)
+    (hB_landUg hpw i0 E rd I ls hpa hhp hlo0 hJ1 hP hmem0 hz hP0 hstat)
 
 end Spike.Lib.X64.HelloPh.Level1IU
 

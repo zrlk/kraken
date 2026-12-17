@@ -197,6 +197,7 @@ theorem hti_H {L : RuntimeLayout} {W X : FragS isaLSE2} {ms : List TermRun.Frame
   have hPlK := fun m m' h hd => And.intro (hPlK0 m m' h hd) (hPlS m m' h hd)
   -- the nodes inside `WSH` at `X0TH`, then at `NoMsrAt`
   have hT := Spike.Lib.A64.HelloPh.StartTi.ti2_WSH (P := Pz (r1Of L.lab))
+    (htcb8 := by show (Spike.Lib.A64.Flow.Ret0.pinA L.lab + 144#64).toNat % 8 = 0; rw [L.lab_pin]; exact Spike.Lib.Align.toNat_add8 (L.words_al _ L.pin_mem) (by decide))
     (L := L) (a := a) (rS := r1Of L.lab) (ar := ar) (p := p) (Dt := Dt) (Cl := Cw)
     (Ctx := Ctx) (lbl := lbl) (lsize := lsize) (frM := frM c0)
     (X0 := X0TH L (L.lab siteL))

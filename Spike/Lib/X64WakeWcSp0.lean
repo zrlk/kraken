@@ -209,7 +209,18 @@ theorem wake_wc_sp0_segW {W : Frag isa} {K : State → State → Prop} {Q : Frag
   case st =>
     refine Alloc.newStore_ndW (b := .rcx) (r := .rax) (k := 0) (z := 3)
       (fun l A => bXR ms lab J0 l A) (code_field hp hend h15 rfl)
-      (fun l A s c hl h => hxa l A s c hl (bXR_rebase h)) hW.st fun m σ c hA hD hJ => ?_
+      (fun l A s c hl h => hxa l A s c hl (bXR_rebase h)) hW.st (fun m σ c hA hD hJ => ?_) ?_
+    rotate_left
+    · intro m σ c hA hD hJ
+      obtain ⟨q, o, hwc, rfl, h0, hcx, hA24, hle, hlo'⟩ := hJ
+      have ha0 : bAddr σ.regs .rcx 0 = σ.slot (-24) := by
+        rw [← hcx]; simp [bAddr, Reg64s.get64]
+      have ha : (bAddr σ.regs .rcx 0).toNat = ms.heap + 16 * o.toNat + ms.off 1 q.1.τ := by
+        rw [ha0, hA24]
+      have h8 := q.2.toS.heap8
+      have hoff := q.2.toS.off
+      rw [q.2.one] at hoff
+      rw [ha, hoff]; omega
     obtain ⟨q, o, hwc, rfl, h0, hcx, hA24, hle, hlo'⟩ := hJ
     have hj : ∃ σ, J0 σ q.1.c0 := let ⟨σe, hJe, _⟩ := hwc; ⟨σe, hJe⟩
     obtain ⟨w, hws, hacc, hrep⟩ := hbox q hj

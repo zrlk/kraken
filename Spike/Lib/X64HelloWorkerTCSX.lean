@@ -321,7 +321,8 @@ theorem seg_wcWorkerSX (hp : Lays exe SccCode.helloCells kp) (hend : endPc = end
       CallToI p c cE fr →
       ∀ s c', At exe endPc R' F' (PrintF.cE (_root_.Executable.labels exe).label Pr Qa (-96) σC .ret) s c' →
         XL s c' [fr])
-    (hXE : ∀ s c, (∃ y, At exe endPc R F (HelloTail.E c2 rbp ra tp y) s c) → XL s c []) :
+    (hXE : ∀ s c, (∃ y, At exe endPc R F (HelloTail.E c2 rbp ra tp y) s c) → XL s c [])
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTCSX (SH exe endPc Z) XL p lbl ms
       ((At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩,
         fun σ c => wcJE c0 w rbp ra tp σ c ∧ X σ⟩).at [])
@@ -341,7 +342,7 @@ theorem seg_wcWorkerSX (hp : Lays exe SccCode.helloCells kp) (hend : endPc = end
   -- the tail, at `[]`
   have h4 : SegTCSX (SH exe endPc Z) XL p lbl ms ((At exe endPc R F nP).at [])
       (Frag.at (fun s c => ∃ y, At exe endPc R F (HelloTail.E c2 rbp ra tp y) s c) []) :=
-    (SegTCSX.ofTC (HelloTail.seg_wkTailUNN (Z := fun s c => Z s c []) (ms := ms []) hF hR
+    (SegTCSX.ofTC (HelloTail.seg_wkTailUNN (hlbl8 := hlbl8) (Z := fun s c => Z s c []) (ms := ms []) hF hR
       (Int.le_trans hlo (by decide)) hhi hdm ht hev hv htag hevb hvb hc1 (Labels.wkTailCode hp hend) (hK _) hS
       htp4 htu hhu hevu hvu hc2 (Labels.unpkCode hp hend (c0 := cw) (c1 := c1) (B := w.w5) (rbp0 := rbp) (ra := ra)
         (tp := tp)) (Labels.hpentry hp) (Labels.hx18 hp) hZW hZU) (fun _ _ h => nnzS h)
@@ -351,7 +352,9 @@ theorem seg_wcWorkerSX (hp : Lays exe SccCode.helloCells kp) (hend : endPc = end
         simp only [Reg64s.get64] at this ⊢
         rw [this, WaitLoop.addr0_sub8], e⟩
   -- the prologue, at `[]`, before the rest
-  refine (SegTCSX.ofTC_seq (wc_prologue_segNN (Z := fun s c => Z s c []) (ms := ms []) hp hend hF hR
+  refine (SegTCSX.ofTC_seq (wc_prologue_segNN (hfs8 := by
+      rintro σ c ⟨⟨hJ, hX⟩, hsp⟩; have hl := hlim σ c hJ hX
+      rw [hJ.2.2.2.2.2.2.2.2.2]; exact hl.al) (Z := fun s c => Z s c []) (ms := ms []) hp hend hF hR
     (Int.le_trans hlo (by decide)) (by omega)
     (J := fun σ c => (wcJE c0 w rbp ra tp σ c ∧ X σ) ∧ σ.regs.rsp.toBitVec = R.addr 0)
     (nb := nE) rfl (by show SO.le Body.oB (oF 80) = true; decide)

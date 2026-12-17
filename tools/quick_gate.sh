@@ -13,13 +13,19 @@
 #            once (LEAN_NUM_THREADS sets lake's job count; lakefile.toml gives each
 #            lean -j1, so every process stays single-threaded)
 #   2 checks the groups below, at most PAR at once, each started only when
-#            MemAvailable >= MINAVAIL_GB, longest first:
+#            MemAvailable >= MINAVAIL_GB; the cheap groups first (static, asm,
+#            the hooks, quick: minutes), then the long ones, longest first
+#            (run_arm, run_x64, place_arm, place_x64: hours), so a cheap group
+#            never waits behind a long one. Each group's result is printed the
+#            moment it ends: `done <group> ...`, or `FAIL <group> ... log <path>`
+#            (the run goes on; the exit status still reports the failure):
 #     place_arm, place_x64  [diff.sh, DIFF=1 only] then tools/diff_place.sh for
 #                           that ISA, under `timeout $DPLACE_TIMEOUT` (default 7200 s)
 #                           each; one group per ISA because diff.sh and diff_place.sh
 #                           share .lake/scc-diff/<ISA>/ (the two ISAs run in parallel)
 #     run_arm, run_x64      Scc/Test/run.sh per ISA (.lake/scc-test/<ISA>/)
-#     static                sorry/native_decide file set equal to $BASE's (skipped
+#     static                sorry/native_decide file set (tools/sorry_scan.py: outside
+#                           line and block comments) equal to $BASE's (skipped
 #                           without BASE); tools/trusted_check.sh HEAD against
 #                           tools/trusted_paths.md5; regen --check of every generated
 #                           instance; Spike/Gen/drift.sh; tools/refrep_gate.py
@@ -27,10 +33,14 @@
 #                           the sealed RefRep/RefBase); Scc/Test/kabislots.py
 #                           (scc's kernel routine slots are a prefix of the
 #                           runtime's, in the tree and at each KABI_RT_REVS
-#                           revision)
+#                           revision; a documented exception there is a known
+#                           issue, named on the RESULT line: `RESULT static PASS
+#                           (1 known issue: <name>)`); the self-tests of
+#                           tools/sorry_scan.py and kabislots.py
 #     quick                 blocks.sh --check, textalign.sh, elf.sh, elf.sh
 #                           --relink-check (every fixture `same`), elf.sh --raw-check,
-#                           units.sh per ISA
+#                           units.sh per ISA, Scc/Test/devmem/devmem.sh and
+#                           Scc/Test/devpage/board.sh (the raw device goldens)
 #     asm                   the assembler tests of both ISAs
 #     hooks                 AUDIT_CMD, SEG_CMD, FREEZE_CMD, GUARD_CMD: optional
 #                           external checks (shell commands run in the repository
@@ -48,14 +58,15 @@
 #   DPLACE_TIMEOUT (7200), DIFF_TIMEOUT (3600), SOLO (1), BUILD_TARGETS,
 #   KABI_RT_REVS (unset: runtime revisions, e.g. a runtime branch, that the
 #   static group's kabislots.py checks too, besides the working tree),
-#   QG_GROUPS (default: all, in the order above; a subset for a partial run),
+#   QG_GROUPS (default: all, in the phase-2 order: static asm audit seg freeze
+#   guard quick run_arm run_x64 place_arm place_x64; a subset for a partial run),
 #   LOGDIR (.lake/quick-gate), A64_TOOLS (a directory prepended to PATH for the
 #   AArch64 assembler tests, optional), AUDIT_CMD/SEG_CMD/FREEZE_CMD/GUARD_CMD,
 #   CERT_BUILD (optional: a command that builds one certificate module, given as
 #   its argument, with CERT_CAP_MB from tools/memory_caps.tsv in the environment;
 #   used for the `cert` rows in phase 0 instead of a plain lake build).
 # Output: $LOGDIR/g_<group>.out per group, $LOGDIR/memwatch*.tsv, a summary
-# with one `RESULT <group> PASS|FAIL|SKIP` line per group. Exit status 0 when
+# with one `RESULT <group> PASS|FAIL|SKIP` line per group (a PASS may name known issues). Exit status 0 when
 # no group fails, 1 otherwise, 3 when a module is killed twice.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -79,7 +90,7 @@ BUILD_TARGETS=${BUILD_TARGETS:-"Kraken KrakenAArch64 WeakCore Scc Spike scc scc_
 LOGDIR=${LOGDIR:-$ROOT/.lake/quick-gate}
 CAPS=$ROOT/tools/memory_caps.tsv
 TIERS="4096 5120 6144 8192"
-GROUPS_ALL=${QG_GROUPS:-"place_arm place_x64 run_arm run_x64 static quick asm audit seg freeze guard"}
+GROUPS_ALL=${QG_GROUPS:-"static asm audit seg freeze guard quick run_arm run_x64 place_arm place_x64"}
 
 avail_gb() { awk '/^MemAvailable:/{print int($2/1048576)}' /proc/meminfo; }
 wait_avail() { while [ "$(avail_gb)" -lt "$MINAVAIL_GB" ]; do sleep 15; done; }
@@ -111,26 +122,14 @@ g_run() {  # g_run <isa>
 }
 g_run_arm() { g_run arm; }
 g_run_x64() { g_run x64; }
-sorry_set() {  # files with a sorry/native_decide outside a line comment, at revision $1
-  python3 - "$1" <<'EOF'
-import re, subprocess, sys
-rev = sys.argv[1]
-pat = re.compile(r"^[^-\n]*\b(sorry|native_decide)\b", re.M)
-ls = subprocess.run(["git", "ls-tree", "-r", rev], capture_output=True, text=True, check=True).stdout
-blobs = [(l.split("\t", 1)[1], l.split()[2]) for l in ls.splitlines() if l.endswith(".lean")]
-cat = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-hits = []
-for path, sha in blobs:
-    cat.stdin.write((sha + "\n").encode()); cat.stdin.flush()
-    size = int(cat.stdout.readline().split()[2])
-    if pat.search(cat.stdout.read(size + 1)[:size].decode("utf-8", errors="replace")):
-        hits.append(path)
-print("\n".join(sorted(hits)))
-EOF
+sorry_set() {  # files with a sorry/native_decide outside a comment, at revision $1
+  python3 tools/sorry_scan.py "$1"
 }
 g_static() {
-  local st=0 rc
-  echo "== sorry/native_decide file set"
+  local st=0 rc known
+  echo "== sorry/native_decide file set (tools/sorry_scan.py)"
+  python3 tools/sorry_scan.py --self-test > "$LOGDIR/sorry_selftest.log" 2>&1; rc=$?
+  echo "sorry_scan self-test rc=$rc $(tail -1 "$LOGDIR/sorry_selftest.log")"; [ $rc = 0 ] || st=1
   sorry_set HEAD > "$LOGDIR/sorry_head.txt"
   if [ -n "$BASE" ]; then
     sorry_set "$BASE" > "$LOGDIR/sorry_base.txt"
@@ -154,14 +153,21 @@ g_static() {
   bash Spike/Gen/drift.sh > "$LOGDIR/drift.log" 2>&1; rc=$?
   echo "drift rc=$rc $(tail -1 "$LOGDIR/drift.log")"; [ $rc = 0 ] || st=1
   echo "== kernel routine slots (Scc/Test/kabislots.py)"
+  python3 Scc/Test/kabislots.py --self-test > "$LOGDIR/kabislots_selftest.log" 2>&1; rc=$?
+  echo "kabislots self-test rc=$rc $(tail -1 "$LOGDIR/kabislots_selftest.log")"; [ $rc = 0 ] || st=1
   python3 Scc/Test/kabislots.py $KABI_RT_REVS > "$LOGDIR/kabislots.log" 2>&1; rc=$?
-  awk '/^FAIL: /' "$LOGDIR/kabislots.log" | head -20
+  awk '/^(FAIL|KNOWN ISSUE): /' "$LOGDIR/kabislots.log" | head -20
   echo "kabislots rc=$rc $(tail -1 "$LOGDIR/kabislots.log")"; [ $rc = 0 ] || st=1
   echo "== RefRep/RefBase seal (tools/refrep_gate.py)"
   python3 tools/refrep_gate.py . > "$LOGDIR/refrep_gate.log" 2>&1; rc=$?
   head -20 "$LOGDIR/refrep_gate.log" | awk '!/^refrep_gate:/'
   echo "refrep_gate rc=$rc $(tail -1 "$LOGDIR/refrep_gate.log")"; [ $rc = 0 ] || st=1
-  [ $st = 0 ] && echo "RESULT static PASS" || echo "RESULT static FAIL"
+  # A known issue (a documented exception a check reports as `KNOWN ISSUE: <name>: ...`) does not
+  # fail the group, but it is named on the RESULT line.
+  known=$(awk -F': ' '/^KNOWN ISSUE: / && !s[$2]++ {n++; l = l (n > 1 ? ", " : "") $2}
+                      END {if (n) printf "%d known issue%s: %s", n, (n > 1 ? "s" : ""), l}' "$LOGDIR/kabislots.log")
+  [ $st = 0 ] || { echo "RESULT static FAIL"; return; }
+  echo "RESULT static PASS${known:+ ($known)}"
 }
 g_quick() {
   local st=0 rc
@@ -180,6 +186,12 @@ g_quick() {
     bash Scc/Test/units.sh --arch $a > "$LOGDIR/units_$a.log" 2>&1; rc=$?
     echo "units $a rc=$rc $(tail -1 "$LOGDIR/units_$a.log")"; [ $rc = 0 ] || st=1
   done
+  # The raw device goldens: scc's text for the device-memory units and the device starts must be
+  # the committed one (a routine slot added to scc changes every raw unit's table).
+  bash Scc/Test/devmem/devmem.sh > "$LOGDIR/devmem.log" 2>&1; rc=$?
+  echo "devmem rc=$rc $(tail -1 "$LOGDIR/devmem.log")"; [ $rc = 0 ] || st=1
+  bash Scc/Test/devpage/board.sh > "$LOGDIR/devboard.log" 2>&1; rc=$?
+  echo "devpage board rc=$rc $(tail -1 "$LOGDIR/devboard.log")"; [ $rc = 0 ] || st=1
   [ $st = 0 ] && echo "RESULT quick PASS" || echo "RESULT quick FAIL"
 }
 g_asm() {
@@ -268,13 +280,29 @@ echo "RESULT build PASS"
 python3 tools/memwatch.py "$LOGDIR/memwatch_checks.tsv" "$ROOT" & WPID=$!
 echo "== 2 checks (PAR=$PAR, MemAvailable >= $MINAVAIL_GB GB to start a group)"
 running() { local p n=0; for p in "${GPIDS[@]}"; do kill -0 "$p" 2>/dev/null && n=$((n + 1)); done; echo $n; }
-GPIDS=()
+GPIDS=(); STARTED=""; NSTART=0; NDONE=0; declare -A GPID GSTART GDONE
+report_done() {  # print the result of every group that has ended since the last call
+  local g r
+  for g in $STARTED; do
+    [ -n "${GDONE[$g]:-}" ] && continue
+    kill -0 "${GPID[$g]}" 2>/dev/null && continue
+    wait "${GPID[$g]}" 2>/dev/null; GDONE[$g]=1; NDONE=$((NDONE + 1))
+    r=$(awk '/^RESULT /{r = $3} END {print r}' "$LOGDIR/g_$g.out")
+    if [ "$r" = PASS ] || [ "$r" = SKIP ]; then
+      echo "done $g $(date -u +%T) (wall $(( $(date +%s) - GSTART[$g] )) s) $r"
+    else
+      echo "FAIL $g $(date -u +%T) (wall $(( $(date +%s) - GSTART[$g] )) s) $(awk '/^RESULT /{r = $0} END {print r ? r : "no RESULT line"}' "$LOGDIR/g_$g.out"); log $LOGDIR/g_$g.out"
+    fi
+  done
+}
 for g in $GROUPS_ALL; do
-  while [ "$(running)" -ge "$PAR" ] || [ "$(avail_gb)" -lt "$MINAVAIL_GB" ]; do sleep 15; done
+  while [ "$(running)" -ge "$PAR" ] || [ "$(avail_gb)" -lt "$MINAVAIL_GB" ]; do report_done; sleep 5; done
+  report_done
   echo "start $g $(date -u +%T) (avail $(avail_gb) GB, running $(running))"
-  ( g_$g ) > "$LOGDIR/g_$g.out" 2>&1 & GPIDS+=($!)
+  ( g_$g ) > "$LOGDIR/g_$g.out" 2>&1 & GPIDS+=($!); GPID[$g]=$!; GSTART[$g]=$(date +%s)
+  STARTED="$STARTED $g"; NSTART=$((NSTART + 1))
 done
-for p in "${GPIDS[@]}"; do wait "$p"; done
+while :; do report_done; [ "$NDONE" -ge "$NSTART" ] && break; sleep 5; done
 kill -TERM $WPID 2>/dev/null; wait $WPID 2>/dev/null
 echo "== results"
 fail=0

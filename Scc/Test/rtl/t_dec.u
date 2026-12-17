@@ -1,0 +1,40 @@
+-- RtlDec's decoding, on the model's reset values and on edge cases (untrusted test).
+-- Expected output: t_dec.out, from ref.py.  Every line is pVal: the value in hex.
+import Out
+import RtlDec
+
+def main(u : Unit) : Int =
+  -- XID: the model's TxConfig 0x54100800; IFG bits 25:24 set (ignored by the mask);
+  -- all ones; another chip (0x500)
+  let _ = pVal(xidOf(1410336768), 2)
+  let _ = pVal(xidOf(1460668416), 2)
+  let _ = pVal(xidOf(4294967295), 2)
+  let _ = pVal(xidOf(1342177280), 2)
+  -- MAC 02:00:00:81:68:00 from MAC0 = 0x81000002 and MAC4 = 0x00000068, and with
+  -- bytes 6-7 of the MAC4 read set (they are not MAC bytes)
+  let _ = pVal(macOf(2164260866, 104), 6)
+  let _ = pVal(macOf(2164260866, 2882338920), 6)
+  let _ = pVal(macOf(1732584193, 43981), 6)
+  -- usable MACs: zero, all ones, multicast, the model's, one with bit 1 of byte 0 only
+  let _ = pVal(macOk(0), 1)
+  let _ = pVal(macOk(281474976710655), 1)
+  let _ = pVal(macOk(1099511627776), 1)
+  let _ = pVal(macOk(2199031736320), 1)
+  let _ = pVal(macOk(2199023255552), 1)
+  -- PHY id: 001c c800, a revision c80f, c810, id1 001d
+  let _ = pVal(phyIdOk(28, 51200), 1)
+  let _ = pVal(phyIdOk(28, 51215), 1)
+  let _ = pVal(phyIdOk(28, 51216), 1)
+  let _ = pVal(phyIdOk(29, 51200), 1)
+  -- PHYSR: the model's 1000 full (0x082c), 100 full (0x081c), 10 half (0x0804),
+  -- reserved speed (0x0834)
+  let _ = pVal(speedOf(2092), 2)
+  let _ = pVal(speedOf(2076), 2)
+  let _ = pVal(speedOf(2052), 2)
+  let _ = pVal(speedOf(2100), 2)
+  let _ = pVal(speedText(1000), 4)
+  let _ = pVal(speedText(100), 4)
+  let _ = pVal(speedText(10), 4)
+  let _ = pVal(duplexText(2092), 5)
+  let _ = pVal(duplexText(2052), 5)
+  ret 0

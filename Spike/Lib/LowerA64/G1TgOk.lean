@@ -13,11 +13,14 @@ are the runtime's; so the output has the local invariant `TgInv`
 lowering fails the output is empty and passes trivially.
 
 - `mapM_ok_mem`, `directives_flatMap`, `morestack_labels`, `rtFuncs_len`;
-- `funcs2_c2`: a user function's shape (`func2`, every block `BlockC2`);
+- `funcs2_c2`: a user function's shape (`func2`, every block `BlockC2`, no
+  tail call: `lowerC2_noTail`);
 - `tgOkB_accepted2`: the statement (`TgOkBGen`).
 -/
 import Spike.Lib.LowerA64.G1TgFunc
 import Spike.Lib.LowerProgC2
+import Spike.Lib.LowerShapeC2NoTail
+import Spike.Lib.Src.Walk2Facts
 
 namespace Spike.Lib.LowerA64
 
@@ -148,21 +151,29 @@ theorem directives_linuxHead (P : Scc.IR.Program) :
 
 /-- **A user function of an `Accepted2` program** at index `j` of `funcs2`:
 `func2` of a user name, stack-checked, every block `BlockC2`. -/
-theorem funcs2_c2 {p : CoreTerm.Prog} {obj : Scc.ObjLayout} {ws : List Spike.Lib.LowerNode.Low2}
+theorem funcs2_c2 {p : CoreTerm.Prog} (hp : Scc.Lower.Accepted2 p = true) {obj : Scc.ObjLayout}
+    {ws : List Spike.Lib.LowerNode.Low2}
     (hws : Pairwise2 (LowC2 p obj) (compiled2 p) ws) {j : Nat} {f : Scc.IR.Func} (hj : (funcs2 p ws)[j]? = some f) :
-    (∃ n, f.name = Scc.Lower.Names.user n) ∧ f.checkStack = true ∧ ∀ b ∈ f.blocks, BlockC2 b := by
+    (∃ n, f.name = Scc.Lower.Names.user n) ∧ f.checkStack = true ∧ (∀ b ∈ f.blocks, BlockC2 b) ∧
+      ∀ b ∈ f.blocks, ∀ g ws, b.term ≠ .tail g ws := by
   unfold funcs2 at hj
   obtain ⟨hlt, hget⟩ := List.getElem?_eq_some_iff.mp hj
   rw [List.getElem_zipWith] at hget
   have hj' : j < (compiled2 p).length := by simp only [List.length_zipWith] at hlt; omega
   obtain ⟨-, -, hlow⟩ := hws.get j hj'
   have hres := lowerC2_resC2 _ _ _ _ _ _ _ hlow
+  have hnt := Spike.Lib.LowerShape.lowerC2_noTail _ _ _ _ _ _ _ hlow
+    (Spike.Lib.LowerNode.noTail_ofCompiled2 hp (List.getElem_mem hj'))
   subst hget
-  refine ⟨⟨_, rfl⟩, rfl, fun b hb => ?_⟩
-  simp only [func2, List.mem_cons] at hb
-  rcases hb with rfl | hb
-  · exact ⟨hres.1, hres.2.1⟩
-  · exact hres.2.2 b hb
+  refine ⟨⟨_, rfl⟩, rfl, fun b hb => ?_, fun b hb => ?_⟩
+  · simp only [func2, List.mem_cons] at hb
+    rcases hb with rfl | hb
+    · exact ⟨hres.1, hres.2.1⟩
+    · exact hres.2.2 b hb
+  · simp only [func2, List.mem_cons] at hb
+    rcases hb with rfl | hb
+    · exact hnt.1
+    · exact hnt.2 b hb
 
 /-- A user name is no user label (`wcL`). -/
 theorem wcL_user (n : String) : wcL (Scc.Lower.Names.user n) = false := by
@@ -220,8 +231,8 @@ theorem tgOkB_accepted2 (cfg : Scc.Config) (p : CoreTerm.Prog) (hp : Scc.Lower.A
         · rw [List.getElem?_append_left hfi] at hx
           exact .inl (rtFunc_noWc (rtFuncs_names hrt f (List.mem_of_getElem? hx)) hfx)
         · rw [List.getElem?_append_right (Nat.le_of_not_lt hfi)] at hx
-          obtain ⟨⟨n, hn⟩, hcs, hb⟩ := funcs2_c2 hws hx
-          refine .inr (userFunc_part hcs hb (by rw [hn]; exact wcL_user n) (fun s => ⟨?_, ?_⟩) hfx)
+          obtain ⟨⟨n, hn⟩, hcs, hb, hnt⟩ := funcs2_c2 hp hws hx
+          refine .inr (userFunc_part hcs hb hnt (by rw [hn]; exact wcL_user n) (fun s => ⟨?_, ?_⟩) hfx)
           · exact wcL_local (fnCtx P.abortFn (some g) areas fi f) (n := n) hn s
           · exact local_not_abLabs (cx := fnCtx P.abortFn (some g) areas fi f) (by simp only [fnCtx]; omega) s
       · obtain ⟨P', hP'⟩ := emitFunc_directives hfx

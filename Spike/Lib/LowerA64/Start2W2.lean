@@ -78,21 +78,21 @@ side** at the empty frames (`msOfAX` shares `rt`, `mp`, `G` with it). -/
 theorem stOk_toAX {ar : Arena} {ab : Option (State → Prop)} {F : MachineData → Prop} {exe : _root_.Executable}
     {endPc : Int64} {a v : BitVec 64} (h : StOk (msOf Λ μ rd G own lbl lsize) F exe endPc a v) :
     StOk (msOfAX Λ μ p rd G (fun s _ => own s) ar J ab lbl lsize []) F exe endPc a v := by
-  cases ab <;> exact ⟨h.rt, h.mp, h.G, h.unmapped⟩
+  cases ab <;> exact ⟨h.rt, h.mp, h.G, h.unmapped, h.al⟩
 
 open Spike.Lib.A64.Flow.Ret0 (StOk LdOk LimOk OwnAt TcbOk TakeOk) in
 /-- `stOk_toAX` for a load. -/
 theorem ldOk_toAX {ar : Arena} {ab : Option (State → Prop)} {F : MachineData → Prop} {exe : _root_.Executable}
     {endPc : Int64} {a : BitVec 64} (h : LdOk (msOf Λ μ rd G own lbl lsize) F exe endPc a) :
     LdOk (msOfAX Λ μ p rd G (fun s _ => own s) ar J ab lbl lsize []) F exe endPc a := by
-  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped⟩
+  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped, h.al⟩
 
 open Spike.Lib.A64.Flow.Ret0 (StOk LdOk LimOk OwnAt TcbOk TakeOk) in
 /-- `stOk_toAX` for the limit word. -/
 theorem limOk_toAX {ar : Arena} {ab : Option (State → Prop)} {F : MachineData → Prop} {exe : _root_.Executable}
     {endPc : Int64} {a Z : BitVec 64} (h : LimOk (msOf Λ μ rd G own lbl lsize) F exe endPc a Z) :
     LimOk (msOfAX Λ μ p rd G (fun s _ => own s) ar J ab lbl lsize []) F exe endPc a Z := by
-  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped, h.room⟩
+  cases ab <;> exact ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩
 
 open Spike.Lib.A64.Flow.Ret0 (StOk LdOk LimOk OwnAt TcbOk TakeOk) in
 /-- `stOk_toAX` for an owned word. -/

@@ -66,7 +66,7 @@ theorem q2 (hpc : t.st.st.2 = pcA 2) (hxo : XL ≠ OL) : FwdK t oc ∧
         mem.get? ts = some { loc := XL, val := xv old (eax t.st.st.1), tid } ∧
         t.views.getCoh XL < ts ∧ oc.mem = mem ∧ oc.thread.prom = t.prom.erase ts ∧
         t.views.vwOld ≤ oc.thread.views.vwOld ∧ tr < ts ∧ mem.atomic XL tid tr ts = true)) := by
-  obtain ⟨g, hg, hex⟩ := exec_xadd _ (hS.at (by decide) (by decide) hpc) hS.dx
+  obtain ⟨g, hg, hex⟩ := exec_xadd _ (hS.at (by decide) (by decide) hpc) hS.dx hS.ax
   obtain ⟨tr, old, h1, h2, h3⟩ := spec_rmw_p_tso _ _ rfl hex hs ho
   refine ⟨spec_rmw_tso_fwd _ _ rfl hex hs ho (Ne.symm hxo), g old, (hg old).1, tr, old, (hg old).2, h1, h2, ?_⟩
   rcases h3 with ⟨a, b, c, d⟩ | h
@@ -78,7 +78,7 @@ theorem q4 (hpc : t.st.st.2 = pcA 4) : Q t mem oc ∧ FwdK t oc ∧
       ecx md = BitVec.setWidth 32 v ∧ oc.thread.st = goto t.st md (pcA 5) ∧
       mem.read? OL ts = some v ∧ (mem.lastWrite OL ≤ t.views.getCoh OL → v = mem.finalVal OL) ∧
       (t.views.getFwd OL = none → ts ≤ oc.thread.views.getCoh OL) ∧ ∃ ν, TraceEv.read OL ts v ν ∈ oc.log := by
-  obtain ⟨g, hg, hex⟩ := exec_ldo _ (hS.at (by decide) (by decide) hpc) hS.dO
+  obtain ⟨g, hg, hex⟩ := exec_ldo _ (hS.at (by decide) (by decide) hpc) hS.dO hS.aO
   obtain ⟨ts, v, h1, h2, h3, h4, -, h6, h7, h8, h9⟩ := spec_load_fwd _ _ hex hs ho
   exact ⟨⟨h7, h8, spec_load_vw _ _ hex hs ho⟩, h6 _, g v, (hg v).1, (hg v).2.1, ts, v, (hg v).2.2, h1, h2, h3, h4,
     h9⟩
@@ -100,7 +100,7 @@ theorem q6 (hpc : t.st.st.2 = pcA 6) : Q t mem oc ∧ FwdK t oc ∧
 
 theorem q7 (hpc : t.st.st.2 = pcA 7) : Q t mem oc ∧ FwdK t oc ∧
     ∃ md : MachineData, md.dmem = t.st.st.1.dmem ∧ eax md = eax t.st.st.1 ∧ oc.thread.st = goto t.st md (pcA 8) := by
-  obtain ⟨g, hg, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  obtain ⟨g, hg, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
   obtain ⟨ts, v, h1, -, -, -, -, h6, h7, h8, -⟩ := spec_load_fwd _ _ hex hs ho
   exact ⟨⟨h7, h8, spec_load_vw _ _ hex hs ho⟩, h6 _, g v, (hg v).1, (hg v).2.1, h1⟩
 
@@ -113,7 +113,7 @@ theorem q8 (hpc : t.st.st.2 = pcA 8) : Q t mem oc ∧ FwdK t oc ∧
 theorem q9 (hpc : t.st.st.2 = pcA 9) (hoc : OL ≠ CL) : FwdK t oc ∧
     ∃ (v : Val) (md : MachineData), md.dmem = t.st.st.1.dmem ∧ eax md = eax t.st.st.1 ∧
       oc.thread.st = goto t.st md (pcA 10) ∧ WriteP tid t mem oc CL v := by
-  obtain ⟨v, md, h1, h2, -, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  obtain ⟨v, md, h1, h2, -, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
   obtain ⟨k1, k2⟩ := spec_store_p _ _ hex hs ho
   refine ⟨spec_store_fwd _ _ hex hs ho hoc, v, md, h1, h2, k1, ?_⟩
   rcases k2 with ⟨a, b, c⟩ | ⟨ts, hts, a, b, c, d, e, f⟩
@@ -138,7 +138,7 @@ theorem q10 (hpc : t.st.st.2 = pcA 10) :
       oc.thread.st = goto t.st md (pcA 11) ∧ mem.read? OL ts = some v ∧
       (∀ tsr r, tsr ≤ t.views.getCoh OL → mem.read? OL tsr = some r → tsr ≤ ts) ∧
       WriteR tid t mem oc ts (incv v) := by
-  obtain ⟨g, hg, hex⟩ := exec_inc _ (hS.at (by decide) (by decide) hpc) hS.dO
+  obtain ⟨g, hg, hex⟩ := exec_inc _ (hS.at (by decide) (by decide) hpc) hS.dO hS.aO
   obtain ⟨ts, v, h1, h2, h3, h4⟩ := spec_ldst_p _ _ hex hs ho
   refine ⟨g v, (hg v).1, (hg v).2, ts, v, h1, h2, h3, ?_⟩
   rcases h4 with ⟨a, b, c⟩ | ⟨tsp, htsp, a, b, c, d, e, f, g⟩
@@ -185,7 +185,7 @@ theorem step_sinv {t : Thread isa} {tid : Nat} {mem : Memory} {outs : List (Exce
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · obtain ⟨⟨-, hp, -⟩, -, md, hd, -, hst⟩ := q1 hS hs ho hpc
     exact ⟨hst ▸ SInv.goto hS hd (by decide), hle (by rw [hp]), nx 2 (by rw [hst]) rfl⟩
-  · obtain ⟨g, hg, hex⟩ := exec_xadd _ (hS.at (by decide) (by decide) hpc) hS.dx
+  · obtain ⟨g, hg, hex⟩ := exec_xadd _ (hS.at (by decide) (by decide) hpc) hS.dx hS.ax
     obtain ⟨old, hst, hlen⟩ := spec_rmw_len_tso _ _ rfl hex hs ho
     exact ⟨hst ▸ SInv.goto hS (hg old).1 (by decide), hlen, nx 4 (by rw [hst]) rfl⟩
   · obtain ⟨⟨-, hp, -⟩, -, md, hd, -, ts, v, -, hst, -⟩ := q4 hS hs ho hpc
@@ -202,7 +202,7 @@ theorem step_sinv {t : Thread isa} {tid : Nat} {mem : Memory} {outs : List (Exce
     exact ⟨hst ▸ SInv.goto hS hd (by decide), hle (by rw [hp]), nx 8 (by rw [hst]) rfl⟩
   · obtain ⟨⟨-, hp, -⟩, -, md, hd, -, hst⟩ := q8 hS hs ho hpc
     exact ⟨hst ▸ SInv.goto hS hd (by decide), hle (by rw [hp]), nx 9 (by rw [hst]) rfl⟩
-  · obtain ⟨v, md, h1, -, -, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  · obtain ⟨v, md, h1, -, -, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
     obtain ⟨hst, k2⟩ := spec_store_p _ _ hex hs ho
     refine ⟨hst ▸ SInv.goto hS h1 (by decide), ?_, nx 10 (by rw [hst]) rfl⟩
     rcases k2 with ⟨-, hp, -⟩ | ⟨ts, -, -, -, -, -, hp, -⟩ <;> rw [hp, List.length_erase] <;> split <;>

@@ -91,7 +91,7 @@ theorem en_at {fuel : Nat} {cfg : Config isa} (h : InvX cfg) {U : Nat} {t : Thre
   have hat := hS.at hp' (by mems hp; omega) hpc
   mems hp
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · obtain ⟨g, -, hex⟩ := exec_ldl _ hat hS.dl
+  · obtain ⟨g, -, hex⟩ := exec_ldl _ hat hS.dl hS.al
     obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.tso U hT.prom hex (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 h3
   · obtain ⟨g, -, hex⟩ := exec_test _ (.inl rfl) hat
@@ -102,7 +102,7 @@ theorem en_at {fuel : Nat} {cfg : Config isa} (h : InvX cfg) {U : Nat} {t : Thre
   · obtain ⟨md, -, hex⟩ := exec_mov1 _ hat
     obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso U hex (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 (h3.trans hT.prom)
-  · obtain ⟨g, -, hex⟩ := exec_xchg _ hat hS.dl
+  · obtain ⟨g, -, hex⟩ := exec_xchg _ hat hS.dl hS.al
     obtain ⟨_, _, h1, h2, h3⟩ := en_rmwo_tso Arch.tso U rfl hT.prom hb' hex
     exact instrEnabled_of Arch.tso U ht h1 h2 h3
   · obtain ⟨g, -, hex⟩ := exec_test _ (.inr rfl) hat
@@ -110,16 +110,16 @@ theorem en_at {fuel : Nat} {cfg : Config isa} (h : InvX cfg) {U : Nat} {t : Thre
     exact instrEnabled_of Arch.tso U ht h1 h2 (h3.trans hT.prom)
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso U (exec_jne _ (.inr rfl) hat) (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 (h3.trans hT.prom)
-  · obtain ⟨g, -, hex⟩ := exec_ldc _ hat hS.dc
+  · obtain ⟨g, -, hex⟩ := exec_ldc _ hat hS.dc hS.ac
     obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.tso U hT.prom hex (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 h3
   · obtain ⟨md, -, hex⟩ := exec_add _ hat
     obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso U hex (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 (h3.trans hT.prom)
-  · obtain ⟨v, md, -, hex⟩ := exec_stc _ hat hS.dc
+  · obtain ⟨v, md, -, hex⟩ := exec_stc _ hat hS.dc hS.ac
     obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.tso U hT.prom hb' hex
     exact instrEnabled_of Arch.tso U ht h1 h2 h3
-  · obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.tso U hT.prom hb' (exec_unlock _ hat hS.dl)
+  · obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.tso U hT.prom hb' (exec_unlock _ hat hS.dl hS.al)
     exact instrEnabled_of Arch.tso U ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso U (exec_jmp _ hat) (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 (h3.trans hT.prom)
@@ -581,7 +581,7 @@ attribute [local instance] spinLayoutV
 is evaluated. -/
 theorem xchgStart_runnerN (N : Nat) :
     @SpinX64Xchg.XchgStart spinLayoutV (List.replicate N spinWorkerV0) spinInitMemV :=
-  ⟨by rw [symV_lock, symV_counter]; decide,
+  ⟨by rw [symV_lock, symV_counter]; decide, by rw [symV_lock, symV_counter]; decide,
    fun s hs => (List.eq_of_mem_replicate hs) ▸ spinWorkerV0_start,
    by rw [symV_lock]; simp only [Config.init_mem]; decide⟩
 

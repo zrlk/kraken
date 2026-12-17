@@ -65,7 +65,7 @@ try/spin loop, then some thread not yet past its release later is.
 theorem spin_cas_live_sem_runner (ds : Decls) (fuel : Nat) : CasSpinLiveSemD ds fuel := by
   intro l c states initMem hs
   refine progressFromSem_transfer (execSimA casTtasWorker_noPairs (stepOK_cas hs.agL hs.agC))
-    (goodS_init initMem fun s h => ⟨(hs.hst s h).1, sCas_of_start (hs.hst s h).2⟩)
+    (goodS_init initMem fun s h => ⟨(hs.hst s h).1, sCas_of_start hs.hal (hs.hst s h).2⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact SpinSemCas.spin_cas_live_sem fuel l c _ initMem (casStart_noDecls hs)
@@ -77,7 +77,7 @@ lock): `spin_cas_live_oneShot_sem` transferred along `State.noDecls`
 theorem spin_cas_live_oneShot_sem_runner (ds : Decls) (fuel : Nat) : CasSpinLiveOneShotSemD ds fuel := by
   intro l c states initMem hs
   refine liveFromSem_transfer (execSimA casTtasWorker_noPairs (stepOK_cas hs.agL hs.agC))
-    (goodS_init initMem fun s h => ⟨(hs.hst s h).1, sCas_of_start (hs.hst s h).2⟩)
+    (goodS_init initMem fun s h => ⟨(hs.hst s h).1, sCas_of_start hs.hal (hs.hst s h).2⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact SpinSemCas.spin_cas_live_oneShot_sem fuel l c _ initMem (casStart_noDecls hs)

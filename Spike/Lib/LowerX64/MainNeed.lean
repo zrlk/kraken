@@ -84,7 +84,7 @@ theorem needOk1_of_fnOk1 {cells} {tbl : List Scc.Cert.NeedX64.Row}
 
 /-- **`scc_rt_main` calls `main`** (an entry returning an `Int`, no setup). -/
 theorem user_main_mem_callees :
-    Scc.Lower.Names.user "main" ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0)).1 := by
+    Scc.Lower.Names.user "main" ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0)).1 := by
   simp [callees, Scc.Lower.Inv.mainThread0, Scc.Lower.Inv.mainInsts, Scc.Lower.mainSetup, Scc.Lower.Inv.mainArgs]
 
 /-- **`MainNeedOk` from the placement check**: for an `Accepted1` program
@@ -103,7 +103,7 @@ theorem mainNeedOk_of_placeOKAt {cfg : Scc.Config} {p : Prog} (hp : Scc.Lower.Ac
       (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f) := by
   obtain ⟨rs, rt, -, hrt, hir, -⟩ := lowerAll_accepted1_x64 cfg hp hlow
   have hc := fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p sizes labelOffs)
-  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0 ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs := by
+  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs := by
     rw [hir]; simp only [Scc.Lower.Inv.progOf]; exact List.mem_append_left _ (mainThread0_mem hrt)
   obtain ⟨n, hn⟩ := mem_starts _ 0 hf
   obtain ⟨m, hm⟩ := mem_starts _ 0 hg

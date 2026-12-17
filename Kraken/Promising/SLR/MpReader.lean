@@ -39,7 +39,7 @@ it returns `1`. -/
 theorem wpR_ldr {P : Params} {A : Arch} {tid : Nat} : CellR P A tid 3 := by
   intro cl c r g rF t tree hW ht hF hp hph hex
   have hn := lt_size_of_get? ht
-  rw [exec_r_ldr t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex
+  rw [exec_r_ldr t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [PhaseR] at hph
   obtain ⟨-, tsF, vF, hrdF, hvF, htsF⟩ := hph

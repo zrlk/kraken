@@ -360,7 +360,8 @@ its immediates `i`'s, the point in `T`, a `ret` of at most eight words
 placed one by one (`RetOk`), the types (`EnvTy2`) and grouping (`GrpL`); at
 each point of the literal walk (`litWalk2`) `LitPt` and the calls'
 layouts (`CallLk`); the pairs paired
-(`countsB`); the lane stores in range (`xchgsB`). -/
+(`countsB`); the lane stores in range (`xchgsB`); no tail call in `T`
+(`hnt`). -/
 theorem body2_segS {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
     (hF : FStable R F) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(cx.frame : Int))
     (hhi : 0 ≤ R.hi) {fp ra : BitVec 64} {Cd : Int64 → List Directive → Prop}
@@ -379,7 +380,8 @@ theorem body2_segS {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 
     (hcall : CallC2 p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab (fun _ => True))
     (hlane : LaneC p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab)
     (hbuf : NewBufC p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab (fun _ => True))
-    (hprint : PrintCallC p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab) :
+    (hprint : PrintCallC p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab)
+    (hnt : ∀ f is a ts, ¬ T (.tail f is a ts)) :
     ∀ (e : Expr) (env : Scc.Lower.Env) (n : Nat) (l : Scc.IR.Label) (k : Nat) (r : Spike.Lib.LowerShape.Res2)
       (kk : Nat) (pc : Int64) (lits : List (String × Scc.Lower.LitV)) (cs bufs : List (String × Nat)),
       Spike.Lib.LowerShape.lowerC2 lcx env n l k e = some r → Fresh env n →
@@ -397,7 +399,7 @@ theorem body2_segS {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 
     (subC2_of hf h1 h16 hF hR hal hlo hhi hCd hW₀ hW hWp lcx tp)
     (pureMv2_of lcx tp) (splitMv2_of lcx tp) (unpackMv2_of lcx tp)
     (ifC2_of hf h1 h16 hF hR hal hlo hhi hCd hW₀ hW lcx tp)
-    (retC2_of hf h1 h16 hF hR hal hlo hhi hCd hW₀ hW lcx tp)
+    (retC2_of hf h1 h16 hF hR hal hlo hhi hCd hW₀ hW lcx tp) hnt
 
 end Body2SegOf
 

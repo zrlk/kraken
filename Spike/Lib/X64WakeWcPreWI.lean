@@ -80,14 +80,15 @@ theorem nodeW_fsld_pre {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K o
     (hph : ph (p + Int64.ofNat z).toBitVec.toNat = ph p.toBitVec.toNat)
     (ha : ∀ σ c, n.J σ c → σ.regs.fsBase.toBitVec + k.toBitVec = a)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨a, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (ha8 : a.toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F n :=
   Spike.Lib.X64.Rt.nodeW_pre hI hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := Spike.Lib.X64.Rt.cellOf hI hb he hs hn hpc
     have ha' : fsAddr s z { base := none, idx := none, disp := .int64 k } = a := by
       rw [← ha σ c hJ]
       simp [fsAddr, eaddr, AddrExpr.interp, ConstExpr.interp, hA.regs]
-    have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (agrees_of_decls hdc _ _)
+    have hex := exec_movfs_load_agrees hc ha' (hun _ hD) (Spike.Lib.Align.al_of_toNat ha8) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown', htk⟩ := Spike.Lib.X64Consumer.load_facts (Λ := Λ) (own := own) (Tk := Tk) (k := .plain)
       (s := s) (z := z) (m := fun v => { s.st.1 with regs := s.st.1.regs.set (.low d .W64) (v.setWidth 64) })
       hmr (fun _ => (Spike.Lib.X64.Rt.next_same hI hpc hph _).2)
@@ -200,17 +201,27 @@ theorem sp0stW_wcG (a : BitVec 64) {ms : Spike.Lib.MemSide isa} {J0 : Spike.Lib.
     rintro s c ⟨-, -, -, -, σ, -, -, hJ, rfl⟩
     obtain ⟨q, o, hj, hlo', hle, e⟩ := slot_box hJ
     exact absurd (e ▸ hbox q o hj hlo' hle) hA
+  by_cases hA8 : A.toNat % 8 = 0
+  case neg =>
+    rintro s c ⟨-, -, -, -, σ, -, -, hJ, rfl⟩
+    obtain ⟨q, o, -, -, -, e⟩ := slot_box hJ
+    refine absurd ?_ hA8
+    have hh8 := q.2.toS.heap8
+    have ho := q.2.toS.off
+    rw [q.2.one] at ho
+    rw [e]
+    exact Spike.Lib.Align.toNat_of_al (Spike.Lib.Align.al_ofNat (by omega))
   obtain ⟨hmw, hun, hno⟩ := hA
   refine nodeW_wcG (TkW := fun _ => False) (rS := rS) hlab hsite
     (Spike.Lib.X64.Rt.nodeW_st_pre hI (Λ := Λ) (rS := rS) (lbl := fun _ => none) (ownOf := ownW L a)
-      (fun _ => rfl) hb rfl rfl c0N_cfacts hf.1 (fun _ _ h => h) hf.2 ?_ hmw hun hno) f0 f3 ?_
+      (fun _ => rfl) hb rfl rfl c0N_cfacts hf.1 (fun _ _ h => h) hf.2 ?_ hmw hun hno (ha8 := hA8)) f0 f3 ?_
   · rintro σ c ⟨-, c', hJ, rfl⟩
     exact bAddr_box hJ
   · rintro s c ⟨h1, h2, h3', h4', σ, hA, hF, hJ, hsA⟩
     have hc := Spike.Lib.X64.Rt.cellOf hI hb rfl h1 h2 h4'
     have ha' : eaddr s 3 (mB .rcx 0) = A :=
       (eaddr_mB s 3 .rcx 0).trans (by rw [hA.regs, ← hsA]; exact bAddr_box hJ)
-    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_store_agrees hc ha' (hun _ hF) (agrees_of_decls h3' _ _),
+    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_store_agrees hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat hA8) (agrees_of_decls h3' _ _),
       fun s' hu => ?_⟩
     simp only [TreeLeaf] at hu
     obtain ⟨_, rfl⟩ := hu; rfl
@@ -222,7 +233,8 @@ theorem proW_wcG (a : BitVec 64) (hR : R.OK) (hRlo : R.lo ≤ -72) (hhi : 0 ≤ 
     {ms : Spike.Lib.MemSide isa} {J0 : Spike.Lib.X64.AS → Spike.Lib.Ctl → Prop} {tp : UInt64}
     (htp : ∀ σ c, J0 σ c → σ.regs.fsBase = tp)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨Spike.Lib.X64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownG L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F ms (L.lab "wc_main") 64 8 ".Lwc_main.stk" 5 9 3 6 4 [(.rdi, -8, 4)] J0 := by
   have h := wake_wcPro
@@ -268,7 +280,7 @@ theorem proW_wcG (a : BitVec 64) (hR : R.OK) (hRlo : R.lo ≤ -72) (hhi : 0 ≤ 
     have hbL : blockAtB L.prog ".Lwc_main.chk" 5 [(fsDir .r11 8, 9)] = true := by rw [hp]; exact bLd
     refine nodeW_wcG (TkW := fun _ => False) (rS := rS) hlab hsite
       (nodeW_fsld_pre hI (Λ := Λ) (rS := rS) (lbl := fun _ => none) hbL rfl
-        (by show L.lab "wc_main" + 1 + 3 + _ = _; rw [h4]) c0N_cfacts hf.1 (fun _ _ h => h) hf.2 ?_ hmr hun)
+        (by show L.lab "wc_main" + 1 + 3 + _ = _; rw [h4]) c0N_cfacts hf.1 (fun _ _ h => h) hf.2 ?_ hmr hun (ha8 := hL8))
       (by show freeN (L.lab "wc_main" + 1 + 3 + Int64.ofNat 5).toBitVec.toNat = true; rw [h4]; exact f5)
       (by show freeN (L.lab "wc_main" + 1 + 3 + Int64.ofNat 5 + Int64.ofNat 9).toBitVec.toNat = true
           rw [e14]; exact f14) ?_
@@ -282,7 +294,7 @@ theorem proW_wcG (a : BitVec 64) (hR : R.OK) (hRlo : R.lo ≤ -72) (hhi : 0 ≤ 
           rw [congrFun hxs σ0, htp _ _ hJ0]; rfl]
         simp [fsAddr, eaddr, AddrExpr.interp, ConstExpr.interp, hA.regs]
       refine ⟨_, _, hc, fun w w' h => (by cases h),
-        exec_movfs_load_agrees hc ha' (hun _ hF) (agrees_of_decls h3' _ _), fun s' hu => ?_⟩
+        exec_movfs_load_agrees hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat hL8) (agrees_of_decls h3' _ _), fun s' hu => ?_⟩
       simp only [TreeLeaf] at hu
       obtain ⟨_, rfl⟩ := hu; rfl
   · exact blkW_wcG hp hlo hΛ hlab a hsite (l := ".Lwc_main.chk") (k := 14) bCmp

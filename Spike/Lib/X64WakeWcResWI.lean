@@ -71,7 +71,8 @@ returning to `.x19` (`hra`), with the counter unmapped under `F` (`hunN`,
 for the `lock xaddq`'s step). -/
 theorem resAgree (hlo : L.Λ.code.lo = lo) (rS : Range) (a : BitVec 64) (hR : R.OK) (hlo' : R.lo ≤ -40) (hhi : 8 ≤ R.hi)
     (q : ResG) (hn : q.n = 0#64) (hra : q.g.ra = (L.lab ".Lwc_main.x1").toBitVec)
-    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none) :
+    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, ReserveW (ResAgW L a) (fun _ _ => False) L.exe L.endPc R F q i := by
   have hin := Spike.Lib.X64.Flow.WakeWc.wake_reserveIn
   simp only [Spike.Lib.X64.Flow.Reserve.reserveIn, Spike.Lib.X64.Flow.Ret0.AllocTcb.siAt, Bool.and_eq_true] at hin
@@ -112,7 +113,7 @@ theorem resAgree (hlo : L.Λ.code.lo = lo) (rS : Range) (a : BitVec 64) (hR : R.
     have ha' : Kraken.Promising.Lower.X64.eaddr s 5 (mB .rcx 0) = ntA L.lab :=
       (eaddr_mB s 5 .rcx 0).trans (by rw [hA.regs, ← hJ.2.2.2]; simp [Reg64s.get64])
     refine ⟨_, _, hc, fun w w' h => (by cases h),
-      exec_xaddG_agrees (w := .W64) hc ha' (hunN _ hF) (agrees_of_decls h3' _ _), fun s' hu => ?_⟩
+      exec_xaddG_agrees (w := .W64) hc ha' (hunN _ hF) (Spike.Lib.Align.al_of_toNat hN8) (agrees_of_decls h3' _ _), fun s' hu => ?_⟩
     simp only [TreeLeaf] at hu
     obtain ⟨_, rfl⟩ := hu; rfl
   case bnd =>
@@ -158,7 +159,8 @@ theorem reserveW_wcG
     (hR : R.OK) (hlo' : R.lo ≤ -40) (hhi : 8 ≤ R.hi)
     (g : Spike.Lib.X64.Flow.Ret0.AllocTcb.G × Spike.Lib.Ctl) (hra : g.1.ra = (L.lab ".Lwc_main.x1").toBitVec)
     (hmN : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 Λ) true ⟨ntA L.lab, 8⟩ = true)
-    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none) :
+    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, ReserveW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownG L (ntA L.lab)) s)
       (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc R F ⟨g.1, 0#64, g.2⟩ i := by
   let q0 : ResG := ⟨g.1, 0#64, Spike.Lib.X64Consumer.c0⟩
@@ -167,8 +169,8 @@ theorem reserveW_wcG
     (by rw [hp]; exact Spike.Lib.X64.Flow.WakeWc.wake_reserveIn)
     Spike.Lib.X64.Flow.Ret0.Inst.cfacts_c0 hR hlo' hhi q0 rfl (ra := L.lab ".Lwc_main.x1") hra
     (Spike.Lib.X64.WakePh.resPhW hΛ (Tk := fun s => (fun _ : Nat => False) (phW (pcOf s))) hlab hsep
-      (fun _ _ _ _ h => h)) hmN hunN
-  have hag := resAgree hp hlab hsite hlo rS (ntA L.lab) hR hlo' hhi q0 rfl hra hunN
+      (fun _ _ _ _ h => h)) hmN hunN (hN8 := hN8)
+  have hag := resAgree hp hlab hsite hlo rS (ntA L.lab) hR hlo' hhi q0 rfl hra hunN (hN8 := hN8)
   intro i
   have h1 := hW i
   have h2 := hag i

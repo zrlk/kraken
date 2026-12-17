@@ -77,10 +77,10 @@ theorem okb_transfer {ms ms' : MemSide isaLSE2} {lab : Label → Int64} {q : Cal
     (hlo : ∀ o, ms'.lo o → ms.lo o)
     (hhdr : ∀ o, ms'.lo o → o + ms.units q.n q.τ ≤ ms.cells → ms.rt (q.hdrAt ms o) → ms'.rt (q.hdrAt ms o)) :
     q.OKB ms' lab := by
-  obtain ⟨⟨site, hold, n_lt, ctr, heap, room, cells, units, off, accs, rt, mp, grow, hdr⟩, -, term, ev, one⟩ := h
+  obtain ⟨⟨site, hold, n_lt, ctr, heap, room, cells, ctr8, heap8, units, off, accs, rt, mp, grow, hdr⟩, -, term, ev, one⟩ := h
   have ehd : ∀ o, q.hdrAt ms' o = q.hdrAt ms o := fun o => by simp only [Call.hdrAt, hheap]
   have eu : q.u ms' = q.u ms := by simp only [Call.u, hunits]
-  refine ⟨⟨?_, hold, n_lt, hctr ▸ ctr, hheap ▸ heap, hheap ▸ room, hcells ▸ cells, hunits ▸ units, hoff ▸ off,
+  refine ⟨⟨?_, hold, n_lt, hctr ▸ ctr, hheap ▸ heap, hheap ▸ room, hcells ▸ cells, hctr ▸ ctr8, hheap ▸ heap8, hunits ▸ units, hoff ▸ off,
     accs, ?_, ?_, ?_, ?_⟩, hN, term, ev, one⟩
   · exact site.imp id fun ⟨_, h⟩ => ⟨hN, h⟩
   · simpa only [hctr] using hrt rt

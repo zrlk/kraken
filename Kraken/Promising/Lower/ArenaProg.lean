@@ -13,7 +13,7 @@ calls the allocation pilot's runtime leaf `alloc` twice:
   `x10`, its payload in `w11`.
 
 Here: the program, its layout, the explorer driver, `rmwLive`/`Phase1TreeF`/
-`DirsNoFault`, and `arenaP_wcLowerable`. The purity proof is
+`DirsNoFaultIn S` (for every aligned `S`), and `arenaP_wcLowerable`. The purity proof is
 `Lower/ArenaPure.lean`. **No `arena_promising`**: no EnvG protocol of
 `top` lets a thread push more than one node (`Treiber2.split` gives node `w`
 at the first push and the pop token at every later write; `Treiber2Final`
@@ -144,6 +144,11 @@ theorem arenaP_rmwLive : (layout arenaP).rmwLive = true := by rw [Layout.apply_r
 theorem arenaP_phase1F [Executable.ValidLayout (layout arenaP)] : Phase1TreeF (layout arenaP) :=
   phase1TreeF_of_dirs (by dirs_phase1F arenaP)
 
-theorem arenaP_noFault : DirsNoFault (layout arenaP) := by dirs_no_fault' arenaP
+
+/-- No cell faults where `SharedEnv.inv S G` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem arenaP_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout arenaP) G := by
+  dirs_no_fault_in arenaP hS
 
 end Kraken.Promising.Lower.Arena

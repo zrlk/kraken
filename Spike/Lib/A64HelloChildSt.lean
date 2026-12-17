@@ -47,7 +47,7 @@ theorem unmapped_child {x : KState} {tid : Nat} {th : Thread isaLSE2} {r1 : Rang
 theorem StOk.withBW {ms : MemSide isaLSE2} {F : MachineData → Prop} {exe : _root_.Executable} {endPc : Int64}
     {a v : BitVec 64} (h : StOk ms F exe endPc a v)
     (bo : isaLSE2.State → Nat → Spike.Lib.Ctl → (Spike.Lib.Ctl → Prop) → Prop) (we : isaLSE2.State → Spike.Lib.Ctl → Prop) : StOk (ms.withBW bo we) F exe endPc a v :=
-  ⟨h.rt, h.mp, h.G, h.unmapped⟩
+  ⟨h.rt, h.mp, h.G, h.unmapped, h.al⟩
 
 section Place
 
@@ -64,7 +64,8 @@ theorem stOk_pinnedH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memor
     {x : KState} {tid : Nat} {th : Thread isaLSE2} {r1 : Range} {tls : Nat} {lo : Int}
     (hh : handed x tid (r1.lo + r1.size) = some (tid, r1))
     (hsub : r1.Sub (RuntimeLayout.ofPlaceW hpl i).Λ.stackPool) (hlo : -lo ≤ r1.size)
-    {exe : _root_.Executable} {endPc : Int64} :
+    {exe : _root_.Executable} {endPc : Int64}
+    (ha8 : a.toNat % 8 = 0) :
     StOk (helloMs (RuntimeLayout.ofPlaceW hpl i) G lbl lsize) (DFrame (childR (r1.lo + r1.size) lo)
         (childAfter abi x tid th (r1.lo + r1.size) tls).st.st.1) exe endPc a v := by
   have hwf := Spike.Lib.WakeQ.hwf_ofPlaceOK hpl i
@@ -84,7 +85,7 @@ theorem stOk_pinnedH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memor
     omega
   refine ⟨fun ⟨l, b, hl, hx⟩ => hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩,
     ⟨WakeChildSt.stOk_pinned.mapped_K0_pinned hpl i ha, fun _ => ⟨fun k hk => ?_, ?_⟩⟩, hG,
-    unmapped_child hh (by omega) hlo (by omega) (by omega)⟩
+    unmapped_child hh (by omega) hlo (by omega) (by omega), ha8⟩
   · exact .inr (.inr (ha k (by simpa [Scc.Sem.Kernel.locBytes] using hk)))
   · rintro ⟨l, b, hl, hx⟩
     exact hoff 0 (by decide) ⟨l, b, hl, by simpa using hx⟩
@@ -108,10 +109,12 @@ theorem childSt_IH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory}
   have hlo' := WakeChildSt.pinned_lo_le hpl i
   rcases ha with rfl | rfl
   · refine stOk_pinnedH hpl i hm (fun k hk => ?_) hG hh hsub hlo
+      (WakeChildSt.pinA_al hpl i (c := 24) (by decide) (by decide))
     have := WakeChildSt.tcb_pinned hpl i (j := 3) (by decide) (by decide) k hk
     rw [show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl, WakeChildSt.pinA_add hpl i (by decide)]
     exact this
   · refine stOk_pinnedH hpl i hm (fun k hk => ?_) hG hh hsub hlo
+      (WakeChildSt.pinA_al hpl i (c := 160) (by decide) (by decide))
     rw [show (160#64 : BitVec 64) = BitVec.ofNat 64 160 from rfl, WakeChildSt.pinA_add hpl i (by decide)]
     simp only [Range.contains]; omega
 

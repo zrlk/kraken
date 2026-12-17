@@ -137,12 +137,13 @@ theorem seg_childStubNNA {Q : Frag isa} (hp : Lays exe SccCode.wakeCells kp)
     (hown : OwnAt ms exe endPc ((_root_.Executable.labels exe).label ".Lscc_rt_thr_worker.x0") tp tp)
     (hSx : StOk ms F (tp + 24#64) 1#64)
     (hZc : ∀ i, NodeZA Z exe endPc R F (cN (_root_.Executable.labels exe).label cW A B tp sp0 i) (cBlk i))
-    (hZ : ThrZA Z exe endPc (thrR R) F ms cW c1 c2 c3 A B tp (sp0 - 8#64)) :
+    (hZ : ThrZA Z exe endPc (thrR R) F ms cW c1 c2 c3 A B tp (sp0 - 8#64))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms (At exe endPc R F (childN (_root_.Executable.labels exe).label cW A B tp sp0)) Q := by
   have hlo8 : R.lo ≤ -8 := by omega
   have hhi8 : -8 < R.hi := by omega
   refine SegTC.seq (seg_childNNA hp hend wake_childIn hF hR hlo hhi hZc) ?_
-  refine (seg_thrWorkerNNA hp hend (FStable.thrR hF hR hlo8 hhi8) (thrR_ok hR hlo8 hhi8)
+  refine (seg_thrWorkerNNA (hlbl8 := hlbl8) hp hend (FStable.thrR hF hR hlo8 hhi8) (thrR_ok hR hlo8 hhi8)
     (by show R.lo + 8 ≤ -120; omega) (by show 8 ≤ R.hi + 8; omega) hlim hlimW hsplit hdm ht hev hv htag hevb
     hvb hc2 hK hS htp4 htu hhu hevu hvu hc3 hret3 hT hown hSx hZ).mono_pre fun s c h => At.toThr h ?_
   rintro σ c ⟨h1, h2, h3, -, h5, h6, -⟩
@@ -175,7 +176,8 @@ theorem seg_childPreNNA'M {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {
       (stacksA lab).toNat + 32768 ≤ (tcbOf lab q).toNat + 8)
     (hK : ms.K = some Scc.Sem.X64.abi)
     (hpw : ∃ d, p.find? (·.name == "worker") = some d ∧ d.body = workerBody ∧ d.arg = "a" ∧ d.argTy = workerTy)
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isa) (cA meW : Nat), cA < 2 ^ 64 ∧ meW < 2 ^ 64 ∧ t.1.threads = #[th] ∧
       (th.st.st.1.regs.get64 .r12).toNat = cA ∧ (th.st.st.1.regs.get64 .rbx).toNat = meW ∧
       callOf abi th = some (.clone (r1.lo + r1.size) (tcbOf lab q).toNat) ∧
@@ -258,8 +260,13 @@ theorem seg_childPreNNA'M {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {
   replace l1 := hrt0 _ l1
   replace l2 := hmp0 _ l2
   replace l4 := fun v hv => l4 v (hG0 _ _ hv)
-  refine seg_childStubNNA hp hend (FStable.dframe _ _) hR hlo' hhi'
-    ⟨l1, l2, l3, fun v hv => ?_⟩ ⟨l1, l2, l3, fun v hv => ?_⟩
+  have hal8 : (BitVec.ofNat 64 (tcbOf lab q).toNat + (8 : Int64).toBitVec).toNat % 8 = 0 := by
+    have := hA.al
+    rw [show (8 : Int64).toBitVec = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add, BitVec.toNat_ofNat,
+      Nat.mod_mod_of_dvd _ (by decide : 8 ∣ 2 ^ 64)]
+    omega
+  refine seg_childStubNNA (hlbl8 := hlbl8) hp hend (FStable.dframe _ _) hR hlo' hhi'
+    ⟨l1, l2, l3, fun v hv => ?_, hal8⟩ ⟨l1, l2, l3, fun v hv => ?_, hal8⟩
     (kid_split hdf hb ha hty w1 w2) ?_ (d := "d") (a := .var "c") (b := .lit 1)
     (e1 := .let_ "w" (.ext .unpark (.var "j")) (.ret .unit)) rfl rfl
     (by rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcA]) htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, ValRep, ValRepT])
@@ -300,7 +307,8 @@ theorem seg_childPreNNA' {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {m
       (stacksA lab).toNat + 32768 ≤ (tcbOf lab q).toNat + 8)
     (hK : ms.K = some Scc.Sem.X64.abi)
     (hpw : ∃ d, p.find? (·.name == "worker") = some d ∧ d.body = workerBody ∧ d.arg = "a" ∧ d.argTy = workerTy)
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isa) (cA meW : Nat), cA < 2 ^ 64 ∧ meW < 2 ^ 64 ∧ t.1.threads = #[th] ∧
       (th.st.st.1.regs.get64 .r12).toNat = cA ∧ (th.st.st.1.regs.get64 .rbx).toNat = meW ∧
       callOf abi th = some (.clone (r1.lo + r1.size) (tcbOf lab q).toNat) ∧
@@ -345,7 +353,7 @@ theorem seg_childPreNNA' {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {m
               (childAfter abi t.2 0 th (r1.lo + r1.size) (tcbOf lab q).toNat).st.st.1)
             (childN (_root_.Executable.labels exe).label (kidC T w1 w2) (BitVec.ofNat 64 cA)
               (BitVec.ofNat 64 meW) (BitVec.ofNat 64 (tcbOf lab q).toNat) (BitVec.ofNat 64 (r1.lo + r1.size)))) Q) :=
-  seg_childPreNNA'M hp hend h hX hPC (fun _ h => h) (fun _ h => h) (fun _ _ h => h) hr1 hbd htls hout hK hpw T
+  seg_childPreNNA'M (hlbl8 := hlbl8) hp hend h hX hPC (fun _ h => h) (fun _ h => h) (fun _ _ h => h) hr1 hbd htls hout hK hpw T
 
 /-- **`seg_childPreNN` with `Z` at every node's states**: same hypotheses;
 the child's segment given `ThrZA` (at `thrR` of the child's region and its
@@ -363,7 +371,8 @@ theorem seg_childPreNNA {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms
       (stacksA lab).toNat + 32768 ≤ (tcbOf lab q).toNat + 8)
     (hK : ms.K = some Scc.Sem.X64.abi)
     (hpw : ∃ d, p.find? (·.name == "worker") = some d ∧ d.body = workerBody ∧ d.arg = "a" ∧ d.argTy = workerTy)
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isa) (cA meW : Nat), t.1.threads = #[th] ∧
       callOf abi th = some (.clone (r1.lo + r1.size) (tcbOf lab q).toNat) ∧
       ∀ w1 w2 : TermRun.Word,
@@ -408,7 +417,7 @@ theorem seg_childPreNNA {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms
             (childN (_root_.Executable.labels exe).label (kidC T w1 w2) (BitVec.ofNat 64 cA)
               (BitVec.ofNat 64 meW) (BitVec.ofNat 64 (tcbOf lab q).toNat) (BitVec.ofNat 64 (r1.lo + r1.size)))) Q) := by
   obtain ⟨th, cA, meW, -, -, hth, -, -, hcall, hw⟩ :=
-    seg_childPreNNA' (Q := Q) (Z := Z) hp hend h hX hPC hr1 hbd htls hout hK hpw T
+    seg_childPreNNA' (hlbl8 := hlbl8) (Q := Q) (Z := Z) hp hend h hX hPC hr1 hbd htls hout hK hpw T
   exact ⟨th, cA, meW, hth, hcall, hw⟩
 
 /-- info: 'Spike.Lib.X64.Flow.Worker.Wake.Child.seg_childPreNNA' depends on axioms: [propext, Classical.choice, Quot.sound] -/

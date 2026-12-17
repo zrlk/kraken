@@ -32,9 +32,12 @@ also inlining of small leaf functions (`Scc.Be.Inline`) first; 4 (the default), 
 clean-up `Scc.Be.Opt` after them and the selection improvements of the emitter (`AF.sel`:
 fall-through instead of a jump to the next block, `sub` into its second operand's register as
 `neg; add`); 5, also heap references in callee-saved registers (`Alloc.candidates` with `refs`;
-see "References in registers"). The IR passes run only
-on programs without restricted functions (whose boundary checks were computed on the lowering
-as it is); the GC tables, the stack need and every check then work on the rewritten IR. With
+see "References in registers"). The IR passes run on every program, restricted functions
+included (`passesR`): restricted functions are unchecked before the passes (so inlining and
+loops leave them alone, and only `Scc.Be.Opt` rewrites them), their byte budgets are checked
+again on the rewritten IR, and a restricted function over its budget there keeps its body from
+before the passes. The driver computes the boundary checks on the IR it emits
+(`Scc.Be.DriverX64.emitAllR`); the GC tables, the stack need and every check work on that IR. With
 `--granule` (and so `--host raw`) the passes and the allocation run as without it, but the
 selection improvements do not (`sel`: no block is entered by fall-through), and the granule pass
 and the raw unit's routine table (`Scc.Lower.X64.KabiUnit.unitE`) take the allocated items.
@@ -800,14 +803,63 @@ def itemsMaps (o : Opts) (granule : Bool) (orig p : IR.Program) :
       pure (its, ms, info, none)
   post p2 parts
 
-/-- The emission of a lowered program: `itemsMaps`, and every other field as
-`Scc.Lower.X64.emitAll` computes it from the items (format 1 GC tables); with the record for the
-version 2 tables (`GcTabV2.withTables`, which the driver applies at level 5). -/
-def emitAll (o : Opts) (granule : Bool) (l : Scc.Lower.Lowered) :
+/-- **IR passes with restricted functions** (see "Levels"): the lowering `l` with its restricted
+functions unchecked (`Restricted.apply`), and that lowering after `pass`.
+The restricted functions' byte budgets are checked on the rewritten IR (`Restricted.applyE`);
+each restricted function over its budget there gets back its body from before the passes, and
+the budgets are checked once more; if one is over again (a caller of a function given back),
+every restricted function gets back its body from before the passes, as without the passes
+(their needs are then those `l0` was accepted with). Any other refusal of `applyE` (a non-tail cycle, a boundary
+check over `maxCheck`) is a refusal. On a program without restricted declarations: `l` and
+`pass l.ir`. -/
+def passesRWith (pass : IR.Program → IR.Program) (l : Scc.Lower.Lowered) :
+    Except String (Scc.Lower.Lowered × Scc.Lower.Lowered) := do
+  let (l0, _) ← Scc.Lower.Restricted.apply .x64 l
+  let p := pass l0.ir
+  match Scc.Lower.Restricted.applyE .x64 { l0 with ir := p } with
+  | .ok (l1, _) => pure (l0, l1)
+  | .error (.other m) => throw m
+  | .error (.budget over) =>
+    let back (names : List IR.Sym) (f : IR.Func) : IR.Func :=
+      if names.contains f.name then (l0.ir.funcs.find? (·.name == f.name)).getD f else f
+    let retry (names : List IR.Sym) :=
+      Scc.Lower.Restricted.applyE .x64 { l0 with ir := { p with funcs := p.funcs.map (back names) } }
+    match retry (over.map (·.1)) with
+    | .ok (l1, _) => pure (l0, l1)
+    | .error (.other m) => throw m
+    | .error (.budget _) =>
+      -- a caller of a reverted function over its budget now: every restricted function back
+      match retry ((Scc.Lower.Restricted.syms l0.checked.prog).map (·.1)) with
+      | .ok (l1, _) => pure (l0, l1)
+      | .error r => throw r.msg
+
+/-- `passesRWith` with the passes of level `n`. These never take a restricted function over its
+budget: inlining and loops leave unchecked functions alone (`Scc.Be.Inline.inlinable`,
+`Scc.Be.Inline.inlineFunc`, `Scc.Be.Loop.applies`), and `Scc.Be.Opt.opt` only drops
+instructions, blocks and calls or rewrites operands into registers and immediates the function
+already has, so a function's registers, calls and tail calls (its frame and its callees, as
+`Restricted.applyE` counts them) only shrink. The fallback guards passes that may grow a frame.
+
+The byte budgets and boundary checks `Restricted.applyE` computes on the emitted IR hold for this
+emitter's code: `emitFuncA` gives every function the spill-all frame `frameOf` (`push %rbp`, then
+`sub %rsp, size`), which is `Scc.Lower.frameE`'s frame; the callee-saved saves of level 5 go to
+freed slot words inside it (`savesOf`), outgoing arguments to its outgoing area, tail-call
+arguments to the caller's area above it; and the grow stub's pushes are taken only by
+stack-checked functions, never restricted ones. -/
+def passesR (n : Nat) (l : Scc.Lower.Lowered) :
+    Except String (Scc.Lower.Lowered × Scc.Lower.Lowered) :=
+  passesRWith (passes n) l
+
+/-- The emission of a lowered program: `itemsMaps` of the lowering after `passesRWith pass`
+(by default `passesR o.level`; tests pass others), and every
+other field as `Scc.Lower.X64.emitAll` computes it from the items (format 1 GC tables); with the
+record for the version 2 tables (`GcTabV2.withTables`, which the driver applies at level 5). The
+restricted boundary checks are not written here (`Scc.Be.DriverX64.emitAllR`). -/
+def emitAll (o : Opts) (granule : Bool) (l : Scc.Lower.Lowered)
+    (pass : IR.Program → IR.Program := passes o.level) :
     Except String (Emitted × GcTabV2.Info) := do
-  let orig := l.ir
-  let l := if !(Scc.Lower.Restricted.syms l.checked.prog).isEmpty
-    then l else { l with ir := passes o.level l.ir }
+  let (l0, l) ← passesRWith pass l
+  let orig := l0.ir
   let (ir, (items, sps), info) ← itemsMaps o granule orig l.ir
   let l := { l with ir }
   let tables := tablesOf l.ir items none

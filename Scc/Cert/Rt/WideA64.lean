@@ -135,13 +135,13 @@ theorem toEv_w8 {ds : Decls} (hds : DeclsWide ds) {e : Effects} (h : EW e) : Wid
   induction h with
   | done | unimplemented | unaligned_sp | syscall => simp only [toEv]; trivial
   | nonmem_load _ ih | sync_load _ ih =>
-    simp only [toEv]; exact access_any fun _ v => ih _ _
+    simp only [toEv, accessH]; exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_any fun _ v => ih _ _
   | nonmem_store _ ih =>
-    simp only [toEv]; exact access_w8 hds fun _ hl => ⟨hl, fun _ => ih _⟩
+    simp only [toEv, accessH]; exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_w8 hds fun _ hl => ⟨hl, fun _ => ih _⟩
   | sync_store _ ih =>
-    simp only [toEv]; exact access_w8 hds fun _ hl => ⟨hl, fun _ => ih _ _⟩
+    simp only [toEv, accessH]; exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_w8 hds fun _ hl => ⟨hl, fun _ => ih _ _⟩
   | rmw _ ih =>
-    simp only [toEv]; exact access_w8 hds fun _ hl => ⟨hl, fun _ => ih _ _⟩
+    simp only [toEv, accessH]; exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_w8 hds fun _ hl => ⟨hl, fun _ => ih _ _⟩
   | fence _ ih => simp only [toEv]; exact fun _ => ih _
   | require_read_access _ ih | require_write_access _ ih | require_exec_access _ ih =>
     simp only [toEv]; exact ih _
@@ -149,10 +149,13 @@ theorem toEv_w8 {ds : Decls} (hds : DeclsWide ds) {e : Effects} (h : EW e) : Wid
     cases inst <;> simp only [toEv]
     all_goals first | trivial | exact fun i => ih _
   | sync_load_pair _ ih =>
-    simp only [toEv]
+    simp only [toEv, accessH]
     split
-    · exact access_any fun _ v => ih _ _ _
-    · exact access_any fun _ v1 => access_any fun _ v2 => ih _ _ _
+    · exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_any fun _ v => ih _ _ _
+    · split
+      · trivial
+      · exact EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_any fun _ v1 =>
+          EvTree.accessChecked_of (P := Wide8Tree) (fun _ => trivial) fun _ => access_any fun _ v2 => ih _ _ _
 
 /-! ## The instruction semantics of the fragment -/
 
@@ -320,6 +323,7 @@ theorem lse2Effects_ew {s : State} (he : ExeWide s.exe) {e : Effects} (h : lse2E
 /-- **The FEAT_LSE2 semantics on the fragment writes words only.** -/
 theorem execLSE2_w8 {s : State} (hs : WideSt s) {t : EvTree State} (h : execLSE2 s = some t) : Wide8Tree t := by
   unfold execLSE2 at h
+  simp only [State.toEv_declsLSE2, State.toEvCASP_declsLSE2] at h
   split at h
   · cases h
   · split at h
@@ -339,11 +343,8 @@ theorem execLSE2_w8 {s : State} (hs : WideSt s) {t : EvTree State} (h : execLSE2
           · simp [Directive.wideOk, Operation.wideOk] at hw
           · cases hx
         · cases hx
-      · unfold exec at h
-        split at h
-        · cases h
-        · cases h
-          exact wide8Tree_map _ (toEv_w8 hs.1 (step_ew hs.2 _))
+      · cases h
+        exact wide8Tree_map _ (toEv_w8 hs.1 (step_ew hs.2 _))
 
 open Scc.Sem in
 /-- **The canonical AArch64 certification semantics on the fragment writes
@@ -387,14 +388,14 @@ theorem toEv_fit {ds : Decls} {e : Effects} (h : EW e) : Fit64Tree (toEv ds e) :
   induction h with
   | done | unimplemented | unaligned_sp | syscall => simp only [toEv]; trivial
   | nonmem_load _ ih | sync_load _ ih =>
-    simp only [toEv]; exact access_fit fun _ v => ih _ _
+    simp only [toEv, accessH]; exact EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun _ v => ih _ _
   | nonmem_store _ ih =>
-    simp only [toEv]; exact access_fit fun _ => ⟨fit64_setWidth _ _, fun _ => ih _⟩
+    simp only [toEv, accessH]; exact EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun _ => ⟨fit64_setWidth _ _, fun _ => ih _⟩
   | sync_store _ ih =>
-    simp only [toEv]; exact access_fit fun _ => ⟨fit64_setWidth _ _, fun _ => ih _ _⟩
+    simp only [toEv, accessH]; exact EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun _ => ⟨fit64_setWidth _ _, fun _ => ih _ _⟩
   | rmw _ ih =>
-    simp only [toEv]
-    refine access_fit fun l => ⟨fun old v he => ?_, fun _ => ih _ _⟩
+    simp only [toEv, accessH]
+    refine EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun l => ⟨fun old v he => ?_, fun _ => ih _ _⟩
     obtain ⟨x, -, rfl⟩ := Option.map_eq_some_iff.mp he
     exact fit64_setWidth _ x
   | fence _ ih => simp only [toEv]; exact fun _ => ih _
@@ -404,14 +405,18 @@ theorem toEv_fit {ds : Decls} {e : Effects} (h : EW e) : Fit64Tree (toEv ds e) :
     cases inst <;> simp only [toEv]
     all_goals first | trivial | exact fun i => ih _
   | sync_load_pair _ ih =>
-    simp only [toEv]
+    simp only [toEv, accessH]
     split
-    · exact access_fit fun _ v => ih _ _ _
-    · exact access_fit fun _ v1 => access_fit fun _ v2 => ih _ _ _
+    · exact EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun _ v => ih _ _ _
+    · split
+      · trivial
+      · exact EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun _ v1 =>
+          EvTree.accessChecked_of (P := Fit64Tree) (fun _ => trivial) fun _ => access_fit fun _ v2 => ih _ _ _
 
 /-- **The FEAT_LSE2 semantics on the fragment writes 64-bit values only.** -/
 theorem execLSE2_fit {s : State} (hs : WideSt s) {t : EvTree State} (h : execLSE2 s = some t) : Fit64Tree t := by
   unfold execLSE2 at h
+  simp only [State.toEv_declsLSE2, State.toEvCASP_declsLSE2] at h
   split at h
   · cases h
   · split at h
@@ -431,11 +436,8 @@ theorem execLSE2_fit {s : State} (hs : WideSt s) {t : EvTree State} (h : execLSE
           · simp [Directive.wideOk, Operation.wideOk] at hw
           · cases hx
         · cases hx
-      · unfold exec at h
-        split at h
-        · cases h
-        · cases h
-          exact fit64Tree_map _ (toEv_fit (step_ew hs.2 _))
+      · cases h
+        exact fit64Tree_map _ (toEv_fit (step_ew hs.2 _))
 
 open Scc.Sem in
 /-- **The canonical AArch64 certification semantics on the fragment writes
@@ -471,7 +473,7 @@ theorem leaf_map {σ τ : Type} (f : σ → τ) : ∀ {t : EvTree σ} {y : τ}, 
 instruction changes the machine state only. -/
 theorem execLSE2_leaf {s : State} {t : EvTree State} (h : execLSE2 s = some t) {s' : State} (hl : TreeLeaf t s') :
     s'.exe = s.exe ∧ s'.decls = s.decls := by
-  unfold execLSE2 exec at h
+  unfold execLSE2 at h
   split at h
   · cases h
   · split at h

@@ -57,7 +57,7 @@ example {rS : Scc.Sem.Range} {c0 : Spike.Lib.Ctl} {ms : Spike.Lib.MemSide isaLSE
     SwUW (fun s c => Spike.Lib.A64Consumer.SFacts SccCode.ret0Λ μ0 own rS Tk SccCode.ret0Λ.static s c Dt) (Kr rS) p lbl
       Spike.Lib.A64.Flow.Ret0.Mem.ret0Exe Spike.Lib.A64.Flow.Ret0.Mem.ret0End R
       (fun m => F m ∧ Spike.Lib.A64.Flow.Ret0.StackM rS m) ms rS 134217736#64 top c0 80 ret0MC 32 32 (ret0Post c0) :=
-  swUW_gen_dt (Post := ret0Post c0) ret0_instOk Spike.Lib.A64.Flow.Ret0.ret0_startTailIn ret0_mainUIn hC0
+  swUW_gen_dt (hT8 := by rw [Spike.Lib.A64.Flow.Ret0.Inst.limA_tcb0]; decide) (Post := ret0Post c0) ret0_instOk Spike.Lib.A64.Flow.Ret0.ret0_startTailIn ret0_mainUIn hC0
     (fun _ _ h => h.1 ▸ hC0) ret0_mainPh ret0_swPh h16 hok (by decide) (by decide) (by decide) (by decide)
     (by decide) ret0_limMapped hsub hfit hU
 

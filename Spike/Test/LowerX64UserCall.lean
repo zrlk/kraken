@@ -81,7 +81,7 @@ theorem ret0_userCallW {top : BitVec 64} (h8 : top.toNat % 8 = 0) (hok : (swR to
   have hph : bodyPhOk okPc ph (fun _ => false) labT ret0Cells mainFr ".Lwc_main.entry" 0 ret0Res.insts ret0Res.ret
       (Int64.ofBitVec ((_root_.Executable.labels ret0Exe).label ret0MC.sp0).toBitVec) = true := by
     rw [Spike.Lib.X64.Flow.Ret0.Inst.ret0_labT]; exact ret0_bodyPh
-  exact userCallW_of_fn main0_accepted mainFr_ok mainFr_small ret0_proInC ret0_lower0 ret0_bodyIn ret0_instOk
+  exact userCallW_of_fn (hL8 := by rw [Spike.Lib.X64.Flow.Ret0.Inst.limA_tcb0]; decide) main0_accepted mainFr_ok mainFr_small ret0_proInC ret0_lower0 ret0_bodyIn ret0_instOk
     hb8 (by decide) (by rw [mainFr_size]; decide) (by decide) hph ret0_proPhFr cfacts_c0 ret0_limMapped
     (fun _ h => (hF' _ h).1.1.2) hsub hfit
     (fun _ h hc => stackOff_callee hR hb8 (by show (8 - 80 : Int) % 8 = 0; decide)

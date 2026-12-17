@@ -3,7 +3,9 @@ CoreLang.CodeKind : Type
 CoreLang.ECounter : Type
 CoreLang.Idx : Type
 CoreLang.Kind : Type
+CoreLang.LCell : Type
 CoreLang.Mode : Type
+CoreLang.Opq.lent : CoreLang.Idx → CoreLang.LCell → CoreLang.Idx → CoreLang.Opq
 CoreLang.Opq.winD : CoreLang.Idx → CoreLang.Idx → Nat → Bool → CoreLang.Wd → CoreLang.Opq
 CoreLang.Pred : Type
 CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
@@ -96,3 +98,7 @@ CoreTyping.TyEqS : CoreTerm.Cx → Nat → CoreLang.Ty → CoreLang.Ty → Prop
     CoreTyping.IEq cx d l l2 →
       CoreTyping.TyEqS cx d (CoreLang.Ty.opq (CoreLang.Opq.winD i l al wr mw))
         (CoreLang.Ty.opq (CoreLang.Opq.winD i2 l2 al wr mw))
+  | CoreTyping.TyEqS.lent : ∀ {cx : CoreTerm.Cx} {d : Nat} {i k i2 k2 : CoreLang.Idx} {c : CoreLang.LCell},
+  CoreTyping.IEq cx d i i2 →
+    CoreTyping.IEq cx d k k2 →
+      CoreTyping.TyEqS cx d (CoreLang.Ty.opq (CoreLang.Opq.lent i c k)) (CoreLang.Ty.opq (CoreLang.Opq.lent i2 c k2))

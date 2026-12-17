@@ -65,7 +65,8 @@ theorem hWe_W0SHX (hsep : Spike.Lib.X64.PhRec.TcbSep L) (ha : tcbM L ≠ a)
     (hR : R.OK) (hRlo : R.lo ≤ -288) (hhi : 8 ≤ R.hi)
     {J : FAS → Ctl → Prop} {tp : UInt64} (hJ : ∀ σ c, J σ c → c = c0 ∧ σ.regs.fsBase = tp)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 L.Λ) false ⟨Spike.Lib.X64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     ∀ s c, At L.exe L.endPc R F (mNC L.lab R J) s c →
       WSHFg (ownGHXW L a) L ar p Dt Cl Ctx lbl lsize frM X0 [] s c := by
   intro s c h
@@ -96,7 +97,8 @@ theorem hWe_WSX (hsep : Spike.Lib.X64.PhRec.TcbSep L) (ha : tcbM L ≠ a)
     (hR : R.OK) (hRlo : R.lo ≤ -288) (hhi : 8 ≤ R.hi)
     {J : FAS → Ctl → Prop} {tp : UInt64} (hJ : ∀ σ c, J σ c → c = c0 ∧ σ.regs.fsBase = tp)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 L.Λ) false ⟨Spike.Lib.X64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     ∀ s c, At L.exe L.endPc R F (mNC L.lab R J) s c →
       Spike.Lib.X64.HelloPh.StartWcS.WSg (ownGHXW L a) L ar p Dt Cl Ctx lbl lsize frM X0 s c [] :=
   hWe_W0SHX hp hlo hΛ hlab hsite hcl hX0 hc0 hpl0 hsep ha hW hb hR hRlo hhi hJ hmr hun

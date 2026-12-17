@@ -154,14 +154,15 @@ theorem main_wc_segWS (hK : (ms []).K = some abi) (hK' : (ms [fr]).K = some abi)
     (hmem0 : ∀ q : Call, q.OKB (ms []) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 (ms []).ctr ∨ ∃ o, o + (ms []).units q.n q.τ ≤ (ms []).cells ∧
         a.toNat = q.hdrAt (ms []) o) →
-      ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+      ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms
       ((At exe endPc (mR R) (mF R F m0 σC)
         (pN (_root_.Executable.labels exe).label Jp Jp' J1 J2 J2' J3 J4 J5 .s0)).at [fr])
       (Frag.at (fun s c => ∃ m1 σ1, At exe endPc (wcR R D) (wcF R D F m1 σ1)
         (wXH (ms []) (_root_.Executable.labels exe).label
           (wcJ0 (mWC (_root_.Executable.labels exe).label σC Jr1).J σ1) .abort) s c ∧ TP t s) []) :=
-  Spike.Lib.A64.Flow.HelloM.hello_main_post_segWST hp hend hK' (by omega) hD16 hF hR hal hlo hloD hhi hfr
+  Spike.Lib.A64.Flow.HelloM.hello_main_post_segWST (hlbl8 := hlbl8) hp hend hK' (by omega) hD16 hF hR hal hlo hloD hhi hfr
     hP.hJpT hP.hW hP.hra hP.hmem hP.hr0 hP.h1 hP.h2 hP.hr2 hP.h3 hP.h4 hP.hfen hP.hedge
     (Q := fun m1 σ1 s c => At exe endPc (wcR R D) (wcF R D F m1 σ1)
       (wXH (ms []) (_root_.Executable.labels exe).label
@@ -220,7 +221,8 @@ theorem hello_main_wc_segWS (hK : (ms []).K = some abi) (hK' : (ms [fr]).K = som
     (hmem0 : ∀ q : Call, q.OKB (ms []) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 (ms []).ctr ∨ ∃ o, o + (ms []).units q.n q.τ ≤ (ms []).cells ∧
         a.toNat = q.hdrAt (ms []) o) →
-      ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
+      ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms ((At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_main", ⟨0, []⟩, J⟩).at [])
       (fun s c fs => Frag.at (fun s c => ∃ m0 σC m1 σ1, At exe endPc (wcR R D) (wcF R D F m1 σ1)
           (wXH (ms []) (_root_.Executable.labels exe).label
@@ -237,7 +239,7 @@ theorem hello_main_wc_segWS (hK : (ms []).K = some abi) (hK' : (ms [fr]).K = som
       (Frag.at (fun s c => ∃ m0 σC m1 σ1, At exe endPc (wcR R D) (wcF R D F m1 σ1)
           (wXH (ms []) lab (wcJ0 (mWC lab σC (Jr1 m0 σC)).J σ1) .abort) s c ∧ TP t s) []) :=
     SegWS.exists_pre fun m0 => SegWS.exists_pre fun σC =>
-      (main_wc_segWS hK hK' hp hend hD hD16 hF hR hal hlo hloD hhi hfr (hP m0 σC) hmem0).mono_post
+      (main_wc_segWS (hlbl8 := hlbl8) hK hK' hp hend hD hD16 hF hR hal hlo hloD hhi hfr (hP m0 σC) hmem0).mono_post
         fun _ _ _ ⟨⟨m1, σ1, h⟩, e⟩ => ⟨⟨m0, σC, m1, σ1, h⟩, e⟩
   refine SegWS.seq_or (hA.mono_post ?_) hB
   rintro s c fs ⟨⟨m0, σC, y, h⟩, rfl⟩

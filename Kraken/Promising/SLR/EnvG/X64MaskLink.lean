@@ -122,6 +122,17 @@ theorem noFault_QX64M [Kraken.Executable.ValidLayout e] (hm : MaskOf e e') (hnf 
     rw [this] at hex; cases hex
   · exact noFault_of_exec_step he hds hnf (instrStepEnv_of_mask hm hR).1 tree hex
 
+/-- **`noFault_QX64M` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFault_QX64M_in [Kraken.Executable.ValidLayout e] (hm : MaskOf e e') (hnf : DirsNoFaultCodeIn S e)
+    (hpost : ∀ y, post y → y.1.2 = endPc) :
+    ∀ st σ tree, QX64M E S e e' endPc post st σ → isa.exec st = some tree → tree.NoFault := by
+  intro st σ tree h hex
+  obtain ⟨he, hds, hend, -, hsafe⟩ := h
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact hpost _ hp)
+    rw [this] at hex; cases hex
+  · exact noFault_of_exec_step_in he hds hnf (instrStepEnv_of_mask hm hR).1 tree hex
+
 end Generic
 
 /-! ## The `FC` family: `EnvGCX` with failing release RMWs -/
@@ -165,6 +176,17 @@ theorem noFaultRuleF_ofSafelyEnvGFCXM {B : Config isa → (model isa).R → (mod
     (hnf : DirsNoFaultCode e) :
     NoFaultRuleF (ThreadRuleRXF.ofSafelyEnvGFCXM hm hpl hS hshape hpost hstuck hB) :=
   noFaultRuleF_ofEnvGFC_struct _ _ (noFault_QX64M (E := Kraken.Promising.SLR.EnvGC isa A tid pl) hm hnf hpost)
+
+/-- **`noFaultRuleF_ofSafelyEnvGFCXM` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRuleF_ofSafelyEnvGFCXM_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hm : MaskOf e e') (hpl : pl.Valid) (hS : Le16 S) (hshape : Phase1TreeFX e')
+    (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGCX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRuleF (ThreadRuleRXF.ofSafelyEnvGFCXM hm hpl hS hshape hpost hstuck hB) :=
+  noFaultRuleF_ofEnvGFC_struct _ _ (noFault_QX64M_in (E := Kraken.Promising.SLR.EnvGC isa A tid pl) hm hnf hpost)
 
 end LinkFC
 

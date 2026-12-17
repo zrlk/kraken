@@ -64,6 +64,17 @@ theorem noFaultRule_ofSafelyEnvGXM {B : Config isa → (model isa).R → (model 
     NoFaultRule (ThreadRuleRX.ofSafelyEnvGXM hm hpl hS hshape hpost hstuck hB) :=
   noFaultRule_ofEnvG_struct _ _ (noFault_QX64M (E := Kraken.Promising.SLR.EnvG isa A tid pl) hm hnf hpost)
 
+/-- **`noFaultRule_ofSafelyEnvGXM` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRule_ofSafelyEnvGXM_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hm : MaskOf e e') (hpl : pl.Valid) (hS : Le16 S) (hshape : Phase1TreeX A e')
+    (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRule (ThreadRuleRX.ofSafelyEnvGXM hm hpl hS hshape hpost hstuck hB) :=
+  noFaultRule_ofEnvG_struct _ _ (noFault_QX64M_in (E := Kraken.Promising.SLR.EnvG isa A tid pl) hm hnf hpost)
+
 end LinkG
 
 /-- **The rule's invariant of `ofSafelyEnvGXM` at the initial
@@ -119,6 +130,17 @@ theorem noFaultRule_ofSafelyEnvGLRVXM {B : Config isa → (model isa).R → (mod
     (hnf : DirsNoFaultCode e) :
     NoFaultRule (ThreadRuleRX.ofSafelyEnvGLRVXM hm hpl hwhole hS hshape hpost hstuck hB) :=
   noFaultRule_ofEnvGLRV_struct _ _ (noFault_QX64M (E := Kraken.Promising.SLR.EnvGLRV isa A tid pl) hm hnf hpost)
+
+/-- **`noFaultRule_ofSafelyEnvGLRVXM` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRule_ofSafelyEnvGLRVXM_in {B : Config isa → (model isa).R → (model isa).Ghost → Prop}
+    (hm : MaskOf e e') (hpl : pl.Valid) (hwhole : ∀ e ∈ pl.entries, e.split = none) (hS : Le16 S)
+    (hshape : LRTreeX A e') (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e'.instrStepEnv (EnvGLRVX A tid pl S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRule (ThreadRuleRX.ofSafelyEnvGLRVXM hm hpl hwhole hS hshape hpost hstuck hB) :=
+  noFaultRule_ofEnvGLRV_struct _ _ (noFault_QX64M_in (E := Kraken.Promising.SLR.EnvGLRV isa A tid pl) hm hnf hpost)
 
 end LinkLRV
 

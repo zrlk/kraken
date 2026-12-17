@@ -387,7 +387,7 @@ theorem step_ti {k : Nat} {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem 
     have h6 := h.reg.x6' hi hpc (by decide)
     have h7n : wn t.st.st.1.regs.X7 ≠ 0 := h.x7 4 (by decide) hpc
     obtain ⟨tr, old, hst, hrd, hwi, hcase⟩ := spec_rmw_w Arch.armv8 tid rfl rfl
-      (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho
+      (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho
     have hpc' : oc.thread.st.st.2 = pcA 6 := by rw [hst] <;> rfl
     have h7 : oc.thread.st.st.1.regs.X7 = t.st.st.1.regs.X7 := by rw [hst] <;> rfl
     have hk : tk oc.thread = old.toNat % 2 ^ 32 := by unfold tk; rw [hst]; exact wn_setWidth' old
@@ -420,7 +420,7 @@ theorem step_ti {k : Nat} {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem 
         (hm ▸ pcov_ful h.pcov hg hpr hcoh hc0) hfwd hwf' (hpr ▸ h.nd.erase ts),
         .ld tr old _ hrd hwi h0 h1 hk hval hn hw hph hvw (.inr ⟨ts, hts, hg, hm, hpr, hc0, htr, hat⟩)⟩
   · -- 6: `LDAR`
-    have hex := exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO
+    have hex := exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO
     obtain ⟨tr, v, hst, hrd, hnp, -, hm, hpr, -⟩ := spec_load_np _ _ hex hs ho
     have hvw := spec_load_vw _ _ hex hs ho
     have hpc' : oc.thread.st.st.2 = pcA 7 := by rw [hst] <;> rfl
@@ -475,7 +475,7 @@ theorem step_ti {k : Nat} {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem 
         nofacts nofacts (fun _ => txn_keep h.txn hT (hk hT) hp0 (pr_eq hpr))
         (hm ▸ pcov_quiet h.pcov hpr hcoh) hfwd hwf' (hpr ▸ h.nd), .quiet hm hpr htk hk hn hw hph (Nat.le_of_eq hvw.symm)⟩
   · -- 9: `LDR`
-    have hex := exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc
+    have hex := exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac
     obtain ⟨v, hst, hm, hpr, -⟩ := s9 hS hs ho hpc
     have hvw := spec_load_vw _ _ hex hs ho
     have hpc' : oc.thread.st.st.2 = pcA 10 := by rw [hst] <;> rfl
@@ -504,7 +504,7 @@ theorem step_ti {k : Nat} {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem 
       (fun _ => txn_keep h.txn hT (hk hT) hp0 (pr_eq hpr))
       (hm ▸ pcov_quiet h.pcov hpr hcoh) hfwd hwf' (hpr ▸ h.nd), .quiet hm hpr htk hk hn hw hph (Nat.le_of_eq hvw.symm)⟩
   · -- 11: `STR`
-    obtain ⟨hst, hcase⟩ := spec_store_c _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+    obtain ⟨hst, hcase⟩ := spec_store_c _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     have hpc' : oc.thread.st.st.2 = pcA 12 := by rw [hst] <;> rfl
     have h7 : oc.thread.st.st.1.regs.X7 = t.st.st.1.regs.X7 := by rw [hst] <;> rfl
     have e3 : oc.thread.st.st.1.regs.X3 = t.st.st.1.regs.X3 := by rw [hst] <;> rfl
@@ -540,7 +540,7 @@ theorem step_ti {k : Nat} {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem 
       (fun _ => txn_keep h.txn hT (hk hT) hp0 (pr_eq hpr))
       (hm ▸ pcov_quiet h.pcov hpr hcoh) hfwd hwf' (hpr ▸ h.nd), .quiet hm hpr htk hk hn hw hph (Nat.le_of_eq hvw.symm)⟩
   · -- 13: `STLR`
-    obtain ⟨hst, hcase⟩ := spec_store_c _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+    obtain ⟨hst, hcase⟩ := spec_store_c _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     have hpc' : oc.thread.st.st.2 = pcA 14 := by rw [hst] <;> rfl
     have h7 : oc.thread.st.st.1.regs.X7 = t.st.st.1.regs.X7 := by rw [hst] <;> rfl
     have h0 : Ticketed t := (ticketed_iff hi hpc).mpr (by decide)

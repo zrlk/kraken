@@ -70,19 +70,18 @@ theorem sub_edge {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 2
     exact okBlk_subSat (by simp [oB, SO.kill, rm]) (by simp [oB, SO.kill, rm])
   refine ⟨hne, hok, fun σ c ⟨hJ, hfj, hc0⟩ => ?_⟩
   show ∃ c', LocalRun p c c' ∧ Lands _ _ (arun _ _ ⟨pc, oB fr, σ⟩) c'
-  obtain ⟨-, va, vb, hva, hvb, hpc, hso, h9, hsl⟩ :=
-    sub_block hf h1 ha hb lab pc σ hz
-  refine ⟨c, .refl c, .inl ⟨(), ?_, ?_, ?_, ?_, hc0⟩⟩
-  · show pc + _ = _
-    rw [hpc]
+  have hI := nj_iff_slot.mp hJ
+  obtain ⟨va, hva⟩ := hI.opd hsa
+  obtain ⟨vb, hvb⟩ := hI.opd hsb
+  obtain ⟨hso, hsl, hpc, ι', hst, hl'⟩ :=
+    sub_tmpl hf h1 ha hb hd lab pc σ hz rfl (Spike.Lib.Form.locOk_slotVal _ _) hva hvb
+  obtain ⟨_, he, hN⟩ := hI.subSat hsa hsb hfr hst
+  cases he
+  refine ⟨c, .refl c, .inl ⟨(), hpc.symm, ?_, ?_, ?_, hc0⟩⟩
   · show SO.le (oB fr) _ = true
     rw [hso]; exact so_le_oB fr
   · show NJ p lbl (rsOf fr) e _ (upd _ off _) c
-    rw [hsl]
-    refine hJ.sub_ok hsa hsb hva hvb hd ?_ h9
-    intro q hq pl hpl o ho r k' hor hr' hk
-    subst hk
-    exact hfr q hq pl hpl o ho r hor (rsOf_inj hf hr' hd)
+    rw [hsl]; exact nj_iff.mpr ⟨_, hN, hl'⟩
   · show FrJ fp ra _
     rw [hsl]; exact hfj
 
@@ -140,25 +139,28 @@ theorem br_edge {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 2 
     exact okBlk_cmpJe T
   refine ⟨hne, hok, fun σ c ⟨hJ, hfj, hc0⟩ => ?_⟩
   show ∃ c', LocalRun p c c' ∧ Lands _ _ (arun _ _ ⟨pc, oB fr, σ⟩) c'
-  obtain ⟨-, va, vb, hva, hvb, hpc, hso, hsl⟩ :=
-    br_block hf h1 ha hb T lab pc σ hz
-  have hJ' := hJ.ifeq hsa hsb hva hvb
+  have hI := nj_iff_slot.mp hJ
+  obtain ⟨va, hva⟩ := hI.opd hsa
+  obtain ⟨vb, hvb⟩ := hI.opd hsb
+  obtain ⟨hso, hsl, hst, hpc⟩ :=
+    br_tmpl hf h1 ha hb T T lab pc σ hz rfl (Spike.Lib.Form.locOk_slotVal _ _) hva hvb
+  obtain ⟨va', vb', hva', hvb', -, hN⟩ := hI.brEq hsa hsb hst
+  rw [hva] at hva'; rw [hvb] at hvb'
+  cases hva'; cases hvb'
   refine ⟨c, .refl c, .inl ⟨decide (va = vb), ?_⟩⟩
   by_cases h : va = vb
-  · have : va.toNat = vb.toNat := by rw [h]
-    simp only [h, decide_true, ite_true] at hpc ⊢
+  · simp only [h, decide_true, ite_true] at hpc hN ⊢
     refine ⟨hpc.symm, ?_, ?_⟩
     · rw [hso]; exact so_le_oB fr
     · show NJ _ _ _ _ _ _ c ∧ _ ∧ _
       rw [hsl]
-      exact ⟨by simpa [this] using hJ', hfj, hc0⟩
-  · have : va.toNat ≠ vb.toNat := fun e => h (BitVec.eq_of_toNat_eq e)
-    simp only [h, decide_false, Bool.false_eq_true, ite_false] at hpc ⊢
+      exact ⟨nj_iff_slot.mpr hN, hfj, hc0⟩
+  · simp only [h, decide_false, Bool.false_eq_true, ite_false] at hpc hN ⊢
     refine ⟨hpc.symm, ?_, ?_⟩
     · rw [hso]; exact so_le_oB fr
     · show NJ _ _ _ _ _ _ c ∧ _ ∧ _
       rw [hsl]
-      exact ⟨by simpa [this] using hJ', hfj, hc0⟩
+      exact ⟨nj_iff_slot.mpr hN, hfj, hc0⟩
 
 /-- **An `if`'s compare-and-branch is one segment**: from the node at
 `if a = b then yes else no` (operands placed at `pa`, `pb`) to the label `T`

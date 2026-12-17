@@ -184,13 +184,14 @@ theorem hB_landU {J1 : FAS → FAS → Spike.Lib.Ctl → Prop}
         ((MS1) I l b n []).cells ∧ a.toNat = q.hdrAt ((MS1) I l b n []) o) →
       ∀ m, FS (Ly) (RS) helloLsw 0#64 (TOP) m → Mem.loadInt m.dmem a 8 = none)
     /- the certificate table's `z` at `newTerm` (`Level1HA.hB_landA`'s; at the root `HabCtlA.hz_i0M`) -/
-    (hz : i0 Spike.Lib.HelloMainPreSrc.newTerm "z" 0 = some 0) :
+    (hz : i0 Spike.Lib.HelloMainPreSrc.newTerm "z" 0 = some 0)
+    (hstat : Λ0.static = fun _ => none) :
     ∀ l b n, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
       SegWS (fun s c fs => W1R lbs (asm := asm) hpw i0 E rd ls l b n s c fs ∧ XR hpw i0 l b n s c fs)
         (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) helloSrc (Spike.Lib.A64ConsumerA.upd (LB) l b)
         ((MS1) I l b n) (Frag.at (RdLandH lbs (asm := asm) hpw i0 E rd I ls J1 l b n) [FR]) (fun _ _ _ => False) := by
   intro l b n hl hb
-  have h := Spike.Lib.A64.HelloPh.Level1HA.hB_landA hpw i0 E rd (IU) ls hpa hhp hlo0 hz hJ1 hP
+  have h := Spike.Lib.A64.HelloPh.Level1HA.hB_landA (hstat := hstat) hpw i0 E rd (IU) ls hpa hhp hlo0 hz hJ1 hP
     (fun l b n q hq => hmem0 l b n q (okb_xa rfl hq)) l b n hl hb
   have hX := Spike.Lib.A64.KeepUnS.SegWS.mono_xa (ms' := fun fs => unXa ((MS1) I l b n fs) (R1)) h
     (fun _ => rfl) fun _ _ _ _ _ _ hx hu => ⟨hx.1, hx.2 hu⟩
@@ -220,14 +221,15 @@ theorem h1_level1U {J1 : FAS → FAS → Spike.Lib.Ctl → Prop}
       (a = BitVec.ofNat 64 ((MS1) I l b n []).ctr ∨ ∃ o, o + ((MS1) I l b n []).units q.n q.τ ≤
         ((MS1) I l b n []).cells ∧ a.toNat = q.hdrAt ((MS1) I l b n []) o) →
       ∀ m, FS (Ly) (RS) helloLsw 0#64 (TOP) m → Mem.loadInt m.dmem a 8 = none)
-    (hz : i0 Spike.Lib.HelloMainPreSrc.newTerm "z" 0 = some 0) :
+    (hz : i0 Spike.Lib.HelloMainPreSrc.newTerm "z" 0 = some 0)
+    (hstat : Λ0.static = fun _ => none) :
     Spike.Lib.HelloPreA.H1StmtHF (W1R lbs (asm := asm) hpw i0 E rd ls) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly)))
       (AR) (LB)
       ((MS1) I) (Ly) (RdLandH lbs (asm := asm) hpw i0 E rd I ls J1)
       (Spike.Lib.HelloPreA.H1Gfp.inv1G (W1R lbs (asm := asm) hpw i0 E rd ls) (XR hpw i0)
         (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (LB) ((MS1) I)) [FR] :=
   Spike.Lib.HelloPreA.H1Gfp.h1StmtHF_of_segWS (fun _ _ _ _ _ _ h => h.1)
-    (hB_landU hpw i0 E rd I ls hpa hhp hlo0 hA13 hJ1 hP hmem0 hz)
+    (hB_landU hpw i0 E rd I ls hpa hhp hlo0 hA13 hJ1 hP hmem0 hz hstat)
 
 /-- **`h1_level1U`'s conclusion is `h1_level1`'s** (ascription at `Level1I.h1_level1`'s type, its `hP` at `I` a
 binder `hP0` and its `hhabctl` a binder, both read only by `type_of%`). -/
@@ -261,8 +263,9 @@ example {J1 : FAS → FAS → Spike.Lib.Ctl → Prop}
         (JpT (JpL (R := swR (TOP) (-helloLsw) 0) ((MSU) I [FR]) (Ly).lab (mRdJ0 (J') σC) (J1 σC) l b n) (TV))
         Jp' Jx1 J2 J2' J3 J4 J5 Jr (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b) (TV))
     (hz : i0 Spike.Lib.HelloMainPreSrc.newTerm "z" 0 = some 0)
-    : type_of% (Spike.Lib.A64.HelloPh.Level1I.h1_level1 hpw i0 E rd I ls hpa hhp hlo0 hJ1 hP0 hmem0 hhabctl) :=
-  h1_level1U hpw i0 E rd I ls hpa hhp hlo0 hA13 hJ1 hP hmem0 hz
+    (hstat : Λ0.static = fun _ => none)
+    : type_of% (Spike.Lib.A64.HelloPh.Level1I.h1_level1 hpw i0 E rd I ls hpa hhp hlo0 hJ1 hP0 hmem0 hhabctl hstat) :=
+  h1_level1U hpw i0 E rd I ls hpa hhp hlo0 hA13 hJ1 hP hmem0 hz hstat
 
 end Spike.Lib.A64.HelloPh.Level1IU
 

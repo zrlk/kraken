@@ -69,12 +69,12 @@ def reader0 : State where
 def initMemMp : List (Loc × Val) := [(Pmp.Fl, 0), (Pmp.Dt, 0)]
 
 theorem writer0_frame : FrameW (layout := wLayout) Pmp writer0 ∧ AtPos (layout := wLayout) mpWriter writer0 0 := by
-  refine ⟨FrameW.mk (layout := wLayout) rfl rfl (by decide) (by decide) (by decide) ?_ ?_,
+  refine ⟨FrameW.mk (layout := wLayout) rfl rfl (by decide) (by decide) (by decide) ?_ ?_ (by decide),
     show writer0.st.2 = (wLayout mpWriter).addrOf 0 by decide⟩ <;>
     simp [writer0, Mem.loadInt, Mem.loadBytes, List.allSome, List.range_succ]
 
 theorem reader0_frame : FrameR (layout := rLayout) Pmp reader0 ∧ AtPos (layout := rLayout) mpReader reader0 0 := by
-  refine ⟨FrameR.mk (layout := rLayout) rfl rfl (by decide) (by decide) (by decide) ?_ ?_,
+  refine ⟨FrameR.mk (layout := rLayout) rfl rfl (by decide) (by decide) (by decide) ?_ ?_ (by decide),
     show reader0.st.2 = (rLayout mpReader).addrOf 0 by decide⟩ <;>
     simp [reader0, Mem.loadInt, Mem.loadBytes, List.allSome, List.range_succ]
 

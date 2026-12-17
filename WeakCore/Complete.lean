@@ -238,6 +238,9 @@ inductive TyEqA (cx : Cx) : Nat → Ty → Ty → Prop
   /-- (WIN) a window's device and length indices compare under the facts. -/
   | winD {d i l i2 l2 al wr mw} : IEqA cx d i i2 → IEqA cx d l l2 →
       TyEqA cx d (.opq (.winD i l al wr mw)) (.opq (.winD i2 l2 al wr mw))
+  /-- (Lend) a lent token's device and count indices compare under the facts (`TyEqS.lent`'s twin). -/
+  | lent {d i k i2 k2} {c : LCell} : IEqA cx d i i2 → IEqA cx d k k2 →
+      TyEqA cx d (.opq (.lent i c k)) (.opq (.lent i2 c k2))
 
 inductive SubA (cx : Cx) : Ty → Ty → Prop
   | eq {σ τ} : TyEqA cx 0 σ τ → SubA cx σ τ
@@ -332,6 +335,7 @@ theorem tyEq_complete {cx : Cx} {d : Nat} {a b : Ty} (h : TyEqA cx d a b) : tyEq
   | refine _ ih => simp [tyEq, ih]
   | refineIni h _ ih => simp [tyEq, iniEq, ieqA_iff.1 h, ih]
   | winD h1 h2 => simp [tyEq, ieqA_iff.1 h1, ieqA_iff.1 h2]
+  | lent h1 h2 => simp [tyEq, ieqA_iff.1 h1, ieqA_iff.1 h2]
 
 theorem tyEqA_of (cx : Cx) : ∀ (d : Nat) (a b : Ty), tyEq cx d a b = true → TyEqA cx d a b := by
   intro d a b h
@@ -342,7 +346,7 @@ theorem tyEqA_of (cx : Cx) : ∀ (d : Nat) (a b : Ty), tyEq cx d a b = true → 
       cases b <;> try simp [tyEq] at h
       rename_i o2
       cases o <;> cases o2 <;> simp_all [tyEq] <;>
-        first | exact .refl | exact .winD (ieqA_iff.2 h.1.1.1.1) (ieqA_iff.2 h.1.1.1.2) | skip
+        first | exact .refl | exact .winD (ieqA_iff.2 h.1.1.1.1) (ieqA_iff.2 h.1.1.1.2) | exact .lent (ieqA_iff.2 h.1.1) (ieqA_iff.2 h.1.2) | skip
   | intS i =>
       cases b <;> simp [tyEq] at h
       exact .intS (ieqA_iff.2 h)
@@ -852,6 +856,10 @@ inductive OpTA (p : Prog) : Cx → String → Op → Cx → Prop
   /-- (E1) `OpT.ext` with the checker's subsumption (`SubA`). -/
   | ext {cx c₁ c' : Cx} {x : String} {n : ExtName} {a : At} {t : Ty} :
       cx.use a = .ok (t, c₁) → n.ok = true → SubA c₁ t n.sig.1 → c₁.bind x n.sig.2 = .ok c' →
+      n.isPeek = false → OpTA p cx x (.ext n a) c'
+  /-- (devMapO) `OpT.extPeek` with the checker's subsumption (`SubA`); `ext` above is the checker's other branch. -/
+  | extPeek {cx c' : Cx} {x : String} {n : ExtName} {a : At} {t : Ty} :
+      cx.peek a = .ok t → n.isPeek = true → n.ok = true → SubA cx t n.sig.1 → cx.bind x n.sig.2 = .ok c' →
       OpTA p cx x (.ext n a) c'
   | isTy {cx c' : Cx} {x : String} {a : At} {τ b : Ty} {κ : Kind} :
       cx.peek a = .ok (.tex κ b) → slotOK b = true → τ.wf 0 0 = true → tgtOK τ = true →
@@ -1133,6 +1141,15 @@ theorem checkOp_complete {p : Prog} {cx : Cx} {x : String} {op : Op} {c' : Cx}
   case tcall =>
     rename_i h
     simpa only [checkOp] using Trusted.check_completeA _ _ _ _ _ _ _ _ _ _ h
+  case ext =>
+    simp only [checkOp, *, sub_complete ‹SubA _ _ _›, bind, Except.bind, Bool.not_true,
+      Bool.false_eq_true, ↓reduceIte]
+    all_goals assumption
+  case extPeek =>
+    rename_i hp hpk hok hsub hb
+    simp only [checkOp, hpk, hp, hok, sub_complete hsub, bind, Except.bind, Functor.map, Except.map,
+      eq_self_iff_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    exact hb
   case loadWord =>
     rename_i w acq t rP h1 h2 h3 h4
     obtain ⟨r, P⟩ := rP
@@ -1487,7 +1504,14 @@ theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
       cases sb
       · cases h
       rw [if_neg (by decide)] at h
-      exact .ext h1 hok (subA_of _ _ _ hsb) h
+      generalize hpk : n.isPeek = pk at h1
+      cases pk
+      · rw [if_neg (by decide)] at h1
+        exact .ext h1 hok (subA_of _ _ _ hsb) h hpk
+      · rw [if_pos rfl, map_ok_iff] at h1
+        obtain ⟨t', hp, he⟩ := h1
+        cases he
+        exact .extPeek hp hpk hok (subA_of _ _ _ hsb) h
   | isTy a τ =>
       simp only [checkOp, bind_ok_iff] at h
       obtain ⟨t, ht, h⟩ := h

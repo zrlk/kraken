@@ -37,6 +37,9 @@ Stage B, S4g: the typed run along certifying runs, and the S3 fix.
 import WeakCore.TermGlob
 import WeakCore.TermPlant
 import WeakCore.TermViewInvH
+import WeakCore.TermAllocStep
+import WeakCore.TermAllocTOutT
+import WeakCore.TermAllocStepR
 
 namespace TermTyped
 open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermCert TermSound TermMem TermFul TermStep TermGlob
@@ -423,17 +426,20 @@ theorem ThInvRE_havocLoad {p : Prog} {E : TEnv} {th : TTh} {Tot : Res} {x : Stri
 the thread's typing; memory, pairs, `gOf` and the thread's machine state are unchanged. -/
 theorem havoc_typed {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th : TTh} {E : TEnv}
     (hth : c.ths[i]? = some th) (hTE : ThInvE p E th) (h : HavocStep k arch c i c') :
-    ∃ th', c'.ths[i]? = some th' ∧ c' = { c with ths := c.ths.set! i th' } ∧ c'.mem = c.mem ∧
+    (∃ th', c'.ths[i]? = some th' ∧ c' = { c with ths := c.ths.set! i th' } ∧ c'.mem = c.mem ∧
       c'.pairs = c.pairs ∧ gOf p k arch c' i = gOf p k arch c i ∧
       stOf c'.mem c'.pairs th' = stOf c.mem c.pairs th ∧ th'.vs = th.vs ∧ th'.promises = th.promises ∧
       th'.nalloc = th.nalloc ∧ th'.tidLbl = th.tidLbl ∧ th'.tys = th.tys ∧ th'.stack = th.stack ∧
-      th'.σs = th.σs ∧ ThInvE p E th' := by
+      th'.σs = th.σs ∧ ThInvE p E th') ∨ AllocMove c i c' := by
   have key : ∀ {ρ η cx}, FInv ρ η th.σs (Resume p th.stack) cx th.env → ∀ {a : At} {tw t : Ty} {pw : Word},
       cx.peek a = .ok tw → evalAt th.env a = some (t, [pw]) → etok (skel t) = etok (skel (close th.σs tw)) :=
     fun hi _ _ _ _ hp hea => by
       obtain ⟨rt, ws, hq, -, hL⟩ := peek_VR hi.2.1 hp
       rw [hea] at hq; cases hq; exact hL.2.1
   obtain ⟨ρ, η, cx, hCE, hE, hT, htv, hi, hRP, hDy⟩ := hTE
+  rcases Classical.em (AllocMove c i c') with hAM | hAM
+  · exact .inr hAM
+  refine .inl ?_
   cases h with
   | @load th0 x acq a e0 t u pw b ws hth' hterm hea _ hcell hok hW =>
       rw [hth] at hth'; cases hth'
@@ -452,22 +458,28 @@ theorem havoc_typed {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (cas_dev_untyped hT.1 (key hi) hea hcell).elim
   | fetch hth' hterm hea _ _ hcell =>
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (fetch_dev_untyped hT.1 (key hi) hea hcell).elim
+  | alloc hth' hterm hp hev hnum hok hacc hlen hv =>   -- (Lend) excluded: it is the `.inr` side
+      refine (hAM ⟨_, _, _, _, _, _, _, _, _, hth', hterm, ?_, hp, rfl, _, _, _, _, hev, hnum, hok, hacc, hlen, hv⟩).elim
+      rcases hv with ⟨_, rfl, -⟩ | ⟨rfl, -⟩ <;> rfl
 
 
 /-- The resourceful `havoc_typed`: a havoc move of a thread with `ThInvRE` is a load and keeps `ThInvRE`. -/
 theorem havoc_typedR {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th : TTh} {E : TEnv}
     {Tot : Res} (hth : c.ths[i]? = some th) (hR : ThInvRE p E th Tot) (h : HavocStep k arch c i c') :
-    ∃ th', c'.ths[i]? = some th' ∧ c' = { c with ths := c.ths.set! i th' } ∧ c'.mem = c.mem ∧
+    (∃ th', c'.ths[i]? = some th' ∧ c' = { c with ths := c.ths.set! i th' } ∧ c'.mem = c.mem ∧
       c'.pairs = c.pairs ∧ gOf p k arch c' i = gOf p k arch c i ∧
       stOf c'.mem c'.pairs th' = stOf c.mem c.pairs th ∧ th'.vs = th.vs ∧ th'.promises = th.promises ∧
       th'.nalloc = th.nalloc ∧ th'.tidLbl = th.tidLbl ∧ th'.tys = th.tys ∧ th'.stack = th.stack ∧
-      th'.σs = th.σs ∧ ThInvRE p E th' Tot := by
+      th'.σs = th.σs ∧ ThInvRE p E th' Tot) ∨ AllocMove c i c' := by
   have hR0 := hR
   obtain ⟨ρ, η, cx, Rf, Rs, hCE, hE, hT, htv, hi, hsum, hpw, hDy⟩ := hR
   have key' : ∀ {a : At} {tw t : Ty} {pw : Word}, cx.peek a = .ok tw → evalAt th.env a = some (t, [pw]) →
       etok (skel t) = etok (skel (close th.σs tw)) := fun hp hea => by
     obtain ⟨rt, ws, hq, -, hL⟩ := peek_VR hi.1.2.1 hp
     rw [hea] at hq; cases hq; exact hL.2.1
+  rcases Classical.em (AllocMove c i c') with hAM | hAM
+  · exact .inr hAM
+  refine .inl ?_
   cases h with
   | @load th0 x acq a e0 t u pw b ws hth' hterm hea _ hcell hok hW =>
       rw [hth] at hth'; cases hth'
@@ -486,20 +498,26 @@ theorem havoc_typedR {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} 
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (cas_dev_untyped hT.1 key' hea hcell).elim
   | fetch hth' hterm hea _ _ hcell =>
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (fetch_dev_untyped hT.1 key' hea hcell).elim
+  | alloc hth' hterm hp hev hnum hok hacc hlen hv =>   -- (Lend) excluded: it is the `.inr` side
+      refine (hAM ⟨_, _, _, _, _, _, _, _, _, hth', hterm, ?_, hp, rfl, _, _, _, _, hev, hnum, hok, hacc, hlen, hv⟩).elim
+      rcases hv with ⟨_, rfl, -⟩ | ⟨rfl, -⟩ <;> rfl
 
 /-- (Dev) **The shape of a typed thread's havoc move**: a `.dev` load binding havoc words of a havoc cell type
 (the `cas`/`fetch` arms are untyped until R4). -/
 theorem havoc_shape {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th : TTh} {E : TEnv}
     (hth : c.ths[i]? = some th) (hTE : ThInvE p E th) (h : HavocStep k arch c i c') :
-    ∃ x acq a e t u pw ws, th.term = .let_ x (.load acq a) e ∧ evalAt th.env a = some (t, [pw]) ∧
+    (∃ x acq a e t u pw ws, th.term = .let_ x (.load acq a) e ∧ evalAt th.env a = some (t, [pw]) ∧
       cellOf t = some (.dev, u) ∧ u.devMemCellOK = true ∧ HavocW u ws ∧
-      c' = { c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } } := by
+      c' = { c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } }) ∨ AllocMove c i c' := by
   have key : ∀ {ρ η cx}, FInv ρ η th.σs (Resume p th.stack) cx th.env → ∀ {a : At} {tw t : Ty} {pw : Word},
       cx.peek a = .ok tw → evalAt th.env a = some (t, [pw]) → etok (skel t) = etok (skel (close th.σs tw)) :=
     fun hi _ _ _ _ hp hea => by
       obtain ⟨rt, ws, hq, -, hL⟩ := peek_VR hi.2.1 hp
       rw [hea] at hq; cases hq; exact hL.2.1
   obtain ⟨ρ, η, cx, hCE, hE, hT, htv, hi, hRP, hDy⟩ := hTE
+  rcases Classical.em (AllocMove c i c') with hAM | hAM
+  · exact .inr hAM
+  refine .inl ?_
   cases h with
   | @load th0 x acq a e0 t u pw b ws hth' hterm hea _ hcell hok hW =>
       rw [hth] at hth'; cases hth'
@@ -510,6 +528,9 @@ theorem havoc_shape {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (cas_dev_untyped hT.1 (key hi) hea hcell).elim
   | fetch hth' hterm hea _ _ hcell =>
       rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (fetch_dev_untyped hT.1 (key hi) hea hcell).elim
+  | alloc hth' hterm hp hev hnum hok hacc hlen hv =>   -- (Lend) excluded: it is the `.inr` side
+      refine (hAM ⟨_, _, _, _, _, _, _, _, _, hth', hterm, ?_, hp, rfl, _, _, _, _, hev, hnum, hok, hacc, hlen, hv⟩).elim
+      rcases hv with ⟨_, rfl, -⟩ | ⟨rfl, -⟩ <;> rfl
 
 /-- (Dev) Havoc words are numbers. -/
 theorem havocW_num : ∀ (u : Ty) (ws : List Word), HavocW u ws → ∀ w ∈ ws, ∃ n, w.val = .num n := by
@@ -527,8 +548,9 @@ theorem havocW_num : ∀ (u : Ty) (ws : List Word), HavocW u ws → ∀ w ∈ ws
 /-- (Dev) Across a havoc move only the records may change in `gOf` (they do not: `havoc_typed`). -/
 theorem gOf_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {i j : Nat} {c c' : Cfg}
     (hs : HavocStep k arch c i c') : gOf p k arch c' j = { gOf p k arch c j with tys := tysOf c' } := by
-  obtain ⟨_, _, _, _, _, _, _, rfl, -⟩ := hs.frame
-  rfl
+  rcases hs.frame with hA | ⟨_, _, _, _, _, _, _, rfl, -⟩
+  · exact TermAllocTOut.gOf_allocW hA j
+  · rfl
 
 theorem gOf_thread {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' : Cfg}
     (hs : c' ∈ threadSteps p k arch c i) : gOf p k arch c' i = { gOf p k arch c i with tys := tysOf c' } := by
@@ -642,6 +664,7 @@ theorem ThInvE_emit {p : Prog} {E : TEnv} {th : TTh} {x : String} {a : At} {e : 
   rw [hterm] at hT2
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
   cases hop with
+    | extPeek _ hiP _ _ _ => simp [ExtName.isPeek] at hiP
     | ext hu _ hsub hb =>
       have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
       have htv1 := use_TvOK hu htv
@@ -660,6 +683,7 @@ theorem ThInvRE_emit {p : Prog} {E : TEnv} {th : TTh} {Tot : Res} {x : String} {
   rw [hterm] at hT2
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
   cases hop with
+  | extPeek _ hiP _ _ _ => simp [ExtName.isPeek] at hiP
   | ext hu _ hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv
@@ -896,6 +920,33 @@ theorem ext_res {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {n : ExtName} {i 
     simp only [ExtName.Admits] at hrs
     obtain ⟨v, hv, rfl⟩ := hrs
     exact ⟨⟨⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩, Lay_fix σs _ _ _⟩
+  | devMapR dd τ kk =>
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩, Lay_fix σs _ _ _⟩
+  | counter =>
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩, Lay_fix σs _ _ _⟩
+  | lend dd τ kk =>   -- (Lend) the token word 0 (`Lent` is an erased handle) and a 64-bit bus word
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    refine ⟨⟨_, _, rfl, .zero, .zero, rfl, by simp [shp, Shp.wc, wc, accs], fun k hk => ?_⟩,
+      Lay_pair (ws := [_]) (us := [_]) (Lay_opq σs _ _) (Lay_fix σs _ _ _)⟩
+    simp [shp, Shp.wc, wc, accs, nWords, Acc.size] at hk; subst hk
+    exact ⟨by simp, ⟨⟨_, rfl⟩, rfl⟩, ⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩
+  | lnTry dd τ kk =>   -- (Lend) the status word: any 64-bit number (`Int`)
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨v, rfl⟩, rfl⟩, Lay_int (t := .int) (o := none) _ rfl⟩
+  | lendTry dd τ kk =>   -- (lendTry) the lend reservation's status word: as `lnTry`
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨v, rfl⟩, rfl⟩, Lay_int (t := .int) (o := none) _ rfl⟩
+  | devMapO dd τ kk =>   -- (devMapO) the read-only mapping's status word: as `devMapR`
+    simp only [ExtName.Admits] at hrs
+    obtain ⟨v, hv, rfl⟩ := hrs
+    exact ⟨⟨⟨rfl, _, rfl, by rw [pw2]; exact hv⟩, rfl⟩, Lay_fix σs _ _ _⟩
   | winSplit dd o r al wr mw =>
     obtain ⟨b, w2, rfl, ⟨m, hm, hdm, hal⟩, h2⟩ := extArg_win2 hvr hwc
     simp at hm
@@ -1053,10 +1104,19 @@ theorem ThInvE_ext {p : Prog} {E : TEnv} {th : TTh} {x : String} {n : ExtName} {
   rw [hterm] at hT2
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
   cases hop with
+    | extPeek hpa _ hok hsub hb =>   -- (devMapO) a peek: nothing is used, FInv is unchanged
+      have hret : c'.ret = cx.ret := bind_ret hb
+      have htv' := (bind_TvOK hb htv (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
+      obtain ⟨rt1, ws1, hev1, hvr1, hl1⟩ := peek_VR hi.2.1 hpa
+      rw [hev] at hev1; cases hev1
+      obtain ⟨hz, hl⟩ := ext_res (σs := th.σs) hn hok (VR_sub hi.1 hsub _ _ hvr1) hl1.2.2.1 hrs
+      refine ⟨ρ, η, c', hCE, hE, ⟨he, hck⟩, htv', bind_FInv hb hi (VRR_VR _ (RLink_of hE.2.1 hE.2.2.1) hz) hl, ?_, hDy.letW hterm rfl⟩
+      show RetPw th.σs th.stack c'.ret
+      rw [hret]; exact hpw
     | ext hu hok hsub hb =>
       have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
       have htv1 := use_TvOK hu htv
-      have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _) (TermTv.extSig_mg _)).1
+      have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
       obtain ⟨hi1, rt1, ws1, hev1, hvr1, hl1⟩ := use_FInv hu hi
       rw [hev] at hev1; cases hev1
       obtain ⟨hz, hl⟩ := ext_res (σs := th.σs) hn hok (VR_sub hi1.1 hsub _ _ hvr1) hl1.2.2.1 hrs
@@ -1076,10 +1136,20 @@ theorem ThInvRE_ext {p : Prog} {E : TEnv} {th : TTh} {Tot : Res} {x : String} {n
   rw [hterm] at hT2
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
   cases hop with
+  | extPeek hpa _ hok hsub hb =>   -- (devMapO) a peek: nothing is released, FInvR is unchanged at Rf
+    have hret : c'.ret = cx.ret := bind_ret hb
+    have htv' := (bind_TvOK hb htv (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
+    obtain ⟨rt1, ws1, hev1, hvr1, hl1⟩ := peek_VR hi.1.2.1 hpa
+    rw [hev] at hev1; cases hev1
+    obtain ⟨hz, hl⟩ := ext_res (σs := th.σs) hn hok (VR_sub hi.1.1 hsub _ _ hvr1) hl1.2.2.1 hrs
+    have hf := bindRZ hb hi (RLink_of hE.2.1 hE.2.2.1) hz hl
+    refine ⟨ρ, η, c', Rf, Rs, hCE, hE, ⟨he, hck⟩, htv', hf, hsum, ?_, hDy.letW hterm rfl⟩
+    intro fr rest hst ws1
+    rw [hret]; exact hpw fr rest hst ws1
   | ext hu hok hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv
-    have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _) (TermTv.extSig_mg _)).1
+    have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _ hok) (TermTv.extSig_mg _ hok)).1
     obtain ⟨rt1, ws1, R, Rr, hev1, hvr1, hl1, -, hi1, hle⟩ := useR hu hi hE.2.2.1
     rw [hev] at hev1; cases hev1
     obtain ⟨hz, hl⟩ := ext_res (σs := th.σs) hn hok (VR_sub hi1.1.1 hsub _ _ hvr1) hl1.2.2.1 hrs
@@ -1124,6 +1194,7 @@ theorem ThInvE_cur {p : Prog} {E : TEnv} {th : TTh} {x : String} {a : At} {e : E
   rw [hterm] at hT2
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
   cases hop with
+    | extPeek _ hiP _ _ _ => simp [ExtName.isPeek] at hiP
     | ext hu _ hsub hb =>
       have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
       have htv1 := use_TvOK hu htv
@@ -1144,6 +1215,7 @@ theorem ThInvRE_cur {p : Prog} {E : TEnv} {th : TTh} {Tot : Res} {x : String} {a
   rw [hterm] at hT2
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
   cases hop with
+  | extPeek _ hiP _ _ _ => simp [ExtName.isPeek] at hiP
   | ext hu _ hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv
@@ -1329,10 +1401,13 @@ theorem tidAt_solo {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c0
     intro h0
     apply ih
     intro th' hth' l hl
-    obtain ⟨th, e, env, vs, ps, m, hth, rfl, -⟩ := hs.frame
-    have e2 := TermCert.arr_set (y := { th with term := e, env := env, vs := vs, promises := ps }) hth
-    obtain rfl := Option.some.inj (e2.symm.trans hth')
-    exact h0 th hth l hl
+    rcases hs.frame with hA | ⟨th, e, env, vs, ps, m, hth, rfl, -⟩
+    · obtain ⟨th, th2, hth, hth2, hAR⟩ := hA.res
+      rw [hth2] at hth'; cases hth'
+      exact h0 th hth l (by rw [← hl]; exact (TermAllocTOut.allocRes_tidLbl hAR).symm)
+    · have e2 := TermCert.arr_set (y := { th with term := e, env := env, vs := vs, promises := ps }) hth
+      obtain rfl := Option.some.inj (e2.symm.trans hth')
+      exact h0 th hth l hl
 
 /-- (C) `TidAt`'s box facts at an `Ext`ension of the anchor. -/
 theorem tidBox_ext {E0 E : TEnv} {l : AllocLabel} (hx : Ext E0 E)
@@ -1897,12 +1972,17 @@ theorem solo_typedL {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c :
   · rintro c0 c0' ⟨hc0, hinv⟩ hs _
     exact ⟨solo_trans hc0 (.ext hs (.refl _)), InvAt_ext hinv hs (hnb c0 hc0)⟩
   · rintro c0 c0' ⟨hc0, th, hth, E, hTE, hmi, hbf, hTy, hRc⟩ hs _
-    obtain ⟨th', hth', -, -, -, hg, hst, -, -, hna, -, -, -, -, hTE'⟩ := havoc_typed hth hTE hs
-    refine ⟨solo_trans hc0 (.havoc hs (.refl _)), th', hth', E, hTE', ?_, ?_, ?_, ?_⟩
-    · rw [hg, hst]; exact hmi
-    · rw [hg]; exact hbf
-    · rw [hg]; exact hTy
-    · rw [hg, hna]; exact hRc
+    rcases havoc_typed hth hTE hs with ⟨th', hth', -, -, -, hg, hst, -, -, hna, -, -, -, -, hTE'⟩ | hAM
+    · refine ⟨solo_trans hc0 (.havoc hs (.refl _)), th', hth', E, hTE', ?_, ?_, ?_, ?_⟩
+      · rw [hg, hst]; exact hmi
+      · rw [hg]; exact hbf
+      · rw [hg]; exact hTy
+      · rw [hg, hna]; exact hRc
+    · obtain ⟨th1, th2, hth1, hth2, hAR⟩ := hAM.res   -- (Lend) alloc move: F1 `ThInvM_alloc`
+      rw [hth] at hth1; cases hth1
+      refine ⟨solo_trans hc0 (.havoc hs (.refl _)), th2, hth2, ?_⟩
+      rw [TermAllocTOut.gOf_alloc hAM i]
+      exact TermAllocStep.ThInvM_alloc rfl ⟨E, hTE, hmi, hbf, hTy, hRc⟩ hAR
 
 /-- **The typed run** from the restated (taken-result) dispatch `StepPresW`:
 no hypothesis beyond the initial invariant and the run-level scope. -/
@@ -1929,19 +2009,26 @@ theorem solo_typedP {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c :
 
 /-- (Dev) A havoc move's thread is not at a spawn site. -/
 theorem not_spawnT_of_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th : TTh}
-    (hth : c.ths[i]? = some th) (h : HavocStep k arch c i c') : ¬ SpawnT th.term := by
+    (hth : c.ths[i]? = some th) (h : HavocStep k arch c i c') (hna : ¬ AllocT th.term) : ¬ SpawnT th.term := by
   intro hs
   cases h with
   | load hth' ht => rw [hth] at hth'; cases hth'; rw [ht] at hs; exact hs
   | casEq hth' ht => rw [hth] at hth'; cases hth'; rw [ht] at hs; exact hs
   | casNe hth' ht => rw [hth] at hth'; cases hth'; rw [ht] at hs; exact hs
   | fetch hth' ht => rw [hth] at hth'; cases hth'; rw [ht] at hs; exact hs
+  | alloc hth' ht _ _ _ _ _ _ hv =>
+      rw [hth] at hth'; cases hth'
+      exact hna ⟨_, _, _, _, ht, by rcases hv with ⟨_, rfl, -⟩ | ⟨rfl, -⟩ <;> rfl⟩
 
 /-- (Dev) The thread of a fulfilling step is not at a spawn site. -/
 theorem not_spawnT_of_ful {p : Prog} {k : Promises.Knobs} {arch : Arch} {c1 c2 : Cfg} {i : Nat} {th1 : TTh}
     {L : Address} {V : WeakMem.Val} (hth : c1.ths[i]? = some th1) (h : FulStep p k arch c1 i c2 th1 L V) :
     ¬ SpawnT th1.term :=
-  h.elim (fun h => not_spawnT_of_steps hth h.1) (fun h => not_spawnT_of_havoc hth h.1)
+  h.elim (fun h => not_spawnT_of_steps hth h.1) (fun h => by
+    intro hs
+    rcases h.2 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ht, -⟩ |
+        ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, ht, -⟩ <;>
+      rw [ht] at hs <;> exact hs)
 
 /-- (Dev, R1) **Typing excludes a havoc write (until R4).**  No `cas`/`fetch` typing rule accepts a pointer
 whose runtime cell is a `.dev` fixed-width cell: the cell rules ask a `.pub`/`.rgn` mode, the protocol rules a
@@ -3554,6 +3641,56 @@ theorem tstep_wrUp (g : G) (mem : Memory) (pairs : List Ts) (th : TTh) :
     | exact rmw_wrUp (by assumption) (by rfl) (by rfl) (by rfl) (by rfl)
     | exact rmwPair_wrUp (by assumption) (by rfl) (by rfl) (by rfl) (by rfl)
 
+/-! ### (Lend) The alloc move (`HavocStep.alloc`, `AllocRes`): run-state facts beside `tstep_wrUp` -/
+
+/-- (F3) `allocBufL` raises `vWr`, memory's size and `nalloc` (`allocBuf_wrUp`'s twin). -/
+@[simp] theorem allocBufL_wrUp (lbl : AllocLabel) (n : Nat) (vals : List WeakMem.Val) (s : St) :
+    WrUp s (allocBufL lbl n vals s).1 := by
+  have h2 : s.mem.size ≤ (allocBufL lbl n vals s).1.mem.size := by
+    unfold allocBufL
+    exact memExt_size (memExt_fold _ _ _)
+  refine ⟨Nat.le_max_left _ _, h2, Nat.le_succ _, fun _ => ?_⟩
+  show s.mem.size ≤ max s.vs.vWr (s.mem.size + n - 1) + 1
+  have := Nat.le_max_right s.vs.vWr (s.mem.size + n - 1)
+  omega
+
+/-- (F3) **An alloc move's result raises the run state** (`tstep_wrUp`'s twin). -/
+theorem allocRes_wrUp {lb n i : Nat} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (hA : AllocRes lb n i mem pairs th r) : WrUp (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) := by
+  obtain ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩ := hA
+  exact allocBufL_wrUp _ _ _ _
+
+/-- (F3) **Where an alloc move's non-promise messages lie** (`WrLocA2`): an old message, or a cell of the fresh
+label (`allocBufL` pushes only there). -/
+theorem allocWL {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (hA : AllocRes g.lbase g.n g.i mem pairs th r) (E0 E E' : TEnv) :
+    WrLocA2 E0 g E E' (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) := by
+  obtain ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩ := hA
+  intro t mg ht hmt
+  have hM := TermMem.fold_get
+    (fun j => (⟨offs ⟨freshLabel g.lbase g.n g.i th.nalloc, 0⟩ j, vals.getD j .undef, 0⟩ : Msg)) (m * nWords us) mem t
+  change ((List.range (m * nWords us)).foldl (fun M j => M.push
+    ((fun j => (⟨offs ⟨freshLabel g.lbase g.n g.i th.nalloc, 0⟩ j, vals.getD j .undef, 0⟩ : Msg)) j)) mem)[t]? =
+      some mg at hmt
+  rw [hM] at hmt
+  by_cases h1 : t < mem.size
+  · simp only [h1, ↓reduceIte] at hmt
+    exact .inl ⟨ht, hmt⟩
+  · simp only [h1, ↓reduceIte] at hmt
+    split at hmt
+    · cases hmt
+      exact .inr (.inl ⟨th.nalloc, Nat.le_refl _, Nat.lt_succ_self _, rfl⟩)
+    · cases hmt
+
+/-- (F3) **An alloc move keeps `AnchR`** (`anchR_tstep`'s twin): `anchR_stepA` with `allocWL`. -/
+theorem anchR_alloc {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {η : TEnv}
+    {r : Memory × List Ts × TTh} {Eu E0 E' : TEnv}
+    (hF : Foot g (CE η) E' (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2)) (hm' : MemInv g E' (stOf r.1 r.2.1 r.2.2))
+    (hm : MemInv g (CE η) (stOf mem pairs th)) (hA : AllocRes g.lbase g.n g.i mem pairs th r) (hx : Ext E0 (CE η))
+    (hAn : AnchR Eu E0 (CE η) (stOf mem pairs th)) : AnchR Eu E0 E' (stOf r.1 r.2.1 r.2.2) :=
+  anchR_stepA hAn hF.1 hm.2.2.2.1 hm' (fun l c h => hx.2.2.2.2.1 l c h)
+    (allocRes_wrUp hA).2.1 (allocWL hA (noPfr Eu) (CE η) E') (fun _ => rfl)
+
 /-- (B4) **The frontier bound** of an environment `E` reached from `E0` along a
 typed run started at memory size `n0` and `vWr` `v0`: (i) a cell's frontier set
 during the run is at least `v0`; (ii) at a label allocated during the run, at
@@ -3996,6 +4133,49 @@ theorem InvAtX_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {E : T
     FrBound_refl _ _ _, frRunA_start hm hrc hfl,
     IniLoc_refl _ _, IniHeld_refl _ _ _, hTy, hRc⟩
 
+/-- (Lend) **One alloc move of the tied typed run** (the thread branch of `solo_typedX` at
+`HavocStep.alloc`): `allocRes_core` at the ghost `{ gOf … with zf := Z }`, `tyRun_alloc`, and
+`allocRes_wrUp`/`anchR_alloc` for the run components. Also returned: the footprint, the result and `WrUp` (for
+the site-specific components: `IniLoc_foot`, `IniHeld_foot`, `HoldB`, `FreshRun`, `BoxRun`), and the witness keeping
+every frontier and every old count and real count (`PfrProvE`/`PfrProvO`, `RiniHeld`). -/
+theorem allocX_core {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c0 c0' : Cfg} {th : TTh}
+    {E E0 Eu Ea : TEnv} {n0 v0 : Nat} {Z : AllocLabel → Prop}
+    (hth : c0.ths[i]? = some th) (hx : Ext E0 E) (hTE : ThInvE p E th)
+    (hm : MemInv (gOf p k arch c0 i) E (stOf c0.mem c0.pairs th)) (hSC : StoClo E)
+    (hbo : (gOf p k arch c0 i).boxFence = true) (hfb : FrBound E0 n0 v0 E)
+    (hfr : FrRunA E0 n0 v0 E (stOf c0.mem c0.pairs th) Ea Eu)
+    (hTy : TyOKE (gOf p k arch c0 i) E) (hRc : RecFresh (gOf p k arch c0 i) i th.nalloc)
+    (hAM : AllocMove c0 i c0') :
+    ∃ th' E', c0'.ths[i]? = some th' ∧
+      Foot { gOf p k arch c0 i with zf := Z } E E' (stOf c0.mem c0.pairs th) (stOf c0'.mem c0'.pairs th') ∧
+      AllocRes c0.lbase c0.n i c0.mem c0.pairs th (c0'.mem, c0'.pairs, th') ∧
+      WrUp (stOf c0.mem c0.pairs th) (stOf c0'.mem c0'.pairs th') ∧
+      Ext E E' ∧ Ext E0 E' ∧ ThInvE p E' th' ∧ MemInv (gOf p k arch c0' i) E' (stOf c0'.mem c0'.pairs th') ∧
+      StoClo E' ∧ (gOf p k arch c0' i).boxFence = true ∧ FrBound E0 n0 v0 E' ∧
+      FrRunA E0 n0 v0 E' (stOf c0'.mem c0'.pairs th') Ea Eu ∧
+      TyOKE (gOf p k arch c0' i) E' ∧ RecFresh (gOf p k arch c0' i) i th'.nalloc ∧
+      (∀ l, E'.pfr l = E.pfr l) ∧ (∀ l, E.sto l ≠ none → E'.ini l = E.ini l) ∧
+      (∀ l, E.sto l ≠ none → E'.rini l = E.rini l) := by
+  obtain ⟨th0, th', hth0, hth', hAR⟩ := hAM.res
+  rw [hth] at hth0
+  cases hth0
+  obtain ⟨ρ, η, cx, rfl, hE, hT, htv, hi, hrp, hDy⟩ := hTE
+  obtain ⟨_, _, _, _, _, _, _, _, -, -, -, -, hx', hF, hm', -, hT'⟩ :=
+    TermAllocStep.allocRes_core (g := { gOf p k arch c0 i with zf := Z }) rfl hT hi hE htv hm hbo hrp hTy
+      hDy hAR
+  have hg0 : gOf p k arch c0' i = gOf p k arch c0 i := TermAllocTOut.gOf_alloc hAM i
+  have hTyN := TermAllocTOut.tyRun_alloc (g := { gOf p k arch c0 i with zf := Z }) (r := (c0'.mem, c0'.pairs, th')) hAM hth hth' rfl rfl rfl rfl
+    Nat.one_pos hAR hF.1 hTy hRc
+  have hwu := allocRes_wrUp hAR
+  have hA' := anchR_alloc hF hm' hm hAR (frRunA_ext hfr hx) hfr.2.1
+  have hfb' := FrBound_foot hF hwu hfb hfr.1
+  refine ⟨th', _, hth', hF, hAR, hwu, hx', Ext_trans hx hx', hT', by rw [hg0]; exact hm', StoClo_EFoot hF.1 hSC,
+    by rw [hg0]; exact hbo, hfb'.1, ⟨hfb'.2, hA', hfr.2.2⟩, hTyN.1, hTyN.2, fun _ => rfl, fun l hl => ?_, fun l hl => ?_⟩
+  · show bumpIni η.ini _ _ l = η.ini l
+    exact bumpIni_other _ _ _ _ fun e => hl (by rw [e]; exact (hm.2.2.2.1.1 th.nalloc (Nat.le_refl _)).1)
+  · show bumpIni η.rini _ _ l = η.rini l
+    exact bumpIni_other _ _ _ _ fun e => hl (by rw [e]; exact (hm.2.2.2.1.1 th.nalloc (Nat.le_refl _)).1)
+
 /-- **(S7f) The typed run, tied**: along `Solo` from `c`, at every certified
 configuration reached, thread `i`'s invariant holds at an extension of the
 start environment `E0` (thread steps by the exact footprint `tstep_footprint`,
@@ -4053,15 +4233,20 @@ theorem solo_typedX {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c :
     · obtain ⟨hbs, hbp⟩ := tidBox_ext hx (tidAt_solo hc0 hTA th hth l htl)
       exact ⟨solo_trans hc0 (.ext hs (.refl _)), _, E, set_self (tr := c0.trace) hth, hx, ThInvE_cur hterm hbs hbp hTE,
         by rw [gOf_ext hs]; exact hm, hSC, by rw [gOf_ext hs]; exact hbo, hfb, hfr, hIL, hIH, by rw [gOf_ext hs]; exact hTyR, by rw [gOf_ext hs]; exact hRcR⟩
-  · rintro c0 c0' ⟨hc0, th, E, hth, hx, hTE, hm, hSC, hbo, hfb, hfr, hIL, hIH, hTyR, hRcR⟩ hs _
-    obtain ⟨th', hth', -, -, -, hg, hst, hvs, -, hna, -, -, -, -, hTE'⟩ := havoc_typed hth hTE hs
-    refine ⟨solo_trans hc0 (.havoc hs (.refl _)), th', E, hth', hx, hTE', ?_, hSC, ?_, hfb, ?_, hIL, ?_, ?_, ?_⟩
-    · rw [hg, hst]; exact hm
-    · rw [hg]; exact hbo
-    · rw [hst]; exact hfr
-    · rw [hvs]; exact hIH
-    · rw [hg]; exact hTyR
-    · rw [hg, hna]; exact hRcR
+  · rintro c0 c0' ⟨hc0, th, E, hth, hx, hTE, hm, hSC, hbo, hfb, hfr, hIL, hIH, hTyR, hRcR⟩ hs hrest
+    rcases havoc_typed hth hTE hs with ⟨th', hth', -, -, -, hg, hst, hvs, -, hna, -, -, -, -, hTE'⟩ | hAM
+    · refine ⟨solo_trans hc0 (.havoc hs (.refl _)), th', E, hth', hx, hTE', ?_, hSC, ?_, hfb, ?_, hIL, ?_, ?_, ?_⟩
+      · rw [hg, hst]; exact hm
+      · rw [hg]; exact hbo
+      · rw [hst]; exact hfr
+      · rw [hvs]; exact hIH
+      · rw [hg]; exact hTyR
+      · rw [hg, hna]; exact hRcR
+    · obtain ⟨th', E', hth', hF, hAR, hwu, hxE, hx', hT', hm', hSC', hbo', hfb', hfr', hTy', hRc', hpf, hini, -⟩ :=
+        allocX_core (Z := Z) hth hx hTE hm hSC hbo hfb hfr hTyR hRcR hAM
+      refine ⟨solo_trans hc0 (.havoc hs (.refl _)), th', E', hth', hx', hT', hm', hSC', hbo', hfb', hfr',
+        IniLoc_foot hF (fun _ h => h) hfb hIL,
+        IniHeld_foot hF hwu.1 hfb (hHr c0 hc0 (certified_back (.havoc hs hrest) hc2) th hth) hIH, hTy', hRc'⟩
 
 /-- **(S7f) The fulfilling step, tied**: an outstanding promise is fulfilled
 by a single-word write `SW` taken at a typed, in-scope, `PromAbove`
@@ -5713,6 +5898,40 @@ def OwnZeroAt (p : Prog) (k : Promises.Knobs) (arch : Arch) (i : Nat) (x : Alloc
     TermPlant.PromCrK E (stOf c.mem c.pairs th) cr db ∧ E.sto x ≠ none ∧ Tot (.own x) + H (.own x) = 0 ∧
     TyOKE (gOf p k arch c i) E ∧ RecFresh (gOf p k arch c i) i th.nalloc
 
+/-- (Lend) **`OwnZeroAt` across an alloc move**: F2's
+`TermAllocStepR.allocRes_MR` at the move's `AllocRes` frames everything but the fresh handle `Res.one (.own L)`;
+`L ≠ x` (`x` is in `E.sto`, the fresh label is not: `FreshIn_sto`); the move owes no promises, so `PromCrK` is
+vacuous. -/
+theorem alloc_ownZeroAt {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {x : AllocLabel} {c c' : Cfg}
+    (hbf : (gOf p k arch c i).boxFence = true) (h0 : OwnZeroAt p k arch i x c) (hM : AllocMove c i c') :
+    OwnZeroAt p k arch i x c' := by
+  obtain ⟨th, hth, E, Tot, H, cr, db, hT, hm, hH, -, hx, hz, hTy, hRc⟩ := h0
+  obtain ⟨th0, th', hth0, hth', hAR⟩ := hM.res
+  rw [hth] at hth0; cases hth0
+  obtain ⟨th1, th2, hth1, hth2, -, -, -, hna2, -, -, hp2, -⟩ := hM.st
+  rw [hth] at hth1; cases hth1
+  rw [hth'] at hth2; cases hth2
+  obtain ⟨ρ, η, cx, Rf, Rs, rfl, hE, hTK, htv, hFI, hsum, hRP, hDy⟩ := hT
+  obtain ⟨Sp, hHL⟩ := hH.toS
+  obtain ⟨Tot', H', ⟨E', hF, -, -, hT', hm', hH', -⟩, hfr, hle⟩ :=
+    TermAllocStepR.allocRes_MR (g := gOf p k arch c i) rfl hTK hFI hE htv hm hbf hHL hRP hTy hDy hAR
+  have h1 := Res.le_def.1 hle (.own x)
+  have h2 := congrArg (fun R : Res => R (.own x)) hsum
+  simp only [Res.add_apply, Res.one_apply] at h1 h2
+  have hz' : Tot' (.own x) + H' (.own x) = 0 := by
+    split at h1
+    · rename_i h; cases h; exact absurd (FreshIn_sto hm.2.2.2.1 hfr) hx
+    · omega
+  have hg := TermAllocTOut.gOf_alloc (p := p) (k := k) (arch := arch) hM i
+  refine ⟨_, hth', E', Tot', H', fun _ => .zero, fun _ => .zero, hT', by rw [hg]; exact hm', hH'.memHeld, ?_, ?_, hz',
+    by rw [hg]; exact TyOKE_foot hF hTy hRc, by rw [hg]; exact RecFresh_mono hRc (by omega)⟩
+  · intro tw htw
+    have h4 : tw ∈ ([] : List Ts) := by rw [← hp2]; exact htw
+    cases h4
+  · rcases hF.2.2.1 x with e | ⟨-, T, e, -⟩
+    · rw [e]; exact hx
+    · rw [e]; exact fun h => by cases h
+
 /-- **(F2′) No own handle of `x` comes back along the solo run.**  From a
 configuration where thread `i`'s frame and memory's holding carry no
 `own x` (e.g. right after `publish` consumed `x`'s handle, `MintStep.consume`),
@@ -5784,7 +6003,10 @@ theorem solo_ownZero {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {x 
         by rw [gOf_ext hs]; exact hTyR, by rw [gOf_ext hs]; exact hRcR⟩
     · rw [hnb c0 hc0 th hth _ _ _ hterm] at htl; cases htl
   · rintro c0 c0' ⟨hc0, hg0, th, hth, E, Tot, H, cr, db, hT, hm, hH, hC, hx, hz, hTyR, hRcR⟩ hs _
-    obtain ⟨th', hth', hc', -, -, hg, hst, -, -, hna, -, htys, -, -, hT'⟩ := havoc_typedR hth hT hs
+    rcases havoc_typedR hth hT hs with ⟨th', hth', hc', -, -, hg, hst, -, -, hna, -, htys, -, -, hT'⟩ | hM
+    rotate_left
+    · refine ⟨solo_trans hc0 (.havoc hs (.refl _)), by rw [TermAllocTOut.gOf_alloc hM i, hg0, TermAllocTOut.tysOf_alloc hM],
+        alloc_ownZeroAt (by rw [hg0]; exact hbf) ⟨th, hth, E, Tot, H, cr, db, hT, hm, hH, hC, hx, hz, hTyR, hRcR⟩ hM⟩
     have htc : tysOf c0' = tysOf c0 := tysOf_set hth (by rw [hc']) htys
     refine ⟨solo_trans hc0 (.havoc hs (.refl _)), by rw [hg, hg0, htc], th', hth', E, Tot, H, cr, db, hT',
       by rw [hg, hst]; exact hm, by rw [hst]; exact hH, by rw [hst]; exact hC, hx, hz,
@@ -6051,7 +6273,16 @@ theorem solo_typedXR {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {cP
   · rintro c0 c0' ⟨hc0, h⟩ hs _
     exact ⟨solo_trans hc0 (.ext hs (.refl _)), InvAtXR_ext h hs (tidAt_solo hc0 hTA)⟩
   · rintro c0 c0' ⟨hc0, th, E, hth, hx, hTE, hm, hSC, hbo, hfb, hfr, hrh, hTyR, hRcR⟩ hs _
-    obtain ⟨th', hth', -, -, -, hg, hst, hvs, -, hna, -, -, -, -, hTE'⟩ := havoc_typed hth hTE hs
+    rcases havoc_typed hth hTE hs with ⟨th', hth', -, -, -, hg, hst, hvs, -, hna, -, -, -, -, hTE'⟩ | hM
+    rotate_left
+    · obtain ⟨th', E', hth', -, -, hwu, -, hx', hTE', hm', hSC', hbo', hfb', hfr', hTy', hRc', -, -, hrini⟩ :=
+        allocX_core (Z := fun _ => True) hth hx hTE hm hSC hbo hfb hfr hTyR hRcR hM
+      refine ⟨solo_trans hc0 (.havoc hs (.refl _)), th', E', hth', hx', hTE', hm', hSC', hbo', hfb', hfr', ?_,
+        hTy', hRc'⟩
+      intro N e us hT0 hus o ho hno
+      rw [hrini l (by rw [hx.2.2.2.2.1 _ _ hcl]; exact fun h => by cases h)] at ho
+      obtain ⟨τ, h1, h2⟩ := hrh N e us hT0 hus o ho hno
+      exact ⟨τ, Nat.le_trans h1 hwu.1, h2⟩
     refine ⟨solo_trans hc0 (.havoc hs (.refl _)), th', E, hth', hx, hTE', ?_, hSC, ?_, hfb, ?_, ?_, ?_, ?_⟩
     · rw [hg, hst]; exact hm
     · rw [hg]; exact hbo

@@ -132,12 +132,14 @@ theorem prologue_body_segTP {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 40
           (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (Int64.ofInt cx.frame).toBitVec).toNat) ∧
       σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧
       (∀ sl, (∀ pr ∈ prs, ∀ k, rsOf cx pr = some k → sl k = σ.regs.X0.toBitVec) → NJ p lbl (rsOf cx) t s sl c) ∧
-      LocalRun p c0 c) :
+      LocalRun p c0 c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc R F ((bodyN p lbl cx fp ra c0 ((_root_.Executable.labels exe).label entry) t s).withTp tp)) := by
   have hge := frame_ge16 hf
   have hF64 : (Int64.ofInt cx.frame).toInt = cx.frame := toInt_ofInt_small (by omega) (by omega)
-  refine prologue_seg_ofW hp hend hin (by rw [hF64]; omega) (by rw [hF64]; omega) hF hR hal
+  refine prologue_seg_ofW (htcb8 := htcb8) hp hend hin (by rw [hF64]; omega) (by rw [hF64]; omega) hF hR hal
     (by rw [hF64]; exact hlo) hhi (hsp.hps h1) rfl (oF_le_oFr cx hF64) hW fun σ c hJ => ?_
   obtain ⟨⟨hrt, hmp, hld, hG⟩, h29, h30, hN, hc0⟩ := hedge σ c hJ
   refine ⟨hrt, hmp, hld, fun v hv => ⟨hG v hv, fun σ' hr hsl => ⟨⟨hN _ ?_, ?_, hc0⟩, ?_⟩⟩⟩
@@ -204,10 +206,12 @@ theorem fnC_segB {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : 
       σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧
       (∀ sl, (∀ pr ∈ prs, ∀ k, rsOf cx pr = some k → sl k = σ.regs.X0.toBitVec) →
         NJ p lbl (rsOf cx) e (ofEnv env) sl c) ∧
-      LocalRun p c0 c) :
+      LocalRun p c0 c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegWS W K p lbl ms ((At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩).at fs)
       (ExitC p lbl exe endPc R F fp ra tp c0 fs Ab) :=
-  (SegWS.liftS fs (prologue_body_segTP hf h1 h16 hp hend hpro hsp hF hR hal hlo hhi hWpro htp hedge) hW₀).seq
+  (SegWS.liftS fs (prologue_body_segTP (htcb8 := htcb8) hf h1 h16 hp hend hpro hsp hF hR hal hlo hhi hWpro htp hedge) hW₀).seq
     hbody
 
 end FnC

@@ -71,6 +71,11 @@ local macro "cellok" h:ident i:num : tactic => `(tactic| (
   all_goals (repeat' split) <;>
     simp [toEv, EvTree.map, EvTree.NoNT, EvTree.All, EvTree.access_empty, Arch.storeKind, Arch.tso,
       Arch.rmwKind, SpinPc, he, hds, hnext, label_worker, label_done]
+  -- rule H's alignment check (`accessChecked`): split on it; the fault leaf
+  -- makes no non-temporal store and has no state
+  all_goals (try (unfold EvTree.accessChecked; split <;>
+    simp [toEv, EvTree.map, EvTree.NoNT, EvTree.All, EvTree.access_empty, Arch.storeKind, Arch.tso,
+      Arch.rmwKind, SpinPc, he, hds, hnext, label_worker, label_done]))
   all_goals first | decide | (constructor <;> decide)
   ))
 

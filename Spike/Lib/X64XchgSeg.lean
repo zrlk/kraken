@@ -110,7 +110,8 @@ theorem xchg_segW {W : Frag isa} {Kw : State → State → Prop} {B1 B2 : List (
       Mem.loadInt s.st.1.dmem (bAddr σ.regs b i) 8 = none)
     (hDS : ∀ s c σ, W s c → Abs R oS s.st.1 σ → F s.st.1 →
       (xsNS ms lbl (_root_.Executable.labels exe).label B1 B2 pc pcL pcS zl o oL oS t b i J P).J σ c →
-      Mem.loadInt s.st.1.dmem (bAddr σ.regs b i) 8 = none) :
+      Mem.loadInt s.st.1.dmem (bAddr σ.regs b i) 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W Kw p lbl ms (At exe endPc R F ⟨pc, o, J⟩) (At exe endPc R F ⟨pcS + Int64.ofNat zs, oS, J'⟩) := by
   let lab := (_root_.Executable.labels exe).label
   let nL := xsNL lab B1 pc pcL o oL J P
@@ -128,7 +129,7 @@ theorem xchg_segW {W : Frag isa} {Kw : State → State → Prop} {B1 B2 : List (
       · exact x.elim
   -- the load, a hold
   have s2 : SegW W Kw p lbl ms (At exe endPc R F nL) (At exe endPc R F nH) := by
-    refine (holdLd_ndWS (N := fun _ : Unit => nH) (E := fun e : Empty => e.elim) htr hF hc2 hWL hDL
+    refine (holdLd_ndWS (hlbl8 := hlbl8) (N := fun _ : Unit => nH) (E := fun e : Empty => e.elim) htr hF hc2 hWL hDL
       fun m σ c hA hD ⟨σ0, c0, hJ, hP, hσ⟩ => ?_).mono_post fun s c h => ?_
     · subst hσ
       obtain ⟨x, sa, u, v, e, hx, hh, hv, -⟩ := hsite σ0 c0 c hJ hP
@@ -150,7 +151,7 @@ theorem xchg_segW {W : Frag isa} {Kw : State → State → Prop} {B1 B2 : List (
       · exact x.elim
   -- the store, the exchange
   have s4 : SegW W Kw p lbl ms (At exe endPc R F nS) (At exe endPc R F nX) := by
-    refine (xchgSt_ndWS (N := fun e : Empty => e.elim) (E := fun _ : Unit => nX) hc4 hWS hDS
+    refine (xchgSt_ndWS (hlbl8 := hlbl8) (N := fun e : Empty => e.elim) (E := fun _ : Unit => nX) hc4 hWS hDS
       fun m σ c hA hD ⟨σ0, c0, c1, r, w', hJ, hP, hrd, hrep, hσ, hc⟩ => ?_).mono_post fun s c h => ?_
     · subst hσ hc
       obtain ⟨x, sa, u, v, e, hx, -, hv, hpost⟩ := hsite σ0 c0 c1 hJ hP

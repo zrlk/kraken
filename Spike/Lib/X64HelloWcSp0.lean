@@ -227,7 +227,16 @@ theorem hello_wc_sp0_segW {W : Frag isa} {K : State → State → Prop} {Q : Fra
   case st =>
     refine Alloc.newStore_ndW (b := .rcx) (r := .rax) (k := 0) (z := 3)
       (fun l A => bXRH ms lab J1 l A) (code_field hp hend h15 rfl)
-      (fun l A s c hl h => hxa l A s c hl (bXRH_rebase h)) hW.st fun m σ c hA hD hJ => ?_
+      (fun l A s c hl h => hxa l A s c hl (bXRH_rebase h)) hW.st (fun m σ c hA hD hJ => ?_) ?_
+    rotate_left
+    · intro m σ c hA hD hJ
+      obtain ⟨q, o, hwc, rfl, h0, hcx, hA56, hle, hlo'⟩ := hJ
+      have ha0 : bAddr σ.regs .rcx 0 = σ.slot (-56) := by
+        rw [← hcx]; simp [bAddr, Reg64s.get64]
+      have h8 := q.2.toS.heap8
+      have hoff := q.2.toS.off
+      rw [q.2.one] at hoff
+      rw [ha0, hA56, hoff]; omega
     obtain ⟨q, o, hwc, rfl, h0, hcx, hA56, hle, hlo'⟩ := hJ
     have hj : ∃ σ, J1 σ q.1.c0 := let ⟨σe, hJe, _⟩ := hwc; ⟨σe, hJe⟩
     obtain ⟨w, hws, hacc, hrep⟩ := hbox q hj

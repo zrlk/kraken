@@ -194,6 +194,9 @@ structure Call.OK (ms : MemSide isa) (lab : Label → Int64) (q : Call) : Prop w
   heap : (lab "scc_rt_heap").toBitVec.toNat = ms.heap
   room : ms.heap + 2 ^ 46 ≤ 2 ^ 64
   cells : ms.cells = 4194304
+  /-- The counter and heap words are 8-aligned (rule H). -/
+  ctr8 : ms.ctr % 8 = 0
+  heap8 : ms.heap % 8 = 0
   units : ms.units q.n q.τ < 2 ^ 63
   off : ms.off q.n q.τ = 8 * (q.n * (mOf q.h).toNat) + 8
   accs : ∃ us, TermRun.accs (TermRun.close [] q.τ) = some us
@@ -471,7 +474,7 @@ theorem seg_allocW_at {W : Frag isa} {K : State → State → Prop} {F : Machine
     · simp [Reg64s.set64, Reg64s.get64, hax]
     · simp [Reg64s.set64, Reg64s.get64, h32]
   case rmw =>
-    refine ctr_ndW (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ctr_ndW (hctr8 := hq.ctr8) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := cntL) (off := 19) rfl) hW.rmw fun m σ c _ hD hJ => ?_
     obtain ⟨⟨rfl, hFr, hn28⟩, hcx, hax⟩ := hJ
     have hb : bAddr σ.regs .rcx 0 = BitVec.ofNat 64 ms.ctr := by
@@ -647,7 +650,7 @@ theorem seg_allocW_at {W : Frag isa} {K : State → State → Prop} {F : Machine
       h96, h112, ha, BitVec.add_comm]
   case hdr =>
     refine rtst_ndW (b := .rcx) (k := 0) (r := .rax) (z := 3)
-      (code_field hp hend (by simp only [hin']) (l := okL) (off := 170) rfl) hW.hdr fun m σ c _ hD hJ => ?_
+      (code_field hp hend (by simp only [hin']) (l := okL) (off := 170) rfl) hW.hdr (fun m σ c _ hD hJ => ?_)
     obtain ⟨o, hJo, hb, ha, hc⟩ := hJ
     have ⟨_, hle, _, hn28, _, hlo⟩ := hJo
     have hra : bAddr σ.regs .rcx 0 = H (_root_.Executable.labels exe).label + o <<< 4 + (q.k * mOf q.h) <<< 3 := by
@@ -659,7 +662,7 @@ theorem seg_allocW_at {W : Frag isa} {K : State → State → Prop} {F : Machine
       rw [← hAeq]; simp
     obtain ⟨hrt, hmp, hG⟩ := hq.hdr o.toNat hlo hle
     have hv : σ.regs.get64 .rax = q.hdr := ha
-    refine ⟨hAeq ▸ hrt, hofn ▸ hmp, ?_, hmem _ (.inr ⟨o.toNat, hle, hAeq⟩) _ hD, c, .refl c,
+    refine ⟨by have := hq.heap8; rw [hAeq]; simp only [Call.hdrAt]; omega, hAeq ▸ hrt, hofn ▸ hmp, ?_, hmem _ (.inr ⟨o.toNat, hle, hAeq⟩) _ hD, c, .refl c,
       .inl ⟨AN.o9, ofNat_add' _ 170 3, rfl, o, hJo, hb⟩⟩
     rw [← hofn, hv]
     exact hG

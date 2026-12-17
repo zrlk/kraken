@@ -47,7 +47,12 @@ theorem mpWriter_rmwLive : (layout mpWriter).rmwLive = true := by rw [Layout.app
 theorem mpWriter_phase1 : Phase1Tree Arch.armv8 (layout mpWriter) := phase1Tree_of_dirs (by dirs_phase1 mpWriter)
 
 omit [Executable.ValidLayout (layout mpWriter)] in
-theorem mpWriter_noFault : DirsNoFault (layout mpWriter) := by dirs_no_fault' mpWriter
+/-- **`mpWriter` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem mpWriter_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout mpWriter) G := by
+  dirs_no_fault_in mpWriter hS
 
 /-- The writer's postcondition: the end of its text and `W3`. -/
 abbrev postW (P : Params) : MachineState × EStateA → Prop := postOf mpWriter fun _ σ => W3 P σ
@@ -67,10 +72,6 @@ def mpRuleW_envG (P : Params) (hL : MpLocs P) (tid rd : Nat) : ThreadRuleRX (I :
   ThreadRuleRX.ofSafelyEnvG (post := postW P) (mpPlan_valid hL) mpWriter_rmwLive mpWriter_phase1 postOf_end
     (not_instrStepEnv_of_end_labels _ 1) (hB_W P tid rd)
 
-/-- **The writer's rule excludes faults.** -/
-theorem mpRuleW_envG_noFault (P : Params) (hL : MpLocs P) (tid rd : Nat) : NoFaultRule (mpRuleW_envG P hL tid rd) :=
-  noFaultRule_ofSafelyEnvG_struct _ _ _ _ _ _ mpWriter_noFault
-
 end Writer
 
 /-! ## The reader -/
@@ -85,7 +86,12 @@ theorem mpReader_rmwLive : (layout mpReader).rmwLive = true := by rw [Layout.app
 theorem mpReader_phase1 : Phase1Tree Arch.armv8 (layout mpReader) := phase1Tree_of_dirs (by dirs_phase1 mpReader)
 
 omit [Executable.ValidLayout (layout mpReader)] in
-theorem mpReader_noFault : DirsNoFault (layout mpReader) := by dirs_no_fault' mpReader
+/-- **`mpReader` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem mpReader_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout mpReader) G := by
+  dirs_no_fault_in mpReader hS
 
 /-- The reader's postcondition: the end of its text, `R4`, and `W4 = 1`
 under the clean flag (the counter of `mpReader_envGP` projected away). -/
@@ -109,10 +115,6 @@ theorem hB_R (P : Params) (tid : Nat) : ∀ (c : Config isa) (t : Thread isa) r 
 def mpRuleR_envG (P : Params) (hL : MpLocs P) (tid : Nat) : ThreadRuleRX (I := isa) Arch.armv8 (MpPost P tid) tid :=
   ThreadRuleRX.ofSafelyEnvG (post := postR P) (mpPlan_valid hL) mpReader_rmwLive mpReader_phase1 postOf_end
     (not_instrStepEnv_of_end_labels _ 1) (hB_R P tid)
-
-/-- **The reader's rule excludes faults.** -/
-theorem mpRuleR_envG_noFault (P : Params) (hL : MpLocs P) (tid : Nat) : NoFaultRule (mpRuleR_envG P hL tid) :=
-  noFaultRule_ofSafelyEnvG_struct _ _ _ _ _ _ mpReader_noFault
 
 end Reader
 

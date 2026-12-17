@@ -14,6 +14,7 @@ post placed by its value** (AArch64; the twin of
 -/
 import Spike.Lib.LowerA64.H0InAssembledBA
 import Spike.Lib.LowerA64.H0InAssembledCVBAF
+import Spike.Lib.LowerA64.StackBounds2A
 
 namespace Spike.Lib.LowerA64
 
@@ -124,6 +125,35 @@ theorem h0InA_setup_assembledSVBF {E : Entry} {El : Lbl → Lsize → WeakMem.Al
     hOff (hme_start2A h hty _) hS (hcall_start2A hp hty _) hU
 
 
+/-- **`h0InA_setup_assembledSVBF` at the program facts `SFacts` and code facts `CodeR3`**. -/
+theorem h0InA_setup_assembledSVBFF {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
+    {Dt : State → Prop} (HR : CodeR3 h) (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (hE : E.Ok (lay2 Λ p)) {L : Int}
+    (hL0 : 0 ≤ L) (hLm : L ≤ 16384) (hL8 : L % 8 = 0)
+    {D1 D2 : Int} (hD10 : 0 ≤ D1) (hD18 : D1 % 8 = 0) (hD20 : 0 ≤ D2) (hD28 : D2 % 8 = 0) {ZU1 ZU2 : Int64}
+    (hL1 : (setupMC (setupWords2 p)).Z.toInt + D1 ≤ L) (hL2 : (setupMC (setupWords2 p)).Z.toInt + D2 ≤ L)
+    (hZM : (Ly).stacksA.toNat + 4096 ≤ (TOP - (setupMC (setupWords2 p)).Z.toBitVec).toNat)
+    (hZS : (Ly).stacksA.toNat + 4096 ≤ (TOP - (setupMC (setupWords2 p)).Z.toBitVec - ZU1.toBitVec).toNat)
+    (hZU : (Ly).stacksA.toNat + 4096 ≤ (TOP - (setupMC (setupWords2 p)).Z.toBitVec - ZU2.toBitVec).toNat)
+    (hOff : (swR (TOP) (-L) 0).Off (-(setupMC (setupWords2 p)).Z.toInt))
+    (hS : ∀ J : InvS, StJ J → ∀ v, SetupCallWSB (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+      (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (swR v (-L) 0) (FWS v)
+      (setupMC (setupWords2 p)).setup (setupMC (setupWords2 p)).Z D1 ZU1 (SRetR (fun _ => none) ty)
+      ((Ly).lab (setupMC (setupWords2 p)).e0 + 4).toBitVec C0 (TP0)
+      (SetupGF p (Ly).lab ((MSS J) []) (Ly).exe (Ly).endPc (swR v (-L) 0) (FWS v) (setupMC (setupWords2 p)) D1 ZU1
+        ⟨TOP, TP0, C0⟩ (X0)))
+    (hU : ∀ J : InvS, StJ J → ∀ v, MainCallWSF (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+      (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (swR v (-L) 0) (FWS v)
+      (setupMC (setupWords2 p)).fn (setupMC (setupWords2 p)).Z D2 ZU2
+      (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (X0))
+      (fun c fs v => UPostRF p (fun _ => none) c fs v ∧ MainCtlV (lay2 Λ p) (fun _ => none) c fs v)
+      ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec (TP0)) :
+    H0InAW h E El Dt :=
+  h0InA_setup_assembledCVBFF h HR H hty hE (hp0_start2AF H) (hf0_start2A hty _) (hov_start2A hty _)
+    (hC0_start2A h hty _) (hpl0_start2A h hty _) hL0 hLm hL8 hD10 hD18 hD20 hD28 hL1 hL2 hZM hZS hZU
+    hOff (hme_start2A h hty _) hS (hcall_start2AF H hty _) hU
+
+
 /-- **`H0InA` for a program with a setup block, assembled, its code, start
 and stack facts discharged, at the setup call's known frame condition,
 `main`'s post placed by its value, at `WordsNone ∧ rtF`** (`h0InA_setup_assembledBVB` over
@@ -160,6 +190,37 @@ theorem h0InA_setup_assembledBVBF {E : Entry} {El : Lbl → Lsize → WeakMem.Al
     hS' hU'
 
 
+/-- **`h0InA_setup_assembledBVBF` at the program facts `SFacts` and code facts `CodeR3`**. -/
+theorem h0InA_setup_assembledBVBFF {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
+    {Dt : State → Prop} (HR : CodeR3 h) (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (hcfg : CfgNeedOkA pcfg = true) (hE : E.Ok (lay2 Λ p))
+    (hS : ∀ (L D1 D2 : Int) (lS lM : String) (fS nS fM nM : Nat),
+      Bounds2A cfg p (Ly) L D1 D2 lS lM fS nS fM nM →
+      ∀ J : InvS, StJ J → ∀ v, SetupCallWSB (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+        (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (swR v (-L) 0) (FWS v)
+        (setupMC (setupWords2 p)).setup (setupMC (setupWords2 p)).Z D1 (Int64.ofInt (fS : Int))
+        (SRetR (fun _ => none) ty) ((Ly).lab (setupMC (setupWords2 p)).e0 + 4).toBitVec C0 (TP0)
+        (SetupGF p (Ly).lab ((MSS J) []) (Ly).exe (Ly).endPc (swR v (-L) 0) (FWS v) (setupMC (setupWords2 p)) D1
+          (Int64.ofInt (fS : Int))
+          ⟨TOP, TP0, C0⟩ (X0)))
+    (hU : ∀ (L D1 D2 : Int) (lS lM : String) (fS nS fM nM : Nat),
+      Bounds2A cfg p (Ly) L D1 D2 lS lM fS nS fM nM →
+      ∀ J : InvS, StJ J → ∀ v, MainCallWSF (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+        (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (swR v (-L) 0) (FWS v)
+        (setupMC (setupWords2 p)).fn (setupMC (setupWords2 p)).Z D2 (Int64.ofInt (fM : Int))
+        (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (X0))
+        (fun c fs v => UPostRF p (fun _ => none) c fs v ∧ MainCtlV (lay2 Λ p) (fun _ => none) c fs v)
+        ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec (TP0)) :
+    H0InAW h E El Dt := by
+  have hs : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
+  obtain ⟨L, D1, D2, lS, lM, fS, nS, fM, nM, hB⟩ := stackBounds2AF h H hs hcfg (Ly)
+  have hS' := hS L D1 D2 lS lM fS nS fM nM hB
+  have hU' := hU L D1 D2 lS lM fS nS fM nM hB
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, hL0, hLm, hL8, hD10, hD18, hD20, hD28, hL1, hL2, hZM, hZS, hZU, hOff⟩ := hB
+  exact h0InA_setup_assembledSVBFF h HR H hty hE hL0 hLm hL8 hD10 hD18 hD20 hD28 hL1 hL2 hZM hZS hZU hOff
+    hS' hU'
+
+
 end Assembled
 
 -- No axioms beyond Lean's.
@@ -175,3 +236,9 @@ info: 'Spike.Lib.LowerA64.h0InA_setup_assembledBVBF' depends on axioms: [propext
 #guard_msgs in #print axioms h0InA_setup_assembledBVBF
 
 end Spike.Lib.LowerA64
+
+/-- info: 'Spike.Lib.LowerA64.h0InA_setup_assembledSVBFF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.h0InA_setup_assembledSVBFF
+
+/-- info: 'Spike.Lib.LowerA64.h0InA_setup_assembledBVBFF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.h0InA_setup_assembledBVBFF

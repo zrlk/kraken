@@ -40,15 +40,15 @@ theorem noBoxProm_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z hS hPfr l B hfr hB t ht m hm
   have hAP := TermXFO.anchPost (hV0 := hV0) X Y.1 Z hS hPfr (hrun X S hS).1
   obtain ⟨hF, hRE, hm', -⟩ := id Z
-  have hg := TermTyped.gOf_thread X.hc'
+  have hg := TermMain.stepA_gOf X.hc'
   have hSC0 : StoClo (CE η) := by
     rw [Y.1]; exact fun l cl hl => X.inv.clo l cl (cutSto_sub hl)
   have hbo : (gOf p k arch c' i).boxFence = true := by rw [hg]; exact X.inv.bf
   have hst : stOf c'.mem c'.pairs r.2.2 = stOf r.1 r.2.1 r.2.2 := by rw [X.e1, X.e2]
   have h0 := InvAtXF_ofA (hTy := (TermNoHold.TCtxX.tyPost X Y.1 hF (TermMain.TOutC.newTy Z)).1) (hRc := (TermNoHold.TCtxX.tyPost X Y.1 hF (TermMain.TOutC.newTy Z)).2) (p := p) (k := k) (arch := arch) (Ea := Cut Eg i S) X.e3 hRE.thInvE (by rw [hg, hst]; exact hm')
     (StoClo_EFoot hF hSC0) hbo (by rw [hst]; exact hAP.1) (.inr hAP.2)
-  have hloc := certified_promLoc (hPS := hPS) (hSub := hSub) (hSig := hSig) hP (fun c1 h1 h2 => ((hrun X S hS).2 c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') (fun c1 h1 h2 => ((hrun X S hS).2 c1 h1 h2).2)
-    h0 (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert (by rw [TermFul.promsOf_some X.e3]; exact ht) hm
+  have hloc := certified_promLoc (hPS := hPS) (hSub := hSub) (hSig := hSig) hP (fun c1 h1 h2 => ((hrun X S hS).2 c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') (fun c1 h1 h2 => ((hrun X S hS).2 c1 h1 h2).2)
+    h0 (TermTyped.tidAt_mono hAP.2 (TermMain.stepA_tidAt X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert (by rw [TermFul.promsOf_some X.e3]; exact ht) hm
   intro hl
   rw [hl] at hloc
   rcases hloc with ⟨cl, hcl⟩ | ⟨jj, hjj, hlj⟩
@@ -57,9 +57,9 @@ theorem noBoxProm_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
     cases hcl
   · obtain ⟨j0, -, hj0, hl0⟩ := hfr
     have hi : i < c.ths.size := TermCert.arr_lt X.hth
-    have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
-    have hlb : c'.lbase = c.lbase := (threadSteps_lbase X.hc').1
-    rw [TermStep.threadSteps_n X.hc', hlb] at hlj
+    have hsz : c'.ths.size = c.ths.size := TermMain.stepA_size X.hc'
+    have hlb : c'.lbase = c.lbase := (TermMain.stepA_lbase X.hc').1
+    rw [TermMain.stepA_n X.hc', hlb] at hlj
     have e := freshLabel_inj2 (hlj.symm.trans hl0)
     omega
 
@@ -167,7 +167,7 @@ theorem promNoTwoP_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p
   have hsc := fun c1 h1 h2 => (hrun X S hS_S c1 h1 h2).1
   have hwin := fun c1 h1 h2 => (hrun X S hS_S c1 h1 h2).2
   obtain ⟨c1, c2, th1, th2, ρ, η, cx, E2, -, -, -, -, -, hx1, hE, hT, htv, hi, hmi, hscope, hpa, -, -, -, -, -,
-    -, -, hfs, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermMain.tidAt_cutP X.inv j S) X.cert ht hmt
+    -, -, hfs, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermMain.tidAt_cutP X.inv j S) X.cert ht hmt
   have hsw := ((TermTyped.FulStep.sw_of_typed hT hi hfs)).2
   obtain ⟨cl1, o1, U, us, j1, hcl1, h1o, hus, hj, ho⟩ :=
     SWOne_holds p _ _ _ _ ρ η cx _ _ hE hT htv hi hmi (TermTyped.scopeD_SW hscope hsw) hpa hsw
@@ -267,7 +267,7 @@ theorem plant_facts (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
   have hmt' : (promise c j a v w).mem[t]? = some m := by rw [hpi.1]; exact hmt
   have hca' : (Cut Eg j S).sto m.loc.label = some ca := by rw [hl']; exact hca
   have hcl' : (Cut Eg j S).sto a'.label = some cl := by rw [hal]; exact hcl
-  obtain ⟨h1, h2, h3, h4, h5⟩ := plant_typeFacts (hPS := hPS) (hSub := hSub) (hSig := hSig) hP (fun c1 h1 h2 => (hrun X S hS_S c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc')
+  obtain ⟨h1, h2, h3, h4, h5⟩ := plant_typeFacts (hPS := hPS) (hSub := hSub) (hSig := hSig) hP (fun c1 h1 h2 => (hrun X S hS_S c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc')
     (fun c1 h1 h2 => (hrun X S hS_S c1 h1 h2).2) hX (TermMain.tidAt_cutP X.inv j S) X.cert ht' hmt' hca' hno hv hcl'
   exact ⟨cl, cutSto_sub hcl, hown, hnone, h1, h2, h3, h4, h5⟩
 
@@ -496,7 +496,7 @@ theorem promT_cases
   have hCE : CE η = Cut Eg i S := Y.1
   obtain ⟨S0, -, -, hmi, -⟩ := X.inv.thr i th X.hth
   have hsub : ∀ t, t ∈ r.2.2.promises → t ∈ th.promises := fun t ht =>
-    (TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hmi) X.hr).1.subset ht
+    (TermMain.tstep_fulfilA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hmi) X.hr).1.subset ht
   -- the promise was outstanding at `c`
   obtain ⟨th0, h0, ht0, hk'⟩ : ∃ th0, c.ths[k']? = some th0 ∧ t ∈ th0.promises ∧
       (k' = i → th0 = th ∧ thk = r.2.2) := by
@@ -509,7 +509,7 @@ theorem promT_cases
   have hlt := X.inv.plt k' th0 t h0 ht0
   have hm0 : c.mem[t]? = some m := by
     have e : c.mem[t]? = some c.mem[t] := by simp [hlt]
-    have e2 := (TermFul.tstep_grow X.hr).1 t _ e
+    have e2 := (TermMain.tstep_growA X.hr).1 t _ e
     rw [← X.e1] at e2; rw [hm] at e2; cases e2; exact e
   -- the label is not a fresh one of the step
   obtain ⟨f, hf⟩ := hsh
@@ -688,8 +688,11 @@ theorem promViewLt_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cf
       rw [hpi.1]; show (c.mem.push _)[t]? = some m
       rw [Array.getElem?_push_lt hlt]; simpa [hlt] using hm
   | havoc i _ hs _ =>
-    obtain ⟨th, th', hth, hth', -, -, ho, -, -, hm⟩ := hs.st
+    obtain ⟨th, th', hth, hth', -, -, ho, -⟩ := hs.stF
     have hME : MemExt c.mem c'.mem := by
+      rcases hs.st with hA | ⟨_, _, _, _, -, -, -, -, -, hm⟩
+      · obtain ⟨_, _, _, _, _, -, -, -, hm, -⟩ := hA.buf
+        rw [hm]; exact TermFul.memExt_fold _ _ _
       rcases hm with ⟨e1, -, -⟩ | ⟨pw, nw, b, ex, rel, th'', hs', -, -⟩
       · rw [e1]; exact MemExt.rfl' _
       · exact (TermCert.stepStore_appUp hs').2.1
@@ -702,6 +705,7 @@ theorem promViewLt_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cf
           obtain ⟨-, hme, hsub, -, -⟩ := TermCert.stepStore_appUp hst
           obtain ⟨m, hm, hv⟩ := hq0 t (hsub t ht)
           exact ⟨m, hme t m hm, hv⟩)
+        (fun _ _ _ _ _ _ ht => nomatch ht)
       rw [hi'] at hth3; cases hth3; exact hq t ht
     · rw [ho i' hii] at hi'
       obtain ⟨m, hm, hv⟩ := h i' th2 t hi' ht
@@ -1014,7 +1018,7 @@ theorem plantInh_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
   obtain ⟨ws, hv, hlen⟩ := TermIni.certified_hinhW1HP (hTy0 := (X.inv.tyRec X.hth S0).1) (hRc0 := (X.inv.tyRec X.hth S0).2) (hPS := hPS) (hSub := hSub) (hSig := hSig) (E0 := Cut Eg j S0)
     (hrc0 := X.inv.riniCoh _ _ _ X.hth) (hfl0 := fun l cl f hs hp => X.inv.frlt l cl f (cutSto_sub hs) hp) (Lp := PlantL c Eg j th a v w)
     (Z := IniZK Eg Tot HP j) (hZp := hbr X S0) (hZr := hbp X) hP
-    (fun c1 h1 h2 => (hrun X S0 hS_S0 c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') (fun c1 h1 h2 => (hrun X S0 hS_S0 c1 h1 h2).2) X.hth hTE hm hSC X.inv.bf
+    (fun c1 h1 h2 => (hrun X S0 hS_S0 c1 h1 h2).1) (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') (fun c1 h1 h2 => (hrun X S0 hS_S0 c1 h1 h2).2) X.hth hTE hm hSC X.inv.bf
     (fun l => X.inv.rle l)
     (TermMain.tidAt_cut X.inv j S0) hsolo hc''
     (fun l1 h => by obtain ⟨cl2, hc2, ho2, -⟩ := hLc l1 h; exact ⟨cl2, hc2, ho2⟩)
@@ -1546,7 +1550,7 @@ theorem promIniGen (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [
   cases hm'
   have hc1 : Certified p k arch c1 j := certified_back (TermFul.FulStep.solo hfs) hc2
   obtain ⟨th1', E1, hth1', hx1, ⟨ρ, η, cx, rfl, hE, hT, htv, hi, -⟩, hmi1, -, -, hfb1, -, -, -, hIL1, hIH1, hPV1, hPO1, -, -⟩ :=
-    solo_typedXFP (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0 (TermMain.tidAt_cutP X.inv j S0) h1 hc1 (fun l => X.inv.rle l) (hbr X S0) (hbp X) (TermTyped.witP_run X.hth hm.2.2.1 (TermCert.winInv_prom (TermCert.winInv_refl X.hth)))
+    solo_typedXFP (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0 (TermMain.tidAt_cutP X.inv j S0) h1 hc1 (fun l => X.inv.rle l) (hbr X S0) (hbp X) (TermTyped.witP_run X.hth hm.2.2.1 (TermCert.winInv_prom (TermCert.winInv_refl X.hth)))
   rw [hth1] at hth1'
   cases hth1'
   obtain ⟨h2, hsw⟩ := (TermTyped.FulStep.sw_of_typed hT.1 hi hfs)
@@ -1647,7 +1651,7 @@ theorem promWordGen (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
     (fun l => X.inv.rle l) (X.inv.riniCoh _ _ _ X.hth)
     (fun l cl f hs hp => X.inv.frlt l cl f (cutSto_sub hs) hp) (IniZK Eg Tot HP j) (TermTyped.WitP c.mem th.promises)
   obtain ⟨-, c2, th2, E2, h2, hc2, hth2, hx2, -, hm2, hw2, hfb2H, hB2, hIL2, hIH2, hPV2, hPO2⟩ :=
-    TermIni.certified_promNotUndefXHP (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hXH (TermMain.tidAt_cutP X.inv j S0) X.cert (fun l => X.inv.rle l) (hbr X S0) ht hmt (hbp X) (TermTyped.witP_run X.hth hm.2.2.1 (TermCert.winInv_prom (TermCert.winInv_refl X.hth)))
+    TermIni.certified_promNotUndefXHP (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hXH (TermMain.tidAt_cutP X.inv j S0) X.cert (fun l => X.inv.rle l) (hbr X S0) ht hmt (hbp X) (TermTyped.witP_run X.hth hm.2.2.1 (TermCert.winInv_prom (TermCert.winInv_refl X.hth)))
   have hfb2 : FrBound (Cut Eg j S0) (promise c j a v w).mem.size th.vs.vWr E2 := by
     have e : (promise c j a v w).mem.size = c.mem.size + 1 := by rw [hpi.1, Array.size_push]
     rw [e]; exact hfb2H
@@ -2040,7 +2044,7 @@ theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
   have hmE := Z.2.2.1
   have hAP := TermXFO.anchPost (hV0 := hV0) X Y.1 (Z.toC Rf Rs (HP i + HS) (cr i) (db i)) hS hPfrP (hrunT X S hS).1
   have hCE : CE η = Cut Eg i S := Y.1
-  have hg := TermTyped.gOf_thread X.hc'
+  have hg := TermMain.stepA_gOf X.hc'
   have hSC0 : StoClo (CE η) := by
     rw [hCE]; exact fun l cl hl => X.inv.clo l cl (cutSto_sub hl)
   have hst : stOf c'.mem c'.pairs r.2.2 = stOf r.1 r.2.1 r.2.2 := by rw [X.e1, X.e2]
@@ -2068,7 +2072,7 @@ theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
     cases hm''
     have hc1 : Certified p k arch c1 i := certified_back (TermFul.FulStep.solo hfs) hc2
     obtain ⟨th1', E1, hth1', hx1, ⟨ρ1, η1, cx1, rfl, hE1, hT1, htv1, hi1, -⟩, hmi1, -, -, hfb1, -, -, -, hIL1, hIH1, hPO1, -, -⟩ :=
-      TermXFO.solo_typedXFO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) h1 hc1 hrlE (hbtr X Y Z hPfrP hS)
+      TermXFO.solo_typedXFO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermMain.stepA_tidAt X.hc' (TermMain.tidAt_cut X.inv i S))) h1 hc1 hrlE (hbtr X Y Z hPfrP hS)
         (fun c1 h1 hc1 th1 hth1 l hb hz => hz.elim (hbp X c1 h1 hc1 th1 hth1 l hb) (hbd X Y Z hPfrP hS c1 h1 hc1 th1 hth1 l hb)) hHrT
     rw [hth1] at hth1'
     cases hth1'
@@ -2091,7 +2095,7 @@ theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
   refine ⟨hI, ?_⟩
   · -- WordOK
     obtain ⟨-, c2, th2, E2, h2, hc2, hth2, hx2, -, hm2, hw2, hfb2, hIL2, hIH2, hPO2⟩ :=
-      TermXFO.certified_promNotUndefXO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert hrlE
+      TermXFO.certified_promNotUndefXO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermMain.stepA_viewInv (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermMain.stepA_tidAt X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert hrlE
         (hbtr X Y Z hPfrP hS) ht' hm (fun c1 h1 hc1 th1 hth1 l hb hz => hz.elim (hbp X c1 h1 hc1 th1 hth1 l hb) (hbd X Y Z hPfrP hS c1 h1 hc1 th1 hth1 l hb)) hHrT
     obtain ⟨-, -, -, hnT, hrT⟩ := hmE.2.2.2.2.2.2.2.2.1.2.2.1 l cl f hcl' hf
     obtain ⟨b, S', ws, o', w0, hseg, ⟨hv, hshp⟩, hw0, hle, hbo⟩ := hw2 cl (by rw [hl]; exact hcl')
@@ -2119,7 +2123,7 @@ theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
     have hR := hagree X Y Z hPfrP c2 th2 E2 h2 hc2 hth2 hx2 hm2 hfb2 hIL2 hIH2 hPO2
     have hbi := hm2.2.2.2.2.2.2.2.2.2.1
     have hpvl : m.view < t := by
-      obtain ⟨m', hm', hvl⟩ := promViewLt_step (promViewLt_run h0 X.run) (Step.thread i X.hc' X.cert) i r.2.2 t X.e3 ht
+      obtain ⟨m', hm', hvl⟩ := promViewLt_step (promViewLt_run h0 X.run) (TermMain.stepA_step X.hc' X.cert (Array.getElem?_eq_some_iff.mp X.hth).1) i r.2.2 t X.e3 ht
       rw [hm] at hm'; cases hm'; exact hvl
     obtain ⟨n, hn⟩ : ∃ n, c'.mem.size = n + 1 :=
       ⟨c'.mem.size - 1, (Nat.sub_add_cancel (Nat.lt_of_le_of_lt (Nat.zero_le _) hlt)).symm⟩

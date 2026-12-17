@@ -94,7 +94,9 @@ theorem hS_IH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tq0
   have hfree := WakeHS.permit_free hp i hm
   have ha := pinned_j hp i (j := 3) (by decide) (by decide)
   rw [← WakeHS.permit_eq] at ha
-  refine ⟨hfree, ⟨WakeChildSt.stOk_pinned.mapped_K0_pinned hp i ha, fun _ => ⟨fun k hk => ?_, ?_⟩⟩, hG, hu⟩
+  refine ⟨hfree, ⟨WakeChildSt.stOk_pinned.mapped_K0_pinned hp i ha, fun _ => ⟨fun k hk => ?_, ?_⟩⟩, hG, hu,
+    (RuntimeLayout.ofPlaceW hp i).words_al _
+      (by rw [WakeHS.permit_eq]; exact (RuntimeLayout.ofPlaceW hp i).fld_mem (by decide))⟩
   · exact .inr (.inr (ha k (by simpa [Scc.Sem.Kernel.locBytes] using hk)))
   · rintro ⟨l, b, hl, hx⟩
     exact hfree ⟨l, b, hl, by simpa using hx⟩
@@ -145,7 +147,8 @@ theorem limOk_IH {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {
   have ha := pinned_j hp i (j := 2) (by decide) (by decide)
   rw [← WakeHS.lim_eq] at ha
   exact ⟨WakeHS.lim_free hp i hm, ⟨Spike.Lib.A64Consumer.mapped_K0_of_mem fun k hk => .inr (ha k hk), nofun⟩,
-    hu, hroom⟩
+    hu, hroom, (RuntimeLayout.ofPlaceW hp i).words_al _
+      (by rw [WakeHS.lim_eq]; exact (RuntimeLayout.ofPlaceW hp i).fld_mem (by decide))⟩
 
 /-- **`htls` at the instance**: `wc_waitLoop`'s limit load from `.tls` to
 `.n1` inside `mainWRH`, in the frame `R` from `m0`, the limit's values within
@@ -205,7 +208,7 @@ theorem htls_IH (hprog : o.prog = helloProg) (hw : Scc.Cert.WideA64.ExeWide (Run
   intro m σ c hA hD hJ
   have ha : rAddr σ.regs .X10 8 = tp + 8#64 := Ret0.rAddr_x10 hJ.2 8
   rw [ha]
-  refine ⟨hL.rt, hL.mp, hL.unmapped m hD, c, .refl c, fun v hv => ⟨rfl, ?_, ?_⟩⟩
+  refine ⟨hL.al, hL.rt, hL.mp, hL.unmapped m hD, c, .refl c, fun v hv => ⟨rfl, ?_, ?_⟩⟩
   · show SO.le Spike.Lib.A64.WaitLoop.oX (Spike.Lib.A64.WaitLoop.oX.kill .X10) = true; decide
   · have hroom' := hL.room v hv
     obtain ⟨⟨h1, h2, h3, h4, h5⟩, -⟩ := hJ

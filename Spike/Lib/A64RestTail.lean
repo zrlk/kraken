@@ -64,10 +64,7 @@ theorem execLSE2_shape {s : State} {t : EvTree State} (hx : execLSE2 s = some t)
     · cases hx; exact ⟨_, rfl⟩
     · split at hx
       · cases hx; exact ⟨_, rfl⟩
-      · unfold exec at hx
-        split at hx
-        · cases hx
-        · cases hx; exact ⟨_, rfl⟩
+      · cases hx; exact ⟨_, rfl⟩
 
 /-- Relabelling back undoes relabelling, at a state of the first executable
 and end. -/

@@ -15,7 +15,7 @@ open Scc.Sem (Range)
 open Spike.Lib.X64Consumer Spike.Lib.X64
 open Spike.Lib.X64.Rt Spike.Lib.X64.Rt.Tcb Spike.Lib.X64.Flow.Ret0.Inst
 open Spike.Lib.X64.Flow.Ret0 (TcbG TcbW pnA pinA)
-open Spike.Lib.X64.Flow.Ret0.Mem (ret0Exe ret0End ret0F ret0Words_mapped)
+open Spike.Lib.X64.Flow.Ret0.Mem (ret0Exe ret0End ret0F ret0Words_mapped ret0Words_al)
 open SccCode (ret0Λ)
 
 /-- `scc_rt_alloc_tcb` returns to `scc_rt_start`'s `.x0`. -/
@@ -60,7 +60,7 @@ example (hC0 : CFacts ret0Λ ret0Λ.static c0) {R : Region} (hR : R.OK) (hlo : R
     (hFr : ∀ m, F m → ret0F m) (q : TcbG) (hq : q.c0 = c0) (hn0 : q.n0 = 0#64)
     (hra : q.g.ra = (labT ".Lscc_rt_start.x0").toBitVec) :
     ∀ i, TcbW (Wr rS) (Kr rS) ret0Exe ret0End R F q i :=
-  tcbW_gen ret0_instOk ret0_own Flow.Ret0.AllocTcb.ret0_allocTcbIn hC0 hR hlo hhi q hq hra
+  tcbW_gen (hP8 := by rw [labT_pnA]; exact ret0Words_al _ (by decide)) (hH8 := by rw [hn0, labT_pinA]; exact ret0Words_al _ (by decide)) ret0_instOk ret0_own Flow.Ret0.AllocTcb.ret0_allocTcbIn hC0 hR hlo hhi q hq hra
     (hn0 ▸ ret0_tcbPh) (by rw [labT_pnA]; exact (ret0Words_mapped (by decide)).1)
     (by rw [hn0, labT_pinA]; exact (ret0Words_mapped (by decide)).1)
     (fun m hm => by rw [labT_pnA]; exact hFr m hm _ (by decide))

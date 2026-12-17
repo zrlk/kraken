@@ -170,7 +170,7 @@ theorem swp_stlr {P : Params} {A : Arch} {tid : Nat} (hL : SpinLocs P.N P.Lk P.C
     CellWPX P A tid 13 := by
   intro cl c r g g₀ rF t tree hW ht hF hLW hp hph hpp hg₀ hex E hM hWf hpd hOP
   have hx3 := hF.x3_at hp (by decide)
-  rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex
+  rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [Phase] at hph
   rcases hph with ⟨S, k, hh, hm⟩ | hpre

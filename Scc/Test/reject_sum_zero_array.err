@@ -1,0 +1,1 @@
+reject_sum_zero_array.w:4:1: error: type error in 'main': z would hold an array by value (an array lives behind a Loc)

@@ -3,7 +3,7 @@
 list**: `hello1_finalA`'s conclusion and parse hypothesis `hpa` (at the
 certificate's literal output `outLit`), its holes replaced by the `WordsNone`
 chain's open premises `H1LandAWT` (the landings at the walk restricted to
-the points after `rodata`'s allocation, `TrNb`, plan b1) and `OpenAHA`
+the points after `rodata`'s allocation, `TrNb`) and `OpenAHA`
 (`hello1_finalAW_ofT`, `Spike/Test/A64Hello1FinalT.lean`); `hpa` moved to the compiler's output
 `out` by the kernel-checked `SccCertificate.out_eq`.
 

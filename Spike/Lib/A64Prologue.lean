@@ -283,7 +283,8 @@ theorem prologue_segW {W : Frag isaLSE2} {K : State → State → Prop} {Z lim :
       ∀ v : Val, ms.G ⟨tcbA σ.regs lim, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - Z.toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs Z (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs Z σ.regs }).regs →
-          σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs lim).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨pc0, ⟨0, []⟩, J⟩) (At exe endPc R F nb) := by
   let n1 : ND := ⟨pc0 + 4 + 4, oChk Z, fun σ1 c => ∃ σ, J σ c ∧ σ1 = { σ with regs := chkRegs Z σ.regs }⟩
   let n2 : ND := ⟨pc0 + 4 + 4 + 4, oChk Z, fun σ2 c => ∃ σ v, J σ c ∧ ms.G ⟨tcbA σ.regs lim, 8⟩ v ∧
@@ -304,7 +305,7 @@ theorem prologue_segW {W : Frag isaLSE2} {K : State → State → Prop} {Z lim :
     rintro m σ1 c hA hFm ⟨σ, hJ, rfl⟩
     obtain ⟨hrt, hmp, hdm, hv⟩ := hedge σ c hJ
     simp only [rAddr_chkRegs]
-    exact ⟨hrt, hmp, hdm m hFm, c, .refl c, fun v hG => .inl ⟨(), rfl, SO.le_oChk_kill Z, σ, v, hJ, hG, rfl⟩⟩
+    exact ⟨htcb8 σ c hJ, hrt, hmp, hdm m hFm, c, .refl c, fun v hG => .inl ⟨(), rfl, SO.le_oChk_kill Z, σ, v, hJ, hG, rfl⟩⟩
   · refine one (seg_ndW (by simp [chkBr]) (chkBr_ok (-Z.toInt) 0 Z L) hF hR hal hlo hhi hc2 hW.w2 ?_)
     rintro σ2 c ⟨σ, v, hJ, hG, rfl⟩
     obtain ⟨-, -, -, hv⟩ := hedge σ c hJ
@@ -353,9 +354,10 @@ theorem prologue_seg {Z lim : Int64} {L : Label} {ps : List (XReg × Int64)} {pc
       ∀ v : Val, ms.G ⟨tcbA σ.regs lim, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - Z.toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs Z (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs Z σ.regs }).regs →
-          σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-Z.toInt) σ'.regs ps (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs lim).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     Seg p lbl ms (At exe endPc R F ⟨pc0, ⟨0, []⟩, J⟩) (At exe endPc R F nb) :=
-  (prologue_segW h16 hZ hF hR hal hlo hhi hps hc0 hc1 hc2 hc3 hpc ho ProW.triv hedge).toSeg
+  (prologue_segW h16 hZ hF hR hal hlo hhi hps hc0 hc1 hc2 hc3 hpc ho ProW.triv hedge htcb8).toSeg
 
 /-- The `exit_group` tail's node at the `svc` (`x8 = 94`, `x0` as at the
 tail's entry). -/

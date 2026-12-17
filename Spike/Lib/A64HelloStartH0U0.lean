@@ -195,8 +195,9 @@ theorem hst0_ofHU0_i0 (E : Entry) (hE : E.Ok (Ly).Λ)
         Spike.Lib.Arena.ofWords_units_fit (heap := (Ly).Λ.heap.lo) (cells := Scc.Cert.PlaceOK.allocCells)
           (ctr := Scc.Cert.PlaceOK.heapUseOf (Ly).Λ) (m := fun _ => 0) (by decide) hus
           (Nat.le_trans (Nat.le_add_left _ old) hold)
+      have hh8 : ((MSU) [FR]).heap % 8 = 0 := q.2.heap8
       show ((MSU) [FR]).heap + 8 ≤ b ∧ b + 8 * w ≤ ((MSU) [FR]).heap + 16 * ((MSU) [FR]).cells ∧
-        w + 1 ≤ ((MSU) [FR]).cells
+        w + 1 ≤ ((MSU) [FR]).cells ∧ b % 8 = 0
       rw [hf] at hb; rw [hu, hcl] at hold; rw [hcl]; subst hw
       omega
     exact ⟨hAL, fun hU => hRdU v m0 σC q F' hF1 hF2 l b w s c hl hA hAL hU ht⟩

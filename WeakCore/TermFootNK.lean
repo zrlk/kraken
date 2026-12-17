@@ -25,7 +25,7 @@ theorem mcfs_addFoot {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : Me
 
 /-- A frame-only allocating term (unboxed `inl`/`inr`/`case`) keeps the allocation count. -/
 theorem frame_nalloc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {cx : Cx} {ρ : Nat → Nat}
-    {η : TEnv} {Rf Rs : Res} (hA : AllocT th.term) (hR : StepScopeR th.σs cx th.term)
+    {η : TEnv} {Rf Rs : Res} (hA : TermFootNC.AllocT th.term) (hR : StepScopeR th.σs cx th.term)
     (hT : Typed p cx th.term) (hCk : TermA4.CkW p η.wit cx th.term) (hi : FInvR ρ η th.σs (ResumeR p th.stack Rs) cx th.env Rf)
     (hE : EnvOK p η) (htv : TvOK cx) :
     ∀ r ∈ tstep g mem pairs th, r.2.2.nalloc ≤ th.nalloc := by
@@ -129,7 +129,7 @@ theorem tstepMCF_stepKN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem :
       ThInvMCFSQ (fun E' => FootNCE (CE η) E' r) p g (CE η) (stOf mem pairs th) Sp r.1 r.2.1 r.2.2 Tot H' cr db ∧ MintStep g η (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) C F ∧ ClaimAt th.term C F ∧
       Tot + H' + pSum (stOf r.1 r.2.1 r.2.2) cr + pSum (stOf mem pairs th) db + C ≤
         Rf + Rs + H + pSum (stOf mem pairs th) cr + pSum (stOf r.1 r.2.1 r.2.2) db + F := by
-  by_cases hAl : AllocT th.term
+  by_cases hAl : TermFootNC.AllocT th.term
   rotate_left
   · have h0 := tstepMCF_stepK (hfpD := hfpD) (hxni := hxni) (hxia := hxia) (hDy := hDy) (hZ := hZ) hP hp hn hnd hsc hT hCk hi hE htv hm hH hpx hC hia hdw hnvp hnp hnr hnir hfo hRF hrmw hbf hRP hPS hSub hSig hTy
     refine ⟨h0.1, fun r hr hpa => ?_⟩
@@ -209,7 +209,7 @@ theorem tstepMCF_stepTKA_zfN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts}
           pSum (stOf r.1 r.2.1 r.2.2) plh ≤
         Rf + Rs + H + pSum (stOf mem pairs th) cr + pSum (stOf r.1 r.2.1 r.2.2) db' + F ∧
       (PubShape cx th → GdCovT (CE η) (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) Gd th) := by
-  by_cases hAl : AllocT th.term
+  by_cases hAl : TermFootNC.AllocT th.term
   rotate_left
   · have h := tstepMCF_stepTKA_zf (hxni := hxni) (hxia := hxia) (hDy := hDy) (hz0 := hz0) (hPb := hPb) (Ok := Ok) hP hp hn hnd hsc hT hCk hi hE htv hm hH hpx hC hia
       hdw hwp hwin hrs hfo hfpD hrmw hbf hpo hni hclo hbi hRP hPS hSub hSig hTy hown1
@@ -230,7 +230,7 @@ theorem tstepMCF_stepTKA_zfN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts}
   have hnopA : opAtomP th.term = none := by
     generalize th.term = t0 at hAl
     cases t0 with
-    | let_ x op e => cases op <;> first | rfl | (simp only [AllocT, AllocOp] at hAl)
+    | let_ x op e => cases op <;> first | rfl | (simp only [TermFootNC.AllocT, AllocOp] at hAl)
     | _ => rfl
   have hZ2 : ZOK { g with zf := fun l => (CE η).pfr l ≠ none ∧ (CE η).ini l ≤ (CE η).rini l } (CE η) th := by
     intro l _ hzl x b i v e ht rt w ad rti wi n h1 h2 h3 h4 hl hpf hrc

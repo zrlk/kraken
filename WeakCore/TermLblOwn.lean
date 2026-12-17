@@ -26,7 +26,7 @@ theorem step_lbase {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} (h
   cases h with
   | thread i h1 _ => exact (TermStep.threadSteps_lbase h1).1
   | prom i a v w _ _ _ => exact TermNoHold.promise_lbase c i a v w
-  | havoc i _ hh _ => obtain ⟨_, _, _, _, _, _, _, rfl, -⟩ := hh.frame; rfl
+  | havoc i _ hh _ => obtain ⟨_, _, rfl⟩ := hh.cfg; rfl
 
 /-- A spawn keeps the label base. -/
 theorem trustedStep_lbase {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
@@ -116,12 +116,13 @@ theorem allPromLt_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg
   | prom i a v w hi _ _ =>
       exact TermStepper.AllPromLt_promise hl (Array.getElem?_eq_getElem hi)
   | havoc i _ hh _ =>
-      obtain ⟨th, -, hth, -, -, -, hoth, -⟩ := hh.st
+      obtain ⟨th, -, hth, -, -, -, hoth, -⟩ := hh.stF
       -- same proof as `TermPairLayout.havoc_grow` (not imported here); merge into `TermCert` at the rebase
       obtain ⟨th', hth', hm, hsub⟩ := TermCert.havoc_keep
         (fun m _ P => TermCert.MemExt c.mem m ∧ ∀ t ∈ P, t ∈ th.promises) hh hth
-        ⟨TermCert.MemExt.rfl' _, fun _ h => h⟩ fun _ _ _ _ _ _ hs hq =>
-          ⟨hq.1.trans (TermFul.stepStore_ful hs).1, fun t ht => hq.2 t ((TermFul.stepStore_ful hs).2.1.subset ht)⟩
+        ⟨TermCert.MemExt.rfl' _, fun _ h => h⟩ (fun _ _ _ _ _ _ hs hq =>
+          ⟨hq.1.trans (TermFul.stepStore_ful hs).1, fun t ht => hq.2 t ((TermFul.stepStore_ful hs).2.1.subset ht)⟩)
+        fun _ _ _ _ _ => ⟨TermCert.memExt_allocBufL _ _ _, fun _ h => by simp at h⟩
       exact TermStepper.AllPromLt_thread hl hth hth' hoth hsub (TermFul.memExt_size hm)
 
 /-- Replacing thread `i` by a thread with its promises and appending one with none keeps `AllPromLt`. -/

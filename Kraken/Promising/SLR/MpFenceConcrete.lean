@@ -36,7 +36,7 @@ section
 attribute [local instance] fLayout
 
 theorem fwriter0_start : StartF flagAddr dataAddr fwriter0 := by
-  refine ⟨rfl, rfl, by decide, by decide, by decide, by decide, ?_, ?_⟩ <;>
+  refine ⟨rfl, rfl, by decide, by decide, by decide, by decide, ?_, ?_, by decide⟩ <;>
     simp [fwriter0, Mem.loadInt, Mem.loadBytes, List.allSome, List.range_succ, flagAddr, dataAddr]
 
 end

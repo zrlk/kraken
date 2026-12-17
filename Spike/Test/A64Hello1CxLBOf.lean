@@ -173,6 +173,7 @@ theorem setupCxLB_ofPreT (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Sc
       cases ab <;> exact fun hw => hw
     hroom := fun _ _ hl => nomatch hl
     hrg := fun _ _ hl => nomatch hl
+    hlbl8 := fun _ _ hl => nomatch hl
     hwn := hwn
     hHW := fun _ _ _ _ hl => nomatch hl
     hG0F := fun _ hc0 => FrOk2.runM hpN hc0 (FrOk2.step hpN (hct.step []) (hf0_start2A hty _))
@@ -214,6 +215,91 @@ theorem setupCxLB_ofPre (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc
   exact setupCxLB_ofPreT h hp hty J v hfS hnS hL0 hLm hL8 hD18 hL1 hrow hd hn hR0 hal hF' hFF hct hwn hAW
     fun Jc pcR _ _ hJ _ hA => .inr ⟨rfl, Jc, pcR, hJ, hA⟩
 
+/-- **`setupCxLB_ofPreT` at any function code `fc`** (the facts `H : SFacts`
+and the frame size `hframe` in place of `Accepted2` and the frame row):
+`CxLB` at the setup frame at `T` at `fc`'s fields. -/
+theorem setupCxLB_ofPreTC (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    {Dt : State → Prop} (J : InvS) (v : BitVec 64) {L D1 : Int} {fS nS : Nat} (hfS : fS ≤ nS)
+    (hnS : (nS : Int) + 48 + 208 ≤ D1) (hL0 : 0 ≤ L) (hLm : L ≤ 16384) (hL8 : L % 8 = 0) (hD18 : D1 % 8 = 0)
+    (hL1 : (setupMC (setupWords2 p)).Z.toInt + D1 ≤ L)
+    {j : Nat} {d : Decl}
+    (fc : FnCode2 (LY0).exe (LY0).prog (LY0).endPc
+      (fun ra => Spike.Lib.A64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+        Spike.Lib.A64.PhRec.ph LY0 (Int64.ofBitVec ((LY0).lab bareMC.e0 + 4).toBitVec).toBitVec.toNat)
+      (fun ra => CdCLE OP (Spike.Lib.A64.PhRec.okPc LY0) (Spike.Lib.A64.PhRec.ph LY0) (LY0).lab
+        (Int64.ofBitVec ra))
+      (imms2Me Λ p) (TailAt2 p j) d) (hframe : fc.cx.frame = fS)
+    {F' : MachineData → Prop} {g : WcG} {fr : TermRun.Frame} {T : Expr → Prop} {Ab' : FragS isaLSE2}
+    (hR0 : (RC).OK) (hal : (RC).base.toNat % 16 = 0) (hF' : FStable (RC) F')
+    (hFF : ∀ m, F' m → (FS v) m ∧ CallerCells (swR v (-L) 0) (-(setupMC (setupWords2 p)).Z.toInt) (-D1) 0 m)
+    (hct : Spike.Lib.A64.Flow.CallTo p C0 g.c0 fr)
+    (hwn : ∀ m, F' m → Spike.Lib.DmemPriv.WordsNone (Ly).Λ m.dmem)
+    (hAW : AllocW2At p (fun _ => none) (fun _ => 0) fc.lcx fc.cx
+      (CdCLE OP (Spike.Lib.A64.PhRec.okPc LY0) (Spike.Lib.A64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec g.ra))
+      (fc.Bl g.ra)
+      (fun lbl lsize s c => W2 (Ly).Λ (Spike.Lib.A64.PhRec.μ (Ly)) p Spike.Lib.LowerNode.IsNum
+        (Spike.Lib.A64.PhRec.GOf Ly M0) (Spike.Lib.A64.PhRec.own (Ly)) (rS0 (Ly)) (Spike.Lib.A64.PhRec.Tk (Ly))
+        (arOf (Ly).Λ) (IN (arOf (Ly).Λ) (fun _ => none) (fun _ => 0) J) Dt (Ab (Ly).lab) lbl lsize s c [fr])
+      (KT) (Ly).exe (Ly).endPc (RC) F' ((MSS J) [fr]) g.fp g.ra (TP0) (GR g fr) (imms2Me Λ p) T
+      (RetLk d.retTy))
+    (hAb : ∀ (Jc : Spike.Lib.A64.Flow.AS → Ctl → Prop) (pcR : Int64) s c,
+      NbJcOf (imms2Me Λ p) (fun _ => none) fc.cx Jc →
+      (∀ σ c', Jc σ c' → T c'.term) →
+      At (Ly).exe (Ly).endPc (RC) F' (Spike.Lib.A64.Flow.NewBuf.nbX ((MSS J) [fr])
+        (_root_.Executable.labels (Ly).exe).label (fun _ => none) (RC) fc.cx.frame pcR Jc
+        .abort) s c → Ab' s c [fr]) :
+    CxLB (Ly).Λ (Spike.Lib.A64.PhRec.μ (Ly)) p Spike.Lib.LowerNode.IsNum (Spike.Lib.A64.PhRec.GOf Ly M0)
+      (Spike.Lib.A64.PhRec.own (Ly)) (rS0 (Ly)) (Spike.Lib.A64.PhRec.Tk (Ly)) (arOf (Ly).Λ)
+      (IN (arOf (Ly).Λ) (fun _ => none) (fun _ => 0) J) Dt (Ly).lab (KT) (Ly).exe (Ly).endPc (MSS J)
+      (fun _ => none) (fun _ => 0) fc.lcx fc.cx
+      (CdCLE OP (Spike.Lib.A64.PhRec.okPc LY0) (Spike.Lib.A64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec g.ra))
+      (fc.Bl g.ra) (imms2Me Λ p) T (RetLk d.retTy) (RC) F' [fr] g.fp g.ra (TP0)
+      (GR g fr) Ab' := by
+  have hpN := H.zb
+  have hlo0 : (RC).lo ≤ -(fc.cx.frame : Int) := by
+    show -D1 ≤ _; rw [hframe]; omega
+  have hhi : (0 : Int) ≤ (RC).hi := Int.le_refl _
+  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2AF h H hs') (rtCodeOkS_setupWords2AF h H hs')).1
+  have hZ := setupMC_Z _ hsw
+  exact {
+    hR := hR0
+    hal := hal
+    hl := by show (-D1) % 8 = 0; omega
+    hh := by show (0 : Int) % 8 = 0; rfl
+    hlo := by show -D1 ≤ -(fc.cx.frame : Int) + -160 - 48; rw [hframe]; omega
+    hhi := hhi
+    hFS := hF'
+    hFO := by
+      intro m hm
+      obtain ⟨⟨⟨hv, -⟩, hoff⟩, hcc⟩ := hFF m hm
+      subst hv
+      have hok : (swR (TOP) (-L) 0).OK := by
+        rw [Spike.Lib.A64.Rt.stacksA_lab0]; exact Spike.Lib.A64.Rt.rt_hokD _ hL0 hLm
+      have h8 : (swR (TOP) (-L) 0).base.toNat % 8 = 0 := by
+        show (TOP).toNat % 8 = 0
+        rw [Spike.Lib.A64.Rt.stacksA_lab0]; have := Spike.Lib.A64.Rt.rt_h16 (Ly); omega
+      exact Spike.Lib.A64.Flow.Ret0.Inst.stackOff_callee hok h8 (by show (-L) % 8 = 0; omega)
+        (by show (0 : Int) % 8 = 0; rfl)
+        (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega) (by omega) hoff hcc
+    hrs := fun _ _ hr => regionOff_of_rsOf fc.hf hlo0 hhi hr
+    hfp := fun s _ => framesPlaced_setupF h H hty hct s
+    hrd := by
+      intro w
+      dsimp only [MSAt]
+      generalize ab2 p _ = ab
+      cases ab <;> exact fun hw => hw
+    hroom := fun _ _ hl => nomatch hl
+    hrg := fun _ _ hl => nomatch hl
+    hlbl8 := fun _ _ hl => nomatch hl
+    hwn := hwn
+    hHW := fun _ _ _ _ hl => nomatch hl
+    hG0F := fun _ hc0 => FrOk2.runM hpN hc0 (FrOk2.step hpN (hct.step []) (hf0_start2A hty _))
+    hG0 := fun _ _ h1 h2 => h1.trans h2
+    hK := msOfAX_K_abi
+    hAW := hAW
+    hAb := hAb }
+
 end Assembled
 
 -- No axioms beyond Lean's.
@@ -225,3 +311,6 @@ end Assembled
 #guard_msgs in #print axioms setupCxLB_ofPre
 
 end Spike.Lib.LowerA64
+
+/-- info: 'Spike.Lib.LowerA64.setupCxLB_ofPreTC' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.setupCxLB_ofPreTC

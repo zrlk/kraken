@@ -371,7 +371,7 @@ theorem tctx_writeAt {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} 
   obtain ⟨S0, -, hE0, hm0, -⟩ := X.inv.thr i th X.hth
   intro t m ht hm
   rw [X.e1] at hm
-  exact tstep_writeAt hE0 hm0.2.2.1 X.hr t m ht hm
+  exact TermMain.tstep_writeAtA hE0 hm0.2.2.1 X.hr t m ht hm
 
 /-- Memory below the old size is unchanged by the step. -/
 theorem tctx_pre {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
@@ -380,7 +380,7 @@ theorem tctx_pre {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr 
     ∀ t, t < c.mem.size → c'.mem[t]? = c.mem[t]? := by
   intro t ht
   rw [X.e1]
-  exact (TermLiveProps.tstep_ext _ _ _ _ r X.hr).mem.get t ht
+  exact (TermMain.tstep_extA X.hr).mem.get t ht
 
 /-- No new message lands at a private cell of an idle thread. -/
 theorem tctx_noNewPriv {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
@@ -402,7 +402,7 @@ theorem tctx_sub {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr 
     (X : TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r) :
     ∀ t, t ∈ r.2.2.promises → t ∈ th.promises := by
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
-  exact fun t ht => (TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1.subset ht
+  exact fun t ht => (TermMain.tstep_fulfilA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1.subset ht
 
 /-- Every thread of `c'` is an old thread with fewer promises. -/
 theorem tctx_old {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
@@ -474,9 +474,9 @@ theorem freshT_holds : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS :
       GFreshL (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') c' thj (freshLabel c'.lbase c'.n j m) := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z j thj hj m hm
   have hgf := gfoot_of X Y Z
-  have hlb : c'.lbase = c.lbase := (threadSteps_lbase X.hc').1
-  have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
-  rw [hlb, TermStep.threadSteps_n X.hc']
+  have hlb : c'.lbase = c.lbase := (TermMain.stepA_lbase X.hc').1
+  have hsz : c'.ths.size = c.ths.size := TermMain.stepA_size X.hc'
+  rw [hlb, TermMain.stepA_n X.hc']
   have hjlt : j < c.ths.size := by rw [← hsz]; exact TermLiveProps.lt_of_get hj
   have hilt : i < c.ths.size := TermLiveProps.lt_of_get X.hth
   by_cases hji : j = i
@@ -486,7 +486,7 @@ theorem freshT_holds : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS :
       rintro ⟨jj, -, h2, e⟩
       have := (freshLabel_inj2 e).2
       omega
-    have hnal : th.nalloc ≤ r.2.2.nalloc := (TermTyped.tstep_wrUp _ _ _ _ r X.hr).2.2.1
+    have hnal : th.nalloc ≤ r.2.2.nalloc := (TermMain.tstep_wrUpA X.hr).2.2.1
     have old := X.inv.fresh j th X.hth m (Nat.le_trans hnal hm)
     have hFL := Z.2.2.1.2.2.2.1.1 m hm
     refine ⟨?_, ?_, hFL.2.2.1, hFL.2.2.2.2, fun t m' hm' hl => hFL.2.1 t m' (by rw [← X.e1]; exact hm') hl⟩
@@ -1492,6 +1492,13 @@ section
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
 variable {Sp : TermRun.Cfg → TermRun.Cfg → Prop}
 
+/-- (Lend) `tstep_pairsUp`, also at an alloc move (pairs kept). -/
+theorem tstep_pairsUpA {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) : PairsUp pairs r.2.1 := by
+  rcases h with h | h
+  · exact tstep_pairsUp h
+  · rw [(TermMain.allocRes_shape h).1]; exact PairsUp.refl _
+
 /-- The type of a T16b clause: clause `Q` of an idle thread's `MemInv` at the
 new cut and memory. -/
 def MemClT (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)
@@ -1665,7 +1672,7 @@ theorem cl10_boxInv (hnb : NoBoxPromF p k arch Sp Init MintOK c0) :
   refine ⟨fun jj hjj => ?_, ⟨BoxTopP_of_G (boxtopT_holds hnb X Y Z hS hPfr) (fun t ht => mem_allProms.2 ⟨j, thj, hj', ht⟩),
     ?_, fun x hx => ?_⟩, fun l B hB => ?_⟩
   · have hG := freshT_holds X Y Z j thj hj' jj hjj
-    rw [(threadSteps_lbase X.hc').1, TermStep.threadSteps_n X.hc'] at hG
+    rw [(TermMain.stepA_lbase X.hc').1, TermMain.stepA_n X.hc'] at hG
     exact hG.2.1
   · exact hold10.2.1.2.1
   · have hx' : x < Eg.prog.length := hx
@@ -1720,7 +1727,7 @@ theorem tctx_pairs {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {c
     ∀ q, q ∈ c'.pairs → q ∈ c.pairs ∨ c.mem.size ≤ q := by
   intro q hq
   rw [X.e2] at hq
-  exact ((TermFul.tstep_grow X.hr).2 q hq).imp id (fun h => h.1)
+  exact ((TermMain.tstep_growA X.hr).2 q hq).imp id (fun h => h.1)
 
 /-- Clause 11 (`PromOK`). -/
 theorem cl11_promOK : MemClT p k arch Sp Init MintOK c0 fun _ _ s => PromOK s := by
@@ -1918,7 +1925,7 @@ theorem tctx_newOK_j {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} 
     obtain ⟨hs', hf', hT⟩ := tctx_shared X Y Z hs2 hp2
     obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
     have hnp : t ∉ r.2.2.promises :=
-      tstep_newNotProm (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr ht
+      TermMain.tstep_newNotPromA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr ht
     have htid : E'.tid = i := by rw [← tctx_cut X Y Z]; rfl
     have hw := newMsg_wordOK_other Z.2.2.1 hs' (by rw [htid]; exact hoi) hf' (X.inv.frle l cl f hc ep) hI ht hnp
       (by rw [← X.e1]; exact hm) hl
@@ -2116,8 +2123,8 @@ def StepScopeF (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg �
   ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
     {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
     {Rf Rs : Res},
-    TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
-    StepScope cx th.term ∨ StepScopeR th.σs cx th.term
+    TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → (¬ ∃ x nm a e, th.term = .let_ x (.ext nm a) e) →
+    EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs → StepScope cx th.term ∨ StepScopeR th.σs cx th.term
 
 
 /-- **`RiniFootF` holds** (EFoot's `rini` locality). -/
@@ -2167,7 +2174,7 @@ theorem tctx_newOK_other {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : R
   obtain ⟨hs', hf', hT⟩ := tctx_shared X Y Z hs2 hp2
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
   have hnp : t ∉ r.2.2.promises :=
-    tstep_newNotProm (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr ht
+    TermMain.tstep_newNotPromA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr ht
   have htid : E'.tid = i := by rw [← tctx_cut X Y Z]; rfl
   have hw := newMsg_wordOK_other Z.2.2.1 hs' (by rw [htid]; exact hoi) hf' (X.inv.frle l cl f hc hpf) hI ht hnp
     (by rw [← X.e1]; exact hm) hl
@@ -2197,7 +2204,7 @@ theorem tctx_newOwn {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {
   have htid : E'.tid = i := hF0.2.1
   have hmt : r.1[t]? = some m := by rw [← X.e1]; exact hm
   have hnp : t ∉ (stOf r.1 r.2.1 r.2.2).promises :=
-    tstep_newNotProm (MemInv_promLt hm0) (MemInv_nopair hm0) X.hr ht
+    TermMain.tstep_newNotPromA (MemInv_promLt hm0) (MemInv_nopair hm0) X.hr ht
   have hwc : ∀ n, wc cl.ty = some n → o < n := by
     -- the scope at the stepper's own `ThInvRE` typing (cut `S0`): a frame-only
     -- term (`StepScopeR`) keeps memory, so appends nothing
@@ -2206,14 +2213,14 @@ theorem tctx_newOwn {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {
       ⟨hce2, congrArg TEnv.tid hce2, hEO2, hTy2, hTv2, hF2, hRt2⟩
     have hm2 : MemInv (gOf p k arch c i) (CE η2) (stOf c.mem c.pairs th) := by rw [hce2]; exact hm0
     have hs : StepScope cx2 th.term := by
-      rcases hsc X Y2 with hs | hR
+      rcases hsc X (TermMain.hna_of_tstep (TermMain.hrA_of_notFresh X.hr ht hmt (by rw [hl]; exact hnF))) Y2 with hs | hR
       · exact hs
-      · have hk : r.1 = c.mem := (frame_keep hR hTy2.1 hTy2.2 hF2 hEO2 hTv2 hm2 r X.hr).1
+      · have hk : r.1 = c.mem := (frame_keep hR hTy2.1 hTy2.2 hF2 hEO2 hTv2 hm2 r (TermMain.hrA_of_notFresh X.hr ht hmt (by rw [hl]; exact hnF))).1
         rw [hk, Array.getElem?_eq_none ht] at hmt; cases hmt
     have hFi : FInv ρ2 η2 th.σs (Resume p th.stack) cx2 th.env :=
       FInvR_FInv (hTv2.2.2.2.2.2.2.2)
         (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs2 E rd ws R h) hF2
-    rcases tstep_newPos hEO2 hTy2.1 hTv2 hFi hm2 hs X.hr t m ht hmt with hF | hN0
+    rcases tstep_newPos hEO2 hTy2.1 hTv2 hFi hm2 hs (TermMain.hrA_of_notFresh X.hr ht hmt (by rw [hl]; exact hnF)) t m ht hmt with hF | hN0
     · rw [hl] at hF; exact absurd hF hnF
     · have hN : NewPos (Cut Eg (gOf p k arch c i).i S0) m.loc := by rw [← hce2]; exact hN0
       obtain ⟨cl', hsto2, hwc', -⟩ := newPos_b5 hN
@@ -2230,7 +2237,7 @@ theorem tctx_newOwn {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {
     · exact absurd hF hnF
     · exact absurd hF hnF
   exact newMsg_wordOK_ownInit Z.2.2.1 hsto' (by rw [htid]; exact hoi) hI hwc ht hnp hmt hl
-    (fun t' m' ht' hm'' hl' => tstep_once hm0.2.2.1 X.hr t' t m' m ht' ht hm'' hmt (hl'.trans hl.symm)
+    (fun t' m' ht' hm'' hl' => TermMain.tstep_onceA hm0.2.2.1 X.hr t' t m' m ht' ht hm'' hmt (hl'.trans hl.symm)
       (by rw [hl']; exact hnF)) hft
 
 /-- Clause 7 (`PubDefP`), given `PlantFrozenF`, `StepScopeF`, `PubFrontierF`, `PromTyAPostF`. -/
@@ -2491,13 +2498,13 @@ theorem cl2_ownOKPF (hri : RiniFootF p k arch Sp Init MintOK c0) (hnf : NewForei
     have h1' : c'.mem[t1]? = some m1 := h1
     have hps' : WeakMem.pairStraddles c'.mem c'.pairs ⟨l, o⟩ t0 t1 = false := hps
     have hpairs : ∀ q, q ∈ c.pairs → q + 1 < c.mem.size := hold.2.2.1.1.2.2
-    have hpup : PairsUp c.pairs c'.pairs := by rw [X.e2]; exact tstep_pairsUp X.hr
+    have hpup : PairsUp c.pairs c'.pairs := by rw [X.e2]; exact TermInterf.tstep_pairsUpA X.hr
     obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
     have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := fun hF => by
       rw [((X.inv.gfresh X.hth r.2.2.nalloc) l hF).1] at hc1; cases hc1
     have honce : ∀ (u1 u2 : Nat) (n1 n2 : Msg), c.mem.size ≤ u1 → c.mem.size ≤ u2 → c'.mem[u1]? = some n1 →
         c'.mem[u2]? = some n2 → n1.loc = n2.loc → n1.loc.label = l → u1 = u2 := fun u1 u2 n1 n2 a1 a2 a3 a4 a5 a6 =>
-      tstep_once hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
+      TermMain.tstep_onceA hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
         (by rw [a6]; exact hnF)
     have hnext : (⟨l, o⟩ : Address).next = ⟨l, o + 1⟩ := rfl
     rcases Nat.lt_or_ge t0 c.mem.size with a0 | a0 <;> rcases Nat.lt_or_ge t1 c.mem.size with a1 | a1
@@ -2624,7 +2631,7 @@ theorem pairStepper_holds (hnp : NewPairF p k arch Sp Init MintOK c0) (hco : Own
     have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
     have honce : ∀ (u1 u2 : Nat) (n1 n2 : Msg), c.mem.size ≤ u1 → c.mem.size ≤ u2 → c'.mem[u1]? = some n1 →
         c'.mem[u2]? = some n2 → n1.loc = n2.loc → n1.loc.label = l → u1 = u2 := fun u1 u2 n1 n2 a1 a2 a3 a4 a5 a6 =>
-      tstep_once hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
+      TermMain.tstep_onceA hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
         (by rw [a6]; exact hnF)
     have hff : f0 = f := Option.some.inj ((hgf.le.pfr l f0 ep).symm.trans hf2)
     subst hff
@@ -2632,7 +2639,7 @@ theorem pairStepper_holds (hnp : NewPairF p k arch Sp Init MintOK c0) (hco : Own
     have hpre : ∀ (t : Nat) (m : Msg), c.mem[t]? = some m → c'.mem[t]? = some m :=
       fun t m h => by rw [tctx_pre X t (lt_of_get h)]; exact h
     have hpairs : ∀ q, q ∈ c.pairs → q + 1 < c.mem.size := hold.2.2.1.1.2.2
-    have hpup : PairsUp c.pairs c'.pairs := by rw [X.e2]; exact tstep_pairsUp X.hr
+    have hpup : PairsUp c.pairs c'.pairs := by rw [X.e2]; exact TermInterf.tstep_pairsUpA X.hr
     rcases Nat.lt_or_ge t0 c.mem.size with a0 | a0 <;> rcases Nat.lt_or_ge t1 c.mem.size with a1 | a1
     · have h0o : c.mem[t0]? = some m0 := by rw [← tctx_pre X t0 a0]; exact h0
       have h1o : c.mem[t1]? = some m1 := by rw [← tctx_pre X t1 a1]; exact h1
@@ -2719,7 +2726,7 @@ theorem cl3_promLt : MemClT p k arch Sp Init MintOK c0 fun _ _ s => PromLt s := 
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z j thj Sj hji hj hold t ht
   have h1 : t < c.mem.size := hold.2.2.1.2.2.1 t ht
   have h2 : c.mem.size ≤ c'.mem.size := by
-    rw [X.e1]; exact (TermLiveProps.tstep_ext _ _ _ _ r X.hr).mem.size
+    rw [X.e1]; exact (TermMain.tstep_extA X.hr).mem.size
   exact Nat.lt_of_lt_of_le h1 h2
 
 /-- Clause 5 (`SeenLE`). -/
@@ -2766,7 +2773,7 @@ theorem cl4_freshLP : MemClT p k arch Sp Init MintOK c0 fun g E s => FreshLP g E
   · exact hold.2.2.1.2.2.2.1.2.2
   have hj' : c'.ths[j]? = some thj := by rw [X.ho j hji]; exact hj
   have hG := freshT_holds X Y Z j thj hj' jj hjj
-  rw [(threadSteps_lbase X.hc').1, TermStep.threadSteps_n X.hc'] at hG
+  rw [(TermMain.stepA_lbase X.hc').1, TermMain.stepA_n X.hc'] at hG
   have hrle : ∀ l, (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').rini l ≤
       (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').ini l :=
     fun l => (show EFoot (gOf p k arch c i) (Cut Eg i S) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) by

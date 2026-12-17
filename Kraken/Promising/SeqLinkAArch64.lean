@@ -109,14 +109,19 @@ theorem caspTree_allSeq {σ : Type} {tid : Nat} {Q : σ → Memory → Prop} {k 
   have hne := loc_pair_ne addr w
   have hne' := hne.symm
   simp only [loc] at hne hne' h
-  simp only [caspTree, EvTree.AllSeq, EvTree.access_empty]
+  simp only [caspTree]
+  split
+  · trivial
+  simp only [EvTree.AllSeq, accessH, EvTree.allSeq_accessChecked_iff, EvTree.access_empty]
   intro succ rev
   obtain ⟨s, hs⟩ := succ
   obtain ⟨r, hr⟩ := rev
   by_cases h1 : (mem.finalVal { addr := addr, bytes := w.bytes }).setWidth w.bits = cmp1 <;>
   by_cases h2 : (mem.finalVal { addr := addr + w.bytesv, bytes := w.bytes }).setWidth w.bits = cmp2 <;>
   rcases s with _ | _ | s <;> rcases r with _ | _ | r <;> (try omega) <;>
-    simp [EvTree.AllSeq, Memory.finalVal_append, hne, hne', h1, h2] at h ⊢
+    simp [EvTree.AllSeq, EvTree.allSeq_accessChecked_iff, EvTree.access_empty,
+      Memory.finalVal_append, hne, hne', h1, h2] at h ⊢
+  all_goals intros
   all_goals first | exact hret _ _ _ h | exact hret _ _ _ h.1 | exact hret _ _ _ h.2
 
 /-- `AllMem` is a precondition for the sequential runs of the translated
@@ -128,25 +133,32 @@ theorem _root_.Effects.allMem_sound {tid : Nat} {Q : MachineState → Memory →
   | unimplemented msg => intro mem h; exact h.elim
   | syscall => intro mem h; exact h.elim
   | unaligned_sp sp => intro mem h; exact h.elim
-  | nonmem_load dmem addr w ret ih => intro mem h; exact ih _ _ mem h
-  | nonmem_store dmem addr v ret ih => intro mem h; exact ⟨ih _ _ h, fun h => nomatch h⟩
-  | sync_load k xcl dmem addr w ret ih => intro mem h; exact ih _ _ mem h
-  | sync_store k xcl dmem addr v ret ih => intro mem h; exact ⟨ih _ _ _ h.1, fun hx => ih _ _ _ (h.2 hx)⟩
+  | nonmem_load dmem addr w ret ih => intro mem h; exact EvTree.allSeq_accessChecked (ih _ _ mem h)
+  | nonmem_store dmem addr v ret ih => intro mem h; exact EvTree.allSeq_accessChecked ⟨ih _ _ h, fun h => nomatch h⟩
+  | sync_load k xcl dmem addr w ret ih => intro mem h; exact EvTree.allSeq_accessChecked (ih _ _ mem h)
+  | sync_store k xcl dmem addr v ret ih =>
+    intro mem h; exact EvTree.allSeq_accessChecked ⟨ih _ _ _ h.1, fun hx => ih _ _ _ (h.2 hx)⟩
   | rmw k noRet dmem addr w op ret ih =>
     intro mem h
     simp only [Effects.AllMem, loc] at h
-    simp only [toEv, EvTree.access_empty, EvTree.AllSeq, Option.map]
+    simp only [toEv, accessH]
+    apply EvTree.allSeq_accessChecked
+    simp only [EvTree.access_empty, EvTree.AllSeq, Option.map]
     split at h <;> rename_i hop <;> simp only [hop] <;> exact ih _ _ _ h
   | sync_load_pair k xcl dmem addr w ret ih =>
     intro mem h
-    simp only [toEv, pairIsOneLoc_of_flag_false (ds := {}) rfl, List.any_nil, Bool.false_eq_true, ite_false, EvTree.access_empty,
-      EvTree.AllSeq]
-    exact ih _ _ _ mem h
+    simp only [toEv, pairIsOneLoc_of_flag_false (ds := {}) rfl, List.any_nil, Bool.false_eq_true, ite_false]
+    split
+    · trivial
+    simp only [accessH, EvTree.allSeq_accessChecked_iff, EvTree.access_empty, EvTree.AllSeq]
+    exact fun _ _ => ih _ _ _ mem h
   | sync_store_pair k xcl dmem addr v1 v2 ret ih =>
     intro mem h
-    simp only [toEv, pairIsOneLoc_of_flag_false (ds := {}) rfl, List.any_nil, Bool.false_eq_true, ite_false, EvTree.access_empty,
-      EvTree.AllSeq, ite_true]
-    exact ⟨⟨ih _ _ _ h.1, fun h => nomatch h⟩, fun hx => ih _ _ _ (h.2 hx)⟩
+    simp only [toEv, pairIsOneLoc_of_flag_false (ds := {}) rfl, List.any_nil, Bool.false_eq_true, ite_false]
+    split
+    · trivial
+    simp only [accessH, EvTree.allSeq_accessChecked_iff, EvTree.access_empty, EvTree.AllSeq, ite_true]
+    exact fun _ => ⟨fun _ => ⟨ih _ _ _ h.1, fun h => nomatch h⟩, fun hx => ih _ _ _ (h.2 hx)⟩
   | rmw_pair k dmem addr cmp1 cmp2 new1 new2 ret ih =>
     intro mem h
     exact caspTree_allSeq (P := fun o1 o2 mem => (ret o1 o2 dmem).AllMem tid mem Q)

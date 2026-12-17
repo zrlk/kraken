@@ -585,7 +585,7 @@ theorem solo_done {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch}
     have hT := hh.havocT h
     revert hT
     unfold TermRun.isDone at hd
-    split at hd <;> simp_all [TermRun.HavocT]
+    split at hd <;> simp_all [TermRun.HavocT, TermRun.AllocT]
 
 /-- **A finished thread 0 is certified only with no promises.** -/
 theorem certified_done {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {c : TermRun.Cfg}

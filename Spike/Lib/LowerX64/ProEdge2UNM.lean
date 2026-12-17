@@ -142,7 +142,7 @@ theorem proEdge2_ofUNM {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 →
   have hl := (hms _ _ hlim).mono hFF
   have hl' := limOk_fsBase (σ := σ) htp hl
   rw [← hsp', hZU] at hl'
-  refine ⟨⟨hl'.rt, hl'.mp, hl'.unmapped, hl'.room⟩, hfp, hra, htp, .refl _, fun sl hsl _ => ?_⟩
+  refine ⟨⟨hl'.rt, hl'.mp, hl'.unmapped, hl'.room, hl'.al⟩, hfp, hra, htp, .refl _, fun sl hsl _ => ?_⟩
   -- the setup call's post: the continuation and the returned words
   obtain ⟨rs, hPC, hargs, hx0⟩ := hSA
   obtain ⟨cE, fr, cr, a, t, ws, hct, ⟨σr, hσr, hRJ, hRL⟩, hra', hev, hc'⟩ := hPC

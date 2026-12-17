@@ -147,7 +147,7 @@ theorem hstG_of (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wake
   have hs := Spike.Lib.X64.WakePh.StartPlaceLy.wsep_W hp i hA13
   have hb := band_of_box hB
   obtain ⟨⟨hR, -, -, hRlo, hhi⟩, -⟩ := hB
-  exact Spike.Lib.X64.WakePh.OwnMid.wcMidW_wcGX (L := Ly) (Λ := (Ly).Λ) hpg hlo hΛ hlab
+  exact Spike.Lib.X64.WakePh.OwnMid.wcMidW_wcGX (hN8 := Spike.Lib.X64.WakePh.CalWf.hN8_W hp i hA13) (L := Ly) (Λ := (Ly).Λ) hpg hlo hΛ hlab
     (PlaceWX.site_ofPlaceWX hp i) (Spike.Lib.X64.WakePh.tcbSep_W hp i)
     (Spike.Lib.X64.WakePh.tcbM_ne_ntA_W hp i hA13) (Spike.Lib.X64.WakePh.tcb2_notG_W hp i hA13)
     hb hR (by omega) hhi (Ly).Λ.stackPool (Spike.Lib.X64.WakePh.CalWf.sepN_W hp i hA13)

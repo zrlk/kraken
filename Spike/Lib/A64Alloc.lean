@@ -305,6 +305,9 @@ structure Call.OK (ms : MemSide isaLSE2) (lab : Label → Int64) (q : Call) : Pr
   heap : (lab "scc_rt_heap").toBitVec.toNat = ms.heap
   room : ms.heap + 2 ^ 46 ≤ 2 ^ 64
   cells : ms.cells = 4194304
+  /-- The counter and heap words are 8-aligned (rule H). -/
+  ctr8 : ms.ctr % 8 = 0
+  heap8 : ms.heap % 8 = 0
   units : ms.units q.n q.τ < 2 ^ 63
   off : ms.off q.n q.τ = 8 * (q.n * (mOf q.h).toNat) + 8
   accs : ∃ us, TermRun.accs (TermRun.close [] q.τ) = some us
@@ -329,6 +332,9 @@ structure Call.OKS (ms : MemSide isaLSE2) (lab : Label → Int64) (q : Call) : P
   heap : (lab "scc_rt_heap").toBitVec.toNat = ms.heap
   room : ms.heap + 2 ^ 46 ≤ 2 ^ 64
   cells : ms.cells = 4194304
+  /-- The counter and heap words are 8-aligned (rule H). -/
+  ctr8 : ms.ctr % 8 = 0
+  heap8 : ms.heap % 8 = 0
   units : ms.units q.n q.τ < 2 ^ 63
   off : ms.off q.n q.τ = 8 * (q.n * (mOf q.h).toNat) + 8
   accs : ∃ us, TermRun.accs (TermRun.close [] q.τ) = some us
@@ -613,7 +619,7 @@ theorem seg_allocW_genR {W : Frag isaLSE2} {K : State → State → Prop} {F : M
     refine .inl ⟨AN.rmw, rfl, rfl, ⟨rfl, ?_, hn28⟩, h9, hF.2.2.2.2⟩
     simp_all [Fr, upd_apply]
   case rmw =>
-    refine ctr_ndWS hF (fun s he hn => hcode.rmw s he hn)
+    refine ctr_ndWS (hctr8 := hq.ctr8) hF (fun s he hn => hcode.rmw s he hn)
       hW.rmw fun m σ c hA hD hJ => ?_
     obtain ⟨⟨rfl, hF, hn28⟩, h10, h9⟩ := hJ
     have hnone := hmem _ (.inl rfl)
@@ -690,7 +696,7 @@ theorem seg_allocW_genR {W : Frag isaLSE2} {K : State → State → Prop} {F : M
     · simp [h160, h152, Call.hdr]
     · simp [h9, h128, h152, h104]
   case hdr =>
-    refine rtst_ndW (fun s he hn => hcode.hdr s he hn) hW.hdr fun m σ c hA hD hJ => ?_
+    refine rtst_ndW (fun s he hn => hcode.hdr s he hn) hW.hdr (fun m σ c hA hD hJ => ?_)
     obtain ⟨o, ⟨hc, hle, hF, hn28, h128, hlo⟩, hb, h9, h10⟩ := hJ
     have hk := Call.k_toNat hq.n_lt
     have hcl := hq.cells
@@ -703,7 +709,7 @@ theorem seg_allocW_genR {W : Frag isaLSE2} {K : State → State → Prop} {F : M
       rw [← hAeq]; simp
     obtain ⟨hrt, hmp, hG⟩ := hq.hdr o.toNat hlo hle
     have hnone := hmem _ (.inr ⟨o.toNat, hle, hAeq⟩)
-    refine ⟨hAeq ▸ hrt, hofn ▸ hmp, ?_, hnone _ hD, c, .refl c, .inl ⟨AN.n13, rfl, rfl, o,
+    refine ⟨by have := hq.heap8; rw [hAeq]; simp only [Call.hdrAt]; omega, hAeq ▸ hrt, hofn ▸ hmp, ?_, hnone _ hD, c, .refl c, .inl ⟨AN.n13, rfl, rfl, o,
       ⟨hc, hle, hF, hn28, h128, hlo⟩, hb⟩⟩
     rw [← hofn, getRegOrZr_x]
     simpa [Reg64s.getXReg, h9] using hG

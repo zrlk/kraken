@@ -44,7 +44,7 @@ def headAtoms : Expr → List At
     | .pair a b | .add a b | .sub a b => [a, b]
     | .xchgAt b i v => [b, i, v]
     | _ => []
-  | .split a _ _ _ | .unpack a _ _ _ | .ret a => [a]
+  | .split a _ _ _ | .unpack a _ _ _ | .ret a | .tail _ _ a _ => [a]
   | .ifeq a b _ _ => [a, b]
   | _ => []
 

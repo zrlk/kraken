@@ -397,6 +397,17 @@ theorem EvTree.access_devPlaced {σ : Type} {dw : List DevWin} {ds : Decls} {a :
   · next l hl => exact hk l (DevWin.not_inWin ho (Decls.resolve_ok hl))
   · trivial
 
+/-- An alignment-checked access resolved outside every window is placed if its
+continuation is (the unaligned branch is a fault). -/
+theorem EvTree.accessChecked_devPlaced {σ : Type} {dw : List DevWin} {ok : Bool} {rule : String} {ds : Decls}
+    {a : BitVec 64} {n : Nat} {k : Loc → EvTree σ} (ho : DevWin.Out dw a n)
+    (hk : ∀ l, ¬ DevWin.inWin dw l → (k l).DevPlaced (DevWin.inWin dw)) :
+    (EvTree.accessChecked ok rule ds a n k).DevPlaced (DevWin.inWin dw) := by
+  unfold EvTree.accessChecked
+  split
+  · exact EvTree.access_devPlaced ho hk
+  · trivial
+
 /-- A routed access is placed if its normal tree is (outside every window) and
 its device tree is (for a window containing it). -/
 theorem EvTree.devAccess_devPlaced {σ : Type} {dw : List DevWin} {a : BitVec 64} {n : Nat} {normal : EvTree σ}

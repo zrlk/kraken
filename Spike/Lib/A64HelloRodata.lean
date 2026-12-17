@@ -164,7 +164,7 @@ theorem hello_rodata_pre_runW {W : Frag isaLSE2} {K : State → State → Prop}
   obtain ⟨h0, hgap⟩ := hin
   let lab := (_root_.Executable.labels exe).label
   have e4 : lab ".L19_wc_rodata.sp0" = lab ".L19_wc_rodata.0_entry" + Int64.ofNat (4 * 4) := label_labelGap hp hgap
-  refine SegW.seq (prologue_seg_ofW hp hend hello_rdPro (nb := rN lab J0 J1 .e) (by decide) (by decide) hF hR hal
+  refine SegW.seq (prologue_seg_ofW (htcb8 := fun σ c hJ => (hlim σ c hJ).al) hp hend hello_rdPro (nb := rN lab J0 J1 .e) (by decide) (by decide) hF hR hal
     (by show R.lo ≤ -48; omega) hhi (by decide) rfl (by show SO.le ⟨-48, []⟩ (oFr 48) = true; decide) hW.pro ?_)
     (fn_segW (N := rN lab J0 J1) (E := rX ms lab lbl J1) (fun i => ?_) RN.e)
   · intro σ c hJ
@@ -269,7 +269,7 @@ theorem hello_rodata_pre_runWF {W : Frag isaLSE2} {K : State → State → Prop}
   obtain ⟨h0, hgap⟩ := hin
   let lab := (_root_.Executable.labels exe).label
   have e4 : lab ".L19_wc_rodata.sp0" = lab ".L19_wc_rodata.0_entry" + Int64.ofNat (4 * 4) := label_labelGap hp hgap
-  refine (SegW.seq (prologue_seg_ofW hp hend hello_rdPro (nb := rN lab J0 J1 .e) (by decide) (by decide) hF hR hal
+  refine (SegW.seq (prologue_seg_ofW (htcb8 := fun σ c hJ => (hlim σ c hJ).al) hp hend hello_rdPro (nb := rN lab J0 J1 .e) (by decide) (by decide) hF hR hal
     (by show R.lo ≤ -48; omega) hhi (by decide) rfl (by show SO.le ⟨-48, []⟩ (oFr 48) = true; decide) hW.pro ?_)
     (fn_segW (N := rN lab J0 J1) (E := rXF ms lab lbl J1) (fun i => ?_) RN.e)).mono_post ?_
   · intro σ c hJ
@@ -438,7 +438,8 @@ theorem hello_rodata_post_runW {W : Frag isaLSE2} {K : State → State → Prop}
     (hedge : ∀ σ0 c, J5 σ0 c → ∀ σ' : AS, σ'.regs.X0.toBitVec = σ0.regs.X0.toBitVec →
       σ'.regs.X1.toBitVec = 0#64 → σ'.regs.X2.toBitVec = 2#64 → σ'.regs.X3.toBitVec = 13#64 →
       σ'.regs.X29.toBitVec = σ0.slot (-16) → σ'.regs.X30.toBitVec = σ0.slot (-8) →
-      ∃ c', LocalRun p c c' ∧ x.J σ' c') :
+      ∃ c', LocalRun p c c' ∧ x.J σ' c')
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F (pN (_root_.Executable.labels exe).label Jp Jp' J1 J2 J2' J3 J4 J5 .s0))
       (At exe endPc R F x) := by
   have hin := hello_rpIn
@@ -517,7 +518,7 @@ theorem hello_rodata_post_runW {W : Frag isaLSE2} {K : State → State → Prop}
       · simp only [Spike.Lib.upd_apply]; exact hfr.2.2
       · rw [hfr.1]
   case x2 =>
-    refine xchgSt_ndW (t := .X9) (b := .X10) (i := 8) (code_of hp hend c7 rfl) hW.x2
+    refine xchgSt_ndW (hlbl8 := hlbl8) (t := .X9) (b := .X10) (i := 8) (code_of hp hend c7 rfl) hW.x2
       fun m σ c hA hD ⟨σ0, ⟨c0', hJp⟩, hJ, hfr, h9, h10⟩ => ?_
     have hr := rAddr_x10_x0 h10 8
     have hm := hmem σ0 c0' hJp 8 (.inr rfl)

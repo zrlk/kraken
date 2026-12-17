@@ -101,6 +101,15 @@ theorem alloc_noFulfil {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
            | exact evalOp_noFulA hx
            | exact noFulA_eq rfl)
 
+/-- (Lend) `alloc_noFulfil`, also at an alloc move. -/
+theorem alloc_noFulfilA {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    NoFulA (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, hp, rfl, -⟩
+  · exact alloc_noFulfil h
+  · intro _ t ht _
+    simp [stOf, hp] at ht
+
 end TermPtrRtsThr
 
 #print axioms TermPtrRtsThr.alloc_noFulfil

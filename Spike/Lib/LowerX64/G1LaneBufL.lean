@@ -16,6 +16,7 @@ counter's item a zeroed word by `ctrZ_ofPlaceOK`); the allocations'
 
 - `laneBuf2L`: `LaneBuf2StmtL`.
 -/
+import Spike.Lib.LowerX64.G1FamL
 import Spike.Lib.LowerX64.G1LaneBuf
 import Spike.Lib.LowerX64.G1FnSpecL
 import Spike.Lib.LowerX64.HeapWOf
@@ -26,6 +27,10 @@ import Spike.Lib.Rt.X64CtrZOfEmitted
 namespace Spike.Lib.LowerX64
 
 set_option autoImplicit false
+
+open Spike.Lib.X64ConsumerS (InvS)
+open Spike.Lib.X64 (AS)
+open Spike.Lib.LowerNode (ZBad TailOf)
 
 open CoreLang CoreTerm A9NoSpawn
 open Kraken Kraken.Promising Kraken.Promising.X64 Kraken.Promising.Lower.X64
@@ -49,32 +54,84 @@ set_option hygiene false in
 /-- The runtime's layout of the output at the compiler's immediates. -/
 local notation "LY0" => Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceOK h (Scc.Lower.imms2Of p)
 
-/-- **`LaneBuf2StmtL`**: at every context `CxG2ML` of the `j`th compiled
-block at a reachable placement `L`, `ls` (return address in the code
-facts' `RaOk`), in the rebased region, the lane stores (`laneC_w2E`, the
-placed labels' room, range and heap words from the placement's
-reachability) and the buffers (`newBufC_of`). -/
-theorem laneBuf2L (hp : Scc.Lower.Accepted2 p = true) : LaneBuf2StmtL h hp := by
+set_option hygiene false in
+/-- The output's code. -/
+local notation "OP" => Scc.Cert.PlaceOK.Out.prog (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs)
+
+set_option hygiene false in
+/-- The output. -/
+local notation "OUT" => Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs
+
+set_option hygiene false in
+/-- `W2AtL` at `Closed2At`'s instance and the placement `L`, `ls`. -/
+local notation "W2L" J:max L:max ls:max => W2AtL h (imms2Me Λ p) p IsNum (rS0 (Ly)) J Dt (fun _ => 0) L ls
+
+set_option hygiene false in
+/-- `MSAtL` at `Closed2At`'s instance (the nodes' abort `ab2`) and the
+placement `L`, `ls`. -/
+local notation "MSL" J:max L:max ls:max => MSAtL h (imms2Me Λ p) p IsNum J (ab2 p (Ly).lab) (fun _ => 0) L ls
+
+set_option hygiene false in
+/-- The take's outside moves. -/
+local notation "KT" => Spike.Lib.X64.Flow.Ret0.TakeK ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL) (rS0 (Ly))
+
+set_option hygiene false in
+/-- The code predicate at the return address `ra`. -/
+local notation "CD" ra:max => CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab
+  (Int64.ofBitVec ra)
+
+/-- **`LaneBuf2StmtL` at a code facts family** `Fm` (over `CxGMLF`). -/
+def LaneBufLF (Fm : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d →
+      FnCode3 (Ly).exe (Ly).prog (Ly).endPc
+        (fun ra => Spike.Lib.X64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+          Spike.Lib.X64.PhRec.ph LY0 ((LY0).lab raL).toBitVec.toNat)
+        (fun ra => CD ra) (imms2Me Λ p) (TailAt2 p j) d) : Prop :=
+  ∀ (Dt : State → Prop) (J : InvS) (L : WeakMem.AllocLabel → Option Nat) (ls : WeakMem.AllocLabel → Nat)
+    (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d) (R : Region)
+    (F : MachineData → Prop) (fs : List TermRun.Frame) (fp ra : BitVec 64) (tp : UInt64) (G0 : Ctl → Prop)
+    (Ab : FragS isa),
+    CxGMLF h Fm Dt J L ls j R F fs fp ra tp G0 Ab →
+    Spike.Lib.X64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+      Spike.Lib.X64.PhRec.ph LY0 ((LY0).lab raL).toBitVec.toNat →
+    LaneC p L ls (Fm j d hd).lcx (Fm j d hd).fr (CD ra) ((Fm j d hd).Bl ra) (LY0).exe
+      (LY0).endPc (rbR R) F (W2L J L ls) (KT) (MSL J L ls) fp ra tp fs G0 (imms2Me Λ p) (TailAt2 p j) Ab ∧
+    NewBufC p L ls (Fm j d hd).lcx (Fm j d hd).fr (CD ra) ((Fm j d hd).Bl ra) (LY0).exe
+      (LY0).endPc (rbR R) F (W2L J L ls) (KT) (MSL J L ls) fp ra tp fs G0 (imms2Me Λ p) (TailAt2 p j) Ab (RetLk d.retTy)
+
+/-- **`laneBuf2L` at a code facts family** (its proof at a family `Fm`, over `CxGMLF`). -/
+theorem laneBufLF (Fm : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d →
+      FnCode3 (Ly).exe (Ly).prog (Ly).endPc
+        (fun ra => Spike.Lib.X64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+          Spike.Lib.X64.PhRec.ph LY0 ((LY0).lab raL).toBitVec.toNat)
+        (fun ra => CD ra) (imms2Me Λ p) (TailAt2 p j) d)
+    (hown : OwnRoomF h Fm)
+    (hBl : ∀ (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d),
+      (Fm j d hd).Bl = fun ra => BlC2L OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab
+        (Fm j d hd).fr (Int64.ofBitVec ra))
+    (hzb : ProgNoS ZBad p)
+    (helem : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d → ∀ {x : String} {cn : At} {τ : Ty} {e : Expr},
+      TailOf (.let_ x (.newBuf cn τ) e) d.body → Scc.Lower.elem2 τ = true) :
+    LaneBufLF h Fm := by
   intro Dt J L ls j d hd R F fs fp ra tp G0 Ab hcx hra
   obtain ⟨H, hAb⟩ := hcx
-  have hlo := room2Own h hp j d hd 256 _ (H.room d hd)
+  have hlo := hown j d hd 256 _ (H.room d hd)
   have hI := Spike.Lib.X64.PhRec.instOk_ofPlaceOK h (imms2Me Λ p) (rS := rS0 (Ly))
   have hI0 := Spike.Lib.X64.PhRec.instOk_ofPlaceOK h (Scc.Lower.imms2Of p) (rS := rS0 (Ly))
-  have hsp := fnCode2OfPMe_spec hp h Λ j d hd
   have hs := Spike.Lib.X64.Rt.arOf_sub h
   refine ⟨?_, ?_⟩
   · rw [okPc_imms h] at hI
-    exact laneC_w2E hI (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) (fnCode2OfPMe hp h Λ j d hd).hf
-      (fnCode2OfPMe hp h Λ j d hd).hdv (fnCode2OfPMe hp h Λ j d hd).h1 H.hR H.hR8 (by omega) H.hhi H.hl H.hh
+    exact laneC_w2E hI (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) (Fm j d hd).hf
+      (Fm j d hd).hdv (Fm j d hd).h1 H.hR H.hR8 (by omega) H.hhi H.hl H.hh
       (Spike.Lib.X64.Rt.rS0_sub (Ly)) (Spike.Lib.X64.Rt.fitS_of_sub _ (Spike.Lib.X64.Rt.rS0_sub (Ly))) H.hFO H.hFS
-      (Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp) (H.hrs d hd) H.hfp
-      (lcx := (fnCode2OfPMe hp h Λ j d hd).lcx) (tp := tp) (fun _ _ h' => h') H.hrd
+      (hzb) (H.hrs d hd) H.hfp
+      (lcx := (Fm j d hd).lcx) (tp := tp) (fun _ _ h' => h') H.hrd
       (H.hre.lblRoom Spike.Lib.AllocReach.lblRoom_none hs (below32_of_placeOKAt h))
       (Spike.Lib.lblRange_reach hs (fun _ => rfl) H.hre) H.hwn
       (heapW_ofReach h (Spike.Lib.X64.Rt.ctrZ_ofPlaceOK h) H.hwn (fun _ => rfl) H.hre) H.hG0F
-  · refine newBufC_of (fnCode2OfPMe hp h Λ j d hd).hf (fnCode2OfPMe hp h Λ j d hd).h1
-      (fnCode2OfPMe hp h Λ j d hd).hp (fnCode2OfPMe hp h Λ j d hd).hend
-      (allocIn_of_placeOKAt h) H.hFS H.hR ?_ H.hhi ((fnCode2OfPMe hp h Λ j d hd).hCd ra hra) ?_
+      (hlbl8 := Spike.Lib.lblAl_reach (fun _ => rfl) H.hre)
+  · refine newBufC_of (Fm j d hd).hf (Fm j d hd).h1
+      (Fm j d hd).hp (Fm j d hd).hend
+      (allocIn_of_placeOKAt h) H.hFS H.hR ?_ H.hhi ((Fm j d hd).hCd ra hra) ?_
       (W₀ := fun lbl lsize s c => W2 (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly)) p IsNum
         (Spike.Lib.X64.PhRec.GOf Ly (Spike.Lib.X64.PhRec.m0Of (Ly).Λ
           (Scc.Cert.PlaceOK.Out.prog (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs))
@@ -82,15 +139,26 @@ theorem laneBuf2L (hp : Scc.Lower.Accepted2 p = true) : LaneBuf2StmtL h hp := by
         (Spike.Lib.X64.PhRec.own (Ly)) (rS0 (Ly)) (Spike.Lib.X64.PhRec.Tk (Ly)) (Spike.Lib.X64.Rt.arOf (Ly).Λ)
         (Spike.Lib.AllocReach.IN (Spike.Lib.X64.Rt.arOf (Ly).Λ) (fun _ => none) (fun _ => 0) J) Dt
         (Spike.Lib.X64.WriteAb.Ab (Ly).lab) lbl lsize s c fs)
-      (fun _ _ h' => h') H.hK H.hG0 (fun x cn τ e ht => elem2_of_tailOf hp hd (ht d hd)) _ ?_ ?_
+      (fun _ _ h' => h') H.hK H.hG0 (fun x cn τ e ht => helem j d hd (ht d hd)) _ ?_ ?_
     · simp only [Spike.Lib.X64.Flow.NewBuf.allocAbortDepth, Spike.Lib.X64.Flow.NewBuf.allocFrame]; omega
     · intro pc zc g k hb
-      rw [hsp.2.1] at hb
+      rw [hBl j d hd] at hb
       exact cdOf_blC hI0.lays hI0.endOk pc zc g k (by rw [hI0.labOk]; exact hb.1.1)
     · intro c0 pc kk x cn τ e env n lits cs bufs tk kv en em hh hc0 hT
       exact H.hAW d hd ⟨x, cn, τ, e, hT⟩ c0 pc kk x cn τ e env n lits cs bufs tk kv en em hh hc0 hT
     · intro Jc pcR s c hJc hJT hX
       exact hAb s c fs ⟨j, d, hd, rbR R, F, fs, fp, ra, tp, G0, H, .inr (.inl ⟨rfl, Jc, pcR, hJc, hJT, hX⟩)⟩
+
+/-- **`LaneBuf2StmtL`**: at every context `CxG2ML` of the `j`th compiled
+block at a reachable placement `L`, `ls` (return address in the code
+facts' `RaOk`), in the rebased region, the lane stores (`laneC_w2E`, the
+placed labels' room, range and heap words from the placement's
+reachability) and the buffers (`newBufC_of`). -/
+theorem laneBuf2L (hp : Scc.Lower.Accepted2 p = true) : LaneBuf2StmtL h hp :=
+  fun Dt J L ls j d hd R F fs fp ra tp G0 Ab hcx hra =>
+    laneBufLF h (FC2 h hp) (room2Own h hp) (fun j d hd => (fnCode2OfPMe_spec hp h Λ j d hd).2.1)
+      (Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp) (fun _ _ hd _ _ _ _ ht => elem2_of_tailOf hp hd ht)
+      Dt J L ls j d hd R F fs fp ra tp G0 Ab ((cxGMLF_iff2 h hp).2 hcx) hra
 
 end Place
 
@@ -100,3 +168,6 @@ end Spike.Lib.LowerX64
 
 /-- info: 'Spike.Lib.LowerX64.laneBuf2L' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.laneBuf2L
+
+/-- info: 'Spike.Lib.LowerX64.laneBufLF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.laneBufLF

@@ -113,6 +113,8 @@ structure RuntimeLayout where
   lab_freeN : Ret0.freeNA (_root_.Executable.labels exe).label = freeNA
   /-- The words lie below `2 ^ 32`. -/
   words_small : ∀ a ∈ rtWordsOf pinA pnA nextA lockA freeNA, a.toNat < 2 ^ 32
+  /-- The words are 8-aligned (rule H: each access is one access). -/
+  words_al : ∀ a ∈ rtWordsOf pinA pnA nextA lockA freeNA, a.toNat % 8 = 0
   /-- The words are clear of the stack pool. -/
   words_pool : ∀ a ∈ rtWordsOf pinA pnA nextA lockA freeNA, Clear Λ.stackPool a
   /-- The words are mapped in the loaded kernel state for reading and
@@ -411,18 +413,18 @@ theorem mp_rt {a : BitVec 64} (ha : a ∈ L.rtWords) (w : Bool) :
 there. -/
 theorem stOk_rt (hfree : RtFree L lbl lsize) {a v : BitVec 64} (ha : a ∈ L.rtWords)
     (hG : G ⟨a, 8⟩ (v.setWidth 128)) : StOk (msOf L.Λ μ rd G own lbl lsize) (rtF L) a v :=
-  ⟨hfree a ha, mp_rt ha true, hG, fun _ hm => hm a ha⟩
+  ⟨hfree a ha, mp_rt ha true, hG, fun _ hm => hm a ha, L.words_al a ha⟩
 
 /-- **A runtime load's facts** at a word. -/
 theorem ldOk_rt (hfree : RtFree L lbl lsize) {a : BitVec 64} (ha : a ∈ L.rtWords) :
     LdOk (msOf L.Λ μ rd G own lbl lsize) (rtF L) a :=
-  ⟨hfree a ha, mp_rt ha false, fun _ hm => hm a ha⟩
+  ⟨hfree a ha, mp_rt ha false, fun _ hm => hm a ha, L.words_al a ha⟩
 
 /-- **A limit load's facts** at a word, given its room. -/
 theorem limOk_rt (hfree : RtFree L lbl lsize) {a Z : BitVec 64} (ha : a ∈ L.rtWords)
     (hroom : ∀ v : Val, G ⟨a, 8⟩ v → (v.setWidth 64).toNat ≤ Z.toNat) :
     LimOk (msOf L.Λ μ rd G own lbl lsize) (rtF L) a Z :=
-  ⟨hfree a ha, mp_rt ha false, fun _ hm => hm a ha, hroom⟩
+  ⟨hfree a ha, mp_rt ha false, fun _ hm => hm a ha, hroom, L.words_al a ha⟩
 
 end MemSide
 

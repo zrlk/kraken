@@ -164,7 +164,7 @@ theorem mainCallWSF_bareSeg {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = 
     rw [hna]; exact (Option.some.inj hw).symm
   have hframe : (FC).fr.size = fM := by
     rw [hfr]; exact hrowM _ hmem rfl (by show Scc.Lower.Names.user d.name = _; rw [hdn])
-  refine mainCallWSF_ofPlaceOKHMVCR0 (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
+  refine mainCallWSF_ofPlaceOKHMVCR0 (hL8 := by rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
     (fnCode2OfPMe_spec hp h Λ j d hd).2.2 (fnCode2OfPMe_spec hp h Λ j d hd).1 hint
     hok (hlitP_of_mainRetOk hm hfd) (mainUIn_bare2 h hp hs)
     (by rw [(FC).hfn, hdn]; rfl) (posOff_proL_main h hp hd) hu hfd hna0 (by rw [hframe]) ?_

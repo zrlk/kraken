@@ -120,7 +120,7 @@ theorem nbX_abort_fam {Λ' : Scc.Sem.Layout} {μ : Scc.Sem.Marks} {rd : TermRun.
   have hq1 : q.1.OK (msOfAX Λ' μ p rd G own' ar I1 ab L ls fs) lab := by
     have h := q.2
     cases ab <;>
-      exact ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt,
+      exact ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt,
         h.mp, h.grow, h.hdr⟩
   refine ⟨h1, h2, h3, h4, σ, hAbs, hF, hx, ⟨q.1, hq1⟩, ?_, σC, hJc, hsl⟩
   cases ab <;> exact hJf
@@ -141,7 +141,7 @@ theorem setupBot_fam {Λ' : Scc.Sem.Layout} {μ : Scc.Sem.Marks} {rd : TermRun.W
     intro F' a Z
     apply propext
     cases ab <;>
-      exact ⟨fun h => ⟨h.rt, h.mp, h.unmapped, h.room⟩, fun h => ⟨h.rt, h.mp, h.unmapped, h.room⟩⟩
+      exact ⟨fun h => ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩, fun h => ⟨h.rt, h.mp, h.unmapped, h.room, h.al⟩⟩
   have hU : Spike.Lib.X64.Rt.uN0 lab (msOfAX Λ' μ p rd G own' ar I0 ab L ls fs0) F sc.setup ZU1 =
       Spike.Lib.X64.Rt.uN0 lab (msOfAX Λ' μ p rd G own' ar I1 ab L ls fs0) F sc.setup ZU1 := by
     funext g

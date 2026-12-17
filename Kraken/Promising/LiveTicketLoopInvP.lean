@@ -640,11 +640,12 @@ theorem inv_init {k N : Nat} {x o c : BitVec 64} {states : List isa.State} {init
         rw [h7]; simp [tkBusy, countXP, Thread.init]
     omega
   · obtain ⟨s, hm, rfl⟩ := hthr i t h
+    have hal := hs.hal
     have hst := hs.hst s hm
     have hpc : (Thread.init s : Thread isa).st.st.2 = pcA 1 := hst.pc.trans addrOf_0
     have hp0 : (Thread.init s : Thread isa).prom = [] := rfl
     refine ⟨ti_of (j := 1) (by decide) hpc ⟨⟨hst.exe, hst.decls, hst.endPc, hst.x0, hst.x1, hst.x2, hst.dx, hst.dO,
-      hst.dc⟩, 1, by decide, hpc⟩ ⟨.inl hpc, fun h => (pc_ne hpc h (by decide) (by decide) (by decide)).elim⟩
+      hst.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, 1, by decide, hpc⟩ ⟨.inl hpc, fun h => (pc_ne hpc h (by decide) (by decide) (by decide)).elim⟩
       (Nat.le_of_eq hst.x7) (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
       (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
       (fun h => absurd h (by decide)) (fun ts w hw => (hget _ _ hw).elim) ((Config.init_wf _ _ i _ h).1)

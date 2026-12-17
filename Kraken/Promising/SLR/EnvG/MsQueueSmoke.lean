@@ -93,7 +93,12 @@ theorem enqProg_phase1F [Executable.ValidLayout (layout enqProg)] :
     Phase1TreeF (layout enqProg) :=
   phase1TreeF_of_dirs (by dirs_phase1F enqProg)
 
-theorem enqProg_noFault : DirsNoFault (layout enqProg) := by dirs_no_fault' enqProg
+/-- **`enqProg` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem enqProg_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout enqProg) G := by
+  dirs_no_fault_in enqProg hS
 
 theorem deqProg_rmwLive : (layout deqProg).rmwLive = true := by
   rw [Layout.apply_rmwLive]; decide
@@ -102,6 +107,11 @@ theorem deqProg_phase1F [Executable.ValidLayout (layout deqProg)] :
     Phase1TreeF (layout deqProg) :=
   phase1TreeF_of_dirs (by dirs_phase1F deqProg)
 
-theorem deqProg_noFault : DirsNoFault (layout deqProg) := by dirs_no_fault' deqProg
+/-- **`deqProg` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem deqProg_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout deqProg) G := by
+  dirs_no_fault_in deqProg hS
 
 end Kraken.Promising.SLR.EnvG.MsQueue

@@ -173,7 +173,8 @@ theorem setupCallWSB_ofPlaceOKC {Fs : (MachineData → Prop) → WcG → TermRun
         FrOk2 g.c0 [fr] ∧
         SegWS (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
             (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
-          (Spike.Lib.X64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False)) :
+          (Spike.Lib.X64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.X64.Rt.SetupCallWSB
       (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
         (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
@@ -187,7 +188,7 @@ theorem setupCallWSB_ofPlaceOKC {Fs : (MachineData → Prop) → WcG → TermRun
   refine hP'.toPre ?_ ?_
   · rw [hra]; exact hraS
   · subst hc0
-    exact hpro_setup_ofPlaceOKP h c hc hL
+    exact hpro_setup_ofPlaceOKP (hL8 := htp ▸ hL8) h c hc hL
       hP'.hR hP'.hR8 hP'.hlo (by have := hP'.hhi; omega) hP'.hl hP'.hh (htp ▸ hmr)
       (fun m hm => htp ▸ hun m (hFF m hm).1) hsub hfit hP'.hFO hpN (placedS_setupCall hct himm hv) hfo
 
@@ -229,13 +230,14 @@ theorem setupCallWSB_ofPlaceOK {Fs : (MachineData → Prop) → WcG → TermRun.
         FrOk2 g.c0 [fr] ∧
         SegWS (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
             (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
-          (Spike.Lib.X64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False)) :
+          (Spike.Lib.X64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.X64.Rt.SetupCallWSB
       (fun s c fs => W2 Λw (Spike.Lib.X64.PhRec.μ LY) p rd G (Spike.Lib.X64.PhRec.own LY) rS
         (Spike.Lib.X64.PhRec.Tk LY) ar J Dt (Spike.Lib.X64.WriteAb.Ab (LY).lab) lbl lsize s c fs)
       (Spike.Lib.X64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU (SRetR lbl d.retTy)
       ((LY).lab (setupMC sw).sp0).toBitVec c0 tp Fs :=
-  setupCallWSB_ofPlaceOKC h (fnCode2OfP hp h j d hd) (fnCode2OfP_spec hp h j d hd).2.2
+  setupCallWSB_ofPlaceOKC (hL8 := hL8) h (fnCode2OfP hp h j d hd) (fnCode2OfP_spec hp h j d hd).2.2
     (raOk_setup LY sw) hs hu hna hfn hZU hc0 hcE hms hL himm hv hmr hun hsub hfit hpN hpre
 
 end Place

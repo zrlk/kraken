@@ -202,7 +202,8 @@ theorem stOk_tcb (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.
   have hin := tcb_bytes hp i hpin2 hk
   refine ⟨rt_dp hp i E cT ls0 l b n hstat hland (.inr (by simpa using hin 0 (by decide))),
     ⟨Spike.Lib.A64Consumer.mapped_K0_of_mem fun j hj => .inr (hin j hj),
-      fun _ j hj => .inr (.inr (hin j (by simpa [Scc.Sem.Kernel.locBytes] using hj)))⟩, hG, hun⟩
+      fun _ j hj => .inr (.inr (hin j (by simpa [Scc.Sem.Kernel.locBytes] using hj)))⟩, hG, hun,
+    Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by omega)⟩
 
 /-- **`hti_W`'s `hfld`**: `scc_rt_thread_init`'s six stores; `G` is
 `GOf2`'s, the limit word `pinA + 144` holding `lim2V`. -/

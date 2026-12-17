@@ -33,7 +33,7 @@ omit hw in
 theorem FrameW.goto {P : Params} {st : State} (h : FrameW P st) {m : MachineData} {pc : Int64}
     (h0 : m.regs.X0 = st.st.1.regs.X0) (h1 : m.regs.X1 = st.st.1.regs.X1) (hd : m.dmem = st.st.1.dmem) :
     FrameW P (MpTrees.goto st m pc) :=
-  ⟨h.exe, h.decls, h.endPc, by simp [h0, h.x0], by simp [h1, h.x1], by simp [hd, h.df], by simp [hd, h.dd]⟩
+  ⟨h.exe, h.decls, h.endPc, by simp [h0, h.x0], by simp [h1, h.x1], by simp [hd, h.df], by simp [hd, h.dd], h.al⟩
 
 /-- The writer's positions `< 4` are not the end. -/
 theorem FrameW.at {P : Params} {st : State} (h : FrameW P st) {i : Nat} (hp : AtPos mpWriter st i) (hi : i < 4) :
@@ -116,7 +116,7 @@ omit hr in
 theorem FrameR.goto {P : Params} {st : State} (h : FrameR P st) {m : MachineData} {pc : Int64}
     (h0 : m.regs.X0 = st.st.1.regs.X0) (h1 : m.regs.X1 = st.st.1.regs.X1) (hd : m.dmem = st.st.1.dmem) :
     FrameR P (MpTrees.goto st m pc) :=
-  ⟨h.exe, h.decls, h.endPc, by simp [h0, h.x0], by simp [h1, h.x1], by simp [hd, h.df], by simp [hd, h.dd]⟩
+  ⟨h.exe, h.decls, h.endPc, by simp [h0, h.x0], by simp [h1, h.x1], by simp [hd, h.df], by simp [hd, h.dd], h.al⟩
 
 /-- The reader's positions `< 4` are not the end. -/
 theorem FrameR.at {P : Params} {st : State} (h : FrameR P st) {i : Nat} (hp : AtPos mpReader st i) (hi : i < 4) :
@@ -255,7 +255,7 @@ records the message (`Seen`). -/
 theorem wpR_ldar {P : Params} {A : Arch} {tid : Nat} (hA1 : (A.loadKind .acq).isAcquire = true)
     (hA2 : (A.loadKind .acq == .plain) = false) : CellR P A tid 1 := by
   intro cl c r g rF t tree hW ht hF hp hph hex
-  rw [exec_r_ldar t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex
+  rw [exec_r_ldar t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [PhaseR] at hph
   refine EvTree.eraseWPR_load fun x hx => ?_

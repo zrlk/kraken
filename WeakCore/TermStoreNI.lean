@@ -321,7 +321,7 @@ theorem storeNI_bound {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res}
     (hus : accs ru = some us) (hj : j < nWords us)
     {t : Ts} {m : Msg} (ht : t ∈ th.promises) (hm : c.mem[t]? = some m) (hloc : m.loc = offs ad j) :
     Bnd k arch pw th.vs m.loc < t := by
-  have hr := X.hr
+  have hr := (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))
   simp only [tstep, hterm, evalOp] at hr
   rw [List.mem_map] at hr
   obtain ⟨⟨s', t', ws'⟩, hin, hr⟩ := hr
@@ -468,7 +468,7 @@ theorem xchgNI_bound {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
     (hus : accs ru = some us) (hj : j < nWords us)
     {t : Ts} {m : Msg} (ht : t ∈ th.promises) (hm : c.mem[t]? = some m) (hloc : m.loc = offs ad j) :
     Bnd k arch pw th.vs m.loc < t := by
-  have hr := X.hr
+  have hr := (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))
   simp only [tstep, hterm, evalOp] at hr
   rw [List.mem_map] at hr
   obtain ⟨⟨s', t', ws'⟩, hin, hr⟩ := hr

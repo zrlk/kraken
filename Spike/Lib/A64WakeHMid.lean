@@ -199,7 +199,7 @@ theorem hmid_box {ms0 : MemSide isaLSE2} {F0 : MachineData → Prop} (hprog : (L
         (tpXa ms1 t) (WakeM.wJ0 (WakeM.wNC (Ly).lab J).J σC) (SB lbs l b) (QB lbs l b) :=
       WcMidW.mapWK (fun _ _ ⟨⟨hc, ha⟩, hw⟩ hk => ⟨⟨hw, WakeWc.pcOf_ne hc, WakeWc.pcOf_ne ha⟩, hk⟩)
         (WcMidW.and (WakeWc.wcMidW_offC hL) (wcMidW_w1 hp i E Dt Ctx ls0 l b n hp'.wcWf hp'.res hp'.tcb))
-    have hseg := WakeWc.wake_wc_mid_hatW (p := WakeT1.wakeSrc) (lbl := A64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+    have hseg := WakeWc.wake_wc_mid_hatW (ht8 := by show (t2 (Ly).lab + 56#64).toNat % 8 = 0; rw [t2, (Ly).lab_pin]; exact Spike.Lib.Align.toNat_add8 (k := 56) (Spike.Lib.Align.toNat_add8 (k := 136) ((Ly).words_al _ (Ly).pin_mem) (by decide)) (by decide)) (p := WakeT1.wakeSrc) (lbl := A64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
       (ms := ms1) (t := t) rfl (M := fun _ => True) (F₂ := F) hL' (by rw [eW]) hF hR hal hlo hhi hF
       (fun _ h _ => h) hfit hup (WcMidW.noMsr hL' (by rw [eW]) hfence)
       (fun q l' A ⟨e1, e2, ht, hh, ho, hme⟩ => (WakeBoxW.src_spawn (WakeOD.arW_pub hp i) ht hh ho hme).imp

@@ -144,7 +144,8 @@ theorem wake_wc_mid_segW {W : Frag isaLSE2} {K : State → State → Prop} {M F�
           (At exe endPc R' F' (tiN (_root_.Executable.labels exe).label
             (tiQ (t2 (_root_.Executable.labels exe).label) c0 g) .e))
           (fun s c => ∃ x, At exe endPc R' F' (tiX (_root_.Executable.labels exe).label
-            (tiQ (t2 (_root_.Executable.labels exe).label) c0 g) x) s c ∧ M s.st.1)) :
+            (tiQ (t2 (_root_.Executable.labels exe).label) c0 g) x) s c ∧ M s.st.1))
+    (ht8 : (t2 (_root_.Executable.labels exe).label + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms
       (fun s c => ∃ l A, At exe endPc R F (bX ms (_root_.Executable.labels exe).label J0 l A) s c ∧ Q l A c)
       (fun s c => ∃ c0 cA m fr, MidG S c0 cA ∧ FrG J0 fr ∧ FrMG J0 fr m ∧
@@ -163,7 +164,7 @@ theorem wake_wc_mid_segW {W : Frag isaLSE2} {K : State → State → Prop} {M F�
           At exe endPc R F₂ (wcNS lab c0 (t2 lab) (kOf lab) cA m fr) s c) :=
     fun c0 cA m fr => SegW.of_imp fun hM =>
       ((wake_wc_sp3_segW hp hend hF hR hal (by omega) hhi (hW.sp3 c0 cA m fr hM) (hhdr c0) (htcb c0) hFK hKR).seq
-        (wake_wc_sp4_segW hp hend hF hR hal hlo hhi hF₂s hF₂ (hW.sp4 c0 cA m fr hM) htid hFK hKR4
+        (wake_wc_sp4_segW (ht8 := ht8) hp hend hF hR hal hlo hhi hF₂s hF₂ (hW.sp4 c0 cA m fr hM) htid hFK hKR4
           (hti c0 cA m fr))).mono_post fun _ _ h => ⟨c0, cA, m, fr, hM.1, hM.2.1, hM.2.2, h⟩
   refine (wake_wc_res_segW hp hend hF hR hal (by omega) hhi hW.res hfr hres).seq ?_
   refine (SegW.exists_pre (P := fun (g : Ctl × BitVec 64 × BitVec 64 × (BitVec 64 × BitVec 64)) s c =>

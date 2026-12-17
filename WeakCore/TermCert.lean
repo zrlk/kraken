@@ -592,6 +592,18 @@ theorem threadSteps_dead {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : C
   obtain ⟨⟨mem, pairs, th'⟩, hr, rfl⟩ := h
   exact ⟨th', arr_set hth, tstep_dead hr hd⟩
 
+/-- (Lend) Pushing messages keeps every existing one. -/
+theorem memExt_foldl_push (f : Nat → Msg) : ∀ (l : List Nat) (M : Memory),
+    MemExt M (l.foldl (fun m j => m.push (f j)) M)
+  | [], M => MemExt.rfl' M
+  | j :: l, M => (MemExt.push M (f j)).trans (memExt_foldl_push f l _)
+
+/-- (Lend) An `allocBufL` (an alloc move's memory) keeps every existing message. -/
+theorem memExt_allocBufL {mem : Memory} {pairs : List Ts} {th : TTh} (lbl : AllocLabel) (n : Nat)
+    (vals : List Val) : MemExt mem (allocBufL lbl n vals (stOf mem pairs th)).1.mem := by
+  unfold allocBufL
+  exact memExt_foldl_push _ _ _
+
 /-- (Dev) A property of thread `i`'s memory, view and promises that holds at `c` and that every `stepStore`
 preserves holds after a havoc move (a havoc move either keeps all three or is a `stepStore` of `mth`). -/
 theorem havoc_keep {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th : TTh}
@@ -599,14 +611,22 @@ theorem havoc_keep {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th
     (hq : Q c.mem th.vs th.promises)
     (hs : ∀ (mem' : Memory) (th0 th'' : Promises.Thread) (b : Address) (ex : WeakMem.Expr) (rel : Bool),
       (mem', th'') ∈ Promises.stepStore k arch c.mem th0 b ex [0] rel → Q c.mem th0.vs th0.promises →
-      Q mem' th''.vs th''.promises) :
+      Q mem' th''.vs th''.promises)
+    (ha : ∀ (lbl : AllocLabel) (n : Nat) (vals : List Val), th.promises = [] → Q c.mem th.vs [] →
+      Q (allocBufL lbl n vals (stOf c.mem c.pairs th)).1.mem (allocBufL lbl n vals (stOf c.mem c.pairs th)).1.vs []) :
     ∃ th', c'.ths[i]? = some th' ∧ Q c'.mem th'.vs th'.promises := by
-  obtain ⟨th1, th', h1, hth', -, -, -, -, -, hm⟩ := h.st
-  rw [hth] at h1; cases h1
-  refine ⟨th', hth', ?_⟩
-  rcases hm with ⟨e1, e2, e3⟩ | ⟨pw, nw, b, ex, rel, th'', hs', e2, e3⟩
-  · rw [e1, e2, e3]; exact hq
-  · rw [e2, e3]; exact hs _ _ _ _ _ _ hs' hq
+  rcases h.frame with hA | hf
+  · obtain ⟨th1, th', lbl, n, vals, h1, hth', hp, hm, hv, hp'⟩ := hA.buf
+    rw [hth] at h1; cases h1
+    refine ⟨th', hth', ?_⟩
+    rw [hm, hv, hp']
+    exact ha lbl n vals hp (by rw [← hp]; exact hq)
+  · obtain ⟨th1, th', h1, hth', -, -, -, -, -, hm⟩ := HavocStep.st_of_frame hf
+    rw [hth] at h1; cases h1
+    refine ⟨th', hth', ?_⟩
+    rcases hm with ⟨e1, e2, e3⟩ | ⟨pw, nw, b, ex, rel, th'', hs', e2, e3⟩
+    · rw [e1, e2, e3]; exact hq
+    · rw [e2, e3]; exact hs _ _ _ _ _ _ hs' hq
 
 theorem promise_dead {c : Cfg} {i : Nat} {a : Address} {v : Val} {w : Ts} {t : Ts}
     (hd : DeadAt c i t) : DeadAt (promise c i a v w) i t := by
@@ -620,7 +640,8 @@ theorem promise_dead {c : Cfg} {i : Nat} {a : Address} {v : Val} {w : Ts} {t : T
 theorem havoc_dead {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {t : Ts}
     (h : HavocStep k arch c i c') (hd : DeadAt c i t) : DeadAt c' i t := by
   obtain ⟨th, hth, hd⟩ := hd
-  exact havoc_keep (fun m vs P => DeadM m vs P t) h hth hd fun _ _ _ _ _ _ hs hq => stepStore_dead hs hq
+  exact havoc_keep (fun m vs P => DeadM m vs P t) h hth hd (fun _ _ _ _ _ _ hs hq => stepStore_dead hs hq)
+    fun _ _ _ _ hq => absurd hq.1 (by simp)
 
 /-- **Solo runs keep a dead promise dead.** -/
 theorem solo_dead {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' : Cfg} {t : Ts}
@@ -1148,7 +1169,8 @@ theorem promise_deadO {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat} {a 
 theorem havoc_deadO {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {t : Ts}
     (h : HavocStep k arch c i c') (hd : DeadAtO k arch c i t) : DeadAtO k arch c' i t := by
   obtain ⟨th, hth, hd⟩ := hd
-  exact havoc_keep (fun m vs P => DeadOM k arch m vs P t) h hth hd fun _ _ _ _ _ _ hs hq => stepStore_deadO hs hq
+  exact havoc_keep (fun m vs P => DeadOM k arch m vs P t) h hth hd (fun _ _ _ _ _ _ hs hq => stepStore_deadO hs hq)
+    fun _ _ _ _ hq => absurd hq.1 (by simp)
 
 theorem solo_deadO {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' : Cfg} {t : Ts}
     (h : Solo p k arch i c c') (hd : DeadAtO k arch c i t) : DeadAtO k arch c' i t := by
@@ -2683,16 +2705,17 @@ theorem FulStep.memExt {p : Prog} {k : Promises.Knobs} {arch : Arch} {c1 c2 : Cf
   · obtain ⟨th', r, -, hr, e1, -⟩ := threadSteps_inv h2
     rw [e1]; exact (tstep_grow hr).1
   · obtain ⟨-, -, hm⟩ := havoc_keep (fun m _ _ => MemExt c1.mem m) h2 hth (MemExt.rfl' _)
-      fun _ _ _ _ _ _ hs' hq => hq.trans (stepStore_ful hs').1
+      (fun _ _ _ _ _ _ hs' hq => hq.trans (stepStore_ful hs').1) fun _ _ _ _ _ => memExt_allocBufL _ _ _
     exact hm
 
 /-- (Dev) A havoc move keeps `PWF` of its thread. -/
 theorem havoc_pwf {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
     (h : HavocStep k arch c i c') (hw : PWF c i) : PWF c' i := by
-  obtain ⟨th, -, hth, -, hp, -⟩ := h.st
+  obtain ⟨th, -, hth, -, hp, -⟩ := h.stF
   obtain ⟨th', hth', hm, hsub⟩ := havoc_keep (fun m _ P => MemExt c.mem m ∧ ∀ t ∈ P, t ∈ th.promises) h hth
-    ⟨MemExt.rfl' _, fun _ h => h⟩ fun _ _ _ _ _ _ hs hq =>
-      ⟨hq.1.trans (stepStore_ful hs).1, fun t ht => hq.2 t ((stepStore_ful hs).2.1.subset ht)⟩
+    ⟨MemExt.rfl' _, fun _ h => h⟩ (fun _ _ _ _ _ _ hs hq =>
+      ⟨hq.1.trans (stepStore_ful hs).1, fun t ht => hq.2 t ((stepStore_ful hs).2.1.subset ht)⟩)
+    fun _ _ _ _ _ => ⟨memExt_allocBufL _ _ _, fun _ h => by simp at h⟩
   have hs := memExt_size hm
   refine ⟨fun q hq => ?_, fun t ht => ?_⟩
   · rw [hp] at hq; exact Nat.lt_of_lt_of_le (hw.1 q hq) hs
@@ -2733,6 +2756,9 @@ theorem havoc_fulfil {k : Promises.Knobs} {arch : Arch} {c1 c2 : Cfg} {i : Nat} 
         by rw [hl]; exact hb, hcell, by rw [hv]; rfl⟩, ?_, ?_⟩
       · rw [hl]; exact Nat.lt_of_le_of_lt (storeOb_coh k arch (mth (stOf c1.mem c1.pairs th1) _ _ _) _ _ [0]) hob
       · exact Nat.lt_of_le_of_lt (obLow_le_storeOb k arch (mth (stOf c1.mem c1.pairs th1) _ _ _) _ _ [0]) hob
+  | alloc hth' _ hp =>
+      rw [hth] at hth'; cases hth'
+      rw [hp] at ht; simp at ht
 
 /-- **Task 2: fulfil characterisation along `Solo`.**  Every promise of thread
 `i` outstanding in `c` but not in `c'` was fulfilled by a thread step
@@ -2783,10 +2809,10 @@ theorem solo_fulfil {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c
         hm3, ht3, hn4, hsw, hc, ho⟩
   | @havoc c0 c1 c2 hs hrest ih =>
       intro hw t ht hn
-      obtain ⟨th, -, hth, -⟩ := hs.st
+      obtain ⟨th, -, hth, -⟩ := hs.stF
       have htt : t ∈ th.promises := by rwa [promsOf_some hth] at ht
       obtain ⟨-, -, hme⟩ := havoc_keep (fun m _ _ => MemExt c0.mem m) hs hth (MemExt.rfl' _)
-        fun _ _ _ _ _ _ hs' hq => hq.trans (stepStore_ful hs').1
+        (fun _ _ _ _ _ _ hs' hq => hq.trans (stepStore_ful hs').1) fun _ _ _ _ _ => memExt_allocBufL _ _ _
       by_cases h1 : t ∈ promsOf c1 i
       · obtain ⟨m, hm, c3, c4, th3, hs3, hs4, hth3, hm3, ht3, hn4, hfs, hc, ho⟩ :=
           ih (havoc_pwf hs hw) t h1 hn
@@ -2845,10 +2871,11 @@ theorem set_other {α : Type} {xs : Array α} {i j : Nat} {y : α} (h : j ≠ i)
 shrink and no other thread changes. -/
 theorem havoc_pwfAll {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
     (h : HavocStep k arch c i c') (hw : PWFall c) : PWFall c' := by
-  obtain ⟨th, -, hth, -, hp, -, hj, -⟩ := h.st
+  obtain ⟨th, -, hth, -, hp, -, hj, -⟩ := h.stF
   obtain ⟨th', hth', hm, hsub⟩ := havoc_keep (fun m _ P => MemExt c.mem m ∧ ∀ t ∈ P, t ∈ th.promises) h hth
-    ⟨MemExt.rfl' _, fun _ h => h⟩ fun _ _ _ _ _ _ hs hq =>
-      ⟨hq.1.trans (stepStore_ful hs).1, fun t ht => hq.2 t ((stepStore_ful hs).2.1.subset ht)⟩
+    ⟨MemExt.rfl' _, fun _ h => h⟩ (fun _ _ _ _ _ _ hs hq =>
+      ⟨hq.1.trans (stepStore_ful hs).1, fun t ht => hq.2 t ((stepStore_ful hs).2.1.subset ht)⟩)
+    fun _ _ _ _ _ => ⟨memExt_allocBufL _ _ _, fun _ h => by simp at h⟩
   have hs := memExt_size hm
   intro j
   refine ⟨fun q hq => ?_, fun t ht => ?_⟩
@@ -3308,7 +3335,8 @@ theorem promise_deadV {c : Cfg} {i : Nat} {a : Address} {v : Val}
 theorem havoc_deadV {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {t : Ts}
     (h : HavocStep k arch c i c') (hd : DeadAtV c i t) : DeadAtV c' i t := by
   obtain ⟨th, hth, hd⟩ := hd
-  exact havoc_keep (fun m vs P => DeadVM m vs P t) h hth hd fun _ _ _ _ _ _ hs hq => stepStore_deadV hs hq
+  exact havoc_keep (fun m vs P => DeadVM m vs P t) h hth hd (fun _ _ _ _ _ _ hs hq => stepStore_deadV hs hq)
+    fun _ _ _ _ hq => absurd hq.1 (by simp)
 
 theorem solo_deadV {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' : Cfg} {t : Ts}
     (h : Solo p k arch i c c') (hd : DeadAtV c i t) : DeadAtV c' i t := by
@@ -3826,12 +3854,28 @@ theorem winInv_thread {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c c' : C
   obtain ⟨⟨mem, pairs, th'⟩, hr, rfl⟩ := hs
   exact winInv_of_appUp hw hth (arr_set hth) (tstep_appUp (g := gOf p k arch c i) hr)
 
+/-- (Lend) An alloc move (no promise) is an `AppUpM` update: `vWr` only grows (to cover the new
+cells), memory only grows, and no promise appears or goes. -/
+theorem appUpM_allocBufL {mem : Memory} {pairs : List Ts} {th : TTh} (lbl : AllocLabel) (n : Nat) (vals : List Val)
+    (hp : th.promises = []) :
+    AppUpM mem th.vs th.promises (allocBufL lbl n vals (stOf mem pairs th)).1.mem
+      (allocBufL lbl n vals (stOf mem pairs th)).1.vs [] := by
+  refine ⟨?_, memExt_allocBufL lbl n vals, fun _ h => by simp at h, fun t h => by simp [hp] at h, fun hlt => ?_⟩
+  · show th.vs.vWr ≤ max th.vs.vWr (mem.size + n - 1)
+    exact Nat.le_max_left _ _
+  · cases n with
+    | zero => exact absurd hlt (Nat.lt_irrefl _)
+    | succ n =>
+      show mem.size ≤ max th.vs.vWr (mem.size + (n + 1) - 1)
+      exact Nat.le_trans (by omega : mem.size ≤ mem.size + (n + 1) - 1) (Nat.le_max_right _ _)
+
 /-- (Dev) A havoc move keeps the window invariant. -/
 theorem winInv_havoc {k : Promises.Knobs} {arch : Arch} {c0 c c' : Cfg} {i : Nat}
     (hw : WinInv c0 i c) (hs : HavocStep k arch c i c') : WinInv c0 i c' := by
   obtain ⟨-, th, -, hth, -⟩ := id hw
   obtain ⟨th', hth', hu⟩ := havoc_keep (fun m vs P => AppUpM c.mem th.vs th.promises m vs P) hs hth
-    (AppUpM.refl' _ _ _) fun _ _ _ _ _ _ h hq => hq.trans (stepStore_appUp h)
+    (AppUpM.refl' _ _ _) (fun _ _ _ _ _ _ h hq => hq.trans (stepStore_appUp h))
+    fun _ _ _ hp _ => appUpM_allocBufL _ _ _ hp
   exact winInv_of_appUp hw hth hth' hu
 
 theorem winInv_prom {c0 c : Cfg} {i : Nat} {a : Address} {v : Val} {w : Ts}

@@ -118,6 +118,34 @@ set_option hygiene false in
 /-- The first stack's top. -/
 local notation "TOP" => stacksA (Ly).lab + 0#64 + 16384#64
 
+/-- **`h0In_setup_assembledB` at the program facts `SFacts` and the code facts `CodeR3`**. -/
+theorem h0In_setup_assembledBF {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa}
+    {Dt : State → Prop} (HR : CodeR3 h) (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (hcfg : CfgNeedOk pcfg = true) (hE : E.Ok (lay2 Λ p))
+    (hPost : ∀ c fs v, UPostRF p (fun _ => none) c fs v → MainCtlN (lay2 Λ p) (fun _ => none) c fs)
+    (hS : ∀ (L D1 D2 : Int) (lS lM : String) (fS nS fM nM : Nat),
+      Bounds2 cfg p sizes labelOffs (Ly) L D1 D2 lS lM fS nS fM nM →
+      ∀ J : InvS, StJ J → ∀ v, SetupCallWS (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+        (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (RS v) (FS v)
+        (setupMC (setupWords2 p)).setup (setupMC (setupWords2 p)).Z D1 (Int64.ofInt (fS : Int))
+        (SRetR (fun _ => none) ty) ((Ly).lab (setupMC (setupWords2 p)).sp0).toBitVec C0 TP0)
+    (hU : ∀ (L D1 D2 : Int) (lS lM : String) (fS nS fM nM : Nat),
+      Bounds2 cfg p sizes labelOffs (Ly) L D1 D2 lS lM fS nS fM nM →
+      ∀ J : InvS, StJ J → ∀ v, MainCallWSF (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+        (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (RS v) (FS v)
+        (setupMC (setupWords2 p)).fn (setupMC (setupWords2 p)).Z D2 (Int64.ofInt (fM : Int))
+        (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (TP0).toBitVec)
+        (UPostRF p (fun _ => none)) ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec TP0) :
+    H0In h E El Dt := by
+  have hs : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
+  obtain ⟨L, D1, D2, lS, lM, fS, nS, fM, nM, hB⟩ := stackBounds2F h H hs hcfg (Ly)
+  have hS' := hS L D1 D2 lS lM fS nS fM nM hB
+  have hU' := hU L D1 D2 lS lM fS nS fM nM hB
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hL, hLm, hL8, hD10, hD18, hD20, hD28, hD8, hL1, hL2, hZM, hZS, hZU,
+    hOff⟩ := hB
+  exact h0In_setup_assembledSF h HR H hty hE hL hLm hL8 hD10 hD18 hD20 hD28 hPost hOff hL1 hL2 hZM hZS hZU hS'
+    hD8 hU'
+
 /-- **`H0In` for a program with a setup block, assembled, its code, start
 and stack facts discharged** (x86-64): `h0In_setup_assembledS` with `L`,
 `D1`, `D2`, `ZU1 = Int64.ofInt fS`, `ZU2 = Int64.ofInt fM` and their bounds
@@ -142,16 +170,8 @@ theorem h0In_setup_assembledB {E : Entry} {El : Lbl → Lsize → WeakMem.AllocL
         (setupMC (setupWords2 p)).fn (setupMC (setupWords2 p)).Z D2 (Int64.ofInt (fM : Int))
         (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (TP0).toBitVec)
         (UPostRF p (fun _ => none)) ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec TP0) :
-    H0In h E El Dt := by
-  have hs : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
-  obtain ⟨L, D1, D2, lS, lM, fS, nS, fM, nM, hB⟩ := stackBounds2 h hp hs hcfg (Ly)
-  have hS' := hS L D1 D2 lS lM fS nS fM nM hB
-  have hU' := hU L D1 D2 lS lM fS nS fM nM hB
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hL, hLm, hL8, hD10, hD18, hD20, hD28, hD8, hL1, hL2, hZM, hZS, hZU,
-    hOff⟩ := hB
-  exact h0In_setup_assembledS h hp hty hE hL hLm hL8 hD10 hD18 hD20 hD28 hPost hOff hL1 hL2 hZM hZS hZU hS'
-    hD8 hU'
-
+    H0In h E El Dt :=
+  h0In_setup_assembledBF h (codeR3_ofAcc2 hp h) (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty hcfg hE hPost hS hU
 end Assembled
 
 -- No axioms beyond Lean's.

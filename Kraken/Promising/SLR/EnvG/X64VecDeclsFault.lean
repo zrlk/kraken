@@ -120,9 +120,9 @@ theorem toEv_underDecls (ds : Decls) : ∀ eff : Effects, (toEv {} eff).underDec
   | syscall => rfl
   | gp_unaligned _ _ => rfl
   | nonmem_load dmem addr w ret ih =>
-    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, EvTree.access_empty, EvTree.reresolve, ih]
+    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve, ih]
   | nonmem_store dmem addr v ret ih =>
-    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, EvTree.access_empty, EvTree.reresolve, ih]
+    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve, ih]
   | undefined ret ih =>
     rename_i inst
     cases inst <;> (simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, EvTree.reresolve, ih])
@@ -130,11 +130,11 @@ theorem toEv_underDecls (ds : Decls) : ∀ eff : Effects, (toEv {} eff).underDec
   | require_write_access _ _ ok ih => exact ih ()
   | require_exec_access _ ok ih => exact ih ()
   | sync_load k xcl dmem addr w ret ih =>
-    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, EvTree.access_empty, EvTree.reresolve, ih]
+    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve, ih]
   | sync_store k xcl dmem addr v ret ih =>
-    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, EvTree.access_empty, EvTree.reresolve, ih]
+    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve, ih]
   | rmw k dmem addr w op ret ih =>
-    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, EvTree.access_empty, EvTree.reresolve, ih]
+    simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_empty, EvTree.reresolve_ite, EvTree.reresolve, ih]
   | fence k ok ih =>
     simp only [EvTree.underDecls] at ih ⊢; simp only [toEv, EvTree.reresolve, ih]
   | require_read_access_avx _ _ _ ok ih => exact ih ()

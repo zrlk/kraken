@@ -230,7 +230,7 @@ theorem qswap {ms : MemSide isaLSE2} {R0 : Region} {F0 : MachineData → Prop} {
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt this] at h
     omega
   refine ⟨⟨{ q1 with x29 := q.x29, ra := q.ra }, ⟨hok.term, hok.ev, hok.num, hok.hold, hok.n_lt, hok.ctr,
-    hok.heap, hok.room, hok.cells, hok.units, hok.off, hok.accs, hok.rt, hok.mp, hok.grow, hok.hdr⟩⟩, rfl,
+    hok.heap, hok.room, hok.cells, hok.ctr8, hok.heap8, hok.units, hok.off, hok.accs, hok.rt, hok.mp, hok.grow, hok.hdr⟩⟩, rfl,
     he, hn, hdc, hpc, σ, hA, ⟨hmF, hCC, mC, σ', c1, hAbs, h1, ⟨hc1.symm, hx29, hra, hX0.trans hh1.symm,
       hX1.trans hk1.symm, hX2.trans hu1.symm⟩, hK⟩, ⟨⟨hc.trans (hcq.symm.trans hc1.symm),
       ⟨s16, s8, s160.trans hqh, s152.trans hqk, s144.trans hqu⟩, hn1⟩, hX10, hX9.trans hqu⟩⟩

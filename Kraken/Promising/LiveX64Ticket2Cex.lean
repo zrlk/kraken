@@ -132,6 +132,7 @@ theorem c0T2_start : Tk2StartX 2 [tk2WorkerE, tk2WorkerE] tk2InitMemV where
   hxo := by rw [symTk2_next, symTk2_owner]; decide
   hxc := by rw [symTk2_next, symTk2_counter]; decide
   hoc := by rw [symTk2_owner, symTk2_counter]; decide
+  hal := by rw [symTk2_next, symTk2_owner, symTk2_counter]; decide
   hN32 := by decide
   hst := fun s hs => by
     rcases List.mem_cons.mp hs with rfl | hs

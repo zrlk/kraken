@@ -106,7 +106,8 @@ theorem hello_main_post_segWST {W : FragS isaLSE2} {K : State → State → Prop
     (hWc : ∀ m1 σ1, (wcR R D).OK → (wcR R D).base.toNat % 16 = 0 → FStable (wcR R D) (wcF R D F m1 σ1) →
       SegW (fun s c => W s c []) K p lbl (ms []) (At exe endPc (wcR R D) (wcF R D F m1 σ1)
         ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩,
-          wcJ0 (mWC (_root_.Executable.labels exe).label σC (JrT Jr t R)).J σ1⟩) (Q m1 σ1)) :
+          wcJ0 (mWC (_root_.Executable.labels exe).label σC (JrT Jr t R)).J σ1⟩) (Q m1 σ1))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms
       ((At exe endPc (mR R) (mF R F m0 σC)
         (pN (_root_.Executable.labels exe).label Jp Jp' J1 J2 J2' J3 J4 J5 .s0)).at [fr])
@@ -115,7 +116,7 @@ theorem hello_main_post_segWST {W : FragS isaLSE2} {K : State → State → Prop
   obtain ⟨hR', hal', hF'⟩ := mR_ok hR hal hF hlo hhi m0 σC
   -- `wc_rodata`'s rest under `tpXa` inside `NoMsrW`, the thread pointer kept
   have hpost := Spike.Lib.A64.Flow.SegW.keepTPN (W := fun s c => W s c [fr]) (K := K) (t := t) hK'
-    (hello_rodata_post_runW (W := NoMsrW (fun s c => W s c [fr]) K) (ms := tpXa (ms [fr]) t) hp hend hF' hR'
+    (hello_rodata_post_runW (hlbl8 := hlbl8) (W := NoMsrW (fun s c => W s c [fr]) K) (ms := tpXa (ms [fr]) t) hp hend hF' hR'
       hal' (by show (-208 : Int) ≤ -48; decide) (by show (0 : Int) ≤ 0; decide)
       (x := ⟨lab ".L1_scc_rt_main.sp0", ⟨0, []⟩, retJH fr Jr⟩) rfl (rdPostW_noMsr hp hend hW.rd) hra hmem
       hr0 h1 h2 hr2 h3 h4 hfen hedge)

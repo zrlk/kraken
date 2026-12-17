@@ -40,6 +40,7 @@ pointer types lower to, but not which constructs the frontend accepts.
 | `proto N = P` | parser `Env.addProto(2)` | lowered | Expanded by the parser.  Only protocol words use it, and those are rejected. |
 | `main` | — | rule | `entryOf`, lines 379–399: `main` takes `Unit`, `Ptr pub Void` (its `ThreadId`) or `S * Ptr pub Void` with a setup block `rodata`, and returns `Int` (the exit status) or `Unit`. |
 | block named `spawn` | — | rule | Line 190: reserved for the provisional spawn form. |
+| block named `rebind` | — | rule | `rebindNameDiags`: reserved in every program for handler binding's kernel routine (WeakCore reserves it only in binding starts); revisit when binding becomes native (windows+lines W-steps). |
 | externs `print`, `park`, `unpark` | `Decl` | lowered | Provisional: recognised by signature (`externOf`); the body is ignored. |
 
 ## Terms (`Expr`)
@@ -57,7 +58,7 @@ pointer types lower to, but not which constructs the frontend accepts.
 | `let <r, p, c> = openPub a` | `openPub` | rejected (missing, cheap) | Line 359.  No code: zero-width bindings. |
 | `ifnull a then … else x => …` | `ifnull` | lowered | A compare with 0 (heap addresses are never 0); the non-null branch binds the same word at `Ptr μ τ`.  Not in the certified compiler fragments (`body0`/`body1`/`body2`). |
 | `parity a of 2k => … \| 2k+1 => …` | `parity` | rejected (missing, cheap) | Line 362.  A test of the low bit. |
-| `case a of inl x => … \| inr y => …` | `case` | rejected (deferred) | Line 360.  Needs WeakCore's sum layout tiers: niche (pointer tag bits), wide (a 16-byte granule, which must be loaded and stored single-copy atomically) and boxed (an allocation per injection, `injM`/`projM`). |
+| `case a of inl x => … \| inr y => …` | `case` | lowered (uncertified) | Line 360.  Niche and wide sums (`Scc/Lower/Sum.lean`): one block per arm of the scrutinee, each re-injecting into its branch's type.  Refused: boxed sums (an arm of more than one word: an allocation per injection, `injM`/`projM`, not yet lowered); a wide sum or a niche sum with a `Loc` arm inline in a shared cell (no 16-byte access yet; a mixed unit); a scalar wide sum at an odd index of a cell; a zero value (`zero`, `newBuf`) of a niche sum whose first payload-free arm is not its first arm.  No certified fragment has a sum form. |
 | `cas w e -> v as t then … else …` | `cas` | lowered | On a plain `pub` one-word cell (CoreTerm `checkExpr` `.cas`; `Int`, fixed-width and reference cells): the IR's `cas` (`lock cmpxchgq` on x64, `casal` on AArch64; 64-bit and acquire-release whatever the source's orders), then a branch on the word read.  Under `--gc lvb` a reference cell's `cas` heals and retries (`casCell`).  Outside the proved fragment: no correctness theorem covers a program that uses it, and certify.sh calls it not certifiable.  Lowering every `cas` as acquire-release (and the forwarding of an RMW's own write) is not yet confirmed by WeakCore as a refinement of the source (questions CAS-Q1 and CAS-Q4 are open), so it is unconfirmed as well as unproved.  On a protocol word it is deferred with protocol words. |
 | `casp w (e0, e1) -> (v0, v1) as t then … else …` | `casp` | rejected (deferred) | Line 591.  Protocol pairs: a 16-byte compare-and-swap (`cmpxchg16b`, `casp`). |
 
@@ -122,7 +123,7 @@ pointer types lower to, but not which constructs the frontend accepts.
 | `setLane a j v` | `setLane` | lowered | |
 | `ldl b i`, `stl b i v` | `ldl`/`stl` | rejected (missing, cheap) | Line 314.  One sub-word load or store at `b + i·w/8`.  The store goes to an own buffer, which the sub-word ownership hypothesis `SubWordOwned` (`Scc/Emit/X64Lowerable.lean`) already covers. |
 | `ldlw b wi j`, `stlw b wi j v` | `ldlw`/`stlw` | rejected (missing, cheap) | Line 314.  As `ldl`/`stl`, at `b + 8·wi + (j mod 64/w)·w/8`. |
-| `inl[τ] a`, `inr[τ] a` | `inl`/`inr` | rejected (deferred) | Line 298.  Sums: see `case`. |
+| `inl[τ] a`, `inr[τ] a` | `inl`/`inr` | lowered (uncertified) | Line 298.  Niche and wide sums: see `case`.  A niche value injected leftmost into a niche sum keeps its word. |
 | `spawn{f}(a)` | `spawn` | lowered | Provisional surface form (`rewriteSpawnE`).  Threads past `Layout.maxThreads` take the abort outcome. |
 
 ## Types (`Ty`)
@@ -137,7 +138,7 @@ type cannot arise inside a block without a rejected operation or signature.
 | `U8 … I64` | `fix` | lowered | The pattern, zero-extended. |
 | `LanesU8 …` | `lanes` | lowered | One word. |
 | `σ * τ` | `prod` | lowered | Concatenated words. |
-| `σ + τ` | `sum` | rejected (deferred) | Line 271.  See `case`. |
+| `σ + τ` | `sum` | lowered (uncertified) | Line 271.  Niche and wide tiers, with WeakCore's encoding (`Scc/LAYOUT.md` §1, §8); refusals: see `case`. |
 | `Code(σ, τ)` (and the alias `Fn(σ, τ)`, which expands to a package holding one) | `code` | rejected (missing) | Line 272.  See `fnptr`/`callc`. |
 | `Array[i] τ` | `array` | lowered for one-word `τ` | Line 267: multi-word or empty elements are rejected (missing, cheap; the lowering already scales by the element's words). |
 | `Ptr own/pub τ`, `Loc own/pub τ` | `ptr`, `loc` | lowered | One word. |

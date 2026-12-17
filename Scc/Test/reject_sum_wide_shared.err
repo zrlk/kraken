@@ -1,0 +1,1 @@
+reject_sum_wide_shared.w:9:3: error: the shared cell type `Int + Unit` holds a wide sum inline, which is not supported: a 16-byte single-copy-atomic access is not lowered yet (in 'main', binding 'p')

@@ -1,1 +1,1 @@
-Scc/Test/u/reject_sig.u:3:5: error: a sum type is not in the accepted fragment (in the signature of 'pick')
+Scc/Test/u/reject_sig.u:4:5: error: a boxed sum (an arm of more than one word) is not in the accepted fragment (in the signature of 'pick')

@@ -261,7 +261,8 @@ theorem hello_start_wc_segWS (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
     (hret : ∀ v m0 σC σ c, (rX (ms [fr]) L.lab lblS (J1 σC) .sp0).J σ c → Jp v m0 σC σ c)
     (hPw : ∀ v m0 σC, MainWcPS (WS L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.A64.PhRec.K L rS) pS lblS ms
       L.exe L.endPc (swR v (-Lsw) 0) D (FS L rS Lsw k0 v) fr m0 σC (Jp v m0 σC) (Jp' v m0 σC) (Jx1 v m0 σC)
-      (J2 v m0 σC) (J2' v m0 σC) (J3 v m0 σC) (J4 v m0 σC) (J5 v m0 σC) (Jr v m0 σC) (Jr1 v m0 σC) t) :
+      (J2 v m0 σC) (J2' v m0 σC) (J3 v m0 σC) (J4 v m0 σC) (J5 v m0 σC) (Jr v m0 σC) (Jr1 v m0 σC) t)
+    (hlbl8 : ∀ l a, lblS l = some a → a % 8 = 0 := by assumption) :
     SegWS (WS L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.A64.PhRec.K L rS) pS lblS ms
       ((At L.exe L.endPc R (fun m => F m ∧ P m) (entryN L.lab c0)).at [])
       (fun s c fs => Frag.at (fun s c => ∃ v m0 σC m1 σ1,
@@ -284,19 +285,19 @@ theorem hello_start_wc_segWS (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       (At L.exe L.endPc (swR g.1 (-Lsw) 0) (FS L rS Lsw k0 g.1) (mainE0 L.lab (gS L k0 c0))).at [])
     fun g => ?_).mono_pre ?_
   · obtain ⟨v, hv, hR'⟩ := g
-    have hpre := MainWf.mainPreWH_W0SH (R := swR v (-Lsw) 0) (F := FS L rS Lsw k0 v) (ms := ms [])
+    have hpre := MainWf.mainPreWH_W0SH (hL8 := hlim80.al) (R := swR v (-Lsw) 0) (F := FS L rS Lsw k0 v) (ms := ms [])
       (J := JS L k0 c0) (tp := UInt64.ofBitVec (pinA L.lab + 0#64 + 8#64)) (a := a) (ar := ar) (Dt := Dt)
       (Ctx := Ctx) (lsize := lsize) (frM := frM)
       hp hlo hlab hsite hcl hc0 hpl0 hX0 hΛ (fun _ _ h => ⟨h.1.1, h.1.2.2⟩) hC0
       hR' hv (show -Lsw ≤ -80 by omega) (Int.le_refl 0) (show (-Lsw) % 8 = 0 by omega)
       (show (0 : Int) % 8 = 0 by decide) hsub hfit (fun _ h => h.2.2) hmr (fun _ h => h.2.1.2)
-    refine (MainGlueS.hello_main_wc_segWS (W := WS L a ar p Dt Cl Ctx lbl lsize frM X0)
+    refine (MainGlueS.hello_main_wc_segWS (hlbl8 := hlbl8) (W := WS L a ar p Dt Cl Ctx lbl lsize frM X0)
       (K := Spike.Lib.A64.PhRec.K L rS) (p := pS) (lbl := lblS) (ms := ms) (fr := fr) (J1 := J1)
       (Jp := Jp v) (Jp' := Jp' v) (Jx1 := Jx1 v) (J2 := J2 v) (J2' := J2' v) (J3 := J3 v) (J4 := J4 v)
       (J5 := J5 v) (Jr := Jr v) (Jr1 := Jr1 v) (t := t) hK hK' hpS hendS hD hD16 (hFwS v) hR' hv
       (show -Lsw ≤ -288 by omega) (show -Lsw ≤ -80 - D by omega) (Int.le_refl 0) hfr hpre.1 hpre.2 (hWe v)
       hrun hJ' (hrd v)
-      (Spike.Lib.A64.WakePh.MainWf.limOk_mainE0 ⟨hlim80.rt, hlim80.mp, fun _ h => h.2.1.2, hlim80.room⟩)
+      (Spike.Lib.A64.WakePh.MainWf.limOk_mainE0 ⟨hlim80.rt, hlim80.mp, fun _ h => h.2.1.2, hlim80.room, hlim80.al⟩)
       ?_ hloc hq
       (Spike.Lib.A64.Alloc.hmem_of_wordsNone hwf (fun _ h => h.1.wn) (hH _) (hHi _) (hctr _) hoff)
       (hxa v) (hret v) (hPw v)
@@ -304,7 +305,7 @@ theorem hello_start_wc_segWS (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
         hoffB)).mono_post ?_
     · rintro σ c ⟨⟨-, hsp, htp⟩, -⟩
       rw [Spike.Lib.A64.Flow.Ret0.tcbA_limA htp, hsp]
-      exact ⟨hlim128.rt, hlim128.mp, fun _ h => h.2.1.2, hlim128.room⟩
+      exact ⟨hlim128.rt, hlim128.mp, fun _ h => h.2.1.2, hlim128.room, hlim128.al⟩
     · rintro s c fs (⟨⟨m0, σC, m1, σ1, h⟩, rfl⟩ | ⟨⟨m0, σC, h⟩, rfl⟩)
       · exact .inl ⟨⟨v, m0, σC, m1, σ1, h⟩, rfl⟩
       · exact .inr ⟨⟨v, m0, σC, h⟩, rfl⟩

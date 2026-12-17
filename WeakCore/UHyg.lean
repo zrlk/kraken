@@ -802,7 +802,7 @@ theorem uHavocStep_inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {c c' : UC
     have ht := hc.2 i th hth
     have hi : i < c.ths.size := lt_of_get hth
     have hT : (toCoreCfg c).ths[i]? = some (toCoreTh th) := by rw [toCoreCfg_get, hth]; rfl
-    obtain ⟨e, env, vs, ps, m', hd, henv, -⟩ := havocStep_shape hh hT
+    obtain ⟨e, env, vs, ps, na, m', hd, henv, -⟩ := havocStep_shape hh hT
     have hT' : (toCoreCfg { c with mem := m, ths := c.ths.set! i th' }).ths[i]? = some (toCoreTh th') := by
       rw [toCoreCfg_get]; simp [Array.set!, hi]
     rw [hd] at hT'

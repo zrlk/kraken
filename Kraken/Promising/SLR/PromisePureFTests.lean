@@ -98,12 +98,12 @@ local macro "fcell" h:ident i:num "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : ta
 /-- `str w2, [x1]` (position 2): a plain store of `X2`'s low word to the data
 word. -/
 theorem exec_fw_str_data (st : State) (h : At fwriter st 2) {d : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none) :
+    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none) (hal : EvTree.naturallyAligned 4 d = true) :
     isa.exec st = some (.store .plain false ⟨d, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X2.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout fwriter).addrOf 3))) := by
   rw [next_pc h (by decide)]
-  fcell h 2 [hx1, hdd]
+  fcell h 2 [hx1, hdd, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-- `dmb ish` (position 3): a full fence. -/
 theorem exec_fw_dmb (st : State) (h : At fwriter st 3) :
@@ -114,12 +114,12 @@ theorem exec_fw_dmb (st : State) (h : At fwriter st 3) :
 /-- `str w3, [x0]` (position 4): a plain store of `X3`'s low word to the
 flag. -/
 theorem exec_fw_str_flag (st : State) (h : At fwriter st 4) {f : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none) (hal : EvTree.naturallyAligned 4 f = true) :
     isa.exec st = some (.store .plain false ⟨f, 4⟩
       (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X3.toBitVec))
       fun _ => .done (goto st st.st.1 ((layout fwriter).addrOf 5))) := by
   rw [next_pc h (by decide)]
-  fcell h 4 [hx0, hdf]
+  fcell h 4 [hx0, hdf, EvTree.accessChecked, atomicOK_eq, hal]
 
 /-! ## The cell conditions -/
 
@@ -127,30 +127,30 @@ variable {rel : Loc → Pred}
 
 /-- **`RelWrites` fails at the flag store** when `flag := X3` is impure. -/
 theorem fw_str_flag_not_relWrites (st : State) (h : At fwriter st 4) {f : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none)
+    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none) (hal : EvTree.naturallyAligned 4 f = true)
     (himp : ¬ Pred.Pure (rel ⟨f, 4⟩) (BitVec.setWidth 128 (BitVec.setWidth 32 st.st.1.regs.X3.toBitVec)))
     {tree : EvTree isa.State} (hex : isa.exec st = some tree) :
     ¬ tree.RelWrites Arch.armv8 fun l v => Pred.Pure (rel l) v := by
-  rw [exec_fw_str_flag st h hx0 hdf] at hex
+  rw [exec_fw_str_flag st h hx0 hdf hal] at hex
   obtain rfl := Option.some.inj hex
   exact fun hR => himp (hR.1 (by decide))
 
 /-- **The flag store is `RelWritesF` once fence-released**, for every `rel`. -/
 theorem fw_str_flag_relWritesF (st : State) (h : At fwriter st 4) {f : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none)
+    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none) (hal : EvTree.naturallyAligned 4 f = true)
     {tree : EvTree isa.State} (hex : isa.exec st = some tree) :
     tree.RelWritesF Arch.armv8 (fun l v => Pred.Pure (rel l) v) True := by
-  rw [exec_fw_str_flag st h hx0 hdf] at hex
+  rw [exec_fw_str_flag st h hx0 hdf hal] at hex
   obtain rfl := Option.some.inj hex
   exact ⟨fun _ hn => absurd trivial hn, fun _ => trivial⟩
 
 /-- The data store is `RelWritesF` at every flag when every data value is
 pure. -/
 theorem fw_str_data_relWritesF (st : State) (h : At fwriter st 2) {d : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none)
+    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none) (hal : EvTree.naturallyAligned 4 d = true)
     (hpure : ∀ v, Pred.Pure (rel ⟨d, 4⟩) v) {F : Prop} {tree : EvTree isa.State} (hex : isa.exec st = some tree) :
     tree.RelWritesF Arch.armv8 (fun l v => Pred.Pure (rel l) v) F := by
-  rw [exec_fw_str_data st h hx1 hdd] at hex
+  rw [exec_fw_str_data st h hx1 hdd hal] at hex
   obtain rfl := Option.some.inj hex
   exact ⟨fun _ _ => hpure _, fun _ => trivial⟩
 
@@ -173,27 +173,27 @@ theorem fw_dmb_fenceRel {A : Arch} {t : Thread isa} {tid : Nat} {mem : Memory}
 store whose views are `FenceRel` satisfies the cell condition of
 `theorem1IIPure_of_relWritesF` (flag `t.views.FenceRel`). -/
 theorem fw_str_flag_cell {t : Thread isa} (h : At fwriter t.st 4) (hF : t.views.FenceRel) {f : BitVec 64}
-    (hx0 : t.st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt t.st.st.1.dmem f 4 = none)
+    (hx0 : t.st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt t.st.st.1.dmem f 4 = none) (hal : EvTree.naturallyAligned 4 f = true)
     {tree : EvTree isa.State} (hex : isa.exec t.st = some tree) :
     tree.RelWritesF Arch.armv8 (fun l v => Pred.Pure (rel l) v) t.views.FenceRel :=
-  (fw_str_flag_relWritesF t.st h hx0 hdf hex).mono (fun _ _ h => h) fun _ => hF
+  (fw_str_flag_relWritesF t.st h hx0 hdf hal hex).mono (fun _ _ h => h) fun _ => hF
 
 /-- **The gap, concretely**: at the flag store, for `relEx`, the cell fails
 `RelWrites` and satisfies `RelWritesF` once fence-released. -/
 theorem fw_str_flag_relEx (st : State) (h : At fwriter st 4) {f : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none)
+    (hx0 : st.st.1.regs.X0.toBitVec = f) (hdf : Mem.loadInt st.st.1.dmem f 4 = none) (hal : EvTree.naturallyAligned 4 f = true)
     {tree : EvTree isa.State} (hex : isa.exec st = some tree) :
     ¬ tree.RelWrites Arch.armv8 (fun l v => Pred.Pure (relEx f l) v) ∧
       tree.RelWritesF Arch.armv8 (fun l v => Pred.Pure (relEx f l) v) True :=
-  ⟨fw_str_flag_not_relWrites st h hx0 hdf (relEx_flag_impure f _) hex, fw_str_flag_relWritesF st h hx0 hdf hex⟩
+  ⟨fw_str_flag_not_relWrites st h hx0 hdf hal (relEx_flag_impure f _) hex, fw_str_flag_relWritesF st h hx0 hdf hal hex⟩
 
 /-- The data store is `RelWritesF` (indeed `RelWrites`) for `relEx` when the
 data word is not the flag word. -/
 theorem fw_str_data_relEx (st : State) (h : At fwriter st 2) {d f : BitVec 64}
-    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none) (hdf : d ≠ f) {F : Prop}
+    (hx1 : st.st.1.regs.X1.toBitVec = d) (hdd : Mem.loadInt st.st.1.dmem d 4 = none) (hal : EvTree.naturallyAligned 4 d = true) (hdf : d ≠ f) {F : Prop}
     {tree : EvTree isa.State} (hex : isa.exec st = some tree) :
     tree.RelWritesF Arch.armv8 (fun l v => Pred.Pure (relEx f l) v) F :=
-  fw_str_data_relWritesF st h hx1 hdd (relEx_pure (by simp [hdf])) hex
+  fw_str_data_relWritesF st h hx1 hdd hal (relEx_pure (by simp [hdf])) hex
 
 end Kraken.Promising.SLR.PromisePureFTests
 

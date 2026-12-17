@@ -86,7 +86,8 @@ local macro "tst " b:term:max j:term:max : tactic =>
     have hs := hph.st (storePc lab $j) (by simp [stPcs])
     have ha : q.tcb + BitVec.ofNat 64 (8 * $j) ∈ tiAddrs q.tcb := by simp [tiAddrs]
     exact nodeW_st_post hI hown $b rfl rfl (hC _ fun _ _ hJ => hJ.1) hs.1 hs.2
-      (fun σ _ hJ => by rw [rAddr_x10 hJ.2.2.2]; rfl) (hmF _ ha) (hunF _ ha) (hnoF _ ha) hsub)
+      (fun σ _ hJ => by rw [rAddr_x10 hJ.2.2.2]; rfl) (hmF _ ha) (hunF _ ha) (hnoF _ ha) hsub
+      (Spike.Lib.Align.toNat_add8 htcb8 (by omega)))
 
 set_option maxHeartbeats 800000 in
 open Ti Take Spike.Lib.A64.Flow.Ret0.ThreadInit in
@@ -119,7 +120,10 @@ theorem tiW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {e
     (hunL : ∀ m, F m → Mem.loadInt m.dmem (lockA lab) 8 = none)
     (hunN : ∀ m, F m → Mem.loadInt m.dmem (freeNA lab) 8 = none)
     (hunX : ∀ m, F m → Mem.loadInt m.dmem (nextA lab) 8 = none)
-    (hrS : rS = ⟨(stacksA lab + q.k0).toNat, 16384⟩) (hdisj : Λ.rodata.Disjoint Λ.stackPool) :
+    (hrS : rS = ⟨(stacksA lab + q.k0).toNat, 16384⟩) (hdisj : Λ.rodata.Disjoint Λ.stackPool)
+    (hL8 : (lockA lab).toNat % 8 = 0 := by spike_al_nat) (hN8 : (freeNA lab).toNat % 8 = 0 := by spike_al_nat)
+    (hX8 : (nextA lab).toNat % 8 = 0 := by spike_al_nat)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TiW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F (StackM rS) q i P := by
   have h := hin
   simp only [threadInitIn, Bool.and_eq_true] at h
@@ -154,7 +158,7 @@ theorem tiW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {e
       have : (((R.callee oI.sp (-208) 0).base.toNat : Int)) % 16 = 0 := by
         rw [hb']; show ((R.base.toNat : Int) + -48) % 16 = 0; omega
       omega
-    exact takeW_gen hI hown hin' hC0 hR' hal' (by show (-208 : Int) ≤ -208; omega) (by show (0 : Int) ≤ 0; omega)
+    exact takeW_gen (hL8 := hL8) (hN8 := hN8) (hX8 := hX8) hI hown hin' hC0 hR' hal' (by show (-208 : Int) ≤ -208; omega) (by show (0 : Int) ≤ 0; omega)
       (tiTake q g) hq hg hphT hmL hmN hmX (fun m h => hunL m h.1) (fun m h => hunN m h.1)
       (fun m h => hunX m h.1) hrS hsub hdisj hSM' j
   case sp =>

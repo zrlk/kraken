@@ -101,19 +101,19 @@ theorem relFulfils_pos {P : Params} {A : Arch} {tid : Nat} (hA : A.plainStore �
   obtain ⟨tree, hex, hrf⟩ := h
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_mov t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex; cases hex
+  · rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfilsLive, hA3] at hrf
   · rw [exec_cbz t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex; cases hex
+  · rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_cbnz t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_b_try t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hex; cases hex
+  · rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_add t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hex; cases hex
+  · rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfilsLive, Arch.storeKind, hA] at hrf
-  · rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hex; cases hex
+  · rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp only [EvTree.RelFulfilsLive, or_false] at hrf
     obtain ⟨cx', hc, ⟨hk, hin, hout⟩, hnd⟩ := hrf
     refine ⟨rfl, writeSuccs_unpromise hc hin hout, writeOk_rel_vwOld hk (writeSuccs_fulfil_writeOk hc hb hin hout),

@@ -249,7 +249,7 @@ theorem hmid_boxH {L : RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData 
         (Spike.Lib.A64.Flow.HelloWc.WcMidWH.mapWK
           (fun _ _ ⟨⟨hc, ha⟩, hw⟩ hk => ⟨⟨hw, pcOf_ne hc, pcOf_ne ha⟩, hk⟩)
           (Spike.Lib.A64.Flow.HelloWc.WcMidWH.and (wcMidW_offCH hpS) (wcMidW_w1H W hp'.wcWf hp'.res hp'.tcb)))
-    have hseg := hello_wc_mid_hatW (p := p) (lbl := lbl) (ms := ms []) (tp := t) (M := fun _ => True) (F₂ := F)
+    have hseg := hello_wc_mid_hatW (ht8 := by show (tH L.lab + 56#64).toNat % 8 = 0; rw [tH, L.lab_pin]; exact Spike.Lib.Align.toNat_add8 (k := 56) (Spike.Lib.Align.toNat_add8 (k := 144) (L.words_al _ L.pin_mem) (by decide)) (by decide)) (p := p) (lbl := lbl) (ms := ms []) (tp := t) (M := fun _ => True) (F₂ := F)
       hK hpS hendS hF hR hal hlo hhi hF (fun _ h _ => h) hfence
       (fun _ _ _ ⟨e1, e2, ht, hh, ho, hme, hsl⟩ =>
         (src_spawnH hpub ht hh ho hme hsl).imp fun _ h => ⟨h.1, e1, e2, h.2⟩)

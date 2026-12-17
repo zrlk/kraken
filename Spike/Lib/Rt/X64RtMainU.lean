@@ -148,7 +148,8 @@ theorem mainUW_gen {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells la
     (hk : Spike.Lib.offOk (-8 - mc.Z.toInt) 0 (-8 + mc.k.toInt) = true)
     (hmr : Scc.Sem.Kernel.mapped (K0 Λ) false ⟨limA g.tp, 8⟩ = true)
     (hun : ∀ m, F m → Mem.loadInt m.dmem (limA g.tp) 8 = none)
-    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m) :
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hL8 : (limA g.tp).toNat % 8 = 0 := by spike_al_nat) :
     MainUW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F ms mc Post g := by
   have h := hin
   simp only [mainUIn, prologueIn, exitIn, Bool.and_eq_true] at h
@@ -165,7 +166,7 @@ theorem mainUW_gen {ms : MemSide isa} {kp : Nat} (hI : InstOk exe endPc cells la
     · exact blkW_postO hI bLea (by show _ = _ + 1 + 3; rw [h4, ofNat_zero'])
         (xLea_ok (lo := -8 - mc.Z.toInt) (hi := 0) _ _) hR (by omega) hhi hR8 hl hh
         (fun _ _ ⟨_, hJ, _⟩ => hJ.1 ▸ hC0) hph.lea (hnr (xLea_noRet _ _)) (fun _ _ _ => rfl) hsub hfit hFO
-    · exact nodeW_fsld_postO (p := lab mc.sc + Int64.ofNat mc.zl) hI bLd rfl
+    · exact nodeW_fsld_postO (ha8 := hL8) (p := lab mc.sc + Int64.ofNat mc.zl) hI bLd rfl
         (by show _ + 1 + 3 + _ = _; rw [h4]) (fun _ _ ⟨_, hJ, _⟩ => hJ.1 ▸ hC0) hph.ld.1 hph.ld.2
         (fun _ _ ⟨σ0, hJ, he⟩ => by
           rw [he, show (xS2 mc.Z σ0).regs.fsBase = σ0.regs.fsBase by simp [xS2, xS1, hdRegs, Reg64s.set64],
@@ -219,7 +220,8 @@ theorem swUW_gen {p : Prog} {lbl' : WeakMem.AllocLabel → Option Nat} {ms : Mem
       (∀ m, F' m → swFSL L rS top (limA (tpOf tcb)) v m ∧ CallerCells (swR v (-L) 0) (-8 - 0) (8 - L) 8 m) →
       UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c) K p lbl' ms exe endPc
         ((swR v (-L) 0).callee (-8 - 0) (8 - L) 8) F' mc.fn mc.Z D ZU Post
-        ((_root_.Executable.labels exe).label mc.sp0).toBitVec c0 (tpOf tcb)) :
+        ((_root_.Executable.labels exe).label mc.sp0).toBitVec c0 (tpOf tcb))
+    (hT8 : (limA (tpOf tcb)).toNat % 8 = 0 := by spike_al_nat) :
     SwUW (fun s c => SFacts Λ μ own rS Tk lbl s c) K p lbl' exe endPc R (fun m => F m ∧ StackM rS m) ms rS tcb
       top c0 L mc D ZU Post := by
   have h := hin
@@ -248,7 +250,7 @@ theorem swUW_gen {p : Prog} {lbl' : WeakMem.AllocLabel → Option Nat} {ms : Mem
         (by show _ < (0 : Int); omega) (by show _ ≤ (0 : Int); omega)
       have hb0 : (((swR v (-L) 0).callee (-8 - 0) (8 - L) 8).base.toNat : Int) = v.toNat + (-8 - 0) :=
         Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-      exact mainUW_gen hI hmain hC0 hPost hph hR (by omega) (by show 8 - L ≤ _; omega)
+      exact mainUW_gen (hL8 := hT8) hI hmain hC0 hPost hph hR (by omega) (by show 8 - L ≤ _; omega)
         (by show (0 : Int) ≤ 8; decide) (by show (8 - L) % 8 = 0; omega) (by show (8 : Int) % 8 = 0; decide) hZ hZ8 hps hk hmr (fun _ h => h.1.1.2) hsub hfit
         (fun _ h => stackOff_callee hok h8 (by show (-L) % 8 = 0; omega) (by show (0 : Int) % 8 = 0; rfl)
           (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega) (by decide) h.1.2 h.2)

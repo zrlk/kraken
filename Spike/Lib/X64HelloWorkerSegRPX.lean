@@ -144,6 +144,7 @@ theorem seg_childRPXY {X Y : FragS isa} (hp : Lays exe helloCells kp) (hend : en
   intro R' F' hR' hlo' hhi' hF' hFF rbp ra hra
   have hW := hX.hwc R' F' hR' hlo' hhi' hF' hFF rbp ra hra
   have hWX := hXX.hwcX R' F' hR' hlo' hhi' hF' hFF rbp ra hra
+  have hlbl8 := h.hlbl8
   exact Wk.seg_wcWorkerSX (Z := fun s c fs => ZR exe kp s c fs ∧ Y s c fs ∧ X s c fs)
     (cw := wcR w0 w1 w2 w3 w4) (c1 := cS1 w0 w1 w2 w3 w4) (c2 := cS2 w0 w1 w2 w3 w4)
     (X := fun σ => σ.regs.rsp.toBitVec = sp0 - 8#64 - 80#64)

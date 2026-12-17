@@ -25,8 +25,7 @@ instances (`A64Whole.runnerIsD`: declarations and initial memory included).
 
 The start states are the verbatim `StartState`/`StartStateAl` with
 declarations (`A64Whole.WithDeclsD`). The old theorems are unchanged. Faults
-are not covered (see `EnvG/A64DeclsBridge.lean`); `tkRule_noFault` and
-`tkRuleAl_noFault` stay at `decls = {}`.
+are not covered (see `EnvG/A64DeclsBridge.lean`); the `decls = {}` per-thread no-fault statement is removed (not provable under rule H with the current invariant, which does not track address alignment; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)").
 -/
 import Kraken.Promising.SLR.EnvG.ConcreteTicketAl
 import Kraken.Promising.SLR.EnvG.A64DeclsRunner

@@ -119,7 +119,7 @@ theorem exec283 : ∃ (k : Kraken.RmwKind) (op : Val → Option Val) (g : Val �
     ((loadInt_look_none (B := B2) (L := N280) (b := 4227344#64) (by decide) (by decide) (by decide)).trans
       ((copy_out (by decide) (by decide) (by decide)).trans
         ((loadInt_look_none (B := Ent) (L := Llast) (b := 4227344#64) (by decide) (by decide)
-          (by decide)).trans (ent_none (by decide)))))
+          (by decide)).trans (ent_none (by decide))))) (by spike_al)
   rw [access_agrees (Spike.Lib.X64.agrees_of_decls (decls_mk _ _ _ _) _ 8)] at he
   exact ⟨_, _, _, he⟩
 

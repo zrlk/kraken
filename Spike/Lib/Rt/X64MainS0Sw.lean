@@ -73,7 +73,7 @@ theorem mainS0_segSwF {W : FragS isa} {K : State → State → Prop} {kp : Nat} 
       Mem.loadInt m.dmem (limA (tpOf tcb)) 8 = none := fun _ h => h.1.2.1.2
   exact mainS0_segWSF hp hend hin hZ8 hsw hZw hk hD20 hD28 hK hF hR
     (show 8 - L ≤ -8 - sc.Z.toInt - 8 - D2 by omega) (show (0 : Int) ≤ 8 by decide)
-    ⟨top - 8#64, tpOf tcb, c0⟩ x0 ⟨hlimU.rt, hlimU.mp, hun, hlimU.room⟩ hU hexit hsp0 hWx
+    ⟨top - 8#64, tpOf tcb, c0⟩ x0 ⟨hlimU.rt, hlimU.mp, hun, hlimU.room, hlimU.al⟩ hU hexit hsp0 hWx
 
 end Proof
 

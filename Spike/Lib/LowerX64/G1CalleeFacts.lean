@@ -72,6 +72,27 @@ variable {cfg : Scc.Config} {p : Prog} (hp : Scc.Lower.Accepted2 p = true)
   {pcfg : Scc.Cert.PlaceOK.Config} {Λ : Scc.Sem.Layout} {sizes : List Nat} {labelOffs : List (String × Nat)}
   (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
 
+include h in
+/-- **A compiled block's overflow target is a position off the write
+abort, at any code facts** (`posOff_proL_FC`'s proof): at a frame `fr` the
+placement check's for some lowering data `w` of `d`. -/
+theorem posOff_proLF {d : Decl} {na : Nat} {fr : Scc.Emit.X64.Frame}
+    (hs : ∃ w : Spike.Lib.LowerNode.Low2, Spike.Lib.LowerNode.LowC2 p cfg.layout.obj d w ∧ na = w.na ∧
+      Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+        w.hp w.r ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs ∧
+      fr = frOf (Scc.Lower.X64.lowerAll cfg p).low.ir
+        (Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+          w.hp w.r))
+    (lab : Label → Int64) :
+    PosOff (Scc.Cert.PlaceOK.Out.prog (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs)) lab
+      (lab (proL fr)) := by
+  obtain ⟨w, -, -, hmem, hcx⟩ := hs
+  obtain ⟨n, hst⟩ := mem_starts (Scc.Lower.X64.lowerAll cfg p).low.ir 0 hmem
+  have hok := Scc.Cert.Code1X64.fnOk1_of_fnCode1Ok
+    (Scc.Cert.PlaceOK.X64.fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p sizes labelOffs)) hst rfl
+  rw [hcx]
+  exact posOff_proL_of_fnOk1 hok (labelOf_user_not_abLabs _ _) lab
+
 /-- **A compiled block's overflow target is a position off the write
 abort** (`proW_abStC`'s `hL`): the block's function passes A12
 (`fnCode1_of_placeOKAt`, the lowering's functions checking the stack), its
@@ -80,13 +101,8 @@ function's (`labelOf_user_not_abLabs`). -/
 theorem posOff_proL_FC (Λm : Scc.Sem.Layout) (j : Nat) (d : Decl) (hd : (compiled2 p)[j]? = some d)
     (lab : Label → Int64) :
     PosOff (Scc.Cert.PlaceOK.Out.prog (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs)) lab
-      (lab (proL (fnCode2OfPMe hp h Λm j d hd).fr)) := by
-  obtain ⟨w, -, -, hmem, hcx⟩ := fnCode2OfPMe_spec2 hp h Λm j d hd
-  obtain ⟨n, hst⟩ := mem_starts (Scc.Lower.X64.lowerAll cfg p).low.ir 0 hmem
-  have hok := Scc.Cert.Code1X64.fnOk1_of_fnCode1Ok
-    (Scc.Cert.PlaceOK.X64.fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p sizes labelOffs)) hst rfl
-  rw [hcx]
-  exact posOff_proL_of_fnOk1 hok (labelOf_user_not_abLabs _ _) lab
+      (lab (proL (fnCode2OfPMe hp h Λm j d hd).fr)) :=
+  posOff_proLF h (fnCode2OfPMe_spec2 hp h Λm j d hd) lab
 
 end Place
 
@@ -183,3 +199,6 @@ end Spike.Lib.LowerX64
 
 /-- info: 'Spike.Lib.LowerX64.hcal_ofSO' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.hcal_ofSO
+
+/-- info: 'Spike.Lib.LowerX64.posOff_proLF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.posOff_proLF

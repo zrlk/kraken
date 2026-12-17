@@ -17,6 +17,8 @@ import Spike.Lib.Src.GroupPl
 import Spike.Lib.Src.NJBXchg2
 import Spike.Lib.Src.XchgSiteB
 import Spike.Lib.Src.LblRange
+import Spike.Lib.IR.NodeStepXchg
+import Spike.Lib.LowerA64.LocOk
 
 namespace Spike.Lib.LowerA64
 
@@ -150,7 +152,8 @@ theorem laneC_of {cx : FnCtx} (hf : FrameOk cx) (hdv : cx.devRegs = []) (h1 : cx
       LaneH lbl lsize i cx t env d a (laneJ p lbl lsize i cx fp ra tp c0 pc t env lits cs bufs)
         (laneP p lbl lsize cx t env lits cs bufs) →
       LaneW Cd W₀ K exe endPc R F (ms fs) lbl cx pc d a w (laneJ p lbl lsize i cx fp ra tp c0 pc t env lits cs bufs)
-        (laneP p lbl lsize cx t env lits cs bufs)) :
+        (laneP p lbl lsize cx t env lits cs bufs))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     LaneC p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab := by
   intro c0 pc pc' kk env n x b j v e t bw rb o tj iv μ u nu mu tv w s1 lits cs bufs hG0 hT hfr _ _ hg _ hX hb hrf hj
     he hro hv hs hi htot' himm' hlb' htot himm hlb
@@ -185,7 +188,7 @@ theorem laneC_of {cx : FnCtx} (hf : FrameOk cx) (hdv : cx.devRegs = []) (h1 : cx
     · have hvv : vb'.toNat = vb := by
         rw [slotAddr_base] at hvb'; exact (Option.some.inj (hvb'.symm.trans hvb))
       exact ⟨_, _, _, hlv, hks, by rw [hdisp, toNat_add_ofInt8 (by omega), hvv]⟩
-  have h0 := lane_segW (lbl := lbl) (ms := ms fs) hf h1 h16 hF hR hal hlo hhi hso (by simp [hdv]) hl1 hl2 hCd hc1
+  have h0 := lane_segW (hlbl8 := hlbl8) (lbl := lbl) (ms := ms fs) hf h1 h16 hF hR hal hlo hhi hso (by simp [hdv]) hl1 hl2 hCd hc1
     hc2
     (J := laneJ p lbl lsize i cx fp ra tp c0 pc (.let_ x (.xchgAt b j v) e) env lits cs bufs)
     (J' := fun σ c => ∃ c0', FrameRunM p (c0, fs) (c0', fs) ∧
@@ -216,7 +219,15 @@ theorem laneC_of {cx : FnCtx} (hf : FrameOk cx) (hdv : cx.devRegs = []) (h1 : cx
       refine ⟨⟨e, (x, u, [w']) :: c1.env, none⟩,
         (FrameRunM.ofLocal (hc0.trans hr) fs).trans (FrameRunM.mem1 hh hj'.1 trivial), ⟨⟨?_, ?_, .refl _, ?_⟩, ?_⟩⟩
       · rw [hsl2, ofEnv2_elem2 env x hu]
-        exact ⟨L, sm, B, NJB.xchg2 hj' hn hbE hm hS hu (hrd w' hrdw) hdk hfr' hrw⟩
+        -- the lane store's IR step (`IRLane`) at the slot valuation, then back at the slots with
+        -- the loaded register's slot updated (`LocOk`)
+        have hfrI : ∀ q ∈ ofEnv2 env, ∀ pl ∈ q.2.2, ∀ o' ∈ pl.opds, ∀ r'', o' = .reg r'' → r'' ≠ regName x n :=
+          fun q hq pl hpl o' ho r'' hor hrr => hfr' q hq pl hpl o' ho r'' _ hor (hrr ▸ hdk) rfl
+        have hst : Spike.Lib.IR.IRLane (regName x n) w (Spike.Lib.Form.slotVal (rsOf cx) σ.slot) r.toNat
+            (.next (setV (Spike.Lib.Form.slotVal (rsOf cx) σ.slot) (regName x n) r.toNat)) :=
+          .xchg (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hnv)
+        exact ⟨L, sm, B, njb_iff.mpr ⟨_, NIB.xchg2 (Spike.Lib.Form.nodeJE_iff_slot.mp hj') hn hbE hm hS hu
+          (hrd w' hrdw) hfrI hst hrw, locOk_bind_rsOf (Spike.Lib.Form.locOk_slotVal _ _) hdk r⟩⟩
       · obtain ⟨h0', h8', hle'⟩ := slotOff_bounds hf hso
         have hk1 : (-16 : Int) ≠ off - cx.frame := by omega
         have hk2 : (-8 : Int) ≠ off - cx.frame := by omega

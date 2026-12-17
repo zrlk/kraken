@@ -24,7 +24,7 @@ variable [layout : _root_.Layout] [hv : Executable.ValidLayout (layout spinWorke
 /-- **The counter load** (`movl (%rsi),%ecx`, position 8 → 9). -/
 theorem wp_load_counter {P : Params} {A : Arch} {tid : Nat} : CellWP P A tid 8 := by
   intro cl c r g g₀ rF t tree hW ht hF hL hp hph hg₀ hex E hM hWf hpd
-  rw [exec_load_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc] at hex
+  rw [exec_load_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc (hF.al.naturallyAligned (by simp))] at hex
   cases hex
   simp only [Phase, Held] at hph
   obtain ⟨S, k, hh, hm⟩ := hph

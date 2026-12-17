@@ -66,8 +66,8 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : 
 theorem tlsTcb_msWH {G : ιH lbs hp i → Loc → Val → Prop} {w : ιH lbs hp i} {q : Spike.Lib.X64.Rt.TcbGG} {tls : Nat}
     {r1 : Range} (h : TlsTcb (msH (LH hp i) G (SRH lbs hp i) w) (LH hp i).lab q tls r1) :
     TlsTcb (msWH (LH hp i) G (SRH lbs hp i) w) (LH hp i).lab q tls r1 :=
-  have ⟨⟨a, b, c, d, e, f, g⟩, h2, h3, h4, h5⟩ := h
-  ⟨⟨a, b, c, d, e, f, g⟩, h2, h3, h4, h5⟩
+  have ⟨⟨a, b, c, d, e, f, g, k⟩, h2, h3, h4, h5⟩ := h
+  ⟨⟨a, b, c, d, e, f, g, k⟩, h2, h3, h4, h5⟩
 
 /-- **Both prologues' limit facts at the root's clone data** (module doc): the worker's memory side `msWH`, the
 thread pointer the second TCB `tH`, the stack the second take's top, held first for `tid`. -/

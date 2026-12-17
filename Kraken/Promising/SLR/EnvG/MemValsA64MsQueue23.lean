@@ -347,17 +347,18 @@ section Msq2
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout msq2Image)]
 
 /-- The enqueuer (thread `0`, to `pdone`) and the dequeuer (to `ddone1`). -/
-def msq2ValSpecA (h t d n1 n2 : BitVec 64) : Nat → ValSpecA (msqGA h t d n1 n2)
-  | 0 => ValSpecA.ofImageA _ (msqSA h t d n1 n2) (layout msq2Image) (labQ2 "pdone") msq2Image_noPairs
-      msq2Image_rmwLive msq2Image_noFault (phase1TreeF_of_dirs (dirsPhase1F_layout msq2Image_dirs))
-  | _ + 1 => ValSpecA.ofImageA _ (msqSA h t d n1 n2) (layout msq2Image) (labQ2 "ddone1") msq2Image_noPairs
-      msq2Image_rmwLive msq2Image_noFault (phase1TreeF_of_dirs (dirsPhase1F_layout msq2Image_dirs))
+def msq2ValSpecA (h t d n1 n2 : BitVec 64) (hal : (msqSA h t d n1 n2).Aligned) : Nat → ValSpecA (msqGA h t d n1 n2)
+  | 0 => ValSpecA.ofImageAIn _ (msqSA h t d n1 n2) (layout msq2Image) (labQ2 "pdone") msq2Image_noPairs
+      msq2Image_rmwLive (msq2Image_noFault hal) (phase1TreeF_of_dirs (dirsPhase1F_layout msq2Image_dirs))
+  | _ + 1 => ValSpecA.ofImageAIn _ (msqSA h t d n1 n2) (layout msq2Image) (labQ2 "ddone1") msq2Image_noPairs
+      msq2Image_rmwLive (msq2Image_noFault hal) (phase1TreeF_of_dirs (dirsPhase1F_layout msq2Image_dirs))
 
 /-- The enqueuer's start state holds its specification. -/
-theorem msq2_enq_holdsD {h t d n1 n2 : BitVec 64} {ds : Decls} {s : isa.State}
-    (hS : WithDeclsD ds (StartEQ2 t n1 n2) s) : (msq2ValSpecA h t d n1 n2 0).HoldsD ds s := by
+theorem msq2_enq_holdsD {h t d n1 n2 : BitVec 64} {hal : (msqSA h t d n1 n2).Aligned} {ds : Decls} {s : isa.State}
+    (hS : WithDeclsD ds (StartEQ2 t n1 n2) s) : (msq2ValSpecA h t d n1 n2 hal 0).HoldsD ds s := by
   obtain ⟨hds, hS⟩ := hS
-  refine holdsD_ofImageA (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq2Image_dirs)) hS.exe hds hS.endPc ?_
+  refine holdsD_ofImageAIn (hnf := msq2Image_noFault hal)
+    (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq2Image_dirs)) hS.exe hds hS.endPc ?_
   rw [show s.st = (s.st.1, labQ2 "enq1") from Prod.ext rfl (hS.pc.trans labQ2_enq)]
   letI : CodeEnv := ⟨layout msq2Image⟩
   exact enq2_val_at h t d n1 n2 (Program.PlacedIn.of_placedE msq2Image_placed (by decide))
@@ -365,10 +366,11 @@ theorem msq2_enq_holdsD {h t d n1 n2 : BitVec 64} {ds : Decls} {s : isa.State}
     ⟨hS.d8, hS.d4, hS.x1, .inr (.inl hS.x12), .inr (.inr hS.x13), .inl rfl⟩
 
 /-- The dequeuer's start state holds its specification. -/
-theorem msq2_deq_holdsD {h t d n1 n2 : BitVec 64} {ds : Decls} {s : isa.State}
-    (hS : WithDeclsD ds (StartDQ2 h t) s) : (msq2ValSpecA h t d n1 n2 1).HoldsD ds s := by
+theorem msq2_deq_holdsD {h t d n1 n2 : BitVec 64} {hal : (msqSA h t d n1 n2).Aligned} {ds : Decls} {s : isa.State}
+    (hS : WithDeclsD ds (StartDQ2 h t) s) : (msq2ValSpecA h t d n1 n2 hal 1).HoldsD ds s := by
   obtain ⟨hds, hS⟩ := hS
-  refine holdsD_ofImageA (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq2Image_dirs)) hS.exe hds hS.endPc ?_
+  refine holdsD_ofImageAIn (hnf := msq2Image_noFault hal)
+    (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq2Image_dirs)) hS.exe hds hS.endPc ?_
   rw [show s.st = (s.st.1, labQ2 "deq1a") from Prod.ext rfl (hS.pc.trans labQ2_deq1)]
   letI : CodeEnv := ⟨layout msq2Image⟩
   exact deq2_val_at h t d n1 n2 (Program.PlacedIn.of_placedE msq2Image_placed (by decide))
@@ -378,15 +380,15 @@ end Msq2
 
 /-- **No reachable configuration of the verbatim `msqueue2.kl` threads with
 the runner's declarations has a faulting step** (one layout `l` for both),
-for strict sized `ds` agreeing on `msqSA h t d n1 n2`, and an initial memory
-with a `V` value at every `L` word. -/
+for strict sized `ds` agreeing on `msqSA h t d n1 n2`, a naturally aligned
+layout, and an initial memory with a `V` value at every `L` word. -/
 theorem msqueue2_envG_runner_faultFree {A : Arch} {fuel : Nat} (l : _root_.Layout)
     [Executable.ValidLayout (l msq2Image)] {ds : Decls} (hsz : ds.StrictSized) (h t d n1 n2 : BitVec 64)
-    (hag : ds.AgreesOnA (msqSA h t d n1 n2)) {s0 s1 : isa.State} {initMem : List (Loc × Val)}
+    (hal : (msqSA h t d n1 n2).Aligned) (hag : ds.AgreesOnA (msqSA h t d n1 n2)) {s0 s1 : isa.State} {initMem : List (Loc × Val)}
     (h0 : WithDeclsD ds (StartEQ2 (layout := l) t n1 n2) s0) (h1 : WithDeclsD ds (StartDQ2 (layout := l) h t) s1)
     (hi : ∀ lc, MsqValLA h t d n1 n2 lc → MsqValVA d n1 n2 ((Config.init [s0, s1] initMem).mem.initVal lc)) :
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
-  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (msq2ValSpecA (layout := l) h t d n1 n2) (fun _ => ds)
+  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (msq2ValSpecA (layout := l) h t d n1 n2 hal) (fun _ => ds)
     (fun _ => hsz) (fun | 0 => hag | _ + 1 => hag) (memValsA_msq_init hi)
     (init_threads_of2 (msq2_enq_holdsD h0) (msq2_deq_holdsD h1))
 
@@ -397,7 +399,7 @@ set_option maxRecDepth 8192 in
 theorem msqueue2_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [enqDQ2, deqDQ2] msq2InitMemD) :=
   msqueue2_envG_runner_faultFree wLayoutQ2 msq2DeclsD_sized 0x1000 0x1200 0x1100 0x1300 0x1400
-    (by decls_agrees_on_a) (withDeclsD_of rfl enqWQ2_start) (withDeclsD_of rfl deqWQ2_start)
+    (by decide) (by decls_agrees_on_a) (withDeclsD_of rfl enqWQ2_start) (withDeclsD_of rfl deqWQ2_start)
     (fun lc hl => by
       rcases hl with rfl | rfl | rfl | rfl | rfl | rfl <;>
         simp only [Config.init, MsqValVA, MsqNodeA] <;> decide)
@@ -409,22 +411,24 @@ section Msq3
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout msq3Image)]
 
 /-- The image's specification at `msqueue3`'s layout, ending at `endPc`. -/
-abbrev msq3SpecA (h t d n1 n2 : BitVec 64) (endPc : Int64) : ValSpecA (msqGA h t d n1 n2) :=
-  ValSpecA.ofImageA _ (msqSA h t d n1 n2) (layout msq3Image) endPc msq3Image_noPairs msq3Image_rmwLive
-    msq3Image_noFault (phase1TreeF_of_dirs (dirsPhase1F_layout msq3Image_dirs))
+abbrev msq3SpecA (h t d n1 n2 : BitVec 64) (hal : (msqSA h t d n1 n2).Aligned) (endPc : Int64) :
+    ValSpecA (msqGA h t d n1 n2) :=
+  ValSpecA.ofImageAIn _ (msqSA h t d n1 n2) (layout msq3Image) endPc msq3Image_noPairs msq3Image_rmwLive
+    (msq3Image_noFault hal) (phase1TreeF_of_dirs (dirsPhase1F_layout msq3Image_dirs))
 
 /-- The enqueuer (thread `0`, to `pdone`), the first dequeuer (thread `1`,
 to `ddone1`) and the second (to `ddone2`). -/
-def msq3ValSpecA (h t d n1 n2 : BitVec 64) : Nat → ValSpecA (msqGA h t d n1 n2)
-  | 0 => msq3SpecA h t d n1 n2 (labQ3 "pdone")
-  | 1 => msq3SpecA h t d n1 n2 (labQ3 "ddone1")
-  | _ + 2 => msq3SpecA h t d n1 n2 (labQ3 "ddone2")
+def msq3ValSpecA (h t d n1 n2 : BitVec 64) (hal : (msqSA h t d n1 n2).Aligned) : Nat → ValSpecA (msqGA h t d n1 n2)
+  | 0 => msq3SpecA h t d n1 n2 hal (labQ3 "pdone")
+  | 1 => msq3SpecA h t d n1 n2 hal (labQ3 "ddone1")
+  | _ + 2 => msq3SpecA h t d n1 n2 hal (labQ3 "ddone2")
 
 /-- The enqueuer's start state holds its specification. -/
-theorem msq3_enq_holdsD {h t d n1 n2 : BitVec 64} {ds : Decls} {s : isa.State}
-    (hS : WithDeclsD ds (StartEQ3 t n1 n2) s) : (msq3ValSpecA h t d n1 n2 0).HoldsD ds s := by
+theorem msq3_enq_holdsD {h t d n1 n2 : BitVec 64} {hal : (msqSA h t d n1 n2).Aligned} {ds : Decls} {s : isa.State}
+    (hS : WithDeclsD ds (StartEQ3 t n1 n2) s) : (msq3ValSpecA h t d n1 n2 hal 0).HoldsD ds s := by
   obtain ⟨hds, hS⟩ := hS
-  refine holdsD_ofImageA (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq3Image_dirs)) hS.exe hds hS.endPc ?_
+  refine holdsD_ofImageAIn (hnf := msq3Image_noFault hal)
+    (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq3Image_dirs)) hS.exe hds hS.endPc ?_
   rw [show s.st = (s.st.1, labQ3 "enq1") from Prod.ext rfl (hS.pc.trans labQ3_enq)]
   letI : CodeEnv := ⟨layout msq3Image⟩
   exact enq2_val_at h t d n1 n2 (Program.PlacedIn.of_placedE msq3Image_placed (by decide))
@@ -432,20 +436,22 @@ theorem msq3_enq_holdsD {h t d n1 n2 : BitVec 64} {ds : Decls} {s : isa.State}
     ⟨hS.d8, hS.d4, hS.x1, .inr (.inl hS.x12), .inr (.inr hS.x13), .inl rfl⟩
 
 /-- The first dequeuer's start state holds its specification. -/
-theorem msq3_deqA_holdsD {h t d n1 n2 : BitVec 64} {ds : Decls} {s : isa.State}
-    (hS : WithDeclsD ds (StartDQ3 "deq1" "ddone1" h t) s) : (msq3ValSpecA h t d n1 n2 1).HoldsD ds s := by
+theorem msq3_deqA_holdsD {h t d n1 n2 : BitVec 64} {hal : (msqSA h t d n1 n2).Aligned} {ds : Decls} {s : isa.State}
+    (hS : WithDeclsD ds (StartDQ3 "deq1" "ddone1" h t) s) : (msq3ValSpecA h t d n1 n2 hal 1).HoldsD ds s := by
   obtain ⟨hds, hS⟩ := hS
-  refine holdsD_ofImageA (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq3Image_dirs)) hS.exe hds hS.endPc ?_
+  refine holdsD_ofImageAIn (hnf := msq3Image_noFault hal)
+    (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq3Image_dirs)) hS.exe hds hS.endPc ?_
   rw [show s.st = (s.st.1, labQ3 "deq1a") from Prod.ext rfl (hS.pc.trans labQ3_deq1)]
   letI : CodeEnv := ⟨layout msq3Image⟩
   exact deq_val_at h t d n1 n2 (Program.PlacedIn.of_placedE msq3Image_placed (by decide))
     (Program.last_of_check (lx := "ddone1") (by decide)) _ ((), 0) ⟨hS.d8, hS.d4, hS.x0, hS.x1, .inl rfl⟩
 
 /-- The second dequeuer's start state holds its specification. -/
-theorem msq3_deqB_holdsD {h t d n1 n2 : BitVec 64} {ds : Decls} {s : isa.State}
-    (hS : WithDeclsD ds (StartDQ3 "deq2" "ddone2" h t) s) : (msq3ValSpecA h t d n1 n2 2).HoldsD ds s := by
+theorem msq3_deqB_holdsD {h t d n1 n2 : BitVec 64} {hal : (msqSA h t d n1 n2).Aligned} {ds : Decls} {s : isa.State}
+    (hS : WithDeclsD ds (StartDQ3 "deq2" "ddone2" h t) s) : (msq3ValSpecA h t d n1 n2 hal 2).HoldsD ds s := by
   obtain ⟨hds, hS⟩ := hS
-  refine holdsD_ofImageA (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq3Image_dirs)) hS.exe hds hS.endPc ?_
+  refine holdsD_ofImageAIn (hnf := msq3Image_noFault hal)
+    (hph := phase1TreeF_of_dirs (dirsPhase1F_layout msq3Image_dirs)) hS.exe hds hS.endPc ?_
   rw [show s.st = (s.st.1, labQ3 "deq2a") from Prod.ext rfl (hS.pc.trans labQ3_deq2)]
   letI : CodeEnv := ⟨layout msq3Image⟩
   exact deqB_val_at h t d n1 n2 (Program.PlacedIn.of_placedE msq3Image_placed (by decide))
@@ -455,17 +461,17 @@ end Msq3
 
 /-- **No reachable configuration of the verbatim `msqueue3.kl` threads with
 the runner's declarations has a faulting step** (one layout `l` for all
-three), for strict sized `ds` agreeing on `msqSA h t d n1 n2`, and an
-initial memory with a `V` value at every `L` word. -/
+three), for strict sized `ds` agreeing on `msqSA h t d n1 n2`, a naturally
+aligned layout, and an initial memory with a `V` value at every `L` word. -/
 theorem msqueue3_envG_runner_faultFree {A : Arch} {fuel : Nat} (l : _root_.Layout)
     [Executable.ValidLayout (l msq3Image)] {ds : Decls} (hsz : ds.StrictSized) (h t d n1 n2 : BitVec 64)
-    (hag : ds.AgreesOnA (msqSA h t d n1 n2)) {s0 s1 s2 : isa.State} {initMem : List (Loc × Val)}
+    (hal : (msqSA h t d n1 n2).Aligned) (hag : ds.AgreesOnA (msqSA h t d n1 n2)) {s0 s1 s2 : isa.State} {initMem : List (Loc × Val)}
     (h0 : WithDeclsD ds (StartEQ3 (layout := l) t n1 n2) s0)
     (h1 : WithDeclsD ds (StartDQ3 (layout := l) "deq1" "ddone1" h t) s1)
     (h2 : WithDeclsD ds (StartDQ3 (layout := l) "deq2" "ddone2" h t) s2)
     (hi : ∀ lc, MsqValLA h t d n1 n2 lc → MsqValVA d n1 n2 ((Config.init [s0, s1, s2] initMem).mem.initVal lc)) :
     Config.FaultFree A fuel (Config.init [s0, s1, s2] initMem) :=
-  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (msq3ValSpecA (layout := l) h t d n1 n2) (fun _ => ds)
+  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (msq3ValSpecA (layout := l) h t d n1 n2 hal) (fun _ => ds)
     (fun _ => hsz) (fun | 0 => hag | 1 => hag | _ + 2 => hag) (memValsA_msq_init hi)
     (init_threads_of3 (msq3_enq_holdsD h0) (msq3_deqA_holdsD h1) (msq3_deqB_holdsD h2))
 
@@ -476,7 +482,7 @@ set_option maxRecDepth 8192 in
 theorem msqueue3_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [enqDQ3, deqADQ3, deqBDQ3] msq3InitMemD) :=
   msqueue3_envG_runner_faultFree wLayoutQ3 msq3DeclsD_sized 0x1000 0x1200 0x1100 0x1300 0x1400
-    (by decls_agrees_on_a) (withDeclsD_of rfl enqWQ3_start) (withDeclsD_of rfl deqAWQ3_start)
+    (by decide) (by decls_agrees_on_a) (withDeclsD_of rfl enqWQ3_start) (withDeclsD_of rfl deqAWQ3_start)
     (withDeclsD_of rfl deqBWQ3_start)
     (fun lc hl => by
       rcases hl with rfl | rfl | rfl | rfl | rfl | rfl <;>

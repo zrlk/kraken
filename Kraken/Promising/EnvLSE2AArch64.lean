@@ -169,7 +169,8 @@ theorem caspTree_declsOf (hL : L.WF) {σ : Type} {k : RmwKind} {addr : BitVec 64
     {cmp1 cmp2 new1 new2 : w.type} {ret : w.type → w.type → EvTree σ}
     (h₁ : (addr, w.bytes) ∈ L) (h₂ : (addr + w.bytesv, w.bytes) ∈ L) :
     caspTree (declsOf L) k addr cmp1 cmp2 new1 new2 ret = caspTree {} k addr cmp1 cmp2 new1 new2 ret := by
-  simp only [caspTree, access_declsOf hL h₁, access_declsOf hL h₂, EvTree.access_empty, loc]
+  simp only [caspTree, accessH, atomicOK_eq, EvTree.accessChecked, access_declsOf hL h₁, access_declsOf hL h₂,
+    EvTree.access_empty, loc]
 
 /-- **The core.** An `AllEnvLSE2` tree relative to `L` in `lastWrite L`, from
 an environment state related to the memory: every sequential run of its
@@ -187,30 +188,33 @@ theorem allEnvLSE2_seq (hL : L.WF) {tid : Nat} {post : MachineState → (BitVec 
   | nonmem_load dmem addr w ret ih =>
     intro g mem h henv
     have hm : (addr, w.bytes) ∈ L := h.1
-    simp only [toEv, access_declsOf hL hm, EvTree.AllSeq]
+    simp only [toEv, accessH, EvTree.allSeq_accessChecked_iff, access_declsOf hL hm, EvTree.AllSeq]
+    intro _
     rw [envRel_val henv hm]
     exact ih _ _ g mem (h.2 _ g ⟨rfl, rfl⟩) henv
   | nonmem_store dmem addr v ret ih =>
     intro g mem h henv
     have hm := h.1
-    simp only [toEv, access_declsOf hL hm, EvTree.AllSeq]
-    exact ⟨ih _ _ _ (h.2 true _ (.inl ⟨rfl, rfl⟩)) (envRel_append hL henv hm _ tid), fun h => nomatch h⟩
+    simp only [toEv, accessH, EvTree.allSeq_accessChecked_iff, access_declsOf hL hm, EvTree.AllSeq]
+    exact fun _ => ⟨ih _ _ _ (h.2 true _ (.inl ⟨rfl, rfl⟩)) (envRel_append hL henv hm _ tid), fun h => nomatch h⟩
   | sync_load k xcl dmem addr w ret ih =>
     intro g mem h henv
     have hm : (addr, w.bytes) ∈ L := h.1
-    simp only [toEv, access_declsOf hL hm, EvTree.AllSeq]
+    simp only [toEv, accessH, EvTree.allSeq_accessChecked_iff, access_declsOf hL hm, EvTree.AllSeq]
+    intro _
     rw [envRel_val henv hm]
     exact ih _ _ g mem (h.2 _ g ⟨rfl, rfl⟩) henv
   | sync_store k xcl dmem addr v ret ih =>
     intro g mem h henv
     have hm := h.1
-    simp only [toEv, access_declsOf hL hm, EvTree.AllSeq]
-    exact ⟨ih _ _ _ _ (h.2 true _ (.inl ⟨rfl, rfl⟩)) (envRel_append hL henv hm _ tid),
+    simp only [toEv, accessH, EvTree.allSeq_accessChecked_iff, access_declsOf hL hm, EvTree.AllSeq]
+    exact fun _ => ⟨ih _ _ _ _ (h.2 true _ (.inl ⟨rfl, rfl⟩)) (envRel_append hL henv hm _ tid),
       fun hx => ih _ _ _ _ (h.2 false g (.inr ⟨hx, rfl, rfl⟩)) henv⟩
   | rmw k noRet dmem addr w op ret ih =>
     intro g mem h henv
     have hm : (addr, w.bytes) ∈ L := h.1
-    simp only [toEv, access_declsOf hL hm, EvTree.AllSeq]
+    simp only [toEv, accessH, EvTree.allSeq_accessChecked_iff, access_declsOf hL hm, EvTree.AllSeq]
+    intro _
     have hv := envRel_val henv hm
     have hop : (op ((mem.finalVal (loc addr w.bytes)).setWidth w.bits)).map (·.setWidth 128) =
         rmwOpBits w.bits op (g addr) := by rw [hv]; rfl
@@ -261,7 +265,8 @@ theorem allEnvLSE2_seq (hL : L.WF) {tid : Nat} {post : MachineState → (BitVec 
     simp only [toEv]
     by_cases hm : (addr, 2 * w.bytes) ∈ L
     · simp only [pairIsOneLoc_declsOf.mpr hm, ↓reduceIte]
-      simp only [access_declsOf hL hm, EvTree.AllSeq]
+      simp only [accessH, EvTree.allSeq_accessChecked_iff, access_declsOf hL hm, EvTree.AllSeq]
+      intro _
       obtain ⟨hv₁, hv₂⟩ := envRel_pair_val henv hm
       rw [hv₁, hv₂]
       exact ih _ _ _ g mem ((h₁ hm).2 _ g ⟨rfl, rfl⟩) henv
@@ -271,7 +276,9 @@ theorem allEnvLSE2_seq (hL : L.WF) {tid : Nat} {post : MachineState → (BitVec 
       have hm₁ : (addr, w.bytes) ∈ L := hok₁
       obtain ⟨hok₂, h₂⟩ := h₂ _ g ⟨rfl, rfl⟩
       have hm₂ : (addr + w.bytesv, w.bytes) ∈ L := hok₂
-      simp only [access_declsOf hL hm₁, access_declsOf hL hm₂, EvTree.AllSeq]
+      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, accessH, EvTree.allSeq_accessChecked_iff,
+        access_declsOf hL hm₁, access_declsOf hL hm₂, EvTree.AllSeq]
+      intro _ _
       rw [envRel_val henv hm₁, envRel_val henv hm₂]
       exact ih _ _ _ g mem (h₂ _ g ⟨rfl, rfl⟩) henv
   | @sync_store_pair k xcl dmem addr w v1 v2 ret ih =>
@@ -280,8 +287,8 @@ theorem allEnvLSE2_seq (hL : L.WF) {tid : Nat} {post : MachineState → (BitVec 
     simp only [toEv]
     by_cases hm : (addr, 2 * w.bytes) ∈ L
     · simp only [pairIsOneLoc_declsOf.mpr hm, ↓reduceIte]
-      simp only [access_declsOf hL hm, EvTree.AllSeq]
-      exact ⟨ih _ _ _ _ ((h₁ hm).2 true _ (.inl ⟨rfl, rfl⟩)) (envRel_append hL henv hm _ tid),
+      simp only [accessH, EvTree.allSeq_accessChecked_iff, access_declsOf hL hm, EvTree.AllSeq]
+      exact fun _ => ⟨ih _ _ _ _ ((h₁ hm).2 true _ (.inl ⟨rfl, rfl⟩)) (envRel_append hL henv hm _ tid),
         fun h => nomatch h⟩
     · simp only [show ¬pairIsOneLoc (declsOf L) addr w = true from fun h => hm (pairIsOneLoc_declsOf.mp h),
         Bool.false_eq_true, ↓reduceIte]
@@ -289,8 +296,9 @@ theorem allEnvLSE2_seq (hL : L.WF) {tid : Nat} {post : MachineState → (BitVec 
       have hm₁ := hok₁
       obtain ⟨hok₂, h₂⟩ := h₂ true _ (.inl ⟨rfl, rfl⟩)
       have hm₂ := hok₂
-      simp only [access_declsOf hL hm₁, access_declsOf hL hm₂, EvTree.AllSeq, ite_true]
-      exact ⟨⟨ih _ _ _ _ (h₂ true _ (.inl ⟨rfl, rfl⟩))
+      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, accessH, EvTree.allSeq_accessChecked_iff,
+        access_declsOf hL hm₁, access_declsOf hL hm₂, EvTree.AllSeq]
+      exact fun _ => ⟨fun _ => ⟨ih _ _ _ _ (h₂ true _ (.inl ⟨rfl, rfl⟩))
           (envRel_append hL (envRel_append hL henv hm₁ _ tid) hm₂ _ tid), fun h => nomatch h⟩,
         fun h => nomatch h⟩
 
@@ -382,7 +390,7 @@ theorem execLSE2_of_codeAt [_root_.Layout] {L : SharedLayout} {e : Kraken.Execut
     rfl
   have hpc' : (pc == endPc') = false := by simpa using hne
   simp only [isaLSE2, execLSE2, hdir, hpc', Option.isNone_some, Bool.or_false, Bool.false_eq_true,
-    ite_false]
+    ite_false, State.toEv_declsLSE2, State.toEvCASP_declsLSE2]
   letI := Executable.labels exe
   cases hl : lse2Effects { exe, endPc := endPc', st := (s, pc), showPc, decls := declsOf L } with
   | some ef =>
@@ -392,8 +400,7 @@ theorem execLSE2_of_codeAt [_root_.Layout] {L : SharedLayout} {e : Kraken.Execut
   | none =>
     simp only [lse2Effects, hcell] at hl
     rw [Directive.interpLSE2_of_none _ hl]
-    simp only [State.isCaspX, hdir, hx, exec, hpc', Option.isNone_some, Bool.or_false, Bool.false_eq_true,
-      ite_false]
+    simp only [State.isCaspX, hdir, hx, Bool.false_eq_true, ite_false]
     congr 2
     unfold Executable.step
     simp only
@@ -436,7 +443,7 @@ theorem execLSE2_of_codeAt_casp [_root_.Layout] {L : SharedLayout} {e : Kraken.E
   have hl : lse2Effects { exe, endPc := endPc', st := (s, pc), showPc, decls := declsOf L } = none := by
     simp only [lse2Effects, hcell, Directive.interpLSE2?_none_of_isCaspX hx]
   simp only [isaLSE2, execLSE2, hdir, hpc', hl, State.isCaspX, hx, Option.isNone_some, Bool.or_false,
-    Bool.false_eq_true, ite_false, ite_true]
+    Bool.false_eq_true, ite_false, ite_true, State.toEvCASP_declsLSE2]
   congr 2
   unfold Executable.step
   simp only

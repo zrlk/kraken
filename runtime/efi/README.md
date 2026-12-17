@@ -28,9 +28,10 @@ The general goals here are:
 
 **Status: an unverified preview.** Nothing here is covered by any
 correctness statements; it is ordinary C++ and assembly, tested only by
-`qemu_smoke.py` and by booting it. Of the 14 kernel routines a raw unit calls
-(`SccKabiSlot`), 3 are implemented (`scc_rt_alloc`, `scc_rt_print`,
-`scc_rt_exit_process`); the other 11 stop the machine with a panic message, so
+`qemu_smoke.py` and by booting it. Every x86-64 raw unit has the 24 kernel
+routine slots (`SccKabiSlot`); the loader refuses a unit with any other count.
+3 routines are implemented (`scc_rt_alloc`, `scc_rt_print`,
+`scc_rt_exit_process`); the other 21 stop the machine with a panic message, so
 only raw units that use those 3 (such as `hello1`) run. There is one thread,
 on the boot CPU; the other CPUs start and idle.
 
@@ -48,7 +49,7 @@ that path.
 | `stub/stub.h` | what they share: `InitPlatform`, `halt_forever`, and `debug.h` |
 | `stub/debug.h`, `stub/debug.cc` | debugging aids for every file of the stub: `EFIConOut`, `DV`, `cpu_relax`, and in debug images the debugger wait (`debug_wait`, `kraken_debug_wait`) that `kraken-attach` finds by name |
 | `stub/x64.h` | x86-64 helpers: port I/O (`inb`, `outb`), `rdtsc`, control registers (`readcr0`, `writecr0`, `readcr3`), `<cpuid.h>`, and local APIC and descriptor-table definitions |
-| `stub/runtime_x64.h`, `stub/runtime_x64.cc` | the host side of scc's raw ABI (`scc --host raw`, `Scc/Lower/Raw.lean`), for raw units such as `Hello1Raw`: the TCB (`SccTcb`: scc's fields and argument words, offsets checked against `Scc/IR/Core.lean`, then the kernel's saved registers and XSAVE area), the kernel routines and their slots (`SccKabi`, `SccKabiSlot`, `gKabi`), the routine table each unit carries (`SccUnitKabi`) and its check and fill (`CheckUnitKabi`, `FillUnitKabi`), `KRAKEN_SCC_ABI` (System V, which raw units use, where the stub defaults to the Microsoft convention), and `AllocThread`/`EnterThread`; built into the x64 image |
+| `stub/runtime_x64.h`, `stub/runtime_x64.cc` | the host side of scc's raw ABI (`scc --host raw`, `Scc/Lower/Raw.lean`), for raw units such as `Hello1Raw`: the TCB (`SccTcb`: scc's fields and argument words, offsets checked against `Scc/IR/Core.lean`, then the kernel's saved registers and XSAVE area), the kernel routines and their slots (`SccKabi`, `SccKabiSlot`, `gKabi`), the routine table each unit carries (`SccUnitKabi`) and its check (exactly `kSccKabiSlotCount` slots) and fill (`CheckUnitKabi`, `FillUnitKabi`), `KRAKEN_SCC_ABI` (System V, which raw units use, where the stub defaults to the Microsoft convention), and `AllocThread`/`EnterThread`; built into the x64 image |
 | `stub/x64_mmu.h`, `stub/x64_mmu.cc` | x86-64 paging: the page-table entry types, `GetRootPageTable`, `DisableWriteProtection` (`x64_mmu.cc` is built into the x64 image) |
 | `stub/entry.asm` | x64, NASM syntax: `EnterRuntime` (each CPU's switch to the stub's own descriptor tables and stack, enabling SSE, AVX and XSAVE, then `CpuEntryPoint`), the idle loop, the interrupt entry stubs, and `kraken_halt` (`cli`, then `hlt` / `jmp` back forever). AArch64 keeps an inline `msr daifset; wfi` loop (NASM has no AArch64 target) |
 | `stub/runtime.asm` | the x64 runtime's assembler routines (NASM syntax), the host side of scc's raw ABI with `runtime_x64.h` and `runtime_x64.cc`; assembled with `nasm -f win64` and linked into the x64 image like `entry.asm`. Its header notes the two calling conventions in play (Microsoft for the stub's C++, System V for raw units and `KRAKEN_SCC_ABI`). It holds `RuntimeEnterThread`, which loads a thread's saved state from its TCB and enters it |

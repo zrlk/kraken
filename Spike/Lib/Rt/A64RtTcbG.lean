@@ -244,7 +244,7 @@ theorem allocTcbG_segW {W : Frag isaLSE2} {K : State → State → Prop} {prog :
     have ha : rAddr σ.regs .X10 0 = hdrA (_root_.Executable.labels exe).label q := by
       rw [← h10]; simp [rAddr, Reg64s.getXReg]
     rw [ha, Spike.Lib.A64.Alloc.getRegOrZr_x]
-    refine ⟨hhdr.rt, hhdr.mp, ?_, hhdr.unmapped m (hFF m hD), q.c0, .refl q.c0,
+    refine ⟨hhdr.al, hhdr.rt, hhdr.mp, ?_, hhdr.unmapped m (hFF m hD), q.c0, .refl q.c0,
       .inl ⟨TN.ret, (ofNat4_succ' _ 29).symm, rfl, rfl, hJ⟩⟩
     have : (σ.regs.getXReg .X9).toBitVec = q.h ||| 1#64 <<< 36 := by
       rw [← h9]; simp [Reg64s.getXReg]
@@ -299,7 +299,9 @@ theorem tcbW_genG {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] 
     (hmP : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨pnA lab, 8⟩ = true)
     (hmH : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨hdrA lab q, 8⟩ = true)
     (hunP : ∀ m, F m → Mem.loadInt m.dmem (pnA lab) 8 = none)
-    (hunH : ∀ m, F m → Mem.loadInt m.dmem (hdrA lab q) 8 = none) :
+    (hunH : ∀ m, F m → Mem.loadInt m.dmem (hdrA lab q) 8 = none)
+    (hP8 : (pnA lab).toNat % 8 = 0 := by spike_al_nat)
+    (hH8 : (hdrA lab q).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TcbWG (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F q i := by
   have h := hin
   simp only [allocTcbIn, Bool.and_eq_true] at h
@@ -352,7 +354,7 @@ theorem tcbW_genG {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] 
       (hnr atArg_noRet) (fun _ _ _ => rfl) (hT _ (by simp [tcbPcs]))
   case rmw =>
     dsimp only [TcbWG]; rw [hI.labOk]
-    refine nodeW_ldop_pre hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk (hT _ (by simp [tcbPcs]))
+    refine nodeW_ldop_pre (ha8 := hP8) hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk (hT _ (by simp [tcbPcs]))
       (hT _ (by simp [tcbPcs])) (fun σ _ hJ => hJ.2.2.2) hmP hunP hph.rmwIn fun σ _ hJ => ?_
     rw [Spike.Lib.A64.Alloc.getRegOrZr_x]
     simp only [Reg64s.getXReg]
@@ -382,7 +384,7 @@ theorem tcbW_genG {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] 
   case hdr =>
     dsimp only [TcbWG]; rw [hI.labOk]
     have := hsi (lab okL + Int64.ofNat (4 * 29)) (by simp [siPcs])
-    refine nodeW_st_pre hI hown bH rfl rfl (hC _ fun _ _ hJ => hJ.1) this.1 (hT _ (by simp [tcbPcs, siPcs]))
+    refine nodeW_st_pre (ha8 := hH8) hI hown bH rfl rfl (hC _ fun _ _ hJ => hJ.1) this.1 (hT _ (by simp [tcbPcs, siPcs]))
       this.2 (fun σ _ hJ => ?_) hmH hunH hph.hdrNo
     rw [rAddr_zero]
     exact hJ.2.2.2

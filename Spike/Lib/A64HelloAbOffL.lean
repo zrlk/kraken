@@ -111,7 +111,7 @@ theorem seg_waitTlsW {W : Frag isaLSE2} (hp : Lays exe helloProg kp) (hend : end
     (hpc : n.pc = (_root_.Executable.labels exe).label (HelloLabels.pfx ++ ".stack_check") + Int64.ofNat (4 * 2))
     (hF : FStable R F) (hW : ∀ s c, At exe endPc R F n s c → W s c)
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
-      ms.rt (rAddr σ.regs .X10 8).toNat ∧ ms.mp ⟨rAddr σ.regs .X10 8, 8⟩ false ∧
+      (rAddr σ.regs .X10 8).toNat % 8 = 0 ∧ ms.rt (rAddr σ.regs .X10 8).toNat ∧ ms.mp ⟨rAddr σ.regs .X10 8, 8⟩ false ∧
       Mem.loadInt m.dmem (rAddr σ.regs .X10 8) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ ∀ v : Val, ms.G ⟨rAddr σ.regs .X10 8, 8⟩ v →
         Hit nb ⟨n.pc + Int64.ofNat 4, n.o.kill .X10, ldStep .X10 (v.setWidth 64) σ⟩ c') :
@@ -119,8 +119,8 @@ theorem seg_waitTlsW {W : Frag isaLSE2} (hp : Lays exe helloProg kp) (hend : end
   refine (rtld_ndW (N := fun _ : Unit => nb) (E := fun e : Empty => e.elim) hF
     (code_of hp hend wait_tlsCode hpc.symm) (fun s c hA => ⟨hW s c hA, fun _ h => h⟩)
     fun m σ c hA hD hJ => ?_).mono_post fun _ _ hn => ?_
-  · obtain ⟨h1, h2, h3, c', hr, hL⟩ := hedge m σ c hA hD hJ
-    exact ⟨h1, h2, h3, c', hr, fun v hv => .inl ⟨(), hL v hv⟩⟩
+  · obtain ⟨h0, h1, h2, h3, c', hr, hL⟩ := hedge m σ c hA hD hJ
+    exact ⟨h0, h1, h2, h3, c', hr, fun v hv => .inl ⟨(), hL v hv⟩⟩
   · rcases hn with ⟨_, hb⟩ | ⟨e, _⟩
     · exact hb
     · exact e.elim
@@ -152,13 +152,13 @@ theorem seg_waitTlsLim (hp : Lays exe helloProg kp) (hend : endPc = endOf exe he
     have ha : rAddr s.st.1.regs .X10 8 = tp + 8#64 := by
       rw [hAb.regs]; exact Spike.Lib.A64.Flow.Ret0.rAddr_x10 (hX σ c hJn) 8
     have hl := exec_ldr_agrees hcell ha (by rw [← ha] at hL ⊢; exact ha ▸ hL.unmapped _ hD)
-      (agrees_of_decls hdc _ _)
+      (Spike.Lib.Align.al_of_toNat hL.al) (agrees_of_decls hdc _ _)
     rw [hl] at hex
     cases hex
     exact hA
   · have ha : rAddr σ.regs .X10 8 = tp + 8#64 := Spike.Lib.A64.Flow.Ret0.rAddr_x10 (hX σ c hJn) 8
     rw [ha]
-    exact ⟨hL.rt, hL.mp, hL.unmapped m hD, c, .refl c, fun v hv =>
+    exact ⟨hL.al, hL.rt, hL.mp, hL.unmapped m hD, c, .refl c, fun v hv =>
       ⟨hpcN, ho, hJ σ c v hA.so hJn (hL.room v hv)⟩⟩
 
 end Tls

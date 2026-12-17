@@ -216,10 +216,10 @@ def mpIncRuleWV (P : Params) (hL : MpLocs P) (tid rd : Nat) :
   ThreadRuleRX.ofSafelyEnvGLRVX (S := mpS P) (post := postWV P) (mpIncPlan_valid hL) (mpIncPlan_whole P)
     (mpS_le16 P) mpIncWriterX_lr postOfX_end (not_instrStepEnv_of_end_labels _ 0) (hB_WV P tid rd)
 
-/-- **The writer's rule excludes faults.** -/
-theorem mpIncRuleWV_noFault (P : Params) (hL : MpLocs P) (tid rd : Nat) :
+/-- **The writer's rule excludes faults**, for naturally aligned words. -/
+theorem mpIncRuleWV_noFault (P : Params) (hL : MpLocs P) (tid rd : Nat) (hal : (mpS P).Aligned) :
     NoFaultRule (mpIncRuleWV P hL tid rd) :=
-  noFaultRule_ofSafelyEnvGLRVX_struct _ _ _ _ _ _ _ mpIncWriterX_noFault
+  noFaultRule_ofSafelyEnvGLRVX_struct_in _ _ _ _ _ _ _ (mpIncWriterX_noFault hal)
 
 end Rule
 

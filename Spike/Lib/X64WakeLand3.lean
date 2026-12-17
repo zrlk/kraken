@@ -152,6 +152,21 @@ theorem hwr_R (hprog : (Ly).prog = SccCode.wakeCells) (hc : Spike.Lib.X64.Rt.Ctr
       (fun l A => ⟨(Ly).lab ".Lwc_main.x0" + Int64.ofNat 18, oWR, fun σ c =>
         (bXR (refW lbs asm hp i ls0 E) (Ly).lab ((JW) σC) l A).J σ c ∧ σ.regs.fsBase = TV⟩)
       (code_field hpS hendS hin.2 rfl) ?_ ?_ ?_
+      (hal := by
+        rintro m σ c' - hD ⟨⟨q, o', hwc, rfl, h0, hcx, hA24, hle, hlo'⟩, htp'⟩
+        have hc0 : q.1.c0 = c0 := by
+          obtain ⟨σe, hJe, -⟩ := hwc
+          exact Spike.Lib.X64.WakePh.WcPl.c0_wJ0 hJe
+        have hh8 : (refW lbs asm hp i ls0 E).heap % 8 = 0 := q.2.toS.heap8
+        have ho : (refW lbs asm hp i ls0 E).off 1 q.1.τ = 8 := by
+          obtain ⟨_, hτ', -⟩ := box_c0 hbx q hc0; rw [hτ']; exact hf1
+        have ha' : Spike.Lib.X64.bAddr σ.regs .rcx 0 = BitVec.ofNat 64
+            ((refW lbs asm hp i ls0 E).heap + 16 * o'.toNat + (refW lbs asm hp i ls0 E).off 1 q.1.τ) := by
+          have ha : Spike.Lib.X64.bAddr σ.regs .rcx 0 = σ.slot (-24) := by
+            rw [← hcx]; simp [Spike.Lib.X64.bAddr, Reg64s.get64]
+          rw [ha, ← hA24, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+        rw [ha']
+        exact Spike.Lib.Align.toNat_of_al (Spike.Lib.Align.al_ofNat (by rw [ho]; omega)))
     · rintro l A s' c' - ⟨he, hn, hdc, hpc, σ, hA', hD, hJ, htp'⟩
       exact ⟨rfl, Spike.Lib.X64.Flow.WakeWc.bXR_rebase ⟨he, hn, hdc, hpc, σ, hA', hD, hJ⟩,
         by show s'.st.1.regs.fsBase = _; rw [hA'.regs]; exact htp'⟩

@@ -130,7 +130,7 @@ example : mainCtx.leave =
 
 -- The whole-program statement's hypotheses hold of `ret0.w` (AArch64).
 #guard (Scc.Lower.A64.lowerAll? { arch := .arm } ret0Src).isOk
-#guard match Scc.Lower.Inv.rtFuncs .arm ({ arch := .arm } : Config).layout ⟨.unit, true⟩ 0 with
+#guard match Scc.Lower.Inv.rtFuncs .arm ({ arch := .arm } : Config).layout ⟨.unit, true, none⟩ 0 with
   | .ok rt => ret0IR.funcs == rt ++ [func0 (Names.user "main") ret0Res]
   | .error _ => false
 
@@ -150,9 +150,9 @@ def rtMainCtx (p : CoreTerm.Prog) : Option (Frontend.Entry × FnCtx) :=
   (e.low.ir.funcs.zipIdx.find? (·.1.name == Names.mainThread)).map fun (f, fi) =>
     (e.low.checked.entry, Scc.Lower.A64.ctxOf e.low.ir fi f)
 
-#guard Scc.Lower.A64.mainFrame ⟨.unit, true⟩ 0 == 48 && Scc.Lower.A64.mainSpill ⟨.unit, true⟩ 0 == 8
-#guard Scc.Lower.A64.mainFrame ⟨.setupTid, true⟩ 4 == 80 &&
-  Scc.Lower.A64.mainSpill ⟨.setupTid, true⟩ 4 == 40
+#guard Scc.Lower.A64.mainFrame ⟨.unit, true, none⟩ 0 == 48 && Scc.Lower.A64.mainSpill ⟨.unit, true, none⟩ 0 == 8
+#guard Scc.Lower.A64.mainFrame ⟨.setupTid, true, none⟩ 4 == 80 &&
+  Scc.Lower.A64.mainSpill ⟨.setupTid, true, none⟩ 4 == 40
 
 #guard match rtMainCtx ret0Src with
   | some (en, c) => en.arg == .unit && en.retInt && c.out == 0 &&

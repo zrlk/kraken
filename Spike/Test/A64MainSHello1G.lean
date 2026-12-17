@@ -89,7 +89,8 @@ theorem hello1_mainS_segGW {W : Frag isaLSE2} {K : State → State → Prop}
         ⟨-(setupMC 4).Z.toInt, []⟩, fun σ _ => σ.regs.X0.toBitVec = v⟩ s c → ¬ ms.abortAt s →
         MainExit p ms s c v.toNat)
     (hW : MainSW W K exe endPc R F ms (setupMC 4) (SetupPostS lbl rdA64 hello1Pl) Post g x0)
-    {Q : Frag isaLSE2} :
+    {Q : Frag isaLSE2}
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F (mainSN0 (_root_.Executable.labels exe).label g x0)) Q := by
   have hZ := setupMC4_Z
   have hS : SetupCallW W K p lbl ms exe endPc R F (setupMC 4).setup (setupMC 4).Z 256 48
@@ -97,7 +98,7 @@ theorem hello1_mainS_segGW {W : Frag isaLSE2} {K : State → State → Prop}
       g.tp := by
     intro F' hR' hal' hF' hFF g' _ hc htp
     have hF0 : ∀ m, F' m → F m := fun m h => (hFF m h).1
-    refine (hello1_rodata_setupGW hp hend hK hF' hR' hal' (by show (-256 : Int) ≤ -256; decide)
+    refine (hello1_rodata_setupGW (hlbl8 := hlbl8) hp hend hK hF' hR' hal' (by show (-256 : Int) ≤ -256; decide)
       (by show (0 : Int) ≤ 0; decide) hF0 g' (hc.trans hc0) hQ hu
       (fun q hq a ha m hm => hmem q hq a ha m (hF0 m hm)) (fun old ho i hi m hm => hbuf old ho i hi m (hF0 m hm))
       (hxa _ F' hF0 g' htp) (hWpre _ F' hF0 g' htp) (hWpost _ F' hF0 g' htp)

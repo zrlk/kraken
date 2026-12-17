@@ -17,5 +17,22 @@ TermRun.extRs : TermRun.Bounds → CoreTerm.ExtName → Nat → List TermRun.Wor
   | CoreTerm.ExtName.devMap d τ k =>
     [[TermRun.cst (WeakMem.Val.num 0)]] ++
       List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.filter (fun v => decide (v ≠ 0 ∧ v < 2 ^ 64)) b.io)
+  | CoreTerm.ExtName.devMapR d τ k =>
+    [[TermRun.cst (WeakMem.Val.num 0)]] ++
+      List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.filter (fun v => decide (v ≠ 0 ∧ v < 2 ^ 64)) b.io)
+  | CoreTerm.ExtName.lnTry d τ k =>
+    [[TermRun.cst (WeakMem.Val.num 0)]] ++
+      List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.filter (fun v => decide (v ≠ 0 ∧ v < 2 ^ 64)) b.io)
+  | CoreTerm.ExtName.lendTry d τ k =>
+    [[TermRun.cst (WeakMem.Val.num 0)]] ++
+      List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.filter (fun v => decide (v ≠ 0 ∧ v < 2 ^ 64)) b.io)
+  | CoreTerm.ExtName.devMapO d τ k =>
+    [[TermRun.cst (WeakMem.Val.num 0)]] ++
+      List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.filter (fun v => decide (v ≠ 0 ∧ v < 2 ^ 64)) b.io)
+  | CoreTerm.ExtName.counter => []
+  | CoreTerm.ExtName.lend d τ k =>
+    [[TermRun.cst (WeakMem.Val.num 0), TermRun.cst (WeakMem.Val.num 0)]] ++
+      List.map (fun v => [TermRun.cst (WeakMem.Val.num 0), TermRun.cst (WeakMem.Val.num v)])
+        (List.filter (fun v => decide (v ≠ 0 ∧ v < 2 ^ 64)) b.io)
   | x => n.resultsL i ws tr
 WeakMem.Val.num : Nat → WeakMem.Val

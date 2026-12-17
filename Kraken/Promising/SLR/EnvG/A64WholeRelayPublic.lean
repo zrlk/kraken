@@ -80,7 +80,10 @@ theorem relay3ImgY_phase1 : Phase1Tree Arch.armv8 (layout relay3ImgY) :=
     (fun l => label_dirPhase1Y l) (byteArray_dirPhase1Y _)))
 
 omit [Executable.ValidLayout (layout relay3Img)] in
-theorem relay3Img_noFault : DirsNoFault (layout relay3Img) := by dirs_no_fault' relay3Img
+/-- **The image never faults where `SharedEnv.inv S ⊤` runs it** (rule H),
+for every aligned `S`. -/
+theorem relay3Img_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultIn S (layout relay3Img) := by
+  dirs_no_fault_in relay3Img hS
 
 /-! ## The halts -/
 
@@ -169,10 +172,6 @@ def relayRuleW3 (rp : RP) (hL : MpLocs rp.P) (tid : Nat) : ThreadRuleRX (I := is
   ThreadRuleRX.ofSafelyEnvGM (post := postW3 rp) relay3ImgW_mask (mpPlan_valid hL) relay3Img_rmwLive
     relay3ImgW_phase1 (postW3_end rp) (writerW3_stuck _) (hB_W3 rp tid)
 
-/-- **The whole-image writer's rule excludes faults.** -/
-theorem relayRuleW3_noFault (rp : RP) (hL : MpLocs rp.P) (tid : Nat) : NoFaultRule (relayRuleW3 rp hL tid) :=
-  noFaultRule_ofSafelyEnvGM _ _ _ _ _ _ _ relay3Img_noFault
-
 /-- The whole-image relay's postcondition: its exit label and `RK4` (the
 counter projected away). -/
 abbrev postY3 (rp : RP) : MachineState × EStateA → Prop :=
@@ -197,10 +196,6 @@ theorem hB_Y3 (rp : RP) (tid : Nat) : ∀ (c : Config isa) (t : Thread isa) r g 
 def relayRuleY3 (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) : ThreadRuleRXGS (I := isa) G₀ Arch.armv8 (YPost rp) tid :=
   ThreadRuleRXGS.ofSafelyEnvGTM (post := postY3 rp) relay3ImgY_mask (mpPlan_valid hL) relay3Img_rmwLive
     relay3ImgY_phase1 (postY3_end rp) (relayY3_stuck _) (hB_Y3 rp tid)
-
-/-- **The whole-image relay's rule excludes faults.** -/
-theorem relayRuleY3_noFault (rp : RP) (hL : MpLocs rp.Q) (tid : Nat) : NoFaultRuleS (relayRuleY3 rp hL tid) :=
-  noFaultRule_ofSafelyEnvGTM _ _ _ _ _ _ _ relay3Img_noFault
 
 /-- The whole-image reader's postcondition: its exit label, `Own43`, and
 `W4 = 43` under the clean flag (the counter projected away). -/
@@ -229,10 +224,6 @@ as its mask). -/
 def relayRuleD3 (rp : RP) : ThreadRuleRXGS (I := isa) G₀ Arch.armv8 (YPost rp) 2 :=
   ThreadRuleRXGS.ofSafelyEnvGTM (post := postD3 rp) (MaskOf.refl _) rdPlan_valid relay3Img_rmwLive
     relay3Img_phase1 (postD3_end rp) (readerD3_stuck _) (hB_D3 rp)
-
-/-- **The whole-image reader's rule excludes faults.** -/
-theorem relayRuleD3_noFault (rp : RP) : NoFaultRuleS (relayRuleD3 rp) :=
-  noFaultRule_ofSafelyEnvGTM _ _ _ _ _ _ _ relay3Img_noFault
 
 end Rules
 
@@ -404,8 +395,8 @@ This is `mp_relay3_envG` with the runner's executable: the dead `NOP`s
 behind `wdone:` and `rdone:` (which would break the writer's and the relay's
 halts) are handled by the writer's and the relay's masks
 (`EnvG/A64MaskLink.lean`). As there, only final configurations are
-constrained, faults are covered by `relayRuleW3_noFault`,
-`relayRuleY3_noFault` and `relayRuleD3_noFault`, and the threads have no
+constrained, faults are covered only at the runner's declarations
+(`mp_relay3*_envG_runner_noFault`; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)"), and the threads have no
 declarations (the runner sets `decls` from the init block). -/
 theorem mp_relay3_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLayout (l relay3Img)]
     (f1 f2 d : BitVec 64) (hL : RelayLocs f1 f2 d) {sW sY sR : isa.State} {initMem : List (Loc × Val)}
@@ -427,6 +418,3 @@ theorem mp_relay3_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidL
 end Kraken.Promising.SLR.EnvG.Relay
 
 #print axioms Kraken.Promising.SLR.EnvG.Relay.mp_relay3_envG_whole
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relayRuleW3_noFault
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relayRuleY3_noFault
-#print axioms Kraken.Promising.SLR.EnvG.Relay.relayRuleD3_noFault

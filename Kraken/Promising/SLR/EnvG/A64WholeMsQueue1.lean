@@ -116,7 +116,11 @@ abbrev labQ1 (x : Label) : Int64 := (_root_.Executable.labels (layout msq1Image)
 
 theorem msq1Image_rmwLive : (layout msq1Image).rmwLive = true := by rw [Layout.apply_rmwLive]; decide
 
-theorem msq1Image_noFault : DirsNoFault (layout msq1Image) := by dirs_no_fault' msq1Image
+/-- The image never faults where `SharedEnv.inv S G` runs it, for every
+aligned `S` (rule H). -/
+theorem msq1Image_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout msq1Image) G := by
+  dirs_no_fault_in msq1Image hS
 
 variable [Executable.ValidLayout (layout msq1Image)]
 
@@ -216,19 +220,11 @@ noncomputable def enqRuleQ1 (P : Params) : ThreadRuleRXF (I := isa) Arch.armv8 (
     (phase1TreeF_maskKeep_range msq1Image_dirs) (fun _ ⟨_, h⟩ => h.elim And.left False.elim) (enqQ1_stuck _)
     (hB_EQ1 P)
 
-/-- **The whole-image enqueuer's rule excludes faults.** -/
-theorem enqRuleQ1_noFault (P : Params) : NoFaultRuleF (enqRuleQ1 P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdjM _ _ _ _ _ _ _ msq1Image_noFault
-
 /-- **The whole-image dequeuer's rule** (thread `1`, over its mask). -/
 noncomputable def deqRuleQ1 (P : Params) : ThreadRuleRXF (I := isa) Arch.armv8 (MB P) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCAdjM (post := postDQ1 P) (maskOf_layout _ _) (planD_valid P) msq1Image_rmwLive
     (phase1TreeF_maskKeep_range msq1Image_dirs) (fun _ ⟨_, h⟩ => h.elim And.left False.elim) (deqQ1_stuck _)
     (hB_DQ1 P)
-
-/-- **The whole-image dequeuer's rule excludes faults.** -/
-theorem deqRuleQ1_noFault (P : Params) : NoFaultRuleF (deqRuleQ1 P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdjM _ _ _ _ _ _ _ msq1Image_noFault
 
 end Rules
 
@@ -345,8 +341,8 @@ configuration reachable under `Arch.armv8` has `1:X10 = 1`.
 
 This is `msqueue1_envG` with the runner's executable (its per-thread-image
 deviation resolved). As there, only the addresses' `Loc`s are
-distinguished, faults are covered by `enqRuleQ1_noFault`/`deqRuleQ1_noFault`,
-and the threads have no declarations. -/
+distinguished, faults are not covered (no per-thread no-fault statement
+under rule H; `Litmus/KNOWN_GAPS.md`, "Per-thread no-fault statements under rule H (AArch64)"), and the threads have no declarations. -/
 theorem msqueue1_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLayout (l msq1Image)]
     (h t d n1 : BitVec 64) (hht : h ≠ t) (hhd : h ≠ d + 8) (hhn : h ≠ n1 + 8) (htd : t ≠ d + 8)
     (htn : t ≠ n1 + 8) (hdn : d ≠ n1) {s0 s1 : isa.State} {initMem : List (Loc × Val)}
@@ -367,5 +363,3 @@ theorem msqueue1_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLa
 end Kraken.Promising.SLR.EnvG.MsQueue
 
 #print axioms Kraken.Promising.SLR.EnvG.MsQueue.msqueue1_envG_whole
-#print axioms Kraken.Promising.SLR.EnvG.MsQueue.enqRuleQ1_noFault
-#print axioms Kraken.Promising.SLR.EnvG.MsQueue.deqRuleQ1_noFault

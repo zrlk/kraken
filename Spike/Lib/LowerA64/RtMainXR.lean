@@ -128,7 +128,7 @@ theorem mainSW_ofPlaceOKR {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt
       rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]
       exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
     have hsub := Spike.Lib.A64.Rt.rS0_sub (Ly)
-    have H1 := Spike.Lib.A64.Rt.mainSW_sfactsR (lbl := lbl0) (ms := MSAt h i p rd J ab ls0 []) hI hin hC0 hCS hCP
+    have H1 := Spike.Lib.A64.Rt.mainSW_sfactsR (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (lbl := lbl0) (ms := MSAt h i p rd J ab ls0 []) hI hin hC0 hCS hCP
       hph (Spike.Lib.A64.AllocG.BlkW.imp hPlS BlkW.triv fun _ _ h _ => h.1)
       (ExitW.imp hPlX ExitW.triv fun _ _ h _ => h.1)
       hok h16 (by show -L ≤ _; omega) (Int.le_refl _) (by show (-L) % 8 = 0; omega)
@@ -206,7 +206,7 @@ theorem hWx_ofPlaceOKR {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt : 
       rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]
       exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
     have hsub := Spike.Lib.A64.Rt.rS0_sub (Ly)
-    have H1 := (Spike.Lib.A64.Rt.mainSW_sfactsR (lbl := lbl0) (PostS := fun _ _ => False)
+    have H1 := (Spike.Lib.A64.Rt.mainSW_sfactsR (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (lbl := lbl0) (PostS := fun _ _ => False)
       (Post := fun c v => Post c fs v)
       (g := ⟨stacksA (Ly).lab + 0#64 + 16384#64, UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64), c0⟩)
       (x0 := pinA (Ly).lab + 0#64 + 8#64) (ms := MSAt h i p rd J none ls0 [])

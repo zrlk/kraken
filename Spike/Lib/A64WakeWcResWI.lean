@@ -53,7 +53,8 @@ returning to `.sp3` (`hra`), with the counter unmapped under `F` (`hunN`, for
 the `ldadd`'s step). -/
 theorem resAgree (a : BitVec 64) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo' : R.lo ≤ -48) (hhi : 0 ≤ R.hi)
     (q : ResG) (hn : q.n = 0#64) (hra : q.g.ra = (L.lab ".L21_wc_main.sp3").toBitVec)
-    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none) :
+    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, ReserveW (AgW L a) (fun _ _ => False) L.exe L.endPc R F q i := by
   have hin := wake_reserveIn'
   simp only [Spike.Lib.A64.Flow.Reserve.reserveIn, Bool.and_eq_true] at hin
@@ -105,7 +106,8 @@ theorem resAgree (a : BitVec 64) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo'
     have hc := cell1 hp bRmw h1 h2 h4'
     have hdm : Mem.loadInt s.st.1.dmem (s.st.1.regs.getXReg .X10).toBitVec 8 = none := by
       rw [hA.regs]; simp only [Reg64s.getXReg]; rw [hJ.2.2.2]; exact hunN _ hF
-    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_ldop hc hdm, fun s' hu => ?_⟩
+    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_ldop hc hdm
+      (by rw [hA.regs]; simp only [Reg64s.getXReg]; rw [hJ.2.2.2]; exact Spike.Lib.Align.al_of_toNat hN8), fun s' hu => ?_⟩
     · cases h
     · rw [h3', EvTree.access_empty] at hu
       simp only [TreeLeaf] at hu
@@ -161,15 +163,16 @@ theorem reserveW_wcG
     (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo' : R.lo ≤ -48) (hhi : 0 ≤ R.hi)
     (g : Spike.Lib.A64.Flow.Reserve.G × Ctl) (hra : g.1.ra = (L.lab ".L21_wc_main.sp3").toBitVec)
     (hmN : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 Λ) true ⟨ntA L.lab, 8⟩ = true)
-    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none) :
+    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, ReserveW (fun s _ => SFactsSt2 Λ (Spike.Lib.A64.PhRec.μ L) (ownG L (ntA L.lab)) s)
       (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F ⟨g.1, 0#64, g.2⟩ i := by
   let q0 : ResG := ⟨g.1, 0#64, Spike.Lib.A64Consumer.c0⟩
   have hW := Spike.Lib.A64.Rt.Reserve.reserveW_gen (instOkW hp hlo (ntA L.lab) (fun _ => False) hsite (rS := rS))
     (Λ := Λ) (lbl := fun _ => none) (rS := rS) (F := F) (fun _ => rfl) (by rw [hp]; exact wake_reserveIn')
     Spike.Lib.A64.Flow.Ret0.Inst.cfacts_c0 hR hal hlo' hhi q0 rfl (ra := L.lab ".L21_wc_main.sp3") hra
-    (resPhW hΛ (Tk := fun s => (fun _ : Nat => False) (phW (pcOf s))) hlab hsep (fun _ _ _ _ h => h)) hmN hunN
-  have hag := resAgree hp hlab hsite (ntA L.lab) hR hal hlo' hhi q0 rfl hra hunN
+    (resPhW hΛ (Tk := fun s => (fun _ : Nat => False) (phW (pcOf s))) hlab hsep (fun _ _ _ _ h => h)) hmN hunN (hN8 := hN8)
+  have hag := resAgree hp hlab hsite (ntA L.lab) hR hal hlo' hhi q0 rfl hra hunN (hN8 := hN8)
   intro i
   have h1 := hW i
   have h2 := hag i

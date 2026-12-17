@@ -16,9 +16,11 @@ Two departures from `x64_faultFree_of_valSpecs`:
 
 - **Alignment.** `movdqa` and `lock cmpxchg16b` fault on an unaligned
   address (`gp_unaligned`), so the image is not statically fault-free
-  (`DirsNoFaultCode`). It is fault-free wherever an environment runs it
-  (`DirsNoFaultEnvX`, `MultiX64Align.lean`): an unaligned access has no
-  environment answer (`abaImageV_noFaultEnv`). `noFault_valSpecD_env` and
+  (`DirsNoFaultCode`). It is fault-free wherever an environment fitting the
+  aligned layout `abaS` runs it (`DirsNoFaultEnvX`, `MultiX64Align.lean`):
+  an unaligned `movdqa` / `cmpxchg16b` has no environment answer, and every
+  other shared access is at a location of `abaS`, so rule H's check passes
+  (`abaImageV_noFaultEnv`). `noFault_valSpecD_env` and
   `x64_faultFree_of_valSpecs_env` are `noFault_valSpecD` /
   `x64_faultFree_of_valSpecs` with `DirsNoFaultEnvX`.
 - **The private stack.** Each thread's start memory is its stack, split
@@ -75,9 +77,11 @@ theorem abaCasL_noFaultEnv (S : SharedEnv.Layout) :
   · exact cas16_noFaultEnv _ _ _ _ _ _ (fun _ _ => rfl) _ h
 
 set_option maxHeartbeats 4000000 in
-/-- The other directives: statically fault-free but the two `movdqa`s
-(`gp_unaligned` unaligned: no answer) and the data cells (no step). -/
-theorem abaDirsA_noFaultEnv (S : SharedEnv.Layout) :
+/-- The other directives: fault-free where an environment fitting an aligned
+`S` runs them (rule H: a shared access the environment answers is at a
+location of `S`), but the two `movdqa`s (`gp_unaligned` unaligned: no
+answer) and the data cells (no step). -/
+theorem abaDirsA_noFaultEnv (S : SharedEnv.Layout) (hS : S.Aligned) :
     ∀ d ∈ abaDirsA, ∀ (e : _root_.Executable) z, DirNoFaultEnvX S e d z := by
   intro d hd e z E hF s pc g P1 P2 hstep
   simp only [abaDirsA, abaDataV, List.cons_append, List.nil_append, List.mem_cons,
@@ -91,6 +95,13 @@ theorem abaDirsA_noFaultEnv (S : SharedEnv.Layout) :
   all_goals (repeat' (first | split | simp [Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault,
         Kraken.Promising.EvTree.access_empty]))
   all_goals try simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault]
+  -- rule H: a shared access the environment answers is at a location of `S`
+  all_goals try (refine Kraken.Promising.X64.atomicOK_of_mem_aligned hS ?_ _)
+  all_goals try (guard_target =~ ((_, _) ∈ S); rcases hstep with h | h <;>
+    (simp [_root_.Directive.interp, _root_.Instr.interp, _root_.Operation.interp, _root_.MachineData.load,
+      _root_.MachineData.store, _root_.RegOrMem.interp, _root_.Operand.interp, _root_.MachineData.set,
+      Effects.AllEnv, *] at h
+     first | exact hF.load h.1 | exact hF.store h.1))
   all_goals first
     | (by_cases hz : s.status.zf = true <;> simp [hz, Kraken.Promising.X64.toEv, Kraken.Promising.EvTree.NoFault]; done)
     | (rename_i hna; simp [_root_.Directive.interp, _root_.Instr.interp, _root_.AvxOperation.interp,
@@ -98,13 +109,13 @@ theorem abaDirsA_noFaultEnv (S : SharedEnv.Layout) :
         _root_.MachineData.setAvxLegacy, hna, Effects.AllEnv] at hstep; done)
     | (simp [_root_.Directive.interp, Effects.AllEnv] at hstep; done)
 
-/-- **The image is fault-free wherever an environment runs it**, at every
-layout `S`. -/
-theorem abaImageV_noFaultEnv [layout : _root_.Layout] (S : SharedEnv.Layout) :
+/-- **The image is fault-free wherever an environment fitting an aligned
+layout `S` runs it** (rule H). -/
+theorem abaImageV_noFaultEnv [layout : _root_.Layout] (S : SharedEnv.Layout) (hS : S.Aligned) :
     DirsNoFaultEnvX S (layout abaImageV) :=
   dirsNoFaultEnvX_layout fun d hd => by
     rcases List.mem_append.mp (abaImageV_sub_dirs d hd) with h | h
-    · exact abaDirsA_noFaultEnv S d h
+    · exact abaDirsA_noFaultEnv S hS d h
     · exact abaCasL_noFaultEnv S d h
 
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout abaImageV)]
@@ -185,15 +196,16 @@ which `head` is 16-aligned, both threads run the image with strict sized
 declarations `ds` agreeing on `abaS` (`head` 16 bytes, `A` and `B` 8
 bytes), thread `0` from `p0` and thread `1` from `p1`, each on its private
 stack (`StartV`) split from `abaS`, and the initial memory has
-`head = {A, 0}`, `A.next = B`, `B.next = 0` (`IV`). -/
+`head = {A, 0}`, `A.next = B`, `B.next = 0` (`IV`), with `head`, `A` and
+`B` naturally aligned (`abaS.Aligned`, rule H). -/
 theorem x64_treiber_aba_tagged_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
-    (hal : isAligned 16 (symV "head") = true) (hag : ds.AgreesOn abaS)
+    (hal : isAligned 16 (symV "head") = true) (halS : abaS.Aligned) (hag : ds.AgreesOn abaS)
     {s0 s1 : isa.State} {initMem : List (Loc × Val)} (h0 : StartV ds "p0" s0) (h1 : StartV ds "p1" s1)
     (hs0 : Split abaS s0.st.1.dmem) (hs1 : Split abaS s1.st.1.dmem)
     (hiv : IV abaP (Config.init [s0, s1] initMem).mem) :
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
   x64_faultFree_of_valSpecs_env abaValSpec (fun _ => ds) (fun _ => hsz) (fun _ => hag)
-    (fun _ => abaImageV_noFaultEnv _)
+    (fun _ => abaImageV_noFaultEnv _ halS)
     (fun _ => rootOnlyD_of_phase1TreeFX abaImageV_phase1FX)
     (memVals_aba_init hiv) (init_threads_of (abaValSpec_initD hal h0 h1 hs0 hs1))
 

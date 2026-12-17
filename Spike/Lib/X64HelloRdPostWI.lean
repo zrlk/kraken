@@ -209,16 +209,16 @@ theorem ldW_rpGH (a : BitVec 64) {n : ND} {k : Int64} {o z : Nat}
   case neg =>
     rintro s c ⟨-, -, -, -, σ, -, -, hJ, rfl⟩
     exact absurd (hbox σ c hJ) hA
-  obtain ⟨hmw, hun, -⟩ := hA
+  obtain ⟨hmw, hun, -, hA8⟩ := hA
   refine nodeW_wcGH (TkW := fun _ => False) (rS := rS) hlab hsite
     (Spike.Lib.X64.Rt.nodeW_ld_pre hI (Λ := Λ) (rS := rS) (lbl := fun _ => none) hb' rfl he c0N_cfacts hs.1
-      (fun _ _ h => h) hs.2 ?_ (mapped_rd hmw) hun) (by rw [he]; exact f0) (by rw [he]; exact fz) ?_
+      (fun _ _ h => h) hs.2 ?_ (mapped_rd hmw) hun (ha8 := hA8)) (by rw [he]; exact f0) (by rw [he]; exact fz) ?_
   · rintro σ c ⟨-, c', -, rfl⟩
     rfl
   · rintro s c ⟨h1, h2, h3', h4', σ, hAb, hF, hJ, hsA⟩
     have hc := Spike.Lib.X64.Rt.cellOf hI hb' rfl h1 h2 (h4'.trans he)
     have ha' : eaddr s z (mB .rcx k) = A := (eaddr_mB s z .rcx k).trans (by rw [hAb.regs]; exact hsA)
-    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_load_agrees hc ha' (hun _ hF) (agrees_of_decls h3' _ _),
+    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_load_agrees hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat hA8) (agrees_of_decls h3' _ _),
       fun s' hu => ?_⟩
     obtain ⟨_, hu⟩ := hu
     simp only [TreeLeaf] at hu
@@ -245,17 +245,17 @@ theorem stW_rpGH (a : BitVec 64) {n : ND} {k : Int64} {o z : Nat}
   case neg =>
     rintro s c ⟨-, -, -, -, σ, -, -, hJ, rfl⟩
     exact absurd (hbox σ c hJ) hA
-  obtain ⟨hmw, hun, hno⟩ := hA
+  obtain ⟨hmw, hun, hno, hA8⟩ := hA
   refine nodeW_wcGH (TkW := fun _ => False) (rS := rS) hlab hsite
     (Spike.Lib.X64.Rt.nodeW_st_pre hI (Λ := Λ) (rS := rS) (lbl := fun _ => none) (ownOf := ownH L a)
-      (fun _ => rfl) hb' rfl he c0N_cfacts hs.1 (fun _ _ h => h) hs.2 ?_ hmw hun hno)
+      (fun _ => rfl) hb' rfl he c0N_cfacts hs.1 (fun _ _ h => h) hs.2 ?_ hmw hun hno (ha8 := hA8))
     (by rw [he]; exact f0) (by rw [he]; exact fz) ?_
   · rintro σ c ⟨-, c', -, rfl⟩
     rfl
   · rintro s c ⟨h1, h2, h3', h4', σ, hAb, hF, hJ, hsA⟩
     have hc := Spike.Lib.X64.Rt.cellOf hI hb' rfl h1 h2 (h4'.trans he)
     have ha' : eaddr s z (mB .rcx k) = A := (eaddr_mB s z .rcx k).trans (by rw [hAb.regs]; exact hsA)
-    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_store_agrees hc ha' (hun _ hF) (agrees_of_decls h3' _ _),
+    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_store_agrees hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat hA8) (agrees_of_decls h3' _ _),
       fun s' hu => ?_⟩
     simp only [TreeLeaf] at hu
     obtain ⟨_, rfl⟩ := hu; rfl

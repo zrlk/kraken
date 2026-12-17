@@ -55,7 +55,7 @@ def CmpxSpinLiveOneShotSemD (ds : Decls) (fuel : Nat) : Prop :=
 theorem cmpxStart_noDecls {ds : Decls} {states : List isa.State} {initMem : List (Loc × Val)}
     (hs : CmpxStartD ds states initMem) :
     SpinX64.CmpxStart (states.map State.noDecls) initMem :=
-  ⟨hs.hlc, fun s h => by
+  ⟨hs.hlc, hs.hal, fun s h => by
     obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
     have h'' := hs.hst s' h'
     exact ⟨h''.exe, rfl, h''.pc, h''.endPc, h''.split⟩, hs.hL0⟩
@@ -117,6 +117,7 @@ theorem cmpxStartD_runnerN (N : Nat) :
     @CmpxStartD cmpxLayoutV cmpxDeclsD (List.replicate N cmpxWorkerD0) cmpxInitMemV :=
   ⟨by show cmpxDeclsD.resolve _ 4 = _; rw [symC_lock]; rfl,
    by show cmpxDeclsD.resolve _ 4 = _; rw [symC_counter]; rfl,
+   by rw [symC_lock, symC_counter]; decide,
    by rw [symC_lock, symC_counter]; decide,
    fun s hs => (List.eq_of_mem_replicate hs) ▸ cmpxWorkerD0_start,
    by rw [symC_lock]; simp only [Config.init_mem]; decide⟩

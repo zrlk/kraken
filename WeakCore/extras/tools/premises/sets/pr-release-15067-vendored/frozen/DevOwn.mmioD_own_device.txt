@@ -44,6 +44,7 @@ CoreLang.Kind : Type
 CoreLang.Kind.copy : CoreLang.Kind → Bool
 CoreLang.Kind.noOwn : CoreLang.Kind → Bool
 CoreLang.Kind.share : CoreLang.Kind → Bool
+CoreLang.LCell : Type
 CoreLang.Mode : Type
 CoreLang.Mode.dev : CoreLang.Mode
 CoreLang.Mode.pub : CoreLang.Mode
@@ -2295,6 +2296,7 @@ TermStartD.noWinO : CoreLang.Opq → Bool
   | CoreLang.Opq.blkD d n w acc stride taken => true
   | CoreLang.Opq.busD d => true
   | CoreLang.Opq.line l => true
+  | CoreLang.Opq.lent d c k => true
 TermStartD.startD : CoreTerm.Prog → TermStartD.Board → TermRun.Cfg
   := fun p b =>
   { mem := #[], ths := #[TermStartD.boardTh p b], lbase := max (List.length p) (b.devLo + b.nDev), devLo := b.devLo,

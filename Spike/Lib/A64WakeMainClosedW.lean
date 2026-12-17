@@ -136,7 +136,8 @@ theorem seg_mainPostW (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wake
       ((_root_.Executable.labels exe).label (Spike.Lib.A64.WakeLabels.pfx ++ ".0_entry") + 4 + 4)
       (Spike.Lib.A64WakeMainF.flagRuns Spike.Lib.A64.WakeLabels.pfx))
     (hwb : c0.term = Spike.Lib.WakeM0.wlBody) (hin : ∃ sa, w.val = .loc sa 0 ∧ sa.offset < lsize sa.label)
-    (hcPf : cP.term ≠ Spike.Lib.WakeM0.wlBody ∧ cP.term ≠ Spike.Lib.WakeM0.wlIf) :
+    (hcPf : cP.term ≠ Spike.Lib.WakeM0.wlBody ∧ cP.term ≠ Spike.Lib.WakeM0.wlIf)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegLW (mainWR (_root_.Executable.labels exe).label exe Λ lbl lsize) p lbl ms
       (At exe endPc (Rg g0) (Fg g0) (pN pfxM (_root_.Executable.labels exe).label cP A (fp g0) ra tp .cb))
       (fun _ _ => False) := by
@@ -161,7 +162,7 @@ theorem seg_mainPostW (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wake
             (Spike.Lib.A64WakeMainR.ParentW.and
               (Spike.Lib.A64WakeMainS.parentW_sys hp hend (hR g0) (hal g0) (by have := hlo g0; omega)
                 (by have := hhi g0; omega)) (Spike.Lib.A64WakeMainF.parentW_flag hcPf))))))).seq
-    (Spike.Lib.A64.WaitLoop.seg_waitLoopW hF hR hal (fun g => by have := hlo g; omega) (fun g => by have := hhi g; omega)
+    (Spike.Lib.A64.WaitLoop.seg_waitLoopW (hlbl8 := hlbl8) hF hR hal (fun g => by have := hlo g; omega) (fun g => by have := hhi g; omega)
       hterm hev hval htag hdm (fun _ => Spike.Lib.A64.Flow.Worker.Wake.LoopCode.waitCode_wake hp hend) hentry
       (fun g => Spike.Lib.A64WakeMainR.LoopW.and (loopW_main hrW hentry hwide (hoff g) hc0 hE hfv0 hfvE hxc hl hloc)
         (Spike.Lib.A64WakeMainR.LoopW.and
@@ -265,11 +266,12 @@ theorem main_closed_wakeW {exe : _root_.Executable} [Kraken.Executable.ValidLayo
       ((_root_.Executable.labels exe).label (Spike.Lib.A64.WakeLabels.pfx ++ ".0_entry") + 4 + 4)
       (Spike.Lib.A64WakeMainF.flagRuns Spike.Lib.A64.WakeLabels.pfx))
     (hwb : c0.term = Spike.Lib.WakeM0.wlBody) (hin : ∃ sa, w.val = .loc sa 0 ∧ sa.offset < lsize sa.label)
-    (hcPf : cP.term ≠ Spike.Lib.WakeM0.wlBody ∧ cP.term ≠ Spike.Lib.WakeM0.wlIf) :
+    (hcPf : cP.term ≠ Spike.Lib.WakeM0.wlBody ∧ cP.term ≠ Spike.Lib.WakeM0.wlIf)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ th : Thread isaLSE2, t.1.threads = #[th] ∧
       mainInv lbl ms (mainWR (_root_.Executable.labels exe).label exe Λ' lbl lsize)
         (Kernel.retThread abi (parentPre abi t.2 0 th (r1.lo + r1.size)) r).st cP := by
-  have hseg := seg_mainPostW (Λ := Λ') (exe := exe) (Rg := Rg) (Fg := Fg) (fp := fp) hp hend (cP := cP) g0 hF hRo
+  have hseg := seg_mainPostW (hlbl8 := hlbl8) (Λ := Λ') (exe := exe) (Rg := Rg) (Fg := Fg) (fp := fp) hp hend (cP := cP) g0 hF hRo
     hal hlo hhi hrun hterm hev hval htag hdm hK hS htp4 htls hra hexit hruns hwide hcP hfvP hlP hc0 hfv0 hl hloc
     hE hfvE hxc hmA hmP hmE hflag hwb hin hcPf
   rw [hRg, hfp] at hseg

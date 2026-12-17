@@ -1,0 +1,1 @@
+reject_lenttok.w:3:1: error: a device handle in a memory cell is not in the accepted fragment (in the signature of 'f')

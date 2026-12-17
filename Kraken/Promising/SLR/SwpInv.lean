@@ -32,6 +32,7 @@ cell, `prepay` at position 13) are proved from the cell rules of
 import Kraken.Promising.SLR.SwpSpec
 import Kraken.Promising.SLR.SpinCommon
 import Kraken.Promising.SLR.SwpTrees
+import Kraken.SharedEnvInv
 
 namespace Kraken.Promising.SLR.SwpInv
 
@@ -70,7 +71,8 @@ end Params
 
 /-- The thread-state facts every cell shares: the laid-out worker, no
 declarations, the end address, `X0 = l`, `X1 = c`, both words outside the
-private data memory, and `W3 = 1` after the first instruction. -/
+private data memory, `W3 = 1` after the first instruction, and both words
+naturally aligned. -/
 structure Frame (P : Params) (st : State) : Prop where
   exe : st.exe = layout swpWorker
   decls : st.decls = {}
@@ -82,6 +84,9 @@ structure Frame (P : Params) (st : State) : Prop where
   /-- `W3 = 1` once past `mov w3, #1` (position 1, which shares its address
   with the start label). -/
   x3 : st.st.2 = (layout swpWorker).addrOf 1 ∨ BitVec.setWidth 32 st.st.1.regs.X3.toBitVec = 1
+  /-- The lock and counter words are naturally aligned (rule H: each access
+  to them is one single-copy atomic event). -/
+  al : SharedEnv.Layout.Aligned [(P.l, 4), (P.c, 4)]
 
 /-- The thread is at position `i`. -/
 def AtPos (st : State) (i : Nat) : Prop := st.st.2 = (layout swpWorker).addrOf i

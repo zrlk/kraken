@@ -77,7 +77,7 @@ theorem callOK_msOfAX {I I' : InvS} {L : Lbl} {ls : Lsize} {fs : List TermRun.Fr
     {q : Call} (h : q.OK (msOfAX Λ μ p rd G own' ar I ab L ls fs) lab) :
     q.OK (msOfAX Λ μ p rd G own' ar I' ab L ls fs) lab := by
   cases ab <;>
-    exact ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.units, h.off, h.accs, h.rt,
+    exact ⟨h.term, h.ev, h.num, h.hold, h.n_lt, h.ctr, h.heap, h.room, h.cells, h.ctr8, h.heap8, h.units, h.off, h.accs, h.rt,
       h.mp, h.grow, h.hdr⟩
 
 /-- **The allocator's code at any family** (its nodes' pcs read no memory

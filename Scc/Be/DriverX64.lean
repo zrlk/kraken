@@ -24,18 +24,25 @@ open Scc.Lower.X64 (Emitted)
 
 /-- The emission of a lowered program, restricted functions included (as
 `Scc.Lower.X64.Restricted.emitAllR`, with the quality emitter), and the record for the version 2
-GC tables. -/
-def emitAllR (o : Scc.Be.EmitX64.Opts) (granule : Bool) (l : Scc.Lower.Lowered) :
+GC tables. The IR passes run first (`Scc.Be.EmitX64.passesR`, inside `emitAll`), so the boundary
+checks (`Restricted.apply`'s second result) are computed on the IR that is emitted, `e.low.ir`:
+the post-pass IR, with any function the refusal checker sent back to the lowering's body. Each
+caller's check then matches the frame `foldChecks` finds in its prologue. `pass` replaces the
+passes of the level (tests). -/
+def emitAllR (o : Scc.Be.EmitX64.Opts) (granule : Bool) (l : Scc.Lower.Lowered)
+    (pass : Scc.IR.Program → Scc.IR.Program := Scc.Be.EmitX64.passes o.level) :
     Except String (Emitted × Scc.Be.GcTabV2.Info) := do
-  let (l, checks) ← Scc.Lower.Restricted.apply .x64 l
-  let (e, info) ← Scc.Be.EmitX64.emitAll o granule l
+  let (e, info) ← Scc.Be.EmitX64.emitAll o granule l pass
+  let (_, checks) ← Scc.Lower.Restricted.apply .x64 e.low
   pure (← Scc.Lower.X64.Restricted.foldChecks e checks, info)
 
 /-- `scc-be-x64`'s emission of a lowered program (see the module docstring); `granule` is
-`--granule`. -/
-def emit (o : Scc.Be.EmitX64.Opts) (granule : Bool) (l : Scc.Lower.Lowered) : Except String Scc.Lower.Listing := do
+`--granule`, and `pass` replaces the passes of the level (tests). -/
+def emit (o : Scc.Be.EmitX64.Opts) (granule : Bool) (l : Scc.Lower.Lowered)
+    (pass : Scc.IR.Program → Scc.IR.Program := Scc.Be.EmitX64.passes o.level) :
+    Except String Scc.Lower.Listing := do
   Scc.Lower.Device.check l.ir
-  let (e, info) ← emitAllR o granule l
+  let (e, info) ← emitAllR o granule l pass
   let e ← if l.ir.host == .raw then Scc.Lower.X64.KabiUnit.unitE e else pure e
   let e := if o.refs then Scc.Be.GcTabV2.withTables e info else e
   Scc.Cert.MapsX64.checkTables { arch := .x64 } e.low.ir e.items e.safepoints

@@ -126,7 +126,7 @@ theorem hS_assembled {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = true)
       [meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs)]), ("u", .unit, [])] none := by
     simp only [th02, hty]
   rw [← hrt]
-  exact setupCallWS_ofPlaceOK hp h (Λw := (Ly).Λ) hdS hs hu hna hfn hZU hc0 hcE hms hL
+  exact setupCallWS_ofPlaceOK hp h (hL8 := by first | (rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) | (rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))) (Λw := (Ly).Λ) hdS hs hu hna hfn hZU hc0 hcE hms hL
     (Spike.Lib.LowerNode.imms2Me_setupK hty) hv hmr hun hsub hfit hpN hpre
 
 end Assembled

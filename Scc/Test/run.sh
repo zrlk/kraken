@@ -3,7 +3,7 @@
 # and compare standard output, standard error and exit status with the
 # expected files.
 #
-# Usage: Scc/Test/run.sh [--arch x64|arm] [--arm-run qemu|native|auto]
+# Usage: Scc/Test/run.sh [--arch x64|arm] [--arm-run qemu|native|auto] [--certs-only DIR]
 #
 # Also checks the manual, Scc/Manual/manual.tex (Scc/Manual/build.sh), in the x64 run.
 #
@@ -40,19 +40,40 @@
 # first failing component AN, and the certificate of that failure
 # (`scc --cert-fails N`, `T.fails.cert.lean`) must check.
 #
-# Environment: LAKE (default `lake`) is the lake command used to build scc.
+# A certificate that checks proves acceptance, placement (`placeOK` at the static link) and
+# lowerability: not that the program is compiled correctly. The summary counts certificates in
+# three classes, and never calls a placement check "certified":
+#   (i)   correct by theorem: `Scc/Test/certify.sh --instantiate` gave verdict 0 (a kernel-checked
+#         compiler theorem about the executable). run.sh does not run certify.sh (5-11 minutes a
+#         program) unless RUN_CERTIFY=1: the number is read from certify_test.sh's record
+#         (.lake/certify/theorem_record), with its revision and date, and is "unknown" without it,
+#         and "unknown: stale record" (counted as 0) unless the record's revision is this tree's
+#         (short HEAD, plus "+dirty" with uncommitted changes) and it has "failed 0";
+#         with RUN_CERTIFY=1, certify.sh --instantiate runs here on every program whose path
+#         (below) is not "none", and the number is this run's;
+#   (ii)  placement and lowerability checked, no correctness theorem: every other certificate that
+#         checks. Each line names the path certify.sh --instantiate would take, by evaluation
+#         (untrusted; as certify.sh selects: the registry, a one-declaration `Scc.Lower.Accepted1`,
+#         then `Scc.Lower.Accepted3a` with `mainRetOk`): registry, closedAt1, closed3, or none with
+#         the reason;
+#   (iii) outside: not certifiable, with the reason (no stack need table; placeOK fails at AN).
+#
+# Environment: LAKE (default `lake`) is the lake command used to build scc. RUN_CERTIFY=1: see (i).
+# RUN_JOBS (default 1: one certificate at a time), RUN_MINAVAIL_GB (30) and
+# RUN_EXPECT: the certificate checks in parallel lanes (see cert_phase below).
 # x64 binaries are assembled with GNU `as` and linked with `ld -static`; arm
 # binaries are built with clang and lld (`Scc/Test/a64link.sh`: wake and hello
 # with `.text` pinned at their proofs' code base) and run under `qemu-aarch64`, or
 # natively on a qualifying aarch64 host (--arm-run; see Scc/Test/armrun.sh).
 set -u
 
-ARCH=x64
+ARCH=x64; CERTS_ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --arch) ARCH="$2"; shift 2 ;;
     --arm-run) ARM_RUN="$2"; shift 2 ;;
-    *) echo "usage: $0 [--arch x64|arm] [--arm-run qemu|native|auto]" >&2; exit 2 ;;
+    --certs-only) CERTS_ONLY=$(cd "$2" && pwd) || exit 2; shift 2 ;;
+    *) echo "usage: $0 [--arch x64|arm] [--arm-run qemu|native|auto] [--certs-only DIR]" >&2; exit 2 ;;
   esac
 done
 case "$ARCH" in x64|arm) ;; *) echo "unknown arch $ARCH" >&2; exit 2 ;; esac
@@ -62,16 +83,100 @@ case "$ARCH" in x64|arm) ;; *) echo "unknown arch $ARCH" >&2; exit 2 ;; esac
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 TESTS="$ROOT/Scc/Test"
+# Outside the checkout (--certs-only on a /tmp copy), elan would pick its default
+# toolchain for `lake`, whose lean cannot read this tree's .olean files: use the
+# checkout's toolchain's lake then.
+if [ -n "$CERTS_ONLY" ] && [ -z "${LAKE:-}" ]; then LAKE=$(cd "$ROOT" && elan which lake 2>/dev/null); fi
 LAKE=${LAKE:-lake}
 WORK="$ROOT/.lake/scc-test/$ARCH"
 SCC="$ROOT/.lake/build/bin/scc"
 
 (cd "$ROOT" && $LAKE build scc scc_x64 scc_arm) >/dev/null || { echo "FAIL: lake build scc"; exit 1; }
-rm -rf "$WORK"; mkdir -p "$WORK"; cd "$WORK" || exit 1
+if [ -n "$CERTS_ONLY" ]; then cd "$CERTS_ONLY" || exit 1
+else rm -rf "$WORK"; mkdir -p "$WORK"; cd "$WORK" || exit 1; fi
+RUN_JOBS=${RUN_JOBS:-1}
+RUN_MINAVAIL_GB=${RUN_MINAVAIL_GB:-30}
 
 pass=0; fail=0; certified=0; uncertifiable=0
+# The certificates' classes (see the header): the programs whose certificate checks; outside's reasons.
+CHECKED=(); nostack=0; placefail=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL $1: $2"; }
+# Every check is counted once: passed, failed, or (a certificate) not
+# certifiable, which is neither; the total does not move when a program's
+# certificate changes between its classes.
+# The certificates' three classes (see the header) are reported here, after every check.
+summary() {
+  local t n a1 a3 mr v R src nthm nplace PL here=$PWD
+  # The certificates that check: which theorem path certify.sh --instantiate would take
+  # (evaluation, untrusted; see the header).
+  local -A PATHOF=() THM=()
+  if [ ${#CHECKED[@]} -gt 0 ]; then
+    PL=$(printf '"%s", ' "${CHECKED[@]}"); PL=${PL%, }
+    cat >frag.lean <<EOF
+import Scc.Frontend
+import Scc.Lower.Spec3
+def progs : List String := [$PL]
+#eval show IO Unit from do
+  for t in progs do
+    match Scc.Frontend.run (← IO.FS.readFile s!"$here/{t}.w") with
+    | .ok c => IO.println s!"frag {t} {c.prog.length} {Scc.Lower.Accepted1 c.prog} {Scc.Lower.Accepted3a c.prog} {Scc.Lower.mainRetOk c.prog}"
+    | .error _ => IO.println s!"frag {t} 0 false false false"
+EOF
+    if (cd "$ROOT" && $LAKE build Scc.Frontend Scc.Lower.Spec3 >/dev/null 2>&1) &&
+       (cd "$ROOT" && $LAKE env lean "$here/frag.lean") >frag.out 2>&1; then
+      while read -r _ t n a1 a3 mr; do
+        if grep -q "^theorem prog_placeOK2 " "$t.cert.lean"; then
+          case "$t" in wake|hello) PATHOF[$t]="registry" ;;
+            *) PATHOF[$t]="none: takes its thread id or spawns (placeOK2; no general theorem)" ;; esac
+        elif [ "$t" = hello1 ]; then PATHOF[$t]="registry"
+        elif [ "$a1" = true ] && [ "$n" = 1 ]; then PATHOF[$t]="closedAt1"
+        elif [ "$a3" = true ] && [ "$mr" = true ]; then PATHOF[$t]="closed3"
+        elif [ "$a3" = true ]; then PATHOF[$t]="none: Accepted3a but not mainRetOk"
+        else PATHOF[$t]="none: neither a one-declaration Accepted1 nor Accepted3a"; fi
+      done < <(sed -n 's/^frag /x /p' frag.out)
+    fi
+  fi
+  # (i): this run's certify.sh (RUN_CERTIFY=1) or certify_test.sh's record.
+  src=""
+  if [ "${RUN_CERTIFY:-0}" = 1 ]; then
+    src="certify.sh --instantiate in this run"
+    for t in "${CHECKED[@]}"; do
+      case "${PATHOF[$t]:-none}" in none*) continue ;; esac
+      v=$(bash "$ROOT/Scc/Test/certify.sh" --arch "$ARCH" --instantiate "$TESTS/$t.w" 2>&1 | tail -n 1)
+      echo "--   certify $t: $v"
+      case "$v" in *": certified"*) THM[$t]=1 ;; esac
+    done
+  elif [ -f "$ROOT/.lake/certify/theorem_record" ]; then
+    # The record counts only if it is for this tree (its revision line, computed as certify_test.sh
+    # computes it: short HEAD plus "+dirty" for uncommitted changes) and nothing failed in it.
+    local rrev rfail here_rev
+    R="$ROOT/.lake/certify/theorem_record"
+    rrev=$(sed -n 's/^revision //p' "$R"); rfail=$(sed -n 's/^failed //p' "$R")
+    here_rev="$(cd "$ROOT" && git rev-parse --short=8 HEAD 2>/dev/null)$(cd "$ROOT" && git diff --quiet HEAD -- 2>/dev/null || echo '+dirty')"
+    if [ -n "$rrev" ] && [ "$rrev" = "$here_rev" ] && [ "$rfail" = 0 ]; then
+      src="certify_test.sh's record at $rrev, $(sed -n 's/^date //p' "$R"), failed 0"
+      for t in $(sed -n "s/^$ARCH [0-9]*: //p" "$R"); do THM[$t]=1; done
+    else
+      src="unknown: stale record (record ${rrev:-none}, failed ${rfail:-?}; this tree $here_rev)"
+    fi
+  fi
+  nthm=0; nplace=0
+  for t in "${CHECKED[@]}"; do
+    if [ -n "${THM[$t]:-}" ]; then
+      nthm=$((nthm + 1)); echo "--   cert $t: correct by theorem (path ${PATHOF[$t]:-?}; $src)"
+    else
+      nplace=$((nplace + 1))
+      echo "--   cert $t: placement and lowerability checked, no correctness theorem (certify.sh path: ${PATHOF[$t]:-unknown})"
+    fi
+  done
+  [ -n "$src" ] || src="unknown: no certify_test.sh record (.lake/certify/theorem_record), and RUN_CERTIFY is not 1"
+  echo "$((pass + fail + uncertifiable)) checks: $pass passed, $fail failed, $uncertifiable not certifiable;" \
+    "certificates: $nthm correct by theorem ($src), $nplace placement and lowerability checked," \
+    "no correctness theorem, $uncertifiable outside ($nostack no stack need table, $placefail placeOK fails)"
+  [ $fail -eq 0 ]
+}
+avail_gb() { awk '/^MemAvailable:/ {print int($2 / 1048576)}' /proc/meminfo; }
 
 # Assemble and link $1.s into $1 (arm: wake and hello pinned, `Scc/Test/a64link.sh`).
 link() {
@@ -120,6 +225,113 @@ symaddr() {
   a=$(nm "$1" 2>/dev/null | awk -v s="$2" '$3 == s { print $1; exit }')
   [ -n "$a" ] && echo $((16#$a))
 }
+
+# Certificates: each checks, with the digests of the embedded texts. A file
+# for a program outside the certified fragment (its marker line,
+# `Scc.Cert.Gen.outsideMark`) embeds the source only, and must check too.
+OUTSIDE="-- outside the certified fragment: no stack need table (non-tail recursion)"
+# The check's time and peak memory: the peak RssAnon of its `lean` child
+# (`rssanon.sh`, the budget's measure, untrusted), else GNU time's max RSS.
+# Each certificate's files are named after its test (T.cert.rss, T.cert.time,
+# T.cert.diag.lean, T.fails.*), so that lanes do not share a file.
+check_cert() {  # check_cert T: check T.cert.lean, counting into pass/fail/certified/uncertifiable
+  # and the classes (CHECKED, nostack, placefail); `certified` counts the certificates that check
+  local t=$1 cert=$1.cert.lean
+  local hs ha secs ra kb an timer=""
+  [ -x /usr/bin/time ] && timer="/usr/bin/time -f %e:%M -o $t.cert.time"
+  hs=$(sha256sum "$t.w" | cut -d' ' -f1); ha=$(sha256sum "$t.s" | cut -d' ' -f1)
+  if grep -qxF -- "$OUTSIDE" "$cert"; then
+    if [ "$(grep -c "^-- SHA-256 (UTF-8): $hs\$" "$cert")" != 1 ]; then
+      bad "cert $t" "source digest differs from sha256sum"; return
+    fi
+    if LAKE="$LAKE" "$SCC" --arch "$ARCH" --check "$cert" >"$t.check.out" 2>&1; then
+      uncertifiable=$((uncertifiable + 1)); nostack=$((nostack + 1))
+      echo "--   cert $t: not certifiable (outside: no stack need table)"
+    else bad "cert $t" "does not check: $(head -c 2000 "$t.check.out")"; fi
+    return
+  fi
+  if [ "$(grep -c "^-- SHA-256 (UTF-8): \($hs\|$ha\)\$" "$cert")" != 2 ]; then
+    bad "cert $t" "digests differ from sha256sum"; return
+  fi
+  rm -f "$t.cert.rss" "$t.cert.time"
+  if LAKE="$LAKE" "$ROOT/Scc/Test/rssanon.sh" "$t.cert.rss" $timer "$SCC" --arch "$ARCH" --check "$cert" >"$t.check.out" 2>&1; then
+    secs=""; ra=""; kb=""
+    [ -f "$t.cert.rss" ] && IFS=: read -r secs ra <"$t.cert.rss"
+    [ -f "$t.cert.time" ] && IFS=: read -r _ kb <"$t.cert.time"
+    if [ -n "$ra" ]; then ok "cert $t (${secs} s, $((ra / 1024)) MB RssAnon peak)"
+    elif [ -n "$kb" ]; then ok "cert $t (${secs} s, $((kb / 1024)) MB)"
+    else ok "cert $t"; fi
+    certified=$((certified + 1)); CHECKED+=("$t")
+    return
+  fi
+  # It does not check: is it `placeOK` that fails, and at which component?
+  an=$(LAKE="$LAKE" "$ROOT/Scc/Test/placediag.sh" --arch "$ARCH" "$cert" 2>"$t.diag.err")
+  case "$an" in
+    a[0-9]*)
+      if "$SCC" --arch "$ARCH" --cert "$t.fails.cert.lean" --cert-fails "${an#a}" -o "$t.fails.s" "$t.w" \
+            >/dev/null 2>"$t.fails.err" \
+          && LAKE="$LAKE" "$SCC" --arch "$ARCH" --check "$t.fails.cert.lean" >"$t.fails.check.out" 2>&1; then
+        uncertifiable=$((uncertifiable + 1)); placefail=$((placefail + 1))
+        echo "--   cert $t: not certifiable (outside: fails PlaceOK: $an)"
+      else bad "cert $t" "placeOK fails at $an, but its certificate does not check: \
+$(head -c 2000 "$t.fails.check.out" 2>/dev/null)$(cat "$t.fails.err")"; fi ;;
+    *) bad "cert $t" "does not check (placeOK: ${an:-?}): $(head -c 2000 "$t.check.out")" ;;
+  esac
+}
+
+# RUN_JOBS > 1 checks the certificates in that many lanes at once: a lane is
+# started only when MemAvailable >= RUN_MINAVAIL_GB (default 30); each lane's
+# lines are collected and printed afterwards in the serial order, so the log
+# is the serial run's. The counts (certificates that check, outside) must then be
+# RUN_EXPECT ("C U"; default per ISA below; "none" skips the comparison), so
+# that a lane lost or a certificate moved between the classes fails the run.
+cert_phase() {
+  local certs=() pids=() cert t p n a b c d e f
+  for cert in *.cert.lean; do [ -e "$cert" ] && certs+=("$cert"); done
+  if [ "$RUN_JOBS" -le 1 ]; then
+    for cert in "${certs[@]}"; do check_cert "${cert%.cert.lean}"; done
+  else
+    for cert in "${certs[@]}"; do
+      t=${cert%.cert.lean}
+      while :; do
+        n=0; for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && n=$((n + 1)); done
+        [ "$n" -lt "$RUN_JOBS" ] && [ "$(avail_gb)" -ge "$RUN_MINAVAIL_GB" ] && break
+        sleep 2
+      done
+      rm -f "$t.lane.out" "$t.lane.cnt"
+      ( pass=0; fail=0; certified=0; uncertifiable=0; nostack=0; placefail=0; check_cert "$t"
+        echo "$pass $fail $certified $uncertifiable $nostack $placefail" >"$t.lane.cnt" ) >"$t.lane.out" 2>&1 &
+      pids+=($!)
+    done
+    wait
+    for cert in "${certs[@]}"; do
+      t=${cert%.cert.lean}
+      cat "$t.lane.out" 2>/dev/null
+      if [ -s "$t.lane.cnt" ] && read -r a b c d e f <"$t.lane.cnt"; then
+        pass=$((pass + a)); fail=$((fail + b)); certified=$((certified + c)); uncertifiable=$((uncertifiable + d))
+        nostack=$((nostack + e)); placefail=$((placefail + f)); [ "$c" = 1 ] && CHECKED+=("$t")
+      else bad "cert $t" "its lane did not finish"; fi
+    done
+  fi
+  local expect=${RUN_EXPECT:-}
+  if [ -z "$expect" ] && [ "$RUN_JOBS" -gt 1 ]; then
+    # The corpus (both ISAs): 31 certificates check, 8 are outside
+    # (6 no stack need table, tailwide and sum_niche fail placeOK at a12); plus
+    # loc_mixed and sum_locmixed (mixed locatives), whose certificates check. Not derived
+    # from the files: which certificates check is what this comparison tests.
+    case "$ARCH" in x64) expect="33 8" ;; arm) expect="33 8" ;; esac
+  fi
+  if [ -n "$expect" ] && [ "$expect" != none ]; then
+    read -r a b <<<"$expect"
+    if [ "$certified" != "$a" ] || [ "$uncertifiable" != "$b" ]; then
+      bad "certificate counts" "$certified that check, $uncertifiable outside; expected $a and $b (RUN_EXPECT)"
+    fi
+  fi
+}
+
+# --certs-only DIR: only the certificate checks, on the *.cert.lean (with
+# their T.w and T.s) already in DIR, e.g. a copy of a run's work directory.
+if [ -n "$CERTS_ONLY" ]; then cert_phase; summary; exit; fi
 
 for src in "$TESTS"/*.w; do
   t=$(basename "$src" .w)
@@ -174,53 +386,7 @@ for src in "$RTESTS"/*.w; do
   if [ -n "$failed" ]; then bad "restricted/$t" "$failed"; else ok "restricted/$t (x$runs)"; fi
 done
 
-# Certificates: each checks, with the digests of the embedded texts. A file
-# for a program outside the certified fragment (its marker line,
-# `Scc.Cert.Gen.outsideMark`) embeds the source only, and must check too.
-OUTSIDE="-- outside the certified fragment: no stack need table (non-tail recursion)"
-# The check's time and peak memory: the peak RssAnon of its `lean` child
-# (`rssanon.sh`, the budget's measure, untrusted), else GNU time's max RSS.
-TIMER=""; [ -x /usr/bin/time ] && TIMER="/usr/bin/time -f %e:%M -o cert.time"
-RSS="$ROOT/Scc/Test/rssanon.sh cert.rss"
-for cert in *.cert.lean; do
-  t=${cert%.cert.lean}
-  hs=$(sha256sum "$t.w" | cut -d' ' -f1); ha=$(sha256sum "$t.s" | cut -d' ' -f1)
-  if grep -qxF -- "$OUTSIDE" "$cert"; then
-    if [ "$(grep -c "^-- SHA-256 (UTF-8): $hs\$" "$cert")" != 1 ]; then
-      bad "cert $t" "source digest differs from sha256sum"; continue
-    fi
-    if LAKE="$LAKE" "$SCC" --arch "$ARCH" --check "$cert" >"$t.check.out" 2>&1; then
-      uncertifiable=$((uncertifiable + 1)); echo "--   cert $t: not certifiable (no stack need table)"
-    else bad "cert $t" "does not check: $(head -c 2000 "$t.check.out")"; fi
-    continue
-  fi
-  if [ "$(grep -c "^-- SHA-256 (UTF-8): \($hs\|$ha\)\$" "$cert")" != 2 ]; then
-    bad "cert $t" "digests differ from sha256sum"; continue
-  fi
-  rm -f cert.rss cert.time
-  if LAKE="$LAKE" $RSS $TIMER "$SCC" --arch "$ARCH" --check "$cert" >"$t.check.out" 2>&1; then
-    secs=""; ra=""; kb=""
-    [ -f cert.rss ] && IFS=: read -r secs ra <cert.rss
-    [ -f cert.time ] && IFS=: read -r _ kb <cert.time
-    if [ -n "$ra" ]; then ok "cert $t (${secs} s, $((ra / 1024)) MB RssAnon peak)"
-    elif [ -n "$kb" ]; then ok "cert $t (${secs} s, $((kb / 1024)) MB)"
-    else ok "cert $t"; fi
-    certified=$((certified + 1))
-    continue
-  fi
-  # It does not check: is it `placeOK` that fails, and at which component?
-  an=$(LAKE="$LAKE" "$ROOT/Scc/Test/placediag.sh" --arch "$ARCH" "$cert" 2>"$t.diag.err")
-  case "$an" in
-    a[0-9]*)
-      if "$SCC" --arch "$ARCH" --cert "$t.fails.cert.lean" --cert-fails "${an#a}" -o "$t.fails.s" "$t.w" \
-            >/dev/null 2>"$t.fails.err" \
-          && LAKE="$LAKE" "$SCC" --arch "$ARCH" --check "$t.fails.cert.lean" >"$t.fails.check.out" 2>&1; then
-        uncertifiable=$((uncertifiable + 1)); echo "--   cert $t: not certifiable (fails PlaceOK: $an)"
-      else bad "cert $t" "placeOK fails at $an, but its certificate does not check: \
-$(head -c 2000 "$t.fails.check.out" 2>/dev/null)$(cat "$t.fails.err")"; fi ;;
-    *) bad "cert $t" "does not check (placeOK: ${an:-?}): $(head -c 2000 "$t.check.out")" ;;
-  esac
-done
+cert_phase
 
 # A tampered certificate does not check: one instruction of the embedded
 # assembler text made unlowerable (x64: `lock xaddq` -> `xaddq`, an unlocked
@@ -321,9 +487,4 @@ if [ "$ARCH" = x64 ]; then
   else bad "manual.tex" "$(tail -5 manual.log | tr '\n' ' ')"; fi
 fi
 
-# Every check is counted once: passed, failed, or (a certificate) not
-# certifiable, which is neither; the total does not move when a program's
-# certificate changes between certified and not certifiable.
-echo "$((pass + fail + uncertifiable)) checks: $pass passed, $fail failed, $uncertifiable not certifiable;" \
-  "certificates: $certified certified, $uncertifiable not certifiable"
-[ $fail -eq 0 ]
+summary

@@ -26,10 +26,10 @@ open Scc.Cert.Code1X64 (needOk1 callees fnCode1Ok fnOk1 starts fnOk1_of_fnCode1O
 /-- **`scc_rt_main`'s frame is at least `32` bytes** in any program: its
 registers alone take `32` bytes (16-aligned). -/
 theorem mainThread0_frame (ir : Scc.IR.Program) :
-    32 ≤ (frOf ir (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0)).size := by
+    32 ≤ (frOf ir (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0)).size := by
   simp only [frOf, Scc.Emit.X64.frameOf]
-  have : 32 ≤ (8 * ((Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0).params ++
-      (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0).blocks.flatMap fun b =>
+  have : 32 ≤ (8 * ((Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0).params ++
+      (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0).blocks.flatMap fun b =>
         b.insts.flatMap Scc.Emit.X64.instRegs ++ Scc.Emit.X64.termRegs b.term).eraseDups.length + 15) / 16 * 16 := by
     decide
   omega
@@ -76,7 +76,7 @@ theorem mainFrameU_of_placeOKAt {cfg : Scc.Config} {p : Prog} (hp : Scc.Lower.Ac
     (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size ≤ 12224 := by
   obtain ⟨rs, rt, -, hrt, hir, -⟩ := lowerAll_accepted1_x64 cfg hp hlow
   have hc := fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p sizes labelOffs)
-  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0 ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs := by
+  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs := by
     rw [hir]; simp only [Scc.Lower.Inv.progOf]; exact List.mem_append_left _ (mainThread0_mem hrt)
   obtain ⟨n, hn⟩ := mem_starts _ 0 hf
   obtain ⟨m, hm⟩ := mem_starts _ 0 hg

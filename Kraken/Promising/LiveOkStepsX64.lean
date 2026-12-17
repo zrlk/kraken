@@ -52,8 +52,8 @@ theorem toEv_total (ds : Decls) (e : Effects) : (toEv ds e).Total A tid iv := by
   | unimplemented => exact .fault _
   | syscall => exact .fault _
   | gp_unaligned => exact .fault _
-  | nonmem_load _ _ _ _ ih => exact .access fun _ => .load fun _ => ih _ _
-  | nonmem_store _ _ _ _ ih => exact .access fun _ => .store fun _ => ih _
+  | nonmem_load _ _ _ _ ih => exact .accessChecked fun _ => .load fun _ => ih _ _
+  | nonmem_store _ _ _ _ ih => exact .accessChecked fun _ => .store fun _ => ih _
   | undefined ret ih =>
     rename_i α inst
     cases inst with
@@ -64,9 +64,9 @@ theorem toEv_total (ds : Decls) (e : Effects) : (toEv ds e).Total A tid iv := by
   | require_read_access _ _ _ ih => exact ih _
   | require_write_access _ _ _ ih => exact ih _
   | require_exec_access _ _ ih => exact ih _
-  | sync_load _ _ _ _ _ _ ih => exact .access fun _ => .load fun _ => ih _ _
-  | sync_store _ _ _ _ _ _ ih => exact .access fun _ => .store fun _ => ih _ _
-  | rmw _ _ _ _ _ _ ih => exact .access fun _ => .rmw fun _ => ih _ _
+  | sync_load _ _ _ _ _ _ ih => exact .accessChecked fun _ => .load fun _ => ih _ _
+  | sync_store _ _ _ _ _ _ ih => exact .accessChecked fun _ => .store fun _ => ih _ _
+  | rmw _ _ _ _ _ _ ih => exact .accessChecked fun _ => .rmw fun _ => ih _ _
   | fence _ _ ih => exact .fence (ih _)
   | require_read_access_avx _ _ _ _ ih => exact ih _
   | require_write_access_avx _ _ _ _ ih => exact ih _

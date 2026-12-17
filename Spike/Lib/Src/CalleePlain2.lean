@@ -93,7 +93,7 @@ theorem callee_plain2 {p : Prog} (hacc : Accepted2 p = true) {j : Nat} {d : Decl
       rw [hx] at this; cases this
     · exact hcl
   simp only [callee2, Scc.Lower.callee1, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq] at hcl
-  obtain ⟨⟨-, hnm⟩, hne⟩ := hcl
+  obtain ⟨⟨⟨-, hnm⟩, -⟩, hne⟩ := hcl
   rw [hexcl] at hne
   have hdgm := List.mem_of_find?_eq_some hf
   have hdgn : dg.name = g := by simpa using List.find?_some hf

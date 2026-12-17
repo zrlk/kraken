@@ -56,6 +56,13 @@ def EvTree.AllInv {σ : Type} (G : Loc → Val → Prop) (Q : σ → Prop) : EvT
   | .devRead _ _ dl vals ret => ∀ v ∈ vals, G dl v ∧ (ret v).AllInv G Q
   | .devWrite _ _ dl wv ret => G dl wv ∧ ∀ u, (ret u).AllInv G Q
 
+/-- `AllInv` of an alignment-checked access: the unaligned branch is a fault. -/
+@[simp] theorem EvTree.allInv_accessChecked {σ : Type} {G : Loc → Val → Prop} {Q : σ → Prop} {ok : Bool}
+    {rule : String} {ds : Decls} {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ} :
+    (EvTree.accessChecked ok rule ds addr n k).AllInv G Q ↔ (ok = true → (EvTree.access ds addr n k).AllInv G Q) := by
+  unfold EvTree.accessChecked
+  cases ok <;> simp [EvTree.AllInv]
+
 theorem EvTree.allInv_map {σ τ : Type} (G : Loc → Val → Prop) (f : σ → τ) (Q : τ → Prop) :
     ∀ t : EvTree σ, (t.map f).AllInv G Q ↔ t.AllInv G (fun s => Q (f s))
   | .done _ => Iff.rfl

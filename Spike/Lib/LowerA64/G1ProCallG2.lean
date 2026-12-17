@@ -68,6 +68,8 @@ theorem proCallG2 (hp : Scc.Lower.Accepted2 p = true) (hown : Room2OwnStmt h hp)
   have htp : ∀ σ c, calleeJSO (R.callee (-((FC j d hd).cx.frame : Int)) (-D) 0) F'
       (_root_.Executable.labels (Ly).exe).label g tp q σ c → σ.regs.TPIDR_EL0 = tp :=
     fun σ c hJ => hJ.1.2.2.2.2
+  have hL8 : (limA tp).toNat % 8 = 0 := by
+    rw [hc'.htp]; exact hL8_TP0 h
   have hab := proW_abStC (FC j' dg hd')
     (ms := MSAt h (imms2Me Λ p) p IsNum J (ab2 p (Ly).lab) (fun _ => 0) (frm :: fs)) hI
     (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) hspec.2.1 hspec.1 (posOff_proL_FC hp h Λ j' dg hd' _) hspec.2.2 htp hc'.hR hc'.hal hlo' hc'.hhi hc'.hun

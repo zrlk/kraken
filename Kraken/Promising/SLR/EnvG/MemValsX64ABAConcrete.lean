@@ -176,6 +176,9 @@ theorem x64_treiber_aba_tagged_runner_faultFree_concrete {A : Arch} {fuel : Nat}
   x64_treiber_aba_tagged_runner_faultFree (layout := abaLayoutV) abaDeclsV_sized
     (by rw [symV_head]; decide)
     (by
+      show SharedEnv.Layout.Aligned [(symV "head", 16), (symV "A", 8), (symV "B", 8)]
+      rw [symV_head, symV_A, symV_B]; decide)
+    (by
       show abaDeclsV.AgreesOn [(symV "head", 16), (symV "A", 8), (symV "B", 8)]
       rw [symV_head, symV_A, symV_B]; decls_agrees_on)
     (abaThreadV_start (by decide) "p0" _ (by rw [labV_at 0]; decide))

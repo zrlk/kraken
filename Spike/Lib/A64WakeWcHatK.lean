@@ -121,7 +121,8 @@ theorem wake_wc_mid_hatK {t : UInt64} (hK : ms.K = some Scc.Sem.A64.abi)
             (tiQ (t2 (_root_.Executable.labels exe).label) c0 g) .e) s c ∧
               Pz (r1Of (_root_.Executable.labels exe).label) s.st.1)
           (fun s c => ∃ x, At exe endPc R' F' (tiX (_root_.Executable.labels exe).label
-            (tiQ (t2 (_root_.Executable.labels exe).label) c0 g) x) s c ∧ M s.st.1)) :
+            (tiQ (t2 (_root_.Executable.labels exe).label) c0 g) x) s c ∧ M s.st.1))
+    (ht8 : (t2 (_root_.Executable.labels exe).label + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms
       (fun s c => (∃ l A, At exe endPc R F (bX ms (_root_.Executable.labels exe).label J0 l A) s c ∧ Q l A c) ∧
         U (r1Of (_root_.Executable.labels exe).label) s ∧ TP t s)
@@ -149,7 +150,7 @@ theorem wake_wc_mid_hatK {t : UInt64} (hK : ms.K = some Scc.Sem.A64.abi)
     fun c0 cA m fr => SegW.of_imp fun hM =>
       ((wake_wc_sp3_segW hp hend hF hR hal (by omega) hhi (hWo.sp3 c0 cA m fr hM)
         (fun g => stOk_tpXa (hhdr c0 g)) (fun g => tcbOkGA_tpXa (htcb c0 g)) hFK hKR).seq
-        (wake_wc_sp4_pre_segW hp hend hF hR hal hlo hhi (hWo.sp4 c0 cA m fr hM) htid)).mono_post
+        (wake_wc_sp4_pre_segW (ht8 := ht8) hp hend hF hR hal hlo hhi (hWo.sp4 c0 cA m fr hM) htid)).mono_post
         fun _ _ h => ⟨(c0, cA, m, fr), h, hM⟩
   have hC : ∀ g, SegW (fun s c => W s c ∧ NoMsrAt s) K p lbl (tpXa ms t) (fun s c => NI g s c ∧ U (r1Of lab) s)
       (fun s c => ∃ c0 cA m fr, MidG S c0 cA ∧ FrG J0 fr ∧ FrMG J0 fr m ∧

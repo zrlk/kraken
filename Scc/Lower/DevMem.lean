@@ -31,6 +31,29 @@ check: WeakCore's checker accepts `b[i]` only when `i < k` is provable.
 `scc_rt_devmem_map(device handle, base)` (the bus word, or 0) and
 `scc_rt_devmem_unmap(device handle, bus word)` (the runtime's `SccRtDevmemMap`/`Unmap`).
 
+**Lending.** WeakCore's lending operations (the core forms its parser writes for
+`let x = lnNew[d, τ] h n else F` and `let p = lend[d, τ] h b n else F`, and `takeBack`, `devMapO`)
+are calls of kernel routine slots 18-23. A lendable buffer is an own array of `k` one-word cells
+(`U64`, `I64`, lanes: the front end refuses records), laid out as every array (`Scc/LAYOUT.md`
+§3): the cells from `b`, the header at `b − 8`. The routines (the runtime's, which keeps each
+buffer's length and mapping):
+
+* `scc_rt_ln_try(h, k)` (18) and `scc_rt_lend_try(h, k)` (21): the status word, 0 when the
+  runtime cannot create, or the device cannot take, `k` cells; the program takes its `else` branch;
+* `scc_rt_ln_new(h, k)` (19): the cells' address `b` of a new zero-filled lendable buffer of `k`
+  cells, with the word at `b − 8` free for the header; it does not return when it cannot (it is
+  called only after a nonzero `scc_rt_ln_try`); the lowering then stores the array header there;
+* `scc_rt_lend(h, q)` (20): `q = b` the cells' address; the bus word for the device. It does not
+  return when `q` is not the start of one of its own lendable buffers (WeakCore's `lend` never
+  fails, and memory of the heap must never be mapped). The token `Lent[d, c, k]` is `q` itself,
+  one scalar word;
+* `scc_rt_take_back(t, k)` (22): the cells' address of the buffer the token `t` names, now the
+  program's again; the lowering stores the header again (the device can reach its page);
+* `scc_rt_devmap_o(h, q)` (23): a read-only mapping of the own buffer at `q` for the device, its
+  bus word or 0; the buffer stays the program's (WeakCore peeks the argument). Unmap is slot 16.
+
+`check` keeps them to `--host raw` and x86-64 (`opTys`), as every device-memory routine.
+
 **Layout.** The integer cells of `τ` (`leaves`, in declared order, nested records flattened) are
 laid out flat by `Device.cellLayout`: each at its natural alignment, little-endian, the record
 padded to a multiple of 8 bytes. A nested record is not aligned as a whole, as a C struct would
@@ -228,6 +251,13 @@ def opTys : Op → List Ty
   -- no type; its bus word is a 64-bit cell's address), so `check` keeps them to `--host raw`
   | .ext (.devMap _ τ _) _ => [.ptr .dev τ]
   | .ext (.devUnmap _) _ => [.ptr .dev (.fix false .w64)]
+  -- the lending operations call the lending routines (slots 18-23): they count as naming device
+  -- memory, so `check` keeps them to `--host raw` and x86-64 (the buffer is an own array, and its
+  -- cells, lanes included, need not be device-memory cells: the bus word stands for the target)
+  | .ext (.lnTry ..) _ | .ext (.lnNew ..) _ | .ext (.lend ..) _ | .ext (.lendTry ..) _
+  | .ext (.takeBack ..) _ | .ext (.devMapO ..) _ => [.ptr .dev (.fix false .w64)]
+  -- handler binding's `rebind` calls the kernel routine of slot 17: kept to `--host raw`, x86-64
+  | .call "rebind" _ _ _ => [.ptr .dev (.fix false .w64)]
   | .null μ τ => [.ptrOpt μ τ]
   | .zero τ | .newBuf _ τ | .pack _ _ τ => [τ]
   | .packT _ σ τ => [σ, τ]

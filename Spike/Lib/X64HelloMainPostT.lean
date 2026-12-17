@@ -134,7 +134,8 @@ theorem hello_main_post_segWST {W : FragS isa} {K : State → State → Prop} {f
     (hWc : ∀ m1 σ1, (wcR R D).OK → FStable (wcR R D) (wcF R D F m1 σ1) →
       SegW (fun s c => W s c []) K p lbl (ms []) (At exe endPc (wcR R D) (wcF R D F m1 σ1)
         ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩,
-          wcJ0 (mWC (_root_.Executable.labels exe).label σC (JrT Jr t R)).J σ1⟩) (Q m1 σ1)) :
+          wcJ0 (mWC (_root_.Executable.labels exe).label σC (JrT Jr t R)).J σ1⟩) (Q m1 σ1))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWSP W K p lbl ms
       ((At exe endPc (mR R) (mF R F m0 σC)
         (pN (_root_.Executable.labels exe).label Jp Jp' J1 J2 J2' J3 J4 .s0)).at [fr])
@@ -143,7 +144,7 @@ theorem hello_main_post_segWST {W : FragS isa} {K : State → State → Prop} {f
   obtain ⟨hR', hF'⟩ := mR_ok hR hF hlo hhi m0 σC
   -- `wc_rodata`'s rest under `tpXa` inside `NoSetFsW`, the thread pointer kept
   have hpost := SegWP.keepTPN (W := fun s c => W s c [fr]) (K := K) (t := t) hK'
-    (hello_rodata_post_runW (W := NoSetFsW (fun s c => W s c [fr]) K) (ms := tpXa (ms [fr]) t) hp hend hF' hR'
+    (hello_rodata_post_runW (hlbl8 := hlbl8) (W := NoSetFsW (fun s c => W s c [fr]) K) (ms := tpXa (ms [fr]) t) hp hend hF' hR'
       (by show (-208 : Int) ≤ -40; decide) (by show (8 : Int) ≤ 8; decide)
       (x := ⟨lab ".Lscc_rt_main.x0", ⟨8, []⟩, retJH fr fun σ c => Jr σ c ∧ σ.regs.get64 .rbp = R.addr (-8)⟩)
       (show SO.le ⟨8, []⟩ ⟨8, []⟩ = true by decide) (rdPostW_noMsr hp hend hW.rd) hbp hra

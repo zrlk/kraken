@@ -208,11 +208,12 @@ theorem hello1_setup_main_closedWS {W : FragS isaLSE2} {K : State → State → 
       (J2 m0 σC) (J3 m0 σC) (J4 m0 σC) (Jr m0 σC) (Jw m0 σC))
     (hsW : MAbStub W K p lbl ms exe endPc R F [])
     (hsH : HAbStub W K p lbl ms exe endPc R F (setupFrame e env)
-      (mRdJ0 (mNC (_root_.Executable.labels exe).label (rdJ' g)).J)) :
+      (mRdJ0 (mNC (_root_.Executable.labels exe).label (rdJ' g)).J))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms ((At exe endPc R F (mainE0 (_root_.Executable.labels exe).label g)).at [])
       (fun _ _ _ => False) :=
   have hlo' : R.lo ≤ -336 := by simp only [setupL] at hlo; omega
-  (hello1_setup_main_segWS hp hend hF hR hal (by omega) hhi hK hd hu hg hWe hPre hret hPost).seq
+  (hello1_setup_main_segWS (hlbl8 := hlbl8) hp hend hF hR hal (by omega) hhi hK hd hu hg hWe hPre hret hPost).seq
     ((hello1_mAb_segWS hF hR hal (by omega) hhi hK hsW _).or_pre
       (hello1_heapAb_segWS hF hR hal hlo' hhi hK' hsH _))
 
@@ -246,12 +247,13 @@ theorem hello1_setup_closedWS {W : FragS isaLSE2} {K : State → State → Prop}
     (hsW : ∀ v, MAbStub W K p lbl ms exe endPc (swR v (-L) 0) (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v) [])
     (hsH : ∀ v, HAbStub W K p lbl ms exe endPc (swR v (-L) 0) (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v)
       (setupFrame e env)
-      (mRdJ0 (mNC (_root_.Executable.labels exe).label (rdJ' ⟨top, UInt64.ofBitVec tcb, c0⟩)).J)) :
+      (mRdJ0 (mNC (_root_.Executable.labels exe).label (rdJ' ⟨top, UInt64.ofBitVec tcb, c0⟩)).J))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms P0 (fun _ _ _ => False) := by
   refine hD.seq ((SegWS.exists_pre (P := fun v : {v : BitVec 64 // v.toNat % 16 = 0 ∧ (swR v (-L) 0).OK} =>
       (At exe endPc (swR v.1 (-L) 0) (swFSL L rS top (limA (UInt64.ofBitVec tcb)) v.1)
         (mainE0 (_root_.Executable.labels exe).label ⟨top, UInt64.ofBitVec tcb, c0⟩)).at [])
-    fun v => hello1_setup_main_closedWS hp hend (fun m m' h hd' =>
+    fun v => hello1_setup_main_closedWS (hlbl8 := hlbl8) hp hend (fun m m' h hd' =>
         ⟨swF_stableL hfit hout m m' h.1 hd', stackOff_stable hfitS m m' h.2 hd'⟩) v.2.2 v.2.1
       (show -L ≤ -setupL by simp only [setupL] at hL ⊢; omega) (Int.le_refl _) hK hK' hd hu
       (g := ⟨top, UInt64.ofBitVec tcb, c0⟩) hc0
@@ -269,11 +271,12 @@ theorem hello1_main_post_closedWS {W : FragS isaLSE2} {K : State → State → P
     (hK : (ms []).K = some Scc.Sem.A64.abi) (hfr : fr.σs = [])
     {m0 : MachineData} {σC : AS} {Jp J1 J2 J3 J4 Jr Jw : AS → Ctl → Prop}
     (hPost : SetupPostP W K p lbl ms exe endPc R F fr m0 σC Jp J1 J2 J3 J4 Jr Jw)
-    (hsW : MAbStub W K p lbl ms exe endPc R F []) :
+    (hsW : MAbStub W K p lbl ms exe endPc R F [])
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms
       ((At exe endPc (mR R) (mF R F m0 σC) (pN (_root_.Executable.labels exe).label Jp J1 J2 J3 J4 .s0)).at [fr])
       (fun _ _ _ => False) :=
-  (hello1_main_post_segWS hp hend hF hR hal hlo hhi hK hfr hPost.hW hPost.hra hPost.hmem hPost.h1 hPost.h2
+  (hello1_main_post_segWS (hlbl8 := hlbl8) hp hend hF hR hal hlo hhi hK hfr hPost.hW hPost.hra hPost.hmem hPost.h1 hPost.h2
     hPost.h3 hPost.h4 hPost.hedge hPost.hlimW hPost.hsvc hPost.hedgeW hPost.hok).seq
     (hello1_mAb_segWS hF hR hal (by omega) hhi hK hsW _)
 

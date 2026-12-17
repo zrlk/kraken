@@ -1,0 +1,1 @@
+reject_sum_locmixed_shared.w:16:3: error: the shared cell type `Loc pub (Int * Ptr pub Int) + Unit` holds a locative inline, which is not supported: its base and offset words live in different regions and a racing access could tear them (in 'main', binding 'q')

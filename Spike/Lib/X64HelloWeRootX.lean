@@ -112,7 +112,13 @@ theorem hWe_rootXg (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     have e : (mR (RS helloLsw (TOP))).addr k = (RS helloLsw (TOP)).addr (-80 + k) :=
       Region.callee_addr _ (-80) (-208) 8 k
     rw [e]; exact hbRS _ (by omega) (by omega)
-  refine Spike.Lib.X64.HelloPh.WeSX.hWe_WSX (c0 := c0S lbs) (a := NT) (R := RS helloLsw (TOP))
+  refine Spike.Lib.X64.HelloPh.WeSX.hWe_WSX
+    (hL8 := by
+      show (Spike.Lib.X64.Flow.Ret0.limA (Spike.Lib.X64.Flow.Ret0.tpOf (Spike.Lib.X64.Flow.Ret0.pinA
+        (_root_.Executable.labels (Ly).exe).label + 0#64 + 8#64))).toNat % 8 = 0
+      rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]
+      exact (Ly).words_al _ ((Ly).fld_mem (i := 1) (by decide)))
+    (c0 := c0S lbs) (a := NT) (R := RS helloLsw (TOP))
     (Spike.Lib.X64.HelloPh.RootPlug.hp_H hpw i0 hpa hhp) (Spike.Lib.X64.HelloPh.RootPlug.hlo_H hpw i0 hlo)
     (Spike.Lib.X64.HelloPh.RootPlug.hΛ_H hpw i0) hlab (Spike.Lib.X64.HelloPh.RootPlug.hsite_H hpw i0 hpa hhp hlo)
     Spike.Lib.X64.HelloPh.ClH.cl (Spike.Lib.X64.HelloPh.StartGlue.x0WH_of_freeNH hlab rfl)

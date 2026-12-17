@@ -94,17 +94,20 @@ theorem set64_rcx_self (r : Reg64s) : r.set64 .rcx (r.get64 .rcx) = r := by
 /-- `lock cmpxchgl %ecx,(lock)` (position 3) as `SpinX64CmpxTrees.exec_cmpxchg`,
 with the shape of the machine state after it: only `%rax` and the flags
 change. -/
-theorem exec_cmpxchg' (st : State) (h : At st 3) (hdm : Mem.loadInt st.st.1.dmem (symC "lock") 4 = none) :
+theorem exec_cmpxchg' (st : State) (h : At st 3) (hdm : Mem.loadInt st.st.1.dmem (symC "lock") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symC "lock") = true) :
     ∃ g : Val → MachineData, (∀ v, ∃ x S, g v = { st.st.1 with regs := st.st.1.regs.set64 .rax x, status := S }) ∧
       (∀ v, (g v).status.zf = true ↔ BitVec.setWidth 32 v = eax st.st.1) ∧
       isa.exec st = some (.rmw .acqRel false ⟨symC "lock", 4⟩
         (fun old => if BitVec.setWidth 32 old = eax st.st.1 then
           some (BitVec.setWidth 128 (st.st.1.regs.get (.low .rcx .W32))) else none)
         fun v => .done (goto st (g v) (pcA 4))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [show pcA 4 = st.st.2 + .ofNat (Kraken.Layout.size Directive 3) from by rw [h.pc]; exact addrOf_step (by decide)]
   refine ⟨_, ?_, ?_, by
     x64cell h 3 cmpxImageV [cmpxImageV, Kraken.Promising.X64.EnvG.CmpxAbs.cmpxWorkerV]
-      [label_worker, label_done, hdm, symC]; rfl⟩
+      [label_worker, label_done, hdm, symC, EvTree.accessChecked, hal_ok0, hal_ok1]; rfl⟩
   · intro v
     by_cases e : BitVec.setWidth 32 v = st.st.1.regs.get (.low .rax .W32)
     · refine ⟨st.st.1.regs.get64 .rax, ?_, ?_⟩
@@ -415,16 +418,16 @@ theorem noXcl {t : Thread isa} (hS : SInv t.st) : ∀ tree, isa.exec t.st = some
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_xor _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; exact fun _ => trivial
   · rw [exec_movc _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
-  · obtain ⟨g, -, h⟩ := exec_cmpxchg _ (hSt.at (by decide) (by decide) hpc) hSt.dl
+  · obtain ⟨g, -, h⟩ := exec_cmpxchg _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al
     rw [h] at hex; cases hex; exact fun _ => trivial
   · rw [exec_jne _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
-  · obtain ⟨g, -, h⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨g, -, h⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [h] at hex; cases hex; exact ⟨rfl, fun _ => trivial⟩
   · obtain ⟨md, -, h⟩ := exec_add _ (hSt.at (by decide) (by decide) hpc)
     rw [h] at hex; cases hex; trivial
-  · obtain ⟨v, md, -, h⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨v, md, -, h⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [h] at hex; cases hex; exact fun _ => trivial
-  · rw [exec_unlock _ (hSt.at (by decide) (by decide) hpc) hSt.dl] at hex; cases hex; exact fun _ => trivial
+  · rw [exec_unlock _ (hSt.at (by decide) (by decide) hpc) hSt.dl hSt.al] at hex; cases hex; exact fun _ => trivial
   · rw [exec_jmp _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
   · have := stepOne_end hSt hpc Arch.tso 0 default
     simp [stepOne, hex] at this
@@ -557,7 +560,7 @@ theorem step_3 (hpc : t.st.st.2 = pcA 3) :
       oc.thread.wview = (t.wview.setIfInBounds 16 Y).setIfInBounds 0 ν) ∨
     (oc.thread.st.st.2 = pcA 4 ∧ oc.thread.st.st.1.status.zf = true) := by
   have hat := hS.st.at (by decide) (by decide) hpc
-  obtain ⟨g, hg, hz, hex'⟩ := exec_cmpxchg' _ hat hS.st.dl
+  obtain ⟨g, hg, hz, hex'⟩ := exec_cmpxchg' _ hat hS.st.dl hS.st.al
   obtain ⟨tree, st, c', hex, hr, hfi, hm⟩ := stepOne_fi Arch.tso hs ho
   rw [hex'] at hex
   obtain rfl := Option.some.inj hex

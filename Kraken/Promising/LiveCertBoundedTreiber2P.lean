@@ -35,7 +35,8 @@ the existing fixed-fuel `term_sem_genP` at fuel `certF n` becomes the fuel-free
   step (`StepOK.rank`) and starts at most `42 + 20 N` (`rk_le`).
   `CertBounded.certBoundedFrom_of_soloRank` concludes.
 -/
-import Kraken.Promising.LiveTermTreiber2P
+import Kraken.Promising.LiveTermTreiber2PF
+import Kraken.Promising.SLR.ChainK.InfTwin
 import Kraken.Promising.LiveCertBounded
 
 namespace Kraken.Promising.Live.CertBoundedTreiber2P
@@ -295,15 +296,25 @@ theorem certBounded_genP {states : List isa.State} {initMem : List (Loc × Val)}
   certBounded_genP' C (InvU.init hs)
 
 include C in
-/-- **Termination of `treiber2`-shaped workers on the fuel-free semantic
-machine, under every schedule** (`TermBoundSemU`, no fairness): every
-`TraceSemU` from the start configuration, whatever certification length each
-step uses, is final at one index `K`. From `term_sem_genP` at fuel
-`certF |states|` by `certBounded_genP` and `CertBounded.termTransfer`. -/
-theorem term_semU_genP {states : List isa.State} {initMem : List (Loc × Val)}
-    (hs : ∀ s ∈ states, Static W σ data t s ∧ s.st.2 = pcS W σ (startPos data)) :
-    TermBoundSemU Arch.armv8 (Config.init states initMem : Config isa) :=
-  termTransfer (certBounded_genP C hs) (term_sem_genP C t hs)
+/-- **Termination and fault freedom of `treiber2`-shaped workers on the
+fuel-free semantic machine, under every schedule** (`TermBoundSemU`, no
+fairness): every `TraceSemU` from the start configuration, whatever
+certification length each step uses, is final at one index `K`; and no
+configuration reachable on the fuel-free machine has a fault step. `top`
+and every node are 8-aligned and every 8-byte initial value is `0` or
+8-aligned. From `term_faultFree_genP` at fuel `certF |states|` by
+`certBounded_genP` and `CertBounded.termTransfer`, and at every fuel. -/
+theorem term_semU_genP (hat : EvTree.naturallyAligned 8 t = true) {states : List isa.State}
+    {initMem : List (Loc × Val)}
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true)
+    (hs : ∀ s ∈ states, Static W σ data t s ∧ s.st.2 = pcS W σ (startPos data) ∧
+      EvTree.naturallyAligned 8 s.st.1.regs.X1.toBitVec = true) :
+    TermBoundSemU Arch.armv8 (Config.init states initMem : Config isa) ∧
+      Config.FaultFreeSemInf Arch.armv8 (Config.init states initMem : Config isa) :=
+  ⟨termTransfer (certBounded_genP C fun s h => ⟨(hs s h).1, (hs s h).2.1⟩)
+      (TermTreiber2P.term_faultFree_genP C t hat hI hs).1,
+    Config.FaultFreeSemInf.of_forall fun _ => (TermTreiber2P.term_faultFree_genP C t hat hI hs).2⟩
 
 end Rank
 

@@ -146,7 +146,8 @@ theorem swUW_gen_dt {p : Prog} {lbl' : WeakMem.AllocLabel → Option Nat} {ms : 
       (∀ m, F' m → swFSL L rS top (limA (tpOf tcb)) v m ∧ CallerCells (swR v (-L) 0) (-8 - 0) (8 - L) 8 m) →
       UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K p lbl' ms exe endPc
         ((swR v (-L) 0).callee (-8 - 0) (8 - L) 8) F' mc.fn mc.Z D ZU Post
-        ((_root_.Executable.labels exe).label mc.sp0).toBitVec c0 (tpOf tcb)) :
+        ((_root_.Executable.labels exe).label mc.sp0).toBitVec c0 (tpOf tcb))
+    (hT8 : (limA (tpOf tcb)).toNat % 8 = 0 := by spike_al_nat) :
     SwUW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K p lbl' exe endPc R (fun m => F m ∧ StackM rS m) ms rS
       tcb top c0 L mc D ZU Post := by
   have h := hin
@@ -179,7 +180,7 @@ theorem swUW_gen_dt {p : Prog} {lbl' : WeakMem.AllocLabel → Option Nat} {ms : 
     · subst hv
       have hR := Region.callee_ok (kc := -8 - 0) (lo' := 8 - L) (hi' := 8) hok (by show -L ≤ _; omega) (by omega)
         (by show _ < (0 : Int); omega) (by show _ ≤ (0 : Int); omega)
-      exact MainUW.dt (Spike.Lib.X64.Rt.mainUW_gen hI hmain hC0 hPost hph hR
+      exact MainUW.dt (Spike.Lib.X64.Rt.mainUW_gen (hL8 := hT8) hI hmain hC0 hPost hph hR
         (Spike.Lib.LowerX64.addr_toNat_mod8 _ h8 (by decide)) (by show 8 - L ≤ _; omega)
         (by show (0 : Int) ≤ 8; decide) (by show (8 - L) % 8 = 0; omega) (by show (8 : Int) % 8 = 0; decide)
         hZ hZ8 hps hk hmr (fun _ h => h.1.1.2) hsub hfit
@@ -232,7 +233,8 @@ theorem userCallW_sw {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true) {fr : Scc.
     (hms : ∀ s : State, s.exe = exe → s.st.2 = lab Abort.overflow.exit → ms.abortAt s)
     (hK : ms.K = some Scc.Sem.X64.abi)
     (hwr : ∀ (R' : Region) (F' : MachineData → Prop), R'.lo ≤ -24 → 16 ≤ R'.hi →
-      ∀ c s c', At exe endPc R' F' (Abort.N lab Abort.overflow c .sys) s c' → Dt s) :
+      ∀ c s c', At exe endPc R' F' (Abort.N lab Abort.overflow c .sys) s c' → Dt s)
+    (hT8 : (limA (tpOf tcb)).toNat % 8 = 0 := by spike_al_nat) :
     ∀ v (F' : MachineData → Prop),
       (∀ m, F' m → swFSL L rS top (limA (tpOf tcb)) v m ∧ CallerCells (swR v (-L) 0) (-8 - 0) (8 - L) 8 m) →
       UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K [d] lbl ms exe endPc
@@ -245,7 +247,7 @@ theorem userCallW_sw {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true) {fr : Scc.
       Region.callee_ok hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
         (by show _ ≤ (0 : Int); omega)
     have hb8 : ((swR v (-L) 0).callee (-8 - 0) (8 - L) 8).base.toNat % 8 = 0 := addr_toNat_mod8 _ htop (by decide)
-    exact userCallW_main hd hf h1 hpro hr hbody hI hb8 hZ8 hD hD8 hphB hphP hC0 hmr (fun _ h => (hF' _ h).1.1.2)
+    exact userCallW_main (hL8 := hT8) hd hf h1 hpro hr hbody hI hb8 hZ8 hD hD8 hphB hphP hC0 hmr (fun _ h => (hF' _ h).1.1.2)
       hsub hfit
       (fun _ h hc => stackOff_callee hR hb8 (by show (8 - L) % 8 = 0; omega) (by show (8 : Int) % 8 = 0; decide)
         (by show 8 - L ≤ _; omega) (by omega) (by show _ < (8 : Int); omega) (by omega)

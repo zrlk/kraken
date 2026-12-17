@@ -12,7 +12,7 @@ from `consumer` to `cdone`, with the `.kl`'s `rbx = buf0` and `(tail)`,
   `ThreadRuleRXGS.ofSafelyEnvGTXM` (`EnvG/X64MaskLinkTake.lean`) from
   `spscProducerP_envGT`/`spscConsumerC_envGT` (`EnvG/X64SpscAbsVCGen.lean`);
   the phase-1 shapes and the halts are the masks', the fault-freedom the
-  image's (`spscImageV_noFaultCode`).
+  image's (`spscImageV_noFaultCode`, for naturally aligned words: rule H).
 - **Purity**: `spscProducerV_noNT`/`spscConsumerV_noNT` at the unmasked image.
 - **Final argument**: the x64 SPSC proof's (`SpscX.spsc_final`, `erase_spscInit`),
   unchanged.
@@ -83,9 +83,11 @@ theorem spscImageC_phase1 : Phase1TreeX Arch.tso (layout spscImageC) := by
     simp [_root_.Directive.interp, Kraken.Promising.X64.toEv, Phase1Shape, DetAccess, SingleAccessS, AccessFree]
 
 omit [Executable.ValidLayout (layout spscImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem spscImageV_noFaultCode : DirsNoFaultCode (layout spscImageV) := by
-  dirs_no_fault_code spscImageV spscCodeV spscDataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). -/
+theorem spscImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout spscImageV) := by
+  dirs_no_fault_code_in spscImageV hS spscCodeV spscDataV
 
 /-! ## The halts -/
 
@@ -161,9 +163,11 @@ def prodRuleA (P : SP) (hL : SpscLocs P) (tid : Nat) : ThreadRuleRXGS (I := isa)
   ThreadRuleRXGS.ofSafelyEnvGTXM (S := spscS P) (post := postPA P) spscImageP_mask (prodPlan_valid hL)
     (spscS_le16 P) spscImageP_phase1 (postPA_end P) (prodP_stuck _) (hB_PA P tid)
 
-/-- **The verbatim producer's rule excludes faults.** -/
-theorem prodRuleA_noFault (P : SP) (hL : SpscLocs P) (tid : Nat) : NoFaultRuleSX (prodRuleA P hL tid) :=
-  noFaultRule_ofSafelyEnvGTXM _ _ _ _ _ _ _ spscImageV_noFaultCode
+/-- **The verbatim producer's rule excludes faults**, for naturally aligned
+words. -/
+theorem prodRuleA_noFault (P : SP) (hL : SpscLocs P) (tid : Nat) (hal : (spscS P).Aligned) :
+    NoFaultRuleSX (prodRuleA P hL tid) :=
+  noFaultRule_ofSafelyEnvGTXM_in _ _ _ _ _ _ _ (spscImageV_noFaultCode hal)
 
 /-- The consumer's postcondition: the exit label and, under the clean flag,
 `Got 3`. -/
@@ -188,9 +192,10 @@ def consRuleA (P : SP) (hL : SpscLocs P) : ThreadRuleRXGS (I := isa) G₀ Arch.t
   ThreadRuleRXGS.ofSafelyEnvGTXM (S := spscS P) (post := postCA) spscImageC_mask (consPlan_valid hL)
     (spscS_le16 P) spscImageC_phase1 postCA_end (consC_stuck _) (hB_CA P)
 
-/-- **The verbatim consumer's rule excludes faults.** -/
-theorem consRuleA_noFault (P : SP) (hL : SpscLocs P) : NoFaultRuleSX (consRuleA P hL) :=
-  noFaultRule_ofSafelyEnvGTXM _ _ _ _ _ _ _ spscImageV_noFaultCode
+/-- **The verbatim consumer's rule excludes faults**, for naturally aligned
+words. -/
+theorem consRuleA_noFault (P : SP) (hL : SpscLocs P) (hal : (spscS P).Aligned) : NoFaultRuleSX (consRuleA P hL) :=
+  noFaultRule_ofSafelyEnvGTXM_in _ _ _ _ _ _ _ (spscImageV_noFaultCode hal)
 
 /-! ## The start -/
 

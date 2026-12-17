@@ -198,6 +198,11 @@ structure Decls where
   may set the flag until that is proved for the client
   (`Kraken/Litmus/KNOWN_GAPS.md`, "Gaps of `Reachable`"). -/
   pairUndeclOne : Bool := false
+  /-- Read by the AArch64 adapter only: the accesses are FEAT_LSE2's, so a
+  scalar or atomic access is single-copy atomic when its bytes lie in one
+  16-byte-aligned block (`Kraken.Promising.AArch64.atomicOK`). Set by
+  `Kraken.Promising.AArch64.isaLSE2`, never by a client. -/
+  lse2 : Bool := false
   deriving Repr, BEq, Hashable, Inhabited
 
 namespace Decls
@@ -440,6 +445,52 @@ def access {σ : Type} (ds : Decls) (addr : BitVec 64) (n : Nat) (k : Loc → Ev
 theorem access_empty {σ : Type} (addr : BitVec 64) (n : Nat) (k : Loc → EvTree σ) :
     access {} addr n k = k { addr, bytes := n } := rfl
 
+/-- Is an access of `n` bytes at `addr` naturally aligned (`addr` a multiple of
+`n`)? -/
+def naturallyAligned (n : Nat) (addr : BitVec 64) : Bool := addr.toNat % n == 0
+
+/-- A naturally aligned access of `n` bytes, `n` dividing `m`, lies inside one
+`m`-byte-aligned block. -/
+theorem naturallyAligned_block {n m : Nat} {addr : BitVec 64} (hn : n ∣ m) (hm : 0 < m)
+    (h : naturallyAligned n addr = true) : addr.toNat % m + n ≤ m := by
+  simp only [naturallyAligned, beq_iff_eq] at h
+  obtain ⟨k, hk⟩ := hn
+  have hn0 : 0 < n := Nat.pos_of_ne_zero (by rintro rfl; simp at hk; omega)
+  have h1 : (addr.toNat % m) % n = 0 := by rw [Nat.mod_mod_of_dvd _ ⟨k, hk⟩]; exact h
+  obtain ⟨j, hj⟩ := Nat.dvd_of_mod_eq_zero h1
+  have hlt : n * j < n * k := by rw [← hj, ← hk]; exact Nat.mod_lt _ hm
+  have hjk : j + 1 ≤ k := Nat.lt_of_mul_lt_mul_left hlt
+  have := Nat.mul_le_mul_left n hjk
+  rw [Nat.mul_add, Nat.mul_one] at this
+  omega
+
+/-- The second 8-byte piece of an 8-aligned 16-byte access is 8-aligned. -/
+theorem naturallyAligned8_add8 {a : BitVec 64} (h : naturallyAligned 8 a = true) :
+    naturallyAligned 8 (a + 8#64) = true := by
+  simp only [naturallyAligned, beq_iff_eq] at h ⊢
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_mod_of_dvd _ (by decide : 8 ∣ 2 ^ 64)]
+  omega
+
+/-- A 16-aligned address (`a % 16 = 0` on bit vectors) is naturally aligned for 16 bytes. -/
+theorem naturallyAligned16_of_mod {a : BitVec 64} (h : a % 16#64 = 0#64) : naturallyAligned 16 a = true := by
+  have := congrArg BitVec.toNat h
+  simp only [BitVec.toNat_umod, BitVec.toNat_ofNat] at this
+  simpa [naturallyAligned] using this
+
+/-- The fault of a shared access that the ISA does not make one single-copy
+atomic access (`rule` names the ISA's rule). -/
+def unalignedSharedMsg (rule : String) (n : Nat) (addr : BitVec 64) : String :=
+  s!"unaligned shared access: {n} bytes at 0x{addr.toHex} ({rule})"
+
+/-- `access` for a scalar or atomic access, which becomes one single-copy
+atomic event: a fault unless `ok`, the ISA's verdict that the hardware makes
+the access single-copy atomic (`X64.atomicOK`, `AArch64.atomicOK`). Kraken does
+not model a torn access; it refuses one. Accesses served by the thread's
+private memory never reach this. -/
+def accessChecked {σ : Type} (ok : Bool) (rule : String) (ds : Decls) (addr : BitVec 64) (n : Nat)
+    (k : Loc → EvTree σ) : EvTree σ :=
+  if ok then access ds addr n k else .fault (unalignedSharedMsg rule n addr)
+
 def map {σ τ : Type} (f : σ → τ) : EvTree σ → EvTree τ
   | .done s => .done (f s)
   | .fault m => .fault m
@@ -491,6 +542,23 @@ theorem NoDev.access {σ : Type} {ds : Decls} {addr : BitVec 64} {n : Nat} {k : 
     (h : ∀ l, (k l).NoDev) : (EvTree.access ds addr n k).NoDev := by
   unfold EvTree.access; split
   · exact h _
+  · trivial
+
+/-- A property of trees that holds of every fault holds of an
+alignment-checked access when it holds of the access whenever the check
+passes. -/
+theorem accessChecked_of {σ : Type} {P : EvTree σ → Prop} {ok : Bool} {rule : String} {ds : Decls}
+    {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ} (hf : ∀ m, P (.fault m))
+    (h : ok = true → P (access ds addr n k)) : P (accessChecked ok rule ds addr n k) := by
+  unfold accessChecked
+  split
+  · exact h ‹_›
+  · exact hf _
+
+theorem NoDev.accessChecked {σ : Type} {ok : Bool} {rule : String} {ds : Decls} {addr : BitVec 64} {n : Nat}
+    {k : Loc → EvTree σ} (h : ∀ l, (k l).NoDev) : (EvTree.accessChecked ok rule ds addr n k).NoDev := by
+  unfold EvTree.accessChecked; split
+  · exact NoDev.access h
   · trivial
 end EvTree
 

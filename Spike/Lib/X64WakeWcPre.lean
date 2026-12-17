@@ -300,7 +300,7 @@ theorem wake_wc_pre_segW {W : Frag isa} {K : State → State → Prop}
   obtain ⟨h0, hgap⟩ := hin
   let lab := (_root_.Executable.labels exe).label
   have e26 : lab ".Lwc_main.x0" = lab ".Lwc_main.entry" + Int64.ofNat 26 := label_labelGapB hp hgap
-  refine SegW.seq (prologue_seg_ofW hp hend wake_wcPro (nb := ⟨lab ".Lwc_main.entry", oWR, wcJ J0⟩)
+  refine SegW.seq (prologue_seg_ofW (hfs8 := fun σ c hJ => (hlim σ c hJ).al) hp hend wake_wcPro (nb := ⟨lab ".Lwc_main.entry", oWR, wcJ J0⟩)
     (by decide) hF hR
     (by show R.lo ≤ -8 - (64 : Int64).toInt; rw [show (64 : Int64).toInt = 64 from rfl]; omega) (by omega)
     (by decide) rfl (by show SO.le oWR (oF 64) = true; decide) hW.pro ?_)

@@ -194,6 +194,16 @@ theorem sp0stW_wcG (a : BitVec 64) {ms : Spike.Lib.MemSide isaLSE2} {J0 : Spike.
   rw [boxSt_eq] at h3
   have hf := Spike.Lib.A64.Rt.PhOfTab.step_of_factOk hlab (wcW_fact hΛ (f := .step ".L21_wc_main.sp0" 3) (by decide))
   refine NodeW.ofAll (fun σ => σ.slot (-72)) fun A => ?_
+  by_cases hA8 : A.toNat % 8 = 0
+  case neg =>
+    rintro s c ⟨-, -, -, -, σ, -, -, hJ, rfl⟩
+    obtain ⟨q, o, -, -, -, e⟩ := slot_box hJ
+    refine absurd ?_ hA8
+    have hh8 := q.2.toS.heap8
+    have ho := q.2.toS.off
+    rw [q.2.one] at ho
+    rw [e]
+    exact Spike.Lib.Align.toNat_of_al (Spike.Lib.Align.al_ofNat (by omega))
   by_cases hA : BoxOk Λ L a F A
   case neg =>
     rintro s c ⟨-, -, -, -, σ, -, -, hJ, rfl⟩
@@ -203,7 +213,7 @@ theorem sp0stW_wcG (a : BitVec 64) {ms : Spike.Lib.MemSide isaLSE2} {J0 : Spike.
   refine nodeW_wcG (TkW := fun _ => False) (rS := rS) hlab hsite
     (Spike.Lib.A64.Rt.nodeW_st_pre (instOkW hp hlo a (fun _ => False) hsite (rS := rS)) (Λ := Λ) (rS := rS)
       (lbl := fun _ => none) (ownOf := ownW L a) (fun _ => rfl) (by rw [hp]; exact h3) rfl rfl c0N_cfacts hf.1
-      (fun _ _ h => h) hf.2 ?_ hmw hun hno) (freeK hlab (by free_dec)) ?_ ?_
+      (fun _ _ h => h) hf.2 ?_ hmw hun hno (ha8 := hA8)) (freeK hlab (by free_dec)) ?_ ?_
   · rintro σ c ⟨-, c', hJ, rfl⟩
     exact rAddr_box hJ
   · have := freeK hlab (l := ".L21_wc_main.sp0") (k := 4) (by free_dec)
@@ -211,7 +221,7 @@ theorem sp0stW_wcG (a : BitVec 64) {ms : Spike.Lib.MemSide isaLSE2} {J0 : Spike.
   · rintro s c ⟨h1, h2, h3', h4', σ, hAb, hF, hJ, hsA⟩
     have hc := cell1 hp h3 h1 h2 h4'
     have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs .X10 0 = A := by rw [hAb.regs, rAddr_box hJ, hsA]
-    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_str hc ha' (hun _ hF), fun s' hu => ?_⟩
+    refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_str hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat hA8), fun s' hu => ?_⟩
     · cases h
     · rw [h3', EvTree.access_empty] at hu
       obtain ⟨_, hu⟩ := hu
@@ -225,7 +235,8 @@ theorem proW_wcG (a : BitVec 64) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo
     {ms : Spike.Lib.MemSide isaLSE2} {J0 : Spike.Lib.A64.Flow.AS → Spike.Lib.Ctl → Prop} {tp : UInt64}
     (htp : ∀ σ c, J0 σ c → σ.regs.TPIDR_EL0 = tp)
     (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 Λ) false ⟨Spike.Lib.A64.Flow.Ret0.limA tp, 8⟩ = true)
-    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.Ret0.limA tp) 8 = none) :
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.Ret0.limA tp) 8 = none)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Flow.ProW (fun s _ => SFactsSt2 Λ (Spike.Lib.A64.PhRec.μ L) (ownG L a) s)
       (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F ms (L.lab "wc_main") 80 8 ".L21_wc_main.stack_grow"
       [(.X0, 0)] J0 := by
@@ -257,7 +268,7 @@ theorem proW_wcG (a : BitVec 64) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo
       (Spike.Lib.A64.Rt.nodeW_ldr_pre (instOkW hp hlo a (fun _ => False) hsite (rS := rS)) (Λ := Λ) (rS := rS)
         (lbl := fun _ => none) (by rw [hp]; exact bLd) rfl
         (by show L.lab "wc_main" + 4 + 4 = _; rw [Spike.Lib.A64.Rt.MainU.pc2, esc]) c0N_cfacts hf.1
-        (fun _ _ h => h) hf.2 ?_ hmr hun) f2 f3 ?_
+        (fun _ _ h => h) hf.2 ?_ hmr hun (ha8 := hL8)) f2 f3 ?_
     · rintro σ c ⟨-, c', σ0, hJ0, rfl⟩
       rw [Spike.Lib.A64.Flow.rAddr_chkRegs]; exact Spike.Lib.A64.Flow.Ret0.tcbA_limA (htp _ _ hJ0)
     · rintro s c ⟨h1, h2, h3', h4', σ1, hAb, hF, σ0, hJ0, he⟩
@@ -265,7 +276,7 @@ theorem proW_wcG (a : BitVec 64) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo
         (by rw [h4']; show L.lab "wc_main" + 4 + 4 = _; rw [Spike.Lib.A64.Rt.MainU.pc2, esc])
       have ha' : Spike.Lib.A64.Flow.rAddr s.st.1.regs .X10 8 = Spike.Lib.A64.Flow.Ret0.limA tp := by
         rw [hAb.regs, he, Spike.Lib.A64.Flow.rAddr_chkRegs]; exact Spike.Lib.A64.Flow.Ret0.tcbA_limA (htp _ _ hJ0)
-      refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_ldr hc ha' (hun _ hF), fun s' hu => ?_⟩
+      refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_ldr hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat hL8), fun s' hu => ?_⟩
       · cases h
       · rw [h3', EvTree.access_empty] at hu
         obtain ⟨_, hu⟩ := hu

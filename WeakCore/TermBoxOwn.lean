@@ -252,7 +252,7 @@ theorem newBoxOwn_of :
     have h1 := TermTyped.certified_promAboveSt X.cert X.e3
     rw [X.e1, X.e2] at h1
     exact h1
-  have hwr := tstep_wrV X.hr hw hm.2.2.1 hpa
+  have hwr := tstep_wrVA X.hr hw hm.2.2.1 hpa
   intro l B hf hB' w hwB a g e
   have hbt := Z.2.2.1.2.2.2.2.2.2.2.2.2.1.2.1.1 l B hB'
   obtain ⟨o, ho⟩ := List.mem_iff_getElem?.1 hwB
@@ -408,7 +408,7 @@ theorem boxFrOwnT_of :
       TermBoxZ.BoxFrOwn Eg c → TermBoxZ.BoxFrOwn (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') c' := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z hbo
   have G := TermInterf.gfoot_of X Y Z
-  have hmono : th.vs.vWr ≤ r.2.2.vs.vWr := (TermTyped.tstep_wrUp _ _ _ _ r X.hr).1
+  have hmono : th.vs.vWr ≤ r.2.2.vs.vWr := (TermMain.tstep_wrUpA X.hr).1
   intro l B hB th' hth'
   rcases G.2.2.1 l with eb | ⟨hf, hb0, B', hB', hown⟩
   · have hB0 : Eg.box l = some B := by rw [← eb]; exact hB
@@ -441,8 +441,8 @@ theorem boxFrLeT_of :
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z hbl
   have G := TermInterf.gfoot_of X Y Z
   have hsz : c.mem.size ≤ c'.mem.size := by
-    rw [X.e1]; exact (TermLiveProps.tstep_ext _ _ _ _ r X.hr).mem.size
-  have hv : r.2.2.vs.vWr ≤ c'.mem.size := by rw [X.e1]; exact TermStepper.tstep_vWr X.hr (X.inv.vwr i th X.hth)
+    rw [X.e1]; exact (TermMain.tstep_extA X.hr).mem.size
+  have hv : r.2.2.vs.vWr ≤ c'.mem.size := by rw [X.e1]; exact TermMain.tstep_vWrA X.hr (X.inv.vwr i th X.hth)
   intro l B hB
   rcases G.2.2.1 l with eb | ⟨hf, hb0, B', hB', -⟩
   · have hB0 : Eg.box l = some B := by rw [← eb]; exact hB

@@ -187,12 +187,13 @@ theorem ti2_offW (Dt : State → Prop) (frM : TermRun.Frame) (hΛ : L.Λ.abortLb
     (hXs : ∀ s, pcOf s = (L.lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat →
       Scc.Sem.Kernel.siteRange abi s = rS → F s.st.1 → P s.st.1 →
       (∀ k, (R.callee (-48 - 0) (-200) 8).Off k →
-        (Mem.loadInt s.st.1.dmem ((R.callee (-48 - 0) (-200) 8).addr k) 8).isSome) → X0 s) :
+        (Mem.loadInt s.st.1.dmem ((R.callee (-48 - 0) (-200) 8).addr k) 8).isSome) → X0 s)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TiWAtP (fun s _ => OffW ar s) (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc R F (StackM rS) q x8L P i := by
   exact tiWAtP_c0' (c0' := c0) (fun _ _ hw => offW_of_wsh hw hh)
     (ti2_WSPH (Ctx := fun _ _ _ => False) (lsize := fun _ => 0) (Dt := Dt) (frM := frM) hp hlo hlab hsite hcl hc0
       hpl0 hPl hX0 hbdI hΛ hs hro hR hRlo hhi hFr { q with c0 := c0 } rfl hmF hunF hnoF hra hrS hsub hSM hSMt
-      hoffT hoffL hoffX hXs)
+      hoffT hoffL hoffX hXs (htcb8 := htcb8))
 
 /-- **`ti2_WSPH`'s obligations inside `WSH ∧ OffW`** (`tiWAtP_and` of `ti2_WSPH` and `ti2_offW`). -/
 theorem ti2_WSPH_off (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep L a)
@@ -217,14 +218,15 @@ theorem ti2_WSPH_off (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep 
     (hXs : ∀ s, pcOf s = (L.lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat →
       Scc.Sem.Kernel.siteRange abi s = rS → F s.st.1 → P s.st.1 →
       (∀ k, (R.callee (-48 - 0) (-200) 8).Off k →
-        (Mem.loadInt s.st.1.dmem ((R.callee (-48 - 0) (-200) 8).addr k) 8).isSome) → X0 s) :
+        (Mem.loadInt s.st.1.dmem ((R.callee (-48 - 0) (-200) 8).addr k) 8).isSome) → X0 s)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TiWAtP (fun s c => WSH L a ar p Dt Cl Ctx lbl lsize frM X0 s c ∧ OffW ar s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F (StackM rS) q x8L P i := by
   intro i
   have hO := ti2_offW hp hlo hlab hsite hcl hc0 hpl0 hPl hX0 hbdI Dt frM hΛ hs hro hR hRlo hhi hFr q hh hmF hunF
-    hnoF hra hrS hsub hSM hSMt hoffT hoffL hoffX hXs i
+    hnoF hra hrS hsub hSM hSMt hoffT hoffL hoffX hXs (htcb8 := htcb8) i
   have hW := ti2_WSPH (Ctx := Ctx) (lsize := lsize) (Dt := Dt) (frM := frM) hp hlo hlab hsite hcl hc0 hpl0 hPl hX0
-    hbdI hΛ hs hro hR hRlo hhi hFr q hq hmF hunF hnoF hra hrS hsub hSM hSMt hoffT hoffL hoffX hXs i
+    hbdI hΛ hs hro hR hRlo hhi hFr q hq hmF hunF hnoF hra hrS hsub hSM hSMt hoffT hoffL hoffX hXs (htcb8 := htcb8) i
   exact tiWAtP_and hW hO
 
 end Gen

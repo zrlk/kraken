@@ -48,7 +48,7 @@ theorem ownLdop_ndWA {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} 
   have hc : CellAt s (ldopDir op k rs rt b) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨hb, hS, hL⟩ := hedge _ σ c hA hD hJ
   have hb' : (s.st.1.regs.getXReg b).toBitVec = A := by rw [hA.regs]; exact hb
-  have hex := exec_ldop hc (by rw [hb']; exact hS.unmapped _ hD)
+  have hex := exec_ldop hc (by rw [hb']; exact hS.unmapped _ hD) (by rw [hb']; exact Spike.Lib.Align.al_of_toNat hS.al)
   rw [hb', access_agrees (agrees_of_decls hdc _ _)] at hex
   refine .rtRmw k _ _ _ c hex hS.rt hS.mp (.refl c) fun old _ ho => ?_
   obtain rfl := ho _ (hown s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩)
@@ -76,7 +76,7 @@ theorem ownSwp_ndWA {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {
     (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨hb, hS, hL⟩ := hedge _ σ c hA hD hJ
   have hb' : (s.st.1.regs.getXReg b).toBitVec = A := by rw [hA.regs]; exact hb
-  have hex := exec_swp hc (by rw [hb']; exact hS.unmapped _ hD)
+  have hex := exec_swp hc (by rw [hb']; exact hS.unmapped _ hD) (by rw [hb']; exact Spike.Lib.Align.al_of_toNat hS.al)
   rw [hb', access_agrees (agrees_of_decls hdc _ _)] at hex
   refine .rtRmw k _ _ _ c hex hS.rt hS.mp (.refl c) fun old _ ho => ?_
   obtain rfl := ho _ (hown s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩)
@@ -102,7 +102,7 @@ theorem ownLdr_ndWA {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {
   have hc : CellAt s (ldrDir t b i) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨ha, hS, hL⟩ := hedge _ σ c hA hD hJ
   have ha' : rAddr s.st.1.regs b i = A := by rw [hA.regs]; exact ha
-  have hex := exec_ldr_agrees hc ha' (hS.unmapped _ hD) (agrees_of_decls hdc _ _)
+  have hex := exec_ldr_agrees hc ha' (hS.unmapped _ hD) (Spike.Lib.Align.al_of_toNat hS.al) (agrees_of_decls hdc _ _)
   refine .rtLoad _ _ _ c hex hS.rt hS.mp (.refl c) fun w _ ho => ?_
   obtain rfl := ho _ (hown s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩)
   rw [setWidth_128_64]; exact land_ldStep hF he hn hdc hpc hA hD hL

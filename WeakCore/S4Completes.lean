@@ -82,7 +82,17 @@ theorem step_backH {c c' : Cfg} {l : Nat × Lbl} (h : mstepH p k arch c l c') (h
   rcases mstepH_cases h with h | ⟨-, hh, -⟩
   · exact step_back h hl
   · intro j th' t hj ht
-    obtain ⟨th0, th1, h0, h1, -, -, ho, -, -, hm⟩ := hh.st
+    rcases hh.st with hA | ⟨th0, th1, h0, h1, -, -, ho, -, -, hm⟩
+    · obtain ⟨_, th1, -, h1, -, -, ho, -, -, -, hp1, -⟩ := hA.st
+      match Nat.decEq j l.1 with
+      | isTrue hji =>
+        subst hji
+        rw [h1] at hj
+        obtain rfl := Option.some.inj hj
+        rw [hp1] at ht; simp at ht
+      | isFalse hji =>
+        rw [ho j hji] at hj
+        exact ⟨th', hj, ht⟩
     match Nat.decEq j l.1 with
     | isTrue hji =>
       subst hji
@@ -122,7 +132,13 @@ theorem thr_enabled
     · rw [hterm] at hcore; simp [restrictedCoreOK, opAllocates] at hcore
     · have hpk : n ≠ .park := by rintro rfl; rw [hterm] at hcore; simp [restrictedCoreOK] at hcore
       obtain ⟨rt, ws, hev⟩ := site_eval hterm hT hi a (.inr (.inr ⟨n, rfl⟩))
-      obtain ⟨rs, hadm⟩ := exists_admits n i ws c.trace
+      -- a restricted body does not allocate: `restrictedCoreOK` refuses `isMapping` ⊇ `isAlloc`
+      have hna : n.isAlloc = false := by
+        cases hal : n.isAlloc
+        · rfl
+        · rw [hterm] at hcore
+          simp [restrictedCoreOK, opAllocates, ExtName.isMapping_of_isAlloc hal] at hcore
+      obtain ⟨rs, hadm⟩ := exists_admits n hna i ws c.trace
       exact ⟨_, .inr (.inr ⟨x, n, a, e, th, rt, ws, rs, hth, hterm, fun _ => hnp, .inl hpk, hev, hadm,
         ⟨_, .refl _, by rw [extCfg_noPromises hth, hnp]; rfl⟩, rfl⟩)⟩
   · have hPSc : TermScope.ProgScopeOK p = true := TermScope.ProgScopeOKW.scope O.progScope

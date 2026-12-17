@@ -192,13 +192,15 @@ theorem newStore_ndW {W : Frag isa} {K : State → State → Prop} {n : ND} {b r
         c.hold = some (ms.ctr, wold) ∧ TermRun.numOf [wold] = some old ∧
         (bAddr σ.regs b k).toNat = ms.heap + 16 * old + ms.off 1 ty ∧ old + ms.units 1 ty ≤ ms.cells ∧
         ∀ l, lbl l = none → Hit (Eb l (bAddr σ.regs b k).toNat) ⟨n.pc + Int64.ofNat z, n.o, σ⟩
-          ⟨e, (x, .ptr .own ty, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) :: c.env, none⟩) :
+          ⟨e, (x, .ptr .own ty, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) :: c.env, none⟩)
+    (hal : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c → (bAddr σ.regs b k).toNat % 8 = 0 := by
+      intro _ _ _ _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (stDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨hN, hmp, hdm, x, a, ty, e, w, wold, old, ht, hev, hu, hv, hh, hold, hAeq, hcl, hX⟩ := hedge _ σ c hA hD hJ
   have ha : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_store_agrees hc ha (by exact hdm) (agrees_of_decls hdc _ _)
+  have hex := exec_store_agrees hc ha (by exact hdm) (Spike.Lib.Align.al_of_toNat (hal _ σ c hA hD hJ)) (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64, hA.regs] at hex
   have hs1 : after s z s.st.1 = { s with st := (s.st.1, n.pc + Int64.ofNat z) } := by
     simp only [after, hpc]

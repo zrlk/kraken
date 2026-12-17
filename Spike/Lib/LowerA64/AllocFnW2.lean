@@ -166,7 +166,7 @@ theorem ctrRow_alloc_n4 (hF : Spike.Lib.A64.Flow.FStable R F)
     obtain ⟨⟨rfl, hF, hn28⟩, h10, h9⟩ := hJ
     exact ⟨h10, hq.rt, hq.mp, hmem _ hD, q.x, q.a, q.τ, q.e, q.ta, q.ws, q.n, hq.term, hq.ev,
       hq.num, hq.hold, by rw [getRegOrZr_x]; exact h9, fun old hG hle hlo =>
-        ⟨hq.grow old hG hle, .inl ⟨(), rfl, rfl, _, rfl, hle, hF, hn28, rfl, hlo⟩⟩⟩) hAt
+        ⟨hq.grow old hG hle, .inl ⟨(), rfl, rfl, _, rfl, hle, hF, hn28, rfl, hlo⟩⟩⟩) hAt hq.ctr8
 
 /-- **The counter add's row landing in `X`** (`allocW2`'s `hctx`) from the
 allocator's node `n4` in `X` (`hX`; `ctrRow_alloc_n4`): only the add's

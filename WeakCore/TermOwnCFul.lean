@@ -130,17 +130,23 @@ theorem tctx_fulCls {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {
     (hm : MemInv (gOf p k arch c i) (CE η) (stOf c.mem c.pairs th)) :
     ∀ (t : Ts) (m : Msg), t ∈ th.promises → t ∉ r.2.2.promises → c.mem[t]? = some m →
       ¬ WordUnit (CE η) m.loc → TermPiece.OpTgtP th m.loc.label ∨ TermOwnCR5.RmwAtomC (CE η) m.loc := by
-  have hs0 := hsc X Y
-  obtain ⟨-, -, hE, hT, htv, hF, -⟩ := Y
-  have hFi : FInv ρ η th.σs (Resume p th.stack) cx th.env :=
-    FInvR_FInv (htv.2.2.2.2.2.2.2)
-      (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) hF
-  intro t m ht hn hmt hnw
-  rcases hs0 with hs | hR
-  · exact tstep_fulCls hE hT.1 htv hFi hm hs X.hr t m ht hn hmt hnw
-  · have hk := frame_keep hR hT.1 hT.2 hF hE htv hm r X.hr
-    have hk2 : r.2.2.promises = th.promises := hk.2.1
-    exact absurd (hk2 ▸ ht) hn
+  rcases X.hr with hr0 | hA
+  · have hs0 := hsc X (TermMain.hna_of_tstep hr0) Y
+    obtain ⟨-, -, hE, hT, htv, hF, -⟩ := Y
+    have hFi : FInv ρ η th.σs (Resume p th.stack) cx th.env :=
+      FInvR_FInv (htv.2.2.2.2.2.2.2)
+        (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) hF
+    intro t m ht hn hmt hnw
+    rcases hs0 with hs | hR
+    · exact tstep_fulCls hE hT.1 htv hFi hm hs hr0 t m ht hn hmt hnw
+    · have hk := frame_keep hR hT.1 hT.2 hF hE htv hm r hr0
+      have hk2 : r.2.2.promises = th.promises := hk.2.1
+      exact absurd (hk2 ▸ ht) hn
+  · obtain ⟨-, -, -, hp, -, -⟩ := TermMain.allocRes_shape hA
+    intro t m ht
+    rw [hp] at ht
+    cases ht
+
 
 #print axioms tctx_fulCls
 
@@ -150,13 +156,13 @@ theorem caseB_ofG {Gu : TermGuardG.Guard} (hGd : TermGuardG.GuardOK Gu) (hsc : S
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs X Y hK hPA _ E' RSc RSh hF hMI hcovS l cl hold ho hpf0
     hs1 hpe o tw hPD hgt hKp
   -- coherence after the step lands on a message at its address
-  obtain ⟨m', hm', hml'⟩ := TermRiseLoc.tstep_riseLoc X.hr hgt
+  obtain ⟨m', hm', hml'⟩ := TermRiseLoc.tstep_riseLocA X.hr hgt
   have hm'r : r.1[r.2.2.vs.coh ⟨l, o⟩]? = some m' := hm'
   -- `K′` is a pre-step own promise, fulfilled by the step
   have hKlt : r.2.2.vs.coh ⟨l, o⟩ < c.mem.size := X.inv.plt i th _ X.hth hKp
   have hcm' : c.mem[r.2.2.vs.coh ⟨l, o⟩]? = some m' := by
     have h := Array.getElem?_eq_getElem hKlt
-    have h2 := (TermFul.tstep_grow X.hr).1 _ _ h
+    have h2 := (TermMain.tstep_growA X.hr).1 _ _ h
     rw [h]
     exact congrArg some (Option.some.inj (h2.symm.trans hm'r))
   have hKn : r.2.2.vs.coh ⟨l, o⟩ ∉ r.2.2.promises := by
@@ -206,7 +212,7 @@ theorem caseB_ofG {Gu : TermGuardG.Guard} (hGd : TermGuardG.GuardOK Gu) (hsc : S
         (by rw [h5]; exact Nat.le_refl o) (by rw [h5]; exact Nat.lt_succ_self o)⟩
     have hth0 : t0 ∉ r.2.2.promises := by
       intro h
-      have hm0r : r.1[t0]? = some m0 := (TermFul.tstep_grow X.hr).1 t0 m0 hm0'
+      have hm0r : r.1[t0]? = some m0 := (TermMain.tstep_growA X.hr).1 t0 m0 hm0'
       have h3 := hPA t0 h m0 hm0r
       rw [hm0loc] at h3
       exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le h3 hle)

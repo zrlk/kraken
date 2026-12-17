@@ -24,6 +24,7 @@ frame list. The twin of `Spike/Test/A64Hello1AllocArena.lean`.
 -/
 import Spike.Test.X64Hello1AllocAb
 import Spike.Test.X64Hello1Ctr
+import Spike.Lib.X64AllocG
 import Spike.Lib.X64Hello1WImp
 
 namespace Spike.Test.X64Hello1W0
@@ -101,13 +102,8 @@ theorem nodeW_wr_st {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc
     (he : lab l + Int64.ofNat off = p) (hp : n.pc = p)
     (ha : ∀ σ c m, n.J σ c → F m → Mem.loadInt m.dmem (bAddr σ.regs b k) 8 = none) :
     NodeW (fun s c => ∃ σ, n.J σ c ∧ F s.st.1 ∧ ∀ L, WrAt s L → L = ⟨bAddr σ.regs b k, 8⟩)
-      (fun _ _ => False) exe endPc R F n := by
-  rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJ⟩
-  rw [hp] at hpc
-  have hc := cellOf hI hb he hs hn hpc
-  have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_store_agrees hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
-  exact ⟨⟨σ, hJ, hD, fun L hL => wrAt_store hex hL⟩, fun _ h => h⟩
+      (fun _ _ => False) exe endPc R F n :=
+  Spike.Lib.X64.AllocG.nodeW_wr_st hI hb he hp ha
 
 /-- **A `lock xaddq %r, k(%b)`** of a word unmapped in private memory
 (`ha`) writes only the word at the abstract state's address. -/
@@ -116,13 +112,8 @@ theorem nodeW_wr_xadd {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K ok
     (he : lab l + Int64.ofNat off = p) (hp : n.pc = p)
     (ha : ∀ σ c m, n.J σ c → F m → Mem.loadInt m.dmem (bAddr σ.regs b k) 8 = none) :
     NodeW (fun s c => ∃ σ, n.J σ c ∧ F s.st.1 ∧ ∀ L, WrAt s L → L = ⟨bAddr σ.regs b k, 8⟩)
-      (fun _ _ => False) exe endPc R F n := by
-  rintro s c ⟨hs, hn, hdc, hpc, σ, hA, hD, hJ⟩
-  rw [hp] at hpc
-  have hc := cellOf hI hb he hs hn hpc
-  have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_xaddG_agrees (w := .W64) hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
-  exact ⟨⟨σ, hJ, hD, fun L hL => wrAt_rmw hex hL⟩, fun _ h => h⟩
+      (fun _ _ => False) exe endPc R F n :=
+  Spike.Lib.X64.AllocG.nodeW_wr_xadd hI hb he hp ha
 
 end Gen
 

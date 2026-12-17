@@ -1,1 +1,1 @@
-reject_devmap_restricted.w: error: type error in 'f': f: a restricted function violates the restricted rules
+reject_devmap_restricted.w: error: type error in 'f': f: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm, nor map, lend or take back a buffer

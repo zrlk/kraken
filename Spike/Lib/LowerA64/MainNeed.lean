@@ -85,9 +85,9 @@ def CfgNeedOkA (pcfg : Scc.Cert.PlaceOK.Config) : Bool :=
 any index: its three registers and the frame record take `40` bytes,
 16-aligned. -/
 theorem mainThread0_frameA (ir : Scc.IR.Program) (fi : Nat) :
-    48 ≤ (ctxOf ir fi (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0)).frame := by
+    48 ≤ (ctxOf ir fi (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0)).frame := by
   simp only [ctxOf, Scc.Emit.A64.fnCtx]
-  have h3 : (Scc.Emit.A64.funcRegs (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0)).length = 3 := by decide
+  have h3 : (Scc.Emit.A64.funcRegs (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0)).length = 3 := by decide
   rw [h3]
   have : Scc.Emit.A64.align16 (8 * 3 + 16) = 48 := by decide
   omega
@@ -137,7 +137,7 @@ theorem needOk1_of_fnOk1 {prog} {tbl : List Scc.Cert.NeedA64.Row}
 
 /-- **`scc_rt_main` calls `main`** (an entry returning an `Int`, no setup). -/
 theorem user_main_mem_calleesA :
-    Scc.Lower.Names.user "main" ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0)).1 := by
+    Scc.Lower.Names.user "main" ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0)).1 := by
   simp [callees, Scc.Lower.Inv.mainThread0, Scc.Lower.Inv.mainInsts, Scc.Lower.mainSetup, Scc.Lower.Inv.mainArgs]
 
 /-- **`main`'s row and `MainNeedOkA` from the placement check**: for an
@@ -159,10 +159,10 @@ theorem mainNeedOkA_of_placeOKAt {cfg : Scc.Config} {p : Prog} (hp : Scc.Lower.A
       MainNeedOkA (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need f.name = true := by
   obtain ⟨rs, rt, -, hrt, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted1_a64 cfg hp hlow
   have hc := fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p)
-  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0 ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs := by
+  have hg : Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 ∈ (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs := by
     rw [hir]; simp only [Scc.Lower.Inv.progOf]; exact List.mem_append_left _ (mainThread0_mem hrt)
   obtain ⟨m, hm⟩ := List.getElem_of_mem hg
-  have hgz : (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0, m) ∈
+  have hgz : (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0, m) ∈
       (Scc.Lower.A64.lowerAll cfg p).low.ir.funcs.zipIdx := by
     obtain ⟨hlt, he⟩ := hm
     rw [List.mem_zipIdx_iff_getElem?]; exact List.getElem?_eq_some_iff.mpr ⟨hlt, he⟩

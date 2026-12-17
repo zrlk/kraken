@@ -81,6 +81,9 @@ structure StartState (l c : BitVec 64) (s : isa.State) : Prop where
   dl : Mem.loadInt s.st.1.dmem l 4 = none
   dc : Mem.loadInt s.st.1.dmem c 4 = none
 
-theorem swplWorker_noFault : DirsNoFault (layout swplWorker) := by dirs_no_fault' swplWorker
+/-- **The worker never faults where `SharedEnv.inv S ⊤` runs it** (rule H),
+for every aligned `S`. -/
+theorem swplWorker_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultIn S (layout swplWorker) := by
+  dirs_no_fault_in swplWorker hS
 
 end Kraken.Promising.SLR.EnvG.SwplLock

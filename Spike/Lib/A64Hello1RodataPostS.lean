@@ -99,7 +99,8 @@ theorem hello1_rodata_post_runW {W : Frag isaLSE2} {K : State → State → Prop
     (hedge : ∀ σ0 c, J4 σ0 c → ∀ σ' : AS, σ'.regs.X0.toBitVec = σ0.regs.X0.toBitVec →
       σ'.regs.X1.toBitVec = 0#64 → σ'.regs.X2.toBitVec = 2#64 → σ'.regs.X3.toBitVec = 13#64 →
       σ'.regs.X29.toBitVec = σ0.slot (-16) → σ'.regs.X30.toBitVec = σ0.slot (-8) →
-      ∃ c', LocalRun p c c' ∧ x.J σ' c') :
+      ∃ c', LocalRun p c c' ∧ x.J σ' c')
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F (pN (_root_.Executable.labels exe).label Jp J1 J2 J3 J4 .s0))
       (At exe endPc R F x) := by
   have hin := hello1_rpIn
@@ -178,7 +179,7 @@ theorem hello1_rodata_post_runW {W : Frag isaLSE2} {K : State → State → Prop
       · simp only [Spike.Lib.upd_apply]; exact hfr.2.2
       · rw [hfr.1]
   case x2 =>
-    refine xchgSt_ndW (t := .X9) (b := .X10) (i := 8) (code_of hp hend c7 rfl) hW.x2
+    refine xchgSt_ndW (hlbl8 := hlbl8) (t := .X9) (b := .X10) (i := 8) (code_of hp hend c7 rfl) hW.x2
       fun m σ c hA hD ⟨σ0, ⟨c0', hJp⟩, hJ, hfr, h9, h10⟩ => ?_
     have hr := rAddr_x10_x0 h10 8
     have hm := hmem σ0 c0' hJp 8 (.inr rfl)

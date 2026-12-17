@@ -141,18 +141,34 @@ def run (A : Arch) (progs : List (List Instr)) : List (List (List Nat)) :=
 open Kraken.Promising.Toy2.Instr
 
 -- `stp` writes both locations; `casp` both halves (on a match) or none.
+-- The `casp` pair is `(loc 2, loc 3)` = 0x1010, 16-aligned (rule H).
 /-- info: [[0, 1, 2]] -/
 #guard_msgs in #eval runMem .armv8 [[stp .rel 1 1 .plain 2 2]] 3
-/-- info: [[0, 1, 2]] -/
+/-- info: [[0, 0, 1, 2]] -/
+#guard_msgs in #eval runMem .armv8 [[casp .rel 0 2 0 0 1 2]] 4
+/-- info: [[0, 0, 0, 0]] -/
+#guard_msgs in #eval runMem .armv8 [[casp .rel 0 2 0 5 1 2]] 4
+-- Rule H: a `casp` on `(loc 1, loc 2)` = 0x1008 is not 16-aligned. Kraken
+-- refuses it (fault). Arm: an Alignment fault without FEAT_LSE2; with
+-- FEAT_LSE2, CONSTRAINED UNPREDICTABLE (a fault, or the access performed).
+-- No final state is reached, and the explorer records the fault.
+/-- info: [] -/
 #guard_msgs in #eval runMem .armv8 [[casp .rel 0 1 0 0 1 2]] 3
-/-- info: [[0, 0, 0]] -/
-#guard_msgs in #eval runMem .armv8 [[casp .rel 0 1 0 5 1 2]] 3
--- MP through the release half of `stp`/`casp`: forbidden.
+/-- info: ["unaligned shared access: 16 bytes at 0x0000000000001008 (AArch64 pair)"] -/
+#guard_msgs in #eval (explore (I := isa) .armv8 (initOf [[casp .rel 0 1 0 0 1 2]])
+  (fun c => (List.range 3).map fun i => (c.mem.finalVal (loc i)).toNat)).faults.eraseDups
+-- MP through the release half of `stp`/`casp`: forbidden. The full lists
+-- show that the tests are not vacuous: one run acquires the flag (`r0 = 1`)
+-- and then reads `x = 1`.
+/-- info: [[[0, 0, 0, 0], [0, 0, 0, 0]], [[0, 0, 0, 0], [0, 1, 0, 0]], [[0, 0, 0, 0], [1, 1, 0, 0]]] -/
+#guard_msgs in #eval run .armv8 [[st .plain 0 1, stp .rel 1 1 .plain 2 1], [ld .acq 0 1, ld .plain 1 0]]
 /-- info: false -/
 #guard_msgs in #eval (run .armv8 [[st .plain 0 1, stp .rel 1 1 .plain 2 1], [ld .acq 0 1, ld .plain 1 0]]).any
   fun fin => fin[1]! == [1, 0, 0, 0]
+/-- info: [[[0, 0, 0, 0], [0, 0, 0, 0]], [[0, 0, 0, 0], [0, 1, 0, 0]], [[0, 0, 0, 0], [1, 1, 0, 0]]] -/
+#guard_msgs in #eval run .armv8 [[st .plain 0 1, casp .rel 0 2 0 0 1 1], [ld .acq 0 2, ld .plain 1 0]]
 /-- info: false -/
-#guard_msgs in #eval (run .armv8 [[st .plain 0 1, casp .rel 0 1 0 0 1 1], [ld .acq 0 1, ld .plain 1 0]]).any
+#guard_msgs in #eval (run .armv8 [[st .plain 0 1, casp .rel 0 2 0 0 1 1], [ld .acq 0 2, ld .plain 1 0]]).any
   fun fin => fin[1]! == [1, 0, 0, 0]
 
 /-! ## The shadow of `Erase`, for an arbitrary ISA
@@ -329,7 +345,9 @@ def escrowCheck (A : Arch) (progs : List (List Instr)) (S : SSpec isa) :
 together with a second write to `z`: `stp.rel` (flag first, `z := 1` after
 it: (iii)), `stp` with the flag last (the ordinary (ii) shape, as a
 comparison), or `CASP.rel` on `(y, z)` (both orders of the halves).
-Locations: `x = 0`, `y = 1`, `z = 2`.
+Locations: `x = 0`, `y = 1`, `z = 2`; for `CASP` `y = 2`, `z = 3`, so that the
+pair is 16-aligned (rule H). `mpProgsAt`/`mpEscrowSpec` take the flag
+location `y` (`z = y + 1`).
 
 The outline is ErasureTests' `mpSpec` (thread 0 owns `W¹(x)`, `W¹(y)`,
 `W¹(z)`, thread 1 the acquire id `ι₀` of `y`, `W.rel y = W.acq ι₀ = λ v r.
@@ -341,29 +359,35 @@ has run (thread 0 past `F`), the escrow-outside-`u` negative control. -/
 
 open Kraken.Promising.Toy (unitPred mpAcq mpAcq')
 
-def mpProgs (f : Instr) : List (List Instr) := [[st .plain 0 1, f], [ld .acq 0 1, ld .plain 1 0]]
+/-- The MP programs with the flag at location `y` (`x = 0`). -/
+def mpProgsAt (y : Nat) (f : Instr) : List (List Instr) := [[st .plain 0 1, f], [ld .acq 0 y, ld .plain 1 0]]
 
-def mpEscrowSpec (escrow : Bool) (rmw : Bool := false) : SSpec isa where
-  rel y := if y == 1 then mpAcq else unitPred
+def mpProgs (f : Instr) : List (List Instr) := mpProgsAt 1 f
+
+/-- The outline with the flag at location `y` and `z = y + 1`. In `acq`
+and the slots `(x, ts, ι, r)` the first component is a location (the flag
+`y`), the second an index into `acqTab`. -/
+def mpEscrowSpec (escrow : Bool) (rmw : Bool := false) (y : Nat := 1) : SSpec isa where
+  rel x := if x == y then mpAcq else unitPred
   acqTab := [mpAcq, mpAcq']
-  relMode w := (locIdx w.loc == 1 || (rmw && locIdx w.loc == 2)) && w.val.toNat == 1
-  rmwMsg w := rmw && (locIdx w.loc == 1 || locIdx w.loc == 2) && w.val.toNat == 1
+  relMode w := (locIdx w.loc == y || (rmw && locIdx w.loc == y + 1)) && w.val.toNat == 1
+  rmwMsg w := rmw && (locIdx w.loc == y || locIdx w.loc == y + 1) && w.val.toNat == 1
   assign v :=
     match v.threads[0]?, v.threads[1]? with
     | some t0, some t1 =>
-      let flag := (msgs v).find? fun (ts, w) => ts != 0 && locIdx w.loc == 1 && w.val.toNat == 1
+      let flag := (msgs v).find? fun (ts, w) => ts != 0 && locIdx w.loc == y && w.val.toNat == 1
       let given := if escrow then flag.isSome else t0.st.pc ≥ 2
-      let rest := (SRes.full 1).op (SRes.full 2)
+      let rest := (SRes.full y).op (SRes.full (y + 1))
       let r0 : SRes := if given then rest else (SRes.full 0).op rest
       let acquired := t1.st.pc ≥ 1 && t1.st.regs[0]! == 1
       (match flag with
       | some (ts, _) =>
-        if acquired then ([r0, (SRes.full 0).op { acq := [(1, 1)] }], [(1, ts, 1, SRes.unit)])
-        else if given then ([r0, { acq := [(1, 0)] }], [(1, ts, 0, SRes.full 0)])
-        else ([r0, { acq := [(1, 0)] }], [])
-      | none => ([r0, { acq := [(1, 0)] }], []))
+        if acquired then ([r0, (SRes.full 0).op { acq := [(y, 1)] }], [(y, ts, 1, SRes.unit)])
+        else if given then ([r0, { acq := [(y, 0)] }], [(y, ts, 0, SRes.full 0)])
+        else ([r0, { acq := [(y, 0)] }], [])
+      | none => ([r0, { acq := [(y, 0)] }], []))
     | _, _ => ([], [])
-  dom := [SRes.unit, SRes.full 0, SRes.full 1, (SRes.full 0).op (SRes.full 1)]
+  dom := [SRes.unit, SRes.full 0, SRes.full y, (SRes.full 0).op (SRes.full y)]
 
 -- `stp.rel`, flag first. Erasure with escrow holds at every configuration,
 -- at `c` with every release promise pending and at pre-F; nothing pending
@@ -383,11 +407,11 @@ def mpEscrowSpec (escrow : Bool) (rmw : Bool := false) : SSpec isa where
 -- the initial messages). The (ii) advance fails in the 20 configurations
 -- where one half is promised without the other.
 /-- info: (67, 44, 0, 0, 0, 44, 20, [], ["relSettled", "slotsPred", "promValid"]) -/
-#guard_msgs in #eval escrowCheck .armv8 (mpProgs (casp .rel 0 1 0 0 1 1)) (mpEscrowSpec true (rmw := true))
+#guard_msgs in #eval escrowCheck .armv8 (mpProgsAt 2 (casp .rel 0 2 0 0 1 1)) (mpEscrowSpec true (rmw := true) (y := 2))
 -- Escrow outside `u`: fails wherever the flag half is promised and `F` has
 -- not run.
 /-- info: (67, 44, 0, 36, 36, 44, 20, ["slotsDom", "valid"], ["relSettled", "slotsDom", "valid"]) -/
-#guard_msgs in #eval escrowCheck .armv8 (mpProgs (casp .rel 0 1 0 0 1 1)) (mpEscrowSpec false (rmw := true))
+#guard_msgs in #eval escrowCheck .armv8 (mpProgsAt 2 (casp .rel 0 2 0 0 1 1)) (mpEscrowSpec false (rmw := true) (y := 2))
 
 /-! ## A CAS spinlock whose unlock is the first write of `stp.rel`
 

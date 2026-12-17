@@ -386,7 +386,7 @@ theorem tstepMCF_stepKAB {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem 
     (_hfo : FpOK (CE η) (stOf mem pairs th))
     (hfpD : ∀ x hd l τ e, th.term = .let_ x (.devNew hd l τ) e → (∀ t, t ∈ (CE η).fp → t ∉ (stOf mem pairs th).promises) ∧
       (Rf + Rs + H) (.own (freshLabel g.lbase g.n g.i th.nalloc)) = 0) (_hRF : OwnFrontierRMWT (CE η) (stOf mem pairs th) th.term) (_hrmw : NoPlantRMW (CE η) th) (hbf : g.boxFence = true)
-    (hAl : AllocT th.term) (hRP : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) (hTy : TyOKE g (CE η)) (_hZ : ZOK g (CE η) th := by exact fun _ _ h => False.elim h) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
+    (hAl : TermFootNC.AllocT th.term) (hRP : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) (hTy : TyOKE g (CE η)) (_hZ : ZOK g (CE η) th := by exact fun _ _ h => False.elim h) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
     tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) → ∃ Tot H' C F,
       ThInvMCFSQ (fun E' => FootNCE (CE η) E' r ∧ FootB1 g th.nalloc th.env r E') p g (CE η) (stOf mem pairs th) Sp r.1 r.2.1 r.2.2 Tot H' cr db ∧ MintStep g η (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) C F ∧ ClaimAt th.term C F ∧
       Tot + H' + pSum (stOf r.1 r.2.1 r.2.2) cr + pSum (stOf mem pairs th) db + C ≤
@@ -427,7 +427,7 @@ theorem tstepMCF_stepKABN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem
     (_hfo : FpOK (CE η) (stOf mem pairs th))
     (hfpD : ∀ x hd l τ e, th.term = .let_ x (.devNew hd l τ) e → (∀ t, t ∈ (CE η).fp → t ∉ (stOf mem pairs th).promises) ∧
       (Rf + Rs + H) (.own (freshLabel g.lbase g.n g.i th.nalloc)) = 0) (_hRF : OwnFrontierRMWT (CE η) (stOf mem pairs th) th.term) (_hrmw : NoPlantRMW (CE η) th) (hbf : g.boxFence = true)
-    (hAl : AllocT th.term) (hRP : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) (hTy : TyOKE g (CE η)) (_hZ : ZOK g (CE η) th := by exact fun _ _ h => False.elim h) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
+    (hAl : TermFootNC.AllocT th.term) (hRP : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) (hTy : TyOKE g (CE η)) (_hZ : ZOK g (CE η) th := by exact fun _ _ h => False.elim h) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
     tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) → ∃ Tot H' C F,
       ThInvMCFSQ (fun E' => (FootNCE (CE η) E' r ∧ FootB1 g th.nalloc th.env r E') ∧ NewCellSto g ρ η th E') p g (CE η) (stOf mem pairs th) Sp r.1 r.2.1 r.2.2 Tot H' cr db ∧ MintStep g η (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) C F ∧ ClaimAt th.term C F ∧
       Tot + H' + pSum (stOf r.1 r.2.1 r.2.2) cr + pSum (stOf mem pairs th) db + C ≤
@@ -481,7 +481,7 @@ theorem tstepMCF_stepTKA_zfNBCN {p : Prog} {g : G} {mem : Memory} {pairs : List 
         ∃ Sp, MemHeldL (CE η) (stOf mem pairs th) H Sp ∧ SlotPayS (CE η) (stOf mem pairs th) Sp cr db ad.label)) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) (hTy : TyOKE g (CE η)) (hRP : RetPw th.σs th.stack cx.ret) (hown1 : PubLe1 th Rf Rs H)
     (hlift : ∀ r E' cr' plh, (∀ x b i v e, th.term ≠ .let_ x (.bufInit b i v) e) →
       KeepQRS (CE η) E' (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) th cr cr' plh → KP r E' cr' plh)
-    (hzf : ¬ AllocT th.term → (∀ x a e, th.term ≠ .let_ x (.publish a) e) →
+    (hzf : ¬ TermFootNC.AllocT th.term → (∀ x a e, th.term ≠ .let_ x (.publish a) e) →
       tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
         (OwnFrOp (CE η) cx th → r.1 = mem) ∧ Ok r → ∃ Tot H' C F cr' db' Gd plh,
         ThInvMCFQK (fun E' => BiOut th E' ∧ KP r E' cr' plh ∧
@@ -513,7 +513,7 @@ theorem tstepMCF_stepTKA_zfNBCN {p : Prog} {g : G} {mem : Memory} {pairs : List 
         (¬ PubShape cx th → Gd = []) := by
   by_cases hpub : ∃ x a e, th.term = .let_ x (.publish a) e
   · obtain ⟨x, a, e, ht⟩ := hpub
-    have hAl : ¬ AllocT th.term := by rw [ht]; exact id
+    have hAl : ¬ TermFootNC.AllocT th.term := by rw [ht]; exact id
     have hR : ¬ StepScopeR th.σs cx th.term := by rw [ht]; simp only [StepScopeR, OpScopeR]; exact id
     have hsc' := hsc.resolve_right hR
     rw [ht] at hsc'
@@ -547,7 +547,7 @@ theorem tstepMCF_stepTKA_zfNBCN {p : Prog} {g : G} {mem : Memory} {pairs : List 
       else .inr (fun h' => h ((TermStep.termIsRgn_iff _).2 h'))) with hrg | hrg
   · -- `region` publishes its cell as `publish` does (`TermPlant.tstepMCF_rgnK`)
     obtain ⟨a, rn, pn, tn, e, ht⟩ := hrg
-    have hAl : ¬ AllocT th.term := fun h => by rw [ht] at h; exact h
+    have hAl : ¬ TermFootNC.AllocT th.term := fun h => by rw [ht] at h; exact h
     have hnb : ∀ x b i v e', th.term ≠ .let_ x (.bufInit b i v) e' := fun x b i v e' h => by rw [ht] at h; cases h
     have hps : ¬ PubShape cx th := fun hq => hq.elim (fun ⟨_, _, _, _, _, _, _, h, _⟩ => by rw [ht] at h; cases h)
       (fun ⟨_, _, _, _, _, _, h, _⟩ => by rw [ht] at h; cases h)
@@ -575,7 +575,7 @@ theorem tstepMCF_stepTKA_zfNBCN {p : Prog} {g : G} {mem : Memory} {pairs : List 
       else .inr (fun h' => h ((TermStep.termIsInto_iff _).2 h'))) with hin | hin
   · -- `intoRgn` publishes its cell as `region` does (`TermPlant.tstepMCF_intoK`)
     obtain ⟨x, rn, a, e, ht⟩ := hin
-    have hAl : ¬ AllocT th.term := fun h => by rw [ht] at h; exact h
+    have hAl : ¬ TermFootNC.AllocT th.term := fun h => by rw [ht] at h; exact h
     have hnb : ∀ x b i v e', th.term ≠ .let_ x (.bufInit b i v) e' := fun x b i v e' h => by rw [ht] at h; cases h
     have hps : ¬ PubShape cx th := fun hq => hq.elim (fun ⟨_, _, _, _, _, _, _, h, _⟩ => by rw [ht] at h; cases h)
       (fun ⟨_, _, _, _, _, _, h, _⟩ => by rw [ht] at h; cases h)
@@ -601,7 +601,7 @@ theorem tstepMCF_stepTKA_zfNBCN {p : Prog} {g : G} {mem : Memory} {pairs : List 
   have hnrg : ∀ a rn pn tn e, th.term ≠ .region a rn pn tn e := fun a rn pn tn e h => hrg ⟨a, rn, pn, tn, e, h⟩
   have hni : ∀ x r a e, th.term ≠ .let_ x (.intoRgn r a) e := fun x r a e h => hin ⟨x, r, a, e, h⟩
   have hnpub : ∀ x a e, th.term ≠ .let_ x (.publish a) e := fun x a e h => hpub ⟨x, a, e, h⟩
-  by_cases hAl : AllocT th.term
+  by_cases hAl : TermFootNC.AllocT th.term
   rotate_left
   · have h := hzf hAl hnpub
     refine ⟨h.1, fun r hr hpa hok => ?_⟩
@@ -609,7 +609,7 @@ theorem tstepMCF_stepTKA_zfNBCN {p : Prog} {g : G} {mem : Memory} {pairs : List 
     exact ⟨Tot, H', C, F, cr', db', Gd, plh,
       ⟨E', ⟨hq.1, hq.2.1, hq.2.2, footNC_efoot hF (Nat.le_of_eq (tstep_nalloc hAl r hr)),
         ⟨footB1_nalloc (Nat.le_of_eq (tstep_nalloc hAl r hr)), fun l hl => absurd hl (pubAt_nopub hnpub hnrg hni)⟩,
-        NewCellSto_vac fun x a T e he => hAl (by rw [he]; simp only [AllocT, AllocOp])⟩, hF, hR⟩, hR2⟩
+        NewCellSto_vac fun x a T e he => hAl (by rw [he]; simp only [TermFootNC.AllocT, AllocOp])⟩, hF, hR⟩, hR2⟩
   have hne : ∀ x op e, th.term = .let_ x op e → AllocOp op := fun x op e h => by rw [h] at hAl; exact hAl
   have hO : ¬ OwnOpT cx th.term := by
     rintro (⟨x, e, ⟨a, v, h⟩ | ⟨b, i, v, h⟩ | ⟨b, i, q, v, h⟩ | ⟨b, wi, jl, v, h⟩ | ⟨b, i, v, h⟩ | ⟨b, i, v, h⟩⟩ |
@@ -621,7 +621,7 @@ theorem tstepMCF_stepTKA_zfNBCN {p : Prog} {g : G} {mem : Memory} {pairs : List 
   have hnopA : opAtomP th.term = none := by
     generalize th.term = t0 at hAl
     cases t0 with
-    | let_ x op e => cases op <;> first | rfl | (simp only [AllocT, AllocOp] at hAl)
+    | let_ x op e => cases op <;> first | rfl | (simp only [TermFootNC.AllocT, AllocOp] at hAl)
     | _ => rfl
   have hZ2 : ZOK { g with zf := fun l => (CE η).pfr l ≠ none ∧ (CE η).ini l ≤ (CE η).rini l } (CE η) th := by
     intro l _ hzl x b i v e ht rt w ad rti wi n h1 h2 h3 h4 hl hpf hrc
@@ -685,7 +685,7 @@ theorem tstepMCF_stepTKA_zfNBC {p : Prog} {g : G} {mem : Memory} {pairs : List T
         ∃ Sp, MemHeldL (CE η) (stOf mem pairs th) H Sp ∧ SlotPayS (CE η) (stOf mem pairs th) Sp cr db ad.label)) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) (hTy : TyOKE g (CE η)) (hRP : RetPw th.σs th.stack cx.ret) (hown1 : PubLe1 th Rf Rs H)
     (hlift : ∀ r E' cr' plh, (∀ x b i v e, th.term ≠ .let_ x (.bufInit b i v) e) →
       KeepQRS (CE η) E' (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) th cr cr' plh → KP r E' cr' plh)
-    (hzf : ¬ AllocT th.term → (∀ x a e, th.term ≠ .let_ x (.publish a) e) →
+    (hzf : ¬ TermFootNC.AllocT th.term → (∀ x a e, th.term ≠ .let_ x (.publish a) e) →
       tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
         (OwnFrOp (CE η) cx th → r.1 = mem) ∧ Ok r → ∃ Tot H' C F cr' db' Gd plh,
         ThInvMCFQK (fun E' => BiOut th E' ∧ KP r E' cr' plh ∧

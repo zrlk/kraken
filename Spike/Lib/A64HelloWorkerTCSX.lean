@@ -118,7 +118,9 @@ theorem seg_wcWorkerSX (hp : Lays exe helloProg kp) (hend : endPc = endOf exe he
       ∀ s c', At exe endPc R' F' ((PrintA.E (_root_.Executable.labels exe).label σC.regs.X29.toBitVec
           σC.regs.X30.toBitVec σC.regs.X1.toBitVec.toNat (Pr σC) (Qa σC) .ret).withTp σC.regs.TPIDR_EL0) s c' →
       XL s c' [fr])
-    (hXE : ∀ s c, (∃ y, At exe endPc R F (HelloTail.E c2 x29 ra tp y) s c) → XL s c []) :
+    (hXE : ∀ s c, (∃ y, At exe endPc R F (HelloTail.E c2 x29 ra tp y) s c) → XL s c [])
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption)
+    (htcb8 : ∀ σ c, wcJE c0 w x29 ra tp σ c → X σ → (tcbA σ.regs 8).toNat % 8 = 0) :
     SegTCSX (SH exe endPc Z) XL p lbl ms
       ((At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩,
         fun σ c => wcJE c0 w x29 ra tp σ c ∧ X σ⟩).at [])
@@ -193,7 +195,7 @@ theorem seg_wcWorkerSX (hp : Lays exe helloProg kp) (hend : endPc = endOf exe he
       (Labels.hpentry hp) (hsp6 hp) hZW hZU) (fun _ _ h => ⟨h.1.toH, h.2, fun _ => h.1.2.2.2⟩)
       (fun _ _ h => hZX _ _ _ h.2) hXE
   -- the prologue, at `[]`, before the rest
-  refine (SegTCSX.ofTC_seq (wc_prologue_segNN (Z := fun s c => Z s c []) (ms := ms []) hp hend hF hR hal
+  refine (SegTCSX.ofTC_seq (wc_prologue_segNN (htcb8 := fun σ c hJX => htcb8 σ c hJX.1 hJX.2) (Z := fun s c => Z s c []) (ms := ms []) hp hend hF hR hal
     (Int.le_trans hlo (by decide)) hhi (nb := nE) rfl (by simp only [nE, Body.wN]; decide)
     (fun σ c hJ => ?_) hz) (fun _ _ h => ⟨h.1.toH, h.2, fun _ => h.1.2.2.2⟩) (fun _ _ h => hZX _ _ _ h.2)
     ((h2.seq h3).seq h4)).mono_post ?_

@@ -168,7 +168,7 @@ theorem oPremH_R (hpa : textProgram asm = .ok o.prog)
     hwf := Spike.Lib.WakeOSide.hwf_W hp i
     hGpl := Spike.Lib.HelloGOf2H.hGpl_gWH hp i _ hpin2
     hok := let h := Spike.Lib.A64.Rt.ArenaW.arOf_ok (PlaceW.link i hp) hc
-      ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt⟩
+      ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt, h.heap8⟩
     hB := hB
     hdt := Spike.Lib.A64.WakeWf.hdtW
     hinit := Spike.Lib.HelloOHinit.hinit_H hp i hpa hhp hd hlo hstat hsub1 hc hnz hpin2 arch hE μE (IH (D)) ls

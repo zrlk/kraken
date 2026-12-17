@@ -164,7 +164,7 @@ theorem hello_start_rd_segWS0 (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       (At L.exe L.endPc (swR g.1 (-Lsw) 0) (FS L rS Lsw k0 g.1) (mainE0 L.lab (gS L k0 c0))).at [])
     fun g => ?_).mono_pre ?_
   · obtain ⟨v, hv, hR'⟩ := g
-    have hpre := MainWf.mainPreWH_W0SH (R := swR v (-Lsw) 0) (F := FS L rS Lsw k0 v) (ms := ms [])
+    have hpre := MainWf.mainPreWH_W0SH (hL8 := hlim80.al) (R := swR v (-Lsw) 0) (F := FS L rS Lsw k0 v) (ms := ms [])
       (J := JS L k0 c0) (tp := UInt64.ofBitVec (pinA L.lab + 0#64 + 8#64)) (a := a) (ar := ar) (Dt := Dt)
       (Ctx := Ctx) (lsize := lsize) (frM := frM)
       hp hlo hlab hsite hcl hc0 hpl0 hX0 hΛ (fun _ _ h => ⟨h.1.1, h.1.2.2⟩) hC0
@@ -174,13 +174,13 @@ theorem hello_start_rd_segWS0 (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       (K := Spike.Lib.A64.PhRec.K L rS) (p := pS) (lbl := lblS) (ms := ms) (fs1 := [fr]) (J1 := J1) hpS hendS hK'
       (hFwS v) hR' hv (show -Lsw ≤ -288 by omega) (Int.le_refl 0) hpre.1 hpre.2 (hWe v)
       (by rintro σ c ⟨⟨σe, ⟨⟨-, -, htp⟩, -⟩, -, -, -, -, ht⟩, -⟩; exact ht.trans htp) hrun hJ' (hrd v)
-      (Spike.Lib.A64.WakePh.MainWf.limOk_mainE0 ⟨hlim80.rt, hlim80.mp, fun _ h => h.2.1.2, hlim80.room⟩)
+      (Spike.Lib.A64.WakePh.MainWf.limOk_mainE0 ⟨hlim80.rt, hlim80.mp, fun _ h => h.2.1.2, hlim80.room, hlim80.al⟩)
       ?_ hloc hq
       (Spike.Lib.A64.Alloc.hmem_of_wordsNone hwf (fun _ h => h.1.wn) (hH _) (hHi _) (hctr _) hoff)
       (hxa v)).mono_post ?_
     · rintro σ c ⟨⟨-, hsp, htp⟩, -⟩
       rw [Spike.Lib.A64.Flow.Ret0.tcbA_limA htp, hsp]
-      exact ⟨hlim128.rt, hlim128.mp, fun _ h => h.2.1.2, hlim128.room⟩
+      exact ⟨hlim128.rt, hlim128.mp, fun _ h => h.2.1.2, hlim128.room, hlim128.al⟩
     · rintro s c fs ⟨⟨m0, σC, h, ht⟩, rfl⟩
       exact ⟨⟨v, m0, σC, h, ht⟩, rfl⟩
   · rintro s c fs ⟨⟨v, h16, hok, h⟩, rfl⟩

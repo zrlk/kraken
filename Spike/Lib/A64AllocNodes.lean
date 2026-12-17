@@ -104,13 +104,14 @@ theorem ctr_ndWS {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {k :
         ∀ old : Val, ms.G (ctrLoc ms) old → (old.setWidth 64).toNat ≤ ms.cells → ms.lo (old.setWidth 64).toNat →
           ms.G (ctrLoc ms) ((old.setWidth 64 + BitVec.ofNat 64 (ms.units nn τ)).setWidth 128) ∧
           Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill rt, ldStep rt (old.setWidth 64) σ⟩
-            (holdCtr ms c (old.setWidth 64))) :
+            (holdCtr ms c (old.setWidth 64)))
+    (hctr8 : ms.ctr % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (ldopDir .ADD k rs rt b) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨hb, hrt, hmp, hdm, x, τ, e, nn, hs, hh, hrs, hX⟩ := hedge _ σ c hA hD hJ
   have hb' : (s.st.1.regs.getXReg b).toBitVec = BitVec.ofNat 64 ms.ctr := by rw [hA.regs]; exact hb
-  have hex := exec_ldop hc (by rw [hb']; exact hdm)
+  have hex := exec_ldop hc (by rw [hb']; exact hdm) (by rw [hb']; exact Spike.Lib.Align.al_ofNat hctr8)
   rw [hb', access_agrees (agrees_of_decls hdc _ _)] at hex
   refine .ctrRmw k _ _ x τ e nn hex hrt hmp hs hh (fun old => ?_) fun old hG _ hle hlo => ?_
   · rw [hA.regs, hrs, add_apply]
@@ -154,9 +155,10 @@ theorem ctr_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {k : 
         ∀ old : Val, ms.G (ctrLoc ms) old → (old.setWidth 64).toNat ≤ ms.cells → ms.lo (old.setWidth 64).toNat →
           ms.G (ctrLoc ms) ((old.setWidth 64 + BitVec.ofNat 64 (ms.units nn τ)).setWidth 128) ∧
           Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill rt, ldStep rt (old.setWidth 64) σ⟩
-            (holdCtr ms c (old.setWidth 64))) :
+            (holdCtr ms c (old.setWidth 64)))
+    (hctr8 : ms.ctr % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  ctr_ndWS hF hcode hW fun m σ c hA hD hJ =>
+  ctr_ndWS (hctr8 := hctr8) hF hcode hW fun m σ c hA hD hJ =>
     let ⟨hb, hrt, hmp, hdm, x, a, τ, e, ta, ws, nn, ht, hev, hnn, hh, hrs, hX⟩ := hedge m σ c hA hD hJ
     ⟨hb, hrt, hmp, hdm, x, τ, e, nn, .inl ⟨a, ta, ws, ht, hev, hnn⟩, hh, hrs, hX⟩
 
@@ -172,9 +174,10 @@ theorem ctr_nd {n : ND} {k : RmwKind} {rs rt b : XReg} (hF : FStable R F)
         ∀ old : Val, ms.G (ctrLoc ms) old → (old.setWidth 64).toNat ≤ ms.cells → ms.lo (old.setWidth 64).toNat →
           ms.G (ctrLoc ms) ((old.setWidth 64 + BitVec.ofNat 64 (ms.units nn τ)).setWidth 128) ∧
           Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill rt, ldStep rt (old.setWidth 64) σ⟩
-            (holdCtr ms c (old.setWidth 64))) :
+            (holdCtr ms c (old.setWidth 64)))
+    (hctr8 : ms.ctr % 8 = 0 := by assumption) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  (ctr_ndW (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
+  (ctr_ndW (hctr8 := hctr8) (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
     hF hcode hedge).toSeg
 
 /-! ## A runtime store -/
@@ -189,16 +192,17 @@ theorem rtst_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {t b
     (hcode : ∀ s : State, s.exe = exe → s.endPc = endPc → CodeAt s n.pc [strDir t b i])
     (hW : ∀ s c, At exe endPc R F n s c → W s c ∧ ∀ s', ¬ K s s')
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
-      ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ true ∧
+      (rAddr σ.regs b i).toNat % 8 = 0 ∧ ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ true ∧
       ms.G ⟨rAddr σ.regs b i, 8⟩ ((σ.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128) ∧
       Mem.loadInt m.dmem (rAddr σ.regs b i) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ c') :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (strDir t b i) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
-  obtain ⟨hrt, hmp, hG, hdm, c', hr, hL⟩ := hedge _ σ c hA hD hJ
+  obtain ⟨hal8, hrt, hmp, hG, hdm, c', hr, hL⟩ := hedge _ σ c hA hD hJ
   have ha : rAddr s.st.1.regs b i = rAddr σ.regs b i := by rw [hA.regs]
-  have hex := exec_str_agrees hc ha (by exact hdm) (agrees_of_decls hdc _ _)
+  have hex := exec_str_agrees hc ha (by exact hdm)
+    (Spike.Lib.Align.al_of_toNat hal8) (agrees_of_decls hdc _ _)
   rw [hA.regs] at hex
   refine .rtStore _ _ _ _ c' hex hrt hmp hG hr ?_
   have hs1 : after s 4 s.st.1 = { s with st := (s.st.1, n.pc + Int64.ofNat 4) } := by
@@ -212,7 +216,7 @@ theorem rtst_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {t b
 theorem rtst_nd {n : ND} {t b : XReg} {i : Int64}
     (hcode : ∀ s : State, s.exe = exe → s.endPc = endPc → CodeAt s n.pc [strDir t b i])
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
-      ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ true ∧
+      (rAddr σ.regs b i).toNat % 8 = 0 ∧ ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ true ∧
       ms.G ⟨rAddr σ.regs b i, 8⟩ ((σ.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128) ∧
       Mem.loadInt m.dmem (rAddr σ.regs b i) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ c') :
@@ -232,16 +236,17 @@ theorem rtld_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {t b
     (hcode : ∀ s : State, s.exe = exe → s.endPc = endPc → CodeAt s n.pc [ldrDir t b i])
     (hW : ∀ s c, At exe endPc R F n s c → W s c ∧ ∀ s', ¬ K s s')
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
-      ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ false ∧
+      (rAddr σ.regs b i).toNat % 8 = 0 ∧ ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ false ∧
       Mem.loadInt m.dmem (rAddr σ.regs b i) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ ∀ v : Val, ms.G ⟨rAddr σ.regs b i, 8⟩ v →
         Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t (v.setWidth 64) σ⟩ c') :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (ldrDir t b i) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
-  obtain ⟨hrt, hmp, hdm, c', hr, hL⟩ := hedge _ σ c hA hD hJ
+  obtain ⟨hal8, hrt, hmp, hdm, c', hr, hL⟩ := hedge _ σ c hA hD hJ
   have ha : rAddr s.st.1.regs b i = rAddr σ.regs b i := by rw [hA.regs]
-  have hex := exec_ldr_agrees hc ha (by exact hdm) (agrees_of_decls hdc _ _)
+  have hex := exec_ldr_agrees hc ha (by exact hdm)
+    (Spike.Lib.Align.al_of_toNat hal8) (agrees_of_decls hdc _ _)
   refine .rtLoad _ _ _ c' hex hrt hmp hr fun v hG _ => ?_
   have hA' : Abs R (n.o.kill t)
       { s.st.1 with regs := s.st.1.regs.setRegOrZr (.low (.reg t) .W64) (v.setWidth 64) }
@@ -263,7 +268,7 @@ theorem rtld_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {t b
 theorem rtld_nd {n : ND} {t b : XReg} {i : Int64} (hF : FStable R F)
     (hcode : ∀ s : State, s.exe = exe → s.endPc = endPc → CodeAt s n.pc [ldrDir t b i])
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
-      ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ false ∧
+      (rAddr σ.regs b i).toNat % 8 = 0 ∧ ms.rt (rAddr σ.regs b i).toNat ∧ ms.mp ⟨rAddr σ.regs b i, 8⟩ false ∧
       Mem.loadInt m.dmem (rAddr σ.regs b i) 8 = none ∧
       ∃ c', LocalRun p c c' ∧ ∀ v : Val, ms.G ⟨rAddr σ.regs b i, 8⟩ v →
         Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t (v.setWidth 64) σ⟩ c') :
@@ -291,7 +296,8 @@ theorem holdLd_ndWS {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (rAddr σ.regs b i).toNat ∧ c.hold = none ∧
         ∀ (r : Val) (w' : TermRun.Word), ms.rd w' → ValRep lbl w'.val (r.setWidth 64).toNat →
           Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t (r.setWidth 64) σ⟩
-            { c with hold := some ((rAddr σ.regs b i).toNat, w') }) :
+            { c with hold := some ((rAddr σ.regs b i).toNat, w') })
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c hAt => ?_
   obtain ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ := hAt
@@ -299,7 +305,8 @@ theorem holdLd_ndWS {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {
   have hc : CellAt s (ldrDir t b i) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨x, sa, u, v, e, hx, hv, hh, hL⟩ := hedge _ σ c hA hD hJ
   have ha : rAddr s.st.1.regs b i = rAddr σ.regs b i := by rw [hA.regs]
-  have hex := exec_ldr_agrees hc ha (by exact hdm') (agrees_of_decls hdc _ _)
+  have hex := exec_ldr_agrees hc ha (by exact hdm')
+    (by exact Spike.Lib.Align.al_of_toNat (Spike.Lib.Align.al_of_valRep hlbl8 hv)) (agrees_of_decls hdc _ _)
   refine .holdLoad _ _ _ x sa u v e hex hx hv hh fun r w' hr hrep => ?_
   have hA' : Abs R (n.o.kill t)
       { s.st.1 with regs := s.st.1.regs.setRegOrZr (.low (.reg t) .W64) (r.setWidth 64) }
@@ -334,9 +341,10 @@ theorem holdLd_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {t
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (rAddr σ.regs b i).toNat ∧ c.hold = none ∧
         ∀ (r : Val) (w' : TermRun.Word), ms.rd w' → ValRep lbl w'.val (r.setWidth 64).toNat →
           Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t (r.setWidth 64) σ⟩
-            { c with hold := some ((rAddr σ.regs b i).toNat, w') }) :
+            { c with hold := some ((rAddr σ.regs b i).toNat, w') })
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  holdLd_ndWS hF hcode hW (fun _ _ σ _ hA hD hJ => (hedge _ σ _ hA hD hJ).1)
+  holdLd_ndWS (hlbl8 := hlbl8) hF hcode hW (fun _ _ σ _ hA hD hJ => (hedge _ σ _ hA hD hJ).1)
     fun m σ c hA hD hJ => (hedge m σ c hA hD hJ).2
 
 /-- **`holdLd_ndW` inside the trivial predicate**, with no outside moves. -/
@@ -348,9 +356,10 @@ theorem holdLd_nd {n : ND} {t b : XReg} {i : Int64} (hF : FStable R F)
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (rAddr σ.regs b i).toNat ∧ c.hold = none ∧
         ∀ (r : Val) (w' : TermRun.Word), ms.rd w' → ValRep lbl w'.val (r.setWidth 64).toNat →
           Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t (r.setWidth 64) σ⟩
-            { c with hold := some ((rAddr σ.regs b i).toNat, w') }) :
+            { c with hold := some ((rAddr σ.regs b i).toNat, w') })
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  (holdLd_ndW (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
+  (holdLd_ndW (hlbl8 := hlbl8) (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
     hF hcode hedge).toSeg
 
 /-! ## An exchange's store -/
@@ -373,7 +382,8 @@ theorem xchgSt_ndWS {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (rAddr σ.regs b i).toNat ∧
         c.hold = some ((rAddr σ.regs b i).toNat, wold) ∧ TermRun.evalAt c.env v = some (tv, [wv]) ∧
         ValRep lbl wv.val ((σ.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128).toNat ∧
-        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩) :
+        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c hAt => ?_
   obtain ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ := hAt
@@ -381,7 +391,8 @@ theorem xchgSt_ndWS {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {
   have hc : CellAt s (strDir t b i) 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨x, sa, u, v, e, tv, wv, wold, hx, hrep, hh, hev, hV, hL⟩ := hedge _ σ c hA hD hJ
   have ha : rAddr s.st.1.regs b i = rAddr σ.regs b i := by rw [hA.regs]
-  have hex := exec_str_agrees hc ha (by exact hdm') (agrees_of_decls hdc _ _)
+  have hex := exec_str_agrees hc ha (by exact hdm')
+    (by exact Spike.Lib.Align.al_of_toNat (Spike.Lib.Align.al_of_valRep hlbl8 hrep)) (agrees_of_decls hdc _ _)
   rw [hA.regs] at hex
   refine .xchgStore _ _ _ _ x sa u v e tv wv wold hex hx hrep hh hev hV ?_
   have hs1 : after s 4 s.st.1 = { s with st := (s.st.1, n.pc + Int64.ofNat 4) } := by
@@ -408,9 +419,10 @@ theorem xchgSt_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {t
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (rAddr σ.regs b i).toNat ∧
         c.hold = some ((rAddr σ.regs b i).toNat, wold) ∧ TermRun.evalAt c.env v = some (tv, [wv]) ∧
         ValRep lbl wv.val ((σ.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128).toNat ∧
-        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩) :
+        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  xchgSt_ndWS hcode hW (fun _ _ σ _ hA hD hJ => (hedge _ σ _ hA hD hJ).1)
+  xchgSt_ndWS (hlbl8 := hlbl8) hcode hW (fun _ _ σ _ hA hD hJ => (hedge _ σ _ hA hD hJ).1)
     fun m σ c hA hD hJ => (hedge m σ c hA hD hJ).2
 
 /-- **`xchgSt_ndW` inside the trivial predicate**, with no outside moves. -/
@@ -423,9 +435,10 @@ theorem xchgSt_nd {n : ND} {t b : XReg} {i : Int64}
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (rAddr σ.regs b i).toNat ∧
         c.hold = some ((rAddr σ.regs b i).toNat, wold) ∧ TermRun.evalAt c.env v = some (tv, [wv]) ∧
         ValRep lbl wv.val ((σ.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128).toNat ∧
-        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩) :
+        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  (xchgSt_ndW (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
+  (xchgSt_ndW (hlbl8 := hlbl8) (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
     hcode hedge).toSeg
 
 /-! ## The allocation's last instruction -/

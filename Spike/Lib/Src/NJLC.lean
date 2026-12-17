@@ -96,6 +96,12 @@ layout, literals dropped, the callee's parameter layout (`argShape`; from
 def CallLk (p : Prog) (q : Expr × List (String × LitV)) : Prop :=
   ∀ x g is a ts e, q.1 = .let_ x (.call g is a ts) e → (litAt q.2 a).erase = argShape p g
 
+/-- **The literal walk's fact at a tail call** (in program `p`): the
+operand in the walk's layouts, its layout, literals dropped, the callee's
+parameter layout (`argShape`; from `Accepted3a`'s `tailsOk3`). -/
+def TailLk (p : Prog) (q : Expr × List (String × LitV)) : Prop :=
+  ∀ g is a ts, q.1 = .tail g is a ts → InLits q.2 a ∧ (litAt q.2 a).erase = argShape p g
+
 /-- **`CallLk` at every point of a block's walk** (`callsOk2_parts`). -/
 theorem callLk_of {p : Prog} (h : callsOk2 p = true) {d : Decl} (hd : d ∈ p) :
     ∀ q ∈ litWalk2 p ((params2 d).map (·, shapeOf d.argTy)) d.body, CallLk p q :=

@@ -26,17 +26,17 @@ theorem noFault_cell {P : Params} {st : State} (hF : Frame P st) {i : Nat} (hp :
     (hi : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨ i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨
       i = 12 ∨ i = 14) {tree : EvTree isa.State} (hex : isa.exec st = some tree) : tree.NoFault := by
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · rw [exec_load_lock st (hF.at hp (by decide)) hF.rdi hF.dl] at hex; cases hex; nofault
+  · rw [exec_load_lock st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex; nofault
   · rw [exec_test st (hF.at hp (by decide))] at hex; cases hex; nofault
   · rw [exec_jne_spin st (hF.at hp (by decide))] at hex; cases hex; nofault
   · rw [exec_mov_one st (hF.at hp (by decide))] at hex; cases hex; nofault
-  · rw [exec_xchg st (hF.at hp (by decide)) hF.rdi hF.dl] at hex; cases hex; nofault
+  · rw [exec_xchg st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex; nofault
   · rw [exec_test2 st (hF.at hp (by decide))] at hex; cases hex; nofault
   · rw [exec_jne_retry st (hF.at hp (by decide))] at hex; cases hex; nofault
-  · rw [exec_load_counter st (hF.at hp (by decide)) hF.rsi hF.dc] at hex; cases hex; nofault
+  · rw [exec_load_counter st (hF.at hp (by decide)) hF.rsi hF.dc (hF.al.naturallyAligned (by simp))] at hex; cases hex; nofault
   · rw [exec_add st (hF.at hp (by decide))] at hex; cases hex; nofault
-  · rw [exec_store_counter st (hF.at hp (by decide)) hF.rsi hF.dc] at hex; cases hex; nofault
-  · rw [exec_unlock st (hF.at hp (by decide)) hF.rdi hF.dl] at hex; cases hex; nofault
+  · rw [exec_store_counter st (hF.at hp (by decide)) hF.rsi hF.dc (hF.al.naturallyAligned (by simp))] at hex; cases hex; nofault
+  · rw [exec_unlock st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex; nofault
   · rw [exec_jmp_done st (hF.at hp (by decide))] at hex; cases hex; nofault
   · rw [exec_end st hF.exe hp] at hex; cases hex
 

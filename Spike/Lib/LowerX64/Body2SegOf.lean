@@ -469,7 +469,8 @@ theorem body2_segS {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤
     (hcall : CallC2 p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab (fun _ => True))
     (hlane : LaneC p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab)
     (hbuf : NewBufC p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab (fun _ => True))
-    (hprint : PrintCallC p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab) :
+    (hprint : PrintCallC p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab)
+    (hnt : ∀ f is a ts, ¬ T (.tail f is a ts)) :
     ∀ (e : Expr) (env : Scc.Lower.Env) (n : Nat) (l : Scc.IR.Label) (k : Nat) (r : Res2)
       (kk : Nat) (pc : Int64) (lits : List (String × Scc.Lower.LitV)) (cs bufs : List (String × Nat)),
       lowerC2 lcx env n l k e = some r → Fresh env n →
@@ -487,7 +488,7 @@ theorem body2_segS {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤
     (subC2_of hf h1 hF hR hlo hhi hCd hW₀ hW hWp lcx tp)
     (pureMv2_of lcx tp) (splitMv2_of lcx tp) (unpackMv2_of lcx tp)
     (ifC2_of hf h1 hF hR hlo hhi hCd hW₀ hW lcx tp)
-    (retC2_of hf h1 hF hR hlo hhi hCd hW₀ hW lcx tp)
+    (retC2_of hf h1 hF hR hlo hhi hCd hW₀ hW lcx tp) hnt
 
 /-- **A lowered `Accepted2` body is one segment to its exits by
 placements** (`body2_segS_ofS` with the constructs' premises from their
@@ -510,7 +511,8 @@ theorem body2_segSS {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size �
     (hcall : CallC2 p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab (fun _ => True))
     (hlane : LaneC p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab)
     (hbuf : NewBufC p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab (fun _ => True))
-    (hprint : PrintCallC p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab) :
+    (hprint : PrintCallC p lbl lsize lcx fr Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T Ab)
+    (hnt : ∀ f is a ts, ¬ T (.tail f is a ts)) :
     ∀ (e : Expr) (env : Scc.Lower.Env) (n : Nat) (l : Scc.IR.Label) (k : Nat) (r : Res2)
       (kk : Nat) (pc : Int64) (lits : List (String × Scc.Lower.LitV)) (cs bufs : List (String × Nat)),
       lowerC2 lcx env n l k e = some r → Fresh env n →
@@ -527,7 +529,7 @@ theorem body2_segSS {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size �
     (addC2_of hf h1 hF hR hlo hhi hCd hW₀ hW hWp hab lcx tp)
     (subC2_of hf h1 hF hR hlo hhi hCd hW₀ hW hWp lcx tp)
     (pureMv2_of lcx tp) (splitMv2_of lcx tp) (unpackMv2_of lcx tp)
-    (ifC2_of hf h1 hF hR hlo hhi hCd hW₀ hW lcx tp)
+    (ifC2_of hf h1 hF hR hlo hhi hCd hW₀ hW lcx tp) hnt
 
 end Body2SegOf
 

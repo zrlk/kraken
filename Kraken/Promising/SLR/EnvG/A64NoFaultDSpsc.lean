@@ -215,14 +215,16 @@ theorem consW_init_declsA (hsz : ds.StrictSized) (hL : SpscLocs P) (hC : WithDec
 /-- **No fault at the runner's declarations** for the whole-image producer's
 rule: declarations agreeing on the two slots, `head` and `tail`. -/
 theorem a64_spscP_envG_runner_noFault (hsz : ds.StrictSized) (P : SP) (hL : SpscLocs P)
-    (hag : ds.AgreesOnA (spscS P)) : NoFaultRuleS (prodRuleW_declsA hsz P hL) :=
-  noFaultRule_ofSafelyEnvGTUMAD_rootD _ _ _ _ _ _ _ _ _ spscImageA_noFault hag
+    (hal : (spscS P).Aligned) (hag : ds.AgreesOnA (spscS P)) :
+    NoFaultRuleS (prodRuleW_declsA hsz P hL) :=
+  noFaultRule_ofSafelyEnvGTUMAD_rootD_in _ _ _ _ _ _ _ _ _ (spscImageA_noFault hal) hag
 
 /-- **No fault at the runner's declarations** for the whole-image consumer's
 rule. -/
 theorem a64_spscC_envG_runner_noFault (hsz : ds.StrictSized) (P : SP) (hL : SpscLocs P)
-    (hag : ds.AgreesOnA (spscS P)) : NoFaultRuleS (consRuleW_declsA hsz P hL) :=
-  noFaultRule_ofSafelyEnvGTUMAD_rootD _ _ _ _ _ _ _ _ _ spscImageA_noFault hag
+    (hal : (spscS P).Aligned) (hag : ds.AgreesOnA (spscS P)) :
+    NoFaultRuleS (consRuleW_declsA hsz P hL) :=
+  noFaultRule_ofSafelyEnvGTUMAD_rootD_in _ _ _ _ _ _ _ _ _ (spscImageA_noFault hal) hag
 
 end Rules
 
@@ -231,13 +233,17 @@ end Rules
 theorem spscDeclsD_agreesA : spscDeclsD.AgreesOnA (spscS ⟨bufA, headA, tailA⟩) := by
   decls_agrees_on_a
 
+/-- The runner's two slots, `head` and `tail` are naturally aligned. -/
+theorem spscS_aligned : (spscS ⟨bufA, headA, tailA⟩).Aligned := by
+  decide
+
 /-- **No fault at the runner's declarations**, concrete: both roles' rules at
 `wLayoutA` and `spscDeclsD`. -/
 theorem a64_spsc_envG_runner_noFault_concrete :
     NoFaultRuleS (prodRuleW_declsA (layout := wLayoutA) spscDeclsD_sized _ spscLocsA) ∧
       NoFaultRuleS (consRuleW_declsA (layout := wLayoutA) spscDeclsD_sized _ spscLocsA) :=
-  ⟨a64_spscP_envG_runner_noFault (layout := wLayoutA) _ _ _ spscDeclsD_agreesA,
-    a64_spscC_envG_runner_noFault (layout := wLayoutA) _ _ _ spscDeclsD_agreesA⟩
+  ⟨a64_spscP_envG_runner_noFault (layout := wLayoutA) _ _ _ spscS_aligned spscDeclsD_agreesA,
+    a64_spscC_envG_runner_noFault (layout := wLayoutA) _ _ _ spscS_aligned spscDeclsD_agreesA⟩
 
 end Kraken.Promising.SLR.EnvG.SpscA
 

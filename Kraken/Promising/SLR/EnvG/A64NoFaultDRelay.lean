@@ -275,23 +275,23 @@ variable [layout : _root_.Layout] [Executable.ValidLayout (layout relay3Img)] {d
 /-- **No fault at the runner's declarations** for the whole-image writer's
 rule: declarations agreeing on `f1`, `d`, `f2`. -/
 theorem mp_relay3W_envG_runner_noFault (hsz : ds.StrictSized) (rp : RP) (hL : MpLocs rp.P) (tid : Nat)
-    (f1 f2 d : BitVec 64) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
+    (f1 f2 d : BitVec 64) (hal : (relayS f1 f2 d).Aligned) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
     NoFaultRule (relayRuleW3_declsA hsz rp hL tid f1 f2 d) :=
-  noFaultRule_ofSafelyEnvGMAD_rootD _ _ _ _ _ _ _ _ _ relay3Img_noFault hag
+  noFaultRule_ofSafelyEnvGMAD_rootD_in _ _ _ _ _ _ _ _ _ (relay3Img_noFault hal) hag
 
 /-- **No fault at the runner's declarations** for the whole-image relay's
 rule. -/
 theorem mp_relay3Y_envG_runner_noFault (hsz : ds.StrictSized) (rp : RP) (hL : MpLocs rp.Q) (tid : Nat)
-    (f1 f2 d : BitVec 64) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
+    (f1 f2 d : BitVec 64) (hal : (relayS f1 f2 d).Aligned) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
     NoFaultRuleS (relayRuleY3_declsA hsz rp hL tid f1 f2 d) :=
-  noFaultRule_ofSafelyEnvGTMAD_rootD _ _ _ _ _ _ _ _ _ relay3Img_noFault hag
+  noFaultRule_ofSafelyEnvGTMAD_rootD_in _ _ _ _ _ _ _ _ _ (relay3Img_noFault hal) hag
 
 /-- **No fault at the runner's declarations** for the whole-image reader's
 rule. -/
 theorem mp_relay3D_envG_runner_noFault (hsz : ds.StrictSized) (rp : RP) (f1 f2 d : BitVec 64)
-    (hag : ds.AgreesOnA (relayS f1 f2 d)) :
+    (hal : (relayS f1 f2 d).Aligned) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
     NoFaultRuleS (relayRuleD3_declsA hsz rp f1 f2 d) :=
-  noFaultRule_ofSafelyEnvGTMAD_rootD _ _ _ _ _ _ _ _ _ relay3Img_noFault hag
+  noFaultRule_ofSafelyEnvGTMAD_rootD_in _ _ _ _ _ _ _ _ _ (relay3Img_noFault hal) hag
 
 end NoFault
 
@@ -299,15 +299,19 @@ end NoFault
 theorem relay3DeclsD_agreesA : relay3DeclsD.AgreesOnA (relayS f1AddrY f2AddrY dAddrY) := by
   decls_agrees_on_a
 
+/-- The runner's `f1`, `d`, `f2` are naturally aligned. -/
+theorem relay3S_aligned : (relayS f1AddrY f2AddrY dAddrY).Aligned := by
+  unfold f1AddrY f2AddrY dAddrY; decide
+
 /-- **No fault at the runner's declarations**, concrete: the three roles'
 rules at `wLayoutY` and `relay3DeclsD`. -/
 theorem mp_relay3_envG_runner_noFault_concrete (rp : RP) (hP : MpLocs rp.P) (hQ : MpLocs rp.Q) (tid : Nat) :
     NoFaultRule (relayRuleW3_declsA (layout := wLayoutY) relay3DeclsD_sized rp hP tid f1AddrY f2AddrY dAddrY) ∧
       NoFaultRuleS (relayRuleY3_declsA (layout := wLayoutY) relay3DeclsD_sized rp hQ tid f1AddrY f2AddrY dAddrY) ∧
       NoFaultRuleS (relayRuleD3_declsA (layout := wLayoutY) relay3DeclsD_sized rp f1AddrY f2AddrY dAddrY) :=
-  ⟨mp_relay3W_envG_runner_noFault (layout := wLayoutY) _ _ _ _ _ _ _ relay3DeclsD_agreesA,
-    mp_relay3Y_envG_runner_noFault (layout := wLayoutY) _ _ _ _ _ _ _ relay3DeclsD_agreesA,
-    mp_relay3D_envG_runner_noFault (layout := wLayoutY) _ _ _ _ _ relay3DeclsD_agreesA⟩
+  ⟨mp_relay3W_envG_runner_noFault (layout := wLayoutY) _ _ _ _ _ _ _ relay3S_aligned relay3DeclsD_agreesA,
+    mp_relay3Y_envG_runner_noFault (layout := wLayoutY) _ _ _ _ _ _ _ relay3S_aligned relay3DeclsD_agreesA,
+    mp_relay3D_envG_runner_noFault (layout := wLayoutY) _ _ _ _ _ relay3S_aligned relay3DeclsD_agreesA⟩
 
 /-! ## `mp_relay3_swpl.kl` -/
 
@@ -459,23 +463,23 @@ theorem invDS3_init_declsA (hsz : ds.StrictSized) (hL : RelayLocs f1 f2 d)
 /-- **No fault at the runner's declarations** for the whole-image writer's
 rule (`mp_relay3_swpl.kl`). -/
 theorem mp_relay3_swplW_envG_runner_noFault (hsz : ds.StrictSized) (rp : RP) (hL : MpLocs rp.P) (tid : Nat)
-    (f1 f2 d : BitVec 64) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
+    (f1 f2 d : BitVec 64) (hal : (relayS f1 f2 d).Aligned) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
     NoFaultRule (relayRuleWS3_declsA hsz rp hL tid f1 f2 d) :=
-  noFaultRule_ofSafelyEnvGMAD_rootD _ _ _ _ _ _ _ _ _ relaySwpl3Img_noFault hag
+  noFaultRule_ofSafelyEnvGMAD_rootD_in _ _ _ _ _ _ _ _ _ (relaySwpl3Img_noFault hal) hag
 
 /-- **No fault at the runner's declarations** for the whole-image `swpl`
 relay's rule. -/
 theorem mp_relay3_swplY_envG_runner_noFault (hsz : ds.StrictSized) (rp : RP) (hL : MpLocs rp.Q) (tid : Nat)
-    (f1 f2 d : BitVec 64) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
+    (f1 f2 d : BitVec 64) (hal : (relayS f1 f2 d).Aligned) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
     NoFaultRuleS (relayRuleYS3_declsA hsz rp hL tid f1 f2 d) :=
-  noFaultRule_ofSafelyEnvGTRCMAD_rootD _ _ _ _ _ _ _ _ _ relaySwpl3Img_noFault hag
+  noFaultRule_ofSafelyEnvGTRCMAD_rootD_in _ _ _ _ _ _ _ _ _ (relaySwpl3Img_noFault hal) hag
 
 /-- **No fault at the runner's declarations** for the whole-image reader's
 rule (`mp_relay3_swpl.kl`). -/
 theorem mp_relay3_swplD_envG_runner_noFault (hsz : ds.StrictSized) (rp : RP) (f1 f2 d : BitVec 64)
-    (hag : ds.AgreesOnA (relayS f1 f2 d)) :
+    (hal : (relayS f1 f2 d).Aligned) (hag : ds.AgreesOnA (relayS f1 f2 d)) :
     NoFaultRuleS (relayRuleDS3_declsA hsz rp f1 f2 d) :=
-  noFaultRule_ofSafelyEnvGTMAD_rootD _ _ _ _ _ _ _ _ _ relaySwpl3Img_noFault hag
+  noFaultRule_ofSafelyEnvGTMAD_rootD_in _ _ _ _ _ _ _ _ _ (relaySwpl3Img_noFault hal) hag
 
 end Swpl
 
@@ -484,15 +488,19 @@ end Swpl
 theorem relaySwpl3DeclsD_agreesA : relaySwpl3DeclsD.AgreesOnA (relayS 0x1100 0x1200 0x1000) := by
   decls_agrees_on_a
 
+/-- The runner's `f1`, `d`, `f2` are naturally aligned (`mp_relay3_swpl.kl`). -/
+theorem relaySwpl3S_aligned : (relayS 0x1100 0x1200 0x1000).Aligned := by
+  decide
+
 /-- **No fault at the runner's declarations**, concrete: the three roles'
 rules at `wLayoutS` and `relaySwpl3DeclsD`. -/
 theorem mp_relay3_swpl_envG_runner_noFault_concrete (rp : RP) (hP : MpLocs rp.P) (hQ : MpLocs rp.Q) (tid : Nat) :
     NoFaultRule (relayRuleWS3_declsA (layout := wLayoutS) relaySwpl3DeclsD_sized rp hP tid 0x1100 0x1200 0x1000) ∧
       NoFaultRuleS (relayRuleYS3_declsA (layout := wLayoutS) relaySwpl3DeclsD_sized rp hQ tid 0x1100 0x1200 0x1000) ∧
       NoFaultRuleS (relayRuleDS3_declsA (layout := wLayoutS) relaySwpl3DeclsD_sized rp 0x1100 0x1200 0x1000) :=
-  ⟨mp_relay3_swplW_envG_runner_noFault (layout := wLayoutS) _ _ _ _ _ _ _ relaySwpl3DeclsD_agreesA,
-    mp_relay3_swplY_envG_runner_noFault (layout := wLayoutS) _ _ _ _ _ _ _ relaySwpl3DeclsD_agreesA,
-    mp_relay3_swplD_envG_runner_noFault (layout := wLayoutS) _ _ _ _ _ relaySwpl3DeclsD_agreesA⟩
+  ⟨mp_relay3_swplW_envG_runner_noFault (layout := wLayoutS) _ _ _ _ _ _ _ relaySwpl3S_aligned relaySwpl3DeclsD_agreesA,
+    mp_relay3_swplY_envG_runner_noFault (layout := wLayoutS) _ _ _ _ _ _ _ relaySwpl3S_aligned relaySwpl3DeclsD_agreesA,
+    mp_relay3_swplD_envG_runner_noFault (layout := wLayoutS) _ _ _ _ _ relaySwpl3S_aligned relaySwpl3DeclsD_agreesA⟩
 
 end Kraken.Promising.SLR.EnvG.Relay
 

@@ -92,11 +92,12 @@ theorem undefLow_thread (hP : ProgT p) (hsc : StepScopeF p k arch Sp Init MintOK
       (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs2 E rd ws R h) hF2
   have hpre := tctx_pre X
   -- a new message exists only in scope
-  have hnew : ∀ t (m : Msg), c.mem.size ≤ t → c'.mem[t]? = some m → StepScope cx2 th.term := by
-    intro t m ht hm
-    rcases hsc X Y2 with hs | hR
+  have hnew : ∀ t (m : Msg), c.mem.size ≤ t → c'.mem[t]? = some m →
+      r ∈ tstep (gOf p k arch c i) c.mem c.pairs th → StepScope cx2 th.term := by
+    intro t m ht hm hr0
+    rcases hsc X (TermMain.hna_of_tstep hr0) Y2 with hs | hR
     · exact hs
-    · have hk : r.1 = c.mem := (frame_keep hR hTy2.1 hTy2.2 hF2 hEO2 hTv2 hm2 r X.hr).1
+    · have hk : r.1 = c.mem := (frame_keep hR hTy2.1 hTy2.2 hF2 hEO2 hTv2 hm2 r hr0).1
       rw [X.e1, hk, Array.getElem?_eq_none ht] at hm; cases hm
   have hstoE : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto l =
       (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto l := rfl
@@ -118,11 +119,11 @@ theorem undefLow_thread (hP : ProgT p) (hsc : StepScopeF p k arch Sp Init MintOK
         by_cases hq : t1 ∈ r.2.2.promises
         · exact (hpA X Y Z hS hPfr l ⟨j0, hj0, hj1, hl0⟩ t1 m1 hq h1).1 hlab1
         · obtain ⟨-, hful⟩ := TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht)
-            (MemInv_nopair hm2) X.hr
+            (MemInv_nopair hm2) (TermMain.hrA_of_prom X.hr hp1)
           obtain ⟨m, hm, hsw, -⟩ := hful t1 hp1 hq
           rw [hm1'] at hm
           cases hm
-          have hs := hnew t2 m2 (Nat.le_of_not_lt ht2) h2
+          have hs := hnew t2 m2 (Nat.le_of_not_lt ht2) h2 (TermMain.hrA_of_prom X.hr hp1)
           have hat : TermTyped.SWAt η2 m1.loc := by
             rcases hsw with ⟨x, op, e, hterm, hw⟩ |
                 ⟨acq, rel, w, e, v, tn, ok, fail, t1, t2, t3, pw, ew, nw, tr, mr, hterm, hea, -, -, hb, -⟩
@@ -141,7 +142,7 @@ theorem undefLow_thread (hP : ProgT p) (hsc : StepScopeF p k arch Sp Init MintOK
           have hc3 := cutSto_sub hc
           rw [hfl.1] at hc3
           cases hc3
-      · have hu1 := tstep_newOrd X.hr t1 t2 m1 m2 (Nat.le_of_not_lt ht1) hlt (by rw [← X.e1]; exact h1)
+      · have hu1 := TermUndefLow.tstep_newOrdA X.hr t1 t2 m1 m2 (Nat.le_of_not_lt ht1) hlt (by rw [← X.e1]; exact h1)
           (by rw [← X.e1]; exact h2) (hl1.trans hl2.symm)
         exact hv1 hu1
   · have hsto : Eg.sto l = some cl := by
@@ -149,9 +150,9 @@ theorem undefLow_thread (hP : ProgT p) (hsc : StepScopeF p k arch Sp Init MintOK
     by_cases ht2 : t2 < c.mem.size
     · exact h l cl hsto o hO t1 t2 m1 m2 hlt (by rw [← hpre t1 (Nat.lt_trans hlt ht2)]; exact h1)
         (by rw [← hpre t2 ht2]; exact h2) hl1 hl2 hv1 hu2
-    · have hs := hnew t2 m2 (Nat.le_of_not_lt ht2) h2
+    · have hs := hnew t2 m2 (Nat.le_of_not_lt ht2) h2 (TermMain.hrA_of_notFresh X.hr (Nat.le_of_not_lt ht2) (by rw [← X.e1]; exact h2) (by rw [hl2]; exact hF))
       have hmt : r.1[t2]? = some m2 := by rw [← X.e1]; exact h2
-      rcases tstep_newUndef hP hEO2 hTy2.1 hTv2 hFi hm2 hs X.hr hpa t2 m2 (Nat.le_of_not_lt ht2) hmt hu2 with hF2 |
+      rcases tstep_newUndef hP hEO2 hTy2.1 hTv2 hFi hm2 hs (TermMain.hrA_of_notFresh X.hr (Nat.le_of_not_lt ht2) (by rw [← X.e1]; exact h2) (by rw [hl2]; exact hF)) hpa t2 m2 (Nat.le_of_not_lt ht2) hmt hu2 with hF2 |
           ⟨b, us, jj, ⟨c1, U, hs1, hat, hus, -⟩, htw, hloc⟩
       · rw [hl2] at hF2; exact hF hF2
       · have hb : b.label = l ∧ b.offset + jj = o ∨ b.label = l ∧ b.offset + (jj + 1) = o := by

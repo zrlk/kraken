@@ -106,9 +106,11 @@ theorem treiberImageV_phase1FX : Phase1TreeFX (layout treiberImageV) := by
   · exact other_dirsPhase1FX d (List.mem_append_right _ hd)
 
 omit [Executable.ValidLayout (layout treiberImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem treiberImageV_noFaultCode : DirsNoFaultCode (layout treiberImageV) := by
-  dirs_no_fault_code treiberImageV treiberCodeV treiberDataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). -/
+theorem treiberImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout treiberImageV) := by
+  dirs_no_fault_code_in treiberImageV hS treiberCodeV treiberDataV
 
 /-- `qdone`'s address is the trailer's first data cell. -/
 theorem labT_qdone : labT "qdone" = (layout treiberImageV).addrOf 21 := by
@@ -152,9 +154,12 @@ noncomputable def pushRuleV (t n : BitVec 64) (hL : TLocs (tPX t n)) :
   ThreadRuleRXF.ofSafelyEnvGFCXM (S := pushS t n) (post := postPushV (tPX t n)) treiberImageM_mask
     (pushPlan_valid hL) (pushS_le16 t n) treiberImageM_phase1FX (postPushV_end _) (pusherM_stuck _) (hB_pushV _ n)
 
-/-- **The verbatim pusher's rule excludes faults.** -/
-theorem pushRuleV_noFault (t n : BitVec 64) (hL : TLocs (tPX t n)) : NoFaultRuleF (pushRuleV t n hL) :=
-  noFaultRuleF_ofSafelyEnvGFCXM _ _ _ _ _ _ _ treiberImageV_noFaultCode
+/-- **The verbatim pusher's rule excludes faults**, for naturally aligned
+words. The popper's rule (layout `sAll`, which is not aligned) is not
+covered. -/
+theorem pushRuleV_noFault (t n : BitVec 64) (hL : TLocs (tPX t n)) (hal : (pushS t n).Aligned) :
+    NoFaultRuleF (pushRuleV t n hL) :=
+  noFaultRuleF_ofSafelyEnvGFCXM_in _ _ _ _ _ _ _ (treiberImageV_noFaultCode hal)
 
 /-- The popper's postcondition: the exit label and, under the clean flag,
 its registers. -/
@@ -180,14 +185,6 @@ noncomputable def popRuleV (t n : BitVec 64) (hL : TLocs (tPX t n)) :
     ThreadRuleRXF (I := isa) Arch.tso (TBX (tPX t n) n) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCX (S := sAll) (post := postPopV n) (popPlan_valid hL) sAll_le16
     treiberImageV_phase1FX (postPopV_end n) (popperV_stuck _) (hB_popV _ n)
-
-/-- **The verbatim popper's rule excludes faults** (`QX64C` is `QX64M` at
-the unmasked image). -/
-theorem popRuleV_noFault (t n : BitVec 64) (hL : TLocs (tPX t n)) : NoFaultRuleF (popRuleV t n hL) := by
-  unfold popRuleV ThreadRuleRXF.ofSafelyEnvGFCX
-  exact noFaultRuleF_ofEnvGFC_struct _ _
-    (noFault_QX64M (E := Kraken.Promising.SLR.EnvGC isa Arch.tso 1 (popPlan (tPX t n))) (S := sAll)
-      (MaskOf.refl _) treiberImageV_noFaultCode (postPopV_end n))
 
 /-! ## The start -/
 
@@ -351,4 +348,3 @@ end Kraken.Promising.X64.EnvG.TreiberAbs
 
 #print axioms Kraken.Promising.X64.EnvG.TreiberAbs.x64_treiber_pp_envG_verbatim
 #print axioms Kraken.Promising.X64.EnvG.TreiberAbs.pushRuleV_noFault
-#print axioms Kraken.Promising.X64.EnvG.TreiberAbs.popRuleV_noFault

@@ -1,4 +1,4 @@
--- scc's own diagnostic (a sum type in a signature), in source names.
+-- scc's own diagnostic (a boxed sum in a signature; niche and wide sums are lowered), in source names.
 unit sig
 module "Sig.u"
 root Main

@@ -59,10 +59,6 @@ noncomputable def enq3Rule (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 (
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postE2 P) (planE2_valid P) enq2Prog_rmwLive
     enq2Prog_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_E3 P)
 
-/-- **The enqueuer's rule excludes faults**. -/
-theorem enq3Rule_noFault (P : Params2) : NoFaultRuleF (enq3Rule P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ enq2Prog_noFault
-
 end RuleE
 
 section RuleDA
@@ -87,10 +83,6 @@ theorem hB_DA3 (P : Params2) : ∀ (c : Config isa) (t : Thread isa) r g cl (σ 
 noncomputable def deqA3Rule (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 (MB3 P) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postDA3 P) (planD2_valid P) deqProg_rmwLive
     deqProg_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_DA3 P)
-
-/-- **The first dequeuer's rule excludes faults**. -/
-theorem deqA3Rule_noFault (P : Params2) : NoFaultRuleF (deqA3Rule P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ deqProg_noFault
 
 end RuleDA
 
@@ -117,10 +109,6 @@ theorem hB_DB3 (P : Params2) : ∀ (c : Config isa) (t : Thread isa) r g cl (σ 
 noncomputable def deqB3Rule (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 (MB3 P) 2 :=
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postDB3 P) (planD2_valid P) deqBProg_rmwLive
     deqBProg_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_DB3 P)
-
-/-- **The second dequeuer's rule excludes faults**. -/
-theorem deqB3Rule_noFault (P : Params2) : NoFaultRuleF (deqB3Rule P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ deqBProg_noFault
 
 end RuleDB
 

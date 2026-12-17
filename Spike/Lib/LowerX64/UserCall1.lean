@@ -104,7 +104,8 @@ theorem userCallW1_of_fn {d : Decl} (hd : Scc.Lower.Accepted1 [d] = true) {fr : 
         (Lag [d] (· = Spike.Lib.X64Consumer.c0) (At exe endPc (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)) F'
           (abortN (Scc.Lower.imms1Of [d]) (InWalk1 d) [d] lbl fr (_root_.Executable.labels exe).label fp ra'
             Spike.Lib.X64Consumer.c0)))
-        (fun _ _ => False)) :
+        (fun _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K [d] lbl ms exe endPc R F fn Z D (Int64.ofInt fr.size)
       (UPost [d] lbl Spike.Lib.X64Consumer.c0) ra Spike.Lib.X64Consumer.c0 tp := by
   intro F' hR0 hF' hFF g hra hc htp
@@ -137,12 +138,14 @@ theorem userCallW1_of_fn {d : Decl} (hd : Scc.Lower.Accepted1 [d] = true) {fr : 
     have := hA.so .rsp 0 (by simp [SO.get, uN0])
     rw [← hsp]
     simpa [Region.addr, Reg64s.get64] using this.symm
-  have hseg := fn1_seg (W := BodyW0 Λ μ own rS Tk lbl Spike.Lib.X64Consumer.c0) (K := K) (p := [d]) (lbl := lbl)
+  have hseg := fn1_seg (hfs8 := fun σ c h => by
+      rw [show Int64.ofNat Scc.IR.Tcb.stackLimit = (8 : Int64) from rfl, h.1.2.2.2.2, htp]; exact hL8)
+    (W := BodyW0 Λ μ own rS Tk lbl Spike.Lib.X64Consumer.c0) (K := K) (p := [d]) (lbl := lbl)
     (ms := ms) (J := (uN0 (_root_.Executable.labels exe).label ms F fn (Int64.ofInt fr.size) g).J)
     (fp := g.fp) (ra := g.ra) (c0 := Spike.Lib.X64Consumer.c0)
     hf h1 hI.lays hI.endOk hpro hr (fresh_unit d.arg) (cdOf_cd1 hI) hcode' hbl' (walk_imms1Of hd) hF' hR0
     (by omega) (by omega)
-    (proW_body0 hI h1 hpro hC0 (fun _ _ h => h.1.1.trans hc ▸ .refl _) hQ
+    (proW_body0 (hL8 := hL8) hI h1 hpro hC0 (fun _ _ h => h.1.1.trans hc ▸ .refl _) hQ
       (fun _ _ h => h.1.2.2.2.2.trans htp) hphP hR0 hb8 (by omega) (by omega) (by omega) (by omega) hmr
       (fun m h => hun m (hFF m h).1) hsub hfit hFO')
     (hWb1_of hI hf h1 hrbOK hrb8 (by simp only [rbR, Region.callee]; omega)
@@ -219,10 +222,11 @@ theorem userCallW1_main {d : Decl} (hd : Scc.Lower.Accepted1 [d] = true) {fr : S
     (hms : ∀ s : State, s.exe = exe → s.st.2 = lab Abort.overflow.exit → ms.abortAt s)
     (hK : ms.K = some Scc.Sem.X64.abi)
     (hwr : ∀ (R' : Region) (F' : MachineData → Prop), R'.lo ≤ -24 → 16 ≤ R'.hi →
-      ∀ c s c', At exe endPc R' F' (Abort.N lab Abort.overflow c .sys) s c' → Dt s) :
+      ∀ c s c', At exe endPc R' F' (Abort.N lab Abort.overflow c .sys) s c' → Dt s)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K [d] lbl ms exe endPc R F fn Z D (Int64.ofInt fr.size)
       (UPost [d] lbl Spike.Lib.X64Consumer.c0) ra Spike.Lib.X64Consumer.c0 tp :=
-  userCallW1_of_fn hd hf h1 hpro hr hI hR8 hZ8 (by omega) hD8 hcode hbl hphP hC0 hmr hun hsub hfit hFO hK
+  userCallW1_of_fn (hL8 := hL8) hd hf h1 hpro hr hI hR8 hZ8 (by omega) hD8 hcode hbl hphP hC0 hmr hun hsub hfit hFO hK
     fun F' hR0 hb0 hF' hFF _ _ =>
       hab_of hf hI
         (fun ⟨x, a, b, e, (hT : InWalk1 d _)⟩ =>
@@ -268,7 +272,8 @@ theorem userCallW1_sw {d : Decl} (hd : Scc.Lower.Accepted1 [d] = true) {fr : Scc
     (hms : ∀ s : State, s.exe = exe → s.st.2 = lab Abort.overflow.exit → ms.abortAt s)
     (hK : ms.K = some Scc.Sem.X64.abi)
     (hwr : ∀ (R' : Region) (F' : MachineData → Prop), R'.lo ≤ -24 → 16 ≤ R'.hi →
-      ∀ c s c', At exe endPc R' F' (Abort.N lab Abort.overflow c .sys) s c' → Dt s) :
+      ∀ c s c', At exe endPc R' F' (Abort.N lab Abort.overflow c .sys) s c' → Dt s)
+    (hT8 : (limA (tpOf tcb)).toNat % 8 = 0 := by spike_al_nat) :
     ∀ v (F' : MachineData → Prop),
       (∀ m, F' m → swFSL L rS top (limA (tpOf tcb)) v m ∧ CallerCells (swR v (-L) 0) (-8 - 0) (8 - L) 8 m) →
       UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K [d] lbl ms exe endPc
@@ -281,7 +286,7 @@ theorem userCallW1_sw {d : Decl} (hd : Scc.Lower.Accepted1 [d] = true) {fr : Scc
       Region.callee_ok hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
         (by show _ ≤ (0 : Int); omega)
     have hb8 : ((swR v (-L) 0).callee (-8 - 0) (8 - L) 8).base.toNat % 8 = 0 := addr_toNat_mod8 _ htop (by decide)
-    exact userCallW1_main hd hf h1 hpro hr hI hb8 hZ8 hD hD8 hcode hbl hphP hC0 hmr (fun _ h => (hF' _ h).1.1.2)
+    exact userCallW1_main (hL8 := hT8) hd hf h1 hpro hr hI hb8 hZ8 hD hD8 hcode hbl hphP hC0 hmr (fun _ h => (hF' _ h).1.1.2)
       hsub hfit
       (fun _ h hc => stackOff_callee hR hb8 (by show (8 - L) % 8 = 0; omega) (by show (8 : Int) % 8 = 0; decide)
         (by show 8 - L ≤ _; omega) (by omega) (by show _ < (8 : Int); omega) (by omega)

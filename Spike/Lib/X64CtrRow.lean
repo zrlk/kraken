@@ -38,14 +38,15 @@ theorem ctrRow_nd {n : ND} {b r : Reg64} {k : Int64} {z : Nat} (hr : r ≠ .rsp)
           ms.G (ctrLoc ms) ((old.setWidth 64 + BitVec.ofNat 64 (ms.units nn τ)).setWidth 128) ∧
           ∀ fl, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, { ownStep r (old.setWidth 64) σ with status := fl }⟩
             (holdCtr ms c (old.setWidth 64)))
-    {s : State} {c : Ctl} (hAt : At exe endPc R F n s c) :
+    {s : State} {c : Ctl} (hAt : At exe endPc R F n s c)
+    (hctr8 : ms.ctr % 8 = 0 := by assumption) :
     CtrRow ms (Next exe endPc R F N E) s c := by
   obtain ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ := hAt
   have hc : CellAt s (xaddDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨ha, hrt, hmp, hdm, x, a, τ, e, ta, ws, nn, ht, hev, hnn, hh, hru, hX⟩ := hedge _ σ c hA hD hJ
   have ha' : eaddr s z (mB b k) = BitVec.ofNat 64 ms.ctr :=
     (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha)
-  have hex := exec_xaddG_agrees (w := .W64) hc ha' hdm (agrees_of_decls hdc _ _)
+  have hex := exec_xaddG_agrees (w := .W64) hc ha' hdm (Spike.Lib.Align.al_ofNat hctr8) (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64] at hex
   refine ⟨.acqRel, _, _, x, τ, e, nn, hex, hrt, hmp, .inl ⟨a, ta, ws, ht, hev, hnn⟩, hh, fun old => ?_,
     fun old hG _ hle hlo => ?_⟩
@@ -77,7 +78,7 @@ theorem ctrRow_alloc {lbl : WeakMem.AllocLabel → Option Nat} {ms : MemSide isa
   have hin' := hin
   simp only [allocIn, fiAt, iCtr, iHeap, iRmw, iHdr, iRet, Bool.and_eq_true] at hin'
   refine ctrRow_nd (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
-    (code_field hp hend (by simp only [hin']) (l := cntL) (off := 19) rfl) (fun m σ c _ hD hJ => ?_) hAt
+    (code_field hp hend (by simp only [hin']) (l := cntL) (off := 19) rfl) (fun m σ c _ hD hJ => ?_) hAt hq.ctr8
   obtain ⟨⟨rfl, hFr, hn28⟩, hcx, hax⟩ := hJ
   have hb : bAddr σ.regs .rcx 0 = BitVec.ofNat 64 ms.ctr := by
     rw [← hq.ctr, ← hcx]; simp [bAddr, Reg64s.get64]

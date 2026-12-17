@@ -200,6 +200,10 @@ theorem rtF_tcb {m : MachineData} (h : Spike.Lib.A64.Rt.rtF L m) {a : BitVec 64}
     (ha : ∃ j < 7, a = L.pinA + BitVec.ofNat 64 (8 * j)) : Mem.loadInt m.dmem a 8 = none :=
   h _ (tcb_mem ha)
 
+/-- **A TCB word is 8-aligned** (`RuntimeLayout.words_al`). -/
+theorem tcb_al {a : BitVec 64} (ha : ∃ j < 7, a = L.pinA + BitVec.ofNat 64 (8 * j)) : a.toNat % 8 = 0 :=
+  L.words_al a (tcb_mem ha)
+
 /-- **A TCB word is mapped for writing** in the loaded kernel state. -/
 theorem mapped_tcb {a : BitVec 64} (ha : ∃ j < 7, a = L.pinA + BitVec.ofNat 64 (8 * j)) :
     Scc.Sem.Kernel.mapped (K0 L.Λ) true ⟨a, 8⟩ = true :=

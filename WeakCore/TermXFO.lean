@@ -94,10 +94,12 @@ theorem anchPost [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
     intro l hs hne x bb ib v e0 hterm
     obtain ⟨a, rt, ws, ad, hk, -⟩ := hPfr l hs hne
     rcases hk with ⟨y, e1, hpub⟩ | ⟨r0, pn, tn, e1, hpub⟩ | ⟨y, r0, e1, hpub⟩ <;> (rw [hpub] at hterm; cases hterm)
-  have hA := anchR_post hF hm' hb hE' hT'.1 htv' hi' hm0 (hsc th X.hth (TermStep.not_spawnT_of_mem X.hr) ρ' η' cx' hE' hT' htv' hi')
-    (TermViewInv.envVR_of_run hV0 X.run X.hth) X.hr (hWL (noPfr (CE η')))
-    (by rw [hCE']; exact X.inv.riniCoh i th S X.hth)
-    (fun l cl f hs hp => by rw [hCE'] at hs hp; exact X.inv.frlt l cl f (cutSto_sub hs) hp)
+  -- (Lend) `anchR_post`'s body: its scope/typing premises are unused, so this also covers an alloc move
+  have hA : AnchR (CE η') (CE η') (CE η'') (stOf r.1 r.2.1 r.2.2) :=
+    anchR_stepA (Ez := noPfr (CE η'))
+      (anchR_start hm0 (by rw [hCE']; exact X.inv.riniCoh i th S X.hth)
+        (fun l cl f hs hp => by rw [hCE'] at hs hp; exact X.inv.frlt l cl f (cutSto_sub hs) hp))
+      hF hm0.2.2.2.1 hm' (fun _ _ h => h) (TermMain.tstep_extA X.hr).mem.size (hWL (noPfr (CE η'))) (fun _ => rfl)
   have hx := ext_post hF hm0.2.2.2.1 fun l hl => by
     rw [hCE']; exact (X.inv.gfresh X.hth r.2.2.nalloc l hl).2.1
   have e2 : CE η' = Cut Eg i S := hCE'
@@ -198,21 +200,35 @@ theorem solo_typedXFO {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c
       exact ⟨solo_trans hc0 (.ext hs (.refl _)), _, E, set_self (tr := c0.trace) hth, hx, TermTyped.ThInvE_cur hterm hbs hbp hTE,
         by rw [gOf_ext hs]; exact hm, hSC, by rw [gOf_ext hs]; exact hbo, hfb, hfr, hna, by rw [gOf_ext hs]; exact hfresh, hIL, hIH,
         TermK5O.pfrProvO_ext hPO hs, by rw [gOf_ext hs]; exact hTyR, by rw [gOf_ext hs]; exact hRcR⟩
-  · rintro c0 c0' ⟨hc0, th, E, hth, hx, hTE, hm, hSC, hbo, hfb, hfr, hna, hfresh, hIL, hIH, hPO, hTyR, hRcR⟩ hs _
-    obtain ⟨th', hth', -, -, -, hgH, hstH, hvsH, -, hnaH, -, -, -, -, hTE'⟩ := TermTyped.havoc_typed hth hTE hs
-    exact ⟨solo_trans hc0 (.havoc hs (.refl _)), th', E, hth', hx, hTE',
-      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hm,
-      hSC,
-      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hbo,
-      hfb,
-      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hfr,
-      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hna,
-      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hfresh,
-      hIL,
-      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hIH,
-      TermK5O.pfrProvO_havoc hPO hs,
-      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hTyR,
-      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hRcR⟩
+  · rintro c0 c0' ⟨hc0, th, E, hth, hx, hTE, hm, hSC, hbo, hfb, hfr, hna, hfresh, hIL, hIH, hPO, hTyR, hRcR⟩ hs hrest
+    rcases TermTyped.havoc_typed hth hTE hs with ⟨th', hth', -, -, -, hgH, hstH, hvsH, -, hnaH, -, -, -, -, hTE'⟩ | hAM
+    · exact ⟨solo_trans hc0 (.havoc hs (.refl _)), th', E, hth', hx, hTE',
+        by (try simp only [hgH, hstH, hvsH, hnaH]); exact hm,
+        hSC,
+        by (try simp only [hgH, hstH, hvsH, hnaH]); exact hbo,
+        hfb,
+        by (try simp only [hgH, hstH, hvsH, hnaH]); exact hfr,
+        by (try simp only [hgH, hstH, hvsH, hnaH]); exact hna,
+        by (try simp only [hgH, hstH, hvsH, hnaH]); exact hfresh,
+        hIL,
+        by (try simp only [hgH, hstH, hvsH, hnaH]); exact hIH,
+        TermK5O.pfrProvO_havoc hPO hs,
+        by (try simp only [hgH, hstH, hvsH, hnaH]); exact hTyR,
+        by (try simp only [hgH, hstH, hvsH, hnaH]); exact hRcR⟩
+    · obtain ⟨th', E', hth', hF, hAR, hwu, hxE, hx', hT', hm', hSC', hbo', hfb', hfr', hTy', hRc', hpf, hini, -⟩ :=
+        TermTyped.allocX_core (Z := Z) hth hx hTE hm hSC hbo hfb hfr hTyR hRcR hAM
+      refine ⟨solo_trans hc0 (.havoc hs (.refl _)), th', E', hth', hx', hT', hm', hSC', hbo', hfb', hfr',
+        Nat.le_trans hna hwu.2.2.1,
+        ?_,
+        TermTyped.IniLoc_foot hF (fun _ h => h) hfb hIL,
+        TermTyped.IniHeld_foot hF hwu.1 hfb (hHr c0 hc0 (certified_back (.havoc hs hrest) hc2) th hth) hIH,
+        TermAllocX.pfrProvO_alloc hPO hs hfb hini, hTy', hRc'⟩
+      · intro l cl h0l hl
+        rw [TermAllocTOut.gOf_alloc hAM i]
+        rcases hF.1.2.2.1 l with e | ⟨⟨j, hj1, -, hlj⟩, -⟩
+        · rw [e] at hl
+          exact hfresh l cl h0l hl
+        · exact ⟨j, Nat.le_trans hna hj1, hlj⟩
 
 /-- **A certified thread's promise, with the post-publish provenance at the fulfilling
 configuration**: the value is defined (`certified_promNotUndefX`), the fulfilling configuration `c2`

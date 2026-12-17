@@ -216,6 +216,8 @@ theorem havoc_phantC {k : Promises.Knobs} {arch : Arch} {f0 : Frame} {c c' : Cfg
       rw [hc0]; exact .casNe (hth hb) hterm h1 h2 h3 haddr hcell hwd hn hne
     | fetch hb hterm h1 h2 haddr hcell hwd hn hs =>
       rw [hc0]; exact .fetch (hth hb) hterm h1 h2 haddr hcell hwd hn hs
+    | alloc hb hterm hp hev hnum hok hacc hlen hv =>
+      rw [hc0]; exact .alloc (hth hb) hterm hp hev hnum hok hacc hlen hv
   · have hth : ∀ {th}, c.ths[i]? = some th → (phantC f0 c).ths[i]? = some th := by
       intro th h; rw [phantC_get]; simp [h, hi]
     have hc1 : ∀ (m : Memory) (t : TTh), phantC f0 { c with mem := m, ths := c.ths.set! i t } =
@@ -230,6 +232,8 @@ theorem havoc_phantC {k : Promises.Knobs} {arch : Arch} {f0 : Frame} {c c' : Cfg
       rw [hc1]; exact .casNe (hth hb) hterm h1 h2 h3 haddr hcell hwd hn hne
     | fetch hb hterm h1 h2 haddr hcell hwd hn hs =>
       rw [hc1]; exact .fetch (hth hb) hterm h1 h2 haddr hcell hwd hn hs
+    | alloc hb hterm hp hev hnum hok hacc hlen hv =>
+      rw [hc1]; exact .alloc (hth hb) hterm hp hev hnum hok hacc hlen hv
 
 theorem solo_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {f0 : Frame} {i : Nat} {c c'' : Cfg}
     (h : Solo p k arch i c c'') : Solo p k arch i (phantC f0 c) (phantC f0 c'') := by

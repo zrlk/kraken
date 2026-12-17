@@ -53,7 +53,7 @@ theorem exec_ldrX {dst : RegOrZr .W64} {n m : XReg}
     (hc : CellAt st (.instr ⟨.W64, .LDR dst (.addr ⟨.low (.reg n) .W64,
       .reg ⟨⟨.W64, .low (.reg m) .W64⟩, ⟨.UXTX, .E0⟩⟩⟩)⟩) sz)
     {a : BitVec 64} (ha : (st.st.1.regs.getXReg n).toBitVec + (st.st.1.regs.getXReg m).toBitVec = a)
-    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) :
     isaLSE2.exec st = some (.access st.decls a 8 fun l => .load .plain false l fun v =>
       .done (after st sz { st.st.1 with regs := st.st.1.regs.setRegOrZr dst (v.setWidth 64) })) := by
   have ha' : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + ((st.st.1.regs.getXReg m).toNat : Int))
@@ -63,7 +63,8 @@ theorem exec_ldrX {dst : RegOrZr .W64} {n m : XReg}
   simp [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad, AddrExpr.interpLoad,
     AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load, RegOrSp.interpBase,
     toEv, EvTree.map, MachineData.setRegOrZr, MachineData.setRegOrSp, Reg64s.getRegOrSp,
-    Reg64s.getRegOrSp64, RegOrSp.base, MemExtRegExpr.interp, BitVec.apply_mem_extend, ha', hdm]
+    Reg64s.getRegOrSp64, RegOrSp.base, MemExtRegExpr.interp, BitVec.apply_mem_extend, ha', hdm, hal,
+    accessH, EvTree.accessChecked, atomicOK_eq]
   try (simp only [map_access, EvTree.map])
   try rfl
 
@@ -73,7 +74,7 @@ theorem exec_strX {src : RegOrZr .W64} {n m : XReg}
     (hc : CellAt st (.instr ⟨.W64, .STR src ⟨.low (.reg n) .W64,
       .reg ⟨⟨.W64, .low (.reg m) .W64⟩, ⟨.UXTX, .E0⟩⟩⟩⟩) sz)
     {a : BitVec 64} (ha : (st.st.1.regs.getXReg n).toBitVec + (st.st.1.regs.getXReg m).toBitVec = a)
-    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true) :
     isaLSE2.exec st = some (.access st.decls a 8 fun l => .store .plain false l
       ((st.st.1.regs.getRegOrZr src).setWidth 128) fun _ => .done (after st sz st.st.1)) := by
   have ha' : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + ((st.st.1.regs.getXReg m).toNat : Int))
@@ -83,11 +84,83 @@ theorem exec_strX {src : RegOrZr .W64} {n m : XReg}
   simp [Directive.interp, Instr.interp, Operation.interp, AddrExpr.interpStore,
     AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store, RegOrSp.interpBase,
     toEv, EvTree.map, MachineData.setRegOrZr, MachineData.setRegOrSp, Reg64s.getRegOrSp,
-    Reg64s.getRegOrSp64, RegOrSp.base, MemExtRegExpr.interp, BitVec.apply_mem_extend, ha', hdm]
+    Reg64s.getRegOrSp64, RegOrSp.base, MemExtRegExpr.interp, BitVec.apply_mem_extend, ha', hdm, hal,
+    accessH, EvTree.accessChecked, atomicOK_eq]
   try (simp only [map_access, EvTree.map])
   try rfl
 
 end Exec
+
+section Unal
+
+variable {st : State} {sz : Nat}
+
+local macro "cellU" hc:ident "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  show ∃ m, execLSE2 _ = _
+  rw [execLSE2_of_cellAt_free $hc trivial]
+  simp [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad, AddrExpr.interpLoad,
+    AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load, MachineData.store,
+    MachineData.loadK, MachineData.storeK, RegOrSp.interpBase, UnscaledAddrExpr.interpLoad,
+    UnscaledAddrExpr.interpStore, UnscaledAddrExpr.checkSPAlignment, UnscaledAddrExpr.eval,
+    toEv, EvTree.map, MachineData.setRegOrZr, MachineData.setRegOrSp, Reg64s.getRegOrSp,
+    Reg64s.getRegOrSp64, RegOrSp.base, MemExtRegExpr.interp, BitVec.apply_mem_extend, accessH,
+    EvTree.accessChecked, atomicOK_eq, $ts,*]))
+
+theorem exec_ldr_unalX {dst : RegOrZr .W64} {n : XReg} {i : Int64}
+    (hc : CellAt st (.instr ⟨.W64, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
+    {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  cellU hc [ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_str_unalX {src : RegOrZr .W64} {n : XReg} {i : Int64}
+    (hc : CellAt st (.instr ⟨.W64, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
+    {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  cellU hc [ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_ldur_unalX {dst : RegOrZr .W64} {n : XReg} {i : Int64}
+    (hc : CellAt st (.instr ⟨.W64, .LDUR dst ⟨.low (.reg n) .W64, .int64 i⟩⟩) sz)
+    {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  cellU hc [ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_stur_unalX {src : RegOrZr .W64} {n : XReg} {i : Int64}
+    (hc : CellAt st (.instr ⟨.W64, .STUR src ⟨.low (.reg n) .W64, .int64 i⟩⟩) sz)
+    {a : BitVec 64} (ha : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  cellU hc [ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_ldrX_unal {dst : RegOrZr .W64} {n m : XReg}
+    (hc : CellAt st (.instr ⟨.W64, .LDR dst (.addr ⟨.low (.reg n) .W64,
+      .reg ⟨⟨.W64, .low (.reg m) .W64⟩, ⟨.UXTX, .E0⟩⟩⟩)⟩) sz)
+    {a : BitVec 64} (ha : (st.st.1.regs.getXReg n).toBitVec + (st.st.1.regs.getXReg m).toBitVec = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  have ha' : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + ((st.st.1.regs.getXReg m).toNat : Int))
+      = a := by rw [← ha, ← ofInt_toInt_add_toNat]; rfl
+  cellU hc [ha', hdm, hal]
+  exact ⟨_, rfl⟩
+
+theorem exec_strX_unal {src : RegOrZr .W64} {n m : XReg}
+    (hc : CellAt st (.instr ⟨.W64, .STR src ⟨.low (.reg n) .W64,
+      .reg ⟨⟨.W64, .low (.reg m) .W64⟩, ⟨.UXTX, .E0⟩⟩⟩⟩) sz)
+    {a : BitVec 64} (ha : (st.st.1.regs.getXReg n).toBitVec + (st.st.1.regs.getXReg m).toBitVec = a)
+    (hdm : Mem.loadInt st.st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ m, isaLSE2.exec st = some (.fault m) := by
+  have ha' : BitVec.ofInt 64 ((st.st.1.regs.getXReg n).toBitVec.toInt + ((st.st.1.regs.getXReg m).toNat : Int))
+      = a := by rw [← ha, ← ofInt_toInt_add_toNat]; rfl
+  cellU hc [ha', hdm, hal]
+  exact ⟨_, rfl⟩
+
+end Unal
 
 /-! ## Plain word accesses at an address function -/
 
@@ -95,23 +168,29 @@ end Exec
 cell holding it, the address unmapped in `dmem` and agreeing with the
 declarations, one load whose value lands in `Xt`. -/
 def LdAt (d : Directive) (t : XReg) (ad : Reg64s → BitVec 64) : Prop :=
+  (∀ (st : State) (a : BitVec 64), CellAt st d 4 → ad st.st.1.regs = a → Mem.loadInt st.st.1.dmem a 8 = none →
+    EvTree.naturallyAligned 8 a = true → st.decls.AgreesAt a 8 → isaLSE2.exec st = some (.load .plain false ⟨a, 8⟩ fun v =>
+      .done (after st 4 { st.st.1 with regs := st.st.1.regs.setRegOrZr (.low (.reg t) .W64) (v.setWidth 64) }))) ∧
   ∀ (st : State) (a : BitVec 64), CellAt st d 4 → ad st.st.1.regs = a → Mem.loadInt st.st.1.dmem a 8 = none →
-    st.decls.AgreesAt a 8 → isaLSE2.exec st = some (.load .plain false ⟨a, 8⟩ fun v =>
-      .done (after st 4 { st.st.1 with regs := st.st.1.regs.setRegOrZr (.low (.reg t) .W64) (v.setWidth 64) }))
+    EvTree.naturallyAligned 8 a = false → ∃ m, isaLSE2.exec st = some (.fault m)
 
 /-- **`d` is a plain 8-byte store of `Xt` at `ad` of the registers**: at a
 cell holding it, the address unmapped in `dmem` and agreeing with the
 declarations, one store of `Xt`, the machine data unchanged. -/
 def StAt (d : Directive) (t : XReg) (ad : Reg64s → BitVec 64) : Prop :=
+  (∀ (st : State) (a : BitVec 64), CellAt st d 4 → ad st.st.1.regs = a → Mem.loadInt st.st.1.dmem a 8 = none →
+    EvTree.naturallyAligned 8 a = true → st.decls.AgreesAt a 8 → isaLSE2.exec st = some (.store .plain false ⟨a, 8⟩
+      ((st.st.1.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128) fun _ => .done (after st 4 st.st.1))) ∧
   ∀ (st : State) (a : BitVec 64), CellAt st d 4 → ad st.st.1.regs = a → Mem.loadInt st.st.1.dmem a 8 = none →
-    st.decls.AgreesAt a 8 → isaLSE2.exec st = some (.store .plain false ⟨a, 8⟩
-      ((st.st.1.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128) fun _ => .done (after st 4 st.st.1))
+    EvTree.naturallyAligned 8 a = false → ∃ m, isaLSE2.exec st = some (.fault m)
 
 theorem ldAt_ldr (t b : XReg) (i : Int64) : LdAt (ldrDir t b i) t (rAddr · b i) :=
-  fun _ _ hc ha hdm hag => exec_ldr_agrees hc ha hdm hag
+  ⟨fun _ _ hc ha hdm hal hag => exec_ldr_agrees hc ha hdm hal hag,
+    fun _ _ hc ha hdm hal => exec_ldr_unalX hc ha hdm hal⟩
 
 theorem stAt_str (t b : XReg) (i : Int64) : StAt (strDir t b i) t (rAddr · b i) :=
-  fun _ _ hc ha hdm hag => exec_str_agrees hc ha hdm hag
+  ⟨fun _ _ hc ha hdm hal hag => exec_str_agrees hc ha hdm hal hag,
+    fun _ _ hc ha hdm hal => exec_str_unalX hc ha hdm hal⟩
 
 /-- `ldur Xt, [Xn, #i]`, 64-bit. -/
 def ldurDir (t b : XReg) (i : Int64) : Directive :=
@@ -134,20 +213,20 @@ def strXDir (t b m : XReg) : Directive :=
 def xAddr (r : Reg64s) (b m : XReg) : BitVec 64 := (r.getXReg b).toBitVec + (r.getXReg m).toBitVec
 
 theorem ldAt_ldur (t b : XReg) (i : Int64) : LdAt (ldurDir t b i) t (rAddr · b i) := by
-  intro st a hc ha hdm hag
-  rw [exec_ldur hc ha hdm, access_agrees hag]
+  refine ⟨fun st a hc ha hdm hal hag => ?_, fun _ _ hc ha hdm hal => exec_ldur_unalX hc ha hdm hal⟩
+  rw [exec_ldur hc ha hdm hal, access_agrees hag]
 
 theorem stAt_stur (t b : XReg) (i : Int64) : StAt (sturDir t b i) t (rAddr · b i) := by
-  intro st a hc ha hdm hag
-  rw [exec_stur hc ha hdm, access_agrees hag]
+  refine ⟨fun st a hc ha hdm hal hag => ?_, fun _ _ hc ha hdm hal => exec_stur_unalX hc ha hdm hal⟩
+  rw [exec_stur hc ha hdm hal, access_agrees hag]
 
 theorem ldAt_ldrX (t b m : XReg) : LdAt (ldrXDir t b m) t (xAddr · b m) := by
-  intro st a hc ha hdm hag
-  rw [exec_ldrX hc ha hdm, access_agrees hag]
+  refine ⟨fun st a hc ha hdm hal hag => ?_, fun _ _ hc ha hdm hal => exec_ldrX_unal hc ha hdm hal⟩
+  rw [exec_ldrX hc ha hdm hal, access_agrees hag]
 
 theorem stAt_strX (t b m : XReg) : StAt (strXDir t b m) t (xAddr · b m) := by
-  intro st a hc ha hdm hag
-  rw [exec_strX hc ha hdm, access_agrees hag]
+  refine ⟨fun st a hc ha hdm hal hag => ?_, fun _ _ hc ha hdm hal => exec_strX_unal hc ha hdm hal⟩
+  rw [exec_strX hc ha hdm hal, access_agrees hag]
 
 /-! ## The nodes at any such load and store -/
 
@@ -171,7 +250,8 @@ theorem holdLdG_ndWS {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} 
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (ad σ.regs).toNat ∧ c.hold = none ∧
         ∀ (r : Val) (w' : TermRun.Word), ms.rd w' → ValRep lbl w'.val (r.setWidth 64).toNat →
           Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t (r.setWidth 64) σ⟩
-            { c with hold := some ((ad σ.regs).toNat, w') }) :
+            { c with hold := some ((ad σ.regs).toNat, w') })
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c hAt => ?_
   obtain ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ := hAt
@@ -179,7 +259,8 @@ theorem holdLdG_ndWS {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} 
   have hc : CellAt s d 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨x, sa, u, v, e, hx, hv, hh, hL⟩ := hedge _ σ c hA hD hJ
   have ha : ad s.st.1.regs = ad σ.regs := by rw [hA.regs]
-  have hex := hd s _ hc ha (by exact hdm') (agrees_of_decls hdc _ _)
+  have hex := hd.1 s _ hc ha (by exact hdm')
+    (by exact Spike.Lib.Align.al_of_toNat (Spike.Lib.Align.al_of_valRep hlbl8 hv)) (agrees_of_decls hdc _ _)
   refine .holdLoad _ _ _ x sa u v e hex hx hv hh fun r w' hr hrep => ?_
   have hA' : Abs R (n.o.kill t)
       { s.st.1 with regs := s.st.1.regs.setRegOrZr (.low (.reg t) .W64) (r.setWidth 64) }
@@ -209,9 +290,10 @@ theorem holdLdG_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (ad σ.regs).toNat ∧ c.hold = none ∧
         ∀ (r : Val) (w' : TermRun.Word), ms.rd w' → ValRep lbl w'.val (r.setWidth 64).toNat →
           Lands N E ⟨n.pc + Int64.ofNat 4, n.o.kill t, ldStep t (r.setWidth 64) σ⟩
-            { c with hold := some ((ad σ.regs).toNat, w') }) :
+            { c with hold := some ((ad σ.regs).toNat, w') })
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  holdLdG_ndWS hd hF hcode hW (fun _ _ σ _ hA hD hJ => (hedge _ σ _ hA hD hJ).1)
+  holdLdG_ndWS (hlbl8 := hlbl8) hd hF hcode hW (fun _ _ σ _ hA hD hJ => (hedge _ σ _ hA hD hJ).1)
     fun m σ c hA hD hJ => (hedge m σ c hA hD hJ).2
 
 /-- **`xchgSt_ndWS` at any plain store** `d` of `Xt` at `ad` (`StAt`), the
@@ -228,7 +310,8 @@ theorem xchgStG_ndWS {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} 
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (ad σ.regs).toNat ∧
         c.hold = some ((ad σ.regs).toNat, wold) ∧ TermRun.evalAt c.env v = some (tv, [wv]) ∧
         ValRep lbl wv.val ((σ.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128).toNat ∧
-        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩) :
+        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c hAt => ?_
   obtain ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ := hAt
@@ -236,7 +319,8 @@ theorem xchgStG_ndWS {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} 
   have hc : CellAt s d 4 := (hcode s he hn).cell (j := 0) rfl rfl rfl (by rw [hpc]; simp)
   obtain ⟨x, sa, u, v, e, tv, wv, wold, hx, hrep, hh, hev, hV, hL⟩ := hedge _ σ c hA hD hJ
   have ha : ad s.st.1.regs = ad σ.regs := by rw [hA.regs]
-  have hex := hd s _ hc ha (by exact hdm') (agrees_of_decls hdc _ _)
+  have hex := hd.1 s _ hc ha (by exact hdm')
+    (by exact Spike.Lib.Align.al_of_toNat (Spike.Lib.Align.al_of_valRep hlbl8 hrep)) (agrees_of_decls hdc _ _)
   rw [hA.regs] at hex
   refine .xchgStore _ _ _ _ x sa u v e tv wv wold hex hx hrep hh hev hV ?_
   have hs1 : after s 4 s.st.1 = { s with st := (s.st.1, n.pc + Int64.ofNat 4) } := by
@@ -258,9 +342,10 @@ theorem xchgStG_ndW {W : Frag isaLSE2} {K : State → State → Prop} {n : ND} {
         XchgSite c x sa u v e ∧ ValRep lbl (.loc sa 0) (ad σ.regs).toNat ∧
         c.hold = some ((ad σ.regs).toNat, wold) ∧ TermRun.evalAt c.env v = some (tv, [wv]) ∧
         ValRep lbl wv.val ((σ.regs.getRegOrZr (.low (.reg t) .W64)).setWidth 128).toNat ∧
-        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩) :
+        Lands N E ⟨n.pc + Int64.ofNat 4, n.o, σ⟩ ⟨e, (x, u, [wold]) :: c.env, none⟩)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
-  xchgStG_ndWS hd hcode hW (fun _ _ σ _ hA hD hJ => (hedge _ σ _ hA hD hJ).1)
+  xchgStG_ndWS (hlbl8 := hlbl8) hd hcode hW (fun _ _ σ _ hA hD hJ => (hedge _ σ _ hA hD hJ).1)
     fun m σ c hA hD hJ => (hedge m σ c hA hD hJ).2
 
 end Fn
@@ -351,7 +436,8 @@ theorem xchg_segW {W : Frag isaLSE2} {Kw : State → State → Prop} {B1 B2 : Li
       Mem.loadInt s.st.1.dmem (adL σ.regs) 8 = none)
     (hDS : ∀ s c σ, W s c → Abs R oS s.st.1 σ → F s.st.1 →
       (xsNS ms lbl (_root_.Executable.labels exe).label B1 B2 pc pcL pcS o oL oS t adL J P).J σ c →
-      Mem.loadInt s.st.1.dmem (adS σ.regs) 8 = none) :
+      Mem.loadInt s.st.1.dmem (adS σ.regs) 8 = none)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W Kw p lbl ms (At exe endPc R F ⟨pc, o, J⟩) (At exe endPc R F ⟨pcS + Int64.ofNat 4, oS, J'⟩) := by
   let lab := (_root_.Executable.labels exe).label
   let nL := xsNL lab B1 pc pcL o oL J P

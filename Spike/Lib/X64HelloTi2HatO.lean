@@ -151,6 +151,7 @@ theorem hti_HOX {L : RuntimeLayout} {W X : FragS isa} {ms : List TermRun.Frame â
     CallerCells (R.callee (-136) (-248) 8) (-48 - 0) (-200) 8 m
   -- the nodes inside `WSH âˆ§ OffW` at `X0TH`, then at `NoSetFsAt`
   have hT := Spike.Lib.X64.HelloPh.Ti2OffW.ti2_WSPH_off (P := PT)
+    (htcb8 := by show (Spike.Lib.X64.Flow.Ret0.pinA L.lab + 144#64).toNat % 8 = 0; rw [L.lab_pin]; exact Spike.Lib.Align.toNat_add8 (L.words_al _ L.pin_mem) (by decide))
     (L := L) (a := a) (rS := r1Of L.lab) (ar := ar) (p := p) (Dt := Dt) (Cl := Cw)
     (Ctx := Ctx) (lbl := lbl) (lsize := lsize) (frM := frM c0)
     (X0 := X0TH L (L.lab siteL))

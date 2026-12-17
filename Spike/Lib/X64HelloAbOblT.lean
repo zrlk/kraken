@@ -55,7 +55,12 @@ theorem movfs_leaf {s : State} {z : Nat} {r : Reg64} {k : Int64} (hc : CellAt s 
     ∃ tree, isa.exec s = some tree ∧ ∀ s', TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat z := by
   cases hm : Mem.loadInt s.st.1.dmem (fsAddr s z { base := none, idx := none, disp := .int64 k }) 8 with
   | none =>
-    refine ⟨_, exec_movfs_load hc rfl hm, fun s' hs' => ?_⟩
+    cases hal : EvTree.naturallyAligned 8 (fsAddr s z { base := none, idx := none, disp := .int64 k }) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_movfs_load_unal hc rfl hm hal
+      exact ⟨_, hf, fun s' hs' => by simp only [TreeLeaf] at hs'⟩
+    | true =>
+    refine ⟨_, exec_movfs_load hc rfl hm hal, fun s' hs' => ?_⟩
     rw [hd, EvTree.access_empty] at hs'
     obtain ⟨_, rfl⟩ := hs'
     rfl
@@ -70,7 +75,12 @@ theorem st_leaf {s : State} {z : Nat} {b r : Reg64} {k : Int64} (hc : CellAt s (
     ∃ tree, isa.exec s = some tree ∧ ∀ s', TreeLeaf tree s' → s'.st.2 = s.st.2 + Int64.ofNat z := by
   cases hm : Mem.loadInt s.st.1.dmem (eaddr s z (mB b k)) 8 with
   | none =>
-    refine ⟨_, exec_store_agrees hc rfl hm (agrees_of_decls hd _ _), fun s' hs' => ?_⟩
+    cases hal : EvTree.naturallyAligned 8 (eaddr s z (mB b k)) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.X64.Flow.Worker.Wake.RelZW.exec_store_unalZ hc rfl hm hal
+      exact ⟨_, hf, fun s' hs' => by simp only [TreeLeaf] at hs'⟩
+    | true =>
+    refine ⟨_, exec_store_agrees hc rfl hm hal (agrees_of_decls hd _ _), fun s' hs' => ?_⟩
     obtain ⟨_, rfl⟩ := hs'
     rfl
   | some j =>

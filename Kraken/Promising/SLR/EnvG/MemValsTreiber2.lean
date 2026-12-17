@@ -227,16 +227,18 @@ theorem memVals_treiber2_init {t n1 n2 : BitVec 64} {states : List isa.State} {i
 
 /-- **No reachable configuration of the verbatim `treiber2` workers with the
 runner's declarations has a faulting step**, for `ds` agreeing on `top`,
-`n1`, `n2` and an initial memory with all three at `0`. -/
+`n1`, `n2`, all naturally aligned, and an initial memory with all three at
+`0`. -/
 theorem x64_treiber2_envG_runner_faultFree {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.Sized)
+    (hal : (treiber2S (symT2 "top") (symT2 "n1") (symT2 "n2")).Aligned)
     (hag : ds.AgreesOn (treiber2S (symT2 "top") (symT2 "n1") (symT2 "n2"))) {s0 s1 : isa.State}
     {initMem : List (Loc × Val)} (h0 : StartWVD ds (symT2 "n1") s0) (h1 : StartWVD ds (symT2 "n2") s1)
     (hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨symT2 "top", 8⟩ = 0)
     (hN1 : (Config.init [s0, s1] initMem).mem.initVal ⟨symT2 "n1", 8⟩ = 0)
     (hN2 : (Config.init [s0, s1] initMem).mem.initVal ⟨symT2 "n2", 8⟩ = 0) :
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
-  x64_faultFree_of_valSpecs (fun _ => treiber2ValSpec) (fun _ => ds) (fun _ => hsz) (fun _ => hag)
-    (fun _ => treiber2ImageV_noFaultCode) (fun _ => rootOnlyD_of_phase1TreeFX treiber2ImageV_phase1FX)
+  x64_faultFree_of_valSpecs_in (fun _ => treiber2ValSpec) (fun _ => ds) (fun _ => hsz) (fun _ => hag)
+    (fun _ => treiber2ImageV_noFaultCode hal) (fun _ => rootOnlyD_of_phase1TreeFX treiber2ImageV_phase1FX)
     (memVals_treiber2_init hT0 hN1 hN2) (init_threads_of (P := fun _ st => treiber2ValSpec.HoldsD ds st) (treiber2ValSpec_initD h0 h1))
 
 end Kraken.Promising.X64.EnvG.Treiber2X
@@ -252,7 +254,7 @@ initial memory `treiber2InitMemV`). -/
 theorem x64_treiber2_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [treiber2P0D, treiber2P1D] treiber2InitMemV) :=
   x64_treiber2_envG_runner_faultFree (layout := treiber2LayoutV) treiber2DeclsD_sized
-    (by rw [symT2_top, symT2_n1, symT2_n2]; decls_agrees_on) treiber2P0D_start treiber2P1D_start
+    (by rw [symT2_top, symT2_n1, symT2_n2]; decide) (by rw [symT2_top, symT2_n1, symT2_n2]; decls_agrees_on) treiber2P0D_start treiber2P1D_start
     (by rw [symT2_top]; simp only [Config.init_mem]; decide)
     (by rw [symT2_n1]; simp only [Config.init_mem]; decide)
     (by rw [symT2_n2]; simp only [Config.init_mem]; decide)

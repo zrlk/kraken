@@ -37,6 +37,19 @@ theorem od_thread (O : Obligations p k arch (fun c c' => TrustedStep p k arch c 
       (fun Eg' => Eg'.devOf = Eg.devOf ∧ Eg'.wal = Eg.wal) (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ⟨rfl, rfl⟩)
   exact ⟨Eg', Tot', HP', HS', cr', db', hSys, hO, hX, hP.1.trans hd, hP.2.trans hwl⟩
 
+/-- (Lend, F7) The alloc arm keeps `devOf`: the post environment is `EgT …`, as at the thread arm
+(`TermSpawn.sysInvO_allocRW`). -/
+theorem od_alloc (O : Obligations p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
+      (fun _ => True) c0 TermPlantF.plantOf TermPlantF.plantN)
+    {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} {c c' : Cfg} {i : Nat} (hrun : StepsE p k arch c0 c) (h : SysInvOD p k arch Init dv c gw)
+    (hc' : HavocStep k arch c i c' ∧ AllocMove c i c') (hcert : Certified p k arch c' i) : SysInvOD p k arch Init dv c' gw := by
+  obtain ⟨Eg, Tot, HP, HS, cr, db, hN, hOL, hOb, hd, hwl⟩ := h
+  obtain ⟨pl, hPI⟩ := TermPoolThread.poolInv_of hN.pool
+  obtain ⟨Eg', Tot', HP', HS', cr', db', hSys, hO, hX, hP, -⟩ :=
+    sysInvO_allocRW O (TermMain.poolStaging_of O) (TermFgnNew.fgnNew_of O.scope) hrun hN hc' hcert hPI hOL hOb
+      (fun Eg' => Eg'.devOf = Eg.devOf ∧ Eg'.wal = Eg.wal) (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ⟨rfl, rfl⟩)
+  exact ⟨Eg', Tot', HP', HS', cr', db', hSys, hO, hX, hP.1.trans hd, hP.2.trans hwl⟩
+
 /-- The promise arm keeps `devOf`: the post environment is `EgP … = (plantG …).withFp …`. -/
 theorem od_prom (O : Obligations p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
       (fun _ => True) c0 TermPlantF.plantOf TermPlantF.plantN)
@@ -84,12 +97,13 @@ theorem od_run (O : ObligationsFX p k arch (fun c c' => TrustedStep p k arch c c
       · cases hs with
         | thread i hc hcert => exact od_thread OC h01 h1 hc hcert
         | prom i a v w hi hw hcert => exact od_prom OC h01 h1 hi hw hcert
-        | havoc i _ hh _ =>
+        | havoc i _ hh hcert =>
           obtain ⟨Eg, Tot, HP, HS, cr, db, hN, hOL, hOb, hd⟩ := h1
-          obtain ⟨th', rfl⟩ := TermSetTh.havoc_setC hN hh
-          refine ⟨Eg, Tot, HP, HS, cr, db, TermSetTh.sysInvN_havoc hN hh, ?_, ?_, hd⟩
-          · unfold OwnLive at *; rw [TermSetTh.setC_size]; exact hOL
-          · unfold ObsAll at *; simpa only [TermSetTh.setC_size, TermSetTh.setC_mem, TermSetTh.setC_pairs] using hOb
+          rcases TermSetTh.havoc_setC hN hh with ⟨th', rfl, hna⟩ | hM
+          · refine ⟨Eg, Tot, HP, HS, cr, db, TermSetTh.sysInvN_havoc hN hh hna, ?_, ?_, hd⟩
+            · unfold OwnLive at *; rw [TermSetTh.setC_size]; exact hOL
+            · unfold ObsAll at *; simpa only [TermSetTh.setC_size, TermSetTh.setC_mem, TermSetTh.setC_pairs] using hOb
+          · exact od_alloc OC h01 ⟨Eg, Tot, HP, HS, cr, db, hN, hOL, hOb, hd⟩ ⟨hh, hM⟩ hcert
       · exact od_spawn h1 hs (ExtArmZ.runScopeI_em0 O h01) O.progScope O.typed
       · exact od_ext h1 hs
   exact key hr (.refl _) h0
@@ -222,6 +236,9 @@ theorem own_of_od {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {dv
         obtain ⟨w2, rest, rfl, hw2⟩ := head_of_take hr
         exact ⟨ev ρ d, r, rest.map (·.val), by simp [hdw, hw2], hη ▸ hdev⟩
     | _ => simp [ExtName.devIndexed] at hn
+  | extPeek _ hpk _ _ _ =>
+    -- (devMapO) only `devMapO` peeks, and it is not device-indexed
+    cases n <;> simp [ExtName.isPeek, ExtName.devIndexed] at hpk hn
 
 /-- **(Dev) Device ownership at indexed register access, at any initial-shape start.** Let `c0` be a start of the
 initial shape `TermInit.InitShapeD p c0 dv gw` meeting the obligations `O`, where `dv` is the start's register→device map

@@ -73,7 +73,8 @@ theorem seg_wkTailNN (hF : FStable R F) (hR : R.OK) (hal : R.base.toNat % 16 = 0
     (hunpk : SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .unpk))
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .sp6)))
-    (hZ : ∀ i, NodeZA Z exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp i) (blkN i)) :
+    (hZ : ∀ i, NodeZA Z exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp i) (blkN i))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .sp4))
       (fun s c => ∃ x, At exe endPc R F (E c2 x29 ra tp x) s c) := by
@@ -81,7 +82,7 @@ theorem seg_wkTailNN (hF : FStable R F) (hR : R.OK) (hal : R.base.toNat % 16 = 0
   cases i
   case sp4 => wnode b0 b0_ok sp4; rw [N, b0_run]; whit PN.st
   case st =>
-    refine relStore_ndNNA (A := A) (fun s he hn => hcode.st s he hn) hdm (fun m σ c _ _ hJ => ?_) (hZ .st).toW
+    refine relStore_ndNNA (hlbl8 := hlbl8) (A := A) (fun s he hn => hcode.st s he hn) hdm (fun m σ c _ _ hJ => ?_) (hZ .st).toW
     obtain ⟨⟨rfl, hJ⟩, h10, h9⟩ := hJ
     refine ⟨h10, d, a, b, e1, ty, tb, w, wb, ht, hev, hv, htag, hevb,
       by rw [Spike.Lib.A64.Flow.Ret0.getRegOrZr_x9, h9]; exact hvb, ?_⟩
@@ -171,7 +172,8 @@ theorem seg_wkTailUNN (hF : FStable R F) (hR : R.OK) (hal : R.base.toNat % 16 = 
       0 ≤ R'.hi → FStable R' F' → (∀ m, F' m → F m) →
       ∀ x29' ra', Int64.ofBitVec ra' = (_root_.Executable.labels exe).label ".L20_wc_worker.sp6" →
       ∀ i, NodeZA Z exe endPc R' F' (Unpark.N (_root_.Executable.labels exe).label c1 c2 B x29' ra' tp i)
-        (Unpark.blkN i)) :
+        (Unpark.blkN i))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .sp4))
       (fun s c => ∃ x, At exe endPc R F (E c2 x29 ra tp x) s c) :=

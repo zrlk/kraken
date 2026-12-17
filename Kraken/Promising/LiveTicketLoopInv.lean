@@ -190,7 +190,7 @@ theorem s4 (hpc : t.st.st.2 = pcA 4) (hown : OwnLe mem tid (L4 x) (t.views.getCo
       oc.mem = (mem.append { loc := L4 x, val := (BitVec.setWidth 128
         (BitVec.setWidth 32 (mem.finalVal (L4 x)) + BitVec.setWidth 32 t.st.st.1.regs.X6.toBitVec)), tid }).1 ∧
       oc.thread.prom = [] ∧ CohMono t oc.thread ∧ mem.last + 1 ≤ oc.thread.views.getCoh (L4 x) :=
-  spec_swp _ _ rfl hp (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho hown
+  spec_swp _ _ rfl hp (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho hown
 
 theorem s6 (hpc : t.st.st.2 = pcA 6) :
     ∃ ts v, oc.thread.st = goto t.st
@@ -198,7 +198,7 @@ theorem s6 (hpc : t.st.st.2 = pcA 6) :
       mem.read? (L4 o) ts = some v ∧ (mem.lastWrite (L4 o) ≤ t.views.getCoh (L4 o) → v = mem.finalVal (L4 o)) ∧
       oc.mem = mem ∧ oc.thread.prom = t.prom ∧ (∃ ν, TraceEv.read (L4 o) ts v ν ∈ oc.log) ∧
       CohMono t oc.thread := by
-  have hex := exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO
+  have hex := exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO
   obtain ⟨ts, v, h1, h2, h3, h4, h5, h6⟩ := spec_load _ _ hex hs ho
   exact ⟨ts, v, h1, h2, h3, h4, h5, h6, spec_load_coh _ _ hex hs ho⟩
 
@@ -220,7 +220,7 @@ theorem s9 (hpc : t.st.st.2 = pcA 9) :
     ∃ v : Val, oc.thread.st = goto t.st
         { t.st.st.1 with regs := t.st.st.1.regs.setXReg .X5 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) } (pcA 10) ∧
       oc.mem = mem ∧ oc.thread.prom = t.prom ∧ CohMono t oc.thread := by
-  have hex := exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc
+  have hex := exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac
   obtain ⟨ts, v, h1, -, -, h4, h5, -⟩ := spec_load _ _ hex hs ho
   exact ⟨v, h1, h4, h5, spec_load_coh _ _ hex hs ho⟩
 
@@ -236,7 +236,7 @@ theorem s11 (hpc : t.st.st.2 = pcA 11) :
     oc.mem = (mem.append { loc := L4 c, val := (BitVec.setWidth 128
       (BitVec.setWidth 32 t.st.st.1.regs.X5.toBitVec)), tid }).1 ∧
       oc.thread.st = goto t.st t.st.st.1 (pcA 12) ∧ oc.thread.prom = [] ∧ CohMono t oc.thread := by
-  have hex := exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc
+  have hex := exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac
   obtain ⟨h1, h2, h3⟩ := spec_store _ _ hp hex hs ho
   exact ⟨h1, h2, h3, (spec_store_coh _ _ hp hex hs ho).1⟩
 
@@ -252,7 +252,7 @@ theorem s13 (hpc : t.st.st.2 = pcA 13) :
     oc.mem = (mem.append { loc := L4 o, val := (BitVec.setWidth 128
       (BitVec.setWidth 32 t.st.st.1.regs.X4.toBitVec)), tid }).1 ∧
       oc.thread.st = goto t.st t.st.st.1 (pcA 14) ∧ oc.thread.prom = [] ∧ CohMono t oc.thread := by
-  have hex := exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO
+  have hex := exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO
   obtain ⟨h1, h2, h3⟩ := spec_store _ _ hp hex hs ho
   exact ⟨h1, h2, h3, (spec_store_coh _ _ hp hex hs ho).1⟩
 
@@ -708,8 +708,9 @@ theorem inv_init {k N : Nat} {x o c : BitVec 64} {states : List isa.State} {init
     omega
   · intro i t h
     obtain ⟨s, hm, rfl⟩ := hthr i t h
+    have hal := hs.hal
     have hs := hs.hst s hm
-    exact ⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.x2, hs.dx, hs.dO, hs.dc⟩, rfl, Nat.le_of_eq hs.x7,
+    exact ⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.x2, hs.dx, hs.dO, hs.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, rfl, Nat.le_of_eq hs.x7,
       .inl (hs.pc.trans addrOf_0), 1, by decide, hs.pc.trans addrOf_0, trivial⟩
   · intro i t _ ts w hw
     simp [Config.init, Memory.get?] at hw

@@ -9,7 +9,7 @@ the library; its `import` lines name the `WeakCore.*` modules.  The document too
 WM_MODULE_PREFIX=WeakCore, with WM_BUILD set to
 the LEAN_PATH of the built library and WM_LEAN to its lean).
 
-Files (1442):
+Files (1502):
   FlatHashMapSlow.lean.txt
   HashMapLFSlow.lean.txt
   RWLockSlow.lean.txt
@@ -82,6 +82,7 @@ Files (1442):
   tools/premises/frozen/A9SpawnFinal.startOKX_spawnS.txt
   tools/premises/frozen/DevOwn.mmioD_own_device.txt
   tools/premises/frozen/DevOwn.mmioD_own_deviceI.txt
+  tools/premises/frozen/DevOwn.mmioD_own_deviceL.txt
   tools/premises/frozen/DevOwn.mmioD_own_device_of_init.txt
   tools/premises/frozen/DmaRing.dma_ring_tokens_unique_net.txt
   tools/premises/frozen/DmaRingI.dma_ring_tokens_unique_netI.txt
@@ -113,6 +114,7 @@ Files (1442):
   tools/premises/frozen/SpawnArmZ.token_unique_final_spawn.txt
   tools/premises/frozen/SpawnArmZ.token_unique_net_spawn.txt
   tools/premises/frozen/TermInit.InitShape.txt
+  tools/premises/frozen/TermInit.entryOK_of.txt
   tools/premises/frozen/TermLiveC.TokPath.txt
   tools/premises/frozen/TermLiveC.TokPathCall.txt
   tools/premises/frozen/TermLiveC.callEnd.txt
@@ -167,6 +169,22 @@ Files (1442):
   tools/premises/frozen/TermStartDI.reachable_typed_boardI.txt
   tools/premises/frozen/TermStartDI.token_unique_final_boardI.txt
   tools/premises/frozen/TermStartDI.token_unique_net_boardI.txt
+  tools/premises/frozen/TermStartLP.machine_tokens_main_boardLP.txt
+  tools/premises/frozen/TermStartLP.mmioD_alignedLP.txt
+  tools/premises/frozen/TermStartLP.mmioD_cfgLP.txt
+  tools/premises/frozen/TermStartLP.mmioD_own_deviceLP.txt
+  tools/premises/frozen/TermStartLP.mmioS_alignedLP.txt
+  tools/premises/frozen/TermStartLP.mmioS_own_deviceLP.txt
+  tools/premises/frozen/TermStartLP.reachable_typed_boardLP.txt
+  tools/premises/frozen/TermStartLP.token_unique_final_boardLP.txt
+  tools/premises/frozen/TermStartLP.token_unique_net_boardLP.txt
+  tools/premises/frozen/TermStartLP.winReadS_alignedLP.txt
+  tools/premises/frozen/TermStartLP.winReadS_own52LP.txt
+  tools/premises/frozen/TermStartLP.winReadS_own_deviceLP.txt
+  tools/premises/frozen/TermStartLP.winRead_alignedLP.txt
+  tools/premises/frozen/TermStartLP.winRead_cfgLP.txt
+  tools/premises/frozen/TermStartLP.winRead_own52LP.txt
+  tools/premises/frozen/TermStartLP.winRead_own_deviceLP.txt
   tools/premises/frozen/TermStartLThm.machine_tokens_main_boardL.txt
   tools/premises/frozen/TermStartLThm.reachable_typed_boardL.txt
   tools/premises/frozen/TermStartLThm.token_unique_final_boardL.txt
@@ -183,6 +201,9 @@ Files (1442):
   tools/premises/frozen/WinCarve.winSplit_disjoint_cover.txt
   tools/premises/frozen/WinOwn52.winReadS_own52P.txt
   tools/premises/frozen/WinOwn52.winRead_own52P.txt
+  tools/premises/frozen/WinShareOwn.mmioS_own_device.txt
+  tools/premises/frozen/WinShareOwn.mmioS_own_deviceI.txt
+  tools/premises/frozen/WinShareOwn.mmioS_own_deviceL.txt
   tools/premises/frozen/WinShareOwn.mmioS_own_deviceP.txt
   tools/premises/frozen/WinShareOwn.winReadS_own_deviceP.txt
   tools/premises/frozen/WinTokensP.machine_tokens_main_boardP.txt
@@ -224,6 +245,7 @@ Files (1442):
   tools/premises/frozen/lang.CoreLang.KEnv.txt
   tools/premises/frozen/lang.CoreLang.Kind.top.txt
   tools/premises/frozen/lang.CoreLang.Kind.txt
+  tools/premises/frozen/lang.CoreLang.LCell.txt
   tools/premises/frozen/lang.CoreLang.Mo.txt
   tools/premises/frozen/lang.CoreLang.Mode.inScope.txt
   tools/premises/frozen/lang.CoreLang.Mode.mentions.txt
@@ -256,6 +278,8 @@ Files (1442):
   tools/premises/frozen/lang.CoreLang.Ty.devMemCellOK.txt
   tools/premises/frozen/lang.CoreLang.Ty.guardT.txt
   tools/premises/frozen/lang.CoreLang.Ty.idxMentions.txt
+  tools/premises/frozen/lang.CoreLang.Ty.lcell.txt
+  tools/premises/frozen/lang.CoreLang.Ty.lendCellOK.txt
   tools/premises/frozen/lang.CoreLang.Ty.noOwn.txt
   tools/premises/frozen/lang.CoreLang.Ty.noOwnIn.txt
   tools/premises/frozen/lang.CoreLang.Ty.rawWords.txt
@@ -338,6 +362,7 @@ Files (1442):
   tools/premises/frozen/lang.CoreTerm.ExtName.events.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.isChoice.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.isMapping.txt
+  tools/premises/frozen/lang.CoreTerm.ExtName.isPeek.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.ok.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.pure.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.res.txt
@@ -591,6 +616,7 @@ Files (1442):
   tools/premises/frozen/lang.Promises.storeOb.txt
   tools/premises/frozen/lang.Syntax.Err.txt
   tools/premises/frozen/lang.Syntax.parseProg.txt
+  tools/premises/frozen/lang.TermExtStep.Ext.txt
   tools/premises/frozen/lang.TermLiveCert.ScriptedRun.txt
   tools/premises/frozen/lang.TermLiveL3.SpuriousWake.txt
   tools/premises/frozen/lang.TermProgress.ExtBy.txt
@@ -617,6 +643,7 @@ Files (1442):
   tools/premises/frozen/lang.TermRun.St.txt
   tools/premises/frozen/lang.TermRun.Step.txt
   tools/premises/frozen/lang.TermRun.TTh.txt
+  tools/premises/frozen/lang.TermRun.TakeW.txt
   tools/premises/frozen/lang.TermRun.ThKey.txt
   tools/premises/frozen/lang.TermRun.Trunc.txt
   tools/premises/frozen/lang.TermRun.W64.txt
@@ -626,6 +653,7 @@ Files (1442):
   tools/premises/frozen/lang.TermRun.addrOf.txt
   tools/premises/frozen/lang.TermRun.alloc.txt
   tools/premises/frozen/lang.TermRun.allocBuf.txt
+  tools/premises/frozen/lang.TermRun.allocBufL.txt
   tools/premises/frozen/lang.TermRun.armK.txt
   tools/premises/frozen/lang.TermRun.armsOf.txt
   tools/premises/frozen/lang.TermRun.asArm.txt
@@ -731,6 +759,8 @@ Files (1442):
   tools/premises/frozen/lang.TermRun.wordNum.txt
   tools/premises/frozen/lang.TermRun.zeroIdx.txt
   tools/premises/frozen/lang.TermRun.zeroWords.txt
+  tools/premises/frozen/lang.TermSpawnStep.Trusted.Step.txt
+  tools/premises/frozen/lang.TermSpawnStep.TrustedStep.txt
   tools/premises/frozen/lang.WeakMem.Address.next.txt
   tools/premises/frozen/lang.WeakMem.Address.txt
   tools/premises/frozen/lang.WeakMem.AllocLabel.txt
@@ -768,6 +798,7 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/A9SpawnFinal.startOKX_spawnS.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/DevOwn.mmioD_own_device.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/DevOwn.mmioD_own_deviceI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/DevOwn.mmioD_own_deviceL.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/DevOwn.mmioD_own_device_of_init.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/DmaRing.dma_ring_tokens_unique_net.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/DmaRingI.dma_ring_tokens_unique_netI.txt
@@ -799,6 +830,7 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/SpawnArmZ.token_unique_final_spawn.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/SpawnArmZ.token_unique_net_spawn.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermInit.InitShape.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermInit.entryOK_of.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.TokPath.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.TokPathCall.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.callEnd.txt
@@ -853,6 +885,22 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/TermStartDI.reachable_typed_boardI.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermStartDI.token_unique_final_boardI.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermStartDI.token_unique_net_boardI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.machine_tokens_main_boardLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.mmioD_alignedLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.mmioD_cfgLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.mmioD_own_deviceLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.mmioS_alignedLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.mmioS_own_deviceLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.reachable_typed_boardLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.token_unique_final_boardLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.token_unique_net_boardLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.winReadS_alignedLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.winReadS_own52LP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.winReadS_own_deviceLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.winRead_alignedLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.winRead_cfgLP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.winRead_own52LP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLP.winRead_own_deviceLP.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLThm.machine_tokens_main_boardL.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLThm.reachable_typed_boardL.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLThm.token_unique_final_boardL.txt
@@ -869,6 +917,9 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/WinCarve.winSplit_disjoint_cover.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/WinOwn52.winReadS_own52P.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/WinOwn52.winRead_own52P.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinShareOwn.mmioS_own_device.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinShareOwn.mmioS_own_deviceI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinShareOwn.mmioS_own_deviceL.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/WinShareOwn.mmioS_own_deviceP.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/WinShareOwn.winReadS_own_deviceP.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/WinTokensP.machine_tokens_main_boardP.txt
@@ -910,6 +961,7 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.KEnv.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Kind.top.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Kind.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.LCell.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Mo.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Mode.inScope.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Mode.mentions.txt
@@ -942,6 +994,8 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.devMemCellOK.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.guardT.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.idxMentions.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.lcell.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.lendCellOK.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.noOwn.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.noOwnIn.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.rawWords.txt
@@ -1024,6 +1078,7 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.events.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.isChoice.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.isMapping.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.isPeek.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.ok.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.pure.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.res.txt
@@ -1277,6 +1332,7 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.storeOb.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.Syntax.Err.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.Syntax.parseProg.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermExtStep.Ext.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermLiveCert.ScriptedRun.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermLiveL3.SpuriousWake.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermProgress.ExtBy.txt
@@ -1303,6 +1359,7 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.St.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Step.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.TTh.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.TakeW.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.ThKey.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Trunc.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.W64.txt
@@ -1312,6 +1369,7 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.addrOf.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.alloc.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.allocBuf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.allocBufL.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.armK.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.armsOf.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.asArm.txt
@@ -1417,6 +1475,8 @@ Files (1442):
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.wordNum.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.zeroIdx.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.zeroWords.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermSpawnStep.Trusted.Step.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermSpawnStep.TrustedStep.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Address.next.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Address.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.AllocLabel.txt

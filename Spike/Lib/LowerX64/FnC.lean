@@ -53,12 +53,14 @@ theorem prologue_body_segT {fr : Scc.Emit.X64.Frame} (h1 : fr.size ≤ 2 ^ 31)
           = none) ∧
         ∀ v : Val, ms.G ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt fr.size).toBitVec).toNat) ∧
-      σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧ (∀ sl, NJ p lbl (rsOf fr) t s sl c) ∧ LocalRun p c0 c) :
+      σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧ (∀ sl, NJ p lbl (rsOf fr) t s sl c) ∧ LocalRun p c0 c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc (rbR R) F
         ((bodyN p lbl fr fp ra c0 ((_root_.Executable.labels exe).label entry) t s).withTp tp)) := by
   have hZ : (Int64.ofInt fr.size).toInt = fr.size := toInt_ofInt_small (by omega) (by omega)
-  refine (prologue_seg_ofW (nb := ⟨(_root_.Executable.labels exe).label entry,
+  refine (prologue_seg_ofW (hfs8 := hfs8) (nb := ⟨(_root_.Executable.labels exe).label entry,
       Spike.Lib.X64.Flow.oF (Int64.ofInt fr.size), fun σ c =>
         (bodyN p lbl fr fp ra c0 ((_root_.Executable.labels exe).label entry) t s).J
           { σ with slot := shSl σ.slot } c ∧ σ.regs.fsBase = tp⟩)
@@ -104,12 +106,14 @@ theorem prologue_body_segTP {fr : Scc.Emit.X64.Frame} (h1 : fr.size ≤ 2 ^ 31)
           (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt fr.size).toBitVec).toNat) ∧
       σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧
       (∀ sl, (∀ k, rsOf fr pr = some k → sl k = σ.regs.rdi.toBitVec) → NJ p lbl (rsOf fr) t s sl c) ∧
-      LocalRun p c0 c) :
+      LocalRun p c0 c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc (rbR R) F
         ((bodyN p lbl fr fp ra c0 ((_root_.Executable.labels exe).label entry) t s).withTp tp)) := by
   have hZ : (Int64.ofInt fr.size).toInt = fr.size := toInt_ofInt_small (by omega) (by omega)
-  refine (prologue_seg_ofW (nb := ⟨(_root_.Executable.labels exe).label entry,
+  refine (prologue_seg_ofW (hfs8 := hfs8) (nb := ⟨(_root_.Executable.labels exe).label entry,
       Spike.Lib.X64.Flow.oF (Int64.ofInt fr.size), fun σ c =>
         (bodyN p lbl fr fp ra c0 ((_root_.Executable.labels exe).label entry) t s).J
           { σ with slot := shSl σ.slot } c ∧ σ.regs.fsBase = tp⟩)
@@ -181,10 +185,12 @@ theorem fnC_segS {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 2
           = none) ∧
         ∀ v : Val, (ms fs).G ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt fr.size).toBitVec).toNat) ∧
-      σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧ (∀ sl, NJ p lbl (rsOf fr) e (ofEnv env) sl c) ∧ LocalRun p c0 c) :
+      σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧ (∀ sl, NJ p lbl (rsOf fr) e (ofEnv env) sl c) ∧ LocalRun p c0 c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegWS W K p lbl ms ((At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩).at fs)
       (ExitC p lbl exe endPc (rbR R) F fp ra tp c0 fs Ab) :=
-  (SegWS.liftS fs (prologue_body_segT h1 hp hend hpro hF hR hlo hhi hWpro htp hedge) hW₀).seq
+  (SegWS.liftS fs (prologue_body_segT (hfs8 := hfs8) h1 hp hend hpro hF hR hlo hhi hWpro htp hedge) hW₀).seq
     (bodyC_segS hf h1 (rbR_fstable hR (by omega) (by omega) hF) (rbR_ok hR (by omega) (by omega))
       (by simp only [rbR, Region.callee]; omega) (by simp only [rbR, Region.callee]; omega)
       hCd hW₀ hG0 hWb hWs hab hfrm hcall e env n l k r kk _ hr hfr hcode hbl hImm hOne c0 hg0)
@@ -228,10 +234,12 @@ theorem fnC_segSP {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 
           = none) ∧
         ∀ v : Val, (ms fs).G ⟨σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec, 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt fr.size).toBitVec).toNat) ∧
-      σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧ (∀ sl, (∀ k, rsOf fr pr = some k → sl k = σ.regs.rdi.toBitVec) → NJ p lbl (rsOf fr) e (ofEnv env) sl c) ∧ LocalRun p c0 c) :
+      σ.regs.rbp.toBitVec = fp ∧ σ.slot 0 = ra ∧ (∀ sl, (∀ k, rsOf fr pr = some k → sl k = σ.regs.rdi.toBitVec) → NJ p lbl (rsOf fr) e (ofEnv env) sl c) ∧ LocalRun p c0 c)
+    (hfs8 : ∀ σ c, J σ c → (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegWS W K p lbl ms ((At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩).at fs)
       (ExitC p lbl exe endPc (rbR R) F fp ra tp c0 fs Ab) :=
-  (SegWS.liftS fs (prologue_body_segTP h1 hp hend hpro hpr ho hoff hF hR hlo hhi hWpro htp hedge) hW₀).seq
+  (SegWS.liftS fs (prologue_body_segTP (hfs8 := hfs8) h1 hp hend hpro hpr ho hoff hF hR hlo hhi hWpro htp hedge) hW₀).seq
     (bodyC_segS hf h1 (rbR_fstable hR (by omega) (by omega) hF) (rbR_ok hR (by omega) (by omega))
       (by simp only [rbR, Region.callee]; omega) (by simp only [rbR, Region.callee]; omega)
       hCd hW₀ hG0 hWb hWs hab hfrm hcall e env n l k r kk _ hr hfr hcode hbl hImm hOne c0 hg0)

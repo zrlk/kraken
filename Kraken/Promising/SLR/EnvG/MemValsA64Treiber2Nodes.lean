@@ -116,9 +116,10 @@ section Spec
 variable [layout : _root_.Layout] [Executable.ValidLayout (layout treiber2NImage)]
 
 /-- Both threads' value specification: the image, ending at `done`. -/
-def treiber2NValSpecA (t n0 n1 : BitVec 64) : ValSpecA (treiber2GA t n0 n1) :=
-  ValSpecA.ofProgram (treiber2GA t n0 n1) (treiber2NSA t n0 n1) treiber2NImage treiber2NImage_noPairs
-    treiber2NImage_rmwLive treiber2NImage_noFault
+def treiber2NValSpecA (t n0 n1 : BitVec 64) (hal : (treiber2NSA t n0 n1).Aligned) :
+    ValSpecA (treiber2GA t n0 n1) :=
+  ValSpecA.ofProgramIn (treiber2GA t n0 n1) (treiber2NSA t n0 n1) treiber2NImage treiber2NImage_noPairs
+    treiber2NImage_rmwLive (treiber2NImage_noFault hal)
     fun st he hd tree hex => rootOnlyDA_of_phase1ShapeF (treiber2NImage_phase1F st he hd tree hex)
 
 /-- `worker`'s address is the start of the image. -/
@@ -127,8 +128,8 @@ theorem labN_worker_zero : labN "worker" = (layout treiber2NImage).addrOf 0 :=
 
 /-- **A thread's start state holds the specification**, for its node
 `n ∈ {n0, n1}`, with declarations `ds`. -/
-theorem treiber2NValSpecA_start {t n0 n1 n : BitVec 64} (hn : n = n0 ∨ n = n1) {ds : Decls} {s : isa.State}
-    (h : WithDeclsD ds (StartWN t n) s) : (treiber2NValSpecA t n0 n1).HoldsD ds s := by
+theorem treiber2NValSpecA_start {t n0 n1 n : BitVec 64} {hal : (treiber2NSA t n0 n1).Aligned} (hn : n = n0 ∨ n = n1) {ds : Decls} {s : isa.State}
+    (h : WithDeclsD ds (StartWN t n) s) : (treiber2NValSpecA t n0 n1 hal).HoldsD ds s := by
   obtain ⟨hds, hS⟩ := h
   letI : CodeEnv := ⟨layout treiber2NImage⟩
   exact holdsD_inv_of_partialTripleEnv (st := s) (treiber2NImage_val t n0 n1 n hn).uncount rfl hS.exe hds
@@ -138,17 +139,17 @@ end Spec
 
 /-- **No reachable configuration of the verbatim `treiber2_nodes.kl` threads
 with the runner's declarations has a faulting step** (one layout `l` for
-both), for strict sized `ds` agreeing on `top` and both links, and an
-initial memory with `top`, `n0 + 8` and `n1 + 8` at `0`. -/
+both), for strict sized `ds` agreeing on `top` and both links, a naturally
+aligned layout, and an initial memory with `top`, `n0 + 8` and `n1 + 8` at `0`. -/
 theorem treiber2_nodes_envG_runner_faultFree {A : Arch} {fuel : Nat} (l : _root_.Layout)
     [Executable.ValidLayout (l treiber2NImage)] {ds : Decls} (hsz : ds.StrictSized) (t n0 n1 : BitVec 64)
-    (hag : ds.AgreesOnA (treiber2NSA t n0 n1)) {s0 s1 : isa.State} {initMem : List (Loc × Val)}
+    (hal : (treiber2NSA t n0 n1).Aligned) (hag : ds.AgreesOnA (treiber2NSA t n0 n1)) {s0 s1 : isa.State} {initMem : List (Loc × Val)}
     (h0 : WithDeclsD ds (StartWN (layout := l) t n0) s0) (h1 : WithDeclsD ds (StartWN (layout := l) t n1) s1)
     (hT0 : (Config.init [s0, s1] initMem).mem.initVal ⟨t, 8⟩ = 0)
     (hN0 : (Config.init [s0, s1] initMem).mem.initVal ⟨n0 + 8, 8⟩ = 0)
     (hN1 : (Config.init [s0, s1] initMem).mem.initVal ⟨n1 + 8, 8⟩ = 0) :
     Config.FaultFree A fuel (Config.init [s0, s1] initMem) :=
-  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (fun _ => treiber2NValSpecA (layout := l) t n0 n1) (fun _ => ds)
+  a64_faultFree_of_valSpecs (fun _ _ => Iff.rfl) (fun _ => treiber2NValSpecA (layout := l) t n0 n1 hal) (fun _ => ds)
     (fun _ => hsz) (fun _ => hag) (memValsA_treiber2_init hT0 hN0 hN1)
     (init_threads_of2 (treiber2NValSpecA_start (.inl rfl) h0) (treiber2NValSpecA_start (.inr rfl) h1))
 
@@ -160,7 +161,7 @@ initial memory `treiber2NInitMemD`), under any architecture. -/
 theorem treiber2_nodes_envG_runner_faultFree_concrete {A : Arch} {fuel : Nat} :
     Config.FaultFree (I := isa) A fuel (Config.init [wNWorkerD0, wNWorkerD1] treiber2NInitMemD) :=
   treiber2_nodes_envG_runner_faultFree wLayout2N treiber2NDeclsD_sized topAddr n1Addr n2Addr
-    (by decls_agrees_on_a) (withDeclsD_of rfl wNWorker0_start) (withDeclsD_of rfl wNWorker1_start)
+    (by decide) (by decls_agrees_on_a) (withDeclsD_of rfl wNWorker0_start) (withDeclsD_of rfl wNWorker1_start)
     (by simp only [Config.init]; decide) (by simp only [Config.init]; decide) (by simp only [Config.init]; decide)
 
 end Kraken.Promising.SLR.EnvG.Treiber2

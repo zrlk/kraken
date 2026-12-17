@@ -61,6 +61,8 @@ structure TcbArea (ms : MemSide isa) (lab : Label → Int64) (q : TcbGG) : Prop 
   fldG : ∀ e ∈ Spike.Lib.X64.Flow.Ret0.ThreadInit.fields (tcbOf lab q) (stacksA lab + 16384#64),
     ms.G ⟨tcbOf lab q + BitVec.ofNat 64 e.1, 8⟩ (e.2.setWidth 128)
   lim : ∀ v : Val, ms.G ⟨tcbOf lab q + 8#64, 8⟩ v → (v.setWidth 64).toNat ≤ (r1Of lab).lo + 4096
+  /-- The TCB is 8-aligned (rule H). -/
+  al : (tcbOf lab q).toNat % 8 = 0
 
 /-- **Main's runtime facts at its `clone`** (`ClonePre`'s `X`): `%r8` the
 second TCB, the thread counter at 1 (from `0`, `.bss`) and

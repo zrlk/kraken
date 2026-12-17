@@ -312,6 +312,21 @@ section
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
 variable {Sp : TermRun.Cfg → TermRun.Cfg → Prop}
 
+/-- (Lend) `allocBuf_vlt` for `allocBufL` (copy). -/
+theorem allocBufL_vlt (lbl : AllocLabel) (n : Nat) (vals : List WeakMem.Val) (s : St) :
+    VLt s (allocBufL lbl n vals s).1 := fun hv => by
+  dsimp only [allocBufL]
+  rw [fold_size]
+  exact Nat.max_le.2 ⟨Nat.le_trans hv (by omega), by omega⟩
+
+/-- (Lend) `tstep_vWrLt`, also at an alloc move. -/
+theorem tstep_vWrLtA {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) (hv : th.vs.vWr ≤ mem.size - 1) :
+    r.2.2.vs.vWr ≤ r.1.size - 1 := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, hp, rfl, -⟩
+  · exact tstep_vWrLt h hv
+  · exact allocBufL_vlt _ _ _ (stOf mem pairs th) hv
+
 /-- The stepper's new `vWr` is at most the new last timestamp. -/
 theorem vWrLtT_of :
     ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
@@ -319,7 +334,7 @@ theorem vWrLtT_of :
       TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → VWrLt c →
       r.2.2.vs.vWr ≤ c'.mem.size - 1 := by
   intro c c' Eg Tot HP HS cr db i th r X hl
-  rw [X.e1]; exact tstep_vWrLt X.hr (hl i th X.hth)
+  rw [X.e1]; exact tstep_vWrLtA X.hr (hl i th X.hth)
 
 /-- `VWrLt` after a thread step. -/
 theorem VWrLtT_of :
@@ -328,7 +343,7 @@ theorem VWrLtT_of :
       TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → VWrLt c → VWrLt c' := by
   intro c c' Eg Tot HP HS cr db i th r X hl
   have hsz : c.mem.size ≤ c'.mem.size := by
-    rw [X.e1]; exact (TermLiveProps.tstep_ext _ _ _ _ r X.hr).mem.size
+    rw [X.e1]; exact (TermMain.tstep_extA X.hr).mem.size
   exact VWrLt_thread hl X.e3 X.ho (vWrLtT_of X hl) hsz
 
 /-- `BoxFrLt` after a thread step (mirrors `TermBoxOwn.boxFrLeT_of`). -/
@@ -344,7 +359,7 @@ theorem boxFrLtT_of :
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z hl hbl
   have G := TermInterf.gfoot_of X Y Z
   have hsz : c.mem.size ≤ c'.mem.size := by
-    rw [X.e1]; exact (TermLiveProps.tstep_ext _ _ _ _ r X.hr).mem.size
+    rw [X.e1]; exact (TermMain.tstep_extA X.hr).mem.size
   have hv := vWrLtT_of X hl
   intro l B hB
   rcases G.2.2.1 l with eb | ⟨hf, hb0, B', hB', -⟩

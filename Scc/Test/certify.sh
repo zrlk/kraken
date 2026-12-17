@@ -47,11 +47,14 @@
 # Verdicts (the last line of output, `certify: T (ARCH): VERDICT`) and exit
 # status:
 #   0  certified: the compiler theorem holds at the executable's layout
-#      (--instantiate, and T.post.lean checks);
+#      (--instantiate, and T.post.lean checks); the theorem is the
+#      `Accepted1`/`Accepted0` one, a registry entry's, or (path closed3,
+#      below) the `Accepted3a` one;
 #   10 placement decided: acceptance and `placeOKAt` at the executable's
 #      layout check, the theorem is not instantiated (no --instantiate);
 #   3  not certifiable: outside the certified fragment (non-tail recursion:
-#      no stack need table; or not `Scc.Lower.Accepted1`; on x64 with
+#      no stack need table; or neither `Scc.Lower.Accepted1` nor
+#      `Scc.Lower.Accepted3a` with `Scc.Lower.mainRetOk`; on x64 with
 #      --instantiate, `main`'s frame above 4096 bytes and not
 #      `Scc.Lower.Accepted0`), or a component AN
 #      of `placeOKAt` fails at the executable's layout;
@@ -64,9 +67,11 @@
 # `final_check` (the certificate of the output after the pass) takes the
 # post-pass path below, any other the plain path. On the post-pass path the theorem is
 # the `_final` twin of the one named below (`Spike.Lib.Lower{X64,A64}.CorrectFinal`:
-# `*_closedAt1_final`, `x64_scc_correctE_text_closedAt_final`), about the
+# `*_closedAt1_final`, `x64_scc_correctE_text_closedAt_final`; on the closed3 path
+# `Spike.Lib.Lower{X64,A64}.G1Closed3PostFinal`: `*_scc_correctE_text_closed3_final`), about the
 # certificate's `outF` (`Scc.Cert.Granule.*.ofFinal`), from its `lowered_eq`,
-# `emitted_eq`, `tables_eq`, `final_check`, on x64 `cells_eq`, and `blocksF_eq`;
+# `emitted_eq`, `tables_eq`, `final_check`, on x64 `cells_eq`, and `blocksF_eq`
+# (the closed3 twin: `lowered_eq`, `emitted_eq`, `tables_eq`, `final_check`);
 # T.post.lean also runs the byte check of the executable against `outFLit`
 # (`Scc.Cert.ElfBytes.{X64,A64}.check`, an `#eval` that throws on a mismatch).
 # A registry program (hello1, wake, hello, below) with --granule is not
@@ -83,6 +88,26 @@
 # program found exceeds the bound; one with `maxAdds0` checked `+`s has a
 # frame of 4064 bytes, evidence that the fallback is rarely taken, not a
 # proof that it is never needed).
+#
+# closed3: a program that is not `Scc.Lower.Accepted1` but is
+# `Scc.Lower.Accepted3a` (tail calls between blocks, setup blocks, `print`;
+# every `Accepted2` program is one, `Spike.Lib.LowerNode.accepted3a_of_accepted2`)
+# with `Scc.Lower.mainRetOk` takes `Spike.Lib.LowerX64.x64_scc_correctE_text_closed3`
+# (arm: `Spike.Lib.LowerA64.a64_scc_correctE_text_closed3`, both in
+# `G1Closed3Final`) at `config`. Its premises are decided in T.post.lean:
+# `prog_hobj` (`Scc.Obj.nShift config.layout.obj < 22`, `decide`),
+# `prog_accepted3a` and `prog_mainRetOk` (`decide +kernel` on `prog_src`),
+# `prog_placeOKAt` (as on every path), `prog_cfgNeed` (`CfgNeedOk`, arm
+# `CfgNeedOkA`, of `placeCfg`, `decide +kernel`), `hpa` (the `#guard`) and the
+# budget `allocCells`. The path is chosen by evaluating the two Booleans
+# (untrusted); the kernel decides them. With --granule (a certificate with
+# `final_check`) the theorem is the `_final` twin
+# `Spike.Lib.LowerX64.x64_scc_correctE_text_closed3_final` (arm:
+# `Spike.Lib.LowerA64.a64_scc_correctE_text_closed3_final`, both in
+# `G1Closed3PostFinal`) at `configW`, from the certificate's `lowered_eq`,
+# `emitted_eq`, `tables_eq` and `final_check`, with `prog_placeOKAt` and `hpa` on
+# `outF` (`prog_hobj` at `configW`). An `Accepted3a` program without `mainRetOk`
+# is not certifiable (exit 3: the theorem's coverage condition).
 #
 # hello1 (the registry of programs outside `Scc.Lower.Accepted1` with a
 # proved theorem; its other entries are wake and hello, below): when PROG.w is `Scc/Test/hello1.w` byte
@@ -274,6 +299,8 @@ PATHN="closedAt1"
 HELLO1=0
 WAKE=0
 HELLO=0
+# The `Accepted3a` path (see the header): 3, or empty.
+GEN=""
 # A program that takes its thread id or spawns: `placeOK2` (see the header).
 SPAWN=0
 grep -q "^theorem prog_placeOK2 : $SNS.placeOK2 placeCfg $O = true" "$T.cert.lean" && SPAWN=1
@@ -332,25 +359,41 @@ elif ! grep -q "^theorem $ACC : $ACCP prog_src = true" "$T.cert.lean"; then
   if cmp -s "$T.w" "$ROOT/Scc/Test/hello1.w"; then
     HELLO1=1
   else
-    # `Scc.Lower.Accepted2` by evaluation, for the message only (untrusted).
-    build "the fragment check" "seconds" Scc.Frontend Scc.Lower.Spec2 \
-      || verdict 1 "failed: lake build Scc.Lower.Spec2 (log: $BLOG)"
-    cat >"$T.acc2.lean" <<EOF
+    # `Scc.Lower.Accepted3a` and `Scc.Lower.mainRetOk` by evaluation, to choose
+    # the path (untrusted: T.post.lean decides them in the kernel).
+    build "the fragment check" "seconds" Scc.Frontend Scc.Lower.Spec3 \
+      || verdict 1 "failed: lake build Scc.Lower.Spec3 (log: $BLOG)"
+    cat >"$T.acc3.lean" <<EOF
 import Scc.Frontend
-import Scc.Lower.Spec2
+import Scc.Lower.Spec3
 #eval show IO Unit from do
   match Scc.Frontend.run (← IO.FS.readFile "$REL/$T.w") with
-  | .ok c => IO.println s!"certify-acc2: {Scc.Lower.Accepted2 c.prog}"
-  | .error _ => IO.println "certify-acc2: false"
+  | .ok c => IO.println s!"certify-acc3: {Scc.Lower.Accepted3a c.prog} {Scc.Lower.mainRetOk c.prog}"
+  | .error _ => IO.println "certify-acc3: false false"
 EOF
-    wrote "$WORK/$T.acc2.lean" "Scc.Lower.Accepted2 of the program, by evaluation: prints certify-acc2: true or false"
-    show "$ROOT" "$LAKE" env lean "$WORK/$T.acc2.lean"
-    r=$(cd "$ROOT" && "$LAKE" env lean "$WORK/$T.acc2.lean" 2>&1 | sed -n 's/^certify-acc2: //p' | head -n 1)
-    if [ "$r" = true ]; then
-      verdict 3 "not certifiable: outside the certified fragment (Accepted2 programs other than \
-Scc/Test/hello1.w have no proved theorem: no proved theorem for this program/text)"
+    wrote "$WORK/$T.acc3.lean" "Accepted3a and mainRetOk of the program, by evaluation: prints certify-acc3: and two Booleans"
+    show "$ROOT" "$LAKE" env lean "$WORK/$T.acc3.lean"
+    r=$(cd "$ROOT" && "$LAKE" env lean "$WORK/$T.acc3.lean" 2>&1 | sed -n 's/^certify-acc3: //p' | head -n 1)
+    case "$r" in
+      "true true") GEN=3 ;;
+      "true false") verdict 3 "not certifiable: outside the certified fragments (Scc.Lower.Accepted3a \
+but not Scc.Lower.mainRetOk, the coverage condition of the Accepted3a theorem: no proved theorem for this program/text)" ;;
+      # Neither fragment: the message is the one before this path (certify_test.sh matches it).
+      "false "*) verdict 3 "not certifiable: outside the certified fragment (not $ACCP; no proved theorem for this program/text)" ;;
+      *) verdict 1 "failed: the fragment check could not be evaluated" ;;
+    esac
+    ACC=prog_accepted3a; ACCP="Scc.Lower.Accepted3a"; PATHN="closed3"
+    # This run's certificate is renamed to the namespace `SccCertificateG` (below): refuse a
+    # program that names it, so that the renamed file has exactly one such namespace.
+    grep -qF SccCertificateG "$T.w" && verdict 3 "not certifiable: the program names \
+SccCertificateG, the namespace of this run's certificate on the Accepted3a path (closed3)"
+    if [ "$ARCH" = x64 ]; then GMOD=Spike.Lib.LowerX64.G1Closed3Final; else GMOD=Spike.Lib.LowerA64.G1Closed3Final; fi
+    # The post-pass text (--granule): the `_final` twin (see the header).
+    [ $FINAL = 1 ] && GMOD="${GMOD%.G1Closed3Final}.G1Closed3PostFinal"
+    if [ $INST = 1 ]; then
+      build "the Accepted3a compiler theorem" "hours on a fresh checkout" "$GMOD" \
+        || verdict 1 "failed: lake build $GMOD (log: $BLOG)"
     fi
-    verdict 3 "not certifiable: outside the certified fragment (not $ACCP; no proved theorem for this program/text)"
   fi
 fi
 if [ $HELLO1 = 1 ]; then
@@ -384,7 +427,7 @@ if [ $HELLO1 = 1 ]; then
   fi
   PATHN="hello1 (registry): ${H1GEN##*.}"
 fi
-if [ "$ARCH" = x64 ] && [ $INST = 1 ] && [ $HELLO1 = 0 ] && [ $WAKE = 0 ] && [ $HELLO = 0 ]; then
+if [ "$ARCH" = x64 ] && [ $INST = 1 ] && [ $HELLO1 = 0 ] && [ $WAKE = 0 ] && [ $HELLO = 0 ] && [ -z "$GEN" ]; then
   # `MainFrame1Ok` by evaluation, to choose the theorem (untrusted: the
   # kernel decides it below, `prog_mainFrame1`).
   {
@@ -739,18 +782,27 @@ else
   HPA="Scc.Cert.Link.A64.parsesTo asm $O.prog $O.secs"; TEXT="asm"
   CORRECTE="Scc.Sem.A64.CorrectE"; THM="Spike.Lib.LowerA64.a64_scc_correctE_text_closedAt1"
 fi
+# The `Accepted3a` path (see the header).
+SZ=""; CNS=Spike.Lib.LowerA64; CN=CfgNeedOkA
+[ "$ARCH" = x64 ] && { SZ=" sizes labelOffs"; CNS=Spike.Lib.LowerX64; CN=CfgNeedOk; }
+if [ "$GEN" = 3 ]; then
+  THM="$CNS.x64_scc_correctE_text_closed3"
+  [ "$ARCH" = arm ] && THM="$CNS.a64_scc_correctE_text_closed3"
+fi
 L="⟨elf.1⟩"
 # The theorem's arguments after the acceptance (and the frame bound): the plain path's, or
 # on the post-pass path the certificate's stages, check, cells and block table.
 # The configuration of the lowering: on the post-pass path the certificate's
 # `lowered_eq` is at `configW` (`config` with the GC tables' witness).
-THMARGS=" prog_placeOKAt$HFR hpa"; CFG=config
+THMARGS=" prog_placeOKAt$HFR hpa"; CFG=config; G3ARGS=""
 if [ $FINAL = 1 ]; then
   CFG=configW
   THM="${THM}_final"; EB_MOD="Scc.Cert.ElfBytesX64"; EB="Scc.Cert.ElfBytes.X64"; HZ=" cells_eq"
   if [ "$ARCH" = arm ]; then EB_MOD="Scc.Cert.ElfBytesA64"; EB="Scc.Cert.ElfBytes.A64"; HZ=""; fi
   THMARGS="$HFR lowered_eq emitted_eq tables_eq final_check$HZ blocksF_eq
     prog_placeOKAt hpa"
+  # The closed3 twin's stage arguments (after `prog_mainRetOk`).
+  G3ARGS=" lowered_eq emitted_eq tables_eq final_check"
 fi
 # On both ISAs A9 is by its keyed form and A12 (the code of every user
 # function) by its two keyed parts, each its own declaration
@@ -873,10 +925,15 @@ namespace SccCertificate
 
 EOF
   elif [ $INST = 1 ]; then
-    echo "import $THM_MOD"
+    # (The Accepted3a path imports its own module, `GMOD`.)
+    if [ -n "$GEN" ]; then echo "import $GMOD"; else echo "import $THM_MOD"; fi
     echo
     echo "-- certify.sh: theorem path: $PATHN (on x64 chosen by evaluating MainFrame1Ok,"
     echo "-- untrusted; the kernel checks the theorem instantiated, \`prog_correct_linked\`)."
+  elif [ -n "$GEN" ]; then
+    # Placement only (no --instantiate): `prog_accepted3a` names `Scc.Lower.Accepted3a`, which the
+    # certificate's own imports do not reach.
+    echo "import Scc.Lower.Spec3"
   fi
   # The certificate up to its decisions at the static link (they are not
   # needed: the decisions below are at the executable's layout).
@@ -1027,14 +1084,60 @@ info: 'SccCertificate.prog_ok_witness' depends on axioms: [propext, Classical.ch
 #print axioms prog_ok_witness
 EOF
     fi
-  elif [ $SPAWN = 0 ]; then cat <<EOF
+  elif [ $SPAWN = 0 ]; then
+    if [ -n "$GEN" ]; then cat <<EOF
+
+/-- \`prog_src\` is in the fragment of the \`Accepted3a\` compiler theorem
+(\`$ACCP\`; kernel-checked). -/
+theorem $ACC : $ACCP prog_src = true := by
+  decide +kernel
+EOF
+    fi
+    cat <<EOF
 
 /-- **Acceptance and placement at the executable's layout.** -/
 theorem prog_linked_ready : $ACCP prog_src = true ∧ $NS.placeOKAt placeCfg elf.1 $O = true :=
   ⟨$ACC, prog_placeOKAt⟩
 EOF
   fi
-  if [ $INST = 1 ] && [ $HELLO1 = 0 ]; then cat <<EOF
+  if [ $INST = 1 ] && [ "$GEN" = 3 ]; then cat <<EOF
+
+/-- The placement configuration's side of \`main\`'s stack bound (\`$CNS.$CN\`;
+kernel-checked). -/
+theorem prog_cfgNeed : $CNS.$CN placeCfg = true := by
+  decide +kernel
+
+/-- The configuration's object header bound (\`Scc.Obj.nShift\` below bit 22: the
+configuration premise of the \`Accepted3a\` theorem; kernel-checked). -/
+theorem prog_hobj : Scc.Obj.nShift $CFG.layout.obj < 22 := by
+  decide
+
+/-- \`main\` ends, on every path, as \`Scc.Lower.mainRetOk\` requires (the theorem's
+coverage condition; kernel-checked). -/
+theorem prog_mainRetOk : Scc.Lower.mainRetOk prog_src = true := by
+  decide +kernel
+
+/-- **The \`Accepted3a\` compiler theorem at the executable's layout** (\`${THM##*.}\`):
+\`asm\` is correct for \`prog_src\`'s source semantics (\`srcP1o\`) at every admissible
+entry state, at the layout read from the executable (with the immediates \`imms2Me\`), for
+every memory model and every budget of \`allocCells\` cells, given the loader's parse of
+\`asm\` (\`hpa\`, the certificate's \`#guard\`: the trust boundary). -/
+theorem prog_correct_linked
+    (hpa : $HPA = true)
+    {B : Scc.Sem.Budget} (hB : B.cells = Scc.Cert.PlaceOK.allocCells) {arch : WeakMem.Arch} :
+    $CORRECTE 1 (Scc.Sem.SrcSem.source (Scc.Sem.SrcSem.srcP1o arch prog_src) prog_src)
+      { elf.1 with static := fun _ => none, imms := Spike.Lib.LowerNode.imms2Me elf.1 prog_src } B $TEXT :=
+  $THM $CFG prog_hobj placeCfg prog_src$SZ elf.1
+    $ACC prog_mainRetOk$G3ARGS prog_placeOKAt prog_cfgNeed hpa hB
+
+/--
+info: 'SccCertificate.prog_correct_linked' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms prog_correct_linked
+EOF
+  fi
+  if [ $INST = 1 ] && [ $HELLO1 = 0 ] && [ -z "$GEN" ]; then cat <<EOF
 
 /-- \`prog_src\`'s one declaration. -/
 abbrev main : CoreTerm.Decl := prog_src.head (by decide)
@@ -1069,10 +1172,28 @@ EOF
   echo
   echo "end SccCertificate"
 } >"$T.post.lean"
+# On the closed3 path the theorem's modules import hello1's checked-in certificate
+# (`Spike.Test.Cert.X64Hello1Cert`, `Spike.Test.Cert.A64Hello1Cert`, through the library's
+# hello1 files), whose declarations are in the namespace `SccCertificate`: this run's
+# certificate goes in the namespace `SccCertificateG` instead. Only certify.sh's and scc's own
+# lines are renamed: the `namespace`/`end` lines and the `#print axioms` expectations
+# (`info: 'SccCertificate.`). Gen.quote indents every line of the program's text, so no line of
+# it matches these anchored patterns, and the `source`/`asm` literals are left as checked.
+if [ "$GEN" = 3 ] && [ $INST = 1 ]; then
+  sed -i -e 's/^namespace SccCertificate$/namespace SccCertificateG/' \
+    -e 's/^end SccCertificate$/end SccCertificateG/' \
+    -e "s/^\(\/-- \)\{0,1\}info: 'SccCertificate\./\1info: 'SccCertificateG./" "$T.post.lean"
+  [ "$(grep -c '^namespace SccCertificateG$' "$T.post.lean")" = 1 ] \
+    || verdict 1 "failed: the namespace rename of $T.post.lean (closed3) did not give one SccCertificateG"
+fi
 if [ $INST = 1 ]; then
   wrote "$WORK/$T.post.lean" "the certificate at the executable's layout: placeOKAt and the compiler theorem"
 else wrote "$WORK/$T.post.lean" "the certificate at the executable's layout: placeOKAt"; fi
 
+# The post-pass path imports the byte check's module (`import $EB_MOD` above): build it.
+if [ $FINAL = 1 ]; then
+  build "the byte check" "about a minute" "$EB_MOD" || verdict 1 "failed: lake build $EB_MOD (log: $BLOG)"
+fi
 rm -f post.rss
 show "$ROOT" "$LAKE" env lean "$WORK/$T.post.lean"
 if (cd "$ROOT" && "$ROOT/Scc/Test/rssanon.sh" "$WORK/post.rss" "$LAKE" env lean "$WORK/$T.post.lean") \
@@ -1084,6 +1205,10 @@ if (cd "$ROOT" && "$ROOT/Scc/Test/rssanon.sh" "$WORK/post.rss" "$LAKE" env lean 
     verdict 0 "certified$m: $T.post.lean: ${H1GEN##*.} at the layout of $X, hello1 only \
 (registry: Scc/Test/hello1.w and $H1S byte for byte); hpa by evaluation; budget hB: 4194304 cells \
 (allocCells); the .text bytes are not compared with the encoding of asm"
+  fi
+  if [ $INST = 1 ] && [ -n "$GEN" ]; then
+    verdict 0 "certified$m: $T.post.lean: ${THM##*.} at the executable's layout (path: $PATHN); \
+hpa by evaluation; budget hB: 4194304 cells (allocCells); the .text bytes are not compared with the encoding of asm"
   fi
   if [ $INST = 1 ]; then verdict 0 "certified$m: $T.post.lean"
   else verdict 10 "placement decided$m (not certified: the theorem is not instantiated; --instantiate): $T.post.lean"; fi

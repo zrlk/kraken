@@ -37,8 +37,9 @@ variable {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {rs : Scc.IR.Reg �
   {sm : WeakMem.Memory} {lsize : WeakMem.AllocLabel → Nat} {B : Nat}
 
 /-- **A new buffer's words `[d, 0]` are one locative.** -/
-theorem group_newBufTy (τ : Ty) (d : Scc.IR.Reg) :
-    Spike.Lib.Form.group (newBufTy τ) [.reg d, Scc.Lower.imm 0] = some [.loc (.reg d) (Scc.Lower.imm 0)] := rfl
+theorem group_newBufTy (τ : Ty) (d : Scc.IR.Reg) (he2 : elem2 τ = true) :
+    Spike.Lib.Form.group (newBufTy τ) [.reg d, Scc.Lower.imm 0] = some [.loc (.reg d) (Scc.Lower.imm 0)] := by
+  simp [Spike.Lib.Form.group, Spike.Lib.Form.grp, newBufTy, Spike.Lib.LowerNode.elem2_notMixed he2]
 
 /-- **A new buffer's layout is a locative.** -/
 theorem opLit_newBuf (pp : Prog) (lits : List (String × LitV)) (cn : At) (τ : Ty) :
@@ -107,7 +108,10 @@ theorem NJB.newBuf2 (pp : Prog) {x : String} {cn : At} {τ : Ty} {e : Expr} {s :
     subst hw
     simp [TermRun.cst, Promises.TVal.mk0] at hm0
   exact ⟨_, .refl _, NodeJE.newBuf2 hj he2 kk l ini hd hfr hr,
-    hn.cons (by rw [opLit_newBuf]; simp [Compat]) hnl, hb', hm',
+    hn.cons (by
+      rw [opLit_newBuf]
+      cases τ <;> simp [elem2] at he2 <;> simp only [Compat] <;> first | rfl | simp [TermRun.close,
+        Scc.Obj.locMixed, Scc.Obj.regE, Scc.Obj.regA, Scc.Obj.regP, Scc.Obj.locR, Scc.Obj.mixedR]) hnl, hb', hm',
     EnvSmall.cons hS hws⟩
 
 /-! ## Tests -/

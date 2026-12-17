@@ -1,6 +1,6 @@
 /-
 **`hello1`'s AArch64 statement on the `WordsNone` chain from the landings'
-open premises at a walk restriction** (plan b1): `hello1_of_closedBVBFAU`
+open premises at a walk restriction**: `hello1_of_closedBVBFAU`
 (`Spike/Test/A64Hello1ClosedBVBF.lean`) at the landings `ElH`
 (`Spike/Test/A64Hello1CxOkH.lean`) from `H1LandAWT`
 (`Spike/Lib/LowerA64/H1LandAWT.lean`) at any walk restriction `Tr`: `H1InAW`

@@ -113,7 +113,7 @@ theorem startTi_WS (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : WSep L 
   have hlk : Spike.Lib.A64.Flow.Ret0.lockA L.lab = L.lockA := L.lab_lock
   have hfr : Spike.Lib.A64.Flow.Ret0.freeNA L.lab = L.freeNA := L.lab_freeN
   have hnx : Spike.Lib.A64.Flow.Ret0.nextA L.lab = L.nextA := L.lab_next
-  have hT := Spike.Lib.A64.Rt.tiW_gen (P := P) (rS := rS) (lbl := lbl') (instOkWS (a := a) (rS := rS) hp hlo hlab)
+  have hT := Spike.Lib.A64.Rt.tiW_gen (htcb8 := by rw [htcb, L.lab_pin, BitVec.add_zero]; exact Spike.Lib.Align.toNat_add8 (k := 8) (L.words_al _ L.pin_mem) (by decide)) (hL8 := by rw [hlk]; exact L.words_al _ L.lock_mem) (hN8 := by rw [hfr]; exact L.words_al _ L.freeN_mem) (hX8 := by rw [hnx]; exact L.words_al _ L.next_mem) (P := P) (rS := rS) (lbl := lbl') (instOkWS (a := a) (rS := rS) hp hlo hlab)
     (fun _ => rfl) hrc.ti hC0 hR hal hRlo hhi q hq hra (tiPhW hΛ hlab)
     (fun _ hb => Spike.Lib.A64.PhRec.mapped_tcb (hfld _ hb))
     (fun _ hb m hm => Spike.Lib.A64.PhRec.rtF_tcb (hFr m hm) (hfld _ hb))

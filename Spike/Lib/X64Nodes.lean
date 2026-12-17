@@ -255,14 +255,17 @@ theorem fsld_ndW {W : Frag isa} {K : State → State → Prop}
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
       ms.rt (σ.regs.fsBase.toBitVec + k.toBitVec).toNat ∧ ms.mp ⟨σ.regs.fsBase.toBitVec + k.toBitVec, 8⟩ false ∧
       Mem.loadInt m.dmem (σ.regs.fsBase.toBitVec + k.toBitVec) 8 = none ∧
-      ∃ c', LocalRun p c c' ∧ ∀ v, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d v σ⟩ c') :
+      ∃ c', LocalRun p c c' ∧ ∀ v, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d v σ⟩ c')
+    (hal : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c → (σ.regs.fsBase.toBitVec + k.toBitVec).toNat % 8 = 0 := by
+      intro _ _ _ _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (fsDir d k) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨hrt, hmp, hdm, c', hr, hL⟩ := hedge _ σ c hA hD hJ
   have ha : fsAddr s z { base := none, idx := none, disp := .int64 k } = σ.regs.fsBase.toBitVec + k.toBitVec := by
     simp [fsAddr, eaddr, AddrExpr.interp, ConstExpr.interp, hA.regs]
-  have hex := exec_movfs_load_agrees hc ha hdm (agrees_of_decls hdc _ _)
+  have hex := exec_movfs_load_agrees hc ha hdm
+    (by exact Spike.Lib.Align.al_of_toNat (hal _ σ c hA hD hJ)) (agrees_of_decls hdc _ _)
   refine .rtLoad _ _ _ c' hex hrt hmp hr fun v _ _ => ?_
   have hset : s.st.1.regs.set (Reg.low d .W64) (v.setWidth 64) = s.st.1.regs.set64 d (v.setWidth 64) := by
     cases d <;> rfl
@@ -286,10 +289,12 @@ theorem fsld_nd {n : ND} {d : Reg64} {k : Int64} {z : Nat} (hd : d ≠ .rsp) (hF
     (hedge : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c →
       ms.rt (σ.regs.fsBase.toBitVec + k.toBitVec).toNat ∧ ms.mp ⟨σ.regs.fsBase.toBitVec + k.toBitVec, 8⟩ false ∧
       Mem.loadInt m.dmem (σ.regs.fsBase.toBitVec + k.toBitVec) 8 = none ∧
-      ∃ c', LocalRun p c c' ∧ ∀ v, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d v σ⟩ c') :
+      ∃ c', LocalRun p c c' ∧ ∀ v, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill d, fsStep d v σ⟩ c')
+    (hal : ∀ m σ c, Abs R n.o m σ → F m → n.J σ c → (σ.regs.fsBase.toBitVec + k.toBitVec).toNat % 8 = 0 := by
+      intro _ _ _ _ _ _; spike_al_nat) :
     Seg p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) :=
   (fsld_ndW (W := fun _ _ => True) (K := fun _ _ => False) (hW := fun _ _ _ => ⟨trivial, fun _ h => h⟩)
-    hd hF hcode hedge).toSeg
+    hd hF hcode hedge hal).toSeg
 
 end Fn
 

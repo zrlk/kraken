@@ -20,7 +20,9 @@ open Spike.Lib.A64.Rt (RuntimeLayout)
 theorem hland_e : Spike.Lib.HeapLand.AllocLand (Spike.Lib.WakeOD.arW placeW_e ie).heap
     (Spike.Lib.WakeOD.arW placeW_e ie).cells ((Spike.Lib.WakeOD.arW placeW_e ie).heap + 8) 1 := by
   show _ + 8 ≤ _ ∧ _ ∧ _
-  refine ⟨Nat.le_refl _, ?_, show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide⟩
+  have h16 : (Spike.Lib.WakeOD.arW placeW_e ie).heap % 16 = 0 :=
+    Spike.Lib.A64.Rt.ArenaW.arOf_al (Spike.Lib.PlaceW.link ie placeW_e)
+  refine ⟨Nat.le_refl _, ?_, show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide, by omega⟩
   show _ + 8 + 8 * 1 ≤ _ + 16 * Scc.Cert.PlaceOK.allocCells
   have : 1 ≤ Scc.Cert.PlaceOK.allocCells := by decide
   omega

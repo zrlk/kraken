@@ -159,7 +159,7 @@ theorem proEdge2_ofMain0 {RaOk : BitVec 64 → Prop} {Cd : BitVec 64 → Int64 �
   have hl := (hms _ _ hlim).mono hFF
   have hl' := limOk_tpidr (σ := σ) htp hl
   rw [← hsp, hZU] at hl'
-  refine ⟨⟨hl'.rt, hl'.mp, hl'.unmapped, hl'.room⟩, hfp, hra, htp, .refl _, fun sl _ _ => ?_⟩
+  refine ⟨⟨hl'.rt, hl'.mp, hl'.unmapped, hl'.room, hl'.al⟩, hfp, hra, htp, .refl _, fun sl _ _ => ?_⟩
   have henv0 : ([(d.arg, TermRun.close [] d.argTy, [])] : TermRun.Env) = [(d.arg, d.argTy, [])] := by
     rw [hu]; rfl
   have hst := start_step_main (p := p) hfd
@@ -271,7 +271,8 @@ theorem mainCallWSF_ofPlaceOKHVC0 {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? =
         PrintCallCH p lbl lsize c.lcx c.cx (CD g.ra)
           (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
           (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
-        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False)) :
+        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     MainCallWSF (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
       (fun c _ => c = Spike.Lib.A64Consumer.c0) (fun c fs v => UPostRF p lbl c fs v ∧ Q c fs v)
       ((LY).lab bareMC.e0 + 4).toBitVec tp := by
@@ -284,7 +285,7 @@ theorem mainCallWSF_ofPlaceOKHVC0 {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? =
   refine ⟨G0, Ab, Spike.Lib.A64Consumer.c0, hP.toPre ?_ ?_ ?_, hcall, hlane, hbuf, hprint, ?_, hAb⟩
   · show _ = _
     rw [hra]
-  · exact hpro_main_ofPlaceOK h c hcPro hL (fun _ _ h => h)
+  · exact hpro_main_ofPlaceOK (hL8 := htp ▸ hL8) h c hcPro hL (fun _ _ h => h)
       hP.hR hP.hal hP.hlo hP.hhi hP.hl hP.hh (htp ▸ hmr)
       (fun m hm => htp ▸ hun m (hFF m hm).1) hsub hfit hP.hFO hpN
       (fun c regs hc' s _ => by obtain ⟨rfl, -⟩ := hc'; exact placedS_c0)
@@ -304,6 +305,103 @@ theorem mainCallWSF_ofPlaceOKHVC0 {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? =
       obtain ⟨rfl, his⟩ := hlitP x g is a ts k (hT d hd)
       rw [hlcx] at hn
       rw [heldLit_print hp hd (hT d hd) hn] at his
+      cases his
+
+/-- **`mainCallWSF_ofPlaceOKHVC0` without `Accepted2`** (the premise `hLP`,
+`heldLit_print`'s conclusion). -/
+theorem mainCallWSF_ofPlaceOKHVC0F {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d)
+    (hLP : ∀ x is a ts e', TailOf (.let_ x (.call "print" is a ts) e') d.body →
+      (Scc.Frontend.externs p).find? (·.1 == "print") = none → is = [])
+    {im : Expr → String → Nat → Option Nat}
+    (c : FnCode2 (LY).exe (LY).prog (LY).endPc
+      (fun ra => Spike.Lib.A64.PhRec.ph LY (Int64.ofBitVec ra).toBitVec.toNat =
+        Spike.Lib.A64.PhRec.ph LY (Int64.ofBitVec ((LY).lab bareMC.e0 + 4).toBitVec).toBitVec.toNat)
+      (fun ra => CdCLE OP (Spike.Lib.A64.PhRec.okPc LY) (Spike.Lib.A64.PhRec.ph LY) (LY).lab
+        (Int64.ofBitVec ra))
+      im (TailAt2 p j) d)
+    (hcPro : ProOK LY c) (hlcx : c.lcx = lcx2 p cfg.layout.obj d)
+    {Λw : Scc.Sem.Layout} {rd : TermRun.Word → Prop} {G : Loc → Val → Prop} {rS : Range} {ar : Arena} {J : InvS}
+    {Dt : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.AllocLabel → Nat}
+    {ms : List TermRun.Frame → MemSide isaLSE2}
+    {CxOk : Region → (MachineData → Prop) → List TermRun.Frame → BitVec 64 → BitVec 64 → UInt64 →
+      (Ctl → Prop) → FragS isaLSE2 → Prop}
+    (hint : d.retTy = .int) (hok : Scc.Lower.heldRetOk d.body = true)
+    (hlitP : ∀ x g is a ts k, TailOf (.let_ x (.call g is a ts) (.ret (.lit k))) d.body →
+      g = "print" ∧ is.length = 1)
+    {Q : Ctl → List TermRun.Frame → BitVec 64 → Prop}
+    (hQ : ∀ c fs v, HeldTail c fs → HeldRd c fs → UPostRF p lbl c fs v → Q c fs v)
+    (hin : Spike.Lib.A64.Rt.mainUIn OP bareMC = true)
+    {R : Region} {F : MachineData → Prop} {fn : Label} {Z : Int64} {D : Int} {ZU : Int64} {tp : UInt64}
+    (hfn : fn = c.fn)
+    (hL : PosOff OP (LY).lab ((LY).lab (proL c.cx)))
+    (hu : d.argTy = .unit) (hfd : p.find? (·.name == "main") = some d) (hna : c.na = 0)
+    (hZU : ZU = Int64.ofInt c.cx.frame)
+    (hmr : Scc.Sem.Kernel.mapped (K0 Λw) false ⟨limA tp, 8⟩ = true)
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
+    (hsub : rS.Sub Λw.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hpN : ProgNoS ZBad p)
+    (hpre : ∀ F' : MachineData → Prop, (R.callee (-Z.toInt) (-D) 0).OK →
+      (R.callee (-Z.toInt) (-D) 0).base.toNat % 16 = 0 → FStable (R.callee (-Z.toInt) (-D) 0) F' →
+      (∀ m, F' m → F m ∧ CallerCells R (-Z.toInt) (-D) 0 m) →
+      ∀ g : WcG, g.ra = ((LY).lab bareMC.e0 + 4).toBitVec → g.tp = tp → ∀ cP : Ctl,
+      FrOk2 cP [] →
+      ∃ (G0 : Ctl → Prop) (Ab : FragS isaLSE2),
+        CalleePre2R (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl lsize ms CxOk c rS
+          (R.callee (-Z.toInt) (-D) 0) F' [] g.fp g.ra tp G0 Ab cP ∧
+        CallC2R p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab
+          (RetLk d.retTy) ∧
+        LaneC p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
+        NewBufC p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab
+          (RetLk d.retTy) ∧
+        PrintCallC p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
+        CallC2H p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab
+          (RetLk d.retTy) ∧
+        PrintCallCH p lbl lsize c.lcx c.cx (CD g.ra)
+          (c.Bl g.ra) (LY).exe (LY).endPc (R.callee (-Z.toInt) (-D) 0) F' (WW)
+          (Spike.Lib.A64.PhRec.K LY rS) ms g.fp g.ra tp [] G0 im (TailAt2 p j) Ab ∧
+        SegWS (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms Ab (fun _ _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
+    MainCallWSF (WW) (Spike.Lib.A64.PhRec.K LY rS) p lbl ms (LY).exe (LY).endPc R F fn Z D ZU
+      (fun c _ => c = Spike.Lib.A64Consumer.c0) (fun c fs v => UPostRF p lbl c fs v ∧ Q c fs v)
+      ((LY).lab bareMC.e0 + 4).toBitVec tp := by
+  refine mainCallWSF_ofHeldV (lsize := lsize) (CxOk := CxOk) c hint hok
+    (fun _ ht => contNR_tailAt2 hd hok ht) hfn hQ
+    fun F' hR0 hal hF' hFF g hra htp cP hcP => ?_
+  obtain ⟨-, rfl⟩ := hcP
+  obtain ⟨G0, Ab, hP, hcall, hlane, hbuf, hprint, hcallH, hprintH, hAb⟩ :=
+    hpre F' hR0 hal hF' hFF g hra htp _ frOk2_c0
+  refine ⟨G0, Ab, Spike.Lib.A64Consumer.c0, hP.toPre ?_ ?_ ?_, hcall, hlane, hbuf, hprint, ?_, hAb⟩
+  · show _ = _
+    rw [hra]
+  · exact hpro_main_ofPlaceOK (hL8 := htp ▸ hL8) h c hcPro hL (fun _ _ h => h)
+      hP.hR hP.hal hP.hlo hP.hhi hP.hl hP.hh (htp ▸ hmr)
+      (fun m hm => htp ▸ hun m (hFF m hm).1) hsub hfit hP.hFO hpN
+      (fun c regs hc' s _ => by obtain ⟨rfl, -⟩ := hc'; exact placedS_c0)
+      (fun c regs hc' a he => by obtain ⟨rfl, -⟩ := hc'; cases he)
+      (fun c regs hc' => by obtain ⟨rfl, -⟩ := hc'; exact frOk2_c0)
+  · have he := proEdge2_ofMain0 (lbl := lbl) (lsize := lsize) c hu hfd hna (g := g)
+      (lab := (_root_.Executable.labels (LY).exe).label) (ms0 := ms []) (ms1 := ms [])
+      (F := F) (F' := F') (fn := fn) hZU (fun _ _ h => h)
+      (fun m hm => (hFF m hm).1) (cP := Spike.Lib.A64Consumer.c0) (fun _ _ h => h)
+    rwa [htp] at he
+  exact heldTailCX_ofV hpN (Spike.Lib.A64.PhRec.instOk_ofPlaceOK h _) (printIn_of_placeOKAt h)
+    (abortIn_of_placeOKAt h) c.hf c.h1
+    c.h16 hP.hF hP.hR hP.hal hP.hlo hP.hhi hP.hl hP.hh hsub hfit hP.hFO
+    (fun _ _ h => CdCLE.toCdCL h)
+    (by rw [hra]; exact posOff_bareRa LY hin)
+    c.hfrm hcallH hprintH (fun _ _ _ h => h) fun x g is a ts k hT hn => by
+      obtain ⟨rfl, his⟩ := hlitP x g is a ts k (hT d hd)
+      rw [hlcx] at hn
+      rw [hLP _ _ _ _ _ (hT d hd) hn] at his
       cases his
 
 end Place
@@ -413,6 +511,43 @@ theorem limS_bare (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p 
     rw [hv]
     omega
 
+/-- **`limS_bare` at the program facts `SFacts`**. -/
+theorem limS_bareF (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none)
+    (hcfg : CfgNeedOkA pcfg = true) {L D : Int} (hL0 : 0 ≤ L) (hLm : L ≤ 16384) (hD0 : 0 ≤ D)
+    (hLZ : bareMC.Z.toInt + D ≤ L) (J : InvS) :
+    LimRoomA (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need (Scc.Lower.Names.user "main")
+      (((MSS J) []).G ⟨limA (TP0), 8⟩) (RCT D).base.toNat := by
+  have hZ := bareZ_toInt
+  obtain ⟨l, f, n, hr, -, hn⟩ := mainRowBareF h H hs hcfg
+  refine ⟨l, f, n, hr, fun w hw => ?_⟩
+  -- the callee region's base: `TOP - 48`
+  have hok : (swR (TOP) (-L) 0).OK := by
+    rw [Spike.Lib.A64.Rt.stacksA_lab0]; exact Spike.Lib.A64.Rt.rt_hokD _ hL0 hLm
+  have hb := Region.callee_base (kc := -bareMC.Z.toInt) (lo' := -D) (hi' := 0) hok
+    (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
+  have htop : ((swR (TOP) (-L) 0).base.toNat : Int) = (Ly).stacksA.toNat + 16384 := by
+    show ((TOP).toNat : Int) = _
+    rw [show stacksA (Ly).lab = (Ly).stacksA from (Ly).lab_stacks, Spike.Lib.A64.Rt.top0_toNat]; rfl
+  have hw' : Spike.Lib.A64.PhRec.GOf Ly M0 ⟨(Ly).pinA + 16#64, 8⟩ w := by
+    revert hw
+    rw [(Ly).lab_pin, Spike.Lib.A64.Rt.limA_tcb0]
+    dsimp only [MSAt]; generalize ab2 p _ = ab; cases ab <;> exact fun h' => h'
+  have := (Ly).pool_fit
+  obtain ⟨h1, h2⟩ := (Ly).stacks_sub
+  simp only at h1 h2
+  rcases Spike.Lib.A64.PhRec.gOf_lim hw' with rfl | rfl
+  · have hv : ((Spike.Lib.A64.PhRec.limV (Ly)).setWidth 64).toNat = (Ly).stacksA.toNat + 4096 := by
+      simp only [Spike.Lib.A64.PhRec.limV, BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128),
+        BitVec.setWidth_eq, BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
+    rw [hv]
+    omega
+  · have hv : (((M0).initVal ⟨(Ly).pinA + 16#64, 8⟩).setWidth 64).toNat = 0 := by
+      rw [Spike.Lib.A64.PhRec.limInit_ofPlaceOK h (imms2Me Λ p)]
+      rfl
+    rw [hv]
+    omega
+
 /-- **`main`'s context facts at its callee region without a setup block**
 (`MainCx2` at the bare start's `main` call, below the first stack's top;
 the twin of `mainCx2_setup`): the region's facts from the call's premises
@@ -457,6 +592,45 @@ theorem mainCx2_bare (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf
       (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega) (by omega) hoff hcc
   · rw [htp]
     exact limS_bare h hp hs hcfg hL0 hLm hD0 hLZ J
+
+/-- **`mainCx2_bare` at the program facts `SFacts`**. -/
+theorem mainCx2_bareF (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none)
+    (hcfg : CfgNeedOkA pcfg = true) {L D : Int} {lM : String} {nM fM : Nat}
+    (hrM : Scc.Cert.NeedA64.row? (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need
+      (Scc.Lower.Names.user "main") = some (lM, fM, nM)) (hnM : (nM : Int) + 48 + 208 ≤ D)
+    (hL0 : 0 ≤ L) (hLm : L ≤ 16384) (hL8 : L % 8 = 0) (hD0 : 0 ≤ D) (hD8 : D % 8 = 0)
+    (hLZ : bareMC.Z.toInt + D ≤ L) {F' : MachineData → Prop} {g : WcG}
+    (hok' : (RCT D).OK) (h16 : (RCT D).base.toNat % 16 = 0) (hst : FStable (RCT D) F')
+    (hFF : ∀ m, F' m → (FWS (TOP)) m ∧ CallerCells (swR (TOP) (-L) 0) (-bareMC.Z.toInt) (-D) 0 m)
+    (hra : g.ra = ((Ly).lab bareMC.e0 + 4).toBitVec) (htp : g.tp = TP0) :
+    MainCx2 h (RCT D) F' g.ra g.tp := by
+  have hZ := bareZ_toInt
+  refine
+    { hR := hok'
+      hal := h16
+      hl := by show (-D) % 8 = 0; omega
+      hh := by show (0 : Int) % 8 = 0; rfl
+      hhi := Int.le_refl _
+      hFS := hst
+      hFO := fun m hm => ?_
+      hwn := fun m hm => (hFF m hm).1.1
+      hraP := by rw [hra]; exact posOff_bareRa (Ly) (mainUIn_bare2F h H hs)
+      hraK := by rw [hra]; rfl
+      htp := htp
+      hun := fun m hm => by rw [htp]; exact (hFF m hm).1.2.1.2
+      room := ⟨lM, fM, nM, hrM, by show -D ≤ _; omega⟩
+      lim := fun m hm J => ?_ }
+  · obtain ⟨⟨-, -, hoff⟩, hcc⟩ := hFF m hm
+    have hok : (swR (TOP) (-L) 0).OK := by
+      rw [Spike.Lib.A64.Rt.stacksA_lab0]; exact Spike.Lib.A64.Rt.rt_hokD _ hL0 hLm
+    have h8 : (swR (TOP) (-L) 0).base.toNat % 8 = 0 := by
+      show (TOP).toNat % 8 = 0
+      rw [Spike.Lib.A64.Rt.stacksA_lab0]; have := Spike.Lib.A64.Rt.rt_h16 (Ly); omega
+    exact Spike.Lib.A64.Flow.Ret0.Inst.stackOff_callee hok h8 (by show (-L) % 8 = 0; omega)
+      (by show (0 : Int) % 8 = 0; rfl)
+      (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega) (by omega) hoff hcc
+  · rw [htp]
+    exact limS_bareF h H hs hcfg hL0 hLm hD0 hLZ J
 
 /-- **`main`'s call at `WordsNone ∧ swFSL` from `main`'s segment without a
 setup block** (the bare twin of `mainCallWSF_ofMainSeg2F`): off the first
@@ -513,7 +687,7 @@ theorem mainCallWSF_bareSeg {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = 
       unfold proL; exact local_not_abLabs (fnCode2OfPMe_spec hp h Λ j d hd).2.2.1 _
     rw [hcx] at hab ⊢
     exact posOff_proL_of_fnOk1 hok hab _
-  refine mainCallWSF_ofPlaceOKHVC0 (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
+  refine mainCallWSF_ofPlaceOKHVC0 (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
     (fnCode2OfPMe_spec hp h Λ j d hd).2.2 (fnCode2OfPMe_spec hp h Λ j d hd).1 hint
     hok (hlitP_of_mainRetOk hm hfd) (fun _ _ _ => mainCtlV_held) (mainUIn_bare2A h hp hs)
     (by rw [(FC).hfn, hdn]; rfl) hpos hu hfd hna0 hZU ?_
@@ -564,3 +738,12 @@ end Spike.Lib.LowerA64
 
 /-- info: 'Spike.Lib.LowerA64.mainCallWSF_bareSeg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.mainCallWSF_bareSeg
+
+/-- info: 'Spike.Lib.LowerA64.mainCallWSF_ofPlaceOKHVC0F' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.mainCallWSF_ofPlaceOKHVC0F
+
+/-- info: 'Spike.Lib.LowerA64.limS_bareF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.limS_bareF
+
+/-- info: 'Spike.Lib.LowerA64.mainCx2_bareF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.mainCx2_bareF

@@ -86,16 +86,16 @@ stack's (`v = TOP`): `main` is a stack-checked callee of `scc_rt_main`
 whose need `n` fits `Z + 16 + n ≤ 12288` (`mainRowBare` at `CfgNeedOk`),
 so above the limit `stacksA + 4096` or the limit word's initial `0`
 (`room_of_le`) the need fits below the callee's entry `TOP - 24 - Z`. -/
-theorem limS_bare (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none)
+theorem limS_bareF (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none)
     (hcfg : CfgNeedOk pcfg = true) {L D : Int} (hL0 : 8 ≤ L) (hLm : L ≤ 16384) (hD8 : 8 ≤ D)
     (hL2 : 8 + 8 + bareMC.Z.toInt + 8 + D ≤ L) (J : InvS) {v : BitVec 64} (hv : v = TOP) :
     LimRoomX (OUT).place.need (Scc.Lower.Names.user "main")
       (((MSS J) []).G ⟨limA (TP0), 8⟩) ((rbR (RC)).base.toNat + 8) := by
   have hZ := bareZ_toIntX
-  obtain ⟨jm, dm, hdm, hnm⟩ := Spike.Lib.LowerNode.main_compiled2_ofAccepted2 hp
-  obtain ⟨f, hf, hck, hfn⟩ := userFn2 h hp hdm
+  obtain ⟨jm, dm, hdm, hnm⟩ := H.mainCompiled
+  obtain ⟨f, hf, hck, hfn⟩ := userFn2F h H hdm
   rw [hnm] at hfn
-  obtain ⟨l, n, hr, -, hn'⟩ := mainRowBare h hp hs hcfg hf hck hfn
+  obtain ⟨l, n, hr, -, hn'⟩ := mainRowBareF h H hs hcfg hf hck hfn
   rw [hfn] at hr
   refine ⟨l, _, n, hr, fun w hw => ?_⟩
   -- the callee's entry: `TOP - 8 - 16 - Z`
@@ -121,6 +121,14 @@ theorem limS_bare (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p 
       dsimp only [MSAt]; generalize ab2 p _ = ab; cases ab <;> exact fun h' => h')
   omega
 
+/-- `limS_bareF` at `SFacts.ofAcc2`. -/
+theorem limS_bare (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none)
+    (hcfg : CfgNeedOk pcfg = true) {L D : Int} (hL0 : 8 ≤ L) (hLm : L ≤ 16384) (hD8 : 8 ≤ D)
+    (hL2 : 8 + 8 + bareMC.Z.toInt + 8 + D ≤ L) (J : InvS) {v : BitVec 64} (hv : v = TOP) :
+    LimRoomX (OUT).place.need (Scc.Lower.Names.user "main")
+      (((MSS J) []).G ⟨limA (TP0), 8⟩) ((rbR (RC)).base.toNat + 8) :=
+  limS_bareF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs hcfg hL0 hLm hD8 hL2 J hv
+
 /-- **`main`'s context facts at its callee frame at the bare start**
 (`MainCx2` at the rebased region `rbR RC`, `v = TOP`): from the callee
 frame's premises (the callee region `OK`, the frame condition stable and
@@ -128,7 +136,7 @@ inside `FS TOP` with the caller's cells, the return address `bareMC.sp0`,
 the first TCB), the region's facts as `mainCx2_setup`'s, the return point
 off the write abort (`posOff_bareRa`), the room from `Bounds0X`'s
 `nM + 48 + 208 ≤ D` and the limit room by `limS_bare`. -/
-theorem mainCx2_bare (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none)
+theorem mainCx2_bareF (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none)
     (hcfg : CfgNeedOk pcfg = true) {L D : Int} {lM : String} {fM nM : Nat}
     (hB : Bounds0X cfg p sizes labelOffs (Ly) L D lM fM nM) {F' : MachineData → Prop} {g : WcG}
     {v : BitVec 64} (hv : v = TOP) (hok' : (RC).OK) (hst : FStable (RC) F')
@@ -172,7 +180,7 @@ theorem mainCx2_bare (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf
             (by show _ < (0 : Int); omega) (by decide) (hFF m hm).1.1.2.2 (hFF m hm).1.2)
           (hFF m hm).2)
       hwn := fun m hm => (hFF m hm).1.1.1
-      hraP := by rw [hra]; exact posOff_bareRa _ (mainUIn_bare2 h hp hs)
+      hraP := by rw [hra]; exact posOff_bareRa _ (mainUIn_bare2F h H hs)
       hraK := by
         -- the labels read the executable, which the immediates do not change
         have e : (Ly).lab =
@@ -184,7 +192,17 @@ theorem mainCx2_bare (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf
       room := ⟨lM, fM + 8, nM, hrM, by show -D + 8 - 8 ≤ _; omega⟩
       lim := fun m hm J => ?_ }
   rw [htp]
-  exact limS_bare h hp hs hcfg hL0 hLm (by omega) hL2 J hv
+  exact limS_bareF h H hs hcfg hL0 hLm (by omega) hL2 J hv
+
+/-- `mainCx2_bareF` at `SFacts.ofAcc2`. -/
+theorem mainCx2_bare (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none)
+    (hcfg : CfgNeedOk pcfg = true) {L D : Int} {lM : String} {fM nM : Nat}
+    (hB : Bounds0X cfg p sizes labelOffs (Ly) L D lM fM nM) {F' : MachineData → Prop} {g : WcG}
+    {v : BitVec 64} (hv : v = TOP) (hok' : (RC).OK) (hst : FStable (RC) F')
+    (hFF : ∀ m, F' m → (FS v) m ∧ CallerCells (RS v) (-8 - bareMC.Z.toInt - 8 - 0) (-D) 8 m)
+    (hra : g.ra = ((Ly).lab bareMC.sp0).toBitVec) (htp : g.tp = TP0) :
+    MainCx2 h (rbR (RC)) F' g.ra g.tp :=
+  mainCx2_bareF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs hcfg hB hv hok' hst hFF hra htp
 
 end Assembled
 
@@ -198,5 +216,11 @@ end Assembled
 
 /-- info: 'Spike.Lib.LowerX64.mainCx2_bare' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms mainCx2_bare
+
+/-- info: 'Spike.Lib.LowerX64.limS_bareF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.limS_bareF
+
+/-- info: 'Spike.Lib.LowerX64.mainCx2_bareF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.mainCx2_bareF
 
 end Spike.Lib.LowerX64

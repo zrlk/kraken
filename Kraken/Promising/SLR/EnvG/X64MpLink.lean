@@ -35,7 +35,10 @@ theorem mpWriterX_phase1 : Phase1TreeX Arch.tso (layout mpWriterX) :=
   phase1TreeX_of_dirs (by dirs_phase1X mpWriterX)
 
 omit [Executable.ValidLayout (layout mpWriterX)] in
-theorem mpWriterX_noFault : DirsNoFault (layout mpWriterX) := by dirs_no_fault mpWriterX
+/-- The writer never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem mpWriterX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout mpWriterX) := by
+  dirs_no_fault_code_in mpWriterX hS
 
 /-- The writer's postcondition: the end of its text and `W3`. -/
 abbrev postW (P : Params) : MachineState × EStateX → Prop := postOfX mpWriterX fun _ σ => W3 P σ
@@ -56,10 +59,10 @@ def mpRuleW_envGX (P : Params) (hL : MpLocs P) (tid rd : Nat) :
   ThreadRuleRX.ofSafelyEnvGX (S := mpS P) (post := postW P) (mpPlan_valid hL) (mpS_le16 P) mpWriterX_phase1
     postOfX_end (not_instrStepEnv_of_end_labels _ 0) (hB_W P tid rd)
 
-/-- **The x64 writer's rule excludes faults.** -/
-theorem mpRuleW_envGX_noFault (P : Params) (hL : MpLocs P) (tid rd : Nat) :
+/-- **The x64 writer's rule excludes faults**, for naturally aligned words. -/
+theorem mpRuleW_envGX_noFault (P : Params) (hL : MpLocs P) (tid rd : Nat) (hal : (mpS P).Aligned) :
     NoFaultRule (mpRuleW_envGX P hL tid rd) :=
-  noFaultRule_ofSafelyEnvGX_struct _ _ _ _ _ _ mpWriterX_noFault
+  noFaultRule_ofSafelyEnvGX_struct_in _ _ _ _ _ _ (mpWriterX_noFault hal)
 
 end Writer
 
@@ -77,10 +80,10 @@ theorem mpReaderX_phase1 : Phase1TreeX Arch.tso (layout mpReaderX) := by
     simp [h, Kraken.Promising.X64.toEv, DetAccess, SingleAccessS]
 
 omit [Executable.ValidLayout (layout mpReaderX)] in
-theorem mpReaderX_noFault : DirsNoFault (layout mpReaderX) := by
-  dirs_no_fault mpReaderX
-  -- `je spin`, as in `mpReaderX_phase1`
-  all_goals by_cases h : s.status.zf = true <;> simp [h, Kraken.Promising.X64.toEv, EvTree.NoFault]
+/-- The reader never faults where an environment restricted to an aligned
+`S` runs it (rule H). -/
+theorem mpReaderX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout mpReaderX) := by
+  dirs_no_fault_code_in mpReaderX hS
 
 /-- The reader's postcondition for the flag predicate `φ`: the end
 of its text, `R4G`, and `ebx = 42` under the clean flag. -/
@@ -118,9 +121,10 @@ def mpRuleR_envGX (P : Params) (hL : MpLocs P) (tid : Nat) :
   ThreadRuleRX.ofSafelyEnvGX (S := mpS P) (post := postR P) (mpPlan_valid hL) (mpS_le16 P) mpReaderX_phase1
     postOfX_end (not_instrStepEnv_of_end_labels _ 1) (hB_R P tid)
 
-/-- **The x64 reader's rule excludes faults.** -/
-theorem mpRuleR_envGX_noFault (P : Params) (hL : MpLocs P) (tid : Nat) : NoFaultRule (mpRuleR_envGX P hL tid) :=
-  noFaultRule_ofSafelyEnvGX_struct _ _ _ _ _ _ mpReaderX_noFault
+/-- **The x64 reader's rule excludes faults**, for naturally aligned words. -/
+theorem mpRuleR_envGX_noFault (P : Params) (hL : MpLocs P) (tid : Nat) (hal : (mpS P).Aligned) :
+    NoFaultRule (mpRuleR_envGX P hL tid) :=
+  noFaultRule_ofSafelyEnvGX_struct_in _ _ _ _ _ _ (mpReaderX_noFault hal)
 
 end Reader
 

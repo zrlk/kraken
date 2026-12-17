@@ -319,7 +319,7 @@ theorem hS_ofOpenA {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = true) {ty
     revert hl
     dsimp only [MSAt]
     generalize ab2 p _ = ab
-    cases ab <;> exact fun hl => ⟨hl.rt, hl.mp, hl.unmapped, hl.room⟩
+    cases ab <;> exact fun hl => ⟨hl.rt, hl.mp, hl.unmapped, hl.room, hl.al⟩
   · rw [(Ly).lab_pin, Spike.Lib.A64.Rt.limA_tcb0]
     exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
   · intro F' hR0 hal hF' hFF g fr hra htp hct hSB hbase

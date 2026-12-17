@@ -391,6 +391,14 @@ theorem tstep_fulCoh {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     ∀ u ∈ th.promises, u ∉ r.2.2.promises → ∀ m, mem[u]? = some m → u ≤ r.2.2.vs.coh m.loc :=
   (tstep_fm h).2.2 hc
 
+/-- (Lend) `tstep_fulCoh`, also at an alloc move. -/
+theorem tstep_fulCohA {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) (hc : CohAt mem th.vs) :
+    ∀ u ∈ th.promises, u ∉ r.2.2.promises → ∀ m, mem[u]? = some m → u ≤ r.2.2.vs.coh m.loc := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, hp, rfl, -⟩
+  · exact tstep_fulCoh h hc
+  · intro u hu; rw [hp] at hu; cases hu
+
 end TermPlantAtF
 
 #print axioms TermPlantAtF.FM.trans

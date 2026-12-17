@@ -233,7 +233,8 @@ theorem hB_landA {J1 : FAS → FAS → Spike.Lib.Ctl → Prop}
     (hmem0 : ∀ l b n, ∀ q : Call, q.OKB ((MS1) l b n []) (Ly).lab → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ((MS1) l b n []).ctr ∨ ∃ o, o + ((MS1) l b n []).units q.n q.τ ≤ ((MS1) l b n []).cells ∧
         a.toNat = q.hdrAt ((MS1) l b n []) o) →
-      ∀ m, FS (Ly) (RS) helloLsw 0#64 (TOP) m → Mem.loadInt m.dmem a 8 = none) :
+      ∀ m, FS (Ly) (RS) helloLsw 0#64 (TOP) m → Mem.loadInt m.dmem a 8 = none)
+    (hstat : Λ0.static = fun _ => none) :
     ∀ l b n, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
       SegWS (fun s c fs => W1R lbs (asm := asm) hpw i0 E rd ls l b n s c fs ∧ XR hpw i0 l b n s c fs)
         (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) helloSrc (Spike.Lib.A64ConsumerA.upd (LB) l b)
@@ -273,7 +274,8 @@ theorem hB_landA {J1 : FAS → FAS → Spike.Lib.Ctl → Prop}
     fun _ _ _ => habCtlHA_jr1L hpw i0 hl hs hz rfl rfl rfl
       (show (-helloD : Int) ≤ -304 by decide) (show (0 : Int) ≤ 0 by decide)
   obtain ⟨Jp', Jx1, J2, J2', J3, J4, J5, Jr, hPv⟩ := hP l b n m0 σC hl hb hs
-  refine (Spike.Lib.A64.HelloPh.Level1.land_segWSLA rfl rfl hpS hendS (D := helloD) (by decide) (by decide) hF hok
+  refine (Spike.Lib.A64.HelloPh.Level1.land_segWSLA
+    (hlbl8 := Spike.Lib.WakeLoadT.l0T_upd_al (Spike.Lib.PlaceW.wf_link_of_placeW IH hpw) hstat hb.2.2.2) rfl rfl hpS hendS (D := helloD) (by decide) (by decide) hF hok
     hal (show (-helloLsw : Int) ≤ -288 by decide) (show (-helloLsw : Int) ≤ -80 - helloD by decide)
     (show (0 : Int) ≤ 0 by decide) rfl hPv (hmem0 l b n)).seq ?_
   exact hC.mono_pre fun s c fs ⟨⟨m1, σ1, h, ht⟩, hfs⟩ => ⟨⟨_, m1, σ1, h, ht⟩, hfs⟩

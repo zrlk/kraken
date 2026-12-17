@@ -42,8 +42,9 @@ built from github.com/herd/herdtools7).  The AArch64 suites are checked against
 the Arm ARM M.d edition of the model as shipped in that build
 (`herd/libdir/aarch64/ArmARM-M.d/`, given to herd7 with -I), not herd's
 top-level development `aarch64.cat`; check-herd.sh pins the herd7 version and a
-digest of that directory.  Only the `aarch64` suite runs against the M.d model
-(`aarch64.cat`) unchanged.  The other two do not, and
+digest of that directory.  Only the `aarch64` suite and the hand-written
+`litmus/aarch64-acq` suite run against the M.d model (`aarch64.cat`)
+unchanged.  The other two do not, and
 the reason is this: neither bundled
 x86 model orders read-modify-writes, and the aarch64 model treats
 `CASP` as two independent single-word RMWs.  Those suites run against

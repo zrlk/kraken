@@ -162,6 +162,22 @@ theorem walk2_src {p : Prog} (hp : Scc.Lower.Accepted2 p = true) {obj : Scc.ObjL
   refine ⟨fun q hq => ⟨immIn_ofEnv2 (himm q hq), lowerEnvs2_tail _ _ _ q hq, hW.1 q hq⟩,
     countsOk2_decl hcnt hdp hne hnl, xchgsB_of_body2 _ [] [] _ (fun _ _ h => by cases h) hb⟩
 
+/-- **No tail call in a compiled block of an `Accepted2` program**: at no
+point of its body (`body2` refuses `tail`). -/
+theorem noTail_ofCompiled2 {p : Prog} (hp : Scc.Lower.Accepted2 p = true) {d : Decl} (hdc : d ∈ compiled2 p) :
+    ∀ f is a ts, ¬ TailOf (.tail f is a ts) d.body := by
+  intro f is a ts h
+  obtain ⟨hdp, hne, hnl⟩ := compiled2_facts hp hdc
+  obtain ⟨-, -, -, -, cx2, hb, -⟩ := decl2_setup hp (cx := lcx2 p {} d) rfl
+    (externs_unit (nodup_of_accepted2 hp)) hdp hne hnl
+  obtain ⟨_, _, _, hb'⟩ := body2_tail h hb
+  simp [Scc.Lower.body2] at hb'
+
+/-- **No tail call at a `TailAt2` point of an `Accepted2` program.** -/
+theorem tailAt2_noTail {p : Prog} (hp : Scc.Lower.Accepted2 p = true) {j : Nat} {d : Decl}
+    (hd : (compiled2 p)[j]? = some d) : ∀ f is a ts, ¬ TailAt2 p j (.tail f is a ts) :=
+  fun f is a ts h => noTail_ofCompiled2 hp (List.mem_of_getElem? hd) f is a ts (h d hd)
+
 /-- **`Walk2Facts` of a compiled block of an `Accepted2` program**: the
 bindings' facts (`walk2_ofAccepted2`), the literal walk's `LitPt`
 (`litPts_ofAccepted2`) and its `ret`s' layouts (`ret_layout`, `callsOk2`). -/

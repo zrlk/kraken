@@ -663,6 +663,7 @@ theorem VR_tyEqB {bkG : Prop} {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u
         and_congr_right fun _ => ih (vcons w ρ) rb ws (fun h => absurd h (Nat.succ_ne_zero _))
   | refine h' ih => intro η ρ rt ws hs; simp only [VRF, VRb2]; exact and_congr (ih ρ rt ws hs) (by rw [TEnv.selIni_tyEq η h', PubPosE_tyEq h', RgnOwnE_tyEq h'])
   | winD h1 h2 => intro η ρ rt ws hs; simp only [VRF, VRb2, OpqR, IEq_evW h1 hs, IEq_evW h2 hs]
+  | lent _ _ => intro η ρ rt ws hs; first | exact Iff.rfl | simp only [VRF, VRb2, OpqR]
   | refineIni h h' ih =>
       intro η ρ rt ws hs
       simp only [VRF, VRb2]
@@ -3077,6 +3078,7 @@ theorem VRR_tyEqB {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
         and_congr_right fun _ => ih (vcons w ρ) rb ws R (fun h => absurd h (Nat.succ_ne_zero _))
   | refine h' ih => intro η ρ rt ws R hs; simp only [VRRB]; exact and_congr (ih ρ rt ws R hs) (by rw [TEnv.selIni_tyEq η h', PubPosE_tyEq h', RgnOwnE_tyEq h'])
   | winD h1 h2 => intro η ρ rt ws R hs; simp only [VRRB, VRF, VRb2, OpqR, IEq_evW h1 hs, IEq_evW h2 hs]
+  | lent _ _ => intro η ρ rt ws R hs; first | exact Iff.rfl | simp only [VRRB, VRF, VRb2, OpqR]
   | refineIni h h' ih =>
       intro η ρ rt ws R hs
       simp only [VRRB]
@@ -38948,7 +38950,7 @@ theorem tstepMCF_stepKB {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem :
   | let_ hop _ =>
     cases hop with
     | tcall => exact False.elim hsc'
-    | ext => exact False.elim hsc'
+    | ext | extPeek => exact False.elim hsc'
     | atom | pair | addS | addI | subS | pack | rem | nameI | nameIP | bits | bit1 | vmatch | band
     | cvt | toInt | asLanes | fop | fcmp | fop1 | lane | setLane =>
         exact (hR' (by first | exact True.intro | assumption)).elim

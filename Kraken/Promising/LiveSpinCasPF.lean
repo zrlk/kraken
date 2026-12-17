@@ -100,13 +100,13 @@ theorem en_at {fuel : Nat} {l c : BitVec 64} {cfg : Config isa} (h : InvC l c cf
       (mem := cfg.mem)
     exact instrEnabled_of Arch.armv8 U ht h1 h2 (h3.trans hT.prom)
   · obtain ⟨_, _, h1, h2, h3⟩ := en_rmwo Arch.armv8 U rfl hT.prom hb'
-      (exec_casa _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl)
+      (exec_casa _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl hS.al)
     exact instrEnabled_of Arch.armv8 U ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.armv8 U (exec_cbz _ (hS.at (by decide) (by decide) hpc))
       (mem := cfg.mem)
     exact instrEnabled_of Arch.armv8 U ht h1 h2 (h3.trans hT.prom)
   · obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.armv8 U hT.prom
-      (exec_ldr_l _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl) (mem := cfg.mem)
+      (exec_ldr_l _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl hS.al) (mem := cfg.mem)
     exact instrEnabled_of Arch.armv8 U ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.armv8 U (exec_cbnz _ (hS.at (by decide) (by decide) hpc))
       (mem := cfg.mem)
@@ -115,16 +115,16 @@ theorem en_at {fuel : Nat} {l c : BitVec 64} {cfg : Config isa} (h : InvC l c cf
       (mem := cfg.mem)
     exact instrEnabled_of Arch.armv8 U ht h1 h2 (h3.trans hT.prom)
   · obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.armv8 U hT.prom
-      (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc) (mem := cfg.mem)
+      (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac) (mem := cfg.mem)
     exact instrEnabled_of Arch.armv8 U ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.armv8 U (exec_add5 _ (hS.at (by decide) (by decide) hpc))
       (mem := cfg.mem)
     exact instrEnabled_of Arch.armv8 U ht h1 h2 (h3.trans hT.prom)
   · obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.armv8 U hT.prom hb'
-      (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc)
+      (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac)
     exact instrEnabled_of Arch.armv8 U ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.armv8 U hT.prom hb'
-      (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl)
+      (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dl hS.al)
     exact instrEnabled_of Arch.armv8 U ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.armv8 U (exec_b_done _ (hS.at (by decide) (by decide) hpc))
       (mem := cfg.mem)

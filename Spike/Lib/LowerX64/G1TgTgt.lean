@@ -91,9 +91,10 @@ theorem emitInst_tg {Ls : List String} (fr : Frame) (sm : Option Scc.IR.StackMap
 
 /-- **A terminator of `lowerC2`'s shape jumps to its targets' labels only.** -/
 theorem emitTerm_tg {Ls : List String} (fr : Frame) {t : Scc.IR.Term}
-    (ht : TermC2 t) (hL : ∀ L ∈ termTgts t, labelOf fr.fn L ∈ Ls) :
+    (ht : TermC2 t) (hnt : ∀ g ws, t ≠ .tail g ws) (hL : ∀ L ∈ termTgts t, labelOf fr.fn L ∈ Ls) :
     PreP (tgIn Ls) (emitTerm fr t) := by
   cases ht
+  case tail g ws _ => exact absurd rfl (hnt _ _)
   case ret ws =>
     simp only [emitTerm]
     repeat tg_step
@@ -109,6 +110,7 @@ variable {f : Scc.IR.Func} {Ls : List String}
   (hblk : ∀ b ∈ f.blocks, BlockC2 b)
   (hov : ∀ b ∈ f.blocks, ∀ i ∈ b.insts, ∀ d p q, i = .addChk d p q → labelOf f.name "ovf" ∈ Ls)
   (hbl : ∀ b ∈ f.blocks, ∀ L ∈ termTgts b.term, labelOf f.name L ∈ Ls)
+  (hnt : ∀ b ∈ f.blocks, ∀ g ws, b.term ≠ .tail g ws)
 
 include hblk hov in
 /-- An instruction of the blocks loop jumps to `Ls` only. -/
@@ -119,12 +121,13 @@ theorem emitInst_blk_tg (fr : Frame) (hfn : fr.fn = f.name)
   emitInst_tg fr y.2 ((hblk x.1 (List.of_mem_zip hx).1).1 y.1 (List.of_mem_zip hy).1)
     (fun d p q e => hfn ▸ hov x.1 (List.of_mem_zip hx).1 y.1 (List.of_mem_zip hy).1 d p q e)
 
-include hblk hbl in
+include hblk hbl hnt in
 /-- A terminator of the blocks loop jumps to `Ls` only. -/
 theorem emitTerm_blk_tg (fr : Frame) (hfn : fr.fn = f.name)
     {ms : List (List (Option Scc.IR.StackMap.Entry))} {x : Scc.IR.Block × List (Option Scc.IR.StackMap.Entry)}
     (hx : x ∈ f.blocks.zip ms) : PreP (tgIn Ls) (emitTerm fr x.1.term) :=
-  emitTerm_tg fr (hblk x.1 (List.of_mem_zip hx).1).2 (fun L hL => hfn ▸ hbl x.1 (List.of_mem_zip hx).1 L hL)
+  emitTerm_tg fr (hblk x.1 (List.of_mem_zip hx).1).2 (hnt x.1 (List.of_mem_zip hx).1)
+    (fun L hL => hfn ▸ hbl x.1 (List.of_mem_zip hx).1 L hL)
 
 end
 
@@ -132,7 +135,7 @@ set_option hygiene false in
 /-- A `PreP (tgIn Ls)` proof of `emitFunc`, step by step (reading the hypotheses `hblk`, `hov`, `hbl`). -/
 macro "tg_fn_tac" : tactic => `(tactic| repeat (first
   | (exact emitInst_blk_tg hblk hov _ rfl ‹_› ‹_›)
-  | (exact emitTerm_blk_tg hblk hbl _ rfl ‹_›)
+  | (exact emitTerm_blk_tg hblk hbl hnt _ rfl ‹_›)
   | (with_reducible apply PreP.forIn_mem)
   | tg_step | (dsimp only)))
 
@@ -142,7 +145,8 @@ variable (a : Scc.IR.Sym) (ar : List (Scc.IR.Sym × Nat)) (f : Scc.IR.Func) (Ls 
   (hblk : ∀ b ∈ f.blocks, BlockC2 b)
   (hov : ∀ b ∈ f.blocks, ∀ i ∈ b.insts, ∀ d p q, i = .addChk d p q → labelOf f.name "ovf" ∈ Ls)
   (hbl : ∀ b ∈ f.blocks, ∀ L ∈ termTgts b.term, labelOf f.name L ∈ Ls)
-include hpar hblk hov hbl
+  (hnt : ∀ b ∈ f.blocks, ∀ g ws, b.term ≠ .tail g ws)
+include hpar hblk hov hbl hnt
 
 set_option linter.unusedSimpArgs false in
 /-- `emitFunc` jumps to `Ls` only (growth `none`, stack check `false`). -/
@@ -191,7 +195,8 @@ theorem tgLabs_labelOf {g} {f : Scc.IR.Func} {T : String} (h : T ∈ tgLabs g f)
 branches go to blocks of the function). -/
 theorem emitFunc_tg (a g ar) (f : Scc.IR.Func) (hpar : ¬ f.params.length > Scc.IR.maxArgs)
     (hblk : ∀ b ∈ f.blocks, BlockC2 b)
-    (hbr : ∀ b ∈ f.blocks, ∀ L ∈ termTgts b.term, ∃ b' ∈ f.blocks, b'.label = L) :
+    (hbr : ∀ b ∈ f.blocks, ∀ L ∈ termTgts b.term, ∃ b' ∈ f.blocks, b'.label = L)
+    (hnt : ∀ b ∈ f.blocks, ∀ g ws, b.term ≠ .tail g ws) :
     PreP (tgIn (tgLabs g f)) (emitFunc a g ar f) := by
   have hov : ∀ b ∈ f.blocks, ∀ i ∈ b.insts, ∀ d p q, i = .addChk d p q →
       labelOf f.name "ovf" ∈ tgLabs g f := by
@@ -211,10 +216,10 @@ theorem emitFunc_tg (a g ar) (f : Scc.IR.Func) (hpar : ¬ f.params.length > Scc.
     simp only [List.mem_append, List.mem_map]
     exact Or.inl (Or.inl (Or.inl ⟨b', hb', rfl⟩))
   cases g <;> cases hcs : f.checkStack
-  · exact emitFunc_tg_none_false a ar f _ hpar hblk hov hbl hcs
-  · exact emitFunc_tg_none_true a ar f _ hpar hblk hov hbl hcs (by unfold tgLabs; simp [hcs])
-  · exact emitFunc_tg_some_false a ar f _ hpar hblk hov hbl _ hcs
-  · exact emitFunc_tg_some_true a ar f _ hpar hblk hov hbl _ hcs (by unfold tgLabs; simp [hcs])
+  · exact emitFunc_tg_none_false a ar f _ hpar hblk hov hbl hnt hcs
+  · exact emitFunc_tg_none_true a ar f _ hpar hblk hov hbl hnt hcs (by unfold tgLabs; simp [hcs])
+  · exact emitFunc_tg_some_false a ar f _ hpar hblk hov hbl hnt _ hcs
+  · exact emitFunc_tg_some_true a ar f _ hpar hblk hov hbl hnt _ hcs (by unfold tgLabs; simp [hcs])
       (by unfold tgLabs; simp [hcs])
 
 /-- **A user function's direct jumps go to labels of its own code**, each a
@@ -222,7 +227,8 @@ user run's label (`WcL`) none of the write abort's. -/
 theorem userFunc_tgts {p : Scc.IR.Program} {areas} {f : Scc.IR.Func} {n : Nat} {r}
     (h : Scc.Emit.X64.emitFuncAt p areas f n = .ok r) (g : String) (hname : f.name = Scc.Lower.Names.user g)
     (hblk : ∀ b ∈ f.blocks, Spike.Lib.LowerShape.BlockC2 b)
-    (hbr : ∀ b ∈ f.blocks, ∀ L ∈ Spike.Lib.LowerShape.termTgts b.term, ∃ b' ∈ f.blocks, b'.label = L) :
+    (hbr : ∀ b ∈ f.blocks, ∀ L ∈ Spike.Lib.LowerShape.termTgts b.term, ∃ b' ∈ f.blocks, b'.label = L)
+    (hnt : ∀ b ∈ f.blocks, ∀ g ws, b.term ≠ .tail g ws) :
     ∀ d ∈ dOf r.1, ∀ T, dirTgt d = some T → WcL T ∧ T ∉ abLabs ∧ Directive.label T ∈ dOf r.1 := by
   unfold emitFuncAt at h
   cases hr : (emitFunc p.abortFn p.growth areas f).run {} with
@@ -238,7 +244,7 @@ theorem userFunc_tgts {p : Scc.IR.Program} {areas} {f : Scc.IR.Func} {n : Nat} {
       simp only [hpar, ite_true] at h'
       obtain ⟨_, _, h1, -⟩ := bind_inv_E h'
       cases h1
-    obtain ⟨c, hc, hp⟩ := (emitFunc_tg p.abortFn p.growth areas f hpar hblk hbr).out _ _ _ h'
+    obtain ⟨c, hc, hp⟩ := (emitFunc_tg p.abortFn p.growth areas f hpar hblk hbr hnt).out _ _ _ h'
     simp only [List.append_nil] at hc
     intro d hd T hT
     obtain ⟨it, hit, e⟩ := List.mem_filterMap.mp hd

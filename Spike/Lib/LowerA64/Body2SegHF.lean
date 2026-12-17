@@ -405,7 +405,7 @@ theorem body2_segS_ofXH {cx : FnCtx} {fp ra : BitVec 64} {Cd : Int64 → List Di
     | newBuf cn τ =>
       obtain ⟨tk, kv, en, em, h, sc, hq, r', ha, hc, hh, hw, hm, hr', rfl⟩ := lowerC2_newBuf_inv hr
       obtain ⟨pc', hi, hrest⟩ := (CodeC2_append r'.insts [_] kk pc).1 hcode
-      have hW' := walk2_tail_newBuf ha hc hh hw hm hW
+      have hW' := walk2_tail_newBuf ha hc hh hw (Spike.Lib.LowerShape.lowerC2_newBuf_zero hr) hm hW
       have hF := hcf hr' hW'
       exact seg_contX hG0 hXr hAbX hG (hbuf c0 pc pc' kk env n x cn τ e tk kv en em h lits cs bufs hG hP.2.1 hfr
           hP.2.2.2.1 hP.2.2.2.2.1 hP.2.2.2.2.2.1 hC ha hc hh hw hi hF.1 hF.2.1 hF.2.2.2.2
@@ -418,7 +418,8 @@ theorem body2_segS_ofXH {cx : FnCtx} {fp ra : BitVec 64} {Cd : Int64 → List Di
       obtain ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', hb, hrf, hj, he, hg, hv, hs, hm, hr', rfl⟩ :=
         lowerC2_xchg_inv hr
       obtain ⟨pc', hi, hrest⟩ := (CodeC2_append r'.insts [_, _] kk pc).1 hcode
-      have hW' := walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs hm hW
+      have hW' := walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs
+        (Spike.Lib.LowerShape.lowerC2_xchg_fit hr hb hrf hj he hg hs) hm hW
       have hF := hcf hr' hW'
       exact seg_contX hG0 hXr hAbX hG (hlane c0 pc pc' kk env n x b j v e t bw rb o tj iv μ u nu mu tv w s1 lits cs bufs
           hG hP.2.1 hfr hP.2.2.2.1 hP.2.2.2.2.1 hP.2.2.2.2.2.1 hC (xchgB_of_ok hX) hb hrf hj he hg hv hs hi
@@ -484,6 +485,9 @@ theorem body2_segS_ofXH {cx : FnCtx} {fp ra : BitVec 64} {Cd : Int64 → List Di
     exact (hif c0 pc kk env n a b yes no ta tb pa pb lits cs bufs hP ha hb hcode Ly Ln hLy hLn).seq
       (SegWS.or_pre segy segn)
   | ret a =>
+    intro env n l k r kk pc lits cs bufs hr hfr hcode hbl hW hL hC hX hH
+    simp [Scc.Lower.heldRetOk] at hH
+  | tail f is a ts =>
     intro env n l k r kk pc lits cs bufs hr hfr hcode hbl hW hL hC hX hH
     simp [Scc.Lower.heldRetOk] at hH
   | _ => intro env n l k r kk pc lits cs bufs hr; simp [lowerC2] at hr

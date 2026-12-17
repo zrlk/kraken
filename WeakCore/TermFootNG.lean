@@ -30,7 +30,7 @@ theorem tstepMF_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
       ws.map (·.val) = [.loc ad 0] → g.pf ad.label := by exact fun _ _ _ _ _ _ _ _ _ _ => trivial) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
     tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       ThInvMFQ (fun E' => FootNCE (CE η) E' r) p g (CE η) (stOf mem pairs th) r.1 r.2.1 r.2.2 := by
-  by_cases hAl : AllocT th.term
+  by_cases hAl : TermFootNC.AllocT th.term
   rotate_left
   · have h := tstepMF_step (hDy := hDy) (hPS := hPS) (hSub := hSub) (hSig := hSig) (hTy := hTy) (hZ := hZ) (hPb := hPb) (hPbR := hPbR) (hPbI := hPbI) (hbf := hbf) hP hp hn hnd hsc hT hi hE htv hm hpx hwin hRP
     refine ⟨h.1, fun r hr hpa => ?_⟩
@@ -77,7 +77,7 @@ theorem tstep_footprintK_nc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} 
       ∃ E', Foot g (CE η) E' (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) ∧ Ext (CE η) E' ∧
         ThInvE p E' r.2.2 ∧ MemInv g E' (stOf r.1 r.2.1 r.2.2) ∧ (∀ l, PubAt th l → E'.pfr l ≠ none) ∧
         FootNCE (CE η) E' r := by
-  by_cases hAl : AllocT th.term
+  by_cases hAl : TermFootNC.AllocT th.term
   rotate_left
   · have h := tstep_footprintK (hDy := hDy) (hPS := hPS) (hSub := hSub) (hSig := hSig) (hTy := hTy) hP hp hn hnd hsc hT hi hE htv hm hbf hpx hwin hZ hgp hRP
     refine ⟨h.1, fun r hr hpa => ?_⟩

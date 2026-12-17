@@ -572,6 +572,73 @@ theorem blkW_rtXGA {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc 
 
 /-! ## Loads, exchanges and the take site -/
 
+section UnalR
+
+variable {st : State} {sz : Nat}
+
+/-- `movq m, r` at a misaligned unmapped word: a fault (rule H). -/
+theorem exec_load_unalR {r : Reg .W64} {m : AddrExpr} (hc : Kraken.Promising.Lower.X64.CellAt st (Kraken.Promising.Lower.X64.op64 (.mov (.reg r) (.mem m))) sz)
+    {a : BitVec 64} (ha : Kraken.Promising.Lower.X64.eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [Kraken.Promising.Lower.X64.eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, Kraken.Promising.X64.accessH,
+    EvTree.accessChecked, atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+/-- `movq %fs:m, r` at a misaligned unmapped word: a fault (rule H). -/
+theorem exec_movfs_load_unalR {r : Reg .W64} {m : AddrExpr}
+    (hc : Kraken.Promising.Lower.X64.CellAt st (Kraken.Promising.Lower.X64.op64 (.movfs (.reg r) (.mem m))) sz)
+    {a : BitVec 64} (ha : Kraken.Promising.Lower.X64.fsAddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [Kraken.Promising.Lower.X64.fsAddr, Kraken.Promising.Lower.X64.eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    Operand.interpSeg, RegOrMem.interpSeg, AddrExpr.interpSeg, MachineData.setSeg,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, Kraken.Promising.X64.accessH,
+    EvTree.accessChecked, atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+/-- `xchgq r, m` within one 64-byte line: one locked RMW (rule H). -/
+theorem exec_xchg_lineR {r : Reg .W64} {m : AddrExpr} (hc : Kraken.Promising.Lower.X64.CellAt st (Kraken.Promising.Lower.X64.op64 (.xchg r (.mem m))) sz)
+    {a : BitVec 64} (ha : Kraken.Promising.Lower.X64.eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : a.toNat % 64 ≤ 56) :
+    isa.exec st = some (.access st.decls a 8 fun l =>
+      .rmw .acqRel false l (fun _ => some ((st.st.1.regs.get r).setWidth 128)) fun v =>
+      .done (Kraken.Promising.Lower.X64.after st sz { st.st.1 with regs := st.st.1.regs.set r (v.setWidth 64) })) := by
+  show X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [Kraken.Promising.Lower.X64.eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, Kraken.Promising.X64.accessH,
+    EvTree.accessChecked, atomicOK, ha, hdm, hok]
+  try (simp only [Kraken.Promising.Lower.X64.map_access, EvTree.map])
+  try rfl
+
+/-- `xchgq r, m` across a 64-byte line: a fault (rule H). -/
+theorem exec_xchg_splitR {r : Reg .W64} {m : AddrExpr} (hc : Kraken.Promising.Lower.X64.CellAt st (Kraken.Promising.Lower.X64.op64 (.xchg r (.mem m))) sz)
+    {a : BitVec 64} (ha : Kraken.Promising.Lower.X64.eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : ¬ a.toNat % 64 ≤ 56) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [Kraken.Promising.Lower.X64.eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, Kraken.Promising.X64.accessH,
+    EvTree.accessChecked, atomicOK, ha, hdm, hok]
+  exact ⟨_, rfl⟩
+
+end UnalR
+
 /-- **A runtime node at a load** `movq k(%b), %r` of a word unmapped in
 private memory (`ha`) inside `RtX`: as `nodeW_rtX_si`; a load writes
 nothing. -/
@@ -589,9 +656,16 @@ theorem nodeW_rtX_ld {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okP
   have hc := Spike.Lib.X64.Rt.cellOf hI hb he hs hn hpc
   have ha' : Kraken.Promising.Lower.X64.eaddr s z (Spike.Lib.X64.mB b i) = Spike.Lib.X64.bAddr σ.regs b i :=
     (Spike.Lib.X64.eaddr_mB s z b i).trans (by rw [hA.regs]; rfl)
-  have hex := Kraken.Promising.Lower.X64.exec_load_agrees hc ha' (ha σ c s.st.1 hJ hD)
-    (Spike.Lib.X64.agrees_of_decls hdc _ _)
   obtain rfl := hc0 σ c hJ
+  cases hal : EvTree.naturallyAligned 8 (Spike.Lib.X64.bAddr σ.regs b i) with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_load_unalR hc ha' (ha σ _ s.st.1 hJ hD) hal
+    refine ⟨⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
+      hpl0 _, fun L hL => (by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h), rfl⟩, fun _ h => h⟩
+    rw [hf] at ht; cases ht; trivial
+  | true =>
+  have hex := Kraken.Promising.Lower.X64.exec_load_agrees hc ha' (ha σ _ s.st.1 hJ hD)
+    hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
   refine ⟨⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
     hpl0 _, fun L hL => (noWr_load hex L hL).elim, rfl⟩, fun _ h => h⟩
   rw [hex] at ht
@@ -617,9 +691,15 @@ theorem nodeW_rtX_xchg {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K o
   have hc := Spike.Lib.X64.Rt.cellOf hI hb he hs hn hpc
   have ha' : Kraken.Promising.Lower.X64.eaddr s z (Spike.Lib.X64.mB b i) = Spike.Lib.X64.bAddr σ.regs b i :=
     (Spike.Lib.X64.eaddr_mB s z b i).trans (by rw [hA.regs]; rfl)
-  have hex := Kraken.Promising.Lower.X64.exec_xchgG_agrees (w := .W64) hc ha' (ha σ c s.st.1 hJ hD)
-    (Spike.Lib.X64.agrees_of_decls hdc _ _)
   obtain rfl := hc0 σ c hJ
+  by_cases hok8 : (Spike.Lib.X64.bAddr σ.regs b i).toNat % 64 ≤ 56
+  case neg =>
+    obtain ⟨_, hf⟩ := exec_xchg_splitR hc ha' (ha σ _ s.st.1 hJ hD) hok8
+    refine ⟨⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
+      hpl0 _, fun L hL => (by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h), rfl⟩, fun _ h => h⟩
+    rw [hf] at ht; cases ht; trivial
+  have hex := exec_xchg_lineR hc ha' (ha σ _ s.st.1 hJ hD) hok8
+  rw [Kraken.Promising.Lower.X64.access_agrees (Spike.Lib.X64.agrees_of_decls hdc _ _)] at hex
   refine ⟨⟨AbSt.ofLeaves hP.noTake (atSyscall_false_of_cellAt hc (by intro w w' h; cases h)) fun t ht => ?_,
     hpl0 _, fun L hL => (wrAt_rmw hex hL) ▸ hoff σ _ hJ, rfl⟩, fun _ h => h⟩
   rw [hex] at ht
@@ -768,8 +848,15 @@ theorem nodeW_rtM_fs {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okP
   cases hm : Mem.loadInt s.st.1.dmem (Kraken.Promising.Lower.X64.fsAddr s z
     { base := none, idx := none, disp := .int64 k }) 8 with
   | none =>
+    cases hal : EvTree.naturallyAligned 8 (Kraken.Promising.Lower.X64.fsAddr s z
+        { base := none, idx := none, disp := .int64 k }) with
+    | false =>
+      obtain ⟨_, hf⟩ := exec_movfs_load_unalR hc rfl hm hal
+      refine ⟨⟨AbSt.ofLeaves hP.noTake hsys fun t ht => ?_, fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h⟩, fun _ h => h⟩
+      rw [hf] at ht; cases ht; trivial
+    | true =>
     have hex := Kraken.Promising.Lower.X64.exec_movfs_load_agrees hc rfl hm
-      (Spike.Lib.X64.agrees_of_decls hdc _ _)
+      hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
     refine ⟨⟨AbSt.ofLeaves hP.noTake hsys fun t ht => ?_, fun L hL => (noWr_load hex L hL).elim⟩,
       fun _ h => h⟩
     rw [hex] at ht

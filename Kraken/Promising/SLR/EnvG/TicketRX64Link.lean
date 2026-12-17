@@ -20,7 +20,8 @@ restricted to a location of the shared layout `S`. `within` changes only
 - Start: `qx64TDR_of_partialTripleEnv`, **`invGTDRX_init`** (`coreAtRX_init`).
 - Smoke: `xaddTake`, the ticket take of `X64/ticketlock2.kl` (`movl $1`;
   `lock xaddl`), is `Phase1TreeRX` (`xaddTake_phase1R`, by `dirs_phase1RX`)
-  and fault-free (`xaddTake_noFault`).
+  and fault-free where an environment restricted to an aligned layout runs
+  it (`xaddTake_noFault`, rule H).
 
 Phase-1 limits: as `ofSafelyEnvGTX` (single-access trees: an unlocked
 `incl (owner)` release is a load+store tree and is *not* covered; `Le16 S`)
@@ -114,6 +115,16 @@ theorem noFault_QX64TDR (hnf : DirsNoFault e) (hpost : ∀ y, post y → y.1.2 =
     rw [this] at hex; cases hex
   · exact noFault_of_exec he hds hnf tree hex
 
+/-- **`noFault_QX64TDR` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFault_QX64TDR_in (hnf : DirsNoFaultCodeIn S e) (hpost : ∀ y, post y → y.1.2 = endPc) :
+    ∀ st σ tree, QX64TDR A tid pl D S e endPc post st σ → isa.exec st = some tree → tree.NoFault := by
+  intro st σ tree h hex
+  obtain ⟨he, hds, hend, -, hsafe⟩ := h
+  rcases hsafe.unfold with hp | ⟨R, hR, -⟩
+  · have := exec_eq_none_of_end (st := st) (by rw [hend]; exact hpost _ hp)
+    rw [this] at hex; cases hex
+  · exact noFault_of_exec_step_in he hds hnf hR tree hex
+
 /-- **The x64 ticket no-fault rule with a release-kind ticket RMW**,
 unconditional in the thread's promises. -/
 theorem noFaultRule_ofSafelyEnvGTDRX_struct
@@ -127,6 +138,19 @@ theorem noFaultRule_ofSafelyEnvGTDRX_struct
   NoFaultRuleSXE.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp => by
     obtain ⟨σ, hQ⟩ := InvGTDR.q_at rF t h he hg ht E hnp
     exact noFault_QX64TDR hnf hpost t.st σ tree hQ hex
+
+/-- **`noFaultRule_ofSafelyEnvGTDRX_struct` under rule H** (`DirsNoFaultCodeIn S`). -/
+theorem noFaultRule_ofSafelyEnvGTDRX_struct_in
+    {B : Config isa → (modelX isa D.TX).R → (modelX isa D.TX).Ghost → Prop}
+    (hpl : pl.Valid) (hS : Le16 S) (hshape : Phase1TreeRX A e) (hpost : ∀ y, post y → y.1.2 = endPc)
+    (hstuck : ∀ x R, x.1.2 = endPc → ¬ e.instrStepEnv (EnvGTDRX A tid pl D S) x R)
+    (hB : ∀ (c : Config isa) (t : Thread isa) r g cl (σ : EStateX), post (t.st.st, σ) → t.prom = [] →
+      EnvRel tid pl σ c t r g cl → cl → B c r g)
+    (hnf : DirsNoFaultCodeIn S e) :
+    NoFaultRuleSXE (ThreadRuleRXGSXE.ofSafelyEnvGTDRX hpl hS hshape hpost hstuck hB) :=
+  NoFaultRuleSXE.ofNoFault fun rF t tree h he hg ht hex E _ _ hnp => by
+    obtain ⟨σ, hQ⟩ := InvGTDR.q_at rF t h he hg ht E hnp
+    exact noFault_QX64TDR_in hnf hpost t.st σ tree hQ hex
 
 end Link
 
@@ -191,9 +215,10 @@ release-kind RMWs (the shape `ofSafelyEnvGTDRX` needs). -/
 theorem xaddTake_phase1R [Executable.ValidLayout (layout xaddTake)] : Phase1TreeRX Arch.tso (layout xaddTake) :=
   phase1TreeRX_of_dirs (by dirs_phase1RX xaddTake)
 
-theorem xaddTake_noFault : DirsNoFault (layout xaddTake) := by
-  dirs_no_fault xaddTake
-  all_goals simp [_root_.RelRegOrMem.interp, Kraken.Promising.X64.toEv, EvTree.NoFault]
+/-- The take never faults where an environment restricted to an aligned `S`
+runs it (rule H). -/
+theorem xaddTake_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout xaddTake) := by
+  dirs_no_fault_code_in xaddTake hS
 
 end Smoke
 

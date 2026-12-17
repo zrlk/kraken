@@ -29,7 +29,21 @@ theorem tail_setup_of_accepted2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Con
     (Scc.Cert.PlaceOK.A64.Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.tail = .setup := by
   obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
   obtain ⟨-, -, -, -, hc, -, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted2_a64 cfg hp hem
-  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  simp only [Scc.Cert.PlaceOK.A64.Out.ofEmitted, Scc.Cert.PlaceOK.A64.placeDataOf, hc,
+    Spike.Lib.LowerNode.checked2, he]
+  rfl
+
+/-- **`tail_setup_of_accepted2A` at the program facts `SFacts`** (any program with them). -/
+theorem tail_setup_of_accepted2AF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {Λ : Scc.Sem.Layout}
+    (h : Scc.Cert.PlaceOK.A64.placeOKAt pcfg Λ (Scc.Cert.PlaceOK.A64.Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p))
+      = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true) :
+    (Scc.Cert.PlaceOK.A64.Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.tail = .setup := by
+  obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
+  obtain ⟨-, -, -, -, hc, -, -⟩ := Spike.Lib.LowerNode.lowerAll_a64F cfg H hem
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.setupTid, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
   simp only [Scc.Cert.PlaceOK.A64.Out.ofEmitted, Scc.Cert.PlaceOK.A64.placeDataOf, hc,
     Spike.Lib.LowerNode.checked2, he]
   rfl
@@ -47,6 +61,17 @@ theorem rtCodeOkS_setupWords2A {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Confi
   obtain ⟨sw, -, hc, -⟩ := Scc.Cert.PlaceOK.A64.setupIn_of_placeOKAt h (tail_setup_of_accepted2A h hp hs)
   rwa [sw_eq_setupWords2A h hp hs hc]
 
+/-- **`rtCodeOkS_setupWords2A` at the program facts `SFacts`** (any program with them). -/
+theorem rtCodeOkS_setupWords2AF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : CoreTerm.Prog}
+    {Λ : Scc.Sem.Layout}
+    (h : Scc.Cert.PlaceOK.A64.placeOKAt pcfg Λ (Scc.Cert.PlaceOK.A64.Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p))
+      = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true) :
+    rtCodeOkS (Scc.Cert.PlaceOK.A64.Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog
+      (setupMC (Spike.Lib.LowerNode.setupWords2 p)) = true := by
+  obtain ⟨sw, -, hc, -⟩ := Scc.Cert.PlaceOK.A64.setupIn_of_placeOKAt h (tail_setup_of_accepted2AF h H hs)
+  rwa [sw_eq_setupWords2AF h H hs hc]
+
 end Spike.Lib.LowerA64
 
 -- No axioms beyond Lean's.
@@ -56,3 +81,9 @@ end Spike.Lib.LowerA64
 
 /-- info: 'Spike.Lib.LowerA64.rtCodeOkS_setupWords2A' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.rtCodeOkS_setupWords2A
+
+/-- info: 'Spike.Lib.LowerA64.tail_setup_of_accepted2AF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.tail_setup_of_accepted2AF
+
+/-- info: 'Spike.Lib.LowerA64.rtCodeOkS_setupWords2AF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.rtCodeOkS_setupWords2AF

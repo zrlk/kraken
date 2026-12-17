@@ -123,7 +123,7 @@ theorem tminG_thread {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} 
     (hkeep : ∀ t, tminG Eg c i l = some t → t ∈ r.2.2.promises) (j : Nat) :
     tminG (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') c' j l = tminG Eg c j l := by
   have hext : ∀ (u : Ts) (m : Msg), c.mem[u]? = some m → r.1[u]? = some m :=
-    (TermCert.tstep_appUp X.hr).2.1
+    (TermMain.tstep_appUpA X.hr).2.1
   have hget : ∀ (q : Nat) (thq : TTh) (u : Ts), c.ths[q]? = some thq → u ∈ thq.promises →
       ∃ m, c.mem[u]? = some m ∧ r.1[u]? = some m := by
     intro q thq u hq hu
@@ -156,7 +156,7 @@ theorem tminG_thread_fgn {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : R
     (X : TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r) (E' : TEnv) {j : Nat} (hji : j ≠ i) :
     tminG (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') c' j l = tminG Eg c j l := by
   have hext : ∀ (u : Ts) (m : Msg), c.mem[u]? = some m → r.1[u]? = some m :=
-    (TermCert.tstep_appUp X.hr).2.1
+    (TermMain.tstep_appUpA X.hr).2.1
   have hthj := X.ho j hji
   cases hq : c.ths[j]? with
   | none =>
@@ -269,7 +269,7 @@ theorem promInCut_thread {c c' : Cfg} {Eg Eg2 : GEnv} {Tot HP : Nat → Res} {HS
   have hlt := X.inv.plt j th0 t h0 ht0
   have hm0 : c.mem[t]? = some m := by
     have hm1 : c.mem[t]? = some c.mem[t] := Array.getElem?_eq_getElem hlt
-    have h2 : r.1[t]? = some c.mem[t] := (TermCert.tstep_appUp X.hr).2.1 t _ hm1
+    have h2 : r.1[t]? = some c.mem[t] := (TermMain.tstep_appUpA X.hr).2.1 t _ hm1
     rw [← X.e1, hm] at h2; cases h2; exact hm1
   rcases hG.2.1 m.loc.label with e | ⟨hf, -, -, T, e⟩
   · rw [e] at hcm

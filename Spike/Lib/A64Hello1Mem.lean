@@ -153,4 +153,9 @@ theorem hello1Words_mapped {a : BitVec 64} (ha : a ∈ hello1Words) :
   simp only [mappedB, Bool.and_eq_true, List.all_eq_true, List.mem_range, Bool.or_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1, h.1.2, h.2⟩
 
+/-- **The words are 8-aligned.** -/
+theorem hello1Words_al : ∀ a ∈ hello1Words, a.toNat % 8 = 0 := by
+  intro a ha; simp only [hello1Words, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
 end Spike.Lib.A64.Flow.Hello1.Mem

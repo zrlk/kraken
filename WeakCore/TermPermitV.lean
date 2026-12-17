@@ -136,17 +136,21 @@ theorem permV_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} (h 
 /-- (Dev) A havoc move keeps `PermV`: memory only grows and no permit changes. -/
 theorem permV_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (h0 : PermV c)
     (hh : HavocStep k arch c i c') : PermV c' := by
-  obtain ⟨th, -, hth, -⟩ := hh.st
+  obtain ⟨th, -, hth, -⟩ := hh.stF
   obtain ⟨-, -, hm, -⟩ := TermCert.havoc_keep
     (fun m _ P => TermCert.MemExt c.mem m ∧ ∀ t ∈ P, t ∈ th.promises) hh hth
-    ⟨TermCert.MemExt.rfl' _, fun _ h => h⟩ fun _ _ _ _ _ _ hs hq =>
-      ⟨hq.1.trans (TermFul.stepStore_ful hs).1, fun t ht => hq.2 t ((TermFul.stepStore_ful hs).2.1.subset ht)⟩
+    ⟨TermCert.MemExt.rfl' _, fun _ h => h⟩ (fun _ _ _ _ _ _ hs hq =>
+      ⟨hq.1.trans (TermFul.stepStore_ful hs).1, fun t ht => hq.2 t ((TermFul.stepStore_ful hs).2.1.subset ht)⟩)
+    (fun _ _ _ _ _ => ⟨TermFul.memExt_fold _ _ _, fun _ h => nomatch h⟩)
   have hle := TermFul.memExt_size hm
-  obtain ⟨th1, e, env, vs, ps, m, hth1, rfl, -⟩ := hh.frame
-  rw [hth] at hth1; cases hth1
+  have hT : ∃ m' T, c' = { c with mem := m', ths := c.ths.set! i T } ∧ T.permit = th.permit := by
+    rcases hh.frame with ⟨th1, _, _, _, _, _, _, _, _, hth1, -, -, -, rfl, -⟩ | ⟨th1, e, env, vs, ps, m, hth1, rfl, -⟩
+    · rw [hth] at hth1; cases hth1; exact ⟨_, _, rfl, rfl⟩
+    · rw [hth] at hth1; cases hth1; exact ⟨_, _, rfl, rfl⟩
+  obtain ⟨m', T, rfl, hTp⟩ := hT
   intro j t hj u hu
   rcases getElem?_set!_cases hj with rfl | hj
-  · exact Nat.le_trans (h0 i th hth u hu) hle
+  · rw [hTp] at hu; exact Nat.le_trans (h0 i th hth u hu) hle
   · exact Nat.le_trans (h0 j t hj u hu) hle
 
 /-- **Permits stay below the memory size** along every `StepsE` run from a start with `ViewInv` and `PermV`. -/

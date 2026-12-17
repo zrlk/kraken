@@ -106,7 +106,7 @@ theorem plStep_le (hN : PromNodupR p k arch Sp c0) {c cq : Cfg} {Eg : GEnv} {Tot
     pSum (stOf r.1 r.2.1 r.2.2) (plStep pl i (stOf r.1 r.2.1 r.2.2) plh) key ≤
       pSumAt c i (pl i) key + pSum (stOf r.1 r.2.1 r.2.2) plh key := by
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
-  have hsub := (TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1
+  have hsub := (TermMain.tstep_fulfilA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1
   have hnd : r.2.2.promises.Nodup := hsub.nodup (hN c X.run i th X.hth)
   rw [pSumAt_some X.hth, pSum_key, pSum_key, pSum_key]
   have e : ∀ t ∈ (stOf r.1 r.2.1 r.2.2).promises,
@@ -132,7 +132,7 @@ theorem plStep_leQ (hN : PromNodupR p k arch Sp c0) {c cq : Cfg} {Eg : GEnv} {To
       pSumAt c i (pl i) key + pSum (stOf r.1 r.2.1 r.2.2) plh key := by
   classical
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
-  have hsub := (TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1
+  have hsub := (TermMain.tstep_fulfilA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr).1
   have hnd : r.2.2.promises.Nodup := hsub.nodup (hN c X.run i th X.hth)
   rw [pSumAt_some X.hth, pSum_key, pSum_key, pSum_key, pSum_key]
   have e : ∀ t ∈ (stOf r.1 r.2.1 r.2.2).promises,
@@ -223,7 +223,7 @@ theorem keyT_poolG (hN : PromNodupR p k arch Sp c0) {c cq : Cfg} {Eg : GEnv} {To
   rw [upd_self, upd_self] at hs1
   rw [upd_self, thread_pSumAt_self X, pSumAt_some X.hth (db i)] at hs2
   unfold KeyLoad KeyDebt at hroom ⊢
-  rw [TermStep.threadSteps_size X.hc']
+  rw [TermMain.stepA_size X.hc']
   simp only [Res.add_apply] at hs1 hs2 hroom hI hT hsp ei ⊢
   omega
 

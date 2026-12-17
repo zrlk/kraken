@@ -149,7 +149,7 @@ theorem hS_assembledBC {Dt : State → Prop}
       [meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs)]), ("u", .unit, [])] none := by
     simp only [th02, hty]
   rw [← hrt]
-  exact setupCallWSB_ofPlaceOKC h (Λw := (Ly).Λ) c hc hraS hs hu hna hfn hZU hc0 hcE hms hL
+  exact setupCallWSB_ofPlaceOKC h (hL8 := by first | (rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) | (rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))) (Λw := (Ly).Λ) c hc hraS hs hu hna hfn hZU hc0 hcE hms hL
     (Spike.Lib.LowerNode.imms2Me_setupK hty) hv hmr hun hsub hfit hpN
     fun F' hR0 hF' hFF g fr hra htp hct hGF hbase =>
       hpre F' hR0 hF' hFF g fr hra htp hct (fun j G0 => setupBot_ofGF hGF hbase j G0) hbase

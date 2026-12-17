@@ -181,10 +181,11 @@ theorem reserveW_wcGX {rS : Range} {R : Region} {F : MachineData → Prop}
     (hb : BandOnP L R (-40) 8) (hR : R.OK) (hlo' : R.lo ≤ -40) (hhi : 8 ≤ R.hi)
     (g : Spike.Lib.X64.Flow.Ret0.AllocTcb.G × Spike.Lib.Ctl) (hra : g.1.ra = (L.lab ".Lwc_main.x1").toBitVec)
     (hmN : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 Λ) true ⟨ntA L.lab, 8⟩ = true)
-    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none) :
+    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, ReserveW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGXW L (ntA L.lab)) s)
       (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc R F ⟨g.1, 0#64, g.2⟩ i := fun i =>
-  ReserveW.imp (WcW.reserveW_wcG hp hlo hΛ hlab hsite hsepN hR hlo' hhi g hra hmN hunN i)
+  ReserveW.imp (WcW.reserveW_wcG hp hlo hΛ hlab hsite hsepN hR hlo' hhi g hra hmN hunN (hN8 := hN8) i)
     (resL (Λ := Λ) (Dt := fun _ => False) hp hlab hsite hsep ha hW hb hR hlo' hhi ⟨g.1, 0#64, g.2⟩ rfl hra
       hunN i)
     fun _ _ h1 h2 => h2 h1

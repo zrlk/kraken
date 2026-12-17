@@ -75,6 +75,10 @@ structure ChildPrem (exe : _root_.Executable) (endPc : Int64) (kp : Nat) (lbl : 
   hSx : StOk (ms []) F exe endPc (tp + 24#64) 1#64
   habt : ∀ fr s, s.exe = exe → s.st.2 = (_root_.Executable.labels exe).label Abort.write.exit →
       (ms [fr]).abortAt s
+  /-- Every placed label is 8-aligned (rule H: the packet's stores are single accesses; `MemRelP.lbl_range`). -/
+  hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0
+  /-- The worker's limit word is 8-aligned (rule H: its prologue's load is one access). -/
+  htcb8 : ∀ r : Reg64s, r.TPIDR_EL0.toBitVec = tp → (tcbA r 8).toNat % 8 = 0
 
 /-- **The child segment's data**: its region and frame condition, the
 machine's six words, the thread pointer, the stack's top, the packet's type
@@ -125,7 +129,7 @@ theorem seg_childP {lbl : WeakMem.AllocLabel → Option Nat} {ms : List TermRun.
     (P := (At exe endPc d.R d.F (childN pfxM (_root_.Executable.labels exe).label
       (kidH d.T d.w0 d.w1 d.w2 d.w3 d.w4) d.w d.tp d.sp0)).at []) fun ⟨⟨hF, hR, hal, hlo, hhi⟩, h⟩ =>
       seg_childR hp hend hK hF hR hal hlo hhi h.hlimT h.hlimW h.hm h.hx1 h.hwm h.hm0 h.hwn h.hsvc.toR h.hdm h.hv
-        h.htag h.hvu h.hS h.htp4 h.hSx h.habt).mono_pre ?_)
+        h.htag h.hvu h.hS h.htp4 h.hSx h.habt (hlbl8 := h.hlbl8) (htcb8 := h.htcb8)).mono_pre ?_)
   rintro s c fs ⟨rfl, d, hok, hpr, hA⟩
   exact ⟨d, ⟨hok, hpr⟩, hA, rfl⟩
 

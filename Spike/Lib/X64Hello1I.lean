@@ -380,7 +380,7 @@ theorem nodeW_st_pre {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {l : Label} {o
   nodeW_pre hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellT hb he hs hn hpc
     have ha' : eaddr s z (mB b k) = a := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha σ c hJ)
-    have hex := exec_store_agrees hc ha' (hFr _ hD a hw) (agrees_of_decls hdc _ _)
+    have hex := exec_store_agrees hc ha' (hFr _ hD a hw) (Spike.Lib.Align.al_of_toNat (Spike.Lib.X64.Flow.Hello1.Mem.hello1Words_al a hw)) (agrees_of_decls hdc _ _)
     obtain ⟨hT', hown, htk⟩ := store_facts (Λ := hello1Λ) (own := own) (Tk := Tk) (k := .plain) (s := s)
       (m := s.st.1) (V := (s.st.1.regs.get (.low r .W64)).setWidth 128) (hello1Words_mapped hw).1
       (next_same hpc hph _).2 (.inl ⟨(next_same hpc hph _).1, fun w h => by rw [own_at hpc] at h; exact hno _ w h⟩)
@@ -402,7 +402,7 @@ theorem nodeW_xadd_pre {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {l : Label} 
   nodeW_pre hp hok hT fun s c σ hs hn hdc hpc hA hD hJ hP hO => by
     have hc := cellT hb he hs hn hpc
     have ha' : eaddr s z (mB b k) = a := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha σ c hJ)
-    have hex := exec_xaddG_agrees (w := .W64) hc ha' (hFr _ hD a hw) (agrees_of_decls hdc _ _)
+    have hex := exec_xaddG_agrees (w := .W64) hc ha' (hFr _ hD a hw) (Spike.Lib.Align.al_of_toNat (Spike.Lib.X64.Flow.Hello1.Mem.hello1Words_al a hw)) (agrees_of_decls hdc _ _)
     have hpc4 : ∀ m, (after s z m).st.2 = p + Int64.ofNat z := fun _ => by rw [← hpc]
     obtain ⟨hT'', hown, htk⟩ := rmw_facts (Λ := hello1Λ) (own := own) (Tk := Tk) (s := s) (k := .acqRel)
       (nr := false) (z := z)
@@ -662,7 +662,8 @@ theorem hello1_main_segW_src {W : Frag isa} {K : State → State → Prop}
     (hW : MainPreW W K exe endPc R F ms J)
     (hWp : ∀ m0 σC, MainPostW W K exe endPc R F ms m0 σC (Jp m0 σC) (J1 m0 σC) (J2 m0 σC) (J3 m0 σC) (J4 m0 σC)
       (Jr m0 σC) (Jw m0 σC))
-    (hS : Hello1Src W K p lbl ms exe endPc R F J Jp J1 J2 J3 J4 Jr Jw) :
+    (hS : Hello1Src W K p lbl ms exe endPc R F J Jp J1 J2 J3 J4 Jr Jw)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_main", ⟨0, []⟩, J⟩)
       (fun s c => At exe endPc R F (mAb (_root_.Executable.labels exe).label) s c ∨
         ∃ m0 σC, At exe endPc (mR R) (mF R F m0 σC)
@@ -672,7 +673,7 @@ theorem hello1_main_segW_src {W : Frag isa} {K : State → State → Prop}
       (fun s c => ∃ m0 σC, At exe endPc (mR R) (mF R F m0 σC)
         (rdX13 (_root_.Executable.labels exe).label (Jp m0 σC)) s c)
       (At exe endPc R F (mAb (_root_.Executable.labels exe).label)) :=
-  hello1_main_segW hp hend hF hR hlo hhi hK hW hS.hlimM hS.hlimR hS.hq hS.hmem hS.hJp hS.hpost hS.hret
+  hello1_main_segW (hlbl8 := hlbl8) hp hend hF hR hlo hhi hK hW hS.hlimM hS.hlimR hS.hq hS.hmem hS.hJp hS.hpost hS.hret
     fun m0 σC => let h := hS.post m0 σC
       ⟨hWp m0 σC, h.hbp, h.hra, h.hmem, h.h1, h.h2, h.h3, h.h4, h.hedge, h.hbpr, h.hlimW, h.hsvc, h.hedgeW, h.hbpw,
         h.hok⟩

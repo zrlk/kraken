@@ -148,11 +148,12 @@ theorem proW_rdWSHX
     (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.X64.Flow.Ret0.limA tp) 8 = none)
     (hc0J : ∀ σ c, J0 σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ RunWf p c fs)
     (hpl : XProW (fun s c => PlacedSE L.Λ lbl s c fs) (fun _ _ => False) L.exe L.endPc R F ms
-      (L.lab "wc_rodata") 32 8 ".Lwc_rodata.stk" 5 9 3 2 4 [] J0) :
+      (L.lab "wc_rodata") 32 8 ".Lwc_rodata.stk" 5 9 3 2 4 [] J0)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     XProW (WSHFg (ownGHXW L a) L ar p Dt Cl Ctx lbl lsize frM X0 fs) (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc R F ms
       (L.lab "wc_rodata") 32 8 ".Lwc_rodata.stk" 5 9 3 2 4 [] J0 := by
   have hS := Spike.Lib.X64.HelloPh.OwnRd.proW_rdGHX (Λ := L.Λ) (rS := rS) (ms := ms) hp hlo hΛ hlab hsite hsep
-    ha hW hb hR hRlo hhi htp hmr hun
+    ha hW hb hR hRlo hhi htp hmr hun (hL8 := hL8)
   have h := hello_rdPro
   simp only [rdPro, prologueIn, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨hgap, bHd⟩, bLea⟩, bLd⟩, bCmp⟩, bFr⟩, -⟩ := h
@@ -193,11 +194,11 @@ theorem proW_rdWSHX
       (by unfold Spike.Lib.X64.HelloWf.siOffW; decide +kernel) ?_ (fun _ _ ⟨σ0, hJ0, _⟩ => hc0J σ0 _ hJ0) hpl.w2
       (Spike.Lib.X64.WakeWf.nodeW_noWrC fun s c hA =>
         let ⟨hc, ha', hdm, hdc⟩ := key s c hA
-        ⟨Spike.Lib.X64ConsumerA.noWr_load (exec_movfs_load_agrees hc ha' hdm (agrees_of_decls hdc _ _)),
+        ⟨Spike.Lib.X64ConsumerA.noWr_load (exec_movfs_load_agrees hc ha' hdm (Spike.Lib.Align.al_of_toNat hL8) (agrees_of_decls hdc _ _)),
           fun _ h => h⟩)
     intro s c hA
     obtain ⟨hc, ha', hdm, hdc⟩ := key s c hA
-    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_movfs_load_agrees hc ha' hdm (agrees_of_decls hdc _ _),
+    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_movfs_load_agrees hc ha' hdm (Spike.Lib.Align.al_of_toNat hL8) (agrees_of_decls hdc _ _),
       fun s' hu => ?_⟩
     simp only [TreeLeaf] at hu
     obtain ⟨_, rfl⟩ := hu; rfl
@@ -318,10 +319,11 @@ theorem rdPreW_WSHX
       ∀ s c, At L.exe L.endPc (aR R) (fun m => F m ∧ CallerCells R (-48) (-160) 8 m ∧
         RdCtx ms L.lab R J0 J1 q m) (Spike.Lib.X64.Alloc.N L.lab ms q .rmw) s c → Ctx s c fs)
     (hctr : ms.ctr = ar.ctr) (hheap : ms.heap = ar.heap) (hoff : ∀ k τ, ms.off k τ = ar.off k τ)
-    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64) :
+    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     RdPreW (WSHFg (ownGHXW L a) L ar p Dt Cl Ctx lbl lsize frM X0 fs) (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc R F
       ms J0 J1 :=
-  ⟨proW_rdWSHX hp hlo hΛ hlab hsite hcl hX0 hfs hsep ha hW hb hR (by omega) (by omega) htp hmr hun hc0J hpl.pro,
+  ⟨proW_rdWSHX hp hlo hΛ hlab hsite hcl hX0 hfs hsep ha hW hb hR (by omega) (by omega) htp hmr hun hc0J hpl.pro (hL8 := hL8),
     eW_rdWSHX hp hlo hΛ hlab hsite hcl hX0 hfs hsep ha hW hb hR hRlo hhi hc0J hpl.e,
     fun q hq hra => allocW_rdWSHX hp hlo hΛ hlab hsite hcl hfs hsep ha hW hb hR hR8 hRlo hhi hpool hq hra hmp
       (hmem q hq)

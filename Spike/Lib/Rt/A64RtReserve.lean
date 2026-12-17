@@ -241,7 +241,8 @@ theorem reserveW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout ex
     {R : Region} (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -48) (hhi : 0 ≤ R.hi) (q : ResG)
     (hq : q.c0 = c0) (hra : q.g.ra = ra.toBitVec) (hph : ResPh okPc ph Tk ownOf lab ra)
     (hmN : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨ntA lab, 8⟩ = true)
-    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA lab) 8 = none) :
+    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA lab) 8 = none)
+    (hN8 : (ntA lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, ReserveW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F q i := by
   have h := hin
   simp only [reserveIn, Bool.and_eq_true] at h
@@ -276,7 +277,7 @@ theorem reserveW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout ex
       (hnr rArg_noRet) (fun _ _ _ => rfl) (hT _ (by simp [resPcs]))
   case rmw =>
     dsimp only [ReserveW]; rw [hI.labOk]
-    refine nodeW_ldop_pre hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk (hT _ (by simp [resPcs]))
+    refine nodeW_ldop_pre (ha8 := hN8) hI hown bRmw rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.rmwOk (hT _ (by simp [resPcs]))
       (hT _ (by simp [resPcs])) (fun σ _ hJ => hJ.2.2.2) hmN hunN hph.rmwIn fun σ _ hJ => ?_
     rw [Spike.Lib.A64.Alloc.getRegOrZr_x]
     simp only [Reg64s.getXReg]

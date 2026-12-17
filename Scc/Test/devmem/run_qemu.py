@@ -10,8 +10,10 @@ machine (one modern virtio-net function, iommu_platform=on, no network).
 
 PASS is qemu_smoke's PASS for --nic (the stub's virtio-net, IOMMU, package,
 GC table, mirror and device-memory pool lines, the CPU idle in the stub) with
-one change: what must end the serial output is the unit's line (--line,
-default "devmem ok") and then its exit status 0, instead of hello1's line.
+one change: the unit's output, in its serial out frames, must be its line
+(--line, default "devmem ok"), instead of hello1's, and it must end with an
+exit frame of status 0 (qemu_smoke.UNIT, as its --unit-out and --unit-end
+set it).
 
 Policy as qemu_smoke: TCG only, inside `unshare -rn`, no host network.
 """
@@ -46,10 +48,9 @@ def main():
         sys.exit(__doc__)
     if not qs.QDIR:
         sys.exit("run_qemu: set KRAKEN_QEMU_DIR (see qemu_smoke.py)")
-    # The unit's line, then its exit, end the output after the stub's "BSP entry point"
-    # (qemu_smoke.AFTER_BANNER's shape).
-    qs.AFTER_BANNER["x64"] = (r"\bBSP entry point\s+" + re.escape(line) +
-                              r"\s+scc_rt_exit_process: status 0$")
+    # What the unit must print (its out frames, joined) and how it must end.
+    qs.UNIT["out"] = re.escape(line).encode() + rb"\n"
+    qs.UNIT["end"] = ("exit", 0)
     ok = qs.run("x64", wait, nic="plain", cm="on")
     print("%s: %s" % (line.split()[0], "PASS" if ok else "FAIL"))
     sys.exit(0 if ok else 1)

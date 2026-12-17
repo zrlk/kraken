@@ -28,14 +28,14 @@ open Spike.Lib.X64 (swR)
 /-- **`scc_rt_main` without a setup block is an IR function** (x86-64): on
 an `Accepted2` program without a setup block whose output passes
 `placeOKAt`, the IR holds `Inv.mainThread0` at the entry taking the unit. -/
-theorem mainThread0_bare {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+theorem mainThread0_bareF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
     {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
-    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) :
-    Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0 ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs := by
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none) :
+    Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs := by
   obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
-  obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted2_x64 cfg hp hem
-  have he : Spike.Lib.LowerNode.entry2 p = ⟨.unit, true⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  obtain ⟨ws, rt, -, hrt, -, hir, -⟩ := Spike.Lib.LowerNode.lowerAll_x64F cfg H hem
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.unit, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
   have hw : Spike.Lib.LowerNode.setupWords2 p = 0 := by simp [Spike.Lib.LowerNode.setupWords2, hs]
   have hm : Spike.Lib.LowerNode.setupMask2 p = [] := by simp [Spike.Lib.LowerNode.setupMask2, hs]
   rw [he, hw, hm] at hrt
@@ -48,17 +48,17 @@ configuration with `CfgNeedOk`, a stack-checked IR function `f` named
 `%rbp`, a need `n` at least that, and `bareMC`'s frame, `16` and `n` within
 the budget's `12288` (`scc_rt_main`'s frame at least `32`,
 `mainThread0_frame`; its edge to `main`; A4's bound on the thread entry). -/
-theorem mainRowBare {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+theorem mainRowBareF {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
     {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
-    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) (hcfg : CfgNeedOk pcfg = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none) (hcfg : CfgNeedOk pcfg = true)
     {f : Scc.IR.Func} (hf : f ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs) (hck : f.checkStack = true)
     (hn : f.name = Scc.Lower.Names.user "main") :
     ∃ l n, Scc.Cert.NeedX64.row? (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).place.need f.name =
         some (l, (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size + 8, n) ∧
       (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size + 8 ≤ n ∧
       bareMC.Z.toInt + 16 + n ≤ 12288 := by
-  have hg := mainThread0_bare h hp hs
+  have hg := mainThread0_bareF h H hs
   have h12 := fnCode1_of_placeOKAt h (place_ir_ofEmitted _ _ _)
   obtain ⟨n1, hn1⟩ := mem_starts _ 0 hf
   obtain ⟨n0, hn0⟩ := mem_starts _ 0 hg
@@ -71,11 +71,11 @@ theorem mainRowBare {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Pro
   have hA := needOk_of_placeOKAt h
   simp only [Scc.Cert.NeedX64.needOk, Bool.and_eq_true] at hA
   have he := List.all_eq_true.mp hA.1 _ (List.contains_iff_mem.mp hcfg.1)
-  have hcall : f.name ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0)).1 := hn ▸ user_main_mem_callees
+  have hcall : f.name ∈ (callees (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0)).1 := hn ▸ user_main_mem_callees
   generalize (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size = fr at h1 ⊢
-  generalize (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0)).size = sg
+  generalize (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0)).size = sg
     at h2 hsg
-  have hn0 : (Scc.Lower.Inv.mainThread0 ⟨.unit, true⟩ 0).name = Scc.Lower.Names.mainThread := rfl
+  have hn0 : (Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0).name = Scc.Lower.Names.mainThread := rfl
   rw [hn0] at h2
   unfold needOk1 at h1 h2
   split at h1
@@ -96,25 +96,25 @@ theorem mainRowBare {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Pro
 /-- **The output of an `Accepted2` program without a setup block has a bare
 tail** (the twin of `tail_setup_of_accepted2`): its checked entry is
 `entry2 p`, which takes the unit. -/
-theorem tail_bare_of_accepted2 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+theorem tail_bare_of_accepted2F {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
     {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
-    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) :
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none) :
     (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).place.tail = .bare := by
   obtain ⟨em, hem⟩ := lowerAll?_ok_of_placeOKC h
-  obtain ⟨-, -, -, -, hc, -, -⟩ := Spike.Lib.LowerNode.lowerAll_accepted2_x64 cfg hp hem
-  have he : Spike.Lib.LowerNode.entry2 p = ⟨.unit, true⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
+  obtain ⟨-, -, -, -, hc, -, -⟩ := Spike.Lib.LowerNode.lowerAll_x64F cfg H hem
+  have he : Spike.Lib.LowerNode.entry2 p = ⟨.unit, true, none⟩ := by simp [Spike.Lib.LowerNode.entry2, hs]
   simp only [Out.ofEmitted, placeDataOf, hc, Spike.Lib.LowerNode.checked2, he]
   rfl
 
 /-- **A11's `scc_rt_main` at `bareMC`** without a setup block
 (`rtCodeOk_bare_of_placeOKAt` at the bare tail). -/
-theorem mainUIn_bare2 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+theorem mainUIn_bare2F {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
     {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
-    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) :
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none) :
     Spike.Lib.X64.Rt.mainUIn (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog bareMC = true :=
-  (Spike.Lib.X64.Rt.rtCodeIn_of_ok (rtCodeOk_bare_of_placeOKAt h (tail_bare_of_accepted2 h hp hs))).main
+  (Spike.Lib.X64.Rt.rtCodeIn_of_ok (rtCodeOk_bare_of_placeOKAt h (tail_bare_of_accepted2F h H hs))).main
 
 /-- `bareMC`'s frame is `32`. -/
 theorem bareZ_toIntX : bareMC.Z.toInt = 32 := by decide
@@ -133,10 +133,10 @@ holding `scc_rt_main`'s call, `bareMC`'s frame, `main`'s call and `D`,
 8-aligned within the first stack; the limit's room below `bareMC`'s frame
 and below it and `fM` at the first stack's top; `%rdi`'s spill slot
 `-16` inside `scc_rt_main`'s callee region. -/
-theorem stackBounds0 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+theorem stackBounds0F {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
     {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
-    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) (hcfg : CfgNeedOk pcfg = true)
+    (H : Spike.Lib.LowerNode.SFacts p) (hs : Scc.Lower.setupOf p = none) (hcfg : CfgNeedOk pcfg = true)
     (Lr : Spike.Lib.X64.Rt.RuntimeLayout) :
     ∃ (L D : Int) (lM : String) (fM nM : Nat),
       Scc.Cert.NeedX64.row? (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).place.need
@@ -155,10 +155,15 @@ theorem stackBounds0 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Pr
   have hZi := bareZ_toIntX
   have hZb := bareZ_toNatX
   -- `main`'s row
-  obtain ⟨jm, dm, hdm, hnm⟩ := Spike.Lib.LowerNode.main_compiled2_ofAccepted2 hp
-  obtain ⟨fm, hfm, hckm, hnm'⟩ := userFn2 h hp hdm
+  obtain ⟨jm, dm, hdm, hnm⟩ : ∃ (j : Nat) (d : Decl), (Spike.Lib.LowerNode.compiled2 p)[j]? = some d ∧
+      d.name = "main" := by
+    obtain ⟨dm, hf⟩ := Option.isSome_iff_exists.mp
+      (List.find?_isSome.mpr (List.any_eq_true.mp H.main) : (p.find? (·.name == "main")).isSome)
+    obtain ⟨j, hj, hn⟩ := Spike.Lib.LowerNode.main_compiled2 hf
+    exact ⟨j, dm, hj, hn⟩
+  obtain ⟨fm, hfm, hckm, hnm'⟩ := userFn2F h H hdm
   rw [hnm] at hnm'
-  obtain ⟨lM, nM, hrM, hfM, hnM⟩ := mainRowBare h hp hs hcfg hfm hckm hnm'
+  obtain ⟨lM, nM, hrM, hfM, hnM⟩ := mainRowBareF h H hs hcfg hfm hckm hnm'
   rw [hnm'] at hrM
   have h16M := (frame16_of_placeOKAt h hfm hckm).2
   -- every function of the name has the row's frame
@@ -183,6 +188,67 @@ theorem stackBounds0 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Pr
   · rw [toBitVec_ofInt_toNatX (by omega)]; omega
   · refine ⟨?_, ?_, ?_⟩ <;> (try simp only [Spike.Lib.Region.callee]) <;> omega
 
+/-! ## On `Accepted2` programs -/
+
+/-- `mainThread0_bareF` at `SFacts.ofAcc2`. -/
+theorem mainThread0_bare {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+    {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
+    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) :
+    Scc.Lower.Inv.mainThread0 ⟨.unit, true, none⟩ 0 ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs :=
+  mainThread0_bareF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs
+
+/-- `mainRowBareF` at `SFacts.ofAcc2`. -/
+theorem mainRowBare {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+    {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
+    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) (hcfg : CfgNeedOk pcfg = true)
+    {f : Scc.IR.Func} (hf : f ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs) (hck : f.checkStack = true)
+    (hn : f.name = Scc.Lower.Names.user "main") :
+    ∃ l n, Scc.Cert.NeedX64.row? (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).place.need f.name =
+        some (l, (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size + 8, n) ∧
+      (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size + 8 ≤ n ∧
+      bareMC.Z.toInt + 16 + n ≤ 12288 :=
+  mainRowBareF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs hcfg hf hck hn
+
+/-- `tail_bare_of_accepted2F` at `SFacts.ofAcc2`. -/
+theorem tail_bare_of_accepted2 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+    {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
+    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) :
+    (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).place.tail = .bare :=
+  tail_bare_of_accepted2F h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs
+
+/-- `mainUIn_bare2F` at `SFacts.ofAcc2`. -/
+theorem mainUIn_bare2 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+    {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
+    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) :
+    Spike.Lib.X64.Rt.mainUIn (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog bareMC = true :=
+  mainUIn_bare2F h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs
+
+/-- `stackBounds0F` at `SFacts.ofAcc2`. -/
+theorem stackBounds0 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Prog}
+    {sizes : List Nat} {labelOffs : List (String × Nat)} {Λ : Scc.Sem.Layout}
+    (h : placeOKAt pcfg Λ (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs) = true)
+    (hp : Scc.Lower.Accepted2 p = true) (hs : Scc.Lower.setupOf p = none) (hcfg : CfgNeedOk pcfg = true)
+    (Lr : Spike.Lib.X64.Rt.RuntimeLayout) :
+    ∃ (L D : Int) (lM : String) (fM nM : Nat),
+      Scc.Cert.NeedX64.row? (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).place.need
+        (Scc.Lower.Names.user "main") = some (lM, fM + 8, nM) ∧ fM + 8 ≤ nM ∧ (nM : Int) + 48 ≤ D ∧
+        (nM : Int) + 48 + 208 ≤ D ∧ (fM : Int) + 48 ≤ D ∧
+      (∀ f, f ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs → f.checkStack = true →
+        f.name = Scc.Lower.Names.user "main" → (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size = fM) ∧
+      8 ≤ L ∧ L ≤ 16384 ∧ L % 8 = 0 ∧ 0 ≤ D ∧ D % 8 = 0 ∧
+      8 + 8 + bareMC.Z.toInt + 8 + D ≤ L ∧
+      Lr.stacksA.toNat + 4096 ≤ (Spike.Lib.X64.Flow.Ret0.stacksA Lr.lab + 0#64 + 16384#64 - 8#64 - 8#64 -
+        bareMC.Z.toBitVec).toNat ∧
+      Lr.stacksA.toNat + 4096 ≤ (Spike.Lib.X64.Flow.Ret0.stacksA Lr.lab + 0#64 + 16384#64 - 8#64 - 8#64 -
+        bareMC.Z.toBitVec - 8#64 - 8#64 - (Int64.ofInt (fM : Int)).toBitVec).toNat ∧
+      ((swR (Spike.Lib.X64.Flow.Ret0.stacksA Lr.lab + 0#64 + 16384#64) (-L) 0).callee (-8 - 0) (8 - L) 8).Off
+        (-16) :=
+  stackBounds0F h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hs hcfg Lr
+
 -- No axioms beyond Lean's.
 
 /-- info: 'Spike.Lib.LowerX64.mainThread0_bare' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -205,5 +271,21 @@ theorem stackBounds0 {cfg : Scc.Config} {pcfg : Scc.Cert.PlaceOK.Config} {p : Pr
 
 /-- info: 'Spike.Lib.LowerX64.stackBounds0' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms stackBounds0
+
+
+/-- info: 'Spike.Lib.LowerX64.mainThread0_bareF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms mainThread0_bareF
+
+/-- info: 'Spike.Lib.LowerX64.mainRowBareF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms mainRowBareF
+
+/-- info: 'Spike.Lib.LowerX64.tail_bare_of_accepted2F' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms tail_bare_of_accepted2F
+
+/-- info: 'Spike.Lib.LowerX64.mainUIn_bare2F' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms mainUIn_bare2F
+
+/-- info: 'Spike.Lib.LowerX64.stackBounds0F' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms stackBounds0F
 
 end Spike.Lib.LowerX64

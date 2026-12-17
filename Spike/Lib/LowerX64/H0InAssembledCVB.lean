@@ -82,6 +82,62 @@ set_option hygiene false in
 /-- The first stack's top. -/
 local notation "TOP" => stacksA (Ly).lab + 0#64 + 16384#64
 
+/-- **`h0In_setup_assembledFVB` at the program facts `SFacts`**. -/
+theorem h0In_setup_assembledFVB_F {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa}
+    {Dt : State → Prop} (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (hE : E.Ok (lay2 Λ p)) {L : Int}
+    (hp0 : ProgNoS ZBad p) (hf0 : FrOk2 C0 []) (hov : ¬ OvfReady C0) (hC0 : CFacts (lay2 Λ p) (fun _ => none) C0)
+    (hpl0 : ∀ s, PlacedS (lay2 Λ p) (fun _ => none) s C0 [])
+    (hL : 8 ≤ L) (hLm : L ≤ 16384) (hL8 : L % 8 = 0)
+    (hfnB : Scc.Cert.Rt.X64.blockAtB (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog
+      (setupMC (setupWords2 p)).fn 0 Spike.Lib.X64.Flow.xHead = true)
+    {D1 D2 : Int} (hD10 : 0 ≤ D1) (hD18 : D1 % 8 = 0) (hD20 : 0 ≤ D2) (hD28 : D2 % 8 = 0) {ZU1 ZU2 : Int64}
+    (hPostS : ∀ c rs, SPostC p (fun _ => none) ty C0 c rs → CFactsC c ∧ MainCtlC c [])
+    (hOff : (RS TOP).Off (-16) ∧ ∀ j < (setupMC (setupWords2 p)).sw, (RS TOP).Off (-24 - 8 * (j : Int)))
+    (hme : ∀ y t ws, TermRun.lookupE (C0).env y = some (t, ws) → ∀ k (hk : k < ws.length),
+      ValRep (fun _ => none) ws[k].val (TP0).toBitVec.toNat)
+    (hL1 : 8 + 8 + (setupMC (setupWords2 p)).Z.toInt + 8 + D1 ≤ L)
+    (hL2 : 8 + 8 + (setupMC (setupWords2 p)).Z.toInt + 8 + D2 ≤ L)
+    (hZM : (Ly).stacksA.toNat + 4096 ≤ (TOP - 8#64 - 8#64 - (setupMC (setupWords2 p)).Z.toBitVec).toNat)
+    (hZS : (Ly).stacksA.toNat + 4096 ≤ (TOP - 8#64 - 8#64 - (setupMC (setupWords2 p)).Z.toBitVec -
+      8#64 - 8#64 - ZU1.toBitVec).toNat)
+    (hZU : (Ly).stacksA.toNat + 4096 ≤ (TOP - 8#64 - 8#64 - (setupMC (setupWords2 p)).Z.toBitVec -
+      8#64 - 8#64 - ZU2.toBitVec).toNat)
+    (hS : ∀ J : InvS, StJ J → ∀ v, SetupCallWSB (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+      (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (RS v) (FS v)
+      (setupMC (setupWords2 p)).setup (setupMC (setupWords2 p)).Z D1 ZU1 (SRetR (fun _ => none) ty)
+      ((Ly).lab (setupMC (setupWords2 p)).sp0).toBitVec C0 TP0
+      (SetupGF p (Ly).lab ((MSS J) []) (RS v) (FS v) (setupMC (setupWords2 p)) D1 ZU1 ⟨TOP - 8#64, TP0, C0⟩
+        (TP0).toBitVec))
+    (hcall : ∃ cE fr, Spike.Lib.X64.Flow.CallTo p C0 cE fr)
+    (hD8 : 8 ≤ D1) {chk entry : Label} {Zs lim : Int64} {Lg : Label} {zl zf z1 z2 zs : Nat}
+    {ps : List (Reg64 × Int64 × Nat)}
+    (hproS : Spike.Lib.X64.Flow.prologueIn (Ly).prog (setupMC (setupWords2 p)).setup chk entry Zs lim Lg zl zf z1 z2
+      zs ps = true)
+    (hphS : blkPh (Spike.Lib.X64.PhRec.okPc (Ly)) (Spike.Lib.X64.PhRec.ph (Ly)) (fun _ => false) (Ly).lab
+      ((Ly).lab (setupMC (setupWords2 p)).setup + Int64.ofNat 0) 0 Spike.Lib.X64.Flow.xHead = true)
+    (hlcS : chk ∉ Spike.Lib.X64.AllocG.abLabs)
+    (hU : ∀ J : InvS, StJ J → ∀ v, MainCallWSF (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+      (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (RS v) (FS v)
+      (setupMC (setupWords2 p)).fn (setupMC (setupWords2 p)).Z D2 ZU2
+      (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (TP0).toBitVec)
+      (fun c fs v => UPostRF p (fun _ => none) c fs v ∧ MainCtlV (lay2 Λ p) (fun _ => none) c fs v)
+      ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec TP0) :
+    H0In h E El Dt := by
+  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
+  have hc := rtCodeOkS_setupWords2F h H hs'
+  have htl := tail_setup_of_accepted2F h H hs'
+  have hsw := (setupIn_sw_eq h htl hc).1
+  have hPlS := hPlS_ofSPostC (Λ := lay2 Λ p) (lbl := fun _ => none) (p := p) (ty := ty)
+    (exe := (Ly).exe) (endPc := (Ly).endPc) (F := FS TOP) (Ly).lab
+    (sc := setupMC (setupWords2 p)) (g := ⟨TOP - 8#64, TP0, C0⟩) (x0 := (TP0).toBitVec)
+    (by simp only [setupMC]; omega) (H.simpleTy ty hty)
+    (valWords_of_rtCodeOkSF h H hty hc) hOff hme
+  exact h0In_of_setupFNPVB h hE hp0 hf0 hov hC0 hpl0 hL hLm hL8 htl hc
+    (hstk_of_placeOKAtF h H hs') hfnB hD10 hD18 hD20 hD28
+    hPostS (fun _ _ _ h => h.1) (fun _ _ _ h => h.2) hPlS hL1 hL2 hZM hZS hZU hS hcall (hPS_framed (p := p)) hD8 hproS
+      hphS hlcS hU
+
 /-- **`H0In` for a program with a setup block, assembled, at the setup
 call's known frame condition** (`h0In_setup_assembled` through
 `h0In_of_setupFNPVB`): the setup call `hS` at `SetupCallWSB` with the
@@ -128,20 +184,47 @@ theorem h0In_setup_assembledFVB {E : Entry} {El : Lbl → Lsize → WeakMem.Allo
       (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (TP0).toBitVec)
       (fun c fs v => UPostRF p (fun _ => none) c fs v ∧ MainCtlV (lay2 Λ p) (fun _ => none) c fs v)
       ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec TP0) :
+    H0In h E El Dt :=
+  h0In_setup_assembledFVB_F h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty hE hp0 hf0 hov hC0 hpl0 hL hLm hL8 hfnB hD10 hD18 hD20 hD28 hPostS hOff hme hL1 hL2 hZM hZS hZU hS hcall hD8 hproS hphS hlcS hU
+
+/-- **`h0In_setup_assembledCVB` at the program facts `SFacts` and the code facts `CodeR3`**. -/
+theorem h0In_setup_assembledCVB_F {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa}
+    {Dt : State → Prop} (HR : CodeR3 h) (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (hE : E.Ok (lay2 Λ p)) {L : Int}
+    (hp0 : ProgNoS ZBad p) (hf0 : FrOk2 C0 []) (hov : ¬ OvfReady C0) (hC0 : CFacts (lay2 Λ p) (fun _ => none) C0)
+    (hpl0 : ∀ s, PlacedS (lay2 Λ p) (fun _ => none) s C0 [])
+    (hL : 8 ≤ L) (hLm : L ≤ 16384) (hL8 : L % 8 = 0)
+    {D1 D2 : Int} (hD10 : 0 ≤ D1) (hD18 : D1 % 8 = 0) (hD20 : 0 ≤ D2) (hD28 : D2 % 8 = 0) {ZU1 ZU2 : Int64}
+    (hOff : (RS TOP).Off (-16) ∧ ∀ j < (setupMC (setupWords2 p)).sw, (RS TOP).Off (-24 - 8 * (j : Int)))
+    (hme : ∀ y t ws, TermRun.lookupE (C0).env y = some (t, ws) → ∀ k (hk : k < ws.length),
+      ValRep (fun _ => none) ws[k].val (TP0).toBitVec.toNat)
+    (hL1 : 8 + 8 + (setupMC (setupWords2 p)).Z.toInt + 8 + D1 ≤ L)
+    (hL2 : 8 + 8 + (setupMC (setupWords2 p)).Z.toInt + 8 + D2 ≤ L)
+    (hZM : (Ly).stacksA.toNat + 4096 ≤ (TOP - 8#64 - 8#64 - (setupMC (setupWords2 p)).Z.toBitVec).toNat)
+    (hZS : (Ly).stacksA.toNat + 4096 ≤ (TOP - 8#64 - 8#64 - (setupMC (setupWords2 p)).Z.toBitVec -
+      8#64 - 8#64 - ZU1.toBitVec).toNat)
+    (hZU : (Ly).stacksA.toNat + 4096 ≤ (TOP - 8#64 - 8#64 - (setupMC (setupWords2 p)).Z.toBitVec -
+      8#64 - 8#64 - ZU2.toBitVec).toNat)
+    (hS : ∀ J : InvS, StJ J → ∀ v, SetupCallWSB (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+      (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (RS v) (FS v)
+      (setupMC (setupWords2 p)).setup (setupMC (setupWords2 p)).Z D1 ZU1 (SRetR (fun _ => none) ty)
+      ((Ly).lab (setupMC (setupWords2 p)).sp0).toBitVec C0 TP0
+      (SetupGF p (Ly).lab ((MSS J) []) (RS v) (FS v) (setupMC (setupWords2 p)) D1 ZU1 ⟨TOP - 8#64, TP0, C0⟩
+        (TP0).toBitVec))
+    (hcall : ∃ cE fr, Spike.Lib.X64.Flow.CallTo p C0 cE fr)
+    (hD8 : 8 ≤ D1)
+    (hU : ∀ J : InvS, StJ J → ∀ v, MainCallWSF (W2S J) (TakeK ((Ly).lab StackTake.siteL) (rS0 (Ly))) p
+      (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (RS v) (FS v)
+      (setupMC (setupWords2 p)).fn (setupMC (setupWords2 p)).Z D2 ZU2
+      (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (TP0).toBitVec)
+      (fun c fs v => UPostRF p (fun _ => none) c fs v ∧ MainCtlV (lay2 Λ p) (fun _ => none) c fs v)
+      ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec TP0) :
     H0In h E El Dt := by
-  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
-  have hc := rtCodeOkS_setupWords2 h hp hs'
-  have htl := tail_setup_of_accepted2 h hp hs'
-  have hsw := (setupIn_sw_eq h htl hc).1
-  have hPlS := hPlS_ofSPostC (Λ := lay2 Λ p) (lbl := fun _ => none) (p := p) (ty := ty)
-    (exe := (Ly).exe) (endPc := (Ly).endPc) (F := FS TOP) (Ly).lab
-    (sc := setupMC (setupWords2 p)) (g := ⟨TOP - 8#64, TP0, C0⟩) (x0 := (TP0).toBitVec)
-    (by simp only [setupMC]; omega) (Spike.Lib.LowerNode.simpleTy_of_accepted2 hp ty hty)
-    (valWords_of_rtCodeOkS h hp hty hc) hOff hme
-  exact h0In_of_setupFNPVB h hE hp0 hf0 hov hC0 hpl0 hL hLm hL8 htl hc
-    (hstk_of_placeOKAt h hp hs') hfnB hD10 hD18 hD20 hD28
-    hPostS (fun _ _ _ h => h.1) (fun _ _ _ h => h.2) hPlS hL1 hL2 hZM hZS hZU hS hcall (hPS_framed (p := p)) hD8 hproS
-      hphS hlcS hU
+  obtain ⟨chk, entry, Zs, lim, Lg, zl, zf, z1, z2, zs, ps, hproS, hphS, hlcS⟩ :=
+    setupCode_ofPlaceOKF H hty h HR (Spike.Lib.LowerNode.imms2Me Λ p) (setupWords2 p)
+  exact h0In_setup_assembledFVB_F h H hty hE hp0 hf0 hov hC0 hpl0 hL hLm hL8 (mainHead_ofPlaceOKF H h HR _)
+    hD10 hD18 hD20 hD28 (postS_setupTerm (th02_term_setup hty _)) hOff hme hL1 hL2 hZM hZS hZU hS hcall hD8
+    hproS hphS hlcS hU
 
 /-- **`H0In` for a program with a setup block, assembled, its code facts
 discharged, at the setup call's known frame condition**
@@ -180,13 +263,8 @@ theorem h0In_setup_assembledCVB {E : Entry} {El : Lbl → Lsize → WeakMem.Allo
       (SetupArgs (SPostC p (fun _ => none) ty C0) (setupMC (setupWords2 p)).sw (TP0).toBitVec)
       (fun c fs v => UPostRF p (fun _ => none) c fs v ∧ MainCtlV (lay2 Λ p) (fun _ => none) c fs v)
       ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec TP0) :
-    H0In h E El Dt := by
-  obtain ⟨chk, entry, Zs, lim, Lg, zl, zf, z1, z2, zs, ps, hproS, hphS, hlcS⟩ :=
-    setupCode_ofPlaceOK hp hty h (Spike.Lib.LowerNode.imms2Me Λ p) (setupWords2 p)
-  exact h0In_setup_assembledFVB h hp hty hE hp0 hf0 hov hC0 hpl0 hL hLm hL8 (mainHead_ofPlaceOK hp h _)
-    hD10 hD18 hD20 hD28 (postS_setupTerm (th02_term_setup hty _)) hOff hme hL1 hL2 hZM hZS hZU hS hcall hD8
-    hproS hphS hlcS hU
-
+    H0In h E El Dt :=
+  h0In_setup_assembledCVB_F h (codeR3_ofAcc2 hp h) (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty hE hp0 hf0 hov hC0 hpl0 hL hLm hL8 hD10 hD18 hD20 hD28 hOff hme hL1 hL2 hZM hZS hZU hS hcall hD8 hU
 end Assembled
 
 -- No axioms beyond Lean's.

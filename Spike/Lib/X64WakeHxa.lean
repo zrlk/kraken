@@ -285,7 +285,8 @@ theorem hxa_R (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
   have hf' : (MS).off 1 q.1.τ = 8 := hf
   have hcl : (MS).cells = 4194304 := rfl
   have hAL : Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells A 1 := by
-    show (MS).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MS).heap + 16 * (MS).cells ∧ 1 + 1 ≤ (MS).cells
+    have hh8 : (MS).heap % 8 = 0 := q.2.toS.heap8
+    show (MS).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MS).heap + 16 * (MS).cells ∧ 1 + 1 ≤ (MS).cells ∧ A % 8 = 0
     rw [hf'] at hAo; omega
   exact ⟨hAL, .inr ⟨l, A, 1, hl, hAL, rfl, rfl, hB1 l A 1 hl hAL s c hB⟩⟩
 

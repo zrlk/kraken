@@ -70,7 +70,12 @@ theorem hw_stM {n : ND} {b r : Reg64} {i : Int64} {z : Nat} {A : BitVec 64}
       WriteTree (fun l _ => (∀ w, (l, w) ∉ tM L) ∧ ∀ w, (l, w) ∉ ([] : List (Loc × Val))) tree := by
   intro s c hAt _ tree he
   obtain ⟨hc, ha, hd, hdc⟩ := h s c hAt
-  rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hd (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
+  cases hal : EvTree.naturallyAligned 8 A with
+  | false =>
+    obtain ⟨_, hf⟩ := Spike.Lib.X64.WakePh.Tcb2W.exec_store_unal hc ha hd hal
+    rw [hf] at he; cases he; trivial
+  | true => ?_
+  rw [Kraken.Promising.Lower.X64.exec_store_agrees hc ha hd hal (Spike.Lib.X64.agrees_of_decls hdc _ _)] at he
   cases he
   refine ⟨⟨fun w hw => ?_, fun w hw => by simp at hw⟩, fun _ => trivial⟩
   simp only [tM, List.mem_singleton, Prod.mk.injEq] at hw
@@ -100,6 +105,7 @@ theorem st0L {q : TiG} (htcb : q.tcb = tcbM L) (hun : ∀ m, F m → Mem.loadInt
   rw [htcb] at ha'
   obtain ⟨-, -, hdc, -, σ, hA, hD, hJ⟩ := hAt
   have hex := Kraken.Promising.Lower.X64.exec_store_agrees hc ha' (hun _ hD)
+    (Spike.Lib.Align.al_of_toNat (Spike.Lib.Align.toNat_add8 (k := 8) (L.words_al _ L.pin_mem) (by decide)))
     (Spike.Lib.X64.agrees_of_decls hdc _ _)
   have hV : (s.st.1.regs.get (.low .rax .W64)).setWidth 128 = (tcbM L).setWidth 128 := by
     rw [Spike.Lib.X64.Reg64s.get_low64, hA.regs, Reg64s.get64_rax, hJ.2.2.1, htcb]

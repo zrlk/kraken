@@ -29,10 +29,10 @@ it up (`StartStateV`).
 Not covered here (as for `x64_spin_counter_envG`): the declarations
 (`decls = {}`; the runner declares the symbols' locations, which only adds
 mixed-size checks), `hdisj` for the model's mixed-size gap, final
-configurations only. No-fault, as for `x64_spin_counter_envG`, is the rule's
-fact `spinRuleV_envG_noFault`: the trailer's data cells are `unimplemented`,
-so `DirsNoFault` of the whole executable fails, but the thread never runs
-them (`EnvG/X64ImageNoFault.lean`: `DirsNoFaultCode`, `noFault_QX64_code`).
+configurations only. No-fault: `spinRuleV_envG_noFault`, for naturally aligned lock and counter
+words (rule H): the image is fault-free where an environment restricted to
+the layout runs it (`spinImageV_noFaultCode`, `DirsNoFaultCodeIn`; the
+trailer's data cells are never run).
 -/
 import Kraken.Promising.SLR.EnvG.X64SpinAbsVCGen
 import Kraken.Promising.SLR.EnvG.X64SpinPublicG
@@ -121,17 +121,18 @@ noncomputable def spinRuleV_envG (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀
     (postSpinV_end P) (spinImageV_stuck _) (hB_spinV P tid)
 
 omit [Executable.ValidLayout (layout spinImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem spinImageV_noFaultCode : DirsNoFaultCode (layout spinImageV) := by
-  dirs_no_fault_code spinImageV spinWorkerV spinDataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). -/
+theorem spinImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout spinImageV) := by
+  dirs_no_fault_code_in spinImageV hS spinWorkerV spinDataV
 
-/-- **The verbatim worker's rule excludes faults** (`DirsNoFaultCode`: the
-thread never runs the trailer's data cells). -/
-theorem spinRuleV_envG_noFault (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀ : Loc → Pred) :
-    NoFaultRule (spinRuleV_envG P tid l c rel₀) := by
+/-- **The verbatim worker's rule excludes faults**, for naturally aligned
+lock and counter words. -/
+theorem spinRuleV_envG_noFault (P : Sys) (tid : Nat) (l c : BitVec 64) (rel₀ : Loc → Pred)
+    (hal : (spinS l c).Aligned) : NoFaultRule (spinRuleV_envG P tid l c rel₀) := by
   unfold spinRuleV_envG ThreadRuleRX.ofSafelyEnvGRX
   exact noFaultRule_ofEnvGR_structX _ _ fun st σ tree hQ hex =>
-    noFault_QX64_code spinImageV_noFaultCode (postSpinV_end P) st σ tree hQ.1 hex
+    noFault_QX64_code_in (spinImageV_noFaultCode hal) (postSpinV_end P) st σ tree hQ.1 hex
 
 /-! ## The start -/
 

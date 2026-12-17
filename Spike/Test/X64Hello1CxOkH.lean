@@ -81,20 +81,24 @@ set_option linter.unusedVariables false in
 /-- The ghosts at the setup frame. -/
 local notation "GR" g:max fr:max => fun c => Spike.Lib.FrameRunM p (g.c0, [fr]) (c, [fr])
 
-/-- **A context at the setup frame, free of the frame invariant**: the
-`j`th compiled block `rodata` (`d`, `hd`) at bounds `L`, `D1`, `fS + 8 ≤ nS`
-as `setupCxLB_ofPre` takes them, the setup call's premises `PRE F g fr`
-(`SetupCallWSB`'s, at `FS`, with the callee region's base 8-aligned), the
-private memory loading no heap or static word (`hwn`), the setup frame's
-bottom key `SetupBot` at the context (at the family `J`), the context the
-setup frame's (region `RC`, frames `[fr]`, saved pair and thread
-pointer `g`'s and the first TCB, ghosts `GR g fr`), its aborts `AbU2` at
-some family `J`. -/
-def CxOkH (hp : Scc.Lower.Accepted2 p = true) (j : Nat) (R : Region) (F : MachineData → Prop)
+set_option hygiene false in
+/-- The runtime's layout of the output at the compiler's immediates. -/
+local notation "LY0" => Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceOK h (Scc.Lower.imms2Of p)
+
+/-- **`CxOkH` at a chooser of the setup block's code facts** `FCr`
+(`CxOkH` is its instance at `fnCode2OfPMe`). -/
+def CxOkHF (FCr : ∀ (j : Nat) (d : Decl), (compiled2 p)[j]? = some d → d.name = "rodata" →
+      FnCode2 (LY0).exe (LY0).prog (LY0).endPc
+        (fun ra => Spike.Lib.X64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+          Spike.Lib.X64.PhRec.ph LY0 ((LY0).lab Spike.Lib.LowerX64.raL).toBitVec.toNat)
+        (fun ra => CdCLE (Scc.Cert.PlaceOK.Out.prog (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs))
+          (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
+        (Spike.Lib.LowerNode.imms2Me Λ p) (Spike.Lib.LowerNode.TailAt2 p j) d)
+    (j : Nat) (R : Region) (F : MachineData → Prop)
     (fs : List TermRun.Frame) (fp ra : BitVec 64) (tp : UInt64) (G0 : Ctl → Prop) (Ab : FragS isa) : Prop :=
   ∃ (d : Decl) (hd : (compiled2 p)[j]? = some d) (L D1 : Int) (fS nS : Nat) (v : BitVec 64) (g : WcG)
     (fr : TermRun.Frame) (J : InvS),
-    d.name = "rodata" ∧ fS + 8 ≤ nS ∧ (nS : Int) + 48 + 208 ≤ D1 ∧ 8 ≤ L ∧ L ≤ 16384 ∧ L % 8 = 0 ∧
+    ∃ hn : d.name = "rodata", fS + 8 ≤ nS ∧ (nS : Int) + 48 + 208 ≤ D1 ∧ 8 ≤ L ∧ L ≤ 16384 ∧ L % 8 = 0 ∧
     D1 % 8 = 0 ∧ 8 + 8 + (setupMC (setupWords2 p)).Z.toInt + 8 + D1 ≤ L ∧
     (∀ f, f ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs → f.checkStack = true →
       f.name = Scc.Lower.Names.user "rodata" → (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size = fS) ∧
@@ -108,7 +112,28 @@ def CxOkH (hp : Scc.Lower.Accepted2 p = true) (j : Nat) (R : Region) (F : Machin
     SetupBot p (Ly).lab ((MSS J) []) (RS v) (FS v) (setupMC (setupWords2 p)) D1 (Int64.ofInt fS)
       ⟨TOP - 8#64, TP0, C0⟩ (TP0).toBitVec ⟨j, RC, F, g.fp, g.ra, TP0, GR g fr⟩ [fr] ∧
     R = RC ∧ fs = [fr] ∧ fp = g.fp ∧ ra = g.ra ∧ tp = TP0 ∧ G0 = GR g fr ∧
-    Ab = AbU2 p (MSS J) (fun _ => none) (fnCode2OfPMe hp h Λ j d hd) (rbR (RC)) F [fr] g.fp g.ra (GR g fr)
+    Ab = AbU2 p (MSS J) (fun _ => none) (FCr j d hd hn) (rbR (RC)) F [fr] g.fp g.ra (GR g fr)
+
+
+/-- **A context at the setup frame, free of the frame invariant**: the
+`j`th compiled block `rodata` (`d`, `hd`) at bounds `L`, `D1`, `fS + 8 ≤ nS`
+as `setupCxLB_ofPre` takes them, the setup call's premises `PRE F g fr`
+(`SetupCallWSB`'s, at `FS`, with the callee region's base 8-aligned), the
+private memory loading no heap or static word (`hwn`), the setup frame's
+bottom key `SetupBot` at the context (at the family `J`), the context the
+setup frame's (region `RC`, frames `[fr]`, saved pair and thread
+pointer `g`'s and the first TCB, ghosts `GR g fr`), its aborts `AbU2` at
+some family `J`. -/
+def CxOkH (hp : Scc.Lower.Accepted2 p = true) (j : Nat) (R : Region) (F : MachineData → Prop)
+    (fs : List TermRun.Frame) (fp ra : BitVec 64) (tp : UInt64) (G0 : Ctl → Prop) (Ab : FragS isa) : Prop :=
+  CxOkHF h (fun j d hd _ => fnCode2OfPMe hp h Λ j d hd) j R F fs fp ra tp G0 Ab
+
+/-- **`CxOkH` is `CxOkHF` at `fnCode2OfPMe`.** -/
+theorem cxOkH_iffF (hp : Scc.Lower.Accepted2 p = true) (j : Nat) (R : Region) (F : MachineData → Prop)
+    (fs : List TermRun.Frame) (fp ra : BitVec 64) (tp : UInt64) (G0 : Ctl → Prop) (Ab : FragS isa) :
+    CxOkH h hp j R F fs fp ra tp G0 Ab ↔
+      CxOkHF h (fun j d hd _ => fnCode2OfPMe hp h Λ j d hd) j R F fs fp ra tp G0 Ab :=
+  Iff.rfl
 
 set_option linter.unusedVariables false in
 /-- **The setup frame's bottom keys at some family and bounds**

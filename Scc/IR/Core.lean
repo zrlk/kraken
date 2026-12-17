@@ -123,9 +123,10 @@ Sub-word stores are the lowering's responsibility: a WeakCore sub-word store
 (`stl`/`stlw`, outside the current fragment) is only correct on a location
 the thread owns, and Kraken's AArch64 lowering conditions forbid sub-word
 stores to shared memory.  The lowering of the current fragment emits `w64`
-stores only (every WeakCore cell is a 64-bit word), apart from lane stores into
-the writer's own buffer.  A store through a device register (`Func.devRegs`)
-or a cell register (`Func.cellRegs`) is the exception: it must be one access of
+stores only (every WeakCore cell is a 64-bit word; a lane update is a register
+operation followed by a `w64` store of the whole word).  A store through a device
+register (`Func.devRegs`) or a cell register (`Func.cellRegs`) is the exception,
+and the only narrower store the lowering emits: it must be one access of
 exactly its width, which the AArch64 emitter makes with `strb`/`strh`
 (`stlrb`/`stlrh` for a release store through a cell register). -/
 inductive Width
@@ -294,14 +295,17 @@ def kabiSlots : List (String × Nat) :=
 /-- `--host raw`: the device-memory routines' symbol for creation (slot 14,
 `scc_rt_devmem_create(device handle, bytes, alignment)`: the memory's address, or 0). -/
 def devmemCreateSym : String := "scc_rt_devmem_create"
-/-- `--host raw`: the device-memory slots, after `kabiSlots` (append-only, as `kabiSlots`). Map
-and unmap (15, 16) are WeakCore's `devMap` and `devUnmap`. Every x86-64 raw unit has them
-(`kabiSlotsX64`), whether or not it uses device memory; AArch64 units do not, until the AArch64
-runtime implements slots 14-16. -/
+/-- `--host raw`: the device slots, after `kabiSlots` (append-only, as `kabiSlots`). Map and
+unmap (15, 16) are WeakCore's `devMap` and `devUnmap`; 17 is handler binding's `rebind`; 18-23
+are WeakCore's lending operations (`lnTry`, `lnNew`, `lend`, `lendTry`, `takeBack`, `devMapO`,
+`Scc.Lower.DevMem`). Every x86-64 raw unit has them (`kabiSlotsX64`), whether or not it uses
+them; AArch64 units do not, until the AArch64 runtime implements slots 14-23. -/
 def kabiSlotsDev : List (String × Nat) :=
-  [("scc_rt_devmem_create", 14), ("scc_rt_devmem_map", 15), ("scc_rt_devmem_unmap", 16)]
+  [("scc_rt_devmem_create", 14), ("scc_rt_devmem_map", 15), ("scc_rt_devmem_unmap", 16),
+   ("scc_rt_rebind", 17), ("scc_rt_ln_try", 18), ("scc_rt_ln_new", 19), ("scc_rt_lend", 20),
+   ("scc_rt_lend_try", 21), ("scc_rt_take_back", 22), ("scc_rt_devmap_o", 23)]
 theorem kabiSlotsDev_create : kabiSlotsDev.head? = some (devmemCreateSym, 14) := rfl
-/-- `--host raw`: the slots of every x86-64 unit: `kabiSlots`, then `kabiSlotsDev` (17 slots).
+/-- `--host raw`: the slots of every x86-64 unit: `kabiSlots`, then `kabiSlotsDev` (24 slots).
 AArch64 units have the slots of `kabiSlots`. -/
 def kabiSlotsX64 : List (String × Nat) := kabiSlots ++ kabiSlotsDev
 /-- `--host raw`: the global labels around the trampolines of `kabiSlots`

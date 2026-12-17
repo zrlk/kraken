@@ -125,7 +125,7 @@ theorem hok_W (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat �
     (W0 inv0 : FragS isa) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa)
     (hc : Spike.Lib.X64.Rt.CtrZ o) : (wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.OK :=
   let h := Spike.Lib.X64.Rt.ArenaW.arOf_ok (PlaceWX.link i hp) hc
-  ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt⟩
+  ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt, h.heap8⟩
 
 /-- **`OPrem.hB` at `wakeD`**: a budget of `allocCells` cells. -/
 theorem hB_W (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (E : Scc.Sem.Entry)

@@ -133,7 +133,8 @@ theorem hello_wc_mid_segW {W : Frag isaLSE2} {K : State → State → Prop} {M F
           ∀ k, R.Off k → ¬ R'.Off (k - -144) → Mem.loadInt m'.dmem (R.addr k) 8 = Mem.loadInt mC.dmem (R.addr k) 8) →
         SegW W K p lbl ms (At exe endPc R' F' (tiN (_root_.Executable.labels exe).label (tiQ t c0 g) .e))
           (fun s c => ∃ x, At exe endPc R' F' (tiX (_root_.Executable.labels exe).label (tiQ t c0 g) x) s c ∧
-            M s.st.1)) :
+            M s.st.1))
+    (ht8 : (tH (_root_.Executable.labels exe).label + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms
       (fun s c => ∃ l A, At exe endPc R F (bXH ms (_root_.Executable.labels exe).label J1 l A) s c ∧ Q l A c)
       (fun s c => ∃ c0 sl me cA fr, MidG S c0 cA ∧ FrMGH J1 fr sl me ∧
@@ -152,7 +153,7 @@ theorem hello_wc_mid_segW {W : Frag isaLSE2} {K : State → State → Prop} {M F
         (fun s c => ∃ c0 sl me cA fr, MidG S c0 cA ∧ FrMGH J1 fr sl me ∧
           At exe endPc R F₂ (wcNSH lab c0 (tH lab) (kOf lab) sl me cA fr) s c) :=
     fun c0 sl me cA fr => SegW.of_imp fun hM =>
-      ((hello_wc_sp3_sp6_segW hp hend hF hR hal hlo hhi hF₂ (hW.sp3 c0 sl me cA fr hM) (hW.sp4 c0 sl me cA fr hM)
+      ((hello_wc_sp3_sp6_segW (ht8 := ht8) hp hend hF hR hal hlo hhi hF₂ (hW.sp3 c0 sl me cA fr hM) (hW.sp4 c0 sl me cA fr hM)
         (hhdr c0) (htcb c0) htid hFK hKR hKR4 (hti c0 sl me cA fr hM)).seq
         (hello_wc_sp6_segW hp hend hF₂s hR hal (by omega) hhi (hW.sp6 c0 sl me cA fr hM))).mono_post
         fun _ _ h => ⟨c0, sl, me, cA, fr, hM.1, hM.2, h⟩

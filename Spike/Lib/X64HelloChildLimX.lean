@@ -52,6 +52,19 @@ theorem tls_tcbWH {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out
   show Spike.Lib.X64.Flow.Ret0.pinA (LH hp i).lab + 144#64 = _
   rw [(LH hp i).lab_pin]
 
+/-- **The thread pointer is 8-aligned** (`tcbWH = pinA + 144`, `pinA` a runtime word). -/
+theorem tls_al {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : Scc.Sem.Layout}
+    (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) {tls : Nat}
+    (htls : tls = (tH (LH hp i).lab).toNat) : (BitVec.ofNat 64 tls).toNat % 8 = 0 := by
+  rw [tls_tcbWH hp i htls]
+  exact Spike.Lib.Align.toNat_add8 ((LH hp i).words_al _ (LH hp i).pin_mem) (by decide)
+
+/-- **The thread pointer's limit word is 8-aligned.** -/
+theorem tls8_al {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : Scc.Sem.Layout}
+    (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) {tls : Nat}
+    (htls : tls = (tH (LH hp i).lab).toNat) : (BitVec.ofNat 64 tls + (8 : Int64).toBitVec).toNat % 8 = 0 :=
+  Spike.Lib.Align.toNat_add8 (k := 8) (tls_al hp i htls) (by decide)
+
 section Place
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : Scc.Sem.Layout}
@@ -76,7 +89,7 @@ theorem limT_cloneHX :
   have h := (Spike.Lib.X64HelloChildHlimR.hlim_cloneH hp i hpin3 hinit2 hsub1 w hm (th := th) hheld htop htls
     hlo).1 ({ fsBase := ⟨BitVec.ofNat 64 tls⟩, rsp := ⟨BitVec.ofNat 64 stack - 8#64⟩ } : Reg64s) rfl rfl
   obtain ⟨h1, h2, h3, h4⟩ := h
-  exact Spike.Lib.X64HelloOwnLift.limOk_msXW ⟨h1, h2, h3, h4⟩
+  exact Spike.Lib.X64HelloOwnLift.limOk_msXW ⟨h1, h2, h3, h4, tls8_al hp i htls⟩
 
 /-- **`ChildPrem.hlimW` at `msWHX`**: `wc_worker`'s limit load at `%rsp = stack - 8 - 80`. -/
 theorem limW_cloneHX : ∀ {c0 : Ctl} {w' : Words} rbp ra σ c, wcJE c0 w' rbp ra (BitVec.ofNat 64 tls) σ c →
@@ -90,7 +103,7 @@ theorem limW_cloneHX : ∀ {c0 : Ctl} {w' : Words} rbp ra σ c, wcJE c0 w' rbp r
     hheld htop htls hlo).2 rbp ra σ c hJ hsp'
   have hfs : σ.regs.fsBase.toBitVec = BitVec.ofNat 64 tls := hJ.2.2.2.2.2.2.2.2.2
   rw [hfs] at h1 h2 h3 h4
-  exact Spike.Lib.X64HelloOwnLift.limOk_msXW ⟨h1, h2, h3, h4⟩
+  exact Spike.Lib.X64HelloOwnLift.limOk_msXW ⟨h1, h2, h3, h4, tls8_al hp i htls⟩
 
 omit hinit2 in
 /-- **`ChildPrem.hT` at `msWHX`**: the TCB's self word `pinA + 144` is a runtime load in the child's frame. -/
@@ -119,7 +132,7 @@ theorem ldT_cloneHX :
   simp only [Range.Sub, Range.Disjoint] at hsp' hsub
   have hstk : (BitVec.ofNat 64 stack).toNat = stack := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  refine Spike.Lib.X64HelloOwnLift.ldOk_msXW ⟨?_, ?_, ?_⟩
+  refine Spike.Lib.X64HelloOwnLift.ldOk_msXW ⟨?_, ?_, ?_, tls_al hp i htls⟩
   · rw [hT]; exact hrt
   · rw [hT]; exact hmp
   · intro m hF

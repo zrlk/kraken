@@ -110,6 +110,7 @@ theorem spawn_workerPost {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.
   obtain ⟨th', cA', meW', -, -, hth', h9', h10', -, hk⟩ :=
     WakeChildXI.childSeg_XI hpl i (recW T S lbl lsize l pT w1) hp hend (Λw := (RuntimeLayout.ofPlaceW hpl i).Λ)
       (lbl' := lbl) (cSf := ⟨l, 0⟩) h hX hPC hflag Ty
+      (hlbl8 := fun l a h => (hm.lbl_range l a h).1)
   have e2 : th' = th1 := by rw [hth] at hth'; exact (List.singleton_inj.mp (congrArg Array.toList hth')).symm
   subst e2
   have ecA : cA' = cA := h9'.symm.trans h9

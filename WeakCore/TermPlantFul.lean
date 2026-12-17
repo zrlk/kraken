@@ -74,7 +74,7 @@ theorem plantFulfil_of (h0 : TermPlantF.PromViewLtR p k arch Sp c0) (hS : OwnKey
   rintro ⟨hop, hX, lab, hpf, htg⟩
   obtain ⟨cl, hsto, hown, hns⟩ := hS X Y hop hX htg
   obtain ⟨t, ht, m, hm, hle⟩ := hP X Y hsto hown hpf hns
-  obtain ⟨-, hme, hsub, -, happ⟩ := TermCert.tstep_appUp X.hr
+  obtain ⟨-, hme, hsub, -, happ⟩ := TermMain.tstep_appUpA X.hr
   have ht0 : t ∈ th.promises := hsub t ht
   obtain ⟨m', hm', hv⟩ := TermPlantF.promViewLt_run h0 X.run i th t X.hth ht0
   have hm'' : r.1[t]? = some m' := hme t m' hm'
@@ -248,12 +248,12 @@ theorem ownKeyT_of
     (hsc : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
       {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
       {Rf Rs : Res},
-      TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
-      StepScope cx th.term ∨ StepScopeR th.σs cx th.term) :
+      TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → (¬ ∃ x nm a e, th.term = .let_ x (.ext nm a) e) →
+      EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs → StepScope cx th.term ∨ StepScopeR th.σs cx th.term) :
     OwnKeyT p k arch Sp Init MintOK c0 :=
   by
     intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs lab X Y hop hX htg
-    exact ownKey_frame (η := η) Y.2.2.2.1.1 Y.2.2.2.2.2.1 (hsc X Y) hop hX htg
+    exact ownKey_frame (η := η) Y.2.2.2.1.1 Y.2.2.2.2.2.1 (hsc X (by rintro ⟨_, _, _, _, h⟩; rw [h] at hop; rcases hop with ⟨_, _, ⟨_, _, h1⟩ | ⟨_, _, _, h1⟩ | ⟨_, _, _, _, h1⟩ | ⟨_, _, _, _, h1⟩ | ⟨_, _, _, h1⟩ | ⟨_, _, _, h1⟩⟩ | ⟨_, _, _, _, _, _, _, h1, -⟩ <;> cases h1) Y) hop hX htg
 
 end
 
@@ -293,7 +293,7 @@ theorem plantPendT_of (hA : PlantAtT p k arch Sp Init MintOK c0) : PlantPendT p 
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs lab cl X Y hsto hown hpf hkey
   obtain ⟨wB, -, -, hC⟩ := hA X Y hsto hown hpf
   obtain ⟨mB, hmB, hwB, hle⟩ := hC hkey
-  obtain ⟨-, hme, -, -, -⟩ := TermCert.tstep_appUp X.hr
+  obtain ⟨-, hme, -, -, -⟩ := TermMain.tstep_appUpA X.hr
   exact ⟨wB, hwB, mB, hme wB mB hmB, hle⟩
 
 /-- **`PlantOp` W2 (`WinOwn`)** from `PlantAtT` (A). -/
@@ -316,7 +316,7 @@ theorem plantOp_W1T (hK : OwnKeyT p k arch Sp Init MintOK c0) (hA : PlantAtT p k
   obtain ⟨cl, hsto, hown, hkey⟩ := hK X Y hop hX htg
   obtain ⟨wB, hAo, hB, hC⟩ := hA X Y hsto hown hpf
   obtain ⟨mB, hmB, hwB, hle⟩ := hC hkey
-  obtain ⟨-, hme, hsub, hful, -⟩ := TermCert.tstep_appUp X.hr
+  obtain ⟨-, hme, hsub, hful, -⟩ := TermMain.tstep_appUpA X.hr
   obtain ⟨m', hm', hv⟩ := TermPlantF.promViewLt_run h0 X.run i th wB X.hth (hsub wB hwB)
   rw [hmB, Option.some.injEq] at hm'
   have hv' : mB.view < wB := by rw [hm']; exact hv

@@ -124,8 +124,8 @@ theorem startSwitchUF_segW {W : Frag isaLSE2} {K : State → State → Prop} {rS
       (seg_oneW (seg_ndW (by simp [startMain]) (startMain_okL (-L) 0) hF2 hR hv (Int.le_refl _) (Int.le_refl _)
         (code_of hp hend hin.2 rfl) (hW.blk v) fun σ c hJ => ⟨c, .refl c, .inl ⟨(), ?_, ?_, ?_⟩⟩))
       (mainU_segW hp hend hmain hZ16 hZ hk hD0 hD8 hK hF2 hR hv (show -L ≤ -mc.Z.toInt - D by omega)
-        (Int.le_refl _) g ⟨hlimM.rt, hlimM.mp, fun _ h => h.2.1.2, hlimM.room⟩
-        ⟨hlimU.rt, hlimU.mp, fun _ h => h.2.1.2, hlimU.room⟩ (hW.user v)
+        (Int.le_refl _) g ⟨hlimM.rt, hlimM.mp, fun _ h => h.2.1.2, hlimM.room, hlimM.al⟩
+        ⟨hlimU.rt, hlimU.mp, fun _ h => h.2.1.2, hlimU.room, hlimU.al⟩ (hW.user v)
         (fun s c x hP hAt => hexit _ _ s c x hP hAt) (hW.main v))
     · dsimp only [startN6, mainN0]; rw [startMain_run]
     · dsimp only [startN6, mainN0]; rw [startMain_run]; rfl

@@ -258,7 +258,8 @@ theorem body2_segS_ofSL {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) 
     (hpure : PureMv2 p lbl lsize lcx cx exe endPc R F fp ra tp fs G0 i T)
     (hsplit : SplitMv2 p lbl lsize lcx cx exe endPc R F fp ra tp fs G0 i T)
     (hunpack : UnpackMv2 p lbl lsize lcx cx exe endPc R F fp ra tp fs G0 i T)
-    (hif : IfC2 p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T) :
+    (hif : IfC2 p lbl lsize lcx cx Cd Bl exe endPc R F W K ms fp ra tp fs G0 i T)
+    (hnt : ∀ f is a ts, ¬ T (.tail f is a ts)) :
     ∀ (e : Expr) (env : Scc.Lower.Env) (n : Nat) (l : Scc.IR.Label) (k : Nat) (r : Res2) (kk : Nat) (pc : Int64)
       (lits : List (String × Scc.Lower.LitV)) (cs bufs : List (String × Nat)),
       lowerC2 lcx env n l k e = some r → Fresh env n →
@@ -275,7 +276,8 @@ theorem body2_segS_ofSL {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) 
   intro e env n l k r kk pc lits cs bufs hr hfr hcode hbl hWk hL hretL
   exact body2_segS_ofX (Rk := fun _ => True) (Lk := RetLk ty) hG0 hfrm (fun _ _ hr => ExitC2SL.trans hr)
     (fun _ _ _ _ h => .inr h) hcall hlane hbuf hprint hadd hsub hpure hsplit hunpack hif
-    (retC2SL_of hf h1 h16 hF hR hal hlo hhi hCd hW₀ hW lcx tp ty) e env n l k r kk pc lits cs bufs hr hfr hcode
+    (retC2SL_of hf h1 h16 hF hR hal hlo hhi hCd hW₀ hW lcx tp ty) (tailCX_of_not hnt) e env n l k r kk pc lits cs bufs
+    hr hfr hcode
     hbl (fun q hq => have h := hWk q hq; ⟨h.1, h.2.1, trivial, h.2.2⟩)
     (fun q hq => ⟨(hL q hq).1, (hL q hq).2, fun a ha => hretL a q.2 (by rw [← ha]; exact hq)⟩)
 

@@ -6,6 +6,7 @@ of `Spike/Lib/LowerA64/G1LimOkL.lean`): `LimOk2StmtL`
 start's, the runtime's words free of the placed labels
 (`rtFree_lvl_ofPlaceOK`).
 
+- `LimOkLF`, `limOkLF`: the statement and its proof for any program;
 - `limOk2L`: `LimOk2StmtL`.
 -/
 import Spike.Lib.LowerX64.G1CallG2L
@@ -40,10 +41,26 @@ set_option hygiene false in
 /-- The canonical load's memory of the output. -/
 local notation "M0" => Spike.Lib.X64.PhRec.m0Of (Ly).Λ (Scc.Cert.PlaceOK.Out.prog (OUT)) (OUT).secs
 
-/-- **The prologue's limit facts inside `MSAtL`** (`limOk2` at a reachable
-placement `L`, `ls`: the runtime's limit facts at `L`, `ls` from the
-runtime's words free of its labels, `rtFree_lvl_ofPlaceOK`). -/
-theorem limOk2L (hp : Scc.Lower.Accepted2 p = true) : LimOk2StmtL h hp := by
+/-- **The prologue's limit facts inside `MSAtL`** at a reachable placement
+(`LimOk2StmtL` without its acceptance premise). -/
+def LimOkLF : Prop :=
+  ∀ (J : Spike.Lib.X64ConsumerS.InvS) (L : WeakMem.AllocLabel → Option Nat) (ls : WeakMem.AllocLabel → Nat),
+    Spike.Lib.AllocReach.Reach (Spike.Lib.X64.Rt.arOf (Ly).Λ) (fun _ => none) (fun _ => 0) L ls →
+    ∀ (F : MachineData → Prop) (fs : List TermRun.Frame) (σ : Spike.Lib.X64.AS) (fsz : Int),
+    σ.regs.fsBase = tpOf (pinA (Ly).lab + 0#64 + 8#64) →
+    (∀ m, F m → Mem.loadInt m.dmem (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))) 8 = none) →
+    (∀ v, ((MSAtL h (imms2Me Λ p) p IsNum J (ab2 p (Ly).lab) (fun _ => 0) L ls) []).G
+        ⟨limA (tpOf (pinA (Ly).lab + 0#64 + 8#64)), 8⟩ v →
+      (v.setWidth 64).toNat ≤ (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt fsz).toBitVec).toNat) →
+    Spike.Lib.X64.Flow.Ret0.LimOk ((MSAtL h (imms2Me Λ p) p IsNum J (ab2 p (Ly).lab) (fun _ => 0) L ls) fs) F
+      (σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec)
+      (σ.regs.rsp.toBitVec - 8#64 - (Int64.ofInt fsz).toBitVec)
+
+/-- **The prologue's limit facts inside `MSAtL`, for any program**
+(`limOk2` at a reachable placement `L`, `ls`: the runtime's limit facts at
+`L`, `ls` from the runtime's words free of its labels,
+`rtFree_lvl_ofPlaceOK`). -/
+theorem limOkLF : LimOkLF h := by
   intro J L ls hre F fs σ fsz htp hun hroom
   refine limOk_fsBase htp ?_
   have e : tpOf (pinA (Ly).lab + 0#64 + 8#64) = tpOf ((Ly).pinA + 0#64 + 8#64) := by
@@ -58,7 +75,10 @@ theorem limOk2L (hp : Scc.Lower.Accepted2 p = true) : LimOk2StmtL h hp := by
   rw [← e] at h1
   revert hroom
   generalize ab2 p (Ly).lab = ab at h1 ⊢
-  cases ab <;> exact fun hroom => ⟨h1.rt, h1.mp, hun, hroom⟩
+  cases ab <;> exact fun hroom => ⟨h1.rt, h1.mp, hun, hroom, h1.al⟩
+
+/-- **The prologue's limit facts inside `MSAtL`** (`limOkLF`). -/
+theorem limOk2L (hp : Scc.Lower.Accepted2 p = true) : LimOk2StmtL h hp := fun J L ls hre => limOkLF h J L ls hre
 
 end G1LimOkL
 
@@ -68,3 +88,6 @@ end Spike.Lib.LowerX64
 
 /-- info: 'Spike.Lib.LowerX64.limOk2L' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerX64.limOk2L
+
+/-- info: 'Spike.Lib.LowerX64.limOkLF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerX64.limOkLF

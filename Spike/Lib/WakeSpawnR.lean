@@ -345,7 +345,7 @@ theorem spawn_R {asm : String} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → T
     exact ⟨hst (.inl hR.hme), by rw [hR.hme]; exact WakeChildSt.childSt_al hp i, hst (.inr e128)⟩)
   have hW1 := hW th hS.threads
   -- main
-  obtain ⟨th', hth', hmi⟩ := A64WakeMainClosedWS.main_closed_ws hl rfl hR.clone hM.hat hM.hRb hM.hRlo hM.hRhi hM.hR
+  obtain ⟨th', hth', hmi⟩ := A64WakeMainClosedWS.main_closed_ws (hlbl8 := fun l a h => (hm.lbl_range l a h).1) hl rfl hR.clone hM.hat hM.hRb hM.hRlo hM.hRhi hM.hR
     hM.htop h8 h9 hM.htP hM.hlP hM.hval hM.hloc hM.hin g0 hM.hRg hM.hfp hM.hFg hM.hF hM.hRo hM.hal hM.hlo
     hM.hhi hM.hdm rfl hM.hS hM.htp4 hM.htls hM.hra hM.hexit hM.hwide hM.hmA hM.hmP hM.hmE
   have e' : th' = th := by

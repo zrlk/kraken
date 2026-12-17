@@ -151,7 +151,8 @@ theorem childSeg_XL
     {own : Own} {q : TcbGG} (hPC : ∀ st, X st → PreChild ms0 own (Ly).lab q st)
     (hflag : ∀ x, Scc.Sem.wordAddr lbl cSf = some x → Consumer1.LocIn (Ly).Λ.shared (Scc.Sem.wordLoc x))
     (htpW : BitVec.ofNat 64 (tcbOf (Ly).lab q).toNat = W) (hW2 : W = tcb2 (Ly))
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isa) (cA meW : Nat), cA < 2 ^ 64 ∧ meW < 2 ^ 64 ∧ t.1.threads = #[th] ∧
       (th.st.st.1.regs.get64 .r12).toNat = cA ∧ (th.st.st.1.regs.get64 .rbx).toNat = meW ∧
       callOf abi th = some (.clone ((r1Of (Ly).lab).lo + (r1Of (Ly).lab).size) (tcbOf (Ly).lab q).toNat) ∧
@@ -243,7 +244,8 @@ theorem childSeg_XI (T' : BitVec 64) (g : Gh)
     {own : Own} {q : TcbGG} (hPC : ∀ st, X st → PreChild (wakeMs hpl i g) own (Ly).lab q st)
     (hflag : ∀ x, Scc.Sem.wordAddr g.lbl cSf = some x → Consumer1.LocIn (Ly).Λ.shared (Scc.Sem.wordLoc x))
     (htpW : BitVec.ofNat 64 (tcbOf (Ly).lab q).toNat = W) (hW2 : W = tcb2 (Ly))
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, g.lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isa) (cA meW : Nat), cA < 2 ^ 64 ∧ meW < 2 ^ 64 ∧ t.1.threads = #[th] ∧
       (th.st.st.1.regs.get64 .r12).toNat = cA ∧ (th.st.st.1.regs.get64 .rbx).toNat = meW ∧
       callOf abi th = some (.clone ((r1Of (Ly).lab).lo + (r1Of (Ly).lab).size) (tcbOf (Ly).lab q).toNat) ∧

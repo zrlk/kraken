@@ -73,7 +73,12 @@ theorem ownW_done {s' : State} (h : isa.exec s = some (.done s')) : OwnW W s c :
 theorem ownW_movfs {sz : Nat} {r : Reg .W64} {m : AddrExpr} (hc : CellAt s (op64 (.movfs (.reg r) (.mem m))) sz) :
     OwnW W s c := by
   cases hm : Mem.loadInt s.st.1.dmem (fsAddr s sz m) 8 with
-  | none => exact ownW_noW (exec_movfs_load hc rfl hm) (access_noW fun _ => .load fun _ => .done _)
+  | none =>
+    cases hal : EvTree.naturallyAligned 8 (fsAddr s sz m) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_movfs_load_unal hc rfl hm hal
+      exact ownW_noW hf (.fault _)
+    | true => exact ownW_noW (exec_movfs_load hc rfl hm hal) (access_noW fun _ => .load fun _ => .done _)
   | some j => exact ownW_done (exec_movfs_load_mapped hc rfl hm)
 
 /-- **`testq`**: no event. -/
@@ -95,8 +100,13 @@ theorem ownW_st {z : Nat} {b r : Reg64} {k : Int64} (hc : CellAt s (stDir b k r)
     (ha : eaddr s z (mB b k) ≠ W) : OwnW W s c := by
   cases hm : Mem.loadInt s.st.1.dmem (eaddr s z (mB b k)) 8 with
   | none =>
+    cases hal : EvTree.naturallyAligned 8 (eaddr s z (mB b k)) with
+    | false =>
+      obtain ⟨_, hf⟩ := Spike.Lib.X64.Flow.Worker.Wake.RelZW.exec_store_unalZ hc rfl hm hal
+      exact ownW_noW hf (.fault _)
+    | true =>
     intro _ tree he
-    rw [exec_store_agrees hc rfl hm (agrees_of_decls hd _ _)] at he
+    rw [exec_store_agrees hc rfl hm hal (agrees_of_decls hd _ _)] at he
     cases he
     exact ⟨fun h => ha (congrArg Loc.addr h), fun _ => trivial⟩
   | some j => exact ownW_done (exec_store_mapped hc rfl hm)
@@ -107,10 +117,13 @@ theorem ownW_xchg {z : Nat} {b r : Reg64} {k : Int64} (hc : CellAt s (xchgDir b 
     (ha : eaddr s z (mB b k) ≠ W) : OwnW W s c := by
   cases hm : Mem.loadInt s.st.1.dmem (eaddr s z (mB b k)) 8 with
   | none =>
-    intro _ tree he
-    rw [exec_xchgG_agrees (w := .W64) hc rfl hm (agrees_of_decls hd _ _)] at he
-    cases he
-    exact ⟨fun _ _ _ h => ha (congrArg Loc.addr h), fun _ => trivial⟩
+    by_cases hok : (eaddr s z (mB b k)).toNat % 64 ≤ 56
+    · intro _ tree he
+      rw [Spike.Lib.X64WakeMainR.exec_xchg_line hc rfl hm hok, access_agrees (agrees_of_decls hd _ _)] at he
+      cases he
+      exact ⟨fun _ _ _ h => ha (congrArg Loc.addr h), fun _ => trivial⟩
+    obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_xchg_split hc rfl hm hok
+    exact ownW_noW hf (.fault _)
   | some j =>
     obtain ⟨_, hx⟩ := exec_xchgG_mapped (w := .W64) hc rfl hm
     exact ownW_done hx

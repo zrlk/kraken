@@ -12,6 +12,7 @@ condition `F`. A callee at nonempty frames places its suspended frames from
 - `proW_w2F`: `proW_w2C` at the restricted placement.
 -/
 import Spike.Lib.LowerA64.ProW2
+import Spike.Lib.LowerA64.ProgC3
 
 namespace Spike.Lib.LowerA64
 
@@ -99,14 +100,15 @@ theorem proW_w2_ofF {ms : MemSide isaLSE2} {kp : Nat} (hI : InstOk exe endPc pro
       ((_root_.Executable.labels exe).label fn) Z 8 L ps JE)
     (hPl : ∀ σ c, JE σ c → ∀ s : State, F s.st.1 →
       (∀ i < 8, s.st.1.regs.getXReg (argX i) = σ.regs.getXReg (argX i)) → PlacedS Λ lbl s c fs)
-    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs) :
+    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     ProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c fs) K exe endPc R F ms
       ((_root_.Executable.labels exe).label fn) Z 8 L ps JE := by
   have hS := proW_sfactsP (lbl := lbl) (ms := ms) (J := fun σ c => c = A64Consumer.c0 ∧ ∃ c', JE σ c') hI hin hps
     cfacts_c0 (fun _ _ h => h.1) (fun σ _ ⟨_, c', h⟩ => htp σ c' h) hph hR hal hlo hhi hl hh h16 hZ hmr hun hsub
     hfit hFO
   exact ProW.w2 hp hS (ProW.w2Part hab (proW_placedSF hFS hPl)
-    (proW_noWr hI hin hps htp hR hal hlo hhi h16 hZ hun)) hJ
+    (proW_noWr (hL8 := hL8) hI hin hps htp hR hal hlo hhi h16 hZ hun)) hJ
 
 end Pro
 
@@ -138,7 +140,8 @@ theorem proW_w2F (c : FnCode2 exe prog endPc RaOk Cd i T d) {ms : MemSide isaLSE
       (proL c.cx) c.ps JE)
     (hPl : ∀ σ c, JE σ c → ∀ s : State, F s.st.1 →
       (∀ i < 8, s.st.1.regs.getXReg (argX i) = σ.regs.getXReg (argX i)) → PlacedS Λ lbl s c fs)
-    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs) :
+    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     ProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c fs) K exe endPc R F ms
       ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.cx.frame) (Int64.ofNat Scc.IR.Tcb.stackLimit)
       (proL c.cx) c.ps JE := by
@@ -146,7 +149,35 @@ theorem proW_w2F (c : FnCode2 exe prog endPc RaOk Cd i T d) {ms : MemSide isaLSE
   have h1 := c.h1
   have h16 := c.h16
   have hF64 : (Int64.ofInt c.cx.frame).toInt = c.cx.frame := toInt_ofInt_small (by omega) (by omega)
-  exact proW_w2_ofF hI c.hpro c.hps htp hph hR hal (by rw [hF64]; exact hlo) hhi hl hh (by rw [hF64]; omega)
+  exact proW_w2_ofF (hL8 := hL8) hI c.hpro c.hps htp hph hR hal (by rw [hF64]; exact hlo) hhi hl hh (by rw [hF64]; omega)
+    (by rw [hF64]; omega) hmr hun hsub hfit hFO hp hFS hab hPl hJ
+
+/-- **`proW_w2F` at a tail block's code facts** (`FnCode3`). -/
+theorem proW_w2F3 (c : FnCode3 exe prog endPc RaOk Cd i T d) {ms : MemSide isaLSE2} {kp : Nat}
+    (hI : InstOk exe endPc prog lab μ own Tk K okPc ph kp)
+    {JE : AS → Ctl → Prop} {tp : UInt64} (htp : ∀ σ c, JE σ c → σ.regs.TPIDR_EL0 = tp)
+    (hph : ProPh okPc ph lab (c.cx.local "stack_check") (Int64.ofInt c.cx.frame) (proL c.cx) c.ps)
+    {R : Region} {F : MachineData → Prop} (hR : R.OK) (hal : R.base.toNat % 16 = 0)
+    (hlo : R.lo ≤ -(c.cx.frame : Int)) (hhi : 0 ≤ R.hi) (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0)
+    (hmr : Scc.Sem.Kernel.mapped (Spike.Lib.A64Consumer.K0 Λ) false ⟨limA tp, 8⟩ = true)
+    (hun : ∀ m, F m → Mem.loadInt m.dmem (limA tp) 8 = none)
+    (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64) (hFO : ∀ m, F m → StackOff rS R m)
+    (hp : ProgNoS ZBad p) (hFS : FStable R F)
+    (hab : ProW (fun s _ => AbSt μ Ab s) (fun _ _ => False) exe endPc R F ms
+      ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.cx.frame) (Int64.ofNat Scc.IR.Tcb.stackLimit)
+      (proL c.cx) c.ps JE)
+    (hPl : ∀ σ c, JE σ c → ∀ s : State, F s.st.1 →
+      (∀ i < 8, s.st.1.regs.getXReg (argX i) = σ.regs.getXReg (argX i)) → PlacedS Λ lbl s c fs)
+    (hJ : ∀ σ c, JE σ c → (fs = [] → ∀ a, c.term ≠ .ret a) ∧ FrOk2 c fs)
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
+    ProW (fun s c => W2 Λ μ p rd G own rS Tk ar J Dt Ab lbl lsize s c fs) K exe endPc R F ms
+      ((_root_.Executable.labels exe).label c.fn) (Int64.ofInt c.cx.frame) (Int64.ofNat Scc.IR.Tcb.stackLimit)
+      (proL c.cx) c.ps JE := by
+  have hge := frame_ge16 c.hf
+  have h1 := c.h1
+  have h16 := c.h16
+  have hF64 : (Int64.ofInt c.cx.frame).toInt = c.cx.frame := toInt_ofInt_small (by omega) (by omega)
+  exact proW_w2_ofF (hL8 := hL8) hI c.hpro c.hps htp hph hR hal (by rw [hF64]; exact hlo) hhi hl hh (by rw [hF64]; omega)
     (by rw [hF64]; omega) hmr hun hsub hfit hFO hp hFS hab hPl hJ
 
 end Code
@@ -161,3 +192,6 @@ end Spike.Lib.LowerA64
 #guard_msgs in #print axioms Spike.Lib.LowerA64.proW_w2_ofF
 /-- info: 'Spike.Lib.LowerA64.proW_w2F' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.proW_w2F
+
+/-- info: 'Spike.Lib.LowerA64.proW_w2F3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.proW_w2F3

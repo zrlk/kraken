@@ -138,7 +138,7 @@ theorem mainS_segWSF {W : FragS isa} {K : State → State → Prop} {kp : Nat} (
   -- the prologue and `call setup`
   have h1 : SegW (nilW W) K p lbl (ms []) (At exe endPc R F (mainSN0 lab g x0))
       (At exe endPc R F (mainSC lab sc g x0)) := by
-    refine SegW.seq (prologue_seg_ofW hp hend hpro (nb := mainS1 lab sc g x0) (by omega) hF hR hloZ hhi ?_ rfl
+    refine SegW.seq (prologue_seg_ofW (hfs8 := by rintro σ c ⟨⟨rfl, hsp, htp⟩, hx⟩; rw [show σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec = limA g.tp by rw [limA, htp]]; exact hlimM.al) hp hend hpro (nb := mainS1 lab sc g x0) (by omega) hF hR hloZ hhi ?_ rfl
       (by simp [SO.le, lk, mainS1]) hW.pro ?_) ?_
     · -- the TCB's store
       intro q hq
@@ -320,8 +320,8 @@ theorem mainES_segWSF {W : FragS isa} {K : State → State → Prop} {rS : Scc.S
   exact mainS_segWSF hp hend hin hZ8 hsw hZw hk hD10 hD18 hD20 hD28 hK hF hR
     (show 8 - L ≤ -8 - sc.Z.toInt - 8 - D1 by omega) (show 8 - L ≤ -8 - sc.Z.toInt - 8 - D2 by omega)
     (show (0 : Int) ≤ 8 by decide) ⟨top - 8#64, tpOf tcb, c0⟩ (tpOf tcb).toBitVec
-    ⟨hlimM.rt, hlimM.mp, hun, hlimM.room⟩ ⟨hlimS.rt, hlimS.mp, hun, hlimS.room⟩
-    ⟨hlimU.rt, hlimU.mp, hun, hlimU.room⟩ (hS v) hcall hPS (hWC v) (hU v)
+    ⟨hlimM.rt, hlimM.mp, hun, hlimM.room, hlimM.al⟩ ⟨hlimS.rt, hlimS.mp, hun, hlimS.room, hlimS.al⟩
+    ⟨hlimU.rt, hlimU.mp, hun, hlimU.room, hlimU.al⟩ (hS v) hcall hPS (hWC v) (hU v)
     (fun s c fs x hP hAt => hexit _ _ s c fs x hP hAt) (hW v)
     (hWx v)
 

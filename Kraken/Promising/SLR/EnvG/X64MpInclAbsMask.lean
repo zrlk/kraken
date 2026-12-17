@@ -322,9 +322,11 @@ theorem mpInclImageR_phase1 : Phase1TreeX Arch.tso (layout mpInclImageR) := by
     simp [_root_.Directive.interp, Kraken.Promising.X64.toEv, Phase1Shape, DetAccess, SingleAccessS, AccessFree]
 
 omit [Executable.ValidLayout (layout mpInclImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem mpInclImageV_noFaultCode : DirsNoFaultCode (layout mpInclImageV) := by
-  dirs_no_fault_code mpInclImageV mpInclCodeV mpInclDataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). -/
+theorem mpInclImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultCodeIn S (layout mpInclImageV) := by
+  dirs_no_fault_code_in mpInclImageV hS mpInclCodeV mpInclDataV
 
 end Kraken.Promising.X64.EnvG.MpInclAbs
 

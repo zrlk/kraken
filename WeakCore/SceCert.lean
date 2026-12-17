@@ -117,9 +117,9 @@ def modOf (dir file : String) : String := q dir ++ "." ++ q file
 
 /-- `root.cert/prog.lean`: the program literal, re-checked against its text. -/
 def progText (root : String) (prog : Prog) : String :=
-  s!"-- sce: the certificate program of {root}\nimport SceRun\n\n" ++
+  s!"-- sce: the certificate program of {root}\nimport WeakCore.SceRun\n\n" ++
   s!"def prog : CoreTerm.Prog :=\n{lit (repr (show List Decl from prog))}\n\n" ++
-  s!"def text : String := {repr (SceSyntax.showProg prog)}\n\n" ++
+  s!"def text : String := {repr (showProg prog)}\n\n" ++
   "#guard SceRun.recheck text {} [] prog == none\n"
 
 def ranges (n : Nat) : List (Nat × Nat) :=
@@ -135,7 +135,7 @@ def needsFlags (j : CertJob) : Bool := !j.spawn || j.term
 
 /-- `S/start.lean`: the scenario as data, its start as a literal (`c0K`), and the start probe (§3b). -/
 def startText (j : CertJob) : String :=
-  s!"import {q "prog"}\nimport SceCertK\n\n" ++
+  s!"import {q "prog"}\nimport WeakCore.SceCertK\n\n" ++
   s!"def kids : List TermSpawn.Kid :=\n{lit (repr j.kids)}\n\n" ++
   s!"def argTy : CoreLang.Ty :=\n{lit (repr j.argTy)}\n\n" ++
   s!"def jobK : SceCertK.Job :=\n  \{ prog := prog, f := {repr j.f}, argTy := argTy, args := {repr j.args}, kids := kids,\n" ++

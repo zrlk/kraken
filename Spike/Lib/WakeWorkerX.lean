@@ -145,7 +145,8 @@ theorem childSeg_X {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : Me
       (stacksA lab).toNat + 32768 ≤ (tcbOf lab q).toNat + 8)
     (hK : ms.K = some Scc.Sem.A64.abi)
     (hpw : ∃ d, p.find? (·.name == "worker") = some d ∧ d.body = workerBody ∧ d.arg = "a" ∧ d.argTy = workerTy)
-    (T : Ty) :
+    (T : Ty)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     ∃ (th : Thread isaLSE2) (cA meW : Nat), cA < 2 ^ 64 ∧ meW < 2 ^ 64 ∧ t.1.threads = #[th] ∧
       (th.st.st.1.regs.getXReg .X9).toNat = cA ∧ (th.st.st.1.regs.getXReg .X10).toNat = meW ∧
       callOf abi th = some (.clone (r1.lo + r1.size) (tcbOf lab q).toNat) ∧
@@ -173,7 +174,7 @@ theorem childSeg_X {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : Me
               (BitVec.ofNat 64 meW) (BitVec.ofNat 64 (tcbOf lab q).toNat) (BitVec.ofNat 64 (r1.lo + r1.size))))
             (fun _ _ => False)) := by
   obtain ⟨th, cA, meW, hcA, hmW, hth, h9, h10, hcall, hk⟩ :=
-    seg_childPreNNA' (Z := wakeZX Λw lbl' cSf exe kp) (Q := fun _ _ => False) hp hend h hX hPC hr1 hbd hal htls
+    seg_childPreNNA' (hlbl8 := hlbl8) (Z := wakeZX Λw lbl' cSf exe kp) (Q := fun _ _ => False) hp hend h hX hPC hr1 hbd hal htls
       hout hK hpw T
   have hr1e : r1Of lab = ⟨(stacksA lab).toNat + 16384, 16384⟩ := by
     have hlo1 : (r1Of lab).lo = (stacksA lab).toNat + 16384 := by

@@ -124,6 +124,7 @@ def noWinO : Opq → Bool
   | .winD .. | .swin .. | .sreg .. => false
   | .reg .. | .blk .. | .bus | .irq | .dev _ | .regD .. | .blkD .. | .busD _ => true
   | .line _ => true   -- (Bind, C1) `line (l : Idx)`: an index payload only, so no window type
+  | .lent .. => true   -- (Lend) a lent buffer's token is not a window
 
 /-- (windows) No window, shared window or shared register anywhere in `t`, at every position (binders, μ bodies,
 sums, references, code argument and result). NO catch-all over `Ty`. -/

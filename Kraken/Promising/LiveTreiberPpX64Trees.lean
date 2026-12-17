@@ -129,10 +129,17 @@ local macro "cellD" h:ident i:num "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : ta
 
 /-- `movl $1,(%rbx)` (position 1): a plain store of the data word. -/
 theorem exec_st1 (st : State) (h : AtD st 1) {n : BitVec 64} (hag : st.decls.AgreesAt n 4)
-    (hrbx : st.st.1.regs.get64 .rbx = n) (hdm : Mem.loadInt st.st.1.dmem n 4 = none) :
+    (hrbx : st.st.1.regs.get64 .rbx = n) (hdm : Mem.loadInt st.st.1.dmem n 4 = none)
+    (hok : atomicOK 4 n false = true) :
     isa.exec st = some (.store .plain false ⟨n, 4⟩ 1 fun _ => .done (goto st st.st.1 (pcT 3))) := by
   rw [addrOf_label (i := 2) (l := "push") (by decide), next_pc h (by decide)]
-  cellD h 1 [hrbx, hdm, EvTree.access_of_agreesAt hag]
+  cellD h 1 [hrbx, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, hok]
+
+/-- `exec_st1` off rule H: the access faults. -/
+theorem exec_st1_f (st : State) (h : AtD st 1) {n : BitVec 64}
+    (hrbx : st.st.1.regs.get64 .rbx = n) (hdm : Mem.loadInt st.st.1.dmem n 4 = none)
+    (hok : atomicOK 4 n false = false) : ∃ m, isa.exec st = some (.fault m) := by
+  cellD h 1 [hrbx, hdm, EvTree.accessChecked, hok]
 
 /-- What a cell keeps: the private memory, `%rdi` and `%rbx`. -/
 structure Keeps (md md' : MachineData) : Prop where
@@ -146,31 +153,47 @@ theorem Keeps.refl (md : MachineData) : Keeps md md := ⟨rfl, rfl, rfl⟩
 /-- `movq (%rdi),%rax` (positions 3 and 11): a plain load of `top` into
 `%rax`. -/
 theorem exec_ld (i : Nat) (hi : i = 3 ∨ i = 11) (st : State) (h : AtD st i) {t : BitVec 64}
-    (hag : st.decls.AgreesAt t 8) (hrdi : st.st.1.regs.get64 .rdi = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none) :
+    (hag : st.decls.AgreesAt t 8) (hrdi : st.st.1.regs.get64 .rdi = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hok : atomicOK 8 t false = true) :
     ∃ g : Val → MachineData, (∀ v, Keeps st.st.1 (g v) ∧ (g v).regs.get64 .rax = BitVec.setWidth 64 v) ∧
       isa.exec st = some (.load .plain false ⟨t, 8⟩ fun v => .done (goto st (g v) (pcT (i + 1)))) := by
   rcases hi with rfl | rfl
   · rw [next_pc h (by decide)]
-    refine ⟨_, ?_, by cellD h 3 [hrdi, hdm, EvTree.access_of_agreesAt hag]; rfl⟩
+    refine ⟨_, ?_, by cellD h 3 [hrdi, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, hok]; rfl⟩
     intro v; refine ⟨⟨rfl, ?_, ?_⟩, ?_⟩ <;> simp
   · rw [next_pc h (by decide)]
-    refine ⟨_, ?_, by cellD h 11 [hrdi, hdm, EvTree.access_of_agreesAt hag]; rfl⟩
+    refine ⟨_, ?_, by cellD h 11 [hrdi, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, hok]; rfl⟩
     intro v; refine ⟨⟨rfl, ?_, ?_⟩, ?_⟩ <;> simp
+
+/-- `exec_ld` off rule H: the access faults. -/
+theorem exec_ld_f (i : Nat) (hi : i = 3 ∨ i = 11) (st : State) (h : AtD st i) {t : BitVec 64}
+    (hrdi : st.st.1.regs.get64 .rdi = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hok : atomicOK 8 t false = false) : ∃ m, isa.exec st = some (.fault m) := by
+  rcases hi with rfl | rfl
+  · cellD h 3 [hrdi, hdm, EvTree.accessChecked, hok]
+  · cellD h 11 [hrdi, hdm, EvTree.accessChecked, hok]
 
 /-- `movq %rax,8(%rbx)` (position 4): a plain store of the link. -/
 theorem exec_st4 (st : State) (h : AtD st 4) {n : BitVec 64} (hag : st.decls.AgreesAt (n + 8#64) 8)
-    (hrbx : st.st.1.regs.get64 .rbx = n) (hdm : Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none) :
+    (hrbx : st.st.1.regs.get64 .rbx = n) (hdm : Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none)
+    (hok : atomicOK 8 (n + 8#64) false = true) :
     isa.exec st = some (.store .plain false ⟨n + 8#64, 8⟩ (BitVec.setWidth 128 (st.st.1.regs.get64 .rax))
       fun _ => .done (goto st st.st.1 (pcT 5))) := by
   rw [next_pc h (by decide)]
-  cellD h 4 [hrbx, ofInt_add8, hdm, EvTree.access_of_agreesAt hag]
+  cellD h 4 [hrbx, ofInt_add8, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, hok]
+
+/-- `exec_st4` off rule H: the access faults. -/
+theorem exec_st4_f (st : State) (h : AtD st 4) {n : BitVec 64}
+    (hrbx : st.st.1.regs.get64 .rbx = n) (hdm : Mem.loadInt st.st.1.dmem (n + 8#64) 8 = none)
+    (hok : atomicOK 8 (n + 8#64) false = false) : ∃ m, isa.exec st = some (.fault m) := by
+  cellD h 4 [hrbx, ofInt_add8, hdm, EvTree.accessChecked, hok]
 
 /-- `lock cmpxchgq %R,(%rdi)` (positions 5 with `%rbx`, 15 with `%rcx`): a
 locked (`acqRel`) RMW of `top` that writes `%R` iff the old value is `%rax`;
 afterwards `ZF` iff it was, and `%rax` holds the old value. -/
 theorem exec_cas (i : Nat) {r : Reg64} (hi : (i = 5 ∧ r = .rbx) ∨ (i = 15 ∧ r = .rcx)) (st : State) (h : AtD st i)
     {t : BitVec 64} (hag : st.decls.AgreesAt t 8) (hrdi : st.st.1.regs.get64 .rdi = t)
-    (hdm : Mem.loadInt st.st.1.dmem t 8 = none) :
+    (hdm : Mem.loadInt st.st.1.dmem t 8 = none) (hok : atomicOK 8 t true = true) :
     ∃ g : Val → MachineData, (∀ v, Keeps st.st.1 (g v) ∧
         ((g v).status.zf = true ↔ BitVec.setWidth 64 v = st.st.1.regs.get64 .rax) ∧
         (g v).regs.get64 .rax = BitVec.setWidth 64 v) ∧
@@ -181,7 +204,7 @@ theorem exec_cas (i : Nat) {r : Reg64} (hi : (i = 5 ∧ r = .rbx) ∨ (i = 15 �
   have hr : st.st.1.regs.get64 .rax = st.st.1.regs.rax.toBitVec := rfl
   rcases hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · rw [next_pc h (by decide)]
-    refine ⟨_, ?_, by cellD h 5 [hrdi, hdm, EvTree.access_of_agreesAt hag]; exact ⟨rfl, funext fun v => rfl⟩⟩
+    refine ⟨_, ?_, by cellD h 5 [hrdi, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, hok]; exact ⟨rfl, funext fun v => rfl⟩⟩
     intro v
     have hk : ∀ r' : Reg64, r' ≠ .rax → ∀ md : MachineData, (if BitVec.setWidth 64 v = st.st.1.regs.rax.toBitVec then md
         else { md with regs := md.regs.set64 .rax (BitVec.setWidth 64 v) }).regs.get64 r' = md.regs.get64 r' := by
@@ -198,7 +221,7 @@ theorem exec_cas (i : Nat) {r : Reg64} (hi : (i = 5 ∧ r = .rbx) ∨ (i = 15 �
       · rw [ite_eq_left_of_eq_true _ _ (eq_true (hr ▸ e))]; exact e.symm
       · rw [ite_eq_right_of_eq_false _ _ (eq_false (hr ▸ e))]; simp
   · rw [next_pc h (by decide)]
-    refine ⟨_, ?_, by cellD h 15 [hrdi, hdm, EvTree.access_of_agreesAt hag]; exact ⟨rfl, funext fun v => rfl⟩⟩
+    refine ⟨_, ?_, by cellD h 15 [hrdi, hdm, EvTree.access_of_agreesAt hag, EvTree.accessChecked, hok]; exact ⟨rfl, funext fun v => rfl⟩⟩
     intro v
     have hk : ∀ r' : Reg64, r' ≠ .rax → ∀ md : MachineData, (if BitVec.setWidth 64 v = st.st.1.regs.rax.toBitVec then md
         else { md with regs := md.regs.set64 .rax (BitVec.setWidth 64 v) }).regs.get64 r' = md.regs.get64 r' := by
@@ -214,6 +237,15 @@ theorem exec_cas (i : Nat) {r : Reg64} (hi : (i = 5 ∧ r = .rbx) ∨ (i = 15 �
     · by_cases e : BitVec.setWidth 64 v = st.st.1.regs.get64 .rax
       · rw [ite_eq_left_of_eq_true _ _ (eq_true (hr ▸ e))]; exact e.symm
       · rw [ite_eq_right_of_eq_false _ _ (eq_false (hr ▸ e))]; simp
+
+/-- `exec_cas` off rule H: the access faults. -/
+theorem exec_cas_f (i : Nat) {r : Reg64} (hi : (i = 5 ∧ r = .rbx) ∨ (i = 15 ∧ r = .rcx)) (st : State)
+    (h : AtD st i) {t : BitVec 64} (hrdi : st.st.1.regs.get64 .rdi = t)
+    (hdm : Mem.loadInt st.st.1.dmem t 8 = none) (hok : atomicOK 8 t true = false) :
+    ∃ m, isa.exec st = some (.fault m) := by
+  rcases hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · cellD h 5 [hrdi, hdm, EvTree.accessChecked, hok]
+  · cellD h 15 [hrdi, hdm, EvTree.accessChecked, hok]
 
 /-- `jne push` (position 6): back to `push` unless `ZF`. -/
 theorem exec_jne6 (st : State) (h : AtD st 6) :
@@ -245,20 +277,22 @@ theorem exec_je13 (st : State) (h : AtD st 13) :
   by_cases hz : st.st.1.status.zf <;> cellD h 13 [hz]
 
 /-- `movq 8(%rax),%rcx` (position 14): a plain load of the link of the node
-read, through the declarations. -/
+read into `%rcx`, through the declarations, checked against rule H. -/
 theorem exec_ld14 (st : State) (h : AtD st 14)
     (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.get64 .rax + 8#64) 8 = none) :
-    ∃ g : Val → MachineData, (∀ v, Keeps st.st.1 (g v) ∧ (g v).regs.get64 .rax = st.st.1.regs.get64 .rax) ∧
-      isa.exec st = some (EvTree.access st.decls (st.st.1.regs.get64 .rax + 8#64) 8 fun l =>
+    ∃ g : Val → MachineData, (∀ v, Keeps st.st.1 (g v) ∧ (g v).regs.get64 .rax = st.st.1.regs.get64 .rax ∧
+        (g v).regs.get64 .rcx = BitVec.setWidth 64 v) ∧
+      isa.exec st = some (EvTree.accessChecked (atomicOK 8 (st.st.1.regs.get64 .rax + 8#64) false) "x86-64 plain"
+        st.decls (st.st.1.regs.get64 .rax + 8#64) 8 fun l =>
         .load .plain false l fun v => .done (goto st (g v) (pcT 15))) := by
   rw [next_pc h (by decide)]
   refine ⟨?f, ?p, ?e⟩
   case e =>
     have hdm' : Mem.loadInt st.st.1.dmem (st.st.1.regs.rax.toBitVec + 8#64) 8 = none := hdm
     cellD h 14 [ofInt_add8, hdm']
-    unfold EvTree.access; split <;> rfl
+    unfold EvTree.accessChecked EvTree.access; split <;> (try split) <;> rfl
   intro v
-  refine ⟨⟨rfl, ?_, ?_⟩, ?_⟩ <;> simp
+  refine ⟨⟨rfl, ?_, ?_⟩, ?_, ?_⟩ <;> simp
 
 /-- `jne popper` (position 16): back to `popper` unless `ZF`. -/
 theorem exec_jne16 (st : State) (h : AtD st 16) :
@@ -277,17 +311,18 @@ theorem exec_mov17 (st : State) (h : AtD st 17) :
   · simp
 
 /-- `movl (%rax),%r11d` (position 18): a plain load of the popped node's
-data, through the declarations. -/
+data, through the declarations, checked against rule H. -/
 theorem exec_ld18 (st : State) (h : AtD st 18) (hdm : Mem.loadInt st.st.1.dmem (st.st.1.regs.get64 .rax) 4 = none) :
     ∃ g : Val → MachineData, (∀ v, Keeps st.st.1 (g v) ∧ (g v).regs.get64 .rax = st.st.1.regs.get64 .rax) ∧
-      isa.exec st = some (EvTree.access st.decls (st.st.1.regs.get64 .rax) 4 fun l =>
+      isa.exec st = some (EvTree.accessChecked (atomicOK 4 (st.st.1.regs.get64 .rax) false) "x86-64 plain"
+        st.decls (st.st.1.regs.get64 .rax) 4 fun l =>
         .load .plain false l fun v => .done (goto st (g v) (pcT 19))) := by
   rw [next_pc h (by decide)]
   refine ⟨?f, ?p, ?e⟩
   case e =>
     have hdm' : Mem.loadInt st.st.1.dmem st.st.1.regs.rax.toBitVec 4 = none := hdm
     cellD h 18 [hdm']
-    unfold EvTree.access; split <;> rfl
+    unfold EvTree.accessChecked EvTree.access; split <;> (try split) <;> rfl
   intro v
   refine ⟨⟨rfl, ?_, ?_⟩, ?_⟩ <;> simp
 

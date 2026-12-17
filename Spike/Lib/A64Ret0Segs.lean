@@ -104,10 +104,11 @@ theorem ret0_main_prologue_segW {W : Frag isaLSE2} {K : State → State → Prop
       ∀ v : Val, ms.G ⟨tcbA σ.regs 8, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (48 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs 48 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 48 σ.regs }).regs →
-          σ'.slot = stSlots (-(48 : Int64).toInt) σ'.regs [(.X0, 0)] (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-(48 : Int64).toInt) σ'.regs [(.X0, 0)] (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_main", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofW hp hend ret0_mainPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
+  prologue_seg_ofW (htcb8 := htcb8) hp hend ret0_mainPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
 
 /-- **S5: `scc_rt_main`'s prologue** in any valid layout of `ret0Prog`. -/
 theorem ret0_main_prologue_seg (hp : Lays exe ret0Prog) (hend : endPc = endOf exe ret0Prog)
@@ -121,10 +122,11 @@ theorem ret0_main_prologue_seg (hp : Lays exe ret0Prog) (hend : endPc = endOf ex
       ∀ v : Val, ms.G ⟨tcbA σ.regs 8, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (48 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs 48 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 48 σ.regs }).regs →
-          σ'.slot = stSlots (-(48 : Int64).toInt) σ'.regs [(.X0, 0)] (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-(48 : Int64).toInt) σ'.regs [(.X0, 0)] (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     Seg p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_main", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  (ret0_main_prologue_segW hp hend hF hR hal hlo hhi hpc ho ProW.triv hedge).toSeg
+  (ret0_main_prologue_segW (htcb8 := htcb8) hp hend hF hR hal hlo hhi hpc ho ProW.triv hedge).toSeg
 
 /-- **`wc_main`'s prologue** in any valid layout of `ret0Prog`. Its states lie in `W`, none moved by `K`
 (`hW`). -/
@@ -142,10 +144,11 @@ theorem ret0_wc_prologue_segW {W : Frag isaLSE2} {K : State → State → Prop}
       ∀ v : Val, ms.G ⟨tcbA σ.regs 8, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (32 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs 32 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 32 σ.regs }).regs →
-          σ'.slot = stSlots (-(32 : Int64).toInt) σ'.regs [] (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-(32 : Int64).toInt) σ'.regs [] (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofW hp hend ret0_wcPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
+  prologue_seg_ofW (htcb8 := htcb8) hp hend ret0_wcPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
 
 /-- **`wc_main`'s prologue** in any valid layout of `ret0Prog`. -/
 theorem ret0_wc_prologue_seg (hp : Lays exe ret0Prog) (hend : endPc = endOf exe ret0Prog)
@@ -159,10 +162,11 @@ theorem ret0_wc_prologue_seg (hp : Lays exe ret0Prog) (hend : endPc = endOf exe 
       ∀ v : Val, ms.G ⟨tcbA σ.regs 8, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (32 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs 32 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 32 σ.regs }).regs →
-          σ'.slot = stSlots (-(32 : Int64).toInt) σ'.regs [] (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-(32 : Int64).toInt) σ'.regs [] (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     Seg p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  (ret0_wc_prologue_segW hp hend hF hR hal hlo hhi hpc ho ProW.triv hedge).toSeg
+  (ret0_wc_prologue_segW (htcb8 := htcb8) hp hend hF hR hal hlo hhi hpc ho ProW.triv hedge).toSeg
 
 /-- **S6: `scc_rt_main`'s `exit_group` tail** in any valid layout of
 `ret0Prog`: from the return of `wc_main` (`sp` at the frame's base), a

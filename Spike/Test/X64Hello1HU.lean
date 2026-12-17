@@ -137,15 +137,28 @@ set_option hygiene false in
 local notation "CD" g:max => CdCLE OP (Spike.Lib.X64.PhRec.okPc LY) (Spike.Lib.X64.PhRec.ph LY) (LY).lab
   (Int64.ofBitVec (WcG.ra g))
 
-/-- **A compiled block's overflow stub is off the write abort** (`fnCode2OfP_spec2`'s frame at the lowered IR's
-function, A12's `fnOk1` there, `posOff_proL_of_fnOk1`). -/
-theorem posOff_proL_main (hp : Scc.Lower.Accepted2 p = true) {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d) :
-    PosOff OP (LY).lab ((LY).lab (proL (FC).fr)) := by
-  obtain ⟨w, -, -, hmem, hfr⟩ := fnCode2OfPMe_spec2 hp h Λ j d hd
+/-- **`posOff_proL_main` at any frame from the lowering** (`fr` that of a
+compiled IR function of the output). -/
+theorem posOff_proL_mainC {d : Decl} {fr : Scc.Emit.X64.Frame}
+    (hs2 : ∃ w : Spike.Lib.LowerNode.Low2, Spike.Lib.LowerNode.LowC2 p cfg.layout.obj d w ∧ True ∧
+      Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+        w.hp w.r ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs ∧
+      fr = frOf (Scc.Lower.X64.lowerAll cfg p).low.ir
+        (Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+          w.hp w.r)) :
+    PosOff OP (LY).lab ((LY).lab (proL fr)) := by
+  obtain ⟨w, -, -, hmem, hfr⟩ := hs2
   obtain ⟨n, hn⟩ := mem_starts _ 0 hmem
   have h12 := Scc.Cert.PlaceOK.X64.fnCode1_of_placeOKAt h (Scc.Cert.PlaceOK.X64.place_ir_ofEmitted _ _ _)
   rw [hfr]
   exact posOff_proL_of_fnOk1 (Scc.Cert.Code1X64.fnOk1_of_fnCode1Ok h12 hn rfl) (labelOf_user_not_abLabs _ _) _
+
+/-- **A compiled block's overflow stub is off the write abort** (`fnCode2OfP_spec2`'s frame at the lowered IR's
+function, A12's `fnOk1` there, `posOff_proL_of_fnOk1`). -/
+theorem posOff_proL_main (hp : Scc.Lower.Accepted2 p = true) {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d) :
+    PosOff OP (LY).lab ((LY).lab (proL (FC).fr)) :=
+  let ⟨w, h1, _, h3, h4⟩ := fnCode2OfPMe_spec2 hp h Λ j d hd
+  posOff_proL_mainC h ⟨w, h1, trivial, h3, h4⟩
 
 set_option hygiene false in
 /-- The first stack's top. -/
@@ -310,7 +323,7 @@ theorem mainCallWSF_ofVacHMV (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty 
   have hc := rtCodeOkS_setupWords2 h hp hs
   have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2 h hp hs) hc).1
   have hsub := Spike.Lib.X64.Rt.rS0_sub (Ly)
-  refine mainCallWSF_ofPlaceOKHMVC (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
+  refine mainCallWSF_ofPlaceOKHMVC (hL8 := by rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
     (fnCode2OfPMe_spec hp h Λ j d hd).2.2 (fnCode2OfPMe_spec hp h Λ j d hd).1 hint hok
     (hlitP_of_mainRetOk hm hfd) hc
     (by rw [(FC).hfn, hdn]; rfl) (posOff_proL_main h hp hd) (simpleTy_of_accepted2 hp ty hty)

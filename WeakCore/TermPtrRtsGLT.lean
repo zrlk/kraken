@@ -62,6 +62,9 @@ structure GLT (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg �
   own key after the step (`SeenOK` of the stepper's witness: the fresh cell is newly seen). -/
   hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
     cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0
+  /-- (Lend, F3) The step is a thread step (`tstep`), not an alloc move (that is `TermAllocPtrRts`' `GLA`);
+  K-2a (`kApp`) and `granuleW_stepNF` (`TermDBWire.granuleW_T`) take it. -/
+  hTs : r ∈ tstep (gOf p k arch c i) c.mem c.pairs th
 
 theorem egT_sto_fresh {Eg : GEnv} {g : G} {n n' : Nat} {E' : TEnv} {c' : Cfg} {l : AllocLabel}
     (h : FreshIn g n n' l) : (EgT Eg g n n' E' c').sto l = E'.sto l := post_sto_fresh h
@@ -210,7 +213,7 @@ theorem msgStoKeep
   · have hm0 : c.mem[u]? = some m := (tctx_pre H.X u hu).symm.trans hm
     have hin := (gfreshL_of H hF).2.2.2.2 u m hm0 rfl
     obtain ⟨q, hq1, hq2, -⟩ := hF
-    have hin' := TermPtrRtsThr.alloc_noFulfil H.X.hr (Nat.lt_of_le_of_lt hq1 hq2) u hin hu
+    have hin' := TermPtrRtsThr.alloc_noFulfilA H.X.hr (Nat.lt_of_le_of_lt hq1 hq2) u hin hu
     exact ownProm_sto_keep H.hA H.X H.Y (H.Z.toC _ _ _ _ _) H.hS H.hPfrP hin' hm
   · exact TermPtrStab.EgT_sto_old hF
 
@@ -304,7 +307,7 @@ theorem kApp
         rcases H.Z.1.2.2.2.1 l with e | ⟨hf', -⟩
         · rw [e, H.Y.1, Cut_box, h2] at h; cases h
         · exact hf hf')
-    (pfrKeepT H) (boxKeepT H) hRE.thInvE H.hm hP hnp H.X.hr (footT H) H.Z.2.1.thInvE hpa
+    (pfrKeepT H) (boxKeepT H) hRE.thInvE H.hm hP hnp H.hTs (footT H) H.Z.2.1.thInvE hpa
     (fun u hu m hmu hS => by
       rw [ownProm_sto_keep H.hA H.X H.Y (H.Z.toC _ _ _ _ _) H.hS H.hPfrP hu (by rw [H.X.e1]; exact hmu)]; exact hS)
     (fun l hl => by
@@ -446,7 +449,7 @@ theorem lblSto_T
   have hR := kApp H a (fun t ht => by rw [hnone] at ht; cases ht) hna (fun t ht => by rw [hnone] at ht; cases ht)
     hfa hBN hBD hBC (fun t ht => by rw [hnone] at ht; cases ht)
   have hDR : TermPtrRts.DevR c' = TermPtrRts.DevR c := by
-    funext l; simp only [TermPtrRts.DevR, (threadSteps_dev H.X.hc').1, (threadSteps_dev H.X.hc').2]
+    funext l; simp only [TermPtrRts.DevR, (TermMain.stepA_dev H.X.hc').1, (TermMain.stepA_dev H.X.hc').2]
   unfold LblSto; rw [hDR]
   intro j thj hj
   by_cases hji : j = i
@@ -532,10 +535,11 @@ theorem ptrRtsGL_thread (hK : PtrRtsThreadGL p) (hk : k.storeDepRts = true)
     (hFBP : TermFootBP0.FootBP { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } E' th r)
     (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hBP : BoxPlantSep Eg Tot HP c)
     (hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
-      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0) :
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0)
+    (hTs : r ∈ tstep (gOf p k arch c i) c.mem c.pairs th) :
     PtrRtsGL (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (upd Tot i Tot') (upd HP i HP') c' :=
   have H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS :=
-    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP, hKz⟩
+    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP, hKz, hTs⟩
   ⟨ptrRtsG_T H, lblSto_T H, gateTmin_T H, memRtsCG_T H⟩
 
 end

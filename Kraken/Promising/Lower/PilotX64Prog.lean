@@ -36,7 +36,7 @@ Contents: `pilotX`; the `.kl`-runner layout `xLayout` (text at `0x100000`,
 labels `0` bytes, instructions `1`); two concrete start states with a
 24-byte stack in `dmem`; a `#guard_msgs` run of the Promising explorer under
 `Arch.tso`; the static checks of the EnvG link (`Phase1TreeFX`,
-`DirsNoFault`).
+`DirsNoFaultIn S` for every aligned `S`).
 -/
 import Kraken.Promising.SLR.EnvG.X64Treiber2Public
 import Kraken.Promising.SLR.EnvG.ConcreteX64Layout
@@ -156,8 +156,12 @@ theorem pilotX_phase1FX [Executable.ValidLayout (layout pilotX)] : Phase1TreeFX 
     _root_.RelRegOrMem.interp]
   cells_phase1FX
 
-/-- No cell faults. -/
-theorem pilotX_noFault : DirsNoFault (layout pilotX) := by dirs_no_fault pilotX
+
+/-- No cell faults where `SharedEnv.inv S ⊤` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem pilotX_noFault {S : SharedEnv.Layout} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout pilotX) := by
+  dirs_no_fault_in pilotX hS
 
 end Static
 

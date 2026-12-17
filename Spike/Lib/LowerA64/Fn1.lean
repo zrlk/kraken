@@ -57,11 +57,13 @@ theorem fn1_seg {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : c
         ∀ v : Val, ms.G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (Int64.ofInt cx.frame).toBitVec).toNat) ∧
       σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧
-      (∀ sl, NJ p lbl (rsOf cx) e (ofEnv env) sl c) ∧ LocalRun p c0 c) :
+      (∀ sl, NJ p lbl (rsOf cx) e (ofEnv env) sl c) ∧ LocalRun p c0 c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (fun s c => At exe endPc R F (retN p lbl fp ra c0) s c ∨
         At exe endPc R F (abortN i T p lbl cx (_root_.Executable.labels exe).label fp ra c0) s c) :=
-  (prologue_body_seg_of hf h1 h16 hp hend hpro hF hR hal hlo hhi hWp hedge).seq
+  (prologue_body_seg_of (htcb8 := htcb8) hf h1 h16 hp hend hpro hF hR hal hlo hhi hWp hedge).seq
     (body1_seg hf h1 h16 hF hR hal hlo hhi hCd hWb hWs e env n r _ hr hfr hcode hbl hImm)
 
 end Fn

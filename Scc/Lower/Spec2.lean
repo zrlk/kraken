@@ -251,10 +251,11 @@ def LitV.erase : LitV → LitV
   | .node l r => .node l.erase r.erase
 
 /-- The types whose word layout `shapeOf` gives exactly: one-word scalars,
-pointers and locatives, `Unit`, and pairs, refinements and index packages of
-them. -/
+pointers and two-word locatives (not a mixed pointee's, `Obj.locMixed`: those
+are three words), `Unit`, and pairs, refinements and index packages of them. -/
 def simpleTy : Ty → Bool
-  | .unit | .void | .int | .intS _ | .fix _ _ | .lanes _ _ | .ptr _ _ | .loc _ _ => true
+  | .unit | .void | .int | .intS _ | .fix _ _ | .lanes _ _ | .ptr _ _ => true
+  | .loc μ t => !Obj.locMixed μ t
   | .prod a b => simpleTy a && simpleTy b
   | .refine t _ | .iex t => simpleTy t
   | _ => false
@@ -986,7 +987,7 @@ theorem callsOk2_of_decls1 {p : Prog} (h : decls1 [] p = true) : callsOk2 p = tr
   split
   · rename_i g _ a _ _
     simp only [body1, callee1, Bool.and_eq_true, bne_iff_ne, ne_eq] at hs
-    rw [litAt_map_toLV l (atom1_ne_unit hs.1.2), harg g hs.1.1.1.1.2]
+    rw [litAt_map_toLV l (atom1_ne_unit hs.1.2), harg g hs.1.1.1.1.1.2]
     rfl
   · rename_i a
     simp only [body1] at hs

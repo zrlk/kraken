@@ -149,7 +149,7 @@ theorem mainU_segWS {W : FragS isaLSE2} {K : State → State → Prop} {kp : Nat
   have esp0 := label_labelGap hp hgap
   have hloZ : R.lo ≤ -mc.Z.toInt := by omega
   have h1 : SegW (nilW W) K p lbl (ms []) (At exe endPc R F (mainN0 lab g)) (At exe endPc R F (mainUC lab mc g)) := by
-    refine SegW.seq (prologue_seg_ofW hp hend hpro (nb := mainU1 lab mc g) h16 hZ hF hR hal hloZ hhi
+    refine SegW.seq (prologue_seg_ofW (htcb8 := by rintro σ c ⟨rfl, hsp, htp⟩; rw [tcbA_limA htp]; exact hlimM.al) hp hend hpro (nb := mainU1 lab mc g) h16 hZ hF hR hal hloZ hhi
       (by simp [Spike.Lib.offOk]; omega) rfl (by simp [SO.le, oFr, mainU1]) hW.pro ?_) ?_
     · -- the prologue
       rintro σ c ⟨rfl, hsp, htp⟩
@@ -304,8 +304,8 @@ theorem startSwitchU_segWS {W : FragS isaLSE2} {K : State → State → Prop} {r
         fun σ c hJ => ⟨c, .refl c, .inl ⟨(), ?_, ?_, ?_⟩⟩))
       fun _ _ h => h).seq
       (mainU_segWS hp hend hmain hZ16 hZ hk hD0 hD8 hK hF2 hR hv (show -L ≤ -mc.Z.toInt - D by omega)
-        (Int.le_refl _) g ⟨hlimM.rt, hlimM.mp, fun _ h => h.1.1.2, hlimM.room⟩
-        ⟨hlimU.rt, hlimU.mp, fun _ h => h.1.1.2, hlimU.room⟩ (hW.user v)
+        (Int.le_refl _) g ⟨hlimM.rt, hlimM.mp, fun _ h => h.1.1.2, hlimM.room, hlimM.al⟩
+        ⟨hlimU.rt, hlimU.mp, fun _ h => h.1.1.2, hlimU.room, hlimU.al⟩ (hW.user v)
         (fun s c x hP hAt => hexit _ _ s c x hP hAt) (mainUW_monoS (hW.main v) fun _ h => h.1))
     · dsimp only [startN6, mainN0]; rw [startMain_run]
     · dsimp only [startN6, mainN0]; rw [startMain_run]; rfl

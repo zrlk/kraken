@@ -181,7 +181,7 @@ theorem hello1_main_pre_segW {W : Frag isa} {K : State → State → Prop}
   obtain ⟨⟨⟨h0, -⟩, hg1⟩, -⟩ := hin
   let lab := (_root_.Executable.labels exe).label
   have e5 : lab ".Lscc_rt_main.x0" = lab ".Lscc_rt_main.entry" + Int64.ofNat 5 := label_labelGapB hp hg1
-  refine SegW.seq (hello1_main_prologue_segW hp hend (nb := ⟨lab ".Lscc_rt_main.entry", mO, mJ J⟩) hF hR
+  refine SegW.seq (hello1_main_prologue_segW (hfs8 := fun σ c hJ => (hlimM σ c hJ).al) hp hend (nb := ⟨lab ".Lscc_rt_main.entry", mO, mJ J⟩) hF hR
     (by omega) (by omega) rfl (by show SO.le mO (oF 64) = true; decide) hW.pro ?_)
     (SegW.seq (Q := At exe endPc R F (mNC lab R J))
       ((seg_oneW (seg_ndW (n := mN0 lab R J) (by simp [mB0]) mB0_ok hF hR hlo hhi
@@ -377,7 +377,8 @@ theorem hello1_main_post_segW {W : Frag isa} {K : State → State → Prop}
     (hbpw : ∀ σx c, Jw σx c → σx.regs.get64 .rbp = R.addr (-8))
     (hok : ∀ s c σx, Jw σx c →
       At exe endPc R F ⟨(_root_.Executable.labels exe).label ".Lscc_rt_main.x1" + Int64.ofNat 4 + Int64.ofNat 4 +
-        Int64.ofNat 5, mO, fun _ _ => True⟩ s c → SysOk p ms s c (.exitGroup σx.regs.rax.toNat)) :
+        Int64.ofNat 5, mO, fun _ _ => True⟩ s c → SysOk p ms s c (.exitGroup σx.regs.rax.toNat))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc (mR R) (mF R F m0 σC) (rdX13 (_root_.Executable.labels exe).label Jp))
       (At exe endPc R F (mAb (_root_.Executable.labels exe).label)) := by
   let lab := (_root_.Executable.labels exe).label
@@ -387,7 +388,7 @@ theorem hello1_main_post_segW {W : Frag isa} {K : State → State → Prop}
   have e41 : lab ".Lscc_rt_main.x1" = lab ".Lscc_rt_main.x0" + Int64.ofNat 41 := label_labelGapB hp hg2
   obtain ⟨hR', hF'⟩ := mR_ok hR hF hlo hhi m0 σC
   refine SegW.seq (Q := At exe endPc R F (mS0 lab R σC Jr))
-    ((hello1_rodata_post_segW hp hend hF' hR' (by show (-208 : Int) ≤ -40; decide)
+    ((hello1_rodata_post_segW (hlbl8 := hlbl8) hp hend hF' hR' (by show (-208 : Int) ≤ -40; decide)
       (by show (8 : Int) ≤ 8; decide) (x := ⟨lab ".Lscc_rt_main.x0", ⟨8, []⟩, Jr⟩) rfl hW.rd hbp hra
       hmem h1 h2 h3 h4 hedge).mono_post fun s c h => ?_)
     (SegW.seq (Q := At exe endPc R F (mWC lab σC Jr))
@@ -656,7 +657,8 @@ theorem hello1_main_segW {W : Frag isa} {K : State → State → Prop}
         (mRdJ0 (mNC (_root_.Executable.labels exe).label R J).J σC) .x13).J σ c →
       Jp m0 σC σ c)
     (hP : ∀ m0 σC, MainPostP W K p lbl ms exe endPc R F m0 σC (Jp m0 σC) (J1 m0 σC) (J2 m0 σC) (J3 m0 σC)
-      (J4 m0 σC) (Jr m0 σC) (Jw m0 σC)) :
+      (J4 m0 σC) (Jr m0 σC) (Jw m0 σC))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_main", ⟨0, []⟩, J⟩)
       (fun s c => At exe endPc R F (mAb (_root_.Executable.labels exe).label) s c ∨
         ∃ m0 σC, At exe endPc (mR R) (mF R F m0 σC)
@@ -672,7 +674,7 @@ theorem hello1_main_segW {W : Frag isa} {K : State → State → Prop}
       (At exe endPc R F (mAb (_root_.Executable.labels exe).label)) :=
     SegW.exists_pre fun m0 => SegW.exists_pre fun σC =>
       let h := hP m0 σC
-      hello1_main_post_segW hp hend hF hR hlo hhi hK h.hW h.hbp h.hra h.hmem h.h1 h.h2 h.h3 h.h4 h.hedge h.hbpr
+      hello1_main_post_segW (hlbl8 := hlbl8) hp hend hF hR hlo hhi hK h.hW h.hbp h.hra h.hmem h.h1 h.h2 h.h3 h.h4 h.hedge h.hbpr
         h.hlimW h.hsvc h.hedgeW h.hbpw h.hok
   refine ⟨SegW.seq_left ((hello1_main_pre_segW hp hend hF hR hlo hhi hW hlimM hlimR hq hmem
     (hello1_main_hxa_of_post hJp hpost)).mono_post ?_) hS, hS⟩

@@ -42,26 +42,28 @@ include ht
 theorem instrSemInf_ldr {dst : RegOrZr .W64} {n : XReg} {i : Int64}
     (hc : CellAt (stOf t) (.instr ⟨.W64, .LDR dst (.addr ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩)⟩) sz)
     {a : BitVec 64} (ha : BitVec.ofInt 64 (((stOf t).st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
-    (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none) (hag : (stOf t).decls.AgreesAt a 8) :
+    (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
+    (hag : (stOf t).decls.AgreesAt a 8) :
     InstrSemInf A tid c c' ↔ ∃ ts v c1 th,
       (ts, v, c1) ∈ readSuccs A (ivOf t) (ctx0 tid t c.mem) .plain false ⟨a, 8⟩ ∧
       th ∈ finishInstr t (isaLSE2.deps t.st) (ivOf t)
         (after (stOf t) sz { (stOf t).st.1 with regs := (stOf t).st.1.regs.setRegOrZr dst (v.setWidth 64) }) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_load_iff A tid ht (exec_ldr_agrees hc ha hdm hag)
+  instrSemInf_load_iff A tid ht (exec_ldr_agrees hc ha hdm hal hag)
 
 /-- **`ldar`/`ldapr`/`ldaxr` `Xt, [Xn]`** (kind `k`, exclusivity `xcl`): one
 read of `⟨Xn, 8⟩`; `ldar` is `k = .acq`, `ldapr` is `k = .acqPc`. -/
 theorem instrSemInf_ldar {dst : RegOrZr .W64} {n : XReg} {k : LoadKind} {xcl : Bool}
     (hc : CellAt (stOf t) (.instr ⟨.W64, .LDAR k xcl .W64 dst (.low (.reg n) .W64)⟩) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem ((stOf t).st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 ((stOf t).st.1.regs.getXReg n).toBitVec = true)
     (hag : (stOf t).decls.AgreesAt ((stOf t).st.1.regs.getXReg n).toBitVec 8) :
     InstrSemInf A tid c c' ↔ ∃ ts v c1 th,
       (ts, v, c1) ∈ readSuccs A (ivOf t) (ctx0 tid t c.mem) k xcl ⟨((stOf t).st.1.regs.getXReg n).toBitVec, 8⟩ ∧
       th ∈ finishInstr t (isaLSE2.deps t.st) (ivOf t)
         (after (stOf t) sz { (stOf t).st.1 with regs := (stOf t).st.1.regs.setRegOrZr dst (v.setWidth 64) }) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_load_iff A tid ht (exec_ldar_agrees hc hdm hag)
+  instrSemInf_load_iff A tid ht (exec_ldar_agrees hc hdm hal hag)
 
 /-! ## Stores -/
 
@@ -69,25 +71,27 @@ theorem instrSemInf_ldar {dst : RegOrZr .W64} {n : XReg} {k : LoadKind} {xcl : B
 theorem instrSemInf_str {src : RegOrZr .W64} {n : XReg} {i : Int64}
     (hc : CellAt (stOf t) (.instr ⟨.W64, .STR src ⟨.low (.reg n) .W64, .imm ⟨.int64 i, none⟩⟩⟩) sz)
     {a : BitVec 64} (ha : BitVec.ofInt 64 (((stOf t).st.1.regs.getXReg n).toBitVec.toInt + i.toInt) = a)
-    (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none) (hag : (stOf t).decls.AgreesAt a 8) :
+    (hdm : Mem.loadInt (stOf t).st.1.dmem a 8 = none) (hal : EvTree.naturallyAligned 8 a = true)
+    (hag : (stOf t).decls.AgreesAt a 8) :
     InstrSemInf A tid c c' ↔ ∃ c1 th,
       c1 ∈ writeSuccs A tid ((ivOf t).forStore 0) (ctx0 tid t c.mem) .plain false ⟨a, 8⟩
         (((stOf t).st.1.regs.getRegOrZr src).setWidth 128) none ∧
       th ∈ finishInstr t (isaLSE2.deps t.st) (ivOf t) (after (stOf t) sz (stOf t).st.1) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_store_iff A tid ht (exec_str_agrees hc ha hdm hag)
+  instrSemInf_store_iff A tid ht (exec_str_agrees hc ha hdm hal hag)
 
 /-- **`stlr Xt, [Xn]`**: one release write to `⟨Xn, 8⟩`. -/
 theorem instrSemInf_stlr {src : RegOrZr .W64} {n : XReg}
     (hc : CellAt (stOf t) (.instr ⟨.W64, .STLR .W64 src (.low (.reg n) .W64)⟩) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem ((stOf t).st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 ((stOf t).st.1.regs.getXReg n).toBitVec = true)
     (hag : (stOf t).decls.AgreesAt ((stOf t).st.1.regs.getXReg n).toBitVec 8) :
     InstrSemInf A tid c c' ↔ ∃ c1 th,
       c1 ∈ writeSuccs A tid ((ivOf t).forStore 0) (ctx0 tid t c.mem) .rel false
         ⟨((stOf t).st.1.regs.getXReg n).toBitVec, 8⟩ (((stOf t).st.1.regs.getRegOrZr src).setWidth 128) none ∧
       th ∈ finishInstr t (isaLSE2.deps t.st) (ivOf t) (after (stOf t) sz (stOf t).st.1) c1 ∧
       CertOk A tid th c1.mem ∧ c' = c.withThread tid th c1.mem :=
-  instrSemInf_store_iff A tid ht (exec_stlr_agrees hc hdm hag)
+  instrSemInf_store_iff A tid ht (exec_stlr_agrees hc hdm hal hag)
 
 /-! ## Fences -/
 
@@ -109,6 +113,7 @@ operation `casOp Xs Xt` (no write when the comparison fails). -/
 theorem instrSemInf_cas {rs rt : RegOrZr .W64} {n : XReg} {k : RmwKind}
     (hc : CellAt (stOf t) (.instr ⟨.W64, .CAS k .W64 rs rt (.low (.reg n) .W64)⟩) sz)
     (hdm : Mem.loadInt (stOf t).st.1.dmem ((stOf t).st.1.regs.getXReg n).toBitVec 8 = none)
+    (hal : EvTree.naturallyAligned 8 ((stOf t).st.1.regs.getXReg n).toBitVec = true)
     (hag : (stOf t).decls.AgreesAt ((stOf t).st.1.regs.getXReg n).toBitVec 8) :
     InstrSemInf A tid c c' ↔ ∃ tr old c1 cf th,
       (tr, old, c1) ∈ readSuccs A (ivOf t) (rmwFenceOpt A (ctx0 tid t c.mem))
@@ -124,7 +129,7 @@ theorem instrSemInf_cas {rs rt : RegOrZr .W64} {n : XReg} {k : RmwKind}
       th ∈ finishInstr t (isaLSE2.deps t.st) (ivOf t)
         (after (stOf t) sz { (stOf t).st.1 with regs := (stOf t).st.1.regs.setRegOrZr rs (old.setWidth 64) }) cf ∧
       CertOk A tid th cf.mem ∧ c' = c.withThread tid th cf.mem :=
-  instrSemInf_rmw_iff A tid ht (exec_cas_agrees hc hdm hag)
+  instrSemInf_rmw_iff A tid ht (exec_cas_agrees hc hdm hal hag)
 
 /-- **`swp`/`ldadd`/… resolved**: after `access` resolves (`hag`), a
 `swp`/`ld<op>` tree is one RMW at `⟨Xn, 8⟩`. Stated once for the resolved

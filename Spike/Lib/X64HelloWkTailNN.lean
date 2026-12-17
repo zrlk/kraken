@@ -90,7 +90,8 @@ theorem seg_wkTailNN (hF : FStable R F) (hR : R.OK) (hlo : R.lo ≤ -96) (hhi : 
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .unpk))
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .x18)))
     (hZ : ∀ i, NodeZA Z exe endPc R F (NA (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) i)
-      (blkN i)) :
+      (blkN i))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .e))
       (fun s c => ∃ x, At exe endPc R F (E c2 rbp0 ra tp x) s c) := by
@@ -98,7 +99,7 @@ theorem seg_wkTailNN (hF : FStable R F) (hR : R.OK) (hlo : R.lo ≤ -96) (hhi : 
   cases i
   case e => wnode b0 b0_ok e PN.e; rw [N, b0_run]; whit PN.st
   case st =>
-    refine relStore_ndNNA (A := A) (fun s he hn => hcode.st s he hn) hdm (fun m σ c _ _ hJ => ?_) (hZ .st).toW
+    refine relStore_ndNNA (hlbl8 := hlbl8) (A := A) (fun s he hn => hcode.st s he hn) hdm (fun m σ c _ _ hJ => ?_) (hZ .st).toW
     obtain ⟨⟨rfl, hJ⟩, hc, ha⟩ := hJ
     refine ⟨by rw [bAddr, hc]; simp, d, a, b, e1, ty, tb, w, wb, ht, hev, hv, htag, hevb,
       by rw [ha]; exact hvb, ?_⟩
@@ -207,11 +208,12 @@ theorem seg_wkTailUNN (hF : FStable R F) (hR : R.OK) (hlo : R.lo ≤ -136) (hhi 
       CallerF R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .unpk) 0 (-40) 8 R' F' →
       ∀ rbp1 ra1, Int64.ofBitVec ra1 = (_root_.Executable.labels exe).label ".Lwc_worker.x1" →
       ∀ i, NodeZA Z exe endPc R' F' (Unpark.N (_root_.Executable.labels exe).label c1 c2 B rbp1 ra1 tp i)
-        (Unpark.blkN i)) :
+        (Unpark.blkN i))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F (N (_root_.Executable.labels exe).label c0 c1 c2 A B rbp0 ra tp (R.addr 0) .e))
       (fun s c => ∃ x, At exe endPc R F (E c2 rbp0 ra tp x) s c) :=
-  seg_wkTailNN hF hR (Int.le_trans hlo (by decide)) hhi hdm ht hev hv htag hevb hvb hc1 hcode
+  seg_wkTailNN (hlbl8 := hlbl8) hF hR (Int.le_trans hlo (by decide)) hhi hdm ht hev hv htag hevb hvb hc1 hcode
     (seg_unparkCallNN hF hR hlo hhi hK hS htp4 htu hhu hevu hvu hc2 hpcode hpentry hx18 hZU) hZ
 
 end ProofNNA

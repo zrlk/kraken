@@ -66,12 +66,15 @@ theorem exec_cmpX (st : State) (h : At st 5) :
   rfl
 
 /-- `movl (owner),%ecx` (position 4) with its machine data explicit. -/
-theorem exec_ldoX (st : State) (h : At st 4) (hdm : Mem.loadInt st.st.1.dmem (symTk2 "owner") 4 = none) :
+theorem exec_ldoX (st : State) (h : At st 4) (hdm : Mem.loadInt st.st.1.dmem (symTk2 "owner") 4 = none)
+    (hal : EvTree.naturallyAligned 4 (symTk2 "owner") = true) :
     isa.exec st = some (.load .plain false ⟨symTk2 "owner", 4⟩ fun v => .done (goto st
       { st.st.1 with regs := st.st.1.regs.set64 .rcx (BitVec.setWidth 64 (BitVec.setWidth 32 v)) } (pcA 5))) := by
+  have hal_ok0 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) false (by decide) hal
+  have hal_ok1 := Kraken.Promising.X64.atomicOK_of_aligned (n := 4) true (by decide) hal
   rw [show pcA 5 = st.st.2 + .ofNat (Kraken.Layout.size Directive 4) by
     rw [h.pc]; exact addrOf_step (by decide)]
-  x64cell h 4 tk2ImageV [tk2ImageV, tk2WorkerV] [label_spin, label_done, hdm, symTk2]
+  x64cell h 4 tk2ImageV [tk2ImageV, tk2WorkerV] [label_spin, label_done, hdm, symTk2, EvTree.accessChecked, hal_ok0, hal_ok1]
 
 /-- The loop cells' dependencies: `movl (owner),%ecx`, `cmpl %eax,%ecx`, `jne spin`. -/
 theorem deps_4 (st : State) (h : At st 4) : isa.deps st = { loadDefs := [.r .rcx] } := by
@@ -158,19 +161,19 @@ theorem noXcl {t : Thread isa} (hS : SInv t.st) : ∀ tree, isa.exec t.st = some
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · obtain ⟨md, -, -, h⟩ := exec_mov1 _ (hSt.at (by decide) (by decide) hpc)
     rw [h] at hex; cases hex; trivial
-  · obtain ⟨g, -, h⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx
+  · obtain ⟨g, -, h⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx hSt.ax
     rw [h] at hex; cases hex; exact fun _ => trivial
-  · rw [exec_ldoX _ (hSt.at (by decide) (by decide) hpc) hSt.dO] at hex; cases hex
+  · rw [exec_ldoX _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO] at hex; cases hex
     exact ⟨rfl, fun _ => trivial⟩
   · rw [exec_cmpX _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
   · rw [exec_jne _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
-  · obtain ⟨g, -, h⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨g, -, h⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [h] at hex; cases hex; exact ⟨rfl, fun _ => trivial⟩
   · obtain ⟨md, -, -, -, h⟩ := exec_addd _ (hSt.at (by decide) (by decide) hpc)
     rw [h] at hex; cases hex; trivial
-  · obtain ⟨v, md, -, -, -, h⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨v, md, -, -, -, h⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     rw [h] at hex; cases hex; exact fun _ => trivial
-  · obtain ⟨g, -, h⟩ := exec_inc _ (hSt.at (by decide) (by decide) hpc) hSt.dO
+  · obtain ⟨g, -, h⟩ := exec_inc _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO
     rw [h] at hex; cases hex; exact ⟨rfl, fun _ _ => trivial⟩
   · rw [exec_jmp _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; trivial
   · have := stepOne_end hSt hpc Arch.tso 0 default
@@ -207,7 +210,7 @@ theorem step_4 (hpc : t.st.st.2 = pcA 4) :
         prom := c'.prom }.setRegView (.r .rcx) ν ν := by
   have hat := hS.st.at (by decide) (by decide) hpc
   obtain ⟨tree, st, c', hex, hr, hfi, hm⟩ := stepOne_fi Arch.tso hs ho
-  rw [exec_ldoX _ hat hS.st.dO] at hex
+  rw [exec_ldoX _ hat hS.st.dO hS.st.aO] at hex
   obtain rfl := Option.some.inj hex
   rw [deps_4 _ hat] at hr hfi
   obtain ⟨ts, v, hx, rfl⟩ := run_load_ctx Arch.tso tid _ hr
@@ -287,7 +290,7 @@ theorem cut_4 {a₁ n : Nat} {q t : Thread isa} {oc : Outcome isa} {r : Thread i
   simp only [Prod.mk.injEq] at hxe
   obtain ⟨rfl, rfl, hc₂⟩ := hxe
   have hat := hqi.sinv.st.at (by decide) (by decide) hqpc
-  have hex := exec_ldoX _ hat hqi.sinv.st.dO
+  have hex := exec_ldoX _ hat hqi.sinv.st.dO hqi.sinv.st.aO
   have hr : .ok (goto q.st { q.st.st.1 with regs := q.st.st.1.regs.set64 .rcx (BitVec.setWidth 64
       (BitVec.setWidth 32 v)) } (pcA 5), c₂) ∈
       runTree Arch.tso tid (instrViews q (isa.deps q.st)) (ctx0 tid q mem)

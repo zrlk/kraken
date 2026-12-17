@@ -49,6 +49,7 @@ drops at every step, except where the run can be cut.
 under `WeakFairSemU ∧ MemFair`, with no extra hypothesis.
 -/
 import Kraken.Promising.LiveTreiberPpA64Runner
+import Kraken.Promising.SLR.ChainK.InfTwin
 import Kraken.Promising.LiveCertBoundedTreiber2P
 import Kraken.Promising.LiveCertBoundedSpinCas
 
@@ -140,7 +141,8 @@ theorem deps_14 (st : State) (h : AtD st 14) : isa.deps st = { condRegs := [.x 2
 set_option maxRecDepth 8192 in
 /-- `ldar x2, [x0]` at position `13`, with its load kind (acquire). -/
 theorem exec_ldar13 (st : State) (h : AtD st 13) {t : BitVec 64} (hag : st.decls.AgreesAt t 8)
-    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = t) (hdm : Mem.loadInt st.st.1.dmem t 8 = none)
+    (hal : EvTree.naturallyAligned 8 t = true) :
     isa.exec st = some (.load .acq false ⟨t, 8⟩
       fun v => .done (goto st { st.st.1 with regs := st.st.1.regs.setXReg .X2 (BitVec.setWidth 64 v) } (pcT 14))) := by
   have hnext : pcT 14 = st.st.2 + .ofNat (Kraken.Layout.size Directive 13) := by
@@ -156,7 +158,7 @@ theorem exec_ldar13 (st : State) (h : AtD st 13) {t : BitVec 64} (hag : st.decls
   simp only [Directive.interp, Instr.interp, Operation.interp]
   simp [toEv, RegOrSp.interpBase, MachineData.loadK, EvTree.map, Reg64s.getRegOrSp, Reg64s.getRegOrSp64,
     RegOrSp.base, MachineData.setRegOrZr, Reg64s.getXReg, goto, EvTree.access_empty, hx0, hdm,
-    EvTree.access_of_agreesAt hag]
+    EvTree.access_of_agreesAt hag, EvTree.accessChecked, atomicOK_eq, hal]
 
 section Spin
 
@@ -175,8 +177,10 @@ theorem step_13 (hi : 13 ∈ pcsR r) (hT : ds.AgreesAt t 8) (hpc : u.st.st.2 = p
         views := c'.views
         prom := c'.prom }.setRegView (.x 2) ν ν := by
   have hat : AtD u.st 13 := hS.at hi (by unfold endP; split <;> decide) hpc
+  have hal : EvTree.naturallyAligned 8 t = true := TreiberPpA64.okA hs ho (fun h => h) (fun h =>
+    TreiberPpA64.exec_ldar_f 13 (.inr rfl) _ hat hS.x0 hS.dt h)
   obtain ⟨tree, st, c', hex, hr, hfi, hm⟩ := stepOne_fi Arch.armv8 hs ho
-  rw [exec_ldar13 _ hat (by rw [hS.decls]; exact hT) hS.x0 hS.dt] at hex
+  rw [exec_ldar13 _ hat (by rw [hS.decls]; exact hT) hS.x0 hS.dt hal] at hex
   obtain rfl := Option.some.inj hex
   rw [deps_13 _ hat] at hr hfi
   obtain ⟨ts, v, hx, rfl⟩ := run_load_ctx Arch.armv8 tid _ hr
@@ -355,7 +359,7 @@ theorem rank_step {r tid : Nat} {u : Thread isa} {mem : Memory} {outs : List (Ex
     rfl | rfl | rfl | rfl
   · rw [show nextP 1 u.st.st.1 = 3 from rfl]; simp only [rk]; omega
   · -- 3: `LDAR`
-    obtain ⟨k, hex⟩ := exec_ldar 3 (.inl rfl) _ (hS.at hi (hne 3 (by decide) (by decide)) hpc) hdT hS.x0 hS.dt
+    obtain ⟨k, hex⟩ := okA hs ho (exec_ldar 3 (.inl rfl) _ (hS.at hi (hne 3 (by decide) (by decide)) hpc) hdT hS.x0 hS.dt) (exec_ldar_f 3 (.inl rfl) _ (hS.at hi (hne 3 (by decide) (by decide)) hpc) hS.x0 hS.dt)
     obtain ⟨ts, v, hst, hm, -, hr, h1, h2⟩ := load_window _ _ hf hex hs ho
     have hw := window_rank (Memory.Prefix.refl mem) hb hr h1 h2
     have hx : o.thread.st.st.1.regs.X2.toBitVec = BitVec.setWidth 64 v := by rw [hst]; simp
@@ -375,7 +379,7 @@ theorem rank_step {r tid : Nat} {u : Thread isa} {mem : Memory} {outs : List (Ex
   · rw [show nextP 5 u.st.st.1 = 6 from rfl]; simp only [rk]
     exact rank_body (hx2 (by decide) (by decide)) hN3 hc (by omega)
   · -- 6: `CASAL`
-    obtain ⟨k, hex⟩ := exec_casal 6 (.inl rfl) _ (hS.at hi (hne 6 (by decide) (by decide)) hpc) hdT hS.x0 hS.dt
+    obtain ⟨k, hex⟩ := okA hs ho (exec_casal 6 (.inl rfl) _ (hS.at hi (hne 6 (by decide) (by decide)) hpc) hdT hS.x0 hS.dt) (exec_casal_f 6 (.inl rfl) _ (hS.at hi (hne 6 (by decide) (by decide)) hpc) hS.x0 hS.dt)
     simp only [↓reduceIte] at hex
     obtain ⟨ts, v, hst, hr, h1, h2⟩ := rmw_window _ _ rfl hf hex hs ho
     have hw := window_rank (stepOne_dord _ hs ho).2.2.1 hb hr h1 h2
@@ -405,7 +409,7 @@ theorem rank_step {r tid : Nat} {u : Thread isa} {mem : Memory} {outs : List (Ex
   · rw [show nextP 9 u.st.st.1 = 11 from rfl]; simp [rk]
   · rw [stepOne_end' hS (by rw [hpc, (by unfold endP; split <;> simp_all [pcsR] : endP r = 11)])] at hs; cases hs
   · -- 13: `LDAR`
-    obtain ⟨k, hex⟩ := exec_ldar 13 (.inr rfl) _ (hS.at hi (hne 13 (by decide) (by decide)) hpc) hdT hS.x0 hS.dt
+    obtain ⟨k, hex⟩ := okA hs ho (exec_ldar 13 (.inr rfl) _ (hS.at hi (hne 13 (by decide) (by decide)) hpc) hdT hS.x0 hS.dt) (exec_ldar_f 13 (.inr rfl) _ (hS.at hi (hne 13 (by decide) (by decide)) hpc) hS.x0 hS.dt)
     obtain ⟨ts, v, hst, hm, -, hr, h1, h2⟩ := load_window _ _ hf hex hs ho
     have hw := window_rank (Memory.Prefix.refl mem) hb hr h1 h2
     have hx : o.thread.st.st.1.regs.X2.toBitVec = BitVec.setWidth 64 v := by rw [hst]; simp
@@ -446,7 +450,7 @@ theorem rank_step {r tid : Nat} {u : Thread isa} {mem : Memory} {outs : List (Ex
   · rw [show nextP 16 u.st.st.1 = 17 from rfl]; simp only [rk]
     exact rank_body (hx2 (by decide) (by decide)) hN3 hc (by omega)
   · -- 17: `CASAL`
-    obtain ⟨k, hex⟩ := exec_casal 17 (.inr rfl) _ (hS.at hi (hne 17 (by decide) (by decide)) hpc) hdT hS.x0 hS.dt
+    obtain ⟨k, hex⟩ := okA hs ho (exec_casal 17 (.inr rfl) _ (hS.at hi (hne 17 (by decide) (by decide)) hpc) hdT hS.x0 hS.dt) (exec_casal_f 17 (.inr rfl) _ (hS.at hi (hne 17 (by decide) (by decide)) hpc) hS.x0 hS.dt)
     simp only [show (17 = 6) = False by decide, ↓reduceIte] at hex
     obtain ⟨ts, v, hst, hr, h1, h2⟩ := rmw_window _ _ rfl hf hex hs ho
     have hw := window_rank (stepOne_dord _ hs ho).2.2.1 hb hr h1 h2
@@ -711,32 +715,42 @@ theorem treiber_pp_certBounded_runner (l : _root_.Layout) [Executable.ValidLayou
   treiber_pp_certBounded_gen (layout := l) (hag (t, 8) (by simp)) (hag (n, 4) (by simp)) (hag (n + 8, 8) (by simp))
     htn (fun _ => Inv.init (start0 hP).1 (start0 hP).2 (start1 (n := n) hQ).1 (start1 (n := n) hQ).2) InvH.init
 
-/-- **`treiber_pp.kl` is live on the fuel-free semantic machine**: from the
-start configurations of `treiber_pp_live_sem`, on every fuel-free trace that
-is weakly fair and memory fair, the pusher and the popper both reach their
-end addresses. No extra hypothesis: `treiber_pp_live_sem` at fuel `51`,
-transferred by `treiber_pp_certBounded`. -/
+/-- **`treiber_pp.kl` is live and fault-free on the fuel-free semantic
+machine**: from the start configurations of `treiber_pp_live_sem` (with its
+alignment premises), on every fuel-free trace that is weakly fair and memory
+fair, the pusher and the popper both reach their end addresses, and no
+configuration reachable on the fuel-free machine has a faulting step.
+`treiber_pp_live_sem` at fuel `51`, transferred by `treiber_pp_certBounded`,
+and at every fuel. -/
 theorem treiber_pp_live_semU (l : _root_.Layout) [Executable.ValidLayout (l treiberImageA)]
     (t n : BitVec 64) (htn : t ≠ n + 8) (hn : n ≠ 0) {sP sQ : isa.State} {initMem : List (Loc × Val)}
     (hP : StartPushW (layout := l) t n sP) (hQ : StartPopW (layout := l) t sQ)
-    (hT0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨t, 8⟩ = 0) :
+    (hT0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨t, 8⟩ = 0)
+    (hat : EvTree.naturallyAligned 8 t = true) (hn8 : EvTree.naturallyAligned 8 n = true)
+    (hI : ∀ p ∈ initMem, p.1.bytes = 8 →
+      p.2.setWidth 64 = 0 ∨ EvTree.naturallyAligned 8 (p.2.setWidth 64) = true) :
     LiveFromSemU Arch.armv8 (Config.init [sP, sQ] initMem)
-      (fun cfg => WeakFairSemU Arch.armv8 cfg ∧ MemFair Arch.armv8 cfg) (fun tid _ => tid < 2) Done :=
-  liveTransfer (treiber_pp_certBounded l t n htn hP hQ) (treiber_pp_live_sem l t n htn hn hP hQ hT0)
+      (fun cfg => WeakFairSemU Arch.armv8 cfg ∧ MemFair Arch.armv8 cfg) (fun tid _ => tid < 2) Done ∧
+      Config.FaultFreeSemInf Arch.armv8 (Config.init [sP, sQ] initMem : Config isa) :=
+  ⟨liveTransfer (treiber_pp_certBounded l t n htn hP hQ) (treiber_pp_live_sem l t n htn hn hP hQ hT0 hat hn8 hI).1,
+    Config.FaultFreeSemInf.of_forall fun _ => (treiber_pp_live_sem l t n htn hn hP hQ hT0 hat hn8 hI).2⟩
 
-/-- **`treiber_pp.kl` with the runner's declarations is live on the
-fuel-free semantic machine**: `treiber_pp_live_runner` at fuel `51`,
-transferred by `treiber_pp_certBounded_runner`. -/
+/-- **`treiber_pp.kl` with the runner's declarations is live and fault-free
+on the fuel-free semantic machine**: `treiber_pp_live_runner` at fuel `51`,
+transferred by `treiber_pp_certBounded_runner`, and at every fuel. -/
 theorem treiber_pp_live_runner_semU (l : _root_.Layout) [Executable.ValidLayout (l treiberImageA)]
-    {ds : Decls} (hsz : ds.StrictSized) (t n : BitVec 64) (hag : ds.AgreesOnA (treiberSA t n)) (htn : t ≠ n + 8)
+    {ds : Decls} (hsz : ds.StrictSized) (t n : BitVec 64) (hal : (treiberSA t n).Aligned)
+    (hag : ds.AgreesOnA (treiberSA t n)) (htn : t ≠ n + 8)
     (hn : n ≠ 0) {sP sQ : isa.State} {initMem : List (Loc × Val)} (hP : StartPushWD (layout := l) ds t n sP)
     (hQ : StartPopWD (layout := l) ds t sQ) (hdnQ : Mem.loadInt sQ.st.1.dmem (n + 8) 8 = none)
     (hT0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨t, 8⟩ = 0)
     (hN0 : (Config.init [sP, sQ] initMem).mem.initVal ⟨n + 8, 8⟩ = 0) :
     LiveFromSemU Arch.armv8 (Config.init [sP, sQ] initMem)
-      (fun cfg => WeakFairSemU Arch.armv8 cfg ∧ MemFair Arch.armv8 cfg) (fun tid _ => tid < 2) Done :=
-  liveTransfer (treiber_pp_certBounded_runner l t n hag htn hP hQ)
-    (treiber_pp_live_runner l hsz t n hag htn hn hP hQ hdnQ hT0 hN0)
+      (fun cfg => WeakFairSemU Arch.armv8 cfg ∧ MemFair Arch.armv8 cfg) (fun tid _ => tid < 2) Done ∧
+      Config.FaultFreeSemInf Arch.armv8 (Config.init [sP, sQ] initMem : Config isa) :=
+  ⟨liveTransfer (treiber_pp_certBounded_runner l t n hag htn hP hQ)
+    (treiber_pp_live_runner l hsz t n hal hag htn hn hP hQ hdnQ hT0 hN0).1,
+    Config.FaultFreeSemInf.of_forall fun _ => (treiber_pp_live_runner l hsz t n hal hag htn hn hP hQ hdnQ hT0 hN0).2⟩
 
 section
 open Kraken.Promising.SLR.EnvG.Treiber Kraken.Promising.SLR.EnvG.ConcreteTreiber
@@ -745,19 +759,22 @@ open Kraken.Promising.SLR.EnvG.Treiber Kraken.Promising.SLR.EnvG.ConcreteTreiber
 (`[pusherW0, popperW1]`, `wLayoutT`, `treiberInitMem`), no hypotheses. -/
 theorem treiber_pp_live_semU_concrete :
     LiveFromSemU Arch.armv8 (Config.init [pusherW0, popperW1] treiberInitMem)
-      (fun cfg => WeakFairSemU Arch.armv8 cfg ∧ MemFair Arch.armv8 cfg) (fun tid _ => tid < 2) Done :=
-  liveTransfer (treiber_pp_certBounded wLayoutT topAddr n1Addr (by decide) pusherW0_start popperW1_start)
-    (treiber_pp_live_sem_concrete 51)
+      (fun cfg => WeakFairSemU Arch.armv8 cfg ∧ MemFair Arch.armv8 cfg) (fun tid _ => tid < 2) Done ∧
+      Config.FaultFreeSemInf Arch.armv8 (Config.init [pusherW0, popperW1] treiberInitMem : Config isa) :=
+  ⟨liveTransfer (treiber_pp_certBounded wLayoutT topAddr n1Addr (by decide) pusherW0_start popperW1_start)
+    (treiber_pp_live_sem_concrete 51).1, Config.FaultFreeSemInf.of_forall fun f => (treiber_pp_live_sem_concrete f).2⟩
 
 /-- `treiber_pp_live_runner_semU` at the runner's exact configuration
 (`[pusherWD0, popperWD1]`, `treiberDeclsD`, `wLayoutT`, `treiberInitMem`), no
 hypotheses. -/
 theorem treiber_pp_live_runner_semU_concrete :
     LiveFromSemU Arch.armv8 (Config.init [pusherWD0, popperWD1] treiberInitMem)
-      (fun cfg => WeakFairSemU Arch.armv8 cfg ∧ MemFair Arch.armv8 cfg) (fun tid _ => tid < 2) Done :=
+      (fun cfg => WeakFairSemU Arch.armv8 cfg ∧ MemFair Arch.armv8 cfg) (fun tid _ => tid < 2) Done ∧
+      Config.FaultFreeSemInf Arch.armv8 (Config.init [pusherWD0, popperWD1] treiberInitMem : Config isa) :=
   have hag : treiberDeclsD.AgreesOnA (treiberSA topAddr n1Addr) := by decls_agrees_on_a
-  liveTransfer (treiber_pp_certBounded_runner wLayoutT topAddr n1Addr hag (by decide) pusherWD0_start
-    popperWD1_start) (treiber_pp_live_runner_concrete 51)
+  ⟨liveTransfer (treiber_pp_certBounded_runner wLayoutT topAddr n1Addr hag (by decide) pusherWD0_start
+    popperWD1_start) (treiber_pp_live_runner_concrete 51).1,
+    Config.FaultFreeSemInf.of_forall fun f => (treiber_pp_live_runner_concrete f).2⟩
 
 end
 

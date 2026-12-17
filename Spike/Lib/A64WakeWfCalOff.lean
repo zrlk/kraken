@@ -187,6 +187,14 @@ theorem hmN_W (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) (
   rw [he]
   exact Spike.Lib.A64Consumer.mapped_K0_of_mem fun j hj => hw.2 j hj
 
+/-- **`reserveW_wf`'s `hN8`**: `scc_rt_nthreads` is 8-aligned (`wordOk`), given A13's data part. -/
+theorem hN8_W (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) :
+    (ntA (Ly).lab).toNat % 8 = 0 := by
+  obtain ⟨he, hw, -⟩ := ntA_of hpw i (ntOff_of_a13 hpw i hA13)
+  simp only [wordOk, Bool.and_eq_true, decide_eq_true_eq] at hw
+  rw [he]
+  exact hw.1.1.2
+
 end Place
 
 /-- info: 'Spike.Lib.A64.WakePh.CalWf.hoffP_W' depends on axioms: [propext, Classical.choice, Quot.sound] -/

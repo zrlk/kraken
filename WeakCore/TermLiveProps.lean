@@ -85,6 +85,11 @@ theorem alloc_ext {k : Promises.Knobs} {arch : Arch} {lbl : AllocLabel} {us : Li
   let ⟨h1, h2⟩ := TermArch.allocBuf_ext lbl n zero s
   ⟨h1, h2⟩
 
+/-- (Lend) `allocBufL` extends memory (`allocBuf_ext`'s proof, `TermArch.fold_push_ext`). -/
+theorem allocBufL_memExt (lbl : AllocLabel) (n : Nat) (vals : List Val) (s : St) :
+    MemExt s.mem (allocBufL lbl n vals s).1.mem :=
+  TermArch.fold_push_ext _ _ _
+
 /-- The simp set that turns a membership in a nest of `flatMap`/`map`/`ol` into
 one implication per outcome, with the outcome substituted. -/
 macro "flat" : tactic => `(tactic|
@@ -226,7 +231,9 @@ theorem promise_ext (c : Cfg) (i : Nat) (a : Address) (v : Val) (w : Ts) :
 /-- (Dev) A havoc move extends memory. -/
 theorem havoc_ext {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (h : HavocStep k arch c i c') :
     MemExt c.mem c'.mem := by
-  obtain ⟨th, th', -, -, -, -, -, -, -, hm⟩ := h.st
+  rcases h.st with hA | ⟨th, th', -, -, -, -, -, -, -, hm⟩
+  · obtain ⟨_, _, _, _, _, -, -, -, hm, -⟩ := hA.buf
+    rw [hm]; exact allocBufL_memExt _ _ _ (stOf c.mem c.pairs _)
   rcases hm with ⟨e1, -⟩ | ⟨pw, nw, b, ex, rel, th'', hs, -⟩
   · rw [e1]; exact Promises.Sim.MemExt.refl _
   · exact (Promises.Sim.stepStore_ext k arch _ _ _ _ _ _ hs).1
@@ -864,6 +871,10 @@ theorem alloc_mono {k : Promises.Knobs} {arch : Arch} {lbl : AllocLabel} {us : L
 @[simp] theorem allocBuf_mono (lbl : AllocLabel) (n : Nat) (zero : Option (List Val)) (s : St) :
     Mono s (allocBuf lbl n zero s).1 := fun hc => allocCoh hc lbl n _
 
+/-- (Lend) `allocBufL` sets the views `newBuf` sets (`allocBuf_mono`'s proof, `allocCoh`). -/
+theorem allocBufL_mono (lbl : AllocLabel) (n : Nat) (vals : List Val) (s : St) :
+    Mono s (allocBufL lbl n vals s).1 := fun hc => allocCoh hc lbl n _
+
 macro "flatM" : tactic => `(tactic|
   simp (config := {contextual := true}) only [ol, Option.mem_toList,
     Option.bind_eq_some_iff, Option.map_eq_some_iff, List.mem_map, List.mem_flatMap,
@@ -1043,8 +1054,13 @@ theorem promise_coh (c : Cfg) (i : Nat) (a : Address) (v : Val) (w : Ts) (hc : C
 theorem havoc_coh {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (h : HavocStep k arch c i c')
     (hc : CfgCoh c) : CfgCoh c' ∧ CohLe c c' := by
   have he := havoc_ext h
-  obtain ⟨th, th', hth, hth', -, hsz, hoth, -, -, hm⟩ := h.st
+  obtain ⟨th, th', hth, hth', -, hsz, hoth, -⟩ := h.stF
   have hi : CohAt c'.mem th'.vs ∧ ∀ b, th.vs.coh b ≤ th'.vs.coh b := by
+    rcases h.st with hA | ⟨th1, th1', h1, h1', -, -, -, -, -, hm⟩
+    · obtain ⟨th1, th1', _, _, _, h1, h1', -, hmm, hvv, -⟩ := hA.buf
+      rw [hth] at h1; cases h1; rw [hth'] at h1'; cases h1'
+      rw [hmm, hvv]; exact allocBufL_mono _ _ _ _ (hc _ _ hth)
+    rw [hth] at h1; cases h1; rw [hth'] at h1'; cases h1'
     rcases hm with ⟨e1, e2, -⟩ | ⟨pw, nw, b, ex, rel, th'', hs, e2, -⟩
     · rw [e1, e2]; exact ⟨hc _ _ hth, fun _ => Nat.le_refl _⟩
     · rw [e2]; exact stepStore_coh hs (hc _ _ hth)

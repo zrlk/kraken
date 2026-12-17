@@ -13,15 +13,15 @@ trampolines that read the table's address from the TCB (`movq %fs:96, %r11; jmp 
 `toUnit` rewrites the emitter's items: it replaces those trampolines (exactly `emitKabi`'s items,
 from `scc_kabi_start` to `scc_kabi_end`) by the unit ones (`unitKabi`), and puts the table's
 section (`tableItems`) right after `scc_text_end`. Everything else is the emitter's, byte for
-byte; the labels of the text are the same but for the three trampolines of `Tcb.kabiSlotsDev`
+byte; the labels of the text are the same but for the trampolines of `Tcb.kabiSlotsDev`
 (which `kabiFirst` accepts), so `kabiFirst` and the safepoints are unchanged.
 `unitE` applies it to an emission (the GC tables are recomputed from the rewritten items, since
 the text's sizes change), and `emitAllUnit` is `Scc.Lower.X64.emitAll` followed by `unitE`.
 `scc-x64` runs `unitE` on every raw emission.
 
-Every unit has the 17 slots of `Tcb.kabiSlotsX64`, whether or not it uses device memory: the
+Every unit has the 24 slots of `Tcb.kabiSlotsX64`, whether or not it uses them: the
 trampolines of `Tcb.kabiSlotsDev` come after the others, still between `scc_kabi_start` and
-`scc_kabi_end`, and the table has 17 slots. The slot count is the ISA's, never the unit's.
+`scc_kabi_end`, and the table has 24 slots. The slot count is the ISA's, never the unit's.
 
 Untrusted: raw units are not certified (`Scc.Lower.Raw`).
 -/

@@ -112,7 +112,8 @@ theorem jpL_land {R : Region} {ms₀ : MemSide isaLSE2} {lab : Label → Int64} 
   rw [hu] at hle
   rw [hof] at hb
   rw [hw1] at hw
-  exact ⟨⟨by omega, by omega, by omega⟩, by omega, c', hN⟩
+  have hh8 : ms₀.heap % 8 = 0 := by first | exact q.2.heap8 | exact q.2.toS.heap8
+  exact ⟨⟨by omega, by omega, by omega, by omega⟩, by omega, c', hN⟩
 
 /-- **`nodeW_wrC_rdX1`'s `hin` at `jX1`**: the buffer's first word is in `l`'s range at `b`, inside the arena. -/
 theorem inArL_jX1 {ar : Spike.Lib.Arena} {L0 : Lbl} {ls0 : Lsize} {l : WeakMem.AllocLabel} {b n : Nat}
@@ -212,7 +213,7 @@ theorem hW_L1 (hpa : textProgram asm = .ok o.prog)
   have hcl := Spike.Lib.A64.HelloPh.ClH.cl (L := Ly)
   have har : (Spike.Lib.WakeOD.arW hpw IH).OK :=
     let h := Spike.Lib.A64.Rt.ArenaW.arOf_ok (Spike.Lib.PlaceW.link IH hpw) hc
-    ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt⟩
+    ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt, h.heap8⟩
   obtain ⟨hok, hal, -⟩ := Spike.Lib.A64.HelloPh.Land.fstable_FS hpw i0
   have hRlo : (RR).lo ≤ -288 := show (-helloLsw : Int) ≤ -288 by decide
   have hhi : (0 : Int) ≤ (RR).hi := show (0 : Int) ≤ 0 by decide

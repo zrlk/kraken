@@ -124,7 +124,8 @@ theorem hMainRH_of {Fr : X64HelloSpawnR.FrP}
   have h9 : r.toNat < pidMax := hP.2.2.2.2.2.2.2.2.1
   have hSR : SR w = ⟨d.1.mem.last, s'.mem.size, lbl, lsize⟩ := hR.pre.SR
   have hms' : RtOff lbl lsize (ms w) := by have := hms w; rw [hSR] at this; exact this
-  obtain ⟨th', hth', hmi⟩ := X64HelloMainClosedWS.main_closed_wsH hp hend hcl hM.hat hM.hRb hM.hRlo hM.hRhi
+  obtain ⟨th', hth', hmi⟩ := X64HelloMainClosedWS.main_closed_wsH
+    (hlbl8 := fun l a h => (hR.pre.inv1.mem.lbl_range l a h).1) hp hend hcl hM.hat hM.hRb hM.hRlo hM.hRhi
     hM.hR hM.htop h8 h9 hM.htP hM.hlP hM.hval hM.hloc hM.hin hM.hFR hM.hF hM.hlim hM.hdm (hK w) hM.hT hM.hown
     hM.hS hM.htp4 hM.hfp hM.hra hM.hexit hM.hwide hM.hmA hM.hmP hM.hmE hms'
   have e' : th' = th := by

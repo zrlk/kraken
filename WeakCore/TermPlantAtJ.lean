@@ -51,7 +51,7 @@ theorem plantIdx_thread {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Re
       (upd Tot i Tot') (upd HP i HP') c' := by
   intro j thj l cl hthj hsto hown hpf hkey
   have hpfrE : (CE η).pfr = Eg.pfr := by rw [Y.1]; rfl
-  have hext := (TermCert.tstep_appUp X.hr).2.1
+  have hext := (TermMain.tstep_appUpA X.hr).2.1
   have hmem : ∀ u, u < c.mem.size → c'.mem[u]? = c.mem[u]? := fun u hu => by
     rw [X.e1]
     exact (hext u c.mem[u] (Array.getElem?_eq_getElem hu)).trans (Array.getElem?_eq_getElem hu).symm
@@ -117,8 +117,8 @@ theorem plantIdx_thread {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Re
     exact TermPlantAtI.idxBody_keep h htm' (fun u hu => X.inv.plt j th u X.hth hu) hmem
       (fun t' m' ht' hm' _ _ => by
         rw [htm] at ht'; cases ht'; rw [hmP] at hm'; cases hm'; exact hNo)
-      (TermPlantAtF.tstep_fulCoh X.hr (hcc j th X.hth))
-      ((TermLiveProps.threadSteps_coh X.hc' hcc).2.2 j th r.2.2 X.hth X.e3) (hfpS j)
+      (TermPlantAtF.tstep_fulCohA X.hr (hcc j th X.hth))
+      ((TermMain.stepA_coh X.hc' hcc).2.2 j th r.2.2 X.hth X.e3) (hfpS j)
   · have hthj0 : c.ths[j]? = some thj := by rw [← X.ho j hji]; exact hthj
     have hkey0 : TermPlantAtT.KeyG Tot HP j l := by
       unfold TermPlantAtT.KeyG at hkey ⊢

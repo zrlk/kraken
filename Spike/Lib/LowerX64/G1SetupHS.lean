@@ -19,6 +19,7 @@ abort node's states are inside `Ab`, whose segment is an open premise).
 import Spike.Test.X64Hello1SetupOpenOfF
 import Spike.Lib.Src.ImmIn2
 import Spike.Lib.Src.NumQLower
+import Spike.Lib.Src.SFacts
 
 namespace Spike.Lib.LowerX64
 
@@ -166,6 +167,213 @@ structure SetupOpenG (Dt : State → Prop) (hp : Scc.Lower.Accepted2 p = true) (
       (Spike.Lib.X64.classify blk[k].1 = some (.jmp L) ∨ Spike.Lib.X64.classify blk[k].1 = some (.call L) ∨
         ∃ cc, Spike.Lib.X64.classify blk[k].1 = some (.jcc cc L)) → PosOff OP (Ly).lab ((Ly).lab L)
 
+set_option hygiene false in
+/-- The setup block's code facts at the `j`th compiled block `d` (`fnCode2OfPMe`'s type). -/
+local notation "CT" j:max d:max => FnCode2 (LY0).exe (LY0).prog (LY0).endPc
+  (fun ra => Spike.Lib.X64.PhRec.ph LY0 (Int64.ofBitVec ra).toBitVec.toNat =
+    Spike.Lib.X64.PhRec.ph LY0 ((LY0).lab raL).toBitVec.toNat)
+  (fun ra => CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab (Int64.ofBitVec ra))
+  (imms2Me Λ p) (TailAt2 p j) d
+
+/-- A context's shape (`FnSpecC2`'s context argument). -/
+local notation "CxT" => Region → (MachineData → Prop) → List TermRun.Frame → BitVec 64 → BitVec 64 → UInt64 →
+  (Ctl → Prop) → FragS isa → Prop
+
+set_option linter.unusedVariables false in
+/-- **The setup frame's open premises at abstract code facts and contexts**
+(`SetupOpenG` with the setup block's code facts `c` and its context `CxS`
+chosen instead of fixed to `fnCode2OfPMe` and `CxOkS … CxOk0 …`; `c`'s
+prologue and lowering facts as fields). -/
+structure SetupOpenGF (Dt : State → Prop) (J : InvS) (v : BitVec 64) (L D1 : Int) (fS : Nat) {j : Nat} {d : Decl}
+    (c : CT j d) (CxS : CxT) : Prop where
+  /-- The prologue's facts (`fnCode2OfPMe_spec`'s third). -/
+  hpro : ProOK LY0 d c
+  /-- The lowering's facts (`fnCode2OfPMe_spec2`). -/
+  hs2 : ∃ w : Spike.Lib.LowerNode.Low2, Spike.Lib.LowerNode.LowC2 p cfg.layout.obj d w ∧ c.na = w.na ∧
+    Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+      w.hp w.r ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs ∧
+    c.fr = frOf (Scc.Lower.X64.lowerAll cfg p).low.ir
+      (Spike.Lib.LowerShape.func2 (Scc.Lower.Names.user d.name) (Spike.Lib.LowerShape.paramsR d w.na) w.sc
+        w.hp w.r)
+  /-- The setup function's segment at the contexts `CxS`. -/
+  hs : FnSpecC2 (W2S J) (KT) p (fun _ => none) (fun _ => 0) (MSS J) CxS c
+  /-- The context at the setup frame at some aborts' fragment `Ab`, at the setup frame's bottom key. -/
+  hcx : ∀ (F' : MachineData → Prop) (g : WcG) (fr : TermRun.Frame), PREF F' g fr →
+    (SB J v D1 fS) ⟨j, RC, F', g.fp, g.ra, TP0, GR g fr⟩ [fr] →
+    ∃ Ab : FragS isa, CxS (RC) F' [fr] g.fp g.ra TP0 (GR g fr) Ab ∧
+      (∀ s c' fs', AbOf2 p (fun _ => none) c (rbR (RC)) F' [fr] g.fp g.ra (GR g fr) s c' fs' → Ab s c' fs') ∧
+      SegWS (W2S J) (KT) p (fun _ => none) (MSS J) Ab (fun _ _ _ => False)
+  /-- The setup function's construct blocks' jump and call targets off the write abort. -/
+  hTg : ∀ pc blk, SubCd (CdCLE OP (Spike.Lib.X64.PhRec.okPc LY0) (Spike.Lib.X64.PhRec.ph LY0) (LY0).lab
+      (Int64.ofBitVec ((Ly).lab (setupMC (setupWords2 p)).sp0).toBitVec)) pc blk →
+    Kind2 c.fr blk → ∀ k (hk : k < blk.length) L,
+      (Spike.Lib.X64.classify blk[k].1 = some (.jmp L) ∨ Spike.Lib.X64.classify blk[k].1 = some (.call L) ∨
+        ∃ cc, Spike.Lib.X64.classify blk[k].1 = some (.jcc cc L)) → PosOff OP (Ly).lab ((Ly).lab L)
+
+/-- **`SetupOpenG` is `SetupOpenGF`** at `fnCode2OfPMe` and the contexts
+`CxOkS … CxOk0` (`CxOkS.bot` at the bottom key). -/
+theorem SetupOpenG.toF {Dt : State → Prop} {hp : Scc.Lower.Accepted2 p = true} {J : InvS} {v : BitVec 64}
+    {L D1 : Int} {fS : Nat} {j : Nat} {d : Decl} {hd : (compiled2 p)[j]? = some d}
+    {CxOk0 : Nat → Region → (MachineData → Prop) → List TermRun.Frame → BitVec 64 → BitVec 64 → UInt64 →
+      (Ctl → Prop) → FragS isa → Prop} (HO : SetupOpenG h Dt hp J v L D1 fS hd CxOk0) :
+    SetupOpenGF h Dt J v L D1 fS (fnCode2OfPMe hp h Λ j d hd)
+      (CxOkS (p := p) (lbl := fun _ => none) (lsize := fun _ => 0) (fnCode2OfPMe hp h Λ) CxOk0 (SB J v D1 fS) j) where
+  hpro := (fnCode2OfPMe_spec hp h Λ j d hd).2.2
+  hs2 := fnCode2OfPMe_spec2 hp h Λ j d hd
+  hs := HO.hs
+  hcx := fun F' g fr hP hB =>
+    let ⟨Ab, h1, h2, h3⟩ := HO.hcx F' g fr hP hB
+    ⟨Ab, CxOkS.bot h1 hB, h2, h3⟩
+  hTg := HO.hTg
+
+/-- **The setup call's `hS` at the frame condition with `WordsNone`, from
+the open premises at an abstract aborts' fragment** (`hS_ofOpenF`'s proof,
+the callee's aborts' fragment `SetupOpenG.hcx`'s, the setup block's argument
+type from `SFacts`'s `setup2`; the setup block's code facts `c` and
+context `CxS` chosen by the open premises). -/
+theorem hS_ofOpenGF {Dt : State → Prop} (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty}
+    (hty : Scc.Lower.setupOf p = some ty)
+    {L D1 : Int} {fS : Nat} (hfD : (fS : Int) + 48 ≤ D1) (hL0 : 8 ≤ L) (hLm : L ≤ 16384)
+    (hL8 : L % 8 = 0) (hD0 : 0 ≤ D1) (hD18 : D1 % 8 = 0)
+    (hL1 : 8 + 8 + (setupMC (setupWords2 p)).Z.toInt + 8 + D1 ≤ L)
+    (hrow : ∀ f, f ∈ (Scc.Lower.X64.lowerAll cfg p).low.ir.funcs → f.checkStack = true →
+      f.name = Scc.Lower.Names.user "rodata" → (frOf (Scc.Lower.X64.lowerAll cfg p).low.ir f).size = fS)
+    (J : InvS) (v : BitVec 64)
+    (HOp : ∀ j d, (compiled2 p)[j]? = some d → d.name = "rodata" →
+      ∃ (c : CT j d) (CxS : CxT), SetupOpenGF h Dt J (TOP) L D1 fS c CxS) :
+    SetupCallWSB (W2S J) (KT) p
+      (fun _ => none) (MSS J) (Ly).exe (Ly).endPc (RS v) (FS v)
+      (setupMC (setupWords2 p)).setup (setupMC (setupWords2 p)).Z D1 (Int64.ofInt fS) (SRetR (fun _ => none) ty)
+      ((Ly).lab (setupMC (setupWords2 p)).sp0).toBitVec C0 TP0
+      (SetupGF p (Ly).lab ((MSS J) []) (RS v) (FS v) (setupMC (setupWords2 p)) D1 (Int64.ofInt fS)
+        ⟨TOP - 8#64, TP0, C0⟩ (TP0).toBitVec) := by
+  -- off the first stack's top, no state is in the switch region's frame condition (`swF`)
+  refine (Classical.em (v = TOP)).elim (fun hv => ?pos) (fun hv => ?neg)
+  case neg =>
+    intro F' _ _ hFF _ _ _ _ _ _
+    refine ⟨fun _ _ _ => False, fun s c fs hP => ?_, fun _ _ _ h => h.elim, fun _ _ _ h => h.elim⟩
+    obtain ⟨⟨-, -, -, -, σ, -, hF, -⟩, -⟩ := hP
+    exact hv (hFF _ hF).1.1.2.1.1
+  subst hv
+  -- the setup block `rodata` takes `Unit` (`setup2`)
+  have hu : ∀ dr, p.find? (·.name == "rodata") = some dr → dr.argTy = .unit :=
+    fun _ hfr => (H.setupSig hty hfr).1
+  obtain ⟨dr, hf, hrt⟩ := H.rodataD hty
+  obtain ⟨j, hd, hn⟩ := Spike.Lib.LowerNode.rodata_compiled2 hf
+  obtain ⟨c, CxS, HO⟩ := HOp j dr hd hn
+  obtain ⟨w, hLw, hna, hmem, hcx⟩ := HO.hs2
+  have hframe : c.fr.size = fS := by
+    rw [hcx]; exact hrow _ hmem rfl (by show Scc.Lower.Names.user dr.name = _; rw [hn])
+  have hna0 : c.na = 0 := by
+    have h1 := hLw.1
+    rw [hu dr hf] at h1
+    exact hna.trans (Option.some.inj (h1.symm.trans rfl))
+  have hL : PosOff (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog (Ly).lab
+      ((Ly).lab (proL c.fr)) := by
+    obtain ⟨n, hst⟩ := mem_starts (Scc.Lower.X64.lowerAll cfg p).low.ir 0 hmem
+    have hok := Scc.Cert.Code1X64.fnOk1_of_fnCode1Ok
+      (Scc.Cert.PlaceOK.X64.fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p sizes labelOffs)) hst rfl
+    rw [hcx]
+    exact posOff_proL_of_fnOk1 hok (labelOf_user_not_abLabs _ _) _
+  have hc0 : C0 = Spike.Lib.Ctl.mk Scc.Sem.SrcSem.setupTerm [("me", .ptr .pub .void,
+      [meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs)]), ("u", .unit, [])]
+      none := by
+    simp only [th02, hty]
+  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2F h H hs') (rtCodeOkS_setupWords2F h H hs')).1
+  have hZ := setupMC_Z _ hsw
+  have hpN := H.zb
+  -- the setup call's return point (`scc_rt_main`'s marshalling block at `sp0`) is off the write abort
+  have hraP : PosOff OP (Ly).lab ((Ly).lab (setupMC (setupWords2 p)).sp0) := by
+    have hin := Spike.Lib.X64.Rt.mainSIn_of_okS (rtCodeOkS_setupWords2F h H hs')
+    simp only [Spike.Lib.X64.Rt.mainSIn, Bool.and_eq_true] at hin
+    have h0 := posOff_of_blockAtB (lab := (Ly).lab) hin.1.1.2 (by simp only [setupMC]; decide)
+      (by simp [Spike.Lib.X64.Rt.marshal] <;> omega)
+    rwa [Spike.Lib.X64.Flow.ofNat_zero'] at h0
+  rw [← hrt]
+  refine setupCallWSB_ofPlaceOKC h (hL8 := by first | (rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) | (rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))) (Λw := (Ly).Λ) c
+    HO.hpro (raOk_setup _ _) HO.hs (hu dr hf) hna0
+    (by rw [c.hfn, hn]; rfl) (by rw [hframe]) hc0 ?_ ?_ hL
+    (Spike.Lib.LowerNode.imms2Me_setupK hty) (valRep_meW2_of_placeOKAt h _) ?_ (fun _ hm => hm.1.2.1.2)
+    (Spike.Lib.X64.Rt.rS0_sub _) (Spike.Lib.X64.Rt.fitS_of_sub _ (Spike.Lib.X64.Rt.rS0_sub _)) hpN ?_
+  · intro cE fr hct
+    have hcall := callTo_setupTerm (p := p) (c0 := C0) (by rw [hc0]) (by rw [hc0]; rfl) hf
+    exact (CallTo.unique hct hcall).1
+  · intro _ _ _ hl
+    revert hl
+    dsimp only [MSAt]
+    generalize ab2 p _ = ab
+    cases ab <;> exact fun hl => ⟨hl.rt, hl.mp, hl.unmapped, hl.room, hl.al⟩
+  · rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]
+    exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
+  · intro F' hR0 hF' hFF g fr hra htp hct hGF hbase
+    have hSB := fun j G0 => setupBot_ofGF hGF hbase j G0
+    -- the regions: the switch region, its callee `RS v`, the setup call's `RC`
+    have hok : (swR (TOP) (-L) 0).OK := by
+      rw [Spike.Lib.X64.Rt.stacksA_lab0]; exact Spike.Lib.X64.Rt.rt_hokD _ (by omega) hLm
+    have htop8 : (TOP).toNat % 8 = 0 := by
+      rw [Spike.Lib.X64.Rt.stacksA_lab0]; have := Spike.Lib.X64.Rt.rt_h16 (Ly); omega
+    have hR1 : (RS (TOP)).OK :=
+      Region.callee_ok hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
+        (by show _ ≤ (0 : Int); omega)
+    have hb1 : ((RS (TOP)).base.toNat : Int) = (TOP).toNat - 8 :=
+      Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
+    have hb8 : (RS (TOP)).base.toNat % 8 = 0 := by omega
+    have hbc := Region.callee_base (hi' := 8) (kc := -8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0)
+      (lo' := -D1) hR1 (by show 8 - L ≤ _; omega) (by omega) (by show _ < (8 : Int); omega)
+    have hlo0 : ((RS (TOP)).callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8).lo ≤
+        -8 - (c.fr.size : Int) := by
+      show -D1 ≤ _; rw [hframe]; omega
+    have hhi0 : (8 : Int) ≤ ((RS (TOP)).callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8).hi := by
+      show (8 : Int) ≤ 8; exact Int.le_refl _
+    have hFO0 : ∀ m, F' m → StackOff (rS0 (Ly))
+        ((RS (TOP)).callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8) m := fun m hm =>
+      Spike.Lib.X64.Rt.stackOff_callee hR1 hb8 (by show (8 - L) % 8 = 0; omega)
+        (by show (8 : Int) % 8 = 0; decide) (by show 8 - L ≤ _; omega) (by omega)
+        (by show _ < (8 : Int); omega) (by omega)
+        (Spike.Lib.X64.Rt.stackOff_callee hok htop8 (by show (-L) % 8 = 0; omega)
+          (by show (0 : Int) % 8 = 0; rfl) (by show -L ≤ _; omega) (by omega)
+          (by show _ < (0 : Int); omega) (by decide) (hFF m hm).1.1.2.2 (hFF m hm).1.2)
+        (hFF m hm).2
+    -- the body's blocks inside `W2` in the rebased region (`cxBlk2_ofFn`)
+    obtain ⟨hF2, hR2, hlo2, hhi2⟩ := rbR_facts hF' hR0 hlo0 hhi0
+    have hb2 := rbR_base hR0 (by omega) (by omega)
+    have hblk : CxBlk2 (W2S J) (KT) p (fun _ => none) (fun _ => 0) c
+        (rbR ((RS (TOP)).callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8)) F' [fr] g.fp g.ra
+        (GR g fr) :=
+      cxBlk2_ofFn (Λ := (Ly).Λ) (Spike.Lib.X64.PhRec.instOk_ofPlaceOK h (Scc.Lower.imms2Of p) (rS := rS0 (Ly)))
+      (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) hpN c hF2 hR2
+      (by omega) hlo2 hhi2 (by show (-D1 + 8) % 8 = 0; omega) (by show ((8 : Int) + 8) % 8 = 0; decide)
+      (Spike.Lib.X64.Rt.rS0_sub _) (Spike.Lib.X64.Rt.fitS_of_sub _ (Spike.Lib.X64.Rt.rS0_sub _))
+      (fun m hm => stackOff_rbR hR0 (by omega) (by omega) (hFO0 m hm))
+      (fun s _ => framesPlaced_setupF h H hty hct s)
+      (G0 := GR g fr) (fun _ hc => FrOk2.runM hpN hc (FrOk2.step hpN (hct.step []) (hf0_start2 hty _)))
+      (fp := g.fp) (ra := g.ra) (fun _ _ h => h) (by rw [hra, Int64.ofBitVec_toBitVec]; exact hraP)
+      (by rw [hra]; exact HO.hTg)
+
+    have hB := htp ▸ hSB j (GR g fr)
+    obtain ⟨Ab, hcx0, hAbI, hAbS⟩ := HO.hcx F' g fr ⟨hR0, hF', hFF, hra, htp, hct, hbase⟩ hB
+    refine ⟨GR g fr, Ab,
+      fun he => {
+        hcx := hcx0
+        hF := hF'
+        hR := hR0
+        hlo := by
+          show -D1 ≤ -8 - (c.fr.size : Int)
+          rw [hframe]; omega
+        hhi := by show (8 : Int) ≤ 8; exact Int.le_refl _
+        hG0 := fun _ _ h1 h2 => h1.trans h2
+        hW := hblk.1
+        hWp := hblk.2
+        hab := fun c0 hc0' _ _ hA => hAbI _ _ _ ⟨rfl, c0, hc0', hA⟩
+        hg0 := .refl _
+        hedge := he
+        hR8 := by omega
+        hl := by show (-D1) % 8 = 0; omega
+        hh := by show (8 : Int) % 8 = 0; rfl
+        hFO := hFO0 },
+      FrOk2.step hpN (hct.step []) (hf0_start2 hty _), hAbS⟩
+
 /-- **The setup call's `hS` at the frame condition with `WordsNone`, from
 the open premises at an abstract aborts' fragment** (`hS_ofOpenF`'s proof,
 the callee's aborts' fragment `SetupOpenG.hcx`'s, the setup block's argument
@@ -185,146 +393,29 @@ theorem hS_ofOpenG {Dt : State → Prop} (hp : Scc.Lower.Accepted2 p = true) {ty
       (setupMC (setupWords2 p)).setup (setupMC (setupWords2 p)).Z D1 (Int64.ofInt fS) (SRetR (fun _ => none) ty)
       ((Ly).lab (setupMC (setupWords2 p)).sp0).toBitVec C0 TP0
       (SetupGF p (Ly).lab ((MSS J) []) (RS v) (FS v) (setupMC (setupWords2 p)) D1 (Int64.ofInt fS)
-        ⟨TOP - 8#64, TP0, C0⟩ (TP0).toBitVec) := by
-  -- off the first stack's top, no state is in the switch region's frame condition (`swF`)
-  refine (Classical.em (v = TOP)).elim (fun hv => ?pos) (fun hv => ?neg)
-  case neg =>
-    intro F' _ _ hFF _ _ _ _ _ _
-    refine ⟨fun _ _ _ => False, fun s c fs hP => ?_, fun _ _ _ h => h.elim, fun _ _ _ h => h.elim⟩
-    obtain ⟨⟨-, -, -, -, σ, -, hF, -⟩, -⟩ := hP
-    exact hv (hFF _ hF).1.1.2.1.1
-  subst hv
-  -- the setup block `rodata` takes `Unit` (`setup2`)
-  have hu : ∀ dr, p.find? (·.name == "rodata") = some dr → dr.argTy = .unit := by
-    intro dr hfr
-    have hds : Scc.Lower.decls2 [] (Scc.Lower.setupOf p) (Scc.Lower.hasPrint p) p = true := by
-      simp only [Scc.Lower.Accepted2, Bool.and_eq_true] at hp; exact hp.1.1.1.1.1.1.1.2
-    have hrn : dr.name = "rodata" := by simpa using List.find?_some hfr
-    obtain ⟨E', hE'⟩ := Spike.Lib.LowerNode.decl2_of_decls2 hds dr (List.mem_of_find?_eq_some hfr)
-    have hpe' : Scc.Lower.isPrintExt dr = false := by simp [Scc.Lower.isPrintExt, hrn]
-    have hnl' : (Scc.Lower.hasPrint p && "rodata" == "printL") = false := by simp
-    simp only [Scc.Lower.decl2, hpe', hrn, hnl', hty, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true] at hE'
-    have hmr : ("rodata" == "main") = false := by decide
-    simp only [hmr, Bool.false_eq_true, ↓reduceIte] at hE'
-    unfold Scc.Lower.setup2 at hE'
-    simp only [Bool.and_eq_true, beq_iff_eq] at hE'
-    obtain ⟨⟨⟨⟨⟨⟨-, -⟩, hat⟩, -⟩, -⟩, -⟩, -⟩ := hE'
-    exact hat
-  obtain ⟨dr, hf, hrt⟩ := Spike.Lib.LowerNode.rodata_of_setupOf hp hty
-  obtain ⟨j, hd, hn⟩ := Spike.Lib.LowerNode.rodata_compiled2 hf
-  obtain ⟨CxOk0, HO⟩ := H j dr hd hn
-  obtain ⟨w, hLw, hna, hmem, hcx⟩ := fnCode2OfPMe_spec2 hp h Λ j dr hd
-  have hframe : (fnCode2OfPMe hp h Λ j dr hd).fr.size = fS := by
-    rw [hcx]; exact hrow _ hmem rfl (by show Scc.Lower.Names.user dr.name = _; rw [hn])
-  have hna0 : (fnCode2OfPMe hp h Λ j dr hd).na = 0 := by
-    have h1 := hLw.1
-    rw [hu dr hf] at h1
-    exact hna.trans (Option.some.inj (h1.symm.trans rfl))
-  have hL : PosOff (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs).prog (Ly).lab
-      ((Ly).lab (proL (fnCode2OfPMe hp h Λ j dr hd).fr)) := by
-    obtain ⟨n, hst⟩ := mem_starts (Scc.Lower.X64.lowerAll cfg p).low.ir 0 hmem
-    have hok := Scc.Cert.Code1X64.fnOk1_of_fnCode1Ok
-      (Scc.Cert.PlaceOK.X64.fnCode1_of_placeOKAt h (lowerAll_place_ir cfg p sizes labelOffs)) hst rfl
-    rw [hcx]
-    exact posOff_proL_of_fnOk1 hok (labelOf_user_not_abLabs _ _) _
-  have hc0 : C0 = Spike.Lib.Ctl.mk Scc.Sem.SrcSem.setupTerm [("me", .ptr .pub .void,
-      [meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.X64.lowerAll cfg p) sizes labelOffs)]), ("u", .unit, [])]
-      none := by
-    simp only [th02, hty]
-  have hs' : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
-  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2 h hp hs') (rtCodeOkS_setupWords2 h hp hs')).1
-  have hZ := setupMC_Z _ hsw
-  have hpN := Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp
-  -- the setup call's return point (`scc_rt_main`'s marshalling block at `sp0`) is off the write abort
-  have hraP : PosOff OP (Ly).lab ((Ly).lab (setupMC (setupWords2 p)).sp0) := by
-    have hin := Spike.Lib.X64.Rt.mainSIn_of_okS (rtCodeOkS_setupWords2 h hp hs')
-    simp only [Spike.Lib.X64.Rt.mainSIn, Bool.and_eq_true] at hin
-    have h0 := posOff_of_blockAtB (lab := (Ly).lab) hin.1.1.2 (by simp only [setupMC]; decide)
-      (by simp [Spike.Lib.X64.Rt.marshal] <;> omega)
-    rwa [Spike.Lib.X64.Flow.ofNat_zero'] at h0
-  rw [← hrt]
-  refine setupCallWSB_ofPlaceOKC h (Λw := (Ly).Λ) (fnCode2OfPMe hp h Λ j dr hd)
-    (fnCode2OfPMe_spec hp h Λ j dr hd).2.2 (raOk_setup _ _) HO.hs (hu dr hf) hna0
-    (by rw [(fnCode2OfPMe hp h Λ j dr hd).hfn, hn]; rfl) (by rw [hframe]) hc0 ?_ ?_ hL
-    (Spike.Lib.LowerNode.imms2Me_setupK hty) (valRep_meW2_of_placeOKAt h _) ?_ (fun _ hm => hm.1.2.1.2)
-    (Spike.Lib.X64.Rt.rS0_sub _) (Spike.Lib.X64.Rt.fitS_of_sub _ (Spike.Lib.X64.Rt.rS0_sub _)) hpN ?_
-  · intro cE fr hct
-    have hcall := callTo_setupTerm (p := p) (c0 := C0) (by rw [hc0]) (by rw [hc0]; rfl) hf
-    exact (CallTo.unique hct hcall).1
-  · intro _ _ _ hl
-    revert hl
-    dsimp only [MSAt]
-    generalize ab2 p _ = ab
-    cases ab <;> exact fun hl => ⟨hl.rt, hl.mp, hl.unmapped, hl.room⟩
-  · rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]
-    exact ((Ly).words_mapped _ ((Ly).fld_mem (by decide))).2.1
-  · intro F' hR0 hF' hFF g fr hra htp hct hGF hbase
-    have hSB := fun j G0 => setupBot_ofGF hGF hbase j G0
-    -- the regions: the switch region, its callee `RS v`, the setup call's `RC`
-    have hok : (swR (TOP) (-L) 0).OK := by
-      rw [Spike.Lib.X64.Rt.stacksA_lab0]; exact Spike.Lib.X64.Rt.rt_hokD _ (by omega) hLm
-    have htop8 : (TOP).toNat % 8 = 0 := by
-      rw [Spike.Lib.X64.Rt.stacksA_lab0]; have := Spike.Lib.X64.Rt.rt_h16 (Ly); omega
-    have hR1 : (RS (TOP)).OK :=
-      Region.callee_ok hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-        (by show _ ≤ (0 : Int); omega)
-    have hb1 : ((RS (TOP)).base.toNat : Int) = (TOP).toNat - 8 :=
-      Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-    have hb8 : (RS (TOP)).base.toNat % 8 = 0 := by omega
-    have hbc := Region.callee_base (hi' := 8) (kc := -8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0)
-      (lo' := -D1) hR1 (by show 8 - L ≤ _; omega) (by omega) (by show _ < (8 : Int); omega)
-    have hlo0 : ((RS (TOP)).callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8).lo ≤
-        -8 - ((fnCode2OfPMe hp h Λ j dr hd).fr.size : Int) := by
-      show -D1 ≤ _; rw [hframe]; omega
-    have hhi0 : (8 : Int) ≤ ((RS (TOP)).callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8).hi := by
-      show (8 : Int) ≤ 8; exact Int.le_refl _
-    have hFO0 : ∀ m, F' m → StackOff (rS0 (Ly))
-        ((RS (TOP)).callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8) m := fun m hm =>
-      Spike.Lib.X64.Rt.stackOff_callee hR1 hb8 (by show (8 - L) % 8 = 0; omega)
-        (by show (8 : Int) % 8 = 0; decide) (by show 8 - L ≤ _; omega) (by omega)
-        (by show _ < (8 : Int); omega) (by omega)
-        (Spike.Lib.X64.Rt.stackOff_callee hok htop8 (by show (-L) % 8 = 0; omega)
-          (by show (0 : Int) % 8 = 0; rfl) (by show -L ≤ _; omega) (by omega)
-          (by show _ < (0 : Int); omega) (by decide) (hFF m hm).1.1.2.2 (hFF m hm).1.2)
-        (hFF m hm).2
-    -- the body's blocks inside `W2` in the rebased region (`cxBlk2_ofFn`)
-    obtain ⟨hF2, hR2, hlo2, hhi2⟩ := rbR_facts hF' hR0 hlo0 hhi0
-    have hb2 := rbR_base hR0 (by omega) (by omega)
-    have hblk : CxBlk2 (W2S J) (KT) p (fun _ => none) (fun _ => 0) (fnCode2OfPMe hp h Λ j dr hd)
-        (rbR ((RS (TOP)).callee (-8 - (setupMC (setupWords2 p)).Z.toInt - 8 - 0) (-D1) 8)) F' [fr] g.fp g.ra
-        (GR g fr) :=
-      cxBlk2_ofFn (Λ := (Ly).Λ) (Spike.Lib.X64.PhRec.instOk_ofPlaceOK h (Scc.Lower.imms2Of p) (rS := rS0 (Ly)))
-      (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) hpN (fnCode2OfPMe hp h Λ j dr hd) hF2 hR2
-      (by omega) hlo2 hhi2 (by show (-D1 + 8) % 8 = 0; omega) (by show ((8 : Int) + 8) % 8 = 0; decide)
-      (Spike.Lib.X64.Rt.rS0_sub _) (Spike.Lib.X64.Rt.fitS_of_sub _ (Spike.Lib.X64.Rt.rS0_sub _))
-      (fun m hm => stackOff_rbR hR0 (by omega) (by omega) (hFO0 m hm))
-      (fun s _ => framesPlaced_setup h hp hty hct s)
-      (G0 := GR g fr) (fun _ hc => FrOk2.runM hpN hc (FrOk2.step hpN (hct.step []) (hf0_start2 hty _)))
-      (fp := g.fp) (ra := g.ra) (fun _ _ h => h) (by rw [hra, Int64.ofBitVec_toBitVec]; exact hraP)
-      (by rw [hra]; exact HO.hTg)
+        ⟨TOP - 8#64, TP0, C0⟩ (TP0).toBitVec) :=
+  hS_ofOpenGF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty hfD hL0 hLm hL8 hD0 hD18 hL1 hrow J v
+    fun j d hd hn => let ⟨_, HO⟩ := H j d hd hn; ⟨_, _, HO.toF⟩
 
-    have hB := htp ▸ hSB j (GR g fr)
-    obtain ⟨Ab, hcx0, hAbI, hAbS⟩ := HO.hcx F' g fr ⟨hR0, hF', hFF, hra, htp, hct, hbase⟩ hB
-    refine ⟨GR g fr, Ab,
-      fun he => {
-        hcx := CxOkS.bot hcx0 hB
-        hF := hF'
-        hR := hR0
-        hlo := by
-          show -D1 ≤ -8 - ((fnCode2OfPMe hp h Λ j dr hd).fr.size : Int)
-          rw [hframe]; omega
-        hhi := by show (8 : Int) ≤ 8; exact Int.le_refl _
-        hG0 := fun _ _ h1 h2 => h1.trans h2
-        hW := hblk.1
-        hWp := hblk.2
-        hab := fun c0 hc0' _ _ hA => hAbI _ _ _ ⟨rfl, c0, hc0', hA⟩
-        hg0 := .refl _
-        hedge := he
-        hR8 := by omega
-        hl := by show (-D1) % 8 = 0; omega
-        hh := by show (8 : Int) % 8 = 0; rfl
-        hFO := hFO0 },
-      FrOk2.step hpN (hct.step []) (hf0_start2 hty _), hAbS⟩
+/-- **The open premises at every choice of the bounds** at abstract code
+facts and contexts (`OpenSG` at `SetupOpenGF`). -/
+def OpenSGF (E : Entry) (El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa) (Dt : State → Prop) :
+    Prop :=
+  ∀ (L D1 D2 : Int) (lS lM : String) (fS nS fM nM : Nat),
+    Bounds2 cfg p sizes labelOffs (Ly) L D1 D2 lS lM fS nS fM nM →
+    ∀ J : InvS, StJ J → ∀ j d, (compiled2 p)[j]? = some d → d.name = "rodata" →
+      ∃ (c : CT j d) (CxS : CxT), SetupOpenGF h Dt J (TOP) L D1 fS c CxS
+
+/-- **`HSBVF` from the open premises at abstract code facts and contexts**
+(`hS_ofOpenGF` at each choice of the bounds), for any program with
+`SFacts` and a setup block. -/
+theorem hSBVF_ofOpenSGF (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa} {Dt : State → Prop}
+    (HO : OpenSGF h E El Dt) : HSBVF h ty E El Dt := by
+  intro L D1 D2 lS lM fS nS fM nM hB J hJ v
+  obtain ⟨-, -, -, -, hfD, -, -, -, -, -, hrow, -, hL0, hLm, hL8, hD0, hD18, -, -, -, hL1, -⟩ := id hB
+  exact hS_ofOpenGF h H hty hfD hL0 hLm hL8 hD0 hD18 hL1 hrow J v
+    fun j d hd hn => HO L D1 D2 lS lM fS nS fM nM hB J hJ j d hd hn
 
 /-- **The open premises at every choice of the bounds** at an abstract
 aborts' fragment (`OpenSF` at `SetupOpenG`). -/
@@ -340,11 +431,10 @@ def OpenSG (hp : Scc.Lower.Accepted2 p = true) (E : Entry)
 with a setup block. -/
 theorem hSBVF_ofOpenSG (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
     {E : Entry} {El : Lbl → Lsize → WeakMem.AllocLabel → Nat → Nat → FragS isa} {Dt : State → Prop}
-    (H : OpenSG h hp E El Dt) : HSBVF h ty E El Dt := by
-  intro L D1 D2 lS lM fS nS fM nM hB J hJ v
-  obtain ⟨-, -, -, -, hfD, -, -, -, -, -, hrow, -, hL0, hLm, hL8, hD0, hD18, -, -, -, hL1, -⟩ := id hB
-  exact hS_ofOpenG h hp hty hfD hL0 hLm hL8 hD0 hD18 hL1 hrow J v
-    fun j d hd hn => H L D1 D2 lS lM fS nS fM nM hB J hJ j d hd hn
+    (H : OpenSG h hp E El Dt) : HSBVF h ty E El Dt :=
+  hSBVF_ofOpenSGF h (Spike.Lib.LowerNode.SFacts.ofAcc2 hp) hty
+    fun L D1 D2 lS lM fS nS fM nM hB J hJ j d hd hn =>
+      let ⟨_, HO⟩ := H L D1 D2 lS lM fS nS fM nM hB J hJ j d hd hn; ⟨_, _, HO.toF⟩
 
 end Assembled
 
@@ -355,5 +445,8 @@ end Assembled
 
 /-- info: 'Spike.Lib.LowerX64.hSBVF_ofOpenSG' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms hSBVF_ofOpenSG
+
+/-- info: 'Spike.Lib.LowerX64.hSBVF_ofOpenSGF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms hSBVF_ofOpenSGF
 
 end Spike.Lib.LowerX64

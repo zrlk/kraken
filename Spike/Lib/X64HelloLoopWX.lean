@@ -367,7 +367,10 @@ theorem loopWX_flag [Executable.ValidLayout exe] {cells : List (Directive × Nat
     cases hm : Mem.loadInt s.st.1.dmem (tp + 8#64) 8 with
     | some j => rw [exec_movfs_load_mapped hc ha hm] at hx; cases hx
     | none =>
-      rw [exec_movfs_load_agrees hc ha hm (agrees_of_decls hdc _ _)] at hx
+      cases hal : EvTree.naturallyAligned 8 (tp + 8#64) with
+      | false => obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_movfs_load_unal hc ha hm hal; rw [hf] at hx; cases hx
+      | true =>
+      rw [exec_movfs_load_agrees hc ha hm hal (agrees_of_decls hdc _ _)] at hx
       injection hx with hx
       injection hx with _ _ hL
       injection hL with hA'
@@ -378,7 +381,10 @@ theorem loopWX_flag [Executable.ValidLayout exe] {cells : List (Directive × Nat
     cases hm : Mem.loadInt s.st.1.dmem A 8 with
     | some j => rw [exec_load_mapped hc ha hm] at hx; cases hx
     | none =>
-      rw [exec_load_agrees hc ha hm (agrees_of_decls hdc _ _)] at hx
+      cases hal : EvTree.naturallyAligned 8 A with
+      | false => obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_load_unal hc ha hm hal; rw [hf] at hx; cases hx
+      | true =>
+      rw [exec_load_agrees hc ha hm hal (agrees_of_decls hdc _ _)] at hx
       simp only [Option.some.injEq] at hx
       obtain ⟨-, -, -, rfl⟩ := hx
       refine fun v => ⟨_, rfl, ?_, ?_⟩
@@ -422,7 +428,10 @@ theorem parkGWX_flag {c0 : Ctl} {rbp0 ra tp : BitVec 64} (hR : R.OK) (hlo : R.lo
   cases hm : Mem.loadInt s.st.1.dmem tp 8 with
   | some j => rw [exec_movfs_load_mapped hc ha hm] at hx; cases hx
   | none =>
-    rw [exec_movfs_load_agrees hc ha hm (agrees_of_decls hdc _ _)] at hx
+    cases hal : EvTree.naturallyAligned 8 tp with
+    | false => obtain ⟨_, hf⟩ := Spike.Lib.X64WakeMainR.exec_movfs_load_unal hc ha hm hal; rw [hf] at hx; cases hx
+    | true =>
+    rw [exec_movfs_load_agrees hc ha hm hal (agrees_of_decls hdc _ _)] at hx
     injection hx with hx
     injection hx with _ _ hL
     injection hL with hA'

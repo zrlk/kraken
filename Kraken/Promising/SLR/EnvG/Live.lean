@@ -39,6 +39,13 @@ def EvTree.RmwLive {σ : Type} : EvTree σ → Prop
   | .devRead _ _ _ _ ret => ∀ v, (ret v).RmwLive
   | .devWrite _ _ _ _ ret => ∀ v, (ret v).RmwLive
 
+/-- `RmwLive` of an alignment-checked access: the unaligned branch is a fault. -/
+@[simp] theorem EvTree.rmwLive_accessChecked {σ : Type} {ok : Bool} {rule : String} {ds : Decls}
+    {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ} :
+    (EvTree.accessChecked ok rule ds addr n k).RmwLive ↔ (ok = true → (EvTree.access ds addr n k).RmwLive) := by
+  unfold EvTree.accessChecked
+  cases ok <;> simp [EvTree.RmwLive]
+
 /-- Liveness ignores the leaves (`EvTree.map` changes only them). -/
 theorem EvTree.rmwLive_map {σ τ : Type} (f : σ → τ) :
     ∀ t : EvTree σ, (t.map f).RmwLive ↔ t.RmwLive

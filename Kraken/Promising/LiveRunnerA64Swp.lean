@@ -68,13 +68,13 @@ theorem stepOK_swp (hC : SwpCode P) {ds : Decls} {l c : BitVec 64} (hl : ds.Agre
     rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · rw [hC.mov _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 3 rfl rfl rfl (by decide)
-    · rw [hC.swpa _ _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl] at hex; cases hex
+    · rw [hC.swpa _ _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl hS.al] at hex; cases hex
       exact ⟨hl, fun _ => lf _ 4 rfl rfl rfl (by decide)⟩
     · rw [hC.cbz _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       by_cases hz : BitVec.setWidth 32 s.st.1.regs.X2.toBitVec = 0#32
       · simp only [hz, ite_true]; exact lf _ 10 rfl rfl rfl (by decide)
       · simp only [hz, ite_false]; exact lf _ 6 rfl rfl rfl (by decide)
-    · rw [hC.ldr _ _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl] at hex; cases hex
+    · rw [hC.ldr _ _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl hS.al] at hex; cases hex
       exact ⟨hl, fun _ => lf _ 7 rfl rfl rfl (by decide)⟩
     · rw [hC.cbnz _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       by_cases hz : BitVec.setWidth 32 s.st.1.regs.X2.toBitVec = 0#32
@@ -82,13 +82,13 @@ theorem stepOK_swp (hC : SwpCode P) {ds : Decls} {l c : BitVec 64} (hl : ds.Agre
       · simp only [hz, ite_false]; exact lf _ 6 rfl rfl rfl (by decide)
     · rw [hC.btry _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 3 rfl rfl rfl (by decide)
-    · rw [hC.ldrc _ _ (hat (by decide) (by decide) hpc) hS.x1 hS.dc] at hex; cases hex
+    · rw [hC.ldrc _ _ (hat (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac] at hex; cases hex
       exact ⟨hc, fun _ => lf _ 11 rfl rfl rfl (by decide)⟩
     · rw [hC.add _ (hat (by decide) (by decide) hpc)] at hex; cases hex
       exact lf _ 12 rfl rfl rfl (by decide)
-    · rw [hC.strc _ _ (hat (by decide) (by decide) hpc) hS.x1 hS.dc] at hex; cases hex
+    · rw [hC.strc _ _ (hat (by decide) (by decide) hpc) hS.x1 hS.dc hS.ac] at hex; cases hex
       exact ⟨hc, fun _ => lf _ 13 rfl rfl rfl (by decide)⟩
-    · rcases hC.rel _ _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl with h' | ⟨k, h'⟩ <;>
+    · rcases hC.rel _ _ (hat (by decide) (by decide) hpc) hS.x0 hS.dl hS.al with h' | ⟨k, h'⟩ <;>
         rw [h'] at hex <;> cases hex
       · exact ⟨hl, fun _ => lf _ 14 rfl rfl rfl (by decide)⟩
       · exact ⟨hl, fun _ => lf _ 14 rfl rfl rfl (by decide)⟩
@@ -103,8 +103,9 @@ theorem stepOK_swp (hC : SwpCode P) {ds : Decls} {l c : BitVec 64} (hl : ds.Agre
 
 omit hv in
 /-- A start state is in the invariant. -/
-theorem sSwp_of_start (hC : SwpCode P) {l c : BitVec 64} {s : State} (h : StartG P l c s) : SSwp P l c s :=
-  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.dl, h.dc⟩, 1, by decide, h.pc.trans hC.a0⟩
+theorem sSwp_of_start (hC : SwpCode P) {l c : BitVec 64} {s : State} (hal : SharedEnv.Layout.Aligned [(l, 4), (c, 4)])
+    (h : StartG P l c s) : SSwp P l c s :=
+  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.dl, h.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, 1, by decide, h.pc.trans hC.a0⟩
 
 /-! ## The statements with declarations -/
 
@@ -116,6 +117,8 @@ structure SwpStartGD (ds : Decls) (Start : BitVec 64 → BitVec 64 → isa.State
   agL : ds.AgreesAt l 4
   agC : ds.AgreesAt c 4
   hlc : Decls.overlaps l 4 c 4 = false
+  /-- Both words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(l, 4), (c, 4)]
   hst : ∀ s ∈ states, WithDeclsD ds (Start l c) s
   hL0 : (Config.init states initMem).mem.initVal ⟨l, 4⟩ = 0
 
@@ -135,7 +138,7 @@ omit layout hv in
 theorem swpStart_noDecls {ds : Decls} {Start : BitVec 64 → BitVec 64 → isa.State → Prop} {l c : BitVec 64}
     {states : List isa.State} {initMem : List (Loc × Val)} (hs : SwpStartGD ds Start l c states initMem) :
     SwpStartG Start l c (states.map State.noDecls) initMem :=
-  ⟨hs.hlc, fun s h => by
+  ⟨hs.hlc, hs.hal, fun s h => by
     obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
     exact (hs.hst s' h').2, hs.hL0⟩
 
@@ -148,7 +151,7 @@ theorem swp_live_pf_runner_gen (hC : SwpCode P) (hnp : Kraken.Executable.noPairs
     {fuel : Nat} (h : SwpLiveUnderG P Start fuel (FairPF fuel)) (ds : Decls) : SwpLiveUnderGD P Start ds fuel := by
   intro l c states initMem hs
   refine progressFrom_transfer (execSimA hnp (stepOK_swp hC hs.agL hs.agC))
-    (goodC_initA initMem fun s h' => ⟨(hs.hst s h').1, sSwp_of_start hC (hStart _ _ _ (hs.hst s h').2)⟩)
+    (goodC_initA initMem fun s h' => ⟨(hs.hst s h').1, sSwp_of_start hC hs.hal (hStart _ _ _ (hs.hst s h').2)⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact h l c _ initMem (swpStart_noDecls hs)
@@ -160,7 +163,7 @@ theorem swp_live_oneShot_pf_runner_gen (hC : SwpCode P) (hnp : Kraken.Executable
     SwpOneShotUnderGD P Start ds fuel := by
   intro l c states initMem hs
   refine liveFrom_transfer (execSimA hnp (stepOK_swp hC hs.agL hs.agC))
-    (goodC_initA initMem fun s h' => ⟨(hs.hst s h').1, sSwp_of_start hC (hStart _ _ _ (hs.hst s h').2)⟩)
+    (goodC_initA initMem fun s h' => ⟨(hs.hst s h').1, sSwp_of_start hC hs.hal (hStart _ _ _ (hs.hst s h').2)⟩)
     (fun _ _ => exists_mapC _ _ _ _) (fun _ _ => exists_mapC _ _ _ _) ?_
   erw [mapC_init]
   exact h l c _ initMem (swpStart_noDecls hs)
@@ -232,7 +235,7 @@ theorem spin_swp_live_oneShot_pf_runner_concrete (ds : Decls) (fuel : Nat) :
 
 theorem swpStartGD_runner (N : Nat) :
     SwpStartGD swpDeclsD SLR.SwpPublic.StartState lockAddr counterAddr (List.replicate N swpWorkerD0) initMem2 :=
-  ⟨rfl, rfl, swp_disjD,
+  ⟨rfl, rfl, swp_disjD, by unfold lockAddr counterAddr; decide,
     fun s hs => (List.eq_of_mem_replicate hs) ▸
       Kraken.Promising.SLR.EnvG.A64Whole.withDeclsD_of rfl SLR.SwpPublic.worker0_start,
     by simp only [Config.init]; decide⟩
@@ -274,7 +277,7 @@ theorem spin_swpl_live_oneShot_pf_runner_concrete (ds : Decls) (fuel : Nat) :
 theorem swplStartGD_runner (N : Nat) :
     SwpStartGD swplDeclsD SLR.EnvG.SwplLock.StartState lockAddr counterAddr (List.replicate N swplWorkerD0)
       swplInitMem :=
-  ⟨rfl, rfl, swpl_disj,
+  ⟨rfl, rfl, swpl_disj, by unfold lockAddr counterAddr; decide,
     fun s hs => (List.eq_of_mem_replicate hs) ▸
       Kraken.Promising.SLR.EnvG.A64Whole.withDeclsD_of rfl swplWorker0_start,
     by simp only [Config.init]; decide⟩

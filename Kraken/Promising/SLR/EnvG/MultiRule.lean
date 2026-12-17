@@ -56,6 +56,14 @@ def NoRelWrite (A : Arch) {σ : Type} : EvTree σ → Prop
   | .devRead _ _ _ _ ret => ∀ v, NoRelWrite A (ret v)
   | .devWrite _ _ _ _ ret => ∀ v, NoRelWrite A (ret v)
 
+/-- `NoRelWrite` of an alignment-checked access: the unaligned branch is a
+fault. -/
+@[simp] theorem noRelWrite_accessChecked {A : Arch} {σ : Type} {ok : Bool} {rule : String}
+    {ds : Kraken.Promising.Decls} {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ} :
+    NoRelWrite A (EvTree.accessChecked ok rule ds addr n k) ↔ (ok = true → NoRelWrite A (EvTree.access ds addr n k)) := by
+  unfold EvTree.accessChecked
+  cases ok <;> simp [NoRelWrite]
+
 /-- **A tree with no release-kind write fulfils no promise with a live
 release.** -/
 theorem NoRelWrite.not_relFulfilsLive {A : Arch} {tid : Nat} {iv : InstrViews} {ts : Time} {σ : Type} :

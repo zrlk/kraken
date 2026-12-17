@@ -120,15 +120,15 @@ theorem inv_done {P : Params} {tid : Nat} {cl : Prop} {c : Config isa} {r : Res}
   have hnone : isa.exec t.st = none := by simpa [Thread.halted] using hhalt
   rcases Phase.pos hph with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_mov t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hnone; cases hnone
+  · rw [exec_swpa t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_cbz t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hnone; cases hnone
+  · rw [exec_ldr_spin t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_cbnz t.st (hF.at hp (by decide))] at hnone; cases hnone
   · rw [exec_b_try t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hnone; cases hnone
+  · rw [exec_ldr_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_add t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc] at hnone; cases hnone
-  · rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl] at hnone; cases hnone
+  · rw [exec_str_c t.st (hF.at hp (by decide)) hF.x1 hF.dc (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
+  · rw [exec_stlr t.st (hF.at hp (by decide)) hF.x0 hF.dl (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_b_done t.st (hF.at hp (by decide))] at hnone; cases hnone
   · exact (hph.2 hcl)
 

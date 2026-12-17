@@ -755,13 +755,14 @@ where
 `[0x1f00, 0x2000)`) and `Et` (initial stack `[0x1000, 0x1040)`), a load
 from the data, the code, the pool, a store to the heap, and a load from the
 initial stack (private, no shared access) are not; a load from 0x9000, a
-store to the code and a store just past the heap are. -/
+store to the code and an aligned store just past the heap are (a store
+straddling the heap's end is unaligned, a fault before any access). -/
 /-- info: [some false, some false, some false, some false, some false, some true, some true, some true] -/
 #guard_msgs in
 #eval [unmappedAfter "movq $48, %r9\nmovq (%r9), %rax" 1, unmappedAfter "movq $16, %r9\nmovq (%r9), %rax" 1,
   unmappedAfter "movq $0x1f00, %r9\nmovq (%r9), %rax" 1, unmappedAfter "movq $64, %r9\nmovq %rax, (%r9)" 1,
   unmappedAfter "movq -8(%rsp), %rax" 0, unmappedAfter "movq $0x9000, %r9\nmovq (%r9), %rax" 1,
-  unmappedAfter "movq $16, %r9\nmovq %rax, (%r9)" 1, unmappedAfter "movq $76, %r9\nmovq %rax, (%r9)" 1]
+  unmappedAfter "movq $16, %r9\nmovq %rax, (%r9)" 1, unmappedAfter "movq $80, %r9\nmovq %rax, (%r9)" 1]
 
 -- The loader refuses an initial stack that meets the layout (here `Λt`'s
 -- code), and the Linux entry state is clear of the trivial layout.

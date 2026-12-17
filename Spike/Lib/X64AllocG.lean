@@ -79,6 +79,77 @@ end Imp
 
 /-! ## Generic nodes' writes -/
 
+section UnalG
+
+open Kraken.Promising.Lower.X64
+
+variable {st : State} {sz : Nat}
+
+/-- `lock xaddq r, m` across a 64-byte line: a fault (rule H). -/
+theorem exec_xadd_splitG {r : Reg .W64} {m : AddrExpr}
+    (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.xadd true (.mem m) r)) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : ¬ a.toNat % 64 ≤ 56) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hok]
+  exact ⟨_, rfl⟩
+
+/-- `lock xaddq r, m` within one 64-byte line: one locked RMW. -/
+theorem exec_xadd_lineAG {r : Reg .W64} {m : AddrExpr}
+    (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.xadd true (.mem m) r)) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : a.toNat % 64 ≤ 56) :
+    isa.exec st = some (.access st.decls a 8 fun l =>
+      .rmw .acqRel false l (fun old => some ((old.setWidth 64 + st.st.1.regs.get r).setWidth 128)) fun v =>
+      .done (after st sz { st.st.1 with
+        regs := st.st.1.regs.set r (v.setWidth 64)
+        status := LockBinOp.add.status (v.setWidth 64) (st.st.1.regs.get r)
+          (v.setWidth 64 + st.st.1.regs.get r) false })) := by
+  show X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hok]
+  try (simp only [Kraken.Promising.Lower.X64.map_access, EvTree.map])
+  try rfl
+
+theorem exec_xadd_lineG {r : Reg .W64} {m : AddrExpr}
+    (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.xadd true (.mem m) r)) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hok : a.toNat % 64 ≤ 56) (hag : st.decls.AgreesAt a 8) :
+    isa.exec st = some (.rmw .acqRel false ⟨a, 8⟩
+      (fun old => some ((old.setWidth 64 + st.st.1.regs.get r).setWidth 128)) fun v =>
+      .done (after st sz { st.st.1 with
+        regs := st.st.1.regs.set r (v.setWidth 64)
+        status := LockBinOp.add.status (v.setWidth 64) (st.st.1.regs.get r)
+          (v.setWidth 64 + st.st.1.regs.get r) false })) := by
+  rw [exec_xadd_lineAG hc ha hdm hok, Kraken.Promising.Lower.X64.access_agrees hag]
+
+/-- `movq r, m` at a misaligned unmapped word: a fault (rule H). -/
+theorem exec_store_unalG {r : Reg .W64} {m : AddrExpr}
+    (hc : CellAt st (Kraken.Promising.Lower.X64.op64 (.mov (.mem m) (.reg r))) sz)
+    {a : BitVec 64} (ha : eaddr st sz m = a) (hdm : Mem.loadInt st.st.1.dmem a 8 = none)
+    (hal : EvTree.naturallyAligned 8 a = false) :
+    ∃ e, isa.exec st = some (.fault e) := by
+  show ∃ e, X64.exec _ = _
+  rw [Kraken.Promising.Lower.X64.exec_of_cellAt hc]
+  simp only [eaddr, BitVec.setWidth_eq] at ha
+  simp [Directive.interp, Instr.interp, Operation.interp, toEv, EvTree.map, Operand.interp, RegOrMem.interp,
+    MachineData.set, MachineData.load, MachineData.store, MachineData.rmwK, RegOrMem.rmw,
+    MachineData.setReg, RelRegOrMem.interp, ConstExpr.interp, Width.bytesv, accessH, EvTree.accessChecked,
+    atomicOK, ha, hdm, hal]
+  exact ⟨_, rfl⟩
+
+end UnalG
+
 section Gen
 
 variable {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
@@ -160,7 +231,13 @@ theorem nodeW_wr_st {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K okPc
   rw [hp] at hpc
   have hc := cellOf hI hb he hs hn hpc
   have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_store_agrees hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
+  cases hal : EvTree.naturallyAligned 8 (bAddr σ.regs b k) with
+  | false =>
+    obtain ⟨_, hf⟩ := exec_store_unalG hc ha' (ha σ c s.st.1 hJ hD) hal
+    exact ⟨⟨σ, hJ, hD, fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h⟩,
+      fun _ h => h⟩
+  | true =>
+  have hex := exec_store_agrees hc ha' (ha σ c s.st.1 hJ hD) hal (Spike.Lib.X64.agrees_of_decls hdc _ _)
   exact ⟨⟨σ, hJ, hD, fun L hL => wrAt_store hex hL⟩, fun _ h => h⟩
 
 /-- **A `lock xaddq %r, k(%b)`** of a word unmapped in private memory
@@ -175,7 +252,12 @@ theorem nodeW_wr_xadd {kp : Nat} (hI : InstOk exe endPc cells lab μ own Tk K ok
   rw [hp] at hpc
   have hc := cellOf hI hb he hs hn hpc
   have ha' : eaddr s z (mB b k) = bAddr σ.regs b k := (eaddr_mB s z b k).trans (by rw [hA.regs]; rfl)
-  have hex := exec_xaddG_agrees (w := .W64) hc ha' (ha σ c s.st.1 hJ hD) (Spike.Lib.X64.agrees_of_decls hdc _ _)
+  by_cases hok : (bAddr σ.regs b k).toNat % 64 ≤ 56
+  case neg =>
+    obtain ⟨_, hf⟩ := exec_xadd_splitG hc ha' (ha σ c s.st.1 hJ hD) hok
+    exact ⟨⟨σ, hJ, hD, fun L hL => by rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [hf] at h <;> cases h⟩,
+      fun _ h => h⟩
+  have hex := exec_xadd_lineG hc ha' (ha σ c s.st.1 hJ hD) hok (Spike.Lib.X64.agrees_of_decls hdc _ _)
   exact ⟨⟨σ, hJ, hD, fun L hL => wrAt_rmw hex hL⟩, fun _ h => h⟩
 
 end Gen

@@ -55,6 +55,11 @@ theorem deqBProg_phase1F [Executable.ValidLayout (layout deqBProg)] :
     Phase1TreeF (layout deqBProg) :=
   phase1TreeF_of_dirs (by dirs_phase1F deqBProg)
 
-theorem deqBProg_noFault : DirsNoFault (layout deqBProg) := by dirs_no_fault' deqBProg
+/-- **`deqBProg` never faults where `SharedEnv.inv S G` runs it** (rule H), for
+every aligned `S`: every shared access of such a run is a location of `S`,
+so it is naturally aligned. -/
+theorem deqBProg_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout deqBProg) G := by
+  dirs_no_fault_in deqBProg hS
 
 end Kraken.Promising.SLR.EnvG.MsQueue

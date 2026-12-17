@@ -97,7 +97,7 @@ theorem cohNPE_stepT {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} 
     fun he => hne ((TermReadCls.EPairUnit_congr (a := ⟨l, o⟩) hstoE).2 he)
   have hPA' : PromAbove (stOf c'.mem c'.pairs r.2.2) := TermTyped.certified_promAboveSt X.cert X.e3
   have hPA : PromAbove (stOf r.1 r.2.1 r.2.2) := by rw [← X.e1, ← X.e2]; exact hPA'
-  have hle := (TermLiveProps.threadSteps_coh X.hc' X.inv.cfgCoh).2
+  have hle := (TermMain.stepA_coh X.hc' X.inv.cfgCoh).2
   refine cohNP_stepper_core X.hth X.e3 X.ho X.inv.plt X.inv.disj (fun t ht m hm => hPA' t ht m hm) hm hl
     (hle.2 i th r.2.2 X.hth X.e3 _) (fun heq => ?_) (fun h1 h2 h3 => ?_)
   · rcases Nat.lt_or_ge (th.vs.coh ⟨l, o⟩) c.mem.size with hlt | hge

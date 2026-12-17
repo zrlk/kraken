@@ -57,12 +57,13 @@ theorem prologue_body_seg {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095
         ∀ v : Val, ms.G ⟨tcbA σ.regs lim, 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (Int64.ofInt cx.frame).toBitVec).toNat) ∧
       σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧ (∀ sl, NJ p lbl (rsOf cx) t s sl c) ∧
-      LocalRun p c0 c) :
+      LocalRun p c0 c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs lim).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc R F (bodyN p lbl cx fp ra c0 ((_root_.Executable.labels exe).label entry) t s)) := by
   have hge := frame_ge16 hf
   have hF64 : (Int64.ofInt cx.frame).toInt = cx.frame := toInt_ofInt_small (by omega) (by omega)
-  refine prologue_seg_ofW hp hend hin (by rw [hF64]; omega) (by rw [hF64]; omega) hF hR hal
+  refine prologue_seg_ofW (htcb8 := htcb8) hp hend hin (by rw [hF64]; omega) (by rw [hF64]; omega) hF hR hal
     (by rw [hF64]; exact hlo) hhi (by simp) rfl (oF_le_oFr cx hF64) hW fun σ c hJ => ?_
   obtain ⟨⟨hrt, hmp, hld, hG⟩, h29, h30, hN, hc0⟩ := hedge σ c hJ
   refine ⟨hrt, hmp, hld, fun v hv => ⟨hG v hv, fun σ' _ hsl => ⟨hN _, ?_, hc0⟩⟩⟩

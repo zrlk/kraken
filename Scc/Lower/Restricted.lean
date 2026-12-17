@@ -67,23 +67,38 @@ def syms (p : Prog) : List (Sym × String × Nat) :=
 /-- Whether a source program has a restricted declaration. -/
 def has (p : Prog) : Bool := !(syms p).isEmpty
 
-/-- **Restricted functions on `arch`** (see the module docstring): the lowering with the
-restricted functions unchecked, and for every checked function whose boundary check exceeds its
-own frame, its symbol and `need'` (in `p.funcs` order). Refuses a restricted function over its
-byte budget, a non-tail cycle, and a boundary check over `maxCheck`. Idempotent; the identity
-(with no checks) on a program without restricted declarations. -/
-def apply (arch : Arch) (l : Lowered) : Except String (Lowered × List (Sym × Nat)) := do
+/-- Why `applyE` refuses: the restricted functions over their byte budgets (IR symbol and
+`apply`'s message, in declaration order), or any other refusal (its message). -/
+inductive Refusal where
+  | budget (over : List (Sym × String))
+  | other (msg : String)
+
+/-- `apply`'s message for a refusal: the first function over its budget, as `apply` reports it. -/
+def Refusal.msg : Refusal → String
+  | .budget ((_, m) :: _) => m
+  | .budget [] => "restricted functions: an empty budget refusal"
+  | .other m => m
+
+/-- `apply` with its refusal as a value: every restricted function over its byte budget, not
+only the first, so that a caller can replace those functions and try again
+(`Scc.Be.EmitX64.passesR`). -/
+def applyE (arch : Arch) (l : Lowered) : Except Refusal (Lowered × List (Sym × Nat)) := do
   let rs := syms l.checked.prog
   if rs.isEmpty then return (l, [])
   let isR (g : Sym) : Bool := rs.any (·.1 == g)
   let funcs := l.ir.funcs.map fun f => if isR f.name then { f with checkStack := false } else f
   let ir := { l.ir with funcs }
   for (g, _, _) in rs do
-    unless funcs.any (·.name == g) do throw s!"restricted function {g} was not lowered"
+    unless funcs.any (·.name == g) do throw (.other s!"restricted function {g} was not lowered")
   let areas := StackMap.argAreas ir (argRegCount arch)
   -- restricted code calls only restricted functions and runtime routines, so the restricted
   -- functions' needs are a closed system (a plain function's recursion does not enter it)
   let fs := funcs.filter fun f => isR f.name
+  -- A restricted function allocates nothing: WeakCore's checker refuses every allocating
+  -- operation there (`opAllocates`, a boxed `inl`/`inr` included); a defence on the lowered code.
+  for f in fs do
+    if f.blocks.any fun b => b.insts.any fun | .call _ g _ => g == Names.alloc | _ => false then
+      throw (.other s!"restricted function {f.name}: a call of the allocator {Names.alloc} in restricted code")
   let names := fs.map (·.name)
   let calls (f : Func) : List Sym := f.blocks.flatMap fun b => b.insts.filterMap fun
     | .call _ g _ => if names.contains g then some g else none
@@ -99,12 +114,14 @@ def apply (arch : Arch) (l : Lowered) : Except String (Lowered × List (Sym × N
   let m := (List.range (fs.length + 1)).foldl (fun m _ => step m) (names.map (·, 0))
   if step m != m then
     let bad := (step m).filterMap fun (n, v) => if v != get m n then some n else none
-    throw s!"unbounded stack need: non-tail recursion through the restricted functions {bad}"
+    throw (.other s!"unbounded stack need: non-tail recursion through the restricted functions {bad}")
   -- the byte check of every restricted function
-  for (g, src, s) in rs do
+  let over := rs.filterMap fun (g, src, s) =>
     let n := get m g
     if n > bytesPerCell * s then
-      throw s!"'{src}': a restricted function needs {n} bytes of stack on {arch.name}, more than its stack budget of {s} cells allows ({bytesPerCell} bytes per cell, {bytesPerCell * s} bytes); a budget of {(n + bytesPerCell - 1) / bytesPerCell} cells fits"
+      some (g, s!"'{src}': a restricted function needs {n} bytes of stack on {arch.name}, more than its stack budget of {s} cells allows ({bytesPerCell} bytes per cell, {bytesPerCell * s} bytes); a budget of {(n + bytesPerCell - 1) / bytesPerCell} cells fits")
+    else none
+  unless over.isEmpty do throw (.budget over)
   -- the boundary checks of the checked callers
   let rcalls (f : Func) : List Sym := f.blocks.flatMap fun b => b.insts.filterMap fun
     | .call _ g _ => if isR g then some g else none
@@ -120,8 +137,16 @@ def apply (arch : Arch) (l : Lowered) : Except String (Lowered × List (Sym × N
     let need' := max fr (max (fr + c.foldl (fun a g => max a (callCost arch + get m g)) 0)
       (t.foldl (fun a g => max a (get m g)) 0))
     if checkConst need' > maxCheck then
-      throw s!"{n}: the stack check before a restricted call needs {need'} bytes, more than {maxCheck}"
+      throw (.other s!"{n}: the stack check before a restricted call needs {need'} bytes, more than {maxCheck}")
     if need' > fr then checks := checks ++ [(n, need')]
   pure ({ l with ir }, checks)
+
+/-- **Restricted functions on `arch`** (see the module docstring): the lowering with the
+restricted functions unchecked, and for every checked function whose boundary check exceeds its
+own frame, its symbol and `need'` (in `p.funcs` order). Refuses a restricted function over its
+byte budget, a non-tail cycle, and a boundary check over `maxCheck`. Idempotent; the identity
+(with no checks) on a program without restricted declarations. -/
+def apply (arch : Arch) (l : Lowered) : Except String (Lowered × List (Sym × Nat)) :=
+  (applyE arch l).mapError Refusal.msg
 
 end Scc.Lower.Restricted

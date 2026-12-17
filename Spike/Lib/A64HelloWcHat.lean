@@ -128,7 +128,8 @@ theorem hello_wc_mid_hatW {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {
         SegW (NoMsrW W K) K p lbl (tpXa ms tp)
           (At exe endPc R' F' (tiN (_root_.Executable.labels exe).label (tiQ t c0 g) .e))
           (fun s c => ∃ x, At exe endPc R' F' (tiX (_root_.Executable.labels exe).label (tiQ t c0 g) x) s c ∧
-            M s.st.1)) :
+            M s.st.1))
+    (ht8 : (tH (_root_.Executable.labels exe).label + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     SegW W K p lbl ms
       (fun s c => (∃ l A, At exe endPc R F (bXH ms (_root_.Executable.labels exe).label J1 l A) s c ∧ Q l A c) ∧
         TP tp s)
@@ -136,7 +137,7 @@ theorem hello_wc_mid_hatW {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {
         At exe endPc R F₂ (wcNSH (_root_.Executable.labels exe).label c (tH (_root_.Executable.labels exe).label)
           (kOf (_root_.Executable.labels exe).label) sl me cA fr) s c ∧
         (R.base.toNat : Int) = s.st.1.regs.SP.toNat + 144 ∧ TP tp s) :=
-  hello_wc_mid_hat hK hR (by omega) hhi (hello_wc_mid_segW (ms := tpXa ms tp) (W := NoMsrW W K)
+  hello_wc_mid_hat hK hR (by omega) hhi (hello_wc_mid_segW (ht8 := ht8) (ms := tpXa ms tp) (W := NoMsrW W K)
     hp hend hF hR hal hlo hhi hF₂s hF₂ hW (fun q l A hQ => hfr ⟨q.1, okb_of_tpXa q.2⟩ l A hQ)
     (fun g => resOkA_tpXa (hres g)) (fun c0 g => stOk_tpXa (hhdr c0 g)) (fun c0 g => tcbOkGA_tpXa (htcb c0 g))
     htid hFK hKR hti)

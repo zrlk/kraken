@@ -183,10 +183,11 @@ theorem boxPlantSep_thread (hK : PtrRtsThreadGL p) (hk : k.storeDepRts = true)
     (hFBP : TermFootBP0.FootBP { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } E' th r)
     (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hBP : BoxPlantSep Eg Tot HP c)
     (hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
-      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0) :
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0)
+    (hTs : r ∈ tstep (gOf p k arch c i) c.mem c.pairs th) :
     BoxPlantSep (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (upd Tot i Tot') (upd HP i HP') c' :=
   boxPlantSep_T (S := S) (ρ := ρ) (cx := cx) (F := F)
-    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP, hKz⟩ hBP
+    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP, hKz, hTs⟩ hBP
 
 end
 

@@ -52,6 +52,13 @@ def DetAccess {σ : Type} : EvTree σ → Prop
   | .devRead .. => True
   | .devWrite .. => True
 
+/-- `DetAccess` of an alignment-checked access: the unaligned branch is a fault. -/
+@[simp] theorem detAccess_accessChecked {σ : Type} {ok : Bool} {rule : String} {ds : Kraken.Promising.Decls}
+    {addr : BitVec 64} {n : Nat} {k : Kraken.Promising.Loc → Kraken.Promising.EvTree σ} :
+    DetAccess (Kraken.Promising.EvTree.accessChecked ok rule ds addr n k) ↔ (ok = true → DetAccess (Kraken.Promising.EvTree.access ds addr n k)) := by
+  unfold Kraken.Promising.EvTree.accessChecked
+  cases ok <;> simp [DetAccess]
+
 /-- **The phase-1 tree shape** of an instruction tree: deterministic access,
 at most one access, and no release-kind RMW. -/
 def Phase1Shape (A : Arch) {σ : Type} (tree : EvTree σ) : Prop :=

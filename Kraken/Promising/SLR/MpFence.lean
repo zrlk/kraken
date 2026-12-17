@@ -144,7 +144,7 @@ theorem reachFS_step (P : Params) {st : State} (h : ReachFS P st) (tree : EvTree
     cases hex
     exact ⟨⟨hF.goto (by simp [Reg64s.setXReg]) (by simp [Reg64s.setXReg]) rfl, 2, by decide, rfl⟩,
       hne (by decide) (by decide)⟩
-  · rw [exec_f_str st (hF.at hp (by decide)) hF.x1 hF.dd] at hex
+  · rw [exec_f_str st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     intro _
     exact ⟨⟨hF.goto rfl rfl rfl, 3, by decide, rfl⟩, hne (by decide) (by decide)⟩
@@ -152,7 +152,7 @@ theorem reachFS_step (P : Params) {st : State} (h : ReachFS P st) (tree : EvTree
     cases hex
     intro _
     exact ⟨⟨hF.goto rfl rfl rfl, 4, by decide, rfl⟩, fun _ => hp⟩
-  · rw [exec_f_strf st (hF.at hp (by decide)) hF.x0 hF.df] at hex
+  · rw [exec_f_strf st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     intro _
     exact ⟨⟨hF.goto rfl rfl rfl, 5, by decide, rfl⟩, hne (by decide) (by decide)⟩
@@ -184,13 +184,13 @@ theorem cellF (P : Params) (hL : MpLocs P) (A : Arch) (t : Thread isa) (tree : E
   rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5) with rfl | rfl | rfl | rfl | rfl | rfl
   · rw [exec_f_mov2 t.st (hF.at hp (by decide))] at hex; cases hex; trivial
   · rw [exec_f_mov3 t.st (hF.at hp (by decide))] at hex; cases hex; trivial
-  · rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd] at hex
+  · rw [exec_f_str t.st (hF.at hp (by decide)) hF.x1 hF.dd (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     exact ⟨fun _ _ => by
       show Pred.Pure ((mpGhost P).rel P.Dt) _
       rw [mpGhost_rel_ne (Ne.symm hL.fl_dt)]; exact Pred.emp_pure _, fun _ => trivial⟩
   · rw [exec_f_dmb t.st (hF.at hp (by decide))] at hex; cases hex; exact fun _ => trivial
-  · rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df] at hex
+  · rw [exec_f_strf t.st (hF.at hp (by decide)) hF.x0 hF.df (hF.al.naturallyAligned (by simp))] at hex
     cases hex
     exact ⟨fun _ hn => absurd (h4 hp) hn, fun _ => trivial⟩
   · rw [exec_end_f hF hp] at hex; cases hex
@@ -301,10 +301,12 @@ structure StartF (f d : BitVec 64) (s : State) : Prop where
   x1 : s.st.1.regs.X1.toBitVec = d
   df : Mem.loadInt s.st.1.dmem f 4 = none
   dd : Mem.loadInt s.st.1.dmem d 4 = none
+  /-- The flag and data words are naturally aligned (rule H). -/
+  al : SharedEnv.Layout.Aligned [(f, 4), (d, 4)]
 
 theorem StartF.frame {f d : BitVec 64} {s : State} (h : StartF f d s) :
     FrameF (MpPublic.ghostParams f d) s ∧ AtPos fwriterMp s 0 :=
-  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.df, h.dd⟩, h.pc⟩
+  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.df, h.dd, h.al⟩, h.pc⟩
 
 end Start
 

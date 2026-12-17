@@ -34,7 +34,7 @@ theorem mstepH_cases {c c' : Cfg} {l : Nat × Lbl} (h : mstepH p k arch c l c') 
 
 /-- A havoc move's thread exists. -/
 theorem havoc_lt {c c' : Cfg} {i : Nat} (h : HavocStep k arch c i c') : i < c.ths.size := by
-  obtain ⟨th, -, -, -, -, -, hth, -⟩ := h.frame
+  obtain ⟨th, -, hth, -⟩ := h.stF
   exact TermLiveProps.lt_of_get hth
 
 /-- Every `machineE` run is a `machineH` run. -/

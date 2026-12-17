@@ -522,13 +522,19 @@ Built: `Kraken/Promising/SeqLinkTerm.lean` (ISA-free),
   final memory satisfying the postcondition) from the start configuration.
 - *Termination.* `env_link_terminates` adds two premises: `hstuck` (no
   environment step at `endPc`: `not_instrStepEnv_of_end` or its `_labels`
-  variant) and `DirsNoFault e` (no directive's effect tree, translated by the
-  adapter, contains a `fault` leaf or an empty `choose`), and concludes
+  variant) and `DirsNoFaultLW L e` (no directive's effect tree, translated by
+  the adapter, contains a `fault` leaf or an empty `choose`, wherever the
+  `lastWrite L` environment runs it; `DirsNoFault e` implies it,
+  `DirsNoFault.toLW`), and concludes
   `Eventually (StepPF' A fuel)`. Inside, `EvTree.SeqOk` (a sequential run of
   the tree that the machine takes too: a plain store succeeds, an exclusive
   store fails, a `choose` takes some branch) is what turns a step of the
   environment judgment into a promise-free machine step (`runTree_seqOk`,
-  `succs_seqOk`); `EvTree.NoFault.seqOk` discharges it from `DirsNoFault`.
+  `succs_seqOk`); `EvTree.NoFault.seqOk` discharges it from `DirsNoFaultLW`.
+  Under rule H an access through a register faults at a misaligned address,
+  so `DirsNoFault` (every machine state) fails for these loops; the
+  examples use `dirs_no_fault_lw p hal` (the environment fixes each access
+  at a location of `L`) and take `hal : SharedEnv.Layout.Aligned L`.
 - *Discharging `DirsNoFault`.* The tactic `dirs_no_fault p` (each ISA) proves
   `DirsNoFault (layout p)` for a program defined by name: one `simp` per
   directive through the semantics and `toEv`, splitting on whether each

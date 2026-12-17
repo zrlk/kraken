@@ -703,13 +703,31 @@ where
 `[0x1f00, 0x2000)`) and `Et` (initial stack `[0x1000, 0x1040)`), a load
 from the data, the code, the pool, a store to the heap, and a load from the
 initial stack (private, no shared access) are not; a load from 0x9000, a
-store to the code and a store just past the heap are. -/
+store to the code and an aligned store just past the heap are (a store
+straddling the heap's end is unaligned, a fault before any access). -/
 /-- info: [some false, some false, some false, some false, some false, some true, some true, some true] -/
 #guard_msgs in
 #eval [unmappedAfter "mov x9, #48\nldr x0, [x9]" 1, unmappedAfter "mov x9, #16\nldr x0, [x9]" 1,
   unmappedAfter "mov x9, #0x1f00\nldr x0, [x9]" 1, unmappedAfter "mov x9, #64\nstr x0, [x9]" 1,
   unmappedAfter "ldr x0, [sp, #-8]" 0, unmappedAfter "mov x9, #0x9000\nldr x0, [x9]" 1,
-  unmappedAfter "mov x9, #16\nstr x0, [x9]" 1, unmappedAfter "mov x9, #76\nstr x0, [x9]" 1]
+  unmappedAfter "mov x9, #16\nstr x0, [x9]" 1, unmappedAfter "mov x9, #80\nstr x0, [x9]" 1]
+
+/-- Thread 0 of `asm` (under `Λk`, `Et`) after `n` of Kraken's steps: the
+fault message of its next instruction's event tree, if the tree is a fault
+at its root (before any access). -/
+private def rootFaultAfter (asm : String) (n : Nat) : Option String :=
+  ((target Kt Et).load asm Λk).bind fun (c : (machine Kt).Cfg) =>
+    (unmappedAfter.go n c).bind fun c => c.1.threads[0]?.bind fun t =>
+      match isaLSE2.exec t.st with
+      | some (.fault m) => some m
+      | _ => none
+
+/- **A store straddling the heap's end faults before any access** (rule H):
+an 8-byte store at 76 is not naturally aligned, so its tree is the
+alignment fault, not an access to check against the mapped regions. -/
+/-- info: some "unaligned shared access: 8 bytes at 0x000000000000004c (AArch64)" -/
+#guard_msgs in
+#eval rootFaultAfter "mov x9, #76\nstr x0, [x9]" 1
 
 -- The loader refuses an initial stack that meets the layout (here `Λt`'s
 -- code), and the Linux entry state is clear of the trivial layout.

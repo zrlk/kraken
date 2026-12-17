@@ -92,10 +92,10 @@ theorem poolTagOwnT_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
   obtain ⟨cr0, RSc, RSh, -, -, -, -, hQh, hHh, hplh, hplm, hplk, -⟩ := hKQ
   obtain ⟨S0, ρ0, η0, cx0, Rf0, Rs0, hCE0, -, -, -, -, -, -, -, hm0, -, -⟩ :=
     (X.inv.thr i th X.hth).env X.inv.clo
-  have hful := TermFul.tstep_fulfil (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr
+  have hful := TermMain.tstep_fulfilA (fun t ht => X.inv.plt i th t X.hth ht) (MemInv_nopair hm0) X.hr
   have hsub : r.2.2.promises.Sublist th.promises := hful.1
   have hplt : ∀ t', t' ∈ th.promises → t' < c.mem.size := fun t' h => X.inv.plt i th t' X.hth h
-  have hext := (TermLiveProps.tstep_ext _ _ _ _ r X.hr).mem
+  have hext := (TermMain.tstep_extA X.hr).mem
   have hpre : ∀ t', t' < c.mem.size → r.1[t']? = c.mem[t']? := hext.get
   have hext' : ∀ (t' : Ts) (m' : Msg), c.mem[t']? = some m' → r.1[t']? = some m' := fun t' m' h => by
     rw [hpre t' (TermMem.lt_of_get h)]; exact h

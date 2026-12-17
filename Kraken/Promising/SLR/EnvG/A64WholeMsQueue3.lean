@@ -161,7 +161,11 @@ abbrev labQ3 (x : Label) : Int64 := (_root_.Executable.labels (layout msq3Image)
 
 theorem msq3Image_rmwLive : (layout msq3Image).rmwLive = true := by rw [Layout.apply_rmwLive]; decide
 
-theorem msq3Image_noFault : DirsNoFault (layout msq3Image) := by dirs_no_fault' msq3Image
+/-- The image never faults where `SharedEnv.inv S G` runs it, for every
+aligned `S` (rule H). -/
+theorem msq3Image_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout msq3Image) G := by
+  dirs_no_fault_in msq3Image hS
 
 variable [Executable.ValidLayout (layout msq3Image)]
 
@@ -301,29 +305,17 @@ noncomputable def enqRuleQ3 (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 
     (phase1TreeF_maskKeep_range msq3Image_dirs) (fun _ ⟨_, h⟩ => h.elim And.left False.elim) (enqQ3_stuck _)
     (hB_EQ3 P)
 
-/-- **The whole-image enqueuer's rule excludes faults.** -/
-theorem enqRuleQ3_noFault (P : Params2) : NoFaultRuleF (enqRuleQ3 P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdjM _ _ _ _ _ _ _ msq3Image_noFault
-
 /-- **The whole-image first dequeuer's rule** (thread `1`, over its mask). -/
 noncomputable def deqARuleQ3 (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 (MB3 P) 1 :=
   ThreadRuleRXF.ofSafelyEnvGFCAdjM (post := postDAQ3 P) (maskOf_layout _ _) (planD2_valid P) msq3Image_rmwLive
     (phase1TreeF_maskKeep_range msq3Image_dirs) (fun _ ⟨_, h⟩ => h.elim And.left False.elim) (deqAQ3_stuck _)
     (hB_DAQ3 P)
 
-/-- **The whole-image first dequeuer's rule excludes faults.** -/
-theorem deqARuleQ3_noFault (P : Params2) : NoFaultRuleF (deqARuleQ3 P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdjM _ _ _ _ _ _ _ msq3Image_noFault
-
 /-- **The whole-image second dequeuer's rule** (thread `2`, over its mask). -/
 noncomputable def deqBRuleQ3 (P : Params2) : ThreadRuleRXF (I := isa) Arch.armv8 (MB3 P) 2 :=
   ThreadRuleRXF.ofSafelyEnvGFCAdjM (post := postDBQ3 P) (maskOf_layout _ _) (planD2_valid P) msq3Image_rmwLive
     (phase1TreeF_maskKeep_range msq3Image_dirs) (fun _ ⟨_, h⟩ => h.elim And.left False.elim) (deqBQ3_stuck _)
     (hB_DBQ3 P)
-
-/-- **The whole-image second dequeuer's rule excludes faults.** -/
-theorem deqBRuleQ3_noFault (P : Params2) : NoFaultRuleF (deqBRuleQ3 P) :=
-  noFaultRuleF_ofSafelyEnvGFCAdjM _ _ _ _ _ _ _ msq3Image_noFault
 
 end Rules
 
@@ -494,6 +486,3 @@ theorem msqueue3_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLa
 end Kraken.Promising.SLR.EnvG.MsQueue
 
 #print axioms Kraken.Promising.SLR.EnvG.MsQueue.msqueue3_envG_whole
-#print axioms Kraken.Promising.SLR.EnvG.MsQueue.enqRuleQ3_noFault
-#print axioms Kraken.Promising.SLR.EnvG.MsQueue.deqARuleQ3_noFault
-#print axioms Kraken.Promising.SLR.EnvG.MsQueue.deqBRuleQ3_noFault

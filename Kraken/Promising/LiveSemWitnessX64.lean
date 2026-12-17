@@ -63,13 +63,13 @@ theorem goodT_cmpx {tid : Nat} {t : Thread isa} {mem : Memory} (h : TInv t)
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact goodT_choose (by decide) hp (exec_xor _ (hA (by decide) (by decide)))
   · exact goodT_done hp (exec_movc _ (hA (by decide) (by decide)))
-  · exact goodT_rmw hp hb hf (exec_cmpxchg _ (hA (by decide) (by decide)) hS.dl).choose_spec.2
+  · exact goodT_rmw hp hb hf (exec_cmpxchg _ (hA (by decide) (by decide)) hS.dl hS.al).choose_spec.2
   · exact goodT_done hp (exec_jne _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (exec_ldc _ (hA (by decide) (by decide)) hS.dc).choose_spec.2
+  · exact goodT_load hp hf (exec_ldc _ (hA (by decide) (by decide)) hS.dc hS.ac).choose_spec.2
   · exact goodT_done hp (exec_add _ (hA (by decide) (by decide))).choose_spec.2
-  · obtain ⟨_, _, -, hex⟩ := exec_stc _ (hA (by decide) (by decide)) hS.dc
+  · obtain ⟨_, _, -, hex⟩ := exec_stc _ (hA (by decide) (by decide)) hS.dc hS.ac
     exact goodT_store hp hb hex
-  · exact goodT_store hp hb (exec_unlock _ (hA (by decide) (by decide)) hS.dl)
+  · exact goodT_store hp hb (exec_unlock _ (hA (by decide) (by decide)) hS.dl hS.al)
   · exact goodT_done hp (exec_jmp _ (hA (by decide) (by decide)))
   · exact absurd (stepOne_end hS hpc Arch.tso tid mem) (stepOne_ne_none hh)
 
@@ -115,18 +115,18 @@ theorem goodT_xchg {tid : Nat} {t : Thread isa} {mem : Memory} (h : TInv t)
   have hA := fun (hi : i ∈ spPcs) (h13 : i ≠ 13) => hS.at hi h13 hpc
   simp only [spPcs, List.mem_cons, List.not_mem_nil, or_false] at hi
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact goodT_load hp hf (exec_ldl _ (hA (by decide) (by decide)) hS.dl).choose_spec.2
+  · exact goodT_load hp hf (exec_ldl _ (hA (by decide) (by decide)) hS.dl hS.al).choose_spec.2
   · exact goodT_choose (by decide) hp (exec_test _ (.inl rfl) (hA (by decide) (by decide))).choose_spec.2
   · exact goodT_done hp (exec_jne _ (.inl rfl) (hA (by decide) (by decide)))
   · exact goodT_done hp (exec_mov1 _ (hA (by decide) (by decide))).choose_spec.2
-  · exact goodT_rmw hp hb hf (exec_xchg _ (hA (by decide) (by decide)) hS.dl).choose_spec.2
+  · exact goodT_rmw hp hb hf (exec_xchg _ (hA (by decide) (by decide)) hS.dl hS.al).choose_spec.2
   · exact goodT_choose (by decide) hp (exec_test _ (.inr rfl) (hA (by decide) (by decide))).choose_spec.2
   · exact goodT_done hp (exec_jne _ (.inr rfl) (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (exec_ldc _ (hA (by decide) (by decide)) hS.dc).choose_spec.2
+  · exact goodT_load hp hf (exec_ldc _ (hA (by decide) (by decide)) hS.dc hS.ac).choose_spec.2
   · exact goodT_done hp (exec_add _ (hA (by decide) (by decide))).choose_spec.2
-  · obtain ⟨_, _, -, hex⟩ := exec_stc _ (hA (by decide) (by decide)) hS.dc
+  · obtain ⟨_, _, -, hex⟩ := exec_stc _ (hA (by decide) (by decide)) hS.dc hS.ac
     exact goodT_store hp hb hex
-  · exact goodT_store hp hb (exec_unlock _ (hA (by decide) (by decide)) hS.dl)
+  · exact goodT_store hp hb (exec_unlock _ (hA (by decide) (by decide)) hS.dl hS.al)
   · exact goodT_done hp (exec_jmp _ (hA (by decide) (by decide)))
   · exact absurd (stepOne_end hS hpc Arch.tso tid mem) (stepOne_ne_none hh)
 
@@ -172,16 +172,16 @@ theorem goodT_tkX {m tid : Nat} {t : Thread isa} {mem : Memory} (h : TInv m t)
   simp only [tkPcs, List.mem_cons, List.not_mem_nil, or_false] at hi
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact goodT_done hp (exec_mov1 _ (hA (by decide) (by decide))).choose_spec.2.2
-  · exact goodT_rmw hp hb hf (exec_xadd _ (hA (by decide) (by decide)) hS.dx).choose_spec.2
-  · exact goodT_load hp hf (exec_ldo _ (hA (by decide) (by decide)) hS.dO).choose_spec.2
+  · exact goodT_rmw hp hb hf (exec_xadd _ (hA (by decide) (by decide)) hS.dx hS.ax).choose_spec.2
+  · exact goodT_load hp hf (exec_ldo _ (hA (by decide) (by decide)) hS.dO hS.aO).choose_spec.2
   · exact goodT_done hp (exec_cmp _ (hA (by decide) (by decide))).choose_spec.2.2.2.2
   · exact goodT_done hp (exec_jne _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (exec_ldc _ (hA (by decide) (by decide)) hS.dc).choose_spec.2
+  · exact goodT_load hp hf (exec_ldc _ (hA (by decide) (by decide)) hS.dc hS.ac).choose_spec.2
   · exact goodT_done hp (exec_addd _ (hA (by decide) (by decide))).choose_spec.2.2.2
-  · obtain ⟨_, _, -, -, -, hex⟩ := exec_stc _ (hA (by decide) (by decide)) hS.dc
+  · obtain ⟨_, _, -, -, -, hex⟩ := exec_stc _ (hA (by decide) (by decide)) hS.dc hS.ac
     exact goodT_store hp hb hex
   · exact goodT_done hp (exec_addc _ (hA (by decide) (by decide))).choose_spec.2.2.2
-  · exact goodT_store hp hb (exec_rel _ (hA (by decide) (by decide)) hS.dO)
+  · exact goodT_store hp hb (exec_rel _ (hA (by decide) (by decide)) hS.dO hS.aO)
   · exact goodT_done hp (exec_jmp _ (hA (by decide) (by decide)))
   · exact absurd (stepOne_end hS hpc Arch.tso tid mem) (stepOne_ne_none hh)
 
@@ -233,15 +233,15 @@ theorem goodT_tk2X {m lw tid : Nat} {t : Thread isa} {mem : Memory} (h : TInv m 
   simp only [tkPcs, List.mem_cons, List.not_mem_nil, or_false] at hi
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact goodT_done hp (exec_mov1 _ (hA (by decide) (by decide))).choose_spec.2.2
-  · exact goodT_rmw hp hb hf (exec_xadd _ (hA (by decide) (by decide)) hS.dx).choose_spec.2
-  · exact goodT_load hp hf (exec_ldo _ (hA (by decide) (by decide)) hS.dO).choose_spec.2
+  · exact goodT_rmw hp hb hf (exec_xadd _ (hA (by decide) (by decide)) hS.dx hS.ax).choose_spec.2
+  · exact goodT_load hp hf (exec_ldo _ (hA (by decide) (by decide)) hS.dO hS.aO).choose_spec.2
   · exact goodT_done hp (exec_cmp _ (hA (by decide) (by decide))).choose_spec.2.2.2.2
   · exact goodT_done hp (exec_jne _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (exec_ldc _ (hA (by decide) (by decide)) hS.dc).choose_spec.2
+  · exact goodT_load hp hf (exec_ldc _ (hA (by decide) (by decide)) hS.dc hS.ac).choose_spec.2
   · exact goodT_done hp (exec_addd _ (hA (by decide) (by decide))).choose_spec.2.2.2
-  · obtain ⟨_, _, -, -, -, hex⟩ := exec_stc _ (hA (by decide) (by decide)) hS.dc
+  · obtain ⟨_, _, -, -, -, hex⟩ := exec_stc _ (hA (by decide) (by decide)) hS.dc hS.ac
     exact goodT_store hp hb hex
-  · exact goodT_ldst hp hb hf (exec_inc _ (hA (by decide) (by decide)) hS.dO).choose_spec.2
+  · exact goodT_ldst hp hb hf (exec_inc _ (hA (by decide) (by decide)) hS.dO hS.aO).choose_spec.2
   · exact goodT_done hp (exec_jmp _ (hA (by decide) (by decide)))
   · exact absurd (stepOne_end hS hpc Arch.tso tid mem) (stepOne_ne_none hh)
 
@@ -290,7 +290,7 @@ theorem cmpx_progressive_runner [Executable.ValidLayout (layout X64.EnvG.CmpxAbs
   refine progressive_of_mapC (execSimD (RunnerX64Spin.cmpxImageV_cellsDeclsAgree hs.agL hs.agC))
     (goodC_init initMem fun s h => ⟨(hs.hst s h).exe, (hs.hst s h).decls⟩) ?_
   rw [mapC_init]
-  refine cmpx_progressive ⟨hs.hlc, fun s h => ?_, hs.hL0⟩
+  refine cmpx_progressive ⟨hs.hlc, hs.hal, fun s h => ?_, hs.hL0⟩
   obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
   have h'' := hs.hst s' h'
   exact ⟨h''.exe, rfl, h''.pc, h''.endPc, h''.split⟩
@@ -301,7 +301,7 @@ theorem xchg_progressive_runner [Executable.ValidLayout (layout X64.EnvG.SpinAbs
   refine progressive_of_mapC (execSimD (RunnerX64Spin.spinImageV_cellsDeclsAgree hs.agL hs.agC))
     (goodC_init initMem fun s h => ⟨(hs.hst s h).exe, (hs.hst s h).decls⟩) ?_
   rw [mapC_init]
-  refine xchg_progressive ⟨hs.hlc, fun s h => ?_, hs.hL0⟩
+  refine xchg_progressive ⟨hs.hlc, hs.hal, fun s h => ?_, hs.hL0⟩
   obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
   have h'' := hs.hst s' h'
   exact ⟨h''.exe, rfl, h''.pc, h''.endPc, h''.split⟩
@@ -312,7 +312,7 @@ theorem tkX_progressive_runner [Executable.ValidLayout (layout X64.EnvG.TicketX.
   refine progressive_of_mapC (execSimD (RunnerX64Ticket.tk3ImageV_cellsDeclsAgree hs.agX hs.agO hs.agC))
     (goodC_init initMem fun s h => ⟨(hs.hst s h).exe, (hs.hst s h).decls⟩) ?_
   rw [mapC_init]
-  refine tkX_progressive ⟨hs.hxo, hs.hxc, hs.hoc, hs.hN32, fun s h => ?_, by rw [List.length_map]; exact hs.hN,
+  refine tkX_progressive ⟨hs.hxo, hs.hxc, hs.hoc, hs.hal, hs.hN32, fun s h => ?_, by rw [List.length_map]; exact hs.hN,
     hs.hX0, hs.hO0, hs.hC0⟩
   obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
   exact RunnerX64Ticket.startStateTk_noDecls (hs.hst s' h')
@@ -323,7 +323,7 @@ theorem tk2X_progressive_runner [Executable.ValidLayout (layout X64.EnvG.TicketX
   refine progressive_of_mapC (execSimD (RunnerX64Ticket2.tk2ImageV_cellsDeclsAgree hs.agX hs.agO hs.agC))
     (goodC_init initMem fun s h => ⟨(hs.hst s h).exe, (hs.hst s h).decls⟩) ?_
   rw [mapC_init]
-  refine tk2X_progressive ⟨hs.hxo, hs.hxc, hs.hoc, hs.hN32, fun s h => ?_, by rw [List.length_map]; exact hs.hN,
+  refine tk2X_progressive ⟨hs.hxo, hs.hxc, hs.hoc, hs.hal, hs.hN32, fun s h => ?_, by rw [List.length_map]; exact hs.hN,
     hs.hX0, hs.hO0, hs.hC0⟩
   obtain ⟨s', h', rfl⟩ := List.mem_map.mp h
   exact RunnerX64Ticket2.startStateTk2_noDecls (hs.hst s' h')

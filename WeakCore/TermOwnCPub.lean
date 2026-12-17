@@ -174,9 +174,9 @@ theorem ownC_pubG {G : TermGuardG.Guard} {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat 
   obtain ⟨hP, hM, hC, hN⟩ : r.2.2.promises = th.promises ∧ r.1 = c.mem ∧ r.2.2.vs.coh = th.vs.coh ∧
       r.2.2.nalloc = th.nalloc := by
     rcases hfence with ⟨yv, ev, hterm⟩ | ⟨rv, pv, tv, ev, hterm⟩ | ⟨yv, rv, ev, hterm⟩
-    · exact tstep_publish_keep hterm X.hr
-    · exact tstep_region_keep hterm X.hr
-    · exact tstep_intoRgn_keep hterm X.hr
+    · exact tstep_publish_keep hterm (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))
+    · exact tstep_region_keep hterm (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))
+    · exact tstep_intoRgn_keep hterm (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; rw [hterm] at h; cases h))
   -- the pre-step cell
   have hnf : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := by
     rintro ⟨j, h1, h2, -⟩; rw [hN] at h2; omega

@@ -2321,6 +2321,7 @@ theorem VR_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
         and_congr_right fun _ => ih (vcons w ρ) rb ws (fun h => absurd h (Nat.succ_ne_zero _))
   | refine h' ih => intro η ρ rt ws hs; simp only [VR]; exact and_congr (ih ρ rt ws hs) (by rw [TEnv.selIni_tyEq η h'])
   | winD h1 h2 => intro η ρ rt ws hs; simp only [VR, OpqR, IEq_evW h1 hs, IEq_evW h2 hs]
+  | lent _ _ => intro η ρ rt ws hs; first | exact Iff.rfl | simp only [VR, OpqR]
   | refineIni h h' ih =>
       intro η ρ rt ws hs
       simp only [VR]
@@ -4129,6 +4130,7 @@ theorem VRR_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
         and_congr_right fun _ => ih (vcons w ρ) rb ws R (fun h => absurd h (Nat.succ_ne_zero _))
   | refine h' ih => intro η ρ rt ws R hs; simp only [VRR]; exact and_congr (ih ρ rt ws R hs) (by rw [TEnv.selIni_tyEq η h'])
   | winD h1 h2 => intro η ρ rt ws R hs; simp only [VRR, VR, OpqR, IEq_evW h1 hs, IEq_evW h2 hs]
+  | lent _ _ => intro η ρ rt ws R hs; first | exact Iff.rfl | simp only [VRR, VR, OpqR]
   | refineIni h h' ih =>
       intro η ρ rt ws R hs
       simp only [VRR]
@@ -5659,6 +5661,7 @@ theorem skel_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) : skel t =
   | refine _ ih => simp only [skel, ih]
   | refineIni _ _ ih => simp only [skel, ih]
   | winD => rfl
+  | lent => rfl
 
 /-- What a sum's tier reads from an arm: everything but the payload-free count. -/
 def InfoEqU (i j : Info) : Prop :=

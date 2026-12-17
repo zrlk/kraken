@@ -127,35 +127,35 @@ theorem toEv_eq_of_declsAgree {ds : Decls} : ∀ eff : Effects, eff.DeclsAgree d
   | nonmem_load dmem addr w ret ih =>
     intro h
     have e : ∀ a b, toEv ds (ret a b) = toEv {} (ret a b) := fun a b => ih a b (h.2 a b)
-    simp only [toEv, EvTree.access_of_agreesAt h.1, e]
+    simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_of_agreesAt h.1, e]
   | nonmem_store dmem addr v ret ih =>
     intro h
     have e : ∀ a, toEv ds (ret a) = toEv {} (ret a) := fun a => ih a (h.2 a)
-    simp only [toEv, EvTree.access_of_agreesAt h.1, e]
+    simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_of_agreesAt h.1, e]
   | undefined ret ih =>
     intro h
     rename_i inst
     have e : ∀ a, toEv ds (ret a) = toEv {} (ret a) := fun a => ih a (h a)
-    cases inst <;> simp only [toEv, e]
+    cases inst <;> simp only [toEv, accessH, EvTree.accessChecked, e]
   | require_read_access _ _ ok ih => intro h; exact ih () h
   | require_write_access _ _ ok ih => intro h; exact ih () h
   | require_exec_access _ ok ih => intro h; exact ih () h
   | sync_load k xcl dmem addr w ret ih =>
     intro h
     have e : ∀ a b, toEv ds (ret a b) = toEv {} (ret a b) := fun a b => ih a b (h.2 a b)
-    simp only [toEv, EvTree.access_of_agreesAt h.1, e]
+    simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_of_agreesAt h.1, e]
   | sync_store k xcl dmem addr v ret ih =>
     intro h
     have e : ∀ a b, toEv ds (ret a b) = toEv {} (ret a b) := fun a b => ih a b (h.2 a b)
-    simp only [toEv, EvTree.access_of_agreesAt h.1, e]
+    simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_of_agreesAt h.1, e]
   | rmw k dmem addr w op ret ih =>
     intro h
     have e : ∀ a b, toEv ds (ret a b) = toEv {} (ret a b) := fun a b => ih a b (h.2 a b)
-    simp only [toEv, EvTree.access_of_agreesAt h.1, e]
+    simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_of_agreesAt h.1, e]
   | fence k ok ih =>
     intro h
     have e : toEv ds (ok ()) = toEv {} (ok ()) := ih () h
-    simp only [toEv, e]
+    simp only [toEv, accessH, EvTree.accessChecked, e]
   | require_read_access_avx _ _ _ ok ih => intro h; exact ih () h
   | require_write_access_avx _ _ _ ok ih => intro h; exact ih () h
   | nonmem_load_avx atomic dmem addr w ret ih =>
@@ -187,7 +187,7 @@ theorem toEv_eq_of_declsAgree {ds : Decls} : ∀ eff : Effects, eff.DeclsAgree d
   | rmw16 k dmem addr op ret ih =>
     intro h
     have e : ∀ a b, toEv ds (ret a b) = toEv {} (ret a b) := fun a b => ih a b (h.2 a b)
-    simp only [toEv, EvTree.access_of_agreesAt h.1, e]
+    simp only [toEv, accessH, EvTree.accessChecked, EvTree.access_of_agreesAt h.1, e]
 
 /-- **Every cell of the executable has an agreeing tree**, at every machine
 state and pc (with the step's own continuations: fall through to

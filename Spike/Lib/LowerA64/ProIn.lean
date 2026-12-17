@@ -48,10 +48,12 @@ theorem prologue_body_seg_of {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4
         ∀ v : Val, ms.G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (Int64.ofInt cx.frame).toBitVec).toNat) ∧
       σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧ (∀ sl, NJ p lbl (rsOf cx) t s sl c) ∧
-      LocalRun p c0 c) :
+      LocalRun p c0 c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label fn, ⟨0, []⟩, J⟩)
       (At exe endPc R F (bodyN p lbl cx fp ra c0 ((_root_.Executable.labels exe).label entry) t s)) :=
-  prologue_body_seg hf h1 h16 hp hend hin hF hR hal hlo hhi hW hedge
+  prologue_body_seg (htcb8 := htcb8) hf h1 h16 hp hend hin hF hR hal hlo hhi hW hedge
 
 end Pro
 

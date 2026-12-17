@@ -53,11 +53,11 @@ def SwpOneShotSemUnderG (P : Program) (Start : BitVec 64 → BitVec 64 → isa.S
 
 theorem SwpLiveSemUnderG.mono {P : Program} {S S' : BitVec 64 → BitVec 64 → isa.State → Prop} {fuel : Nat}
     (h : SwpLiveSemUnderG P S fuel) (hS : ∀ l c s, S' l c s → S l c s) : SwpLiveSemUnderG P S' fuel :=
-  fun l c states initMem hs => h l c states initMem ⟨hs.hlc, fun s hm => hS l c s (hs.hst s hm), hs.hL0⟩
+  fun l c states initMem hs => h l c states initMem ⟨hs.hlc, hs.hal, fun s hm => hS l c s (hs.hst s hm), hs.hL0⟩
 
 theorem SwpOneShotSemUnderG.mono {P : Program} {S S' : BitVec 64 → BitVec 64 → isa.State → Prop} {fuel : Nat}
     (h : SwpOneShotSemUnderG P S fuel) (hS : ∀ l c s, S' l c s → S l c s) : SwpOneShotSemUnderG P S' fuel :=
-  fun l c states initMem hs => h l c states initMem ⟨hs.hlc, fun s hm => hS l c s (hs.hst s hm), hs.hL0⟩
+  fun l c states initMem hs => h l c states initMem ⟨hs.hlc, hs.hal, fun s hm => hS l c s (hs.hst s hm), hs.hL0⟩
 
 /-! ## `spinlock_swp2/3`: `SWPA` lock, `STLR` unlock -/
 

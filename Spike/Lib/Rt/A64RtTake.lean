@@ -179,7 +179,8 @@ theorem takeW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] 
     (hunN : ∀ m, F m → Mem.loadInt m.dmem (freeNA lab) 8 = none)
     (hunX : ∀ m, F m → Mem.loadInt m.dmem (nextA lab) 8 = none)
     (hrS : rS = ⟨(stacksA lab + q.k0).toNat, 16384⟩) (hsub : rS.Sub Λ.stackPool)
-    (hdisj : Λ.rodata.Disjoint Λ.stackPool) (hSM : FStable R (StackM rS)) :
+    (hdisj : Λ.rodata.Disjoint Λ.stackPool) (hSM : FStable R (StackM rS))
+    (hL8 : (lockA lab).toNat % 8 = 0 := by spike_al_nat) (hN8 : (freeNA lab).toNat % 8 = 0 := by spike_al_nat) (hX8 : (nextA lab).toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TakeW (fun s c => SFacts Λ μ own rS Tk lbl s c) K exe endPc R F (StackM rS) q i P := by
   have h := hin
   simp only [stackTakeIn, labIn, Bool.and_eq_true] at h
@@ -243,7 +244,7 @@ theorem takeW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] 
       hph.sp0 (hnr stSwp_noRet) (fun _ _ _ => rfl) (hT _ (by simp [takePcs]))
   case swp =>
     dsimp only [TakeW]; rw [hI.labOk]
-    refine nodeW_swp_pre hI hown bSwp rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.swpOk (hT _ (by simp [takePcs]))
+    refine nodeW_swp_pre (ha8 := hL8) hI hown bSwp rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.swpOk (hT _ (by simp [takePcs]))
       (hT _ (by simp [takePcs])) (fun _ _ hJ => hJ.2.2.2) hmL hunL hph.swpIn fun σ _ hJ => ?_
     rw [Spike.Lib.A64.Alloc.getRegOrZr_x]
     simp only [Reg64s.getXReg]
@@ -259,7 +260,7 @@ theorem takeW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] 
       hph.lk0 (hnr stLdN_noRet) (fun _ _ _ => rfl) (hT _ (by simp [takePcs]))
   case ldn =>
     dsimp only [TakeW]; rw [hI.labOk]
-    exact nodeW_ldr_pre hI bLdn rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.ldnOk (hT _ (by simp [takePcs])) hph.ldnPh
+    exact nodeW_ldr_pre (ha8 := hN8) hI bLdn rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.ldnOk (hT _ (by simp [takePcs])) hph.ldnPh
       (fun σ _ hJ => by rw [Tcb.rAddr_zero]; exact hJ.2.2) hmN hunN
   case lk2 =>
     dsimp only [TakeW]; rw [hI.labOk]
@@ -275,7 +276,7 @@ theorem takeW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] 
       (hnr stUnl_noRet) (fun _ _ _ => rfl) (hT _ (by simp [takePcs]))
   case unl =>
     dsimp only [TakeW]; rw [hI.labOk]
-    refine nodeW_stlr_pre hI hown bUnl rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.unlOk (hT _ (by simp [takePcs]))
+    refine nodeW_stlr_pre (ha8 := hL8) hI hown bUnl rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.unlOk (hT _ (by simp [takePcs]))
       (hT _ (by simp [takePcs])) (fun σ _ hJ => hJ.2.2.2) hmL hunL hph.unlIn fun σ _ hJ => ?_
     rw [Spike.Lib.A64.Alloc.getRegOrZr_x]
     simp only [Reg64s.getXReg]
@@ -291,7 +292,7 @@ theorem takeW_gen {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] 
       (hnr stAdd_noRet) (fun _ _ _ => rfl) (hT _ (by simp [takePcs]))
   case nxt =>
     dsimp only [TakeW]; rw [hI.labOk]
-    refine nodeW_ldop_pre hI hown bNxt rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.nxtOk (hT _ (by simp [takePcs]))
+    refine nodeW_ldop_pre (ha8 := hX8) hI hown bNxt rfl rfl (hC _ fun _ _ hJ => hJ.1) hph.nxtOk (hT _ (by simp [takePcs]))
       (hT _ (by simp [takePcs])) (fun σ _ hJ => hJ.2.2.2) hmX hunX hph.nxtIn fun σ _ hJ => ?_
     rw [Spike.Lib.A64.Alloc.getRegOrZr_x]
     simp only [Reg64s.getXReg]

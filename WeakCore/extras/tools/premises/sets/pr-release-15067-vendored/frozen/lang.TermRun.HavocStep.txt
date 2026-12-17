@@ -1,8 +1,16 @@
+CoreLang.Idx : Type
+CoreLang.Idx.lit : Nat → CoreLang.Idx
 CoreLang.Mode : Type
 CoreLang.Mode.dev : CoreLang.Mode
+CoreLang.Mode.own : CoreLang.Mode
+CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
 CoreLang.Ty : Type
+CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.devMemCellOK : CoreLang.Ty → Bool
 CoreLang.Ty.fix : Bool → CoreLang.Wd → CoreLang.Ty
+CoreLang.Ty.lendCellOK : CoreLang.Ty → Bool
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
 CoreLang.Ty.unit : CoreLang.Ty
 CoreLang.Wd : Type
 CoreLang.Wd.wide32 : CoreLang.Wd → Bool
@@ -10,8 +18,12 @@ CoreTerm.At : Type
 CoreTerm.Expr : Type
 CoreTerm.Expr.cas : Bool → Bool → CoreTerm.At → CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
 CoreTerm.Expr.let_ : String → CoreTerm.Op → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.ExtName : Type
+CoreTerm.ExtName.lnNew : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
+CoreTerm.ExtName.takeBack : CoreLang.Idx → CoreLang.Ty → CoreLang.Idx → CoreTerm.ExtName
 CoreTerm.FetchOp : Type
 CoreTerm.FetchOp.kind : CoreTerm.FetchOp → WeakMem.RmwKind
+CoreTerm.Op.ext : CoreTerm.ExtName → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.fetch : CoreTerm.FetchOp → Bool → Bool → CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.load : Bool → CoreTerm.At → CoreTerm.Op
 CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
@@ -25,11 +37,13 @@ Promises.stepStore : Promises.Knobs →
     WeakMem.Memory →
       Promises.Thread →
         WeakMem.Address → WeakMem.Expr → List WeakMem.Reg → Bool → List (WeakMem.Memory × Promises.Thread)
+TermRun.Acc : Type
 TermRun.Cfg : Type
 TermRun.Cfg.boxFence : TermRun.Cfg → Bool
 TermRun.Cfg.devLo : TermRun.Cfg → Nat
 TermRun.Cfg.lbase : TermRun.Cfg → Nat
 TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
+TermRun.Cfg.n : TermRun.Cfg → Nat
 TermRun.Cfg.nDev : TermRun.Cfg → Nat
 TermRun.Cfg.pairs : TermRun.Cfg → List WeakMem.Ts
 TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
@@ -125,7 +139,53 @@ TermRun.HavocStep : Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat → 
                               nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
                               tys := th.tys },
                         lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
+  | TermRun.HavocStep.alloc : ∀ {k : Promises.Knobs} {arch : WeakMem.Arch} {c : TermRun.Cfg} {i : Nat} {th : TermRun.TTh} {x : String}
+  {n : CoreTerm.ExtName} {a : CoreTerm.At} {e : CoreTerm.Expr} {d kI : CoreLang.Idx} {τ : CoreLang.Ty} {m : Nat}
+  {rt : CoreLang.Ty} {ws : List TermRun.Word} {us : List TermRun.Acc} {vals : List WeakMem.Val},
+  c.ths[i]? = some th →
+    th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.ext n a) e →
+      th.promises = [] →
+        TermRun.evalAt th.env a = some (rt, ws) →
+          TermRun.numOf (List.drop 1 ws) = some m →
+            τ.lendCellOK = true →
+              TermRun.accs τ = some us →
+                vals.length = m * TermRun.nWords us →
+                  ((∃ zs,
+                        n = CoreTerm.ExtName.lnNew d τ kI ∧
+                          TermRun.zeroWords τ = some zs ∧ vals = (List.replicate m zs).flatten) ∨
+                      n = CoreTerm.ExtName.takeBack d τ kI ∧
+                        ∀ (j : Nat),
+                          j < m →
+                            TermRun.TakeW τ
+                              (List.take (TermRun.nWords us)
+                                (List.drop (j * TermRun.nWords us) (List.map TermRun.cst vals)))) →
+                    TermRun.HavocStep k arch c i
+                      {
+                        mem :=
+                          (TermRun.allocBufL (TermRun.freshLabel c.lbase c.n i th.nalloc) (m * TermRun.nWords us) vals
+                                (TermRun.stOf c.mem c.pairs th)).fst.mem,
+                        pairs := c.pairs,
+                        ths :=
+                          c.ths.set! i
+                            (TermRun.withS
+                              { term := e,
+                                env :=
+                                  (x,
+                                      (CoreLang.Ty.loc CoreLang.Mode.own
+                                            (CoreLang.Ty.array (CoreLang.Idx.lit m) τ)).refine
+                                        (CoreLang.Pred.ini (CoreLang.Idx.lit m)),
+                                      [(TermRun.allocBufL (TermRun.freshLabel c.lbase c.n i th.nalloc)
+                                            (m * TermRun.nWords us) vals (TermRun.stOf c.mem c.pairs th)).snd]) ::
+                                    th.env,
+                                σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises,
+                                nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
+                                tys := th.tys }
+                              (TermRun.allocBufL (TermRun.freshLabel c.lbase c.n i th.nalloc) (m * TermRun.nWords us)
+                                  vals (TermRun.stOf c.mem c.pairs th)).fst),
+                        lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
 TermRun.HavocW : CoreLang.Ty → List TermRun.Word → Prop
+TermRun.St : Type
+TermRun.St.mem : TermRun.St → WeakMem.Memory
 TermRun.TTh : Type
 TermRun.TTh.env : TermRun.TTh → TermRun.Env
 TermRun.TTh.nalloc : TermRun.TTh → Nat
@@ -138,14 +198,23 @@ TermRun.TTh.tys : TermRun.TTh → List (WeakMem.AllocLabel × CoreLang.Ty × Boo
 TermRun.TTh.undefs : TermRun.TTh → Nat
 TermRun.TTh.vs : TermRun.TTh → WeakMem.VState
 TermRun.TTh.σs : TermRun.TTh → List CoreLang.Ty
+TermRun.TakeW : CoreLang.Ty → List TermRun.Word → Prop
 TermRun.Word : Type
+TermRun.accs : CoreLang.Ty → Option (List TermRun.Acc)
 TermRun.addrOf : TermRun.Word → Option WeakMem.Address
+TermRun.allocBufL : WeakMem.AllocLabel → Nat → List WeakMem.Val → TermRun.St → TermRun.St × TermRun.Word
+TermRun.cst : WeakMem.Val → TermRun.Word
 TermRun.dataE : WeakMem.Reg → TermRun.Word → WeakMem.Expr
 TermRun.evalAt : TermRun.Env → CoreTerm.At → Option (CoreLang.Ty × List TermRun.Word)
 TermRun.fetchRtTy : CoreLang.Ty → CoreLang.Ty
+TermRun.freshLabel : Nat → Nat → Nat → Nat → WeakMem.AllocLabel
 TermRun.mth : TermRun.St → TermRun.Word → TermRun.Word → TermRun.Word → Promises.Thread
+TermRun.nWords : List TermRun.Acc → Nat
+TermRun.numOf : List TermRun.Word → Option Nat
 TermRun.pw2 : CoreLang.Wd → Nat
 TermRun.stOf : WeakMem.Memory → List WeakMem.Ts → TermRun.TTh → TermRun.St
+TermRun.withS : TermRun.TTh → TermRun.St → TermRun.TTh
+TermRun.zeroWords : CoreLang.Ty → Option (List WeakMem.Val)
 WeakMem.Address : Type
 WeakMem.Arch : Type
 WeakMem.Expr.const : WeakMem.Val → WeakMem.Expr

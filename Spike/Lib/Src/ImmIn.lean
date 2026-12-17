@@ -99,6 +99,16 @@ theorem post_loadAt (o : Order) (as : List Addr) (hint : String) :
   unfold Scc.Lower.loadAt
   exact Post.mapM (P := IsReg) as fun _ => Post.bind' fun _ => Post.bind' fun _ => Post.pure ⟨_, rfl⟩
 
+theorem post_cellAddrsImm (b : Reg) (bias : Int) (w : UInt64) (sl : List (Bool × Nat)) :
+    Post (Scc.Lower.cellAddrsImm b bias w sl) fun as => as.length = sl.length := by
+  unfold Scc.Lower.cellAddrsImm Scc.Lower.cellAddrsBig
+  split
+  · exact Post.pure (by simp [Scc.Lower.immAddrs])
+  · repeat' first
+      | exact Post.pure (by simp)
+      | refine Post.bind' fun _ => ?_
+      | split
+
 theorem post_cellAddrs (o : Scc.ObjLayout) (base off : Operand) (u : Ty) :
     Post (Scc.Lower.cellAddrs o base off u) fun as => ∃ sl, Scc.Obj.slots u 0 0 = some sl ∧ as.length = sl.length := by
   unfold Scc.Lower.cellAddrs
@@ -106,6 +116,7 @@ theorem post_cellAddrs (o : Scc.ObjLayout) (base off : Operand) (u : Ty) :
   dsimp only
   repeat' first
     | exact Post.pure ⟨sl, hsl, by simp⟩
+    | exact Post.mono (post_cellAddrsImm _ _ _ _) fun _ h => ⟨sl, hsl, h⟩
     | refine Post.bind' fun _ => ?_
     | split
 
@@ -119,13 +130,25 @@ def flatL : LitV → List (Option (Option Nat))
   | .loc => [none, none]
   | .node l r => flatL l ++ flatL r
 
+theorem post_cellAddrs3 (o : Scc.ObjLayout) (base so to : Operand) (u : Ty) :
+    Post (Scc.Lower.cellAddrs3 o base so to u) fun as => ∃ sl, Scc.Obj.slots u 0 0 = some sl ∧
+      as.length = sl.length := by
+  unfold Scc.Lower.cellAddrs3
+  refine Post.bind (post_needSome _ _) fun sl hsl => ?_
+  dsimp only
+  repeat' first
+    | exact Post.pure ⟨sl, hsl, by simp⟩
+    | refine Post.bind' fun _ => ?_
+    | split
+    | dsimp only
+
 /-- **Type `t`'s runtime layout has the shape of `L`** (as `Scc.Obj.slots`
 and `Form.grp`: no word for `Unit`, one for a scalar or a pointer, two for a
-locative). -/
+locative; a mixed locative's three words have no literal layout). -/
 def Compat : Ty → LitV → Bool
   | .unit, .nil | .void, .nil => true
   | .int, .leaf _ | .intS _, .leaf _ | .fix _ _, .leaf _ | .lanes _ _, .leaf _ | .ptr _ _, .leaf _ => true
-  | .loc _ _, .loc => true
+  | .loc μ t, .loc => !Scc.Obj.locMixed μ t
   | .prod a b, .node l r => Compat a l && Compat b r
   | .refine t _, L | .iall t, L | .mu t, L => Compat t L
   | .iex b, L => !Scc.Obj.coupledPair (.iex b) && Compat b L
@@ -209,6 +232,7 @@ theorem compat_shapeOf : ∀ (t : Ty) (s r : Nat), simpleTy t = true → (Scc.Ob
     · rename_i hc
       simp only [Compat, shapeOf, Bool.and_eq_true, Bool.not_eq_true']
       exact ⟨by simpa using hc, ih s r ht hs⟩
+  | loc μ t => intro s r ht _; simpa [simpleTy, Compat, shapeOf] using ht
   | _ => intro s r ht hs; first | rfl | simp [simpleTy] at ht
 
 theorem slots_compat : ∀ (t : Ty) (L : LitV), Compat t L = true → ∀ s r, ∃ sl, Scc.Obj.slots t s r = some sl ∧
@@ -235,6 +259,10 @@ theorem slots_compat : ∀ (t : Ty) (L : LitV), Compat t L = true → ∀ s r, �
     simp only [Compat, Bool.and_eq_true, Bool.not_eq_true'] at hc
     obtain ⟨sl, h1, h2⟩ := ih L hc.2 s r
     exact ⟨sl, by simp [Scc.Obj.slots, hc.1, h1], h2⟩
+  | loc μ t =>
+    intro L hc s r
+    cases L <;> simp [Compat] at hc
+    exact ⟨[(true, r), (false, s)], by simp [Scc.Obj.slots, hc], rfl⟩
   | _ => intro L hc s r; cases L <;> simp [Compat] at hc <;> exact ⟨_, rfl, rfl⟩
 
 theorem valWords_compat {t : Ty} {L : LitV} (hc : Compat t L = true) :
@@ -339,6 +367,7 @@ theorem grp_compat : ∀ (t : Ty) (L : LitV) (pre rest : List Operand), Compat t
       | exact grp_nil (fun _ => rfl) hw
       | exact grp_leaf (fun _ _ => rfl) hw
       | exact grp_loc (fun _ _ _ => rfl) hw
+      | exact grp_loc (fun _ _ _ => by simp [Spike.Lib.Form.grp, hc]) hw
 
 /-- **`group`'s one-word immediates are the layout's literals.** -/
 theorem group_inv {t : Ty} {ws : List Operand} {L : LitV} (h : Inv t ws L) {pls : List Spike.Lib.Form.WordPl}

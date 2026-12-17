@@ -172,6 +172,59 @@ theorem emitTerm_retN_ok {ws : List Scc.IR.Operand} {s s' : S} (h : emitTerm fr 
   obtain ⟨u, s1, h1, -⟩ := bind_inv h
   exact ⟨by omega, ldsLoop_ok h1⟩
 
+/-- **A tail call's teardown and jump**: `movq %rbp, %rsp`, `popq %rbp`,
+`jmp f`. -/
+def tailItems (f : String) : List Item :=
+  [.d (i64 (.mov (Scc.Emit.X64.xr .rsp) (Scc.Emit.X64.or_ .rbp))), .d (i64 (.pop (Scc.Emit.X64.xr .rbp))), .d (i64 (.jmp (rel f)))]
+
+/-- **A tail call of up to six words' code** from a state `s`: the words'
+loads `lw` into the argument registers, the teardown and `jmp f`. -/
+theorem emitTerm_tailN {f : String} {ws : List Scc.IR.Operand} (hn : ws.length ≤ 6) {lw : List Item}
+    (hlw : getOps fr (ws.zip Scc.Emit.X64.argRegs) = .ok lw) (s : S) :
+    emitTerm fr (.tail f ws) s = .ok ((), { s with out := (lw ++ tailItems f).reverse ++ s.out }) := by
+  have hk : Scc.IR.StackMap.stackWords Scc.Emit.X64.argRegs.length ws.length = 0 := by
+    simp [Scc.IR.StackMap.stackWords, Scc.Emit.X64.argRegs]; omega
+  have hd : ws.drop Scc.Emit.X64.argRegs.length = [] :=
+    List.drop_eq_nil_of_le (by simpa [Scc.Emit.X64.argRegs] using hn)
+  have ht : ws.take Scc.Emit.X64.argRegs.length = ws :=
+    List.take_of_length_le (by simpa [Scc.Emit.X64.argRegs] using hn)
+  have hgt : ¬ ws.length > Scc.Emit.X64.argRegs.length := by simp [Scc.Emit.X64.argRegs]; omega
+  have hl : Scc.Emit.X64.loadArgs fr Scc.Emit.X64.argRegs ws s!"tail call of {f}" =
+      (ldsLoop fr (ws.zip Scc.Emit.X64.argRegs) >>= fun _ => pure ()) := by
+    simp only [Scc.Emit.X64.loadArgs, hgt, ite_false]
+  simp only [emitTerm, hk, Nat.not_lt_zero, gt_iff_lt, ite_false, hd, ht, List.zipIdx_nil, List.forIn_nil,
+    pure_bind, hl, Nat.lt_irrefl]
+  rw [bind_ok (ldsLoop_emits hlw s)]
+  simp only [bind, StateT.bind, Scc.Emit.X64.epilogue, Scc.Emit.X64.movRR, Scc.Emit.X64.jmpTo, Scc.Emit.X64.ins,
+    Scc.Emit.X64.item, modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, pure, StateT.pure,
+    Except.pure, Except.bind]
+  simp [tailItems]
+
+/-- **A tail call's code is the arguments' loads, the teardown and the jump.** -/
+theorem emits_tailN {f : String} {ws : List Scc.IR.Operand} (hn : ws.length ≤ 6) {lw : List Item}
+    (hlw : getOps fr (ws.zip Scc.Emit.X64.argRegs) = .ok lw) : Emits (emitTerm fr (.tail f ws)) (lw ++ tailItems f) :=
+  emitTerm_tailN hn hlw
+
+/-- **A tail call of up to six words succeeds only with its loads**
+(`getOps` into the argument registers). -/
+theorem emitTerm_tailN_ok {f : String} {ws : List Scc.IR.Operand} (hn : ws.length ≤ 6) {s s' : S}
+    (h : emitTerm fr (.tail f ws) s = .ok ((), s')) :
+    ∃ lw, getOps fr (ws.zip Scc.Emit.X64.argRegs) = .ok lw := by
+  have hk : Scc.IR.StackMap.stackWords Scc.Emit.X64.argRegs.length ws.length = 0 := by
+    simp [Scc.IR.StackMap.stackWords, Scc.Emit.X64.argRegs]; omega
+  have hd : ws.drop Scc.Emit.X64.argRegs.length = [] :=
+    List.drop_eq_nil_of_le (by simpa [Scc.Emit.X64.argRegs] using hn)
+  have ht : ws.take Scc.Emit.X64.argRegs.length = ws :=
+    List.take_of_length_le (by simpa [Scc.Emit.X64.argRegs] using hn)
+  have hgt : ¬ ws.length > Scc.Emit.X64.argRegs.length := by simp [Scc.Emit.X64.argRegs]; omega
+  have hl : Scc.Emit.X64.loadArgs fr Scc.Emit.X64.argRegs ws s!"tail call of {f}" =
+      (ldsLoop fr (ws.zip Scc.Emit.X64.argRegs) >>= fun _ => pure ()) := by
+    simp only [Scc.Emit.X64.loadArgs, hgt, ite_false]
+  simp only [emitTerm, hk, Nat.not_lt_zero, gt_iff_lt, ite_false, hd, ht, List.zipIdx_nil, List.forIn_nil,
+    pure_bind, hl, Nat.lt_irrefl] at h
+  obtain ⟨u, s1, h1, -⟩ := bind_inv h
+  exact ldsLoop_ok h1
+
 /-- **The code of every `TermC2` terminator but a `ret`** (which takes a
 fresh label, P5) is the same items from every state, label-free and not
 empty: an `if`'s `br`. -/
@@ -190,6 +243,11 @@ theorem emitTerm2_allIns {t : Scc.IR.Term} (ht : TermC2 t) (hr : ∀ ws, t ≠ .
     refine ⟨_, ((emits_ld ha).seq ((emits_ld hb).seq (emits_ins _))).seq ((emits_ins _).seq (emits_ins _)),
       by allIns_tac, ?_⟩
     simp [directives_eq_dirs, dirs_append, dirs]
+  | tail g ws hn =>
+    obtain ⟨lw, hlw⟩ := emitTerm_tailN_ok hn h
+    refine ⟨_, emits_tailN hn hlw, ?_, ?_⟩
+    · exact allIns_append (allIns_getOps hlw) (by unfold tailItems; allIns_tac)
+    · simp [directives_eq_dirs, dirs_append, dirs, tailItems]
 
 end Emit
 
@@ -386,6 +444,7 @@ theorem code2_head {fr : Scc.Emit.X64.Frame} (hm : fr.maps = true) {tm : Scc.IR.
       cases htm with
       | ret ws => exact ⟨ws, rfl⟩
       | br => exact absurd (fun _ h => by cases h) hr
+      | tail => exact absurd (fun _ h => by cases h) hr
     obtain ⟨hn, lw, hlw⟩ := emitTerm_retN_ok hT
     rw [emitTerm_retN hn hlw] at hT
     cases hT
@@ -654,6 +713,7 @@ theorem codeC2_of_segQ (hm : fr.maps = true)
       cases htm with
       | ret ws => exact ⟨ws, rfl⟩
       | br => exact absurd (fun _ h => by cases h) hr
+      | tail => exact absurd (fun _ h => by cases h) hr
     obtain ⟨hn, lw, hlw⟩ := emitTerm_retN_ok hT
     rw [emitTerm_retN hn hlw] at hT
     cases hT

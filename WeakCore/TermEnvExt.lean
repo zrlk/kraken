@@ -160,6 +160,14 @@ theorem tstep_env_ext {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : M
     obtain ⟨th', hen, rfl⟩ := h
     exact .inl (enter_nalloc hen)
 
+/-- (Lend) `tstep_env_ext`, also at an alloc move. -/
+theorem tstep_env_extA {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    r.2.2.nalloc = th.nalloc ∨ ∃ e, r.2.2.env = e :: th.env := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, hp, rfl, -⟩
+  · exact tstep_env_ext h
+  · exact .inr ⟨_, rfl⟩
+
 end TermEnvExt
 
 #print axioms TermEnvExt.tstep_env_ext

@@ -1,6 +1,6 @@
 /-
 **The landings' open premises with the allocating frame resumed at a walk
-restriction** (AArch64; plan b1): `H1LandAW` (`Spike/Lib/LowerA64/H1RestAW.lean`)
+restriction** (AArch64): `H1LandAW` (`Spike/Lib/LowerA64/H1RestAW.lean`)
 with `hres` split as `landStk_segT` takes it (`Spike/Lib/LowerA64/ResumeCx2T.lean`):
 the allocating frame's `ResumeCx2T` at `Tr j` (`hresL`), `Tr j` holding along
 each allocation's continuation (`hTr`), the records' `ResumeCx2` asked of

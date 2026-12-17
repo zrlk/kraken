@@ -172,7 +172,8 @@ theorem userCallW_of_fn {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true) {fr : S
         (Lag [d] (· = Spike.Lib.X64Consumer.c0) (At exe endPc (rbR (R.callee (-8 - Z.toInt - 8 - 0) (-D) 8)) F'
           (abortN (immsOf d) (InWalk d) [d] lbl fr (_root_.Executable.labels exe).label fp ra'
             Spike.Lib.X64Consumer.c0)))
-        (fun _ _ => False)) :
+        (fun _ _ => False))
+    (hL8 : (limA tp).toNat % 8 = 0 := by spike_al_nat) :
     UserCallW (fun s c => SFacts Λ μ own rS Tk lbl s c Dt) K [d] lbl ms exe endPc R F fn Z D (Int64.ofInt fr.size)
       (UPost [d] lbl Spike.Lib.X64Consumer.c0) ra Spike.Lib.X64Consumer.c0 tp := by
   intro F' hR0 hF' hFF g hra hc htp
@@ -204,11 +205,14 @@ theorem userCallW_of_fn {d : Decl} (hd : Scc.Lower.Accepted0 [d] = true) {fr : S
     have := hA.so .rsp 0 (by simp [SO.get, uN0])
     rw [← hsp]
     simpa [Region.addr, Reg64s.get64] using this.symm
-  have hseg := fn0_seg (W := BodyW0 Λ μ own rS Tk lbl Spike.Lib.X64Consumer.c0) (K := K) (p := [d]) (lbl := lbl)
+  have hseg := fn0_seg (hfs8 := fun σ c h => by
+      rw [show σ.regs.fsBase.toBitVec + (Int64.ofNat Scc.IR.Tcb.stackLimit).toBitVec = limA g.tp by
+        rw [limA, h.1.2.2.2.2]; rfl]; exact h.2.al)
+    (W := BodyW0 Λ μ own rS Tk lbl Spike.Lib.X64Consumer.c0) (K := K) (p := [d]) (lbl := lbl)
     (ms := ms) (J := (uN0 (_root_.Executable.labels exe).label ms F fn (Int64.ofInt fr.size) g).J)
     (fp := g.fp) (ra := g.ra) (c0 := Spike.Lib.X64Consumer.c0)
     hf h1 hI.lays hI.endOk hpro hr (fresh_unit d.arg) hbody (walk_immsOf d) hF' hR0 (by omega) (by omega)
-    (proW_body0 hI h1 hpro hC0 (fun _ _ h => h.1.1.trans hc ▸ .refl _) hQ
+    (proW_body0 (hL8 := hL8) hI h1 hpro hC0 (fun _ _ h => h.1.1.trans hc ▸ .refl _) hQ
       (fun _ _ h => h.1.2.2.2.2.trans htp) hphP hR0 hb8 (by omega) (by omega) (by omega) (by omega) hmr
       (fun m h => hun m (hFF m h).1) hsub hfit hFO')
     (hWb_of hI hf h1 hbody (hra ▸ hphB) hrbOK hrb8 (by simp only [rbR, Region.callee]; omega)

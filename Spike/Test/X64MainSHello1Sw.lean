@@ -92,10 +92,11 @@ theorem hello1_mainS_segGW_sw {Λ : Scc.Sem.Layout} {sv stop sa : BitVec 64} {sL
         ¬ ms.abortAt s → MainExit p ms s c v.toNat)
     (hW : MainSW W K exe endPc (swRg sv sL) (swWF Λ sL srS stop sa sv) ms (setupMC 4) (SetupPostS lbl rdX64
       hello1Pl) Post g x0)
-    {Q : Frag isa} :
+    {Q : Frag isa}
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc (swRg sv sL) (swWF Λ sL srS stop sa sv) (mainSN0 (_root_.Executable.labels
       exe).label g x0)) Q :=
-  hello1_mainS_segGW_priv hp hend hK
+  hello1_mainS_segGW_priv (hlbl8 := hlbl8) hp hend hK
     (wordsNone_swFSL_fstable hwf hrS hok (by simp [swRg, swR] at hlo; omega) hL8 hsub hfit hout hfitS) hR hD20 hD28
     hlo hlo2 hhi g x0 hc0 hlimM hlimS hlimU hQ hu hwf (fun _ h => h.1) hH hHi hctr hoffU hxa hWR hstub hU hexit hW
 

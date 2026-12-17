@@ -70,13 +70,15 @@ theorem ldSt_ndW {n : ND} {b r : Reg64} {k : Int64} {z : Nat} {A : BitVec 64} {V
         ValRep lbl w.val A.toNat ∧ (∃ sa, w.val = .loc sa 0) ∧
         (∀ v : BitVec 64, v.toNat ≠ V → Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ c) ∧
         ∀ (v : BitVec 64) (w' : TermRun.Word), v.toNat = V → ms.rd w' → ValRep lbl w'.val V →
-          Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ ⟨e, (x, loadTy ty, [w']) :: c.env, none⟩) :
+          Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, ownStep r v σ⟩ ⟨e, (x, loadTy ty, [w']) :: c.env, none⟩)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegLW W p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegLW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (ldDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨hb, x, a, e, ty, w, ht, hev, hv, htag, hne, heq⟩ := hedge _ σ c hA hD hJ
   have ha' : eaddr s z (mB b k) = A := (eaddr_mB s z b k).trans (by rw [hA.regs]; exact hb)
-  have hex := exec_load_agrees hc ha' (hdm _ hD) (agrees_of_decls hdc _ _)
+  have hex := exec_load_agrees hc ha' (hdm _ hD)
+    (Spike.Lib.Align.al_of_toNat (by obtain ⟨sa, hsa⟩ := htag; rw [hsa] at hv; exact Spike.Lib.Align.al_of_valRep hlbl8 hv)) (agrees_of_decls hdc _ _)
   refine .ldSt .plain A _ x a e ty w V hex ht hev hv (fun v hvV => ?_) (fun v w' hvV hr' hr'' => ?_) htag
   · exact land_own (flm := s.st.1.status) (fla := σ.status) hA.status hr hF he hn hdc hpc hA hD (hne _ hvV)
   · exact land_own (flm := s.st.1.status) (fla := σ.status) hA.status hr hF he hn hdc hpc hA hD

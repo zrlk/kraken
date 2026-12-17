@@ -50,15 +50,15 @@ theorem goodT_tk {x o c : BitVec 64} {m tid : Nat} {t : Thread isa} {mem : Memor
   simp only [tkPcs, List.mem_cons, List.not_mem_nil, or_false] at hi
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact goodT_done hp (exec_mov _ (hA (by decide) (by decide)))
-  · exact goodT_rmw hp hb hf (exec_ldadda _ (hA (by decide) (by decide)) hS.x0 hS.dx)
-  · exact goodT_load hp hf (exec_ldar _ (hA (by decide) (by decide)) hS.x1 hS.dO)
+  · exact goodT_rmw hp hb hf (exec_ldadda _ (hA (by decide) (by decide)) hS.x0 hS.dx hS.ax)
+  · exact goodT_load hp hf (exec_ldar _ (hA (by decide) (by decide)) hS.x1 hS.dO hS.aO)
   · exact goodT_done hp (exec_cmp _ (hA (by decide) (by decide))).choose_spec.1
   · exact goodT_done hp (exec_bne _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (exec_ldr_c _ (hA (by decide) (by decide)) hS.x2 hS.dc)
+  · exact goodT_load hp hf (exec_ldr_c _ (hA (by decide) (by decide)) hS.x2 hS.dc hS.ac)
   · exact goodT_done hp (exec_add5 _ (hA (by decide) (by decide)))
-  · exact goodT_store hp hb (exec_str_c _ (hA (by decide) (by decide)) hS.x2 hS.dc)
+  · exact goodT_store hp hb (exec_str_c _ (hA (by decide) (by decide)) hS.x2 hS.dc hS.ac)
   · exact goodT_done hp (exec_add4 _ (hA (by decide) (by decide)))
-  · exact goodT_store hp hb (exec_stlr _ (hA (by decide) (by decide)) hS.x1 hS.dO)
+  · exact goodT_store hp hb (exec_stlr _ (hA (by decide) (by decide)) hS.x1 hS.dO hS.aO)
   · exact goodT_done hp (exec_b_done _ (hA (by decide) (by decide)))
   · exact absurd (stepOne_end hS hpc Arch.armv8 tid mem) (stepOne_ne_none hh)
 
@@ -108,15 +108,15 @@ theorem goodT_cas {l c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memory} 
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact goodT_done hp (exec_mov3 _ (hA (by decide) (by decide)))
   · exact goodT_done hp (exec_mov2 _ (hA (by decide) (by decide)))
-  · exact goodT_rmw hp hb hf (exec_casa _ (hA (by decide) (by decide)) hS.x0 hS.dl)
+  · exact goodT_rmw hp hb hf (exec_casa _ (hA (by decide) (by decide)) hS.x0 hS.dl hS.al)
   · exact goodT_done hp (exec_cbz _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (exec_ldr_l _ (hA (by decide) (by decide)) hS.x0 hS.dl)
+  · exact goodT_load hp hf (exec_ldr_l _ (hA (by decide) (by decide)) hS.x0 hS.dl hS.al)
   · exact goodT_done hp (exec_cbnz _ (hA (by decide) (by decide)))
   · exact goodT_done hp (exec_b_try _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (exec_ldr_c _ (hA (by decide) (by decide)) hS.x1 hS.dc)
+  · exact goodT_load hp hf (exec_ldr_c _ (hA (by decide) (by decide)) hS.x1 hS.dc hS.ac)
   · exact goodT_done hp (exec_add5 _ (hA (by decide) (by decide)))
-  · exact goodT_store hp hb (exec_str_c _ (hA (by decide) (by decide)) hS.x1 hS.dc)
-  · exact goodT_store hp hb (exec_stlr _ (hA (by decide) (by decide)) hS.x0 hS.dl)
+  · exact goodT_store hp hb (exec_str_c _ (hA (by decide) (by decide)) hS.x1 hS.dc hS.ac)
+  · exact goodT_store hp hb (exec_stlr _ (hA (by decide) (by decide)) hS.x0 hS.dl hS.al)
   · exact goodT_done hp (exec_b_done _ (hA (by decide) (by decide)))
   · exact absurd (stepOne_end hS hpc Arch.armv8 tid mem) (stepOne_ne_none hh)
 
@@ -161,15 +161,15 @@ theorem goodT_swp (hC : SwpCode P) {l c : BitVec 64} {tid : Nat} {t : Thread isa
   simp only [swPcs, List.mem_cons, List.not_mem_nil, or_false] at hi
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact goodT_done hp (hC.mov _ (hA (by decide) (by decide)))
-  · exact goodT_rmw hp hb hf (hC.swpa _ l (hA (by decide) (by decide)) hS.x0 hS.dl)
+  · exact goodT_rmw hp hb hf (hC.swpa _ l (hA (by decide) (by decide)) hS.x0 hS.dl hS.al)
   · exact goodT_done hp (hC.cbz _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (hC.ldr _ l (hA (by decide) (by decide)) hS.x0 hS.dl)
+  · exact goodT_load hp hf (hC.ldr _ l (hA (by decide) (by decide)) hS.x0 hS.dl hS.al)
   · exact goodT_done hp (hC.cbnz _ (hA (by decide) (by decide)))
   · exact goodT_done hp (hC.btry _ (hA (by decide) (by decide)))
-  · exact goodT_load hp hf (hC.ldrc _ c (hA (by decide) (by decide)) hS.x1 hS.dc)
+  · exact goodT_load hp hf (hC.ldrc _ c (hA (by decide) (by decide)) hS.x1 hS.dc hS.ac)
   · exact goodT_done hp (hC.add _ (hA (by decide) (by decide)))
-  · exact goodT_store hp hb (hC.strc _ c (hA (by decide) (by decide)) hS.x1 hS.dc)
-  · rcases hC.rel _ l (hA (by decide) (by decide)) hS.x0 hS.dl with hex | ⟨_, hex⟩
+  · exact goodT_store hp hb (hC.strc _ c (hA (by decide) (by decide)) hS.x1 hS.dc hS.ac)
+  · rcases hC.rel _ l (hA (by decide) (by decide)) hS.x0 hS.dl hS.al with hex | ⟨_, hex⟩
     · exact goodT_store hp hb hex
     · exact goodT_rmw hp hb hf hex
   · exact goodT_done hp (hC.bdone _ (hA (by decide) (by decide)))
@@ -214,28 +214,28 @@ theorem swpWorker_fair_exists [Executable.ValidLayout (layout swpWorker)] {l c :
     {initMem : List (Loc × Val)} (hs : SpinSwp.SwpStartG SLR.SwpPublic.StartState l c states initMem) (fuel : Nat) :
     ∃ tr : TraceS Arch.armv8 fuel isa, tr.cfg 0 = Config.init states initMem ∧ WeakFair Arch.armv8 fuel tr.cfg ∧
       WeakFairInstr Arch.armv8 fuel tr.cfg ∧ PromiseFree Arch.armv8 tr.cfg ∧ MemFair Arch.armv8 tr.cfg :=
-  swp_fair_exists swpCode ⟨hs.hlc, fun s hm => startG_swp (hs.hst s hm), hs.hL0⟩ fuel
+  swp_fair_exists swpCode ⟨hs.hlc, hs.hal, fun s hm => startG_swp (hs.hst s hm), hs.hL0⟩ fuel
 
 theorem swpWorker_fairSem_exists [Executable.ValidLayout (layout swpWorker)] {l c : BitVec 64}
     {states : List isa.State} {initMem : List (Loc × Val)}
     (hs : SpinSwp.SwpStartG SLR.SwpPublic.StartState l c states initMem) (fuel : Nat) :
     ∃ tr : TraceSem Arch.armv8 fuel isa, tr.cfg 0 = Config.init states initMem ∧
       WeakFairSem Arch.armv8 fuel tr.cfg ∧ WeakFairInstrSem Arch.armv8 fuel tr.cfg ∧ MemFair Arch.armv8 tr.cfg :=
-  swp_fairSem_exists swpCode ⟨hs.hlc, fun s hm => startG_swp (hs.hst s hm), hs.hL0⟩ fuel
+  swp_fairSem_exists swpCode ⟨hs.hlc, hs.hal, fun s hm => startG_swp (hs.hst s hm), hs.hL0⟩ fuel
 
 theorem swplWorker_fair_exists [Executable.ValidLayout (layout swplWorker)] {l c : BitVec 64}
     {states : List isa.State} {initMem : List (Loc × Val)}
     (hs : SpinSwp.SwpStartG SLR.EnvG.SwplLock.StartState l c states initMem) (fuel : Nat) :
     ∃ tr : TraceS Arch.armv8 fuel isa, tr.cfg 0 = Config.init states initMem ∧ WeakFair Arch.armv8 fuel tr.cfg ∧
       WeakFairInstr Arch.armv8 fuel tr.cfg ∧ PromiseFree Arch.armv8 tr.cfg ∧ MemFair Arch.armv8 tr.cfg :=
-  swp_fair_exists swplCode ⟨hs.hlc, fun s hm => startG_swpl (hs.hst s hm), hs.hL0⟩ fuel
+  swp_fair_exists swplCode ⟨hs.hlc, hs.hal, fun s hm => startG_swpl (hs.hst s hm), hs.hL0⟩ fuel
 
 theorem swplWorker_fairSem_exists [Executable.ValidLayout (layout swplWorker)] {l c : BitVec 64}
     {states : List isa.State} {initMem : List (Loc × Val)}
     (hs : SpinSwp.SwpStartG SLR.EnvG.SwplLock.StartState l c states initMem) (fuel : Nat) :
     ∃ tr : TraceSem Arch.armv8 fuel isa, tr.cfg 0 = Config.init states initMem ∧
       WeakFairSem Arch.armv8 fuel tr.cfg ∧ WeakFairInstrSem Arch.armv8 fuel tr.cfg ∧ MemFair Arch.armv8 tr.cfg :=
-  swp_fairSem_exists swplCode ⟨hs.hlc, fun s hm => startG_swpl (hs.hst s hm), hs.hL0⟩ fuel
+  swp_fairSem_exists swplCode ⟨hs.hlc, hs.hal, fun s hm => startG_swpl (hs.hst s hm), hs.hL0⟩ fuel
 
 end SwpFam
 

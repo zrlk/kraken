@@ -91,7 +91,8 @@ theorem seg_waitLoopW (hF : ∀ g, FStable (Rg g) (Fg g)) (hR : ∀ g, (Rg g).OK
           (N (_root_.Executable.labels exe).label pfx c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g) ra tp .park))
         (fun s c => ∃ g', At exe endPc (Rg g') (Fg g')
           (N (_root_.Executable.labels exe).label pfx c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g') ra tp .sp3) s c))
-    (g0 : γ) :
+    (g0 : γ)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegLW W p lbl ms (At exe endPc (Rg g0) (Fg g0)
         (N (_root_.Executable.labels exe).label pfx c0 x e ty (fun w' => ms.rd w' ∧ ValRep lbl w'.val 1) A (fp g0) ra tp .e))
       (fun s c => ∃ g x', At exe endPc (Rg g) (Fg g)
@@ -112,7 +113,7 @@ theorem seg_waitLoopW (hF : ∀ g, FStable (Rg g) (Fg g)) (hR : ∀ g, (Rg g).OK
   case n2 => nodeLW b2 b2_ok n2; rw [N, b2_run]; hit PN.entry
   case entry => nodeLW b3 b3_ok entry; rw [N, b3_run]; hit PN.ld
   case ld =>
-    refine seg_fixLW g (ldarSt_ndW (V := 1) hF (fun s he hn => hcode.ld s he hn) (hdm g)
+    refine seg_fixLW g (ldarSt_ndW (hlbl8 := hlbl8) (V := 1) hF (fun s he hn => hcode.ld s he hn) (hdm g)
       (fun s c h => ((hLW g).ld s c h).1) ?_)
     rintro m σ c - - ⟨⟨rfl, hJ, htp⟩, h10⟩
     refine ⟨h10, x, a, e, ty, w, hterm, hev, hval, htag, fun v hv => ?_, fun v w' hv hr hr' => ?_⟩

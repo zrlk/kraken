@@ -364,7 +364,8 @@ theorem n4_wcGH (a : BitVec 64) (hR : R.OK) (hRlo : R.lo ≤ -128) (hhi : 16 ≤
 private memory under `F`, off `own2aH L a 0` (`htidW`). -/
 theorem n4s_wcGH (a : BitVec 64)
     (htidW : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨t + 56#64, 8⟩ = true ∧
-      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2aH L a 0) :
+      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2aH L a 0)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     NodeW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGH L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F (aNH L.lab c0 t sl me cA fr .n20s) := by
   obtain ⟨hmw, hun, hno⟩ := htidW
@@ -384,7 +385,7 @@ theorem n4s_wcGH (a : BitVec 64)
     have hc := Spike.Lib.X64.Rt.cellOf hI hb (p := L.lab x24L + Int64.ofNat 12) rfl h1 h2 h4'
     have ha' : eaddr s 4 (mB .rcx 56) = t + 56#64 :=
       (eaddr_mB s 4 .rcx 56).trans (by rw [hA.regs, hcx]; rfl)
-    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_store_agrees hc ha' (hun _ hF) (agrees_of_decls h3' _ _),
+    refine ⟨_, _, hc, fun w w' h => (by cases h), exec_store_agrees hc ha' (hun _ hF) (Spike.Lib.Align.al_of_toNat ht8) (agrees_of_decls h3' _ _),
       fun s' hu => ?_⟩
     simp only [TreeLeaf] at hu
     obtain ⟨_, rfl⟩ := hu; rfl
@@ -565,10 +566,11 @@ theorem wcSp6W_wcGH (a : BitVec 64) (hR : R.OK) (hRlo : R.lo ≤ -128) (hhi : 16
 word's facts (`htidW`). -/
 theorem wcSp4W_wcGH (a : BitVec 64) (hR : R.OK) (hRlo : R.lo ≤ -136) (hhi : 16 ≤ R.hi) (hband : BandTiH L R)
     (htidW : Scc.Sem.Kernel.mapped (K0 Λ) true ⟨t + 56#64, 8⟩ = true ∧
-      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2aH L a 0) :
+      (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2aH L a 0)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     WcSp4WH (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGH L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F c0 t sl me cA fr :=
-  ⟨n4_wcGH hp hlo hΛ hlab hsite a hR (by omega) hhi, n4s_wcGH hp hlo hΛ hlab hsite a htidW,
+  ⟨n4_wcGH hp hlo hΛ hlab hsite a hR (by omega) hhi, n4s_wcGH hp hlo hΛ hlab hsite a htidW (ht8 := ht8),
     n5_wcGH hp hlo hΛ hlab hsite a hR hRlo hhi hband⟩
 
 end Obl

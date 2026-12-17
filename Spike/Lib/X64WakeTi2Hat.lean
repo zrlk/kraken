@@ -198,6 +198,7 @@ theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog
     CallerCells (R.callee (-72) (-248) 8) (-48 - 0) (-200) 8 m
   -- the nodes inside `WS` at `X0T`
   have hT := Spike.Lib.X64.WakePh.StartTi.ti2_WSP (P := PT)
+    (htcb8 := by show (Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 136#64).toNat % 8 = 0; rw [(Ly).lab_pin]; exact Spike.Lib.Align.toNat_add8 ((Ly).words_al _ (Ly).pin_mem) (by decide))
     (L := Ly) (a := Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab)
     (rS := X64WakeOSide.r1W hp i) (ar := WakeOD.arW hp i) (p := X64WakeT1.wakeSrc) (Dt := Dt)
     (Cl := WakeOD.ClW hp i) (Ctx := fun _ _ _ => False) (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)

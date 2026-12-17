@@ -124,12 +124,13 @@ store's pc before the phase, the next pc in it. -/
 theorem limPath {exe : _root_.Executable} {atTake : State → Prop} {tcb : BitVec 64} {rS : Range}
     {P : State → Prop} (hW : ∀ s, P s → LimW exe atTake tcb rS s)
     (hpre : preStore (labOf exe) (limPc (labOf exe)).toBitVec.toNat = true)
-    (hpost : preStore (labOf exe) (limPc (labOf exe) + Int64.ofNat 4).toBitVec.toNat = false) :
+    (hpost : preStore (labOf exe) (limPc (labOf exe) + Int64.ofNat 4).toBitVec.toNat = false)
+    (hlim8 : (limLoc tcb).addr.toNat % 8 = 0 := by spike_al_nat) :
     LimPath abi P (atLim exe) atTake tcb rS (Lim exe) where
   site s hP ha := by
     obtain ⟨hc, hcx, hax, hdm, hag⟩ := (hW s hP).store ha
     have hea : eaddr s 4 (mB .rcx 8) = (limLoc tcb).addr := (eaddr_mB s 4 .rcx 8).trans (by rw [hcx]; rfl)
-    have hex := exec_store_agrees hc hea hdm hag
+    have hex := exec_store_agrees hc hea hdm (Spike.Lib.Align.al_of_toNat hlim8) hag
     rw [Reg64s.get_low64] at hex
     refine ⟨?_, atSyscall_false_of_cellAt hc (by intro w w' h; cases h), .plain, after s 4 s.st.1, ?_, ?_⟩
     · intro h; unfold Lim pcOf at h; rw [ha, hpre] at h; cases h

@@ -121,8 +121,8 @@ theorem pilot2_phase1F [Executable.ValidLayout (layout pilot2)] : Phase1TreeF (l
 
 /- `DirsNoFault (layout pilot2)` does not hold: the frame cells `str x30, [sp, #-16]!` and
 `ldr x30, [sp], #16` fault when `sp` is not 16-byte aligned (`checkSPAlignment`). The alignment
-is a state invariant (the private stack is 16-byte aligned), not a static property of the cells, so
-the static no-fault check of `Pilot.pilot_noFault` has no `pilot2` counterpart. -/
+is a state invariant (the private stack is 16-byte aligned), not a static property of the cells,
+so `pilot2` has no static no-fault check. -/
 
 end Static
 

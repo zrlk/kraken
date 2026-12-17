@@ -44,6 +44,14 @@ def SingleAccessS (Lok : Prop) (Sok : Loc → Val → Prop) (Rok : RmwKind → P
   | .devRead .. => False
   | .devWrite .. => False
 
+/-- `SingleAccessS` of an alignment-checked access: the unaligned branch is a fault. -/
+@[simp] theorem singleAccessS_accessChecked {Lok : Prop} {Sok : Kraken.Promising.Loc → Kraken.Promising.Val → Prop} {Rok : RmwKind → Prop} {D : Prop}
+    {σ : Type} {ok : Bool} {rule : String} {ds : Kraken.Promising.Decls}
+    {addr : BitVec 64} {n : Nat} {k : Kraken.Promising.Loc → Kraken.Promising.EvTree σ} :
+    SingleAccessS Lok Sok Rok D (Kraken.Promising.EvTree.accessChecked ok rule ds addr n k) ↔ (ok = true → SingleAccessS Lok Sok Rok D (Kraken.Promising.EvTree.access ds addr n k)) := by
+  unfold Kraken.Promising.EvTree.accessChecked
+  cases ok <;> simp [SingleAccessS]
+
 /-- A single-access tree satisfies the trivial side conditions. -/
 theorem SingleAccess.toS {σ : Type} {tree : EvTree σ} (h : SingleAccess tree) :
     SingleAccessS True (fun _ _ => True) (fun _ => True) True tree := by
@@ -194,6 +202,15 @@ def SingleAccessS2 (Lok : Prop) (Sok : Loc → Val → Prop) (Rok : RmwKind → 
   | .rmw k _ l op ret => Rok k l op ∧ ∀ v, AccessFree (ret v)
   | .devRead .. => False
   | .devWrite .. => False
+
+/-- `SingleAccessS2` of an alignment-checked access: the unaligned branch is a fault. -/
+@[simp] theorem singleAccessS2_accessChecked {Lok : Prop} {Sok : Kraken.Promising.Loc → Kraken.Promising.Val → Prop}
+    {Rok : RmwKind → Kraken.Promising.Loc → (Kraken.Promising.Val → Option Kraken.Promising.Val) → Prop} {D : Prop}
+    {σ : Type} {ok : Bool} {rule : String} {ds : Kraken.Promising.Decls}
+    {addr : BitVec 64} {n : Nat} {k : Kraken.Promising.Loc → Kraken.Promising.EvTree σ} :
+    SingleAccessS2 Lok Sok Rok D (Kraken.Promising.EvTree.accessChecked ok rule ds addr n k) ↔ (ok = true → SingleAccessS2 Lok Sok Rok D (Kraken.Promising.EvTree.access ds addr n k)) := by
+  unfold Kraken.Promising.EvTree.accessChecked
+  cases ok <;> simp [SingleAccessS2]
 
 theorem SingleAccessS.toS2 {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKind → Prop} {D : Prop} {σ : Type} :
     ∀ {tree : EvTree σ}, SingleAccessS Lok Sok Rok D tree → SingleAccessS2 Lok Sok (fun k _ _ => Rok k) D tree

@@ -238,6 +238,7 @@ theorem codeC2_of_segQB (hm : fr.maps = true)
       cases htm with
       | ret ws => exact ⟨ws, rfl⟩
       | br => exact absurd (fun _ h => by cases h) hr
+      | tail => exact absurd (fun _ h => by cases h) hr
     obtain ⟨hn, lw, hlw⟩ := emitTerm_retN_ok hT
     rw [emitTerm_retN hn hlw] at hT
     cases hT

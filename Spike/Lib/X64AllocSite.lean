@@ -45,14 +45,15 @@ theorem ctr_ndWS {W : Frag isa} {K : State → State → Prop} {n : ND} {b r : R
         ∀ old : Val, ms.G (ctrLoc ms) old → (old.setWidth 64).toNat ≤ ms.cells → ms.lo (old.setWidth 64).toNat →
           ms.G (ctrLoc ms) ((old.setWidth 64 + BitVec.ofNat 64 (ms.units nn τ)).setWidth 128) ∧
           ∀ fl, Lands N E ⟨n.pc + Int64.ofNat z, n.o.kill r, { ownStep r (old.setWidth 64) σ with status := fl }⟩
-            (holdCtr ms c (old.setWidth 64))) :
+            (holdCtr ms c (old.setWidth 64)))
+    (hctr8 : ms.ctr % 8 = 0 := by assumption) :
     SegW W K p lbl ms (At exe endPc R F n) (Next exe endPc R F N E) := by
   refine SegW.step hW fun s c ⟨he, hn, hdc, hpc, σ, hA, hD, hJ⟩ => ?_
   have hc : CellAt s (xaddDir b k r) z := (hcode s he hn).cell0 rfl rfl hpc
   obtain ⟨ha, hrt, hmp, hdm, x, τ, e, nn, hs, hh, hru, hX⟩ := hedge _ σ c hA hD hJ
   have ha' : eaddr s z (mB b k) = BitVec.ofNat 64 ms.ctr :=
     (eaddr_mB s z b k).trans (by rw [hA.regs]; exact ha)
-  have hex := exec_xaddG_agrees (w := .W64) hc ha' hdm (agrees_of_decls hdc _ _)
+  have hex := exec_xaddG_agrees (w := .W64) hc ha' hdm (Spike.Lib.Align.al_ofNat hctr8) (agrees_of_decls hdc _ _)
   rw [Reg64s.get_low64] at hex
   refine .ctrRmw .acqRel _ _ x τ e nn hex hrt hmp hs hh
     (fun old => ?_) fun old hG _ hle hlo => ?_
@@ -88,6 +89,9 @@ structure Call.OKS (ms : MemSide isa) (lab : Label → Int64) (q : Call) : Prop 
   heap : (lab "scc_rt_heap").toBitVec.toNat = ms.heap
   room : ms.heap + 2 ^ 46 ≤ 2 ^ 64
   cells : ms.cells = 4194304
+  /-- The counter and heap words are 8-aligned (rule H). -/
+  ctr8 : ms.ctr % 8 = 0
+  heap8 : ms.heap % 8 = 0
   units : ms.units q.n q.τ < 2 ^ 63
   off : ms.off q.n q.τ = 8 * (q.n * (mOf q.h).toNat) + 8
   accs : ∃ us, TermRun.accs (TermRun.close [] q.τ) = some us
@@ -199,7 +203,7 @@ theorem seg_allocW_genR {W : Frag isa} {K : State → State → Prop} {F : Machi
     · simp [Reg64s.set64, Reg64s.get64, hax]
     · simp [Reg64s.set64, Reg64s.get64, h32]
   case rmw =>
-    refine ctr_ndWS (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ctr_ndWS (hctr8 := hq.ctr8) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := cntL) (off := 19) rfl) hW.rmw fun m σ c _ hD hJ => ?_
     obtain ⟨⟨rfl, hFr, hn28⟩, hcx, hax⟩ := hJ
     have hb : bAddr σ.regs .rcx 0 = BitVec.ofNat 64 ms.ctr := by
@@ -375,7 +379,7 @@ theorem seg_allocW_genR {W : Frag isa} {K : State → State → Prop} {F : Machi
       h96, h112, ha, BitVec.add_comm]
   case hdr =>
     refine rtst_ndW (b := .rcx) (k := 0) (r := .rax) (z := 3)
-      (code_field hp hend (by simp only [hin']) (l := okL) (off := 170) rfl) hW.hdr fun m σ c _ hD hJ => ?_
+      (code_field hp hend (by simp only [hin']) (l := okL) (off := 170) rfl) hW.hdr (fun m σ c _ hD hJ => ?_)
     obtain ⟨o, hJo, hb, ha, hc⟩ := hJ
     have ⟨_, hle, _, hn28, _, hlo⟩ := hJo
     have hra : bAddr σ.regs .rcx 0 = H (_root_.Executable.labels exe).label + o <<< 4 + (q.k * mOf q.h) <<< 3 := by
@@ -387,7 +391,7 @@ theorem seg_allocW_genR {W : Frag isa} {K : State → State → Prop} {F : Machi
       rw [← hAeq]; simp
     obtain ⟨hrt, hmp, hG⟩ := hq.hdr o.toNat hlo hle
     have hv : σ.regs.get64 .rax = q.hdr := ha
-    refine ⟨hAeq ▸ hrt, hofn ▸ hmp, ?_, hmem _ (.inr ⟨o.toNat, hle, hAeq⟩) _ hD, c, .refl c,
+    refine ⟨by have := hq.heap8; rw [hAeq]; simp only [Call.hdrAt]; omega, hAeq ▸ hrt, hofn ▸ hmp, ?_, hmem _ (.inr ⟨o.toNat, hle, hAeq⟩) _ hD, c, .refl c,
       .inl ⟨AN.o9, ofNat_add' _ 170 3, rfl, o, hJo, hb⟩⟩
     rw [← hofn, hv]
     exact hG

@@ -152,7 +152,8 @@ theorem hrd_WSHX (hsep : Spike.Lib.X64.PhRec.TcbSep L) (ha : tcbM L ≠ a)
         RdCtx ms L.lab (mR R) (mRdJ0 (rdJH L.lab R J) σC) (mRdJ0 (rdJH L.lab R J) σC) q m)
         (N L.lab ms q .rmw) s c → Ctx s c [frH env])
     (hctr : ms.ctr = ar.ctr) (hheap : ms.heap = ar.heap) (hoff : ∀ k τ, ms.off k τ = ar.off k τ)
-    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64) :
+    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     RdPreW (WSHFg (ownGHXW L a) L ar Spike.Lib.X64HelloSrc.helloSrc Dt Cl Ctx lbl lsize (frH env) X0 [frH env])
       (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc (mR R) (mF R F m0 σC) ms (mRdJ0 (rdJH L.lab R J) σC)
       (mRdJ0 (rdJH L.lab R J) σC) := by
@@ -167,7 +168,7 @@ theorem hrd_WSHX (hsep : Spike.Lib.X64.PhRec.TcbSep L) (ha : tcbM L ≠ a)
       Spike.Lib.X64.WakeWf.RunWf Spike.Lib.X64HelloSrc.helloSrc c [frH env] := fun σ c h => by
     rw [hctl σ c h]
     exact Spike.Lib.X64HelloRdCf.hcf_frH (Spike.Lib.X64HelloRdCf.rd_terms 0 0 (cst (.num 0)) (cst (.num 0))).2.1
-  refine Spike.Lib.X64.HelloPh.RdWfSFX.rdPreW_WSHX (fs := [frH env]) (frM := frH env) (rS := rS) hp hlo hΛ hlab
+  refine Spike.Lib.X64.HelloPh.RdWfSFX.rdPreW_WSHX (hL8 := hL8) (fs := [frH env]) (frM := frH env) (rS := rS) hp hlo hΛ hlab
     hsite hcl hX0 (.inr rfl) hsep ha hW hb hmR hR8' (by simp only [mR, Region.callee]; omega)
     (by simp only [mR, Region.callee]; omega) hpool (tp := tp) ?_ hmr (fun m hm => hun m hm.1) hmp
     (fun q hq w hw m hm => hmem q hq w hw m hm.1) hno hnoM hcf hcf ?_ hX0a hctx hctr hheap hoff hnew hlt h64
@@ -338,7 +339,12 @@ theorem hrd_RX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
         omega)
       simpa using hn
   -- `hrd_WSHX` at the context guarded by the thread pointer, then the guard discharged inside `tpG`
-  have h := hrd_WSHX (rS := RS0) (a := NT) (ar := AR) (Dt := DtW)
+  have h := hrd_WSHX
+    (hL8 := by
+      show (Spike.Lib.X64.Flow.Ret0.limA (tpOf (Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64))).toNat % 8 = 0
+      rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]
+      exact (Ly).words_al _ ((Ly).fld_mem (i := 1) (by decide)))
+    (rS := RS0) (a := NT) (ar := AR) (Dt := DtW)
     (Cl := Spike.Lib.X64.HelloPh.ClH (Ly)) (Ctx := fun s c fs => TP (TV) s → Ctx s c fs) (lbl := LB)
     (lsize := ls0T lbs ls0) (X0 := X0WH (Ly) (AX)) hprog hlo hΛ hlab hsite hcl hX0 hsep ha hW hb hR hR8
     (show (8 - helloLsw : Int) ≤ -288 by decide) (show (8 : Int) ≤ 8 by decide)

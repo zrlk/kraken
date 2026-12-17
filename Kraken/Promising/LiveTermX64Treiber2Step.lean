@@ -105,6 +105,20 @@ theorem CasP.len {tid : Nat} {t : Thread isa} {mem : Memory} {oc : Outcome isa} 
   · rw [hp]; omega
   · exact hw.len
 
+omit layout hv in
+/-- **An `.ok` outcome rules out the faulting branch of a cell** (rule H: a
+faulting tree has no successful run), so the cell's expected tree is the one
+executed. -/
+theorem okX {P : Prop} {b : Bool} {A : Arch} {u : Thread isa} {tid : Nat} {mem : Memory}
+    {outs : List (Except String (Outcome isa))} {o : Outcome isa}
+    (h1 : b = true → P) (h2 : b = false → ∃ msg, isa.exec u.st = some (.fault msg))
+    (hs : stepOne A u tid mem = some outs) (ho : .ok o ∈ outs) : P := by
+  cases b
+  · obtain ⟨msg, hex⟩ := h2 rfl
+    obtain ⟨st, c', hr, -⟩ := TicketStep.stepOne_out A tid hex hs ho
+    simp [runTree] at hr
+  · exact h1 rfl
+
 section Steps
 
 variable {t : Thread isa} {tid : Nat} {mem : Memory} {outs : List (Except String (Outcome isa))}
@@ -118,8 +132,9 @@ theorem qld {i : Nat} (hi : i = 2 ∨ i = 7) (hpc : t.st.st.2 = pcT i) : Q t mem
       ∃ ts v, md.regs.get64 .rax = BitVec.setWidth 64 v ∧ oc.thread.st = goto t.st md (pcT (i + 1)) ∧
       mem.read? TopL ts = some v ∧ (mem.lastWrite TopL ≤ t.views.getCoh TopL → v = mem.finalVal TopL) ∧
       ∃ ν, TraceEv.read TopL ts v ν ∈ oc.log := by
-  obtain ⟨g, hg, hex⟩ := exec_ldtop _ hi (hS.at (by rcases hi with rfl | rfl <;> decide)
-    (by rcases hi with rfl | rfl <;> decide) hpc) (hS.d8 _)
+  have hA := hS.at (by rcases hi with rfl | rfl <;> decide) (by rcases hi with rfl | rfl <;> decide) hpc
+  obtain ⟨g, hg, hex⟩ := okX (fun hb => exec_ldtop _ hi hA (hS.d8 _) hb) (fun hb => exec_ldtop_f _ hi hA (hS.d8 _) hb)
+    hs ho
   obtain ⟨ts, v, h1, h2, h3, h4, h5, h6⟩ := spec_load _ _ hex hs ho
   exact ⟨⟨h4, h5, spec_load_vw _ _ hex hs ho⟩, g v, (hg v).1, (hg v).2.2, ts, v, (hg v).2.1, h1, h2, h3, h6⟩
 
@@ -127,7 +142,9 @@ theorem qld {i : Nat} (hi : i = 2 ∨ i = 7) (hpc : t.st.st.2 = pcT i) : Q t mem
 theorem q3 (hpc : t.st.st.2 = pcT 3) :
     oc.thread.st = goto t.st t.st.st.1 (pcT 4) ∧
       WriteP tid t mem oc (LinkL (t.st.st.1.regs.get64 .rbx)) (BitVec.setWidth 128 (t.st.st.1.regs.get64 .rax)) := by
-  obtain ⟨k1, k2⟩ := spec_store_p _ _ (exec_stlink _ (hS.at (by decide) (by decide) hpc) (hS.d8 _)) hs ho
+  have hA := hS.at (by decide) (by decide) hpc
+  obtain ⟨k1, k2⟩ := spec_store_p _ _
+    (okX (fun hb => exec_stlink _ hA (hS.d8 _) hb) (fun hb => exec_stlink_f _ hA (hS.d8 _) hb) hs ho) hs ho
   refine ⟨k1, ?_⟩
   rcases k2 with ⟨a, b, c⟩ | ⟨ts, hts, a, b, c, d, e, f⟩
   · exact .inl ⟨a, b, c rfl⟩
@@ -143,7 +160,9 @@ theorem qcas {i : Nat} {r : Reg64} (hi : (i = 4 ∧ r = .rbx) ∨ (i = 11 ∧ r 
       CasP tid t mem oc tr old (t.st.st.1.regs.get64 .rax)
         (BitVec.setWidth 128 (t.st.st.1.regs.get64 r)) := by
   have hi' : i ∈ tPcs ∧ i ≠ 16 := by rcases hi with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
-  obtain ⟨g, hg, hex⟩ := exec_cas _ hi (hS.at hi'.1 hi'.2 hpc) (hS.d8 _)
+  have hA := hS.at hi'.1 hi'.2 hpc
+  obtain ⟨g, hg, hex⟩ := okX (fun hb => exec_cas _ hi hA (hS.d8 _) hb) (fun hb => exec_cas_f _ hi hA (hS.d8 _) hb)
+    hs ho
   obtain ⟨tr, old, h1, h2, h3, h4⟩ := spec_rmwo_p_tso _ _ rfl hex hs ho
   refine ⟨tr, old, g old, (hg old).1, (hg old).2.1, (hg old).2.2.1, (hg old).2.2.2, h1, h2, h3, ?_⟩
   rcases h4 with ⟨hop, a, b, c⟩ | ⟨new, hop, h⟩
@@ -197,7 +216,9 @@ theorem q10 (hpc : t.st.st.2 = pcT 10) : Q t mem oc ∧
       md.regs.get64 .rbx = t.st.st.1.regs.get64 .rbx ∧ ∃ ts v, md.regs.get64 .rcx = BitVec.setWidth 64 v ∧
       oc.thread.st = goto t.st md (pcT 11) ∧ mem.read? (LinkL (t.st.st.1.regs.get64 .rax)) ts = some v ∧
       ∃ ν, TraceEv.read (LinkL (t.st.st.1.regs.get64 .rax)) ts v ν ∈ oc.log := by
-  obtain ⟨g, hg, hex⟩ := exec_ldlink _ (hS.at (by decide) (by decide) hpc) (hS.d8 _)
+  have hA := hS.at (by decide) (by decide) hpc
+  obtain ⟨g, hg, hex⟩ := okX (fun hb => exec_ldlink _ hA (hS.d8 _) hb) (fun hb => exec_ldlink_f _ hA (hS.d8 _) hb)
+    hs ho
   obtain ⟨ts, v, h1, h2, -, h4, h5, h6⟩ := spec_load _ _ hex hs ho
   exact ⟨⟨h4, h5, spec_load_vw _ _ hex hs ho⟩, g v, (hg v).1, (hg v).2.1, (hg v).2.2.1, ts, v, (hg v).2.2.2,
     h1, h2, h6⟩
@@ -328,20 +349,38 @@ theorem x64t2_tree {s : isa.State} (hS : SInv s) {tree : EvTree isa.State} (hex 
   obtain ⟨hSt, p, hpp, hpc⟩ := hS
   simp only [tPcs, List.mem_cons, List.not_mem_nil, or_false] at hpp
   rcases hpp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · obtain ⟨g, -, he⟩ := exec_ldtop _ (.inl rfl) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _)
-    rw [he] at hex; cases hex; treeok
-  · rw [exec_stlink _ (hSt.at (by decide) (by decide) hpc) (hSt.d8 _)] at hex; cases hex; treeok
-  · obtain ⟨g, -, he⟩ := exec_cas _ (.inl ⟨rfl, rfl⟩) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _)
-    rw [he] at hex; cases hex; treeok
+  · cases hb : EvTree.naturallyAligned 8 (symT2 "top")
+    · obtain ⟨m, he⟩ := exec_ldtop_f _ (.inl rfl) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
+    · obtain ⟨g, -, he⟩ := exec_ldtop _ (.inl rfl) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
+  · cases hb : EvTree.naturallyAligned 8 (s.st.1.regs.get64 .rbx)
+    · obtain ⟨m, he⟩ := exec_stlink_f _ (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
+    · rw [exec_stlink _ (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb] at hex; cases hex; treeok
+  · cases hb : atomicOK 8 (symT2 "top") true
+    · obtain ⟨m, he⟩ := exec_cas_f _ (.inl ⟨rfl, rfl⟩) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
+    · obtain ⟨g, -, he⟩ := exec_cas _ (.inl ⟨rfl, rfl⟩) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
   · rw [exec_jne5 _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
-  · obtain ⟨g, -, he⟩ := exec_ldtop _ (.inr rfl) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _)
-    rw [he] at hex; cases hex; treeok
+  · cases hb : EvTree.naturallyAligned 8 (symT2 "top")
+    · obtain ⟨m, he⟩ := exec_ldtop_f _ (.inr rfl) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
+    · obtain ⟨g, -, he⟩ := exec_ldtop _ (.inr rfl) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
   · rw [exec_test _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
   · rw [exec_je _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
-  · obtain ⟨g, -, he⟩ := exec_ldlink _ (hSt.at (by decide) (by decide) hpc) (hSt.d8 _)
-    rw [he] at hex; cases hex; treeok
-  · obtain ⟨g, -, he⟩ := exec_cas _ (.inr ⟨rfl, rfl⟩) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _)
-    rw [he] at hex; cases hex; treeok
+  · cases hb : EvTree.naturallyAligned 8 (s.st.1.regs.get64 .rax)
+    · obtain ⟨m, he⟩ := exec_ldlink_f _ (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
+    · obtain ⟨g, -, he⟩ := exec_ldlink _ (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
+  · cases hb : atomicOK 8 (symT2 "top") true
+    · obtain ⟨m, he⟩ := exec_cas_f _ (.inr ⟨rfl, rfl⟩) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
+    · obtain ⟨g, -, he⟩ := exec_cas _ (.inr ⟨rfl, rfl⟩) (hSt.at (by decide) (by decide) hpc) (hSt.d8 _) hb
+      rw [he] at hex; cases hex; treeok
   · rw [exec_jne12 _ (hSt.at (by decide) (by decide) hpc)] at hex; cases hex; treeok
   · obtain ⟨md, -, -, he⟩ := exec_mov13 _ (hSt.at (by decide) (by decide) hpc)
     rw [he] at hex; cases hex; treeok

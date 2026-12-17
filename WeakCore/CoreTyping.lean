@@ -627,6 +627,9 @@ inductive TyEqS (cx : Cx) : Nat → Ty → Ty → Prop
   /-- (WIN) a window's device and length indices compare under the facts. -/
   | winD {d i l i2 l2 al wr mw} : IEq cx d i i2 → IEq cx d l l2 →
       TyEqS cx d (.opq (.winD i l al wr mw)) (.opq (.winD i2 l2 al wr mw))
+  /-- (Lend) a lent token's device and count indices compare under the facts. -/
+  | lent {d i k i2 k2} {c : LCell} : IEq cx d i i2 → IEq cx d k k2 →
+      TyEqS cx d (.opq (.lent i c k)) (.opq (.lent i2 c k2))
 
 theorem ieqD_sound {cx : Cx} {d : Nat} {i j : Idx} (h : ieqD cx d i j = true) : IEq cx d i j := by
   unfold ieqD at h
@@ -651,7 +654,13 @@ theorem tyEq_sound (cx : Cx) : ∀ (d : Nat) (a b : Ty), tyEq cx d a b = true �
       cases b <;> try simp [tyEq] at h
       rename_i o2
       cases o <;> cases o2 <;> simp_all [tyEq] <;>
-        first | exact .refl | exact .winD (ieqD_sound h.1.1.1.1) (ieqD_sound h.1.1.1.2) | skip
+        first
+          | exact .refl
+          | exact .winD (ieqD_sound h.1.1.1.1) (ieqD_sound h.1.1.1.2)
+          | exact .lent (ieqD_sound h.1.1) (ieqD_sound h.1.2)
+          | exact .lent (ieqD_sound h.1) (ieqD_sound h.2)
+          | (obtain ⟨⟨h1, h2⟩, rfl⟩ := h; exact .lent (ieqD_sound h1) (ieqD_sound h2))
+          | skip
   | intS i =>
       cases b <;> simp [tyEq] at h
       exact .intS (ieqD_sound h)
@@ -1630,6 +1639,10 @@ inductive OpT (p : Prog) : Cx → String → Op → Cx → Prop
   /-- (E1) A trusted extern (`checkOp`'s `.ext`): the argument at the extern's type. -/
   | ext {cx c₁ c' : Cx} {x : String} {n : ExtName} {a : At} {t : Ty} :
       cx.use a = .ok (t, c₁) → n.ok = true → SubS c₁ t n.sig.1 → c₁.bind x n.sig.2 = .ok c' →
+      OpT p cx x (.ext n a) c'
+  /-- (devMapO) A peeking extern (`n.isPeek`, `devMapO`): `ext` with the argument peeked, not used (`c₁ = cx`). -/
+  | extPeek {cx c' : Cx} {x : String} {n : ExtName} {a : At} {t : Ty} :
+      cx.peek a = .ok t → n.isPeek = true → n.ok = true → SubS cx t n.sig.1 → cx.bind x n.sig.2 = .ok c' →
       OpT p cx x (.ext n a) c'
   /-- Lend a token or share: it is used up and recorded as lent. -/
   | borrow {cx c₁ c' : Cx} {x y : String} {c : Cap} {a : At} {t t' : Ty} {r : Idx} :
@@ -2744,7 +2757,14 @@ theorem checkOp_sound (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
       cases sb
       · cases h
       rw [if_neg (by decide)] at h
-      exact .ext h1 hok (sub_sound _ _ _ hsb) h
+      generalize hpk : n.isPeek = pk at h1
+      cases pk
+      · rw [if_neg (by decide)] at h1
+        exact .ext h1 hok (sub_sound _ _ _ hsb) h
+      · rw [if_pos rfl, map_ok_iff] at h1
+        obtain ⟨t', hp, he⟩ := h1
+        cases he
+        exact .extPeek hp hpk hok (sub_sound _ _ _ hsb) h
   | isTy a τ =>
       simp only [checkOp, bind_ok_iff] at h
       obtain ⟨t, ht, h⟩ := h

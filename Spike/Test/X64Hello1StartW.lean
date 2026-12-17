@@ -243,7 +243,7 @@ theorem x0WAt (hC0 : CFacts hello1Λ hello1Λ.static c0) {R : Region} (hR : R.OK
         a ∈ hello1Words ∧ a ∉ [6291472#64, 6291496#64, 6291504#64, 6291488#64] :=
       fun a ha => hello1_tiAddrs a (by rw [← tcbA0]; exact ha)
     rw [hello1_labT] at hg ⊢
-    exact tiWAt_gen (ownOf := ownOf) hello1_instOk (fun _ => rfl) hello1_rtCodeInTi.ti hC0 hR1
+    exact tiWAt_gen (htcb8 := by rw [tcbA0]; exact (by decide : (134217736#64 : BitVec 64).toNat % 8 = 0)) (hL8 := by rw [labT_lockA]; exact Spike.Lib.X64.Flow.Hello1.Mem.hello1Words_al _ (by decide)) (hN8 := by rw [labT_freeNA]; exact Spike.Lib.X64.Flow.Hello1.Mem.hello1Words_al _ (by decide)) (hX8 := by rw [labT_nextA]; exact Spike.Lib.X64.Flow.Hello1.Mem.hello1Words_al _ (by decide)) (ownOf := ownOf) hello1_instOk (fun _ => rfl) hello1_rtCodeInTi.ti hC0 hR1
       (by show (-248 : Int) ≤ -248; omega) (by show (8 : Int) ≤ 8; omega) ⟨g, pinA labT + 0#64 + 8#64, k0, c0⟩
       rfl hg hello1_tiPhAt
       (fun a ha => (hello1Words_mapped (hta a ha).1).1)

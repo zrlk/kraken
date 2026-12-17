@@ -97,23 +97,23 @@ theorem en_at {fuel : Nat} {cfg : Config isa} (h : InvX cfg) {U : Nat} {t : Thre
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso U (exec_movc _ (hS.at (by decide) (by decide) hpc))
       (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 (h3.trans hT.prom)
-  · obtain ⟨g, -, hex⟩ := exec_cmpxchg _ (hS.at (by decide) (by decide) hpc) hS.dl
+  · obtain ⟨g, -, hex⟩ := exec_cmpxchg _ (hS.at (by decide) (by decide) hpc) hS.dl hS.al
     obtain ⟨_, _, h1, h2, h3⟩ := en_rmwo_tso Arch.tso U rfl hT.prom hb' hex
     exact instrEnabled_of Arch.tso U ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso U (exec_jne _ (hS.at (by decide) (by decide) hpc))
       (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 (h3.trans hT.prom)
-  · obtain ⟨g, -, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  · obtain ⟨g, -, hex⟩ := exec_ldc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
     obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.tso U hT.prom hex (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 h3
   · obtain ⟨md, -, hex⟩ := exec_add _ (hS.at (by decide) (by decide) hpc)
     obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso U hex (mem := cfg.mem)
     exact instrEnabled_of Arch.tso U ht h1 h2 (h3.trans hT.prom)
-  · obtain ⟨v, md, -, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc
+  · obtain ⟨v, md, -, hex⟩ := exec_stc _ (hS.at (by decide) (by decide) hpc) hS.dc hS.ac
     obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.tso U hT.prom hb' hex
     exact instrEnabled_of Arch.tso U ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.tso U hT.prom hb'
-      (exec_unlock _ (hS.at (by decide) (by decide) hpc) hS.dl)
+      (exec_unlock _ (hS.at (by decide) (by decide) hpc) hS.dl hS.al)
     exact instrEnabled_of Arch.tso U ht h1 h2 h3
   · obtain ⟨_, _, h1, h2, h3⟩ := en_done Arch.tso U (exec_jmp _ (hS.at (by decide) (by decide) hpc))
       (mem := cfg.mem)
@@ -485,7 +485,7 @@ worker `cmpxWorkerV0`, the runner's initial memory, at its layout. No
 configuration is evaluated. -/
 theorem cmpxStart_runnerN (N : Nat) :
     @SpinX64.CmpxStart cmpxLayoutV (List.replicate N cmpxWorkerV0) cmpxInitMemV :=
-  ⟨by rw [symC_lock, symC_counter]; decide,
+  ⟨by rw [symC_lock, symC_counter]; decide, by rw [symC_lock, symC_counter]; decide,
    fun s hs => (List.eq_of_mem_replicate hs) ▸ cmpxWorkerV0_start,
    by rw [symC_lock]; simp only [Config.init_mem]; decide⟩
 

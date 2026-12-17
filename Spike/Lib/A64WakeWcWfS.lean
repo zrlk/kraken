@@ -151,11 +151,12 @@ theorem proW_WS (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -80) 
     (hun : ∀ m, F m → Mem.loadInt m.dmem (Spike.Lib.A64.Flow.Ret0.limA tp) 8 = none)
     (hc0J : ∀ σ c, J0 σ c → (∀ a, c.term ≠ .ret a) ∧ RunWf p c [])
     (hpl : Spike.Lib.A64.Flow.ProW (fun s c => PlacedSE L.Λ lbl s c []) (fun _ _ => False) L.exe L.endPc R F ms
-      (L.lab "wc_main") 80 8 ".L21_wc_main.stack_grow" [(.X0, 0)] J0) :
+      (L.lab "wc_main") 80 8 ".L21_wc_main.stack_grow" [(.X0, 0)] J0)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     Spike.Lib.A64.Flow.ProW (WS L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc
       R F ms (L.lab "wc_main") 80 8 ".L21_wc_main.stack_grow" [(.X0, 0)] J0 := by
   have hS := Spike.Lib.A64.WakePh.WcW.proW_wcG (Λ := L.Λ) (rS := rS) (ms := ms) hp hlo hΛ hlab hsite a hR hal hRlo hhi
-    htp hmr hun
+    htp hmr hun (hL8 := hL8)
   have h := Spike.Lib.A64.Flow.WakeWc.wake_wcPro
   simp only [Spike.Lib.A64.Flow.WakeWc.wcPro, Spike.Lib.A64.Flow.prologueIn, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨hgap, bHd⟩, bLd⟩, bBr⟩, bFr⟩, -⟩ := h
@@ -180,11 +181,11 @@ theorem proW_WS (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -80) 
       (Spike.Lib.A64.WakeWf.nodeW_noWrC fun s c hA =>
         let ⟨hc, ha', hdm, hdc⟩ := key s c hA
         ⟨Spike.Lib.A64ConsumerA.noWr_load (Kraken.Promising.Lower.A64.exec_ldr_agrees hc ha' hdm
-          (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)), fun _ h => h⟩)
+          (Spike.Lib.Align.al_of_toNat hL8) (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _)), fun _ h => h⟩)
     intro s c hA
     obtain ⟨hc, ha', hdm, hdc⟩ := key s c hA
     refine ⟨_, _, hc, fun imm h => ?_, Kraken.Promising.Lower.A64.exec_ldr_agrees hc ha' hdm
-      (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _), fun s' hu => ?_⟩
+      (Spike.Lib.Align.al_of_toNat hL8) (Spike.Lib.A64.Flow.agrees_of_decls hdc _ _), fun s' hu => ?_⟩
     · cases h
     · obtain ⟨_, hu⟩ := hu
       simp only [Scc.Sem.TreeLeaf] at hu
@@ -283,9 +284,10 @@ theorem wcPreW_WS (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -24
       ∀ s c, At L.exe L.endPc (wAR R) (fun m => F m ∧ CallerCells R (-80) (-160) 0 m ∧
         WcCtx ms L.lab R J0 q m) (Spike.Lib.A64.Alloc.N L.lab ms q .rmw) s c → Ctx s c [])
     (hctr : ms.ctr = ar.ctr) (hheap : ms.heap = ar.heap) (hoff : ∀ k τ, ms.off k τ = ar.off k τ)
-    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64) :
+    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64)
+    (hL8 : (Spike.Lib.A64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     WcPreW (WS L a ar p Dt Cl Ctx lbl lsize frM X0) (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F ms J0 J0 :=
-  ⟨proW_WS hp hlo hΛ hlab hsite hcl hX0 hR hal (by omega) hhi htp hmr hun hc0J hpl.pro,
+  ⟨proW_WS hp hlo hΛ hlab hsite hcl hX0 hR hal (by omega) hhi htp hmr hun hc0J hpl.pro (hL8 := hL8),
     eW_WS hp hlo hΛ hlab hsite hcl hX0 hR hal hRlo hhi hc0J hpl.e,
     fun q hq hra => allocW_wcWS hp hlo hΛ hlab hsite hcl hR hal hRlo hhi hpool hq hra hmp (hmem q hq)
       (hno q hq) hc0J (hpl.alloc q hq hra) (hX0a q hq hra) (hctx q hq hra) hctr hheap hoff hnew hlt h64⟩

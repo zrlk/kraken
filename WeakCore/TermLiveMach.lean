@@ -769,6 +769,8 @@ theorem havoc_setTh {c d : Cfg} {i j : Nat} {x : TTh} (h : j ≠ i) (hs : HavocS
   | casNe hb hterm h1 h2 h3 haddr hcell hwd hn hne =>
       rw [hc c.mem]; exact .casNe (hg hb) hterm h1 h2 h3 haddr hcell hwd hn hne
   | fetch hb hterm h1 h2 haddr hcell hwd hn hss => rw [hc]; exact .fetch (hg hb) hterm h1 h2 haddr hcell hwd hn hss
+  | alloc hb hterm hp hev hm hok hacc hlen hv =>   -- (Lend) the same buffer over `setTh c i x`
+      rw [hc]; exact .alloc (hg hb) hterm hp hev hm hok hacc hlen hv
 
 theorem Solo_setTh {c d : Cfg} {i j : Nat} (x : TTh) (h : j ≠ i) (hs : Solo p k arch j c d) (hx : TysAt c i x) :
     Solo p k arch j (setTh c i x) (setTh d i x) := by
@@ -783,7 +785,7 @@ theorem Solo_setTh {c d : Cfg} {i j : Nat} (x : TTh) (h : j ≠ i) (hs : Solo p 
   | ext hs' _ ih =>
       exact Solo.ext (extSteps_setTh h hs') (ih fun y hy => hx y (by rwa [extSteps_ne hs' (Ne.symm h)] at hy))
   | havoc hs' _ ih =>
-      obtain ⟨-, -, -, -, -, -, hoth, -⟩ := hs'.st
+      obtain ⟨-, -, -, -, -, -, hoth, -⟩ := hs'.stF
       exact Solo.havoc (havoc_setTh h hs') (ih fun y hy => hx y (by rwa [hoth i (Ne.symm h)] at hy))
 
 theorem Certified_setTh {c : Cfg} {i j : Nat} {x : TTh} (h : j ≠ i) (hx : TysAt c i x) :
@@ -1128,6 +1130,78 @@ theorem extStepsX_sub {c c' : Cfg} {i : Nat} (h : c' ∈ extStepsX c i) : c' ∈
         unfold extSteps
         simp only [hth, hterm, hnp, ↓reduceIte, hev]
         exact List.mem_map.mpr ⟨_, (mem_resultsL _ _ _ _ _).2 ⟨0, Nat.two_pow_pos _, rfl⟩, rfl⟩
+    · -- `devMapR`: as `devMap`
+      rename_i x d τ k a e hterm
+      have hnp : ¬ ExtNeedsNoProm (.devMapR d τ k) th := by simp [ExtNeedsNoProm, CoreTerm.ExtName.isChoice]
+      cases hev : evalAt th.env a with
+      | none => simp [hev] at h
+      | some r =>
+        obtain ⟨rt, ws⟩ := r
+        simp only [hev, List.mem_singleton] at h
+        subst h
+        unfold extSteps
+        simp only [hth, hterm, hnp, ↓reduceIte, hev]
+        exact List.mem_map.mpr ⟨_, (mem_resultsL _ _ _ _ _).2 ⟨0, Nat.two_pow_pos _, rfl⟩, rfl⟩
+    · -- (Lend) `lnTry`: as `devMapR` (the status 0, which `resultsL` lists)
+      rename_i x d τ k a e hterm
+      have hnp : ¬ ExtNeedsNoProm (.lnTry d τ k) th := by simp [ExtNeedsNoProm, CoreTerm.ExtName.isChoice]
+      cases hev : evalAt th.env a with
+      | none => simp [hev] at h
+      | some r =>
+        obtain ⟨rt, ws⟩ := r
+        simp only [hev, List.mem_singleton] at h
+        subst h
+        unfold extSteps
+        simp only [hth, hterm, hnp, ↓reduceIte, hev]
+        exact List.mem_map.mpr ⟨_, (mem_resultsL _ _ _ _ _).2 ⟨0, Nat.two_pow_pos _, rfl⟩, rfl⟩
+    · -- `lendTry`: as `lnTry` (the status 0, which `resultsL` lists)
+      rename_i x d τ k a e hterm
+      have hnp : ¬ ExtNeedsNoProm (.lendTry d τ k) th := by simp [ExtNeedsNoProm, CoreTerm.ExtName.isChoice]
+      cases hev : evalAt th.env a with
+      | none => simp [hev] at h
+      | some r =>
+        obtain ⟨rt, ws⟩ := r
+        simp only [hev, List.mem_singleton] at h
+        subst h
+        unfold extSteps
+        simp only [hth, hterm, hnp, ↓reduceIte, hev]
+        exact List.mem_map.mpr ⟨_, (mem_resultsL _ _ _ _ _).2 ⟨0, Nat.two_pow_pos _, rfl⟩, rfl⟩
+    · -- `devMapO`: as `devMapR` (the result 0, which `resultsL` lists)
+      rename_i x d τ k a e hterm
+      have hnp : ¬ ExtNeedsNoProm (.devMapO d τ k) th := by simp [ExtNeedsNoProm, CoreTerm.ExtName.isChoice]
+      cases hev : evalAt th.env a with
+      | none => simp [hev] at h
+      | some r =>
+        obtain ⟨rt, ws⟩ := r
+        simp only [hev, List.mem_singleton] at h
+        subst h
+        unfold extSteps
+        simp only [hth, hterm, hnp, ↓reduceIte, hev]
+        exact List.mem_map.mpr ⟨_, (mem_resultsL _ _ _ _ _).2 ⟨0, Nat.two_pow_pos _, rfl⟩, rfl⟩
+    · -- (counter) the value `0`, as at `devMap`
+      rename_i x a e hterm
+      have hnp : ¬ ExtNeedsNoProm .counter th := by simp [ExtNeedsNoProm, CoreTerm.ExtName.isChoice]
+      cases hev : evalAt th.env a with
+      | none => simp [hev] at h
+      | some r =>
+        obtain ⟨rt, ws⟩ := r
+        simp only [hev, List.mem_singleton] at h
+        subst h
+        unfold extSteps
+        simp only [hth, hterm, hnp, ↓reduceIte, hev]
+        exact List.mem_map.mpr ⟨_, (mem_resultsL _ _ _ _ _).2 ⟨0, Nat.two_pow_pos _, rfl⟩, rfl⟩
+    · -- (Lend) `lend`: the result [0, 0] (bus word 0), which `resultsL` lists (`Admits`, v = 0)
+      rename_i x d τ k a e hterm
+      have hnp : ¬ ExtNeedsNoProm (.lend d τ k) th := by simp [ExtNeedsNoProm, CoreTerm.ExtName.isChoice]
+      cases hev : evalAt th.env a with
+      | none => simp [hev] at h
+      | some r =>
+        obtain ⟨rt, ws⟩ := r
+        simp only [hev, List.mem_singleton] at h
+        subst h
+        unfold extSteps
+        simp only [hth, hterm, hnp, ↓reduceIte, hev]
+        exact List.mem_map.mpr ⟨_, (mem_resultsL _ _ _ _ _).2 ⟨0, Nat.two_pow_pos _, rfl⟩, rfl⟩
     · -- every other term: `extStepsX` is `extSteps` (the hypothesis, still folded)
       exact h
 
@@ -1153,6 +1227,32 @@ theorem extRs_admits {b : Bounds} {n : ExtName} {i : Nat} {ws : List Word} {tr :
     obtain ⟨v, ⟨-, hv⟩, rfl⟩ := h
     exact ⟨v, by simpa using hv, rfl⟩
   · -- (arrays R8) `devMap`: the failure result 0, or a nonzero value of the set below `2 ^ 64` [K-el]
+    simp only [List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter] at h
+    rcases h with rfl | ⟨v, ⟨-, hv⟩, rfl⟩
+    · exact ⟨0, Nat.two_pow_pos _, rfl⟩
+    · exact ⟨v, by simpa [Wd.bits] using (of_decide_eq_true hv).2, rfl⟩
+  · -- `devMapR`: as `devMap`
+    simp only [List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter] at h
+    rcases h with rfl | ⟨v, ⟨-, hv⟩, rfl⟩
+    · exact ⟨0, Nat.two_pow_pos _, rfl⟩
+    · exact ⟨v, by simpa [Wd.bits] using (of_decide_eq_true hv).2, rfl⟩
+  · -- (Lend) `lnTry`: as `devMapR` (status 0, or a nonzero value of the set below `2 ^ 64`)
+    simp only [List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter] at h
+    rcases h with rfl | ⟨v, ⟨-, hv⟩, rfl⟩
+    · exact ⟨0, Nat.two_pow_pos _, rfl⟩
+    · exact ⟨v, by simpa [Wd.bits] using (of_decide_eq_true hv).2, rfl⟩
+  · -- `lendTry`: as `lnTry` (status 0, or a nonzero value of the set below `2 ^ 64`)
+    simp only [List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter] at h
+    rcases h with rfl | ⟨v, ⟨-, hv⟩, rfl⟩
+    · exact ⟨0, Nat.two_pow_pos _, rfl⟩
+    · exact ⟨v, by simpa [Wd.bits] using (of_decide_eq_true hv).2, rfl⟩
+  · -- `devMapO`: as `devMapR` (0, or a nonzero value of the set below `2 ^ 64`)
+    simp only [List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter] at h
+    rcases h with rfl | ⟨v, ⟨-, hv⟩, rfl⟩
+    · exact ⟨0, Nat.two_pow_pos _, rfl⟩
+    · exact ⟨v, by simpa [Wd.bits] using (of_decide_eq_true hv).2, rfl⟩
+  · simp at h   -- (counter) the explorer offers no result at a counter read
+  · -- (Lend) `lend`: the token word 0 and bus word 0, or a nonzero value of the set below `2 ^ 64`
     simp only [List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter] at h
     rcases h with rfl | ⟨v, ⟨-, hv⟩, rfl⟩
     · exact ⟨0, Nat.two_pow_pos _, rfl⟩

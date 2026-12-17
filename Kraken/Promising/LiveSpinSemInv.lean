@@ -219,8 +219,9 @@ theorem inv_init {fuel : Nat} {l c : BitVec 64} {states : List isa.State} {initM
   refine ⟨loc_ne hs.hlc, Config.init_bnd _ _, fun hne => absurd ?_ hne, fun i t h => ?_⟩
   · have := hs.hL0; simp only [Memory.finalVal, Config.init] at this ⊢; simp [this]
   · obtain ⟨s, hm, rfl⟩ := hthr i t h
+    have hal := hs.hal
     have hs := hs.hst s hm
-    refine ⟨⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.dl, hs.dc⟩, 1, by decide, hs.pc.trans addrOf_0,
+    refine ⟨⟨⟨hs.exe, hs.decls, hs.endPc, hs.x0, hs.x1, hs.dl, hs.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, 1, by decide, hs.pc.trans addrOf_0,
       fun h => absurd rfl h, fun h => absurd h (by decide)⟩, fun ts h => by simp [Thread.init] at h,
       good_nil rfl, fun ts h => by simp [Thread.init] at h, fun _ => ⟨_, .refl _ _, rfl⟩⟩
 

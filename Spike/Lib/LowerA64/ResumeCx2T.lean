@@ -1,5 +1,5 @@
 /-
-**The resumption restricted to a walk** (AArch64; plan b1): a context's
+**The resumption restricted to a walk** (AArch64): a context's
 resumption premises with the constructs' facts asked only at the points of
 the walk `T` that also satisfy `Tr` (`ResumeCx2T`), for the landing's
 allocating frame, whose body resumes after the allocation at the points of
@@ -110,7 +110,7 @@ theorem bodyAtPt2WT (c : FnCode2 exe prog endPc RaOk Cd i T d) {Tr : Expr → Pr
     (addC2_of c.hf c.h1 c.h16 hF hR hal hlo hhi hCd hW₀ hW hWp hab c.lcx tp)
     (subC2_of c.hf c.h1 c.h16 hF hR hal hlo hhi hCd hW₀ hW hWp c.lcx tp)
     (pureMv2_of c.lcx tp) (splitMv2_of c.lcx tp) (unpackMv2_of c.lcx tp)
-    (ifC2_of c.hf c.h1 c.h16 hF hR hal hlo hhi hCd hW₀ hW c.lcx tp)
+    (ifC2_of c.hf c.h1 c.h16 hF hR hal hlo hhi hCd hW₀ hW c.lcx tp) (fun f is a ts h => c.hnt f is a ts h.1)
     t env n l k r kk pc lits cs bufs hr hfr hcode hbl
     (fun q hq => have h := hWs q hq; ⟨h.1, ⟨h.2.1, hTr q hq⟩, h.2.2⟩)
     (fun q hq => ⟨(hLs q hq).1, (hLs q hq).2.1⟩) (fun a lits' hq => (hLs _ hq).2.2 a rfl)
@@ -347,7 +347,7 @@ theorem resumeCx2T_ofCxLB (hI : InstOk exe endPc prog lab μ own Tk K okPc ph kp
   refine ⟨hprog, H.hFS, H.hR, H.hal, H.hhi, H.hG0,
     fun s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs, fun _ _ h => h, hW, hWp, habN,
     hcall, ?_, ?_, hpc⟩
-  · exact laneC_w2E hI hpr hab c.hf c.hdv c.h1 c.h16 H.hR H.hal H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
+  · exact laneC_w2E (hlbl8 := H.hlbl8) hI hpr hab c.hf c.hdv c.h1 c.h16 H.hR H.hal H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
       H.hfp c.lcx tp (fun _ _ h => h) H.hrd H.hroom H.hrg H.hwn H.hHW H.hG0F
   · exact newBufC_of c.hf c.h1 c.h16 c.hp c.hend hA H.hFS H.hR H.hal H.hloA H.hhi (c.hCd ra hra) hBl
       (W₀ := fun lbl lsize s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) (fun _ _ h => h) H.hK

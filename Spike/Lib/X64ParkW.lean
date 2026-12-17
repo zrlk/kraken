@@ -81,7 +81,7 @@ theorem seg_parkWG {W : Frag isa} (hF : FStable R F) (hR : R.OK) (hlo : R.lo ≤
   cases i
   case e => nodeGW b0 b0_ok e; rw [N, b0_run]; hit PN.fsl
   case fsl =>
-    refine ownFsld_ndW (by decide) hF (fun s he hn => hcode.fsl s he hn) hown hW.fsl fun m σ c _ hm hJ => ?_
+    refine ownFsld_ndW (hA8 := hT.al) (by decide) hF (fun s he hn => hcode.fsl s he hn) hown hW.fsl fun m σ c _ hm hJ => ?_
     obtain ⟨hc0, h8, h0, hfs⟩ := hJ
     have ha : σ.regs.fsBase.toBitVec + (0 : Int64).toBitVec = tp := by rw [hfs]; exact BitVec.add_zero tp
     refine ⟨ha, hT.rt, hT.mp, hT.unmapped m hm, c, .refl c, ?_⟩

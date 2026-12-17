@@ -228,12 +228,14 @@ theorem ret0_fn0_segW {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms :
         ∀ v : Val, ms.G ⟨tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit), 8⟩ v →
           (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (Int64.ofInt mainCtx.frame).toBitVec).toNat) ∧
       σ.regs.X29.toBitVec = fp ∧ σ.regs.X30.toBitVec = ra ∧
-      (∀ sl, NJ p lbl (rsOf mainCtx) main0.body (ofEnv [(main0.arg, .unit, [])]) sl c) ∧ LocalRun p c0 c) :
+      (∀ sl, NJ p lbl (rsOf mainCtx) main0.body (ofEnv [(main0.arg, .unit, [])]) sl c) ∧ LocalRun p c0 c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs (Int64.ofNat Scc.IR.Tcb.stackLimit)).toNat % 8 = 0 := by
+      intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩, J⟩)
       (fun s c => At exe endPc R F (retN p lbl fp ra c0) s c ∨
         At exe endPc R F (abortN (immsOf main0) (InWalk main0) p
           lbl mainCtx (_root_.Executable.labels exe).label fp ra c0) s c) :=
-  fn0_seg mainCtx_frameOk (by simp [mainCtx_frame]) (by simp [mainCtx_frame]) hp hend ret0_proInC
+  fn0_seg (htcb8 := htcb8) mainCtx_frameOk (by simp [mainCtx_frame]) (by simp [mainCtx_frame]) hp hend ret0_proInC
     ret0_lower0 (fun v hv => by simp at hv; subst hv; intro o ho; cases ho) ret0_bodyIn (walk_immsOf main0)
     hF hR hal (by rw [mainCtx_frame]; exact hlo) hhi hWp hWb hWs hedge
 

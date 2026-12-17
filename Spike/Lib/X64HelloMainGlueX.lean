@@ -255,7 +255,7 @@ theorem hello_start_rd_segWS0X (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
   have hR8 : (RS Lsw (topS L k0)).base.toNat % 8 = 0 := by
     change ((RS Lsw (topS L k0)).base.toNat : Int) = (topS L k0).toNat + (-8 - 0) at hb
     omega
-  have hpre := MainWf.mainPreWH_W0SH (R := RS Lsw (topS L k0)) (F := FS L rS Lsw k0 (topS L k0)) (ms := ms [])
+  have hpre := MainWf.mainPreWH_W0SH (hL8 := hlimM.al) (R := RS Lsw (topS L k0)) (F := FS L rS Lsw k0 (topS L k0)) (ms := ms [])
     (J := JS L k0 c0) (tp := tpOf (tcbS L)) (a := a) (ar := ar) (Dt := Dt) (Ctx := Ctx) (lsize := lsize)
     (frM := frM)
     hp hlo hlab hsite hcl hc0 hpl0 hX0 hΛ (fun _ _ h => ⟨h.1.1, h.1.2.2⟩) hC0 hR2.1 hR8
@@ -269,10 +269,10 @@ theorem hello_start_rd_segWS0X (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
     (by rintro σ c ⟨σe, hJe, -, -, -, -, hfs, -, -⟩; exact hfs.trans hJe.1.2.2) (hrun (topS L k0))
     (hJ' (topS L k0)) (hrd (topS L k0))
     (Spike.Lib.X64.WakePh.MainWf.limOk_mainE0 (f := fun x => x - 8#64 - (64 : Int64).toBitVec)
-      ⟨hlimM.rt, hlimM.mp, fun _ h => h.1.2.1.2, hlimM.room⟩)
+      ⟨hlimM.rt, hlimM.mp, fun _ h => h.1.2.1.2, hlimM.room, hlimM.al⟩)
     (Spike.Lib.X64.WakePh.MainWf.limOk_mainE0
       (f := fun x => x - 8#64 - 64#64 - 8#64 - 8#64 - (32 : Int64).toBitVec)
-      ⟨hlimR.rt, hlimR.mp, fun _ h => h.1.2.1.2, hlimR.room⟩)
+      ⟨hlimR.rt, hlimR.mp, fun _ h => h.1.2.1.2, hlimR.room, hlimR.al⟩)
     hloc hq
     (Spike.Lib.X64.Alloc.hmem_of_wordsNone hwf (fun _ h => h.1.1.wn) (hH _) (hHi _) (hctr _) hoff)
     (hxa (topS L k0))).mono_post ?_

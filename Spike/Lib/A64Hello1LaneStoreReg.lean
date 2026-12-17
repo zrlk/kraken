@@ -48,7 +48,8 @@ theorem hello1_store1_laneW {W : Frag isaLSE2} {K : State → State → Prop}
       ((_root_.Executable.labels exe).label ".L18_wc_rodata.sp0")
       ((_root_.Executable.labels exe).label ".L18_wc_rodata.sp0" + Int64.ofNat (4 * 2))
       ((_root_.Executable.labels exe).label ".L18_wc_rodata.sp0" + Int64.ofNat (4 * 9)) ⟨-48, []⟩ ⟨-48, []⟩
-      ⟨-48, []⟩ .X9 .X10 0 "w0" "o0" "b" false .w8 rdK1 0 eW1 (sJp lbl ms g))) :
+      ⟨-48, []⟩ .X9 .X10 0 "w0" "o0" "b" false .w8 rdK1 0 eW1 (sJp lbl ms g)))
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegW W K p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label ".L18_wc_rodata.sp0", ⟨-48, []⟩, sJp lbl ms g⟩)
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label ".L18_wc_rodata.sp0" + Int64.ofNat (4 * 9) +
@@ -59,7 +60,7 @@ theorem hello1_store1_laneW {W : Frag isaLSE2} {K : State → State → Prop}
   let lab := (_root_.Executable.labels exe).label
   have hk : ∀ σ : AS, (Spike.Lib.upd σ.slot (-48) σ.regs.X0.toBitVec) (-48) = σ.regs.X0.toBitVec := fun σ => by
     simp [Spike.Lib.upd_apply]
-  refine lane_storeW (B1 := rpB0) (B2 := rpB1) (o := ⟨-48, []⟩) (oL := ⟨-48, []⟩) (oS := ⟨-48, []⟩)
+  refine lane_storeW (hlbl8 := hlbl8) (B1 := rpB0) (B2 := rpB1) (o := ⟨-48, []⟩) (oL := ⟨-48, []⟩) (oS := ⟨-48, []⟩)
     (t := .X9) (b := .X10) (t' := .X9) (i := 0) (lo := -48) (hi := 0)
     (pcL := lab ".L18_wc_rodata.sp0" + Int64.ofNat (4 * 2))
     (pcS := lab ".L18_wc_rodata.sp0" + Int64.ofNat (4 * 9))

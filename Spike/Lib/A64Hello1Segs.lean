@@ -110,10 +110,11 @@ theorem hello1_main_prologue_segW {W : Frag isaLSE2} {K : State → State → Pr
       ∀ v : Val, ms.G ⟨tcbA σ.regs 8, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (80 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs 80 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 80 σ.regs }).regs →
-          σ'.slot = stSlots (-(80 : Int64).toInt) σ'.regs [(.X0, 0)] (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-(80 : Int64).toInt) σ'.regs [(.X0, 0)] (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_main", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofW hp hend hello1_mainPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
+  prologue_seg_ofW (htcb8 := htcb8) hp hend hello1_mainPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
 
 /-- **`wc_rodata`'s prologue** in any valid layout of `hello1Prog`. Its
 states lie in `W`, none moved by `K` (`hW`). -/
@@ -131,10 +132,11 @@ theorem hello1_rodata_prologue_segW {W : Frag isaLSE2} {K : State → State → 
       ∀ v : Val, ms.G ⟨tcbA σ.regs 8, 8⟩ v →
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (48 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs 48 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 48 σ.regs }).regs →
-          σ'.slot = stSlots (-(48 : Int64).toInt) σ'.regs [] (frSlot σ) → nb.J σ' c) :
+          σ'.slot = stSlots (-(48 : Int64).toInt) σ'.regs [] (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_rodata", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofW hp hend hello1_rodataPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
+  prologue_seg_ofW (htcb8 := htcb8) hp hend hello1_rodataPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
 
 /-- **`wc_main`'s prologue** in any valid layout of `hello1Prog`. Its
 states lie in `W`, none moved by `K` (`hW`). -/
@@ -153,10 +155,11 @@ theorem hello1_wc_prologue_segW {W : Frag isaLSE2} {K : State → State → Prop
         (v.setWidth 64).toNat ≤ (σ.regs.SP.toBitVec - (96 : Int64).toBitVec).toNat ∧
         ∀ σ' : AS, σ'.regs = frRegs 96 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 96 σ.regs }).regs →
           σ'.slot = stSlots (-(96 : Int64).toInt) σ'.regs [(.X0, 0), (.X1, 8), (.X2, 16), (.X3, 24), (.X4, 32)]
-            (frSlot σ) → nb.J σ' c) :
+            (frSlot σ) → nb.J σ' c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegW W K p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_main", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofW hp hend hello1_wcPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
+  prologue_seg_ofW (htcb8 := htcb8) hp hend hello1_wcPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hW hedge
 
 /-- **S6: `scc_rt_main`'s `exit_group` tail** in any valid layout of
 `hello1Prog`: from the return of `wc_main` (`sp` at the frame's base), a

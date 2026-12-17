@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The device-memory test under QEMU (untrusted, manual): devmem_qemu.w, a device start that creates
 # one record cell of device memory (`devNew`, kernel routine slot 14), writes its four fields at
-# their exact widths, reads them back and prints "devmem ok", compiled by `scc --host raw`,
-# embedded in the EFI stub as its raw unit with the carved virtio-net package as its start
-# argument, and run under QEMU (run_qemu.py).
+# their exact widths, reads them back and prints "devmem ok", compiled by
+# `scc --host raw --start virtio-net`, embedded in the EFI stub as its raw unit with the carved
+# virtio-net package as its start argument, and run under QEMU (run_qemu.py).
 #
 # Usage: RT_REV=<rev> EFI_ASSETS=<dir> KRAKEN_QEMU_DIR=<dir> Scc/Test/devmem/run_qemu.sh [--negative]
 #
@@ -23,9 +23,10 @@
 #               devarr: 4097 + i in every slot), so it exits 1 without its line, and this script
 #               must report FAIL.
 #
-# Steps: scc --host raw --arch x64; as and ld with Scc/Test/elf/raw.ld; Scc/Test/rawcheck.py (no
-# Linux twin; 17 routine slots); build.sh x64 with RAW_UNIT and RAW_UNIT_START=virtio-net;
-# run_qemu.py. Work directory: .lake/scc-test/devmem. Not part of the Lean build or the merge gates.
+# Steps: scc --host raw --start virtio-net --arch x64; as and ld with Scc/Test/elf/raw.ld;
+# Scc/Test/rawcheck.py (no Linux twin; 17 routine slots); build.sh x64 with RAW_UNIT and
+# RAW_UNIT_START=virtio-net; run_qemu.py. Work directory: .lake/scc-test/devmem. Not part of the
+# Lean build or the merge gates.
 set -u
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -60,8 +61,8 @@ if [ $NEG = 1 ]; then
 else
   cp "$HERE/${UNIT}_qemu.w" "$U.w"
 fi
-step "scc --host raw"
-"$SCC" --host raw --arch x64 -o "$U.s" "$U.w" 2> "$WORK/unit/scc.err" ||
+step "scc --host raw --start virtio-net"
+"$SCC" --host raw --start virtio-net --arch x64 -o "$U.s" "$U.w" 2> "$WORK/unit/scc.err" ||
   die "scc: $(head -c 300 "$WORK/unit/scc.err")"
 step "link with raw.ld"
 { as -o "$U.o" "$U.s" &&

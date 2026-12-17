@@ -175,7 +175,7 @@ theorem solo_fence_split {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat}
       intro th1 a hth hf
       exfalso
       have hh := hs.havocT hth
-      rcases hf with ⟨y, e, h⟩ | ⟨rn, pn, tn, e, h⟩ | ⟨y, r, e, h⟩ <;> rw [h] at hh <;> simp [HavocT] at hh
+      rcases hf with ⟨y, e, h⟩ | ⟨rn, pn, tn, e, h⟩ | ⟨y, r, e, h⟩ <;> rw [h] at hh <;> simp [HavocT, AllocT] at hh
 
 /-- (`BornW.ownXLeB_of_U`) At a fencing term of `x` the U bound is the ♭ bound. -/
 theorem ownXLeB_of_U_fence {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel}

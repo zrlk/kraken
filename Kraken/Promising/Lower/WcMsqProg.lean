@@ -263,7 +263,12 @@ theorem progD_rmwLive : (layout progD).rmwLive = true := by rw [Layout.apply_rmw
 theorem progD_phase1F [Executable.ValidLayout (layout progD)] : Phase1TreeF (layout progD) :=
   phase1TreeF_of_dirs (by dirs_phase1F progD)
 
-theorem progD_noFault : DirsNoFault (layout progD) := by dirs_no_fault' progD
+
+/-- No cell faults where `SharedEnv.inv S G` runs it, for every aligned `S` (rule H):
+every shared access of such a run is a location of `S`. -/
+theorem progD_noFault {S : SharedEnv.Layout} {G : Loc → Val → Prop} (hS : S.Aligned) :
+    DirsNoFaultIn S (layout progD) G := by
+  dirs_no_fault_in progD hS
 
 end Static
 

@@ -165,7 +165,8 @@ theorem hello1_post_closedWS {W : FragS isa} {K : State → State → Prop} {fr 
     (hPost : ∀ v, (swR v (-L) 0).OK → ∀ m0 σC,
       SetupPostP W K p lbl ms exe endPc (mainR v L) (mainF rS tcb top v L) fr m0 σC
       (Jp v m0 σC) (J1 v m0 σC) (J2 v m0 σC) (J3 v m0 σC) (J4 v m0 σC) (Jr v m0 σC) (Jw v m0 σC))
-    (hsW : ∀ v, (swR v (-L) 0).OK → MAbStub W K p lbl ms exe endPc (mainR v L) (mainF rS tcb top v L) []) :
+    (hsW : ∀ v, (swR v (-L) 0).OK → MAbStub W K p lbl ms exe endPc (mainR v L) (mainF rS tcb top v L) [])
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegWS W K p lbl ms (fun s c fs => ∃ v : BitVec 64, (swR v (-L) 0).OK ∧ ∃ m0 σC,
       (At exe endPc (mR (mainR v L)) (mF (mainR v L) (mainF rS tcb top v L) m0 σC)
         (rdX13 (_root_.Executable.labels exe).label (Jp v m0 σC))).at [fr] s c fs)
@@ -174,7 +175,7 @@ theorem hello1_post_closedWS {W : FragS isa} {K : State → State → Prop} {fr 
       fun s c fs => ∃ m0 σC, (At exe endPc (mR (mainR v.1 L)) (mF (mainR v.1 L) (mainF rS tcb top v.1 L) m0 σC)
         (rdX13 (_root_.Executable.labels exe).label (Jp v.1 m0 σC))).at [fr] s c fs)
     fun v => SegWS.exists_pre fun m0 => SegWS.exists_pre fun σC =>
-      hello1_main_post_closedWS hp hend (mainE_ok (by omega) hL8 v.2 hfit hout hfitS).2
+      hello1_main_post_closedWS (hlbl8 := hlbl8) hp hend (mainE_ok (by omega) hL8 v.2 hfit hout hfitS).2
         (mainE_ok (by omega) hL8 v.2 hfit hout hfitS).1 (show 8 - L ≤ -288 by omega)
         (show (8 : Int) ≤ 8 by decide) hK hfr (hPost v.1 v.2 m0 σC)
         (hsW v.1 v.2)).mono_pre ?_

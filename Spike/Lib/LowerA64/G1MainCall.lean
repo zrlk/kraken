@@ -182,6 +182,49 @@ theorem limS_main (hp : Scc.Lower.Accepted2 p = true) (hs : (Scc.Lower.setupOf p
     rw [hv]
     omega
 
+/-- **`limS_main` at the program facts `SFacts`**. -/
+theorem limS_mainF (H : Spike.Lib.LowerNode.SFacts p) (hs : (Scc.Lower.setupOf p).isSome = true)
+    (hcfg : CfgNeedOkA pcfg = true) {L D2 : Int} (hL0 : 0 ≤ L) (hLm : L ≤ 16384) (hD20 : 0 ≤ D2)
+    (hL2 : (SC).Z.toInt + D2 ≤ L) (J : InvS)
+    {j : Nat} {d : Decl} (hd : (compiled2 p)[j]? = some d) (hn : d.name = "main") :
+    LimRoomA (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).place.need (Scc.Lower.Names.user d.name)
+      (((MSS J) []).G ⟨limA (TP0), 8⟩) (RCT D2).base.toNat := by
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2AF h H hs) (rtCodeOkS_setupWords2AF h H hs)).1
+  have hZ8 := setupMC_Z _ hsw
+  obtain ⟨f, fi, hf, hck, hfn⟩ := userFn2AF h H hd
+  have hcall := (user_mem_calleesA (setupWords2 p) (Spike.Lib.LowerNode.setupMask2 p)).2
+  rw [← hn, ← hfn] at hcall
+  obtain ⟨l, n, hr, -, hn⟩ := calleeRowAF h H hs hcfg hf hck hcall
+  rw [hfn] at hr
+  refine ⟨l, _, n, hr, fun w hw => ?_⟩
+  -- the callee region's base: `TOP - Z`
+  have hok : (swR (TOP) (-L) 0).OK := by
+    rw [Spike.Lib.A64.Rt.stacksA_lab0]; exact Spike.Lib.A64.Rt.rt_hokD _ hL0 hLm
+  have hb := Region.callee_base (kc := -(SC).Z.toInt) (lo' := -D2) (hi' := 0) hok
+    (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
+  have htop : ((swR (TOP) (-L) 0).base.toNat : Int) = (Ly).stacksA.toNat + 16384 := by
+    show ((TOP).toNat : Int) = _
+    rw [show stacksA (Ly).lab = (Ly).stacksA from (Ly).lab_stacks, Spike.Lib.A64.Rt.top0_toNat]; rfl
+  have hw' : Spike.Lib.A64.PhRec.GOf Ly M0 ⟨(Ly).pinA + 16#64, 8⟩ w := by
+    revert hw
+    rw [(Ly).lab_pin, Spike.Lib.A64.Rt.limA_tcb0]
+    dsimp only [MSAt]; generalize ab2 p _ = ab; cases ab <;> exact fun h' => h'
+  have := (Ly).pool_fit
+  obtain ⟨h1, h2⟩ := (Ly).stacks_sub
+  simp only at h1 h2
+  rcases Spike.Lib.A64.PhRec.gOf_lim hw' with rfl | rfl
+  · have hv : ((Spike.Lib.A64.PhRec.limV (Ly)).setWidth 64).toNat = (Ly).stacksA.toNat + 4096 := by
+      simp only [Spike.Lib.A64.PhRec.limV, BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128),
+        BitVec.setWidth_eq, BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
+    rw [hv]
+    omega
+  · have hv : (((M0).initVal ⟨(Ly).pinA + 16#64, 8⟩).setWidth 64).toNat = 0 := by
+      rw [Spike.Lib.A64.PhRec.limInit_ofPlaceOK h (imms2Me Λ p)]
+      rfl
+    rw [hv]
+    omega
+
 /-- **`main`'s context facts at its callee region** (`MainCx2` at the
 setup call's `main` call, below the first stack's top): the region's facts
 from the call's premises (`stackOff_callee` as in `calleePre2R_mainA`),
@@ -226,6 +269,49 @@ theorem mainCx2_setup (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.L
       (by show (0 : Int) % 8 = 0; rfl)
       (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega) (by omega) hoff hcc
   · have := limS_main h hp hs hcfg hL0 hLm hD20 hL2 J hd hn
+    rw [hn] at this
+    rw [htp]
+    exact this
+
+/-- **`mainCx2_setup` at the program facts `SFacts`**. -/
+theorem mainCx2_setupF (H : Spike.Lib.LowerNode.SFacts p) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    (hcfg : CfgNeedOkA pcfg = true) {L D1 D2 : Int} {lS lM : String} {fS nS fM nM : Nat}
+    (hB : Bounds2A cfg p (Ly) L D1 D2 lS lM fS nS fM nM) {F' : MachineData → Prop} {g : WcG}
+    (hok' : (RCT D2).OK) (h16 : (RCT D2).base.toNat % 16 = 0) (hst : FStable (RCT D2) F')
+    (hFF : ∀ m, F' m → (FWS (TOP)) m ∧ CallerCells (swR (TOP) (-L) 0) (-(SC).Z.toInt) (-D2) 0 m)
+    (hra : g.ra = ((Ly).lab (SC).sp1).toBitVec) (htp : g.tp = TP0) :
+    MainCx2 h (RCT D2) F' g.ra g.tp := by
+  obtain ⟨-, -, -, -, hrM, -, -, hnM, -, -, hL0, hLm, hL8, -, -, hD20, hD28, -, hL2, -⟩ := id hB
+  have hs : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
+  have hc := rtCodeOkS_setupWords2AF h H hs
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2AF h H hs) hc).1
+  have hZ := setupMC_Z _ hsw
+  obtain ⟨j, d, hd, hn⟩ := H.mainCompiled
+  refine
+    { hR := hok'
+      hal := h16
+      hl := by show (-D2) % 8 = 0; omega
+      hh := by show (0 : Int) % 8 = 0; rfl
+      hhi := Int.le_refl _
+      hFS := hst
+      hFO := fun m hm => ?_
+      hwn := fun m hm => (hFF m hm).1.1
+      hraP := by rw [hra]; exact posOff_mainRetS (Spike.Lib.A64.Rt.mainSIn_of_okS hc)
+      hraK := by rw [hra]; exact RaMain.raOk_main h (Scc.Lower.imms2Of p) hc
+      htp := htp
+      hun := fun m hm => by rw [htp]; exact (hFF m hm).1.2.1.2
+      room := ⟨lM, fM, nM, hrM, by show -D2 ≤ _; omega⟩
+      lim := fun m hm J => ?_ }
+  · obtain ⟨⟨-, -, hoff⟩, hcc⟩ := hFF m hm
+    have hok : (swR (TOP) (-L) 0).OK := by
+      rw [Spike.Lib.A64.Rt.stacksA_lab0]; exact Spike.Lib.A64.Rt.rt_hokD _ hL0 hLm
+    have h8 : (swR (TOP) (-L) 0).base.toNat % 8 = 0 := by
+      show (TOP).toNat % 8 = 0
+      rw [Spike.Lib.A64.Rt.stacksA_lab0]; have := Spike.Lib.A64.Rt.rt_h16 (Ly); omega
+    exact Spike.Lib.A64.Flow.Ret0.Inst.stackOff_callee hok h8 (by show (-L) % 8 = 0; omega)
+      (by show (0 : Int) % 8 = 0; rfl)
+      (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega) (by omega) hoff hcc
+  · have := limS_mainF h H hs hcfg hL0 hLm hD20 hL2 J hd hn
     rw [hn] at this
     rw [htp]
     exact this
@@ -281,7 +367,7 @@ theorem mainCallWSF_ofMainSeg2F {Dt : State → Prop} (hp : Scc.Lower.Accepted2 
   have hmeW : (meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p))).val =
       .num (Scc.Cert.Rt.A64.rtA (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).prog
         (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)).secs "scc_rt_pinned" + 8#64).toNat := rfl
-  refine mainCallWSF_ofPlaceOKHMVCR (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
+  refine mainCallWSF_ofPlaceOKHMVCR (hL8 := by rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (Λv := lay2 Λ p) (CxOk := fun _ _ _ _ _ _ _ _ => True) hp h hd (FC)
     (fnCode2OfPMe_spec hp h Λ j d hd).2.2 (fnCode2OfPMe_spec hp h Λ j d hd).1 (mainRetInt_of_accepted2 hp hfd)
     hok (hlitP_of_mainRetOk hm hfd) hc
     (by rw [(FC).hfn, hdn]; rfl) (posOff_proL_mainA h hp hd) hdT hfd
@@ -342,3 +428,9 @@ info: 'Spike.Lib.LowerA64.mainCallWSF_ofMainSeg2F' depends on axioms: [propext, 
 
 /-- info: 'Spike.Lib.LowerA64.hUBVFA_of_mainSeg2' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.hUBVFA_of_mainSeg2
+
+/-- info: 'Spike.Lib.LowerA64.limS_mainF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.limS_mainF
+
+/-- info: 'Spike.Lib.LowerA64.mainCx2_setupF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.mainCx2_setupF

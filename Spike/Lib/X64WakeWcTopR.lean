@@ -253,7 +253,7 @@ theorem hTopP_R (hpo : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo) (hc : Sp
   have hS : WcPreW (fun s _ => Spike.Lib.X64ConsumerA.SFactsSt2 (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly))
       (Spike.Lib.X64.WakePh.ownGXW (Ly) (ntA (Ly).lab)) s) (KW) (Ly).exe (Ly).endPc (wR (RS wcLsw (TOP)) wcD)
       (wF (RS wcLsw (TOP)) wcD (FS (Ly) (RS0) wcLsw 0#64 (TOP)) m0 σC) (MR) ((JW) σC) ((JW) σC) :=
-    ⟨Spike.Lib.X64.WakePh.OwnWc.proW_wcGX (Λ := (Ly).Λ) hprog hlo hΛ hlab hsite hsep ha hW hbW hR
+    ⟨Spike.Lib.X64.WakePh.OwnWc.proW_wcGX (hL8 := by (try simp only [tcbS]); rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (Λ := (Ly).Λ) hprog hlo hΛ hlab hsite hsep ha hW hbW hR
         (by show -wcD ≤ -72; decide) (by show (0 : Int) ≤ 8; decide)
         (fun _ _ h => Spike.Lib.X64.WakePh.WcPl.tp_wJ0 h) hmr hun,
       Spike.Lib.X64.WakePh.OwnWc.eW_wcGX (Λ := (Ly).Λ) hprog hlo hΛ hlab hsite hsep ha hW hbW hR
@@ -264,7 +264,7 @@ theorem hTopP_R (hpo : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo) (hc : Sp
         (by have := (Ly).pool_fit; omega) hra (fun _ _ => hq.toS) (fun _ h => h.1)
         (fun w hw m hm => hmem q hq w hw m hm.1) (hno q hq) (hnoM q hq)⟩
   refine Spike.Lib.X64.Flow.WakeWc.WcPreW.noSetFs hpS hendS
-    (wcPreW_WSOg (own := Spike.Lib.X64.WakePh.ownGXW (Ly) (ntA (Ly).lab)) hprog hlo hΛ hlab hsite hcl hX0
+    (wcPreW_WSOg (hL8 := by (try simp only [tcbS]); rw [Spike.Lib.X64.Rt.pinA_lab0, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide))) (own := Spike.Lib.X64.WakePh.ownGXW (Ly) (ntA (Ly).lab)) hprog hlo hΛ hlab hsite hcl hX0
       hR hR8 (by show -wcD ≤ -240; decide) (by show (8 : Int) ≤ 8; decide)
       (fun _ _ h => Spike.Lib.X64.WakePh.WcPl.tp_wJ0 h) hun hmem
       (fun _ _ h => by rw [Spike.Lib.X64.WakePh.WcPl.c0_wJ0 h]; exact hc0) hS

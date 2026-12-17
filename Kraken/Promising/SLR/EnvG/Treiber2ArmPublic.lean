@@ -65,10 +65,6 @@ noncomputable def wRuleA (P : Params) (w : Nat) (hw : w < 2) : ThreadRuleRXF (I 
   ThreadRuleRXF.ofSafelyEnvGFCAdj (post := postWA P w) planA_valid treiber2ArmWorker_rmwLive
     treiber2ArmWorker_phase1F postOf_end (not_instrStepEnv_of_end_labels _ 1) (hB_wA P hw)
 
-/-- **Thread `w`'s rule excludes faults** (unconditional in promises). -/
-theorem wRuleA_noFault (P : Params) (w : Nat) (hw : w < 2) : NoFaultRuleF (wRuleA P w hw) :=
-  noFaultRuleF_ofSafelyEnvGFCAdj_struct _ _ _ _ _ _ treiber2ArmWorker_noFault
-
 end Rule
 
 /-! ## The start -/

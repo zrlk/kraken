@@ -144,8 +144,8 @@ theorem startSwitchUF_segW {W : Frag isa} {K : State → State → Prop} {rS : S
         (fun R' F' hR' hlo' hhi' hF' _ hFF hR'e hcc _ _ _ => by
           subst hR'e
           exact mainU_segW hp hend hmain hZ hZ8 hps hk hD0 hD8 hK hF' hR' (by omega) (by omega) g
-            ⟨hlimM.rt, hlimM.mp, fun _ h => (hFF _ h).2.1.2, hlimM.room⟩
-            ⟨hlimU.rt, hlimU.mp, fun _ h => (hFF _ h).2.1.2, hlimU.room⟩
+            ⟨hlimM.rt, hlimM.mp, fun _ h => (hFF _ h).2.1.2, hlimM.room, hlimM.al⟩
+            ⟨hlimU.rt, hlimU.mp, fun _ h => (hFF _ h).2.1.2, hlimU.room, hlimU.al⟩
             (hW.user v F' fun m h => ⟨hFF m h, hcc m h⟩)
             (fun s c x hP hAt => hexit _ _ s c x hP hAt)
             ((hW.main v).mono fun m h => ⟨hFF m h, hcc m h⟩))

@@ -9,7 +9,8 @@ the `Accepted2` twin of `Spike/Lib/LowerShapeC1.lean`'s `InstC`/`TermC`/
   64-bit load and store (`xchgLoad`, `xchgStore`), and the output extern's
   block (`printInsts`: a 32-bit zero extension, an add, a multiply by 8, an
   unsigned-min `select`, the `print` call).
-- `TermC2`: a `ret` of any number of words, an `if`'s `br .eq`.
+- `TermC2`: a `ret` of any number of words, an `if`'s `br .eq`, a tail
+  call of a code block.
 - `BlockC2`, `ResC2`: a block, a closed form of that shape.
 - `lowerC2_resC2`: `lowerC2` emits only `InstC2` instructions and `TermC2`
   terminators.
@@ -39,11 +40,12 @@ inductive InstC2 : Inst → Prop
   | minU (d : Reg) (c : Operand) (s : Reg) : InstC2 (.select .ult d c (.reg s) c (.reg s))
   | print (a0 a1 : Operand) : InstC2 (.call [] Names.print [a0, a1])
 
-/-- **The terminators `lowerC2` emits**: a `ret` of any number of words and
-an `if`'s `br .eq`. -/
+/-- **The terminators `lowerC2` emits**: a `ret` of any number of words,
+an `if`'s `br .eq` and a tail call of a code block. -/
 inductive TermC2 : Term → Prop
   | ret (ws : List Operand) : TermC2 (.ret ws)
   | br (p q : Operand) (t f : Label) : TermC2 (.br .eq p q t f)
+  | tail (g : String) (ws : List Operand) (h : ws.length ≤ 6) : TermC2 (.tail (Names.user g) ws)
 
 /-- A block of `lowerC2`'s shape. -/
 def BlockC2 (b : Block) : Prop := (∀ i ∈ b.insts, InstC2 i) ∧ TermC2 b.term
@@ -130,6 +132,10 @@ theorem lowerC2_resC2 (cx : Scc.Lower.Ctx) :
     intro env n l k r hr
     obtain ⟨_, _, -, rfl⟩ := lowerC2_ret_inv hr
     exact ⟨by simp, .ret _, by simp⟩
+  | tail f is a ts =>
+    intro env n l k r hr
+    obtain ⟨-, _, _, -, hm, rfl⟩ := lowerC2_tail_inv hr
+    exact ⟨by simp, .tail _ _ hm, by simp⟩
   | _ => intro env n l k r hr; simp [lowerC2] at hr
 
 -- No axioms beyond Lean's.

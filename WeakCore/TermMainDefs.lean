@@ -681,8 +681,9 @@ structure TCtxX (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg 
   run : TermSpawnStep.StepsG p k arch Sp c0 c
   inv : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db
   hth : c.ths[i]? = some th
-  hr : r ∈ tstep (gOf p k arch c i) c.mem c.pairs th
-  hc' : c' ∈ threadSteps p k arch c i
+  /-- (Lend) a `tstep` result, or the result of an alloc move (`HavocStep.alloc`). -/
+  hr : r ∈ tstep (gOf p k arch c i) c.mem c.pairs th ∨ AllocRes c.lbase c.n i c.mem c.pairs th r
+  hc' : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c')
   e1 : c'.mem = r.1
   e2 : c'.pairs = r.2.1
   e3 : c'.ths[i]? = some r.2.2
@@ -695,17 +696,257 @@ theorem TCtx.toX {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg → Cfg
     {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat} {th : TTh}
     {r : Memory × List Ts × TTh} (X : TCtx p k arch Init MintOK c0 c c' Eg Tot HP HS cr db i th r) :
     TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r :=
-  ⟨TermSpawnStep.StepsG.ofSteps X.run, X.inv, X.hth, X.hr, X.hc', X.e1, X.e2, X.e3, X.ho, X.cert⟩
+  ⟨TermSpawnStep.StepsG.ofSteps X.run, X.inv, X.hth, .inl X.hr, .inl X.hc', X.e1, X.e2, X.e3, X.ho, X.cert⟩
 
 /-- At `Sp := ⊥` a context is an old one. -/
 theorem TCtxX.toBot {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 c c' : Cfg}
     {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat} {th : TTh}
-    {r : Memory × List Ts × TTh} (X : TCtxX p k arch (fun _ _ => False) Init MintOK c0 c c' Eg Tot HP HS cr db i th r) :
+    {r : Memory × List Ts × TTh} (X : TCtxX p k arch (fun _ _ => False) Init MintOK c0 c c' Eg Tot HP HS cr db i th r)
+    (hr : r ∈ tstep (gOf p k arch c i) c.mem c.pairs th) (hc' : c' ∈ threadSteps p k arch c i) :
     TCtx p k arch Init MintOK c0 c c' Eg Tot HP HS cr db i th r :=
-  ⟨TermSpawnStep.StepsG.toSteps_bot X.run, X.inv, X.hth, X.hr, X.hc', X.e1, X.e2, X.e3, X.ho, X.cert⟩
+  ⟨TermSpawnStep.StepsG.toSteps_bot X.run, X.inv, X.hth, hr, hc', X.e1, X.e2, X.e3, X.ho, X.cert⟩
 
 #print axioms TCtx.toX
 #print axioms TCtxX.toBot
+
+/-! (Lend) `TCtxX.hc'` twins: the base `threadSteps` facts, also at an alloc move. -/
+section stepA
+variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
+
+theorem stepA_size (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c')) :
+    c'.ths.size = c.ths.size := by
+  rcases h with h | ⟨-, th, x, n, a, e, τ, m, us, vals, -, -, -, -, rfl, -⟩
+  · exact TermStep.threadSteps_size h
+  · simp
+
+theorem stepA_n (_h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c')) : c'.n = c.n := rfl
+
+theorem stepA_lbase (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c')) :
+    c'.lbase = c.lbase ∧ c'.boxFence = c.boxFence := by
+  rcases h with h | ⟨-, th, x, n, a, e, τ, m, us, vals, -, -, -, -, rfl, -⟩
+  · exact TermStep.threadSteps_lbase h
+  · exact ⟨rfl, rfl⟩
+
+theorem stepA_dev (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c')) :
+    c'.devLo = c.devLo ∧ c'.nDev = c.nDev := by
+  rcases h with h | ⟨-, th, x, n, a, e, τ, m, us, vals, -, -, -, -, rfl, -⟩
+  · exact TermStep.threadSteps_dev h
+  · exact ⟨rfl, rfl⟩
+
+theorem stepA_gOf (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c')) :
+    gOf p k arch c' i = { gOf p k arch c i with tys := tysOf c' } := by
+  rcases h with h | ⟨-, th, x, n, a, e, τ, m, us, vals, -, -, -, -, rfl, -⟩
+  · exact TermTyped.gOf_thread h
+  · simp [gOf, Cfg.n]
+
+/-- The step as the first move of a solo run (`Solo.thread`, or `Solo.havoc` at an alloc). -/
+theorem stepA_solo (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c')) {d : Cfg}
+    (hs : Solo p k arch i c' d) : Solo p k arch i c d :=
+  h.elim (fun h => .thread h hs) (fun h => .havoc h.1 hs)
+
+/-- The step as a `Step` (`Step.thread`, or `Step.havoc` at an alloc). -/
+theorem stepA_step (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c'))
+    (hcert : Certified p k arch c' i) (hi : i < c.ths.size) : Step p k arch c c' :=
+  h.elim (fun h => .thread i h hcert) (fun h => .havoc i hi h.1 hcert)
+
+theorem stepA_tidAt {E0 : TEnv} (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c'))
+    (hT : TermTyped.TidAt i c E0) : TermTyped.TidAt i c' E0 :=
+  TermTyped.tidAt_solo (stepA_solo h (.refl _)) hT
+
+theorem stepA_viewInv (hv : TermViewInv.ViewInv c)
+    (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c')) : TermViewInv.ViewInv c' :=
+  h.elim (TermViewInv.viewInv_thread hv) (fun h => TermViewInv.viewInv_havoc hv h.1)
+
+/-- (Lend) At a thread not at an extern, `TCtxX.hc'` is the base thread step. -/
+theorem stepA_threadOf {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
+    (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c')) {th : TTh}
+    (hth : c.ths[i]? = some th) (hna : ¬ ∃ x nm a e, th.term = .let_ x (.ext nm a) e) : c' ∈ threadSteps p k arch c i :=
+  h.resolve_right fun ⟨_, th0, x, n, a, e, _, _, _, _, hth0, hterm0, _⟩ =>
+    hna ⟨x, n, a, e, by rw [hth] at hth0; cases hth0; exact hterm0⟩
+
+end stepA
+
+/-! (Lend) `allocBufL` copies of the base value-independent `allocBuf` facts (the originals' proofs are
+generic in the pushed value function), and `TCtxX.hr` twins of the base `tstep` facts over `tstep ∨ AllocRes`: the alloc
+side's result is `(allocBufL …).1` up to `stOf`/`withS` (definitional). -/
+section allocA
+
+theorem allocBufL_appUp (lbl : AllocLabel) (n : Nat) (vals : List WeakMem.Val) (s : St) :
+    TermCert.AppUp s (allocBufL lbl n vals s).1 := by
+  unfold allocBufL
+  exact TermCert.fold_appUp s n _ _ rfl
+
+theorem allocBufL_grow (lbl : AllocLabel) (n : Nat) (vals : List WeakMem.Val) (s : St) :
+    TermFul.Grow s (allocBufL lbl n vals s).1 := by
+  unfold allocBufL
+  exact TermFul.growM_mem (TermFul.memExt_fold _ _ _)
+
+theorem allocBufL_ext (lbl : AllocLabel) (n : Nat) (vals : List WeakMem.Val) (s : St) :
+    TermLiveProps.Ext s (allocBufL lbl n vals s).1 :=
+  ⟨TermArch.fold_push_ext _ _ _, fun _ ht => ht⟩
+
+theorem allocBufL_wrUp (lbl : AllocLabel) (n : Nat) (vals : List WeakMem.Val) (s : St) :
+    TermTyped.WrUp s (allocBufL lbl n vals s).1 := by
+  have h2 := TermFul.memExt_size (allocBufL_grow lbl n vals s).1
+  refine ⟨Nat.le_max_left _ _, h2, Nat.le_succ _, fun _ => ?_⟩
+  show s.mem.size ≤ max s.vs.vWr (s.mem.size + n - 1) + 1
+  have := Nat.le_max_right s.vs.vWr (s.mem.size + n - 1)
+  omega
+
+theorem allocBufL_vmono (lbl : AllocLabel) (n : Nat) (vals : List WeakMem.Val) (s : St) :
+    TermStepper.VMono s (allocBufL lbl n vals s).1 := fun hv => by
+  dsimp only [allocBufL]
+  rw [TermMem.fold_size]
+  exact Nat.max_le.2 ⟨Nat.le_trans hv (by omega), by omega⟩
+
+theorem allocBufL_mono (lbl : AllocLabel) (n : Nat) (vals : List WeakMem.Val) (s : St) :
+    TermLiveProps.Mono s (allocBufL lbl n vals s).1 := fun hc => TermLiveProps.allocCoh hc lbl n _
+
+variable {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+
+theorem tstep_fulfilA (hlt : ∀ t, t ∈ th.promises → t < mem.size) (hpp : ∀ t, t ∈ th.promises → t ∉ pairs)
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    r.2.2.promises.Sublist th.promises ∧
+      ∀ t, t ∈ th.promises → t ∉ r.2.2.promises → ∃ m, mem[t]? = some m ∧
+        TermFul.SW g mem pairs th m.loc m.val ∧ th.vs.coh m.loc < t ∧ TermCert.obLow g.k g.arch th.vs < t := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, hp, rfl, -⟩
+  · exact TermFul.tstep_fulfil hlt hpp h
+  · exact ⟨List.Sublist.refl _, fun t ht => by rw [hp] at ht; cases ht⟩
+
+theorem tstep_newNotPromA (hlt : ∀ t, t ∈ th.promises → t < mem.size) (hpp : ∀ t, t ∈ th.promises → t ∉ pairs)
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) {t : Nat} (ht : mem.size ≤ t) :
+    t ∉ r.2.2.promises := fun hp =>
+  absurd (hlt t ((tstep_fulfilA hlt hpp h).1.subset hp)) (Nat.not_lt.2 ht)
+
+theorem tstep_appUpA (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    TermCert.AppUp (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩
+  · exact TermCert.tstep_appUp h
+  · exact allocBufL_appUp _ _ _ _
+
+theorem tstep_growA (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    TermFul.GrowM mem pairs r.1 r.2.1 := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩
+  · exact TermFul.tstep_grow h
+  · exact TermFul.growM_mem (allocBufL_grow _ _ _ (stOf mem pairs th)).1
+
+theorem tstep_extA (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    TermLiveProps.Ext (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩
+  · exact TermLiveProps.tstep_ext _ _ _ _ r h
+  · exact allocBufL_ext _ _ _ _
+
+theorem tstep_wrUpA (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    TermTyped.WrUp (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩
+  · exact TermTyped.tstep_wrUp _ _ _ _ r h
+  · exact allocBufL_wrUp _ _ _ _
+
+theorem tstep_vWrA (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r)
+    (hv : th.vs.vWr ≤ mem.size) : r.2.2.vs.vWr ≤ r.1.size := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩
+  · exact TermStepper.tstep_vWr h hv
+  · exact allocBufL_vmono _ _ _ (stOf mem pairs th) hv
+
+theorem tstep_monoA (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    TermLiveProps.Mono (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) := by
+  rcases h with h | ⟨x, nm, a, e, τ, m, us, vals, -, -, -, rfl, -⟩
+  · exact TermLiveProps.tstep_mono _ _ _ _ r h
+  · exact allocBufL_mono _ _ _ _
+
+/-- (Lend) `threadSteps_coh`, also at an alloc move. -/
+theorem stepA_coh {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
+    (h : c' ∈ threadSteps p k arch c i ∨ (HavocStep k arch c i c' ∧ AllocMove c i c'))
+    (hc : TermLiveProps.CfgCoh c) : TermLiveProps.CfgCoh c' ∧ TermLiveProps.CohLe c c' := by
+  rcases h with h | ⟨-, th0, x, n, a, e, τ, m, us, vals, hth, -, -, -, rfl, -⟩
+  · exact TermLiveProps.threadSteps_coh h hc
+  · have hm := allocBufL_mono (freshLabel c.lbase c.n i th0.nalloc) (m * nWords us) vals (stOf c.mem c.pairs th0)
+      (hc _ _ hth)
+    have he := (allocBufL_ext (freshLabel c.lbase c.n i th0.nalloc) (m * nWords us) vals (stOf c.mem c.pairs th0)).mem
+    have hi := TermLiveProps.lt_of_get hth
+    refine ⟨fun j th hj => ?_, by simp, fun j th th2 hj hj2 b => ?_⟩
+    · simp only [TermLiveProps.getElem?_set!] at hj
+      by_cases e' : i = j
+      · subst e'; simp only [hi, ↓reduceIte, Option.some.injEq] at hj; subst hj; exact hm.1
+      · simp only [e', ↓reduceIte] at hj; exact TermLiveProps.CohAt.ext he (hc _ _ hj)
+    · simp only [TermLiveProps.getElem?_set!] at hj2
+      by_cases e' : i = j
+      · subst e'; simp only [hi, ↓reduceIte, Option.some.injEq] at hj2; subst hj2
+        rw [hth] at hj; cases hj; exact hm.2 b
+      · simp only [e', ↓reduceIte] at hj2; rw [hj] at hj2; cases hj2; exact Nat.le_refl _
+
+end allocA
+
+/-! (Lend) **The memory shape of an alloc result**: pairs and old messages kept, every new message at
+the move's fresh label, `nalloc` bumped, no promise; and the `tstep` facts whose new-message disjunct is `FreshIn`. -/
+section allocR
+
+theorem allocRes_shape {lb n i : Nat} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : AllocRes lb n i mem pairs th r) :
+    r.2.1 = pairs ∧ r.2.2.nalloc = th.nalloc + 1 ∧ r.2.2.promises = th.promises ∧ th.promises = [] ∧
+      (∀ t, t < mem.size → r.1[t]? = mem[t]?) ∧
+      (∀ t (m : Msg), mem.size ≤ t → r.1[t]? = some m → m.loc.label = freshLabel lb n i th.nalloc) := by
+  obtain ⟨x, nm, a, e, τ, m, us, vals, -, -, hp, rfl, -⟩ := h
+  refine ⟨rfl, rfl, rfl, hp, fun t ht => ?_, fun t msg ht hm => ?_⟩
+  · simp only [allocBufL, stOf]
+    rw [TermMem.fold_get]
+    simp [ht]
+  · simp only [allocBufL, stOf] at hm
+    rw [TermMem.fold_get] at hm
+    simp only [Nat.not_lt.2 ht, if_false] at hm
+    split at hm
+    · cases hm; rfl
+    · cases hm
+
+theorem allocRes_fresh {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : AllocRes g.lbase g.n g.i mem pairs th r) :
+    ∀ t (m : Msg), mem.size ≤ t → r.1[t]? = some m → FreshIn g th.nalloc r.2.2.nalloc m.loc.label := by
+  obtain ⟨-, hn, -, -, -, hnew⟩ := allocRes_shape h
+  intro t m ht hm
+  exact ⟨th.nalloc, Nat.le_refl _, by rw [hn]; exact Nat.lt_succ_self _, hnew t m ht hm⟩
+
+variable {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+
+theorem tstep_writeAtA {p : Prog} {E : TEnv} (hE : ThInvE p E th) (hpl : PromLt (stOf mem pairs th))
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    ∀ (t : Nat) (m : Msg), mem.size ≤ t → r.1[t]? = some m →
+      FreshIn g th.nalloc r.2.2.nalloc m.loc.label ∨ ∃ cl, E.sto m.loc.label = some cl := by
+  rcases h with h | h
+  · exact TermStepper.tstep_writeAt hE hpl h
+  · exact fun t m ht hm => .inl (allocRes_fresh h t m ht hm)
+
+theorem tstep_onceA (hpl : PromLt (stOf mem pairs th))
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) :
+    ∀ (t1 t2 : Nat) (m1 m2 : Msg), mem.size ≤ t1 → mem.size ≤ t2 → r.1[t1]? = some m1 → r.1[t2]? = some m2 →
+      m1.loc = m2.loc → ¬ FreshIn g th.nalloc r.2.2.nalloc m1.loc.label → t1 = t2 := by
+  rcases h with h | h
+  · exact TermStepper.tstep_once hpl h
+  · exact fun t1 _ m1 _ h1 _ hm1 _ _ hX => absurd (allocRes_fresh h t1 m1 h1 hm1) hX
+
+/-- (Lend) At a thread not at an extern, `TCtxX.hr` is the base `tstep` membership. -/
+theorem hrA_tstep {g : G} {lb n i : Nat} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes lb n i mem pairs th r)
+    (hna : ¬ ∃ x nm a e, th.term = .let_ x (.ext nm a) e) : r ∈ tstep g mem pairs th :=
+  h.resolve_right fun ⟨x, nm, a, e, _, _, _, _, ht, _⟩ => hna ⟨x, nm, a, e, ht⟩
+
+/-- (Lend) A thread with a `tstep` result is not at an extern (`SpawnT` covers every ext let). -/
+theorem hna_of_tstep {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (hr : r ∈ tstep g mem pairs th) : ¬ ∃ x nm a e, th.term = .let_ x (.ext nm a) e :=
+  fun ⟨_, _, _, _, h⟩ => TermStep.not_spawnT_of_mem hr (by rw [h]; trivial)
+
+/-- (Lend) A new message that is not at a fresh label rules out an alloc move. -/
+theorem hrA_of_notFresh {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) {t : Nat} {m : Msg} (ht : mem.size ≤ t)
+    (hm : r.1[t]? = some m) (hF : ¬ FreshIn g th.nalloc r.2.2.nalloc m.loc.label) : r ∈ tstep g mem pairs th :=
+  h.resolve_right fun hA => hF (allocRes_fresh hA t m ht hm)
+
+/-- (Lend) A promise of the thread rules out an alloc move. -/
+theorem hrA_of_prom {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    (h : r ∈ tstep g mem pairs th ∨ AllocRes g.lbase g.n g.i mem pairs th r) {t : Nat} (ht : t ∈ th.promises) :
+    r ∈ tstep g mem pairs th :=
+  h.resolve_right fun hA => by rw [(allocRes_shape hA).2.2.2.1] at ht; cases ht
+
+end allocR
 
 /-- The stepping thread's typing at its cut (what `SysInvW.env` exposes). -/
 def EnvAt (p : Prog) (Eg : GEnv) (i : Nat) (th : TTh) (Tot : Res) (S : AllocLabel → Prop) (ρ : Nat → Nat)

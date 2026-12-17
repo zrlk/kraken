@@ -25,7 +25,8 @@ each at the entry label `worker` with its end at the exit label `done`
 
 Not covered here (as for `x64_dekker_public`): the declarations (`decls =
 {}`), final configurations only. No-fault is the rule's fact
-`dkRuleV_noFault` (`EnvG/X64ImageNoFault.lean`: the thread never runs the
+`dkRuleV_noFault`, for naturally aligned flags and counter (rule H;
+`dkImageV_noFaultCode`, `DirsNoFaultCodeIn`: the thread never runs the
 trailer's `unimplemented` data cells).
 -/
 import Kraken.Promising.SLR.EnvG.DekkerAbsVCGen
@@ -107,17 +108,18 @@ def dkRuleV (tid : Nat) (f o c : BitVec 64)
     (fun cfg t r g cl σ h1 h2 h3 h4 => hB cfg r g (hB_DV tid f o c cfg t r g cl σ h1 h2 h3 h4))
 
 omit [Executable.ValidLayout (layout dkImageV)] in
-/-- The image's non-data cells are fault-free. -/
-theorem dkImageV_noFaultCode : DirsNoFaultCode (layout dkImageV) := by
-  dirs_no_fault_code dkImageV dkWorkerV dkDataV
+/-- The image never faults where an environment restricted to an aligned
+`S` runs it (rule H; the trailer's data cells are never run). -/
+theorem dkImageV_noFaultCode {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultCodeIn S (layout dkImageV) := by
+  dirs_no_fault_code_in dkImageV hS dkWorkerV dkDataV
 
-/-- **The verbatim worker's rule excludes faults** (`DirsNoFaultCode`: the
-thread never runs the trailer's data cells). -/
+/-- **The verbatim worker's rule excludes faults**, for naturally aligned
+flags and counter. -/
 theorem dkRuleV_noFault (tid : Nat) (f o c : BitVec 64)
-    {B : Config isa → Res → Ghost → Prop} (hB : ∀ cfg r g, DkThreadEnd tid f o c cfg r → B cfg r g) :
-    NoFaultRule (dkRuleV tid f o c hB) := by
+    {B : Config isa → Res → Ghost → Prop} (hB : ∀ cfg r g, DkThreadEnd tid f o c cfg r → B cfg r g)
+    (hal : (dkS f o c).Aligned) : NoFaultRule (dkRuleV tid f o c hB) := by
   unfold dkRuleV ThreadRuleRX.ofSafelyEnvGX
-  exact noFaultRule_ofEnvG_struct _ _ (noFault_QX64_code dkImageV_noFaultCode (postDV_end tid f o c))
+  exact noFaultRule_ofEnvG_struct _ _ (noFault_QX64_code_in (dkImageV_noFaultCode hal) (postDV_end tid f o c))
 
 /-! ## The start -/
 

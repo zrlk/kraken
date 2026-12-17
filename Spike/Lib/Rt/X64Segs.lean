@@ -188,7 +188,7 @@ theorem allocTcb_segW {W : Frag isa} {K : State → State → Prop} {kp : Nat} (
     obtain ⟨h1, h2, h3, h4, h5⟩ := AllocTcb.atArg_walk (_root_.Executable.labels exe).label _ hJ ha
     exact .inl ⟨TN.rmw, by rw [h1]; exact ofNat_add' _ 146 12, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case rmw =>
-    refine ownXadd_ndW (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
+    refine ownXadd_ndW (hA8 := htcb.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hF
       (code_field hp hend (by simp only [hin']) (l := AllocTcb.lenL) (off := 158) rfl) htcb.own (hW TN.rmw)
       fun m σ c _ hD hJ => ?_
     dsimp only [tcbN] at hJ ⊢
@@ -275,7 +275,7 @@ theorem allocTcb_segW {W : Frag isa} {K : State → State → Prop} {kp : Nat} (
       rw [← hc]; simp [bAddr, Reg64s.get64]
     have hv : σ.regs.get64 .rax = AllocTcb.hdr0 ||| 1#64 <<< 36 := by rw [← ha]; rfl
     rw [hb, hv]
-    exact ⟨hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
+    exact ⟨hhdr.al, hhdr.rt, hhdr.mp, hhdr.G, hhdr.unmapped m (hFF m hD), q.c0,
       .refl q.c0, .inl ⟨TN.ret, ofNat_add' _ 140 3, rfl, rfl, hJ⟩⟩
   case ret =>
     tnodeWA AllocTcb.atRet AllocTcb.atRet_ok AllocTcb.okL 143 11 AllocTcb.retL (hW TN.ret)
@@ -444,7 +444,7 @@ theorem stackTake_segW {W : Frag isa} {rS : Scc.Sem.Range} {kp : Nat} (hp : Lays
     exact .inl ⟨TK.swp, by rw [h1]; rfl, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case swp =>
     refine seg_fixW b ?_
-    refine ownXchg_ndW (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
+    refine ownXchg_ndW (hA8 := htk.lock1.al) (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
       (code_field hp hend (by simp only [hin']) (l := StackTake.spinL) (off := 11) rfl) htk.ownLock
       (hWb TK.swp) fun m σ c _ hD hJ => ?_
     dsimp only [takeNG] at hJ ⊢
@@ -473,7 +473,7 @@ theorem stackTake_segW {W : Frag isa} {rS : Scc.Sem.Range} {kp : Nat} (hp : Lays
     exact .inl ⟨TK.ldn, by rw [h1]; rfl, by rw [h2]; rfl, rfl, h3, h4⟩
   case ldn =>
     refine seg_fixW b ?_
-    refine ownLd_ndW (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
+    refine ownLd_ndW (hA8 := htk.freeN.al) (b := .rcx) (k := 0) (r := .rax) (z := 3) (by decide) hFb
       (code_field hp hend (by simp only [hin']) (l := StackTake.lockedL) (off := 4) rfl) htk.ownFreeN
       (hWb TK.ldn) fun m σ c _ hD hJ => ?_
     dsimp only [takeNG] at hJ ⊢
@@ -515,7 +515,7 @@ theorem stackTake_segW {W : Frag isa} {rS : Scc.Sem.Range} {kp : Nat} (hp : Lays
       rw [← hc]; simp [bAddr, Reg64s.get64]
     have hv : σ.regs.get64 .rax = 0#64 := by rw [← ha]; rfl
     rw [hb, hv]
-    exact ⟨htk.lock0.rt, htk.lock0.mp, htk.lock0.G, htk.lock0.unmapped m (hFFb m hD),
+    exact ⟨htk.lock0.al, htk.lock0.rt, htk.lock0.mp, htk.lock0.G, htk.lock0.unmapped m (hFFb m hD),
       q.c0,
       .refl q.c0, .inl ⟨TK.b31, ofNat_add' _ 28 3, rfl, rfl, hJ⟩⟩
   case b31 =>
@@ -533,7 +533,7 @@ theorem stackTake_segW {W : Frag isa} {rS : Scc.Sem.Range} {kp : Nat} (hp : Lays
     exact .inl ⟨TK.nxt, by rw [h1]; exact ofNat_add' _ 38 18, by rw [h2]; rfl, rfl, h3, h4, h5⟩
   case nxt =>
     refine seg_fixW b ?_
-    refine ownXadd_ndW (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hFb
+    refine ownXadd_ndW (hA8 := htk.next.al) (b := .rcx) (k := 0) (r := .rax) (z := 5) (by decide) hFb
       (code_field hp hend (by simp only [hin']) (l := StackTake.bumpL) (off := 56) rfl) htk.ownNext
       (hWb TK.nxt) fun m σ c _ hD hJ => ?_
     dsimp only [takeNG] at hJ ⊢
@@ -637,7 +637,7 @@ local macro "snodeW " i:term:max d:term:max k:term:max z:term:max v:term:max j:t
     have hfi := hfld (8 * $i, $v) (by simp [ThreadInit.fields])
     rw [bAddr_rcx hc, show BitVec.ofInt 64 (Int64.toInt $d) = BitVec.ofNat 64 (8 * $i) by decide,
       show σ.regs.get64 .rax = σ.regs.rax.toBitVec from rfl, ha]
-    exact ⟨hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFFb m hD), q.c0,
+    exact ⟨hfi.al, hfi.rt, hfi.mp, hfi.G, hfi.unmapped m (hFFb m hD), q.c0,
       .refl q.c0, .inl ⟨$j, ofNat_add' _ $k $z, rfl, rfl, rfl, hJ⟩⟩))
 
 /-- **`scc_rt_thread_init` is one segment inside `W`, the take its outside
@@ -1248,8 +1248,8 @@ theorem startSwitchU_segW {W : Frag isa} {K : State → State → Prop} {rS : Sc
         (fun R' F' hR' hlo' hhi' hF' _ hFF hR'e hcc _ _ _ => by
           subst hR'e
           exact mainU_segW hp hend hmain hZ hZ8 hps hk hD0 hD8 hK hF' hR' (by omega) (by omega) g
-            ⟨hlimM.rt, hlimM.mp, fun _ h => (hFF _ h).1.2, hlimM.room⟩
-            ⟨hlimU.rt, hlimU.mp, fun _ h => (hFF _ h).1.2, hlimU.room⟩
+            ⟨hlimM.rt, hlimM.mp, fun _ h => (hFF _ h).1.2, hlimM.room, hlimM.al⟩
+            ⟨hlimU.rt, hlimU.mp, fun _ h => (hFF _ h).1.2, hlimU.room, hlimU.al⟩
             (hW.user v F' fun m h => ⟨hFF m h, hcc m h⟩)
             (fun s c x hP hAt => hexit _ _ s c x hP hAt)
             ((hW.main v).mono fun m h => ⟨hFF m h, hcc m h⟩))

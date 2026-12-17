@@ -374,10 +374,11 @@ theorem wcWf_W2H (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -336
     (hpl : WcMainWH (fun s c => PlacedSE L.Λ lbl s c []) (fun _ _ => False) L.exe L.endPc R F F ms J1
       (SBH lbs l b ws) (QBH lbs l b ws))
     (hoff56 : ¬ (ar.heap ≤ (tH L.lab + 56#64).toNat ∧ (tH L.lab + 56#64).toNat < ar.heap + 16 * ar.cells) ∧
-      (⟨tH L.lab + 56#64, 8⟩ : Loc) ≠ ar.ctrLoc) :
+      (⟨tH L.lab + 56#64, 8⟩ : Loc) ≠ ar.ctrLoc)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (SBH lbs l b ws) (QBH lbs l b ws) :=
   wcMainW_W2H hp hlo hΛ hlab hsite hR hal (by omega) hhi
-    (Spike.Lib.A64.HelloPh.WcMidWG.wcMidW_wcGH (Λ := L.Λ) hp hlo hΛ hlab hsite hR hal hRlo hhi ⟨0, 0⟩ hsepN hmN
+    (Spike.Lib.A64.HelloPh.WcMidWG.wcMidW_wcGH (hN8 := hN8) (Λ := L.Λ) hp hlo hΛ hlab hsite hR hal hRlo hhi ⟨0, 0⟩ hsepN hmN
       hunN hb hsep hhdr hmP hmH hunP hunH hband htidW)
     hpl htidW.2.1 hoff56
 

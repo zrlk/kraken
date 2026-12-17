@@ -89,6 +89,17 @@ theorem mem_along {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {l : A
   have h1 : c'.mem[t]? = some mP := by rw [e1]; exact hme t mP hm
   exact W2New.solo_mem hs.toSolo h1
 
+/-- (Lend) `mem_along`, also at an alloc move. -/
+theorem mem_alongA {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {l : AllocLabel}
+    {c c' : Cfg} {t : Ts} {mP : Msg} {th : TTh} {r : Memory × List Ts × TTh}
+    (hr : r ∈ tstep (gOf p k arch c i) c.mem c.pairs th ∨ AllocRes c.lbase c.n i c.mem c.pairs th r)
+    (e1 : c'.mem = r.1) (hm : c.mem[t]? = some mP) :
+    ∀ c2, TermOwnG0Defs.SoloNP p k arch i l c' c2 → c2.mem[t]? = some mP := by
+  intro c2 hs
+  obtain ⟨-, hme, -, -, -⟩ := TermMain.tstep_appUpA hr
+  have h1 : c'.mem[t]? = some mP := by rw [e1]; exact hme t mP hm
+  exact W2New.solo_mem hs.toSolo h1
+
 section
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
 variable {Sp : TermRun.Cfg → TermRun.Cfg → Prop}
@@ -119,7 +130,7 @@ theorem noFulT_of {tm : GEnv → Cfg → Nat → AllocLabel → Option Ts}
     TermPlantAtT.NoFulT tm p k arch Sp Init MintOK c0 := by
   intro c c' Eg Tot HP HS cr db i th r l cl t mP X hk hsto hown hpf hnp htm hmP htP hle
   by_cases hpub : TermOwnG0Defs.PubAt th l
-  · exact noFul_pub hpub X.hr htP hle
+  · exact noFul_pub hpub (TermMain.hrA_tstep X.hr (by rintro ⟨_, _, _, _, h⟩; obtain ⟨_, _, _, _, hs, -⟩ := hpub; rcases hs with ⟨_, _, ht⟩ | ⟨_, _, _, _, ht⟩ | ⟨_, _, _, ht⟩ <;> rw [ht] at h <;> cases h)) htP hle
   · have h1 := hS X hk hsto hown hpf hnp htm hpub
     exact ⟨h1, hW X hk hsto hown hpf hnp htm hmP hpub h1⟩
 

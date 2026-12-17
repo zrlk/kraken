@@ -51,12 +51,12 @@ theorem relFulfils_pos {P : Params} {A : Arch} {tid : Nat} {t : Thread isa} {mem
         t.views.getCoh P.Lk < ts ∧ t.views.vwOld < ts) := by
   obtain ⟨tree, hex, hrf⟩ := h
   rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · rw [exec_load_lock t.st (hF.at hp (by decide)) hF.rdi hF.dl] at hex; cases hex
+  · rw [exec_load_lock t.st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_test t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_jne_spin t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_mov_one t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_xchg t.st (hF.at hp (by decide)) hF.rdi hF.dl] at hex; cases hex
+  · rw [exec_xchg t.st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp only [EvTree.RelFulfilsLive, or_false, false_or, Option.some.injEq, exists_eq_left'] at hrf
     obtain ⟨x, hx, c', hc, ⟨hk, hin, hout⟩, hnd⟩ := hrf
     have hmp : x.2.2.mem = mem ∧ x.2.2.prom = t.prom := by
@@ -69,16 +69,16 @@ theorem relFulfils_pos {P : Params} {A : Arch} {tid : Nat} {t : Thread isa} {mem
     exact .inl ⟨rfl, hk, hmsg, hlive⟩
   · rw [exec_test2 t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_jne_retry t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_load_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc] at hex; cases hex
+  · rw [exec_load_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_add t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
-  · rw [exec_store_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc] at hex; cases hex
+  · rw [exec_store_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp only [EvTree.RelFulfilsLive, or_false] at hrf
     obtain ⟨cx', hc, ⟨hk, hin, hout⟩, hnd⟩ := hrf
     obtain ⟨hmsg, hok, hlive⟩ := writeSuccs_fulfil_live hc hb hin hout hnd
     exact .inr (.inl ⟨rfl, hk, ⟨hmsg, hlive⟩,
       Nat.lt_of_le_of_lt (Nat.le_max_right _ _) hok.1, writeOk_rel_vwOld hk hok⟩)
-  · rw [exec_unlock t.st (hF.at hp (by decide)) hF.rdi hF.dl] at hex; cases hex
+  · rw [exec_unlock t.st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hex; cases hex
     simp only [EvTree.RelFulfilsLive, or_false] at hrf
     obtain ⟨cx', hc, ⟨hk, hin, hout⟩, hnd⟩ := hrf
     obtain ⟨hmsg, hok, hlive⟩ := writeSuccs_fulfil_live hc hb hin hout hnd

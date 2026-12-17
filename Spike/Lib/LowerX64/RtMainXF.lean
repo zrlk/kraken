@@ -135,7 +135,8 @@ theorem mainSW_ofPlaceOK {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt 
     have hb0 : ((((swR (stacksA (Ly).lab + 0#64 + 16384#64) (-L) 0).callee (-8 - 0) (8 - L) 8).base.toNat : Int) =
         (stacksA (Ly).lab + 0#64 + 16384#64).toNat + (-8 - 0)) :=
       Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-    have hS1 := mainSW_sfacts (ms := MSAt h i p rd J ab ls0 []) (lbl := lbl0) hI hsw hin (Post := Post)
+    have hS1 := mainSW_sfacts (ms := MSAt h i p rd J ab ls0 []) (hL8 := by show (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))).toNat % 8 = 0; rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))
+      (lbl := lbl0) hI hsw hin (Post := Post)
       (F := fun m => swFSL L (rS0 (Ly)) (stacksA (Ly).lab + 0#64 + 16384#64)
           (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))) (stacksA (Ly).lab + 0#64 + 16384#64) m ∧
         CallerCells (swR (stacksA (Ly).lab + 0#64 + 16384#64) (-L) 0) (-8 - 0) (8 - L) 8 m)
@@ -206,7 +207,8 @@ theorem hWx_ofPlaceOK {p : Prog} {rd : TermRun.Word → Prop} {J : InvS} {Dt : S
     have hb0 : ((((swR (stacksA (Ly).lab + 0#64 + 16384#64) (-L) 0).callee (-8 - 0) (8 - L) 8).base.toNat : Int) =
         (stacksA (Ly).lab + 0#64 + 16384#64).toNat + (-8 - 0)) :=
       Region.callee_base hok (by show -L ≤ _; omega) (by omega) (by show _ < (0 : Int); omega)
-    have H1 := (mainSW_sfacts (ms := MSAt h i p rd J none ls0 []) (lbl := lbl0) hI hsw hin
+    have H1 := (mainSW_sfacts (ms := MSAt h i p rd J none ls0 []) (hL8 := by show (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))).toNat % 8 = 0; rw [(Ly).lab_pin, Spike.Lib.X64.Rt.limA_tcb0]; exact (Ly).words_al _ ((Ly).fld_mem (by decide)))
+      (lbl := lbl0) hI hsw hin
       (PostS := fun _ _ => False) (Post := fun c v => Post c fs v)
       (F := fun m => swFSL L (rS0 (Ly)) (stacksA (Ly).lab + 0#64 + 16384#64)
           (limA (tpOf (pinA (Ly).lab + 0#64 + 8#64))) (stacksA (Ly).lab + 0#64 + 16384#64) m ∧

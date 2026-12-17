@@ -337,7 +337,7 @@ theorem seg_allocW_tailA {W : Frag isa} {K : State → State → Prop} {F : Mach
       rw [← hAeq]; simp
     obtain ⟨hrt, hmp, hG⟩ := hq.hdr o.toNat hlo hle
     have hv : σ.regs.get64 .rax = q.hdr := ha
-    refine ⟨hAeq ▸ hrt, hofn ▸ hmp, ?_, hmem _ (.inr ⟨o.toNat, hle, hAeq⟩) _ hD, c, .refl c,
+    refine ⟨by have := hq.heap8; rw [hAeq]; simp only [Call.hdrAt]; omega, hAeq ▸ hrt, hofn ▸ hmp, ?_, hmem _ (.inr ⟨o.toNat, hle, hAeq⟩) _ hD, c, .refl c,
       .inl ⟨TN.o9, ofNat_add' _ 170 3, rfl, o, hJo, hb⟩⟩
     rw [← hofn, hv]
     exact hG

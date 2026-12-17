@@ -185,7 +185,8 @@ theorem ti2_offW (Dt : State → Prop) (frM : TermRun.Frame) (hΛ : L.Λ.abortLb
       Spike.Lib.A64.Flow.Ret0.CallerCells R Spike.Lib.A64.Flow.Ret0.ThreadInit.oI.sp (-208) 0 s.st.1 →
       (∀ k, (R.callee Spike.Lib.A64.Flow.Ret0.ThreadInit.oI.sp (-208) 0).Off k →
         (Mem.loadInt s.st.1.dmem ((R.callee Spike.Lib.A64.Flow.Ret0.ThreadInit.oI.sp (-208) 0).addr k) 8).isSome) →
-      X0 s) :
+      X0 s)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TiW (fun s _ => OffW ar s) (Spike.Lib.A64.PhRec.K L rS) L.exe L.endPc R F (StackM rS) q i P := by
   exact tiW_c0' (c0' := c0) (fun _ _ hw => offW_of_wsh hw hh)
     (ti2_WSH (Ctx := fun _ _ _ => False) (lsize := fun _ => 0) (Dt := Dt) (frM := frM) hp hlo hlab hsite hcl hc0
@@ -216,14 +217,15 @@ theorem ti2_WSH_off (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) (hs : Spike.
       Spike.Lib.A64.Flow.Ret0.CallerCells R Spike.Lib.A64.Flow.Ret0.ThreadInit.oI.sp (-208) 0 s.st.1 →
       (∀ k, (R.callee Spike.Lib.A64.Flow.Ret0.ThreadInit.oI.sp (-208) 0).Off k →
         (Mem.loadInt s.st.1.dmem ((R.callee Spike.Lib.A64.Flow.Ret0.ThreadInit.oI.sp (-208) 0).addr k) 8).isSome) →
-      X0 s) :
+      X0 s)
+    (htcb8 : q.tcb.toNat % 8 = 0 := by spike_al_nat) :
     ∀ i, TiW (fun s c => WSH L a ar p Dt Cl Ctx lbl lsize frM X0 s c ∧ OffW ar s) (Spike.Lib.A64.PhRec.K L rS)
       L.exe L.endPc R F (StackM rS) q i P := by
   intro i
   have hO := ti2_offW hp hlo hlab hsite hcl hc0 hpl0 hPl hX0 hbdI Dt frM hΛ hs hro hR hal hRlo hhi hFr q hh hmF hunF hnoF
-    hra hrS hsub hSM hSMt hoffT hoffL hoffX hXs i
+    hra hrS hsub hSM hSMt hoffT hoffL hoffX hXs (htcb8 := htcb8) i
   have hW := ti2_WSH (Ctx := Ctx) (lsize := lsize) (Dt := Dt) (frM := frM) hp hlo hlab hsite hcl hc0 hpl0 hPl hX0
-    hbdI hΛ hs hro hR hal hRlo hhi hFr q hq hmF hunF hnoF hra hrS hsub hSM hSMt hoffT hoffL hoffX hXs i
+    hbdI hΛ hs hro hR hal hRlo hhi hFr q hq hmF hunF hnoF hra hrS hsub hSM hSMt hoffT hoffL hoffX hXs (htcb8 := htcb8) i
   exact tiW_and hW hO
 
 end Gen

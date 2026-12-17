@@ -602,20 +602,20 @@ theorem replay_tk {tid : Nat} {t : Thread isa} {mem0 mem : Memory}
   rcases hpp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · obtain ⟨_, -, -, hex⟩ := exec_mov1 _ (hSt.at (by decide) (by decide) hpc)
     exact replay_done _ _ hp hb hs ho hm hex
-  · obtain ⟨_, -, hex⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx
+  · obtain ⟨_, -, hex⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx hSt.ax
     exact replay_rmw_tso _ _ hp hb hs ho hm rfl hex
-  · obtain ⟨_, -, hex⟩ := exec_ldo _ (hSt.at (by decide) (by decide) hpc) hSt.dO
+  · obtain ⟨_, -, hex⟩ := exec_ldo _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO
     exact replay_load _ _ hp hb hs ho hm hex
   · obtain ⟨_, -, -, -, -, hex⟩ := exec_cmp _ (hSt.at (by decide) (by decide) hpc)
     exact replay_done _ _ hp hb hs ho hm hex
   · exact replay_done _ _ hp hb hs ho hm (exec_jne _ (hSt.at (by decide) (by decide) hpc))
-  · obtain ⟨_, -, hex⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨_, -, hex⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     exact replay_load _ _ hp hb hs ho hm hex
   · obtain ⟨_, -, -, -, hex⟩ := exec_addd _ (hSt.at (by decide) (by decide) hpc)
     exact replay_done _ _ hp hb hs ho hm hex
-  · obtain ⟨_, _, -, -, -, hex⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+  · obtain ⟨_, _, -, -, -, hex⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
     exact replay_store _ _ hp hb hs ho hm hex
-  · obtain ⟨_, -, hex⟩ := exec_inc _ (hSt.at (by decide) (by decide) hpc) hSt.dO
+  · obtain ⟨_, -, hex⟩ := exec_inc _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO
     exact replay_ldst _ _ hp hb hs ho hm hex
   · exact replay_done _ _ hp hb hs ho hm (exec_jmp _ (hSt.at (by decide) (by decide) hpc))
   · rw [stepOne_end hSt hpc] at hs; cases hs
@@ -649,22 +649,22 @@ theorem instrEnabledSem_of {fuel tid : Nat} {cfg : Config isa} {t : Thread isa}
     simp only [tkPcs, List.mem_cons, List.not_mem_nil, or_false] at hpp
     rcases hpp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · obtain ⟨_, -, -, hex⟩ := exec_mov1 _ (hSt.at (by decide) (by decide) hpc); exact fd _ hex
-    · obtain ⟨_, -, hex⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx
+    · obtain ⟨_, -, hex⟩ := exec_xadd _ (hSt.at (by decide) (by decide) hpc) hSt.dx hSt.ax
       obtain ⟨_, _, h1, h2, h3⟩ := en_rmw_tso Arch.tso tid rfl hp0 hb hex
       exact fin _ _ h1 h2 h3
-    · obtain ⟨_, -, hex⟩ := exec_ldo _ (hSt.at (by decide) (by decide) hpc) hSt.dO
+    · obtain ⟨_, -, hex⟩ := exec_ldo _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO
       obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.tso tid hp0 hex (mem := cfg.mem)
       exact fin _ _ h1 h2 h3
     · obtain ⟨_, -, -, -, -, hex⟩ := exec_cmp _ (hSt.at (by decide) (by decide) hpc); exact fd _ hex
     · exact fd _ (exec_jne _ (hSt.at (by decide) (by decide) hpc))
-    · obtain ⟨_, -, hex⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+    · obtain ⟨_, -, hex⟩ := exec_ldc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
       obtain ⟨_, _, h1, h2, h3⟩ := en_load Arch.tso tid hp0 hex (mem := cfg.mem)
       exact fin _ _ h1 h2 h3
     · obtain ⟨_, -, -, -, hex⟩ := exec_addd _ (hSt.at (by decide) (by decide) hpc); exact fd _ hex
-    · obtain ⟨_, _, -, -, -, hex⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc
+    · obtain ⟨_, _, -, -, -, hex⟩ := exec_stc _ (hSt.at (by decide) (by decide) hpc) hSt.dc hSt.ac
       obtain ⟨_, _, h1, h2, h3⟩ := en_store Arch.tso tid hp0 hb hex
       exact fin _ _ h1 h2 h3
-    · obtain ⟨_, -, hex⟩ := exec_inc _ (hSt.at (by decide) (by decide) hpc) hSt.dO
+    · obtain ⟨_, -, hex⟩ := exec_inc _ (hSt.at (by decide) (by decide) hpc) hSt.dO hSt.aO
       obtain ⟨_, _, h1, h2, h3⟩ := en_ldst Arch.tso tid hp0 hb hex
       exact fin _ _ h1 h2 h3
     · exact fd _ (exec_jmp _ (hSt.at (by decide) (by decide) hpc))

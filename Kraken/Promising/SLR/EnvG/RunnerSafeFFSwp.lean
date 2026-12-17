@@ -36,7 +36,7 @@ counter ends at `N`, and no step faults.** -/
 theorem swp_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
     [Executable.ValidLayout (layout swpWorker)] {A : Arch} {fuel : Nat} {ds : Decls} (hsz : ds.StrictSized)
     (N : Nat) (l c : BitVec 64) (hdisj : Decls.overlaps l 4 c 4 = false) (hN32 : N < 2 ^ 32)
-    (hag : ds.AgreesOnA (casS l c)) {states : List isa.State} {initMem : List (Loc × Val)}
+    (hal : (casS l c).Aligned) (hag : ds.AgreesOnA (casS l c)) {states : List isa.State} {initMem : List (Loc × Val)}
     (hst : ∀ s ∈ states, WithDeclsD ds (StartState l c) s) (hN : states.length = N)
     (hC0 : (Config.init states initMem).mem.initVal ⟨c, 4⟩ = 0)
     (hLk0 : (Config.init states initMem).mem.initVal ⟨l, 4⟩ = 0) :
@@ -44,7 +44,7 @@ theorem swp_counter_envG_runner_safe_faultFree [layout : _root_.Layout]
       cfg.mem.finalVal ⟨c, 4⟩ = BitVec.ofNat 128 N) ∧
     Config.FaultFree A fuel (Config.init states initMem) :=
   ⟨fun _ hc hf => swp_counter_envG_runner hsz N l c hdisj hN32 hst hN hC0 hLk0 hc hf,
-    swp_counter_envG_runner_faultFree hsz l c hag hst⟩
+    swp_counter_envG_runner_faultFree hsz l c hal hag hst⟩
 
 end Kraken.Promising.SLR.EnvG.SwpEnvG
 

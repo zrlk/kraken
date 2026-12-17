@@ -44,12 +44,15 @@ structure Static (x o c : BitVec 64) (s : isa.State) : Prop where
   dx : Mem.loadInt s.st.1.dmem x 4 = none
   dO : Mem.loadInt s.st.1.dmem o 4 = none
   dc : Mem.loadInt s.st.1.dmem c 4 = none
+  ax : EvTree.naturallyAligned 4 x = true
+  aO : EvTree.naturallyAligned 4 o = true
+  ac : EvTree.naturallyAligned 4 c = true
 
 omit hv in
 theorem Static.goto {x o c : BitVec 64} {s : isa.State} (h : Static x o c s) (md : MachineData) (pc : Int64)
     (h0 : md.regs.X0 = s.st.1.regs.X0) (h1 : md.regs.X1 = s.st.1.regs.X1) (h2 : md.regs.X2 = s.st.1.regs.X2)
     (hd : md.dmem = s.st.1.dmem) : Static x o c (SLR.A64Trees.goto s md pc) :=
-  ⟨h.exe, h.decls, h.endPc, h0 ▸ h.x0, h1 ▸ h.x1, h2 ▸ h.x2, hd ▸ h.dx, hd ▸ h.dO, hd ▸ h.dc⟩
+  ⟨h.exe, h.decls, h.endPc, h0 ▸ h.x0, h1 ▸ h.x1, h2 ▸ h.x2, hd ▸ h.dx, hd ▸ h.dO, hd ▸ h.dc, h.ax, h.aO, h.ac⟩
 
 theorem Static.at {x o c : BitVec 64} {s : isa.State} (h : Static x o c s) {i : Nat} (hi : i ∈ tkLoopPcs)
     (h17 : i ≠ 17) (hpc : s.st.2 = pcA i) : At tkLoopWorker s i :=
@@ -92,10 +95,10 @@ theorem step_sinv {x o c : BitVec 64} {t : Thread isa} {tid : Nat} {mem : Memory
     by_cases hz : w32 t.st.st.1.regs.X7 = 0#32
     · rw [ite_eq_left hz] at hst; exact sinv hS hst, 17
     · rw [ite_eq_right hz] at hst; exact sinv hS hst, 4
-  · obtain ⟨old, hst, hl⟩ := spec_rmw_len _ _ rfl (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx) hs ho
+  · obtain ⟨old, hst, hl⟩ := spec_rmw_len _ _ rfl (exec_ldadda _ (hS.at (by decide) (by decide) hpc) hS.x0 hS.dx hS.ax) hs ho
     exact ⟨sinv hS hst, 6, hl⟩
   · obtain ⟨ts, v, hst, -, -, -, hp, -⟩ :=
-      spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+      spec_load _ _ (exec_ldar _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     exact ⟨sinv hS hst, 7, by rw [hp]; omega⟩
   · obtain ⟨sf, hex, -⟩ := exec_cmp _ (hS.at (by decide) (by decide) hpc)
     obtain ⟨-, hst, hp, -⟩ := spec_done _ _ hex hs ho
@@ -106,15 +109,15 @@ theorem step_sinv {x o c : BitVec 64} {t : Thread isa} {tid : Nat} {mem : Memory
     · rw [ite_eq_left hz] at hst; exact sinv hS hst, 9
     · rw [ite_eq_right hz] at hst; exact sinv hS hst, 6
   · obtain ⟨ts, v, hst, -, -, -, hp, -⟩ :=
-      spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+      spec_load _ _ (exec_ldr_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     exact ⟨sinv hS hst, 10, by rw [hp]; omega⟩
   · obtain ⟨-, hst, hp, -⟩ := spec_done _ _ (exec_add5 _ (hS.at (by decide) (by decide) hpc)) hs ho
     exact ⟨sinv hS hst, 11, by rw [hp]; omega⟩
-  · obtain ⟨hst, hl⟩ := spec_store_len _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc) hs ho
+  · obtain ⟨hst, hl⟩ := spec_store_len _ _ (exec_str_c _ (hS.at (by decide) (by decide) hpc) hS.x2 hS.dc hS.ac) hs ho
     exact ⟨sinv hS hst, 12, hl⟩
   · obtain ⟨-, hst, hp, -⟩ := spec_done _ _ (exec_add4 _ (hS.at (by decide) (by decide) hpc)) hs ho
     exact ⟨sinv hS hst, 13, by rw [hp]; omega⟩
-  · obtain ⟨hst, hl⟩ := spec_store_len _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO) hs ho
+  · obtain ⟨hst, hl⟩ := spec_store_len _ _ (exec_stlr _ (hS.at (by decide) (by decide) hpc) hS.x1 hS.dO hS.aO) hs ho
     exact ⟨sinv hS hst, 14, hl⟩
   · obtain ⟨-, hst, hp, -⟩ := spec_done _ _ (exec_sub _ (hS.at (by decide) (by decide) hpc)) hs ho
     exact ⟨sinv hS hst, 15, by rw [hp]; omega⟩
@@ -133,8 +136,9 @@ theorem dropBounded_of_sinv {x o c : BitVec 64} {tid : Nat} {t : Thread isa} (h 
   dropBounded_of_stateInv (SInv x o c) (fun h hs ho => step_sinv h hs ho) h
 
 /-- A start state satisfies `SInv` (at position 0, the address of 1). -/
-theorem sinv_start {k : Nat} {x o c : BitVec 64} {s : isa.State} (h : LoopStartState k x o c s) : SInv x o c s :=
-  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.x2, h.dx, h.dO, h.dc⟩, 1, by decide, h.pc.trans addrOf_0⟩
+theorem sinv_start {k : Nat} {x o c : BitVec 64} {s : isa.State} (hal : SharedEnv.Layout.Aligned [(x, 4), (o, 4), (c, 4)])
+    (h : LoopStartState k x o c s) : SInv x o c s :=
+  ⟨⟨h.exe, h.decls, h.endPc, h.x0, h.x1, h.x2, h.dx, h.dO, h.dc, hal.naturallyAligned (by simp), hal.naturallyAligned (by simp), hal.naturallyAligned (by simp)⟩, 1, by decide, h.pc.trans addrOf_0⟩
 
 omit layout hv in
 /-- A semantic step: the thread's own instruction step, a promise step that
@@ -161,7 +165,7 @@ theorem trace_sinv {fuel k N : Nat} {x o c : BitVec 64} {states : List isa.State
     rw [h0] at ht
     simp only [Config.init, List.getElem?_toArray, List.getElem?_map, Option.map_eq_some_iff] at ht
     obtain ⟨s, hs', rfl⟩ := ht
-    exact sinv_start (hs.hst s (List.mem_of_getElem? hs'))
+    exact sinv_start hs.hal (hs.hst s (List.mem_of_getElem? hs'))
   | i + 1, tid, t, ht => by
     have ih := trace_sinv hs tr h0 i
     rcases tr.step i with ⟨j, hst⟩ | ⟨-, he⟩

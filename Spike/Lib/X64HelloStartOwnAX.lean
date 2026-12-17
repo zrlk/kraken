@@ -35,12 +35,12 @@ private theorem mem_ownGHXW {s : State} {x : Loc × Val} (h : x ∈ Spike.Lib.X6
 /-- `StOk` does not read the owned words. -/
 private theorem stOk' {o : State → List (Loc × Val)} {a v : BitVec 64} (h : StOk ms F0 a v) :
     StOk { ms with own := o } F0 a v :=
-  ⟨h.rt, h.mp, h.G, h.unmapped⟩
+  ⟨h.rt, h.mp, h.G, h.unmapped, h.al⟩
 
 /-- `LdOk` does not read the owned words. -/
 private theorem ldOk' {o : State → List (Loc × Val)} {a : BitVec 64} (h : LdOk ms F0 a) :
     LdOk { ms with own := o } F0 a :=
-  ⟨h.rt, h.mp, h.unmapped⟩
+  ⟨h.rt, h.mp, h.unmapped, h.al⟩
 
 /-- **`scc_rt_alloc_tcb`'s counter at `n0 = 0`, owned at the `lock xadd`
 node's states** under `ownGHXW`, its frame (`R`'s `-184`) off the pool. -/

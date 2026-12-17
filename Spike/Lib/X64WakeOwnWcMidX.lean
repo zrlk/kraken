@@ -132,13 +132,14 @@ theorem wcSp4PW_wcGX (hb : BandOnP L R (-80) 8) (hR : R.OK) (hRlo : R.lo ≤ -80
     {fr : BitVec 64 × BitVec 64}
     (htidW : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 Λ) true ⟨t + 56#64, 8⟩ = true ∧
       (∀ m', F m' → Mem.loadInt m'.dmem (t + 56#64) 8 = none) ∧ ∀ w, (⟨t + 56#64, 8⟩, w) ∉ own2a L a 0)
-    (htM : t + 56#64 ≠ tcbM L) :
+    (htM : t + 56#64 ≠ tcbM L)
+    (ht8 : (t + 56#64).toNat % 8 = 0 := by spike_al_nat) :
     WcSp4PW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGXW L a) s) (Spike.Lib.X64.PhRec.K L rS)
       L.exe L.endPc R F F₂ c0 ty l t cA m fr :=
   have h := OwnSp4.wcSp4W_wcGX hp hlo hΛ hlab hsite hsep ha hW hb hR hRlo hhi (rS := rS) (F₂ := F₂)
-    (c0 := c0) (cA := cA) (m := m) (fr := fr) htidW htM
+    (c0 := c0) (cA := cA) (m := m) (fr := fr) htidW htM (ht8 := ht8)
   have h' := OwnSp4.wcSp4W_wcGX hp hlo hΛ hlab hsite hsep ha hW hb hR hRlo hhi (rS := rS) (F₂ := F₂)
-    (c0 := boxPubCtl c0 ty l) (cA := cA) (m := m) (fr := fr) htidW htM
+    (c0 := boxPubCtl c0 ty l) (cA := cA) (m := m) (fr := fr) htidW htM (ht8 := ht8)
   { toWcSp4PreW := h.toWcSp4PreW
     clone := ⟨h.clone.n21, h.clone.nf, h'.clone.na, h'.clone.nd, h'.clone.n10, h'.clone.nr⟩ }
 
@@ -164,7 +165,8 @@ theorem wcResW_wcGX (hb : BandOnP L R (-112) 8) (hR : R.OK) (hRlo : R.lo ≤ -11
     {Q : WeakMem.AllocLabel → Nat → Spike.Lib.Ctl → Prop}
     (hsepN : ntA L.lab ≠ L.pnA ∧ ntA L.lab ≠ L.lockA ∧ ntA L.lab ≠ L.freeNA ∧ ntA L.lab ≠ L.nextA)
     (hmN : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 Λ) true ⟨ntA L.lab, 8⟩ = true)
-    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none) :
+    (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA L.lab) 8 = none)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     WcResW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGXW L (ntA L.lab)) s)
       (Spike.Lib.X64.PhRec.K L rS) L.exe L.endPc R F ms J0 Q :=
   ⟨OwnWc.resBlW_wcGX hp hlo hΛ hlab hsite hsep ha hW (bandOnP_mono hb (by decide) (Int.le_refl _)) hR
@@ -172,7 +174,7 @@ theorem wcResW_wcGX (hb : BandOnP L R (-112) 8) (hR : R.OK) (hRlo : R.lo ≤ -11
     fun g hg => OwnRes.reserveW_wcGX hp hlo hΛ hlab hsite hsep ha hW hsepN
       (bandRes (bandOnP_mono hb (Int.le_refl _) (by decide)))
       (Region.callee_ok hR (by omega) (by decide) (by omega) (by omega)) (Int.le_refl _) (Int.le_refl _) g hg
-      hmN fun m h => hunN m h.1⟩
+      hmN (fun m h => hunN m h.1) (hN8 := hN8)⟩
 
 /-- **`wc_main` from the box's store to the `syscall` inside `SFactsSt2` at
 `ownGXW L (ntA L.lab)`**, at the outside move of any range `rK`:
@@ -195,15 +197,17 @@ theorem wcMidW_wcGX (hb : BandOnP L R (-256) 8) (hR : R.OK) (hRlo : R.lo ≤ -25
     (htidW : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 Λ) true ⟨t2 L.lab + 56#64, 8⟩ = true ∧
       (∀ m', F m' → Mem.loadInt m'.dmem (t2 L.lab + 56#64) 8 = none) ∧
       ∀ w, (⟨t2 L.lab + 56#64, 8⟩, w) ∉ own2a L (ntA L.lab) 0)
-    (htM : t2 L.lab + 56#64 ≠ tcbM L) :
+    (htM : t2 L.lab + 56#64 ≠ tcbM L)
+    (hN8 : (ntA L.lab).toNat % 8 = 0 := by spike_al_nat) :
     WcMidW (fun s _ => SFactsSt2 Λ (Spike.Lib.X64.PhRec.μ L) (ownGXW L (ntA L.lab)) s)
       (Spike.Lib.X64.PhRec.K L rK) L.exe L.endPc R F F₂ ms J0 Q :=
-  ⟨wcResW_wcGX hp hlo hΛ hlab hsite hsep ha hW (bandOnP_mono hb (by decide) (Int.le_refl _)) hR (by omega) hhi
+  ⟨wcResW_wcGX (hN8 := hN8) hp hlo hΛ hlab hsite hsep ha hW (bandOnP_mono hb (by decide) (Int.le_refl _)) hR (by omega) hhi
       hsepN hmN hunN,
     fun c0 cA m fr _ => wcSp3W_wcGX hp hlo hΛ hlab hsite hsep ha hW hb hR hRlo hhi rK hsepP hhdr hmP hmH hunP
       hunH c0 cA m fr,
     fun _ _ _ _ _ _ _ => wcSp4PW_wcGX hp hlo hΛ hlab hsite hsep ha hW
-      (bandOnP_mono hb (by decide) (Int.le_refl _)) hR (by omega) hhi htidW htM⟩
+      (bandOnP_mono hb (by decide) (Int.le_refl _)) hR (by omega) hhi htidW htM
+      (ht8 := by show (t2 L.lab + 56#64).toNat % 8 = 0; rw [t2, L.lab_pin]; exact Spike.Lib.Align.toNat_add8 (k := 56) (Spike.Lib.Align.toNat_add8 (k := 136) (L.words_al _ L.pin_mem) (by decide)) (by decide))⟩
 
 end Nt
 

@@ -260,7 +260,7 @@ theorem op_res {p : Prog} {g : G} {cx c' : Cx} {σs : List Ty} {env : Env} {s s'
       · exact absurd hP (kinds_word hK haf P)
   | call => exact (ev_none (.inl ⟨_, _, _, _, rfl⟩) hm).elim
   | tcall => exact (ev_none (.inr (.inr (.inr ⟨_, _, _, _, _, _, rfl⟩))) hm).elim
-  | ext => exact (ev_none (.inr (.inr (.inl ⟨_, _, rfl⟩))) hm).elim
+  | ext | extPeek => exact (ev_none (.inr (.inr (.inl ⟨_, _, rfl⟩))) hm).elim
   | borrow _ _ _ hu hb =>
       obtain rfl := ev_borrow hm
       refine opRes_bind ?_ hb ?_

@@ -132,17 +132,17 @@ theorem inv_done {P : Params} {tid : Nat} {cl : Prop} {c : Config isa} {r : Res}
   obtain rfl : t = t' := Option.some.inj ht'
   have hnone : isa.exec t.st = none := by simpa [Thread.halted] using hhalt
   rcases Phase.pos hph with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · rw [exec_load_lock t.st (hF.at hp (by decide)) hF.rdi hF.dl] at hnone; cases hnone
+  · rw [exec_load_lock t.st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_test t.st (hF.at hp (by decide))] at hnone; cases hnone
   · rw [exec_jne_spin t.st (hF.at hp (by decide))] at hnone; cases hnone
   · rw [exec_mov_one t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_xchg t.st (hF.at hp (by decide)) hF.rdi hF.dl] at hnone; cases hnone
+  · rw [exec_xchg t.st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_test2 t.st (hF.at hp (by decide))] at hnone; cases hnone
   · rw [exec_jne_retry t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_load_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc] at hnone; cases hnone
+  · rw [exec_load_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_add t.st (hF.at hp (by decide))] at hnone; cases hnone
-  · rw [exec_store_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc] at hnone; cases hnone
-  · rw [exec_unlock t.st (hF.at hp (by decide)) hF.rdi hF.dl] at hnone; cases hnone
+  · rw [exec_store_counter t.st (hF.at hp (by decide)) hF.rsi hF.dc (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
+  · rw [exec_unlock t.st (hF.at hp (by decide)) hF.rdi hF.dl (hF.al.naturallyAligned (by simp))] at hnone; cases hnone
   · rw [exec_jmp_done t.st (hF.at hp (by decide))] at hnone; cases hnone
   · exact hph.2 hcl
 

@@ -51,6 +51,14 @@ def MultiAccessS (Lok : Prop) (Sok : Loc → Val → Prop) (Rok : RmwKind → Pr
   | .devRead .. => False
   | .devWrite .. => False
 
+/-- `MultiAccessS` of an alignment-checked access: the unaligned branch is a fault. -/
+@[simp] theorem multiAccessS_accessChecked {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKind → Prop} {D : Prop}
+    {σ : Type} {ok : Bool} {rule : String} {ds : Decls} {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ} :
+    MultiAccessS Lok Sok Rok D (EvTree.accessChecked ok rule ds addr n k) ↔
+      (ok = true → MultiAccessS Lok Sok Rok D (EvTree.access ds addr n k)) := by
+  unfold EvTree.accessChecked
+  cases ok <;> simp [MultiAccessS]
+
 /-- `MultiAccessS` is monotone in its side conditions. -/
 theorem MultiAccessS.mono {Lok Lok' : Prop} {Sok Sok' : Loc → Val → Prop} {Rok Rok' : RmwKind → Prop}
     {D D' : Prop} (hL : Lok → Lok') (hS : ∀ l v, Sok l v → Sok' l v) (hR : ∀ k, Rok k → Rok' k) (hD : D → D')

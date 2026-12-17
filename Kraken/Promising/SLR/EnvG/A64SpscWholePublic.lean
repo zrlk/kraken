@@ -70,7 +70,10 @@ theorem spscImageP_phase1 : Phase1Tree Arch.armv8 (layout spscImageP) :=
     (fun l => label_dirPhase1 l) (byteArray_dirPhase1 _)))
 
 omit [Executable.ValidLayout (layout spscImageA)] in
-theorem spscImageA_noFault : DirsNoFault (layout spscImageA) := by dirs_no_fault' spscImageA
+/-- **The image never faults where `SharedEnv.inv S ⊤` runs it** (rule H),
+for every aligned `S`. -/
+theorem spscImageA_noFault {S : SharedEnv.Layout} (hS : S.Aligned) : DirsNoFaultIn S (layout spscImageA) := by
+  dirs_no_fault_in spscImageA hS
 
 /-! ## The halts -/
 
@@ -146,11 +149,6 @@ def prodRuleW (P : SP) (hL : SpscLocs P) (tid : Nat) : ThreadRuleRXGS G₀ Arch.
   ThreadRuleRXGS.ofSafelyEnvGTUM (post := postPW P) spscImageP_mask (prodPlan_valid hL) spscImageA_rmwLive
     spscImageP_phase1 (postPW_end P) (prodP_stuck _) (hB_PW P tid)
 
-/-- **The whole-image producer's no-fault rule**, unconditional in the
-thread's promises. -/
-theorem prodRuleW_noFault (P : SP) (hL : SpscLocs P) (tid : Nat) : NoFaultRuleS (prodRuleW P hL tid) :=
-  noFaultRule_ofSafelyEnvGTUM _ _ _ _ _ _ _ spscImageA_noFault
-
 /-- The consumer's postcondition: its exit label and, under the clean flag,
 `1, 2, 3`. -/
 abbrev postCW : MachineState × EStateA → Prop :=
@@ -175,10 +173,6 @@ itself as its mask, thread `1`). -/
 def consRuleW (P : SP) (hL : SpscLocs P) : ThreadRuleRXGS G₀ Arch.armv8 (SpscPost P) 1 :=
   ThreadRuleRXGS.ofSafelyEnvGTUM (post := postCW) (MaskOf.refl _) (consPlan_valid hL) spscImageA_rmwLive
     spscImageA_phase1 postCW_end (consA_stuck _) (hB_CW P)
-
-/-- **The whole-image consumer's no-fault rule.** -/
-theorem consRuleW_noFault (P : SP) (hL : SpscLocs P) : NoFaultRuleS (consRuleW P hL) :=
-  noFaultRule_ofSafelyEnvGTUM _ _ _ _ _ _ _ spscImageA_noFault
 
 end Rules
 
@@ -304,8 +298,9 @@ This is `a64_spsc_envG` with the runner's executable: the per-thread-image
 deviation of `a64_spsc_envG` is resolved here (the dead `NOP` at `pdone`,
 which broke the halt, is handled by the producer's mask:
 `EnvG/A64MaskLink.lean`). As there, only final configurations are
-constrained (no fairness), faults are covered by the per-thread no-fault
-facts (`prodRuleW_noFault`, `consRuleW_noFault`), and the threads have no
+constrained (no fairness), faults are covered at the runner's declarations
+(`a64_spscP_envG_runner_noFault`, `a64_spscC_envG_runner_noFault`, with the
+address run; rule H needs the shared words aligned), and the threads have no
 declarations (the runner sets `decls` from the init block). -/
 theorem a64_spsc_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLayout (l spscImageA)]
     (b h t : BitVec 64) (hL : SpscLocs ⟨b, h, t⟩) {sP sC : isa.State} {initMem : List (Loc × Val)}
@@ -324,5 +319,3 @@ theorem a64_spsc_envG_whole {fuel : Nat} (l : _root_.Layout) [Executable.ValidLa
 end Kraken.Promising.SLR.EnvG.SpscA
 
 #print axioms Kraken.Promising.SLR.EnvG.SpscA.a64_spsc_envG_whole
-#print axioms Kraken.Promising.SLR.EnvG.SpscA.prodRuleW_noFault
-#print axioms Kraken.Promising.SLR.EnvG.SpscA.consRuleW_noFault

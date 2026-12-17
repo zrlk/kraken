@@ -148,7 +148,8 @@ theorem wcSp0W_WSOg (hR : R.OK) (hRlo : R.lo ≤ -72) (hhi : 8 ≤ R.hi)
         have ha' : eaddr s 3 (mB .rcx 0) = σ.slot (-24) :=
           (eaddr_mB s 3 .rcx 0).trans (by rw [hA.regs]; exact Spike.Lib.X64.WakePh.WcW.bAddr_box hJ)
         refine ⟨_, _, hc, fun w w' h => (by cases h),
-          exec_store_agrees hc ha' (by rw [e]; exact hunB q o hj hlo' hle _ hF) (agrees_of_decls h3' _ _),
+          exec_store_agrees hc ha' (by rw [e]; exact hunB q o hj hlo' hle _ hF)
+            (by rw [e]; have hh8 := q.2.toS.heap8; have ho := q.2.toS.off; rw [q.2.one] at ho; exact Spike.Lib.Align.al_ofNat (by omega)) (agrees_of_decls h3' _ _),
           fun s' hu => ?_⟩
         simp only [TreeLeaf] at hu
         obtain ⟨_, rfl⟩ := hu; rfl)
@@ -218,12 +219,13 @@ theorem wcPreW_WSOg (hR : R.OK) (hR8 : R.base.toNat % 8 = 0) (hRlo : R.lo ≤ -2
       ∀ s c, At L.exe L.endPc (wAR R) (fun m => F m ∧ CallerCells R (-80) (-160) 8 m ∧
         WcCtx ms L.lab R J0 q m) (Spike.Lib.X64.Alloc.N L.lab ms q .rmw) s c → TP t s → Ctx s c [])
     (hctr : ms.ctr = ar.ctr) (hheap : ms.heap = ar.heap) (hoff : ∀ k τ, ms.off k τ = ar.off k τ)
-    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64) :
+    (hnew : ms.newOk → ar.newOk) (hlt : ar.ctr + 8 ≤ ar.heap) (h64 : ar.ctr < 2 ^ 64)
+    (hL8 : (Spike.Lib.X64.Flow.Ret0.limA tp).toNat % 8 = 0 := by spike_al_nat) :
     WcPreW (tpG t (WO)) K L.exe L.endPc R F ms J0 J0 := by
   obtain ⟨hR', -⟩ := Spike.Lib.X64.WakePh.WcW.wAR_ok hR hR8 hRlo hhi
   refine ⟨Spike.Lib.X64.Flow.XProW.imp
       (Spike.Lib.X64.WakePh.WcWfS.proW_WSO hp hlo hΛ hlab hsite hcl hX0 hR (by omega) (by omega) htp hun hc0J
-        hS.pro hpl.pro)
+        hS.pro hpl.pro (hL8 := hL8))
       Spike.Lib.X64.Flow.XProW.triv fun _ _ h _ _ => h,
     Spike.Lib.X64.AllocG.BlkW.imp
       (Spike.Lib.X64.WakePh.WcWfS.eW_WSO hp hlo hΛ hlab hsite hcl hX0 hR hRlo hhi hc0J hS.e hpl.e)

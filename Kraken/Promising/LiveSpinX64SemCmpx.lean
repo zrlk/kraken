@@ -225,7 +225,7 @@ theorem reads_inf : InfOften (fun i => ∃ ts, ReadsAt Arch.tso tr.cfg S LkL ts 
     intro j hj t ht hpc
     obtain ⟨k, hk, u, hu, e1, -, outs, oc, hso, ho, he⟩ := tr.adv hinf ht
     have hSt := ((inv_at hs h0 k).thr S u hu).sinv.st
-    obtain ⟨g, -, hex⟩ := exec_cmpxchg _ (hSt.at (by decide) (by decide) (by rw [e1]; exact hpc)) hSt.dl
+    obtain ⟨g, -, hex⟩ := exec_cmpxchg _ (hSt.at (by decide) (by decide) (by rw [e1]; exact hpc)) hSt.dl hSt.al
     obtain ⟨ts, v, ν, hlog⟩ := spec_rmwo_p_log rfl hex hso ho
     exact ⟨k, hk, ts, u, outs, oc, hu, hso, ho, he, v, ν, hlog⟩
   have r2 : ∀ j, m ≤ j → ∀ t, (tr.cfg j).threads[S]? = some t → t.st.st.2 = pcA 2 → R j := by

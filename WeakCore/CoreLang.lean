@@ -101,8 +101,8 @@ holds the token for region `r` (§7 row 20).  A region is an index variable,
 so `∃r` is the ordinary index existential and needs no binder sort of its own;
 regions are only ever compared for equality.  `dev`: device memory, published
 like `pub`; a CPU read of a `dev` cell may return any value of the cell's type
-(a havoc read).  No program can create device memory yet; a device-mode
-reference given in a start state is read as a havoc read. -/
+(a havoc read).  A program creates device memory with `devNew` (published at
+creation); a device-mode reference, created or given in a start state, is read as a havoc read. -/
 inductive Mode
   | own
   | pub
@@ -452,6 +452,14 @@ def wide32 : Wd → Bool
   | _ => false
 end Wd
 
+/-- (Lend) The cell type of a lent buffer, as a code (`Ty.lcell` / `LCell.toTy`; `Opq` precedes `Ty`, so a
+token cannot carry a `Ty`). Mirrors `Ty.lendCellOK`'s cases exactly. -/
+inductive LCell
+  | fix (sg : Bool) (w : Wd)
+  | lanes (sg : Bool) (w : Wd)
+  | prod (a b : LCell)
+  deriving DecidableEq, Repr
+
 inductive RegAcc | ro | wo | rw | re deriving DecidableEq, Repr       -- register access (`Acc` is taken: TermRun.Acc, core Acc)
 inductive Mo  | plain | rel | acq deriving DecidableEq, Repr      -- ordering mode of a register access
 /-- A sealed one-word value (`Val.num`): a register, a register block with its already-split indices, a bus address, an
@@ -472,6 +480,7 @@ inductive Opq
   | swin (d len : Idx) (al : Nat) (wr : Bool) (mw : Wd)                       -- (WIN share) a shared window: read-only use, copyable
   | sreg (d : Idx) (w : Wd) (acc : RegAcc)                                    -- (WIN share) a shared register of device `d`, copyable
   | line (l : Idx)                                                            -- (Bind) a line's token / slot tag `Line[l]`: affine; only the start introduces it
+  | lent (d : Idx) (c : LCell) (k : Idx)                                      -- (Lend) `Lent[d, c, k]`: a lent buffer of `k` cells of `c` on device `d`: affine
   deriving DecidableEq, Repr
 /-- Read-pure registers are copyable; everything else is affine (exclusive rights). A device handle is
 copyable (it grants no access by itself). -/
@@ -484,12 +493,13 @@ def Opq.copyable : Opq → Bool
   | _ => false
 /-- (Dev) The device index of an indexed handle. -/
 def Opq.idx : Opq → Option Idx
-  | .dev d | .regD d _ _ | .blkD d _ _ _ _ _ | .busD d | .winD d _ _ _ _ | .swin d _ _ _ _ | .sreg d _ _ | .line d => some d
+  | .dev d | .regD d _ _ | .blkD d _ _ _ _ _ | .busD d | .winD d _ _ _ _ | .swin d _ _ _ _ | .sreg d _ _ | .line d | .lent d _ _ => some d
   | _ => none
 /-- (WIN) The second index of a handle: a window's length. -/
 def Opq.idx2 : Opq → Option Idx
   | .winD _ l _ _ _ => some l
   | .swin _ l _ _ _ => some l
+  | .lent _ _ k => some k                -- (Lend) the cell count
   | _ => none
 /-- (Dev) Apply `f` to the device index (identity on unindexed handles). -/
 def Opq.mapI (f : Idx → Idx) : Opq → Opq
@@ -501,6 +511,7 @@ def Opq.mapI (f : Idx → Idx) : Opq → Opq
   | .swin d l al wr mw => .swin (f d) (f l) al wr mw
   | .sreg d w acc => .sreg (f d) w acc
   | .line d => .line (f d)
+  | .lent d c k => .lent (f d) c (f k)
   | o => o
 
 @[simp] theorem Opq.mapI_mapI (f g : Idx → Idx) (o : Opq) : (o.mapI f).mapI g = o.mapI (fun d => g (f d)) := by
@@ -567,6 +578,12 @@ inductive Ty
                                      -- copyable, not Zeroable, compared by `ifeq`; a reference for the GC
   | opq    (o : Opq)                              -- a sealed one-word value; see `Opq`
   deriving DecidableEq, Repr
+
+/-- (Lend) The type a lent-cell code names (`Ty.lcell`'s left inverse on `Ty.lendCellOK`). -/
+def LCell.toTy : LCell → Ty
+  | .fix sg w   => .fix sg w
+  | .lanes sg w => .lanes sg w
+  | .prod a b   => .prod a.toTy b.toTy
 
 namespace Ty
 
@@ -861,7 +878,9 @@ end Ty
 
 /-! ## §3a. `Zeroable`
 
-Is the all-zeros representation a legal inhabitant?  Separate from `info`
+Is the type's zero a legal inhabitant?  The zero is `TermRun.zeroWords`: `0` or
+`null` in every leaf, except that a sum's zero is its zero arm **encoded** (a niche
+sum's is the number `j` of that arm, see the `sum` case).  Separate from `info`
 because the answer depends on **index values**, which width does not: since
 row 15, the null word inhabits `Loc μ (Array n τ)` exactly when `n = 0`.
 
@@ -918,10 +937,13 @@ def zeroableIn (env : IEnv) (ke : KEnv) : Ty → Bool
   | .fix _ _    => true
   | .lanes _ _  => true
   | .prod a b   => zeroableIn env ke a && zeroableIn env ke b
-  -- A sum is `Zeroable` iff its *zero arm* is: the arm the all-zeros word
-  -- decodes to.  Niche: the first payload-free arm (the payload-free arms share
-  -- slot 0, and the first of them is the zero word).  Wide: tag 0, the leftmost
-  -- inhabited arm, with a zero payload.  Boxed: none (a null box is not a sum).
+  -- A sum is `Zeroable` iff its *zero arm* is, and its zero is that arm
+  -- encoded (`TermRun.zeroIdx`, `TermRun.encodeArm`).  Niche: the first
+  -- payload-free arm by flattened index `j` (a `Ptr?`-shaped arm counts, by its
+  -- null), written as the number `j`.  So the all-zeros word is this zero only
+  -- when `j = 0`: the zero of `Ptr pub Int + Unit` is the number 1, and the
+  -- number 0 decodes to no value of it.  Wide: tag 0, the leftmost inhabited
+  -- arm, with a zero payload.  Boxed: none (a null box is not a sum).
   -- Arms are flattened as the runtime flattens them (`TermRun.armsOf`).
   | .sum a b    =>
       match (Ty.sum a b).tier with
@@ -980,7 +1002,10 @@ def zeroable (τ : Ty) : Bool := zeroableIn [] [] τ
 /-! ## §3.8's view-sensitivity -/
 
 /-- `ini` on a reference to `Zeroable` elements holds at every view, because
-pre-zeroed pages are below every view (§3.6, §3.8's `Zeroable` row). -/
+the zero messages `newBuf` pushes (`TermRun.zeroWords`) are below every view
+(§3.6, §3.8's `Zeroable` row).  On hardware they are pre-zeroed pages only
+where that zero is all-zero words: a niche sum's zero is the number `j` of its
+zero arm (`zeroableIn`'s `sum` case). -/
 def pointeeZeroableIn (ke : KEnv) : Ty → Bool
   | ptr _ (array _ e)    => zeroableIn [] ke e
   | loc _ (array _ e)    => zeroableIn [] ke e
@@ -1137,6 +1162,33 @@ def devMemCellOK : Ty → Bool
   | fix _ _    => true
   | prod a b   => devMemCellOK a && devMemCellOK b
   | _          => false
+
+/-- (Lend) A cell type a lent buffer may hold: 64-bit fixed leaves and lane vectors, and records of them
+(64-bit cells only: a narrower fixed cell is not lendable, every cell is whole words). -/
+def lendCellOK : Ty → Bool
+  | fix _ .w64 => true
+  | lanes _ _  => true
+  | prod a b   => lendCellOK a && lendCellOK b
+  | _          => false
+
+/-- (Lend) The code of a lendable cell type (`fix false .w8` off `lendCellOK`; never used there). -/
+def lcell : Ty → LCell
+  | fix sg w   => .fix sg w
+  | lanes sg w => .lanes sg w
+  | prod a b   => .prod (lcell a) (lcell b)
+  | _          => .fix false .w8
+
+/-- (Lend) `lcell` is injective on lendable types: `LCell.toTy` is its left inverse there. -/
+theorem lcell_toTy : ∀ {τ : Ty}, lendCellOK τ = true → (lcell τ).toTy = τ := by
+  intro τ
+  induction τ with
+  | fix sg w => intro _; rfl
+  | lanes sg w => intro _; rfl
+  | prod a b iha ihb =>
+      intro h
+      simp only [lendCellOK, Bool.and_eq_true] at h
+      simp only [lcell, LCell.toTy, iha h.1, ihb h.2]
+  | _ => intro h; simp [lendCellOK] at h
 
 /-- **The term layer's affinity** (§7 row 20): may a value of this type be used
 at most once?  Tokens and protocol-word values carry a region; `own`

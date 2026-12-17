@@ -182,9 +182,9 @@ def checkDeclWith (p : Prog) (body : Cx → M (List (String × Ty))) (d : Decl) 
       let kindOf : String → Option DeclKind := fun f => (p.find? (·.name == f)).map (·.kind)
       let rOK := restrictedOK ro d.name kindOf (declTbl p d) d.body
       if !(rOK || ruleOK 1 ro d.name kindOf (declTbl p d) d.body) then
-        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm"
+        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm, nor map, lend or take back a buffer"
       if !(rOK || ruleOK 2 ro d.name kindOf (declTbl p d) d.body) then
-        throw s!"{d.name}: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read or `regAt`"
+        throw s!"{d.name}: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read, `regAt` or `counter`"
       if !(rOK || ruleOK 3 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a restricted function may call only restricted functions"
       if !(rOK || ruleOK 4 ro d.name kindOf (declTbl p d) d.body) then

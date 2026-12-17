@@ -20,6 +20,7 @@ import Spike.Lib.LowerA64.W2Pop
 import Spike.Lib.LowerA64.SetupBotPop
 import Spike.Lib.LowerA64.PlacedRetJS
 import Spike.Lib.LowerA64.FramesPlacedSetup
+import Spike.Lib.LowerA64.CodeR3
 
 namespace Spike.Lib.LowerA64
 
@@ -161,6 +162,65 @@ theorem w2_ofSetupBotA (hp : Scc.Lower.Accepted2 p = true) {ty : Ty} (hty : Scc.
     exact .of_placedS (PlacedS.ofFrames (RetJS.placed hJ _ hAbs.regs)
       (FramesPlaced.mono_lbl (fun _ _ h0 => by cases h0) hFP.toFramesPlaced))
 
+/-- **`w2_ofSetupBotA` at the program facts `SFacts` and code facts `CodeR3`**. -/
+theorem w2_ofSetupBotAF (H : Spike.Lib.LowerNode.SFacts p) (HR : CodeR3 h) {ty : Ty} (hty : Scc.Lower.setupOf p = some ty)
+    {J : InvS} {Dt : State → Prop} {L0 : WeakMem.AllocLabel → Option Nat} {ls : WeakMem.AllocLabel → Nat}
+    (hR : Spike.Lib.AllocReach.Reach (ArP) (fun _ => none) (fun _ => 0) L0 ls)
+    {L D1 D2 : Int} {lS lM : String} {fS nS fM nM : Nat} (hBd : Bounds2A cfg p (Ly) L D1 D2 lS lM fS nS fM nM)
+    (hU : Spike.Lib.A64.Rt.MainCallWSF (W2P J Dt L0 ls) (KT) p L0 (MSR J L0 ls) (Ly).exe (Ly).endPc
+      (swR (TOP) (-L) 0) (FS (TOP)) (setupMC (setupWords2 p)).fn (setupMC (setupWords2 p)).Z D2
+      (Int64.ofInt (fM : Int)) (Spike.Lib.A64.Rt.SetupArgs (SPostC p L0 ty C0) (setupMC (setupWords2 p)).sw (X0))
+      (fun c fs v => UPostRF p L0 c fs v ∧ MainCtlV (lay2 Λ p) L0 c fs v)
+      ((Ly).lab (setupMC (setupWords2 p)).sp1).toBitVec (TP0))
+    {ms0 : MemSide isaLSE2} {v : BitVec 64} {k : StkKey} {fs : List TermRun.Frame}
+    (hSB : SetupBot p (Ly).lab ms0 (Ly).exe (Ly).endPc (swR v (-L) 0) (FS v)
+      (setupMC (setupWords2 p)) D1 (Int64.ofInt fS) ⟨TOP, TP0, C0⟩ (X0) k fs)
+    {c0 : Ctl} {s : State} {c : Ctl}
+    (hA : ∃ c0', FrameRunM p (c0, fs) (c0', fs) ∧
+      At (Ly).exe (Ly).endPc k.R k.F ((retNSL p L0 k.fp k.ra c0' ty).withTp k.tp) s c) :
+    (W2P J Dt L0 ls) s c fs := by
+  have hs : (Scc.Lower.setupOf p).isSome = true := by rw [hty]; rfl
+  -- the region facts, as `exitStk_ofSetupBotBA`'s
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hD10, -, -, -, hL1, -⟩ := id hBd
+  have hsw := (setupIn_sw_eq h (tail_setup_of_accepted2AF h H hs) (rtCodeOkS_setupWords2AF h H hs)).1
+  have hZ := setupMC_Z _ hsw
+  have hin := Spike.Lib.A64.Rt.mainSIn_of_okS (rtCodeOkS_setupWords2AF h H hs)
+  simp only [Spike.Lib.A64.Rt.mainSIn, Bool.and_eq_true] at hin
+  obtain ⟨⟨⟨⟨⟨-, -⟩, hg0⟩, -⟩, -⟩, -⟩ := hin
+  haveI := (Ly).valid
+  have esp0 : (Ly).lab (setupMC (setupWords2 p)).sp0 = (Ly).lab (setupMC (setupWords2 p)).e0 + 4 :=
+    (Scc.Cert.Rt.A64.label_labelGap (Ly).lays hg0).trans rfl
+  -- the pop to `mainS0`
+  obtain ⟨cE, fr, c'', rfl, hct, -, hAt⟩ := setupBot_popM (PostS := SPostC p L0 ty C0)
+    hD10 (by rw [hZ]; omega) (by rw [hZ]; omega) (show -L ≤ _ by omega) (show (0 : Int) ≤ 0 by decide) esp0
+    hSB hPS_framed hA
+  -- `W2` at the popped pair, from `scc_rt_main`'s segment
+  have hW0 : (W2P J Dt L0 ls) s c'' [] := by
+    obtain ⟨inv, hP, hiW, -⟩ := h0_ofMainS0LAF h H HR hty hR hBd hU v (Q := fun _ _ _ => False)
+    exact hiW s c'' [] (hP s c'' [] ⟨hAt, rfl⟩)
+  -- the popped control's facts
+  obtain ⟨-, -, -, -, σ0, -, -, hP0, -⟩ := hAt
+  have hC := postS_setupTerm (th02_term_setup hty _) c'' σ0.regs hP0
+  -- the exit's facts
+  obtain ⟨c0', -, -, -, -, -, σ, hAbs, -, ⟨⟨hJ, -⟩, -⟩, -⟩ := hA
+  obtain ⟨a, -, -, -, -, -, hta, -⟩ := id hJ
+  -- the setup frame
+  obtain ⟨dr, hf, -⟩ := H.rodataD hty
+  have hc0t := th02_term_setup hty (meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)))
+  have hct' := callTo_setupTerm (p := p) (c0 := C0) hc0t (by simp only [th02, hty]; rfl) hf
+  obtain ⟨-, rfl⟩ := CallTo.unique hct hct'
+  refine w2_ofPopped (H.zb) hW0 hC.1.noAlloc
+    (postS_setupTerm_noNew (th02_term_setup hty _) c'' σ0.regs hP0) hC.2.2
+    (List.cons_ne_nil _ _) ⟨by rw [hta]; trivial, fun fr hfr => ?_⟩ ?_
+  · rw [List.mem_singleton] at hfr
+    subst hfr
+    have h0 := (hf0_start2A hty (meW2 (lay2 Λ p) (Out.ofEmitted (Scc.Lower.A64.lowerAll cfg p)))).1
+    rw [hc0t] at h0
+    exact h0.2
+  · obtain ⟨B, hFP⟩ := framesPlaced_setupF h H hty hct' s
+    exact .of_placedS (PlacedS.ofFrames (RetJS.placed hJ _ hAbs.regs)
+      (FramesPlaced.mono_lbl (fun _ _ h0 => by cases h0) hFP.toFramesPlaced))
+
 end Assembled
 
 /-- The program. -/
@@ -260,3 +320,6 @@ end Spike.Lib.LowerA64
 
 /-- info: 'Spike.Lib.LowerA64.hello1_hbotA'' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.LowerA64.hello1_hbotA'
+
+/-- info: 'Spike.Lib.LowerA64.w2_ofSetupBotAF' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spike.Lib.LowerA64.w2_ofSetupBotAF

@@ -69,11 +69,12 @@ theorem wc_prologue_segNN (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe 
         ∀ σ' : AS, σ'.regs = frRegs 32 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 32 σ.regs }).regs →
           σ'.slot = stSlots (-(32 : Int64).toInt) σ'.regs [(.X0, 0), (.X1, 8)] (frSlot σ) → nb.J σ' c)
     (hz : ∀ (s : State) σ c (k : Nat), k < 11 → s.exe = exe →
-      s.st.2 = (_root_.Executable.labels exe).label "wc_worker" + Int64.ofNat (4 * k) → J σ c → Z s c) :
+      s.st.2 = (_root_.Executable.labels exe).label "wc_worker" + Int64.ofNat (4 * k) → J σ c → Z s c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofNN hp hend wake_wcPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge hz
+  prologue_seg_ofNN (htcb8 := htcb8) hp hend wake_wcPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge hz
 
 /-- **`thr_prologue_seg` off the transfer sites.** -/
 theorem thr_prologue_segNN (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeProg kp)
@@ -89,11 +90,12 @@ theorem thr_prologue_segNN (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe
         ∀ σ' : AS, σ'.regs = frRegs 48 (ldStep .X10 (v.setWidth 64) { σ with regs := chkRegs 48 σ.regs }).regs →
           σ'.slot = stSlots (-(48 : Int64).toInt) σ'.regs [(.X0, 0), (.X1, 8)] (frSlot σ) → nb.J σ' c)
     (hz : ∀ (s : State) σ c (k : Nat), k < 11 → s.exe = exe →
-      s.st.2 = (_root_.Executable.labels exe).label "scc_rt_thr_worker" + Int64.ofNat (4 * k) → J σ c → Z s c) :
+      s.st.2 = (_root_.Executable.labels exe).label "scc_rt_thr_worker" + Int64.ofNat (4 * k) → J σ c → Z s c)
+    (htcb8 : ∀ σ c, J σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_thr_worker", ⟨0, []⟩, J⟩)
       (At exe endPc R F nb) :=
-  prologue_seg_ofNN hp hend wake_thrPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge hz
+  prologue_seg_ofNN (htcb8 := htcb8) hp hend wake_thrPro (by decide) (by decide) hF hR hal hlo hhi (by decide) hpc ho hedge hz
 
 /-- **`seg_wcWorkerX` off the transfer sites**: the original's hypotheses and `Z` at every node. -/
 theorem seg_wcWorkerXNN (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeProg kp)
@@ -122,15 +124,18 @@ theorem seg_wcWorkerXNN (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wa
     (hZW : ∀ i, NodeZ Z exe (WkTailW.N WkTailW.pfx0 (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp i)
       (WkTailW.lenN i))
     (hZU : ∀ x29' ra' i, NodeZ Z exe (Unpark.N (_root_.Executable.labels exe).label c1 c2 B x29' ra' tp i)
-      (Unpark.lenN i)) :
+      (Unpark.lenN i))
+    (htcb8 : ∀ σ c, wcJE c0 A B x29 ra tp σ c → X σ → (tcbA σ.regs 8).toNat % 8 = 0 := by
+      intro _ _ _ _; spike_al_nat)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩,
         fun σ c => wcJE c0 A B x29 ra tp σ c ∧ X σ⟩)
       (fun s c => ∃ x, At exe endPc R F (WkTailW.E c2 x29 ra tp x) s c) := by
-  refine SegTC.seq (wc_prologue_segNN hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi
+  refine SegTC.seq (wc_prologue_segNN (htcb8 := fun σ c ⟨hJ, hX⟩ => htcb8 σ c hJ hX) hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi
     (nb := WkTailW.N WkTailW.pfx0 (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp .e)
     rfl (by simp only [WkTailW.N]; decide) (fun σ c hJ => ?_)
     fun s σ c k hk he hpc hJ => hz s σ c k hk he hpc hJ.1)
-    (WkTailW.seg_wkTailWUNN hF hR hal hlo hhi hdm ht hev hv htag hevb hvb hc1 (wkCode hp hend) hK hS htp4
+    (WkTailW.seg_wkTailWUNN (hlbl8 := hlbl8) hF hR hal hlo hhi hdm ht hev hv htag hevb hvb hc1 (wkCode hp hend) hK hS htp4
       htu hhu hevu hvu hc2 (unpkCode hp hend (c0 := c0) (c1 := c1) (B := B) (x29 := x29) (ra := ra) (tp := tp))
       (hpentry hp hend) (hsp1 hp hend) hZW hZU)
   obtain ⟨hJ, hX⟩ := hJ
@@ -169,11 +174,13 @@ theorem seg_wcWorkerNN (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wak
     (hZW : ∀ i, NodeZ Z exe (WkTailW.N WkTailW.pfx0 (_root_.Executable.labels exe).label c0 c1 c2 A B x29 ra tp i)
       (WkTailW.lenN i))
     (hZU : ∀ x29' ra' i, NodeZ Z exe (Unpark.N (_root_.Executable.labels exe).label c1 c2 B x29' ra' tp i)
-      (Unpark.lenN i)) :
+      (Unpark.lenN i))
+    (htcb8 : ∀ σ c, wcJE c0 A B x29 ra tp σ c → (tcbA σ.regs 8).toNat % 8 = 0 := by intro _ _ _; spike_al_nat)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms (At exe endPc R F ⟨(_root_.Executable.labels exe).label "wc_worker", ⟨0, []⟩,
         wcJE c0 A B x29 ra tp⟩)
       (fun s c => ∃ x, At exe endPc R F (WkTailW.E c2 x29 ra tp x) s c) :=
-  (seg_wcWorkerXNN (X := fun _ => True) hp hend hF hR hal hlo hhi (fun σ c h _ => hlim σ c h) hdm ht hev hv htag
+  (seg_wcWorkerXNN (X := fun _ => True) (htcb8 := fun σ c h _ => htcb8 σ c h) (hlbl8 := hlbl8) hp hend hF hR hal hlo hhi (fun σ c h _ => hlim σ c h) hdm ht hev hv htag
     hevb hvb hc1 hK hS htp4 htu hhu hevu hvu hc2 hz hZW hZU).mono_pre fun _ _ ⟨he, hn, hd, hpc, σ, hA, hD, hJ⟩ =>
       ⟨he, hn, hd, hpc, σ, hA, hD, hJ, trivial⟩
 
@@ -202,12 +209,14 @@ theorem seg_thrWorkerNN {Q : Frag isaLSE2} (hp : Lays exe wakeProg kp) (hend : e
     (hc3 : c3 = ⟨e, (x, ExtName.unpark.sig.2, []) :: c2.env, none⟩)
     {ar : CoreTerm.At} (hret3 : c3.term = .ret ar)
     (hSx : StOk ms F exe endPc (tp + 24#64) 1#64)
-    (hZ : ThrZ Z exe c0 c1 c2 c3 A B tp sp0) :
+    (hZ : ThrZ Z exe c0 c1 c2 c3 A B tp sp0)
+    (htcb8 : ∀ r : Reg64s, r.TPIDR_EL0.toBitVec = tp → (tcbA r 8).toNat % 8 = 0 := by intro _ _; spike_al_nat)
+    (hlbl8 : ∀ l a, lbl l = some a → a % 8 = 0 := by assumption) :
     SegTC (NNZ exe endPc Z) p lbl ms
       (At exe endPc R F ⟨(_root_.Executable.labels exe).label "scc_rt_thr_worker", ⟨0, []⟩,
         thrJE c0 A B tp sp0⟩) Q := by
   let lab := (_root_.Executable.labels exe).label
-  refine SegTC.seq (thr_prologue_segNN hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi
+  refine SegTC.seq (thr_prologue_segNN (htcb8 := fun σ c hJ => htcb8 σ.regs hJ.2.2.2.1) hp hend hF hR hal (Int.le_trans hlo (by decide)) hhi
     (nb := ThrHeadW.tN ThrTailW.pfx0 lab (thrJ c0 A B tp sp0) (fun _ c => c = c1) .e)
     rfl (by simp only [ThrHeadW.tN]; decide) (fun σ c hJ => ?_) hZ.pro) ?_
   · obtain ⟨h1, h2, h3, h4⟩ := hlim σ.regs hJ.2.2.2.1
@@ -224,7 +233,7 @@ theorem seg_thrWorkerNN {Q : Frag isaLSE2} (hp : Lays exe wakeProg kp) (hend : e
       fun σ c => wcJE c1 A B g.1 g.2 tp σ c ∧ σ.regs.SP.toBitVec = sp0 - (48 : Int64).toBitVec⟩)
     (Ex := fun g y => WkTailW.E c3 g.1 g.2 tp y)
     (fun R' F' hR' hal' hlo' hhi' hF' hFF g =>
-      seg_wcWorkerXNN hp hend hF' hR' hal' hlo' hhi'
+      seg_wcWorkerXNN (htcb8 := fun σ c hJ _ => htcb8 σ.regs hJ.2.2.2.2.2) (hlbl8 := hlbl8) hp hend hF' hR' hal' hlo' hhi'
         (fun σ c hJ hX => by
           obtain ⟨h1, h2, h3, h4⟩ := hlim σ.regs hJ.2.2.2.2.2
           exact ⟨h1, h2, fun m hm => h3 m (hFF m hm), fun v hv => by rw [hX]; exact (h4 v hv).2⟩)

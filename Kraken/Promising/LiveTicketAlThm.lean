@@ -44,21 +44,22 @@ variable [layout : _root_.Layout] [Executable.ValidLayout (layout tkWorkerAl)]
 
 /-- The cloned ticket RMW cell is the `ldaddal` (`.acqRel`) one of `tkWorkerAl`. -/
 example (st : State) (h : TicketAlTrees.At st 2) {x : BitVec 64}
-    (hx0 : st.st.1.regs.X0.toBitVec = x) (hdm : Mem.loadInt st.st.1.dmem x 4 = none) :
+    (hx0 : st.st.1.regs.X0.toBitVec = x) (hdm : Mem.loadInt st.st.1.dmem x 4 = none)
+    (hal : EvTree.naturallyAligned 4 x = true) :
     isa.exec st = some (.rmw .acqRel false ⟨x, 4⟩
       (fun old => some (BitVec.setWidth 128 (BitVec.setWidth 32 old + BitVec.setWidth 32 st.st.1.regs.X6.toBitVec)))
       fun v => .done (TicketAlTrees.goto st
         { st.st.1 with regs := st.st.1.regs.setXReg .X3 (BitVec.setWidth 64 (BitVec.setWidth 32 v)) }
         ((layout tkWorkerAl).addrOf 4))) :=
-  TicketAlTrees.exec_ldaddal st h hx0 hdm
+  TicketAlTrees.exec_ldaddal st h hx0 hdm hal
 
 /-- The cloned cell context and invariants run `tkWorkerAl`. -/
 example (st : State) (i : Nat) (h : TicketAlTrees.At st i) : st.exe = layout tkWorkerAl := h.exe
 example (x o c : BitVec 64) (s : isa.State) (h : TicketAlInv.Static x o c s) : s.exe = layout tkWorkerAl := h.exe
 example (x o c : BitVec 64) (s : isa.State) (h : TicketAlDrop.SInv x o c s) :
     TicketAlInv.Static x o c s := h.1
-example (x o c : BitVec 64) (s : isa.State) (h : StartStateAl x o c s) :
-    RunnerA64TicketAl.STk x o c s := RunnerA64TicketAl.sTk_of_start h
+example (x o c : BitVec 64) (s : isa.State) (hal : SharedEnv.Layout.Aligned [(x, 4), (o, 4), (c, 4)])
+    (h : StartStateAl x o c s) : RunnerA64TicketAl.STk x o c s := RunnerA64TicketAl.sTk_of_start hal h
 
 end Sanity
 
@@ -101,6 +102,8 @@ structure TkStartAlD (ds : Decls) (N : Nat) (x o c : BitVec 64) (states : List i
   hxo : Decls.overlaps x 4 o 4 = false
   hxc : Decls.overlaps x 4 c 4 = false
   hoc : Decls.overlaps o 4 c 4 = false
+  /-- The three words are naturally aligned (rule H). -/
+  hal : SharedEnv.Layout.Aligned [(x, 4), (o, 4), (c, 4)]
   hN32 : N + 1 < 2 ^ 32
   hst : ∀ s ∈ states, WithDeclsD ds (StartStateAl x o c) s
   hN : states.length = N
@@ -113,7 +116,7 @@ omit [Executable.ValidLayout (layout tkWorkerAl)] in
 theorem TkStartAlD.toClone {ds : Decls} {N : Nat} {x o c : BitVec 64} {states : List isa.State}
     {initMem : List (Loc × Val)} (h : TkStartAlD ds N x o c states initMem) :
     RunnerA64TicketAl.TkStartAlD ds N x o c states initMem :=
-  ⟨h.agX, h.agO, h.agC, h.hxo, h.hxc, h.hoc, h.hN32, h.hst, h.hN, h.hX0, h.hO0, h.hC0⟩
+  ⟨h.agX, h.agO, h.agC, h.hxo, h.hxc, h.hoc, h.hal, h.hN32, h.hst, h.hN, h.hX0, h.hO0, h.hC0⟩
 
 /-- **Promise-free liveness of the `ldaddal` ticket lock with the runner's
 declarations** (executable machine `succs`/`TraceS`): on a valid layout of
