@@ -102,6 +102,18 @@ exeName = "scc-be-lean"
 name = "Spike"
 globs = ["Spike.*"]
 
+# The binman collector model (`Binman/`; the runtime obligations of its theorems are in
+# `Binman/GUARDS.md`): a model of the planned concurrent collector, and theorems about that
+# model. It imports nothing outside `Binman`, and no other library imports it. `Binman.*`
+# builds every module, `Binman.Joint` included. Not a default target: nothing in the default
+# targets depends on it, and it is about a model, not about code that the release builds or
+# runs. The proofs were written with implicit auto-bound names, so this library turns the
+# package's `autoImplicit = false` back on for its own modules.
+[[lean_lib]]
+name = "Binman"
+globs = ["Binman.*"]
+leanOptions = {autoImplicit = true, relaxedAutoImplicit = true}
+
 # The definite-assignment survey compilers (`Scc/DefAssignRunX64.lean`, `Scc/DefAssignRunA64.lean`):
 # scc-x64 / scc-arm with `Scc.Cert.DefAssign`'s check after the tables' check; not default targets.
 [[lean_exe]]

@@ -32,3 +32,5 @@ tools/closure.py --certify --changed <old> <new>      # certify carry-over check
 ```
 
 `rtldev/` (untrusted, not used by the gate): QEMU model of the board's RTL8168h NIC for vfio-user; see `rtldev/README.md`.
+
+`binman_joint.sh` (untrusted, not used by the gate): regenerates `Binman/Joint.lean`, which imports every module of the binman model so that a duplicate declaration is a build error; the usage is in its header.

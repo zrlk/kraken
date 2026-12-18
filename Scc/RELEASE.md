@@ -3,7 +3,7 @@
 This note states what this release of `scc` proves, what it trusts, and what
 it does not cover. Statements are quoted from the source tree.
 
-## New in this release: single-copy atomicity per ISA (rule H) in Kraken's model, the x86-64 runtime with 24 routine slots, sums, handler binding and lending, device-start layouts, three-word locatives to mixed pointees, and WeakCore's lending release
+## New in this release: single-copy atomicity per ISA (rule H) in Kraken's model, the x86-64 runtime with 24 routine slots, sums, handler binding and lending, device-start layouts, three-word locatives to mixed pointees, WeakCore's lending release, and the binman collector model (theorems about a model; no collector is built)
 
 The certified programs, ISAs and `certify.sh` paths are those of the
 previous release. Every statement the previous release quoted in §1 was
@@ -38,6 +38,15 @@ are these:
   Treiber popper's per-thread no-fault statements that relied on the old
   rule are removed (`Kraken/Litmus/KNOWN_GAPS.md`, "Per-thread no-fault
   statements under rule H (x86-64)").
+- **The binman collector model (theorems about a model; no collector is
+  built).** `Binman.lean` and `Binman/` are a Lean model of binman, the
+  concurrent moving collector planned for Kraken's runtime, with
+  machine-checked safety and liveness theorems about that model;
+  `Binman/GUARDS.md` lists the runtime obligations the theorems assume. The
+  runtime in this release has no collector and collects nothing, nothing in
+  the model is a claim about running code, and no scc statement depends on
+  it. It is a separate library and not a default target: `lake build
+  Binman` ("The binman collector model").
 - **Arm architecture citations re-pointed to the Arm ARM, DDI 0487 M.d.**
   Comments and documents that cited section numbers or sentences of older
   issues (C.a, G.a) of the Arm ARM now cite the same rules in issue M.d:
@@ -138,10 +147,159 @@ the meaning of the statements of WeakCore's final theorems, as in the
 previous release. It ships 712 frozen texts in each set (682 in the
 windows release; the lending release changes 57 and adds 30, 9 of them
 language definitions), and its signature-only census runs, with its tool
-and an allowed list of 58 names. On 0cdb45a9's build (not re-run, as the
-citation re-pointing changes no code or statement), with this
+and an allowed list of 58 names. On 0cdb45a9's build (not re-run, as neither the
+citation re-pointing nor the binman model changes code or a statement that
+the guard reads), with this
 repository's toolchain and the set `sets/pr-release-15067-vendored`, the
 guard reports the meaning of all 712 finals and premises unchanged.
+
+## The binman collector model
+
+`Binman.lean` and the 147 modules under `Binman/` are a Lean model of
+binman, the concurrent moving collector planned for Kraken's runtime, and
+theorems about that model. This section says what is proved, what the
+theorems assume, and what they do not claim.
+
+**What is modelled.** `Binman/Model.lean` defines a transition system:
+mutator threads, each with a handler context, running on CPUs; kernel
+steps (dispatch, checkpoint, park, wake, spawn, exit); and the collector's
+cycle (marking under an epoch-numbered mask with handshake rounds, the
+choice of an evacuation set of regions, copying its live objects and
+installing forwarding entries, and freeing regions). A mutator load whose
+reference is stale goes through a slow path that heals it before use. A
+state is reachable (`Reach`) if a run of the model's steps leads to it from
+an initial state. Further modules extend the model with white allocation,
+several tracing workers, scans handed between workers, racing copies,
+derived pointers, stack copies, large objects, threads as objects, per-CPU
+allocation blocks, handler-reachable regions and device buffers; each
+extension has its own steps and reachability, and its own versions of the
+theorems.
+
+**What is proved.** Every theorem below is about the model. The names are
+Lean declarations and the files are under `Binman/`. The list names the
+main results by area, not every theorem: `git grep -n '^theorem' --
+'Binman/*.lean'` lists all 2388 theorems (in 121 files), helper lemmas
+included.
+
+- *Safety of the base collector* (`Theorems.lean`), for every reachable
+  state and every step from it:
+  - `T1` (and `use_ok`): an object a mutator uses is live and is not an
+    old copy, and once copying may have started, an object of the
+    evacuation set that a mutator uses is pinned.
+  - `T2`: every reachable object is live; after marking it is marked or in
+    a young region; when marking has ended every reachable object is marked
+    (no object is lost).
+  - `T3`: a reference in a running thread's slots carries the identity of
+    the object it names, so two such references have equal identities if
+    and only if they name the same address (reference equality is sound).
+  - `T4`: at the end of the final handshake round, with every thread
+    acknowledged and every counter unchanged, every reachable object is
+    marked and no slow path is pending.
+  - `T5`: every address that a step accesses (by a mutator, a copy or a
+    handler) is live: nothing accesses freed memory.
+  - `T6`: a slow path is entered with the mask of the current phase or of
+    the one before, its result does not depend on the mask, and it
+    preserves the invariant.
+- *The same properties for the extended models*: `T1W`-`T6W` (`ThmW.lean`,
+  white allocation); `T1MW`-`T6MW` (`ThmMW.lean`, several tracing workers);
+  `T1MH`, `T2MH`, `T4MH`, `T5MH` (`MWHand.lean`, scans handed between
+  workers); `T1p`-`T6p` and `copy_enabled` (`ThmDP.lean`, racing copies and
+  copying at resume); `derived_T1` (`Derived.lean`, derived pointers);
+  `stack_T1` (`StackCopy.lean`, stack copies); `large_T1` (`Large.lean`,
+  large objects); `T2r` and `afl_enabled` (`XAssist.lean`, evacuation
+  assists); `DT1`-`DT6` and `DT5_dev` (`DevThm.lean`) and `LDT1`-`LDT6`
+  (`DevLThm.lean`), with device buffers.
+- *Reference compare and compare-and-swap*: `eq_sound`, `cs_sound`,
+  `cs_sound_reach` (`CS.lean`) and `eq_sound_a`, `cs_sound_a` (`CSA.lean`).
+  Two references compared modulo colour are equal if and only if they
+  denote the same object, and a successful compare-and-swap compares
+  references to the same object.
+- *Liveness*, under premises that are hypotheses of each theorem (weak
+  fairness on effects, a round abandoned only after it has failed, finite
+  frontiers, and for `mark_endsMH` that, while tracing lasts, each object's
+  scan is handed off finitely often): marking ends (`mark_ends`,
+  `Progress.lean`; `mark_endsMW` and `mark_endsMH`, `ProgressMW4.lean`,
+  with the bounds `liveMW_bnd`, `PStepMW.lean`, and `rstageMW_le`,
+  `ProgressMW3.lean`); the handshakes end (`hs_ends`, `hs3_ends`,
+  `Handshake.lean`; `hsF_ends`, `HandshakeB.lean`); the copy phase ends
+  (`copy_ends`, `CopyEnds.lean`); and reading the counters one at a time
+  gives the same conclusion as reading them together (`ragged`,
+  `Ragged.lean`; `raggedMW`, `RaggedMW.lean`).
+- *The out-of-memory backstop*: `abort_justified` (`Backstop.lean`),
+  `choose_follows` and `wake_or_abort` (`BackstopB.lean`),
+  `choose_followsMW` (`BackstopMW.lean`), `abort_justifiedMW` and
+  `wake_or_abortMW` (`AbortMW.lean`). After a choice of the evacuation set,
+  every address not available for allocation lies in a region of that set,
+  in a young region, or in a region holding an object reachable in this
+  cycle, so an abort for a full heap is justified.
+- *Sizes and reserves*: `float_le`, `rsv_ok`, `copy_enabled_rsv`,
+  `copy_enabled_rsv_nt`, `copy_enabled_sz` (`VarDPSz.lean`). The words held
+  by copies in flight are at most `(nt + nw) x omax`, the copy reserve is
+  never overdrawn, and under the reserve condition a worker can always copy
+  a reachable object of the evacuation set. `handler_pins_le` and
+  `handler_pins_none` (`ThmR1.lean`) bound the objects that handlers pin.
+- *Device buffers* (the models of `Dev.lean`, `DevS.lean` and `DevL.lean`):
+  `DB0`-`DB3` and `lend_ok` (`DevThm.lean`), `LDB1`, `LDB2` and
+  `reclaim_2_enforced` (`DevLThm.lean`). A buffer lent to a device is not
+  reclaimed while it is lent, so a device write lands in allocated pages.
+- *Counterexamples*: the 21 modules `Cex*.lean`, `DevCex.lean`,
+  `DevSCex.lean` and `DevLCex.lean` build concrete runs in which a rejected
+  rule breaks a theorem, for example `CexF4.lost_object` (allocating black
+  from the start of the cycle loses a reachable object: `T2` and `T4`
+  fail), `CexF5.use_after_free` and `CexLive.livelock`. They show which
+  guards and obligations the theorems need.
+- *Witnesses*: the 16 modules `Witness*.lean`, `DevWitness.lean` and
+  `DevSWitness.lean` build runs that satisfy the theorems' hypotheses (for
+  example `witnessA`: two full cycles with a copy, a heal through the
+  forwarding entry, and the release of the old address), so the hypotheses
+  are not contradictory and the theorems are not vacuous.
+
+**Axioms.** No file under `Binman/` contains `sorry`, `admit`,
+`native_decide` or an `axiom` declaration. The modules `Binman/Axioms*.lean`,
+`Binman/DevAxioms.lean`, `Binman/DevSAxioms.lean` and
+`Binman/DevLAxioms.lean` print the axioms of the main theorems
+(`#print axioms`) when they are built; every list contains only `propext`,
+`Classical.choice` and `Quot.sound`.
+
+**What the theorems assume.** The theorems hold for the model. They say
+something about a runtime only if that runtime implements the model's steps
+and meets the obligations in `Binman/GUARDS.md`. That file classifies each
+conjunct of each step's guard as observable (the acting agent tests it by
+reading its own state) or as an obligation (a fact about the whole system
+that the implementation must make true by construction), lists the
+obligations (dispatch only after an epoch flip, exact acknowledgement
+counts, the stack frontier, allocation outside the evacuation set, threads
+as objects, derived pointers, stack copies, large objects, device buffers,
+and more), and lists the model's abstractions, such as which operations the
+model treats as one atomic step. A runtime that breaks an obligation is
+outside the theorems; for several obligations a counterexample shows the
+loss (for example the reload of a spawned thread's arguments, `CexSp`).
+
+**What is not modelled.** A locative base read by separate loads with a
+safe point between them, the `in-cycle` drive of ragged checkpoints (only
+the `always` drive is modelled), page tables (the model frees memory a
+whole region at a time and does not model mapping or unmapping), and the
+liveness of evacuation assists. `handler_pins_le` bounds handler pins
+relative to the evacuation set; a figure for a real workload needs a
+measurement of a runtime.
+
+**What is not claimed.** The runtime collector is not built. The runtime
+in this release has no collector and collects nothing, and nothing at run
+time reads the GC tables scc emits ("5. Scope and caveats"). Nothing in
+this section is a claim about running code, about scc's output, or about
+any certificate in §1, and no scc statement depends on `Binman`. `Binman`
+is not part of the trusted base (§3): no file under `Binman/` matches the
+trusted filter of `tools/trusted_check.sh`, `Binman` imports nothing
+outside itself, and no other library imports it.
+
+**Building.** `lake build Binman` builds `Binman` and every module under
+`Binman/`: 148 modules, `Binman.Joint` included, which imports every module
+together so that a duplicate declaration is a build error. It is not a
+default target, so `lake build` does not build it. The library sets
+`autoImplicit` and `relaxedAutoImplicit` back to Lean's defaults for its
+own modules (`lakefile.toml`). The axiom lists appear as `info:` lines in
+the build output. `tools/binman_joint.sh` regenerates `Binman/Joint.lean`
+when a module is added.
 
 ## 0. The claim
 
@@ -2008,7 +2166,7 @@ under 1 GB in our build. No other module it builds needs more than 3.2 GiB (meas
 
 **Certifying a fresh build** (`Accepted0`/`Accepted1` programs,
 `hello1.w`, and `wake.w` and `hello.w` on both ISAs at their checked-in executables). The last line is the verdict, followed by time and peak RssAnon
-of the checking Lean process (from a `Scc/Test/certify_test.sh` run (measured on 0cdb45a9's code; not re-measured, as the citation re-pointing changes no code); the two `frame0.w` rows were measured for the previous release, not re-measured for this one):
+of the checking Lean process (from a `Scc/Test/certify_test.sh` run (measured on 0cdb45a9's code; not re-measured, as neither the citation re-pointing nor the binman model changes code that it runs); the two `frame0.w` rows were measured for the previous release, not re-measured for this one):
 
 | Command | Verdict |
 |---|---|
@@ -2046,7 +2204,7 @@ times in the table are with it built.
 - Every `#print axioms` of a §1 final: `propext`, `Classical.choice` and
   `Quot.sound` (previous release; not re-measured) (88 names in 35 modules; of the other names this note lists, `hlo`, `ret0_codeEnd` and `wakeSrc_eq` depend on no axiom, `hnz` and `hz_H` on `propext` only, and the definitions `codeEnd` and `Λe` on none);
   `#print axioms` (previous release; not re-measured) over every theorem of the 12 certificate modules `Spike/Test/Cert/*.lean` (4112 names) and over the 600 Kraken theorems that `Kraken/Examples/LockFree/THEOREMS.md` names reports no other axiom, except that the 13 Stage 1 instances of `Theorems{AArch64,X64}.lean` also depend on the compiled explorer through `native_decide`, as that file states.
-- `Scc/Test/run.sh` (measured on 0cdb45a9's code; not re-measured, as the citation re-pointing changes no code), each ISA (x86-64 and AArch64 alike): 190 checks,
+- `Scc/Test/run.sh` (measured on 0cdb45a9's code; not re-measured, as neither the citation re-pointing nor the binman model changes code that it runs), each ISA (x86-64 and AArch64 alike): 190 checks,
   182 passed, 0 failed, 8 not certifiable; certificates: 33 with
   placement and lowerability checked and no correctness theorem, 8 outside
   (`deeprec`, `growmany`, `spill`, `stackcap`, `stackdepth` and
@@ -2057,12 +2215,12 @@ times in the table are with it built.
   gives the programs correct by theorem.
   The checks include a `--granule` run of each of the 41 programs; `run.sh` checks no
   granule certificate.
-- `Scc/Test/blocks.sh --check` (measured on 0cdb45a9's code; not re-measured, as the citation re-pointing changes no code): 82 passed; `Spike/Gen/drift.sh`: clean;
+- `Scc/Test/blocks.sh --check` (measured on 0cdb45a9's code; not re-measured, as neither the citation re-pointing nor the binman model changes code that it runs): 82 passed; `Spike/Gen/drift.sh`: clean;
   `Scc/Test/elf.sh`: ok; `Scc/Test/elf.sh --relink-check`: ok
   (including the eight `*g/` executables); `Scc/Test/elf.sh --raw-check`:
   ok; `Scc/Test/textalign.sh`: ok (41 programs); all
   measured on 0cdb45a9's code, not re-measured.
-- `Scc/Test/certify_test.sh` (measured on 0cdb45a9's code; not re-measured, as the citation re-pointing changes no code): 175 ok, 0 failed, 0 skipped; on each ISA 8 programs correct by theorem (verdict 0 at `run.sh`'s link, `--instantiate`: `call1`, `chain5`, `hello`, `hello1`, `hello1L`, `ifsub1`, `ret0`, `wake`), with `lake env`
+- `Scc/Test/certify_test.sh` (measured on 0cdb45a9's code; not re-measured, as neither the citation re-pointing nor the binman model changes code that it runs): 175 ok, 0 failed, 0 skipped; on each ISA 8 programs correct by theorem (verdict 0 at `run.sh`'s link, `--instantiate`: `call1`, `chain5`, `hello`, `hello1`, `hello1L`, `ifsub1`, `ret0`, `wake`), with `lake env`
   processes allowed 6 GiB (`KRAKEN_ENV_MAX=6G`, as in `tools/quick_gate.sh`),
   without
   `CERTIFY_TEST_SKIP_MISSING` (including the `--granule` cases: `ret0` on
@@ -2086,6 +2244,10 @@ times in the table are with it built.
 - `tools/trusted_check.sh` at the release commit: no difference from
   `tools/trusted_paths.md5` (5868 trusted files, 131 import edges); against
   the previous release, see "Trusted definitions that changed" above.
+- `lake build Binman` (this release; new): 148 modules built from a clean
+  `git archive` of the release commit, rc 0, 0 errors, no `sorry`; 367
+  `#print axioms` lists, each within `propext`, `Classical.choice` and
+  `Quot.sound`, and one theorem that depends on no axiom.
 ## 5. Scope and caveats
 
 In this release `ret0.w` is certified at linked binaries and by `certify.sh
@@ -2123,6 +2285,11 @@ files byte for byte; and, with `--granule`, `Accepted0`/`Accepted1` programs by 
   scc's reference tables stage (`emitTables`) computes for the program
   (next item); this is not a claim about any collector's correctness. Nothing that a
   statement covers reads them at run time, and no statement is about a collector.
+- **The binman model is not connected to scc.** Its theorems ("The binman
+  collector model") are about a model of a planned collector, not about
+  scc's GC tables, scc's output or the runtime, and no statement in §1
+  depends on them. "No statement is about a collector" in this note refers
+  to scc's statements.
 - **GC tables.** A certificate does not run the reference liveness
   iteration. It checks a ranked witness per function
   (`Scc.Cert.Maps.leastOk`: a post-fixpoint whose every slot is justified at
