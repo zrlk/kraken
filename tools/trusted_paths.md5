@@ -5824,7 +5824,8 @@ c517fd2850efe5c59e16a452c4605440  Spike/Test/MapsRtX64Test.lean
 f8cd2d9a05432f1c15936c43f7e9c9a6  Spike/Test/MapsSerX64Test.lean
 e41480ba8d23aece484b08e2c58a74f1  Spike/Test/MapsX64Test.lean
 0369bc8c8b5987dc6e54a9e7a8815574  WeakCore/SceCli.lean
-969d90a895439c822da4bc7bb874ffb0  runtime/efi/stub/entry.asm
+c969f3e5af6392d3b9e11e30cb8a4972  runtime/efi/stub/entry.asm
+4b4a513eb107c161154736f443274422  runtime/efi/stub/gctab_x64.cc
 3540d32d9c262e3b107fcc3d30a8a134  runtime/efi/stub/heal_ord_x64.asm
 1b4e2a79d85eb480b354c5217c6b951d  runtime/efi/stub/heal_ord_x64.h
 52fb82c302678ed6e9d99b0be6f43bd4  runtime/efi/stub/heal_x64.cc
@@ -5833,6 +5834,8 @@ cd60dd53ad6863c5ca63a86196af858d  runtime/efi/stub/heap_x64.cc
 d40a07cf0a187f970ebf1e30260a3212  runtime/efi/stub/heap_x64.h
 93e8d5a349b5c5b5a9135a2a58be331b  runtime/efi/stub/imgb_x64.cc
 ee834918d64c78c27c3d74536a81aa85  runtime/efi/stub/imgb_x64.h
+1643fd8a967674f002739241b08652e6  runtime/efi/stub/rseq_load_x64.cc
+2fadd289975afc208ec8a4f11504db3e  runtime/efi/stub/rseq_x64.h
 d1fb09e4866d0d618cc13953c57934ee  runtime/efi/stub/sha256_core.h
-c2a550df9e0cb222114530544565e79c  tools/runtime_trusted.txt
+82ff3f95ca1d756bb1eb458c57ed0a2a  tools/runtime_trusted.txt
 14dea7a4ce7e56f8ac48668eb46cb058  tools/trusted_check.sh

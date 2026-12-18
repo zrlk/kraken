@@ -8,10 +8,11 @@ tools/trusted_check.sh
 # Interrupt and trap entry: every vector's stub, the IST frames, the drive's #DB entry. Test-only
 # %ifdef arms inside it are pinned with it (an edit to them trips the pin too, by design).
 runtime/efi/stub/entry.asm
-# Placeholder for the rewind of torn-read windows: its loader and refusals are to live in a file
-# of their own, pinned whole, rather than as a range of stub_x64.cc, e.g.
-#   runtime/efi/stub/rseq_load_x64.cc
-# and gctab_x64.cc/.h if the descriptor reader changes there. The packet that adds them adds those lines.
+# The rewind of torn-read windows: the window table's loader and refusals, and the table the
+# interrupt entries' rewind reads; and the GC descriptor reader, whose version check admits a table.
+runtime/efi/stub/rseq_load_x64.cc
+runtime/efi/stub/rseq_x64.h
+runtime/efi/stub/gctab_x64.cc
 # The heap's setup and region table: the heap's spaces, mapped once at setup, and the region table.
 runtime/efi/stub/heap_x64.cc
 runtime/efi/stub/heap_x64.h
