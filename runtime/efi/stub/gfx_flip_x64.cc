@@ -28,6 +28,9 @@
 #include "x64.h"   // rdtsc, __cpuid
 #include "x64_mmu.h"  // AllocatePages, MapWriteCombining
 
+#ifndef KRAKEN_GB_FORCE_DSM
+#define KRAKEN_GB_FORCE_DSM 0  // GB_FORCE_DSM=1 (build.sh): QEMU rows only, never a board image
+#endif
 #if !defined(KRAKEN_BOARD_GFX_FLIP) || !KRAKEN_BOARD_GFX_FLIP || !defined(KRAKEN_GB2_TEST)
 #error "build with runtime/efi/build.sh BOARD_GFX_FLIP=1"
 #endif
@@ -56,6 +59,23 @@ constexpr uint32_t kDisplayIntCtl = 0x44200, kMasterIntr = 0x190010, kFlushCntl 
 constexpr uint32_t kFrmCnt = 0x70040, kFlipCnt = 0x70044;
 constexpr uint32_t kStolenReservedLo = 0x1082C0, kStolenReservedHi = 0x1082C4;
 constexpr uint32_t kVblank = 1u << 0, kFlipDone = 1u << 3, kEnable = 1u << 31;
+// The display's other readers of GGTT entries or stolen memory (TGL PRM Vol.
+// 2c): PLANE_CTL_n_A at 70180h + 100h * (n - 1) and TRANS_CONF_B/C/D, enable
+// bit 31; CUR_CTL_A, mode bits 5:0 (0 = off); FBC_CTL_A, enable bit 31 (its
+// compressed buffer is in stolen memory, found by register, not by an entry).
+constexpr uint32_t kPlaneCtl1 = 0x70180, kCurCtlA = 0x70080, kCurModeA = 0x3F, kFbcCtl = 0x43208;
+constexpr uint32_t kTransConf[3] = {0x71008, 0x72008, 0x73008};
+// The GT's readers (TGL PRM Vol. 2c): RING_BUFFER_CTL of RCS, BCS, VCS0 and
+// VECS0, bit 0 Ring Buffer Enable; a GuC loaded since the last reset leaves
+// GUC_WOPCM_SIZE bit 0 (locked) or DMA_GUC_WOPCM_OFFSET bit 0 (valid) set
+// (runtime/board/guc/guc.c, the board kit's pre-load check). Read without forcewake:
+// a GT in RC6 reads 0, and then no engine is executing.
+constexpr uint32_t kRingCtl[4] = {0x0203C, 0x2203C, 0x1C003C, 0x1C803C};
+constexpr uint32_t kGucStatus = 0xC000, kGucWopcmSize = 0xC050, kGucWopcmOffset = 0xC340;
+// Forcewake acks (gfx_fwpage_core.h; Linux gt/intel_gt_regs.h): GT 130044h,
+// render 0D84h, media VDBOX0 0D50h; printed next to the ring reads so the log
+// shows whether the GT was powered when they were taken. Read only.
+constexpr uint32_t kFwAcks[3] = {0x130044, 0x0D84, 0x0D50};
 
 // Patterns: kP1 on page X, kP1b on the partner page X', kP2 written through
 // the aperture; the buffer is filled with two red XRGB8888 pixels per word.
@@ -71,6 +91,7 @@ constexpr uint32_t kFlips = 120;
 constexpr uint32_t kFlipTimeoutFrames = 8;
 constexpr uint64_t kVblankWindowMs = 10000, kFlipTimeoutMs = 1000, kC1Ms = 100;
 constexpr uint64_t kMaxDsmPages = (256ull << 20) >> 12;  // the part of the DSM searched
+constexpr uint64_t kMaxSaved = 8192;  // GGTT entries a run may overwrite (each saved, then restored)
 
 struct Flip {
   bool ready;
@@ -90,7 +111,8 @@ uint32_t gFlipDone, gFlipsLeft, gVblanks, gSpurious, gGone, gShowingB, gEntries;
 // Flip-done TSC stamps: written by the handler, read after the handler is
 // disarmed (same CPU).
 uint64_t gStamp[kFlips];
-uint64_t gUsed[kMaxDsmPages / 64];  // DSM pages a present GGTT entry points at
+uint64_t gUsed[kMaxDsmPages / 64];  // DSM pages in use (WalkGgtt: any present entry; WalkPlane: the plane's)
+uint64_t gSaved[kMaxSaved];         // the firmware's values of the entries the buffer took
 
 uint32_t R(uint32_t off) { return GfxMmioRead32(gFlip.bar0 + off); }
 void W(uint32_t off, uint32_t v) { GfxMmioWrite32(gFlip.bar0 + off, v); }
@@ -142,29 +164,34 @@ KRAKEN_SCC_ABI void FlipHandler(uint64_t, uint64_t) {
 }
 
 bool Used(uint64_t page) { return (gUsed[page / 64] >> (page % 64)) & 1; }
+void MarkUsed(uint64_t page) { gUsed[page / 64] |= 1ull << (page % 64); }
+void ClearUsed() {
+  for (uint64_t k = 0; k < kMaxDsmPages / 64; ++k) gUsed[k] = 0;
+}
+uint64_t CountUsed() {
+  uint64_t n = 0;
+  for (uint64_t p = 0; p < gFlip.dsm_pages; ++p) n += Used(p) ? 1 : 0;
+  return n;
+}
+bool InReserved(uint64_t page) { return page >= gFlip.rsv_lo && page < gFlip.rsv_hi; }
 
-// Marks the DSM pages every present GGTT entry points at.
-void WalkGgtt(uint64_t entries) {
-  for (uint64_t i = 0; i < entries; ++i) {
-    uint64_t pte = PteAt(i);
-    if ((pte & 1) == 0) continue;
-    uint64_t pa = gfxro::PteAddr(pte);
-    if (pa < gFlip.dsm || pa >= gFlip.dsm + (gFlip.dsm_pages << 12)) continue;
-    uint64_t p = (pa - gFlip.dsm) >> 12;
-    gUsed[p / 64] |= 1ull << (p % 64);
-  }
+// The DSM page a present entry points at; dsm_pages if bit 0 is clear or the
+// address is outside the DSM.
+uint64_t DsmPage(uint64_t pte) {
+  if ((pte & 1) == 0) return gFlip.dsm_pages;
+  uint64_t pa = gfxro::PteAddr(pte);
+  if (pa < gFlip.dsm || pa >= gFlip.dsm + (gFlip.dsm_pages << 12)) return gFlip.dsm_pages;
+  return (pa - gFlip.dsm) >> 12;
 }
 
-// The first run of n DSM pages that no present entry uses, outside the
-// stolen-reserved range; dsm_pages if none.
-uint64_t FreeDsmRun(uint64_t n) {
-  uint64_t run = 0;
-  for (uint64_t p = 0; p < gFlip.dsm_pages; ++p) {
-    bool free = !Used(p) && (p < gFlip.rsv_lo || p >= gFlip.rsv_hi);
-    run = free ? run + 1 : 0;
-    if (run == n) return p + 1 - n;
+// Marks the DSM pages every present GGTT entry points at. On the board
+// (board9-1) this marks every page, so it is the diagnostics' old rule only.
+void WalkGgtt(uint64_t entries) {
+  ClearUsed();
+  for (uint64_t i = 0; i < entries; ++i) {
+    uint64_t p = DsmPage(PteAt(i));
+    if (p != gFlip.dsm_pages) MarkUsed(p);
   }
-  return gFlip.dsm_pages;
 }
 
 bool InPlane(uint64_t i) {
@@ -172,17 +199,220 @@ bool InPlane(uint64_t i) {
   return i >= s && i < s + gFlip.plane_pages;
 }
 
-// The highest run of n non-present GGTT entries below the aperture limit,
+// The firmware writes only the entries it uses; the others hold whatever the
+// memory held, bit 0 included (board9-1: entry fffc read f000f000f000f00 in
+// one boot and 2f000f000f000f00 in the next, and fffd-ffff had bit 0 set). So
+// bit 0 does not say who uses an entry: the display's registers do
+// (ConsumersOff). With plane 1A the only reader, a DSM page is in use iff one
+// of the plane's entries points at it (marked page by page, so the plane need
+// not be contiguous). False, after saying why, if a plane entry is not a
+// present page of the DSM outside its stolen-reserved part.
+bool WalkPlane() {
+  ClearUsed();
+  uint64_t s = gFlip.surf0 >> 12;
+  for (uint64_t i = 0; i < gFlip.plane_pages; ++i) {
+    uint64_t pte = PteAt(s + i), p = DsmPage(pte);
+    if (p == gFlip.dsm_pages || InReserved(p)) {
+      SayHex("gb2: plane GGTT entry ", s + i, "");
+      SayHex(" reads ", pte, ", not a page of the free stolen memory\n");
+      return false;
+    }
+    MarkUsed(p);
+  }
+  return true;
+}
+
+// The first run of n DSM pages not in use, outside the stolen-reserved
+// range; dsm_pages if none.
+uint64_t FreeDsmRun(uint64_t n) {
+  uint64_t run = 0;
+  for (uint64_t p = 0; p < gFlip.dsm_pages; ++p) {
+    bool free = !Used(p) && !InReserved(p);
+    run = free ? run + 1 : 0;
+    if (run == n) return p + 1 - n;
+  }
+  return gFlip.dsm_pages;
+}
+
+// Whether a run may take entry i (it is saved and restored): not if the plane
+// scans it. With the display's other readers and the engines off
+// (ConsumersOff) nothing reads any other entry, and overwriting an entry
+// never touches the page it pointed at, whatever its bits say (garbage
+// included). One belt: not an entry pointing into the stolen-reserved part.
+bool Reusable(uint64_t pte, uint64_t i) {
+  if (InPlane(i)) return false;
+  uint64_t p = DsmPage(pte);
+  return p == gFlip.dsm_pages || !InReserved(p);
+}
+
+// The highest run of n reusable GGTT entries below the aperture limit,
 // starting on a 64-entry (256 KiB) boundary, outside the plane and below
 // `below`; 0 if none.
 uint64_t FreeGgttRun(uint64_t n, uint64_t below) {
   if (below < n + 64) return 0;
   for (uint64_t start = (below - n) & ~63ull; start >= 64; start -= 64) {
     bool ok = true;
-    for (uint64_t i = start; i < start + n && ok; ++i) ok = (PteAt(i) & 1) == 0 && !InPlane(i);
+    for (uint64_t i = start; i < start + n && ok; ++i) ok = Reusable(PteAt(i), i);
     if (ok) return start;
   }
   return 0;
+}
+
+// The display's other readers, read once: planes 2-7 and the cursor of pipe
+// A, transcoders B-D, FBC. True if all are off; otherwise says which.
+bool ConsumersOff() {
+  bool off = true;
+  for (uint32_t k = 1; k < 7; ++k) {
+    uint32_t v = R(kPlaneCtl1 + 0x100 * k);
+    if (v & kEnable) {
+      SayHex("gb2: pipe A plane ", k + 1, "");
+      SayHex(" is on, control ", v);
+      off = false;
+    }
+  }
+  uint32_t cur = R(kCurCtlA);
+  if (cur & kCurModeA) {
+    SayHex("gb2: cursor A is on, control ", cur);
+    off = false;
+  }
+  for (uint32_t t : kTransConf) {
+    uint32_t v = R(t);
+    if (v & kEnable) {
+      SayHex("gb2: transcoder at ", t, "");
+      SayHex(" is on, configuration ", v);
+      off = false;
+    }
+  }
+  uint32_t fbc = R(kFbcCtl);
+  if (fbc & kEnable) {
+    SayHex("gb2: frame buffer compression is on, control ", fbc);
+    off = false;
+  }
+  for (uint32_t r : kRingCtl) {
+    uint32_t v = R(r);
+    if (v & 1) {
+      SayHex("gb2: engine ring at ", r, "");
+      SayHex(" is on, control ", v);
+      off = false;
+    }
+  }
+  uint32_t size = R(kGucWopcmSize), offset = R(kGucWopcmOffset);
+  if ((size & 1) || (offset & 1)) {
+    SayHex("gb2: a GuC was loaded since the last reset: WOPCM size ", size, "");
+    SayHex(", offset ", offset, "");
+    SayHex(", status ", R(kGucStatus));
+    off = false;
+  }
+  SayHex("gb2: readers: plane 2 ", R(kPlaneCtl1 + 0x100), "");
+  SayHex(", cursor ", cur, "");
+  SayHex(", FBC ", fbc, "");
+  SayHex(", rings ", R(kRingCtl[0]), "");
+  for (uint32_t k = 1; k < 4; ++k) SayHex(" ", R(kRingCtl[k]), "");
+  SayHex(", forcewake acks ", R(kFwAcks[0]), "");
+  SayHex(" ", R(kFwAcks[1]), "");
+  SayHex(" ", R(kFwAcks[2]), "");
+  SayHex(", GuC status ", R(kGucStatus), "");
+  SayHex(" WOPCM ", size, "");
+  SayHex(" ", offset);
+  return off;
+}
+
+// One good entry at i (good = clear for the old rule, reusable for the
+// new): the run it extends, and its part from the first 64-entry boundary.
+struct RunMax {
+  uint64_t start = 0, len = 0, max = 0, amax = 0;
+  void Step(uint64_t i, bool good) {
+    if (!good) {
+      len = 0;
+      return;
+    }
+    if (len++ == 0) start = i;
+    if (len > max) max = len;
+    uint64_t a = (start + 63) & ~63ull;
+    if (i + 1 > a && i + 1 - a > amax) amax = i + 1 - a;
+  }
+};
+
+// Diagnostics (board9-1), reads only, before the search: the entries below
+// the search limit, the most common present addresses, and the DSM pages in
+// use under the old rule (every present entry) and the new (the plane's).
+void GgttReport() {
+  uint64_t top = gFlip.g & ~63ull, present = 0, in_dsm = 0, in_rsv = 0, linear = 0;
+  RunMax clear, reuse;
+  uint64_t cand[8] = {}, cnt[8] = {};
+  for (uint64_t i = 0; i < top; ++i) {
+    uint64_t pte = PteAt(i), pa = gfxro::PteAddr(pte), p = DsmPage(pte);
+    bool on = (pte & 1) != 0;
+    clear.Step(i, !on && !InPlane(i));
+    reuse.Step(i, Reusable(pte, i));
+    if (!on) continue;
+    ++present;
+    if (p != gFlip.dsm_pages) ++in_dsm;
+    if (p != gFlip.dsm_pages && InReserved(p)) ++in_rsv;
+    if (pa == gFlip.dsm + (i << 12)) ++linear;
+    // Most common addresses: Misra-Gries candidates, counted exactly below.
+    int k = 0;
+    while (k < 8 && !(cnt[k] != 0 && cand[k] == pa)) ++k;
+    if (k < 8) {
+      ++cnt[k];
+      continue;
+    }
+    for (k = 0; k < 8 && cnt[k] != 0; ++k) {
+    }
+    if (k < 8) {
+      cand[k] = pa;
+      cnt[k] = 1;
+    } else {
+      for (k = 0; k < 8; ++k) --cnt[k];
+    }
+  }
+  for (int k = 0; k < 8; ++k) cnt[k] = 0;
+  for (uint64_t i = 0; i < top; ++i) {
+    uint64_t pte = PteAt(i);
+    if ((pte & 1) == 0) continue;
+    for (int k = 0; k < 8; ++k) cnt[k] += cand[k] == gfxro::PteAddr(pte) ? 1 : 0;
+  }
+  SayHex("gb2: ggtt below ", top, "");
+  SayHex(": present ", present, "");
+  SayHex(", into stolen memory ", in_dsm, "");
+  SayHex(" (reserved part ", in_rsv, ")");
+  SayHex(", linear ", linear);
+  SayHex("gb2: ggtt runs: clear (old rule) longest ", clear.max, "");
+  SayHex(" aligned ", clear.amax, "");
+  SayHex("; reusable (new rule) longest ", reuse.max, "");
+  SayHex(" aligned ", reuse.amax);
+  Say("gb2: ggtt most common present addresses:");
+  for (int r = 0; r < 4; ++r) {
+    int best = -1;
+    for (int k = 0; k < 8; ++k) {
+      if (cnt[k] != 0 && (best < 0 || cnt[k] > cnt[best])) best = k;
+    }
+    if (best < 0) break;
+    SayHex(" ", cand[best], "");
+    SayHex(" x", cnt[best], "");
+    cnt[best] = 0;
+  }
+  Say("\n");
+  WalkGgtt(gfxro::GsmBytes(Cfg(kCfgGgc)) / 8);
+  SayHex("gb2: stolen pages in use: any present entry (old rule) ", CountUsed(), "");
+  SayHex(" of ", gFlip.dsm_pages, "");
+  SayHex("; reserved pages ", gFlip.rsv_lo, "");
+  SayHex("-", gFlip.rsv_hi, "");
+  SayHex(" (STOLEN_RESERVED ", R(kStolenReservedLo) | uint64_t{R(kStolenReservedHi)} << 32, ")\n");
+}
+
+// Before a run takes entries and stolen pages: the diagnostics, then the
+// display's other readers must be off and the plane's entries sound. True if
+// the search may go on, with gUsed = the plane's pages.
+bool PrepareFree() {
+  GgttReport();
+  if (!ConsumersOff()) {
+    Say("gb2: another display reader is on: the free search stops\n");
+    return false;
+  }
+  if (!WalkPlane()) return false;
+  SayHex("gb2: stolen pages in use: the plane's (new rule) ", CountUsed());
+  return true;
 }
 
 // The aperture negative (N-a) and its positive partner. True if the run
@@ -235,29 +465,38 @@ bool ApertureTest() {
   return confined && partner;
 }
 
-// Builds buffer B: free DSM pages behind free GGTT entries, filled through
-// the aperture.
+// Builds buffer B: free DSM pages behind reusable GGTT entries (their
+// values saved for Restore), filled through the aperture.
 bool BuildBuffer() {
-  uint64_t n = gFlip.plane_pages;
+  uint64_t n = gFlip.plane_pages;  // PrepareFree ran before the aperture test
+  if (n > kMaxSaved) {
+    SayHex("gb2: the plane is too large to save its entries, pages ", n);
+    return false;
+  }
   uint64_t index = FreeGgttRun(n, gFlip.g & ~63ull);
   if (index == 0) {
     SayHex("gb2: no free GGTT entries for a buffer of pages ", n);
     return false;
   }
-  if (DmarReservedOverlaps(gFlip.dsm, gFlip.dsm + (gFlip.dsm_pages << 12))) {
+  if (DmarReservedOverlaps(gFlip.dsm, gFlip.dsm + (gFlip.dsm_pages << 12)) || KRAKEN_GB_FORCE_DSM) {
     // The board: the stolen memory is reserved memory the remapping unit
-    // maps for 00:02.0, so the buffer is free stolen pages.
-    WalkGgtt(gfxro::GsmBytes(Cfg(kCfgGgc)) / 8);
+    // maps for 00:02.0, so the buffer is free stolen pages (gUsed: the
+    // plane's, PrepareFree).
     uint64_t first = FreeDsmRun(n);
     if (first == gFlip.dsm_pages) {
       SayHex("gb2: no free stolen memory for a buffer of pages ", n);
       return false;
     }
     gFlip.b_dsm = gFlip.dsm + (first << 12);
+    if (KRAKEN_GB_FORCE_DSM) {  // QEMU: no reserved region, so the test mapping stands in for it
+      for (uint64_t i = 0; i < n; ++i) DmarTestMapPage(kGpu, gFlip.b_dsm + (i << 12));
+      Say("gb2: GB_FORCE_DSM: the stolen-memory path with test mappings (QEMU only)\n");
+    }
   } else {
     // No reserved memory region covers the stolen memory (QEMU's DMAR has
     // none), so the unit does not map it: the buffer is RAM, mapped for
     // 00:02.0 page by page with the test mapping.
+    SayHex("gb2: free stolen memory (not used here) at page ", FreeDsmRun(n));
     gFlip.b_dsm = AllocatePages(n);
     gFlip.b_ram = true;
     for (uint64_t i = 0; i < n; ++i) DmarTestMapPage(kGpu, gFlip.b_dsm + (i << 12));
@@ -265,15 +504,19 @@ bool BuildBuffer() {
   }
   gFlip.b_index = index;
   gFlip.b_pages = n;
+  for (uint64_t i = 0; i < n; ++i) gSaved[i] = PteAt(index + i);
   for (uint64_t i = 0; i < n; ++i) SetPte(index + i, (gFlip.b_dsm + (i << 12)) | 1);
   FlushGgtt();
   MapWriteCombining(gFlip.aperture + (index << 12), n << 12);
-  if (gFlip.b_ram) {
+  if (gFlip.b_ram || KRAKEN_GB_FORCE_DSM) {
     // QEMU: each aperture store is one message to the device model, too
     // slow for the whole buffer; the CPU fills the RAM pages (flushed, the
     // model reads memory) and only the first page goes through the
-    // aperture.
-    for (uint64_t i = 1; i < n; ++i) GfxFillFlushPage(gFlip.b_dsm + (i << 12), kFill);
+    // aperture. GB_FORCE_DSM: only the first page (the stolen pages are
+    // not mapped for the CPU).
+    if (gFlip.b_ram) {
+      for (uint64_t i = 1; i < n; ++i) GfxFillFlushPage(gFlip.b_dsm + (i << 12), kFill);
+    }
     GfxWcFillSfence(gFlip.aperture + (index << 12), kFill, 512);
   } else {
     GfxWcFillSfence(gFlip.aperture + (index << 12), kFill, n * 512);
@@ -297,6 +540,17 @@ void Bind() {
   W(kMasterIntr, kEnable);
 }
 
+// The buffer's GGTT entries back to the firmware's values (from every exit
+// path once they are set: Restore, or a stop before the interrupts).
+void RestoreEntries() {
+  for (uint64_t i = 0; i < gFlip.b_pages; ++i) SetPte(gFlip.b_index + i, gSaved[i]);
+  FlushGgtt();
+  uint64_t same = 0;
+  for (uint64_t i = 0; i < gFlip.b_pages; ++i) same += PteAt(gFlip.b_index + i) == gSaved[i] ? 1 : 0;
+  SayHex("gb2: GGTT entries back to the firmware's values ", same, "");
+  SayHex(" of ", gFlip.b_pages);
+}
+
 void Restore() {
   W(kMasterIntr, 0);
   W(kPipeIer, gFlip.ier0);
@@ -306,8 +560,7 @@ void Restore() {
   WaitMsec(50);  // the surface latches at the next vblank
   DisableMsiAndMsix(kGpu);
   DmarClearIrtes(kGpu);
-  for (uint64_t i = 0; i < gFlip.b_pages; ++i) SetPte(gFlip.b_index + i, 0);
-  FlushGgtt();
+  RestoreEntries();
   W(kMasterIntr, gFlip.mstr0 & kEnable);
 }
 
@@ -429,10 +682,16 @@ void GfxFlipSetup() {
   gFlip.ier0 = R(kPipeIer);
   gFlip.dic0 = R(kDisplayIntCtl);
   gFlip.mstr0 = R(kMasterIntr);
-  // The negative's page: the highest non-present entry inside the aperture
-  // and outside the plane.
+  // The negative's page: the highest reusable entry inside the aperture
+  // (Reusable: not the plane's), one with bit 0 clear if there is one; the
+  // buffer's run lies below it (FreeGgttRun), and ApertureTest writes its
+  // value back.
   for (uint64_t i = kAperturePages - 1; i > 0 && gFlip.g == 0; --i) {
-    if ((PteAt(i) & 1) == 0 && !InPlane(i)) gFlip.g = i;
+    uint64_t pte = PteAt(i);
+    if ((pte & 1) == 0 && Reusable(pte, i)) gFlip.g = i;
+  }
+  for (uint64_t i = kAperturePages - 1; i > 0 && gFlip.g == 0; --i) {
+    if (Reusable(PteAt(i), i)) gFlip.g = i;
   }
   if (gFlip.g == 0 || gFlip.plane_pages == 0) {
     Say("gb2: no free GGTT entry in the aperture, or no plane: run left out\n");
@@ -580,6 +839,9 @@ bool P2pProbe(uint64_t target, bool ram) {
 
 void GfxFlipRun() {
   if (!gFlip.ready) return;
+  // The guards and diagnostics come before the first GGTT write (the
+  // aperture test's entry g).
+  if (!PrepareFree()) End("the run stops before any write");
   if (!ApertureTest()) End("the run stops after the aperture test");
   if (KRAKEN_GB2_TEST == 4) {
     bool all = true;
