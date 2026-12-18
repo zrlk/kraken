@@ -858,6 +858,14 @@ if [ "$GB2_TEST" = 4 ] || [ "$GB2_TEST" = 6 ]; then
     echo "BOARD_P2P_TARGETS: at most 8 addresses (the probe's summary holds 8), not $BOARD_P2P_TARGETS" >&2; exit 2
   fi
 fi
+# GB_FORCE_DSM=1 (QEMU rows only, never a board image): the page-flip and
+# cursor images take the stolen-memory path although no reserved region
+# covers the stolen memory (QEMU's DMAR has none), with test mappings.
+GB_FORCE_DSM=${GB_FORCE_DSM:-0}
+case "$GB_FORCE_DSM" in 0|1) ;; *) echo "GB_FORCE_DSM: 0 or 1, not $GB_FORCE_DSM" >&2; exit 2 ;; esac
+if [ "$GB_FORCE_DSM" = 1 ] && [ "$BOARD_GFX_FLIP" != 1 ]; then
+  echo "GB_FORCE_DSM=1: only with BOARD_GFX_FLIP=1" >&2; exit 2
+fi
 if [ "$GB2_TEST" != 0 ] && [ "$BOARD_GFX_FLIP" != 1 ]; then
   echo "GB2_TEST=$GB2_TEST: only with BOARD_GFX_FLIP=1" >&2; exit 2
 fi
@@ -1739,6 +1747,7 @@ isa_config() {
     if [ "$BOARD_GFX_FLIP" = 1 ]; then
       d=$d-gfxflip
       if [ "$GB2_TEST" != 0 ]; then d=$d-t$GB2_TEST; fi
+      if [ "$GB_FORCE_DSM" = 1 ]; then d=$d-fdsm; cflags+=(-DKRAKEN_GB_FORCE_DSM=1); fi
       srcs+=(gfx_flip_x64)
       cflags+=(-DKRAKEN_BOARD_GFX_FLIP=1 "-DKRAKEN_GB2_TEST=$GB2_TEST")
       if [ -n "$BOARD_P2P_TARGETS" ]; then cflags+=("-DKRAKEN_P2P_TARGETS=$BOARD_P2P_TARGETS"); fi
