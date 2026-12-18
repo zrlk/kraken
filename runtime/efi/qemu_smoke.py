@@ -314,13 +314,14 @@ IOAPIC_TEST_LINE = r"^ioapic: write test: 18 writes, select kept and entry maske
 # which runs RawUnit (scc's raw hello1) on a thread: it prints its line
 # through scc_rt_print and ends with scc_rt_exit_process(0), which halts.
 X64_CPUS = 4
-# --smp N: another CPU count for x64 (1 to 4), for the thread tests, whose threads stay on the
-# boot CPU; checks that need the APs (the page self-test's multi-CPU step) want 4.
+# --smp N: another CPU count for x64 (1 to 254), for the thread tests, whose threads stay on the
+# boot CPU, and for the high -smp rows (the GDT and IDT at 253/254 CPUs; give those --mem 512M);
+# checks that need the APs (the page self-test's multi-CPU step) want 4.
 if "--smp" in sys.argv:
     _k = sys.argv.index("--smp")
     X64_CPUS = int(sys.argv[_k + 1])
-    if X64_CPUS not in (1, 2, 3, 4):
-        sys.exit("qemu_smoke: --smp 1 to 4")
+    if not 1 <= X64_CPUS <= 254:
+        sys.exit("qemu_smoke: --smp 1 to 254")
     del sys.argv[_k:_k + 2]
 # --mem SIZE: QEMU's -m for x64 and a64 (default 256M). The frame allocator
 # needs RAM above 4 GiB for its "frame above 4 GiB" check: --mem 6G (QEMU's
@@ -511,6 +512,9 @@ def acs_check(serial):
     return ok, lines
 STACK_NEG_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
                    r"stack pool self-test: reused range zeroed NO, failures 1$")
+# The IDT check (stub_x64.cc, FinishCommonTables): no gate changed between
+# SetupCommonTables filling the IDT and the tables' finish, at any CPU count.
+IDT_LINE = r"^idt: gates changed since filled 0: ok$"
 MIRROR_LINES = (r"^lower half: highest physical address in the memory map [0-9a-f]+\n"
                 r"lower half: mirrored with period 2\^44 [^\n]*$(.|\n)*"
                 r"^lower-half mirror self-test: [^\n]*failures 0$")
@@ -520,7 +524,7 @@ TSC_EXPECT = None
 TSC_LINE = r"(?:tsc: AP [^\n]*\n)?tsc: rate \d+ Hz, invariant (?:yes|no|test), cross-cpu (?:ok|FAIL) \(bound \d+ ticks\)"
 # The kernel's text (frames taken out) from the APs' startup to the unit's
 # start; then the unit's terminal line (TERMINAL_LINE) must end it.
-AFTER_BANNER = {"x64": r"\b%d total CPUs online\s+" % X64_CPUS + TSC_LINE +
+AFTER_BANNER = {"x64": r"\b%x total CPUs online\s+" % X64_CPUS + TSC_LINE +
                 r"\s+EnterRuntime\(\) on BSP\s*BSP entry point\s+"
                 # FrameAllocInit's lines (stub/frame_alloc_x64.cc): the
                 # summary, then one per block.
@@ -3768,6 +3772,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         # The board check halts before the self-test (it runs after the CPUs
         # are set up); it still needs the gc tables line above.
         ok = ok and (mm is not None or board)
+        im = re.search(IDT_LINE, serial, re.M)
+        idt_line = im.group(0) if im else "\n".join(re.findall(r"^idt: [^\n]*$", serial, re.M)) or "idt line MISSING"
+        ok = ok and (im is not None or board)
         sm = re.search(STACK_NEG_LINES if STACK_NEG else STACK_POOL_LINES, serial, re.M)
         stack_lines = sm.group(0) if sm else "stack pool lines MISSING or failures != 0"
         ok = ok and (sm is not None or board)
@@ -3961,6 +3968,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         print("--- gc tables ---\n" + gc_line)
         print("--- cpu features ---\n" + cpu_line)
         print("--- mirrored lower half ---\n" + mirror_lines)
+        print("--- idt ---\n" + idt_line)
         print("--- stack pool ---\n" + stack_lines)
         if pool_line:
             print("--- device memory ---\n" + pool_line)
