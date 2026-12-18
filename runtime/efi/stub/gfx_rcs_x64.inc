@@ -60,28 +60,29 @@ enum WaKind : uint8_t { kMasked, kField, kWrite, kOr, kClr };
 struct Wa {
   uint32_t reg, bits, mask;
   WaKind kind;
-  bool ctx;  // a context register: an LRI in the ring; else MMIO before the GuC load
+  bool ctx;       // a context register: an LRI in the ring; else MMIO before the GuC load
+  uint16_t line;  // its line in intel_workarounds.c (printed: the table's provenance)
 };
 constexpr Wa kWa[] = {
     // gen12_ctx_workarounds_init :715-778 (ctx)
-    {0x7304, 1u << 9, 0, kMasked, true},   // :733 COMMON_SLICE_CHICKEN3 DISABLE_CPS_AWARE_COLOR_PIPE; Wa_1409142259 tgl,dg1,adl-p,adl-n (+10 tags)
-    {0x2580, 2, 6, kField, true},          // :737 CS_CHICKEN1 preempt GPGPU level = thread group; WaDisableGPGPUMidThreadPreemption:gen12
-    {0x6604, 0xE0040000u, 0, kWrite, true},  // :759 FF_MODE2 TDS timer 128, GS timer 224; Wa_16011163337, Wa_1608008084
-    {0x7018, 1u << 13, 0, kMasked, true},  // :767 HIZ_CHICKEN HZ_DEPTH_TEST_LE_GE_OPT_DISABLE; Wa_1806527549 (!dg1)
-    {0x7300, 1u << 6, 0, kMasked, true},   // :770 COMMON_SLICE_CHICKEN4 DISABLE_TDC_LOAD_BALANCING_CALC; Wa_1606376872 (!dg1)
-    {0x5584, 1u << 5, 0, kOr, true},       // :777 WM_CHICKEN2 WAIT_ON_DEPTH_STALL_DONE_DISABLE (fast clears; MCR)
+    {0x7304, 1u << 9, 0, kMasked, true, 733},   // :733 COMMON_SLICE_CHICKEN3 DISABLE_CPS_AWARE_COLOR_PIPE; Wa_1409142259 tgl,dg1,adl-p,adl-n (+10 tags)
+    {0x2580, 2, 6, kField, true, 737},          // :737 CS_CHICKEN1 preempt GPGPU level = thread group; WaDisableGPGPUMidThreadPreemption:gen12
+    {0x6604, 0xE0040000u, 0, kWrite, true, 759},  // :759 FF_MODE2 TDS timer 128, GS timer 224; Wa_16011163337, Wa_1608008084
+    {0x7018, 1u << 13, 0, kMasked, true, 767},  // :767 HIZ_CHICKEN HZ_DEPTH_TEST_LE_GE_OPT_DISABLE; Wa_1806527549 (!dg1)
+    {0x7300, 1u << 6, 0, kMasked, true, 770},   // :770 COMMON_SLICE_CHICKEN4 DISABLE_TDC_LOAD_BALANCING_CALC; Wa_1606376872 (!dg1)
+    {0x5584, 1u << 5, 0, kOr, true, 777},       // :777 WM_CHICKEN2 WAIT_ON_DEPTH_STALL_DONE_DISABLE (fast clears; MCR)
     // rcs_engine_wa_init :2235ff (engine)
-    {0x20EC, 1u << 1, 0, kMasked, false},   // :2287 CS_DEBUG_MODE1 FF_DOP_CLOCK_GATE_DISABLE; Wa_1606700617 tgl,dg1,adl-p
-    {0xE4F4, 1u << 14, 0, kMasked, false},  // :2295 ROW_CHICKEN2 DISABLE_EARLY_READ; Wa_1606931601 tgl,rkl,dg1,adl-s,adl-p (MCR)
-    {0x20A0, 1u << 19, 0, kOr, false},      // :2303 FF_THREAD_MODE TESSELATION_DOP_GATE_DISABLE; Wa_14010919138 rkl,dg1,adl-s,adl-p
-    {0xE18C, 1u << 15, 0, kMasked, false},  // :2307 SAMPLER_MODE ENABLE_SMALLPL; Wa_1406941453 tgl,rkl,dg1,adl-s,adl-p (MCR)
-    {0xE4F4, 1u << 8, 0, kMasked, false},   // :2315 ROW_CHICKEN2 PUSH_CONST_DEREF_HOLD_DIS; Wa_1409804808 (MCR)
-    {0xE48C, 1u << 9, 0, kMasked, false},   // :2319 ROW_CHICKEN4 DISABLE_TDL_PUSH; Wa_14010229206 (MCR)
-    {0x2050, (1u << 7) | (1u << 12), 0, kMasked, false},  // :2330 RING_PSMI_CTL(RCS) WAIT_FOR_EVENT_POWER_DOWN_DISABLE | RC_SEMA_IDLE_MSG_DISABLE; Wa_1607297627
-    {0x20E0, 1u << 14, 0, kMasked, false},  // :2455 FF_SLICE_CS_CHICKEN1 FFSC_PERCTX_PREEMPT_CTRL (gen9+)
+    {0x20EC, 1u << 1, 0, kMasked, false, 2287},   // :2287 CS_DEBUG_MODE1 FF_DOP_CLOCK_GATE_DISABLE; Wa_1606700617 tgl,dg1,adl-p
+    {0xE4F4, 1u << 14, 0, kMasked, false, 2295},  // :2295 ROW_CHICKEN2 DISABLE_EARLY_READ; Wa_1606931601 tgl,rkl,dg1,adl-s,adl-p (MCR)
+    {0x20A0, 1u << 19, 0, kOr, false, 2303},      // :2303 FF_THREAD_MODE TESSELATION_DOP_GATE_DISABLE; Wa_14010919138 rkl,dg1,adl-s,adl-p
+    {0xE18C, 1u << 15, 0, kMasked, false, 2307},  // :2307 SAMPLER_MODE ENABLE_SMALLPL; Wa_1406941453 tgl,rkl,dg1,adl-s,adl-p (MCR)
+    {0xE4F4, 1u << 8, 0, kMasked, false, 2315},   // :2315 ROW_CHICKEN2 PUSH_CONST_DEREF_HOLD_DIS; Wa_1409804808 (MCR)
+    {0xE48C, 1u << 9, 0, kMasked, false, 2319},   // :2319 ROW_CHICKEN4 DISABLE_TDL_PUSH; Wa_14010229206 (MCR)
+    {0x2050, (1u << 7) | (1u << 12), 0, kMasked, false, 2330},  // :2330 RING_PSMI_CTL(RCS) WAIT_FOR_EVENT_POWER_DOWN_DISABLE | RC_SEMA_IDLE_MSG_DISABLE; Wa_1607297627
+    {0x20E0, 1u << 14, 0, kMasked, false, 2455},  // :2455 FF_SLICE_CS_CHICKEN1 FFSC_PERCTX_PREEMPT_CTRL (gen9+)
     // general_render_compute_wa_init :2779ff, add_render_compute_tuning_settings :2724ff (engine)
-    {0xE18C, 1u << 0, 0, kMasked, false},   // :2800 SAMPLER_MODE INDIRECT_STATE_BASE_ADDR_OVERRIDE (gen11+, not a Wa) (MCR)
-    {0xB004, 1u << 7, 0, kClr, false},      // :2742 GARBCNTL BUS_HASH_CTL_BIT_EXC cleared (gen12 < 12.55)
+    {0xE18C, 1u << 0, 0, kMasked, false, 2800},   // :2800 SAMPLER_MODE INDIRECT_STATE_BASE_ADDR_OVERRIDE (gen11+, not a Wa) (MCR)
+    {0xB004, 1u << 7, 0, kClr, false, 2742},      // :2742 GARBCNTL BUS_HASH_CTL_BIT_EXC cleared (gen12 < 12.55)
 };
 constexpr uint32_t kWaN = sizeof(kWa) / sizeof(kWa[0]);
 constexpr bool kWaOn = KRAKEN_GB6_TEST != 1;
@@ -94,6 +95,12 @@ constexpr uint64_t kHeapPages = kRVb + kRVbPages - kRKern;
 constexpr uint32_t kKernFlat = 0x400;     // ps_flat's offset from the instruction base
 constexpr uint32_t kVbCube = 0x100;       // the cube's vertices in the vertex page
 constexpr uint32_t kCtxRcs = 6;
+// Each breadcrumb wait: on the board both draws are expected well under
+// 10 ms (some 350000 pixels of flat or sampled fill on a 32-EU GT [I]; the
+// copy engine's batch, GB-5, is the board's first reference); 3 s each is
+// a margin of more than 300x, so a slow first draw (context restore,
+// pipeline warm-up) is not read as a hang. The times are printed.
+constexpr uint64_t kRcsCrumbMs = 3000;
 constexpr uint32_t kCrumbW2 = 0x00D4A3C6u, kCrumbCube = 0x00D4A3C7u;
 constexpr uint32_t kCrumbW2Off = 0x180, kCrumbCubeOff = 0x190, kScratchOff = 0x1C0;
 // W2: 512 x 512 from the square (its top-left at kOx, kOy) to the right of
@@ -212,6 +219,17 @@ bool RcsEngine() {
   SayHex(" of ", kWaN, "");
   SayHex(" (engine by MMIO ", gR.wa_eng, "");
   SayHex(", context in the ring ", gR.wa_ctx, ")\n");
+  Say("gb6: workaround table: Linux 7.4-rc4 drivers/gpu/drm/i915/gt/intel_workarounds.c lines");
+  for (uint32_t i = 0; i < kWaN; ++i) {
+    char d[8];
+    int n = 0;
+    for (uint32_t v = kWa[i].line; v != 0; v /= 10) d[n++] = static_cast<char>('0' + v % 10);
+    char t[10] = {' '};
+    for (int j = 0; j < n; ++j) t[1 + j] = d[n - 1 - j];
+    t[1 + n] = 0;
+    Say(t);
+  }
+  Say(" (decimal)\n");
   if (!kWaOn) Say("gb6: GB6_TEST=1: no workarounds (the U15 variant)\n");
   return true;
 }
@@ -439,7 +457,7 @@ void RcsLrc(uint32_t tail) {
 }
 
 bool WaitCrumb(uint32_t off, uint32_t v) {
-  Bound b(kBatchMs);
+  Bound b(kRcsCrumbMs);
   while (Uc32(gW.l.hwsp, off) != v) {
     if (b.Over()) return false;
   }
@@ -507,6 +525,7 @@ void RcsRun() {
   gR.ran = true;
   gR.ctx_on = G2hIs(kAModeDone, kCtxRcs, 1, 4);
   gR.w2 = KRAKEN_GB6_TEST == 4 ? false : WaitCrumb(kCrumbW2Off, kCrumbW2);
+  uint64_t tw = rdtsc();
   gR.cube = WaitCrumb(kCrumbCubeOff, kCrumbCube);
   uint64_t t1 = rdtsc();
   WaitMsec(20);
@@ -522,8 +541,13 @@ void RcsRun() {
   Say(gR.cube ? ", cube breadcrumb landed" : ", no cube breadcrumb");
   Say(gR.cat ? ", CAT error" : "");
   Say(gR.off ? ", disabled and deregistered\n" : ", disable/deregister not confirmed\n");
-  SayHex("gb6: render batch us ", gTicksPerSecond != 0 ? (t1 - t0) * 1000000 / gTicksPerSecond : 0, "");
-  SayHex(", EXECLIST_STATUS ", R(kRcsElStatus), "");
+  auto us = [](uint64_t d) { return gTicksPerSecond != 0 ? d * 1000000 / gTicksPerSecond : 0; };
+  SayHex("gb6: render batch us ", us(t1 - t0), "");
+  SayHex(" (enable to W2 ", us(tw - t0), "");
+  SayHex(", W2 to cube ", us(t1 - tw), "");
+  SayHex("; each wait up to ms ", kRcsCrumbMs, ")");
+  Say("\ngb6: ");
+  SayHex("EXECLIST_STATUS ", R(kRcsElStatus), "");
   SayHex(", RING_FAULT ", R(kRingFault));
 }
 
