@@ -7,6 +7,6 @@ CXX=${HOSTCXX:-clang++}
 NASM=${NASM:-nasm}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-"$NASM" -f elf64 -o "$T/gfx_ord.o" "$HERE/../stub/gfx_ord_x64.asm"
+"$NASM" -f elf64 -dKRAKEN_GFX_GUC -o "$T/gfx_ord.o" "$HERE/../stub/gfx_ord_x64.asm"
 "$CXX" -std=c++17 -Wall -Wextra -Werror -O1 -o "$T/t" "$HERE/gfx_ord_test.cc" "$T/gfx_ord.o"
 "$T/t"

@@ -12,6 +12,7 @@ void GfxMmioWrite64(uint64_t p, uint64_t v);
 void GfxWcFillSfence(uint64_t dst, uint64_t pattern, uint64_t words);
 void GfxFillFlushPage(uint64_t page, uint64_t pattern);
 uint32_t GfxFlushRead32(uint64_t p);
+void GfxWcCopySfence(uint64_t dst, uint64_t src, uint64_t words);
 }
 
 static int failures = 0;
@@ -42,6 +43,20 @@ int main() {
   for (int i = 0; i < 512; ++i) all = all && page[i] == 0xA5A5A5A5DEADBEEFull;
   Expect(all, "fill+flush: the whole page, nothing past it");
   Expect(GfxFlushRead32(A(&page[7])) == 0xDEADBEEFu, "flush+read: the stored value");
+
+  // Copy: exactly count words, the source unchanged, nothing past dst.
+  static uint64_t src[513], dst[513 + 2];
+  for (int i = 0; i < 513; ++i) src[i] = 0x0101010101010101ull * (uint64_t)(i & 0xFF) ^ (uint64_t)i << 40;
+  memset(dst, 0xEE, sizeof dst);
+  GfxWcCopySfence(A(&dst[1]), A(src), 1);
+  Expect(dst[1] == src[0] && dst[0] == 0xEEEEEEEEEEEEEEEEull && dst[2] == 0xEEEEEEEEEEEEEEEEull, "wc copy: one word");
+  memset(dst, 0xEE, sizeof dst);
+  GfxWcCopySfence(A(&dst[1]), A(src), 513);
+  bool copy = dst[0] == 0xEEEEEEEEEEEEEEEEull && dst[514] == 0xEEEEEEEEEEEEEEEEull;
+  for (int i = 0; i < 513; ++i) {
+    copy = copy && dst[i + 1] == src[i] && src[i] == (0x0101010101010101ull * (uint64_t)(i & 0xFF) ^ (uint64_t)i << 40);
+  }
+  Expect(copy, "wc copy: 513 words, source unchanged, nothing past dst");
 
   printf("%s\n", failures ? "gfx_ord_test: FAIL" : "gfx_ord_test: PASS");
   return failures ? 1 : 0;
