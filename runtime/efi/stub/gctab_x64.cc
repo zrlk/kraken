@@ -6,6 +6,7 @@
 
 #include "debug.h"
 #include "gcroots_x64.h"
+#include "rseq_x64.h"     // RseqDescVersionOk
 #include "runtime_x64.h"  // SccTcb
 #include "x64.h"          // Cpu, readgsqword
 
@@ -90,7 +91,7 @@ int SccGcFindUnit(uint64_t pc, SccGcUnit* u) {
   if (Rel(w) != reinterpret_cast<uint64_t>(d)) return kSccGcRefused;
   if (d->magic != kSccGcMagic) return kSccGcRefused;
   if (d->version == 1) return kSccGcOldTables;
-  if (d->version != kSccGcDescVersion) return kSccGcRefused;
+  if (!RseqDescVersionOk(d->version)) return kSccGcRefused;
   u->desc = d;
   u->text_start = Rel(&d->text_start);
   u->text_end = Rel(&d->text_end);

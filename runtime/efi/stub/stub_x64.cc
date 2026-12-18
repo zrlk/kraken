@@ -24,6 +24,7 @@
 #include "thread_x64.h"  // ThreadTimerArm, ThreadTimerDisarm (defined here)
 #include "windows_x64.h"  // kUnitWindowBase, kUnitWindowBytes
 #include "gctab_x64.h"
+#include "rseq_x64.h"  // RseqLoad, RseqDescVersionOk
 #include "irq_x64.h"
 #include "line_x64.h"
 #include "ord_x64.h"  // IoApicRead, IoApicWrite
@@ -276,6 +277,7 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
       reinterpret_cast<const int64_t*>(code_lo + kSccGcGranule - 8);
   uint64_t d = reinterpret_cast<uint64_t>(word) + static_cast<uint64_t>(*word);
   bool in_ro = false;
+  uint64_t ro_lo = 0, ro_hi = 0;  // the descriptor's segment (its window table must lie in it too)
   for (uint16_t i = 0; i < phnum; ++i) {
     uint32_t flags = u32(ph(i) + 4);
     if (u32(ph(i)) != kPtLoad || (flags & (kPfW | kPfX)) != 0) continue;
@@ -283,6 +285,8 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
     if (d % 8 == 0 && d >= seg && len >= sizeof(SccGcDesc) &&
         d - seg <= len - sizeof(SccGcDesc)) {
       in_ro = true;
+      ro_lo = seg;
+      ro_hi = seg + len;
     }
   }
   if (!in_ro) {
@@ -294,7 +298,7 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
     return RefuseRawUnit("its GC tables are from an older compiler: "
                          "recompile the unit");
   }
-  if (desc->magic != kSccGcMagic || desc->version != kSccGcDescVersion) {
+  if (desc->magic != kSccGcMagic || !RseqDescVersionOk(desc->version)) {
     return RefuseRawUnit("its first granule word names no GC table "
                          "descriptor (SCCGCDS1, version 2)");
   }
@@ -309,6 +313,9 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   if (base + entry < text_start || base + entry >= text_end) {
     return RefuseRawUnit("its entry point is outside its GC tables' text");
   }
+  // The restartable sequences' table (rseq_x64.h), checked and installed
+  // before the unit's first instruction and before the APs start.
+  if (const char* why = RseqLoad(desc, text_start, text_end, ro_lo, ro_hi)) return RefuseRawUnit(why);
   KRAKEN_DOM_UNIT_DESC(b, size, d - base, base) gRawUnitCode = {code_lo, code_hi, desc, base + entry};
   FillUnitKabi(reinterpret_cast<SccUnitKabi*>(base + kabi_vaddr));
   Set4kPageReadOnly(base + kabi_vaddr); KRAKEN_TSC_HOOK(TscNoteUnit(b, base)); KRAKEN_UNIT_PERMS_HOOK(b, base);  // TSC=1; UNIT_PERMS=1

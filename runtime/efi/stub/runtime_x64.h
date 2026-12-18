@@ -661,9 +661,9 @@ extern "C" void ThreadYieldAtReturn();
    (DriveEndAtSwitchOut, counted as a switch end). */
 /* drive_active's %gs offset, and drive_routine_end's 16 past it (static_assert in
    thread_x64.cc): the drive's fields come last in Cpu (x64.h), after the SMP ones. */
-#define KRAKEN_DRIVE_ACTIVE_OFF 840
-#define KRAKEN_GS_DRIVE_ACTIVE "%gs:840"
-#define KRAKEN_GS_DRIVE_ROUTINE_END "%gs:856"
+#define KRAKEN_DRIVE_ACTIVE_OFF 1024
+#define KRAKEN_GS_DRIVE_ACTIVE "%gs:1024"
+#define KRAKEN_GS_DRIVE_ROUTINE_END "%gs:1040"
 #if KRAKEN_DRIVE_POLICY && KRAKEN_THREAD_NEG == 6
 #define KRAKEN_DRIVE_END_AT_ENTRY                                             \
   "  cmpq $0, " KRAKEN_GS_DRIVE_ACTIVE "\n  je 4f\n  movq $1, %gs:104\n4:\n"

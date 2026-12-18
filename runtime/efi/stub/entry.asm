@@ -549,8 +549,8 @@ LineSwapClosure:
 %ifdef KRAKEN_DRIVE_POLICY
 ; The drive (thread_x64.cc, "The drive"): Cpu::drive_active and
 ; Cpu::drive_dr7 (static_asserts there).
-DRIVE_ACTIVE equ 840
-DRIVE_DR7 equ 848
+DRIVE_ACTIVE equ 1024
+DRIVE_DR7 equ 1032
         global DriveDbEntry
         extern DriveStop
 %ifdef KRAKEN_DRIVE_C3

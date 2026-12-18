@@ -451,6 +451,24 @@ struct Cpu {
   /// by this CPU's call vector after the IPI's pending word is cleared
   /// (IpiPendingClearThenLoad), and taken back to 0 there (Xchg64).
   alignas(64) uint64_t kill_kick;
+  /// Restartable sequences (rseq_x64.h; entry.asm, RSEQ_REWIND and the
+  /// fallback pass), this CPU's own words, written with interrupts masked
+  /// on this CPU only (the interrupt entries, the pass, the 0xF0 stub,
+  /// ThreadTimerArm's guard reads rseq_fb_act). Two lines of their own at a
+  /// fixed offset (896), the same in every build: the assembler's offsets
+  /// (entry.asm, ord_x64.asm RSEQ_*) are checked by RSEQ_SELFTEST's layout
+  /// line. rseq_fb_r/rseq_fb_c: the window (R, C) of the current streak;
+  /// rseq_fb_n: its interrupt-caused rewinds in a row; rseq_fb_due: a pass
+  /// is due at this interrupt's iretq, for rseq_fb_t (the TCB); rseq_fb_act:
+  /// a pass is live (CR8 raised, the LVT timer on 0xF0); rseq_fb_l: the
+  /// pass length in microseconds (2, doubled at each overrun up to 8).
+  /// Counts: rewinds at interrupt entry, passes, overruns, passes skipped
+  /// (no one-shot timer mode), rewinds at a drive's #DB (want 0).
+  alignas(64) uint64_t rseq_fb_r;
+  uint64_t rseq_fb_c, rseq_fb_n, rseq_fb_due, rseq_fb_t, rseq_fb_act, rseq_fb_l;
+  uint64_t rseq_rewinds;
+  alignas(64) uint64_t rseq_fb;
+  uint64_t rseq_fb_overrun, rseq_fb_skipped, rseq_drive_hits;
 #if KRAKEN_DRIVE_POLICY
   /// The drive (DRIVE_POLICY, build.sh; thread_x64.h, "The drive"), with
   /// interrupts masked on this CPU. Last, so that no offset above moves.
@@ -458,8 +476,9 @@ struct Cpu {
   /// drive_dr7 while the thread runs; every interrupt entry clears DR7 and
   /// its exit sets it again (entry.asm). It is 0 at every switch
   /// (asserted in Resume and at the switch-outs). Offsets fixed for the
-  /// assembler text (static_asserts in thread_x64.cc).
-  uint64_t drive_active;
+  /// assembler text (static_asserts in thread_x64.cc), on a line of their
+  /// own after the restartable sequences' (1024).
+  alignas(64) uint64_t drive_active;
   uint64_t drive_dr7;
   uint64_t drive_routine_end;  // drives a full routine entry ended
   /// The re-drive: queued while a drive is live; when it has fired
