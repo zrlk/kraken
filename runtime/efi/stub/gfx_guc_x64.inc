@@ -113,6 +113,10 @@ constexpr uint32_t kBreadcrumb = 0x00D4A3C0u;
 // Bounds: READY 20 s (run 4), MMIO reply 1 s, identity 1 ms, G2H 1 s, a
 // batch 1 s, forcewake and resets 100 ms; the photo hold.
 constexpr uint64_t kReadyMs = 20000, kReplyMs = 1000, kG2hMs = 1000, kBatchMs = 1000, kPollMs = 100;
+// SLPC: RUNNING (3) comes after the reset's reply; Linux waits up to 5 ms
+// for it (uc/intel_guc_slpc.c slpc_reset, SLPC_RESET_TIMEOUT_MS).
+constexpr uint64_t kSlpcMs = 5;
+constexpr uint32_t kSlpcRunning = 3;
 constexpr uint64_t kHoldS = 10;
 constexpr uint64_t kMinGgtt = 2048;  // GuC objects above the WOPCM and the plane's entries (R-FB3)
 
@@ -771,10 +775,19 @@ void Services() {
   SayHex("gb5: AUTHENTICATE_HUC without a HuC: reply ", Request(huc, 2));
   SayHex("gb5: SET_ENG_UTIL_BUFF reply ", Request(util, 3));
   uint32_t r = Request(reset, 4);
+  uint64_t t0 = rdtsc();
   uint32_t state = Uc32(gW.l.slpc, 4);
+  uint32_t first = state;
+  if (r == Ok(0)) {  // the global state (header dword 1) goes to RUNNING after the reply
+    Bound b(kSlpcMs);
+    while (state != kSlpcRunning && !b.Over()) state = Uc32(gW.l.slpc, 4);
+  }
+  uint64_t us = gTicksPerSecond != 0 ? (rdtsc() - t0) * 1000000 / gTicksPerSecond : 0;
   SayHex("gb5: SLPC reset reply ", r, "");
-  SayHex(", global_state ", state);
-  gW.slpc = r == Ok(0) && state == 3;
+  SayHex(", global_state ", first, "");
+  SayHex(state == kSlpcRunning ? ", RUNNING (3) after us " : ", not RUNNING after us ", us, "");
+  SayHex(" (last state ", state, ")\n");
+  gW.slpc = r == Ok(0) && state == kSlpcRunning;
   uint32_t rp0 = (R(kRpStateCap) & 0xFF) * 50;  // MHz
   if (rp0 != 0) {
     uint32_t mn[4] = {kASlpc, 6u << 8 | 2, 6, rp0}, mx[4] = {kASlpc, 6u << 8 | 2, 7, rp0};
