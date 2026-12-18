@@ -1557,6 +1557,20 @@ size_t gCurrentGDTSize;
 uint64_t* gLongModeGDTP;
 InterruptDescriptor64* gLongModeIDT;
 uint64_t* gLongModeIDTP;
+}  // extern "C"
+
+// The GDTR and IDTR pseudo-descriptors (lgdt/lidt operands, [limit:16]
+// [base:64], word-aligned), each in a 16-byte slot of their own: GDTR in
+// 0-1, IDTR in 2-3 (FinishCommonTables). They used to follow the last TSS in
+// the GDT's page, and with 253 or more CPUs ran past it into the IDT page,
+// which AllocateVirtualAddress puts right after: IDT gates 0 and 1 were
+// overwritten after they had been filled.
+alignas(16) static uint64_t gTablePointers[4];
+// The IDT as SetupCommonTables filled it, compared with the IDT once the
+// tables are finished (FinishCommonTables, the "idt:" line).
+static InterruptDescriptor64 gIdtAsFilled[256];
+
+extern "C" {
 #define ISR_NN(f, n) f(InitIsr##n)
 #define ISR_EXT_P(f, px) \
   ISR_NN(f, px##0)       \
@@ -1955,6 +1969,7 @@ void SetupCommonTables() {
     idt_base[i].type_attributes = 0x8E;  // present | interrupt gate
   }
   gLongModeIDT = idt_base;
+  memcpy(gIdtAsFilled, idt_base, sizeof(gIdtAsFilled));
 }
 
 // Lower half (shared memory): takes at least 16 pages of addresses and
@@ -2106,20 +2121,37 @@ void SetupApLapics() {
 }
 
 void FinishCommonTables() {
-  // [limit:16][base:64], word-aligned.
-  uint16_t* uint_tables_limit = (uint16_t*)(&gCurrentGDT[gCurrentGDTSize]);
+  // [limit:16][base:64], word-aligned, in gTablePointers (not in the
+  // GDT's page). The limit is the last valid byte's offset (SDM Vol. 3A
+  // 3.5.1), as for the IDT below.
+  uint16_t* uint_tables_limit = (uint16_t*)&gTablePointers[0];
   *uint_tables_limit = (char*)&gCurrentGDT[gCurrentGDTSize] -
-                       (char*)&gCurrentGDT[0];  // TODO: -1? (probably)
+                       (char*)&gCurrentGDT[0] - 1;
   uint64_t* uint_tables_ptr = (uint64_t*)(uint_tables_limit + 1);
   *uint_tables_ptr = (uint64_t)&gCurrentGDT[0];
-  gLongModeGDTP = &gCurrentGDT[gCurrentGDTSize];
+  gLongModeGDTP = &gTablePointers[0];
 
-  uint16_t* idt_limit = (uint16_t*)(gLongModeGDTP + 2);
+  uint16_t* idt_limit = (uint16_t*)&gTablePointers[2];
   // The limit should always be one less than an integral multiple of 8.
   *idt_limit = (char*)&gLongModeIDT[256] - (char*)&gLongModeIDT[0] - 1;
   uint64_t* idt_ptr = (uint64_t*)(idt_limit + 1);
   *idt_ptr = (uint64_t)&gLongModeIDT[0];
   gLongModeIDTP = (uint64_t*)idt_limit;
+
+  // Nothing between SetupCommonTables and here may change a gate.
+  uint32_t changed = 0, first = 0;
+  for (uint32_t v = 0; v < 256; ++v) {
+    const uint64_t* now = reinterpret_cast<const uint64_t*>(&gLongModeIDT[v]);
+    const uint64_t* then = reinterpret_cast<const uint64_t*>(&gIdtAsFilled[v]);
+    if ((now[0] != then[0] || now[1] != then[1]) && changed++ == 0) first = v;
+  }
+  DisplayString("idt: gates changed since filled ");
+  DisplayUint64(changed);
+  if (changed != 0) {
+    DisplayString(", the first ");
+    DisplayUint64(first);
+  }
+  DisplayString(changed == 0 ? ": ok\n" : ": WRONG\n");
 }
 
 /// Wait for at least `usecs` usecs.
