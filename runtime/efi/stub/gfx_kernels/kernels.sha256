@@ -1,0 +1,6 @@
+# GB-6 kernel pins (gb6_kernels.py): sha256 of each kernel's instruction
+# words (little-endian, 16 bytes per instruction) as euasm.py assembles
+# the .eus source beside it. A change to a kernel or the assembler changes
+# its pin here, in the same commit, with the reason.
+5279432cd747c9e68d20ecb9c3e53a9df4994dbd9211432deb132e3ce00e4f9e w2_ps
+8d062b54245fe78d2128ccf421fc04ee4e07423bd70a4ec0698373db16b82811 ps_flat

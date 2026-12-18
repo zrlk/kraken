@@ -1,0 +1,13 @@
+; PS-flat (3D0; our kernel, written from the TGL PRM), SIMD16. Writes one
+; colour to every lit pixel: the first attribute's value at vertex 0, which
+; is a0 of its setup data (A = a0 + a1 b1 + a2 b2, Vol 9 attribute setup; a0 at dword 3
+; of each channel's 4, channels x y in g6, z w in g7 with GRF start 6). So
+; the colour is the provoking vertex's (CLIP/SF provoking vertex 0), with
+; no push constants and no interpolation: exact.
+mov.16  g113:f<1>, g6+12:f<0,1,0>
+mov.16  g115:f<1>, g6+28:f<0,1,0>
+mov.16  g117:f<1>, g7+12:f<0,1,0>
+mov.16  g119:f<1>, g7+28:f<0,1,0>
+; Render cache (SFID 5) render target write, SIMD16 single source (type
+; 0Ch, bits 17:14), last render target (bit 12), BTI 0; 8 data registers.
+send.16 sfid=5 dst=null src0=g113 mlen=8 desc=0x31000 @1 eot
