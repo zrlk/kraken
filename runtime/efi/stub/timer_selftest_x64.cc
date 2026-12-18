@@ -370,9 +370,22 @@ void BoundTest(SccTcb* me) {
   // 1. Alone, nobody unparks: each park returns at its bound, not before.
   uint64_t r0 = TestReturns(), t0 = TrimReturns();
   bool ok = true;
-  for (uint64_t i = 0; i < 3; ++i) ok = TimedPark() >= w && ok;
+  uint64_t shortest = ~0ULL, longest = 0;
+  for (uint64_t i = 0; i < 3; ++i) {
+    const uint64_t took = TimedPark();
+    ok = took >= w && ok;
+    if (took < shortest) shortest = took;
+    if (took > longest) longest = took;
+  }
   Check(ok && TestReturns() - r0 == 3 && TimerIdleButTrimmer(),
         "alone: three parks return at their bound, none early; nothing queued after");
+  // Not late either: a one-shot that fires in proportion late (the LAPIC
+  // one-shot's count calibrated too high, stub_x64.cc TimerSetup) makes
+  // every park late, so even the shortest of the three is past 1.25 bounds;
+  // one late park alone (an interrupt held off once) is not this.
+  Show("alone: the shortest park, in percent of the bound", shortest * 100 / w);
+  Show("alone: the longest park, in percent of the bound", longest * 100 / w);
+  Check(shortest <= w + w / 4, "alone: the shortest park returns within 1.25 bounds (else: the timer's calibration)");
 
   // 2. kSleepers spawned threads park kSleeps times each; main parks until
   // they are done. Every return is a bound's, none early.

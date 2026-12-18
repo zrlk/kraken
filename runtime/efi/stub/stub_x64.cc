@@ -1754,7 +1754,12 @@ static __attribute__((noinline)) uint64_t DeepFrame(uint64_t floor) {
 // TSC-deadline mode when CPUID.1:ECX[24] says the CPU has it (LVT timer
 // mode 10b, IA32_TSC_DEADLINE; SDM Vol. 3A 13.5.4.1) and TIMER_LAPIC=1
 // (build.sh) does not force the other; otherwise the LAPIC one-shot, with
-// the count for one period measured against the TSC once.
+// the count for one period measured against the TSC: the median of five
+// 1 ms windows (LapicCalibrate), then checked by one 1 ms one-shot timed
+// in TSC ticks (LapicCheck), recalibrated once if it is off by more than
+// 10%. A single short window could be stretched by a stall between the
+// spin's end and the count's read (QEMU TCG: the vCPU descheduled), and
+// every one-shot of the boot then fired late in proportion.
 #ifndef KRAKEN_TIMER_LAPIC
 #define KRAKEN_TIMER_LAPIC 0
 #endif
@@ -1781,6 +1786,48 @@ static void ArmTick(volatile uint32_t* lapic) {
   }
 }
 
+// The LAPIC count for one period (1 / kTickHz s): five windows of 1 ms,
+// each scaled by the TSC ticks it actually took (read after the count, so
+// a stall before the read widens both); the median. The LVT timer is
+// masked meanwhile (kLapicDisable). Prints the five values' spread.
+static uint32_t LapicCalibrate(volatile uint32_t* lapic) {
+  constexpr int kWindows = 5;
+  const uint64_t period = gTicksPerSecond / kTickHz, window = gTicksPerSecond / 1000;
+  uint64_t v[kWindows];
+  for (int i = 0; i < kWindows; ++i) {
+    ApicWrite(lapic, kLapicTimerInitialCount, 0xFFFFFFFF);
+    const uint64_t start = rdtsc();
+    while (rdtsc() - start < window) cpu_relax();
+    const uint64_t counted = 0xFFFFFFFFu - ApicRead(lapic, kLapicTimerCurrentCount);
+    const uint64_t took = rdtsc() - start;
+    v[i] = counted * period / took;
+    for (int j = i; j > 0 && v[j - 1] > v[j]; --j) {  // insertion: v[0..i] sorted
+      const uint64_t t = v[j]; v[j] = v[j - 1]; v[j - 1] = t;
+    }
+  }
+  ApicWrite(lapic, kLapicTimerInitialCount, 0);
+  DisplayString("timer: LAPIC one-shot: count per period ");
+  DisplayUint64(v[kWindows / 2]);
+  DisplayString(" (median of 5 windows of 1 ms; min ");
+  DisplayUint64(v[0]);
+  DisplayString(", max ");
+  DisplayUint64(v[kWindows - 1]);
+  DisplayString(")\n");
+  return v[kWindows / 2] == 0 ? 1 : static_cast<uint32_t>(v[kWindows / 2] > 0xFFFFFFFFu ? 0xFFFFFFFFu : v[kWindows / 2]);
+}
+
+// One 1 ms one-shot at gTickCount, timed in TSC ticks until the count
+// reaches 0 (the LVT masked: no interrupt): its length in percent of 1 ms.
+static uint64_t LapicCheck(volatile uint32_t* lapic) {
+  const uint64_t ms = gTicksPerSecond / 1000, limit = 10 * ms;
+  const uint64_t start = rdtsc();
+  ApicWrite(lapic, kLapicTimerInitialCount, gTickCount * static_cast<uint32_t>(kTickHz / 1000));
+  while (ApicRead(lapic, kLapicTimerCurrentCount) != 0 && rdtsc() - start < limit) cpu_relax();
+  const uint64_t took = rdtsc() - start;
+  ApicWrite(lapic, kLapicTimerInitialCount, 0);
+  return took * 100 / ms;
+}
+
 // The BSP's timer, unarmed: the mode (and for the LAPIC one-shot the count
 // for one period). The tick builds then start their tick (ArmTick); the
 // others arm it for slices.
@@ -1795,15 +1842,26 @@ static void TimerSetup(volatile uint32_t* lapic) {
     gApic.lvt_tsc_deadline(lapic, kTimerVector | kLvtTimerTscDeadline);
   } else {
     ApicWrite(lapic, kLapicLvtTimer, kTimerVector | kLapicDisable);
-    ApicWrite(lapic, kLapicTimerInitialCount, 0xFFFFFFFF);
-    const uint64_t start = rdtsc();
-    while (rdtsc() - start < gTicksPerSecond / kTickHz) cpu_relax();
-    gTickCount = 0xFFFFFFFF - ApicRead(lapic, kLapicTimerCurrentCount);
-    if (gTickCount == 0) gTickCount = 1;
-    ApicWrite(lapic, kLapicTimerInitialCount, 0);
+    gTickCount = LapicCalibrate(lapic);
+    uint64_t pct = LapicCheck(lapic);
+    bool ok = pct >= 90 && pct <= 110;
+    DisplayString("timer: LAPIC one-shot: a 1 ms one-shot took ");
+    DisplayUint64(pct);
+    DisplayString(ok ? "% of 1 ms (hex): ok\n" : "% of 1 ms (hex): off by more than 10%, calibrating again\n");
+    if (!ok) {
+      gTickCount = LapicCalibrate(lapic);
+      pct = LapicCheck(lapic);
+      ok = pct >= 90 && pct <= 110;
+      DisplayString("timer: LAPIC one-shot: a 1 ms one-shot took ");
+      DisplayUint64(pct);
+      DisplayString(ok ? "% of 1 ms (hex): ok\n" : "% of 1 ms (hex): STILL OFF; one-shots will fire early or late in proportion\n");
+    }
     ApicWrite(lapic, kLapicLvtTimer, kTimerVector);
   }
   gTimerMode = kTickHook ? 0 : gTickTscDeadline ? 1 : 2;
+  // Every boot says which timer it uses (a board photo shows it).
+  DisplayString(kTickHook ? (gTickTscDeadline ? "timer: mode tick (TSC-deadline)\n" : "timer: mode tick (LAPIC one-shot)\n")
+                          : (gTickTscDeadline ? "timer: mode TSC-deadline\n" : "timer: mode LAPIC one-shot\n"));
 }
 
 // Slices (thread_x64.h): ThreadTimerArm and ThreadTimerDisarm are NASM

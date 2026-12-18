@@ -529,8 +529,18 @@ TSC_EXPECT = None
 TSC_LINE = r"(?:tsc: AP [^\n]*\n)?tsc: rate \d+ Hz, invariant (?:yes|no|test), cross-cpu (?:ok|FAIL) \(bound \d+ ticks\)"
 # The kernel's text (frames taken out) from the APs' startup to the unit's
 # start; then the unit's terminal line (TERMINAL_LINE) must end it.
+LAPIC_CAL = r"timer: LAPIC one-shot: count per period [0-9a-f]+ \(median of 5 windows of 1 ms; min [0-9a-f]+, max [0-9a-f]+\)\s+"
 AFTER_BANNER = {"x64": r"\b%x total CPUs online\s+" % X64_UP + TSC_LINE +
                 r"\s+EnterRuntime\(\) on BSP\s*BSP entry point\s+"
+                # The LAPIC one-shot's calibration (stub_x64.cc, TimerSetup; only
+                # without TSC-deadline, as under TCG): the count, then a 1 ms
+                # one-shot within 10% ("ok"), after at most one recalibration. A
+                # boot whose check is STILL OFF matches nothing here: FAIL.
+                r"(?:" + LAPIC_CAL + r"timer: LAPIC one-shot: a 1 ms one-shot took [0-9a-f]+% of 1 ms \(hex\): "
+                r"(?:off by more than 10%, calibrating again\s+" + LAPIC_CAL +
+                r"timer: LAPIC one-shot: a 1 ms one-shot took [0-9a-f]+% of 1 ms \(hex\): )?ok\s+)?"
+                # Then the mode line, which every boot prints (TimerSetup).
+                r"(?:timer: mode (?:TSC-deadline|LAPIC one-shot|tick \((?:TSC-deadline|LAPIC one-shot)\))\s+)?"
                 # FrameAllocInit's lines (stub/frame_alloc_x64.cc): the
                 # summary, then one per block.
                 r"(?:frames: [^\n]*\s+)*"
@@ -3117,6 +3127,7 @@ TIMER_TEST_CHECKS_2 = [
 ]
 TIMER_TEST_CHECKS_3 = [
     "alone: three parks return at their bound, none early; nothing queued after",
+    "alone: the shortest park returns within 1.25 bounds (else: the timer's calibration)",
     "1000 sleepers: every park returns at its bound, none early, each counted",
     "unpark at the bound: both sides win; each permit taken once, a bound's return only when it was left",
     "every CPU's bound returns: the test's threads' and rule L's trimmer's",
