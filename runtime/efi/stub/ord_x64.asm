@@ -491,6 +491,12 @@ TlbGateSelf:
         global gTlbSeenAsm
 gTlbSeenAsm: dq TLB_SEEN
 %endif
+%ifdef KRAKEN_RSEQ_SELFTEST
+; RSEQ_SELFTEST=1 (build.sh): ThreadTimerArm's guard offset, for the layout
+; row (rseq_selftest_x64.cc).
+        global gRseqFbActOrd
+gRseqFbActOrd: dq RSEQ_FB_ACT
+%endif
 
 ; IrqWindow(): interrupts let in for one instruction boundary. STI's
 ; inhibition covers the NOP; the boundary after the NOP admits a pending

@@ -14,7 +14,7 @@
 #include "ord_cpu_x64.h"  // IrqDisable, IdleStiHltCli, IrqWindow
 #include "smp_ord_x64.h"  // Xadd64, Xchg64, Cas64, OrdStore64; the counted defer lock
 #include "stat_x64.h"  // the per-CPU statistics
-#include "rseq_x64.h"  // gRseqTab: the drive skips windows
+#include "rseq_x64.h"  // gRseqTab: the drive skips windows; KRAKEN_RSEQ_TEST_PREEMPTED
 
 extern Cpu gCpus[kMaxCpus];                       // stub_x64.cc
 extern "C" void RuntimeEnterThread();            // runtime.asm
@@ -716,7 +716,7 @@ extern "C" [[noreturn]] void ThreadPreempted() {
   SccTcb* self = c.current;
   ++c.save_held;
   self->state = kThreadRunnable;
-  self->saved = kSavedPreempted; KRAKEN_DRIVE_SAVED_PREEMPTED(c, self);
+  self->saved = kSavedPreempted; KRAKEN_DRIVE_SAVED_PREEMPTED(c, self); KRAKEN_RSEQ_TEST_PREEMPTED(self)
   RqCharge(&c.rq, rdtsc());
   DrainWakes(c);
   RqPutCurr(&c.rq);

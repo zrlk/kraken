@@ -2492,11 +2492,18 @@ isa_config() {
     RSEQ_NASM_DEFS=(); case "${RSEQ_SELFTEST:-0}:${RSEQ_NEG:-none}" in
       0:none) ;;
       1:none|1:no_rewind|1:restart_at_start|1:late|1:commit_incl|1:no_fallback|1:fb_no_restore|1:fb_timer_32|1:fb_arm_through|1:fb_kick_lost|1:fb_wrong_thread)
-        d=$d-rseqtest; RSEQ_NASM_DEFS=(-dKRAKEN_RSEQ_SELFTEST); cflags+=(-DKRAKEN_RSEQ_SELFTEST=1) ;;
+        d=$d-rseqtest; RSEQ_NASM_DEFS=(-dKRAKEN_RSEQ_SELFTEST); cflags+=(-DKRAKEN_RSEQ_SELFTEST=1); srcs+=(rseq_selftest_x64) ;;
       1:drive_step_window)
         if [ "$DRIVE_STEP_N" = 0 ]; then echo "RSEQ_NEG=drive_step_window goes with DRIVE_STEP" >&2; exit 2; fi
-        d=$d-rseqtest; RSEQ_NASM_DEFS=(-dKRAKEN_RSEQ_SELFTEST); cflags+=(-DKRAKEN_RSEQ_SELFTEST=1) ;;
+        d=$d-rseqtest; RSEQ_NASM_DEFS=(-dKRAKEN_RSEQ_SELFTEST); cflags+=(-DKRAKEN_RSEQ_SELFTEST=1); srcs+=(rseq_selftest_x64) ;;
       *) echo "RSEQ_SELFTEST: 0 or 1; RSEQ_NEG (with 1): no_rewind, restart_at_start, late, commit_incl, no_fallback, fb_no_restore, fb_timer_32, fb_arm_through, fb_kick_lost, fb_wrong_thread, drive_step_window" >&2; exit 2 ;; esac
+    # Its main thread replaces the unit's (rseq_selftest_x64.h): not with
+    # another self-test that does.
+    if [ "${RSEQ_SELFTEST:-0}" = 1 ] && { [ "$THREAD_SELFTEST" -ge 2 ] || [ "$LINE_SELFTEST" != 0 ] ||
+       [ "$TIMER_SELFTEST" != 0 ] || [ "$ALARM_SELFTEST" = 1 ] || [ "${DOM_SELFTEST:-0}" -ge 3 ] ||
+       [ "${TLB_SELFTEST:-0}" != 0 ]; }; then
+      echo "RSEQ_SELFTEST=1 replaces the main thread: not with THREAD_SELFTEST >= 2, LINE_SELFTEST, TIMER_SELFTEST, ALARM_SELFTEST, DOM_SELFTEST >= 3 or TLB_SELFTEST" >&2; exit 2
+    fi
     if [ "${RSEQ_NEG:-none}" != none ]; then
       d=$d-rseqneg-$RSEQ_NEG; RSEQ_NASM_DEFS+=("-dKRAKEN_RSEQ_NEG_${RSEQ_NEG^^}"); cflags+=("-DKRAKEN_RSEQ_NEG_${RSEQ_NEG^^}=1")
     fi
@@ -2754,6 +2761,11 @@ build_isa() {
       if [ "$LINE_PLACE_TEST_N" != 0 ]; then line_nasm_defs+=(-dKRAKEN_LINE_PLACE_TEST); fi
       "$NASM" --reproducible -f win64 "${line_nasm_defs[@]}" -o "$d/line_selftest.obj" "$ROOT/runtime/efi/stub/line_selftest.asm"
       objs+=("$d/line_selftest.obj")
+    fi
+    if [ "${RSEQ_SELFTEST:-0}" = 1 ]; then
+      # The restartable sequences' self-test's windows (rseq_selftest_x64.h).
+      "$NASM" --reproducible -f win64 -o "$d/rseq_selftest.obj" "$ROOT/runtime/efi/stub/rseq_selftest.asm"
+      objs+=("$d/rseq_selftest.obj")
     fi
     if [ "$TIMER_SELFTEST" = 4 ]; then
       tl_nasm_defs=()

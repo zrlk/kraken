@@ -268,7 +268,8 @@ controls leave out a map entry, or a frame's save words). The summary lines and 
 
 Not part of the Lean build, the merge gates or Scc/Test: a manual check.
 Policy: `-accel tcg`
-only, run inside `unshare -rn` (no network interfaces; macOS has no unshare, so
+only (with --tcg-insn-tb, `-accel tcg,one-insn-per-tb=on`, for an
+RSEQ_SELFTEST image only), run inside `unshare -rn` (no network interfaces; macOS has no unshare, so
 there only `-nic none` keeps the guest off the network), `-nodefaults -nic
 none`, no host directories or files exposed to the guest except our image.
 
@@ -1222,6 +1223,7 @@ def image_dir(isa, nic):
                         ("-upneg%d" % UNIT_PERMS_NEG if UNIT_PERMS_NEG in (1, 2) else "") +  # 3: the default image
                         ("-pcineg-" + PCI_NEG if PCI_NEG else "") +
                         {0: "", 1: "-tlbtest", 2: "-tlbtest2"}[TLB_TEST] + ("-tlbneg-" + TLB_NEG if TLB_NEG else "") +
+                        ("-rseqtest" if RSEQ_TEST else "") + ("-rseqneg-" + RSEQ_NEG if RSEQ_NEG else "") +
                         ("-colours" if COLOURS else "") + ("-colourneg%d" % COLOUR_NEG if COLOUR_NEG else "") +
                         ("-healtest" if HEAL_TEST else "") +
                         ("-healfault%d" % HEAL_FAULT if HEAL_FAULT and HEAL_TEST else "") +
@@ -1553,7 +1555,8 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
     img = os.path.join(image_dir(isa, nic), "esp.img")
     # Linux: QEMU's data directory for option ROMs (macOS: QEMU's own default).
     roms = [] if MACOS else ["-L", os.path.join(QDIR, "fw")]
-    common = roms + ["-nodefaults", "-nic", "none", "-accel", "tcg", "-display", "none",
+    common = roms + ["-nodefaults", "-nic", "none", "-accel", "tcg,one-insn-per-tb=on" if TCG_INSN_TB else "tcg",
+              "-display", "none",
               "-serial", "file:" + os.path.join(tmp, "serial.txt"), "-m", QEMU_MEM,
               "-no-user-config", "-monitor", "unix:%s,server,nowait" % mon,
               "-drive", "if=none,id=esp,format=raw,snapshot=on,file=" + img,
@@ -3425,6 +3428,51 @@ def tlb_test_check(serial):
     return all(ok for _, ok in checks), [m.group(0)] + ["tlb: %s: %s" % (n, "ok" if ok else "FAILED") for n, ok in checks]
 
 
+# --rseq-test [--rseq-neg NAME] [--tcg-insn-tb]: the restartable sequences' self-test (RSEQ_SELFTEST=1, build.sh;
+# stub/rseq_selftest_x64.h), 3 CPUs or more: its lines "rseq: selftest: ...: ok" or FAILED, then "rseq: selftest done,
+# failures N". --tcg-insn-tb runs QEMU with one instruction per translation block, so that an interrupt can land inside
+# a window (TCG takes interrupts only between blocks): with it, PASS needs every check ok (RSEQ_TEST_CHECKS of them).
+# Without it (the venue control, tb_ctl) the windows are never interrupted inside: PASS needs every check ok but
+# (a) and (d') (no rewind to log), and the rewinds are printed. A negative control (RSEQ_NEG=NAME image) must FAIL the
+# checks RSEQ_NEGS names, and pass those RSEQ_NEG_KEEP names (late: the rewind still precedes the preemption check).
+RSEQ_TEST = False
+RSEQ_NEG = None
+TCG_INSN_TB = False
+RSEQ_TEST_CHECKS = 21
+RSEQ_NEGS = {"no_rewind": ("st_a (b)", "st_a (c)"), "restart_at_start": ("st_a (b)",), "late": ("st_a (c)",),
+             "commit_incl": ("int Y",)}
+RSEQ_NEG_KEEP = {"late": ("st_a (b)",)}
+RSEQ_TB_CTL_FAILS = ("st_a (a)", "(d')")
+
+
+def rseq_test_check(serial):
+    """The RSEQ_SELFTEST image's lines: (ok, the lines)."""
+    lines = re.findall(r"^rseq: selftest[^\n]*$", serial, re.M)
+    checks = [l for l in lines if l.endswith((": ok", ": FAILED"))]
+    failed = [l[len("rseq: selftest: "):] for l in checks if l.endswith(": FAILED")]
+    passed = [l[len("rseq: selftest: "):] for l in checks if l.endswith(": ok")]
+    head = "rseq: selftest: negative control " + (RSEQ_NEG or "none")
+    done = bool(re.search(r"^rseq: selftest done, failures [0-9a-f]+$", serial, re.M))
+    ok = head in lines and done and len(checks) == RSEQ_TEST_CHECKS
+    if RSEQ_NEG:
+        want = [w for w in RSEQ_NEGS[RSEQ_NEG] if not any(f.startswith(w + ":") for f in failed)]
+        keep = [k for k in RSEQ_NEG_KEEP.get(RSEQ_NEG, ()) if not any(p.startswith(k + ":") for p in passed)]
+        ok = ok and not want and not keep
+        lines = lines + ["rseq: negative control %s: wanted FAILED %s: %s" %
+                         (RSEQ_NEG, ", ".join(RSEQ_NEGS[RSEQ_NEG]), "all" if not want else "MISSING " + ", ".join(want))]
+        if RSEQ_NEG in RSEQ_NEG_KEEP:
+            lines.append("rseq: negative control %s: wanted ok %s: %s" %
+                         (RSEQ_NEG, ", ".join(RSEQ_NEG_KEEP[RSEQ_NEG]), "all" if not keep else "FAILED " + ", ".join(keep)))
+    elif TCG_INSN_TB:
+        ok = ok and not failed
+    else:
+        extra = [f for f in failed if not f.startswith(tuple(w + ":" for w in RSEQ_TB_CTL_FAILS))]
+        ok = ok and not extra
+        lines = lines + ["rseq: tb_ctl (default translation blocks): only (a) and (d') may fail: %s" %
+                         ("yes" if not extra else "NO: " + "; ".join(extra))]
+    return ok, lines
+
+
 def alarm_test_check(serial):
     """The ALARM_SELFTEST image's lines: each check ok, in order, then the self-test ok."""
     lines = re.findall(r"^alarm: selftest[^\n]*$", serial, re.M)
@@ -3770,6 +3818,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith(("tlb: ", "tlb probe")))
     if HEAP_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("heap test: "))
+    if RSEQ_TEST:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("rseq: "))
     if TIMER_LINE:
         # The timer line's making and its count at the unit's end (stub/line_x64.h).
         after = "\n".join(l for l in after.splitlines()
@@ -4073,6 +4123,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if HEAP_TEST:
         heap_ok, heap_lines = heap_test_check(serial)
         ok = ok and (heap_ok != bool(HEAP_NEG))  # the negative control must FAIL the check
+    if RSEQ_TEST:
+        rseq_ok, rseq_lines = rseq_test_check(serial)  # a negative control's wanted FAILs are in it
+        ok = ok and rseq_ok
     if isa == "x64":
         smp_ok, smp_lines = smp_check(serial)
         # The refusal must end the run: after it, only the halt's bump-allocator line.
@@ -4203,6 +4256,11 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if HEAP_TEST:
         print("--- heap self-test%s (%s) ---\n" % (" negative control " + HEAP_NEG if HEAP_NEG else "",
                                                "ok" if heap_ok else "FAILED") + "\n".join(heap_lines))
+    if RSEQ_TEST:
+        print("--- restartable sequences test%s, %s (%s) ---\n" %
+              (" negative control " + RSEQ_NEG if RSEQ_NEG else "",
+               "-accel tcg,one-insn-per-tb=on" if TCG_INSN_TB else "-accel tcg (tb_ctl)",
+               "ok" if rseq_ok else "FAILED") + "\n".join(rseq_lines))
     if isa == "x64":
         print("--- smp%s (%s) ---\n" % (" negative control " + SMP_NEG if SMP_NEG else "",
                                        "ok" if smp_ok else "FAILED") + "\n".join(smp_lines))
@@ -4857,6 +4915,22 @@ def main():
         if TLB_NEG not in {1: TLB_NEGS, 2: TLB_NEGS2}.get(TLB_TEST, ()):
             sys.exit("qemu_smoke: --tlb-neg " + ", ".join(TLB_NEGS) + " (with --tlb-test) or " + ", ".join(TLB_NEGS2) +
                      " (with --tlb-test 2)")
+    global RSEQ_TEST, RSEQ_NEG, TCG_INSN_TB
+    if "--rseq-test" in args:
+        args.remove("--rseq-test")
+        RSEQ_TEST = True
+        UNIT["out"], UNIT["end"] = b"", ("exit", 0)
+    if "--rseq-neg" in args:
+        k = args.index("--rseq-neg")
+        args.pop(k)
+        RSEQ_NEG = args.pop(k) if k < len(args) else ""
+        if not RSEQ_TEST or RSEQ_NEG not in RSEQ_NEGS:
+            sys.exit("qemu_smoke: --rseq-neg " + ", ".join(RSEQ_NEGS) + " (with --rseq-test)")
+    if "--tcg-insn-tb" in args:
+        args.remove("--tcg-insn-tb")
+        TCG_INSN_TB = True
+        if not RSEQ_TEST:
+            sys.exit("qemu_smoke: --tcg-insn-tb goes with an RSEQ_SELFTEST image only (--rseq-test)")
     if "--trap-ist1" in args:
         global TRAP_IST1
         TRAP_IST1 = True
@@ -4926,7 +5000,8 @@ def main():
     need = [(LINE_PLACE, 2, "--line-place"), (SMP_TEST, 2, "--smp-test / --smp-neg"),
             (UNIT_STOP_TEST, 2, "--unit-stop-test"), (PAGE_TEST in (2, 3), 3, "--page-test 2/3"),
             (THREAD_TEST == 7 and not SPAWN_STORM, 4, "--thread-test 7"),
-            (THREAD_TEST == 7 and SPAWN_STORM, 2, "--thread-test 7 --spawn-storm")]
+            (THREAD_TEST == 7 and SPAWN_STORM, 2, "--thread-test 7 --spawn-storm"),
+            (RSEQ_TEST, 3, "--rseq-test")]
     for on, cpus, what in need:
         if on and X64_CPUS < cpus:
             sys.exit("qemu_smoke: %s needs %d CPUs or more (--smp %d)" % (what, cpus, X64_CPUS))

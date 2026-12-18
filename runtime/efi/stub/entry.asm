@@ -272,6 +272,10 @@ RSEQ_FB equ 960
 RSEQ_FB_OVERRUN equ 968
 RSEQ_FB_SKIPPED equ 976
 RSEQ_DRIVE_HITS equ 984
+%ifdef KRAKEN_RSEQ_SELFTEST
+CPU_INDEX equ 36           ; Cpu::index
+RSEQ_TEST_CPUS equ 8       ; the CPUs RSEQ_SELFTEST's log covers
+%endif
 CPU_CURRENT equ 72         ; Cpu::current
 RSEQ_K equ 8               ; interrupt-caused rewinds of one window in a row before a pass
 RSEQ_L_MIN equ 2           ; the pass length, us: 2, doubled at each overrun up to 8
@@ -352,6 +356,34 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
   mov rdx, [r8 + rcx * 8 + RSEQ_T_RESTART]
 %endif
   mov [rsp + %1 + 24], rdx
+%ifdef KRAKEN_RSEQ_SELFTEST
+  ; RSEQ_SELFTEST's (d') log, every rewind (interrupt, pass, drive): per
+  ; CPU (gRseqTestLog, 2048 bytes each, the first RSEQ_TEST_CPUS), the
+  ; count, the rewinds whose frame rip (read back) is not restart_i, and
+  ; a ring of 64 (rip before, rip after) pairs that the self-test checks
+  ; with its own bisect (rseq_selftest_x64.cc). rdx and r9 are free here.
+  mov r9d, [gs:CPU_INDEX]
+  cmp r9d, RSEQ_TEST_CPUS
+  jae %%log_done
+  shl r9, 11
+  lea rdx, [rel gRseqTestLog]
+  add r9, rdx
+  inc qword [r9]
+  mov rdx, [rsp + %1 + 24]
+  cmp rdx, [r8 + rcx * 8 + RSEQ_T_RESTART]
+  je %%log_ring
+  inc qword [r9 + 8]
+%%log_ring:
+  push rcx
+  mov rcx, [r9 + 16]
+  inc qword [r9 + 16]
+  and ecx, 63
+  shl ecx, 4
+  mov [r9 + rcx + 32], rax
+  mov [r9 + rcx + 40], rdx
+  pop rcx
+%%log_done:
+%endif
 %if %4
   inc qword [gs:RSEQ_REWINDS]
   mov rdx, [r8 + rcx * 8 + RSEQ_T_RESTART]
@@ -439,6 +471,21 @@ isr_standard_stub:
   movdqa [rsp + 0x50], xmm5
   cld
   sub rsp, 32          ; the callee's shadow space
+%ifdef KRAKEN_RSEQ_SELFTEST
+  ; RSEQ_SELFTEST's check (c): the interrupted rip as the handlers see it
+  ; (rewound, or not: RSEQ_NEG=late, no_rewind), published in this CPU's
+  ; log word 3 for InterruptStub's hook (rseq_selftest_x64.h). rcx is the
+  ; vector; rax and rdx are saved above.
+  mov eax, [gs:CPU_INDEX]
+  cmp eax, RSEQ_TEST_CPUS
+  jae .rseq_test_rip_done
+  shl rax, 11
+  lea rdx, [rel gRseqTestLog]
+  add rax, rdx
+  mov rdx, [rsp + 200]
+  mov [rax + 24], rdx
+.rseq_test_rip_done:
+%endif
   call InterruptStub
   ; The EOI (SDM Vol. 3A 13.8.5) when InterruptStub returned true (al), as
   ; gX2apic says: the xAPIC EOI register, Cpu::lapic ([gs:24]) + 0B0h, := 0
@@ -1239,3 +1286,26 @@ gLineXsaveArea: resb 16384
         global gLineCpu
 gLineCpu: dq gLineXsaveArea, 0
         times 2 * 255 dq 0
+
+%ifdef KRAKEN_RSEQ_SELFTEST
+; RSEQ_SELFTEST=1 (build.sh): the offsets this file uses, for the layout
+; row that compares them with offsetof (rseq_selftest_x64.cc): the Cpu
+; words RSEQ_*, the table's arrays RSEQ_T_*, CPU_CURRENT, CPU_INDEX, and
+; DRIVE_ACTIVE, DRIVE_DR7 (0, 0 without DRIVE_POLICY). Then the (d') log
+; (RSEQ_SLOW).
+        section .data
+        align 8
+        global gRseqAsmOffsets
+gRseqAsmOffsets:
+  dq RSEQ_FB_R, RSEQ_FB_C, RSEQ_FB_N, RSEQ_FB_DUE, RSEQ_FB_T, RSEQ_FB_ACT, RSEQ_FB_L, RSEQ_REWINDS
+  dq RSEQ_FB, RSEQ_FB_OVERRUN, RSEQ_FB_SKIPPED, RSEQ_DRIVE_HITS
+  dq RSEQ_T_RESTART, RSEQ_T_START, RSEQ_T_COMMIT, RSEQ_T_FAIL, RSEQ_T_KIND, CPU_CURRENT, CPU_INDEX
+%ifdef KRAKEN_DRIVE_POLICY
+  dq DRIVE_ACTIVE, DRIVE_DR7
+%else
+  dq 0, 0
+%endif
+        section .bss align=64
+        global gRseqTestLog
+gRseqTestLog: resb RSEQ_TEST_CPUS * 2048
+%endif

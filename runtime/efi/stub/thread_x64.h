@@ -559,7 +559,8 @@ uint64_t KickMarkedCount(uint32_t cpu);
     (defined(KRAKEN_END_HOLD_TEST) && KRAKEN_END_HOLD_TEST >= 3) || \
     (defined(KRAKEN_LINE_STOP_TEST) && KRAKEN_LINE_STOP_TEST) || (defined(KRAKEN_LINE_PLACE_TEST) && KRAKEN_LINE_PLACE_TEST) || (defined(KRAKEN_IR_TO_AP) && KRAKEN_IR_TO_AP) || \
     (defined(KRAKEN_UNIT_STOP_TEST) && KRAKEN_UNIT_STOP_TEST) || \
-    (defined(KRAKEN_ALARM_SELFTEST) && KRAKEN_ALARM_SELFTEST) || (defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20) || (defined(KRAKEN_HEAL_T24) && KRAKEN_HEAL_T24)
+    (defined(KRAKEN_ALARM_SELFTEST) && KRAKEN_ALARM_SELFTEST) || (defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20) || (defined(KRAKEN_HEAL_T24) && KRAKEN_HEAL_T24) || \
+    (defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST)
 #define KRAKEN_SMP_TEST_JOBS 1
 // Asks CPU cpu (in the scheduler) to run job() on a test thread homed there,
 // interrupts masked while job runs; the thread then parks for good and

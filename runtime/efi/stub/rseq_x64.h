@@ -79,4 +79,9 @@ void RseqInstall(const uint64_t* words, uint64_t q, uint64_t base);
    refused (the table is left empty). */
 const char* RseqLoad(const void* desc, uint64_t text_start, uint64_t text_end, uint64_t ro_lo, uint64_t ro_hi);
 
+/* RSEQ_SELFTEST's main thread and hooks (KRAKEN_RSEQ_MAIN_ENTRY,
+   KRAKEN_RSEQ_TEST_IRQ, KRAKEN_RSEQ_TEST_PREEMPTED); empty in every other
+   build. Here, so that the files that use them gain no line. */
+#include "rseq_selftest_x64.h"
+
 #endif  // KRAKEN_EFI_RSEQ_X64_H_
