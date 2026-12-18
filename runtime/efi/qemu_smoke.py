@@ -314,15 +314,20 @@ IOAPIC_TEST_LINE = r"^ioapic: write test: 18 writes, select kept and entry maske
 # which runs RawUnit (scc's raw hello1) on a thread: it prints its line
 # through scc_rt_print and ends with scc_rt_exit_process(0), which halts.
 X64_CPUS = 4
-# --smp N: another CPU count for x64 (1 to 254), for the thread tests, whose threads stay on the
-# boot CPU, and for the high -smp rows (the GDT and IDT at 253/254 CPUs; give those --mem 512M);
-# checks that need the APs (the page self-test's multi-CPU step) want 4.
+# --smp N: another CPU count for x64 (1 to 288), for the thread tests, whose threads stay on the
+# boot CPU, and for the high -smp rows (the GDT and IDT at 253 CPUs and up; give those --mem 512M).
+# Above 254 the firmware hands over in x2APIC mode, whose interrupt remapping needs the IOMMU's
+# extended interrupt mode (eim=on, below). Above kMaxCpus (256) the stub skips the rest ("more
+# than kMaxCpus CPUs; skipped") and brings up 256. Checks that need the APs (the page self-test's
+# multi-CPU step) want 4.
 if "--smp" in sys.argv:
     _k = sys.argv.index("--smp")
     X64_CPUS = int(sys.argv[_k + 1])
-    if not 1 <= X64_CPUS <= 254:
-        sys.exit("qemu_smoke: --smp 1 to 254")
+    if not 1 <= X64_CPUS <= 288:
+        sys.exit("qemu_smoke: --smp 1 to 288")
     del sys.argv[_k:_k + 2]
+# The CPUs the stub brings up: at most kMaxCpus (stub/x64.h).
+X64_UP = min(X64_CPUS, 256)
 # --mem SIZE: QEMU's -m for x64 and a64 (default 256M). The frame allocator
 # needs RAM above 4 GiB for its "frame above 4 GiB" check: --mem 6G (QEMU's
 # PCI hole then splits RAM into a block below 4 GiB and one above).
@@ -524,7 +529,7 @@ TSC_EXPECT = None
 TSC_LINE = r"(?:tsc: AP [^\n]*\n)?tsc: rate \d+ Hz, invariant (?:yes|no|test), cross-cpu (?:ok|FAIL) \(bound \d+ ticks\)"
 # The kernel's text (frames taken out) from the APs' startup to the unit's
 # start; then the unit's terminal line (TERMINAL_LINE) must end it.
-AFTER_BANNER = {"x64": r"\b%x total CPUs online\s+" % X64_CPUS + TSC_LINE +
+AFTER_BANNER = {"x64": r"\b%x total CPUs online\s+" % X64_UP + TSC_LINE +
                 r"\s+EnterRuntime\(\) on BSP\s*BSP entry point\s+"
                 # FrameAllocInit's lines (stub/frame_alloc_x64.cc): the
                 # summary, then one per block.
@@ -1441,8 +1446,9 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
                 "-smp", str(X64_CPUS),
                 # Before the other PCI devices, as QEMU wants.
                 # Interrupt remapping on explicitly (QEMU's default depends on
-                # the accelerator), extended interrupt mode off (xAPIC).
-                "-device", "intel-iommu,intremap=%s,eim=off" % ("off" if NO_INTREMAP else "on") +
+                # the accelerator); extended interrupt mode off (xAPIC) up
+                # to 254 CPUs, on above (x2APIC, --smp).
+                "-device", "intel-iommu,intremap=%s,eim=%s" % ("off" if NO_INTREMAP else "on", "on" if X64_CPUS > 254 else "off") +
                 ("" if cm is None else ",caching-mode=" + cm) +
                 (",snoop-control=on" if SNOOP_CONTROL else ""),
                 "-device", "VGA",
@@ -3063,7 +3069,7 @@ def smp_check(serial):
         (["idle: fs base moved while idle"] if IDLE_NEG else []) + \
         (["a coloured word reached a heap compare"] if IRM_NEG else [])
     panics = [p for p in panics if not any(p.endswith(": " + e) for e in expected)]
-    joined = "smp: %x CPUs in the scheduler, vectors 30/31" % X64_CPUS in lines
+    joined = "smp: %x CPUs in the scheduler, vectors 30/31" % X64_UP in lines
     results = [l for l in lines if l.endswith((": ok", ": FAILED"))]
     done = [l for l in lines if l.startswith("smp selftest: done, failures ")]
     ok = joined and not panics

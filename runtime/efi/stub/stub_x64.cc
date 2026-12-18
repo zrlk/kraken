@@ -1566,6 +1566,10 @@ uint64_t* gLongModeIDTP;
 // which AllocateVirtualAddress puts right after: IDT gates 0 and 1 were
 // overwritten after they had been filled.
 alignas(16) static uint64_t gTablePointers[4];
+// The GDT's pages: null, code and data, then a 16-byte TSS descriptor for
+// each of kMaxCpus CPUs (SetupStacksAndTables), contiguous in the lower
+// half. The GDTR limit is 16 bits, so this holds up to 4094 CPUs.
+constexpr size_t kGdtPages = ((3 + 2 * size_t{kMaxCpus}) * 8 + 0xFFF) / 0x1000;
 // The IDT as SetupCommonTables filled it, compared with the IDT once the
 // tables are finished (FinishCommonTables, the "idt:" line).
 static InterruptDescriptor64 gIdtAsFilled[256];
@@ -1941,9 +1945,12 @@ extern "C" bool InterruptStub(uint64_t vector) {
 }
 
 void SetupCommonTables() {
-  auto table_page = AllocateVirtualAddress(1);
-  auto table_phy = AllocatePages(1);
+  auto table_page = AllocateVirtualAddress(kGdtPages);
+  auto table_phy = AllocatePages(kGdtPages);
   void* tables = Map4kPage(table_page, table_phy, PageType::kWriteBack);
+  for (size_t p = 1; p < kGdtPages; ++p) {
+    Map4kPage(table_page + p * 0x1000, table_phy + p * 0x1000, PageType::kWriteBack);
+  }
   gCurrentGDT = (uint64_t*)tables;
   gCurrentGDT[0] = 0;
   gCurrentGDT[1] = 0x00209A0000000000ULL;
@@ -1987,7 +1994,7 @@ void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit) {
 }
 
 void SetupStacksAndTables(Cpu& cpu) {
-  if (gCurrentGDTSize + 2 > 0x1000 / 8) {
+  if (gCurrentGDTSize + 2 > kGdtPages * 0x1000 / 8) {
     PANIC("GDT too big.");
   }
   // The CPU's kernel stack, where CpuEntryPoint and the kernel run, is
