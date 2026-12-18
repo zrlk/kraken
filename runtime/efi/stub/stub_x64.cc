@@ -71,20 +71,33 @@ extern "C" const uint8_t ApBootstrapEnd[];
 /* The raw unit, an ELF executable of `scc --host raw`, whose path build.sh
    passes (RAW_UNIT; by default Scc/Test/elf/hello1rawx64/hello1, the one for
    hello1.w, uncertified; see Scc/RELEASE.md): RawUnit to RawUnitEnd,
-   read-only, the file byte for byte. 16 KiB aligned (kRawUnitAlign), so its
-   segments (at file offsets 0x10000 and 0x20000, linked by
-   Scc/Test/elf/raw.ld) stay 16 KiB aligned in the buffer and can be mapped
-   in place. The offset in the image is aligned here; the load address is
-   aligned by linking the x64 image with /align:16384 (build.sh), whose
-   section alignment edk2 honours when it places the image, and InitPlatform
-   checks it (CheckRawUnitAligned). As with ApBootstrap, take the length as
-   RawUnitEnd - RawUnit where it is used. */
+   read-only, the file byte for byte. LoadRawUnit maps its read-only
+   segments in place, 4 KiB page by 4 KiB page, so the buffer must be page
+   aligned (kRawUnitAlign), which InitPlatform checks (CheckRawUnitAligned).
+   The offset in the image is 16 KiB aligned here and the x64 image is
+   linked with /align:16384 (build.sh); edk2 (OVMF) honours that section
+   alignment, but some board firmware places the image only page aligned
+   (seen on a board: raw_unit 0x1042e000), and nothing needs more than a
+   page. RAW_UNIT_MISALIGN (build.sh, a test knob) moves RawUnit 4 KiB (1)
+   or 2 KiB (2) off the 16 KiB boundary. As with ApBootstrap, take the
+   length as RawUnitEnd - RawUnit where it is used. */
 #if !defined(KRAKEN_RAW_UNIT)
 #error "build with runtime/efi/build.sh: it defines the raw unit's path"
 #endif
+#if !defined(KRAKEN_RAW_UNIT_MISALIGN)
+#define KRAKEN_RAW_UNIT_MISALIGN 0
+#endif
+#if KRAKEN_RAW_UNIT_MISALIGN == 1
+#define KRAKEN_RAW_UNIT_PAD ".space 4096\n"
+#elif KRAKEN_RAW_UNIT_MISALIGN == 2
+#define KRAKEN_RAW_UNIT_PAD ".space 2048\n"
+#else
+#define KRAKEN_RAW_UNIT_PAD ""
+#endif
 __asm__(
     ".section .rdata,\"dr\"\n"
-    ".p2align 14\n"  // kRawUnitAlign
+    ".p2align 14\n"  // 16 KiB in the image (see above; the check needs only kRawUnitAlign)
+    KRAKEN_RAW_UNIT_PAD
     ".globl RawUnit\n"
     "RawUnit:\n"
     ".incbin \"" KRAKEN_RAW_UNIT
@@ -94,7 +107,7 @@ __asm__(
     ".text\n");
 extern "C" const uint8_t RawUnit[];
 extern "C" const uint8_t RawUnitEnd[];
-constexpr uint64_t kRawUnitAlign = 16384;
+constexpr uint64_t kRawUnitAlign = 4096;  // LoadRawUnit maps it page by page
 
 // Refuses a raw unit (LoadRawUnit): says why, and returns nullptr.
 static const uint8_t* RefuseRawUnit(const char* why) {
@@ -520,17 +533,20 @@ static EFI_STATUS CheckLoadedBelow4G(EFI_SYSTEM_TABLE* system_table) {
   return EFI_SUCCESS;
 }
 
-/* The firmware picks the load address; RawUnit is aligned only if it kept
-   the image's section alignment (see RawUnit). */
-// nb: we care that the image is severely aligned because we use that to get
-// access to the descriptor table for the program granule (by stuffing a pointer
-// at the very end). as it turns out we have to break long procedures anyhow,
-// since that would be a way to starve the collector, so everyone wins (loses)!
+/* The firmware picks the load address; RawUnit must be page aligned (see
+   RawUnit), which it is wherever the firmware put the image page aligned.
+   16 KiB is not needed: the read-only segments are mapped 4 KiB by 4 KiB,
+   and the granule word at the end of each 64 KiB text granule is read
+   through the unit window's address (LoadRawUnit), not the buffer's. The
+   line says whether the firmware kept the 16 KiB section alignment. */
 static EFI_STATUS CheckRawUnitAligned(EFI_SYSTEM_TABLE* system_table) {
   uint64_t raw_unit = reinterpret_cast<uint64_t>(RawUnit);
   DV(raw_unit);
+  DisplayString("raw unit at ");
+  DisplayUint64(raw_unit);
+  DisplayString(raw_unit % 16384 == 0 ? " (16 KiB aligned: yes)\n" : " (16 KiB aligned: no)\n");
   if (raw_unit % kRawUnitAlign != 0) {
-    EFIConOut(system_table, u"RawUnit is not 16 KiB aligned\r\n");
+    EFIConOut(system_table, u"RawUnit is not page aligned\r\n");
     return EFI_LOAD_ERROR;
   }
   return EFI_SUCCESS;

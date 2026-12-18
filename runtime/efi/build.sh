@@ -645,6 +645,12 @@
 #         time after the first, which the loader must refuse: there is one
 #         unit window (stub/windows_x64.h); qemu_smoke.py --reload-test
 #         checks the refusal. The default (0) loads it once.
+# RAW_UNIT_MISALIGN=1 or 2 (x64; a test knob, directory suffix -rumis1/2)
+#         puts RawUnit 4 KiB (1) or 2 KiB (2) past a 16 KiB boundary in the
+#         image, as firmware that places the image only page aligned can
+#         leave it: 1 must boot and run the unit; 2 must be refused by
+#         InitPlatform (stub_x64.cc, CheckRawUnitAligned). The default (0)
+#         leaves RawUnit 16 KiB aligned in the image.
 # GC_VERIFY=1 makes the x64 image mark and verify at each call of
 #         scc_rt_alloc and scc_rt_print (stub/gcmark_x64.h): it walks the
 #         thread's roots from the unit's GC tables, marks what they reach,
@@ -793,6 +799,8 @@ RAW_UNIT=$(cd "$(dirname "$RAW_UNIT")" && pwd)/$(basename "$RAW_UNIT")
 RAW_UNIT_START=${RAW_UNIT_START:-none}
 GC_DUMP=${GC_DUMP:-0}
 RAW_UNIT_RELOAD_TEST=${RAW_UNIT_RELOAD_TEST:-0}
+RAW_UNIT_MISALIGN=${RAW_UNIT_MISALIGN:-0}
+case "$RAW_UNIT_MISALIGN" in 0|1|2) ;; *) echo "RAW_UNIT_MISALIGN: 0, 1 or 2, not $RAW_UNIT_MISALIGN" >&2; exit 2 ;; esac
 case "$RAW_UNIT_RELOAD_TEST" in 0|1) ;; *) echo "RAW_UNIT_RELOAD_TEST: 0 or 1, not $RAW_UNIT_RELOAD_TEST" >&2; exit 2 ;; esac
 case "$GC_DUMP" in 0|1) ;; *) echo "GC_DUMP: 0 or 1, not $GC_DUMP" >&2; exit 2 ;; esac
 GC_VERIFY=${GC_VERIFY:-0}
@@ -2310,6 +2318,10 @@ isa_config() {
     cflags+=("-DKRAKEN_LEND_MODE=$LEND_MODE_KIND")
     cflags+=("-DKRAKEN_GC_DUMP=$GC_DUMP")
     cflags+=("-DKRAKEN_RAW_UNIT_RELOAD_TEST=$RAW_UNIT_RELOAD_TEST")
+    if [ "$RAW_UNIT_MISALIGN" != 0 ]; then
+      d=$d-rumis$RAW_UNIT_MISALIGN
+      cflags+=("-DKRAKEN_RAW_UNIT_MISALIGN=$RAW_UNIT_MISALIGN")
+    fi
     cflags+=("-DKRAKEN_GC_VERIFY=$GC_VERIFY")
     cflags+=("-DKRAKEN_GC_VERIFY_EVERY=$GC_VERIFY_EVERY")
     if [ -n "$GC_VERIFY_BP" ]; then
