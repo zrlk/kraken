@@ -929,3 +929,107 @@ per-CPU blocks are untouched (no base constructor is added).
   successful CAS/CASP may not write; its workaround is IMP_CPUACTLR_EL1[9] = 1, so `casal` on
   such cores needs that bit set, and the erratum names only CAS/CASP), the masked compare as `eor` then `tst` with the address
   mask as a logical immediate. The model is ISA-neutral.
+
+## Torn reads of a trace word (`Binman/TornRead.lean`)
+
+A reader that holds nothing on a region reads a cell torn: it observes the region's protocol
+word, loads the cell's words, fences, re-reads the word, and `validate` succeeds only if the
+word did not change. The words are opaque until then. `StepTB` models a torn load of a trace
+word as the base load `ld` taken at the moment of the load (`tl`), opening a window for the
+context; `validate` succeeding closes it (`tok`); failing drops the slot (base `nul`) or, after
+a slow-path verdict, abandons the slow path before its push (`tab`, the one new transition).
+`InvTB.ofReach`: every reachable state satisfies the base invariant, so T1-T5 hold (`T1TB` ...
+`T5TB`); `Reach.toTB`: the base model is included.
+
+| Step | Guard conjunct | Kind |
+|------|----------------|------|
+| base (every base step) | `NoSP`: no thread on a CPU with an open window is checkpointed, parked, resumed or moved; no thread with an open window passes the final round's safe point | R (rule R-TB) |
+| tl (torn load) | no window open for the context; the base `ld` guards | O |
+| tab (abandon) | the context's load in flight is the window's | O |
+
+* **R-TB** (runtime and compiler obligation) No safe point between a torn load and its
+  `validate`: no checkpoint of the reading thread, no switch on its CPU, no resume onto that
+  CPU, no safe point of the final round's wave for it, and no handler context of the reading
+  thread runs inside the window (interrupts are deferred in it, or the handler is not the reading
+  thread's). `CexTB.use_after_free`: without it
+  (a torn value held in a register across its thread's checkpoints, no store to the cell, so
+  `validate` succeeds), the evacuated object is copied, the cell is healed, choose frees the old
+  copy, and the slow path on the torn value reads the freed header. That counterexample rests on
+  a design fact the model fixes: a heal of the cell does not change the region's protocol word,
+  so `validate` succeeds after a heal. If `validate` also failed after any heal of the cell, the
+  counterexample would not exist; R-TB is needed under the first design. With R-TB the only
+  reader of a running thread's roots (its own checkpoint) cannot run in the window; that this
+  suffices for torn words held in registers that are not roots is proved (TB-R).
+  Compiler site: the lowering of a torn read (observation, word loads, `fence ld`, re-read,
+  `validate`) emits no call, allocation, back edge or safe point inside the window, and its
+  stack maps do not name the torn registers. After a failed `validate` the destination is dead:
+  it is in no stack map until it is rewritten (`failR` models it as null). scc refuses region modes and `validate` today,
+  so no torn read is compiled yet.
+* **TB-R** (what is proved) The theorems above are proved for the slot model: the torn value is
+  put into a slot (a root) or a load in flight at the moment of the load. `NoSP` is a guard of
+  `StepTB` but the invariant proof does not use it. The runtime keeps the value in a register
+  that is not a root; that system is `StepRG` (`Binman/TornReg.lean`, below), and its safety
+  under R-TB is proved there: the image of every reachable register state is reachable in the
+  base model with the abandon step (`ReachRG.img`), so T1-T5 hold (`T1RG` ... `T5RG`) and every
+  pointer held in an open register names a live object (`TRG`). `validate`'s outcome is left
+  open, so this holds whether or not a heal of the cell changes the protocol word. That
+  handshakes and marking still end under TB-L is proved over `StepRG` as well
+  (`Binman/TornLive.lean`: `mark_endsRG`, `hs_endsRG`, `hs3_endsRG`), from fairness of the register
+  system (`MFairRG`, `HFairRG`), TB-L (`TBL`) and P21 (`PrioRG`).
+* **TB-L** (liveness, runtime obligation) Every open window closes in bounded time: the window
+  is straight-line code (the word loads of the cell, `fence ld`, the re-read of the protocol word,
+  the compare) with no safe point, no call and no back edge, and a failed `validate` abandons or
+  drops the value before the read is retried. Two more runtime facts, with their compiler site:
+  - between two windows of a thread the thread passes a safe point (the retry loop's back edge
+    holds one), and no CPU is busy with windows for ever: infinitely often no window is open on
+    the CPU of each thread (`TBL.thr`); the steps a window blocks (the thread's slow path and heal,
+    its safe point of the final round's wave, a checkpoint on its CPU) are strongly fair
+    (`MFairRG`, `HFairRG`), since a thread that keeps opening windows disables them infinitely
+    often; `CexTB3.weak_fails`: with only weak fairness of the wave's safe point, a thread that
+    loops torn reads never acknowledges and marking never ends, though every other hypothesis
+    holds;
+  - while the collector stays in one phase, a read retried after a failed `validate` validates
+    after finitely many attempts that took the slow-path verdict (no unbounded interference;
+    `TBL.ab`): an abandoned slow path does not heal the field it read.
+* **TB-V** (verdict) The barrier's verdict on the value read depends only on the value and the
+  context's mask; R-TB keeps the mask fixed in the window, so applying it at the load or at
+  `validate` is the same.
+* **TB-A** (abandon) On a failed `validate` the value read is discarded unused: no push, no
+  heal, no slot. A slow path started on it is abandoned before its push.
+
+## Torn reads held in a register (`Binman/TornReg.lean`)
+
+`StepRG` is the runtime of torn reads: the base state and, per thread, at most one open torn
+read held in a register that no other step sees. `rl` records the cell's value and the barrier's
+verdict for the thread's mask; `rv` (`validate` succeeds) applies the barrier with the mask of
+that moment (`dlvR`); `rx` (`validate` fails) discards the value, and after a fast-path verdict
+the destination is dead (`failR`). `validate` has no access: it re-reads the region's protocol
+word, which lives in the region, and the small-object heap's regions are reused in place with
+page tables that never change (design fact).
+
+| Step | Guard conjunct | Kind |
+|------|----------------|------|
+| base (every base step) | `StepRTB (Free rg) (OffWin rg)`: no step of either context of a thread with an open window (`Free`); no `ck u` with `cpu u` the CPU of an open window, no `res u c` or `mg u c` with `c` that CPU (`OffWin`) | R (rule R-TB) |
+| rl (torn load) | no window open for the thread; the base `ld` guards | O |
+| rv, rx (`validate`) | the thread's window is open | O |
+
+`StepRTB` adds only `Free` and `OffWin` to `Step` (`StepRTB.toStep`, `Step.toW_triv`). The other
+exclusions the proof needs are derived from `RegOK` (the window's context runs; its destination
+is not beyond the frontier): `cAck` of the window's CPU, `scP`/`wk` of the thread and a spawn
+into it need it parked, and `frC` of the destination needs it deep. The guard allows parking and
+migration away from the window's CPU, which `NoSP` excludes, and excludes the reading thread's
+handler context, which `NoSP` allows (R-TB above).
+
+The liveness of `StepRG` (`Binman/TornLive.lean`) is reduced to the base theorems: on images a
+step of the register system is a base step, a stutter (`rv`) or an abandon (`rx` after a slow
+verdict); every state reachable with the abandon step is reachable in the base model
+(`ReachAB.toReach`, `Binman/TornAb.lean`); under `TBL.ab` the abandons stop while a phase lasts,
+at most `nt` stutters come in a row, and deleting them leaves a base run (`compress`) on which
+the base fairness is derived from `MFairRG`/`HFairRG` and `TBL.thr` (`MFairRG.img`,
+`HFairRG.img`, `MFair.compress`, `HFair.compress`). These hypotheses are not vacuous: `WitTB3.sat` is a run with a torn
+read in it that meets every hypothesis of `mark_endsRG` (and `HFairRG`, `PrioRG`), and in which
+marking ends. The CPU clause `TBL.thr` is needed, not only a safe point on each thread's own back
+edge: in `CexTBL.starved` two threads on one CPU open their windows in turn so that each is out
+of a window infinitely often but some window is always open on the CPU; every other hypothesis
+of `hs_endsRG` holds and H1 never completes (`CexTBL.thr_needed`).
+

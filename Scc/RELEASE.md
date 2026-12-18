@@ -47,6 +47,24 @@ are these:
   the model is a claim about running code, and no scc statement depends on
   it. It is a separate library and not a default target: `lake build
   Binman` ("The binman collector model").
+- **Torn reads in the binman model (still a model; no collector is built).**
+  The model gains torn reads of a trace word: a reader that holds nothing on
+  a region reads a cell, and `validate` then re-reads the region's protocol
+  word and keeps the value only if the word did not change. Proved for the
+  model: abandoning a slow path when `validate` fails keeps the safety
+  theorems (`T1TB`-`T5TB`); given that a heal does not change the protocol
+  word, a safe point between the torn load and its `validate` loses safety
+  (`CexTB.use_after_free`), so the obligation R-TB (`Binman/GUARDS.md`) is
+  necessary; with the torn value held in a register
+  that is not a root, R-TB suffices for safety (`T1RG`-`T5RG`, `TRG`); and
+  under the liveness obligation TB-L, marking and the handshakes still end
+  (`mark_endsRG`, `hs_endsRG`, `hs3_endsRG`), where two more counterexamples
+  show that TB-L's strong fairness is needed (`CexTB3.weak_fails`) and that
+  no CPU may stay busy with windows for ever, even if each thread leaves its
+  own window infinitely often (`CexTBL.thr_needed`). These
+  hold for the model, under obligations that a runtime and the compiler
+  must meet. scc refuses region modes and `validate`, so no torn read is
+  compiled ("The binman collector model", "Torn reads").
 - **Arm architecture citations re-pointed to the Arm ARM, DDI 0487 M.d.**
   Comments and documents that cited section numbers or sentences of older
   issues (C.a, G.a) of the Arm ARM now cite the same rules in issue M.d:
@@ -155,7 +173,7 @@ guard reports the meaning of all 712 finals and premises unchanged.
 
 ## The binman collector model
 
-`Binman.lean` and the 147 modules under `Binman/` are a Lean model of
+`Binman.lean` and the 158 modules under `Binman/` are a Lean model of
 binman, the concurrent moving collector planned for Kraken's runtime, and
 theorems about that model. This section says what is proved, what the
 theorems assume, and what they do not claim.
@@ -178,7 +196,7 @@ theorems.
 **What is proved.** Every theorem below is about the model. The names are
 Lean declarations and the files are under `Binman/`. The list names the
 main results by area, not every theorem: `git grep -n '^theorem' --
-'Binman/*.lean'` lists all 2388 theorems (in 121 files), helper lemmas
+'Binman/*.lean'` lists all 2654 theorems (in 129 files), helper lemmas
 included.
 
 - *Safety of the base collector* (`Theorems.lean`), for every reachable
@@ -221,7 +239,9 @@ included.
   `Progress.lean`; `mark_endsMW` and `mark_endsMH`, `ProgressMW4.lean`,
   with the bounds `liveMW_bnd`, `PStepMW.lean`, and `rstageMW_le`,
   `ProgressMW3.lean`); the handshakes end (`hs_ends`, `hs3_ends`,
-  `Handshake.lean`; `hsF_ends`, `HandshakeB.lean`); the copy phase ends
+  `Handshake.lean`; `hsF_ends`, `HandshakeB.lean`; with torn reads,
+  `mark_endsRG`, `hs_endsRG` and `hs3_endsRG`, `TornLive.lean`, below); the
+  copy phase ends
   (`copy_ends`, `CopyEnds.lean`); and reading the counters one at a time
   gives the same conclusion as reading them together (`ragged`,
   `Ragged.lean`; `raggedMW`, `RaggedMW.lean`).
@@ -242,7 +262,7 @@ included.
   `DB0`-`DB3` and `lend_ok` (`DevThm.lean`), `LDB1`, `LDB2` and
   `reclaim_2_enforced` (`DevLThm.lean`). A buffer lent to a device is not
   reclaimed while it is lent, so a device write lands in allocated pages.
-- *Counterexamples*: the 21 modules `Cex*.lean`, `DevCex.lean`,
+- *Counterexamples*: the 24 modules `Cex*.lean`, `DevCex.lean`,
   `DevSCex.lean` and `DevLCex.lean` build concrete runs in which a rejected
   rule breaks a theorem, for example `CexF4.lost_object` (allocating black
   from the start of the cycle loses a reachable object: `T2` and `T4`
@@ -253,6 +273,53 @@ included.
   example `witnessA`: two full cycles with a copy, a heal through the
   forwarding entry, and the release of the old address), so the hypotheses
   are not contradictory and the theorems are not vacuous.
+- *Torn reads* (`TornRead.lean`, `CexTB.lean`, `TornReg.lean`, `TornAb.lean`,
+  `TornLive.lean`, `CexTB3.lean`, `CexTBL.lean`, `WitTB3.lean`). A torn read observes a
+  region's protocol word, loads a cell's words, fences, re-reads the word,
+  and `validate` succeeds only if the word did not change; the value is not
+  used before that.
+  - *Abandon*: in the model where the torn value is put into a root slot at
+    the load, a slow path started on a value whose `validate` fails is
+    abandoned before its push, and every reachable state still satisfies
+    the base invariant, so `T1TB`-`T5TB` (the base theorems with the
+    abandon step added) hold.
+  - *Necessity* (`CexTB.use_after_free`): if the reading thread passes a
+    checkpoint between the torn load and `validate`, the object can be
+    copied, the cell healed and the old copy freed while `validate` still
+    succeeds, and the slow path on the torn value reads a freed header.
+    This rests on a design fact the model fixes: a heal does not change the
+    protocol word.
+  - *Sufficiency, register runtime*: with the torn value held in a register
+    that no other step reads, and the steps restricted only as R-TB
+    requires (no step of either context of the reading thread, and no
+    checkpoint, resume or migration onto its CPU, while the window is open),
+    the image of every reachable state is reachable in the base model
+    (`ReachRG.img`, `ReachRG.imgReach`), so `T1RG`-`T5RG` hold and every
+    pointer in an open register names a live object after forwarding
+    (`TRG`). This holds whatever `validate` observes, so it does not depend
+    on the design fact above.
+  - *Liveness*: under the obligation TB-L (every window is straight-line
+    code and closes in bounded time; between two windows of a thread the
+    thread passes a safe point, and no CPU has windows open for ever; the
+    steps a window blocks are strongly fair; while the collector stays in
+    one phase, a read retried after a failed `validate` validates after
+    finitely many slow-path attempts), marking ends and both handshakes end
+    (`mark_endsRG`, `hs_endsRG`, `hs3_endsRG`). `CexTB3.weak_fails`: with
+    only weak fairness of the final round's safe point, a thread that keeps
+    opening windows never acknowledges and marking never ends, though every
+    other hypothesis holds. `CexTBL.thr_needed`: with two threads on one
+    CPU whose windows overlap for ever, each thread leaves its own window
+    infinitely often, but the CPU is never free of windows, its checkpoint
+    never runs and the first handshake never ends, so the per-CPU clause of
+    TB-L is needed. `WitTB3.sat` is a run containing a torn read
+    that meets every hypothesis together and ends marking, so they are not
+    contradictory.
+  - *What remains for running code*: these results hold under R-TB
+    (including the exclusion of the reading thread's handler context and a
+    dead destination after a failed `validate`), TB-L, and the design fact
+    that `validate` reads a protocol word in a region whose page tables
+    never change. scc does not emit torn reads; it refuses region modes and
+    `validate` until it implements these obligations.
 
 **Axioms.** No file under `Binman/` contains `sorry`, `admit`,
 `native_decide` or an `axiom` declaration. The modules `Binman/Axioms*.lean`,
@@ -270,13 +337,13 @@ that the implementation must make true by construction), lists the
 obligations (dispatch only after an epoch flip, exact acknowledgement
 counts, the stack frontier, allocation outside the evacuation set, threads
 as objects, derived pointers, stack copies, large objects, device buffers,
-and more), and lists the model's abstractions, such as which operations the
+torn reads (no safe point between a torn load and its `validate`, R-TB;
+every window closes in bounded time, TB-L), and more), and lists the model's abstractions, such as which operations the
 model treats as one atomic step. A runtime that breaks an obligation is
 outside the theorems; for several obligations a counterexample shows the
 loss (for example the reload of a spawned thread's arguments, `CexSp`).
 
-**What is not modelled.** A locative base read by separate loads with a
-safe point between them, the `in-cycle` drive of ragged checkpoints (only
+**What is not modelled.** The `in-cycle` drive of ragged checkpoints (only
 the `always` drive is modelled), page tables (the model frees memory a
 whole region at a time and does not model mapping or unmapping), and the
 liveness of evacuation assists. `handler_pins_le` bounds handler pins
@@ -292,8 +359,8 @@ is not part of the trusted base (§3): no file under `Binman/` matches the
 trusted filter of `tools/trusted_check.sh`, `Binman` imports nothing
 outside itself, and no other library imports it.
 
-**Building.** `lake build Binman` builds `Binman` and every module under
-`Binman/`: 148 modules, `Binman.Joint` included, which imports every module
+**Building.** `lake build Binman` builds `Binman` and the 158 modules under
+`Binman/` (159 in all), `Binman.Joint` included, which imports every module
 together so that a duplicate declaration is a build error. It is not a
 default target, so `lake build` does not build it. The library sets
 `autoImplicit` and `relaxedAutoImplicit` back to Lean's defaults for its
@@ -2244,8 +2311,8 @@ times in the table are with it built.
 - `tools/trusted_check.sh` at the release commit: no difference from
   `tools/trusted_paths.md5` (5868 trusted files, 131 import edges); against
   the previous release, see "Trusted definitions that changed" above.
-- `lake build Binman` (this release; new): 148 modules built from a clean
-  `git archive` of the release commit, rc 0, 0 errors, no `sorry`; 367
+- `lake build Binman` (this release; new): 159 modules built from a clean
+  `git archive` of the release commit, rc 0, 0 errors, no `sorry`; 415
   `#print axioms` lists, each within `propext`, `Classical.choice` and
   `Quot.sound`, and one theorem that depends on no axiom.
 ## 5. Scope and caveats

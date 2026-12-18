@@ -146,3 +146,14 @@ import Binman.CSA
 import Binman.WitnessCS
 import Binman.CSMW
 import Binman.AxiomsCS
+import Binman.TornRead
+import Binman.CexTB
+import Binman.AxiomsTB
+import Binman.TornReg
+import Binman.AxiomsRG
+import Binman.TornAb
+import Binman.TornLive
+import Binman.CexTB3
+import Binman.WitTB3
+import Binman.CexTBL
+import Binman.AxiomsTB3
