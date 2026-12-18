@@ -65,6 +65,14 @@ are these:
   hold for the model, under obligations that a runtime and the compiler
   must meet. scc refuses region modes and `validate`, so no torn read is
   compiled ("The binman collector model", "Torn reads").
+- **Marking ends without the bounded-abandon assumption (still a model).**
+  In the binman model, marking with torn reads now ends without TB-L's
+  bound on retries after a failed `validate` (`mark_endsJ`); the handshakes
+  need that bound only while they last. TB-L is restated with the bound
+  required only during the first and third handshakes (`TBLh`), and marking
+  and both handshakes end under it (`mark_endsRGh`, `hs_endsRGh`,
+  `hs3_endsRGh`). The earlier theorems, under the bound in every phase, are
+  kept ("Torn reads").
 - **Arm architecture citations re-pointed to the Arm ARM, DDI 0487 M.d.**
   Comments and documents that cited section numbers or sentences of older
   issues (C.a, G.a) of the Arm ARM now cite the same rules in issue M.d:
@@ -173,7 +181,7 @@ guard reports the meaning of all 712 finals and premises unchanged.
 
 ## The binman collector model
 
-`Binman.lean` and the 158 modules under `Binman/` are a Lean model of
+`Binman.lean` and the 162 modules under `Binman/` are a Lean model of
 binman, the concurrent moving collector planned for Kraken's runtime, and
 theorems about that model. This section says what is proved, what the
 theorems assume, and what they do not claim.
@@ -196,7 +204,7 @@ theorems.
 **What is proved.** Every theorem below is about the model. The names are
 Lean declarations and the files are under `Binman/`. The list names the
 main results by area, not every theorem: `git grep -n '^theorem' --
-'Binman/*.lean'` lists all 2654 theorems (in 129 files), helper lemmas
+'Binman/*.lean'` lists all 2700 theorems (in 132 files), helper lemmas
 included.
 
 - *Safety of the base collector* (`Theorems.lean`), for every reachable
@@ -240,7 +248,7 @@ included.
   with the bounds `liveMW_bnd`, `PStepMW.lean`, and `rstageMW_le`,
   `ProgressMW3.lean`); the handshakes end (`hs_ends`, `hs3_ends`,
   `Handshake.lean`; `hsF_ends`, `HandshakeB.lean`; with torn reads,
-  `mark_endsRG`, `hs_endsRG` and `hs3_endsRG`, `TornLive.lean`, below); the
+  `mark_endsRGh`, `hs_endsRGh` and `hs3_endsRGh`, `TornLiveH.lean`, below); the
   copy phase ends
   (`copy_ends`, `CopyEnds.lean`); and reading the counters one at a time
   gives the same conclusion as reading them together (`ragged`,
@@ -274,7 +282,8 @@ included.
   forwarding entry, and the release of the old address), so the hypotheses
   are not contradictory and the theorems are not vacuous.
 - *Torn reads* (`TornRead.lean`, `CexTB.lean`, `TornReg.lean`, `TornAb.lean`,
-  `TornLive.lean`, `CexTB3.lean`, `CexTBL.lean`, `WitTB3.lean`). A torn read observes a
+  `TornLive.lean`, `CexTB3.lean`, `CexTBL.lean`, `WitTB3.lean`, `AbTrace.lean`,
+  `AbTraceJ.lean`, `TornLiveH.lean`). A torn read observes a
   region's protocol word, loads a cell's words, fences, re-reads the word,
   and `validate` succeeds only if the word did not change; the value is not
   used before that.
@@ -301,19 +310,25 @@ included.
   - *Liveness*: under the obligation TB-L (every window is straight-line
     code and closes in bounded time; between two windows of a thread the
     thread passes a safe point, and no CPU has windows open for ever; the
-    steps a window blocks are strongly fair; while the collector stays in
-    one phase, a read retried after a failed `validate` validates after
-    finitely many slow-path attempts), marking ends and both handshakes end
-    (`mark_endsRG`, `hs_endsRG`, `hs3_endsRG`). `CexTB3.weak_fails`: with
+    steps a window blocks are strongly fair; while the first or third
+    handshake lasts, a read retried after a failed `validate` validates
+    after finitely many slow-path attempts; this is `TBLh`), marking ends
+    and both handshakes end (`mark_endsRGh`, `hs_endsRGh`, `hs3_endsRGh`).
+    Marking needs no bound on retries (`mark_endsJ`): while tracing, a
+    slow-path verdict is on a field that is not yet good, that set of fields
+    settles, and after it settles a retried read validates. The earlier
+    forms (`mark_endsRG`, `hs_endsRG`, `hs3_endsRG`) assume the bound in
+    every phase (`TBL`), which implies `TBLh` (`TBL.toH`). `CexTB3.weak_fails`: with
     only weak fairness of the final round's safe point, a thread that keeps
     opening windows never acknowledges and marking never ends, though every
     other hypothesis holds. `CexTBL.thr_needed`: with two threads on one
     CPU whose windows overlap for ever, each thread leaves its own window
     infinitely often, but the CPU is never free of windows, its checkpoint
     never runs and the first handshake never ends, so the per-CPU clause of
-    TB-L is needed. `WitTB3.sat` is a run containing a torn read
-    that meets every hypothesis together and ends marking, so they are not
-    contradictory.
+    TB-L is needed, also under `TBLh` (`CexTBL.thr_neededH`). `WitTB3.sat`
+    is a run containing a torn read that meets every hypothesis together
+    and ends marking, so they are not contradictory (`WitTB3.satH` for
+    `TBLh`).
   - *What remains for running code*: these results hold under R-TB
     (including the exclusion of the reading thread's handler context and a
     dead destination after a failed `validate`), TB-L, and the design fact
@@ -359,8 +374,8 @@ is not part of the trusted base (§3): no file under `Binman/` matches the
 trusted filter of `tools/trusted_check.sh`, `Binman` imports nothing
 outside itself, and no other library imports it.
 
-**Building.** `lake build Binman` builds `Binman` and the 158 modules under
-`Binman/` (159 in all), `Binman.Joint` included, which imports every module
+**Building.** `lake build Binman` builds `Binman` and the 162 modules under
+`Binman/` (163 in all), `Binman.Joint` included, which imports every module
 together so that a duplicate declaration is a build error. It is not a
 default target, so `lake build` does not build it. The library sets
 `autoImplicit` and `relaxedAutoImplicit` back to Lean's defaults for its
@@ -2311,10 +2326,10 @@ times in the table are with it built.
 - `tools/trusted_check.sh` at the release commit: no difference from
   `tools/trusted_paths.md5` (5868 trusted files, 131 import edges); against
   the previous release, see "Trusted definitions that changed" above.
-- `lake build Binman` (this release; new): 159 modules built from a clean
-  `git archive` of the release commit, rc 0, 0 errors, no `sorry`; 415
+- `lake build Binman` (this release; new): 163 modules built from a clean
+  `git archive` of the release commit, rc 0, 0 errors, no `sorry`; 442
   `#print axioms` lists, each within `propext`, `Classical.choice` and
-  `Quot.sound`, and one theorem that depends on no axiom.
+  `Quot.sound`, and three theorems that depend on no axiom.
 ## 5. Scope and caveats
 
 In this release `ret0.w` is certified at linked binaries and by `certify.sh

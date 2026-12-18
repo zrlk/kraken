@@ -975,7 +975,9 @@ a slow-path verdict, abandons the slow path before its push (`tab`, the one new 
   open, so this holds whether or not a heal of the cell changes the protocol word. That
   handshakes and marking still end under TB-L is proved over `StepRG` as well
   (`Binman/TornLive.lean`: `mark_endsRG`, `hs_endsRG`, `hs3_endsRG`), from fairness of the register
-  system (`MFairRG`, `HFairRG`), TB-L (`TBL`) and P21 (`PrioRG`).
+  system (`MFairRG`, `HFairRG`), TB-L and P21 (`PrioRG`); of record under TB-L as `TBLh`
+  (`Binman/TornLiveH.lean`: `mark_endsRGh`, `hs_endsRGh`, `hs3_endsRGh`), with the `TBL` forms kept
+  as the stronger-hypothesis versions.
 * **TB-L** (liveness, runtime obligation) Every open window closes in bounded time: the window
   is straight-line code (the word loads of the cell, `fence ld`, the re-read of the protocol word,
   the compare) with no safe point, no call and no back edge, and a failed `validate` abandons or
@@ -988,9 +990,10 @@ a slow-path verdict, abandons the slow path before its push (`tab`, the one new 
     often; `CexTB3.weak_fails`: with only weak fairness of the wave's safe point, a thread that
     loops torn reads never acknowledges and marking never ends, though every other hypothesis
     holds;
-  - while the collector stays in one phase, a read retried after a failed `validate` validates
-    after finitely many attempts that took the slow-path verdict (no unbounded interference;
-    `TBL.ab`): an abandoned slow path does not heal the field it read.
+  - while H1 or H3 lasts, a read retried after a failed `validate` validates after finitely many
+    attempts that took the slow-path verdict (no unbounded interference; `TBLh.ab`): an abandoned
+    slow path does not heal the field it read. Marking needs no such bound (`mark_endsJ`, below);
+    `TBL.ab`, the same bound in every phase, is the stronger form the `TBL` theorems assume.
 * **TB-V** (verdict) The barrier's verdict on the value read depends only on the value and the
   context's mask; R-TB keeps the mask fixed in the window, so applying it at the load or at
   `validate` is the same.
@@ -1033,3 +1036,21 @@ edge: in `CexTBL.starved` two threads on one CPU open their windows in turn so t
 of a window infinitely often but some window is always open on the CPU; every other hypothesis
 of `hs_endsRG` holds and H1 never completes (`CexTBL.thr_needed`).
 
+
+Scope of the bounded-retry clause. Marking does not need it: `mark_endsJ` (`Binman/AbTraceJ.lean`)
+is `mark_endsRG` without `TBL.ab`, from `MFairRG`, `TBL.thr`, `Abandon` and `DFin` alone, so
+`TBL.ab` holds vacuously of the trace phase (`ab_trace`). In tracing a slow-path verdict is on a
+field that is not good (`slow_bf`; the thread has the current mask by `EpInv.hs`); that set only
+shrinks and settles, after which its fields keep their values (`bf_anti`, `bf_settle`,
+`bf_fixed_RG`, `Binman/AbTrace.lean`); once the windows open then have closed (`wclose`), on the
+image of the fast-path windows (`SRG.fj`, reachable with the abandon step: `ReachRG.fj`) a
+successful `validate` after a slow-path verdict is the base load (its source slot still names the
+object: `ReachRG.src`) and the rest are stutters (`StepRG.clsJ`); a stretch of stutters that never
+ends would keep the base state for ever, which fairness and `TBL.thr` exclude (`stall`). The
+handshakes still use the clause (`hs_endsRG`, `hs3_endsRG`: there a thread may read with an old
+mask, and that argument is not carried over), so it is restricted to them: `TBLh`
+(`Binman/TornLiveH.lean`) is TB-L with the second clause required only while H1 or H3 lasts for
+ever; it is weaker than `TBL` (`TBL.toH`), not vacuous (`WitTB3.satH`), and marking and both
+handshakes end under it (`mark_endsRGh`, `hs_endsRGh`, `hs3_endsRGh`); the CPU clause stays needed
+(`CexTBL.thr_neededH`). As stated, `TBL.ab` over-constrains the trace phase; for the copy and done
+phases no liveness theorem over `StepRG` uses it (none is stated there).
