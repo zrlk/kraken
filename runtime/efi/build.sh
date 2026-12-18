@@ -857,6 +857,32 @@
 #         negative control: the target is a RAM page the unit maps (the
 #         probe must REFUSE); GB2_TEST=6 probes BOARD_P2P_TARGETS like 4,
 #         for a target with nothing behind it (must REFUSE as absent).
+# BOARD_GFX_GUC=1 (only with BOARD_GFX_FLIP=1, GB2_TEST=0 and without
+#         BOARD_GFX_CURSOR) builds the GuC test image instead
+#         (stub/gfx_guc_x64.inc, directory -gfxflip-guc): after the
+#         aperture test it loads the GuC firmware into free stolen memory,
+#         brings up its command transport and SLPC, has the copy engine
+#         draw into the flip image's buffer through one GuC-submitted
+#         context, flips to it and back, and clears every GGTT entry it
+#         set. TEST IMAGE ONLY: the product path to a GuC blob is IMG-B;
+#         this build-time embed is for the GB-5/GB-6 test images and is
+#         refused in every other configuration. Three knobs are required
+#         with it, with no default:
+#         BOARD_GFX_GUC_FILE, the blob (Intel's tgl_guc_70.bin, or its
+#         .zst, which is decompressed with zstd -dc), a path outside this
+#         repository (refused inside it, symlinks resolved), never written
+#         into the source, an object or the image; BOARD_GFX_GUC_BYTES, its
+#         decompressed size in decimal; BOARD_GFX_GUC_SHA256, the sha256 of
+#         the decompressed bytes (64 hex digits). The build stops unless
+#         both match; it links the bytes unmodified, zero-padded to a
+#         multiple of 8 past the end only, from a copy in the image's own
+#         output directory, and the image checks the hash over the first
+#         BYTES bytes again before any GT write. GB5_TEST=0 (default) is
+#         that image; 1 makes one blit fault (a PPGTT entry left out);
+#         2 leaves out the SFENCE after the WC copies; 3 flips one bit of
+#         the pin in the source, so the image must refuse the blob before
+#         any GT write; 4 asks for more pages than the aperture has, so the
+#         image must stop with no free stolen memory before any GT write.
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -1083,6 +1109,75 @@ case "$GB_FORCE_DSM" in 0|1) ;; *) echo "GB_FORCE_DSM: 0 or 1, not $GB_FORCE_DSM
 if [ "$GB_FORCE_DSM" = 1 ] && [ "$BOARD_GFX_FLIP" != 1 ]; then
   echo "GB_FORCE_DSM=1: only with BOARD_GFX_FLIP=1" >&2; exit 2
 fi
+BOARD_GFX_GUC=${BOARD_GFX_GUC:-0}
+case "$BOARD_GFX_GUC" in 0|1) ;; *) echo "BOARD_GFX_GUC: 0 or 1, not $BOARD_GFX_GUC" >&2; exit 2 ;; esac
+GB5_TEST=${GB5_TEST:-0}
+case "$GB5_TEST" in 0|1|2|3|4) ;; *) echo "GB5_TEST: 0, 1, 2, 3 or 4, not $GB5_TEST" >&2; exit 2 ;; esac
+BOARD_GFX_GUC_FILE=${BOARD_GFX_GUC_FILE:-}
+BOARD_GFX_GUC_BYTES=${BOARD_GFX_GUC_BYTES:-}
+BOARD_GFX_GUC_SHA256=${BOARD_GFX_GUC_SHA256:-}
+if [ "$BOARD_GFX_GUC" = 1 ]; then
+  # The fence: the embed exists only in the GuC test image's configuration.
+  if [ "$BOARD_GFX_FLIP" != 1 ] || [ "$GB2_TEST" != 0 ] || [ "${BOARD_GFX_CURSOR:-0}" != 0 ]; then
+    echo "BOARD_GFX_GUC=1: only with BOARD_GFX_FLIP=1 and GB2_TEST=0, not with BOARD_GFX_CURSOR (a test image; the product path is IMG-B)" >&2; exit 2
+  fi
+  if [ -z "$BOARD_GFX_GUC_FILE" ]; then
+    echo "BOARD_GFX_GUC=1: needs BOARD_GFX_GUC_FILE (the GuC blob or its .zst, a path outside the repository; no default)" >&2; exit 2
+  fi
+  if [ ! -f "$BOARD_GFX_GUC_FILE" ] || [ ! -r "$BOARD_GFX_GUC_FILE" ]; then
+    echo "BOARD_GFX_GUC_FILE: not a readable regular file" >&2; exit 2
+  fi
+  # Inside the repository, either as named (.. folded, symlinks kept: a link
+  # in the repository) or after resolving every symlink (a link outside
+  # pointing in): refused (the blob is never committed). The trailing /
+  # keeps a sibling directory legal.
+  guc_real=$(readlink -f -- "$BOARD_GFX_GUC_FILE")
+  guc_named=$(realpath -s -- "$BOARD_GFX_GUC_FILE")
+  guc_root=$(cd "$ROOT" && pwd -P)
+  guc_root_l=$(cd "$ROOT" && pwd -L)
+  for guc_p in "$guc_real" "$guc_named"; do
+    case "$guc_p/" in "$guc_root"/*|"$guc_root_l"/*)
+      echo "BOARD_GFX_GUC_FILE: inside the repository; the blob must stay outside it" >&2; exit 2 ;;
+    esac
+  done
+  if [ -z "$BOARD_GFX_GUC_BYTES" ]; then
+    echo "BOARD_GFX_GUC=1: needs BOARD_GFX_GUC_BYTES (the decompressed blob's size in decimal; no default)" >&2; exit 2
+  fi
+  if ! printf '%s\n' "$BOARD_GFX_GUC_BYTES" | awk '{ exit !($0 ~ /^[1-9][0-9]*$/ && length($0) <= 7 && $0 + 0 >= 8 && $0 + 0 <= 2097152) }'; then
+    echo "BOARD_GFX_GUC_BYTES: decimal 8 to 2097152 without leading zeros, not $BOARD_GFX_GUC_BYTES" >&2; exit 2
+  fi
+  if [ -z "$BOARD_GFX_GUC_SHA256" ]; then
+    echo "BOARD_GFX_GUC=1: needs BOARD_GFX_GUC_SHA256 (the decompressed blob's sha256, 64 hex digits; no default)" >&2; exit 2
+  fi
+  if ! printf '%s\n' "$BOARD_GFX_GUC_SHA256" | awk '{ exit !(length($0) == 64 && $0 !~ /[^0-9a-fA-F]/) }'; then
+    echo "BOARD_GFX_GUC_SHA256: 64 hex digits, not $BOARD_GFX_GUC_SHA256" >&2; exit 2
+  fi
+  BOARD_GFX_GUC_SHA256=$(printf '%s' "$BOARD_GFX_GUC_SHA256" | tr A-F a-f)
+  # The bytes: decompressed (a .zst) or as they are, measured without a copy;
+  # a zstd failure (a truncated or corrupt .zst) stops the build.
+  guc_cat() {
+    case "$BOARD_GFX_GUC_FILE" in *.zst) zstd -q -dc -- "$BOARD_GFX_GUC_FILE" ;; *) cat -- "$BOARD_GFX_GUC_FILE" ;; esac
+  }
+  if ! guc_n=$(guc_cat | wc -c) || ! guc_h=$(guc_cat | sha256sum); then
+    echo "BOARD_GFX_GUC_FILE: could not be read or decompressed (zstd -dc failed)" >&2; exit 2
+  fi
+  guc_n=$(printf '%s' "$guc_n" | tr -d ' ')
+  guc_h=${guc_h%% *}
+  if [ "$guc_n" != "$BOARD_GFX_GUC_BYTES" ]; then
+    echo "BOARD_GFX_GUC_BYTES: the file has $guc_n bytes, not $BOARD_GFX_GUC_BYTES" >&2; exit 2
+  fi
+  if [ "$guc_h" != "$BOARD_GFX_GUC_SHA256" ]; then
+    echo "BOARD_GFX_GUC_SHA256: the file's sha256 is $guc_h, not $BOARD_GFX_GUC_SHA256" >&2; exit 2
+  fi
+fi
+if [ "$GB5_TEST" != 0 ] && [ "$BOARD_GFX_GUC" != 1 ]; then
+  echo "GB5_TEST=$GB5_TEST: only with BOARD_GFX_GUC=1" >&2; exit 2
+fi
+for guc_knob in BOARD_GFX_GUC_FILE BOARD_GFX_GUC_BYTES BOARD_GFX_GUC_SHA256; do
+  if [ -n "${!guc_knob}" ] && [ "$BOARD_GFX_GUC" != 1 ]; then
+    echo "$guc_knob: only with BOARD_GFX_GUC=1" >&2; exit 2
+  fi
+done
 if [ "$GB2_TEST" != 0 ] && [ "$BOARD_GFX_FLIP" != 1 ]; then
   echo "GB2_TEST=$GB2_TEST: only with BOARD_GFX_FLIP=1" >&2; exit 2
 fi
@@ -2223,6 +2318,12 @@ isa_config() {
       srcs+=(gfx_flip_x64)
       cflags+=(-DKRAKEN_BOARD_GFX_FLIP=1 "-DKRAKEN_GB2_TEST=$GB2_TEST")
       if [ -n "$BOARD_P2P_TARGETS" ]; then cflags+=("-DKRAKEN_P2P_TARGETS=$BOARD_P2P_TARGETS"); fi
+      if [ "$BOARD_GFX_GUC" = 1 ]; then
+        d=$d-guc
+        if [ "$GB5_TEST" != 0 ]; then d=$d-t$GB5_TEST; fi
+        cflags+=(-DKRAKEN_BOARD_GFX_GUC=1 "-DKRAKEN_GB5_TEST=$GB5_TEST" "-DKRAKEN_GUC_BYTES=$BOARD_GFX_GUC_BYTES"
+                 "-DKRAKEN_GUC_SHA256=$(printf '%s' "$BOARD_GFX_GUC_SHA256" | sed 's/../0x&,/g; s/,$//')")
+      fi
     fi
     if [ "$DEVMEM_SELFTEST" = 1 ] && [ "$DEVMEM_TIMING" = 1 ]; then
       echo "DEVMEM_SELFTEST=1 and DEVMEM_TIMING=1: one or the other" >&2
@@ -3062,9 +3163,33 @@ build_isa() {
       objs+=("$d/heal_ord_x64.obj")
     fi
     # The page-flip image's instructions (stub/gfx_ord_x64.asm): BOARD_GFX_FLIP=1 only.
+    # gfx_ord_nasm_defs: the GuC image's copy routine (empty elsewhere, so
+    # that the page-flip image's object is the same as without it).
     if [ "$BOARD_GFX_FLIP" = 1 ]; then
-      "$NASM" --reproducible -f win64 -o "$d/gfx_ord_x64.obj" "$ROOT/runtime/efi/stub/gfx_ord_x64.asm"
+      gfx_ord_nasm_defs=()
+      if [ "$BOARD_GFX_GUC" = 1 ]; then gfx_ord_nasm_defs+=(-dKRAKEN_GFX_GUC); fi
+      if [ "$BOARD_GFX_GUC" = 1 ] && [ "$GB5_TEST" = 2 ]; then gfx_ord_nasm_defs+=(-dKRAKEN_GB5_NO_SFENCE); fi
+      "$NASM" --reproducible -f win64 "${gfx_ord_nasm_defs[@]}" -o "$d/gfx_ord_x64.obj" "$ROOT/runtime/efi/stub/gfx_ord_x64.asm"
       objs+=("$d/gfx_ord_x64.obj")
+    fi
+    # The GuC blob (BOARD_GFX_GUC=1): the checked bytes copied into the
+    # image's own output directory, zero-padded to a multiple of 8 past the
+    # end only, checked again (size, sha256 of the first BYTES bytes, the pad
+    # all zero), then linked by gfx_guc_blob_x64.asm with -i that directory.
+    # The undecompressed copy is removed after the check.
+    if [ "$BOARD_GFX_GUC" = 1 ]; then
+      guc_cat >"$d/guc_raw.bin" || { echo "BOARD_GFX_GUC_FILE: could not be read or decompressed (zstd -dc failed)" >&2; rm -f "$d/guc_raw.bin"; exit 2; }
+      guc_pad=$(( (8 - BOARD_GFX_GUC_BYTES % 8) % 8 ))
+      { cat "$d/guc_raw.bin"; head -c "$guc_pad" /dev/zero; } >"$d/guc_blob.bin"
+      rm -f "$d/guc_raw.bin"
+      if [ "$(wc -c <"$d/guc_blob.bin" | tr -d ' ')" != $(( BOARD_GFX_GUC_BYTES + guc_pad )) ] ||
+         [ "$(head -c "$BOARD_GFX_GUC_BYTES" "$d/guc_blob.bin" | sha256sum | cut -d' ' -f1)" != "$BOARD_GFX_GUC_SHA256" ] ||
+         [ "$(tail -c "$guc_pad" "$d/guc_blob.bin" | od -An -v -tx1 | tr -d ' 0\n')" != "" ]; then
+        echo "BOARD_GFX_GUC_FILE: the copy in the output directory does not match the pins; nothing linked" >&2
+        rm -f "$d/guc_blob.bin"; exit 2
+      fi
+      "$NASM" --reproducible -f win64 -i "$d/" -o "$d/gfx_guc_blob_x64.obj" "$ROOT/runtime/efi/stub/gfx_guc_blob_x64.asm"
+      objs+=("$d/gfx_guc_blob_x64.obj")
     fi
     if [ "$LINE_SELFTEST" != 0 ] || [ "$DTIME_LINE" = 1 ]; then  # DTIME_LINE: its handler
       line_nasm_defs=()  # LINE_PLACE_TEST: its handler (empty elsewhere: the object as before)

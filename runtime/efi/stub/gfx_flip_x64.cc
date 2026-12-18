@@ -887,3 +887,7 @@ void GfxFlipRun() {
   PollDmarFaults("at the end of the flip test");
   End("plane restored; flip test done");
 }
+
+#if defined(KRAKEN_BOARD_GFX_GUC) && KRAKEN_BOARD_GFX_GUC
+#include "gfx_guc_x64.inc"  // the GuC test, on this file's helpers
+#endif
