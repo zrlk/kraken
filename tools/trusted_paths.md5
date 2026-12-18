@@ -5831,8 +5831,8 @@ e41480ba8d23aece484b08e2c58a74f1  Spike/Test/MapsX64Test.lean
 5d02887a8f8a93e21d351eac0512c393  runtime/efi/stub/heal_x64.h
 cd60dd53ad6863c5ca63a86196af858d  runtime/efi/stub/heap_x64.cc
 d40a07cf0a187f970ebf1e30260a3212  runtime/efi/stub/heap_x64.h
-e9ae0cc1fc569318a5e617b16965be73  runtime/efi/stub/imgb_x64.cc
-64f2d3ac1823ffecf1b27a7d966cd5dc  runtime/efi/stub/imgb_x64.h
+93e8d5a349b5c5b5a9135a2a58be331b  runtime/efi/stub/imgb_x64.cc
+ee834918d64c78c27c3d74536a81aa85  runtime/efi/stub/imgb_x64.h
 d1fb09e4866d0d618cc13953c57934ee  runtime/efi/stub/sha256_core.h
 c2a550df9e0cb222114530544565e79c  tools/runtime_trusted.txt
 14dea7a4ce7e56f8ac48668eb46cb058  tools/trusted_check.sh
