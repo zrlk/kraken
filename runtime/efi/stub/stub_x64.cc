@@ -2033,6 +2033,7 @@ void SetupCommonTables() {
   auto* idt_base = (InterruptDescriptor64*)Map4kPage(idt_page, idt_phy,
                                                      PageType::kWriteBack);
   void* all_isrs[] = {ISR_ALL(ISR_MKARR)}; KRAKEN_DRIVE_DB_GATE(all_isrs);
+  all_isrs[kRseqFbVector] = &RseqFbEntry;  // the restartable sequences' fallback (rseq_x64.h), IST 1
   for (size_t i = 0; i < 256; ++i) {
     idt_base[i].offset_1 = (uint64_t)all_isrs[i] & 0xFFFF;
     idt_base[i].offset_2 = ((uint64_t)all_isrs[i] >> 16) & 0xFFFF;

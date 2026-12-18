@@ -240,6 +240,159 @@ TLB_SEEN equ 784
 %endif
         extern gTlbGen
 
+; Restartable sequences (rseq_x64.h, rseq_load_x64.cc). The table
+; gRseqTab (struct of arrays, kMaxRseq = 256 entries: restart, start,
+; commit, fail, kind at RSEQ_T_*), gRseqN, and the span [gRseqLo, gRseqHi)
+; = [restart_0, commit_last) (0, 0 with no window), all read-only after
+; the loader. The per-CPU words (Cpu, x64.h, at 896; RSEQ_SELFTEST's layout
+; line checks these offsets against offsetof): the streak's window R and C,
+; its count, a pass due and for which TCB, a pass live, the pass length
+; (us), and the counts.
+        extern gRseqTab
+        extern gRseqN
+        extern gRseqLo
+        extern gRseqHi
+        extern gTimerMode
+        extern gTicksPerUsec
+        extern ThreadTimerArm
+RSEQ_T_RESTART equ 0
+RSEQ_T_START equ 2048
+RSEQ_T_COMMIT equ 4096
+RSEQ_T_FAIL equ 6144
+RSEQ_T_KIND equ 8192
+RSEQ_FB_R equ 896
+RSEQ_FB_C equ 904
+RSEQ_FB_N equ 912
+RSEQ_FB_DUE equ 920
+RSEQ_FB_T equ 928
+RSEQ_FB_ACT equ 936
+RSEQ_FB_L equ 944
+RSEQ_REWINDS equ 952
+RSEQ_FB equ 960
+RSEQ_FB_OVERRUN equ 968
+RSEQ_FB_SKIPPED equ 976
+RSEQ_DRIVE_HITS equ 984
+CPU_CURRENT equ 72         ; Cpu::current
+RSEQ_K equ 8               ; interrupt-caused rewinds of one window in a row before a pass
+RSEQ_L_MIN equ 2           ; the pass length, us: 2, doubled at each overrun up to 8
+RSEQ_L_MAX equ 8
+RSEQ_FB_VECTOR equ 0xF0    ; the timer's vector during a pass (irq_x64.h, kRseqFbVector)
+RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol. 3A 13.8.3.1)
+
+; RSEQ_REWIND slot, slow, back: at an interrupt entry, with rax and rcx
+; saved and the interrupted rip at [rsp + slot]. Clears the pass-due mark
+; (rseq_fb_due; set again only by this entry's slow block). Fast path: a
+; rip outside [gRseqLo, gRseqHi) ends the streak (rseq_fb_n := 0); one load
+; of the rip, two compares. Inside the span the out-of-line block `slow`
+; (RSEQ_SLOW) decides and comes back to `back`. RSEQ_NEG=no_rewind: empty.
+%macro RSEQ_REWIND 3
+%ifndef KRAKEN_RSEQ_NEG_NO_REWIND
+  mov qword [gs:RSEQ_FB_DUE], 0
+  mov rax, [rsp + %1]
+  cmp rax, [rel gRseqLo]
+  jb %%miss
+  cmp rax, [rel gRseqHi]
+  jb %2
+%%miss:
+  mov qword [gs:RSEQ_FB_N], 0
+%endif
+%3:
+%endmacro
+
+; RSEQ_SLOW slot, slow, back, streak: RSEQ_REWIND's out-of-line block, rax
+; the rip, gRseqLo <= rax < gRseqHi (so N >= 1 and restart_0 <= rax).
+; Bisects on restart for i, the last entry with restart_i <= rip (the
+; loader's order, commit_i <= restart_{i+1}, makes it the only window that
+; can hold the rip). A window (kind 0) with start_i <= rip < commit_i is
+; rewound: the frame's rip := restart_i. With streak = 1 (an interrupt) it
+; is counted (rseq_rewinds) and the streak goes on: the same window (R) adds
+; one, another starts at 1; at RSEQ_K, with no pass live, the pass is due at
+; this entry's iretq for the running thread (rseq_fb_due, rseq_fb_t). A rip
+; in [restart_i, start_i) keeps the streak if it is the streak's window.
+; Anything else ends it. With streak = 0 (a drive's #DB) a rewind is
+; counted in rseq_drive_hits (the drive never stops in a window: want 0).
+; Saves rdx, r8, r9; the rip slot is 24 further. The NEGs: restart_at_start
+; (rip := start), commit_incl (a rip at commit rewinds), no_fallback (no
+; pass is ever due).
+%macro RSEQ_SLOW 4
+%2:
+  push rdx
+  push r8
+  push r9
+  lea r8, [rel gRseqTab]
+  xor ecx, ecx
+  mov rdx, [rel gRseqN]
+%%bisect:
+  lea r9, [rcx + 1]
+  cmp r9, rdx
+  jae %%found
+  lea r9, [rcx + rdx]
+  shr r9, 1
+  cmp [r8 + r9 * 8 + RSEQ_T_RESTART], rax
+  ja %%upper
+  mov rcx, r9
+  jmp %%bisect
+%%upper:
+  mov rdx, r9
+  jmp %%bisect
+%%found:
+  cmp rax, [r8 + rcx * 8 + RSEQ_T_COMMIT]
+%ifdef KRAKEN_RSEQ_NEG_COMMIT_INCL
+  ja %%out
+%else
+  jae %%out
+%endif
+  cmp qword [r8 + rcx * 8 + RSEQ_T_KIND], 0
+  jne %%out
+  cmp rax, [r8 + rcx * 8 + RSEQ_T_START]
+  jb %%at_restart
+%ifdef KRAKEN_RSEQ_NEG_RESTART_AT_START
+  mov rdx, [r8 + rcx * 8 + RSEQ_T_START]
+%else
+  mov rdx, [r8 + rcx * 8 + RSEQ_T_RESTART]
+%endif
+  mov [rsp + %1 + 24], rdx
+%if %4
+  inc qword [gs:RSEQ_REWINDS]
+  mov rdx, [r8 + rcx * 8 + RSEQ_T_RESTART]
+  cmp rdx, [gs:RSEQ_FB_R]
+  jne %%new_streak
+  inc qword [gs:RSEQ_FB_N]
+  jmp %%count
+%%new_streak:
+  mov [gs:RSEQ_FB_R], rdx
+  mov rdx, [r8 + rcx * 8 + RSEQ_T_COMMIT]
+  mov [gs:RSEQ_FB_C], rdx
+  mov qword [gs:RSEQ_FB_N], 1
+%%count:
+%ifndef KRAKEN_RSEQ_NEG_NO_FALLBACK
+  cmp qword [gs:RSEQ_FB_N], RSEQ_K
+  jb %%done
+  cmp qword [gs:RSEQ_FB_ACT], 0
+  jne %%done
+  mov qword [gs:RSEQ_FB_N], 0
+  mov qword [gs:RSEQ_FB_DUE], 1
+  mov rdx, [gs:CPU_CURRENT]
+  mov [gs:RSEQ_FB_T], rdx
+%endif
+%else
+  inc qword [gs:RSEQ_DRIVE_HITS]
+%endif
+  jmp %%done
+%%at_restart:
+  cmp rax, [gs:RSEQ_FB_R]
+  jb %%out
+  cmp rax, [gs:RSEQ_FB_C]
+  jb %%done
+%%out:
+  mov qword [gs:RSEQ_FB_N], 0
+%%done:
+  pop r9
+  pop r8
+  pop rdx
+  jmp %3
+%endmacro
+
 ; DF: an interrupt gate does not clear it, and the convention wants it clear
 ; on entry to a function; iretq restores the interrupted code's RFLAGS.
 isr_standard_stub:
@@ -255,6 +408,13 @@ isr_standard_stub:
   jc .tlb_idle_exit
 %endif
 .tlb_idle_back:
+  ; The rewind, at an interrupt: before any handler and before the preemption
+  ; check, so that no handler runs while this CPU's thread has a window
+  ; open and a saved rip is never inside one. The rip is at [rsp + 0x20]
+  ; (rcx, rax, the pad, the vector). RSEQ_NEG=late: after the EOI instead.
+%ifndef KRAKEN_RSEQ_NEG_LATE
+  RSEQ_REWIND 0x20, .rseq_slow, .rseq_back
+%endif
   mov rcx, [rsp + 0x18] ; vector
   push rdx
   push r8
@@ -292,6 +452,9 @@ isr_standard_stub:
   mov r11, [gs:24]
   mov dword [r11 + 0xB0], 0
 .eoi_done:
+%ifdef KRAKEN_RSEQ_NEG_LATE
+  RSEQ_REWIND 200, .rseq_slow, .rseq_back
+%endif
   ; The wake work: nonzero if this CPU's local wake stack (Cpu::wake_head) or
   ; its remote wake list (Cpu::wake_remote) is non-empty. Two MOV loads with
   ; interrupts masked (an interrupt gate), after InterruptStub and the EOI
@@ -347,6 +510,8 @@ isr_standard_stub:
   add rsp, 0x10 ; pop vector qword
   cmp qword [gs:152], 0  ; Cpu::preempt_pending
   jne ThreadPreemptTail
+  cmp qword [gs:RSEQ_FB_DUE], 0
+  jne .rseq_pass       ; out of line, below; it ends in the iretq
   iretq
 ; The x2APIC EOI (above): MSR 80Bh := 0, then back.
 .eoi_x2apic:
@@ -371,6 +536,161 @@ isr_standard_stub:
 %endif
   mov [gs:TLB_SEEN], rax
   jmp .tlb_idle_back
+%ifdef KRAKEN_RSEQ_NEG_LATE
+  RSEQ_SLOW 200, .rseq_slow, .rseq_back, 1
+%else
+  RSEQ_SLOW 0x20, .rseq_slow, .rseq_back, 1
+%endif
+; The fallback pass, on the iretq path only, every register the
+; interrupted code's: due (the slow block above), for the thread still
+; running here (rseq_fb_t; RSEQ_NEG=fb_wrong_thread: not tested) and the
+; frame's rip at that window's R. Then CR8 := 14, which holds back the
+; timer at 32, the IPIs and every device vector, but not 0xF0 (class 15);
+; the LVT timer's vector := 0xF0 (RseqLvtVector; RSEQ_NEG=fb_timer_32:
+; kept at 32, so the pass never ends); the one-shot at now + L
+; (ThreadTimerArm, before rseq_fb_act is set, which would make it return);
+; rseq_fb_act := 1. MOV CR8 is not serializing, IRETQ is (SDM Vol. 3A
+; 10.3), so the mask holds before R runs. With gTimerMode 0 (a tick build)
+; no pass: counted in rseq_fb_skipped.
+.rseq_pass:
+  push rax
+  push rcx
+  push rdx
+  push r8
+  mov qword [gs:RSEQ_FB_DUE], 0
+%ifndef KRAKEN_RSEQ_NEG_FB_WRONG_THREAD
+  mov rax, [gs:CPU_CURRENT]
+  cmp rax, [gs:RSEQ_FB_T]
+  jne .rseq_pass_end
+%endif
+  mov rax, [rsp + 32]  ; the frame's rip
+  cmp rax, [gs:RSEQ_FB_R]
+  jne .rseq_pass_end
+  cmp dword [rel gTimerMode], 0
+  jne .rseq_pass_go
+  inc qword [gs:RSEQ_FB_SKIPPED]
+  jmp .rseq_pass_end
+.rseq_pass_go:
+  mov eax, RSEQ_TPR_PASS
+  mov cr8, rax
+%ifndef KRAKEN_RSEQ_NEG_FB_TIMER_32
+  mov edx, RSEQ_FB_VECTOR
+  call RseqLvtVector
+%endif
+  mov rax, [gs:RSEQ_FB_L]
+  test rax, rax
+  jnz .rseq_pass_l
+  mov eax, RSEQ_L_MIN
+  mov [gs:RSEQ_FB_L], rax
+.rseq_pass_l:
+  imul rax, [rel gTicksPerUsec]
+  mov r8, rax
+  rdtsc
+  shl rdx, 32
+  or rax, rdx
+  lea rcx, [rax + r8]
+  call ThreadTimerArm  ; rcx: the deadline; uses rax, rcx, rdx, r8
+  mov qword [gs:RSEQ_FB_ACT], 1
+  inc qword [gs:RSEQ_FB]
+.rseq_pass_end:
+  pop r8
+  pop rdx
+  pop rcx
+  pop rax
+  iretq
+
+; RseqLvtVector(edx: vector): the LVT timer entry's vector field (bits 7:0)
+; := dl, the rest (the mode, bits 18:17, and the mask, bit 16) read and
+; written back as it is. xAPIC: Cpu::lapic ([gs:24]) + 320h, one 32-bit
+; load and one store, then MFENCE, which orders the store before a later
+; WRMSR of IA32_TSC_DEADLINE (SDM Vol. 3A 13.5.4.1; as XapicLvtTscDeadline,
+; stub_x64.cc). x2APIC: MSR 832h, RDMSR and WRMSR (a WRMSR of the LVT is
+; ordered before a later WRMSR of the deadline without a fence, 13.5.4.1).
+; Uses rax, rcx, rdx, r8.
+RseqLvtVector:
+  cmp byte [rel gX2apic], 0
+  jne .x2apic
+  mov r8, [gs:24]
+  mov eax, [r8 + 0x320]
+  mov al, dl
+  mov [r8 + 0x320], eax
+  mfence
+  ret
+.x2apic:
+  mov r8d, edx
+  mov ecx, 0x832
+  rdmsr
+  mov al, r8b
+  xor edx, edx
+  wrmsr
+  ret
+
+; The fallback's vector (0xF0, RSEQ_FB_VECTOR; the IDT's entry 240,
+; stub_x64.cc; IST 1): the pass's end. LVT timer vector := 32, rseq_fb_act
+; := 0; an overrun (the frame's rip still in the streak's window
+; [rseq_fb_r, rseq_fb_c)) is counted and doubles the next pass's length (up
+; to RSEQ_L_MAX), a pass that ended outside it sets it back to RSEQ_L_MIN;
+; CR8 := 0 (RSEQ_NEG=fb_no_restore: left at 14). Then it enters the
+; interrupt path as vector 32, the timer's: the rewind, InterruptStub
+; (vector 32 returns true: the EOI, which clears 0xF0's in-service bit, the
+; highest set), the deadline queue's expiry and re-arm, the preemption
+; check, which also sees a wake a kick in the pass pushed (ThreadWakeKick
+; fires the one-shot, so 0xF0, at once). IF stays 0 until the iretq.
+; RSEQ_NEG=fb_kick_lost: the EOI and the iretq here instead.
+        global RseqFbEntry
+RseqFbEntry:
+  push rax
+  push rcx
+  push rdx
+  push r8
+  mov edx, 32
+  call RseqLvtVector
+  mov qword [gs:RSEQ_FB_ACT], 0
+  mov rax, [rsp + 32]  ; the frame's rip
+  mov rcx, [gs:RSEQ_FB_L]
+  cmp rax, [gs:RSEQ_FB_R]
+  jb .in_time
+  cmp rax, [gs:RSEQ_FB_C]
+  jae .in_time
+  inc qword [gs:RSEQ_FB_OVERRUN]
+  add rcx, rcx
+  cmp rcx, RSEQ_L_MAX
+  jbe .length
+  mov ecx, RSEQ_L_MAX
+  jmp .length
+.in_time:
+  mov ecx, RSEQ_L_MIN
+.length:
+  mov [gs:RSEQ_FB_L], rcx
+%ifndef KRAKEN_RSEQ_NEG_FB_NO_RESTORE
+  xor eax, eax
+  mov cr8, rax
+%endif
+%ifdef KRAKEN_RSEQ_NEG_FB_KICK_LOST
+  cmp byte [rel gX2apic], 0
+  jne .eoi_x2apic
+  mov r8, [gs:24]
+  mov dword [r8 + 0xB0], 0
+  jmp .eoi_done
+.eoi_x2apic:
+  mov ecx, 0x80B
+  xor eax, eax
+  xor edx, edx
+  wrmsr
+.eoi_done:
+  pop r8
+  pop rdx
+  pop rcx
+  pop rax
+  iretq
+%else
+  pop r8
+  pop rdx
+  pop rcx
+  pop rax
+  push qword 32
+  jmp isr_standard_stub
+%endif
 
 
 ; IrqDispatch(rcx: vector) -> al: 1 if a handler ran, 0 if none is
@@ -574,6 +894,10 @@ DriveDbEntry:
   sub rsp, 8           ; the pad
   push rax
   push rcx
+  ; The rewind at a drive stop, as at an interrupt, so that the tail's save is
+  ; never inside a window; a hit is counted (rseq_drive_hits), since the
+  ; drive's stops exclude windows (thread_x64.cc).
+  RSEQ_REWIND 0x20, .rseq_slow, .rseq_back
   push rdx
   push r8
   push r9
@@ -616,6 +940,7 @@ DriveDbEntry:
   cmp qword [gs:152], 0  ; Cpu::preempt_pending
   jne ThreadPreemptTail
   iretq
+  RSEQ_SLOW 0x20, .rseq_slow, .rseq_back, 0
 %endif
 
 %macro ISR_STANDARD 1

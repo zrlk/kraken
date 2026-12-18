@@ -763,7 +763,17 @@ ThreadWakeKick:
 ; stub_x64.cc static_asserts the offsets, the MSRs and kTickHz = 10000;
 ; 346DC5D63886594Bh / 2^75 is 1 / 10000 rounded up (the per-tick divide).
 ; Uses rax, rcx, rdx, r8 (volatile under the convention).
+; While a restartable sequences' fallback pass is live on this CPU
+; (Cpu::rseq_fb_act, RSEQ_FB_ACT; entry.asm, .rseq_pass) both return at
+; once: the pass owns the one-shot, and its end (RseqFbEntry, entered as
+; vector 32) re-arms what the queue holds by then.
+RSEQ_FB_ACT equ 936
+; Uses rax, rcx, rdx, r8 (volatile under the convention).
 ThreadTimerArm:
+%ifndef KRAKEN_RSEQ_NEG_FB_ARM_THROUGH  ; RSEQ_NEG=fb_arm_through (build.sh): no guard
+  cmp qword [gs:RSEQ_FB_ACT], 0
+  jne .done
+%endif
   mov eax, [rel gTimerMode]
   test eax, eax
   jz .done
@@ -814,6 +824,10 @@ ThreadTimerArm:
   ret
 
 ThreadTimerDisarm:
+%ifndef KRAKEN_RSEQ_NEG_FB_ARM_THROUGH
+  cmp qword [gs:RSEQ_FB_ACT], 0
+  jne .done
+%endif
   mov eax, [rel gTimerMode]
   test eax, eax
   jz .done

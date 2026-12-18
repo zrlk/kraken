@@ -37,6 +37,10 @@ constexpr uint64_t kRseqKindAlloc = 1;
 constexpr uint64_t kRseqEntryWords = 5;  // start, commit, restart, fail, kind
 /* The descriptor version of a unit with windows (gctab_x64.h has 2). */
 constexpr uint64_t kSccGcDescVersionRseq = 3;
+/* The fallback pass's timer vector (entry.asm, RSEQ_FB_VECTOR), class 15,
+   above every device vector (irq_x64.h); its IDT entry (stub_x64.cc). */
+constexpr uint32_t kRseqFbVector = 0xF0;
+extern "C" uint64_t RseqFbEntry;  // entry.asm
 #if defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST
 constexpr bool kRseqAcceptV3 = true;
 #else

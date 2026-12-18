@@ -14,6 +14,7 @@
 #include "ord_cpu_x64.h"  // IrqDisable, IdleStiHltCli, IrqWindow
 #include "smp_ord_x64.h"  // Xadd64, Xchg64, Cas64, OrdStore64; the counted defer lock
 #include "stat_x64.h"  // the per-CPU statistics
+#include "rseq_x64.h"  // gRseqTab: the drive skips windows
 
 extern Cpu gCpus[kMaxCpus];                       // stub_x64.cc
 extern "C" void RuntimeEnterThread();            // runtime.asm
@@ -1138,6 +1139,20 @@ void DriveCycleStart(Cpu& c) {
   TimerRearm(c);
 }
 
+/* The window (rseq_x64.h) whose [restart, commit) holds a, or -1: a bisect
+   on the sorted restarts. The table is read-only once a unit runs. */
+int RseqWindowAt(uint64_t a) {
+  const uint64_t n = gRseqN;
+  if (n == 0 || a < gRseqLo || a >= gRseqHi) return -1;
+  uint64_t lo = 0, hi = n;  // the last restart <= a is in [lo, hi)
+  while (hi - lo > 1) {
+    const uint64_t mid = (lo + hi) / 2;
+    if (gRseqTab.restart[mid] <= a) lo = mid;
+    else hi = mid;
+  }
+  return a < gRseqTab.commit[lo] ? static_cast<int>(lo) : -1;
+}
+
 /* Where the thread at frame (rip, rsp) with rbp goes from here: 1 or 2
    stops in out (a drive), 0 to preempt it now (it is at a safe point, or a
    block with no successor, or the lookup refused: counted), or -1 when it
@@ -1146,6 +1161,15 @@ void DriveCycleStart(Cpu& c) {
 int DriveStops(Cpu& c, uint64_t rip, uint64_t rbp, uint64_t rsp, uint64_t* out) {
   out[0] = 0;
   int n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2); KRAKEN_DT_LOOKUP(c)
+  if (n > 0) {  // no breakpoint in a window (rseq_x64.h): dropped, counted
+    int k = 0;
+    for (int i = 0; i < n; ++i) {
+      if (RseqWindowAt(out[i]) < 0) out[k++] = out[i];
+    }
+    if (k < n) ++c.drive_rseq_drops;
+    if (k == 0) n = -1;  // refused, below
+    else n = k;
+  }
   if (n == kSccGcNoBlock) {
     ++c.drive_tramp;
     return -1;
@@ -1828,6 +1852,23 @@ void DriveStep(Cpu& c, uint64_t* frame, uint64_t rbp) {
     DisplayString("\n");
     PANIC("drive: stray single-step");
   }
+#ifndef KRAKEN_RSEQ_NEG_DRIVE_STEP_WINDOW
+  // In a window (after DriveDbEntry's rewind): stepped, it would rewind at
+  // every step. The window runs at full speed instead, to its commit or its
+  // fail target, armed; the step resumes there (DriveDb, drive_rseq_over).
+  // RSEQ_NEG=drive_step_window: stepped on.
+  if (const int w = RseqWindowAt(rip); w >= 0) {  // drive_step_n kept: DRIVE_STEP_MAX bounds the whole step
+    frame[2] &= ~kRflagsTf;
+    c.drive_step = 0;
+    const uint64_t to[2] = {gRseqTab.commit[w], gRseqTab.fail[w]};
+    DriveArm(c, to, 2);
+    c.drive_mid = 0;
+    c.drive_rseq_over = 1;
+    ++c.drive_rseq_overs;
+    WriteDr7(c.drive_dr7);  // nothing runs between this and the #DB's iretq
+    return;
+  }
+#endif
   uint64_t out[2];
   int n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2);
 #if defined(KRAKEN_DRIVE_PROBE) && KRAKEN_DRIVE_PROBE == 2
@@ -1988,6 +2029,15 @@ extern "C" void DriveDb(uint64_t* frame, uint64_t rbp) {
     DisplayString("\n");
     PANIC("drive: TF leaked");
   }
+  if (bp && c.drive_rseq_over != 0) {  // a window stepped over: the step resumes here
+    ClearDr6();
+    c.drive_rseq_over = 0;
+    DriveEnd(c);
+    frame[2] |= kRflagsTf;
+    c.drive_step = 1;
+    DriveStep(c, frame, rbp);
+    return;
+  }
   if (bp) {  // the stop wins; a step live ends with it
 #if defined(KRAKEN_DRIVE_PROBE) && KRAKEN_DRIVE_PROBE == 2
     if (bs && c.drive_step != 0) ++gProbeBothStops;
@@ -2049,7 +2099,7 @@ bool DriveStart3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
 /* KRAKEN_DRIVE_CONTINUE under DRIVE_STEP: a live step runs on to its end
    (its #DBs decide, DRIVE_STEP_MAX bounds it); a drive as without DRIVE_STEP. */
 void DriveContinue3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
-  if (c.drive_step != 0) return;
+  if (c.drive_step != 0 || c.drive_rseq_over != 0) return;  // a window stepped over: its #DB resumes the step
 #if KRAKEN_THREAD_NEG == 10
   return;  // THREAD_NEG=drive_no_redrive (SCHED_DRIVE): no re-drive
 #endif
@@ -2112,6 +2162,7 @@ void DriveSavedPreempted3(Cpu& c, SccTcb* t) {
    ends (TF out of the thread's saved RFLAGS; counted, want 0). */
 void DriveEndAtSwitchOut3(Cpu& c) {
   DriveEndAtSwitchOut(c);
+  c.drive_rseq_over = 0;
   if (c.drive_step == 0) return;
   if (c.current != nullptr) c.current->rflags &= ~kRflagsTf;
   c.drive_step = 0;

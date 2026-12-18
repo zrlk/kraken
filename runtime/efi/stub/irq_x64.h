@@ -37,9 +37,11 @@ struct IrqVector {
 };
 
 /* The first and the last vector IrqAllocate hands out (0xFF is the
-   spurious vector, stub_x64.cc). */
+   spurious vector, stub_x64.cc; priority class 15, 0xF0-0xFE, is kept for
+   the restartable sequences' fallback, kRseqFbVector, rseq_x64.h, so that
+   a CR8 of 14 holds back every device). */
 constexpr uint32_t kIrqFirstDeviceVector = 0x40;
-constexpr uint32_t kIrqLastDeviceVector = 0xFE;
+constexpr uint32_t kIrqLastDeviceVector = 0xEF;
 
 /* The registry, indexed by vector. */
 extern IrqVector gIrqVectors[256];

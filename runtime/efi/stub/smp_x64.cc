@@ -3,7 +3,7 @@
  * one CPU (CpuCall) and a round on every CPU (CpuRound, test images only).
  *
  * Vectors. kVecWake (0x30) and kVecCall (0x31) are in priority class 3:
- * above the timer's (32, class 2), below every device vector (0x40-0xFE,
+ * above the timer's (32, class 2), below every device vector (0x40-0xEF,
  * irq_x64.h); 0x20-0x2F stay free for the masked 8259s. Their handlers run
  * in InterruptStub before the device registry, interrupts masked, on IST 1;
  * InterruptStub sends the EOI after them.

@@ -1519,6 +1519,9 @@ for v in TIMER_LINE_US PARK_BOUND_US LINE_SLOTS; do
   case "${!v}" in ''|*[!0-9]*) echo "$v: a decimal number, not ${!v}" >&2; exit 2 ;; esac
 done
 if [ "$((10#$LINE_SLOTS))" -lt 1 ]; then echo "LINE_SLOTS: at least 1" >&2; exit 2; fi
+# The device vectors end at 0xEF (irq_x64.h; class 15 is the restartable
+# sequences' fallback): 0x40 + 160 lines + the other allocations stay below it.
+if [ "$((10#$LINE_SLOTS))" -gt 160 ]; then echo "LINE_SLOTS: at most 160 (device vectors end at 0xEF)" >&2; exit 2; fi
 if [ "$TIMER_SELFTEST" = 2 ] && [ "$((10#$TIMER_LINE_US))" = 0 ]; then
   echo "TIMER_SELFTEST=2 needs TIMER_LINE_US" >&2; exit 2
 fi
@@ -2479,6 +2482,24 @@ isa_config() {
       *) echo "TLB_SELFTEST: 0, 1 or 2; TLB_NEG with 1: off8, trim_count, trim_partial, no_unpark; with 2: no_flush, idle_no_exit, no_check, no_dgate" >&2; exit 2 ;; esac
     [ "${TLB_NEG:-none}" != none ] && d=$d-tlbneg-$TLB_NEG && TLB_NASM_DEFS+=("-dKRAKEN_TLB_NEG_${TLB_NEG^^}")
     cflags+=("-DKRAKEN_TLB_SELFTEST=${TLB_SELFTEST:-0}" "-DKRAKEN_TLB_NEG_${TLB_NEG:-none}=1")
+    # The restartable sequences' test image (RSEQ_SELFTEST=1, -rseqtest: a
+    # version 3 descriptor accepted, rseq_selftest_x64.cc) and its negative
+    # controls (RSEQ_NEG, -rseqneg-NAME, with RSEQ_SELFTEST=1; the rewind tests):
+    # in the assembler (entry.asm, ord_x64.asm) no_rewind, restart_at_start,
+    # late, commit_incl, no_fallback, fb_no_restore, fb_timer_32,
+    # fb_arm_through, fb_kick_lost, fb_wrong_thread; in the drive
+    # (thread_x64.cc, with DRIVE_STEP) drive_step_window. Unset: nothing added.
+    RSEQ_NASM_DEFS=(); case "${RSEQ_SELFTEST:-0}:${RSEQ_NEG:-none}" in
+      0:none) ;;
+      1:none|1:no_rewind|1:restart_at_start|1:late|1:commit_incl|1:no_fallback|1:fb_no_restore|1:fb_timer_32|1:fb_arm_through|1:fb_kick_lost|1:fb_wrong_thread)
+        d=$d-rseqtest; RSEQ_NASM_DEFS=(-dKRAKEN_RSEQ_SELFTEST); cflags+=(-DKRAKEN_RSEQ_SELFTEST=1) ;;
+      1:drive_step_window)
+        if [ "$DRIVE_STEP_N" = 0 ]; then echo "RSEQ_NEG=drive_step_window goes with DRIVE_STEP" >&2; exit 2; fi
+        d=$d-rseqtest; RSEQ_NASM_DEFS=(-dKRAKEN_RSEQ_SELFTEST); cflags+=(-DKRAKEN_RSEQ_SELFTEST=1) ;;
+      *) echo "RSEQ_SELFTEST: 0 or 1; RSEQ_NEG (with 1): no_rewind, restart_at_start, late, commit_incl, no_fallback, fb_no_restore, fb_timer_32, fb_arm_through, fb_kick_lost, fb_wrong_thread, drive_step_window" >&2; exit 2 ;; esac
+    if [ "${RSEQ_NEG:-none}" != none ]; then
+      d=$d-rseqneg-$RSEQ_NEG; RSEQ_NASM_DEFS+=("-dKRAKEN_RSEQ_NEG_${RSEQ_NEG^^}"); cflags+=("-DKRAKEN_RSEQ_NEG_${RSEQ_NEG^^}=1")
+    fi
     # COLOURS (stub/runtime_x64.h, KRAKEN_COLOURS): before -trapist1, so
     # that no COLOURS=1 image overwrites a default one (qemu_smoke.py).
     if [ "$COLOURS" = 1 ]; then
@@ -2682,7 +2703,7 @@ build_isa() {
   if [ "$isa" = x64 ]; then ldflags+=(/align:16384); fi
   mkdir -p "$d"
   if [ "$isa" = x64 ]; then
-    "$NASM" --reproducible -f win64 "${entry_nasm_defs[@]}" "${TLB_NASM_DEFS[@]}" -o "$d/entry.obj" "$ROOT/runtime/efi/stub/entry.asm"
+    "$NASM" --reproducible -f win64 "${entry_nasm_defs[@]}" "${TLB_NASM_DEFS[@]}" "${RSEQ_NASM_DEFS[@]}" -o "$d/entry.obj" "$ROOT/runtime/efi/stub/entry.asm"
     objs+=("$d/entry.obj")
     runtime_nasm_defs=()
     if [ "$ALLOC_SELFTEST" = 1 ]; then runtime_nasm_defs+=(-dKRAKEN_ALLOC_SELFTEST); fi
@@ -2705,7 +2726,7 @@ build_isa() {
       ord_nasm_defs+=(-dKRAKEN_LOAD16)
     fi
     if [ "$LINE_STOP_TEST" != 0 ]; then ord_nasm_defs+=(-dKRAKEN_LINE_STOP_TEST); fi
-    "$NASM" --reproducible -f win64 "${ord_nasm_defs[@]}" "${TLB_NASM_DEFS[@]}" -o "$d/ord_x64.obj" "$ROOT/runtime/efi/stub/ord_x64.asm"
+    "$NASM" --reproducible -f win64 "${ord_nasm_defs[@]}" "${TLB_NASM_DEFS[@]}" "${RSEQ_NASM_DEFS[@]}" -o "$d/ord_x64.obj" "$ROOT/runtime/efi/stub/ord_x64.asm"
     objs+=("$d/ord_x64.obj")
     # The domain pairs' instructions (stub/dom_ord_x64.asm): DOMAINS images.
     if [ "$DOMAINS" = 1 ]; then

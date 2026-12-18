@@ -505,6 +505,8 @@ struct Cpu {
   /// queued again from kernel code.
   uint64_t drive_mid_starts, drive_mid_stops, drive_sp_saves, drive_sp_bad;
   uint64_t drive_off_cycle, drive_cycle_windows, drive_relinks;
+  /// Drive stops dropped because they lie in a restartable window (rseq_x64.h).
+  uint64_t drive_rseq_drops;
 #if KRAKEN_DRIVE_C3
   /// DRIVE_STEP (thread_x64.cc, the TF single-step). drive_step: a
   /// TF single-step is live on this CPU (the thread's RFLAGS.TF is set, in
@@ -531,6 +533,9 @@ struct Cpu {
   /// morestack's ret label (ms_ret); resumptions at an armed address given
   /// RF (SDM Vol. 3B 19.3.1.1).
   uint64_t drive_child_ok, drive_child_bad, drive_ms_ret_stops, drive_rf;
+  /// A window's commit and fail target are armed in place of a step
+  /// (drive_rseq_over, until their #DB); windows stepped over so far.
+  uint64_t drive_rseq_over, drive_rseq_overs;
 #if KRAKEN_SCHED_DRIVE
   /// SCHED_DRIVE: the blocks left in the running thread's slice, the slice
   /// lengths' generator (xorshift64, from SCHED_DRIVE_SEED), the watchdog
