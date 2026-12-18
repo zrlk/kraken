@@ -146,6 +146,9 @@ struct Win {
   uint32_t *ads, *h2g, *lrc, *ring, *ppgtt;  // WB staging
 };
 Win gW;
+#if defined(KRAKEN_BOARD_GFX_RCS)
+void RcsGrow(uint64_t b_pages);  // gfx_rcs_x64.inc (GB-6)
+#endif
 
 uint32_t Ggtt(uint64_t page_off) { return static_cast<uint32_t>((gW.g + page_off) << 12); }
 uint64_t Phys(uint64_t page_off) { return gW.dsm + (page_off << 12); }
@@ -333,6 +336,9 @@ bool Contained(const char* what, uint64_t lo, uint64_t hi) {
 bool Carve(bool board) {
   uint64_t b_pages = gFlip.b_pages;
   gW.l = gfxguc::MakeLayout(kBlobBytes, gW.css.private_bytes, b_pages);
+#if defined(KRAKEN_BOARD_GFX_RCS)
+  RcsGrow(b_pages);
+#endif
   uint64_t t = gW.l.total + (KRAKEN_GB5_TEST == 4 ? kAperturePages : 0);  // mutant: more than the aperture
   gW.pages = t;
   SayHex("gb5: window pages T ", t, "");
@@ -983,6 +989,10 @@ void Teardown() {
   SayHex(", GuC status ", R(kGucStatus));
 }
 
+#if defined(KRAKEN_BOARD_GFX_RCS)
+#include "gfx_rcs_x64.inc"  // GB-6 (BOARD_GFX_RCS=1): the render engine test on this file's GuC path
+#endif
+
 }  // namespace gb5
 }  // namespace
 
@@ -990,9 +1000,15 @@ void GfxGucRun() {
   using namespace gb5;
   if (!gFlip.ready) return;
   Say("gb5: GuC test image (test image only; the product path is IMG-B)\n");
+#if defined(KRAKEN_BOARD_GFX_RCS)
+  Say("gb6: render engine test (test image only; the product path is IMG-B)\n");
+#endif
   // P: reads only. PrepareFree also stops on a GuC loaded since the last reset (X1).
   if (!PrepareFree()) GucEnd("the run stops before any write");
   if (!BlobOk()) GucEnd("the run stops before any GT write");
+#if defined(KRAKEN_BOARD_GFX_RCS)
+  if (!KernelsOk()) GucEnd("the run stops before any GT write");
+#endif
   bool board = DmarReservedOverlaps(gFlip.dsm, gFlip.dsm + (gFlip.dsm_pages << 12)) && !KRAKEN_GB_FORCE_DSM;
   if (!RegionsOk(board)) GucEnd("the run stops before any write");
   if (!ApertureTest()) GucEnd("the run stops after the aperture test");
@@ -1015,14 +1031,28 @@ void GfxGucRun() {
   Bind();
   uint64_t rflags = IrqSaveCli();
   IrqRestore(rflags | kFlipIfBit);
+#if defined(KRAKEN_BOARD_GFX_RCS)
+  bool ok = Engine() && RcsEngine() && Load() && CtEnable();
+#else
   bool ok = Engine() && Load() && CtEnable();
+#endif
   if (ok) {
     Services();
     Blits();
+#if defined(KRAKEN_BOARD_GFX_RCS)
+    RcsRun();
+#endif
     FlipB();
   }
   bool gone = Gone("GuC test");
+#if defined(KRAKEN_BOARD_GFX_RCS)
+  if (!gone) {
+    Teardown();
+    RcsTeardown();
+  }
+#else
   if (!gone) Teardown();
+#endif
   SayHex("gb5: spurious ", OrdLoad32(&gSpurious));
   IrqSaveCli();
   ClearWindow();
@@ -1045,6 +1075,9 @@ void GfxGucRun() {
   SayHex(", G2H messages ", gW.g2h_events, "");
   SayHex(", cleared entries ", gW.cleared, "");
   SayHex(" of ", gW.pages);
+#if defined(KRAKEN_BOARD_GFX_RCS)
+  RcsSummary();
+#endif
   // A gone GPU drops the entry writes: the count above says how many read
   // back clear; power off resets them either way.
   GucEnd(gone ? "gpu not answering; window and plane restore attempted; power off"

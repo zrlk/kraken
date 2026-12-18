@@ -1,0 +1,27 @@
+; W2, render copy pixel shader (our kernel, written from the TGL PRM), SIMD16.
+; Interpolates (u, v) from the plane equations in r6 (u: r6.3 constant,
+; r6.0 x, r6.1 y; v: r6.7, r6.4, r6.5) over the pixel positions in r2-r5
+; with the mad-pair form of the PRM's plane emulation, samples binding
+; table entry 1 with sampler 0, and writes the four channels to render
+; target 0 with end of thread.
+nomask mad.8   acc0:f<1>, g6+12:f<0,0>, g2:f<8,1>, g6:f<0>
+nomask mad.8   g113:f<1>, acc0:f<8,1>, g3:f<8,1>, g6+4:f<0>
+nomask mad.8   acc0:f<1>, g6+12:f<0,0>, g4:f<8,1>, g6:f<0>
+nomask mad.8   g114:f<1>, acc0:f<8,1>, g5:f<8,1>, g6+4:f<0>
+nomask mad.8   acc0:f<1>, g6+28:f<0,0>, g2:f<8,1>, g6+16:f<0>
+nomask mad.8   g115:f<1>, acc0:f<8,1>, g3:f<8,1>, g6+20:f<0>
+nomask mad.8   acc0:f<1>, g6+28:f<0,0>, g4:f<8,1>, g6+16:f<0>
+nomask mad.8   g116:f<1>, acc0:f<8,1>, g5:f<8,1>, g6+20:f<0>
+; Sampler (SFID 2) sample, SIMD16 (bits 18:17 = 2), BTI 1, sampler 0;
+; u and v in 4 registers, RGBA reply in 8.
+nomask send.16 sfid=2 dst=g12 src0=g113 mlen=4 rlen=8 desc=0x40001 @1 $0
+; The sampler send is NoMask and the reply's first reader is not, so the
+; wait for $0 is a NoMask sync.nop (Gen12 Wa_1407528679, as in ps_gouraud).
+nomask sync.nop $0.dst
+mov.16  g113:f<1>, g12:f<8,8,1>
+mov.16  g115:f<1>, g14:f<8,8,1>
+mov.16  g117:f<1>, g16:f<8,8,1>
+mov.16  g119:f<1>, g18:f<8,8,1>
+; Render cache (SFID 5) render target write, SIMD16 single source (type
+; 0Ch, bits 17:14), last render target (bit 12), BTI 0; 8 data registers.
+send.16 sfid=5 dst=null src0=g113 mlen=8 desc=0x31000 @1 eot
