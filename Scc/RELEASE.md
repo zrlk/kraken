@@ -73,6 +73,25 @@ are these:
   and both handshakes end under it (`mark_endsRGh`, `hs_endsRGh`,
   `hs3_endsRGh`). The earlier theorems, under the bound in every phase, are
   kept ("Torn reads").
+- **Torn-read windows in scc's GC tables (checked; scc emits none).** A
+  restart descriptor now names a torn-read window: its restart, start,
+  commit and fail points. The format's shape with windows (`Tables.g2Ok`)
+  and the serialiser carry them (`scc_gc_rseq`, descriptor version 3;
+  tables without descriptors are unchanged, byte for byte). `MapsWinX64`
+  and `MapsWinA64` check every window of a text against its descriptor:
+  the range is straight-line code of exactly the observation, the word
+  load, the re-read, the compare and the branch to the fail point, with
+  nothing jumping into it; the instruction at the commit point is the
+  parity test of the observed word; the 8-byte protocol word and the word
+  load are at multiples of 8; on AArch64 acquire loads or `dmb ishld`
+  order the loads; the sequence-start map at the restart point lists both
+  base registers as heap roots and none of the window's registers, which
+  are dead at the fail point; and every path from the fail point back to
+  the restart point passes a mapped call. `computeWinW` builds the tables
+  with windows. scc's frontend still refuses `validate`, so no window is
+  emitted and scc's tables and certificates are unchanged; the
+  certificates carry no theorem about windows yet, and one is required
+  before any lowering emits a window.
 - **Arm architecture citations re-pointed to the Arm ARM, DDI 0487 M.d.**
   Comments and documents that cited section numbers or sentences of older
   issues (C.a, G.a) of the Arm ARM now cite the same rules in issue M.d:

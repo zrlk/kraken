@@ -204,6 +204,18 @@ def flipConstFrame (c : RTables) : RTables :=
 #guard !(frameOk (flipFrame .ret) (w_src% "Scc/Test/hello1.w")).toBool
 #guard !(frameOk (flipFrame .blockEntry) (w_src% "Scc/Test/hello1.w")).toBool
 #guard !(frameOk noFrame (w_src% "Scc/Test/wake.w")).toBool
+
+/-- The tables with a rootless sequence-start map (kind 3) with frame state `fl` added at the
+first function entry, where the frame is not set up yet. -/
+def seqAtEntry (fl : Bool) (t : Tables) : Tables :=
+  match t.maps.find? (fun m => m.pt.kind == .blockEntry && m.frameless) with
+  | some e => { t with maps := t.maps ++ [{ pt := ⟨.seqStart, e.pt.addr⟩, roots := [], frameless := fl }] }
+  | none => t
+
+-- Sequence-start maps are in the frame check: a window's map before the frame is set up is
+-- refused, flagged frameless or not.
+#guard !(frameOk (seqAtEntry false) (w_src% "Scc/Test/hello1.w")).toBool
+#guard !(frameOk (seqAtEntry true) (w_src% "Scc/Test/hello1.w")).toBool
 -- A constant with its frame state flipped is refused (the merged tables differ).
 #guard !passes (some (flipConstFrame rtConstA64)) (w_src% "Scc/Test/hello1.w")
 

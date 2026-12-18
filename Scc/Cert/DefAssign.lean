@@ -25,7 +25,9 @@ safe point.** Per function, over the same items and tags as the tables (`FnTags`
 * **The maps** are `fnMaps`' (the reference liveness, as scc emits them). A block-entry map at
   body instruction `k` (every leader: block entries, the pre-split points, call return
   addresses) must have its slots in `defIn[k]`; a call's map, keyed at its return address, in
-  `defIn[k]` plus the call's own writes. `ret` maps list registers only.
+  `defIn[k]` plus the call's own writes. `ret` maps list registers only. A torn-read window's
+  sequence-start map at its `R` (`winOf`, from the window markers `mk`) is checked like a block
+  entry: its slots must be in `defIn` at `R`.
 * **The parameter maps** (at each of `paramPts`: the function symbol and the stack check) list
   the tagged register parameters and the tagged **stack parameters in place**, at `16 + 8j`
   above the frame record (at the frameless symbol, the record the prologue will build). Like
@@ -154,9 +156,11 @@ def Fail.render (f : Fail) : String :=
 
 /-- **The failures of one function** (see the module docstring); an error if its maps do not
 compute. -/
-def fnFails (saves : String → Option (List Int)) (t : FnTags) (items : List Item) :
-    Except String (List Fail) := do
+def fnFails (saves : String → Option (List Int)) (t : FnTags) (items : List Item)
+    (mk : WinMarks := []) : Except String (List Fail) := do
   let ms ← fnMaps t items
+  let (wm, _) ← winOf mk t items (liveSlots (bodyOf t items))
+  let ms := ms ++ wm
   let is := insOf (bodyOf t items)
   let (_, pos, din) := defInSets t items
   let mem (k : Nat) (o : Int) : Bool := match pos[o]? with
@@ -175,6 +179,8 @@ def fnFails (saves : String → Option (List Int)) (t : FnTags) (items : List It
     let have? : Option (Int → Bool) := match m.pt.kind with
       | .blockEntry =>
         if pre.contains m.pt.addr then some (· ≥ 16) else idx[m.pt.addr]?.map mem
+      -- a window's sequence-start map, at its `R`: as a block entry's (W7)
+      | .seqStart => idx[m.pt.addr]?.map mem
       | .call => match calls[m.pt.addr]? with
         | some k => some fun o => mem k o || (is[k]!).2.2.writes.contains o
         | none => (t.growStub.bind saves).map fun sv =>
@@ -190,26 +196,27 @@ def fnFails (saves : String → Option (List Int)) (t : FnTags) (items : List It
       | .reg _ => none
 
 /-- **Every failure** of the functions `fns` on the text `items`; `saves l` is the slots the
-grow stub at label `l` writes before its call, if the ISA wrapper recognised its sequence. -/
-def fails (fns : List FnTags) (items : List Item) (saves : String → Option (List Int) := fun _ => none) :
-    Except String (List Fail) := do
-  pure (← fns.mapM (fnFails saves · items)).flatten
+grow stub at label `l` writes before its call, if the ISA wrapper recognised its sequence; `mk`
+the window markers (none: scc emits no window yet). -/
+def fails (fns : List FnTags) (items : List Item) (saves : String → Option (List Int) := fun _ => none)
+    (mk : WinMarks := []) : Except String (List Fail) := do
+  pure (← fns.mapM (fnFails saves · items mk)).flatten
 
 /-- **The check**: an error listing every heap slot a map lists before it is written on every
 path to its safe point. Grow-stub save words (`Fail.grow`) and stack slots are not refused (the grow routine's range test makes an
 unwritten one harmless); `fails` lists them. -/
-def check (fns : List FnTags) (items : List Item) (saves : String → Option (List Int) := fun _ => none) :
-    Except String Unit := do
-  let heap := (← fails fns items saves).filter fun f => f.tag == .heap && !f.grow
+def check (fns : List FnTags) (items : List Item) (saves : String → Option (List Int) := fun _ => none)
+    (mk : WinMarks := []) : Except String Unit := do
+  let heap := (← fails fns items saves mk).filter fun f => f.tag == .heap && !f.grow
   unless heap.isEmpty do
     throw (s!"definite assignment: {heap.length} heap slot(s) listed in a root map before \
       they are written on every path:\n" ++ "\n".intercalate (heap.map (·.render)))
 
 /-- **The survey form of the check**: an error listing every failure, heap and stack, the
 grow stub's unverified save words included (each line says its class). -/
-def checkAll (fns : List FnTags) (items : List Item) (saves : String → Option (List Int) := fun _ => none) :
-    Except String Unit := do
-  let fs ← fails fns items saves
+def checkAll (fns : List FnTags) (items : List Item) (saves : String → Option (List Int) := fun _ => none)
+    (mk : WinMarks := []) : Except String Unit := do
+  let fs ← fails fns items saves mk
   unless fs.isEmpty do
     throw (s!"definite assignment: {fs.length} slot(s) listed in a root map before they are \
       written on every path:\n" ++ "\n".intercalate (fs.map (·.render)))

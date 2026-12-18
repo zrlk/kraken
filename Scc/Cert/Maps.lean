@@ -16,8 +16,12 @@ the image (`.rodata` or a section of their own) is decided when bytes are emitte
 * **Block successors** (`Succs`): per block entry, the addresses of the safe points control reaches
   next, and the functions a tail jump enters (by symbol: their entries; at most two in all for a
   conditional branch; none after `ret` or a trap).
-* **Restart descriptors** (`Rseq`): `(start, commit, restart)` per inline restartable sequence.
-  scc emits no inline allocation yet, so the table is empty (`Tables.rseq = []`).
+* **Restart descriptors** (`Rseq`): `(start, commit, restart, fail, kind)` per inline restartable
+  sequence. A torn-read window is one: `start` its word load `S`, `commit` the instruction after its
+  final jump `C`, `restart` its observation `R` (the instruction just before `S`), `fail` the final
+  jump's target `F` (outside `[R, C]`, so a debugger can step over the window without decoding it), with a
+  sequence-start map at `R` (`Tables.windowsShape`, `Tables.g2Ok`). scc emits none yet: its
+  frontend refuses `validate`, so its tables have none (`Tables.g1Ok`).
 
 Addresses are byte offsets from the start of the text (as `Scc.Sem.X64.Asm.labelOffs`), so that the
 tables do not depend on where the text is linked. Registers are numbered by ISA (`Loc.reg`): x64
@@ -114,11 +118,30 @@ structure Succs where
   tail : List String := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- **A restart descriptor**: an armed sequence `[start, commit)`, restarted at `restart`. -/
+/-- **What a restart descriptor describes**, so that a reader (the checker, the kernel's
+rewind) treats each entry by its kind. -/
+inductive RseqKind where
+  /-- A torn-read window: `restart` is its observation, the instruction just before `start`;
+  the range has no store (`windowsOk`). -/
+  | window
+  /-- An inline allocation sequence: the range ends with its commit store. Reserved: no
+  table admits one yet (`Tables.windowsShape` refuses it). -/
+  | alloc
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- The number of a descriptor kind in the serialised tables. -/
+def RseqKind.num : RseqKind → Nat
+  | .window => 0
+  | .alloc => 1
+
+/-- **A restart descriptor**: an armed sequence `[start, commit)`, restarted at `restart`, left at
+`fail` when it fails (a window's final jump target), of kind `kind`. -/
 structure Rseq where
   start : Nat
   commit : Nat
   restart : Nat
+  fail : Nat
+  kind : RseqKind := .window
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- **The tables of one text.** Each list is sorted by address, as a reader would search it by
@@ -158,6 +181,60 @@ def dupsOk : List RootMap → Bool
 /-- scc emits no restartable sequence yet; the maps share an address only as `dupsOk` allows. -/
 def Tables.g1Ok (t : Tables) : Bool := t.shapeOk && t.rseq.isEmpty && dupsOk t.maps
 
+/-- **No map key inside `[lo, hi)`** (a window's `[start, commit)`). -/
+def noKeyIn (ms : List RootMap) (lo hi : Nat) : Bool :=
+  ms.all fun m => !(lo ≤ m.pt.addr && m.pt.addr < hi)
+
+/-- **Descriptors that do not overlap**: each commit at most the next restart point, so that a
+reader that searches by restart point (the runtime's rewind) finds the descriptor whose `[restart, commit)` holds
+an address. -/
+def rseqDisjoint : List Rseq → Bool
+  | a :: b :: rest => a.commit ≤ b.restart && rseqDisjoint (b :: rest)
+  | _ => true
+
+/-- **The table side of a torn-read window** (the text side is `windowsOk`, MapsCheckX64 and
+MapsCheckA64): every descriptor is a window (an allocation sequence is refused until inline allocation exists), and
+restarts strictly before its start (the observation `R` is the
+instruction just before `S`), fails outside `[restart, commit]` (`F` is neither in the window nor
+`C`), the descriptors do not overlap, no map is keyed inside a
+descriptor's `[start, commit)` (no safe point, call or allocation in the window), and the
+sequence-start maps are exactly one per descriptor, at its restart point, none frameless. -/
+def Tables.windowsShape (t : Tables) : Bool :=
+  t.rseq.all (fun r => r.kind == .window && r.restart < r.start &&
+    !(r.restart ≤ r.fail && r.fail ≤ r.commit) && noKeyIn t.maps r.start r.commit) &&
+  rseqDisjoint t.rseq &&
+  (t.maps.filter (·.pt.kind == .seqStart)).map (·.pt.addr) == t.rseq.map (·.restart) &&
+  t.maps.all (fun m => m.pt.kind != .seqStart || !m.frameless)
+
+/-- **The format's shape with torn-read windows**: `shapeOk`, `dupsOk` (so a sequence-start map
+shares its address with no other map: a window does not start a block) and `windowsShape`.
+Without descriptors and sequence-start maps it is `g1Ok` (`g1Ok_g2Ok`). -/
+def Tables.g2Ok (t : Tables) : Bool := t.shapeOk && dupsOk t.maps && t.windowsShape
+
+/-! ## Window labels
+
+A torn-read window's four reserved labels, `.Lscc_tw.<part>.<id>` (part `R`, `S`, `C` or `F`), which
+both ISAs' window checks read (`Scc.Cert.MapsX64.windowsOk`, `Scc.Cert.MapsA64.windowsOk`). -/
+
+/-- The reserved prefix of window labels, as bytes. -/
+def twPre : List UInt8 := ".Lscc_tw.".toUTF8.data.toList
+
+/-- **A window label**: its part (`R`, `S`, `C` or `F`, as the byte) and its id, if `l` is
+`.Lscc_tw.<part>.<id>` with a non-empty id. -/
+def twLabel? (l : String) : Option (UInt8 × String) :=
+  let b := l.toUTF8.data.toList
+  if twPre.isPrefixOf b then
+    match b.drop twPre.length with
+    | c :: dot :: rest =>
+      if dot == 46 && (c == 82 || c == 83 || c == 67 || c == 70) && !rest.isEmpty then
+        (String.fromUTF8? (ByteArray.mk rest.toArray)).map (c, ·)
+      else none
+    | _ => none
+  else none
+
+/-- The window label of part `p` and id `id`. -/
+def twName (p id : String) : String := ".Lscc_tw." ++ p ++ "." ++ id
+
 /-- Every tail name of the tables is one of the function symbols `names`. -/
 def Tables.tailsIn (t : Tables) (names : List String) : Bool :=
   t.succs.all fun s => s.tail.all names.contains
@@ -180,7 +257,7 @@ def Tables.tailsIn (t : Tables) (names : List String) : Bool :=
 
 /-- info: false -/
 #guard_msgs in
-#eval ({ maps := [], succs := [], rseq := [⟨0, 4, 8⟩] } : Tables).g1Ok
+#eval ({ maps := [], succs := [], rseq := [{ start := 0, commit := 4, restart := 8, fail := 12 }] } : Tables).g1Ok
 
 -- A call's and a block entry's map at one address are allowed, in that order; a `ret`'s and a
 -- block entry's, a block entry before a call, or three maps at one address are not.
@@ -194,6 +271,56 @@ def Tables.tailsIn (t : Tables) (names : List String) : Bool :=
 #guard ({ pt := ⟨.ret, 12⟩, roots := [], frameless := true } : RootMap).kindWord == 258
 #guard ({ pt := ⟨.blockEntry, 0⟩, roots := [], frameless := true } : RootMap).kindWord == 256
 #guard ({ pt := ⟨.call, 8⟩, roots := [] } : RootMap).kindWord == 1
+
+/-- A one-window toy: descriptor `(start 8, commit 20, restart 4, fail 24)`, its sequence-start map at 4. -/
+def winToy : Tables :=
+  { maps := [{ pt := ⟨.blockEntry, 0⟩, roots := [] }, { pt := ⟨.seqStart, 4⟩, roots := [(.reg 3, .heap)] },
+             { pt := ⟨.blockEntry, 20⟩, roots := [] }], succs := [], rseq := [{ start := 8, commit := 20, restart := 4, fail := 24 }] }
+def ssMap (a : Nat) : RootMap := { pt := ⟨.seqStart, a⟩, roots := [] }
+#guard winToy.g2Ok && !winToy.g1Ok
+-- Refused: no sequence-start map, one at another address, a map keyed inside, a frameless one,
+-- restart after start, overlapping descriptors, a sequence start at a block entry, a
+-- sequence-start map with no descriptor.
+#guard !({ winToy with maps := [] }).g2Ok
+#guard !({ winToy with maps := [ssMap 0] }).g2Ok
+#guard !({ winToy with maps := [ssMap 4, { pt := ⟨.blockEntry, 12⟩, roots := [] }] }).g2Ok
+#guard !({ winToy with maps := [{ ssMap 4 with frameless := true }] }).g2Ok
+#guard !({ winToy with maps := [ssMap 24], rseq := [{ start := 8, commit := 20, restart := 24, fail := 28 }] }).g2Ok
+#guard !({ winToy with maps := [ssMap 4, ssMap 12], rseq := [{ start := 8, commit := 20, restart := 4, fail := 40 }, { start := 16, commit := 28, restart := 12, fail := 40 }] }).g2Ok
+-- win_overlap_r: the next restart point inside the previous window (S_2 = C_1, R_2 = C_1 − 4).
+#guard !({ winToy with maps := [ssMap 4, ssMap 16], rseq := [{ start := 8, commit := 20, restart := 4, fail := 40 }, { start := 20, commit := 32, restart := 16, fail := 40 }] }).g2Ok
+-- The fail point inside [restart, commit] (at R, inside, at C) is refused; before R it is accepted.
+#guard !({ winToy with rseq := [{ start := 8, commit := 20, restart := 4, fail := 4 }] }).g2Ok
+#guard !({ winToy with rseq := [{ start := 8, commit := 20, restart := 4, fail := 12 }] }).g2Ok
+#guard !({ winToy with rseq := [{ start := 8, commit := 20, restart := 4, fail := 20 }] }).g2Ok
+#guard ({ winToy with rseq := [{ start := 8, commit := 20, restart := 4, fail := 0 }] }).g2Ok
+#guard !({ winToy with maps := [{ pt := ⟨.blockEntry, 4⟩, roots := [] }, ssMap 4] }).g2Ok
+#guard !({ winToy with rseq := [] }).g2Ok
+-- An allocation sequence is refused.
+#guard !({ winToy with rseq := [{ start := 8, commit := 20, restart := 4, fail := 24, kind := .alloc }] }).g2Ok
+-- Two disjoint windows are accepted.
+#guard ({ winToy with maps := [ssMap 4, ssMap 24], rseq := [{ start := 8, commit := 20, restart := 4, fail := 44 }, { start := 28, commit := 40, restart := 24, fail := 44 }] }).g2Ok
+
+/-- **Without windows, `g2Ok` is `g1Ok`**: tables with no sequence-start map. -/
+theorem g1Ok_g2Ok (t : Tables) (hs : t.maps.all (fun m => m.pt.kind != .seqStart) = true) :
+    t.g1Ok = true → t.g2Ok = true := by
+  intro h
+  simp only [Tables.g1Ok, Bool.and_eq_true] at h
+  obtain ⟨⟨hsh, hr⟩, hd⟩ := h
+  have hr' : t.rseq = [] := List.isEmpty_iff.mp hr
+  have hm : ∀ m ∈ t.maps, (m.pt.kind == .seqStart) = false := by
+    intro m hm'
+    have := List.all_eq_true.mp hs m hm'
+    simpa [bne] using this
+  have hf : t.maps.filter (·.pt.kind == .seqStart) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro m hm'
+    simp [hm m hm']
+  have hk : t.maps.all (fun m => m.pt.kind != .seqStart || !m.frameless) = true := by
+    rw [List.all_eq_true]
+    intro m hm'
+    simp [bne, hm m hm']
+  simp [Tables.g2Ok, Tables.windowsShape, hsh, hd, hr', hf, hk, rseqDisjoint]
 
 theorem empty_g1Ok : ({ maps := [], succs := [] } : Tables).g1Ok = true := by decide
 

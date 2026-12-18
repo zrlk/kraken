@@ -130,4 +130,38 @@ def growTags : FnTags :=
 #guard [callItems false, callItems true].all fun is => defIn callTags is == defInRef callTags is
 #guard [growItems false, growItems true].all fun is => defIn growTags is == defInRef growTags is
 
+
+/-! ### Torn-read windows: the sequence-start map at `R` checked as a block entry -/
+
+/-- `w`: the entry writes `-8` on one arm only (`pre` adds prologue writes); the join falls into
+the window `0` (`R` at 5, `S` at 6, `C` at 9, `F` at 11), whose success path reads `-8`. -/
+def winItems (pre : List Int) : List Item :=
+  [.label 0 "w", .ins 0 1 { writes := pre },
+   .label 1 "w.b0", .ins 1 1 { flow := .jcc "w.b3" }, .ins 2 1 { writes := [-8] },
+   .label 3 "w.b3", .ins 3 1 {}, .ins 4 1 {},
+   .label 5 (twName "R" "0"), .ins 5 1 {}, .label 6 (twName "S" "0"), .ins 6 1 {}, .ins 7 1 {},
+   .ins 8 1 { flow := .jcc (twName "F" "0") },
+   .label 9 (twName "C" "0"), .ins 9 1 { reads := [-8] }, .ins 10 1 { flow := .ret },
+   .label 11 (twName "F" "0"), .ins 11 1 { flow := .call "yield" }, .ins 12 1 { flow := .jmp "w.b3" },
+   .label 13 "w.end"]
+
+def winTags : FnTags :=
+  { paramPts := ["w"], bodyStart := "w.b0", bodyEnd := some "w.end", params := [], result := [],
+    slots := [(-8, .heap)], callRes := [[]], stackmap := [(12, [], [-8])] }
+
+def winMk : WinMarks := [("0", [(.reg 3, .heap)])]
+
+-- defassign_seqstart: `-8` is listed at `R` (5) but written on one arm only: the sequence-start
+-- map's failure is reported (with the block entry's at the join), and the check refuses it
+#guard (match fails [winTags] (winItems []) (mk := winMk) with
+  | .ok fs => fs.any fun f => f.kind == .seqStart && f.addr == 5 && f.slot == -8
+  | .error _ => false)
+#guard (DefAssign.check [winTags] (winItems []) (mk := winMk)).toOption.isNone
+-- written in the prologue, it passes, the sequence-start map included
+#guard (DefAssign.check [winTags] (winItems [-8]) (mk := winMk)).toOption.isSome
+#guard (match fails [winTags] (winItems [-8]) (mk := winMk) with
+  | .ok fs => fs.isEmpty | .error _ => false)
+-- without markers, the window's labels have no marker: the maps do not compute
+#guard (DefAssign.check [winTags] (winItems [-8])).toOption.isNone
+
 end Scc.Cert.DefAssignTest

@@ -688,6 +688,124 @@ theorem computeW_witness (fns : List FnTags) (items : List Item) :
   simp only [hz]
   rfl
 
+/-! ## Torn-read windows
+
+A torn-read window is marked in the text by its four reserved labels (`twLabel?`: `R`, `S`, `C`
+and `F` of one id). Its tables are a restart descriptor `{S, C, R}` and a `seqStart` map at `R`,
+the stop point of a thread rewound to `R`. That map lists the window's register roots, which the
+lowering names in the window's marker (`WinMarks`, by window id: the word load's base B, and W's
+base if it holds a reference), then the slots live at `R` (from the witness, as a block entry's). The
+window's shape is checked on the text by the ISA's `windowsOk`, not here. A text without reserved
+labels gets exactly `computeW`'s tables (`computeWinW_of_none`), so scc's tables, which have no
+window, are unchanged. -/
+
+/-- **The window markers** of a text: per window id, the register roots of its `seqStart` map.
+scc names none today (it emits no window), so a text with a reserved label fails `computeWinW`. -/
+abbrev WinMarks := List (String × List (Loc × Tag))
+
+/-- The torn-read windows of a body: each id with the index of its `R` among the body's
+instructions. -/
+def winIds (body : List Item) : List (String × Nat) :=
+  (labelIdx body).filterMap fun (l, k) => match twLabel? l with
+    | some (c, id) => if c == 82 then some (id, k) else none
+    | none => none
+
+/-- **The window tables of one function**, from the slot liveness `live`: per window of the body
+(`winIds`), its `seqStart` map at `R` and its descriptor. An error if a window lacks its `S` or
+`C` or `F` label or has no marker in `mk`. -/
+def winOf (mk : WinMarks) (t : FnTags) (items : List Item) (live : Array (List Int)) :
+    Except String (List RootMap × List Rseq) := do
+  let wi := winIds (bodyOf t items)
+  let ps ← wi.mapM fun (id, k) => do
+    let addr (p : String) : Except String Nat := match labelAddr items (twName p id) with
+      | some a => pure a
+      | none => throw s!"{t.bodyStart}: window {id}: no label {twName p id}"
+    let r ← addr "R"
+    let s ← addr "S"
+    let c ← addr "C"
+    let f ← addr "F"
+    let some regs := mk.lookup id
+      | throw s!"{t.bodyStart}: window {id}: no marker names its register roots"
+    pure (({ pt := ⟨.seqStart, r⟩, roots := regs ++ liveRoots t (live[k]!) } : RootMap),
+          ({ start := s, commit := c, restart := r, fail := f } : Rseq))
+  pure (ps.map (·.1), ps.map (·.2))
+
+/-- The tables `c` with the window tables `ps` added, maps and descriptors in address order
+(stably: a `seqStart` map comes after the other maps at its address, which `g2Ok` refuses);
+`c` itself when there is none. -/
+def addWin (c : Tables) (ps : List (List RootMap × List Rseq)) : Tables :=
+  let ms := ps.flatMap (·.1)
+  let rs := ps.flatMap (·.2)
+  if ms.isEmpty && rs.isEmpty then c else
+  { c with maps := sortStable (fun a b => decide (a.pt.addr ≤ b.pt.addr)) (c.maps ++ ms),
+           rseq := sortStable (fun a b => decide (a.start ≤ b.start)) (c.rseq ++ rs) }
+
+theorem addWin_none {c : Tables} {ps : List (List RootMap × List Rseq)}
+    (hn : ∀ p ∈ ps, p.1 = [] ∧ p.2 = []) : addWin c ps = c := by
+  have h1 : ps.flatMap (·.1) = [] := List.flatMap_eq_nil_iff.2 fun p hp => (hn p hp).1
+  have h2 : ps.flatMap (·.2) = [] := List.flatMap_eq_nil_iff.2 fun p hp => (hn p hp).2
+  simp [addWin, h1, h2]
+
+/-- **The tables of a text with windows**, from the liveness witnesses `ws`: `computeW`'s, with
+each function's window tables (`winOf`) added. An error if a marker of `mk` names no window of a
+body. -/
+def computeWinW (mk : WinMarks) (fns : List FnTags) (items : List Item) (ws : List (Array (List Int))) :
+    Except String Tables := do
+  let c ← computeW fns items ws
+  let ps ← (fns.zip ws).mapM fun (t, w) => winOf mk t items w
+  for (id, _) in mk do
+    unless fns.any (fun t => (winIds (bodyOf t items)).any (·.1 == id)) do
+      throw s!"gc tables: the marker of window {id} names no window of a function body"
+  pure (addWin c ps)
+
+/-- `computeWinW` with the reference liveness. -/
+def computeWin (mk : WinMarks) (fns : List FnTags) (items : List Item) : Except String Tables :=
+  computeWinW mk fns items (witness fns items)
+
+/-- **No window, no change**: with no window tables, `computeWinW` is `computeW`. -/
+theorem computeWinW_of_none {fns : List FnTags} {items : List Item} {ws : List (Array (List Int))}
+    {ps : List (List RootMap × List Rseq)}
+    (h : (fns.zip ws).mapM (fun (p : FnTags × Array (List Int)) => winOf [] p.1 items p.2) = .ok ps)
+    (hn : ∀ p ∈ ps, p.1 = [] ∧ p.2 = []) : computeWinW [] fns items ws = computeW fns items ws := by
+  unfold computeWinW
+  cases hc : computeW fns items ws with
+  | error e => rfl
+  | ok c =>
+    simp only [bind, Except.bind, pure, Except.pure]
+    rw [h]
+    simp [addWin_none hn, forIn, ForIn.forIn]
+    rfl
+
+/-- **The checker of a text with windows**: `checkWWith` with `computeWinW`'s tables and the
+format's shape with windows (`Tables.g2Ok`). -/
+def checkWinWWith (names : List String) (mk : WinMarks) (fns : List FnTags) (items : List Item)
+    (ws : List (Array (List Int))) (t : Tables) : Bool :=
+  (fns.zip ws).all (fun (f, w) => liveOk (bodyOf f items) w) &&
+  match computeWinW mk fns items ws with
+  | .ok c => decide (t = c) && t.g2Ok && t.tailsIn names
+  | .error _ => false
+
+theorem checkWinWWith_sound {names : List String} {mk : WinMarks} {fns : List FnTags}
+    {items : List Item} {ws : List (Array (List Int))} {t : Tables}
+    (h : checkWinWWith names mk fns items ws t = true) :
+    (∀ p ∈ fns.zip ws, liveOk (bodyOf p.1 items) p.2 = true) ∧
+      computeWinW mk fns items ws = .ok t ∧ t.g2Ok = true ∧ t.tailsIn names = true := by
+  unfold checkWinWWith at h
+  rw [Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hl, h⟩ := h
+  refine ⟨fun p hp => hl p hp, ?_⟩
+  split at h
+  · rename_i c hc
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨by rw [hc, h.1.1], h.1.2, h.2⟩
+  · simp at h
+
+/-- `checkWinWWith`, the tail names among `fns`' symbols. -/
+def checkWinW (mk : WinMarks) (fns : List FnTags) (items : List Item) (ws : List (Array (List Int)))
+    (t : Tables) : Bool :=
+  checkWinWWith (fnNames fns) mk fns items ws t
+
+
 /-! ## The least fixpoint from a ranked witness
 
 `liveOk` says a witness `w` is a *post-fixpoint* of slot liveness, so it contains the reference
@@ -1338,5 +1456,72 @@ example : leastOk (bodyOf toyTags toyItems) #[[], [-8], [-8], [-8], [], []] [[],
 /-- info: 'Scc.Cert.Maps.liveSlots_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms liveSlots_le
+
+
+/-! ### Torn-read windows (`computeWin`) -/
+
+/-- A toy function `w` with one window `0`: the entry block writes a heap slot, the retry label
+`w.retry` falls into `R`, the window `[S, C)` ends in a `jcc` to `F`, `C` reads the slot and
+returns, and `F` calls `yield` and jumps back to `w.retry` (not to `R`: a branch target is a block
+entry, whose map may not share `R`'s address). -/
+def winItems : List Item :=
+  [.label 0 "w", .ins 0 4 {}, .label 4 "w.entry", .ins 4 4 { writes := [-8] },
+   .label 8 "w.retry", .ins 8 4 {}, .label 12 (twName "R" "0"), .ins 12 4 {},
+   .label 16 (twName "S" "0"), .ins 16 4 {}, .ins 20 4 {}, .ins 24 4 {},
+   .ins 28 4 { flow := .jcc (twName "F" "0") },
+   .label 32 (twName "C" "0"), .ins 32 4 { reads := [-8] }, .ins 36 4 { flow := .ret },
+   .label 40 (twName "F" "0"), .ins 40 4 { flow := .call "yield" },
+   .ins 44 4 { flow := .jmp "w.retry" }]
+
+def winTags : FnTags :=
+  { paramPts := ["w"], bodyStart := "w.entry", bodyEnd := none,
+    params := [(.reg 7, .heap)], result := [(.reg 0, .heap)], slots := [(-8, .heap)],
+    callRes := [[]], stackmap := [(44, [], [-8])] }
+
+def winMk : WinMarks := [("0", [(.reg 3, .heap)])]
+
+-- the window's tables: the `seqStart` map at `R` (the marker's register, then the live slot)
+-- and the descriptor `{S, C, R}`; of the format's shape with windows, not without
+#guard match computeWin winMk [winTags] winItems with
+  | .ok t => t.rseq == [{ start := 16, commit := 32, restart := 12, fail := 40 }] &&
+      (t.maps.filter (·.pt.kind == .seqStart)).map (fun m => (m.pt.addr, m.roots)) ==
+        [(12, [(.reg 3, .heap), (.slot (-8), .heap)])] &&
+      t.g2Ok && !t.g1Ok
+  | .error _ => false
+-- the checker with windows accepts them with the reference witness
+#guard match computeWin winMk [winTags] winItems with
+  | .ok t => checkWinW winMk [winTags] winItems (witness [winTags] winItems) t
+  | .error _ => false
+-- ... and refuses them without the descriptor, or with `g1Ok`'s checker
+#guard match computeWin winMk [winTags] winItems with
+  | .ok t => !checkWinW winMk [winTags] winItems (witness [winTags] winItems) { t with rseq := [] } &&
+      !checkW [winTags] winItems (witness [winTags] winItems) t
+  | .error _ => false
+
+/-- info: "w.entry: window 0: no marker names its register roots" -/
+#guard_msgs in
+#eval match computeWin [] [winTags] winItems with
+  | .ok _ => "ok" | .error e => e
+
+/-- info: "gc tables: the marker of window 1 names no window of a function body" -/
+#guard_msgs in
+#eval match computeWin (winMk ++ [("1", [])]) [winTags] winItems with
+  | .ok _ => "ok" | .error e => e
+
+/-- info: "w.entry: window 0: no label .Lscc_tw.C.0" -/
+#guard_msgs in
+#eval match computeWin winMk [winTags] (winItems.filter fun | .label _ l => l != twName "C" "0" | _ => true) with
+  | .ok _ => "ok" | .error e => e
+
+-- a window whose `R` is a branch target: the block entry and the `seqStart` map share `R`'s
+-- address, which `g2Ok` refuses (a window does not start a block)
+#guard match computeWin winMk [winTags]
+    (winItems.map fun | .ins 44 4 _ => .ins 44 4 { flow := .jmp (twName "R" "0") } | it => it) with
+  | .ok t => !t.g2Ok
+  | .error _ => false
+
+-- no window, no change: `computeWin` is `compute` on the toy without windows
+#guard (computeWin [] [toyTags] toyItems).toOption == (compute [toyTags] toyItems).toOption
+#guard (computeWin [] [toyTags] toyItems).toOption.isSome
 
 end Scc.Cert.Maps

@@ -1,4 +1,5 @@
 import Scc.Cert.MapsRtX64
+import Scc.Cert.MapsWinX64
 import Scc.Cert.MapsRtConstX64
 
 /-!
@@ -14,7 +15,9 @@ constants are the tables of the text. The tables it would emit are put together 
   safepoints).
 
 They are merged in address order (`mergeTables`), and the result must equal the full text's
-tables (`computeX64`) and have the format's shape (`Tables.g1Ok`). Otherwise scc refuses the
+tables (`computeX64`) and have the format's shape (`Tables.g2Ok`, which is `Tables.g1Ok` for
+tables without torn-read windows), and every window is well-formed against the text
+(`windowsOk`, `Scc.Cert.MapsWinX64`). Otherwise scc refuses the
 program (`checkTables` fails, so the CLI exits with status 2). A wrong constant or a wrong split
 therefore causes a refusal, never a wrong table. It also refuses a call whose read result's
 tag in the caller differs from the callee's result tag (`checkResultTags`), and tables whose
@@ -156,7 +159,7 @@ def msRetCheck (its : List Scc.Emit.X64.Item) (sizes : List Nat) (items : List I
 
 /-- **The check with constants `c`**: the constant routines' tables (`c` resolved on the text,
 else `rtTablesOf`) merged with `computeSplit`'s equal `computeX64`'s tables, which are
-`g1Ok`, their frame state agrees with the text (`frameCheck`), morestack's ret label is
+`g2Ok`, their windows are well-formed (`windowsOk`), their frame state agrees with the text (`frameCheck`), morestack's ret label is
 above every map on a frameless `ret` (`msRetCheck`), the certificate's checker
 accepts them with scc's liveness witnesses (`checkW`, `witness`), and the program's result tags
 agree (`checkResultTags`). -/
@@ -171,7 +174,8 @@ def checkTablesWith (c : Option RTables) (p : IR.Program) (its : List Scc.Emit.X
   let full ← computeX64 p its sizes
   unless mergeTables rt user == full do
     throw "tables: the constant routines' and the split tables differ from the text's"
-  unless full.g1Ok do throw "tables: not of the format's shape"
+  unless full.g2Ok do throw "tables: not of the format's shape"
+  windowsOk (insDirs its sizes 0) (items.filterMap fun | .label a l => some (a, l) | _ => none) full
   frameCheck p its sizes items full
   msRetCheck its sizes items full
   -- the certificate's checker accepts these tables with scc's liveness witnesses (the

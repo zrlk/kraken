@@ -48,6 +48,7 @@ deriving instance Lean.ToExpr for Kind
 deriving instance Lean.ToExpr for SafePt
 deriving instance Lean.ToExpr for RootMap
 deriving instance Lean.ToExpr for Succs
+deriving instance Lean.ToExpr for RseqKind
 deriving instance Lean.ToExpr for Rseq
 deriving instance Lean.ToExpr for Tables
 deriving instance Lean.ToExpr for Flow

@@ -1,4 +1,5 @@
 import Scc.Cert.MapsRtA64
+import Scc.Cert.MapsWinA64
 import Scc.Cert.MapsRtConstA64
 
 /-!
@@ -9,7 +10,8 @@ the tables together from the constant routines' constants `consts? cfg` resolved
 (else `rtTablesOf`) and the non-constant functions' tables on two text ranges (`computeSplit`),
 merges them in address order (`mergeTables`), and refuses (`checkTables` fails, so the CLI exits
 with status 2) unless the result equals the full text's tables (`computeA64`) and is
-`Tables.g1Ok`. A wrong constant or a wrong split therefore causes a refusal, never a wrong
+`Tables.g2Ok` (`Tables.g1Ok` without torn-read windows), with every window well-formed against
+the text (`windowsOk`, `Scc.Cert.MapsWinA64`). A wrong constant or a wrong split therefore causes a refusal, never a wrong
 table. It also refuses a call whose read result's tag in the caller differs from the callee's
 result tag (`checkResultTags`), and tables whose frame state (`RootMap.frameless`) disagrees
 with the text's prologues and epilogues (`frameCheck`), and a text where morestack's ret label,
@@ -161,7 +163,7 @@ def msRetCheck (its : List Scc.Emit.A64.Item) (items : List Item) (t : Tables) :
 
 /-- **The check with constants `c`**: the constant routines' tables (`c` resolved on the text,
 else `rtTablesOf`) merged with `computeSplit`'s equal `computeA64`'s tables, which are
-`g1Ok`, their frame state agrees with the text (`frameCheck`), morestack's ret label is
+`g2Ok`, their windows are well-formed (`windowsOk`), their frame state agrees with the text (`frameCheck`), morestack's ret label is
 above every map on a frameless `ret` (`msRetCheck`), the certificate's checker
 accepts them with scc's liveness witnesses (`checkW`, `witness`), and the program's result tags
 agree (`checkResultTags`). -/
@@ -175,7 +177,8 @@ def checkTablesWith (c : Option RTables) (p : IR.Program) (its : List Scc.Emit.A
   let full ← computeA64 p its
   unless mergeTables rt user == full do
     throw "tables: the constant routines' and the split tables differ from the text's"
-  unless full.g1Ok do throw "tables: not of the format's shape"
+  unless full.g2Ok do throw "tables: not of the format's shape"
+  windowsOk (insDirs its 0) (items.filterMap fun | .label a l => some (a, l) | _ => none) full
   frameCheck p its items full
   msRetCheck its items full
   -- the certificate's checker accepts these tables with scc's liveness witnesses (the
