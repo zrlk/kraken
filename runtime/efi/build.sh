@@ -856,7 +856,9 @@ fi
 #         one byte less), selftest (a self-test vector corrupted), nofs (no
 #         file system found), noseal (no seal), nordonly (pages left
 #         writable), memtype (the files in boot-services pages), apcheck
-#         (the last AP's page-table root taken as another), and with
+#         (the last AP's page-table root taken as another), postseal (one
+#         byte of the first file changed before the seal makes it read-only:
+#         the post-seal re-hash refuses the seal), and with
 #         IMGB_SELFTEST=1 write1-4 (a store to a captured page or the index,
 #         through its own address or a colour alias: a page fault).
 #         IMGB_BOARD=1 (-imgbboard): a board image, which ships the
@@ -876,8 +878,8 @@ case "$IMGB_NEG" in
   none) IMGB_NEG_N=0 ;; short) IMGB_NEG_N=1 ;; selftest) IMGB_NEG_N=2 ;; nofs) IMGB_NEG_N=3 ;;
   noseal) IMGB_NEG_N=4 ;; nordonly) IMGB_NEG_N=5 ;; memtype) IMGB_NEG_N=6 ;;
   write1) IMGB_NEG_N=7 ;; write2) IMGB_NEG_N=8 ;; write3) IMGB_NEG_N=9 ;; write4) IMGB_NEG_N=10 ;;
-  apcheck) IMGB_NEG_N=11 ;;
-  *) echo "IMGB_NEG: none, short, selftest, nofs, noseal, nordonly, memtype, apcheck or write1-4, not $IMGB_NEG" >&2; exit 2 ;;
+  apcheck) IMGB_NEG_N=11 ;; postseal) IMGB_NEG_N=12 ;;
+  *) echo "IMGB_NEG: none, short, selftest, nofs, noseal, nordonly, memtype, apcheck, postseal or write1-4, not $IMGB_NEG" >&2; exit 2 ;;
 esac
 IMGB_MAX_FILES=${IMGB_MAX_FILES:-16}
 IMGB_MAX_BYTES=${IMGB_MAX_BYTES:-8388608}

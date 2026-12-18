@@ -5,7 +5,9 @@
  * corrupted), 3 nofs (no file system found), 4 noseal (ImgbSeal does
  * nothing), 5 nordonly (pages left writable), 6 memtype (the files in
  * EfiBootServicesData pages); 7-10 are the self-test's stores
- * (imgb_selftest_x64.cc); 11 apcheck (the last AP sees another root).
+ * (imgb_selftest_x64.cc); 11 apcheck (the last AP sees another root);
+ * 12 postseal (one byte of the first file changed before it is made
+ * read-only, which the post-seal re-hash must catch).
  */
 #include "imgb_x64.h"
 
@@ -372,6 +374,40 @@ uint64_t SealCheck() {
   return bad;
 }
 
+// The post-seal re-hash (imgb_x64.h): every captured file hashed again
+// through its identity address, now read-only, and compared with the digest
+// taken at capture. The number that differ, each with one line (at most 4),
+// then one line with the totals and the time.
+uint64_t RehashCheck() {
+  if (gIndex == nullptr) return 0;
+  uint64_t t0 = rdtsc(), bad = 0, bytes = 0;
+  for (uint64_t k = 0; k < gIndex->count; ++k) {
+    const Entry& e = gIndex->e[k];
+    uint8_t h[32];
+    ksha::Digest(reinterpret_cast<const uint8_t*>(e.pa), e.n, h);
+    bytes += e.n;
+    if (Equal(h, e.h, 32)) continue;
+    if (bad < 4) {
+      DisplayString("imgb: seal refused: ");
+      DisplayString(e.name);
+      DisplayString(" changed since capture, sha256 now ");
+      Sha8(h);
+      DisplayString("\n");
+    }
+    ++bad;
+  }
+  DisplayString("imgb: post-seal re-hash: files ");
+  DisplayUint64(gIndex->count);
+  DisplayString(", bytes ");
+  DisplayUint64(bytes);
+  DisplayString(", differing ");
+  DisplayUint64(bad);
+  DisplayString(", tsc ticks ");
+  DisplayUint64(rdtsc() - t0);
+  DisplayString("\n");
+  return bad;
+}
+
 }  // namespace
 
 void ImgbSeal() {
@@ -382,10 +418,15 @@ void ImgbSeal() {
   uint64_t t0 = rdtsc(), pages = 0;
   EachPage([&](uint64_t pa) {
     Map4kPage(pa, pa, PageType::kWriteBack, /*remap_ok=*/true);
+    if (KRAKEN_IMGB_NEG == 12 && gIndex->count != 0 && pa == gIndex->e[0].pa) {  // 12: IMGB_NEG=postseal
+      OrdStore64(reinterpret_cast<uint64_t*>(pa), OrdLoad64(reinterpret_cast<uint64_t*>(pa)) ^ 1);  // byte 0, bit 0
+      DisplayString("imgb: IMGB_NEG=postseal: one byte of the first file changed before the seal\n");
+    }
     if (KRAKEN_IMGB_NEG != 5) Set4kPageReadOnly(pa);  // 5: IMGB_NEG=nordonly
     ++pages;
   });
   uint64_t bad = SealCheck();
+  if (bad == 0) bad = RehashCheck();  // the pages are read-only now: what is hashed is what is served
   gSealCr3 = readcr3() & ~0xFFFull;
   if (bad == 0) OrdStore64(&gSealed, 1);
   DisplayString(bad == 0 ? "imgb: sealed: pages " : "imgb: seal refused: every blob refused; pages ");

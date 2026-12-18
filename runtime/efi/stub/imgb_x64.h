@@ -26,7 +26,11 @@
  *   set, so CPL 0 code cannot write it). Then the check: every leaf present,
  *   read-only and mapping its page, the same through all eight colour
  *   aliases, no page in the device-memory pool, every page EfiLoaderData in
- *   the memory map. Only if all pass is the sealed flag set; until then, or
+ *   the memory map. If all pass, the post-seal re-hash: every captured
+ *   file hashed again through its now read-only identity address and
+ *   compared with its capture digest ("imgb: seal refused: <NAME> changed
+ *   since capture, ..." for each that differs; one totals line with the tsc
+ *   ticks). Only if that passes too is the sealed flag set; until then, or
  *   if any fails (one line, "imgb: seal refused: <page> <why>"), ImgbBlob
  *   refuses everything as "unsealed".
  * - ImgbApCheck (every AP, at start-up): CR0.WP set and CR3 the root the
