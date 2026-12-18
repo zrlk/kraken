@@ -16,7 +16,7 @@
 ; Then RseqIntRow's two windows (Y, X: Y first, so that Y's C lies inside
 ; the fast path's span [gRseqLo, gRseqHi) = [restart_0, commit_last) and
 ; RSEQ_NEG=commit_incl reaches the bisect there). gRseqTestTab is the table of all
-; 66 in the descriptor's form: Q, then Q entries of (start, commit,
+; 67 (with RseqPassRow's, last) in the descriptor's form: Q, then Q entries of (start, commit,
 ; restart, fail, kind) as offsets from gRseqTestBlk; gRseqTestBlkEnd ends
 ; the text they lie in.
         bits    64
@@ -24,11 +24,13 @@
 
 RSEQ_TEST_WINDOWS equ 64
 RSEQ_TEST_INT_VECTOR equ 0xE0  ; rseq_selftest_x64.h, kRseqTestIntVector
+RSEQ_TEST_FB_ACT equ 936       ; Cpu::rseq_fb_act (entry.asm RSEQ_FB_ACT; the layout row checks gRseqTestFbActOff)
 
         section .text
         global RseqWinLoop
         global RseqWriteBurst
         global RseqIntRow
+        global RseqPassRow
         global gRseqTestBlk
         global gRseqTestBlkEnd
 
@@ -126,6 +128,36 @@ RseqIntRow:
 .x_f:
   mov rax, rcx
   ret
+
+; RseqPassRow(rcx: N) -> rax: the passes through S, bit 63 set if the
+; window reached C (else it went to F after N passes). The mechanism row
+; of the fallback pass (rseq_selftest_x64.cc): while no pass is live on
+; this CPU (Cpu::rseq_fb_act, RSEQ_TEST_FB_ACT) each pass through S takes
+; INT RSEQ_TEST_INT_VECTOR inside [S, C), so the window is rewound K times
+; in a row and a pass is due; in a live pass it runs on to C. The INT is
+; followed by a jmp so that its return rip lies inside [S, C) (a return rip
+; at C is not rewound); unrewound, the jmp still counts the pass and the
+; row ends at F. Interrupts enabled (the pass's timer).
+RseqPassRow:
+  mov r8, rcx
+  xor ecx, ecx
+.z_r:
+  nop
+.z_s:
+  inc rcx
+  cmp qword [gs:RSEQ_TEST_FB_ACT], 0
+  jne .z_c
+  cmp rcx, r8
+  jae .z_f
+  int RSEQ_TEST_INT_VECTOR
+  jmp .z_s                     ; the int's return rip, inside [S, C): rewound to R
+.z_c:
+  mov rax, rcx
+  bts rax, 63
+  ret
+.z_f:
+  mov rax, rcx
+  ret
 gRseqTestBlkEnd:
 
 ; RseqWriteBurst(rcx: W, rdx: B, r8: s, r9: n) -> s + n: n seqlock writes
@@ -151,7 +183,7 @@ RseqWriteBurst:
         align 8
         global gRseqTestTab
 gRseqTestTab:
-  dq RSEQ_TEST_WINDOWS + 2
+  dq RSEQ_TEST_WINDOWS + 3
 %assign i 0
 %rep RSEQ_TEST_WINDOWS
   dq RseqWinLoop.s%[i] - gRseqTestBlk, RseqWinLoop.c%[i] - gRseqTestBlk, RseqWinLoop.r%[i] - gRseqTestBlk, RseqWinLoop.f%[i] - gRseqTestBlk, 0
@@ -159,3 +191,6 @@ gRseqTestTab:
 %endrep
   dq RseqIntRow.y_s - gRseqTestBlk, RseqIntRow.y_c - gRseqTestBlk, RseqIntRow.y_r - gRseqTestBlk, RseqIntRow.y_f - gRseqTestBlk, 0
   dq RseqIntRow.x_s - gRseqTestBlk, RseqIntRow.x_c - gRseqTestBlk, RseqIntRow.x_r - gRseqTestBlk, RseqIntRow.x_f - gRseqTestBlk, 0
+  dq RseqPassRow.z_s - gRseqTestBlk, RseqPassRow.z_c - gRseqTestBlk, RseqPassRow.z_r - gRseqTestBlk, RseqPassRow.z_f - gRseqTestBlk, 0
+        global gRseqTestFbActOff
+gRseqTestFbActOff: dq RSEQ_TEST_FB_ACT

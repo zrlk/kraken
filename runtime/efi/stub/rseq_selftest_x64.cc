@@ -13,8 +13,8 @@
  *   outside the text, more than kMaxRseq entries, an allocation block (not
  *   before RS-1), an unknown kind; the version rule (2, or 3 in this
  *   image only);
- * - the install: the test's table (66 windows: 64 in RseqWinLoop, then
- *   RseqIntRow's Y and X) passes RseqCheck and RseqInstall sets gRseqN,
+ * - the install: the test's table (67 windows: 64 in RseqWinLoop, then
+ *   RseqIntRow's Y and X, RseqPassRow's) passes RseqCheck and RseqInstall sets gRseqN,
  *   gRseqLo, gRseqHi;
  * - the INT rows (interrupts masked; kRseqTestIntVector): X, an interrupt
  *   whose return rip is inside [S, C), is rewound to R at each pass; Y, an
@@ -44,7 +44,9 @@
 #include "debug.h"
 #include "irq_x64.h"      // gIrqVectors
 #include "ord_x64.h"      // OrdLoad64, OrdStore64, Xadd64, IrqSaveCli, IrqRestore
+#include "ord_cpu_x64.h"  // X2apicIpiSend (RSEQ_STORM)
 #include "rseq_x64.h"     // RseqCheck, RseqInstall, gRseqTab
+#include "smp_ord_x64.h"  // XapicIpiSend, ThreadUnparkTcb (RSEQ_STORM)
 #include "runtime_x64.h"  // KRAKEN_DRIVE_ACTIVE_OFF, gKabi
 #include "thread_x64.h"   // TestThreadOn, SendIpi, KernelSpawn
 #include "x64.h"
@@ -65,6 +67,8 @@ extern const char gRseqTestBlk[], gRseqTestBlkEnd[];
 void RseqWinLoop(uint64_t* w, uint64_t* b, uint64_t iterations, uint64_t* counts);
 uint64_t RseqIntRow(uint64_t which);
 uint64_t RseqWriteBurst(uint64_t* w, uint64_t* b, uint64_t s, uint64_t n);
+uint64_t RseqPassRow(uint64_t n);
+extern const uint64_t gRseqTestFbActOff;
 // entry.asm and ord_x64.asm, RSEQ_SELFTEST only.
 extern const uint64_t gRseqAsmOffsets[21];
 extern const uint64_t gRseqFbActOrd;
@@ -76,7 +80,7 @@ namespace {
 constexpr uint32_t kLogCpus = 8;       // entry.asm RSEQ_TEST_CPUS
 constexpr uint64_t kLogWords = 256;    // 2048 bytes per CPU
 constexpr uint64_t kLogRing = 64;
-constexpr uint64_t kTestWindows = 66;  // rseq_selftest.asm: 64 + X + Y
+constexpr uint64_t kTestWindows = 67;  // rseq_selftest.asm: 64 + Y + X + the pass row's
 constexpr uint64_t kStIters = 1024;    // per thread: 1024 x 64 windows (10^7 on hardware; scaled for TCG)
 constexpr uint64_t kStBoundMs = 20000; // st_a's bound (TSC), then FAILED, never a hang
 constexpr uint64_t kBurst = 64;        // B's writes between two looks at the TSC
@@ -216,7 +220,7 @@ void LayoutRow() {
     DisplayUint64(want[i]);
     DisplayString("\n");
   }
-  ok = ok && gRseqFbActOrd == offsetof(Cpu, rseq_fb_act) && offsetof(Cpu, rseq_fb_r) == 896 &&
+  ok = ok && gRseqFbActOrd == offsetof(Cpu, rseq_fb_act) && gRseqTestFbActOff == offsetof(Cpu, rseq_fb_act) && offsetof(Cpu, rseq_fb_r) == 896 &&
        offsetof(Cpu, rseq_fb) == 960;
 #if KRAKEN_DRIVE_POLICY
   ok = ok && KRAKEN_DRIVE_ACTIVE_OFF == 1024 && gRseqAsmOffsets[19] == KRAKEN_DRIVE_ACTIVE_OFF;
@@ -300,7 +304,7 @@ bool InstallRow() {
   const bool ok = q == kTestWindows && why == nullptr && OrdLoad64(&gRseqN) == q &&
                   OrdLoad64(&gRseqLo) == base + gRseqTestTab[1 + 2] && OrdLoad64(&gRseqHi) == base + last[1];
   Show("install: windows", q);
-  Check(ok, "install: the test's 66 windows pass the loader's check; gRseqN, gRseqLo, gRseqHi set");
+  Check(ok, "install: the test's 67 windows pass the loader's check; gRseqN, gRseqLo, gRseqHi set");
   Check(gIrqVectors[kRseqTestIntVector].handler == nullptr, "install: the test vector is not a device's");
   return ok;
 }
@@ -454,6 +458,539 @@ using ExitFn = KRAKEN_SCC_ABI void (*)(uint64_t);
 
 }  // namespace
 
+#if defined(KRAKEN_RSEQ_STORM) && KRAKEN_RSEQ_STORM
+/* RSEQ_STORM=1 (build.sh): the fallback's storm rows, after the install and
+ * the INT rows, in place of st_a. Thread A is the main thread, on the BSP;
+ * the stream is the BSP's own: a deadline-queue entry (StormFire, in the
+ * timer interrupt) that sends the BSP a self-IPI on the storm vector
+ * (StormRun, a kernel handler), so every shot is two entries (vector 32,
+ * then the storm vector), and the next shot is one period after the last
+ * deadline (a period that has passed unseen is skipped and counted, never
+ * caught up). Under QEMU's icount (shift 0) one instruction is one
+ * nanosecond, so periods and costs are exact instruction counts there.
+ *
+ * Calibration: I, TSC per window (A's loop, interrupts masked); H, TSC per
+ * shot (a spin loop's loss under a slow stream). Rows, each
+ * kStormIters iterations of the 64 windows:
+ * - base P: the table emptied (no window: no rewind, no pass), period
+ *   P = H + M instructions: the latency baseline (h0) and the commit rate;
+ * - fix M: the table installed, P rounded up to a multiple of I (the shot
+ *   lands at one offset); sweep M: P + 1 (the offset walks);
+ * - pend: fix at the smallest M with gRseqTestFbDelay > the longest pass
+ *   (each pass's deadline passes before R runs: a descheduled vCPU).
+ * Per row: shots, skipped, entries, rewinds, passes (gRseqFb), overruns,
+ * passes per 10^6 windows, the held-back interval (entry.asm: pass start to
+ * its end; count, max, p99.9 from the log2 bins), the stream's latency
+ * (deadline to handler; max, p99.9), the landing histogram's spread, and
+ * CPU 1's call latency (CpuCall to the BSP from a test thread on CPU 1,
+ * sampled while the row runs; max overall and max while a pass was live).
+ * Checks: (f) passes > 0 on fix rows at the smallest M; (g) the commits
+ * grow in every bin of 4 periods (wider than the longest pass, so no pass
+ * window is left out); (h) the added latency over the base row
+ * (p99.9 <= L + pass, max <= 8 us + pass) and the absolute p99.9 <= 7 us,
+ * max <= 20 us; (i) no entry with CR8 != 0 outside a pass; (j) at the end
+ * fb_act = 0, CR8 = 0 and the LVT timer on vector 32 on every CPU. A row
+ * whose run outlives kStormBoundMs is stopped (the stream ends, so A
+ * finishes) and fails (g). */
+namespace {
+
+extern "C" uint32_t gTimerMode;                 // stub_x64.cc
+extern "C" uint64_t gRseqTestFbDelay;           // entry.asm (RSEQ_SELFTEST)
+
+constexpr uint64_t kRowMs = 600;                // per row, TSC: A runs the 64 windows over and over for this long
+constexpr uint64_t kStormBoundMs = 6000;        // per row (TSC), then the stream stops
+constexpr uint64_t kBins = 1024;                // 4 periods each
+constexpr uint64_t kHist = 64;                  // log2 bins
+
+struct Storm {
+  uint64_t period, binw, on, stamp, t0, bound, stopped;
+  uint64_t shots, skipped, runs, max;
+  uint64_t hist[kHist];
+  uint64_t bin[kBins];
+  uint32_t vector;
+};
+Storm gS;
+TimerEntry gStormEntry;
+uint64_t gCr8Bad = 0;      // (i): entries with CR8 != 0 and no pass live (BSP)
+// CPU 1's probe: a wake IPI to the BSP stamped with CPU 1's TSC; the BSP's
+// hook (RseqTestIrq, vector kProbeVector) records the delay. Never waits
+// unbounded (a NEG that never ends a pass must not trip a call's bound).
+constexpr uint64_t kProbeVector = 0x30;  // smp_x64.cc, kVecWake
+uint64_t gProbeOn = 0, gProbeStop = 0, gProbeStamp = 0, gProbeFb = 0, gProbeAck = 0;
+uint64_t gProbeMax = 0, gProbeMaxFb = 0, gProbeN = 0, gProbeNFb = 0, gProbeLost = 0;
+uint64_t gLanded[8192];    // the landing histogram: entries per byte offset in the block (BSP)
+uint64_t gLandedOut = 0, gLandedOutRip[4];  // the first rips outside the block (diagnostic)
+
+uint64_t Log2(uint64_t v) { return v == 0 ? 0 : 63 - static_cast<uint64_t>(__builtin_clzll(v)); }
+
+void StormWake(uint32_t vector) {
+  const uint32_t low = vector | (1u << 14) | (1u << 18);  // fixed, assert, self
+  gApic.ipi(gCpus[ThisCpuIndex()].lapic, 0, low);
+}
+
+// The stream's shot (ThreadTimerExpire, the BSP's timer interrupt): the
+// stamp and the self-IPI. The next shot is armed by StormRun, at the end of
+// the shot's second entry, one period later: A gets about a period, less
+// the rest of that entry's exit path, between shots, whatever the host's
+// speed (QEMU's TCG timing varies by orders of magnitude), and no shot is
+// ever skipped.
+void StormFire(TimerEntry* e) {
+  gS.stamp = e->deadline;
+  ++gS.shots;
+  StormWake(gS.vector);
+}
+
+KRAKEN_SCC_ABI void StormRun(uint64_t, uint64_t) {
+  const uint64_t now = rdtsc();
+  const uint64_t lat = now - gS.stamp;
+  ++gS.runs;
+  ++gS.hist[Log2(lat)];
+  if (lat > gS.max) gS.max = lat;
+  const uint64_t b = (now - gS.t0) / gS.binw;
+  if (b < kBins) gS.bin[b] = gCounts[0][0];
+  if (now > gS.bound) {
+    gS.on = 0;
+    gS.stopped = 1;
+  }
+  if (gS.on != 0) TimerInsert(&gStormEntry, rdtsc() + gS.period);
+}
+
+void StormStart(uint64_t period) {
+  gS.period = period;
+  gS.binw = 4 * period;
+  gS.on = 1;
+  gS.stopped = 0;
+  gS.t0 = rdtsc();
+  gS.bound = gS.t0 + Ms(kStormBoundMs);
+  gStormEntry = TimerEntry{};
+  gStormEntry.fire = &StormFire;
+  TimerInsert(&gStormEntry, gS.t0 + period);
+}
+
+void StormStop() {
+  const uint64_t f = IrqSaveCli();
+  gS.on = 0;
+  TimerRemove(&gStormEntry);
+  IrqRestore(f);
+}
+
+// p99.9 of a log2 histogram: the upper edge (2^(k+1)) of the bin holding it.
+uint64_t P999(const uint64_t* h) {
+  uint64_t n = 0;
+  for (uint64_t k = 0; k < kHist; ++k) n += h[k];
+  if (n == 0) return 0;
+  const uint64_t want = n - n / 1000;
+  uint64_t c = 0;
+  for (uint64_t k = 0; k < kHist; ++k) {
+    c += h[k];
+    if (c >= want) return uint64_t{2} << k;
+  }
+  return ~uint64_t{0};
+}
+
+uint64_t Ns(uint64_t ticks) { return ticks * 1000 / (gTicksPerSecond / 1000000); }
+
+// The spin loop of H's calibration: iterations in ticks of TSC.
+uint64_t SpinCount(uint64_t ticks) {
+  const uint64_t end = rdtsc() + ticks;
+  uint64_t n = 0;
+  while (rdtsc() < end) ++n;
+  return n;
+}
+
+// The probe sleeps between probes (parked, woken by its own deadline-queue
+// entry on CPU 1), never spins: under icount the virtual clock counts every
+// CPU's instructions, so a spinning CPU 1 would take the BSP's time.
+TimerEntry gProbeTick;
+SccTcb* gProbeTcb = nullptr;
+void ProbeWake(TimerEntry*) { ThreadUnparkTcb(gProbeTcb); }
+void ProbeJob() {
+  IrqRestore(IrqSaveCli() | kRflagsIf);
+  gProbeTcb = reinterpret_cast<SccTcb*>(readgsqword(offsetof(Cpu, current)));
+  gProbeTick = TimerEntry{};
+  gProbeTick.fire = &ProbeWake;
+  uint64_t last = 0;
+  while (OrdLoad64(&gProbeStop) == 0) {
+    if (OrdLoad64(&gProbeOn) != 0) {
+      if (last != 0 && OrdLoad64(&gProbeAck) != last) Xadd64(&gProbeLost, 1);
+      const uint64_t t = rdtsc();
+      OrdStore64(&gProbeFb, OrdLoad64(&gCpus[0].rseq_fb_act));
+      OrdStore64(&gProbeStamp, t);
+      SendIpi(0, 0);
+      last = t;
+    } else {
+      last = 0;
+    }
+    TimerInsert(&gProbeTick, rdtsc() + Ms(1) / 20);  // one probe per 50 us
+    SccRtPark();
+  }
+}
+
+// The BSP's hook (RseqTestIrq): the probe's delay, (i), the landing slot.
+void StormHook(uint64_t vector) {
+  if (vector == kProbeVector) {
+    const uint64_t t = OrdLoad64(&gProbeStamp);
+    if (t != 0 && OrdLoad64(&gProbeAck) != t) {
+      const uint64_t d = rdtsc() - t;
+      ++gProbeN;
+      if (d > gProbeMax) gProbeMax = d;
+      if (OrdLoad64(&gProbeFb) != 0) {
+        ++gProbeNFb;
+        if (d > gProbeMaxFb) gProbeMaxFb = d;
+      }
+      OrdStore64(&gProbeAck, t);
+    }
+  }
+  uint64_t cr8;
+  __asm__ volatile("mov %%cr8, %0" : "=r"(cr8));
+  if (cr8 != 0 && readgsqword(offsetof(Cpu, rseq_fb_act)) == 0) ++gCr8Bad;
+  const uint64_t rip = LogOf(0)[132];
+  const uint64_t off = rip - reinterpret_cast<uint64_t>(gRseqTestBlk);
+  if (off < 8192) {
+    ++gLanded[off];
+  } else if (gLandedOut < 4) {
+    gLandedOutRip[gLandedOut++] = rip;
+  }
+}
+
+struct RowOut {
+  uint64_t commits, rewinds, fb, overrun, held_n, held_max, held_p999, lat_max, lat_p999, grow_ok, bins;
+  uint64_t landed_slots, landed_top2;
+};
+
+uint64_t SumCpu(uint64_t Cpu::*f) {
+  uint64_t n = 0;
+  for (uint32_t i = 0; i < gCpuCount; ++i) n += OrdLoad64(&(gCpus[i].*f));
+  return n;
+}
+
+
+RowOut Row(const char* name, uint64_t period, bool table, uint64_t delay) {
+  const uint64_t base = reinterpret_cast<uint64_t>(gRseqTestBlk);
+  const uint64_t end = reinterpret_cast<uint64_t>(gRseqTestBlkEnd);
+  RseqInstall(gRseqTestTab + 1, table ? gRseqTestTab[0] : 0, base);
+  for (auto& v : gCounts[0]) v = 0;
+  for (auto& v : gLanded) v = 0;
+  gS.shots = gS.skipped = gS.runs = gS.max = 0;
+  for (auto& v : gS.hist) v = 0;
+  for (auto& v : gS.bin) v = ~uint64_t{0};
+  uint64_t* log = LogOf(0);
+  for (uint64_t k = 133; k < 217; ++k) log[k] = 0;
+  gProbeMax = gProbeMaxFb = gProbeN = gProbeNFb = 0;
+  OrdStore64(&gProbeLost, 0);
+  gRseqTestFbDelay = delay;
+  const uint64_t rew0 = SumCpu(&Cpu::rseq_rewinds), fb0 = SumCpu(&Cpu::rseq_fb), ov0 = SumCpu(&Cpu::rseq_fb_overrun);
+  const uint64_t irq0 = gHook[0].irqs;
+  OrdStore64(&gProbeOn, 1);
+  StormStart(period);
+  const uint64_t row_end = gS.t0 + Ms(kRowMs);
+  while (rdtsc() < row_end) RseqWinLoop(&gW, gCell, 1, gCounts[0]);
+  const uint64_t ms = (rdtsc() - gS.t0) / (gTicksPerSecond / 1000);
+  StormStop();
+  OrdStore64(&gProbeOn, 0);
+  gRseqTestFbDelay = 0;
+  RowOut o{};
+  o.commits = gCounts[0][0] + gCounts[0][3];
+  o.rewinds = SumCpu(&Cpu::rseq_rewinds) - rew0;
+  o.fb = SumCpu(&Cpu::rseq_fb) - fb0;
+  o.overrun = SumCpu(&Cpu::rseq_fb_overrun) - ov0;
+  o.held_n = log[135];
+  o.held_max = log[134];
+  o.held_p999 = P999(log + 136);
+  o.lat_max = gS.max;
+  o.lat_p999 = P999(gS.hist);
+  // (g): every full bin (4 periods) before the last grows.
+  uint64_t prev = 0, bins = 0;
+  bool grow = true;
+  for (uint64_t b = 0; b + 1 < kBins && (b + 1) * gS.binw < Ms(ms); ++b) {
+    if (gS.bin[b] == ~uint64_t{0}) continue;  // no shot in that ms
+    ++bins;
+    if (bins > 1 && gS.bin[b] <= prev) grow = false;
+    prev = gS.bin[b];
+  }
+  o.grow_ok = grow && !gS.stopped && bins > 0;
+  o.bins = bins;
+  // The landing histogram: the share of the two busiest offsets, and the
+  // windows with an entry inside [S, C).
+  uint64_t all = 0, top1 = 0, top2 = 0, open = 0;
+  for (uint64_t v : gLanded) {
+    all += v;
+    if (v > top1) { top2 = top1; top1 = v; } else if (v > top2) { top2 = v; }
+  }
+  for (uint64_t i = 0; i < 64; ++i) {
+    const uint64_t* e = gRseqTestTab + 1 + i * kRseqEntryWords;
+    bool hit = false;
+    for (uint64_t b = e[0]; b < e[1] && b < 8192; ++b) hit = hit || gLanded[b] != 0;
+    open += hit;
+  }
+  o.landed_slots = open;
+  o.landed_top2 = all == 0 ? 0 : (top1 + top2) * 100 / all;
+  DisplayString("rseq: storm ");
+  DisplayString(name);
+  DisplayString(": period ");
+  DisplayUint64(period);
+  DisplayString(" ms ");
+  DisplayUint64(ms);
+  DisplayString(" shots ");
+  DisplayUint64(gS.shots);
+  DisplayString(" skipped ");
+  DisplayUint64(gS.skipped);
+  DisplayString(" entries ");
+  DisplayUint64(gHook[0].irqs - irq0);
+  DisplayString(" windows ");
+  DisplayUint64(o.commits);
+  DisplayString(" rewinds ");
+  DisplayUint64(o.rewinds);
+  DisplayString(" passes ");
+  DisplayUint64(o.fb);
+  DisplayString(" overruns ");
+  DisplayUint64(o.overrun);
+  DisplayString(" passes_per_1e6_windows ");
+  DisplayUint64(o.commits == 0 ? 0 : o.fb * 1000000 / o.commits);
+  DisplayString("\nrseq: storm ");
+  DisplayString(name);
+  DisplayString(": held_ns n ");
+  DisplayUint64(o.held_n);
+  DisplayString(" max ");
+  DisplayUint64(Ns(o.held_max));
+  DisplayString(" p999_le ");
+  DisplayUint64(Ns(o.held_p999));
+  DisplayString(" stream_ns max ");
+  DisplayUint64(Ns(o.lat_max));
+  DisplayString(" p999_le ");
+  DisplayUint64(Ns(o.lat_p999));
+  DisplayString(" ipi_ns n ");
+  DisplayUint64(OrdLoad64(&gProbeN));
+  DisplayString(" max ");
+  DisplayUint64(Ns(OrdLoad64(&gProbeMax)));
+  DisplayString(" in_pass n ");
+  DisplayUint64(OrdLoad64(&gProbeNFb));
+  DisplayString(" max ");
+  DisplayUint64(Ns(OrdLoad64(&gProbeMaxFb)));
+  DisplayString(" lost ");
+  DisplayUint64(OrdLoad64(&gProbeLost));
+  DisplayString(" landed windows_in_SC ");
+  DisplayUint64(o.landed_slots);
+  DisplayString(" top2_pct ");
+  DisplayUint64(o.landed_top2);
+  DisplayString(" bins ");
+  DisplayUint64(o.bins);
+  DisplayString(gS.stopped ? " STOPPED\n" : "\n");
+  (void)end;
+  return o;
+}
+
+void CheckKind(const char* kind, const char* name, const char* what, bool ok) {
+  DisplayString("rseq: selftest: ");
+  DisplayString(kind);
+  DisplayString(" ");
+  DisplayString(name);
+  DisplayString(" ");
+  DisplayString(what);
+  DisplayString(ok ? ": ok\n" : ": FAILED\n");
+  if (!ok) ++gFailures;
+}
+void CheckRow(const char* name, const char* what, bool ok) { CheckKind("storm", name, what, ok); }
+
+void EndState(const uint64_t*, uint64_t out[3]) {
+  uint64_t cr8;
+  __asm__ volatile("mov %%cr8, %0" : "=r"(cr8));
+  volatile uint32_t* lapic = gCpus[ThisCpuIndex()].lapic;
+  out[0] = readgsqword(offsetof(Cpu, rseq_fb_act));
+  out[1] = cr8;
+  out[2] = ApicRead(lapic, kLapicLvtTimer) & 0xFF;
+}
+
+// The storm and mechanism rows' setup: the storm vector and CPU 1's probe
+// thread. False (and FAILED) without 2 CPUs and a one-shot timer.
+bool StormSetup() {
+  if (gCpuCount < 2 || gTimerMode == 0) {
+    Check(false, "storm: needs 2 CPUs and a one-shot timer mode");
+    return false;
+  }
+  gS.vector = IrqAllocate(&StormRun, 0);
+  TestThreadOn(1, &ProbeJob);
+  return true;
+}
+
+void StormRows() {
+  // I: TSC per window, interrupts masked.
+  uint64_t f = IrqSaveCli();
+  uint64_t t = rdtsc();
+  RseqWinLoop(&gW, gCell, 64, gCounts[1]);
+  const uint64_t win = (rdtsc() - t) / (64 * 64);
+  IrqRestore(f);
+  // One instruction in TSC ticks: a window iteration is 12 instructions.
+  const uint64_t insn = win / 12 == 0 ? 1 : win / 12;
+  // H: TSC per shot,
+  // measured as a spin loop's loss under a slow stream (one shot
+  // per 10 ms for 100 ms): H = lost share x span / shots.
+  const uint64_t span = Ms(100);
+  const uint64_t n0 = SpinCount(span);
+  gS.shots = gS.runs = 0;
+  StormStart(Ms(10));
+  const uint64_t n1 = SpinCount(span);
+  StormStop();
+  const uint64_t shots = gS.shots == 0 ? 1 : gS.shots;
+  const uint64_t h = n1 >= n0 ? 0 : span / shots * (n0 - n1) / n0;
+  Show("storm: calibration spins without the stream", n0);
+  Show("storm: calibration spins with the stream", n1);
+  Show("storm: calibration shots", gS.shots);
+  Show("storm: block", reinterpret_cast<uint64_t>(gRseqTestBlk));
+  for (uint64_t k = 0; k < gLandedOut; ++k) Show("storm: an entry's rip outside the block", gLandedOutRip[k]);
+  Show("storm: TSC per window (I)", win);
+  Show("storm: TSC per instruction", insn);
+  Show("storm: TSC per shot (H)", h);
+  Show("storm: TSC per second", gTicksPerSecond);
+  // Periods in instructions (one = I / 12 ticks) from the end of a shot to
+  // the next: the smallest leaves A less than a window between shots (the
+  // 10 GbE-like row), the largest several windows. (h) is printed only
+  // (QEMU's TCG time is not hardware time).
+  const uint64_t ps[4] = {64, 256, 1024, 4096};
+  RowOut base[4], fix[4];
+  uint64_t best = 0, any_fb = 0;
+  for (uint64_t i = 0; i < 4; ++i) {
+    char nb[] = "base_p0000", nf[] = "fix_p0000";
+    for (int d = 0; d < 4; ++d) {
+      const char c = static_cast<char>('0' + ps[i] / (d == 0 ? 1000 : d == 1 ? 100 : d == 2 ? 10 : 1) % 10);
+      nb[6 + d] = c;
+      nf[5 + d] = c;
+    }
+    base[i] = Row(nb, ps[i] * insn, false, 0);
+    fix[i] = Row(nf, ps[i] * insn, true, 0);
+    any_fb += fix[i].fb;
+    if (fix[i].fb > fix[best].fb) best = i;
+    // (g) where the window-free control progresses (st_ctl): then the
+    // windows must too, which is what the fallback is for.
+    if (base[i].grow_ok) CheckRow(nf, "(g) commits grow in every 4 periods (its base row does)", fix[i].grow_ok);
+  }
+  CheckRow("fix", "(f) passes > 0 in some row", any_fb > 0);
+  // The forced-pending rows: the CPU stops (spins, masked) for d after each
+  // pass's arm, so the pass's deadline is past when R runs, as for a vCPU
+  // descheduled there. d = 3 us: the first pass (L = 2) overruns, the next
+  // (L = 4) holds, so the window completes after one doubling. d = 12 us,
+  // past the cap (8): every pass overruns; the row reports whether the
+  // windows still complete (between shots), which is not checked: past the
+  // cap a descheduled vCPU has no progress bound (the fallback's stated limit for virtualised CPUs).
+  const uint64_t pp = ps[best] * insn;  // the row with the most passes
+  Show("storm: pend rows' period (instructions)", ps[best]);
+  RowOut pd3 = Row("pend_d3", pp, true, Ms(1) / 1000 * 3);
+  CheckRow("pend_d3", "(g) commits grow in every 4 periods (completes after the doubling)", pd3.grow_ok);
+  CheckRow("pend_d3", "overruns < passes (a pass at a doubled L holds)", pd3.fb == 0 || pd3.overrun < pd3.fb);
+  RowOut pd12 = Row("pend_d12", pp, true, Ms(1) / 1000 * 12);
+  Show("storm pend_d12: overruns", pd12.overrun);
+  Show("storm pend_d12: passes", pd12.fb);
+  DisplayString(pd12.grow_ok ? "rseq: storm pend_d12: progress in every 4 periods: yes\n"
+                             : "rseq: storm pend_d12: progress in every 4 periods: no (past the cap; not checked)\n");
+  RseqInstall(gRseqTestTab + 1, gRseqTestTab[0], reinterpret_cast<uint64_t>(gRseqTestBlk));
+}
+
+// After the storm and mechanism rows: (i) over all of them, (j) on every
+// CPU, then CPU 1's probe stops.
+void StormEnd() {
+  Show("end: (i) entries with CR8 != 0 and no pass", gCr8Bad);
+  CheckKind("end", "(i)", "no entry with CR8 != 0 outside a pass", gCr8Bad == 0);
+  bool j = true;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    uint64_t out[3];
+    CpuCall(c, &EndState, 0, 0, 0, out);
+    if (out[0] != 0 || out[1] != 0 || out[2] != 32) {
+      j = false;
+      DisplayString("rseq: end: (j) CPU ");
+      DisplayUint64(c);
+      DisplayString(" fb_act ");
+      DisplayUint64(out[0]);
+      DisplayString(" CR8 ");
+      DisplayUint64(out[1]);
+      DisplayString(" LVT vector ");
+      DisplayUint64(out[2]);
+      DisplayString("\n");
+    }
+  }
+  CheckKind("end", "(j)", "fb_act 0, CR8 0, LVT timer on 32 on every CPU", j);
+  OrdStore64(&gProbeStop, 1);
+}
+
+/* The mechanism rows (forced rewinds, not a storm): RseqPassRow's window
+   takes a software interrupt inside [S, C) on every pass while no pass is
+   live, so K rewinds in a row make a pass due; in the pass it runs on to C.
+   d: the forced-pending delay (gRseqTestFbDelay) after each pass's arm,
+   as a vCPU stopped there. Per run: whether the window reached C, the
+   passes through S, the passes and overruns, the pass length at the end,
+   the held-back interval (arm to the pass's end), and CPU 1's wake IPIs
+   (vector 0x30, held back by CR8 14) sent while a pass was live. Each row
+   runs kMechReps times. Rates are QEMU's (TCG), not hardware's. */
+constexpr uint64_t kMechReps = 3;
+constexpr uint64_t kMechN = 2000;  // passes through S before F
+
+void MechRow(const char* name, uint64_t delay_us, bool want_c) {
+  uint64_t reached = 0;
+  for (uint64_t rep = 0; rep < kMechReps; ++rep) {
+    uint64_t* log = LogOf(0);
+    for (uint64_t k = 133; k < 217; ++k) log[k] = 0;
+    gProbeMax = gProbeMaxFb = gProbeN = gProbeNFb = 0;
+    const uint64_t fb0 = OrdLoad64(&gCpus[0].rseq_fb), ov0 = OrdLoad64(&gCpus[0].rseq_fb_overrun);
+    gRseqTestFbDelay = Ms(1) / 1000 * delay_us;
+    OrdStore64(&gProbeOn, 1);
+    const uint64_t r = RseqPassRow(kMechN);
+    OrdStore64(&gProbeOn, 0);
+    gRseqTestFbDelay = 0;
+    const bool c = (r >> 63) != 0;
+    reached += c;
+    DisplayString("rseq: mech ");
+    DisplayString(name);
+    DisplayString(" run ");
+    DisplayUint64(rep);
+    DisplayString(c ? ": reached C" : ": went to F");
+    DisplayString(" s_passes ");
+    DisplayUint64(r & ~(uint64_t{1} << 63));
+    DisplayString(" passes ");
+    DisplayUint64(OrdLoad64(&gCpus[0].rseq_fb) - fb0);
+    DisplayString(" overruns ");
+    DisplayUint64(OrdLoad64(&gCpus[0].rseq_fb_overrun) - ov0);
+    DisplayString(" L_us_end ");
+    DisplayUint64(OrdLoad64(&gCpus[0].rseq_fb_l));
+    DisplayString(" L_us_seq");  // entry.asm's ring of 16 pass lengths: in order up to 16 passes, then ring order
+    for (uint64_t k = 0; k < log[216] && k < 16; ++k) {
+      DisplayString(" ");
+      DisplayUint64(log[200 + k]);
+    }
+    DisplayString(" held_ns n ");
+    DisplayUint64(log[135]);
+    DisplayString(" max ");
+    DisplayUint64(Ns(log[134]));
+    DisplayString(" p999_le ");
+    DisplayUint64(Ns(P999(log + 136)));
+    DisplayString(" ipi_ns n ");
+    DisplayUint64(gProbeN);
+    DisplayString(" max ");
+    DisplayUint64(Ns(gProbeMax));
+    DisplayString(" in_pass n ");
+    DisplayUint64(gProbeNFb);
+    DisplayString(" max ");
+    DisplayUint64(Ns(gProbeMaxFb));
+    DisplayString("\n");
+  }
+  if (want_c) {
+    CheckKind("mech", name, "the window reaches C in every run (after the doubling, if any)", reached == kMechReps);
+  } else {
+    DisplayString("rseq: mech ");
+    DisplayString(name);
+    DisplayString(reached == kMechReps ? ": reached C in every run (past the cap; not checked)\n"
+                                       : ": did not reach C in every run (past the cap; not checked)\n");
+  }
+}
+
+void MechRows() {
+  MechRow("d0", 0, true);
+  MechRow("d3", 3, true);
+  MechRow("d6", 6, true);
+  MechRow("d12", 12, false);
+}
+
+}  // namespace
+#endif  // KRAKEN_RSEQ_STORM
+
 void RseqTestPreempted(uint64_t rip) {
   const uint32_t cpu = ThisCpuIndex();
   if (cpu >= kLogCpus) return;
@@ -474,6 +1011,9 @@ bool RseqTestIrq(uint64_t vector) {
     ++h.irqs;
     if (OpenAt(LogOf(cpu)[3]) >= 0) ++h.irqs_open;  // the rip entry.asm published
     if (vector == kRseqTestIntVector) ++h.int_taken;
+#if defined(KRAKEN_RSEQ_STORM) && KRAKEN_RSEQ_STORM
+    if (cpu == 0) StormHook(vector);
+#endif
   }
   return vector == kRseqTestIntVector;
 }
@@ -486,7 +1026,17 @@ KRAKEN_SCC_ABI void RseqSelfTestMain(SccTcb*, const SccStartBlock*) {
   RefusalRows();
   if (InstallRow()) {
     IntRows();
+#if defined(KRAKEN_RSEQ_STORM) && KRAKEN_RSEQ_STORM
+    if (StormSetup()) {
+#if KRAKEN_RSEQ_STORM == 1
+      StormRows();
+#endif
+      MechRows();
+      StormEnd();
+    }
+#else
     StormRow();
+#endif
     LogRows();
   }
   DisplayString("rseq: selftest done, failures ");

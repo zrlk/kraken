@@ -1223,7 +1223,8 @@ def image_dir(isa, nic):
                         ("-upneg%d" % UNIT_PERMS_NEG if UNIT_PERMS_NEG in (1, 2) else "") +  # 3: the default image
                         ("-pcineg-" + PCI_NEG if PCI_NEG else "") +
                         {0: "", 1: "-tlbtest", 2: "-tlbtest2"}[TLB_TEST] + ("-tlbneg-" + TLB_NEG if TLB_NEG else "") +
-                        ("-rseqtest" if RSEQ_TEST else "") + ("-rseqneg-" + RSEQ_NEG if RSEQ_NEG else "") +
+                        ("-rseqtest" if RSEQ_TEST else "") + {0: "", 1: "-rseqstorm", 2: "-rseqmech"}[RSEQ_STORM] +
+                        ("-rseqneg-" + RSEQ_NEG if RSEQ_NEG else "") +
                         ("-colours" if COLOURS else "") + ("-colourneg%d" % COLOUR_NEG if COLOUR_NEG else "") +
                         ("-healtest" if HEAL_TEST else "") +
                         ("-healfault%d" % HEAL_FAULT if HEAL_FAULT and HEAL_TEST else "") +
@@ -1555,8 +1556,9 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
     img = os.path.join(image_dir(isa, nic), "esp.img")
     # Linux: QEMU's data directory for option ROMs (macOS: QEMU's own default).
     roms = [] if MACOS else ["-L", os.path.join(QDIR, "fw")]
-    common = roms + ["-nodefaults", "-nic", "none", "-accel", "tcg,one-insn-per-tb=on" if TCG_INSN_TB else "tcg",
-              "-display", "none",
+    common = roms + ["-nodefaults", "-nic", "none", "-accel",
+              "tcg" + (",thread=single" if ICOUNT else "") + (",one-insn-per-tb=on" if TCG_INSN_TB else ""),
+              "-display", "none"] + (["-icount", "shift=0,sleep=off"] if ICOUNT else []) + [
               "-serial", "file:" + os.path.join(tmp, "serial.txt"), "-m", QEMU_MEM,
               "-no-user-config", "-monitor", "unix:%s,server,nowait" % mon,
               "-drive", "if=none,id=esp,format=raw,snapshot=on,file=" + img,
@@ -3438,6 +3440,14 @@ def tlb_test_check(serial):
 RSEQ_TEST = False
 RSEQ_NEG = None
 TCG_INSN_TB = False
+# --rseq-storm (with --rseq-test): the RSEQ_STORM=1 image's storm and mechanism rows in place of st_a; --rseq-mech:
+# the RSEQ_STORM=2 image's mechanism rows only. Any number of checks, the negative controls' wanted FAILs in
+# RSEQ_STORM_NEGS. --icount: QEMU's deterministic clock (-accel tcg,thread=single
+# and -icount shift=0,sleep=off: one instruction is one nanosecond), RSEQ_SELFTEST images only.
+RSEQ_STORM = 0
+ICOUNT = False
+RSEQ_STORM_NEGS = {"no_fallback": ("mech d0 ",), "fb_no_restore": ("end (i) ",),
+                   "fb_timer_32": ("end (j) ",)}
 RSEQ_TEST_CHECKS = 21
 RSEQ_NEGS = {"no_rewind": ("st_a (b)", "st_a (c)"), "restart_at_start": ("st_a (b)",), "late": ("st_a (c)",),
              "commit_incl": ("int Y",)}
@@ -3447,14 +3457,19 @@ RSEQ_TB_CTL_FAILS = ("st_a (a)", "(d')")
 
 def rseq_test_check(serial):
     """The RSEQ_SELFTEST image's lines: (ok, the lines)."""
-    lines = re.findall(r"^rseq: selftest[^\n]*$", serial, re.M)
+    lines = re.findall(r"^rseq: (?:selftest|storm)[^\n]*$", serial, re.M)
     checks = [l for l in lines if l.endswith((": ok", ": FAILED"))]
     failed = [l[len("rseq: selftest: "):] for l in checks if l.endswith(": FAILED")]
     passed = [l[len("rseq: selftest: "):] for l in checks if l.endswith(": ok")]
     head = "rseq: selftest: negative control " + (RSEQ_NEG or "none")
     done = bool(re.search(r"^rseq: selftest done, failures [0-9a-f]+$", serial, re.M))
-    ok = head in lines and done and len(checks) == RSEQ_TEST_CHECKS
-    if RSEQ_NEG:
+    ok = head in lines and done and (RSEQ_STORM or len(checks) == RSEQ_TEST_CHECKS)
+    if RSEQ_NEG and RSEQ_STORM:
+        want = [w for w in RSEQ_STORM_NEGS[RSEQ_NEG] if not any(f.startswith(w) for f in failed)]
+        ok = ok and not want
+        lines = lines + ["rseq: negative control %s: wanted FAILED %s: %s" %
+                         (RSEQ_NEG, ", ".join(RSEQ_STORM_NEGS[RSEQ_NEG]), "all" if not want else "MISSING " + ", ".join(want))]
+    elif RSEQ_NEG:
         want = [w for w in RSEQ_NEGS[RSEQ_NEG] if not any(f.startswith(w + ":") for f in failed)]
         keep = [k for k in RSEQ_NEG_KEEP.get(RSEQ_NEG, ()) if not any(p.startswith(k + ":") for p in passed)]
         ok = ok and not want and not keep
@@ -4915,7 +4930,7 @@ def main():
         if TLB_NEG not in {1: TLB_NEGS, 2: TLB_NEGS2}.get(TLB_TEST, ()):
             sys.exit("qemu_smoke: --tlb-neg " + ", ".join(TLB_NEGS) + " (with --tlb-test) or " + ", ".join(TLB_NEGS2) +
                      " (with --tlb-test 2)")
-    global RSEQ_TEST, RSEQ_NEG, TCG_INSN_TB
+    global RSEQ_TEST, RSEQ_NEG, TCG_INSN_TB, RSEQ_STORM, ICOUNT
     if "--rseq-test" in args:
         args.remove("--rseq-test")
         RSEQ_TEST = True
@@ -4924,8 +4939,22 @@ def main():
         k = args.index("--rseq-neg")
         args.pop(k)
         RSEQ_NEG = args.pop(k) if k < len(args) else ""
-        if not RSEQ_TEST or RSEQ_NEG not in RSEQ_NEGS:
-            sys.exit("qemu_smoke: --rseq-neg " + ", ".join(RSEQ_NEGS) + " (with --rseq-test)")
+        if not RSEQ_TEST or RSEQ_NEG not in RSEQ_NEGS and RSEQ_NEG not in RSEQ_STORM_NEGS:
+            sys.exit("qemu_smoke: --rseq-neg " + ", ".join(list(RSEQ_NEGS) + list(RSEQ_STORM_NEGS)) +
+                     " (with --rseq-test)")
+    for flag in ("--rseq-storm", "--rseq-mech", "--icount"):
+        if flag in args:
+            args.remove(flag)
+            if not RSEQ_TEST:
+                sys.exit("qemu_smoke: %s goes with an RSEQ_SELFTEST image only (--rseq-test)" % flag)
+            if flag == "--icount":
+                ICOUNT = True
+            elif RSEQ_STORM:
+                sys.exit("qemu_smoke: --rseq-storm or --rseq-mech, not both")
+            else:
+                RSEQ_STORM = 1 if flag == "--rseq-storm" else 2
+    if RSEQ_NEG and (RSEQ_NEG in RSEQ_STORM_NEGS) != bool(RSEQ_STORM):
+        sys.exit("qemu_smoke: --rseq-neg %s goes %s --rseq-storm or --rseq-mech" % (RSEQ_NEG, "with" if not RSEQ_STORM else "without"))
     if "--tcg-insn-tb" in args:
         args.remove("--tcg-insn-tb")
         TCG_INSN_TB = True
@@ -5001,7 +5030,7 @@ def main():
             (UNIT_STOP_TEST, 2, "--unit-stop-test"), (PAGE_TEST in (2, 3), 3, "--page-test 2/3"),
             (THREAD_TEST == 7 and not SPAWN_STORM, 4, "--thread-test 7"),
             (THREAD_TEST == 7 and SPAWN_STORM, 2, "--thread-test 7 --spawn-storm"),
-            (RSEQ_TEST, 3, "--rseq-test")]
+            (RSEQ_TEST and not RSEQ_STORM, 3, "--rseq-test"), (RSEQ_STORM, 2, "--rseq-storm/--rseq-mech")]
     for on, cpus, what in need:
         if on and X64_CPUS < cpus:
             sys.exit("qemu_smoke: %s needs %d CPUs or more (--smp %d)" % (what, cpus, X64_CPUS))

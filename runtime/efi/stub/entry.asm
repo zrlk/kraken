@@ -293,6 +293,20 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
 %ifndef KRAKEN_RSEQ_NEG_NO_REWIND
   mov qword [gs:RSEQ_FB_DUE], 0
   mov rax, [rsp + %1]
+%ifdef KRAKEN_RSEQ_SELFTEST
+  ; RSEQ_SELFTEST's landing histogram: the interrupted rip before any
+  ; rewind, in this CPU's log word 132 (rseq_selftest_x64.cc). rcx is
+  ; free here; rdx is kept.
+  mov ecx, [gs:CPU_INDEX]
+  cmp ecx, RSEQ_TEST_CPUS
+  jae %%test_landed
+  shl ecx, 11
+  push rdx
+  lea rdx, [rel gRseqTestLog]
+  mov [rdx + rcx + 132 * 8], rax
+  pop rdx
+%%test_landed:
+%endif
   cmp rax, [rel gRseqLo]
   jb %%miss
   cmp rax, [rel gRseqHi]
@@ -639,6 +653,42 @@ isr_standard_stub:
   call ThreadTimerArm  ; rcx: the deadline; uses rax, rcx, rdx, r8
   mov qword [gs:RSEQ_FB_ACT], 1
   inc qword [gs:RSEQ_FB]
+%ifdef KRAKEN_RSEQ_SELFTEST
+  ; RSEQ_SELFTEST: the pass's start (TSC) in this CPU's log word 133, for
+  ; the held-back interval RseqFbEntry bins; then, when gRseqTestFbDelay
+  ; is not 0, that many TSC ticks spun here with interrupts masked, past
+  ; the pass's deadline: a CPU that stops (a descheduled vCPU) between the
+  ; arm and R (rseq_selftest_x64.cc, the forced-pending row).
+  mov ecx, [gs:CPU_INDEX]
+  cmp ecx, RSEQ_TEST_CPUS
+  jae .rseq_test_pass_done
+  shl ecx, 11
+  lea r8, [rel gRseqTestLog]
+  add r8, rcx
+  rdtsc
+  shl rdx, 32
+  or rax, rdx
+  mov [r8 + 133 * 8], rax
+  ; and the pass's length L (us) in a ring of 16 (words 200-215, count in
+  ; word 216): the 2 -> 4 -> 8 escalation, pass by pass.
+  mov rcx, [r8 + 216 * 8]
+  inc qword [r8 + 216 * 8]
+  and ecx, 15
+  mov rdx, [gs:RSEQ_FB_L]
+  mov [r8 + 200 * 8 + rcx * 8], rdx
+  mov rcx, [rel gRseqTestFbDelay]
+  test rcx, rcx
+  jz .rseq_test_pass_done
+  add rcx, rax
+.rseq_test_spin:
+  pause
+  rdtsc
+  shl rdx, 32
+  or rax, rdx
+  cmp rax, rcx
+  jb .rseq_test_spin
+.rseq_test_pass_done:
+%endif
 .rseq_pass_end:
   pop r8
   pop rdx
@@ -693,6 +743,32 @@ RseqFbEntry:
   mov edx, 32
   call RseqLvtVector
   mov qword [gs:RSEQ_FB_ACT], 0
+%ifdef KRAKEN_RSEQ_SELFTEST
+  ; RSEQ_SELFTEST: the held-back interval (TSC now minus the pass's start,
+  ; log word 133): count (word 135), max (134) and a log2 histogram (words
+  ; 136-199) in this CPU's log.
+  mov ecx, [gs:CPU_INDEX]
+  cmp ecx, RSEQ_TEST_CPUS
+  jae .test_held_done
+  shl ecx, 11
+  lea r8, [rel gRseqTestLog]
+  add r8, rcx
+  rdtsc
+  shl rdx, 32
+  or rax, rdx
+  sub rax, [r8 + 133 * 8]
+  inc qword [r8 + 135 * 8]
+  cmp rax, [r8 + 134 * 8]
+  jbe .test_held_bin
+  mov [r8 + 134 * 8], rax
+.test_held_bin:
+  bsr rcx, rax
+  jnz .test_held_log
+  xor ecx, ecx
+.test_held_log:
+  inc qword [r8 + 136 * 8 + rcx * 8]
+.test_held_done:
+%endif
   mov rax, [rsp + 32]  ; the frame's rip
   mov rcx, [gs:RSEQ_FB_L]
   cmp rax, [gs:RSEQ_FB_R]
@@ -1305,6 +1381,8 @@ gRseqAsmOffsets:
 %else
   dq 0, 0
 %endif
+        global gRseqTestFbDelay
+gRseqTestFbDelay: dq 0     ; TSC ticks spun at a pass's start (the forced-pending row)
         section .bss align=64
         global gRseqTestLog
 gRseqTestLog: resb RSEQ_TEST_CPUS * 2048

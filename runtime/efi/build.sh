@@ -2504,6 +2504,15 @@ isa_config() {
        [ "${TLB_SELFTEST:-0}" != 0 ]; }; then
       echo "RSEQ_SELFTEST=1 replaces the main thread: not with THREAD_SELFTEST >= 2, LINE_SELFTEST, TIMER_SELFTEST, ALARM_SELFTEST, DOM_SELFTEST >= 3 or TLB_SELFTEST" >&2; exit 2
     fi
+    # RSEQ_STORM=1 (with RSEQ_SELFTEST=1, -rseqstorm): the fallback's storm
+    # rows and its mechanism rows in place of st_a (rseq_selftest_x64.cc),
+    # for qemu_smoke.py --rseq-test --rseq-storm; RSEQ_STORM=2 (-rseqmech):
+    # the mechanism rows only, for --rseq-test --rseq-mech.
+    case "${RSEQ_STORM:-0}:${RSEQ_SELFTEST:-0}" in
+      0:*) ;;
+      1:1) d=$d-rseqstorm; cflags+=(-DKRAKEN_RSEQ_STORM=1) ;;
+      2:1) d=$d-rseqmech; cflags+=(-DKRAKEN_RSEQ_STORM=2) ;;
+      *) echo "RSEQ_STORM: 0, or 1 or 2 with RSEQ_SELFTEST=1" >&2; exit 2 ;; esac
     if [ "${RSEQ_NEG:-none}" != none ]; then
       d=$d-rseqneg-$RSEQ_NEG; RSEQ_NASM_DEFS+=("-dKRAKEN_RSEQ_NEG_${RSEQ_NEG^^}"); cflags+=("-DKRAKEN_RSEQ_NEG_${RSEQ_NEG^^}=1")
     fi
