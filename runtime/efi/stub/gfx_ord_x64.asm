@@ -67,6 +67,30 @@ GfxWcFillSfence:
   sfence
   ret
 
+%ifdef KRAKEN_GFX_GUC
+        global GfxWcCopySfence
+
+; GfxWcCopySfence(rdi: dst, rsi: src, rdx: count of 8-byte words, at least
+; 1): count 8-byte MOV loads from src, each followed by a MOV store to dst,
+; ascending; then SFENCE (the GuC test image, BOARD_GFX_GUC=1: the blob,
+; ADS, context image, ring and batches are copied through a WC mapping and
+; must be complete before the register write that hands them to the GuC or
+; an engine; SDM sections 11.2.5 and 14.3 as above). Only the GB5_TEST=2 mutant
+; leaves the SFENCE out.
+GfxWcCopySfence:
+.word:
+  mov rax, [rsi]
+  mov [rdi], rax
+  add rsi, 8
+  add rdi, 8
+  dec rdx
+  jnz .word
+%ifndef KRAKEN_GB5_NO_SFENCE
+  sfence
+%endif
+  ret
+%endif
+
 ; GfxFillFlushPage(rdi: page, 4096-aligned; rsi: pattern): each 64-byte
 ; line gets eight MOV stores of the pattern, then CLFLUSH of that line.
 GfxFillFlushPage:

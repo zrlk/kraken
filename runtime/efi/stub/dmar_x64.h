@@ -271,6 +271,12 @@ uint64_t DmarCoveringUnitBase(const PciFunctionId& f);
 // in the unit covering f (made if f has none), then invalidates that page
 // in the unit's IOTLB. False, after saying why, if no unit set up covers f.
 bool DmarTestMapPage(const PciFunctionId& f, uint64_t page);
+#if defined(KRAKEN_BOARD_GFX_GUC) && KRAKEN_BOARD_GFX_GUC
+// BOARD_GFX_GUC=1 only (a test image, gfx_guc_x64.inc): whether one RMRR
+// holds [lo, hi) whole (its limit inclusive, 8.4) and has a Device Scope
+// entry naming f; its base and limit in *base and *limit if so.
+bool DmarReservedContains(const PciFunctionId& f, uint64_t lo, uint64_t hi, uint64_t* base, uint64_t* limit);
+#endif
 #endif
 
 /* K6_NEG=tt_nonzero (K6b, n1): the context entry write sets TT = 01b, so

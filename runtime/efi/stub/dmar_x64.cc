@@ -2266,3 +2266,27 @@ bool DmarTestMapPage(const PciFunctionId& f, uint64_t page) {
   return true;
 }
 #endif
+
+// BOARD_GFX_GUC=1 only (a test image): after everything else, as above.
+#if defined(KRAKEN_BOARD_GFX_FLIP) && KRAKEN_BOARD_GFX_FLIP && defined(KRAKEN_BOARD_GFX_GUC) && KRAKEN_BOARD_GFX_GUC
+#include "gfx_guc_core.h"  // gfxguc::RangeInside (host-tested)
+
+bool DmarReservedContains(const PciFunctionId& f, uint64_t lo, uint64_t hi, uint64_t* base, uint64_t* limit) {
+  const auto* table = reinterpret_cast<const uint8_t*>(gDmar);
+  uint64_t end = gDmar->header.length;
+  for (uint64_t at = sizeof(DMAR); at + sizeof(DMARRecordHeader) <= end;) {
+    const auto* r = reinterpret_cast<const DMARRecordHeader*>(table + at);
+    if (r->length < sizeof(DMARRecordHeader) || at + r->length > end) break;
+    at += r->length;
+    if (r->type != kDMARTagRMRR) continue;
+    const auto* m = reinterpret_cast<const DMARRecordRMRR*>(r);
+    if (gfxguc::RangeInside(lo, hi, m->base_address, m->limit_address) &&
+        AnyScopeNames(r, sizeof(DMARRecordRMRR), m->segment, f)) {
+      *base = m->base_address;
+      *limit = m->limit_address;
+      return true;
+    }
+  }
+  return false;
+}
+#endif

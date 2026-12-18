@@ -20,4 +20,13 @@ void GfxFlipSetup();
 // halts. Returns at once if GfxFlipSetup left the run out.
 void GfxFlipRun();
 
+#if defined(KRAKEN_BOARD_GFX_GUC) && KRAKEN_BOARD_GFX_GUC
+// BOARD_GFX_GUC=1, in place of GfxFlipRun (a test image; the product path to
+// a GuC blob is IMG-B): the aperture test, then the GuC loaded into free
+// stolen memory, one copy engine context drawing into the flip buffer
+// through it, a flip to that buffer and back (gfx_guc_x64.inc); clears every
+// GGTT entry it set, restores the plane, shows the summary and halts.
+void GfxGucRun();
+#endif
+
 #endif  // KRAKEN_EFI_GFX_FLIP_X64_H_

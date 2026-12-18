@@ -186,3 +186,31 @@ board and nothing else from the system.
   exits with code 5. The display may flicker during a reset.
 - No data on disk is touched: the kit writes only its own output directory
   and tarball in the current directory.
+
+## The GuC test image (GB-5; not part of this kit)
+
+TEST IMAGE ONLY. `runtime/efi/build.sh x64` with `BOARD_GFX_FLIP=1
+DMAR_ALL_UNITS=1 BOARD_GFX_GUC=1` builds a Kraken EFI image that loads the
+board's GuC firmware into free stolen memory after ExitBootServices, has
+the copy engine draw into the page-flip image's buffer through one
+GuC-submitted context, flips to it and back, and clears every GGTT entry it
+set (`runtime/efi/stub/gfx_guc_x64.inc`). The product path to a GuC blob is
+IMG-B; build.sh refuses the embed in every other configuration.
+
+- The blob is never committed and its path is never written into the
+  source, an object or the image: `BOARD_GFX_GUC_FILE` (Intel's
+  `tgl_guc_70.bin` or its `.zst`) must lie outside the repository, and
+  `BOARD_GFX_GUC_BYTES` and `BOARD_GFX_GUC_SHA256` pin its decompressed size
+  and hash, all three required with no default. The bytes are linked
+  unmodified, zero-padded to a multiple of 8 past the end, and the image
+  hashes them again before any GT write.
+- Power off after every run: the GuC's WOPCM registers stay locked until
+  then.
+- QEMU coverage gap: gfxdev models neither GEN6_STOLEN_RESERVED nor a DMAR
+  RMRR with a device scope, so the image's stolen-reserved and RMRR
+  containment refusals cannot fire under QEMU (they print their QEMU line
+  and pass); their arithmetic is host-tested
+  (`runtime/efi/test/gfx_guc_core_test.sh`), and the board's start lines
+  print the values read.
+- Untrusted tool-line work in gfxdev for its rows: up to 8192 DMA regions
+  and `--guc-wopcm-locked`.
