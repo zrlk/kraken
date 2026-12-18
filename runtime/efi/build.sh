@@ -847,6 +847,19 @@
 #         the pin in the source, so the image must refuse the blob before
 #         any GT write; 4 asks for more pages than the aperture has, so the
 #         image must stop with no free stolen memory before any GT write.
+# BOARD_GFX_RCS=1 (only with BOARD_GFX_GUC=1 and GB5_TEST=0) builds the
+#         GB-6 test image (stub/gfx_rcs_x64.inc, directory suffix -rcs): after
+#         GB-5's copy engine run, one render engine context through the GuC
+#         draws a render copy (W2) and a flat cube frame into the buffer,
+#         with the context and engine workarounds of its table. TEST IMAGE
+#         ONLY, as BOARD_GFX_GUC=1. The pixel shaders are assembled from
+#         stub/gfx_kernels/*.eus by gfx_kernels/gb6_kernels.py (python3) into
+#         the output directory; the build stops unless each kernel's sha256
+#         is its pin in gfx_kernels/kernels.sha256, and the image checks it
+#         again before any GT write. GB6_TEST=0 (default) is that image;
+#         1 leaves out every workaround (the U15 variant); 2 draws the cube
+#         with cull NONE; 3 flips one bit of a kernel pin, so the image must
+#         refuse before any GT write; 4 leaves W2 out (the cube only).
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -1136,6 +1149,16 @@ if [ "$BOARD_GFX_GUC" = 1 ]; then
 fi
 if [ "$GB5_TEST" != 0 ] && [ "$BOARD_GFX_GUC" != 1 ]; then
   echo "GB5_TEST=$GB5_TEST: only with BOARD_GFX_GUC=1" >&2; exit 2
+fi
+BOARD_GFX_RCS=${BOARD_GFX_RCS:-0}
+case "$BOARD_GFX_RCS" in 0|1) ;; *) echo "BOARD_GFX_RCS: 0 or 1, not $BOARD_GFX_RCS" >&2; exit 2 ;; esac
+GB6_TEST=${GB6_TEST:-0}
+case "$GB6_TEST" in 0|1|2|3|4) ;; *) echo "GB6_TEST: 0, 1, 2, 3 or 4, not $GB6_TEST" >&2; exit 2 ;; esac
+if [ "$BOARD_GFX_RCS" = 1 ] && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ]; }; then
+  echo "BOARD_GFX_RCS=1: only with BOARD_GFX_GUC=1 and GB5_TEST=0 (a test image; the product path is IMG-B)" >&2; exit 2
+fi
+if [ "$GB6_TEST" != 0 ] && [ "$BOARD_GFX_RCS" != 1 ]; then
+  echo "GB6_TEST=$GB6_TEST: only with BOARD_GFX_RCS=1" >&2; exit 2
 fi
 for guc_knob in BOARD_GFX_GUC_FILE BOARD_GFX_GUC_BYTES BOARD_GFX_GUC_SHA256; do
   if [ -n "${!guc_knob}" ] && [ "$BOARD_GFX_GUC" != 1 ]; then
@@ -2239,6 +2262,11 @@ isa_config() {
         if [ "$GB5_TEST" != 0 ]; then d=$d-t$GB5_TEST; fi
         cflags+=(-DKRAKEN_BOARD_GFX_GUC=1 "-DKRAKEN_GB5_TEST=$GB5_TEST" "-DKRAKEN_GUC_BYTES=$BOARD_GFX_GUC_BYTES"
                  "-DKRAKEN_GUC_SHA256=$(printf '%s' "$BOARD_GFX_GUC_SHA256" | sed 's/../0x&,/g; s/,$//')")
+        if [ "$BOARD_GFX_RCS" = 1 ]; then
+          d=$d-rcs
+          if [ "$GB6_TEST" != 0 ]; then d=$d-t$GB6_TEST; fi
+          cflags+=(-DKRAKEN_BOARD_GFX_RCS=1 "-DKRAKEN_GB6_TEST=$GB6_TEST")
+        fi
       fi
     fi
     if [ "$DEVMEM_SELFTEST" = 1 ] && [ "$DEVMEM_TIMING" = 1 ]; then
@@ -2993,6 +3021,13 @@ build_isa() {
   # with it RawUnit (stub_x64.cc), on a 16 KiB boundary.
   if [ "$isa" = x64 ]; then ldflags+=(/align:16384); fi
   mkdir -p "$d"
+  # GB-6's pixel shaders (BOARD_GFX_RCS=1): assembled and checked against
+  # their pins into the output directory (gfx_kernels/gb6_kernels.py).
+  if [ "$isa" = x64 ] && [ "$BOARD_GFX_RCS" = 1 ]; then
+    python3 -B "$ROOT/runtime/efi/stub/gfx_kernels/gb6_kernels.py" "$d/gb6_kernels.h" | sed 's/, sha256 .*, pin/, pin/' ||
+      { echo "BOARD_GFX_RCS: the kernels do not match their pins (gfx_kernels/kernels.sha256)" >&2; rm -f "$d/gb6_kernels.h"; exit 2; }
+    cflags+=("-DKRAKEN_GB6_KERNELS=\"$d/gb6_kernels.h\"")
+  fi
   if [ "$isa" = x64 ]; then
     "$NASM" --reproducible -f win64 "${entry_nasm_defs[@]}" "${TLB_NASM_DEFS[@]}" "${RSEQ_NASM_DEFS[@]}" -o "$d/entry.obj" "$ROOT/runtime/efi/stub/entry.asm"
     objs+=("$d/entry.obj")
