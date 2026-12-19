@@ -4,6 +4,7 @@
 
 #include "debug.h"
 #include "gctab_x64.h"  // gRawUnitCode: the unit's executable segment
+#include "frame_alloc_x64.h"  // BootCarvePages: the APs' XSAVE areas
 #include "irq_x64.h"
 #include "thread_x64.h"  // TimerInsert, TimerRemove
 #include "x64.h"
@@ -200,9 +201,10 @@ void LineCpusSetup() {
   const uint64_t bytes = XsaveAreaBytes();
   if (bytes > gLineXsaveAreaBytes) PANIC("LineCpusSetup: the XSAVE area is too small");
   // The BSP's record holds gLineXsaveArea (entry.asm). Each AP gets zeroed,
-  // identity-mapped pages of the boot allocator (AllocatePages), written
-  // here before WakeupAPs, as the gCpus records are.
-  for (uint32_t i = 1; i < gCpuCount; ++i) gLineCpu[2 * i] = AllocatePages((bytes + 4095) / 4096);
+  // identity-mapped pages of the boot carve (BootCarvePages: from frames,
+  // or the bump if none), written here before WakeupAPs, as the gCpus
+  // records are.
+  for (uint32_t i = 1; i < gCpuCount; ++i) gLineCpu[2 * i] = BootCarvePages((bytes + 4095) / 4096);
 }
 
 void LineSetIrte(LineSlot* s, const PciFunctionId& f, uint32_t handle) {

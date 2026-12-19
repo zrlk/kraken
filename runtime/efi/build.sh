@@ -346,6 +346,10 @@
 #         count readers sum CPU 0's per-CPU block only (KRAKEN_STAT_NEG=1),
 #         the negative control of the per-CPU counts: with PAGE_SELFTEST=1 or
 #         FRAME_SELFTEST=1 on 2 CPUs or more the multi-CPU steps must FAIL.
+# CARVE_NEG=1 (x64 only, a test build) adds -carveneg: the boot carve
+#         (stub_x64.cc, BootCarvePages) takes no frame, so the bump serves
+#         every per-CPU request; the boot line "carve: … requests the bump
+#         served N (no frame: the bump instead)" must say so (N > 0).
 # DEBUG_ASSERT=1 (x64 only, a test build; default 0) adds -dbgassert: the
 #         kernel assertions that carry their own machinery (deadlines,
 #         counters, floors) are compiled in (KRAKEN_DEBUG_ASSERT=1); in
@@ -1053,6 +1057,8 @@ case "$R37_NEG" in none|forged_owner) ;; *) echo "R37_NEG: none or forged_owner,
 case "$STACK_NEG" in none|no_zero) ;; *) echo "STACK_NEG: none or no_zero, not $STACK_NEG" >&2; exit 2 ;; esac
 PAGE_SELFTEST=${PAGE_SELFTEST:-0}
 STAT_NEG=${STAT_NEG:-0}
+CARVE_NEG=${CARVE_NEG:-0}
+case "$CARVE_NEG" in 0|1) ;; *) echo "CARVE_NEG: 0 or 1, not $CARVE_NEG" >&2; exit 2 ;; esac
 case "$STAT_NEG" in 0|1) ;; *) echo "STAT_NEG: 0 or 1, not $STAT_NEG" >&2; exit 2 ;; esac
 FRAME_SELFTEST=${FRAME_SELFTEST:-0}
 HEAP_SELFTEST=${HEAP_SELFTEST:-0}
@@ -2132,6 +2138,10 @@ isa_config() {
     if [ "$STAT_NEG" = 1 ]; then
       d=$d-statneg
       cflags+=(-DKRAKEN_STAT_NEG=1)
+    fi
+    if [ "$CARVE_NEG" = 1 ]; then
+      d=$d-carveneg
+      cflags+=(-DKRAKEN_CARVE_NEG=1)
     fi
     if [ "$DEBUG_ASSERT" = 1 ]; then
       d=$d-dbgassert

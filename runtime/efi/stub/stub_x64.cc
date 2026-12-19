@@ -2043,12 +2043,51 @@ void SetupCommonTables() {
   memcpy(gIdtAsFilled, idt_base, sizeof(gIdtAsFilled));
 }
 
+#if !defined(KRAKEN_CARVE_NEG)
+#define KRAKEN_CARVE_NEG 0
+#endif
+// The boot carve (frame_alloc_x64.h): the current frame, its next free byte
+// and its end; frames taken; requests the bump served instead.
+static uint64_t gCarveNext = 0, gCarveEnd = 0;
+static uint64_t gCarveFrames = 0, gCarveFallbacks = 0;
+
+uint64_t BootCarvePages(uint64_t pages) {
+  const uint64_t bytes = pages * 4096;
+  if (bytes <= kFrameBytes) {
+    if (gCarveEnd - gCarveNext < bytes) {
+      // CARVE_NEG=1 (build.sh, a test build): no frame, every request to the bump.
+      const uint64_t frame = KRAKEN_CARVE_NEG ? 0 : FrameAlloc();
+      if (frame != 0) {
+        gCarveNext = frame;
+        gCarveEnd = frame + kFrameBytes;
+        ++gCarveFrames;
+      }
+    }
+    if (gCarveEnd - gCarveNext >= bytes) {
+      const uint64_t p = gCarveNext;
+      gCarveNext += bytes;
+      ZeroPages(reinterpret_cast<void*>(p), pages);  // frames are not zeroed
+      return p;
+    }
+  }
+  ++gCarveFallbacks;
+  return AllocatePages(pages);
+}
+
+void BootCarveReport() {
+  DisplayString("carve: per-CPU memory from frames ");
+  DisplayUint64(gCarveFrames);
+  DisplayString(", requests the bump served ");
+  DisplayUint64(gCarveFallbacks);
+  DisplayString(gCarveFallbacks == 0 ? "\n" : " (no frame: the bump instead)\n");
+}
+
 // Lower half (shared memory): takes at least 16 pages of addresses and
 // memory, of which `pages` are mapped.
 void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit) {
   size_t taken = pages < 16 ? 16 : pages;
   auto small_alloc_page = AllocateVirtualAddress(taken);
-  auto small_alloc_phy = AllocatePages(taken);
+  auto small_alloc_phy = BootCarvePages(taken);
   for (size_t s = 0; s < pages; ++s) {
     Map4kPage(small_alloc_page + s * 4096, small_alloc_phy + s * 4096,
               PageType::kWriteBack);
@@ -2067,7 +2106,7 @@ void SetupStacksAndTables(Cpu& cpu) {
   // half; no unit is given their addresses.
   constexpr size_t kStackPages = 0x10;
   auto stack_bottom = AllocateUpperVirtualAddress(kStackPages);
-  auto stack_phy = AllocatePages(kStackPages);
+  auto stack_phy = BootCarvePages(kStackPages);
   for (size_t s = 0; s < kStackPages; ++s) {
     Map4kPage(stack_bottom + s * 4096, stack_phy + s * 4096,
               PageType::kWriteBack);
@@ -2079,7 +2118,7 @@ void SetupStacksAndTables(Cpu& cpu) {
   // lies below.
   auto interrupt_stack = [](size_t pages) {
     auto bottom = AllocateVirtualAddress(pages + 1) + 4096;
-    auto phy = AllocatePages(pages);
+    auto phy = BootCarvePages(pages);
     for (size_t s = 0; s < pages; ++s) {
       Map4kPage(bottom + s * 4096, phy + s * 4096, PageType::kWriteBack);
     }
@@ -2090,7 +2129,7 @@ void SetupStacksAndTables(Cpu& cpu) {
   for (auto& top : small_isr_stack_tops) top = interrupt_stack(kIsrSmallStackPages);
 
   auto table_page = AllocateVirtualAddress(1);
-  auto table_phy = AllocatePages(1);
+  auto table_phy = BootCarvePages(1);
   void* tables = Map4kPage(table_page, table_phy, PageType::kWriteBack);
   auto* tss = (TaskStateSegment*)tables;
   tss->iopb = sizeof(TaskStateSegment);
@@ -2617,6 +2656,10 @@ static void SetNoExecuteEnable() {
 
 void Handoff() {
   memset(&gCpus, 0, sizeof(gCpus));
+  // gs names the boot CPU's record from here (CpuEntryPoint sets it again):
+  // the frame allocator's op counts are per CPU by gs (stat_x64.h), and the
+  // boot carve (BootCarvePages) takes frames before CpuEntryPoint runs.
+  wrmsr(kGsBaseMSR, reinterpret_cast<uint64_t>(&gCpus[0]));
   ApicModeInit();
   CheckPagingMode();
   SetWriteProtect();
@@ -2662,7 +2705,7 @@ void Handoff() {
   _wbinvd();
   ConfigureBspLapic();
   SetupCommonTables();
-  SetupApLapics(); KRAKEN_LINE_CPUS_SETUP()
+  SetupApLapics(); KRAKEN_LINE_CPUS_SETUP() BootCarveReport();
   MirrorSelfTest(reinterpret_cast<uint64_t>(gCpus[0].small_alloc_slab_start));
   LowerBumpSelfTest();
   FinishCommonTables();

@@ -64,6 +64,17 @@ void FrameAllocInit();
    frame is free. The contents are not zeroed. */
 uint64_t FrameAlloc();
 
+/* The boot carve (stub_x64.cc), for per-CPU memory set up before the APs
+   start (stacks, the TSS page, the early slab, the XSAVE area): `pages`
+   zeroed, identity-mapped 4 KiB pages, contiguous, from the current frame
+   (FrameAlloc; a new one when the rest is too short, the old one's tail
+   left unused), never given back. If no frame is free, or pages exceed a
+   frame, the bump (AllocatePages) serves the request, counted on the boot
+   line "carve: …" (BootCarveReport). On the BSP only, after
+   FrameAllocInit, before WakeupAPs. */
+uint64_t BootCarvePages(uint64_t pages);
+void BootCarveReport();
+
 /* A frame for a unit's request, or 0 (nothing changed) when taking it
    would leave fewer free frames than the reserve. Not zeroed. */
 uint64_t FrameAllocForUnit();
