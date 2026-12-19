@@ -79,9 +79,16 @@ void BootCarveReport();
    would leave fewer free frames than the reserve. Not zeroed. */
 uint64_t FrameAllocForUnit();
 
+/* A frame taken for good, as FrameAlloc (may use the reserve; 0 if no
+   frame is free; not zeroed), marked permanent before it is returned: from
+   then on FrameFreeChecked refuses it, so a stray free of memory that stays
+   in use (the boot carve's frames) cannot hand it out again. */
+uint64_t FrameAllocPermanent();
+
 /* Gives back a frame FrameAlloc or FrameAllocForUnit handed out: false
    (nothing changed) if pa is not 2 MiB-aligned, lies in no block, is not
-   handed out (already free), or was split by PageAlloc. */
+   handed out (already free), was split by PageAlloc, or was taken by
+   FrameAllocPermanent. */
 bool FrameFreeChecked(uint64_t pa);
 
 /* Whether pa lies in a frame of some block (O(log blocks)). */
@@ -105,7 +112,7 @@ bool FrameIsSplit(uint64_t f);
 struct FrameAllocCounts {
   uint64_t blocks, frames, reserve_frames, free_frames;
   uint64_t dropped_max, dropped_not_wb, short_ranges;
-  uint64_t allocs, frees, refused, unit_refused, rescans;
+  uint64_t allocs, frees, refused, unit_refused, rescans, permanent;
   uint64_t lowest, highest_end;  // the first frame's byte, one past the last
 };
 FrameAllocCounts FrameAllocGetCounts();

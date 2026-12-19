@@ -2095,14 +2095,16 @@ void SetupCommonTables() {
 // and its end; frames taken; requests the bump served instead.
 static uint64_t gCarveNext = 0, gCarveEnd = 0;
 static uint64_t gCarveFrames = 0, gCarveFallbacks = 0;
+static uint64_t gCarveFirst = 0;  // the first frame taken (FRAME_PERM_NEG's stray free)
 
 uint64_t BootCarvePages(uint64_t pages) {
   const uint64_t bytes = pages * 4096;
   if (bytes <= kFrameBytes) {
     if (gCarveEnd - gCarveNext < bytes) {
       // CARVE_NEG=1 (build.sh, a test build): no frame, every request to the bump.
-      const uint64_t frame = KRAKEN_CARVE_NEG ? 0 : FrameAlloc();
+      const uint64_t frame = KRAKEN_CARVE_NEG ? 0 : FrameAllocPermanent();
       if (frame != 0) {
+        if (gCarveFirst == 0) gCarveFirst = frame;
         gCarveNext = frame;
         gCarveEnd = frame + kFrameBytes;
         ++gCarveFrames;
@@ -2125,6 +2127,12 @@ void BootCarveReport() {
   DisplayString(", requests the bump served ");
   DisplayUint64(gCarveFallbacks);
   DisplayString(gCarveFallbacks == 0 ? "\n" : " (no frame: the bump instead)\n");
+#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG
+  // FRAME_PERM_NEG=1 (build.sh, a test build): a stray free of the first carve
+  // frame, still in use, which FrameFreeChecked must refuse.
+  DisplayString(gCarveFirst != 0 && !FrameFreeChecked(gCarveFirst) ? "carve: a free of a carve frame: refused\n"
+                                                                    : "carve: a free of a carve frame: ACCEPTED\n");
+#endif
 }
 
 // Lower half (shared memory): takes at least 16 pages of addresses and

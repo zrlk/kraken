@@ -25,6 +25,7 @@ uint64_t gFrames = 0;
 uint64_t gReserve = 0;
 uint64_t* gHanded = nullptr;  // bit f: frame f is handed out (or being taken)
 uint64_t* gSplit = nullptr;   // bit f: PageAlloc split frame f (commit 3)
+uint64_t* gPermanent = nullptr;  // bit f: frame f taken for good (FrameAllocPermanent)
 uint64_t gWords = 0;
 uint64_t gFree = 0;  // atomic, see the header's contract
 
@@ -34,7 +35,7 @@ uint64_t gFree = 0;  // atomic, see the header's contract
 // then its CPU is the block's one writer even if a handler on that CPU
 // counts in between (and a routine is not preempted).
 struct alignas(64) FrameStat {
-  uint64_t allocs, frees, refused, unit_refused, rescans;
+  uint64_t allocs, frees, refused, unit_refused, rescans, permanent;
 };
 FrameStat gStat[kMaxCpus];
 void Count(uint64_t FrameStat::*f) {
@@ -200,6 +201,9 @@ uint64_t Take(uint64_t floor, bool unit) {
   if (OrdLoad64(&gSplit[f / 64]) & (uint64_t{1} << (f % 64))) {
     PANIC("FrameAlloc: a free frame is marked split");
   }
+  if (OrdLoad64(&gPermanent[f / 64]) & (uint64_t{1} << (f % 64))) {
+    PANIC("FrameAlloc: a free frame is marked permanent");
+  }
   Count(&FrameStat::allocs);
   return AddressOf(f);
 }
@@ -248,6 +252,7 @@ void FrameAllocInit() {
   uint64_t map_pages = (gWords * 8 + kPageBytes - 1) / kPageBytes;
   if (map_pages == 0) map_pages = 1;
   gSplit = reinterpret_cast<uint64_t*>(AllocatePages(map_pages));  // zeroed
+  gPermanent = reinterpret_cast<uint64_t*>(AllocatePages(map_pages));  // zeroed
   gReserve = ReserveBytes(gFrames * kFrameBytes) / kFrameBytes;
   OrdStore64(&gFree, gFrames);
   // Last: gHanded != nullptr is "initialised".
@@ -284,11 +289,23 @@ uint64_t FrameAlloc() { return Take(0, false); }
 
 uint64_t FrameAllocForUnit() { return Take(gReserve, true); }
 
+uint64_t FrameAllocPermanent() {
+  const uint64_t pa = Take(0, false);
+  if (pa != 0) {
+    // Marked before the address leaves the allocator: no caller holds it yet.
+    const uint64_t f = FrameOf(pa);
+    OrdFetchOr64(&gPermanent[f / 64], uint64_t{1} << (f % 64));
+    Count(&FrameStat::permanent);
+  }
+  return pa;
+}
+
 bool FrameFreeChecked(uint64_t pa) {
   if (gHanded == nullptr) PANIC("FrameFree: before FrameAllocInit");
   uint64_t f = (pa % kFrameBytes == 0) ? FrameOf(pa) : ~uint64_t{0};
   if (f == ~uint64_t{0} ||
       (OrdLoad64(&gSplit[f / 64]) & (uint64_t{1} << (f % 64))) ||
+      (OrdLoad64(&gPermanent[f / 64]) & (uint64_t{1} << (f % 64))) ||
       !TestAndSet(gHanded, f, false)) {
     Count(&FrameStat::refused);
     return false;
@@ -347,6 +364,7 @@ FrameAllocCounts FrameAllocGetCounts() {
     r.refused += OrdLoad64(&b.refused);
     r.unit_refused += OrdLoad64(&b.unit_refused);
     r.rescans += OrdLoad64(&b.rescans);
+    r.permanent += OrdLoad64(&b.permanent);
   }
   r.lowest = gBlockCount ? gBlocks[0].lo : 0;
   r.highest_end = gBlockCount ? gBlocks[gBlockCount - 1].hi : 0;
@@ -450,6 +468,17 @@ void StepRefusals() {
   FrameAllocCounts c1 = FrameAllocGetCounts();
   Line("refusals: counted, nothing freed twice",
        c1.refused - c0.refused >= 6 && c1.free_frames + 1 == c0.free_frames);
+}
+
+// (b2) a frame taken for good (FrameAllocPermanent): FrameFreeChecked refuses
+// it, it stays handed out, and the take and the refusal are counted.
+void StepPermanent() {
+  FrameAllocCounts c0 = FrameAllocGetCounts();
+  uint64_t p = FrameAllocPermanent();
+  bool ok = p != 0 && p % kFrameBytes == 0 && InFrameBlock(p) && !FrameFreeChecked(p);
+  FrameAllocCounts c1 = FrameAllocGetCounts();
+  Line("refuses a permanent frame", ok && c1.permanent == c0.permanent + 1 && c1.refused - c0.refused >= 1 &&
+                                        c1.free_frames + 1 == c0.free_frames);
 }
 
 // (c) multi-CPU race: the BSP hands the APs kRaceFrames frames; every AP
@@ -669,6 +698,7 @@ void FrameSelfTest(uint32_t aps) {
   DisplayString("--- frame allocator self-test ---\n");
   StepAllocFree();
   StepRefusals();
+  StepPermanent();
   StepRace(aps);
   if (gTestFailures == 0) {
     StepEdge(aps);

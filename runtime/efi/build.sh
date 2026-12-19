@@ -368,6 +368,9 @@
 #         (stub_x64.cc, BootCarvePages) takes no frame, so the bump serves
 #         every per-CPU request; the boot line "carve: … requests the bump
 #         served N (no frame: the bump instead)" must say so (N > 0).
+# FRAME_PERM_NEG=1 (x64 only, a test build) adds -permneg: after the boot carve's
+#         line, a stray free of its first frame (taken by FrameAllocPermanent),
+#         which must be refused: the line "carve: a free of a carve frame: refused".
 # DEBUG_ASSERT=1 (x64 only, a test build; default 0) adds -dbgassert: the
 #         kernel assertions that carry their own machinery (deadlines,
 #         counters, floors) are compiled in (KRAKEN_DEBUG_ASSERT=1); in
@@ -1114,6 +1117,8 @@ PAGE_SELFTEST=${PAGE_SELFTEST:-0}
 STAT_NEG=${STAT_NEG:-0}
 CARVE_NEG=${CARVE_NEG:-0}
 case "$CARVE_NEG" in 0|1) ;; *) echo "CARVE_NEG: 0 or 1, not $CARVE_NEG" >&2; exit 2 ;; esac
+FRAME_PERM_NEG=${FRAME_PERM_NEG:-0}
+case "$FRAME_PERM_NEG" in 0|1) ;; *) echo "FRAME_PERM_NEG: 0 or 1, not $FRAME_PERM_NEG" >&2; exit 2 ;; esac
 case "$STAT_NEG" in 0|1) ;; *) echo "STAT_NEG: 0 or 1, not $STAT_NEG" >&2; exit 2 ;; esac
 FRAME_SELFTEST=${FRAME_SELFTEST:-0}
 HEAP_SELFTEST=${HEAP_SELFTEST:-0}
@@ -2299,6 +2304,10 @@ isa_config() {
     if [ "$CARVE_NEG" = 1 ]; then
       d=$d-carveneg
       cflags+=(-DKRAKEN_CARVE_NEG=1)
+    fi
+    if [ "$FRAME_PERM_NEG" = 1 ]; then
+      d=$d-permneg
+      cflags+=(-DKRAKEN_FRAME_PERM_NEG=1)
     fi
     if [ "$DEBUG_ASSERT" = 1 ]; then
       d=$d-dbgassert

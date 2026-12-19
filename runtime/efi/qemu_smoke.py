@@ -1245,7 +1245,7 @@ def image_dir(isa, nic):
                         ({0: "", 1: "-frametest", 2: "-frametest2", 3: "-frametest3"}[FRAME_TEST]) +
                         ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
-                        ("-carveneg" if CARVE_NEG else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
+                        ("-carveneg" if CARVE_NEG else "") + ("-permneg" if FRAME_PERM_NEG else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
                          4: "-threadtest4", 5: "-threadtest5", 6: "-threadtest6",
                          7: "-threadtest7"}[THREAD_TEST] +
@@ -2615,6 +2615,7 @@ FRAME_TEST_CHECKS = [
     "refuses page 0's frame and a reserved range",
     "refuses a split frame",
     "refusals: counted, nothing freed twice",
+    "refuses a permanent frame",
 ]
 FRAME_TEST_MP_CHECKS = [
     "multi-CPU: each raced frame freed exactly once",
@@ -2678,6 +2679,7 @@ HELD_CAP_EQUAL = False
 HELD_CAP_COUNT_NEG = False
 K4_SLAB_STRICT = False  # --k4-slab-strict: the K4_SLAB_STRICT=1 image (-k4strict), whose storm adds the no-slab-stop check
 CARVE_NEG = False  # --carve-neg: the CARVE_NEG=1 image (-carveneg), whose boot carve takes no frame
+FRAME_PERM_NEG = False  # --frame-perm-neg: the FRAME_PERM_NEG=1 image (-permneg): a stray free of a carve frame, refused
 K4_NEG = 0  # --k4-neg 1: the DOM_SELFTEST=4 image built with K4_NEG=no_room_test (its room tests must FAIL)
 K5_NEG = 0  # --k5-neg 1|2: the DOM_SELFTEST=3 image built with K5_NEG=no_reap_pick|no_recheck (must fail)
 DOM_SPAWNS = 0  # --dom-spawns N: the K3 threads line must count N or more unit spawns
@@ -4121,6 +4123,13 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if CARVE_NEG or not carve_ok:
         print("%s%s" % (carve_m.group(0) if carve_m else "carve: line MISSING", "" if carve_ok else " WRONG"))
     ok = ok and carve_ok
+    # FRAME_PERM_NEG=1 (stub_x64.cc, BootCarveReport): the stray free of the first carve frame
+    # must be refused, once; no other image prints the line.
+    perm = re.findall(r"^carve: a free of a carve frame: (refused|ACCEPTED)$", serial, re.M)
+    perm_ok = perm == ["refused"] if FRAME_PERM_NEG else perm == []
+    if FRAME_PERM_NEG or not perm_ok:
+        print("carve: stray free of a carve frame: %s%s" % (", ".join(perm) or "line MISSING", "" if perm_ok else " WRONG"))
+    ok = ok and perm_ok
     if k6_owners is not None:
         ok = ok and len(k6_owners) == 1
         print("K6 owners line (production image): %d (want 1)%s" % (
@@ -4649,7 +4658,7 @@ def main():
     global FW_QI_TEST
     global END_HOLD_TEST
     global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, FR_NEG, K7_NEG
-    global CARVE_NEG
+    global CARVE_NEG, FRAME_PERM_NEG
     global PAIR_NEG
     global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
     global HEAL_T24, HEAL_NEG_CNT
@@ -4839,6 +4848,9 @@ def main():
     if "--carve-neg" in args:  # x64 only: the CARVE_NEG=1 image (build.sh), -carveneg
         args.remove("--carve-neg")
         CARVE_NEG = True
+    if "--frame-perm-neg" in args:  # x64 only: the FRAME_PERM_NEG=1 image (build.sh), -permneg
+        args.remove("--frame-perm-neg")
+        FRAME_PERM_NEG = True
     if "--k4-neg" in args:
         k = args.index("--k4-neg")
         args.pop(k)
