@@ -2622,6 +2622,16 @@ void Handoff() {
   // device BARs all are.
   ProgramPat();
   MapWriteCombining(reinterpret_cast<uint64_t>(video_base), video_size);
+  // The 2 MiB frames over every conventional block (frame_alloc_x64.h):
+  // after InitMMU fixed the bump's block and MirrorLowerHalf, ProgramPat and
+  // MapWriteCombining made the maps final (IdentityMappedWriteBack reads
+  // them), before PageAllocInit. Here, before the CPUs are counted and
+  // before the heap, so that per-CPU memory and S can come from frames.
+  // Nothing takes a frame or a page before CpuEntryPoint yet: PageAlloc's
+  // per-CPU cache needs gs, set there.
+  FrameAllocInit();
+  // Before anything can take a page from it (page_alloc_x64.h).
+  PageAllocInit();
   SetupBootstrap(); KRAKEN_IMGB_SEAL()
   MapRuntimeStartImage();
   SetupPciFunctions();
@@ -2849,11 +2859,6 @@ extern "C" void CpuEntryPoint(Cpu* self) {
   }
   DebugSetActiveStatus();
   if (self->is_bsp) {
-    // The 2 MiB frames over every conventional block (frame_alloc_x64.h):
-    // after InitMMU and MirrorLowerHalf, before PageAllocInit.
-    FrameAllocInit();
-    // Before anything can take a page from it (page_alloc_x64.h).
-    PageAllocInit();
     // The pool commits its ranges with unit pages when they are taken
     // (stack_x64.h): after PageAllocInit, before AllocThread takes the
     // unit's first stack.
