@@ -57,9 +57,31 @@ uint64_t* gMarks;
 uint64_t* gGrey;
 HealLogEntry* gLogs[kHealCpus];
 uint64_t gLogN[kHealCpus];
-HealCounts gCnt;
+// The counts, one row per CPU by the dense index (Cpu::index, as the logs), each row on its own
+// cache line. The body runs with interrupts masked and only its own CPU writes its row, so a count
+// is one load and one store (HealLoad64, HealStore64: one MOV each, never torn for a reader), with
+// no lock and no line shared between CPUs. An index at or past kHealCpus (none: the MADT walk takes
+// no more CPUs) counts in the shared spill row by a locked increment, never in another CPU's row.
+struct alignas(64) HealCountsRow {
+  HealCounts c;
+};
+HealCountsRow gCntCpu[kHealCpus];
+HealCounts gCntSpill;
 
-inline void Bump(uint64_t* p) { HealInc64(p); }
+// Field f of this CPU's row (one gs load per count).
+__attribute__((always_inline)) inline void Bump(uint64_t HealCounts::*f) {
+#if defined(KRAKEN_HEAL_NEG) && KRAKEN_HEAL_NEG == 6
+  const uint64_t c = 0;  // HEAL_NEG=cnt_row0: every CPU counts in row 0, unlocked (t24 must FAIL)
+#else
+  const uint64_t c = readgsdword(offsetof(Cpu, index));
+#endif
+  if (c < kHealCpus) {
+    uint64_t* p = &(gCntCpu[c].c.*f);
+    HealStore64(p, HealLoad64(p) + 1);
+  } else {
+    HealInc64(&(gCntSpill.*f));
+  }
+}
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 
@@ -101,26 +123,26 @@ __attribute__((always_inline)) inline bool TestAndSet(uint64_t* m, uint64_t k) {
 // Mark mode: the mark bit, then this CPU's log under pushfq; cli, or the grey bitmap.
 __attribute__((always_inline)) inline void Push(uint64_t a, uint64_t rec) {
   if ((a & 7) != 0 || !(a > gLo && a <= gHi)) {  // a base is 8-aligned: a misaligned word is no base
-    Bump(&gCnt.outside);
+    Bump(&HealCounts::outside);
     return;
   }
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   if (gPush == kHealPushCount) {
-    Bump(&gCnt.pushes);  // an upper bound on objects: no bases test
+    Bump(&HealCounts::pushes);  // an upper bound on objects: no bases test
     return;
   }
 #else
   (void)rec;
-  Bump(&gCnt.pushes);  // HealCycleBegin refuses mark mode without DOMAINS
+  Bump(&HealCounts::pushes);  // HealCycleBegin refuses mark mode without DOMAINS
 #endif
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   uint64_t k = (a - gLo) / 8;
   if ((gBases[k / 64] >> (k % 64) & 1) == 0) {
-    Bump(&gCnt.outside);
+    Bump(&HealCounts::outside);
     return;
   }
   if (TestAndSet(gMarks, k)) {
-    Bump(&gCnt.dups);
+    Bump(&HealCounts::dups);
     return;
   }
   // HealLeaf's body runs with interrupts masked: no migration between this read and the append.
@@ -136,10 +158,10 @@ __attribute__((always_inline)) inline void Push(uint64_t a, uint64_t rec) {
     gLogN[c] = i + 1;
   }
   if (logged) {
-    Bump(&gCnt.pushes);
+    Bump(&HealCounts::pushes);
   } else {
     TestAndSet(gGrey, k);
-    Bump(&gCnt.overflow);
+    Bump(&HealCounts::overflow);
   }
 #endif  // KRAKEN_DOMAINS
 }
@@ -176,7 +198,7 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
   if (kind != 0) UnitFault(kSlot, ret, "heal: dom heal kind without DOMAINS");
   if (w1 != 0) UnitFault(kSlot, ret, "heal: record argument without DOMAINS");
 #endif
-  Bump(&gCnt.calls);
+  Bump(&HealCounts::calls);
   uint64_t slot = (base & ~kColourMask) - disp;
   // The slot must lie in the published heap's bytes [lo, hi) (hi is the allocation end, as in the
   // marker's object-extent test), so a heal can never write outside the heap whatever base and disp are.
@@ -195,7 +217,7 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
     const uint64_t lo0 = gLo, t0 = rdtsc();
     while (rdtsc() - t0 < kHealT20Spin) {
     }
-    if (HealLoad64(&gLo) != lo0) Bump(&gT20Mixed);
+    if (HealLoad64(&gLo) != lo0) HealInc64(&gT20Mixed);
   }
 #endif
 #if !(defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS)
@@ -206,10 +228,10 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
   if (a0 != 0) Push(a0, 0);
   const uint64_t expect0 = HealCas64(reinterpret_cast<uint64_t*>(slot), w0, healed0);
   if (expect0 != w0) {
-    Bump(&gCnt.cas_lost);
+    Bump(&HealCounts::cas_lost);
     return SccRtPair{expect0, 0};
   }
-  Bump(&gCnt.writes);
+  Bump(&HealCounts::writes);
   return SccRtPair{healed0, 0};
 #else
   uint64_t rsp;
@@ -229,7 +251,7 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
     Push(a, name);  // HEAL_NEG=pair_push_before_dead_test: the push before the dead test
 #endif
     if (DeadAtStart(r, start)) {  // the dead test before anything of tgt
-      Bump(&gCnt.dead_no_write);
+      Bump(&HealCounts::dead_no_write);
       return SccRtPair{name, tgt};
     }
 #if !defined(KRAKEN_HEAL_NEG) || KRAKEN_HEAL_NEG != 1
@@ -238,10 +260,10 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
     uint64_t nlo = a != 0 ? a | good : 0, nhi = name;
     const HealPair old = HealCas128(reinterpret_cast<void*>(slot), tgt, name, nlo, nhi);
     if (old.lo != tgt || old.hi != name) {
-      Bump(&gCnt.cas_lost);
+      Bump(&HealCounts::cas_lost);
       return SccRtPair{old.hi, old.lo};  // the slot's current pair
     }
-    Bump(&gCnt.writes);
+    Bump(&HealCounts::writes);
     return SccRtPair{name, nlo};
   }
   const uint64_t v = kind == 0 ? w0 : w1, rec = kind == 0 ? w1 : w0;
@@ -274,7 +296,7 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
       r_name = home;
       dead = DeadAtStart(h, start);
       if (dead) {
-        Bump(&gCnt.dead_no_write);
+        Bump(&HealCounts::dead_no_write);
         return SccRtPair{healed, 0};
       }
     }
@@ -283,15 +305,15 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
   if (dead) {  // the scoped case under a dead record: the field is not written. The push above is
     // kept: a scope names its record, which keeps the record's objects reachable to the marker even
     // when dead_at_start, unlike a dead pair name (whose target is never read) or ACTING (-> HOME).
-    Bump(&gCnt.dead_no_write);
+    Bump(&HealCounts::dead_no_write);
     return kind == 0 ? SccRtPair{healed, 0} : SccRtPair{rec, healed};
   }
   const uint64_t expect = HealCas64(reinterpret_cast<uint64_t*>(slot), v, healed);
   if (expect != v) {
-    Bump(&gCnt.cas_lost);
+    Bump(&HealCounts::cas_lost);
     return kind == 0 ? SccRtPair{expect, 0} : SccRtPair{rec, expect};
   }
-  Bump(&gCnt.writes);
+  Bump(&HealCounts::writes);
   return kind == 0 ? SccRtPair{healed, 0} : SccRtPair{rec, healed};
 #endif  // KRAKEN_DOMAINS
 }
@@ -349,8 +371,8 @@ bool HealCycleBegin(const HealCycleDesc& d) {
     gLogs[c] = d.logs != nullptr ? d.logs[c] : nullptr;  // count mode may give no logs (heal_x64.h)
     gLogN[c] = 0;
   }
-  gCnt.calls = gCnt.pushes = gCnt.dups = gCnt.outside = gCnt.overflow = gCnt.writes = gCnt.cas_lost = 0;
-  gCnt.dead_no_write = 0;
+  for (uint64_t c = 0; c < kHealCpus; ++c) gCntCpu[c].c = HealCounts{};  // no body runs (the witness)
+  gCntSpill = HealCounts{};
 #if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
   HealOr64(&gGcPhase, kPhaseOpen);
 #else
@@ -377,17 +399,31 @@ uint64_t HealT20Mixed() { return HealLoad64(&gT20Mixed); }
 
 uint64_t HealLogCount(uint64_t c) { return c < kHealCpus ? gLogN[c] : 0; }
 
+namespace {
+// Adds row r into c, each field by one MOV (HealLoad64).
+__attribute__((always_inline)) inline void AddRow(HealCounts* c, const HealCounts& r) {
+  c->calls += HealLoad64(&r.calls);
+  c->pushes += HealLoad64(&r.pushes);
+  c->dups += HealLoad64(&r.dups);
+  c->outside += HealLoad64(&r.outside);
+  c->overflow += HealLoad64(&r.overflow);
+  c->writes += HealLoad64(&r.writes);
+  c->cas_lost += HealLoad64(&r.cas_lost);
+  c->dead_no_write += HealLoad64(&r.dead_no_write);
+}
+}  // namespace
+
 HealCounts HealCountsNow() {
-  HealCounts c;
-  c.calls = HealLoad64(&gCnt.calls);
-  c.pushes = HealLoad64(&gCnt.pushes);
-  c.dups = HealLoad64(&gCnt.dups);
-  c.outside = HealLoad64(&gCnt.outside);
-  c.overflow = HealLoad64(&gCnt.overflow);
-  c.writes = HealLoad64(&gCnt.writes);
-  c.cas_lost = HealLoad64(&gCnt.cas_lost);
-  c.dead_no_write = HealLoad64(&gCnt.dead_no_write);
+  HealCounts c{};
+  for (uint64_t k = 0; k < kHealCpus; ++k) AddRow(&c, gCntCpu[k].c);
+  AddRow(&c, gCntSpill);
   return c;
+}
+
+HealCounts HealCountsCpu(uint64_t c) {
+  HealCounts r{};
+  if (c < kHealCpus) AddRow(&r, gCntCpu[c].c);
+  return r;
 }
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS

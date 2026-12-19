@@ -590,6 +590,62 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Check("t20 across CPUs: End, a round, then Begin; no heal body saw the descriptor change under it",
         HealT20Mixed() == 0 && OrdLoad64(&gT20Calls) != 0);
 #endif
+#if defined(KRAKEN_HEAL_T24) && KRAKEN_HEAL_T24
+  // t24 (the per-CPU counts): CPU 1 and this CPU heal their own slots at the same time, kT24Calls
+  // each. After CPU 1's done word (acquire), the summed calls and writes are exactly twice that and
+  // each CPU's row holds its own. HEAL_NEG=cnt_row0: both count unlocked in row 0, so CPU 1's row
+  // stays 0 (and counts may be lost).
+  {
+#if !KRAKEN_SMP_ROUNDS
+#error "HEAL_T24 needs the round (SMP_SELFTEST=1, build.sh)"
+#endif
+    // Here, not beside t20's CPU 1 side, so that no line above moves (PANIC's line text).
+    using T24Leaf = KRAKEN_SCC_ABI SccRtPair (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+    constexpr uint64_t kT24Calls = 100000;
+    static uint64_t gT24Slot, gT24Obj, gT24Name, gT24Go, gT24Done;
+    // CPU 1's side: after the start word, kT24Calls heals of its own slot through the routine word,
+    // called directly; then the done word (its counts are stored before it).
+    void (*ap)() = []() {
+      IrqRestore(IrqSaveCli() | kRflagsIf);
+      const T24Leaf leaf = reinterpret_cast<T24Leaf>(const_cast<void*>(gKabi.routine[kSccRtDomHealBarrier]));
+      while (OrdLoad64(&gT24Go) == 0) {
+      }
+      for (uint64_t i = 0; i < kT24Calls; ++i) {
+        HealStore64(reinterpret_cast<uint64_t*>(gT24Slot), gT24Obj | kBad);  // this CPU's slot alone
+        leaf(0, (gT24Slot + 16) | kBad, 16, gT24Obj | kBad, gT24Name);
+      }
+      OrdStore64(&gT24Done, 1);
+    };
+    gT24Obj = Obj(52);
+    gT24Slot = cell(52);
+    gT24Name = nA;
+    const uint64_t o24 = Obj(53), s24 = cell(53);
+    HealRoundWitness();
+    Publish(kHealLogEntries);
+    TestThreadOn(1, ap);
+    OrdStore64(&gT24Go, 1);
+    for (uint64_t i = 0; i < kT24Calls; ++i) {
+      put(s24, o24 | kBad);
+      Heal(0, s24, o24 | kBad, nA);
+    }
+    while (OrdLoad64(&gT24Done) == 0) {
+    }
+    const HealCounts all = HealCountsNow(), mine = HealCountsCpu(gCpu), its = HealCountsCpu(1);
+    HealCycleEnd();
+    DisplayString("domains: heal: t24 calls ");
+    DisplayUint64(all.calls);
+    DisplayString(", writes ");
+    DisplayUint64(all.writes);
+    DisplayString("; this CPU's row ");
+    DisplayUint64(mine.calls);
+    DisplayString(", CPU 1's row ");
+    DisplayUint64(its.calls);
+    DisplayString("\n");
+    Check("t24 two CPUs heal at once: the summed counts are exact and each CPU's row holds its own heals",
+          gCpu != 1 && all.calls == 2 * kT24Calls && all.writes == 2 * kT24Calls && mine.calls == kT24Calls &&
+              mine.writes == kT24Calls && its.calls == kT24Calls && its.writes == kT24Calls);
+  }
+#endif
   DomCycleEnd();
 
   if (gFailed == 0) {

@@ -103,7 +103,8 @@ struct HealCycleDesc {
   HealLogEntry* const* logs;  // kHealCpus pointers, or nullptr
 };
 
-/* The counts since HealCycleBegin (relaxed atomics). */
+/* The counts since HealCycleBegin, kept per CPU (heal_x64.cc: one row per dense index, written only
+   by its own CPU inside the masked body). */
 struct HealCounts {
   uint64_t calls, pushes, dups, outside, overflow, writes, cas_lost, dead_no_write;
 };
@@ -142,9 +143,14 @@ inline void HealQuiesce() {
   HealRoundWitness();
 }
 #endif
-/* The entries this cycle of the CPU whose dense index is c, and the counts. */
+/* The entries this cycle of the CPU whose dense index is c, and the counts: HealCountsNow sums
+   every CPU's row, each field by one load. While heals run on other CPUs the sum is not one
+   instant's; it is exact once no body runs (after HealQuiesce, or for the self-tests' own thread,
+   or after another CPU's heals are known finished through an acquire load of a word it stored
+   after them). HealCountsCpu: the row of the CPU whose dense index is c (zero if c >= kHealCpus). */
 uint64_t HealLogCount(uint64_t c);
 HealCounts HealCountsNow();
+HealCounts HealCountsCpu(uint64_t c);
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 /* DOM_SELFTEST=7 t15: the leaf's inline copies, callable (no other caller). */
