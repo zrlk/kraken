@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the two gadget disks of the USB storage runs B-U5/B-U6 from the board image E (stub.efi of
+# Makes the two gadget disks of the USB storage runs from the board image E (stub.efi of
 # the bu6 build, see build_units.sh): D+ = $OUT/bu56_dplus.img and D- = $OUT/bu56_dminus.img, each a
 # 48 MiB GPT disk whose partition 1 (EFI System, from LBA 2048) holds one FAT32 filesystem with
 # \EFI\BOOT\BOOTX64.EFI = E (allocated first) and the KRAKEN test files (mkfat_q6.py gpt 32 --efi E).
@@ -9,7 +9,7 @@
 # Each disk is made twice in separate directories and the two must be byte-identical (mkfs.fat
 # --invariant, fixed GUIDs, fixed timestamps). Writes $OUT/SHA256SUMS (E, D+, D-), $OUT/bu56.want (the
 # five files' expected "ffil"/"msum" lines' data, from mkfat), $OUT/bu56_expect.txt (the board's
-# expected lines for B-U5's two large reads and B-U6's walk, computed from D+'s bytes), and checks
+# expected lines for the two large reads and the FAT walk, computed from D+'s bytes), and checks
 # that D+ and D- differ only in the bytes of $OUT/bu56_dminus.img.negdiff.
 # Usage: OUT=DIR mkdisk_bu56.sh E   (needs mkfs.fat, fsck.fat, sgdisk: PATH with /usr/sbin:/sbin)
 set -euo pipefail
@@ -54,7 +54,7 @@ def cksum(x):
         s1 = (s1 + int.from_bytes(x[i:i + 4], "little")) & 0xFFFFFFFF
         s2 = (s2 + s1) & 0xFFFFFFFF
     return "%08x%08x" % (s1, s2)
-L = ["# B-U5 (Q-5b) large reads on D+ (on D- a read that covers the changed FAT bytes has another msum, given below)"]
+L = ["# Large reads on D+ (on D- a read that covers the changed FAT bytes has another msum, given below)"]
 fat = []
 for lba, cnt in ((16, 128), (160, 2049)):
     L += ["mbig %04x%04x%06x" % (lba, cnt, cnt * 512), "msum %s" % cksum(a[lba * 512:(lba + cnt) * 512]), "mpat 00000000"]
@@ -66,7 +66,7 @@ for l in open(o + "/bu56.want"):
     f = l.split()
     if f[0] == "file": files.append((int(f[1]), f[2], int(f[3]), f[4], int(f[5])))
     else: W[f[0]] = int(f[1])
-L += ["# B-U6 (Q-6) FAT walk on D+ (on D- every line is the same except file 2's msum)",
+L += ["# FAT walk on D+ (on D- every line is the same except file 2's msum)",
       "fpt g %08x" % W["P"], "ftyp %02x%06x" % (W["type"], W["clusters"]), "fdir %02x" % W["dirclus"]]
 for i, name, size, msum, runs in files:
     L += ["ffil %02x%06x%02x   (%s)" % (i, size, runs, name), "msum %s" % msum]
