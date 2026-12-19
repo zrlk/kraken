@@ -533,12 +533,12 @@ LAPIC_CAL = r"timer: LAPIC one-shot: count per period [0-9a-f]+ \(median of 5 wi
 AFTER_BANNER = {"x64": r"\b%x total CPUs online\s+" % X64_UP + TSC_LINE +
                 r"\s+EnterRuntime\(\) on BSP\s*BSP entry point\s+"
                 # The LAPIC one-shot's calibration (stub_x64.cc, TimerSetup; only
-                # without TSC-deadline, as under TCG): the count, then a 1 ms
-                # one-shot within 10% ("ok"), after at most one recalibration. A
+                # without TSC-deadline, as under TCG): the count, then the shortest
+                # of three 1 ms one-shots within 10% ("ok"), after at most one recalibration. A
                 # boot whose check is STILL OFF matches nothing here: FAIL.
-                r"(?:" + LAPIC_CAL + r"timer: LAPIC one-shot: a 1 ms one-shot took [0-9a-f]+% of 1 ms \(hex\): "
+                r"(?:" + LAPIC_CAL + r"timer: LAPIC one-shot: the shortest of three 1 ms one-shots took [0-9a-f]+% of 1 ms \(hex\): "
                 r"(?:off by more than 10%, calibrating again\s+" + LAPIC_CAL +
-                r"timer: LAPIC one-shot: a 1 ms one-shot took [0-9a-f]+% of 1 ms \(hex\): )?ok\s+)?"
+                r"timer: LAPIC one-shot: the shortest of three 1 ms one-shots took [0-9a-f]+% of 1 ms \(hex\): )?ok\s+)?"
                 # Then the mode line, which every boot prints (TimerSetup).
                 r"(?:timer: mode (?:TSC-deadline|LAPIC one-shot|tick \((?:TSC-deadline|LAPIC one-shot)\))\s+)?"
                 # FrameAllocInit's lines (stub/frame_alloc_x64.cc): the

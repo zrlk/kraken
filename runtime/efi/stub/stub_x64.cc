@@ -1755,9 +1755,9 @@ static __attribute__((noinline)) uint64_t DeepFrame(uint64_t floor) {
 // mode 10b, IA32_TSC_DEADLINE; SDM Vol. 3A 13.5.4.1) and TIMER_LAPIC=1
 // (build.sh) does not force the other; otherwise the LAPIC one-shot, with
 // the count for one period measured against the TSC: the median of five
-// 1 ms windows (LapicCalibrate), then checked by one 1 ms one-shot timed
-// in TSC ticks (LapicCheck), recalibrated once if it is off by more than
-// 10%. A single short window could be stretched by a stall between the
+// 1 ms windows (LapicCalibrate), then checked by the shortest of three
+// 1 ms one-shots timed in TSC ticks (LapicCheck), recalibrated once if it
+// is off by more than 10%. A single short window could be stretched by a stall between the
 // spin's end and the count's read (QEMU TCG: the vCPU descheduled), and
 // every one-shot of the boot then fired late in proportion.
 #ifndef KRAKEN_TIMER_LAPIC
@@ -1816,16 +1816,22 @@ static uint32_t LapicCalibrate(volatile uint32_t* lapic) {
   return v[kWindows / 2] == 0 ? 1 : static_cast<uint32_t>(v[kWindows / 2] > 0xFFFFFFFFu ? 0xFFFFFFFFu : v[kWindows / 2]);
 }
 
-// One 1 ms one-shot at gTickCount, timed in TSC ticks until the count
-// reaches 0 (the LVT masked: no interrupt): its length in percent of 1 ms.
+// Three 1 ms one-shots at gTickCount, each timed in TSC ticks until the
+// count reaches 0 (the LVT masked: no interrupt): the shortest, in percent
+// of 1 ms. A stall while one is timed (QEMU TCG: the vCPU descheduled) only
+// lengthens that one; a count calibrated too high lengthens all three.
 static uint64_t LapicCheck(volatile uint32_t* lapic) {
   const uint64_t ms = gTicksPerSecond / 1000, limit = 10 * ms;
-  const uint64_t start = rdtsc();
-  ApicWrite(lapic, kLapicTimerInitialCount, gTickCount * static_cast<uint32_t>(kTickHz / 1000));
-  while (ApicRead(lapic, kLapicTimerCurrentCount) != 0 && rdtsc() - start < limit) cpu_relax();
-  const uint64_t took = rdtsc() - start;
-  ApicWrite(lapic, kLapicTimerInitialCount, 0);
-  return took * 100 / ms;
+  uint64_t shortest = ~uint64_t{0};
+  for (int i = 0; i < 3; ++i) {
+    const uint64_t start = rdtsc();
+    ApicWrite(lapic, kLapicTimerInitialCount, gTickCount * static_cast<uint32_t>(kTickHz / 1000));
+    while (ApicRead(lapic, kLapicTimerCurrentCount) != 0 && rdtsc() - start < limit) cpu_relax();
+    const uint64_t took = rdtsc() - start;
+    ApicWrite(lapic, kLapicTimerInitialCount, 0);
+    if (took < shortest) shortest = took;
+  }
+  return shortest * 100 / ms;
 }
 
 // The BSP's timer, unarmed: the mode (and for the LAPIC one-shot the count
@@ -1845,14 +1851,14 @@ static void TimerSetup(volatile uint32_t* lapic) {
     gTickCount = LapicCalibrate(lapic);
     uint64_t pct = LapicCheck(lapic);
     bool ok = pct >= 90 && pct <= 110;
-    DisplayString("timer: LAPIC one-shot: a 1 ms one-shot took ");
+    DisplayString("timer: LAPIC one-shot: the shortest of three 1 ms one-shots took ");
     DisplayUint64(pct);
     DisplayString(ok ? "% of 1 ms (hex): ok\n" : "% of 1 ms (hex): off by more than 10%, calibrating again\n");
     if (!ok) {
       gTickCount = LapicCalibrate(lapic);
       pct = LapicCheck(lapic);
       ok = pct >= 90 && pct <= 110;
-      DisplayString("timer: LAPIC one-shot: a 1 ms one-shot took ");
+      DisplayString("timer: LAPIC one-shot: the shortest of three 1 ms one-shots took ");
       DisplayUint64(pct);
       DisplayString(ok ? "% of 1 ms (hex): ok\n" : "% of 1 ms (hex): STILL OFF; one-shots will fire early or late in proportion\n");
     }
