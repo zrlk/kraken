@@ -5827,8 +5827,8 @@ e41480ba8d23aece484b08e2c58a74f1  Spike/Test/MapsX64Test.lean
 969d90a895439c822da4bc7bb874ffb0  runtime/efi/stub/entry.asm
 19bdf351c4347774a520a02cda69ff6e  runtime/efi/stub/heal_ord_x64.asm
 2f7c665509733f3b6379af464a72da83  runtime/efi/stub/heal_ord_x64.h
-6358792fff5f824df6e07a30c3a3b2af  runtime/efi/stub/heal_x64.cc
-5d02887a8f8a93e21d351eac0512c393  runtime/efi/stub/heal_x64.h
+73d9de55c15254bf9b8c68b73e7e0f2e  runtime/efi/stub/heal_x64.cc
+d8309f6adbf719e0771d1a87304c25ad  runtime/efi/stub/heal_x64.h
 cd60dd53ad6863c5ca63a86196af858d  runtime/efi/stub/heap_x64.cc
 d40a07cf0a187f970ebf1e30260a3212  runtime/efi/stub/heap_x64.h
 e9ae0cc1fc569318a5e617b16965be73  runtime/efi/stub/imgb_x64.cc
