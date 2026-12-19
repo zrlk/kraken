@@ -1,4 +1,4 @@
-; W2, render copy pixel shader (our kernel, written from the TGL PRM), SIMD16.
+; The render copy pixel shader (our kernel, written from the TGL PRM), SIMD16.
 ; Interpolates (u, v) from the plane equations in r6 (u: r6.3 constant,
 ; r6.0 x, r6.1 y; v: r6.7, r6.4, r6.5) over the pixel positions in r2-r5
 ; with the mad-pair form of the PRM's plane emulation, samples binding

@@ -886,7 +886,7 @@
 # BOARD_GFX_RCS=1 (only with BOARD_GFX_GUC=1 and GB5_TEST=0) builds the
 #         GB-6 test image (stub/gfx_rcs_x64.inc, directory suffix -rcs): after
 #         GB-5's copy engine run, one render engine context through the GuC
-#         draws a render copy (W2) and a flat cube frame into the buffer,
+#         draws a render copy and a flat cube frame into the buffer,
 #         with the context and engine workarounds of its table. TEST IMAGE
 #         ONLY, as BOARD_GFX_GUC=1. The pixel shaders are assembled from
 #         stub/gfx_kernels/*.eus by gfx_kernels/gb6_kernels.py (python3) into
@@ -895,7 +895,7 @@
 #         again before any GT write. GB6_TEST=0 (default) is that image;
 #         1 leaves out every workaround (the U15 variant); 2 draws the cube
 #         with cull NONE; 3 flips one bit of a kernel pin, so the image must
-#         refuse before any GT write; 4 leaves W2 out (the cube only).
+#         refuse before any GT write; 4 leaves the render copy out (the cube only).
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
