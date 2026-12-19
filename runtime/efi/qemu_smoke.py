@@ -3676,6 +3676,13 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("unit stop"))
     if DOMAINS_ON:
         after = "\n".join(l for l in after.splitlines() if not l.startswith(("domains: ", "domgc: ")))
+    k4neg2_refusals = None
+    if K4_NEG == 2:
+        # K4_NEG=pool_charge charges the pool take to the domain, so the self-test's take at
+        # budget is refused (devmem_x64.cc, Say): one line, exactly, between the K4 lines.
+        k4neg2_refusals = re.findall(r"^devmem: domtest refused: the heap budget would be crossed$", after, re.M)
+        after = "\n".join(l for l in after.splitlines()
+                           if l != "devmem: domtest refused: the heap budget would be crossed")
     k6_owners = None
     if K6_SUFFIX:
         # The K6 self-test runs between the BSP's entry and the thread's line, from its owners
@@ -3818,6 +3825,10 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     else:
         expected = AFTER_BANNER[isa].replace("DRIVE_ROWS", "").replace("STOP_ROWS", "")
     ok = i >= 0 and re.search(expected, after) is not None and cpu_ok and unit_ok
+    if k4neg2_refusals is not None:
+        ok = ok and len(k4neg2_refusals) == 1
+        print("K4_NEG=pool_charge: the pool take's refusal line %d time(s)%s" % (
+            len(k4neg2_refusals), "" if len(k4neg2_refusals) == 1 else " WRONG"))
     if k6_owners is not None:
         ok = ok and len(k6_owners) == 1
         print("K6 owners line (production image): %d (want 1)%s" % (
