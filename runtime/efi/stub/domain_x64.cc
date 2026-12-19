@@ -1415,6 +1415,7 @@ uint32_t DomTestFillFrames() {
 #if defined(KRAKEN_HEAL_TIMING) && KRAKEN_HEAL_TIMING
 // NewPage takes the first free page in frame order, so the earlier frames' page maps are marked
 // full for this one call and then put back (the self-test is the only thread using records here).
+// Not safe beside another NewPage: the put-back would erase a page bit taken in that window.
 DomRecord* DomTestRecordInLastFrame(uint64_t creator) {
   const uint32_t n = DomTestFillFrames();
   if (n != kDomMaxFrames) return nullptr;
