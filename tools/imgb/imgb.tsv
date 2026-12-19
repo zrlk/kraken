@@ -1,0 +1,9 @@
+# IMG-B manifest (tools/imgb/mkimgb.py; README.md beside it). One row per
+# file shipped under /EFI/KRAKEN, tab-separated:
+# NAME	SHA256	BYTES	SOURCE	CLASS	CITE
+# The GuC row is added with the GuC driver unit that states its constant
+# (one sha256 taken from the board's own file). Until then a board
+# build ships nothing here, and a board row with an empty pin ("-") is
+# refused.
+IMGBT1.TXT	eaa481c06ad441942b5ae8ea55b6c8f044ace96448fc1742beec0d2b943fec7d	6000	file:tools/imgb/test/IMGBT1.TXT	test	runtime/efi/stub/imgb_selftest_x64.cc:kImgbT1Hash:kImgbT1Bytes
+IMGBT2.TXT	75ffe5c6bd5f6d21b8f989711a6977ad7929ed6b52c0883307b9cbf2945206be	58	file:tools/imgb/test/IMGBT2.TXT	test	runtime/efi/stub/imgb_selftest_x64.cc:kImgbT2Hash:kImgbT2Bytes

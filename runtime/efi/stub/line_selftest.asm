@@ -9,6 +9,9 @@
         global LineTestHandler
         global LineTestBusy
         global LineTestPark
+%ifdef KRAKEN_LINE_PLACE_TEST
+        global LinePlaceHandler
+%endif
 
 ; The test env (line_selftest_x64.cc, LineTestEnv).
 %define ENV_RUNS 0
@@ -62,19 +65,20 @@ LineTestHandler:
   mov rax, [rax]
   ud2                  ; not reached: the fault ends the unit
 
-; LineTestBusy(rdi: env, rsi: the local APIC's ICR (32-bit), edx: the ICR
-; value) -> rax: a mask of the registers that changed. Loads a pattern into
-; rbx, rbp, rcx, r8-r15 and all ones into ymm7, saves rsp, writes the ICR
-; (a self-IPI to the line), spins until env's run count moves, then
-; compares. Thread code interrupted by the line's handler.
-LineTestBusy:
-  push rbx
-  push rbp
-  push r12
-  push r13
-  push r14
-  push r15
-  mov [gLineTestRsp], rsp
+; LineTestBusy(rdi: env, rsi: the local APIC's ICR (32-bit, xAPIC), edx:
+; the ICR value, ecx: 1 in x2APIC mode (gX2apic), else 0) -> rax: a mask
+; of the registers that changed. Loads a pattern into rbx, rbp, rcx,
+; r8-r15 and all ones into ymm7, saves rsp, sends the self-IPI to the
+; line, spins until env's run count moves, then compares. Thread code
+; interrupted by the line's handler. xAPIC: the pattern, then the ICR
+; store (the MMIO write that sends). x2APIC: the ICR is MSR 830h, whose
+; WRMSR uses ecx, edx and eax, so the IPI is sent first with IF = 0
+; (MFENCE; LFENCE before the WRMSR, SDM Vol. 3A 13.12.3), then the
+; pattern, then STI: the pending interrupt is taken after STI's shadow,
+; in .spin, with every register loaded. The caller enters with IF = 1
+; (thread code; both forms need it to take the interrupt in .spin), so
+; the STI restores IF as it was.
+%macro PATTERN 0
   mov rax, 0x5a5a5a5a00000000
   lea rbx, [rax + 1]
   lea rbp, [rax + 2]
@@ -89,7 +93,30 @@ LineTestBusy:
   lea r15, [rax + 11]
   vpcmpeqb ymm7, ymm7, ymm7
   mov rax, [rdi + ENV_RUNS]
+%endmacro
+LineTestBusy:
+  push rbx
+  push rbp
+  push r12
+  push r13
+  push r14
+  push r15
+  mov [gLineTestRsp], rsp
+  test ecx, ecx
+  jnz .x2apic
+  PATTERN
   mov [rsi], edx
+  jmp .spin
+.x2apic:
+  cli
+  mfence
+  lfence
+  mov eax, edx
+  xor edx, edx
+  mov ecx, 0x830
+  wrmsr
+  PATTERN
+  sti
 .spin:
   pause
   cmp [rdi + ENV_RUNS], rax
@@ -183,6 +210,23 @@ LineTestPark:
   pop rbp
   pop rbx
   ret
+
+%ifdef KRAKEN_LINE_PLACE_TEST
+; LinePlaceHandler(rdi: env), LINE_PLACE_TEST (line_selftest_x64.cc,
+; PlaceEnv: runs at 0, cpu at 8, off_owner at 16, the slot at 24): counts its
+; run, stores the CPU it runs on (Cpu::index, gs:36), and counts a run on a
+; CPU other than the slot's owner (LineSlot::owner at 40).
+LinePlaceHandler:
+  inc qword [rdi]
+  mov eax, [gs:36]
+  mov [rdi + 8], rax
+  mov rcx, [rdi + 24]
+  cmp rax, [rcx + 40]
+  je .on_owner
+  inc qword [rdi + 16]
+.on_owner:
+  ret
+%endif
 
 LineTestCodeEnd:
 

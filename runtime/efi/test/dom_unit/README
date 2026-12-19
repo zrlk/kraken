@@ -1,0 +1,4 @@
+Dom raw units for dom_unit_test.sh (DOMAINS K7b c1): scc-dom --arch x64 --host raw of
+Scc/Test/DomC3/{store_only,inline_cells}.w (the carrier: .scc_dom = {SCCDOMU1, 1, scc_dom_desc - scc_gc_desc}),
+linked as Scc/Test/DomC3/run.sh's link_x64 (as; ld -static -T Scc/Test/elf/raw.ld -z max-page-size=65536 -z noexecstack).
+Both pass Scc/Test/DomC3/unit_check.py. The .s files are the compiler output.

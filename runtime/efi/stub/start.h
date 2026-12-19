@@ -13,7 +13,8 @@
  * compiled with each image. The x64 image gives every unit it runs a start
  * block (stub_x64.cc), with the carved virtio-net or RTL8168 package when
  * the image is built for such a unit (build.sh, RAW_UNIT_START=virtio-net or
- * rtl8168); the windows layout is not filled in by anything yet. A unit without a start argument,
+ * rtl8168), or with a window package in a version 5 block (RAW_UNIT_START=fnpkg; version 1 is
+ * not filled in by anything). A unit without a start argument,
  * such as hello1, ignores the second argument register. The layouts here
  * are the ones the compiler's device start reads.
  *
@@ -128,6 +129,21 @@ constexpr uint64_t kSccStartVersionRtl8168 = 3;    // carved: SccRtl8168Pkg
 // address of the runtime's slot record, line_x64.h, which the unit only
 // passes on) and its line word. n_words = kSccRtl8168PkgWords + 1 + 2L.
 constexpr uint64_t kSccStartVersionRtl8168Lines = 4;
+// A window start (WeakCore's TermStartLP.BoardOKLP, windows and lines; the
+// x64 stub with RAW_UNIT_START=fnpkg): one SccFnPkg (the non-PCI part l is
+// empty: no rate word, a unit reads time through a kernel routine), then the
+// lines as in version 4: L, then (slot, line) per line, with the count word
+// even when L = 0. n_words = kSccFnPkgWords + 1 + 2L.
+constexpr uint64_t kSccStartVersionFnPkgLines = 5;
+// PROVISIONAL (no compiler reads it yet): a window start
+// of TWO functions (x64 stub, RAW_UNIT_START=fnpkg2): SccFnPkg of the first
+// function, SccFnPkg of the second, then the lines as in version 5: L, then
+// (slot, line) per line: the first function's line, the second's (with
+// RAW_UNIT_LINES=1), then the timer line. n_words = 2 * kSccFnPkgWords + 1 +
+// 2L. devobj_lo/devobj_hi span both device objects (adjacent). The layout
+// may change before the language side (a WeakCore window start of two
+// packages) exists.
+constexpr uint64_t kSccStartVersionFnPkg2Lines = 6;
 constexpr uint64_t kSccStartHeaderBytes = 64;
 
 struct SccStartBlock {
@@ -151,9 +167,9 @@ static_assert(alignof(SccStartBlock) == 64);
 /* ----------------------------------------------------------------------
  * A function package: one PCI function, as words of the start argument
  *
- * The word order below is agreed with the language side (WeakCore's planned
- * window types); it is not in a WeakCore release yet. When interrupt lines
- * are added they will follow cfg, and the 57 words here keep their places.
+ * The word order below is agreed with the language side: it is WeakCore's
+ * TermStartP.fnPkgTy, in its windows release. Interrupt lines follow cfg
+ * (start version 5), and the 57 words here keep their places.
  *
  * What the kernel fills in, and vouches for (nothing checks it):
  * - dev: the address of the kernel's device object for this function.
@@ -171,7 +187,14 @@ static_assert(alignof(SccStartBlock) == 64);
  *   are pairwise disjoint, and windows of different devices do not overlap.
  * - Mappings: BAR pieces uncached, non-executable, readable and writable,
  *   prefetchable BARs included (never write-combining or write-back); the
- *   configuration window uncached, non-executable, read-only.
+ *   configuration window uncached, non-executable, read-only. One
+ *   exception: the kernel maps whole 4 KiB pages, and a page that holds any
+ *   byte of the MSI-X table or PBA is not mapped at all, so the bytes of a
+ *   piece that share such a page (the piece's length is cut by exact bytes)
+ *   fault when accessed. By PCIe no other register of the function may
+ *   share a naturally aligned 4 KiB range with an MSI-X structure (PCIe 6.0,
+ *   MSI-X Table and PBA Structures), so a program that touches only the
+ *   function's registers never meets them.
  * -------------------------------------------------------------------- */
 
 typedef uint64_t SccDevHandle;  // the address of a device object
@@ -286,7 +309,7 @@ constexpr uint64_t kVirtioCommonQueueAddr = 0x20;
  * The carved RTL8168 package: one Realtek RTL8168 function (10ec:8168) as
  * 17 register handles and the time-stamp counter's rate (start version 3)
  *
- * PROVISIONAL, as the virtio-net package (W3), and also until the windows
+ * PROVISIONAL, as the virtio-net package is, and also until the windows
  * layout replaces both; the layout or its version may change.
  *
  * The start type, in the language's notation, with the words in order
@@ -363,14 +386,37 @@ static_assert(offsetof(SccRtl8168Pkg, misc) == 8 * 16);
 static_assert(offsetof(SccRtl8168Pkg, ticks_per_second) == 8 * 17);
 
 // The registers' offsets within BAR 2, in the package's order.
+//
+// RTL_CHIP=8125 (build.sh): the same package, the same start type and
+// version, filled for an RTL8125 (10ec:8125), whose interrupt registers
+// are 32 bits wide at other offsets and whose transmit doorbell moved
+// (Linux drivers/net/ethernet/realtek/r8169_main.c, enum rtl8125_registers:
+// IntrMask_8125 0x38, IntrStatus_8125 0x3c, TxPoll_8125 0x90; rtl_irq_disable,
+// rtl_get_events, rtl_ack_events and rtl8169_doorbell access them as 32, 32,
+// 32 and 16 bits). Three blocks are placed differently, every block still
+// disjoint, and each register is reached at its own width:
+//   chip_cmd  0x36: word 1 is ChipCmd 0x37; word 0 (0x36) is not used;
+//   intr      0x90: word 0 is TxPoll_8125, 16 bits; word 1 (0x92) is not used;
+//   eri       0x38: IntrMask_8125 and IntrStatus_8125, 32 bits each.
+// A unit for it (Scc/Test/rtl/rtl_p8125.u) knows this; a unit written for
+// the RTL8168 does not, and must not be given this package.
 constexpr uint64_t kRtl8168RegMacMar = 0x00;
 constexpr uint64_t kRtl8168RegTxDesc = 0x20;
+#if defined(KRAKEN_RTL_CHIP) && KRAKEN_RTL_CHIP == 0x8125
+constexpr uint64_t kRtl8168RegChipCmd = 0x36;
+constexpr uint64_t kRtl8168RegIntr = 0x90;
+#else
 constexpr uint64_t kRtl8168RegChipCmd = 0x37;
 constexpr uint64_t kRtl8168RegIntr = 0x3c;
+#endif
 constexpr uint64_t kRtl8168RegTxRxConfig = 0x40;
 constexpr uint64_t kRtl8168RegCfg9346 = 0x50;
 constexpr uint64_t kRtl8168RegPhyStatus = 0x6c;
+#if defined(KRAKEN_RTL_CHIP) && KRAKEN_RTL_CHIP == 0x8125
+constexpr uint64_t kRtl8168RegEri = 0x38;
+#else
 constexpr uint64_t kRtl8168RegEri = 0x70;
+#endif
 constexpr uint64_t kRtl8168RegEphyar = 0x80;
 constexpr uint64_t kRtl8168RegOcpdr = 0xb0;
 constexpr uint64_t kRtl8168RegGphyOcp = 0xb8;

@@ -18,7 +18,7 @@ with semantic certification, are stated for threads with no declarations
   `_runnerN` (`N` copies of `casWorkerD0`, the runner's initial memory; no
   hypothesis left).
 
-Memory fairness `MemFair`: AArch64 basis Arm ARM B2.7.1 (see `MemFair`).
+Memory fairness `MemFair`: AArch64 basis Arm ARM (DDI 0487 M.d) B2.10.1, p. B2-319 (see `MemFair`).
 -/
 import Kraken.Promising.LiveRunnerSemSim
 import Kraken.Promising.LiveRunnerA64Cas

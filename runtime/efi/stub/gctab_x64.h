@@ -5,15 +5,15 @@
  * points from a pc, and a debug dump of a stopped thread's roots.
  *
  * The format is the one scc serialises (Scc/Cert/MapsSer.lean) and the
- * reader spec describes ("Reader spec: the scc GC tables, format version 1",
- * v2.4; section numbers below are that document's). The structs and the
- * lookup, kind choice, walk, drive and morestack test follow the spec's C
- * (sections 3.6, 3.7, 4.3, 7); where this code differs, the comment at the
- * function says so. Every address word in the tables is relative (spec
- * section 0): descriptor words to their own address, the other keys to
+ * reader here reads ("the scc GC tables", format version 1, extended in
+ * version 2 with save words and derived pairs). The structs and the
+ * lookup, kind choice, walk, drive and morestack test follow the format's
+ * reference C; where this code differs, the comment at the
+ * function says so. Every address word in the tables is relative
+ * (SCC_REL): descriptor words to their own address, the other keys to
  * scc_text_start; nothing here is relocated.
  *
- * What finds the tables. The spec's step 1 (section 1) reads the granule
+ * What finds the tables. The lookup's first step reads the granule
  * word at the end of the pc's 64 KiB granule. Every raw unit has them:
  * `scc --host raw` always runs the granule pass, so the text is whole
  * granules with a word at the end of each. The loader refuses a unit whose
@@ -33,7 +33,7 @@
 struct SccTcb;  // runtime_x64.h
 
 /* ----------------------------------------------------------------------
- * The bytes (spec sections 2-4). Little-endian 8-byte words.
+ * The bytes. Little-endian 8-byte words.
  * -------------------------------------------------------------------- */
 
 constexpr uint64_t kSccGcGranule = 0x10000;               // G, 64 KiB
@@ -47,7 +47,7 @@ constexpr uint64_t kSccGcMagic = 0x3153444347434353ull;   // "SCCGCDS1"
    live on entry at the grow stub's call: refused (kSccGcOldTables). */
 constexpr uint64_t kSccGcDescVersion = 2;
 
-/* scc_gc_desc (section 2): words 2-9 are relative to the word's own
+/* scc_gc_desc: words 2-9 are relative to the word's own
    address; 0 in words 7-9 means absent. */
 struct SccGcDesc {
   uint64_t magic;       // kSccGcMagic
@@ -68,12 +68,12 @@ enum SccGcKind : uint64_t {
   kSccGcCall = 1,
   kSccGcRet = 2,
   // 3, a restartable sequence's start, is not emitted in version 1; a
-  // version-1 reader refuses it (section 3.5).
+  // version-1 reader refuses it.
 };
 constexpr uint64_t kSccGcKindMask = 0xff;
 constexpr uint64_t kSccGcFramelessBit = uint64_t{1} << 8;
 
-/* One root map entry (section 3, and the sixth word of maps version 2). */
+/* One root map entry (and the sixth word of maps version 2). */
 struct SccGcMapEntry {
   uint64_t pt;          // the safe point minus scc_text_start
   uint64_t kind;        // SccGcKind, plus kSccGcFramelessBit
@@ -86,7 +86,7 @@ static_assert(sizeof(SccGcMapEntry) == 48);
 
 /* Maps version 2 (the register-roots design, format v2): the same header
    and root words, 6-word entries. An entry's words, from first_root, are
-   its n_roots root words (section 3.2), then n_derived derived pairs (two
+   its n_roots root words, then n_derived derived pairs (two
    root words each: where the derived address is, where its base is; both
    heap-tagged, and the base word equal to one of the entry's heap root
    words), then n_saves save words. A save word 64*off + n says that this
@@ -110,7 +110,7 @@ struct SccGcMaps {
 };
 static_assert(sizeof(SccGcMaps) == 24);
 
-/* One block's successors (section 4). */
+/* One block's successors. */
 struct SccGcSuccsEntry {
   uint64_t blk;         // a block entry minus scc_text_start
   uint64_t n_next;      // 0, 1 or 2
@@ -127,7 +127,7 @@ struct SccGcSuccs {
 };
 static_assert(sizeof(SccGcSuccs) == 16);
 
-/* The absolute view of a unit's descriptor (section 2, scc_gc_unit). */
+/* The absolute view of a unit's descriptor (scc_gc_unit). */
 struct SccGcUnit {
   const SccGcDesc* desc;
   uint64_t text_start, text_end;
@@ -154,19 +154,19 @@ extern SccUnitCode gRawUnitCode;
 
 /* Whether pc lies in the executable range of the raw unit the stub loaded,
    from the loader's record only (no read of the unit's memory). This is the
-   precondition of spec section 1 (the kernel range-checks a pc against the
+   precondition of the lookup (the kernel range-checks a pc against the
    text it loaded before it reads anything at an address computed from it).
    Necessary but not sufficient for SccNextSafePoints: the unit's routine
    trampolines (scc_kabi_start .. scc_kabi_end) lie inside the executable
-   range but are not drive targets (spec v2.4 section 4.1). */
+   range but are not drive targets). */
 bool SccPcInUnitCode(uint64_t pc);
 
 /* ----------------------------------------------------------------------
  * The reader
  * -------------------------------------------------------------------- */
 
-/* Fills u for a pc in the loaded unit (spec section 1 steps 2-4 and
-   scc_gc_find_desc, section 3.6). Returns 0, or:
+/* Fills u for a pc in the loaded unit (the lookup's steps 2-4 and
+   scc_gc_find_desc). Returns 0, or:
    kSccGcNotInUnit: SccPcInUnitCode(pc) is false (nothing was read);
    kSccGcOldTables: tables from an older compiler: the descriptor's version
    is 1 (kSccGcDescVersion), or the maps' version is not 2;
@@ -188,53 +188,53 @@ bool SccGcIsMapKey(const SccGcUnit* u, uint64_t addr);
  *
  * SccNextSafePoints(pc, out, cap) answers, for a thread whose pc is pc,
  * where it must be stopped so that its stack can be traced: the addresses
- * at which the kernel would set breakpoints by the drive rule (spec
- * sections 4.2 and 4.3, scc_gc_drive), or pc itself. Precisely, in order:
+ * at which the kernel would set breakpoints by the drive rule
+ * (scc_gc_drive), or pc itself. Precisely, in order:
  *
  * 1. pc not in the loaded unit's code (SccPcInUnitCode), or the tables
- *    refused (section 3.5): kSccGcNotInUnit / kSccGcRefused.
+ *    refused (malformed): kSccGcNotInUnit / kSccGcRefused.
  * 2. pc in morestack's body [ms_start, ms_ret): {ms_ret}, the one
- *    breakpoint of the two-step rule (section 7, test (a)). pc == ms_ret:
+ *    breakpoint of the two-step rule (morestack test (a)). pc == ms_ret:
  *    {ms_ret}, a safe point (its rootless, frameless ret entry).
  * 3. pc is a safe point for a thread running at pc (a block-entry or ret
- *    entry at pc, section 3.3 case 1): {pc}. The thread can be traced where
+ *    entry at pc, the running-thread case): {pc}. The thread can be traced where
  *    it stands.
  * 4. Otherwise pc lies in the block that starts at the largest block entry
- *    <= pc (section 4.1), and the answer is that block's successors
- *    (section 4): the fall-through and branch-target block entries, the
+ *    <= pc, and the answer is that block's successors
+ *    (the succs table): the fall-through and branch-target block entries, the
  *    return address of the block's call (a call's safe point is keyed at
  *    its return address), the block's ret label, a tail jump's target
  *    entry. These are exactly the safe points reachable from pc without
  *    passing another one. A grow stub's return address (a call-only entry)
- *    can be among them; the drive rule drives on from there (section 3.3
- *    case 1), so it is a stopping point but not a checkpoint.
+ *    can be among them; the drive rule drives on from there (as for a
+ *    running thread), so it is a stopping point but not a checkpoint.
  *    No block entry <= pc: kSccGcNoBlock. In a raw unit that is the routine
- *    trampolines, which lie before every block entry (v2.4 section 4.1).
+ *    trampolines, which lie before every block entry.
  *    A block with no successors (a trap, or a call after fp was zeroed):
- *    returns 0, nowhere to stop (section 4.1, nNext = 0).
+ *    returns 0, nowhere to stop (nNext = 0).
  *
  * Returns the number of addresses written to out[0 ..), at most 2, or a
  * negative code; kSccGcCapTooSmall if cap is less than what is needed.
  *
  * What "next" does not cover:
- * - Morestack's tests (b) and (c) (section 7) need the thread's sp and fp,
+ * - Morestack's tests (b) and (c) need the thread's sp and fp,
  *   which a pc alone does not give: a thread in scc_rt_grow or
  *   scc_rt_stack_release called from morestack is driven to ms_ret only by
  *   SccNextSafePointsForThread.
  * - A pc in a stub after its function's last block (grow, overflow or
- *   abort stub) gets that block's successors, as the spec's C does
- *   (section 4.3, "Limit of the C"); grow stubs return to their own
+ *   abort stub) gets that block's successors, as the reference C does
+ *   (a known limit of that C); grow stubs return to their own
  *   call-only entry, the others never return.
  * - A call: from a block that calls, the next safe point is the call's
  *   return address, so the whole callee runs first; the drive rule then
- *   relies on re-driving from a pc inside the callee (section 4.2,
- *   latency). The call instruction is not a stopping point (review F1,
- *   deferred).
+ *   relies on re-driving from a pc inside the callee (a latency
+ *   cost). The call instruction is not a stopping point (an open
+ *   item).
  * -------------------------------------------------------------------- */
 int SccNextSafePoints(uint64_t pc, uint64_t* out, int cap);
 
 /* SccNextSafePoints for a stopped thread whose saved %rbp is fp and %rsp is
-   sp, with all three tests of section 7 (a: pc in morestack's body; b: at a
+   sp, with all three morestack tests (a: pc in morestack's body; b: at a
    frameless safe point, the return address at [sp]; c: a return address in
    the frame chain from fp), so a thread inside morestack's dynamic extent
    gets {ms_ret}. Reads the thread's stack. */
@@ -246,9 +246,9 @@ int SccNextSafePointsForThread(uint64_t pc, uint64_t fp, uint64_t sp,
  * -------------------------------------------------------------------- */
 
 /* A stopped thread's registers, in the register numbering of root words
-   (spec section 3.2: rax 0, rcx 1, rdx 2, rbx 3, rsp 4, rbp 5, rsi 6, rdi 7,
+   (rax 0, rcx 1, rdx 2, rbx 3, rsp 4, rbp 5, rsi 6, rdi 7,
    r8-r15 8-15), its pc, and whether it is blocked in a routine at return
-   address pc (section 3.3 case 2). gpr[4] is the stack pointer, gpr[5] the
+   address pc (the blocked case). gpr[4] is the stack pointer, gpr[5] the
    frame pointer. */
 struct SccGcThreadRegs {
   uint64_t gpr[16];
@@ -269,7 +269,7 @@ void SccGcRegsFromTcb(const SccTcb* tcb, SccGcThreadRegs* r);
 /* Prints, on lines starting "gcdump: ", the roots of the thread whose TCB is
    tcb and whose registers are r, if it is at a safe point: for this frame
    and then each caller frame up the walk of the root iterator
-   (gcroots_x64.h; sections 3.4 and 3.7), until the chain ends (fp = 0),
+   (gcroots_x64.h), until the chain ends (fp = 0),
    the frame's pc (absolute, and as an offset in the text), the map entry's
    kind and frameless bit, and every root: the register or frame slot, its
    address, its value, and its tag (heap reference or stack address). For a
@@ -281,11 +281,11 @@ void SccGcRegsFromTcb(const SccTcb* tcb, SccGcThreadRegs* r);
    save slot, and each derived pair (with its offset from its base).
    Refuses (prints the iterator's reason, returns -1) what the iterator
    refuses: a pc that is not a safe point, a thread inside morestack's
-   dynamic extent (section 7: drive it to ms_ret first), a frame pointer
-   outside the thread's stack, and every refusal of section 3.5. Returns the
+   dynamic extent (drive it to ms_ret first), a frame pointer
+   outside the thread's stack, and every malformed-table refusal. Returns the
    number of frames printed otherwise.
-   For a thread blocked in a routine (section 3.3 case 2) the routine's own
-   references are the kernel's (platform section 3.3); r->routine_args
+   For a thread blocked in a routine the routine's own
+   references are the kernel's; r->routine_args
    argument registers are printed after the frames, as values the tables do
    not describe. */
 int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r);
@@ -303,15 +303,15 @@ bool SccGcSelfCheck();
  * The reader's internals, for the root walk (gcroots_x64.h)
  * -------------------------------------------------------------------- */
 
-/* Which entry applies at a pc (spec section 3.3): the thread's own pc when
+/* Which entry applies at a pc: the thread's own pc when
    it runs there (case 1), the return address of a thread blocked in a
-   routine (case 2), or a caller frame's return address (section 3.4). */
+   routine (case 2), or a caller frame's return address. */
 enum SccGcChooseCtx { kSccGcAtOwnPc, kSccGcBlockedInRoutine, kSccGcCallerFrame };
 
-/* scc_gc_choose (section 3.3): 1 with *e set (*slots_only for a call
+/* scc_gc_choose: 1 with *e set (*slots_only for a call
    entry: its slot roots apply and, in version 2, its callee-saved register
    roots; its other register roots are not read), 0 if there is none, or
-   kSccGcRefused (section 3.5, and for version 2 the checks of
+   kSccGcRefused (a malformed entry, and for version 2 the checks of
    SccGcMapEntry's comment: the words fit in the root words, at most
    kSccGcMaxSaves save words, each of a distinct callee-saved register at an
    8-aligned offset, none in a frameless entry; each derived pair heap-tagged
@@ -320,11 +320,11 @@ enum SccGcChooseCtx { kSccGcAtOwnPc, kSccGcBlockedInRoutine, kSccGcCallerFrame }
 int SccGcChooseEntry(const SccGcUnit* u, uint64_t pc, SccGcChooseCtx ctx,
                      const SccGcMapEntry** e, bool* slots_only);
 
-/* Morestack's tests (a)-(c) of section 7: 1 inside its dynamic extent, 0
+/* Morestack's tests (a)-(c): 1 inside its dynamic extent, 0
    not, kSccGcRefused. */
 int SccGcInMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp, uint64_t sp);
 
-/* The root words of the unit's maps (section 3.2); an entry's roots are
+/* The root words of the unit's maps; an entry's roots are
    [first_root, first_root + n_roots), then its derived pairs and its save
    words. */
 const int64_t* SccGcRootWords(const SccGcUnit* u);
@@ -335,9 +335,9 @@ bool SccGcCalleeSaved(int64_t n);
 /* A save word 64*off + n decoded. */
 void SccGcDecodeSave(int64_t w, int64_t* reg, int64_t* off);
 
-/* One root word decoded (section 3.2): a frame slot at byte offset off
+/* One root word decoded: a frame slot at byte offset off
    from the frame pointer, or register reg (root-word numbering; reg_ok
-   false for a number the spec does not define); tag 0 a heap reference,
+   false for a number the format does not define); tag 0 a heap reference,
    1 a stack address. */
 struct SccGcRootWord {
   bool is_slot;
@@ -347,5 +347,21 @@ struct SccGcRootWord {
   bool reg_ok;
 };
 void SccGcDecodeRoot(int64_t w, SccGcRootWord* out);
+
+#if KRAKEN_SCHED_DRIVE
+/* SCHED_DRIVE (thread_x64.cc, "The drive's TF single-step"): the safe points a
+   thread stopped at the safe point pc (with %rsp sp) reaches next without
+   passing another, so that the drive goes on from a stop. A block entry:
+   its block's successors, as SccNextSafePoints gives for a pc
+   inside the block. A ret entry: the return address at [sp] when it lies in
+   the unit's code and is a safe point for a thread at it; when it is not
+   (a return entry listed only for the frame walk, e.g. morestack's caller
+   in the grow stub), SccNextSafePoints' answer for a thread at it; none
+   when it is outside the unit's code (a thread's first frame returns to
+   0).
+   Returns the count (at most 2), 0 for none, or a negative code
+   (kSccGcRefused also when pc is not a safe point for a thread at pc). */
+int SccBlockSuccessors(uint64_t pc, uint64_t sp, uint64_t* out, int cap);
+#endif
 
 #endif  // KRAKEN_EFI_GCTAB_X64_H_

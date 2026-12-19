@@ -9,7 +9,7 @@
 #include "runtime_x64.h"  // SccTcb
 #include "x64.h"          // Cpu, readgsqword
 
-/* The absolute address of a relative descriptor word (spec section 2,
+/* The absolute address of a relative descriptor word (the format's
    SCC_REL). */
 static uint64_t Rel(const int64_t* word) {
   return reinterpret_cast<uint64_t>(word) + static_cast<uint64_t>(*word);
@@ -27,7 +27,7 @@ static const uint64_t* Nexts(const SccGcSuccs* s) {
   return reinterpret_cast<const uint64_t*>(&s->entries[s->n_entries]);
 }
 
-/* Root words (section 3.2): w = 4n + t for register n, w = 4o + 2 + t for
+/* Root words: w = 4n + t for register n, w = 4o + 2 + t for
    the frame slot at signed byte offset o from the frame pointer; t = 0 a
    heap reference, 1 a stack address. */
 static int64_t Mod4(int64_t w) { return ((w % 4) + 4) % 4; }
@@ -77,7 +77,7 @@ static void SignedHex(int64_t v) {
 /* ---------------------------------------------------------------------- */
 /* The reader. */
 
-/* Spec section 1 steps 1-4 and scc_gc_find_desc (section 3.6): step 1 reads
+/* Finding the descriptor (steps 1-4, scc_gc_find_desc): step 1 reads
    the granule word at the end of pc's granule, which must name the
    descriptor the loader recorded (the loader refuses a unit whose
    executable range is not whole granules, so the word is in the range).
@@ -104,7 +104,7 @@ int SccGcFindUnit(uint64_t pc, SccGcUnit* u) {
 }
 
 /* The entries with pt == pc - text_start: [*lo, *hi), at most 2
-   (scc_gc_lookup, section 3.1). */
+   (scc_gc_lookup). */
 static void Lookup(const SccGcUnit* u, uint64_t pc, uint64_t* lo,
                    uint64_t* hi) {
   const SccGcMaps* m = u->maps;
@@ -128,7 +128,7 @@ bool SccGcIsMapKey(const SccGcUnit* u, uint64_t addr) {
 
 enum class Ctx { kOwnPc, kBlockedInRoutine, kCallerFrame };
 
-/* Whether entry x is well formed (section 3.5, and the checks in
+/* Whether entry x is well formed (the format's rules, and the checks in
    SccGcChooseEntry's comment, gctab_x64.h). */
 static bool EntryOk(const SccGcUnit* u, const SccGcMapEntry* x) {
   const SccGcMaps* m = u->maps;
@@ -153,6 +153,18 @@ static bool EntryOk(const SccGcUnit* u, const SccGcMapEntry* x) {
       }
     }
   }
+  // Every register a root or a derived pair's word names is one the reader
+  // knows (RegOk: a general register, or a 64-bit lane of a vector register),
+  // at every kind. And VR1 (the vector rule): no vector state is live across
+  // a routine call, so a call or ret entry names no vector lane (register
+  // number kVregBase and up). Lane roots are allowed only in block-entry
+  // entries (a thread stopped at its own pc).
+  for (uint64_t i = 0; i < x->n_roots + 2 * x->n_derived; ++i) {
+    if (RootIsSlot(w[i])) continue;
+    int64_t n = RootReg(w[i]);
+    if (!RegOk(n)) return false;
+    if ((k == kSccGcCall || k == kSccGcRet) && n >= kVregBase) return false;
+  }
   for (uint64_t i = 0; i < x->n_derived; ++i) {
     int64_t d = w[x->n_roots + 2 * i], b = w[x->n_roots + 2 * i + 1];
     if (RootTag(d) != 0 || RootTag(b) != 0) return false;
@@ -172,12 +184,12 @@ static bool EntryOk(const SccGcUnit* u, const SccGcMapEntry* x) {
   return true;
 }
 
-/* The entry that applies at pc in context ctx (scc_gc_choose, section 3.3):
+/* The entry that applies at pc in context ctx (scc_gc_choose):
    1 with *e set (and *slots_only for a call entry), 0 when there is none
    (kOwnPc: not a safe point, drive; otherwise refuse), kSccGcRefused on a
-   refusal of section 3.5. Difference from the spec's C: refusal is told
+   refusal of a malformed entry. Difference from the reference C: refusal is told
    apart from "none". Morestack's ret label has its own rootless, frameless
-   kind-2 entry in the tables (spec sections 7 step 3 and 10.6), like every
+   kind-2 entry in the tables (scc emits it), like every
    other safe point; a unit without one has no safe point there. */
 static int Choose(const SccGcUnit* u, uint64_t pc, Ctx ctx,
                   const SccGcMapEntry** e, bool* slots_only) {
@@ -207,7 +219,7 @@ static bool InMsBody(const SccGcUnit* u, uint64_t pc) {
   return u->ms_start != 0 && pc >= u->ms_start && pc < u->ms_ret;
 }
 
-/* Spec section 7 step 1 (scc_gc_in_morestack): tests (a), (b) and (c).
+/* The morestack test (scc_gc_in_morestack): tests (a), (b) and (c).
    1 inside morestack's dynamic extent, 0 not, kSccGcRefused if the own
    pc's entries are refused. The chain walk is bounded (4096 frames) and
    stops at a frame pointer that is not 8-aligned. */
@@ -231,10 +243,10 @@ static int InMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp,
   return 0;
 }
 
-/* scc_gc_drive (section 4.3), with in_ms the morestack test's result. */
+/* scc_gc_drive, with in_ms the morestack test's result. */
 static int Drive(const SccGcUnit* u, uint64_t pc, bool in_ms, uint64_t* out,
                  int cap) {
-  if (in_ms) {  // section 7: one breakpoint at ms_ret
+  if (in_ms) {  // in morestack: one breakpoint at ms_ret
     if (cap < 1) return kSccGcCapTooSmall;
     out[0] = u->ms_ret;
     return 1;
@@ -255,7 +267,7 @@ static int Drive(const SccGcUnit* u, uint64_t pc, bool in_ms, uint64_t* out,
     uint64_t mid = a + (b - a) / 2;
     if (s->entries[mid].blk <= off) a = mid + 1; else b = mid;
   }
-  if (a == 0) return kSccGcNoBlock;  // section 4.1: the trampolines
+  if (a == 0) return kSccGcNoBlock;  // before the first block: the trampolines
   const SccGcSuccsEntry* x = &s->entries[a - 1];
   if (x->n_next > 2 || x->first_next > s->n_next ||
       x->n_next > s->n_next - x->first_next) {
@@ -345,9 +357,9 @@ static void Value(const DumpCx* cx, uint64_t v, int tag) {
     }
   } else {
     DisplayString(" heap reference");
-    if (v % 8 == 0 && v >= cx->heap_lo + 8 && v < cx->heap_hi) {
+    if (KRAKEN_IRM(v) % 8 == 0 && KRAKEN_IRM(v) >= cx->heap_lo + 8 && KRAKEN_IRM(v) < cx->heap_hi) {
       DisplayString(", header at -8: ");
-      Hex(*reinterpret_cast<const uint64_t*>(v - 8));
+      Hex(*reinterpret_cast<const uint64_t*>(KRAKEN_IRM(v) - 8));
     } else {
       DisplayString(", outside this CPU's allocated slab [");
       Hex(cx->heap_lo);
@@ -368,12 +380,12 @@ static void Target(const DumpCx* cx, uint64_t v) {
       DisplayString(", word there ");
       Hex(*reinterpret_cast<const uint64_t*>(v));
     }
-  } else if (v >= cx->heap_lo && v < cx->heap_hi) {
+  } else if (KRAKEN_IRM(v) >= cx->heap_lo && KRAKEN_IRM(v) < cx->heap_hi) {
     DisplayString(": this CPU's allocated slab +");
-    Hex(v - cx->heap_lo);
-    if (v % 8 == 0 && v >= cx->heap_lo + 8) {
+    Hex(KRAKEN_IRM(v) - cx->heap_lo);
+    if (KRAKEN_IRM(v) % 8 == 0 && KRAKEN_IRM(v) >= cx->heap_lo + 8) {
       DisplayString(", word at -8 (header if a base) ");
-      Hex(*reinterpret_cast<const uint64_t*>(v - 8));
+      Hex(*reinterpret_cast<const uint64_t*>(KRAKEN_IRM(v) - 8));
     } else {
       DisplayString(" (unaligned: inside an object; base unknown)");
     }
@@ -397,7 +409,7 @@ static void Frame(const DumpCx* cx, int n, uint64_t pc,
   Hex(fp);
   DisplayString(" roots ");
   Dec(e->n_roots);
-  if (slots_only) DisplayString(" (slots only, spec 3.3)");
+  if (slots_only) DisplayString(" (slots only)");
   DisplayString("\n");
 }
 
@@ -443,8 +455,8 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
   Hex(fp);
   DisplayString("\ngcdump: ");
   DisplayString(r->blocked ? "blocked in a routine at return address pc "
-                             "(spec 3.3 case 2)\n"
-                           : "running at pc (spec 3.3 case 1)\n");
+                             "(the caller's entry)\n"
+                           : "running at pc (its own entry)\n");
   // Static: the dump runs on the unit's stack. One thread at a time
   // (debug).
   static SccGcRootIter it;
@@ -568,6 +580,54 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
 /* ---------------------------------------------------------------------- */
 /* The self-check. */
 
+/* VR1's rule and the register check in EntryOk on synthetic entries (no
+   unit emits a lane root today, so a real unit cannot show the refusal):
+   one entry with the given roots and derived pairs at each kind, against
+   the answer EntryOk must give. Returns the number of wrong answers. */
+static uint64_t Vr1EntryRuleFails() {
+  // The maps image: the header (version, N = 1, R), one
+  // entry (pt, kind, n_roots, first_root = 0, n_derived, n_saves = 0), then
+  // the root words (the roots, then each derived pair: derived, base).
+  static_assert(sizeof(SccGcMaps) == 3 * 8 && sizeof(SccGcMapEntry) == 6 * 8);
+  alignas(8) static uint64_t img[3 + 6 + 3];
+  struct Case {
+    uint64_t n_roots, n_derived;
+    int64_t words[3];
+    bool ok[3];  // block entry, call, ret
+  };
+  constexpr int64_t kLane0 = kVregBase, kTop = kVregBase + kVlanes * 32 - 1;
+  const Case cases[] = {
+      {1, 0, {4 * kLane0}, {true, false, false}},          // lane 0 of v0, a heap reference
+      {1, 0, {4 * 3}, {true, true, true}},                 // rbx
+      {1, 0, {4 * kTop}, {true, false, false}},            // the last lane of v31
+      {1, 0, {4 * (kTop + 1)}, {false, false, false}},     // past the last lane
+      {1, 0, {4 * 40}, {false, false, false}},             // between the general registers and the lanes
+      {1, 0, {4 * kLane0 + 1}, {true, false, false}},      // a lane holding a stack address (tag 1)
+      {1, 1, {4 * 3, 4 * kLane0, 4 * 3}, {true, false, false}},  // derived word in a lane, base rbx
+  };
+  SccGcUnit fu = {};
+  fu.maps = reinterpret_cast<const SccGcMaps*>(img);
+  uint64_t fails = 0;
+  const uint64_t kinds[] = {kSccGcBlockEntry, kSccGcCall, kSccGcRet};
+  for (const Case& c : cases) {
+    uint64_t n_words = c.n_roots + 2 * c.n_derived;
+    for (uint64_t ki = 0; ki < 3; ++ki) {
+      img[0] = 2;
+      img[1] = 1;
+      img[2] = n_words;
+      img[3] = 0;
+      img[4] = kinds[ki];
+      img[5] = c.n_roots;
+      img[6] = 0;
+      img[7] = c.n_derived;
+      img[8] = 0;
+      for (uint64_t i = 0; i < 3; ++i) img[9 + i] = i < n_words ? static_cast<uint64_t>(c.words[i]) : 0;
+      if (EntryOk(&fu, Entry(&fu, 0)) != c.ok[ki]) ++fails;
+    }
+  }
+  return fails;
+}
+
 bool SccGcSelfCheck() {
   if (gRawUnitCode.desc == nullptr) {
     DisplayString("gc tables: no unit loaded, nothing checked\n");
@@ -662,7 +722,12 @@ bool SccGcSelfCheck() {
   Dec(returned);
   DisplayString(" safe points returned, ");
   Dec(distinct);
-  DisplayString(" distinct map keys,\ngc tables: self-check failures ");
+  uint64_t vr1 = Vr1EntryRuleFails();
+  fails += vr1;
+  DisplayString(" distinct map keys,\ngc tables: VR1 (no lane root at a call or ret entry) and "
+                "known registers, on 21 synthetic entries: ");
+  DisplayString(vr1 == 0 ? "ok" : "WRONG");
+  DisplayString("\ngc tables: self-check failures ");
   Dec(fails);
   DisplayString("\n");
   return fails == 0;
@@ -701,3 +766,53 @@ void SccGcDecodeRoot(int64_t w, SccGcRootWord* out) {
   out->off = out->is_slot ? RootOff(w) : 0;
   out->reg_ok = out->is_slot || RegOk(out->reg);
 }
+
+#if KRAKEN_SCHED_DRIVE
+/* SCHED_DRIVE's successors of a stop (gctab_x64.h). After every other line,
+   so that a build without it keeps this object byte for byte. */
+int SccBlockSuccessors(uint64_t pc, uint64_t sp, uint64_t* out, int cap) {
+  SccGcUnit u;
+  int r = SccGcFindUnit(pc, &u);
+  if (r < 0) return r;
+  const SccGcMapEntry* e;
+  bool slots_only;
+  int c = Choose(&u, pc, Ctx::kOwnPc, &e, &slots_only);
+  if (c < 0) return c;
+  if (c == 0) return kSccGcRefused;
+  const SccGcSuccs* s = u.succs;
+  const uint64_t off = pc - u.text_start;
+  uint64_t a = 0, b = s->n_entries;  // the block entry at off, if any
+  while (a < b) {
+    uint64_t mid = a + (b - a) / 2;
+    if (s->entries[mid].blk < off) a = mid + 1; else b = mid;
+  }
+  if (a < s->n_entries && s->entries[a].blk == off) {
+    const SccGcSuccsEntry* x = &s->entries[a];
+    if (x->n_next > 2 || x->first_next > s->n_next || x->n_next > s->n_next - x->first_next) {
+      return kSccGcRefused;
+    }
+    if (static_cast<uint64_t>(cap) < x->n_next) return kSccGcCapTooSmall;
+    for (uint64_t i = 0; i < x->n_next; i++) out[i] = u.text_start + Nexts(s)[x->first_next + i];
+    return static_cast<int>(x->n_next);
+  }
+  if ((e->kind & kSccGcKindMask) != kSccGcRet) return kSccGcRefused;
+  const uint64_t ra = *reinterpret_cast<const uint64_t*>(sp);
+  if (!SccPcInUnitCode(ra)) return 0;
+  // The return address is the next stop only when it is a safe
+  // point for a thread AT it (Ctx::kOwnPc). Some are listed only for the
+  // frame walk: the grow stub's return from morestack (.xN after `call
+  // scc_rt_morestack`, which a stop at ms_ret returns to) is not one, and
+  // arming it made DriveStop's check fail. For those, the stops a thread at
+  // ra reaches next, as SccNextSafePoints gives (after the ret the thread
+  // is in its caller's frame, inside morestack only if ra is in its body).
+  SccGcUnit v;
+  r = SccGcFindUnit(ra, &v);
+  if (r < 0) return r;
+  c = Choose(&v, ra, Ctx::kOwnPc, &e, &slots_only);
+  if (c < 0) return c;
+  if (c == 0) return Drive(&v, ra, InMsBody(&v, ra), out, cap);
+  if (cap < 1) return kSccGcCapTooSmall;
+  out[0] = ra;
+  return 1;
+}
+#endif

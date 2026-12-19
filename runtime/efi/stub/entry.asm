@@ -32,6 +32,8 @@ kraken_halt:
         extern gLongModeGDTP
         extern gLongModeIDTP
         extern DebugSetIdleStatus
+        extern gApicIds
+        extern gCpuCount
 
 ; EnterRuntime(rcx: gCpus, rdx: CpuRecordSize)
         global EnterRuntime
@@ -76,12 +78,47 @@ EnterRuntime:
 
   ; Figure out which processor we are and load the relevant record.
 
-  mov eax, 1      ; For cpuid.
-  xor ecx, ecx    ; For cpuid.
+  ; This CPU's APIC id (ebx): CPUID.0BH:EDX, the whole 32-bit id in both
+  ; xAPIC and x2APIC mode, when leaf 0BH exists (subleaf 0's EBX not 0);
+  ; otherwise CPUID.01H:EBX[31:24] (SDM Vol. 3A 13.12.8.1). As
+  ; ThisApicId (stub_x64.cc), which gave the BSP's.
+  xor eax, eax
   cpuid
+  cmp eax, 0xB
+  jb .id_leaf1
+  mov eax, 0xB
+  xor ecx, ecx
+  cpuid
+  test ebx, ebx
+  jz .id_leaf1
+  mov ebx, edx
+  jmp .id_found
+.id_leaf1:
+  mov eax, 1
+  xor ecx, ecx
+  cpuid
+  shr ebx, 24
+.id_found:
   mov rcx, rsi    ; Restore rcx.
   mov rdx, rdi    ; Restore rdx.
-  shr ebx, 24     ; Find (the actual) CPU id.
+
+  ; The record is gCpus[index], index this APIC id's place
+  ; in gApicIds[0..gCpuCount) (filled before the APs start; the BSP's is 0).
+  lea r8, [gApicIds]
+  mov r9d, [gCpuCount]
+  xor eax, eax
+.find_index:
+  cmp eax, r9d
+  jae .no_index
+  cmp [r8 + rax*4], ebx
+  je .found_index
+  inc eax
+  jmp .find_index
+.no_index:        ; not in the table: never started, so not reached
+  hlt
+  jmp .no_index
+.found_index:
+  mov ebx, eax
 
   mov rax, rdx
   xor rdx, rdx
@@ -121,7 +158,10 @@ _PastIret:
 global IdleLoopSti
 global IdleLoopPostSti
 global IdleLoopEnd
-  ; We fall through to the idle loop here.
+  ; We fall through to the idle loop here. No joined CPU (smp_joined) gets
+  ; here: an AP joins in SmpApJoin, which does not return, and the boot CPU
+  ; returns from CpuEntryPoint only before it joins (smp_x64.cc,
+  ; SmpBspBarrier); so rule L's idle bit (ord_x64.asm) is not needed here.
 IdleLoopSti:
   call DebugSetIdleStatus
   sti
@@ -141,46 +181,95 @@ IdleLoopEnd:
   ; RIP           <- Top of stack for iretq.
   ; Error code
   ; Vector number <- RSP
-; A CPU exception (vectors 0-31), on the IST 1 stack: [rsp] the vector,
-; [rsp + 8] the error code (0 for the vectors without one), then the CPU's
-; frame, rip first. TrapStub (stub_x64.cc; Microsoft convention) reports it
-; in a trap frame and halts this CPU; it does not return.
+; A CPU exception (vectors 0-31), on its IST (5; NMI, #DF and #MC on 2-4;
+; stub_x64.cc, kExceptionIst): [rsp] the vector, [rsp + 8] the error code
+; (0 for the vectors without one), then the CPU's frame, rip first, the
+; interrupted rsp at [rsp + 40]. TrapStub (stub_x64.cc; Microsoft
+; convention; its fifth argument, the interrupted rsp, on the stack above
+; the shadow space) reports it in a trap frame and halts this CPU; it does
+; not return.
         extern TrapStub
 isr_stub:
   mov rcx, [rsp]       ; vector
   mov rdx, [rsp + 8]   ; error code
   mov r8, [rsp + 16]   ; rip
   mov r9, cr2
+  mov rax, [rsp + 40]  ; the interrupted rsp
   and rsp, -16
   cld                  ; the convention wants DF clear (isr_standard_stub)
-  sub rsp, 32          ; the callee's shadow space
+  sub rsp, 48          ; the callee's shadow space, its fifth argument, a pad
+  mov [rsp + 32], rax  ; the fifth argument
   call TrapStub
   jmp $
 
 extern InterruptStub
+extern gX2apic
+extern ThreadPreemptCheck
+extern ThreadPreemptTail
 
 ; An interrupt (vectors 32-255), on the IST 1 stack: [rsp] the vector, then
 ; the CPU's frame, rip first. InterruptStub (stub_x64.cc; Microsoft
 ; convention) handles it and returns here; the registers the convention lets
-; it change (rax, rcx, rdx, r8-r11, xmm0-xmm5) are saved around it.
+; it change (rax, rcx, rdx, r8-r11, xmm0-xmm5) are saved around it. Then
+; ThreadPreemptCheck(frame, work) (thread_x64.cc, Microsoft convention; rcx =
+; the CPU's frame, rdx = this CPU's wake work, below) says whether the
+; interrupted thread is to be preempted
+; (Cpu::preempt_pending, gs:152); if so, once every register is the
+; interrupted code's again, the tail (runtime.asm, ThreadPreemptTail) saves
+; the thread instead of the iretq.
+; InterruptStub returns whether the interrupt is to be ended; the EOI is
+; written here, between it and the check.
 ; The stack at the call: in 64-bit mode the CPU aligns rsp to 16 bytes before
 ; it pushes its frame of 5 qwords (SDM Vol. 3A 7.14.2, p. 7-21), so rsp = 8
 ; (mod 16) at the entry stub and 0 after its vector push. The 8-byte pad
 ; below makes it 8, the 7 register pushes 0, the xmm area (0x60) and the
 ; callee's shadow space (32) keep it 0, and the call leaves 8 (mod 16) at the
 ; callee's entry, as the convention wants.
+
+; Cpu::wake_remote and Cpu::wake_head, %gs offsets (static_asserts in
+; thread_x64.cc, next to preempt_pending's).
+CPU_WAKE_REMOTE equ 88
+CPU_WAKE_HEAD equ 96
+; Cpu::hand_remote (static_assert in thread_x64.cc, at its end).
+CPU_HAND_REMOTE equ 704
+; Rule L: Cpu::tlb_seen (as ord_x64.asm's TLB_SEEN) and the generation.
+%ifndef KRAKEN_TLB_NEG_OFF8
+TLB_SEEN equ 776
+%else  ; TLB_NEG=off8 (build.sh): 8 off, still in idle's padding; the TLB_SELFTEST row must FAIL
+TLB_SEEN equ 784
+%endif
+        extern gTlbGen
+
 ; DF: an interrupt gate does not clear it, and the convention wants it clear
 ; on entry to a function; iretq restores the interrupted code's RFLAGS.
 isr_standard_stub:
   sub rsp, 8           ; the pad
   push rax
   push rcx
+  ; Rule L, G-i: an interrupt that woke this CPU from its idle wait
+  ; (IdleStiHltCli, ord_x64.asm, which set tlb_seen's bit 63) runs the idle
+  ; exit before any handler: out of line, after the iretq. Every vector from
+  ; 32 up enters here; vectors 0-31 go to isr_stub, which does not return.
+%ifndef KRAKEN_TLB_NEG_IDLE_NO_EXIT  ; TLB_NEG=idle_no_exit (build.sh): no idle exit at an interrupt
+  bt qword [gs:TLB_SEEN], 63
+  jc .tlb_idle_exit
+%endif
+.tlb_idle_back:
   mov rcx, [rsp + 0x18] ; vector
   push rdx
   push r8
   push r9
   push r10
   push r11 ; stack is now 16B aligned
+%ifdef KRAKEN_DRIVE_POLICY
+  ; No handler runs with a drive's breakpoints armed (a line's
+  ; handler is unit code); the exit below arms them again.
+  cmp qword [gs:DRIVE_ACTIVE], 0
+  je .dr7_off
+  xor r11d, r11d
+  mov dr7, r11
+.dr7_off:
+%endif
   sub rsp, 0x60
   movdqa [rsp], xmm0
   movdqa [rsp + 0x10], xmm1
@@ -191,6 +280,46 @@ isr_standard_stub:
   cld
   sub rsp, 32          ; the callee's shadow space
   call InterruptStub
+  ; The EOI (SDM Vol. 3A 13.8.5) when InterruptStub returned true (al), as
+  ; gX2apic says: the xAPIC EOI register, Cpu::lapic ([gs:24]) + 0B0h, := 0
+  ; (one MOV); or the x2APIC EOI MSR 80Bh := 0 (one WRMSR; 13.12.1.2).
+  ; stub_x64.cc static_asserts the offsets. rax, rcx, rdx and r11 are the
+  ; interrupted code's again below (popped).
+  test al, al
+  jz .eoi_done
+  cmp byte [rel gX2apic], 0
+  jne .eoi_x2apic      ; out of line, after the iretq; it comes back here
+  mov r11, [gs:24]
+  mov dword [r11 + 0xB0], 0
+.eoi_done:
+  ; The wake work: nonzero if this CPU's local wake stack (Cpu::wake_head) or
+  ; its remote wake list (Cpu::wake_remote) is non-empty. Two MOV loads with
+  ; interrupts masked (an interrupt gate), after InterruptStub and the EOI
+  ; (whose x2APIC arm clobbers rdx):
+  ; - wake_head is pushed only by this CPU: by thread code with interrupts
+  ;   masked, or by the handlers InterruptStub ran. Those have returned, so
+  ;   no handler push can come after this load, and every push this
+  ;   interrupt end can drain is before it (program order).
+  ; - wake_remote is pushed by other CPUs, each push followed by its wake IPI
+  ;   (ThreadUnparkRemote: SendIpi after WakePushRemote; DrainRemote clears
+  ;   ipi_pending before its take). A push this load misses has an IPI still
+  ;   to come, whose interrupt end loads it again. This CPU's own pushes there
+  ;   (ThreadUnparkRemote's home == this CPU branch) are as wake_head's.
+  ; The value is only a hint to drain; DrainWakes takes both lists with its
+  ; own exchanges. ThreadPreemptCheck's early return (no running thread)
+  ; and its stop test come after these loads; they read neither word.
+  mov rdx, [gs:CPU_WAKE_HEAD]
+  or rdx, [gs:CPU_WAKE_REMOTE]
+  ; - hand_remote (spawn placement's hand-over list) is pushed by other CPUs
+  ;   as wake_remote is, each push followed by its wake IPI (SpawnHandOver).
+  or rdx, [gs:CPU_HAND_REMOTE]
+  lea rcx, [rsp + 200] ; the CPU's frame: past the shadow space (32), the
+                       ; xmm area (0x60), 7 registers, the pad and the vector
+%ifdef KRAKEN_DRIVE_POLICY
+  mov r8, rbp          ; the interrupted rbp (callee-saved, so still the
+                       ; thread's: InterruptStub kept it), for the lookup
+%endif
+  call ThreadPreemptCheck
   add rsp, 32
   movdqa xmm0, [rsp]
   movdqa xmm1, [rsp + 0x10]
@@ -199,6 +328,15 @@ isr_standard_stub:
   movdqa xmm4, [rsp + 0x40]
   movdqa xmm5, [rsp + 0x50]
   add rsp, 0x60
+%ifdef KRAKEN_DRIVE_POLICY
+  ; A drive still live (not ended by the check) is armed again for
+  ; the thread the iretq returns to; r11 is restored just below.
+  cmp qword [gs:DRIVE_ACTIVE], 0
+  je .dr7_stays
+  mov r11, [gs:DRIVE_DR7]
+  mov dr7, r11
+.dr7_stays:
+%endif
   pop r11
   pop r10
   pop r9
@@ -207,57 +345,85 @@ isr_standard_stub:
   pop rcx
   pop rax
   add rsp, 0x10 ; pop vector qword
+  cmp qword [gs:152], 0  ; Cpu::preempt_pending
+  jne ThreadPreemptTail
   iretq
+; The x2APIC EOI (above): MSR 80Bh := 0, then back.
+.eoi_x2apic:
+  mov ecx, 0x80B
+  xor eax, eax
+  xor edx, edx
+  wrmsr
+  jmp .eoi_done
+; Rule L's idle exit (above; as IdleStiHltCli's, ord_x64.asm): bit 63 := 0
+; with XCHG (locked: before the generation load), then the gate. rax and
+; rcx are saved above.
+.tlb_idle_exit:
+  mov rax, [gs:TLB_SEEN]
+  btr rax, 63
+  xchg [gs:TLB_SEEN], rax
+  mov rax, [gTlbGen]
+  cmp rax, [gs:TLB_SEEN]
+  je .tlb_idle_back
+  mov rcx, cr3
+%ifndef KRAKEN_TLB_NEG_NO_FLUSH  ; TLB_NEG=no_flush (build.sh): the mark stored, no flush
+  mov cr3, rcx
+%endif
+  mov [gs:TLB_SEEN], rax
+  jmp .tlb_idle_back
 
-; A page fault (vector 14), on the IST 1 stack: [rsp] 14, [rsp + 8] the
-; error code, [rsp + 16] rip. StackPageFault (stack_x64.cc; Microsoft
-; convention) maps the page if it is an uncommitted page of the running
-; thread's tier-2 stack, and then the faulting instruction runs again;
-; anything else goes to isr_stub, a trap frame and a halt. The registers the
-; convention lets StackPageFault change (rax, rcx, rdx, r8-r11, xmm0-xmm5)
-; are saved around it.
-        extern StackPageFault
-isr_page_fault:
-  push rax
-  push rcx
-  push rdx
-  push r8
-  push r9
-  push r10
-  push r11             ; rsp = 0 (mod 16): the CPU's frame, the error code,
-  sub rsp, 0x60        ; the vector and 7 registers
-  movdqa [rsp], xmm0
-  movdqa [rsp + 0x10], xmm1
-  movdqa [rsp + 0x20], xmm2
-  movdqa [rsp + 0x30], xmm3
-  movdqa [rsp + 0x40], xmm4
-  movdqa [rsp + 0x50], xmm5
-  mov rcx, cr2
-  mov rdx, [rsp + 0x60 + 64]  ; the error code
-  mov r8, [rsp + 0x60 + 72]   ; rip
-  mov r9, [rsp + 0x60 + 96]   ; the interrupted rsp
-  cld                  ; the convention wants DF clear; iretq restores RFLAGS
-  sub rsp, 32          ; the callee's shadow space
-  call StackPageFault
-  add rsp, 32
-  movdqa xmm0, [rsp]
-  movdqa xmm1, [rsp + 0x10]
-  movdqa xmm2, [rsp + 0x20]
-  movdqa xmm3, [rsp + 0x30]
-  movdqa xmm4, [rsp + 0x40]
-  movdqa xmm5, [rsp + 0x50]
-  add rsp, 0x60
-  test al, al
-  pop r11
-  pop r10
-  pop r9
-  pop r8
-  pop rdx
-  pop rcx
-  pop rax              ; pop leaves the flags as test set them
-  jz isr_stub          ; not a stack page: [rsp] is the vector, as isr_stub wants
-  add rsp, 16          ; the vector and the error code
-  iretq
+
+; IrqDispatch(rcx: vector) -> al: 1 if a handler ran, 0 if none is
+; registered (irq_x64.h), Microsoft convention; called by InterruptStub with
+; IF = 0. The entry is gIrqVectors[vector & 0xFF], 32 bytes: handler +0,
+; env +8, count +16 (static_assert in irq_x64.cc). One MOV reads the
+; handler; env is read after it, so a registration published by
+; IrqAllocate's handler store (written last) is seen whole: reads are not
+; reordered with other reads, nor writes with other writes (SDM Vol. 3A
+; 11.2.2). The count is a statistic, bumped with a plain unlocked INC: a
+; vector is delivered to one CPU at a time (its MSI or IRTE target), and a
+; count two CPUs bump at once while a line moves may lose one, as before
+; this was assembler; IrqPrintCounts and the self-tests read it, nothing
+; else. The storm hook (LINE_STORM_LIMIT builds) runs after the count and
+; before the handler. rsp = 8 (mod 16) at entry; the frame makes it 0 at
+; each call, with the 32-byte home area.
+%ifdef KRAKEN_LINE_STORM_LIMIT
+%define IRQ_DISPATCH_FRAME 0x38
+        extern LineStormCount
+%else
+%define IRQ_DISPATCH_FRAME 0x28
+%endif
+        extern gIrqVectors
+        global IrqDispatch
+IrqDispatch:
+  movzx eax, cl
+  shl eax, 5
+  lea rdx, [rel gIrqVectors]
+  add rdx, rax                     ; rdx = the entry
+  mov rax, [rdx]                   ; handler
+  test rax, rax
+  jz .none
+  inc qword [rdx + 16]             ; count (unlocked, see above)
+  sub rsp, IRQ_DISPATCH_FRAME
+%ifdef KRAKEN_LINE_STORM_LIMIT
+  mov [rsp + 0x20], rcx
+  mov [rsp + 0x28], rax
+  mov [rsp + 0x30], rdx
+  call LineStormCount              ; rcx = vector
+  mov rcx, [rsp + 0x20]
+  mov rax, [rsp + 0x28]
+  mov rdx, [rsp + 0x30]
+%endif
+  mov r8, rcx                      ; vector
+  mov rcx, rax                     ; handler
+  mov rdx, [rdx + 8]               ; env
+  call IrqCallHandler
+  add rsp, IRQ_DISPATCH_FRAME
+  mov eax, 1
+  ret
+.none:
+  xor eax, eax
+  ret
 
 ; IrqCallHandler(rcx: handler, rdx: env, r8: vector), Microsoft convention:
 ; calls handler(env, vector) with the System V convention (irq_x64.h). Under
@@ -311,6 +477,20 @@ IrqCallHandler:
 ; closure (code, env), and code(env) if code is not 0, with rdi = env, rsp
 ; 16-byte aligned at the call and DF clear; its rsp is kept in
 ; gLineSavedRsp, since the handler may change rbp as well.
+; Lines are taken on every CPU, so the area and the saved
+; rsp are this CPU's: the record gLineCpu + 16 * Cpu::index (gs:36), its
+; area's address at +0 and the saved rsp at +8 (line_x64.cc fills it,
+; LineCpusSetup). Handlers still do not nest on one CPU. The record's
+; address is computed again after the call: the handler may change r13
+; and r14.
+%macro LINE_CPU 0
+  mov r13d, [gs:36]        ; Cpu::index
+  shl r13, 4
+  lea r14, [gLineCpu]
+  add r13, r14
+%endmacro
+%define LINE_XSAVE [r13]
+%define LINE_SAVED_RSP [r13 + 8]
         global LineEntry
 LineEntry:
   push rbx
@@ -320,7 +500,8 @@ LineEntry:
   push r14
   push r15
   mov r12, rdi
-  mov rbx, [gLineXsave]
+  LINE_CPU
+  mov rbx, LINE_XSAVE
   mov eax, -1
   mov edx, -1
   xsave64 [rbx]
@@ -331,13 +512,14 @@ LineEntry:
   test rax, rax
   jz .restore
   inc qword [r12 + 56]     ; LineSlot::runs
-  mov [gLineSavedRsp], rsp
+  mov LINE_SAVED_RSP, rsp
   and rsp, -16
   cld
   call rax
-  mov rsp, [gLineSavedRsp]
+  LINE_CPU
+  mov rsp, LINE_SAVED_RSP
 .restore:
-  mov rbx, [gLineXsave]
+  mov rbx, LINE_XSAVE
   mov eax, -1
   mov edx, -1
   xrstor64 [rbx]
@@ -363,6 +545,78 @@ LineSwapClosure:
   movdqa [rdi], xmm1
   movdqu [rcx], xmm0
   ret
+
+%ifdef KRAKEN_DRIVE_POLICY
+; The drive (thread_x64.cc, "The drive"): Cpu::drive_active and
+; Cpu::drive_dr7 (static_asserts there).
+DRIVE_ACTIVE equ 840
+DRIVE_DR7 equ 848
+        global DriveDbEntry
+        extern DriveStop
+%ifdef KRAKEN_DRIVE_C3
+        extern DriveDb
+%endif
+; #DB (vector 1) under DRIVE_POLICY, a drive's stop, on IST 1 (stub_x64.cc,
+; the IDT: KRAKEN_DRIVE_DB_GATE, KRAKEN_DRIVE_DB_IST), so that its tail is the
+; interrupts' (ThreadPreemptTail drops IST 1's frames). That is sound only if
+; no #DB comes while an IST 1 frame is live, since the same IST restarts at
+; its top: the drive's breakpoints are execute breakpoints at unit
+; addresses only, never data breakpoints; every interrupt entry clears DR7
+; before its handler runs (isr_standard_stub), so a handler running
+; unit code cannot hit one; the interrupt gate clears TF; and nothing else
+; sets DR0-DR7 or TF in such an image. DriveStop (thread_x64.cc) stops the
+; system on a #DB that is not a stop in unit code on the thread's stack.
+; DR7 is cleared first; then as isr_standard_stub, with DriveStop(frame) for
+; InterruptStub and the check: it ends the drive and may set
+; Cpu::preempt_pending, and the tail saves the thread at the stop.
+DriveDbEntry:
+  push qword 1         ; the vector, as ISR_STANDARD pushes it
+  sub rsp, 8           ; the pad
+  push rax
+  push rcx
+  push rdx
+  push r8
+  push r9
+  push r10
+  push r11
+  xor r11d, r11d
+  mov dr7, r11
+  sub rsp, 0x60
+  movdqa [rsp], xmm0
+  movdqa [rsp + 0x10], xmm1
+  movdqa [rsp + 0x20], xmm2
+  movdqa [rsp + 0x30], xmm3
+  movdqa [rsp + 0x40], xmm4
+  movdqa [rsp + 0x50], xmm5
+  cld
+  sub rsp, 32
+  lea rcx, [rsp + 200] ; the CPU's frame, as in isr_standard_stub
+  mov rdx, rbp         ; the thread's rbp (nothing above changed it)
+%ifdef KRAKEN_DRIVE_C3
+  call DriveDb         ; a step or a stop (DR6), thread_x64.cc
+%else
+  call DriveStop
+%endif
+  add rsp, 32
+  movdqa xmm0, [rsp]
+  movdqa xmm1, [rsp + 0x10]
+  movdqa xmm2, [rsp + 0x20]
+  movdqa xmm3, [rsp + 0x30]
+  movdqa xmm4, [rsp + 0x40]
+  movdqa xmm5, [rsp + 0x50]
+  add rsp, 0x60
+  pop r11
+  pop r10
+  pop r9
+  pop r8
+  pop rdx
+  pop rcx
+  pop rax
+  add rsp, 0x10
+  cmp qword [gs:152], 0  ; Cpu::preempt_pending
+  jne ThreadPreemptTail
+  iretq
+%endif
 
 %macro ISR_STANDARD 1
   global InitIsr%1
@@ -411,11 +665,7 @@ LineSwapClosure:
   ISR_ERR 11       ; #NP Segment not present - Fault
   ISR_ERR 12       ; #SS Stack segment fault - Fault
   ISR_ERR 13       ; #GP General protection fault - Fault
-  ; 14 #PF Page fault - Fault: isr_page_fault (below)
-  global InitIsr14
-  InitIsr14:
-    push qword 14
-    jmp isr_page_fault
+  ISR_ERR 14       ; #PF Page fault - Fault: never resolved, a trap (no fault commits a page)
   ISR_NOERR 15     ;     Mystery
   ISR_NOERR 16     ; #MF Math fault x87 - Fault
   ISR_ERR 17       ; #AC Alignment check - Fault (arr: 0)
@@ -439,6 +689,209 @@ LineSwapClosure:
 %assign intnum intnum + 1
 %endrep
 
+; DmarQiPost(rdi: const QiPost*), System V (dmar_x64.cc, SubmitEntry): one
+; submission to a VT-d invalidation queue, as these instructions in this
+; order. QP_* are QiPost's offsets (static_asserts in dmar_x64.cc).
+;  1. If QP_IRTE is not 0: the interrupt remapping entry (QP_LO, QP_HI) with
+;     one MOVDQA, a 16-byte store that is single-copy atomic on a processor
+;     with AVX when aligned (SDM Vol. 3A 11.1.1; boot refuses a machine
+;     without AVX); the table is one page of 16-byte entries, so the address
+;     is aligned. The unit reads an entry in one access and software may
+;     change it atomically (VT-d 5.1.4), so the unit sees the old entry or
+;     the new one. Then, if QP_FLUSH (the unit does not snoop, ECAP.C = 0),
+;     CLFLUSH of its line, which writes it back to memory (Vol. 2A CLFLUSH);
+;     no write is reordered with a CLFLUSH (Vol. 3A 11.2.2).
+;  2. The status word := 0, and the QP_N descriptors (QP_ESZ bytes each,
+;     from QP_DESC) into the ring at QP_OFF, wrapping at QP_RBYTES, all as
+;     general-register stores, right for any memory type of the ring (UC
+;     needs general-register accesses, Vol. 3A 14.3 note). The unit's reads
+;     of the queue and of the status word always snoop (VT-d 11.4.3, C).
+;  3. MFENCE: every load and store before it, of any memory type, is
+;     globally visible before any after it (Vol. 2B MFENCE), and no
+;     CLFLUSH passes an earlier MFENCE nor a later one an earlier CLFLUSH
+;     (Vol. 3A 11.2.2; Vol. 2A CLFLUSH): the entry, its write-back, the
+;     status reset and the descriptors before the tail.
+;  4. The tail: one 8-byte general-register store to the register at
+;     QP_IQT. The unit fetches descriptors only up to the tail (VT-d 6.5.2).
+QP_IRTE   equ 0
+QP_LO     equ 8
+QP_HI     equ 16
+QP_FLUSH  equ 24
+QP_STATUS equ 32
+QP_RING   equ 40
+QP_OFF    equ 48
+QP_ESZ    equ 56
+QP_RBYTES equ 64
+QP_N      equ 72
+QP_DESC   equ 80
+QP_IQT    equ 88
+QP_QT     equ 96
+        global DmarQiPost
+DmarQiPost:
+  mov rax, [rdi + QP_IRTE]
+  test rax, rax
+  jz .ring
+  movq xmm0, [rdi + QP_LO]
+  movq xmm1, [rdi + QP_HI]
+  punpcklqdq xmm0, xmm1
+  movdqa [rax], xmm0
+  cmp qword [rdi + QP_FLUSH], 0
+  je .ring
+  clflush [rax]
+.ring:
+  mov rax, [rdi + QP_STATUS]
+  mov dword [rax], 0
+  mov r8, [rdi + QP_RING]
+  mov r9, [rdi + QP_OFF]
+  mov r10, [rdi + QP_DESC]
+  mov rcx, [rdi + QP_N]
+  mov r11, [rdi + QP_RBYTES]
+  dec r11
+.next:
+  mov rsi, [rdi + QP_ESZ]
+.word:
+  mov rdx, [r10]
+  mov [r8 + r9], rdx
+  add r10, 8
+  add r9, 8
+  sub rsi, 8
+  jnz .word
+  and r9, r11
+  dec rcx
+  jnz .next
+  mfence
+  mov rax, [rdi + QP_QT]
+  mov rdx, [rdi + QP_IQT]
+  mov [rdx], rax
+  ret
+
+; DmarQiSeen(rdi: status word, esi: value), System V: eax := 1 if the word
+; (written by the unit's invalidation wait, VT-d 6.5.2.8, reported only after
+; the descriptors ahead of it completed, 6.5.2.11) holds the value, else 0.
+; On 1, MFENCE before returning: no load or store after it, of any memory
+; type, is globally visible before the read that saw the value (Vol. 2B
+; MFENCE), so whatever the caller does next follows the completion.
+        global DmarQiSeen
+DmarQiSeen:
+  mov eax, [rdi]
+  cmp eax, esi
+  jne .no
+  mfence
+  mov eax, 1
+  ret
+.no:
+  xor eax, eax
+  ret
+
+; DMA remapping table and register accesses (dmar_x64.cc), System V, each
+; one instruction of the kind its argument needs (DMA remapping design:
+; no C++ access stands for any of them):
+;  DmarStore8(rdi: entry, rsi: value, edx: flush): one aligned 8-byte
+;    general-register store (single-copy atomic, SDM Vol. 3A 11.1.1), then,
+;    if flush (the unit does not snoop, ECAP.C = 0), CLFLUSH of its line.
+;  DmarStore16(rdi: entry, rsi: low, rdx: high, ecx: flush): the 16 bytes in
+;    one aligned MOVDQA (atomic on a processor with AVX, 11.1.1; boot
+;    requires AVX), then CLFLUSH if flush. The unit reads 64- and 128-bit
+;    entries in one access (VT-d 9), so it sees the old entry or the new one.
+;  DmarZeroFlushPage(rdi: page, esi: flush): for each of the page's 64
+;    lines, eight 8-byte general-register stores of 0, then, if flush,
+;    CLFLUSH of the line: every fresh table page is zeroed here, whatever
+;    the unit snoops, its stores ordered before the CLFLUSH in this routine
+;    (no string operation: those are an exception to the write-order rule,
+;    11.2.2).
+;  DmarRegW32/DmarRegW64(rdi: register, esi/rsi: value): one
+;    general-register store (uncached registers need general-register
+;    accesses, Vol. 3A 14.3 note).
+;  DmarRegHandW32/DmarRegHandW64(rdi: register, esi/rsi: value, edx:
+;    flush): the same store, preceded by MFENCE if flush: a register write
+;    that hands a unit which does not snoop (ECAP.C = 0) tables just
+;    flushed (SRTP, SIRTP, TE on, IRE on, WBF, a context-cache or IOTLB
+;    invalidation). The ordering rules below are stated for software on the
+;    processor (Vol. 3A 11.2.2: CLFLUSH's execution is ordered with later
+;    writes); nothing there says a flushed line has reached memory before a
+;    later uncached write reaches an agent that does not snoop, while MFENCE
+;    makes every earlier load, store and CLFLUSH globally visible first
+;    (Vol. 2B MFENCE). One per hand-over, on a unit with C = 0 only.
+;  DmarRegR32/DmarRegR64(rdi: register): one general-register load.
+; Otherwise no fence: writes are carried out in program order whatever the memory
+; type (Vol. 3A 14.10; 11.2.2), a CLFLUSH is ordered with later writes
+; (Vol. 2A CLFLUSH; 11.2.2), later reads and writes are not reordered with
+; an older read (11.2.2), and each CLFLUSH here follows a store that follows
+; every older read. Table pages are write-back (or UC, WT or WP: boot refuses
+; a write-combining MTRR over them, CheckMtrrs); registers are UC.
+        global DmarStore8
+DmarStore8:
+  mov [rdi], rsi
+  test edx, edx
+  jz .done
+  clflush [rdi]
+.done:
+  ret
+        global DmarStore16
+DmarStore16:
+  movq xmm0, rsi
+  movq xmm1, rdx
+  punpcklqdq xmm0, xmm1
+  movdqa [rdi], xmm0
+  test ecx, ecx
+  jz .done
+  clflush [rdi]
+.done:
+  ret
+        global DmarZeroFlushPage
+DmarZeroFlushPage:
+  lea rax, [rdi + 4096]
+  xor edx, edx
+.line:
+  mov [rdi], rdx
+  mov [rdi + 8], rdx
+  mov [rdi + 16], rdx
+  mov [rdi + 24], rdx
+  mov [rdi + 32], rdx
+  mov [rdi + 40], rdx
+  mov [rdi + 48], rdx
+  mov [rdi + 56], rdx
+  test esi, esi
+  jz .next
+  clflush [rdi]
+.next:
+  add rdi, 64
+  cmp rdi, rax
+  jb .line
+  ret
+        global DmarRegW32
+DmarRegW32:
+  mov [rdi], esi
+  ret
+        global DmarRegW64
+DmarRegW64:
+  mov [rdi], rsi
+  ret
+        global DmarRegHandW32
+DmarRegHandW32:
+  test edx, edx
+  jz .store
+  mfence
+.store:
+  mov [rdi], esi
+  ret
+        global DmarRegHandW64
+DmarRegHandW64:
+  test edx, edx
+  jz .store
+  mfence
+.store:
+  mov [rdi], rsi
+  ret
+        global DmarRegR32
+DmarRegR32:
+  mov eax, [rdi]
+  ret
+        global DmarRegR64
+DmarRegR64:
+  mov rax, [rdi]
+  ret
+
 ; LineEntry's state: the XSAVE area (line_x64.cc zeroes it and sets
 ; gLineXsave on the first LineCreate; XsaveAreaBytes must fit) and the
 ; handler's saved rsp.
@@ -452,3 +905,12 @@ gLineXsaveAreaBytes: dq 16384
         section .bss align=64
         global gLineXsaveArea
 gLineXsaveArea: resb 16384
+; Each CPU's LineEntry record, by dense index (kMaxCpus, x64.h,
+; is 256): its XSAVE area's address, then the handler's saved rsp. The
+; BSP's (index 0) holds gLineXsaveArea from the start; LineCpusSetup
+; (line_x64.cc) fills the APs' before they start.
+        section .data
+        align 8
+        global gLineCpu
+gLineCpu: dq gLineXsaveArea, 0
+        times 2 * 255 dq 0

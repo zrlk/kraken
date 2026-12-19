@@ -120,13 +120,17 @@ __attribute__((always_inline)) static inline void cpu_relax() {
 #endif
 }
 
+#if defined(__x86_64__)
+#include "ord_cpu_x64.h"  // IrqDisable
+#endif
+
 /* Masks interrupts on this CPU (x64: cli; AArch64: all of DAIF, as
    halt_forever does). The memory clobber keeps the compiler from moving
    memory accesses across it, so that what follows runs with interrupts
    masked. */
 __attribute__((always_inline)) static inline void disable_interrupts() {
 #if defined(__x86_64__)
-  __asm__ volatile("cli" ::: "memory");
+  IrqDisable();
 #elif defined(__aarch64__)
   __asm__ volatile("msr daifset, #0xf" ::: "memory");
 #else
@@ -136,13 +140,13 @@ __attribute__((always_inline)) static inline void disable_interrupts() {
 
 /* Ends a routine that wrote the write-combining framebuffer: its stores
    have arrived in framebuffer memory before anything this CPU does
-   afterwards (x64: SFENCE drains the write-combining buffers, SDM 14.3.1;
+   afterwards (x64: WcFence's SFENCE drains the write-combining buffers;
    AArch64: DSB ST completes them. DMB ST would only order them before later
    stores and does not ensure their completion, Arm ARM B2.6.2; DSB does,
-   B2.6.9). */
+   Arm ARM's completion rules). */
 __attribute__((always_inline)) static inline void write_combining_fence() {
 #if defined(__x86_64__)
-  __asm__ volatile("sfence" ::: "memory");
+  WcFence();
 #elif defined(__aarch64__)
   __asm__ volatile("dsb st" ::: "memory");
 #else

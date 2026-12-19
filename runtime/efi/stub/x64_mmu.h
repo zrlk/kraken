@@ -10,6 +10,7 @@
 #include <stdint.h>  // clang's own header
 
 #include "debug.h"
+#include "ord_cpu_x64.h"  // WpOffIrq, WpRestoreIrq
 #include "x64.h"  // readcr0, writecr0, readcr3
 
 /// the first three levels in the amd64 page table look identical to one
@@ -106,19 +107,45 @@ static inline pt4e* GetRootPageTable() {
   return (pt4e*)(cr3 & ~0x7FFULL);
 }
 
+// CR0.WP off for a page-table write, with interrupts masked meanwhile: units
+// run at CPL 0, so a handler taken while WP is clear could write a read-only
+// page (the unit's routine table). Both are put back as they were.
+// StoreAndRestore(entry, value) ends the scope early: the entry written
+// whole, then WP and IF put back, in one routine (PteStoreWpRestoreIrq,
+// ord_x64.asm), so a scope's last table write costs no call of its own
+// (Map4kPage, Map2MPage, Unmap4kPage, Set4kPageReadOnly, Map4kPageFlags).
+// After it no table may be written in the scope (WP is set again), and the
+// destructor does nothing.
 struct DisableWriteProtection {
-  DisableWriteProtection() {
-    cr0 = readcr0();
-    writecr0(cr0 & (~(1ULL << 16)));
+  DisableWriteProtection() { rflags = WpOffIrq(&cr0); }
+  ~DisableWriteProtection() {
+    if (!restored) WpRestoreIrq(cr0, rflags);
   }
-  ~DisableWriteProtection() { writecr0(cr0); }
+  void StoreAndRestore(uint64_t* entry, uint64_t value) {
+    PteStoreWpRestoreIrq(entry, value, cr0, rflags);
+    restored = true;
+  }
   uint64_t cr0;
+  uint64_t rflags;
+  bool restored = false;
 };
 
 extern uint64_t gApBootstrapAddress;
 
 // Expensive and cheerful memory management.
 uint64_t AllocatePages(uint64_t pages);
+/* The block AllocatePages takes pages from: [*lo, *hi), fixed by InitMMU. */
+void PageBlockBounds(uint64_t* lo, uint64_t* hi);
+/* Pages AllocatePages can still hand out from its block. Any CPU. */
+uint64_t BumpPagesLeft();
+/* Prints "bump: block LO-HI, used U pages, left L pages" (the bump's
+   use at a unit's end is the evidence for its cap). Any CPU. */
+void BumpReport();
+/* The RAM the memory map InitMMU saw describes, in bytes: the types the
+   firmware or the stub uses as memory (loader, boot- and runtime-services
+   code and data, conventional, ACPI reclaim and NVS), whether or not the
+   stub may allocate it. The base of the page allocator's reserve. */
+uint64_t RamBytes();
 /* Whether AllocatePages or Map4kPage is running (on any CPU): the stack
    page-fault handler refuses to commit a page then. */
 bool PageAllocatorBusy();
@@ -151,12 +178,38 @@ void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
                 PageType type, bool remap_ok = false, bool no_alloc = false);
 void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
                 PageType type, bool remap_ok = false, bool no_alloc = false);
+/* Whether the 4 KB page at virtual_address is mapped by a present 4 KB
+   entry (a walk that never allocates or faults). */
+bool IsMapped4k(uint64_t virtual_address);
+/* Upper half only (stack window: stack_x64.cc): clears the 4 KB entry for
+   virtual_address and invalidates it in this CPU's TLB; returns the
+   physical page it mapped, or 0 if none was present. Other CPUs' TLBs are
+   not shot down: the caller makes sure no other CPU uses the page (the
+   stack window never unmaps; stack_x64.cc's THREAD_NEG=keep_unmap does). */
+uint64_t Unmap4kPage(uint64_t virtual_address);
 /* Reads the MTRRs (SDM 14.11) and refuses (panics) if a write-combining
    range overlaps the memory map InitMMU saw or the local APIC's page: MTRR
    WC turns the WB of the firmware's tables, and UC-, into WC (SDM Table
    14-7). The framebuffer needs no check: PAT WC is WC under every MTRR
    type. */
 void CheckMtrrs();
+
+/* Whether a page of [lo, hi) lies in a range of the memory map InitMMU saw
+   (the one ExitBootServices accepted) that the stub may allocate or itself
+   occupies: conventional memory, boot-services code or data, loader code or
+   data (UEFI 2.10, 7.2, EFI_MEMORY_TYPE 1-4 and 7). If so, *type and *at
+   are the first such range's type and the first such page. True also if
+   InitMMU saw no map. */
+bool MemoryMapMayHandOut(uint64_t lo, uint64_t hi, uint32_t* type, uint64_t* at);
+
+/* The type of the range of that memory map holding the page at a, or
+   0xFFFFFFFF if none does. Reserved (0) and the other types not counted
+   above are no reason to refuse. */
+uint32_t MemoryMapTypeOf(uint64_t a);
+/* The i-th descriptor (from 0) of that memory map: false past its end (or
+   if InitMMU saw no map), else its type, first byte and page count. For
+   FrameAllocInit (frame_alloc_x64.h), which walks the map once. */
+bool MemoryMapEntry(uint64_t i, uint32_t* type, uint64_t* start, uint64_t* pages);
 /* Finds a present leaf entry (a 4 KB, 2 MB or 1 GB page) in the live page
    tables that selects one of the PAT entries in index_mask (bit i: entry
    i; SDM 14.12.3); on success sets the page's address, the entry and the
@@ -177,7 +230,9 @@ void MapWriteCombining(uint64_t address, uint64_t size);
    under kKrakenPat), in the live page tables. */
 bool IdentityMappedWriteBack(uint64_t lo, uint64_t hi);
 /* Clears the writable bit of a page Map4kPage mapped. Supervisor writes
-   fault on it only while CR0.WP is set, as the firmware leaves it. */
+   fault on it only while CR0.WP is set, which the boot CPU sets at hand-off
+   (SetWriteProtect, stub_x64.cc) and the other CPUs at start-up
+   (ap_entry.asm). */
 void Set4kPageReadOnly(uint64_t virtual_address);
 
 /* The mirrored lower half (x64_mmu.cc): makes PML4 entry i + 32c equal to
@@ -192,5 +247,52 @@ void MirrorLowerHalf();
    that the PML4 is periodic; prints one summary line and restores the
    word. True if nothing failed. */
 bool MirrorSelfTest(uint64_t heap_page);
+
+/* UNIT_PERMS=1 (build.sh): the raw unit's pages are mapped by their
+   PT_LOAD flags, so that no unit page is writable and executable: the
+   executable segment read-only and executable, a read-only segment
+   read-only and execute-disable, a writable segment writable and
+   execute-disable (its routine-table page then read-only, as always); a
+   segment both writable and executable is refused at load. Execute-disable
+   needs EFER.NXE, which every CPU sets (CheckW16 refuses a machine without
+   NX). Read-only binds the unit (CPL 0) through CR0.WP; the kernel's few
+   writes into unit text (GC_VERIFY_BP's int3s) clear WP around the store
+   (DisableWriteProtection, per CPU, nesting). The colour aliases of the
+   unit window share its leaf tables (MirrorLowerHalf), so one leaf write
+   covers all eight; UnitPermsCheck reads every unit page's leaf through all
+   eight aliases and refuses to boot (PANIC) on any page writable and
+   executable, a leaf that disagrees with its segment, or aliases that
+   differ. Without the knob the hooks are empty and the unit maps as before
+   (every page writable and executable). */
+constexpr uint64_t kPteWritable = uint64_t{1} << 1;
+constexpr uint64_t kPteXd = uint64_t{1} << 63;
+/* The 4 KB leaf entry that maps virtual_address in the live tables, or 0
+   when none does (a walk that never allocates, splits or faults). */
+uint64_t Leaf4kRaw(uint64_t virtual_address);
+#if defined(KRAKEN_UNIT_PERMS) && KRAKEN_UNIT_PERMS
+/* Map4kPage, then the leaf's R/W := PF_W (bit 1 of p_flags) and XD := not
+   PF_X (bit 0). */
+void* Map4kPageFlags(uint64_t virtual_address, uint64_t physical_address, PageType type,
+                     uint32_t p_flags);
+void UnitPermsCheck(const uint8_t* elf, uint64_t base);  // unit_perms_x64.cc
+void UnitPermsApCheck();                                 // unit_perms_x64.cc
+void UnitPermsTest();                                    // unit_perms_x64.cc (UNIT_PERM_SELFTEST)
+#define KRAKEN_UNIT_MAP(va, pa, p_flags) Map4kPageFlags(va, pa, PageType::kWriteBack, p_flags)
+#define KRAKEN_UNIT_WX_REFUSE(p_flags)                     \
+  if (((p_flags) & (kPfW | kPfX)) == (kPfW | kPfX)) {    \
+    return RefuseRawUnit("a PT_LOAD segment is writable and executable"); \
+  }
+#define KRAKEN_UNIT_PERMS_HOOK(elf, base) UnitPermsCheck(elf, base)
+#define KRAKEN_UNIT_PERMS_AP() UnitPermsApCheck()
+#define KRAKEN_UNIT_PERMS_TEST() UnitPermsTest()
+#define KRAKEN_UNIT_TEXT_WRITE DisableWriteProtection unit_text_dwp;
+#else
+#define KRAKEN_UNIT_MAP(va, pa, p_flags) Map4kPage(va, pa, PageType::kWriteBack)
+#define KRAKEN_UNIT_WX_REFUSE(p_flags)
+#define KRAKEN_UNIT_PERMS_HOOK(elf, base)
+#define KRAKEN_UNIT_PERMS_AP()
+#define KRAKEN_UNIT_PERMS_TEST()
+#define KRAKEN_UNIT_TEXT_WRITE
+#endif
 
 #endif  // KRAKEN_EFI_X64_MMU_H_

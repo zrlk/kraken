@@ -6,8 +6,8 @@
  * A root location is a word that holds a root: where it is, what kind of
  * place that is, and what the tables say the word holds. The collector
  * reads the word through `where` (and a moving collector would write the
- * new address back through it). The walk is that of reader spec sections
- * 3.3, 3.4 and 3.7: the thread's own safe point, then every caller frame up
+ * new address back through it). The walk is the tables reader's walk:
+ * the thread's own safe point, then every caller frame up
  * the frame-pointer chain.
  *
  * The walk streams frames: the iterator holds only the frame being listed,
@@ -43,7 +43,7 @@
  * - kSccGcRootRoutineArg: for a thread blocked in a routine, an argument
  *   register that holds a reference the routine was given (scc_rt_print's
  *   pointer). The tables do not describe these (the routine's own
- *   references are the kernel's, platform section 3.3): the routine's
+ *   references are the kernel's): the routine's
  *   signature does (SccGcRoutineRefArgs). They come first, before frame 0's
  *   roots; `where` is the argument register's word in the saved block, and
  *   frame is -1. A routine argument may be an address inside an object (a
@@ -76,7 +76,7 @@ uint32_t SccGcRoutineRefArgs(int slot);
 
 struct SccGcRootLoc {
   SccGcRootKind kind;
-  int tag;               // 0 a heap reference, 1 a stack address (spec 3.2)
+  int tag;               // 0 a heap reference, 1 a stack address
   uint64_t* where;       // the word that holds the root (null for a vector)
   uint64_t* base_where;  // kSccGcRootDerived: the base's word
   int frame;             // 0 for the thread's own safe point, then callers;
@@ -99,7 +99,7 @@ struct SccGcRootLoc {
 
 /* One frame of the walk: its pc (the entry's key), its frame pointer, the
    entry used, whether it is a call entry (slots_only, gctab_x64.h), and the
-   base its slot roots are relative to (spec 3.4, descriptor version 2): fp,
+   base its slot roots are relative to (descriptor version 2): fp,
    except at a frameless entry of the thread's own pc (the function's
    symbol, before the prologue built the frame record), where it is sp - 8,
    the record the prologue will build. There the only slot roots are the
@@ -141,7 +141,7 @@ struct SccGcRootIter {
   const SccGcMapEntry* entry;
   bool slots_only, own_frame, frame_told;
   uint64_t next_root, next_pair;
-  // Where the walk continues after this frame (spec 3.4).
+  // Where the walk continues after this frame.
   uint64_t up_fp, up_ra;
   // Where each register's value, as the frame being listed sees it, lives:
   // starts at the thread's saved-register block (regs->gpr). After a
@@ -184,7 +184,7 @@ constexpr int kSccGcRootsPaused = 3;
    regs (stopped at a safe point: running at a block-entry or ret entry, or
    blocked in a routine, regs->blocked). Returns 0, or kSccGcWalkRefused
    with it->error set: pc not in the unit or not a safe point, inside
-   morestack's dynamic extent (spec 7), the tables (spec 3.5), sp or fp
+   morestack's dynamic extent, malformed tables, sp or fp
    outside the stack. */
 int SccGcRootsBegin(SccGcRootIter* it, const SccTcb* tcb,
                     SccGcThreadRegs* regs);
@@ -205,7 +205,7 @@ void SccGcRootsResumePoint(const SccGcRootIter* it, SccGcResume* out);
    begins, before its roots), 0 at the end of the chain (fp = 0), or
    kSccGcWalkRefused with it->error set (a frame pointer, slot or save slot
    outside the thread's stack, a return address with no call entry, a
-   register the spec does not define, a derived pair in a register the walk
+   register the format does not define, a derived pair in a register the walk
    does not read), or kSccGcRootsPaused. */
 int SccGcRootsNext(SccGcRootIter* it, SccGcRootLoc* loc);
 

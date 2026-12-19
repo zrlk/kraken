@@ -27,7 +27,7 @@ Without it liveness fails even for a single thread: a `B.NE` cell of size
 `2^64 - 8` makes its fall-through address wrap back to the `LDAR`, so the
 thread spins forever.
 
-**Hardware basis for `MemFair`.** Arm ARM (DDI 0487) B2.7.1 "Normal memory": "A write to a memory location with the Normal attribute completes in finite time" (verbatim in issues C.a and G.a; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model).
+**Hardware basis for `MemFair`.** Arm ARM (DDI 0487 M.d) B2.10.1 "Normal memory", p. B2-319: "An Explicit Memory Write Effect to a memory location with the Normal attribute completes in finite time." (Issues C.a and G.a number this B2.7.1 and word it "A write to a memory location with the Normal attribute completes in finite time"; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model.)
 -/
 import Kraken.Promising.LiveTicketInv
 import Kraken.Promising.LiveRank

@@ -21,6 +21,8 @@
 #include <stddef.h>  // clang's own header: offsetof
 #include <stdint.h>  // clang's own header
 
+#include "sched_eevdf.h"  // RqNode: a TCB's run-queue words
+
 #define KRAKEN_SCC_ABI __attribute__((sysv_abi))
 
 /* The kernel routine table's slots (scc: `enum scc_kabi_slot`,
@@ -65,14 +67,173 @@ enum SccKabiSlot : uint32_t {
   kSccRtTakeBack = 22,       // (token, k) -> the cells' address
   kSccRtDevmapO = 23,        // (device handle, cells' address) -> read-only
                              // bus word, or 0
-  kSccKabiSlotCount = 24,
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  // DOMAINS (a paired change with scc's raw ABI): the x86-64
+  // domain units' slots 24-38 (scc: Tcb.kabiSlotsDomExtra). 24, 25, 37 and
+  // 38 are slots this kernel does not provide yet: their routines end the
+  // unit with a fault frame naming the slot (dom_k10_x64.cc). The others
+  // are the K10 handle routines (dom_k10_x64.h) in scc's raw ABI.
+  kSccRtCounter = 24,        // (not provided: fault)
+  kSccRtDevmemMapRead = 25,  // (not provided: fault)
+  kSccRtDomNew = 26,         // (h, strict, bytes) -> {1, handle} | {0, why}
+  kSccRtDomNewHere = 27,     // (strict, bytes) -> {1, handle} | {0, why}
+  kSccRtDomKill = 28,        // (h) -> rax ignored
+  kSccRtDomGrow = 29,        // (h, n) -> 0 ok, 1 else
+  kSccRtDomGive = 30,        // (h_M, h_B) -> 0 ok, 1 else
+  kSccRtDomIsdead = 31,      // (h) -> 1 DEAD, 0 not
+  kSccRtDomIsdeadp = 32,     // (name, target) -> 1 DEAD, 0 not
+  kSccRtDomMine = 33,        // (p) -> {ACTING's name, p}
+  kSccRtDomSpawn = 34,       // (h, entry, w0, w1, w2) -> 0 started, 1 else
+  kSccRtDomBuildEnter = 35,  // (h, n) -> 0 ok, 1 else
+  kSccRtDomBuildExit = 36,   // (h, p) -> {D's name | 0, p}
+  kSccRtDomRefillTry = 37,   // not provided: fault
+  kSccRtDomHealBarrier = 38, // (kind, base, disp, w0, w1): heal_x64.h's leaf
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+  // The pass routines (build.sh DOMAINS_OPASS=1; devmem_x64.h, the pass
+  // states): a lendable buffer passed from its owner's driver to a consumer
+  // domain and back (devmem_x64.cc). 47 and 48 are ln_new and take_back
+  // for vouched devices and buffers; 19 and 22 then serve enforced ones only
+  // (devmem_x64.h, the lend-mode split).
+  kSccRtDomPassN = 39,       // dom_pass_n
+  kSccRtDomAcceptVol = 40,   // dom_accept_vol
+  kSccRtDomUnpass = 41,      // dom_unpass
+  kSccRtDomRelease = 42,     // dom_release
+  kSccRtDomKdecl = 43,       // dom_kdecl
+  kSccRtDomAcceptOwn = 44,   // dom_accept_own
+  kSccRtDomHandback = 45,    // dom_handback
+  kSccRtDomReclaim = 46,     // dom_reclaim
+  kSccRtLnNewV = 47,         // ln_new_v
+  kSccRtTakeBackV = 48,      // take_back_v
+#endif
+#endif
+  // TIMER K1-K3, numbered in every image: numbering is
+  // global and append-only, so they follow the pass slots; an image
+  // without DOMAINS (24-38) or the pass slots (39-48) fills those with
+  // entries that end the unit with a fault frame naming the slot, and an
+  // image without KRAKEN_ALARM_SLOTS fills 49-54 so (runtime_x64.cc).
+  // 49 and 50 are such entries in every image: their routines were
+  // withdrawn (alarm_rearm, 54, replaces both); the numbers stay taken.
+  kSccRtHomeCore = 51,       // () -> the caller's home core (dense index)
+  kSccRtAlarmRegister = 52,  // DOMAINS: (h_T) -> 0, or -1; else not provided
+  kSccRtSpawnFlags = 53,     // (tcb, flags, core) -> 0, or -1 refused
+  kSccRtAlarmRearm = 54,     // (d_us or kAlarmNone) -> the elapsed us, or -1 refused
+  kSccKabiSlotCount = 55,
 };
+/* The image's count before the timer slots, still accepted (its units
+   reach no timer slot). */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+constexpr uint64_t kSccKabiSlotCountPreTimer = 49;
+#elif defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+constexpr uint64_t kSccKabiSlotCountPreTimer = 39;
+#else
+constexpr uint64_t kSccKabiSlotCountPreTimer = 24;
+#endif
 
 /* The slot count of the units made before slots 17-23 (14-16 the last):
    the loader accepts it too, and fills only those 17 slots, so such a unit
    cannot reach the later routines. Numbering is append-only: a slot's
    meaning never changes. */
 constexpr uint64_t kSccKabiSlotCountDevmem = 17;
+/* A pair result is {rax, rdx} (the domain slots, and slot 38's heal leaf with or without DOMAINS). */
+struct SccRtPair {
+  uint64_t a;
+  uint64_t b;
+};
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* DOMAINS: the x86-64 units without domain slots (24) are accepted too
+   (CheckUnitKabi, KRAKEN_KABI_ACCEPT_X64). Which units may use 39 is the
+   loader's .scc_dom test (K7b 7a), in the same paired event. */
+constexpr uint64_t kSccKabiSlotCountX64 = 24;
+/* The domain units' count without the pass slots (24-38 the last). */
+constexpr uint64_t kSccKabiSlotCountDom = 39;
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+/* DOMAINS_OPASS: a domain unit of 39 slots is accepted too, and filled
+   only up to its count, so it cannot reach slots 39-48. */
+#define KRAKEN_KABI_ACCEPT_X64(c) && (c) != kSccKabiSlotCountX64 && (c) != kSccKabiSlotCountDom && (c) != kSccKabiSlotCountPreTimer
+#else
+static_assert(kSccKabiSlotCountPreTimer == kSccKabiSlotCountDom);
+#define KRAKEN_KABI_ACCEPT_X64(c) && (c) != kSccKabiSlotCountX64 && (c) != kSccKabiSlotCountPreTimer
+#endif
+/* The domain slots' routines (dom_k10_x64.cc) and slot entries (the same
+   file, KRAKEN_KABI_ENTRY_CALL through gSccKabiTarget). */
+extern "C" {
+[[noreturn]] KRAKEN_SCC_ABI void SccRtCounter();
+[[noreturn]] KRAKEN_SCC_ABI void SccRtDevmemMapRead();
+KRAKEN_SCC_ABI SccRtPair SccRtDomNew(uint64_t h, uint64_t strict, uint64_t bytes);
+KRAKEN_SCC_ABI SccRtPair SccRtDomNewHere(uint64_t strict, uint64_t bytes);
+KRAKEN_SCC_ABI uint64_t SccRtDomKill(uint64_t h);
+KRAKEN_SCC_ABI uint64_t SccRtDomGrow(uint64_t h, uint64_t n);
+KRAKEN_SCC_ABI uint64_t SccRtDomGive(uint64_t h_m, uint64_t h_b);
+KRAKEN_SCC_ABI uint64_t SccRtDomIsdead(uint64_t h);
+KRAKEN_SCC_ABI uint64_t SccRtDomIsdeadp(uint64_t name, uint64_t target);
+KRAKEN_SCC_ABI SccRtPair SccRtDomMine(uint64_t p);
+KRAKEN_SCC_ABI uint64_t SccRtDomSpawn(uint64_t h, uint64_t entry, uint64_t w0, uint64_t w1, uint64_t w2);
+KRAKEN_SCC_ABI uint64_t SccRtDomBuildEnter(uint64_t h, uint64_t n);
+KRAKEN_SCC_ABI SccRtPair SccRtDomBuildExit(uint64_t h, uint64_t p);
+[[noreturn]] KRAKEN_SCC_ABI void SccRtDomRefillTry();
+[[noreturn]] KRAKEN_SCC_ABI void SccRtDomHealBarrier();
+void SccKabiEntry24(), SccKabiEntry25(), SccKabiEntry26(), SccKabiEntry27(), SccKabiEntry28(),
+    SccKabiEntry29(), SccKabiEntry30(), SccKabiEntry31(), SccKabiEntry32(), SccKabiEntry33(),
+    SccKabiEntry34(), SccKabiEntry35(), SccKabiEntry36(), SccKabiEntry37(), SccKabiEntry38(), SccKabiLeaf38();
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+KRAKEN_SCC_ABI uint64_t SccRtDomPassN(uint64_t h, uint64_t q, uint64_t nbytes);  // q, or 0
+KRAKEN_SCC_ABI uint64_t SccRtDomAcceptVol(uint64_t w, uint64_t nbytes);           // w, or 0
+KRAKEN_SCC_ABI uint64_t SccRtDomUnpass(uint64_t w, uint64_t nbytes);              // 0 ok, 1 else
+KRAKEN_SCC_ABI uint64_t SccRtDomRelease(uint64_t q);                              // 0; faults
+KRAKEN_SCC_ABI uint64_t SccRtDomKdecl(uint64_t dev, uint64_t h, uint64_t cap);    // 0 ok, 1 else
+KRAKEN_SCC_ABI uint64_t SccRtDomAcceptOwn(uint64_t w, uint64_t nbytes);           // w, or 0
+KRAKEN_SCC_ABI uint64_t SccRtDomHandback(uint64_t q);                             // 0; faults
+KRAKEN_SCC_ABI uint64_t SccRtDomReclaim(uint64_t q, uint64_t nbytes);             // q, or 0
+KRAKEN_SCC_ABI uint64_t SccRtLnNewV(uint64_t dev, uint64_t k);         // the cells; faults
+KRAKEN_SCC_ABI uint64_t SccRtTakeBackV(uint64_t token, uint64_t k);    // the cells; faults
+void SccKabiEntry39(), SccKabiEntry40(), SccKabiEntry41(), SccKabiEntry42(), SccKabiEntry43(),
+    SccKabiEntry44(), SccKabiEntry45(), SccKabiEntry46(), SccKabiEntry47();
+#endif
+}
+#else
+#define KRAKEN_KABI_ACCEPT_X64(c) && (c) != kSccKabiSlotCountPreTimer
+#endif
+
+/* TIMER K1-K3, slots 51-54 (thread_x64.cc; slot
+   52 dom_k10_x64.cc), provided only with KRAKEN_ALARM_SLOTS (build.sh: the
+   test images that call them) until scc emits their callers; without it
+   each is absent (runtime_x64.cc), and 49-50 are absent in every image.
+   home_core(): the caller's home core (Cpu::index). spawn_flags(tcb,
+   flags, core): on a TCB still in kThreadInit, before its spawn:
+   kSpawnMayArm grants may-arm (its own word), kSpawnCore asks for home core
+   `core` (refused unless it is the caller's core; a child so pinned stays
+   on it, which spawn placement then leaves alone); -1 if refused. With DOMAINS only the timer domain's threads may
+   give either flag, on TCBs their domain made (alarm_register's word).
+   alarm_rearm(d_us) (slot 54), on the caller's home with interrupts
+   masked, one step: -1, changing nothing, unless the thread holds may-arm
+   and d_us is kAlarmNone or at most kAlarmMaxUs; else the pending alarm
+   taken out whatever its deadline; the thread's clock read: its origin
+   (the TSC at its first rearm) and the microseconds the rearms returned so
+   far, S; the return e, the whole microseconds since the origin less S,
+   at most kAlarmCapUs, added to S; unless d_us is kAlarmNone, the alarm
+   armed for the first timer interrupt at or after the origin plus
+   (S before the call + d_us) microseconds, rounded up to a tick. So the
+   returns never sum to more than the time since the origin, and fall
+   short of it by under 1 us after a return below kAlarmCapUs. */
+constexpr uint64_t kAlarmMaxUs = uint64_t{1} << 32;
+constexpr uint64_t kAlarmNone = ~uint64_t{0};
+#if defined(KRAKEN_ALARM_TEST_CAP) && KRAKEN_ALARM_TEST_CAP
+constexpr uint64_t kAlarmCapUs = 1000;  // ALARM_TEST_CAP=1 (build.sh): the saturation self-test's image only
+#else
+constexpr uint64_t kAlarmCapUs = uint64_t{1} << 32;
+#endif
+constexpr uint64_t kSpawnMayArm = 1, kSpawnCore = 2;
+extern "C" {
+KRAKEN_SCC_ABI uint64_t SccRtHomeCore();
+KRAKEN_SCC_ABI int64_t SccRtSpawnFlags(uint64_t tcb, uint64_t flags, uint64_t core);
+KRAKEN_SCC_ABI int64_t SccRtAlarmRearm(uint64_t d_us);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* alarm_register(h_T) (slot 52): the timer domain's name, set once by a
+   root thread; -1 for root's own handle, a word that is no handle, a
+   caller whose HOME is not root, or a second call. */
+KRAKEN_SCC_ABI int64_t SccRtAlarmRegister(uint64_t h);
+#endif
+}
 
 /* The kernel's routines in slot order (scc: `struct scc_kabi`): one
    KRAKEN_SCC_ABI routine per slot, which the loader copies into each unit's
@@ -129,7 +290,7 @@ bool CheckUnitKabi(const SccUnitKabi* table);
    routine[0 .. slot_count). */
 void FillUnitKabi(SccUnitKabi* table);
 
-/* The heap counter (R6.8): one per image, in scc's 16-byte cells, shared by
+/* The heap counter: one per image, in scc's 16-byte cells, shared by
    scc_rt_alloc and device-memory creation. In a raw unit the counter is the
    kernel's: scc drops its own runtime data, scc_rt_heap_use with it, and
    calls the kernel's scc_rt_alloc. The budget is HEAP_MB MiB (build.sh) as
@@ -138,7 +299,15 @@ void FillUnitKabi(SccUnitKabi* table);
    that crosses the budget. HeapCharge is creation's: it adds `cells` only if
    the total stays within the budget, and otherwise adds nothing and returns
    false, so a refused creation charges nothing. Any CPU; atomic. */
-bool HeapCharge(uint64_t cells);
+extern "C" bool HeapCharge(uint64_t cells);  // runtime.asm
+/* scc_rt_alloc (slot 0) in images without DOMAINS: runtime.asm's
+   SccRtAllocFast, scc_rt_alloc's usual case with no call (the checks, the
+   charge, the bump, the zeroing and the header), which goes on to the C++
+   SccRtAlloc (runtime_x64.cc) for every other case before it charges
+   anything. With DOMAINS the slot is SccRtAlloc itself (the domain's
+   admission first: dom_alloc_x64.h). */
+extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u);
+extern "C" KRAKEN_SCC_ABI uint64_t SccRtAllocFast(uint64_t h, uint64_t k, uint64_t u);
 uint64_t HeapUse();     // cells charged so far
 uint64_t HeapBudget();  // the budget in cells
 // Sets the budget, for the device-memory self-test, which lowers it to just
@@ -157,6 +326,19 @@ constexpr uint64_t kAbortStack = 3;
    `slot`, called from the unit's return address ret: a fault frame, a line
    saying why, and the unit ends (on the kernel stack). */
 [[noreturn]] void UnitFault(uint64_t slot, uint64_t ret, const char* why);
+#if KRAKEN_UNPARK_SELFTEST
+/* UNPARK_SELFTEST (build.sh): the unpark self-test on t, before its thread
+   runs; ends the unit (runtime_x64.cc). */
+[[noreturn]] void UnparkSelfTest(struct SccTcb* t);
+#endif
+#if KRAKEN_ALLOC_SELFTEST
+/* ALLOC_SELFTEST=1 (build.sh): the allocation fast path's self-test, at
+   boot before the unit's thread runs (alloc_selftest_x64.cc). */
+void AllocSelfTest();
+#define KRAKEN_ALLOC_SELFTEST_RUN() AllocSelfTest()
+#else
+#define KRAKEN_ALLOC_SELFTEST_RUN()
+#endif
 
 /* The unit's return address of the routine call in progress: every
    routine is entered through its slot's entry (runtime_x64.cc,
@@ -199,18 +381,57 @@ struct GprBlock {
    TCB's first kSccTcbFieldBytes bytes and, in a spawned thread, up to
    kSccMaxSpawnArgs scalar argument words right after them (Term.tcbLayout;
    pointer argument words go below the object header, at negative offsets).
-   Nothing in compiled code touches the TCB beyond kSccTcbCompilerBytes. */
+   Right after them is ACTING (the acting domain: the
+   domain a thread acts as; scc's own/mine/new read it, Tcb.acting), the
+   last word of the compiler-visible prefix (TCB v2: 152 -> 160 bytes, one
+   word; no earlier offset moves). Nothing in compiled code touches the TCB
+   beyond kSccTcbCompilerBytes. */
 constexpr uint64_t kSccTcbFieldBytes = 104;
 constexpr uint64_t kSccMaxSpawnArgs = 6;
-constexpr uint64_t kSccTcbCompilerBytes = kSccTcbFieldBytes + 8 * kSccMaxSpawnArgs;
+constexpr uint64_t kSccTcbActing = kSccTcbFieldBytes + 8 * kSccMaxSpawnArgs;  // 152
+constexpr uint64_t kSccTcbCompilerBytes = kSccTcbActing + 8;                 // 160
+
+/* A thread's state in the kernel (the AArch64 twin's ThreadState,
+   thread_a64.h). */
+enum ThreadState : uint64_t {
+  kThreadAllocated = 1,  // its slot is handed out (AllocSlot)
+  kThreadInit = 2,       // its stack is taken
+  kThreadRunnable = 3,   // on a run queue
+  kThreadRunning = 4,
+  kThreadBlocked = 5,    // parked without a permit
+  kThreadExited = 6, kThreadKilled = 7,  // 7: DOMAINS K5, reaped (the lazy reap, thread_x64.cc)
+};
+
+/* How a thread that is not running was left, so how it resumes. */
+enum SavedContext : uint32_t {
+  kSavedNone = 0,       // running, or never run and not yet set up
+  kSavedAtCall = 1,     // inside a routine call: the slot entry saved its
+                        // callee-saved registers and rsp; it resumes at
+                        // the routine's return
+  kSavedFull = 2,       // a new thread: every register in the TCB, its
+                        // extended state the initial image;
+                        // RuntimeEnterThread starts it
+  kSavedAtYield = 3,    // as kSavedAtCall, but the routine had returned
+                        // (a yield at its return, thread_x64.h): its
+                        // results (rax, rdx, rcx) are in the TCB too
+  kSavedPreempted = 4,  // preempted in thread code at an interrupt's end
+                        // (thread_x64.h, "Preemption"): every register in
+                        // the TCB, its extended state in a save area
+                        // (SccTcb::xstate); RuntimeEnterThread resumes it
+};
 
 /* A thread's TCB (scc: Tcb). The %fs base holds its address; a raw unit's
-   ThreadId is that address. Its first part is scc's (the fields, then the
-   argument words); the rest is this kernel's: the saved registers and, last,
-   the XSAVE area, whose size depends on the CPU and XCR0 (XsaveAreaBytes), so
-   a TCB takes sizeof(SccTcb) + XsaveAreaBytes() bytes. The offsets here are
+   ThreadId is that address. It lies kTcbPrefix bytes into its slot
+   (windows_x64.h), below it its object header (tcb - 8). Its first part is
+   scc's (the fields, then the argument words); the rest is this kernel's:
+   the saved registers and the kernel's record of the thread. A TCB holds
+   no XSAVE area: a cooperative switch needs no vector state (every vector
+   register is caller-saved at a call) and keeps only MXCSR and the x87
+   control word, in the TCB; a preempted thread's extended state is in a
+   save area of its CPU's pool while it is preempted (thread_x64.h,
+   "Preemption"), so a TCB takes sizeof(SccTcb) bytes. The offsets here are
    repeated in runtime.asm (thread_*); keep the two in step. */
-struct SccTcb {
+struct alignas(64) SccTcb {
   uint64_t self;         // the TCB's own address (%fs:0)
   uint64_t stack_limit;  // lowest address the stack may use (%fs:8)
   uint64_t permit;       // park permit, 0 or 1
@@ -227,15 +448,52 @@ struct SccTcb {
                          // null (%fs:96)
   uint64_t args[kSccMaxSpawnArgs];  // a spawned thread's scalar argument
                                     // words (%fs:104 + 8*i)
-  uint64_t kernel_reserved;         // padding; free for the kernel
+  uint64_t acting;                  // ACTING: 0 = acting as HOME;
+                                    // else the name word of the domain a
+                                    // build runs as (DOMAINS K10); only
+                                    // the kernel writes it
   union {                           // saved general-purpose registers
     uint64_t gpr[16];
     GprBlock gprs;
   };
   uint64_t rip;
   uint64_t rflags;
-  alignas(64) uint8_t xsave[];      // XSAVE area (standard format),
-                                    // XsaveAreaBytes() long
+  // The kernel's record of the thread; compiled code never touches it.
+  ThreadState state;
+  SavedContext saved;               // how it resumes (when not running)
+  uint32_t cpu_home;                // the CPU (dense index) that alone
+                                    // makes it runnable: its wakes go to
+                                    // that CPU's lists; set at its spawn
+  RqNode rq;                        // its run-queue words (sched_eevdf.h;
+                                    // weight 0 until it first joins)
+  SccTcb* wake_next;                // its CPU's wake list (Cpu::wake_head)
+  uint64_t remote_link;             // 0, or a remote unpark's request:
+                                    // claimed (lock cmpxchg 0 -> 1) by the
+                                    // unparker, then next | 1 on its home's
+                                    // remote list (TCBs sit at multiples
+                                    // of 64); cleared (xchg) by the home
+                                    // when it applies the request
+  const uint8_t* xstate;            // the XSAVE image (standard format)
+                                    // RuntimeEnterThread restores: the
+                                    // initial image (InitialXstate) for a
+                                    // new thread, its save area while
+                                    // preempted; stale otherwise
+  uint32_t mxcsr;                   // MXCSR and the x87 control word
+  uint16_t fcw;                     // while not running (all but a
+                                    // preempted thread load them from here)
+  uint16_t kernel_code;             // 1: the thread started in the kernel's
+                                    // image (a kernel-made or self-test
+                                    // thread), so it may be preempted
+                                    // there (thread_x64.h)
+  uint64_t kernel_spare[4];         // free for the kernel; 0
+  // TCB v2 (X24): appended, so no offset above moves.
+  uint64_t home;                    // HOME: the name word of the thread's
+                                    // domain (DOMAINS images; 0 otherwise)
+  uint64_t drive_flags;             // bit 0: at_safe_point (DRIVE_POLICY,
+                                    // thread_x64.cc, "The drive"); moved
+                                    // out of the compiler-visible prefix
+                                    // (kept out of scc's view)
+  uint64_t kernel_spare2[6];        // free for the kernel; 0
 };
 static_assert(offsetof(SccTcb, self) == 0);
 static_assert(offsetof(SccTcb, stack_limit) == 8);
@@ -252,10 +510,14 @@ static_assert(offsetof(SccTcb, ckpt) == 88);
 static_assert(offsetof(SccTcb, kabi) == 96);
 
 static_assert(offsetof(SccTcb, args) == kSccTcbFieldBytes);
-// The kernel's part must not overlap the argument words.
-static_assert(offsetof(SccTcb, kernel_reserved) >= kSccTcbCompilerBytes);
+// ACTING is the word right after the argument words, the prefix's last;
+// the kernel's part must not overlap the prefix.
+static_assert(offsetof(SccTcb, acting) == kSccTcbActing && kSccTcbActing == 152 &&
+              kSccTcbCompilerBytes == 160);
+static_assert(offsetof(SccTcb, gpr) >= kSccTcbCompilerBytes);
 
-// runtime.asm's thread_gpr_block, thread_rip, thread_rflags, thread_xsave.
+// runtime.asm's thread_gpr_block, thread_rip, thread_rflags, thread_xstate,
+// thread_mxcsr, thread_fcw.
 static_assert(offsetof(SccTcb, gpr) == 160);
 // The slot entries (runtime_x64.cc, SccKabiEntry) and SccRtGrow
 // (runtime.asm) store these at %fs offsets.
@@ -265,27 +527,83 @@ static_assert(offsetof(SccTcb, gprs.rbx) == 184 && offsetof(SccTcb, gprs.rbp) ==
               offsetof(SccTcb, gprs.r15) == 280);
 static_assert(offsetof(SccTcb, rip) == 288);
 static_assert(offsetof(SccTcb, rflags) == 296);
-static_assert(offsetof(SccTcb, xsave) == 320);
-// XSAVE/XRSTOR fault on an area that is not 64-byte aligned, so a TCB must
-// be too (AllocThread).
-static_assert(offsetof(SccTcb, xsave) % 64 == 0);
+static_assert(offsetof(SccTcb, state) == 304 && offsetof(SccTcb, saved) == 312 &&
+              offsetof(SccTcb, cpu_home) == 316 && offsetof(SccTcb, rq) == 320 && offsetof(SccTcb, wake_next) == 384 &&
+              offsetof(SccTcb, remote_link) == 392);
+static_assert(offsetof(SccTcb, xstate) == 400 && offsetof(SccTcb, mxcsr) == 408 &&
+              offsetof(SccTcb, fcw) == 412 && offsetof(SccTcb, kernel_code) == 414);
+// A TCB lies at a multiple of 64 (AllocSlot: kTcbPrefix is a multiple of 64,
+// a slot of 4096), so the kernel's stack state after it does too.
 static_assert(alignof(SccTcb) == 64);
-static_assert(sizeof(SccTcb) == 320);
+static_assert(offsetof(SccTcb, kernel_spare) == 416 && offsetof(SccTcb, home) == 448 &&
+              offsetof(SccTcb, drive_flags) == 456);
+static_assert(offsetof(SccTcb, drive_flags) >= kSccTcbCompilerBytes, "at_safe_point is kernel-only");
+static_assert(sizeof(SccTcb) == 512);
 
 /* Bytes of the XSAVE area for the components enabled in XCR0 (CPUID leaf
    0xD, subleaf 0, EBX). */
 uint64_t XsaveAreaBytes();
+/* The XSAVE area's legacy part: MXCSR at offset 24 (and the x87 control
+   word at 0), MXCSR's and the control word's reset values, and the legacy
+   part with the header. */
+constexpr uint32_t kXsaveMxcsrDefault = 0x1F80;  // MXCSR's reset value
+constexpr uint16_t kX87ControlDefault = 0x037F;  // FNINIT's control word
+constexpr uint64_t kXsaveMxcsrOffset = 24;       // in the legacy (FXSAVE) area
+constexpr uint64_t kXsaveLegacyAndHeaderBytes = 512 + 64;
+/* The XSAVE image every new thread starts from (runtime_x64.cc): made once,
+   read-only after, shared by all threads. */
+const uint8_t* InitialXstate();
+/* A new thread's extended state: the initial image, MXCSR's and the x87
+   control word's reset values. */
+void InitThreadXstate(struct SccTcb* t);
+/* The colour of the ThreadIds a thread whose bad mask is bad_mask receives,
+   and the ThreadId of the thread whose TCB is t for it (runtime_x64.cc). */
+uint64_t GoodColourOf(uint64_t bad_mask);
+uint64_t ThreadIdOf(const SccTcb* t, uint64_t bad_mask);
 
 struct SccStartBlock;  // start.h
 
+/* The next slot of the slot window (windows_x64.h), set up: the pages that
+   hold its prefix and TCB taken from the page allocator, zeroed, and mapped
+   (every CPU sees them), the object header `header` at tcb - 8, the
+   kernel's record (state kThreadAllocated, saved kSavedNone, no links) and
+   self; only then does the high-water mark (gSlotWindowBounds) pass it, so
+   unpark takes the TCB only once it is set up. Returns the TCB. A unit
+   request (`unit`: the pages come from PageAllocForUnit, all checked for
+   first) returns nullptr, with nothing changed, when its pages would enter
+   the reserve or the window is full; a kernel request PANICs then. Any
+   CPU; not from an interrupt handler. */
+SccTcb* AllocSlot(uint64_t header, bool unit);
+/* AllocSlot's publication of t (smp_ord_x64.asm): the header at t - 8,
+   self, state, saved and rq, then the high-water mark := mark, in that
+   order, all plain stores (smp_ord_x64.h checks the offsets). */
+extern "C" KRAKEN_SCC_ABI void SlotPublish(SccTcb* t, uint64_t header, uint64_t mark);
+/* Whether a, a ThreadId with its colour stripped, is the TCB of a slot
+   AllocSlot has handed out: kTcbPrefix bytes into a slot below the mark
+   (ord_x64.asm; the mark is loaded with one MOV). */
+extern "C" KRAKEN_SCC_ABI bool IsSlotTcb(uint64_t a);
+/* Pages a slot has mapped: the prefix, the TCB and the kernel's stack
+   state, rounded up. */
+uint64_t SlotPages();
+
 /* A new thread on this CPU that starts at entry (a unit's scc_rt_main) with
-   %rdi = its TCB and %rsi = start, the start block (start.h, Entry). */
+   %rdi = its TCB and %rsi = start, the start block (start.h, Entry): a
+   kernel slot (AllocSlot) whose header is that of the TCB object scc's
+   spawn makes for a thread with no argument words. */
 SccTcb* AllocThread(const void* entry, const SccStartBlock* start);
+/* Whether a lies in the kernel's own image, as loaded (stub_x64.cc). */
+bool InKernelImage(uint64_t a);
+#if KRAKEN_THREAD_SELFTEST == 1
+/* THREAD_SELFTEST=1 (build.sh): after main's slot (main is its TCB), hands
+   out 10 000 kernel slots and one unit slot and checks their layout, prints
+   a line per check, and returns (runtime_x64.cc). */
+void ThreadSlotSelfTest(SccTcb* main);
+#endif
 void EnterThread(SccTcb* tcb);
 
 /* scc_rt_unpark(t) (slot 4, runtime_x64.cc): sets t's park permit with a
    release store; the kernel may call it from an interrupt handler. */
-KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t);
+extern "C" KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t);  // smp_ord_x64.asm
 
 /* Handler context: a unit's code running as an interrupt handler (an scc
    handler bound to a line), on this CPU's interrupt stack (IST 1). Its rsp
@@ -303,27 +621,437 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t);
    store and before any stack switch. It uses only r11 (no argument
    register, and free at a call under System V). */
 extern "C" const uint64_t gIsrStackBytes;  // stub_x64.cc: IST 1's size
+/* SccKabiLeaf24 (runtime_x64.cc): the body planned for `counter` (slot 24,
+   counter's planned ABI), a leaf like slot 4's entry:
+   rdtsc into rax as one 64-bit value; writes no memory, no %fs, switches no
+   stack, uses only rax and rdx (both caller-saved under System V), so it is
+   handler-safe with no guard. RUNTIME ONLY until the 26-slot migration
+   lands with the cw3 regeneration: it is in no unit's table
+   (kSccKabiSlotCount stays 24), so no unit can reach it; kernel threads and
+   the timer self-test (TIMER_SELFTEST, build.sh) call it directly. */
+extern "C" KRAKEN_SCC_ABI uint64_t SccKabiLeaf24();
 #define KRAKEN_KABI_GUARD(n)                                            \
   "  movq %gs:16, %r11\n  cmpq %r11, %rsp\n  jae 1f\n"                  \
   "  subq gIsrStackBytes(%rip), %r11\n  cmpq %r11, %rsp\n  jb 1f\n"     \
   "  movl $" #n ", %edi\n  movq (%rsp), %rsi\n  jmp SccKabiFromHandler\n" \
   "1:\n"
+/* The rule for every routine that can block (thread_x64.h): it blocks only
+   at its entry, before it changes anything, since a thread that blocks
+   keeps no kernel frame (one kernel stack per CPU) and resumes at its
+   routine's return; what is left to do then (park: take the permit) is
+   the scheduler's. */
 /* A slot's full entry (runtime_x64.cc, SccKabiEntry), as assembler text:
    the symbol `name`, slot n's guard, the unit's callee-saved registers and
-   rsp into the TCB, the kernel stack, `callq target`, and back. */
+   rsp into the TCB, the kernel stack, `callq target`, and back. If this
+   CPU's reschedule flag is set when the routine returns (Cpu::resched, at
+   gs:104: a blocked thread was unparked, thread_x64.h), the results (rax,
+   rdx, rcx) go into the TCB's register block and ThreadYieldAtReturn may
+   run another thread first; this thread then resumes with them there. */
+extern "C" void ThreadYieldAtReturn();
+/* DRIVE_POLICY (thread_x64.cc, "The drive"): a full routine's entry ends a
+   live drive, on the kernel stack before the call: drive_active (KRAKEN_GS_DRIVE_ACTIVE)
+   0, then DR7 0, with interrupts masked between (an interrupt between the
+   two would find no drive and leave DR7 armed in its handler), the
+   reschedule flag (gs:104) set so that the routine's return yields, at a
+   safe point, and the count (drive_routine_end). Only r11 and the kernel stack. The
+   re-drive entry stays queued and finds no drive when it fires.
+   THREAD_NEG=drive_no_end (KRAKEN_THREAD_NEG=6), a negative control, sets
+   only the reschedule flag: the drive stays live into the routine and its
+   return's yield, so that switch out must end it instead
+   (DriveEndAtSwitchOut, counted as a switch end). */
+/* drive_active's %gs offset, and drive_routine_end's 16 past it (static_assert in
+   thread_x64.cc): the drive's fields come last in Cpu (x64.h), after the SMP ones. */
+#define KRAKEN_DRIVE_ACTIVE_OFF 840
+#define KRAKEN_GS_DRIVE_ACTIVE "%gs:840"
+#define KRAKEN_GS_DRIVE_ROUTINE_END "%gs:856"
+#if KRAKEN_DRIVE_POLICY && KRAKEN_THREAD_NEG == 6
+#define KRAKEN_DRIVE_END_AT_ENTRY                                             \
+  "  cmpq $0, " KRAKEN_GS_DRIVE_ACTIVE "\n  je 4f\n  movq $1, %gs:104\n4:\n"
+#elif KRAKEN_SCHED_DRIVE
+/* SCHED_DRIVE: the reschedule flag at EVERY full routine entry, so
+   that every return goes through ThreadYieldAtReturn, which arms the next
+   stops when it returns into unit code (DriveYieldStays3). */
+#define KRAKEN_DRIVE_END_AT_ENTRY                                             \
+  "  movq $1, %gs:104\n  cmpq $0, " KRAKEN_GS_DRIVE_ACTIVE "\n  je 4f\n  pushfq\n  cli\n"         \
+  "  movq $0, " KRAKEN_GS_DRIVE_ACTIVE "\n  xorl %r11d, %r11d\n  movq %r11, %dr7\n"              \
+  "  incq " KRAKEN_GS_DRIVE_ROUTINE_END "\n  popfq\n4:\n"
+#elif KRAKEN_DRIVE_POLICY
+#define KRAKEN_DRIVE_END_AT_ENTRY                                             \
+  "  cmpq $0, " KRAKEN_GS_DRIVE_ACTIVE "\n  je 4f\n  pushfq\n  cli\n  movq $0, " KRAKEN_GS_DRIVE_ACTIVE "\n"          \
+  "  xorl %r11d, %r11d\n  movq %r11, %dr7\n  movq $1, %gs:104\n"              \
+  "  incq " KRAKEN_GS_DRIVE_ROUTINE_END "\n  popfq\n4:\n"
+#else
+#define KRAKEN_DRIVE_END_AT_ENTRY ""
+#endif
 #define KRAKEN_KABI_ENTRY_CALL(name, n, target)                               \
   ".globl " name "\n" name ":\n"                                              \
   KRAKEN_KABI_GUARD(n)                                                        \
   "  movq %rbx, %fs:184\n  movq %rbp, %fs:208\n  movq %r12, %fs:256\n"        \
   "  movq %r13, %fs:264\n  movq %r14, %fs:272\n  movq %r15, %fs:280\n"        \
   "  movq %rsp, %fs:216\n  movq %gs:0, %rsp\n"                                \
+  KRAKEN_DRIVE_END_AT_ENTRY KRAKEN_KABI_COLOUR(n)                              \
   "  callq " target "\n"                                                      \
-  "  movq %fs:216, %rsp\n"                                                    \
+  "  cmpq $0, %gs:104\n  jne 2f\n"                                           \
+  "3:\n  movq %fs:216, %rsp\n"                                               \
   "  movq %fs:184, %rbx\n  movq %fs:208, %rbp\n  movq %fs:256, %r12\n"        \
   "  movq %fs:264, %r13\n  movq %fs:272, %r14\n  movq %fs:280, %r15\n"        \
-  "  ret\n"
+  "  ret\n"                                                                   \
+  "2:\n  movq %rax, %fs:160\n  movq %rdx, %fs:168\n  movq %rcx, %fs:176\n"     \
+  "  callq ThreadYieldAtReturn\n"                                             \
+  "  movq %fs:160, %rax\n  movq %fs:168, %rdx\n  movq %fs:176, %rcx\n"        \
+  "  jmp 3b\n"
 /* The guard's fault: slot n was called from handler context, at the
    unit's return address ret. Never returns. */
 extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, uint64_t ret);
+
+#include "dom_alloc_x64.h"  // DOMAINS K4: the allocation hooks (none without DOMAINS)
+#include "windows_x64.h"    // kColourMask, kInitialBadMask, KRAKEN_IRM
+
+/* COLOURS=1 (build.sh, KRAKEN_COLOURS): reference colours (start.h,
+   "Placement"; windows_x64.h, kColourMask) from birth, stripped at entry.
+   Every macro here is empty, or the identity, without COLOURS, so that an
+   image built without it is the same as before.
+   - Colour at birth: a routine that hands a thread a new heap
+     reference ORs in that thread's good colour (GoodColourOf of its bad
+     mask, %fs:48). scc_rt_alloc's result is the only such reference (the
+     domain allocator only charges; spawn's ThreadIds take ThreadIdOf).
+     COLOUR_NEG=alloc0 (a test build) leaves it uncoloured.
+   - Strip at entry: a full slot entry, on the kernel stack, strips the
+     colour of each argument register its slot lists as a heap reference
+     (KRAKEN_KABI_REFS_<n>, a mask of rdi, rsi, rdx, rcx, r8, r9 as bits 0
+     to 5), when the word is a lower-half one (an upper-half word is not a
+     coloured reference and stays as it is). Arguments that the routine
+     stores as roots (spawn's words, rebind's environment) or hands back
+     (mine's p) are not listed: they keep their colour.
+   - Device addresses never carry a colour: a full entry ends the
+     unit with slot n's fault, "coloured device address", when an argument
+     register its slot lists in KRAKEN_KABI_DC_<n> is a lower-half word with
+     a colour. Only r11 and the argument register itself are touched. The
+     leaf entries of slots 16, 20, 22 and 23 never take a coloured word:
+     the lend pool lies below 2^44, so a coloured q, bus or token fails
+     their pool test, and a coloured dev fails their compare with the word
+     the buffer was made for, and both go on to the full entry. */
+#define KRAKEN_KABI_REFS_0 0
+#define KRAKEN_KABI_REFS_1 0
+#define KRAKEN_KABI_REFS_2 1   /* print(p, n): p */
+#define KRAKEN_KABI_REFS_3 0
+#define KRAKEN_KABI_REFS_4 1   /* unpark(t): its own entry strips t */
+#define KRAKEN_KABI_REFS_5 0
+#define KRAKEN_KABI_REFS_6 0
+#define KRAKEN_KABI_REFS_7 0
+#define KRAKEN_KABI_REFS_8 0
+#define KRAKEN_KABI_REFS_9 0
+#define KRAKEN_KABI_REFS_10 0
+#define KRAKEN_KABI_REFS_11 0
+#define KRAKEN_KABI_REFS_12 1  /* thread_init(tcb): the ThreadId */
+#define KRAKEN_KABI_REFS_13 1  /* spawn(tcb, ...): the ThreadId; arg and the words are stored */
+#define KRAKEN_KABI_REFS_14 0
+#define KRAKEN_KABI_REFS_15 0
+#define KRAKEN_KABI_REFS_16 0
+#define KRAKEN_KABI_REFS_17 0  /* rebind: the environment is stored as a root */
+#define KRAKEN_KABI_REFS_18 0
+#define KRAKEN_KABI_REFS_19 0
+#define KRAKEN_KABI_REFS_20 0
+#define KRAKEN_KABI_REFS_21 0
+#define KRAKEN_KABI_REFS_22 0
+#define KRAKEN_KABI_REFS_23 0
+#define KRAKEN_KABI_REFS_24 0
+#define KRAKEN_KABI_REFS_25 0
+#define KRAKEN_KABI_REFS_26 0  /* 26-36: handles and names are record words, never coloured */
+#define KRAKEN_KABI_REFS_27 0
+#define KRAKEN_KABI_REFS_28 0
+#define KRAKEN_KABI_REFS_29 0
+#define KRAKEN_KABI_REFS_30 0
+#define KRAKEN_KABI_REFS_31 0
+#define KRAKEN_KABI_REFS_32 0
+#define KRAKEN_KABI_REFS_33 0  /* mine(p): p is handed back as it came */
+#define KRAKEN_KABI_REFS_34 0  /* dom spawn: the words are stored */
+#define KRAKEN_KABI_REFS_35 0
+#define KRAKEN_KABI_REFS_36 0
+#define KRAKEN_KABI_REFS_37 0
+#define KRAKEN_KABI_REFS_38 0
+#define KRAKEN_KABI_REFS_39 0  /* 39-48 (DOMAINS_OPASS): no heap reference or ThreadId argument */
+#define KRAKEN_KABI_REFS_40 0
+#define KRAKEN_KABI_REFS_41 0
+#define KRAKEN_KABI_REFS_42 0
+#define KRAKEN_KABI_REFS_43 0
+#define KRAKEN_KABI_REFS_44 0
+#define KRAKEN_KABI_REFS_45 0
+#define KRAKEN_KABI_REFS_46 0
+#define KRAKEN_KABI_REFS_47 0
+#define KRAKEN_KABI_REFS_48 0
+#define KRAKEN_KABI_REFS_49 0  /* 49, 50: no routine */
+#define KRAKEN_KABI_REFS_50 0
+#define KRAKEN_KABI_REFS_51 0
+#define KRAKEN_KABI_REFS_52 0  /* alarm_register(h_T): a handle, a record word */
+#define KRAKEN_KABI_REFS_53 1  /* spawn_flags(tcb, flags, core): the ThreadId */
+#define KRAKEN_KABI_REFS_54 0
+#define KRAKEN_KABI_DC_0 0
+#define KRAKEN_KABI_DC_1 0
+#define KRAKEN_KABI_DC_2 0
+#define KRAKEN_KABI_DC_3 0
+#define KRAKEN_KABI_DC_4 0
+#define KRAKEN_KABI_DC_5 0
+#define KRAKEN_KABI_DC_6 0
+#define KRAKEN_KABI_DC_7 0
+#define KRAKEN_KABI_DC_8 0
+#define KRAKEN_KABI_DC_9 0
+#define KRAKEN_KABI_DC_10 0
+#define KRAKEN_KABI_DC_11 0
+#define KRAKEN_KABI_DC_12 0
+#define KRAKEN_KABI_DC_13 0
+#define KRAKEN_KABI_DC_14 1    /* devmem_create(dev, bytes, align) */
+#define KRAKEN_KABI_DC_15 3    /* devmem_map(dev, base) */
+#define KRAKEN_KABI_DC_16 3    /* devmem_unmap(dev, bus) */
+#define KRAKEN_KABI_DC_17 0
+#define KRAKEN_KABI_DC_18 1    /* ln_try(dev, k) */
+#define KRAKEN_KABI_DC_19 1    /* ln_new(dev, k) */
+#define KRAKEN_KABI_DC_20 3    /* lend(dev, q) */
+#define KRAKEN_KABI_DC_21 1    /* lend_try(dev, k) */
+#define KRAKEN_KABI_DC_22 1    /* take_back(token, k) */
+#define KRAKEN_KABI_DC_23 3    /* devmap_o(dev, q) */
+#define KRAKEN_KABI_DC_24 0
+#define KRAKEN_KABI_DC_25 0
+#define KRAKEN_KABI_DC_26 0
+#define KRAKEN_KABI_DC_27 0
+#define KRAKEN_KABI_DC_28 0
+#define KRAKEN_KABI_DC_29 0
+#define KRAKEN_KABI_DC_30 0
+#define KRAKEN_KABI_DC_31 0
+#define KRAKEN_KABI_DC_32 0
+#define KRAKEN_KABI_DC_33 0
+#define KRAKEN_KABI_DC_34 0
+#define KRAKEN_KABI_DC_35 0
+#define KRAKEN_KABI_DC_36 0
+#define KRAKEN_KABI_DC_37 0
+#define KRAKEN_KABI_DC_38 0
+#define KRAKEN_KABI_DC_39 0
+#define KRAKEN_KABI_DC_40 0
+#define KRAKEN_KABI_DC_41 0
+#define KRAKEN_KABI_DC_42 0
+#define KRAKEN_KABI_DC_43 1    /* dom_kdecl(dev, h, cap) */
+#define KRAKEN_KABI_DC_44 0
+#define KRAKEN_KABI_DC_45 0
+#define KRAKEN_KABI_DC_46 0
+#define KRAKEN_KABI_DC_47 1    /* ln_new_v(dev, k), as ln_new */
+#define KRAKEN_KABI_DC_48 1    /* take_back_v(token, k), as take_back */
+#define KRAKEN_KABI_DC_49 0
+#define KRAKEN_KABI_DC_50 0
+#define KRAKEN_KABI_DC_51 0
+#define KRAKEN_KABI_DC_52 0
+#define KRAKEN_KABI_DC_53 0
+#define KRAKEN_KABI_DC_54 0
+/* KABI_COLOUR_NEG=n (a test build, with KABI_COLOUR_SELFTEST): slot n's
+   entry keeps its argument's colour, so the self-test must fail there. */
+#if defined(KRAKEN_KABI_COLOUR_NEG) && KRAKEN_KABI_COLOUR_NEG == 2
+#undef KRAKEN_KABI_REFS_2
+#define KRAKEN_KABI_REFS_2 0
+#elif defined(KRAKEN_KABI_COLOUR_NEG) && KRAKEN_KABI_COLOUR_NEG == 12
+#undef KRAKEN_KABI_REFS_12
+#define KRAKEN_KABI_REFS_12 0
+#elif defined(KRAKEN_KABI_COLOUR_NEG) && KRAKEN_KABI_COLOUR_NEG == 13
+#undef KRAKEN_KABI_REFS_13
+#define KRAKEN_KABI_REFS_13 0
+#endif
+#define KRAKEN_KABI_REFS_LIST                                                  \
+  KRAKEN_KABI_REFS_0, KRAKEN_KABI_REFS_1, KRAKEN_KABI_REFS_2, KRAKEN_KABI_REFS_3, \
+  KRAKEN_KABI_REFS_4, KRAKEN_KABI_REFS_5, KRAKEN_KABI_REFS_6, KRAKEN_KABI_REFS_7, \
+  KRAKEN_KABI_REFS_8, KRAKEN_KABI_REFS_9, KRAKEN_KABI_REFS_10, KRAKEN_KABI_REFS_11, \
+  KRAKEN_KABI_REFS_12, KRAKEN_KABI_REFS_13, KRAKEN_KABI_REFS_14, KRAKEN_KABI_REFS_15, \
+  KRAKEN_KABI_REFS_16, KRAKEN_KABI_REFS_17, KRAKEN_KABI_REFS_18, KRAKEN_KABI_REFS_19, \
+  KRAKEN_KABI_REFS_20, KRAKEN_KABI_REFS_21, KRAKEN_KABI_REFS_22, KRAKEN_KABI_REFS_23
+#define KRAKEN_KABI_REFS_LIST_DOM                                              \
+  KRAKEN_KABI_REFS_24, KRAKEN_KABI_REFS_25, KRAKEN_KABI_REFS_26, KRAKEN_KABI_REFS_27, \
+  KRAKEN_KABI_REFS_28, KRAKEN_KABI_REFS_29, KRAKEN_KABI_REFS_30, KRAKEN_KABI_REFS_31, \
+  KRAKEN_KABI_REFS_32, KRAKEN_KABI_REFS_33, KRAKEN_KABI_REFS_34, KRAKEN_KABI_REFS_35, \
+  KRAKEN_KABI_REFS_36, KRAKEN_KABI_REFS_37, KRAKEN_KABI_REFS_38
+#define KRAKEN_KABI_REFS_LIST_REST                                             \
+  KRAKEN_KABI_REFS_39, KRAKEN_KABI_REFS_40, KRAKEN_KABI_REFS_41, KRAKEN_KABI_REFS_42, \
+  KRAKEN_KABI_REFS_43, KRAKEN_KABI_REFS_44, KRAKEN_KABI_REFS_45, KRAKEN_KABI_REFS_46, \
+  KRAKEN_KABI_REFS_47, KRAKEN_KABI_REFS_48, KRAKEN_KABI_REFS_49, KRAKEN_KABI_REFS_50, \
+  KRAKEN_KABI_REFS_51, KRAKEN_KABI_REFS_52, KRAKEN_KABI_REFS_53, KRAKEN_KABI_REFS_54
+#if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
+/* The tables the entries are built from, one entry per slot of the routine
+   table (kSccKabiSlotCount in every image: a slot this image does not
+   provide has an entry that faults, and its row strips nothing). */
+constexpr uint8_t kKabiRefArgs[] = {
+    KRAKEN_KABI_REFS_LIST, KRAKEN_KABI_REFS_LIST_DOM, KRAKEN_KABI_REFS_LIST_REST,
+};
+/* The device-address table, built the same way. Every slot of the routine
+   table needs both KRAKEN_KABI_REFS_<n> and KRAKEN_KABI_DC_<n>: a missing
+   one is an undeclared name in its list, so the build fails (a new slot
+   adds its two macros and its list entries).
+   A register is never both a heap reference and a device address. */
+#define KRAKEN_KABI_DC_LIST                                                    \
+  KRAKEN_KABI_DC_0, KRAKEN_KABI_DC_1, KRAKEN_KABI_DC_2, KRAKEN_KABI_DC_3,       \
+  KRAKEN_KABI_DC_4, KRAKEN_KABI_DC_5, KRAKEN_KABI_DC_6, KRAKEN_KABI_DC_7,       \
+  KRAKEN_KABI_DC_8, KRAKEN_KABI_DC_9, KRAKEN_KABI_DC_10, KRAKEN_KABI_DC_11,     \
+  KRAKEN_KABI_DC_12, KRAKEN_KABI_DC_13, KRAKEN_KABI_DC_14, KRAKEN_KABI_DC_15,   \
+  KRAKEN_KABI_DC_16, KRAKEN_KABI_DC_17, KRAKEN_KABI_DC_18, KRAKEN_KABI_DC_19,   \
+  KRAKEN_KABI_DC_20, KRAKEN_KABI_DC_21, KRAKEN_KABI_DC_22, KRAKEN_KABI_DC_23
+#define KRAKEN_KABI_DC_LIST_DOM                                                \
+  KRAKEN_KABI_DC_24, KRAKEN_KABI_DC_25, KRAKEN_KABI_DC_26, KRAKEN_KABI_DC_27,   \
+  KRAKEN_KABI_DC_28, KRAKEN_KABI_DC_29, KRAKEN_KABI_DC_30, KRAKEN_KABI_DC_31,   \
+  KRAKEN_KABI_DC_32, KRAKEN_KABI_DC_33, KRAKEN_KABI_DC_34, KRAKEN_KABI_DC_35,   \
+  KRAKEN_KABI_DC_36, KRAKEN_KABI_DC_37, KRAKEN_KABI_DC_38
+#define KRAKEN_KABI_DC_LIST_REST                                               \
+  KRAKEN_KABI_DC_39, KRAKEN_KABI_DC_40, KRAKEN_KABI_DC_41, KRAKEN_KABI_DC_42,   \
+  KRAKEN_KABI_DC_43, KRAKEN_KABI_DC_44, KRAKEN_KABI_DC_45, KRAKEN_KABI_DC_46,   \
+  KRAKEN_KABI_DC_47, KRAKEN_KABI_DC_48, KRAKEN_KABI_DC_49, KRAKEN_KABI_DC_50,   \
+  KRAKEN_KABI_DC_51, KRAKEN_KABI_DC_52, KRAKEN_KABI_DC_53, KRAKEN_KABI_DC_54
+constexpr uint8_t kKabiDcArgs[] = {
+    KRAKEN_KABI_DC_LIST, KRAKEN_KABI_DC_LIST_DOM, KRAKEN_KABI_DC_LIST_REST,
+};
+constexpr bool KabiTablesDisjoint() {
+  for (uint64_t i = 0; i < kSccKabiSlotCount; ++i) {
+    if ((kKabiRefArgs[i] & kKabiDcArgs[i]) != 0 || kKabiRefArgs[i] > 63 || kKabiDcArgs[i] > 63) return false;
+  }
+  return true;
+}
+static_assert(sizeof(kKabiRefArgs) == kSccKabiSlotCount && sizeof(kKabiDcArgs) == kSccKabiSlotCount && KabiTablesDisjoint(),
+              "one entry per slot in each table; a register is a heap reference or a device address, not both");
+#define KRAKEN_COLOUR_STR_(x) #x
+#define KRAKEN_COLOUR_STR(x) KRAKEN_COLOUR_STR_(x)
+#define KRAKEN_KABI_STRIP_ONE(m, bit, r)                                       \
+  ".if ((" KRAKEN_COLOUR_STR(m) ") >> " #bit ") & 1\n"                          \
+  "  movq %" r ", %r11\n  shrq $47, %r11\n  jnz 5f\n"                          \
+  "  movabsq $0xFFFF8FFFFFFFFFFF, %r11\n  andq %r11, %" r "\n5:\n.endif\n"
+#define KRAKEN_KABI_DC_ONE(m, bit, r, n)                                       \
+  ".if ((" KRAKEN_COLOUR_STR(m) ") >> " #bit ") & 1\n"                          \
+  "  movq %" r ", %r11\n  shrq $44, %r11\n  jz 6f\n  cmpq $7, %r11\n  ja 6f\n"  \
+  "  movl $" #n ", %edi\n  callq SccKabiColouredDevice\n6:\n.endif\n"
+#define KRAKEN_KABI_COLOUR_V(refs, dc, n)                                      \
+  KRAKEN_KABI_DC_ONE(dc, 0, "rdi", n) KRAKEN_KABI_DC_ONE(dc, 1, "rsi", n)       \
+  KRAKEN_KABI_DC_ONE(dc, 2, "rdx", n) KRAKEN_KABI_DC_ONE(dc, 3, "rcx", n)       \
+  KRAKEN_KABI_DC_ONE(dc, 4, "r8", n) KRAKEN_KABI_DC_ONE(dc, 5, "r9", n)         \
+  KRAKEN_KABI_STRIP_ONE(refs, 0, "rdi") KRAKEN_KABI_STRIP_ONE(refs, 1, "rsi")   \
+  KRAKEN_KABI_STRIP_ONE(refs, 2, "rdx") KRAKEN_KABI_STRIP_ONE(refs, 3, "rcx")   \
+  KRAKEN_KABI_STRIP_ONE(refs, 4, "r8") KRAKEN_KABI_STRIP_ONE(refs, 5, "r9")
+#define KRAKEN_KABI_COLOUR(n) KRAKEN_KABI_COLOUR_V(KRAKEN_KABI_REFS_##n, KRAKEN_KABI_DC_##n, n)
+/* The fault a full entry takes for a coloured device address (colours_x64.cc):
+   slot's fault frame at the unit's return address. Never returns. */
+extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiColouredDevice(uint64_t slot);
+/* Colour at birth: a with the good colour of the running thread (%fs:48, its bad mask). */
+inline uint64_t ColourAtBirth(uint64_t a) {
+  uint64_t m;
+  __asm__ volatile("movq %%fs:48, %0" : "=r"(m));
+  return a | GoodColourOf(m);
+}
+#if defined(KRAKEN_COLOUR_NEG) && KRAKEN_COLOUR_NEG == 1
+#define KRAKEN_COLOUR_BIRTH(a) (a)  /* COLOUR_NEG=alloc0 */
+#else
+#define KRAKEN_COLOUR_BIRTH(a) ColourAtBirth(a)
+#endif
+/* A thread the kernel makes on its own (KernelSpawn) starts with the
+   initial bad mask, set explicitly rather than read from its zeroed slot. */
+void ColourInitMask(SccTcb* t);  // colours_x64.cc: t's bad mask := kInitialBadMask (before t is published)
+#define KRAKEN_COLOUR_INIT_MASK(t) ColourInitMask(t);
+#if defined(KRAKEN_GC_VERIFY) && KRAKEN_GC_VERIFY
+/* Rule BD5 (c) at dispatch (colours_x64.cc): the incoming thread's good
+   colour is its CPU's phase (the current one; the previous one is allowed
+   only while a handshake is open, which this kernel has none of). PANICs
+   otherwise. */
+void PhaseCheckDispatch(SccTcb* t);
+void PhaseThreadsCount(uint64_t* checked, uint64_t* bad, uint64_t* dispatches);
+#define KRAKEN_COLOUR_BD5(t) PhaseCheckDispatch(t);
+/* The idle invariant (colours_x64.cc): between sti and hlt at idle no %fs
+   reader runs, and %fs is still the TCB that last ran here; nothing may
+   move it while the CPU waits. The fs base is read before the wait and
+   checked after it; a change PANICs. */
+uint64_t IdleFsBefore();
+void IdleFsAfter(uint64_t before);
+void IdleFsReport();
+#define KRAKEN_COLOUR_IDLE_BEFORE() uint64_t idle_fs = IdleFsBefore();
+#define KRAKEN_COLOUR_IDLE_AFTER() IdleFsAfter(idle_fs);
+#define KRAKEN_COLOUR_IDLE_REPORT() IdleFsReport();
+/* The colour1 check (gcmark_x64.cc): raw, a reference word the walk found
+   (a root or a trace word), must carry exactly one colour bit if it is a
+   heap base or a ThreadId, and none otherwise. */
+void SccGcColour1(uint64_t raw);
+#define KRAKEN_GC_COLOUR1(raw) SccGcColour1(raw);
+void SccGcColour1Summary();
+#define KRAKEN_GC_COLOUR1_SUMMARY() SccGcColour1Summary();
+#endif
+#else
+#define KRAKEN_KABI_COLOUR(n) ""
+#define KRAKEN_COLOUR_BIRTH(a) (a)
+#define KRAKEN_COLOUR_INIT_MASK(t)
+#endif
+#if (defined(KRAKEN_COLOURS) && KRAKEN_COLOURS) || (defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS)
+#include "heal_ord_x64.h"  // HealLoad64, HealStore64: the phase word's accesses
+/* The phase word (colours_x64.cc under COLOURS=1, else heal_x64.cc): bits
+   44-46 the current good colour, bits 40-42 the previous one (0 until the
+   first flip), bits 0-39 the cycle count, bit 63 (kPhaseOpen) set while a
+   heal cycle's descriptor is published (heal_x64.h, HealCycleBegin). A
+   current colour of 0 is NO_CYCLE; under COLOURS=1 the word starts at the
+   first good colour (1 << 44, every thread's from birth) and only the drill
+   flips it, through PhasePublish. Release-published, acquire-read. One
+   publisher at a time: the thread that runs HealCycleBegin, PhasePublish
+   and HealCycleEnd, never two at once. */
+extern uint64_t gGcPhase;
+constexpr uint64_t kPhasePrevShift = 40;
+constexpr uint64_t kPhasePrevMask = uint64_t{7} << kPhasePrevShift;
+constexpr uint64_t kPhaseCycleMask = (uint64_t{1} << kPhasePrevShift) - 1;
+constexpr uint64_t kPhaseOpen = uint64_t{1} << 63;
+// The four fields are disjoint (heal_x64.cc asserts it): the cycle count below bit 40, the
+// colours above it, the open bit none of the three.
+constexpr uint64_t kPhaseBoot = uint64_t{1} << kColourShift;  // the first good colour, cycle 0
+inline uint64_t PhaseGood() { return HealLoad64(&gGcPhase) & kColourMask; }
+inline uint64_t PhasePrevGood() {
+  return (HealLoad64(&gGcPhase) & kPhasePrevMask) << (kColourShift - kPhasePrevShift);
+}
+inline uint64_t PhaseCycle() { return HealLoad64(&gGcPhase) & kPhaseCycleMask; }
+inline bool PhaseOpen() { return (HealLoad64(&gGcPhase) & kPhaseOpen) != 0; }
+/* The next cycle with good colour good (one bit of kColourMask): the
+   current colour becomes the previous one; the open bit is kept (a flip
+   inside an open heal cycle leaves it open). One publisher at a time. */
+inline void PhasePublish(uint64_t good) {
+  uint64_t p = HealLoad64(&gGcPhase);
+  uint64_t next = (good & kColourMask) | ((p & kColourMask) >> (kColourShift - kPhasePrevShift)) |
+                  (((p & kPhaseCycleMask) + 1) & kPhaseCycleMask) | (p & kPhaseOpen);
+  HealStore64(&gGcPhase, next);
+}
+#endif
+#ifndef KRAKEN_COLOUR_BD5
+#define KRAKEN_COLOUR_BD5(t)
+#define KRAKEN_COLOUR_IDLE_BEFORE()
+#define KRAKEN_COLOUR_IDLE_AFTER()
+#define KRAKEN_COLOUR_IDLE_REPORT()
+#endif
+#ifndef KRAKEN_GC_COLOUR1
+#define KRAKEN_GC_COLOUR1(raw)
+#endif
+#ifndef KRAKEN_GC_COLOUR1_SUMMARY
+#define KRAKEN_GC_COLOUR1_SUMMARY()
+#endif
+/* IRM_NEG=gcmark_scan (a test build, COLOURS=1 GC_VERIFY=1): the
+   conservative scan of gcmark_x64.cc keeps the colour, so the base test's
+   strip-before-compare check must PANIC. */
+#if defined(KRAKEN_IRM_NEG) && KRAKEN_IRM_NEG == 1
+#define KRAKEN_IRM_SCAN(v) (v)
+#else
+#define KRAKEN_IRM_SCAN(v) KRAKEN_IRM(v)
+#endif
+/* KABI_COLOUR_SELFTEST=1 or 2 (build.sh; colour_selftest_x64.cc): the main
+   thread is the self-test, which calls each slot that lists an argument
+   with the argument in colour 0 and in colour 7; each listed routine
+   records the word it received (gKabiSeen), which must be the colour-free
+   one. 2 then lends a coloured device address, which must end the unit
+   with slot 20's fault. */
+#if defined(KRAKEN_KABI_COLOUR_SELFTEST) && KRAKEN_KABI_COLOUR_SELFTEST
+extern "C" uint64_t gKabiSeen[64];
+#define KRAKEN_KABI_SEEN(slot, v) gKabiSeen[slot] = (v);
+KRAKEN_SCC_ABI void KabiColourSelfTestMain(uint64_t id, const SccStartBlock* start);
+#define KRAKEN_COLOUR_MAIN_ENTRY(e) reinterpret_cast<const void*>(&KabiColourSelfTestMain)
+#elif defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST
+/* HEAL_SELFTEST=1 (build.sh; COLOURS=1, DOMAINS=0; heal_raw_selftest_x64.cc):
+   the main thread is the non-DOMAINS heal leaf's self-test. */
+KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t id, const SccStartBlock* start);
+#define KRAKEN_KABI_SEEN(slot, v)
+#define KRAKEN_COLOUR_MAIN_ENTRY(e) reinterpret_cast<const void*>(&HealRawSelfTestMain)
+#else
+#define KRAKEN_KABI_SEEN(slot, v)
+#define KRAKEN_COLOUR_MAIN_ENTRY(e) (e)
+#endif
 
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_

@@ -8,8 +8,9 @@ AArch64 FlatMapPair2Casp
    Every 16-byte access in this program is a CASP, so the only possible
    source of a torn pair is Kraken's two-event CASP (KNOWN_GAPS.md, CASP
    paragraph). Hardware: CASP is single-copy atomic at 128 bits (Arm ARM
-   DDI 0487G.a §B2.2.1, with or without FEAT_LSE2): Never torn, property
-   holds.
+   DDI 0487 M.d B2.2.1, p. B2-251, Atomic instructions at the overall size
+   of the access, with CASP an Atomic instruction per C3.2.17, p. C3-398;
+   with or without FEAT_LSE2): Never torn, property holds.
    Kraken: Sometimes (the reader's CASPAL and a failed inserter CASPAL can
    return {k, 0} or {0, v}): "Kraken weaker than hardware". This file is
    the direct evidence for the pending CASP decision: with CASP as one

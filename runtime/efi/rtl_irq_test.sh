@@ -9,6 +9,8 @@
 # RTL_IRQ=msix builds the image with MSI-X (build.sh) and checks that
 # instead; the default is msi. RAW_UNIT_LINES=1 builds it with the
 # RTL8168's interrupt as a line and runs the lines case only.
+# IR_SELFTEST=2 builds the forge image (.lake/efi/x64-irforge/) and runs
+# the forge case only.
 #
 # The image is built with TSC_CHECK_TEST=1 (build.sh): QEMU's TCG does not
 # offer the invariant TSC flag, and without it the stub hands the RTL8168
@@ -22,6 +24,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 : "${RTLDEV:?set RTLDEV to a built tools/rtldev (build/rtldev)}"
 OUT=$ROOT/.lake/rtl-irq
+python3 "$HERE/rtl_irq_test.py" --socket-check "$OUT/runs" "$@"
 mkdir -p "$OUT"
 as -o "$OUT/rtl_a.o" "$ROOT/Scc/Test/rtl/board/rtl_a_x64.s"
 ld -static -T "$ROOT/Scc/Test/elf/raw.ld" -z max-page-size=65536 -z noexecstack \

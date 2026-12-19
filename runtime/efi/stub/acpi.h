@@ -25,7 +25,7 @@ struct XSDT {
   SDTHeader* sdt[];
 };
 
-enum MADTRecordType : uint8_t { kProcessorLocalAPIC = 0 };
+enum MADTRecordType : uint8_t { kProcessorLocalAPIC = 0, kProcessorLocalX2APIC = 9 };
 
 struct MADTProcessorLocalAPIC {
   uint8_t processor_id;
@@ -33,11 +33,20 @@ struct MADTProcessorLocalAPIC {
   uint32_t flags;
 };
 
+// ACPI 6.5 5.2.12.12, Processor Local x2APIC Structure (type 9, length 16).
+struct MADTProcessorLocalX2APIC {
+  uint16_t reserved;
+  uint32_t x2apic_id;
+  uint32_t flags;  // bit 0: enabled
+  uint32_t uid;
+};
+
 struct MADTRecord {
   MADTRecordType type;
   uint8_t length;
   union {
     MADTProcessorLocalAPIC lapic;
+    MADTProcessorLocalX2APIC x2apic;
   };
 };
 

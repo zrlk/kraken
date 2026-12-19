@@ -437,7 +437,7 @@ def selftest_extra_pairs():
     rh = sorted(t for t, r in states["tests"].items() if t.startswith("ruleh-a64/") and r.get("states"))
     probes = sorted(t for t, r in states["tests"].items() if t.startswith("probe/") and r.get("states"))
     tear, sig, probe = ("ruleh-a64/H-a64-LDAR8o4+stlr+ldar.litmus", "ruleh-a64/H-a64-SWP8o4+2W.litmus",
-                        "probe/wb/MP+dmb.st+wb.litmus")
+                        "probe/wb/MP+dmb.st+addr.litmus")
     if not (tear in rh and sig in rh and probe in probes):
         print("SELFTEST pairs (rule-H, probes) FAIL: tests missing from the states files")
         return False
@@ -452,7 +452,7 @@ def selftest_extra_pairs():
         midr = {0: "midr 0x00000000410fd801 part 0xd80", 1: "midr 0x00000000410fd811 part 0xd81",
                 2: "midr 0x00000000410fd821 part 0xd82"}
         for i, j in ((0, 1), (1, 0), (0, 2)):
-            inj = {tear: "1:X2=4660;"} if (i, j) == (1, 0) else ({probe: "1:X0=1; 1:X5=0;"} if (i, j) == (0, 2) else {})
+            inj = {tear: "1:X2=4660;"} if (i, j) == (1, 0) else ({probe: "1:X0=1; 1:X4=0;"} if (i, j) == (0, 2) else {})
             text = synth_log(rh + probes, states, inj)
             if (i, j) == (0, 1):
                 name = pathlib.Path(sig).stem
@@ -464,7 +464,7 @@ def selftest_extra_pairs():
         n = compare_pairs([d], states, buf)
     text = buf.getvalue()
     print(text)
-    want = [f"FINDING {probe}: 1:X0=1; 1:X5=0; observed 9 times on 1 pairs; no cat states; pairs: 0,2 (0xd80>0xd82) x9",
+    want = [f"FINDING {probe}: 1:X0=1; 1:X4=0; observed 9 times on 1 pairs; no cat states; pairs: 0,2 (0xd80>0xd82) x9",
             f"FINDING {tear}: 1:X2=4660; observed 9 times on 1 pairs",
             f"FINDING {sig}: SIGBUS=1; observed 1 times on 1 pairs",
             f"FINDING {tear}: fault (strict until tested) under H; 3 pairs",

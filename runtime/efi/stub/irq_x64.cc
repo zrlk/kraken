@@ -2,49 +2,51 @@
 
 #include "irq_x64.h"
 
+#include <stddef.h>  // clang's own header: offsetof
+
 #include "debug.h"
 #include "x64.h"
+#include "ord_x64.h"
 
 IrqVector gIrqVectors[256];
-
-// entry.asm: calls handler(env, vector), saving the registers the System V
-// convention lets it change and the Microsoft one does not.
-extern "C" void IrqCallHandler(IrqHandler handler, uint64_t env, uint64_t vector);
 
 // The next vector IrqAllocate hands out.
 static uint32_t gIrqNextVector = kIrqFirstDeviceVector;
 
 uint32_t IrqAllocate(IrqHandler handler, uint64_t env, const char* name) {
-  uint32_t vector = __atomic_fetch_add(&gIrqNextVector, 1, __ATOMIC_RELAXED);
+  uint32_t vector = Xadd32(&gIrqNextVector, 1);
   if (vector > kIrqLastDeviceVector) return 0;
   IrqVector& v = gIrqVectors[vector];
   v.env = env;
   v.count = 0;
   v.name = name;
   // Published last: IrqDispatch reads env only after it sees the handler.
-  __atomic_store_n(&v.handler, handler, __ATOMIC_RELEASE);
+  OrdStore64(reinterpret_cast<uint64_t*>(&v.handler), reinterpret_cast<uint64_t>(handler));
   return vector;
 }
 
-bool IrqDispatch(uint64_t vector) {
-  IrqVector& v = gIrqVectors[vector & 0xFF];
-  IrqHandler handler = __atomic_load_n(&v.handler, __ATOMIC_ACQUIRE);
-  if (handler == nullptr) return false;
-  __atomic_fetch_add(&v.count, 1, __ATOMIC_RELAXED);
-  IrqCallHandler(handler, v.env, vector);
-  return true;
-}
+// IrqDispatch is NASM (entry.asm), which reads these offsets.
+static_assert(sizeof(IrqVector) == 32 && offsetof(IrqVector, handler) == 0 &&
+                  offsetof(IrqVector, env) == 8 && offsetof(IrqVector, count) == 16,
+              "entry.asm IrqDispatch: the registry entry's layout");
 
 void IrqPrintCounts() {
+  auto lapic = reinterpret_cast<volatile uint32_t*>(readgsqword(offsetof(Cpu, lapic)));
   for (uint32_t vector = kIrqFirstDeviceVector; vector <= kIrqLastDeviceVector; ++vector) {
     const IrqVector& v = gIrqVectors[vector];
-    if (__atomic_load_n(&v.handler, __ATOMIC_ACQUIRE) == nullptr || v.name == nullptr) continue;
+    if (OrdLoad64(reinterpret_cast<const uint64_t*>(&v.handler)) == 0 || v.name == nullptr) continue;
     DisplayString("irq: ");
     DisplayString(v.name);
     DisplayString(", vector ");
     DisplayUint64(vector);
     DisplayString(": interrupts taken ");
-    DisplayUint64(__atomic_load_n(&v.count, __ATOMIC_RELAXED));
+    DisplayUint64(OrdLoad64(&v.count));
+    // The vector's bit in this CPU's IRR: accepted by the local APIC and not
+    // yet dispatched (SDM Vol. 3A 13.8.4, p. 13-31). With IF clear at the
+    // unit's end such an interrupt is held, not lost (7.8.1, p. 7-7), and
+    // never counted. Only read.
+    DisplayString(", pending at exit ");
+    DisplayUint64((ApicRead(lapic, kLapicIrr0 + 4 * (vector / 32)) >> (vector % 32)) & 1);
     DisplayString("\n");
   }
 }
@@ -53,5 +55,5 @@ void IrqPrintCpuFeatures() {
   uint32_t a, b, c, d;
   __cpuid(1, a, b, c, d);
   DisplayString((c >> 28) & 1 ? "cpu: AVX yes: aligned 16-byte loads and stores are atomic\n"
-                              : "cpu: AVX no: aligned 16-byte loads and stores may tear\n");
+                              : "cpu: AVX no: W16 violated (CheckW16 should have refused the boot)\n");
 }

@@ -106,8 +106,9 @@ threads, `STP`/`LDP`) takes minutes and is listed in
   orders what follows it. Every kind has an order-sensitive pair of tests
   (`hand/MP+dmb.sy+casp*-rd01/10`, `hand/MP+casp*+dmb.sy-wr01/10`). The union
   over orders is argued, not proven, to be complete with respect to herd.
-  **Hardware is stronger than herd here** (`corpus/lowering/aarch64/lse2/open/`): Arm ARM DDI 0487G.a §B2.2.1 makes
-  the reads and writes of `CASP` single-copy atomic at the size of the pair,
+  **Hardware is stronger than herd here** (`corpus/lowering/aarch64/lse2/open/`): Arm ARM DDI 0487 M.d B2.2.1 (p. B2-251) makes
+  the read and write of an Atomic instruction, `CASP` included (C3.2.17, p. C3-398), single-copy atomic at the overall
+  size of the access, i.e. the pair,
   unconditionally (the sentence is in the base list of single-copy-atomic
   accesses, not under the Armv8.4 FEAT_LSE2 changes). Kraken (like herd)
   shows torn reads for `CASPAL` on a `uint64_t[2]` cell (4 states vs 2 on
@@ -964,7 +965,7 @@ Ticket-lock liveness (Stage 3, `Promising/LiveTicket.lean`):
   fall-through address wrap back to the `LDAR`, so the thread never reaches
   the critical section whatever `owner` holds. `TicketLivePF` quantifies over all layouts, so it is
   proved here only under the hypothesis (option (a)).
-- **Hardware basis for `MemFair`:** Arm ARM (DDI 0487) B2.7.1 "Normal memory": "A write to a memory location with the Normal attribute completes in finite time" (verbatim in issues C.a and G.a; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model). (Verified
+- **Hardware basis for `MemFair`:** Arm ARM (DDI 0487 M.d) B2.10.1 "Normal memory", p. B2-319: "An Explicit Memory Write Effect to a memory location with the Normal attribute completes in finite time." (Issues C.a and G.a number this B2.7.1 and word it "A write to a memory location with the Normal attribute completes in finite time"; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model.) (Verified
   against both PDFs. An earlier version of this entry attached an unverified
   "Arm ARM B2" citation to the invalid-layout sentence by mistake.) x86: no SDM sentence guarantees eventual visibility (checked: Intel SDM Vol. 3A, order no. 253668-090US, Feb 2026); `MemFair` is a modelling assumption (store buffers drain in finite time, as in x86-TSO). Qualitative support, same revision: §14.10 "Store Buffer" (§11.10 in older revisions): processors "temporarily store each write (store) to memory in a store buffer" and "the existence of the store buffer is transparent to software, even in systems that use multiple processors"; it lists only the events that always drain the buffer (exceptions/interrupts, serializing and I/O instructions, LOCK, BINIT, SFENCE, MFENCE), not a finite-time bound. §11.2.3.5: a store is "temporarily held in a processor's store buffer".
 - **Weak fairness alone is not enough:** `Live.TicketCexG.ticketLiveWF_false`
@@ -1851,7 +1852,7 @@ a read followed by a separate, non-atomic write-back of the old value, so a
 concurrent store between them could be lost. Kraken (`rmwPlain`: a plain load,
 a store only on success) and herd model it as a read with no write, so the
 lost update is forbidden: Kraken is stricter than the SDM text, equal to herd.
-A hardware probe (AMD EPYC 7B13, Zen 3) saw 0 lost updates in 20M rounds. No
+A hardware probe (AMD EPYC, Zen 3) saw 0 lost updates in 20M rounds. No
 `.kl` file or proof uses unlocked `cmpxchg` on shared memory. Also, on the
 failure path Kraken checks only read access (relevant only if read-only
 memory is ever modelled). Parked with the other herd-comparison items.

@@ -11,6 +11,8 @@
 #include "debug.h"
 #include "devmem_x64.h"
 #include "dmar_x64.h"
+#include "ord_cpu_x64.h"  // Wbinvd
+#include "ord_x64.h"  // CfgRead8/16/32, CfgWrite16Readback, MmioRead8/16/32, MmioWrite32, OrdLoad32, OrdStore32/64, ZeroPages
 #include "pci.h"
 #include "pci_x64.h"
 #include "stub.h"  // halt_forever
@@ -105,16 +107,16 @@ void Countdown(uint32_t seconds) {
  * -------------------------------------------------------------------- */
 
 uint32_t Cfg32(const PciFunctionId& f, uint32_t o) {
-  return *reinterpret_cast<volatile uint32_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+  return CfgRead32(reinterpret_cast<volatile uint32_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o));
 }
 uint16_t Cfg16(const PciFunctionId& f, uint32_t o) {
-  return *reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+  return CfgRead16(reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o));
 }
 uint8_t Cfg8(const PciFunctionId& f, uint32_t o) {
-  return *reinterpret_cast<volatile uint8_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+  return CfgRead8(reinterpret_cast<volatile uint8_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o));
 }
 void SetCfg16(const PciFunctionId& f, uint32_t o, uint16_t v) {
-  *reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o) = v;
+  CfgWrite16Readback(reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o), v);
 }
 
 // The capability with this ID in f's list, or 0.
@@ -137,12 +139,13 @@ uint64_t BarAddress(const PciFunctionId& f, int bar) {
   return a;
 }
 
-// Maps the page of BAR address `a` + offset `o` uncached and reads it.
+// Maps the page of BAR address `a` + offset `o` uncached and reads it (one
+// MmioRead8/16/32, ord_x64.asm).
 template <typename T>
 T Mmio(uint64_t a, uint64_t o) {
   uint64_t page = (a + o) & ~0xFFFull;
   MapDeviceRegisters(page, page + 4096);
-  return *reinterpret_cast<volatile T*>(a + o);
+  return MmioReadAt<T>(a + o);
 }
 
 // Whether f decodes memory (Memory Space Enable): reading a BAR of a
@@ -375,8 +378,8 @@ void ReadOuts(const PciWalk& w) {
 struct Xhci {
   uint64_t base;  // BAR0, mapped uncached
   uint64_t op, rt, db;
-  uint32_t r32(uint64_t o) const { return *reinterpret_cast<volatile uint32_t*>(base + o); }
-  void w32(uint64_t o, uint32_t v) const { *reinterpret_cast<volatile uint32_t*>(base + o) = v; }
+  uint32_t r32(uint64_t o) const { return MmioRead32(reinterpret_cast<volatile uint32_t*>(base + o)); }
+  void w32(uint64_t o, uint32_t v) const { MmioWrite32(reinterpret_cast<volatile uint32_t*>(base + o), v); }
   void w64(uint64_t o, uint64_t v) const {  // low half first (5.1)
     w32(o, static_cast<uint32_t>(v));
     w32(o + 4, static_cast<uint32_t>(v >> 32));
@@ -466,15 +469,14 @@ void StartMappedRun(const PciFunctionId& x, const Xhci& h, uint64_t dcbaa, uint6
   h.w32(h.op, kUsbCmdRun);
   WaitFor([&] { return (h.r32(h.op + 4) & kUsbStsHalted) == 0; }, 100);
   h.w32(h.db, 0);
-  auto* ev32 = reinterpret_cast<volatile uint32_t*>(events);
-  WaitFor([&] { return (ev32[3] & 1) != 0; }, 100);
+  const auto* ev32 = reinterpret_cast<const uint32_t*>(events);
+  WaitFor([&] { return (OrdLoad32(&ev32[3]) & 1) != 0; }, 100);
 }
 
 // Stops the controller and turns its bus mastering off.
 void StopController(const PciFunctionId& x, const Xhci& h) {
   h.w32(h.op, 0);
-  auto* command = reinterpret_cast<volatile uint16_t*>(EcamFunction(x.segment, x.bus, x.dev, x.fn) + 0x04);
-  *command = *command & ~kPCICommandBusMasterEnable;
+  SetCfg16(x, 0x04, Cfg16(x, 0x04) & ~kPCICommandBusMasterEnable);
 }
 
 // C11-C14: the controller again, its structures now in device memory that
@@ -513,9 +515,9 @@ void RunMappedTest(const PciFunctionId& x, const Xhci& h, DmaResult& d) {
   if (ok && d.m_scratch != 0) {
     uint64_t array = make(4096), pages = make(4096 * d.m_scratch);
     for (uint64_t i = 0; ok && i < d.m_scratch; ++i) {
-      reinterpret_cast<volatile uint64_t*>(array)[i] = pages + 4096 * i;
+      OrdStore64(reinterpret_cast<uint64_t*>(array) + i, pages + 4096 * i);
     }
-    reinterpret_cast<volatile uint64_t*>(dcbaa)[0] = array;
+    OrdStore64(reinterpret_cast<uint64_t*>(dcbaa), array);
   }
   if (!ok) {
     d.m_why = "create or map failed";
@@ -523,11 +525,13 @@ void RunMappedTest(const PciFunctionId& x, const Xhci& h, DmaResult& d) {
   }
   d.m_ring = ring;
   d.m_events = events;
-  auto* ring32 = reinterpret_cast<volatile uint32_t*>(ring);
-  auto* ev32 = reinterpret_cast<volatile uint32_t*>(events);
-  ring32[3] = (23u << 10) | 1;  // No Op, cycle 1
-  reinterpret_cast<volatile uint64_t*>(erst)[0] = events;
-  reinterpret_cast<volatile uint64_t*>(erst)[1] = 16;
+  // The rings' dwords, each one OrdStore32 / OrdLoad32 (ord_x64.asm).
+  auto* ring32 = reinterpret_cast<uint32_t*>(ring);
+  const auto* ev32 = reinterpret_cast<const uint32_t*>(events);
+  auto ev = [&](int i) { return OrdLoad32(&ev32[i]); };
+  OrdStore32(&ring32[3], (23u << 10) | 1);  // No Op, cycle 1
+  OrdStore64(reinterpret_cast<uint64_t*>(erst), events);
+  OrdStore64(reinterpret_cast<uint64_t*>(erst) + 1, 16);
 
   Step("C12 halt, reset, run, No Op (mapped)");
   if (!HaltAndReset(h)) {
@@ -535,14 +539,14 @@ void RunMappedTest(const PciFunctionId& x, const Xhci& h, DmaResult& d) {
     return;
   }
   StartMappedRun(x, h, dcbaa, ring, erst, events);
-  d.m_type = (ev32[3] >> 10) & 0x3F;
-  d.m_code = ev32[2] >> 24;
-  d.m_trb = ev32[0] | uint64_t{ev32[1]} << 32;
+  d.m_type = (ev(3) >> 10) & 0x3F;
+  d.m_code = ev(2) >> 24;
+  d.m_trb = ev(0) | uint64_t{ev(1)} << 32;
   d.m_faults = PollDmarFaults("mapped run");
 
   Step("C13 unmap the command ring, No Op again");
   SccRtDevmemUnmap(dev, ring);
-  ring32[7] = (23u << 10) | 1;  // the next TRB: No Op, cycle 1
+  OrdStore32(&ring32[7], (23u << 10) | 1);  // the next TRB: No Op, cycle 1
   d.m_before = DmarResults().faults;
   h.w32(h.db, 0);
   WaitMsec(100);
@@ -563,17 +567,17 @@ void RunMappedTest(const PciFunctionId& x, const Xhci& h, DmaResult& d) {
     d.r_why = "the command ring's read-only map failed";
     return;
   }
-  for (int i = 0; i < 1024; ++i) ring32[i] = 0;
-  for (int i = 0; i < 1024; ++i) ev32[i] = 0;
-  ring32[3] = (23u << 10) | 1;  // No Op, cycle 1
+  ZeroPages(reinterpret_cast<void*>(ring), 1);
+  ZeroPages(reinterpret_cast<void*>(events), 1);
+  OrdStore32(&ring32[3], (23u << 10) | 1);  // No Op, cycle 1
   if (!HaltAndReset(h)) {
     d.r_why = "the controller did not halt and reset";
     return;
   }
   StartMappedRun(x, h, dcbaa, ring, erst, events);
-  d.r_type = (ev32[3] >> 10) & 0x3F;
-  d.r_code = ev32[2] >> 24;
-  d.r_trb = ev32[0] | uint64_t{ev32[1]} << 32;
+  d.r_type = (ev(3) >> 10) & 0x3F;
+  d.r_code = ev(2) >> 24;
+  d.r_trb = ev(0) | uint64_t{ev(1)} << 32;
   d.r_faults = PollDmarFaults("command ring read-only");
 
   Step("C16 event ring read-only, No Op");
@@ -583,11 +587,11 @@ void RunMappedTest(const PciFunctionId& x, const Xhci& h, DmaResult& d) {
     d.r_why = "the event ring's read-only map failed";
     return;
   }
-  ring32[7] = (23u << 10) | 1;  // the next TRB: No Op, cycle 1
+  OrdStore32(&ring32[7], (23u << 10) | 1);  // the next TRB: No Op, cycle 1
   d.r_before = DmarResults().faults;
   h.w32(h.db, 0);
   WaitMsec(100);
-  d.r_cycle = (ev32[7] & 1) != 0;  // the second event's cycle bit
+  d.r_cycle = (ev(7) & 1) != 0;  // the second event's cycle bit
   StopController(x, h);
   PollDmarFaults("event ring read-only");
   d.r_ran = true;
@@ -683,10 +687,10 @@ DmaResult RunDmaTest(const PciWalk& w, bool unit_ready) {
   d.ring = AllocatePages(1);
   d.erst = AllocatePages(1);
   d.events = AllocatePages(1);
-  reinterpret_cast<volatile uint32_t*>(d.ring)[3] = (23u << 10) | 1;  // No Op, cycle 1
-  reinterpret_cast<volatile uint64_t*>(d.erst)[0] = d.events;
-  reinterpret_cast<volatile uint64_t*>(d.erst)[1] = 16;
-  __asm__ volatile("wbinvd" ::: "memory");  // in memory, for a device that does not snoop
+  OrdStore32(reinterpret_cast<uint32_t*>(d.ring) + 3, (23u << 10) | 1);  // No Op, cycle 1
+  OrdStore64(reinterpret_cast<uint64_t*>(d.erst), d.events);
+  OrdStore64(reinterpret_cast<uint64_t*>(d.erst) + 1, 16);
+  Wbinvd();  // in memory, for a device that does not snoop
   d.before = DmarResults().faults;
   // Bus mastering on for the controller (and the bridges above it): its
   // context entry exists, so its DMA can only fault.
@@ -707,8 +711,7 @@ DmaResult RunDmaTest(const PciWalk& w, bool unit_ready) {
   d.usbsts = h.r32(h.op + 4);
   // Leave it quiet: stopped, and no bus mastering.
   h.w32(h.op, 0);
-  auto* command = reinterpret_cast<volatile uint16_t*>(EcamFunction(x.segment, x.bus, x.dev, x.fn) + 0x04);
-  *command = *command & ~kPCICommandBusMasterEnable;
+  SetCfg16(x, 0x04, Cfg16(x, 0x04) & ~kPCICommandBusMasterEnable);
   PollDmarFaults("DMA test");
   RunMappedTest(x, h, d);
   return d;

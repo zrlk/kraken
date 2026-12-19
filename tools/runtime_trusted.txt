@@ -1,0 +1,26 @@
+# Runtime trusted files (tools/trusted_check.sh). One entry per line, `#` starts a comment: a repository
+# path, and the whole file is pinned. Function pins (`path::Name`) are refused: code that must be trusted
+# goes in a file of its own. Every listed file is pinned in tools/trusted_paths.md5, so a change to it
+# shows as CHANGED and needs a reviewed trusted-change packet before it lands.
+# This list and the checker pin themselves: dropping an entry or weakening the filter is itself a change.
+tools/runtime_trusted.txt
+tools/trusted_check.sh
+# Interrupt and trap entry: every vector's stub, the IST frames, the drive's #DB entry. Test-only
+# %ifdef arms inside it are pinned with it (an edit to them trips the pin too, by design).
+runtime/efi/stub/entry.asm
+# Placeholder for the rewind of torn-read windows: its loader and refusals are to live in a file
+# of their own, pinned whole, rather than as a range of stub_x64.cc, e.g.
+#   runtime/efi/stub/rseq_load_x64.cc
+# and gctab_x64.cc/.h if the descriptor reader changes there. The packet that adds them adds those lines.
+# The heap's setup and region table: the heap's spaces, mapped once at setup, and the region table.
+runtime/efi/stub/heap_x64.cc
+runtime/efi/stub/heap_x64.h
+# IMG-B: the capture of \EFI\KRAKEN, its seal and the blob check, and the SHA-256 it hashes with.
+runtime/efi/stub/imgb_x64.cc
+runtime/efi/stub/imgb_x64.h
+runtime/efi/stub/sha256_core.h
+# The load barrier's slow path (slot 38's heal leaf, which writes heap slots) and its ordering routines.
+runtime/efi/stub/heal_x64.cc
+runtime/efi/stub/heal_x64.h
+runtime/efi/stub/heal_ord_x64.asm
+runtime/efi/stub/heal_ord_x64.h

@@ -2,6 +2,7 @@
 """Linux-side checks of a linked `--host raw` unit (untrusted).
 
 Usage: Scc/Test/rawcheck.py x64|arm RAW_ELF LINUX_ELF [RAW_S RAW_LD]
+       Scc/Test/rawcheck.py --vr1-self-test
 
 RAW_ELF is `scc --host raw` output linked with `Scc/Test/elf/raw.ld`;
 LINUX_ELF is the same program's `scc --host linux` output, linked as usual.
@@ -12,6 +13,10 @@ Checks, each printed as `ok`, `FAIL` or `skip`:
   `.rel*`/`.rela*`, `.got`, `.plt` section; no undefined symbol;
 * text: `.text` starts at `scc_text_start`, granule-aligned (64 KiB);
 * no system call instruction (`syscall`, `svc`) in the text;
+* VR1 (no vector state across a routine call; reader spec 3.2), in its strong
+  form, which holds today: no instruction of the text names a vector, x87 or
+  mask register or touches MXCSR, FPCR/FPSR or the x87 control word
+  (`vr1_text`; `rawcheck.py --vr1-self-test` checks the patterns);
 * symbol order: `scc_text_start` <= `scc_kabi_start` = the first kernel
   routine trampoline; the trampolines in slot order, each right after the
   previous one (its `.size`); `scc_kabi_end` right after the last, and at or
@@ -214,6 +219,90 @@ def relocations(arch, src, tmp):
     return rels
 
 
+# VR1's strong form (see the module docstring): llvm-objdump's text of an instruction (AT&T on
+# x86-64), its branch-target annotation `<name>` removed first so that symbol names cannot match.
+# x86-64: every mnemonic that starts with `f` is x87 or x87/SSE state (fxsave, fxrstor and
+# femms among them; the fences are lfence, mfence and sfence), and `wait` is x87's fwait; the
+# XSAVE family, MXCSR (also VEX-encoded), AMX tiles and their configuration, vzero*, emms; any
+# xmm/ymm/zmm/tmm, mask (k) or MMX register, or the x87 stack.
+VR1_X64 = re.compile(r"%(x|y|z|t)mm\d|%k[0-7]\b|%st\b|%st\(|%mm[0-7]\b|"
+                     r"^(f|wait\b|xsave|xrstor|v?ldmxcsr|v?stmxcsr|ldtilecfg|sttilecfg|tile|"
+                     r"vzero(upper|all)|emms)")
+# AArch64: SIMD/FP registers v/q/d/s/h/b 0-31, SVE z0-31, p0-15 and ffr, SME za (and its
+# tiles za0.d, za1h.s, ...) and zt0, smstart/smstop, and the FP control/status/mode registers.
+VR1_A64 = re.compile(r"\b[vqdshb]([0-9]|[12][0-9]|3[01])(\.\w+)?\b|\bz([0-9]|[12][0-9]|3[01])\b|"
+                     r"\bp([0-9]|1[0-5])\b|\bffr\b|\bza\d*[hv]?\b|\bza\d*[hv]?\.|\bzt0\b|"
+                     r"^sm(start|stop)\b|\bfpcr\b|\bfpsr\b|\bfpmr\b")
+
+
+def vr1_text(arch, text):
+    """Whether one instruction's text names vector, x87 or mask state (VR1's strong form)."""
+    t = re.sub(r"<[^>]*>", "", text)
+    return (VR1_X64 if arch == "x64" else VR1_A64).search(t) is not None
+
+
+def vr1_scan(arch, raw, ins):
+    """The instructions VR1's strong form refuses, as "address text": only instructions inside
+    a text function (functions(), the trampolines included), and none that overlaps a granule
+    word (the last 8 bytes of each granule, data) - the granule pass's padding and words are not
+    code, and their bytes may decode as anything."""
+    fns = sorted(functions(raw).values())
+    def in_fn(a):
+        return any(s <= a < e for s, e in fns)
+    def on_word(a, n):
+        g = (a + n - 1) // GRANULE * GRANULE + GRANULE  # the end of the granule of the last byte
+        return a + n > g - 8 or (a // GRANULE != (a + n - 1) // GRANULE)
+    return [f"{a:#x} {t}" for a, (bs, t, _, _) in sorted(ins.items())
+            if in_fn(a) and not on_word(a, len(bs)) and vr1_text(arch, t)]
+
+
+def vr1_self_test():
+    """The patterns on instructions that must and must not match (both ISAs)."""
+    cases = [("x64", "movaps %xmm0, (%rsp)", True), ("x64", "vmovdqu %ymm7, 32(%rsp)", True),
+             ("x64", "kmovq %k1, %rax", True), ("x64", "ldmxcsr (%rax)", True),
+             ("x64", "fldcw 8(%rsp)", True), ("x64", "vzeroupper", True),
+             ("x64", "movq %rax, %rbx", False), ("x64", "callq 0x1234 <wc_xmm0>", False),
+             ("x64", "leaq -0x18(%rbp), %rax", False),
+             ("arm", "ldr q0, [x1]", True), ("arm", "fmov d1, x2", True),
+             ("arm", "add v0.16b, v1.16b, v2.16b", True), ("arm", "msr fpcr, x0", True),
+             ("arm", "ldr x1, [x2, #8]", False), ("arm", "b.eq 0x40 <wc_b1>", False),
+             ("arm", "bl 0x80 <wc_d1>", False), ("arm", "stp x29, x30, [sp, #-16]!", False),
+             # x87 with memory or no operands, fwait, VEX MXCSR, AMX
+             ("x64", "flds 0x8(%rsp)", True), ("x64", "fstpl (%rax)", True),
+             ("x64", "fildll 0x10(%rbp)", True), ("x64", "fld1", True), ("x64", "fnsave (%rdi)", True),
+             ("x64", "frstor (%rdi)", True), ("x64", "fnstenv (%rdi)", True), ("x64", "fnstsw %ax", True),
+             ("x64", "fnclex", True), ("x64", "wait", True), ("x64", "vldmxcsr (%rax)", True),
+             ("x64", "vstmxcsr 0x4(%rsp)", True), ("x64", "ldtilecfg (%rax)", True),
+             ("x64", "tilerelease", True), ("x64", "tileloadd (%rax,%rcx), %tmm0", True),
+             ("x64", "tdpbssd %tmm2, %tmm1, %tmm0", True),
+             ("x64", "mfence", False), ("x64", "lfence", False), ("x64", "sfence", False),
+             ("x64", "callq 0x10 <wc_fld1>", False), ("x64", "movq %fs:0x8, %r11", False),
+             # A64: FPMR, SME, SVE FFR
+             ("arm", "msr fpmr, x0", True), ("arm", "smstart", True), ("arm", "smstop sm", True),
+             ("arm", "zero {za}", True), ("arm", "ldr zt0, [x0]", True),
+             ("arm", "mova z0.s, p0/m, za0h.s[w12, 0]", True), ("arm", "rdffr p0.b", True),
+             ("arm", "setffr", False), ("arm", "b 0x40 <wc_za>", False),
+             ("arm", "mrs x0, tpidr_el0", False)]
+    bad = [(a, t) for a, t, want in cases if vr1_text(a, t) != want]
+    for a, t in bad:
+        print(f"FAIL  vr1 pattern: {a} {t!r}")
+    # the scan skips granule words and what lies outside every function: a granule's last 8
+    # bytes decoding as movaps, and an instruction outside any function, are not reported
+    class FakeElf:
+        sections = {".text": (0, 0, 0, 0, 0, 2 * GRANULE)}
+        symbols = [("f", 0x100, 0x100, 2, 1), ("g", GRANULE - 0x80, 0x88, 2, 1)]
+    ins = {0x110: (b"\x0f\x28\xc1", "movaps %xmm1, %xmm0", None, None),
+           GRANULE - 8: (b"\x0f\x28\xc1", "movaps %xmm1, %xmm0", None, None),
+           0x900: (b"\x0f\x28\xc1", "movaps %xmm1, %xmm0", None, None)}
+    got = vr1_scan("x64", FakeElf(), ins)
+    want = ["0x110 movaps %xmm1, %xmm0"]
+    if got != want:
+        print(f"FAIL  vr1 scan: {got!r}, want {want!r}")
+    n_bad = len(bad) + (got != want)
+    print(f"vr1 self-test: {len(cases) + 1 - n_bad} of {len(cases) + 1} as expected")
+    return 0 if n_bad == 0 else 1
+
+
 def where(fns, addr):
     """(function name, offset) of the non-empty function containing addr, or None."""
     hits = [(s, n) for n, (s, e) in fns.items() if s <= addr < e]
@@ -224,6 +313,8 @@ def where(fns, addr):
 
 
 def main(argv):
+    if argv[1:] == ["--vr1-self-test"]:
+        return vr1_self_test()
     if len(argv) not in (4, 6) or argv[1] not in MACHINE:
         print(__doc__.split("\n\n")[1])
         return 2
@@ -260,6 +351,8 @@ def main(argv):
     sys_ins = [hex(a) for a, (_, t, _, _) in ins.items()
                if re.match(r"(syscall|svc)\b", t)]
     check("text: no system call instruction", not sys_ins, ", ".join(sys_ins[:5]))
+    vec_ins = vr1_scan(arch, raw, ins)
+    check("text: no vector, x87 or mask instruction (VR1)", not vec_ins, "; ".join(vec_ins[:5]))
 
     # symbol order
     ks, ke = raw.sym("scc_kabi_start"), raw.sym("scc_kabi_end")

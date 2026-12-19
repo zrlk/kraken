@@ -6,11 +6,17 @@
 #   tools/trusted_check.sh --write REV    print the list for REV (to regenerate LIST)
 #
 # The trusted filter selects every tracked file whose path matches TRUSTED_RE
-# (below), every file under Scc/Test/elf/, and every file whose basename is in
-# TRUSTED_NAMES. These are the files a reviewer must read when they change: the
+# (below), every file under Scc/Test/elf/, every file whose path is in
+# TRUSTED_FILES, and every runtime file listed in tools/runtime_trusted.txt at
+# REV (one entry per line; `#` starts a comment). An entry is a repository path,
+# and the whole file is pinned. An entry naming part of a file (`path::Name`) is
+# refused (exit 2): code that must be trusted is moved into a file of its own. A
+# listed path that does not exist at REV is an error (exit 2), so an entry cannot
+# silently pin nothing. These are the files a reviewer must read when they change: the
 # Kraken semantics, the certificate generator and the runtime certificates, the
 # source and target semantics, the trusted shell drivers (certify, elf, a64link,
-# run) and the ELF fixtures.
+# run), the ELF fixtures, and the runtime's trusted files (runtime_trusted.txt,
+# which also lists this script and itself).
 #
 # LIST holds one line per file, `md5  path` (md5 of the file's contents at the
 # pinned revision), sorted by path. The comparison prints
@@ -36,29 +42,58 @@ git rev-parse --verify -q "$REV^{tree}" > /dev/null || { echo "trusted_check: un
 [ "$WRITE" = 1 ] || [ -f "$LIST" ] || { echo "trusted_check: no list $LIST" >&2; exit 2; }
 
 TRUSTED_RE='Scc/Cert/Gen|Cli.lean|^Main|certify|Scc/Cert/Spawn|Scc/Sem|a64link|elf.sh|^Kraken/|Scc/Cert/Rt/|Frontend|CertTest|Scc/Test/Rt|Spike/Test/Cert|Cert/Link.lean|LinkImage|Maps[A-Za-z0-9]*[.]lean|Scc/Config|Lower/Spec|OutStage(X64|A64)[.]lean'
-TRUSTED_NAMES='HelloLinkedX64.lean ElfTest.lean run.sh'
-export TRUSTED_RE TRUSTED_NAMES
+TRUSTED_FILES='Spike/Test/HelloLinkedX64.lean Scc/Test/ElfTest.lean Scc/Test/run.sh'
+RUNTIME_LIST=tools/runtime_trusted.txt
+export TRUSTED_RE TRUSTED_FILES RUNTIME_LIST
 
 python3 - "$WRITE" "$REV" "$LIST" <<'EOF'
 import collections, hashlib, os, re, subprocess, sys
 
 write, rev, listfile = sys.argv[1] == "1", sys.argv[2], sys.argv[3]
 pat = re.compile(os.environ["TRUSTED_RE"])
-names = set(os.environ["TRUSTED_NAMES"].split())
+names = set(os.environ["TRUSTED_FILES"].split())
+
+def runtime_list():
+    r = subprocess.run(["git", "show", f"{rev}:{os.environ['RUNTIME_LIST']}"], capture_output=True)
+    if r.returncode != 0:
+        return set()
+    entries = set()
+    for line in r.stdout.decode().splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            entries.add(line)
+    return entries
+
+rt_all = runtime_list()
+parts = sorted(e for e in rt_all if "::" in e)
+if parts:
+    for e in parts:
+        print(f"trusted_check: {os.environ['RUNTIME_LIST']} lists {e}: function pins are not supported; pin the whole file", file=sys.stderr)
+    sys.exit(2)
+rt = rt_all
 
 def trusted(path):
-    return bool(pat.search(path)) or path.startswith("Scc/Test/elf/") or path.rsplit("/", 1)[-1] in names
+    return bool(pat.search(path)) or path.startswith("Scc/Test/elf/") or path in names or path in rt
 
 out = subprocess.run(["git", "ls-tree", "-r", "-z", rev], capture_output=True, check=True).stdout
 blobs = {}
+allblobs = {}
 for rec in out.split(b"\0"):
     if not rec:
         continue
     meta, path = rec.split(b"\t", 1)
     kind, sha = meta.split()[1:3]
     path = path.decode()
-    if kind == b"blob" and trusted(path):
-        blobs[path] = sha.decode()
+    if kind == b"blob":
+        allblobs[path] = sha.decode()
+        if trusted(path):
+            blobs[path] = sha.decode()
+
+missing = sorted(rt - set(allblobs))
+if missing:
+    for path in missing:
+        print(f"trusted_check: {os.environ['RUNTIME_LIST']} lists {path}, which is not a file at {rev}", file=sys.stderr)
+    sys.exit(2)
 
 cat = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 md5 = {}
@@ -105,6 +140,7 @@ print(f"trusted_check: {rev}: {len(md5)} trusted files, {len(pinned)} pinned, "
           f"{k} {sum(1 for d in diffs if d[0] == k)}" for k in ("ADDED", "REMOVED", "CHANGED")) + ")")
 for d in sorted(set(files) | set(ndiff)):
     print(f"  {d:<24} {files[d]:>5} files, {ndiff[d]} differ")
+print(f"  runtime-trusted          {len(rt_all):>5} entries, {sum(1 for _, p in diffs if p in rt_all)} differ")
 def kdir(path):  # Kraken/<dir>/, or Kraken/* for the files directly under Kraken/
     d = top(path, 2)
     return d if d.endswith("/") else "Kraken/*"

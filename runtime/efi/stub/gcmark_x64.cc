@@ -8,8 +8,10 @@
 #include "devmem_x64.h"  // DevMemPoolRange
 #include "gcroots_x64.h"
 #include "runtime_x64.h"  // SccTcb, KRAKEN_SCC_ABI
+#include "smp_ord_x64.h"  // LfenceRdtsc
+#include "stub.h"         // halt_forever
 #include "start.h"        // SccStartBlock
-#include "windows_x64.h"  // kTcbWindowBase, kTcbWindowLimit
+#include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"          // Cpu, readgsqword
 #include "x64_mmu.h"      // AllocatePages
 
@@ -21,7 +23,7 @@
 const SccStartBlock* SccGcStartBlock();
 
 // The routines the wrappers run after verifying (runtime_x64.cc).
-KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u);
+extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u);
 KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n);
 
 
@@ -38,7 +40,7 @@ constexpr uint64_t kHeaderField28 = (uint64_t{1} << 28) - 1;
 
 /* The header test (Scc/LAYOUT.md section 2, Scc.Obj.isHeader): a word is a
    header iff its low 3 bits are 111 and it is at least 2^8. No trace word
-   passes it (section 8): references and pinned addresses are 8-aligned or
+   passes it (by the trace word encoding): references and pinned addresses are 8-aligned or
    0, a niche slot is at most 6, a niche arm's index is below 256. O(1); it
    checks the word at base - 8 before the masks below read it. */
 constexpr uint64_t kHeaderTag = 7, kHeaderFloor = uint64_t{1} << kHeaderNShift;
@@ -86,11 +88,11 @@ static void SetBit(uint64_t* map, uint64_t base) {
 }
 
 /* Whether v is a base that scc_rt_alloc returned. */
-static bool IsBase(uint64_t v) {
+static bool IsBase(uint64_t v) { KRAKEN_IRM_CHECK(v);
   return v % 8 == 0 && v >= gHeapLo + 8 && v <= HeapHi() && TestBit(gBases, v);
 }
 
-static void NoteAlloc(uint64_t base) {
+static void NoteAlloc(uint64_t base) { KRAKEN_IRM_CHECK(base);
   if (base % 8 != 0 || base < gHeapLo + 8 || base > HeapHi()) {
     PANIC("gcverify: scc_rt_alloc returned a base outside the slab");
   }
@@ -195,10 +197,16 @@ static void Fail(Collection* c, const SccGcRootLoc* l, const char* what,
    legitimately: memory the runtime owns and never moves or frees, which a
    collector does not trace (pinned). Returns its name, or nullptr. */
 static const char* RuntimeBlock(const SccTcb* tcb, uint64_t v) {
-  // A TCB, a pinned runtime block (Scc/LAYOUT.md section 7; ThreadId is
-  // its address): TCBs live in their own window (windows_x64.h).
+  // A TCB, a pinned runtime block (Scc/LAYOUT.md section 7; a ThreadId is
+  // its address with a colour): kTcbPrefix bytes into a slot of the slot
+  // window (windows_x64.h), whatever the colour. Counted only (no marking
+  // yet).
   (void)tcb;
-  if (v >= kTcbWindowBase && v < kTcbWindowLimit) return "a TCB";
+  uint64_t a = (v >> 47) == 0 ? v & ~kColourMask : v;
+  if (a >= kSlotWindowBase && a < kSlotWindowBase + kSlotWindowBytes &&
+      (a - kSlotWindowBase) % kSlotStride == kTcbPrefix) {
+    return "a TCB";
+  }
   // The start block and the kernel's device objects (start.h).
   const SccStartBlock* sb = SccGcStartBlock();
   uint64_t s = reinterpret_cast<uint64_t>(sb);
@@ -263,8 +271,8 @@ static void Scan(Collection* c, uint64_t b) {
   ++c->objects;
   c->bytes += (hi - lo + 15) & ~uint64_t{15};
   for (uint64_t j = 0; j < trace; ++j) {
-    uint64_t t = reinterpret_cast<const uint64_t*>(b - 16)[-static_cast<int64_t>(j)];
-    if (t == 0) continue;
+    uint64_t t0 = reinterpret_cast<const uint64_t*>(b - 16)[-static_cast<int64_t>(j)], t = KRAKEN_IRM(t0);
+    if (t == 0) continue; KRAKEN_GC_COLOUR1(t0)
     if (!IsBase(t) && InDevMem(t)) {
       ++c->devmem_trace;
       continue;
@@ -311,7 +319,7 @@ static SccGcRootIter gIter, gPieceIter;
    innermost frame i with a < fp_i + 16 (its slots are below its saved fp
    and return address), its pc and fp; -1 above the outermost frame or if
    the chain leaves the stack. Frame 0 is at regs->pc with the thread's fp
-   (the thread is blocked in a routine, spec 3.3 case 2); frame i + 1 is at
+   (the thread is blocked in a routine: its saved registers); frame i + 1 is at
    [fp_i + 8] with fp [fp_i]. The chain rises, so it ends. */
 static int64_t FrameOf(const SccTcb* tcb, const SccGcThreadRegs* regs, uint64_t a,
                        uint64_t* pc, uint64_t* fp) {
@@ -366,7 +374,7 @@ static void Candidate(Collection* c, const SccGcRootIter* it, uint64_t a,
    past its last scalar word: [base - 8 - 8*len*m, base + 8*len*n]. */
 static void CheckDerived(Collection* c, const SccGcRootLoc& l) {
   ++c->pairs;
-  uint64_t b = *l.base_where, d = *l.where;
+  uint64_t b = KRAKEN_IRM(*l.base_where), d = KRAKEN_IRM(*l.where);
   if (!IsBase(b)) {
     Fail(c, &l, "derived pair: its base is not a recorded base:", b);
     return;
@@ -387,10 +395,7 @@ static void CheckDerived(Collection* c, const SccGcRootLoc& l) {
 /* The time-stamp counter, ordered after earlier instructions (lfence). Under
    QEMU's TCG it counts emulated time, so only ratios and orders of
    magnitude mean anything there. */
-static uint64_t Cycles() {
-  __asm__ volatile("lfence" ::: "memory");
-  return __builtin_ia32_rdtsc();
-}
+static uint64_t Cycles() { return LfenceRdtsc(); }
 
 /* A walk that only visits the roots (it reads each root word), for timing
    the walk alone: its cycles, and the frames it walked in *frames. With
@@ -545,7 +550,12 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
   // deeper ones would take 10 more walks of the whole stack per collection.
   int64_t walk_frames = 0, cached_frames = 0;
   uint64_t walk_cycles = ~0ull, cached_cycles = ~0ull;
-  bool timed = !DeeperThan(tcb, regs, 256);
+  // A kernel-code caller (a self-test's thread, SccTcb::kernel_code, at a
+  // pc in the kernel's image) has no unit frames for the unit's tables to
+  // describe: no walk, one NOTE. A unit thread at a pc outside the unit is
+  // still refused (SccGcRootsBegin; GC_VERIFY_KNEG=unit_pc tests it).
+  const bool kernel_caller = tcb->kernel_code != 0 && InKernelImage(regs->pc);
+  bool timed = !kernel_caller && !DeeperThan(tcb, regs, 256);
   for (int k = 0; timed && k < 5; ++k) {
     uint64_t w = TimedWalk(tcb, regs, false, &walk_frames);
     uint64_t wc = TimedWalk(tcb, regs, true, &cached_frames);
@@ -557,10 +567,16 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
   SccGcRootIter* it = &gIter;
   it->ignore_saves = KRAKEN_GC_VERIFY == 3;  // the second negative control
   it->pc_cache = false;
-  int r = SccGcRootsBegin(it, tcb, regs);
-  c.text_start = it->unit.text_start;
+  if (kernel_caller) {
+    it->tcb = tcb;  // for Candidate's frame search (FrameOf)
+    it->regs = regs;
+    it->n_frames = 0;
+    DisplayString("gcverify:   NOTE kernel-code caller, no unit frames: walk skipped\n");
+  }
+  int r = kernel_caller ? 0 : SccGcRootsBegin(it, tcb, regs);
+  c.text_start = kernel_caller ? 0 : it->unit.text_start;
   SccGcRootLoc l;
-  while (r >= 0 && (r = SccGcRootsNext(it, &l)) > 0) {
+  while (!kernel_caller && r >= 0 && (r = SccGcRootsNext(it, &l)) > 0) {
     if (r == kSccGcRootsFrame) continue;  // a frame begins
     if (KRAKEN_GC_VERIFY == 2 && l.frame == 0) {  // the negative control
       ++c.dropped;
@@ -585,7 +601,7 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
       if (l.where < &regs->gpr[0] || l.where >= &regs->gpr[16]) ++c.saved_reg_roots;
     }
     ++c.roots;
-    uint64_t v = *l.where;
+    uint64_t v = KRAKEN_IRM(*l.where); KRAKEN_GC_COLOUR1(l.kind == kSccGcRootRoutineArg ? 0 : *l.where)
     if (l.tag == 1) {
       ++c.stack_roots;
       if (v < tcb->stack_base || v >= tcb->stack_top) {
@@ -626,7 +642,7 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
     DisplayString("\n");
   }
   int64_t n_frames = it->n_frames;
-  if (KRAKEN_GC_VERIFY >= 4) CompareChunked(&c, tcb, regs);
+  if (KRAKEN_GC_VERIFY >= 4 && !kernel_caller) CompareChunked(&c, tcb, regs);
   // 2. Mark.
   uint64_t t_mark = Cycles();
   Drain(&c);
@@ -634,14 +650,14 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
   // 3. The conservative scan: the unit's stack from its sp, and its
   // registers.
   for (uint64_t a = c.sp; a < tcb->stack_top; a += 8) {
-    uint64_t v = *reinterpret_cast<const uint64_t*>(a);
+    uint64_t v = KRAKEN_IRM_SCAN(*reinterpret_cast<const uint64_t*>(a));
     ++c.words;
-    if (!IsBase(v)) continue;
+    if (!IsBase(v)) continue; KRAKEN_GC_COLOUR1(*reinterpret_cast<const uint64_t*>(a))
     ++c.hits;
     if (!TestBit(gMarks, v)) Candidate(&c, it, a, -1, v);
   }
   for (int n = 0; n < 16; ++n) {  // the saved ones (SccGcVerifyAt)
-    uint64_t v = regs->gpr[n];
+    uint64_t v = KRAKEN_IRM(regs->gpr[n]);
     if (n == 4 || !IsBase(v)) continue;
     ++c.hits;
     if (!TestBit(gMarks, v)) Candidate(&c, it, 0, n, v);
@@ -658,7 +674,7 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
     DisplayString(", walk with the pc cache ");
     PerFrame(cached_cycles, cached_frames);
   } else {
-    DisplayString("not timed (more than 256 frames)");
+    DisplayString(kernel_caller ? "not timed (kernel-code caller)" : "not timed (more than 256 frames)");
   }
   DisplayString(", roots checked ");
   Dec(t_mark - t_exact);
@@ -728,7 +744,7 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
   DisplayString("; totals: errors ");
   Dec(gTotalErrors);
   DisplayString(", candidates ");
-  Dec(gTotalCandidates);
+  Dec(gTotalCandidates); KRAKEN_GC_COLOUR1_SUMMARY()
   DisplayString("\n");
 }
 
@@ -761,6 +777,16 @@ static void SccGcVerifyAt(int slot, int nargs, const uint64_t* args) {
   regs.gpr[4] = g.rsp + 8;  // sp after the return
   static const int kArgRegs[6] = {7, 6, 2, 1, 8, 9};  // rdi rsi rdx rcx r8 r9
   for (int i = 0; i < nargs; ++i) regs.gpr[kArgRegs[i]] = args[i];
+#if defined(KRAKEN_GC_VERIFY_KNEG) && KRAKEN_GC_VERIFY_KNEG == 1
+  // GC_VERIFY_KNEG=unit_pc (build.sh, a negative control): the first
+  // collection for a unit thread gets a pc in the kernel's image, which the
+  // walk must refuse (the kernel-caller skip in Collect is not for it).
+  static bool kneg_done;
+  if (!kneg_done && tcb->kernel_code == 0) {
+    kneg_done = true;
+    regs.pc = reinterpret_cast<uint64_t>(&SccGcVerifyAlloc);
+  }
+#endif
   regs.blocked = true;
   regs.routine = slot == kSccRtAlloc ? "scc_rt_alloc" : "scc_rt_print";
   regs.routine_slot = slot;
@@ -778,7 +804,7 @@ KRAKEN_SCC_ABI uint64_t SccGcVerifyAlloc(uint64_t h, uint64_t k, uint64_t u) {
   const uint64_t args[3] = {h, k, u};
   SccGcVerifyAt(kSccRtAlloc, 3, args);
   uint64_t base = SccRtAlloc(h, k, u);
-  NoteAlloc(base);
+  NoteAlloc(KRAKEN_IRM(base));
   return base;
 }
 
@@ -793,8 +819,8 @@ KRAKEN_SCC_ABI void SccGcVerifyPrint(const uint8_t* p, uint64_t n) {
    pointer and the return address into the stub (scc_rt_morestack: pushq
    %rbp; movq %rsp, %rbp; ...; call scc_rt_grow). The thread counts as
    blocked in a routine called from the stub: the walk's first frame is the
-   stub's call entry at that return address, with the stub's fp (spec 3.3
-   case 2, 7). Morestack itself has no root. Called by SccGcVerifyGrowEntry
+   stub's call entry at that return address, with the stub's fp (the blocked
+   case, at a grow stub's entry). Morestack itself has no root. Called by SccGcVerifyGrowEntry
    on the kernel stack, with the unit's callee-saved registers in tcb->gprs. */
 extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
   HeapInit();
@@ -827,12 +853,12 @@ extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
 
 /* Breakpoint collections (gcmark_x64.h): GC_VERIFY_BP (build.sh) lists text
    offsets of the unit, KRAKEN_GC_BP_SITES. SccGcBpInstall puts an int3 at
-   each before the unit runs (its text is mapped writable, stub_x64.cc,
-   LoadRawUnit) and points the IDT's vector 3 at SccGcBpEntry. A hit
-   collects for the thread running at the site's pc (spec 3.3 case 1: not
+   each before the unit runs (text is read-only, so under DisableWriteProtection,
+   KRAKEN_UNIT_TEXT_WRITE) and points the IDT's vector 3 at SccGcBpEntry. A hit
+   collects for the thread running at the site's pc (the trap case: not
    blocked, the trap frame's registers, sp and pc), on the interrupt stack
-   (IST 1), then puts the byte back and resumes at the site: each site fires
-   once. */
+   (IST 1: SccGcBpInstall moves vector 3 there from the exceptions' IST 5),
+   then puts the byte back (read back: "restored") and resumes there: each site fires once. */
 #ifndef KRAKEN_GC_BP_SITES
 #define KRAKEN_GC_BP_SITES
 #endif
@@ -855,7 +881,7 @@ extern "C" void SccGcBpInstall() {
     uint8_t* a = reinterpret_cast<uint8_t*>(u.text_start + kBpSites[i]);
     gBpAddr[i] = reinterpret_cast<uint64_t>(a);
     gBpByte[i] = *a;
-    *reinterpret_cast<volatile uint8_t*>(a) = 0xcc;  // int3
+    { KRAKEN_UNIT_TEXT_WRITE *reinterpret_cast<volatile uint8_t*>(a) = 0xcc; }  // int3 (UNIT_PERMS: text is read-only)
     DisplayString("gcverify: breakpoint planted at text+");
     Hex(kBpSites[i]);
     DisplayString("\n");
@@ -865,12 +891,29 @@ extern "C" void SccGcBpInstall() {
   d.offset_1 = h & 0xffff;
   d.offset_2 = (h >> 16) & 0xffff;
   d.offset_3 = static_cast<uint32_t>(h >> 32);
+  // A collection needs the 128 KiB IST 1, not the exceptions' 16 KiB IST 5
+  // (stub_x64.cc, kExceptionIst). Interrupts are off on entry (an interrupt
+  // gate) and the breakpoint is reached only in unit code, never inside an
+  // interrupt handler, so nothing on IST 1 is overwritten.
+  d.ist = 1;
 }
 
 /* A breakpoint hit (SccGcBpEntry): g holds the 16 general registers in
    their numbering (g[4] unused), frame the CPU's frame (rip after the int3,
    cs, rflags, rsp, ss). Collects at the site, puts its byte back and moves
    rip back onto it. An int3 at no site halts. */
+static void BpRestored(uint64_t pc, int i) {  // the byte read back after the restore
+  if (*reinterpret_cast<volatile uint8_t*>(pc) != gBpByte[i]) {
+    DisplayString("gcverify: breakpoint NOT restored at text+");
+    Hex(kBpSites[i]);
+    DisplayString("\n");
+    halt_forever();
+  }
+  DisplayString("gcverify: breakpoint restored at text+");
+  Hex(kBpSites[i]);
+  DisplayString("\n");
+}
+
 extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
   uint64_t pc = frame[0] - 1;
   int i = 0;
@@ -879,9 +922,9 @@ extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
     DisplayString("gcverify: int3 at no breakpoint site: ");
     Hex(pc);
     DisplayString("\n");
-    for (;;) __asm__ volatile("cli; hlt");
+    halt_forever();
   }
-  *reinterpret_cast<volatile uint8_t*>(pc) = gBpByte[i];
+  { KRAKEN_UNIT_TEXT_WRITE *reinterpret_cast<volatile uint8_t*>(pc) = gBpByte[i]; } BpRestored(pc, i);
   frame[0] = pc;
   HeapInit();
   uint64_t self;
@@ -906,7 +949,7 @@ extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
   }
 }
 
-/* Vector 3 under GC_VERIFY_BP, on IST 1 (interrupts off): the general
+/* Vector 3 under GC_VERIFY_BP, on IST 1 (SccGcBpInstall; interrupts off): the general
    registers pushed in reverse numbering so that rsp points at g[0], then
    SccGcBpHit(g, frame) on a 16-aligned stack, and back with iretq. */
 __asm__(".text\n"
@@ -942,3 +985,70 @@ __asm__(".text\n"
         "  movq %fs:184, %rbx\n  movq %fs:208, %rbp\n  movq %fs:256, %r12\n"
         "  movq %fs:264, %r13\n  movq %fs:272, %r14\n  movq %fs:280, %r15\n"
         "  jmp SccRtGrow\n");
+
+#if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
+/* The colour1 check (runtime_x64.h, KRAKEN_GC_COLOUR1), for every root and
+   trace word the walk finds: a heap base (a recorded one, once its colour
+   is stripped) and a ThreadId (a TCB of the slot window) carry exactly one
+   colour bit; anything else (null, device memory, the start block, record
+   words, code) none. An upper-half word has no colour bits. A routine's
+   argument is not checked: the walk sees the kernel's copy, which the slot
+   entry has already stripped (runtime_x64.h, KRAKEN_KABI_REFS_<n>). Each word
+   of the unit's own stack that the conservative scan finds to be a base is
+   checked too: the unit holds only the references it was given, coloured.
+   The saved registers are not: they include the stripped arguments. The first
+   eight failures are printed; the running counts follow each collection's
+   line, on a line of their own. */
+#if defined(KRAKEN_COLOUR_NEG) && KRAKEN_COLOUR_NEG == 2
+#include "domain_x64.h"  // DomHandleOf, DomRoot (here, so no earlier line moves)
+#endif
+static uint64_t gColour1Checked, gColour1Bad, gColour1Heap, gColour1Tid;
+void SccGcColour1(uint64_t raw) {
+#if defined(KRAKEN_COLOUR_NEG) && KRAKEN_COLOUR_NEG == 2
+  /* COLOUR_NEG=handle (a test build): before the first word, once, a record
+     handle with a colour bit, which colour1 must count bad (a record word
+     carries none). Here, inside the walk, its line stands on its own. */
+  static bool handle_done;
+  if (!handle_done) {
+    handle_done = true;
+    SccGcColour1(DomHandleOf(DomRoot()) | (uint64_t{1} << kColourShift));
+  }
+#endif
+  if (raw == 0) return;
+  uint64_t c = (raw >> 47) == 0 ? raw & kColourMask : 0;
+  uint64_t a = (raw >> 47) == 0 ? raw & ~kColourMask : raw;
+  bool tcb = a >= kSlotWindowBase && a < kSlotWindowBase + kSlotWindowBytes &&
+             (a - kSlotWindowBase) % kSlotStride == kTcbPrefix;
+  bool want_one = ((raw >> 47) == 0 && IsBase(a)) || tcb;
+  bool one = c != 0 && (c & (c - 1)) == 0;
+  ++gColour1Checked;
+  if (tcb) ++gColour1Tid; else if (want_one) ++gColour1Heap;
+  if (want_one == one && (want_one || c == 0)) return;
+  if (++gColour1Bad <= 8) {
+    DisplayString(want_one ? "gcverify: colour1 FAIL: a heap reference or ThreadId without exactly one colour bit: "
+                           : "gcverify: colour1 FAIL: a word that is not a heap reference with a colour: ");
+    Hex(raw);
+    DisplayString("\n");
+  }
+}
+void SccGcColour1Summary() {
+  DisplayString("\ngcverify: colour1: checked ");
+  Dec(gColour1Checked);
+  DisplayString(" (heap ");
+  Dec(gColour1Heap);
+  DisplayString(", tid ");
+  Dec(gColour1Tid);
+  DisplayString(", none ");
+  Dec(gColour1Checked - gColour1Heap - gColour1Tid);
+  DisplayString("), bad ");
+  Dec(gColour1Bad);
+  uint64_t checked, bad, dispatches;
+  PhaseThreadsCount(&checked, &bad, &dispatches);
+  DisplayString("\ngcverify: colour phase: threads checked ");
+  Dec(checked);
+  DisplayString(", bad ");
+  Dec(bad);
+  DisplayString(", dispatches checked ");
+  Dec(dispatches);
+}
+#endif
