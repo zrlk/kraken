@@ -2582,6 +2582,14 @@ isa_config() {
       1:1) d=$d-rseqstorm; cflags+=(-DKRAKEN_RSEQ_STORM=1) ;;
       2:1) d=$d-rseqmech; cflags+=(-DKRAKEN_RSEQ_STORM=2) ;;
       *) echo "RSEQ_STORM: 0, or 1 or 2 with RSEQ_SELFTEST=1" >&2; exit 2 ;; esac
+    # RSEQ_BOARD=1 (with RSEQ_STORM=1, -rseqboard): at the end, one summary
+    # page in decimal for a photo (the storm and mechanism rows' numbers, the
+    # (h) and mechanism verdicts; rseq_selftest_x64.cc BoardPage), for
+    # qemu_smoke.py --rseq-test --rseq-storm --rseq-board.
+    case "${RSEQ_BOARD:-0}:${RSEQ_STORM:-0}" in
+      0:*) ;;
+      1:1) d=$d-rseqboard; cflags+=(-DKRAKEN_RSEQ_BOARD=1) ;;
+      *) echo "RSEQ_BOARD: 0, or 1 with RSEQ_STORM=1" >&2; exit 2 ;; esac
     if [ "${RSEQ_NEG:-none}" != none ]; then
       d=$d-rseqneg-$RSEQ_NEG; RSEQ_NASM_DEFS+=("-dKRAKEN_RSEQ_NEG_${RSEQ_NEG^^}"); cflags+=("-DKRAKEN_RSEQ_NEG_${RSEQ_NEG^^}=1")
     fi
