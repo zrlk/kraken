@@ -1246,7 +1246,7 @@ def image_dir(isa, nic):
                         ("-upneg%d" % UNIT_PERMS_NEG if UNIT_PERMS_NEG in (1, 2) else "") +  # 3: the default image
                         ("-pcineg-" + PCI_NEG if PCI_NEG else "") +
                         {0: "", 1: "-tlbtest", 2: "-tlbtest2"}[TLB_TEST] + ("-tlbneg-" + TLB_NEG if TLB_NEG else "") +
-                        ("-rseqtest" if RSEQ_TEST else "") + {0: "", 1: "-rseqstorm", 2: "-rseqmech"}[RSEQ_STORM] +
+                        ("-rseqtest" if RSEQ_TEST else "") + {0: "", 1: "-rseqstorm", 2: "-rseqmech"}[RSEQ_STORM] + ("-rseqboard" if RSEQ_BOARD else "") +
                         ("-rseqneg-" + RSEQ_NEG if RSEQ_NEG else "") +
                         ("-colours" if COLOURS else "") + ("-colourneg%d" % COLOUR_NEG if COLOUR_NEG else "") +
                         ("-healtest" if HEAL_TEST else "") +
@@ -3495,6 +3495,13 @@ TCG_INSN_TB = False
 # and -icount shift=0,sleep=off: one instruction is one nanosecond), RSEQ_SELFTEST images only.
 RSEQ_STORM = 0
 ICOUNT = False
+# --rseq-board (with --rseq-storm): the RSEQ_BOARD=1 image's summary page (rseq_selftest_x64.cc BoardPage): its header,
+# the (h) and mechanism verdict lines and the final line naming both. QEMU's numbers are not board time, so (h) is
+# printed, not judged; the mechanism verdict must be PASS (FAIL for a negative control), or FAIL only through storm
+# rows' (g) checks, which QEMU's timing fails by venue (the storm rows' known TCG result). That acceptance exists only
+# here, in the QEMU harness: the image's page always counts (g) in its mechanism verdict, so a board readout never
+# gets it.
+RSEQ_BOARD = False
 RSEQ_STORM_NEGS = {"no_fallback": ("mech d0 ",), "fb_no_restore": ("end (i) ",),
                    "fb_timer_32": ("end (j) ",)}
 RSEQ_TEST_CHECKS = 21
@@ -3502,6 +3509,32 @@ RSEQ_NEGS = {"no_rewind": ("st_a (b)", "st_a (c)"), "restart_at_start": ("st_a (
              "commit_incl": ("int Y",)}
 RSEQ_NEG_KEEP = {"late": ("st_a (b)",)}
 RSEQ_TB_CTL_FAILS = ("st_a (a)", "(d')")
+
+
+def rseq_board_check(serial, ok, lines):
+    """The board page's lines, after the rows' own: (ok, the lines)."""
+    page = re.search(r"^KRAKEN RS-0 BOARD SUMMARY  \(control: (\S+)\)$(.*?)^RS-0 BOARD: mechanism (PASS|FAIL), \(h\) (PASS|FAIL)$",
+                     serial, re.M | re.S)
+    if not page:
+        return False, lines + ["rseq: board page: MISSING"]
+    mech = re.search(r"^mechanism: (PASS|FAIL) \(failures (\d+);", page.group(2), re.M)
+    h = re.search(r"^\(h\): (PASS|FAIL)$", page.group(2), re.M)
+    rows = re.findall(r"^(?:base|fix)_p\d{4} |^pend_d(?:3|12) ", page.group(2), re.M)
+    mechs = re.findall(r"^mech d(?:0|3|6|12) ", page.group(2), re.M)
+    failed = re.findall(r"^rseq: selftest: (.*): FAILED$", serial, re.M)
+    venue = [f for f in failed if re.match(r"storm \S+ \(g\) ", f)]
+    want_mech = "FAIL" if RSEQ_NEG else "PASS"
+    shape = (page.group(1) == (RSEQ_NEG or "none") and bool(mech) and bool(h) and mech.group(1) == page.group(3) and
+             h.group(1) == page.group(4) and len(rows) == 10 and len(mechs) == 4 and
+             mech is not None and int(mech.group(2)) == len(failed))
+    verdict = page.group(3) == want_mech or (not RSEQ_NEG and failed and len(venue) == len(failed))
+    good = shape and bool(verdict)
+    # The venue's (g) FAILs are the rows' own checks; the page decides here.
+    return ok and good, lines + ["rseq: board page: %s (mechanism %s, wanted %s%s; (h) %s, QEMU: not judged; %d rows, %d mech)" %
+                          ("ok" if good else "FAILED", page.group(3), want_mech,
+                           "; QEMU venue: (g) storm FAIL accepted: " + ", ".join(v.split(" (g)")[0] for v in venue)
+                           if page.group(3) == "FAIL" and not RSEQ_NEG and venue and len(venue) == len(failed) else "",
+                           page.group(4), len(rows), len(mechs))]
 
 
 def rseq_test_check(serial):
@@ -3513,6 +3546,10 @@ def rseq_test_check(serial):
     head = "rseq: selftest: negative control " + (RSEQ_NEG or "none")
     done = bool(re.search(r"^rseq: selftest done, failures [0-9a-f]+$", serial, re.M))
     ok = head in lines and done and (RSEQ_STORM or len(checks) == RSEQ_TEST_CHECKS)
+    if RSEQ_BOARD:
+        ok, lines = rseq_board_check(serial, ok, lines)
+        if not RSEQ_NEG:
+            return ok, lines  # the page's verdict, with QEMU's storm (g) venue rule, stands for the run
     if RSEQ_NEG and RSEQ_STORM:
         want = [w for w in RSEQ_STORM_NEGS[RSEQ_NEG] if not any(f.startswith(w) for f in failed)]
         ok = ok and not want
@@ -3891,6 +3928,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         # irq_x64.cc); dtime_check matches its count against the kicks.
         after = "\n".join(l for l in after.splitlines()
                            if not l.startswith(("line: dtime line, ", "irq: dtime line, ")))
+    if RSEQ_BOARD:  # the summary page (rseq_board_check reads it): from its header to its final line
+        after = re.sub(r"^KRAKEN RS-0 BOARD SUMMARY .*?^RS-0 BOARD: mechanism [^\n]*\n?", "", after, flags=re.M | re.S)
     if TIMER_LINE:
         # The timer line's making and its count at the unit's end (stub/line_x64.h).
         after = "\n".join(l for l in after.splitlines()
@@ -5023,7 +5062,7 @@ def main():
         if TLB_NEG not in {1: TLB_NEGS, 2: TLB_NEGS2}.get(TLB_TEST, ()):
             sys.exit("qemu_smoke: --tlb-neg " + ", ".join(TLB_NEGS) + " (with --tlb-test) or " + ", ".join(TLB_NEGS2) +
                      " (with --tlb-test 2)")
-    global RSEQ_TEST, RSEQ_NEG, TCG_INSN_TB, RSEQ_STORM, ICOUNT
+    global RSEQ_TEST, RSEQ_NEG, TCG_INSN_TB, RSEQ_STORM, ICOUNT, RSEQ_BOARD
     if "--rseq-test" in args:
         args.remove("--rseq-test")
         RSEQ_TEST = True
@@ -5046,6 +5085,11 @@ def main():
                 sys.exit("qemu_smoke: --rseq-storm or --rseq-mech, not both")
             else:
                 RSEQ_STORM = 1 if flag == "--rseq-storm" else 2
+    if "--rseq-board" in args:
+        args.remove("--rseq-board")
+        RSEQ_BOARD = True
+        if RSEQ_STORM != 1:
+            sys.exit("qemu_smoke: --rseq-board goes with --rseq-test --rseq-storm")
     if RSEQ_NEG and (RSEQ_NEG in RSEQ_STORM_NEGS) != bool(RSEQ_STORM):
         sys.exit("qemu_smoke: --rseq-neg %s goes %s --rseq-storm or --rseq-mech" % (RSEQ_NEG, "with" if not RSEQ_STORM else "without"))
     if "--tcg-insn-tb" in args:

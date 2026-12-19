@@ -508,6 +508,9 @@ struct Storm {
   uint64_t hist[kHist];
   uint64_t bin[kBins];
   uint32_t vector;
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  uint64_t fine[kHist * 8];  // the stream's latency in finer bins (FineBin), for the board page's p99.9
+#endif
 };
 Storm gS;
 TimerEntry gStormEntry;
@@ -522,6 +525,15 @@ uint64_t gLanded[8192];    // the landing histogram: entries per byte offset in 
 uint64_t gLandedOut = 0, gLandedOutRip[4];  // the first rips outside the block (diagnostic)
 
 uint64_t Log2(uint64_t v) { return v == 0 ? 0 : 63 - static_cast<uint64_t>(__builtin_clzll(v)); }
+
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+// Finer bins than log2, so that the board page's p99.9 is within 1/8 of
+// the value rather than within a factor of 2: v < 8 has its own bin; above,
+// bin 8k + s holds [(8 + s) << (k - 3), (9 + s) << (k - 3)), k = Log2(v),
+// s the three bits below the top one.
+uint64_t FineBin(uint64_t v) { return v < 8 ? v : 8 * Log2(v) + ((v >> (Log2(v) - 3)) & 7); }
+uint64_t FineTop(uint64_t i) { return i < 8 ? i + 1 : (9 + i % 8) << (i / 8 - 3); }
+#endif
 
 void StormWake(uint32_t vector) {
   const uint32_t low = vector | (1u << 14) | (1u << 18);  // fixed, assert, self
@@ -545,6 +557,9 @@ KRAKEN_SCC_ABI void StormRun(uint64_t, uint64_t) {
   const uint64_t lat = now - gS.stamp;
   ++gS.runs;
   ++gS.hist[Log2(lat)];
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  ++gS.fine[FineBin(lat)];
+#endif
   if (lat > gS.max) gS.max = lat;
   const uint64_t b = (now - gS.t0) / gS.binw;
   if (b < kBins) gS.bin[b] = gCounts[0][0];
@@ -589,6 +604,22 @@ uint64_t P999(const uint64_t* h) {
 }
 
 uint64_t Ns(uint64_t ticks) { return ticks * 1000 / (gTicksPerSecond / 1000000); }
+
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+// p99.9 of the fine bins: the upper edge of the bin holding it.
+uint64_t P999Fine(const uint64_t* h) {
+  uint64_t n = 0;
+  for (uint64_t i = 0; i < kHist * 8; ++i) n += h[i];
+  if (n == 0) return 0;
+  const uint64_t want = n - n / 1000;
+  uint64_t c = 0;
+  for (uint64_t i = 0; i < kHist * 8; ++i) {
+    c += h[i];
+    if (c >= want) return FineTop(i);
+  }
+  return ~uint64_t{0};
+}
+#endif
 
 // The spin loop of H's calibration: iterations in ticks of TSC.
 uint64_t SpinCount(uint64_t ticks) {
@@ -658,6 +689,40 @@ struct RowOut {
   uint64_t landed_slots, landed_top2;
 };
 
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+/* The board page's record (BSP only, as the rows): every storm row and
+   every mechanism row, kept for BoardPage at the end. Ticks of TSC. */
+struct BoardRow {
+  char name[12];
+  uint64_t kind;  // 0 base, 1 fix, 2 pend
+  RowOut o;
+  uint64_t lat_p999, ipi_fb_n, ipi_fb_max;
+};
+struct BoardMech {
+  const char* name;
+  uint64_t reached, passes, overruns, held_max, ipi_fb_n, ipi_fb_max;
+};
+constexpr uint64_t kBoardRows = 10;  // base and fix at 4 periods, pend_d3, pend_d12
+BoardRow gBoardRow[kBoardRows];
+uint64_t gBoardRows = 0;
+BoardMech gBoardMech[4];
+uint64_t gBoardMechs = 0;
+uint64_t gBoardPasses = 0;  // (f): the fix rows' passes
+
+void BoardKeepRow(const char* name, bool table, uint64_t delay, const RowOut& o) {
+  if (gBoardRows == kBoardRows) return;
+  BoardRow& r = gBoardRow[gBoardRows++];
+  uint64_t k = 0;
+  for (; k + 1 < sizeof(r.name) && name[k] != 0; ++k) r.name[k] = name[k];
+  r.name[k] = 0;
+  r.kind = !table ? 0 : delay == 0 ? 1 : 2;
+  r.o = o;
+  r.lat_p999 = P999Fine(gS.fine);
+  r.ipi_fb_n = OrdLoad64(&gProbeNFb);
+  r.ipi_fb_max = OrdLoad64(&gProbeMaxFb);
+}
+#endif
+
 uint64_t SumCpu(uint64_t Cpu::*f) {
   uint64_t n = 0;
   for (uint32_t i = 0; i < gCpuCount; ++i) n += OrdLoad64(&(gCpus[i].*f));
@@ -674,6 +739,9 @@ RowOut Row(const char* name, uint64_t period, bool table, uint64_t delay) {
   gS.shots = gS.skipped = gS.runs = gS.max = 0;
   for (auto& v : gS.hist) v = 0;
   for (auto& v : gS.bin) v = ~uint64_t{0};
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  for (auto& v : gS.fine) v = 0;
+#endif
   uint64_t* log = LogOf(0);
   for (uint64_t k = 133; k < 217; ++k) log[k] = 0;
   gProbeMax = gProbeMaxFb = gProbeN = gProbeNFb = 0;
@@ -725,6 +793,9 @@ RowOut Row(const char* name, uint64_t period, bool table, uint64_t delay) {
   }
   o.landed_slots = open;
   o.landed_top2 = all == 0 ? 0 : (top1 + top2) * 100 / all;
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  BoardKeepRow(name, table, delay, o);
+#endif
   DisplayString("rseq: storm ");
   DisplayString(name);
   DisplayString(": period ");
@@ -864,7 +935,15 @@ void StormRows() {
     // windows must too, which is what the fallback is for.
     if (base[i].grow_ok) CheckRow(nf, "(g) commits grow in every 4 periods (its base row does)", fix[i].grow_ok);
   }
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  // On the board (f) is reported, not checked: with an entry and exit far
+  // longer than the period no window takes K shots in a row, and no pass is
+  // then the right outcome (the mechanism rows show that the pass works).
+  gBoardPasses = any_fb;
+  Show("storm: (f) passes in the fix rows (board: reported, not checked)", any_fb);
+#else
   CheckRow("fix", "(f) passes > 0 in some row", any_fb > 0);
+#endif
   // The forced-pending rows: the CPU stops (spins, masked) for d after each
   // pass's arm, so the pass's deadline is past when R runs, as for a vCPU
   // descheduled there. d = 3 us: the first pass (L = 2) overruns, the next
@@ -925,6 +1004,9 @@ constexpr uint64_t kMechN = 2000;  // passes through S before F
 
 void MechRow(const char* name, uint64_t delay_us, bool want_c) {
   uint64_t reached = 0;
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  BoardMech m{name, 0, 0, 0, 0, 0, 0};
+#endif
   for (uint64_t rep = 0; rep < kMechReps; ++rep) {
     uint64_t* log = LogOf(0);
     for (uint64_t k = 133; k < 217; ++k) log[k] = 0;
@@ -970,7 +1052,18 @@ void MechRow(const char* name, uint64_t delay_us, bool want_c) {
     DisplayString(" max ");
     DisplayUint64(Ns(gProbeMaxFb));
     DisplayString("\n");
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+    m.passes += OrdLoad64(&gCpus[0].rseq_fb) - fb0;
+    m.overruns += OrdLoad64(&gCpus[0].rseq_fb_overrun) - ov0;
+    if (log[134] > m.held_max) m.held_max = log[134];
+    m.ipi_fb_n += gProbeNFb;
+    if (gProbeMaxFb > m.ipi_fb_max) m.ipi_fb_max = gProbeMaxFb;
+#endif
   }
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  m.reached = reached;
+  if (gBoardMechs < 4) gBoardMech[gBoardMechs++] = m;
+#endif
   if (want_c) {
     CheckKind("mech", name, "the window reaches C in every run (after the doubling, if any)", reached == kMechReps);
   } else {
@@ -988,6 +1081,137 @@ void MechRows() {
   MechRow("d12", 12, false);
 }
 
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+/* RSEQ_BOARD=1: the board page, one screen read off a photo (a board
+   without a serial port). Decimal, nanoseconds. Verdicts:
+   - mechanism: every check of the run but (f) is ok (gFailures == 0);
+   - (h), the latency bound of the fallback's design (the evidence owed
+     before version 3 descriptors are accepted in production): on the fix
+     rows, the deadline-to-handler p99.9 <= 7 us and max <= 20 us, and over
+     the same period's base row at most 8 us (L's cap) plus the row's
+     longest pass added to each. A wake IPI held back by a pass (fix rows
+     and mech d0) is judged against 20 us only when one was sampled (the
+     probe runs every 50 us and a pass lasts 2-8 us, so most runs sample
+     none); the page prints the count. The pend rows (a forced delay, a
+     descheduled vCPU) and mech d3/d6/d12 are shown, not judged.
+   A failed (h) is a finding about the board, not a broken image. */
+uint64_t gBoardT0 = 0;  // the main thread's start (TSC)
+
+void Txt(const char* t) { DisplayString(t); }
+// v in decimal, right-aligned in `width` columns (0: as long as it is).
+void Dec(uint64_t v, int width = 0) {
+  char st[24];
+  char* q = &st[23];
+  *q = 0;
+  do {
+    *--q = static_cast<char>('0' + v % 10);
+    v /= 10;
+  } while (v != 0);
+  for (int pad = width - static_cast<int>(&st[23] - q); pad > 0; --pad) Txt(" ");
+  Txt(q);
+}
+void Name(const char* n, int width) {
+  int k = 0;
+  for (; n[k] != 0; ++k) {}
+  Txt(n);
+  for (; k < width; ++k) Txt(" ");
+}
+uint64_t Above(uint64_t a, uint64_t b) { return a > b ? a - b : 0; }
+
+void BoardPage() {
+  DisplayClear(DisplayRows(2) >= 30 ? 2 : 1);
+  Txt("KRAKEN RS-0 BOARD SUMMARY  (control: ");
+  Txt(kNeg);
+  Txt(")\nTSC ");
+  Dec(gTicksPerSecond);
+  Txt("/s  timer ");
+  Txt(gTimerMode == 1 ? "TSC-deadline" : gTimerMode == 2 ? "LAPIC one-shot" : "tick");
+  Txt("  CPUs ");
+  Dec(gCpuCount);
+  Txt("  K 8  L 2-8 us  run ");
+  Dec((rdtsc() - gBoardT0) / (gTicksPerSecond / 1000));
+  Txt(" ms\nrow         pass/1e6w  ovr  lat p99.9<=  lat max  held max  ipi-pass max (ns)\n");
+  // (h) over the fix rows, each against the base row just before it.
+  uint64_t w_p = 0, w_max = 0, w_ipi = 0, ipi_n = 0, add_p = 0, add_p_b = 0, add_m = 0, add_m_b = 0;
+  bool h = true;
+  for (uint64_t i = 0; i < gBoardRows; ++i) {
+    const BoardRow& r = gBoardRow[i];
+    Name(r.name, 12);
+    Dec(r.o.commits == 0 ? 0 : r.o.fb * 1000000 / r.o.commits, 9);
+    Dec(r.o.overrun, 5);
+    Dec(Ns(r.lat_p999), 13);
+    Dec(Ns(r.o.lat_max), 9);
+    Dec(Ns(r.o.held_max), 10);
+    Dec(Ns(r.ipi_fb_max), 14);
+    Txt(r.ipi_fb_n == 0 ? " (n 0)\n" : "\n");
+    if (r.kind != 1 || i == 0 || gBoardRow[i - 1].kind != 0) continue;
+    const BoardRow& b = gBoardRow[i - 1];
+    const uint64_t p = Ns(r.lat_p999), m = Ns(r.o.lat_max), ip = Ns(r.ipi_fb_max);
+    const uint64_t ap = Above(p, Ns(b.lat_p999)), am = Above(m, Ns(b.o.lat_max)), bound = 8000 + Ns(r.o.held_max);
+    h = h && p <= 7000 && m <= 20000 && ip <= 20000 && ap <= bound && am <= bound;
+    if (p > w_p) w_p = p;
+    if (m > w_max) w_max = m;
+    if (ip > w_ipi) w_ipi = ip;
+    if (ap >= add_p) { add_p = ap; add_p_b = bound; }
+    if (am >= add_m) { add_m = am; add_m_b = bound; }
+    ipi_n += r.ipi_fb_n;
+  }
+  for (uint64_t i = 0; i < gBoardMechs; ++i) {
+    const BoardMech& m = gBoardMech[i];
+    Txt("mech ");
+    Name(m.name, 4);
+    Txt(" C ");
+    Dec(m.reached);
+    Txt("/3  passes ");
+    Dec(m.passes);
+    Txt("  ovr ");
+    Dec(m.overruns);
+    Txt("  held max ");
+    Dec(Ns(m.held_max));
+    Txt("  ipi-pass max ");
+    Dec(Ns(m.ipi_fb_max));
+    Txt(" n ");
+    Dec(m.ipi_fb_n);
+    Txt(" (ns)\n");
+    if (i != 0) continue;  // mech d0 only: no forced delay
+    h = h && Ns(m.ipi_fb_max) <= 20000;
+    if (Ns(m.ipi_fb_max) > w_ipi) w_ipi = Ns(m.ipi_fb_max);
+    ipi_n += m.ipi_fb_n;
+  }
+  h = h && gBoardRows == kBoardRows && gBoardMechs == 4;
+  Txt("(f) fix-row passes ");
+  Dec(gBoardPasses);
+  Txt(": reported only (0 expected when entry/exit >> period)\n(h) worst: p99.9<= ");
+  Dec(w_p);
+  Txt("/7000  max ");
+  Dec(w_max);
+  Txt("/20000  ipi-pass ");
+  Dec(w_ipi);
+  Txt(ipi_n == 0 ? "/20000 (none sampled) ns" : "/20000 n ");
+  if (ipi_n != 0) {
+    Dec(ipi_n);
+    Txt(" ns");
+  }
+  Txt("\n(h) added over base: p99.9 ");
+  Dec(add_p);
+  Txt(" (<= ");
+  Dec(add_p_b);
+  Txt(")  max ");
+  Dec(add_m);
+  Txt(" (<= ");
+  Dec(add_m_b);
+  Txt(") ns, worst rows\n(h): ");
+  Txt(h ? "PASS\n" : "FAIL\n");
+  Txt("mechanism: ");
+  Txt(gFailures == 0 ? "PASS" : "FAIL");
+  Txt(" (failures ");
+  Dec(gFailures);
+  Txt("; every check but (f) and (h))\nRS-0 BOARD: mechanism ");
+  Txt(gFailures == 0 ? "PASS" : "FAIL");
+  Txt(", (h) ");
+  Txt(h ? "PASS\n" : "FAIL\n");
+}
+#endif
 }  // namespace
 #endif  // KRAKEN_RSEQ_STORM
 
@@ -1019,6 +1243,9 @@ bool RseqTestIrq(uint64_t vector) {
 }
 
 KRAKEN_SCC_ABI void RseqSelfTestMain(SccTcb*, const SccStartBlock*) {
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  gBoardT0 = rdtsc();
+#endif
   DisplayString("rseq: selftest: negative control ");
   DisplayString(kNeg);
   DisplayString("\n");
@@ -1039,6 +1266,9 @@ KRAKEN_SCC_ABI void RseqSelfTestMain(SccTcb*, const SccStartBlock*) {
 #endif
     LogRows();
   }
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  BoardPage();
+#endif
   DisplayString("rseq: selftest done, failures ");
   DisplayUint64(gFailures);
   DisplayString("\n");
