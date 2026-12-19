@@ -478,8 +478,10 @@ bool DomNegPoolCharge(uint64_t cells, uint64_t bytes) {
 
 #if KRAKEN_DOM_SELFTEST == 4
 DomRecord* DomTestChargeRec() { return Here().rec; }
-// The room this CPU's last refill saw on its last round (spare[0], set in Refill).
+// The room this CPU's last refill saw on its last round (spare[0], set in Refill);
+// DomTestRoomReset makes it ~0 first, so a refusal that reaches no refill round reads ~0.
 uint64_t DomTestRoom() { return Here().spare[0]; }
+void DomTestRoomReset() { Here().spare[0] = ~uint64_t{0}; }
 // Refills, refunds, brakes and large objects, over every CPU.
 void DomTestAllocCounts(uint64_t out[4]) {
   out[0] = out[1] = out[2] = out[3] = 0;

@@ -39,6 +39,7 @@ extern uint64_t gDomViolations;
 extern void (*gDomBrakeHook)(uint32_t why);
 DomRecord* DomTestChargeRec();
 uint64_t DomTestRoom();
+void DomTestRoomReset();
 void DomTestAllocCounts(uint64_t out[4]);
 uint64_t DomTestSegRecords();
 uint64_t DomTestPoolTake(uint64_t size);  // devmem_x64.cc (test 4)
@@ -108,6 +109,7 @@ bool TestAlloc(uint64_t words, uint64_t k = 1, bool* slab_stop = nullptr, uint64
   uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
   uint64_t limit = readgsqword(offsetof(Cpu, small_alloc_slab_limit));
   bool room = bytes <= limit - slab;
+  DomTestRoomReset();  // a refusal with no refill round then reads ~0 and fails the brake check
   bool ok = room && DomAllocCharge(h, k, bytes / 16);
   if (ok) writegsqword(offsetof(Cpu, small_alloc_slab), slab + bytes);
   if (!ok && room && room_left != nullptr) *room_left = DomTestRoom();
