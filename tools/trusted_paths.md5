@@ -5830,8 +5830,8 @@ c969f3e5af6392d3b9e11e30cb8a4972  runtime/efi/stub/entry.asm
 1b4e2a79d85eb480b354c5217c6b951d  runtime/efi/stub/heal_ord_x64.h
 52fb82c302678ed6e9d99b0be6f43bd4  runtime/efi/stub/heal_x64.cc
 d8309f6adbf719e0771d1a87304c25ad  runtime/efi/stub/heal_x64.h
-cd60dd53ad6863c5ca63a86196af858d  runtime/efi/stub/heap_x64.cc
-d40a07cf0a187f970ebf1e30260a3212  runtime/efi/stub/heap_x64.h
+5f06252d1f9f6db8f322181c181801ec  runtime/efi/stub/heap_x64.cc
+35d5bb86656b496a6cca60fdedb56251  runtime/efi/stub/heap_x64.h
 93e8d5a349b5c5b5a9135a2a58be331b  runtime/efi/stub/imgb_x64.cc
 ee834918d64c78c27c3d74536a81aa85  runtime/efi/stub/imgb_x64.h
 1643fd8a967674f002739241b08652e6  runtime/efi/stub/rseq_load_x64.cc
