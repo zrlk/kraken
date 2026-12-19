@@ -79,11 +79,13 @@ LineSlot* LineCreate(const char* name, uint32_t owner) {
   }
   if (gLineCount == kLines) return nullptr;
   LineSlot* s = &gLineSlots[gLineCount];
+  // The closure is (0, 0) before the vector is wired, so a run of the line
+  // reads no closure that creation made: the first live one is a rebind's.
+  { uint64_t was[2]; LineSwapClosure(s->closure, 0, 0, was); }  // one 16-byte store
   uint32_t vector = IrqAllocate(&LineEntry, reinterpret_cast<uint64_t>(s), name);
   if (vector == 0) return nullptr;
   ++gLineCount;
   s->lock = 0;
-  { uint64_t was[2]; LineSwapClosure(s->closure, 0, 0, was); }  // one 16-byte store: the vector is wired
   s->vector = vector;
   s->owner = owner;
   s->line = vector;
