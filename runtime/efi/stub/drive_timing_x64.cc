@@ -35,6 +35,18 @@
  * idle, or the thread yielded or parked). Main is homed on the boot CPU and
  * the tick runs there, so the record is that CPU's. A wake while main is
  * runnable or running only sets its permit: not counted (wakes not blocked).
+ * With DTIME_LINE (build.sh), the wake comes through a line instead: the
+ * tick sends a test line on the boot CPU a self-IPI, and the line's handler
+ * (line_selftest.asm, LineTestHandler, the unit's convention) unparks main
+ * through DtLineUnpark, which marks the wake (DtWake, t0 = the line
+ * interrupt's irq) and then calls slot 4's entry. "dtime: line kicks ..."
+ * then follows the wake line; kicks and handler runs differ by at most the
+ * one in flight at the end.
+ * The pending wake is per CPU (DtCpu::wake_t): the CPU that marks it is
+ * the one whose next switch to the thread clears it, so a line homed on
+ * any CPU is measured on that CPU; a wake whose thread runs elsewhere is
+ * counted as "run off the boot CPU" (the line's name for off the waking
+ * CPU) when the next wake finds the slot still set, or as pending at the end.
  * Cross-CPU wakes and the NIC source are not measured here.
  *
  * Histograms: 1024 linear buckets of 4 ticks (below 4096), then 64 per
@@ -47,6 +59,9 @@
 #include "debug.h"
 #include "runtime_x64.h"
 #include "thread_x64.h"
+#if defined(KRAKEN_DTIME_LINE_TEST) && KRAKEN_DTIME_LINE_TEST
+#include "line_x64.h"
+#endif
 #include "x64.h"
 
 #if defined(KRAKEN_DRIVE_TIMING) && KRAKEN_DRIVE_TIMING
@@ -88,13 +103,30 @@ struct alignas(64) DtCpu {
   uint64_t irq, t0, t1, t1f, t2, t3, redrive0;
   uint32_t kind, out;
   uint64_t drives, stops, imm, routine_end, redrive_save, tramp, redriven, abandoned, other, order_bad, no_t0, cycle_in;
+  // This CPU's pending wake: set by DtWake and cleared by DtSwitch, both on
+  // this CPU with interrupts masked, so each slot has one writer. A wake
+  // whose thread runs on another CPU stays pending until this CPU's next
+  // wake of it finds it blocked again: counted off-CPU then.
+  SccTcb* wake_t;
+  uint64_t wake_t0, wakes, wakes_not_blocked, wake_cycle_in, wakes_off_cpu;
   Hist h[kParts];
 };
 DtCpu gDt[kDtCpus];
-// The pending timer wake (the boot CPU's tick and main's Resume there, interrupts masked).
-SccTcb* gWakeT;
-uint64_t gWakeT0, gWakeCycleIn, gWakes, gWakesNotBlocked, gWakesOffCpu;
 uint64_t gDtSkipped;  // hook calls on CPUs past kDtCpus (any CPU may bump it: counted loosely)
+#if defined(KRAKEN_DTIME_LINE_TEST) && KRAKEN_DTIME_LINE_TEST
+// What LineTestHandler reads (line_selftest.asm, ENV_*; as line_selftest_x64.cc's LineTestEnv).
+struct DtLineEnv {
+  uint64_t runs;
+  SccTcb* tcb;
+  const void* unpark;  // DtLineUnpark
+  uint64_t mode;       // 0: unpark
+  const void* print;
+  uint64_t fault;
+};
+LineSlot* gDtLine;      // the line-sourced wake's line (DtLineSetup)
+DtLineEnv gDtLineEnv;   // its handler's env
+uint64_t gDtLineKicks;  // self-IPIs sent (the boot CPU's tick; Xadd64)
+#endif
 
 DtCpu* Dt(const Cpu& c) { return c.index < kDtCpus ? &gDt[c.index] : nullptr; }
 
@@ -175,28 +207,32 @@ void DtStays(Cpu& c) {
 
 void DtWake(SccTcb* t) {
   const uint32_t i = ThisCpuIndex();
-  if (i >= kDtCpus || t->state != kThreadBlocked) {
-    ++gWakesNotBlocked;
+  if (i >= kDtCpus) {
+    ++gDtSkipped;
     return;
   }
-  gWakeT = t;
-  gWakeT0 = gDt[i].irq;
-  if (gCpus[i].drive_cycle_armed != 0) ++gWakeCycleIn;
-  ++gWakes;
+  DtCpu& d = gDt[i];
+  if (t->state != kThreadBlocked) {
+    ++d.wakes_not_blocked;
+    return;
+  }
+  if (d.wake_t != nullptr) ++d.wakes_off_cpu;  // the last one ran elsewhere: t blocked again unseen here
+  d.wake_t = t;
+  d.wake_t0 = d.irq;
+  if (gCpus[i].drive_cycle_armed != 0) ++d.wake_cycle_in;
+  ++d.wakes;
 }
 
 void DtSwitch(Cpu& c, SccTcb* t) {
   DtCpu* d = Dt(c);
   if (d == nullptr) return;
   const uint64_t t4 = rdtsc();
-  if (t == gWakeT && t != nullptr) {
-    gWakeT = nullptr;
-    if (c.index != 0) {
-      ++gWakesOffCpu;
-    } else if (gWakeT0 <= t4) {
+  if (t == d->wake_t && t != nullptr) {
+    d->wake_t = nullptr;
+    if (d->wake_t0 <= t4) {
       const bool drive = d->kind == kDrive && d->out == 1 && d->t3 != 0;
       const bool imm = d->kind == kImm && d->out == 1;
-      Add(d->h[drive ? kWakeDrive : imm ? kWakeImm : kWakeOther], t4 - gWakeT0);
+      Add(d->h[drive ? kWakeDrive : imm ? kWakeImm : kWakeOther], t4 - d->wake_t0);
     } else {
       ++d->order_bad;
     }
@@ -263,7 +299,7 @@ uint64_t Quantile(const Hist& h, uint64_t num, uint64_t den) {
 void DtReport() {
   const uint32_t ncpu = gCpuCount, rec = ncpu < kDtCpus ? ncpu : kDtCpus;
   uint64_t cnt[12] = {};
-  uint64_t stops_all = 0, mid_all = 0;
+  uint64_t stops_all = 0, mid_all = 0, wk[5] = {};
   for (uint32_t j = 0; j < ncpu; ++j) {
     stops_all += gCpus[j].drive_stops;
     mid_all += gCpus[j].drive_mid_stops;
@@ -273,6 +309,8 @@ void DtReport() {
     const uint64_t v[12] = {d.drives, d.stops, d.imm, d.routine_end, d.redrive_save, d.tramp,
                             d.redriven, d.abandoned, d.other, d.order_bad, d.no_t0, d.cycle_in};
     for (int k = 0; k < 12; ++k) cnt[k] += v[k];
+    const uint64_t w[5] = {d.wakes, d.wakes_not_blocked, d.wake_cycle_in, d.wakes_off_cpu, d.wake_t != nullptr ? 1u : 0u};
+    for (int k = 0; k < 5; ++k) wk[k] += w[k];
   }
   Show("dtime: cpus ", ncpu);
   Show(" (recorded ", rec);
@@ -310,11 +348,54 @@ void DtReport() {
   Show("dtime: drive stops on every CPU ", stops_all);
   Show(", of them mid-block dispatches' (not timed) ", mid_all);
   DisplayString("\n");
-  Show("dtime: timer wakes ", gWakes);
-  Show(", not blocked ", gWakesNotBlocked);
-  Show(", in a cycle ", gWakeCycleIn);
-  Show(", run off the boot CPU ", gWakesOffCpu);
-  Show(", pending at the end ", gWakeT != nullptr ? 1 : 0);
+  Show("dtime: timer wakes ", wk[0]);
+  Show(", not blocked ", wk[1]);
+  Show(", in a cycle ", wk[2]);
+  Show(", run off the boot CPU ", wk[3]);
+  Show(", pending at the end ", wk[4]);
   DisplayString("\n");
+#if defined(KRAKEN_DTIME_LINE_TEST) && KRAKEN_DTIME_LINE_TEST
+  Show("dtime: line kicks ", OrdLoad64(&gDtLineKicks));
+  Show(", handler runs ", gDtLineEnv.runs);
+  Show(", line runs ", gDtLine != nullptr ? gDtLine->runs : 0);
+  DisplayString("\n");
+#endif
 }
+
+#if defined(KRAKEN_DTIME_LINE_TEST) && KRAKEN_DTIME_LINE_TEST
+// line_selftest.asm: the handler in the unit's convention, and its code range.
+extern "C" KRAKEN_SCC_ABI void LineTestHandler(void* env);
+extern "C" void SccKabiEntry4();  // slot 4's entry (smp_ord_x64.asm)
+
+// The wake mark, then slot 4's entry as a unit's handler calls it (rdi: the
+// ThreadId). DTIME_LINE_NEG=no_mark leaves the mark out: no wake is
+// measured, so a row with --dtime-min-wakes must FAIL (main still wakes).
+extern "C" KRAKEN_SCC_ABI void DtLineUnpark(uint64_t id) {
+#if !(defined(KRAKEN_DTIME_LINE_TEST_NEG) && KRAKEN_DTIME_LINE_TEST_NEG == 1)
+  DtWake(reinterpret_cast<SccTcb*>(id & ~kColourMask));
+#endif
+  using Entry4Fn = KRAKEN_SCC_ABI void (*)(uint64_t);
+  reinterpret_cast<Entry4Fn>(reinterpret_cast<uintptr_t>(&SccKabiEntry4))(id);
+}
+
+// At boot, on the boot CPU, before main runs: the line, then its closure,
+// stored before any kick can reach it (the slot is not yet published:
+// LineSwapClosure's rule, line_x64.h).
+void DtLineSetup(uint32_t bsp_index, SccTcb* main) {
+  gDtLine = LineCreate("dtime line", bsp_index);
+  if (gDtLine == nullptr) PANIC("dtime: no line for the line-sourced wake");
+  gDtLineEnv = DtLineEnv{0, main, reinterpret_cast<const void*>(&DtLineUnpark), 0, nullptr, 0};
+  uint64_t old[2];
+  LineSwapClosure(gDtLine->closure, reinterpret_cast<uint64_t>(&LineTestHandler),
+                  reinterpret_cast<uint64_t>(&gDtLineEnv), old);
+}
+
+// The boot CPU's tick (interrupts masked): the self-IPI to the line, taken
+// after this interrupt's end.
+void DtLineKick(volatile uint32_t* lapic) {
+  if (gDtLine == nullptr) return;
+  Xadd64(&gDtLineKicks, 1);
+  gApic.ipi(lapic, 0, static_cast<uint32_t>(gDtLine->vector) | (1u << 14) | (1u << 18));
+}
+#endif  // KRAKEN_DTIME_LINE_TEST
 #endif  // KRAKEN_DRIVE_TIMING

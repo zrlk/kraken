@@ -659,6 +659,13 @@ SCHED_WD_KSPIN = 0
 DRIVE_TIMING = False
 # --dtime-min-wakes N: at least N timer-sourced wakes measured (a wake-to-run row; an image with PARK_TEST_TICKS).
 DTIME_MIN_WAKES = 0
+# --dtime-line: DTIME_LINE=1's image (-dline, after -dtime; build.sh): the wake comes through a test line's
+# handler; one more line, "dtime: line kicks K, handler runs H, line runs R", with H == R and K - H in {0, 1}
+# (the kick in flight at the end), and the wakes measured no more than the handler runs.
+DTIME_LINE = False
+# --dtime-line-neg (with --dtime-line): DTIME_LINE_NEG=no_mark's image (-dlineneg1): no wake is measured, so a
+# row with --dtime-min-wakes must FAIL.
+DTIME_LINE_NEG = False
 # --slice-us N: SLICE_US=N's image (-slice<N>, before -dtime; build.sh), N one of 50 100 200 250 500.
 SLICE_US = 1000
 DTIME_PARTS = ("drive entry-lookup", "drive arm", "drive run-to-stop", "drive stop-switch", "drive total",
@@ -702,6 +709,15 @@ def dtime_check(serial):
     wakes, off_cpu, pending = int(wake.group(1), 16), int(wake.group(4), 16), int(wake.group(5), 16)
     woke = sum(parts[p][0] for p in ("wake via drive", "wake immediate", "wake other"))
     ok = ok and woke + off_cpu + pending == wakes and off_cpu == 0 and (DTIME_MIN_WAKES == 0 or woke >= DTIME_MIN_WAKES)
+    lk = re.search(r"^dtime: line kicks ([0-9a-f]+), handler runs ([0-9a-f]+), line runs ([0-9a-f]+)$", serial, re.M)
+    if DTIME_LINE:
+        kicks, hruns, lruns = (int(lk.group(k), 16) for k in (1, 2, 3)) if lk else (0, 0, 0)
+        taken = re.search(r"^irq: dtime line, vector [0-9a-f]+: interrupts taken ([0-9a-f]+), pending at exit 0$",
+                          serial, re.M)
+        ok = (ok and lk is not None and hruns == lruns and kicks - hruns in (0, 1) and wakes <= hruns and
+              taken is not None and int(taken.group(1), 16) == lruns)
+    else:
+        ok = ok and lk is None
     if DRIVE == "never":
         ok = ok and c[0] == 0 and stops == 0 and c[2] > 0
     elif DRIVE == "always":
@@ -1218,6 +1234,7 @@ def image_dir(isa, nic):
                         {None: "", "force": "-pforce", "both": "-pboth"}[DRIVE_PROBE] +
                         ("-sched" if SCHED_DRIVE else "") + {0: "", 1: "-wdkspin", 2: "-wdkspin2"}[SCHED_WD_KSPIN] +
                         ("-slice%d" % SLICE_US if SLICE_US != 1000 else "") + ("-dtime" if DRIVE_TIMING else "") +
+                        ("-dline" if DTIME_LINE else "") + ("-dlineneg1" if DTIME_LINE_NEG else "") +
                         ("-nouperms" if isa == "x64" and not UNIT_PERMS else "") +
                         ("-upermtest%d" % UNIT_PERM_TEST if UNIT_PERM_TEST else "") +
                         ("-upneg%d" % UNIT_PERMS_NEG if UNIT_PERMS_NEG in (1, 2) else "") +  # 3: the default image
@@ -3835,6 +3852,11 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("heap test: "))
     if RSEQ_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("rseq: "))
+    if DTIME_LINE:
+        # The dtime line's making and its count at the unit's end (drive_timing_x64.cc DtLineSetup;
+        # irq_x64.cc); dtime_check matches its count against the kicks.
+        after = "\n".join(l for l in after.splitlines()
+                           if not l.startswith(("line: dtime line, ", "irq: dtime line, ")))
     if TIMER_LINE:
         # The timer line's making and its count at the unit's end (stub/line_x64.h).
         after = "\n".join(l for l in after.splitlines()
@@ -3914,7 +3936,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if SCHED_DRIVE:
             drive_rows += r"drive: sched [^\n]*\s+"
         if DRIVE_TIMING:
-            drive_rows += r"(?:dtime: [^\n]*\s+){15}"
+            drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % (16 if DTIME_LINE else 15)
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes
@@ -4868,6 +4890,12 @@ def main():
         if flag in args:
             DRIVE = mode
             args.remove(flag)
+    if "--dtime-line-neg" in args:
+        args.remove("--dtime-line-neg")
+        globals()["DTIME_LINE_NEG"] = True
+    if "--dtime-line" in args:
+        args.remove("--dtime-line")
+        globals()["DTIME_LINE"] = True
     if "--dtime-min-wakes" in args:
         k = args.index("--dtime-min-wakes")
         globals()["DTIME_MIN_WAKES"] = int(args[k + 1])

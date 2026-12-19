@@ -628,6 +628,14 @@
 #         interrupt's entry, the lookup, the stops armed, the stop and the
 #         switch in, per CPU, as histograms; "dtime: ..." lines follow the
 #         drive's at the unit's end (qemu_smoke.py --drive-timing).
+# DTIME_LINE=1 (x64; with DRIVE_TIMING=1 and PARK_TEST_TICKS; not with
+#         LINE_SELFTEST; -dline, after -dtime): the wake-to-run row's line source
+#         (thread_x64.h, drive_timing_x64.cc): the tick sends a test line on the
+#         boot CPU a self-IPI, and the line's handler (line_selftest.asm, the
+#         unit's convention) unparks main; "dtime: line kicks ..." follows the
+#         wake line (qemu_smoke.py --dtime-line). DTIME_LINE_NEG=no_mark (with
+#         DTIME_LINE=1; -dlineneg1): the handler's unpark skips the wake mark, so
+#         a row with --dtime-min-wakes must FAIL.
 # SLICE_US=N (x64; a measurement build; default 1000; one of 50, 100, 200, 250,
 #         500, 1000; -slice<N> unless 1000) sets the slice and an ordinary
 #         thread's request (thread_x64.cc kSliceUs; the lag bound is 50
@@ -1449,6 +1457,17 @@ case "$DRIVE_TIMING" in
 esac
 if [ "$DRIVE_TIMING" = 1 ] && { [ "$DRIVE_POLICY_N" = 0 ] || [ "$DRIVE_STEP_N" != 0 ] || [ "$SCHED_DRIVE" = 1 ]; }; then
   echo "DRIVE_TIMING=1 goes with a DRIVE_POLICY, without DRIVE_STEP or SCHED_DRIVE" >&2; exit 2
+fi
+DTIME_LINE=${DTIME_LINE:-0}
+case "$DTIME_LINE" in 0|1) ;; *) echo "DTIME_LINE: 0 or 1, not $DTIME_LINE" >&2; exit 2 ;; esac
+DTIME_LINE_NEG=${DTIME_LINE_NEG:-none}
+case "$DTIME_LINE_NEG" in none) DTIME_LINE_NEG_N=0 ;; no_mark) DTIME_LINE_NEG_N=1 ;;
+  *) echo "DTIME_LINE_NEG: none or no_mark, not $DTIME_LINE_NEG" >&2; exit 2 ;; esac
+if [ "$DTIME_LINE" = 1 ] && { [ "$DRIVE_TIMING" != 1 ] || [ "${PARK_TEST_TICKS:-0}" = 0 ] || [ "${LINE_SELFTEST:-0}" != 0 ]; }; then
+  echo "DTIME_LINE=1 goes with DRIVE_TIMING=1 and PARK_TEST_TICKS, without LINE_SELFTEST" >&2; exit 2
+fi
+if [ "$DTIME_LINE_NEG_N" != 0 ] && [ "$DTIME_LINE" != 1 ]; then
+  echo "DTIME_LINE_NEG goes with DTIME_LINE=1" >&2; exit 2
 fi
 if [ "$THREAD_NEG_N" = 1 ] && [ "$THREAD_SELFTEST" != 2 ]; then
   echo "THREAD_NEG=skip_r12 goes with THREAD_SELFTEST=2" >&2; exit 2
@@ -2392,6 +2411,14 @@ isa_config() {
       d=$d-dtime
       srcs+=(drive_timing_x64)
       cflags+=("-DKRAKEN_DRIVE_TIMING=1")
+      if [ "$DTIME_LINE" = 1 ]; then
+        d=$d-dline
+        cflags+=("-DKRAKEN_DTIME_LINE_TEST=1")
+        if [ "$DTIME_LINE_NEG_N" != 0 ]; then
+          d=$d-dlineneg$DTIME_LINE_NEG_N
+          cflags+=("-DKRAKEN_DTIME_LINE_TEST_NEG=$DTIME_LINE_NEG_N")
+        fi
+      fi
     fi
     if [ "$DRIVE_POLICY_N" != 0 ]; then
       cflags+=("-DKRAKEN_DRIVE_POLICY=$DRIVE_POLICY_N" "-DKRAKEN_DRIVE_REDRIVE_US=$((10#$DRIVE_REDRIVE_US))"
@@ -2776,7 +2803,7 @@ build_isa() {
       "$NASM" --reproducible -f win64 -o "$d/heal_ord_x64.obj" "$ROOT/runtime/efi/stub/heal_ord_x64.asm"
       objs+=("$d/heal_ord_x64.obj")
     fi
-    if [ "$LINE_SELFTEST" != 0 ]; then
+    if [ "$LINE_SELFTEST" != 0 ] || [ "$DTIME_LINE" = 1 ]; then  # DTIME_LINE: its handler
       line_nasm_defs=()  # LINE_PLACE_TEST: its handler (empty elsewhere: the object as before)
       if [ "$LINE_PLACE_TEST_N" != 0 ]; then line_nasm_defs+=(-dKRAKEN_LINE_PLACE_TEST); fi
       "$NASM" --reproducible -f win64 "${line_nasm_defs[@]}" -o "$d/line_selftest.obj" "$ROOT/runtime/efi/stub/line_selftest.asm"

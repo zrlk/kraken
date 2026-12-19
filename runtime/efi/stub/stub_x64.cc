@@ -1967,7 +1967,7 @@ extern "C" bool InterruptStub(uint64_t vector) { KRAKEN_DT_IRQ() KRAKEN_RSEQ_TES
 #if KRAKEN_PARK_TEST_TICKS
     if (index == 0 && gParkTestThread != nullptr &&
         ++gParkTestTicks % KRAKEN_PARK_TEST_TICKS == 0) {
-      KRAKEN_DT_WAKE(gParkTestThread) SccRtUnpark(gParkTestThread);
+      KRAKEN_DT_TICK_WAKE(gParkTestThread, lapic)
     }
 #endif
     if (kTickHook && index == 0) ArmTick(lapic);
@@ -2969,7 +2969,7 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     // first instruction (devmem_x64.h).
     DevMemSeal(); D2ForgeRun(); KRAKEN_ALLOC_SELFTEST_RUN();
 #if KRAKEN_PARK_TEST_TICKS
-    gParkTestThread = tcb;
+    gParkTestThread = tcb; KRAKEN_DT_LINE_SETUP(self->index, tcb)
 #endif
 #if KRAKEN_IR_SELFTEST == 1 || KRAKEN_IR_SELFTEST == 3
     IrRemapSelfTestRun();

@@ -737,4 +737,22 @@ void DtReport();
 #define KRAKEN_SLICE_US 1000
 #endif
 
+// DTIME_LINE=1 (build.sh; with DRIVE_TIMING=1 and PARK_TEST_TICKS): the
+// wake-to-run row's line source. At boot a test line on the boot CPU is bound to a
+// handler in the unit's convention (line_selftest.asm, LineTestHandler,
+// mode 0) whose unpark is DtLineUnpark (drive_timing_x64.cc): the wake mark
+// (DtWake), then slot 4's entry. Every K ticks the tick sends that line a
+// self-IPI instead of unparking main itself, so the wake's t0 is the line
+// interrupt's entry and the unpark runs in the line's handler. Without it,
+// the tick unparks main as before (the timer source).
+#if defined(KRAKEN_DTIME_LINE_TEST) && KRAKEN_DTIME_LINE_TEST
+void DtLineSetup(uint32_t bsp_index, SccTcb* main);
+void DtLineKick(volatile uint32_t* lapic);
+#define KRAKEN_DT_LINE_SETUP(bsp_index, main) DtLineSetup(bsp_index, main);
+#define KRAKEN_DT_TICK_WAKE(t, lapic) DtLineKick(lapic);
+#else
+#define KRAKEN_DT_LINE_SETUP(bsp_index, main)
+#define KRAKEN_DT_TICK_WAKE(t, lapic) KRAKEN_DT_WAKE(t) SccRtUnpark(t);
+#endif
+
 #endif  // KRAKEN_EFI_THREAD_X64_H_
