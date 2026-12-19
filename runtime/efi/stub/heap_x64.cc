@@ -4,8 +4,10 @@
 #include "heap_x64.h"
 
 #include "debug.h"
-#include "windows_x64.h"  // kColourMask, kLowerBumpStart
-#include "x64_mmu.h"      // Allocate2MVirtualAddress, AllocatePages, Map2MPage
+#include "frame_alloc_x64.h"  // FrameAlloc: S's frames
+#include "ord_x64.h"          // ZeroPages
+#include "windows_x64.h"      // kColourMask, kLowerBumpStart
+#include "x64_mmu.h"          // Allocate2MVirtualAddress, AllocatePages, Map2MPage
 
 namespace {
 
@@ -13,6 +15,7 @@ uint64_t gSBase = 0, gSBytes = 0, gMapped = 0, gLBase = 0, gLBytes = 0;
 uint8_t* gRegions = nullptr;  // (gSBytes + gLBytes) >> kRegionShift bytes
 uint64_t gRegionCount = 0;
 uint64_t gMapRefused = 0;  // pages HeapMapArgsOk refused (0 unless the code above is wrong)
+uint64_t gFromFrames = 0, gFromBump = 0;  // S's 2 MiB pages: frames taken, bump pages instead
 
 constexpr uint64_t RoundUp(uint64_t v, uint64_t to) { return (v + to - 1) / to * to; }
 
@@ -56,17 +59,27 @@ uint64_t HeapSetup(uint64_t heap_bytes) {
 #if defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST
   HeapSelfTestPreMap(gSBase, gSBytes);
 #endif
-  // S's frames: the bump, 2 MiB-aligned (at most 2 MiB - 4 KiB over-taken).
-  const uint64_t pages = (gMapped + kHeapPageBytes) / 4096 - 1;
-  const uint64_t pa0 = RoundUp(AllocatePages(pages), kHeapPageBytes);
+  // S's frames: one 2 MiB frame of the frame allocator per page (FrameAlloc, a
+  // kernel take; frames are any RAM, identity-mapped write-back, not zeroed, so zeroed
+  // here), or, if none is free, 2 MiB of the bump, 2 MiB-aligned (at most 2 MiB -
+  // 4 KiB over-taken; the bump zeroes what it hands out). The pages need not be
+  // contiguous: S is contiguous in its slots, not in physical memory.
   // The one site that maps S (the writer-site gate pins it); the checks first, so that
   // Map2MPage's own refusals (which hang) stay unreachable.
   for (uint64_t off = 0; off < gMapped; off += kHeapPageBytes) {
-    if (!HeapMapArgsOk(gSBase + off, pa0 + off)) {  // refused: not mapped, counted, on the boot line
+    uint64_t pa = FrameAlloc();
+    if (pa != 0) {
+      ZeroPages(reinterpret_cast<void*>(pa), kHeapPageBytes / 4096);
+      ++gFromFrames;
+    } else {
+      pa = RoundUp(AllocatePages(kHeapPageBytes / 4096 * 2 - 1), kHeapPageBytes);
+      ++gFromBump;
+    }
+    if (!HeapMapArgsOk(gSBase + off, pa)) {  // refused: not mapped, counted, on the boot line
       ++gMapRefused;
       continue;
     }
-    Map2MPage(gSBase + off, pa0 + off, PageType::kWriteBack);
+    Map2MPage(gSBase + off, pa, PageType::kWriteBack);
   }
   // The table: zeroed bump pages, so every byte starts kRegUnmapped.
   gRegionCount = (gSBytes + gLBytes) >> kRegionShift;
@@ -82,8 +95,10 @@ uint64_t HeapSetup(uint64_t heap_bytes) {
   DisplayUint64(gSBytes);
   DisplayString(" (mapped ");
   DisplayUint64(gMapped);
-  DisplayString(" with 2 MiB pages from ");
-  DisplayUint64(pa0);
+  DisplayString(" with 2 MiB pages: from frames ");
+  DisplayUint64(gFromFrames);
+  DisplayString(", from the bump ");
+  DisplayUint64(gFromBump);
   DisplayString("), L ");
   DisplayUint64(gLBase);
   DisplayString(" + ");

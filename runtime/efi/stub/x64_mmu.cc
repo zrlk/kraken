@@ -119,20 +119,24 @@ EFI_STATUS InitMMU(EFI_MEMORY_DESCRIPTOR* map, UINTN memory_map_size, UINTN desc
   // With frames (frame_alloc_x64.h): AllocatePages keeps a computed part of the
   // largest LOW (< 4 GiB) conventional block; the rest of RAM is 2 MiB frames.
   // Before frames it took the largest block overall, whole (a behaviour change,
-  // printed below). The need: the heap slab (HEAP_MB), the device-memory pool
-  // (DEVMEM_POOL_MB; below 2^39, so low memory serves), the collector's two
-  // mark bitmaps (HEAP_MB / 32), and kBumpFixedBytes for page tables, stacks,
-  // descriptor tables, DMAR tables, PageAlloc's bitmap and its growth until it
-  // takes pages from frames (measured: 69.6 MiB used in all with HEAP_MB 64 and
-  // DEVMEM_POOL_MB 4). The cap is twice the need; a low block
-  // smaller than the cap but at least the need is used whole (said); one
-  // smaller than the need refuses to boot with the numbers.
+  // printed below). What the bump still holds is what must exist before the
+  // frames, or be low, and none of it grows with the CPU count: the heap's S and
+  // each CPU's stacks and tables come from frames (heap_x64.h, HeapSetup;
+  // stub_x64.cc, BootCarvePages). The need: the device-memory pool
+  // (DEVMEM_POOL_MB; below 2^39, so low memory serves), the collector's two mark
+  // bitmaps (HEAP_MB / 32), and kBumpFixedBytes for page tables, descriptor
+  // tables, DMAR tables, the frame and page allocators' bitmaps, the heap's region
+  // table, the raw unit's writable pages and the start block (measured: 4.1 MiB
+  // used in all at 4 and at 16 CPUs with 256 MiB of RAM, HEAP_MB 64 and
+  // DEVMEM_POOL_MB 4; 8.1 MiB in the HEAP_SELFTEST image). The cap is the need
+  // plus kBumpFixedBytes again; a low block smaller than the cap but at least the
+  // need is used whole (said); one smaller than the need refuses to boot with the
+  // numbers.
   constexpr uint64_t kMiB = uint64_t{1} << 20;
   constexpr uint64_t kBumpFixedBytes = 8 * kMiB;
-  constexpr uint64_t kBumpNeedBytes = uint64_t{KRAKEN_HEAP_MB} * kMiB +
-                                      uint64_t{KRAKEN_DEVMEM_POOL_MB} * kMiB +
+  constexpr uint64_t kBumpNeedBytes = uint64_t{KRAKEN_DEVMEM_POOL_MB} * kMiB +
                                       uint64_t{KRAKEN_HEAP_MB} * kMiB / 32 + kBumpFixedBytes;
-  constexpr uint64_t kBumpCapBytes = 2 * kBumpNeedBytes;
+  constexpr uint64_t kBumpCapBytes = kBumpNeedBytes + kBumpFixedBytes;
   uint64_t low_bytes = largest_low_block_size * 4096;
   if (largest_low_block_start + low_bytes > 0x100000000ULL) {
     low_bytes = 0x100000000ULL - largest_low_block_start;

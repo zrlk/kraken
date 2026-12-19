@@ -52,11 +52,12 @@ enum HeapRegion : uint8_t {
 
 /* Once, on the BSP, from SetupStacksAndTables before WakeupAPs (G-O9b), after
    MirrorLowerHalf: reserves S (enough whole slots for `heap_bytes` rounded up
-   to 2 MiB) and L (the same number of slots), takes S's frames from the bump
-   2 MiB-aligned, maps them, builds the table, marks [S's base, + heap_bytes)
-   kRegAllocating and the rest of the mapped part kRegFreeZeroed (the bump
-   zeroes what it hands out), and prints the boot line "heap: ...". Returns
-   S's base. */
+   to 2 MiB) and L (the same number of slots), takes S's 2 MiB pages from the
+   frame allocator (FrameAlloc, any RAM; the bump, 2 MiB-aligned, only if no
+   frame is free), zeroes and maps them, builds the table, marks [S's base,
+   + heap_bytes) kRegAllocating and the rest of the mapped part
+   kRegFreeZeroed, and prints the boot line "heap: ..." with how many pages
+   came from each. After FrameAllocInit (Handoff). Returns S's base. */
 uint64_t HeapSetup(uint64_t heap_bytes);  // heap_bytes: HEAP_MB MiB, so whole regions, > 0
 
 uint64_t HeapSBase();
