@@ -779,8 +779,13 @@ void Services() {
   uint32_t state = Uc32(gW.l.slpc, 4);
   uint32_t first = state;
   if (r == Ok(0)) {  // the global state (header dword 1) goes to RUNNING after the reply
+    // The deadline is sampled before each read, as Linux's _wait_for does: a stall
+    // (an SMI on the board, a late model under load) is always followed by one read.
     Bound b(kSlpcMs);
-    while (state != kSlpcRunning && !b.Over()) state = Uc32(gW.l.slpc, 4);
+    for (bool over = false; state != kSlpcRunning && !over;) {
+      over = b.Over();
+      state = Uc32(gW.l.slpc, 4);
+    }
   }
   uint64_t us = gTicksPerSecond != 0 ? (rdtsc() - t0) * 1000000 / gTicksPerSecond : 0;
   SayHex("gb5: SLPC reset reply ", r, "");
