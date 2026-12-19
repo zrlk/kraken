@@ -116,7 +116,9 @@ SI_LIVE         equ 80
         global RemoteWork2
         extern ThreadWakeKick
         extern gSlotWindowBounds
+%ifdef KRAKEN_UNIT_CHECKS
         extern SccRtUnparkRefused
+%endif
         extern SccRtUnparkFault
         extern ThreadUnparkRemote
         extern gIsrStackBytes
@@ -508,15 +510,33 @@ IpiPendingClearThenTake:
 ; SccKabiEntry4: slot 4's entry (scc_rt_unpark), for thread and handler
 ; context alike: no access to fs, no stack switch, nothing on any stack but
 ; the caller's return address (and, in thread context after a push onto
-; the wake list, one word below it: ThreadUnparkTcb). The slot test, then
-; ThreadUnparkTcb; a refusal goes to SccRtUnparkRefused(_, [rsp]), which
-; ends the unit (or, under UNPARK_SELFTEST's probe, returns to the caller).
+; the wake list, one word below it: ThreadUnparkTcb). t's colour is
+; stripped, then ThreadUnparkTcb.
+; The slot test (C1) is test-only (BACKLOG 18 h1, the no-hedge rule): the
+; argument is a ThreadId, which certified code holds only as spawn, current
+; or main's argument produced it, so it is a handed-out slot's TCB and the
+; test never refuses. Without the mark load, ThreadUnparkTcb's first access
+; to t (its home, [rdi + TCB_CPU_HOME]) is address-dependent on the id and
+; so after the load of the id (loads are not reordered with other loads,
+; Intel SDM Vol. 3A 11.2.2), and the id was stored after SpawnPublish's
+; stores of t's words (stores are not reordered with other stores): no
+; replacement load is needed.
+; UNIT_CHECKS=1 (build.sh, a test build; UNPARK_SELFTEST and HEDGE_SELFTEST
+; set it) keeps the test: a refusal goes to
+; SccRtUnparkRefused(_, [rsp]), which ends the unit (or, under
+; UNPARK_SELFTEST's probe, returns to the caller).
 SccKabiEntry4:
+%ifdef KRAKEN_UNIT_CHECKS
   SLOT_TEST .refused
   jmp ThreadUnparkTcb
 .refused:
   mov rsi, [rsp]
   jmp SccRtUnparkRefused
+%else
+  mov r11, 0xFFFF8FFFFFFFFFFF
+  and rdi, r11
+  jmp ThreadUnparkTcb
+%endif
 
 ; SccRtUnpark(rdi: t), the kernel's own call of slot 4's routine
 ; (runtime_x64.h): the same test and wake; a refusal goes to

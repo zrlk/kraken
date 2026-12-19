@@ -411,9 +411,12 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_DOM_MAIN_ENTRY(e) (e)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
 #endif
-/* ALARM_SELFTEST=1 (build.sh): the alarm self-test's main thread in place
-   of the unit's, and its AP side (alarm_selftest_x64.cc). */
-#if defined(KRAKEN_ALARM_SELFTEST) && KRAKEN_ALARM_SELFTEST
+/* HEDGE_SELFTEST=1..4 (build.sh; it sets UNIT_CHECKS): the hedge
+   self-test's main thread in place of the unit's (hedge_selftest_x64.cc). */
+#if defined(KRAKEN_HEDGE_SELFTEST) && KRAKEN_HEDGE_SELFTEST
+KRAKEN_SCC_ABI void HedgeSelfTestMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_ALARM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&HedgeSelfTestMain)
+#elif defined(KRAKEN_ALARM_SELFTEST) && KRAKEN_ALARM_SELFTEST
 KRAKEN_SCC_ABI void AlarmSelfTestMain(SccTcb* me, const SccStartBlock* start);
 void AlarmSelfTestAp();
 #define KRAKEN_ALARM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&AlarmSelfTestMain)

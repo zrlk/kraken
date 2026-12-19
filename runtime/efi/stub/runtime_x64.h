@@ -326,6 +326,17 @@ constexpr uint64_t kAbortStack = 3;
    `slot`, called from the unit's return address ret: a fault frame, a line
    saying why, and the unit ends (on the kernel stack). */
 [[noreturn]] void UnitFault(uint64_t slot, uint64_t ret, const char* why);
+/* UNIT_CHECKS (build.sh; a test build, which UNPARK_SELFTEST and
+   HEDGE_SELFTEST set): the unpark/spawn checks certified code can never trip
+   (BACKLOG 18 h1, the no-hedge rule) are kept: slot 4's slot test
+   (smp_ord_x64.asm, SccKabiEntry4), alloc_tcb's (C5), thread_init's (C3) and
+   spawn's (C4, thread_x64.cc). Off, none of them is compiled. */
+#if defined(KRAKEN_UNIT_CHECKS) && KRAKEN_UNIT_CHECKS
+inline constexpr bool kUnitChecks = true;
+#else
+inline constexpr bool kUnitChecks = false;
+#endif
+
 #if KRAKEN_UNPARK_SELFTEST
 /* UNPARK_SELFTEST (build.sh): the unpark self-test on t, before its thread
    runs; ends the unit (runtime_x64.cc). */

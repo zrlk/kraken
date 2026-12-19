@@ -817,11 +817,14 @@ KRAKEN_SCC_ABI uint64_t SccRtAllocTcb(uint64_t h, uint64_t k) {
   uint64_t ret = UnitReturnAddress();
   uint64_t n = (h >> kHeaderNShift) & ((uint64_t{1} << kHeaderNBits) - 1);
   uint64_t m = (h >> kHeaderMShift) & ((uint64_t{1} << kHeaderMBits) - 1);
-  if (k != 1) UnitFault(kSccRtAllocTcb, ret, "a TCB is one object (k = 1)"); KRAKEN_DOM_SPAWN_SLOT(ret)
-  if (8 * n > offsetof(SccTcb, acting) || 8 * (m + 1) > kTcbPrefix ||
-      (h >> kHeaderLenShift) != 0) {
+  // C5, test-only (BACKLOG 18 h1, the no-hedge rule; kUnitChecks, runtime_x64.h):
+  // scc passes k = 1 and tcbLayout's header, whose fit it checks at compile time.
+  if (kUnitChecks && k != 1) UnitFault(kSccRtAllocTcb, ret, "a TCB is one object (k = 1)");
+  if (kUnitChecks && (8 * n > offsetof(SccTcb, acting) || 8 * (m + 1) > kTcbPrefix ||
+                      (h >> kHeaderLenShift) != 0)) {
     UnitFault(kSccRtAllocTcb, ret, "the TCB object does not fit its slot");
   }
+  KRAKEN_DOM_SPAWN_SLOT(ret)
   SccTcb* t = AllocSlot(h | k << kHeaderLenShift, true);
   KRAKEN_DOM_SLOT_TAKEN(t) if (t == nullptr) UnitAbort(kAbortThreads, ret);  // the reserve is not the unit's
   uint64_t mask = CurrentTcb()->bad_mask;
@@ -844,9 +847,11 @@ KRAKEN_SCC_ABI uint64_t SccRtThreadInit(uint64_t tcb) {
   uint64_t ret = UnitReturnAddress(); KRAKEN_KABI_SEEN(kSccRtThreadInit, tcb)
   uint64_t a = tcb & ~kColourMask;
   auto* t = reinterpret_cast<SccTcb*>(a);
-  if (!IsSlotTcb(a) || t->state != kThreadAllocated) {
+  // C3, test-only (BACKLOG 18 h1): tcb is alloc_tcb's fresh result in the same spawn.
+  if (kUnitChecks && (!IsSlotTcb(a) || t->state != kThreadAllocated)) {
     UnitFault(kSccRtThreadInit, ret, "not a fresh TCB");
-  } KRAKEN_DOM_SPAWN_STACK(ret)
+  }
+  KRAKEN_DOM_SPAWN_STACK(ret)
   uint64_t base = StackPoolTake(kSccStackBytes);
   KRAKEN_DOM_SEG_TAKEN(base, kSccStackBytes) if (base == 0) UnitAbort(kAbortStack, ret);
   t->self = a;
@@ -869,13 +874,15 @@ KRAKEN_SCC_ABI uint64_t SccRtThreadInit(uint64_t tcb) {
    return address word of 0; rbp 0, the end of the frame chain) with rdi =
    arg and rsi, rdx, rcx, r8, r9 = w1 .. w5, its parent's MXCSR and bad
    mask, when it first runs. Returns the child's slot index (> 0: slot 0 is
-   main's); -1, which takes scc's `threads` branch, when tcb is not an
-   initialised TCB or top is not its stack top. */
+   main's). Under UNIT_CHECKS (a test build; C4) also -1, which takes
+   scc's `threads` branch, when tcb is not an initialised TCB or top is not
+   its stack top. */
 KRAKEN_SCC_ABI int64_t SccRtSpawn(uint64_t tcb, uint64_t top, uint64_t entry, uint64_t arg,
                                   uint64_t w1, uint64_t w2) {
   uint64_t a = tcb & ~kColourMask; KRAKEN_KABI_SEEN(kSccRtSpawn, tcb)
   auto* t = reinterpret_cast<SccTcb*>(a);
-  if (!IsSlotTcb(a) || t->state != kThreadInit || top != t->stack_top) return -1;
+  // C4, test-only (BACKLOG 18 h1): tcb and top come from the same spawn's alloc_tcb and thread_init.
+  if (kUnitChecks && (!IsSlotTcb(a) || t->state != kThreadInit || top != t->stack_top)) return -1;
   SccTcb* self = CurrentTcb();
   // The stack words; one past the caller's stack (fewer than nine
   // arguments, at the very top) is read as 0.

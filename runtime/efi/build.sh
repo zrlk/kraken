@@ -152,6 +152,22 @@
 #         which must end the unit with a fault frame for slot 4
 #         (KRAKEN_UNPARK_SELFTEST, runtime_x64.cc), for qemu_smoke.py
 #         --unpark-test N.
+# The unpark/spawn checks that certified code can never trip (BACKLOG 18
+#         h1, the no-hedge rule): slot 4's slot test (C1, smp_ord_x64.asm
+#         SccKabiEntry4), thread_init's fresh-TCB test (C3), spawn's
+#         initialised-TCB and stack-top test (C4) and alloc_tcb's k and fit
+#         tests (C5, thread_x64.cc) are compiled only in the images of the
+#         self-tests that try them, UNPARK_SELFTEST and HEDGE_SELFTEST
+#         (KRAKEN_UNIT_CHECKS, runtime_x64.h kUnitChecks).
+# HEDGE_SELFTEST=1 to 4 (x64 only; a test build) adds
+#         -hedgetest<N>: in place of the raw unit, a main thread that calls
+#         the routines' slot entries as a raw fixture could: alloc_tcb with
+#         k = 2 (1) or a header too big for the slot (2), each of which must
+#         end the unit with slot 1's fault; thread_init twice on one TCB (3),
+#         whose second call must end it with slot 12's fault; spawn of a heap
+#         address, with a wrong stack top, and twice (4), each of which must
+#         return -1, then exit 0 (stub/hedge_selftest_x64.cc), for
+#         qemu_smoke.py --hedge-test N.
 # ALLOC_SELFTEST=1 (x64 only, without DOMAINS or GC_VERIFY; a test build)
 #         adds -alloctest: at boot, before the unit runs, the allocation
 #         fast path (runtime.asm, SccRtAllocFast) against the C++ SccRtAlloc
@@ -1029,6 +1045,8 @@ if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
 fi
 UNPARK_SELFTEST=${UNPARK_SELFTEST:-0}
 case "$UNPARK_SELFTEST" in 0|1|2) ;; *) echo "UNPARK_SELFTEST: 0, 1 or 2, not $UNPARK_SELFTEST" >&2; exit 2 ;; esac
+HEDGE_SELFTEST=${HEDGE_SELFTEST:-0}
+case "$HEDGE_SELFTEST" in 0|1|2|3|4) ;; *) echo "HEDGE_SELFTEST: 0 to 4, not $HEDGE_SELFTEST" >&2; exit 2 ;; esac
 ALLOC_SELFTEST=${ALLOC_SELFTEST:-0}
 case "$ALLOC_SELFTEST" in 0|1) ;; *) echo "ALLOC_SELFTEST: 0 or 1, not $ALLOC_SELFTEST" >&2; exit 2 ;; esac
 LINE_STOP_TEST=${LINE_STOP_TEST:-0}
@@ -2109,6 +2127,19 @@ isa_config() {
     if [ "$RTL_CHIP" = 8125 ]; then
       d=$d-rtl8125
     fi
+    # The unpark/spawn checks (KRAKEN_UNIT_CHECKS): only in the images that try them.
+    if [ "$UNPARK_SELFTEST" != 0 ]; then cflags+=(-DKRAKEN_UNIT_CHECKS=1); fi
+    if [ "$HEDGE_SELFTEST" != 0 ]; then cflags+=(-DKRAKEN_UNIT_CHECKS=1); fi
+    if [ "$HEDGE_SELFTEST" != 0 ]; then
+      if [ "$THREAD_SELFTEST" -ge 2 ] || [ "$TIMER_SELFTEST" != 0 ] || [ "$LINE_SELFTEST" != 0 ] ||
+         [ "$ALARM_SELFTEST" != 0 ] || [ "$DOM_SELFTEST" != 0 ] || [ "$KABI_COLOUR_SELFTEST" != 0 ] ||
+         [ "$HEAL_SELFTEST" != 0 ] || [ "$UNPARK_SELFTEST" != 0 ]; then
+        echo "HEDGE_SELFTEST: its own main thread, not with another self-test's" >&2; exit 2
+      fi
+      d=$d-hedgetest$HEDGE_SELFTEST
+      cflags+=("-DKRAKEN_HEDGE_SELFTEST=$HEDGE_SELFTEST")
+      srcs+=(hedge_selftest_x64)
+    fi
     if [ "$UNPARK_SELFTEST" != 0 ]; then
       d=$d-unpark$UNPARK_SELFTEST
     fi
@@ -2797,6 +2828,9 @@ build_isa() {
     # KRAKEN_SMP_ROUNDS: SMP_SELFTEST or UNIT_STOP_TEST).
     if [ "$SMP_SELFTEST" = 1 ] || [ "$UNIT_STOP_TEST" != 0 ]; then smp_ord_nasm_defs+=(-dKRAKEN_SMP_ROUNDS); fi
     if [ "$SMP_NEG" = no_answer ]; then smp_ord_nasm_defs+=(-dKRAKEN_SMP_NO_ANSWER); fi
+    # C1, slot 4's slot test (KRAKEN_UNIT_CHECKS): only in the images that try it.
+    if [ "$isa" = x64 ] && [ "$UNPARK_SELFTEST" != 0 ]; then smp_ord_nasm_defs+=(-dKRAKEN_UNIT_CHECKS); fi
+    if [ "$isa" = x64 ] && [ "$HEDGE_SELFTEST" != 0 ]; then smp_ord_nasm_defs+=(-dKRAKEN_UNIT_CHECKS); fi
     "$NASM" --reproducible -f win64 "${smp_ord_nasm_defs[@]}" -o "$d/smp_ord_x64.obj" "$ROOT/runtime/efi/stub/smp_ord_x64.asm"
     objs+=("$d/smp_ord_x64.obj")
     if [ "$DOMAINS" = 1 ] || [ "$COLOURS" = 1 ]; then  # the heal's and the phase word's accesses

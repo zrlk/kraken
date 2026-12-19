@@ -1188,6 +1188,7 @@ def image_dir(isa, nic):
                         ("-line%d" % LINE_TEST if LINE_TEST else "") +
                         ("-awaittest" if AWAIT_TEST else "") +
                         ("-dbtest" if DB_TEST else "") +
+                        ("-hedgetest%d" % HEDGE_TEST if HEDGE_TEST else "") +
                         ("-unpark%d" % UNPARK_TEST if UNPARK_TEST else "") +
                         ("-alloctest" if ALLOC_TEST else "") +
                         ("-endhold%d" % END_HOLD_TEST if END_HOLD_TEST else "") +
@@ -2326,6 +2327,17 @@ LINE_TEST = None
 LINE_TEST_END = {1: ("exit", 0), 2: ("fault", 2), 3: ("trap", 14), 4: ("fault", 17)}
 # Set by --unpark-test N: the UNPARK_SELFTEST=N image (build.sh).
 UNPARK_TEST = None
+# Set by --hedge-test N (1-4): the HEDGE_SELFTEST=N image (build.sh), and how
+# it ends: 1 and 2 slot 1's fault (alloc_tcb), 3 slot 12's (thread_init), 4 exit 0.
+HEDGE_TEST = None
+HEDGE_TEST_END = {1: ("fault", 1), 2: ("fault", 1), 3: ("fault", 12), 4: ("exit", 0)}
+HEDGE_TEST_FAULT = {1: "a TCB is one object (k = 1)", 2: "the TCB object does not fit its slot",
+                    3: "not a fresh TCB"}
+HEDGE_TEST_SAY = {1: "alloc_tcb with k = 2", 2: "alloc_tcb with a header too big for the slot",
+                  3: "thread_init on a TCB already initialised"}
+HEDGE_TEST_CHECKS = ["spawn of a heap address returns -1", "spawn with a wrong stack top returns -1",
+                     "spawn with its own stack top succeeds",
+                     "spawn of a TCB already spawned returns -1"]
 # Set by --alloc-test: the ALLOC_SELFTEST=1 image (build.sh).
 ALLOC_TEST = False
 ALLOC_TEST_CHECKS = [
@@ -2427,6 +2439,20 @@ def kabi_colour_check(serial):
               "kabi colour selftest: lend a coloured device address" in lines and
               "kabi colour selftest: the coloured lend returned" not in lines)
     return ok, lines
+
+
+def hedge_test_check(serial):
+    """The HEDGE_SELFTEST image's lines (stub/hedge_selftest_x64.cc): (ok, the lines). 1-3: the line
+    before the refused call, its slot's fault with the check's text, and no line after it; 4: each
+    spawn check ok, then done with no failure."""
+    lines = re.findall(r"^hedge selftest: [^\n]*$", serial, re.M)
+    if HEDGE_TEST == 4:
+        want = ["hedge selftest: %s: ok" % c for c in HEDGE_TEST_CHECKS] + ["hedge selftest: done, failures 0"]
+        return lines == want, lines
+    fault = re.search(r"^scc_rt_fault: slot %x from [0-9a-f]+: %s$" % (
+        HEDGE_TEST_END[HEDGE_TEST][1], re.escape(HEDGE_TEST_FAULT[HEDGE_TEST])), serial, re.M)
+    ok = lines == ["hedge selftest: " + HEDGE_TEST_SAY[HEDGE_TEST]] and fault is not None
+    return ok, lines + [fault.group(0) if fault else "fault line MISSING"]
 
 
 def unpark_test_check(serial):
@@ -3792,6 +3818,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
                           if not l.startswith(("line", "irq: line selftest")))
     if UNPARK_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("unpark selftest"))
+    if HEDGE_TEST:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("hedge selftest"))
     if ALLOC_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("alloc selftest"))
     if END_HOLD_TEST:
@@ -4091,6 +4119,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if UNPARK_TEST:
         unpark_ok, unpark_lines = unpark_test_check(serial)
         ok = ok and unpark_ok
+    if HEDGE_TEST:
+        hedge_ok, hedge_lines = hedge_test_check(serial)
+        ok = ok and hedge_ok
     if ALLOC_TEST:
         alloc_ok, alloc_lines = alloc_test_check(serial)
         ok = ok and alloc_ok
@@ -4259,6 +4290,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if LINE_TEST:
         print("--- line self-test %d (%s) ---\n" % (LINE_TEST, "ok" if line_ok else "FAILED") +
               "\n".join(line_lines))
+    if HEDGE_TEST:
+        print("--- hedge self-test %d (%s) ---\n" % (HEDGE_TEST, "ok" if hedge_ok else "FAILED") +
+              "\n".join(hedge_lines))
     if UNPARK_TEST:
         print("--- unpark self-test %d (%s) ---\n" % (UNPARK_TEST, "ok" if unpark_ok else "FAILED") +
               "\n".join(unpark_lines))
@@ -4486,7 +4520,7 @@ def main():
         if ACS_TOPO not in ACS_TOPOS or nic != "devmem" or "--k6" not in args:
             sys.exit("qemu_smoke: --acs-topo rp|sw|rp0|rcmf, with --devmem and --k6")
         del args[k:k + 2]
-    global IRQ_TEST, PARK_CALLS, LINE_TEST, LEND_MODE, IR_TEST, DMAR_NEG, ALL_UNITS, REG_INVAL, UNPARK_TEST
+    global IRQ_TEST, PARK_CALLS, LINE_TEST, LEND_MODE, IR_TEST, DMAR_NEG, ALL_UNITS, REG_INVAL, UNPARK_TEST, HEDGE_TEST
     global ALLOC_TEST
     global NO_INTREMAP
     global IR_BLOCKING
@@ -4813,6 +4847,13 @@ def main():
             sys.exit("qemu_smoke: --unpark-test 1 or 2")
         del args[k:k + 2]
         UNIT["out"], UNIT["end"] = b"", ("fault", 4)
+    if "--hedge-test" in args:
+        k = args.index("--hedge-test")
+        HEDGE_TEST = int(args[k + 1], 0)
+        if HEDGE_TEST not in HEDGE_TEST_END:
+            sys.exit("qemu_smoke: --hedge-test 1 to 4")
+        del args[k:k + 2]
+        UNIT["out"], UNIT["end"] = b"", HEDGE_TEST_END[HEDGE_TEST]
     if "--alloc-test" in args:
         args.remove("--alloc-test")
         ALLOC_TEST = True
