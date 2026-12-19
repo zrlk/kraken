@@ -7,7 +7,7 @@ are not meant to catch every edited unit (C0 does that by construction). The saf
 the storage runs is elsewhere: the device traces of the QEMU rows (the unit's opcodes within
 00/12/25/28h, no to-device data), the read-only drive and the runsheet's STOP lines.
 
-Usage: scan_nowrite.py UNIT.u [TEXT.s]
+Usage: scan_nowrite.py UNIT.u [TEXT.s]   (TEXT.s defaults to the bu6_x64.s next to this script)
 
 UNIT.u is the unit's source (xhc_q3.u, or the board copy xhc_q3_bu6.u with its knobs on); TEXT.s,
 if given, is scc's text for it (build_units.sh's SCC cross-check ties bu6_x64.s to that source).
@@ -53,6 +53,7 @@ Allowed opcodes: 00h TEST UNIT READY, 03h REQUEST SENSE, 12h INQUIRY, 25h READ C
 28h READ(10). Prints one line per check and the command table; exit 0 if every check holds, 1 if not.
 """
 import hashlib
+import os
 import re
 import sys
 
@@ -154,8 +155,11 @@ def main():
     lines = open(sys.argv[1]).read().split("\n")
     bad = []
     uh = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+    if len(sys.argv) == 2 and not pins_only:
+        # The text the board image is assembled from is always checked: by default the kit's own.
+        sys.argv.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bu6_x64.s"))
     th = hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest() if len(sys.argv) == 3 else None
-    ok0 = uh == UNIT_SHA256 and th in (None, TEXT_SHA256)
+    ok0 = uh == UNIT_SHA256 and (pins_only or th == TEXT_SHA256)
     if not pins_only:
         print("C0 unit sha256 %s%s: %s" % (uh[:16], "" if th is None else ", text %s" % th[:16],
                                           "ok (the reviewed version)" if ok0 else "FAIL (not the reviewed version)"))
