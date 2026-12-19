@@ -109,6 +109,7 @@ struct alignas(64) DtCpu {
   // wake of it finds it blocked again: counted off-CPU then.
   SccTcb* wake_t;
   uint64_t wake_t0, wakes, wakes_not_blocked, wake_cycle_in, wakes_off_cpu;
+  uint64_t first;  // the TSC at this CPU's first switch (DtSwitch, on this CPU): the unit time's start
   Hist h[kParts];
 };
 DtCpu gDt[kDtCpus];
@@ -227,6 +228,7 @@ void DtSwitch(Cpu& c, SccTcb* t) {
   DtCpu* d = Dt(c);
   if (d == nullptr) return;
   const uint64_t t4 = rdtsc();
+  if (d->first == 0) d->first = t4;
   if (t == d->wake_t && t != nullptr) {
     d->wake_t = nullptr;
     if (d->wake_t0 <= t4) {
@@ -297,9 +299,10 @@ uint64_t Quantile(const Hist& h, uint64_t num, uint64_t den) {
 }  // namespace
 
 void DtReport() {
+  const uint64_t end = rdtsc();
   const uint32_t ncpu = gCpuCount, rec = ncpu < kDtCpus ? ncpu : kDtCpus;
   uint64_t cnt[12] = {};
-  uint64_t stops_all = 0, mid_all = 0, wk[5] = {};
+  uint64_t stops_all = 0, mid_all = 0, wk[5] = {}, start = 0;
   for (uint32_t j = 0; j < ncpu; ++j) {
     stops_all += gCpus[j].drive_stops;
     mid_all += gCpus[j].drive_mid_stops;
@@ -311,6 +314,7 @@ void DtReport() {
     for (int k = 0; k < 12; ++k) cnt[k] += v[k];
     const uint64_t w[5] = {d.wakes, d.wakes_not_blocked, d.wake_cycle_in, d.wakes_off_cpu, d.wake_t != nullptr ? 1u : 0u};
     for (int k = 0; k < 5; ++k) wk[k] += w[k];
+    if (d.first != 0 && (start == 0 || d.first < start)) start = d.first;
   }
   Show("dtime: cpus ", ncpu);
   Show(" (recorded ", rec);
@@ -354,6 +358,10 @@ void DtReport() {
   Show(", run off the boot CPU ", wk[3]);
   Show(", pending at the end ", wk[4]);
   DisplayString("\n");
+  // The unit's run time, for the rate of preemptions: from the first switch on a recorded CPU to
+  // this report (the lines printed before it at the unit's end are included; they take far less).
+  Show("dtime: unit ticks ", start != 0 && start <= end ? end - start : 0);
+  DisplayString(" (first switch to report)\n");
 #if defined(KRAKEN_DTIME_LINE_TEST) && KRAKEN_DTIME_LINE_TEST
   Show("dtime: line kicks ", OrdLoad64(&gDtLineKicks));
   Show(", handler runs ", gDtLineEnv.runs);
