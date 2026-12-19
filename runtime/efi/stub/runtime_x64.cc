@@ -652,13 +652,13 @@ static void CallEntry4(uint64_t id) {
   t->permit = 0;
   uint64_t heap = readgsqword(offsetof(Cpu, small_alloc_slab));
   // t's slot's start, its second word and its object header (a - 8), and
-  // a + 8, all in t's slot; a + kSlotStride: the next slot's TCB, past the
-  // high-water mark (not handed out).
+  // a + 8, all in t's slot; next: the mark's TCB (a + kSlotStride may be a kernel thread's).
   const uint64_t slot = a - kTcbPrefix;
+  const uint64_t next = OrdLoad64(&gSlotWindowBounds[1]) + kTcbPrefix;
   const uint64_t refused[] = {heap, slot, slot + 8, a - 8, a + 8, a + kSlotStride / 2,
                               kSlotWindowBase - kSlotStride + kTcbPrefix,
                               kSlotWindowBase + kSlotWindowBytes + kTcbPrefix, 0,
-                              0xFFFF810000000000ULL, a + kSlotStride};
+                              0xFFFF810000000000ULL, next};
   uint64_t taken = 0;
   for (uint64_t r : refused) taken += IsSlotTcb(r & ~kColourMask) ? 1 : 0;
   taken += IsSlotTcb(a) ? 0 : 1;  // t's own TCB is taken
