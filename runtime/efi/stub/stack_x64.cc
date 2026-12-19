@@ -20,6 +20,9 @@
 #ifndef KRAKEN_STACK_NO_ZERO
 #define KRAKEN_STACK_NO_ZERO 0
 #endif
+#ifndef KRAKEN_STACK_NO_MEM
+#define KRAKEN_STACK_NO_MEM 0
+#endif
 
 extern uint64_t gTicksPerUsec;  // stub_x64.cc
 
@@ -164,7 +167,9 @@ void StackPoolInit() {
    control of the pool's self-test: nothing is zeroed. */
 uint64_t StackPoolTake(uint64_t size) {
   int k = ClassOf(size);
-  if (k < 0 || gPoolBase == 0) return 0;
+  // STACK_NEG=no_mem (KRAKEN_STACK_NO_MEM, build.sh): every take fails, as when
+  // no frame is left to commit a range's pages.
+  if (k < 0 || gPoolBase == 0 || KRAKEN_STACK_NO_MEM) return 0;
   uint64_t base = 0;
   bool reused = false;
   Lock();
@@ -228,7 +233,15 @@ bool StackPoolSelfTest() {
   auto check = [&](bool ok) { failures += ok ? 0 : 1; };
   uint64_t a = StackPoolTake(kSccStackBytes);
   uint64_t b = StackPoolTake(kSccStackBytes * 2);
-  check(a != 0 && b != 0);
+  if (a == 0 || b == 0) {
+    // No memory for the two test ranges (no frame left to commit their pages):
+    // give back what was taken and stop before any write through a or b, so
+    // that the stop says what it is.
+    if (a != 0) StackPoolRelease(a, kSccStackBytes);
+    if (b != 0) StackPoolRelease(b, kSccStackBytes * 2);
+    DisplayString("stack pool self-test: no memory for the test ranges\n");
+    return false;
+  }
   // Disjoint, each inside the pool.
   check(a + kSccStackBytes <= b || b + 2 * kSccStackBytes <= a);
   check(!StackPoolRelease(a, kSccStackBytes * 2));  // the wrong size
@@ -239,10 +252,13 @@ bool StackPoolSelfTest() {
   for (uint64_t w : canary) *reinterpret_cast<volatile uint64_t*>(w) = 0x5A5AC0DE00000000ull | w;
   check(StackPoolRelease(a, kSccStackBytes));
   check(!StackPoolRelease(a, kSccStackBytes));  // twice
-  check(StackPoolTake(kSccStackBytes) == a);  // handed out again
+  const uint64_t again = StackPoolTake(kSccStackBytes);
+  check(again == a);  // handed out again
   // ... and zeroed: none of the canary is left (StackPoolTake).
-  bool zeroed = true;
-  for (uint64_t w : canary) zeroed = zeroed && *reinterpret_cast<volatile uint64_t*>(w) == 0;
+  bool zeroed = again == a;
+  if (zeroed) {
+    for (uint64_t w : canary) zeroed = zeroed && *reinterpret_cast<volatile uint64_t*>(w) == 0;
+  }
   check(zeroed);
   check(StackPoolRelease(a, kSccStackBytes));
   check(StackPoolRelease(b, kSccStackBytes * 2));
@@ -252,12 +268,14 @@ bool StackPoolSelfTest() {
   // out.
   uint64_t a2 = StackPoolTake(kSccStackBytes), b2 = StackPoolTake(kSccStackBytes * 2);
   check(a2 == a && b2 == b);
-  Lock();
-  gLive[(a - gPoolBase) / kSccStackBytes] = 0;
-  gLive[(b - gPoolBase) / kSccStackBytes] = 0;
-  gLiveRanges -= 2;
-  gPoolCursor = 0;
-  Unlock();
+  if (a2 == a && b2 == b) {  // otherwise the lists are not as the test left them: fails below
+    Lock();
+    gLive[(a - gPoolBase) / kSccStackBytes] = 0;
+    gLive[(b - gPoolBase) / kSccStackBytes] = 0;
+    gLiveRanges -= 2;
+    gPoolCursor = 0;
+    Unlock();
+  }
   check(gLiveRanges == 0 && gFreeCount[0] == 0 && gFreeCount[1] == 0);
   // The test's own zeroing is not the units' (StackReport).
   for (ZeroStat& z : gZero) z = ZeroStat{};

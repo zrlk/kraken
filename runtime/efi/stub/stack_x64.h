@@ -125,7 +125,9 @@ void StackPoolInit();
    range is handed out again, zeroed (a canary written before the release is
    gone), that live ranges are disjoint and that a bad release is refused.
    Prints "stack pool self-test: reused range zeroed yes|NO, failures N"; returns
-   whether N is 0. Leaves the pool's lists and cursor as it found them (the
+   whether N is 0. If the two test ranges cannot be taken (no memory to commit
+   them), it gives back what it took, prints "stack pool self-test: no memory
+   for the test ranges" and returns false, before writing anything. Leaves the pool's lists and cursor as it found them (the
    pages it committed stay committed, for the next ranges). */
 bool StackPoolSelfTest();
 

@@ -393,6 +393,9 @@ STACK_POOL_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 1
 # Set by --stack-neg: the STACK_NEG=no_zero image (build.sh), whose self-test must find its
 # canary in a range handed out again, and say so, and boot on.
 STACK_NEG = False
+# Set by --stack-neg-nomem: the STACK_NEG=no_mem image (build.sh), in which every stack pool
+# take fails; its self-test must say so and the boot must stop at the self-test's PANIC.
+STACK_NEG_NOMEM = False
 # --pci-neg ro_bme: the PCI_NEG=ro_bme image (build.sh), whose PCI walk meets a
 # function with Bus Master Enable hardwired to 1 (pci_x64.h).
 PCI_NEG = None
@@ -1175,7 +1178,7 @@ def image_dir(isa, nic):
                         ({0: "", 1: "-frametest", 2: "-frametest2"}[FRAME_TEST]) +
                         ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
-                        ("-nozero" if STACK_NEG else "") +
+                        ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
                          4: "-threadtest4", 5: "-threadtest5", 6: "-threadtest6",
                          7: "-threadtest7"}[THREAD_TEST] +
@@ -1379,6 +1382,49 @@ X64_CPU = "max"
 W16_NEG = {"avx": ("Westmere", b"W16: machine refused (no AVX)"),
            "nx": ("max,-nx", b"W16: machine refused (no NX)")}
 W16_NEG_CPU, W16_REFUSED = W16_NEG["avx"]
+
+
+STACK_NOMEM_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
+                     r"stack pool self-test: no memory for the test ranges\n"
+                     r"[^\n]*\*\*\* PANIC \*\*\* \*\*\* \*\*\* \S*stack_x64\.cc:\d+: the stack pool's self-test failed$")
+
+
+def stack_nomem_test(wait):
+    """--stack-neg-nomem: the STACK_NEG=no_mem image. The self-test's no-memory line, then its
+    PANIC, and nothing of the test that writes through a range: no "reused range" line, no
+    exception, no banner of a later step."""
+    tmp = tempfile.mkdtemp(prefix="kraken-efi-")
+    mon = os.path.join(tmp, "mon.sock")
+    argv = ([] if MACOS else ["unshare", "-rn"]) + cmdline("x64", tmp, mon, None, None)
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        for _ in range(100):
+            if os.path.exists(mon) or p.poll() is not None:
+                break
+            time.sleep(0.1)
+        time.sleep(wait)
+        raw = open(os.path.join(tmp, "serial.txt"), "rb").read()
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+    serial = raw.decode(errors="replace").replace("\r", "")
+    if os.environ.get("KRAKEN_SERIAL_COPY"):
+        with open(os.environ["KRAKEN_SERIAL_COPY"], "w", errors="replace") as f:
+            f.write(serial)
+    m = re.search(STACK_NOMEM_LINES, serial, re.M)
+    reused = "stack pool self-test: reused range" in serial
+    trap = "cpu exception" in serial
+    panics = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
+    # Every PANIC line is the self-test's (the console may repeat it).
+    ok = (m is not None and not reused and not trap and bool(panics) and
+          all(x.endswith("the stack pool's self-test failed") for x in panics))
+    print("x64 stack pool no-memory negative: %s (lines %s; reused-range line %s; exception %s; "
+          "PANICs %d)" % ("PASS" if ok else "FAIL", "seen" if m else "MISSING",
+                          "SEEN" if reused else "none", "SEEN" if trap else "none", len(panics)))
+    if m:
+        print(m.group(0))
+    return ok
 
 
 def w16_neg_test(wait, which="avx"):
@@ -4234,6 +4280,18 @@ def main():
         if args and args != ["x64"]:
             sys.exit("qemu_smoke: --unit-perm-test/--unit-perms-neg are x64 only and take only --wait")
         sys.exit(0 if unit_perms_fault_test(wait) else 1)
+    if "--stack-neg-nomem" in args:
+        global STACK_NEG_NOMEM
+        STACK_NEG_NOMEM = True
+        args.remove("--stack-neg-nomem")
+        wait = 60.0
+        if "--wait" in args:
+            k = args.index("--wait")
+            wait = float(args[k + 1])
+            del args[k:k + 2]
+        if args and args != ["x64"]:
+            sys.exit("qemu_smoke: --stack-neg-nomem is x64 only and takes only --wait")
+        sys.exit(0 if stack_nomem_test(wait) else 1)
     if "--w16-neg" in args:
         k = args.index("--w16-neg")
         args.pop(k)

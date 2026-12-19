@@ -360,6 +360,11 @@
 #         pool self-test's negative control: its canary must survive, the
 #         boot goes on, and qemu_smoke.py --stack-neg expects the line
 #         "stack pool self-test: reused range zeroed NO, failures 1".
+# STACK_NEG=no_mem (x64 only, a test build) adds -nomem: every stack pool take
+#         fails (KRAKEN_STACK_NO_MEM=1), as when no frame is left; the self-test
+#         must say "no memory for the test ranges" and the boot must stop at
+#         its PANIC, with no write through a range it did not get (qemu_smoke.py
+#         --stack-neg-nomem).
 # THREAD_SELFTEST=1 to 6 (x64 only, a test build) adds -threadtest<N>
 #         (1: -threadtest). 1: after the
 #         unit's thread's slot is handed out, the BSP hands out 10 000 more
@@ -1056,7 +1061,7 @@ DEBUG_ASSERT=${DEBUG_ASSERT:-0}
 case "$DEBUG_ASSERT" in 0|1) ;; *) echo "DEBUG_ASSERT: 0 or 1, not $DEBUG_ASSERT" >&2; exit 2 ;; esac
 R37_NEG=${R37_NEG:-none}
 case "$R37_NEG" in none|forged_owner) ;; *) echo "R37_NEG: none or forged_owner, not $R37_NEG" >&2; exit 2 ;; esac
-case "$STACK_NEG" in none|no_zero) ;; *) echo "STACK_NEG: none or no_zero, not $STACK_NEG" >&2; exit 2 ;; esac
+case "$STACK_NEG" in none|no_zero|no_mem) ;; *) echo "STACK_NEG: none, no_zero or no_mem, not $STACK_NEG" >&2; exit 2 ;; esac
 PAGE_SELFTEST=${PAGE_SELFTEST:-0}
 STAT_NEG=${STAT_NEG:-0}
 CARVE_NEG=${CARVE_NEG:-0}
@@ -2178,6 +2183,10 @@ isa_config() {
     if [ "$STACK_NEG" = no_zero ]; then
       d=$d-nozero
       cflags+=(-DKRAKEN_STACK_NO_ZERO=1)
+    fi
+    if [ "$STACK_NEG" = no_mem ]; then
+      d=$d-nomem
+      cflags+=(-DKRAKEN_STACK_NO_MEM=1)
     fi
     if [ "$THREAD_SELFTEST" = 1 ]; then
       d=$d-threadtest
