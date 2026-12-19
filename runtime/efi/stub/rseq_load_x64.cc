@@ -49,6 +49,9 @@ void RseqInstall(const uint64_t* w, uint64_t q, uint64_t base) {
 }
 
 const char* RseqLoad(const void* desc_v, uint64_t text_start, uint64_t text_end, uint64_t ro_lo, uint64_t ro_hi) {
+  // Empty first, so that a refused load leaves no table (rseq_x64.h), not
+  // an earlier unit's.
+  RseqInstall(nullptr, 0, 0);
   const SccGcDesc* desc = static_cast<const SccGcDesc*>(desc_v);
   const uint64_t t = reinterpret_cast<uint64_t>(&desc->rseq) + static_cast<uint64_t>(desc->rseq);
   if (t % 8 != 0 || t < ro_lo || t >= ro_hi || ro_hi - t < 8) {
