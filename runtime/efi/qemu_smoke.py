@@ -1153,7 +1153,9 @@ def image_dir(isa, nic):
                         ("-slotfault%d" % K10_SLOT_FAULT if K10_SLOT_FAULT else "") +
                         ("-healfault%d" % HEAL_FAULT if HEAL_FAULT and not HEAL_TEST else "") +
                         ("-healneg1" if HEAL_NEG else "") + ("-healneg4" if HEAL_NEG_ROUND else "") +
+                        ("-healneg6" if HEAL_NEG_CNT else "") +
                         ("-healt20" if HEAL_T20 else "") + ("-healtime" if HEAL_TIMING else "") +
+                        ("-healt24" if HEAL_T24 else "") +
                         ("-devmem" if nic == "devmem" else "") +
                         ("-vouched" if LEND_MODE == "vouched" else "") + ("-d2" if D2 and not K6_SUFFIX else "") +
                         {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST] +
@@ -2755,6 +2757,11 @@ HEAL_TIMING = False
 DOM_HEAL_T23 = ["t23 the timing record is in the record space's last frame (kDomMaxFrames)",
                 "t23 every timed heal healed and wrote its slot and marked its object (no log room: its grey bit)"]
 HEAL_NEG_ROUND = False
+# --heal-t24 (with --dom-test 7 and --smp-test): the HEAL_T24=1 image (-healt24), whose checks end with
+# t24, the per-CPU counts row; --heal-neg-cnt (HEAL_NEG=cnt_row0, -healneg6, with --heal-t24): t24 FAILs.
+HEAL_T24 = False
+HEAL_NEG_CNT = False
+DOM_HEAL_T24 = "t24 two CPUs heal at once: the summed counts are exact and each CPU's row holds its own heals"
 DOM_HEAL_T20 = "t20 across CPUs: End, a round, then Begin; no heal body saw the descriptor change under it"
 HEAL_BEGIN_PANIC = {10: "heal: cycle begun while open or with no round since the last end"}
 HEAL_BEGIN_REFUSED = 11
@@ -3017,10 +3024,12 @@ def domains_check(serial):
              else ["domains: K7a self-test FAILED (%d)" % len(DOM_K7A_PAIRNEG_FAILS)] if PAIR_NEG
              else ["domains: K7a self-test ok"])
     elif DOM_TEST == 7:
-        fails = DOM_HEAL_NEG_FAILS if HEAL_NEG else {DOM_HEAL_T20} if HEAL_NEG_ROUND else set()
+        fails = DOM_HEAL_NEG_FAILS if HEAL_NEG else {DOM_HEAL_T20} if HEAL_NEG_ROUND else \
+            {DOM_HEAL_T24} if HEAL_NEG_CNT else set()
         want = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"] + \
             ["domains: heal: %s: %s" % (c, "FAILED" if c in fails else "ok")
-             for c in DOM_HEAL_CHECKS + (DOM_HEAL_T23 if HEAL_TIMING else []) + ([DOM_HEAL_T20] if HEAL_T20 else [])] + \
+             for c in DOM_HEAL_CHECKS + (DOM_HEAL_T23 if HEAL_TIMING else []) + ([DOM_HEAL_T20] if HEAL_T20 else []) +
+             ([DOM_HEAL_T24] if HEAL_T24 else [])] + \
             (["domains: heal self-test FAILED (%d)" % len(fails)] if fails else ["domains: heal self-test ok"])
         if HEAL_FAULT in HEAL_BEGIN_PANIC:  # COLOURS=1: the begin PANICs, no fault frame
             p_ok, note = heal_begin_panic(serial, "domains: heal")
@@ -4333,6 +4342,7 @@ def main():
     global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, FR_NEG, K7_NEG
     global PAIR_NEG
     global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
+    global HEAL_T24, HEAL_NEG_CNT
     global STACK_NEG
     global PCI_NEG
     if "--pci-neg" in args:
@@ -4558,6 +4568,12 @@ def main():
     if "--heal-timing" in args:  # with --dom-test 7: the HEAL_TIMING=1 image
         args.remove("--heal-timing")
         HEAL_TIMING = True
+    if "--heal-t24" in args:  # with --dom-test 7 and --smp-test: the HEAL_T24=1 image
+        args.remove("--heal-t24")
+        HEAL_T24 = True
+    if "--heal-neg-cnt" in args:  # with --heal-t24: the HEAL_NEG=cnt_row0 image
+        args.remove("--heal-neg-cnt")
+        HEAL_NEG_CNT = True
     if "--heal-neg-round" in args:  # with --heal-t20: the HEAL_NEG=no_round image
         args.remove("--heal-neg-round")
         HEAL_NEG_ROUND = True

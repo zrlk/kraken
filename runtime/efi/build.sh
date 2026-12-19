@@ -1094,6 +1094,9 @@ case "$DOM_SELFTEST" in 0|1|2|3|4|5|6|7) ;; *) echo "DOM_SELFTEST: 0 to 7, not $
 # HEAL_TIMING=1 (with DOM_SELFTEST=7; -healtime): the timing row t23, each heal form 4096 times with
 # its record in the record space's last frame; min, p50, p99.9 and max in ns (qemu_smoke.py
 # --heal-timing; on a board, the numbers are the result).
+# HEAL_T24=1 (with DOM_SELFTEST=7 and SMP_SELFTEST=1; -healt24): the per-CPU counts row t24, CPU 1
+# and the self-test healing at once (qemu_smoke.py --heal-t24). HEAL_NEG=cnt_row0 (with HEAL_T24=1):
+# every CPU counts in row 0 without a lock, so t24 must FAIL.
 HEAL_SELFTEST=${HEAL_SELFTEST:-0}
 case "$HEAL_SELFTEST" in 0|1) ;; *) echo "HEAL_SELFTEST: 0 or 1, not $HEAL_SELFTEST" >&2; exit 2 ;; esac
 if [ "$HEAL_SELFTEST" = 1 ] && { [ "$COLOURS" != 1 ] || [ "$DOMAINS" = 1 ] || [ "$KABI_COLOUR_SELFTEST" != 0 ]; }; then
@@ -1103,8 +1106,8 @@ HEAL_FAULT=${HEAL_FAULT:-}
 case "$HEAL_FAULT" in ''|1|2|3|4|5|6|7|8|9|10|11) ;; *) echo "HEAL_FAULT: 1 to 11, not $HEAL_FAULT" >&2; exit 2 ;; esac
 HEAL_NEG=${HEAL_NEG:-none}
 case "$HEAL_NEG" in none) HEAL_NEG_N=0 ;; pair_push_before_dead_test) HEAL_NEG_N=1 ;; fs_colour) HEAL_NEG_N=2 ;;
-  open_ignored) HEAL_NEG_N=3 ;; no_round) HEAL_NEG_N=4 ;; writes_proto) HEAL_NEG_N=5 ;;
-  *) echo "HEAL_NEG: none, pair_push_before_dead_test, fs_colour, open_ignored, no_round or writes_proto, not $HEAL_NEG" >&2; exit 2 ;; esac
+  open_ignored) HEAL_NEG_N=3 ;; no_round) HEAL_NEG_N=4 ;; writes_proto) HEAL_NEG_N=5 ;; cnt_row0) HEAL_NEG_N=6 ;;
+  *) echo "HEAL_NEG: none, pair_push_before_dead_test, fs_colour, open_ignored, no_round, writes_proto or cnt_row0, not $HEAL_NEG" >&2; exit 2 ;; esac
 HEAL_T20=${HEAL_T20:-0}
 case "$HEAL_T20" in 0|1) ;; *) echo "HEAL_T20: 0 or 1, not $HEAL_T20" >&2; exit 2 ;; esac
 if [ "$HEAL_T20" = 1 ] && { [ "$DOM_SELFTEST" != 7 ] || [ "${SMP_SELFTEST:-0}" != 1 ] || [ -n "$HEAL_FAULT" ]; }; then
@@ -1114,6 +1117,14 @@ HEAL_TIMING=${HEAL_TIMING:-0}
 case "$HEAL_TIMING" in 0|1) ;; *) echo "HEAL_TIMING: 0 or 1, not $HEAL_TIMING" >&2; exit 2 ;; esac
 if [ "$HEAL_TIMING" = 1 ] && { [ "$DOM_SELFTEST" != 7 ] || [ -n "$HEAL_FAULT" ] || [ "$HEAL_NEG_N" != 0 ] || [ "$HEAL_T20" = 1 ]; }; then
   echo "HEAL_TIMING=1 needs DOM_SELFTEST=7, and no HEAL_FAULT, HEAL_NEG or HEAL_T20" >&2; exit 2
+fi
+HEAL_T24=${HEAL_T24:-0}
+case "$HEAL_T24" in 0|1) ;; *) echo "HEAL_T24: 0 or 1, not $HEAL_T24" >&2; exit 2 ;; esac
+if [ "$HEAL_T24" = 1 ] && { [ "$DOM_SELFTEST" != 7 ] || [ "${SMP_SELFTEST:-0}" != 1 ] || [ -n "$HEAL_FAULT" ] || [ "$HEAL_T20" = 1 ]; }; then
+  echo "HEAL_T24=1 needs DOM_SELFTEST=7 and SMP_SELFTEST=1, and no HEAL_FAULT or HEAL_T20" >&2; exit 2
+fi
+if { [ "$HEAL_NEG_N" = 6 ] && [ "$HEAL_T24" != 1 ]; } || { [ "$HEAL_T24" = 1 ] && [ "$HEAL_NEG_N" != 0 ] && [ "$HEAL_NEG_N" != 6 ]; }; then
+  echo "HEAL_NEG=cnt_row0 goes with HEAL_T24=1, and HEAL_T24=1 takes no other HEAL_NEG" >&2; exit 2
 fi
 if { [ "$HEAL_NEG_N" = 4 ] && [ "$HEAL_T20" != 1 ]; } || { [ "$HEAL_T20" = 1 ] && [ "$HEAL_NEG_N" != 0 ] && [ "$HEAL_NEG_N" != 4 ]; }; then
   echo "HEAL_NEG=no_round goes with HEAL_T20=1, and HEAL_T20=1 takes no other HEAL_NEG" >&2; exit 2
@@ -1923,6 +1934,10 @@ isa_config() {
             d=$d-healtime
             cflags+=(-DKRAKEN_HEAL_TIMING=1)
           fi
+          if [ "$HEAL_T24" = 1 ]; then
+            d=$d-healt24
+            cflags+=(-DKRAKEN_HEAL_T24=1)
+          fi
         fi
         if [ "$DOM_SELFTEST" = 3 ]; then
           srcs+=(dom_kill_selftest_x64)
@@ -2559,7 +2574,7 @@ isa_config() {
 # The quiescence bracket (heal_x64.cc, HealLeaf): HealLeaf's first call is its one HealIrqSave,
 # and every ret ends a straight run that starts at a call of HealIrqRestore (no jump lands
 # inside the run), so every return path restores.
-HEAL_ORD_RE='^Heal(Load32|Load64|Store64|Or64|And64|Inc64|Cas64|Cas128|Bts64|IrqSave|IrqRestore)$'
+HEAL_ORD_RE='^Heal(Load32|Load64|Store64|Or64|And64|Inc64|IncLocal64|Cas64|Cas128|Bts64|IrqSave|IrqRestore)$'
 heal_check() {
   local su="$1/heal_x64.su" bad
   # (awk runs END after an exit in a rule, so the verdict is decided in END alone)

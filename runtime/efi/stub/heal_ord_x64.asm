@@ -27,6 +27,10 @@
 ;   descriptor's words HealCycleBegin stores before the open bit are seen by
 ;   every CPU that sees the open bit.
 ; - CLI clears IF (SDM §7.8.1); POPFQ restores IF with the other flags.
+; - An interrupt, NMI included, is taken only at an instruction boundary, so
+;   an INC without LOCK is one step for every handler on its own CPU; it is
+;   not atomic against another CPU (no LOCK), so it is used only on a word
+;   that one CPU alone writes.
 
         bits    64
         default rel
@@ -37,6 +41,7 @@
         global HealOr64
         global HealAnd64
         global HealInc64
+        global HealIncLocal64
         global HealCas64
         global HealCas128
         global HealBts64
@@ -71,6 +76,14 @@ HealAnd64:
 ; HealInc64(p): *p += 1, LOCK INC (a count; nothing is ordered by it).
 HealInc64:
   lock inc qword [rdi]
+  ret
+
+; HealIncLocal64(p): *p += 1, INC without LOCK: a word only this CPU writes
+; (the heal's per-CPU counts); one instruction, so no handler on this CPU
+; sees it half done, and an aligned quadword store is never torn for a
+; reader (SDM §11.1.1). Nothing is ordered by it.
+HealIncLocal64:
+  inc qword [rdi]
   ret
 
 ; HealCas64(p, expected, v): the old *p; *p := v if it was expected
