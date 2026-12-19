@@ -1411,4 +1411,26 @@ uint32_t DomTestFillFrames() {
   }
   return DomFrameCount();
 }
+
+#if defined(KRAKEN_HEAL_TIMING) && KRAKEN_HEAL_TIMING
+// NewPage takes the first free page in frame order, so the earlier frames' page maps are marked
+// full for this one call and then put back (the self-test is the only thread using records here).
+DomRecord* DomTestRecordInLastFrame(uint64_t creator) {
+  const uint32_t n = DomTestFillFrames();
+  if (n != kDomMaxFrames) return nullptr;
+  uint64_t saved[kDomMaxFrames - 1][kDomPagesPerFrame / 64];
+  for (uint32_t i = 0; i + 1 < n; ++i) {
+    for (uint64_t w = 0; w < kDomPagesPerFrame / 64; ++w) {
+      saved[i][w] = OrdLoad64(&gDomPageMap[i][w]);
+      DomStore64(&gDomPageMap[i][w], ~uint64_t{0});
+    }
+  }
+  DomRecord* r = NewPage(creator);
+  for (uint32_t i = 0; i + 1 < n; ++i) {
+    for (uint64_t w = 0; w < kDomPagesPerFrame / 64; ++w) DomStore64(&gDomPageMap[i][w], saved[i][w]);
+  }
+  const uint64_t a = reinterpret_cast<uint64_t>(r);
+  return r != nullptr && a - DomFrameBase(n - 1) < kFrameBytes ? r : nullptr;
+}
+#endif
 #endif

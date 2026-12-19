@@ -434,6 +434,128 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
               HealLogCount(gCpu) == 0);
     HealCycleEnd();
   }
+#if defined(KRAKEN_HEAL_TIMING) && KRAKEN_HEAL_TIMING
+  // t23 (HEAL_TIMING=1, the timing row for the leaf's masked body): every form's record is in the
+  // record space's last frame, so each record test walks all kDomMaxFrames frames (rec 0: HOME and
+  // ACTING, two walks). kT23Calls calls per form through the probe (interrupts masked, as in the
+  // leaf), each on a fresh object (the cycle republished every kT23Objs calls); the minimum, median,
+  // 99.9th percentile and maximum, decimal. Reported, not judged: QEMU time is not board time.
+  {
+    constexpr uint64_t kT23Calls = 4096, kT23Objs = 128, kT23First = 230;
+    DomRecord* L = DomTestRecordInLastFrame(nR);
+    Check("t23 the timing record is in the record space's last frame (kDomMaxFrames)",
+          L != nullptr && HealTestRecordOfName(DomNameOf(L)) == L);
+    if (L != nullptr) {
+      // Heal's arguments without the call (t23 times the probe itself).
+      auto arm = [](uint64_t kind, uint64_t slot, uint64_t w0, uint64_t w1) {
+        gProbeFn = gKabi.routine[kSccRtDomHealBarrier];
+        gProbeArgs[0] = kind;
+        gProbeArgs[1] = (slot + 16) | kBad;
+        gProbeArgs[2] = 16;
+        gProbeArgs[3] = w0;
+        gProbeArgs[4] = w1;
+        gProbeStack = 0;
+      };
+      // An in-place Shell sort of the per-call times; decimal output (what a board photo is read for).
+      auto sort = [](uint32_t* v, uint64_t n) {
+        for (uint64_t gap = n / 2; gap != 0; gap /= 2) {
+          for (uint64_t i = gap; i < n; ++i) {
+            const uint32_t x = v[i];
+            uint64_t j = i;
+            for (; j >= gap && v[j - gap] > x; j -= gap) v[j] = v[j - gap];
+            v[j] = x;
+          }
+        }
+      };
+      auto dec = [](uint64_t v) {
+        char d[20];
+        uint64_t n = 0;
+        for (; n == 0 || v != 0; v /= 10) d[n++] = static_cast<char>('0' + v % 10);
+        while (n != 0) DisplayChars(&d[--n], 1);
+      };
+      const uint64_t nL = DomNameOf(L);
+      const uint64_t home0 = HealLoad64(&me->home), acting0 = HealLoad64(&me->acting);
+      uint32_t* t = reinterpret_cast<uint32_t*>(AllocatePages(kT23Calls * sizeof(uint32_t) / 4096));
+      // One timed probe; rec 0 runs with HOME and ACTING set to L, both put back before
+      // interrupts are taken again (nothing else sees them).
+      auto timed = [&](bool rec0) {
+        uint64_t flags = 0;
+        if (rec0) {
+          flags = IrqSaveCli();
+          HealStore64(&me->home, nL);
+          HealStore64(&me->acting, nL);
+        }
+        const uint64_t t0 = LfenceRdtsc();
+        HealProbe();
+        const uint64_t d = LfenceRdtsc() - t0;
+        if (rec0) {
+          HealStore64(&me->home, home0);
+          HealStore64(&me->acting, acting0);
+          IrqRestore(flags);
+        }
+        return d > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<uint32_t>(d);
+      };
+      auto report = [&](const char* form) {
+        sort(t, kT23Calls);
+        const uint32_t q[4] = {t[0], t[kT23Calls / 2], t[kT23Calls * 999 / 1000], t[kT23Calls - 1]};
+        const char* what[4] = {" min ", " p50 ", " p99.9 ", " max "};
+        DisplayString("domains: heal: t23 ");
+        DisplayString(form);
+        DisplayString(gTicksPerUsec != 0 ? ": ns" : ": TSC ticks");
+        for (uint64_t k = 0; k < 4; ++k) {
+          DisplayString(what[k]);
+          dec(gTicksPerUsec != 0 ? uint64_t{q[k]} * 1000 / gTicksPerUsec : q[k]);
+        }
+        DisplayString(" (");
+        dec(kT23Calls);
+        DisplayString(" calls)\n");
+      };
+      for (uint64_t i = 0; i < kT23Calls; ++i) {
+        gProbeFn = reinterpret_cast<const void*>(&HealNopLeaf);
+        gProbeStack = 0;
+        t[i] = timed(false);
+      }
+      report("baseline, the probe around an empty leaf");
+      struct Form {
+        const char* name;
+        uint64_t kind;
+        bool rec0, dup;
+        uint64_t cap;
+      };
+      const Form forms[] = {
+          {"kind 0 rec 0, HOME and ACTING in the last frame", 0, true, false, kHealLogEntries},
+          {"kind 0 rec L", 0, false, false, kHealLogEntries},
+          {"kind 1 rec L", 1, false, false, kHealLogEntries},
+          {"kind 2 name L", 2, false, false, kHealLogEntries},
+          {"kind 0 rec L, the mark bit already set", 0, false, true, kHealLogEntries},
+          {"kind 0 rec L, no log room (the grey bit)", 0, false, false, 0},
+      };
+      bool ok23 = true;
+      for (const Form& f : forms) {
+        for (uint64_t i = 0; i < kT23Calls; ++i) {
+          const uint64_t j = i % kT23Objs;
+          if (j == 0) {
+            if (i != 0) HealCycleEnd();
+            Publish(f.cap);
+          }
+          const uint64_t o = Obj(kT23First + j), s = cell(j);
+          const uint64_t w0 = f.kind == 0 ? o | kBad : nL;
+          const uint64_t w1 = f.kind == 0 ? (f.rec0 ? 0 : nL) : o | kBad;
+          if (f.dup) Heal(f.kind, s, w0, w1);  // untimed: the object's mark bit is set first
+          put(s, o | kBad, 0);
+          put(s, nL, 1);
+          arm(f.kind, s, w0, w1);
+          t[i] = timed(f.rec0);
+          ok23 = ok23 && at(s) == (o | kGood) && Bit(f.cap == 0 ? gGrey : gMarks, o);
+        }
+        HealCycleEnd();
+        report(f.name);
+      }
+      Check("t23 every timed heal healed and wrote its slot and marked its object (no log room: its grey bit)",
+            ok23);
+    }
+  }
+#endif
 #if defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20
   // t20 (heal quiescence): CPU 1 heals in a loop, each body waiting inside, while this thread runs End,
   // HealQuiesce (a round, then the witness) and Begin with the lower bound moved by 64 bytes,

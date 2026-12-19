@@ -1071,6 +1071,9 @@ case "$DOM_SELFTEST" in 0|1|2|3|4|5|6|7) ;; *) echo "DOM_SELFTEST: 0 to 7, not $
 # (qemu_smoke.py --heal-t20). HEAL_NEG=no_round (with HEAL_T20=1): the round is left out, so t20
 # must FAIL. HEAL_NEG=writes_proto (with DOM_SELFTEST=7): the heal rewrites a page-table entry of S,
 # so heal_check must refuse the build (and the page-table writer-site gate, the new site).
+# HEAL_TIMING=1 (with DOM_SELFTEST=7; -healtime): the timing row t23, each heal form 4096 times with
+# its record in the record space's last frame; min, p50, p99.9 and max in ns (qemu_smoke.py
+# --heal-timing; on a board, the numbers are the result).
 HEAL_SELFTEST=${HEAL_SELFTEST:-0}
 case "$HEAL_SELFTEST" in 0|1) ;; *) echo "HEAL_SELFTEST: 0 or 1, not $HEAL_SELFTEST" >&2; exit 2 ;; esac
 if [ "$HEAL_SELFTEST" = 1 ] && { [ "$COLOURS" != 1 ] || [ "$DOMAINS" = 1 ] || [ "$KABI_COLOUR_SELFTEST" != 0 ]; }; then
@@ -1086,6 +1089,11 @@ HEAL_T20=${HEAL_T20:-0}
 case "$HEAL_T20" in 0|1) ;; *) echo "HEAL_T20: 0 or 1, not $HEAL_T20" >&2; exit 2 ;; esac
 if [ "$HEAL_T20" = 1 ] && { [ "$DOM_SELFTEST" != 7 ] || [ "${SMP_SELFTEST:-0}" != 1 ] || [ -n "$HEAL_FAULT" ]; }; then
   echo "HEAL_T20=1 needs DOM_SELFTEST=7 and SMP_SELFTEST=1, and no HEAL_FAULT" >&2; exit 2
+fi
+HEAL_TIMING=${HEAL_TIMING:-0}
+case "$HEAL_TIMING" in 0|1) ;; *) echo "HEAL_TIMING: 0 or 1, not $HEAL_TIMING" >&2; exit 2 ;; esac
+if [ "$HEAL_TIMING" = 1 ] && { [ "$DOM_SELFTEST" != 7 ] || [ -n "$HEAL_FAULT" ] || [ "$HEAL_NEG_N" != 0 ] || [ "$HEAL_T20" = 1 ]; }; then
+  echo "HEAL_TIMING=1 needs DOM_SELFTEST=7, and no HEAL_FAULT, HEAL_NEG or HEAL_T20" >&2; exit 2
 fi
 if { [ "$HEAL_NEG_N" = 4 ] && [ "$HEAL_T20" != 1 ]; } || { [ "$HEAL_T20" = 1 ] && [ "$HEAL_NEG_N" != 0 ] && [ "$HEAL_NEG_N" != 4 ]; }; then
   echo "HEAL_NEG=no_round goes with HEAL_T20=1, and HEAL_T20=1 takes no other HEAL_NEG" >&2; exit 2
@@ -1867,6 +1875,10 @@ isa_config() {
           if [ "$HEAL_T20" = 1 ]; then
             d=$d-healt20
             cflags+=(-DKRAKEN_HEAL_T20=1)
+          fi
+          if [ "$HEAL_TIMING" = 1 ]; then
+            d=$d-healtime
+            cflags+=(-DKRAKEN_HEAL_TIMING=1)
           fi
         fi
         if [ "$DOM_SELFTEST" = 3 ]; then
