@@ -414,8 +414,16 @@ void StepRefusals() {
   uint64_t f = FrameAlloc();
   bool ok = f != 0 && FrameFreeChecked(f);
   Line("refuses a double free", ok && !FrameFreeChecked(f));
-  uint64_t g = FrameAlloc();
-  Line("refuses an unaligned address", g != 0 && !FrameFreeChecked(g + 4096));
+  // FRAME_SELFTEST=3 (build.sh, -frametest3): this take finds no free frame.
+  uint64_t g = KRAKEN_FRAME_SELFTEST == 3 ? 0 : FrameAlloc();
+  if (g == 0) {
+    // No frame for the rest of this step (FrameSetSplit below needs one it
+    // handed out): say so, count it as a failure, and stop the step here.
+    DisplayString("frame self-test: no free frame\n");
+    ++gTestFailures;
+    return;
+  }
+  Line("refuses an unaligned address", !FrameFreeChecked(g + 4096));
   uint64_t blo, bhi;
   PageBlockBounds(&blo, &bhi);
   Line("refuses a bump page", !InFrameBlock(blo) && !InFrameBlock(bhi - 1) && !FrameFreeChecked(blo) &&

@@ -237,7 +237,9 @@
 #         and one owner per byte), for qemu_smoke.py --frame-test.
 #         FRAME_SELFTEST=2 (-frametest2) is its negative control (plain
 #         test-then-write with a widened window; --frame-test 2 expects the
-#         race checks to fail).
+#         race checks to fail). FRAME_SELFTEST=3 (-frametest3): the refusals
+#         step's second take finds no free frame; the self-test must say "frame
+#         self-test: no free frame" and fail, with no PANIC (--frame-test 3).
 # HEAP_SELFTEST=1 (x64 only, a test build) adds -heaptest: the binman heap's
 #         self-test (heap_selftest_x64.cc: a hash of S's page-table entries at setup,
 #         after WakeupAPs and at the unit's end; the region table; the map
@@ -1332,7 +1334,7 @@ if { [ "$DOM_SELFTEST" = 3 ] || [ "$DOM_SELFTEST" = 4 ] || [ "$DOM_SELFTEST" = 5
   echo "DOM_SELFTEST=$DOM_SELFTEST replaces the main thread: not with THREAD_SELFTEST >= 2, LINE_SELFTEST or TIMER_SELFTEST" >&2
   exit 2
 fi
-case "$FRAME_SELFTEST" in 0|1|2) ;; *) echo "FRAME_SELFTEST: 0, 1 or 2, not $FRAME_SELFTEST" >&2; exit 2 ;; esac
+case "$FRAME_SELFTEST" in 0|1|2|3) ;; *) echo "FRAME_SELFTEST: 0, 1, 2 or 3, not $FRAME_SELFTEST" >&2; exit 2 ;; esac
 case "$PAGE_SELFTEST" in 0|1|2|3) ;; *) echo "PAGE_SELFTEST: 0, 1, 2 or 3, not $PAGE_SELFTEST" >&2; exit 2 ;; esac
 THREAD_SELFTEST=${THREAD_SELFTEST:-0}
 case "$THREAD_SELFTEST" in 0|1|2|3|4|5|6|7) ;; *) echo "THREAD_SELFTEST: 0 to 7, not $THREAD_SELFTEST" >&2; exit 2 ;; esac
@@ -2172,6 +2174,8 @@ isa_config() {
       d=$d-frametest
     elif [ "$FRAME_SELFTEST" = 2 ]; then
       d=$d-frametest2
+    elif [ "$FRAME_SELFTEST" = 3 ]; then
+      d=$d-frametest3
     fi
     cflags+=("-DKRAKEN_FRAME_SELFTEST=$FRAME_SELFTEST")
     if [ "$HEAP_SELFTEST" = 1 ]; then

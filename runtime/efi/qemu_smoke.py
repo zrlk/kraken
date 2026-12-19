@@ -1199,7 +1199,7 @@ def image_dir(isa, nic):
                         ("-alloctest" if ALLOC_TEST else "") +
                         ("-endhold%d" % END_HOLD_TEST if END_HOLD_TEST else "") +
                         ({0: "", 1: "-pagetest", 2: "-pagetest2", 3: "-pagetest3"}[PAGE_TEST]) +
-                        ({0: "", 1: "-frametest", 2: "-frametest2"}[FRAME_TEST]) +
+                        ({0: "", 1: "-frametest", 2: "-frametest2", 3: "-frametest3"}[FRAME_TEST]) +
                         ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
                         ("-carveneg" if CARVE_NEG else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
@@ -2588,13 +2588,23 @@ def frame_test_check(serial):
     """The FRAME_SELFTEST image's lines. 1: every check ok, in order, then the self-test ok.
     2 (the negative control): the single-CPU checks pass and the run fails after them, by a
     FAILED line or by a PANIC of the frame or page allocator (a lost bitmap or count update):
-    (ok, the lines)."""
+    (ok, the lines). 3 (FRAME_SELFTEST=3, no free frame for the refusals step): the checks
+    before that take pass, then "frame self-test: no free frame", the self-test FAILED, and no
+    PANIC of any kind."""
     lines = re.findall(r"^frames: [^\n]*$", serial, re.M)
     results = [l for l in lines if l.endswith((": ok", ": FAILED")) or "self-test" in l]
     want = ["frames: %s: ok" % c for c in FRAME_TEST_CHECKS]
     full = want + ["frames: %s: ok" % c for c in FRAME_TEST_MP_CHECKS + FRAME_TEST_TAIL_CHECKS]
     if FRAME_TEST == 1:
         return results == full + ["frames: self-test ok"], lines
+    if FRAME_TEST == 3:
+        k = FRAME_TEST_CHECKS.index("refuses an unaligned address")
+        nofree = re.findall(r"^frame self-test: no free frame$", serial, re.M)
+        anypanic = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
+        ok = (results[:k] == want[:k] and len(nofree) == 1 and not anypanic and
+              "frames: self-test FAILED" in results and
+              not any("refuses a split frame" in l for l in results))
+        return ok, lines + nofree + anypanic[:1]
     n = len(want)
     panic = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* \S*(?:frame|page)_alloc_x64\.cc:\d+: [^\n]*", serial)
     failed = any(l.endswith(": FAILED") for l in results[n:]) and "frames: self-test FAILED" in results[n:]
@@ -3911,7 +3921,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
             after = "\n".join(l for l in after.splitlines() if not l.startswith("devmem: K6 device owners: "))
     if FRAME_TEST:
         after = "\n".join(l for l in after.splitlines()
-                          if not l.startswith(("frames: ", "--- frame allocator self-test")))
+                          if not l.startswith(("frames: ", "frame self-test: ", "--- frame allocator self-test")))
     if THREAD_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("threads: "))
     if TIMER_TEST:
@@ -4848,7 +4858,7 @@ def main():
         k = args.index("--frame-test")
         args.pop(k)
         FRAME_TEST = 1
-        if k < len(args) and args[k] == "2":
+        if k < len(args) and args[k] in ("2", "3"):
             FRAME_TEST = int(args.pop(k))
     if "--reg-inval" in args:
         args.remove("--reg-inval")
