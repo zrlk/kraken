@@ -117,8 +117,8 @@ SccTcb*& BoundLink(SccTcb* t, BoundWord w) { return *reinterpret_cast<SccTcb**>(
 uint64_t& BoundFlags(SccTcb* t) { return t->kernel_spare[kBoundFlags]; }
 
 static_assert(offsetof(Cpu, slice_end) == 136 && offsetof(Cpu, timer_armed) == 144 && offsetof(Cpu, wake_remote) == 88 &&
-                  offsetof(Cpu, preempt_pending) == 152 && offsetof(Cpu, preempt_area) == 160 && offsetof(Cpu, wake_head) == 96,
-              "entry.asm, runtime.asm and stub_x64.cc (ThreadWakeKick) use these %gs offsets");
+                  offsetof(Cpu, preempt_pending) == 152 && offsetof(Cpu, preempt_area) == 160 && offsetof(Cpu, wake_head) == 96 && offsetof(Cpu, rseq_fb_r) == KRAKEN_ASM_RSEQ_FB_R && offsetof(Cpu, rseq_fb_c) == KRAKEN_ASM_RSEQ_FB_C && offsetof(Cpu, rseq_fb_n) == KRAKEN_ASM_RSEQ_FB_N && offsetof(Cpu, rseq_fb_due) == KRAKEN_ASM_RSEQ_FB_DUE && offsetof(Cpu, rseq_fb_t) == KRAKEN_ASM_RSEQ_FB_T && offsetof(Cpu, rseq_fb_act) == KRAKEN_ASM_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_act) == KRAKEN_ORD_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_l) == KRAKEN_ASM_RSEQ_FB_L && offsetof(Cpu, rseq_rewinds) == KRAKEN_ASM_RSEQ_REWINDS && offsetof(Cpu, rseq_fb) == KRAKEN_ASM_RSEQ_FB && offsetof(Cpu, rseq_fb_overrun) == KRAKEN_ASM_RSEQ_FB_OVERRUN && offsetof(Cpu, rseq_fb_skipped) == KRAKEN_ASM_RSEQ_FB_SKIPPED && offsetof(Cpu, rseq_drive_hits) == KRAKEN_ASM_RSEQ_DRIVE_HITS && offsetof(Cpu, current) == KRAKEN_ASM_CPU_CURRENT && offsetof(RseqTable, restart) == KRAKEN_ASM_RSEQ_T_RESTART && offsetof(RseqTable, start) == KRAKEN_ASM_RSEQ_T_START && offsetof(RseqTable, commit) == KRAKEN_ASM_RSEQ_T_COMMIT && offsetof(RseqTable, fail) == KRAKEN_ASM_RSEQ_T_FAIL && offsetof(RseqTable, kind) == KRAKEN_ASM_RSEQ_T_KIND,
+              "entry.asm, runtime.asm and stub_x64.cc (ThreadWakeKick) use these %gs offsets; entry.asm and ord_x64.asm the RSEQ_* ones, entry.asm CPU_CURRENT and the RseqTable strides RSEQ_T_* (build.sh reads their equ lines)");
 
 /* The save-area pool (thread_x64.h, "Preemption"): this CPU's free areas,
    each XsaveAreaBytes() rounded up to 64 bytes long and 64-byte aligned,

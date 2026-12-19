@@ -1856,6 +1856,17 @@ isa_config() {
          cflags=(-mgeneral-regs-only) ;;
     *) echo "unknown isa $1 (x64, a64, all, compdb)" >&2; exit 2 ;;
   esac
+  if [ "$1" = x64 ]; then
+    # The restartable sequences' offsets as the assembler has them (entry.asm's RSEQ_* Cpu lines,
+    # CPU_CURRENT and the table's RSEQ_T_* arrays, ord_x64.asm's RSEQ_FB_ACT), read from their equ lines
+    # for thread_x64.cc's static_assert against offsetof(Cpu, ...) and offsetof(RseqTable, ...), in
+    # every image. A name missing here leaves its macro undefined: no build.
+    for v in $(awk 'BEGIN { n = split("RSEQ_FB_R RSEQ_FB_C RSEQ_FB_N RSEQ_FB_DUE RSEQ_FB_T RSEQ_FB_ACT RSEQ_FB_L RSEQ_REWINDS RSEQ_FB RSEQ_FB_OVERRUN RSEQ_FB_SKIPPED RSEQ_DRIVE_HITS CPU_CURRENT RSEQ_T_RESTART RSEQ_T_START RSEQ_T_COMMIT RSEQ_T_FAIL RSEQ_T_KIND", a); for (i = 1; i <= n; i++) w[a[i]] = 1 }
+                   $2 == "equ" && ($1 in w) && $3 ~ /^[0-9]+$/ { print "KRAKEN_ASM_" $1 "=" $3 }' "$ROOT/runtime/efi/stub/entry.asm") \
+             $(awk '$1 == "RSEQ_FB_ACT" && $2 == "equ" && $3 ~ /^[0-9]+$/ { print "KRAKEN_ORD_RSEQ_FB_ACT=" $3 }' "$ROOT/runtime/efi/stub/ord_x64.asm"); do
+      cflags+=("-D$v")
+    done
+  fi
   d=$OUT/$1
   if [ "$DEBUG" = 1 ]; then
     # -gdwarf: a windows target defaults to CodeView. Later -O0 overrides -O2.
