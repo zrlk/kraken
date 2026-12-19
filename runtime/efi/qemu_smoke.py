@@ -660,7 +660,7 @@ SCHED_WD_KSPIN = 0
 # drive's suffixes; stub/drive_timing_x64.cc): eleven "dtime: ..." lines follow the drive's. Checked: no sample
 # out of order and none without its interrupt's time; the drive totals count every stop on every recorded CPU
 # (all CPUs, when no more than 8) less the mid-block dispatches' (not timed); with never, no drive part; with
-# always, at least one stop.
+# always, at least one stop; the unit's time ("dtime: unit ticks T (first switch to report)") is not 0.
 DRIVE_TIMING = False
 # --dtime-min-wakes N: at least N timer-sourced wakes measured (a wake-to-run row; an image with PARK_TEST_TICKS).
 DTIME_MIN_WAKES = 0
@@ -696,14 +696,15 @@ def dtime_check(serial):
                       r"([0-9a-f]+)$", serial, re.M)
     wake = re.search(r"^dtime: timer wakes ([0-9a-f]+), not blocked ([0-9a-f]+), in a cycle ([0-9a-f]+), "
                      r"run off the boot CPU ([0-9a-f]+), pending at the end ([0-9a-f]+)$", serial, re.M)
-    if head is None or cnt is None or every is None or wake is None or len(parts) != len(DTIME_PARTS):
+    unit = re.search(r"^dtime: unit ticks ([0-9a-f]+) \(first switch to report\)$", serial, re.M)
+    if head is None or cnt is None or every is None or wake is None or unit is None or len(parts) != len(DTIME_PARTS):
         return False, ["dtime: lines missing (%d of %d parts)" % (len(parts), len(DTIME_PARTS))]
     cpus, rec = int(head.group(1), 16), int(head.group(2), 16)
     c = [int(cnt.group(k), 16) for k in range(1, 13)]
     stops, order_bad, no_t0 = c[1], c[9], c[10]
     stops_all = int(every.group(1), 16) - int(every.group(2), 16)  # the timed stops: not the mid-block dispatches'
 
-    ok = order_bad == 0 and no_t0 == 0
+    ok = order_bad == 0 and no_t0 == 0 and int(unit.group(1), 16) > 0
     ok = ok and parts["drive total"][0] == stops and all(parts[p][0] == stops for p in DTIME_PARTS[:4])
     ok = ok and parts["immediate total"][0] == c[2] and parts["routine-end total"][0] == c[3]
     ok = ok and parts["re-drive-save total"][0] == c[4]
@@ -3970,7 +3971,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if SCHED_DRIVE:
             drive_rows += r"drive: sched [^\n]*\s+"
         if DRIVE_TIMING:
-            drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % (16 if DTIME_LINE else 15)
+            drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % (17 if DTIME_LINE else 16)
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes
