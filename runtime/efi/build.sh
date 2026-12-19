@@ -419,8 +419,9 @@
 #         (stub/phase_x64.h, KRAKEN_PHASE_HS): a generation word, each CPU's
 #         acknowledgement of it and each thread's (the ckpt word), and the
 #         flip at dispatch (the CPU acknowledges first, then the thread).
-#         ACKED, NOT COMPLETE: nothing makes every CPU acknowledge (no round)
-#         and a running thread is flipped only at its next dispatch, so no
+#         PhaseFlip() publishes the next generation and runs the round
+#         (CpuRound) in which every CPU acknowledges it. ACKED, NOT COMPLETE:
+#         a running thread is flipped only at its next dispatch, so no
 #         collector may rely on a flip having reached every thread.
 #         PHASE_SELFTEST=1 adds -phasetest: a kernel thread beside the unit flips
 #         PHASE_FLIPS times (default 64; -phfN otherwise) PHASE_FLIP_US apart
@@ -431,7 +432,8 @@
 #         acknowledges), frontier_open (the first unflipped dispatch sees an
 #         open frontier), o3_midblock (with DRIVE_POLICY=never in place of
 #         always: a thread preempted in the middle of a block reaches the
-#         flip).
+#         flip), no_ack (the round's function does not acknowledge: PhaseFlip's
+#         check after the round).
 # THREAD_NEG=skip_r12 (x64 only; with THREAD_SELFTEST=2) adds -negr12: the
 #         switch back into a thread blocked in park does not restore r12
 #         (KRAKEN_THREAD_NEG=1), the self-test's negative control, which
@@ -1436,7 +1438,8 @@ case "$PHASE_SELFTEST" in 0|1) ;; *) echo "PHASE_SELFTEST: 0 or 1, not $PHASE_SE
 PHASE_NEG=${PHASE_NEG:-none}
 case "$PHASE_NEG" in
   none) PHASE_NEG_N=0 ;; no_lazy) PHASE_NEG_N=1 ;; ack_skip) PHASE_NEG_N=2 ;; frontier_open) PHASE_NEG_N=3 ;; o3_midblock) PHASE_NEG_N=4 ;;
-  *) echo "PHASE_NEG: none, no_lazy, ack_skip, frontier_open or o3_midblock, not $PHASE_NEG" >&2; exit 2 ;;
+  no_ack) PHASE_NEG_N=5 ;;
+  *) echo "PHASE_NEG: none, no_lazy, ack_skip, frontier_open, o3_midblock or no_ack, not $PHASE_NEG" >&2; exit 2 ;;
 esac
 PHASE_FLIPS=${PHASE_FLIPS:-64}
 if ! [[ "$PHASE_FLIPS" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$PHASE_FLIPS))" -lt 1 ] || [ "$((10#$PHASE_FLIPS))" -gt 1000000 ]; then
@@ -2906,8 +2909,8 @@ build_isa() {
     smp_ord_nasm_defs=()
     smp_ord_nasm_defs+=("-dKRAKEN_SPAWN_NEG=${SPAWN_NEG_N:-0}")
     # The round's routines: the images that compile the round (thread_x64.h,
-    # KRAKEN_SMP_ROUNDS: SMP_SELFTEST or UNIT_STOP_TEST).
-    if [ "$SMP_SELFTEST" = 1 ] || [ "$UNIT_STOP_TEST" != 0 ]; then smp_ord_nasm_defs+=(-dKRAKEN_SMP_ROUNDS); fi
+    # KRAKEN_SMP_ROUNDS: SMP_SELFTEST, UNIT_STOP_TEST or PHASE_HS).
+    if [ "$SMP_SELFTEST" = 1 ] || [ "$UNIT_STOP_TEST" != 0 ] || [ "$PHASE_HS" = 1 ]; then smp_ord_nasm_defs+=(-dKRAKEN_SMP_ROUNDS); fi
     if [ "$SMP_NEG" = no_answer ]; then smp_ord_nasm_defs+=(-dKRAKEN_SMP_NO_ANSWER); fi
     # C1, slot 4's slot test (KRAKEN_UNIT_CHECKS): only in the images that try it.
     if [ "$isa" = x64 ] && [ "$UNPARK_SELFTEST" != 0 ]; then smp_ord_nasm_defs+=(-dKRAKEN_UNIT_CHECKS); fi

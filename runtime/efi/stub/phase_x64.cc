@@ -4,11 +4,11 @@
  * the flip at dispatch (phase_x64.h says what it is and is not).
  *
  * The words and who writes them (no C++ ordering: ord_x64.h's routines):
- * - gPhaseGen, the target generation: one writer at a time (the flipping
- *   thread, PHASE_SELFTEST), a plain store (OrdStore64); read by OrdLoad64.
- *   It only grows.
- * - Cpu::phase_ack: written only by its own CPU, interrupts masked
- *   (PhaseAckLocal), OrdStore64; read by OrdLoad64 (the report). It only grows:
+ * - gPhaseGen, the target generation: raised by one (Xadd64) at each
+ *   PhaseFlip; read by OrdLoad64. It only grows.
+ * - Cpu::phase_ack: written only by its own CPU, interrupts masked (PhaseAckLocal,
+ *   at a dispatch or in the round's handler), OrdStore64; read by OrdLoad64
+ *   (PhaseFlip's check, the report). It only grows:
  *   each write is a later read of gPhaseGen on the same CPU.
  * - SccTcb::ckpt (the thread's generation): changed only by one
  *   compare-exchange (Cas64) from the value read to the target, so that two
@@ -24,6 +24,7 @@
 #include "debug.h"         // PANIC, DisplayString, DisplayUint64
 #include "ord_x64.h"       // OrdLoad64, OrdStore64, Cas64, Xadd64
 #include "runtime_x64.h"   // SccTcb, kSavedPreempted
+#include "thread_x64.h"    // CpuRound, SmpFn
 #include "x64.h"           // Cpu, ThisCpuIndex, rdtsc
 
 extern Cpu gCpus[kMaxCpus];       // stub_x64.cc
@@ -36,6 +37,9 @@ uint64_t gPhaseGen;            // the target generation (0: none flipped yet)
 uint64_t gPhaseFlipped;        // threads flipped at their dispatch
 uint64_t gPhaseDispatchAcks;   // CPU acknowledgements taken at a dispatch
 uint64_t gPhaseLost;           // compare-exchanges lost to another flipper
+uint64_t gPhaseRounds;         // flips whose round has ended
+uint64_t gPhaseRoundGen;       // the generation of the last such flip
+uint64_t gPhaseRoundAcks;      // CPU acknowledgements taken in a round
 
 // The CPU's acknowledgement of generation gen, if it has not given it yet
 // (interrupts masked, on c). Under BD5 (c) a CPU keeps no mask of its own
@@ -57,7 +61,28 @@ bool PhaseFrontierOpen(const SccTcb* t) {
   return false;
 #endif
 }
+// The round's function, on every CPU in the scheduler, in its handler (interrupts
+// masked): the CPU acknowledges the target. Takes no lock and never waits.
+void PhaseRoundAck(void*) {
+#if !defined(KRAKEN_PHASE_NEG) || KRAKEN_PHASE_NEG != 5  // PHASE_NEG=no_ack: the round asks, no CPU answers
+  if (PhaseAckLocal(gCpus[ThisCpuIndex()], OrdLoad64(&gPhaseGen))) Xadd64(&gPhaseRoundAcks, 1);
+#endif
+}
 }  // namespace
+
+void PhaseFlip() {
+  const uint64_t gen = Xadd64(&gPhaseGen, 1) + 1;
+  CpuRound(&PhaseRoundAck, nullptr);
+  // Every CPU the round asked (this one and every CPU in the scheduler) is at gen or past it.
+  const uint32_t self = ThisCpuIndex();
+  for (uint32_t j = 0; j < gCpuCount; ++j) {
+    if ((j == self || OrdLoad64(&gCpus[j].smp_joined) != 0) && OrdLoad64(&gCpus[j].phase_ack) < gen) {
+      PANIC("phase: a CPU in the scheduler did not acknowledge the round's generation");
+    }
+  }
+  if (OrdLoad64(&gPhaseRoundGen) < gen) OrdStore64(&gPhaseRoundGen, gen);
+  Xadd64(&gPhaseRounds, 1);
+}
 
 void PhaseDispatch(Cpu& c, SccTcb* t) {
   const uint64_t gen = OrdLoad64(&gPhaseGen);
@@ -95,16 +120,14 @@ namespace {
 uint64_t gPhaseFlips;  // flips done by the flipping thread
 
 // The flipping thread (a kernel thread on the boot CPU, not counted live):
-// KRAKEN_PHASE_FLIPS flips, KRAKEN_PHASE_FLIP_US apart: each publishes the
-// next generation and nothing else, so that every CPU's acknowledgement is
-// taken at a dispatch (the round that would ask every CPU is a later slice).
-// Then it spins.
+// KRAKEN_PHASE_FLIPS flips (PhaseFlip), KRAKEN_PHASE_FLIP_US apart. Then it
+// spins.
 [[noreturn]] KRAKEN_SCC_ABI void PhaseFlipper(uint64_t) {
   const uint64_t gap = gTicksPerSecond / 1000000 * KRAKEN_PHASE_FLIP_US;
   for (uint64_t i = 0; i < KRAKEN_PHASE_FLIPS; ++i) {
     const uint64_t until = rdtsc() + gap;
     while (rdtsc() < until) __asm__ volatile("pause");
-    OrdStore64(&gPhaseGen, OrdLoad64(&gPhaseGen) + 1);
+    PhaseFlip();
     OrdStore64(&gPhaseFlips, i + 1);
   }
   for (;;) __asm__ volatile("pause");
@@ -127,13 +150,25 @@ void PhaseReport() {
   DisplayUint64(at);
   DisplayString(" of ");
   DisplayUint64(gCpuCount);
-  DisplayString(" (acked, not complete: no round, no running-thread checkpoint)\n");
+  DisplayString(" (acked, not complete: no running-thread checkpoint)\n");
   DisplayString("phase: threads flipped at dispatch ");
   DisplayUint64(OrdLoad64(&gPhaseFlipped));
   DisplayString(", CPU acknowledgements at dispatch ");
   DisplayUint64(OrdLoad64(&gPhaseDispatchAcks));
   DisplayString(", lost flips ");
   DisplayUint64(OrdLoad64(&gPhaseLost));
+  DisplayString("\n");
+  const uint64_t last = OrdLoad64(&gPhaseRoundGen);
+  uint64_t past = 0;
+  for (uint32_t j = 0; j < gCpuCount; ++j) past += OrdLoad64(&gCpus[j].phase_ack) >= last ? 1 : 0;
+  DisplayString("phase: rounds ended ");
+  DisplayUint64(OrdLoad64(&gPhaseRounds));
+  DisplayString(", acknowledgements in a round ");
+  DisplayUint64(OrdLoad64(&gPhaseRoundAcks));
+  DisplayString(", CPUs at or past the last ended round's generation ");
+  DisplayUint64(past);
+  DisplayString(" of ");
+  DisplayUint64(gCpuCount);
   DisplayString("\n");
 }
 #endif  // KRAKEN_PHASE_SELFTEST

@@ -766,8 +766,9 @@ DRIVE_LINE = (r"^drive: starts ([0-9a-f]+), stops ([0-9a-f]+), re-drives ([0-9a-
 
 # --phase: the PHASE_HS=1 PHASE_SELFTEST=1 image (-phase-phasetest, before -trapist1; build.sh; with --drive): the flipping thread
 # beside the unit and the two "phase:" lines after the drive's. Acked, not complete (stub/phase_x64.h). Checked: at
-# least --phase-min-flips N flips (default 1), the generation equal to the flips, some thread flipped at its dispatch,
-# some CPU acknowledgement taken at a dispatch (the flipper takes none), no flip lost. --phase-neg NAME (-phaseneg-NAME): the negative control, which must FAIL with its own PANIC (and the run
+# least --phase-min-flips N flips (default 1), flips <= rounds ended <= generation <= flips + 1 (one flip's round may be
+# in flight at the unit's end), some thread flipped at its dispatch, some acknowledgement taken in a round, every CPU at
+# or past the last ended round's generation, no flip lost. --phase-neg NAME (-phaseneg-NAME): the negative control, which must FAIL with its own PANIC (and the run
 # FAILs); o3_midblock goes with --drive-never.
 PHASE = False
 PHASE_NEG = None
@@ -778,10 +779,13 @@ PHASE_FLIP_US = 1000
 PHASE_NEG_PANIC = {"no_lazy": "phase: a thread dispatched with a generation older than the target",
                 "ack_skip": "phase: a thread dispatched with a generation newer than its CPU's",
                 "frontier_open": "phase: an unflipped thread dispatched while its frontier is open",
-                "o3_midblock": "phase: a thread switched out in the middle of a block on the lazy path"}
+                "o3_midblock": "phase: a thread switched out in the middle of a block on the lazy path",
+                "no_ack": "phase: a CPU in the scheduler did not acknowledge the round's generation"}
 PHASE_LINE1 = (r"^phase: flips ([0-9a-f]+) of ([0-9a-f]+), generation ([0-9a-f]+), CPUs at it ([0-9a-f]+) of ([0-9a-f]+) "
-            r"\(acked, not complete: no round, no running-thread checkpoint\)$")
+            r"\(acked, not complete: no running-thread checkpoint\)$")
 PHASE_LINE2 = r"^phase: threads flipped at dispatch ([0-9a-f]+), CPU acknowledgements at dispatch ([0-9a-f]+), lost flips ([0-9a-f]+)$"
+PHASE_LINE3 = (r"^phase: rounds ended ([0-9a-f]+), acknowledgements in a round ([0-9a-f]+), CPUs at or past the last ended "
+               r"round's generation ([0-9a-f]+) of ([0-9a-f]+)$")
 
 
 def phase_check(serial):
@@ -791,13 +795,16 @@ def phase_check(serial):
         want = PHASE_NEG_PANIC[PHASE_NEG]
         shape = len(panics) >= 1 and all(p.endswith(": " + want) for p in panics)
         return False, ["phase negative control %s: %s" % (PHASE_NEG, "failed as required" if shape else "NOT as required")] + panics[:2]
-    m1, m2 = re.search(PHASE_LINE1, serial, re.M), re.search(PHASE_LINE2, serial, re.M)
-    if m1 is None or m2 is None:
-        return False, ["phase: no flips line or no dispatch line"] + panics[:2]
-    flips, gen, flipped, acks, lost = (int(m1.group(1), 16), int(m1.group(3), 16), int(m2.group(1), 16),
-                                       int(m2.group(2), 16), int(m2.group(3), 16))
-    ok = not panics and flips >= PHASE_MIN_FLIPS and gen == flips and flipped > 0 and acks > 0 and lost == 0
-    return ok, [m1.group(0) + " (floor %d)" % PHASE_MIN_FLIPS, m2.group(0)] + panics[:2]
+    m1, m2, m3 = (re.search(PHASE_LINE1, serial, re.M), re.search(PHASE_LINE2, serial, re.M),
+                  re.search(PHASE_LINE3, serial, re.M))
+    if m1 is None or m2 is None or m3 is None:
+        return False, ["phase: no flips line, dispatch line or rounds line"] + panics[:2]
+    flips, gen, cpus, flipped, lost = (int(m1.group(1), 16), int(m1.group(3), 16), int(m1.group(5), 16),
+                                       int(m2.group(1), 16), int(m2.group(3), 16))
+    rounds, racks, past, cpus3 = (int(m3.group(k), 16) for k in (1, 2, 3, 4))
+    ok = (not panics and flips >= PHASE_MIN_FLIPS and flips <= rounds <= gen <= flips + 1 and flipped > 0 and
+          racks > 0 and past == cpus == cpus3 and lost == 0)
+    return ok, [m1.group(0) + " (floor %d)" % PHASE_MIN_FLIPS, m2.group(0), m3.group(0)] + panics[:2]
 
 
 def drive_check(serial):
@@ -4060,7 +4067,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if DRIVE_TIMING:
             drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % (17 if DTIME_LINE else 16)
         if PHASE:
-            drive_rows += r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+"
+            drive_rows += r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+"
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes

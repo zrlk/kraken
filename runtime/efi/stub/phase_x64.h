@@ -12,10 +12,13 @@
  * thread never runs with a generation other than its CPU's. Queued and parked
  * threads are therefore never waited for: each is flipped when it next runs.
  *
+ * A flip (PhaseFlip) publishes the next generation and runs the round
+ * (CpuRound): every CPU in the scheduler acknowledges it in its handler, and
+ * PhaseFlip returns once each has (it checks that each did).
+ *
  * What it does not provide, by design of this slice:
- * - "acked, not complete": nothing here makes every CPU acknowledge (the
- *   round is a later slice) and a thread that keeps running is flipped only
- *   at its next dispatch (the checkpoint of a running thread waits for the
+ * - "acked, not complete": a thread that keeps running is flipped only at
+ *   its next dispatch (the checkpoint of a running thread waits for the
  *   drive measurements). No collector may treat a flip as complete.
  * - Colours: the images are colourless (build.sh refuses PHASE_HS with COLOURS or
  *   DOMAINS), so a flip changes no bad mask and walks no roots.
@@ -39,6 +42,11 @@
 
 // Resume's and Schedule's hook (interrupts masked, on c; t is not running).
 void PhaseDispatch(Cpu& c, SccTcb* t);
+// The flip: publishes the next generation and runs the round in which every
+// CPU in the scheduler acknowledges it; returns once each has (a PANIC if one
+// did not). Thread context, interrupts enabled, no spin lock held, as
+// CpuRound. Acked, not complete: running threads flip at their next dispatch.
+void PhaseFlip();
 #define KRAKEN_PHASE_DISPATCH(c, t) PhaseDispatch(c, t);
 #if defined(KRAKEN_PHASE_SELFTEST) && KRAKEN_PHASE_SELFTEST
 // The boot CPU, before the unit runs: starts the flipping thread.

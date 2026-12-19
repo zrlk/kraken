@@ -424,10 +424,10 @@ void AlarmSelfTestAp();
 #define KRAKEN_ALARM_MAIN_ENTRY(e) (e)
 #endif
 /* The APs in the scheduler, the IPIs, CpuCall and CpuRound (smp_x64.cc). */
-// The round (CpuRound) has no production caller: only the SMP self-test
-// (SMP_SELFTEST, which every SMP_NEG needs, build.sh) and the unit-stop test
-// (UNIT_STOP_TEST) run one, so it is compiled in those images only.
-#if (defined(KRAKEN_SMP_SELFTEST) && KRAKEN_SMP_SELFTEST) || (defined(KRAKEN_UNIT_STOP_TEST) && KRAKEN_UNIT_STOP_TEST)
+// The round (CpuRound) has one production caller, PhaseFlip (PHASE_HS=1,
+// phase_x64.cc); otherwise only the SMP self-test (SMP_SELFTEST, which every
+// SMP_NEG needs) and the unit-stop test run one: compiled in those images only.
+#if (defined(KRAKEN_SMP_SELFTEST) && KRAKEN_SMP_SELFTEST) || (defined(KRAKEN_UNIT_STOP_TEST) && KRAKEN_UNIT_STOP_TEST) || (defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS)
 #define KRAKEN_SMP_ROUNDS 1
 #else
 #define KRAKEN_SMP_ROUNDS 0
@@ -449,7 +449,7 @@ void CpuCall(uint32_t cpu, SmpCallFn fn, uint64_t a0, uint64_t a1, uint64_t a2, 
 using SmpFn = void (*)(void*);
 // fn(arg) once on every CPU in the scheduler, this one included; returns
 // once all ran. As CpuCall. fn takes no lock, allocates nothing, never waits.
-// Test images only (KRAKEN_SMP_ROUNDS).
+// Test images and PHASE_HS=1 (KRAKEN_SMP_ROUNDS).
 void CpuRound(SmpFn fn, void* arg);
 #endif
 [[noreturn]] void SmpApJoin(struct Cpu* self);
