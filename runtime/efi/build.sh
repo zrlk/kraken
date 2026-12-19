@@ -2514,7 +2514,7 @@ isa_config() {
 # The quiescence bracket (heal_x64.cc, HealLeaf): HealLeaf's first call is its one HealIrqSave,
 # and every ret ends a straight run that starts at a call of HealIrqRestore (no jump lands
 # inside the run), so every return path restores.
-HEAL_ORD_RE='^Heal(Load32|Load64|Store64|Or64|And64|Inc64|Cas64|Cas128|Bts64|IrqSave|IrqRestore)$'
+HEAL_ORD_RE='^Heal(Load32|Load64|Store64|Or64|And64|Inc64|IncLocal64|Cas64|Cas128|Bts64|IrqSave|IrqRestore)$'
 heal_check() {
   local su="$1/heal_x64.su" bad
   # (awk runs END after an exit in a rule, so the verdict is decided in END alone)

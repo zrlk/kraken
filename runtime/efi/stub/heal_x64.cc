@@ -58,9 +58,9 @@ uint64_t* gGrey;
 HealLogEntry* gLogs[kHealCpus];
 uint64_t gLogN[kHealCpus];
 // The counts, one row per CPU by the dense index (Cpu::index, as the logs), each row on its own
-// cache line. The body runs with interrupts masked and only its own CPU writes its row, so a count
-// is one load and one store (HealLoad64, HealStore64: one MOV each, never torn for a reader), with
-// no lock and no line shared between CPUs. An index at or past kHealCpus (none: the MADT walk takes
+// cache line. Only its own CPU writes its row, so a count is one INC without LOCK (HealIncLocal64:
+// one instruction, so no handler on that CPU, NMI included, sees it half done; never torn for a
+// reader), with no lock and no line shared between CPUs. An index at or past kHealCpus (none: the MADT walk takes
 // no more CPUs) counts in the shared spill row by a locked increment, never in another CPU's row.
 struct alignas(64) HealCountsRow {
   HealCounts c;
@@ -76,8 +76,7 @@ __attribute__((always_inline)) inline void Bump(uint64_t HealCounts::*f) {
   const uint64_t c = readgsdword(offsetof(Cpu, index));
 #endif
   if (c < kHealCpus) {
-    uint64_t* p = &(gCntCpu[c].c.*f);
-    HealStore64(p, HealLoad64(p) + 1);
+    HealIncLocal64(&(gCntCpu[c].c.*f));
   } else {
     HealInc64(&(gCntSpill.*f));
   }

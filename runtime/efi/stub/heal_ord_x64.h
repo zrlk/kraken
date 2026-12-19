@@ -25,6 +25,8 @@ KRAKEN_SCC_ABI void HealStore64(uint64_t* p, uint64_t v);
 KRAKEN_SCC_ABI void HealOr64(uint64_t* p, uint64_t bits);
 KRAKEN_SCC_ABI void HealAnd64(uint64_t* p, uint64_t mask);
 KRAKEN_SCC_ABI void HealInc64(uint64_t* p);
+// *p += 1 (INC, no LOCK): only for a word that this CPU alone writes.
+KRAKEN_SCC_ABI void HealIncLocal64(uint64_t* p);
 // The old *p; *p := v if it was expected (LOCK CMPXCHG).
 KRAKEN_SCC_ABI uint64_t HealCas64(uint64_t* p, uint64_t expected, uint64_t v);
 // p 16-aligned: the old 16 bytes; (nlo, nhi) if they were (lo, hi) (LOCK CMPXCHG16B).
