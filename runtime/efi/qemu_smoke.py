@@ -1196,7 +1196,7 @@ def image_dir(isa, nic):
                         ({0: "", 1: "-frametest", 2: "-frametest2"}[FRAME_TEST]) +
                         ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
-                        ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
+                        ("-carveneg" if CARVE_NEG else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
                          4: "-threadtest4", 5: "-threadtest5", 6: "-threadtest6",
                          7: "-threadtest7"}[THREAD_TEST] +
@@ -2616,6 +2616,7 @@ HELD_CAP_NEG = False
 HELD_CAP_EQUAL = False
 HELD_CAP_COUNT_NEG = False
 K4_SLAB_STRICT = False  # --k4-slab-strict: the K4_SLAB_STRICT=1 image (-k4strict), whose storm adds the no-slab-stop check
+CARVE_NEG = False  # --carve-neg: the CARVE_NEG=1 image (-carveneg), whose boot carve takes no frame
 K4_NEG = 0  # --k4-neg 1: the DOM_SELFTEST=4 image built with K4_NEG=no_room_test (its room tests must FAIL)
 K5_NEG = 0  # --k5-neg 1|2: the DOM_SELFTEST=3 image built with K5_NEG=no_reap_pick|no_recheck (must fail)
 DOM_SPAWNS = 0  # --dom-spawns N: the K3 threads line must count N or more unit spawns
@@ -3999,6 +4000,20 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         ok = ok and len(k4neg2_refusals) == 1
         print("K4_NEG=pool_charge: the pool take's refusal line %d time(s)%s" % (
             len(k4neg2_refusals), "" if len(k4neg2_refusals) == 1 else " WRONG"))
+    # The boot carve's line (x64 stub_x64.cc, BootCarveReport): with --carve-neg it must
+    # say that every per-CPU request went to the bump (no frame); otherwise, where it is
+    # printed (a boot that stops before the CPUs are set up has none), that none did.
+    carve_m = re.search(r"^carve: per-CPU memory from frames ([0-9a-f]+), requests the bump served ([0-9a-f]+)"
+                   r"( \(no frame: the bump instead\))?$", serial, re.M)
+    if carve_m is None:
+        carve_ok = not CARVE_NEG
+    elif CARVE_NEG:
+        carve_ok = int(carve_m.group(1), 16) == 0 and int(carve_m.group(2), 16) > 0 and carve_m.group(3) is not None
+    else:
+        carve_ok = int(carve_m.group(2), 16) == 0 and carve_m.group(3) is None
+    if CARVE_NEG or not carve_ok:
+        print("%s%s" % (carve_m.group(0) if carve_m else "carve: line MISSING", "" if carve_ok else " WRONG"))
+    ok = ok and carve_ok
     if k6_owners is not None:
         ok = ok and len(k6_owners) == 1
         print("K6 owners line (production image): %d (want 1)%s" % (
@@ -4527,6 +4542,7 @@ def main():
     global FW_QI_TEST
     global END_HOLD_TEST
     global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, FR_NEG, K7_NEG
+    global CARVE_NEG
     global PAIR_NEG
     global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
     global HEAL_T24, HEAL_NEG_CNT
@@ -4713,6 +4729,9 @@ def main():
         k = args.index("--k5-neg")
         args.pop(k)
         K5_NEG = int(args.pop(k))
+    if "--carve-neg" in args:  # x64 only: the CARVE_NEG=1 image (build.sh), -carveneg
+        args.remove("--carve-neg")
+        CARVE_NEG = True
     if "--k4-neg" in args:
         k = args.index("--k4-neg")
         args.pop(k)
