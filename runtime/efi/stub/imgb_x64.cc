@@ -301,7 +301,7 @@ void ImgbCapture(EFI_SYSTEM_TABLE* st) {
     e->n = n;
     e->pa = pa;
     e->pages = pages;
-    ksha::Digest(p, n, e->h);  // the only hash of these bytes
+    ksha::Digest(p, n, e->h);  // the capture digest; ImgbSeal hashes the bytes again once they are read-only
     ++index->count;
     bytes += n;
     DisplayString("imgb: captured ");
