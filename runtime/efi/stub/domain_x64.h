@@ -344,6 +344,12 @@ uint64_t DomTestCountState(DomRecord* d, uint8_t st);
 /* The heal self-test's worst case for the record test: frames added to the record space until
    its list is full (kDomMaxFrames) or no frame is free; the count. */
 uint32_t DomTestFillFrames();
+#if defined(KRAKEN_HEAL_TIMING) && KRAKEN_HEAL_TIMING
+/* The heal timing row's worst record (HEAL_TIMING=1): the frames filled as above, then the
+   slot-0 record of a fresh page in the record space's last frame (creator's making), or nullptr
+   if the list is not full or the page is not in that frame. */
+DomRecord* DomTestRecordInLastFrame(uint64_t creator);
+#endif
 void DomK5ThreadCounts(uint64_t out[6]);
 #endif
 
