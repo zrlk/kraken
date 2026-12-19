@@ -1960,7 +1960,7 @@ extern "C" bool InterruptStub(uint64_t vector) { KRAKEN_DT_IRQ()
 #if KRAKEN_PARK_TEST_TICKS
     if (index == 0 && gParkTestThread != nullptr &&
         ++gParkTestTicks % KRAKEN_PARK_TEST_TICKS == 0) {
-      SccRtUnpark(gParkTestThread);
+      KRAKEN_DT_WAKE(gParkTestThread) SccRtUnpark(gParkTestThread);
     }
 #endif
     if (kTickHook && index == 0) ArmTick(lapic);

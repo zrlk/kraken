@@ -25,6 +25,18 @@
  * its histograms; a decision overtaken by another (a drive a routine entry
  * ended whose yield did not switch, DtStays) is counted as abandoned.
  *
+ * The timer-sourced wake (with PARK_TEST_TICKS, build.sh): the
+ * boot CPU's tick unparks the unit's main thread every K ticks (stub_x64.cc).
+ * When main is blocked in park at that tick, the tick's irq time is the
+ * wake's t0 (DtWake), and main's next Resume its run (t5). The sample goes
+ * by how the thread main took the CPU from left: through a drive's stop
+ * (wake via drive), preempted at the decision (wake immediate: never,
+ * in-cycle outside a cycle, at a safe point), or any other way (the CPU was
+ * idle, or the thread yielded or parked). Main is homed on the boot CPU and
+ * the tick runs there, so the record is that CPU's. A wake while main is
+ * runnable or running only sets its permit: not counted (wakes not blocked).
+ * Cross-CPU wakes and the NIC source are not measured here.
+ *
  * Histograms: 1024 linear buckets of 4 ticks (below 4096), then 64 per
  * power of two up to 2^48; a percentile is reported as its bucket's upper
  * bound, least/worst/mean exactly. CPUs past kDtCpus are counted, not
@@ -56,10 +68,14 @@ enum Part : uint32_t {
   kImmediate,     // t4 - t0, preempted at the decision (never, off-cycle, at a safe point, refused)
   kRoutineEnd,    // t4 - t0, a drive a routine entry ended, switched at the routine's yield
   kRedriveSave,   // t4 - t0, a drive whose re-drive found a safe point and preempted there
+  kWakeDrive,     // wake t0 to main's run, main took the CPU at a drive's stop
+  kWakeImm,       // the same, at a preemption taken at the decision
+  kWakeOther,     // the same, any other way (idle CPU, a yield, a park)
   kParts
 };
 const char* const kPartName[kParts] = {"drive entry-lookup", "drive arm", "drive run-to-stop", "drive stop-switch",
-                                       "drive total", "immediate total", "routine-end total", "re-drive-save total"};
+                                       "drive total", "immediate total", "routine-end total", "re-drive-save total",
+                                       "wake via drive", "wake immediate", "wake other"};
 
 enum Kind : uint32_t { kNone, kDrive, kTramp, kImm };
 
@@ -75,6 +91,9 @@ struct alignas(64) DtCpu {
   Hist h[kParts];
 };
 DtCpu gDt[kDtCpus];
+// The pending timer wake (the boot CPU's tick and main's Resume there, interrupts masked).
+SccTcb* gWakeT;
+uint64_t gWakeT0, gWakeCycleIn, gWakes, gWakesNotBlocked, gWakesOffCpu;
 uint64_t gDtSkipped;  // hook calls on CPUs past kDtCpus (any CPU may bump it: counted loosely)
 
 DtCpu* Dt(const Cpu& c) { return c.index < kDtCpus ? &gDt[c.index] : nullptr; }
@@ -154,10 +173,35 @@ void DtStays(Cpu& c) {
   }
 }
 
-void DtSwitch(Cpu& c) {
+void DtWake(SccTcb* t) {
+  const uint32_t i = ThisCpuIndex();
+  if (i >= kDtCpus || t->state != kThreadBlocked) {
+    ++gWakesNotBlocked;
+    return;
+  }
+  gWakeT = t;
+  gWakeT0 = gDt[i].irq;
+  if (gCpus[i].drive_cycle_armed != 0) ++gWakeCycleIn;
+  ++gWakes;
+}
+
+void DtSwitch(Cpu& c, SccTcb* t) {
   DtCpu* d = Dt(c);
-  if (d == nullptr || d->kind == kNone) return;
+  if (d == nullptr) return;
   const uint64_t t4 = rdtsc();
+  if (t == gWakeT && t != nullptr) {
+    gWakeT = nullptr;
+    if (c.index != 0) {
+      ++gWakesOffCpu;
+    } else if (gWakeT0 <= t4) {
+      const bool drive = d->kind == kDrive && d->out == 1 && d->t3 != 0;
+      const bool imm = d->kind == kImm && d->out == 1;
+      Add(d->h[drive ? kWakeDrive : imm ? kWakeImm : kWakeOther], t4 - gWakeT0);
+    } else {
+      ++d->order_bad;
+    }
+  }
+  if (d->kind == kNone) return;
   const uint32_t kind = d->kind, out = d->out;
   d->kind = kNone;
   d->out = 0;
@@ -265,6 +309,12 @@ void DtReport() {
   DisplayString("\n");
   Show("dtime: drive stops on every CPU ", stops_all);
   Show(", of them mid-block dispatches' (not timed) ", mid_all);
+  DisplayString("\n");
+  Show("dtime: timer wakes ", gWakes);
+  Show(", not blocked ", gWakesNotBlocked);
+  Show(", in a cycle ", gWakeCycleIn);
+  Show(", run off the boot CPU ", gWakesOffCpu);
+  Show(", pending at the end ", gWakeT != nullptr ? 1 : 0);
   DisplayString("\n");
 }
 #endif  // KRAKEN_DRIVE_TIMING

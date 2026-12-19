@@ -694,7 +694,9 @@ extern uint64_t gSpawnNegDropArm, gSpawnNegDropped;
 // (ThreadPreemptCheck, through KRAKEN_DRIVE_START), the stop (DriveStop),
 // the switch-out kind (ThreadPreempted 1, ThreadYieldAtReturn 2) and the
 // switch in (Resume), kept as per-CPU histograms and printed after the
-// drive's lines. Hooks on existing lines, empty without it.
+// drive's lines; with PARK_TEST_TICKS, a timer-sourced wake (the tick's
+// unpark of the unit's main thread) to its run. Hooks on existing lines,
+// empty without it.
 #if defined(KRAKEN_DRIVE_TIMING) && KRAKEN_DRIVE_TIMING
 struct Cpu;  // x64.h
 void DtIrq();
@@ -703,7 +705,8 @@ bool DtDriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp);
 void DtStop(Cpu& c);
 void DtOut(Cpu& c, uint32_t kind);
 void DtStays(Cpu& c);
-void DtSwitch(Cpu& c);
+void DtSwitch(Cpu& c, SccTcb* t);
+void DtWake(SccTcb* t);
 void DtReport();
 #undef KRAKEN_DRIVE_START
 #define KRAKEN_DRIVE_START(c, t, frame) \
@@ -713,7 +716,8 @@ void DtReport();
 #define KRAKEN_DT_STOP(c) DtStop(c);
 #define KRAKEN_DT_OUT(c, k) DtOut(c, k);
 #define KRAKEN_DT_STAYS(c) DtStays(c);
-#define KRAKEN_DT_SWITCH(c) DtSwitch(c);
+#define KRAKEN_DT_SWITCH(c, t) DtSwitch(c, t);
+#define KRAKEN_DT_WAKE(t) DtWake(t);
 #define KRAKEN_DT_REPORT() DtReport();
 #else
 #define KRAKEN_DT_IRQ()
@@ -721,7 +725,8 @@ void DtReport();
 #define KRAKEN_DT_STOP(c)
 #define KRAKEN_DT_OUT(c, k)
 #define KRAKEN_DT_STAYS(c)
-#define KRAKEN_DT_SWITCH(c)
+#define KRAKEN_DT_SWITCH(c, t)
+#define KRAKEN_DT_WAKE(t)
 #define KRAKEN_DT_REPORT()
 #endif
 

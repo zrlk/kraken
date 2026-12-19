@@ -412,7 +412,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
    was preempted at (kSavedPreempted: its save area goes back to the pool
    first; RuntimeEnterThread restores from it before anything can take it).
    Never returns: the kernel stack's frames are dropped. */
-[[noreturn]] void Resume(Cpu& c, SccTcb* t) { KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c)
+[[noreturn]] void Resume(Cpu& c, SccTcb* t) { KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c, t)
   StatAdd(&St().switches, 1); KRAKEN_DRIVE_IDLE(c, "Resume"); KRAKEN_SMP_SWITCH_CHECK(c)
   wrmsr(kFsBaseMSR, reinterpret_cast<uint64_t>(t));
   c.current = t;

@@ -653,10 +653,13 @@ SCHED_WD_KSPIN = 0
 # (all CPUs, when no more than 8) less the mid-block dispatches' (not timed); with never, no drive part; with
 # always, at least one stop.
 DRIVE_TIMING = False
+# --dtime-min-wakes N: at least N timer-sourced wakes measured (a wake-to-run row; an image with PARK_TEST_TICKS).
+DTIME_MIN_WAKES = 0
 # --slice-us N: SLICE_US=N's image (-slice<N>, before -dtime; build.sh), N one of 50 100 200 250 500.
 SLICE_US = 1000
 DTIME_PARTS = ("drive entry-lookup", "drive arm", "drive run-to-stop", "drive stop-switch", "drive total",
-               "immediate total", "routine-end total", "re-drive-save total")
+               "immediate total", "routine-end total", "re-drive-save total",
+               "wake via drive", "wake immediate", "wake other")
 
 
 def dtime_check(serial):
@@ -675,7 +678,9 @@ def dtime_check(serial):
                     r"decisions in a cycle ([0-9a-f]+)$", serial, re.M)
     every = re.search(r"^dtime: drive stops on every CPU ([0-9a-f]+), of them mid-block dispatches' \(not timed\) "
                       r"([0-9a-f]+)$", serial, re.M)
-    if head is None or cnt is None or every is None or len(parts) != len(DTIME_PARTS):
+    wake = re.search(r"^dtime: timer wakes ([0-9a-f]+), not blocked ([0-9a-f]+), in a cycle ([0-9a-f]+), "
+                     r"run off the boot CPU ([0-9a-f]+), pending at the end ([0-9a-f]+)$", serial, re.M)
+    if head is None or cnt is None or every is None or wake is None or len(parts) != len(DTIME_PARTS):
         return False, ["dtime: lines missing (%d of %d parts)" % (len(parts), len(DTIME_PARTS))]
     cpus, rec = int(head.group(1), 16), int(head.group(2), 16)
     c = [int(cnt.group(k), 16) for k in range(1, 13)]
@@ -690,12 +695,16 @@ def dtime_check(serial):
         ok = ok and (n == 0 or least <= med <= p999 <= worst and least <= mean <= worst)
     if rec == cpus:
         ok = ok and stops == stops_all
+    wakes, off_cpu, pending = int(wake.group(1), 16), int(wake.group(4), 16), int(wake.group(5), 16)
+    woke = sum(parts[p][0] for p in ("wake via drive", "wake immediate", "wake other"))
+    ok = ok and woke + off_cpu + pending == wakes and off_cpu == 0 and (DTIME_MIN_WAKES == 0 or woke >= DTIME_MIN_WAKES)
     if DRIVE == "never":
         ok = ok and c[0] == 0 and stops == 0 and c[2] > 0
     elif DRIVE == "always":
         ok = ok and stops > 0
-    lines = ["dtime: cpus %d recorded %d, stops %d (every CPU %d), immediate %d, order bad %d, no t0 %d: %s" %
-             (cpus, rec, stops, stops_all, c[2], order_bad, no_t0, "ok" if ok else "WRONG")]
+    lines = ["dtime: cpus %d recorded %d, stops %d (every CPU %d), immediate %d, order bad %d, no t0 %d, "
+             "timer wakes %d (run %d, floor %d): %s" % (cpus, rec, stops, stops_all, c[2], order_bad, no_t0,
+                                                       wakes, woke, DTIME_MIN_WAKES, "ok" if ok else "WRONG")]
     lines += ["dtime: %s: n %d least %d median %d p99.9 %d worst %d ticks" % (k, v[0], v[1], v[3], v[4], v[5])
               for k, v in parts.items() if v[0]]
     return ok, lines
@@ -3773,7 +3782,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if SCHED_DRIVE:
             drive_rows += r"drive: sched [^\n]*\s+"
         if DRIVE_TIMING:
-            drive_rows += r"(?:dtime: [^\n]*\s+){11}"
+            drive_rows += r"(?:dtime: [^\n]*\s+){15}"
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes
@@ -4691,6 +4700,10 @@ def main():
         if flag in args:
             DRIVE = mode
             args.remove(flag)
+    if "--dtime-min-wakes" in args:
+        k = args.index("--dtime-min-wakes")
+        globals()["DTIME_MIN_WAKES"] = int(args[k + 1])
+        del args[k:k + 2]
     if "--slice-us" in args:
         k = args.index("--slice-us")
         globals()["SLICE_US"] = int(args[k + 1])
