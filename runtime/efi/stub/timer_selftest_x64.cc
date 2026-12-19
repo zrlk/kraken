@@ -428,8 +428,18 @@ void BoundTest(SccTcb* me) {
   }
   Show("race: permits taken by the park they ended", taken);
   Show("race: permits left for the next park", left);
-  Check(ok && left + taken == kRaces && left != 0 && taken != 0 && TestReturns() - r0 == left && me->permit == 0 &&
-            TimerIdleButTrimmer(),
+  const uint64_t race_returns = TestReturns() - r0, race_permit = me->permit;
+  const bool race_idle = TimerIdleButTrimmer();
+  const bool race_ok = ok && left + taken == kRaces && left != 0 && taken != 0 && race_returns == left &&
+                       race_permit == 0 && race_idle;
+  if (!race_ok) {
+    // Which part failed (the verdict below is one line for all of them).
+    Show("race: FAILED part: left parks fast (1 = ok)", ok ? 1 : 0);
+    Show("race: FAILED part: bound returns (want = left)", race_returns);
+    Show("race: FAILED part: permit at the end (want 0)", race_permit);
+    Show("race: FAILED part: timer idle but the trimmer (1 = ok)", race_idle ? 1 : 0);
+  }
+  Check(race_ok,
         "unpark at the bound: both sides win; each permit taken once, a bound's return only when it was left");
 
   // 4. Rule L's trimmer parks with the same bound: every CPU's count is the
