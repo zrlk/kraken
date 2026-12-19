@@ -2700,7 +2700,7 @@ DOM_TEST_CHECKS = [
     "a child's children go to the child's own page",
     "a freed slot: its handle is refused, a second free is refused",
     "the freed slot is the next one handed out",
-    "a reused slot: its generation is the old one + 1, every other word zero (hdr ALIVE)",
+    "a reused slot: every word zero but hdr (ALIVE)",
     "slot numbers: page x 21 + slot, and back, for the first and last slot of 3 pages",
     "hdr: bits 9 and 63:32 zero in the root and the 300 records",
     # K2 (carving, newDomain/grow/give).

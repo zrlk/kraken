@@ -42,13 +42,10 @@ constexpr uint64_t kAllSlots = (uint64_t{1} << kDomSlots) - 1;
 
 DomSlabPage* PageOf(uint64_t a) { return reinterpret_cast<DomSlabPage*>(a & ~(kDomPageBytes - 1)); }
 
-// Zeroes every word of r but its generation (+56), which survives free and
-// reuse.
+// Zeroes every word of r.
 void DomRecordZero(DomRecord* r) {
-  constexpr uint64_t kGen = __builtin_offsetof(DomRecord, gen) / 8, kWords = sizeof(DomRecord) / 8;
-  static_assert(sizeof(DomRecord) % 8 == 0 && __builtin_offsetof(DomRecord, gen) % 8 == 0, "quadword record words");
-  DomZero(r, kGen);
-  DomZero(reinterpret_cast<uint64_t*>(r) + kGen + 1, kWords - kGen - 1);
+  static_assert(sizeof(DomRecord) % 8 == 0, "quadword record words");
+  DomZero(r, sizeof(DomRecord) / 8);
 }
 
 /* The record space's words are written by routines (dom_ord_x64.asm,
@@ -210,7 +207,7 @@ DomRecord* TakeFreeSlot(uint64_t c) {
         if (DomCas64(&h->slots, &s, s | uint64_t{1} << k) != 0) {
           auto* r = reinterpret_cast<DomRecord*>(reinterpret_cast<uint64_t>(h) +
                                                  kDomPageHeaderBytes + k * kDomRecordBytes);
-          DomRecordZero(r);  // the generation word stays
+          DomRecordZero(r);
           DomStore64(&r->hdr, kDomAlive);
           return r;
         }
@@ -751,9 +748,7 @@ bool DomRecordFree(DomRecord* r) {
   uint64_t a = DomNameOf(r);
   if (RecordAt(a, 0) == nullptr) return false;
   uint64_t k = DomSlotDiv((a & (kDomPageBytes - 1)) - kDomPageHeaderBytes); KRAKEN_DOM_FREE_NAMED(a)
-  uint64_t g = (r->gen + 1) & kDomGenMask;
   memset(r, 0, sizeof(*r));
-  r->gen = g;  // the next use of the slot is a new generation
   uint64_t old = DomFetchAnd64(&PageOf(a)->slots, ~(uint64_t{1} << k));
   return (old >> k & 1) != 0;
 }
@@ -1135,16 +1130,14 @@ void DomSelfTest() {
   DomRecord* again = DomRecordAlloc(root);
   Check("the freed slot is the next one handed out", again == v && DomRecordOfHandle(vh) == v);
   {
-    // The generation survives free and reuse: +1, every other word zero.
-    uint64_t g0 = v->gen;
+    // Free and reuse: every word zero but hdr.
     bool zero = true;
     bool fr = DomRecordFree(v);
     DomRecord* re = fr ? DomRecordAlloc(root) : nullptr;
     const uint64_t* w = reinterpret_cast<const uint64_t*>(re);
     for (uint64_t i = 0; re != nullptr && i < kDomRecordBytes / 8; ++i)
-      if (i != 0 && i != __builtin_offsetof(DomRecord, gen) / 8 && w[i] != 0) zero = false;
-    Check("a reused slot: its generation is the old one + 1, every other word zero (hdr ALIVE)",
-          re == v && v->gen == ((g0 + 1) & kDomGenMask) && zero && v->hdr == kDomAlive);
+      if (i != 0 && w[i] != 0) zero = false;
+    Check("a reused slot: every word zero but hdr (ALIVE)", re == v && zero && v->hdr == kDomAlive);
     // The slot number and its inverse: the first and last slot of the first 3 pages.
     bool sn = true;
     for (uint64_t pg = 0; pg < 3 && sn; ++pg) {
@@ -1295,12 +1288,8 @@ uint64_t DomRecordName(uint64_t index) {
 #ifndef KRAKEN_DOM_RECLAIM_R7
 #define KRAKEN_DOM_RECLAIM_R7(r) PANIC("reclaim: a device still names the record (no r7 queue)")
 #endif
-// Where the handle generation check records a slot's new generation.
-#ifndef KRAKEN_DOM_RECLAIM_GEN
-#define KRAKEN_DOM_RECLAIM_GEN(r, gen) ((void)0)
-#endif
 namespace {
-uint64_t gReclaimed = 0, gRetired = 0;  // under the give mutex
+uint64_t gReclaimed = 0;  // under the give mutex
 // Whether name is an entry of p's children list: every entry, visited or not.
 bool OnChain(const DomRecord* p, uint64_t name) {
   uint64_t e = OrdLoad64(&p->children);
@@ -1333,7 +1322,7 @@ bool LinkTargets(uint64_t name) {
 }
 }  // namespace
 
-bool DomRecordReclaim(DomRecord* r) {
+void DomRecordReclaim(DomRecord* r) {
   if (r == nullptr) PANIC("reclaim: no record");
   if (r == gDomRoot) PANIC("reclaim: the root");
   const uint64_t a = DomNameOf(r);
@@ -1347,28 +1336,13 @@ bool DomRecordReclaim(DomRecord* r) {
   if (DevMemPassNames(DomRecordIndex(a))) PANIC("reclaim: a freed record still named by a pass");
   if (DevMemNamesDomain(a)) KRAKEN_DOM_RECLAIM_R7(r);
   const uint64_t k = DomSlotDiv((a & (kDomPageBytes - 1)) - kDomPageHeaderBytes);
-  const uint64_t g = OrdLoad64(&r->gen) & kDomGenMask;
-  if (g == kDomGenMask) {  // the last generation: retire the slot
-    // Every word but hdr (word 0, DEAD) and the generation is zeroed in
-    // place: no name word survives, and hdr never reads as 0.
-    uint64_t* w = reinterpret_cast<uint64_t*>(r);
-    for (uint64_t i = 1; i < sizeof(DomRecord) / 8; ++i)
-      if (i != __builtin_offsetof(DomRecord, gen) / 8) DomStore64(&w[i], 0);
-    ++gRetired;
-    GiveUnlock();
-    return false;
-  }
   DomRecordZero(r);
-  DomStore64(&r->gen, g + 1);  // the next use of the slot is a new generation
-  KRAKEN_DOM_RECLAIM_GEN(r, g + 1);
   const uint64_t old = DomFetchAnd64(&PageOf(a)->slots, ~(uint64_t{1} << k));
   if ((old >> k & 1) == 0) PANIC("reclaim: the slot was free already");
   ++gReclaimed;
   GiveUnlock();
-  return true;
 }
 uint64_t DomReclaimCount() { return OrdLoad64(&gReclaimed); }
-uint64_t DomRetireCount() { return OrdLoad64(&gRetired); }
 
 #if defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST
 bool DomTestUnlink(DomRecord* r) {

@@ -106,7 +106,7 @@ struct alignas(64) DomRecord {
   uint64_t budget;        // bytes
   uint64_t children;      // first child's name word (K2); untraced
   uint64_t sibling;       // next sibling's name word (K2); untraced
-  uint64_t gen;           // the slot's generation (bits 15:0, the rest 0): kept across free and reuse
+  uint64_t spare0;        // zero
   // Line 1 (the marker).
   uint64_t charge_cur;    // marker's charge this cycle (K7)
   uint64_t cepoch;        // the cycle that claimed the record for the touched list, + 1 (0: never)
@@ -129,8 +129,8 @@ static_assert(sizeof(DomRecord) == kDomRecordBytes, "the record is one 192-byte 
 static_assert(__builtin_offsetof(DomRecord, hdr) == 0 && __builtin_offsetof(DomRecord, epochs) == 8 &&
                   __builtin_offsetof(DomRecord, parent) == 16 && __builtin_offsetof(DomRecord, group) == 24 &&
                   __builtin_offsetof(DomRecord, budget) == 32 && __builtin_offsetof(DomRecord, children) == 40 &&
-                  __builtin_offsetof(DomRecord, sibling) == 48 && __builtin_offsetof(DomRecord, gen) == 56,
-              "line 0: hdr, epochs, parent, group, budget, children, sibling, gen");
+                  __builtin_offsetof(DomRecord, sibling) == 48 && __builtin_offsetof(DomRecord, spare0) == 56,
+              "line 0: hdr, epochs, parent, group, budget, children, sibling, spare0");
 static_assert(__builtin_offsetof(DomRecord, charge_cur) == 64 && __builtin_offsetof(DomRecord, cepoch) == 72 &&
                   __builtin_offsetof(DomRecord, touched_link) == 80 && __builtin_offsetof(DomRecord, zombie) == 88 &&
                   __builtin_offsetof(DomRecord, pin) == 96 && __builtin_offsetof(DomRecord, pin_holder) == 104 &&
@@ -142,7 +142,6 @@ static_assert(__builtin_offsetof(DomRecord, alloc) == 128 && __builtin_offsetof(
                   __builtin_offsetof(DomRecord, alloc_ep) == 184,
               "line 2: alloc[2], reserved, rc, charge_last, alloc_end, pub_ep, alloc_ep");
 constexpr uint64_t kDomHdrZeroBits = (uint64_t{1} << 9) | (~uint64_t{0} << 32);
-constexpr uint64_t kDomGenMask = 0xFFFF;
 
 /* A slab page's header (64 bytes). */
 struct DomSlabPage {
@@ -450,10 +449,9 @@ bool DevMemPassNames(uint64_t index);  // devmem_x64.h
 /* ---- K7-free-a: collection's record free, as a mechanism (build.sh DOM_RECLAIM=1) ----
  * DomRecordReclaim(r) gives r's slab slot back for reuse. Nothing but the
  * self-test calls it: its caller is the collector, at the end of the cycle
- * that finds r unreachable, and that caller waits for the handle generation
- * check, traced handles, the production marker and the cycle-end reach
- * bitmap. Each precondition the collector will establish is checked here,
- * and a failed one is a PANIC:
+ * that finds r unreachable, and that caller waits for traced handles, the
+ * production marker and the cycle-end reach bitmap. Each precondition the
+ * collector will establish is checked here, and a failed one is a PANIC:
  * - r is a record in use, not the root, DEAD, and dead at the start of the
  *   current cycle (DomDeadAtStart against DomCycleStarts(): a cycle began
  *   after its kill's step 4, so that kill's teardown and pass sweep are done).
@@ -465,20 +463,16 @@ bool DevMemPassNames(uint64_t index);  // devmem_x64.h
  * - No device names r as its owner, grantor or tearer. For such a record the
  *   r7 queue's kill and device return are to run first
  *   (KRAKEN_DOM_RECLAIM_R7); until that queue exists, it is a PANIC.
- * The free keeps the slot's generation word (+56) and adds 1. At the last
- * generation (kDomGenMask) the slot is RETIRED instead: every word of r but
- * hdr (DEAD) and the generation is zeroed in place, hdr untouched, and its
- * slot stays taken, so a
- * stale handle never meets a new record; a retired record is never dead at
- * a cycle's start again, so a second reclaim of it PANICs. Until the handle
- * generation check lands (it attaches at KRAKEN_DOM_RECLAIM_GEN, a no-op),
- * a stale handle IS accepted once the slot holds a new record.
- * Returns true when the slot was given back, false when it was retired. Runs
- * under the give mutex, on any CPU. The carve r held stays in its parent's
- * reserved word, as a zombie, for K8 to return. */
-bool DomRecordReclaim(DomRecord* r);
+ * The free zeroes every word of r and gives its slot back; the slot's next
+ * hand-out is a new record. Nothing in the record or the handle tells the
+ * two uses apart, so a handle of r would be accepted for the new record:
+ * that no such handle exists is the collector's part (every handle is a
+ * root, so r is unreachable only when none is left), and kernel words that
+ * name r weakly are cleared or proven not to name it first (the checks
+ * above). Runs under the give mutex, on any CPU. The carve r held stays in
+ * its parent's reserved word, as a zombie, for K8 to return. */
+void DomRecordReclaim(DomRecord* r);
 uint64_t DomReclaimCount();  // slots given back
-uint64_t DomRetireCount();   // slots retired
 /* Whether a device names the domain (owner, grantor or tearer); devmem_x64.cc. */
 bool DevMemNamesDomain(uint64_t name);
 #if defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST

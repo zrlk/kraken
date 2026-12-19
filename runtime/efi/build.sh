@@ -285,16 +285,16 @@
 #         --k6 -k6-opass).
 # DOM_RECLAIM=1 (with DOMAINS_OPASS=1) adds -reclaim after -opass: the record
 #         free of collection as a mechanism (domain_x64.h, DomRecordReclaim:
-#         DEAD and unlinked records only, the generation word kept, a PANIC
+#         DEAD and unlinked records only, every word zeroed, a PANIC
 #         if a pass or a device still names the record). No production code
 #         calls it. With DEVMEM_SELFTEST=1 the K6 self-test reclaims the
 #         killed holder of its kill test (qemu_smoke.py --k6 -k6-opass-reclaim).
-# DOM_RECLAIM_END=alive|dying|early|linked|given|device|retired (a test build, with DOM_RECLAIM=1
+# DOM_RECLAIM_END=alive|dying|early|linked|given|device (a test build, with DOM_RECLAIM=1
 #         and DEVMEM_SELFTEST=1) adds -reclaimend-<name>: the reclaim test
 #         ends with one reclaim that must PANIC (an ALIVE record, a DYING one,
 #         an unlinked DEAD one before any cycle began, a DEAD one still on its
 #         creator's list, an unlinked DEAD one a give-link still targets, one
-#         a device's owner word names, a retired one reclaimed again);
+#         a device's owner word names);
 #         "devmem k6: END record reclaim returned: FAIL" if it returns.
 # PASS_SWEEP_RACE=1 (a test build, with DOMAINS_OPASS=1 and DEVMEM_SELFTEST=1;
 #         needs 2 CPUs or more) adds -sweeprace: the K6 self-test's kill
@@ -1290,8 +1290,7 @@ DOM_RECLAIM_END=${DOM_RECLAIM_END:-none}
 case "$DOM_RECLAIM_END" in
   none) DOM_RECLAIM_END_N=0 ;; alive) DOM_RECLAIM_END_N=1 ;; dying) DOM_RECLAIM_END_N=2 ;;
   early) DOM_RECLAIM_END_N=3 ;; linked) DOM_RECLAIM_END_N=4 ;; given) DOM_RECLAIM_END_N=5 ;; device) DOM_RECLAIM_END_N=6 ;;
-  retired) DOM_RECLAIM_END_N=7 ;;
-  *) echo "DOM_RECLAIM_END: none, alive, dying, early, linked, given, device or retired, not $DOM_RECLAIM_END" >&2; exit 2 ;;
+  *) echo "DOM_RECLAIM_END: none, alive, dying, early, linked, given or device, not $DOM_RECLAIM_END" >&2; exit 2 ;;
 esac
 if [ "$DOM_RECLAIM_END_N" != 0 ] && { [ "$DOM_RECLAIM" != 1 ] || [ "$DEVMEM_SELFTEST" != 1 ]; }; then
   echo "DOM_RECLAIM_END needs DOM_RECLAIM=1 and DEVMEM_SELFTEST=1" >&2; exit 2

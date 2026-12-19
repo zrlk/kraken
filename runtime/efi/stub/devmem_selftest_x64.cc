@@ -2331,17 +2331,20 @@ void DevMemK6SelfTest(const VirtioNetFn& fn, uint64_t dev) {
    one, 3 a DEAD, unlinked one before any cycle began, 4 a DEAD one with an
    empty children list still on its creator's list (the parent), 5 a DEAD,
    unlinked one that a give-link still targets, 6 the unlinked holder with
-   a device's owner word set to it by hand, 7 the parent again, after its
-   slot was retired (its death epoch is zeroed, so the epoch check fires). */
+   a device's owner word set to it by hand. */
 namespace {
 bool RecDead(const DomRecord* r) { return (OrdLoad64(&r->hdr) & 0xFF) == kDomDead; }
+bool AllZero(const DomRecord* r) {
+  const uint64_t* w = reinterpret_cast<const uint64_t*>(r);
+  for (uint64_t i = 0; i < kDomRecordBytes / 8; ++i)
+    if (OrdLoad64(&w[i]) != 0) return false;
+  return true;
+}
 #if defined(KRAKEN_DOM_RECLAIM_END) && KRAKEN_DOM_RECLAIM_END
 void ReclaimEnd(DomRecord* r) {
   DisplayString("devmem k6: record reclaim END\n");
-  const bool got = r != nullptr && DomRecordReclaim(r);
-  DisplayString("devmem k6: END record reclaim returned: FAIL ");
-  DisplayUint64(got);
-  DisplayString("\n");
+  if (r != nullptr) DomRecordReclaim(r);
+  DisplayString("devmem k6: END record reclaim returned: FAIL\n");
 }
 #endif
 }  // namespace
@@ -2389,39 +2392,27 @@ void DomReclaimSelfTest(DomRecord* p, DomRecord* g) {
   OrdStore64(&gDevOwner[0], gn);
   ReclaimEnd(g);
 #endif
-  const uint64_t g0 = OrdLoad64(&g->gen);
-  bool zero = true;
-  const bool given = unl && DomRecordReclaim(g);
-  const uint64_t* w = reinterpret_cast<const uint64_t*>(g);
-  for (uint64_t i = 0; i < kDomRecordBytes / 8; ++i)
-    if (i != __builtin_offsetof(DomRecord, gen) / 8 && w[i] != 0) zero = false;
-  K6Check(given && zero && g->gen == ((g0 + 1) & kDomGenMask) && DomRecordOfHandle(gh) == nullptr &&
-              DomRecordOfName(gn) == nullptr,
-          "record reclaim: the holder's slot given back: generation + 1, every other word zero, its handle and name "
-          "refused");
+  if (unl) DomRecordReclaim(g);
+  const bool given = unl && DomReclaimCount() == 1;
+  K6Check(given && AllZero(g) && DomRecordOfHandle(gh) == nullptr && DomRecordOfName(gn) == nullptr,
+          "record reclaim: the holder's slot given back: every word zero, its handle and name refused");
   DomRecord* re = given ? DomRecordAlloc(p) : nullptr;
-  K6Check(re == g && g->gen == ((g0 + 1) & kDomGenMask) && DomRecordOfHandle(gh) == g,
-          "record reclaim: the slot is the next one its creator's page hands out, the generation kept");
+  K6Check(re == g && DomRecordOfHandle(gh) == g,
+          "record reclaim: the slot is the next one its creator's page hands out");
   // The new record dies (stamped by hand: it was never on a list) and goes back too.
   if (re == g) {
     OrdStore64(&g->epochs, uint64_t{1});
     OrdStore64(&g->hdr, uint64_t{kDomDead});
   }
-  K6Check(re == g && DomRecordReclaim(g) && g->gen == ((g0 + 2) & kDomGenMask) && DomRecordOfName(gn) == nullptr,
-          "record reclaim: reused, dead and reclaimed again: generation + 2");
-  // The parent at the last generation: its slot is retired.
+  if (re == g) DomRecordReclaim(g);
+  K6Check(re == g && DomReclaimCount() == 2 && AllZero(g) && DomRecordOfName(gn) == nullptr,
+          "record reclaim: reused, dead and reclaimed again: every word zero");
+  // The parent goes back too.
   ok = DomTestUnlink(p);
-  if (ok) OrdStore64(&p->gen, kDomGenMask);
-  ok = ok && !DomRecordReclaim(p) && DomRecordOfName(pn) == p && RecDead(p) && p->gen == kDomGenMask;
-  const uint64_t* pw = reinterpret_cast<const uint64_t*>(p);
-  for (uint64_t i = 1; ok && i < kDomRecordBytes / 8; ++i)
-    if (i != __builtin_offsetof(DomRecord, gen) / 8 && pw[i] != 0) ok = false;
-  K6Check(ok, "record reclaim: at the last generation the slot is retired: the record stays DEAD, its slot taken, "
-              "every word but hdr and the generation zero");
-  K6Check(DomReclaimCount() == 2 && DomRetireCount() == 1, "record reclaim: 2 slots given back, 1 retired");
-#if KRAKEN_DOM_RECLAIM_END == 7
-  ReclaimEnd(p);
-#endif
+  if (ok) DomRecordReclaim(p);
+  K6Check(ok && AllZero(p) && DomRecordOfName(pn) == nullptr,
+          "record reclaim: the parent's slot given back: every word zero, its name refused");
+  K6Check(DomReclaimCount() == 3, "record reclaim: 3 slots given back");
 }
 #endif  // KRAKEN_DOM_RECLAIM
 
