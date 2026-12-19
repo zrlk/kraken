@@ -38,6 +38,7 @@ extern uint64_t gDomTestNc;           // dom_alloc_x64.cc (test 4)
 extern uint64_t gDomViolations;
 extern void (*gDomBrakeHook)(uint32_t why);
 DomRecord* DomTestChargeRec();
+uint64_t DomTestRoom();
 void DomTestAllocCounts(uint64_t out[4]);
 uint64_t DomTestSegRecords();
 uint64_t DomTestPoolTake(uint64_t size);  // devmem_x64.cc (test 4)
@@ -96,8 +97,10 @@ uint64_t Bytes(uint64_t words) { return (8 * (1 + words) + 15) & ~uint64_t{15}; 
    in the routine (which is never preempted). False: refused, by the
    domain's charge, or (*slab_stop set) because this CPU's slab cannot hold
    the object: SccRtAlloc would PANIC there, and K4's refill admits nothing
-   for such an object, so it is neither charged nor bumped. */
-bool TestAlloc(uint64_t words, uint64_t k = 1, bool* slab_stop = nullptr) {
+   for such an object, so it is neither charged nor bumped. On a refusal by the
+   charge, *room_left (if given) := the room the refusing refill saw on its last
+   round (DomTestRoom), read before interrupts come back. */
+bool TestAlloc(uint64_t words, uint64_t k = 1, bool* slab_stop = nullptr, uint64_t* room_left = nullptr) {
   uint64_t h = 1 | words << kHeaderNShift;
   uint64_t bytes = (8 * (1 + k * words) + 15) & ~uint64_t{15};
   uint64_t f;
@@ -107,6 +110,7 @@ bool TestAlloc(uint64_t words, uint64_t k = 1, bool* slab_stop = nullptr) {
   bool room = bytes <= limit - slab;
   bool ok = room && DomAllocCharge(h, k, bytes / 16);
   if (ok) writegsqword(offsetof(Cpu, small_alloc_slab), slab + bytes);
+  if (!ok && room && room_left != nullptr) *room_left = DomTestRoom();
   if (f & 0x200) __asm__ volatile("sti" ::: "memory");
   if (slab_stop != nullptr) *slab_stop = !room;
   return ok;
@@ -148,6 +152,8 @@ void WaitGo() {
 constexpr uint32_t kStorm = 6;
 constexpr uint64_t kStormBudget = 256 << 10;
 uint64_t gUsed[kStorm], gObjs[kStorm], gStopped[kStorm], gRefused[kStorm], gSlabStop[kStorm];
+// At a thread's refusal: the object's bytes and the room its refill saw.
+uint64_t gRefBytes[kStorm], gRefRoom[kStorm];
 SccTcb* gStormTcb[kStorm];
 [[noreturn]] KRAKEN_SCC_ABI void Storm(uint64_t i) {
   WaitGo();
@@ -157,8 +163,11 @@ SccTcb* gStormTcb[kStorm];
     seed = seed * 6364136223846793005ull + 1442695040888963407ull;
     uint64_t words = 1 + (seed >> 33) % 255;  // 16 B to 2 KiB
     bool slab_stop = false;
-    if (!TestAlloc(words, 1, &slab_stop)) {
+    uint64_t room_left = ~uint64_t{0};
+    if (!TestAlloc(words, 1, &slab_stop, &room_left)) {
       (slab_stop ? gSlabStop : gRefused)[i] = 1;
+      gRefBytes[i] = Bytes(words);
+      gRefRoom[i] = room_left;
       break;
     }
     gUsed[i] += Bytes(words);
@@ -267,8 +276,13 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
     // its own stack, may go on into that room.
     storm = storm && used + 2 * kSlotStride + kSccStackBytes <= kStormBudget;
     refused = refused && gRefused[2 * j] && gRefused[2 * j + 1];
-    // At the last brake no more than one object (2 KiB) of room was left.
-    refused = refused && used + 2 * kSlotStride + kSccStackBytes + 2048 + 16 > kStormBudget;
+    // The brake's own condition, at each refusal: the object did not fit the room the
+    // refill saw (so no more than one object, 2 KiB + header, of room was left). The
+    // final used is printed: whether the sibling's stack was refunded by then depends
+    // on preemption (it exits after its stop).
+    for (uint32_t i = 2 * j; i < 2 * j + 2; ++i) refused = refused && gRefBytes[i] > gRefRoom[i];
+    Info("final room (budget - used - slots - one stack, signed), refusal room max", kStormBudget - used -
+         2 * kSlotStride - kSccStackBytes, gRefRoom[2 * j] > gRefRoom[2 * j + 1] ? gRefRoom[2 * j] : gRefRoom[2 * j + 1]);
     rc = rc && Load(&sd[j]->rc) != 0;
   }
   Info("slab stops (threads), domains brake-checked", slab_stops, checked);
