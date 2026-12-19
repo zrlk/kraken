@@ -859,7 +859,9 @@
 #         again before any GT write. GB6_TEST=0 (default) is that image;
 #         1 leaves out every workaround (the U15 variant); 2 draws the cube
 #         with cull NONE; 3 flips one bit of a kernel pin, so the image must
-#         refuse before any GT write; 4 leaves the render copy out (the cube only).
+#         refuse before any GT write; 4 leaves the render copy out (the cube only);
+#         5 clears 3DSTATE_PS_BLEND's Has Writeable RT, so no pixel shader runs
+#         (the form that ran on the board on 12-19; the control).
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -1153,7 +1155,7 @@ fi
 BOARD_GFX_RCS=${BOARD_GFX_RCS:-0}
 case "$BOARD_GFX_RCS" in 0|1) ;; *) echo "BOARD_GFX_RCS: 0 or 1, not $BOARD_GFX_RCS" >&2; exit 2 ;; esac
 GB6_TEST=${GB6_TEST:-0}
-case "$GB6_TEST" in 0|1|2|3|4) ;; *) echo "GB6_TEST: 0, 1, 2, 3 or 4, not $GB6_TEST" >&2; exit 2 ;; esac
+case "$GB6_TEST" in 0|1|2|3|4|5) ;; *) echo "GB6_TEST: 0 to 5, not $GB6_TEST" >&2; exit 2 ;; esac
 if [ "$BOARD_GFX_RCS" = 1 ] && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ]; }; then
   echo "BOARD_GFX_RCS=1: only with BOARD_GFX_GUC=1 and GB5_TEST=0 (a test image; the product path is IMG-B)" >&2; exit 2
 fi
