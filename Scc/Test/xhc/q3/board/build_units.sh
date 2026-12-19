@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # Assembles and links the board units of the USB storage runs from the committed text in this
 # directory and prints their md5s:
-# - $OUT/bu4.unit from bu4_x64.s: the unit of the HID run B-U4 byte for byte (the text that passed on
+# - $OUT/bu4.unit from bu4_x64.s: the unit of the HID run byte for byte (the text that passed on
 #   the board on the pre-flip runtime; hidReps 8, hidWaits 60, mscOn 0: the storage device is only
 #   enumerated). On this runtime it is the SMP check that runs before any storage read.
-# - $OUT/bu6.unit from bu6_x64.s (B-U5 large reads, B-U6 FAT walk). The text is scc's
+# - $OUT/bu6.unit from bu6_x64.s (large reads, FAT walk). The text is scc's
 # output for the xHCI test unit xhc_q3.u with its storage steps on, HID off: mscOn, mscBig and fatOn
 # each get a new body `ret 1` (the old one kept under the name mscOnOff, mscBigOff, fatOnOff), by the
 # edits the unit's QEMU script makes for FAT=<layout>:<type>:
 #   scc --host raw --start fnpkg --arch x64 -I Scc/Test/ping -I Scc/Test/rtl -I Scc/Test/xhc/q2 -o bu6_x64.s xhc_q3_bu6.u
-# One image runs the unit's small reads (Q-5), then the two large reads into a lent buffer (Q-5b),
-# then the read-only FAT walk of five files (Q-6). Every command it sends is INQUIRY, TEST UNIT READY,
+# One image runs the unit's small reads, then the two large reads into a lent buffer,
+# then the read-only FAT walk of five files. Every command it sends is INQUIRY, TEST UNIT READY,
 # REQUEST SENSE, READ CAPACITY(10) or READ(10) (scan_nowrite.sh checks this on the text and its source).
 # With SCC=<scc>, UNIT=<that xhc_q3_bu6.u> and SRCROOT=<the tree that holds the unit's imports> set,
 # bu6's text is first recompiled that way in SRCROOT and compared (stops on a difference); bu4's
-# text is the one recorded with the B-U4 kit (its own recompile check is in that kit).
+# text is the one recorded with the HID run's kit (its own recompile check is in that kit).
 # Run from the repository root. Then build the image in a runtime checkout with
 #   RAW_UNIT=$OUT/bu6.unit (or bu4.unit) RAW_UNIT_START=fnpkg RAW_UNIT_LINES=1 TIMER_LINE_US=1000 \
 #   FNPKG_FUNCTION=00:14.0 runtime/efi/build.sh x64

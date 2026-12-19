@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# QEMU rows of the USB storage kit (B-U5 large reads, B-U6 FAT walk): the board's own image E
+# QEMU rows of the USB storage kit (large reads, FAT walk): the board's own image E
 # (build_units.sh's bu6 unit, FNPKG_FUNCTION=00:14.0) on q35 with the xHC at 00:14.0, a keyboard,
 # a mouse and the disk as a usb-storage device (xHCI ports 9, 10, 11), checked by this directory's
 # xhc_q3_qemu.py against the disk's .want file, with every SCSI command the device parsed traced.
 # Rows (default: all, in this order):
-#   bu4s       the B-U4 unit (bu4.unit, mscOn 0) on this runtime, xHC at 14.0, kbd/mouse/storage, 8
+#   bu4s       the HID run's unit (bu4.unit, mscOn 0) on this runtime, xHC at 14.0, kbd/mouse/storage, 8
 #              inputs per HID device: PASS (8 reports each in order), and the unit sends no SCSI
 #              command and no Get Max LUN to the storage device (it is only enumerated).
 #   dplus      E from a virtio ESP, D+ attached (snapshot); caching mode on, then off: PASS.
