@@ -619,6 +619,12 @@
 #         interrupt's entry, the lookup, the stops armed, the stop and the
 #         switch in, per CPU, as histograms; "dtime: ..." lines follow the
 #         drive's at the unit's end (qemu_smoke.py --drive-timing).
+# SLICE_US=N (x64; a measurement build; default 1000; one of 50, 100, 200, 250,
+#         500, 1000; -slice<N> unless 1000) sets the slice and an ordinary
+#         thread's request (thread_x64.cc kSliceUs; the lag bound is 50
+#         slices), so that a drive-timing row reaches 10^6 preemptions in
+#         minutes. The self-tests' bounds assume 1000: refused with
+#         THREAD_SELFTEST, TIMER_SELFTEST or ALARM_SELFTEST.
 # PARK_TEST_TICKS=K (x64; default 0, off) makes the BSP's timer interrupt
 #         unpark the unit's main thread every K ticks, for a unit that parks
 #         (scc_rt_park); with RAW_UNIT, the image's output path stays the
@@ -1396,6 +1402,14 @@ if [ "$THREAD_NEG_N" = 8 ] && [ "$DRIVE_POLICY_N" = 0 ]; then
 fi
 if [ "$THREAD_NEG_N" = 6 ] && [ "$DRIVE_POLICY_N" != 2 ]; then
   echo "THREAD_NEG=drive_no_end goes with DRIVE_POLICY=always" >&2; exit 2
+fi
+SLICE_US=${SLICE_US:-1000}
+case "$SLICE_US" in
+  50|100|200|250|500|1000) ;;
+  *) echo "SLICE_US: 50, 100, 200, 250, 500 or 1000, not $SLICE_US" >&2; exit 2 ;;
+esac
+if [ "$SLICE_US" != 1000 ] && { [ "${THREAD_SELFTEST:-0}" != 0 ] || [ "${TIMER_SELFTEST:-0}" != 0 ] || [ "${ALARM_SELFTEST:-0}" != 0 ]; }; then
+  echo "SLICE_US=$SLICE_US: the self-tests' bounds assume 1000 (THREAD_SELFTEST, TIMER_SELFTEST, ALARM_SELFTEST)" >&2; exit 2
 fi
 DRIVE_TIMING=${DRIVE_TIMING:-0}
 case "$DRIVE_TIMING" in
@@ -2308,6 +2322,10 @@ isa_config() {
     if [ "$SCHED_DRIVE" = 1 ]; then
       d=$d-sched
       [ "$SCHED_WD_KSPIN" = 1 ] && d=$d-wdkspin; [ "$SCHED_WD_KSPIN" = 2 ] && d=$d-wdkspin2
+    fi
+    if [ "$SLICE_US" != 1000 ]; then
+      d=$d-slice$SLICE_US
+      cflags+=("-DKRAKEN_SLICE_US=$SLICE_US")
     fi
     if [ "$DRIVE_TIMING" = 1 ]; then
       d=$d-dtime

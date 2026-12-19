@@ -63,7 +63,7 @@ uint64_t StSum(uint64_t ThreadStats::*f) {
 /* Preemption (thread_x64.h): a slice of kSliceUs; a preemption that is due
    at a point where it may not happen (kernel code on the thread's stack)
    is tried again kRetryUs later. */
-constexpr uint64_t kSliceUs = 1000;
+constexpr uint64_t kSliceUs = KRAKEN_SLICE_US;  // 1000 unless SLICE_US (build.sh)
 constexpr uint64_t kRetryUs = 20;
 uint64_t SliceTicks() { return gTicksPerSecond / (1000000 / kSliceUs); }
 uint64_t RetryTicks() { return gTicksPerSecond / (1000000 / kRetryUs); }

@@ -725,4 +725,10 @@ void DtReport();
 #define KRAKEN_DT_REPORT()
 #endif
 
+// SLICE_US=N (build.sh; a measurement build): the slice and an ordinary
+// thread's request, kSliceUs (thread_x64.cc), in microseconds; 1000 unless set.
+#ifndef KRAKEN_SLICE_US
+#define KRAKEN_SLICE_US 1000
+#endif
+
 #endif  // KRAKEN_EFI_THREAD_X64_H_

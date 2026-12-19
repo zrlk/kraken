@@ -653,6 +653,8 @@ SCHED_WD_KSPIN = 0
 # (all CPUs, when no more than 8) less the mid-block dispatches' (not timed); with never, no drive part; with
 # always, at least one stop.
 DRIVE_TIMING = False
+# --slice-us N: SLICE_US=N's image (-slice<N>, before -dtime; build.sh), N one of 50 100 200 250 500.
+SLICE_US = 1000
 DTIME_PARTS = ("drive entry-lookup", "drive arm", "drive run-to-stop", "drive stop-switch", "drive total",
                "immediate total", "routine-end total", "re-drive-save total")
 
@@ -1200,7 +1202,7 @@ def image_dir(isa, nic):
                         {None: "", "on": "-step", "all": "-stepall", "refuse": "-steprefuse"}[DRIVE_STEP] +
                         {None: "", "force": "-pforce", "both": "-pboth"}[DRIVE_PROBE] +
                         ("-sched" if SCHED_DRIVE else "") + {0: "", 1: "-wdkspin", 2: "-wdkspin2"}[SCHED_WD_KSPIN] +
-                        ("-dtime" if DRIVE_TIMING else "") +
+                        ("-slice%d" % SLICE_US if SLICE_US != 1000 else "") + ("-dtime" if DRIVE_TIMING else "") +
                         ("-nouperms" if isa == "x64" and not UNIT_PERMS else "") +
                         ("-upermtest%d" % UNIT_PERM_TEST if UNIT_PERM_TEST else "") +
                         ("-upneg%d" % UNIT_PERMS_NEG if UNIT_PERMS_NEG in (1, 2) else "") +  # 3: the default image
@@ -4689,6 +4691,12 @@ def main():
         if flag in args:
             DRIVE = mode
             args.remove(flag)
+    if "--slice-us" in args:
+        k = args.index("--slice-us")
+        globals()["SLICE_US"] = int(args[k + 1])
+        del args[k:k + 2]
+        if SLICE_US not in (50, 100, 200, 250, 500, 1000):
+            sys.exit("qemu_smoke: --slice-us 50, 100, 200, 250, 500 or 1000")
     if "--drive-timing" in args:
         args.remove("--drive-timing")
         globals()["DRIVE_TIMING"] = True
