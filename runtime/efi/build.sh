@@ -613,6 +613,12 @@
 #         whose first unit page request with a drive live (2: the first after 8 spawns) spins 250 ms in
 #         kernel code with interrupts on (page_alloc_x64.h), so watchdog marks
 #         land in kernel code and must be skipped, not stop the system.
+# DRIVE_TIMING=1 (x64; a test build; with DRIVE_POLICY, not with DRIVE_STEP or
+#         SCHED_DRIVE; -dtime, after the drive's suffixes) adds the drive's
+#         TSC probes (stub/drive_timing_x64.cc; one drive at a preemption, by part): the
+#         interrupt's entry, the lookup, the stops armed, the stop and the
+#         switch in, per CPU, as histograms; "dtime: ..." lines follow the
+#         drive's at the unit's end (qemu_smoke.py --drive-timing).
 # PARK_TEST_TICKS=K (x64; default 0, off) makes the BSP's timer interrupt
 #         unpark the unit's main thread every K ticks, for a unit that parks
 #         (scc_rt_park); with RAW_UNIT, the image's output path stays the
@@ -1390,6 +1396,14 @@ if [ "$THREAD_NEG_N" = 8 ] && [ "$DRIVE_POLICY_N" = 0 ]; then
 fi
 if [ "$THREAD_NEG_N" = 6 ] && [ "$DRIVE_POLICY_N" != 2 ]; then
   echo "THREAD_NEG=drive_no_end goes with DRIVE_POLICY=always" >&2; exit 2
+fi
+DRIVE_TIMING=${DRIVE_TIMING:-0}
+case "$DRIVE_TIMING" in
+  0|1) ;;
+  *) echo "DRIVE_TIMING: 0 or 1, not $DRIVE_TIMING" >&2; exit 2 ;;
+esac
+if [ "$DRIVE_TIMING" = 1 ] && { [ "$DRIVE_POLICY_N" = 0 ] || [ "$DRIVE_STEP_N" != 0 ] || [ "$SCHED_DRIVE" = 1 ]; }; then
+  echo "DRIVE_TIMING=1 goes with a DRIVE_POLICY, without DRIVE_STEP or SCHED_DRIVE" >&2; exit 2
 fi
 if [ "$THREAD_NEG_N" = 1 ] && [ "$THREAD_SELFTEST" != 2 ]; then
   echo "THREAD_NEG=skip_r12 goes with THREAD_SELFTEST=2" >&2; exit 2
@@ -2294,6 +2308,11 @@ isa_config() {
     if [ "$SCHED_DRIVE" = 1 ]; then
       d=$d-sched
       [ "$SCHED_WD_KSPIN" = 1 ] && d=$d-wdkspin; [ "$SCHED_WD_KSPIN" = 2 ] && d=$d-wdkspin2
+    fi
+    if [ "$DRIVE_TIMING" = 1 ]; then
+      d=$d-dtime
+      srcs+=(drive_timing_x64)
+      cflags+=("-DKRAKEN_DRIVE_TIMING=1")
     fi
     if [ "$DRIVE_POLICY_N" != 0 ]; then
       cflags+=("-DKRAKEN_DRIVE_POLICY=$DRIVE_POLICY_N" "-DKRAKEN_DRIVE_REDRIVE_US=$((10#$DRIVE_REDRIVE_US))"

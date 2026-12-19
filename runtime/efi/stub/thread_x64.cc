@@ -412,7 +412,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
    was preempted at (kSavedPreempted: its save area goes back to the pool
    first; RuntimeEnterThread restores from it before anything can take it).
    Never returns: the kernel stack's frames are dropped. */
-[[noreturn]] void Resume(Cpu& c, SccTcb* t) { KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t)
+[[noreturn]] void Resume(Cpu& c, SccTcb* t) { KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c)
   StatAdd(&St().switches, 1); KRAKEN_DRIVE_IDLE(c, "Resume"); KRAKEN_SMP_SWITCH_CHECK(c)
   wrmsr(kFsBaseMSR, reinterpret_cast<uint64_t>(t));
   c.current = t;
@@ -711,7 +711,7 @@ extern "C" void ThreadPreemptCheck(const uint64_t* frame, uint64_t work KRAKEN_D
    woken threads join the queue, the thread goes back on it, and the
    queue's pick runs (picked again here: the decision's may be stale). */
 extern "C" [[noreturn]] void ThreadPreempted() {
-  Cpu& c = ThisCpu(); KRAKEN_DRIVE_SWITCH_OUT(c);
+  Cpu& c = ThisCpu(); KRAKEN_DRIVE_SWITCH_OUT(c); KRAKEN_DT_OUT(c, 1)
   SccTcb* self = c.current;
   ++c.save_held;
   self->state = kThreadRunnable;
@@ -741,8 +741,8 @@ extern "C" void ThreadYieldAtReturn() {
   bool renewed = RqCharge(&c.rq, rdtsc());  // before any join: V counts its service
   DrainWakes(c);
   if (renewed || c.slice_entry.queued == 0) ArmSlice(c);
-  if (!RqWouldSwitch(&c.rq) KRAKEN_STOP_FORCED) { KRAKEN_DRIVE_YIELD_STAYS(c); return; }
-  SccTcb* self = CurrentTcb(); KRAKEN_DRIVE_SWITCH_OUT(c);
+  if (!RqWouldSwitch(&c.rq) KRAKEN_STOP_FORCED) { KRAKEN_DRIVE_YIELD_STAYS(c); KRAKEN_DT_STAYS(c) return; }
+  SccTcb* self = CurrentTcb(); KRAKEN_DRIVE_SWITCH_OUT(c); KRAKEN_DT_OUT(c, 2)
   StatAdd(&St().yields, 1);
   SaveControl(self);
   self->state = kThreadRunnable;
@@ -1145,7 +1145,7 @@ void DriveCycleStart(Cpu& c) {
    With 0, out[0] is rip exactly when the thread is at a safe point. */
 int DriveStops(Cpu& c, uint64_t rip, uint64_t rbp, uint64_t rsp, uint64_t* out) {
   out[0] = 0;
-  int n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2);
+  int n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2); KRAKEN_DT_LOOKUP(c)
   if (n == kSccGcNoBlock) {
     ++c.drive_tramp;
     return -1;
@@ -1268,7 +1268,7 @@ bool DriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
    no #DB can come while an IST 1 frame is live (stub_x64.cc, the IST
    comment). */
 extern "C" void DriveStop(const uint64_t* frame, uint64_t rbp) {
-  Cpu& c = ThisCpu();
+  Cpu& c = ThisCpu(); KRAKEN_DT_STOP(c)
   SccTcb* t = c.current;
   const uint64_t dr6 = ReadDr6();
   ClearDr6();

@@ -273,7 +273,7 @@ uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
   QuiesceHandedOutInterrupts(); ReportHeldMessages(); StopHandedOutInterrupts(); KRAKEN_UNIT_STOP_ROUND()  // irq_x64.h; pci_x64.h: masked, taken, held, then off
   StackReport();
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
-  ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DOM_THREAD_REPORT();
+  ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DT_REPORT() KRAKEN_DOM_THREAD_REPORT();
   if (readgsqword(offsetof(Cpu, park_calls)) != 0) {
     DisplayString("park: calls ");
     DisplayUint64(readgsqword(offsetof(Cpu, park_calls)));

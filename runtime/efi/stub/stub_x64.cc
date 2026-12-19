@@ -1914,7 +1914,7 @@ uint64_t gParkTestTicks = 0;
 
 // True when the interrupt is to be ended: isr_standard_stub (entry.asm) then
 // writes the EOI, after this returns.
-extern "C" bool InterruptStub(uint64_t vector) {
+extern "C" bool InterruptStub(uint64_t vector) { KRAKEN_DT_IRQ()
 #if KRAKEN_IRQ_SELFTEST
   if (vector == 0x51 || vector == 0x52) {
     auto lapic = (uint32_t* volatile)readgsqword(offsetof(Cpu, lapic));

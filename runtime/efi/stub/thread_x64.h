@@ -688,4 +688,41 @@ extern uint64_t gSpawnNegDropArm, gSpawnNegDropped;
 #define KRAKEN_SPAWN_NEG_DROP_WAKE(home, c)
 #endif
 
+// DRIVE_TIMING=1 (build.sh; drive_timing_x64.cc): TSC probes on the drive's
+// path, one drive at a preemption by part: the interrupt's entry (InterruptStub), the
+// last lookup (DriveStops), the decision with the drive armed
+// (ThreadPreemptCheck, through KRAKEN_DRIVE_START), the stop (DriveStop),
+// the switch-out kind (ThreadPreempted 1, ThreadYieldAtReturn 2) and the
+// switch in (Resume), kept as per-CPU histograms and printed after the
+// drive's lines. Hooks on existing lines, empty without it.
+#if defined(KRAKEN_DRIVE_TIMING) && KRAKEN_DRIVE_TIMING
+struct Cpu;  // x64.h
+void DtIrq();
+void DtLookup(Cpu& c);
+bool DtDriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp);
+void DtStop(Cpu& c);
+void DtOut(Cpu& c, uint32_t kind);
+void DtStays(Cpu& c);
+void DtSwitch(Cpu& c);
+void DtReport();
+#undef KRAKEN_DRIVE_START
+#define KRAKEN_DRIVE_START(c, t, frame) \
+  if (DtDriveStart(c, t, frame, rbp)) return;
+#define KRAKEN_DT_IRQ() DtIrq();
+#define KRAKEN_DT_LOOKUP(c) DtLookup(c);
+#define KRAKEN_DT_STOP(c) DtStop(c);
+#define KRAKEN_DT_OUT(c, k) DtOut(c, k);
+#define KRAKEN_DT_STAYS(c) DtStays(c);
+#define KRAKEN_DT_SWITCH(c) DtSwitch(c);
+#define KRAKEN_DT_REPORT() DtReport();
+#else
+#define KRAKEN_DT_IRQ()
+#define KRAKEN_DT_LOOKUP(c)
+#define KRAKEN_DT_STOP(c)
+#define KRAKEN_DT_OUT(c, k)
+#define KRAKEN_DT_STAYS(c)
+#define KRAKEN_DT_SWITCH(c)
+#define KRAKEN_DT_REPORT()
+#endif
+
 #endif  // KRAKEN_EFI_THREAD_X64_H_

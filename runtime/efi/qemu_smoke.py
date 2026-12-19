@@ -647,6 +647,56 @@ SCHED_DRIVE = False
 SCHED_MIN_BLOCKS = 1
 SCHED_NO_REDRIVE = False
 SCHED_WD_KSPIN = 0
+# --drive-timing (with --drive, --drive-never or --drive-in-cycle): DRIVE_TIMING=1's image (-dtime, after the
+# drive's suffixes; stub/drive_timing_x64.cc): eleven "dtime: ..." lines follow the drive's. Checked: no sample
+# out of order and none without its interrupt's time; the drive totals count every stop on every recorded CPU
+# (all CPUs, when no more than 8) less the mid-block dispatches' (not timed); with never, no drive part; with
+# always, at least one stop.
+DRIVE_TIMING = False
+DTIME_PARTS = ("drive entry-lookup", "drive arm", "drive run-to-stop", "drive stop-switch", "drive total",
+               "immediate total", "routine-end total", "re-drive-save total")
+
+
+def dtime_check(serial):
+    """--drive-timing: the probes' lines. (ok, lines)."""
+    head = re.search(r"^dtime: cpus ([0-9a-f]+) \(recorded ([0-9a-f]+)\), ticks per second ([0-9a-f]+), "
+                     r"skipped hooks ([0-9a-f]+)$", serial, re.M)
+    parts = {}
+    for name in DTIME_PARTS:
+        m = re.search(r"^dtime: %s: n ([0-9a-f]+), least ([0-9a-f]+), mean ([0-9a-f]+), median ([0-9a-f]+), "
+                      r"p99\.9 ([0-9a-f]+), worst ([0-9a-f]+)$" % re.escape(name), serial, re.M)
+        if m:
+            parts[name] = [int(m.group(k), 16) for k in range(1, 7)]
+    cnt = re.search(r"^dtime: drives ([0-9a-f]+), stops ([0-9a-f]+), immediate ([0-9a-f]+), routine ends ([0-9a-f]+), "
+                    r"re-drive saves ([0-9a-f]+), trampolines ([0-9a-f]+), re-driven ([0-9a-f]+), abandoned ([0-9a-f]+), "
+                    r"other switches ([0-9a-f]+), order bad ([0-9a-f]+), no t0 ([0-9a-f]+), "
+                    r"decisions in a cycle ([0-9a-f]+)$", serial, re.M)
+    every = re.search(r"^dtime: drive stops on every CPU ([0-9a-f]+), of them mid-block dispatches' \(not timed\) "
+                      r"([0-9a-f]+)$", serial, re.M)
+    if head is None or cnt is None or every is None or len(parts) != len(DTIME_PARTS):
+        return False, ["dtime: lines missing (%d of %d parts)" % (len(parts), len(DTIME_PARTS))]
+    cpus, rec = int(head.group(1), 16), int(head.group(2), 16)
+    c = [int(cnt.group(k), 16) for k in range(1, 13)]
+    stops, order_bad, no_t0 = c[1], c[9], c[10]
+    stops_all = int(every.group(1), 16) - int(every.group(2), 16)  # the timed stops: not the mid-block dispatches'
+
+    ok = order_bad == 0 and no_t0 == 0
+    ok = ok and parts["drive total"][0] == stops and all(parts[p][0] == stops for p in DTIME_PARTS[:4])
+    ok = ok and parts["immediate total"][0] == c[2] and parts["routine-end total"][0] == c[3]
+    ok = ok and parts["re-drive-save total"][0] == c[4]
+    for name, (n, least, mean, med, p999, worst) in parts.items():
+        ok = ok and (n == 0 or least <= med <= p999 <= worst and least <= mean <= worst)
+    if rec == cpus:
+        ok = ok and stops == stops_all
+    if DRIVE == "never":
+        ok = ok and c[0] == 0 and stops == 0 and c[2] > 0
+    elif DRIVE == "always":
+        ok = ok and stops > 0
+    lines = ["dtime: cpus %d recorded %d, stops %d (every CPU %d), immediate %d, order bad %d, no t0 %d: %s" %
+             (cpus, rec, stops, stops_all, c[2], order_bad, no_t0, "ok" if ok else "WRONG")]
+    lines += ["dtime: %s: n %d least %d median %d p99.9 %d worst %d ticks" % (k, v[0], v[1], v[3], v[4], v[5])
+              for k, v in parts.items() if v[0]]
+    return ok, lines
 DRIVE_LINE5 = (r"^drive: sched slices ([0-9a-f]+), blocks ([0-9a-f]+), interrupt-end starts ([0-9a-f]+), "
                r"dispatch arms ([0-9a-f]+), return arms ([0-9a-f]+), nothing to arm ([0-9a-f]+), watchdog checks ([0-9a-f]+), "
                r"kernel skips ([0-9a-f]+)$")
@@ -1150,6 +1200,7 @@ def image_dir(isa, nic):
                         {None: "", "on": "-step", "all": "-stepall", "refuse": "-steprefuse"}[DRIVE_STEP] +
                         {None: "", "force": "-pforce", "both": "-pboth"}[DRIVE_PROBE] +
                         ("-sched" if SCHED_DRIVE else "") + {0: "", 1: "-wdkspin", 2: "-wdkspin2"}[SCHED_WD_KSPIN] +
+                        ("-dtime" if DRIVE_TIMING else "") +
                         ("-nouperms" if isa == "x64" and not UNIT_PERMS else "") +
                         ("-upermtest%d" % UNIT_PERM_TEST if UNIT_PERM_TEST else "") +
                         ("-upneg%d" % UNIT_PERMS_NEG if UNIT_PERMS_NEG in (1, 2) else "") +  # 3: the default image
@@ -3719,6 +3770,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
             drive_rows += r"drive: probe [^\n]*\s+"
         if SCHED_DRIVE:
             drive_rows += r"drive: sched [^\n]*\s+"
+        if DRIVE_TIMING:
+            drive_rows += r"(?:dtime: [^\n]*\s+){11}"
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes
@@ -3743,6 +3796,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if DRIVE:
             drive_ok, drive_lines = drive_check(serial)
             unit_ok, unit_lines = unit_ok and drive_ok, unit_lines + drive_lines
+            if DRIVE_TIMING:
+                dt_ok, dt_lines = dtime_check(serial)
+                unit_ok, unit_lines = unit_ok and dt_ok, unit_lines + dt_lines
     else:
         expected = AFTER_BANNER[isa].replace("DRIVE_ROWS", "").replace("STOP_ROWS", "")
     ok = i >= 0 and re.search(expected, after) is not None and cpu_ok and unit_ok
@@ -4633,6 +4689,11 @@ def main():
         if flag in args:
             DRIVE = mode
             args.remove(flag)
+    if "--drive-timing" in args:
+        args.remove("--drive-timing")
+        globals()["DRIVE_TIMING"] = True
+        if DRIVE is None:
+            sys.exit("qemu_smoke: --drive-timing needs --drive, --drive-never or --drive-in-cycle")
     if "--drive-min-stops" in args:
         k = args.index("--drive-min-stops")
         DRIVE_MIN_STOPS = int(args[k + 1])
