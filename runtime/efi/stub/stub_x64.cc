@@ -1762,8 +1762,8 @@ static __attribute__((noinline)) uint64_t DeepFrame(uint64_t floor) {
 // mode 10b, IA32_TSC_DEADLINE; SDM Vol. 3A 13.5.4.1) and TIMER_LAPIC=1
 // (build.sh) does not force the other; otherwise the LAPIC one-shot, with
 // the count for one period measured against the TSC: the median of five
-// 1 ms windows (LapicCalibrate), then checked by the shortest of three
-// 1 ms one-shots timed in TSC ticks (LapicCheck), recalibrated once if it
+// 1 ms windows (LapicCalibrate), then checked by a long one-shot read
+// twice in flight (LapicCheck), recalibrated once if it
 // is off by more than 10%. A single short window could be stretched by a stall between the
 // spin's end and the count's read (QEMU TCG: the vCPU descheduled), and
 // every one-shot of the boot then fired late in proportion.
@@ -1823,22 +1823,47 @@ static uint32_t LapicCalibrate(volatile uint32_t* lapic) {
   return v[kWindows / 2] == 0 ? 1 : static_cast<uint32_t>(v[kWindows / 2] > 0xFFFFFFFFu ? 0xFFFFFFFFu : v[kWindows / 2]);
 }
 
-// Three 1 ms one-shots at gTickCount, each timed in TSC ticks until the
-// count reaches 0 (the LVT masked: no interrupt): the shortest, in percent
-// of 1 ms. A stall while one is timed (QEMU TCG: the vCPU descheduled) only
-// lengthens that one; a count calibrated too high lengthens all three.
+// Three samples, each a 100 ms one-shot (the LVT masked: no interrupt)
+// read twice in flight at least 2 ms apart, each read bracketed by TSC
+// reads: the count's drop between the reads, against the TSC between the
+// brackets' midpoints, gives the length of 1 ms of count, in percent of
+// 1 ms. The arm's latency is not in it, and a stall between the reads
+// (QEMU TCG: the vCPU descheduled) only widens the window, as both clocks
+// run on; a stall inside a bracket widens that bracket, so the sample with
+// the narrowest brackets is used. Only a stall rejects a sample: one
+// whose window passed 1 s, or whose one-shot expired (count 0) at least
+// 90 ms after the arm; 0 if all three are. One that expired sooner (the
+// count more than 10% fast) or whose count did not drop (the LAPIC not
+// counting) reads as far off (10 ms). A count calibrated too high
+// lengthens every sample.
 static uint64_t LapicCheck(volatile uint32_t* lapic) {
-  const uint64_t ms = gTicksPerSecond / 1000, limit = 10 * ms;
-  uint64_t shortest = ~uint64_t{0};
+  const uint64_t ms = gTicksPerSecond / 1000;
+  const uint64_t per_ms = uint64_t{gTickCount} * (kTickHz / 1000);
+  const uint64_t want = uint64_t{gTickCount} * (kTickHz / 10);
+  const uint32_t initial = want > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<uint32_t>(want);
+  uint64_t best_slack = ~uint64_t{0}, best = 0;
   for (int i = 0; i < 3; ++i) {
-    const uint64_t start = rdtsc();
-    ApicWrite(lapic, kLapicTimerInitialCount, gTickCount * static_cast<uint32_t>(kTickHz / 1000));
-    while (ApicRead(lapic, kLapicTimerCurrentCount) != 0 && rdtsc() - start < limit) cpu_relax();
-    const uint64_t took = rdtsc() - start;
+    const uint64_t armed = rdtsc();
+    ApicWrite(lapic, kLapicTimerInitialCount, initial);
+    const uint64_t t0a = rdtsc();
+    const uint64_t c0 = ApicRead(lapic, kLapicTimerCurrentCount);
+    const uint64_t t0b = rdtsc();
+    while (rdtsc() - t0b < 2 * ms) cpu_relax();
+    const uint64_t t1a = rdtsc();
+    const uint64_t c1 = ApicRead(lapic, kLapicTimerCurrentCount);
+    const uint64_t t1b = rdtsc();
     ApicWrite(lapic, kLapicTimerInitialCount, 0);
-    if (took < shortest) shortest = took;
+    const uint64_t took = (t1a + t1b) / 2 - (t0a + t0b) / 2;
+    if (c1 == 0 ? t1b - armed < 90 * ms : c1 >= c0) return 10 * 100;
+    if (c1 == 0 || took > gTicksPerSecond) continue;
+    const uint64_t slack = (t0b - t0a) + (t1b - t1a);
+    if (slack >= best_slack) continue;
+    best_slack = slack;
+    // The window in hundredths of a percent of 1 ms (at most 10^7, as it
+    // is at most 1 s), times per_ms (below 2^36): below 2^60.
+    best = took * 10000 / ms * per_ms / ((c0 - c1) * 100);
   }
-  return shortest * 100 / ms;
+  return best;
 }
 
 // The BSP's timer, unarmed: the mode (and for the LAPIC one-shot the count
@@ -1856,18 +1881,30 @@ static void TimerSetup(volatile uint32_t* lapic) {
   } else {
     ApicWrite(lapic, kLapicLvtTimer, kTimerVector | kLapicDisable);
     gTickCount = LapicCalibrate(lapic);
+    // No clean sample (LapicCheck 0) keeps the count: the check could not
+    // see the LAPIC, which says nothing against the calibration. Only a
+    // stalled vCPU rejects all three samples, so on bare metal this should
+    // never print; treat it as a finding.
     uint64_t pct = LapicCheck(lapic);
-    bool ok = pct >= 90 && pct <= 110;
-    DisplayString("timer: LAPIC one-shot: the shortest of three 1 ms one-shots took ");
-    DisplayUint64(pct);
-    DisplayString(ok ? "% of 1 ms (hex): ok\n" : "% of 1 ms (hex): off by more than 10%, calibrating again\n");
+    bool ok = pct == 0 || (pct >= 90 && pct <= 110);
+    if (pct == 0) {
+      DisplayString("timer: LAPIC one-shot: no clean sample of three in flight; keeping the count\n");
+    } else {
+      DisplayString("timer: LAPIC one-shot: 1 ms of count, of the least disturbed of three samples in flight, took ");
+      DisplayUint64(pct);
+      DisplayString(ok ? "% of 1 ms (hex): ok\n" : "% of 1 ms (hex): off by more than 10%, calibrating again\n");
+    }
     if (!ok) {
       gTickCount = LapicCalibrate(lapic);
       pct = LapicCheck(lapic);
-      ok = pct >= 90 && pct <= 110;
-      DisplayString("timer: LAPIC one-shot: the shortest of three 1 ms one-shots took ");
-      DisplayUint64(pct);
-      DisplayString(ok ? "% of 1 ms (hex): ok\n" : "% of 1 ms (hex): STILL OFF; one-shots will fire early or late in proportion\n");
+      ok = pct == 0 || (pct >= 90 && pct <= 110);
+      if (pct == 0) {
+        DisplayString("timer: LAPIC one-shot: no clean sample of three in flight; keeping the count\n");
+      } else {
+        DisplayString("timer: LAPIC one-shot: 1 ms of count, of the least disturbed of three samples in flight, took ");
+        DisplayUint64(pct);
+        DisplayString(ok ? "% of 1 ms (hex): ok\n" : "% of 1 ms (hex): STILL OFF; one-shots will fire early or late in proportion\n");
+      }
     }
     ApicWrite(lapic, kLapicLvtTimer, kTimerVector);
   }
