@@ -31,7 +31,19 @@
  * U15 experiment: same image otherwise). kWa is the input table: every row
  * names its Linux source. 2 draws the cube with cull NONE (the hidden
  * faces, drawn last, cover the visible ones); 3 flips one bit of a kernel
- * pin (the image refuses before any GT write); 4 leaves the render copy out.
+ * pin (the image refuses before any GT write); 4 leaves the render copy out;
+ * 5 clears 3DSTATE_PS_BLEND's Has Writeable RT, the form that ran on the
+ * board on 12-19: the windower dispatches no pixel shader thread without it
+ * (Vol 9, 3DSTATE_WM, WM_INT::ThreadDispatchEnable), so nothing is drawn
+ * while both breadcrumbs still land (the control).
+ *
+ * The breadcrumbs only say that the commands ran, so the image also checks
+ * the result: pipeline statistics around each draw (PS_INVOCATION_COUNT and
+ * CL_INVOCATION_COUNT, stored by MI_STORE_REGISTER_MEM into the status
+ * page) and CPU reads of buffer B through the aperture before the flip (the
+ * render copy: three pixels against their source; the cube: one pixel of
+ * each visible face against its colour). The summary's "yes" for either
+ * draw needs its pixels, not only its breadcrumb.
  */
 
 #if !defined(KRAKEN_GB6_TEST) || !defined(KRAKEN_GB6_KERNELS)
@@ -103,6 +115,12 @@ constexpr uint32_t kCtxRcs = 6;
 constexpr uint64_t kRcsCrumbMs = 3000;
 constexpr uint32_t kCrumbW2 = 0x00D4A3C6u, kCrumbCube = 0x00D4A3C7u;
 constexpr uint32_t kCrumbW2Off = 0x180, kCrumbCubeOff = 0x190, kScratchOff = 0x1C0;
+// Pipeline statistics (Vol 2c: PS_INVOCATION_COUNT 0x2348, p. 1027;
+// CL_INVOCATION_COUNT 0x2338, p. 230), counted while 3DSTATE_WM's and
+// 3DSTATE_CLIP's Statistics Enable are set. Three snapshots of 16 bytes
+// (PS low, PS high, CL low) at kStatOff: before the render copy, after it,
+// after the cube.
+constexpr uint32_t kPsInvocations = 0x2348, kClInvocations = 0x2338, kStatOff = 0x200;
 // The render copy: 512 x 512 from the square (its top-left at kOx, kOy) to the right of
 // it. The sampler surface is a 1024 x 512 window of B whose base is
 // 64-byte aligned (x 96), so the source starts at texel 4.
@@ -110,6 +128,21 @@ constexpr uint32_t kSrcX0 = 96, kW2 = 512, kW2Sx = kOx - kSrcX0, kW2Dx = 760, kW
 // The cube: E5b's 64 x 64 projection scaled by 8, at (kCubeX, kCubeY).
 constexpr uint32_t kCubeX = 1336, kCubeY = 100, kCubeScale = 8;
 constexpr uint32_t kMinW = 1760, kMinH = 640;
+// The pixel checks, chosen so that a render target displaced by 3 or more
+// pixels in any direction fails at least one of them (the same holds for
+// the cube within 8 pixels), while the source keeps a 2-pixel margin around
+// each probe (sampling or rasterization rounding cannot move a probe's
+// colour). The render copy at (i, j) inside the copy, against its source
+// B(kOx + i, kOy + j): a probe in a gap, and one 2 pixels inside each of
+// four block edges (top, bottom, left, right). Every source differs from
+// the fill the destination holds before the draw. The cube: the centre of
+// each face that cull BACK keeps (-x green, +y blue, +z magenta), and three
+// probes 2 pixels inside face edges, as gb6_ref.py's rasterization of the
+// same vertices gives them.
+constexpr uint32_t kCopyN = 5, kCubeN = 6;
+constexpr uint32_t kCopyProbe[kCopyN][2] = {{16, 16}, {300, 34}, {300, 189}, {418, 300}, {189, 340}};
+constexpr uint32_t kCubeProbe[kCubeN][3] = {{1472, 324, 0x00FF00u}, {1605, 225, 0x0000FFu}, {1685, 428, 0xFF00FFu},
+                                            {1434, 233, 0x00FF00u}, {1564, 310, 0x0000FFu}, {1749, 271, 0xFF00FFu}};
 // E5b's cube (tools/gfxdev/test/guest/rcs.c CUBE_V): 36 vertices (x, y,
 // face), the visible faces first, clockwise on the screen.
 constexpr uint8_t kCubeV[36][3] = {
@@ -129,6 +162,9 @@ struct Rcs {
   uint32_t w, h, pitch;
   uint32_t wa_ctx, wa_eng, wm_chicken2;
   bool fw, ran, ctx_on, w2, cube, cat, off, skipped;
+  bool w2_px, cube_px;  // the pixel checks passed
+  uint64_t copy_ps, cube_ps;  // pixels dispatched to the pixel shader per draw
+  uint32_t copy_src[kCopyN], copy_before[kCopyN];
   uint32_t *lrc, *ring, *kern, *dyn, *ssb, *vb, *ppgtt;  // WB staging
 };
 Rcs gR;
@@ -314,6 +350,19 @@ struct Emit {
     for (uint32_t i = 1; i < len; ++i) (*this)(v ? v[i - 1] : 0);
   }
   void State1(uint32_t sub, uint32_t v1, uint32_t op = 0) { S(sub, 2, &v1, op); }
+  // MI_STORE_REGISTER_MEM, 4 dwords, to a GGTT address (bit 22).
+  void Srm(uint32_t reg, uint32_t ggtt) {
+    (*this)(0x24u << 23 | 1u << 22 | 2);
+    (*this)(reg);
+    (*this)(ggtt);
+    (*this)(0);
+  }
+  // One statistics snapshot (kStatOff).
+  void Stats(uint32_t ggtt) {
+    Srm(kPsInvocations, ggtt);
+    Srm(kPsInvocations + 4, ggtt + 4);
+    Srm(kClInvocations, ggtt + 8);
+  }
   // PIPE_CONTROL, 6 dwords, post-sync QWord to a GGTT address (bit 24, 14) and CS stall (20).
   void Pc(uint32_t dw0, uint32_t f, uint32_t ggtt, uint32_t v) {
     (*this)(0x7A000004u | dw0);
@@ -350,7 +399,8 @@ void Draw(Emit& e, bool cube) {
   e.S(17, 10, nullptr);               // GS off
   e.S(29, 11, nullptr);               // DS off
   e.S(30, 5, nullptr);                // STREAMOUT off
-  e.S(18, 4, nullptr);                // CLIP off; provoking vertex 0
+  static const uint32_t clip[3] = {1u << 10};  // CLIP off; statistics; provoking vertex 0
+  e.S(18, 4, clip);
   static const uint32_t sbe[5] = {3u << 28 | 1u << 22 | 1u << 11 | 1u << 5};  // 1 attribute
   e.S(31, 6, sbe);
   e.S(81, 11, nullptr);               // SBE_SWIZ: identity
@@ -358,12 +408,14 @@ void Draw(Emit& e, bool cube) {
   uint32_t ras[4] = {cull << 16};
   e.S(80, 5, ras);
   e.S(19, 4, nullptr);                // SF: viewport transform off
-  e.State1(20, 1u << 11);                 // WM: perspective pixel barycentrics
+  e.State1(20, 1u << 31 | 1u << 11);  // WM: statistics, perspective pixel barycentrics
   // PS: kernel, SIMD16, 64 threads per PSD (Mesa's gen12 value, not measured here), GRF start 6.
   uint32_t ps[11] = {cube ? kKernFlat : 0, 0, 0, 0, 0, 63u << 23 | 2, 6u << 16};
   e.S(32, 12, ps);
   e.State1(79, 1u << 31 | 1u << 8);       // PS_EXTRA: valid, attributes
-  e.State1(77, 0);                        // PS_BLEND
+  // PS_BLEND: Has Writeable RT, blending off. Without it no PS thread is
+  // dispatched (GB6_TEST=5, the 12-19 board form).
+  e.State1(77, KRAKEN_GB6_TEST == 5 ? 0 : 1u << 30);
   uint32_t zs[3] = {0};
   e.S(78, 4, zs);                     // WM_DEPTH_STENCIL off
   static const uint32_t nul[7] = {7u << 29};  // SURFTYPE_NULL
@@ -409,6 +461,7 @@ uint32_t RcsRing() {
   e.Pc(0, (1u << 29) | (1u << 18) | (1u << 11) | (1u << 10) | (1u << 4) | (1u << 3) | (1u << 2),
        hwsp + kScratchOff, 0x11);
   e((0x05u << 23) | (1u << 8));       // pre-parser on
+  e.Stats(hwsp + kStatOff);
   if (kWaOn && gR.wa_ctx != 0) {
     e(0x11000000u | (2 * gR.wa_ctx - 1));  // MI_LOAD_REGISTER_IMM
     for (uint32_t i = 0; i < kWaN; ++i) {
@@ -424,10 +477,12 @@ uint32_t RcsRing() {
   if (KRAKEN_GB6_TEST != 4) {
     Draw(e, false);
     e.Pc(1u << 9, flush, hwsp + kScratchOff + 8, 0x22);
-    e.Pc(0, 0, hwsp + kCrumbW2Off, kCrumbW2);
   }
+  e.Stats(hwsp + kStatOff + 16);
+  if (KRAKEN_GB6_TEST != 4) e.Pc(0, 0, hwsp + kCrumbW2Off, kCrumbW2);
   Draw(e, true);
   e.Pc(1u << 9, flush, hwsp + kScratchOff + 16, 0x33);
+  e.Stats(hwsp + kStatOff + 32);
   e.Pc(0, 0, hwsp + kCrumbCubeOff, kCrumbCube);
   if (e.n & 1) e(0);
   return e.n;
@@ -454,6 +509,64 @@ void RcsLrc(uint32_t tail) {
   uint64_t pml4 = RPhys(kRPpgtt);
   s[0x31] = static_cast<uint32_t>(pml4 >> 32);
   s[0x33] = static_cast<uint32_t>(pml4);
+}
+
+// A pixel of buffer B (B8G8R8A8: 0x..RRGGBB), read by the CPU through the
+// aperture (BuildBuffer's mapping), before the flip.
+uint32_t BPixel(uint32_t x, uint32_t y) {
+  return GfxMmioRead32(gFlip.aperture + (gFlip.b_index << 12) + uint64_t{y} * gR.pitch + 4 * x) & 0xFFFFFFu;
+}
+
+// Before the submission: the render copy's sources and what its
+// destinations hold.
+void PixelsBefore() {
+  for (uint32_t k = 0; k < kCopyN; ++k) {
+    gR.copy_src[k] = BPixel(kOx + kCopyProbe[k][0], kOy + kCopyProbe[k][1]);
+    gR.copy_before[k] = BPixel(kW2Dx + kCopyProbe[k][0], kW2Dy + kCopyProbe[k][1]);
+  }
+}
+
+// After both breadcrumbs: the statistics and the pixel checks, as a block
+// held on the screen for 2 s before and after (the board is read from a
+// recording), each line with its own prefix.
+void PixelsAfter() {
+  uint64_t ps[3], cl[3];
+  for (uint32_t k = 0; k < 3; ++k) {
+    ps[k] = Uc32(gW.l.hwsp, kStatOff + 16 * k) | uint64_t{Uc32(gW.l.hwsp, kStatOff + 16 * k + 4)} << 32;
+    cl[k] = Uc32(gW.l.hwsp, kStatOff + 16 * k + 8);
+  }
+  gR.copy_ps = ps[1] - ps[0];
+  gR.cube_ps = ps[2] - ps[1];
+  uint32_t match = 0, informative = 0;
+  for (uint32_t k = 0; k < kCopyN; ++k) {
+    match += BPixel(kW2Dx + kCopyProbe[k][0], kW2Dy + kCopyProbe[k][1]) == gR.copy_src[k] ? 1 : 0;
+    informative += gR.copy_src[k] != gR.copy_before[k] ? 1 : 0;
+  }
+  // Every probe must match, and every probe must be one the draw changes.
+  gR.w2_px = KRAKEN_GB6_TEST != 4 && match == kCopyN && informative == kCopyN;
+  uint32_t got[kCubeN], cube_match = 0;
+  for (uint32_t k = 0; k < kCubeN; ++k) {
+    got[k] = BPixel(kCubeProbe[k][0], kCubeProbe[k][1]);
+    cube_match += got[k] == kCubeProbe[k][2] ? 1 : 0;
+  }
+  gR.cube_px = KRAKEN_GB6_TEST != 2 && cube_match == kCubeN;
+  WaitMsec(2000);
+  SayHex("gb6stat: (hex) copy ps ", gR.copy_ps, "");
+  SayHex(" cl ", cl[1] - cl[0], "");
+  SayHex("; cube ps ", gR.cube_ps, "");
+  SayHex(" cl ", cl[2] - cl[1]);
+  Say(KRAKEN_GB6_TEST == 4 ? "gb6copy: not drawn" : gR.w2_px ? "gb6copy: PASS" : "gb6copy: FAIL");
+  SayHex(" (hex) pixels matching their source ", match, "");
+  SayHex(" of ", kCopyN, "");
+  SayHex(", sources differing from the destination before ", informative);
+  Say(KRAKEN_GB6_TEST == 2 ? "gb6cube: not checked (cull NONE)" : gR.cube_px ? "gb6cube: PASS" : "gb6cube: FAIL");
+  SayHex(" (hex) pixels matching ", cube_match, "");
+  SayHex(" of ", kCubeN, "");
+  SayHex("; face centres ", got[0], "");
+  SayHex(" ", got[1], "");
+  SayHex(" ", got[2], "");
+  Say(", want ff00 ff ff00ff\n");
+  WaitMsec(2000);
 }
 
 bool WaitCrumb(uint32_t off, uint32_t v) {
@@ -505,6 +618,8 @@ void RcsRun() {
   Put(gR.base + kRPpgtt, gR.ppgtt, 0, RcsPpgttPages(gFlip.b_pages));
   UcW32(gW.l.hwsp, kCrumbW2Off, 0);
   UcW32(gW.l.hwsp, kCrumbCubeOff, 0);
+  for (uint32_t i = 0; i < 12; ++i) UcW32(gW.l.hwsp, kStatOff + 4 * i, 0);
+  PixelsBefore();
   SayHex("gb6: ring dwords ", n, "");
   SayHex(", W2 512 x 512 from ", kOx, "");
   SayHex(",", kOy, "");
@@ -549,6 +664,7 @@ void RcsRun() {
   Say("\ngb6: ");
   SayHex("EXECLIST_STATUS ", R(kRcsElStatus), "");
   SayHex(", RING_FAULT ", R(kRingFault));
+  PixelsAfter();
 }
 
 // T: after GB-5's teardown (GuC reset first): the render engine reset, forcewake released.
@@ -565,10 +681,20 @@ void RcsSummary() {
   Say(", render context ");
   Say(gR.skipped ? "skipped" : gR.ctx_on ? "enabled" : "no");
   Say(", W2 ");
-  Say(KRAKEN_GB6_TEST == 4 ? "not drawn" : gR.w2 ? "yes" : "no");
+  Say(KRAKEN_GB6_TEST == 4 ? "not drawn" : gR.w2 && gR.w2_px ? "yes" : gR.w2 ? "NO (breadcrumb, pixels wrong)" : "no");
   Say(", cube ");
-  Say(gR.cube ? "yes" : "no");
+  Say(KRAKEN_GB6_TEST == 2 ? (gR.cube ? "breadcrumb (pixels not checked)" : "no")
+                           : gR.cube && gR.cube_px ? "yes" : gR.cube ? "NO (breadcrumb, pixels wrong)" : "no");
   Say(", CAT ");
   Say(gR.cat ? "yes" : "no");
   Say(gR.off || !gR.ran ? "\n" : ", not deregistered\n");
+  // The one held summary line (the final screen stays up).
+  Say("KRAKEN GB6B SUMMARY: copy ");
+  Say(KRAKEN_GB6_TEST == 4 ? "not drawn" : gR.w2 && gR.w2_px ? "PASS" : "FAIL");
+  Say(", cube ");
+  Say(KRAKEN_GB6_TEST == 2 ? "not checked" : gR.cube && gR.cube_px ? "PASS" : "FAIL");
+  SayHex(", (hex) ps copy ", gR.copy_ps, "");
+  SayHex(" cube ", gR.cube_ps, "");
+  Say(gR.cat ? ", CAT yes" : ", CAT no");
+  Say(KRAKEN_GB6_TEST == 5 ? ", control (no writeable render target)\n" : "\n");
 }
