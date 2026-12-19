@@ -1253,6 +1253,13 @@ esac
 if [ "$K4_NEG_N" != 0 ] && [ "$DOM_SELFTEST" != 4 ]; then
   echo "K4_NEG goes with DOM_SELFTEST=4" >&2; exit 2
 fi
+# K4_SLAB_STRICT=1 (with DOM_SELFTEST=4; -k4strict): the K4 storm also checks that no thread
+# stopped at its CPU's slab (for when every CPU has a slab as large as the unit's).
+K4_SLAB_STRICT=${K4_SLAB_STRICT:-0}
+case "$K4_SLAB_STRICT" in 0|1) ;; *) echo "K4_SLAB_STRICT: 0 or 1, not $K4_SLAB_STRICT" >&2; exit 2 ;; esac
+if [ "$K4_SLAB_STRICT" = 1 ] && [ "$DOM_SELFTEST" != 4 ]; then
+  echo "K4_SLAB_STRICT goes with DOM_SELFTEST=4" >&2; exit 2
+fi
 DOM_NEG=${DOM_NEG:-none}
 case "$DOM_NEG" in
   none) DOM_NEG_N=0 ;; handle_no_bit3) DOM_NEG_N=1 ;; spawn_home_self) DOM_NEG_N=2 ;; guard_no_target) DOM_NEG_N=3 ;;
@@ -1935,6 +1942,10 @@ isa_config() {
           if [ "$K4_NEG_N" != 0 ]; then
             d=$d-k4neg$K4_NEG_N
             cflags+=("-DKRAKEN_K4_NEG=$K4_NEG_N")
+          fi
+          if [ "$K4_SLAB_STRICT" = 1 ]; then
+            d=$d-k4strict
+            cflags+=("-DKRAKEN_K4_SLAB_STRICT=1")
           fi
         fi
         if [ "$DOM_SELFTEST" = 5 ]; then

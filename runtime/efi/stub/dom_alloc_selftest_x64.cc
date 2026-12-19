@@ -15,6 +15,12 @@
  * exit status (the failures). K4_NEG=no_room_test (KRAKEN_K4_NEG=1) skips
  * the room tests: the storm and brake checks must FAIL; K4_NEG=pool_charge
  * (2) charges pool takes to the domain: the pool check must FAIL.
+ * A storm thread on a CPU whose slab cannot hold its next object stops
+ * there (a slab stop: SccRtAlloc would PANIC, and K4's refill admits
+ * nothing for it), counted and printed ("slab stops"); the brake check
+ * leaves out the domains with one. K4_SLAB_STRICT=1
+ * (KRAKEN_K4_SLAB_STRICT) adds a check that there were none (for the
+ * per-CPU slabs).
  */
 #include "dom_alloc_selftest_x64.h"
 
@@ -87,18 +93,22 @@ uint64_t Bytes(uint64_t words) { return (8 * (1 + words) + 15) & ~uint64_t{15}; 
 
 /* SccRtAlloc's charge and bump for an object of `words` scalar words
    (k = 1, no trace words; k > 1 for the large ones), interrupts masked as
-   in the routine (which is never preempted). False: refused. */
-bool TestAlloc(uint64_t words, uint64_t k = 1) {
+   in the routine (which is never preempted). False: refused, by the
+   domain's charge, or (*slab_stop set) because this CPU's slab cannot hold
+   the object: SccRtAlloc would PANIC there, and K4's refill admits nothing
+   for such an object, so it is neither charged nor bumped. */
+bool TestAlloc(uint64_t words, uint64_t k = 1, bool* slab_stop = nullptr) {
   uint64_t h = 1 | words << kHeaderNShift;
   uint64_t bytes = (8 * (1 + k * words) + 15) & ~uint64_t{15};
   uint64_t f;
   __asm__ volatile("pushfq; popq %0; cli" : "=r"(f)::"memory");
-  bool ok = DomAllocCharge(h, k, bytes / 16);
-  if (ok) {
-    uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
-    writegsqword(offsetof(Cpu, small_alloc_slab), slab + bytes);
-  }
+  uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
+  uint64_t limit = readgsqword(offsetof(Cpu, small_alloc_slab_limit));
+  bool room = bytes <= limit - slab;
+  bool ok = room && DomAllocCharge(h, k, bytes / 16);
+  if (ok) writegsqword(offsetof(Cpu, small_alloc_slab), slab + bytes);
   if (f & 0x200) __asm__ volatile("sti" ::: "memory");
+  if (slab_stop != nullptr) *slab_stop = !room;
   return ok;
 }
 // Main's charge record := d (its ACTING; nullptr: back to HOME), the allowance dropped.
@@ -137,7 +147,7 @@ void WaitGo() {
 // 1. The storm: 6 threads, 2 per domain; those of domain 2 yield at every object.
 constexpr uint32_t kStorm = 6;
 constexpr uint64_t kStormBudget = 256 << 10;
-uint64_t gUsed[kStorm], gObjs[kStorm], gStopped[kStorm], gRefused[kStorm];
+uint64_t gUsed[kStorm], gObjs[kStorm], gStopped[kStorm], gRefused[kStorm], gSlabStop[kStorm];
 SccTcb* gStormTcb[kStorm];
 [[noreturn]] KRAKEN_SCC_ABI void Storm(uint64_t i) {
   WaitGo();
@@ -146,8 +156,9 @@ SccTcb* gStormTcb[kStorm];
   while (gUsed[i] < 2 * kStormBudget) {
     seed = seed * 6364136223846793005ull + 1442695040888963407ull;
     uint64_t words = 1 + (seed >> 33) % 255;  // 16 B to 2 KiB
-    if (!TestAlloc(words)) {
-      gRefused[i] = 1;
+    bool slab_stop = false;
+    if (!TestAlloc(words, 1, &slab_stop)) {
+      (slab_stop ? gSlabStop : gRefused)[i] = 1;
       break;
     }
     gUsed[i] += Bytes(words);
@@ -240,10 +251,17 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   uint64_t c1[4];
   DomTestAllocCounts(c1);
   bool storm = all && stopped, refused = storm, exact = storm, rc = storm;
+  uint64_t slab_stops = 0, braked = 0, checked = 0;
+  for (uint32_t i = 0; i < kStorm; ++i) slab_stops += gSlabStop[i];
   for (uint32_t j = 0; j < 3 && storm; ++j) {
     uint64_t used = gUsed[2 * j] + gUsed[2 * j + 1];
     uint64_t a = Alloc0(sd[j]);
     Info("domain: used, alloc", used, a);
+    exact = exact && a == used + 2 * kSlotStride;  // the stacks refunded at exit, the slots stay (never reused)
+    // A domain with a slab-stopped thread need not reach its budget: the brake check leaves it out.
+    if (gSlabStop[2 * j] || gSlabStop[2 * j + 1]) continue;
+    ++checked;
+    braked += 2;
     // The two slots stay charged; the stack of the domain's thread that
     // stopped first is refunded at its exit, so its sibling, still holding
     // its own stack, may go on into that room.
@@ -251,9 +269,9 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
     refused = refused && gRefused[2 * j] && gRefused[2 * j + 1];
     // At the last brake no more than one object (2 KiB) of room was left.
     refused = refused && used + 2 * kSlotStride + kSccStackBytes + 2048 + 16 > kStormBudget;
-    exact = exact && a == used + 2 * kSlotStride;  // the stacks refunded at exit, the slots stay (never reused)
     rc = rc && Load(&sd[j]->rc) != 0;
   }
+  Info("slab stops (threads), domains brake-checked", slab_stops, checked);
   Info("storm objects (threads 0, 5)", gObjs[0], gObjs[5]);
   Info("refills, brakes", c1[0] - c0[0], c1[2] - c0[2]);
   Check("storm (3 domains, 6 preemptible threads, 2 yielding at each object): admitted never past the budget "
@@ -261,10 +279,13 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
         storm && gDomViolations == 0);
   Check("storm: every thread stopped by its domain's brake within one object of the budget, rc set on each "
         "domain, SHORT_BUDGET to the hook",
-        refused && rc && c1[2] - c0[2] >= kStorm && gHookWhy == kDomAdmitShortBudget);
+        refused && rc && checked >= 1 && c1[2] - c0[2] >= braked && gHookWhy == kDomAdmitShortBudget);
   Check("storm: after the exits alloc = the bytes used + the slots exactly (allowances refunded at "
         "switch-out, interleaved domains charged only their own, stacks refunded to their records)",
         exact && DomTestSegRecords() == segs0);
+#if defined(KRAKEN_K4_SLAB_STRICT)
+  Check("storm: no thread stopped by its CPU's slab (K4_SLAB_STRICT: per-CPU slabs)", storm && slab_stops == 0);
+#endif
 
   // 2. Exact admission: a 64 KiB+ object and one larger than the allowance.
   DomRecord* e = nullptr;

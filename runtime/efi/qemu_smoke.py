@@ -1148,7 +1148,7 @@ def image_dir(isa, nic):
                         ("-pairneg" if PAIR_NEG else "") + ("-frneg" if FR_NEG else "") +
                         ("-k7neg1" if K7_NEG else "") +
                         ("-k5neg%d" % K5_NEG if K5_NEG else "") +
-                        ("-k4neg%d" % K4_NEG if K4_NEG else "") +
+                        ("-k4neg%d" % K4_NEG if K4_NEG else "") + ("-k4strict" if K4_SLAB_STRICT else "") +
                         ("-domneg%d" % DOM_NEG if DOM_NEG else "") +
                         ("-slotfault%d" % K10_SLOT_FAULT if K10_SLOT_FAULT else "") +
                         ("-healfault%d" % HEAL_FAULT if HEAL_FAULT and not HEAL_TEST else "") +
@@ -2519,6 +2519,7 @@ HELD_CAP_REACHED = False
 HELD_CAP_NEG = False
 HELD_CAP_EQUAL = False
 HELD_CAP_COUNT_NEG = False
+K4_SLAB_STRICT = False  # --k4-slab-strict: the K4_SLAB_STRICT=1 image (-k4strict), whose storm adds the no-slab-stop check
 K4_NEG = 0  # --k4-neg 1: the DOM_SELFTEST=4 image built with K4_NEG=no_room_test (its room tests must FAIL)
 K5_NEG = 0  # --k5-neg 1|2: the DOM_SELFTEST=3 image built with K5_NEG=no_reap_pick|no_recheck (must fail)
 DOM_SPAWNS = 0  # --dom-spawns N: the K3 threads line must count N or more unit spawns
@@ -2668,6 +2669,8 @@ DOM_K4_CHECKS = [
     'a refill by a thread whose HOME is DYING goes to the kill path (parked killed by itself, nothing admitted)',
     'spawn guard: alloc_tcb for a dying new-thread domain parks the caller, with nothing charged',
 ]
+# K4_SLAB_STRICT=1 (--k4-slab-strict): after the storm's checks, no thread stopped at its CPU's slab.
+DOM_K4_STRICT_CHECK = "storm: no thread stopped by its CPU's slab (K4_SLAB_STRICT: per-CPU slabs)"
 # Its negative controls must FAIL at least these: K4_NEG=no_room_test (1) the room tests;
 # K4_NEG=pool_charge (2) exactly the pool check.
 DOM_K4_NEG_FAILS = {1: {DOM_K4_CHECKS[2], DOM_K4_CHECKS[8]}, 2: {DOM_K4_CHECKS[11]}}
@@ -2966,7 +2969,9 @@ def domains_check(serial):
             neg_ok, _, why = neg_status_check(serial, "K4", UNIT["end"])
             return root_ok and results[:len(base)] == base and DOM_K4_NEG_FAILS[K4_NEG] <= fails and exact and \
                 any(l.startswith("domains: K4 self-test FAILED (") for l in got) and neg_ok, lines + [why]
-        want = base + ["domains: K4: %s: ok" % c for c in DOM_K4_CHECKS] + ["domains: K4 self-test ok"]
+        want = base + ["domains: K4: %s: ok" % c for c in DOM_K4_CHECKS[:5]] + \
+            (["domains: K4: %s: ok" % DOM_K4_STRICT_CHECK] if K4_SLAB_STRICT else []) + \
+            ["domains: K4: %s: ok" % c for c in DOM_K4_CHECKS[5:]] + ["domains: K4 self-test ok"]
     elif DOM_TEST == 5:
         # K10a: the K10 calls line, "...; target spawns S (HOME = target, ACTING 0: O)": S >= 1,
         # O = S (O = 0 under DOM_NEG 2, spawn_home_self).
@@ -4314,7 +4319,7 @@ def main():
     global IR_BLOCKING
     global FW_QI_TEST
     global END_HOLD_TEST
-    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, FR_NEG, K7_NEG
+    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, FR_NEG, K7_NEG
     global PAIR_NEG
     global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
     global STACK_NEG
@@ -4504,6 +4509,9 @@ def main():
         k = args.index("--k4-neg")
         args.pop(k)
         K4_NEG = int(args.pop(k))
+    if "--k4-slab-strict" in args:  # checked against --dom-test once that is read
+        args.remove("--k4-slab-strict")
+        K4_SLAB_STRICT = True
     if UNIT["end"][1] == "failed" and not neg_part():
         sys.exit("qemu_smoke: --unit-end exit:failed needs --k4-neg or --k5-neg 2")
     if "--dom-neg" in args:
@@ -4524,6 +4532,8 @@ def main():
         DOMAINS_ON, DOM_TEST = True, 1
         if k < len(args) and args[k] in ("2", "3", "4", "5", "6", "7"):
             DOM_TEST = int(args.pop(k))
+    if K4_SLAB_STRICT and DOM_TEST != 4:
+        sys.exit("qemu_smoke: --k4-slab-strict goes with --dom-test 4")
     if "--heal-fault" in args:  # with --dom-test 7: the HEAL_FAULT=N image
         k = args.index("--heal-fault")
         args.pop(k)
