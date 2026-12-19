@@ -5,8 +5,11 @@
 # xhc_q3_qemu.py against the disk's .want file, with every SCSI command the device parsed traced.
 # Rows (default: all, in this order):
 #   bu4s       the HID run's unit (bu4.unit, mscOn 0) on this runtime, xHC at 14.0, kbd/mouse/storage, 8
-#              inputs per HID device: PASS (8 reports each in order), and the unit sends no SCSI
-#              command and no Get Max LUN to the storage device (it is only enumerated).
+#              inputs per HID device: PASS (8 reports each in order, the mouse prompt after its
+#              "hidgo" line), and the unit sends no SCSI command and no Get Max LUN to the storage
+#              device (it is only enumerated).
+# Every row's checker (xhc_q3_qemu.py) also requires the unit's frame of lines: "usb: all numbers
+# are hex" first, "usb: " on every line, and "KRAKEN USB SUMMARY: ..." last, matching its exit.
 #   dplus      E from a virtio ESP, D+ attached (snapshot); caching mode on, then off: PASS.
 #   dplus_fw   no ESP: the firmware boots BOOTX64.EFI from D+ on the usb-storage device and the unit
 #              then reads that same disk (the board's shape): PASS.

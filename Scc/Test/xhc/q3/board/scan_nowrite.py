@@ -59,11 +59,11 @@ import sys
 
 ALLOWED = {0: "TEST UNIT READY", 3: "REQUEST SENSE", 18: "INQUIRY", 37: "READ CAPACITY(10)", 40: "READ(10)"}
 SIG = 1128420181
-UNIT_SHA256 = "d5a7438d4c985b8381598751df57c5a7bbc2fb7da145efb43106845120799fa8"
-TEXT_SHA256 = "d08c01192da8d2de914f359ff88b2b6758e3b0e05bdf53b22d925ef220938cf0"
+UNIT_SHA256 = "849c93350897a4957de3d0f110b833f5fee43885e30a5598f5df2c0315a8356e"
+TEXT_SHA256 = "572ef2f27d1e878b972d2fed11e270f4c323f9bc9dcb91356b9d374511be5ace"
 # sha256 (first 32 hex digits) of each pinned function's normalized body (scan_nowrite.py --pins prints them).
 PINS = {
-    "bigData": "3e032d754d66cc4d87464715522a55b8",
+    "bigData": "9416164296f8c7badfda1daa24a96ee5",
     "bigGo": "f12d9026b22ca03f5d0870d930dc34c8",
     "bigRd": "9929a7525541eefdf33b6b33e66496b9",
     "bring": "e985b2cb6ebf96e64ea8ddeeec36f149",
@@ -103,13 +103,13 @@ PINS = {
     "hidLoop": "097c17dd10fc1bd527cfd3ea1b8513d7",
     "irBlk": "48718ad4796513652a883c96fb8337e6",
     "legGo": "bd7742386f8aaf8f746ebed48d8d2761",
-    "main": "cdda98e4d12000f36004693948310f08",
+    "main": "9c227d064641fcd74cdb317971a63078",
     "mscCap": "86b5ff57af26411d636ced78ea9a018b",
     "mscCmd": "bc3d68ea4204d53f628891d6c5f71a8a",
     "mscCsw": "81b8f6f5058f54c10b92fcada674b8ea",
     "mscData": "c181ffbd6ad09d3e32ef87f9bcf4aea3",
     "mscData1": "bb2b1c71f12d4f59a6cf9c21e4a992ad",
-    "mscGo": "7b318d23229df1a08b620333e0b3e70f",
+    "mscGo": "3e1f389d6ea686c9c6bc338fa9fff185",
     "mscMem": "a129a1098c22b8c3a565e56c8d35ae26",
     "mscRd": "9b25c8bd7a338c5550ee920b5f458948",
     "mscRun": "a4b82307d7605f03841a3d79ab133f53",

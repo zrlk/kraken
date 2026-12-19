@@ -96,7 +96,7 @@ def hmp(cmd):
 def hid_step():
     if not os.environ.get("XHC_HID") or not os.path.exists(serial): return
     _, fr, _ = kt.SMOKE.parse_frames(open(serial, "rb").read())
-    o = b"".join(x for k, x in fr if k == "out").decode("ascii", "replace")
+    o = re.sub(r"^usb: ", "", b"".join(x for k, x in fr if k == "out").decode("ascii", "replace"), flags=re.M)
     for g in re.findall(r"^hidgo ([0-9a-f]{4})$", o, re.M):
         pn, pro = int(g[:2], 16), int(g[2:], 16)
         seq = HID_IN.get(pro, [])
@@ -120,10 +120,36 @@ p.wait(); log.close()
 data = open(serial, "rb").read() if os.path.exists(serial) else b""
 text, frames, _ = kt.SMOKE.parse_frames(data)
 text = text.replace("\r\n", "\n")
-out = b"".join(x for k, x in frames if k == "out").decode("ascii", "replace")
-open(os.path.join(d, "text.txt"), "w").write(text); open(os.path.join(d, "out.txt"), "w").write(out)
+raw = b"".join(x for k, x in frames if k == "out").decode("ascii", "replace")
 import re
 bad = []
+# The unit's own frame of its lines (board convention: lines a reader can find in a recording):
+# first "usb: all numbers are hex", then every line "usb: <tag> ...", a mouse's "hidgo" line followed
+# by the prompt "usb: mouse: click a button, then move", and last one summary line "KRAKEN USB
+# SUMMARY: hid <hidReps> storage <mscOn><mscBig><fatOn> unit ok" (or "unit FAIL err <code>", the
+# code of the err line before it). out.txt holds the lines without that frame (prefix, first line,
+# prompts and summary taken off), as the checks below read them; raw_out.txt the lines as printed.
+PROMPT = "mouse: click a button, then move"
+rl = raw.strip("\n").split("\n") if raw.strip("\n") else []
+if not rl or rl[0] != "usb: all numbers are hex": bad.append("first line %r (want 'usb: all numbers are hex')" % (rl[0] if rl else None))
+ms = re.match(r"^KRAKEN USB SUMMARY: hid ([0-9a-f]{2}) storage ([01])([01])([01]) unit (ok|FAIL err ([0-9a-f]{2}))$", rl[-1]) if rl else None
+if not ms: bad.append("last line %r (want 'KRAKEN USB SUMMARY: ...')" % (rl[-1] if rl else None))
+body = rl[1:-1] if len(rl) >= 2 else []
+nopfx = [l for l in body if not l.startswith("usb: ")]
+if nopfx: bad.append("%d unit lines without 'usb: ' (first %r)" % (len(nopfx), nopfx[0]))
+body = [l[5:] if l.startswith("usb: ") else l for l in body]
+for i, l in enumerate(body):
+    if re.match(r"^hidgo [0-9a-f]{2}02$", l) and (i + 1 >= len(body) or body[i + 1] != PROMPT): bad.append("no mouse prompt after %r" % l)
+    if l == PROMPT and (i == 0 or not re.match(r"^hidgo [0-9a-f]{2}02$", body[i - 1])): bad.append("a mouse prompt not after a mouse's hidgo line")
+body = [l for l in body if l != PROMPT]
+if ms:
+    last = body[-1] if body else ""
+    if ms.group(5) == "ok" and last != "done 0": bad.append("summary says ok, last unit line %r" % last)
+    if ms.group(6) and last != "err " + ms.group(6): bad.append("summary says err %s, last unit line %r" % (ms.group(6), last))
+    hr = os.environ.get("XHC_HIDREPS_KNOB")
+    if hr is not None and int(ms.group(1), 16) != int(hr): bad.append("summary hid %s (want %s)" % (ms.group(1), hr))
+out = "".join(l + "\n" for l in body)
+open(os.path.join(d, "text.txt"), "w").write(text); open(os.path.join(d, "out.txt"), "w").write(out); open(os.path.join(d, "raw_out.txt"), "w").write(raw)
 m = re.search(r"scc_rt_exit_process: status ([0-9a-fx]+)", text)
 # The exit status is printed in hex (with or without 0x), as the unit's err line.
 if not m or int(m.group(1), 16) != 0: bad.append("exit status %s" % (m.group(1) if m else "none"))

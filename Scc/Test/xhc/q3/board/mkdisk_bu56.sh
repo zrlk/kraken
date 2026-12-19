@@ -9,7 +9,8 @@
 # Each disk is made twice in separate directories and the two must be byte-identical (mkfs.fat
 # --invariant, fixed GUIDs, fixed timestamps). Writes $OUT/SHA256SUMS (E, D+, D-), $OUT/bu56.want (the
 # five files' expected "ffil"/"msum" lines' data, from mkfat), $OUT/bu56_expect.txt (the board's
-# expected lines for the two large reads and the FAT walk, computed from D+'s bytes), and checks
+# expected lines for the two large reads and the FAT walk as the board prints them, "usb: " first,
+# computed from D+'s bytes), and checks
 # that D+ and D- differ only in the bytes of $OUT/bu56_dminus.img.negdiff.
 # Usage: OUT=DIR mkdisk_bu56.sh E   (needs mkfs.fat, fsck.fat, sgdisk: PATH with /usr/sbin:/sbin)
 set -euo pipefail
@@ -70,6 +71,7 @@ L += ["# FAT walk on D+ (on D- every line is the same except file 2's msum)",
       "fpt g %08x" % W["P"], "ftyp %02x%06x" % (W["type"], W["clusters"]), "fdir %02x" % W["dirclus"]]
 for i, name, size, msum, runs in files:
     L += ["ffil %02x%06x%02x   (%s)" % (i, size, runs, name), "msum %s" % msum]
+L = [l if l.startswith("#") else "usb: " + l for l in L]
 open(o + "/bu56_expect.txt", "w").write("\n".join(L) + "\n")
 print("\n".join(L))
 PY
