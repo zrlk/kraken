@@ -476,12 +476,12 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
       const uint64_t nL = DomNameOf(L);
       const uint64_t home0 = HealLoad64(&me->home), acting0 = HealLoad64(&me->acting);
       uint32_t* t = reinterpret_cast<uint32_t*>(AllocatePages(kT23Calls * sizeof(uint32_t) / 4096));
-      // One timed probe; rec 0 runs with HOME and ACTING set to L, both put back before
-      // interrupts are taken again (nothing else sees them).
+      // One timed probe, every form inside one masked window (no tick lands between the two
+      // reads, so the forms compare); rec 0 runs with HOME and ACTING set to L, both put back
+      // before interrupts are taken again (nothing else sees them).
       auto timed = [&](bool rec0) {
-        uint64_t flags = 0;
+        const uint64_t flags = IrqSaveCli();
         if (rec0) {
-          flags = IrqSaveCli();
           HealStore64(&me->home, nL);
           HealStore64(&me->acting, nL);
         }
@@ -491,8 +491,8 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
         if (rec0) {
           HealStore64(&me->home, home0);
           HealStore64(&me->acting, acting0);
-          IrqRestore(flags);
         }
+        IrqRestore(flags);
         return d > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<uint32_t>(d);
       };
       auto report = [&](const char* form) {
