@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Checks that the storage unit has no write path: every bulk-only command it can send is a read.
+"""Textual NOWRITE lint (not a proof) for the storage unit: every bulk-only command it can send is a read.
+
+What it guarantees: C0, that the unit (and its text) is byte for byte the reviewed version. C1-C11
+document, on that reviewed text, why it has no write path; they match spellings, not data flow, and
+are not meant to catch every edited unit (C0 does that by construction). The safety argument for
+the storage runs is elsewhere: the device traces of the QEMU rows (the unit's opcodes within
+00/12/25/28h, no to-device data), the read-only drive and the runsheet's STOP lines.
 
 Usage: scan_nowrite.py UNIT.u [TEXT.s]
 
@@ -7,6 +13,8 @@ UNIT.u is the unit's source (xhc_q3.u, or the board copy xhc_q3_bu6.u with its k
 if given, is scc's text for it (build_units.sh's SCC cross-check ties bu6_x64.s to that source).
 The unit sends a command only by writing a CBW (signature 43425355h) and putting it on the bulk OUT
 ring. The checks:
+  C0 sha256 of UNIT.u (the whole file) = UNIT_SHA256, and of TEXT.s, if given, = TEXT_SHA256: the
+     reviewed version (xhc_q3.u at the USB line with the three storage knobs on, and scc's text for it).
   C1 the signature is stored in exactly two functions, mscCmd and q8Cbw, as dword 128 of the device
      block (the CBW), and appears nowhere else in the code (no other spelling, no hex form);
   C2 the CBW's dwords 128-135 of the device block (dm, nb) are stored at a literal index only by
@@ -29,6 +37,14 @@ ring. The checks:
      130 + 1), and literal stores to dwords 128-135 only in the CBW builders (C2).
   C9 every occurrence of the names mscCmd, q8Cbw and putB is its definition or a call that C4/C5
      parsed (no call with other type arguments or another spelling slips past them).
+  C10 the call graph: every function that calls mscCmd or q8Cbw, directly or through others (up to
+     main), and every function that calls a store or register-write primitive (st32, st32r, wr32,
+     wr64) is pinned (C7). So no unpinned code can write the device block, a ring or a doorbell, nor
+     change what the command path passes down (a b2-style CBW laid out elsewhere and the buffer
+     argument moved to it changes a pinned caller).
+  C11 every call of mscCmd and q8Cbw passes exactly `dm, nb, da` as its device block, its size and
+     its block's bus address (arguments 9-11), so the CBW the OUT TRB points at (da + 512) is the
+     one the builder wrote.
 Scope: the scan reads the source text; it does not model aliasing of the device block under another
 name inside a pinned function (those bodies are pinned instead) or the endpoint configuration that
 decides which ring is the bulk OUT ring. The device trace of the QEMU rows (no to-device data, no
@@ -42,32 +58,90 @@ import sys
 
 ALLOWED = {0: "TEST UNIT READY", 3: "REQUEST SENSE", 18: "INQUIRY", 37: "READ CAPACITY(10)", 40: "READ(10)"}
 SIG = 1128420181
+UNIT_SHA256 = "d5a7438d4c985b8381598751df57c5a7bbc2fb7da145efb43106845120799fa8"
+TEXT_SHA256 = "d08c01192da8d2de914f359ff88b2b6758e3b0e05bdf53b22d925ef220938cf0"
 # sha256 (first 32 hex digits) of each pinned function's normalized body (scan_nowrite.py --pins prints them).
 PINS = {
     "bigData": "3e032d754d66cc4d87464715522a55b8",
+    "bigGo": "f12d9026b22ca03f5d0870d930dc34c8",
+    "bigRd": "9929a7525541eefdf33b6b33e66496b9",
+    "bring": "e985b2cb6ebf96e64ea8ddeeec36f149",
     "cfgWalk": "328666b0d44dfe6dd8478f880dfa1efc",
+    "cmdRun": "18511250de0bf76cbd1bff4875666995",
+    "dbBlk": "2ae0347a45d91fc89a3e1f0e1741fe5f",
+    "dbGo": "088d981d2746408652bb7513e6ad9a1c",
+    "devCfg": "865298bff053b5987afb92cb63055fe9",
+    "devDesc": "5b2eb8b4fec18a5edf536a3a6a1948b8",
+    "devDesc2": "a8727ab7805395bd3a485daa1995ecdc",
+    "devFix": "518ac94b391bfed69e1f8586066107b7",
     "devGo": "99aca6cde2937c42d7e48e03f145fd35",
+    "enumAll": "62abcc898270f96db56edaa5014a2312",
+    "enumOne": "1cb81b491d4b4449fcefed405adbed85",
+    "evNote": "629bbd868985d76d1e471745581fd59c",
     "fCdb0": "0b3714cb9291f0adcb1f215ed8ca3350",
     "fCdb1": "2bab91506a00255f442a964491929d90",
+    "fChain": "8da41e5900a4624d977b7dd0f1b3b7b5",
     "fCmd": "86b0f882100e94b5728128bbcdd51736",
+    "fEmit": "878f79678a98874d752c17023d8e39ce",
+    "fFile": "c06c2ef0e60f00fab68a01bcd3d7dd73",
+    "fFiles": "ec589c751c63d687a7927e0e99a8b296",
+    "fGeo": "faaf25fc2cb9c7e0edadf440a89cb6fb",
+    "fNext": "175554909b33bd82da0084e5c1aa8402",
+    "fNextF": "cc8337845f58374066f1a695e1c61595",
+    "fPart": "3f2d18cb9da66139d3833305c684ed0b",
+    "fRoot": "de5599c43d541f1926e4979f49b8d460",
+    "fRun": "d1032e76858f4c2c72345a08064ce41f",
+    "fSec": "91c8c364343818758aaf30438f7fd7ed",
+    "fSecs": "ed6dceeebdb1f9a59dcff5224ed758a7",
     "fSet": "4305b5b9c6adc86e6f26e04e198f98d3",
+    "fatGo": "f6d9b8276de80be6bd6c41a0adf4d11e",
+    "handoff2": "d3d9cc34466a4382d3031622e19b00e7",
+    "handoff3": "a7b40653394b30b844e04204e3ad62d9",
     "hidArm": "35a730a7536b7de7d41c09323cd3e8aa",
+    "hidGo": "5704496dd084a1693b403b76cea577a1",
+    "hidLoop": "097c17dd10fc1bd527cfd3ea1b8513d7",
+    "irBlk": "48718ad4796513652a883c96fb8337e6",
+    "legGo": "bd7742386f8aaf8f746ebed48d8d2761",
+    "main": "cdda98e4d12000f36004693948310f08",
+    "mscCap": "86b5ff57af26411d636ced78ea9a018b",
     "mscCmd": "bc3d68ea4204d53f628891d6c5f71a8a",
+    "mscCsw": "81b8f6f5058f54c10b92fcada674b8ea",
     "mscData": "c181ffbd6ad09d3e32ef87f9bcf4aea3",
     "mscData1": "bb2b1c71f12d4f59a6cf9c21e4a992ad",
+    "mscGo": "7b318d23229df1a08b620333e0b3e70f",
+    "mscMem": "a129a1098c22b8c3a565e56c8d35ae26",
+    "mscRd": "9b25c8bd7a338c5550ee920b5f458948",
+    "mscRun": "a4b82307d7605f03841a3d79ab133f53",
+    "mscTur": "2290eaa1984347e77701f39e52f2451c",
+    "noopLoop": "d78e951cecd2fc6d253afe91436b45c0",
+    "opBlk": "3ddb5315c7ecf59b00a81336036e5807",
     "portDone": "455cf14e37728655936c22f1ae4103c1",
+    "portGo": "9f3633097273455962dc1e0db25fd040",
+    "portLoop": "83ba332ecd2d6f79671184dd3ce0fef6",
+    "portScan": "7899f65d970b56e4c2b72a5cf5016b92",
     "putB": "eb440da287adacebc822b9e455c41da6",
     "putCmd": "95f80b9e47d5afbec405c5197d0ef96c",
     "putData": "31a9b18b964e434b16a2f032b826b2e7",
     "putInt": "1bf1e1c4739ce2e36b1ec2744ee65a7a",
     "putNoop": "2fd90f7f0ba8bd0a90e27e313dde264c",
     "q8Cbw": "a5798b0fae3477253a9c681f0fe45a64",
+    "q8Dat": "ec0a8d607e99293c362da2ead1c9f417",
+    "q8Ev": "c910dde16d904114500504534e8b514e",
+    "q8Go": "89cb6b3bf4ae8aadbb84f1d8525ebadf",
+    "q8Rd": "ba8abc1d73642dc8ab838ff5f8a2a918",
+    "q8St": "f6348bb9845a56977b31bf01bf850140",
+    "q8Tr": "9c8e02bc4b0ab5dc615f1c04fbb205e0",
+    "run": "481f47d9039f2abc260d81263c5b994c",
+    "setRings": "5c56400c95aae662ce2abab191f97387",
+    "slotGo": "3fcbd8013eca7057200b3600472f1a30",
+    "spad": "b2fdb8451f54f829ae22122318b5f45c",
     "sumPut": "13e50844a6d65b8cc736dca176ae0c86",
     "xEv": "4fa6389ae7dc037589d92d2af405f53a",
     "xferRun": "2ca2f1a722c7871918b5df5ded8be380",
     "zeroR": "08cbc8e1e0501ad5ab42c4c70d78f2fd",
 }
 GENERIC = {"st32", "st32r"}  # the store primitives themselves
+PRIM = {"st32", "st32r", "wr32", "wr64"}  # store and register-write primitives (C10)
 
 
 def main():
@@ -78,6 +152,14 @@ def main():
         print("usage: scan_nowrite.py UNIT.u [TEXT.s] | scan_nowrite.py --pins UNIT.u", file=sys.stderr)
         return 2
     lines = open(sys.argv[1]).read().split("\n")
+    bad = []
+    uh = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+    th = hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest() if len(sys.argv) == 3 else None
+    ok0 = uh == UNIT_SHA256 and th in (None, TEXT_SHA256)
+    if not pins_only:
+        print("C0 unit sha256 %s%s: %s" % (uh[:16], "" if th is None else ", text %s" % th[:16],
+                                          "ok (the reviewed version)" if ok0 else "FAIL (not the reviewed version)"))
+        ok0 or bad.append("C0")
     code = []  # (line number, function, text without a trailing comment)
     fn = None
     for i, l in enumerate(lines, 1):
@@ -87,7 +169,6 @@ def main():
         if l.lstrip().startswith("--"):
             continue
         code.append((i, fn, l.split(" -- ")[0]))
-    bad = []
 
     # C1
     sig_fns = sorted({f for _, f, t in code if re.search(r"st32\{\w+\}\(dm, nb, 128, %d\)" % SIG, t)})
@@ -204,6 +285,42 @@ def main():
     print("C9 occurrences of mscCmd/q8Cbw/putB outside parsed calls %s: %s" % (odd, "ok" if not odd else "FAIL"))
     odd and bad.append("C9")
 
+    # C10
+    names = set(body)
+    callg = {f: {c for c in re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*[\{\(]", " ".join(b)) if c in names and c != f}
+             for f, b in body.items()}
+    need, front = set(), {"mscCmd", "q8Cbw"}
+    while front:
+        new = {f for f, cs in callg.items() if cs & front and f not in need}
+        need |= new
+        front = new
+    need |= {f for f, cs in callg.items() if cs & PRIM and f not in PRIM}
+    need |= {"mscCmd", "q8Cbw"}
+    unp = sorted(need - set(PINS))
+    print("C10 %d functions on the command path or calling %s; not pinned %s: %s"
+          % (len(need), sorted(PRIM), unp, "ok" if not unp else "FAIL"))
+    unp and bad.append("C10")
+
+    # C11
+    badargs = []
+    for i, f, t in code:
+        for name in ("mscCmd", "q8Cbw"):
+            m = re.search(r"\b%s\{[^}]*\}\((.*)\)\s*$" % name, t)
+            if not m or t.strip().startswith("def "):
+                continue
+            a, depth, cur = [], 0, ""
+            for ch in m.group(1):
+                if ch == "," and depth == 0:
+                    a.append(cur.strip()); cur = ""; continue
+                depth += ch == "("
+                depth -= ch == ")"
+                cur += ch
+            a.append(cur.strip())
+            if a[8:11] != ["dm", "nb", "da"]:
+                badargs.append((name, i, a[8:11]))
+    print("C11 mscCmd/q8Cbw calls pass dm, nb, da; others %s: %s" % (badargs, "ok" if not badargs else "FAIL"))
+    badargs and bad.append("C11")
+
     # C6
     if len(sys.argv) == 3:
         s = open(sys.argv[2]).read().split("\n")
@@ -211,7 +328,7 @@ def main():
         ok6 = len(hits) == 2 and all(re.match(r"mov[lq]?\s", h) for h in hits)
         print("C6 text: %d signature immediate(s) %s: %s" % (len(hits), sorted(set(hits))[:3], "ok" if ok6 else "FAIL"))
         ok6 or bad.append("C6")
-    print("NOWRITE " + ("PASS" if not bad else "FAIL %s" % bad))
+    print("NOWRITE lint (textual, not a proof) " + ("PASS" if not bad else "FAIL %s" % bad))
     return 1 if bad else 0
 
 
