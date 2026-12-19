@@ -556,6 +556,12 @@ struct Cpu {
 #endif
 #endif
 #endif
+#if defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS
+  /// PHASE_HS (phase_x64.h): the generation this CPU acknowledged last. Written only
+  /// by this CPU with interrupts masked (OrdStore64, phase_x64.cc); read by
+  /// OrdLoad64. Last, on a line of its own, so that no offset above moves.
+  alignas(64) uint64_t phase_ack;
+#endif
 };
 static_assert(offsetof(Cpu, index) == 36 && offsetof(Cpu, lapic_id) == 40, "the fields keep their offsets");
 

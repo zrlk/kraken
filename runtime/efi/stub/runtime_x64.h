@@ -454,7 +454,8 @@ struct alignas(64) SccTcb {
   uint64_t depth;        // unused; 0
   uint64_t alloc_blk;    // platform-owned; not used by any code yet (0)
   uint64_t rseq_desc;    // platform-owned; not used by any code yet (0)
-  uint64_t ckpt;         // kernel-owned; not used by any code yet (0)
+  uint64_t ckpt;         // kernel-owned; PHASE_HS (phase_x64.h): the generation the
+                         // thread was last flipped to; else unused (0)
   const SccKabi* kabi;   // reserved: no unit reads it (SccUnitKabi); left
                          // null (%fs:96)
   uint64_t args[kSccMaxSpawnArgs];  // a spawned thread's scalar argument

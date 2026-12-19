@@ -3004,7 +3004,7 @@ extern "C" void CpuEntryPoint(Cpu* self) {
 #endif
     // The device table and its lend modes are fixed before the unit's
     // first instruction (devmem_x64.h).
-    DevMemSeal(); D2ForgeRun(); KRAKEN_ALLOC_SELFTEST_RUN();
+    DevMemSeal(); D2ForgeRun(); KRAKEN_ALLOC_SELFTEST_RUN(); KRAKEN_PHASE_START()  // phase_x64.h: PHASE_SELFTEST's flipper
 #if KRAKEN_PARK_TEST_TICKS
     gParkTestThread = tcb; KRAKEN_DT_LINE_SETUP(self->index, tcb)
 #endif

@@ -758,4 +758,8 @@ void DtLineKick(volatile uint32_t* lapic);
 #define KRAKEN_DT_TICK_WAKE(t, lapic) KRAKEN_DT_WAKE(t) SccRtUnpark(t);
 #endif
 
+// The phase handshake (phase_x64.h): KRAKEN_PHASE_DISPATCH, _START, _REPORT; empty without PHASE_HS=1 (build.sh). Last, so that
+// no line above moves.
+#include "phase_x64.h"
+
 #endif  // KRAKEN_EFI_THREAD_X64_H_

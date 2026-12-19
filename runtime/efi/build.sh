@@ -414,6 +414,24 @@
 #         a compute thread that loops on routine calls forever, runnable
 #         beside the raw unit (KRAKEN_THREAD_COMPUTE), so that a driver
 #         unit's interrupts must reach its thread through the wake list.
+# PHASE_HS=1 (x64 only, a test build; with DRIVE_POLICY=always, COLOURS=0 and
+#         DOMAINS=0) adds -phase: the phase handshake's first slice
+#         (stub/phase_x64.h, KRAKEN_PHASE_HS): a generation word, each CPU's
+#         acknowledgement of it and each thread's (the ckpt word), and the
+#         flip at dispatch (the CPU acknowledges first, then the thread).
+#         ACKED, NOT COMPLETE: nothing makes every CPU acknowledge (no round)
+#         and a running thread is flipped only at its next dispatch, so no
+#         collector may rely on a flip having reached every thread.
+#         PHASE_SELFTEST=1 adds -phasetest: a kernel thread beside the unit flips
+#         PHASE_FLIPS times (default 64; -phfN otherwise) PHASE_FLIP_US apart
+#         (default 1000; -phusN otherwise) and the unit's end prints "phase:"
+#         lines, for qemu_smoke.py --phase. PHASE_NEG (with PHASE_SELFTEST=1; adds
+#         -phaseneg-NAME), each a negative control that must PANIC: no_lazy (no
+#         flip at dispatch), ack_skip (the thread flipped before its CPU
+#         acknowledges), frontier_open (the first unflipped dispatch sees an
+#         open frontier), o3_midblock (with DRIVE_POLICY=never in place of
+#         always: a thread preempted in the middle of a block reaches the
+#         flip).
 # THREAD_NEG=skip_r12 (x64 only; with THREAD_SELFTEST=2) adds -negr12: the
 #         switch back into a thread blocked in park does not restore r12
 #         (KRAKEN_THREAD_NEG=1), the self-test's negative control, which
@@ -1411,6 +1429,41 @@ case "$DRIVE_POLICY" in
   in-cycle) DRIVE_POLICY_N=3 ;;
   *) echo "DRIVE_POLICY: always, in-cycle or never (or unset), not $DRIVE_POLICY" >&2; exit 2 ;;
 esac
+PHASE_HS=${PHASE_HS:-0}
+case "$PHASE_HS" in 0|1) ;; *) echo "PHASE_HS: 0 or 1, not $PHASE_HS" >&2; exit 2 ;; esac
+PHASE_SELFTEST=${PHASE_SELFTEST:-0}
+case "$PHASE_SELFTEST" in 0|1) ;; *) echo "PHASE_SELFTEST: 0 or 1, not $PHASE_SELFTEST" >&2; exit 2 ;; esac
+PHASE_NEG=${PHASE_NEG:-none}
+case "$PHASE_NEG" in
+  none) PHASE_NEG_N=0 ;; no_lazy) PHASE_NEG_N=1 ;; ack_skip) PHASE_NEG_N=2 ;; frontier_open) PHASE_NEG_N=3 ;; o3_midblock) PHASE_NEG_N=4 ;;
+  *) echo "PHASE_NEG: none, no_lazy, ack_skip, frontier_open or o3_midblock, not $PHASE_NEG" >&2; exit 2 ;;
+esac
+PHASE_FLIPS=${PHASE_FLIPS:-64}
+if ! [[ "$PHASE_FLIPS" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$PHASE_FLIPS))" -lt 1 ] || [ "$((10#$PHASE_FLIPS))" -gt 1000000 ]; then
+  echo "PHASE_FLIPS: 1 to 1000000, not $PHASE_FLIPS" >&2; exit 2
+fi
+PHASE_FLIP_US=${PHASE_FLIP_US:-1000}
+if ! [[ "$PHASE_FLIP_US" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$PHASE_FLIP_US))" -lt 10 ] || [ "$((10#$PHASE_FLIP_US))" -gt 1000000 ]; then
+  echo "PHASE_FLIP_US: 10 to 1000000, not $PHASE_FLIP_US" >&2; exit 2
+fi
+if [ "$PHASE_HS" != 1 ] && { [ "$PHASE_SELFTEST" != 0 ] || [ "$PHASE_NEG_N" != 0 ]; }; then
+  echo "PHASE_SELFTEST and PHASE_NEG need PHASE_HS=1" >&2; exit 2
+fi
+if [ "$PHASE_NEG_N" != 0 ] && [ "$PHASE_SELFTEST" != 1 ]; then
+  echo "PHASE_NEG needs PHASE_SELFTEST=1" >&2; exit 2
+fi
+if [ "$PHASE_HS" = 1 ]; then
+  # Acked, not complete (phase_x64.h): colourless, and only with the drive, under which no thread is switched
+  # out in the middle of a block (PHASE_NEG=o3_midblock alone takes DRIVE_POLICY=never, to show the check).
+  if [ "${1:-all}" != x64 ] || [ "$COLOURS" = 1 ] || [ "${DOMAINS:-0}" = 1 ]; then
+    echo "PHASE_HS=1: x64 only (build.sh x64), with COLOURS=0 and DOMAINS=0" >&2; exit 2
+  fi
+  if [ "$PHASE_NEG_N" = 4 ]; then
+    [ "$DRIVE_POLICY" = never ] || { echo "PHASE_NEG=o3_midblock goes with DRIVE_POLICY=never" >&2; exit 2; }
+  elif [ "$DRIVE_POLICY" != always ]; then
+    echo "PHASE_HS=1 needs DRIVE_POLICY=always, not ${DRIVE_POLICY:-unset}" >&2; exit 2
+  fi
+fi
 DRIVE_REDRIVE_US=${DRIVE_REDRIVE_US:-20}
 if ! [[ "$DRIVE_REDRIVE_US" =~ ^[0-9]{1,6}$ ]] || [ "$((10#$DRIVE_REDRIVE_US))" -lt 1 ] ||
     [ "$((10#$DRIVE_REDRIVE_US))" -gt 100000 ]; then
@@ -2643,6 +2696,22 @@ isa_config() {
       if [ "$IDLE_NEG_N" != 0 ]; then
         d=$d-idleneg$IDLE_NEG_N
         cflags+=("-DKRAKEN_IDLE_NEG=$IDLE_NEG_N")
+      fi
+    fi
+    # The phase handshake (stub/phase_x64.h, KRAKEN_PHASE_HS): before -trapist1.
+    if [ "$PHASE_HS" = 1 ]; then
+      d=$d-phase
+      srcs+=(phase_x64)
+      cflags+=(-DKRAKEN_PHASE_HS=1)
+      if [ "$PHASE_SELFTEST" = 1 ]; then
+        d=$d-phasetest
+        if [ "$((10#$PHASE_FLIPS))" != 64 ]; then d=$d-phf$((10#$PHASE_FLIPS)); fi
+        if [ "$((10#$PHASE_FLIP_US))" != 1000 ]; then d=$d-phus$((10#$PHASE_FLIP_US)); fi
+        cflags+=(-DKRAKEN_PHASE_SELFTEST=1 "-DKRAKEN_PHASE_FLIPS=$((10#$PHASE_FLIPS))" "-DKRAKEN_PHASE_FLIP_US=$((10#$PHASE_FLIP_US))")
+      fi
+      if [ "$PHASE_NEG_N" != 0 ]; then
+        d=$d-phaseneg-$PHASE_NEG
+        cflags+=("-DKRAKEN_PHASE_NEG=$PHASE_NEG_N")
       fi
     fi
     # Last, after every other suffix (qemu_smoke.py, image_dir).

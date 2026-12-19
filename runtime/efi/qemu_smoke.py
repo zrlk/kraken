@@ -764,6 +764,42 @@ DRIVE_LINE = (r"^drive: starts ([0-9a-f]+), stops ([0-9a-f]+), re-drives ([0-9a-
               r"at a safe point ([0-9a-f]+), no successor ([0-9a-f]+), trampoline ([0-9a-f]+), refused ([0-9a-f]+), no save area ([0-9a-f]+), switch ends ([0-9a-f]+)$")
 
 
+# --phase: the PHASE_HS=1 PHASE_SELFTEST=1 image (-phase-phasetest, before -trapist1; build.sh; with --drive): the flipping thread
+# beside the unit and the two "phase:" lines after the drive's. Acked, not complete (stub/phase_x64.h). Checked: at
+# least --phase-min-flips N flips (default 1), the generation equal to the flips, some thread flipped at its dispatch,
+# some CPU acknowledgement taken at a dispatch (the flipper takes none), no flip lost. --phase-neg NAME (-phaseneg-NAME): the negative control, which must FAIL with its own PANIC (and the run
+# FAILs); o3_midblock goes with --drive-never.
+PHASE = False
+PHASE_NEG = None
+PHASE_MIN_FLIPS = 1
+# --phase-flips N / --phase-flip-us N: the PHASE_FLIPS / PHASE_FLIP_US image (-phfN / -phusN; defaults 64 and 1000).
+PHASE_FLIPS = 64
+PHASE_FLIP_US = 1000
+PHASE_NEG_PANIC = {"no_lazy": "phase: a thread dispatched with a generation older than the target",
+                "ack_skip": "phase: a thread dispatched with a generation newer than its CPU's",
+                "frontier_open": "phase: an unflipped thread dispatched while its frontier is open",
+                "o3_midblock": "phase: a thread switched out in the middle of a block on the lazy path"}
+PHASE_LINE1 = (r"^phase: flips ([0-9a-f]+) of ([0-9a-f]+), generation ([0-9a-f]+), CPUs at it ([0-9a-f]+) of ([0-9a-f]+) "
+            r"\(acked, not complete: no round, no running-thread checkpoint\)$")
+PHASE_LINE2 = r"^phase: threads flipped at dispatch ([0-9a-f]+), CPU acknowledgements at dispatch ([0-9a-f]+), lost flips ([0-9a-f]+)$"
+
+
+def phase_check(serial):
+    """--phase: the two lines, or with --phase-neg the control's PANIC. (ok, lines); a negative control is never ok."""
+    panics = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
+    if PHASE_NEG:
+        want = PHASE_NEG_PANIC[PHASE_NEG]
+        shape = len(panics) >= 1 and all(p.endswith(": " + want) for p in panics)
+        return False, ["phase negative control %s: %s" % (PHASE_NEG, "failed as required" if shape else "NOT as required")] + panics[:2]
+    m1, m2 = re.search(PHASE_LINE1, serial, re.M), re.search(PHASE_LINE2, serial, re.M)
+    if m1 is None or m2 is None:
+        return False, ["phase: no flips line or no dispatch line"] + panics[:2]
+    flips, gen, flipped, acks, lost = (int(m1.group(1), 16), int(m1.group(3), 16), int(m2.group(1), 16),
+                                       int(m2.group(2), 16), int(m2.group(3), 16))
+    ok = not panics and flips >= PHASE_MIN_FLIPS and gen == flips and flipped > 0 and acks > 0 and lost == 0
+    return ok, [m1.group(0) + " (floor %d)" % PHASE_MIN_FLIPS, m2.group(0)] + panics[:2]
+
+
 def drive_check(serial):
     """--drive/--drive-never: the policy line and the counts, and the stops' floor. (ok, lines)."""
     pol = re.search(r"^drive: policy (always|never|in-cycle)$", serial, re.M)
@@ -1257,6 +1293,8 @@ def image_dir(isa, nic):
                         ("-kcolourneg%d" % KABI_COLOUR_NEG if KABI_COLOUR_NEG else "") +
                         ("-irmneg1" if IRM_NEG else "") +
                         ("-bd5neg1" if BD5_NEG else "") + ("-idleneg1" if IDLE_NEG else "") +
+                        ("-phase-phasetest" if PHASE else "") + ("-phf%d" % PHASE_FLIPS if PHASE_FLIPS != 64 else "") +
+                        ("-phus%d" % PHASE_FLIP_US if PHASE_FLIP_US != 1000 else "") + ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") +
                         ("-trapist1" if TRAP_IST1 else ""))  # last, as in build.sh
 
 
@@ -4021,6 +4059,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
             drive_rows += r"drive: sched [^\n]*\s+"
         if DRIVE_TIMING:
             drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % (17 if DTIME_LINE else 16)
+        if PHASE:
+            drive_rows += r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+"
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes
@@ -4051,6 +4091,11 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     else:
         expected = AFTER_BANNER[isa].replace("DRIVE_ROWS", "").replace("STOP_ROWS", "")
     ok = i >= 0 and re.search(expected, after) is not None and cpu_ok and unit_ok
+    if PHASE:
+        phase_ok, phase_lines = phase_check(serial)
+        ok = ok and phase_ok
+        for line in phase_lines:
+            print(line)
     if k4neg2_refusals is not None:
         ok = ok and len(k4neg2_refusals) == 1
         print("K4_NEG=pool_charge: the pool take's refusal line %d time(s)%s" % (
@@ -5011,6 +5056,29 @@ def main():
     if "--dtime-line" in args:
         args.remove("--dtime-line")
         globals()["DTIME_LINE"] = True
+    global PHASE, PHASE_NEG, PHASE_MIN_FLIPS, PHASE_FLIPS, PHASE_FLIP_US
+    for flag, name in (("--phase-flips", "PHASE_FLIPS"), ("--phase-flip-us", "PHASE_FLIP_US")):
+        if flag in args:
+            k = args.index(flag)
+            globals()[name] = int(args[k + 1])
+            del args[k:k + 2]
+    if "--phase" in args:
+        args.remove("--phase")
+        PHASE = True
+    if "--phase-neg" in args:
+        k = args.index("--phase-neg")
+        PHASE_NEG = args[k + 1] if k + 1 < len(args) else ""
+        del args[k:k + 2]
+        if PHASE_NEG not in PHASE_NEG_PANIC:
+            sys.exit("qemu_smoke: --phase-neg " + ", ".join(PHASE_NEG_PANIC))
+    if "--phase-min-flips" in args:
+        k = args.index("--phase-min-flips")
+        PHASE_MIN_FLIPS = int(args[k + 1])
+        del args[k:k + 2]
+    if (PHASE_NEG or PHASE_MIN_FLIPS != 1 or PHASE_FLIPS != 64 or PHASE_FLIP_US != 1000) and not PHASE:
+        sys.exit("qemu_smoke: --phase-neg, --phase-min-flips, --phase-flips and --phase-flip-us need --phase")
+    if PHASE and DRIVE != ("never" if PHASE_NEG == "o3_midblock" else "always"):
+        sys.exit("qemu_smoke: --phase goes with --drive (--phase-neg o3_midblock with --drive-never)")
     if "--dtime-min-wakes" in args:
         k = args.index("--dtime-min-wakes")
         globals()["DTIME_MIN_WAKES"] = int(args[k + 1])
