@@ -23,7 +23,8 @@
 # (the unit resets the port once before it addresses the device; the firmware's resets come first):
 # its opcodes must be in XHC_SCSI_ALLOW (hex, default 00,03,12,25,28) and it sends no Get Max LUN.
 # Printed: "scsi all <n> opcodes <hex,...> todev <n> dataout <n> sense <...>" and "scsi unit <n>
-# opcodes <hex,...> maxlun <n> sense <key/asc/ascq,...>".
+# opcodes <hex,...> maxlun <n> sense <key/asc/ascq,...>". XHC_SCSI_UNIT_NONE=1 (a unit with mscOn 0, which
+# may only enumerate the storage device): the unit's part must hold no command at all.
 import hashlib, importlib.util, os, shutil, subprocess, sys, time
 rt = sys.argv.pop(1)
 sys.path.insert(0, os.path.join(rt, "runtime/efi"))
@@ -77,6 +78,10 @@ t0 = time.time()
 # move, left button down, left button up, a move back (1 report each).
 HID_IN = {1: [("sendkey a", 2), ("sendkey b", 2)],
           2: [("mouse_move 10 5", 1), ("mouse_button 1", 1), ("mouse_button 0", 1), ("mouse_move -3 -2", 1)]}
+# XHC_HID_ROUNDS=n (board kit; default 1): the inputs above n times over (8 reports per device for
+# n = 2, the board unit's hidReps), and the wanted reports below likewise.
+HID_ROUNDS = int(os.environ.get("XHC_HID_ROUNDS", "1"))
+HID_IN = {k: v * HID_ROUNDS for k, v in HID_IN.items()}
 hid_sent = {}
 def hmp(cmd):
     import socket
@@ -186,6 +191,7 @@ if os.environ.get("XHC_SUMMARY", "1") == "1":
 # 00, 00 00 00, 00 fd fe.
 HID_WANT = {1: [bytes([0, 0, 4, 0, 0, 0, 0, 0]), bytes(8), bytes([0, 0, 5, 0, 0, 0, 0, 0]), bytes(8)],
             2: [bytes([0, 10, 5]), bytes([1, 0, 0]), bytes([0, 0, 0]), bytes([0, 0xfd, 0xfe])]}
+HID_WANT = {k: v * HID_ROUNDS for k, v in HID_WANT.items()}
 nrep = int(os.environ.get("XHC_HIDREPS", "4"))
 for x in filter(None, os.environ.get("XHC_HID", "").split(",")):
     pn, pro = (int(y) for y in x.split(":"))
@@ -329,7 +335,10 @@ if os.environ.get("XHC_SCSI_TRACE") == "1" and not os.environ.get("XHC_TRACE"):
     if w: bad.append("scsi trace: write-type opcode(s) %s" % ", ".join("%02xh %s" % (c, WRITES[c]) for c in w))
     if todev: bad.append("scsi trace: %d command(s) with a to-device data phase" % todev)
     if dout: bad.append("scsi trace: %d bulk OUT data packet(s)" % dout)
-    if last < 0 or not ucmds: bad.append("scsi trace: no device reset followed by the unit's commands")
+    if os.environ.get("XHC_SCSI_UNIT_NONE") == "1":
+        if last < 0: bad.append("scsi trace: no device reset (the unit's enumeration)")
+        if ucmds or umax: bad.append("scsi trace: the unit sent %d SCSI command(s), %d Get Max LUN (want none)" % (len(ucmds), umax))
+    elif last < 0 or not ucmds: bad.append("scsi trace: no device reset followed by the unit's commands")
     if set(uops) - allow: bad.append("scsi trace: the unit's opcodes %s outside %s" % (sorted(set(uops) - allow), sorted(allow)))
     if umax: bad.append("scsi trace: the unit sent %d Get Max LUN" % umax)
 mf = re.search(r"dmar: faults at the unit's end: (\d+)", text)

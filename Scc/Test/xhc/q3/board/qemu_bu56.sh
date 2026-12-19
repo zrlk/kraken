@@ -4,6 +4,9 @@
 # a mouse and the disk as a usb-storage device (xHCI ports 9, 10, 11), checked by this directory's
 # xhc_q3_qemu.py against the disk's .want file, with every SCSI command the device parsed traced.
 # Rows (default: all, in this order):
+#   bu4s       the B-U4 unit (bu4.unit, mscOn 0) on this runtime, xHC at 14.0, kbd/mouse/storage, 8
+#              inputs per HID device: PASS (8 reports each in order), and the unit sends no SCSI
+#              command and no Get Max LUN to the storage device (it is only enumerated).
 #   dplus      E from a virtio ESP, D+ attached (snapshot); caching mode on, then off: PASS.
 #   dplus_fw   no ESP: the firmware boots BOOTX64.EFI from D+ on the usb-storage device and the unit
 #              then reads that same disk (the board's shape): PASS.
@@ -19,8 +22,11 @@
 #   wr0_rw     the same unit on a writable D+ copy: the device takes the command (status 0, "mtur
 #              0000"), so the refusal in wr0_ro comes from the read-only drive; sha256 unchanged (0
 #              blocks); the checker's trace check flags the WRITE(10) and nothing else.
-#   scan_neg   scan_nowrite.py must fail on three edited copies of UNIT (a READ(10) opcode 28h made
-#              2Ah; fCdb0's 28h made 2Ah; mscCmd's IN flag made 0) (needs UNIT).
+#   scan_neg   scan_nowrite.py must fail on nine edited copies of UNIT (needs UNIT): a READ(10) opcode
+#              28h made 2Ah; fCdb0's 28h made 2Ah; mscCmd's IN flag made 0; in mscCmd a second store of
+#              dword 131 with opcode 2Ah and flags 0 (literal index, and as 130 + 1); the same store
+#              in mscRun (outside the pinned functions); fl re-bound to 0; c0 re-bound to c0 | 2; a
+#              call of mscCmd with other type arguments and opcode 2Ah.
 # Usage: RT=<runtime tree at the kit's base> KRAKEN_QEMU_DIR=<dir> OUT=<fresh dir> [QEMU_GATE=cmd]
 #        [SCC=<scc> UNIT=<xhc_q3_bu6.u> SRCROOT=<the unit's tree>] Scc/Test/xhc/q3/board/qemu_bu56.sh [ROW...]
 # Run from the repository root. Prints one line per row (AS-WANTED or UNEXPECTED) into $OUT/summary.txt;
@@ -29,7 +35,7 @@ set -uo pipefail
 D=Scc/Test/xhc/q3/board
 : "${RT:?set RT}" "${KRAKEN_QEMU_DIR:?set KRAKEN_QEMU_DIR}" "${OUT:?set OUT}"
 GATE=${QEMU_GATE:-}
-ROWS=${*:-dplus dplus_fw dminus_fw ro_fw rw_fw wr0_ro wr0_rw scan_neg}
+ROWS=${*:-bu4s dplus dplus_fw dminus_fw ro_fw rw_fw wr0_ro wr0_rw scan_neg}
 rm -rf "$OUT"; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd); RT=$(cd "$RT" && pwd)
 export PATH=$PATH:/usr/sbin:/sbin
 S="$OUT/summary.txt"
@@ -64,6 +70,11 @@ shaeq() { awk '/^disk sha256 [0-9a-f]{64} [0-9a-f]{64} / {n++; e += ($3 == $4)} 
 fails() { awk '/^FAIL: /' "$1"; }
 for r in $ROWS; do
   case $r in
+    bu4s)
+      [ -f "$OUT/efi_bu4/x64-tline-fn/stub.efi" ] || img bu4 "$OUT/unit/bu4.unit"
+      q $r "$OUT/efi_bu4/x64-tline-fn" "$OUT/disks/bu56_dplus.img" on XHC_DEVICES="$DEV" XHC_MSC= XHC_MSC_BIG= XHC_FAT_WANT= \
+        XHC_SCSI_UNIT_NONE=1 XHC_HID=9:1,10:2 XHC_HIDREPS=8 XHC_HID_ROUNDS=2; rc=$?
+      verdict $r "$([ $rc = 0 ] && echo 1)" "rc=$rc $(tail -n 1 "$OUT/$r.txt") $(awk '/^scsi /' "$OUT/$r.txt" | tr '\n' ' ')$(awk '/^hrep/{n++} END{printf "hrep %d ", n}' "$OUT/$r/out.txt")" ;;
     dplus)
       for cm in on off; do
         q dplus_cm$cm "$E" "$OUT/disks/bu56_dplus.img" $cm XHC_DEVICES="$DEV"; rc=$?
@@ -115,7 +126,13 @@ for r in $ROWS; do
       ok=1; det=""
       for e in 's/^\(    let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(.*, bits or wa 2, 10, \)40, /\142, /' \
                's/^  ret (bits or 40 (bits or (bits shl/  ret (bits or 42 (bits or (bits shl/' \
-               's/^  let fl = pick(din, 128, 0)$/  let fl = pick(din, 0, 0)/'; do
+               's/^  let fl = pick(din, 128, 0)$/  let fl = pick(din, 0, 0)/' \
+               '/^  let _ = st32{g}(dm, nb, 131, bits or (bits or fl (bits shl cbl 16)) (bits shl (bits and c0 255) 24))$/a\  let _ = st32{g}(dm, nb, 131, bits or 0 (bits shl 42 24))' \
+               '/^  let _ = st32{g}(dm, nb, 131, bits or (bits or fl (bits shl cbl 16)) (bits shl (bits and c0 255) 24))$/a\  let _ = st32{g}(dm, nb, 130 + 1, bits or 0 (bits shl 42 24))' \
+               '/ dd, 0, 1, 36, 0, 6, 18, 36, 0, tk)$/a\      let _ = st32{g}(dm, nb, 130 + 1, bits or 0 (bits shl 42 24))' \
+               '/^  let fl = pick(din, 128, 0)$/a\  let fl = 0' \
+               '/^  let din = below(0, dl)$/a\  let c0 = bits or c0 2' \
+               '/ dd, 0, 1, 36, 0, 6, 18, 36, 0, tk)$/a\      let (dbs9, erdp9, ks9, cn9, kk9, ree9) = mscCmd{d, n, h}(dv, dbs, erdp2, m, sz, bus, ks2, cn2, dm, nb, da, slot, dd, 0, 9, 0, 0, 10, 42, 0, 0, tk)'; do
         sed "$e" "$UNIT" > "$OUT/scan_neg.u"
         cmp -s "$UNIT" "$OUT/scan_neg.u" && { ok=0; det="$det [edit unchanged: $e]"; continue; }
         if python3 $D/scan_nowrite.py "$OUT/scan_neg.u" > "$OUT/scan_neg.txt" 2>&1; then ok=0; det="$det [scan passed: $e]"
