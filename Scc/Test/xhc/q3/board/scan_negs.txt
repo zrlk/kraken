@@ -1,0 +1,45 @@
+# The scan_neg row's edits of the unit (sed scripts, one per record, records separated by %%;
+# the first line of each record is its name as a sed comment). Each edited copy must fail the lint at C0.
+%%
+# read28to2a
+s/^\(    let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(.*, bits or wa 2, 10, \)40, /\142, /
+%%
+# cdb0_2a
+s/^  ret (bits or 40 (bits or (bits shl/  ret (bits or 42 (bits or (bits shl/
+%%
+# inflag0
+s/^  let fl = pick(din, 128, 0)$/  let fl = pick(din, 0, 0)/
+%%
+# a1_dw131
+/^  let _ = st32{g}(dm, nb, 131, bits or (bits or fl (bits shl cbl 16)) (bits shl (bits and c0 255) 24))$/a\  let _ = st32{g}(dm, nb, 131, bits or 0 (bits shl 42 24))
+%%
+# a2_130p1
+/^  let _ = st32{g}(dm, nb, 131, bits or (bits or fl (bits shl cbl 16)) (bits shl (bits and c0 255) 24))$/a\  let _ = st32{g}(dm, nb, 130 + 1, bits or 0 (bits shl 42 24))
+%%
+# a2_mscRun
+/ dd, 0, 1, 36, 0, 6, 18, 36, 0, tk)$/a\      let _ = st32{g}(dm, nb, 130 + 1, bits or 0 (bits shl 42 24))
+%%
+# a4_fl0
+/^  let fl = pick(din, 128, 0)$/a\  let fl = 0
+%%
+# a5_c0or2
+/^  let din = below(0, dl)$/a\  let c0 = bits or c0 2
+%%
+# call_h
+/ dd, 0, 1, 36, 0, 6, 18, 36, 0, tk)$/a\      let (dbs9, erdp9, ks9, cn9, kk9, ree9) = mscCmd{d, n, h}(dv, dbs, erdp2, m, sz, bus, ks2, cn2, dm, nb, da, slot, dd, 0, 9, 0, 0, 10, 42, 0, 0, tk)
+%%
+# b2
+s/^  let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(dv, dbs, erdp, m, sz, bus, ks, cn, dm, nb, da, slot, dd, kk, 2, 0, 0, 6, 0, 0, 0, tk)$/  let _ = st32{g}(dm, nb, 384, 1128420180 + 1)\n  let _ = st32{g}(dm, nb, 385, 2)\n  let _ = st32{g}(dm, nb, 386, 512)\n  let _ = st32{g}(dm, nb, 387, bits or 0 (bits or (bits shl 10 16) (bits shl 42 24)))\n  let _ = st32{g}(dm, nb, 388, 0)\n  let _ = st32{g}(dm, nb, 389, bits shl 1 16)\n  let _ = st32{g}(dm, nb, 390, 0)\n  let _ = st32{g}(dm, nb, 391, 0)\n  let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(dv, dbs, erdp, m, sz, bus, ks, cn, dm, nb, da + 1024, slot, dd, kk, 2, 0, 0, 6, 0, 0, 0, tk)/
+%%
+# b2_da2
+s/^  let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(dv, dbs, erdp, m, sz, bus, ks, cn, dm, nb, da, slot, dd, kk, 2, 0, 0, 6, 0, 0, 0, tk)$/  let da2 = da + 1024\n  let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(dv, dbs, erdp, m, sz, bus, ks, cn, dm, nb, da2, slot, dd, kk, 2, 0, 0, 6, 0, 0, 0, tk)/
+%%
+# newfn_qr
+$a\def zzW(u : Unit) : Int =\n  let _ = st32{g}(q, r, 131, 42)\n  ret 0
+%%
+# b3
+/^def mscTur{d, n, g}(/i\def cbwAt{g}(a : {Loc dev Array[g] U32 | ini >= g} * Int[g] * Int) : Int =\n  let (x, y, v) = a\n  let _ = st32{g}(x, y, 384, v)\n  let _ = st32{g}(x, y, 385, 2)\n  let _ = st32{g}(x, y, 386, 512)\n  let _ = st32{g}(x, y, 387, bits or (bits shl 10 16) (bits shl 42 24))\n  let _ = st32{g}(x, y, 389, bits shl 1 16)\n  ret 0\n
+s/^  let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(dv, dbs, erdp, m, sz, bus, ks, cn, dm, nb, da, slot, dd, kk, 2, 0, 0, 6, 0, 0, 0, tk)$/  let _ = cbwAt{g}(dm, nb, tag + 1128420180 + 1 - tag)\n  let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(dv, dbs, erdp, m, sz, bus, ks, cn, dm, nb, da + 1024, slot, dd, kk, 2, 0, 0, 6, 0, 0, 0, tk)/
+%%
+# b4
+/^  let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(dv, dbs, erdp, m, sz, bus, ks, cn, dm, nb, da, slot, dd, kk, 2, 0, 0, 6, 0, 0, 0, tk)$/i\  let blk = dm\n  let _ = st32{g}(blk, nb, 131, bits shl 42 24)

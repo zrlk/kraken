@@ -26,7 +26,14 @@
 #              28h made 2Ah; fCdb0's 28h made 2Ah; mscCmd's IN flag made 0; in mscCmd a second store of
 #              dword 131 with opcode 2Ah and flags 0 (literal index, and as 130 + 1); the same store
 #              in mscRun (outside the pinned functions); fl re-bound to 0; c0 re-bound to c0 | 2; a
-#              call of mscCmd with other type arguments and opcode 2Ah.
+#              call of mscCmd with other type arguments and opcode 2Ah; b2: a complete OUT CBW with
+#              opcode 2Ah laid out at dword 384 by literal stores in a caller and the buffer argument
+#              moved to it (da + 1024); the same move through a new binding da2; a new function that
+#              stores through another array name; b3 (a helper outside the pins writes that CBW under
+#              other parameter names, the signature as arithmetic); b4 (the device block re-bound as
+#              blk and its dword 131 overwritten). The 14 edits are scan_negs.txt. Each must fail the
+#              lint at C0 (the whole unit is the reviewed version) by construction; the other checks it
+#              fails are listed for information.
 # Usage: RT=<runtime tree at the kit's base> KRAKEN_QEMU_DIR=<dir> OUT=<fresh dir> [QEMU_GATE=cmd]
 #        [SCC=<scc> UNIT=<xhc_q3_bu6.u> SRCROOT=<the unit's tree>] Scc/Test/xhc/q3/board/qemu_bu56.sh [ROW...]
 # Run from the repository root. Prints one line per row (AS-WANTED or UNEXPECTED) into $OUT/summary.txt;
@@ -124,22 +131,20 @@ for r in $ROWS; do
     scan_neg)
       : "${UNIT:?scan_neg needs UNIT}"
       ok=1; det=""
-      for e in 's/^\(    let (dbs1, erdp1, ks1, cn1, kk1, ree) = mscCmd{d, n, g}(.*, bits or wa 2, 10, \)40, /\142, /' \
-               's/^  ret (bits or 40 (bits or (bits shl/  ret (bits or 42 (bits or (bits shl/' \
-               's/^  let fl = pick(din, 128, 0)$/  let fl = pick(din, 0, 0)/' \
-               '/^  let _ = st32{g}(dm, nb, 131, bits or (bits or fl (bits shl cbl 16)) (bits shl (bits and c0 255) 24))$/a\  let _ = st32{g}(dm, nb, 131, bits or 0 (bits shl 42 24))' \
-               '/^  let _ = st32{g}(dm, nb, 131, bits or (bits or fl (bits shl cbl 16)) (bits shl (bits and c0 255) 24))$/a\  let _ = st32{g}(dm, nb, 130 + 1, bits or 0 (bits shl 42 24))' \
-               '/ dd, 0, 1, 36, 0, 6, 18, 36, 0, tk)$/a\      let _ = st32{g}(dm, nb, 130 + 1, bits or 0 (bits shl 42 24))' \
-               '/^  let fl = pick(din, 128, 0)$/a\  let fl = 0' \
-               '/^  let din = below(0, dl)$/a\  let c0 = bits or c0 2' \
-               '/ dd, 0, 1, 36, 0, 6, 18, 36, 0, tk)$/a\      let (dbs9, erdp9, ks9, cn9, kk9, ree9) = mscCmd{d, n, h}(dv, dbs, erdp2, m, sz, bus, ks2, cn2, dm, nb, da, slot, dd, 0, 9, 0, 0, 10, 42, 0, 0, tk)'; do
-        sed "$e" "$UNIT" > "$OUT/scan_neg.u"
+      n=$(awk '/^%%$/{n++} END{print n}' $D/scan_negs.txt)
+      for k in $(seq 1 $n); do
+        awk -v k=$k '/^%%$/{i++; next} i == k' $D/scan_negs.txt > "$OUT/scan_neg.sed"
+        e=$(head -n 1 "$OUT/scan_neg.sed" | cut -c3-)
+        sed -f "$OUT/scan_neg.sed" "$UNIT" > "$OUT/scan_neg.u"
         cmp -s "$UNIT" "$OUT/scan_neg.u" && { ok=0; det="$det [edit unchanged: $e]"; continue; }
-        if python3 $D/scan_nowrite.py "$OUT/scan_neg.u" > "$OUT/scan_neg.txt" 2>&1; then ok=0; det="$det [scan passed: $e]"
-        else det="$det $(awk '/^NOWRITE/' "$OUT/scan_neg.txt")"; fi
+        if python3 $D/scan_nowrite.py "$OUT/scan_neg.u" > "$OUT/scan_neg.txt" 2>&1; then ok=0; det="$det [$e: lint passed]"
+        else
+          awk '/^NOWRITE .*FAIL \[.C0./{f = 1} END {exit !f}' "$OUT/scan_neg.txt" || { ok=0; det="$det [$e: no C0]"; }
+          det="$det $e:$(awk '/^NOWRITE/{sub(/.*FAIL /, ""); gsub(/[][\x27]/, ""); gsub(/, /, "+"); print}' "$OUT/scan_neg.txt")"
+        fi
       done
       python3 $D/scan_nowrite.py "$UNIT" $D/bu6_x64.s > "$OUT/scan_pos.txt" 2>&1 || { ok=0; det="$det [the unit's own scan failed]"; }
-      verdict scan_neg $ok "pos $(awk '/^NOWRITE/' "$OUT/scan_pos.txt");$det" ;;
+      verdict scan_neg $ok "pos $(awk '/^NOWRITE/' "$OUT/scan_pos.txt"); negs $n:$det" ;;
     *) echo "unknown row $r" | tee -a "$S"; fail=1 ;;
   esac
 done
