@@ -5825,9 +5825,9 @@ f8cd2d9a05432f1c15936c43f7e9c9a6  Spike/Test/MapsSerX64Test.lean
 e41480ba8d23aece484b08e2c58a74f1  Spike/Test/MapsX64Test.lean
 0369bc8c8b5987dc6e54a9e7a8815574  WeakCore/SceCli.lean
 969d90a895439c822da4bc7bb874ffb0  runtime/efi/stub/entry.asm
-19bdf351c4347774a520a02cda69ff6e  runtime/efi/stub/heal_ord_x64.asm
-2f7c665509733f3b6379af464a72da83  runtime/efi/stub/heal_ord_x64.h
-73d9de55c15254bf9b8c68b73e7e0f2e  runtime/efi/stub/heal_x64.cc
+3540d32d9c262e3b107fcc3d30a8a134  runtime/efi/stub/heal_ord_x64.asm
+1b4e2a79d85eb480b354c5217c6b951d  runtime/efi/stub/heal_ord_x64.h
+52fb82c302678ed6e9d99b0be6f43bd4  runtime/efi/stub/heal_x64.cc
 d8309f6adbf719e0771d1a87304c25ad  runtime/efi/stub/heal_x64.h
 cd60dd53ad6863c5ca63a86196af858d  runtime/efi/stub/heap_x64.cc
 d40a07cf0a187f970ebf1e30260a3212  runtime/efi/stub/heap_x64.h
