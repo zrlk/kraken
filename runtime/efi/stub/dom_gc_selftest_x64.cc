@@ -470,6 +470,103 @@ void DomGcSelfTest() {
           (phi < hd.h.lo || phi >= hd.h.hi) && s.errors == 1 && s.devmem == 0);
   }
 
+  // ---- 7. record-only roots: victims and stack charges, in the second phase ----
+  // V is killed and held only by a victim's HOME word; W is live and named only by a stack-charge
+  // word; X is reached in the first phase (a handle) and named again by a charge word; a cleared
+  // charge word names nothing. The victim's stack word (vo) must not be traced.
+  {
+    DomRecord* V = New(1 << 20);
+    DomRecord* W = New(1 << 20);
+    DomRecord* X = New(1 << 20);
+    bool killed = DomKill(root, V, nullptr) == kDomOk;
+    Arena hv;
+    NewArena(&hv);
+    uint64_t vo = Obj(&hv, 0, 1);
+    uint64_t wv[1] = {vo};
+    DomGcThread tv = Thread(V, nullptr, wv, 1);
+    DomGcBegin(&hv.h, true);
+    DomGcAddRoot(WordRoot(kDomGcHandle, DomHandleOf(X)));
+    DomGcPhase2();
+    DomGcRoot vr = WordRoot(kDomGcVictim, DomNameOf(V));
+    vr.thread = &tv;
+    DomGcAddRoot(vr);
+    DomGcAddRoot(WordRoot(kDomGcStackCharge, DomNameOf(W)));
+    DomGcAddRoot(WordRoot(kDomGcStackCharge, DomNameOf(X)));
+    DomGcAddRoot(WordRoot(kDomGcStackCharge, 0));
+    DomGcDrain();
+    s = DomGcEnd();
+    DomRecord* vl[4];
+    uint64_t nv = DomGcVictimOnly(vl, 4);
+    bool hasV = false, hasW = false, hasX = false;
+    for (uint64_t i = 0; i < nv; ++i) {
+      hasV |= vl[i] == V;
+      hasW |= vl[i] == W;
+      hasX |= vl[i] == X;
+    }
+    Check("record-only victim root: a killed record held only by a victim's HOME lives and is listed as "
+          "held only by victims; the victim's words are not traced, nothing is charged to it",
+          killed && hasV && !Marked(hv, vo) && DomGcCharge(V, s.start) == 0 && s.victim_roots == 1 &&
+              s.errors == 0);
+    Check("record-only stack-charge root: a record named only by a charge word lives and is listed; one "
+          "reached in the first phase is not; a cleared word names none",
+          hasW && !hasX && nv == 2 && s.charge_roots == 3 && s.record_edges == 4 &&
+              DomGcCharge(W, s.start) == 0 && s.errors == 0);
+    // record_edges 4: X and its parent root (first phase), V, W (root already reached).
+  }
+
+  // ---- 8. the second phase's parent walk: P (a child of root) and Q (a child of P) ----
+  // The first phase reaches only U and root; a charge word on Q reaches Q and then P, which
+  // nothing else holds: both are listed.
+  {
+    DomRecord* U = New(1 << 20);
+    DomRecord* P = New(1 << 20);
+    DomRecord* Q = nullptr;
+    bool made = DomNew(P, true, 1 << 16, &Q) == kDomOk && Q != nullptr;
+    Arena hp;
+    NewArena(&hp);
+    DomGcBegin(&hp.h, true);
+    DomGcAddRoot(WordRoot(kDomGcHandle, DomHandleOf(U)));
+    DomGcPhase2();
+    if (made) DomGcAddRoot(WordRoot(kDomGcStackCharge, DomNameOf(Q)));
+    DomGcDrain();
+    s = DomGcEnd();
+    DomRecord* pl[4];
+    uint64_t np = DomGcVictimOnly(pl, 4);
+    bool hasP = false, hasQ = false;
+    for (uint64_t i = 0; i < np; ++i) {
+      hasP |= pl[i] == P;
+      hasQ |= pl[i] == Q;
+    }
+    Check("record-only parent walk: a charge word on W, whose parent P nothing reached in the first "
+          "phase, lists W and P",
+          made && hasP && hasQ && np == 2 && s.victim_only == 2 && s.record_edges == 4 && s.errors == 0);
+  }
+
+  // ---- 9, 10. the phase contract: a record-only root before the second phase, and an ordinary
+  // root in it, are refused (a FAIL each, counted in errors) and not taken ----
+  {
+    DomRecord* Z = New(1 << 20);
+    Arena hz;
+    NewArena(&hz);
+    DomGcBegin(&hz.h, true);
+    DomGcAddRoot(WordRoot(kDomGcStackCharge, DomNameOf(Z)));
+    DomGcPhase2();
+    DomGcDrain();
+    s = DomGcEnd();
+    Check("phase contract: a victim or stack-charge root before the second phase is refused (a FAIL), "
+          "not taken",
+          s.errors == 1 && s.charge_roots == 0 && s.record_edges == 0 && s.victim_only == 0);
+    DomRecord* Y = New(1 << 20);
+    DomGcBegin(&hz.h, true);
+    DomGcPhase2();
+    DomGcAddRoot(WordRoot(kDomGcHandle, DomHandleOf(Y)));
+    DomGcDrain();
+    s = DomGcEnd();
+    Check("phase contract: an ordinary root in the second phase is refused (a FAIL), its record not "
+          "reached",
+          s.errors == 1 && s.record_edges == 0 && s.victim_only == 0);
+  }
+
   if (gFailed == 0) {
     DisplayString("domains: K7a self-test ok\n");
   } else {

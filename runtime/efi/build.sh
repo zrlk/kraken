@@ -1499,8 +1499,10 @@ if [ "$PAIR_NEG" != none ] && [ "$DOM_SELFTEST" != 6 ]; then
 fi
 K7_NEG=${K7_NEG:-none}
 case "$K7_NEG" in
-  none) K7_NEG_N=0 ;; no_home_edge) K7_NEG_N=1 ;;
-  *) echo "K7_NEG: none or no_home_edge, not $K7_NEG" >&2; exit 2 ;;
+  none) K7_NEG_N=0 ;; no_home_edge) K7_NEG_N=1 ;; no_victim_edge) K7_NEG_N=2 ;;
+  victim_words) K7_NEG_N=3 ;; victims_in_phase1) K7_NEG_N=4 ;; early_record_only) K7_NEG_N=5 ;;
+  late_ordinary) K7_NEG_N=6 ;;
+  *) echo "K7_NEG: none, no_home_edge, no_victim_edge, victim_words, victims_in_phase1, early_record_only or late_ordinary, not $K7_NEG" >&2; exit 2 ;;
 esac
 if [ "$K7_NEG_N" != 0 ] && [ "$DOM_SELFTEST" != 6 ]; then
   echo "K7_NEG goes with DOM_SELFTEST=6" >&2; exit 2
@@ -2356,7 +2358,11 @@ isa_config() {
             d=$d-frneg
             cflags+=(-DKRAKEN_FR_NEG=1)
           fi
-          # K7_NEG=no_home_edge (-k7neg1): a thread root no longer keeps its HOME record alive
+          # K7_NEG=no_home_edge (-k7neg1): a thread root no longer keeps its HOME record alive;
+          # no_victim_edge (-k7neg2): a record-only root takes no edge; victim_words (-k7neg3): a
+          # victim root traces the victim's stack words; victims_in_phase1 (-k7neg4): nothing is
+          # listed as held only by victims; early_record_only (-k7neg5): a record-only root is
+          # taken before the second phase; late_ordinary (-k7neg6): an ordinary root is taken in it
           if [ "$K7_NEG_N" != 0 ]; then
             d=$d-k7neg$K7_NEG_N
             cflags+=("-DKRAKEN_K7_NEG=$K7_NEG_N")

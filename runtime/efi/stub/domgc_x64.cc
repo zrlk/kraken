@@ -44,6 +44,8 @@ uint64_t gTouchedHead = 0;  // the worker's touched list: a name word, linked th
 uint64_t gNTouched = 0;
 DomRecord* gCountRec = nullptr;  // the worker's (record, count)
 uint64_t gCount = 0;
+bool gPhase2 = false;  // the second phase (victim and stack-charge roots) has begun
+DomRecord* gVictimOnly[kDomGcVictimOnlyCap];
 
 void Fail(const char* what, uint64_t v) {
   ++gSt.errors;
@@ -168,12 +170,23 @@ void Mark(uint64_t b, DomRecord* r, bool scoped) {
   gTop->e[gTop->n++] = b;
 }
 
+// The second phase reached c first: c is held only by record-only roots (bounded list).
+void ListVictimOnly(DomRecord* c) {
+  if (gSt.victim_only == kDomGcVictimOnlyCap) {
+    Fail("more records held only by victims than the list holds: record", DomNameOf(c));
+    return;
+  }
+  gVictimOnly[gSt.victim_only++] = c;
+}
+
 // A name word's record: lives (uncharged edge); its slab page charged whole to its creator once.
 // Then the record's parent lives too (a child keeps its parent alive),
 // upward only (the parent's children list is no root), and not from a dead_at_start child
 // (a dead child names no one). The walk is bounded by the tree's depth, and it stops at the first record
 // already reached this cycle (the page header's reached bit; whoever set it walked on from there),
 // so a cycle visits each record once in total.
+// In the second phase, a record reached for the first time this cycle (the named record or a
+// parent on its walk) is held only by record-only roots: it is listed (DomGcVictimOnly).
 DomRecord* NameEdge(uint64_t name) {
   DomRecord* r = DomRecordOfName(name);
   if (r == nullptr) return nullptr;
@@ -187,6 +200,9 @@ DomRecord* NameEdge(uint64_t name) {
     if ((pg->reached & bit) != 0) break;  // reached this cycle: its ancestors were too
     pg->reached |= bit;  // a plain OR at W = 1
     ++gSt.record_edges;
+#if !defined(KRAKEN_K7_NEG) || KRAKEN_K7_NEG != 4  // K7_NEG=victims_in_phase1: never listed
+    if (gPhase2) ListVictimOnly(c);
+#endif
     if (pg->charged_epoch != gStart + 1) {  // +1: 0 means never charged
       pg->charged_epoch = gStart + 1;
       ++gSt.pages_charged;
@@ -330,12 +346,29 @@ void DomGcBegin(DomGcHeap* heap, bool release) {
   gTouchedHead = 0;
   gCountRec = nullptr;
   gCount = 0;
+  gPhase2 = false;
   gStart = DomCycleBeginRead();  // DomCycleBegin, then the count: one LOCK XADD (dom_ord_x64.asm)
   gSt.start = gStart;
 }
 
 void DomGcAddRoot(const DomGcRoot& r) {
   ++gSt.roots;
+  // The phase contract: record-only roots only in the second phase, every other root before it
+  // (a later ordinary root could reach a record the second phase already listed). A root on the
+  // wrong side is a FAIL and is not taken.
+  const bool record_only = r.kind == kDomGcVictim || r.kind == kDomGcStackCharge;
+#if !defined(KRAKEN_K7_NEG) || KRAKEN_K7_NEG != 5  // K7_NEG=early_record_only: taken in the first phase
+  if (record_only && !gPhase2) {
+    Fail("a victim or stack-charge root before the second phase: kind", r.kind);
+    return;
+  }
+#endif
+#if !defined(KRAKEN_K7_NEG) || KRAKEN_K7_NEG != 6  // K7_NEG=late_ordinary: taken in the second phase
+  if (!record_only && gPhase2) {
+    Fail("an ordinary root in the second phase: kind", r.kind);
+    return;
+  }
+#endif
   switch (r.kind) {
     case kDomGcThread: {
       DomGcThread* t = r.thread;
@@ -403,6 +436,29 @@ void DomGcAddRoot(const DomGcRoot& r) {
     case kDomGcFramePair:
       Pair(0, 0, r.name & ~kColourMask, r.name, r.target, r.scoped != 0);
       return;
+    case kDomGcVictim:
+    case kDomGcStackCharge: {  // record-only: the name edge, nothing traced, nothing charged
+      if (r.kind == kDomGcVictim) {
+        ++gSt.victim_roots;
+      } else {
+        ++gSt.charge_roots;
+      }
+      if (r.word == 0) return;  // a cleared charge word
+      DomRecord* rec = DomRecordOfName(r.word);
+      if (rec == nullptr) {
+        Fail("a victim or stack-charge root that names no record: word", r.word);
+        return;
+      }
+#if defined(KRAKEN_K7_NEG) && KRAKEN_K7_NEG == 3
+      // K7_NEG=victim_words: a victim's stack words traced under its record
+      if (r.kind == kDomGcVictim && r.thread != nullptr)
+        for (uint64_t i = 0; i < r.thread->n_words; ++i) RootWord(r.thread->words[i], rec);
+#endif
+#if !defined(KRAKEN_K7_NEG) || KRAKEN_K7_NEG != 2  // K7_NEG=no_victim_edge: the edge left out
+      NameEdge(DomNameOf(rec));  // in the second phase: lists what it reaches first
+#endif
+      return;
+    }
   }
   Fail("an unknown root kind", r.kind);
 }
@@ -420,6 +476,17 @@ void DomGcDrain() {
     uint64_t b = p->e[--p->n];
     Scan(b, p->rec);
   }
+}
+
+void DomGcPhase2() {
+  DomGcDrain();
+  gPhase2 = true;
+}
+
+uint64_t DomGcVictimOnly(DomRecord** out, uint64_t cap) {
+  uint64_t n = 0;
+  for (; n < cap && n < gSt.victim_only; ++n) out[n] = gVictimOnly[n];
+  return n;
 }
 
 DomGcStats DomGcEnd() {

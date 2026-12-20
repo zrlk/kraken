@@ -1308,7 +1308,7 @@ def image_dir(isa, nic):
     return os.path.join(EFI, isa + ("-dom" if DOMAINS_ON else "") +
                         ({0: "", 1: "-domtest", 2: "-domtest2", 3: "-domtest3", 4: "-domtest4", 5: "-domtest5", 6: "-domtest6", 7: "-domtest7"}[DOM_TEST]) +
                         ("-pairneg" if PAIR_NEG else "") + ("-frneg" if FR_NEG else "") +
-                        ("-k7neg1" if K7_NEG else "") +
+                        ("-k7neg%d" % K7_NEG if K7_NEG else "") +
                         ("-k5neg%d" % K5_NEG if K5_NEG else "") +
                         ("-k4neg%d" % K4_NEG if K4_NEG else "") + ("-k4strict" if K4_SLAB_STRICT else "") +
                         ("-domneg%d" % DOM_NEG if DOM_NEG else "") +
@@ -2948,13 +2948,34 @@ DOM_K7A_CHECKS = [
     "device memory: a pool word in each of the 8 colours, heap trace word and root word: counted, "
     "never followed, no FAIL",
     "device memory: the word just past the pool is not device memory: FAIL (negative)",
+    "record-only victim root: a killed record held only by a victim's HOME lives and is listed as "
+    "held only by victims; the victim's words are not traced, nothing is charged to it",
+    "record-only stack-charge root: a record named only by a charge word lives and is listed; one "
+    "reached in the first phase is not; a cleared word names none",
+    "record-only parent walk: a charge word on W, whose parent P nothing reached in the first "
+    "phase, lists W and P",
+    "phase contract: a victim or stack-charge root before the second phase is refused (a FAIL), "
+    "not taken",
+    "phase contract: an ordinary root in the second phase is refused (a FAIL), its record not "
+    "reached",
 ]
-# With --k7-neg (K7_NEG=no_home_edge) the thread-only check fails.
-DOM_K7A_K7NEG_FAILS = [
-    "liveness: a domain reached only by its thread: its record edge taken, its creator's page "
-    "charged once (X1, audit A1)",
-]
-K7_NEG = False
+# With --k7-neg N (K7_NEG, build.sh) the checks of DOM_K7A_K7NEG_FAILS[N] fail: 1 no_home_edge,
+# 2 no_victim_edge, 3 victim_words, 4 victims_in_phase1, 5 early_record_only, 6 late_ordinary.
+_K7A_VICTIM = DOM_K7A_CHECKS[-5]
+_K7A_CHARGE = DOM_K7A_CHECKS[-4]
+_K7A_PARENT = DOM_K7A_CHECKS[-3]
+_K7A_EARLY = DOM_K7A_CHECKS[-2]
+_K7A_LATE = DOM_K7A_CHECKS[-1]
+DOM_K7A_K7NEG_FAILS = {
+    1: ["liveness: a domain reached only by its thread: its record edge taken, its creator's page "
+        "charged once (X1, audit A1)"],
+    2: [_K7A_VICTIM, _K7A_CHARGE, _K7A_PARENT],
+    3: [_K7A_VICTIM],
+    4: [_K7A_VICTIM, _K7A_CHARGE, _K7A_PARENT],
+    5: [_K7A_EARLY],
+    6: [_K7A_LATE],
+}
+K7_NEG = 0
 DOM_K7A_FRNEG_FAILS = [
     "DOM_RELEASE=0, the read-only oracle: dead pairs' targets unmarked, cells untouched",
     "dead pair: the target never followed, no packet under the dead record (S3, S6)",
@@ -3363,11 +3384,11 @@ def domains_check(serial):
         # check's cycle) and the unscoped dead frame pair's target marked.
         want = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"] + \
             ["domains: K7a: %s: %s" % (c, "FAILED" if (FR_NEG and c in DOM_K7A_FRNEG_FAILS) or
-                                       (K7_NEG and c in DOM_K7A_K7NEG_FAILS) or
+                                       (K7_NEG and c in DOM_K7A_K7NEG_FAILS[K7_NEG]) or
                                        (PAIR_NEG and c in DOM_K7A_PAIRNEG_FAILS) else "ok")
              for c in DOM_K7A_CHECKS] + \
             (["domains: K7a self-test FAILED (%d)" % len(DOM_K7A_FRNEG_FAILS)] if FR_NEG
-             else ["domains: K7a self-test FAILED (%d)" % len(DOM_K7A_K7NEG_FAILS)] if K7_NEG
+             else ["domains: K7a self-test FAILED (%d)" % len(DOM_K7A_K7NEG_FAILS[K7_NEG])] if K7_NEG
              else ["domains: K7a self-test FAILED (%d)" % len(DOM_K7A_PAIRNEG_FAILS)] if PAIR_NEG
              else ["domains: K7a self-test ok"])
     elif DOM_TEST == 7:
@@ -5199,9 +5220,10 @@ def main():
         if flag in args:
             args.remove(flag)
             HEAL_NEG_RAW = n
-    if "--k7-neg" in args:  # with --dom-test 6: the K7_NEG=no_home_edge image
-        args.remove("--k7-neg")
-        K7_NEG = True
+    if "--k7-neg" in args:  # with --dom-test 6: the K7_NEG image (1 no_home_edge when no N follows)
+        k = args.index("--k7-neg")
+        args.pop(k)
+        K7_NEG = int(args.pop(k)) if k < len(args) and args[k] in ("1", "2", "3", "4", "5", "6") else 1
     if "--fr-neg" in args:  # with --dom-test 6: the FR_NEG=heal_before_dead_test image
         args.remove("--fr-neg")
         FR_NEG = True

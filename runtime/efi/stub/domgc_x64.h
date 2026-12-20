@@ -75,12 +75,22 @@ enum DomGcRootKind : uint32_t {
   kDomGcLineOwner = 10, // r4 (STRONG): a bound line's owner record (`rec`; K6b c2a's
                         // DevMemLineOwner(slot), the binder's HOME) lives; no heap charge, no trace.
                         // r7 (the device-owner table) is WEAK and is NOT a root
+  kDomGcVictim = 11,    // RECORD-ONLY: the HOME or ACTING name word (`word`) of a thread not yet
+                        // reaped whose HOME is dead_at_start. The record lives; the thread's words
+                        // are not traced and nothing is charged to the record (`thread` is ignored)
+  kDomGcStackCharge = 12,  // RECORD-ONLY: a stack-charge word (`word`: a tier-1 granule's record, a
+                        // tier-2 reservation's TCB word, a CPU's current charge record); 0 names none
 };
 /* Record liveness: EVERY root that names a record calls the name edge
    (the record lives; its slab page charged to its creator once per cycle; then its parent,
    unless the record is dead_at_start): thread -> HOME (+ ACTING), ThreadId -> HOME, line env /
    spawn env / finalizer -> rec, line owner, handle, lent record, frame pair name. K7b adds the
-   build-chain entries (ThreadStackOf(t)->build.name[0..depth)) and the never-run TCB's HOME. */
+   build-chain entries (ThreadStackOf(t)->build.name[0..depth)) and the never-run TCB's HOME.
+   Victim and stack-charge roots go in a second phase (DomGcPhase2), after every other root: a
+   record they reach that nothing reached before, the named record or a parent on its walk, is
+   listed (DomGcVictimOnly), the records held only by kernel words of victims and stack charges,
+   whose blocked victims the collector hands to their home CPUs. A record-only root before the
+   second phase, or any other root in it, is a FAIL (counted in errors) and is not taken. */
 
 /* A thread as the marker sees it (K7a: harness-built; K7 wiring: from the TCB). `slot_epoch` is
    the cycle that last charged its TCB slot and stack class (charged once per cycle, by whoever
@@ -118,6 +128,8 @@ struct DomGcStats {
   uint64_t pairs_live, pairs_dead, released, release_lost;
   uint64_t devmem;
   uint64_t roots, roots_skipped;
+  uint64_t victim_roots, charge_roots;  // record-only roots taken (kDomGcVictim, kDomGcStackCharge)
+  uint64_t victim_only;  // records first reached by them in the second phase
   uint64_t slots_charged, slots_to_holder;
   uint64_t collisions;
   uint64_t s6;  // packets opened under a dead_at_start record without a scoped root (assert)
@@ -134,6 +146,14 @@ constexpr uint64_t kDomGcPacketCap = 16384;  // pages, 64 MiB
 void DomGcBegin(DomGcHeap* heap, bool release);
 void DomGcAddRoot(const DomGcRoot& r);
 void DomGcDrain();
+/* The second phase: drains the first phase's roots, then victim and stack-charge roots
+   (kDomGcVictim, kDomGcStackCharge), and only they, are added; a record one of them reaches
+   first (or a parent its walk reaches first) is listed. */
+void DomGcPhase2();
+/* The records the last cycle reached only through the second phase's roots (at most
+   kDomGcVictimOnlyCap; one more is a FAIL). */
+constexpr uint64_t kDomGcVictimOnlyCap = 64;
+uint64_t DomGcVictimOnly(DomRecord** out, uint64_t cap);
 /* Ends the cycle: flushes the last count, DomCycleEnd; the cycle's counts. */
 DomGcStats DomGcEnd();
 /* A record's charge for the cycle that started at `start`: charge_cur if its cepoch is
