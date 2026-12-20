@@ -245,6 +245,52 @@ read-back, nothing written while MSI Enable reads 1) and of the torn
 re-arm's undo (MSI off first, then the vector unmasked, never masked
 again), with six mutants of the header that must fail.
 
+## The HID mailbox (test image, BOARD_HID_MBOX=1)
+
+A test-only channel from the xHCI test unit (`Scc/Test/xhc/q3`, built with
+`hidLive`) to stub test code. It is for the cursor image's pointer
+(`BOARD_GFX_CURSOR_SRC=1`) and for a later console window's keys. The unit
+needs no new routine. `scc_rt_print` hands every line to the writer,
+`HidMboxTap` (`stub/hid_mbox_x64.h`). The writer reads the unit's HID
+report lines ("usb: hidgo", "usb: hrep", "usb: hdat") and publishes them
+into one 64-byte cell:
+
+- `pos` holds the X and Y sums mod 2^24, the buttons and a report count,
+  in one word written with one `OrdStore64`. A reader takes motion as the
+  difference of the sums, so reports that pile up within a frame lose no
+  motion.
+- Key press edges (usage | modifiers << 8) go into a ring of 12. The
+  writer stores the entry, then `khead`. The reader loads `khead`, the
+  entries, then `khead` again, and drops every entry t with t + 12 <= the
+  second `khead`, because the writer may have begun overwriting it. At
+  most 11 keys per read are therefore safe; the rest are counted in
+  `kdrop`.
+
+There is one writer, the unit's main thread inside `scc_rt_print`. A
+second caller is refused by a `CasTry32` flag and counted (`writer2`).
+There is one reader, the display's vblank handler (`HidMboxMotion`,
+`HidMboxKey`). Each side keeps its own state private, and the cell is
+touched only through the ord routines. A report shorter than a boot
+report (3 bytes for a mouse, 8 for a keyboard) is refused and counted
+(`rej`). The pointer reader counts a frame as new when the report count,
+the sums or the buttons moved, so a count that wraps within a frame loses
+nothing. In this image the hrep/hdat lines
+go to the serial frames only, not to the screen. At the unit's exit,
+"hidmbox: ..." prints the counts in hex.
+
+`HID_MBOX_SELFTEST=1` runs the ring through every point at which a writer
+can interleave with a read, including a writer stopped between its two
+stores. `HID_MBOX_TEST=1..4` are the negative controls: per-report motion
+instead of sums, no second `khead` load, a lap bound one short, and no
+protocol map. `HID_MBOX_KSTALL=N` reads keys only every N vblanks, and
+`HID_MBOX_MSTALL=N` takes motion only every N vblanks, so that reports pile
+up between takes; the coalescing rows use it, and NEG 1 must then leave the
+cursor short.
+`hidmbox_test.py` boots the image under QEMU with a usb-kbd and a
+usb-mouse on a qemu-xhci at 00:14.0. It feeds both through the monitor
+and checks the end line against the script. With `HM_GFXDEV` it runs the
+combined image under gfxdev and also checks the cursor's end position.
+
 ## Page walks after a slot mark (x64, a stated assumption)
 
 A thread's TCB lives in a slot of the slot window. AllocSlot maps the slot's

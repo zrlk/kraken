@@ -215,11 +215,11 @@ extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u
 // Slot 1, scc_rt_alloc_tcb: thread_x64.cc.
 
 /* scc_rt_print(p, n): the n bytes from p, as one out frame on the serial
-   port (debug.h, "Serial frames"), and drawn on the screen. On Linux, scc's
+   port and drawn on the screen (debug.h: "Serial frames", the HID mailbox). On Linux, scc's
    write loop; there is no error to report here. */
 KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
-  KRAKEN_KABI_SEEN(kSccRtPrint, reinterpret_cast<uint64_t>(p)) SerialFrame(kSerialFrameOut, p, n);
-  ScreenChars(reinterpret_cast<const char*>(p), n);
+  KRAKEN_KABI_SEEN(kSccRtPrint, reinterpret_cast<uint64_t>(p)) KRAKEN_HID_MBOX_TAP(p, n) SerialFrame(kSerialFrameOut, p, n);
+  KRAKEN_HID_MBOX_SHOWN(p, n) ScreenChars(reinterpret_cast<const char*>(p), n);
 }
 
 /* scc_rt_park (slot 3): thread_x64.cc. Its counts, per CPU (Cpu::
@@ -292,7 +292,7 @@ uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
 #if defined(KRAKEN_END_HOLD_TEST) && KRAKEN_END_HOLD_TEST
   DevMemEndHoldTest();  // devmem_x64.h: the unit ends in an abort at interrupt time instead
 #endif
-  KRAKEN_TLB_PRE_EXIT() KRAKEN_LINE_STOP_TEST_EXIT() RuntimeOnKernelStack(status, 0, 0, &ExitOnKernelStack);  // stack_x64.h
+  KRAKEN_HID_MBOX_EXIT() KRAKEN_TLB_PRE_EXIT() KRAKEN_LINE_STOP_TEST_EXIT() RuntimeOnKernelStack(status, 0, 0, &ExitOnKernelStack);  // stack_x64.h
 }
 
 // Slots 8, 9 and 10, scc_rt_stack_take, scc_rt_stack_release and
