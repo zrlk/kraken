@@ -268,8 +268,10 @@ into one 64-byte cell:
 
 There is one writer, the unit's main thread inside `scc_rt_print`. A
 second caller is refused by a `CasTry32` flag and counted (`writer2`).
-There is one reader, the display's vblank handler (`HidMboxMotion`,
-`HidMboxKey`). Each side keeps its own state private, and the cell is
+There are two readers, each with private state: the cursor's vblank
+handler (`HidMboxMotion`) and the one key reader, the console
+(`HidMboxKeyFrame` once per frame, then `HidMboxKey` until it returns 0;
+`HidMboxKeyAscii` maps a key to its US-layout character). Each side keeps its own state private, and the cell is
 touched only through the ord routines. A report shorter than a boot
 report (3 bytes for a mouse, 8 for a keyboard) is refused and counted
 (`rej`). The pointer reader counts a frame as new when the report count,

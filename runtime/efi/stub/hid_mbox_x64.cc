@@ -174,13 +174,19 @@ void Line(const uint8_t* p, uint64_t n) {
   }
 }
 
-// ---------------------------------------------------------------- reader
-// Private to the vblank handler.
+// ---------------------------------------------------------------- readers
+// Each reader's state is private to it: gRd to the pointer reader (the
+// cursor's vblank handler), gKr to the one key reader (the console). The
+// key reader's counts for the end line are published in gKeyPub (its own
+// words, OrdStore32 by the key reader, OrdLoad32 by the end line).
 struct ReadState {
   uint32_t x, y, n, b, frames, last_fill;
   uint32_t tail, q[kHidMboxKeys], qn, qi;
-  uint32_t delivered, kdrop, key_reader;
-} gRd;
+  uint32_t delivered, kdrop;
+} gRd, gKr;
+struct KeyPub {
+  uint32_t reader, delivered, kdrop;
+} gKeyPub;
 
 // One read of the ring c into r's queue (r->qn entries from r->qi = 0).
 // between(i): called after the i-th entry load (the self-test's writer).
@@ -333,24 +339,43 @@ uint32_t HidMboxMotion(int32_t* dx, int32_t* dy, uint32_t* buttons) {
   return fresh;
 }
 
+void HidMboxKeyFrame() {
+  if (gKr.frames == 0) OrdStore32(&gKeyPub.reader, 1);
+  gKr.frames += 1;
+}
+
 uint32_t HidMboxKey(uint32_t* key) {
-  if (gRd.key_reader == 0) OrdStore32(&gRd.key_reader, 1);
-  if (gRd.qi == gRd.qn) {
-    if (gRd.frames == gRd.last_fill || gRd.frames - gRd.last_fill < KRAKEN_HID_MBOX_KSTALL) return 0;
-    gRd.last_fill = gRd.frames;
-    Fill(&gHidMbox, &gRd, [](uint32_t) {});
-    if (gRd.qn == 0) return 0;
+  if (gKr.qi == gKr.qn) {
+    if (gKr.frames == gKr.last_fill || gKr.frames - gKr.last_fill < KRAKEN_HID_MBOX_KSTALL) return 0;
+    gKr.last_fill = gKr.frames;
+    Fill(&gHidMbox, &gKr, [](uint32_t) {});
+    OrdStore32(&gKeyPub.kdrop, gKr.kdrop);
+    if (gKr.qn == 0) return 0;
   }
-  *key = gRd.q[gRd.qi++];
-  gRd.delivered += 1;
+  *key = gKr.q[gKr.qi++];
+  gKr.delivered += 1;
+  OrdStore32(&gKeyPub.delivered, gKr.delivered);
   return 1;
 }
 
+uint32_t HidMboxKeyDrops() { return gKr.kdrop; }
+
+uint32_t HidMboxKeyAscii(uint32_t key) {
+  // US layout, boot usages 04h-38h; 0 for a key with no character.
+  static const char kLower[] = "abcdefghijklmnopqrstuvwxyz1234567890\n\x1b\b\t -=[]\\#;'`,./";
+  static const char kUpper[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\n\x1b\b\t _+{}|~:\"~<>?";
+  static_assert(sizeof(kLower) == 0x38 - 0x04 + 2 && sizeof(kUpper) == sizeof(kLower), "one entry per usage 04h-38h");
+  uint32_t u = key & 0xFF, mods = (key >> 8) & 0xFF;
+  if (u < 0x04 || u > 0x38) return 0;
+  bool shift = (mods & 0x22) != 0;  // left or right shift
+  return static_cast<uint8_t>((shift ? kUpper : kLower)[u - 0x04]);
+}
+
 void HidMboxReport() {
-  if (OrdLoad32(&gRd.key_reader) == 0) {
+  if (OrdLoad32(&gKeyPub.reader) == 0) {
     // No key reader ran (an image without the console window): the keys
-    // still in the ring, read once into a state of its own (the reader's
-    // gRd is never touched here), older ones dropped.
+    // still in the ring, read once into a state of its own (no reader's
+    // state is touched here), older ones dropped.
     ReadState r = {};
     Fill(&gHidMbox, &r, [](uint32_t) {});
     DisplayString("hidmbox: ring");
@@ -371,9 +396,9 @@ void HidMboxReport() {
   DisplayString(" keys ");
   DisplayUint64(gTap.keys_pushed);
   DisplayString(" delivered ");
-  DisplayUint64(gRd.delivered);
+  DisplayUint64(OrdLoad32(&gKeyPub.delivered));
   DisplayString(" kdrop ");
-  DisplayUint64(gRd.kdrop);
+  DisplayUint64(OrdLoad32(&gKeyPub.kdrop));
   DisplayString(" rollover ");
   DisplayUint64(gTap.rollover);
   DisplayString(" rej ");
