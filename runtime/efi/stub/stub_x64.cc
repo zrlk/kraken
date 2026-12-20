@@ -2127,11 +2127,35 @@ void BootCarveReport() {
   DisplayString(", requests the bump served ");
   DisplayUint64(gCarveFallbacks);
   DisplayString(gCarveFallbacks == 0 ? "\n" : " (no frame: the bump instead)\n");
-#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG
+#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 1
   // FRAME_PERM_NEG=1 (build.sh, a test build): a stray free of the first carve
   // frame, still in use, which FrameFreeChecked must refuse.
   DisplayString(gCarveFirst != 0 && !FrameFreeChecked(gCarveFirst) ? "carve: a free of a carve frame: refused\n"
                                                                     : "carve: a free of a carve frame: ACCEPTED\n");
+#elif defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 2
+  // FRAME_PERM_NEG=2 (build.sh, a test build): a stray free of the frame under
+  // every 2 MiB page of S, mapped for the life of the boot, each of which
+  // FrameFreeChecked must refuse. Pages from the bump are no frame and are
+  // counted apart; qemu_smoke compares the count of frames with the heap line's.
+  {
+    uint64_t frames = 0, refused = 0, bump = 0;
+    for (uint64_t off = 0; off < HeapMappedBytes(); off += uint64_t{2} << 20) {
+      const uint64_t s_pa = PhysicalAddressForVirtualAddress(HeapSBase() + off);
+      if (!InFrameBlock(s_pa)) {
+        ++bump;
+        continue;
+      }
+      ++frames;
+      if (!FrameFreeChecked(s_pa)) ++refused;
+    }
+    DisplayString("heap: a free of every S frame: refused ");
+    DisplayUint64(refused);
+    DisplayString(" of ");
+    DisplayUint64(frames);
+    DisplayString(", bump pages ");
+    DisplayUint64(bump);
+    DisplayString("\n");
+  }
 #endif
 }
 
