@@ -763,7 +763,7 @@ void DtLineKick(volatile uint32_t* lapic);
 // (site 1, set by DtDriveStart) and at a re-drive (4, DriveContinue),
 // DriveStop's re-check (2) and DriveSavedPreempted's (3). KRAKEN_DT_LK
 // wraps the lookup's call (site 0: the one its caller set, then cleared);
-// without DTIME_SPLIT it is the call itself.
+// without DTIME_SPLIT it is the call itself. DriveResumeMid's has no site.
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
 struct Cpu;  // x64.h
 void DtLkBegin(Cpu& c);

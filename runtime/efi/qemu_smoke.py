@@ -675,8 +675,12 @@ DTIME_LINE_NEG = False
 # eleven more parts (DTIME_SPLIT_PARTS) and "KRAKEN DTIME SPLIT SUMMARY: ..." after the dtime lines. Checked: the
 # shallow and deep totals add up to drive total and immediate total, the run-to-stop split to the stops and its
 # re-driven part to the re-driven count, the stop re-checks to every stop on every CPU (when all are recorded),
-# and with always or in-cycle a decision lookup and a control at least.
+# and with always or in-cycle a decision lookup and a control at least; with always, untimed 0 (the untimed
+# lookups are DriveResumeMid's, a mid-block dispatch's, which has no site). --dtime-split-neg (with
+# --dtime-split): DTIME_SPLIT_NEG=no_site's image (-dsplitneg1): a re-drive's lookup goes untimed, so an always
+# row must FAIL.
 DTIME_SPLIT = False
+DTIME_SPLIT_NEG = False
 # --dtime-depth (with --drive-timing): DTIME_DEPTH=1's image (-ddepth): "dtime: depth frames: ...", "dtime: depth
 # bytes: ...", "dtime: depth walks W, at 4096 frames or more C, at the walk's cap H" and "KRAKEN DTIME DEPTH
 # SUMMARY: ...". Checked: both parts count W, H <= C <= W, and with always or in-cycle W > 0.
@@ -685,7 +689,7 @@ DTIME_DEPTH = False
 # count is the wakes run, and "dtime: wake switch at once S of tests T, main driver yes|no, weight W, request Q,
 # marks M" with S <= T <= the wakes. --dtime-driver: DTIME_DRIVER=1's (-ddriver instead of -dwake): the same, and
 # main a driver, marked once. --dtime-driver-neg (with --dtime-driver): DTIME_DRIVER_NEG=no_mark's image
-# (-ddriverneg1): main is not marked, so the row must FAIL.
+# (-ddriverneg1): main is not marked, so the row must FAIL (its "marks 1" counts the hook's run, mark skipped).
 DTIME_WAKE = False
 DTIME_DRIVER = False
 DTIME_DRIVER_NEG = False
@@ -759,6 +763,8 @@ def dtime_check(serial):
             ok = ok and n["lookup stop re-check"] == int(every.group(1), 16)
         if DRIVE in ("always", "in-cycle"):
             ok = ok and n["lookup decision"] > 0 and n["lookup pc-only control"] > 0
+        if DRIVE == "always":
+            ok = ok and summ is not None and int(summ.group(5), 16) == 0
     else:
         ok = ok and summ is None
     dw = re.search(r"^dtime: depth walks ([0-9a-f]+), at 4096 frames or more ([0-9a-f]+), at the walk's cap "
@@ -1372,7 +1378,8 @@ def image_dir(isa, nic):
                         ("-sched" if SCHED_DRIVE else "") + {0: "", 1: "-wdkspin", 2: "-wdkspin2"}[SCHED_WD_KSPIN] +
                         ("-slice%d" % SLICE_US if SLICE_US != 1000 else "") + ("-dtime" if DRIVE_TIMING else "") +
                         ("-dline" if DTIME_LINE else "") + ("-dlineneg1" if DTIME_LINE_NEG else "") +
-                        ("-dsplit" if DTIME_SPLIT else "") + ("-ddepth" if DTIME_DEPTH else "") +
+                        ("-dsplit" if DTIME_SPLIT else "") + ("-dsplitneg1" if DTIME_SPLIT_NEG else "") +
+                        ("-ddepth" if DTIME_DEPTH else "") +
                         ("-ddriver" if DTIME_DRIVER else "-dwake" if DTIME_WAKE else "") +
                         ("-ddriverneg1" if DTIME_DRIVER_NEG else "") +
                         ("-nouperms" if isa == "x64" and not UNIT_PERMS else "") +
@@ -5234,7 +5241,8 @@ def main():
     if "--dtime-line" in args:
         args.remove("--dtime-line")
         globals()["DTIME_LINE"] = True
-    for flag, name in (("--dtime-split", "DTIME_SPLIT"), ("--dtime-depth", "DTIME_DEPTH"), ("--dtime-wake", "DTIME_WAKE"),
+    for flag, name in (("--dtime-split-neg", "DTIME_SPLIT_NEG"), ("--dtime-split", "DTIME_SPLIT"),
+                       ("--dtime-depth", "DTIME_DEPTH"), ("--dtime-wake", "DTIME_WAKE"),
                        ("--dtime-driver-neg", "DTIME_DRIVER_NEG"), ("--dtime-driver", "DTIME_DRIVER")):
         if flag in args:
             args.remove(flag)
@@ -5243,6 +5251,8 @@ def main():
         globals()["DTIME_WAKE"] = True
     if DTIME_DRIVER_NEG and not DTIME_DRIVER:
         sys.exit("qemu_smoke: --dtime-driver-neg goes with --dtime-driver")
+    if DTIME_SPLIT_NEG and not DTIME_SPLIT:
+        sys.exit("qemu_smoke: --dtime-split-neg goes with --dtime-split")
     global PHASE, PHASE_NEG, PHASE_MIN_FLIPS, PHASE_FLIPS, PHASE_FLIP_US, PHASE_EAGER
     if "--phase-eager" in args:
         args.remove("--phase-eager")

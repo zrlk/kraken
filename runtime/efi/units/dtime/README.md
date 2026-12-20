@@ -51,4 +51,7 @@ and also `DTIME_LINE=1` for the line-sourced one. `dtime_s` with the same knobs 
 shallow control. The diagnostic knobs (build.sh): `DTIME_SPLIT=1` (the lookups by site, a pc-only control,
 the totals by depth), `DTIME_DEPTH=1` (the frame chain's length at sampled decisions; a separate image),
 `DTIME_WAKE=1` and `DTIME_DRIVER=1` (with `PARK_TEST_TICKS`: the wake's interrupts and switch test; main
-marked a driver).
+marked a driver). In a split image the summary's "untimed" counts DriveResumeMid's lookups (a mid-block
+dispatch's DriveStops, which has no site); an always row has none, and `DTIME_SPLIT_NEG=no_site` (a re-drive's
+lookup untimed too) must FAIL there. `DTIME_DRIVER_NEG=no_mark` reports "main driver no" with "marks 1": the
+hook ran and skipped the mark.

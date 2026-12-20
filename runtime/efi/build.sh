@@ -705,7 +705,11 @@
 #         pc-only lookup at each decision as a control, the drive and immediate
 #         totals by stack depth (64 KiB), run-to-stop by re-drive; eleven more
 #         "dtime: ..." lines and "KRAKEN DTIME SPLIT SUMMARY: ..."
-#         (qemu_smoke.py --dtime-split).
+#         (qemu_smoke.py --dtime-split). DriveResumeMid's lookup (a mid-block
+#         dispatch's) has no site: the summary counts it as untimed, and an
+#         always row must have none. DTIME_SPLIT_NEG=no_site (with DTIME_SPLIT=1;
+#         -dsplitneg1) counts a re-drive's lookup as untimed too, so an always
+#         row must FAIL (qemu_smoke.py --dtime-split-neg).
 # DTIME_DEPTH=1 (x64; with DRIVE_TIMING=1, not with DTIME_SPLIT; -ddepth, after
 #         -dsplit's place): a diagnostic image whose times are not used: on one
 #         decision in 16 the thread's frame chain is walked from its rbp, frames
@@ -720,7 +724,8 @@
 #         -ddriver instead of -dwake) also marks main a driver at its first
 #         switch in (thread_x64.cc ThreadMarkDriverTcb, as ThreadMarkDriver);
 #         DTIME_DRIVER_NEG=no_mark (-ddriverneg1) leaves it unmarked, so the
-#         report says "main driver no" (qemu_smoke.py --dtime-driver[-neg]).
+#         report says "main driver no" (qemu_smoke.py --dtime-driver[-neg]);
+#         its "marks 1" counts the hook's run, whose mark was skipped.
 # SLICE_US=N (x64; a measurement build; default 1000; one of 50, 100, 200, 250,
 #         500, 1000; -slice<N> unless 1000) sets the slice and an ordinary
 #         thread's request (thread_x64.cc kSliceUs; the lag bound is 50
@@ -1821,6 +1826,12 @@ case "$DTIME_SPLIT" in 0|1) ;; *) echo "DTIME_SPLIT: 0 or 1, not $DTIME_SPLIT" >
 if [ "$DTIME_SPLIT" = 1 ] && [ "$DRIVE_TIMING" != 1 ]; then
   echo "DTIME_SPLIT=1 goes with DRIVE_TIMING=1" >&2; exit 2
 fi
+DTIME_SPLIT_NEG=${DTIME_SPLIT_NEG:-none}
+case "$DTIME_SPLIT_NEG" in none) DTIME_SPLIT_NEG_N=0 ;; no_site) DTIME_SPLIT_NEG_N=1 ;;
+  *) echo "DTIME_SPLIT_NEG: none or no_site, not $DTIME_SPLIT_NEG" >&2; exit 2 ;; esac
+if [ "$DTIME_SPLIT_NEG_N" != 0 ] && [ "$DTIME_SPLIT" != 1 ]; then
+  echo "DTIME_SPLIT_NEG goes with DTIME_SPLIT=1" >&2; exit 2
+fi
 DTIME_DEPTH=${DTIME_DEPTH:-0}
 case "$DTIME_DEPTH" in 0|1) ;; *) echo "DTIME_DEPTH: 0 or 1, not $DTIME_DEPTH" >&2; exit 2 ;; esac
 if [ "$DTIME_DEPTH" = 1 ] && { [ "$DRIVE_TIMING" != 1 ] || [ "$DTIME_SPLIT" = 1 ]; }; then
@@ -2850,6 +2861,10 @@ isa_config() {
       if [ "$DTIME_SPLIT" = 1 ]; then
         d=$d-dsplit
         cflags+=("-DKRAKEN_DTIME_SPLIT=1")
+        if [ "$DTIME_SPLIT_NEG_N" != 0 ]; then
+          d=$d-dsplitneg$DTIME_SPLIT_NEG_N
+          cflags+=("-DKRAKEN_DTIME_SPLIT_NEG=$DTIME_SPLIT_NEG_N")
+        fi
       fi
       if [ "$DTIME_DEPTH" = 1 ]; then
         d=$d-ddepth

@@ -52,7 +52,10 @@
  * DTIME_SPLIT (build.sh; a diagnostic image, its totals not of record):
  * every lookup on the drive's path timed by its site (KRAKEN_DT_LK,
  * thread_x64.h): the decision's, a re-drive's, DriveStop's re-check and
- * DriveSavedPreempted's; once per decision also the pc-only lookup
+ * DriveSavedPreempted's. DriveResumeMid's (a mid-block dispatch's
+ * DriveStops) has no site and is counted as untimed; an always row has
+ * none. DTIME_SPLIT_NEG=no_site, a negative control, counts a re-drive's
+ * as untimed too, so an always row must FAIL. Once per decision also the pc-only lookup
  * (SccNextSafePoints, no frame walk) as a control, before the decision's
  * own (it lengthens entry-lookup by its time); the drive and immediate
  * totals split by the thread's stack depth at the decision (shallow: less
@@ -248,6 +251,9 @@ void DtIrq() {
 
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
 void DtSite(Cpu& c, uint32_t site) {
+#if defined(KRAKEN_DTIME_SPLIT_NEG) && KRAKEN_DTIME_SPLIT_NEG == 1
+  if (site == 4) site = 0;  // no_site: the re-drive's lookup goes untimed
+#endif
   if (DtCpu* d = Dt(c)) d->site = site;
 }
 
