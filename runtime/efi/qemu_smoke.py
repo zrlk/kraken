@@ -1400,6 +1400,7 @@ def image_dir(isa, nic):
                         ("-phase-phasetest" if PHASE else "") + ("-phf%d" % PHASE_FLIPS if PHASE_FLIPS != 64 else "") +
                         ("-phus%d" % PHASE_FLIP_US if PHASE_FLIP_US != 1000 else "") + ("-pheager" if PHASE_EAGER else "") +
                         ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") +
+                        ("-msneg%d" % MS_NEG if MS_NEG else "") + ("-mstest%d" % MS_TEST if MS_TEST else "") +
                         ("-trapist1" if TRAP_IST1 else ""))  # last, as in build.sh
 
 
@@ -1468,6 +1469,95 @@ def await_test(wait):
 # UNIT_PERM_FAULT[N] and cr2 the address the test named, before any banner of the unit;
 # --unit-perms-neg N (1: text_rw, 2: no_ap_nxe) needs the boot check's (1) or an AP's (2) PANIC;
 # 3 (a unit with a PT_LOAD both PF_W and PF_X) needs LoadRawUnit's refusal and no boot line.
+# Morestack's load-time rules (stub/gctab_x64.cc, MorestackRefusal). Every x64 run needs the
+# self-check's morestack line (MS_LINE): the rules passed and tests (a)/(b) gave 1 1 1 0 at
+# ms_start, +15, +32 and ms_ret, or the unit has no stack growth. --ms-neg N (the image built
+# with RAW_UNIT_MS_PATCH=N, ms_patch.py) needs the refusal naming N's rule (MS_NEG_RULE) and
+# the stub's "raw unit refused" line, and no morestack line. --ms-test 1 (MSTEST=1) needs, on
+# top of the run's checks, the line "mstest: walks N, found 0, deepest D" and no PANIC;
+# --ms-test 2 (MSTEST=2) needs n1's line (the walk finds the synthetic record, (a) and (b) do
+# not) and then the cross-check's PANIC.
+MS_NEG = 0
+MS_TEST = 0
+MS_LINE = (r"^gc tables: morestack: (?:the template, calls slots 10 and 9; (\d+) calls checked; "
+           r"in body at \+0 \+15 \+32 \+33: 1 1 1 0|none \(no stack growth\))$")
+MS_NEG_RULE = {1: "body",
+               2: "callers: a call goes to no function, trampoline or morestack",
+               3: "callees: the first call is not the slot-10 trampoline",
+               4: "callees: the first call is not the slot-10 trampoline",
+               5: "callees: the first call is not the slot-10 trampoline",
+               6: "bounds",
+               7: "callers: a call key not after a direct call",
+               8: "body",
+               9: "callees: the second call is not the slot-9 trampoline"}
+MSTEST_LINE = r"^mstest: walks (\d+), found 0, deepest (\d+)$"
+MSTEST_ENDS = (r"^mstest: walk ends: fp 0 (\d+), fp misaligned (\d+), 4096 bound (\d+); "
+               r"not walked: \(a\)/\(b\) 1 (\d+), refused (\d+)$")
+MSTEST_N1 = "mstest: n1: walk 1, (a)(b) 0"
+MSTEST_PANIC = "morestack test (c) found a frame"
+
+
+def ms_line_check(serial):
+    """The morestack line of the GC self-check (ok, the lines)."""
+    m = re.search(MS_LINE, serial, re.M)
+    return m is not None, [m.group(0) if m else "gc tables: morestack line MISSING or WRONG"]
+
+
+def mstest_check(serial):
+    """MSTEST=1's line (ok, the lines)."""
+    m = re.search(MSTEST_LINE, serial, re.M)
+    e = re.search(MSTEST_ENDS, serial, re.M)
+    ok = (m is not None and e is not None and "PANIC *** *** *** " not in serial and
+          MSTEST_PANIC not in serial and
+          int(m.group(1)) == sum(int(e.group(k)) for k in (1, 2, 3)))
+    return ok, [m.group(0) if m else "mstest line MISSING", e.group(0) if e else "mstest ends line MISSING"]
+
+
+def ms_fault_check(serial):
+    """--ms-neg N or --ms-test 2 (ok, the lines)."""
+    lines = [l for l in serial.splitlines()
+             if l.startswith(("gc tables: self-check FAILED", "gc tables: morestack", "raw unit refused",
+                              "mstest")) or "PANIC" in l]
+    if MS_NEG:
+        want = "gc tables: self-check FAILED: morestack is not the template (%s)" % MS_NEG_RULE[MS_NEG]
+        ok = (re.search("^" + re.escape(want) + "$", serial, re.M) is not None and
+              re.search(r"^raw unit refused: its GC tables fail the self-check$", serial, re.M) is not None and
+              re.search(MS_LINE, serial, re.M) is None)
+        return ok, lines[:4]
+    ok = (re.search("^" + re.escape(MSTEST_N1) + "$", serial, re.M) is not None and
+          "PANIC *** *** *** " in serial and MSTEST_PANIC in serial and
+          serial.find(MSTEST_N1) < serial.find(MSTEST_PANIC))
+    return ok, lines[:4]
+
+
+def ms_fault_test(wait):
+    """A --ms-neg or --ms-test 2 run: boot, wait, read the serial. The unit is refused, or the
+    stub PANICs in the self-check, so there is no banner or exit check."""
+    tmp = tempfile.mkdtemp(prefix="kraken-efi-")
+    mon = os.path.join(tmp, "mon.sock")
+    argv = ([] if MACOS else ["unshare", "-rn"]) + cmdline("x64", tmp, mon, None, None)
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        time.sleep(wait)
+        if p.poll() is not None:
+            print("x64 morestack: FAIL (QEMU exited with %d)" % p.returncode)
+            return False
+        raw = open(os.path.join(tmp, "serial.txt"), "rb").read()
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+    copy = os.environ.get("KRAKEN_SERIAL_COPY")
+    if copy:
+        open(copy, "wb").write(raw)
+    ok, lines = ms_fault_check(raw.decode(errors="replace").replace("\r\n", "\n"))
+    for l in lines:
+        print(l)
+    print("x64 morestack %s: %s" % ("neg %d" % MS_NEG if MS_NEG else "test %d" % MS_TEST,
+                                    "PASS" if ok else "FAIL"))
+    return ok
+
+
 UNIT_PERMS = True
 UNIT_PERM_TEST = 0
 UNIT_PERMS_NEG = 0
@@ -4009,6 +4099,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcdump: "))
     if GC_VERIFY:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcverify: "))
+    if MS_TEST:  # MSTEST's line (StackReport, mstest_check), at each report
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("mstest: "))
     if IRQ_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("irq"))
     if IR_TEST:
@@ -4456,6 +4548,15 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         for l in up_lines:
             print(l)
         print("unit perms check: %s" % ("ok" if up_ok else "FAILED"))
+    if isa == "x64":
+        ms_ok, ms_lines = ms_line_check(serial)
+        if MS_TEST:
+            t_ok, t_lines = mstest_check(serial)
+            ms_ok, ms_lines = ms_ok and t_ok, ms_lines + t_lines
+        ok = ok and ms_ok
+        for l in ms_lines:
+            print(l)
+        print("morestack check: %s" % ("ok" if ms_ok else "FAILED"))
     if DOMAINS_ON:
         dom_ok, dom_lines = domains_check(serial)
         # A DOMAINS image confines interrupts (dmar_x64.cc kConfined), and
@@ -4700,6 +4801,29 @@ def main():
         if args and args != ["x64"]:
             sys.exit("qemu_smoke: --unit-perm-test/--unit-perms-neg are x64 only and take only --wait")
         sys.exit(0 if unit_perms_fault_test(wait) else 1)
+    global MS_NEG, MS_TEST
+    for flag in ("--ms-neg", "--ms-test"):
+        if flag in args:
+            k = args.index(flag)
+            args.pop(k)
+            n = int(args.pop(k))
+            if flag == "--ms-neg":
+                if n not in MS_NEG_RULE:
+                    sys.exit("qemu_smoke: --ms-neg takes 1 to 9")
+                MS_NEG = n
+            else:
+                if n not in (1, 2):
+                    sys.exit("qemu_smoke: --ms-test takes 1 or 2")
+                MS_TEST = n
+    if MS_NEG or MS_TEST == 2:
+        wait = 40.0
+        if "--wait" in args:
+            k = args.index("--wait")
+            wait = float(args[k + 1])
+            del args[k:k + 2]
+        if args and args != ["x64"]:
+            sys.exit("qemu_smoke: --ms-neg/--ms-test 2 are x64 only and take only --wait")
+        sys.exit(0 if ms_fault_test(wait) else 1)
     if "--stack-neg-nomem" in args:
         global STACK_NEG_NOMEM
         STACK_NEG_NOMEM = True

@@ -143,12 +143,14 @@ struct SccGcUnit {
 /* What the loader records about the raw unit it mapped: the executable
    range [code_lo, code_hi) (base + p_vaddr to base + p_vaddr + p_filesz of
    its one PF_X segment; whole granules), its descriptor, named by the
-   first granule's word, and its entry point. desc is null when no unit is
-   loaded. */
+   first granule's word, its entry point and its routine table (whose slot
+   words morestack's load-time rules decode trampolines against). desc is
+   null when no unit is loaded. */
 struct SccUnitCode {
   uint64_t code_lo, code_hi;
   const SccGcDesc* desc;
   uint64_t entry;
+  uint64_t kabi;  // its routine table (SccUnitKabi), as mapped
 };
 extern SccUnitCode gRawUnitCode;
 
@@ -234,10 +236,16 @@ bool SccGcIsMapKey(const SccGcUnit* u, uint64_t addr);
 int SccNextSafePoints(uint64_t pc, uint64_t* out, int cap);
 
 /* SccNextSafePoints for a stopped thread whose saved %rbp is fp and %rsp is
-   sp, with all three morestack tests (a: pc in morestack's body; b: at a
-   frameless safe point, the return address at [sp]; c: a return address in
-   the frame chain from fp), so a thread inside morestack's dynamic extent
-   gets {ms_ret}. Reads the thread's stack. */
+   sp, with morestack tests (a: pc in morestack's body) and (b: at a
+   frameless safe point, the return address at [sp]), so a thread inside
+   morestack's dynamic extent gets {ms_ret}. Reads at most [sp]. Test (c), a
+   return address in the frame chain from fp, is not needed for the units
+   this reader admits: SccGcSelfCheck refuses a unit whose morestack is not
+   the template calling exactly the slot-10 and slot-9 trampolines, or whose
+   calls at call map keys are not direct calls to a function's symbol, a
+   trampoline or morestack's start (gctab_x64.cc, MorestackRefusal). fp is
+   read only by MSTEST (build.sh, a test build), which runs (c) as well and
+   PANICs if it finds a frame. */
 int SccNextSafePointsForThread(uint64_t pc, uint64_t fp, uint64_t sp,
                                uint64_t* out, int cap);
 
@@ -294,10 +302,23 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r);
    unit: every byte address of the text through SccNextSafePoints, every
    address returned checked to be a map key inside the text, and
    SccPcInUnitCode checked: true at every pc of the text, false at a kernel
-   address (its own) and just outside the executable range. Prints a
-   summary on lines starting "gc tables: " (kept under 120 characters each,
-   so four lines); returns whether it passed. */
+   address (its own) and just outside the executable range. First, for a
+   unit with stack growth, morestack's load-time rules (gctab_x64.cc,
+   MorestackRefusal: the template, its two callees, the direct calls at call
+   map keys, the bounds): a unit that fails one is refused, with the line
+   "gc tables: self-check FAILED: morestack is not the template (<rule>)".
+   Prints a summary on lines starting "gc tables: " (kept under 120
+   characters each, so five lines); returns whether it passed. */
 bool SccGcSelfCheck();
+
+#if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST
+/* MSTEST: prints "mstest: walks N, found 0, deepest D", the walks of test (c)
+   SccNextSafePointsForThread and SccGcInMorestack ran (a found frame PANICs)
+   and the deepest chain one read, then why the walks stopped (fp 0, fp not
+   8-aligned, the 4096 bound) and the calls not walked ((a) or (b) answered 1,
+   or refused). */
+void SccGcMsTestReport();
+#endif
 
 /* ----------------------------------------------------------------------
  * The reader's internals, for the root walk (gcroots_x64.h)
@@ -320,8 +341,9 @@ enum SccGcChooseCtx { kSccGcAtOwnPc, kSccGcBlockedInRoutine, kSccGcCallerFrame }
 int SccGcChooseEntry(const SccGcUnit* u, uint64_t pc, SccGcChooseCtx ctx,
                      const SccGcMapEntry** e, bool* slots_only);
 
-/* Morestack's tests (a)-(c): 1 inside its dynamic extent, 0
-   not, kSccGcRefused. */
+/* Morestack's tests (a) and (b), as SccNextSafePointsForThread runs them
+   ((c) is not needed for an admitted unit; MSTEST runs it too): 1 inside its
+   dynamic extent, 0 not, kSccGcRefused. */
 int SccGcInMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp, uint64_t sp);
 
 /* The root words of the unit's maps; an entry's roots are

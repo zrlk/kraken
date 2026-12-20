@@ -9,6 +9,9 @@
 #include "rseq_x64.h"     // RseqDescVersionOk
 #include "runtime_x64.h"  // SccTcb
 #include "x64.h"          // Cpu, readgsqword
+#if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST
+#include "ord_x64.h"  // OrdLoad64: MSTEST's counts
+#endif
 
 /* The absolute address of a relative descriptor word (the format's
    SCC_REL). */
@@ -220,12 +223,29 @@ static bool InMsBody(const SccGcUnit* u, uint64_t pc) {
   return u->ms_start != 0 && pc >= u->ms_start && pc < u->ms_ret;
 }
 
-/* The morestack test (scc_gc_in_morestack): tests (a), (b) and (c).
-   1 inside morestack's dynamic extent, 0 not, kSccGcRefused if the own
-   pc's entries are refused. The chain walk is bounded (4096 frames) and
-   stops at a frame pointer that is not 8-aligned. */
-static int InMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp,
-                       uint64_t sp) {
+/* The morestack test (scc_gc_in_morestack) as this reader runs it: tests
+   (a) and (b). 1 inside morestack's dynamic extent, 0 not, kSccGcRefused if
+   the own pc's entries are refused. At most one read, of [sp].
+   The format's test (c), a walk of the saved-rbp chain from fp for a return
+   address in morestack's body, is not run. It finds one only if a callee of
+   morestack pushed a frame record on the thread's stack and the thread
+   stopped there. SccGcSelfCheck admits a unit with a morestack only if it
+   passes MorestackRefusal's rules: morestack's bytes are the template, its
+   two calls go to exactly the slot-10 and slot-9 trampolines (one jmp each,
+   no push; the routines behind them switch to the kernel stack before they
+   push anything), and every call at a call map key is a direct call to a
+   function's symbol, a trampoline or morestack's start. So in an admitted
+   unit no frame record on a thread's chain holds a body address, and (c)
+   would return 0. This assumes the unit is scc's output: control enters
+   morestack only at ms_start (scc emits no branch into it; it has no label
+   inside) and no code writes a body address into a frame record. Neither is
+   checked at load, as the tables' roots are not. It also needs the unit's
+   text to stay as checked: not writable (UNIT_PERMS=1, the default; with
+   UNIT_PERMS=0, a comparison build, a unit could rewrite morestack after
+   the check). The old test (c) did not protect against a crafted unit
+   either: it walked a unit-controlled rbp chain. MSTEST (build.sh, a test
+   build) runs (c) as well and PANICs if it ever finds one. */
+static int InMorestackAB(const SccGcUnit* u, uint64_t pc, uint64_t sp) {
   if (u->ms_start == 0) return 0;
   if (InMsBody(u, pc)) return 1;  // (a)
   const SccGcMapEntry* e;
@@ -236,12 +256,86 @@ static int InMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp,
     uint64_t ra0 = *reinterpret_cast<const uint64_t*>(sp);
     if (InMsBody(u, ra0)) return 1;
   }
-  for (int n = 0; fp != 0 && fp % 8 == 0 && n < 4096; ++n) {  // (c)
+  return 0;
+}
+
+#if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST
+/* MSTEST: test (c) as the format states it (the walk is bounded at 4096
+   frames and stops at a frame pointer that is 0 or not 8-aligned): 1 with
+   *depth the records read, if a record's return address is in morestack's
+   body; else 0, with *depth the records read and *end why it stopped (0: fp
+   0, 1: fp not 8-aligned, 2: the 4096 bound). Counted per CPU (by dense
+   index; only that CPU writes its row) for SccGcMsTestReport, with the calls
+   that (a) or (b) answered 1 and those refused. */
+struct alignas(64) MsTestRow {
+  uint64_t walks, deepest, end[3], ab, refused;
+};
+static MsTestRow gMsTestRows[kMaxCpus];
+
+static int MsTestWalk(const SccGcUnit* u, uint64_t fp, uint64_t* depth, int* end) {
+  uint64_t n = 0;
+  for (; fp != 0 && fp % 8 == 0 && n < 4096; ++n) {
     const uint64_t* rec = reinterpret_cast<const uint64_t*>(fp);
-    if (InMsBody(u, rec[1])) return 1;
+    if (InMsBody(u, rec[1])) {
+      *depth = n + 1;
+      return 1;
+    }
     fp = rec[0];
   }
+  *depth = n;
+  *end = n == 4096 ? 2 : fp == 0 ? 0 : 1;
   return 0;
+}
+
+void SccGcMsTestReport() {
+  uint64_t walks = 0, deepest = 0, end[3] = {0, 0, 0}, ab = 0, refused = 0;
+  for (uint32_t i = 0; i < kMaxCpus; ++i) {
+    walks += OrdLoad64(&gMsTestRows[i].walks);
+    uint64_t d = OrdLoad64(&gMsTestRows[i].deepest);
+    if (d > deepest) deepest = d;
+    for (int k = 0; k < 3; ++k) end[k] += OrdLoad64(&gMsTestRows[i].end[k]);
+    ab += OrdLoad64(&gMsTestRows[i].ab);
+    refused += OrdLoad64(&gMsTestRows[i].refused);
+  }
+  DisplayString("mstest: walks ");
+  Dec(walks);
+  DisplayString(", found 0, deepest ");
+  Dec(deepest);
+  DisplayString("\nmstest: walk ends: fp 0 ");
+  Dec(end[0]);
+  DisplayString(", fp misaligned ");
+  Dec(end[1]);
+  DisplayString(", 4096 bound ");
+  Dec(end[2]);
+  DisplayString("; not walked: (a)/(b) 1 ");
+  Dec(ab);
+  DisplayString(", refused ");
+  Dec(refused);
+  DisplayString("\n");
+}
+#endif
+
+static int InMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp,
+                       uint64_t sp) {
+  int r = InMorestackAB(u, pc, sp);
+#if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST
+  MsTestRow& row = gMsTestRows[ThisCpuIndex() % kMaxCpus];
+  if (r == 0 && u->ms_start != 0) {
+    uint64_t depth;
+    int end = 0;
+    if (MsTestWalk(u, fp, &depth, &end) != 0) PANIC("morestack test (c) found a frame");
+    ++row.walks;
+    ++row.end[end];
+    if (depth > row.deepest) row.deepest = depth;
+  } else if (r == 1) {
+    ++row.ab;
+  } else if (r < 0) {
+    ++row.refused;
+  }
+#else
+  (void)fp;
+#endif
+  return r;
 }
 
 /* scc_gc_drive, with in_ms the morestack test's result. */
@@ -579,6 +673,151 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
 }
 
 /* ---------------------------------------------------------------------- */
+/* Morestack's load-time rules (InMorestackAB's comment says what they buy). */
+
+/* Morestack's 34 bytes (the trusted template Scc.Cert.Rt.X64.Morestack.
+   morestackIn; scc's emitMorestack): push rbp; mov rbp, rsp; mov rsi, rdi;
+   mov rdi, rbp; call grow (E8 at 10, its rel32 at 11); add rbp, rax;
+   mov rsp, rbp; mov rdi, rdx; mov rsi, rcx; call release (E8 at 27, its
+   rel32 at 28); pop rbp; ret (at 33: ms_ret). The rel32 bytes are 0 here
+   and not compared. */
+constexpr uint64_t kMsBytes = 34, kMsRetOff = 33, kMsCall1 = 10, kMsCall2 = 27;
+constexpr uint8_t kMsTemplate[kMsBytes] = {
+    0x55, 0x48, 0x89, 0xe5, 0x48, 0x89, 0xfe, 0x48, 0x89, 0xef, 0xe8, 0,    0,    0,    0,    0x48, 0x01,
+    0xc5, 0x48, 0x89, 0xec, 0x48, 0x89, 0xd7, 0x48, 0x89, 0xce, 0xe8, 0,    0,    0,    0,    0x5d, 0xc3};
+static bool MsMasked(uint64_t i) {
+  return (i > kMsCall1 && i <= kMsCall1 + 4) || (i > kMsCall2 && i <= kMsCall2 + 4);
+}
+
+/* The signed 32-bit little-endian word at p. */
+static int64_t Rel32(const uint8_t* p) {
+  uint32_t v = uint32_t{p[0]} | uint32_t{p[1]} << 8 | uint32_t{p[2]} << 16 | uint32_t{p[3]} << 24;
+  return static_cast<int32_t>(v);
+}
+
+/* The target of the 5-byte `call rel32` (E8) at c. */
+static uint64_t CallTarget(uint64_t c) {
+  return c + 5 + static_cast<uint64_t>(Rel32(reinterpret_cast<const uint8_t*>(c + 1)));
+}
+
+/* The routine-table slot through which the trampoline at t jumps, or -1.
+   t must lie in [text_start, fb), fb the first block entry (the
+   trampolines, Emit/X64.lean kabiFirst), with every byte decoded below fb,
+   and the bytes at t must be exactly one of scc's two forms of a raw unit's
+   trampoline, neither of which pushes:
+   - `jmp *scc_kabi_<n>(%rip)` (ff 25 rel32), whose word is routine[n] of the
+     unit's own table (SccUnitKabi, words 2..; the loader's record of it,
+     SccUnitCode::kabi);
+   - `movq %fs:96, %r11; jmp *8n(%r11)` (Tcb.kabi; 64 4c 8b 1c 25 60 00 00 00,
+     then 41 ff 63 disp8 for 8n < 128, else 41 ff a3 disp32).
+   Any other byte offset, form or slot decodes as no slot or another slot. */
+static int TrampolineSlot(const SccGcUnit* u, uint64_t fb, uint64_t t) {
+  if (t < u->text_start || t >= fb) return -1;
+  const uint8_t* p = reinterpret_cast<const uint8_t*>(t);
+  const uint64_t room = fb - t;
+  if (room >= 6 && p[0] == 0xff && p[1] == 0x25) {
+    const uint64_t w = t + 6 + static_cast<uint64_t>(Rel32(p + 2));
+    const uint64_t k = gRawUnitCode.kabi;
+    if (k == 0 || w < k + offsetof(SccUnitKabi, routine)) return -1;
+    const uint64_t off = w - k - offsetof(SccUnitKabi, routine);
+    if (off % 8 != 0 || off / 8 >= kSccKabiSlotCount) return -1;
+    return static_cast<int>(off / 8);
+  }
+  static_assert(offsetof(SccTcb, kabi) == 0x60);
+  constexpr uint8_t kMovFs[9] = {0x64, 0x4c, 0x8b, 0x1c, 0x25, 0x60, 0, 0, 0};
+  if (room < 13) return -1;
+  for (int i = 0; i < 9; ++i) {
+    if (p[i] != kMovFs[i]) return -1;
+  }
+  if (p[9] != 0x41 || p[10] != 0xff) return -1;
+  int64_t d;
+  if (p[11] == 0x63) {
+    d = p[12];
+    if (d >= 128) return -1;
+  } else if (p[11] == 0xa3 && room >= 16) {
+    d = Rel32(p + 12);
+    if (d < 128) return -1;
+  } else {
+    return -1;
+  }
+  if (d % 8 != 0 || d / 8 >= kSccKabiSlotCount) return -1;
+  return static_cast<int>(d / 8);
+}
+
+/* Whether a is a function's symbol or its stack-check point: a map key
+   whose entry is a frameless block entry (scc's FnTags.paramPts lists both;
+   every block label after the prologue is framed). */
+static bool IsParamPoint(const SccGcUnit* u, uint64_t a) {
+  if (a < u->text_start || a >= u->text_end) return false;
+  uint64_t lo, hi;
+  Lookup(u, a, &lo, &hi);
+  for (uint64_t i = lo; i < hi; ++i) {
+    if (Entry(u, i)->kind == (kSccGcBlockEntry | kSccGcFramelessBit)) return true;
+  }
+  return false;
+}
+
+/* Morestack's load-time rules, for a unit with stack growth (ms_start != 0):
+   nullptr if it passes, else the rule it fails. *calls: the direct calls at
+   call map keys checked.
+   - bounds: a first block entry fb, fb <= ms_start, ms_start + 33 == ms_ret,
+     ms_ret < text_end (so the body is inside the text, past the trampolines);
+   - body: the 34 bytes at ms_start are kMsTemplate, the rel32s not compared;
+   - callees: the call at 10 goes to the slot-10 trampoline (scc_rt_grow) and
+     the call at 27 to the slot-9 trampoline (scc_rt_stack_release),
+     exactly (TrampolineSlot);
+   - callers: at every call map entry, the 5 bytes before its key are a
+     direct `call rel32` (E8; scc emits every call so), and its target is a
+     function's symbol or stack-check point (IsParamPoint), a trampoline of
+     any slot, or ms_start exactly. The byte is not decoded in context: an
+     E8 inside a longer instruction would be read as a call.
+   Only the body and callees rules are needed for (c) to find nothing: a body
+   return address is pushed only by morestack's own two calls. The bounds
+   and callers rules are defence in depth: they tie the descriptor's
+   morestack to the one the grow stubs call, and keep every direct call in
+   the unit to a known kind of target. The rip form of a trampoline reads
+   the loaded unit's table (gRawUnitCode.kabi: one unit per boot); the fs
+   form trusts Tcb.kabi to name the kernel's table, as every routine call
+   does. */
+static const char* MorestackRefusal(const SccGcUnit* u, uint64_t* calls) {
+  *calls = 0;
+  if (u->ms_start == 0 && u->ms_ret == 0) return nullptr;
+  const SccGcSuccs* s = u->succs;
+  if (u->ms_start == 0 || s->n_entries == 0 || s->entries[0].blk >= u->text_end - u->text_start) {
+    return "bounds: no morestack start or no first block";
+  }
+  const uint64_t fb = u->text_start + s->entries[0].blk;
+  if (fb > u->ms_start || u->ms_ret >= u->text_end || u->ms_ret < u->ms_start ||
+      u->ms_ret - u->ms_start != kMsRetOff) {
+    return "bounds";
+  }
+  const uint8_t* b = reinterpret_cast<const uint8_t*>(u->ms_start);
+  for (uint64_t i = 0; i < kMsBytes; ++i) {
+    if (!MsMasked(i) && b[i] != kMsTemplate[i]) return "body";
+  }
+  if (TrampolineSlot(u, fb, CallTarget(u->ms_start + kMsCall1)) != kSccRtGrow) {
+    return "callees: the first call is not the slot-10 trampoline";
+  }
+  if (TrampolineSlot(u, fb, CallTarget(u->ms_start + kMsCall2)) != kSccRtStackRelease) {
+    return "callees: the second call is not the slot-9 trampoline";
+  }
+  const SccGcMaps* m = u->maps;
+  for (uint64_t i = 0; i < m->n_entries; ++i) {
+    const SccGcMapEntry* x = Entry(u, i);
+    if ((x->kind & kSccGcKindMask) != kSccGcCall) continue;
+    if (x->pt < 5 || x->pt > u->text_end - u->text_start) return "callers: a call key outside the text";
+    const uint64_t c = u->text_start + x->pt - 5;
+    if (*reinterpret_cast<const uint8_t*>(c) != 0xe8) return "callers: a call key not after a direct call";
+    const uint64_t t = CallTarget(c);
+    if (t != u->ms_start && TrampolineSlot(u, fb, t) < 0 && !IsParamPoint(u, t)) {
+      return "callers: a call goes to no function, trampoline or morestack";
+    }
+    ++*calls;
+  }
+  return nullptr;
+}
+
+/* ---------------------------------------------------------------------- */
 /* The self-check. */
 
 /* VR1's rule and the register check in EntryOk on synthetic entries (no
@@ -645,6 +884,13 @@ bool SccGcSelfCheck() {
   }
   if (f != 0) {
     DisplayString("gc tables: self-check FAILED: the descriptor is refused\n");
+    return false;
+  }
+  uint64_t ms_calls = 0;
+  if (const char* why = MorestackRefusal(&u, &ms_calls)) {
+    DisplayString("gc tables: self-check FAILED: morestack is not the template (");
+    DisplayString(why);
+    DisplayString(")\n");
     return false;
   }
   constexpr uint64_t kMaxSeen = 8192;
@@ -728,6 +974,42 @@ bool SccGcSelfCheck() {
   DisplayString(" distinct map keys,\ngc tables: VR1 (no lane root at a call or ret entry) and "
                 "known registers, on 21 synthetic entries: ");
   DisplayString(vr1 == 0 ? "ok" : "WRONG");
+  // Morestack: the rules passed (above); tests (a) and (b) at ms_start,
+  // after the first call, at the ret's address minus 1 (1, the body), and
+  // at ms_ret (0: a safe point, not the body; [sp] is not a body address).
+  if (u.ms_start != 0) {
+    const uint64_t not_body = 0;
+    const uint64_t sp = reinterpret_cast<uint64_t>(&not_body);
+    const uint64_t at[4] = {u.ms_start, u.ms_start + kMsCall1 + 5, u.ms_ret - 1, u.ms_ret};
+    uint64_t wrong = 0;
+    for (int i = 0; i < 4; ++i) {
+      if (InMorestackAB(&u, at[i], sp) != (i < 3 ? 1 : 0)) ++wrong;
+    }
+    fails += wrong;
+    DisplayString("\ngc tables: morestack: the template, calls slots 10 and 9; ");
+    Dec(ms_calls);
+    DisplayString(" calls checked; in body at +0 +15 +32 +33: ");
+    DisplayString(wrong == 0 ? "1 1 1 0" : "WRONG");
+#if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST == 2
+    // MSTEST=2 (n1): a frame record holding a body return address, the
+    // shape the rules exclude (a framed callee of morestack): the walk finds
+    // it, (a) and (b) do not, and the cross-check must PANIC.
+    uint64_t rec[2] = {0, u.ms_start + kMsCall1 + 5};
+    uint64_t depth = 0;
+    int end = 0;
+    int old_c = MsTestWalk(&u, reinterpret_cast<uint64_t>(rec), &depth, &end);
+    int new_c = InMorestackAB(&u, u.ms_ret, sp);
+    DisplayString("\nmstest: n1: walk ");
+    Dec(static_cast<uint64_t>(old_c));
+    DisplayString(", (a)(b) ");
+    Dec(static_cast<uint64_t>(new_c));
+    DisplayString("\n");
+    InMorestack(&u, u.ms_ret, reinterpret_cast<uint64_t>(rec), sp);
+    PANIC("mstest: n1: the cross-check did not fire");
+#endif
+  } else {
+    DisplayString("\ngc tables: morestack: none (no stack growth)");
+  }
   DisplayString("\ngc tables: self-check failures ");
   Dec(fails);
   DisplayString("\n");

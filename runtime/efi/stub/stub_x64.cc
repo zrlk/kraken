@@ -316,7 +316,7 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   // The restartable sequences' table (rseq_x64.h), checked and installed
   // before the unit's first instruction and before the APs start.
   if (const char* why = RseqLoad(desc, text_start, text_end, ro_lo, ro_hi)) return RefuseRawUnit(why);
-  KRAKEN_DOM_UNIT_DESC(b, size, d - base, base) gRawUnitCode = {code_lo, code_hi, desc, base + entry};
+  KRAKEN_DOM_UNIT_DESC(b, size, d - base, base) gRawUnitCode = {code_lo, code_hi, desc, base + entry, base + kabi_vaddr};
   FillUnitKabi(reinterpret_cast<SccUnitKabi*>(base + kabi_vaddr));
   Set4kPageReadOnly(base + kabi_vaddr); KRAKEN_TSC_HOOK(TscNoteUnit(b, base)); KRAKEN_UNIT_PERMS_HOOK(b, base);  // TSC=1; UNIT_PERMS=1
   return reinterpret_cast<const uint8_t*>(base + entry);
@@ -328,7 +328,7 @@ static const uint8_t* gRawUnitEntry = nullptr;
 
 // RawUnit's executable range and GC table descriptor, as loaded
 // (LoadRawUnit; gctab_x64.h), or all zero.
-SccUnitCode gRawUnitCode = {0, 0, nullptr, 0};
+SccUnitCode gRawUnitCode = {0, 0, nullptr, 0, 0};
 
 // From the record only: no read of the unit (gctab_x64.h). The routine
 // trampolines are inside the range but are not drive targets.

@@ -677,6 +677,9 @@ uint64_t StackSelfTestTier2(SccTcb* t) {
 
 void StackTlbSelfTestReport(); void StackReport() {  // the first: rule L's test line (end)
   StackTlbSelfTestReport(); StackCounts n = StackGetCounts();
+#if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST
+  SccGcMsTestReport();  // MSTEST (build.sh): test (c)'s walks, before the moves line
+#endif
   if (n.moves != 0 || n.commits != 0) {
     DisplayString("stack: moves ");
     DisplayUint64(n.moves);

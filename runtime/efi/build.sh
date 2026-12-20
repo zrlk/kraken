@@ -828,6 +828,23 @@
 #         leave it: 1 must boot and run the unit; 2 must be refused by
 #         InitPlatform (stub_x64.cc, CheckRawUnitAligned). The default (0)
 #         leaves RawUnit 16 KiB aligned in the image.
+# RAW_UNIT_MS_PATCH=1 to 9 (x64; a test knob, directory suffix -msneg<N>)
+#         embeds a copy of RAW_UNIT with one patch (ms_patch.py, which says
+#         what each N patches) that morestack's load-time rules
+#         (stub/gctab_x64.cc, MorestackRefusal) must refuse: SccGcSelfCheck
+#         prints "gc tables: self-check FAILED: morestack is not the template
+#         (<rule>)" and the unit does not run (qemu_smoke.py --ms-neg N).
+#         The unit must have stack growth (hello1 has). The default (0)
+#         embeds RAW_UNIT as it is.
+# MSTEST=1 or 2 (x64; a test build, directory suffix -mstest<N>) makes the
+#         reader run morestack test (c), the walk of the frame chain, after
+#         (a) and (b) at every SccNextSafePointsForThread and
+#         SccGcInMorestack, and PANIC "morestack test (c) found a frame" if
+#         it finds one; StackReport prints "mstest: walks N, found 0,
+#         deepest D". 2 adds n1 to the boot self-check: a synthetic frame
+#         record holding a body return address, which the walk finds and the
+#         cross-check must PANIC on (qemu_smoke.py --ms-test N). Not with
+#         IMGB_BOARD=1. The default (0) compiles no test (c).
 # GC_VERIFY=1 makes the x64 image mark and verify at each call of
 #         scc_rt_alloc and scc_rt_print (stub/gcmark_x64.h): it walks the
 #         thread's roots from the unit's GC tables, marks what they reach,
@@ -999,6 +1016,15 @@ GC_DUMP=${GC_DUMP:-0}
 RAW_UNIT_RELOAD_TEST=${RAW_UNIT_RELOAD_TEST:-0}
 RAW_UNIT_MISALIGN=${RAW_UNIT_MISALIGN:-0}
 case "$RAW_UNIT_MISALIGN" in 0|1|2) ;; *) echo "RAW_UNIT_MISALIGN: 0, 1 or 2, not $RAW_UNIT_MISALIGN" >&2; exit 2 ;; esac
+RAW_UNIT_MS_PATCH=${RAW_UNIT_MS_PATCH:-0}
+case "$RAW_UNIT_MS_PATCH" in 0|1|2|3|4|5|6|7|8|9) ;; *) echo "RAW_UNIT_MS_PATCH: 0 to 9, not $RAW_UNIT_MS_PATCH" >&2; exit 2 ;; esac
+MSTEST=${MSTEST:-0}
+case "$MSTEST" in 0|1|2) ;; *) echo "MSTEST: 0, 1 or 2, not $MSTEST" >&2; exit 2 ;; esac
+if [ "$RAW_UNIT_MS_PATCH" != 0 ]; then
+  mkdir -p "$OUT/mspatch"
+  python3 "$ROOT/runtime/efi/ms_patch.py" "$RAW_UNIT_MS_PATCH" "$RAW_UNIT" "$OUT/mspatch/unit$RAW_UNIT_MS_PATCH"
+  RAW_UNIT=$OUT/mspatch/unit$RAW_UNIT_MS_PATCH
+fi
 case "$RAW_UNIT_RELOAD_TEST" in 0|1) ;; *) echo "RAW_UNIT_RELOAD_TEST: 0 or 1, not $RAW_UNIT_RELOAD_TEST" >&2; exit 2 ;; esac
 case "$GC_DUMP" in 0|1) ;; *) echo "GC_DUMP: 0 or 1, not $GC_DUMP" >&2; exit 2 ;; esac
 GC_VERIFY=${GC_VERIFY:-0}
@@ -1083,6 +1109,9 @@ if [ -n "$IMGB_ESP_ARGS" ] && [ "$IMGB_SELFTEST" != 1 ]; then
 fi
 if [ "$IMGB_BOARD" = 1 ] && { [ "$IMGB_SELFTEST" != 0 ] || [ "$IMGB_NEG_N" != 0 ]; }; then
   echo "IMGB_BOARD=1: a board image, without IMGB_SELFTEST or IMGB_NEG" >&2; exit 2
+fi
+if [ "$IMGB_BOARD" = 1 ] && { [ "$MSTEST" != 0 ] || [ "$RAW_UNIT_MS_PATCH" != 0 ]; }; then
+  echo "IMGB_BOARD=1: a board image, without MSTEST or RAW_UNIT_MS_PATCH (test builds)" >&2; exit 2
 fi
 if [ "$IMGB_NEG_N" -ge 7 ] && [ "$IMGB_NEG_N" -le 10 ] && [ "$IMGB_SELFTEST" != 1 ]; then
   echo "IMGB_NEG=write1-4 needs IMGB_SELFTEST=1" >&2; exit 2
@@ -3092,6 +3121,14 @@ isa_config() {
         d=$d-phaseneg-$PHASE_NEG
         cflags+=("-DKRAKEN_PHASE_NEG=$PHASE_NEG_N")
       fi
+    fi
+    # Morestack's test images (before TRAP_IST1's suffix and the AP entry's path).
+    if [ "$RAW_UNIT_MS_PATCH" != 0 ]; then
+      d=$d-msneg$RAW_UNIT_MS_PATCH
+    fi
+    if [ "$MSTEST" != 0 ]; then
+      d=$d-mstest$MSTEST
+      cflags+=("-DKRAKEN_MSTEST=$MSTEST")
     fi
     # Last, after every other suffix (qemu_smoke.py, image_dir).
     if [ "$TRAP_IST1" = 1 ]; then
