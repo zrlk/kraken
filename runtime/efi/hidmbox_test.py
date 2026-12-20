@@ -172,7 +172,11 @@ if CONSOLE:
         need(("2", "> Kraken 1 AB") in rows, "console rows %r, want row 2 '> Kraken 1 AB'" % (rows,), "keys")
         need(len(ty) == 1 and ty[0][1] == "0" and int(ty[0][0], 16) == len(KEYS), "typing %r, want keys %x kdrop 0" % (ty, len(KEYS)), "keys")
     else:
-        typed = "".join(t for n, t in rows if n == "2")[2:]
+        # The console prints its rows at the start ('> ') and again after the typing; the typed
+        # text is the last row 2 after its '> ' prompt.
+        r2 = [t for n, t in rows if n == "2"]
+        need(len(r2) >= 1 and r2[-1].startswith("> "), "console rows %r, want a last row 2 starting '> '" % (rows,), "keys")
+        typed = r2[-1][2:] if r2 else ""
         need(len(ty) == 1 and int(ty[0][0], 16) + int(ty[0][1], 16) == len(BURST) and int(ty[0][1], 16) > 0,
              "typing %r, want keys + kdrop = %x with kdrop > 0" % (ty, len(BURST)), "keys")
         it = iter(BURST)
