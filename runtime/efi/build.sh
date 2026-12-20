@@ -706,8 +706,14 @@
 #         totals by stack depth (64 KiB), run-to-stop by re-drive; eleven more
 #         "dtime: ..." lines and "KRAKEN DTIME SPLIT SUMMARY: ..."
 #         (qemu_smoke.py --dtime-split).
+# DTIME_DEPTH=1 (x64; with DRIVE_TIMING=1, not with DTIME_SPLIT; -ddepth, after
+#         -dsplit's place): a diagnostic image whose times are not used: on one
+#         decision in 16 the thread's frame chain is walked from its rbp, frames
+#         and stack bytes kept as histograms ("dtime: depth frames: ...",
+#         "dtime: depth bytes: ...", "dtime: depth walks ...") and
+#         "KRAKEN DTIME DEPTH SUMMARY: ..." (qemu_smoke.py --dtime-depth).
 # DTIME_WAKE=1 (x64; with DRIVE_TIMING=1 and PARK_TEST_TICKS; -dwake, after
-#         -dsplit): per measured wake, the interrupts from the waking one to
+#         -ddepth): per measured wake, the interrupts from the waking one to
 #         main's run ("dtime: wake interrupts: ...") and "dtime: wake switch at
 #         once ..." (the queue's switch test at the waking interrupt's end;
 #         main's queue parameters). DTIME_DRIVER=1 (implies DTIME_WAKE;
@@ -1815,6 +1821,11 @@ case "$DTIME_SPLIT" in 0|1) ;; *) echo "DTIME_SPLIT: 0 or 1, not $DTIME_SPLIT" >
 if [ "$DTIME_SPLIT" = 1 ] && [ "$DRIVE_TIMING" != 1 ]; then
   echo "DTIME_SPLIT=1 goes with DRIVE_TIMING=1" >&2; exit 2
 fi
+DTIME_DEPTH=${DTIME_DEPTH:-0}
+case "$DTIME_DEPTH" in 0|1) ;; *) echo "DTIME_DEPTH: 0 or 1, not $DTIME_DEPTH" >&2; exit 2 ;; esac
+if [ "$DTIME_DEPTH" = 1 ] && { [ "$DRIVE_TIMING" != 1 ] || [ "$DTIME_SPLIT" = 1 ]; }; then
+  echo "DTIME_DEPTH=1 goes with DRIVE_TIMING=1, without DTIME_SPLIT" >&2; exit 2
+fi
 DTIME_DRIVER=${DTIME_DRIVER:-0}
 case "$DTIME_DRIVER" in 0|1) ;; *) echo "DTIME_DRIVER: 0 or 1, not $DTIME_DRIVER" >&2; exit 2 ;; esac
 DTIME_DRIVER_NEG=${DTIME_DRIVER_NEG:-none}
@@ -2839,6 +2850,10 @@ isa_config() {
       if [ "$DTIME_SPLIT" = 1 ]; then
         d=$d-dsplit
         cflags+=("-DKRAKEN_DTIME_SPLIT=1")
+      fi
+      if [ "$DTIME_DEPTH" = 1 ]; then
+        d=$d-ddepth
+        cflags+=("-DKRAKEN_DTIME_DEPTH=1")
       fi
       if [ "$DTIME_WAKE" = 1 ]; then
         [ "$DTIME_DRIVER" = 1 ] && d=$d-ddriver || d=$d-dwake

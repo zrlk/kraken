@@ -677,6 +677,10 @@ DTIME_LINE_NEG = False
 # re-driven part to the re-driven count, the stop re-checks to every stop on every CPU (when all are recorded),
 # and with always or in-cycle a decision lookup and a control at least.
 DTIME_SPLIT = False
+# --dtime-depth (with --drive-timing): DTIME_DEPTH=1's image (-ddepth): "dtime: depth frames: ...", "dtime: depth
+# bytes: ...", "dtime: depth walks W, at 4096 frames or more C, at the walk's cap H" and "KRAKEN DTIME DEPTH
+# SUMMARY: ...". Checked: both parts count W, H <= C <= W, and with always or in-cycle W > 0.
+DTIME_DEPTH = False
 # --dtime-wake: DTIME_WAKE=1's image (-dwake, after -dsplit): one more part, "dtime: wake interrupts: ...", whose
 # count is the wakes run, and "dtime: wake switch at once S of tests T, main driver yes|no, weight W, request Q,
 # marks M" with S <= T <= the wakes. --dtime-driver: DTIME_DRIVER=1's (-ddriver instead of -dwake): the same, and
@@ -700,7 +704,8 @@ def dtime_check(serial):
     head = re.search(r"^dtime: cpus ([0-9a-f]+) \(recorded ([0-9a-f]+)\), ticks per second ([0-9a-f]+), "
                      r"skipped hooks ([0-9a-f]+)$", serial, re.M)
     parts = {}
-    names = DTIME_PARTS + (DTIME_SPLIT_PARTS if DTIME_SPLIT else ()) + (("wake interrupts",) if DTIME_WAKE else ())
+    names = (DTIME_PARTS + (DTIME_SPLIT_PARTS if DTIME_SPLIT else ()) + (("wake interrupts",) if DTIME_WAKE else ()) +
+             (("depth frames", "depth bytes") if DTIME_DEPTH else ()))
     for name in names:
         m = re.search(r"^dtime: %s: n ([0-9a-f]+), least ([0-9a-f]+), mean ([0-9a-f]+), median ([0-9a-f]+), "
                       r"p99\.9 ([0-9a-f]+), worst ([0-9a-f]+)$" % re.escape(name), serial, re.M)
@@ -756,6 +761,19 @@ def dtime_check(serial):
             ok = ok and n["lookup decision"] > 0 and n["lookup pc-only control"] > 0
     else:
         ok = ok and summ is None
+    dw = re.search(r"^dtime: depth walks ([0-9a-f]+), at 4096 frames or more ([0-9a-f]+), at the walk's cap "
+                   r"([0-9a-f]+)$", serial, re.M)
+    ds = re.search(r"^KRAKEN DTIME DEPTH SUMMARY: frames p99\.9 ([0-9a-f]+), at-cap share ([0-9a-f]+)/([0-9a-f]+)$",
+                   serial, re.M)
+    if DTIME_DEPTH:
+        w = int(dw.group(1), 16) if dw else -1
+        ok = (ok and dw is not None and ds is not None and parts["depth frames"][0] == w and
+              parts["depth bytes"][0] == w and int(dw.group(3), 16) <= int(dw.group(2), 16) <= w and
+              int(ds.group(2), 16) == int(dw.group(2), 16) and int(ds.group(3), 16) == w)
+        if DRIVE in ("always", "in-cycle"):
+            ok = ok and w > 0
+    else:
+        ok = ok and dw is None and ds is None
     ws = re.search(r"^dtime: wake switch at once ([0-9a-f]+) of tests ([0-9a-f]+), main driver (yes|no), "
                    r"weight ([0-9a-f]+), request ([0-9a-f]+), marks ([0-9a-f]+)$", serial, re.M)
     if DTIME_WAKE:
@@ -782,6 +800,8 @@ def dtime_check(serial):
                      int(ws.group(5), 16), int(ws.group(6), 16))]
     if summ is not None:
         lines += [summ.group(0)]
+    if dw is not None:
+        lines += [dw.group(0)] + ([ds.group(0)] if ds is not None else [])
     return ok, lines
 DRIVE_LINE5 = (r"^drive: sched slices ([0-9a-f]+), blocks ([0-9a-f]+), interrupt-end starts ([0-9a-f]+), "
                r"dispatch arms ([0-9a-f]+), return arms ([0-9a-f]+), nothing to arm ([0-9a-f]+), watchdog checks ([0-9a-f]+), "
@@ -1352,7 +1372,7 @@ def image_dir(isa, nic):
                         ("-sched" if SCHED_DRIVE else "") + {0: "", 1: "-wdkspin", 2: "-wdkspin2"}[SCHED_WD_KSPIN] +
                         ("-slice%d" % SLICE_US if SLICE_US != 1000 else "") + ("-dtime" if DRIVE_TIMING else "") +
                         ("-dline" if DTIME_LINE else "") + ("-dlineneg1" if DTIME_LINE_NEG else "") +
-                        ("-dsplit" if DTIME_SPLIT else "") +
+                        ("-dsplit" if DTIME_SPLIT else "") + ("-ddepth" if DTIME_DEPTH else "") +
                         ("-ddriver" if DTIME_DRIVER else "-dwake" if DTIME_WAKE else "") +
                         ("-ddriverneg1" if DTIME_DRIVER_NEG else "") +
                         ("-nouperms" if isa == "x64" and not UNIT_PERMS else "") +
@@ -4146,7 +4166,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
             drive_rows += r"drive: sched [^\n]*\s+"
         if DRIVE_TIMING:
             drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % ((17 if DTIME_LINE else 16) + (11 if DTIME_SPLIT else 0) +
-                                                        (2 if DTIME_WAKE else 0))
+                                                        (2 if DTIME_WAKE else 0) + (3 if DTIME_DEPTH else 0))
+            if DTIME_DEPTH:
+                drive_rows += r"KRAKEN DTIME DEPTH SUMMARY: [^\n]*\s+"
             if DTIME_SPLIT:
                 drive_rows += r"KRAKEN DTIME SPLIT SUMMARY: [^\n]*\s+"
         if PHASE:
@@ -5212,7 +5234,7 @@ def main():
     if "--dtime-line" in args:
         args.remove("--dtime-line")
         globals()["DTIME_LINE"] = True
-    for flag, name in (("--dtime-split", "DTIME_SPLIT"), ("--dtime-wake", "DTIME_WAKE"),
+    for flag, name in (("--dtime-split", "DTIME_SPLIT"), ("--dtime-depth", "DTIME_DEPTH"), ("--dtime-wake", "DTIME_WAKE"),
                        ("--dtime-driver-neg", "DTIME_DRIVER_NEG"), ("--dtime-driver", "DTIME_DRIVER")):
         if flag in args:
             args.remove(flag)
@@ -5264,8 +5286,10 @@ def main():
         globals()["DRIVE_TIMING"] = True
         if DRIVE is None:
             sys.exit("qemu_smoke: --drive-timing needs --drive, --drive-never or --drive-in-cycle")
-    if (DTIME_SPLIT or DTIME_WAKE) and not DRIVE_TIMING:
-        sys.exit("qemu_smoke: --dtime-split, --dtime-wake and --dtime-driver need --drive-timing")
+    if (DTIME_SPLIT or DTIME_DEPTH or DTIME_WAKE) and not DRIVE_TIMING:
+        sys.exit("qemu_smoke: --dtime-split, --dtime-depth, --dtime-wake and --dtime-driver need --drive-timing")
+    if DTIME_SPLIT and DTIME_DEPTH:
+        sys.exit("qemu_smoke: --dtime-split and --dtime-depth are separate images")
     if "--drive-min-stops" in args:
         k = args.index("--drive-min-stops")
         DRIVE_MIN_STOPS = int(args[k + 1])

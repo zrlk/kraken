@@ -58,6 +58,11 @@
  * totals split by the thread's stack depth at the decision (shallow: less
  * than 64 KiB used), and run-to-stop by whether a re-drive came. One more
  * line holds the split's summary (KRAKEN DTIME SPLIT SUMMARY).
+ * DTIME_DEPTH (build.sh; not with DTIME_SPLIT; its times are not used): on
+ * one decision in 16, the thread's frame chain walked from its rbp (to a
+ * zero or misaligned link, one outside its stack, or 65536 frames), its
+ * frames and the stack's bytes in use kept as histograms; "capped" counts
+ * the walks of 4096 frames or more (where the lookup's own walk stops).
  * DTIME_WAKE (build.sh; with PARK_TEST_TICKS; implied by DTIME_DRIVER):
  * per measured wake, the interrupts its CPU took from the waking one to
  * main's run (0: run at the waking interrupt's end), and whether the queue
@@ -122,6 +127,10 @@ enum Part : uint32_t {
 #if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
   kWakeIrqs,      // interrupts from the wake's to main's run (counts, not ticks)
 #endif
+#if defined(KRAKEN_DTIME_DEPTH) && KRAKEN_DTIME_DEPTH
+  kDepthFrames,   // frames on the chain at a sampled decision (counts)
+  kDepthBytes,    // stack_top - rsp there (bytes)
+#endif
   kParts
 };
 const char* const kPartName[kParts] = {"drive entry-lookup", "drive arm", "drive run-to-stop", "drive stop-switch",
@@ -136,7 +145,13 @@ const char* const kPartName[kParts] = {"drive entry-lookup", "drive arm", "drive
 #if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
                                        "wake interrupts",
 #endif
+#if defined(KRAKEN_DTIME_DEPTH) && KRAKEN_DTIME_DEPTH
+                                       "depth frames", "depth bytes",
+#endif
 };
+#if defined(KRAKEN_DTIME_DEPTH) && KRAKEN_DTIME_DEPTH
+constexpr uint64_t kDepthCap = 65536, kDepthLookupCap = 4096;
+#endif
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
 constexpr uint64_t kShallowBytes = 64 * 1024;
 #endif
@@ -170,6 +185,9 @@ struct alignas(64) DtCpu {
   uint64_t wake_irqs0;    // irqs at the pending wake's mark
   uint32_t wake_eval;     // the pending wake's interrupt-end test not yet taken
   uint64_t wake_tests, wake_switch_now;
+#endif
+#if defined(KRAKEN_DTIME_DEPTH) && KRAKEN_DTIME_DEPTH
+  uint64_t depth_seen, depth_capped, depth_hit_cap;
 #endif
   Hist h[kParts];
 };
@@ -298,6 +316,22 @@ bool DtDriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
     if (a <= b) Add(d->h[kLkControl], b - a);
   }
   d->site = 1;
+#endif
+#if defined(KRAKEN_DTIME_DEPTH) && KRAKEN_DTIME_DEPTH
+  if ((d->depth_seen++ & 15) == 0) {
+    const uint64_t sp = frame[3], top = t->stack_top;
+    uint64_t fp = rbp, n = 0;
+    while (n < kDepthCap && fp != 0 && (fp & 7) == 0 && fp >= sp && fp + 16 <= top) {
+      ++n;
+      const uint64_t next = *reinterpret_cast<const uint64_t*>(fp);
+      if (next <= fp) break;  // the chain only climbs
+      fp = next;
+    }
+    if (n >= kDepthLookupCap) ++d->depth_capped;
+    if (n >= kDepthCap) ++d->depth_hit_cap;
+    Add(d->h[kDepthFrames], n);
+    Add(d->h[kDepthBytes], top > sp ? top - sp : 0);
+  }
 #endif
   const bool taken = DriveStart(c, t, frame, rbp);
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
@@ -470,7 +504,7 @@ void DtReport() {
   Show("), ticks per second ", gTicksPerSecond);
   Show(", skipped hooks ", gDtSkipped);
   DisplayString("\n");
-#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+#if (defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT) || (defined(KRAKEN_DTIME_DEPTH) && KRAKEN_DTIME_DEPTH)
   uint64_t p999[kParts] = {};
 #endif
   for (uint32_t p = 0; p < kParts; ++p) {
@@ -495,7 +529,7 @@ void DtReport() {
     Show(", p99.9 ", m.n != 0 ? Quantile(m, 999, 1000) : 0);
     Show(", worst ", m.worst);
     DisplayString("\n");
-#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+#if (defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT) || (defined(KRAKEN_DTIME_DEPTH) && KRAKEN_DTIME_DEPTH)
     p999[p] = m.n != 0 ? Quantile(m, 999, 1000) : 0;
 #endif
   }
@@ -540,6 +574,24 @@ void DtReport() {
   Show(", handler runs ", gDtLineEnv.runs);
   Show(", line runs ", gDtLine != nullptr ? gDtLine->runs : 0);
   DisplayString("\n");
+#endif
+#if defined(KRAKEN_DTIME_DEPTH) && KRAKEN_DTIME_DEPTH
+  {
+    uint64_t capped = 0, hit = 0, n = 0;
+    for (uint32_t j = 0; j < rec; ++j) {
+      capped += gDt[j].depth_capped;
+      hit += gDt[j].depth_hit_cap;
+      n += gDt[j].h[kDepthFrames].n;
+    }
+    Show("dtime: depth walks ", n);
+    Show(", at 4096 frames or more ", capped);
+    Show(", at the walk's cap ", hit);
+    DisplayString("\n");
+    Show("KRAKEN DTIME DEPTH SUMMARY: frames p99.9 ", p999[kDepthFrames]);
+    Show(", at-cap share ", capped);
+    Show("/", n);
+    DisplayString("\n");
+  }
 #endif
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
   {
