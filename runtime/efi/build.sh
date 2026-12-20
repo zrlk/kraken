@@ -374,6 +374,9 @@
 #         FRAME_PERM_NEG=2 adds -permneg2: after the same line, a stray free of the
 #         frame under every 2 MiB page of S (the heap, heap_x64.cc), each of which
 #         must be refused: the line "heap: a free of every S frame: refused N of N".
+#         FRAME_PERM_NEG=3 adds -permneg3: the same probe, with frames held back
+#         right before the heap's setup so that S takes two pages from the bump
+#         and the rest from frames (then given back); both counts must be above 0.
 # DEBUG_ASSERT=1 (x64 only, a test build; default 0) adds -dbgassert: the
 #         kernel assertions that carry their own machinery (deadlines,
 #         counters, floors) are compiled in (KRAKEN_DEBUG_ASSERT=1); in
@@ -1342,7 +1345,7 @@ STAT_NEG=${STAT_NEG:-0}
 CARVE_NEG=${CARVE_NEG:-0}
 case "$CARVE_NEG" in 0|1) ;; *) echo "CARVE_NEG: 0 or 1, not $CARVE_NEG" >&2; exit 2 ;; esac
 FRAME_PERM_NEG=${FRAME_PERM_NEG:-0}
-case "$FRAME_PERM_NEG" in 0|1|2) ;; *) echo "FRAME_PERM_NEG: 0, 1 or 2, not $FRAME_PERM_NEG" >&2; exit 2 ;; esac
+case "$FRAME_PERM_NEG" in 0|1|2|3) ;; *) echo "FRAME_PERM_NEG: 0, 1, 2 or 3, not $FRAME_PERM_NEG" >&2; exit 2 ;; esac
 case "$STAT_NEG" in 0|1) ;; *) echo "STAT_NEG: 0 or 1, not $STAT_NEG" >&2; exit 2 ;; esac
 FRAME_SELFTEST=${FRAME_SELFTEST:-0}
 HEAP_SELFTEST=${HEAP_SELFTEST:-0}
@@ -2573,6 +2576,9 @@ isa_config() {
     elif [ "$FRAME_PERM_NEG" = 2 ]; then
       d=$d-permneg2
       cflags+=(-DKRAKEN_FRAME_PERM_NEG=2)
+    elif [ "$FRAME_PERM_NEG" = 3 ]; then
+      d=$d-permneg3
+      cflags+=(-DKRAKEN_FRAME_PERM_NEG=3)
     fi
     if [ "$DEBUG_ASSERT" = 1 ]; then
       d=$d-dbgassert

@@ -2132,11 +2132,12 @@ void BootCarveReport() {
   // frame, still in use, which FrameFreeChecked must refuse.
   DisplayString(gCarveFirst != 0 && !FrameFreeChecked(gCarveFirst) ? "carve: a free of a carve frame: refused\n"
                                                                     : "carve: a free of a carve frame: ACCEPTED\n");
-#elif defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 2
+#elif defined(KRAKEN_FRAME_PERM_NEG) && (KRAKEN_FRAME_PERM_NEG == 2 || KRAKEN_FRAME_PERM_NEG == 3)
   // FRAME_PERM_NEG=2 (build.sh, a test build): a stray free of the frame under
   // every 2 MiB page of S, mapped for the life of the boot, each of which
   // FrameFreeChecked must refuse. Pages from the bump are no frame and are
   // counted apart; qemu_smoke compares the count of frames with the heap line's.
+  // FRAME_PERM_NEG=3 makes the same probe on an S of both kinds (HoldFramesForBump).
   {
     uint64_t frames = 0, refused = 0, bump = 0;
     for (uint64_t off = 0; off < HeapMappedBytes(); off += uint64_t{2} << 20) {
@@ -2158,6 +2159,39 @@ void BootCarveReport() {
   }
 #endif
 }
+
+#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
+// FRAME_PERM_NEG=3 (build.sh, a test build): right before HeapSetup, frames are
+// held back (FrameAlloc) until only two fewer are free than S has pages, so S
+// takes its last two pages from the bump and the rest from frames; right after
+// HeapSetup every held frame goes back. The probe above then walks an S of both
+// kinds, and qemu_smoke wants both counts above 0 and equal to the heap line's.
+static constexpr uint32_t kHeldMax = 4096;
+static uint64_t gHeld[kHeldMax];
+static uint32_t gHeldCount = 0;
+
+static void HoldFramesForBump(uint64_t heap_bytes) {
+  const uint64_t pages = (heap_bytes + (uint64_t{2} << 20) - 1) >> 21;
+  const uint64_t keep = pages > 2 ? pages - 2 : 0;
+  while (FramesFree() > keep) {
+    const uint64_t f = FrameAlloc();
+    if (f == 0) break;
+    if (gHeldCount == kHeldMax) PANIC("heap: forced bump: more frames to hold back than the list has room for");
+    gHeld[gHeldCount++] = f;
+  }
+}
+
+static void GiveBackHeldFrames() {
+  uint32_t back = 0;
+  for (uint32_t i = 0; i < gHeldCount; ++i) back += FrameFreeChecked(gHeld[i]) ? 1 : 0;
+  DisplayString("heap: forced bump: frames held back ");
+  DisplayUint64(gHeldCount);
+  DisplayString(", given back ");
+  DisplayUint64(back);
+  DisplayString("\n");
+  if (back != gHeldCount) PANIC("heap: forced bump: a held frame would not go back");
+}
+#endif
 
 // Lower half (shared memory): takes at least 16 pages of addresses and
 // memory, of which `pages` are mapped.
@@ -2244,7 +2278,13 @@ void SetupStacksAndTables(Cpu& cpu) {
   // stay small, 4 KiB-mapped from the bump, until the per-CPU blocks.
   if (cpu.is_bsp) {
     constexpr uint64_t kHeapBytes = uint64_t{KRAKEN_HEAP_MB} << 20;
+#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
+    HoldFramesForBump(kHeapBytes);
+#endif
     cpu.small_alloc_slab = reinterpret_cast<uint8_t*>(HeapSetup(kHeapBytes));
+#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
+    GiveBackHeldFrames();
+#endif
     cpu.small_alloc_slab_limit = cpu.small_alloc_slab + kHeapBytes;
   } else {
     AllocEarlySlab(10, &cpu.small_alloc_slab, &cpu.small_alloc_slab_limit);

@@ -1263,7 +1263,7 @@ def image_dir(isa, nic):
                         ({0: "", 1: "-frametest", 2: "-frametest2", 3: "-frametest3"}[FRAME_TEST]) +
                         ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
-                        ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2"}[FRAME_PERM_NEG]) + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
+                        ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
                          4: "-threadtest4", 5: "-threadtest5", 6: "-threadtest6",
                          7: "-threadtest7"}[THREAD_TEST] +
@@ -2698,7 +2698,7 @@ HELD_CAP_EQUAL = False
 HELD_CAP_COUNT_NEG = False
 K4_SLAB_STRICT = False  # --k4-slab-strict: the K4_SLAB_STRICT=1 image (-k4strict), whose storm adds the no-slab-stop check
 CARVE_NEG = False  # --carve-neg: the CARVE_NEG=1 image (-carveneg), whose boot carve takes no frame
-FRAME_PERM_NEG = 0  # --frame-perm-neg [2]: the FRAME_PERM_NEG=1 image (-permneg): a stray free of a carve frame, refused; 2 (-permneg2): of an S frame
+FRAME_PERM_NEG = 0  # --frame-perm-neg [2|3]: the FRAME_PERM_NEG=1 image (-permneg): a stray free of a carve frame, refused; 2 (-permneg2): of an S frame; 3 (-permneg3): the same on an S of frames and bump pages
 K4_NEG = 0  # --k4-neg 1: the DOM_SELFTEST=4 image built with K4_NEG=no_room_test (its room tests must FAIL)
 K5_NEG = 0  # --k5-neg 1|2: the DOM_SELFTEST=3 image built with K5_NEG=no_reap_pick|no_recheck (must fail)
 DOM_SPAWNS = 0  # --dom-spawns N: the K3 threads line must count N or more unit spawns
@@ -4161,13 +4161,26 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     sperm = re.findall(r"^heap: a free of every S frame: refused ([0-9a-f]+) of ([0-9a-f]+), bump pages ([0-9a-f]+)$",
                        serial, re.M)
     s_frames = re.findall(r"^heap: S .* from frames ([0-9a-f]+), from the bump ([0-9a-f]+)\)", serial, re.M)
-    if FRAME_PERM_NEG == 2:
+    if FRAME_PERM_NEG in (2, 3):
         sperm_ok = (len(sperm) == 1 and len(s_frames) == 1 and int(sperm[0][1], 16) > 0 and
                     sperm[0][0] == sperm[0][1] and int(sperm[0][1], 16) == int(s_frames[0][0], 16) and
                     int(sperm[0][2], 16) == int(s_frames[0][1], 16))
     else:
         sperm_ok = sperm == []
-    if FRAME_PERM_NEG == 2 or not sperm_ok:
+    # FRAME_PERM_NEG=3 (stub_x64.cc, HoldFramesForBump): frames held back around the heap's setup, so
+    # S is of both kinds: the bump count must be above 0 too, and every held frame given back, once;
+    # no other image prints the held line.
+    held = re.findall(r"^heap: forced bump: frames held back ([0-9a-f]+), given back ([0-9a-f]+)$", serial, re.M)
+    if FRAME_PERM_NEG == 3:
+        held_ok = (sperm_ok and int(sperm[0][2], 16) > 0 and len(held) == 1 and int(held[0][0], 16) > 0 and
+                   held[0][0] == held[0][1])
+        sperm_ok = held_ok
+        print("heap: forced bump: %s%s" % ("; ".join("held back %s, given back %s" % m for m in held) or "line MISSING",
+                                           "" if held_ok else " WRONG"))
+    elif held != []:
+        sperm_ok = False
+        print("heap: forced bump line in an image without FRAME_PERM_NEG=3 WRONG")
+    if FRAME_PERM_NEG in (2, 3) or not sperm_ok:
         print("heap: stray free of every S frame: %s%s" % (
             "; ".join("refused %s of %s, bump pages %s" % m for m in sperm) or "line MISSING",
             " (heap line: from frames %s, from the bump %s)" % s_frames[0] if s_frames else " (heap line MISSING)") +
@@ -4891,11 +4904,11 @@ def main():
     if "--carve-neg" in args:  # x64 only: the CARVE_NEG=1 image (build.sh), -carveneg
         args.remove("--carve-neg")
         CARVE_NEG = True
-    if "--frame-perm-neg" in args:  # x64 only: the FRAME_PERM_NEG=1 image (build.sh), -permneg; "2": -permneg2
+    if "--frame-perm-neg" in args:  # x64 only: the FRAME_PERM_NEG=1 image (build.sh), -permneg; "2": -permneg2; "3": -permneg3
         k = args.index("--frame-perm-neg")
         args.pop(k)
         FRAME_PERM_NEG = 1
-        if k < len(args) and args[k] == "2":
+        if k < len(args) and args[k] in ("2", "3"):
             FRAME_PERM_NEG = int(args.pop(k))
     if "--k4-neg" in args:
         k = args.index("--k4-neg")
