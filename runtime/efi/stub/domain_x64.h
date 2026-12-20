@@ -508,4 +508,10 @@ void DomHandOffVictim(SccTcb* t);
 void DomK5HandOffCounts(uint64_t out[2]);
 #endif
 
+#if defined(KRAKEN_DOM_RECLAIM) && KRAKEN_DOM_RECLAIM
+/* Whether a stack charge word (a tier-1 pool range's, a CPU's charge record) still names r
+   (dom_alloc_x64.cc); DomRecordReclaim PANICs if one does. At the file's end: no line moves. */
+bool DomChargeNames(const DomRecord* r);
+#endif
+
 #endif  // KRAKEN_EFI_DOMAIN_X64_H_

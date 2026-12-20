@@ -499,3 +499,25 @@ uint64_t DomTestSegRecords() {
   return n;
 }
 #endif
+
+#if defined(KRAKEN_DOM_RECLAIM) && KRAKEN_DOM_RECLAIM
+/* K7-free-a (domain_x64.h, DomRecordReclaim): whether a stack charge word
+   still names r, so that its refund would still reach r: a tier-1 pool
+   range's (gDomSeg) or a CPU's charge record (DomCpu::rec). A tier-2
+   reservation's TCB word (kDomStackWord) is not scanned: nothing walks the
+   TCBs yet. At the file's end, so that no line moves. */
+bool DomChargeNames(const DomRecord* r) {
+  for (const uint64_t& w : gDomSeg) {
+    const uint64_t v = Ld(&w);
+    if (v != 0 && Rec(v) == r) return true;
+  }
+  for (const DomCpu& d : gDomCpu) {
+    if (Rec(Ld(reinterpret_cast<const uint64_t*>(&d.rec))) == r) return true;
+  }
+  return false;
+}
+#if defined(KRAKEN_DOM_RECLAIM_END) && KRAKEN_DOM_RECLAIM_END == 7
+// DOM_RECLAIM_END=charged: the last pool range's charge word made to name r.
+void DomTestChargeName(const DomRecord* r) { DomStore64(&gDomSeg[kSegGranules - 1], DomNameOf(r)); }
+#endif
+#endif

@@ -1334,6 +1334,7 @@ void DomRecordReclaim(DomRecord* r) {
   if (OnChain(At(CreatorOf(r)), a)) PANIC("reclaim: the record is still on its creator's children list");
   if (LinkTargets(a)) PANIC("reclaim: a give-link still targets the record");
   if (DevMemPassNames(DomRecordIndex(a))) PANIC("reclaim: a freed record still named by a pass");
+  if (DomChargeNames(r)) PANIC("reclaim: a stack charge word still names the record");
   if (DevMemNamesDomain(a)) KRAKEN_DOM_RECLAIM_R7(r);
   const uint64_t k = DomSlotDiv((a & (kDomPageBytes - 1)) - kDomPageHeaderBytes);
   DomRecordZero(r);
@@ -1343,7 +1344,6 @@ void DomRecordReclaim(DomRecord* r) {
   GiveUnlock();
 }
 uint64_t DomReclaimCount() { return OrdLoad64(&gReclaimed); }
-
 #if defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST
 bool DomTestUnlink(DomRecord* r) {
   const uint64_t a = DomNameOf(r);

@@ -2391,6 +2391,10 @@ void DomReclaimSelfTest(DomRecord* p, DomRecord* g) {
 #elif KRAKEN_DOM_RECLAIM_END == 6
   OrdStore64(&gDevOwner[0], gn);
   ReclaimEnd(g);
+#elif KRAKEN_DOM_RECLAIM_END == 7
+  void DomTestChargeName(const DomRecord* r);  // dom_alloc_x64.cc: a pool range's charge word names r
+  DomTestChargeName(g);
+  ReclaimEnd(g);
 #endif
   if (unl) DomRecordReclaim(g);
   const bool given = unl && DomReclaimCount() == 1;
