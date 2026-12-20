@@ -293,6 +293,31 @@ usb-mouse on a qemu-xhci at 00:14.0. It feeds both through the monitor
 and checks the end line against the script. With `HM_GFXDEV` it runs the
 combined image under gfxdev and also checks the cursor's end position.
 
+The combined image's unit is committed as `units/live_xhci.unit` (a test
+image's data, on this kit branch only; sha256
+2295f10b7b009f978b80c51da8e1b32f43ecb1346819dbdf242fed61fc06d578). It
+regenerates byte for byte as follows. The source is `Scc/Test/xhc/q3/xhc_q3.u`
+from compiler commit 909f03cd, with the live variant's two knobs set in
+place (`hidReps` returns 1 and `hidLive` 30000; the old bodies kept as
+`hidRepsOff` and `hidLiveOff`), saved as `xhc_q3_live.u`. The compiler is
+an existing scc binary, sha256
+72c676bccab6f55d2f0149257a9d6814533a644f0c0c8dea2023ac4e8f28d2fa (the
+USB C5/C6 kit's scc), not one built at 909f03cd. From the root of a
+909f03cd tree:
+
+    scc --host raw --start fnpkg --arch x64 -I Scc/Test/ping -I Scc/Test/rtl \
+      -I Scc/Test/xhc/q2 -o live.s xhc_q3_live.u
+    as -o u.o live.s
+    ld -static -T "$KIT"/Scc/Test/elf/raw.ld -z max-page-size=65536 \
+      -z noexecstack -o live_xhci.unit u.o
+
+where `$KIT` is this kit tree: the link script is this tree's
+`Scc/Test/elf/raw.ld`, not the compiler tree's file of the same name, which
+differs. GNU binutils 2.47. Build the image with
+`RAW_UNIT=$PWD/units/live_xhci.unit RAW_UNIT_START=fnpkg RAW_UNIT_LINES=1
+TIMER_LINE_US=1000 FNPKG_FUNCTION=00:14.0 BOARD_HID_MBOX=1` and the cursor
+knobs (`BOARD_GFX_CURSOR_SRC=1`).
+
 ## Page walks after a slot mark (x64, a stated assumption)
 
 A thread's TCB lives in a slot of the slot window. AllocSlot maps the slot's
