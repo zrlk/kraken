@@ -19,6 +19,15 @@
  *       expected), last before the restore.
  *   C4  the cursor off and its blocks freed, then plane 1's watermarks and
  *       buffer as read at the start.
+ * With BOARD_GFX_CURSOR_SRC=1 or 2 the cursor follows a pointer instead
+ * of the square path (C1p in place of C1, then C4; C3 and C2 are left out):
+ * once a vblank the handler takes at most one report (dx, dy, buttons)
+ * from GfxCursorMbox, adds it to the position, clamps the position to the
+ * mode less the cursor's 64x64, and shows image 1 while button 0 is down,
+ * image 0 otherwise. SRC=1 reads the pointer mailbox, whose own code
+ * defines GfxCursorMbox and owns the cell's layout and ordering; SRC=2
+ * defines it below as a scripted feeder (a mouse-like report table that
+ * needs no USB), whose end position the QEMU rows check.
  * Underruns (DE_PIPE bit 31) are counted by the handler over the run, at
  * most one a frame: an underrun masks its own bit and the next vblank
  * unmasks it (a persistent underrun would otherwise raise again at once).
@@ -35,8 +44,64 @@
  * gfx_flip_x64.cc); the shared words go through OrdStore32/OrdLoad32.
  */
 
-#if !defined(KRAKEN_GB3_TEST) || !defined(KRAKEN_GB3_TUNING)
+#if !defined(KRAKEN_GB3_TEST) || !defined(KRAKEN_GB3_TUNING) || !defined(KRAKEN_GB3_SRC)
 #error "build with runtime/efi/build.sh BOARD_GFX_CURSOR=1 BOARD_GFX_CURSOR_WM=..."
+#endif
+
+#if KRAKEN_GB3_SRC != 0
+// One pointer report, if one is waiting: movement since the last report
+// and the buttons held (bit 0 the first). Called by the handler once a
+// vblank, interrupts masked, on the CPU that runs the test.
+bool GfxCursorMbox(int32_t* dx, int32_t* dy, uint32_t* buttons);
+#endif
+
+#if KRAKEN_GB3_SRC == 1
+#include "hid_mbox_x64.h"  // BOARD_HID_MBOX=1: the pointer mailbox (its ordering is its own)
+bool GfxCursorMbox(int32_t* dx, int32_t* dy, uint32_t* buttons) { return HidMboxMotion(dx, dy, buttons) != 0; }
+#endif
+
+#if KRAKEN_GB3_SRC == 2
+namespace {
+// The scripted feeder: each row is `reports` reports of (dx, dy, buttons),
+// one a call; a row with reports but dx = dy = 0 and buttons = 0xFF is a
+// gap of that many calls with no report. Rows 5-6 push past the right and
+// bottom edges (the clamp), row 7 holds button 0 while moving.
+struct FeedRow {
+  int32_t dx, dy;
+  uint32_t buttons, reports;
+};
+constexpr FeedRow kFeed[] = {
+    {8, 0, 0, 100},       // right 800
+    {0, 6, 0, 80},        // down 480
+    {0, 0, 0xFF, 30},     // no reports
+    {-5, -3, 0, 60},      // up-left 300, 180
+    {3, 1, 0, 20},        // 60, 20
+    {40, 0, 0, 100},      // right 4000: past the edge
+    {0, 40, 0, 60},       // down 2400: past the edge
+    {-7, -5, 1, 90},      // button 0 down, up-left 630, 450
+    {0, 0, 0, 1},         // button 0 up
+};
+uint32_t gFeedRow;                     // handler-written; FeedDone reads it
+uint32_t gFeedLeft = kFeed[0].reports;  // the handler's own
+}  // namespace
+
+bool GfxCursorMbox(int32_t* dx, int32_t* dy, uint32_t* buttons) {
+  constexpr uint32_t kRows = sizeof kFeed / sizeof kFeed[0];
+  uint32_t row = OrdLoad32(&gFeedRow);  // the main loop reads it (FeedDone)
+  if (row >= kRows) return false;
+  const FeedRow& r = kFeed[row];
+  if (--gFeedLeft == 0) {
+    OrdStore32(&gFeedRow, ++row);
+    if (row < kRows) gFeedLeft = kFeed[row].reports;
+  }
+  if (r.buttons == 0xFF) return false;
+  *dx = r.dx;
+  *dy = r.dy;
+  *buttons = r.buttons;
+  return true;
+}
+// True once every row has been fed (read by the main loop: handler-written).
+bool FeedDone() { return OrdLoad32(&gFeedRow) >= sizeof kFeed / sizeof kFeed[0]; }
 #endif
 
 namespace {
@@ -69,6 +134,12 @@ uint32_t gCurOwner, gStepLimit, gImage;
 uint32_t gUnderruns, gStep;
 // The handler's own: the underrun bit is masked until the next vblank.
 uint32_t gUnderrunMasked;
+// Pointer state (SRC=1, 2), written by the handler, read by the main loop:
+// position (x 15:0, y 31:16), buttons, reports taken, reports clamped.
+uint32_t gPtrPos, gPtrButtons, gPtrReports, gPtrClamps;
+// The clamp's bounds (the mode less 64), set by the main loop before the
+// handler owns the cursor.
+uint32_t gPtrMaxX, gPtrMaxY;
 
 struct Kept {
   uint32_t plane_wm[6], plane_trans, plane_buf;
@@ -93,6 +164,28 @@ uint32_t CurPos(uint32_t step) {
 }
 uint32_t Image(uint32_t k) { return static_cast<uint32_t>((gFlip.b_index + 4 * k) << 12); }
 
+#if KRAKEN_GB3_SRC != 0
+// The handler's pointer step: at most one report, then the position clamped.
+void PointerTick() {
+  int32_t dx = 0, dy = 0;
+  uint32_t buttons = 0;
+  if (!GfxCursorMbox(&dx, &dy, &buttons)) return;
+  uint32_t pos = OrdLoad32(&gPtrPos), mx = OrdLoad32(&gPtrMaxX), my = OrdLoad32(&gPtrMaxY);
+  int64_t x = static_cast<int64_t>(pos & 0xFFFF) + dx, y = static_cast<int64_t>(pos >> 16) + dy;
+  bool clamped = x < 0 || y < 0 || x > mx || y > my;
+  if (KRAKEN_GB3_TEST != 4) {  // GB3_TEST=4: mutant, the clamp left out
+    x = x < 0 ? 0 : (x > mx ? mx : x);
+    y = y < 0 ? 0 : (y > my ? my : y);
+  }
+  x &= 0x1FFF;  // CUR_POS: x 12:0, y 28:16 (the sign bits stay clear)
+  y &= 0x1FFF;
+  OrdStore32(&gPtrPos, static_cast<uint32_t>(y) << 16 | static_cast<uint32_t>(x));
+  OrdStore32(&gPtrButtons, buttons);
+  OrdStore32(&gPtrReports, OrdLoad32(&gPtrReports) + 1);
+  if (clamped) OrdStore32(&gPtrClamps, OrdLoad32(&gPtrClamps) + 1);
+}
+#endif
+
 KRAKEN_SCC_ABI void CursorHandler(uint64_t, uint64_t) {
   OrdStore32(&gEntries, OrdLoad32(&gEntries) + 1);
   W(kMasterIntr, 0);
@@ -109,10 +202,16 @@ KRAKEN_SCC_ABI void CursorHandler(uint64_t, uint64_t) {
       OrdStore32(&gUnderrunMasked, 0);
     }
     if (OrdLoad32(&gCurOwner) != 0) {
+#if KRAKEN_GB3_SRC == 0
       uint32_t step = OrdLoad32(&gStep);
       if (step < OrdLoad32(&gStepLimit)) OrdStore32(&gStep, ++step);
       W(kCurPos, CurPos(step));
       W(kCurBase, Image(OrdLoad32(&gImage)));
+#else
+      PointerTick();
+      W(kCurPos, OrdLoad32(&gPtrPos));
+      W(kCurBase, Image((OrdLoad32(&gPtrButtons) & 1) != 0 ? 1 : 0));
+#endif
     }
     OrdStore32(&gVblanks, OrdLoad32(&gVblanks) + 1);  // last: see the top of the file
   }
@@ -269,6 +368,64 @@ bool Cur1() {
   return TakeCursor();
 }
 
+#if KRAKEN_GB3_SRC != 0
+// C1p: the cursor on at the middle of the mode, then the handler moves it by
+// the pointer's reports. SRC=2 runs until the feeder is done (and 2 vblanks
+// more, so its last pair has latched), with a status line every 10 s and at
+// the end the position, buttons and counts. SRC=1 returns as soon as the
+// handler owns the cursor: the unit that feeds the mailbox starts after this
+// hook, and the handler keeps the cursor until power-off.
+constexpr uint64_t kPtrS = 120;
+void SayPointer(const char* what) {
+  uint32_t p = OrdLoad32(&gPtrPos);
+  Say("gb3: ");
+  Say(what);
+  SayHex(" pointer x ", p & 0xFFFF, "");
+  SayHex(" y ", p >> 16, "");
+  SayHex(" buttons ", OrdLoad32(&gPtrButtons), "");
+  SayHex(" reports ", OrdLoad32(&gPtrReports), "");
+  SayHex(" clamped ", OrdLoad32(&gPtrClamps), "");
+  SayHex(", position register ", R(kCurPos));
+}
+bool Ptr1() {
+  uint32_t w = (gFlip.size & 0xFFFF) + 1, h = (gFlip.size >> 16) + 1;
+  OrdStore32(&gPtrMaxX, w - 64);
+  OrdStore32(&gPtrMaxY, h - 64);
+  OrdStore32(&gPtrPos, ((h - 64) / 2) << 16 | (w - 64) / 2);
+  W(kCurWm0, kTuneCurWm);
+  W(kCurWm1, kTuneCurWm & ~kWmEnable);
+  W(kCurBufCfg, kTuneCurBuf);
+  W(kCurCtl, kCur64Argb);
+  W(kCurPos, OrdLoad32(&gPtrPos));
+  W(kCurBase, Image(0));
+  if (!WaitVblanks(2)) return false;
+  SayHex("gb3: C1p cursor on, live base ", R(kCurSurfLive));
+  SayPointer("C1p start");
+  OrdStore32(&gCurOwner, 1);
+  if (KRAKEN_GB3_SRC == 1) return true;
+  uint64_t t0 = rdtsc(), next = 10;
+  for (;;) {
+    if (!WaitVblanks(1)) return false;
+    uint64_t s = (rdtsc() - t0) / (gTicksPerSecond != 0 ? gTicksPerSecond : 1);
+#if KRAKEN_GB3_SRC == 2
+    if (FeedDone()) break;
+#endif
+    if (s > kPtrS) {
+      Say("gb3: C1p the feeder did not finish in time\n");
+      return false;
+    }
+    if (s >= next) {
+      SayPointer("C1p");
+      next += 10;
+    }
+  }
+  if (!WaitVblanks(2)) return false;
+  SayPointer("C1p end");
+  Countdown("C1p end held for the photo", kPageHoldS);
+  return TakeCursor();
+}
+#endif
+
 bool Cur3() {
   if (!WaitVblanks(1)) return false;
   W(kCurBase, Image(1));
@@ -348,7 +505,10 @@ uint32_t BufEnd(uint32_t b) { return (b >> 16) & 0x7FF; }
 // both tuned buffers lie inside the blocks the firmware gave plane 1.
 const char* PreCheck() {
   uint32_t w = (gFlip.size & 0xFFFF) + 1, h = (gFlip.size >> 16) + 1;
-  if (w < kX0 + kDx + 64 || h < kY0 + kDy + 64) return "the mode is too small for the cursor path: the run stops";
+  if (KRAKEN_GB3_SRC == 0 && (w < kX0 + kDx + 64 || h < kY0 + kDy + 64)) {
+    return "the mode is too small for the cursor path: the run stops";
+  }
+  if (w < 64 || h < 64 || w > 0x2000 || h > 0x2000) return "the mode is outside 64x64 to 8192x8192: the run stops";
   uint32_t lo = BufStart(gKept.plane_buf), hi = BufEnd(gKept.plane_buf);
   constexpr uint32_t kBufs[] = {kTunePlaneBuf, kTuneCurBuf};
   for (uint32_t b : kBufs) {
@@ -368,12 +528,28 @@ const char* PreCheck() {
 
 }  // namespace
 
+#if KRAKEN_GB3_SRC == 1
+// The pointer's end state, for the run's end (the unit's exit): the handler
+// may still be moving the cursor, so this is a snapshot.
+void GfxCursorReport() {
+  if (!gFlip.ready) {
+    Say("gb3: the display was not set up: no cursor run\n");
+    return;
+  }
+  SayPointer("C1p end");
+}
+#endif
+
 void GfxCursorRun() {
-  if (!gFlip.ready) return;
+  if (!gFlip.ready) {  // GfxFlipSetup did not run or found no display: say so
+    Say("gb3: the display was not set up: the cursor test does not run\n");
+    return;
+  }
   SayHex("gb3: tuning plane_wm0=", kTunePlaneWm, "");
   SayHex(" plane_buf=", kTunePlaneBuf, "");
   SayHex(" cur_wm0=", kTuneCurWm, "");
   SayHex(" cur_buf=", kTuneCurBuf);
+  SayHex("gb3: position source ", KRAKEN_GB3_SRC);
   KeepReadOut();
   if (const char* why = PreCheck()) {
     SayHex("gb3: mode size ", gFlip.size);
@@ -393,10 +569,25 @@ void GfxCursorRun() {
   const char* stop = nullptr;
   if (!Cur0()) stop = "C0";
   uint32_t u01 = 0;
+#if KRAKEN_GB3_SRC == 0
   if (stop == nullptr && !Cur1()) stop = "C1";
   u01 = OrdLoad32(&gUnderruns);
   if (stop == nullptr && !Cur3()) stop = "C3";
   if (stop == nullptr && !Cur2()) stop = "C2";
+#else
+  if (stop == nullptr && !Ptr1()) stop = "C1p";
+  u01 = OrdLoad32(&gUnderruns);
+#if KRAKEN_GB3_SRC == 1
+  if (stop == nullptr) {
+    // The handler keeps the cursor, vblank stays bound, and nothing is
+    // restored: the unit runs next and the run ends at power-off.
+    Say("gb3: C1p the cursor follows the pointer mailbox while the unit runs; no restore: power off to end\n");
+    IrqSaveCli();
+    IrqRestore(rflags);
+    return;
+  }
+#endif
+#endif
   if (stop != nullptr) {
     Say("gb3: timeout in ");
     Say(stop);

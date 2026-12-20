@@ -33,6 +33,12 @@ void GfxGucRun();
 // watermarks from the build (gfx_cursor_x64.inc); restores both, shows the
 // summary and halts.
 void GfxCursorRun();
+#if defined(KRAKEN_GB3_SRC) && KRAKEN_GB3_SRC == 1
+// BOARD_GFX_CURSOR_SRC=1: GfxCursorRun returns with the handler moving the
+// cursor by the pointer mailbox; this prints the pointer's state (position,
+// buttons, reports, clamps) when the run ends.
+void GfxCursorReport();
+#endif
 #endif
 
 #endif  // KRAKEN_EFI_GFX_FLIP_X64_H_
