@@ -1605,6 +1605,14 @@ esac
 if [ "$K5_NEG_N" != 0 ] && [ "$DOM_SELFTEST" != 3 ]; then
   echo "K5_NEG goes with DOM_SELFTEST=3" >&2; exit 2
 fi
+K5_HANDOFF=${K5_HANDOFF:-none}
+case "$K5_HANDOFF" in
+  none) K5_HANDOFF_N=0 ;; on) K5_HANDOFF_N=1 ;; no_handoff) K5_HANDOFF_N=2 ;; reap_off_home) K5_HANDOFF_N=3 ;;
+  *) echo "K5_HANDOFF: none, on, no_handoff or reap_off_home, not $K5_HANDOFF" >&2; exit 2 ;;
+esac
+if [ "$K5_HANDOFF_N" != 0 ] && [ "$DOM_SELFTEST" != 3 ]; then
+  echo "K5_HANDOFF goes with DOM_SELFTEST=3" >&2; exit 2
+fi
 K4_NEG=${K4_NEG:-none}
 case "$K4_NEG" in
   none) K4_NEG_N=0 ;; no_room_test) K4_NEG_N=1 ;; pool_charge) K4_NEG_N=2 ;;
@@ -2324,6 +2332,9 @@ isa_config() {
     # of the unit's main thread (stub/dom_kill_selftest_x64.cc; its k1 step
     # needs an AP). K5_NEG=no_reap_pick (-k5neg1) and no_recheck (-k5neg2),
     # with DOM_SELFTEST=3: its negative controls (KRAKEN_K5_NEG).
+    # K5_HANDOFF=on (-k5handoff1), with DOM_SELFTEST=3: step 3 hands the
+    # parked victim to its home (DomHandOffVictim); no_handoff (-k5handoff2)
+    # and reap_off_home (-k5handoff3): its negative controls (KRAKEN_K5_HANDOFF).
     # 4 (-domtest4): the K4 allocation self-test in place of the unit's
     # main thread (stub/dom_alloc_selftest_x64.cc); K4_NEG=no_room_test
     # (-k4neg1) and pool_charge (-k4neg2), with it: its negative controls
@@ -2396,6 +2407,10 @@ isa_config() {
         fi
         if [ "$DOM_SELFTEST" = 3 ]; then
           srcs+=(dom_kill_selftest_x64)
+          if [ "$K5_HANDOFF_N" != 0 ]; then
+            d=$d-k5handoff$K5_HANDOFF_N
+            cflags+=("-DKRAKEN_K5_HANDOFF=$K5_HANDOFF_N")
+          fi
           if [ "$K5_NEG_N" != 0 ]; then
             d=$d-k5neg$K5_NEG_N
             cflags+=("-DKRAKEN_K5_NEG=$K5_NEG_N")

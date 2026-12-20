@@ -499,5 +499,13 @@ void DomHeldCapInit(DomRecord* r);
 #else
 #define KRAKEN_DOM_HELD_CAP_INIT(r)
 #endif
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF
+/* DOMAINS K5_HANDOFF (DOM_SELFTEST=3; thread_x64.cc): hand victim t (its HOME not ALIVE,
+   else PANIC) to its home CPU, which alone reaps it: t is woken whatever its state (a blocked
+   t is then reaped by its home's wake drain, a queued t by its pick). Any CPU, interrupts on. */
+void DomHandOffVictim(SccTcb* t);
+/* The hand-offs made, and the reaps at the wake site (all CPUs). */
+void DomK5HandOffCounts(uint64_t out[2]);
+#endif
 
 #endif  // KRAKEN_EFI_DOMAIN_X64_H_

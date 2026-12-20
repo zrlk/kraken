@@ -12,7 +12,12 @@
  * ": FAILED", then "domains: K5 self-test ok" or "... FAILED (n)", and the
  * exit status (the failures). K5_NEG=no_reap_pick (KRAKEN_K5_NEG=1) must
  * end in the dispatch assert's PANIC; K5_NEG=no_recheck (2) must FAIL the
- * after-DEAD check, with victim dispatches counted.
+ * after-DEAD check, with victim dispatches counted. K5_HANDOFF=on
+ * (KRAKEN_K5_HANDOFF=1): step 3 hands the parked victim to its home by
+ * DomHandOffVictim in place of the unparks, and one more check reads the
+ * hand-off and the reap at the wake site; no_handoff (2) must FAIL it and
+ * the LK check; reap_off_home (3) must end in Reap's PANIC (a reap off the
+ * thread's home).
  */
 #include "dom_kill_selftest_x64.h"
 
@@ -291,11 +296,21 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
         kr == kDomOk && (vh & 0xFF) == kDomDead && (vch & 0xFF) == kDomDead && (v->epochs & 0xFFFFFFFFu) != 0 &&
             (vc->epochs & 0xFFFFFFFFu) != 0 && (t->hdr & 0xFF) == kDomAlive && (s->hdr & 0xFF) == kDomAlive &&
             DomKill(gRoot, gRoot, me) == kDomRefused);
+#if defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF
+  // 3. After DEAD: hand the parker to its home (DomHandOffVictim), give the CPU away 300 ms.
+  uint64_t ho0[2];
+  DomK5HandOffCounts(ho0);
+  if (all) {
+    DomHandOffVictim(gTcb[1]);
+    BusyMs(300);
+  }
+#else
   // 3. After DEAD: unpark the parker, give the CPU away 300 ms.
   for (uint32_t k = 0; all && k < 3; ++k) {
     Unpark()(reinterpret_cast<uint64_t>(gTcb[1]));
     BusyMs(100);
   }
+#endif
   uint64_t c1[6], cc1 = Load(&gChildProg);
   for (uint32_t i = 0; i < 6; ++i) c1[i] = Load(&gProg[i]);
   Info("progress after DEAD: survivor", c0[5], c1[5]);
@@ -323,6 +338,13 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
   DomK5ThreadCounts(k);  // reaped, deferred, freed, rounds, victim dispatches, parked killed
   Info("reaped, freed", k[0], k[2]);
   Check("trace: no dispatch of a victim after its kill (victim dispatches 0)", k[4] == 0);
+#if defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF
+  uint64_t ho1[2];
+  DomK5HandOffCounts(ho1);
+  Info("hand-offs, wake reaps", ho1[0] - ho0[0], ho1[1] - ho0[1]);
+  Check("k5: the blocked victim handed to its home and reaped (one hand-off, a reap at the wake site)",
+        all && ho1[0] - ho0[0] == 1 && ho1[1] - ho0[1] >= 1 && gTcb[1]->state == kThreadKilled);
+#endif
   // 4. Deferred stack free: every reaped stack freed after an ack round.
   end = rdtsc() + Ms(1000);
   while (rdtsc() < end) {

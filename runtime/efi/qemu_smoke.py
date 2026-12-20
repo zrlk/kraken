@@ -1309,6 +1309,7 @@ def image_dir(isa, nic):
                         ({0: "", 1: "-domtest", 2: "-domtest2", 3: "-domtest3", 4: "-domtest4", 5: "-domtest5", 6: "-domtest6", 7: "-domtest7"}[DOM_TEST]) +
                         ("-pairneg" if PAIR_NEG else "") + ("-frneg" if FR_NEG else "") +
                         ("-k7neg%d" % K7_NEG if K7_NEG else "") +
+                        ("-k5handoff%d" % K5_HANDOFF if K5_HANDOFF else "") +
                         ("-k5neg%d" % K5_NEG if K5_NEG else "") +
                         ("-k4neg%d" % K4_NEG if K4_NEG else "") + ("-k4strict" if K4_SLAB_STRICT else "") +
                         ("-domneg%d" % DOM_NEG if DOM_NEG else "") +
@@ -2871,6 +2872,10 @@ HEAP_TIME = False  # --heap-time: the HEAP_TIME=1 image (-heaptime): the heap se
 FRAME_PERM_NEG = 0  # --frame-perm-neg [2|3]: the FRAME_PERM_NEG=1 image (-permneg): a stray free of a carve frame, refused; 2 (-permneg2): of an S frame; 3 (-permneg3): the same on an S of frames and bump pages
 K4_NEG = 0  # --k4-neg 1: the DOM_SELFTEST=4 image built with K4_NEG=no_room_test (its room tests must FAIL)
 K5_NEG = 0  # --k5-neg 1|2: the DOM_SELFTEST=3 image built with K5_NEG=no_reap_pick|no_recheck (must fail)
+# --k5-handoff 1|2|3: the DOM_SELFTEST=3 image built with K5_HANDOFF=on|no_handoff|reap_off_home
+# (-k5handoffN): 1 adds DOM_K5_HANDOFF_CHECK after the trace check; 2 must FAIL DOM_K5_HANDOFF_FAILS
+# (run with --unit-end exit:failed); 3 ends in Reap's PANIC (a reap off the thread's home).
+K5_HANDOFF = 0
 DOM_SPAWNS = 0  # --dom-spawns N: the K3 threads line must count N or more unit spawns
 # The K1 self-test's checks, in order (stub/domain_x64.cc).
 DOM_TEST_CHECKS = [
@@ -3048,6 +3053,15 @@ DOM_K4_NEG_FAILS = {1: {DOM_K4_CHECKS[2], DOM_K4_CHECKS[8]}, 2: {DOM_K4_CHECKS[1
 # a victim is not KILLED, a victim is dispatched after its kill, and a reaped stack is not freed.
 # (K5_NEG=no_reap_pick (1) ends in the dispatch assert's PANIC, not in an exit.)
 DOM_K5_NEG_FAILS = {2: {DOM_K5_CHECKS[3], DOM_K5_CHECKS[4], DOM_K5_CHECKS[5], DOM_K5_CHECKS[6]}}
+# K5_HANDOFF (--k5-handoff): its check, after the trace check; no_handoff (2) leaves the parker
+# blocked, so it and the LK check must FAIL.
+DOM_K5_HANDOFF_CHECK = "k5: the blocked victim handed to its home and reaped (one hand-off, a reap at the wake site)"
+DOM_K5_HANDOFF_FAILS = {2: {DOM_K5_CHECKS[4], DOM_K5_HANDOFF_CHECK}}
+
+
+def k5_checks():
+    """The K5 checks a run expects, in order: with --k5-handoff the hand-off check after the trace check."""
+    return DOM_K5_CHECKS[:6] + ([DOM_K5_HANDOFF_CHECK] if K5_HANDOFF else []) + DOM_K5_CHECKS[6:]
 # The K10a handle-routine self-test's checks (DOM_SELFTEST=5, stub/dom_k10_selftest_x64.cc), in order.
 DOM_K10_CHECKS = [
     "t1 placement: a holder X of h_P makes newDomain h_P: the child's record is in a slab page of P (creator P, not X), parent P; the bare form makes a child of X (HOME = ACTING); strict with budget 0 refused (D3)",
@@ -3268,7 +3282,7 @@ def neg_status_check(serial, part, end):
 def neg_part():
     """The self-test whose negative control this run boots and ends in an exit (K4_NEG, K5_NEG 2),
     or None."""
-    return "K4" if K4_NEG else "K5" if K5_NEG in DOM_K5_NEG_FAILS else None
+    return "K4" if K4_NEG else "K5" if K5_NEG in DOM_K5_NEG_FAILS or K5_HANDOFF in DOM_K5_HANDOFF_FAILS else None
 
 
 def domains_check(serial):
@@ -3314,18 +3328,19 @@ def domains_check(serial):
     if not k3_ok:
         return False, lines + ["(K3 threads line fails its rule)"]
     results = [l for l in lines if l.endswith((": ok", ": FAILED")) or "self-test" in l]
-    if DOM_TEST == 3 and K5_NEG in DOM_K5_NEG_FAILS:
+    if DOM_TEST == 3 and (K5_NEG in DOM_K5_NEG_FAILS or K5_HANDOFF in DOM_K5_HANDOFF_FAILS):
         # The kill self-test's negative control: the boot self-test ok, then K5 checks of which at
         # least DOM_K5_NEG_FAILS's FAIL, its summary and the exit status agreeing with the count.
         base = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"]
         fails = {l[len("domains: K5: "):-len(": FAILED")] for l in results[len(base):]
                  if l.startswith("domains: K5: ") and l.endswith(": FAILED")}
         neg_ok, _, why = neg_status_check(serial, "K5", UNIT["end"])
-        return root_ok and results[:len(base)] == base and DOM_K5_NEG_FAILS[K5_NEG] <= fails and neg_ok, \
+        named = DOM_K5_NEG_FAILS.get(K5_NEG, set()) | DOM_K5_HANDOFF_FAILS.get(K5_HANDOFF, set())
+        return root_ok and results[:len(base)] == base and named <= fails and neg_ok, \
             lines + [why]
     if DOM_TEST == 3:
         want = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"] + \
-            ["domains: K5: %s: ok" % c for c in DOM_K5_CHECKS] + \
+            ["domains: K5: %s: ok" % c for c in k5_checks()] + \
             ["domains: K5 kick: %s: ok" % c for c in DOM_K5_KICK_CHECKS] + \
             ["domains: K5 self-test ok"]
         k5 = [l for l in lines if l.startswith("domains: K5 kills ")]
@@ -4962,7 +4977,7 @@ def main():
     global IR_BLOCKING
     global FW_QI_TEST
     global END_HOLD_TEST
-    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, FR_NEG, K7_NEG
+    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, FR_NEG, K7_NEG, K5_HANDOFF
     global CARVE_NEG, FRAME_PERM_NEG, HEAP_TIME
     global PAIR_NEG
     global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
@@ -5150,6 +5165,10 @@ def main():
         k = args.index("--k5-neg")
         args.pop(k)
         K5_NEG = int(args.pop(k))
+    if "--k5-handoff" in args:  # with --dom-test 3: the K5_HANDOFF image (1 on, 2 no_handoff, 3 reap_off_home)
+        k = args.index("--k5-handoff")
+        args.pop(k)
+        K5_HANDOFF = int(args.pop(k))
     if "--carve-neg" in args:  # x64 only: the CARVE_NEG=1 image (build.sh), -carveneg
         args.remove("--carve-neg")
         CARVE_NEG = True

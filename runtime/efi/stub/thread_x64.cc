@@ -3264,3 +3264,40 @@ bool ThreadMarkDriverTcb(Cpu& c, SccTcb* t) {
   return true;
 }
 #endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF
+// The hand-off of a victim to its home (K5_HANDOFF, DOM_SELFTEST=3): a thread
+// whose HOME is not ALIVE is reaped only on its home CPU (Reap), so the
+// caller, on any CPU, never reaps it. Every victim gets a wake, whatever
+// state it is read in: ThreadUnparkTcb sets the permit on the home and
+// makes the victim runnable only if it is parked there, so a blocked victim
+// is reaped by its home's DrainWakes (DomRunnableOrReap, the wake site), a
+// queued one by its home's pick (DomPickNext), and one that is running now
+// and parks later returns from that park at once (no lost wake). The caller
+// names the victim: no TCB walk finds them yet.
+// K5_HANDOFF=no_handoff (2): nothing is handed (the self-test's checks
+// FAIL); reap_off_home (3): Reap is called on a CPU that is not the
+// victim's home (its PANIC); it needs a second CPU, and PANICs without one.
+uint64_t gK5HandOffs = 0;
+void DomHandOffVictim(SccTcb* t) {
+  if (!DomDoomed(t)) PANIC("K5: a hand-off of a thread whose HOME is ALIVE");
+#if KRAKEN_K5_HANDOFF == 3
+  {
+    IrqOff off;
+    Cpu& c = ThisCpu();
+    const uint32_t home = OrdLoad32(&t->cpu_home);
+    if (gCpuCount < 2) PANIC("K5: reap_off_home needs a second CPU");
+    Reap(c.index != home ? c : gCpus[(home + 1) % gCpuCount], t);
+  }
+#endif
+#if KRAKEN_K5_HANDOFF != 2
+  Xadd64(&gK5HandOffs, 1);
+  SccRtUnpark(t);
+#endif
+}
+
+void DomK5HandOffCounts(uint64_t out[2]) {
+  out[0] = OrdLoad64(&gK5HandOffs);
+  out[1] = K5Sum(&K5Stats::reap_wake);
+}
+#endif
