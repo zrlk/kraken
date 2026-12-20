@@ -376,11 +376,24 @@ void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {
   DomStore64(w, rec);
 }
 
+/* The two stack refunds (a pool range's, a tier-2 reservation's) make the
+   refund FIRST and clear the charge word AFTER it, so a reader of the word
+   (DomChargeNames, the reclaim's test) that sees 0 sees a refund already
+   made: the refund's writes are locked instructions (Refund's XADD) and the
+   clear is a later store, and stores are not reordered with older stores
+   or locked instructions (Intel SDM Vol. 3A (253668-090US) §11.2.2). The
+   other order (clear, then refund) let a reader see 0 while the refund to
+   the record was still to come. Each word has one writer, so no exchange
+   is needed: a pool range's is written under the pool's lock (its take
+   is stored after the take returns it), a reservation's by its own thread
+   or, once reaped, by the deferred free alone. In between, the word still
+   names the record: a reclaim then refuses it (it fails closed). */
 void DomSegRefund(uint64_t base, uint64_t size) {
   uint64_t* w = SegOf(base);
   if (w == nullptr) return;
-  uint64_t rec = DomXchg64(w, 0);
+  const uint64_t rec = Ld(w);
   DomRecordRefund(rec, size);
+  DomStore64(w, 0);
 }
 
 void DomT2Grow(SccTcb* t, uint64_t top, uint64_t committed_lo, uint64_t want, uint64_t ret) {
@@ -408,10 +421,11 @@ void DomT2Undo(SccTcb* t) {
   d.t2_pending = 0;
 }
 
-void DomT2Refund(SccTcb* t, uint64_t bytes) {
-  uint64_t rec = DomXchg64(&t->kernel_spare2[kDomStackWord], 0);
+void DomT2Refund(SccTcb* t, uint64_t bytes) {  // the refund, then the clear (above DomSegRefund)
+  const uint64_t rec = Ld(&t->kernel_spare2[kDomStackWord]);
   ThreadStackOf(t)->t2_charge = DomChargeRec{};
   DomRecordRefund(rec, bytes);
+  DomStore64(&t->kernel_spare2[kDomStackWord], 0);
 }
 
 uint32_t DomRecordCharge(uint64_t rec, uint64_t bytes) {
