@@ -35,7 +35,10 @@
  * 5 clears 3DSTATE_PS_BLEND's Has Writeable RT, the form that ran on the
  * board on 12-19: the windower dispatches no pixel shader thread without it
  * (Vol 9, 3DSTATE_WM, WM_INT::ThreadDispatchEnable), so nothing is drawn
- * while both breadcrumbs still land (the control).
+ * while both breadcrumbs still land (the control). 6 leaves 3DSTATE_SBE's
+ * Attribute 0 Active Component Format at 0 (disabled), the form that ran on
+ * the board after it: the SBE computes no attribute deltas, so the cube is
+ * black and the copy writes texel (0, 0) everywhere (the control).
  *
  * The breadcrumbs only say that the commands ran, so the image also checks
  * the result: pipeline statistics around each draw (PS_INVOCATION_COUNT and
@@ -401,7 +404,12 @@ void Draw(Emit& e, bool cube) {
   e.S(30, 5, nullptr);                // STREAMOUT off
   static const uint32_t clip[3] = {1u << 10};  // CLIP off; statistics; provoking vertex 0
   e.S(18, 4, clip);
-  static const uint32_t sbe[5] = {3u << 28 | 1u << 22 | 1u << 11 | 1u << 5};  // 1 attribute
+  // SBE: 1 attribute, forced read offset 1 and length 1. Body dword 3 bits
+  // 1:0, Attribute 0 Active Component Format, .xyzw (3): with 0 (disabled)
+  // the SBE computes no deltas for the attribute, so the kernels read 0
+  // (a black cube, the copy sampling texel (0, 0)); GB6_TEST=6 keeps 0.
+  static const uint32_t sbe[5] = {3u << 28 | 1u << 22 | 1u << 11 | 1u << 5, 0, 0,
+                                  KRAKEN_GB6_TEST == 6 ? 0u : 3u};
   e.S(31, 6, sbe);
   e.S(81, 11, nullptr);               // SBE_SWIZ: identity
   uint32_t cull = !cube ? 1 : KRAKEN_GB6_TEST == 2 ? 1 : 3;  // NONE; BACK (Front Winding CW)
@@ -559,6 +567,9 @@ void PixelsAfter() {
   SayHex(" (hex) pixels matching their source ", match, "");
   SayHex(" of ", kCopyN, "");
   SayHex(", sources differing from the destination before ", informative);
+  SayHex("gb6dst: (hex) probe 1 destination ", BPixel(kW2Dx + kCopyProbe[1][0], kW2Dy + kCopyProbe[1][1]), "");
+  SayHex(", source ", gR.copy_src[1], "");
+  SayHex(", before ", gR.copy_before[1]);
   Say(KRAKEN_GB6_TEST == 2 ? "gb6cube: not checked (cull NONE)" : gR.cube_px ? "gb6cube: PASS" : "gb6cube: FAIL");
   SayHex(" (hex) pixels matching ", cube_match, "");
   SayHex(" of ", kCubeN, "");
@@ -689,12 +700,14 @@ void RcsSummary() {
   Say(gR.cat ? "yes" : "no");
   Say(gR.off || !gR.ran ? "\n" : ", not deregistered\n");
   // The one held summary line (the final screen stays up).
-  Say("KRAKEN GB6B SUMMARY: copy ");
+  Say("KRAKEN GB6C SUMMARY: copy ");
   Say(KRAKEN_GB6_TEST == 4 ? "not drawn" : gR.w2 && gR.w2_px ? "PASS" : "FAIL");
   Say(", cube ");
   Say(KRAKEN_GB6_TEST == 2 ? "not checked" : gR.cube && gR.cube_px ? "PASS" : "FAIL");
   SayHex(", (hex) ps copy ", gR.copy_ps, "");
   SayHex(" cube ", gR.cube_ps, "");
   Say(gR.cat ? ", CAT yes" : ", CAT no");
-  Say(KRAKEN_GB6_TEST == 5 ? ", control (no writeable render target)\n" : "\n");
+  Say(KRAKEN_GB6_TEST == 5   ? ", control (no writeable render target)\n"
+      : KRAKEN_GB6_TEST == 6 ? ", control (SBE attribute components disabled)\n"
+                             : "\n");
 }
