@@ -598,8 +598,8 @@ void StepEdge(uint32_t aps) {
            (taken == 0 || gEdgeMinFree >= c1.reserve_frames) && taken == c0.free_frames - c0.reserve_frames);
   uint64_t k = FrameAlloc();
   Line("reserve edge: the kernel may enter the reserve", c1.reserve_frames == 0 || k != 0);
-  if (k != 0) FrameFreeChecked(k);
-  bool freed = true;
+  bool freed = k == 0 || FrameFreeChecked(k);  // the kernel's frame back, then
+  // every frame the unit took:
   for (uint32_t i = 0; i < taken && i < kEdgeMax; ++i) freed = FrameFreeChecked(gEdge[i]) && freed;
   Line("reserve edge: every frame back", freed && FramesFree() == c0.free_frames);
 }
