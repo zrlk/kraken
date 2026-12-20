@@ -980,6 +980,12 @@
 #         line; each line is printed and the probes cover the console.
 #         GB7_TEST=5 (console only) ignores the shift key; 6 renders each
 #         changed line one row low (the probes must fail).
+#         GB7_KEYS=1 (only with BOARD_GFX_WIN=2 and BOARD_HID_MBOX=1, so
+#         beside the xHCI unit; suffix -keys): the console's keys come from
+#         the HID mailbox instead of the script. GfxGucRun returns after
+#         step 3 and a kernel thread (the console thread, the one key
+#         reader) types, holds, tears down and parks; the unit's exit waits
+#         for it (GfxConsoleWait).
 # BOARD_GFX_CURSOR=1 (only with BOARD_GFX_FLIP=1 and GB2_TEST=0) builds the
 #         cursor test image instead (stub/gfx_cursor_x64.inc, directory
 #         -gfxflip-cursor): after the aperture test, plane 1 gives up the top
@@ -1333,6 +1339,11 @@ fi
 if { [ "$GB7_TEST" = 5 ] || [ "$GB7_TEST" = 6 ]; } && [ "$BOARD_GFX_WIN" != 2 ]; then
   echo "GB7_TEST=$GB7_TEST: only with BOARD_GFX_WIN=2 (the console)" >&2; exit 2
 fi
+GB7_KEYS=${GB7_KEYS:-0}
+case "$GB7_KEYS" in 0|1) ;; *) echo "GB7_KEYS: 0 or 1, not $GB7_KEYS" >&2; exit 2 ;; esac
+if [ "$GB7_KEYS" = 1 ] && { [ "$BOARD_GFX_WIN" != 2 ] || [ "${BOARD_HID_MBOX:-0}" != 1 ]; }; then
+  echo "GB7_KEYS=1: only with BOARD_GFX_WIN=2 and BOARD_HID_MBOX=1 (the console's keys from the HID mailbox)" >&2; exit 2
+fi
 if [ "$GB6_TEST" != 0 ] && [ "$BOARD_GFX_RCS" != 1 ]; then
   echo "GB6_TEST=$GB6_TEST: only with BOARD_GFX_RCS=1" >&2; exit 2
 fi
@@ -1395,8 +1406,8 @@ fi
 if [ "$BOARD_GFX_FLIP" = 1 ]; then
   if [ "${DMAR_ALL_UNITS:-0}" != 1 ] || [ "$BOARD_GFX_READOUT" != 0 ] || [ "$BOARD_IOMMU_CHECK" = 1 ] ||
      [ "${DB_SELFTEST:-0}" != 0 ] || [ "${IR_SELFTEST:-0}" != 0 ] || [ "${DOMAINS:-0}" != 0 ] ||
-     { [ "${RAW_UNIT_START:-none}" != none ] && ! { [ "${BOARD_GFX_CURSOR_SRC:-0}" = 1 ] && [ "${BOARD_HID_MBOX:-0}" = 1 ]; }; }; then
-    echo "BOARD_GFX_FLIP=1: only with DMAR_ALL_UNITS=1; not with BOARD_GFX_READOUT, BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST, DOMAINS or RAW_UNIT_START (a unit start only with BOARD_GFX_CURSOR_SRC=1 and BOARD_HID_MBOX=1)" >&2
+     { [ "${RAW_UNIT_START:-none}" != none ] && ! { { [ "${BOARD_GFX_CURSOR_SRC:-0}" = 1 ] || [ "${GB7_KEYS:-0}" = 1 ]; } && [ "${BOARD_HID_MBOX:-0}" = 1 ]; }; }; then
+    echo "BOARD_GFX_FLIP=1: only with DMAR_ALL_UNITS=1; not with BOARD_GFX_READOUT, BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST, DOMAINS or RAW_UNIT_START (a unit start only with BOARD_GFX_CURSOR_SRC=1 or GB7_KEYS=1, and BOARD_HID_MBOX=1)" >&2
     exit 2
   fi
 fi
@@ -2252,8 +2263,10 @@ fi
 #         protocol map.
 # HID_MBOX_SELFTEST=1 (only with BOARD_HID_MBOX=1; -mst): the key ring's
 #         self-test at the unit's first line ("hidmbox: selftest ... PASS").
-# HID_MBOX_KSTALL=N (only with BOARD_HID_MBOX=1; 1..60, default 1; -ks<N>
-#         when not 1): keys are read only every N vblanks.
+# HID_MBOX_KSTALL=N (only with BOARD_HID_MBOX=1; 1..300, default 1; -ks<N>
+#         when not 1): keys are read only every N vblanks (GB7_KEYS=1: every
+#         N key polls of the console thread, about 16 ms each; k2 uses 250,
+#         so that its whole burst lands before the first read).
 # HID_MBOX_MSTALL=N (only with BOARD_HID_MBOX=1; 1..60, default 1; -ms<N>
 #         when not 1): motion is taken only every N vblanks, so reports
 #         pile up between takes (the coalescing rows).
@@ -2266,8 +2279,9 @@ case "$BOARD_HID_MBOX" in 0|1) ;; *) echo "BOARD_HID_MBOX: 0 or 1, not $BOARD_HI
 case "$HID_MBOX_TEST" in 0|1|2|3|4) ;; *) echo "HID_MBOX_TEST: 0, 1, 2, 3 or 4, not $HID_MBOX_TEST" >&2; exit 2 ;; esac
 case "$HID_MBOX_SELFTEST" in 0|1) ;; *) echo "HID_MBOX_SELFTEST: 0 or 1, not $HID_MBOX_SELFTEST" >&2; exit 2 ;; esac
 for v in HID_MBOX_KSTALL HID_MBOX_MSTALL; do
-  if ! [[ "${!v}" =~ ^[1-9][0-9]?$ ]] || [ "${!v}" -gt 60 ]; then
-    echo "$v: 1 to 60, not ${!v}" >&2; exit 2
+  m=60; if [ "$v" = HID_MBOX_KSTALL ]; then m=300; fi
+  if ! [[ "${!v}" =~ ^[1-9][0-9]{0,2}$ ]] || [ "${!v}" -gt $m ]; then
+    echo "$v: 1 to $m, not ${!v}" >&2; exit 2
   fi
 done
 if [ "$BOARD_HID_MBOX" = 1 ]; then
@@ -2644,6 +2658,7 @@ isa_config() {
         fi
         if [ "$BOARD_GFX_WIN" != 0 ]; then
           d=$d-win; if [ "$BOARD_GFX_WIN" = 2 ]; then d=$d-con; fi
+          if [ "$GB7_KEYS" = 1 ]; then d=$d-keys; cflags+=(-DKRAKEN_GB7_KEYS=1); fi
           if [ "$GB7_TEST" != 0 ]; then d=$d-t$GB7_TEST; fi
           if [ "$GB7_SHORT" != 0 ]; then d=$d-short; fi
           cflags+=("-DKRAKEN_BOARD_GFX_WIN=$BOARD_GFX_WIN" "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT")

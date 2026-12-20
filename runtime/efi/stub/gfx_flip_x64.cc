@@ -33,6 +33,25 @@
 #if defined(KRAKEN_BOARD_GFX_WIN) && KRAKEN_BOARD_GFX_WIN == 2
 const unsigned char* DisplayGlyph8x16(uint32_t c);  // debug.cc: the console's font
 #endif
+#if defined(KRAKEN_GB7_KEYS)
+#include "hid_mbox_x64.h"  // the console's keys (GB7_KEYS=1)
+struct SccTcb;
+SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg);  // thread_x64.cc
+inline SccTcb* GfxCurrentTcb() {  // as thread_x64.cc's CurrentTcb: SccTcb::self at %fs:0
+  SccTcb* self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));
+  return self;
+}
+uint64_t ThreadPreemptions();                                   // thread_x64.cc: this CPU's
+#include "runtime_x64.h"  // gKabi, kSccRtPark
+// Park through slot 3's entry, as the stack trimmer does (stack_x64.cc,
+// TrimPark): the entry saves the callee-saved registers and rsp that the
+// resume (ThreadResumeAtCall) loads; a direct call of SccRtPark saves none.
+inline void GfxPark() { reinterpret_cast<KRAKEN_SCC_ABI void (*)()>(const_cast<void*>(gKabi.routine[kSccRtPark]))(); }
+extern "C" KRAKEN_SCC_ABI void ThreadUnparkTcb(SccTcb* t);      // smp_ord_x64.asm
+KRAKEN_SCC_ABI void SccRtPark();  // thread_x64.cc: slot 3's routine (the unit's exit blocks in it, gfx_guc_x64.inc)
+void TimerInsert(TimerEntry* e, uint64_t deadline);           // thread_x64.cc: this CPU's deadline queue
+#endif
 
 #ifndef KRAKEN_GB_FORCE_DSM
 #define KRAKEN_GB_FORCE_DSM 0  // GB_FORCE_DSM=1 (build.sh): QEMU rows only, never a board image
