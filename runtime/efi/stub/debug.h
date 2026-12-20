@@ -216,6 +216,8 @@ void debug_wait();
 #define KRAKEN_HID_MBOX_SHOWN(p, n) if (!HidMboxQuiet(p, n))
 #if defined(KRAKEN_GB3_SRC) && KRAKEN_GB3_SRC == 1  // the cursor follows the mailbox: its end line too
 #define KRAKEN_HID_MBOX_EXIT() HidMboxReport(); GfxCursorReport();
+#elif defined(KRAKEN_GB7_KEYS)  // the console reads the keys: its teardown first, then the counts
+#define KRAKEN_HID_MBOX_EXIT() GfxConsoleWait(status); HidMboxReport();
 #else
 #define KRAKEN_HID_MBOX_EXIT() HidMboxReport();
 #endif

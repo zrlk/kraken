@@ -636,6 +636,7 @@ bool WinScript() {
   SayHex("gb7: step 3 window 0 scrolled, frames ", kScrollN, "");
   SayHex(", missed vblanks ", gN.missed - vb0);
   Probe("step 3", Back(gN.frames - 1));
+#if !defined(KRAKEN_GB7_KEYS)
   if (kCon) {
     // Typing: one key a frame (the feeder; the mailbox's key reader takes
     // its place in the combined image).
@@ -655,8 +656,105 @@ bool WinScript() {
     Probe("typing", Back(gN.frames - 1));
   }
   Hold("step 4 final scene", kHold4S);
+#endif
   return true;
 }
+
+#if defined(KRAKEN_GB7_KEYS)
+// GB7_KEYS=1: the typing step from the HID mailbox, on the console thread
+// (gfx_guc_x64.inc), the one key reader. Each poll is one key frame
+// (HidMboxKeyFrame, which HID_MBOX_KSTALL counts); a frame is composed and
+// shown only when keys came. It ends 5 s after the last key (idle) or 120 s
+// after the start (bound). The waits are TSC spins and frame waits, all
+// preemptible, and no lock is held across them: the gfx code takes none,
+// and Say holds the serial lock only while it prints (interrupts saved).
+constexpr uint64_t kTypeIdleS = 5, kTypeBoundS = 120;
+void WinEnd(bool ok);
+bool gConLive;  // WinRun stopped after step 3 with the console thread to come
+// The console thread's sleeps: parked until its own deadline-queue entry
+// fires on its CPU (as the rseq self-test's probe), never a spin, so that
+// the unit's threads on the same CPU run meanwhile. A wake before the
+// deadline (a stale permit) parks again.
+TimerEntry gConTick;
+void ConTickFire(TimerEntry* e) { ThreadUnparkTcb(reinterpret_cast<SccTcb*>(e->arg)); }
+void ConSleepMs(uint64_t ms) {
+  uint64_t until = rdtsc() + gTicksPerSecond / 1000 * ms;
+  gConTick.fire = &ConTickFire;
+  gConTick.arg = reinterpret_cast<uint64_t>(GfxCurrentTcb());
+  while (rdtsc() < until) {
+    TimerInsert(&gConTick, until);
+    GfxPark();
+  }
+}
+void ConHold(const char* what, uint64_t s) {
+  Say("gb7: ");
+  Say(what);
+  SayHex(", held for the photo (the console thread parked), seconds ", s);
+  ConSleepMs(s * 1000);
+}
+bool WinTypeMailbox() {
+  Cmd e;
+  uint32_t cpu0 = ThisCpuIndex(), moved = 0;
+  uint64_t p0 = ThreadPreemptions(), mid = 0;
+  uint64_t r0 = readgsqword(offsetof(Cpu, rq_switch_retry)), s0 = readgsqword(offsetof(Cpu, rq_switch_resched));
+  SayHex("gb7: typing (mailbox): start, cpu ", cpu0);
+  uint64_t t0 = rdtsc(), last = 0;
+  uint64_t idle = gTicksPerSecond * kTypeIdleS, bound = gTicksPerSecond * kTypeBoundS;
+  uint32_t vb0 = gN.missed, polls = 0;
+  const char* end = "bound";
+  for (;;) {
+    uint64_t now = rdtsc();
+    if (last != 0 && now - last >= idle) {
+      end = "idle";
+      break;
+    }
+    if (now - t0 >= bound) break;
+    HidMboxKeyFrame();
+    ++polls;
+    uint32_t k = 0, got = 0;
+    while (HidMboxKey(&k) != 0) {
+      ConKey(k);
+      ++gCon.keys;
+      ++got;
+    }
+    if (got == 0) {
+      ConSleepMs(16);
+      continue;
+    }
+    uint32_t c = ThisCpuIndex();
+    uint64_t q = ThreadPreemptions();
+    Compose(e, Back(gN.frames));
+    bool f = Frame(e);
+    if (ThisCpuIndex() == c) {
+      mid += ThreadPreemptions() - q;
+    } else {
+      ++moved;
+    }
+    if (!f) {
+      end = "error";
+      break;
+    }
+    last = rdtsc();  // idle counts from the frame's end
+  }
+  SayHex("gb7: typing (mailbox): keys ", gCon.keys, "");
+  SayHex(", kdrop ", HidMboxKeyDrops(), ", ended ");
+  Say(end);
+  Say("\n");
+  uint32_t cpu1 = ThisCpuIndex();
+  SayHex("gb7: console thread: cpu ", cpu0, "");
+  SayHex(" at the start, ", cpu1, " at the end");
+  SayHex(", key polls ", polls, "");
+  SayHex(", frames moved between cpus ", moved, "");
+  SayHex(", this cpu's preemptions during frames ", mid, "");
+  SayHex(", during the step ", cpu1 == cpu0 ? ThreadPreemptions() - p0 : 0, cpu1 == cpu0 ? "" : " (moved)");
+  SayHex(", switch retries ", cpu1 == cpu0 ? readgsqword(offsetof(Cpu, rq_switch_retry)) - r0 : 0, "");
+  SayHex(", switch resched ", cpu1 == cpu0 ? readgsqword(offsetof(Cpu, rq_switch_resched)) - s0 : 0, "");
+  SayHex(", missed vblanks ", gN.missed - vb0);
+  ConSay();
+  Probe("typing", Back(gN.frames - 1));
+  return end[0] != 'e';
+}
+#endif
 
 // After GB-5's copy engine run: the script, then the plane back, the
 // context disabled and deregistered.
@@ -706,6 +804,20 @@ void WinRun() {
   UcW32(gW.l.hwsp, kCrumbWinOff, 0);
   bool cat0 = gW.cat;
   bool ok = WinScript();
+#if defined(KRAKEN_GB7_KEYS)
+  (void)cat0;  // false: the script runs only after a copy engine run with no CAT
+  if (ok) {  // the console thread types, holds and ends the test (WinEnd)
+    gConLive = true;
+    return;
+  }
+  WinEnd(ok);
+}
+
+// After the script (GB7_KEYS=1: on the console thread): the plane back, the
+// context disabled and deregistered, D's entries cleared.
+void WinEnd(bool ok) {
+  bool cat0 = false;  // as WinRun's: the script runs only with no CAT so far
+#endif
   uint32_t n = OrdLoad32(&gFlipDone);
   W(kPlaneSurf, gFlip.surf0);
   Say(WinWaitFlip(n) ? "gb7: flipped back to the firmware's surface\n" : "gb7: flip back: no flip done\n");

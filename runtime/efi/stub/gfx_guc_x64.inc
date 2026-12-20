@@ -1002,8 +1002,74 @@ void Teardown() {
 #include "gfx_win_x64.inc"  // GB-7c (BOARD_GFX_WIN=1): the window test on this file's GuC path
 #endif
 
+#if defined(KRAKEN_GB7_KEYS)
 }  // namespace gb5
 }  // namespace
+const char* GucTail(uint64_t rflags);  // below, after GfxGucRun
+namespace {
+namespace gb5 {
+// GB7_KEYS=1: 0 no console thread, 1 running, 2 done; the waiter at the
+// unit's exit (0 none yet, 1 the thread done first, else its TCB).
+uint32_t gConState;
+uint64_t gConWaiter;
+[[noreturn]] KRAKEN_SCC_ABI void ConsoleThread(uint64_t) {
+  bool ok = WinTypeMailbox();
+  ConHold("step 4 final scene", kHold4S);
+  WinEnd(ok);
+  uint64_t f = IrqSaveCli();
+  IrqRestore(f);
+  const char* why = GucTail(f);
+  Say("gb5: ");
+  Say(why);
+  Say("\ngb7: console thread done; the unit's exit goes on\n");
+  OrdStore32(&gConState, 2);
+  uint64_t w = Xchg64(&gConWaiter, 1);
+  if (w > 1) ThreadUnparkTcb(reinterpret_cast<SccTcb*>(w));
+  for (;;) GfxPark();
+}
+#endif
+
+}  // namespace gb5
+}  // namespace
+
+#if defined(KRAKEN_GB7_KEYS)
+// The unit's exit (SccRtExitProcess) runs inside slot 7's entry, on this
+// CPU's kernel stack, so its wait is a block at the entry (the rule in
+// runtime_x64.h): SccRtPark called directly, as slot 3's entry calls it.
+// A park that blocks keeps no kernel frame and resumes at the routine's
+// return into the unit, which an exit does not have: the word there (the
+// unit's return address, at the rsp slot 7's entry saved) is first set to
+// GfxConExitAgain, which calls slot 7's entry again with the same status.
+// Exit never returns, so the unit's frame is not needed after it.
+extern "C" {
+uint64_t gConExitStatus;
+const void* gConExitEntry;
+uint32_t gConExitSaid;
+void GfxConExitAgain();
+}
+__asm__(
+    ".text\n.globl GfxConExitAgain\nGfxConExitAgain:\n"
+    "  movq gConExitStatus(%rip), %rdi\n"
+    "  callq *gConExitEntry(%rip)\n"
+    "  ud2\n");
+void GfxConsoleWait(uint64_t status) {
+  using namespace gb5;
+  if (OrdLoad32(&gConState) == 0) return;
+  if (gConExitSaid == 0) {
+    gConExitSaid = 1;
+    Say("gb7: the unit's exit waits for the console thread\n");
+  }
+  gConExitStatus = status;
+  gConExitEntry = gKabi.routine[kSccRtExitProcess];
+  uint64_t* ret;  // the unit's return address, at its rsp in the TCB (thread_rsp, %fs:216)
+  __asm__ volatile("movq %%fs:216, %0" : "=r"(ret));
+  (void)Xchg64(&gConWaiter, reinterpret_cast<uint64_t>(GfxCurrentTcb()));
+  while (OrdLoad32(&gConState) != 2) {
+    *ret = reinterpret_cast<uint64_t>(&GfxConExitAgain);
+    SccRtPark();  // a normal return: a permit (stale, or the thread's wake)
+  }
+}
+#endif
 
 void GfxGucRun() {
   using namespace gb5;
@@ -1060,6 +1126,28 @@ void GfxGucRun() {
     FlipB();
 #endif
   }
+#if defined(KRAKEN_GB7_KEYS)
+  if (ok && gConLive) {
+    // The console thread types from the mailbox beside the unit, then
+    // ends the test (WinEnd, GucTail) and parks; the unit's exit waits for
+    // it (GfxConsoleWait). The hook returns with interrupts as it found
+    // them, as the cursor's mailbox image does.
+    OrdStore32(&gConState, 1);
+    KernelSpawnDetached(reinterpret_cast<const void*>(&ConsoleThread), 0);
+    Say("gb7: console thread started; the unit runs next\n");
+    IrqSaveCli();
+    IrqRestore(rflags);
+    return;
+  }
+  GucEnd(GucTail(rflags));
+}
+
+// The end of the GuC test (after the frames; GB7_KEYS=1: also on the
+// console thread): teardown, restore, the summaries; returns the final
+// line's text. Without GB7_KEYS this is GfxGucRun's own tail.
+const char* GucTail(uint64_t rflags) {
+  using namespace gb5;
+#endif
   bool gone = Gone("GuC test");
 #if defined(KRAKEN_BOARD_GFX_RCS)
   if (!gone) {
@@ -1099,6 +1187,11 @@ void GfxGucRun() {
 #endif
   // A gone GPU drops the entry writes: the count above says how many read
   // back clear; power off resets them either way.
+#if defined(KRAKEN_GB7_KEYS)
+  return gone ? "gpu not answering; window and plane restore attempted; power off"
+              : "GuC test done; window cleared, plane restored; power off (the WOPCM stays locked until then)";
+#else
   GucEnd(gone ? "gpu not answering; window and plane restore attempted; power off"
               : "GuC test done; window cleared, plane restored; power off (the WOPCM stays locked until then)");
+#endif
 }

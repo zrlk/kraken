@@ -40,5 +40,13 @@ void GfxCursorRun();
 void GfxCursorReport();
 #endif
 #endif
+#if defined(KRAKEN_GB7_KEYS)
+#include <stdint.h>
+
+// GB7_KEYS=1: at the unit's exit, waits (parked) until the console thread
+// has torn the window test down, so that the unit's end does not stop it
+// half way (gfx_guc_x64.inc).
+void GfxConsoleWait(uint64_t status);
+#endif
 
 #endif  // KRAKEN_EFI_GFX_FLIP_X64_H_
