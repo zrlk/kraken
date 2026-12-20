@@ -10,6 +10,11 @@
 # exactly), and u4 only wants the corner, some clamps, and the register equal to the pointer.
 # HM_WANT_SELFTEST=PASS|FAIL|none (default none): the selftest line wanted.
 # HM_NEG=sum|keys|pointer: the row must FAIL on that check (a negative control's image).
+# Rows k1/k2 (the console window image, GB7_KEYS=1, under gfxdev): the keyboard is fed only after
+# the console prints HM_KEYS_AFTER (default "gb7: typing (mailbox): start"); k1 types "Kraken 1 AB"
+# and wants the console's row 2 to read '> Kraken 1 AB' with kdrop 0; k2 types 16 letters in one
+# burst into an image built with HID_MBOX_KSTALL (reads only every N frames) and wants the
+# console's keys + kdrop = 16, kdrop > 0, and the delivered letters in push order without repeats.
 # HM_WANT_COALESCE=1 (an image with HID_MBOX_MSTALL > 1, under gfxdev): the cursor's handler must
 # have taken fewer times than the mouse reported, so the end position shows motion surviving the
 # coalescing; with HM_NEG=pointer the cursor alone must be short (the mailbox's own line is not
@@ -63,14 +68,22 @@ t0 = time.time()
 # left shift, 02); a mouse (protocol 2) moves and clicks.
 KEYS = ["k", "r", "a", "k", "e", "n", "spc", "shift-1"]
 WANT_KEYS = ["000e", "0015", "0004", "000e", "0008", "0011", "002c", "021e"]
-if row == "u1":
+BURST = list("abcdefghijklmnop")
+CONSOLE = row in ("k1", "k2")
+if row == "k1":
+    KEYS = ["shift-k", "r", "a", "k", "e", "n", "spc", "1", "spc", "shift-a", "shift-b"]
+    MOUSE = ["mouse_move 1 1"]
+elif row == "k2":
+    KEYS = BURST
+    MOUSE = ["mouse_move 1 1"]
+elif row == "u1":
     MOUSE = ["mouse_move 5 3"] * 40 + ["mouse_move -100 -60", "mouse_button 1", "mouse_button 0"]
 elif row == "u3":
     MOUSE = ["mouse_move 7 -4"] * 64
 elif row == "u4":
     MOUSE = ["mouse_move 127 127"] * 30
 else:
-    sys.exit("row: u1, u3 or u4")
+    sys.exit("row: u1, u3, u4, k1 or k2")
 def sums(cmds):
     x = y = 0
     for c in cmds:
@@ -83,7 +96,7 @@ def hmp(cmds):
     try:
         s.connect(mon); s.recv(4096)
         for c in cmds:
-            s.sendall(c.encode() + b"\n"); time.sleep(0.05 if row == "u3" else 0.3)
+            s.sendall(c.encode() + b"\n"); time.sleep(0.05 if row in ("u3", "k2") else 0.3)
             try: s.recv(65536)
             except OSError: pass
     except OSError as e:
@@ -103,6 +116,8 @@ while time.time() - t0 < wait and p.poll() is None:
     for g in re.findall(r"^usb: hidgo ([0-9a-f]{4})$", o, re.M):
         pn, pro = int(g[:2], 16), int(g[2:], 16)
         if pn in sent: continue
+        if pro == 1 and CONSOLE and not re.search(re.escape(os.environ.get("HM_KEYS_AFTER", "gb7: typing (mailbox): start")), outlines() + (open(serial, "rb").read().decode("latin1") if os.path.exists(serial) else "")):
+            continue
         sent.add(pn)
         time.sleep(1)
         hmp(["sendkey " + k for k in KEYS] if pro == 1 else MOUSE)
@@ -149,8 +164,23 @@ need(re.search(r"^KRAKEN USB SUMMARY: hid 01 storage 000 unit ok$", raw, re.M), 
 he = re.findall(r"^usb: hidend ([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$", raw, re.M)
 need(sorted(int(x[0], 16) for x in he) == [9, 10], "hidend lines %r (want ports 09 and 0a)" % (he,))
 need(not re.search(r"^usb: err ", raw, re.M), "an err line")
-ring = re.findall(r"hidmbox: ring((?: [0-9a-f]{4})*)", allt)
-need(len(ring) == 1 and ring[0].split() == WANT_KEYS, "ring %r, want %s" % (ring, " ".join(WANT_KEYS)), "keys")
+if CONSOLE:
+    ty = re.findall(r"gb7: typing \(mailbox\): keys ([0-9a-f]+), kdrop ([0-9a-f]+), ended (idle|bound)", allt)
+    need(len(ty) == 1, "typing end lines %r (want one)" % (ty,), "keys")
+    rows = re.findall(r"gb7: console row (\d+) '([^']*)'", allt)
+    if row == "k1":
+        need(("2", "> Kraken 1 AB") in rows, "console rows %r, want row 2 '> Kraken 1 AB'" % (rows,), "keys")
+        need(len(ty) == 1 and ty[0][1] == "0" and int(ty[0][0], 16) == len(KEYS), "typing %r, want keys %x kdrop 0" % (ty, len(KEYS)), "keys")
+    else:
+        typed = "".join(t for n, t in rows if n == "2")[2:]
+        need(len(ty) == 1 and int(ty[0][0], 16) + int(ty[0][1], 16) == len(BURST) and int(ty[0][1], 16) > 0,
+             "typing %r, want keys + kdrop = %x with kdrop > 0" % (ty, len(BURST)), "keys")
+        it = iter(BURST)
+        need(typed != "" and all(ch in it for ch in typed) and len(set(typed)) == len(typed),
+             "console text %r not an in-order, repeat-free subsequence of the burst" % typed, "keys")
+else:
+    ring = re.findall(r"hidmbox: ring((?: [0-9a-f]{4})*)", allt)
+    need(len(ring) == 1 and ring[0].split() == WANT_KEYS, "ring %r, want %s" % (ring, " ".join(WANT_KEYS)), "keys")
 # The stub prints its numbers in hex (DisplayUint64).
 X = r"([0-9a-f]+)"
 m = re.findall(r"hidmbox: mouse %s sum ([0-9a-f]{6}) ([0-9a-f]{6}) kbd %s keys %s delivered %s kdrop %s "
@@ -159,37 +189,40 @@ need(len(m) == 1, "hidmbox end line %r" % (m,))
 if len(m) == 1:
     f = m[0]
     need((int(f[1], 16), int(f[2], 16)) == (WX, WY), "sums %s %s, want %06x %06x" % (f[1], f[2], WX, WY), ("sum", "keys", "pointer"))
-    need(int(f[4], 16) == len(WANT_KEYS), "keys %s, want %d" % (f[4], len(WANT_KEYS)), "keys")
-    need(f[6] == "0" and f[8] == "0" and f[9] == "0" and f[10] == "0", "kdrop/rej/unknown/writer2 not 0: %r" % (f,))
+    need(int(f[4], 16) == len(KEYS if CONSOLE else WANT_KEYS), "keys %s, want %d" % (f[4], len(KEYS if CONSOLE else WANT_KEYS)), "keys")
+    need((row == "k2" or f[6] == "0") and f[8] == "0" and f[9] == "0" and f[10] == "0", "kdrop/rej/unknown/writer2 not 0: %r" % (f,))
     need(int(f[0], 16) >= 1, "no mouse report", "keys")
 hrm = len(re.findall(r"^usb: hrep 0a", raw, re.M))
 if GFX:
     fl = re.findall(r"^dmar: faults [^:\n]*: (\d+)$", allt, re.M)
     need(len(fl) >= 3 and all(v == "0" for v in fl), "DMA remapping fault counts %r (want all 0)" % (fl,))
     need(not re.search(r"^dmar: fault in |DMA remapping fault", allt, re.M), "a DMA remapping fault line")
-    need(re.search(r"^gb3: ", allt, re.M) and re.search(r"cursor follows the pointer mailbox", allt), "the cursor image did not run beside the unit")
-    need(not re.search(r"gb3: the display was not set up", allt), "gb3: the display was not set up")
     need(re.search(r"^usb: done 0$", raw, re.M), "no 'usb: done 0' (the 00:14.0 handout beside the display)")
-    c = re.findall(r"gb3: C1p end pointer x ([0-9a-f]+) y ([0-9a-f]+) buttons ([0-9a-f]+) reports ([0-9a-f]+) "
-                   r"clamped ([0-9a-f]+), position register ([0-9a-f]+)", allt)
-    need(len(c) == 1, "cursor end lines %r (want one)" % (c,))
-    if len(c) == 1 and len(m) == 1:
-        def s24(v): return v - (1 << 24) if v & (1 << 23) else v
-        # The target comes from the script, not from the mailbox's line, so that a cursor-side
-        # failure is attributed to the cursor.
-        wx, wy = 0x3a0 + s24(WX), 0x1fc + s24(WY)
-        cx, cy, cl, pr = int(c[0][0], 16), int(c[0][1], 16), int(c[0][4], 16), int(c[0][5], 16)
-        if row == "u4":
-            wx, wy = 0x740, 0x3f8  # 1920x1080 less the 64x64 cursor
-            need(cl != 0, "clamped 0 at the edge")
-        else:
-            need(cl == 0, "clamped %x (the scripts stay inside the mode)" % cl)
-        need((cx, cy) == (wx, wy), "pointer %x %x, want %x %x" % (cx, cy, wx, wy), ("keys", "pointer"))
-        if os.environ.get("HM_WANT_COALESCE") == "1":
-            takes = int(c[0][3], 16)
-            need(takes < hrm, "handler takes %x not fewer than mouse reports %x (no coalescing shown)" % (takes, hrm))
-        need(pr == (cy << 16 | cx), "position register %x, pointer %x %x" % (pr, cx, cy))
-        need(int(c[0][3], 16) >= 1, "no pointer report reached the handler")
+    if CONSOLE:
+        need(re.search(r"^gb7: console row ", allt, re.M), "the console window did not run beside the unit")
+    else:
+        need(re.search(r"^gb3: ", allt, re.M) and re.search(r"cursor follows the pointer mailbox", allt), "the cursor image did not run beside the unit")
+        need(not re.search(r"gb3: the display was not set up", allt), "gb3: the display was not set up")
+        c = re.findall(r"gb3: C1p end pointer x ([0-9a-f]+) y ([0-9a-f]+) buttons ([0-9a-f]+) reports ([0-9a-f]+) "
+                       r"clamped ([0-9a-f]+), position register ([0-9a-f]+)", allt)
+        need(len(c) == 1, "cursor end lines %r (want one)" % (c,))
+        if len(c) == 1 and len(m) == 1:
+            def s24(v): return v - (1 << 24) if v & (1 << 23) else v
+            # The target comes from the script, not from the mailbox's line, so that a cursor-side
+            # failure is attributed to the cursor.
+            wx, wy = 0x3a0 + s24(WX), 0x1fc + s24(WY)
+            cx, cy, cl, pr = int(c[0][0], 16), int(c[0][1], 16), int(c[0][4], 16), int(c[0][5], 16)
+            if row == "u4":
+                wx, wy = 0x740, 0x3f8  # 1920x1080 less the 64x64 cursor
+                need(cl != 0, "clamped 0 at the edge")
+            else:
+                need(cl == 0, "clamped %x (the scripts stay inside the mode)" % cl)
+            need((cx, cy) == (wx, wy), "pointer %x %x, want %x %x" % (cx, cy, wx, wy), ("keys", "pointer"))
+            if os.environ.get("HM_WANT_COALESCE") == "1":
+                takes = int(c[0][3], 16)
+                need(takes < hrm, "handler takes %x not fewer than mouse reports %x (no coalescing shown)" % (takes, hrm))
+            need(pr == (cy << 16 | cx), "position register %x, pointer %x %x" % (pr, cx, cy))
+            need(int(c[0][3], 16) >= 1, "no pointer report reached the handler")
 hreps = len(re.findall(r"^usb: hrep 0a", raw, re.M))
 ce = re.findall(r"gb3: C1p end pointer x \S+ y \S+ buttons \S+ reports ([0-9a-f]+) clamped ([0-9a-f]+)", allt)
 print("row %s: selftest %s, mouse reports %d (inputs %d), handler takes %s, hmp %s" % (row, " ".join(st[0]) if st else "-", hreps, len(MOUSE), ce[0][0] if ce else "-", open(os.path.join(d, "hmp.txt")).read().strip().replace("\n", "; ") if os.path.exists(os.path.join(d, "hmp.txt")) else "-"))
