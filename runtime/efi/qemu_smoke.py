@@ -3578,8 +3578,13 @@ ICOUNT = False
 # here, in the QEMU harness: the image's page always counts (g) in its mechanism verdict, so a board readout never
 # gets it.
 RSEQ_BOARD = False
+# storm_g: A stops committing halfway in the table rows, so (g) must fail on a fix row whose base row grows and on
+# pend_d3 (its pass condition waived: QEMU's storm rows take no pass). storm_late: A starts committing halfway, so
+# (g) must fail on a fix row, and on pend_d3 unless the run prints it not exercised (RSEQ_STORM_NEGS_IF_EXERCISED).
 RSEQ_STORM_NEGS = {"no_fallback": ("mech d0 ",), "fb_no_restore": ("end (i) ",),
-                   "fb_timer_32": ("end (j) ",)}
+                   "fb_timer_32": ("end (j) ",), "storm_g": ("storm fix_p", "storm pend_d3 (g) "),
+                   "storm_late": ("storm fix_p", "storm pend_d3 (g) ")}
+RSEQ_STORM_NEGS_IF_EXERCISED = {"storm_late": {"storm pend_d3 (g) ": "rseq: storm pend_d3: (g) not exercised"}}
 RSEQ_TEST_CHECKS = 21
 RSEQ_NEGS = {"no_rewind": ("st_a (b)", "st_a (c)"), "restart_at_start": ("st_a (b)",), "late": ("st_a (c)",),
              "commit_incl": ("int Y",)}
@@ -3627,7 +3632,8 @@ def rseq_test_check(serial):
         if not RSEQ_NEG:
             return ok, lines  # the page's verdict, with QEMU's storm (g) venue rule, stands for the run
     if RSEQ_NEG and RSEQ_STORM:
-        want = [w for w in RSEQ_STORM_NEGS[RSEQ_NEG] if not any(f.startswith(w) for f in failed)]
+        want = [w for w in RSEQ_STORM_NEGS[RSEQ_NEG] if not any(f.startswith(w) for f in failed) and
+                not RSEQ_STORM_NEGS_IF_EXERCISED.get(RSEQ_NEG, {}).get(w, "\0") in serial]
         ok = ok and not want
         lines = lines + ["rseq: negative control %s: wanted FAILED %s: %s" %
                          (RSEQ_NEG, ", ".join(RSEQ_STORM_NEGS[RSEQ_NEG]), "all" if not want else "MISSING " + ", ".join(want))]

@@ -113,6 +113,10 @@ constexpr const char* kNeg = "fb_kick_lost";
 constexpr const char* kNeg = "fb_wrong_thread";
 #elif defined(KRAKEN_RSEQ_NEG_DRIVE_STEP_WINDOW)
 constexpr const char* kNeg = "drive_step_window";
+#elif defined(KRAKEN_RSEQ_NEG_STORM_G)
+constexpr const char* kNeg = "storm_g";
+#elif defined(KRAKEN_RSEQ_NEG_STORM_LATE)
+constexpr const char* kNeg = "storm_late";
 #else
 constexpr const char* kNeg = "none";
 #endif
@@ -476,8 +480,9 @@ using ExitFn = KRAKEN_SCC_ABI void (*)(uint64_t);
  *   P = H + M instructions: the latency baseline (h0) and the commit rate;
  * - fix M: the table installed, P rounded up to a multiple of I (the shot
  *   lands at one offset); sweep M: P + 1 (the offset walks);
- * - pend: fix at the smallest M with gRseqTestFbDelay > the longest pass
- *   (each pass's deadline passes before R runs: a descheduled vCPU).
+ * - pend: fix with gRseqTestFbDelay > the longest pass (each pass's
+ *   deadline passes before R runs: a descheduled vCPU), at the period of
+ *   the fix row with the most passes among those whose base row grows.
  * Per row: shots, skipped, entries, rewinds, passes (gRseqFb), overruns,
  * passes per 10^6 windows, the held-back interval (entry.asm: pass start to
  * its end; count, max, p99.9 from the log2 bins), the stream's latency
@@ -486,7 +491,10 @@ using ExitFn = KRAKEN_SCC_ABI void (*)(uint64_t);
  * sampled while the row runs; max overall and max while a pass was live).
  * Checks: (f) passes > 0 on fix rows at the smallest M; (g) the commits
  * grow in every bin of 4 periods (wider than the longest pass, so no pass
- * window is left out); (h) the added latency over the base row
+ * window is left out), counted from A's first commit, on a fix row whose
+ * base row grows and on pend_d3 where its base row grows and a pass ran
+ * (the negative controls: storm_g stops A halfway in the table rows,
+ * storm_late starts it halfway); at most 2 leading bins are skipped; (h) the added latency over the base row
  * (p99.9 <= L + pass, max <= 8 us + pass) and the absolute p99.9 <= 7 us,
  * max <= 20 us; (i) no entry with CR8 != 0 outside a pass; (j) at the end
  * fb_act = 0, CR8 = 0 and the LVT timer on vector 32 on every CPU. A row
@@ -562,7 +570,7 @@ KRAKEN_SCC_ABI void StormRun(uint64_t, uint64_t) {
 #endif
   if (lat > gS.max) gS.max = lat;
   const uint64_t b = (now - gS.t0) / gS.binw;
-  if (b < kBins) gS.bin[b] = gCounts[0][0];
+  if (b < kBins) gS.bin[b] = gCounts[0][0] + gCounts[0][3];  // the row's commits (P even and odd)
   if (now > gS.bound) {
     gS.on = 0;
     gS.stopped = 1;
@@ -708,6 +716,7 @@ uint64_t gBoardRows = 0;
 BoardMech gBoardMech[4];
 uint64_t gBoardMechs = 0;
 uint64_t gBoardPasses = 0;  // (f): the fix rows' passes
+uint64_t gBoardPendG = 0;   // pend_d3's (g): 1 checked; not exercised: 0 no pass, 2 its base row does not grow, 3 starved
 
 void BoardKeepRow(const char* name, bool table, uint64_t delay, const RowOut& o) {
   if (gBoardRows == kBoardRows) return;
@@ -752,7 +761,24 @@ RowOut Row(const char* name, uint64_t period, bool table, uint64_t delay) {
   OrdStore64(&gProbeOn, 1);
   StormStart(period);
   const uint64_t row_end = gS.t0 + Ms(kRowMs);
+#if defined(KRAKEN_RSEQ_NEG_STORM_G)
+  // storm_g: in the table rows A stops committing (spins) halfway through
+  // the span the bins cover, so (g) must fail wherever it is checked.
+  const uint64_t span = kBins * gS.binw / 2 < Ms(kRowMs) / 2 ? kBins * gS.binw / 2 : Ms(kRowMs) / 2;
+  const uint64_t stall = table ? gS.t0 + span : row_end;
+  while (rdtsc() < stall) RseqWinLoop(&gW, gCell, 1, gCounts[0]);
+  while (rdtsc() < row_end) {}
+#elif defined(KRAKEN_RSEQ_NEG_STORM_LATE)
+  // storm_late: in the table rows A commits nothing (spins) for the first
+  // half of the span the bins cover, then runs: (g) must fail wherever it
+  // is checked (the leading-zero skip is bounded).
+  const uint64_t span = kBins * gS.binw / 2 < Ms(kRowMs) / 2 ? kBins * gS.binw / 2 : Ms(kRowMs) / 2;
+  const uint64_t stall = table ? gS.t0 + span : gS.t0;
+  while (rdtsc() < stall) {}
   while (rdtsc() < row_end) RseqWinLoop(&gW, gCell, 1, gCounts[0]);
+#else
+  while (rdtsc() < row_end) RseqWinLoop(&gW, gCell, 1, gCounts[0]);
+#endif
   const uint64_t ms = (rdtsc() - gS.t0) / (gTicksPerSecond / 1000);
   StormStop();
   OrdStore64(&gProbeOn, 0);
@@ -768,10 +794,16 @@ RowOut Row(const char* name, uint64_t period, bool table, uint64_t delay) {
   o.lat_max = gS.max;
   o.lat_p999 = P999(gS.hist);
   // (g): every full bin (4 periods) before the last grows.
-  uint64_t prev = 0, bins = 0;
+  uint64_t prev = 0, bins = 0, lead = 0;
   bool grow = true;
   for (uint64_t b = 0; b + 1 < kBins && (b + 1) * gS.binw < Ms(ms); ++b) {
     if (gS.bin[b] == ~uint64_t{0}) continue;  // no shot in that ms
+    // Before A's first commit (the row's start-up): at most 2 bins are
+    // skipped; a later zero bin counts (and the row does not grow).
+    if (bins == 0 && gS.bin[b] == 0 && lead < 2) {
+      ++lead;
+      continue;
+    }
     ++bins;
     if (bins > 1 && gS.bin[b] <= prev) grow = false;
     prev = gS.bin[b];
@@ -846,6 +878,7 @@ RowOut Row(const char* name, uint64_t period, bool table, uint64_t delay) {
   DisplayUint64(o.landed_top2);
   DisplayString(" bins ");
   DisplayUint64(o.bins);
+  DisplayString(o.grow_ok ? " grow yes" : " grow no");
   DisplayString(gS.stopped ? " STOPPED\n" : "\n");
   (void)end;
   return o;
@@ -919,7 +952,7 @@ void StormRows() {
   // (QEMU's TCG time is not hardware time).
   const uint64_t ps[4] = {64, 256, 1024, 4096};
   RowOut base[4], fix[4];
-  uint64_t best = 0, any_fb = 0;
+  uint64_t any_fb = 0;
   for (uint64_t i = 0; i < 4; ++i) {
     char nb[] = "base_p0000", nf[] = "fix_p0000";
     for (int d = 0; d < 4; ++d) {
@@ -930,7 +963,6 @@ void StormRows() {
     base[i] = Row(nb, ps[i] * insn, false, 0);
     fix[i] = Row(nf, ps[i] * insn, true, 0);
     any_fb += fix[i].fb;
-    if (fix[i].fb > fix[best].fb) best = i;
     // (g) where the window-free control progresses (st_ctl): then the
     // windows must too, which is what the fallback is for.
     if (base[i].grow_ok) CheckRow(nf, "(g) commits grow in every 4 periods (its base row does)", fix[i].grow_ok);
@@ -951,10 +983,38 @@ void StormRows() {
   // past the cap (8): every pass overruns; the row reports whether the
   // windows still complete (between shots), which is not checked: past the
   // cap a descheduled vCPU has no progress bound (the fallback's stated limit for virtualised CPUs).
-  const uint64_t pp = ps[best] * insn;  // the row with the most passes
-  Show("storm: pend rows' period (instructions)", ps[best]);
+  // Their period: the fix row with the most passes among the periods whose
+  // base row grows (with no pass anywhere, the smallest such period; with
+  // none growing, the smallest period).
+  uint64_t pi = 4;
+  for (uint64_t i = 0; i < 4; ++i) {
+    if (base[i].grow_ok && (pi == 4 || fix[i].fb > fix[pi].fb)) pi = i;
+  }
+  if (pi == 4) pi = 0;
+  const uint64_t pp = ps[pi] * insn;
+  Show("storm: pend rows' period (instructions)", ps[pi]);
   RowOut pd3 = Row("pend_d3", pp, true, Ms(1) / 1000 * 3);
-  CheckRow("pend_d3", "(g) commits grow in every 4 periods (completes after the doubling)", pd3.grow_ok);
+  // (g) where the row is exercised: its base row grows (as for the fix
+  // rows) and a pass ran (the delay follows a pass's arm; with none the
+  // row is the fix row at that period, which the gate above excuses).
+#if defined(KRAKEN_RSEQ_NEG_STORM_G) || defined(KRAKEN_RSEQ_NEG_STORM_LATE)
+  const bool pend_g = base[pi].grow_ok;  // storm_g/late: no pass needed (QEMU's storm rows take none); the check must fire
+#else
+  const bool pend_g = base[pi].grow_ok && pd3.fb > 0;
+#endif
+  // Not exercised: the row starved (no window completed: the stream
+  // takes the CPU), its base row does not grow, or no pass ran.
+  const uint64_t pend_why = pend_g ? 1 : pd3.commits == 0 ? 3 : !base[pi].grow_ok ? 2 : 0;
+  if (pend_g) {
+    CheckRow("pend_d3", "(g) commits grow in every 4 periods (completes after the doubling)", pd3.grow_ok);
+  } else {
+    DisplayString(pend_why == 3   ? "rseq: storm pend_d3: (g) not exercised (pp row starved: windows 0; not checked)\n"
+                  : pend_why == 2 ? "rseq: storm pend_d3: (g) not exercised (its base row does not grow; not checked)\n"
+                                  : "rseq: storm pend_d3: (g) not exercised (no pass; not checked)\n");
+  }
+#if defined(KRAKEN_RSEQ_BOARD) && KRAKEN_RSEQ_BOARD
+  gBoardPendG = pend_why;
+#endif
   CheckRow("pend_d3", "overruns < passes (a pass at a doubled L holds)", pd3.fb == 0 || pd3.overrun < pd3.fb);
   RowOut pd12 = Row("pend_d12", pp, true, Ms(1) / 1000 * 12);
   Show("storm pend_d12: overruns", pd12.overrun);
@@ -1130,7 +1190,7 @@ void BoardPage() {
   Dec(gCpuCount);
   Txt("  K 8  L 2-8 us  run ");
   Dec((rdtsc() - gBoardT0) / (gTicksPerSecond / 1000));
-  Txt(" ms\nrow         pass/1e6w  ovr  lat p99.9<=  lat max  held max  ipi-pass max (ns)\n");
+  Txt(" ms\nrow         pass/1e6w  ovr  lat p99.9<=  lat max  held max  ipi-pass max (ns)  (g) grows\n");
   // (h) over the fix rows, each against the base row just before it.
   uint64_t w_p = 0, w_max = 0, w_ipi = 0, ipi_n = 0, add_p = 0, add_p_b = 0, add_m = 0, add_m_b = 0;
   bool h = true;
@@ -1143,7 +1203,8 @@ void BoardPage() {
     Dec(Ns(r.o.lat_max), 9);
     Dec(Ns(r.o.held_max), 10);
     Dec(Ns(r.ipi_fb_max), 14);
-    Txt(r.ipi_fb_n == 0 ? " (n 0)\n" : "\n");
+    Txt(r.ipi_fb_n == 0 ? " (n 0)" : "");
+    Txt(r.o.grow_ok ? "  g yes\n" : "  g no\n");
     if (r.kind != 1 || i == 0 || gBoardRow[i - 1].kind != 0) continue;
     const BoardRow& b = gBoardRow[i - 1];
     const uint64_t p = Ns(r.lat_p999), m = Ns(r.o.lat_max), ip = Ns(r.ipi_fb_max);
@@ -1181,7 +1242,12 @@ void BoardPage() {
   h = h && gBoardRows == kBoardRows && gBoardMechs == 4;
   Txt("(f) fix-row passes ");
   Dec(gBoardPasses);
-  Txt(": reported only (0 expected when entry/exit >> period)\n(h) worst: p99.9<= ");
+  Txt(": reported only (0 expected when entry/exit >> period)\n");
+  Txt(gBoardPendG == 1   ? "(g) pend_d3: checked\n"
+      : gBoardPendG == 3 ? "(g) pend_d3: not exercised (pp row starved: windows 0)\n"
+      : gBoardPendG == 2 ? "(g) pend_d3: not exercised (its base row does not grow)\n"
+                         : "(g) pend_d3: not exercised (no pass at its period)\n");
+  Txt("(h) worst: p99.9<= ");
   Dec(w_p);
   Txt("/7000  max ");
   Dec(w_max);

@@ -2646,16 +2646,17 @@ isa_config() {
     # controls (RSEQ_NEG, -rseqneg-NAME, with RSEQ_SELFTEST=1; the rewind tests):
     # in the assembler (entry.asm, ord_x64.asm) no_rewind, restart_at_start,
     # late, commit_incl, no_fallback, fb_no_restore, fb_timer_32,
-    # fb_arm_through, fb_kick_lost, fb_wrong_thread; in the drive
+    # fb_arm_through, fb_kick_lost, fb_wrong_thread; in the self-test
+    # (rseq_selftest_x64.cc, with RSEQ_STORM=1) storm_g, storm_late; in the drive
     # (thread_x64.cc, with DRIVE_STEP) drive_step_window. Unset: nothing added.
     RSEQ_NASM_DEFS=(); case "${RSEQ_SELFTEST:-0}:${RSEQ_NEG:-none}" in
       0:none) ;;
-      1:none|1:no_rewind|1:restart_at_start|1:late|1:commit_incl|1:no_fallback|1:fb_no_restore|1:fb_timer_32|1:fb_arm_through|1:fb_kick_lost|1:fb_wrong_thread)
+      1:none|1:no_rewind|1:restart_at_start|1:late|1:commit_incl|1:no_fallback|1:fb_no_restore|1:fb_timer_32|1:fb_arm_through|1:fb_kick_lost|1:fb_wrong_thread|1:storm_g|1:storm_late)
         d=$d-rseqtest; RSEQ_NASM_DEFS=(-dKRAKEN_RSEQ_SELFTEST); cflags+=(-DKRAKEN_RSEQ_SELFTEST=1); srcs+=(rseq_selftest_x64) ;;
       1:drive_step_window)
         if [ "$DRIVE_STEP_N" = 0 ]; then echo "RSEQ_NEG=drive_step_window goes with DRIVE_STEP" >&2; exit 2; fi
         d=$d-rseqtest; RSEQ_NASM_DEFS=(-dKRAKEN_RSEQ_SELFTEST); cflags+=(-DKRAKEN_RSEQ_SELFTEST=1); srcs+=(rseq_selftest_x64) ;;
-      *) echo "RSEQ_SELFTEST: 0 or 1; RSEQ_NEG (with 1): no_rewind, restart_at_start, late, commit_incl, no_fallback, fb_no_restore, fb_timer_32, fb_arm_through, fb_kick_lost, fb_wrong_thread, drive_step_window" >&2; exit 2 ;; esac
+      *) echo "RSEQ_SELFTEST: 0 or 1; RSEQ_NEG (with 1): no_rewind, restart_at_start, late, commit_incl, no_fallback, fb_no_restore, fb_timer_32, fb_arm_through, fb_kick_lost, fb_wrong_thread, storm_g, storm_late, drive_step_window" >&2; exit 2 ;; esac
     # Its main thread replaces the unit's (rseq_selftest_x64.h): not with
     # another self-test that does.
     if [ "${RSEQ_SELFTEST:-0}" = 1 ] && { [ "$THREAD_SELFTEST" -ge 2 ] || [ "$LINE_SELFTEST" != 0 ] ||
