@@ -77,6 +77,27 @@ static uint64_t HeapHi() {
   return readgsqword(offsetof(Cpu, small_alloc_slab));
 }
 
+/* One collection at a time: the collection's state is static (gMarks,
+   gMarkStack, gIter, the counts), so GcLock holds gCollectLock, with
+   interrupts masked, from HeapInit to the copy-back of the registers, and
+   GcUnlock lets it go. The bitmaps cover the slab of the CPU that called
+   HeapInit (gHeapCpu), so a collection on another CPU is refused: its
+   allocations are in a slab the bitmaps do not cover. The unit's heap is
+   the BSP's slab (stub_x64.cc), and SccGcUnitDispatch (at the end) keeps
+   every unit thread on the BSP. */
+static uint32_t gCollectLock;
+static uint32_t gHeapCpu;
+static uint64_t GcLock() {
+  const uint64_t rflags = SpinAcquireIrq32(&gCollectLock);
+  if (gHeapLo == 0) gHeapCpu = ThisCpuIndex();
+  HeapInit();
+  if (ThisCpuIndex() != gHeapCpu) {
+    PANIC("gcverify: a collection on a CPU other than the one whose slab the bitmaps cover");
+  }
+  return rflags;
+}
+static void GcUnlock(uint64_t rflags) { SpinReleaseIrq32(&gCollectLock, rflags); }
+
 static bool TestBit(const uint64_t* map, uint64_t base) {
   uint64_t i = (base - 8 - gHeapLo) / 8;
   return (map[i / 64] >> (i % 64)) & 1;
@@ -757,16 +778,18 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
    the callee-saved ones are copied back to tcb->gprs, which the slot entry
    reloads. */
 static void SccGcVerifyAt(int slot, int nargs, const uint64_t* args) {
-  HeapInit();
+  const uint64_t rflags = GcLock();
   // GC_VERIFY_EVERY=N (build.sh): collect at every Nth call only.
   static uint64_t calls;
-  if (++calls % KRAKEN_GC_VERIFY_EVERY != 0) return;
+  if (++calls % KRAKEN_GC_VERIFY_EVERY != 0) {
+    GcUnlock(rflags);
+    return;
+  }
   uint64_t self;
   __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
   SccTcb* tcb = reinterpret_cast<SccTcb*>(self);
   GprBlock& g = tcb->gprs;
-  static SccGcThreadRegs regs;
-  regs = {};
+  SccGcThreadRegs regs = {};  // a local: each collection its own (a static was shared by every CPU)
   regs.gpr[3] = g.rbx;
   regs.gpr[5] = g.rbp;
   regs.gpr[12] = g.r12;
@@ -798,6 +821,7 @@ static void SccGcVerifyAt(int slot, int nargs, const uint64_t* args) {
   g.r13 = regs.gpr[13];
   g.r14 = regs.gpr[14];
   g.r15 = regs.gpr[15];
+  GcUnlock(rflags);
 }
 
 KRAKEN_SCC_ABI uint64_t SccGcVerifyAlloc(uint64_t h, uint64_t k, uint64_t u) {
@@ -823,13 +847,12 @@ KRAKEN_SCC_ABI void SccGcVerifyPrint(const uint8_t* p, uint64_t n) {
    case, at a grow stub's entry). Morestack itself has no root. Called by SccGcVerifyGrowEntry
    on the kernel stack, with the unit's callee-saved registers in tcb->gprs. */
 extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
-  HeapInit();
+  const uint64_t rflags = GcLock();
   uint64_t self;
   __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
   SccTcb* tcb = reinterpret_cast<SccTcb*>(self);
   GprBlock& g = tcb->gprs;
-  static SccGcThreadRegs regs;
-  regs = {};
+  SccGcThreadRegs regs = {};  // a local: each collection its own (a static was shared by every CPU)
   regs.gpr[3] = g.rbx;
   regs.gpr[12] = g.r12;
   regs.gpr[13] = g.r13;
@@ -849,6 +872,7 @@ extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
   g.r13 = regs.gpr[13];
   g.r14 = regs.gpr[14];
   g.r15 = regs.gpr[15];
+  GcUnlock(rflags);
 }
 
 /* Breakpoint collections (gcmark_x64.h): GC_VERIFY_BP (build.sh) lists text
@@ -926,12 +950,11 @@ extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
   }
   { KRAKEN_UNIT_TEXT_WRITE *reinterpret_cast<volatile uint8_t*>(pc) = gBpByte[i]; } BpRestored(pc, i);
   frame[0] = pc;
-  HeapInit();
+  const uint64_t rflags = GcLock();
   uint64_t self;
   __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
   SccTcb* tcb = reinterpret_cast<SccTcb*>(self);
-  static SccGcThreadRegs regs;
-  regs = {};
+  SccGcThreadRegs regs = {};  // a local: each collection its own (a static was shared by every CPU)
   for (int n = 0; n < 16; ++n) regs.gpr[n] = g[n];
   regs.gpr[4] = frame[3];
   regs.pc = pc;
@@ -947,6 +970,7 @@ extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
   for (int n = 0; n < 16; ++n) {
     if (n != 4) g[n] = regs.gpr[n];
   }
+  GcUnlock(rflags);
 }
 
 /* Vector 3 under GC_VERIFY_BP, on IST 1 (SccGcBpInstall; interrupts off): the general
@@ -1052,3 +1076,15 @@ void SccGcColour1Summary() {
   Dec(dispatches);
 }
 #endif
+
+/* GC_VERIFY's one-CPU rule (thread_x64.h, KRAKEN_GC_ONE_CPU, in Resume): a
+   collection walks only the thread that calls it, while the others are
+   stopped (the single-thread premise, gcmark_x64.h), and its bitmaps cover
+   the BSP's slab. A unit thread (not kernel_code) dispatched on any other
+   CPU breaks both, so it is refused here, before it runs. Kernel self-test
+   threads may run anywhere: their collections skip the walk. */
+void SccGcUnitDispatch(const Cpu& c, const SccTcb* t) {
+  if (t->kernel_code == 0 && c.index != 0) {
+    PANIC("gcverify: a unit thread dispatched on a CPU other than the BSP (GC_VERIFY needs every unit thread on one CPU: --smp 1)");
+  }
+}

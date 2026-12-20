@@ -798,4 +798,13 @@ bool ThreadMarkDriverTcb(Cpu& c, SccTcb* t);
 // no line above moves.
 #include "phase_x64.h"
 
+// GC_VERIFY (build.sh; gcmark_x64.cc, SccGcUnitDispatch): in Resume, a unit
+// thread dispatched on a CPU other than the BSP PANICs. Empty otherwise.
+#if defined(KRAKEN_GC_VERIFY) && KRAKEN_GC_VERIFY
+void SccGcUnitDispatch(const struct Cpu& c, const SccTcb* t);
+#define KRAKEN_GC_ONE_CPU(c, t) SccGcUnitDispatch(c, t);
+#else
+#define KRAKEN_GC_ONE_CPU(c, t)
+#endif
+
 #endif  // KRAKEN_EFI_THREAD_X64_H_
