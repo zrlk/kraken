@@ -559,7 +559,10 @@ void Restore() {
   W(kPlaneSurf, gFlip.surf0);
   WaitMsec(50);  // the surface latches at the next vblank
   DisableMsiAndMsix(kGpu);
-  DmarClearIrtes(kGpu);
+  // The GPU's interrupt remapping entries, under the IOMMU's lock
+  // (devmem_x64.cc); false only if this CPU already holds it.
+  uint64_t cleared = 0;
+  if (!DmarClearIrtesAtEnd(kGpu, &cleared)) Say("gb2: IRTEs not cleared: the IOMMU's lock is held by this CPU\n");
   RestoreEntries();
   W(kMasterIntr, gFlip.mstr0 & kEnable);
 }

@@ -13,6 +13,7 @@
 
 #include "debug.h"
 #include "pci_x64.h"
+#include "ord_x64.h"   // CfgRead32, MmioRead32, MmioWrite32, OrdLoad64
 #include "stub.h"  // halt_forever
 #include "x64.h"   // rdtsc
 
@@ -45,14 +46,12 @@ class BoardIo {
   }
   uint32_t Cfg32(uint32_t off) {
     if (ecam_ == 0 || off > 0xFC) return 0xFFFFFFFF;
-    return *reinterpret_cast<volatile const uint32_t*>(ecam_ + off);
+    return CfgRead32(reinterpret_cast<volatile uint32_t*>(ecam_ + off));
   }
-  uint32_t Mmio32(uint64_t phys) {
-    return *reinterpret_cast<volatile const uint32_t*>(phys);
-  }
+  uint32_t Mmio32(uint64_t phys) { return MmioRead32(reinterpret_cast<volatile uint32_t*>(phys)); }
   // The one store: FORCEWAKE_GT, masked bit 0 on or off.
   void ForcewakeGt(bool on) {
-    *reinterpret_cast<volatile uint32_t*>(bar0_ + gfxfw::kFwReq) = on ? gfxfw::kFwOn : gfxfw::kFwOff;
+    MmioWrite32(reinterpret_cast<volatile uint32_t*>(bar0_ + gfxfw::kFwReq), on ? gfxfw::kFwOn : gfxfw::kFwOff);
   }
   bool More() { return kPages == 3; }
   uint64_t Ticks() { return rdtsc(); }

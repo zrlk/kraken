@@ -10,6 +10,7 @@
 #include "debug.h"
 #include "dmar_x64.h"
 #include "pci_x64.h"
+#include "ord_x64.h"   // CfgRead32, MmioRead32, MmioWrite32, OrdLoad64
 #include "stub.h"  // halt_forever
 #include "x64.h"   // rdtsc
 
@@ -46,17 +47,18 @@ class BoardIo {
   }
   uint32_t Cfg32(uint32_t off) {
     if (ecam_ == 0 || off > 0xFC) return 0xFFFFFFFF;
-    return *reinterpret_cast<volatile const uint32_t*>(ecam_ + off);
+    return CfgRead32(reinterpret_cast<volatile uint32_t*>(ecam_ + off));
   }
   uint32_t Mmio32(uint64_t phys) {
     uint64_t page = phys & ~0xFFFull;
     Map(page, page + 4096);
-    return *reinterpret_cast<volatile const uint32_t*>(phys);
+    return MmioRead32(reinterpret_cast<volatile uint32_t*>(phys));
   }
+  // The IOMMU's root and context tables: ordinary memory, read once.
   uint64_t Mem64(uint64_t phys) {
     uint64_t page = phys & ~0xFFFull;
     Map(page, page + 4096);
-    return *reinterpret_cast<volatile const uint64_t*>(phys);
+    return OrdLoad64(reinterpret_cast<const uint64_t*>(phys));
   }
   uint64_t Ticks() { return rdtsc(); }
   uint64_t TicksPerSecond() { return gTicksPerSecond; }
