@@ -149,6 +149,9 @@ Win gW;
 #if defined(KRAKEN_BOARD_GFX_RCS)
 void RcsGrow(uint64_t b_pages);  // gfx_rcs_x64.inc (GB-6)
 #endif
+#if defined(KRAKEN_BOARD_GFX_WIN)
+void WinGrow(uint64_t b_pages);  // gfx_win_x64.inc (GB-7c)
+#endif
 
 uint32_t Ggtt(uint64_t page_off) { return static_cast<uint32_t>((gW.g + page_off) << 12); }
 uint64_t Phys(uint64_t page_off) { return gW.dsm + (page_off << 12); }
@@ -338,6 +341,9 @@ bool Carve(bool board) {
   gW.l = gfxguc::MakeLayout(kBlobBytes, gW.css.private_bytes, b_pages);
 #if defined(KRAKEN_BOARD_GFX_RCS)
   RcsGrow(b_pages);
+#endif
+#if defined(KRAKEN_BOARD_GFX_WIN)
+  WinGrow(b_pages);
 #endif
   uint64_t t = gW.l.total + (KRAKEN_GB5_TEST == 4 ? kAperturePages : 0);  // mutant: more than the aperture
   gW.pages = t;
@@ -992,6 +998,9 @@ void Teardown() {
 #if defined(KRAKEN_BOARD_GFX_RCS)
 #include "gfx_rcs_x64.inc"  // GB-6 (BOARD_GFX_RCS=1): the render engine test on this file's GuC path
 #endif
+#if defined(KRAKEN_BOARD_GFX_WIN)
+#include "gfx_win_x64.inc"  // GB-7c (BOARD_GFX_WIN=1): the window test on this file's GuC path
+#endif
 
 }  // namespace gb5
 }  // namespace
@@ -1002,6 +1011,9 @@ void GfxGucRun() {
   Say("gb5: GuC test image (test image only; the product path is IMG-B)\n");
 #if defined(KRAKEN_BOARD_GFX_RCS)
   Say("gb6: render engine test (test image only; the product path is IMG-B)\n");
+#endif
+#if defined(KRAKEN_BOARD_GFX_WIN)
+  Say("gb7: window test (test image only; the product path is a driver unit)\n");
 #endif
   // P: reads only. PrepareFree also stops on a GuC loaded since the last reset (X1).
   if (!PrepareFree()) GucEnd("the run stops before any write");
@@ -1042,7 +1054,11 @@ void GfxGucRun() {
 #if defined(KRAKEN_BOARD_GFX_RCS)
     RcsRun();
 #endif
+#if defined(KRAKEN_BOARD_GFX_WIN)
+    WinRun();  // its frames end with the plane back on the firmware's surface
+#else
     FlipB();
+#endif
   }
   bool gone = Gone("GuC test");
 #if defined(KRAKEN_BOARD_GFX_RCS)
@@ -1077,6 +1093,9 @@ void GfxGucRun() {
   SayHex(" of ", gW.pages);
 #if defined(KRAKEN_BOARD_GFX_RCS)
   RcsSummary();
+#endif
+#if defined(KRAKEN_BOARD_GFX_WIN)
+  WinSummary();
 #endif
   // A gone GPU drops the entry writes: the count above says how many read
   // back clear; power off resets them either way.

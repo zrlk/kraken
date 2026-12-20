@@ -27,6 +27,9 @@
 #include "stub.h"  // halt_forever
 #include "x64.h"   // rdtsc, __cpuid
 #include "x64_mmu.h"  // AllocatePages, MapWriteCombining
+#if defined(KRAKEN_BOARD_GFX_WIN) && KRAKEN_BOARD_GFX_WIN
+#include "frame_alloc_x64.h"  // FrameAlloc: the window test's buffer D and surface C in QEMU
+#endif
 
 #ifndef KRAKEN_GB_FORCE_DSM
 #define KRAKEN_GB_FORCE_DSM 0  // GB_FORCE_DSM=1 (build.sh): QEMU rows only, never a board image

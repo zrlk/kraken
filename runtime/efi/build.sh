@@ -958,6 +958,21 @@
 #         (the form that ran on the board on 12-19; the control); 6 leaves
 #         3DSTATE_SBE's Attribute 0 Active Component Format disabled, so the
 #         shaders read zero attributes (the form that ran after it; the control).
+# BOARD_GFX_WIN=1 (only with BOARD_GFX_GUC=1, GB5_TEST=0 and without
+#         BOARD_GFX_RCS) builds the GB-7c window test image
+#         (stub/gfx_win_x64.inc, directory suffix -win): after GB-5's copy
+#         engine run, three overlapping windows composed each frame by the
+#         copy engine through the GuC into the buffer not shown, flipped
+#         to at vblank: a drag, a raise and an in-place scroll, with probe
+#         pixels checked at each hold. TEST IMAGE ONLY, as BOARD_GFX_GUC=1.
+#         GB7_TEST=0 (default) is that image; 1 composes the windows in the
+#         wrong order (the probes must fail); 2 scrolls by a fast copy whose
+#         source and destination overlap (the model must refuse it); 3
+#         draws every frame after the first into the buffer on the screen
+#         (gfxdev --scanout-write must flag it); 4
+#         sends a SCHED_CONTEXT after the disable (the model must flag it).
+#         GB7_SHORT=1 (QEMU rows, directory suffix -short) runs the same
+#         script in fewer, larger steps.
 # BOARD_GFX_CURSOR=1 (only with BOARD_GFX_FLIP=1 and GB2_TEST=0) builds the
 #         cursor test image instead (stub/gfx_cursor_x64.inc, directory
 #         -gfxflip-cursor): after the aperture test, plane 1 gives up the top
@@ -1292,6 +1307,21 @@ GB6_TEST=${GB6_TEST:-0}
 case "$GB6_TEST" in 0|1|2|3|4|5|6) ;; *) echo "GB6_TEST: 0 to 6, not $GB6_TEST" >&2; exit 2 ;; esac
 if [ "$BOARD_GFX_RCS" = 1 ] && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ]; }; then
   echo "BOARD_GFX_RCS=1: only with BOARD_GFX_GUC=1 and GB5_TEST=0 (a test image; the product path is IMG-B)" >&2; exit 2
+fi
+BOARD_GFX_WIN=${BOARD_GFX_WIN:-0}
+case "$BOARD_GFX_WIN" in 0|1) ;; *) echo "BOARD_GFX_WIN: 0 or 1, not $BOARD_GFX_WIN" >&2; exit 2 ;; esac
+GB7_TEST=${GB7_TEST:-0}
+case "$GB7_TEST" in 0|1|2|3|4) ;; *) echo "GB7_TEST: 0 to 4, not $GB7_TEST" >&2; exit 2 ;; esac
+if [ "$BOARD_GFX_WIN" = 1 ] && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ] || [ "$BOARD_GFX_RCS" = 1 ]; }; then
+  echo "BOARD_GFX_WIN=1: only with BOARD_GFX_GUC=1 and GB5_TEST=0, not with BOARD_GFX_RCS (a test image; the product path is a driver unit)" >&2; exit 2
+fi
+GB7_SHORT=${GB7_SHORT:-0}
+case "$GB7_SHORT" in 0|1) ;; *) echo "GB7_SHORT: 0 or 1, not $GB7_SHORT" >&2; exit 2 ;; esac
+if [ "$GB7_SHORT" != 0 ] && [ "$BOARD_GFX_WIN" != 1 ]; then
+  echo "GB7_SHORT=$GB7_SHORT: only with BOARD_GFX_WIN=1" >&2; exit 2
+fi
+if [ "$GB7_TEST" != 0 ] && [ "$BOARD_GFX_WIN" != 1 ]; then
+  echo "GB7_TEST=$GB7_TEST: only with BOARD_GFX_WIN=1" >&2; exit 2
 fi
 if [ "$GB6_TEST" != 0 ] && [ "$BOARD_GFX_RCS" != 1 ]; then
   echo "GB6_TEST=$GB6_TEST: only with BOARD_GFX_RCS=1" >&2; exit 2
@@ -2552,6 +2582,12 @@ isa_config() {
           d=$d-rcs
           if [ "$GB6_TEST" != 0 ]; then d=$d-t$GB6_TEST; fi
           cflags+=(-DKRAKEN_BOARD_GFX_RCS=1 "-DKRAKEN_GB6_TEST=$GB6_TEST")
+        fi
+        if [ "$BOARD_GFX_WIN" = 1 ]; then
+          d=$d-win
+          if [ "$GB7_TEST" != 0 ]; then d=$d-t$GB7_TEST; fi
+          if [ "$GB7_SHORT" != 0 ]; then d=$d-short; fi
+          cflags+=(-DKRAKEN_BOARD_GFX_WIN=1 "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT")
         fi
       elif [ "$BOARD_GFX_CURSOR" = 1 ]; then
         d=$d-cursor
