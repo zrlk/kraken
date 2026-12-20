@@ -62,10 +62,21 @@ static uint64_t* gMarks;  // set: marked in this collection
 static uint64_t gMapWords;  // words in each bitmap
 static uint64_t gHeapLo;  // 0 until the first call
 
+/* The bitmaps cover the BSP's slab, the unit's heap (stub_x64.cc): gHeapCpu
+   is the CPU whose is_bsp flag is set, found at the first call from that
+   CPU's Cpu, whichever CPU makes the call (a kernel self-test's thread on an
+   AP may collect first; GC_VERIFY_APFIRST tests it). */
+extern Cpu gCpus[kMaxCpus];  // stub_x64.cc
+static uint32_t gHeapCpu;    // the BSP's dense index (Cpu::is_bsp)
+
 static void HeapInit() {
   if (gHeapLo != 0) return;
-  uint64_t lo = readgsqword(offsetof(Cpu, small_alloc_slab_start));
-  uint64_t limit = readgsqword(offsetof(Cpu, small_alloc_slab_limit));
+  uint32_t b = 0;
+  while (b < kMaxCpus && !gCpus[b].is_bsp) ++b;
+  if (b == kMaxCpus) PANIC("gcverify: no CPU is the BSP");
+  gHeapCpu = b;
+  uint64_t lo = reinterpret_cast<uint64_t>(gCpus[b].small_alloc_slab_start);
+  uint64_t limit = reinterpret_cast<uint64_t>(gCpus[b].small_alloc_slab_limit);
   gMapWords = ((limit - lo) / 8 + 63) / 64;
   uint64_t pages = (gMapWords * 8 + 4095) / 4096;
   gBases = reinterpret_cast<uint64_t*>(AllocatePages(pages));
@@ -73,25 +84,30 @@ static void HeapInit() {
   gHeapLo = lo;
 }
 
+/* The BSP's slab pointer, from its Cpu (volatile: the BSP moves it), so a
+   kernel caller's collection on another CPU sees the unit's heap, not its
+   own slab. */
 static uint64_t HeapHi() {
-  return readgsqword(offsetof(Cpu, small_alloc_slab));
+  return reinterpret_cast<uint64_t>(*reinterpret_cast<uint8_t* volatile*>(&gCpus[gHeapCpu].small_alloc_slab));
 }
 
 /* One collection at a time: the collection's state is static (gMarks,
    gMarkStack, gIter, the counts), so GcLock holds gCollectLock, with
    interrupts masked, from HeapInit to the copy-back of the registers, and
-   GcUnlock lets it go. The bitmaps cover the slab of the CPU that called
-   HeapInit (gHeapCpu), so a collection on another CPU is refused: its
-   allocations are in a slab the bitmaps do not cover. The unit's heap is
-   the BSP's slab (stub_x64.cc), and SccGcUnitDispatch (at the end) keeps
-   every unit thread on the BSP. */
+   GcUnlock lets it go. The bitmaps cover the BSP's slab (gHeapCpu,
+   HeapInit), the unit's heap, and SccGcUnitDispatch (at the end) keeps
+   every unit thread on the BSP; a unit thread's collection on another CPU
+   is refused all the same (its allocations would be in a slab the bitmaps
+   do not cover). A kernel-code thread (SccTcb::kernel_code) may collect on
+   any CPU: its walk is skipped (Collect), and what it allocates off the
+   BSP is not recorded (SccGcVerifyAlloc). */
 static uint32_t gCollectLock;
-static uint32_t gHeapCpu;
 static uint64_t GcLock() {
   const uint64_t rflags = SpinAcquireIrq32(&gCollectLock);
-  if (gHeapLo == 0) gHeapCpu = ThisCpuIndex();
   HeapInit();
-  if (ThisCpuIndex() != gHeapCpu) {
+  uint64_t self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
+  if (ThisCpuIndex() != gHeapCpu && reinterpret_cast<const SccTcb*>(self)->kernel_code == 0) {
     PANIC("gcverify: a collection on a CPU other than the one whose slab the bitmaps cover");
   }
   return rflags;
@@ -828,7 +844,9 @@ KRAKEN_SCC_ABI uint64_t SccGcVerifyAlloc(uint64_t h, uint64_t k, uint64_t u) {
   const uint64_t args[3] = {h, k, u};
   SccGcVerifyAt(kSccRtAlloc, 3, args);
   uint64_t base = SccRtAlloc(h, k, u);
-  NoteAlloc(KRAKEN_IRM(base));
+  // Off the BSP only a kernel-code caller gets here (GcLock), and its object
+  // is in its own CPU's slab, which the bitmaps do not cover: not recorded.
+  if (ThisCpuIndex() == gHeapCpu) NoteAlloc(KRAKEN_IRM(base));
   return base;
 }
 
@@ -1082,9 +1100,46 @@ void SccGcColour1Summary() {
    stopped (the single-thread premise, gcmark_x64.h), and its bitmaps cover
    the BSP's slab. A unit thread (not kernel_code) dispatched on any other
    CPU breaks both, so it is refused here, before it runs. Kernel self-test
-   threads may run anywhere: their collections skip the walk. */
+   threads may run anywhere: their collections skip the walk. A unit thread
+   here is any thread with kernel_code 0, i.e. whose entry is not in the
+   kernel's image (runtime_x64.cc, scc_rt_spawn), so a kernel thread started
+   at an entry outside the image counts as one too and is refused (fails
+   closed). The BSP is the CPU with is_bsp set (stub_x64.cc), not index 0
+   by assumption. */
 void SccGcUnitDispatch(const Cpu& c, const SccTcb* t) {
-  if (t->kernel_code == 0 && c.index != 0) {
+  if (t->kernel_code == 0 && !c.is_bsp) {
     PANIC("gcverify: a unit thread dispatched on a CPU other than the BSP (GC_VERIFY needs every unit thread on one CPU: --smp 1)");
   }
 }
+
+#if defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST
+/* GC_VERIFY_APFIRST=1 (build.sh; a test build): before the unit's thread
+   starts (SmpTestJobsStart, KRAKEN_GC_AP_FIRST), a kernel thread on CPU 1
+   (TestThreadOn) calls scc_rt_alloc, so the first collection, which sets
+   up the bitmaps, is a kernel-code caller's on an AP. The bitmaps must
+   still cover the BSP's slab: the unit's collections on the BSP that
+   follow run clean (bitmaps taken from the first caller's CPU would refuse
+   them, or miss the unit's heap). */
+#include "ord_x64.h"     // OrdLoad64, OrdStore64
+#include "thread_x64.h"  // TestThreadOn
+static uint64_t gApFirstDone;
+static void ApFirstJob() {
+  using AllocFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t, uint64_t);
+  const uint64_t base =
+      reinterpret_cast<AllocFn>(const_cast<void*>(gKabi.routine[kSccRtAlloc]))(1 | 7 << 8, 1, 4);
+  DisplayString("gcverify:   NOTE APFIRST: a kernel caller on CPU ");
+  Dec(ThisCpuIndex());
+  DisplayString(" collected first; heap CPU ");
+  Dec(gHeapCpu);
+  DisplayString(", collections ");
+  Dec(gCollections);
+  DisplayString("; its object at ");
+  Hex(base);
+  DisplayString(" (its own slab, not recorded)\n");
+  OrdStore64(&gApFirstDone, 1);
+}
+void SccGcApFirst() {
+  TestThreadOn(1, &ApFirstJob);
+  while (OrdLoad64(&gApFirstDone) == 0) cpu_relax();
+}
+#endif

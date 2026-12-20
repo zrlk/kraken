@@ -2878,7 +2878,7 @@ void TestThreadPoll() {
   }
 }
 
-void SmpTestJobsStart() {
+void SmpTestJobsStart() { KRAKEN_GC_AP_FIRST()
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3
   for (uint32_t j = 1; j < gCpuCount; ++j) TestThreadOn(j, &DomKillSelfTestAp);
 #endif

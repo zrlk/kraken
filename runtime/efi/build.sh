@@ -866,7 +866,10 @@
 #         own code (a self-test's) calling those slots is not walked (one
 #         NOTE line). GC_VERIFY_KNEG=unit_pc (with GC_VERIFY) is a negative
 #         control: the first collection for a unit thread gets a pc in the
-#         kernel's image, and its walk must be refused.
+#         kernel's image, and its walk must be refused. GC_VERIFY_APFIRST=1
+#         (with GC_VERIFY; a test build, needs --smp 2 or more) has a kernel
+#         thread on CPU 1 call scc_rt_alloc before the unit starts, so the
+#         first collection is a kernel caller's on an AP (stub/gcmark_x64.cc).
 # DEVMEM_POOL_MB=N (1 to 1024, default 4) sets the size of the x64 image's
 #         device-memory pool (stub/devmem_x64.h), reserved at boot, from
 #         which units create the memory they hand to devices.
@@ -1144,6 +1147,11 @@ GC_VERIFY_KNEG=${GC_VERIFY_KNEG:-none}
 case "$GC_VERIFY_KNEG" in none) GC_VERIFY_KNEG_N=0 ;; unit_pc) GC_VERIFY_KNEG_N=1 ;; *) echo "GC_VERIFY_KNEG: none or unit_pc, not $GC_VERIFY_KNEG" >&2; exit 2 ;; esac
 if [ "$GC_VERIFY_KNEG_N" != 0 ] && [ "$GC_VERIFY" = 0 ]; then
   echo "GC_VERIFY_KNEG needs GC_VERIFY" >&2; exit 2
+fi
+GC_VERIFY_APFIRST=${GC_VERIFY_APFIRST:-0}
+case "$GC_VERIFY_APFIRST" in 0|1) ;; *) echo "GC_VERIFY_APFIRST: 0 or 1, not $GC_VERIFY_APFIRST" >&2; exit 2 ;; esac
+if [ "$GC_VERIFY_APFIRST" = 1 ] && [ "$GC_VERIFY" = 0 ]; then
+  echo "GC_VERIFY_APFIRST needs GC_VERIFY" >&2; exit 2
 fi
 if [ "$GC_VERIFY" != 0 ] && [ "$GC_DUMP" != 0 ]; then
   echo "GC_VERIFY and GC_DUMP both take the alloc and print slots: set one" >&2; exit 2
@@ -3179,6 +3187,9 @@ isa_config() {
     cflags+=("-DKRAKEN_GC_VERIFY_EVERY=$GC_VERIFY_EVERY")
     if [ "$GC_VERIFY_KNEG_N" != 0 ]; then
       cflags+=("-DKRAKEN_GC_VERIFY_KNEG=$GC_VERIFY_KNEG_N")
+    fi
+    if [ "$GC_VERIFY_APFIRST" = 1 ]; then
+      cflags+=("-DKRAKEN_GC_VERIFY_APFIRST=1")
     fi
     if [ -n "$GC_VERIFY_BP" ]; then
       cflags+=("-DKRAKEN_GC_BP_SITES=$(echo $GC_VERIFY_BP | tr ' ' ',')")

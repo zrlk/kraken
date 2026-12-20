@@ -563,7 +563,7 @@ uint64_t KickMarkedCount(uint32_t cpu);
     (defined(KRAKEN_LINE_STOP_TEST) && KRAKEN_LINE_STOP_TEST) || (defined(KRAKEN_LINE_PLACE_TEST) && KRAKEN_LINE_PLACE_TEST) || (defined(KRAKEN_IR_TO_AP) && KRAKEN_IR_TO_AP) || \
     (defined(KRAKEN_UNIT_STOP_TEST) && KRAKEN_UNIT_STOP_TEST) || \
     (defined(KRAKEN_ALARM_SELFTEST) && KRAKEN_ALARM_SELFTEST) || (defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20) || (defined(KRAKEN_HEAL_T24) && KRAKEN_HEAL_T24) || \
-    (defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST)
+    (defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST) || (defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST)
 #define KRAKEN_SMP_TEST_JOBS 1
 // Asks CPU cpu (in the scheduler) to run job() on a test thread homed there,
 // interrupts masked while job runs; the thread then parks for good and
@@ -805,6 +805,14 @@ void SccGcUnitDispatch(const struct Cpu& c, const SccTcb* t);
 #define KRAKEN_GC_ONE_CPU(c, t) SccGcUnitDispatch(c, t);
 #else
 #define KRAKEN_GC_ONE_CPU(c, t)
+#endif
+// GC_VERIFY_APFIRST=1 (build.sh; gcmark_x64.cc, SccGcApFirst): in
+// SmpTestJobsStart, a kernel caller on CPU 1 collects before the unit starts.
+#if defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST
+void SccGcApFirst();
+#define KRAKEN_GC_AP_FIRST() SccGcApFirst();
+#else
+#define KRAKEN_GC_AP_FIRST()
 #endif
 
 #endif  // KRAKEN_EFI_THREAD_X64_H_
