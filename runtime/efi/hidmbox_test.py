@@ -1,0 +1,210 @@
+# Boots a BOARD_HID_MBOX=1 image whose unit is the xHCI test unit with live HID (hidLive > 0) on
+# q35 with intel-iommu (interrupt remapping on) and one qemu-xhci at 00:14.0 (MSI only) with a
+# usb-kbd (xHCI port 9) and a usb-mouse (port 10), feeds each device a script through the monitor
+# after its "hidgo" line, and checks the mailbox's lines against the script.
+# Usage: KRAKEN_QEMU_DIR=<dir> hidmbox_test.py RT IMAGE_DIR WORK ROW
+# ROW: u1 (keys + motion + buttons), u3 (a burst of 64 moves; the sums must still be exact),
+# u4 (the edge: 30 moves of +127 +127; under gfxdev the pointer must stop at the corner).
+# The cursor's clamp acts on each frame's summed motion, so a host replay per report is not what
+# the image computes at an edge: u1/u3 stay inside the mode (clamped 0, pointer = start + sums
+# exactly), and u4 only wants the corner, some clamps, and the register equal to the pointer.
+# HM_WANT_SELFTEST=PASS|FAIL|none (default none): the selftest line wanted.
+# HM_NEG=sum|keys|pointer: the row must FAIL on that check (a negative control's image).
+# HM_WANT_COALESCE=1 (an image with HID_MBOX_MSTALL > 1, under gfxdev): the cursor's handler must
+# have taken fewer times than the mouse reported, so the end position shows motion surviving the
+# coalescing; with HM_NEG=pointer the cursor alone must be short (the mailbox's own line is not
+# looked at for the verdict's attribution).
+# HM_GFXDEV=<gfxdev binary> (the combined image, BOARD_GFX_CURSOR_SRC=1): the machine runs under
+# gfxdev with the display function at 00:02.0 (vfio-user, --handoff board2 --vblank-hz 60, plus
+# HM_GFXDEV_ARGS), firmware from HM_FW; the row also wants no DMA remapping fault, the unit's
+# "usb: done 0" (00:14.0 handed out beside the display), and the cursor's end line "gb3: C1p end
+# pointer ..." with no clamp, the pointer at the mode's centre (1920x1080: 3a0, 1fc) plus the
+# mailbox's sums, and the position register (y << 16 | x) equal to it.
+import os, re, shutil, signal, socket, subprocess, sys, time
+rt, img, d, row = sys.argv[1:5]
+GFX = os.environ.get("HM_GFXDEV")
+sys.path.insert(0, os.path.join(rt, "runtime/efi"))
+import importlib.util
+spec = importlib.util.spec_from_file_location("kt", os.path.join(rt, "runtime/efi/kmsi_test.py"))
+kt = importlib.util.module_from_spec(spec); spec.loader.exec_module(kt)
+qdir = os.environ["KRAKEN_QEMU_DIR"]; fw = os.environ.get("HM_FW") or os.path.join(qdir, "fw")
+shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+vars_copy = os.path.join(d, "vars.fd"); shutil.copy(os.path.join(fw, "edk2-i386-vars.fd"), vars_copy)
+mon, serial = os.path.join(d, "mon.sock"), os.path.join(d, "serial.txt")
+argv = [os.path.join(qdir, "qemu-system-x86_64"), "-L", os.path.join(qdir, "fw"), "-M", "q35", "-cpu", "max", "-smp", "4",
+        "-device", "intel-iommu,caching-mode=on,intremap=on,eim=off,snoop-control=on", "-device", "VGA",
+        "-drive", "if=pflash,format=raw,readonly=on,file=" + os.path.join(fw, "edk2-x86_64-code.fd"),
+        "-drive", "if=pflash,format=raw,file=" + vars_copy,
+        "-nodefaults", "-nic", "none", "-accel", "tcg", "-display", "none",
+        "-serial", "file:" + serial, "-m", "256M", "-no-user-config",
+        "-monitor", "unix:%s,server,nowait" % mon,
+        "-drive", "if=none,id=esp,format=raw,snapshot=on,file=" + os.path.join(img, "esp.img"),
+        "-device", "virtio-blk-pci,drive=esp",
+        "-device", "qemu-xhci,id=xa,msi=on,msix=off,p2=12,p3=4,addr=14.0",
+        "-device", "usb-kbd,usb_version=1,bus=xa.0,port=5", "-device", "usb-mouse,bus=xa.0,port=6"]
+if GFX:
+    gsock = os.path.join(d, "g.sock")
+    argv[argv.index("256M")] = "2052M"
+    argv += ["-object", "memory-backend-memfd,id=m0,size=2052M,share=on", "-machine", "memory-backend=m0",
+             "-machine", "kernel-irqchip=split",
+             "-device", '{"driver":"vfio-user-pci","addr":"02.0","socket":{"type":"unix","path":"%s"}}' % gsock]
+    # Fixed slots: the display function is 00:02.0, so nothing else may take it.
+    argv[argv.index("VGA")] = "VGA,bus=pcie.0,addr=03.0"
+    argv[argv.index("virtio-blk-pci,drive=esp")] = "virtio-blk-pci,drive=esp,addr=06.0"
+    i = argv.index("intel-iommu,caching-mode=on,intremap=on,eim=off,snoop-control=on")
+    argv[i] = "intel-iommu,caching-mode=on,intremap=on,eim=off,aw-bits=39"
+    argv = [GFX, "--socket", gsock, "--handoff", "board2", "--vblank-hz", "60"] + \
+        os.environ.get("HM_GFXDEV_ARGS", "").split() + ["--"] + argv
+open(os.path.join(d, "argv.txt"), "w").write(" ".join(argv) + "\n")
+log = open(os.path.join(d, "qemu.log"), "w")
+p = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
+t0 = time.time()
+# The scripts: a keyboard (protocol 1) types "kraken !" (usages 0e 15 04 0e 08 11 2c, then 1e with
+# left shift, 02); a mouse (protocol 2) moves and clicks.
+KEYS = ["k", "r", "a", "k", "e", "n", "spc", "shift-1"]
+WANT_KEYS = ["000e", "0015", "0004", "000e", "0008", "0011", "002c", "021e"]
+if row == "u1":
+    MOUSE = ["mouse_move 5 3"] * 40 + ["mouse_move -100 -60", "mouse_button 1", "mouse_button 0"]
+elif row == "u3":
+    MOUSE = ["mouse_move 7 -4"] * 64
+elif row == "u4":
+    MOUSE = ["mouse_move 127 127"] * 30
+else:
+    sys.exit("row: u1, u3 or u4")
+def sums(cmds):
+    x = y = 0
+    for c in cmds:
+        m = re.match(r"mouse_move (-?\d+) (-?\d+)$", c)
+        if m: x += int(m.group(1)); y += int(m.group(2))
+    return x & 0xFFFFFF, y & 0xFFFFFF
+WX, WY = sums(MOUSE)
+def hmp(cmds):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(5)
+    try:
+        s.connect(mon); s.recv(4096)
+        for c in cmds:
+            s.sendall(c.encode() + b"\n"); time.sleep(0.05 if row == "u3" else 0.3)
+            try: s.recv(65536)
+            except OSError: pass
+    except OSError as e:
+        open(os.path.join(d, "hmp.txt"), "a").write("monitor error %r\n" % (e,))
+    finally:
+        s.close()
+    open(os.path.join(d, "hmp.txt"), "a").write("%.1f %d commands, first %s\n" % (time.time() - t0, len(cmds), cmds[0]))
+def outlines():
+    if not os.path.exists(serial): return ""
+    _, fr, _ = kt.SMOKE.parse_frames(open(serial, "rb").read())
+    return b"".join(x for k, x in fr if k == "out").decode("ascii", "replace")
+sent = set()
+wait = int(os.environ.get("HM_WAIT", "300"))
+while time.time() - t0 < wait and p.poll() is None:
+    time.sleep(1)
+    o = outlines()
+    for g in re.findall(r"^usb: hidgo ([0-9a-f]{4})$", o, re.M):
+        pn, pro = int(g[:2], 16), int(g[2:], 16)
+        if pn in sent: continue
+        sent.add(pn)
+        time.sleep(1)
+        hmp(["sendkey " + k for k in KEYS] if pro == 1 else MOUSE)
+    if os.path.exists(serial) and any(s in open(serial, "rb").read() for s in kt.STOPS):
+        time.sleep(3); break
+if p.poll() is None:
+    kt.quit_qemu(mon)
+    for _ in range(20):
+        if p.poll() is not None: break
+        time.sleep(0.5)
+def kids(pid):
+    out = []
+    for e in os.listdir("/proc"):
+        if e.isdigit():
+            try:
+                st = open("/proc/%s/stat" % e).read()
+                if int(st[st.rindex(")") + 2:].split()[1]) == pid: out.append(int(e))
+            except (OSError, ValueError):
+                pass
+    return out
+if p.poll() is None:
+    for k in kids(p.pid):
+        try: os.kill(k, signal.SIGTERM)
+        except OSError: pass
+    time.sleep(1)
+if p.poll() is None: p.kill()
+p.wait(); log.close()
+data = open(serial, "rb").read() if os.path.exists(serial) else b""
+text, frames, _ = kt.SMOKE.parse_frames(data)
+text = text.replace("\r\n", "\n")
+raw = b"".join(x for k, x in frames if k == "out").decode("ascii", "replace")
+open(os.path.join(d, "text.txt"), "w").write(text)
+open(os.path.join(d, "out.txt"), "w").write(raw)
+allt = text + "\n" + raw
+bad, negbad = [], []
+def need(ok, msg, neg=()):
+    # neg: the negative controls (HM_NEG) under which this check is wanted to fail.
+    if not ok: (negbad if os.environ.get("HM_NEG") in ((neg,) if isinstance(neg, str) else neg) else bad).append(msg)
+ws = os.environ.get("HM_WANT_SELFTEST", "none")
+st = re.findall(r"hidmbox: selftest cases ([0-9a-f]+) fail ([0-9a-f]+) (PASS|FAIL)", allt)
+if ws == "none": need(not st, "a selftest line in an image without HID_MBOX_SELFTEST")
+else: need(len(st) == 1 and st[0][2] == ws, "selftest %r, want %s" % (st, ws))
+need(re.search(r"^KRAKEN USB SUMMARY: hid 01 storage 000 unit ok$", raw, re.M), "no 'KRAKEN USB SUMMARY ... unit ok'")
+he = re.findall(r"^usb: hidend ([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$", raw, re.M)
+need(sorted(int(x[0], 16) for x in he) == [9, 10], "hidend lines %r (want ports 09 and 0a)" % (he,))
+need(not re.search(r"^usb: err ", raw, re.M), "an err line")
+ring = re.findall(r"hidmbox: ring((?: [0-9a-f]{4})*)", allt)
+need(len(ring) == 1 and ring[0].split() == WANT_KEYS, "ring %r, want %s" % (ring, " ".join(WANT_KEYS)), "keys")
+# The stub prints its numbers in hex (DisplayUint64).
+X = r"([0-9a-f]+)"
+m = re.findall(r"hidmbox: mouse %s sum ([0-9a-f]{6}) ([0-9a-f]{6}) kbd %s keys %s delivered %s kdrop %s "
+               r"rollover %s rej %s unknown %s writer2 %s" % ((X,) * 9), allt)
+need(len(m) == 1, "hidmbox end line %r" % (m,))
+if len(m) == 1:
+    f = m[0]
+    need((int(f[1], 16), int(f[2], 16)) == (WX, WY), "sums %s %s, want %06x %06x" % (f[1], f[2], WX, WY), ("sum", "keys", "pointer"))
+    need(int(f[4], 16) == len(WANT_KEYS), "keys %s, want %d" % (f[4], len(WANT_KEYS)), "keys")
+    need(f[6] == "0" and f[8] == "0" and f[9] == "0" and f[10] == "0", "kdrop/rej/unknown/writer2 not 0: %r" % (f,))
+    need(int(f[0], 16) >= 1, "no mouse report", "keys")
+hrm = len(re.findall(r"^usb: hrep 0a", raw, re.M))
+if GFX:
+    fl = re.findall(r"^dmar: faults [^:\n]*: (\d+)$", allt, re.M)
+    need(len(fl) >= 3 and all(v == "0" for v in fl), "DMA remapping fault counts %r (want all 0)" % (fl,))
+    need(not re.search(r"^dmar: fault in |DMA remapping fault", allt, re.M), "a DMA remapping fault line")
+    need(re.search(r"^gb3: ", allt, re.M) and re.search(r"cursor follows the pointer mailbox", allt), "the cursor image did not run beside the unit")
+    need(not re.search(r"gb3: the display was not set up", allt), "gb3: the display was not set up")
+    need(re.search(r"^usb: done 0$", raw, re.M), "no 'usb: done 0' (the 00:14.0 handout beside the display)")
+    c = re.findall(r"gb3: C1p end pointer x ([0-9a-f]+) y ([0-9a-f]+) buttons ([0-9a-f]+) reports ([0-9a-f]+) "
+                   r"clamped ([0-9a-f]+), position register ([0-9a-f]+)", allt)
+    need(len(c) == 1, "cursor end lines %r (want one)" % (c,))
+    if len(c) == 1 and len(m) == 1:
+        def s24(v): return v - (1 << 24) if v & (1 << 23) else v
+        # The target comes from the script, not from the mailbox's line, so that a cursor-side
+        # failure is attributed to the cursor.
+        wx, wy = 0x3a0 + s24(WX), 0x1fc + s24(WY)
+        cx, cy, cl, pr = int(c[0][0], 16), int(c[0][1], 16), int(c[0][4], 16), int(c[0][5], 16)
+        if row == "u4":
+            wx, wy = 0x740, 0x3f8  # 1920x1080 less the 64x64 cursor
+            need(cl != 0, "clamped 0 at the edge")
+        else:
+            need(cl == 0, "clamped %x (the scripts stay inside the mode)" % cl)
+        need((cx, cy) == (wx, wy), "pointer %x %x, want %x %x" % (cx, cy, wx, wy), ("keys", "pointer"))
+        if os.environ.get("HM_WANT_COALESCE") == "1":
+            takes = int(c[0][3], 16)
+            need(takes < hrm, "handler takes %x not fewer than mouse reports %x (no coalescing shown)" % (takes, hrm))
+        need(pr == (cy << 16 | cx), "position register %x, pointer %x %x" % (pr, cx, cy))
+        need(int(c[0][3], 16) >= 1, "no pointer report reached the handler")
+hreps = len(re.findall(r"^usb: hrep 0a", raw, re.M))
+ce = re.findall(r"gb3: C1p end pointer x \S+ y \S+ buttons \S+ reports ([0-9a-f]+) clamped ([0-9a-f]+)", allt)
+print("row %s: selftest %s, mouse reports %d (inputs %d), handler takes %s, hmp %s" % (row, " ".join(st[0]) if st else "-", hreps, len(MOUSE), ce[0][0] if ce else "-", open(os.path.join(d, "hmp.txt")).read().strip().replace("\n", "; ") if os.path.exists(os.path.join(d, "hmp.txt")) else "-"))
+for b in bad: print("FAIL: " + b)
+for b in negbad: print("NEG-FAIL (wanted): " + b)
+neg = os.environ.get("HM_NEG")
+if neg:
+    # The check the control is named for must be among the failures: "pointer" needs the cursor's
+    # own end position to be wrong, not only the mailbox's line.
+    key = {"sum": "sums ", "keys": "ring ", "pointer": "pointer "}[neg]
+    named = any(b.startswith(key) for b in negbad)
+    ok = not bad and named
+    print("PASS (negative control failed as wanted, on '%s')" % key.strip() if ok else "UNEXPECTED: negative control %s" % (
+        "did not fail" if not negbad else "failed elsewhere" if bad else "did not fail on '%s'" % key.strip()))
+else:
+    ok = not bad
+    print("PASS" if ok else "UNEXPECTED")
+sys.exit(0 if ok else 1)

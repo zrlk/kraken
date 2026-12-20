@@ -205,4 +205,24 @@ void debug_wait();
 #define GFXFLIP_RUN() ((void)0)
 #endif
 
+/* The HID mailbox (BOARD_HID_MBOX=1, build.sh; a test image,
+   hid_mbox_x64.h): scc_rt_print's writer and screen filter, and the end
+   lines at the unit's exit (runtime_x64.cc): the mailbox's and, when the
+   cursor follows it (BOARD_GFX_CURSOR_SRC=1), the cursor's. Empty in every
+   other image. */
+#if defined(KRAKEN_BOARD_HID_MBOX) && KRAKEN_BOARD_HID_MBOX
+#include "hid_mbox_x64.h"
+#define KRAKEN_HID_MBOX_TAP(p, n) HidMboxTap(p, n);
+#define KRAKEN_HID_MBOX_SHOWN(p, n) if (!HidMboxQuiet(p, n))
+#if defined(KRAKEN_GB3_SRC) && KRAKEN_GB3_SRC == 1  // the cursor follows the mailbox: its end line too
+#define KRAKEN_HID_MBOX_EXIT() HidMboxReport(); GfxCursorReport();
+#else
+#define KRAKEN_HID_MBOX_EXIT() HidMboxReport();
+#endif
+#else
+#define KRAKEN_HID_MBOX_TAP(p, n)
+#define KRAKEN_HID_MBOX_SHOWN(p, n)
+#define KRAKEN_HID_MBOX_EXIT()
+#endif
+
 #endif  // KRAKEN_EFI_DEBUG_H_
