@@ -1263,7 +1263,7 @@ def image_dir(isa, nic):
                         ({0: "", 1: "-frametest", 2: "-frametest2", 3: "-frametest3"}[FRAME_TEST]) +
                         ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
-                        ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
+                        ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-heaptime" if HEAP_TIME else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
                          4: "-threadtest4", 5: "-threadtest5", 6: "-threadtest6",
                          7: "-threadtest7"}[THREAD_TEST] +
@@ -2698,6 +2698,7 @@ HELD_CAP_EQUAL = False
 HELD_CAP_COUNT_NEG = False
 K4_SLAB_STRICT = False  # --k4-slab-strict: the K4_SLAB_STRICT=1 image (-k4strict), whose storm adds the no-slab-stop check
 CARVE_NEG = False  # --carve-neg: the CARVE_NEG=1 image (-carveneg), whose boot carve takes no frame
+HEAP_TIME = False  # --heap-time: the HEAP_TIME=1 image (-heaptime): the heap setup's TSC lines (heapz: and its summary)
 FRAME_PERM_NEG = 0  # --frame-perm-neg [2|3]: the FRAME_PERM_NEG=1 image (-permneg): a stray free of a carve frame, refused; 2 (-permneg2): of an S frame; 3 (-permneg3): the same on an S of frames and bump pages
 K4_NEG = 0  # --k4-neg 1: the DOM_SELFTEST=4 image built with K4_NEG=no_room_test (its room tests must FAIL)
 K5_NEG = 0  # --k5-neg 1|2: the DOM_SELFTEST=3 image built with K5_NEG=no_reap_pick|no_recheck (must fail)
@@ -4186,6 +4187,25 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
             " (heap line: from frames %s, from the bump %s)" % s_frames[0] if s_frames else " (heap line MISSING)") +
             ("" if sperm_ok else " WRONG"))
     ok = ok and sperm_ok
+    # HEAP_TIME=1 (stub_x64.cc, HeapzEnd): "heapz: S <MiB> MiB zeroed and mapped in <us> us (decimal; frames F,
+    # bump B, refused R, TSC ticks per second T) PASS|FAIL", then the same fields as "KRAKEN HEAPZ SUMMARY: ...".
+    # Wanted: each line once, both PASS with equal fields, F and B equal to the heap line's from-frames and from-bump
+    # (hex there), MiB > 0. No other image prints either line. The time is info (QEMU), never a board number.
+    hz_re = (r" S (\d+) MiB zeroed and mapped in (\d+) us \(decimal; frames (\d+), bump (\d+), refused (\d+), "
+             r"TSC ticks per second (\d+)\) (PASS|FAIL)$")
+    hz = re.findall(r"^heapz:" + hz_re, serial, re.M)
+    hzs = re.findall(r"^KRAKEN HEAPZ SUMMARY:" + hz_re, serial, re.M)
+    if HEAP_TIME:
+        hz_ok = (len(hz) == 1 and hzs == hz and hz[0][6] == "PASS" and int(hz[0][0]) > 0 and len(s_frames) == 1 and
+                 int(hz[0][2]) == int(s_frames[0][0], 16) and int(hz[0][3]) == int(s_frames[0][1], 16))
+        print("heapz: %s%s" % ("; ".join("S %s MiB in %s us, frames %s, bump %s, refused %s, tsc %s Hz: %s" % m
+                                         for m in hz) or "line MISSING",
+                               (" (summary %d line(s))" % len(hzs)) + ("" if hz_ok else " WRONG")))
+    else:
+        hz_ok = hz == [] and hzs == []
+        if not hz_ok:
+            print("heapz: line in an image without HEAP_TIME WRONG")
+    ok = ok and hz_ok
     if k6_owners is not None:
         ok = ok and len(k6_owners) == 1
         print("K6 owners line (production image): %d (want 1)%s" % (
@@ -4714,7 +4734,7 @@ def main():
     global FW_QI_TEST
     global END_HOLD_TEST
     global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, FR_NEG, K7_NEG
-    global CARVE_NEG, FRAME_PERM_NEG
+    global CARVE_NEG, FRAME_PERM_NEG, HEAP_TIME
     global PAIR_NEG
     global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
     global HEAL_T24, HEAL_NEG_CNT
@@ -4904,6 +4924,9 @@ def main():
     if "--carve-neg" in args:  # x64 only: the CARVE_NEG=1 image (build.sh), -carveneg
         args.remove("--carve-neg")
         CARVE_NEG = True
+    if "--heap-time" in args:  # x64 only: the HEAP_TIME=1 image (build.sh), -heaptime
+        args.remove("--heap-time")
+        HEAP_TIME = True
     if "--frame-perm-neg" in args:  # x64 only: the FRAME_PERM_NEG=1 image (build.sh), -permneg; "2": -permneg2; "3": -permneg3
         k = args.index("--frame-perm-neg")
         args.pop(k)

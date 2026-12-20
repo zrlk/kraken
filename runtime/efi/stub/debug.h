@@ -203,4 +203,16 @@ void debug_wait();
 #define GFXFLIP_RUN() ((void)0)
 #endif
 
+// HEAP_TIME=1 (build.sh, a test build): the TSC around the heap's setup in
+// SetupStacksAndTables (stub_x64.cc, HeapzBegin/HeapzEnd); otherwise empty.
+#if defined(KRAKEN_HEAP_TIME) && KRAKEN_HEAP_TIME
+void HeapzBegin();
+void HeapzEnd();
+#define KRAKEN_HEAPZ_BEGIN() HeapzBegin()
+#define KRAKEN_HEAPZ_END() HeapzEnd()
+#else
+#define KRAKEN_HEAPZ_BEGIN() ((void)0)
+#define KRAKEN_HEAPZ_END() ((void)0)
+#endif
+
 #endif  // KRAKEN_EFI_DEBUG_H_

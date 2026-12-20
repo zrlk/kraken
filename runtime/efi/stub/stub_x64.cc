@@ -2281,7 +2281,7 @@ void SetupStacksAndTables(Cpu& cpu) {
 #if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
     HoldFramesForBump(kHeapBytes);
 #endif
-    cpu.small_alloc_slab = reinterpret_cast<uint8_t*>(HeapSetup(kHeapBytes));
+    KRAKEN_HEAPZ_BEGIN(); cpu.small_alloc_slab = reinterpret_cast<uint8_t*>(HeapSetup(kHeapBytes)); KRAKEN_HEAPZ_END();
 #if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
     GiveBackHeldFrames();
 #endif
@@ -3677,5 +3677,53 @@ void LineStopTestCheck() {
   DisplayString(", ");
   DisplayUint64(env);
   DisplayString(done && code == 0 && env == 0 ? ": ok\n" : ": BAD\n");
+}
+#endif
+
+#if defined(KRAKEN_HEAP_TIME) && KRAKEN_HEAP_TIME
+// HEAP_TIME=1 (build.sh, a test build): the TSC around the heap's setup
+// (HeapSetup: S's 2 MiB pages taken, zeroed serially on the BSP and mapped),
+// so the board can read how long the boot spends zeroing S. The call site
+// stays one line (KRAKEN_HEAPZ_BEGIN/END, debug.h), so default images keep
+// their line numbers. After the setup: S's pages are walked to count frames
+// and bump pages, then the result and the summary are printed and held 2 s.
+static uint64_t gHeapzT0 = 0;
+
+void HeapzBegin() { gHeapzT0 = rdtsc(); }
+
+void HeapzEnd() {
+  const uint64_t ticks = rdtsc() - gHeapzT0;
+  // ticks * 1000 / (ticks per ms): no 128-bit divide (the image has no compiler runtime); ticks * 1000
+  // stays below 2^64 for any setup under about 80 days at 2.5 GHz.
+  const uint64_t per_ms = gTicksPerSecond / 1000;
+  const uint64_t us = per_ms == 0 ? 0 : ticks * 1000 / per_ms;
+  // The walk translates every S page, so it runs only when no page was refused (left unmapped): a
+  // refused page makes the line FAIL with frames and bump 0.
+  uint64_t frames = 0, bump = 0;
+  for (uint64_t off = 0; HeapMapRefused() == 0 && off < HeapMappedBytes(); off += uint64_t{2} << 20) {
+    if (InFrameBlock(PhysicalAddressForVirtualAddress(HeapSBase() + off))) {
+      ++frames;
+    } else {
+      ++bump;
+    }
+  }
+  const uint64_t mib = HeapMappedBytes() >> 20;
+  const bool pass = per_ms != 0 && mib != 0 && bump == 0 && HeapMapRefused() == 0;
+  for (int k = 0; k < 2; ++k) {
+    DisplayString(k == 0 ? "heapz: S " : "KRAKEN HEAPZ SUMMARY: S ");
+    DisplayDecimal(mib);
+    DisplayString(" MiB zeroed and mapped in ");
+    DisplayDecimal(us);
+    DisplayString(" us (decimal; frames ");
+    DisplayDecimal(frames);
+    DisplayString(", bump ");
+    DisplayDecimal(bump);
+    DisplayString(", refused ");
+    DisplayDecimal(HeapMapRefused());
+    DisplayString(", TSC ticks per second ");
+    DisplayDecimal(gTicksPerSecond);
+    DisplayString(pass ? ") PASS\n" : ") FAIL\n");
+  }
+  WaitMsec(2000);
 }
 #endif

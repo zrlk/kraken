@@ -377,6 +377,11 @@
 #         FRAME_PERM_NEG=3 adds -permneg3: the same probe, with frames held back
 #         right before the heap's setup so that S takes two pages from the bump
 #         and the rest from frames (then given back); both counts must be above 0.
+# HEAP_TIME=1 (x64 only, a test build) adds -heaptime: the TSC around the heap's
+#         setup (S's pages taken, zeroed and mapped), printed after it as
+#         "heapz: S <MiB> MiB zeroed and mapped in <us> us (...) PASS|FAIL" and
+#         "KRAKEN HEAPZ SUMMARY: ..." (the same fields), held 2 s; PASS: no bump
+#         page, nothing refused, a calibrated TSC. qemu_smoke --heap-time.
 # DEBUG_ASSERT=1 (x64 only, a test build; default 0) adds -dbgassert: the
 #         kernel assertions that carry their own machinery (deadlines,
 #         counters, floors) are compiled in (KRAKEN_DEBUG_ASSERT=1); in
@@ -1345,6 +1350,8 @@ STAT_NEG=${STAT_NEG:-0}
 CARVE_NEG=${CARVE_NEG:-0}
 case "$CARVE_NEG" in 0|1) ;; *) echo "CARVE_NEG: 0 or 1, not $CARVE_NEG" >&2; exit 2 ;; esac
 FRAME_PERM_NEG=${FRAME_PERM_NEG:-0}
+HEAP_TIME=${HEAP_TIME:-0}
+case "$HEAP_TIME" in 0|1) ;; *) echo "HEAP_TIME: 0 or 1, not $HEAP_TIME" >&2; exit 2 ;; esac
 case "$FRAME_PERM_NEG" in 0|1|2|3) ;; *) echo "FRAME_PERM_NEG: 0, 1, 2 or 3, not $FRAME_PERM_NEG" >&2; exit 2 ;; esac
 case "$STAT_NEG" in 0|1) ;; *) echo "STAT_NEG: 0 or 1, not $STAT_NEG" >&2; exit 2 ;; esac
 FRAME_SELFTEST=${FRAME_SELFTEST:-0}
@@ -2579,6 +2586,10 @@ isa_config() {
     elif [ "$FRAME_PERM_NEG" = 3 ]; then
       d=$d-permneg3
       cflags+=(-DKRAKEN_FRAME_PERM_NEG=3)
+    fi
+    if [ "$HEAP_TIME" = 1 ]; then
+      d=$d-heaptime
+      cflags+=(-DKRAKEN_HEAP_TIME=1)
     fi
     if [ "$DEBUG_ASSERT" = 1 ]; then
       d=$d-dbgassert
