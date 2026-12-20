@@ -4,7 +4,7 @@
 #include "heap_x64.h"
 
 #include "debug.h"
-#include "frame_alloc_x64.h"  // FrameAlloc: S's frames
+#include "frame_alloc_x64.h"  // FrameAllocPermanent: S's frames
 #include "ord_x64.h"          // ZeroPages
 #include "windows_x64.h"      // kColourMask, kLowerBumpStart
 #include "x64_mmu.h"          // Allocate2MVirtualAddress, AllocatePages, Map2MPage
@@ -59,15 +59,16 @@ uint64_t HeapSetup(uint64_t heap_bytes) {
 #if defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST
   HeapSelfTestPreMap(gSBase, gSBytes);
 #endif
-  // S's frames: one 2 MiB frame of the frame allocator per page (FrameAlloc, a
-  // kernel take; frames are any RAM, identity-mapped write-back, not zeroed, so zeroed
-  // here), or, if none is free, 2 MiB of the bump, 2 MiB-aligned (at most 2 MiB -
-  // 4 KiB over-taken; the bump zeroes what it hands out). The pages need not be
-  // contiguous: S is contiguous in its slots, not in physical memory.
+  // S's frames: one 2 MiB frame of the frame allocator per page (FrameAllocPermanent,
+  // a kernel take marked permanent, so that FrameFreeChecked refuses it: S stays mapped
+  // for the life of the boot; frames are any RAM, identity-mapped write-back, not
+  // zeroed, so zeroed here), or, if none is free, 2 MiB of the bump, 2 MiB-aligned (at
+  // most 2 MiB - 4 KiB over-taken; the bump zeroes what it hands out). The pages need
+  // not be contiguous: S is contiguous in its slots, not in physical memory.
   // The one site that maps S (the writer-site gate pins it); the checks first, so that
   // Map2MPage's own refusals (which hang) stay unreachable.
   for (uint64_t off = 0; off < gMapped; off += kHeapPageBytes) {
-    uint64_t pa = FrameAlloc();
+    uint64_t pa = FrameAllocPermanent();
     if (pa != 0) {
       ZeroPages(reinterpret_cast<void*>(pa), kHeapPageBytes / 4096);
       ++gFromFrames;
