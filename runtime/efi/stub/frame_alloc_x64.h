@@ -88,8 +88,8 @@ uint64_t FrameAllocPermanent();
 /* Gives back a frame FrameAlloc or FrameAllocForUnit handed out: false
    (nothing changed) if pa is not 2 MiB-aligned, lies in no block, is not
    handed out (already free), was split by PageAlloc, or was taken by
-   FrameAllocPermanent. */
-bool FrameFreeChecked(uint64_t pa);
+   FrameAllocPermanent. [[nodiscard]]: a caller must look at the result. */
+[[nodiscard]] bool FrameFreeChecked(uint64_t pa);
 
 /* Whether pa lies in a frame of some block (O(log blocks)). */
 bool InFrameBlock(uint64_t pa);
