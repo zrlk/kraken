@@ -10,6 +10,9 @@
  *   at a dispatch or in the round's handler), OrdStore64; read by OrdLoad64
  *   (PhaseFlip's check, the report). It only grows:
  *   each write is a later read of gPhaseGen on the same CPU.
+ * - gPhaseRoundGen, the generation of the last flip whose round has ended:
+ *   raised by PhaseFlip after its round, by compare-exchange (Cas64) to the
+ *   larger value, so it only grows even with more than one flipper.
  * - SccTcb::ckpt (the thread's generation): changed only by one
  *   compare-exchange (Cas64) from the value read to the target, so that two
  *   flippers of one thread cannot both win. Today the only flipper is the
@@ -80,7 +83,13 @@ void PhaseFlip() {
       PANIC("phase: a CPU in the scheduler did not acknowledge the round's generation");
     }
   }
-  if (OrdLoad64(&gPhaseRoundGen) < gen) OrdStore64(&gPhaseRoundGen, gen);
+  // Monotonic (a compare-exchange max): with more than one flipper, a later round's
+  // generation is never replaced by an earlier one's.
+  for (uint64_t cur = OrdLoad64(&gPhaseRoundGen); cur < gen;) {
+    const uint64_t was = Cas64(&gPhaseRoundGen, cur, gen);
+    if (was == cur) break;
+    cur = was;
+  }
   Xadd64(&gPhaseRounds, 1);
 }
 
