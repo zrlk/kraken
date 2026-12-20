@@ -214,3 +214,12 @@ IMG-B; build.sh refuses the embed in every other configuration.
   print the values read.
 - Untrusted tool-line work in gfxdev for its rows: up to 8192 DMA regions
   and `--guc-wopcm-locked`.
+- Page-flip timeout under QEMU (TCG): the image stops flipping when no flip
+  done arrives within 8 frames (`kFlipTimeoutFrames`) and prints `gb2: flip
+  timeout after flips N` and `gb2: C1 skipped (flip timeout)`. Under a loaded
+  host, gfxdev's vblank timing can trip that bound: 3 of 7 runs on the same
+  host stopped early (after 3 to 0x3d flips of 0x78), before and after the
+  same change, while the others did all 0x78 with C1 disarmed. Every run
+  still restores the plane and ends on the final page. Under QEMU, treat a
+  timeout as load unless it repeats on an idle host; on the board it is a
+  finding.
