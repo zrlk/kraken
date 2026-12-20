@@ -50,9 +50,10 @@ argv = [os.path.join(qdir, "qemu-system-x86_64"), "-L", os.path.join(qdir, "fw")
 if GFX:
     gsock = os.path.join(d, "g.sock")
     argv[argv.index("256M")] = "2052M"
+    mt = os.environ.get("HM_MSG_TIMEOUT_MS")  # GuC images: gfxdev's synchronous blits outlast QEMU's 5 s reply wait
     argv += ["-object", "memory-backend-memfd,id=m0,size=2052M,share=on", "-machine", "memory-backend=m0",
              "-machine", "kernel-irqchip=split",
-             "-device", '{"driver":"vfio-user-pci","addr":"02.0","socket":{"type":"unix","path":"%s"}}' % gsock]
+             "-device", '{"driver":"vfio-user-pci",%s"addr":"02.0","socket":{"type":"unix","path":"%s"}}' % ('"x-msg-timeout":%d,' % int(mt) if mt else "", gsock)]
     # Fixed slots: the display function is 00:02.0, so nothing else may take it.
     argv[argv.index("VGA")] = "VGA,bus=pcie.0,addr=03.0"
     argv[argv.index("virtio-blk-pci,drive=esp")] = "virtio-blk-pci,drive=esp,addr=06.0"
