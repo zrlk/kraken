@@ -914,7 +914,16 @@
 #         GB3_TEST=0 (default) is that image; GB3_TEST=1 leaves out plane
 #         1's buffer change (the cursor overlaps it); GB3_TEST=2 takes two
 #         blocks off the cursor's watermark; GB3_TEST=3 leaves out the
-#         restore (the summary must say NO).
+#         restore (the summary must say NO). BOARD_GFX_CURSOR_SRC (only with
+#         BOARD_GFX_CURSOR=1) picks what moves the cursor: 0 (default) the
+#         square path above; 1 the pointer mailbox (needs BOARD_HID_MBOX=1;
+#         the only unit start a BOARD_GFX_FLIP image takes: the hook leaves
+#         the handler moving the cursor while the unit runs, with no
+#         restore, until power-off); 2 a scripted pointer feeder in the
+#         image (no USB): the cursor follows the reports, clamped to the
+#         mode, image 1 while button 0 is down; the path steps C1-C3 are
+#         left out (directory suffix -src1/-src2). GB3_TEST=4 (only with
+#         SRC 1 or 2) leaves out the clamp, so the position leaves the mode.
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -1223,7 +1232,7 @@ done
 BOARD_GFX_CURSOR=${BOARD_GFX_CURSOR:-0}
 case "$BOARD_GFX_CURSOR" in 0|1) ;; *) echo "BOARD_GFX_CURSOR: 0 or 1, not $BOARD_GFX_CURSOR" >&2; exit 2 ;; esac
 GB3_TEST=${GB3_TEST:-0}
-case "$GB3_TEST" in 0|1|2|3) ;; *) echo "GB3_TEST: 0, 1, 2 or 3, not $GB3_TEST" >&2; exit 2 ;; esac
+case "$GB3_TEST" in 0|1|2|3|4) ;; *) echo "GB3_TEST: 0 to 4, not $GB3_TEST" >&2; exit 2 ;; esac
 BOARD_GFX_CURSOR_WM=${BOARD_GFX_CURSOR_WM:-}
 if [ "$BOARD_GFX_CURSOR" = 1 ]; then
   if [ "$BOARD_GFX_FLIP" != 1 ] || [ "$GB2_TEST" != 0 ]; then
@@ -1251,6 +1260,17 @@ if [ "$BOARD_GFX_CURSOR" = 1 ]; then
       if (v[3] % 2048 >= en[4] - st[4] + 1) { print "cursor watermark blocks not below its allocation"; exit } }')
   if [ -n "$why" ]; then echo "BOARD_GFX_CURSOR_WM: $why ($BOARD_GFX_CURSOR_WM)" >&2; exit 2; fi
 fi
+BOARD_GFX_CURSOR_SRC=${BOARD_GFX_CURSOR_SRC:-0}
+case "$BOARD_GFX_CURSOR_SRC" in 0|1|2) ;; *) echo "BOARD_GFX_CURSOR_SRC: 0, 1 or 2, not $BOARD_GFX_CURSOR_SRC" >&2; exit 2 ;; esac
+if [ "$BOARD_GFX_CURSOR_SRC" = 1 ] && { [ "${BOARD_HID_MBOX:-0}" != 1 ] || [ ! -f "$(dirname "$0")/stub/hid_mbox_x64.h" ]; }; then
+  echo "BOARD_GFX_CURSOR_SRC=1: needs BOARD_HID_MBOX=1 (the pointer mailbox)" >&2; exit 2
+fi
+if [ "$BOARD_GFX_CURSOR_SRC" != 0 ] && [ "$BOARD_GFX_CURSOR" != 1 ]; then
+  echo "BOARD_GFX_CURSOR_SRC=$BOARD_GFX_CURSOR_SRC: only with BOARD_GFX_CURSOR=1" >&2; exit 2
+fi
+if [ "$GB3_TEST" = 4 ] && [ "$BOARD_GFX_CURSOR_SRC" = 0 ]; then
+  echo "GB3_TEST=4: only with BOARD_GFX_CURSOR_SRC=1 or 2" >&2; exit 2
+fi
 if [ "$GB3_TEST" != 0 ] && [ "$BOARD_GFX_CURSOR" != 1 ]; then
   echo "GB3_TEST=$GB3_TEST: only with BOARD_GFX_CURSOR=1" >&2; exit 2
 fi
@@ -1263,8 +1283,8 @@ fi
 if [ "$BOARD_GFX_FLIP" = 1 ]; then
   if [ "${DMAR_ALL_UNITS:-0}" != 1 ] || [ "$BOARD_GFX_READOUT" != 0 ] || [ "$BOARD_IOMMU_CHECK" = 1 ] ||
      [ "${DB_SELFTEST:-0}" != 0 ] || [ "${IR_SELFTEST:-0}" != 0 ] || [ "${DOMAINS:-0}" != 0 ] ||
-     [ "${RAW_UNIT_START:-none}" != none ]; then
-    echo "BOARD_GFX_FLIP=1: only with DMAR_ALL_UNITS=1; not with BOARD_GFX_READOUT, BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST, DOMAINS or RAW_UNIT_START" >&2
+     { [ "${RAW_UNIT_START:-none}" != none ] && ! { [ "${BOARD_GFX_CURSOR_SRC:-0}" = 1 ] && [ "${BOARD_HID_MBOX:-0}" = 1 ]; }; }; then
+    echo "BOARD_GFX_FLIP=1: only with DMAR_ALL_UNITS=1; not with BOARD_GFX_READOUT, BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST, DOMAINS or RAW_UNIT_START (a unit start only with BOARD_GFX_CURSOR_SRC=1 and BOARD_HID_MBOX=1)" >&2
     exit 2
   fi
 fi
@@ -2410,7 +2430,9 @@ isa_config() {
       elif [ "$BOARD_GFX_CURSOR" = 1 ]; then
         d=$d-cursor
         if [ "$GB3_TEST" != 0 ]; then d=$d-t$GB3_TEST; fi
-        cflags+=(-DKRAKEN_BOARD_GFX_CURSOR=1 "-DKRAKEN_GB3_TEST=$GB3_TEST" "-DKRAKEN_GB3_TUNING=$BOARD_GFX_CURSOR_WM")
+        if [ "$BOARD_GFX_CURSOR_SRC" != 0 ]; then d=$d-src$BOARD_GFX_CURSOR_SRC; fi
+        cflags+=(-DKRAKEN_BOARD_GFX_CURSOR=1 "-DKRAKEN_GB3_TEST=$GB3_TEST" "-DKRAKEN_GB3_TUNING=$BOARD_GFX_CURSOR_WM"
+                 "-DKRAKEN_GB3_SRC=$BOARD_GFX_CURSOR_SRC")
       fi
     fi
     if [ "$DEVMEM_SELFTEST" = 1 ] && [ "$DEVMEM_TIMING" = 1 ]; then

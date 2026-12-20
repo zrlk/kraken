@@ -1254,7 +1254,7 @@ static void SetupPciFunctions() {
     // unit's pieces leave the table and PBA out (BuildFnPkg).
     if (KRAKEN_RTL_MSIX && gHaveFnPkg) gHaveFnPkg = FindMsixTable(id, "fnpkg", &gFnMsix);
     gHaveFnPkg = HandOutFunction(gHaveFnPkg, id, "fnpkg", &domain);
-    if (!gHaveFnPkg) return;
+    GFXFLIP_SETUP(); if (!gHaveFnPkg) return;  // the cursor image beside the unit (BOARD_GFX_CURSOR_SRC=1)
     if (KRAKEN_RTL_MSIX) {
       StartRtl8168Msix(id);
     } else {
