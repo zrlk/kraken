@@ -768,7 +768,9 @@ DRIVE_LINE = (r"^drive: starts ([0-9a-f]+), stops ([0-9a-f]+), re-drives ([0-9a-
 # beside the unit and the two "phase:" lines after the drive's. Acked, not complete (stub/phase_x64.h). Checked: at
 # least --phase-min-flips N flips (default 1), flips <= rounds ended <= generation <= flips + 1 (one flip's round may be
 # in flight at the unit's end), some thread flipped at its dispatch, some acknowledgement taken in a round, every CPU at
-# or past the last ended round's generation, no flip lost. --phase-neg NAME (-phaseneg-NAME): the negative control, which must FAIL with its own PANIC (and the run
+# or past the last ended round's generation, no flip lost. A fourth line names the queued-thread mode: --phase-eager
+# (the PHASE_QUEUED=eager image, -pheager) wants "queued eager" with some thread checkpointed asleep, otherwise "queued
+# lazy". --phase-neg NAME (-phaseneg-NAME): the negative control, which must FAIL with its own PANIC (and the run
 # FAILs); o3_midblock goes with --drive-never.
 PHASE = False
 PHASE_NEG = None
@@ -776,16 +778,24 @@ PHASE_MIN_FLIPS = 1
 # --phase-flips N / --phase-flip-us N: the PHASE_FLIPS / PHASE_FLIP_US image (-phfN / -phusN; defaults 64 and 1000).
 PHASE_FLIPS = 64
 PHASE_FLIP_US = 1000
+# --phase-eager: the PHASE_QUEUED=eager image (-pheager).
+PHASE_EAGER = False
 PHASE_NEG_PANIC = {"no_lazy": "phase: a thread dispatched with a generation older than the target",
                 "ack_skip": "phase: a thread dispatched with a generation newer than its CPU's",
                 "frontier_open": "phase: an unflipped thread dispatched while its frontier is open",
                 "o3_midblock": "phase: a thread switched out in the middle of a block on the lazy path",
-                "no_ack": "phase: a CPU in the scheduler did not acknowledge the round's generation"}
+                "no_ack": "phase: a CPU in the scheduler did not acknowledge the round's generation",
+                "eager_skip": "phase: a queued thread at a safe point was not checkpointed asleep",
+                "eager_miss": "phase: the queue walk missed a queued thread"}
 PHASE_LINE1 = (r"^phase: flips ([0-9a-f]+) of ([0-9a-f]+), generation ([0-9a-f]+), CPUs at it ([0-9a-f]+) of ([0-9a-f]+) "
             r"\(acked, not complete: no running-thread checkpoint\)$")
 PHASE_LINE2 = r"^phase: threads flipped at dispatch ([0-9a-f]+), CPU acknowledgements at dispatch ([0-9a-f]+), lost flips ([0-9a-f]+)$"
 PHASE_LINE3 = (r"^phase: rounds ended ([0-9a-f]+), acknowledgements in a round ([0-9a-f]+), CPUs at or past the last ended "
                r"round's generation ([0-9a-f]+) of ([0-9a-f]+)$")
+PHASE_LINE4_EAGER = (r"^phase: queued eager: walked ([0-9a-f]+), checkpointed asleep ([0-9a-f]+), at the generation "
+                     r"already ([0-9a-f]+), mid-block skipped ([0-9a-f]+), open frontier skipped ([0-9a-f]+), "
+                     r"longest walk ticks ([0-9a-f]+)$")
+PHASE_LINE4_LAZY = r"^phase: queued lazy: flipped at their dispatch$"
 
 
 def phase_check(serial):
@@ -804,7 +814,14 @@ def phase_check(serial):
     rounds, racks, past, cpus3 = (int(m3.group(k), 16) for k in (1, 2, 3, 4))
     ok = (not panics and flips >= PHASE_MIN_FLIPS and flips <= rounds <= gen <= flips + 1 and flipped > 0 and
           racks > 0 and past == cpus == cpus3 and lost == 0)
-    return ok, [m1.group(0) + " (floor %d)" % PHASE_MIN_FLIPS, m2.group(0), m3.group(0)] + panics[:2]
+    m4 = re.search(PHASE_LINE4_EAGER if PHASE_EAGER else PHASE_LINE4_LAZY, serial, re.M)
+    if m4 is None:
+        return False, [m1.group(0), m2.group(0), m3.group(0), "phase: no queued line of the %s form" % (
+            "eager" if PHASE_EAGER else "lazy")] + panics[:2]
+    if PHASE_EAGER:
+        walked, asleep, at, mid, opened = (int(m4.group(k), 16) for k in (1, 2, 3, 4, 5))
+        ok = ok and asleep > 0 and walked == asleep + at + mid + opened
+    return ok, [m1.group(0) + " (floor %d)" % PHASE_MIN_FLIPS, m2.group(0), m3.group(0), m4.group(0)] + panics[:2]
 
 
 def drive_check(serial):
@@ -1301,7 +1318,8 @@ def image_dir(isa, nic):
                         ("-irmneg1" if IRM_NEG else "") +
                         ("-bd5neg1" if BD5_NEG else "") + ("-idleneg1" if IDLE_NEG else "") +
                         ("-phase-phasetest" if PHASE else "") + ("-phf%d" % PHASE_FLIPS if PHASE_FLIPS != 64 else "") +
-                        ("-phus%d" % PHASE_FLIP_US if PHASE_FLIP_US != 1000 else "") + ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") +
+                        ("-phus%d" % PHASE_FLIP_US if PHASE_FLIP_US != 1000 else "") + ("-pheager" if PHASE_EAGER else "") +
+                        ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") +
                         ("-trapist1" if TRAP_IST1 else ""))  # last, as in build.sh
 
 
@@ -4069,7 +4087,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if DRIVE_TIMING:
             drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % (17 if DTIME_LINE else 16)
         if PHASE:
-            drive_rows += r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+"
+            drive_rows += r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+phase: queued [^\n]*\s+"
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes
@@ -5075,7 +5093,10 @@ def main():
     if "--dtime-line" in args:
         args.remove("--dtime-line")
         globals()["DTIME_LINE"] = True
-    global PHASE, PHASE_NEG, PHASE_MIN_FLIPS, PHASE_FLIPS, PHASE_FLIP_US
+    global PHASE, PHASE_NEG, PHASE_MIN_FLIPS, PHASE_FLIPS, PHASE_FLIP_US, PHASE_EAGER
+    if "--phase-eager" in args:
+        args.remove("--phase-eager")
+        PHASE_EAGER = True
     for flag, name in (("--phase-flips", "PHASE_FLIPS"), ("--phase-flip-us", "PHASE_FLIP_US")):
         if flag in args:
             k = args.index(flag)
@@ -5094,8 +5115,10 @@ def main():
         k = args.index("--phase-min-flips")
         PHASE_MIN_FLIPS = int(args[k + 1])
         del args[k:k + 2]
-    if (PHASE_NEG or PHASE_MIN_FLIPS != 1 or PHASE_FLIPS != 64 or PHASE_FLIP_US != 1000) and not PHASE:
-        sys.exit("qemu_smoke: --phase-neg, --phase-min-flips, --phase-flips and --phase-flip-us need --phase")
+    if (PHASE_NEG or PHASE_MIN_FLIPS != 1 or PHASE_FLIPS != 64 or PHASE_FLIP_US != 1000 or PHASE_EAGER) and not PHASE:
+        sys.exit("qemu_smoke: --phase-neg, --phase-min-flips, --phase-flips, --phase-flip-us and --phase-eager need --phase")
+    if PHASE_NEG in ("eager_skip", "eager_miss") and not PHASE_EAGER:
+        sys.exit("qemu_smoke: --phase-neg eager_skip and eager_miss go with --phase-eager")
     if PHASE and DRIVE != ("never" if PHASE_NEG == "o3_midblock" else "always"):
         sys.exit("qemu_smoke: --phase goes with --drive (--phase-neg o3_midblock with --drive-never)")
     if "--dtime-min-wakes" in args:

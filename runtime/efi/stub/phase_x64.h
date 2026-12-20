@@ -16,6 +16,13 @@
  * (CpuRound): every CPU in the scheduler acknowledges it in its handler, and
  * PhaseFlip returns once each has (it checks that each did).
  *
+ * Queued threads (PHASE_QUEUED, build.sh): lazy, each flips at its dispatch;
+ * eager (KRAKEN_PHASE_EAGER), each CPU also checkpoints the threads of its own
+ * run queue asleep in the round's function, right after it acknowledges, so
+ * that a queued thread at a safe point is at the generation when PhaseFlip
+ * returns. A thread switched out in the middle of a block is never
+ * checkpointed asleep; it is skipped and flips at its dispatch.
+ *
  * What it does not provide, by design of this slice:
  * - "acked, not complete": a thread that keeps running is flipped only at
  *   its next dispatch (the checkpoint of a running thread waits for the

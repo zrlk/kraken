@@ -15,9 +15,8 @@
  *   larger value, so it only grows even with more than one flipper.
  * - SccTcb::ckpt (the thread's generation): changed only by one
  *   compare-exchange (Cas64) from the value read to the target, so that two
- *   flippers of one thread cannot both win. Today the only flipper is the
- *   dispatch on the thread's own CPU; the queue walk of a later slice is the
- *   second.
+ *   flippers of one thread cannot both win: the dispatch on the thread's own
+ *   CPU and, eager, that CPU's walk of its queue in the round's function.
  */
 #include "phase_x64.h"
 
@@ -43,6 +42,14 @@ uint64_t gPhaseLost;           // compare-exchanges lost to another flipper
 uint64_t gPhaseRounds;         // flips whose round has ended
 uint64_t gPhaseRoundGen;       // the generation of the last such flip
 uint64_t gPhaseRoundAcks;      // CPU acknowledgements taken in a round
+#if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
+uint64_t gPhaseEagerFlipped;   // queued threads checkpointed asleep by the walk
+uint64_t gPhaseEagerAt;        // queued threads the walk found at the generation already
+uint64_t gPhaseEagerMid;       // queued threads switched out mid-block: skipped
+uint64_t gPhaseEagerOpen;      // queued threads with an open frontier: skipped
+uint64_t gPhaseEagerWalked;    // queued threads walked
+uint64_t gPhaseEagerMaxTicks;  // the longest walk of one CPU's queue (TSC ticks; its own CPU's word, max by CAS)
+#endif
 
 // The CPU's acknowledgement of generation gen, if it has not given it yet
 // (interrupts masked, on c). Under BD5 (c) a CPU keeps no mask of its own
@@ -64,11 +71,95 @@ bool PhaseFrontierOpen(const SccTcb* t) {
   return false;
 #endif
 }
+// Whether a queued thread is at a safe point (the dispatch's rule): a thread
+// switched out in the middle of a block of unit code is not.
+bool PhaseQueuedAtSafePoint(const SccTcb* t) {
+  return !(t->kernel_code == 0 && t->saved == kSavedPreempted && (t->drive_flags & 1) == 0);
+}
+
+#if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
+// PHASE_QUEUED=eager: c's own queue (an AVL tree: its height stays far below
+// kWalkDepth for any thread count that fits memory), walked in the round's
+// function after c acknowledged gen, interrupts masked, so no other code
+// touches the queue. Each queued thread below gen at a safe point and with a
+// closed frontier is checkpointed asleep (colourless: the word alone); the
+// same compare-exchange as the dispatch's decides. Then the walked count is
+// checked against the queue's own count (RqCount), and a second pass checks
+// that none was left behind.
+constexpr uint32_t kWalkDepth = 96;
+template <typename F>
+void PhaseQueueEach(Cpu& c, F f) {
+  RqNode* stack[kWalkDepth];
+  uint32_t n = 0;
+  if (c.rq.root != nullptr) stack[n++] = c.rq.root;
+  while (n != 0) {
+    RqNode* q = stack[--n];
+    f(reinterpret_cast<SccTcb*>(reinterpret_cast<uint8_t*>(q) - offsetof(SccTcb, rq)));  // the TCB of its queue words
+    if (n + 2 > kWalkDepth) PANIC("phase: the run queue is deeper than the walk's stack");
+    if (q->left != nullptr) stack[n++] = q->left;
+#if !defined(KRAKEN_PHASE_NEG) || KRAKEN_PHASE_NEG != 7  // PHASE_NEG=eager_miss: the walk never goes right
+    if (q->right != nullptr) stack[n++] = q->right;
+#endif
+  }
+}
+
+void PhaseEagerWalk(Cpu& c, uint64_t gen) {
+  const uint64_t t0 = rdtsc();
+  uint64_t walked = 0, flipped = 0, at = 0, mid = 0, open = 0;
+  PhaseQueueEach(c, [&](SccTcb* t) {
+    ++walked;
+    const uint64_t seen = OrdLoad64(&t->ckpt);
+    if (seen >= gen) {
+      ++at;
+    } else if (!PhaseQueuedAtSafePoint(t)) {
+      ++mid;
+    } else if (PhaseFrontierOpen(t)) {
+      ++open;
+    } else {
+#if !defined(KRAKEN_PHASE_NEG) || KRAKEN_PHASE_NEG != 6  // PHASE_NEG=eager_skip: the walk checkpoints nothing
+      if (Cas64(&t->ckpt, seen, gen) == seen) {
+        ++flipped;
+      } else {
+        Xadd64(&gPhaseLost, 1);
+      }
+#endif
+    }
+  });
+  // The walk reached every queued thread: the queue's own count (sched_eevdf.cc, its own recursion) agrees.
+  if (walked != RqCount(&c.rq)) PANIC("phase: the queue walk missed a queued thread");
+  uint64_t behind = 0;
+  PhaseQueueEach(c, [&](SccTcb* t) {
+    if (OrdLoad64(&t->ckpt) < gen && PhaseQueuedAtSafePoint(t) && !PhaseFrontierOpen(t)) ++behind;
+  });
+  if (behind != 0) PANIC("phase: a queued thread at a safe point was not checkpointed asleep");
+  Xadd64(&gPhaseEagerWalked, walked);
+  Xadd64(&gPhaseEagerFlipped, flipped);
+  Xadd64(&gPhaseEagerAt, at);
+  Xadd64(&gPhaseEagerMid, mid);
+  Xadd64(&gPhaseEagerOpen, open);
+  const uint64_t d = rdtsc() - t0;
+  for (uint64_t m = OrdLoad64(&gPhaseEagerMaxTicks); m < d;) {
+    const uint64_t was = Cas64(&gPhaseEagerMaxTicks, m, d);
+    if (was == m) break;
+    m = was;
+  }
+}
+#endif
+
 // The round's function, on every CPU in the scheduler, in its handler (interrupts
-// masked): the CPU acknowledges the target. Takes no lock and never waits.
+// masked): the CPU acknowledges the target and, eager, then checkpoints its own
+// queued threads asleep. Takes no lock and never waits.
 void PhaseRoundAck(void*) {
+  Cpu& c = gCpus[ThisCpuIndex()];
+  const uint64_t gen = OrdLoad64(&gPhaseGen);
 #if !defined(KRAKEN_PHASE_NEG) || KRAKEN_PHASE_NEG != 5  // PHASE_NEG=no_ack: the round asks, no CPU answers
-  if (PhaseAckLocal(gCpus[ThisCpuIndex()], OrdLoad64(&gPhaseGen))) Xadd64(&gPhaseRoundAcks, 1);
+  if (PhaseAckLocal(c, gen)) Xadd64(&gPhaseRoundAcks, 1);
+#endif
+#if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
+  PhaseEagerWalk(c, gen);
+#else
+  (void)c;
+  (void)gen;
 #endif
 }
 }  // namespace
@@ -99,7 +190,7 @@ void PhaseDispatch(Cpu& c, SccTcb* t) {
 #if !defined(KRAKEN_PHASE_NEG) || KRAKEN_PHASE_NEG != 1  // PHASE_NEG=no_lazy: no flip at all
   if (seen < gen) {
     if (PhaseFrontierOpen(t)) PANIC("phase: an unflipped thread dispatched while its frontier is open");
-    if (t->kernel_code == 0 && t->saved == kSavedPreempted && (t->drive_flags & 1) == 0) {
+    if (!PhaseQueuedAtSafePoint(t)) {
       PANIC("phase: a thread switched out in the middle of a block on the lazy path");
     }
 #if !defined(KRAKEN_PHASE_NEG) || KRAKEN_PHASE_NEG != 2  // PHASE_NEG=ack_skip: the thread passes its CPU
@@ -141,9 +232,22 @@ uint64_t gPhaseFlips;  // flips done by the flipping thread
   }
   for (;;) __asm__ volatile("pause");
 }
+
+#if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
+// Eager: a kernel thread that only spins, beside the flipper on the boot CPU,
+// so that the flipping CPU's queue holds a thread at every flip.
+[[noreturn]] KRAKEN_SCC_ABI void PhaseCompanion(uint64_t) {
+  for (;;) __asm__ volatile("pause");
+}
+#endif
 }  // namespace
 
-void PhaseSelfTestStart() { KernelSpawnDetached(reinterpret_cast<const void*>(&PhaseFlipper), 0); }
+void PhaseSelfTestStart() {
+  KernelSpawnDetached(reinterpret_cast<const void*>(&PhaseFlipper), 0);
+#if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
+  KernelSpawnDetached(reinterpret_cast<const void*>(&PhaseCompanion), 0);
+#endif
+}
 
 void PhaseReport() {
   const uint64_t gen = OrdLoad64(&gPhaseGen);
@@ -179,6 +283,23 @@ void PhaseReport() {
   DisplayString(" of ");
   DisplayUint64(gCpuCount);
   DisplayString("\n");
+#if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
+  DisplayString("phase: queued eager: walked ");
+  DisplayUint64(OrdLoad64(&gPhaseEagerWalked));
+  DisplayString(", checkpointed asleep ");
+  DisplayUint64(OrdLoad64(&gPhaseEagerFlipped));
+  DisplayString(", at the generation already ");
+  DisplayUint64(OrdLoad64(&gPhaseEagerAt));
+  DisplayString(", mid-block skipped ");
+  DisplayUint64(OrdLoad64(&gPhaseEagerMid));
+  DisplayString(", open frontier skipped ");
+  DisplayUint64(OrdLoad64(&gPhaseEagerOpen));
+  DisplayString(", longest walk ticks ");
+  DisplayUint64(OrdLoad64(&gPhaseEagerMaxTicks));
+  DisplayString("\n");
+#else
+  DisplayString("phase: queued lazy: flipped at their dispatch\n");
+#endif
 }
 #endif  // KRAKEN_PHASE_SELFTEST
 #endif  // KRAKEN_PHASE_HS

@@ -436,7 +436,18 @@
 #         open frontier), o3_midblock (with DRIVE_POLICY=never in place of
 #         always: a thread preempted in the middle of a block reaches the
 #         flip), no_ack (the round's function does not acknowledge: PhaseFlip's
-#         check after the round).
+#         check after the round), eager_skip (with PHASE_QUEUED=eager: the walk
+#         checkpoints nothing, so its check after the walk finds a queued thread
+#         left behind), eager_miss (with PHASE_QUEUED=eager: the walk skips every
+#         right subtree of the run queue, so its check against the queue's own
+#         count fails).
+#         PHASE_QUEUED=lazy|eager (default lazy; eager adds -pheager): queued
+#         threads flip at their dispatch (lazy), or, eager, each CPU also
+#         checkpoints its own queued threads asleep in the round's function,
+#         after it acknowledges (a thread switched out in the middle of a block
+#         is skipped, counted, and flips at its dispatch). PHASE_SELFTEST with
+#         eager adds a spinning companion thread beside the flipper, so that
+#         the flipping CPU's queue is never empty.
 # THREAD_NEG=skip_r12 (x64 only; with THREAD_SELFTEST=2) adds -negr12: the
 #         switch back into a thread blocked in park does not restore r12
 #         (KRAKEN_THREAD_NEG=1), the self-test's negative control, which
@@ -1442,8 +1453,8 @@ case "$PHASE_SELFTEST" in 0|1) ;; *) echo "PHASE_SELFTEST: 0 or 1, not $PHASE_SE
 PHASE_NEG=${PHASE_NEG:-none}
 case "$PHASE_NEG" in
   none) PHASE_NEG_N=0 ;; no_lazy) PHASE_NEG_N=1 ;; ack_skip) PHASE_NEG_N=2 ;; frontier_open) PHASE_NEG_N=3 ;; o3_midblock) PHASE_NEG_N=4 ;;
-  no_ack) PHASE_NEG_N=5 ;;
-  *) echo "PHASE_NEG: none, no_lazy, ack_skip, frontier_open, o3_midblock or no_ack, not $PHASE_NEG" >&2; exit 2 ;;
+  no_ack) PHASE_NEG_N=5 ;; eager_skip) PHASE_NEG_N=6 ;; eager_miss) PHASE_NEG_N=7 ;;
+  *) echo "PHASE_NEG: none, no_lazy, ack_skip, frontier_open, o3_midblock, no_ack, eager_skip or eager_miss, not $PHASE_NEG" >&2; exit 2 ;;
 esac
 PHASE_FLIPS=${PHASE_FLIPS:-64}
 if ! [[ "$PHASE_FLIPS" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$PHASE_FLIPS))" -lt 1 ] || [ "$((10#$PHASE_FLIPS))" -gt 1000000 ]; then
@@ -1455,6 +1466,17 @@ if ! [[ "$PHASE_FLIP_US" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$PHASE_FLIP_US))" -lt 10
 fi
 if [ "$PHASE_HS" != 1 ] && { [ "$PHASE_SELFTEST" != 0 ] || [ "$PHASE_NEG_N" != 0 ]; }; then
   echo "PHASE_SELFTEST and PHASE_NEG need PHASE_HS=1" >&2; exit 2
+fi
+PHASE_QUEUED=${PHASE_QUEUED:-lazy}
+case "$PHASE_QUEUED" in lazy|eager) ;; *) echo "PHASE_QUEUED: lazy or eager, not $PHASE_QUEUED" >&2; exit 2 ;; esac
+if [ "$PHASE_HS" != 1 ] && [ "$PHASE_QUEUED" != lazy ]; then
+  echo "PHASE_QUEUED=eager needs PHASE_HS=1" >&2; exit 2
+fi
+if { [ "$PHASE_NEG_N" = 6 ] || [ "$PHASE_NEG_N" = 7 ]; } && [ "$PHASE_QUEUED" != eager ]; then
+  echo "PHASE_NEG=eager_skip and eager_miss go with PHASE_QUEUED=eager" >&2; exit 2
+fi
+if [ "$PHASE_QUEUED" = eager ] && [ "$PHASE_NEG_N" = 3 ]; then
+  echo "PHASE_NEG=frontier_open goes with PHASE_QUEUED=lazy" >&2; exit 2
 fi
 if [ "$PHASE_NEG_N" != 0 ] && [ "$PHASE_SELFTEST" != 1 ]; then
   echo "PHASE_NEG needs PHASE_SELFTEST=1" >&2; exit 2
@@ -2719,6 +2741,10 @@ isa_config() {
         if [ "$((10#$PHASE_FLIPS))" != 64 ]; then d=$d-phf$((10#$PHASE_FLIPS)); fi
         if [ "$((10#$PHASE_FLIP_US))" != 1000 ]; then d=$d-phus$((10#$PHASE_FLIP_US)); fi
         cflags+=(-DKRAKEN_PHASE_SELFTEST=1 "-DKRAKEN_PHASE_FLIPS=$((10#$PHASE_FLIPS))" "-DKRAKEN_PHASE_FLIP_US=$((10#$PHASE_FLIP_US))")
+      fi
+      if [ "$PHASE_QUEUED" = eager ]; then
+        d=$d-pheager
+        cflags+=(-DKRAKEN_PHASE_EAGER=1)
       fi
       if [ "$PHASE_NEG_N" != 0 ]; then
         d=$d-phaseneg-$PHASE_NEG
