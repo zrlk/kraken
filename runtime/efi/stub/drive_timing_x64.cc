@@ -49,6 +49,23 @@
  * CPU) when the next wake finds the slot still set, or as pending at the end.
  * Cross-CPU wakes and the NIC source are not measured here.
  *
+ * DTIME_SPLIT (build.sh; a diagnostic image, its totals not of record):
+ * every lookup on the drive's path timed by its site (KRAKEN_DT_LK,
+ * thread_x64.h): the decision's, a re-drive's, DriveStop's re-check and
+ * DriveSavedPreempted's; once per decision also the pc-only lookup
+ * (SccNextSafePoints, no frame walk) as a control, before the decision's
+ * own (it lengthens entry-lookup by its time); the drive and immediate
+ * totals split by the thread's stack depth at the decision (shallow: less
+ * than 64 KiB used), and run-to-stop by whether a re-drive came. One more
+ * line holds the split's summary (KRAKEN DTIME SPLIT SUMMARY).
+ * DTIME_WAKE (build.sh; with PARK_TEST_TICKS; implied by DTIME_DRIVER):
+ * per measured wake, the interrupts its CPU took from the waking one to
+ * main's run (0: run at the waking interrupt's end), and whether the queue
+ * would switch at the waking interrupt's end (ThreadPreemptCheck's test,
+ * evaluated only when a thread was running there). DTIME_DRIVER marks
+ * main a driver at its first switch in (ThreadMarkDriverTcb); the report
+ * reads main's queue parameters back.
+ *
  * Histograms: 1024 linear buckets of 4 ticks (below 4096), then 64 per
  * power of two up to 2^48; a percentile is reported as its bucket's upper
  * bound, least/worst/mean exactly. CPUs past kDtCpus are counted, not
@@ -68,6 +85,9 @@
 extern Cpu gCpus[kMaxCpus];        // stub_x64.cc
 extern "C" uint32_t gCpuCount;     // stub_x64.cc
 extern uint64_t gTicksPerSecond;   // stub_x64.cc
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+extern SccTcb* gParkTestThread;    // stub_x64.cc (PARK_TEST_TICKS)
+#endif
 
 namespace {
 constexpr uint32_t kDtCpus = 8;
@@ -86,11 +106,40 @@ enum Part : uint32_t {
   kWakeDrive,     // wake t0 to main's run, main took the CPU at a drive's stop
   kWakeImm,       // the same, at a preemption taken at the decision
   kWakeOther,     // the same, any other way (idle CPU, a yield, a park)
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+  kLkDecision,    // the decision's lookup (DriveStops from DriveStart)
+  kLkStop,        // DriveStop's re-check
+  kLkSave,        // DriveSavedPreempted's re-check
+  kLkRedrive,     // a re-drive's (DriveStops from DriveContinue)
+  kLkControl,     // the pc-only lookup at a decision (no walk)
+  kTotalShallow,  // drive total, the stack shallow at the decision
+  kTotalDeep,
+  kImmShallow,    // immediate total, likewise
+  kImmDeep,
+  kRunStop0,      // run-to-stop, no re-drive
+  kRunStopRe,     // run-to-stop, re-driven
+#endif
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+  kWakeIrqs,      // interrupts from the wake's to main's run (counts, not ticks)
+#endif
   kParts
 };
 const char* const kPartName[kParts] = {"drive entry-lookup", "drive arm", "drive run-to-stop", "drive stop-switch",
                                        "drive total", "immediate total", "routine-end total", "re-drive-save total",
-                                       "wake via drive", "wake immediate", "wake other"};
+                                       "wake via drive", "wake immediate", "wake other",
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+                                       "lookup decision", "lookup stop re-check", "lookup save re-check",
+                                       "lookup re-drive", "lookup pc-only control", "drive total shallow",
+                                       "drive total deep", "immediate shallow", "immediate deep",
+                                       "run-to-stop 0 re-drives", "run-to-stop re-driven",
+#endif
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+                                       "wake interrupts",
+#endif
+};
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+constexpr uint64_t kShallowBytes = 64 * 1024;
+#endif
 
 enum Kind : uint32_t { kNone, kDrive, kTramp, kImm };
 
@@ -110,6 +159,18 @@ struct alignas(64) DtCpu {
   SccTcb* wake_t;
   uint64_t wake_t0, wakes, wakes_not_blocked, wake_cycle_in, wakes_off_cpu;
   uint64_t first;  // the TSC at this CPU's first switch (DtSwitch, on this CPU): the unit time's start
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+  uint64_t lk0;      // the running lookup's start (DtLkBegin)
+  uint32_t site;     // DriveStops' caller (DtSite; 0: none timed)
+  uint32_t deep;     // the decision's stack class
+  uint64_t lk_other; // lookups through DriveStops from no timed site
+#endif
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+  uint64_t irqs;          // interrupts taken on this CPU (DtIrq)
+  uint64_t wake_irqs0;    // irqs at the pending wake's mark
+  uint32_t wake_eval;     // the pending wake's interrupt-end test not yet taken
+  uint64_t wake_tests, wake_switch_now;
+#endif
   Hist h[kParts];
 };
 DtCpu gDt[kDtCpus];
@@ -127,6 +188,9 @@ struct DtLineEnv {
 LineSlot* gDtLine;      // the line-sourced wake's line (DtLineSetup)
 DtLineEnv gDtLineEnv;   // its handler's env
 uint64_t gDtLineKicks;  // self-IPIs sent (the boot CPU's tick; Xadd64)
+#endif
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+uint64_t gDtDriverMarks;  // main marked at a switch in (DtSwitch; boot CPU)
 #endif
 
 DtCpu* Dt(const Cpu& c) { return c.index < kDtCpus ? &gDt[c.index] : nullptr; }
@@ -155,8 +219,58 @@ void Add(Hist& h, uint64_t v) {
 
 void DtIrq() {
   const uint32_t i = ThisCpuIndex();
-  if (i < kDtCpus) gDt[i].irq = rdtsc();
+  if (i < kDtCpus) {
+    gDt[i].irq = rdtsc();
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+    ++gDt[i].irqs;
+    gDt[i].wake_eval = 0;  // a wake's test is its own interrupt's end only (none when idle there)
+#endif
+  }
 }
+
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+void DtSite(Cpu& c, uint32_t site) {
+  if (DtCpu* d = Dt(c)) d->site = site;
+}
+
+void DtLkBegin(Cpu& c) {
+  if (DtCpu* d = Dt(c)) d->lk0 = rdtsc();
+}
+
+// site 0: DriveStops' lookup, timed as its caller's site (then cleared).
+int DtLkEnd(Cpu& c, uint32_t site, int n) {
+  const uint64_t now = rdtsc();
+  DtCpu* d = Dt(c);
+  if (d == nullptr) return n;
+  if (site == 0) {
+    site = d->site;
+    d->site = 0;
+  }
+  if (site == 0 || c.current == nullptr || c.current->kernel_code != 0) {
+    if (site == 0) ++d->lk_other;
+    return n;
+  }
+  static constexpr uint32_t kPart[5] = {0, kLkDecision, kLkStop, kLkSave, kLkRedrive};
+  if (site < 5 && d->lk0 <= now) Add(d->h[kPart[site]], now - d->lk0);
+  return n;
+}
+#endif
+
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+// ThreadPreemptCheck's switch test. DtWake marks a wake in its interrupt and
+// the next interrupt's entry unmarks it, so a test with the mark set is at
+// the waking interrupt's end (none comes when the CPU was idle there).
+bool DtWouldSwitch(Cpu& c) {
+  const bool sw = RqWouldSwitch(&c.rq);
+  DtCpu* d = Dt(c);
+  if (d != nullptr && d->wake_eval != 0) {
+    d->wake_eval = 0;
+    ++d->wake_tests;
+    if (sw) ++d->wake_switch_now;
+  }
+  return sw;
+}
+#endif
 
 void DtLookup(Cpu& c) {
   if (DtCpu* d = Dt(c)) d->t1 = rdtsc();
@@ -174,7 +288,21 @@ bool DtDriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
   d->t3 = 0;
   d->out = 0;
   if (c.drive_cycle_armed != 0) ++d->cycle_in;
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+  d->deep = t->stack_top - frame[3] >= kShallowBytes ? 1 : 0;
+  {
+    uint64_t ctl[2];
+    const uint64_t a = rdtsc();
+    (void)SccNextSafePoints(frame[0], ctl, 2);
+    const uint64_t b = rdtsc();
+    if (a <= b) Add(d->h[kLkControl], b - a);
+  }
+  d->site = 1;
+#endif
   const bool taken = DriveStart(c, t, frame, rbp);
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+  d->site = 0;
+#endif
   d->t2 = rdtsc();
   d->t1f = d->t1;
   if (taken && c.drive_active != 0) {
@@ -220,6 +348,10 @@ void DtWake(SccTcb* t) {
   if (d.wake_t != nullptr) ++d.wakes_off_cpu;  // the last one ran elsewhere: t blocked again unseen here
   d.wake_t = t;
   d.wake_t0 = d.irq;
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+  d.wake_irqs0 = d.irqs;
+  d.wake_eval = 1;
+#endif
   if (gCpus[i].drive_cycle_armed != 0) ++d.wake_cycle_in;
   ++d.wakes;
 }
@@ -229,12 +361,22 @@ void DtSwitch(Cpu& c, SccTcb* t) {
   if (d == nullptr) return;
   const uint64_t t4 = rdtsc();
   if (d->first == 0) d->first = t4;
+#if defined(KRAKEN_DTIME_DRIVER) && KRAKEN_DTIME_DRIVER
+  if (t != nullptr && t == gParkTestThread && gDtDriverMarks == 0 && ThreadMarkDriverTcb(c, t)) ++gDtDriverMarks;
+#endif
   if (t == d->wake_t && t != nullptr) {
     d->wake_t = nullptr;
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+    d->wake_eval = 0;
+#endif
     if (d->wake_t0 <= t4) {
       const bool drive = d->kind == kDrive && d->out == 1 && d->t3 != 0;
       const bool imm = d->kind == kImm && d->out == 1;
       Add(d->h[drive ? kWakeDrive : imm ? kWakeImm : kWakeOther], t4 - d->wake_t0);
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+      // The waking interrupt counted itself (DtIrq before DtWake): 0 when main runs at its end.
+      Add(d->h[kWakeIrqs], d->irqs - d->wake_irqs0);
+#endif
     } else {
       ++d->order_bad;
     }
@@ -251,6 +393,9 @@ void DtSwitch(Cpu& c, SccTcb* t) {
     ++d->imm;
     if (d->t0 > t4) { ++d->order_bad; return; }
     Add(d->h[kImmediate], t4 - d->t0);
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+    Add(d->h[d->deep != 0 ? kImmDeep : kImmShallow], t4 - d->t0);
+#endif
   } else if (kind == kDrive && out == 1 && d->t3 != 0) {
     if (!(d->t0 <= d->t1f && d->t1f <= d->t2 && d->t2 <= d->t3 && d->t3 <= t4)) {
       ++d->order_bad;
@@ -263,6 +408,10 @@ void DtSwitch(Cpu& c, SccTcb* t) {
     Add(d->h[kRunToStop], d->t3 - d->t2);
     Add(d->h[kStopSwitch], t4 - d->t3);
     Add(d->h[kDriveTotal], t4 - d->t0);
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+    Add(d->h[d->deep != 0 ? kTotalDeep : kTotalShallow], t4 - d->t0);
+    Add(d->h[c.drive_redrives != d->redrive0 ? kRunStopRe : kRunStop0], d->t3 - d->t2);
+#endif
   } else if (kind == kDrive && out == 1) {
     ++d->redrive_save;
     if (d->t0 > t4) { ++d->order_bad; return; }
@@ -321,6 +470,9 @@ void DtReport() {
   Show("), ticks per second ", gTicksPerSecond);
   Show(", skipped hooks ", gDtSkipped);
   DisplayString("\n");
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+  uint64_t p999[kParts] = {};
+#endif
   for (uint32_t p = 0; p < kParts; ++p) {
     Hist& m = gMerged;
     m.n = m.sum = m.least = m.worst = 0;
@@ -343,6 +495,9 @@ void DtReport() {
     Show(", p99.9 ", m.n != 0 ? Quantile(m, 999, 1000) : 0);
     Show(", worst ", m.worst);
     DisplayString("\n");
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+    p999[p] = m.n != 0 ? Quantile(m, 999, 1000) : 0;
+#endif
   }
   const char* const name[12] = {"dtime: drives ", ", stops ", ", immediate ", ", routine ends ", ", re-drive saves ",
                                 ", trampolines ", ", re-driven ", ", abandoned ", ", other switches ",
@@ -362,11 +517,41 @@ void DtReport() {
   // this report (the lines printed before it at the unit's end are included; they take far less).
   Show("dtime: unit ticks ", start != 0 && start <= end ? end - start : 0);
   DisplayString(" (first switch to report)\n");
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+  {
+    uint64_t tests = 0, now = 0;
+    for (uint32_t j = 0; j < rec; ++j) {
+      tests += gDt[j].wake_tests;
+      now += gDt[j].wake_switch_now;
+    }
+    const SccTcb* m = gParkTestThread;
+    const bool drv = m != nullptr && (m->rq.meta & kRqDriver) != 0;
+    Show("dtime: wake switch at once ", now);
+    Show(" of tests ", tests);
+    DisplayString(drv ? ", main driver yes" : ", main driver no");
+    Show(", weight ", m != nullptr ? m->rq.weight : 0);
+    Show(", request ", m != nullptr ? m->rq.request : 0);
+    Show(", marks ", gDtDriverMarks);
+    DisplayString("\n");
+  }
+#endif
 #if defined(KRAKEN_DTIME_LINE_TEST) && KRAKEN_DTIME_LINE_TEST
   Show("dtime: line kicks ", OrdLoad64(&gDtLineKicks));
   Show(", handler runs ", gDtLineEnv.runs);
   Show(", line runs ", gDtLine != nullptr ? gDtLine->runs : 0);
   DisplayString("\n");
+#endif
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+  {
+    uint64_t other = 0;
+    for (uint32_t j = 0; j < rec; ++j) other += gDt[j].lk_other;
+    Show("KRAKEN DTIME SPLIT SUMMARY: lookup p99.9 decision ", p999[kLkDecision]);
+    Show(" / stop ", p999[kLkStop]);
+    Show(" / save ", p999[kLkSave]);
+    Show(" / control ", p999[kLkControl]);
+    Show(" (hex ticks), untimed ", other);
+    DisplayString("\n");
+  }
 #endif
 }
 

@@ -679,7 +679,7 @@ extern "C" void ThreadPreemptCheck(const uint64_t* frame, uint64_t work KRAKEN_D
   bool renewed = RqCharge(&c.rq, rdtsc());  // before any join: V counts its service
   if (wake) DrainWakes(c);
   if (renewed || c.slice_entry.queued == 0) ArmSlice(c); KRAKEN_DRIVE_CONTINUE(c, t, frame);
-  if (!RqWouldSwitch(&c.rq) KRAKEN_STOP_FORCED) return;
+  if (!KRAKEN_DT_WOULD_SWITCH(c) KRAKEN_STOP_FORCED) return;
 #if KRAKEN_THREAD_NEG == 3
   // THREAD_NEG=no_preempt: the self-test's negative control never preempts.
   return;
@@ -1167,7 +1167,7 @@ int RseqWindowAt(uint64_t a) {
    With 0, out[0] is rip exactly when the thread is at a safe point. */
 int DriveStops(Cpu& c, uint64_t rip, uint64_t rbp, uint64_t rsp, uint64_t* out) {
   out[0] = 0;
-  int n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2); KRAKEN_DT_LOOKUP(c)
+  int n = KRAKEN_DT_LK(c, 0, SccNextSafePointsForThread(rip, rbp, rsp, out, 2)); KRAKEN_DT_LOOKUP(c)
   if (n > 0) {  // no breakpoint in a window (rseq_x64.h): dropped, counted
     int k = 0;
     for (int i = 0; i < n; ++i) {
@@ -1213,7 +1213,7 @@ void DriveContinue(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
     return;
   }
   ++c.drive_redrives;
-  uint64_t out[2];
+  uint64_t out[2]; KRAKEN_DT_SITE(c, 4)
   int n = DriveStops(c, rip, rbp, rsp, out);
   if (n > 0) {
     DriveArm(c, out, n);
@@ -1317,7 +1317,7 @@ extern "C" void DriveStop(const uint64_t* frame, uint64_t rbp) {
   // The stop must be a listed safe point for a thread at rip (case 3 of
   // SccNextSafePoints: the answer is {rip}); the switch saves it there.
   uint64_t here[2];
-  if (SccNextSafePointsForThread(rip, rbp, rsp, here, 2) != 1 ||
+  if (KRAKEN_DT_LK(c, 2, SccNextSafePointsForThread(rip, rbp, rsp, here, 2)) != 1 ||
       here[0] != rip) {
     DisplayString("drive: a stop that is not a safe point: rip ");
     DisplayUint64(rip); KRAKEN_DRIVE_STOP_DIAG(t, rip, rbp, rsp);
@@ -1344,7 +1344,7 @@ void DriveSavedPreempted(Cpu& c, SccTcb* t) {
   if ((KRAKEN_AT_SP_WORD(t) & 1) == 0) return;
   ++c.drive_sp_saves;
   uint64_t here[2];
-  if (SccNextSafePointsForThread(t->rip, t->gprs.rbp, t->gprs.rsp, here, 2) != 1 || here[0] != t->rip) {
+  if (KRAKEN_DT_LK(c, 3, SccNextSafePointsForThread(t->rip, t->gprs.rbp, t->gprs.rsp, here, 2)) != 1 || here[0] != t->rip) {
     ++c.drive_sp_bad;
     KRAKEN_AT_SP_WORD(t) &= ~uint64_t{1};
   }
@@ -3245,3 +3245,22 @@ SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg) {
   Xadd64(&gLive, ~uint64_t{0});
   return t;
 }
+
+#if defined(KRAKEN_DTIME_DRIVER) && KRAKEN_DTIME_DRIVER
+/* DTIME_DRIVER=1 (build.sh; drive_timing_x64.cc, DtSwitch): ThreadMarkDriver's
+   marking for t, the thread Resume is switching c to (interrupts masked;
+   Resume arms the slice after). False when t is not c's queue's running
+   node (not marked; tried again at its next switch in). The unit is not
+   changed. DTIME_DRIVER_NEG=no_mark, a negative control, leaves t as it
+   is, so its report says "driver no". */
+bool ThreadMarkDriverTcb(Cpu& c, SccTcb* t) {
+  if (c.rq.curr != &t->rq) return false;
+#if !(defined(KRAKEN_DTIME_DRIVER_NEG) && KRAKEN_DTIME_DRIVER_NEG == 1)
+  if ((t->rq.meta & kRqDriver) != 0) return true;
+  RqCharge(&c.rq, rdtsc());
+  RqSetParams(&c.rq, &t->rq, kDriverWeight, UsTicks(kDriverRequestUs));
+  t->rq.meta |= kRqDriver;
+#endif
+  return true;
+}
+#endif

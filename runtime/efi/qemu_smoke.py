@@ -671,11 +671,28 @@ DTIME_LINE = False
 # --dtime-line-neg (with --dtime-line): DTIME_LINE_NEG=no_mark's image (-dlineneg1): no wake is measured, so a
 # row with --dtime-min-wakes must FAIL.
 DTIME_LINE_NEG = False
+# --dtime-split (with --drive-timing): DTIME_SPLIT=1's image (-dsplit, after -dline; build.sh), a diagnostic one:
+# eleven more parts (DTIME_SPLIT_PARTS) and "KRAKEN DTIME SPLIT SUMMARY: ..." after the dtime lines. Checked: the
+# shallow and deep totals add up to drive total and immediate total, the run-to-stop split to the stops and its
+# re-driven part to the re-driven count, the stop re-checks to every stop on every CPU (when all are recorded),
+# and with always or in-cycle a decision lookup and a control at least.
+DTIME_SPLIT = False
+# --dtime-wake: DTIME_WAKE=1's image (-dwake, after -dsplit): one more part, "dtime: wake interrupts: ...", whose
+# count is the wakes run, and "dtime: wake switch at once S of tests T, main driver yes|no, weight W, request Q,
+# marks M" with S <= T <= the wakes. --dtime-driver: DTIME_DRIVER=1's (-ddriver instead of -dwake): the same, and
+# main a driver, marked once. --dtime-driver-neg (with --dtime-driver): DTIME_DRIVER_NEG=no_mark's image
+# (-ddriverneg1): main is not marked, so the row must FAIL.
+DTIME_WAKE = False
+DTIME_DRIVER = False
+DTIME_DRIVER_NEG = False
 # --slice-us N: SLICE_US=N's image (-slice<N>, before -dtime; build.sh), N one of 50 100 200 250 500.
 SLICE_US = 1000
 DTIME_PARTS = ("drive entry-lookup", "drive arm", "drive run-to-stop", "drive stop-switch", "drive total",
                "immediate total", "routine-end total", "re-drive-save total",
                "wake via drive", "wake immediate", "wake other")
+DTIME_SPLIT_PARTS = ("lookup decision", "lookup stop re-check", "lookup save re-check", "lookup re-drive",
+                     "lookup pc-only control", "drive total shallow", "drive total deep", "immediate shallow",
+                     "immediate deep", "run-to-stop 0 re-drives", "run-to-stop re-driven")
 
 
 def dtime_check(serial):
@@ -683,7 +700,8 @@ def dtime_check(serial):
     head = re.search(r"^dtime: cpus ([0-9a-f]+) \(recorded ([0-9a-f]+)\), ticks per second ([0-9a-f]+), "
                      r"skipped hooks ([0-9a-f]+)$", serial, re.M)
     parts = {}
-    for name in DTIME_PARTS:
+    names = DTIME_PARTS + (DTIME_SPLIT_PARTS if DTIME_SPLIT else ()) + (("wake interrupts",) if DTIME_WAKE else ())
+    for name in names:
         m = re.search(r"^dtime: %s: n ([0-9a-f]+), least ([0-9a-f]+), mean ([0-9a-f]+), median ([0-9a-f]+), "
                       r"p99\.9 ([0-9a-f]+), worst ([0-9a-f]+)$" % re.escape(name), serial, re.M)
         if m:
@@ -697,8 +715,8 @@ def dtime_check(serial):
     wake = re.search(r"^dtime: timer wakes ([0-9a-f]+), not blocked ([0-9a-f]+), in a cycle ([0-9a-f]+), "
                      r"run off the boot CPU ([0-9a-f]+), pending at the end ([0-9a-f]+)$", serial, re.M)
     unit = re.search(r"^dtime: unit ticks ([0-9a-f]+) \(first switch to report\)$", serial, re.M)
-    if head is None or cnt is None or every is None or wake is None or unit is None or len(parts) != len(DTIME_PARTS):
-        return False, ["dtime: lines missing (%d of %d parts)" % (len(parts), len(DTIME_PARTS))]
+    if head is None or cnt is None or every is None or wake is None or unit is None or len(parts) != len(names):
+        return False, ["dtime: lines missing (%d of %d parts)" % (len(parts), len(names))]
     cpus, rec = int(head.group(1), 16), int(head.group(2), 16)
     c = [int(cnt.group(k), 16) for k in range(1, 13)]
     stops, order_bad, no_t0 = c[1], c[9], c[10]
@@ -724,6 +742,31 @@ def dtime_check(serial):
               taken is not None and int(taken.group(1), 16) == lruns)
     else:
         ok = ok and lk is None
+    summ = re.search(r"^KRAKEN DTIME SPLIT SUMMARY: lookup p99\.9 decision ([0-9a-f]+) / stop ([0-9a-f]+) / "
+                     r"save ([0-9a-f]+) / control ([0-9a-f]+) \(hex ticks\), untimed ([0-9a-f]+)$", serial, re.M)
+    if DTIME_SPLIT:
+        n = {k: parts[k][0] for k in DTIME_SPLIT_PARTS}
+        ok = (ok and summ is not None and n["drive total shallow"] + n["drive total deep"] == stops and
+              n["immediate shallow"] + n["immediate deep"] == c[2] and
+              n["run-to-stop 0 re-drives"] + n["run-to-stop re-driven"] == stops and
+              n["run-to-stop re-driven"] == c[6])
+        if rec == cpus:
+            ok = ok and n["lookup stop re-check"] == int(every.group(1), 16)
+        if DRIVE in ("always", "in-cycle"):
+            ok = ok and n["lookup decision"] > 0 and n["lookup pc-only control"] > 0
+    else:
+        ok = ok and summ is None
+    ws = re.search(r"^dtime: wake switch at once ([0-9a-f]+) of tests ([0-9a-f]+), main driver (yes|no), "
+                   r"weight ([0-9a-f]+), request ([0-9a-f]+), marks ([0-9a-f]+)$", serial, re.M)
+    if DTIME_WAKE:
+        ok = (ok and ws is not None and parts["wake interrupts"][0] == woke and
+              int(ws.group(1), 16) <= int(ws.group(2), 16) <= wakes)
+        if DTIME_DRIVER:
+            ok = ok and ws is not None and ws.group(3) == "yes" and int(ws.group(6), 16) == 1
+        else:
+            ok = ok and ws is not None and ws.group(3) == "no" and int(ws.group(6), 16) == 0
+    else:
+        ok = ok and ws is None
     if DRIVE == "never":
         ok = ok and c[0] == 0 and stops == 0 and c[2] > 0
     elif DRIVE == "always":
@@ -733,6 +776,12 @@ def dtime_check(serial):
                                                        wakes, woke, DTIME_MIN_WAKES, "ok" if ok else "WRONG")]
     lines += ["dtime: %s: n %d least %d median %d p99.9 %d worst %d ticks" % (k, v[0], v[1], v[3], v[4], v[5])
               for k, v in parts.items() if v[0]]
+    if ws is not None:
+        lines += ["dtime: wake switch at once %d of tests %d, main driver %s, weight %d, request %d, marks %d"
+                  % (int(ws.group(1), 16), int(ws.group(2), 16), ws.group(3), int(ws.group(4), 16),
+                     int(ws.group(5), 16), int(ws.group(6), 16))]
+    if summ is not None:
+        lines += [summ.group(0)]
     return ok, lines
 DRIVE_LINE5 = (r"^drive: sched slices ([0-9a-f]+), blocks ([0-9a-f]+), interrupt-end starts ([0-9a-f]+), "
                r"dispatch arms ([0-9a-f]+), return arms ([0-9a-f]+), nothing to arm ([0-9a-f]+), watchdog checks ([0-9a-f]+), "
@@ -1303,6 +1352,9 @@ def image_dir(isa, nic):
                         ("-sched" if SCHED_DRIVE else "") + {0: "", 1: "-wdkspin", 2: "-wdkspin2"}[SCHED_WD_KSPIN] +
                         ("-slice%d" % SLICE_US if SLICE_US != 1000 else "") + ("-dtime" if DRIVE_TIMING else "") +
                         ("-dline" if DTIME_LINE else "") + ("-dlineneg1" if DTIME_LINE_NEG else "") +
+                        ("-dsplit" if DTIME_SPLIT else "") +
+                        ("-ddriver" if DTIME_DRIVER else "-dwake" if DTIME_WAKE else "") +
+                        ("-ddriverneg1" if DTIME_DRIVER_NEG else "") +
                         ("-nouperms" if isa == "x64" and not UNIT_PERMS else "") +
                         ("-upermtest%d" % UNIT_PERM_TEST if UNIT_PERM_TEST else "") +
                         ("-upneg%d" % UNIT_PERMS_NEG if UNIT_PERMS_NEG in (1, 2) else "") +  # 3: the default image
@@ -4093,7 +4145,10 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if SCHED_DRIVE:
             drive_rows += r"drive: sched [^\n]*\s+"
         if DRIVE_TIMING:
-            drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % (17 if DTIME_LINE else 16)
+            drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % ((17 if DTIME_LINE else 16) + (11 if DTIME_SPLIT else 0) +
+                                                        (2 if DTIME_WAKE else 0))
+            if DTIME_SPLIT:
+                drive_rows += r"KRAKEN DTIME SPLIT SUMMARY: [^\n]*\s+"
         if PHASE:
             drive_rows += r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+phase: queued [^\n]*\s+"
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
@@ -5157,6 +5212,15 @@ def main():
     if "--dtime-line" in args:
         args.remove("--dtime-line")
         globals()["DTIME_LINE"] = True
+    for flag, name in (("--dtime-split", "DTIME_SPLIT"), ("--dtime-wake", "DTIME_WAKE"),
+                       ("--dtime-driver-neg", "DTIME_DRIVER_NEG"), ("--dtime-driver", "DTIME_DRIVER")):
+        if flag in args:
+            args.remove(flag)
+            globals()[name] = True
+    if DTIME_DRIVER:
+        globals()["DTIME_WAKE"] = True
+    if DTIME_DRIVER_NEG and not DTIME_DRIVER:
+        sys.exit("qemu_smoke: --dtime-driver-neg goes with --dtime-driver")
     global PHASE, PHASE_NEG, PHASE_MIN_FLIPS, PHASE_FLIPS, PHASE_FLIP_US, PHASE_EAGER
     if "--phase-eager" in args:
         args.remove("--phase-eager")
@@ -5200,6 +5264,8 @@ def main():
         globals()["DRIVE_TIMING"] = True
         if DRIVE is None:
             sys.exit("qemu_smoke: --drive-timing needs --drive, --drive-never or --drive-in-cycle")
+    if (DTIME_SPLIT or DTIME_WAKE) and not DRIVE_TIMING:
+        sys.exit("qemu_smoke: --dtime-split, --dtime-wake and --dtime-driver need --drive-timing")
     if "--drive-min-stops" in args:
         k = args.index("--drive-min-stops")
         DRIVE_MIN_STOPS = int(args[k + 1])

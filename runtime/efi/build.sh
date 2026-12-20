@@ -699,6 +699,22 @@
 #         wake line (qemu_smoke.py --dtime-line). DTIME_LINE_NEG=no_mark (with
 #         DTIME_LINE=1; -dlineneg1): the handler's unpark skips the wake mark, so
 #         a row with --dtime-min-wakes must FAIL.
+# DTIME_SPLIT=1 (x64; with DRIVE_TIMING=1; -dsplit, after -dline): a diagnostic
+#         image (its totals are not of record: the control below lengthens each
+#         decision): every lookup on the drive's path timed by its site, the
+#         pc-only lookup at each decision as a control, the drive and immediate
+#         totals by stack depth (64 KiB), run-to-stop by re-drive; eleven more
+#         "dtime: ..." lines and "KRAKEN DTIME SPLIT SUMMARY: ..."
+#         (qemu_smoke.py --dtime-split).
+# DTIME_WAKE=1 (x64; with DRIVE_TIMING=1 and PARK_TEST_TICKS; -dwake, after
+#         -dsplit): per measured wake, the interrupts from the waking one to
+#         main's run ("dtime: wake interrupts: ...") and "dtime: wake switch at
+#         once ..." (the queue's switch test at the waking interrupt's end;
+#         main's queue parameters). DTIME_DRIVER=1 (implies DTIME_WAKE;
+#         -ddriver instead of -dwake) also marks main a driver at its first
+#         switch in (thread_x64.cc ThreadMarkDriverTcb, as ThreadMarkDriver);
+#         DTIME_DRIVER_NEG=no_mark (-ddriverneg1) leaves it unmarked, so the
+#         report says "main driver no" (qemu_smoke.py --dtime-driver[-neg]).
 # SLICE_US=N (x64; a measurement build; default 1000; one of 50, 100, 200, 250,
 #         500, 1000; -slice<N> unless 1000) sets the slice and an ordinary
 #         thread's request (thread_x64.cc kSliceUs; the lag bound is 50
@@ -1794,6 +1810,25 @@ fi
 if [ "$DTIME_LINE_NEG_N" != 0 ] && [ "$DTIME_LINE" != 1 ]; then
   echo "DTIME_LINE_NEG goes with DTIME_LINE=1" >&2; exit 2
 fi
+DTIME_SPLIT=${DTIME_SPLIT:-0}
+case "$DTIME_SPLIT" in 0|1) ;; *) echo "DTIME_SPLIT: 0 or 1, not $DTIME_SPLIT" >&2; exit 2 ;; esac
+if [ "$DTIME_SPLIT" = 1 ] && [ "$DRIVE_TIMING" != 1 ]; then
+  echo "DTIME_SPLIT=1 goes with DRIVE_TIMING=1" >&2; exit 2
+fi
+DTIME_DRIVER=${DTIME_DRIVER:-0}
+case "$DTIME_DRIVER" in 0|1) ;; *) echo "DTIME_DRIVER: 0 or 1, not $DTIME_DRIVER" >&2; exit 2 ;; esac
+DTIME_DRIVER_NEG=${DTIME_DRIVER_NEG:-none}
+case "$DTIME_DRIVER_NEG" in none) DTIME_DRIVER_NEG_N=0 ;; no_mark) DTIME_DRIVER_NEG_N=1 ;;
+  *) echo "DTIME_DRIVER_NEG: none or no_mark, not $DTIME_DRIVER_NEG" >&2; exit 2 ;; esac
+if [ "$DTIME_DRIVER_NEG_N" != 0 ] && [ "$DTIME_DRIVER" != 1 ]; then
+  echo "DTIME_DRIVER_NEG goes with DTIME_DRIVER=1" >&2; exit 2
+fi
+DTIME_WAKE=${DTIME_WAKE:-0}
+case "$DTIME_WAKE" in 0|1) ;; *) echo "DTIME_WAKE: 0 or 1, not $DTIME_WAKE" >&2; exit 2 ;; esac
+[ "$DTIME_DRIVER" = 1 ] && DTIME_WAKE=1
+if [ "$DTIME_WAKE" = 1 ] && { [ "$DRIVE_TIMING" != 1 ] || [ "${PARK_TEST_TICKS:-0}" = 0 ]; }; then
+  echo "DTIME_WAKE=1 and DTIME_DRIVER=1 go with DRIVE_TIMING=1 and PARK_TEST_TICKS" >&2; exit 2
+fi
 if [ "$THREAD_NEG_N" = 1 ] && [ "$THREAD_SELFTEST" != 2 ]; then
   echo "THREAD_NEG=skip_r12 goes with THREAD_SELFTEST=2" >&2; exit 2
 fi
@@ -2799,6 +2834,21 @@ isa_config() {
         if [ "$DTIME_LINE_NEG_N" != 0 ]; then
           d=$d-dlineneg$DTIME_LINE_NEG_N
           cflags+=("-DKRAKEN_DTIME_LINE_TEST_NEG=$DTIME_LINE_NEG_N")
+        fi
+      fi
+      if [ "$DTIME_SPLIT" = 1 ]; then
+        d=$d-dsplit
+        cflags+=("-DKRAKEN_DTIME_SPLIT=1")
+      fi
+      if [ "$DTIME_WAKE" = 1 ]; then
+        [ "$DTIME_DRIVER" = 1 ] && d=$d-ddriver || d=$d-dwake
+        cflags+=("-DKRAKEN_DTIME_WAKE=1")
+        if [ "$DTIME_DRIVER" = 1 ]; then
+          cflags+=("-DKRAKEN_DTIME_DRIVER=1")
+          if [ "$DTIME_DRIVER_NEG_N" != 0 ]; then
+            d=$d-ddriverneg$DTIME_DRIVER_NEG_N
+            cflags+=("-DKRAKEN_DTIME_DRIVER_NEG=$DTIME_DRIVER_NEG_N")
+          fi
         fi
       fi
     fi

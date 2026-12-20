@@ -758,6 +758,42 @@ void DtLineKick(volatile uint32_t* lapic);
 #define KRAKEN_DT_TICK_WAKE(t, lapic) KRAKEN_DT_WAKE(t) SccRtUnpark(t);
 #endif
 
+// DTIME_SPLIT=1 (build.sh; with DRIVE_TIMING=1): each lookup on the drive's
+// path timed by its site (drive_timing_x64.cc): DriveStops at the decision
+// (site 1, set by DtDriveStart) and at a re-drive (4, DriveContinue),
+// DriveStop's re-check (2) and DriveSavedPreempted's (3). KRAKEN_DT_LK
+// wraps the lookup's call (site 0: the one its caller set, then cleared);
+// without DTIME_SPLIT it is the call itself.
+#if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
+struct Cpu;  // x64.h
+void DtLkBegin(Cpu& c);
+int DtLkEnd(Cpu& c, uint32_t site, int n);
+void DtSite(Cpu& c, uint32_t site);
+#define KRAKEN_DT_LK(c, site, call) (DtLkBegin(c), DtLkEnd(c, site, (call)))
+#define KRAKEN_DT_SITE(c, site) DtSite(c, site);
+#else
+#define KRAKEN_DT_LK(c, site, call) call
+#define KRAKEN_DT_SITE(c, site)
+#endif
+
+// DTIME_WAKE=1 (build.sh; with DRIVE_TIMING=1 and PARK_TEST_TICKS; implied by
+// DTIME_DRIVER=1): per wake of the unit's main thread, the boot CPU's ticks
+// from the wake to its run, and whether the queue would switch at the
+// waking interrupt's end (ThreadPreemptCheck's test, KRAKEN_DT_WOULD_SWITCH;
+// without it, the test itself). DTIME_DRIVER=1 also marks main a driver at
+// its first switch in (ThreadMarkDriverTcb, thread_x64.cc).
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+struct Cpu;  // x64.h
+bool DtWouldSwitch(Cpu& c);
+#define KRAKEN_DT_WOULD_SWITCH(c) DtWouldSwitch(c)
+#else
+#define KRAKEN_DT_WOULD_SWITCH(c) RqWouldSwitch(&c.rq)
+#endif
+#if defined(KRAKEN_DTIME_DRIVER) && KRAKEN_DTIME_DRIVER
+struct Cpu;  // x64.h
+bool ThreadMarkDriverTcb(Cpu& c, SccTcb* t);
+#endif
+
 // The phase handshake (phase_x64.h): KRAKEN_PHASE_DISPATCH, _START, _REPORT; empty without PHASE_HS=1 (build.sh). Last, so that
 // no line above moves.
 #include "phase_x64.h"
