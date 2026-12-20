@@ -487,3 +487,13 @@ extern "C" void DebugSetActiveStatus() {
                      0xFFFFFFFF, kProcColors[index % 8]);
 #endif
 }
+
+#if defined(KRAKEN_BOARD_GFX_WIN) && KRAKEN_BOARD_GFX_WIN == 2
+/* The window test's console (gfx_win_x64.inc): the 8x16 glyph of code point
+   c, 16 bytes top row first, or of '?' (nullptr when the font has neither,
+   or the glyph is 16 wide). */
+const unsigned char* DisplayGlyph8x16(uint32_t c) {
+  GlyphBits g = GetBitsForCharacter(c);
+  return g.is_double ? nullptr : g.bits;
+}
+#endif

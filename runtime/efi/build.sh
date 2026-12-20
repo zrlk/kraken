@@ -917,7 +917,14 @@
 #         (gfxdev --scanout-write must flag it); 4
 #         sends a SCHED_CONTEXT after the disable (the model must flag it).
 #         GB7_SHORT=1 (QEMU rows, directory suffix -short) runs the same
-#         script in fewer, larger steps.
+#         script in fewer, larger steps. BOARD_GFX_WIN=2 (suffix -win-con)
+#         adds a console window on top: text rendered by the CPU from the
+#         font into a surface in the GuC window and copied in by the copy
+#         engine, a static ping line, and scripted key presses (HID usage
+#         codes, as the pointer mailbox delivers them) typed into the prompt
+#         line; each line is printed and the probes cover the console.
+#         GB7_TEST=5 (console only) ignores the shift key; 6 renders each
+#         changed line one row low (the probes must fail).
 # BOARD_GFX_CURSOR=1 (only with BOARD_GFX_FLIP=1 and GB2_TEST=0) builds the
 #         cursor test image instead (stub/gfx_cursor_x64.inc, directory
 #         -gfxflip-cursor): after the aperture test, plane 1 gives up the top
@@ -1237,19 +1244,22 @@ if [ "$BOARD_GFX_RCS" = 1 ] && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0
   echo "BOARD_GFX_RCS=1: only with BOARD_GFX_GUC=1 and GB5_TEST=0 (a test image; the product path is IMG-B)" >&2; exit 2
 fi
 BOARD_GFX_WIN=${BOARD_GFX_WIN:-0}
-case "$BOARD_GFX_WIN" in 0|1) ;; *) echo "BOARD_GFX_WIN: 0 or 1, not $BOARD_GFX_WIN" >&2; exit 2 ;; esac
+case "$BOARD_GFX_WIN" in 0|1|2) ;; *) echo "BOARD_GFX_WIN: 0, 1 or 2, not $BOARD_GFX_WIN" >&2; exit 2 ;; esac
 GB7_TEST=${GB7_TEST:-0}
-case "$GB7_TEST" in 0|1|2|3|4) ;; *) echo "GB7_TEST: 0 to 4, not $GB7_TEST" >&2; exit 2 ;; esac
-if [ "$BOARD_GFX_WIN" = 1 ] && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ] || [ "$BOARD_GFX_RCS" = 1 ]; }; then
-  echo "BOARD_GFX_WIN=1: only with BOARD_GFX_GUC=1 and GB5_TEST=0, not with BOARD_GFX_RCS (a test image; the product path is a driver unit)" >&2; exit 2
+case "$GB7_TEST" in 0|1|2|3|4|5|6) ;; *) echo "GB7_TEST: 0 to 6, not $GB7_TEST" >&2; exit 2 ;; esac
+if [ "$BOARD_GFX_WIN" != 0 ] && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ] || [ "$BOARD_GFX_RCS" = 1 ]; }; then
+  echo "BOARD_GFX_WIN=$BOARD_GFX_WIN: only with BOARD_GFX_GUC=1 and GB5_TEST=0, not with BOARD_GFX_RCS (a test image; the product path is a driver unit)" >&2; exit 2
 fi
 GB7_SHORT=${GB7_SHORT:-0}
 case "$GB7_SHORT" in 0|1) ;; *) echo "GB7_SHORT: 0 or 1, not $GB7_SHORT" >&2; exit 2 ;; esac
-if [ "$GB7_SHORT" != 0 ] && [ "$BOARD_GFX_WIN" != 1 ]; then
-  echo "GB7_SHORT=$GB7_SHORT: only with BOARD_GFX_WIN=1" >&2; exit 2
+if [ "$GB7_SHORT" != 0 ] && [ "$BOARD_GFX_WIN" = 0 ]; then
+  echo "GB7_SHORT=$GB7_SHORT: only with BOARD_GFX_WIN=1 or 2" >&2; exit 2
 fi
-if [ "$GB7_TEST" != 0 ] && [ "$BOARD_GFX_WIN" != 1 ]; then
-  echo "GB7_TEST=$GB7_TEST: only with BOARD_GFX_WIN=1" >&2; exit 2
+if [ "$GB7_TEST" != 0 ] && [ "$BOARD_GFX_WIN" = 0 ]; then
+  echo "GB7_TEST=$GB7_TEST: only with BOARD_GFX_WIN=1 or 2" >&2; exit 2
+fi
+if { [ "$GB7_TEST" = 5 ] || [ "$GB7_TEST" = 6 ]; } && [ "$BOARD_GFX_WIN" != 2 ]; then
+  echo "GB7_TEST=$GB7_TEST: only with BOARD_GFX_WIN=2 (the console)" >&2; exit 2
 fi
 if [ "$GB6_TEST" != 0 ] && [ "$BOARD_GFX_RCS" != 1 ]; then
   echo "GB6_TEST=$GB6_TEST: only with BOARD_GFX_RCS=1" >&2; exit 2
@@ -2457,11 +2467,11 @@ isa_config() {
           if [ "$GB6_TEST" != 0 ]; then d=$d-t$GB6_TEST; fi
           cflags+=(-DKRAKEN_BOARD_GFX_RCS=1 "-DKRAKEN_GB6_TEST=$GB6_TEST")
         fi
-        if [ "$BOARD_GFX_WIN" = 1 ]; then
-          d=$d-win
+        if [ "$BOARD_GFX_WIN" != 0 ]; then
+          d=$d-win; if [ "$BOARD_GFX_WIN" = 2 ]; then d=$d-con; fi
           if [ "$GB7_TEST" != 0 ]; then d=$d-t$GB7_TEST; fi
           if [ "$GB7_SHORT" != 0 ]; then d=$d-short; fi
-          cflags+=(-DKRAKEN_BOARD_GFX_WIN=1 "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT")
+          cflags+=("-DKRAKEN_BOARD_GFX_WIN=$BOARD_GFX_WIN" "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT")
         fi
       elif [ "$BOARD_GFX_CURSOR" = 1 ]; then
         d=$d-cursor
