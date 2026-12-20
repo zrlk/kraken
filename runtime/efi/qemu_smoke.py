@@ -1139,6 +1139,7 @@ def self_test():
     def k5(failed):
         return "\n".join(
             ["domains: root record 1000, record space yes",
+             "domains: held-stack cap 1000000 bytes reserved",
              "domains: K3 threads: HOME root set 1 (ok 1), spawns 0, HOME inherited 0, ACTING 0 at spawn 0"] +
             ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"] +
             ["domains: K5: %s: %s" % (c, "FAILED" if i in failed else "ok") for i, c in enumerate(DOM_K5_CHECKS)] +
