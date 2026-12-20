@@ -2084,6 +2084,44 @@ if [ "$RAW_UNIT_LINES" = 1 ] && [ "$RTL_START" != 1 ]; then
   echo "RAW_UNIT_LINES=1: only with RAW_UNIT_START=rtl8168 or fnpkg" >&2
   exit 2
 fi
+# BOARD_HID_MBOX=1 (x64; a test image, only with RAW_UNIT_START=fnpkg and
+#         RAW_UNIT_LINES=1): the HID mailbox (stub/hid_mbox_x64.h) in its own
+#         directory (-hidmbox). scc_rt_print hands every line of the unit to
+#         the mailbox's writer, which publishes the xHCI test unit's HID
+#         reports ("usb: hidgo/hrep/hdat") for the display's vblank handler,
+#         and keeps the hrep/hdat lines off the screen (the serial frames
+#         keep them); the unit's exit prints "hidmbox: ..." with the counts.
+# HID_MBOX_TEST=0|1|2|3|4 (only with BOARD_HID_MBOX=1; -mt<n>): negative
+#         controls (hid_mbox_x64.cc): 1 each report's own motion instead of
+#         the sums, 2 no second khead load, 3 the lap bound one short, 4 no
+#         protocol map.
+# HID_MBOX_SELFTEST=1 (only with BOARD_HID_MBOX=1; -mst): the key ring's
+#         self-test at the unit's first line ("hidmbox: selftest ... PASS").
+# HID_MBOX_KSTALL=N (only with BOARD_HID_MBOX=1; 1..60, default 1; -ks<N>
+#         when not 1): keys are read only every N vblanks.
+# HID_MBOX_MSTALL=N (only with BOARD_HID_MBOX=1; 1..60, default 1; -ms<N>
+#         when not 1): motion is taken only every N vblanks, so reports
+#         pile up between takes (the coalescing rows).
+BOARD_HID_MBOX=${BOARD_HID_MBOX:-0}
+HID_MBOX_TEST=${HID_MBOX_TEST:-0}
+HID_MBOX_SELFTEST=${HID_MBOX_SELFTEST:-0}
+HID_MBOX_KSTALL=${HID_MBOX_KSTALL:-1}
+HID_MBOX_MSTALL=${HID_MBOX_MSTALL:-1}
+case "$BOARD_HID_MBOX" in 0|1) ;; *) echo "BOARD_HID_MBOX: 0 or 1, not $BOARD_HID_MBOX" >&2; exit 2 ;; esac
+case "$HID_MBOX_TEST" in 0|1|2|3|4) ;; *) echo "HID_MBOX_TEST: 0, 1, 2, 3 or 4, not $HID_MBOX_TEST" >&2; exit 2 ;; esac
+case "$HID_MBOX_SELFTEST" in 0|1) ;; *) echo "HID_MBOX_SELFTEST: 0 or 1, not $HID_MBOX_SELFTEST" >&2; exit 2 ;; esac
+for v in HID_MBOX_KSTALL HID_MBOX_MSTALL; do
+  if ! [[ "${!v}" =~ ^[1-9][0-9]?$ ]] || [ "${!v}" -gt 60 ]; then
+    echo "$v: 1 to 60, not ${!v}" >&2; exit 2
+  fi
+done
+if [ "$BOARD_HID_MBOX" = 1 ]; then
+  if [ "${1:-all}" != x64 ] || [ "${RAW_UNIT_START:-none}" != fnpkg ] || [ "$RAW_UNIT_LINES" != 1 ]; then
+    echo "BOARD_HID_MBOX=1: x64 only (build.sh x64), with RAW_UNIT_START=fnpkg and RAW_UNIT_LINES=1" >&2; exit 2
+  fi
+elif [ "$HID_MBOX_TEST" != 0 ] || [ "$HID_MBOX_SELFTEST" != 0 ] || [ "$HID_MBOX_KSTALL" != 1 ] || [ "$HID_MBOX_MSTALL" != 1 ]; then
+  echo "HID_MBOX_TEST, HID_MBOX_SELFTEST, HID_MBOX_KSTALL, HID_MBOX_MSTALL: only with BOARD_HID_MBOX=1" >&2; exit 2
+fi
 RTL_FUNCTION=${RTL_FUNCTION:-}
 RTL_FUNCTION_FLAGS=(-DKRAKEN_RTL_FUNCTION=0 -DKRAKEN_RTL_FUNCTION_BUS=0
                     -DKRAKEN_RTL_FUNCTION_DEV=0 -DKRAKEN_RTL_FUNCTION_FN=0)
@@ -2409,6 +2447,17 @@ isa_config() {
       d=$d-gfxfw${BOARD_GFX_READOUT#2}  # -gfxfw, -gfxfw3
       srcs+=(gfx_fwpage_x64)
       cflags+=("-DKRAKEN_BOARD_GFX_READOUT=$BOARD_GFX_READOUT" "-DKRAKEN_GFXRO_HOLD_S=$GFXRO_HOLD_S" "-DKRAKEN_GFXRO_CYCLES=$GFXRO_CYCLES")
+    fi
+    if [ "$BOARD_HID_MBOX" = 1 ]; then
+      d=$d-hidmbox
+      if [ "$HID_MBOX_TEST" != 0 ]; then d=$d-mt$HID_MBOX_TEST; fi
+      if [ "$HID_MBOX_SELFTEST" = 1 ]; then d=$d-mst; fi
+      if [ "$HID_MBOX_KSTALL" != 1 ]; then d=$d-ks$HID_MBOX_KSTALL; fi
+      if [ "$HID_MBOX_MSTALL" != 1 ]; then d=$d-ms$HID_MBOX_MSTALL; fi
+      srcs+=(hid_mbox_x64)
+      cflags+=(-DKRAKEN_BOARD_HID_MBOX=1 "-DKRAKEN_HID_MBOX_TEST=$HID_MBOX_TEST"
+               "-DKRAKEN_HID_MBOX_SELFTEST=$HID_MBOX_SELFTEST" "-DKRAKEN_HID_MBOX_KSTALL=$HID_MBOX_KSTALL"
+               "-DKRAKEN_HID_MBOX_MSTALL=$HID_MBOX_MSTALL")
     fi
     if [ "$BOARD_GFX_FLIP" = 1 ]; then
       d=$d-gfxflip
