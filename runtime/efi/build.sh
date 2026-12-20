@@ -986,6 +986,21 @@
 #         step 3 and a kernel thread (the console thread, the one key
 #         reader) types, holds, tears down and parks; the unit's exit waits
 #         for it (GfxConsoleWait).
+#         BOARD_GFX_WIN=3 (only with BOARD_GFX_RCS=1; suffix -win-cube) is
+#         the WIN=2 scene plus a fifth window whose client, surface K, the
+#         render engine draws each frame: a cube the CPU rotates (integer
+#         sine table, no FPU), spun and then turned by a scripted drag, one
+#         render context kept across the frames (GB-6's state, render target
+#         K), K copied in and cleared by the copy engine. Each cube frame
+#         prints its visible faces and their centroids (host replay:
+#         cube_expect.py); probes check K's corners and each visible face's
+#         centroid. GB6's single-shot run comes first, unchanged.
+#         GB7_TEST=7 sets Front Winding CCW (back faces drawn: the cube
+#         probes must fail); 8 rotates the other way (the printed lines
+#         differ from the replay, the probes pass).
+#         GB7T_RCS_ONESHOT=1 (WIN=3 only, suffix -oneshot) submits each
+#         cube frame as GB-6 does: register, enable, breadcrumb, disable,
+#         deregister (the fallback that tells a kept-context failure apart).
 # BOARD_GFX_CURSOR=1 (only with BOARD_GFX_FLIP=1 and GB2_TEST=0) builds the
 #         cursor test image instead (stub/gfx_cursor_x64.inc, directory
 #         -gfxflip-cursor): after the aperture test, plane 1 gives up the top
@@ -1322,19 +1337,30 @@ if [ "$BOARD_GFX_RCS" = 1 ] && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0
   echo "BOARD_GFX_RCS=1: only with BOARD_GFX_GUC=1 and GB5_TEST=0 (a test image; the product path is IMG-B)" >&2; exit 2
 fi
 BOARD_GFX_WIN=${BOARD_GFX_WIN:-0}
-case "$BOARD_GFX_WIN" in 0|1|2) ;; *) echo "BOARD_GFX_WIN: 0, 1 or 2, not $BOARD_GFX_WIN" >&2; exit 2 ;; esac
+case "$BOARD_GFX_WIN" in 0|1|2|3) ;; *) echo "BOARD_GFX_WIN: 0 to 3, not $BOARD_GFX_WIN" >&2; exit 2 ;; esac
 GB7_TEST=${GB7_TEST:-0}
-case "$GB7_TEST" in 0|1|2|3|4|5|6) ;; *) echo "GB7_TEST: 0 to 6, not $GB7_TEST" >&2; exit 2 ;; esac
-if [ "$BOARD_GFX_WIN" != 0 ] && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ] || [ "$BOARD_GFX_RCS" = 1 ]; }; then
+case "$GB7_TEST" in 0|1|2|3|4|5|6|7|8) ;; *) echo "GB7_TEST: 0 to 8, not $GB7_TEST" >&2; exit 2 ;; esac
+if { [ "$BOARD_GFX_WIN" = 1 ] || [ "$BOARD_GFX_WIN" = 2 ]; } && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ] || [ "$BOARD_GFX_RCS" = 1 ]; }; then
   echo "BOARD_GFX_WIN=$BOARD_GFX_WIN: only with BOARD_GFX_GUC=1 and GB5_TEST=0, not with BOARD_GFX_RCS (a test image; the product path is a driver unit)" >&2; exit 2
+fi
+if [ "$BOARD_GFX_WIN" = 3 ] && { [ "$BOARD_GFX_RCS" != 1 ] || [ "$GB6_TEST" != 0 ]; }; then
+  echo "BOARD_GFX_WIN=3: only with BOARD_GFX_RCS=1 and GB6_TEST=0 (the cube window draws with GB-6's render context)" >&2; exit 2
+fi
+if { [ "$GB7_TEST" = 7 ] || [ "$GB7_TEST" = 8 ]; } && [ "$BOARD_GFX_WIN" != 3 ]; then
+  echo "GB7_TEST=$GB7_TEST: only with BOARD_GFX_WIN=3 (the cube window)" >&2; exit 2
+fi
+GB7T_RCS_ONESHOT=${GB7T_RCS_ONESHOT:-0}
+case "$GB7T_RCS_ONESHOT" in 0|1) ;; *) echo "GB7T_RCS_ONESHOT: 0 or 1, not $GB7T_RCS_ONESHOT" >&2; exit 2 ;; esac
+if [ "$GB7T_RCS_ONESHOT" = 1 ] && [ "$BOARD_GFX_WIN" != 3 ]; then
+  echo "GB7T_RCS_ONESHOT=1: only with BOARD_GFX_WIN=3" >&2; exit 2
 fi
 GB7_SHORT=${GB7_SHORT:-0}
 case "$GB7_SHORT" in 0|1) ;; *) echo "GB7_SHORT: 0 or 1, not $GB7_SHORT" >&2; exit 2 ;; esac
 if [ "$GB7_SHORT" != 0 ] && [ "$BOARD_GFX_WIN" = 0 ]; then
-  echo "GB7_SHORT=$GB7_SHORT: only with BOARD_GFX_WIN=1 or 2" >&2; exit 2
+  echo "GB7_SHORT=$GB7_SHORT: only with BOARD_GFX_WIN=1, 2 or 3" >&2; exit 2
 fi
 if [ "$GB7_TEST" != 0 ] && [ "$BOARD_GFX_WIN" = 0 ]; then
-  echo "GB7_TEST=$GB7_TEST: only with BOARD_GFX_WIN=1 or 2" >&2; exit 2
+  echo "GB7_TEST=$GB7_TEST: only with BOARD_GFX_WIN=1, 2 or 3" >&2; exit 2
 fi
 if { [ "$GB7_TEST" = 5 ] || [ "$GB7_TEST" = 6 ]; } && [ "$BOARD_GFX_WIN" != 2 ]; then
   echo "GB7_TEST=$GB7_TEST: only with BOARD_GFX_WIN=2 (the console)" >&2; exit 2
@@ -2659,6 +2685,8 @@ isa_config() {
         if [ "$BOARD_GFX_WIN" != 0 ]; then
           d=$d-win; if [ "$BOARD_GFX_WIN" = 2 ]; then d=$d-con; fi
           if [ "$GB7_KEYS" = 1 ]; then d=$d-keys; cflags+=(-DKRAKEN_GB7_KEYS=1); fi
+          if [ "$BOARD_GFX_WIN" = 3 ]; then d=$d-cube; fi
+          if [ "$GB7T_RCS_ONESHOT" = 1 ]; then d=$d-oneshot; cflags+=(-DKRAKEN_GB7T_RCS_ONESHOT=1); fi
           if [ "$GB7_TEST" != 0 ]; then d=$d-t$GB7_TEST; fi
           if [ "$GB7_SHORT" != 0 ]; then d=$d-short; fi
           cflags+=("-DKRAKEN_BOARD_GFX_WIN=$BOARD_GFX_WIN" "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT")

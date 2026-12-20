@@ -41,6 +41,17 @@
  * Each changed line is rendered again; at each hold the console's text is
  * printed and its pixels are among the probes.
  *
+ * BOARD_GFX_WIN=3 (GB-7t; needs BOARD_GFX_RCS=1, after GB-6's own run) adds
+ * a fifth window whose client, surface K (384 x 384, pages of its own, as
+ * C's), the render engine draws each frame of step 5: a cube the CPU turns
+ * (integer, a sine table of 14 fraction bits) and projects, drawn with GB-6's state into K by
+ * one render context kept across the frames (GB7T_RCS_ONESHOT=1: GB-6's
+ * register / enable / disable / deregister each frame), its breadcrumb
+ * waited for before the copy engine composes the frame, K copied in and then
+ * cleared. Each cube frame prints its visible faces and their centroids,
+ * which the host replays (cube_expect.py); the cube probes check K's corners
+ * and each visible face's centroid against the image's own vertices.
+ *
  * GB7_TEST (build.sh): 1 the windows composed in the wrong order (the
  * probes must fail); 2 the scroll by a fast copy, whose source and
  * destination overlap (the model must refuse it); 3 every frame after the
@@ -48,7 +59,10 @@
  * must flag it); 4 one SCHED_CONTEXT sent
  * after the context is disabled (the model must flag it); 5 (console) the
  * shift key ignored (the printed line differs from the script's); 6
- * (console) each changed line rendered one row low (the probes must fail).
+ * (console) each changed line rendered one row low (the probes must fail);
+ * 7 (cube) Front Winding CCW, the back faces drawn (the cube probes must
+ * fail); 8 (cube) turned the other way (the printed lines differ from the
+ * replay, the probes pass).
  */
 
 
@@ -85,16 +99,23 @@ constexpr uint32_t kDragN = KRAKEN_GB7_SHORT ? 12 : 240, kDragDx = KRAKEN_GB7_SH
                    kDragDy = KRAKEN_GB7_SHORT ? 20 : 1;
 constexpr uint32_t kScrollN = KRAKEN_GB7_SHORT ? 6 : 60, kScrollStep = 4;
 constexpr uint64_t kHold0S = 10, kHold2S = 5, kHold4S = 10;
-constexpr uint32_t kMinW = 1920, kMinH = 1080;
+constexpr uint32_t kWinMinW = 1920, kWinMinH = 1080;
 constexpr uint32_t kRingDw = kNRingPages * 1024, kFrameMaxDw = 1536;
 
 // The console (BOARD_GFX_WIN=2): 72 x 24 cells of 8 x 16 pixels in T.
-constexpr bool kCon = KRAKEN_BOARD_GFX_WIN == 2;
+constexpr bool kCon = KRAKEN_BOARD_GFX_WIN >= 2;  // WIN=3 keeps the console
 constexpr uint32_t kConCols = 72, kConRows = 24, kConW = kConCols * 8, kConH = kConRows * 16;
 constexpr uint32_t kTPitch = kConW * 4;
 constexpr uint64_t kTPages = kCon ? (uint64_t{kTPitch} * kConH + 4095) / 4096 : 0;
 constexpr uint32_t kConX = 100, kConY = 640, kConTitle = 0x00A0A040u;
 constexpr uint32_t kConFg = 0x00E0E0E0u, kConBg = 0x00101010u;
+// The cube window (BOARD_GFX_WIN=3): surface K, 384 x 384, the render
+// engine's target; pages of its own, as C's (a free stolen run on the board,
+// frames in QEMU, where the bump's block cannot hold it beside the window).
+constexpr bool kCube = KRAKEN_BOARD_GFX_WIN == 3;
+constexpr uint32_t kKW = 384, kKPitch = kKW * 4;
+constexpr uint64_t kKPages = kCube ? uint64_t{kKPitch} * kKW / 4096 : 0;
+constexpr uint32_t kCubeWX = 1460, kCubeWY = 100, kCubeTitle = 0x00808080u, kCubeBg = 0x00182028u;
 // The scripted keys: usage | modifiers << 8 (0x02 left shift).
 constexpr uint32_t kShift = 0x02u << 8;
 constexpr uint32_t kKeys[] = {
@@ -119,9 +140,32 @@ struct Pages {
   uint64_t At(uint64_t i) const { return run != 0 ? run + (i << 12) : frame[i >> 9] + ((i & 511) << 12); }
 };
 
+#if KRAKEN_BOARD_GFX_WIN == 3
+// The window test's staging pages from 2 MiB frames (WB, as Staging's): with
+// GB-6's run beside it the bump's block cannot hold them in QEMU.
+uint64_t gStageFrame, gStageUsed;
+uint32_t* WinStaging(uint64_t pages) {
+  if (gStageFrame == 0 || gStageUsed + pages > 512) {
+    gStageFrame = FrameAlloc();
+    gStageUsed = 0;
+    if (gStageFrame == 0 || pages > 512) PANIC("gb7: no frame for the window test's staging");
+  }
+  auto* w = reinterpret_cast<uint32_t*>(gStageFrame + (gStageUsed << 12));
+  gStageUsed += pages;
+  for (uint64_t i = 0; i < pages * 1024; ++i) w[i] = 0;
+  return w;
+}
+#define WIN_STAGING WinStaging
+#else
+#define WIN_STAGING Staging
+#endif
+
 struct WinRunState {
   uint64_t base, dg;  // first window page; D's first GGTT entry
   Pages d, c;
+#if KRAKEN_BOARD_GFX_WIN == 3
+  Pages k;  // the cube window's surface K
+#endif
   uint32_t w, h, pitch;
   uint32_t x[3], y[3], scroll[3], z[3];  // z: back to front
   uint32_t tail, frames, missed, max_vb, probes_ok, probes, holds_ok, holds;
@@ -131,9 +175,12 @@ struct WinRunState {
 };
 WinRunState gN;
 
-uint64_t WinPpgttPages(uint64_t b_pages) { return 3 + (2 * b_pages + kCPages + kTPages + 511) / 512; }
+uint64_t WinPpgttPages(uint64_t b_pages) { return 3 + (2 * b_pages + kCPages + kTPages + kKPages + 511) / 512; }
 uint64_t WinPages(uint64_t b_pages) { return kNPpgtt + WinPpgttPages(b_pages) + kTPages; }
 uint64_t TOff() { return kNPpgtt + WinPpgttPages(gFlip.b_pages); }  // T's first page from gN.base
+#if KRAKEN_BOARD_GFX_WIN == 3
+uint64_t VaK() { return kVaW + ((2 * gFlip.b_pages + kCPages + kTPages) << 12); }
+#endif
 // Carve: the window test's pages appended to the WC part of the window.
 void WinGrow(uint64_t b_pages) {
   gN.base = gW.l.total;
@@ -186,7 +233,7 @@ bool TakePages(const char* what, uint64_t n, Pages* p) {
 void WinPpgtt() {
   uint64_t pml4 = NPhys(kNPpgtt), pdpt = pml4 + 4096, pd = pml4 + 8192;
   uint64_t* t = reinterpret_cast<uint64_t*>(gN.ppgtt);
-  uint64_t n = 2 * gFlip.b_pages + kCPages + kTPages, pts = (n + 511) / 512;
+  uint64_t n = 2 * gFlip.b_pages + kCPages + kTPages + kKPages, pts = (n + 511) / 512;
   t[0] = pdpt | 3;
   t[512 + (kVaW >> 30)] = pd | 3;
   for (uint64_t k = 0; k < pts; ++k) t[1024 + ((kVaW >> 21) & 511) + k] = (pd + 4096 * (1 + k)) | 3;
@@ -194,6 +241,9 @@ void WinPpgtt() {
     uint64_t pa = i < gFlip.b_pages ? gFlip.b_dsm + (i << 12)
                 : i < 2 * gFlip.b_pages ? gN.d.At(i - gFlip.b_pages)
                 : i < 2 * gFlip.b_pages + kCPages ? gN.c.At(i - 2 * gFlip.b_pages)
+#if KRAKEN_BOARD_GFX_WIN == 3
+                : i >= 2 * gFlip.b_pages + kCPages + kTPages ? gN.k.At(i - 2 * gFlip.b_pages - kCPages - kTPages)
+#endif
                 : NPhys(TOff() + i - 2 * gFlip.b_pages - kCPages);
     t[1536 + i] = pa | 3;
   }
@@ -348,7 +398,7 @@ uint32_t ConPixel(uint32_t x, uint32_t y) {
   uint32_t r = y / 16, col = x / 8;
   char ch = r < kConRows ? gCon.text[r][col] : 0;
   if (ch == 0) return kConBg;
-#if KRAKEN_BOARD_GFX_WIN == 2
+#if KRAKEN_BOARD_GFX_WIN >= 2
   const unsigned char* g = DisplayGlyph8x16(static_cast<uint8_t>(ch));
   if (g == nullptr) return kConBg;
   return (g[y % 16] >> (7 - x % 8)) & 1 ? kConFg : kConBg;
@@ -375,6 +425,278 @@ void ConSay() {
     Say("'\n");
   }
 }
+
+#if KRAKEN_BOARD_GFX_WIN == 3
+// GB-7t (BOARD_GFX_WIN=3): the cube window. Each cube frame the CPU turns
+// the cube's 8 corners (integer: a sine table of 256 steps, 14 fraction bits, no FPU),
+// projects them orthographically into surface K and writes its 36
+// vertices (GB-6's format, two triangles a face) into the render engine's
+// vertex page; the render context (GB-6's state, render target K, cull
+// BACK, Front Winding CW) draws them, its breadcrumb is waited for, and
+// only then the copy engine composes the frame, K copied in as a fifth
+// window's client and cleared for the next draw (an MI_FLUSH_DW between the
+// copy and the clear, both before the frame's breadcrumb). No depth buffer:
+// the front faces of a convex solid do not overlap. The context is
+// registered once and each later frame is its ring tail and a
+// SCHED_CONTEXT, as the window context's; GB7T_RCS_ONESHOT=1 submits each
+// frame as GB-6 does (register, enable, breadcrumb, disable, deregister).
+// The sine (14 fraction bits), a quarter wave: round(16384 sin(2 pi i / 256)), i = 0..64
+// (cube_expect.py computes it again and checks it).
+constexpr int32_t kSinQ[65] = {
+    0,     402,   804,   1205,  1606,  2006,  2404,  2801,  3196,  3590,  3981,  4370,  4756,
+    5139,  5520,  5897,  6270,  6639,  7005,  7366,  7723,  8076,  8423,  8765,  9102,  9434,
+    9760,  10080, 10394, 10702, 11003, 11297, 11585, 11866, 12140, 12406, 12665, 12916, 13160,
+    13395, 13623, 13842, 14053, 14256, 14449, 14635, 14811, 14978, 15137, 15286, 15426, 15557,
+    15679, 15791, 15893, 15986, 16069, 16143, 16207, 16261, 16305, 16340, 16364, 16379, 16384};
+constexpr int32_t SinQ(uint32_t a) {
+  a &= 255;
+  return a <= 64 ? kSinQ[a] : a <= 128 ? kSinQ[128 - a] : a <= 192 ? -kSinQ[a - 128] : -kSinQ[256 - a];
+}
+constexpr int32_t CosQ(uint32_t a) { return SinQ(a + 64); }
+// Corner i at (+-kHalf) on each axis, + where bit (x 1, y 2, z 4) is set;
+// faces +x, -x, +y, -y, +z, -z (GB-6's colours, kCubeRgb), each corner
+// list counter-clockwise seen from outside, so clockwise on the screen (y
+// down) when the face is towards the viewer: Front Winding CW.
+constexpr int32_t kHalf = 100;
+constexpr uint8_t kFace[6][4] = {{1, 3, 7, 5}, {0, 4, 6, 2}, {2, 6, 7, 3}, {0, 1, 5, 4}, {4, 5, 7, 6}, {0, 2, 3, 1}};
+constexpr int32_t Cc(uint32_t i, uint32_t axis) { return (i >> axis & 1) != 0 ? 1 : -1; }
+constexpr bool FacesOutward() {
+  for (uint32_t f = 0; f < 6; ++f) {
+    uint32_t ax = f / 2;
+    int32_t sg = f % 2 == 0 ? 1 : -1, a[3] = {}, b[3] = {};
+    for (uint32_t k = 0; k < 4; ++k)
+      if (Cc(kFace[f][k], ax) != sg) return false;
+    for (uint32_t j = 0; j < 3; ++j) {
+      a[j] = Cc(kFace[f][1], j) - Cc(kFace[f][0], j);
+      b[j] = Cc(kFace[f][2], j) - Cc(kFace[f][0], j);
+    }
+    int32_t n[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    if (n[ax] * sg <= 0) return false;
+  }
+  return true;
+}
+static_assert(FacesOutward(), "every face's corners counter-clockwise seen from outside");
+// Guard band: a corner is at most kHalf * sqrt(3) (< 173.3) from K's centre
+// in any rotation; with the fixed point's floor and the 2-pixel probe margin
+// every projected vertex stays inside K's [0, 384) for every frame.
+static_assert(kHalf * 17321 / 10000 + 1 + 1 + 2 <= int32_t{kKW / 2}, "the cube stays inside K");
+// The script (step 5): spin frame s at yaw kYaw0 + kSpinStep s, pitch
+// kTilt; then the scripted drag, frame s at yaw kYaw0 + kSpinStep (kSpinN - 1)
+// + kArcYaw (s + 1), pitch kTilt + kArcPitch (s + 1) (dx: yaw, dy: pitch).
+constexpr uint32_t kSpinN = KRAKEN_GB7_SHORT ? 8 : 120, kArcN = KRAKEN_GB7_SHORT ? 6 : 60;
+constexpr uint32_t kYaw0 = 10, kTilt = 20, kSpinStep = 3, kArcYaw = 2, kArcPitch = 1;
+static_assert(kSpinN + kArcN <= 0x100, "a cube frame's breadcrumb value is its own");
+constexpr uint64_t kHold5S = 10;
+constexpr uint32_t kCrumbCubeT = 0x00D4A800u;  // + the cube frame, at kCrumbCubeOff
+#if defined(KRAKEN_GB7T_RCS_ONESHOT)
+constexpr bool kOneShot = true;
+#else
+constexpr bool kOneShot = false;
+#endif
+constexpr uint32_t kAny = 0xFFFFFFFFu;  // Expect: the cube's client (CubeProbe checks it)
+
+struct CubeState {
+  int32_t sx[8], sy[8];       // the corners in K
+  uint32_t mask, pmask;       // visible faces; those probed (area and margin)
+  uint32_t cx[6], cy[6];      // face centroids in K
+  uint32_t frames, rtail, probes, probes_ok;
+  uint64_t max_us;
+  bool ctx_on, live, off, all_off, all_crumbs, skipped;
+  uint32_t* cmd;              // WB staging: one frame's render commands
+};
+CubeState gCube;
+
+// The corners at (yaw, pitch): y about the vertical axis, then x (14 fraction bits,
+// arithmetic shifts), x right and y up into K (y down). Then each face:
+// visible when clockwise on the screen (twice its signed area > 0); its
+// centroid; probed when its area is 64 pixels or more and the centroid is 2
+// pixels or more inside each edge.
+void CubeProject(uint32_t yaw, uint32_t pitch) {
+  uint32_t a = KRAKEN_GB7_TEST == 8 ? 256 - (yaw & 255) : yaw;  // NEG: turned the other way
+  int64_t cy = CosQ(a), sy = SinQ(a), cp = CosQ(pitch), sp = SinQ(pitch);
+  for (uint32_t i = 0; i < 8; ++i) {
+    int64_t x = kHalf * Cc(i, 0), y = kHalf * Cc(i, 1), z = kHalf * Cc(i, 2);
+    int64_t x1 = (cy * x + sy * z) >> 14, z1 = (cy * z - sy * x) >> 14;
+    int64_t y2 = (cp * y - sp * z1) >> 14;
+    gCube.sx[i] = static_cast<int32_t>(int64_t{kKW / 2} + x1);
+    gCube.sy[i] = static_cast<int32_t>(int64_t{kKW / 2} - y2);
+  }
+  gCube.mask = gCube.pmask = 0;
+  for (uint32_t f = 0; f < 6; ++f) {
+    const uint8_t* q = kFace[f];
+    int64_t s2 = 0, ax = 0, ay = 0;
+    for (uint32_t k = 0; k < 4; ++k) {
+      int64_t x0 = gCube.sx[q[k]], y0 = gCube.sy[q[k]], x1 = gCube.sx[q[(k + 1) % 4]], y1 = gCube.sy[q[(k + 1) % 4]];
+      s2 += x0 * y1 - x1 * y0;
+      ax += x0;
+      ay += y0;
+    }
+    gCube.cx[f] = static_cast<uint32_t>(ax / 4);
+    gCube.cy[f] = static_cast<uint32_t>(ay / 4);
+    if (s2 <= 0) continue;
+    gCube.mask |= 1u << f;
+    bool inside = s2 >= 128;
+    for (uint32_t k = 0; k < 4 && inside; ++k) {
+      int64_t px = gCube.sx[q[k]], py = gCube.sy[q[k]];
+      int64_t dx = gCube.sx[q[(k + 1) % 4]] - px, dy = gCube.sy[q[(k + 1) % 4]] - py;
+      int64_t cr = dx * (int64_t{gCube.cy[f]} - py) - dy * (int64_t{gCube.cx[f]} - px);
+      inside = cr * cr >= 4 * (dx * dx + dy * dy);
+    }
+    if (inside) gCube.pmask |= 1u << f;
+  }
+}
+
+// The frame's line (cube_expect.py replays it): the script's yaw and
+// pitch, the visible faces, each one's centroid in K.
+void CubeSay(uint32_t f, uint32_t yaw, uint32_t pitch) {
+  SayHex("gb7: cube frame ", f, "");
+  SayHex(" yaw ", yaw & 255, "");
+  SayHex(" pitch ", pitch & 255, "");
+  SayHex(" faces ", gCube.mask, "");
+  for (uint32_t i = 0; i < 6; ++i) {
+    if ((gCube.mask >> i & 1) == 0) continue;
+    SayHex(" ", i, "");
+    SayHex(" at ", gCube.cx[i], "");
+    SayHex(",", gCube.cy[i], "");
+  }
+  Say("\n");
+}
+
+// The 36 vertices (R16G16_SSCALED x, y in K; RGBA float), every face, into the vertex page.
+void CubeVertices() {
+  uint32_t* c = gR.vb + kVbCube / 4;
+  uint32_t n = 0;
+  for (uint32_t f = 0; f < 6; ++f) {
+    const uint8_t* q = kFace[f];
+    const uint8_t tri[6] = {q[0], q[1], q[2], q[0], q[2], q[3]};
+    uint32_t rgb = kCubeRgb[f];
+    for (uint32_t v : tri) {
+      c[5 * n] = static_cast<uint32_t>(gCube.sy[v]) << 16 | static_cast<uint32_t>(gCube.sx[v]);
+      c[5 * n + 1] = (rgb >> 16 & 0xFF) ? kOne : 0;
+      c[5 * n + 2] = (rgb >> 8 & 0xFF) ? kOne : 0;
+      c[5 * n + 3] = (rgb & 0xFF) ? kOne : 0;
+      c[5 * n + 4] = kOne;
+      ++n;
+    }
+  }
+  Put(gR.base + kRVb, gR.vb, 0, kRVbPages);
+}
+
+// After GB-6's run: the render target becomes K (surface state, and K's
+// pages at kVa in the render PPGTT instead of B's first ones).
+bool CubeSetup() {
+  if (gR.skipped || !gR.ran || !gR.off) {
+    Say("gb7: GB-6's render run did not complete: the cube steps are skipped\n");
+    return false;
+  }
+  gR.w = gR.h = kKW;
+  gR.pitch = kKPitch;
+  Rss(0x40, kVa, kKW, kKW);
+  Put(gR.base + kRSsb, gR.ssb, 0, 1);
+  uint64_t* t = reinterpret_cast<uint64_t*>(gR.ppgtt);
+  for (uint64_t i = 0; i < 512; ++i) t[2048 + i] = i < kKPages ? gN.k.At(i) | 3 : 0;
+  Put(gR.base + kRPpgtt, gR.ppgtt, 0, RcsPpgttPages(gFlip.b_pages));
+  gCube.cmd = WIN_STAGING(1);
+  gCube.all_crumbs = gCube.all_off = true;
+  UcW32(gW.l.hwsp, kCrumbCubeOff, 0);
+  SayHex("gb7: cube window: K pages ", kKPages, "");
+  SayHex(", render context ", kCtxRcs, kOneShot ? ", one submission a frame (GB7T_RCS_ONESHOT=1)\n"
+                                                 : ", kept across the frames\n");
+  return true;
+}
+
+// The render context off: disabled and deregistered.
+void CubeOff() {
+  WaitMsec(20);
+  uint32_t m[8];
+  if (!gW.cat && Uc32(gW.l.ct_desc, 0x800 + 4) != gW.g2h_head) (void)G2h(m);  // a CAT error after the draw
+  Event3(kAModeSet, kCtxRcs, 0);
+  bool off = G2hIs(kAModeDone, kCtxRcs, 0, 4);
+  Event2(kADereg, kCtxRcs);
+  off = G2hIs(kADeregDone, kCtxRcs, 0, 3) && off;
+  gCube.live = false;
+  gCube.off = off;
+  gCube.all_off = gCube.all_off && off;
+}
+
+// Cube frame f on the render engine: its commands at the ring's tail
+// (one-shot: at 0), submitted, its breadcrumb waited for.
+bool CubeRcs(uint32_t f) {
+  bool fresh = kOneShot || f == 0;
+  Emit e{gCube.cmd};
+  uint32_t hwsp = Ggtt(gW.l.hwsp);
+  e((0x05u << 23) | (1u << 8) | 1);  // MI_ARB_CHECK, pre-parser off
+  e.Pc(0, (1u << 29) | (1u << 18) | (1u << 11) | (1u << 10) | (1u << 4) | (1u << 3) | (1u << 2),
+       hwsp + kScratchOff, 0x11);    // invalidate (the vertex cache too: new vertices each frame)
+  e((0x05u << 23) | (1u << 8));
+  if (fresh && kWaOn && gR.wa_ctx != 0) {  // a new context: its workarounds, as RcsRing
+    e(0x11000000u | (2 * gR.wa_ctx - 1));
+    for (uint32_t i = 0; i < kWaN; ++i) {
+      const Wa& a = kWa[i];
+      if (!a.ctx) continue;
+      e(a.reg);
+      e(a.kind == kMasked ? a.bits << 16 | a.bits : a.kind == kField ? a.mask << 16 | a.bits :
+        a.kind == kOr ? gR.wm_chicken2 | a.bits : a.bits);
+    }
+  }
+#if KRAKEN_GB7_TEST == 7
+  gCubeDraw = true;
+#endif
+  Draw(e, true);
+#if KRAKEN_GB7_TEST == 7
+  gCubeDraw = false;
+#endif
+  uint32_t flush = (1u << 28) | (1u << 27) | (1u << 12) | (1u << 13) | (1u << 5) | (1u << 7) | (1u << 0);
+  e.Pc(1u << 9, flush, hwsp + kScratchOff + 16, 0x33);
+  e.Pc(0, 0, hwsp + kCrumbCubeOff, kCrumbCubeT + f);
+  if (e.n & 1) e(0);
+  if (e.n > 1024) {
+    SayHex("gb7: a cube frame needs ring dwords ", e.n, ", more than the ring: the run stops\n");
+    return false;
+  }
+  uint32_t at = kOneShot ? 0 : gCube.rtail / 4;
+  if (at + e.n > 1024) {
+    for (uint32_t i = at; i < 1024; ++i) gR.ring[i] = 0;  // MI_NOOP
+    at = 0;
+  }
+  for (uint32_t i = 0; i < e.n; ++i) gR.ring[at + i] = gCube.cmd[i];
+  gCube.rtail = ((at + e.n) % 1024) * 4;
+  Put(gR.base + kRRing, gR.ring, 0, 1);
+  uint64_t t0 = rdtsc();
+  if (fresh) {
+    RcsLrc(gCube.rtail);
+    Zero(gR.base + kRLrc, kRLrcPages);
+    Put(gR.base + kRLrc, gR.lrc, 0, 2);
+    uint32_t lrca = RGgtt(kRLrc);
+    uint32_t reg[12] = {Evt(kARegister), 1, kCtxRcs, 0, 1, 0, 0, 0, 0, 0, lrca | 1u | 3u << 3 | 1u << 8, 0};
+    uint32_t pol[8] = {Evt(kACtxPol), kCtxRcs, 0x2001u << 16 | 1, 1000, 0x2002u << 16 | 1, 640000, 0x2003u << 16 | 1, 2};
+    H2g(0, reg, 12);
+    H2g(0, pol, 8);
+    Event3(kAModeSet, kCtxRcs, 1);
+    bool on = G2hIs(kAModeDone, kCtxRcs, 1, 4);
+    gCube.ctx_on = f == 0 ? on : gCube.ctx_on && on;
+    if (!on) {
+      SayHex("gb7: cube frame ", f, ": render context: no MODE_DONE(enable)\n");
+      return false;
+    }
+    gCube.live = true;
+  } else {
+    gR.lrc[1024 + 0x07] = gCube.rtail;  // only the tail, as the window context's frames
+    UcW32(gR.base + kRLrc + 1, 0x07 * 4, gCube.rtail);
+    uint32_t sched[2] = {Evt(kASched), kCtxRcs};
+    H2g(0, sched, 2);
+  }
+  bool ok = WaitCrumb(kCrumbCubeOff, kCrumbCubeT + f);
+  uint64_t us = gTicksPerSecond != 0 ? (rdtsc() - t0) * 1000000 / gTicksPerSecond : 0;
+  if (us > gCube.max_us) gCube.max_us = us;
+  if (!ok) {
+    SayHex("gb7: no render breadcrumb for cube frame ", f);
+    gCube.all_crumbs = false;
+  }
+  if (kOneShot) CubeOff();
+  return ok;
+}
+#endif
 
 // The clients' stripes in C (frame 0 only).
 void FillC(Cmd& e) {
@@ -415,6 +737,17 @@ void Compose(Cmd& e, uint32_t k) {
     e.Colour(va, gN.pitch, x, y - kTitle, d.cw, kTitle, d.title);
     e.Copy(va, gN.pitch, x, y, d.cw, d.ch, VaC(), kCPitch, 0, kCRow[i]);
   }
+#if KRAKEN_BOARD_GFX_WIN == 3
+  // The cube window: K copied in, then cleared for the next draw. The flush
+  // between them orders the clear after the copy's reads; both come before
+  // the frame's breadcrumb, which the next render draw waits behind.
+  e.Colour(va, gN.pitch, kCubeWX - kBorder, kCubeWY - kTitle - kBorder, kKW + 2 * kBorder, kKW + kTitle + 2 * kBorder,
+           kFrameRgb);
+  e.Colour(va, gN.pitch, kCubeWX, kCubeWY - kTitle, kKW, kTitle, kCubeTitle);
+  e.Copy(va, gN.pitch, kCubeWX, kCubeWY, kKW, kKW, VaK(), kKPitch, 0, 0);
+  e.Flush(kScratchWinOff, 0, false);
+  e.Colour(VaK(), kKPitch, 0, 0, kKW, kKW, kCubeBg);
+#endif
   if (kCon) {
     e.Colour(va, gN.pitch, kConX - kBorder, kConY - kTitle - kBorder, kConW + 2 * kBorder,
              kConH + kTitle + 2 * kBorder, kFrameRgb);
@@ -431,6 +764,14 @@ uint32_t Expect(uint32_t x, uint32_t y) {
     if (x >= kConX && x < kConX + kConW && y + kTitle >= kConY && y < kConY) return kConTitle;
     return kFrameRgb;
   }
+#if KRAKEN_BOARD_GFX_WIN == 3
+  if (x + kBorder >= kCubeWX && x < kCubeWX + kKW + kBorder && y + kTitle + kBorder >= kCubeWY &&
+      y < kCubeWY + kKW + kBorder) {
+    if (x >= kCubeWX && x < kCubeWX + kKW && y >= kCubeWY && y < kCubeWY + kKW) return gCube.frames == 0 ? kCubeBg : kAny;
+    if (x >= kCubeWX && x < kCubeWX + kKW && y + kTitle >= kCubeWY && y < kCubeWY) return kCubeTitle;
+    return kFrameRgb;
+  }
+#endif
   for (uint32_t j = 3; j-- > 0;) {
     uint32_t i = gN.z[j];
     const WinDef& d = kWin[i];
@@ -455,6 +796,9 @@ uint32_t Pixel(uint32_t k, uint32_t x, uint32_t y) {
 void Probe(const char* phase, uint32_t k) {
   uint32_t ok = 0, n = 0, bad_x = 0, bad_y = 0, bad_got = 0, bad_want = 0;
   auto one = [&](uint32_t x, uint32_t y) {
+#if KRAKEN_BOARD_GFX_WIN == 3
+    if (Expect(x, y) == kAny) return;  // the cube's client: CubeProbe's
+#endif
     uint32_t got = Pixel(k, x, y), want = Expect(x, y);
     ++n;
     if (got == want) {
@@ -592,6 +936,93 @@ void Hold(const char* what, uint64_t s) {
   WaitMsec(s * 1000);
 }
 
+#if KRAKEN_BOARD_GFX_WIN == 3
+// The cube's probes in buffer k (the frame of the last CubeProject): K's
+// four corners (2 pixels in) the background, each probed face's centroid
+// its colour. They check the raster against the image's own vertices, not
+// the rotation (the replay does that; GB7_TEST=8 shows it).
+void CubeProbe(const char* phase, uint32_t k) {
+  uint32_t ok = 0, n = 0, bad_x = 0, bad_y = 0, bad_got = 0, bad_want = 0;
+  auto one = [&](uint32_t x, uint32_t y, uint32_t want) {
+    uint32_t got = Pixel(k, kCubeWX + x, kCubeWY + y);
+    ++n;
+    if (got == want) {
+      ++ok;
+    } else if (bad_got == 0 && bad_want == 0) {
+      bad_x = x, bad_y = y, bad_got = got, bad_want = want | 0x1000000u;
+    }
+  };
+  for (uint32_t c = 0; c < 4; ++c) one(c & 1 ? kKW - 3 : 2, c & 2 ? kKW - 3 : 2, kCubeBg);
+  for (uint32_t f = 0; f < 6; ++f)
+    if (gCube.pmask >> f & 1) one(gCube.cx[f], gCube.cy[f], kCubeRgb[f]);
+  gCube.probes += n;
+  gCube.probes_ok += ok;
+  Say("gb7: ");
+  Say(phase);
+  Say(ok == n ? " cube probes PASS" : " cube probes FAIL");
+  SayHex(" (hex) ", ok, "");
+  SayHex(" of ", n, "");
+  SayHex(", faces probed ", gCube.pmask, "");
+  if (ok != n) {
+    SayHex("; first at ", bad_x, "");
+    SayHex(",", bad_y, "");
+    SayHex(" got ", bad_got, "");
+    SayHex(" want ", bad_want & 0xFFFFFFu, "");
+  }
+  Say("\n");
+}
+
+// Step 5: the cube spun, then turned by the scripted drag; each frame drawn
+// by the render engine, then composed and flipped; cube probes every 4th
+// spin frame and at the hold.
+bool CubeScript(Cmd& e) {
+  if (!CubeSetup()) {
+    gCube.skipped = true;
+    return true;
+  }
+  uint32_t vb0 = gN.missed;
+  auto frame = [&](uint32_t yaw, uint32_t pitch) {
+    CubeProject(yaw, pitch);
+    CubeSay(gCube.frames, yaw, pitch);
+    CubeVertices();
+    if (!CubeRcs(gCube.frames)) return false;
+    ++gCube.frames;
+    Compose(e, Back(gN.frames));
+    return Frame(e);
+  };
+  bool ok = true;
+  for (uint32_t s = 0; ok && s < kSpinN; ++s) {
+    ok = frame(kYaw0 + kSpinStep * s, kTilt);
+    if (ok && s % 4 == 3) CubeProbe("spin", Back(gN.frames - 1));
+  }
+  for (uint32_t s = 0; ok && s < kArcN; ++s) ok = frame(kYaw0 + kSpinStep * (kSpinN - 1) + kArcYaw * (s + 1), kTilt + kArcPitch * (s + 1));
+  if (gCube.live) CubeOff();
+  if (!ok) return false;
+  SayHex("gb7: step 5 cube spun and turned, frames ", gCube.frames, "");
+  SayHex(", missed vblanks ", gN.missed - vb0);
+  Probe("step 5", Back(gN.frames - 1));
+  CubeProbe("step 5", Back(gN.frames - 1));
+  Hold("step 5 cube", kHold5S);
+  return true;
+}
+
+void CubeSummary() {
+  Say("gb7: cube summary: ");
+  if (gCube.skipped) {
+    Say("skipped\n");
+    return;
+  }
+  SayHex("frames (hex) ", gCube.frames, "");
+  Say(kOneShot ? ", one submission a frame" : ", one context kept");
+  Say(gCube.ctx_on ? ", enabled" : ", NOT enabled");
+  Say(gCube.all_crumbs ? ", every breadcrumb" : ", a breadcrumb MISSING");
+  SayHex(", probes ", gCube.probes_ok, "");
+  SayHex(" of ", gCube.probes, "");
+  SayHex(", slowest render frame us ", gCube.max_us, "");
+  Say(gCube.all_off ? ", disabled and deregistered\n" : ", disable/deregister not confirmed\n");
+}
+#endif
+
 bool WinScript() {
   Cmd e;
   if (kCon) {
@@ -604,6 +1035,9 @@ bool WinScript() {
   }
   // step 0: the clients, the first frame.
   FillC(e);
+#if KRAKEN_BOARD_GFX_WIN == 3
+  e.Colour(VaK(), kKPitch, 0, 0, kKW, kKW, kCubeBg);  // K starts clear
+#endif
   e.Flush(kScratchWinOff, 0, false);
   Compose(e, 0);
   if (!Frame(e)) return false;
@@ -655,6 +1089,9 @@ bool WinScript() {
     ConSay();
     Probe("typing", Back(gN.frames - 1));
   }
+#if KRAKEN_BOARD_GFX_WIN == 3
+  if (!CubeScript(e)) return false;
+#endif
   Hold("step 4 final scene", kHold4S);
 #endif
   return true;
@@ -768,7 +1205,7 @@ void WinRun() {
     gN.skipped = true;
     return;
   }
-  if (gN.w < kMinW || gN.h < kMinH) {
+  if (gN.w < kWinMinW || gN.h < kWinMinH) {
     SayHex("gb7: the mode is smaller than 1920x1080: the window test is skipped; size ", gFlip.size);
     gN.skipped = true;
     return;
@@ -787,13 +1224,19 @@ void WinRun() {
     gN.skipped = true;
     return;
   }
+#if KRAKEN_BOARD_GFX_WIN == 3
+  if (!TakePages("surface K", kKPages, &gN.k)) {
+    gN.skipped = true;
+    return;
+  }
+#endif
   for (uint64_t i = 0; i < gFlip.b_pages; ++i) SetPte(gN.dg + i, gN.d.At(i) | 1);
   FlushGgtt();
-  gN.lrc = Staging(2);
-  gN.ring = Staging(kNRingPages);
-  gN.ppgtt = Staging(WinPpgttPages(gFlip.b_pages));
-  gN.cmd = Staging((kFrameMaxDw * 4 + 4095) / 4096);
-  if (kCon) gCon.line = Staging((uint64_t{kTPitch} * 16 + 4095) / 4096);
+  gN.lrc = WIN_STAGING(2);
+  gN.ring = WIN_STAGING(kNRingPages);
+  gN.ppgtt = WIN_STAGING(WinPpgttPages(gFlip.b_pages));
+  gN.cmd = WIN_STAGING((kFrameMaxDw * 4 + 4095) / 4096);
+  if (kCon) gCon.line = WIN_STAGING((uint64_t{kTPitch} * 16 + 4095) / 4096);
   for (uint32_t i = 0; i < 3; ++i) gN.x[i] = kX0[i], gN.y[i] = kY0[i], gN.scroll[i] = 0;
   gN.z[0] = 0, gN.z[1] = 2, gN.z[2] = 1;
   SayHex("gb7: window test: D at GGTT entry ", gN.dg, "");
@@ -862,4 +1305,7 @@ void WinSummary() {
   SayHex(" of ", gN.probes, "");
   Say(gN.cat ? ", CAT" : ", no CAT");
   Say(gN.off ? ", disabled and deregistered\n" : ", disable/deregister not confirmed\n");
+#if KRAKEN_BOARD_GFX_WIN == 3
+  CubeSummary();
+#endif
 }

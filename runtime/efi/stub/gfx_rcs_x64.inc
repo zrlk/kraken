@@ -171,6 +171,9 @@ struct Rcs {
   uint32_t *lrc, *ring, *kern, *dyn, *ssb, *vb, *ppgtt;  // WB staging
 };
 Rcs gR;
+#if defined(KRAKEN_GB7_TEST) && KRAKEN_GB7_TEST == 7
+bool gCubeDraw;  // GB-7t: Draw is drawing the cube window's frame (gfx_win_x64.inc)
+#endif
 
 uint64_t RcsPpgttPages(uint64_t b_pages) { return 4 + (b_pages + 511) / 512; }
 uint64_t RcsPages(uint64_t b_pages) { return kRPpgtt + RcsPpgttPages(b_pages); }
@@ -413,7 +416,13 @@ void Draw(Emit& e, bool cube) {
   e.S(31, 6, sbe);
   e.S(81, 11, nullptr);               // SBE_SWIZ: identity
   uint32_t cull = !cube ? 1 : KRAKEN_GB6_TEST == 2 ? 1 : 3;  // NONE; BACK (Front Winding CW)
+#if defined(KRAKEN_GB7_TEST) && KRAKEN_GB7_TEST == 7
+  // GB-7t's NEG (GB7_TEST=7): the cube window's draws with Front Winding
+  // CCW (bit 21), so the back faces are drawn; GB-6's own run keeps CW.
+  uint32_t ras[4] = {cull << 16 | (gCubeDraw ? 1u << 21 : 0)};
+#else
   uint32_t ras[4] = {cull << 16};
+#endif
   e.S(80, 5, ras);
   e.S(19, 4, nullptr);                // SF: viewport transform off
   e.State1(20, 1u << 31 | 1u << 11);  // WM: statistics, perspective pixel barycentrics
