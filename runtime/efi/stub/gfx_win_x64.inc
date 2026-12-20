@@ -30,13 +30,27 @@
  * the shown buffer are read back and compared with the scene the CPU
  * computes from the same tables.
  *
+ * BOARD_GFX_WIN=2 adds a console window on top of the three: the CPU
+ * renders its text lines from the font (DisplayGlyph8x16) into surface T,
+ * pages of the GuC window (written as the window's other WC pages are), and
+ * the copy engine copies T into each frame. Lines: a title, a static ping
+ * line (no network in this image), then prompt lines "> " into which a
+ * scripted feeder types HID key usages (usage | modifiers << 8, the form the
+ * pointer mailbox delivers) one a frame in the typing step, after step 3:
+ * letters, digits, space, shift, backspace and enter, scrolling when full.
+ * Each changed line is rendered again; at each hold the console's text is
+ * printed and its pixels are among the probes.
+ *
  * GB7_TEST (build.sh): 1 the windows composed in the wrong order (the
  * probes must fail); 2 the scroll by a fast copy, whose source and
  * destination overlap (the model must refuse it); 3 every frame after the
  * first drawn into the buffer on the screen (the model's --scanout-write
  * must flag it); 4 one SCHED_CONTEXT sent
- * after the context is disabled (the model must flag it).
+ * after the context is disabled (the model must flag it); 5 (console) the
+ * shift key ignored (the printed line differs from the script's); 6
+ * (console) each changed line rendered one row low (the probes must fail).
  */
+
 
 #if !defined(KRAKEN_GB7_TEST) || !defined(KRAKEN_GB7_SHORT)
 #error "build with runtime/efi/build.sh BOARD_GFX_WIN=1"
@@ -73,6 +87,26 @@ constexpr uint32_t kScrollN = KRAKEN_GB7_SHORT ? 6 : 60, kScrollStep = 4;
 constexpr uint64_t kHold0S = 10, kHold2S = 5, kHold4S = 10;
 constexpr uint32_t kMinW = 1920, kMinH = 1080;
 constexpr uint32_t kRingDw = kNRingPages * 1024, kFrameMaxDw = 1536;
+
+// The console (BOARD_GFX_WIN=2): 72 x 24 cells of 8 x 16 pixels in T.
+constexpr bool kCon = KRAKEN_BOARD_GFX_WIN == 2;
+constexpr uint32_t kConCols = 72, kConRows = 24, kConW = kConCols * 8, kConH = kConRows * 16;
+constexpr uint32_t kTPitch = kConW * 4;
+constexpr uint64_t kTPages = kCon ? (uint64_t{kTPitch} * kConH + 4095) / 4096 : 0;
+constexpr uint32_t kConX = 100, kConY = 640, kConTitle = 0x00A0A040u;
+constexpr uint32_t kConFg = 0x00E0E0E0u, kConBg = 0x00101010u;
+// The scripted keys: usage | modifiers << 8 (0x02 left shift).
+constexpr uint32_t kShift = 0x02u << 8;
+constexpr uint32_t kKeys[] = {
+    0x0b, 0x08, 0x0f, 0x0f, 0x12, 0x2c,                     // "hello "
+    0x0e | kShift, 0x15, 0x04, 0x0e, 0x08, 0x11, 0x28,       // "Kraken", enter
+    0x13, 0x0c, 0x11, 0x09, 0x2a, 0x0a, 0x28,                 // "pinf", backspace, "g", enter
+    0x1e, 0x1f, 0x20, 0x2c, 0x04 | kShift, 0x05 | kShift, 0x28,  // "123 AB", enter
+    0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28,  // ten enters
+    0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28,  // ten more: the console scrolls
+    0x08, 0x11, 0x07,                                          // "end"
+};
+constexpr uint32_t kNKeys = sizeof kKeys / sizeof kKeys[0];
 // The rows a scroll step adds start on a step boundary, so they lie in one stripe.
 static_assert(kStripe % kScrollStep == 0 && kWin[0].ch % kScrollStep == 0, "scroll rows stay in one stripe");
 
@@ -97,8 +131,9 @@ struct WinRunState {
 };
 WinRunState gN;
 
-uint64_t WinPpgttPages(uint64_t b_pages) { return 3 + (2 * b_pages + kCPages + 511) / 512; }
-uint64_t WinPages(uint64_t b_pages) { return kNPpgtt + WinPpgttPages(b_pages); }
+uint64_t WinPpgttPages(uint64_t b_pages) { return 3 + (2 * b_pages + kCPages + kTPages + 511) / 512; }
+uint64_t WinPages(uint64_t b_pages) { return kNPpgtt + WinPpgttPages(b_pages) + kTPages; }
+uint64_t TOff() { return kNPpgtt + WinPpgttPages(gFlip.b_pages); }  // T's first page from gN.base
 // Carve: the window test's pages appended to the WC part of the window.
 void WinGrow(uint64_t b_pages) {
   gN.base = gW.l.total;
@@ -109,6 +144,7 @@ uint32_t NGgtt(uint64_t off) { return Ggtt(gN.base + off); }
 uint64_t NPhys(uint64_t off) { return Phys(gN.base + off); }
 uint64_t VaB(uint32_t k) { return kVaW + (k == 0 ? 0 : gFlip.b_pages << 12); }
 uint64_t VaC() { return kVaW + (2 * gFlip.b_pages << 12); }
+uint64_t VaT() { return kVaW + ((2 * gFlip.b_pages + kCPages) << 12); }
 uint32_t Surf(uint32_t k) { return k == 0 ? BSurf() : static_cast<uint32_t>(gN.dg << 12); }
 
 // n pages for an object: a free stolen run (board; marked used, inside the
@@ -150,14 +186,15 @@ bool TakePages(const char* what, uint64_t n, Pages* p) {
 void WinPpgtt() {
   uint64_t pml4 = NPhys(kNPpgtt), pdpt = pml4 + 4096, pd = pml4 + 8192;
   uint64_t* t = reinterpret_cast<uint64_t*>(gN.ppgtt);
-  uint64_t n = 2 * gFlip.b_pages + kCPages, pts = (n + 511) / 512;
+  uint64_t n = 2 * gFlip.b_pages + kCPages + kTPages, pts = (n + 511) / 512;
   t[0] = pdpt | 3;
   t[512 + (kVaW >> 30)] = pd | 3;
   for (uint64_t k = 0; k < pts; ++k) t[1024 + ((kVaW >> 21) & 511) + k] = (pd + 4096 * (1 + k)) | 3;
   for (uint64_t i = 0; i < n; ++i) {
     uint64_t pa = i < gFlip.b_pages ? gFlip.b_dsm + (i << 12)
                 : i < 2 * gFlip.b_pages ? gN.d.At(i - gFlip.b_pages)
-                : gN.c.At(i - 2 * gFlip.b_pages);
+                : i < 2 * gFlip.b_pages + kCPages ? gN.c.At(i - 2 * gFlip.b_pages)
+                : NPhys(TOff() + i - 2 * gFlip.b_pages - kCPages);
     t[1536 + i] = pa | 3;
   }
   Put(gN.base + kNPpgtt, gN.ppgtt, 0, 3 + pts);
@@ -238,6 +275,107 @@ struct Cmd {
 
 uint32_t Stripe(uint32_t i, uint32_t row) { return (row / kStripe) % 2 == 0 ? kWin[i].a : kWin[i].b; }
 
+// The console's text (the CPU's copy; what T shows once rendered).
+struct Console {
+  char text[kConRows][kConCols + 1];
+  uint32_t rows;        // lines in use; the last is the prompt
+  uint32_t dirty_lo, dirty_hi;  // lines to render again [lo, hi)
+  uint32_t keys;        // keys taken from the feeder
+  uint32_t* line;       // WB staging: one text line of pixels
+};
+Console gCon;
+
+uint32_t ConLen(uint32_t r) {
+  uint32_t n = 0;
+  while (n < kConCols && gCon.text[r][n] != 0) ++n;
+  return n;
+}
+void ConDirty(uint32_t lo, uint32_t hi) {
+  if (gCon.dirty_lo >= gCon.dirty_hi) {
+    gCon.dirty_lo = lo, gCon.dirty_hi = hi;
+  } else {
+    if (lo < gCon.dirty_lo) gCon.dirty_lo = lo;
+    if (hi > gCon.dirty_hi) gCon.dirty_hi = hi;
+  }
+}
+void ConSet(uint32_t r, const char* t) {
+  uint32_t n = 0;
+  for (; t[n] != 0 && n < kConCols; ++n) gCon.text[r][n] = t[n];
+  for (uint32_t k = n; k <= kConCols; ++k) gCon.text[r][k] = 0;
+  ConDirty(r, r + 1);
+}
+// A new prompt line, scrolling the lines below the two fixed ones when full.
+void ConPrompt() {
+  if (gCon.rows == kConRows) {
+    for (uint32_t r = 2; r + 1 < kConRows; ++r) {
+      for (uint32_t k = 0; k <= kConCols; ++k) gCon.text[r][k] = gCon.text[r + 1][k];
+    }
+    gCon.rows = kConRows - 1;
+    ConDirty(2, kConRows);
+  }
+  ConSet(gCon.rows++, "> ");
+}
+// One key: usage | modifiers << 8 (USB HID usage page 7).
+void ConKey(uint32_t key) {
+  uint32_t u = key & 0xFF, r = gCon.rows - 1, n = ConLen(r);
+  bool shift = KRAKEN_GB7_TEST != 5 && (key & (0x22u << 8)) != 0;
+  char c = 0;
+  if (u >= 0x04 && u <= 0x1D) {
+    c = static_cast<char>((shift ? 'A' : 'a') + (u - 0x04));
+  } else if (u >= 0x1E && u <= 0x26) {
+    c = static_cast<char>('1' + (u - 0x1E));
+  } else if (u == 0x27) {
+    c = '0';
+  } else if (u == 0x2C) {
+    c = ' ';
+  } else if (u == 0x2A) {  // backspace: not into the prompt
+    if (n > 2) {
+      gCon.text[r][n - 1] = 0;
+      ConDirty(r, r + 1);
+    }
+    return;
+  } else if (u == 0x28) {  // enter
+    ConPrompt();
+    return;
+  }
+  if (c != 0 && n < kConCols) {
+    gCon.text[r][n] = c;
+    ConDirty(r, r + 1);
+  }
+}
+// The pixel of the console's client at (x, y): the glyph bit of its cell.
+uint32_t ConPixel(uint32_t x, uint32_t y) {
+  uint32_t r = y / 16, col = x / 8;
+  char ch = r < kConRows ? gCon.text[r][col] : 0;
+  if (ch == 0) return kConBg;
+#if KRAKEN_BOARD_GFX_WIN == 2
+  const unsigned char* g = DisplayGlyph8x16(static_cast<uint8_t>(ch));
+  if (g == nullptr) return kConBg;
+  return (g[y % 16] >> (7 - x % 8)) & 1 ? kConFg : kConBg;
+#else
+  return kConBg;
+#endif
+}
+// The dirty lines into T: each rendered in staging, then copied (WC + SFENCE
+// on the board's aperture, as the window's other WC pages are written).
+void ConRender() {
+  for (uint32_t r = gCon.dirty_lo; r < gCon.dirty_hi; ++r) {
+    uint32_t at = KRAKEN_GB7_TEST == 6 && r + 1 < kConRows ? r + 1 : r;  // mutant: one row low
+    for (uint32_t y = 0; y < 16; ++y)
+      for (uint32_t x = 0; x < kConW; ++x) gCon.line[y * kConW + x] = ConPixel(x, r * 16 + y);
+    GfxWcCopySfence(Dst(gN.base + TOff()) + uint64_t{at} * 16 * kTPitch, reinterpret_cast<uint64_t>(gCon.line),
+                    uint64_t{kTPitch} * 16 / 8);
+  }
+  gCon.dirty_lo = gCon.dirty_hi = 0;
+}
+void ConSay() {
+  for (uint32_t r = 0; r < gCon.rows; ++r) {
+    SayHex("gb7: console row ", r, " '");
+    Say(gCon.text[r]);
+    Say("'\n");
+  }
+}
+
 // The clients' stripes in C (frame 0 only).
 void FillC(Cmd& e) {
   for (uint32_t i = 0; i < 3; ++i) {
@@ -277,10 +415,22 @@ void Compose(Cmd& e, uint32_t k) {
     e.Colour(va, gN.pitch, x, y - kTitle, d.cw, kTitle, d.title);
     e.Copy(va, gN.pitch, x, y, d.cw, d.ch, VaC(), kCPitch, 0, kCRow[i]);
   }
+  if (kCon) {
+    e.Colour(va, gN.pitch, kConX - kBorder, kConY - kTitle - kBorder, kConW + 2 * kBorder,
+             kConH + kTitle + 2 * kBorder, kFrameRgb);
+    e.Colour(va, gN.pitch, kConX, kConY - kTitle, kConW, kTitle, kConTitle);
+    e.Copy(va, gN.pitch, kConX, kConY, kConW, kConH, VaT(), kTPitch, 0, 0);
+  }
 }
 
 // What the scene shows at (x, y), from the same tables.
 uint32_t Expect(uint32_t x, uint32_t y) {
+  if (kCon && x + kBorder >= kConX && x < kConX + kConW + kBorder && y + kTitle + kBorder >= kConY &&
+      y < kConY + kConH + kBorder) {
+    if (x >= kConX && x < kConX + kConW && y >= kConY && y < kConY + kConH) return ConPixel(x - kConX, y - kConY);
+    if (x >= kConX && x < kConX + kConW && y + kTitle >= kConY && y < kConY) return kConTitle;
+    return kFrameRgb;
+  }
   for (uint32_t j = 3; j-- > 0;) {
     uint32_t i = gN.z[j];
     const WinDef& d = kWin[i];
@@ -322,6 +472,15 @@ void Probe(const char* phase, uint32_t k) {
       uint32_t x1 = xa < xb ? xa : xb, y1 = ya < yb ? ya : yb;
       if (x0 < x1 && y0 < y1) one((x0 + x1) / 2, (y0 + y1) / 2);
     }
+  }
+  if (kCon) {
+    // Every cell of the used lines at two inked rows of a glyph (5 and 10),
+    // column 3, and a grid over the rest of the console.
+    for (uint32_t r = 0; r < gCon.rows; ++r)
+      for (uint32_t col = 0; col < kConCols; col += 1)
+        for (uint32_t gy = 5; gy <= 10; gy += 5) one(kConX + col * 8 + 3, kConY + r * 16 + gy);
+    for (uint32_t j = 0; j < 4; ++j)
+      for (uint32_t i = 0; i < 8; ++i) one(kConX + (2 * i + 1) * kConW / 16, kConY + (2 * j + 1) * kConH / 8);
   }
   gN.probes += n;
   gN.probes_ok += ok;
@@ -367,6 +526,7 @@ bool WinCrumb(uint32_t v) {
 // MI_NOOPs when they do not fit before the end), submitted, its breadcrumb
 // waited for, then the flip and its flip done.
 bool Frame(Cmd& e) {
+  if (kCon) ConRender();  // before the submission: this frame's copy reads T
   uint32_t f = gN.frames, k = KRAKEN_GB7_TEST == 3 && f != 0 ? (f - 1) & 1 : f & 1;
   e.Flush(kCrumbWinOff, kCrumbWin + f, true);
   e(0x02u << 23);  // MI_USER_INTERRUPT
@@ -434,6 +594,14 @@ void Hold(const char* what, uint64_t s) {
 
 bool WinScript() {
   Cmd e;
+  if (kCon) {
+    ConSet(0, "kraken console (test image)");
+    ConSet(1, "ping 10.0.2.2: static line (no network in this image)");
+    gCon.rows = 2;
+    ConPrompt();
+    ConDirty(0, kConRows);  // every line, the empty ones too, into T once
+    ConSay();
+  }
   // step 0: the clients, the first frame.
   FillC(e);
   e.Flush(kScratchWinOff, 0, false);
@@ -468,6 +636,24 @@ bool WinScript() {
   SayHex("gb7: step 3 window 0 scrolled, frames ", kScrollN, "");
   SayHex(", missed vblanks ", gN.missed - vb0);
   Probe("step 3", Back(gN.frames - 1));
+  if (kCon) {
+    // Typing: one key a frame (the feeder; the mailbox's key reader takes
+    // its place in the combined image).
+    vb0 = gN.missed;
+    constexpr uint32_t kPerFrame = KRAKEN_GB7_SHORT ? 7 : 1;  // keys a frame
+    for (uint32_t k = 0; k < kNKeys;) {
+      for (uint32_t j = 0; j < kPerFrame && k < kNKeys; ++j, ++k) {
+        ConKey(kKeys[k]);
+        ++gCon.keys;
+      }
+      Compose(e, Back(gN.frames));
+      if (!Frame(e)) return false;
+    }
+    SayHex("gb7: typing, keys ", gCon.keys, "");
+    SayHex(", missed vblanks ", gN.missed - vb0);
+    ConSay();
+    Probe("typing", Back(gN.frames - 1));
+  }
   Hold("step 4 final scene", kHold4S);
   return true;
 }
@@ -509,6 +695,7 @@ void WinRun() {
   gN.ring = Staging(kNRingPages);
   gN.ppgtt = Staging(WinPpgttPages(gFlip.b_pages));
   gN.cmd = Staging((kFrameMaxDw * 4 + 4095) / 4096);
+  if (kCon) gCon.line = Staging((uint64_t{kTPitch} * 16 + 4095) / 4096);
   for (uint32_t i = 0; i < 3; ++i) gN.x[i] = kX0[i], gN.y[i] = kY0[i], gN.scroll[i] = 0;
   gN.z[0] = 0, gN.z[1] = 2, gN.z[2] = 1;
   SayHex("gb7: window test: D at GGTT entry ", gN.dg, "");
