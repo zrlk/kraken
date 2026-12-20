@@ -2148,7 +2148,7 @@ fi
 #         protocol map.
 # HID_MBOX_SELFTEST=1 (only with BOARD_HID_MBOX=1; -mst): the key ring's
 #         self-test at the unit's first line ("hidmbox: selftest ... PASS").
-# HID_MBOX_KSTALL=N (only with BOARD_HID_MBOX=1; 1..300, default 1; -ks<N>
+# HID_MBOX_KSTALL=N (only with BOARD_HID_MBOX=1; 1..60, with GB7_KEYS=1 1..300; default 1; -ks<N>
 #         when not 1): keys are read only every N vblanks (GB7_KEYS=1: every
 #         N key polls of the console thread, about 16 ms each; k2 uses 250,
 #         so that its whole burst lands before the first read).
@@ -2164,7 +2164,7 @@ case "$BOARD_HID_MBOX" in 0|1) ;; *) echo "BOARD_HID_MBOX: 0 or 1, not $BOARD_HI
 case "$HID_MBOX_TEST" in 0|1|2|3|4) ;; *) echo "HID_MBOX_TEST: 0, 1, 2, 3 or 4, not $HID_MBOX_TEST" >&2; exit 2 ;; esac
 case "$HID_MBOX_SELFTEST" in 0|1) ;; *) echo "HID_MBOX_SELFTEST: 0 or 1, not $HID_MBOX_SELFTEST" >&2; exit 2 ;; esac
 for v in HID_MBOX_KSTALL HID_MBOX_MSTALL; do
-  m=60; if [ "$v" = HID_MBOX_KSTALL ]; then m=300; fi
+  m=60; if [ "$v" = HID_MBOX_KSTALL ] && [ "$GB7_KEYS" = 1 ]; then m=300; fi  # the console thread's polls
   if ! [[ "${!v}" =~ ^[1-9][0-9]{0,2}$ ]] || [ "${!v}" -gt $m ]; then
     echo "$v: 1 to $m, not ${!v}" >&2; exit 2
   fi
