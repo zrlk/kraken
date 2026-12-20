@@ -235,8 +235,9 @@ for b in negbad: print("NEG-FAIL (wanted): " + b)
 neg = os.environ.get("HM_NEG")
 if neg:
     # The check the control is named for must be among the failures: "pointer" needs the cursor's
-    # own end position to be wrong, not only the mailbox's line.
-    key = {"sum": "sums ", "keys": "ring ", "pointer": "pointer "}[neg]
+    # own end position to be wrong, not only the mailbox's line. "keys" on a console row (k1, k2)
+    # names the console's typing line, since those rows read no ring line.
+    key = {"sum": "sums ", "keys": "typing " if CONSOLE else "ring ", "pointer": "pointer "}[neg]
     named = any(b.startswith(key) for b in negbad)
     ok = not bad and named
     print("PASS (negative control failed as wanted, on '%s')" % key.strip() if ok else "UNEXPECTED: negative control %s" % (
