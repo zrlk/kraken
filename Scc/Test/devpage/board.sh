@@ -22,7 +22,10 @@
 # refused, status 2), as the
 # argument of a tiny
 # device start, which `scc --host raw --start L` must compile on both ISAs: the layouts of
-# `Runtime.startLayouts` are start.h's. Nothing here runs the unit (a64: the runtime has no raw
+# `Runtime.startLayouts` are start.h's. start.h writes no such type for the window starts
+# (fnpkg, fnpkg2: SccFnPkg with lines), so for them the version and word count that `scc --help`
+# lists are compared with start.h's per-layout constants; an absent constant fails, as does a
+# version that is another layout's. Nothing here runs the unit (a64: the runtime has no raw
 # unit loader, so a64 output is checked by link and rawcheck only).
 # board_byref_qemu.w is board_byref.w's printing variant ("byref!" from the 9-word result's
 # words, exit 0): run by hand under QEMU with tools/rtldev as the RTL8168, as
@@ -128,18 +131,18 @@ expect() {
 }
 O="$WORK/refuse/out.s"
 for a in x64 arm; do
-  for L in virtio-net rtl8168; do
+  for L in virtio-net rtl8168 fnpkg fnpkg2; do
     expect "board_start $a --start $L" 1 "a device start with --start $L (start.h, version" \
       --host raw --start "$L" --arch "$a" -o "$O" "$HERE/board_start.w"
   done
 done
-expect "board_virtio without --start" 2 "a device start needs --start virtio-net|rtl8168" \
+expect "board_virtio without --start" 2 "a device start needs --start virtio-net|rtl8168|fnpkg|fnpkg2" \
   --host raw -o "$O" "$HERE/board_virtio.w"
 expect "--start without --host raw" 2 "scc: --start: needs --host raw" \
   --start virtio-net -o "$O" "$HERE/board_virtio.w"
 expect "--start on a program that is not a device start" 2 "scc: --start: the program is not a device start" \
   --host raw --start virtio-net -o "$O" "$ROOT/Scc/Test/arith.w"
-expect "--start unknown layout" 2 "scc: --start e1000: unknown start layout (available: virtio-net, rtl8168)" \
+expect "--start unknown layout" 2 "scc: --start e1000: unknown start layout (available: virtio-net, rtl8168, fnpkg, fnpkg2)" \
   --host raw --start e1000 -o "$O" "$HERE/board_virtio.w"
 expect "--start without a value" 2 "scc: --start: missing value" \
   --host raw -o "$O" "$HERE/board_virtio.w" --start
@@ -201,7 +204,7 @@ if sorted(found) != sorted(names.values()):
     sys.exit(1)
 EOF
   then
-    ok "drift: start.h at $RT_REV has both layouts"
+    ok "drift: start.h at $RT_REV has the carved layouts"
     for L in virtio-net rtl8168; do
       for a in x64 arm; do
         if "$SCC" --host raw --start "$L" --arch "$a" -o "$DW/drift_$L.$a.s" "$DW/drift_$L.w" 2> "$DW/drift_$L.$a.err"; then
@@ -214,6 +217,40 @@ EOF
   else
     bad "drift: start.h at $RT_REV" "see $DW/extract.txt"
   fi
+  # The window starts: start.h writes no start type for SccFnPkg in the language's notation, so
+  # each one's version and word count, as `scc --help` lists them, are compared with start.h's
+  # constants: k packages (fnpkg: 1, fnpkgK: K) are version kSccStartVersionFnPkgLines (k = 1)
+  # or kSccStartVersionFnPkg<k>Lines, of k * kSccFnPkgWords words. The constant must be defined
+  # and agree: an absent one fails (a runtime without the layout cannot load the unit), and the
+  # message says whether another start version constant already has scc's version.
+  "$SCC" --help > "$DW/help.txt" 2>&1
+  cval() { sed -n "s/^constexpr uint64_t $1 = \([0-9]*\);.*/\1/p" "$DW/start.h"; }
+  fw=$(cval kSccFnPkgWords)
+  for L in fnpkg fnpkg2; do
+    hv=$(sed -n "s/^ *$L (version \([0-9]*\), \([0-9]*\) words)$/\1 \2/p" "$DW/help.txt")
+    if [ -z "$hv" ]; then
+      bad "drift: $L" "scc --help lists no layout $L"
+      continue
+    fi
+    read -r ver words <<< "$hv"
+    k=${L#fnpkg}; k=${k:-1}
+    if [ "$k" = 1 ]; then c=kSccStartVersionFnPkgLines; else c=kSccStartVersionFnPkg${k}Lines; fi
+    sv=$(cval "$c")
+    if [ -n "$sv" ]; then
+      if [ "$sv" = "$ver" ] && [ -n "$fw" ] && [ "$words" = $(( k * fw )) ]; then
+        ok "drift: $L is start.h's $c = $ver, $k SccFnPkg of $fw words"
+      else
+        bad "drift: $L" "scc: version $ver, $words words; start.h: $c = $sv, kSccFnPkgWords = '$fw' (x $k)"
+      fi
+    else
+      other=$(sed -n "s/^constexpr uint64_t \(kSccStartVersion[A-Za-z0-9]*\) = $ver;.*/\1/p" "$DW/start.h")
+      if [ -n "$other" ]; then
+        bad "drift: $L" "start.h has no $c, and its version $ver is $other's"
+      else
+        bad "drift: $L" "start.h at $RT_REV has no $c (scc: version $ver, $words words)"
+      fi
+    fi
+  done
 else
   bad "drift: git show $RT_REV:runtime/efi/stub/start.h in $RT" "$(head -c 300 "$DW/git.err")"
 fi

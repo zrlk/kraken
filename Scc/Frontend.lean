@@ -348,6 +348,14 @@ def linePkg : Ty → Bool
   | .iex (.prod (.iex s) (.opq (.line (.var 0)))) => slotTy s
   | _ => false
 
+/-- An exclusive window with its length, `∃a. Win[d, a, …] * Int[a]`, any window of any device,
+alignment, access and width (a function package's configuration window, `TermStartP.cfgTy`, is
+one): two words in values, the window's base and its length,
+as `Scc.Lower.Obj.winPair` lays it out (a window is refused in a memory cell, `hasCellDev`). -/
+def winPkg : Ty → Bool
+  | .iex (.prod (.opq (.winD _ (.var 0) _ _ _)) (.intS (.var 0))) => true
+  | _ => false
+
 /-- Mirror of `TermStartL.slTy` (WeakCore/TermStartL.lean): `Sl{r, l}` with `r = .var 0`, `l = .var 1`. -/
 def bindSlTy (F S : Nat) : Ty :=
   .ptr .pub (.prod (.word (.var 0) bindProto)
@@ -388,8 +396,9 @@ def words : Ty → Option Nat
   | t@(.sum _ _) => if t.tier == .boxed then none else t.rawWords
   | .refine t _ | .iall t | .mu t => words t
   | .iex t =>
-      -- a line package: the slot and the line token, two words in values (`tyBad` refuses it in a cell)
-      if linePkg (.iex t) then some 2
+      -- a line package: the slot and the line token, two words in values (`tyBad` refuses it in a cell);
+      -- a window with its length: the base and the length, two words in values (`winPkg`)
+      if linePkg (.iex t) || winPkg (.iex t) then some 2
       else if t.countI 0 ≥ 2 then
         match (Ty.iex t).rawWords with
         | some 0 => some 0 | some 1 => some 1 | some 2 => none  -- a 16-byte granule
@@ -468,7 +477,14 @@ def devBadO : Opq → Option String
       some "an unindexed device register type (`Reg[w, acc]`, `Blk[n, w, acc]`; write the device-indexed `Reg[d, w, acc]`, `Blk[d, n, w, acc]`)"
   | .bus | .busD _ => some "a bus handle"
   | .irq => some "an interrupt line"
-  | .winD .. => some "a device window (`Win[…]`)"
+  -- An exclusive device window (WeakCore's `Win[d, a, align, rw|ro, mw]`, a window start's pieces):
+  -- affine, one scalar word, the window's base; its length travels beside it as an `Int[a]` word.
+  -- In values only: `hasCellDev` refuses it in a memory cell. The shared window stays refused.
+  -- Admitted in every program, which is sound because no operation makes a window from nothing:
+  -- the window operations only split, carve or read one they are given, so every window comes
+  -- from a window start's argument (`bindChecksP`'s `pkg`); every other start refuses windows in
+  -- its argument (`boardChecks`' `noWinArg`), and a program with no start has none.
+  | .winD .. => none
   | .swin .. => some "a shared device window (`SWin[…]`)"
   -- A shared register (WeakCore's `regShare`): copyable, one scalar word, the register's address;
   -- read and written by `mmioReadS`/`mmioWriteS` (`Scc.Lower.Device`).
@@ -484,9 +500,8 @@ def devBadO : Opq → Option String
 construct. Admitted: the device-indexed handles `Dev[d]`, `Reg[d, w, acc]` and `Blk[d, …]`, and a
 lent buffer's token `Lent[d, c, k]`, each one scalar word (`Scc.Obj.regE`), in values (frames,
 arguments, results). Refused: the unindexed
-`Reg[w, acc]`, `Blk[n, w, acc …]`, `Bus`, `Irq` and the indexed `Bus[d]`; the window handles
-`Win[…]`, `SWin[…]`, `SReg[…]` and the line token `Line[l]` (no window operation is lowered, and
-no scc start supplies a window or a line); a handle in a memory
+`Reg[w, acc]`, `Blk[n, w, acc …]`, `Bus`, `Irq` and the indexed `Bus[d]`; the shared window
+`SWin[…]` (no shared window operation is admitted yet); a handle in a memory
 cell (behind `Ptr`, `Ptr?`, `Loc`, or as an array element: device words stay out of memory), but
 for the copyable `Dev[d]` and `SReg[…]` (`hasCellDev`), and a lent buffer's token in an `own` cell
 outside a type package (`hasCellDevM`); a line's slot in a memory cell (`cellSlot`); such a
@@ -512,16 +527,17 @@ def devBad : Ty → Option String
   | .refine t _ | .iall t | .mu t => devBad t
   | _ => none
 
-/-- A value of handler binding or lending in a sum's arm (through products, nested sums,
+/-- A value of handler binding, lending or a window in a sum's arm (through products, nested sums,
 refinements and binders; a reference's pointee is not the sum's): a code value, a handler or line
-package, a line's slot, a line token or a lent buffer's token. No sum layout of these is tested
-yet, so they stay out of sums. -/
+package, a line's slot, a line token, a lent buffer's token or a device window. No sum layout of
+these is tested yet, so they stay out of sums. -/
 def sumArmBad : Ty → Option String
   | .code .. => some "a code value in a sum"
   | t@(.iex u) => if linePkg t then some "a line package in a sum" else sumArmBad u
   | t@(.tex _ u) => if handlerPkg t then some "a handler package in a sum" else sumArmBad u
   | t@(.ptr ..) => if slotTy t then some "a line's slot in a sum" else none
   | .opq (.line _) => some "a line token in a sum"
+  | .opq (.winD ..) => some "a device window in a sum"
   | .opq (.lent ..) => some "a lent buffer's token in a sum"
   | .prod a b | .sum a b => sumArmBad a <|> sumArmBad b
   | .refine t _ | .iall t | .mu t => sumArmBad t
@@ -696,6 +712,12 @@ def opBad : Op → Option String
   -- register (`Scc.Lower.Device`), the split is address arithmetic.  Their handle types are
   -- checked by `devBad`.
   | .ext (.mmioRD ..) _ | .ext (.mmioWD ..) _ | .ext (.regAtD ..) _ => none
+  -- The exclusive window operations (WeakCore's `winSplit`, `winReg`, `winSplitD`, `winReadAtD`):
+  -- the static split and the register carve are address arithmetic; the run-time split and the
+  -- checked read are the bounds check, total, the read one access of its width on the check's
+  -- success path only (`Scc.Lower.Term`'s window operations). Lowered on `--host raw`, x86-64 only
+  -- (`DevMem.check`), never certified (a device register, `Scc.Lower.Device.has`).
+  | .ext (.winSplit ..) _ | .ext (.winReg ..) _ | .ext (.winSplitD ..) _ | .ext (.winReadAtD ..) _ => none
   -- WeakCore's map and unmap of device memory: calls of the kernel's routines (slots 15 and 16,
   -- `Scc.Lower.DevMem`), lowered on `--host raw`, x86-64 only (`DevMem.check`), never certified.
   -- WeakCore's checker refuses them in a restricted function (`restrictedCoreOK`).
@@ -1048,7 +1070,7 @@ def deviceWarnings (src : String) (p : Prog) : List Diag :=
 WeakCore's device start is `TermStartD.boardTerm` with the decidable program-side facts
 `TermStartD.BoardOK`. That module's imports hold an executable's `main` (`WeakCore.WeakMem`), so
 the frontend cannot import it; the definitions the checks need are restated here, verbatim
-(`board*` below), and `Scc/Test/BoardStartTest.lean` proves each equal to WeakCore's definition
+(`board*` below), and `Scc/FrontendBoardEq.lean` proves each equal to WeakCore's definition
 at every argument. -/
 
 /-- Mirror of `TermStartW.unRefine` (WeakCore/TermStartW.lean). -/
@@ -1139,12 +1161,53 @@ def boardNoWin : Ty → Bool
   | .prod a b | .sum a b | .code a b _ => boardNoWin a && boardNoWin b
   | .array _ t | .ptr _ t | .ptrOpt _ t | .loc _ t | .mu t | .iall t | .iex t | .tex _ t | .refine t _ => boardNoWin t
 
+/-! ### The window start's package types (WeakCore's `TermStartP`, restated) -/
+
+/-- Mirror of `TermStartP.pieceTy`: one BAR piece, `∃n. (Win[d, n, align 3, rw, 64] * Int[n]) * U64`. -/
+def boardPieceTy : Ty :=
+  .iex (.prod (.prod (.opq (.winD (.var 1) (.var 0) 3 true .w64)) (.intS (.var 0))) (.fix false .w64))
+
+/-- Mirror of `TermStartP.cfgTy`: the configuration window, `∃n. Win[d, n, align 12, ro, 32] * Int[n]`. -/
+def boardCfgTy : Ty := .iex (.prod (.opq (.winD (.var 1) (.var 0) 12 false .w32)) (.intS (.var 0)))
+
+/-- Mirror of `TermStartP.prodN`. -/
+def boardProdN (t : Ty) : Nat → Ty
+  | 0 => .unit
+  | 1 => t
+  | k + 2 => .prod t (boardProdN t (k + 1))
+
+/-- Mirror of `TermStartP.fnPkgTy`: one PCI function's package, `∃d. Dev[d] * (18 pieces * cfg)`. -/
+def boardFnPkgTy : Ty := .iex (.prod (.opq (.dev (.var 0))) (.prod (boardProdN boardPieceTy 18) boardCfgTy))
+
+/-- Mirror of `TermStartP.pkgTy`: the packages of `k` PCI functions. -/
+def boardPkgTy (k : Nat) : Ty := boardProdN boardFnPkgTy k
+
+/-- Mirror of `TermStartP.pkgArgOK`: the start argument is a window-free non-PCI part beside
+exactly `pkgTy k`. -/
+def boardPkgArgOK (k : Nat) (t : Ty) : Bool :=
+  match t with
+  | .prod l q => q == boardPkgTy k && boardNoWin l
+  | _ => false
+
+/-- **The number of function packages** of a start argument type `l * P`: `some k` when `P` is a
+right-nested product of `k ≥ 1` copies of `boardFnPkgTy` (so `P = boardPkgTy k`); the binding
+start with window packages (`bindChecksP`) is chosen by it. Not a mirror: `bindChecksP` checks
+`boardPkgArgOK k` itself. -/
+def boardPkgCount (t : Ty) : Option Nat :=
+  match t with
+  | .prod _ q => go q
+  | _ => none
+where
+  go : Ty → Option Nat
+    | q@(.prod a b) => if q == boardFnPkgTy then some 1 else if a == boardFnPkgTy then (go b).map (· + 1) else none
+    | q => if q == boardFnPkgTy then some 1 else none
+
 /-- **A device start's checks** on the whole program `p` (its device declarations included), for
 the device declaration `dev(x : T)` and the start argument type `A` (`setup`'s): the failed ones'
 messages. With `b := {dev, devTy := T, argTy := A, args := []}` these are the decidable fields
 of WeakCore's `TermStartD.BoardOK p b` (`checked`, `scope`, `devKind`, `wrap`, `wrapW`,
 `wrapScope`, `argDrf`, `argTv`, `noWinArg`) and its start condition's shape part `TermStartD.DevPkgOK A`
-(`Scc/Test/BoardStartTest.lean`: `boardOK_of_boardChecks`). The remaining fields (`arg`,
+(`Scc/FrontendBoardEq.lean`: `boardOK_of_boardChecks`). The remaining fields (`arg`,
 `regsIn`, `regsNodup`, `devCode`) are about the start's words and registers, which the platform
 supplies at run time. -/
 def boardChecks (p : Prog) (dev : String) (T A : Ty) : List String :=
@@ -1177,7 +1240,7 @@ WeakCore's binding start (`TermStartL.startDL`) runs the program `progL p F S`, 
 followed by the six routines of handler binding at budgets `F S` (`BindDecls.bindDecls`), with the
 wrapper `TermStartL.boardTermL`. Its decidable conditions are the fields of `TermStartL.BoardOKL`.
 That module's imports hold an executable's `main` (as `TermStartD`'s), so the definitions the
-checks need are restated here, verbatim (`bind*` below), and `Scc/Test/BoardStartTest.lean`
+checks need are restated here, verbatim (`bind*` below), and `Scc/FrontendBoardEq.lean`
 proves each equal to WeakCore's. scc runs no line thread and no device thread: its runtime makes
 the line slots, runs a line's handler on the line's interrupt and implements `rebind` natively;
 the user's blocks are compiled, the six routines are not (`rebind` is a kernel routine,
@@ -1264,7 +1327,7 @@ handler budgets `F S`: the failed ones' messages. With `bl := {b := {dev, devTy 
 args := []}, nLines := L}` these are the decidable fields of WeakCore's
 `TermStartL.BoardOKL p bl F S` that do not concern the start's words (`checked`, `scope`,
 `devKind`, `wrap`, `wrapW`, `wrapScope`, `wrapScan`, `argDrf`, `argTv`, `reserved`, `noLineArg`,
-`devCells`, `lineDrf`, `lineTv`, `noWinArg`; `Scc/Test/BoardStartTest.lean`:
+`devCells`, `lineDrf`, `lineTv`, `noWinArg`; `Scc/FrontendBoardEq.lean`:
 `boardOKL_of_bindChecks`), and the device start's shape part `TermStartD.DevPkgOK A`. The
 remaining fields (`arg`, `lineArg`, `lines`, `regsIn`, `regsNodup`, `devCode`) are about the
 start's words and registers, which the platform supplies at run time. -/
@@ -1302,6 +1365,48 @@ def bindChecks (p : Prog) (dev : String) (T A : Ty) (L F S : Nat) : List String 
   chk (boardDevPkgOK A)
     "the binding start's argument type is not a list of device packages (each `exists d.` holds exactly one `Dev[d]` and uses `d` only as the whole index of its handles; no `Bus[d]`)"
 
+/-- **A binding start's checks with window packages** (WeakCore's `TermStartLP.BoardOKLP p bl nFn F
+S`, `bl` as for `bindChecks`): `bindChecks`' list with its window refusal of the start argument
+(`noWinArg`) replaced by the window start's two fields, `pkg` (`boardPkgArgOK nFn A`: a window-free
+non-PCI part beside exactly `pkgTy nFn`) and `pkgDev` (`boardNoWin T`: no window in the device's
+argument type), in the same place; `Scc/FrontendBoardEq.lean`: `boardOKLP_of_bindChecksP`. The
+shape part `TermStartD.DevPkgOK A` is kept (every `pkgTy k` passes it). -/
+def bindChecksP (p : Prog) (dev : String) (T A : Ty) (nFn L F S : Nat) : List String :=
+  let pl := bindProgL p F S
+  let w := bindTermL dev T (boardMainRet pl) L F S
+  let cx := bindCxL A L
+  let err (r : M Unit) (m : String) : List String := match r with
+    | .ok () => []
+    | .error x => [s!"{m}: {x}"]
+  let chk (ok : Bool) (m : String) : List String := if ok then [] else [m]
+  let sc := scan annNew (progTgts pl) [] w
+  err (checkProg pl) "a binding start's program (with the six routines of handler binding) does not check as a whole" ++
+  chk (TermScope.ProgScopeOKW pl) "a binding start's program is outside WeakCore's scope (`ProgScopeOKW`)" ++
+  chk (((pl.find? (·.name == dev)).map (·.kind == .device)).getD false)
+    s!"the binding start's device '{dev}' is not a device declaration" ++
+  err (check pl cx w) s!"the binding start (setup(a), the {L} line slots, spawn of '{dev}', main) does not check" ++
+  err (TermScope.checkW pl cx w)
+    s!"the binding start (setup(a), the {L} line slots, spawn of '{dev}', main) does not check (`checkW`)" ++
+  chk (TermScope.allOK w) "the binding start is outside WeakCore's scope (`allOK`)" ++
+  chk (sc.1.isEmpty && sc.2.all (·.2.isEmpty))
+    "the binding start allocates a refused type or makes a tainted call (`scan`)" ++
+  chk (TermScope.drf A) "the binding start's argument type holds a region mode or an index universal" ++
+  chk (TermClose.tb 0 A && TermTv.mg A && TermScope.wrapOK A)
+    "the binding start's argument type is not closed, or carries a key" ++
+  chk (BindRules.bindReservedOK p)
+    "a block calls, tail-calls, spawns or takes a code value of 'lineRun', 'lineForever' or 'mkSlot'" ++
+  chk (BindRules.noLine A && BindRules.noLine T)
+    "the binding start's argument type or its device's argument type holds a line token (`Line[l]`)" ++
+  chk ((CoreTerm.devCells T).all devCellOK) "the binding start's device argument hands the device a cell it may not hold" ++
+  chk (TermScope.drf (bindLineTy L)) "the binding start's line type holds a region mode or an index universal" ++
+  chk (TermClose.tb 0 (bindLineTy L) && TermTv.mg (bindLineTy L) && TermScope.wrapOK (bindLineTy L))
+    "the binding start's line type is not closed, or carries a key" ++
+  chk (boardPkgArgOK nFn A)
+    s!"the window start's argument type is not a window-free part beside exactly the packages of {nFn} function(s)" ++
+  chk (boardNoWin T) "the window start's device argument type holds a window, a shared window or a shared register" ++
+  chk (boardDevPkgOK A)
+    "the binding start's argument type is not a list of device packages (each `exists d.` holds exactly one `Dev[d]` and uses `d` only as the whole index of its handles; no `Bus[d]`)"
+
 /-- The six routines of handler binding (`BindDecls.bindDecls`' declarations, in order). -/
 def bindNames : List String := ["nop", "mkDefault", "mkSlot", "rebind", "lineRun", "lineForever"]
 
@@ -1333,7 +1438,10 @@ def boardDiags (src : String) (p : Prog) (e : Entry) : List Diag :=
       let tps := if s.tparams.isEmpty && s.idx.isEmpty then [] else
         ["a device start's block 'setup' may not have type or index parameters"]
       let cs := match e.lines with
-        | some (L, F, S) => bindChecks p dv.name dv.argTy s.argTy L F S
+        | some (L, F, S) => match boardPkgCount s.argTy with
+          -- function packages in the start argument: the binding start with window packages
+          | some k => bindChecksP p dv.name dv.argTy s.argTy k L F S
+          | none => bindChecks p dv.name dv.argTy s.argTy L F S
         | none => boardChecks p dv.name dv.argTy s.argTy
       (tps ++ cs).map fun m => diagAt src "setup" [] m
   | [], _ => [diagAt src "main" [] "a device start needs a device declaration"]

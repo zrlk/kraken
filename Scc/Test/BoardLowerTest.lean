@@ -197,11 +197,11 @@ def okTy : String := virtioTy "Reg[d, 8, ro]" "Blk[d, 6, 8, ro]" "Blk[d, 2, 16, 
 #guard (refusal (low .x64 .raw (w_src% "Scc/Test/devpage/board_rtl8168.w"))).endsWith
   "this one has 18"
 
-/-- info: "a device start needs --start virtio-net | rtl8168: the start block's layout (runtime/efi/stub/start.h)" -/
+/-- info: "a device start needs --start virtio-net | rtl8168 | fnpkg | fnpkg2: the start block's layout (runtime/efi/stub/start.h)" -/
 #guard_msgs in
 #eval refusal (low .x64 .raw (w_src% "Scc/Test/devpage/board_virtio.w") none)
 
-/-- info: "--start e1000: unknown start layout (available: virtio-net, rtl8168)" -/
+/-- info: "--start e1000: unknown start layout (available: virtio-net, rtl8168, fnpkg, fnpkg2)" -/
 #guard_msgs in
 #eval refusal (low .x64 .raw (w_src% "Scc/Test/devpage/board_virtio.w") (some "e1000"))
 

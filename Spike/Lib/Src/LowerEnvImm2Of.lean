@@ -882,6 +882,96 @@ theorem resp_lowerOp_devNew (cx : Scc.Lower.Ctx) (env : Env) (x : String) (hd : 
     (τ : Ty) : Resp (lowerOp cx env x (.devNew hd n τ)) := by
   cases n <;> simp only [lowerOp] <;> resp
 
+/-! ### The window steps
+
+`Device.checkBlocks` with a literal size (the run-time split's size 0) makes elaboration evaluate the
+block list while unifying the steps around it, so the window arms see it through `checkBlocksI`,
+which elaboration does not unfold (`checkBlocks_eq_I`). The window leaves are added to `resp_leaf`
+only inside `section WinResp`, which ends after `resp_lowerOp_ext`: as global leaves they made the
+later `resp` proofs (`resp_lowerOp_1`, `resp_lowerExpr`) try them on every step. -/
+
+/-- `Device.checkBlocks`, irreducible for elaboration (`checkBlocks_eq_I`). -/
+@[irreducible] def checkBlocksI (l : Label) (base len off addr t : Reg) (size align : Nat)
+    (on : Device.AlignOn) (ok fail : Label) : List Block :=
+  Device.checkBlocks l base len off addr t size align on ok fail
+
+theorem checkBlocks_eq_I : @Device.checkBlocks = @checkBlocksI := by
+  funext; unfold checkBlocksI; rfl
+
+theorem resp_throw_bind {α β : Type} (e : String) (f : α → B β) : Resp (throw e >>= f : B β) :=
+  fun _ _ _ => trivial
+
+theorem resp_placeBlocks (bs : List Block) : Resp (placeBlocks bs) := by
+  unfold placeBlocks
+  have hstep : ∀ (b : Block) (r : PUnit), Resp (do
+      modify fun s : BState => { s with blocks := s.blocks.push b }
+      if let some p := (← get).here then markAt (.block b.label) p
+      pure (ForInStep.yield PUnit.unit) : B (ForInStep PUnit)) := by
+    intro b r
+    refine resp_keep (ForInStep.yield PUnit.unit) fun s => ?_
+    rcases hh : s.here with _ | p <;>
+      simp [hh, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, Except.bind,
+        modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, Except.pure, StateT.pure, pure, markAt]
+  split
+  · exact Resp.bind (resp_terminate _) fun _ => Resp.bind (Resp.forIn bs PUnit.unit hstep) fun _ => Resp.pure _
+  · exact Resp.bind (Resp.forIn bs PUnit.unit hstep) fun _ => Resp.pure _
+
+theorem resp_markScalars (rs : List Reg) :
+    Resp (forIn rs PUnit.unit fun r _ => do markScalar r; pure (ForInStep.yield PUnit.unit) : B PUnit) :=
+  Resp.forIn _ _ fun _ _ => Resp.bind (resp_markScalar _) fun _ => Resp.pure _
+
+section WinResp
+
+theorem resp_winRegs (env : Env) (a : At) (what : String) : Resp (winRegs env a what) := by
+  unfold winRegs; resp
+local macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_winRegs)
+
+local macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_placeBlocks)
+
+theorem resp_winRead (b len o : Reg) (w : Wd) (mo : Mo) : Resp (winRead b len o w mo) := by
+  unfold winRead; (try dsimp only); resp
+local macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_winRead)
+
+/-- The two paths and the join of `lowerOp`'s `winSplitD` arm. -/
+theorem resp_winSplitJoin (n : ExtName) (b len o sp tb tl : Reg) (ok fail join : Label) : Resp (do
+      startBlock ok
+      emit (.mov sp (.reg o))
+      emit (.bin .sub tl (.reg len) (.reg o))
+      terminate (.jmp join)
+      startBlock fail
+      emit (.mov sp (imm 0))
+      emit (.mov tb (.reg b))
+      emit (.mov tl (.reg len))
+      terminate (.jmp join)
+      startBlock join
+      pure ((ExtName.sig n).2, [Operand.reg b, .reg sp, .reg tb, .reg tl]) : B _) := by
+  resp
+
+/-- `lowerOp`'s `winSplitD` arm after the guard on the alignment. -/
+theorem resp_winSplitTail (n : ExtName) (b len o : Reg) (al : Nat) : Resp (do
+      let (sp, tb, tl, t) := (← fresh "split", ← fresh "tail", ← fresh "tlen", ← fresh "chk")
+      for r in [sp, tb, tl, t] do markScalar r
+      let (l, ok, fail, join) :=
+        (← freshLabel "split", ← freshLabel "splitok", ← freshLabel "splitfail", ← freshLabel "splitjoin")
+      placeBlocks (checkBlocksI l b len o tb t 0 al .off ok fail)
+      startBlock ok
+      emit (.mov sp (.reg o))
+      emit (.bin .sub tl (.reg len) (.reg o))
+      terminate (.jmp join)
+      startBlock fail
+      emit (.mov sp (imm 0))
+      emit (.mov tb (.reg b))
+      emit (.mov tl (.reg len))
+      terminate (.jmp join)
+      startBlock join
+      pure ((ExtName.sig n).2, [Operand.reg b, .reg sp, .reg tb, .reg tl]) : B _) := by
+  refine Resp.bind (resp_fresh _) fun sp => Resp.bind (resp_fresh _) fun tb =>
+    Resp.bind (resp_fresh _) fun tl => Resp.bind (resp_fresh _) fun t => ?_
+  refine Resp.bind (resp_markScalars _) fun _ => ?_
+  refine Resp.bind (resp_freshLabel _) fun l => Resp.bind (resp_freshLabel _) fun ok =>
+    Resp.bind (resp_freshLabel _) fun fail => Resp.bind (resp_freshLabel _) fun join => ?_
+  exact Resp.bind (resp_placeBlocks _) fun _ => resp_winSplitJoin n b len o sp tb tl ok fail join
+
 /-! One lemma per `ExtName` constructor: each `simp only [lowerOp]` gets its own heartbeat budget. -/
 
 theorem resp_lowerOp_ext_emit (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
@@ -974,7 +1064,11 @@ theorem resp_lowerOp_ext_winReg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a
 
 theorem resp_lowerOp_ext_winSplitD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (k) :
     Resp (lowerOp cx env x (.ext (.winSplitD d a al wr mw k) at0)) := by
-  simp only [lowerOp]; resp
+  simp only [lowerOp, checkBlocks_eq_I]
+  refine Resp.bind (resp_winRegs _ _ _) fun ⟨b, len, o⟩ => ?_
+  split
+  · exact resp_throw_bind _ _
+  · exact resp_winSplitTail _ b len o _
 
 theorem resp_lowerOp_ext_winReadAtD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (w) (racc) (mo) :
     Resp (lowerOp cx env x (.ext (.winReadAtD d a al wr mw w racc mo) at0)) := by
@@ -1072,6 +1166,8 @@ theorem resp_lowerOp_ext (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : ExtN
   | .lnTry y_d y_τ y_k => exact resp_lowerOp_ext_lnTry cx env x a y_d y_τ y_k
   | .lendTry y_d y_τ y_k => exact resp_lowerOp_ext_lendTry cx env x a y_d y_τ y_k
   | .devMapO y_d y_τ y_k => exact resp_lowerOp_ext_devMapO cx env x a y_d y_τ y_k
+
+end WinResp
 
 theorem resp_lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a v : At) :
     Resp (lowerOp cx env x (.xchg a v)) := by
@@ -1557,6 +1653,25 @@ theorem kc_lowerOp_devNew (cx : Scc.Lower.Ctx) (env : Env) (x : String) (hd : At
     (τ : Ty) : KC (lowerOp cx env x (.devNew hd n τ)) := by
   cases n <;> simp only [lowerOp] <;> kc
 
+/-- `placeBlocks` closes the open block; steps that then open one end with an open block. -/
+theorem kc_placeBlocks_bind {α : Type} (bs : List Block) {f : Unit → B α} (hf : ∀ a, AKC (f a)) :
+    KC (placeBlocks bs >>= f) :=
+  KC.of_akc (AKC.bind hf)
+
+/-! The window leaves of `kc_leaf` are local to `section WinKC`, as for `resp_leaf` (`WinResp`). -/
+
+section WinKC
+
+theorem kc_winRegs (env : Env) (a : At) (what : String) : KC (winRegs env a what) := by
+  unfold winRegs; kc
+local macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_winRegs)
+
+local macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_placeBlocks_bind)
+
+theorem kc_winRead (b len o : Reg) (w : Wd) (mo : Mo) : KC (winRead b len o w mo) := by
+  unfold winRead; (try dsimp only); kc
+local macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_winRead)
+
 /-! One lemma per `ExtName` constructor: each `simp only [lowerOp]` gets its own heartbeat budget. -/
 
 theorem kc_lowerOp_ext_emit (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) :
@@ -1649,7 +1764,7 @@ theorem kc_lowerOp_ext_winReg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0
 
 theorem kc_lowerOp_ext_winSplitD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (k) :
     KC (lowerOp cx env x (.ext (.winSplitD d a al wr mw k) at0)) := by
-  simp only [lowerOp]; kc
+  simp only [lowerOp, checkBlocks_eq_I]; kc
 
 theorem kc_lowerOp_ext_winReadAtD (cx : Scc.Lower.Ctx) (env : Env) (x : String) (at0 : At) (d) (a) (al) (wr) (mw) (w) (racc) (mo) :
     KC (lowerOp cx env x (.ext (.winReadAtD d a al wr mw w racc mo) at0)) := by
@@ -1747,6 +1862,8 @@ theorem kc_lowerOp_ext (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : ExtNam
   | .lnTry y_d y_τ y_k => exact kc_lowerOp_ext_lnTry cx env x a y_d y_τ y_k
   | .lendTry y_d y_τ y_k => exact kc_lowerOp_ext_lendTry cx env x a y_d y_τ y_k
   | .devMapO y_d y_τ y_k => exact kc_lowerOp_ext_devMapO cx env x a y_d y_τ y_k
+
+end WinKC
 
 theorem kc_lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a v : At) :
     KC (lowerOp cx env x (.xchg a v)) := by

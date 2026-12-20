@@ -42,6 +42,18 @@ saying so (`reservedIn`).
 program (a unit with no root, or an import with an interface and no implementation), the outcome is
 `Outcome.checkedOnly`: the elaboration passed, and there is nothing for scc's frontend to compile.
 
+**A binding start's root** (`bindRoot?`, `Outcome.bindRoot`): a `.u` root whose `main` is a binding
+start calls `rebind`, a routine the binding start supplies (`BindDecls.bindDecls`), which no `.u`
+defines. Such a root imports the interface `Bind` (`Bind.i`), which declares the routines it calls.
+When some file sce reads imports `Bind` (and without `--check-only`), the root is elaborated as with
+`--check-only` and, if every signature that has no implementation is one of the binding start's
+routines at `main`'s budgets, the outcome is `bindRoot`: the elaborated program without those
+routines, for scc's frontend, which checks it with them (`Frontend.ofProg`, `bindProgL`). Otherwise
+the outcome is the elaboration's without `--check-only` (an interface with no implementation is an
+error, as before). sce's `Checked` is not available for such a program (its `checkProg` needs a whole
+program); the round trip is checked here (`SceFront.rtCheck`), and `checkProg` and the scope check
+run in `Frontend.ofProg` on the program with the routines.
+
 Nothing here is trusted: the elaborator's output is judged by WeakCore's
 checker (in `elaborate` and `checked?`) and by scc's frontend, and the
 certificate is about the program term, not about this module.
@@ -136,6 +148,17 @@ structure Elab where
   /-- a `.unit` input's core ↦ source block names (`SceFront.UFront.names`); empty for a `.u` -/
   names    : List (String × String) := []
 
+/-- A binding start's root, elaborated (`bindRoot?`): as `Elab`, with the program in place of sce's
+`Checked` (which needs a whole program). -/
+structure ElabB where
+  front    : SceFront.Front
+  /-- the elaborated program: `front.prog`, without the binding start's routines -/
+  prog     : Prog
+  /-- `coreText input prog` -/
+  text     : String
+  warnings : List String
+  names    : List (String × String) := []
+
 /-- What the front end gives the command line when the elaboration passes. -/
 inductive Outcome where
   /-- a whole program, for scc's frontend -/
@@ -143,6 +166,9 @@ inductive Outcome where
   /-- `--check-only` on a program that is not whole (a unit with no root, or an import with an
   interface and no implementation): the elaboration passed; its warnings, rendered by sce's renderer -/
   | checkedOnly (warnings : List String)
+  /-- a binding start's root (`bindRoot?`): the elaborated program, which calls routines of the
+  binding start that only the interface `Bind` declares; for scc's frontend -/
+  | bindRoot (e : ElabB)
 
 /-- The block names scc recognises by their bare name (the output extern, its loop, the setup block). -/
 def reserved : List String := ["print", "printL", "rodata"]
@@ -179,6 +205,29 @@ def finish (fs : SceRun.FS) (input : String) (f : SceFront.Front) (names : List 
       "the elaborated program has no diagnostic but fails checkProg, the scope check or the print/parse round trip")
   | some c => .ok (.whole { front := f, checked := c, text := coreText input c.prog, warnings := shown, names })
 
+/-- The interface a binding start's root imports for the binding start's routines. -/
+def bindUnit : String := "Bind"
+
+/-- `f` (elaborated with `checkOnly`) as a binding start's root, if it is one: no error, some
+signature with no implementation, `main`'s type a binding start's (`Frontend.Entry.lines`, read as
+`Frontend.ofProg` reads it), every such signature one of the binding start's routines at its budgets
+`F S` (`BindDecls.bindDecls F S`: name, type parameters, indices, argument and result type, kind), no
+block named as one of them, and the round trip checked. Untrusted: `Frontend.ofProg` checks the
+program with the routines as a whole, and the command line requires it to be a binding start. -/
+def bindRoot? (fs : SceRun.FS) (input : String) (f : SceFront.Front) (names : List (String × String)) :
+    Option ElabB := do
+  if f.diags.any SceRun.isErr || f.isigs.isEmpty then none
+  let p := f.prog
+  let (_, F, S) ← ((Frontend.entryOf "" (p.filter (·.kind != .device)) !(Frontend.deviceDecls p).isEmpty).toOption.bind
+    (·.lines))
+  let bd := BindDecls.bindDecls F S
+  let same (d b : Decl) : Bool := d.name == b.name && d.tparams.length == b.tparams.length &&
+    d.idx.length == b.idx.length && d.argTy == b.argTy && d.retTy == b.retTy && d.kind == b.kind
+  unless f.isigs.all (fun d => bd.any (same d)) do none
+  if p.any (fun d => Frontend.bindNames.contains d.name) then none
+  unless SceFront.rtCheck p do none
+  some { front := f, prog := p, text := coreText input p, warnings := f.diags.map (SceRun.renderS fs), names }
+
 /-- sce's front half on `input`, with sce's `--check-only` rule: with `checkOnly`, an import may have
 an interface and no implementation, and then the outcome is `checkedOnly`. Otherwise as `elaborate`. -/
 def elaborateU (input : String) (incl : List String) (fs : SceRun.FS) (checkOnly : Bool := false) :
@@ -191,6 +240,13 @@ def elaborateU (input : String) (incl : List String) (fs : SceRun.FS) (checkOnly
   let perrs := UBytes.errors fs files
   if !perrs.isEmpty then .error (.user perrs) else
   let f := UBytes.placeFront fs pfx (SceFront.elaborate input incl ufs checkOnly)
+  -- a binding start's root (`bindRoot?`): elaborated as with `--check-only`, then judged
+  let importsBind := files.any fun x => (SceRun.importsOf (SceRun.srcOf ufs x)).any (·.1 == bindUnit)
+  if !checkOnly && importsBind then
+    match bindRoot? fs input (UBytes.placeFront fs pfx (SceFront.elaborate input incl ufs true)) [] with
+    | some e => .ok (.bindRoot e)
+    | none => finish fs input f [] f.isigs.isEmpty
+  else
   finish fs input f [] f.isigs.isEmpty
 
 /-- sce's front half on `input` (whole program: an import needs its `.u`), then
@@ -200,16 +256,20 @@ def elaborate (input : String) (incl : List String) (fs : SceRun.FS) : Except Er
   match elaborateU input incl fs with
   | .ok (.whole e) => .ok e
   | .ok (.checkedOnly _) => .error (.internal "the elaboration without --check-only gave no whole program")
+  | .ok (.bindRoot _) => .error (.internal "a binding start's root is not a whole program")
   | .error e => .error e
 
 /-- The agreement check: `p`, scc's parse of the elaborated program's core text
 `e.text` (`Frontend.parse`, called by the command line), is the elaborated
-program (`SrcTerm.progTerm`, compared as the certificate compares it). A parse
+program `q` (`SrcTerm.progTerm`, compared as the certificate compares it). A parse
 that reads otherwise is an internal error. -/
-def agrees (e : Elab) (p : Prog) : Except Err Unit :=
-  if Scc.Cert.SrcTerm.progTerm p != Scc.Cert.SrcTerm.progTerm e.checked.prog then
+def agreesProg (q p : Prog) : Except Err Unit :=
+  if Scc.Cert.SrcTerm.progTerm p != Scc.Cert.SrcTerm.progTerm q then
     .error (.internal "scc's frontend reads the core text as another program than the elaborated one")
   else .ok ()
+
+/-- `agreesProg` against the elaborated program of `e`. -/
+def agrees (e : Elab) (p : Prog) : Except Err Unit := agreesProg e.checked.prog p
 
 /-- `elaborate` on the real file system: every file `elaborate` may read, read with
 `SceFront.readIO` (`SceFront.loadWith`). -/

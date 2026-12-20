@@ -34,7 +34,7 @@
 @pin	Scc.Emit.X64Func	257b659456a3780fff0a936f0d9be96f
 @pin	Scc.IR.Core	fc2ed957ad99d4ade27fb355849cf7e5
 @pin	Scc.IR.StackMap	cbabe86c362b47632301d230609edca1
-@pin	Scc.Lower.Obj	432feae744c3077da451cfdd04c00ece
+@pin	Scc.Lower.Obj	82983235afacc3dda64a59613b960a40
 @pin	Scc.PrintModel	ad7fdab58ce35492099e591cb22674e6
 @pin	Spike.Lib.A64Abort	e097697cf052892438b690aad45c7b3f
 @pin	Spike.Lib.A64Alloc	70abbc522240fadd2e2c4e7931a1c572
@@ -108,6 +108,9 @@ Scc/Frontend.lean	WeakCore.BindDecls	W	d: bindDecls in def bindProgL (a binding 
 Scc/Frontend.lean	WeakCore.BindRules	W	d: noLine/bindReservedOK in the binding-start checks; release module (WeakCore.lean)
 Scc/Frontend.lean	WeakCore.Syntax	W	d: parseProg/parseTy/render in front-end defs; release module (WeakCore.lean)
 Scc/Frontend.lean	WeakCore.TermScopeW	W	d: ProgScopeOKW in def boardChecks; release module (WeakCore.lean)
+Scc/FrontendBoardEq.lean	WeakCore.TermStartD	W	d: noWin/DevPkgOK/BoardArgOK/Eg0 in the theorem conclusions (the device start's facts); release module (WeakCore.lean)
+Scc/FrontendBoardEq.lean	WeakCore.TermStartL	W	d: progL/bcxL/boardTermL/lineTy in the theorem conclusions (the binding start's facts); release module (WeakCore.lean)
+Scc/FrontendBoardEq.lean	WeakCore.TermStartLP	W	d: BoardOKLP in boardOKLP_of_bindChecksP_whole's conclusion (the window start's facts); release module (WeakCore.lean)
 Scc/Lower/Spec.lean	Scc.Cert.Place	S	d: FnPlace is only the type of Lowered.places, a field of the compiler output record
 Scc/Lower/Spec.lean	Scc.Lower.Program	S	d: lowerProgram/lowerWithMarks/stackBudget define lowerIR and Lowered, the compiler function the theorems are about
 Scc/Lower/Spec1.lean	Scc.IR.BlockLen	S	d: maxBlockLen (the compiler split bound) only in def blocksOk1, the Accepted1 hypothesis; a wrong value changes which programs are covered, not soundness

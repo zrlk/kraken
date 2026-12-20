@@ -117,6 +117,7 @@ def lib : String := "unit n\ninterface \"Ring.i\"\nmodule \"RingImpl.u\"\n"
 def shape : Except Err Outcome → String
   | .ok (.whole e) => s!"whole {e.checked.prog.map (·.name)}"
   | .ok (.checkedOnly ws) => s!"checkedOnly {ws.length}"
+  | .ok (.bindRoot e) => s!"bindRoot {e.prog.map (·.name)}"
   | .error (.user ms) => "user: " ++ " | ".intercalate ms
   | .error (.internal m) => "internal: " ++ m
 
@@ -140,6 +141,12 @@ def shape : Except Err Outcome → String
     ("Q.i", "def inc(x : Int) : Int\n")]))).startsWith "user: a.u:1:1: cannot emit: import Q"
 #guard shape (elaborateU "a.u" [] (fsOf [("a.u", "import Q\ndef main(u : Unit) : Int =\n  tail inc(41)\n"),
     ("Q.i", "def inc(x : Int) : Int\n")]) true) == "checkedOnly 0"
+-- An import of `Bind` by a program that is not a binding start: as any interface with no
+-- implementation (refused without `checkOnly`, sce's message), never `bindRoot`.
+#guard (shape (elaborateU "a.u" [] (fsOf [("a.u", "import Bind\ndef main(u : Unit) : Int =\n  tail inc(41)\n"),
+    ("Bind.i", "def inc(x : Int) : Int\n")]))).startsWith "user: a.u:1:1: cannot emit: import Bind"
+#guard shape (elaborateU "a.u" [] (fsOf [("a.u", "import Bind\ndef main(u : Unit) : Int =\n  tail inc(41)\n"),
+    ("Bind.i", "def inc(x : Int) : Int\n")]) true) == "checkedOnly 0"
 
 /-! ## The implicit-unit prototype (`Scc.UImplicit`, `elaborateImplicit`) -/
 

@@ -1,6 +1,7 @@
 import Scc.Frontend
 import WeakCore.TermStartD
 import WeakCore.TermStartL
+import WeakCore.TermStartLP
 
 /-!
 # The frontend's device-start checks are WeakCore's
@@ -10,10 +11,15 @@ import WeakCore.TermStartL
 need (`Frontend.board*`). This module proves each restatement equal to WeakCore's definition
 at every argument, and that a device start whose checks pass (`Frontend.boardChecks … = []`) has the
 decidable fields of `TermStartD.BoardOK` (`noWinArg` included) and the start condition's shape part
-(`boardOK_of_boardChecks`).
+(`boardOK_of_boardChecks`); likewise for the binding start (`boardOKL_of_bindChecks`) and the binding
+start with window packages (`boardOKLP_of_bindChecksP`, WeakCore's `TermStartLP.BoardOKLP`).
+
+This module is trusted (its path matches `TRUSTED_RE`'s `Frontend`) and is a target of the release
+gate's axiom audit (`gen_semall.py` takes every `Scc/*.lean` module whose name has no `Test`). It was
+`Scc/Test/BoardStartTest.lean`.
 -/
 
-namespace Scc.Test.BoardStart
+namespace Scc.FrontendBoardEq
 open CoreLang CoreTerm
 
 theorem unRefine_eq : Frontend.boardUnRefine = TermStartW.unRefine := by
@@ -158,4 +164,91 @@ theorem boardOKL_of_bindChecks {p : Prog} {dev : String} {T A : Ty} {L F S : Nat
   exact ⟨e h1 (by simp), c h2, c h3, e h4 (by simp), e h5 (by simp), c h6, h7', c h8, c h9, c h10, c h11,
     c h12, c h13, c h14, c h15⟩
 
-end Scc.Test.BoardStart
+/-! ## The binding start with window packages (`Frontend.bindChecksP`) -/
+
+theorem pieceTy_eq : Frontend.boardPieceTy = TermStartP.pieceTy := rfl
+theorem cfgTy_eq : Frontend.boardCfgTy = TermStartP.cfgTy := rfl
+theorem prodN_eq : Frontend.boardProdN = TermStartP.prodN := by
+  funext t k; induction k using Nat.strongRecOn with
+  | _ k ih =>
+    match k with
+    | 0 => rfl
+    | 1 => rfl
+    | k + 2 => simp [Frontend.boardProdN, TermStartP.prodN, ih (k + 1) (by omega)]
+theorem fnPkgTy_eq : Frontend.boardFnPkgTy = TermStartP.fnPkgTy := by
+  simp [Frontend.boardFnPkgTy, TermStartP.fnPkgTy, prodN_eq, pieceTy_eq, cfgTy_eq]
+theorem pkgTy_eq : Frontend.boardPkgTy = TermStartP.pkgTy := by
+  funext k; simp [Frontend.boardPkgTy, TermStartP.pkgTy, prodN_eq, fnPkgTy_eq]
+theorem pkgArgOK_eq : Frontend.boardPkgArgOK = TermStartP.pkgArgOK := by
+  funext k t; cases t <;> simp [Frontend.boardPkgArgOK, TermStartP.pkgArgOK, pkgTy_eq, noWin_eq]
+
+/-- **Passing window-start binding checks give WeakCore's decidable facts**: for
+`bl := {b := {dev, devTy := T, argTy := A, args := []}, nLines := L, lineArgs := ws}` (any line
+words) and any `nFn`, the fields `checked`, `scope`, `devKind`, `wrap`, `wrapW`, `wrapScope`,
+`wrapScan`, `argDrf`, `argTv`, `reserved`, `noLineArg`, `devCells`, `lineDrf`, `lineTv`, `pkg` and
+`pkgDev` of `TermStartLP.BoardOKLP p bl nFn F S`. -/
+theorem boardOKLP_of_bindChecksP {p : Prog} {dev : String} {T A : Ty} {nFn L F S : Nat}
+    {ws : List TermRun.Word} (h : Frontend.bindChecksP p dev T A nFn L F S = []) :
+    let bl : TermStartL.BoardL := { b := { dev, devTy := T, argTy := A, args := [] }, nLines := L, lineArgs := ws }
+    checkProg (TermStartL.progL p F S) = .ok () ∧ TermScope.ProgScopeOKW (TermStartL.progL p F S) = true ∧
+    (((TermStartL.progL p F S).find? (·.name == bl.b.dev)).map (·.kind == .device)).getD false = true ∧
+    check (TermStartL.progL p F S) (TermStartL.bcxL bl)
+      (TermStartL.boardTermL bl.b.dev bl.b.devTy (TermStartW.mainRet (TermStartL.progL p F S)) bl.nLines F S) = .ok () ∧
+    TermScope.checkW (TermStartL.progL p F S) (TermStartL.bcxL bl)
+      (TermStartL.boardTermL bl.b.dev bl.b.devTy (TermStartW.mainRet (TermStartL.progL p F S)) bl.nLines F S) = .ok () ∧
+    TermScope.allOK
+      (TermStartL.boardTermL bl.b.dev bl.b.devTy (TermStartW.mainRet (TermStartL.progL p F S)) bl.nLines F S) = true ∧
+    ((scan annNew (progTgts (TermStartL.progL p F S)) []
+        (TermStartL.boardTermL bl.b.dev bl.b.devTy (TermStartW.mainRet (TermStartL.progL p F S)) bl.nLines F S)).1 = [] ∧
+      ∀ c ∈ (scan annNew (progTgts (TermStartL.progL p F S)) []
+        (TermStartL.boardTermL bl.b.dev bl.b.devTy (TermStartW.mainRet (TermStartL.progL p F S)) bl.nLines F S)).2,
+        c.2 = []) ∧
+    TermScope.drf bl.b.argTy = true ∧
+    (TermClose.tb 0 bl.b.argTy && TermTv.mg bl.b.argTy && TermScope.wrapOK bl.b.argTy) = true ∧
+    BindRules.bindReservedOK p = true ∧
+    (BindRules.noLine bl.b.argTy && BindRules.noLine bl.b.devTy) = true ∧
+    (CoreTerm.devCells bl.b.devTy).all devCellOK = true ∧
+    TermScope.drf (TermStartL.lineTy bl.nLines) = true ∧
+    (TermClose.tb 0 (TermStartL.lineTy bl.nLines) && TermTv.mg (TermStartL.lineTy bl.nLines) &&
+      TermScope.wrapOK (TermStartL.lineTy bl.nLines)) = true ∧
+    TermStartP.pkgArgOK nFn bl.b.argTy = true ∧ TermStartD.noWin bl.b.devTy = true := by
+  intro bl
+  simp only [Frontend.bindChecksP, List.append_eq_nil_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, _⟩ := h
+  have e : ∀ {r : M Unit} {f : String → List String},
+      (match r with | .ok () => [] | .error x => f x) = ([] : List String) → (∀ x, f x ≠ []) → r = .ok () := by
+    intro r f h hf; cases r with
+    | ok u => cases u; rfl
+    | error x => exact absurd h (hf x)
+  have c : ∀ {o : Bool} {m : String}, (if o = true then [] else [m]) = ([] : List String) → o = true := by
+    intro o m h; cases o <;> simp_all
+  rw [← bindTermL_eq, ← bindCxL_eq, ← mainRet_eq, ← bindProgL_eq, ← bindLineTy_eq, ← noWin_eq, ← pkgArgOK_eq]
+  have h7' := c h7
+  simp only [Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true] at h7'
+  exact ⟨e h1 (by simp), c h2, c h3, e h4 (by simp), e h5 (by simp), c h6, h7', c h8, c h9, c h10, c h11,
+    c h12, c h13, c h14, c h15, c h16⟩
+
+/-- **The window start's program-side facts, whole**: the passing checks (`boardOKLP_of_bindChecksP`)
+and the six premises about the start's words and registers, which the platform supplies at run
+time (`arg`, `regsIn`, `regsNodup`, `devCode`, `lines`, `lineArg`), give
+`TermStartLP.BoardOKLP p bl nFn F S` for any start `bl` with this device, device type, argument
+type and line count. -/
+theorem boardOKLP_of_bindChecksP_whole {p : Prog} {bl : TermStartL.BoardL} {nFn F S : Nat}
+    (h : Frontend.bindChecksP p bl.b.dev bl.b.devTy bl.b.argTy nFn bl.nLines F S = [])
+    (arg : TermStartD.BoardArgOK (TermStartL.progL p F S) bl.b)
+    (regsIn : ∀ r v, bl.b.devOf r = some v → bl.b.devLo ≤ v ∧ v < bl.b.devLo + bl.b.nDev)
+    (regsNodup : (bl.b.regs.map Prod.fst).Nodup)
+    (devCode : bl.b.nDev = 0 ∨ (TermStartL.progL p F S).length ≤ bl.b.devLo)
+    (lines : bl.lineArgs.length = 2 * bl.nLines ∧
+      bl.lineArgs.all (fun w => w.view == 0 && w.rts == 0 && TermStartL.isNumW w) = true)
+    (lineArg : (∀ i, TermSound.VRR (fun _ => 0)
+        (TermCut.Cut (TermInit.Eg0 (TermStartL.progL p F S) bl.b.devLo bl.b.nDev bl.b.devOf) i TermInit.S0)
+        (TermStartL.lineTy bl.nLines) (TermSound.shp (TermStartL.lineTy bl.nLines)) bl.lineArgs .zero) ∧
+      TermSound.Lay [] (TermStartL.lineTy bl.nLines) (TermStartL.lineTy bl.nLines) bl.lineArgs) :
+    TermStartLP.BoardOKLP p bl nFn F S := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩ :=
+    boardOKLP_of_bindChecksP (ws := bl.lineArgs) h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, arg, regsIn, regsNodup, devCode, h10, lines, h11, h12, h13, h14,
+    lineArg, h15, h16⟩
+
+end Scc.FrontendBoardEq

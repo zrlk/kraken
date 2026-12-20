@@ -5697,9 +5697,10 @@ a554fbfa92a65337ffdd9167ecc31f4f  Scc/Cert/Rt/X64RtIn.lean
 9ad4b6ac2dc8066b969a4d30badc39cc  Scc/Cert/SpawnA64.lean
 2752ea30f4b60dcc1974eb1e37b9bfea  Scc/Cert/SpawnX64.lean
 ce129701705c7fdff400e8fe2c41709d  Scc/Cert/SrcTerm.lean
-934e22681193d23b01455c3979284d4a  Scc/Cli.lean
+1baebbe09677db70e81c9bd648e81a7e  Scc/Cli.lean
 0551f56fe9deb74e2c7f1af539c64d78  Scc/Config.lean
-f4619237937275bb90b5597a2788963f  Scc/Frontend.lean
+f490f7047da87b0bf03e298ea9a7e728  Scc/Frontend.lean
+161ff9ec431759fd38074fcbb6969837  Scc/FrontendBoardEq.lean
 84c1be7e5a1b3e60d6752607339cb99f  Scc/Lower/Spec.lean
 12688b24b640c2e1fbcd05317a4bad69  Scc/Lower/Spec1.lean
 aed666b2a954af998db09e6bee20cfe7  Scc/Lower/Spec2.lean
@@ -5775,7 +5776,7 @@ b78fd86cfb62e87da3259ce018764d05  Scc/Sem/TextRead.lean
 2e1481d3f1f864da0266f612c6552f70  Scc/Sem/Wide.lean
 7036d2b50d8d20efca2df6c4bbe1717e  Scc/Test/CertTest.lean
 88bcf4462fc5dd3f11340cb878817099  Scc/Test/ElfTest.lean
-48b4583e56b473c2807076db1597f057  Scc/Test/FrontendTest.lean
+7ad16b7d74928e8e3e1377b51ebc99d2  Scc/Test/FrontendTest.lean
 18ad0b62fe6db0a28ac211b795fa64b5  Scc/Test/RtA64AbortTest.lean
 e25fec6b118b38bf8268b420e3748bf7  Scc/Test/RtA64BlocksHello1Test.lean
 6f921fc5af1962d5b6b5a17ca6d7503a  Scc/Test/RtA64BlocksHelloTest.lean
@@ -5869,4 +5870,4 @@ c12b0d78040b843a157fc2ec1d57ff8f  Spike/Test/MapsWinA64Test.lean
 6ebb9ab697f092581bb742d0f7fe225c  Spike/Test/MapsWinX64Test.lean
 04847c8f1a6bbab61103a6ef26780ea0  Spike/Test/MapsX64Test.lean
 742f48a4e2c3fdd077b34207594fba48  tools/trusted_check.sh
-86b3ecb0f9294c6696a9071a2013e7c8  tools/trusted_imports.txt
+ffa97cfc4b44fbb47feb2f4b73dbce82  tools/trusted_imports.txt

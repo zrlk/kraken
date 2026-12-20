@@ -92,6 +92,29 @@ are these:
   emitted and scc's tables and certificates are unchanged; the
   certificates carry no theorem about windows yet, and one is required
   before any lowering emits a window.
+- **A binding start's `.u` root compiles.** A `.u` program whose `main`
+  is a binding start calls `rebind`, which the binding start supplies and no
+  `.u` implements; it imports the interface `Bind`, which declares it.
+  `UFront` accepts such a root only when every signature without an
+  implementation is one of the binding start's routines at `main`'s budgets,
+  and the command line then checks the core text as a whole program with
+  those routines (`Frontend.ofProg`) and refuses it unless `ofProg` reads a
+  binding start ("an interface root that is not a binding start", nothing
+  written). The RTL8168 driver roots `rtl_pi.u` and `rtl_pzi.u` compile this
+  way; `bind_root_test.sh` checks their texts and five refusals.
+- **Window starts and window-op lowering.** The front end admits a binding
+  start whose argument carries k function packages, each with its
+  configuration window (`bindChecksP`); `FrontendBoardEq` proves that its
+  empty result, with the platform's run-time premises, gives WeakCore's
+  `BoardOKLP` for every k. `Runtime.startLayouts` offers `fnpkg` and
+  `fnpkg2` (57 and 114 words; binding start versions 5 and 6), and a window
+  start needs at least one line. scc lowers the window operations (`winSplit`,
+  `winReg`, `winShare`, `winSplitD`, `winReadAtD`, `winReadS`): a
+  device-checked split and a bounds-checked read with one device load on the
+  success path. A start argument larger than a call takes is passed by
+  reference. The lowering is untrusted and checked by tests (window values
+  against TermRun, a register walk at a run-time offset, under QEMU against
+  a device model); no certificate covers a window program yet.
 - **Arm architecture citations re-pointed to the Arm ARM, DDI 0487 M.d.**
   Comments and documents that cited section numbers or sentences of older
   issues (C.a, G.a) of the Arm ARM now cite the same rules in issue M.d:

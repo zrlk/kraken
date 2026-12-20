@@ -256,6 +256,10 @@ def opTys : Op → List Ty
   -- cells, lanes included, need not be device-memory cells: the bus word stands for the target)
   | .ext (.lnTry ..) _ | .ext (.lnNew ..) _ | .ext (.lend ..) _ | .ext (.lendTry ..) _
   | .ext (.takeBack ..) _ | .ext (.devMapO ..) _ => [.ptr .dev (.fix false .w64)]
+  -- the window operations: their accesses and checks are lowered for `--host raw`, x86-64 only
+  -- (AArch64 until its device accesses are single aligned loads and stores of the declared width)
+  | .ext (.winSplit ..) _ | .ext (.winReg ..) _ | .ext (.winSplitD ..) _ | .ext (.winReadAtD ..) _
+  | .ext (.winShare ..) _ | .ext (.winReadS ..) _ => [.ptr .dev (.fix false .w64)]
   -- handler binding's `rebind` calls the kernel routine of slot 17: kept to `--host raw`, x86-64
   | .call "rebind" _ _ _ => [.ptr .dev (.fix false .w64)]
   | .null μ τ => [.ptrOpt μ τ]

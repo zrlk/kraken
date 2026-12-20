@@ -563,9 +563,28 @@ theorem hm_lowerOp_devNew (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x
     (n : Option At) (τ : Ty) : HM h (lowerOp cx env x (.devNew hd n τ)) := by
   cases n <;> simp only [lowerOp] <;> hm
 
+/-! The window leaves of `hm_leaf` are local to `section WinHM`, as for `resp_leaf` and `kc_leaf`
+(`LowerEnvImm2Of.lean`). -/
+
+section WinHM
+
+theorem hm_placeBlocks (h : Option Point) (bs : List Block) : HM h (placeBlocks bs) := by
+  unfold placeBlocks; hm
+local macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_placeBlocks)
+
+theorem hm_winRegs (h : Option Point) (env : Env) (a : At) (what : String) : HM h (winRegs env a what) := by
+  unfold winRegs; hm
+local macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_winRegs)
+
+theorem hm_winRead (h : Option Point) (b len o : Reg) (w : Wd) (mo : Mo) : HM h (winRead b len o w mo) := by
+  unfold winRead; hm
+local macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_winRead)
+
 theorem hm_lowerOp_ext (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : ExtName)
     (a : At) : HM h (lowerOp cx env x (.ext n a)) := by
   cases n <;> simp only [lowerOp] <;> hm
+
+end WinHM
 
 theorem hm_lowerOp_xchg (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a v : At) :
     HM h (lowerOp cx env x (.xchg a v)) := by

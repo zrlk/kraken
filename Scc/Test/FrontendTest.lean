@@ -471,18 +471,33 @@ def main(m : Int * ThreadId) : Int =
   ret c
 ").splitOn "holds a line token (`Line[l]`): only the binding start makes one").length > 1
 
--- Refused: the window handles (`devBadO`). This release's core parser reads no window text, so
--- these are checked on the types; and `boardNoWin` (WeakCore's `noWinArg`) refuses each in a
--- start argument type, at any depth, and admits a line token.
-#guard Frontend.devBadO (.winD (.var 0) (.lit 16) 3 true .w64) == some "a device window (`Win[…]`)"
+-- The window handles (`devBadO`): the exclusive window is admitted in values, the shared window
+-- refused; and `boardNoWin` (WeakCore's `noWin`) refuses each in a start argument type, at any
+-- depth, and admits a line token.
+#guard Frontend.devBadO (.winD (.var 0) (.lit 16) 3 true .w64) == none
 #guard Frontend.devBadO (.swin (.var 0) (.lit 16) 3 false .w32) == some "a shared device window (`SWin[…]`)"
+-- a window is refused in a memory cell and in a sum
+#guard Frontend.tyBad (.ptr .own (.opq (.winD (.var 0) (.lit 16) 3 true .w64))) == some "a device handle in a memory cell"
+#guard Frontend.tyBad (.ptr .pub (.prod .int (.opq (.winD (.var 0) (.lit 16) 3 true .w64)))) ==
+  some "a device handle in a memory cell"
+#guard Frontend.sumArmBad (.opq (.winD (.var 0) (.lit 16) 3 true .w64)) == some "a device window in a sum"
+#guard Frontend.sumArmBad (.iex (.prod (.opq (.winD (.var 1) (.var 0) 12 false .w32)) (.intS (.var 0)))) ==
+  some "a device window in a sum"
+-- words: a window with its length is two words in values (`winPkg`), a piece three, a function
+-- package 57, `k` packages 57k (the window start's argument, `TermStartP.pkgTy`)
+#guard Frontend.words Frontend.boardCfgTy == some 2 && Frontend.words Frontend.boardPieceTy == some 3
+#guard (List.range 4).all fun k => Frontend.words (Frontend.boardPkgTy k) == some (57 * k)
+#guard (List.range 4).all fun k => Frontend.words (Frontend.boardPkgTy k) == Obj.valWords (Frontend.boardPkgTy k)
+-- a coupled two-word package that is not a window with its length stays without a layout
+#guard Frontend.words (.iex (.prod (.intS (.var 0)) (.intS (.var 0)))) == none
 -- admitted in values: a shared register and a line token (handler binding)
 #guard Frontend.devBadO (.sreg (.var 0) .w32 .ro) == none
 #guard Frontend.devBadO (.line (.var 0)) == none
 -- refused in a memory cell
 #guard Frontend.tyBad (.ptr .pub (.opq (.line (.var 0)))) == some "a device handle in a memory cell"
-#guard Frontend.devBad (.iex (.prod (.opq (.dev (.var 0))) (.opq (.winD (.var 0) (.lit 16) 3 true .w64)))) ==
-  some "a device window (`Win[…]`)"
+#guard Frontend.devBad (.iex (.prod (.opq (.dev (.var 0))) (.opq (.winD (.var 0) (.lit 16) 3 true .w64)))) == none
+#guard Frontend.devBad (.iex (.prod (.opq (.dev (.var 0))) (.opq (.swin (.var 0) (.lit 16) 3 true .w64)))) ==
+  some "a shared device window (`SWin[…]`)"
 #guard !Frontend.boardNoWin (.prod .int (.iex (.prod (.opq (.dev (.var 0))) (.opq (.winD (.var 0) (.lit 16) 3 true .w64)))))
 #guard !Frontend.boardNoWin (.iex (.opq (.swin (.var 0) (.lit 16) 3 false .w32)))
 #guard !Frontend.boardNoWin (.iex (.opq (.sreg (.var 0) .w32 .ro)))
@@ -884,5 +899,111 @@ def lentPkgT : CoreLang.Ty := .tex { share := true, noOwn := true } (.prod lentT
 #guard Frontend.tyBad (.ptr .own (.prod .int lentPkgT)) == some "a device handle in a memory cell"
 #guard Frontend.devBad (.refine (.loc .own (.array (.lit 4) lentPkgT)) (.ini (.lit 0))) ==
   some "a device handle in a memory cell"
+
+/-! ## Windows: the four exclusive operations, and the binding start with window packages -/
+
+/-- The exclusive window operations, admitted in a plain block (the program is not a start). -/
+def winOpsSrc : String := "def rd{d, a}(x : (Win[d, a, align 3, ro, 64] * Int[a]) * U64) : U32 + Unit =
+  let r = winReadAtD[d, a, 3, ro, 64, 32, ro, plain] x
+  let (wb, fv) = r
+  let (f, v) = fv
+  if f = 0 then
+    let u = inr[U32] ()
+    ret u
+  else
+    let u = inl[Unit] v
+    ret u
+
+def sd{d, a}(q : (Win[d, a, align 12, ro, 32] * Int[a]) * U64) : Unit =
+  let r = winSplitD[d, a, 12, ro, 32, 2] q
+  ret ()
+
+def sp{d}(w : Win[d, 16, align 3, rw, 64]) : Unit =
+  let p = (w, 8)
+  let t = winSplit[d, 8, 8, 3, rw, 64] p
+  let (h, tl) = t
+  let r = winReg[d, 8, 3, rw, 64, 32, rw] h
+  ret ()
+
+def main(u : Unit) : Int =
+  ret 0
+"
+#guard (run winOpsSrc).isOk
+-- refused: the share (the shared forms are a later step), a window in a memory cell
+#guard refusedWith (winOpsSrc ++ "
+def sh{d}(a : Win[d, 16, align 3, rw, 64]) : Unit =
+  let p = (a, 16)
+  let s = winShare[d, 16, 3, rw, 64] p
+  ret ()
+") "an extern call is not in the accepted fragment (in 'sh'"
+#guard refusedWith (winOpsSrc ++ "
+def cell{d}(a : Win[d, 16, align 3, rw, 64]) : Unit =
+  let c = new[Win[d, 16, align 3, rw, 64]] a
+  ret ()
+") "memory cell"
+-- a window as a thread's argument: `spawn` refuses it (its argument must be copyable), `spawnI`
+-- (own-free arguments) passes it on, as WeakCore's check does: the window is affine, so the
+-- spawner gives it up, and it is one scalar word among the thread's argument words
+#guard refusedWith "def t(w : exists d. Win[d, 16, align 3, rw, 64]) : Unit =
+  ret ()
+
+def sp(w : exists d. Win[d, 16, align 3, rw, 64]) : Unit =
+  let x = spawn{t}(w)
+  ret ()
+
+def main(u : Unit) : Int =
+  ret 0
+" "spawn: the argument must be copyable"
+#guard (run "def t{d}(w : Win[d, 16, align 3, rw, 64]) : Unit =
+  ret ()
+
+def sp{d}(w : Win[d, 16, align 3, rw, 64]) : Unit =
+  let x = spawnI t{d}(w) : Win[d, 16, align 3, rw, 64]
+  ret ()
+
+def main(u : Unit) : Int =
+  ret 0
+").isOk
+#guard (run "def t(w : exists d. Win[d, 16, align 3, rw, 64]) : Unit =
+  ret ()
+
+def sp(w : exists d. Win[d, 16, align 3, rw, 64]) : Unit =
+  let x = spawnI t(w) : exists d. Win[d, 16, align 3, rw, 64]
+  ret ()
+
+def main(u : Unit) : Int =
+  ret 0
+").isOk
+
+/-- A binding start with `k` function packages and one line at budgets 8 4 (WeakCore's
+`TermStartLP.BoardOKLP` at `nFn = k`): `setup` drops the packages, `main` takes the line package. -/
+def winStartSrc (k : Nat) (devTy : String := "Int * ThreadId") (l : String := "Unit") : String :=
+  s!"device def dev(x : {devTy}) : Unit =\n  ret ()\n\n" ++
+  s!"def setup(a : {l} * ({Syntax.showType (Frontend.boardPkgTy k)})) : Unit * Int =\n" ++
+  "  let (l, q) = a\n  let z = 0\n  let u = ()\n  let r = (u, z)\n  ret r\n\n" ++
+  s!"def main(m : Unit * (ThreadId * ({Syntax.showType (Frontend.bindLinePkgTy 8 4)}))) : Int =\n" ++
+  "  let z = 0\n  ret z\n"
+
+#guard [1, 2].all fun k => Frontend.boardPkgCount (.prod .unit (Frontend.boardPkgTy k)) == some k
+#guard Frontend.boardPkgCount (.prod .unit .int) == none && Frontend.boardPkgCount (Frontend.boardPkgTy 1) == none
+#guard [1, 2].all fun k => Frontend.boardPkgArgOK k (.prod .unit (Frontend.boardPkgTy k))
+#guard !Frontend.boardPkgArgOK 1 (.prod .unit (Frontend.boardPkgTy 2))
+-- the witnesses: one and two function packages pass the whole front end, as binding starts
+#guard [1, 2].all fun k => (run (winStartSrc k)).toOption.any fun c => c.entry.lines == some (1, 8, 4)
+-- the two-package witness passes `bindChecksP` at `nFn = 2` directly, and fails it at `nFn = 1`
+#guard match Syntax.parseProg (winStartSrc 2) with
+  | .ok p => Frontend.bindChecksP p "dev" (.prod .int .tid) (.prod .unit (Frontend.boardPkgTy 2)) 2 1 8 4 == [] &&
+      Frontend.bindChecksP p "dev" (.prod .int .tid) (.prod .unit (Frontend.boardPkgTy 2)) 1 1 8 4 != []
+  | .error _ => false
+-- refused: a window in the device's argument type (`pkgDev`), in the non-PCI part (`pkg`)
+#guard refusedWith (winStartSrc 2 (devTy := "(exists d. Win[d, 8, align 3, rw, 64]) * ThreadId"))
+  "the window start's device argument type holds a window"
+#guard refusedWith (winStartSrc 2 (l := "(exists d. Win[d, 8, align 3, rw, 64])"))
+  "is not a window-free part beside exactly the packages of 2 function(s)"
+-- a device start without lines refuses window packages (`boardChecks`' `noWinArg`)
+#guard refusedWith ("device def dev(x : Int * ThreadId) : Unit =\n  ret ()\n\n" ++
+  s!"def setup(a : Unit * ({Syntax.showType (Frontend.boardPkgTy 1)})) : Unit * Int =\n" ++
+  "  let (l, q) = a\n  let z = 0\n  let u = ()\n  let r = (u, z)\n  ret r\n\n" ++
+  "def main(m : Unit * ThreadId) : Int =\n  let z = 0\n  ret z\n") "window"
 
 end Scc.Test

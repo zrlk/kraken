@@ -100,6 +100,15 @@ def startBlock (l : Label) : B Unit := do
   modify fun s => { s with cur := some (l, #[]) }
   if let some p := (← get).here then markAt (.block l) p
 
+/-- Close the open block with a jump to the first of the finished blocks `bs`, and append them
+(each ends in its own terminator, and none falls through); the code after them opens its block with
+`startBlock`. Each block gets the source point being lowered, as `startBlock` gives it. -/
+def placeBlocks (bs : List Block) : B Unit := do
+  if let some b0 := bs.head? then terminate (.jmp b0.label)
+  for b in bs do
+    modify fun s => { s with blocks := s.blocks.push b }
+    if let some p := (← get).here then markAt (.block b.label) p
+
 /-- Whether `r` is in `rs`: `Array.contains` (`hasReg_eq`), tested on the
 underlying list, which the kernel (deciding the certificates' lowering) walks in
 linear time where `Array.contains` takes quadratic time.  Irreducible so that

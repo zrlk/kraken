@@ -590,6 +590,38 @@ A `fix sg w` value is held as its `w`-bit pattern, zero-extended to 64 bits
 def toWidth : Wd → Width
   | .w8 => .w8 | .w16 => .w16 | .w32 => .w32 | .w64 => .w64
 
+/-! ## Windows -/
+
+/-- The words of a window operation's argument `((window, length), offset)`, each in a register. -/
+def winRegs (env : Env) (a : At) (what : String) : B (Reg × Reg × Reg) := do
+  let (_, ws) ← evalAt env a
+  match ws with
+  | [b, len, o] => pure (← inReg b "wbase", ← inReg len "wlen", ← inReg o "woff")
+  | _ => throw s!"{what}: expected a window, its length and an offset, got {ws.length} words"
+
+/-- **A checked read** of width `w` and order `mo` at offset `o` of the window `(b, len)`
+(WeakCore's `winOk`, `winRd`): the bounds check of an indexed access (`Device.boundsBlocks`: size and
+alignment `w` bytes, on the offset), then, on its success path only, one device access through a
+fresh device register (the check's address, its one definition); the flag and the value. The
+failure path makes no access and gives flag 0 and value 0. -/
+def winRead (b len o : Reg) (w : Wd) (mo : Mo) : B (Reg × Reg) := do
+  let (dv, t, f, v) := (← fresh "dev", ← fresh "chk", ← fresh "flag", ← fresh "wv")
+  for r in [dv, t, f, v] do markScalar r
+  markDev dv
+  let (l, ok, fail, join) :=
+    (← freshLabel "rd", ← freshLabel "rdok", ← freshLabel "rdfail", ← freshLabel "rdjoin")
+  placeBlocks (Device.boundsBlocks l b len o dv t (toWidth w) ok fail)
+  startBlock ok
+  emit (.load (devOrder mo) (toWidth w) v ⟨dv, 0⟩)
+  emit (.mov f (imm 1))
+  terminate (.jmp join)
+  startBlock fail
+  emit (.mov f (imm 0))
+  emit (.mov v (imm 0))
+  terminate (.jmp join)
+  startBlock join
+  pure (f, v)
+
 /-- Zero-extend the low `w` bits (`fmask`). -/
 def mask (w : Wd) (a : Operand) : B Operand := do
   if w == .w64 then pure a
@@ -1188,6 +1220,58 @@ def lowerOp (cx : Ctx) (env : Env) (x : String) : Op → B (Ty × List Operand)
       if k * st ≥ 2 ^ 64 then throw s!"regAtD: the offset {k * st} does not fit in 64 bits"
       let r ← offAdd b (imm (k * st))
       pure (.prod (.opq (.regD d w acc)) (.opq (.blkD d n w acc st (k :: tk))), [r, b])
+  -- The window operations (WeakCore's `Win[…]` and `SWin[…]`; their results are `TermRun`'s
+  -- extern results word for word, and their types `ExtName.sig`'s). A window is one word, its base
+  -- address; its length travels beside it as an `Int[a]` word. The static split and the register
+  -- carve are address arithmetic, and the share is the identity. The run-time split and the
+  -- checked reads use the bounds check (`Device.checkBlocks`) and are total: the failure path gives
+  -- WeakCore's failure values, and a failed read makes no access (`winRegs`, `winRead`).
+  | .ext n@(.winSplit ..) a => do
+      let (_, ws) ← evalAt env a
+      let (b, o) ← match ws with
+        | [b, o] => pure (b, o)
+        | _ => throw s!"winSplit: expected a window and an offset, got {ws.length} words"
+      pure ((ExtName.sig n).2, [b, ← offAdd b o])
+  | .ext n@(.winReg ..) a => do
+      let b ← evalOne env a "winReg"
+      pure ((ExtName.sig n).2, [b])
+  | .ext n@(.winShare ..) a => do
+      let (_, ws) ← evalAt env a
+      unless ws.length == 2 do
+        throw s!"winShare: expected a window and its length, got {ws.length} words"
+      pure ((ExtName.sig n).2, ws)
+  -- The run-time split at `o` (WeakCore's `splitPt`): the check with size 0 and alignment `2^k` on
+  -- the offset gives `[b, o, b + o, A - o]`; its failure, `[b, 0, b, A]` (an empty head, the whole
+  -- window as the tail).
+  | .ext n@(.winSplitD _ _ _ _ _ k) a => do
+      let (b, len, o) ← winRegs env a "winSplitD"
+      if k ≥ 64 then throw s!"winSplitD: an alignment of 2^{k} bytes is not lowered (at most 2^63)"
+      let (sp, tb, tl, t) := (← fresh "split", ← fresh "tail", ← fresh "tlen", ← fresh "chk")
+      for r in [sp, tb, tl, t] do markScalar r
+      let (l, ok, fail, join) :=
+        (← freshLabel "split", ← freshLabel "splitok", ← freshLabel "splitfail", ← freshLabel "splitjoin")
+      placeBlocks (Device.checkBlocks l b len o tb t 0 (2 ^ k) .off ok fail)
+      startBlock ok
+      emit (.mov sp (.reg o))
+      emit (.bin .sub tl (.reg len) (.reg o))
+      terminate (.jmp join)
+      startBlock fail
+      emit (.mov sp (imm 0))
+      emit (.mov tb (.reg b))
+      emit (.mov tl (.reg len))
+      terminate (.jmp join)
+      startBlock join
+      pure ((ExtName.sig n).2, [.reg b, .reg sp, .reg tb, .reg tl])
+  -- The checked reads at a run-time offset (WeakCore's `winOk`, `winRd`): `[b, A, f, v]` for the
+  -- exclusive window, `[f, v]` for the shared one.
+  | .ext n@(.winReadAtD _ _ _ _ _ w _ mo) a => do
+      let (b, len, o) ← winRegs env a "winReadAtD"
+      let (f, v) ← winRead b len o w mo
+      pure ((ExtName.sig n).2, [.reg b, .reg len, .reg f, .reg v])
+  | .ext n@(.winReadS _ _ _ _ _ w _ mo) a => do
+      let (b, len, o) ← winRegs env a "winReadS"
+      let (f, v) ← winRead b len o w mo
+      pure ((ExtName.sig n).2, [.reg f, .reg v])
   -- WeakCore's map and unmap (`Scc.Lower.DevMem`, "Mapping"): kernel routine slots 15 and 16, in
   -- the runtime's argument order. Map's argument is the device handle and a whole creation result:
   -- `Ptr dev τ` (one word), or the device buffer `(base, off)`, whose address `base + off` is the
@@ -1454,6 +1538,38 @@ def lowerDeclMarks (prog : Prog) (externs : List (String × Frontend.Extern)) (d
     markWords d.argTy (params.map .reg)
     markAt (.block "entry") ([(d.arg, d.argTy, params.map .reg)], d.body)
     lowerExpr cx [(d.arg, d.argTy, params.map .reg)] d.body
+  match byRef with
+  | none => fm
+  | some s => (fun (f, ms) => (retsByRef s f, ms)) <$> fm
+
+/-- The parameter register of a block whose argument is passed by reference
+(`lowerDeclMarksRef`): the address of the argument's words. -/
+def argRefReg : Reg := "scc.arg"
+
+/-- **A block whose argument is passed by reference** (a device start's `setup` whose argument
+exceeds `maxArgs` words, a window start's function packages, `Scc.Lower.lowerBoard`):
+`lowerDeclMarks` with one parameter, the address of the argument's words (`argRefReg`, a scalar
+word), from which the entry loads them in order (plain, 64-bit) into the registers the argument
+has otherwise; so the argument has no word limit here. `byRef` as in `lowerDeclMarks`. -/
+def lowerDeclMarksRef (prog : Prog) (externs : List (String × Frontend.Extern)) (d : Decl)
+    (obj : ObjLayout := {}) (frames : Option Nat := none) (byRef : Option Sym := none) :
+    Except String (Func × Array (Node × Point)) := do
+  let n ← match Obj.valWords d.argTy with
+    | some n => pure n
+    | none => throw s!"block '{d.name}': no runtime layout for its argument"
+  match Obj.valWords d.retTy with
+  | some r => if r > maxRets then
+      if byRef.isNone then throw s!"block '{d.name}': {r} result words (at most {maxRets})"
+  | none => throw s!"block '{d.name}': no runtime layout for its result"
+  let ws := (List.range n).map fun k => s!"{d.arg}.{k}"
+  let cx : Ctx := { prog, externs, fn := d.name, obj, frames }
+  let fm := buildFuncMarks (Names.user d.name) [argRefReg] true do
+    markScalar argRefReg
+    for (w, k) in ws.zipIdx do
+      emit (.load .plain .w64 w ⟨argRefReg, Int.ofNat (8 * k)⟩)
+    markWords d.argTy (ws.map .reg)
+    markAt (.block "entry") ([(d.arg, d.argTy, ws.map .reg)], d.body)
+    lowerExpr cx [(d.arg, d.argTy, ws.map .reg)] d.body
   match byRef with
   | none => fm
   | some s => (fun (f, ms) => (retsByRef s f, ms)) <$> fm

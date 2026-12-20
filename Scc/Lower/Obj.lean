@@ -176,11 +176,20 @@ def bindPair : Ty → Bool
   | .tex _ (.prod (.code (.ptr .pub (.tvar 0)) .unit (.restricted ..)) (.ptr .pub (.tvar 0))) => true
   | _ => false
 
+/-- A window with its length, `∃a. Win[d, a, …] * Int[a]`, any window of any device, alignment,
+access and width (a function package's configuration window, `TermStartP.cfgTy`, is one): laid out as its body, two scalar words, never as a 16-byte granule, as
+handler binding's packages (`bindPair`). The front end admits a window in values only (no window
+handle in a memory cell, `Scc.Frontend.hasCellDev`), and a value's words need no single-copy
+atomicity. -/
+def winPair : Ty → Bool
+  | .iex (.prod (.opq (.winD _ (.var 0) _ _ _)) (.intS (.var 0))) => true
+  | _ => false
+
 /-- Is `t` a type-coupled or index-coupled package of two model words (one
-16-byte granule, not in the fragment; as `Scc.Frontend.words`)? Handler binding's packages are
-not (`bindPair`). -/
+16-byte granule, not in the fragment; as `Scc.Frontend.words`)? Handler binding's packages and a
+window with its length are not (`bindPair`, `winPair`). -/
 def coupledPair : Ty → Bool
-  | t@(.iex b) => b.countI 0 ≥ 2 && t.rawWords == some 2 && !bindPair t
+  | t@(.iex b) => b.countI 0 ≥ 2 && t.rawWords == some 2 && !bindPair t && !winPair t
   | t@(.tex _ b) => b.countT 0 ≥ 2 && t.rawWords == some 2 && !bindPair t
   | _ => false
 

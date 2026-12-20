@@ -263,6 +263,18 @@ def startCheck (L : Runtime.StartLayout) (A : CoreLang.Ty) : Except String Unit 
   let E ← L.parsed
   let pre := s!"a device start with --start {L.name} (start.h, version {L.version})"
   let pr (t : CoreLang.Ty) : String := Syntax.showType t {} ["d"]
+  -- a window start (`StartLayout.pkgs`): exactly `l * pkgTy k`, with `l` window-free and of no words
+  if let some k := L.pkgs then
+    match A with
+    | .prod l q =>
+      unless q == Runtime.pkgTy k do
+        throw s!"{pre}: the start argument must be 'l * P' with P the packages of {k} function(s), '{L.ty}'; its second part is '{pr q}'"
+      unless Frontend.boardNoWin l do
+        throw s!"{pre}: the start argument's first part holds a window, a shared window or a shared register"
+      unless Obj.valWords l == some 0 do
+        throw s!"{pre}: the start argument's first part has words; the runtime supplies none ('{pr l}')"
+    | _ => throw s!"{pre}: the start argument must be '{L.ty}'; this one is not a product"
+    return
   unless (match A with | .iex _ => true | _ => false) do
     throw s!"{pre}: the start argument must be '{L.ty}'; this one is not an 'exists'"
   let as := Runtime.startLeaves A
@@ -292,10 +304,14 @@ where
 /-- **`setup` by reference is reached from `scc_rt_main` only**: its result is stored into
 `Runtime.startRes`, not returned, so another call of it, a tail call into it from another block,
 a spawn of it or a code value of it would read no result. Only `setup`'s own tail calls (which
-store into the same block) are allowed. -/
-def byRefOK (c : Frontend.Checked) (sWords : Nat) : Except String Unit := do
+store into the same block) are allowed. With `arg` (its argument is passed by reference,
+`lowerDeclMarksRef`) no block may name it at all, its own tail calls included: they would
+pass more words than a call takes. -/
+def byRefOK (c : Frontend.Checked) (sWords : Nat) (arg : Bool := false) : Except String Unit := do
   for d in c.prog do
     for (f, tail) in blockRefs d.body do
+      if f == "setup" && arg then
+        throw s!"a device start: 'setup' takes {sWords} words (more than {maxArgs}), so its argument is passed by reference and only scc_rt_main may call it ('{d.name}' names it)"
       if f == "setup" && !(tail && d.name == "setup") then
         throw s!"a device start: 'setup' returns {sWords} words (more than {maxRets}), so its result is passed by reference and only scc_rt_main may call it ('{d.name}' names it)"
 
@@ -338,7 +354,10 @@ def lowerBoard (cfg : Config) (c : Frontend.Checked) (start : Option String := n
   Raw.startCheck L A
   -- a binding start (`Frontend.Entry.lines`): the layout's binding version, and `main`'s words
   let (nl, version) ← match c.entry.lines with
-    | none => pure (0, L.version)
+    | none =>
+      if L.pkgs.isSome then
+        throw s!"a window start ('--start {L.name}') is a binding start: 'main(m : CA * (ThreadId * lines))', with no lines or more"
+      pure (0, L.version)
     | some (nl, _, _) => match L.linesVersion with
       | some v => pure (nl, v)
       | none => throw s!"a binding start ('main(m : CA * (ThreadId * lines))'): --start {L.name} has no start block with line slots"
@@ -349,29 +368,36 @@ def lowerBoard (cfg : Config) (c : Frontend.Checked) (start : Option String := n
   let some aw := Obj.valWords A | throw "a device start: the start argument has no runtime layout"
   if Frontend.words A != some aw then
     throw s!"a device start: the start argument's runtime words ({aw}) differ from its source words ({Frontend.words A})"
-  if aw > maxArgs then
-    throw s!"a device start: the start argument has {aw} words, more than a call takes ({maxArgs})"
+  -- more than a call takes: `setup` takes the start argument by reference (`lowerDeclMarksRef`)
+  let argRef := aw > maxArgs
   let some sw := Obj.valWords S | throw "a device start: setup's result has no runtime layout"
-  if sw ≤ maxRets then
+  if sw ≤ maxRets && !argRef then
     let (ir0, marks) ← lowerWithMarks cfg c
-    let f ← Runtime.boardMainF c.entry.retInt version A S CA nl Z
+    let f ← Runtime.boardMainF c.entry.retInt version A S CA nl Z (bind := c.entry.lines.isSome)
     let ir ← Raw.rawIR { ir0 with funcs := ir0.funcs.map fun g => if g.name == Names.mainThread then f else g }
     let budget ← Raw.rawBudget cfg c ir
     return { checked := c, budget, ir, marks }
-  -- by reference (`Runtime.startRes`): `setup` lowered with `byRef`, in the place of a stub that
-  -- returns nothing (so that `lowerWithMarks` meets no result over `maxRets` words)
-  Raw.byRefOK c sw
+  -- by reference (`Runtime.startRes`, and/or the start argument): `setup` lowered with `byRef`
+  -- and/or by `lowerDeclMarksRef`, in the place of a stub that takes and returns nothing (so that
+  -- `lowerWithMarks` meets no argument over `maxArgs` words and no result over `maxRets`)
+  let resRef := sw > maxRets
+  Raw.byRefOK c (if resRef then sw else aw) (arg := argRef)
   let some sd := c.prog.find? (·.name == "setup") | throw "a device start needs a block 'setup'"
-  let stub := { sd with retTy := .unit, body := .ret .unit }
+  let stub := { sd with argTy := if argRef then .unit else sd.argTy,
+                        retTy := .unit, body := .ret .unit }
   let c0 := { c with prog := c.prog.map fun d => if d.name == "setup" then stub else d }
   let (ir0, marks0) ← lowerWithMarks cfg c0
+  let rr := if resRef then some Runtime.startRes else none
   let (sf, sm) ← splitFuncMarks <$>
-    lowerDeclMarks c.prog c.externs sd cfg.layout.obj (byRef := some Runtime.startRes)
-  let f ← Runtime.boardMainF c.entry.retInt version A S CA nl Z
+    if argRef then lowerDeclMarksRef c.prog c.externs sd cfg.layout.obj (byRef := rr)
+    else lowerDeclMarks c.prog c.externs sd cfg.layout.obj (byRef := rr)
+  let f ← Runtime.boardMainF c.entry.retInt version A S CA nl Z (bind := c.entry.lines.isSome)
   let funcs := ir0.funcs.map fun g =>
     if g.name == Names.mainThread then f else if g.name == sf.name then sf else g
   let ir ← Raw.rawIR { ir0 with funcs }
-  let ir := { ir with data := ir.data ++ [{ name := Runtime.startRes, align := 16, init := .zero (8 * sw) }] }
+  let ir := if resRef then
+      { ir with data := ir.data ++ [{ name := Runtime.startRes, align := 16, init := .zero (8 * sw) }] }
+    else ir
   let marks := marks0.map fun (n, ms) => if n == sf.name then (n, sm) else (n, ms)
   let budget ← Raw.rawBudget cfg c ir
   pure { checked := c, budget, ir, marks }

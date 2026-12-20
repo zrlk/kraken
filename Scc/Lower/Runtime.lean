@@ -693,6 +693,11 @@ structure StartLayout where
   same package words followed by the line count and the `(slot, line)` pairs
   (`boardMainF`'s `lines`); `none`: the layout has no binding start. -/
   linesVersion : Option Nat := none
+  /-- A **window start** of `k` function packages (`some k`): the start argument is `l * pkgTy k`
+  (WeakCore's `TermStartP`; `pkgTy`) with a non-PCI part `l` of no words and no window, checked as
+  a whole (`Raw.startCheck`), not leaf by leaf. Such a layout has a binding start only (`version`
+  is `linesVersion`'s). `none`: a carved package, one `exists` of one-word leaves. -/
+  pkgs : Option Nat := none
   deriving Repr, Inhabited
 
 /-- The carved virtio-net package (`kSccStartVersionVirtioNet`, `SccVirtioNetPkg`), 9 words;
@@ -713,8 +718,49 @@ def startRtl8168 : StartLayout :=
       "Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw] * Blk[d, 2, 16, rw, stride 2] * " ++
       "Blk[d, 2, 32, rw, stride 4] * Reg[d, 8, rw] * Reg[d, 32, rw] * Int" }
 
-/-- The layouts `scc --start` names. -/
-def startLayouts : List StartLayout := [startVirtioNet, startRtl8168]
+/-! ### Window starts (`StartLayout.pkgs`)
+
+The types below are WeakCore's `TermStartP.pieceTy`, `cfgTy`, `prodN`, `fnPkgTy` and `pkgTy`,
+restated (WeakCore's module is not imported by the compiler; `Scc/Test/BoardLowerTest.lean` checks
+that they are equal). -/
+
+/-- One BAR piece, inside a function's `∃d`: `∃n. (Win[d, n, align 3, rw, 64] * Int[n]) * U64`, its
+base, length and offset within the BAR. -/
+def pieceTy : CoreLang.Ty :=
+  .iex (.prod (.prod (.opq (.winD (.var 1) (.var 0) 3 true .w64)) (.intS (.var 0))) (.fix false .w64))
+
+/-- The configuration window, inside a function's `∃d`: `∃n. Win[d, n, align 12, ro, 32] * Int[n]`. -/
+def cfgTy : CoreLang.Ty :=
+  .iex (.prod (.opq (.winD (.var 1) (.var 0) 12 false .w32)) (.intS (.var 0)))
+
+/-- The `k`-fold right-nested product of `t` (`k = 0`: `Unit`). -/
+def prodN (t : CoreLang.Ty) : Nat → CoreLang.Ty
+  | 0 => .unit
+  | 1 => t
+  | k + 2 => .prod t (prodN t (k + 1))
+
+/-- One PCI function's package (start.h's `SccFnPkg`, 57 words): `∃d. Dev[d] * (18 pieces * cfg)`,
+the pieces BAR-major. -/
+def fnPkgTy : CoreLang.Ty := .iex (.prod (.opq (.dev (.var 0))) (.prod (prodN pieceTy 18) cfgTy))
+
+/-- The packages of `k` PCI functions, in the start type's order. -/
+def pkgTy (k : Nat) : CoreLang.Ty := prodN fnPkgTy k
+
+/-- **The window start of `k` function packages** with start block version `v` (start.h): `l * pkgTy
+k` with an empty non-PCI part (`Unit`, no words), then the lines (`linesVersion`). One definition
+for every `k`; a `k` has a layout once the runtime has a version for it. -/
+def startFnPkg (k v : Nat) : StartLayout :=
+  { name := if k == 1 then "fnpkg" else s!"fnpkg{k}", version := v, words := 57 * k,
+    ty := Syntax.showType (.prod .unit (pkgTy k)), linesVersion := some v, pkgs := some k }
+
+/-- `kSccStartVersionFnPkgLines` (5): one function. -/
+def startFnPkg1 : StartLayout := startFnPkg 1 5
+/-- `kSccStartVersionFnPkg2Lines` (6): two functions; provisional, as start.h says. -/
+def startFnPkg2 : StartLayout := startFnPkg 2 6
+
+/-- The layouts `scc --start` names: the carved starts, then the window starts of one and two
+function packages (`startFnPkg1`, `startFnPkg2`). -/
+def startLayouts : List StartLayout := [startVirtioNet, startRtl8168, startFnPkg1, startFnPkg2]
 
 /-- The layout named `n`. -/
 def startLayout? (n : String) : Option StartLayout := startLayouts.find? (·.name == n)
@@ -737,14 +783,20 @@ def StartLayout.parsed (L : StartLayout) : Except String CoreLang.Ty :=
 /-- The layout's type parses, is an `exists`, and has as many leaves and runtime words as the
 layout's `n_words`. -/
 def StartLayout.wellFormed (L : StartLayout) : Bool :=
-  match L.parsed with
-  | .ok t@(.iex _) => (startLeaves t).length == L.words && Obj.valWords t == some L.words
-  | _ => false
+  match L.pkgs, L.parsed with
+  | some k, .ok t =>
+    t == .prod .unit (pkgTy k) && Obj.valWords t == some L.words && L.linesVersion == some L.version
+  | none, .ok t@(.iex _) => (startLeaves t).length == L.words && Obj.valWords t == some L.words
+  | _, _ => false
 
 #guard startLayouts.all StartLayout.wellFormed
 #guard startVirtioNet.words == 9 && startRtl8168.words == 18
-#guard startLayouts.map (·.version) == [2, 3]
-#guard startLayouts.map (·.linesVersion) == [none, some 4]
+#guard startLayouts.map (·.version) == [2, 3, 5, 6]
+#guard startLayouts.map (·.linesVersion) == [none, some 4, some 5, some 6]
+-- the window starts: names, versions, 57 words a function; a piece is 3 words
+#guard [startFnPkg1, startFnPkg2].map (fun L => (L.name, L.version, L.linesVersion, L.words, L.pkgs)) ==
+  [("fnpkg", 5, some 5, 57, some 1), ("fnpkg2", 6, some 6, 114, some 2)]
+#guard Obj.valWords pieceTy == some 3
 /-- The byte offset of the start argument's first word (`kSccStartHeaderBytes`). -/
 def boardHeader : Nat := 64
 /-- The data item a device start's `setup` stores its result into when the result has more than
@@ -763,7 +815,9 @@ def boardStopCode : Nat := 6
 1. stop unless `blk ≠ 0`, `magic = boardMagic`, `version` is the version of the layout the
    unit is compiled for (`scc --start`, `StartLayout.version`) and `n_words` is the word count of
    the start type `A` (`setup`'s argument type);
-2. load the start argument's words in place (`blk + 64 + 8·i`);
+2. load the start argument's words in place (`blk + 64 + 8·i`); **by reference** when `A` has more
+   than `maxArgs` words (a window start's function packages): pass `blk + 64`, from which
+   `setup`'s entry loads them (`Scc.Lower.lowerDeclMarksRef`);
 3. `setup(a)`, whose result `S = CA * DA` is received whole; `da` is dropped, since no device
    thread exists to take it (the hardware stands for the device). **By reference** when `S` has
    more than `maxRets` words: `setup` stores its result words into `startRes` and returns nothing
@@ -772,7 +826,7 @@ def boardStopCode : Nat := 6
    goes on as below. With at most `maxRets` words the code is the by-value code;
 4. `main(ca, d)` with `d` the word 0: the lowering refuses a `main` that uses `d`
    (`Scc.Lower.Raw.boardMainOK`), so the word is never read as a `ThreadId`;
-   a **binding start** (`lines = L > 0`, `Frontend.Entry.lines`, line packages `Z`) passes
+   a **binding start** (`bind`, `Frontend.Entry.lines`, with `lines = L ≥ 0` line packages `Z`) passes
    `main(ca, (d, z))` with `z` the `2·L` words read after the start argument: the block has
    `n_words = |A| + 1 + 2·L`, the word at `blk + 64 + 8·|A|` is `L` (else stop), and then per line
    the slot word (the address of the runtime's slot record, which the unit never dereferences:
@@ -785,7 +839,9 @@ def boardStopCode : Nat := 6
 To stop is to call `scc_rt_abort(boardStopCode)` (the kernel's routine, which does not return).
 The IR has no trap instruction (`Term.unreachable` is a self-branch on arm). -/
 def boardMainF (retInt : Bool) (version : Nat) (A S CA : CoreLang.Ty) (lines : Nat := 0)
-    (Z : CoreLang.Ty := .unit) : Except String Func := do
+    (Z : CoreLang.Ty := .unit) (bind : Bool := false) : Except String Func := do
+  -- a binding start (`bind`, or any lines) has the line count word, also when it has no line
+  let bind := bind || lines > 0
   let aWords ← needWords A "the start argument"
   let zWords ← if lines == 0 then pure 0 else needWords Z "main's line packages"
   if zWords != 2 * lines then
@@ -801,7 +857,7 @@ def boardMainF (retInt : Bool) (version : Nat) (A S CA : CoreLang.Ty) (lines : N
     let ok ← freshLabel "blk"
     terminate (.br .eq (.reg "blk") (imm 0) bad ok)
     startBlock ok
-    let nWords := if lines == 0 then aWords else aWords + 1 + 2 * lines
+    let nWords := if bind then aWords + 1 + 2 * lines else aWords
     for (off, v, h) in [(0, boardMagic, "magic"), (8, version, "version"), (16, nWords, "nwords")] do
       let r ← fresh h
       markScalar r
@@ -809,13 +865,22 @@ def boardMainF (retInt : Bool) (version : Nat) (A S CA : CoreLang.Ty) (lines : N
       let nx ← freshLabel h
       terminate (.br .ne (.reg r) (imm v) bad nx)
       startBlock nx
-    let as ← (List.range aWords).mapM fun i => do
-      let r ← fresh "a"
-      emit (.load .plain .w64 r ⟨"blk", Int.ofNat (boardHeader + 8 * i)⟩)
-      pure (Operand.reg r)
-    markWords A as
+    -- the start argument: its words, or (more than `maxArgs` words)
+    -- the address of the first, which `setup`'s entry loads from (`lowerDeclMarksRef`)
+    let as ← if aWords > maxArgs then do
+        let r ← fresh "args"
+        markScalar r
+        emit (.bin .add r (.reg "blk") (imm boardHeader))
+        pure [Operand.reg r]
+      else do
+        let as ← (List.range aWords).mapM fun i => do
+          let r ← fresh "a"
+          emit (.load .plain .w64 r ⟨"blk", Int.ofNat (boardHeader + 8 * i)⟩)
+          pure (Operand.reg r)
+        markWords A as
+        pure as
     -- a binding start: the line count word, then per line (slot, line), both nonzero
-    let ls ← if lines == 0 then pure [] else do
+    let ls ← if !bind then pure [] else do
       let base := boardHeader + 8 * aWords
       let n ← fresh "nlines"
       markScalar n

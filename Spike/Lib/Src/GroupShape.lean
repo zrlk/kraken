@@ -210,6 +210,10 @@ theorem bindPair_simple {t : Ty} (ht : simpleTy t = true) : Scc.Obj.bindPair t =
   unfold Scc.Obj.bindPair
   split <;> simp_all [simpleTy]
 
+theorem winPair_simple {t : Ty} (ht : simpleTy t = true) : Scc.Obj.winPair t = false := by
+  unfold Scc.Obj.winPair
+  split <;> simp_all [simpleTy]
+
 /-- **`sstep`'s split count of a `simpleTy` type is its placements' count.** -/
 theorem accs_simple : ∀ (t : Ty), simpleTy t = true → ∀ m, plLen t = some m →
     (TermRun.accs t).map TermRun.nWords = some m := by
@@ -253,7 +257,7 @@ theorem accs_simple : ∀ (t : Ty), simpleTy t = true → ∀ m, plLen t = some 
       · rename_i h1; cases h1; rfl
       · rename_i h2
         cases h2
-        exact absurd (by simp [Scc.Obj.coupledPair, hcnt, hn, bindPair_simple ht]) hcp
+        exact absurd (by simp [Scc.Obj.coupledPair, hcnt, hn, bindPair_simple ht, winPair_simple ht]) hcp
       · exact ih ht _ hm
     · exact ih ht _ hm
   | _ => intro ht; simp [simpleTy] at ht

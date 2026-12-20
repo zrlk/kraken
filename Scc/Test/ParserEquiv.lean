@@ -1,4 +1,5 @@
 import Scc.UFront
+import Scc.Test.WinCorpus
 
 /-!
 # Parser comparison: two (parse, print) pairs on every text the core parser reads
@@ -16,7 +17,9 @@ is a parser and its printer (`Side`). For each input it compares, in order:
 
 and reports one line per input: `equal`, `differs` (the stage and the first differing line:column
 of the compared texts), `A fails` or `B fails` (one side rejects, the other reads a program). Each
-input is also classified as using a window or not (`usesWindow`). The exit status is 0 when every
+input is also classified as using a window or not (`usesWindow`). Since no source of the tree
+uses a window operation yet, the run adds the built-in window programs (`Scc.Test.WinCorpus.windowCorpus`, class
+`win`) to the manifest's inputs. The exit status is 0 when every
 input is equal, 1 on any difference, 2 when the corpus cannot be read.
 
 Both sides are WeakCore's core parser and printer (`Syntax.parseProg`, `Syntax.showProg`) for now;
@@ -70,11 +73,13 @@ def windowTypes : List String := ["Win", "SWin", "SReg"]
 as a window type and reported apart. -/
 def provisionalTypes : List String := ["Line"]
 
-/-- The nine window operations, by printed name (WeakCore's `SceSyntax.winOpNames`; the
-constructors of `ExtName` are `mmioRS` / `mmioWS`, printed `mmioReadS` / `mmioWriteS`): a use is
+/-- The nine window operations, by printed name: WeakCore's own list (`Syntax.winOpNames`, which
+the core parser reads and `SceSyntax` re-exports), so that the classification follows the parser.
+The constructors of `ExtName` are `mmioRS` / `mmioWS`, printed `mmioReadS` / `mmioWriteS`. A use is
 the name followed by `[`. -/
-def windowOps : List String :=
-  ["winSplit", "winReg", "winSplitD", "winReadAtD", "winShare", "winReadS", "regShare", "mmioReadS", "mmioWriteS"]
+def windowOps : List String := Syntax.winOpNames
+
+#guard windowOps.length == 9 && windowOps.eraseDups.length == 9
 
 /-- Does the word `n` occur in `s` followed (after white space) by `[`? A word is not preceded by
 an identifier character (`Syntax.isIdChar`). -/
@@ -106,6 +111,11 @@ def windowNames (s : String) : List String :=
 #guard usesWindow "SReg[d]" && usesWindow "(SWin[d])" && usesWindow "Line [d]" && usesWindow "mmioWriteS[d] a"
 #guard !usesWindow "def Win(a : Int) : Int = ret a" && !usesWindow "let x = MyWin[0]"
 #guard !usesWindow "let w = load b[i]" && !usesWindow ""
+
+/-! ## Built-in window programs (`Scc.Test.WinCorpus`) -/
+
+open Scc.Test.WinCorpus (winOpsSrc winWalkSrc winStartSrc winStart2Src windowCorpus)
+
 
 /-! ## The comparison -/
 
@@ -185,6 +195,29 @@ def compare (A B : Side) (pre : String → String) (src : String) : Verdict :=
     if ra != rb then differsAt "round trip (program terms)" ra rb else
     .equal (ra == ta)
 
+/-- The core side reads `src`, prints it, and reads the print back as the same program. -/
+def roundTrips (src : String) : Bool :=
+  match compare core core id src with
+  | .equal true => true
+  | _ => false
+
+-- the built-in window programs: each reads, uses a window and round-trips (`parseProg ∘ showProg`)
+#guard windowCorpus.all fun (_, s) => usesWindow s && roundTrips s
+-- the blocks read: 5, 4, 3 and 3
+#guard windowCorpus.map (fun (_, s) => ((core.parse s).toOption.map List.length).getD 0) == [5, 4, 3, 3]
+-- the two-package start's argument is the one-package start's, twice
+#guard winStart2Src.length > 2 * 1000 && (winStart2Src.splitOn "exists a. Dev[a]").length == 3
+-- every window operation occurs in them, and the window types `Win` and `SWin`
+#guard windowOps.all fun n => windowCorpus.any fun (_, s) => wordThenBracket s n
+#guard (windowNames winOpsSrc).length == 10 && !wordThenBracket winOpsSrc "SWin"
+-- printing is the identity on these texts (they are `showProg`'s own output)
+#guard windowCorpus.all fun (_, s) => (core.parse s).toOption.map core.print == some s
+-- the comparison has teeth on them: a printer that drops `ret ` is caught on each
+#guard windowCorpus.all fun (_, s) =>
+  match compare core { core with print := fun p => (core.print p).replace "ret " "" } id s with
+  | .differs .. => true
+  | _ => false
+
 /-! ## The corpus -/
 
 /-- The characters of a Lean string literal's body up to and including its closing quote. -/
@@ -242,6 +275,7 @@ def elabText (cls path : String) : IO (Sum (Bool × String) String) := do
   return match r with
     | .ok (.whole e) => .inr e.text
     | .ok (.checkedOnly _) => .inl (true, "not a whole program")
+    | .ok (.bindRoot e) => .inr e.text
     | .error (.user ms) => .inl (true, s!"refused by the elaborator: {((ms.headD "").splitOn "\n").headD ""}")
     | .error (.internal m) => .inl (true, s!"elaborator internal error: {m}")
 
@@ -385,7 +419,7 @@ def checkGolden (dir : String) (ins : List Input) : IO Nat := do
 def run (args : List String) : IO UInt32 := do
   let t0 ← IO.monoMsNow
   let manifest := (args.filter (!·.startsWith "--")).headD "Scc/Test/parser_equiv_manifest.txt"
-  let ins ← loadManifest manifest
+  let ins := (← loadManifest manifest) ++ windowCorpus.map fun (e, s) => { cls := "win", entry := e, text := .inr s }
   let bad := ins.filter fun i => match i.text with | .inl (false, _) => true | _ => false
   for i in bad do
     if let .inl (_, why) := i.text then IO.println s!"ERROR\t{i.cls}\t{i.entry}\t{why}"

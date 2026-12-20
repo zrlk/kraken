@@ -15,7 +15,7 @@ import Scc.UFront
 # The scc command line
 
 ```
-scc [--arch x64|arm] [--host linux|raw] [--gc none|lvb] [--start virtio-net|rtl8168] [--granule] [-o out.s | -o - | -S] [--report] [--cert c.lean] [--blocks b.lean] [--code c.lean] prog.w
+scc [--arch x64|arm] [--host linux|raw] [--gc none|lvb] [--start L] [--granule] [-o out.s | -o - | -S] [--report] [--cert c.lean] [--blocks b.lean] [--code c.lean] prog.w
 scc [-I dir]... [--emit-w out.w] <the same options> prog.u
 scc [--emit-w out.w] <the same options> prog.unit
 scc --check-only <the same options> prog.w|prog.u|prog.unit
@@ -30,7 +30,8 @@ which the trampolines reach pc-relatively, `Scc.Emit.Kabi`); it is not certified
 (`--host raw` implies `--granule`): the kernel's reader finds the unit's descriptor through the
 granule word, so every raw unit has one.
 A device start (`Scc.Frontend.EntryArg.board`: `setup`, a device declaration, `main` on
-`CA * ThreadId`) needs `--host raw` and `--start virtio-net|rtl8168`, the layout of the start
+`CA * ThreadId`) needs `--host raw` and `--start L`, `L` one of `Scc.Lower.Runtime.startLayouts`
+(listed by `scc --help`; layouts with `pkgs` are window starts), the layout of the start
 block the kernel passes (`runtime/efi/stub/start.h`): the unit checks its version, and the
 lowering refuses a start type other than the layout's (`Scc.Lower.Raw.startCheck`). `--start`
 is refused (status 2) without `--host raw`, on a program that is not a device start, and with
@@ -145,8 +146,8 @@ structure Opts where
   emitW : Option String := none
   /-- `--check-only`: stop after the frontend. -/
   checkOnly : Bool := false
-  /-- `--start L`: a device start's start block layout (`virtio-net`, `rtl8168`), passed to the
-  lowering (`Scc.Lower.lowerCheckedLvb`), which checks the start type against it. -/
+  /-- `--start L`: a device start's start block layout (one of `Scc.Lower.Runtime.startLayouts`),
+  passed to the lowering (`Scc.Lower.lowerCheckedLvb`), which checks the start type against it. -/
   start : Option String := none
   /-- `--gc lvb`: the loaded-value barrier (`Scc.Lower.Lvb`); `cfg.gc` stays `none`. -/
   gcLvb : Bool := false
@@ -377,38 +378,52 @@ def run (arch : Arch) (emit : Bool → Lower.Lowered → Except String Lower.Lis
           | .internal m => err s!"scc: internal error: {m}"
         let r ← if isUnit then UFront.elaborateUnitIO input o.checkOnly
           else UFront.elaborateUIO input o.incl o.checkOnly
-        match r with
-        | .error e => fail e; return 1
-        | .ok (.checkedOnly ws) => do
-          -- `--check-only` on a program that is not whole: stop after the elaboration. Without
-          -- `--check-only` the elaborator must give a whole program or an error: an untrusted
-          -- outcome alone never makes scc exit 0 with nothing written
-          if !o.checkOnly then
-            err "scc: internal error: the elaborator stopped short of a whole program without --check-only"
-            return 1
-          for w in ws do err w
-          return 0
-        | .ok (.whole e) => do
-          for w in e.warnings do err w
-          if let some wf := o.emitW then
-            match ← (IO.FS.writeFile wf e.text).toBaseIO with
-            | .ok () => pure ()
-            | .error ex => err s!"scc: cannot write {wf}: {ex}"; return 2
-          let p ← match Frontend.parse e.text with
-            | .ok p => pure p
-            | .error d =>
-              fail (.internal s!"scc's parser refuses the elaborated program's core text: {d.render "(core text)"}")
+        -- the core text, the elaborated program, and whether it is a binding start's root
+        let (text, q, front, names, bindRoot) ← match r with
+          | .error e => fail e; return 1
+          | .ok (.checkedOnly ws) => do
+            -- `--check-only` on a program that is not whole: stop after the elaboration. Without
+            -- `--check-only` the elaborator must give a whole program or an error: an untrusted
+            -- outcome alone never makes scc exit 0 with nothing written
+            if !o.checkOnly then
+              err "scc: internal error: the elaborator stopped short of a whole program without --check-only"
               return 1
-          -- the parse is the elaborated program (else an internal error)
-          if let .error x := UFront.agrees e p then
-            fail x
+            for w in ws do err w
+            return 0
+          | .ok (.whole e) => do
+            for w in e.warnings do err w
+            pure (e.text, e.checked.prog, e.front, e.names, false)
+          -- a binding start's root (`UFront.Outcome.bindRoot`): its program calls routines of the
+          -- binding start that only an interface declares, so its core text has no body for them;
+          -- `Frontend.ofProg` checks it with them (`bindProgL`) as a whole program. That check and
+          -- the guard below carry it, not the elaborator's judgement of the interface
+          | .ok (.bindRoot e) => do
+            for w in e.warnings do err w
+            pure (e.text, e.prog, e.front, e.names, true)
+        if let some wf := o.emitW then
+          match ← (IO.FS.writeFile wf text).toBaseIO with
+          | .ok () => pure ()
+          | .error ex => err s!"scc: cannot write {wf}: {ex}"; return 2
+        let p ← match Frontend.parse text with
+          | .ok p => pure p
+          | .error d =>
+            fail (.internal s!"scc's parser refuses the elaborated program's core text: {d.render "(core text)"}")
             return 1
-          let place := UFront.Placer.ofU e.front input e.text e.names
-          match Frontend.ofProg e.text p with
-          | .ok c => pure (e.text, c, place)
-          | .error ds => do
-              for d in ds do err (place.err d)
-              return 1
+        -- the parse is the elaborated program (else an internal error)
+        if let .error x := UFront.agreesProg q p then
+          fail x
+          return 1
+        let place := UFront.Placer.ofU front input text names
+        match Frontend.ofProg text p with
+        | .ok c => do
+          -- an interface root is compiled only as a binding start (checked with its routines)
+          if bindRoot && c.entry.lines.isNone then
+            err "scc: internal error: an interface root that is not a binding start"
+            return 1
+          pure (text, c, place)
+        | .error ds => do
+            for d in ds do err (place.err d)
+            return 1
       else
         match Frontend.run src with
         | .ok c => pure (src, c,
