@@ -177,6 +177,7 @@ void StatsSummary();
 Pages gStatsG;      // surface G
 uint64_t gStatsGg;  // G's first GGTT entry (board); 0 in QEMU
 bool StatsTake();
+void StatsAperture();
 void StatsEnd();
 #else
 constexpr uint64_t kGPages = 0;
@@ -1278,7 +1279,11 @@ void WinRun() {
   if (!gW.ram) {
     for (uint64_t i = 0; i < gW.pages; ++i) MarkUsed(((gW.dsm - gFlip.dsm) >> 12) + i);
   }
+#if defined(KRAKEN_GB7_STATS)
+  gN.dg = FreeGgttRun(gFlip.b_pages, gStatsGg != 0 ? gStatsGg : gW.g);  // board: below G's run (StatsAperture)
+#else
   gN.dg = FreeGgttRun(gFlip.b_pages, gW.g);
+#endif
   if (gN.dg == 0) {
     Say("gb7: no free GGTT entries for buffer D: the window test is skipped\n");
     gN.skipped = true;

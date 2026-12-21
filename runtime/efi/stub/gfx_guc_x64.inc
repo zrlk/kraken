@@ -1158,6 +1158,9 @@ void GfxGucRun() {
     RestoreEntries();
     GucEnd("the run stops before any GT write");
   }
+#if defined(KRAKEN_BOARD_GFX_WIN) && defined(KRAKEN_GB7_STATS)
+  StatsAperture();  // G's GGTT run and its WC mapping while interrupts are still off
+#endif
   gW.ads = Staging(gfxguc::kAdsHeadPages);
   gW.h2g = Staging(1);
   gW.lrc = Staging(2);

@@ -13,7 +13,9 @@
  * each changed line from the font (DisplayGlyph8x16) into staging, then
  * into surface G (pages of its own, TakePages: frames in QEMU, written in
  * place; a free stolen run on the board, written through GGTT entries of
- * its own below D's with WC + SFENCE, cleared at the end as D's are);
+ * its own (below the window's, D's below them; chosen and mapped WC before
+ * interrupts are on, StatsAperture) with WC + SFENCE, cleared at the end as
+ * D's are);
  * the copy engine copies G into each frame (Compose). StatsUpdate runs in
  * Frame before the submission, at most once a second by the TSC (every
  * frame with no calibrated TSC); each changed line is printed. At each
@@ -36,8 +38,20 @@ struct Stats {
 };
 Stats gStats;
 
-// G's pages and, on the board, the GGTT entries the CPU writes them
-// through (below D's run). False: the window test is skipped (said).
+// The board (gW.ram false): G's GGTT run, the highest free one below the
+// window's, chosen and its aperture range mapped WC in the GuC run right
+// after Carve, while interrupts are still off (MapWriteCombining refuses
+// otherwise; WinRun runs with them on). Its entries stay as they are until
+// StatsTake; D's run is then taken below it. gStatsGg 0: none (StatsTake
+// says so and the window test is skipped). QEMU (RAM): nothing.
+void StatsAperture() {
+  if (gW.ram) return;
+  gStatsGg = FreeGgttRun(kGPages, gW.g);
+  if (gStatsGg != 0) MapWriteCombining(gFlip.aperture + (gStatsGg << 12), kGPages << 12);
+}
+
+// G's pages and, on the board, its GGTT entries (StatsAperture's run, above
+// D's). False: the window test is skipped (said).
 // Its line staging from a frame too (WB; the bump has no room for it in QEMU).
 bool StatsTake() {
   if (!TakePages("surface G", kGPages, &gStatsG)) return false;
@@ -48,14 +62,19 @@ bool StatsTake() {
   }
   gStats.line = reinterpret_cast<uint32_t*>(line);
   if (!gW.ram) {
-    gStatsGg = FreeGgttRun(kGPages, gN.dg);
     if (gStatsGg == 0) {
       Say("gb7: no free GGTT entries for surface G: the window test is skipped\n");
       return false;
     }
+    for (uint64_t i = 0; i < kGPages; ++i) {
+      if (!Reusable(PteAt(gStatsGg + i), gStatsGg + i)) {
+        Say("gb7: surface G's GGTT entries are no longer free: the window test is skipped\n");
+        gStatsGg = 0;  // StatsEnd leaves them
+        return false;
+      }
+    }
     for (uint64_t i = 0; i < kGPages; ++i) SetPte(gStatsGg + i, gStatsG.At(i) | 1);
     FlushGgtt();
-    MapWriteCombining(gFlip.aperture + (gStatsGg << 12), kGPages << 12);
   }
   SayHex("gb7: stats window: G pages ", kGPages, "");
   SayHex(gW.ram ? " in frames from " : " stolen memory ", gStatsG.At(0), "");
