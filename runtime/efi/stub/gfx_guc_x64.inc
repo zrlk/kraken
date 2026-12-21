@@ -143,6 +143,7 @@ struct Win {
   bool freq_raised, fw_held;
   bool ready, ct, slpc, ctx_on, breadcrumb, cat, off, rp0_set;
   uint32_t g2h_events, cleared;
+  uint32_t ct_retries;  // CtEnable's SELF_CFG retries, for the summary
   uint32_t *ads, *h2g, *lrc, *ring, *ppgtt;  // WB staging
 };
 Win gW;
@@ -739,6 +740,7 @@ bool CtEnable() {
     r = Mmio(kASelfCfg, 0x0905u << 16 | 2, Ggtt(gW.l.g2h), 0);
   }
   SayHex("gb5: CT: SELF_CFG retry ", retries, "");
+  gW.ct_retries = retries;
   SayHex(", first reply ", first);
   bool ok = r == Ok(1);
   ok = Mmio(kASelfCfg, 0x0906u << 16 | 2, ct + 0x800, 0) == Ok(1) && ok;
@@ -1244,7 +1246,8 @@ const char* GucTail(uint64_t rflags) {
   Say(gW.cat ? "yes" : "no");
   SayHex(", G2H messages ", gW.g2h_events, "");
   SayHex(", cleared entries ", gW.cleared, "");
-  SayHex(" of ", gW.pages);
+  SayHex(" of ", gW.pages, "");
+  SayHex(", SELF_CFG retries ", gW.ct_retries);
 #if defined(KRAKEN_BOARD_GFX_RCS)
   RcsSummary();
 #endif
