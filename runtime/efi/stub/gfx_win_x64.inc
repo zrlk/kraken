@@ -106,7 +106,13 @@ constexpr uint32_t kRingDw = kNRingPages * 1024, kFrameMaxDw = 1536;
 constexpr bool kCon = KRAKEN_BOARD_GFX_WIN >= 2;  // WIN=3 keeps the console
 constexpr uint32_t kConCols = 72, kConRows = 24, kConW = kConCols * 8, kConH = kConRows * 16;
 constexpr uint32_t kTPitch = kConW * 4;
-constexpr uint64_t kTPages = kCon ? (uint64_t{kTPitch} * kConH + 4095) / 4096 : 0;
+#if defined(KRAKEN_GB7_HOLIDAY)
+// SYS2_HOLIDAY: T also holds the captions' strips, kTitle rows each, below the console's rows.
+constexpr uint32_t kCapBands = 1, kTRows = kConH + kCapBands * kTitle;
+#else
+constexpr uint32_t kTRows = kConH;
+#endif
+constexpr uint64_t kTPages = kCon ? (uint64_t{kTPitch} * kTRows + 4095) / 4096 : 0;
 constexpr uint32_t kConX = 100, kConY = 640, kConTitle = 0x00A0A040u;
 constexpr uint32_t kConFg = 0x00E0E0E0u, kConBg = 0x00101010u;
 // The cube window (BOARD_GFX_WIN=3): surface K, 384 x 384, the render
@@ -115,7 +121,11 @@ constexpr uint32_t kConFg = 0x00E0E0E0u, kConBg = 0x00101010u;
 constexpr bool kCube = KRAKEN_BOARD_GFX_WIN == 3;
 constexpr uint32_t kKW = 384, kKPitch = kKW * 4;
 constexpr uint64_t kKPages = kCube ? uint64_t{kKPitch} * kKW / 4096 : 0;
+#if defined(KRAKEN_GB7_HOLIDAY)
+constexpr uint32_t kCubeWX = 1460, kCubeWY = 100, kCubeTitle = 0x00A01818u, kCubeBg = 0x00101830u;  // the tree's
+#else
 constexpr uint32_t kCubeWX = 1460, kCubeWY = 100, kCubeTitle = 0x00808080u, kCubeBg = 0x00182028u;
+#endif
 // The scripted keys: usage | modifiers << 8 (0x02 left shift).
 constexpr uint32_t kShift = 0x02u << 8;
 constexpr uint32_t kKeys[] = {
@@ -456,6 +466,77 @@ void ConSay() {
   }
 }
 
+#if defined(KRAKEN_GB7_HOLIDAY)
+// SYS2_HOLIDAY: italic window captions. A caption's letters are the font's
+// Mathematical Italic ones (A-Z from U+1D434, a-z from U+1D44E, 16 wide; h
+// is U+210E, the block's slot U+1D455 being a reserved hole); any other
+// character is its own 8-wide glyph sheared right by (15 - row) / 4 pixels.
+// Each caption is drawn once by the CPU into a strip of T below the
+// console's rows (kTitle rows, the title colour behind the text), and the
+// copy engine copies the strip over its window's title fill each frame;
+// Expect reads the same pixels.
+constexpr uint32_t kCapFg = 0x00FFFFFFu, kCapPad = 6, kCapTop = 2;
+constexpr const char* kCapText[kCapBands] = {"Happy holidays"};  // the tree window's
+uint32_t gCapW[kCapBands];      // each strip's width: the text's, with the padding
+uint32_t gCapTitle[kCapBands];  // the title colour behind the text
+uint32_t CapCode(char ch, bool* oblique) {
+  *oblique = false;
+  if (ch >= 'A' && ch <= 'Z') return 0x1D434u + static_cast<uint32_t>(ch - 'A');
+  if (ch == 'h') return 0x210Eu;
+  if (ch >= 'a' && ch <= 'z') return 0x1D44Eu + static_cast<uint32_t>(ch - 'a');
+  *oblique = true;
+  return static_cast<uint8_t>(ch);
+}
+// Pixel (x, y) of caption j's strip (y < kTitle).
+uint32_t CapPixel(uint32_t j, uint32_t x, uint32_t y) {
+  uint32_t pen = kCapPad;
+  for (const char* p = kCapText[j]; *p != 0; ++p) {
+    bool oblique = false, wide = false;
+    const unsigned char* g = DisplayGlyphAny(CapCode(*p, &oblique), &wide);
+    uint32_t w = wide ? 16 : 8;
+    if (g != nullptr && y >= kCapTop && y < kCapTop + 16) {
+      uint32_t gy = y - kCapTop, shift = oblique && !wide ? (15 - gy) / 4 : 0;
+      if (x >= pen + shift && x < pen + shift + w) {
+        uint32_t gx = x - pen - shift;
+        unsigned char row = wide ? g[2 * gy + gx / 8] : g[gy];
+        if ((row >> (7 - gx % 8)) & 1) return kCapFg;
+      }
+    }
+    pen += w;
+  }
+  return gCapTitle[j];
+}
+uint32_t CapExpect(uint32_t j, uint32_t x, uint32_t y) { return x < gCapW[j] ? CapPixel(j, x, y) : gCapTitle[j]; }
+void CapInit(uint32_t j, uint32_t title, uint32_t max_w) {
+  uint32_t w = 2 * kCapPad + 3;  // the padding and an oblique glyph's lean
+  for (const char* p = kCapText[j]; *p != 0; ++p) {
+    bool oblique = false, wide = false;
+    (void)DisplayGlyphAny(CapCode(*p, &oblique), &wide);
+    w += wide ? 16 : 8;
+  }
+  gCapW[j] = w < max_w ? w : max_w;
+  gCapTitle[j] = title;
+}
+// Every strip into T once: rendered in staging, then copied (WC + SFENCE on
+// the board's aperture, as the console's lines).
+void CapRender() {
+  uint32_t* st = WIN_STAGING((uint64_t{kTPitch} * kTitle + 4095) / 4096);
+  for (uint32_t j = 0; j < kCapBands; ++j) {
+    for (uint32_t y = 0; y < kTitle; ++y)
+      for (uint32_t x = 0; x < kConW; ++x) st[y * kConW + x] = CapExpect(j, x, y);
+    WIN_WC_COPY(Dst(gN.base + TOff()) + uint64_t{kConH + j * kTitle} * kTPitch, reinterpret_cast<uint64_t>(st),
+                uint64_t{kTPitch} * kTitle / 8);
+  }
+}
+void CapSay() {
+  for (uint32_t j = 0; j < kCapBands; ++j) {
+    Say("gb7: caption '");
+    Say(kCapText[j]);
+    SayHex("', italic, strip width ", gCapW[j]);
+  }
+}
+#endif
+
 #if KRAKEN_BOARD_GFX_WIN == 3
 // GB-7t (BOARD_GFX_WIN=3): the cube window. Each cube frame the CPU turns
 // the cube's 8 corners (integer: a sine table of 256 steps, 14 fraction bits, no FPU),
@@ -785,6 +866,9 @@ void Compose(Cmd& e, uint32_t k) {
   e.Colour(va, gN.pitch, kCubeWX - kBorder, kCubeWY - kTitle - kBorder, kKW + 2 * kBorder, kKW + kTitle + 2 * kBorder,
            kFrameRgb);
   e.Colour(va, gN.pitch, kCubeWX, kCubeWY - kTitle, kKW, kTitle, kCubeTitle);
+#if defined(KRAKEN_GB7_HOLIDAY)
+  e.Copy(va, gN.pitch, kCubeWX, kCubeWY - kTitle, gCapW[0], kTitle, VaT(), kTPitch, 0, kConH);  // the caption
+#endif
   e.Copy(va, gN.pitch, kCubeWX, kCubeWY, kKW, kKW, VaK(), kKPitch, 0, 0);
   e.Flush(kScratchWinOff, 0, false);
   e.Colour(VaK(), kKPitch, 0, 0, kKW, kKW, kCubeBg);
@@ -824,7 +908,12 @@ uint32_t Expect(uint32_t x, uint32_t y) {
   if (x + kBorder >= kCubeWX && x < kCubeWX + kKW + kBorder && y + kTitle + kBorder >= kCubeWY &&
       y < kCubeWY + kKW + kBorder) {
     if (x >= kCubeWX && x < kCubeWX + kKW && y >= kCubeWY && y < kCubeWY + kKW) return gCube.frames == 0 ? kCubeBg : kAny;
+#if defined(KRAKEN_GB7_HOLIDAY)
+    if (x >= kCubeWX && x < kCubeWX + kKW && y + kTitle >= kCubeWY && y < kCubeWY)
+      return CapExpect(0, x - kCubeWX, y + kTitle - kCubeWY);
+#else
     if (x >= kCubeWX && x < kCubeWX + kKW && y + kTitle >= kCubeWY && y < kCubeWY) return kCubeTitle;
+#endif
     return kFrameRgb;
   }
 #endif
@@ -887,6 +976,11 @@ void Probe(const char* phase, uint32_t k) {
   for (uint32_t r = 0; r < kStatsRows; ++r)
     for (uint32_t col = 0; col < kStatsCols; ++col)
       for (uint32_t gy = 5; gy <= 10; gy += 5) one(kStatsX + col * 8 + 3, kStatsY + r * 16 + gy);
+#endif
+#if defined(KRAKEN_GB7_HOLIDAY)
+  // The tree window's caption: every third column of its strip at glyph rows 5 and 10.
+  for (uint32_t x = 0; x < gCapW[0]; x += 3)
+    for (uint32_t gy = 5; gy <= 10; gy += 5) one(kCubeWX + x, kCubeWY - kTitle + kCapTop + gy);
 #endif
   gN.probes += n;
   gN.probes_ok += ok;
@@ -1037,6 +1131,333 @@ void CubeProbe(const char* phase, uint32_t k) {
   Say("\n");
 }
 
+#if defined(KRAKEN_GB7_HOLIDAY)
+// SYS2_HOLIDAY (GB7_HOLIDAY=1): a Christmas tree in the cube window instead
+// of the cube. Its triangles are built once (integer, pixels of K, y up):
+// a brown trunk (a frustum), three green cones stacked, two red spheres
+// (icosahedra) and a gold five-pointed star (front and back), each
+// triangle's corners counter-clockwise seen from outside (as the cube's
+// faces) and its unit normal (14 fraction bits). Each frame the CPU turns
+// them about the vertical axis (yaw), tilts them (pitch: seen from a little
+// above), projects them orthographically into K as the cube's corners, keeps
+// those clockwise on the screen (the hardware's cull agrees), lights each
+// (Lambert, 0.45 + 0.55 max(0, n.l)) and writes them in drawing order. No
+// depth buffer: the order is by object, back to front for this view from
+// above: the trunk, then each green cone from the bottom up (an upper cone
+// covers the one below where they overlap, and a cone's own front faces do
+// not overlap), each sphere just before its cone when it is behind the
+// tree's axis and just after when in front, and the star last.
+constexpr uint32_t kTreeSeg = 12;  // a cone's segments
+constexpr uint32_t kTreeTris = 2 * kTreeSeg + 3 * kTreeSeg + 2 * 20 + 2 * 10;
+static_assert(kVbCube + 3 * kTreeTris * 20 <= kRVbPages * 4096, "the tree's vertices fit the vertex page");
+constexpr uint32_t kTreeN = KRAKEN_GB7_SHORT ? 8 : 0x3C0;  // frames: 16 s, two turns at half a step a frame
+static_assert(kTreeN < 0x800, "a tree frame's breadcrumb stays in the cube's 0x00D4A8xx-0x00D4AFxx range");
+constexpr uint32_t kTreePitch = 246;  // -10 of 256: seen from above
+constexpr uint64_t kTreeHoldS = 20;
+constexpr uint32_t kBrown = 0x6B4423u, kGreen = 0x1E8C3Cu, kRed = 0xD01010u, kGold = 0xFFD700u;
+constexpr int32_t kLight[3] = {-6580, 9212, -11844};  // towards the light, unit (14 bits): upper left, the viewer's side
+struct TreeTri {
+  int32_t v[3][3], n[3];
+  uint32_t rgb;
+};
+struct TreeDraw {
+  int32_t sx[3], sy[3];
+  uint32_t rgb;  // lit
+};
+struct TreeObj {
+  uint32_t lo, hi;
+};
+enum : uint32_t { kObjTrunk, kObjCone1, kObjCone2, kObjCone3, kObjBall1, kObjBall2, kObjStar, kObjN };
+TreeTri gTree[kTreeTris];
+TreeDraw gTD[kTreeTris];
+TreeObj gObj[kObjN];
+uint32_t gTreeN, gTDn, gTreeClip;
+constexpr int32_t kBall[2][3] = {{46, -60, 46}, {-35, 10, -35}};  // on cones 1 and 2, outside their surfaces
+
+uint64_t Isqrt(uint64_t v) {
+  uint64_t r = 0, b = uint64_t{1} << 62;
+  while (b > v) b >>= 2;
+  while (b != 0) {
+    if (v >= r + b) {
+      v -= r + b;
+      r = (r >> 1) + b;
+    } else {
+      r >>= 1;
+    }
+    b >>= 2;
+  }
+  return r;
+}
+// Triangle a, b, c of a solid with centre (cx, cy, cz): b and c swapped when
+// the normal points inwards.
+void TreeAdd(const int32_t* a, const int32_t* b, const int32_t* c, int32_t cx, int32_t cy, int32_t cz, uint32_t rgb) {
+  if (gTreeN == kTreeTris) PANIC("gb7: the tree has more triangles than its table");
+  int64_t ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
+  int64_t nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+  int64_t gx = int64_t{a[0]} + b[0] + c[0] - 3 * cx, gy = int64_t{a[1]} + b[1] + c[1] - 3 * cy,
+          gz = int64_t{a[2]} + b[2] + c[2] - 3 * cz;
+  bool flip = nx * gx + ny * gy + nz * gz < 0;
+  int64_t len = static_cast<int64_t>(Isqrt(static_cast<uint64_t>(nx * nx + ny * ny + nz * nz)));
+  if (len == 0) return;
+  TreeTri& t = gTree[gTreeN++];
+  for (uint32_t k = 0; k < 3; ++k) {
+    t.v[0][k] = a[k];
+    t.v[1][k] = flip ? c[k] : b[k];
+    t.v[2][k] = flip ? b[k] : c[k];
+  }
+  int64_t sg = flip ? -1 : 1;
+  t.n[0] = static_cast<int32_t>(sg * nx * 16384 / len);
+  t.n[1] = static_cast<int32_t>(sg * ny * 16384 / len);
+  t.n[2] = static_cast<int32_t>(sg * nz * 16384 / len);
+  t.rgb = rgb;
+}
+void TreeRing(int32_t* p, uint32_t k, int32_t r, int32_t y) {
+  uint32_t a = ((k % kTreeSeg) * 256 + kTreeSeg / 2) / kTreeSeg;
+  p[0] = (r * SinQ(a + 64) + 8192) >> 14;
+  p[1] = y;
+  p[2] = (r * SinQ(a) + 8192) >> 14;
+}
+// A cone (r1 = 0) or a frustum's side, base at y0, top at y1.
+void TreeCone(int32_t y0, int32_t r0, int32_t y1, int32_t r1, uint32_t rgb) {
+  int32_t cy = (y0 + y1) / 2;
+  for (uint32_t k = 0; k < kTreeSeg; ++k) {
+    int32_t b0[3], b1[3], t0[3], t1[3];
+    TreeRing(b0, k, r0, y0);
+    TreeRing(b1, k + 1, r0, y0);
+    TreeRing(t0, k, r1, y1);
+    TreeRing(t1, k + 1, r1, y1);
+    TreeAdd(b0, b1, t0, 0, cy, 0, rgb);
+    if (r1 != 0) TreeAdd(b1, t1, t0, 0, cy, 0, rgb);
+  }
+}
+// An icosahedron of radius about 13 at c.
+constexpr int8_t kIco[12][3] = {{-7, 11, 0}, {7, 11, 0}, {-7, -11, 0}, {7, -11, 0}, {0, -7, 11}, {0, 7, 11},
+                                {0, -7, -11}, {0, 7, -11}, {11, 0, -7}, {11, 0, 7}, {-11, 0, -7}, {-11, 0, 7}};
+constexpr uint8_t kIcoF[20][3] = {{0, 11, 5}, {0, 5, 1},  {0, 1, 7},   {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4},
+                                  {11, 10, 2}, {10, 7, 6}, {7, 1, 8},  {3, 9, 4},  {3, 4, 2},  {3, 2, 6}, {3, 6, 8},
+                                  {3, 8, 9},  {4, 9, 5},  {2, 4, 11}, {6, 2, 10}, {8, 6, 7},  {9, 8, 1}};
+void TreeBall(const int32_t* c) {
+  for (const auto& f : kIcoF) {
+    int32_t p[3][3];
+    for (uint32_t i = 0; i < 3; ++i)
+      for (uint32_t k = 0; k < 3; ++k) p[i][k] = kIco[f[i]][k] + c[k];
+    TreeAdd(p[0], p[1], p[2], c[0], c[1], c[2], kRed);
+  }
+}
+// The star: five points (radius ro, inner radius ri) in the plane z = 0 at
+// height y, its front at z = -h and its back at z = +h, ten triangles each.
+void TreeStarPoint(int32_t* p, uint32_t j, int32_t ro, int32_t ri, int32_t y, int32_t z) {
+  uint32_t a = ((j % 10) * 256 + 5) / 10 + 64;  // the first point up
+  int32_t r = j % 2 == 0 ? ro : ri;
+  p[0] = (r * SinQ(a + 64) + 8192) >> 14;
+  p[1] = y + ((r * SinQ(a) + 8192) >> 14);
+  p[2] = z;
+}
+void TreeStar(int32_t y, int32_t ro, int32_t ri, int32_t h) {
+  for (int32_t side = -1; side <= 1; side += 2) {
+    int32_t c[3] = {0, y, side * h};
+    for (uint32_t j = 0; j < 10; ++j) {
+      int32_t p0[3], p1[3];
+      TreeStarPoint(p0, j, ro, ri, y, side * h);
+      TreeStarPoint(p1, j + 1, ro, ri, y, side * h);
+      TreeAdd(c, p0, p1, 0, y, 0, kGold);
+    }
+  }
+}
+void TreeBuild() {
+  if (gTreeN != 0) return;
+  gObj[kObjTrunk].lo = gTreeN;
+  TreeCone(-150, 22, -110, 18, kBrown);
+  gObj[kObjTrunk].hi = gObj[kObjCone1].lo = gTreeN;
+  TreeCone(-118, 110, 0, 0, kGreen);
+  gObj[kObjCone1].hi = gObj[kObjCone2].lo = gTreeN;
+  TreeCone(-50, 88, 62, 0, kGreen);
+  gObj[kObjCone2].hi = gObj[kObjCone3].lo = gTreeN;
+  TreeCone(10, 64, 118, 0, kGreen);
+  gObj[kObjCone3].hi = gObj[kObjBall1].lo = gTreeN;
+  TreeBall(kBall[0]);
+  gObj[kObjBall1].hi = gObj[kObjBall2].lo = gTreeN;
+  TreeBall(kBall[1]);
+  gObj[kObjBall2].hi = gObj[kObjStar].lo = gTreeN;
+  TreeStar(140, 20, 8, 3);
+  gObj[kObjStar].hi = gTreeN;
+  SayHex("gb7: tree: triangles ", gTreeN, "");
+  SayHex(" of ", kTreeTris, "");
+  SayHex(", vertex page bytes ", kVbCube + 3 * gTreeN * 20);
+}
+// The frame at (yaw, pitch): the visible triangles, lit, in drawing order.
+void TreeProject(uint32_t yaw, uint32_t pitch) {
+  int64_t cy = SinQ(yaw + 64), sy = SinQ(yaw), cp = SinQ(pitch + 64), sp = SinQ(pitch);
+  auto front = [&](uint32_t b) { return cy * kBall[b][2] - sy * kBall[b][0] < 0; };  // nearer than the axis
+  uint32_t order[kObjN], m = 0;
+  order[m++] = kObjTrunk;
+  if (!front(0)) order[m++] = kObjBall1;
+  order[m++] = kObjCone1;
+  if (front(0)) order[m++] = kObjBall1;
+  if (!front(1)) order[m++] = kObjBall2;
+  order[m++] = kObjCone2;
+  if (front(1)) order[m++] = kObjBall2;
+  order[m++] = kObjCone3;
+  order[m++] = kObjStar;
+  gTDn = 0;
+  for (uint32_t o = 0; o < m; ++o) {
+    for (uint32_t i = gObj[order[o]].lo; i < gObj[order[o]].hi; ++i) {
+      const TreeTri& t = gTree[i];
+      TreeDraw& d = gTD[gTDn];
+      bool in = true;
+      for (uint32_t v = 0; v < 3; ++v) {
+        int64_t x = t.v[v][0], y = t.v[v][1], z = t.v[v][2];
+        int64_t x1 = (cy * x + sy * z) >> 14, z1 = (cy * z - sy * x) >> 14;
+        int64_t y2 = (cp * y - sp * z1) >> 14;
+        d.sx[v] = static_cast<int32_t>(int64_t{kKW / 2} + x1);
+        d.sy[v] = static_cast<int32_t>(int64_t{kKW / 2} - y2);
+        in = in && d.sx[v] >= 0 && d.sx[v] < int32_t{kKW} && d.sy[v] >= 0 && d.sy[v] < int32_t{kKW};
+      }
+      int64_t s2 = int64_t{d.sx[1] - d.sx[0]} * (d.sy[2] - d.sy[0]) - int64_t{d.sy[1] - d.sy[0]} * (d.sx[2] - d.sx[0]);
+      if (s2 <= 0) continue;  // facing away (or edge on)
+      if (!in) {
+        ++gTreeClip;
+        continue;
+      }
+      int64_t nx = t.n[0], ny = t.n[1], nz = t.n[2];
+      int64_t nx1 = (cy * nx + sy * nz) >> 14, nz1 = (cy * nz - sy * nx) >> 14;
+      int64_t ny2 = (cp * ny - sp * nz1) >> 14, nz2 = (sp * ny + cp * nz1) >> 14;
+      int64_t dot = (nx1 * kLight[0] + ny2 * kLight[1] + nz2 * kLight[2]) >> 14;
+      uint32_t shade = 7373 + (dot > 0 ? static_cast<uint32_t>(9011 * dot >> 14) : 0);
+      uint32_t r = (t.rgb >> 16 & 0xFF) * shade >> 14, g = (t.rgb >> 8 & 0xFF) * shade >> 14, b = (t.rgb & 0xFF) * shade >> 14;
+      d.rgb = r << 16 | g << 8 | b;
+      ++gTDn;
+    }
+  }
+}
+// c / 255 as an IEEE single (integer only): what the render target's UNORM8 rounds back to c.
+uint32_t Unorm8Float(uint32_t c) {
+  if (c == 0) return 0;
+  if (c >= 255) return kOne;
+  uint32_t k = 1;
+  while ((c << k) < 255) ++k;
+  uint64_t m = (uint64_t{c} << (23 + k)) / 255;  // in [2^23, 2^24)
+  return (127 - k) << 23 | static_cast<uint32_t>(m - (uint64_t{1} << 23));
+}
+void TreeVertices() {
+  uint32_t* c = gR.vb + kVbCube / 4;
+  uint32_t n = 0;
+  for (uint32_t i = 0; i < gTDn; ++i) {
+    const TreeDraw& t = gTD[i];
+    uint32_t r = Unorm8Float(t.rgb >> 16 & 0xFF), g = Unorm8Float(t.rgb >> 8 & 0xFF), b = Unorm8Float(t.rgb & 0xFF);
+    for (uint32_t v = 0; v < 3; ++v, ++n) {
+      c[5 * n] = static_cast<uint32_t>(t.sy[v]) << 16 | static_cast<uint32_t>(t.sx[v]);
+      c[5 * n + 1] = r;
+      c[5 * n + 2] = g;
+      c[5 * n + 3] = b;
+      c[5 * n + 4] = kOne;
+    }
+  }
+  gCubeVerts = 3 * gTDn;
+  Put(gR.base + kRVb, gR.vb, 0, kRVbPages);
+}
+void TreeSay(uint32_t f, uint32_t yaw) {
+  SayHex("gb7: tree frame ", f, "");
+  SayHex(" yaw ", yaw & 255, "");
+  SayHex(" triangles drawn ", gTDn, "");
+  SayHex(" clipped ", gTreeClip);
+}
+// Edge e of drawn triangle t at (x, y): > 0 on the triangle's side.
+int64_t TreeEdge(const TreeDraw& t, uint32_t e, int64_t x, int64_t y) {
+  uint32_t f = (e + 1) % 3;
+  return int64_t{t.sx[f] - t.sx[e]} * (y - t.sy[e]) - int64_t{t.sy[f] - t.sy[e]} * (x - t.sx[e]);
+}
+int64_t TreeLen2(const TreeDraw& t, uint32_t e) {
+  uint32_t f = (e + 1) % 3;
+  int64_t dx = t.sx[f] - t.sx[e], dy = t.sy[f] - t.sy[e];
+  return dx * dx + dy * dy;
+}
+// (x, y) 2 pixels or more inside t (in) or outside one of its edges (!in).
+bool TreeClear(const TreeDraw& t, int64_t x, int64_t y, bool in) {
+  for (uint32_t e = 0; e < 3; ++e) {
+    int64_t c = TreeEdge(t, e, x, y);
+    bool far = c * c >= 4 * TreeLen2(t, e);
+    if (in && (c <= 0 || !far)) return false;
+    if (!in && c < 0 && far) return true;
+  }
+  return in;
+}
+// The tree's probes in buffer k (the frame of the last TreeProject): K's
+// four corners (2 pixels in) the background; then, from the last drawn
+// back, up to 8 triangles of 128 pixels or more whose centroid is 2 pixels
+// inside them and 2 pixels clear of every triangle drawn after them: their
+// lit colour.
+void TreeProbe(const char* phase, uint32_t k) {
+  uint32_t ok = 0, n = 0, bad_x = 0, bad_y = 0, bad_got = 0, bad_want = 0, tris = 0;
+  auto one = [&](uint32_t x, uint32_t y, uint32_t want) {
+    uint32_t got = Pixel(k, kCubeWX + x, kCubeWY + y);
+    ++n;
+    if (got == want) {
+      ++ok;
+    } else if (bad_got == 0 && bad_want == 0) {
+      bad_x = x, bad_y = y, bad_got = got, bad_want = want | 0x1000000u;
+    }
+  };
+  for (uint32_t c = 0; c < 4; ++c) one(c & 1 ? kKW - 3 : 2, c & 2 ? kKW - 3 : 2, kCubeBg);
+  for (uint32_t i = gTDn; i-- > 0 && tris < 8;) {
+    const TreeDraw& t = gTD[i];
+    if (TreeEdge(t, 0, t.sx[2], t.sy[2]) < 256) continue;
+    int64_t cx = (int64_t{t.sx[0]} + t.sx[1] + t.sx[2]) / 3, cy = (int64_t{t.sy[0]} + t.sy[1] + t.sy[2]) / 3;
+    if (!TreeClear(t, cx, cy, true)) continue;
+    bool clear = true;
+    for (uint32_t j = i + 1; j < gTDn && clear; ++j) clear = TreeClear(gTD[j], cx, cy, false);
+    if (!clear) continue;
+    one(static_cast<uint32_t>(cx), static_cast<uint32_t>(cy), t.rgb);
+    ++tris;
+  }
+  gCube.probes += n;
+  gCube.probes_ok += ok;
+  Say("gb7: ");
+  Say(phase);
+  Say(ok == n ? " tree probes PASS" : " tree probes FAIL");
+  SayHex(" (hex) ", ok, "");
+  SayHex(" of ", n, "");
+  SayHex(", triangles probed ", tris, "");
+  if (ok != n) {
+    SayHex("; first at ", bad_x, "");
+    SayHex(",", bad_y, "");
+    SayHex(" got ", bad_got, "");
+    SayHex(" want ", bad_want & 0xFFFFFFu, "");
+  }
+  Say("\n");
+}
+// Step 5 (SYS2_HOLIDAY): the tree turned, each frame drawn by the render
+// engine, then composed and flipped; tree probes every 64th frame (every
+// frame in QEMU's short form) and at the hold.
+bool TreeScript(Cmd& e) {
+  TreeBuild();
+  uint32_t vb0 = gN.missed;
+  bool ok = true;
+  for (uint32_t s = 0; ok && s < kTreeN; ++s) {
+    uint32_t yaw = KRAKEN_GB7_SHORT ? 32 * s : s / 2;
+    TreeProject(yaw, kTreePitch);
+    if (KRAKEN_GB7_SHORT || s % 32 == 0 || s + 1 == kTreeN) TreeSay(gCube.frames, yaw);
+    TreeVertices();
+    if (!CubeRcs(gCube.frames)) {
+      ok = false;
+      break;
+    }
+    ++gCube.frames;
+    Compose(e, Back(gN.frames));
+    ok = Frame(e);
+    if (ok && (KRAKEN_GB7_SHORT || s % 64 == 63)) TreeProbe("turn", Back(gN.frames - 1));
+  }
+  if (gCube.live) CubeOff();
+  if (!ok) return false;
+  SayHex("gb7: step 5 tree turned, frames ", gCube.frames, "");
+  SayHex(", missed vblanks ", gN.missed - vb0);
+  Probe("step 5", Back(gN.frames - 1));
+  TreeProbe("step 5", Back(gN.frames - 1));
+  Hold("step 5 tree", kTreeHoldS);
+  return true;
+}
+#endif
+
 // Step 5: the cube spun, then turned by the scripted drag; each frame drawn
 // by the render engine, then composed and flipped; cube probes every 4th
 // spin frame and at the hold.
@@ -1045,6 +1466,9 @@ bool CubeScript(Cmd& e) {
     gCube.skipped = true;
     return true;
   }
+#if defined(KRAKEN_GB7_HOLIDAY)
+  return TreeScript(e);
+#else
   uint32_t vb0 = gN.missed;
   auto frame = [&](uint32_t yaw, uint32_t pitch) {
     CubeProject(yaw, pitch);
@@ -1069,6 +1493,7 @@ bool CubeScript(Cmd& e) {
   CubeProbe("step 5", Back(gN.frames - 1));
   Hold("step 5 cube", kHold5S);
   return true;
+#endif
 }
 
 void CubeSummary() {
@@ -1098,6 +1523,11 @@ bool WinScript() {
     ConDirty(0, kConRows);  // every line, the empty ones too, into T once
     ConSay();
   }
+#if defined(KRAKEN_GB7_HOLIDAY)
+  CapInit(0, kCubeTitle, kKW);
+  CapRender();
+  CapSay();
+#endif
   // step 0: the clients, the first frame.
   FillC(e);
 #if KRAKEN_BOARD_GFX_WIN == 3
