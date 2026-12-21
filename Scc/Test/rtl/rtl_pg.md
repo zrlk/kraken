@@ -4,6 +4,15 @@
 reply, 8 ICMP echo requests (identifier 0x4b50, 56 data bytes) to `peerIp()`, then the line
 `ping: sent NNNN replies NNNN` (hex counts) and exit status 0.  A plain rtl8168 image: no gfx.
 
+## Board image without scc (the committed unit)
+
+    RAW_UNIT=$PWD/Scc/Test/rtl/board/rtl_pg RAW_UNIT_START=rtl8168 RTL_FUNCTION=02:00.0 \
+      bash runtime/efi/build.sh x64          # -> .lake/efi/x64/esp.img
+
+`board/rtl_pg` is the linked unit of `board/rtl_pg_x64.s` (scc output of rtl_pg.u with its own
+constants; `as`, then `ld` as below).  Not through `make -C Scc/Test/rtl board`: its rawcheck
+step expects 17 kabi slots (below).
+
 ## Build (x64, from the tree root; scc with 24 kabi slots)
 
     cd Scc/Test/rtl
