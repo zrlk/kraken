@@ -477,33 +477,48 @@ uint32_t CapCode(char ch, bool* oblique) {
   *oblique = true;
   return static_cast<uint8_t>(ch);
 }
+// A caption glyph, spaced proportionally: its ink columns (after the
+// oblique shear) lo..hi found from its bits, drawn from lo and advancing
+// by its ink width + kCapGap; a glyph without ink (space) advances kCapSpace.
+constexpr uint32_t kCapGap = 2, kCapSpace = 7;
+struct CapGlyph {
+  const unsigned char* g;
+  bool oblique = false, wide = false;
+  uint32_t w, lo = 0, adv = kCapSpace;
+  uint32_t Shift(uint32_t gy) const { return oblique && !wide ? (15 - gy) / 4 : 0; }
+  bool Ink(uint32_t gx, uint32_t gy) const { return ((wide ? g[2 * gy + gx / 8] : g[gy]) >> (7 - gx % 8)) & 1; }
+  explicit CapGlyph(char ch) {
+    g = DisplayGlyphAny(CapCode(ch, &oblique), &wide);
+    w = wide ? 16 : 8;
+    if (g == nullptr) return;
+    uint32_t l = 32, h = 0;
+    for (uint32_t gy = 0; gy < 16; ++gy)
+      for (uint32_t gx = 0; gx < w; ++gx)
+        if (Ink(gx, gy)) {
+          uint32_t sx = gx + Shift(gy);
+          l = sx < l ? sx : l;
+          h = sx > h ? sx : h;
+        }
+    if (l <= h) lo = l, adv = h - l + 1 + kCapGap;
+  }
+};
 // Pixel (x, y) of caption j's strip (y < kTitle).
 uint32_t CapPixel(uint32_t j, uint32_t x, uint32_t y) {
   uint32_t pen = kCapPad;
   for (const char* p = kCapText[j]; *p != 0; ++p) {
-    bool oblique = false, wide = false;
-    const unsigned char* g = DisplayGlyphAny(CapCode(*p, &oblique), &wide);
-    uint32_t w = wide ? 16 : 8;
-    if (g != nullptr && y >= kCapTop && y < kCapTop + 16) {
-      uint32_t gy = y - kCapTop, shift = oblique && !wide ? (15 - gy) / 4 : 0;
-      if (x >= pen + shift && x < pen + shift + w) {
-        uint32_t gx = x - pen - shift;
-        unsigned char row = wide ? g[2 * gy + gx / 8] : g[gy];
-        if ((row >> (7 - gx % 8)) & 1) return kCapFg;
-      }
+    CapGlyph c(*p);
+    if (c.g != nullptr && y >= kCapTop && y < kCapTop + 16 && x >= pen && x < pen + c.adv) {
+      uint32_t gy = y - kCapTop, gx = x - pen + c.lo;  // gx: the sheared column
+      if (gx >= c.Shift(gy) && gx - c.Shift(gy) < c.w && c.Ink(gx - c.Shift(gy), gy)) return kCapFg;
     }
-    pen += w;
+    pen += c.adv;
   }
   return gCapTitle[j];
 }
 uint32_t CapExpect(uint32_t j, uint32_t x, uint32_t y) { return x < gCapW[j] ? CapPixel(j, x, y) : gCapTitle[j]; }
 void CapInit(uint32_t j, uint32_t title, uint32_t max_w) {
-  uint32_t w = 2 * kCapPad + 3;  // the padding and an oblique glyph's lean
-  for (const char* p = kCapText[j]; *p != 0; ++p) {
-    bool oblique = false, wide = false;
-    (void)DisplayGlyphAny(CapCode(*p, &oblique), &wide);
-    w += wide ? 16 : 8;
-  }
+  uint32_t w = 2 * kCapPad;
+  for (const char* p = kCapText[j]; *p != 0; ++p) w += CapGlyph(*p).adv;
   gCapW[j] = w < max_w ? w : max_w;
   gCapTitle[j] = title;
 }
