@@ -105,13 +105,7 @@ constexpr uint32_t kRingDw = kNRingPages * 1024, kFrameMaxDw = 1536;
 // The console (BOARD_GFX_WIN=2): 72 x 24 cells of 8 x 16 pixels in T.
 constexpr bool kCon = KRAKEN_BOARD_GFX_WIN >= 2;  // WIN=3 keeps the console
 constexpr uint32_t kConCols = 72, kConRows = 24, kConW = kConCols * 8, kConH = kConRows * 16;
-constexpr uint32_t kTPitch = kConW * 4;
-#if defined(KRAKEN_GB7_HOLIDAY)
-// SYS2_HOLIDAY: T also holds the captions' strips, kTitle rows each, below the console's rows.
-constexpr uint32_t kCapBands = 1, kTRows = kConH + kCapBands * kTitle;
-#else
-constexpr uint32_t kTRows = kConH;
-#endif
+constexpr uint32_t kTPitch = kConW * 4, kCapBands = KRAKEN_HOL(1, 0), kTRows = kConH + kCapBands * kTitle;  // + captions
 constexpr uint64_t kTPages = kCon ? (uint64_t{kTPitch} * kTRows + 4095) / 4096 : 0;
 constexpr uint32_t kConX = 100, kConY = 640, kConTitle = 0x00A0A040u;
 constexpr uint32_t kConFg = 0x00E0E0E0u, kConBg = 0x00101010u;
@@ -121,11 +115,7 @@ constexpr uint32_t kConFg = 0x00E0E0E0u, kConBg = 0x00101010u;
 constexpr bool kCube = KRAKEN_BOARD_GFX_WIN == 3;
 constexpr uint32_t kKW = 384, kKPitch = kKW * 4;
 constexpr uint64_t kKPages = kCube ? uint64_t{kKPitch} * kKW / 4096 : 0;
-#if defined(KRAKEN_GB7_HOLIDAY)
-constexpr uint32_t kCubeWX = 1460, kCubeWY = 100, kCubeTitle = 0x00A01818u, kCubeBg = 0x00101830u;  // the tree's
-#else
-constexpr uint32_t kCubeWX = 1460, kCubeWY = 100, kCubeTitle = 0x00808080u, kCubeBg = 0x00182028u;
-#endif
+constexpr uint32_t kCubeWX = 1460, kCubeWY = 100, kCubeTitle = KRAKEN_HOL(0x00A01818u, 0x00808080u), kCubeBg = KRAKEN_HOL(0x00101830u, 0x00182028u);
 // The scripted keys: usage | modifiers << 8 (0x02 left shift).
 constexpr uint32_t kShift = 0x02u << 8;
 constexpr uint32_t kKeys[] = {
@@ -1135,7 +1125,8 @@ void CubeProbe(const char* phase, uint32_t k) {
 // SYS2_HOLIDAY (GB7_HOLIDAY=1): a Christmas tree in the cube window instead
 // of the cube. Its triangles are built once (integer, pixels of K, y up):
 // a brown trunk (a frustum), three green cones stacked, two red spheres
-// (icosahedra) and a gold five-pointed star (front and back), each
+// (icosahedra) and a gold five-pointed star (one face, always turned to the
+// viewer), each
 // triangle's corners counter-clockwise seen from outside (as the cube's
 // faces) and its unit normal (14 fraction bits). Each frame the CPU turns
 // them about the vertical axis (yaw), tilts them (pitch: seen from a little
@@ -1148,9 +1139,9 @@ void CubeProbe(const char* phase, uint32_t k) {
 // not overlap), each sphere just before its cone when it is behind the
 // tree's axis and just after when in front, and the star last.
 constexpr uint32_t kTreeSeg = 12;  // a cone's segments
-constexpr uint32_t kTreeTris = 2 * kTreeSeg + 3 * kTreeSeg + 2 * 20 + 2 * 10;
+constexpr uint32_t kTreeTris = 2 * kTreeSeg + 3 * kTreeSeg + 2 * 20 + 10;
 static_assert(kVbCube + 3 * kTreeTris * 20 <= kRVbPages * 4096, "the tree's vertices fit the vertex page");
-constexpr uint32_t kTreeN = KRAKEN_GB7_SHORT ? 8 : 0x3C0;  // frames: 16 s, two turns at half a step a frame
+constexpr uint32_t kTreeN = KRAKEN_GB7_SHORT ? 8 : 0x400;  // frames: two turns (512 yaw steps) at half a step a frame
 static_assert(kTreeN < 0x800, "a tree frame's breadcrumb stays in the cube's 0x00D4A8xx-0x00D4AFxx range");
 constexpr uint32_t kTreePitch = 246;  // -10 of 256: seen from above
 constexpr uint64_t kTreeHoldS = 20;
@@ -1172,7 +1163,7 @@ TreeTri gTree[kTreeTris];
 TreeDraw gTD[kTreeTris];
 TreeObj gObj[kObjN];
 uint32_t gTreeN, gTDn, gTreeClip;
-constexpr int32_t kBall[2][3] = {{46, -60, 46}, {-35, 10, -35}};  // on cones 1 and 2, outside their surfaces
+constexpr int32_t kBall[2][3] = {{61, -80, 61}, {-49, -15, -49}};  // at cones 1 and 2's rims, outside their surfaces
 
 uint64_t Isqrt(uint64_t v) {
   uint64_t r = 0, b = uint64_t{1} << 62;
@@ -1230,9 +1221,9 @@ void TreeCone(int32_t y0, int32_t r0, int32_t y1, int32_t r1, uint32_t rgb) {
     if (r1 != 0) TreeAdd(b1, t1, t0, 0, cy, 0, rgb);
   }
 }
-// An icosahedron of radius about 13 at c.
-constexpr int8_t kIco[12][3] = {{-7, 11, 0}, {7, 11, 0}, {-7, -11, 0}, {7, -11, 0}, {0, -7, 11}, {0, 7, 11},
-                                {0, -7, -11}, {0, 7, -11}, {11, 0, -7}, {11, 0, 7}, {-11, 0, -7}, {-11, 0, 7}};
+// An icosahedron of radius about 18 at c.
+constexpr int8_t kIco[12][3] = {{-10, 15, 0}, {10, 15, 0},  {-10, -15, 0}, {10, -15, 0}, {0, -10, 15},  {0, 10, 15},
+                                {0, -10, -15}, {0, 10, -15}, {15, 0, -10},  {15, 0, 10},  {-15, 0, -10}, {-15, 0, 10}};
 constexpr uint8_t kIcoF[20][3] = {{0, 11, 5}, {0, 5, 1},  {0, 1, 7},   {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4},
                                   {11, 10, 2}, {10, 7, 6}, {7, 1, 8},  {3, 9, 4},  {3, 4, 2},  {3, 2, 6}, {3, 6, 8},
                                   {3, 8, 9},  {4, 9, 5},  {2, 4, 11}, {6, 2, 10}, {8, 6, 7},  {9, 8, 1}};
@@ -1244,8 +1235,9 @@ void TreeBall(const int32_t* c) {
     TreeAdd(p[0], p[1], p[2], c[0], c[1], c[2], kRed);
   }
 }
-// The star: five points (radius ro, inner radius ri) in the plane z = 0 at
-// height y, its front at z = -h and its back at z = +h, ten triangles each.
+// The star: five points (radius ro, inner radius ri) at height y, its
+// centre at z = -h before them, ten triangles: only its front, which
+// TreeProject does not turn (a billboard: the star always faces the viewer).
 void TreeStarPoint(int32_t* p, uint32_t j, int32_t ro, int32_t ri, int32_t y, int32_t z) {
   uint32_t a = ((j % 10) * 256 + 5) / 10 + 64;  // the first point up
   int32_t r = j % 2 == 0 ? ro : ri;
@@ -1254,14 +1246,12 @@ void TreeStarPoint(int32_t* p, uint32_t j, int32_t ro, int32_t ri, int32_t y, in
   p[2] = z;
 }
 void TreeStar(int32_t y, int32_t ro, int32_t ri, int32_t h) {
-  for (int32_t side = -1; side <= 1; side += 2) {
-    int32_t c[3] = {0, y, side * h};
-    for (uint32_t j = 0; j < 10; ++j) {
-      int32_t p0[3], p1[3];
-      TreeStarPoint(p0, j, ro, ri, y, side * h);
-      TreeStarPoint(p1, j + 1, ro, ri, y, side * h);
-      TreeAdd(c, p0, p1, 0, y, 0, kGold);
-    }
+  int32_t c[3] = {0, y, -h};
+  for (uint32_t j = 0; j < 10; ++j) {
+    int32_t p0[3], p1[3];
+    TreeStarPoint(p0, j, ro, ri, y, -h);
+    TreeStarPoint(p1, j + 1, ro, ri, y, -h);
+    TreeAdd(c, p0, p1, 0, y, 0, kGold);
   }
 }
 void TreeBuild() {
@@ -1301,13 +1291,15 @@ void TreeProject(uint32_t yaw, uint32_t pitch) {
   order[m++] = kObjStar;
   gTDn = 0;
   for (uint32_t o = 0; o < m; ++o) {
+    bool bb = order[o] == kObjStar;  // the billboard: not turned
+    int64_t oc = bb ? 16384 : cy, os = bb ? 0 : sy;
     for (uint32_t i = gObj[order[o]].lo; i < gObj[order[o]].hi; ++i) {
       const TreeTri& t = gTree[i];
       TreeDraw& d = gTD[gTDn];
       bool in = true;
       for (uint32_t v = 0; v < 3; ++v) {
         int64_t x = t.v[v][0], y = t.v[v][1], z = t.v[v][2];
-        int64_t x1 = (cy * x + sy * z) >> 14, z1 = (cy * z - sy * x) >> 14;
+        int64_t x1 = (oc * x + os * z) >> 14, z1 = (oc * z - os * x) >> 14;
         int64_t y2 = (cp * y - sp * z1) >> 14;
         d.sx[v] = static_cast<int32_t>(int64_t{kKW / 2} + x1);
         d.sy[v] = static_cast<int32_t>(int64_t{kKW / 2} - y2);
@@ -1320,7 +1312,7 @@ void TreeProject(uint32_t yaw, uint32_t pitch) {
         continue;
       }
       int64_t nx = t.n[0], ny = t.n[1], nz = t.n[2];
-      int64_t nx1 = (cy * nx + sy * nz) >> 14, nz1 = (cy * nz - sy * nx) >> 14;
+      int64_t nx1 = (oc * nx + os * nz) >> 14, nz1 = (oc * nz - os * nx) >> 14;
       int64_t ny2 = (cp * ny - sp * nz1) >> 14, nz2 = (sp * ny + cp * nz1) >> 14;
       int64_t dot = (nx1 * kLight[0] + ny2 * kLight[1] + nz2 * kLight[2]) >> 14;
       uint32_t shade = 7373 + (dot > 0 ? static_cast<uint32_t>(9011 * dot >> 14) : 0);
