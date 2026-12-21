@@ -413,7 +413,7 @@ void ConRender() {
     uint32_t at = KRAKEN_GB7_TEST == 6 && r + 1 < kConRows ? r + 1 : r;  // mutant: one row low
     for (uint32_t y = 0; y < 16; ++y)
       for (uint32_t x = 0; x < kConW; ++x) gCon.line[y * kConW + x] = ConPixel(x, r * 16 + y);
-    GfxWcCopySfence(Dst(gN.base + TOff()) + uint64_t{at} * 16 * kTPitch, reinterpret_cast<uint64_t>(gCon.line),
+    WIN_WC_COPY(Dst(gN.base + TOff()) + uint64_t{at} * 16 * kTPitch, reinterpret_cast<uint64_t>(gCon.line),
                     uint64_t{kTPitch} * 16 / 8);
   }
   gCon.dirty_lo = gCon.dirty_hi = 0;

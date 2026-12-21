@@ -162,9 +162,41 @@ void UcW32(uint64_t page_off, uint32_t byte, uint32_t v) { GfxMmioWrite32(gW.ap 
 // aperture store is one message to the device model, too slow for the
 // blob and the ADS).
 uint64_t Dst(uint64_t page_off) { return gW.ram ? Phys(page_off) : gW.ap + (page_off << 12); }
+#if defined(KRAKEN_GB_FORCE_DSM) && KRAKEN_GB_FORCE_DSM
+// GB_FORCE_DSM=1 (QEMU rows only): the window's stolen pages are RAM there
+// (kept out of the frames, frame_alloc_x64.cc), and each aperture store is
+// one message to the device model, too slow for the window's megabytes. So,
+// as the flip test fills B through its pages and only the first page through
+// the aperture (gfx_flip_x64.cc, BuildBuffer), the CPU's bulk writes into the
+// window go to its pages when they are identity-mapped write-back (said at
+// the carve), and the window's coverage page (its first WC page: the blob's
+// first page, which the GuC reads back when it verifies the blob) is written
+// through the aperture as well. Reads (Uc32) still go through the aperture.
+bool gFdsmPhys;
+uint64_t FdsmCoverPage() { return gW.l.uc_pages << 12; }
+void WinWcCopy(uint64_t dst, uint64_t src, uint64_t qwords) {
+  if (!gFdsmPhys || dst < gW.ap || dst - gW.ap >= (gW.pages << 12)) return GfxWcCopySfence(dst, src, qwords);
+  uint64_t off = dst - gW.ap, end = off + qwords * 8, c = FdsmCoverPage();
+  GfxWcCopySfence(gW.dsm + off, src, qwords);
+  uint64_t lo = off > c ? off : c, hi = end < c + 4096 ? end : c + 4096;
+  if (lo < hi) GfxWcCopySfence(gW.ap + lo, src + (lo - off), (hi - lo) / 8);
+}
+void WinWcFill(uint64_t dst, uint64_t v, uint64_t qwords) {
+  if (!gFdsmPhys || dst < gW.ap || dst - gW.ap >= (gW.pages << 12)) return GfxWcFillSfence(dst, v, qwords);
+  uint64_t off = dst - gW.ap, end = off + qwords * 8, c = FdsmCoverPage();
+  GfxWcFillSfence(gW.dsm + off, v, qwords);
+  uint64_t lo = off > c ? off : c, hi = end < c + 4096 ? end : c + 4096;
+  if (lo < hi) GfxWcFillSfence(gW.ap + lo, v, (hi - lo) / 8);
+}
+#define WIN_WC_COPY WinWcCopy
+#define WIN_WC_FILL WinWcFill
+#else
+#define WIN_WC_COPY GfxWcCopySfence
+#define WIN_WC_FILL GfxWcFillSfence
+#endif
 // Staging pages [first, first + n) of an object copied to window pages at page_off.
 void Put(uint64_t page_off, const uint32_t* src, uint64_t first, uint64_t n) {
-  GfxWcCopySfence(Dst(page_off + first), reinterpret_cast<uint64_t>(src) + (first << 12), n * 512);
+  WIN_WC_COPY(Dst(page_off + first), reinterpret_cast<uint64_t>(src) + (first << 12), n * 512);
 }
 // Window pages [page_off, page_off + n) zeroed (RAM: the CPU fills and
 // flushes the pages, as BuildBuffer does: each aperture store is one
@@ -173,7 +205,7 @@ void Zero(uint64_t page_off, uint64_t n) {
   if (gW.ram) {
     for (uint64_t i = 0; i < n; ++i) GfxFillFlushPage(Phys(page_off + i), 0);
   } else {
-    GfxWcFillSfence(gW.ap + (page_off << 12), 0, n * 512);
+    WIN_WC_FILL(gW.ap + (page_off << 12), 0, n * 512);
   }
 }
 uint32_t* Staging(uint64_t pages) {
@@ -391,6 +423,11 @@ bool Carve(bool board) {
     } else {
       for (uint64_t i = 0; i < t; ++i) DmarTestMapPage(kGpu, Phys(i));
       Say("gb5: GB_FORCE_DSM: the stolen-memory path with test mappings (QEMU only)\n");
+#if defined(KRAKEN_GB_FORCE_DSM) && KRAKEN_GB_FORCE_DSM
+      gFdsmPhys = IdentityMappedWriteBack(gW.dsm, gW.dsm + (t << 12));
+      SayHex(gFdsmPhys ? "gb5: GB_FORCE_DSM: bulk writes to the window's pages, page " : "gb5: GB_FORCE_DSM: the window's pages are not identity-mapped write-back: every write through the aperture; page ",
+             gW.l.uc_pages, gFdsmPhys ? " through the aperture too\n" : " (coverage page)\n");
+#endif
     }
   } else {
     gW.dsm = AllocatePages(t);
