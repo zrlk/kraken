@@ -488,6 +488,11 @@ constexpr uint32_t kYaw0 = 10, kTilt = 20, kSpinStep = 3, kArcYaw = 2, kArcPitch
 static_assert(kSpinN + kArcN <= 0x100, "a cube frame's breadcrumb value is its own");
 constexpr uint64_t kHold5S = 10;
 constexpr uint32_t kCrumbCubeT = 0x00D4A800u;  // + the cube frame, at kCrumbCubeOff
+// A cube frame's render breadcrumb wait. On the board a 384 x 384 draw takes
+// microseconds; under QEMU the device model draws it on the host, and a
+// loaded host has taken more than GB-6's 3 s (kRcsCrumbMs) for one frame
+// of 180, so the cube waits up to 30 s (the bound only matters on failure).
+constexpr uint64_t kCubeCrumbMs = 30000;
 #if defined(KRAKEN_GB7T_RCS_ONESHOT)
 constexpr bool kOneShot = true;
 #else
@@ -686,7 +691,13 @@ bool CubeRcs(uint32_t f) {
     uint32_t sched[2] = {Evt(kASched), kCtxRcs};
     H2g(0, sched, 2);
   }
-  bool ok = WaitCrumb(kCrumbCubeOff, kCrumbCubeT + f);
+  bool ok = true;
+  for (Bound b(kCubeCrumbMs); Uc32(gW.l.hwsp, kCrumbCubeOff) != kCrumbCubeT + f;) {
+    if (b.Over()) {
+      ok = false;
+      break;
+    }
+  }
   uint64_t us = gTicksPerSecond != 0 ? (rdtsc() - t0) * 1000000 / gTicksPerSecond : 0;
   if (us > gCube.max_us) gCube.max_us = us;
   if (!ok) {
