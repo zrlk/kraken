@@ -142,4 +142,15 @@ void DomainInit();  // domain_x64.h
 #define KRAKEN_DOMAINS_INIT_HOOK() ((void)0)
 #endif
 
+// GB_FORCE_DSM=1 (QEMU rows only): FrameAllocInit also leaves the display
+// function's stolen memory out of its frames (frame_alloc_x64.cc, at its end).
+#if defined(KRAKEN_GB_FORCE_DSM) && KRAKEN_GB_FORCE_DSM
+uint32_t FrameExcludeForcedDsm(uint64_t (*x)[2]);
+#define KRAKEN_FRAME_EXCLUSIONS 3
+#define KRAKEN_FRAME_EXCLUDE_DSM(x) FrameExcludeForcedDsm(x)
+#else
+#define KRAKEN_FRAME_EXCLUSIONS 2
+#define KRAKEN_FRAME_EXCLUDE_DSM(x) 2u
+#endif
+
 #endif  // KRAKEN_EFI_FRAME_ALLOC_X64_H_

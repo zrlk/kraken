@@ -198,7 +198,7 @@ uint64_t CountUsed() {
   for (uint64_t p = 0; p < gFlip.dsm_pages; ++p) n += Used(p) ? 1 : 0;
   return n;
 }
-bool InReserved(uint64_t page) { return page >= gFlip.rsv_lo && page < gFlip.rsv_hi; }
+bool InReserved(uint64_t page) { return (page >= gFlip.rsv_lo && page < gFlip.rsv_hi) || KRAKEN_DSM_FORCED_OUT(gFlip.dsm + (page << 12)); }
 
 // The DSM page a present entry points at; dsm_pages if bit 0 is clear or the
 // address is outside the DSM.

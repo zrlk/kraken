@@ -216,13 +216,13 @@ void FrameAllocInit() {
   PageBlockBounds(&blo, &bhi);
   // The exclusions, sorted: the first 2 MiB (page 0, the AP bootstrap) and
   // the bump's block rounded out to 2 MiB.
-  uint64_t x[2][2] = {{0, kFrameBytes}, {Down2M(blo), Up2M(bhi)}};
-  if (x[1][0] < x[0][1]) x[1][0] = x[0][1];
+  uint64_t x[KRAKEN_FRAME_EXCLUSIONS][2] = {{0, kFrameBytes}, {Down2M(blo), Up2M(bhi)}};
+  if (x[1][0] < x[0][1]) x[1][0] = x[0][1];  const uint32_t nx = KRAKEN_FRAME_EXCLUDE_DSM(x);  // frame_alloc_x64.h
   uint32_t type;
   uint64_t start, pages;
   for (uint64_t i = 0; MemoryMapEntry(i, &type, &start, &pages); ++i) {
     if (type != EfiConventionalMemory || pages == 0) continue;
-    AddMinus(start, start + pages * kPageBytes, x, 2);
+    AddMinus(start, start + pages * kPageBytes, x, nx);
   }
   SortBySizeDescending(gCand, gCandCount);
   for (uint32_t i = 0; i < gCandCount; ++i) {
@@ -714,5 +714,78 @@ void FrameSelfTest(uint32_t aps) {
   } else {
     DisplayString("frames: self-test FAILED\n");
   }
+}
+#endif
+
+#if defined(KRAKEN_GB_FORCE_DSM) && KRAKEN_GB_FORCE_DSM
+// GB_FORCE_DSM=1 (build.sh; QEMU rows only, never a board image): the display
+// function's stolen memory (DSM) is ordinary RAM in QEMU, so the frames would
+// cover it, and the device's writes to the "stolen" pages would land in frames
+// handed out (top-down) before the tests take them. Its range, from 00:02.0's
+// GGC (50h, GMS) and BDSM (C0h/C4h) through the legacy configuration ports
+// (nothing is mapped yet), rounded out to 2 MiB, becomes a third exclusion;
+// x stays sorted and disjoint (merged with the bump's block on overlap).
+// Placed after every PANIC in this file, so that no other line moves.
+namespace {
+uint32_t PciCf8Read32(uint32_t off) {
+  uint32_t a = 0x80000000u | (2u << 11) | (off & 0xFCu), v;
+  __asm__ volatile("outl %0, %w1" : : "a"(a), "Nd"(0xCF8) : "memory");
+  __asm__ volatile("inl %w1, %0" : "=a"(v) : "Nd"(0xCFC) : "memory");
+  return v;
+}
+}  // namespace
+
+uint32_t FrameExcludeForcedDsm(uint64_t (*x)[2]) {
+  if ((PciCf8Read32(0x00) & 0xFFFF) != 0x8086) return 2;
+  uint32_t gms = (PciCf8Read32(0x50) >> 8) & 0xFF;
+  uint64_t bytes = gms < 0xF0 ? uint64_t{gms} * (32ull << 20) : uint64_t{gms - 0xF0 + 1} * (4ull << 20);
+  uint64_t base = (PciCf8Read32(0xC0) & ~0xFFFFFu) | uint64_t{PciCf8Read32(0xC4)} << 32;
+  if (bytes == 0 || base == 0) return 2;
+  uint64_t lo = Down2M(base), hi = Up2M(base + bytes);
+  if (lo < x[0][1]) lo = x[0][1];
+  DisplayString("frames: excluded the stolen memory (GB_FORCE_DSM) ");
+  DisplayUint64(lo);
+  DisplayString("-");
+  DisplayUint64(hi);
+  DisplayString("\n");
+  {  // the firmware's map over the stolen memory, for the record
+    uint32_t type;
+    uint64_t start, pages;
+    for (uint64_t i = 0; MemoryMapEntry(i, &type, &start, &pages); ++i) {
+      if (start + pages * kPageBytes <= base || base + bytes <= start) continue;
+      DisplayString("frames: stolen memory map type ");
+      DisplayUint64(type);
+      DisplayString(" ");
+      DisplayUint64(start);
+      DisplayString(" pages ");
+      DisplayUint64(pages);
+      DisplayString("\n");
+    }
+  }
+  if (lo < x[1][1] && x[1][0] < hi) {  // overlaps the bump's block: one exclusion
+    if (lo < x[1][0]) x[1][0] = lo;
+    if (hi > x[1][1]) x[1][1] = hi;
+    return 2;
+  }
+  if (lo < x[1][0]) {  // below the bump's block
+    x[2][0] = x[1][0];
+    x[2][1] = x[1][1];
+    x[1][0] = lo;
+    x[1][1] = hi;
+  } else {
+    x[2][0] = lo;
+    x[2][1] = hi;
+  }
+  return 3;
+}
+
+bool FrameForcedDsmUnusable(uint64_t pa) {
+  uint32_t type;
+  uint64_t start, pages;
+  for (uint64_t i = 0; MemoryMapEntry(i, &type, &start, &pages); ++i) {
+    if (pa < start || pa >= start + pages * kPageBytes) continue;
+    return !(type == EfiConventionalMemory || type == EfiBootServicesCode || type == EfiBootServicesData);
+  }
+  return true;  // in no entry: not RAM the map gives
 }
 #endif

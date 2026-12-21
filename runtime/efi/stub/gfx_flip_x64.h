@@ -49,4 +49,17 @@ void GfxCursorReport();
 void GfxConsoleWait(uint64_t status);
 #endif
 
+// GB_FORCE_DSM=1 (QEMU rows only): the stolen pages the tests may take
+// (gfx_flip_x64.cc InReserved) are only those the firmware's memory map gives
+// as conventional or boot-services memory, which nothing uses after the
+// hand-over once the frames leave them out (frame_alloc_x64.cc, at its end);
+// true for any other page (loader, runtime-services, ACPI, reserved).
+#if defined(KRAKEN_GB_FORCE_DSM) && KRAKEN_GB_FORCE_DSM
+#include <stdint.h>
+bool FrameForcedDsmUnusable(uint64_t pa);
+#define KRAKEN_DSM_FORCED_OUT(pa) FrameForcedDsmUnusable(pa)
+#else
+#define KRAKEN_DSM_FORCED_OUT(pa) false
+#endif
+
 #endif  // KRAKEN_EFI_GFX_FLIP_X64_H_
