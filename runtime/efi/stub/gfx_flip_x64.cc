@@ -52,6 +52,17 @@ extern "C" KRAKEN_SCC_ABI void ThreadUnparkTcb(SccTcb* t);      // smp_ord_x64.a
 KRAKEN_SCC_ABI void SccRtPark();  // thread_x64.cc: slot 3's routine (the unit's exit blocks in it, gfx_guc_x64.inc)
 void TimerInsert(TimerEntry* e, uint64_t deadline);           // thread_x64.cc: this CPU's deadline queue
 #endif
+#if defined(KRAKEN_GB7_STATS)
+// GB7_STATS=1 (gfx_stats_x64.inc): the stats window's counters, existing
+// accessors only (read; heap_x64's are calls into a trusted file, no edit).
+uint32_t PageCacheCount();   // page_alloc_x64.cc
+uint64_t StackTrims();       // stack_x64.cc
+uint64_t StackTrimPages();   // stack_x64.cc
+uint64_t ThreadPreemptions();  // thread_x64.cc: this CPU's (the window runs on the BSP)
+uint64_t ThreadYields();     // thread_x64.cc: summed over the CPUs
+uint64_t HeapSBytes();       // heap_x64.cc
+uint64_t HeapMappedBytes();  // heap_x64.cc
+#endif
 
 #ifndef KRAKEN_GB_FORCE_DSM
 #define KRAKEN_GB_FORCE_DSM 0  // GB_FORCE_DSM=1 (build.sh): QEMU rows only, never a board image

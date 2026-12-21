@@ -159,6 +159,28 @@ uint32_t* WinStaging(uint64_t pages) {
 #else
 #define WIN_STAGING Staging
 #endif
+// GB7_STATS=1 (gfx_stats_x64.inc, M-e): the stats window, on top. Its
+// surface G is pages of its own, as D's (not the GuC window's: in QEMU that
+// window is the bump's, which has no room left for G): frames in QEMU,
+// written by the CPU in place; a free stolen run on the board with GGTT
+// entries of its own, written through the aperture (WC + SFENCE, as T).
+#if defined(KRAKEN_GB7_STATS)
+constexpr uint32_t kStatsCols = 40, kStatsRows = 8, kStatsW = kStatsCols * 8, kStatsH = kStatsRows * 16;
+constexpr uint32_t kGPitch = kStatsW * 4;
+constexpr uint64_t kGPages = (uint64_t{kGPitch} * kStatsH + 4095) / 4096;
+constexpr uint32_t kStatsX = 1460, kStatsY = 640, kStatsTitle = 0x00406080u;
+constexpr uint32_t kStatsFg = 0x00E0E0A0u, kStatsBg = 0x00101820u;
+uint32_t StatsPixel(uint32_t x, uint32_t y);
+void StatsUpdate();
+void StatsSay(const char* what);
+void StatsSummary();
+Pages gStatsG;      // surface G
+uint64_t gStatsGg;  // G's first GGTT entry (board); 0 in QEMU
+bool StatsTake();
+void StatsEnd();
+#else
+constexpr uint64_t kGPages = 0;
+#endif
 
 struct WinRunState {
   uint64_t base, dg;  // first window page; D's first GGTT entry
@@ -175,9 +197,12 @@ struct WinRunState {
 };
 WinRunState gN;
 
-uint64_t WinPpgttPages(uint64_t b_pages) { return 3 + (2 * b_pages + kCPages + kTPages + kKPages + 511) / 512; }
+uint64_t WinPpgttPages(uint64_t b_pages) { return 3 + (2 * b_pages + kCPages + kTPages + kKPages + kGPages + 511) / 512; }
 uint64_t WinPages(uint64_t b_pages) { return kNPpgtt + WinPpgttPages(b_pages) + kTPages; }
 uint64_t TOff() { return kNPpgtt + WinPpgttPages(gFlip.b_pages); }  // T's first page from gN.base
+#if defined(KRAKEN_GB7_STATS)
+uint64_t VaG() { return kVaW + ((2 * gFlip.b_pages + kCPages + kTPages + kKPages) << 12); }
+#endif
 #if KRAKEN_BOARD_GFX_WIN == 3
 uint64_t VaK() { return kVaW + ((2 * gFlip.b_pages + kCPages + kTPages) << 12); }
 #endif
@@ -233,7 +258,7 @@ bool TakePages(const char* what, uint64_t n, Pages* p) {
 void WinPpgtt() {
   uint64_t pml4 = NPhys(kNPpgtt), pdpt = pml4 + 4096, pd = pml4 + 8192;
   uint64_t* t = reinterpret_cast<uint64_t*>(gN.ppgtt);
-  uint64_t n = 2 * gFlip.b_pages + kCPages + kTPages + kKPages, pts = (n + 511) / 512;
+  uint64_t n = 2 * gFlip.b_pages + kCPages + kTPages + kKPages + kGPages, pts = (n + 511) / 512;
   t[0] = pdpt | 3;
   t[512 + (kVaW >> 30)] = pd | 3;
   for (uint64_t k = 0; k < pts; ++k) t[1024 + ((kVaW >> 21) & 511) + k] = (pd + 4096 * (1 + k)) | 3;
@@ -241,6 +266,10 @@ void WinPpgtt() {
     uint64_t pa = i < gFlip.b_pages ? gFlip.b_dsm + (i << 12)
                 : i < 2 * gFlip.b_pages ? gN.d.At(i - gFlip.b_pages)
                 : i < 2 * gFlip.b_pages + kCPages ? gN.c.At(i - 2 * gFlip.b_pages)
+#if defined(KRAKEN_GB7_STATS)
+                : i >= 2 * gFlip.b_pages + kCPages + kTPages + kKPages
+                    ? gStatsG.At(i - 2 * gFlip.b_pages - kCPages - kTPages - kKPages)
+#endif
 #if KRAKEN_BOARD_GFX_WIN == 3
                 : i >= 2 * gFlip.b_pages + kCPages + kTPages ? gN.k.At(i - 2 * gFlip.b_pages - kCPages - kTPages)
 #endif
@@ -765,10 +794,25 @@ void Compose(Cmd& e, uint32_t k) {
     e.Colour(va, gN.pitch, kConX, kConY - kTitle, kConW, kTitle, kConTitle);
     e.Copy(va, gN.pitch, kConX, kConY, kConW, kConH, VaT(), kTPitch, 0, 0);
   }
+#if defined(KRAKEN_GB7_STATS)
+  e.Colour(va, gN.pitch, kStatsX - kBorder, kStatsY - kTitle - kBorder, kStatsW + 2 * kBorder,
+           kStatsH + kTitle + 2 * kBorder, kFrameRgb);
+  e.Colour(va, gN.pitch, kStatsX, kStatsY - kTitle, kStatsW, kTitle, kStatsTitle);
+  e.Copy(va, gN.pitch, kStatsX, kStatsY, kStatsW, kStatsH, VaG(), kGPitch, 0, 0);
+#endif
 }
 
 // What the scene shows at (x, y), from the same tables.
 uint32_t Expect(uint32_t x, uint32_t y) {
+#if defined(KRAKEN_GB7_STATS)
+  if (x + kBorder >= kStatsX && x < kStatsX + kStatsW + kBorder && y + kTitle + kBorder >= kStatsY &&
+      y < kStatsY + kStatsH + kBorder) {  // the stats window, on top: its current (printed) text
+    if (x >= kStatsX && x < kStatsX + kStatsW && y >= kStatsY && y < kStatsY + kStatsH)
+      return StatsPixel(x - kStatsX, y - kStatsY);
+    if (x >= kStatsX && x < kStatsX + kStatsW && y + kTitle >= kStatsY && y < kStatsY) return kStatsTitle;
+    return kFrameRgb;
+  }
+#endif
   if (kCon && x + kBorder >= kConX && x < kConX + kConW + kBorder && y + kTitle + kBorder >= kConY &&
       y < kConY + kConH + kBorder) {
     if (x >= kConX && x < kConX + kConW && y >= kConY && y < kConY + kConH) return ConPixel(x - kConX, y - kConY);
@@ -837,6 +881,12 @@ void Probe(const char* phase, uint32_t k) {
     for (uint32_t j = 0; j < 4; ++j)
       for (uint32_t i = 0; i < 8; ++i) one(kConX + (2 * i + 1) * kConW / 16, kConY + (2 * j + 1) * kConH / 8);
   }
+#if defined(KRAKEN_GB7_STATS)
+  StatsSay("");  // the text the stats probes expect: every cell at glyph rows 5 and 10, column 3
+  for (uint32_t r = 0; r < kStatsRows; ++r)
+    for (uint32_t col = 0; col < kStatsCols; ++col)
+      for (uint32_t gy = 5; gy <= 10; gy += 5) one(kStatsX + col * 8 + 3, kStatsY + r * 16 + gy);
+#endif
   gN.probes += n;
   gN.probes_ok += ok;
   ++gN.holds;
@@ -882,6 +932,9 @@ bool WinCrumb(uint32_t v) {
 // waited for, then the flip and its flip done.
 bool Frame(Cmd& e) {
   if (kCon) ConRender();  // before the submission: this frame's copy reads T
+#if defined(KRAKEN_GB7_STATS)
+  StatsUpdate();  // and G
+#endif
   uint32_t f = gN.frames, k = KRAKEN_GB7_TEST == 3 && f != 0 ? (f - 1) & 1 : f & 1;
   e.Flush(kCrumbWinOff, kCrumbWin + f, true);
   e(0x02u << 23);  // MI_USER_INTERRUPT
@@ -1241,6 +1294,12 @@ void WinRun() {
     return;
   }
 #endif
+#if defined(KRAKEN_GB7_STATS)
+  if (!StatsTake()) {
+    gN.skipped = true;
+    return;
+  }
+#endif
   for (uint64_t i = 0; i < gFlip.b_pages; ++i) SetPte(gN.dg + i, gN.d.At(i) | 1);
   FlushGgtt();
   gN.lrc = WIN_STAGING(2);
@@ -1290,6 +1349,9 @@ void WinEnd(bool ok) {
   }
   gN.cat = gW.cat && !cat0;
   for (uint64_t i = 0; i < gFlip.b_pages; ++i) SetPte(gN.dg + i, 0);
+#if defined(KRAKEN_GB7_STATS)
+  StatsEnd();  // G's entries too
+#endif
   FlushGgtt();
   uint64_t left = 0;
   for (uint64_t i = 0; i < gFlip.b_pages; ++i) left += PteAt(gN.dg + i) & 1;
@@ -1319,4 +1381,11 @@ void WinSummary() {
 #if KRAKEN_BOARD_GFX_WIN == 3
   CubeSummary();
 #endif
+#if defined(KRAKEN_GB7_STATS)
+  StatsSummary();
+#endif
 }
+
+#if defined(KRAKEN_GB7_STATS)
+#include "gfx_stats_x64.inc"  // M-e (GB7_STATS=1): the stats window, after every PANIC above
+#endif

@@ -1006,6 +1006,14 @@
 #         GB7T_RCS_ONESHOT=1 (WIN=3 only, suffix -oneshot) submits each
 #         cube frame as GB-6 does: register, enable, breadcrumb, disable,
 #         deregister (the fallback that tells a kept-context failure apart).
+#         GB7_STATS=1 (only with BOARD_GFX_WIN=2 or 3; suffix -stats; M-e,
+#         stub/gfx_stats_x64.inc) adds a stats window on top: runtime
+#         counters through existing accessors (frames, page cache, stack
+#         trims, BSP preemptions, yields, heap sizes) and the display's own,
+#         rendered by the CPU into a surface after T at most once a second,
+#         copied in by the copy engine; each changed line is printed and the
+#         probes cover every cell. GB7_TEST=9 (only with GB7_STATS=1) renders
+#         each line one update stale (the probes must fail).
 # BOARD_GFX_CURSOR=1 (only with BOARD_GFX_FLIP=1 and GB2_TEST=0) builds the
 #         cursor test image instead (stub/gfx_cursor_x64.inc, directory
 #         -gfxflip-cursor): after the aperture test, plane 1 gives up the top
@@ -1354,7 +1362,7 @@ fi
 BOARD_GFX_WIN=${BOARD_GFX_WIN:-0}
 case "$BOARD_GFX_WIN" in 0|1|2|3) ;; *) echo "BOARD_GFX_WIN: 0 to 3, not $BOARD_GFX_WIN" >&2; exit 2 ;; esac
 GB7_TEST=${GB7_TEST:-0}
-case "$GB7_TEST" in 0|1|2|3|4|5|6|7|8) ;; *) echo "GB7_TEST: 0 to 8, not $GB7_TEST" >&2; exit 2 ;; esac
+case "$GB7_TEST" in 0|1|2|3|4|5|6|7|8|9) ;; *) echo "GB7_TEST: 0 to 9, not $GB7_TEST" >&2; exit 2 ;; esac
 if { [ "$BOARD_GFX_WIN" = 1 ] || [ "$BOARD_GFX_WIN" = 2 ]; } && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ] || [ "$BOARD_GFX_RCS" = 1 ]; }; then
   echo "BOARD_GFX_WIN=$BOARD_GFX_WIN: only with BOARD_GFX_GUC=1 and GB5_TEST=0, not with BOARD_GFX_RCS (a test image; the product path is a driver unit)" >&2; exit 2
 fi
@@ -1384,6 +1392,14 @@ GB7_KEYS=${GB7_KEYS:-0}
 case "$GB7_KEYS" in 0|1) ;; *) echo "GB7_KEYS: 0 or 1, not $GB7_KEYS" >&2; exit 2 ;; esac
 if [ "$GB7_KEYS" = 1 ] && { [ "$BOARD_GFX_WIN" != 2 ] || [ "${BOARD_HID_MBOX:-0}" != 1 ]; }; then
   echo "GB7_KEYS=1: only with BOARD_GFX_WIN=2 and BOARD_HID_MBOX=1 (the console's keys from the HID mailbox)" >&2; exit 2
+fi
+GB7_STATS=${GB7_STATS:-0}
+case "$GB7_STATS" in 0|1) ;; *) echo "GB7_STATS: 0 or 1, not $GB7_STATS" >&2; exit 2 ;; esac
+if [ "$GB7_STATS" = 1 ] && [ "$BOARD_GFX_WIN" != 2 ] && [ "$BOARD_GFX_WIN" != 3 ]; then
+  echo "GB7_STATS=1: only with BOARD_GFX_WIN=2 or 3 (the stats window uses the console's font)" >&2; exit 2
+fi
+if [ "$GB7_TEST" = 9 ] && [ "$GB7_STATS" != 1 ]; then
+  echo "GB7_TEST=9: only with GB7_STATS=1 (the stats window)" >&2; exit 2
 fi
 if [ "$GB6_TEST" != 0 ] && [ "$BOARD_GFX_RCS" != 1 ]; then
   echo "GB6_TEST=$GB6_TEST: only with BOARD_GFX_RCS=1" >&2; exit 2
@@ -2703,6 +2719,7 @@ isa_config() {
           if [ "$GB7_KEYS" = 1 ]; then d=$d-keys; cflags+=(-DKRAKEN_GB7_KEYS=1); fi
           if [ "$BOARD_GFX_WIN" = 3 ]; then d=$d-cube; fi
           if [ "$GB7T_RCS_ONESHOT" = 1 ]; then d=$d-oneshot; cflags+=(-DKRAKEN_GB7T_RCS_ONESHOT=1); fi
+          if [ "$GB7_STATS" = 1 ]; then d=$d-stats; cflags+=(-DKRAKEN_GB7_STATS=1); fi
           if [ "$GB7_TEST" != 0 ]; then d=$d-t$GB7_TEST; fi
           if [ "$GB7_SHORT" != 0 ]; then d=$d-short; fi
           cflags+=("-DKRAKEN_BOARD_GFX_WIN=$BOARD_GFX_WIN" "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT")
