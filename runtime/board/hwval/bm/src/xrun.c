@@ -165,9 +165,16 @@ void bm_run_test(const struct bm_xtest *t, int mt, u64 budget_ticks, u64 hang_ti
 
 static void tb_u128(struct tbuf *o, u128 v)
 {
+    /* Decimal print without 128-bit division (no __udivti3 / __umodti3 libcall on any clang):
+       divide the four 32-bit limbs by 10 with 64-bit arithmetic (remainder < 10). */
+    u32 w[4] = { (u32)(v >> 96), (u32)(v >> 64), (u32)(v >> 32), (u32)v };
     char b[48];
     int n = 0;
-    do { b[n++] = (char)('0' + (int)(v % 10)); v /= 10; } while (v);
+    do {
+        u64 r = 0;
+        for (int i = 0; i < 4; i++) { u64 cur = (r << 32) | w[i]; w[i] = (u32)(cur / 10); r = cur % 10; }
+        b[n++] = (char)('0' + (int)r);
+    } while (w[0] | w[1] | w[2] | w[3]);
     while (n) tb_c(o, b[--n]);
 }
 

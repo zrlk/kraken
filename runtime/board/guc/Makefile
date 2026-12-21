@@ -4,12 +4,14 @@
 # "make" builds build/guc_board.efi (x86-64 UEFI application, clang and
 # lld-link with the gnu-efi headers) and build/esp.img (16 MiB FAT ESP with
 # /EFI/BOOT/BOOTX64.EFI and room for /kraken/guc.bin). No firmware is built in.
+# The link is preceded by ../tools/efi_libcall_check.py: no compiler runtime helper (/nodefaultlib).
 
 EFI_CC   ?= clang
 EFI_LINK ?= lld-link
 B        := build
 GNUEFI   := ../../../third_party/gnu-efi/inc
 MKESP    := ../../efi/mkesp.py
+LIBCALL  := python3 ../tools/efi_libcall_check.py
 EFI_CFLAGS = --target=x86_64-w64-windows-gnu -std=gnu11 -O2 -Wall -Wextra -Werror \
              -ffreestanding -fshort-wchar -fno-stack-protector -fno-stack-check \
              -mno-stack-arg-probe -mno-red-zone -fno-builtin -nostdlib -nostdinc \
@@ -36,6 +38,7 @@ $(B)/guc_trace_exp.obj: $(B)/guc_trace_exp.c
 	$(EFI_CC) $(EFI_CFLAGS) -c $< -o $@
 
 $(B)/guc_board.efi: $(OBJS)
+	$(LIBCALL) $(OBJS)
 	$(EFI_LINK) /nologo /subsystem:efi_application /entry:efi_main /nodefaultlib \
 	    /dynamicbase /base:0x10000000 /out:$@ $(OBJS)
 

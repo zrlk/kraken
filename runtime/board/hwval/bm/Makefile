@@ -5,12 +5,15 @@
 #   build/esp.img       FAT ESP with /EFI/BOOT/BOOTX64.EFI = bm.efi
 #   build/esp_facts.img the same with bm_facts.efi
 # Tools: clang, lld-link, python3, mkfs.fat (as runtime/board/guc).
+# Each link is preceded by a check that no object needs a compiler runtime helper
+# (__udivti3, __chkstk, ...): the images link with /nodefaultlib (../../tools/efi_libcall_check.py).
 
 EFI_CC   ?= clang
 EFI_LINK ?= lld-link
 B        := build
 GNUEFI   := ../../../../third_party/gnu-efi/inc
 MKESP    := ../../../efi/mkesp.py
+LIBCALL  := python3 ../../tools/efi_libcall_check.py
 TESTS    ?= tests_bm.txt
 EFI_CFLAGS = --target=x86_64-w64-windows-gnu -std=gnu11 -O2 -Wall -Wextra -Werror \
              -ffreestanding -fshort-wchar -fno-stack-protector -fno-stack-check \
@@ -43,9 +46,11 @@ $(B)/gen/x/stamp: $(GEN_DEPS)
 	touch $@
 
 $(B)/bm.efi: $(B)/main_bm.obj $(B)/xrun.obj $(B)/devices.obj $(B)/gpu.obj $(LIB_OBJS) $(B)/gen/x/stamp
+	$(LIBCALL) $(B)/main_bm.obj $(B)/xrun.obj $(B)/devices.obj $(B)/gpu.obj $(LIB_OBJS) $(B)/gen/x/*.obj
 	$(LINK) /out:$@ $(B)/main_bm.obj $(B)/xrun.obj $(B)/devices.obj $(B)/gpu.obj $(LIB_OBJS) $(B)/gen/x/*.obj
 
 $(B)/bm_facts.efi: $(B)/main_facts.obj $(LIB_OBJS)
+	$(LIBCALL) $^
 	$(LINK) /out:$@ $^
 
 $(B)/esp.img: $(B)/bm.efi $(MKESP)
