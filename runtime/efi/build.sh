@@ -941,6 +941,11 @@
 #         the pin in the source, so the image must refuse the blob before
 #         any GT write; 4 asks for more pages than the aperture has, so the
 #         image must stop with no free stolen memory before any GT write.
+#         GB5_CT_DROP=1 or 2 (test, any GuC image; suffix -ctdrop<n>) forces
+#         the one retry of CT's first SELF_CFG message: 1 drops its reply
+#         (the GuC took the key), 2 leaves out its first send (the GuC never
+#         saw it); the line "gb5: CT: SELF_CFG retry 1" and CT up are wanted
+#         (its "first reply" is then the forced 0, not the GuC's reply).
 # BOARD_GFX_RCS=1 (only with BOARD_GFX_GUC=1 and GB5_TEST=0) builds the
 #         GB-6 test image (stub/gfx_rcs_x64.inc, directory suffix -rcs): after
 #         GB-5's copy engine run, one render engine context through the GuC
@@ -1269,6 +1274,11 @@ BOARD_GFX_GUC=${BOARD_GFX_GUC:-0}
 case "$BOARD_GFX_GUC" in 0|1) ;; *) echo "BOARD_GFX_GUC: 0 or 1, not $BOARD_GFX_GUC" >&2; exit 2 ;; esac
 GB5_TEST=${GB5_TEST:-0}
 case "$GB5_TEST" in 0|1|2|3|4) ;; *) echo "GB5_TEST: 0, 1, 2, 3 or 4, not $GB5_TEST" >&2; exit 2 ;; esac
+GB5_CT_DROP=${GB5_CT_DROP:-0}
+case "$GB5_CT_DROP" in 0|1|2) ;; *) echo "GB5_CT_DROP: 0, 1 or 2, not $GB5_CT_DROP" >&2; exit 2 ;; esac
+if [ "$GB5_CT_DROP" != 0 ] && [ "$BOARD_GFX_GUC" != 1 ]; then
+  echo "GB5_CT_DROP=$GB5_CT_DROP: only with BOARD_GFX_GUC=1" >&2; exit 2
+fi
 BOARD_GFX_GUC_FILE=${BOARD_GFX_GUC_FILE:-}
 BOARD_GFX_GUC_BYTES=${BOARD_GFX_GUC_BYTES:-}
 BOARD_GFX_GUC_SHA256=${BOARD_GFX_GUC_SHA256:-}
@@ -2675,7 +2685,8 @@ isa_config() {
       if [ "$BOARD_GFX_GUC" = 1 ]; then
         d=$d-guc
         if [ "$GB5_TEST" != 0 ]; then d=$d-t$GB5_TEST; fi
-        cflags+=(-DKRAKEN_BOARD_GFX_GUC=1 "-DKRAKEN_GB5_TEST=$GB5_TEST" "-DKRAKEN_GUC_BYTES=$BOARD_GFX_GUC_BYTES"
+        if [ "$GB5_CT_DROP" != 0 ]; then d=$d-ctdrop$GB5_CT_DROP; fi
+        cflags+=(-DKRAKEN_BOARD_GFX_GUC=1 "-DKRAKEN_GB5_TEST=$GB5_TEST" "-DKRAKEN_GB5_CT_DROP=$GB5_CT_DROP" "-DKRAKEN_GUC_BYTES=$BOARD_GFX_GUC_BYTES"
                  "-DKRAKEN_GUC_SHA256=$(printf '%s' "$BOARD_GFX_GUC_SHA256" | sed 's/../0x&,/g; s/,$//')")
         if [ "$BOARD_GFX_RCS" = 1 ]; then
           d=$d-rcs

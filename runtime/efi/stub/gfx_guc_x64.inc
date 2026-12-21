@@ -56,7 +56,7 @@
  * then.
  */
 
-#if !defined(KRAKEN_GB5_TEST) || !defined(KRAKEN_GUC_BYTES) || !defined(KRAKEN_GUC_SHA256)
+#if !defined(KRAKEN_GB5_TEST) || !defined(KRAKEN_GB5_CT_DROP) || !defined(KRAKEN_GUC_BYTES) || !defined(KRAKEN_GUC_SHA256)
 #error "build with runtime/efi/build.sh BOARD_GFX_GUC=1 BOARD_GFX_GUC_FILE=... BOARD_GFX_GUC_BYTES=... BOARD_GFX_GUC_SHA256=..."
 #endif
 
@@ -677,7 +677,33 @@ bool CtEnable() {
   Put(gW.l.h2g, gW.h2g, 0, 1);
   gW.h2g_tail = gW.g2h_head = 0;
   uint32_t ct = Ggtt(gW.l.ct_desc);
-  bool ok = Mmio(kASelfCfg, 0x0905u << 16 | 2, Ggtt(gW.l.g2h), 0) == Ok(1);
+  // The first key (the G2H buffer) is sent again, once, when its reply times
+  // out (Mmio's 0): under QEMU a GuC model that is late around READY has lost
+  // that first message, and CT was then never registered. SELF_CFG of a key
+  // sets it to the value given, so a second send of the same key is harmless
+  // if the first one did arrive. A late first reply that lands after the
+  // second send's scratch write is taken as the second's reply: right only
+  // because it is the same key with the same value (do not copy this to a
+  // message that is not idempotent). Every later key keeps the single send.
+  // GB5_CT_DROP=1 (test) drops the first reply, the GuC having taken the key;
+  // GB5_CT_DROP=2 (test) leaves out the first send, the GuC never seeing it.
+  // The line names the first reply (0: timed out), so that a failure tells a
+  // lost message from an error reply, which is not retried.
+  uint32_t r = 0, retries = 0;
+#if KRAKEN_GB5_CT_DROP != 2
+  r = Mmio(kASelfCfg, 0x0905u << 16 | 2, Ggtt(gW.l.g2h), 0);
+#endif
+#if KRAKEN_GB5_CT_DROP != 0
+  r = 0;
+#endif
+  uint32_t first = r;
+  if (r == 0) {
+    ++retries;
+    r = Mmio(kASelfCfg, 0x0905u << 16 | 2, Ggtt(gW.l.g2h), 0);
+  }
+  SayHex("gb5: CT: SELF_CFG retry ", retries, "");
+  SayHex(", first reply ", first);
+  bool ok = r == Ok(1);
   ok = Mmio(kASelfCfg, 0x0906u << 16 | 2, ct + 0x800, 0) == Ok(1) && ok;
   ok = Mmio(kASelfCfg, 0x0907u << 16 | 1, kG2hDw * 4, 0) == Ok(1) && ok;
   ok = Mmio(kASelfCfg, 0x0902u << 16 | 2, Ggtt(gW.l.h2g), 0) == Ok(1) && ok;
