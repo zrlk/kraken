@@ -105,7 +105,7 @@ constexpr uint32_t kRingDw = kNRingPages * 1024, kFrameMaxDw = 1536;
 // The console (BOARD_GFX_WIN=2): 72 x 24 cells of 8 x 16 pixels in T.
 constexpr bool kCon = KRAKEN_BOARD_GFX_WIN >= 2;  // WIN=3 keeps the console
 constexpr uint32_t kConCols = 72, kConRows = 24, kConW = kConCols * 8, kConH = kConRows * 16;
-constexpr uint32_t kTPitch = kConW * 4, kCapBands = KRAKEN_HOL(1, 0), kTRows = kConH + kCapBands * kTitle;  // + captions
+constexpr uint32_t kTPitch = kConW * 4, kCapBands = KRAKEN_HOL(6, 0), kTRows = kConH + KRAKEN_HOL(kTitle, 0);  // + captions
 constexpr uint64_t kTPages = kCon ? (uint64_t{kTPitch} * kTRows + 4095) / 4096 : 0;
 constexpr uint32_t kConX = 100, kConY = 640, kConTitle = 0x00A0A040u;
 constexpr uint32_t kConFg = 0x00E0E0E0u, kConBg = 0x00101010u;
@@ -461,13 +461,20 @@ void ConSay() {
 // Mathematical Italic ones (A-Z from U+1D434, a-z from U+1D44E, 16 wide; h
 // is U+210E, the block's slot U+1D455 being a reserved hole); any other
 // character is its own 8-wide glyph sheared right by (15 - row) / 4 pixels.
+// Every window has one (stage 2): the tree's, the console's, the three
+// windows' and the stats window's (GB7_STATS=1; else its strip stays empty).
 // Each caption is drawn once by the CPU into a strip of T below the
-// console's rows (kTitle rows, the title colour behind the text), and the
-// copy engine copies the strip over its window's title fill each frame;
-// Expect reads the same pixels.
+// console's rows (kTitle rows, the title colour behind the text; the strips
+// side by side in that one band, which is all the memory QEMU's block has
+// room for), and the copy engine copies the strip over its window's title
+// fill each frame; Expect reads the same pixels.
 constexpr uint32_t kCapFg = 0x00FFFFFFu, kCapPad = 6, kCapTop = 2;
-constexpr const char* kCapText[kCapBands] = {"Happy holidays"};  // the tree window's
+enum : uint32_t { kCapTree, kCapCon, kCapWin0, kCapStats = kCapWin0 + 3 };
+constexpr const char* kCapText[kCapBands] = {"Happy holidays", "Console",      "Red",
+                                             "Green",          "Blue",         "GC statistics"};
+constexpr uint32_t kCapMaxChars = 16;
 uint32_t gCapW[kCapBands];      // each strip's width: the text's, with the padding
+uint32_t gCapX[kCapBands];      // each strip's first column in T's caption band
 uint32_t gCapTitle[kCapBands];  // the title colour behind the text
 uint32_t CapCode(char ch, bool* oblique) {
   *oblique = false;
@@ -482,9 +489,10 @@ uint32_t CapCode(char ch, bool* oblique) {
 // by its ink width + kCapGap; a glyph without ink (space) advances kCapSpace.
 constexpr uint32_t kCapGap = 2, kCapSpace = 7;
 struct CapGlyph {
-  const unsigned char* g;
+  const unsigned char* g = nullptr;
   bool oblique = false, wide = false;
-  uint32_t w, lo = 0, adv = kCapSpace;
+  uint32_t w = 8, lo = 0, adv = kCapSpace;
+  CapGlyph() = default;
   uint32_t Shift(uint32_t gy) const { return oblique && !wide ? (15 - gy) / 4 : 0; }
   bool Ink(uint32_t gx, uint32_t gy) const { return ((wide ? g[2 * gy + gx / 8] : g[gy]) >> (7 - gx % 8)) & 1; }
   explicit CapGlyph(char ch) {
@@ -502,11 +510,13 @@ struct CapGlyph {
     if (l <= h) lo = l, adv = h - l + 1 + kCapGap;
   }
 };
+CapGlyph gCapG[kCapBands][kCapMaxChars];  // each caption's glyphs, measured once by CapInit
+uint32_t gCapN[kCapBands];
 // Pixel (x, y) of caption j's strip (y < kTitle).
 uint32_t CapPixel(uint32_t j, uint32_t x, uint32_t y) {
   uint32_t pen = kCapPad;
-  for (const char* p = kCapText[j]; *p != 0; ++p) {
-    CapGlyph c(*p);
+  for (uint32_t k = 0; k < gCapN[j]; ++k) {
+    const CapGlyph& c = gCapG[j][k];
     if (c.g != nullptr && y >= kCapTop && y < kCapTop + 16 && x >= pen && x < pen + c.adv) {
       uint32_t gy = y - kCapTop, gx = x - pen + c.lo;  // gx: the sheared column
       if (gx >= c.Shift(gy) && gx - c.Shift(gy) < c.w && c.Ink(gx - c.Shift(gy), gy)) return kCapFg;
@@ -517,24 +527,33 @@ uint32_t CapPixel(uint32_t j, uint32_t x, uint32_t y) {
 }
 uint32_t CapExpect(uint32_t j, uint32_t x, uint32_t y) { return x < gCapW[j] ? CapPixel(j, x, y) : gCapTitle[j]; }
 void CapInit(uint32_t j, uint32_t title, uint32_t max_w) {
-  uint32_t w = 2 * kCapPad;
-  for (const char* p = kCapText[j]; *p != 0; ++p) w += CapGlyph(*p).adv;
-  gCapW[j] = w < max_w ? w : max_w;
+  uint32_t w = 2 * kCapPad, n = 0;
+  for (const char* p = kCapText[j]; *p != 0 && n < kCapMaxChars; ++p, ++n) {
+    gCapG[j][n] = CapGlyph(*p);
+    w += gCapG[j][n].adv;
+  }
+  gCapN[j] = n;
+  gCapW[j] = max_w == 0 ? 0 : w < max_w ? w : max_w;  // 0: no such window
+  gCapX[j] = j == 0 ? 0 : gCapX[j - 1] + gCapW[j - 1];
+  if (gCapX[j] + gCapW[j] > kConW) PANIC("gb7: the captions do not fit T's caption band");
   gCapTitle[j] = title;
 }
 // Every strip into T once: rendered in staging, then copied (WC + SFENCE on
 // the board's aperture, as the console's lines).
 void CapRender() {
   uint32_t* st = WIN_STAGING((uint64_t{kTPitch} * kTitle + 4095) / 4096);
-  for (uint32_t j = 0; j < kCapBands; ++j) {
-    for (uint32_t y = 0; y < kTitle; ++y)
-      for (uint32_t x = 0; x < kConW; ++x) st[y * kConW + x] = CapExpect(j, x, y);
-    WIN_WC_COPY(Dst(gN.base + TOff()) + uint64_t{kConH + j * kTitle} * kTPitch, reinterpret_cast<uint64_t>(st),
-                uint64_t{kTPitch} * kTitle / 8);
-  }
+  for (uint32_t y = 0; y < kTitle; ++y)
+    for (uint32_t x = 0; x < kConW; ++x) {
+      uint32_t j = 0;
+      while (j < kCapBands && x >= gCapX[j] + gCapW[j]) ++j;
+      st[y * kConW + x] = j < kCapBands ? CapPixel(j, x - gCapX[j], y) : 0;
+    }
+  WIN_WC_COPY(Dst(gN.base + TOff()) + uint64_t{kConH} * kTPitch, reinterpret_cast<uint64_t>(st),
+              uint64_t{kTPitch} * kTitle / 8);
 }
 void CapSay() {
   for (uint32_t j = 0; j < kCapBands; ++j) {
+    if (gCapW[j] == 0) continue;
     Say("gb7: caption '");
     Say(kCapText[j]);
     SayHex("', italic, strip width ", gCapW[j]);
@@ -862,6 +881,9 @@ void Compose(Cmd& e, uint32_t k) {
     e.Colour(va, gN.pitch, x - kBorder, y - kTitle - kBorder, d.cw + 2 * kBorder, d.ch + kTitle + 2 * kBorder,
              kFrameRgb);
     e.Colour(va, gN.pitch, x, y - kTitle, d.cw, kTitle, d.title);
+#if defined(KRAKEN_GB7_HOLIDAY)
+    e.Copy(va, gN.pitch, x, y - kTitle, gCapW[kCapWin0 + i], kTitle, VaT(), kTPitch, gCapX[kCapWin0 + i], kConH);
+#endif
     e.Copy(va, gN.pitch, x, y, d.cw, d.ch, VaC(), kCPitch, 0, kCRow[i]);
   }
 #if KRAKEN_BOARD_GFX_WIN == 3
@@ -872,7 +894,7 @@ void Compose(Cmd& e, uint32_t k) {
            kFrameRgb);
   e.Colour(va, gN.pitch, kCubeWX, kCubeWY - kTitle, kKW, kTitle, kCubeTitle);
 #if defined(KRAKEN_GB7_HOLIDAY)
-  e.Copy(va, gN.pitch, kCubeWX, kCubeWY - kTitle, gCapW[0], kTitle, VaT(), kTPitch, 0, kConH);  // the caption
+  e.Copy(va, gN.pitch, kCubeWX, kCubeWY - kTitle, gCapW[kCapTree], kTitle, VaT(), kTPitch, gCapX[kCapTree], kConH);  // the caption
 #endif
   e.Copy(va, gN.pitch, kCubeWX, kCubeWY, kKW, kKW, VaK(), kKPitch, 0, 0);
   e.Flush(kScratchWinOff, 0, false);
@@ -882,12 +904,18 @@ void Compose(Cmd& e, uint32_t k) {
     e.Colour(va, gN.pitch, kConX - kBorder, kConY - kTitle - kBorder, kConW + 2 * kBorder,
              kConH + kTitle + 2 * kBorder, kFrameRgb);
     e.Colour(va, gN.pitch, kConX, kConY - kTitle, kConW, kTitle, kConTitle);
+#if defined(KRAKEN_GB7_HOLIDAY)
+    e.Copy(va, gN.pitch, kConX, kConY - kTitle, gCapW[kCapCon], kTitle, VaT(), kTPitch, gCapX[kCapCon], kConH);
+#endif
     e.Copy(va, gN.pitch, kConX, kConY, kConW, kConH, VaT(), kTPitch, 0, 0);
   }
 #if defined(KRAKEN_GB7_STATS)
   e.Colour(va, gN.pitch, kStatsX - kBorder, kStatsY - kTitle - kBorder, kStatsW + 2 * kBorder,
            kStatsH + kTitle + 2 * kBorder, kFrameRgb);
   e.Colour(va, gN.pitch, kStatsX, kStatsY - kTitle, kStatsW, kTitle, kStatsTitle);
+#if defined(KRAKEN_GB7_HOLIDAY)
+  e.Copy(va, gN.pitch, kStatsX, kStatsY - kTitle, gCapW[kCapStats], kTitle, VaT(), kTPitch, gCapX[kCapStats], kConH);
+#endif
   e.Copy(va, gN.pitch, kStatsX, kStatsY, kStatsW, kStatsH, VaG(), kGPitch, 0, 0);
 #endif
 }
@@ -899,14 +927,16 @@ uint32_t Expect(uint32_t x, uint32_t y) {
       y < kStatsY + kStatsH + kBorder) {  // the stats window, on top: its current (printed) text
     if (x >= kStatsX && x < kStatsX + kStatsW && y >= kStatsY && y < kStatsY + kStatsH)
       return StatsPixel(x - kStatsX, y - kStatsY);
-    if (x >= kStatsX && x < kStatsX + kStatsW && y + kTitle >= kStatsY && y < kStatsY) return kStatsTitle;
+    if (x >= kStatsX && x < kStatsX + kStatsW && y + kTitle >= kStatsY && y < kStatsY)
+      return KRAKEN_HOL(CapExpect(kCapStats, x - kStatsX, y + kTitle - kStatsY), kStatsTitle);
     return kFrameRgb;
   }
 #endif
   if (kCon && x + kBorder >= kConX && x < kConX + kConW + kBorder && y + kTitle + kBorder >= kConY &&
       y < kConY + kConH + kBorder) {
     if (x >= kConX && x < kConX + kConW && y >= kConY && y < kConY + kConH) return ConPixel(x - kConX, y - kConY);
-    if (x >= kConX && x < kConX + kConW && y + kTitle >= kConY && y < kConY) return kConTitle;
+    if (x >= kConX && x < kConX + kConW && y + kTitle >= kConY && y < kConY)
+      return KRAKEN_HOL(CapExpect(kCapCon, x - kConX, y + kTitle - kConY), kConTitle);
     return kFrameRgb;
   }
 #if KRAKEN_BOARD_GFX_WIN == 3
@@ -915,7 +945,7 @@ uint32_t Expect(uint32_t x, uint32_t y) {
     if (x >= kCubeWX && x < kCubeWX + kKW && y >= kCubeWY && y < kCubeWY + kKW) return gCube.frames == 0 ? kCubeBg : kAny;
 #if defined(KRAKEN_GB7_HOLIDAY)
     if (x >= kCubeWX && x < kCubeWX + kKW && y + kTitle >= kCubeWY && y < kCubeWY)
-      return CapExpect(0, x - kCubeWX, y + kTitle - kCubeWY);
+      return CapExpect(kCapTree, x - kCubeWX, y + kTitle - kCubeWY);
 #else
     if (x >= kCubeWX && x < kCubeWX + kKW && y + kTitle >= kCubeWY && y < kCubeWY) return kCubeTitle;
 #endif
@@ -928,7 +958,8 @@ uint32_t Expect(uint32_t x, uint32_t y) {
     uint32_t wx = gN.x[i], wy = gN.y[i];
     if (x + kBorder < wx || x >= wx + d.cw + kBorder || y + kTitle + kBorder < wy || y >= wy + d.ch + kBorder) continue;
     if (x >= wx && x < wx + d.cw && y >= wy && y < wy + d.ch) return Stripe(i, y - wy + gN.scroll[i]);
-    if (x >= wx && x < wx + d.cw && y + kTitle >= wy && y < wy) return d.title;
+    if (x >= wx && x < wx + d.cw && y + kTitle >= wy && y < wy)
+      return KRAKEN_HOL(CapExpect(kCapWin0 + i, x - wx, y + kTitle - wy), d.title);
     return kFrameRgb;
   }
   return kDesk;
@@ -983,9 +1014,18 @@ void Probe(const char* phase, uint32_t k) {
       for (uint32_t gy = 5; gy <= 10; gy += 5) one(kStatsX + col * 8 + 3, kStatsY + r * 16 + gy);
 #endif
 #if defined(KRAKEN_GB7_HOLIDAY)
-  // The tree window's caption: every third column of its strip at glyph rows 5 and 10.
-  for (uint32_t x = 0; x < gCapW[0]; x += 3)
-    for (uint32_t gy = 5; gy <= 10; gy += 5) one(kCubeWX + x, kCubeWY - kTitle + kCapTop + gy);
+  // Every caption: every third column of its strip at glyph rows 5 and 10
+  // (where a window is covered, Expect gives what covers it).
+  auto cap = [&](uint32_t j, uint32_t wx, uint32_t wy) {
+    for (uint32_t x = 0; x < gCapW[j]; x += 3)
+      for (uint32_t gy = 5; gy <= 10; gy += 5) one(wx + x, wy - kTitle + kCapTop + gy);
+  };
+  cap(kCapTree, kCubeWX, kCubeWY);
+  cap(kCapCon, kConX, kConY);
+  for (uint32_t i = 0; i < 3; ++i) cap(kCapWin0 + i, gN.x[i], gN.y[i]);
+#if defined(KRAKEN_GB7_STATS)
+  cap(kCapStats, kStatsX, kStatsY);
+#endif
 #endif
   gN.probes += n;
   gN.probes_ok += ok;
@@ -1531,7 +1571,14 @@ bool WinScript() {
     ConSay();
   }
 #if defined(KRAKEN_GB7_HOLIDAY)
-  CapInit(0, kCubeTitle, kKW);
+  CapInit(kCapTree, kCubeTitle, kKW);
+  CapInit(kCapCon, kConTitle, kConW);
+  for (uint32_t i = 0; i < 3; ++i) CapInit(kCapWin0 + i, kWin[i].title, kWin[i].cw);
+#if defined(KRAKEN_GB7_STATS)
+  CapInit(kCapStats, kStatsTitle, kStatsW);
+#else
+  CapInit(kCapStats, 0, 0);
+#endif
   CapRender();
   CapSay();
 #endif
