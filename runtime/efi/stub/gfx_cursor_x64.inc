@@ -278,15 +278,23 @@ bool BuildImages() {
     Say("gb3: no free GGTT entries for the cursor images\n");
     return false;
   }
-  if (DmarReservedOverlaps(gFlip.dsm, gFlip.dsm + (gFlip.dsm_pages << 12))) {
-    WalkGgtt(gfxro::GsmBytes(Cfg(kCfgGgc)) / 8);
+  if (DmarReservedOverlaps(gFlip.dsm, gFlip.dsm + (gFlip.dsm_pages << 12)) || KRAKEN_GB_FORCE_DSM) {
+    // The board: free stolen pages by the plane's entries (gUsed, PrepareFree),
+    // not by every present entry: the firmware maps all of stolen memory
+    // (board9-1/9-2: 3c00 of 3c00 pages by that rule, 7e9 by the plane's).
+    if (KRAKEN_GB3_TEST == 5) WalkGgtt(gfxro::GsmBytes(Cfg(kCfgGgc)) / 8);  // GB3_TEST=5: mutant, the old rule
     uint64_t first = FreeDsmRun(n);
     if (first == gFlip.dsm_pages) {
       Say("gb3: no free stolen memory for the cursor images\n");
       return false;
     }
     gFlip.b_dsm = gFlip.dsm + (first << 12);
+    if (KRAKEN_GB_FORCE_DSM) {  // QEMU: the test mapping stands in for the reserved region
+      for (uint64_t i = 0; i < n; ++i) DmarTestMapPage(kGpu, gFlip.b_dsm + (i << 12));
+      Say("gb3: GB_FORCE_DSM: the stolen-memory path with test mappings (QEMU only)\n");
+    }
   } else {
+    SayHex("gb3: free stolen memory (not used here) at page ", FreeDsmRun(n));
     gFlip.b_dsm = AllocatePages(n);
     gFlip.b_ram = true;
     for (uint64_t i = 0; i < n; ++i) DmarTestMapPage(kGpu, gFlip.b_dsm + (i << 12));
@@ -294,6 +302,7 @@ bool BuildImages() {
   }
   gFlip.b_index = index;
   gFlip.b_pages = n;
+  for (uint64_t i = 0; i < n; ++i) gSaved[i] = PteAt(index + i);  // Restore writes them back
   for (uint64_t i = 0; i < n; ++i) SetPte(index + i, (gFlip.b_dsm + (i << 12)) | 1);
   FlushGgtt();
   uint64_t ap = gFlip.aperture + (index << 12);
@@ -555,10 +564,16 @@ void GfxCursorRun() {
     SayHex("gb3: mode size ", gFlip.size);
     CursorEnd(why);
   }
+  // Diagnostics, the display's readers and the plane's pages (gfx_flip_x64.cc),
+  // before the first GGTT write (the aperture test's entry).
+  if (!PrepareFree()) CursorEnd("the run stops before any write");
   if (!ApertureTest()) CursorEnd("the run stops after the aperture test");
   if (!BuildImages()) CursorEnd("no cursor images: the run stops");
   gFlip.vector = IrqAllocate(&CursorHandler, 0, "gfx cursor");
-  if (gFlip.vector == 0) CursorEnd("no interrupt vector: the run stops");
+  if (gFlip.vector == 0) {
+    RestoreEntries();
+    CursorEnd("no interrupt vector: the run stops");
+  }
   Bind();
   W(kPipeImr, R(kPipeImr) & ~kUnderrun);
   W(kPipeIer, R(kPipeIer) | kUnderrun);

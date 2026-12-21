@@ -1027,6 +1027,11 @@
 #         mode, image 1 while button 0 is down; the path steps C1-C3 are
 #         left out (directory suffix -src1/-src2). GB3_TEST=4 (only with
 #         SRC 1 or 2) leaves out the clamp, so the position leaves the mode.
+#         GB3_TEST=5 takes the cursor images' stolen pages by the old rule
+#         (every page a present GGTT entry points at is in use): with
+#         GB_FORCE_DSM=1 and a GGTT that maps all of stolen memory (gfxdev
+#         --ggtt-fill linear, as the board's firmware), the image must stop
+#         with "no free stolen memory for the cursor images".
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -1391,7 +1396,7 @@ done
 BOARD_GFX_CURSOR=${BOARD_GFX_CURSOR:-0}
 case "$BOARD_GFX_CURSOR" in 0|1) ;; *) echo "BOARD_GFX_CURSOR: 0 or 1, not $BOARD_GFX_CURSOR" >&2; exit 2 ;; esac
 GB3_TEST=${GB3_TEST:-0}
-case "$GB3_TEST" in 0|1|2|3|4) ;; *) echo "GB3_TEST: 0 to 4, not $GB3_TEST" >&2; exit 2 ;; esac
+case "$GB3_TEST" in 0|1|2|3|4|5) ;; *) echo "GB3_TEST: 0 to 5, not $GB3_TEST" >&2; exit 2 ;; esac
 BOARD_GFX_CURSOR_WM=${BOARD_GFX_CURSOR_WM:-}
 if [ "$BOARD_GFX_CURSOR" = 1 ]; then
   if [ "$BOARD_GFX_FLIP" != 1 ] || [ "$GB2_TEST" != 0 ]; then
