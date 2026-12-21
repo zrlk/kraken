@@ -61,5 +61,17 @@ bool FrameForcedDsmUnusable(uint64_t pa);
 #else
 #define KRAKEN_DSM_FORCED_OUT(pa) false
 #endif
+// GB_FORCE_DSM=1 (QEMU rows only): BuildBuffer fills B's pages after the
+// first through the pages themselves when they are identity-mapped
+// write-back (RAM kept out of the frames, frame_alloc_x64.cc), as it does
+// with B in RAM; the first page still goes through the aperture. Otherwise
+// only the first page is filled (each aperture store is one message to the
+// device model). x64_mmu.h: IdentityMappedWriteBack.
+#if defined(KRAKEN_GB_FORCE_DSM) && KRAKEN_GB_FORCE_DSM
+bool IdentityMappedWriteBack(uint64_t lo, uint64_t hi);
+#define KRAKEN_FDSM_B_PHYS(base, n) IdentityMappedWriteBack((base), (base) + ((n) << 12))
+#else
+#define KRAKEN_FDSM_B_PHYS(base, n) false
+#endif
 
 #endif  // KRAKEN_EFI_GFX_FLIP_X64_H_

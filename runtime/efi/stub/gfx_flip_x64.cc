@@ -539,7 +539,7 @@ bool BuildBuffer() {
     // model reads memory) and only the first page goes through the
     // aperture. GB_FORCE_DSM: only the first page (the stolen pages are
     // not mapped for the CPU).
-    if (gFlip.b_ram) {
+    if (gFlip.b_ram || KRAKEN_FDSM_B_PHYS(gFlip.b_dsm, n)) {  // GB_FORCE_DSM: B's pages when identity-mapped WB (gfx_flip_x64.h)
       for (uint64_t i = 1; i < n; ++i) GfxFillFlushPage(gFlip.b_dsm + (i << 12), kFill);
     }
     GfxWcFillSfence(gFlip.aperture + (index << 12), kFill, 512);
