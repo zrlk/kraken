@@ -38,6 +38,16 @@ struct Stats {
 };
 Stats gStats;
 
+#if defined(KRAKEN_GB_FORCE_DSM) && KRAKEN_GB_FORCE_DSM
+// GB_FORCE_DSM=1 (QEMU rows only): as the window's bulk writes (gfx_guc_x64.inc,
+// WinWcCopy), G's rows go to its pages when they are identity-mapped
+// write-back, except row 0 (the title, probed in every frame G is copied
+// into), which keeps the aperture path covered.
+bool gStatsPhys;
+#define KRAKEN_STATS_FDSM_PHYS(r) (gStatsPhys && (r) != 0)
+#else
+#define KRAKEN_STATS_FDSM_PHYS(r) false
+#endif
 // The board (gW.ram false): G's GGTT run, the highest free one below the
 // window's, chosen and its aperture range mapped WC in the GuC run right
 // after Carve, while interrupts are still off (MapWriteCombining refuses
@@ -75,6 +85,11 @@ bool StatsTake() {
     }
     for (uint64_t i = 0; i < kGPages; ++i) SetPte(gStatsGg + i, gStatsG.At(i) | 1);
     FlushGgtt();
+#if defined(KRAKEN_GB_FORCE_DSM) && KRAKEN_GB_FORCE_DSM
+    gStatsPhys = gFdsmPhys && IdentityMappedWriteBack(gStatsG.At(0), gStatsG.At(0) + (kGPages << 12));
+    Say(gStatsPhys ? "gb7: GB_FORCE_DSM: G's rows to its pages, row 0 through the aperture\n"
+                   : "gb7: GB_FORCE_DSM: G's pages are not identity-mapped write-back: every row through the aperture\n");
+#endif
   }
   SayHex("gb7: stats window: G pages ", kGPages, "");
   SayHex(gW.ram ? " in frames from " : " stolen memory ", gStatsG.At(0), "");
@@ -84,7 +99,7 @@ bool StatsTake() {
 // The byte where G's row of glyphs r starts, for the CPU's writes.
 uint64_t StatsDst(uint32_t r) {
   uint64_t off = uint64_t{r} * 16 * kGPitch;
-  return gW.ram ? gStatsG.At(0) + off : gFlip.aperture + (gStatsGg << 12) + off;
+  return gW.ram || KRAKEN_STATS_FDSM_PHYS(r) ? gStatsG.At(0) + off : gFlip.aperture + (gStatsGg << 12) + off;
 }
 // At the end (WinEnd, before its GGTT flush): G's entries cleared.
 void StatsEnd() {
