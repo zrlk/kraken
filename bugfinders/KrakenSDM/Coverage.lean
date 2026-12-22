@@ -192,8 +192,8 @@ def avxCoverage : List (Name × Coverage) :=
    (`vpand, .proved), (`vpandn, .proved), (`vpor, .proved), (`vpxor, .proved),
    -- AVX2 unpack and permute operations (kraken#352).
    (`vpunpckl, .proved), (`vpunpckh, .proved), (`vperm2i128, .proved),
-   -- Carry-less multiplication (kraken#393): not translated yet.
-   (`pclmulqdq, .unmapped), (`vpclmulqdq, .unmapped)]
+   -- Carry-less multiplication (kraken#393).
+   (`pclmulqdq, .proved), (`vpclmulqdq, .proved)]
 
 check_coverage opCoverage for Operation
 check_coverage avxCoverage for AvxOperation
@@ -406,6 +406,8 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | .W128, .palignr (.avx (.xmm d)) (.mem m) _ => d.num < 16 && m.inScope
   | .W128, .pblendw (.avx (.xmm d)) (.avx (.xmm s)) _ => d.num < 16 && s.num < 16
   | .W128, .pblendw (.avx (.xmm d)) (.mem m) _ => d.num < 16 && m.inScope
+  | .W128, .pclmulqdq (.avx (.xmm d)) (.avx (.xmm s)) _ => d.num < 16 && s.num < 16
+  | .W128, .pclmulqdq (.avx (.xmm d)) (.mem m) _ => d.num < 16 && m.inScope
   | .W128, .pshufd (.avx (.xmm d)) (.avx (.xmm s)) _ => d.num < 16 && s.num < 16
   | .W128, .pshufd (.avx (.xmm d)) (.mem m) _ => d.num < 16 && m.inScope
   | .W128, .pshufb (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
@@ -417,6 +419,7 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | w, .vmovaps dst src | w, .vmovdqa dst src => evexMovProved w dst src
   | w, .vpternlogd dst a b _ => ternProved w dst a b
   | w, .vshufps dst a b _ => ternProved w dst a b
+  | w, .vpclmulqdq dst a b _ => ternProved w dst a b
   | w, .vpshufb dst a b | w, .vpermi2 _ dst a b => vpadddProved w dst a b
   | w, .vperm n dst a b => permWidth n w && vpadddProved w dst a b
   | w, .vinserti64x4 dst a b _ => insProved w dst a b
@@ -643,6 +646,8 @@ def _root_.Instr.proved : Instr → Bool
   | .avx .W32 _ (.vshufps dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vinserti64x4 dst a b _) => memInScope32 (avxMemIns? dst a b)
   | .avx .W32 .W256 (.vperm2i128 dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.pclmulqdq dst src _) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.vpclmulqdq dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.punpckl _ dst src) | .avx .W32 _ (.punpckh _ dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpunpckl _ dst a b) | .avx .W32 _ (.vpunpckh _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpror n dst src _) =>
@@ -708,7 +713,8 @@ def provedWitnesses : List Instr :=
    v (.vpsll .W32 x0 x1 (.imm8 k)), v (.vpsrl .W32 x0 x1 (.imm8 k)),
    v (.vpand x0 x1 x2), v (.vpandn x0 x1 x2), v (.vpor x0 x1 x2), v (.vpxor x0 x1 x2),
    v (.vpunpckl .W32 x0 x1 x2), v (.vpunpckh .W32 x0 x1 x2),
-   .avx .W64 .W256 (.vperm2i128 (.avx (.ymm .mm0)) (.avx (.ymm .mm1)) (.avx (.ymm .mm2)) k)]
+   .avx .W64 .W256 (.vperm2i128 (.avx (.ymm .mm0)) (.avx (.ymm .mm1)) (.avx (.ymm .mm2)) k),
+   v (.pclmulqdq x0 x1 k), v (.vpclmulqdq x0 x1 x2 k)]
 
 /-- A witness is in scope, encodable and proved. -/
 def witnessOk (i : Instr) : Bool := i.inScope && i.isEncodable witnessVal && i.proved

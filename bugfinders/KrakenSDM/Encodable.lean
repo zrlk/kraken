@@ -165,6 +165,8 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W64 _ (.vpshufb dst a b)
   | .avx .W64 _ (.vshufps dst a b _) | .avx .W64 _ (.vinserti64x4 dst a b _) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.palignr dst src _) | .avx .W64 _ (.pblendw dst src _) => dst.inScope && src.inScope
+  | .avx .W64 _ (.pclmulqdq dst src _) => dst.inScope && src.inScope
+  | .avx .W64 _ (.vpclmulqdq dst a b _) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.addps dst src) | .avx .W64 _ (.subps dst src) => dst.inScope && src.inScope
   | .avx .W64 _ (.pshufd dst src _) | .avx .W64 _ (.pshufb dst src) => dst.inScope && src.inScope
   | .avx .W64 _ (.sha256msg1 dst src) | .avx .W64 _ (.sha256msg2 dst src) | .avx .W64 _ (.sha256rnds2 dst src) =>
@@ -222,6 +224,8 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W32 _ (.sha256rnds2 dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.pshufb dst src) | .avx .W32 _ (.palignr dst src _) | .avx .W32 _ (.pblendw dst src _)
   | .avx .W32 _ (.pshufd dst src _) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.pclmulqdq dst src _) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.vpclmulqdq dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpadd _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpternlogd dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpror n dst src _) =>
@@ -610,6 +614,10 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W64 aw (.vpror n dst src c) => match n with | .W32 | .W64 => vprordOk val aw dst src c | _ => false
   | .avx .W64 .W128 (.palignr dst src c) | .avx .W64 .W128 (.pblendw dst src c)
   | .avx .W64 .W128 (.pshufd dst src c) => sseImmOk val dst src c
+  -- PCLMULQDQ `pclmulqdq` as `palignr`; `vpclmulqdq` as `vshufps` (VEX where it reaches, EVEX
+  -- elsewhere).
+  | .avx .W64 .W128 (.pclmulqdq dst src c) | .avx .W32 .W128 (.pclmulqdq dst src c) => sseImmOk val dst src c
+  | .avx .W64 aw (.vpclmulqdq dst a b c) | .avx .W32 aw (.vpclmulqdq dst a b c) => vpternlogdOk val aw dst a b c
   -- SSE `addps` and `subps`, SSSE3 `pshufb` and the SHA instructions likewise: one form each, `xmm, xmm/m128`, `xmm0`..`xmm15`.
   | .avx .W64 .W128 (.addps (.avx (.xmm d)) src) | .avx .W64 .W128 (.subps (.avx (.xmm d)) src)
   | .avx .W64 .W128 (.pshufb (.avx (.xmm d)) src) | .avx .W64 .W128 (.sha256msg1 (.avx (.xmm d)) src)

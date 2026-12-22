@@ -397,7 +397,8 @@ theorem sseImmRR_run (bad : Instruction_Context → Bool) (lanes : Int → Int �
 theorem encode_sseImm_rr (rr mem : FormName)
     (hrr : rr = .PALIGNR_XMMdq_XMMdq_IMMb ∧ mem = .PALIGNR_XMMdq_MEMdq_IMMb ∨
       rr = .PBLENDW_XMMdq_XMMdq_IMMb ∧ mem = .PBLENDW_XMMdq_MEMdq_IMMb ∨
-      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb)
+      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb ∨
+      rr = .PCLMULQDQ_XMMdq_XMMdq_IMMb ∧ mem = .PCLMULQDQ_XMMdq_MEMdq_IMMb)
     (i : Instr) (d s : RegMm) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (hrows : rows i val = sseImmRows rr mem val .W128 (.avx (.xmm d)) (.avx (.xmm s)) c)
     (he : encode i choice val = some e) :
@@ -415,7 +416,7 @@ theorem encode_sseImm_rr (rr mem : FormName)
       List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hr
   subst hr
   refine ⟨v, rfl, hd, hs, ?_⟩
-  rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+  rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
   · simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
       form_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm
     subst hm
@@ -514,7 +515,8 @@ theorem encode_sseImm_mA {aw : Width} (haw : AddrW aw) {w : AvxWidth} (op : AvxO
     (rr mem : FormName)
     (hrr : rr = .PALIGNR_XMMdq_XMMdq_IMMb ∧ mem = .PALIGNR_XMMdq_MEMdq_IMMb ∨
       rr = .PBLENDW_XMMdq_XMMdq_IMMb ∧ mem = .PBLENDW_XMMdq_MEMdq_IMMb ∨
-      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb)
+      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb ∨
+      rr = .PCLMULQDQ_XMMdq_XMMdq_IMMb ∧ mem = .PCLMULQDQ_XMMdq_MEMdq_IMMb)
     (d : RegMm) (m : AddrExpr) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (hrows : ∀ val, rows (.avx .W64 w op) val = sseImmRows rr mem val .W128 (.avx (.xmm d)) (.mem m) c)
     (he : encode (.avx aw w op) choice val = some e) :
@@ -536,11 +538,11 @@ theorem encode_sseImm_mA {aw : Width} (haw : AddrW aw) {w : AvxWidth} (op : AvxO
   subst hr
   have hosz : ((row0 mem [.reg d.num false false, .rmMem m, .imm (leBytes 1 (v.toInt % 256).toNat)]).withAsz a).base =
       { opcode := mem.opcodeBytes, osz := true, rexW := false, asz := a } := by
-    rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
+    rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
   obtain ⟨hform, -, -, md, rm, b, x, tail, hmf, hfl, pre, hpre, hb, h15⟩ :=
     encode_mem_rowA val wide _ _ _ _ a hosz (FormName.opcodeBytes_length _) (.reg d.num false false) trivial m
       (leBytes 1 (v.toInt % 256).toNat) (by cases a <;> simp [leBytes])
-      (Or.inr (by rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      (Or.inr (by rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
         simp [Row.withAsz, row0, formRow, FormName.digits, form_encoding])) e hm
   exact ⟨v, rfl, hd, hform, by simp [hfl], by simp [hfl], wide, md, rm, b, x, tail, hmf, by simp [hfl, Place.regBits],
     by simp [hfl, Place.regBits], by simp [hfl], by simp [hfl], pre, hpre, hb, h15⟩

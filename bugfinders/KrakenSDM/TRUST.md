@@ -353,7 +353,7 @@ instructions Kraken can only encode with EVEX (`vmovdqu32`, `vmovdqa32`, `vptern
 `vpermi2b`, `vpermi2w`, `vpermi2d`, `vpermi2q`, `vinserti64x4`, `vpermb`, `vpermw`, `vpermq`; the spec's VEX forms of
 `vpermi2*`, `vpermb`, `vpermw` and the vector-index `vpermq` are AVX10's, which assemblers do not emit) and, for
 `vmovdqu`, `vmovups`, `vmovaps`, `vmovdqa`, `vmovd`, `vmovq`, `vpaddd`, `vpsrld`, `vpsll`, `vpsrl`, `vpshufb`,
-`vpunpckl`, `vpunpckh`, `vshufps` and `vpermd` (ymm only), only for the shapes VEX does not reach (zmm, a register from 16
+`vpunpckl`, `vpunpckh`, `vshufps`, `vpclmulqdq` and `vpermd` (ymm only), only for the shapes VEX does not reach (zmm, a register from 16
 to 31, or a shift's memory source: `vmovupsRows`, `vmovapsRows`, `vmovdqaRows`, `vmovInRows`,
 `vmovOutRows`, `vmovqRows`, `vpadddRows`, `vpsrldRows`, `vshiftRows`, `avx3Rows`), so every VEX-encodable shape
 keeps its single VEX encoding, the one assemblers emit.

@@ -1797,7 +1797,8 @@ theorem sseImm_rows_ok (rr mem : FormName) (val : Val) (aw : AvxWidth) (dst : Av
     (src : AvxRegOrMem aw) (c : ConstExpr)
     (hrr : rr = .PALIGNR_XMMdq_XMMdq_IMMb ∧ mem = .PALIGNR_XMMdq_MEMdq_IMMb ∨
       rr = .PBLENDW_XMMdq_XMMdq_IMMb ∧ mem = .PBLENDW_XMMdq_MEMdq_IMMb ∨
-      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb) :
+      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb ∨
+      rr = .PCLMULQDQ_XMMdq_XMMdq_IMMb ∧ mem = .PCLMULQDQ_XMMdq_MEMdq_IMMb) :
     ∀ r ∈ sseImmRows rr mem val aw dst src c, r.Ok := by
   intro r hr
   rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> simp only [sseImmRows] at hr
@@ -1805,8 +1806,8 @@ theorem sseImm_rows_ok (rr mem : FormName) (val : Val) (aw : AvxWidth) (dst : Av
   split at hr
   · rcases src with (s | s | s) | ms
     · by_cases hs : s.num < 16 <;> simp [hs, Option.toList] at hr
-      subst hr; rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rowOk
-    · simp [Option.toList] at hr; subst hr; rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rowOk
+      subst hr; rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rowOk
+    · simp [Option.toList] at hr; subst hr; rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rowOk
   · exact absurd hr List.not_mem_nil
 
 theorem psShift_rows_ok (l : Bool) (val : Val) (n : Width) (aw : AvxWidth) (dst : AvxDst aw)
@@ -1946,7 +1947,8 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
   case movdqu => exact movdqu_rows_ok _ _ _
   case palignr => exact sseImm_rows_ok _ _ _ _ _ _ _ (.inl ⟨rfl, rfl⟩)
   case pblendw => exact sseImm_rows_ok _ _ _ _ _ _ _ (.inr (.inl ⟨rfl, rfl⟩))
-  case pshufd => exact sseImm_rows_ok _ _ _ _ _ _ _ (.inr (.inr ⟨rfl, rfl⟩))
+  case pshufd => exact sseImm_rows_ok _ _ _ _ _ _ _ (.inr (.inr (.inl ⟨rfl, rfl⟩)))
+  case pclmulqdq => exact sseImm_rows_ok _ _ _ _ _ _ _ (.inr (.inr (.inr ⟨rfl, rfl⟩)))
   case pshufb => exact pshufb_rows_ok _ _ _
   case sha256msg1 => cases aw <;> first | exact sha_rows_ok _ _ (.inl rfl) _ _ _ | (intro r hr; cases hr)
   case sha256msg2 => cases aw <;> first | exact sha_rows_ok _ _ (.inr (.inl rfl)) _ _ _ | (intro r hr; cases hr)
@@ -1958,7 +1960,7 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
   case punpckl n _ _ => exact punpck_rows_ok false n _ _ _
   case punpckh n _ _ => exact punpck_rows_ok true n _ _ _
   -- Not mapped yet (kraken#393, #395): no rows.
-  case movToAvx | movFromAvx | pcmpeq | pclmulqdq => intro r hr; cases hr
+  case movToAvx | movFromAvx | pcmpeq => intro r hr; cases hr
   all_goals cases hi
 
 theorem rows_ok64 (i : Instr) (val : Val) (hi : i.addr64 = true) : ∀ r ∈ rows i val, r.Ok := by
@@ -2074,8 +2076,9 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case palignr dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.palignr dst src c) val rfl)
     case pblendw dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.pblendw dst src c) val rfl)
     case pshufd dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.pshufd dst src c) val rfl)
+    case pclmulqdq dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.pclmulqdq dst src c) val rfl)
     case vpadd | vpternlogd | vpror => simp [Instr.legacy, AvxOperation.vex] at hl
-    case vpshufb | vshufps | vpermi2 | vperm | vinserti64x4 => simp [Instr.legacy, AvxOperation.vex] at hl
+    case vpshufb | vshufps | vpermi2 | vperm | vinserti64x4 | vpclmulqdq => simp [Instr.legacy, AvxOperation.vex] at hl
     case vmovIn | vmovOut => simp [Instr.legacy, AvxOperation.vex] at hl
     case vpunpckl | vpunpckh | vperm2i128 => simp [Instr.legacy, AvxOperation.vex] at hl
     case punpckl n dst src => exact rows32_ok _ _ (rows_ok64_avx w (.punpckl n dst src) val rfl)

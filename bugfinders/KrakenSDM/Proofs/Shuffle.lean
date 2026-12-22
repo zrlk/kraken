@@ -169,7 +169,7 @@ theorem pshufd_rr_matches (d s : RegMm) (c : ConstExpr) :
     MatchesSDM (.avx .W64 .W128 (.pshufd (.avx (.xmm d)) (.avx (.xmm s)) c)) := by
   refine matches_of_step _ fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ => ⟨?_⟩
   obtain ⟨v, hv, hd, hs, hf, hrm, hR, hB, -, hdrop, h15, hle⟩ :=
-    encode_sseImm_rr _ _ (Or.inr (Or.inr ⟨rfl, rfl⟩)) _ d s c choice _ e rfl he
+    encode_sseImm_rr _ _ (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))) _ d s c choice _ e rfl he
   have hrep0 : e.fields.rep = none := by rw [encode_rep he, hf]; rfl
   have hp' : Placed e p (resetStep σ) := ⟨hplaced.1, hplaced.2, hplaced.3⟩
   obtain ⟨hfe, hup⟩ := fetch_imm e p _ (Inv_resetStep σ hinv) hp' hrel.pc _ 1 8 hdrop (by simp [leBytes]) rfl h15 hle
@@ -223,7 +223,7 @@ theorem pshufd_rm_matches {aw : Width} (haw : AddrW aw) (d : RegMm) (m : AddrExp
     MatchesSDM (.avx aw .W128 (.pshufd (.avx (.xmm d)) (.mem m) c)) := by
   refine matches_of_faultA _ fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ => ⟨?_⟩
   obtain ⟨v, hv, hd, hform, -, hasz, wide, md, rm, b, x, tail, hm, hrm, hR, hB, hX, pre, hpre, hbytes, h15⟩ :=
-    encode_sseImm_mA haw _ rfl _ (fun _ => rfl) _ _ (Or.inr (Or.inr ⟨rfl, rfl⟩)) d m c choice _ e (fun _ => rfl) he
+    encode_sseImm_mA haw _ rfl _ (fun _ => rfl) _ _ (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))) d m c choice _ e (fun _ => rfl) he
   have hrep0 : e.fields.rep = none := by rw [encode_rep he, hform]; rfl
   obtain ⟨dp, hdp, hEA⟩ := ea_mem_atNA σ hinv e p hplaced hrel _ wide 1 m md rm b x tail
     (by rw [memFieldsN_one]; exact hm) hB hX aw haw pre _ hbytes h15
