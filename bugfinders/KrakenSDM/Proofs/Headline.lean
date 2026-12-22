@@ -132,6 +132,14 @@ theorem vpaddd_of (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (val : V
   rcases dst with _ | _ <;> rcases a with _ | _ <;> rcases b with _ | _ <;>
     simp_all [vpadddOk, vpadddProved, AvxRegOrMem.inScope]
 
+/-- `vperm`: as `vpaddd`, at the vector lengths it has (`permWidth`). -/
+theorem vperm_of (n : Width) (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (val : Val)
+    (h : (permWidth n w && dst.inScope && a.inScope && b.inScope && vpadddOk val w dst a b) = true) :
+    (permWidth n w && vpadddProved w dst a b) = true := by
+  simp only [Bool.and_eq_true] at h ⊢
+  obtain ⟨⟨⟨⟨hp, hd⟩, ha⟩, hb⟩, hok⟩ := h
+  exact ⟨hp, vpaddd_of w dst a b val (by simp only [Bool.and_eq_true]; exact ⟨⟨⟨hd, ha⟩, hb⟩, hok⟩)⟩
+
 theorem vex3_of (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (val : Val)
     (h : (dst.inScope && a.inScope && b.inScope && vex3Ok val w dst a b) = true) :
     vex3Proved w dst a b = true := by
@@ -310,6 +318,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vpror n _ _ _ =>
         cases n <;> first | exact absurd h Bool.false_ne_true | exact (Bool.false_ne_true hx.symm).elim | exact scope_of h
       case vpermi2 => exact scope_of h
+      case vperm => exact scope_of h
       case vperm2i128 => cases w <;> first | exact absurd h Bool.false_ne_true | exact scope_of h
       case punpckl | punpckh | vpunpckl | vpunpckh => exact scope_of h
       case vpsrl | vpsll => exact scope_of h
@@ -351,6 +360,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vpadd _ dst a b => cases w <;> exact vpaddd_of _ dst a b val h
       case vpshufb dst a b => cases w <;> exact vpaddd_of _ dst a b val h
       case vpermi2 n dst a b => cases n <;> cases w <;> exact vpaddd_of _ dst a b val h
+      case vperm n dst a b => cases w <;> exact vperm_of n _ dst a b val h
       case vperm2i128 dst a b c => cases w <;> first | exact absurd h Bool.false_ne_true | exact vperm2i128_of dst a b c val h
       case punpckl n dst src | punpckh n dst src =>
         have hs := psOk_of w dst src (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl) h

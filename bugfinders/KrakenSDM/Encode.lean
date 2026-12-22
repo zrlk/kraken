@@ -2066,6 +2066,64 @@ def vpermi2Rows : Width → (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw →
   | .W32, aw, dst, a, b => avx3Rows .vpermi2d [] aw dst a b
   | .W64, aw, dst, a, b => avx3Rows .vpermi2q [] aw dst a b
 
+/-- AVX2 `vpermd dst, src1, src2` (`VEX.256.66.0F38.W0 36 /r`) and AVX-512 `vpermd`
+(`EVEX.256/512.66.0F38.W0 36 /r`): `src1` holds the indices, `src2` the table. There is no xmm
+form: `vpermRows` gives no row at `.W128`, so the `.W128` entries here are never used. -/
+def Avx3Forms.vpermd : Avx3Forms where
+  vex
+    | .W256 => some (.VPERMD_YMMqq_YMMqq_YMMqq, .VPERMD_YMMqq_YMMqq_MEMqq)
+    | _ => none
+  evexRR := byWidth .VPERMD_YMMu32_MASKmskw_YMMu32_YMMu32_AVX512_MASK
+    .VPERMD_YMMu32_MASKmskw_YMMu32_YMMu32_AVX512_MASK .VPERMD_ZMMu32_MASKmskw_ZMMu32_ZMMu32_AVX512_MASK
+  evexRM := byWidth .VPERMD_YMMu32_MASKmskw_YMMu32_MEMu32_AVX512_MASK
+    .VPERMD_YMMu32_MASKmskw_YMMu32_MEMu32_AVX512_MASK .VPERMD_ZMMu32_MASKmskw_ZMMu32_MEMu32_AVX512_MASK
+
+/-- AVX-512 `vpermq dst, src1, src2` with a vector of indices (`EVEX.256/512.66.0F38.W1 36 /r`), as
+`vpermd`. The VEX `vpermq` takes an immediate instead (a different instruction), and the spec's VEX
+forms with a vector of indices are AVX10's, which assemblers do not emit. No xmm form either. -/
+def Avx3Forms.vpermq : Avx3Forms where
+  vex _ := none
+  evexRR := byWidth .VPERMQ_YMMu64_MASKmskw_YMMu64_YMMu64_AVX512_MASK
+    .VPERMQ_YMMu64_MASKmskw_YMMu64_YMMu64_AVX512_MASK .VPERMQ_ZMMu64_MASKmskw_ZMMu64_ZMMu64_AVX512_MASK
+  evexRM := byWidth .VPERMQ_YMMu64_MASKmskw_YMMu64_MEMu64_AVX512_MASK
+    .VPERMQ_YMMu64_MASKmskw_YMMu64_MEMu64_AVX512_MASK .VPERMQ_ZMMu64_MASKmskw_ZMMu64_MEMu64_AVX512_MASK
+
+/-- AVX-512 `vpermw dst, src1, src2` (`EVEX.128/256/512.66.0F38.W1 8D /r`, AVX512BW), as `vpermd`
+(the spec's VEX forms are AVX10's). -/
+def Avx3Forms.vpermw : Avx3Forms where
+  vex _ := none
+  evexRR := byWidth .VPERMW_XMMu16_MASKmskw_XMMu16_XMMu16_AVX512_MASK
+    .VPERMW_YMMu16_MASKmskw_YMMu16_YMMu16_AVX512_MASK .VPERMW_ZMMu16_MASKmskw_ZMMu16_ZMMu16_AVX512_MASK
+  evexRM := byWidth .VPERMW_XMMu16_MASKmskw_XMMu16_MEMu16_AVX512_MASK
+    .VPERMW_YMMu16_MASKmskw_YMMu16_MEMu16_AVX512_MASK .VPERMW_ZMMu16_MASKmskw_ZMMu16_MEMu16_AVX512_MASK
+
+/-- AVX-512 `vpermb dst, src1, src2` (`EVEX.128/256/512.66.0F38.W0 8D /r`, AVX512_VBMI), as
+`vpermw`. -/
+def Avx3Forms.vpermb : Avx3Forms where
+  vex _ := none
+  evexRR := byWidth .VPERMB_XMMu8_MASKmskw_XMMu8_XMMu8_AVX512_MASK
+    .VPERMB_YMMu8_MASKmskw_YMMu8_YMMu8_AVX512_MASK .VPERMB_ZMMu8_MASKmskw_ZMMu8_ZMMu8_AVX512_MASK
+  evexRM := byWidth .VPERMB_XMMu8_MASKmskw_XMMu8_MEMu8_AVX512_MASK
+    .VPERMB_YMMu8_MASKmskw_YMMu8_MEMu8_AVX512_MASK .VPERMB_ZMMu8_MASKmskw_ZMMu8_MEMu8_AVX512_MASK
+
+/-- The forms of `vperm n`: `vpermb`, `vpermw`, `vpermd` or `vpermq` for 8-, 16-, 32- or 64-bit
+lanes. -/
+def vpermForms : Width → Avx3Forms
+  | .W8 => .vpermb
+  | .W16 => .vpermw
+  | .W32 => .vpermd
+  | .W64 => .vpermq
+
+/-- The vector lengths `vperm n` has at lane width `n`: `vpermd` and `vpermq` have no xmm form. -/
+def permWidth : Width → AvxWidth → Bool
+  | .W32, .W128 | .W64, .W128 => false
+  | _, _ => true
+
+/-- The rows of `vperm n dst, src1, src2`: those of `vpermForms n` (`avx3Rows`), at the vector
+lengths it has (`permWidth`). -/
+def vpermRows (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) : List Row :=
+  if permWidth n aw then avx3Rows (vpermForms n) [] aw dst a b else []
+
 /-- The legacy SSE2 form of `punpckl n` (`high` false: `66 0F 60`/`61`/`62`/`6C /r` for
 `bw`/`wd`/`dq`/`qdq`) or `punpckh n` (`high`: `66 0F 68`/`69`/`6A`/`6D /r`), with a memory source
 (`mem`) or a register one. -/
@@ -2349,6 +2407,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W64 aw (.vpshufb dst a b) => avx3Rows .vpshufb [] aw dst a b
   | .avx .W64 aw (.vshufps dst a b c) => vshufpsRows val aw dst a b c
   | .avx .W64 aw (.vpermi2 n dst a b) => vpermi2Rows n aw dst a b
+  | .avx .W64 aw (.vperm n dst a b) => vpermRows n aw dst a b
   | .avx .W64 aw (.vpunpckl n dst a b) => vpunpckRows false n aw dst a b
   | .avx .W64 aw (.vpunpckh n dst a b) => vpunpckRows true n aw dst a b
   | .avx .W64 .W256 (.vperm2i128 dst a b c) => vperm2i128Rows val dst a b c
@@ -2402,6 +2461,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.vpshufb dst a b) => rows32 (avxMem3? dst a b) (avx3Rows .vpshufb [] aw dst a b)
   | .avx .W32 aw (.vshufps dst a b c) => rows32 (avxMem3? dst a b) (vshufpsRows val aw dst a b c)
   | .avx .W32 aw (.vpermi2 n dst a b) => rows32 (avxMem3? dst a b) (vpermi2Rows n aw dst a b)
+  | .avx .W32 aw (.vperm n dst a b) => rows32 (avxMem3? dst a b) (vpermRows n aw dst a b)
   | .avx .W32 aw (.vpunpckl n dst a b) => rows32 (avxMem3? dst a b) (vpunpckRows false n aw dst a b)
   | .avx .W32 aw (.vpunpckh n dst a b) => rows32 (avxMem3? dst a b) (vpunpckRows true n aw dst a b)
   | .avx .W32 .W256 (.vperm2i128 dst a b c) => rows32 (avxMem3? dst a b) (vperm2i128Rows val dst a b c)

@@ -60,6 +60,7 @@ public import KrakenSDM.Proofs.Vpermi2bw
 public import KrakenSDM.Proofs.Vperm2i128
 public import KrakenSDM.Proofs.Punpck
 public import KrakenSDM.Proofs.Vpunpck
+public import KrakenSDM.Proofs.Vperm
 public import KrakenSDM.Proofs.Vinserti64x4
 public import KrakenSDM.Proofs.EvexProrq
 public import KrakenSDM.Proofs.ShiftSse
@@ -1149,6 +1150,7 @@ theorem proved_matches_avx32 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case vshufps => exact vshufps32_proved _ _ _ _ _
   case vpermi2 n _ _ _ =>
     cases n <;> first | exact vpermi2b32_proved _ _ _ _ | exact vpermi2w32_proved _ _ _ _ | exact vpermi2d32_proved _ _ _ _ | exact vpermi2q32_proved _ _ _ _
+  case vperm n dst a b => exact vperm32_proved n _ dst a b
   case vinserti64x4 => exact vinserti64x4_32_proved _ _ _ _ _
   case punpckl n _ _ => exact punpckl32_proved n _ _
   case punpckh n _ _ => exact punpckh32_proved n _ _
@@ -1256,6 +1258,7 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case vshufps dst a b c => exact vshufps_proved _ dst a b c h
   case vpermi2 n dst a b =>
     cases n <;> first | exact vpermi2b_proved _ dst a b h | exact vpermi2w_proved _ dst a b h | exact vpermi2d_proved _ dst a b h | exact vpermi2q_proved _ dst a b h
+  case vperm n dst a b => exact vperm_proved n _ dst a b h
   case vinserti64x4 dst a b c => exact vinserti64x4_proved _ dst a b c h
   case vpror n dst src c =>
     cases n <;> first | exact absurd h Bool.false_ne_true | exact prord_proved _ dst src c h | exact prorq_proved _ dst src c h
@@ -1280,6 +1283,7 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
        case vshufps dst a b c => exact vshufps_proved _ dst a b c h
        case vpermi2 n dst a b =>
          cases n <;> first | exact vpermi2b_proved _ dst a b h | exact vpermi2w_proved _ dst a b h | exact vpermi2d_proved _ dst a b h | exact vpermi2q_proved _ dst a b h
+       case vperm n dst a b => exact vperm_proved n _ dst a b h
        case vinserti64x4 dst a b c => exact vinserti64x4_proved _ dst a b c h
        case vpror n dst src c =>
          cases n <;> first | exact absurd h Bool.false_ne_true | exact prord_proved _ dst src c h | exact prorq_proved _ dst src c h

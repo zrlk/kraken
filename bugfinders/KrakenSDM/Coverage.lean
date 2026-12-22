@@ -182,8 +182,9 @@ def avxCoverage : List (Name × Coverage) :=
    -- `bugfinders/KrakenSDM/interim/`.
    (`vzeroupper, .proved), (`sha256rnds2, .proved), (`sha256msg1, .proved), (`sha256msg2, .proved),
    (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpadd, .proved),
-   -- `vpcmpeq` and `vperm` (kraken#395): not translated yet.
-   (`vpcmpeq, .unmapped), (`vperm, .unmapped), (`vpror, .proved),
+   -- `vpcmpeq` (kraken#395): not translated yet. `vperm` (kraken#395): encoded and proved at every
+   -- lane width (`vpermd`/`vpermq` have no xmm form).
+   (`vpcmpeq, .unmapped), (`vperm, .proved), (`vpror, .proved),
    (`vpternlogd, .proved), (`vpshufb, .proved), (`vshufps, .proved),
    (`vpermi2, .proved), (`vinserti64x4, .proved),
    (`vpsll, .proved), (`vpsrl, .proved),
@@ -417,6 +418,7 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | w, .vpternlogd dst a b _ => ternProved w dst a b
   | w, .vshufps dst a b _ => ternProved w dst a b
   | w, .vpshufb dst a b | w, .vpermi2 _ dst a b => vpadddProved w dst a b
+  | w, .vperm n dst a b => permWidth n w && vpadddProved w dst a b
   | w, .vinserti64x4 dst a b _ => insProved w dst a b
   | .W256, .vperm2i128 dst a b _ => vperm2i128Proved dst a b
   | w, .vpror .W32 dst src _ | w, .vpror .W64 dst src _ => prordProved w dst src
@@ -636,6 +638,7 @@ def _root_.Instr.proved : Instr → Bool
   | .avx .W32 _ (.vpand dst a b) | .avx .W32 _ (.vpandn dst a b) | .avx .W32 _ (.vpor dst a b)
   | .avx .W32 _ (.vpxor dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 w (.vperm n dst a b) => permWidth n w && memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpshufb dst a b)
   | .avx .W32 _ (.vshufps dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vinserti64x4 dst a b _) => memInScope32 (avxMemIns? dst a b)
@@ -700,7 +703,7 @@ def provedWitnesses : List Instr :=
    v .vzeroupper, v (.sha256rnds2 x0 x1), v (.sha256msg1 x0 x1), v (.sha256msg2 x0 x1),
    v (.vmovdqu32 x0 x1), v (.vmovdqa32 x0 x1), v (.vpadd .W32 x0 x1 x2), v (.vpror .W32 x0 x1 k),
    v (.vpternlogd x0 x1 x2 k), v (.vpshufb x0 x1 x2), v (.vshufps x0 x1 x2 k),
-   v (.vpermi2 .W32 x0 x1 x2),
+   v (.vpermi2 .W32 x0 x1 x2), v (.vperm .W8 x0 x1 x2),
    .avx .W64 .W512 (.vinserti64x4 (.avx (.zmm .mm0)) (.avx (.zmm .mm1)) (.avx (.ymm .mm2)) k),
    v (.vpsll .W32 x0 x1 (.imm8 k)), v (.vpsrl .W32 x0 x1 (.imm8 k)),
    v (.vpand x0 x1 x2), v (.vpandn x0 x1 x2), v (.vpor x0 x1 x2), v (.vpxor x0 x1 x2),

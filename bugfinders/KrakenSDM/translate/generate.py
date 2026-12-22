@@ -42,7 +42,8 @@ SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xm
                "TZCNT.xml", "LZCNT.xml", "POPCNT.xml", "BSR.xml", "BSF.xml", "BT.xml", "BTS.xml", "BTR.xml", "BTC.xml", "XCHG.xml",
                "PAND.xml", "PANDN.xml", "POR.xml", "PXOR.xml",
                "PUNPCKLBW-PUNPCKLWD-PUNPCKLDQ-PUNPCKLQDQ.xml", "PUNPCKHBW-PUNPCKHWD-PUNPCKHDQ-PUNPCKHQDQ.xml",
-               "VPERM2I128.xml", "VPERMI2B.xml", "LOOP-LOOPcc.xml")
+               "VPERM2I128.xml", "VPERMI2B.xml", "LOOP-LOOPcc.xml",
+               "VPERMD-VPERMW.xml", "VPERMQ.xml", "VPERMB.xml")
 
 # Interim specs in the spec's format, hand-written from the SDM PDF for instructions the pinned spec
 # has no form for (https://github.com/intel/SDM/issues/11), in `bugfinders/KrakenSDM/interim`. Each
@@ -63,24 +64,28 @@ VEX_ONLY_FILES = ("MOVD-MOVQ", "SHUFPS")
 # `vmovIn`/`vmovOut`/`vmovq`, `vpadd` (`VPADDB`/`W`/`D`/`Q`), `vpsrld` (immediate count),
 # `vzeroupper`, `vpshufb`, `vshufps`, `vpand`, `vpandn`, `vpor`, `vpxor` (VEX only: AVX-512 has
 # `VPANDD`/`VPANDQ` and so on instead, which Kraken does not have), `vpunpckl`/`vpunpckh` (all four
-# lane widths), `vperm2i128`, and the packed shifts `vpsll`/`vpsrl` (immediate, xmm or m128 count).
+# lane widths), `vperm2i128`, the packed shifts `vpsll`/`vpsrl` (immediate, xmm or m128 count), and
+# `vpermd` on ymm (AVX2).
 # (`VPERMI2B`/`W`/`D`/`Q` also have VEX forms, AVX10's; assemblers emit EVEX for Kraken's
-# `vpermi2*`.)
+# `vpermi2*`. Likewise `VPERMB`/`VPERMW` and `VPERMQ` with a vector index: Kraken's `vperm`.)
 VEX_FORMS = re.compile(r"(VMOVDQU|VMOVUPS|VMOVAPS|VMOVDQA|VMOVD|VMOVQ|VPADDD|VPSHUFB|VSHUFPS"
                        r"|VPADDB|VPADDW|VPADDQ|VPAND|VPANDN|VPOR|VPXOR"
                        r"|VPUNPCK[LH](BW|WD|DQ|QDQ)|VPERM2I128)_.*"
                        r"|VPS(LL|RL)[WDQ]_(XMMdq_XMMdq|YMMqq_YMMqq)_IMMb"
-                       r"|VPS(LL|RL)[WDQ]_(XMMdq_XMMdq_(XMMdq|MEMdq)|YMMqq_YMMqq_(XMMq|MEMdq))|VZEROUPPER")
+                       r"|VPS(LL|RL)[WDQ]_(XMMdq_XMMdq_(XMMdq|MEMdq)|YMMqq_YMMqq_(XMMq|MEMdq))|VZEROUPPER"
+                       r"|VPERMD_YMMqq_YMMqq_(YMMqq|MEMqq)")
 # The EVEX forms in scope: those of Kraken's `vmovdqu32`, `vmovdqa32`, `vpadd` (`VPADDB`/`W`/`D`/`Q`),
 # `vpternlogd`, `vprord`, `vmovups`, `vmovaps`, `vmovdqa` (as `VMOVDQA32`), `vpshufb`, `vshufps`,
-# `vpermi2b`/`w`/`d`/`q`, `vpunpckl`/`vpunpckh` (all four lane widths), `vinserti64x4`, `vprorq`, and
+# `vpermi2b`/`w`/`d`/`q`, `vpunpckl`/`vpunpckh` (all four lane widths), `vinserti64x4`, `vprorq`,
+# `vpermb`/`w`/`d`/`q` with a vector index (Kraken's `vperm`; not `VPERMQ`'s imm8 forms), and
 # the packed shifts `vpsll`/`vpsrl` (word, doubleword and quadword lanes) with merging masking
 # (`_MASK`; Kraken never masks, and its encodings name `k0` with `EVEX.z` clear), and of
 # `vmovIn`/`vmovOut`/`vmovq` (`VMOVD`, `VMOVQ`, which have no masking; not the AVX10.2 `_MOVZXC`
 # forms of `vmovd xmm, xmm`).
 EVEX_FORMS = re.compile(r"(VMOVDQU32|VMOVDQA32|VMOVUPS|VMOVAPS|VPADDD|VPTERNLOGD|VPRORD|VPRORQ|VPSHUFB|VSHUFPS"
                         r"|VPERMI2[BWDQ]|VPUNPCK[LH](BW|WD|DQ|QDQ)|VINSERTI64X4|VPADDB|VPADDW|VPADDQ)_.*_AVX512_MASK(_[01])?"
-                        r"|VPS(LL|RL)[WDQ]_.*_AVX512_MASK|(VMOVD|VMOVQ)_(?!.*MOVZXC).*_AVX512(_[01])?")
+                        r"|VPS(LL|RL)[WDQ]_.*_AVX512_MASK|(VMOVD|VMOVQ)_(?!.*MOVZXC).*_AVX512(_[01])?"
+                        r"|VPERM[BWDQ]_(?!.*IMM8).*_AVX512_MASK")
 STRING_FORMS = frozenset(f"{rep}{op}{sz}" for rep in ("", "REP_") for op in ("MOVS", "STOS")
                          for sz in (("B_0", "W_2", "D_2", "Q_0") if rep else ("B", "W_2", "D_2", "Q")))
 

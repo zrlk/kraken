@@ -800,9 +800,9 @@ where
       | 3 => .vpxor (.avx d) (.avx a) src
       | _ => .vpadd n (.avx d) (.avx a) src
     return .avx (← rndAwSse op) aw op
-  /-- `vpshufb`, `vshufps`, `vpermi2q`, `vpermi2d` at vector length `aw` (registers 0 to 15 half
-  the time, where `vpshufb` and `vshufps` have VEX encodings), or `vinserti64x4` (zmm, with a ymm or
-  256-bit memory source). -/
+  /-- `vpshufb`, `vshufps`, `vpermi2`, `vperm` at vector length `aw` (registers 0 to 15 half the
+  time, where `vpshufb`, `vshufps` and `vpermd` on ymm have VEX encodings), or `vinserti64x4` (zmm,
+  with a ymm or 256-bit memory source). -/
   rndPerm (aw : AvxWidth) : StateT Slots R Instr := do
     let low ← rndBool
     let reg : R RegMm := if low then pickR (RegMm.all.extract 0 16) else pickR RegMm.all
@@ -812,7 +812,7 @@ where
     let b ← reg
     let imm ← rndConst (Int64.ofNat (← rnd 256))
     let n ← pickR #[Width.W8, .W16, .W32, .W64]
-    match ← (rnd 11 : R Nat) with
+    match ← (rnd 13 : R Nat) with
     | 4 =>
       let src : AvxRegOrMem .W256 ← if mem then pure (.mem (← rndAddr)) else pure (.avx (.ymm b))
       let op := AvxOperation.vinserti64x4 (.avx (.zmm d)) (.avx (.zmm a)) src imm
@@ -831,6 +831,7 @@ where
         | 2 | 5 => .vpermi2 n dst x src
         | 6 | 9 => .vpunpckl n dst x src
         | 7 | 10 => .vpunpckh n dst x src
+        | 11 | 12 => .vperm n dst x src
         | _ => .vpermi2 .W32 dst x src
       return .avx (← rndAwSse op) aw op
   /-- A branch offset: in range, at either end of it, or out of range by more than any
@@ -892,6 +893,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .avx _ _ (.palignr _ (.mem m) _) | .avx _ _ (.pblendw _ (.mem m) _)
   | .avx _ _ (.addps _ (.mem m)) | .avx _ _ (.subps _ (.mem m)) => some m
   | .avx _ _ (.vpshufb _ _ (.mem m)) | .avx _ _ (.vshufps _ _ (.mem m) _) | .avx _ _ (.vpermi2 _ _ _ (.mem m))
+  | .avx _ _ (.vperm _ _ _ (.mem m))
   | .avx _ _ (.vinserti64x4 _ _ (.mem m) _) => some m
   | .avx _ _ (.vpunpckl _ _ _ (.mem m)) | .avx _ _ (.vpunpckh _ _ _ (.mem m)) | .avx _ _ (.vperm2i128 _ _ (.mem m) _)
   | .avx _ _ (.punpckl _ _ (.mem m)) | .avx _ _ (.punpckh _ _ (.mem m)) => some m
@@ -1424,6 +1426,7 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .avx aw w (.vpshufb d a b) => .avx aw w (.vpshufb d a (avxRm b))
   | .avx aw w (.vshufps d a b c) => .avx aw w (.vshufps d a (avxRm b) (f c))
   | .avx aw w (.vpermi2 n d a b) => .avx aw w (.vpermi2 n d a (avxRm b))
+  | .avx aw w (.vperm n d a b) => .avx aw w (.vperm n d a (avxRm b))
   | .avx aw w (.vpunpckl n d a b) => .avx aw w (.vpunpckl n d a (avxRm b))
   | .avx aw w (.vpunpckh n d a b) => .avx aw w (.vpunpckh n d a (avxRm b))
   | .avx aw w (.vperm2i128 d a b c) => .avx aw w (.vperm2i128 d a (avxRm b) (f c))

@@ -158,6 +158,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W64 _ (.vpternlogd dst a b _) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.vpror n dst src _) => match n with | .W32 | .W64 => dst.inScope && src.inScope | _ => false
   | .avx .W64 _ (.vpermi2 _ dst a b) => dst.inScope && a.inScope && b.inScope
+  | .avx .W64 w (.vperm n dst a b) => permWidth n w && dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.vpunpckl _ dst a b) | .avx .W64 _ (.vpunpckh _ dst a b) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 .W256 (.vperm2i128 dst a b _) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.punpckl _ dst src) | .avx .W64 _ (.punpckh _ dst src) => dst.inScope && src.inScope
@@ -226,6 +227,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W32 _ (.vpror n dst src _) =>
     match n with | .W32 | .W64 => memInScope32 (avxMem? dst src) | _ => false
   | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 w (.vperm n dst a b) => permWidth n w && memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpunpckl _ dst a b) | .avx .W32 _ (.vpunpckh _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 .W256 (.vperm2i128 dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.punpckl _ dst src) | .avx .W32 _ (.punpckh _ dst src) => memInScope32 (avxMem? dst src)
@@ -548,6 +550,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W32 aw (.vpternlogd dst a b c) => vpternlogdOk val aw dst a b c
   | .avx .W32 aw (.vpror n dst src c) => match n with | .W32 | .W64 => vprordOk val aw dst src c | _ => false
   | .avx .W32 aw (.vpermi2 _ dst a b) => vpadddOk val aw dst a b
+  | .avx .W32 aw (.vperm _ dst a b) => vpadddOk val aw dst a b
   | .avx .W32 aw (.vpunpckl _ dst a b) | .avx .W32 aw (.vpunpckh _ dst a b) => vpadddOk val aw dst a b
   | .avx .W32 .W256 (.vperm2i128 dst a b c) => vperm2i128Ok val dst a b c
   | .avx .W32 aw (.vpshufb dst a b) => vpadddOk val aw dst a b
@@ -586,6 +589,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   -- (`avx3Rows`); `vshufps` as `vpternlogd`, VEX where it reaches; `vinserti64x4` at zmm only.
   | .avx .W64 aw (.vpshufb dst a b) => vpadddOk val aw dst a b
   | .avx .W64 aw (.vpermi2 _ dst a b) => vpadddOk val aw dst a b
+  -- `vperm` (`vpermRows`): as `vpaddd`, at the vector lengths it has (`Instr.inScope`).
+  | .avx .W64 aw (.vperm _ dst a b) => vpadddOk val aw dst a b
   -- `vpunpckl`, `vpunpckh` (VEX where it reaches, EVEX elsewhere): as `vpaddd`; `vperm2i128`: VEX,
   -- ymm registers 0 to 15 only, at the operation width Kraken's parser gives it (`.W256`).
   | .avx .W64 aw (.vpunpckl _ dst a b) | .avx .W64 aw (.vpunpckh _ dst a b) => vpadddOk val aw dst a b

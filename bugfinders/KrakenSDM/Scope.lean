@@ -123,11 +123,10 @@ def _root_.Operation.unmapped {w} : Operation w → Bool
   | _ => false
 
 /-- **Gap** (GAPS.md, index, "Not mapped"). The vector constructors of kraken#393 and #395
-(`pclmulqdq`, `vpclmulqdq`, `movToAvx`, `movFromAvx`, `pcmpeq`, `vpcmpeq`, `vperm`): their spec
-forms are not connected yet, so they have no encoder rows (`.unmapped`). -/
+(`pclmulqdq`, `vpclmulqdq`, `movToAvx`, `movFromAvx`, `pcmpeq`, `vpcmpeq`): their spec forms are
+not connected yet, so they have no encoder rows (`.unmapped`). -/
 def _root_.AvxOperation.unmapped {w} : AvxOperation w → Bool
-  | .pclmulqdq .. | .vpclmulqdq .. | .movToAvx .. | .movFromAvx .. | .pcmpeq .. | .vpcmpeq ..
-  | .vperm .. => true
+  | .pclmulqdq .. | .vpclmulqdq .. | .movToAvx .. | .movFromAvx .. | .pcmpeq .. | .vpcmpeq .. => true
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of
@@ -139,9 +138,12 @@ def _root_.AvxOperation.noLane {w} : AvxOperation w → Bool
   | .vpror .W8 _ _ _ | .vpror .W16 _ _ _ => true
   | _ => false
 
-/-- **No encoding** (GAPS.md, index, "Not mapped"). `vperm2i128` other than on ymm registers. -/
+/-- **No encoding** (GAPS.md, index, "Not mapped"). `vperm2i128` other than on ymm registers, and
+`vperm` at doubleword and quadword lanes on xmm registers (`permWidth`: `vpermd` and `vpermq` have
+no xmm form). -/
 def _root_.AvxOperation.noWidth : (w : AvxWidth) → AvxOperation w → Bool
   | .W128, .vperm2i128 .. | .W512, .vperm2i128 .. => true
+  | w, .vperm n .. => !permWidth n w
   | _, _ => false
 
 /-- **No encoding** (`AddrExpr.inScope`). At a 64-bit address size, a memory operand with `rip` as
@@ -192,7 +194,7 @@ def _root_.Instr.knownGap : Instr → Bool
   | .avx aw w op =>
     op.unmapped ||                                          -- gap: kraken#393, #395
     op.noLane ||                                            -- no encoding: byte lanes, `vprorb/w`
-    op.noWidth w ||                                         -- no encoding: `vperm2i128` on xmm/zmm
+    op.noWidth w ||                                         -- no encoding: `vperm2i128`, `vpermd/q` on xmm
     addrGap op.memOperands false op.mem32? aw               -- by address size, above
 
 end KrakenSDM.Spec
