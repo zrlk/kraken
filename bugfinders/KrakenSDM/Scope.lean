@@ -48,15 +48,16 @@ def _root_.AvxOperation.memOperands {w} : AvxOperation w → List AddrExpr
   | .movdqu d s | .movdqa d s | .padd _ d s | .pshufb d s | .pand d s | .pandn d s | .por d s
   | .pxor d s | .punpckl _ d s | .punpckh _ d s | .pshufd d s _ | .palignr d s _ | .pblendw d s _
   | .vmovdqu d s | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s | .vmovdqu32 d s
-  | .vmovdqa32 d s | .vpror _ d s _ => d.mem?.toList ++ s.mem?.toList
+  | .vmovdqa32 d s | .vpror _ d s _ | .pcmpeq _ d s | .pclmulqdq d s _ => d.mem?.toList ++ s.mem?.toList
   | .vpadd _ d a b | .vpternlogd d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
   | .vpand d a b | .vpandn d a b | .vpor d a b | .vpxor d a b | .vpunpckl _ d a b
-  | .vpunpckh _ d a b | .vperm2i128 d a b _ => d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
+  | .vpunpckh _ d a b | .vperm2i128 d a b _ | .vpcmpeq _ d a b | .vperm _ d a b
+  | .vpclmulqdq d a b _ => d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
   | .vinserti64x4 d a b _ => d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
   | .psll _ d c | .psrl _ d c => c.mem?.toList ++ d.mem?.toList
   | .vpsll _ d s c | .vpsrl _ d s c => c.mem?.toList ++ d.mem?.toList ++ s.mem?.toList
-  | .vmovIn _ _ s => s.mem?.toList
-  | .vmovOut _ d _ => d.mem?.toList
+  | .vmovIn _ _ s | .movToAvx _ _ s => s.mem?.toList
+  | .vmovOut _ d _ | .movFromAvx _ d _ => d.mem?.toList
   | .vmovq _ _ | .vzeroupper => []
 
 /-- The memory operand a `67` prefix (a 32-bit address size) applies to: the one the operation's
@@ -83,15 +84,16 @@ def _root_.AvxOperation.mem32? {w} : AvxOperation w → Option AddrExpr
   | .movdqu d s | .movdqa d s | .padd _ d s | .pshufb d s | .pand d s | .pandn d s | .por d s
   | .pxor d s | .punpckl _ d s | .punpckh _ d s | .pshufd d s _ | .palignr d s _ | .pblendw d s _
   | .vmovdqu d s | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s | .vmovdqu32 d s
-  | .vmovdqa32 d s | .vpror _ d s _ => avxMem? d s
+  | .vmovdqa32 d s | .vpror _ d s _ | .pcmpeq _ d s | .pclmulqdq d s _ => avxMem? d s
   | .vpadd _ d a b | .vpternlogd d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
   | .vpand d a b | .vpandn d a b | .vpor d a b | .vpxor d a b | .vpunpckl _ d a b
-  | .vpunpckh _ d a b | .vperm2i128 d a b _ => avxMem3? d a b
+  | .vpunpckh _ d a b | .vperm2i128 d a b _ | .vpcmpeq _ d a b | .vperm _ d a b
+  | .vpclmulqdq d a b _ => avxMem3? d a b
   | .vinserti64x4 d a b _ => avxMemIns? d a b
   | .psll _ d c | .psrl _ d c => psShiftMem? d c
   | .vpsll _ d s c | .vpsrl _ d s c => vshiftMem? d s c
-  | .vmovIn _ _ s => s.mem?
-  | .vmovOut _ d _ => d.mem?
+  | .vmovIn _ _ s | .movToAvx _ _ s => s.mem?
+  | .vmovOut _ d _ | .movFromAvx _ d _ => d.mem?
   | .vmovq _ _ | .vzeroupper => none
 
 /-! ## The ledger
@@ -118,6 +120,14 @@ def _root_.Operation.lockedXchg {w} : Operation w → Bool
 are not translated yet, so it has no encoder rows (`.unmapped`). -/
 def _root_.Operation.unmapped {w} : Operation w → Bool
   | .prefetch _ _ => true
+  | _ => false
+
+/-- **Gap** (GAPS.md, index, "Not mapped"). The vector constructors of kraken#393 and #395
+(`pclmulqdq`, `vpclmulqdq`, `movToAvx`, `movFromAvx`, `pcmpeq`, `vpcmpeq`, `vperm`): their spec
+forms are not connected yet, so they have no encoder rows (`.unmapped`). -/
+def _root_.AvxOperation.unmapped {w} : AvxOperation w → Bool
+  | .pclmulqdq .. | .vpclmulqdq .. | .movToAvx .. | .movFromAvx .. | .pcmpeq .. | .vpcmpeq ..
+  | .vperm .. => true
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of
@@ -180,6 +190,7 @@ def _root_.Instr.knownGap : Instr → Bool
     op.unmapped ||                                          -- gap: `prefetch`
     addrGap op.memOperands op.usesAddrSize op.mem32? aw     -- by address size, above
   | .avx aw w op =>
+    op.unmapped ||                                          -- gap: kraken#393, #395
     op.noLane ||                                            -- no encoding: byte lanes, `vprorb/w`
     op.noWidth w ||                                         -- no encoding: `vperm2i128` on xmm/zmm
     addrGap op.memOperands false op.mem32? aw               -- by address size, above

@@ -48,7 +48,8 @@ theorem shufMask_bits (j : Nat) (hj : j < 32) :
 
 /-- The spec's `SHUF` loop on 128 bits is Kraken's `shuffleDwords`. -/
 theorem Instr_SHUF_run (σ : St) (x : BitVec 128) (imm : BitVec 8) :
-    (Instr_SHUF_lanes 32 128 ⟨128, x⟩ ⟨8, imm⟩).run σ = .ok (⟨128, x.shuffleDwords imm⟩, σ) := by
+    (Instr_SHUF_lanes 32 128 ⟨128, x⟩ ⟨8, imm⟩).run σ = .ok (⟨128, x.shuffleDwords (w := .W128) imm⟩, σ) := by
+  rw [shuffleDwords_eq_N]
   simp only [Instr_SHUF_lanes, Isa.intRange, run_bind]
   simp (config := {decide := true}) [Isa.div, Isa.mod, Isa.Log2, Isa.Align_Down, List.range, List.range.loop,
     Outcome.bind, Isa.Zero]
@@ -59,7 +60,7 @@ theorem Instr_SHUF_run (σ : St) (x : BitVec 128) (imm : BitVec 8) :
   have hk0 : ∀ (n : Nat), ((n : Int) % 4 * 32).toNat = 32 * (n >>> 0 % 4) := by
     intro n; simp only [Nat.shiftRight_zero]; omega
   simp only [hk, hk0]
-  simp (config := {decide := true}) only [BitVec.shuffleDwords, BitVec.ofLanes, BitVec.lane, List.range,
+  simp (config := {decide := true}) only [BitVec.shuffleDwordsN, BitVec.ofLaneFn, BitVec.lane, List.range,
     List.range.loop, List.foldl]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
@@ -289,20 +290,21 @@ theorem pshufd32_proved (c : ConstExpr) {v : AvxWidth} (dst : AvxDst v) (src : A
 
 /-! ## `pshufb` -/
 
-/-- A spec loop that sets byte `n` of a 128-bit zero to `r n`, for `n < 16`, is `BitVec.ofLanes`. -/
+/-- A spec loop that sets byte `n` of a 128-bit zero to `r n`, for `n < 16`, is `BitVec.ofLaneFn`. -/
 theorem sliceFold_ofLanes (r : Int → Bits) (f : Nat → BitVec 8) (h : ∀ n : Nat, n < 16 → (r n).v.setWidth 8 = f n) :
     (List.range 16).foldl (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * 8) 8 (r ((0 : Int) + i)))
-      (⟨128, 0#128⟩ : Bits) = ⟨128, BitVec.ofLanes 128 8 f⟩ := by
+      (⟨128, 0#128⟩ : Bits) = ⟨128, BitVec.ofLaneFn 128 8 f⟩ := by
   obtain ⟨v, hv, hb⟩ := getLsbD_sliceFold 128 8 (by decide) 8 rfl r 16
   rw [hv]
   congr 1
   apply BitVec.eq_of_getLsbD_eq
   intro b hb128
-  rw [hb, BitVec.ofLanes, getLsbD_laneFold 128 8 (by decide), h (b / 8) (by omega)]
+  rw [hb, BitVec.ofLaneFn, getLsbD_laneFold 128 8 (by decide), h (b / 8) (by omega)]
 
 /-- The spec's `SHUFB` loop on 128 bits is Kraken's `shuffleBytes`. -/
 theorem Instr_SHUFB_run (σ : St) (x y : BitVec 128) :
-    (Instr_SHUFB_lanes 8 128 ⟨128, x⟩ ⟨128, y⟩).run σ = .ok (⟨128, x.shuffleBytes y⟩, σ) := by
+    (Instr_SHUFB_lanes 8 128 ⟨128, x⟩ ⟨128, y⟩).run σ = .ok (⟨128, x.shuffleBytes (w := .W128) y⟩, σ) := by
+  rw [shuffleBytes_eq_N]
   have hp2 : ∀ (c : Prop) [Decidable c] (s : Bits) (a b : Int) (X Y : Bits),
       (if c then (pure (ForInStep.yield (Isa.setSlice s a b X)) : M (ForInStep Bits))
         else pure (ForInStep.yield (Isa.setSlice s a b Y))) =

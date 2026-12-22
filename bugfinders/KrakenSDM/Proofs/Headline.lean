@@ -120,7 +120,7 @@ theorem prord_of (w : AvxWidth) (dst : AvxDst w) (src : AvxRegOrMem w) (c : Cons
     (h : (dst.inScope && src.inScope && vprordOk val w dst src c) = true) : prordProved w dst src = true := by
   rcases dst with _ | _ <;> rcases src with _ | _ <;> simp_all [vprordOk, prordProved, AvxRegOrMem.inScope]
 
-theorem ins_of (w : AvxWidth) (dst : AvxDst w) (a : AvxRegOrMem w) (b : AvxRegOrMem .W256) (c : ConstExpr)
+theorem ins_of (w : AvxWidth) (dst : AvxDst .W512) (a : AvxRegOrMem .W512) (b : AvxRegOrMem .W256) (c : ConstExpr)
     (val : Val) (h : (dst.inScope && a.inScope && b.inScope && vinserti64x4Ok val w dst a b c) = true) :
     insProved w dst a b = true := by
   cases w <;> rcases dst with _ | _ <;> rcases a with _ | _ <;> rcases b with _ | _ <;>
@@ -377,7 +377,11 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
         rcases d with d | d | d <;> rcases s with s | s | s
         all_goals first | rfl | exact (not_encodable rfl h).elim
       case vzeroupper => cases w <;> rfl
-      case vinserti64x4 dst a b c => cases w <;> exact ins_of _ dst a b c val h
+      case vinserti64x4 dst a b c =>
+        cases w
+        case W128 => exact ins_of .W128 dst a b c val h
+        case W256 => exact ins_of .W256 dst a b c val h
+        case W512 => exact ins_of .W512 dst a b c val h
       all_goals exact absurd h Bool.false_ne_true
     all_goals exact absurd h Bool.false_ne_true
 

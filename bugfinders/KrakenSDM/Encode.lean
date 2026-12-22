@@ -1368,9 +1368,10 @@ def vshufpsRows (val : Val) (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem
 
 /-- The rows of AVX-512 `vinserti64x4 dst, src1, src2, imm8` (`EVEX.512.66.0F3A.W1 3A /r ib`): `dst`
 in `ModRM.reg`, `src1` in `EVEX.vvvv`, the 256-bit `src2` (a ymm register or memory) in
-`ModRM.r/m`. zmm only. -/
+`ModRM.r/m`. zmm only, and only for the instruction of width `.W512` (kraken#393 types the operands
+`.W512` at every width). -/
 def vinserti64x4Rows (val : Val) :
-    (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → AvxRegOrMem .W256 → ConstExpr → List Row
+    (aw : AvxWidth) → AvxDst .W512 → AvxRegOrMem .W512 → AvxRegOrMem .W256 → ConstExpr → List Row
   | .W512, .avx d, .avx a, .avx b, c =>
     match imm8Place val c with
     | some i => [evexRow .VINSERTI64X4_ZMMu64_MASKmskw_ZMMu64_YMMu64_IMM8_AVX512_MASK a.base.num
@@ -1744,7 +1745,8 @@ def _root_.AvxOperation.vex {w} : AvxOperation w → Bool
   | .vmovups .. | .vmovdqu .. | .vmovIn .. | .vmovOut .. | .vmovq .. | .vzeroupper | .vmovdqu32 ..
   | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlogd .. | .vmovaps .. | .vmovdqa ..
   | .vpshufb .. | .vshufps .. | .vpermi2 .. | .vinserti64x4 .. | .vpsll .. | .vpand .. | .vpandn ..
-  | .vpor .. | .vpxor .. | .vpunpckl .. | .vpunpckh .. | .vperm2i128 .. => true
+  | .vpor .. | .vpxor .. | .vpunpckl .. | .vpunpckh .. | .vperm2i128 .. | .vpcmpeq .. | .vperm ..
+  | .vpclmulqdq .. => true
   | _ => false
 
 /-- Whether `op` is a VEX instruction (`mulx`, `rorx`, `shlx`, `shrx`, `sarx`), which has no legacy

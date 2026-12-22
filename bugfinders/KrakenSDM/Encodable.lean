@@ -333,7 +333,8 @@ def vprordOk (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → 
 
 /-- AVX-512 `vinserti64x4` (`vinserti64x4Rows`): zmm registers as the destination and the first
 source, a ymm register or memory as the second, and an 8-bit immediate. -/
-def vinserti64x4Ok (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → AvxRegOrMem .W256 → ConstExpr → Bool
+def vinserti64x4Ok (val : Val) :
+    (aw : AvxWidth) → AvxDst .W512 → AvxRegOrMem .W512 → AvxRegOrMem .W256 → ConstExpr → Bool
   | .W512, .avx _, .avx _, .avx _, c => imm8Ok val c
   | .W512, .avx _, .avx _, .mem m, c => m.ok val && imm8Ok val c
   | _, _, _, _, _ => false

@@ -2398,7 +2398,7 @@ theorem vperm2i128_encodable (dst : AvxDst .W256) (a b : AvxRegOrMem .W256) (c :
       simp only [List.cons_append, List.nil_append] at this
       by_cases hd : d.num < 16 <;> by_cases hx : x.num < 16 <;> simp [hd, hx, this, ← hi]
 
-theorem vinserti64x4_encodable (aw : AvxWidth) (dst : AvxDst aw) (a : AvxRegOrMem aw) (b : AvxRegOrMem .W256)
+theorem vinserti64x4_encodable (aw : AvxWidth) (dst : AvxDst .W512) (a : AvxRegOrMem .W512) (b : AvxRegOrMem .W256)
     (c : ConstExpr) (val : Val) :
     (encodings (.avx .W64 aw (.vinserti64x4 dst a b c)) val).isEmpty =
       !((Instr.avx .W64 aw (.vinserti64x4 dst a b c)).inScope &&

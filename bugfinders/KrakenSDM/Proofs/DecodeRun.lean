@@ -1957,6 +1957,8 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
   case psrl => exact psShift_rows_ok false _ _ _ _ _
   case punpckl n _ _ => exact punpck_rows_ok false n _ _ _
   case punpckh n _ _ => exact punpck_rows_ok true n _ _ _
+  -- Not mapped yet (kraken#393, #395): no rows.
+  case movToAvx | movFromAvx | pcmpeq | pclmulqdq => intro r hr; cases hr
   all_goals cases hi
 
 theorem rows_ok64 (i : Instr) (val : Val) (hi : i.addr64 = true) : ∀ r ∈ rows i val, r.Ok := by

@@ -164,7 +164,10 @@ def avxCoverage : List (Name × Coverage) :=
    -- `padd`, `vpadd` and `vpermi2` are encoded and proved at every lane width; the shifts (`psll`,
    -- `psrl`, `vpsll`, `vpsrl`) at word, doubleword and quadword lanes, and `vpror` at doubleword and
    -- quadword lanes.
-   (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved), (`padd, .proved),
+   (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved),
+   -- Legacy `movd`/`movq` and `pcmpeq` (kraken#395): not translated yet.
+   (`movToAvx, .unmapped), (`movFromAvx, .unmapped),
+   (`padd, .proved), (`pcmpeq, .unmapped),
    (`pshufb, .proved),
    -- Legacy SSE2 bitwise and unpack operations (kraken#350, #352).
    (`pand, .proved), (`pandn, .proved), (`por, .proved), (`pxor, .proved),
@@ -178,14 +181,18 @@ def avxCoverage : List (Name × Coverage) :=
    -- No `VZEROUPPER`, `VPRORD` or `VPRORQ` form at the pin (intel/SDM#11); all have interim specs in
    -- `bugfinders/KrakenSDM/interim/`.
    (`vzeroupper, .proved), (`sha256rnds2, .proved), (`sha256msg1, .proved), (`sha256msg2, .proved),
-   (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpadd, .proved), (`vpror, .proved),
+   (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpadd, .proved),
+   -- `vpcmpeq` and `vperm` (kraken#395): not translated yet.
+   (`vpcmpeq, .unmapped), (`vperm, .unmapped), (`vpror, .proved),
    (`vpternlogd, .proved), (`vpshufb, .proved), (`vshufps, .proved),
    (`vpermi2, .proved), (`vinserti64x4, .proved),
    (`vpsll, .proved), (`vpsrl, .proved),
    -- AVX2 bitwise operations (kraken#350): VEX only, proved.
    (`vpand, .proved), (`vpandn, .proved), (`vpor, .proved), (`vpxor, .proved),
    -- AVX2 unpack and permute operations (kraken#352).
-   (`vpunpckl, .proved), (`vpunpckh, .proved), (`vperm2i128, .proved)]
+   (`vpunpckl, .proved), (`vpunpckh, .proved), (`vperm2i128, .proved),
+   -- Carry-less multiplication (kraken#393): not translated yet.
+   (`pclmulqdq, .unmapped), (`vpclmulqdq, .unmapped)]
 
 check_coverage opCoverage for Operation
 check_coverage avxCoverage for AvxOperation
@@ -343,7 +350,7 @@ def vpsrldProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → ConstExpr �
 
 /-- `Instr.proved` for AVX-512 `vinserti64x4` (EVEX, zmm only): the destination and the first source
 two of the 32 zmm registers, the second a ymm register or a 256-bit memory operand in scope. -/
-def insProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem .W256 → Bool
+def insProved : (w : AvxWidth) → AvxDst .W512 → AvxRegOrMem .W512 → AvxRegOrMem .W256 → Bool
   | .W512, .avx _, .avx _, .avx _ => true
   | .W512, .avx _, .avx _, .mem m => m.inScope
   | _, _, _, _ => false
