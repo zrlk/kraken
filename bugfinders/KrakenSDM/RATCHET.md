@@ -180,8 +180,6 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
     (`Proofs/String.lean`) proves that case wherever `ECX` is nonzero, as a standalone theorem.
   - `xchg` (`.partial`): between registers only; with a memory operand it locks implicitly, and
     the spec's locked access is not connected to Kraken's `rmw` effect (GAP-3).
-  - `movToAvx`, `movFromAvx`, `pcmpeq`, `vpcmpeq` (kraken#395) (`.unmapped`): their spec forms are
-    not connected yet, so the encoder has no rows for them (GAPS.md, "Not mapped").
   - The packed shifts `psll`, `psrl`, `vpsll`, `vpsrl` (`.proved`, kraken#350) at byte lanes, and
     `vpror` at byte and word lanes: no encoding (outside `Instr.inScope`; GAPS.md, "Not mapped").
     Every other lane width is proved.

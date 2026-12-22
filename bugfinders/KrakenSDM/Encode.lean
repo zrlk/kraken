@@ -1030,6 +1030,34 @@ def vmovOutRows : (aw : AvxWidth) → (n : Width) → Dst n → AvxReg aw → Li
       [.reg s.num false false, .evexMem .VMOVQ_MEMu64_XMMu64_AVX512_0 m]]
   | _, _, _, _ => []
 
+/-- The rows of SSE2 `movd`/`movq` into `xmm0`..`xmm15` from a 32- or 64-bit register (`66 0F 6E
+/r`, `66 REX.W 0F 6E /r`) or memory operand (`66 0F 6E /r`; from 64-bit memory `F3 0F 7E /r`, as
+assemblers emit). Registers 16 to 31 need EVEX, which only `vmovd`/`vmovq` have. -/
+def movToAvxRows : (aw : AvxWidth) → (n : Width) → AvxReg aw → RegOrMem n → List Row
+  | _, .W32, .xmm d, .reg (.low r _) =>
+    if d.num < 16 then [row0 .MOVD_XMMdq_GPR32_0 [.reg d.num false false, .rmReg r.num false false]] else []
+  | _, .W64, .xmm d, .reg (.low r _) =>
+    if d.num < 16 then [row .W64 .MOVQ_XMMdq_GPR64 [.reg d.num false false, .rmReg r.num false false]] else []
+  | _, .W32, .xmm d, .mem m =>
+    if d.num < 16 then [row0 .MOVD_XMMdq_MEMd_1 [.reg d.num false false, .rmMem m]] else []
+  | _, .W64, .xmm d, .mem m =>
+    if d.num < 16 then [(row0 .MOVQ_XMMdq_MEMq_0F7E_1 [.reg d.num false false, .rmMem m]).withRep .f3] else []
+  | _, _, _, _ => []
+
+/-- The rows of SSE2 `movd`/`movq` out of `xmm0`..`xmm15` into a 32- or 64-bit register (`66 0F 7E
+/r`, `66 REX.W 0F 7E /r`) or memory operand (`66 0F 7E /r`; to 64-bit memory `66 0F D6 /r`, as
+assemblers emit). -/
+def movFromAvxRows : (aw : AvxWidth) → (n : Width) → Dst n → AvxReg aw → List Row
+  | _, .W32, .reg (.low r _), .xmm s =>
+    if s.num < 16 then [row0 .MOVD_GPR32_XMMd_0 [.reg s.num false false, .rmReg r.num false false]] else []
+  | _, .W64, .reg (.low r _), .xmm s =>
+    if s.num < 16 then [row .W64 .MOVQ_GPR64_XMMq [.reg s.num false false, .rmReg r.num false false]] else []
+  | _, .W32, .mem m, .xmm s =>
+    if s.num < 16 then [row0 .MOVD_MEMd_XMMd_1 [.reg s.num false false, .rmMem m]] else []
+  | _, .W64, .mem m, .xmm s =>
+    if s.num < 16 then [row0 .MOVQ_MEMq_XMMq_0FD6_1 [.reg s.num false false, .rmMem m]] else []
+  | _, _, _, _ => []
+
 /-- The rows of AVX `vmovq xmm, xmm`, for `xmm0`..`xmm15`: `VEX.128.F3.0F 7E /r` with the destination
 in `ModRM.reg`, or `VEX.128.66.0F D6 /r` with it in `ModRM.r/m` (the assembler picks the one that
 allows the two-byte `C5` prefix); with a register from 16 to 31, `EVEX.128.F3.0F.W1 7E /r` (as the
@@ -1965,6 +1993,14 @@ def paddRows : Width → (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → Li
   | .W32, aw, dst, src => padddRows aw dst src
   | .W64, aw, dst, src => psRows .PADDQ_XMMdq_XMMdq .PADDQ_XMMdq_MEMdq aw dst src
 
+/-- The rows of `pcmpeq n dst, src`: SSE2 `pcmpeqb`, `pcmpeqw`, `pcmpeqd` (`66 0F 74`/`75`/`76 /r`)
+and SSE4.1 `pcmpeqq` (`66 0F 38 29 /r`), for `xmm0`..`xmm15`. -/
+def pcmpeqRows : Width → (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → List Row
+  | .W8, aw, dst, src => psRows .PCMPEQB_XMMdq_XMMdq .PCMPEQB_XMMdq_MEMdq aw dst src
+  | .W16, aw, dst, src => psRows .PCMPEQW_XMMdq_XMMdq .PCMPEQW_XMMdq_MEMdq aw dst src
+  | .W32, aw, dst, src => psRows .PCMPEQD_XMMdq_XMMdq .PCMPEQD_XMMdq_MEMdq aw dst src
+  | .W64, aw, dst, src => psRows .PCMPEQQ_XMMdq_XMMdq .PCMPEQQ_XMMdq_MEMdq aw dst src
+
 /-- `vpaddb dst, src1, src2` (`VEX.128/256.66.0F.WIG FC /r`, `EVEX.128/256/512.66.0F.WIG FC /r`;
 the EVEX forms need AVX512BW, which the spec does not check). -/
 def Avx3Forms.vpaddb : Avx3Forms where
@@ -2046,6 +2082,19 @@ def Vex3Forms.vpor : Vex3Forms :=
 /-- AVX2 `vpxor` (`VEX.128/256.66.0F.WIG EF /r`). -/
 def Vex3Forms.vpxor : Vex3Forms :=
   ⟨.VPXOR_XMMdq_XMMdq_XMMdq, .VPXOR_XMMdq_XMMdq_MEMdq, .VPXOR_YMMqq_YMMqq_YMMqq, .VPXOR_YMMqq_YMMqq_MEMqq⟩
+
+/-- The VEX forms of `vpcmpeq n` (`VEX.128/256.66.0F.WIG 74`/`75`/`76 /r`, `VEX.128/256.66.0F38.WIG
+29 /r` for quadwords; the ymm forms are AVX2). VEX only: the EVEX `vpcmpeq*` write a mask register,
+which Kraken's vector destination is not. -/
+def Vex3Forms.vpcmpeq : Width → Vex3Forms
+  | .W8 => ⟨.VPCMPEQB_XMMdq_XMMdq_XMMdq, .VPCMPEQB_XMMdq_XMMdq_MEMdq, .VPCMPEQB_YMMqq_YMMqq_YMMqq,
+      .VPCMPEQB_YMMqq_YMMqq_MEMqq⟩
+  | .W16 => ⟨.VPCMPEQW_XMMdq_XMMdq_XMMdq, .VPCMPEQW_XMMdq_XMMdq_MEMdq, .VPCMPEQW_YMMqq_YMMqq_YMMqq,
+      .VPCMPEQW_YMMqq_YMMqq_MEMqq⟩
+  | .W32 => ⟨.VPCMPEQD_XMMdq_XMMdq_XMMdq, .VPCMPEQD_XMMdq_XMMdq_MEMdq, .VPCMPEQD_YMMqq_YMMqq_YMMqq,
+      .VPCMPEQD_YMMqq_YMMqq_MEMqq⟩
+  | .W64 => ⟨.VPCMPEQQ_XMMdq_XMMdq_XMMdq, .VPCMPEQQ_XMMdq_XMMdq_MEMdq, .VPCMPEQQ_YMMqq_YMMqq_YMMqq,
+      .VPCMPEQQ_YMMqq_YMMqq_MEMqq⟩
 
 /-- The rows of `vpror n dst, src, imm8`: `vprord`'s (`vprordRows`) for 32-bit lanes, `vprorq`'s
 (`vprorqRows`) for 64; byte and word lanes have no encoding. -/
@@ -2394,6 +2443,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.psll n dst c) => rows32 (psShiftMem? dst c) (psShiftRows true val n aw dst c)
   | .avx .W32 aw (.psrl n dst c) => rows32 (psShiftMem? dst c) (psShiftRows false val n aw dst c)
   | .avx .W64 aw (.padd n dst src) => paddRows n aw dst src
+  | .avx .W64 aw (.pcmpeq n dst src) => pcmpeqRows n aw dst src
   -- SSE2 `pand`, `pandn`, `por`, `pxor` (`66 0F DB`/`DF`/`EB`/`EF /r`), and their AVX2 forms.
   | .avx .W64 aw (.pand dst src) => psRows .PAND_XMMdq_XMMdq .PAND_XMMdq_MEMdq aw dst src
   | .avx .W64 aw (.pandn dst src) => psRows .PANDN_XMMdq_XMMdq .PANDN_XMMdq_MEMdq aw dst src
@@ -2403,6 +2453,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W64 aw (.vpandn dst a b) => vex3Rows .vpandn aw dst a b
   | .avx .W64 aw (.vpor dst a b) => vex3Rows .vpor aw dst a b
   | .avx .W64 aw (.vpxor dst a b) => vex3Rows .vpxor aw dst a b
+  | .avx .W64 aw (.vpcmpeq n dst a b) => vex3Rows (.vpcmpeq n) aw dst a b
   | .avx .W64 aw (.movdqa dst src) => SseMov.movdqa.rows aw dst src
   | .avx .W64 aw (.movups dst src) => SseMov.movups.rows aw dst src
   | .avx .W64 aw (.movaps dst src) => SseMov.movaps.rows aw dst src
@@ -2413,6 +2464,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W64 aw (.vmovdqa dst src) => vmovdqaRows aw dst src
   | .avx .W64 aw (.vmovIn n d src) => vmovInRows aw n d src
   | .avx .W64 aw (.vmovOut n dst s) => vmovOutRows aw n dst s
+  | .avx .W64 aw (.movToAvx n d src) => movToAvxRows aw n d src
+  | .avx .W64 aw (.movFromAvx n dst s) => movFromAvxRows aw n dst s
   | .avx .W64 aw (.vmovq d s) => vmovqRows aw d s
   | .avx .W64 aw (.vpadd n dst a b) => vpaddRows n aw dst a b
   | .avx .W64 aw (.vpsrl n dst src c) => vpsrlRows val n aw dst src c
@@ -2455,6 +2508,7 @@ def rows (i : Instr) (val : Val) : List Row :=
     psRows .SHA256RNDS2_XMMi32_XMMi32_SHA .SHA256RNDS2_XMMi32_MEMi32_SHA .W128 dst src
   -- Legacy SSE at a 32-bit address size: the rows at 64 bits with a `67` (`rows32`).
   | .avx .W32 aw (.padd n dst src) => rows32 (avxMem? dst src) (paddRows n aw dst src)
+  | .avx .W32 aw (.pcmpeq n dst src) => rows32 (avxMem? dst src) (pcmpeqRows n aw dst src)
   | .avx .W32 aw (.pand dst src) => rows32 (avxMem? dst src) (psRows .PAND_XMMdq_XMMdq .PAND_XMMdq_MEMdq aw dst src)
   | .avx .W32 aw (.pandn dst src) => rows32 (avxMem? dst src) (psRows .PANDN_XMMdq_XMMdq .PANDN_XMMdq_MEMdq aw dst src)
   | .avx .W32 aw (.por dst src) => rows32 (avxMem? dst src) (psRows .POR_XMMdq_XMMdq .POR_XMMdq_MEMdq aw dst src)
@@ -2463,6 +2517,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.vpandn dst a b) => rows32 (avxMem3? dst a b) (vex3Rows .vpandn aw dst a b)
   | .avx .W32 aw (.vpor dst a b) => rows32 (avxMem3? dst a b) (vex3Rows .vpor aw dst a b)
   | .avx .W32 aw (.vpxor dst a b) => rows32 (avxMem3? dst a b) (vex3Rows .vpxor aw dst a b)
+  | .avx .W32 aw (.vpcmpeq n dst a b) => rows32 (avxMem3? dst a b) (vex3Rows (.vpcmpeq n) aw dst a b)
   | .avx .W32 aw (.movdqa dst src) => rows32 (avxMem? dst src) (SseMov.movdqa.rows aw dst src)
   | .avx .W32 aw (.movups dst src) => rows32 (avxMem? dst src) (SseMov.movups.rows aw dst src)
   | .avx .W32 aw (.movaps dst src) => rows32 (avxMem? dst src) (SseMov.movaps.rows aw dst src)
@@ -2497,6 +2552,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.vinserti64x4 dst a b c) => rows32 (avxMemIns? dst a b) (vinserti64x4Rows val aw dst a b c)
   | .avx .W32 aw (.vmovIn n d src) => rows32 src.mem? (vmovInRows aw n d src)
   | .avx .W32 aw (.vmovOut n dst s) => rows32 dst.mem? (vmovOutRows aw n dst s)
+  | .avx .W32 aw (.movToAvx n d src) => rows32 src.mem? (movToAvxRows aw n d src)
+  | .avx .W32 aw (.movFromAvx n dst s) => rows32 dst.mem? (movFromAvxRows aw n dst s)
   | _ => []
 
 /-- A row's encodings: with the shortest displacement, and with a 32-bit one if that differs. -/

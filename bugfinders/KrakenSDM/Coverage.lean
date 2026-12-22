@@ -165,9 +165,9 @@ def avxCoverage : List (Name × Coverage) :=
    -- `psrl`, `vpsll`, `vpsrl`) at word, doubleword and quadword lanes, and `vpror` at doubleword and
    -- quadword lanes.
    (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved),
-   -- Legacy `movd`/`movq` and `pcmpeq` (kraken#395): not translated yet.
-   (`movToAvx, .unmapped), (`movFromAvx, .unmapped),
-   (`padd, .proved), (`pcmpeq, .unmapped),
+   -- Legacy `movd`/`movq` and `pcmpeq` (kraken#395).
+   (`movToAvx, .proved), (`movFromAvx, .proved),
+   (`padd, .proved), (`pcmpeq, .proved),
    (`pshufb, .proved),
    -- Legacy SSE2 bitwise and unpack operations (kraken#350, #352).
    (`pand, .proved), (`pandn, .proved), (`por, .proved), (`pxor, .proved),
@@ -182,9 +182,9 @@ def avxCoverage : List (Name × Coverage) :=
    -- `bugfinders/KrakenSDM/interim/`.
    (`vzeroupper, .proved), (`sha256rnds2, .proved), (`sha256msg1, .proved), (`sha256msg2, .proved),
    (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpadd, .proved),
-   -- `vpcmpeq` (kraken#395): not translated yet. `vperm` (kraken#395): encoded and proved at every
-   -- lane width (`vpermd`/`vpermq` have no xmm form).
-   (`vpcmpeq, .unmapped), (`vperm, .proved), (`vpror, .proved),
+   -- `vpcmpeq` (kraken#395, VEX only). `vperm` (kraken#395): encoded and proved at every lane width
+   -- (`vpermd`/`vpermq` have no xmm form).
+   (`vpcmpeq, .proved), (`vperm, .proved), (`vpror, .proved),
    (`vpternlogd, .proved), (`vpshufb, .proved), (`vshufps, .proved),
    (`vpermi2, .proved), (`vinserti64x4, .proved),
    (`vpsll, .proved), (`vpsrl, .proved),
@@ -326,6 +326,20 @@ def vmovOutProved : (n : Width) → Dst n → AvxReg .W128 → Bool
   | n, .mem m, .xmm _ => (n == .W32 || n == .W64) && m.inScope
   | _, _, _ => false
 
+/-- `Instr.proved` for SSE2 `movd`/`movq` into `xmm0`..`xmm15` from a 32- or 64-bit register or
+memory. -/
+def sseMovInProved : (n : Width) → AvxReg .W128 → RegOrMem n → Bool
+  | n, .xmm d, .reg (.low _ _) => (n == .W32 || n == .W64) && d.num < 16
+  | n, .xmm d, .mem m => (n == .W32 || n == .W64) && d.num < 16 && m.inScope
+  | _, _, _ => false
+
+/-- `Instr.proved` for SSE2 `movd`/`movq` out of `xmm0`..`xmm15` into a 32- or 64-bit register or
+memory. -/
+def sseMovOutProved : (n : Width) → Dst n → AvxReg .W128 → Bool
+  | n, .reg (.low _ _), .xmm s => (n == .W32 || n == .W64) && s.num < 16
+  | n, .mem m, .xmm s => (n == .W32 || n == .W64) && s.num < 16 && m.inScope
+  | _, _, _ => false
+
 /-- `Instr.proved` for AVX `vpaddd` on any of the 32 registers at every vector length (VEX for xmm
 and ymm registers 0 to 15, EVEX elsewhere), the last source also memory. -/
 def vpadddProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem w → Bool
@@ -386,6 +400,7 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | .W128, .padd _ (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
   | .W128, .padd _ (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
   | .W128, .pand dst src | .W128, .pandn dst src | .W128, .por dst src | .W128, .pxor dst src => xmmShape dst src
+  | .W128, .pcmpeq _ dst src => xmmShape dst src
   | .W128, .movdqa (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
   | .W128, .movdqa (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
   | .W128, .movdqa (.mem m) (.avx (.xmm s)) => s.num < 16 && m.inScope
@@ -428,8 +443,11 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | w, .psll n dst c | w, .psrl n dst c => shiftLane n && sseShiftProved w dst c
   | .W128, .vmovIn n d src => vmovInProved n d src
   | .W128, .vmovOut n dst s => vmovOutProved n dst s
+  | .W128, .movToAvx n d src => sseMovInProved n d src
+  | .W128, .movFromAvx n dst s => sseMovOutProved n dst s
   | w, .vpadd _ dst a b => vpadddProved w dst a b
   | w, .vpand dst a b | w, .vpandn dst a b | w, .vpor dst a b | w, .vpxor dst a b => vex3Proved w dst a b
+  | w, .vpcmpeq _ dst a b => vex3Proved w dst a b
   | w, .vpsrl .W32 dst src (.imm8 c) => vpsrldProved w dst src c
   | w, .vpsrl n dst src c | w, .vpsll n dst src c => shiftLane n && vshiftProved w dst src c
   | _, .vzeroupper => true
@@ -550,6 +568,10 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   prefix), every operand `AddrExpr.inScope32` admits;
 - AVX2 `vpand`, `vpandn`, `vpor` and `vpxor` (VEX) on xmm and ymm registers 0 to 15, the last source a
   register or a memory operand in scope, likewise; from memory also at a 32-bit address size;
+- `vpcmpeq` (VEX, every lane width) likewise (kraken#395), and legacy `pcmpeq` (SSE2, SSE4.1 for
+  quadwords) as `pand`;
+- SSE2 `movd`/`movq` (kraken#395) between `xmm0`..`xmm15` and a 32- or 64-bit register or a memory
+  operand in scope; to and from memory also at a 32-bit address size;
 - AVX `vpsrld` by an immediate, on any of the 32 registers at every vector length (VEX for xmm and
   ymm registers 0 to 15, EVEX elsewhere), from a register or a memory operand in scope (EVEX),
   likewise; from memory also at a 32-bit address size (`67` before the EVEX prefix), every operand
@@ -613,10 +635,10 @@ def _root_.Instr.proved : Instr → Bool
   | .regular .W32 _ (.shl dst _) | .regular .W32 _ (.shr dst _) | .regular .W32 _ (.sar dst _)
   | .regular .W32 _ (.rol dst _) | .regular .W32 _ (.ror dst _)
   | .regular .W32 _ (.rcl dst _) | .regular .W32 _ (.rcr dst _) => memInScope32 dst.mem?
-  | .avx .W32 _ (.vmovIn _ _ src) => memInScope32 src.mem?
-  | .avx .W32 _ (.vmovOut _ dst _) => memInScope32 dst.mem?
+  | .avx .W32 _ (.vmovIn _ _ src) | .avx .W32 _ (.movToAvx _ _ src) => memInScope32 src.mem?
+  | .avx .W32 _ (.vmovOut _ dst _) | .avx .W32 _ (.movFromAvx _ dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.shld dst _ _) | .regular .W32 _ (.shrd dst _ _) => memInScope32 dst.mem?
-  | .avx .W32 _ (.padd _ dst src) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.padd _ dst src) | .avx .W32 _ (.pcmpeq _ dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.pand dst src) | .avx .W32 _ (.pandn dst src) | .avx .W32 _ (.por dst src)
   | .avx .W32 _ (.pxor dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.movdqa dst src) | .avx .W32 _ (.movups dst src)
@@ -639,7 +661,7 @@ def _root_.Instr.proved : Instr → Bool
   | .avx .W32 _ (.vpadd _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpternlogd dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpand dst a b) | .avx .W32 _ (.vpandn dst a b) | .avx .W32 _ (.vpor dst a b)
-  | .avx .W32 _ (.vpxor dst a b) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpxor dst a b) | .avx .W32 _ (.vpcmpeq _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 w (.vperm n dst a b) => permWidth n w && memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpshufb dst a b)
@@ -714,7 +736,10 @@ def provedWitnesses : List Instr :=
    v (.vpand x0 x1 x2), v (.vpandn x0 x1 x2), v (.vpor x0 x1 x2), v (.vpxor x0 x1 x2),
    v (.vpunpckl .W32 x0 x1 x2), v (.vpunpckh .W32 x0 x1 x2),
    .avx .W64 .W256 (.vperm2i128 (.avx (.ymm .mm0)) (.avx (.ymm .mm1)) (.avx (.ymm .mm2)) k),
-   v (.pclmulqdq x0 x1 k), v (.vpclmulqdq x0 x1 x2 k)]
+   v (.pclmulqdq x0 x1 k), v (.vpclmulqdq x0 x1 x2 k),
+   v (.movToAvx .W32 (.xmm .mm0) (.reg (.low .rax .W32))),
+   v (.movFromAvx .W32 (.reg (.low .rax .W32)) (.xmm .mm0)), v (.pcmpeq .W8 x0 x1),
+   v (.vpcmpeq .W8 x0 x1 x2)]
 
 /-- A witness is in scope, encodable and proved. -/
 def witnessOk (i : Instr) : Bool := i.inScope && i.isEncodable witnessVal && i.proved

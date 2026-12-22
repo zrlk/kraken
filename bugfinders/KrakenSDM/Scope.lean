@@ -122,11 +122,9 @@ def _root_.Operation.unmapped {w} : Operation w → Bool
   | .prefetch _ _ => true
   | _ => false
 
-/-- **Gap** (GAPS.md, index, "Not mapped"). The vector constructors of kraken#393 and #395
-(`movToAvx`, `movFromAvx`, `pcmpeq`, `vpcmpeq`): their spec forms are not connected yet, so they
-have no encoder rows (`.unmapped`). -/
+/-- **Gap** (GAPS.md, index, "Not mapped"). Vector constructors whose spec forms are not connected
+yet, so they have no encoder rows (`.unmapped`): none at present. -/
 def _root_.AvxOperation.unmapped {w} : AvxOperation w → Bool
-  | .movToAvx .. | .movFromAvx .. | .pcmpeq .. | .vpcmpeq .. => true
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of

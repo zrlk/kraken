@@ -68,6 +68,8 @@ public import KrakenSDM.Proofs.EvexProrq
 public import KrakenSDM.Proofs.ShiftSse
 public import KrakenSDM.Proofs.ShiftVex
 public import KrakenSDM.Proofs.ShiftEvex
+public import KrakenSDM.Proofs.MovdSse
+public import KrakenSDM.Proofs.VexPcmpeq
 
 /-!
 # Everything `Instr.proved` admits is proved
@@ -849,6 +851,28 @@ theorem vmovOut_proved (n : Width) (dst : Dst n) (s : AvxReg .W128) (h : avxProv
     · exact ⟨vmovOut_mem_matches _ _ _ hs, vmovOut_mem_placeable _ hn _ _ hs⟩
     · exact ⟨vmovOut_mem_matchesE _ hn _ _ hs, vmovOut_mem_placeableE _ hn _ _ hs⟩
 
+/-- Every SSE2 `movd`/`movq` into `xmm` that `avxProved` admits. -/
+theorem movToAvx_proved (n : Width) (d : AvxReg .W128) (src : RegOrMem n)
+    (h : avxProved .W128 (.movToAvx n d src)) :
+    MatchesSDM (.avx .W64 .W128 (.movToAvx n d src)) ∧ Placeable (.avx .W64 .W128 (.movToAvx n d src)) := by
+  rw [show avxProved .W128 (.movToAvx n d src) = sseMovInProved n d src from rfl] at h
+  cases d with | xmm d => ?_
+  rcases src with (⟨r, _⟩ | _ | _ | _ | _) | m <;>
+    simp only [sseMovInProved, Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true, decide_eq_true_eq] at h
+  · exact ⟨movToAvx_gpr_matches _ _ _, movToAvx_gpr_placeable _ (width_3264 h.1) _ h.2 _⟩
+  · exact ⟨movToAvx_mem_matchesA (.inr rfl) _ _ _, movToAvx_mem_placeable _ (width_3264 h.1.1) _ h.1.2 _⟩
+
+/-- Every SSE2 `movd`/`movq` out of `xmm` that `avxProved` admits. -/
+theorem movFromAvx_proved (n : Width) (dst : Dst n) (s : AvxReg .W128)
+    (h : avxProved .W128 (.movFromAvx n dst s)) :
+    MatchesSDM (.avx .W64 .W128 (.movFromAvx n dst s)) ∧ Placeable (.avx .W64 .W128 (.movFromAvx n dst s)) := by
+  rw [show avxProved .W128 (.movFromAvx n dst s) = sseMovOutProved n dst s from rfl] at h
+  cases s with | xmm s => ?_
+  rcases dst with (⟨r, _⟩ | _ | _ | _ | _) | m <;>
+    simp only [sseMovOutProved, Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true, decide_eq_true_eq] at h
+  · exact ⟨movFromAvx_gpr_matches _ _ _, movFromAvx_gpr_placeable _ (width_3264 h.1) _ _ h.2⟩
+  · exact ⟨movFromAvx_mem_matchesA (.inr rfl) _ _ _, movFromAvx_mem_placeable _ (width_3264 h.1.1) _ _ h.1.2⟩
+
 /-- Every `vmovq xmm, xmm` (VEX or EVEX). -/
 theorem vmovq_proved (d s : AvxReg .W128) (h : avxProved .W128 (.vmovq d s)) :
     MatchesSDM (.avx .W64 .W128 (.vmovq d s)) ∧ Placeable (.avx .W64 .W128 (.vmovq d s)) := by
@@ -1172,6 +1196,11 @@ theorem proved_matches_avx32 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case vpsll n dst src c => exact vsh32_proved true n _ dst src c h
   case vmovIn => exact vmovIn32_proved _ _ _
   case vmovOut => exact vmovOut32_proved _ _ _
+  case movToAvx => exact movToAvx32_proved _ _ _
+  case movFromAvx => exact movFromAvx32_proved _ _ _
+  case pcmpeq n dst src => exact pcmpeq32_proved n dst src
+  case vpcmpeq n _ _ _ =>
+    exact vex3_32_proved (VexBin.vpcmpeq_ok n) (fun w d a m _ hV => vex3Rows_m_nil _ w d a m hV) _ _ _ _
   all_goals exact absurd h Bool.false_ne_true
 
 theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.avx .W64 w op).proved) :
@@ -1238,6 +1267,9 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
       (fun _ _ h1 => ⟨movdqu_mr_matches (.inr rfl) _ _, movdqu_mr_placeable _ _ h1⟩) dst src (shapeOf h dst src)
   case vmovIn n d src => exact vmovIn_proved n d src h
   case vmovOut n dst s => exact vmovOut_proved n dst s h
+  case movToAvx n d src => exact movToAvx_proved n d src h
+  case movFromAvx n dst s => exact movFromAvx_proved n dst s h
+  case pcmpeq n dst src => exact pcmpeq_proved n dst src (shapeOf h dst src)
   case vmovq d s => exact vmovq_proved d s h
   case vpadd n dst a b =>
     cases n
@@ -1262,6 +1294,7 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case vpandn dst a b => exact vex3_proved VexBin.vpandn_ok _ dst a b h
   case vpor dst a b => exact vex3_proved VexBin.vpor_ok _ dst a b h
   case vpxor dst a b => exact vex3_proved VexBin.vpxor_ok _ dst a b h
+  case vpcmpeq n dst a b => exact vex3_proved (VexBin.vpcmpeq_ok n) _ dst a b h
   case vpshufb dst a b => exact vpshufb_proved _ dst a b h
   case vshufps dst a b c => exact vshufps_proved _ dst a b c h
   case vpclmulqdq dst a b c => exact vpclmulqdq_proved _ dst a b c h
@@ -1288,6 +1321,7 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
        case vpandn dst a b => exact vex3_proved VexBin.vpandn_ok _ dst a b h
        case vpor dst a b => exact vex3_proved VexBin.vpor_ok _ dst a b h
        case vpxor dst a b => exact vex3_proved VexBin.vpxor_ok _ dst a b h
+       case vpcmpeq n dst a b => exact vex3_proved (VexBin.vpcmpeq_ok n) _ dst a b h
        case vpshufb dst a b => exact vpshufb_proved _ dst a b h
        case vshufps dst a b c => exact vshufps_proved _ dst a b c h
        case vpclmulqdq dst a b c => exact vpclmulqdq_proved _ dst a b c h
