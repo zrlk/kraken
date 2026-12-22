@@ -137,17 +137,17 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W64 _ .nop => true
   -- Kraken's generalized vector operations: only the lane widths (and shift counts) the encoder
   -- knows (`vprorRows`, ...); `padd` and `vpadd` at every lane width.
-  | .avx .W64 _ (.padd _ dst src) => dst.inScope && src.inScope
+  | .avx .W64 _ (.padd _ dst src) | .avx .W64 _ (.pcmpeq _ dst src) => dst.inScope && src.inScope
   | .avx .W64 _ (.pand dst src) | .avx .W64 _ (.pandn dst src) | .avx .W64 _ (.por dst src)
   | .avx .W64 _ (.pxor dst src) => dst.inScope && src.inScope
   | .avx .W64 _ (.vpand dst a b) | .avx .W64 _ (.vpandn dst a b) | .avx .W64 _ (.vpor dst a b)
-  | .avx .W64 _ (.vpxor dst a b) => dst.inScope && a.inScope && b.inScope
+  | .avx .W64 _ (.vpxor dst a b) | .avx .W64 _ (.vpcmpeq _ dst a b) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.movdqa dst src) | .avx .W64 _ (.movups dst src) | .avx .W64 _ (.movaps dst src)
   | .avx .W64 _ (.movdqu dst src) => dst.inScope && src.inScope
   | .avx .W64 _ (.vmovdqu dst src) | .avx .W64 _ (.vmovups dst src) => dst.inScope && src.inScope
   | .avx .W64 _ (.vmovaps dst src) | .avx .W64 _ (.vmovdqa dst src) => dst.inScope && src.inScope
-  | .avx .W64 _ (.vmovIn _ _ src) => src.inScope
-  | .avx .W64 _ (.vmovOut _ dst _) => dst.inScope
+  | .avx .W64 _ (.vmovIn _ _ src) | .avx .W64 _ (.movToAvx _ _ src) => src.inScope
+  | .avx .W64 _ (.vmovOut _ dst _) | .avx .W64 _ (.movFromAvx _ dst _) => dst.inScope
   | .avx .W64 _ (.vmovq _ _) => true
   | .avx .W64 _ (.vpadd _ dst a b) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.vpsrl n dst src c) | .avx .W64 _ (.vpsll n dst src c) =>
@@ -196,14 +196,14 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W32 _ (.shl dst _) | .regular .W32 _ (.shr dst _) | .regular .W32 _ (.sar dst _)
   | .regular .W32 _ (.rol dst _) | .regular .W32 _ (.ror dst _)
   | .regular .W32 _ (.rcl dst _) | .regular .W32 _ (.rcr dst _) => memInScope32 dst.mem?
-  | .avx .W32 _ (.vmovIn _ _ src) => memInScope32 src.mem?
-  | .avx .W32 _ (.vmovOut _ dst _) => memInScope32 dst.mem?
+  | .avx .W32 _ (.vmovIn _ _ src) | .avx .W32 _ (.movToAvx _ _ src) => memInScope32 src.mem?
+  | .avx .W32 _ (.vmovOut _ dst _) | .avx .W32 _ (.movFromAvx _ dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.shld dst _ _) | .regular .W32 _ (.shrd dst _ _) => memInScope32 dst.mem?
-  | .avx .W32 _ (.padd _ dst src) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.padd _ dst src) | .avx .W32 _ (.pcmpeq _ dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.pand dst src) | .avx .W32 _ (.pandn dst src) | .avx .W32 _ (.por dst src)
   | .avx .W32 _ (.pxor dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpand dst a b) | .avx .W32 _ (.vpandn dst a b) | .avx .W32 _ (.vpor dst a b)
-  | .avx .W32 _ (.vpxor dst a b) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpxor dst a b) | .avx .W32 _ (.vpcmpeq _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.movdqa dst src) | .avx .W32 _ (.movups dst src)
   | .avx .W32 _ (.movaps dst src) | .avx .W32 _ (.movdqu dst src) => memInScope32 (avxMem? dst src)
   | .regular .W32 _ (.mulx _ _ src) => memInScope32 src.mem?
@@ -256,6 +256,12 @@ def vexMovOk (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → 
 def vmovGprOk (val : Val) : (aw : AvxWidth) → (n : Width) → AvxReg aw → RegOrMem n → Bool
   | _, .W32, .xmm _, .reg (.low _ _) | _, .W64, .xmm _, .reg (.low _ _) => true
   | _, .W32, .xmm _, .mem m | _, .W64, .xmm _, .mem m => m.ok val
+  | _, _, _, _ => false
+
+/-- SSE2 `movd`/`movq` between `xmm0`..`xmm15` and a 32- or 64-bit register or memory operand. -/
+def sseMovGprOk (val : Val) : (aw : AvxWidth) → (n : Width) → AvxReg aw → RegOrMem n → Bool
+  | _, .W32, .xmm x, .reg (.low _ _) | _, .W64, .xmm x, .reg (.low _ _) => x.num < 16
+  | _, .W32, .xmm x, .mem m | _, .W64, .xmm x, .mem m => x.num < 16 && m.ok val
   | _, _, _, _ => false
 
 /-- AVX `vmovq` between two xmm registers (EVEX if either is above `xmm15`). -/
@@ -544,7 +550,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
     evexMovOk val aw dst src
   | .avx .W32 aw (.vpadd _ dst a b) => vpadddOk val aw dst a b
   | .avx .W32 aw (.vpand dst a b) | .avx .W32 aw (.vpandn dst a b) | .avx .W32 aw (.vpor dst a b)
-  | .avx .W32 aw (.vpxor dst a b) => vex3Ok val aw dst a b
+  | .avx .W32 aw (.vpxor dst a b) | .avx .W32 aw (.vpcmpeq _ dst a b) => vex3Ok val aw dst a b
   | .avx .W32 aw (.vpternlogd dst a b c) => vpternlogdOk val aw dst a b c
   | .avx .W32 aw (.vpror n dst src c) => match n with | .W32 | .W64 => vprordOk val aw dst src c | _ => false
   | .avx .W32 aw (.vpermi2 _ dst a b) => vpadddOk val aw dst a b
@@ -557,11 +563,12 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
     match n, c with | .W32, .imm8 c => vpsrldOk val aw dst src c | _, c => vshiftOk val aw dst src c
   | .avx .W32 aw (.vpsll _ dst src c) => vshiftOk val aw dst src c
   | .avx .W32 aw (.psll _ dst c) | .avx .W32 aw (.psrl _ dst c) => sseShiftOk val aw dst c
-  -- SSE2 `padd` (`paddb`, `paddw`, `paddd`, `paddq`), `pand`, `pandn`, `por` and `pxor` have one
-  -- form each, `xmm, xmm/m128`, and reach `xmm0`..`xmm15` only.
+  -- SSE2 `padd` (`paddb`, `paddw`, `paddd`, `paddq`), `pand`, `pandn`, `por` and `pxor`, and
+  -- `pcmpeq` (SSE4.1 for quadwords) have one form each, `xmm, xmm/m128`, and reach `xmm0`..`xmm15`
+  -- only.
   | .avx .W64 .W128 (.padd _ (.avx (.xmm d)) src) | .avx .W64 .W128 (.pand (.avx (.xmm d)) src)
   | .avx .W64 .W128 (.pandn (.avx (.xmm d)) src) | .avx .W64 .W128 (.por (.avx (.xmm d)) src)
-  | .avx .W64 .W128 (.pxor (.avx (.xmm d)) src) =>
+  | .avx .W64 .W128 (.pxor (.avx (.xmm d)) src) | .avx .W64 .W128 (.pcmpeq _ (.avx (.xmm d)) src) =>
     d.num < 16 && (match src with | .avx (.xmm s) => s.num < 16 | .mem m => m.ok val)
   -- SSE moves (`SseMov.rows`): between `xmm0`..`xmm15`, or between one of them and memory.
   | .avx .W64 .W128 (.movdqa dst src) | .avx .W64 .W128 (.movups dst src) | .avx .W64 .W128 (.movaps dst src)
@@ -581,7 +588,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W64 aw (.vpadd _ dst a b) => vpadddOk val aw dst a b
   -- AVX2 `vpand`, `vpandn`, `vpor`, `vpxor` (`vex3Rows`): VEX only.
   | .avx .W64 aw (.vpand dst a b) | .avx .W64 aw (.vpandn dst a b) | .avx .W64 aw (.vpor dst a b)
-  | .avx .W64 aw (.vpxor dst a b) => vex3Ok val aw dst a b
+  | .avx .W64 aw (.vpxor dst a b) | .avx .W64 aw (.vpcmpeq _ dst a b) => vex3Ok val aw dst a b
   -- `vpshufb` (VEX where it reaches, EVEX elsewhere), `vpermi2d`, `vpermi2q` (EVEX): as `vpaddd`
   -- (`avx3Rows`); `vshufps` as `vpternlogd`, VEX where it reaches; `vinserti64x4` at zmm only.
   | .avx .W64 aw (.vpshufb dst a b) => vpadddOk val aw dst a b
@@ -613,7 +620,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   -- Legacy SSE at a 32-bit address size: as at 64 bits.
   | .avx .W32 .W128 (.padd _ (.avx (.xmm d)) src) | .avx .W32 .W128 (.pand (.avx (.xmm d)) src)
   | .avx .W32 .W128 (.pandn (.avx (.xmm d)) src) | .avx .W32 .W128 (.por (.avx (.xmm d)) src)
-  | .avx .W32 .W128 (.pxor (.avx (.xmm d)) src) =>
+  | .avx .W32 .W128 (.pxor (.avx (.xmm d)) src) | .avx .W32 .W128 (.pcmpeq _ (.avx (.xmm d)) src) =>
     d.num < 16 && (match src with | .avx (.xmm s) => s.num < 16 | .mem m => m.ok val)
   | .avx .W32 .W128 (.movdqa dst src) | .avx .W32 .W128 (.movups dst src) | .avx .W32 .W128 (.movaps dst src)
   | .avx .W32 .W128 (.movdqu dst src) => sseMovOk val dst src
@@ -632,6 +639,9 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   -- AVX `vmovd`/`vmovq` at a 32-bit address size: as at 64 bits.
   | .avx .W32 aw (.vmovIn n d src) => vmovGprOk val aw n d src
   | .avx .W32 aw (.vmovOut n dst s) => vmovGprOk val aw n s dst
+  -- SSE2 `movd`/`movq` (`movToAvxRows`, `movFromAvxRows`), at either address size: `xmm0`..`xmm15`.
+  | .avx .W64 aw (.movToAvx n d src) | .avx .W32 aw (.movToAvx n d src) => sseMovGprOk val aw n d src
+  | .avx .W64 aw (.movFromAvx n dst s) | .avx .W32 aw (.movFromAvx n dst s) => sseMovGprOk val aw n s dst
   | _ => false
 
 end KrakenSDM.Spec

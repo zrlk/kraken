@@ -317,6 +317,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vmovIn | vmovOut => exact scope_of h
       case vinserti64x4 => exact scope_of h
       case vmovaps | vmovdqa => exact scope_of h
+      case movToAvx | movFromAvx | pcmpeq | vpcmpeq => exact (Bool.false_ne_true hx.symm).elim
       all_goals exact absurd h Bool.false_ne_true
     case W64 =>
       cases op
@@ -382,6 +383,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
         case W128 => exact ins_of .W128 dst a b c val h
         case W256 => exact ins_of .W256 dst a b c val h
         case W512 => exact ins_of .W512 dst a b c val h
+      case movToAvx | movFromAvx | pcmpeq | vpcmpeq => exact (Bool.false_ne_true hx.symm).elim
       all_goals exact absurd h Bool.false_ne_true
     all_goals exact absurd h Bool.false_ne_true
 

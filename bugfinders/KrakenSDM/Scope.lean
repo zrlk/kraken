@@ -123,10 +123,10 @@ def _root_.Operation.unmapped {w} : Operation w → Bool
   | _ => false
 
 /-- **Gap** (GAPS.md, index, "Not mapped"). The vector constructors of kraken#393 and #395
-(`pclmulqdq`, `vpclmulqdq`, `movToAvx`, `movFromAvx`, `pcmpeq`, `vpcmpeq`, `vperm`): their spec
+(`pclmulqdq`, `vpclmulqdq`, `vperm`): their spec
 forms are not connected yet, so they have no encoder rows (`.unmapped`). -/
 def _root_.AvxOperation.unmapped {w} : AvxOperation w → Bool
-  | .pclmulqdq .. | .vpclmulqdq .. | .movToAvx .. | .movFromAvx .. | .pcmpeq .. | .vpcmpeq ..
+  | .pclmulqdq .. | .vpclmulqdq ..
   | .vperm .. => true
   | _ => false
 

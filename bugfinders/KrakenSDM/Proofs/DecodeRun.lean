@@ -1591,6 +1591,48 @@ theorem pshufb_rows_ok (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) 
     · simp [Option.toList] at hr; subst hr; rowOk
   · exact absurd hr List.not_mem_nil
 
+/-- The SSE2/SSE4.1 rows of `pcmpeq n` (`pcmpeqRows`, with the mandatory `66`). -/
+theorem pcmpeq_rows_ok (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) :
+    ∀ r ∈ pcmpeqRows n aw dst src, r.Ok := by
+  intro r hr
+  rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | m <;> cases n <;>
+    simp only [pcmpeqRows, psRows] at hr
+  all_goals try exact absurd hr (List.not_mem_nil)
+  all_goals
+    split at hr
+    · rcases src with ⟨s⟩ | m
+      · rcases s with ⟨s⟩
+        by_cases hs : s.num < 16 <;> simp [hs] at hr
+        subst hr; rowOk
+      · simp [Option.toList] at hr; subst hr; rowOk
+    · exact absurd hr List.not_mem_nil
+
+/-- The SSE2 rows of `movd`/`movq` into an xmm register (`movToAvxRows`). -/
+theorem movToAvx_rows_ok (aw : AvxWidth) (n : Width) (d : AvxReg aw) (src : RegOrMem n) :
+    ∀ r ∈ movToAvxRows aw n d src, r.Ok := by
+  intro r hr
+  rcases d with d | d | d <;> cases n <;> rcases src with (⟨r', _⟩ | _) | m <;>
+    simp only [movToAvxRows] at hr
+  all_goals first
+    | exact absurd hr List.not_mem_nil
+    | (split at hr
+       · simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
+         subst hr; (try have := Reg64.num_lt r'); rowOk
+       · exact absurd hr List.not_mem_nil)
+
+/-- The SSE2 rows of `movd`/`movq` out of an xmm register (`movFromAvxRows`). -/
+theorem movFromAvx_rows_ok (aw : AvxWidth) (n : Width) (dst : Dst n) (s : AvxReg aw) :
+    ∀ r ∈ movFromAvxRows aw n dst s, r.Ok := by
+  intro r hr
+  rcases s with s | s | s <;> cases n <;> rcases dst with (⟨r', _⟩ | _) | m <;>
+    simp only [movFromAvxRows] at hr
+  all_goals first
+    | exact absurd hr List.not_mem_nil
+    | (split at hr
+       · simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
+         subst hr; (try have := Reg64.num_lt r'); rowOk
+       · exact absurd hr List.not_mem_nil)
+
 theorem punpck_rows_ok (high : Bool) (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) :
     ∀ r ∈ punpckRows high n aw dst src, r.Ok := by
   intro r hr
@@ -1957,8 +1999,11 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
   case psrl => exact psShift_rows_ok false _ _ _ _ _
   case punpckl n _ _ => exact punpck_rows_ok false n _ _ _
   case punpckh n _ _ => exact punpck_rows_ok true n _ _ _
-  -- Not mapped yet (kraken#393, #395): no rows.
-  case movToAvx | movFromAvx | pcmpeq | pclmulqdq => intro r hr; cases hr
+  case pcmpeq n _ _ => exact pcmpeq_rows_ok n _ _ _
+  case movToAvx n d src => exact movToAvx_rows_ok _ n d src
+  case movFromAvx n dst s => exact movFromAvx_rows_ok _ n dst s
+  -- Not mapped yet (kraken#393): no rows.
+  case pclmulqdq => intro r hr; cases hr
   all_goals cases hi
 
 theorem rows_ok64 (i : Instr) (val : Val) (hi : i.addr64 = true) : ∀ r ∈ rows i val, r.Ok := by
@@ -2080,6 +2125,10 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case vpunpckl | vpunpckh | vperm2i128 => simp [Instr.legacy, AvxOperation.vex] at hl
     case punpckl n dst src => exact rows32_ok _ _ (rows_ok64_avx w (.punpckl n dst src) val rfl)
     case punpckh n dst src => exact rows32_ok _ _ (rows_ok64_avx w (.punpckh n dst src) val rfl)
+    case pcmpeq n dst src => exact rows32_ok _ _ (rows_ok64_avx w (.pcmpeq n dst src) val rfl)
+    case movToAvx n d src => exact rows32_ok _ _ (rows_ok64_avx w (.movToAvx n d src) val rfl)
+    case movFromAvx n dst s => exact rows32_ok _ _ (rows_ok64_avx w (.movFromAvx n dst s) val rfl)
+    case vpcmpeq => simp [Instr.legacy, AvxOperation.vex] at hl
     all_goals intro r hr; cases hr
   all_goals intro r hr; cases hr
 

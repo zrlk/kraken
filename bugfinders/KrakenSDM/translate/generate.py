@@ -42,7 +42,8 @@ SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xm
                "TZCNT.xml", "LZCNT.xml", "POPCNT.xml", "BSR.xml", "BSF.xml", "BT.xml", "BTS.xml", "BTR.xml", "BTC.xml", "XCHG.xml",
                "PAND.xml", "PANDN.xml", "POR.xml", "PXOR.xml",
                "PUNPCKLBW-PUNPCKLWD-PUNPCKLDQ-PUNPCKLQDQ.xml", "PUNPCKHBW-PUNPCKHWD-PUNPCKHDQ-PUNPCKHQDQ.xml",
-               "VPERM2I128.xml", "VPERMI2B.xml", "LOOP-LOOPcc.xml")
+               "VPERM2I128.xml", "VPERMI2B.xml", "LOOP-LOOPcc.xml",
+               "PCMPEQB-PCMPEQW-PCMPEQD.xml", "PCMPEQQ.xml")
 
 # Interim specs in the spec's format, hand-written from the SDM PDF for instructions the pinned spec
 # has no form for (https://github.com/intel/SDM/issues/11), in `bugfinders/KrakenSDM/interim`. Each
@@ -56,18 +57,19 @@ INTERIM_FILES = ("NOP.xml", "VZEROUPPER.xml", "VPRORD.xml", "VPRORQ.xml")
 # Files whose MMX forms are out of scope (`in_scope`); their VEX and EVEX forms are in scope only if
 # `VEX_FORMS` or `EVEX_FORMS` lists them, as for every file.
 SSE_FILES = ("PADD", "MOVUPS", "MOVDQA", "PALIGNR", "PBLENDW", "MOVAPS", "ADDPS", "SUBPS", "MOVDQU", "PSHUFD", "PSHUFB",
-             "PAND", "POR", "PXOR", "PSRLW-", "PSLLW-", "PUNPCK")
+             "PAND", "POR", "PXOR", "PSRLW-", "PSLLW-", "PUNPCK", "MOVD-MOVQ", "PCMPEQ")
 # Files of which only VEX forms are in scope (`VEX_FORMS`).
-VEX_ONLY_FILES = ("MOVD-MOVQ", "SHUFPS")
+VEX_ONLY_FILES = ("SHUFPS",)
 # The VEX forms in scope: those of Kraken's `vmovdqu`, `vmovups`, `vmovaps`, `vmovdqa`,
 # `vmovIn`/`vmovOut`/`vmovq`, `vpadd` (`VPADDB`/`W`/`D`/`Q`), `vpsrld` (immediate count),
 # `vzeroupper`, `vpshufb`, `vshufps`, `vpand`, `vpandn`, `vpor`, `vpxor` (VEX only: AVX-512 has
-# `VPANDD`/`VPANDQ` and so on instead, which Kraken does not have), `vpunpckl`/`vpunpckh` (all four
+# `VPANDD`/`VPANDQ` and so on instead, which Kraken does not have), `vpcmpeq` (VEX only: the EVEX
+# `VPCMPEQB`/`W`/`D`/`Q` write a mask register), `vpunpckl`/`vpunpckh` (all four
 # lane widths), `vperm2i128`, and the packed shifts `vpsll`/`vpsrl` (immediate, xmm or m128 count).
 # (`VPERMI2B`/`W`/`D`/`Q` also have VEX forms, AVX10's; assemblers emit EVEX for Kraken's
 # `vpermi2*`.)
 VEX_FORMS = re.compile(r"(VMOVDQU|VMOVUPS|VMOVAPS|VMOVDQA|VMOVD|VMOVQ|VPADDD|VPSHUFB|VSHUFPS"
-                       r"|VPADDB|VPADDW|VPADDQ|VPAND|VPANDN|VPOR|VPXOR"
+                       r"|VPADDB|VPADDW|VPADDQ|VPAND|VPANDN|VPOR|VPXOR|VPCMPEQ[BWDQ]"
                        r"|VPUNPCK[LH](BW|WD|DQ|QDQ)|VPERM2I128)_.*"
                        r"|VPS(LL|RL)[WDQ]_(XMMdq_XMMdq|YMMqq_YMMqq)_IMMb"
                        r"|VPS(LL|RL)[WDQ]_(XMMdq_XMMdq_(XMMdq|MEMdq)|YMMqq_YMMqq_(XMMq|MEMdq))|VZEROUPPER")
@@ -90,9 +92,9 @@ def in_scope(f: sdm_data.Form) -> bool:
         return False
     # Forms with a leading F2 or F3 that is not a mandatory prefix of the instruction (MOV's XRELEASE-style
     # variants). The encoder never emits them.
-    # ADOX's, MOVDQU's, TZCNT's, LZCNT's and POPCNT's F3 is a mandatory prefix.
+    # ADOX's, MOVDQU's, TZCNT's, LZCNT's, POPCNT's and MOVQ's (`F3 0F 7E`) F3 is a mandatory prefix.
     if f.encoding.split()[0] in ("F2", "F3") and not f.file.startswith(("PADD", "MOVS-", "STOS-", "ADOX", "MOVDQU",
-                                                                        "TZCNT", "LZCNT", "POPCNT")):
+                                                                        "TZCNT", "LZCNT", "POPCNT", "MOVD-MOVQ")):
         return False
     # `movs` and `stos`: the byte forms and the forms valid only in 64-bit mode, which select the
     # operand size by `66` and `REX.W` as in 64-bit mode; `rep` as F3 only (the encoder never emits

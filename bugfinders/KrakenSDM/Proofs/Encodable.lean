@@ -2309,6 +2309,48 @@ theorem vex3_encodable (F : Vex3Forms) (hF : F.Ok) (aw : AvxWidth) (dst : AvxDst
     (encodings i val).isEmpty = !(i.inScope && i.isEncodable val) := by
   rw [encodings_isEmpty, hrows, hs, he, vex3Rows_any F hF]
 
+theorem Vex3Forms.vpcmpeq_ok (n : Width) : (Vex3Forms.vpcmpeq n).Ok := by
+  cases n <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- The SSE2 rows of `movd`/`movq` into an xmm register (`movToAvxRows`). -/
+theorem movToAvx_encodable (aw : AvxWidth) (n : Width) (d : AvxReg aw) (src : RegOrMem n) (val : Val) :
+    (encodings (.avx .W64 aw (.movToAvx n d src)) val).isEmpty =
+      !((Instr.avx .W64 aw (.movToAvx n d src)).inScope &&
+        (Instr.avx .W64 aw (.movToAvx n d src)).isEncodable val) := by
+  rw [encodings_isEmpty, show rows (.avx .W64 _ (.movToAvx n d src)) val = movToAvxRows _ n d src from rfl,
+    show (Instr.avx .W64 _ (.movToAvx n d src)).inScope = src.inScope from rfl,
+    show (Instr.avx .W64 aw (.movToAvx n d src)).isEncodable val = sseMovGprOk val aw n d src by cases aw <;> rfl]
+  rcases d with d | d | d <;> rcases src with (⟨r⟩ | _ | _ | _ | _) | m <;> (try cases n) <;>
+    simp only [movToAvxRows, sseMovGprOk, RegOrMem.inScope] <;> (try rfl)
+  all_goals by_cases hd : d.num < 16 <;> simp only [hd, ite_true, ite_false, decide_true, decide_false,
+    List.any_nil, List.any_cons, Bool.or_false, Bool.not_true, Bool.not_false, Bool.true_and,
+    Bool.false_and, Bool.and_false]
+  all_goals first
+    | rw [row0_encode_isSome val _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+    | rw [row_encode_isSome val _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+    | rw [row0_withRep_encode_isSome val _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+  all_goals simp only [rexInfo, List.foldlM, RexInfo.add, Place.info]
+  all_goals first | rfl | (cases m.inScope <;> cases m.ok val <;> simp) | simp
+
+/-- The SSE2 rows of `movd`/`movq` out of an xmm register (`movFromAvxRows`). -/
+theorem movFromAvx_encodable (aw : AvxWidth) (n : Width) (dst : Dst n) (s : AvxReg aw) (val : Val) :
+    (encodings (.avx .W64 aw (.movFromAvx n dst s)) val).isEmpty =
+      !((Instr.avx .W64 aw (.movFromAvx n dst s)).inScope &&
+        (Instr.avx .W64 aw (.movFromAvx n dst s)).isEncodable val) := by
+  rw [encodings_isEmpty, show rows (.avx .W64 _ (.movFromAvx n dst s)) val = movFromAvxRows _ n dst s from rfl,
+    show (Instr.avx .W64 _ (.movFromAvx n dst s)).inScope = dst.inScope from rfl,
+    show (Instr.avx .W64 aw (.movFromAvx n dst s)).isEncodable val = sseMovGprOk val aw n s dst by cases aw <;> rfl]
+  rcases s with s | s | s <;> rcases dst with (⟨r⟩ | _ | _ | _ | _) | m <;> (try cases n) <;>
+    simp only [movFromAvxRows, sseMovGprOk, RegOrMem.inScope] <;> (try rfl)
+  all_goals by_cases hs : s.num < 16 <;> simp only [hs, ite_true, ite_false, decide_true, decide_false,
+    List.any_nil, List.any_cons, Bool.or_false, Bool.not_true, Bool.not_false, Bool.true_and,
+    Bool.false_and, Bool.and_false]
+  all_goals first
+    | rw [row0_encode_isSome val _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+    | rw [row_encode_isSome val _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+  all_goals simp only [rexInfo, List.foldlM, RexInfo.add, Place.info]
+  all_goals first | rfl | (cases m.inScope <;> cases m.ok val <;> simp) | simp
+
 theorem vpermi2w_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (val : Val) :
     (encodings (.avx .W64 aw (.vpermi2 .W16 dst a b)) val).isEmpty =
       !((Instr.avx .W64 aw (.vpermi2 .W16 dst a b)).inScope && (Instr.avx .W64 aw (.vpermi2 .W16 dst a b)).isEncodable val) := by
@@ -3242,6 +3284,14 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case vmovdqa => exact vmovdqa_encodable _ _ _ _
       case vmovIn => exact vmovIn_encodable _ _ _ _ _
       case vmovOut => exact vmovOut_encodable _ _ _ _ _
+      case movToAvx => exact movToAvx_encodable _ _ _ _ _
+      case movFromAvx => exact movFromAvx_encodable _ _ _ _ _
+      case pcmpeq n dst src =>
+        cases n <;>
+        exact ps_encodable _ _ w dst src val (.avx .W64 w (.pcmpeq _ dst src)) rfl
+          (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl)
+      case vpcmpeq n dst a b =>
+        exact vex3_encodable _ (Vex3Forms.vpcmpeq_ok n) w dst a b val _ rfl rfl (by cases w <;> rfl)
       case vmovq => exact vmovq_encodable _ _ _ _
       case vpadd n _ _ _ => exact vpadd_encodable n _ _ _ _ _
       case vpsrl n _ _ c => exact vpsrl_encodable _ _ _ _ _ _
@@ -3516,6 +3566,42 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case vmovOut n dst s =>
         exact encodings32_isEmpty _ (.avx .W64 w (.vmovOut n dst s)) dst.mem? val rfl rfl (by cases w <;> rfl)
           (inScope_of_memInScope32 dst) (vmovOut_encodable _ _ _ _ _)
+      case movToAvx n d src =>
+        exact encodings32_isEmpty _ (.avx .W64 w (.movToAvx n d src)) src.mem? val rfl rfl (by cases w <;> rfl)
+          (inScope_of_memInScope32 src) (movToAvx_encodable _ _ _ _ _)
+      case movFromAvx n dst s =>
+        exact encodings32_isEmpty _ (.avx .W64 w (.movFromAvx n dst s)) dst.mem? val rfl rfl (by cases w <;> rfl)
+          (inScope_of_memInScope32 dst) (movFromAvx_encodable _ _ _ _ _)
+      case pcmpeq n dst src =>
+        cases n
+        case W8 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.pcmpeq .W8 dst src)) (avxMem? dst src) val rfl rfl
+            (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src)
+            (ps_encodable _ _ w dst src val _ rfl
+              (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl))
+        case W16 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.pcmpeq .W16 dst src)) (avxMem? dst src) val rfl rfl
+            (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src)
+            (ps_encodable _ _ w dst src val _ rfl
+              (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl))
+        case W32 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.pcmpeq .W32 dst src)) (avxMem? dst src) val rfl rfl
+            (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src)
+            (ps_encodable _ _ w dst src val _ rfl
+              (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl))
+        case W64 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.pcmpeq .W64 dst src)) (avxMem? dst src) val rfl rfl
+            (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src)
+            (ps_encodable _ _ w dst src val _ rfl
+              (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl))
+      case vpcmpeq n dst a b =>
+        exact encodings32_isEmpty _ (.avx .W64 w (.vpcmpeq n dst a b)) (avxMem3? dst a b) val rfl rfl
+          (by cases w <;> rfl) (inScope_of_avxMem3 dst a b)
+          (vex3_encodable _ (Vex3Forms.vpcmpeq_ok n) w dst a b val _ rfl rfl (by cases w <;> rfl))
       all_goals rfl
     all_goals rfl
 

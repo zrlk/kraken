@@ -165,9 +165,9 @@ def avxCoverage : List (Name × Coverage) :=
    -- `psrl`, `vpsll`, `vpsrl`) at word, doubleword and quadword lanes, and `vpror` at doubleword and
    -- quadword lanes.
    (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved),
-   -- Legacy `movd`/`movq` and `pcmpeq` (kraken#395): not translated yet.
-   (`movToAvx, .unmapped), (`movFromAvx, .unmapped),
-   (`padd, .proved), (`pcmpeq, .unmapped),
+   -- Legacy `movd`/`movq` and `pcmpeq` (kraken#395): encoded and differentially tested.
+   (`movToAvx, .tested), (`movFromAvx, .tested),
+   (`padd, .proved), (`pcmpeq, .tested),
    (`pshufb, .proved),
    -- Legacy SSE2 bitwise and unpack operations (kraken#350, #352).
    (`pand, .proved), (`pandn, .proved), (`por, .proved), (`pxor, .proved),
@@ -182,8 +182,8 @@ def avxCoverage : List (Name × Coverage) :=
    -- `bugfinders/KrakenSDM/interim/`.
    (`vzeroupper, .proved), (`sha256rnds2, .proved), (`sha256msg1, .proved), (`sha256msg2, .proved),
    (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpadd, .proved),
-   -- `vpcmpeq` and `vperm` (kraken#395): not translated yet.
-   (`vpcmpeq, .unmapped), (`vperm, .unmapped), (`vpror, .proved),
+   -- `vpcmpeq` (kraken#395): encoded and differentially tested; `vperm`: not translated yet.
+   (`vpcmpeq, .tested), (`vperm, .unmapped), (`vpror, .proved),
    (`vpternlogd, .proved), (`vpshufb, .proved), (`vshufps, .proved),
    (`vpermi2, .proved), (`vinserti64x4, .proved),
    (`vpsll, .proved), (`vpsrl, .proved),
