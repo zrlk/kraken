@@ -55,6 +55,8 @@ public import KrakenSDM.Proofs.EvexPaddd
 public import KrakenSDM.Proofs.EvexPsrld
 public import KrakenSDM.Proofs.Vpshufb
 public import KrakenSDM.Proofs.Vshufps
+public import KrakenSDM.Proofs.Pclmulqdq
+public import KrakenSDM.Proofs.Vpclmulqdq
 public import KrakenSDM.Proofs.Vpermi2
 public import KrakenSDM.Proofs.Vpermi2bw
 public import KrakenSDM.Proofs.Vperm2i128
@@ -1134,6 +1136,8 @@ theorem proved_matches_avx32 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case palignr => exact palignr32_proved _ _ _
   case pblendw => exact pblendw32_proved _ _ _
   case pshufd => exact pshufd32_proved _ _ _
+  case pclmulqdq => exact pclmulqdq32_proved _ _ _
+  case vpclmulqdq => exact vpclmulqdq32_proved _ _ _ _ _
   case vpadd n _ _ _ =>
     cases n
     case W32 => exact vpaddd32_proved _ _ _ _
@@ -1210,6 +1214,10 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
     exact xmm_proved (fun d s => .pshufd d s c)
       (fun _ _ _ _ => ⟨pshufd_rr_matches _ _ _, pshufd_rr_placeable _ _ _⟩)
       (fun _ _ _ => ⟨pshufd_rm_matches (.inr rfl) _ _ _, pshufd_rm_placeable _ _ _⟩) dst src (shapeOf h dst src)
+  case pclmulqdq dst src c =>
+    exact xmm_proved (fun d s => .pclmulqdq d s c)
+      (fun _ _ _ _ => ⟨pclmulqdq_rr_matches _ _ _, pclmulqdq_rr_placeable _ _ _⟩)
+      (fun _ _ _ => ⟨pclmulqdq_rm_matches (.inr rfl) _ _ _, pclmulqdq_rm_placeable _ _ _⟩) dst src (shapeOf h dst src)
   case movdqa dst src =>
     exact xmmMov_proved .movdqa (fun _ _ _ _ => ⟨movdqa_rr_matches _ _, movdqa_rr_placeable _ _⟩)
       (fun _ _ h1 => ⟨movdqa_rm_matches (.inr rfl) _ _, movdqa_rm_placeable _ h1 _⟩)
@@ -1254,6 +1262,7 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case vpxor dst a b => exact vex3_proved VexBin.vpxor_ok _ dst a b h
   case vpshufb dst a b => exact vpshufb_proved _ dst a b h
   case vshufps dst a b c => exact vshufps_proved _ dst a b c h
+  case vpclmulqdq dst a b c => exact vpclmulqdq_proved _ dst a b c h
   case vpermi2 n dst a b =>
     cases n <;> first | exact vpermi2b_proved _ dst a b h | exact vpermi2w_proved _ dst a b h | exact vpermi2d_proved _ dst a b h | exact vpermi2q_proved _ dst a b h
   case vinserti64x4 dst a b c => exact vinserti64x4_proved _ dst a b c h
@@ -1278,6 +1287,7 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
        case vpxor dst a b => exact vex3_proved VexBin.vpxor_ok _ dst a b h
        case vpshufb dst a b => exact vpshufb_proved _ dst a b h
        case vshufps dst a b c => exact vshufps_proved _ dst a b c h
+       case vpclmulqdq dst a b c => exact vpclmulqdq_proved _ dst a b c h
        case vpermi2 n dst a b =>
          cases n <;> first | exact vpermi2b_proved _ dst a b h | exact vpermi2w_proved _ dst a b h | exact vpermi2d_proved _ dst a b h | exact vpermi2q_proved _ dst a b h
        case vinserti64x4 dst a b c => exact vinserti64x4_proved _ dst a b c h

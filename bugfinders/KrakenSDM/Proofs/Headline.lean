@@ -317,6 +317,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vmovIn | vmovOut => exact scope_of h
       case vinserti64x4 => exact scope_of h
       case vmovaps | vmovdqa => exact scope_of h
+      case pclmulqdq | vpclmulqdq => exact scope_of h
       all_goals exact absurd h Bool.false_ne_true
     case W64 =>
       cases op
@@ -334,12 +335,13 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
           have hs := psOk_of .W128 dst src (by rcases dst with (d | d | d) | md <;> rfl) h
           exact (by rcases dst with (d | d | d) | m <;> rcases src with (s | s | s) | m' <;> exact hs)
         all_goals exact (not_encodable (by rcases dst with (d | d | d) | md <;> rfl) h).elim
-      case palignr dst src c | pblendw dst src c | pshufd dst src c =>
+      case palignr dst src c | pblendw dst src c | pshufd dst src c | pclmulqdq dst src c =>
         have hs := sseImm_of w dst src c (by cases w <;> first | rfl | exact Bool.and_false _) h
         exact ofShape hs w dst src
       case movdqa dst src | movaps dst src | movups dst src | movdqu dst src =>
         have hs := movOk_of w dst src (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl) h
         exact ofShape hs w dst src
+      case vpclmulqdq dst a b c => cases w <;> exact tern_of _ dst a b c val h
       case vmovdqu dst src => cases w <;> exact evexMov_of _ dst src val h
       case vmovaps dst src | vmovdqa dst src => cases w <;> exact evexMov_of _ dst src val h
       case vmovups dst src | vmovdqu32 dst src | vmovdqa32 dst src => cases w <;> exact evexMov_of _ dst src val h

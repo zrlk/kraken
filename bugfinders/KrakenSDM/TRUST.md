@@ -351,7 +351,7 @@ an 8-bit displacement is scaled by the form's `FormEncoding.disp8n`. EVEX rows e
 instructions Kraken can only encode with EVEX (`vmovdqu32`, `vmovdqa32`, `vpternlogd`, `vprord`, `vprorq`,
 `vpermi2b`, `vpermi2w`, `vpermi2d`, `vpermi2q`, `vinserti64x4`; the spec's VEX forms of `vpermi2*` are AVX10's,
 which assemblers do not emit) and, for `vmovdqu`, `vmovups`, `vmovaps`, `vmovdqa`, `vmovd`, `vmovq`, `vpaddd`,
-`vpsrld`, `vpsll`, `vpsrl`, `vpshufb`, `vpunpckl`, `vpunpckh` and `vshufps`, only for the shapes VEX does not reach (zmm, a register from 16
+`vpsrld`, `vpsll`, `vpsrl`, `vpshufb`, `vpunpckl`, `vpunpckh`, `vshufps` and `vpclmulqdq`, only for the shapes VEX does not reach (zmm, a register from 16
 to 31, or a shift's memory source: `vmovupsRows`, `vmovapsRows`, `vmovdqaRows`, `vmovInRows`,
 `vmovOutRows`, `vmovqRows`, `vpadddRows`, `vpsrldRows`, `vshiftRows`, `avx3Rows`), so every VEX-encodable shape
 keeps its single VEX encoding, the one assemblers emit.

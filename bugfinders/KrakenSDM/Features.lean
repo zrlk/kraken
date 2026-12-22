@@ -57,10 +57,14 @@ def _root_.AvxOperation.features {w} : AvxOperation w → Features
   -- As every VEX or EVEX instruction; the spec's forms raise on no `CPUID` feature (AVX2, AVX512BW
   -- and AVX512_VBMI are only their `cpuid-group`s; GAPS.md, GAP-4).
   | .vpunpckl .. | .vpunpckh .. | .vperm2i128 .. => { avx512 := true }
+  -- The spec's `PCLMULQDQ` forms raise on no `CPUID` feature (PCLMULQDQ, VPCLMULQDQ, AVX and
+  -- AVX512F are only their `cpuid-group`s; GAPS.md, GAP-4).
+  | .pclmulqdq .. => {}
+  | .vpclmulqdq .. => { avx512 := true }
   -- Not mapped yet (`.unmapped`): legacy SSE as the other legacy forms, VEX/EVEX as every VEX or
-  -- EVEX instruction. Their own `CPUID` features (PCLMULQDQ, VPCLMULQDQ, ...) come with their rows.
-  | .movToAvx .. | .movFromAvx .. | .pcmpeq .. | .pclmulqdq .. => {}
-  | .vpcmpeq .. | .vperm .. | .vpclmulqdq .. => { avx512 := true }
+  -- EVEX instruction. Their own `CPUID` features come with their rows.
+  | .movToAvx .. | .movFromAvx .. | .pcmpeq .. => {}
+  | .vpcmpeq .. | .vperm .. => { avx512 := true }
 
 /-- The processor features instruction `i` assumes. -/
 def _root_.Instr.features : Instr → Features
