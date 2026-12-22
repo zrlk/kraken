@@ -6,6 +6,8 @@ public import KrakenSDM.Proofs.Vperm2i128
 public import KrakenSDM.Proofs.Vpermi2bw
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `vperm`: `vpermb`, `vpermw`, `vpermd`, `vpermq` with a vector of indices
 

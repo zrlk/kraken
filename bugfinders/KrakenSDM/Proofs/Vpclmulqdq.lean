@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Clmul
 public import KrakenSDM.Proofs.Vshufps
 
+open Kraken.X64
+
 /-!
 # AVX `vpclmulqdq`
 

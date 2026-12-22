@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Punpck
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # SSE2 `pcmpeqb`, `pcmpeqw`, `pcmpeqd` and SSE4.1 `pcmpeqq`
 

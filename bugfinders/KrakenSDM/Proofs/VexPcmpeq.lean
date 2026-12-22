@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.VexBin
 public import KrakenSDM.Proofs.Pcmpeq
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # VEX `vpcmpeqb`, `vpcmpeqw`, `vpcmpeqd` and `vpcmpeqq`
 

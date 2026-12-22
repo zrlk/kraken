@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Sha
 public import KrakenSDM.Proofs.SseImm
 public import KrakenSDM.Proofs.Lanes
 
+open Kraken.X64
+
 /-!
 # Carry-less multiplication
 

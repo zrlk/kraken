@@ -6,6 +6,8 @@ public import KrakenSDM.Proofs.Adx
 public import KrakenSDM.Proofs.Setcc
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # SSE2 `movd` and `movq` between an xmm register and a general-purpose register or memory
 

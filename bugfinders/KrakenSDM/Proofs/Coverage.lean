@@ -71,6 +71,8 @@ public import KrakenSDM.Proofs.ShiftEvex
 public import KrakenSDM.Proofs.MovdSse
 public import KrakenSDM.Proofs.VexPcmpeq
 
+open Kraken.X64
+
 /-!
 # Everything `Instr.proved` admits is proved
 

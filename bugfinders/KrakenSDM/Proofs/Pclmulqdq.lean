@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Clmul
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `pclmulqdq`
 
