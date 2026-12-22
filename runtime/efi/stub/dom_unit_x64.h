@@ -71,6 +71,7 @@ enum DomUnitWhy : uint32_t {
   kDomUnitGcKeys,       // scc_dom_pairs_gc's keys or kinds differ from scc_gc_maps's
   kDomUnitPairs,        // W odd, or an entry's pairs outside W / 2
   kDomUnitKabiNoDom,    // 7a: a routine table of more than 24 slots in a unit without .scc_dom
+  kDomUnitFlagNoDom,    // 7a: GC maps version 3 with the domain flag in a unit without .scc_dom
   kDomUnitWhyCount
 };
 const char* DomUnitWhyText(uint32_t why);
@@ -102,9 +103,16 @@ uint32_t DomUnitLoad(const uint8_t* b, uint64_t size, uint64_t gcd_vaddr, uint64
    must declare its pair words to the collector. slot_count > 24 with dom_off 0 is refused (so any
    later, larger slot count inherits the rule). Runs after DomUnitShdrs and before CheckUnitKabi. */
 uint32_t DomUnitKabi(uint64_t slot_count, uint64_t dom_off);
-// p: the routine table's first byte in the file (the slot count is its second word).
-#define KRAKEN_DOM_UNIT_KABI(p)                                                         \
-  if (uint32_t dom_why_ = DomUnitKabi(reinterpret_cast<const SccUnitKabi*>(p)->slot_count, dom_sd_)) \
+/* 7a as LoadRawUnit runs it, after the GC maps' load pass (SccGcLoadMaps gives maps_version and
+   flags): a version-3 unit with F bit 0 clear passes (its domain slots are absent entries:
+   FillUnitKabiFor); a version-3 unit with F bit 0 set and no .scc_dom is refused, whatever its
+   slot count (kDomUnitFlagNoDom); any other unit is DomUnitKabi's. */
+uint32_t DomUnitKabiV(uint64_t slot_count, uint64_t dom_off, uint64_t maps_version, uint64_t flags);
+// p: the routine table's first byte in the file (the slot count is its second word). It only
+// records the count: 7a runs at KRAKEN_DOM_UNIT_KABIV, after the GC maps' load pass.
+#define KRAKEN_DOM_UNIT_KABI(p) uint64_t dom_slots_ = reinterpret_cast<const SccUnitKabi*>(p)->slot_count;
+#define KRAKEN_DOM_UNIT_KABIV(mv, f)                                      \
+  if (uint32_t dom_why_ = DomUnitKabiV(dom_slots_, dom_sd_, mv, f))       \
     return RefuseRawUnit(DomUnitWhyText(dom_why_));
 #define KRAKEN_DOM_UNIT_DESC(b, size, gcd, base)                    \
   if (uint32_t dom_why_ = DomUnitLoad(b, size, gcd, dom_sd_, base)) \
@@ -113,6 +121,7 @@ uint32_t DomUnitKabi(uint64_t slot_count, uint64_t dom_off);
 #else
 #define KRAKEN_DOM_UNIT_SHDRS(b, size)
 #define KRAKEN_DOM_UNIT_KABI(p)
+#define KRAKEN_DOM_UNIT_KABIV(mv, f)
 #define KRAKEN_DOM_UNIT_DESC(b, size, gcd, base)
 #endif
 

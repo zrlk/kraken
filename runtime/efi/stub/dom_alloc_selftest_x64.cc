@@ -38,6 +38,10 @@ extern uint64_t gDomTestNc;           // dom_alloc_x64.cc (test 4)
 extern uint64_t gDomViolations;
 extern void (*gDomBrakeHook)(uint32_t why);
 DomRecord* DomTestChargeRec();
+#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
+void DomK7brProbeCounts(uint64_t out[6]);  // dom_alloc_x64.cc
+uint64_t StackK7brTier2(SccTcb* t);        // stack_x64.cc: the tier-2 driver's reservation
+#endif
 uint64_t DomTestRoom();
 void DomTestRoomReset();
 void DomTestAllocCounts(uint64_t out[4]);
@@ -211,6 +215,10 @@ DomRecord* gGuardDom = nullptr;
   }
 }
 
+#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
+// The probe's tier-2 driver: the thread on its tier-2 reservation just exits (its exit refunds the reservation).
+[[noreturn]] KRAKEN_SCC_ABI void K7brT2Exit(uint64_t) { ExitSelf(); }
+#endif
 uint64_t gHookCalls = 0, gHookWhy = 0;
 void BrakeHook(uint32_t why) {
   ++gHookCalls;
@@ -439,6 +447,45 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
 
   Wear(nullptr);
   gDomBrakeHook = nullptr;
+#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
+  {
+    // The tier-2 driver: a thread of its own domain on a tier-2 reservation charged to that domain
+    // (StackK7brTier2), spawned; it exits at once, and its exit's ReleaseThreadStack refunds the
+    // reservation through DomT2Refund (the path K5's reap takes too).
+    uint64_t pc0[6], pc[6];
+    DomK7brProbeCounts(pc0);
+    DomRecord* t2d = nullptr;
+    bool t2n = DomNew(root, true, 1 << 20, &t2d) == kDomOk, t2s = false, t2w = false;
+    SccTcb* t2t = nullptr;
+    if (t2n) {
+      uint64_t old = Load(&me->home);
+      OrdStore64(&me->home, DomNameOf(t2d));
+      Routine<ReserveFn>(kSccRtThreadReserve)();
+      uint64_t tcb = Routine<AllocTcbFn>(kSccRtAllocTcb)(kHeader, 1);
+      uint64_t top = Routine<InitFn>(kSccRtThreadInit)(tcb);
+      t2t = reinterpret_cast<SccTcb*>(tcb & ~kColourMask);
+      top = StackK7brTier2(t2t);
+      t2w = top != 0 && Load(&t2t->kernel_spare2[kDomStackWord]) != 0;
+      t2s = t2w && Routine<SpawnFn>(kSccRtSpawn)(tcb, top, reinterpret_cast<uint64_t>(&K7brT2Exit), 0, 0, 0) > 0;
+      OrdStore64(&me->home, old);
+    }
+    bool t2x = t2s && WaitState(t2t, kThreadExited, 1000);
+    uint64_t t2end = rdtsc() + Ms(1000);
+    do {
+      DomK7brProbeCounts(pc);
+    } while (t2x && pc[3] + pc[4] + pc[5] == pc0[3] + pc0[4] + pc0[5] && rdtsc() < t2end && (BusyMs(2), true));
+    if (t2n) DomKill(t2d, t2d, me);
+    Info("k7br probe: seg refunds ok, bad", pc[0], pc[1]);
+    Info("k7br probe: t2 refunds ok, bad", pc[3], pc[4]);
+    Check("k7br probe: T2 driver: a thread on a tier-2 reservation charged to its HOME exited and its exit "
+          "refunded the reservation",
+          t2w && t2s && t2x && pc[3] + pc[4] + pc[5] > pc0[3] + pc0[4] + pc0[5]);
+    Check("k7br probe: every pool-range refund saw its charge word still naming the record (at least one)",
+          pc[0] >= 1 && pc[1] == 0);
+    Check("k7br probe: every tier-2 refund saw its charge word still naming the record (at least one)",
+          pc[3] >= 1 && pc[4] == 0);
+  }
+#endif
   Info("violations, nc", gDomViolations, gAwakeCpus);
   if (gFailed == 0) {
     DisplayString("domains: K4 self-test ok\n");

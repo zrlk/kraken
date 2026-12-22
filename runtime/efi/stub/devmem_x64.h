@@ -722,10 +722,27 @@ extern "C" KRAKEN_SCC_ABI uint64_t SccKabiFull48(uint64_t, uint64_t);
 #define KRAKEN_KABI_SLOT22 SccKabiFull22
 /* Leaf 48 (take_back_v): leaf 22's code under slot 48's guard, going on to
    slot 48's full entry. Appended to the leaves' assembler text. */
+#if defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST
+/* LEAF_RACE_TEST=1 (build.sh; a test build, DOMAINS I-TB C3, the (f) entry
+   gate; leafrace_selftest_x64.cc): between LEND_GEN and LEND_STORE, leaf 48
+   stores gLeafAt := 1 and then spins while gLeafHold is nonzero, at most
+   kLeafRaceSpins pauses (then gLeafTimedOut := 1 and it goes on), so that a
+   test can hold a thread between the leaf's one load of the state word and
+   its plain store. rcx only (free after LEND_GEN); interrupts as they were
+   (no cli). */
+extern "C" uint64_t gLeafAt, gLeafHold, gLeafTimedOut;
+#define KRAKEN_LEAF_RACE_HOOK                                                                  \
+  "  movq $1, gLeafAt(%rip)\n  movl $0x40000000, %ecx\n"                                       \
+  "7:\n  cmpq $0, gLeafHold(%rip)\n  je 8f\n  pause\n  decl %ecx\n  jnz 7b\n"                  \
+  "  movq $1, gLeafTimedOut(%rip)\n8:\n"
+#else
+#define KRAKEN_LEAF_RACE_HOOK ""
+#endif
 #define KRAKEN_LEAF48                                                                          \
   ".globl SccKabiLeaf48\nSccKabiLeaf48:\n" KRAKEN_KABI_GUARD(48)                               \
   LEND_CHECK("di", "SccKabiFull48") LEND_SWAP("di", "0xB506", "SccKabiFull48")                 \
-  "  cmpq -32(%rdi), %rsi\n  jne SccKabiFull48\n" LEND_GEN("SccKabiFull48") LEND_STORE("di", "0xB505") \
+  "  cmpq -32(%rdi), %rsi\n  jne SccKabiFull48\n" LEND_GEN("SccKabiFull48") KRAKEN_LEAF_RACE_HOOK \
+  LEND_STORE("di", "0xB505")                                                                   \
   "  movq %rdi, %rax\n  ret\n"
 /* The self-tests' choice of slot (or entry) by lend mode: the enforced
    one for an enforced device, the vouched one for a vouched device; with

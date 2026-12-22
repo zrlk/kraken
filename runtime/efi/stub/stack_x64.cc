@@ -1270,3 +1270,37 @@ KRAKEN_SCC_ABI void StackTlbProbeMain(SccTcb*, const SccStartBlock*) {
 SccTcb* StackTrimmerTcb() { return gTrimmer; }  // stack_x64.h: TIMER_SELFTEST=3's count of its bound returns
 uint64_t gTrimBoundReturns = 0, gTestBoundReturns = 0;
 #endif
+
+#if KRAKEN_DOM_SELFTEST == 4 && defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE  // build.sh: K7BR_PROBE needs DOM_SELFTEST=4
+/* K7BR_PROBE=1 (test-only; DOMAINS=1 DOM_SELFTEST=4): the probe's tier-2 driver. A fresh thread (alloc_tcb and
+   thread_init done, not spawned) is moved onto a tier-2 reservation, its top 2 x 16 KiB committed and
+   charged to the caller's HOME the way GrowOnKernelStack's tier-2 step charges it (KRAKEN_DOM_T2_CHARGE:
+   the record in TCB 496, DomT2Charged). Its exit (or K5's reap) then refunds it through
+   ReleaseThreadStack and DomT2Refund. Returns the new top; 0 when no reservation, no pages or no charge. */
+uint64_t StackK7brTier2(SccTcb* t) {
+  SccThreadStack* ts = ThreadStackOf(t);
+  if (ts->reserve_lo != 0 || !StackPoolRelease(t->stack_base, t->stack_top - t->stack_base)) return 0;
+  uint64_t res = TakeReservation();
+  if (res == 0) return 0;
+  const uint64_t c = 2 * kSccStackBytes;
+  uint64_t rec = 0;
+  if (DomGrowCharge(c, &rec) != kDomAdmitOk || rec == 0) {
+    GiveBackReservation(res);
+    return 0;
+  }
+  t->kernel_spare2[kDomStackWord] = rec;
+  DomT2Charged(t, rec, c);
+  ts->reserve_lo = res;
+  ts->reserve_hi = res + kReservationBytes;
+  ts->committed_lo = ts->reserve_hi;
+  if (!Commit(t, ts, ts->reserve_hi - c)) {  // as GrowOnKernelStack's commit failure: refund, give back
+    DomT2Refund(t, c);
+    ts->reserve_lo = ts->reserve_hi = ts->committed_lo = 0;
+    GiveBackReservation(res);
+    return 0;
+  }
+  t->stack_base = res + kPage;
+  t->stack_top = ts->reserve_hi;
+  return t->stack_top;
+}
+#endif

@@ -46,6 +46,10 @@ DomRecord* gCountRec = nullptr;  // the worker's (record, count)
 uint64_t gCount = 0;
 bool gPhase2 = false;  // the second phase (victim and stack-charge roots) has begun
 DomRecord* gVictimOnly[kDomGcVictimOnlyCap];
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+uint64_t gOwner = 0;  // 1: a cycle runs (DomGcTryBegin)
+uint64_t gBusy = 0;   // tries refused
+#endif
 
 void Fail(const char* what, uint64_t v) {
   ++gSt.errors;
@@ -337,6 +341,9 @@ void ChargeSlot(DomGcThread* t, DomRecord* to) {
 }  // namespace
 
 void DomGcBegin(DomGcHeap* heap, bool release) {
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+  if (OrdLoad64(&gOwner) != 1) PANIC("domgc: a cycle begun without the owner word (DomGcTryBegin)");
+#endif
   gHeap = heap;
   gRelease = release;
   memset(&gSt, 0, sizeof(gSt));
@@ -493,6 +500,9 @@ DomGcStats DomGcEnd() {
   Flush();
   gSt.touched = gNTouched;
   DomCycleEnd();
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+  OrdStore64(&gOwner, 0);  // after the cycle-end count
+#endif
   return gSt;
 }
 
@@ -510,3 +520,19 @@ uint64_t DomGcTouched(DomRecord** out, uint64_t cap) {
   }
   return n;
 }
+
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+bool DomGcTryBegin(DomGcHeap* heap, bool release) {
+#if KRAKEN_K7B == 10  // K7B=nested: no owner test, so a nested try runs (the self-test must FAIL)
+  OrdStore64(&gOwner, 1);
+#else
+  if (Cas64(&gOwner, 0, 1) != 0) {
+    Xadd64(&gBusy, 1);
+    return false;
+  }
+#endif
+  DomGcBegin(heap, release);
+  return true;
+}
+uint64_t DomGcBusy() { return OrdLoad64(&gBusy); }
+#endif

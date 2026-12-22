@@ -49,15 +49,15 @@
  * rec 0; rec = 0 in handler context; a slot not 8-aligned (kinds 0, 1) or 16-aligned (kind 2); a slot
  * not inside the published heap's bytes [lo, hi).
  *
- * The producer: no concurrent marker exists yet, so only the self-tests publish a cycle; with no
- * cycle a heal call is a fault (fail closed).
+ * The producer: no concurrent marker exists yet, so only the self-tests (and, without DOMAINS, the
+ * count-mode drill HEAL_DRILL) publish a cycle; with no cycle a heal call is a fault (fail closed).
  *
  * TRUSTED: new branch. Without DOMAINS (COLOURS=1) there are no records: kind 0 with rec 0 is
  * the only heal; kinds 1 and 2 and a nonzero rec are UnitFaults. Nothing is read from %fs, so
- * no handler-context test is made; a cmpxchg from handler context in this branch is reached only
- * by the self-test's drill (slot 38 is not in a non-DOMAINS unit's table: the self-test calls
- * SccKabiLeaf38 itself). The push mode must be kHealPushCount (HealCycleBegin refuses mark:
- * no marker exists for ordinary units).
+ * no handler-context test is made; a cmpxchg from handler context in this branch comes from the
+ * self-test's drill (it calls SccKabiLeaf38 itself) or, under the E11 bridge (the leaf is slot 38
+ * of every unit's table, runtime_x64.cc), from a unit's handler. The push mode must be
+ * kHealPushCount (HealCycleBegin refuses mark: no marker exists for ordinary units).
  */
 #ifndef KRAKEN_EFI_HEAL_X64_H_
 #define KRAKEN_EFI_HEAL_X64_H_

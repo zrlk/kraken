@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# The P-C reader's hand-made maps-v3 test units (README.md). Usage, from the repository root:
+#   runtime/efi/units/v3/mk.sh
+#       writes each unit's .s with mkv3.py from its committed scc source, assembles and links it (raw.ld),
+#       and prints the sha256s (for SHA256SUMS);
+#   runtime/efi/units/v3/mk.sh --check
+#       regenerates every .s and relinks every unit in a scratch directory and compares them with the committed
+#       ones byte for byte, then checks SHA256SUMS.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); R=$D/../../../..; LD_SCRIPT=$R/Scc/Test/elf/raw.ld
+HELLO=$R/Scc/Test/elf/hello1rawx64/hello1.s      # scc --host raw hello1 (no slot calls)
+DOM=$R/runtime/efi/test/dom_unit/store_only.x64.s  # scc-dom --host raw, a .scc_dom unit
+HEAL=$R/runtime/efi/units/e11/f24h.s               # the E11 bridge's unit: one heal call through slot 38
+# unit  source  mkv3 arguments  [mkcall arguments, applied first]
+UNITS=(
+  "v3_f0|$HELLO|--flags 0|"
+  "v3_f1|$DOM|--flags 1|"
+  "v3_n1|$HELLO|--flags 2|"
+  "v3_n2|$HELLO|--flags 0 --entry 0 --pairs 1|"
+  "v3_n3|$HELLO|--flags 0 --entry 0 --handles 1|"
+  "v3_n5|$HELLO|--flags 0 --version 4|"
+  "v3_f0_s26|$HELLO|--flags 0|--block 26"
+  "v3_f1_s27s26|$DOM|--flags 1|--block 27-26"
+  "v3_n2b|$HELLO|--flags 0 --entry 0 --pairs 1 --extra-roots 0,0,0,0,0,0,0,0|"
+  "v3_n10|$DOM|--flags 1|--block 27-26 --strip-dom"
+  "v3_h0|$HEAL|--flags 0|"
+  "v3_n4|$HELLO|--flags 1 --entry 0 --pairs 1000|"
+  "v3_n4b|$HELLO|--flags 1 --entry-last --pairs 1 --extra-roots 0,1|"
+  "v3_f1p|$DOM|--flags 1 --entry-last --pairs 1 --extra-roots 1,0|"
+  "v3_n10b|$HELLO|--flags 1|"
+  "v3_n4c|$HELLO|--flags 1 --entry-last --pairs 1 --extra-roots 161,0|"
+  "v3_n4d|$HELLO|--flags 1 --entry-last --pairs 1 --extra-roots 1,256|"
+  "v3_n4e|$DOM|--flags 1 --entry-last --pairs 1 --extra-roots 65,0|"
+  "v3_n4f|$DOM|--flags 1 --entry-last --pairs 1 --extra-roots 1,124|"
+)
+# The object is always named <unit>.o in the output directory: ld records its path in the symbol table.
+build() { local out=$1 u src args cargs; shift
+  for x in "${UNITS[@]}"; do IFS='|' read -r u src args cargs <<< "$x"
+    if [ -n "$cargs" ]; then python3 "$D/mkcall.py" $cargs "$src" "$out/$u.c.s" > /dev/null; src=$out/$u.c.s; fi
+    python3 "$D/mkv3.py" $args "$src" "$out/$u.s" > /dev/null
+    rm -f "$out/$u.c.s"
+    (cd "$out" && as --64 -o "$u.o" "$u.s" && ld -static -T "$LD_SCRIPT" -z max-page-size=65536 -z noexecstack -o "$u" "$u.o" && rm -f "$u.o")
+  done; }
+if [ "${1:-}" = --check ]; then
+  T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+  build "$T"; bad=0
+  for x in "${UNITS[@]}"; do u=${x%%|*}
+    for f in "$u.s" "$u"; do cmp -s "$T/$f" "$D/$f" && echo "same     $f" || { echo "differs  $f"; bad=1; }; done
+  done
+  (cd "$D" && sha256sum -c --quiet SHA256SUMS) || bad=1
+  [ $bad = 0 ] && echo "mk.sh: check ok" || { echo "mk.sh: check FAILED"; exit 1; }
+  exit 0
+fi
+build "$D"
+(cd "$D" && for x in "${UNITS[@]}"; do u=${x%%|*}; sha256sum "$u.s" "$u"; done)

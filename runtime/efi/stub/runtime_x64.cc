@@ -273,7 +273,7 @@ uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
   QuiesceHandedOutInterrupts(); ReportHeldMessages(); StopHandedOutInterrupts(); KRAKEN_UNIT_STOP_ROUND()  // irq_x64.h; pci_x64.h: masked, taken, held, then off
   StackReport();
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
-  ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DT_REPORT() KRAKEN_PHASE_REPORT() KRAKEN_DOM_THREAD_REPORT();
+  ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DT_REPORT() KRAKEN_PHASE_REPORT() KRAKEN_DOM_THREAD_REPORT(); KRAKEN_HEAL_DRILL_REPORT()
   if (readgsqword(offsetof(Cpu, park_calls)) != 0) {
     DisplayString("park: calls ");
     DisplayUint64(readgsqword(offsetof(Cpu, park_calls)));
@@ -425,12 +425,12 @@ extern "C" KRAKEN_SCC_ABI void SccGcDumpAtRoutine(const uint64_t* saved,
    image without KRAKEN_ALARM_SLOTS (build.sh: only the test images that
    call them, until scc emits their callers) for 49-54, and one without
    DOMAINS for 52. */
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-#define KRAKEN_ABSENT_DOM(X)
-#else
-#define KRAKEN_ABSENT_DOM(X) \
-  X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31) X(32) X(33) X(34) X(35) X(36) X(37) X(38)
-#endif
+// Slots 24-38 without DOMAINS: absent-slot fault entries, but for slot 38 under COLOURS=1, the
+// E11 bridge (the heal leaf for every unit, count mode only). slot38_bridge_x64.h defines
+// KRAKEN_ABSENT_DOM (the absent ones) and KRAKEN_SLOT38_BRIDGE (slot 38's word in gSccKabiTarget
+// and gKabi, or nothing). A header, and this block keeps the six lines it replaced, so that no
+// line below moves (UnitFault and PANIC report __LINE__).
+#include "slot38_bridge_x64.h"
 #if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS && defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 #define KRAKEN_ABSENT_ALARM(X) X(49) X(50)
 #define KABI_ALARM_SLOTS \
@@ -486,7 +486,7 @@ const void* const gSccKabiTarget[kSccKabiSlotCount] = {
     KABI(SccRtTakeBackV),
 #endif
 #endif
-    KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_TARGET) KRAKEN_ABSENT_PASS(KRAKEN_ABSENT_TARGET)
+    KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_TARGET) KRAKEN_SLOT38_BRIDGE KRAKEN_ABSENT_PASS(KRAKEN_ABSENT_TARGET)
     KABI_ALARM_SLOTS
 };
 #define KRAKEN_ABSENT_DEF(n)                                                 \
@@ -726,7 +726,7 @@ const SccKabi gKabi = {{
     KABI(SccKabiLeaf48),
 #endif
 #endif
-    KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_SLOT) KRAKEN_ABSENT_PASS(KRAKEN_ABSENT_SLOT)
+    KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_SLOT) KRAKEN_SLOT38_BRIDGE KRAKEN_ABSENT_PASS(KRAKEN_ABSENT_SLOT)
     KABI(SccKabiEntry49),    KABI(SccKabiEntry50),    KABI(SccKabiEntry51),
     KABI(SccKabiEntry52),    KABI(SccKabiEntry53),    KABI(SccKabiEntry54),
 }};
@@ -1102,3 +1102,41 @@ void ThreadSlotSelfTest(SccTcb* main) {
   DisplayString(fails == 0 ? "threads: slot self-test ok\n" : "threads: slot self-test FAILED\n");
 }
 #endif
+
+/* ---------------------------------------------------------------------- */
+/* The routine table of a unit that is not a domain unit (its GC maps are version 3 with F bit 0
+   clear) in a DOMAINS image: gKabi with every slot that a non-DOMAINS image built with the same
+   other knobs leaves absent (38 excepted, as under the E11 bridge, slot38_bridge_x64.h) replaced by
+   that slot's fault entry. The entries and the list of their slots are trusted
+   (kabi_nodom_x64.cc, KabiNoDomEntry); this fill is not, as gKabi and 7a (dom_unit_x64.cc) are
+   not. The trusted reach check (gctab_x64.cc, SccGcReachCheck) runs after the table is made
+   read-only and refuses the unit unless every listed slot holds its fault entry. Appended here so
+   that no line above moves. */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+const void* KabiNoDomRoutine(uint64_t i) {
+#if defined(KRAKEN_KABI_NODOM_NEG) && KRAKEN_KABI_NODOM_NEG == 1
+  // KABI_NODOM_NEG=leave26 (build.sh, test only): slot 26 keeps gKabi's routine, so the reach
+  // check must refuse a non-domain unit.
+  if (i == 26) return gKabi.routine[i];
+#endif
+  if (const void* e = KabiNoDomEntry(i)) return e;
+  return i < kSccKabiSlotCount ? gKabi.routine[i] : nullptr;
+}
+
+void KabiTableIdentityReadOnly(uint64_t table_virtual_address) {
+  const uint64_t pa = PhysicalAddressForVirtualAddress(table_virtual_address);
+  Map4kPage(pa, pa, PageType::kWriteBack, /*remap_ok=*/true);  // the same translation, at 4 KiB
+  Set4kPageReadOnly(pa);
+}
+#endif  // KRAKEN_DOMAINS
+
+void FillUnitKabiFor(SccUnitKabi* table, bool dom) {
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  if (!dom) {
+    for (uint64_t i = 0; i < table->slot_count; ++i) table->routine[i] = KabiNoDomRoutine(i);
+    return;
+  }
+#endif
+  (void)dom;
+  FillUnitKabi(table);
+}

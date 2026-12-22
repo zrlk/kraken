@@ -4,7 +4,9 @@
  * (a), (b), (e), (fw), (i), (j), (lt), (cl), (mp), (pp), (cn), (tw), and
  * (sat) in an ALARM_TEST_CAP image, on one core (core
  * 0: every thread here is spawned pinned to main's core, which is core 0,
- * so it is homed there). T_c: spawn_flags(may_arm); waiters are
+ * so it is homed there); then the per-core tests (pc), (fw/c), (tw/c),
+ * (lt/c) and (xc), each core's T_c and waiters spawned on it with
+ * spawn_on(c) (skipped by name at one CPU). T_c: spawn_flags(may_arm); waiters are
  * kernel-test threads of test owners. The main thread patrols: every
  * 20 ms (a kernel deadline-queue entry unparks it) it looks for a wait past
  * its lost-limit, reports it as lost and rescues its thread, so a lost
@@ -95,13 +97,17 @@ struct Job {
   uint64_t seed;        // not 0: each wait drawn from [w_us, w_us2) by an LCG from seed
   // Results (written by the waiter, read by main after done).
   uint64_t early, over_bound, max_excess, max_late_us, sum_late_us, waits, lost, max_late_w;
+  uint64_t refused;  // inserts TlInsert refused (counted in lost too)
   // The wait in progress (the patrol reads these).
   uint64_t cur_insert_tsc, cur_w_us, cur_node, cur_tid, inserted, done;
   uint64_t ret_tsc;  // rdtsc at the last wait's return ((mp) judges it from T_c's release)
   uint64_t watch;    // 1: its node is the one T_c's fire hook watches ((pp))
+  uint64_t core;       // the core the waiter is spawned on (spawn_on), 0 by default
+  uint64_t home;       // not 0: the waiter's home is preset to home - 1 (a stale home, (xc))
+  uint64_t home_seen;  // the waiter's home as TlHome left it, plus 1 (written at its end)
 };
 // A waiter's results, kept in locals until its end.
-struct Res { uint64_t early, over_bound, max_excess, max_late_us, sum_late_us, waits, lost, max_late_w; };
+struct Res { uint64_t early, over_bound, max_excess, max_late_us, sum_late_us, waits, lost, max_late_w, refused; };
 constexpr uint64_t kMaxJobs = 1100;
 Job gJobs[kMaxJobs];
 uint64_t gL = 0;
@@ -166,7 +172,8 @@ uint64_t gCnInserted = 0, gCnGo = 0;  // (cn)'s hand-off: inserted, then cancel
   const uint64_t delay = Ld(j.start_delay_us), cancel_all = Ld(j.cancel_all);
   uint64_t seed = Ld(j.seed);
   Res res{};
-  TlThread tw{~uint64_t{0}};
+  const uint64_t home = Ld(j.home);
+  TlThread tw{home != 0 ? home - 1 : ~uint64_t{0}};
   if (delay != 0) Sleep(delay);
   TlOwner* o = &gTlOwner[owner];
   TlWaitRec recs[128];
@@ -178,7 +185,7 @@ uint64_t gCnInserted = 0, gCnGo = 0;  // (cn)'s hand-off: inserted, then cancel
     }
     TlWaitRec rec{};
     uint64_t t0 = rdtsc();
-    if (!TlInsert(o, &tw, w, &rec)) { ++res.lost; continue; }
+    if (!TlInsert(o, &tw, w, &rec)) { ++res.lost; ++res.refused; continue; }
     uint64_t t_ins = rdtsc();
     if (cancel_all != 0) { recs[r] = rec; continue; }
     St(j.cur_w_us, w);
@@ -249,7 +256,8 @@ uint64_t gCnInserted = 0, gCnGo = 0;  // (cn)'s hand-off: inserted, then cancel
   }
   St(j.early, res.early); St(j.over_bound, res.over_bound); St(j.max_excess, res.max_excess);
   St(j.max_late_us, res.max_late_us); St(j.sum_late_us, res.sum_late_us); St(j.waits, res.waits);
-  St(j.lost, res.lost); St(j.max_late_w, res.max_late_w);
+  St(j.lost, res.lost); St(j.max_late_w, res.max_late_w); St(j.home_seen, tw.home_c + 1);
+  St(j.refused, res.refused);
   St(j.done, 1);
   Xadd64(&gJobsDone, 1);
   Rt<UnparkFn>(kSccRtUnpark)(reinterpret_cast<uint64_t>(gMain));
@@ -258,12 +266,12 @@ uint64_t gCnInserted = 0, gCnGo = 0;  // (cn)'s hand-off: inserted, then cancel
 }
 
 constexpr uint64_t kHeader = 3 | (kSccTcbFieldBytes / 8 + 1) << 8;  // as timer_selftest_x64.cc
-// This form serves core 0 only (one T_c, gTlCore[0]), so every thread it spawns is pinned to core 0, main's core (kSpawnCore).
-bool Spawn(void* entry, uint64_t arg, uint64_t flags, uint64_t* tcb_out) {
+// Every thread is spawned pinned (kSpawnCore, spawn_on) to `core`: core 0, main's, unless a per-core test names another.
+bool Spawn(void* entry, uint64_t arg, uint64_t flags, uint64_t* tcb_out, uint64_t core = 0) {
   Rt<ReserveFn>(kSccRtThreadReserve)();
   uint64_t tcb = Rt<AllocTcbFn>(kSccRtAllocTcb)(kHeader, 1);
   uint64_t top = Rt<InitFn>(kSccRtThreadInit)(tcb);
-  if (Rt<SpawnFlagsFn>(kSccRtSpawnFlags)(tcb, flags | kSpawnCore, 0) != 0) return false;
+  if (Rt<SpawnFlagsFn>(kSccRtSpawnFlags)(tcb, flags | kSpawnCore, core) != 0) return false;
   if (tcb_out != nullptr) *tcb_out = tcb;
   return Rt<SpawnFn>(kSccRtSpawn)(tcb, top, reinterpret_cast<uint64_t>(entry), arg, 0, 0) > 0;
 }
@@ -279,9 +287,13 @@ void Lost(uint64_t k, TlNode* nd) {
   Show("LOST:  us since insert", UsOf(rdtsc() - Ld(gJobs[k].cur_insert_tsc)));
   Show("LOST:  node deadline", Ld(nd->deadline));
   Show("LOST:  node cancelled", Ld(nd->cancelled));
-  Show("LOST:  clock_c", Ld(gTlStats.clock_us));
-  Show("LOST:  armed_c", Ld(gTlCore[0].armed));
-  Show("LOST:  bound_c", Ld(gTlCore[0].bound));
+  // The core whose shard the wait was pushed into: the preset home if any
+  // ((xc)), else the core the waiter runs on (its home).
+  const uint64_t hc = Ld(gJobs[k].home) != 0 ? Ld(gJobs[k].home) - 1 : Ld(gJobs[k].core);
+  Show("LOST:  core", hc);
+  Show("LOST:  clock_c (core 0's)", Ld(gTlStats.clock_us));
+  Show("LOST:  armed_c", Ld(gTlCore[hc].armed));
+  Show("LOST:  bound_c", Ld(gTlCore[hc].bound));
   Show("LOST:  passes", Ld(gTlStats.passes));
 }
 
@@ -291,7 +303,7 @@ uint64_t gLostByPatrol = 0;
 bool Run(uint64_t first, uint64_t n, uint64_t limit_ms) {
   St(gJobsDone, 0);
   for (uint64_t k = first; k < first + n; ++k)
-    if (!Spawn(reinterpret_cast<void*>(&Waiter), k, 0, nullptr)) return false;
+    if (!Spawn(reinterpret_cast<void*>(&Waiter), k, 0, nullptr, Ld(gJobs[k].core))) return false;
   uint64_t end = rdtsc() + TicksMs(limit_ms);
   while (Ld(gJobsDone) < n) {
     if (rdtsc() > end) return false;
@@ -578,6 +590,122 @@ void ReadClock(uint64_t* c, uint64_t* before, uint64_t* after) {
     if ((q & 1) == 0 && Ld(gTlStats.clock_seq) == q) return;
   }
 }
+
+extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
+namespace {
+// The cores with a T_c: 1 (core 0) until the per-core tests serve more.
+uint64_t gTlServed = 1;
+}  // namespace
+namespace {
+
+// A per-core check on a run with one CPU: named as skipped (qemu_smoke.py
+// asks for these lines at --smp 1).
+void Skip1Cpu(const char* what) {
+  PrintLock();
+  DisplayString("timer lib: selftest: ");
+  DisplayString(what);
+  DisplayString(": skipped (1 CPU)\n");
+  PrintUnlock();
+}
+
+// Job k on `core`, as Job1.
+void JobOn(uint64_t k, uint64_t core, uint64_t owner, uint64_t w, uint64_t repeat, uint64_t delay = 0) {
+  Job1(k, owner, w, repeat, delay);
+  St(gJobs[k].core, core);
+}
+
+constexpr const char* kPerCore[] = {
+    "(pc) T_c on every other core by spawn_on(c) with may_arm, homed there",
+    "(fw/c) the first wait on each other core returns within the bound, none early; that core's T_c made its tables",
+    "(tw/c) two threads on each other core, 400 waits: home_core() once per thread, each its own core",
+    "(lt/c) waits on each other core inserted while its T_c sleeps on 1 s: each within the bound",
+    "(xc) threads on every core push into core 0's slot (a stale home), woken together: none lost, none early",
+};
+
+// The per-core form (TIMER.md 8): one T_c per core, spawned on it with
+// spawn_on(c), and the tests on each core other than 0 (whose T_c the
+// tests before served); then (xc), pushes from every core into one slot
+// of core 0's shard at once (a home is a hint, TIMER.md 2: a thread whose
+// home is stale pushes into another core's slot), which the push's LOCK
+// CMPXCHG must keep whole. A machine with more cores than kTlCores fails
+// by name, and the cores up to kTlCores are tested.
+void PerCoreTests() {
+  const uint64_t n = gCpuCount < kTlCores ? gCpuCount : kTlCores;
+  if (gCpuCount > kTlCores) Check(false, "(pc) more cores than kTlCores: not every core served");
+  St(gTlServed, n);
+  if (n < 2) {
+    for (const char* what : kPerCore) Skip1Cpu(what);
+    return;
+  }
+  Show("per-core: cores served", n);
+  bool pc = true;
+  for (uint64_t c = 1; c < n; ++c) {
+    uint64_t tc = 0;
+    bool ok = Spawn(reinterpret_cast<void*>(&TlTcMain), c, kSpawnMayArm, &tc, c);
+    St(gTlCore[c].tid, tc);
+    pc = ok && OrdLoad32(&reinterpret_cast<SccTcb*>(tc & ~kColourMask)->cpu_home) == c && pc;
+  }
+  Check(pc, kPerCore[0]);
+
+  for (uint64_t c = 1; c < n; ++c) JobOn(c - 1, c, 0, 10000, 1);
+  bool ran = Run(0, n - 1, 5000);
+  Sum s = Summ(0, n - 1);
+  ShowSum("(fw/c)", s, SumAllowance());
+  bool tables = true;
+  for (uint64_t c = 1; c < n; ++c) tables = Ld(gTlCore[c].tables) == 1 && tables;
+  Check(NoNewLost() && ran && s.waits == n - 1 && s.early == 0 && InBound(s) && tables, kPerCore[1]);
+
+  const uint64_t h0 = Ld(gTlHomeCalls), ntw = 2 * (n - 1);
+  for (uint64_t k = 0; k < ntw; ++k) JobOn(k, 1 + k / 2, 15, k % 2 == 0 ? 100 : 150, 200);
+  ran = Run(0, ntw, 60000);
+  s = Summ(0, ntw);
+  bool homes = true;
+  for (uint64_t k = 0; k < ntw; ++k) homes = Ld(gJobs[k].home_seen) == Ld(gJobs[k].core) + 1 && homes;
+  ShowSum("(tw/c)", s, kNotJudged);
+  Show("(tw/c) home_core calls", Ld(gTlHomeCalls) - h0);
+  Check(NoNewLost() && ran && s.waits == 200 * ntw && s.early == 0 && s.lost == 0 &&
+            Ld(gTlHomeCalls) - h0 == ntw && homes,
+        kPerCore[2]);
+
+  uint64_t x = 0x2545f4914f6cdd1dULL;
+  for (uint64_t c = 1; c < n; ++c) {
+    const uint64_t b = 4 * (c - 1);
+    JobOn(b, c, 12, 1000000, 1);
+    for (uint64_t i = 1; i < 4; ++i) {
+      x = x * 6364136223846793005ULL + 1442695040888963407ULL;
+      JobOn(b + i, c, 12, i == 1 ? 1000 : i == 2 ? 10000 : 100000, 4, 50000 + (x >> 33) % 400000);
+    }
+  }
+  ran = Run(0, 4 * (n - 1), 20000);
+  s = Summ(0, 4 * (n - 1));
+  ShowSum("(lt/c)", s, SumAllowance());
+  Check(NoNewLost() && ran && s.early == 0 && InBound(s) && s.lost == 0 && s.waits == 13 * (n - 1), kPerCore[3]);
+
+  // (xc): equal waits, so T_c fires each round's waits in one pass and
+  // their next pushes come together, from every core. 1200 rounds, so
+  // that a push without LOCK (TIMER_NEG=push_nolock) loses a wait in a run,
+  // not just in most runs: on a loaded host the cores' pushes rarely meet
+  // at the same instant, and each round is another chance. The rounds take
+  // 2400 nodes a core from TlNodeNew's pool (kTlMaxNodes), never refilled.
+  const uint64_t nxc = 2 * n;
+  for (uint64_t k = 0; k < nxc; ++k) {
+    JobOn(k, k / 2, 13, 500, 1200);
+    St(gJobs[k].home, 1);
+  }
+  // 60 s, about 20 x its usual length under load: a lost push FAILs here
+  // inside the harness's wait (--wait 120), not by the run's end.
+  ran = Run(0, nxc, 60000);
+  s = Summ(0, nxc);
+  ShowSum("(xc)", s, kNotJudged);
+  // A refused insert (TlInsert's else) counts as lost too: shown apart, so
+  // that a lost push (TIMER_NEG=push_nolock) is told from a full pool.
+  uint64_t refused = 0;
+  for (uint64_t k = 0; k < nxc; ++k) refused += Ld(gJobs[k].refused);
+  Show("(xc) inserts refused (in lost)", refused);
+  Check(NoNewLost() && ran && s.waits == 1200 * nxc && s.early == 0 && s.lost == 0, kPerCore[4]);
+}
+
+}  // namespace
 
 // Until T_c is parked with no alarm (or 500 ms).
 void WaitIdle() {
@@ -972,23 +1100,41 @@ KRAKEN_SCC_ABI void TlSelfTest(SccTcb* me) {
   ShowSum("(b)", s, kNotJudged);
   Check(NoNewLost() && ran && s.waits == 1000 && s.early == 0 && s.lost == 0, "(b) 1000 waits in 8 owners: all return, none early");
 
-  // (a) empty: T_c parked with no alarm; for 50 ms its alarm stays out of
-  // the deadline queue and T_c does not wake. dl_fired counts every entry
-  // that expires on the core (the slice's, the patrol's tick), so it is
-  // shown, not judged.
+  PerCoreTests();
+
+  // (a) empty: every served core's T_c parked with no alarm; for 50 ms no
+  // T_c's alarm is in a deadline queue and no T_c wakes. dl_fired counts
+  // every entry that expires on this core (the slice's, the patrol's
+  // tick), so it is shown, not judged.
+  const uint64_t served = Ld(gTlServed);
+  auto busy = [served] {
+    for (uint64_t c = 0; c < served; ++c)
+      if (Ld(gTlCore[c].armed) != 0 || Ld(gTlCore[c].bound) != 0) return true;
+    return false;
+  };
+  auto queued = [served] {
+    uint64_t q = 0;
+    for (uint64_t c = 0; c < served; ++c)
+      q += Ld(ThreadAlarmOf(reinterpret_cast<SccTcb*>(Ld(gTlCore[c].tid) & ~kColourMask))->queued) != 0;
+    return q;
+  };
   uint64_t tw0 = rdtsc();
-  while ((Ld(gTlCore[0].armed) != 0 || Ld(gTlCore[0].bound) != 0) && rdtsc() - tw0 < TicksMs(500)) {
+  while (busy() && rdtsc() - tw0 < TicksMs(500)) {
     TimerInsert(&gTick, rdtsc() + TicksMs(5));
     Rt<ParkFn>(kSccRtPark)();
   }
   TimerRemove(&gTick);
   uint64_t a_idle = rdtsc() - tw0;
-  TimerEntry* tca = ThreadAlarmOf(reinterpret_cast<SccTcb*>(Ld(gTlCore[0].tid) & ~kColourMask));
-  uint64_t f0 = readgsqword(offsetof(Cpu, dl_fired)), wk0 = Ld(gTlStats.wake_tsc), q0 = Ld(tca->queued);
+  uint64_t f0 = readgsqword(offsetof(Cpu, dl_fired)), wk0 = Ld(gTlStats.wake_tsc), q0 = queued();
   uint64_t end = rdtsc() + TicksMs(50);
   while (rdtsc() < end) __asm__ volatile("pause");
-  uint64_t q1 = Ld(tca->queued), wk1 = Ld(gTlStats.wake_tsc);
-  uint64_t a_armed = Ld(gTlCore[0].armed), a_bound = Ld(gTlCore[0].bound);
+  uint64_t q1 = queued(), wk1 = Ld(gTlStats.wake_tsc);
+  uint64_t a_armed = 0, a_bound = 0;
+  for (uint64_t c = 0; c < served; ++c) {
+    a_armed += Ld(gTlCore[c].armed) != 0;
+    a_bound += Ld(gTlCore[c].bound) != 0;
+  }
+  Show("(a) cores checked", served);
   Show("(a) T_c idle after us", UsOf(a_idle));
   Show("(a) armed, bound set", (a_armed != 0 ? 10 : 0) + (a_bound != 0 ? 1 : 0));
   Show("(a) T_c's alarm queued before, after", (q0 != 0 ? 10 : 0) + (q1 != 0 ? 1 : 0));

@@ -407,9 +407,27 @@ KRAKEN_SCC_ABI void DomK10SelfTestMain(SccTcb* me, const SccStartBlock* start);
 KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&HealSelfTestMain)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
+#elif defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST
+/* LEAF_RACE_TEST=1 (build.sh; DOM_SELFTEST=0): the I-TB C3 leaf-race test's
+   main thread (leafrace_selftest_x64.cc). */
+KRAKEN_SCC_ABI void LeafRaceSelfTestMain(SccTcb* me, const SccStartBlock* start);
+extern uint64_t gLeafRaceStep3[2];  // kill step 3's start and end (domain_x64.cc), TSC
+extern uint64_t gLeafRaceDev;       // the virtio-net function's device (stub_x64.cc)
+// The boot's K6 self-test (stub_x64.cc) is replaced: it leaves the lend pool exhausted; the
+// test's device is the virtio-net function's.
+#define KRAKEN_LEAF_RACE_OR_K6(k6) (gLeafRaceDev = reinterpret_cast<uint64_t>(&gVirtioNetObject))
+// DomKill's step 3 (domain_x64.cc), timed for case P's wait (at least the leaf hold).
+#define KRAKEN_LEAF_RACE_STEP3(stop) \
+  OrdStore64(&gLeafRaceStep3[0], rdtsc()); stop; OrdStore64(&gLeafRaceStep3[1], rdtsc())
+#define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&LeafRaceSelfTestMain)
+#define KRAKEN_DOM_AP_HOOK() ((void)0)
 #else
 #define KRAKEN_DOM_MAIN_ENTRY(e) (e)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
+#endif
+#if !(defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST)
+#define KRAKEN_LEAF_RACE_STEP3(stop) stop
+#define KRAKEN_LEAF_RACE_OR_K6(k6) k6
 #endif
 /* HEDGE_SELFTEST=1..4 (build.sh; it sets UNIT_CHECKS): the hedge
    self-test's main thread in place of the unit's (hedge_selftest_x64.cc). */
@@ -563,7 +581,8 @@ uint64_t KickMarkedCount(uint32_t cpu);
     (defined(KRAKEN_LINE_STOP_TEST) && KRAKEN_LINE_STOP_TEST) || (defined(KRAKEN_LINE_PLACE_TEST) && KRAKEN_LINE_PLACE_TEST) || (defined(KRAKEN_IR_TO_AP) && KRAKEN_IR_TO_AP) || \
     (defined(KRAKEN_UNIT_STOP_TEST) && KRAKEN_UNIT_STOP_TEST) || \
     (defined(KRAKEN_ALARM_SELFTEST) && KRAKEN_ALARM_SELFTEST) || (defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20) || (defined(KRAKEN_HEAL_T24) && KRAKEN_HEAL_T24) || \
-    (defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST) || (defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST)
+    (defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST) || (defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST) || (defined(KRAKEN_HEAL_DRILL) && KRAKEN_HEAL_DRILL) || \
+    (defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST)
 #define KRAKEN_SMP_TEST_JOBS 1
 // Asks CPU cpu (in the scheduler) to run job() on a test thread homed there,
 // interrupts masked while job runs; the thread then parks for good and
@@ -813,6 +832,19 @@ void SccGcApFirst();
 #define KRAKEN_GC_AP_FIRST() SccGcApFirst();
 #else
 #define KRAKEN_GC_AP_FIRST()
+#endif
+// HEAL_DRILL=1 (build.sh; heal_drill_x64.cc, a test build with COLOURS=1 and no DOMAINS): the
+// E11 bridge's count-mode producer. HealDrillBegin, in SmpTestJobsStart before the unit's thread
+// starts, publishes a count cycle over the unit's heap, so the unit's slot-38 calls return;
+// HealDrillReport, at the unit's exit, prints the cycle's counts. Empty otherwise.
+#if defined(KRAKEN_HEAL_DRILL) && KRAKEN_HEAL_DRILL
+void HealDrillBegin();
+void HealDrillReport();
+#define KRAKEN_HEAL_DRILL_BEGIN() HealDrillBegin();
+#define KRAKEN_HEAL_DRILL_REPORT() HealDrillReport();
+#else
+#define KRAKEN_HEAL_DRILL_BEGIN()
+#define KRAKEN_HEAL_DRILL_REPORT()
 #endif
 
 #endif  // KRAKEN_EFI_THREAD_X64_H_

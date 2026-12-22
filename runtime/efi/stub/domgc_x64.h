@@ -168,4 +168,13 @@ uint64_t DomGcTouched(DomRecord** out, uint64_t cap);
 // changes the name in between (the marker must refuse that pair).
 extern void (*gDomGcPairProbe)(uint64_t cell);
 
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+/* K7B (dom_k7b_x64.cc): one domgc cycle at a time, so that cycles never overlap (the cycle
+   counts' test, DomCycleEndedSince, assumes it). DomGcTryBegin takes the owner word (one CAS
+   0 -> 1) and then begins the cycle; false, and nothing begun, while a cycle runs ("busy",
+   counted). DomGcBegin PANICs unless the owner word is taken; DomGcEnd clears it. */
+bool DomGcTryBegin(DomGcHeap* heap, bool release);
+uint64_t DomGcBusy();
+#endif
+
 #endif  // KRAKEN_EFI_DOMGC_X64_H_

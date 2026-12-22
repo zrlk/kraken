@@ -13,6 +13,9 @@ runtime/efi/stub/entry.asm
 runtime/efi/stub/rseq_load_x64.cc
 runtime/efi/stub/rseq_x64.h
 runtime/efi/stub/gctab_x64.cc
+# A non-domain unit's fault entries and the list of the slots they fill (the reach check in
+# gctab_x64.cc requires exactly these words there).
+runtime/efi/stub/kabi_nodom_x64.cc
 # The heap's setup and region table: the heap's spaces, mapped once at setup, and the region table.
 runtime/efi/stub/heap_x64.cc
 runtime/efi/stub/heap_x64.h

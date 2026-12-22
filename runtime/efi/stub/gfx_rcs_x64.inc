@@ -174,6 +174,9 @@ Rcs gR;
 #if defined(KRAKEN_GB7_TEST) && KRAKEN_GB7_TEST == 7
 bool gCubeDraw;  // GB-7t: Draw is drawing the cube window's frame (gfx_win_x64.inc)
 #endif
+#if defined(KRAKEN_GB7_HOLIDAY)
+uint32_t gCubeVerts = 36;  // SYS2_HOLIDAY: the cube window's vertices this frame (the tree's, gfx_win_x64.inc)
+#endif
 
 uint64_t RcsPpgttPages(uint64_t b_pages) { return 4 + (b_pages + 511) / 512; }
 uint64_t RcsPages(uint64_t b_pages) { return kRPpgtt + RcsPpgttPages(b_pages); }
@@ -450,7 +453,11 @@ void Draw(Emit& e, bool cube) {
   e.State1(36, 0x200 | 1);                // BLEND_STATE, valid
   e.State1(14, 0x300);                    // COLOR_CALC_STATE
   uint32_t vba = static_cast<uint32_t>(kHeapVa + ((kRVb - kRKern) << 12)) + (cube ? kVbCube : 0);
+#if defined(KRAKEN_GB7_HOLIDAY)
+  uint32_t vbs[4] = {mocs << 12 | 1u << 14 | (cube ? 20u : 12u), vba, 0, cube ? gCubeVerts * 20 : 36u};
+#else
   uint32_t vbs[4] = {mocs << 12 | 1u << 14 | (cube ? 20u : 12u), vba, 0, cube ? 36u * 20 : 36u};
+#endif
   e.S(8, 5, vbs);
   static const uint32_t ve_w2[6] = {1u << 25, 0x22220000u,                        // VUE header: 0
                                     1u << 25 | 0xF6u << 16, 0x11230000u,          // x, y, 0, 1
@@ -463,7 +470,11 @@ void Draw(Emit& e, bool cube) {
   e.State1(75, cube ? 0x04u : 0x0Fu);     // VF_TOPOLOGY: TRILIST / RECTLIST
   e(0x7B000005u);                     // 3DPRIMITIVE, 7 dwords
   e(0);
+#if defined(KRAKEN_GB7_HOLIDAY)
+  e(cube ? gCubeVerts : 3);
+#else
   e(cube ? 36 : 3);
+#endif
   e(0);
   e(1);
   e(0);

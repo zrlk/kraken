@@ -682,7 +682,7 @@ DomResult DomKill(DomRecord* auth, DomRecord* d, SccTcb* self) {
   if (gDomKillPreStep3Hook != nullptr) gDomKillPreStep3Hook(d);
 #endif
   // 3. Stop running victims and see it (thread_x64.cc: running[], K1).
-  DomStopVictims(self);
+  KRAKEN_LEAF_RACE_STEP3(DomStopVictims(self));
   // 4. DEAD on the subtree, THEN the cycle-start count, stamped as each
   //    death epoch. Every DEAD store is DeadOne's LOCK CMPXCHG,
   //    and no read is performed before a locked instruction ahead of it

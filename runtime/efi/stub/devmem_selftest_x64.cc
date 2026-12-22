@@ -2395,6 +2395,10 @@ void DomReclaimSelfTest(DomRecord* p, DomRecord* g) {
   void DomTestChargeName(const DomRecord* r);  // dom_alloc_x64.cc: a pool range's charge word names r
   DomTestChargeName(g);
   ReclaimEnd(g);
+#elif KRAKEN_DOM_RECLAIM_END == 8
+  void DomTestChargeNameT2(const DomRecord* r);  // dom_alloc_x64.cc: a slot TCB's stack-charge word names r
+  DomTestChargeNameT2(g);
+  ReclaimEnd(g);
 #endif
   if (unl) DomRecordReclaim(g);
   const bool given = unl && DomReclaimCount() == 1;

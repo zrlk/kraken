@@ -56,4 +56,6 @@ void IrqPrintCpuFeatures() {
   __cpuid(1, a, b, c, d);
   DisplayString((c >> 28) & 1 ? "cpu: AVX yes: aligned 16-byte loads and stores are atomic\n"
                               : "cpu: AVX no: W16 violated (CheckW16 should have refused the boot)\n");
+  DisplayString(gHaveNx ? "cpu: NX yes: execute-disable used\n"
+                        : "cpu: NX no: execute-disable not used (data pages are executable)\n");
 }

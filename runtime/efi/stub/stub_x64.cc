@@ -315,10 +315,10 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   }
   // The restartable sequences' table (rseq_x64.h), checked and installed
   // before the unit's first instruction and before the APs start.
-  if (const char* why = RseqLoad(desc, text_start, text_end, ro_lo, ro_hi)) return RefuseRawUnit(why);
+  if (const char* why = RseqLoad(desc, text_start, text_end, ro_lo, ro_hi)) return RefuseRawUnit(why); uint64_t gc_mv = 0, gc_f = 0; if (const char* why = KRAKEN_GC_LOADMAPS(desc, &gc_mv, &gc_f)) return RefuseRawUnit(why); KRAKEN_DOM_UNIT_KABIV(gc_mv, gc_f)
   KRAKEN_DOM_UNIT_DESC(b, size, d - base, base) gRawUnitCode = {code_lo, code_hi, desc, base + entry, base + kabi_vaddr};
-  FillUnitKabi(reinterpret_cast<SccUnitKabi*>(base + kabi_vaddr));
-  Set4kPageReadOnly(base + kabi_vaddr); KRAKEN_TSC_HOOK(TscNoteUnit(b, base)); KRAKEN_UNIT_PERMS_HOOK(b, base);  // TSC=1; UNIT_PERMS=1
+  FillUnitKabiFor(reinterpret_cast<SccUnitKabi*>(base + kabi_vaddr), gc_mv != 3 || (gc_f & 1) != 0);
+  Set4kPageReadOnly(base + kabi_vaddr); KRAKEN_KABI_RO_IDENTITY(base + kabi_vaddr) if (const char* why = SccGcReachCheck()) return RefuseRawUnit(why); KRAKEN_TSC_HOOK(TscNoteUnit(b, base)); KRAKEN_UNIT_PERMS_HOOK(b, base);  // TSC=1; UNIT_PERMS=1
   return reinterpret_cast<const uint8_t*>(base + entry);
 }
 
@@ -570,12 +570,13 @@ static EFI_STATUS CheckRawUnitAligned(EFI_SYSTEM_TABLE* system_table) {
    CR4.OSXSAVE needs CPUID.01H:ECX.XSAVE[bit 26] (SDM 2.5), and xsetbv
    with XCR0 |= 7 needs XCR0 to support SSE and AVX state, CPUID.(EAX=0DH,
    ECX=0):EAX[bits 2:1] (SDM 13.3). CPUID.01H:ECX.OSXSAVE[bit 27] is not
-   tested: it mirrors CR4.OSXSAVE, which nothing has set yet. The machine
-   must also have NX, CPUID.80000001H:EDX[bit 20] (SDM Vol. 3A 4.1.4), so
-   that pages can be mapped execute-disable (EFER.NXE, set at hand-off and
-   on each AP: SetNoExecuteEnable); every AVX part has it, so this is
-   checked last and the AVX line stays first. The boot CPU decides for the
-   machine; the APs are the same part. */
+   tested: it mirrors CR4.OSXSAVE, which nothing has set yet. NX,
+   CPUID.80000001H:EDX[bit 20] (SDM Vol. 3A 4.1.4), is not required: it is
+   recorded in gHaveNx, and pages are mapped execute-disable (EFER.NXE, set
+   at hand-off and on each AP: SetNoExecuteEnable) only when it is present.
+   The boot CPU decides for the machine; the APs are the same part. */
+bool gHaveNx = false;
+
 static EFI_STATUS CheckW16() {
   uint32_t max_leaf, eax, ebx, ecx, edx;
   __cpuid(0, max_leaf, ebx, ecx, edx);
@@ -595,11 +596,11 @@ static EFI_STATUS CheckW16() {
     __cpuid(0x80000001, xa, xb, xc, xd);
     nx = (xd >> 20) & 1;
   }
-  if (avx && xsave && xcr0_sse_avx && nx) return EFI_SUCCESS;
+  gHaveNx = nx;
+  if (avx && xsave && xcr0_sse_avx) return EFI_SUCCESS;
   DisplayString(!avx ? "W16: machine refused (no AVX)\n"
                      : !xsave ? "W16: machine refused (no XSAVE)\n"
-                     : !xcr0_sse_avx ? "W16: machine refused (XCR0 lacks SSE/AVX state)\n"
-                                     : "W16: machine refused (no NX)\n");
+                              : "W16: machine refused (XCR0 lacks SSE/AVX state)\n");
   return EFI_UNSUPPORTED;
 }
 
@@ -644,6 +645,12 @@ uint32_t gCpuCount;
 volatile uint64_t gAwakeCpus;
 volatile uint64_t* gBootstrapDebugCounter;
 
+// The bits each AP ORs into IA32_EFER before paging (ap_entry.asm,
+// ApEferOr): LME, and NXE only when the CPU has NX (SetNoExecuteEnable).
+constexpr uint64_t kApEferLme = 0x100;
+constexpr uint64_t kApEferLmeNxe = kApEferLme | kEferNxe;
+static_assert(kApEferLmeNxe == 0x900);
+
 void SetupBootstrap() {
   auto root_page_table = GetRootPageTable();
   if ((uint64_t)root_page_table >= 0x100000000) {
@@ -660,6 +667,7 @@ void SetupBootstrap() {
       *d64++ = (uint64_t)EnterRuntime;
       *d64++ = (uint64_t)&gCpus[0];
       *d64++ = (uint64_t)sizeof(gCpus[0]);
+      *d64++ = gHaveNx ? kApEferLmeNxe : kApEferLme;  // ApEferOr
       return;
     }
     ++d;
@@ -677,6 +685,31 @@ void MapRuntimeStartImage() {
     DisplayString("raw unit refused: its GC tables fail the self-check\n");
     gRawUnitEntry = nullptr;
   }
+#if defined(KRAKEN_GC_PAIRS_USE_TEST) && KRAKEN_GC_PAIRS_USE_TEST
+  // GC_PAIRS_USE_TEST=1 (build.sh, test only): every entry's pair records read the way a consumer
+  // reads them (SccGcEntryPairs; the load pass checked every entry), with the counts printed. The unit
+  // then runs as usual.
+  if (gRawUnitEntry != nullptr) {
+    SccGcUnit u;
+    uint64_t entries = 0, records = 0, refused = 0;
+    if (SccGcFindUnit(reinterpret_cast<uint64_t>(gRawUnitEntry), &u) == 0) {
+      entries = u.maps->n_entries;
+      for (uint64_t i = 0; i < entries; ++i) {
+        uint64_t n = 0;
+        const int64_t* w = nullptr;
+        const auto* x = reinterpret_cast<const SccGcMapEntry*>(u.entries + i * u.entry_words);
+        if (SccGcEntryPairs(&u, x, &n, &w) != 0) ++refused; else records += n;
+      }
+    }
+    DisplayString("gc pairs use test: entries ");
+    DisplayHex(entries, 4);
+    DisplayString(", pair records ");
+    DisplayHex(records, 4);
+    DisplayString(", refused at use ");
+    DisplayHex(refused, 4);
+    DisplayString("\n");
+  }
+#endif
 #if KRAKEN_RAW_UNIT_RELOAD_TEST
   // RAW_UNIT_RELOAD_TEST=1 (build.sh): the same unit a second time, which
   // the loader must refuse (one unit window); the first stays as it is.
@@ -2758,11 +2791,17 @@ static void SetWriteProtect() {
 
 // Sets IA32_EFER.NXE on the boot CPU, so that a page's execute-disable bit
 // (bit 63) is honoured rather than reserved (SDM Vol. 3A 4.5: with NXE
-// clear, a set bit 63 makes every access through the entry fault). CheckW16
-// refused a machine without NX; the other CPUs set it at start-up, before
-// paging (ap_entry.asm). It must be set on every CPU before any entry has
-// bit 63. Refuses to boot if it does not read back as set.
+// clear, a set bit 63 makes every access through the entry fault). Only
+// with NX (gHaveNx, CheckW16): without it NXE is reserved and writing it
+// raises #GP (SDM Vol. 4, IA32_EFER), so it stays clear and no entry may
+// have bit 63. The other CPUs do the same at start-up, before paging
+// (ap_entry.asm, ApEferOr). With NX it must be set on every CPU before any
+// entry has bit 63; refuses to boot if it does not read back as set.
 static void SetNoExecuteEnable() {
+  if (!gHaveNx) {
+    DisplayString("EFER.NXE: no NX, left clear\n");
+    return;
+  }
   uint64_t efer = rdmsr(kMsrEfer);
   if ((efer & kEferNxe) == 0) {
     wrmsr(kMsrEfer, efer | kEferNxe);
@@ -3033,7 +3072,7 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     // DOMAINS K6a: the devices were added before the root existed.
     DevMemStartOwners(); KRAKEN_KMSI_SELFTEST_RUN()
 #if KRAKEN_DEVMEM_SELFTEST
-    if (gHaveVirtioNet) DevMemK6SelfTest(gVirtioNet, reinterpret_cast<uint64_t>(&gVirtioNetObject));
+    if (gHaveVirtioNet) KRAKEN_LEAF_RACE_OR_K6(DevMemK6SelfTest(gVirtioNet, reinterpret_cast<uint64_t>(&gVirtioNetObject)));
 #endif
 #endif
 #if KRAKEN_DB_SELFTEST

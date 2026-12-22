@@ -101,12 +101,22 @@ constexpr uint64_t kSccGcMaxSaves = 5;
 
 /* scc_gc_maps: the header, n_entries entries sorted by pt (non-strictly:
    a call's return address carries a call and a block-entry entry, section
-   3.1), then n_roots root words. */
+   3.1), then n_roots root words.
+   Maps version 3 (collector-aware tables): the header has a fourth word F,
+   the flags (bit 0: a domain unit; every other bit is refused), and each
+   entry has two more words after the six above: n_pairs and n_handles
+   (n_handles must be 0). An entry's pair records follow its save words,
+   2 words each: the name word (a root word, with bit 0 set when the name is
+   in scope) and the target word (a heap root word: bit 0 clear). A unit
+   whose F has bit 0 clear has no pair record. The struct is the version-2
+   view: the reader indexes entries through SccGcUnit::entries and
+   entry_words (gctab_x64.cc), and the first three header words and an
+   entry's first six words mean the same in both versions. */
 struct SccGcMaps {
-  uint64_t version;    // 2
+  uint64_t version;    // 2 or 3
   uint64_t n_entries;  // N
   uint64_t n_roots;    // R
-  SccGcMapEntry entries[];
+  SccGcMapEntry entries[];  // version 2 only (see above)
 };
 static_assert(sizeof(SccGcMaps) == 24);
 
@@ -127,13 +137,17 @@ struct SccGcSuccs {
 };
 static_assert(sizeof(SccGcSuccs) == 16);
 
-/* The absolute view of a unit's descriptor (scc_gc_unit). */
+/* The absolute view of a unit's descriptor (scc_gc_unit). The trusted
+   reader fills every field (gctab_x64.cc asserts their offsets). */
 struct SccGcUnit {
   const SccGcDesc* desc;
   uint64_t text_start, text_end;
   const SccGcMaps* maps;
   const SccGcSuccs* succs;
   uint64_t ms_start, ms_ret;  // 0 without stack growth
+  const uint64_t* entries;    // entry 0 (after the 3- or 4-word header)
+  uint64_t entry_words;       // 6 (maps version 2) or 8 (version 3)
+  uint64_t flags;             // F (0 in version 2)
 };
 
 /* ----------------------------------------------------------------------
@@ -171,16 +185,62 @@ bool SccPcInUnitCode(uint64_t pc);
    scc_gc_find_desc). Returns 0, or:
    kSccGcNotInUnit: SccPcInUnitCode(pc) is false (nothing was read);
    kSccGcOldTables: tables from an older compiler: the descriptor's version
-   is 1 (kSccGcDescVersion), or the maps' version is not 2;
+   is 1 (kSccGcDescVersion), or the maps' version is 1;
    kSccGcRefused: a wrong magic or descriptor version (it must be
    kSccGcDescVersion), a granule word that does not
-   name the recorded descriptor, or pc outside the descriptor's text. */
+   name the recorded descriptor, a descriptor that SccGcLoadMaps did not
+   accept at load, a maps version other than 1, 2 or 3, version-3 flags
+   with a bit other than bit 0, a version-2 unit in a marking image, or pc
+   outside the descriptor's text. */
 constexpr int kSccGcNotInUnit = -1;
 constexpr int kSccGcRefused = -2;
 constexpr int kSccGcNoBlock = -3;
 constexpr int kSccGcCapTooSmall = -4;
 constexpr int kSccGcOldTables = -5;
 int SccGcFindUnit(uint64_t pc, SccGcUnit* u);
+
+/* The load pass (LoadRawUnit, after RseqLoad and before the unit's routine
+   table is filled): reads desc's maps header as SccGcFindUnit does, then
+   checks every entry once (the checks SccGcChooseEntry makes lazily, plus
+   version 3's: F bit 0 clear means no pair record, n_handles 0, the pair
+   records inside the root words, each target word heap-tagged). nullptr
+   on success, with *maps_version (2 or 3) and *flags (F; 0 in version 2)
+   set, and desc recorded: SccGcFindUnit refuses every other descriptor.
+   Otherwise the refusal's text; nothing is recorded, so a unit loaded
+   without the pass has no GC tables. In a marking image (KRAKEN_GC_MARKER)
+   a version-2 unit is refused. */
+const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t* maps_version, uint64_t* flags);
+/* The reach check (LoadRawUnit, after the unit's routine table is filled and made read-only). For
+   the descriptor SccGcLoadMaps accepted, in a DOMAINS image, when its maps are version 3 with F
+   bit 0 clear (not a domain unit): CR0.WP set; the table's page mapped present and read-only at the
+   unit window and at the identity address of its physical page, every colour alias of each giving
+   the same leaf; every slot below its slot_count that a non-domain unit may not reach
+   (KabiNoDomEntry, kabi_nodom_x64.cc) holding exactly its fault entry; and every word from
+   slot_count to kSccKabiSlotCount zero. nullptr on success (and when no descriptor
+   was accepted), with the pass recorded: SccGcFindUnit refuses the accepted descriptor until it
+   is. Otherwise the refusal's text. */
+const char* SccGcReachCheck();
+/* LoadRawUnit's call (stub_x64.cc). GC_LOADMAPS_NEG=skip (build.sh, test only) drops the call,
+   as a loader that skips it would: the unit's descriptor is then never accepted, so the
+   self-check refuses it and every lookup over it is refused. */
+#if defined(KRAKEN_GC_LOADMAPS_NEG) && KRAKEN_GC_LOADMAPS_NEG
+#define KRAKEN_GC_LOADMAPS(desc, mv, f) ((void)(desc), *(mv) = 0, *(f) = 0, static_cast<const char*>(nullptr))
+#else
+#define KRAKEN_GC_LOADMAPS(desc, mv, f) SccGcLoadMaps(desc, mv, f)
+#endif
+
+/* Entry x's pair records (version 3): *n records of 2 words from *words;
+   0 and nullptr in version 2. x is an entry of u that SccGcChooseEntry
+   returned, or any entry of the accepted unit (so its words passed the
+   checks). Returns 0, or kSccGcRefused (with 0 and nullptr) when a record
+   names a register that is not one of x64's 16 general registers: the load
+   pass admits 0-31 there, and a consumer must not use such an entry's
+   records (it must treat the entry as refused, never as having no pairs).
+   In a DOMAINS image every entry of a version-2 unit is refused the same
+   way: its maps have no pair records, but it may reach domain routines.
+   The only way a consumer reads pair records. */
+int SccGcEntryPairs(const SccGcUnit* u, const SccGcMapEntry* x, uint64_t* n,
+                    const int64_t** words);
 
 /* Whether addr is the key (pt) of some root map entry, of any kind. */
 bool SccGcIsMapKey(const SccGcUnit* u, uint64_t addr);

@@ -1066,4 +1066,25 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t id, const SccStartBlock* start)
 #define KRAKEN_COLOUR_MAIN_ENTRY(e) (e)
 #endif
 
+/* LoadRawUnit's fill (stub_x64.cc): FillUnitKabi for a domain unit (dom: a version-2 unit, or a
+   version-3 unit with F bit 0 set); for any other unit in a DOMAINS image, gKabi with every slot
+   that a non-DOMAINS image leaves absent (38 excepted) replaced by an entry whose routine ends the
+   unit with a fault frame naming the slot (KabiNoDomRoutine, runtime_x64.cc). Without DOMAINS it
+   is FillUnitKabi. */
+void FillUnitKabiFor(SccUnitKabi* table, bool dom);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* Slot i's routine word in a non-domain unit's table in this DOMAINS image. */
+const void* KabiNoDomRoutine(uint64_t i);
+/* Slot i's fault entry for a non-domain unit (kabi_nodom_x64.cc, trusted), or nullptr when slot i
+   is not one such a unit may not reach. */
+const void* KabiNoDomEntry(uint64_t i);
+/* LoadRawUnit, right after the table's window page is made read-only: the identity mapping of the
+   table's physical page (the loader filled it through that mapping) made read-only as well, the
+   firmware's large page around it split first. The reach check (gctab_x64.cc) requires it. */
+void KabiTableIdentityReadOnly(uint64_t table_virtual_address);
+#define KRAKEN_KABI_RO_IDENTITY(va) KabiTableIdentityReadOnly(va);
+#else
+#define KRAKEN_KABI_RO_IDENTITY(va)
+#endif
+
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_

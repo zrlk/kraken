@@ -1,18 +1,21 @@
 /*
  * Kraken EFI stub, x86-64: W1, the raw unit's page permissions (build.sh
  * UNIT_PERMS=1; x64_mmu.h). UnitPermsCheck runs at the end of LoadRawUnit,
- * on the boot CPU before the APs start: CR0.WP and EFER.NXE still set, then
- * every page of every PT_LOAD read back through all eight colour aliases of
- * the unit window. One line, "unit perms: rx N, r N, rw N, kabi ro N, wx N,
- * mismatches N, alias mismatches N", then a PANIC unless wx, mismatches and
- * alias mismatches are all 0 and the routine-table page is read-only and
- * execute-disable. UNIT_PERM_SELFTEST=1..4: UnitPermsTest, at the boot
+ * on the boot CPU before the APs start: CR0.WP still set and EFER.NXE set
+ * exactly when the CPU has NX (gHaveNx), then every page of every PT_LOAD
+ * read back through all eight colour aliases of the unit window. One line,
+ * "unit perms: rx N, r N, rw N, kabi ro N, wx N, mismatches N, alias
+ * mismatches N, nx 0|1", then a PANIC unless wx, mismatches and alias
+ * mismatches are all 0 and the routine-table page is read-only and, with NX,
+ * execute-disable. Without NX every page is executable by hardware: the
+ * pages are classed by their segment's PF_X, and only the write bits can
+ * disagree. UNIT_PERM_SELFTEST=1..4: UnitPermsTest, at the boot
  * CPU's entry (the stub's IDT is live; at load the firmware's still is),
  * stores to the unit's read-only data (1), calls into it (2), stores to its
  * text (3) or stores to, then calls into, writable data (4): error 3/0x11/3/0x11.
- * UnitPermsApCheck: each AP at start-up, CR0.WP and EFER.NXE set (the
- * operand in ap_entry.asm; UNIT_PERMS_NEG=no_ap_nxe leaves NXE clear and
- * must PANIC here).
+ * UnitPermsApCheck: each AP at start-up, CR0.WP set and EFER.NXE set exactly
+ * when the CPU has NX (ApEferOr in ap_entry.asm; UNIT_PERMS_NEG=no_ap_nxe
+ * leaves NXE clear and, on a CPU with NX, must PANIC here).
  */
 #include <stdint.h>  // clang's own header
 
@@ -32,7 +35,9 @@ void Line(const char* what, uint64_t v, bool last = false) {
 
 void UnitPermsCheck(const uint8_t* b, uint64_t base) {
   if ((readcr0() & kCr0Wp) == 0) PANIC("unit perms: CR0.WP is clear after the unit is mapped");
-  if ((rdmsr(kMsrEfer) & kEferNxe) == 0) PANIC("unit perms: EFER.NXE is clear after the unit is mapped");
+  bool nxe = (rdmsr(kMsrEfer) & kEferNxe) != 0;
+  if (gHaveNx && !nxe) PANIC("unit perms: EFER.NXE is clear after the unit is mapped");
+  if (!gHaveNx && nxe) PANIC("unit perms: EFER.NXE is set on a CPU without NX");
   auto u16 = [&](uint64_t o) { return *reinterpret_cast<const uint16_t*>(b + o); };
   auto u32 = [&](uint64_t o) { return *reinterpret_cast<const uint32_t*>(b + o); };
   auto u64 = [&](uint64_t o) { return *reinterpret_cast<const uint64_t*>(b + o); };
@@ -58,16 +63,17 @@ void UnitPermsCheck(const uint8_t* b, uint64_t base) {
         if (Leaf4kRaw(va | (c << kColourShift)) != e) ++alias_bad;
       }
       bool w = (e & kPteWritable) != 0, x = (e & kPteXd) == 0;
-      if (w && x) ++wx;
-      bool want_w = (flags & kPfW) != 0, want_x = (flags & kPfX) != 0;
+      bool xc = gHaveNx ? x : (flags & kPfX) != 0;  // the class: without NX, the segment's PF_X
+      if (w && xc) ++wx;
+      bool want_w = (flags & kPfW) != 0, want_x = (flags & kPfX) != 0 || !gHaveNx;
       if (kabi_segment && p == 0) {
         want_w = false;  // the routine table, read-only after FillUnitKabi
-        if (!w && !x) ++kabi_ro;
-      } else if (!w && x) {
+        if (!w && !xc) ++kabi_ro;
+      } else if (!w && xc) {
         ++rx;
-      } else if (!w && !x) {
+      } else if (!w && !xc) {
         ++r;
-      } else if (w && !x) {
+      } else if (w && !xc) {
         ++rw;
       }
       if ((e & 1) == 0 || w != want_w || x != want_x) ++bad;
@@ -80,7 +86,8 @@ void UnitPermsCheck(const uint8_t* b, uint64_t base) {
   Line(" kabi ro ", kabi_ro);
   Line(" wx ", wx);
   Line(" mismatches ", bad);
-  Line(" alias mismatches ", alias_bad, true);
+  Line(" alias mismatches ", alias_bad);
+  Line(" nx ", gHaveNx ? 1 : 0, true);
   if (wx != 0 || bad != 0 || alias_bad != 0 || kabi_ro != 1) {
     PANIC("unit perms: a unit page is writable and executable, disagrees with its segment or its aliases");
   }
@@ -90,7 +97,9 @@ void UnitPermsCheck(const uint8_t* b, uint64_t base) {
 
 void UnitPermsApCheck() {
   if ((readcr0() & kCr0Wp) == 0) PANIC("unit perms: an AP's CR0.WP is clear");
-  if ((rdmsr(kMsrEfer) & kEferNxe) == 0) PANIC("unit perms: an AP's EFER.NXE is clear");
+  bool nxe = (rdmsr(kMsrEfer) & kEferNxe) != 0;
+  if (gHaveNx && !nxe) PANIC("unit perms: an AP's EFER.NXE is clear");
+  if (!gHaveNx && nxe) PANIC("unit perms: an AP's EFER.NXE is set on a CPU without NX");
 }
 
 void UnitPermsTest() {

@@ -43,9 +43,9 @@ KRAKEN_SCC_ABI uint64_t DomXchg64(uint64_t* p, uint64_t v);
 // One 16-bit MOVZX load; one 16-bit MOV store.
 KRAKEN_SCC_ABI uint64_t DomLoad16(const uint16_t* p);
 KRAKEN_SCC_ABI void DomStore16(uint16_t* p, uint16_t v);
-#if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 6
+#if (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 6) || (defined(KRAKEN_K7B) && KRAKEN_K7B)
 // LOCK CMPXCHG16B at p (16-aligned): 1 if the 16 bytes were (lo, hi) and are
-// now (nlo, nhi), else 0. Only in DOM_SELFTEST=6 images.
+// now (nlo, nhi), else 0. Only in DOM_SELFTEST=6 and K7B images.
 KRAKEN_SCC_ABI uint32_t DomCas128(void* p, uint64_t lo, uint64_t hi, uint64_t nlo, uint64_t nhi);
 #endif
 }  // extern "C"

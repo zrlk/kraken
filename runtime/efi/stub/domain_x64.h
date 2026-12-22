@@ -499,7 +499,7 @@ void DomHeldCapInit(DomRecord* r);
 #else
 #define KRAKEN_DOM_HELD_CAP_INIT(r)
 #endif
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && ((defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF) || (defined(KRAKEN_K7B) && KRAKEN_K7B))
 /* DOMAINS K5_HANDOFF (DOM_SELFTEST=3; thread_x64.cc): hand victim t (its HOME not ALIVE,
    else PANIC) to its home CPU, which alone reaps it: t is woken whatever its state (a blocked
    t is then reaped by its home's wake drain, a queued t by its pick). Any CPU, interrupts on. */
@@ -509,8 +509,8 @@ void DomK5HandOffCounts(uint64_t out[2]);
 #endif
 
 #if defined(KRAKEN_DOM_RECLAIM) && KRAKEN_DOM_RECLAIM
-/* Whether a stack charge word (a tier-1 pool range's, a CPU's charge record) still names r
-   (dom_alloc_x64.cc); DomRecordReclaim PANICs if one does. At the file's end: no line moves. */
+/* Whether a stack charge word (a tier-1 pool range's, a CPU's charge record, a TCB's tier-2 word)
+   still names r (dom_alloc_x64.cc); DomRecordReclaim PANICs if one does. At the file's end. */
 bool DomChargeNames(const DomRecord* r);
 #endif
 

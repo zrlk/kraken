@@ -34,6 +34,16 @@ uint64_t gDomTestNc = 0;
 uint64_t gDomViolations = 0;
 void (*gDomBrakeHook)(uint32_t why) = nullptr;
 #endif
+#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
+/* K7BR_PROBE=1 (build.sh; test-only, DOMAINS=1 DOM_SELFTEST=4): the probe of K7b-R's order (refund FIRST,
+   then clear the charge word). DomSegRefund and DomT2Refund arm it with their word (by CPU, with the
+   arming thread); DomRecordRefund, before Refund's XADD, reads that word: it must still name the record
+   being refunded. A refund made with the word already cleared (the old order) counts as bad. The hook is
+   in the refund, not between the two statements, so it holds whatever order they are written in. */
+struct K7brArm { const SccTcb* t; const uint64_t* w; uint64_t kind; };
+K7brArm gK7brArm[kMaxCpus];
+uint64_t gK7brOk[2], gK7brBad[2], gK7brZero[2];  // [0] a pool range's (seg), [1] a tier-2 reservation's
+#endif
 
 namespace {
 constexpr unsigned kRetries = 4;               // store-fence-retest rounds lost to a racing admission
@@ -391,6 +401,9 @@ void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {
 void DomSegRefund(uint64_t base, uint64_t size) {
   uint64_t* w = SegOf(base);
   if (w == nullptr) return;
+#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
+  gK7brArm[ThisCpuIndex()] = K7brArm{Self(), w, 0};
+#endif
   const uint64_t rec = Ld(w);
   DomRecordRefund(rec, size);
   DomStore64(w, 0);
@@ -422,6 +435,9 @@ void DomT2Undo(SccTcb* t) {
 }
 
 void DomT2Refund(SccTcb* t, uint64_t bytes) {  // the refund, then the clear (above DomSegRefund)
+#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
+  gK7brArm[ThisCpuIndex()] = K7brArm{Self(), &t->kernel_spare2[kDomStackWord], 1};
+#endif
   const uint64_t rec = Ld(&t->kernel_spare2[kDomStackWord]);
   ThreadStackOf(t)->t2_charge = DomChargeRec{};
   DomRecordRefund(rec, bytes);
@@ -442,6 +458,17 @@ uint32_t DomRecordCharge(uint64_t rec, uint64_t bytes) {
 }
 
 void DomRecordRefund(uint64_t rec, uint64_t bytes) {
+#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
+  {
+    K7brArm& a = gK7brArm[ThisCpuIndex()];
+    if (a.w != nullptr && a.t == Self()) {
+      if (rec == 0) Xadd64(&gK7brZero[a.kind], 1);
+      else if (Ld(a.w) == rec) Xadd64(&gK7brOk[a.kind], 1);
+      else Xadd64(&gK7brBad[a.kind], 1);
+    }
+    a = K7brArm{nullptr, nullptr, 0};
+  }
+#endif
   if (rec == 0 || bytes == 0) return;
   Refund(Rec(rec), rec & 1, bytes);
   Xadd64(&gThreadRefunds, 1);
@@ -517,9 +544,18 @@ uint64_t DomTestSegRecords() {
 #if defined(KRAKEN_DOM_RECLAIM) && KRAKEN_DOM_RECLAIM
 /* K7-free-a (domain_x64.h, DomRecordReclaim): whether a stack charge word
    still names r, so that its refund would still reach r: a tier-1 pool
-   range's (gDomSeg) or a CPU's charge record (DomCpu::rec). A tier-2
-   reservation's TCB word (kDomStackWord) is not scanned: nothing walks the
-   TCBs yet. At the file's end, so that no line moves. */
+   range's (gDomSeg), a CPU's charge record (DomCpu::rec), or a TCB's tier-2
+   reservation word (kDomStackWord), every slot below the slot window's mark
+   (slots are never reused), whatever the thread's state. Every real thread's
+   TCB is a slot (AllocSlot); a self-test's own TCB outside the window is not
+   read: REVISIT if one, wearing a HOME, ever takes a tier-2 stack (dom_k7b_x64.h).
+   The TCB pass reads the slot window's mark in C++, which the isl gate (I4)
+   admits only in test code: the record reclaim's only callers are the devmem
+   self-test's (DEVMEM_SELFTEST), so without it the pass is not built and a
+   reclaim PANICs here (fails closed). REVISIT: a production reclaim needs an I4
+   rule change or an asm mark reader, through the gates owner.
+   At the file's end, so that no line moves. */
+extern "C" uint64_t gSlotWindowBounds[2];  // runtime_x64.cc
 bool DomChargeNames(const DomRecord* r) {
   for (const uint64_t& w : gDomSeg) {
     const uint64_t v = Ld(&w);
@@ -528,10 +564,56 @@ bool DomChargeNames(const DomRecord* r) {
   for (const DomCpu& d : gDomCpu) {
     if (Rec(Ld(reinterpret_cast<const uint64_t*>(&d.rec))) == r) return true;
   }
+#if defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST
+  const uint64_t hi = Ld(&gSlotWindowBounds[1]);
+  for (uint64_t s = gSlotWindowBounds[0]; s < hi; s += kSlotStride) {
+    const SccTcb* t = reinterpret_cast<const SccTcb*>(s + kTcbPrefix);
+    const uint64_t v = Ld(&t->kernel_spare2[kDomStackWord]);
+    if (v != 0 && Rec(v) == r) return true;
+  }
   return false;
+#else
+  PANIC("reclaim: no TCB charge-word pass outside the devmem self-test");
+  return true;  // not reached
+#endif
 }
 #if defined(KRAKEN_DOM_RECLAIM_END) && KRAKEN_DOM_RECLAIM_END == 7
 // DOM_RECLAIM_END=charged: the last pool range's charge word made to name r.
 void DomTestChargeName(const DomRecord* r) { DomStore64(&gDomSeg[kSegGranules - 1], DomNameOf(r)); }
 #endif
+#if defined(KRAKEN_DOM_RECLAIM_END) && KRAKEN_DOM_RECLAIM_END == 8
+// DOM_RECLAIM_END=charged_t2: the tier-2 TCB charge word of a slot TCB made to name r. The K6
+// self-test runs on its own TCB, outside the slot window, before any unit thread exists, so it
+// takes one slot (never run) for it.
+SccTcb* AllocSlot(uint64_t header, bool unit);  // runtime_x64.cc
+void DomTestChargeNameT2(const DomRecord* r) {
+  SccTcb* t = AllocSlot(3 | (kSccTcbFieldBytes / 8 + 1) << 8 | uint64_t{1} << 36, false);  // as KernelSpawn's
+  DomStore64(&t->kernel_spare2[kDomStackWord], DomNameOf(r));
+}
+#endif
+#endif
+
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+/* K7B (dom_k7b_x64.h): every nonzero stack-charge word that is not a TCB's, as a record name:
+   the tier-1 pool ranges' (gDomSeg) and each CPU's charge record (DomCpu::rec). */
+void DomK7bChargeWords(void (*f)(uint64_t name)) {
+  for (const uint64_t& w : gDomSeg) {
+    const uint64_t v = Ld(&w);
+    if (v != 0) f(v & kDomRecordAddrMask);
+  }
+  for (const DomCpu& d : gDomCpu) {
+    const uint64_t v = Ld(reinterpret_cast<const uint64_t*>(&d.rec));
+    if (v != 0) f(v & kDomRecordAddrMask);
+  }
+}
+#endif
+
+#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
+void DomK7brProbeCounts(uint64_t out[6]) {
+  for (int k = 0; k < 2; ++k) {
+    out[3 * k] = OrdLoad64(&gK7brOk[k]);
+    out[3 * k + 1] = OrdLoad64(&gK7brBad[k]);
+    out[3 * k + 2] = OrdLoad64(&gK7brZero[k]);
+  }
+}
 #endif

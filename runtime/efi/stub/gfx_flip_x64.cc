@@ -33,6 +33,12 @@
 #if defined(KRAKEN_BOARD_GFX_WIN) && KRAKEN_BOARD_GFX_WIN >= 2
 const unsigned char* DisplayGlyph8x16(uint32_t c);  // debug.cc: the console's font
 #endif
+#if defined(KRAKEN_GB7_HOLIDAY)
+const unsigned char* DisplayGlyphAny(uint32_t c, bool* wide);  // debug.cc: any glyph, 8 or 16 wide
+#define KRAKEN_HOL(holiday, plain) holiday  // SYS2_HOLIDAY: a value of the tree's window, or the cube's
+#else
+#define KRAKEN_HOL(holiday, plain) plain
+#endif
 #if defined(KRAKEN_GB7_KEYS)
 #include "hid_mbox_x64.h"  // the console's keys (GB7_KEYS=1)
 struct SccTcb;

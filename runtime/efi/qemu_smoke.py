@@ -8,10 +8,10 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--reload-test] [--irq-test | --irq-test-pf]
                                  [--park-calls N] [--reg-inval]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
-                                 [--tsc-expect REGEX]
+                                 [--tsc-expect REGEX] [--no-nx]
        runtime/efi/qemu_smoke.py x64 --dmar-await-test [--wait SECONDS]
        runtime/efi/qemu_smoke.py x64 --db-test [--wait SECONDS]
-       runtime/efi/qemu_smoke.py x64 --w16-neg [nx] [--wait SECONDS]
+       runtime/efi/qemu_smoke.py x64 --w16-neg [--wait SECONDS]
        (x64, any run: [--snoop-control] [--smp-test | --smp-park-race | --smp-neg no_ipi|masked_call|locked_round|switch_locked|no_answer])
        runtime/efi/qemu_smoke.py --self-test
 
@@ -35,8 +35,11 @@ did is what it must do (below), and the CPU is where the stub leaves it:
   (entry.asm isr_stub, stub_x64.cc TrapStub), which FAILs unless
   --unit-end expects it; a return to the firmware leaves the image and
   FAILs.
-x64 also needs the stub's line saying whether the CPU has AVX (irq_x64.h),
-which it prints. --park-calls N (x64), for an image built with
+x64 also needs the stub's lines saying whether the CPU has AVX and whether
+it has NX (irq_x64.h), which it prints; the NX line must say yes, or no with
+--no-nx, which runs x64 on -cpu max without NX: NX is optional (CheckW16
+records it, and execute-disable is used only with it), so that boot must be
+the normal one. --park-calls N (x64), for an image built with
 PARK_TEST_TICKS and a unit that parks: the stub's line at the unit's exit
 must say the unit called scc_rt_park N times; it is printed, with the
 spurious wakes.
@@ -329,6 +332,10 @@ if "--smp" in sys.argv:
     del sys.argv[_k:_k + 2]
 # The CPUs the stub brings up: at most kMaxCpus (stub/x64.h).
 X64_UP = min(X64_CPUS, 256)
+# --no-nx: x64 on a CPU without NX (see the docstring).
+NO_NX = "--no-nx" in sys.argv
+if NO_NX:
+    sys.argv.remove("--no-nx")
 # --mem SIZE: QEMU's -m for x64 and a64 (default 256M). The frame allocator
 # needs RAM above 4 GiB for its "frame above 4 GiB" check: --mem 6G (QEMU's
 # PCI hole then splits RAM into a block below 4 GiB and one above).
@@ -1310,8 +1317,10 @@ def image_dir(isa, nic):
                         ("-pairneg" if PAIR_NEG else "") + ("-frneg" if FR_NEG else "") +
                         ("-k7neg%d" % K7_NEG if K7_NEG else "") +
                         ("-k5handoff%d" % K5_HANDOFF if K5_HANDOFF else "") +
+                        ("-k7b%d" % K7B if K7B else "") +
                         ("-k5neg%d" % K5_NEG if K5_NEG else "") +
                         ("-k4neg%d" % K4_NEG if K4_NEG else "") + ("-k4strict" if K4_SLAB_STRICT else "") +
+                        ("-k7brp" if K7BR_PROBE else "") +
                         ("-domneg%d" % DOM_NEG if DOM_NEG else "") +
                         ("-slotfault%d" % K10_SLOT_FAULT if K10_SLOT_FAULT else "") +
                         ("-healfault%d" % HEAL_FAULT if HEAL_FAULT and not HEAL_TEST else "") +
@@ -1391,7 +1400,7 @@ def image_dir(isa, nic):
                         ("-rseqtest" if RSEQ_TEST else "") + {0: "", 1: "-rseqstorm", 2: "-rseqmech"}[RSEQ_STORM] + ("-rseqboard" if RSEQ_BOARD else "") +
                         ("-rseqneg-" + RSEQ_NEG if RSEQ_NEG else "") +
                         ("-colours" if COLOURS else "") + ("-colourneg%d" % COLOUR_NEG if COLOUR_NEG else "") +
-                        ("-healtest" if HEAL_TEST else "") +
+                        ("-healtest" if HEAL_TEST else "") + ("-healdrill" if HEAL_DRILL else "") +
                         ("-healfault%d" % HEAL_FAULT if HEAL_FAULT and HEAL_TEST else "") +
                         ("-healneg%d" % HEAL_NEG_RAW if HEAL_NEG_RAW else "") +
                         ("-kcolourtest%d" % KABI_COLOUR_TEST if KABI_COLOUR_TEST else "") +
@@ -1401,6 +1410,9 @@ def image_dir(isa, nic):
                         ("-phase-phasetest" if PHASE else "") + ("-phf%d" % PHASE_FLIPS if PHASE_FLIPS != 64 else "") +
                         ("-phus%d" % PHASE_FLIP_US if PHASE_FLIP_US != 1000 else "") + ("-pheager" if PHASE_EAGER else "") +
                         ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") +
+                        ("-gcmarker" if GC_MARKER_TEST else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
+                        ("-gclmneg" if GC_LOADMAPS_NEG else "") + ("-nodomneg26" if KABI_NODOM_NEG else "") +
+                        ("-pairsuse" if GC_PAIRS_USE_TEST else "") +
                         ("-msneg%d" % MS_NEG if MS_NEG else "") + ("-mstest%d" % MS_TEST if MS_TEST else "") +
                         ("-trapist1" if TRAP_IST1 else ""))  # last, as in build.sh
 
@@ -1559,11 +1571,65 @@ def ms_fault_test(wait):
     return ok
 
 
+# The GC maps reader's test images (build.sh): --gc-marker-test (GC_MARKER_TEST=1),
+# --gc-loadpass-neg (GC_LOADPASS_NEG=skip), --gc-loadmaps-neg (GC_LOADMAPS_NEG=skip),
+# --kabi-nodom-neg (KABI_NODOM_NEG=leave26), --gc-pairs-use-test (GC_PAIRS_USE_TEST=1: the image
+# only; the rows read its "gc pairs use test:" line). --unit-refused TEXT (x64): a run whose unit must be
+# refused before it starts: the serial must have the line "raw unit refused: TEXT", every
+# --want-line TEXT as a whole line, and no PANIC; there is no banner or unit check.
+GC_MARKER_TEST = False
+GC_LOADPASS_NEG = False
+GC_LOADMAPS_NEG = False
+KABI_NODOM_NEG = False
+GC_PAIRS_USE_TEST = False
+UNIT_REFUSED = None
+WANT_LINES = []
+
+
+def unit_refused_check(serial):
+    """--unit-refused's lines (ok, the lines)."""
+    want = ["raw unit refused: " + UNIT_REFUSED] + WANT_LINES
+    lines, ok = [], True
+    for w in want:
+        found = re.search("^" + re.escape(w) + "$", serial, re.M) is not None
+        ok = ok and found
+        lines.append(w if found else "MISSING: " + w)
+    panic = [l for l in serial.splitlines() if "PANIC" in l]
+    ok = ok and not panic
+    return ok, lines + panic[:2]
+
+
+def unit_refused_test(wait):
+    """A --unit-refused run: boot, wait, read the serial. The unit never starts."""
+    tmp = tempfile.mkdtemp(prefix="kraken-efi-")
+    mon = os.path.join(tmp, "mon.sock")
+    argv = ([] if MACOS else ["unshare", "-rn"]) + cmdline("x64", tmp, mon, None, None)
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        time.sleep(wait)
+        if p.poll() is not None:
+            print("x64 unit refused: FAIL (QEMU exited with %d)" % p.returncode)
+            return False
+        raw = open(os.path.join(tmp, "serial.txt"), "rb").read()
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+    copy = os.environ.get("KRAKEN_SERIAL_COPY")
+    if copy:
+        open(copy, "wb").write(raw)
+    ok, lines = unit_refused_check(raw.decode(errors="replace").replace("\r\n", "\n"))
+    for l in lines:
+        print(l)
+    print("x64 unit refused: %s" % ("PASS" if ok else "FAIL"))
+    return ok
+
+
 UNIT_PERMS = True
 UNIT_PERM_TEST = 0
 UNIT_PERMS_NEG = 0
 UNIT_PERMS_LINE = (r"^unit perms: rx ([0-9a-f]+), r ([0-9a-f]+), rw ([0-9a-f]+), kabi ro 1, wx 0, "
-                   r"mismatches 0, alias mismatches 0$")
+                   r"mismatches 0, alias mismatches 0, nx %d$" % (0 if NO_NX else 1))
 UNIT_PERM_FAULT = {1: 0x3, 2: 0x11, 3: 0x3, 4: 0x11}
 UNIT_PERMS_PANIC = {1: "unit perms: a unit page is writable and executable",
                     2: "unit perms: an AP's EFER.NXE is clear",
@@ -1631,18 +1697,14 @@ def unit_perms_fault_test(wait):
     return ok
 
 
-# The x64 CPU model; --w16-neg swaps in one without AVX.
-X64_CPU = "max"
+# The x64 CPU model; --w16-neg swaps in one without AVX, --no-nx one without NX.
+X64_CPU = "max,-nx" if NO_NX else "max"
 
 # --w16-neg: the default x64 image on a CPU without AVX or XSAVE (Westmere).
 # W16 (stub_x64.cc, CheckW16) must refuse the machine with its one line
 # before boot services are exited, and the stub then halts (InitPlatform
 # failed, kraken_stub_state 3): no banner, no unit, the CPU at one pc.
-# --w16-neg nx: the same on -cpu max without NX (CheckW16's last test), whose
-# line must be the NX one.
-W16_NEG = {"avx": ("Westmere", b"W16: machine refused (no AVX)"),
-           "nx": ("max,-nx", b"W16: machine refused (no NX)")}
-W16_NEG_CPU, W16_REFUSED = W16_NEG["avx"]
+W16_NEG_CPU, W16_REFUSED = "Westmere", b"W16: machine refused (no AVX)"
 
 
 STACK_NOMEM_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
@@ -1688,9 +1750,8 @@ def stack_nomem_test(wait):
     return ok
 
 
-def w16_neg_test(wait, which="avx"):
-    global X64_CPU, W16_NEG_CPU, W16_REFUSED
-    W16_NEG_CPU, W16_REFUSED = W16_NEG[which]
+def w16_neg_test(wait):
+    global X64_CPU
     X64_CPU = W16_NEG_CPU
     tmp = tempfile.mkdtemp(prefix="kraken-efi-")
     mon = os.path.join(tmp, "mon.sock")
@@ -2866,6 +2927,12 @@ HELD_CAP_REACHED = False
 HELD_CAP_NEG = False
 HELD_CAP_EQUAL = False
 HELD_CAP_COUNT_NEG = False
+K7BR_PROBE = False  # --k7br-probe (with --dom-test 4): the K7BR_PROBE=1 image (-k7brp), whose K4 self-test adds the probe's 3 checks
+DOM_K7BR_CHECKS = [
+    "T2 driver: a thread on a tier-2 reservation charged to its HOME exited and its exit refunded the reservation",
+    "every pool-range refund saw its charge word still naming the record (at least one)",
+    "every tier-2 refund saw its charge word still naming the record (at least one)",
+]
 K4_SLAB_STRICT = False  # --k4-slab-strict: the K4_SLAB_STRICT=1 image (-k4strict), whose storm adds the no-slab-stop check
 CARVE_NEG = False  # --carve-neg: the CARVE_NEG=1 image (-carveneg), whose boot carve takes no frame
 HEAP_TIME = False  # --heap-time: the HEAP_TIME=1 image (-heaptime): the heap setup's TSC lines (heapz: and its summary)
@@ -2876,6 +2943,10 @@ K5_NEG = 0  # --k5-neg 1|2: the DOM_SELFTEST=3 image built with K5_NEG=no_reap_p
 # (-k5handoffN): 1 adds DOM_K5_HANDOFF_CHECK after the trace check; 2 must FAIL DOM_K5_HANDOFF_FAILS
 # (run with --unit-end exit:failed); 3 ends in Reap's PANIC (a reap off the thread's home).
 K5_HANDOFF = 0
+# --k7b N: the DOM_SELFTEST=3 image built with K7B (-k7bN; build.sh: 1 on, 2 reaped, 3 skip_t2,
+# 4 skip_killed, 5 phase1_victims, 6 no_handoff, 7 short_walk, 8 handoff_live, 9 handoff_killed,
+# 10 nested, 11 cap1): the K7B checks after the trace check and after the deferred free (DOM_K7B_*).
+K7B = 0
 DOM_SPAWNS = 0  # --dom-spawns N: the K3 threads line must count N or more unit spawns
 # The K1 self-test's checks, in order (stub/domain_x64.cc).
 DOM_TEST_CHECKS = [
@@ -3057,11 +3128,26 @@ DOM_K5_NEG_FAILS = {2: {DOM_K5_CHECKS[3], DOM_K5_CHECKS[4], DOM_K5_CHECKS[5], DO
 # blocked, so it and the LK check must FAIL.
 DOM_K5_HANDOFF_CHECK = "k5: the blocked victim handed to its home and reaped (one hand-off, a reap at the wake site)"
 DOM_K5_HANDOFF_FAILS = {2: {DOM_K5_CHECKS[4], DOM_K5_HANDOFF_CHECK}}
+# K7B (--k7b): four checks after the trace check (the walk's hand-off, or with reaped/handoff_killed
+# a victim reaped first; live roots; the slot count; nested cycles refused) and one after the
+# deferred free (a reaped thread's TCB charge word). Each negative control FAILs at least its
+# own; handoff_live (8) ends in the hand-off's PANIC instead.
+DOM_K7B_W1 = "k7b: the walk found the stranded victim, handed it to its home, reaped (its domain V listed, a reap at the wake site)"
+DOM_K7B_W7 = "k7b: a victim reaped before its hand-off: skipped (reaped) or handed off without effect (handoff_killed)"
+DOM_K7B_W3 = "k7b: live threads are roots, not victims (T and S not listed, the survivor not handed off)"
+DOM_K7B_W4 = "k7b: walked every slot below the mark (before <= walked <= after; no spawner, so equal)"
+DOM_K7B_NEST = "k7b: a nested cycle and a nested DomGcBegin refused while a cycle runs"
+DOM_K7B_W2 = "k7b: a reaped thread's TCB stack-charge word holds its record (listed) until the word is 0 (not reached)"
+DOM_K7B_FAILS = {3: {DOM_K7B_W2}, 4: {DOM_K7B_W2}, 5: {DOM_K7B_W1}, 6: {DOM_K7B_W1, DOM_K5_CHECKS[4]},
+                 7: {DOM_K7B_W4}, 10: {DOM_K7B_NEST}, 11: {DOM_K7B_W1}}
 
 
 def k5_checks():
-    """The K5 checks a run expects, in order: with --k5-handoff the hand-off check after the trace check."""
-    return DOM_K5_CHECKS[:6] + ([DOM_K5_HANDOFF_CHECK] if K5_HANDOFF else []) + DOM_K5_CHECKS[6:]
+    """The K5 checks a run expects, in order: with --k5-handoff the hand-off check after the trace check;
+    with --k7b its four checks there and its fifth after the deferred-free check."""
+    k7b = [DOM_K7B_W7 if K7B in (2, 9) else DOM_K7B_W1, DOM_K7B_W3, DOM_K7B_W4, DOM_K7B_NEST] if K7B else []
+    return DOM_K5_CHECKS[:6] + ([DOM_K5_HANDOFF_CHECK] if K5_HANDOFF else []) + k7b + DOM_K5_CHECKS[6:7] + \
+        ([DOM_K7B_W2] if K7B else []) + DOM_K5_CHECKS[7:]
 # The K10a handle-routine self-test's checks (DOM_SELFTEST=5, stub/dom_k10_selftest_x64.cc), in order.
 DOM_K10_CHECKS = [
     "t1 placement: a holder X of h_P makes newDomain h_P: the child's record is in a slab page of P (creator P, not X), parent P; the bare form makes a child of X (HOME = ACTING); strict with budget 0 refused (D3)",
@@ -3102,8 +3188,11 @@ DOM_K10_CHECKS += [
     "t7c a brake outside any build (HOME's own budget, depth 0) counts no build brake",
 ]
 # The domain kabi slots 24-38 through gKabi (stub/dom_k10_selftest_x64.cc, t8; S4b-3 paired ABI event).
+# t8n: a non-domain unit's table (FillUnitKabiFor); --kabi-nodom-neg (KABI_NODOM_NEG=leave26) must fail it.
+DOM_K10_T8N = "t8n a non-domain unit's table (FillUnitKabiFor, dom false): 0-23 and 38 from gKabi, 24-37 fault entries"
 DOM_K10_CHECKS += [
     "t8a routine tables of 39, 24 and 17 slots are accepted and filled from gKabi; slot 26's entry calls SccRtDomNew, 24 and 38 their fault stubs",
+    DOM_K10_T8N,
     't8b slots 26/27/33/31/32: new h_P gives {1, handle} (parent P), a name word {0, refused}; new_here {1, handle} (parent X); mine {HOME, p}; isdead 0 while ALIVE; isdeadp {name, p} 0, the null dptr 1',
     't8c slots 29/30 (status 0 ok, 1 else; auth HOME): grow C by HOME X 1, grow B8 0 (+4096); give with B a name word 1, with h_B 0 (parent M = B8)',
     't8d slots 35/36: enter(h, 1) 1; enter(h, 0) 0, mine inside {D, p}; exit {D, p}; ACTING 0 after',
@@ -3155,7 +3244,31 @@ HEAL_BEGIN_REFUSED = 11
 # --heal-fault 5, run with --unit-end exit:0): every check ok, the probe's line, then the slot
 # returns, no fault frame, and the unit exits 0; any fault, crash or hang FAILs.
 HEAL_TEST = False
+# --heal-drill (with --colours): the HEAL_DRILL=1 image (-healdrill), the E11 bridge's count-mode
+# producer (stub/heal_drill_x64.cc). PASS also needs the "heal drill: count cycle open" line, then
+# "heal drill: calls n, ..." with n >= 1 (the unit's slot-38 calls returned), and no PANIC. Its
+# lines are taken out before the output is matched. --heal-drill-counts C,P,O,W,L (hex, with
+# --heal-drill): the counts line must be exactly calls C, pushes P, outside O, writes W, cas lost L.
+HEAL_DRILL = False
+HEAL_DRILL_COUNTS = None
 HEAL_NEG_RAW = 0
+
+
+def heal_drill_check(serial):
+    """The HEAL_DRILL=1 image's lines: (ok, the lines)."""
+    opened = re.findall(r"^heal drill: count cycle open, heap \[[0-9a-f]+, [0-9a-f]+\), colour [0-9a-f]+$", serial, re.M)
+    counts = re.findall(r"^heal drill: calls ([0-9a-f]+), pushes ([0-9a-f]+), outside ([0-9a-f]+), "
+                        r"writes ([0-9a-f]+), cas lost ([0-9a-f]+)$", serial, re.M)
+    ok = (len(opened) == 1 and len(counts) == 1 and int(counts[0][0], 16) >= 1 and
+          "PANIC *** *** *** " not in serial)
+    lines = [l for l in serial.splitlines() if l.startswith("heal drill: ")]
+    if HEAL_DRILL_COUNTS is not None:
+        want = tuple(int(x, 16) for x in HEAL_DRILL_COUNTS.split(","))
+        got = tuple(int(x, 16) for x in counts[0]) if len(counts) == 1 else None
+        ok = ok and got == want
+        if got != want:
+            lines.append("WRONG: expected counts %s" % HEAL_DRILL_COUNTS)
+    return ok, lines or ["heal drill lines MISSING"]
 HEAL_RAW_CHECKS = [
     "t0 before the first begin the phase word is closed with a nonzero colour (rule C0)",
     "t0b after begin the phase word is open, its colour unchanged",
@@ -3282,7 +3395,8 @@ def neg_status_check(serial, part, end):
 def neg_part():
     """The self-test whose negative control this run boots and ends in an exit (K4_NEG, K5_NEG 2),
     or None."""
-    return "K4" if K4_NEG else "K5" if K5_NEG in DOM_K5_NEG_FAILS or K5_HANDOFF in DOM_K5_HANDOFF_FAILS else None
+    return "K4" if K4_NEG else "K5" if K5_NEG in DOM_K5_NEG_FAILS or K5_HANDOFF in DOM_K5_HANDOFF_FAILS or \
+        K7B in DOM_K7B_FAILS else None
 
 
 def domains_check(serial):
@@ -3328,14 +3442,15 @@ def domains_check(serial):
     if not k3_ok:
         return False, lines + ["(K3 threads line fails its rule)"]
     results = [l for l in lines if l.endswith((": ok", ": FAILED")) or "self-test" in l]
-    if DOM_TEST == 3 and (K5_NEG in DOM_K5_NEG_FAILS or K5_HANDOFF in DOM_K5_HANDOFF_FAILS):
+    if DOM_TEST == 3 and (K5_NEG in DOM_K5_NEG_FAILS or K5_HANDOFF in DOM_K5_HANDOFF_FAILS or K7B in DOM_K7B_FAILS):
         # The kill self-test's negative control: the boot self-test ok, then K5 checks of which at
         # least DOM_K5_NEG_FAILS's FAIL, its summary and the exit status agreeing with the count.
         base = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"]
         fails = {l[len("domains: K5: "):-len(": FAILED")] for l in results[len(base):]
                  if l.startswith("domains: K5: ") and l.endswith(": FAILED")}
         neg_ok, _, why = neg_status_check(serial, "K5", UNIT["end"])
-        named = DOM_K5_NEG_FAILS.get(K5_NEG, set()) | DOM_K5_HANDOFF_FAILS.get(K5_HANDOFF, set())
+        named = DOM_K5_NEG_FAILS.get(K5_NEG, set()) | DOM_K5_HANDOFF_FAILS.get(K5_HANDOFF, set()) | \
+            DOM_K7B_FAILS.get(K7B, set())
         return root_ok and results[:len(base)] == base and named <= fails and neg_ok, \
             lines + [why]
     if DOM_TEST == 3:
@@ -3361,11 +3476,13 @@ def domains_check(serial):
                 any(l.startswith("domains: K4 self-test FAILED (") for l in got) and neg_ok, lines + [why]
         want = base + ["domains: K4: %s: ok" % c for c in DOM_K4_CHECKS[:5]] + \
             (["domains: K4: %s: ok" % DOM_K4_STRICT_CHECK] if K4_SLAB_STRICT else []) + \
-            ["domains: K4: %s: ok" % c for c in DOM_K4_CHECKS[5:]] + ["domains: K4 self-test ok"]
+            ["domains: K4: %s: ok" % c for c in DOM_K4_CHECKS[5:]] + \
+            ["domains: K4: k7br probe: %s: ok" % c for c in (DOM_K7BR_CHECKS if K7BR_PROBE else [])] + \
+            ["domains: K4 self-test ok"]
     elif DOM_TEST == 5:
         # K10a: the K10 calls line, "...; target spawns S (HOME = target, ACTING 0: O)": S >= 1,
         # O = S (O = 0 under DOM_NEG 2, spawn_home_self).
-        fails = DOM_K10_NEG_FAILS.get(DOM_NEG, set())
+        fails = DOM_K10_NEG_FAILS.get(DOM_NEG, set()) | ({DOM_K10_T8N} if KABI_NODOM_NEG else set())
         if DOM_NEG >= 4:  # K10b-1/K10b-2a negatives: the named checks FAIL (others may), the test FAILS
             base = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"]
             got = results[len(base):]
@@ -3631,6 +3748,15 @@ TIMER_TEST_CHECKS_4 = [
 ]
 # With --alarm-cap (ALARM_TEST_CAP=1: a rearm returns at most 1000 us), after (pp).
 TIMER_TEST_CHECK_4_SAT = "(sat) a 2 ms wait after an idle of 50 x the cap: not early, the clock caught up first"
+# Before (a), at 2 CPUs or more: the per-core tests (each core's T_c by spawn_on(c));
+# at --smp 1 each is printed as skipped instead ("<name>: skipped (1 CPU)", each required).
+TIMER_TEST_CHECKS_4_SMP = [
+    "(pc) T_c on every other core by spawn_on(c) with may_arm, homed there",
+    "(fw/c) the first wait on each other core returns within the bound, none early; that core's T_c made its tables",
+    "(tw/c) two threads on each other core, 400 waits: home_core() once per thread, each its own core",
+    "(lt/c) waits on each other core inserted while its T_c sleeps on 1 s: each within the bound",
+    "(xc) threads on every core push into core 0's slot (a stale home), woken together: none lost, none early",
+]
 # Set by --timer-neg NAME (TIMER_SELFTEST=4 only): the image built with TIMER_NEG=NAME.
 TIMER_NEG = ""
 
@@ -3643,9 +3769,14 @@ def timer_test_check(serial):
         if ALARM_CAP:
             checks.insert(checks.index("(pp) a pass padded 30 ms before its rearm: a 100 ms wait within the bound") + 1,
                           TIMER_TEST_CHECK_4_SAT)
+        if X64_CPUS > 1:
+            checks[-1:-1] = TIMER_TEST_CHECKS_4_SMP
         want = ["timer lib: selftest: %s: ok" % c for c in checks] + ["timer lib: selftest ok"]
         results = [l for l in lines if l.endswith((" ok", " FAILED"))]
-        return results == want, lines
+        skips = [l for l in lines if l.endswith(": skipped (1 CPU)")]
+        want_skips = (["timer lib: selftest: %s: skipped (1 CPU)" % c for c in TIMER_TEST_CHECKS_4_SMP]
+                      if X64_CPUS == 1 else [])
+        return results == want and skips == want_skips, lines
     lines = re.findall(r"^timer: selftest[^\n]*$", serial, re.M)
     checks = {1: TIMER_TEST_CHECKS, 2: TIMER_TEST_CHECKS_2, 3: TIMER_TEST_CHECKS_3}[TIMER_TEST]
     want = ["timer: selftest: %s: ok" % c for c in checks] + ["timer: selftest ok"]
@@ -4162,6 +4293,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("kabi colour selftest"))
     if HEAL_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("heal raw"))
+    if HEAL_DRILL:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("heal drill: "))
     if PAGE_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("pages: "))
     if page3_traps:
@@ -4450,8 +4583,10 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         # The CPU feature line (irq_x64.h, IrqPrintCpuFeatures); the board
         # check halts before it.
         am = re.search(r"^cpu: AVX (?:yes|no): [^\n]*$", serial, re.M)
-        cpu_line = am.group(0) if am else "cpu: AVX line MISSING"
-        ok = ok and (am is not None or board)
+        nm = re.search(r"^cpu: NX %s: [^\n]*$" % ("no" if NO_NX else "yes"), serial, re.M)
+        cpu_line = ((am.group(0) if am else "cpu: AVX line MISSING") + "\n" +
+                    (nm.group(0) if nm else "cpu: NX %s line MISSING" % ("no" if NO_NX else "yes")))
+        ok = ok and ((am is not None and nm is not None) or board)
         # The I/O APIC line (stub_x64.cc, MaskIoApics), every register read
         # through IoApicRead: QEMU's q35 has one I/O APIC, with 18h entries,
         # so a select that never reached the chip shows here as a different
@@ -4553,6 +4688,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if HEAL_TEST:
         heal_raw_ok, heal_raw_lines = heal_raw_check(serial)
         ok = ok and heal_raw_ok
+    if HEAL_DRILL:
+        heal_drill_ok, heal_drill_lines = heal_drill_check(serial)
+        ok = ok and heal_drill_ok
     if HEAL_FAULT in HEAL_BEGIN_PANIC:
         # The begin PANIC ends the run before the unit ends: its own check is the verdict.
         if HEAL_TEST:
@@ -4733,6 +4871,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if HEAL_TEST:
         print("--- heal self-test without DOMAINS (%s) ---\n" % ("ok" if heal_raw_ok else "FAILED") +
               "\n".join(heal_raw_lines))
+    if HEAL_DRILL:
+        print("--- heal drill, the E11 bridge (%s) ---\n" % ("ok" if heal_drill_ok else "FAILED") +
+              "\n".join(heal_drill_lines))
     if KABI_COLOUR_TEST:
         print("--- kabi colour self-test %d (%s) ---\n" % (KABI_COLOUR_TEST,
                                                        "ok" if kabi_colour_ok else "FAILED") +
@@ -4825,6 +4966,10 @@ def main():
                 UNIT_PERM_TEST = n
             else:
                 UNIT_PERMS_NEG = n
+    # Without NX nothing is execute-disable: tests 2 and 4 (calls into data) and UNIT_PERMS_NEG=no_ap_nxe (2)
+    # test an execute-disable or NXE fault that cannot happen, so they mean nothing on --no-nx.
+    if NO_NX and (UNIT_PERM_TEST in (2, 4) or UNIT_PERMS_NEG == 2):
+        sys.exit("qemu_smoke: --unit-perm-test 2/4 and --unit-perms-neg 2 need NX; not with --no-nx")
     if UNIT_PERM_TEST or UNIT_PERMS_NEG:
         wait = 40.0
         if "--wait" in args:
@@ -4875,7 +5020,6 @@ def main():
     if "--w16-neg" in args:
         k = args.index("--w16-neg")
         args.pop(k)
-        which = args.pop(k) if k < len(args) and args[k] in W16_NEG else "avx"
         wait = 30.0
         if "--wait" in args:
             k = args.index("--wait")
@@ -4883,7 +5027,7 @@ def main():
             del args[k:k + 2]
         if args and args != ["x64"]:
             sys.exit("qemu_smoke: --w16-neg is x64 only and takes only --wait")
-        sys.exit(0 if w16_neg_test(wait, which) else 1)
+        sys.exit(0 if w16_neg_test(wait) else 1)
     if "--db-test" in args:
         global DB_TEST
         DB_TEST = True
@@ -4977,10 +5121,10 @@ def main():
     global IR_BLOCKING
     global FW_QI_TEST
     global END_HOLD_TEST
-    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, FR_NEG, K7_NEG, K5_HANDOFF
+    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, K7BR_PROBE, FR_NEG, K7_NEG, K5_HANDOFF, K7B
     global CARVE_NEG, FRAME_PERM_NEG, HEAP_TIME
     global PAIR_NEG
-    global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
+    global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_DRILL, HEAL_DRILL_COUNTS, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
     global HEAL_T24, HEAL_NEG_CNT
     global STACK_NEG
     global PCI_NEG
@@ -5169,6 +5313,10 @@ def main():
         k = args.index("--k5-handoff")
         args.pop(k)
         K5_HANDOFF = int(args.pop(k))
+    if "--k7b" in args:  # with --dom-test 3: the K7B image (build.sh K7B; 1 on, 2..10 its variants)
+        k = args.index("--k7b")
+        args.pop(k)
+        K7B = int(args.pop(k))
     if "--carve-neg" in args:  # x64 only: the CARVE_NEG=1 image (build.sh), -carveneg
         args.remove("--carve-neg")
         CARVE_NEG = True
@@ -5188,6 +5336,9 @@ def main():
     if "--k4-slab-strict" in args:  # checked against --dom-test once that is read
         args.remove("--k4-slab-strict")
         K4_SLAB_STRICT = True
+    if "--k7br-probe" in args:  # checked against --dom-test once that is read
+        args.remove("--k7br-probe")
+        K7BR_PROBE = True
     if UNIT["end"][1] == "failed" and not neg_part():
         sys.exit("qemu_smoke: --unit-end exit:failed needs --k4-neg or --k5-neg 2")
     if "--dom-neg" in args:
@@ -5210,6 +5361,8 @@ def main():
             DOM_TEST = int(args.pop(k))
     if K4_SLAB_STRICT and DOM_TEST != 4:
         sys.exit("qemu_smoke: --k4-slab-strict goes with --dom-test 4")
+    if K7BR_PROBE and DOM_TEST != 4:
+        sys.exit("qemu_smoke: --k7br-probe goes with --dom-test 4")
     if "--heal-fault" in args:  # with --dom-test 7: the HEAL_FAULT=N image
         k = args.index("--heal-fault")
         args.pop(k)
@@ -5235,6 +5388,15 @@ def main():
     if "--heal-test" in args:  # with --colours: the HEAL_SELFTEST=1 image
         args.remove("--heal-test")
         HEAL_TEST = True
+    if "--heal-drill" in args:  # with --colours: the HEAL_DRILL=1 image
+        args.remove("--heal-drill")
+        HEAL_DRILL = True
+    if "--heal-drill-counts" in args:  # with --heal-drill: C,P,O,W,L in hex
+        i = args.index("--heal-drill-counts")
+        HEAL_DRILL_COUNTS = args[i + 1]
+        if not re.match(r"^[0-9a-f]+(,[0-9a-f]+){4}$", HEAL_DRILL_COUNTS) or not HEAL_DRILL:
+            sys.exit("--heal-drill-counts: C,P,O,W,L in hex, with --heal-drill")
+        del args[i:i + 2]
     for flag, n in (("--heal-neg-fs", 2), ("--heal-neg-open", 3)):  # with --heal-test
         if flag in args:
             args.remove(flag)
@@ -5621,6 +5783,37 @@ def main():
     for on, cpus, what in need:
         if on and X64_CPUS < cpus:
             sys.exit("qemu_smoke: %s needs %d CPUs or more (--smp %d)" % (what, cpus, X64_CPUS))
+    global GC_MARKER_TEST, GC_LOADPASS_NEG, GC_LOADMAPS_NEG, KABI_NODOM_NEG, GC_PAIRS_USE_TEST, UNIT_REFUSED
+    for flag in ("--gc-marker-test", "--gc-loadpass-neg", "--gc-loadmaps-neg", "--kabi-nodom-neg", "--gc-pairs-use-test"):
+        if flag in args:
+            args.remove(flag)
+            if flag == "--gc-marker-test":
+                GC_MARKER_TEST = True
+            elif flag == "--gc-loadpass-neg":
+                GC_LOADPASS_NEG = True
+            elif flag == "--gc-loadmaps-neg":
+                GC_LOADMAPS_NEG = True
+            elif flag == "--gc-pairs-use-test":
+                GC_PAIRS_USE_TEST = True
+            else:
+                KABI_NODOM_NEG = True
+    if KABI_NODOM_NEG and not DOMAINS_ON:
+        sys.exit("qemu_smoke: --kabi-nodom-neg needs --domains")
+    if GC_PAIRS_USE_TEST and not DOMAINS_ON:
+        sys.exit("qemu_smoke: --gc-pairs-use-test needs --domains")
+    while "--want-line" in args:
+        k = args.index("--want-line")
+        WANT_LINES.append(args[k + 1])
+        del args[k:k + 2]
+    if "--unit-refused" in args:
+        k = args.index("--unit-refused")
+        UNIT_REFUSED = args[k + 1]
+        del args[k:k + 2]
+        if args and args != ["x64"]:
+            sys.exit("qemu_smoke: --unit-refused is x64 only")
+        sys.exit(0 if unit_refused_test(wait) else 1)
+    if WANT_LINES:
+        sys.exit("qemu_smoke: --want-line needs --unit-refused")
     which = args[0] if args else "all"
     isas = ["x64", "a64"] if which == "all" else [which]
     if (nic is not None or gc_dump or GC_VERIFY or board or IRQ_TEST or LINE_TEST) and \

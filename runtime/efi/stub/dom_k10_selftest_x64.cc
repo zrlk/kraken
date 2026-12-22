@@ -821,6 +821,21 @@ KRAKEN_SCC_ABI void DomK10SelfTestMain(SccTcb* me, const SccStartBlock*) {
   Check("t8a routine tables of 39, 24 and 17 slots are accepted and filled from gKabi; slot 26's entry calls "
         "SccRtDomNew, 24 and 38 their fault stubs",
         t8a);
+  // t8n: a unit that is not a domain unit (maps v3, F bit 0 clear): FillUnitKabiFor(table, false) gives 0-23
+  // and 38 from gKabi and 24-37 as fault entries (KabiNoDomRoutine), and every word equals KabiNoDomRoutine's.
+  bool t8n = true;
+  {
+    auto* table = reinterpret_cast<SccUnitKabi*>(AllocatePages(1));
+    table->magic = kSccUnitKabiMagic;
+    table->slot_count = kSccKabiSlotCount;
+    FillUnitKabiFor(table, false);
+    for (uint64_t k = 0; k < kSccKabiSlotCount; ++k) {
+      bool absent = k >= 24 && k < 38;
+      t8n = t8n && table->routine[k] == KabiNoDomRoutine(k) && (k >= 39 || absent == (table->routine[k] != gKabi.routine[k]));
+    }
+  }
+  Check("t8n a non-domain unit's table (FillUnitKabiFor, dom false): 0-23 and 38 from gKabi, 24-37 fault entries",
+        t8n);
   gQ8 = mk ? Kid(gX, true, 64 << 10) : nullptr;
   gB8 = mk ? Kid(gX, true, 64 << 10) : nullptr;
   gM8 = gQ8 ? Kid(gQ8, true, 4096) : nullptr;

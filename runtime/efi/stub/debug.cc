@@ -496,4 +496,14 @@ const unsigned char* DisplayGlyph8x16(uint32_t c) {
   GlyphBits g = GetBitsForCharacter(c);
   return g.is_double ? nullptr : g.bits;
 }
+#if defined(KRAKEN_GB7_HOLIDAY)
+/* SYS2_HOLIDAY's captions (gfx_win_x64.inc): the glyph of code point c, or
+   of '?', top row first: 16 bytes (8x16) or, with *wide, 32 (16x16, two
+   bytes a row); nullptr when the font has neither. */
+const unsigned char* DisplayGlyphAny(uint32_t c, bool* wide) {
+  GlyphBits g = GetBitsForCharacter(c);
+  *wide = g.is_double;
+  return g.bits;
+}
+#endif
 #endif

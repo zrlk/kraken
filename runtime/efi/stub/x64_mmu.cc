@@ -1054,7 +1054,7 @@ void* Map4kPageFlags(uint64_t virtual_address, uint64_t physical_address, PageTy
   uint64_t* e = Leaf4kEntry(virtual_address);
   uint64_t v = *e;
   if ((p_flags & 2) == 0) v &= ~kPteWritable;
-  if ((p_flags & 1) == 0) v |= kPteXd;
+  if ((p_flags & 1) == 0) v |= kPteXdIfNx();
   dwp.StoreAndRestore(e, v);  // the leaf whole, then WP back
   FlushPage(virtual_address);
   return r;

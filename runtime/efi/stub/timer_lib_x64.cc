@@ -513,6 +513,11 @@ bool TlInsert(TlOwner* o, TlThread* tw, uint64_t w_us, TlWaitRec* rec) {
 #if defined(KRAKEN_TL_NEG_PLAIN_PUSH)
       St(s->inbox, nv);  // TIMER_NEG=plain_push: a plain store, no barrier before step 5's loads
       break;
+#elif defined(KRAKEN_TL_NEG_PUSH_NOLOCK)
+      // TIMER_NEG=push_nolock: CMPXCHG without LOCK (timer_lib_x64.asm): still
+      // one instruction on this core, so a preemption cannot split it, but
+      // neither atomic nor a barrier against another core.
+      if (TlPushCasNoLock(&s->inbox, old, nv) == old) break;
 #else
       if (Cas64(&s->inbox, old, nv) == old) break;
 #endif

@@ -9,6 +9,8 @@
 #include "rseq_x64.h"     // RseqDescVersionOk
 #include "runtime_x64.h"  // SccTcb
 #include "x64.h"          // Cpu, readgsqword
+#include "windows_x64.h"  // kColours, kColourShift: SccGcReachCheck
+#include "x64_mmu.h"      // Leaf4kRaw: SccGcReachCheck
 #if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST
 #include "ord_x64.h"  // OrdLoad64: MSTEST's counts
 #endif
@@ -19,12 +21,50 @@ static uint64_t Rel(const int64_t* word) {
   return reinterpret_cast<uint64_t>(word) + static_cast<uint64_t>(*word);
 }
 
+/* The maps format, as this reader reads it (gctab_x64.h's SccGcMaps and
+   SccGcMapEntry are the version-2 view; these constants are the reader's
+   own). Version 2: a 3-word header {2, N, R} and 6-word entries. Version 3:
+   a 4-word header {3, N, R, F} and 8-word entries (the six, then n_pairs and
+   n_handles); F bit 0 says the unit is a domain unit, every other bit is
+   refused; a pair record is kPairWords root words (name, target). */
+constexpr uint64_t kMapsV2 = 2, kMapsV3 = 3;
+constexpr uint64_t kMapsV2HeaderWords = 3, kMapsV3HeaderWords = 4;
+constexpr uint64_t kEntryWordsV2 = 6, kEntryWordsV3 = 8;
+constexpr uint64_t kMapsFlagDomain = 1;
+constexpr uint64_t kPairWords = 2;
+static_assert(sizeof(SccGcMapEntry) == kEntryWordsV2 * 8 && sizeof(SccGcMaps) == kMapsV2HeaderWords * 8);
+// SccGcUnit is declared in the untrusted header; the reader fills and trusts
+// these fields, so their places are fixed here.
+static_assert(__builtin_offsetof(SccGcUnit, desc) == 0 && __builtin_offsetof(SccGcUnit, text_start) == 8 &&
+              __builtin_offsetof(SccGcUnit, text_end) == 16 && __builtin_offsetof(SccGcUnit, maps) == 24 &&
+              __builtin_offsetof(SccGcUnit, succs) == 32 && __builtin_offsetof(SccGcUnit, ms_start) == 40 &&
+              __builtin_offsetof(SccGcUnit, ms_ret) == 48 && __builtin_offsetof(SccGcUnit, entries) == 56 &&
+              __builtin_offsetof(SccGcUnit, entry_words) == 64 && __builtin_offsetof(SccGcUnit, flags) == 72 &&
+              sizeof(SccGcUnit) == 80);
+static_assert(__is_same(decltype(SccGcUnit::entries), const uint64_t*) &&
+              __is_same(decltype(SccGcUnit::entry_words), uint64_t) && __is_same(decltype(SccGcUnit::flags), uint64_t));
+
+/* The descriptor SccGcLoadMaps accepted at load (one unit per boot), set
+   once, only on success; and whether SccGcReachCheck then passed. SccGcFindUnit refuses every other
+   descriptor, and this one until the reach check passed, so a unit the loader let through without
+   either has no GC tables. REVISIT: loading more than one unit makes this a set. */
+static const SccGcDesc* gGcMapsAccepted = nullptr; static bool gGcReachChecked = false;
+
+/* Entry i: its first six words are an SccGcMapEntry in both versions. */
 static const SccGcMapEntry* Entry(const SccGcUnit* u, uint64_t i) {
-  return &u->maps->entries[i];
+  return reinterpret_cast<const SccGcMapEntry*>(u->entries + i * u->entry_words);
 }
 
 static const int64_t* Roots(const SccGcUnit* u) {
-  return reinterpret_cast<const int64_t*>(Entry(u, u->maps->n_entries));
+  return reinterpret_cast<const int64_t*>(u->entries + u->maps->n_entries * u->entry_words);
+}
+
+/* Version 3's two extra entry words; 0 in version 2. */
+static uint64_t EntryPairs(const SccGcUnit* u, const SccGcMapEntry* x) {
+  return u->entry_words == kEntryWordsV3 ? reinterpret_cast<const uint64_t*>(x)[6] : 0;
+}
+static uint64_t EntryHandles(const SccGcUnit* u, const SccGcMapEntry* x) {
+  return u->entry_words == kEntryWordsV3 ? reinterpret_cast<const uint64_t*>(x)[7] : 0;
 }
 
 static const uint64_t* Nexts(const SccGcSuccs* s) {
@@ -81,10 +121,57 @@ static void SignedHex(int64_t v) {
 /* ---------------------------------------------------------------------- */
 /* The reader. */
 
+/* The absolute view of descriptor d (steps 2-4 after the granule word):
+   magic, descriptor version, text range, maps and successors, and the maps
+   header (version 2 or 3; version 3's flags). nullptr with *code 0, or the
+   refusal's text with *code kSccGcOldTables (version 1 tables) or
+   kSccGcRefused. In a marking image (KRAKEN_GC_MARKER, the marker's
+   knob) a version-2 unit is refused: its tables are not collector-aware.
+   SccGcFindUnit and SccGcLoadMaps both use it. */
+static const char* UnitFromDesc(const SccGcDesc* d, SccGcUnit* u, int* code) {
+  *code = kSccGcRefused;
+  if (d->magic != kSccGcMagic) return "its GC table descriptor's magic is wrong";
+  if (d->version == 1) {
+    *code = kSccGcOldTables;
+    return "its GC tables are from an older compiler: recompile the unit";
+  }
+  if (!RseqDescVersionOk(d->version)) return "its GC table descriptor's version is not one this reader reads";
+  u->desc = d;
+  u->text_start = Rel(&d->text_start);
+  u->text_end = Rel(&d->text_end);
+  u->maps = reinterpret_cast<const SccGcMaps*>(Rel(&d->maps));
+  u->succs = reinterpret_cast<const SccGcSuccs*>(Rel(&d->succs));
+  const uint64_t* mw = reinterpret_cast<const uint64_t*>(u->maps);
+  if (mw[0] == 1) {
+    *code = kSccGcOldTables;
+    return "its GC maps are from an older compiler (maps version 1): recompile the unit";
+  }
+  if (mw[0] == kMapsV2) {
+#if defined(KRAKEN_GC_MARKER) && KRAKEN_GC_MARKER
+    return "marking image: the unit's GC tables are not collector-aware (maps version 2; version 3 is needed)";
+#endif
+    u->entries = mw + kMapsV2HeaderWords;
+    u->entry_words = kEntryWordsV2;
+    u->flags = 0;
+  } else if (mw[0] == kMapsV3) {
+    if ((mw[3] & ~kMapsFlagDomain) != 0) return "its GC maps flags have a bit other than bit 0 (the domain flag)";
+    u->entries = mw + kMapsV3HeaderWords;
+    u->entry_words = kEntryWordsV3;
+    u->flags = mw[3];
+  } else {
+    return "its GC maps' version is not 2 or 3";
+  }
+  u->ms_start = d->ms_start != 0 ? Rel(&d->ms_start) : 0;
+  u->ms_ret = d->ms_ret != 0 ? Rel(&d->ms_ret) : 0;
+  *code = 0;
+  return nullptr;
+}
+
 /* Finding the descriptor (steps 1-4, scc_gc_find_desc): step 1 reads
    the granule word at the end of pc's granule, which must name the
    descriptor the loader recorded (the loader refuses a unit whose
-   executable range is not whole granules, so the word is in the range).
+   executable range is not whole granules, so the word is in the range),
+   and that descriptor must be the one SccGcLoadMaps accepted at load.
    Nothing is read before the SccPcInUnitCode guard. */
 int SccGcFindUnit(uint64_t pc, SccGcUnit* u) {
   if (!SccPcInUnitCode(pc)) return kSccGcNotInUnit;
@@ -92,18 +179,11 @@ int SccGcFindUnit(uint64_t pc, SccGcUnit* u) {
   const int64_t* w =
       reinterpret_cast<const int64_t*>((pc | (kSccGcGranule - 1)) - 7);
   if (Rel(w) != reinterpret_cast<uint64_t>(d)) return kSccGcRefused;
-  if (d->magic != kSccGcMagic) return kSccGcRefused;
-  if (d->version == 1) return kSccGcOldTables;
-  if (!RseqDescVersionOk(d->version)) return kSccGcRefused;
-  u->desc = d;
-  u->text_start = Rel(&d->text_start);
-  u->text_end = Rel(&d->text_end);
+  if (d == nullptr || d != gGcMapsAccepted || !gGcReachChecked) return kSccGcRefused;
+  int code;
+  UnitFromDesc(d, u, &code);
+  if (code != 0) return code;
   if (pc < u->text_start || pc >= u->text_end) return kSccGcRefused;
-  u->maps = reinterpret_cast<const SccGcMaps*>(Rel(&d->maps));
-  u->succs = reinterpret_cast<const SccGcSuccs*>(Rel(&d->succs));
-  if (u->maps->version != 2) return kSccGcOldTables;
-  u->ms_start = d->ms_start != 0 ? Rel(&d->ms_start) : 0;
-  u->ms_ret = d->ms_ret != 0 ? Rel(&d->ms_ret) : 0;
   return 0;
 }
 
@@ -133,27 +213,40 @@ bool SccGcIsMapKey(const SccGcUnit* u, uint64_t addr) {
 enum class Ctx { kOwnPc, kBlockedInRoutine, kCallerFrame };
 
 /* Whether entry x is well formed (the format's rules, and the checks in
-   SccGcChooseEntry's comment, gctab_x64.h). */
-static bool EntryOk(const SccGcUnit* u, const SccGcMapEntry* x) {
+   SccGcChooseEntry's comment, gctab_x64.h): nullptr, or the rule it fails.
+   Version 3's rules on pairs and handles come first, so that each refuses
+   by its own name; then the version-2 rules, with the pair records' bound
+   after the save words'. */
+static const char* const kEntryMalformed = "its GC maps: an entry is malformed";
+static const char* EntryWhy(const SccGcUnit* u, const SccGcMapEntry* x) {
   const SccGcMaps* m = u->maps;
+  uint64_t n_pairs = EntryPairs(u, x);
+  if (n_pairs != 0 && (u->flags & kMapsFlagDomain) == 0) {
+    return "its GC maps: pairs in a non-domain unit (F bit 0 clear, an entry's n_pairs not 0)";
+  }
+  if (EntryHandles(u, x) != 0) return "its GC maps: an entry's n_handles is not 0";
   uint64_t k = x->kind & kSccGcKindMask;
   if ((x->kind & ~(kSccGcKindMask | kSccGcFramelessBit)) != 0 ||
       k > kSccGcRet || x->first_root > m->n_roots ||
       x->n_roots > m->n_roots - x->first_root) {
-    return false;
+    return kEntryMalformed;
   }
   uint64_t n_saves = x->n_saves;
   uint64_t left = m->n_roots - x->first_root - x->n_roots;
   if (x->n_derived > left / 2 || n_saves > left - 2 * x->n_derived ||
       n_saves > kSccGcMaxSaves ||
       (n_saves != 0 && (x->kind & kSccGcFramelessBit) != 0)) {
-    return false;
+    return kEntryMalformed;
+  }
+  // The pair records follow the save words, inside the root words.
+  if (n_pairs > (left - 2 * x->n_derived - n_saves) / kPairWords) {
+    return "its GC maps: an entry's pair records run past the root words";
   }
   const int64_t* w = Roots(u) + x->first_root;
   if (k == kSccGcCall) {  // U5: no stack address in a register across a call
     for (uint64_t i = 0; i < x->n_roots; ++i) {
       if (!RootIsSlot(w[i]) && RootTag(w[i]) == 1 && CalleeSaved(RootReg(w[i]))) {
-        return false;
+        return kEntryMalformed;
       }
     }
   }
@@ -166,27 +259,43 @@ static bool EntryOk(const SccGcUnit* u, const SccGcMapEntry* x) {
   for (uint64_t i = 0; i < x->n_roots + 2 * x->n_derived; ++i) {
     if (RootIsSlot(w[i])) continue;
     int64_t n = RootReg(w[i]);
-    if (!RegOk(n)) return false;
-    if ((k == kSccGcCall || k == kSccGcRet) && n >= kVregBase) return false;
+    if (!RegOk(n)) return kEntryMalformed;
+    if ((k == kSccGcCall || k == kSccGcRet) && n >= kVregBase) return kEntryMalformed;
   }
   for (uint64_t i = 0; i < x->n_derived; ++i) {
     int64_t d = w[x->n_roots + 2 * i], b = w[x->n_roots + 2 * i + 1];
-    if (RootTag(d) != 0 || RootTag(b) != 0) return false;
+    if (RootTag(d) != 0 || RootTag(b) != 0) return kEntryMalformed;
     bool listed = false;
     for (uint64_t j = 0; j < x->n_roots && !listed; ++j) listed = w[j] == b;
-    if (!listed) return false;
+    if (!listed) return kEntryMalformed;
   }
   uint64_t seen = 0;
   for (uint64_t i = 0; i < n_saves; ++i) {
     int64_t s = w[x->n_roots + 2 * x->n_derived + i];
     int64_t n = SaveReg(s);
     if (!CalleeSaved(n) || (seen >> n & 1) != 0 || SaveOff(s) % 8 != 0) {
-      return false;
+      return kEntryMalformed;
     }
     seen |= uint64_t{1} << n;
   }
-  return true;
+  // A pair record: the name word (a root word whose bit 0 says the name is in scope) and the
+  // target word (a heap root word: bit 0 clear). A register either names must be a general
+  // register (0-31; no vector lane).
+  const int64_t* p = w + x->n_roots + 2 * x->n_derived + n_saves;
+  for (uint64_t i = 0; i < n_pairs; ++i) {
+    const int64_t name = p[kPairWords * i], target = p[kPairWords * i + 1];
+    if ((target & 1) != 0) {
+      return "its GC maps: a pair record's target word is not heap-tagged (bit 0 set)";
+    }
+    const auto gpr = [](int64_t r) { return r >= 0 && r < 32; };
+    if ((!RootIsSlot(name) && !gpr(RootReg(name))) || (!RootIsSlot(target) && !gpr(RootReg(target)))) {
+      return "its GC maps: a pair record names a register that is not a general register";
+    }
+  }
+  return nullptr;
 }
+
+static bool EntryOk(const SccGcUnit* u, const SccGcMapEntry* x) { return EntryWhy(u, x) == nullptr; }
 
 /* The entry that applies at pc in context ctx (scc_gc_choose):
    1 with *e set (and *slots_only for a call entry), 0 when there is none
@@ -847,6 +956,8 @@ static uint64_t Vr1EntryRuleFails() {
   };
   SccGcUnit fu = {};
   fu.maps = reinterpret_cast<const SccGcMaps*>(img);
+  fu.entries = img + kMapsV2HeaderWords;
+  fu.entry_words = kEntryWordsV2;
   uint64_t fails = 0;
   const uint64_t kinds[] = {kSccGcBlockEntry, kSccGcCall, kSccGcRet};
   for (const Case& c : cases) {
@@ -1035,6 +1146,56 @@ int SccGcInMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp,
 
 const int64_t* SccGcRootWords(const SccGcUnit* u) { return Roots(u); }
 
+const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t* maps_version, uint64_t* flags) {
+  if (gGcMapsAccepted != nullptr) return "a unit's GC tables were accepted already (one unit per boot)";
+  SccGcUnit u;
+  int code;
+  if (const char* why = UnitFromDesc(desc, &u, &code)) return why;
+#if !(defined(KRAKEN_GC_LOADPASS_NEG) && KRAKEN_GC_LOADPASS_NEG)
+  // Every entry once, at load: the version-3 rules then hold for the whole
+  // table before the unit runs (Choose still checks each entry it reads).
+  for (uint64_t i = 0; i < u.maps->n_entries; ++i) {
+    if (const char* why = EntryWhy(&u, Entry(&u, i))) return why;
+  }
+#endif
+  gGcMapsAccepted = desc;
+  *maps_version = u.maps->version;
+  *flags = u.flags;
+  return nullptr;
+}
+
+/* The consumer's register rule: a register that a pair record's word names must be one of x64's 16
+   general registers. The load pass admits 0-31 for a pair's register as for every root's (RegOk, the
+   gpr test in EntryWhy); this rule is checked where the records are used (SccGcEntryPairs). */
+constexpr int64_t kX64Gprs = 16;
+static bool PairRegsUsable(uint64_t n, const int64_t* w) {
+  for (uint64_t i = 0; i < kPairWords * n; ++i) {
+    if (!RootIsSlot(w[i]) && RootReg(w[i]) >= kX64Gprs) return false;
+  }
+  return true;
+}
+
+int SccGcEntryPairs(const SccGcUnit* u, const SccGcMapEntry* x, uint64_t* n,
+                    const int64_t** words) {
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  // A version-2 unit's maps carry no pair records, yet in a DOMAINS image it may reach the domain
+  // routines (its table is filled as a domain unit's): "no pairs" would be false, so it is refused.
+  if (u->entry_words != kEntryWordsV3) {
+    *n = 0;
+    *words = nullptr;
+    return kSccGcRefused;
+  }
+#endif
+  *n = EntryPairs(u, x);
+  *words = *n == 0 ? nullptr : Roots(u) + x->first_root + x->n_roots + 2 * x->n_derived + x->n_saves;
+  if (*n != 0 && !PairRegsUsable(*n, *words)) {
+    *n = 0;
+    *words = nullptr;
+    return kSccGcRefused;
+  }
+  return 0;
+}
+
 bool SccGcCalleeSaved(int64_t n) { return CalleeSaved(n); }
 
 void SccGcDecodeSave(int64_t w, int64_t* reg, int64_t* off) {
@@ -1099,3 +1260,51 @@ int SccBlockSuccessors(uint64_t pc, uint64_t sp, uint64_t* out, int cap) {
   return 1;
 }
 #endif
+
+/* The reach check (gctab_x64.h). After every other line, so that no line above moves. */
+const char* SccGcReachCheck() {
+  const SccGcDesc* d = gRawUnitCode.desc;
+  // No accepted descriptor (a loader that skipped the load pass): nothing to vouch for, and every
+  // lookup is refused without the latch.
+  if (d == nullptr || d != gGcMapsAccepted || gGcReachChecked) return nullptr;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  SccGcUnit u;
+  int code;
+  if (const char* why = UnitFromDesc(d, &u, &code)) return why;
+  if (u.entry_words == kEntryWordsV3 && (u.flags & kMapsFlagDomain) == 0) {
+    // Read-only at every mapping of the table's page the kernel keeps: the unit window (t) and the
+    // identity map of its physical page (pa), each with its colour aliases (MirrorLowerHalf: they
+    // share the leaf tables, so each alias must give the same leaf).
+    const uint64_t t = gRawUnitCode.kabi;
+    const uint64_t w = Leaf4kRaw(t);
+    const uint64_t pa = w & 0x000FFFFFFFFFF000ull;
+    const uint64_t id = Leaf4kRaw(pa);
+    if ((readcr0() & kCr0Wp) == 0 || (w & 1) == 0 || (w & kPteWritable) != 0 || (id & 1) == 0 ||
+        (id & 0x000FFFFFFFFFF000ull) != pa || (id & kPteWritable) != 0) {
+      return "a non-domain unit's routine table is not read-only when its slots are checked";
+    }
+    for (uint64_t c = 1; c < kColours; ++c) {
+      if (Leaf4kRaw(t | (c << kColourShift)) != w || Leaf4kRaw(pa | (c << kColourShift)) != id) {
+        return "a non-domain unit's routine table has a colour alias that differs when its slots are checked";
+      }
+    }
+    const SccUnitKabi* table = reinterpret_cast<const SccUnitKabi*>(t);
+    if (table->slot_count > kSccKabiSlotCount) return "a non-domain unit's routine table has too many slots";
+    for (uint64_t i = 0; i < table->slot_count; ++i) {
+      const void* e = KabiNoDomEntry(i);
+      if (e != nullptr && table->routine[i] != e) {
+        return "a non-domain unit's routine table gives a domain slot a routine other than its fault entry";
+      }
+    }
+    // Past its slot count the table holds no routine at all (the loader fills only the unit's slots,
+    // and the file's words there are zero), so a shorter table (17 or 24 slots) names no domain routine.
+    for (uint64_t i = table->slot_count; i < kSccKabiSlotCount; ++i) {
+      if (table->routine[i] != nullptr) {
+        return "a non-domain unit's routine table has a word past its slot count that is not zero";
+      }
+    }
+  }
+#endif
+  gGcReachChecked = true;
+  return nullptr;
+}

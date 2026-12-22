@@ -102,7 +102,7 @@ KRAKEN_SCC_ABI uint64_t TlRevokeRecheck(uint64_t* flags, uint64_t* inbox);
 }
 
 // The library (timer_lib_x64.cc).
-constexpr uint64_t kTlCores = 4;      // header lines; this form serves core 0
+constexpr uint64_t kTlCores = 8;      // header lines: the cores this form can serve
 constexpr uint64_t kTlMaxOwners = 16;
 constexpr uint64_t kTlMaxHeld = 64;   // N_TS of a test build
 constexpr uint64_t kTlMaxWaitUs = kAlarmMaxUs;  // MAX_WAIT_US = rearm's limit
@@ -170,7 +170,8 @@ extern uint64_t gTlPadUs;
 using TlFireHook = uint64_t (*)(uint64_t node);
 extern uint64_t gTlWatchNode, gTlFireHook;
 // Pools (never reused, so a node or slot stays valid memory for T_c).
-constexpr uint64_t kTlMaxNodes = 16384, kTlMaxSlots = 512;
+// 65536 nodes: the self-test's (xc) takes 2400 a core (8 cores: 19200).
+constexpr uint64_t kTlMaxNodes = 65536, kTlMaxSlots = 512;
 TlNode* TlNodeNew();
 
 // The waiter's hook: TlInsert spins between its slot read (step 0) and its
@@ -186,6 +187,11 @@ struct TlWaitRec {
 };
 // T_c, core c's service thread (spawned with may_arm); never returns.
 [[noreturn]] KRAKEN_SCC_ABI void TlTcMain(uint64_t c);
+#if defined(KRAKEN_TL_NEG_PUSH_NOLOCK)
+// TIMER_NEG=push_nolock (timer_lib_x64.asm): CMPXCHG without LOCK; the value
+// it found at p.
+extern "C" KRAKEN_SCC_ABI uint64_t TlPushCasNoLock(uint64_t* p, uint64_t old, uint64_t nv);
+#endif
 // Insert (TIMER.md 5.1 steps 0-6): w_us from now, for this thread, with a
 // fresh node from the pool (and another if the slot shows revoked at step
 // 6). False: else (no registration, or the pools are empty); the caller

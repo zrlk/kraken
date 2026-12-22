@@ -17,12 +17,22 @@
  * DomHandOffVictim in place of the unparks, and one more check reads the
  * hand-off and the reap at the wake site; no_handoff (2) must FAIL it and
  * the LK check; reap_off_home (3) must end in Reap's PANIC (a reap off the
- * thread's home).
+ * thread's home). K7B=on (KRAKEN_K7B=1, build.sh; dom_k7b_x64.h): step 3 runs
+ * one K7B cycle instead, which finds the victims by the TCB walk and hands
+ * them off, and five more checks follow (the walk, live roots, the slot
+ * count, nested cycles refused, and after the deferred free a reaped
+ * thread's TCB charge word); its negative controls (K7B=skip_t2 ...
+ * nested) each FAIL their check, handoff_live ends in the hand-off's PANIC.
  */
 #include "dom_kill_selftest_x64.h"
 
 #include "debug.h"
 #include "domain_x64.h"
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+#include "dom_alloc_x64.h"  // kDomStackWord
+#include "dom_k7b_x64.h"
+#include "stack_x64.h"      // ThreadStackOf
+#endif
 #include "runtime_x64.h"
 #include "thread_x64.h"
 #include "windows_x64.h"  // kColourMask, kSlotStride
@@ -87,6 +97,34 @@ DomRecord* gRoot = nullptr;
 constexpr uint32_t kChildren = 24;
 SccTcb* gChild[kChildren];
 uint64_t gChildN = 0, gChildProg = 0;
+
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+DomK7bResult gK7b, gK7bNested, gK7b2, gK7b3;
+bool gK7bNestRan = true, gK7bBeginRan = true;
+uint64_t WalkSlots() { return (OrdLoad64(&gSlotWindowBounds[1]) - gSlotWindowBounds[0]) / kSlotStride; }
+// Inside the cycle (its owner word held): a second cycle and a second DomGcBegin must be refused.
+void K7bNest() {
+  static bool once = false;
+  if (once) return;
+  once = true;
+  gK7bNestRan = DomGcThreadsCycle(&gK7bNested);
+  static uint64_t b[1], m[1];
+  static DomGcHeap h = {0, 0, b, m, nullptr};
+  gK7bBeginRan = DomGcTryBegin(&h, false);
+  if (gK7bBeginRan) (void)DomGcEnd();
+}
+// K7B=reaped, handoff_killed: between the cycle's end and the hand-off, the parker is woken, so
+// its home reaps it at the wake site before the walk hands it off.
+[[maybe_unused]] void K7bReapFirst() {
+  Unpark()(reinterpret_cast<uint64_t>(gTcb[1]));
+  BusyMs(100);
+}
+bool Listed(const DomK7bResult& r, const DomRecord* d) {
+  for (uint64_t i = 0; i < r.n; ++i)
+    if (r.list[i] == d) return true;
+  return false;
+}
+#endif
 
 // Starts f(arg) as a thread whose HOME is d (spawn makes the new thread's
 // HOME the spawner's, K3, so the spawner wears d's for the spawn: a stand-in
@@ -304,6 +342,21 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
     DomHandOffVictim(gTcb[1]);
     BusyMs(300);
   }
+#elif defined(KRAKEN_K7B) && KRAKEN_K7B
+  // 3. After DEAD (K7B): one K7B cycle finds the victims by the TCB walk (none named by hand)
+  //    and hands them to their homes; then give the CPU away 300 ms.
+  uint64_t ho0[2];
+  DomK5HandOffCounts(ho0);
+  const uint64_t wb0 = WalkSlots();
+  gDomK7bInCycleHook = &K7bNest;
+#if KRAKEN_K7B == 2 || KRAKEN_K7B == 9
+  gDomK7bPreHandOffHook = &K7bReapFirst;
+#endif
+  const bool k7b_ran = all && DomGcThreadsCycle(&gK7b);
+  gDomK7bInCycleHook = nullptr;
+  gDomK7bPreHandOffHook = nullptr;
+  const uint64_t wb1 = WalkSlots();
+  if (all) BusyMs(300);
 #else
   // 3. After DEAD: unpark the parker, give the CPU away 300 ms.
   for (uint32_t k = 0; all && k < 3; ++k) {
@@ -345,6 +398,32 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Check("k5: the blocked victim handed to its home and reaped (one hand-off, a reap at the wake site)",
         all && ho1[0] - ho0[0] == 1 && ho1[1] - ho0[1] >= 1 && gTcb[1]->state == kThreadKilled);
 #endif
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+  uint64_t ho2[2];
+  DomK5HandOffCounts(ho2);
+  Info("k7b: walked, victims", gK7b.walked, gK7b.victims);
+  Info("k7b: hand-offs, skipped", gK7b.handoffs, gK7b.skipped);
+  Info("k7b: victim-only records, errors", gK7b.n, gK7b.errors);
+  Info("k7b: wake reaps, live roots", ho2[1] - ho0[1], gK7b.live_roots);
+  Info("k7b: slots before, after", wb0, wb1);
+  Info("k7b: overflowed victims, V listed", gK7b.overflow, Listed(gK7b, v) ? 1 : 0);
+  // V: the parker's domain, held only by it (VC's thread may be reaped and its stack freed already).
+  const bool vl = Listed(gK7b, v);
+#if KRAKEN_K7B == 2 || KRAKEN_K7B == 9
+  Check("k7b: a victim reaped before its hand-off: skipped (reaped) or handed off without effect (handoff_killed)",
+        k7b_ran && vl && gK7b.errors == 0 && gTcb[1]->state == kThreadKilled &&
+            (KRAKEN_K7B == 2 ? gK7b.skipped >= 1 : gK7b.skipped == 0 && gK7b.handoffs >= 1));
+#else
+  Check("k7b: the walk found the stranded victim, handed it to its home, reaped (its domain V listed, a reap at the wake site)",
+        k7b_ran && vl && gK7b.errors == 0 && gK7b.handoffs >= 1 && ho2[0] - ho0[0] == gK7b.handoffs &&
+            ho2[1] - ho0[1] >= 1 && gTcb[1]->state == kThreadKilled);
+#endif
+  Check("k7b: live threads are roots, not victims (T and S not listed, the survivor not handed off)",
+        k7b_ran && !Listed(gK7b, t) && !Listed(gK7b, s) && gK7b.live_roots >= 2 && gTcb[5]->state != kThreadKilled);
+  Check("k7b: walked every slot below the mark (before <= walked <= after; no spawner, so equal)",
+        k7b_ran && wb0 <= gK7b.walked && gK7b.walked <= wb1 && wb0 == gK7b.walked);
+  Check("k7b: a nested cycle and a nested DomGcBegin refused while a cycle runs", k7b_ran && !gK7bNestRan && !gK7bBeginRan);
+#endif
   // 4. Deferred stack free: every reaped stack freed after an ack round.
   end = rdtsc() + Ms(1000);
   while (rdtsc() < end) {
@@ -354,6 +433,25 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
   }
   Check("deferred free (Z1): every reaped thread's stack freed at a later dispatch after an ack round",
         k[0] == 5 + kChildren && k[1] == k[0] && k[2] == k[1] && k[3] >= 1);
+#if defined(KRAKEN_K7B) && KRAKEN_K7B
+  // The reaped parker's stack is freed (above), so no tier-1 word names V any more. Its TCB's
+  // tier-2 charge word is made to name V: a cycle reaches V only through it (V listed); with
+  // the word back at 0, the next cycle does not reach V.
+  SccTcb* pk = gTcb[1];
+  bool w2 = all && pk->state == kThreadKilled && ThreadStackOf(pk)->reserve_lo == 0 &&
+            OrdLoad64(&pk->kernel_spare2[kDomStackWord]) == 0;
+  if (w2) {
+    OrdStore64(&pk->kernel_spare2[kDomStackWord], DomNameOf(v));
+    w2 = DomGcThreadsCycle(&gK7b2);
+    OrdStore64(&pk->kernel_spare2[kDomStackWord], 0);
+    w2 = DomGcThreadsCycle(&gK7b3) && w2;
+  }
+  Info("k7b: word set: TCB charge words, V listed", gK7b2.charge_words, Listed(gK7b2, v) ? 1 : 0);
+  Info("k7b: word 0: TCB charge words, V listed", gK7b3.charge_words, Listed(gK7b3, v) ? 1 : 0);
+  Check("k7b: a reaped thread's TCB stack-charge word holds its record (listed) until the word is 0 (not reached)",
+        w2 && Listed(gK7b2, v) && gK7b2.charge_words >= 1 && gK7b2.handoffs == 0 && !Listed(gK7b3, v) &&
+            gK7b2.errors == 0 && gK7b3.errors == 0);
+#endif
   OrdStore64(&gStop, 1);
   BusyMs(50);
   // 5. The spawn guard (k3).

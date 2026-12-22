@@ -141,6 +141,24 @@ TlEndPass:
   mov rax, -1
   ret
 
+%ifdef TL_NEG_PUSH_NOLOCK
+; TlPushCasNoLock(rdi: p, rsi: old, rdx: new) -> rax: the word found at p.
+; TIMER_NEG=push_nolock, the push's negative control: CMPXCHG without the
+; LOCK prefix. One instruction, so an interrupt on this core cannot split
+; it: interrupts are taken on an instruction boundary
+; (SDM §7.6). Without LOCK the read and the
+; write are not one atomic operation for other cores, and it is not a
+; barrier: only locked instructions order reads and writes
+; (SDM §11.2.2). Pushes from two cores into
+; one inbox can then overwrite each other; on one core it behaves as the
+; locked push does.
+global TlPushCasNoLock
+TlPushCasNoLock:
+  mov rax, rsi
+  cmpxchg [rdi], rdx
+  ret
+%endif
+
 ; TlRevokeRecheck(rdi: flags, rsi: inbox) -> rax: the inbox word (0: the
 ; slot may be unlinked). TIMER.md 5.2 step 3, idle drop: revoked set (LOCK
 ; OR, the barrier), then the inbox re-read.

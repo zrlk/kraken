@@ -102,6 +102,8 @@ const char* DomUnitWhyText(uint32_t why) {
     case kDomUnitPairs: return "DOMAINS: a dom table's pair words are odd or an entry's pairs leave them";
     case kDomUnitKabiNoDom:
       return "DOMAINS: a routine table of more than 24 slots (the domain slots) in a unit without .scc_dom";
+    case kDomUnitFlagNoDom:
+      return "DOMAINS: GC maps with the domain flag (version 3, F bit 0) in a unit without .scc_dom";
     default: return "DOMAINS: refused";
   }
 }
@@ -161,12 +163,16 @@ uint32_t DomUnitDesc(const uint8_t* b, uint64_t size, uint64_t gcd, uint64_t dom
   }
   Seg ms, ks;
   if (RoSegOf(b, size, stk, 8, &ks) < 0 || RoSegOf(b, size, maps, 24, &ms) < 0) return kDomUnitNoMaps;
+  // The maps' layout by its version (gctab_x64.h): version 3 has a 4-word header and 8-word
+  // entries; the load pass (SccGcLoadMaps) has refused any version but 2 and 3.
+  const bool v3 = SegWord(b, ms, maps) == 3;
+  const uint64_t mh = v3 ? 32 : 24, me = v3 ? 64 : 48;
   uint64_t ns = SegWord(b, ks, stk), nm = SegWord(b, ms, maps + 8), x;
   if (__builtin_mul_overflow(ns, uint64_t{32}, &x) || __builtin_add_overflow(x, uint64_t{8}, &x) ||
       !InSeg(ks, stk, x)) {
     return kDomUnitNoMaps;
   }
-  if (__builtin_mul_overflow(nm, uint64_t{48}, &x) || __builtin_add_overflow(x, uint64_t{24}, &x) ||
+  if (__builtin_mul_overflow(nm, me, &x) || __builtin_add_overflow(x, mh, &x) ||
       !InSeg(ms, maps, x)) {
     return kDomUnitNoMaps;
   }
@@ -198,8 +204,8 @@ uint32_t DomUnitDesc(const uint8_t* b, uint64_t size, uint64_t gcd, uint64_t dom
       uint64_t e = t.at + 16 + 8 * t.k * i;  // inside: bytes covers it
       uint64_t key = SegWord(b, s, e);
       bool same = t.k == 3 ? key == SegWord(b, ks, stk + 8 + 32 * i)
-                           : key == SegWord(b, ms, maps + 24 + 48 * i) &&
-                                 SegWord(b, s, e + 8) == SegWord(b, ms, maps + 24 + 48 * i + 8);
+                           : key == SegWord(b, ms, maps + mh + me * i) &&
+                                 SegWord(b, s, e + 8) == SegWord(b, ms, maps + mh + me * i + 8);
       if (!same) return t.key_why;
       uint64_t np = SegWord(b, s, e + 8 * (t.k - 2)), first = SegWord(b, s, e + 8 * (t.k - 1)), end;
       if (__builtin_add_overflow(first, np, &end) || end > w / 2) return kDomUnitPairs;
@@ -211,6 +217,12 @@ uint32_t DomUnitDesc(const uint8_t* b, uint64_t size, uint64_t gcd, uint64_t dom
 
 uint32_t DomUnitKabi(uint64_t slot_count, uint64_t dom_off) {
   return slot_count > 24 && dom_off == 0 ? kDomUnitKabiNoDom : kDomUnitOk;
+}
+
+uint32_t DomUnitKabiV(uint64_t slot_count, uint64_t dom_off, uint64_t maps_version, uint64_t flags) {
+  if (maps_version == 3 && (flags & 1) == 0) return kDomUnitOk;
+  if (maps_version == 3 && dom_off == 0) return kDomUnitFlagNoDom;
+  return DomUnitKabi(slot_count, dom_off);
 }
 
 uint32_t DomUnitLoad(const uint8_t* b, uint64_t size, uint64_t gcd, uint64_t dom_off, uint64_t base) {

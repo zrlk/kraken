@@ -2878,7 +2878,7 @@ void TestThreadPoll() {
   }
 }
 
-void SmpTestJobsStart() { KRAKEN_GC_AP_FIRST()
+void SmpTestJobsStart() { KRAKEN_GC_AP_FIRST() KRAKEN_HEAL_DRILL_BEGIN()
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3
   for (uint32_t j = 1; j < gCpuCount; ++j) TestThreadOn(j, &DomKillSelfTestAp);
 #endif
@@ -3038,11 +3038,11 @@ uint32_t NextOther(uint32_t j, uint32_t self, uint32_t n) {
    costs a worse placement, never the child, which reaches the CPU through
    its hand-over list and wake IPI either way. The plain-value load first
    keeps the locked exchange off CPUs that are busy. */
-#if (defined(KRAKEN_THREAD_SELFTEST) && KRAKEN_THREAD_SELFTEST == 5) || (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3)
+#if (defined(KRAKEN_THREAD_SELFTEST) && KRAKEN_THREAD_SELFTEST == 5) || (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3) || (defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST)
 // THREAD_SELFTEST=5 (test only): nonzero while its share phase spawns, so
 // that its workers stay on main's CPU and its one-CPU predicate applies.
 // DOM_SELFTEST=3: while a kick case's test thread spawns its threads on
-// its AP (dom_kill_selftest_x64.cc).
+// its AP (dom_kill_selftest_x64.cc); LEAF_RACE_TEST: case P's holder.
 uint64_t gSpawnLocalTest = 0;
 #endif
 
@@ -3065,7 +3065,7 @@ uint32_t SpawnTarget(Cpu& c KRAKEN_SPAWN_PIN_PARAM) {
 #elif defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
   (void)t;  // ALARM_NEG=pin_ignored: the spawn pin not read (k3-place and k3-on must FAIL)
 #endif
-#if (defined(KRAKEN_THREAD_SELFTEST) && KRAKEN_THREAD_SELFTEST == 5) || (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3)
+#if (defined(KRAKEN_THREAD_SELFTEST) && KRAKEN_THREAD_SELFTEST == 5) || (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3) || (defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST)
   if (OrdLoad64(&gSpawnLocalTest) != 0) return c.index;
 #endif
   if (!Others(c)) return c.index;
@@ -3265,7 +3265,7 @@ bool ThreadMarkDriverTcb(Cpu& c, SccTcb* t) {
 }
 #endif
 
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && ((defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF) || (defined(KRAKEN_K7B) && KRAKEN_K7B))
 // The hand-off of a victim to its home (K5_HANDOFF, DOM_SELFTEST=3): a thread
 // whose HOME is not ALIVE is reaped only on its home CPU (Reap), so the
 // caller, on any CPU, never reaps it. Every victim gets a wake, whatever
@@ -3274,14 +3274,14 @@ bool ThreadMarkDriverTcb(Cpu& c, SccTcb* t) {
 // is reaped by its home's DrainWakes (DomRunnableOrReap, the wake site), a
 // queued one by its home's pick (DomPickNext), and one that is running now
 // and parks later returns from that park at once (no lost wake). The caller
-// names the victim: no TCB walk finds them yet.
+// names the victim, or K7B's TCB walk finds it (dom_k7b_x64.cc).
 // K5_HANDOFF=no_handoff (2): nothing is handed (the self-test's checks
 // FAIL); reap_off_home (3): Reap is called on a CPU that is not the
 // victim's home (its PANIC); it needs a second CPU, and PANICs without one.
 uint64_t gK5HandOffs = 0;
 void DomHandOffVictim(SccTcb* t) {
   if (!DomDoomed(t)) PANIC("K5: a hand-off of a thread whose HOME is ALIVE");
-#if KRAKEN_K5_HANDOFF == 3
+#if defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF == 3
   {
     IrqOff off;
     Cpu& c = ThisCpu();
@@ -3290,7 +3290,7 @@ void DomHandOffVictim(SccTcb* t) {
     Reap(c.index != home ? c : gCpus[(home + 1) % gCpuCount], t);
   }
 #endif
-#if KRAKEN_K5_HANDOFF != 2
+#if !defined(KRAKEN_K5_HANDOFF) || KRAKEN_K5_HANDOFF != 2
   Xadd64(&gK5HandOffs, 1);
   SccRtUnpark(t);
 #endif

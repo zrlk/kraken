@@ -289,12 +289,13 @@
 #         if a pass or a device still names the record). No production code
 #         calls it. With DEVMEM_SELFTEST=1 the K6 self-test reclaims the
 #         killed holder of its kill test (qemu_smoke.py --k6 -k6-opass-reclaim).
-# DOM_RECLAIM_END=alive|dying|early|linked|given|device|charged (a test build, with
+# DOM_RECLAIM_END=alive|dying|early|linked|given|device|charged|charged_t2 (a test build, with
 #         DOM_RECLAIM=1 and DEVMEM_SELFTEST=1) adds -reclaimend-<name>: the reclaim test
 #         ends with one reclaim that must PANIC (an ALIVE record, a DYING one,
 #         an unlinked DEAD one before any cycle began, a DEAD one still on its
 #         creator's list, an unlinked DEAD one a give-link still targets, one
-#         a device's owner word names, one a stack charge word still names);
+#         a device's owner word names, one a stack charge word still names: a pool
+#         range's, or with charged_t2 the reclaiming thread's TCB tier-2 word);
 #         "devmem k6: END record reclaim returned: FAIL" if it returns.
 # PASS_SWEEP_RACE=1 (a test build, with DOMAINS_OPASS=1 and DEVMEM_SELFTEST=1;
 #         needs 2 CPUs or more) adds -sweeprace: the K6 self-test's kill
@@ -339,6 +340,17 @@
 #         a production (non-self-test) device return is allowed. 0 until the
 #         fault narrowing (f) lands (the kill path's device rule): the kill's
 #         return PANICs if it ever finds a device to return.
+# LEAF_RACE_TEST=0|1 (x64; a test build, with DOMAINS_K6=1, DOMAINS_OPASS=1,
+#         DEVMEM_SELFTEST=1, LEND_MODE=vouched, K6_PROD_RETURN=1, DOM_SELFTEST=0 and
+#         UNIT_PERMS=1; default 0) adds -leafrace with 1: DOMAINS I-TB C3's LEAF_RACE_TEST, the
+#         (f) entry gate (DOMAINS.md (f) item 4). Leaf 48 gets a hold between its
+#         generation test and its store (devmem_x64.h, KRAKEN_LEAF_RACE_HOOK), and
+#         stub/leafrace_selftest_x64.cc runs in place of the unit's main thread:
+#         case P (a unit thread, kernel_code 0, HOME the owner, held in leaf 48
+#         on CPU 1 while the main thread kills its domain) must pass with kill
+#         step 3's wait at least the 50 ms hold; case N (a self-test thread whose
+#         HOME is not the owner, held while the device is returned and lent
+#         again) must show the race ("q is Lent" overwritten). Needs 4 CPUs.
 # K6_END=stale_leaf|stale_full|wrap_stale|foreign_owner (a test build, with
 #         DOMAINS_K6=1 and DEVMEM_SELFTEST=1) adds -k6end-<name>: after the K6
 #         self-test, one step whose expected outcome ends the boot in a unit
@@ -1014,6 +1026,12 @@
 #         copied in by the copy engine; each changed line is printed and the
 #         probes cover every cell. GB7_TEST=9 (only with GB7_STATS=1) renders
 #         each line one update stale (the probes must fail).
+#         GB7_HOLIDAY=1 (only with BOARD_GFX_WIN=3 and GB7_TEST 0 to 6;
+#         suffix -holiday; SYS2_HOLIDAY) draws a Christmas tree in the cube
+#         window instead of the cube (cones, two spheres, a star; lit by the
+#         CPU, drawn back to front object by object) and gives that window
+#         an italic caption, "Happy holidays", from the font's Mathematical
+#         Italic letters.
 # BOARD_GFX_CURSOR=1 (only with BOARD_GFX_FLIP=1 and GB2_TEST=0) builds the
 #         cursor test image instead (stub/gfx_cursor_x64.inc, directory
 #         -gfxflip-cursor): after the aperture test, plane 1 gives up the top
@@ -1124,7 +1142,7 @@ GC_VERIFY=${GC_VERIFY:-0}
 #         must page-fault (-upermtest1..4);
 #         UNIT_PERMS_NEG=text_rw (-upneg1: the text stays writable, the boot
 #         check must PANIC) or no_ap_nxe (-upneg2: the APs leave EFER.NXE
-#         clear, their check must PANIC).
+#         clear, their check must PANIC; on a CPU with NX).
 UNIT_PERMS=${UNIT_PERMS:-1}
 case "$UNIT_PERMS" in 0|1) ;; *) echo "UNIT_PERMS: 0 or 1, not $UNIT_PERMS" >&2; exit 2 ;; esac
 UNIT_PERM_SELFTEST=${UNIT_PERM_SELFTEST:-0}
@@ -1401,6 +1419,11 @@ fi
 if [ "$GB7_TEST" = 9 ] && [ "$GB7_STATS" != 1 ]; then
   echo "GB7_TEST=9: only with GB7_STATS=1 (the stats window)" >&2; exit 2
 fi
+GB7_HOLIDAY=${GB7_HOLIDAY:-0}
+case "$GB7_HOLIDAY" in 0|1) ;; *) echo "GB7_HOLIDAY: 0 or 1, not $GB7_HOLIDAY" >&2; exit 2 ;; esac
+if [ "$GB7_HOLIDAY" = 1 ] && { [ "$BOARD_GFX_WIN" != 3 ] || [ "$GB7_TEST" = 7 ] || [ "$GB7_TEST" = 8 ]; }; then
+  echo "GB7_HOLIDAY=1: only with BOARD_GFX_WIN=3 (the tree is drawn in the cube window) and not with the cube's GB7_TEST 7 or 8" >&2; exit 2
+fi
 if [ "$GB6_TEST" != 0 ] && [ "$BOARD_GFX_RCS" != 1 ]; then
   echo "GB6_TEST=$GB6_TEST: only with BOARD_GFX_RCS=1" >&2; exit 2
 fi
@@ -1630,10 +1653,97 @@ case "$DOM_SELFTEST" in 0|1|2|3|4|5|6|7) ;; *) echo "DOM_SELFTEST: 0 to 7, not $
 # HEAL_T24=1 (with DOM_SELFTEST=7 and SMP_SELFTEST=1; -healt24): the per-CPU counts row t24, CPU 1
 # and the self-test healing at once (qemu_smoke.py --heal-t24). HEAL_NEG=cnt_row0 (with HEAL_T24=1):
 # every CPU counts in row 0 without a lock, so t24 must FAIL.
+# HEAL_DRILL=1 (COLOURS=1, DOMAINS=0, no HEAL_SELFTEST; -healdrill after -colours; a test build):
+# the E11 bridge's count-mode producer (stub/heal_drill_x64.cc). Before the unit's thread starts,
+# a count cycle is published over the unit's heap, so the unit's slot-38 calls return instead of
+# faulting; at its exit "heal drill: calls n, pushes n, ..." is printed.
+HEAL_DRILL=${HEAL_DRILL:-0}
+case "$HEAL_DRILL" in 0|1) ;; *) echo "HEAL_DRILL: 0 or 1, not $HEAL_DRILL" >&2; exit 2 ;; esac
 HEAL_SELFTEST=${HEAL_SELFTEST:-0}
 case "$HEAL_SELFTEST" in 0|1) ;; *) echo "HEAL_SELFTEST: 0 or 1, not $HEAL_SELFTEST" >&2; exit 2 ;; esac
 if [ "$HEAL_SELFTEST" = 1 ] && { [ "$COLOURS" != 1 ] || [ "$DOMAINS" = 1 ] || [ "$KABI_COLOUR_SELFTEST" != 0 ]; }; then
   echo "HEAL_SELFTEST needs COLOURS=1, DOMAINS=0 and no KABI_COLOUR_SELFTEST" >&2; exit 2
+fi
+if [ "$HEAL_DRILL" = 1 ] && { [ "$COLOURS" != 1 ] || [ "$DOMAINS" = 1 ] || [ "$HEAL_SELFTEST" = 1 ]; }; then
+  echo "HEAL_DRILL needs COLOURS=1, DOMAINS=0 and no HEAL_SELFTEST" >&2; exit 2
+fi
+# The GC maps' version-3 reader (stub/gctab_x64.cc, SccGcLoadMaps) and its test knobs, each a test
+# build with its own suffix (before -msneg):
+# GC_MARKER: the marker's knob (KRAKEN_GC_MARKER: a marking image, where a unit whose GC maps
+#   are version 2, not collector-aware, is refused at load and by every lookup). No marker exists
+#   yet, so GC_MARKER is refused; GC_MARKER_TEST=1 (-gcmarker) builds the refusal alone, for its
+#   rows. Neither may be built with the E11 bridge (COLOURS=1 without DOMAINS: slot38_bridge_x64.h,
+#   valid only while no heal-consuming marker can run in the image).
+# GC_LOADPASS_NEG=skip (-gclpneg): SccGcLoadMaps skips its per-entry pass, so a unit whose entries
+#   break a version-3 rule loads, and the lazy per-lookup check refuses it later instead.
+# GC_LOADMAPS_NEG=skip (-gclmneg): LoadRawUnit does not call SccGcLoadMaps (a loader that skips
+#   it): the descriptor is never accepted, so the self-check refuses the unit.
+# KABI_NODOM_NEG=leave26 (DOMAINS=1; -nodomneg26): a non-domain unit's table keeps slot 26's real
+#   routine (runtime_x64.cc, KabiNoDomRoutine), so the trusted reach check (gctab_x64.cc,
+#   SccGcReachCheck) must refuse the unit, and the t8n self-test row must fail.
+# GC_PAIRS_USE_TEST=1 (DOMAINS=1; -pairsuse): after the self-check, every entry's pair records are read
+#   as a consumer reads them (SccGcEntryPairs) and the counts printed ("gc pairs use test: entries …,
+#   pair records …, refused at use …"); a record naming a register past x64's 16 is refused there, and
+#   so is every entry of a version-2 unit (RAW_UNIT=runtime/efi/test/dom_unit/store_only.x64).
+GC_MARKER=${GC_MARKER:-0}
+if [ "$GC_MARKER" != 0 ]; then
+  echo "GC_MARKER: no marker exists yet (GC_MARKER_TEST=1 builds the marking-image refusal alone)" >&2; exit 2
+fi
+GC_MARKER_TEST=${GC_MARKER_TEST:-0}
+case "$GC_MARKER_TEST" in 0|1) ;; *) echo "GC_MARKER_TEST: 0 or 1, not $GC_MARKER_TEST" >&2; exit 2 ;; esac
+if [ "$GC_MARKER_TEST" = 1 ] && [ "$COLOURS" = 1 ] && [ "$DOMAINS" != 1 ]; then
+  echo "GC_MARKER_TEST: not with the E11 bridge (COLOURS=1 without DOMAINS)" >&2; exit 2
+fi
+GC_LOADPASS_NEG=${GC_LOADPASS_NEG:-none}
+case "$GC_LOADPASS_NEG" in none|skip) ;; *) echo "GC_LOADPASS_NEG: none or skip, not $GC_LOADPASS_NEG" >&2; exit 2 ;; esac
+GC_LOADMAPS_NEG=${GC_LOADMAPS_NEG:-none}
+case "$GC_LOADMAPS_NEG" in none|skip) ;; *) echo "GC_LOADMAPS_NEG: none or skip, not $GC_LOADMAPS_NEG" >&2; exit 2 ;; esac
+KABI_NODOM_NEG=${KABI_NODOM_NEG:-none}
+case "$KABI_NODOM_NEG" in none|leave26) ;; *) echo "KABI_NODOM_NEG: none or leave26, not $KABI_NODOM_NEG" >&2; exit 2 ;; esac
+if [ "$KABI_NODOM_NEG" != none ] && [ "$DOMAINS" != 1 ]; then
+  echo "KABI_NODOM_NEG needs DOMAINS=1" >&2; exit 2
+fi
+GC_PAIRS_USE_TEST=${GC_PAIRS_USE_TEST:-0}
+case "$GC_PAIRS_USE_TEST" in 0|1) ;; *) echo "GC_PAIRS_USE_TEST: 0 or 1, not $GC_PAIRS_USE_TEST" >&2; exit 2 ;; esac
+if [ "$GC_PAIRS_USE_TEST" = 1 ] && [ "$DOMAINS" != 1 ]; then
+  echo "GC_PAIRS_USE_TEST needs DOMAINS=1" >&2; exit 2
+fi
+# The three NEG knobs above are test builds only, and no board kit may set them (the gate's assert,
+# loadpass_assert): each needs a test unit (RAW_UNIT under runtime/efi/units/) and refuses COLOURS
+# and any BOARD_* knob set in the environment.
+# - GC_LOADPASS_NEG turns off a check in a trusted file (gctab_x64.cc): RAW_UNIT under
+#   runtime/efi/units/v3/, and also not with DOMAINS or GC_MARKER_TEST.
+# - GC_LOADMAPS_NEG: not with DOMAINS (GC_MARKER_TEST allowed: the marking-image loader-skip row).
+# - KABI_NODOM_NEG: needs DOMAINS (above); RAW_UNIT under runtime/efi/units/ or DOM_SELFTEST=5 (t8n);
+#   not with GC_MARKER_TEST.
+board_knob_set() { env | grep -Eq '^BOARD_[A-Z0-9_]+=(.{2,}|[^0])'; }  # any BOARD_* set and not exactly 0
+if [ "$GC_LOADPASS_NEG" != none ]; then
+  case "$RAW_UNIT" in "$ROOT"/runtime/efi/units/v3/*) ;; *)
+    echo "GC_LOADPASS_NEG: a test build only, with RAW_UNIT=runtime/efi/units/v3/<unit>" >&2; exit 2 ;; esac
+  if [ "$COLOURS" = 1 ] || [ "$DOMAINS" = 1 ] || [ "$GC_MARKER_TEST" != 0 ] || board_knob_set; then
+    echo "GC_LOADPASS_NEG: a test build only, not with COLOURS, DOMAINS, GC_MARKER_TEST or a BOARD_* knob" >&2; exit 2
+  fi
+fi
+if [ "$GC_LOADMAPS_NEG" != none ]; then
+  case "$RAW_UNIT" in "$ROOT"/runtime/efi/units/*) ;; *)
+    echo "GC_LOADMAPS_NEG: a test build only, with RAW_UNIT=runtime/efi/units/<unit>" >&2; exit 2 ;; esac
+  if [ "$COLOURS" = 1 ] || [ "$DOMAINS" = 1 ] || board_knob_set; then
+    echo "GC_LOADMAPS_NEG: a test build only, not with COLOURS, DOMAINS or a BOARD_* knob" >&2; exit 2
+  fi
+fi
+if [ "$KABI_NODOM_NEG" != none ]; then
+  case "$RAW_UNIT" in "$ROOT"/runtime/efi/units/*) ;; *)
+    [ "$DOM_SELFTEST" = 5 ] || { echo "KABI_NODOM_NEG: a test build only, with RAW_UNIT=runtime/efi/units/<unit> or DOM_SELFTEST=5" >&2; exit 2; } ;; esac
+  if [ "$COLOURS" = 1 ] || [ "$GC_MARKER_TEST" != 0 ] || board_knob_set; then
+    echo "KABI_NODOM_NEG: a test build only, not with COLOURS, GC_MARKER_TEST or a BOARD_* knob" >&2; exit 2
+  fi
+fi
+if [ "$GC_PAIRS_USE_TEST" = 1 ]; then
+  case "$RAW_UNIT" in "$ROOT"/runtime/efi/units/v3/*|"$ROOT"/runtime/efi/test/dom_unit/store_only.x64) ;; *)
+    echo "GC_PAIRS_USE_TEST: a test build only, with RAW_UNIT=runtime/efi/units/v3/<unit> or runtime/efi/test/dom_unit/store_only.x64 (a version-2 domain unit)" >&2; exit 2 ;; esac
+  if [ "$COLOURS" = 1 ] || [ "$GC_MARKER_TEST" != 0 ] || board_knob_set; then
+    echo "GC_PAIRS_USE_TEST: a test build only, not with COLOURS, GC_MARKER_TEST or a BOARD_* knob" >&2; exit 2
+  fi
 fi
 HEAL_FAULT=${HEAL_FAULT:-}
 case "$HEAL_FAULT" in ''|1|2|3|4|5|6|7|8|9|10|11) ;; *) echo "HEAL_FAULT: 1 to 11, not $HEAL_FAULT" >&2; exit 2 ;; esac
@@ -1749,6 +1859,15 @@ case "$K6_PROD_RETURN" in 0|1) ;; *) echo "K6_PROD_RETURN: 0 or 1, not $K6_PROD_
 if [ "$K6_PROD_RETURN" = 1 ] && [ "$DOMAINS_K6" != 1 ]; then
   echo "K6_PROD_RETURN=1 needs DOMAINS_K6=1" >&2; exit 2
 fi
+LEAF_RACE_TEST=${LEAF_RACE_TEST:-0}
+case "$LEAF_RACE_TEST" in 0|1) ;; *) echo "LEAF_RACE_TEST: 0 or 1, not $LEAF_RACE_TEST" >&2; exit 2 ;; esac
+if [ "$LEAF_RACE_TEST" = 1 ] && { [ "$DOMAINS_K6" != 1 ] || [ "${DOMAINS_OPASS:-0}" != 1 ] || [ "$DEVMEM_SELFTEST" != 1 ] ||
+                                  [ "${LEND_MODE:-enforced}" != vouched ] || [ "$K6_PROD_RETURN" != 1 ] || [ "$DOM_SELFTEST" != 0 ] ||
+                                  [ "$UNIT_PERMS" != 1 ]; }; then
+  # UNIT_PERMS=1: the self-test maps its holder's code page R|X (KRAKEN_UNIT_MAP); without it the
+  # map would be a writable and executable alias of kernel text.
+  echo "LEAF_RACE_TEST=1 needs DOMAINS_K6=1 DOMAINS_OPASS=1 DEVMEM_SELFTEST=1 LEND_MODE=vouched K6_PROD_RETURN=1 DOM_SELFTEST=0 and UNIT_PERMS=1" >&2; exit 2
+fi
 DOMAINS_OPASS=${DOMAINS_OPASS:-0}
 case "$DOMAINS_OPASS" in 0|1) ;; *) echo "DOMAINS_OPASS: 0 or 1, not $DOMAINS_OPASS" >&2; exit 2 ;; esac
 if [ "$DOMAINS_OPASS" = 1 ] && [ "$DOMAINS_K6" != 1 ]; then
@@ -1767,8 +1886,8 @@ DOM_RECLAIM_END=${DOM_RECLAIM_END:-none}
 case "$DOM_RECLAIM_END" in
   none) DOM_RECLAIM_END_N=0 ;; alive) DOM_RECLAIM_END_N=1 ;; dying) DOM_RECLAIM_END_N=2 ;;
   early) DOM_RECLAIM_END_N=3 ;; linked) DOM_RECLAIM_END_N=4 ;; given) DOM_RECLAIM_END_N=5 ;; device) DOM_RECLAIM_END_N=6 ;;
-  charged) DOM_RECLAIM_END_N=7 ;;
-  *) echo "DOM_RECLAIM_END: none, alive, dying, early, linked, given, device or charged, not $DOM_RECLAIM_END" >&2; exit 2 ;;
+  charged) DOM_RECLAIM_END_N=7 ;; charged_t2) DOM_RECLAIM_END_N=8 ;;
+  *) echo "DOM_RECLAIM_END: none, alive, dying, early, linked, given, device, charged or charged_t2, not $DOM_RECLAIM_END" >&2; exit 2 ;;
 esac
 if [ "$DOM_RECLAIM_END_N" != 0 ] && { [ "$DOM_RECLAIM" != 1 ] || [ "$DEVMEM_SELFTEST" != 1 ]; }; then
   echo "DOM_RECLAIM_END needs DOM_RECLAIM=1 and DEVMEM_SELFTEST=1" >&2; exit 2
@@ -1798,6 +1917,34 @@ case "$K5_HANDOFF" in
 esac
 if [ "$K5_HANDOFF_N" != 0 ] && [ "$DOM_SELFTEST" != 3 ]; then
   echo "K5_HANDOFF goes with DOM_SELFTEST=3" >&2; exit 2
+fi
+# K7BR_PROBE=1 (x64; with DOMAINS=1 DOM_SELFTEST=4; -k7brp; test-only): the probe of K7b-R's refund
+# order (dom_alloc_x64.cc): every stack refund checks that its charge word still names the record when
+# the refund is made; the K4 self-test prints the counts and checks them. The old order (clear, then
+# refund; the mutant mCR) must FAIL its seg check.
+K7BR_PROBE=${K7BR_PROBE:-0}
+case "$K7BR_PROBE" in 0|1) ;; *) echo "K7BR_PROBE: 0 or 1, not $K7BR_PROBE" >&2; exit 2 ;; esac
+if [ "$K7BR_PROBE" = 1 ] && { [ "$DOMAINS" != 1 ] || [ "$DOM_SELFTEST" != 4 ]; }; then
+  echo "K7BR_PROBE=1 goes with DOMAINS=1 and DOM_SELFTEST=4" >&2; exit 2
+fi
+K7B=${K7B:-none}
+case "$K7B" in
+  none) K7B_N=0 ;; on) K7B_N=1 ;; reaped) K7B_N=2 ;; skip_t2) K7B_N=3 ;; skip_killed) K7B_N=4 ;;
+  phase1_victims) K7B_N=5 ;; no_handoff) K7B_N=6 ;; short_walk) K7B_N=7 ;; handoff_live) K7B_N=8 ;;
+  handoff_killed) K7B_N=9 ;; nested) K7B_N=10 ;; cap1) K7B_N=11 ;;
+  *) echo "K7B: none, on, reaped, skip_t2, skip_killed, phase1_victims, no_handoff, short_walk, handoff_live, handoff_killed, nested or cap1, not $K7B" >&2; exit 2 ;;
+esac
+if [ "$K7B_N" != 0 ]; then
+  if [ "$DOMAINS" != 1 ] || [ "$DOM_SELFTEST" != 3 ]; then
+    echo "K7B goes with DOMAINS=1 DOM_SELFTEST=3" >&2; exit 2
+  fi
+  # A K7B cycle traces no stack, register or handle: it must never feed the record reclaim.
+  if [ "$DOM_RECLAIM" = 1 ]; then
+    echo "K7B: refused with DOM_RECLAIM=1 (a K7B cycle never feeds the record reclaim)" >&2; exit 2
+  fi
+  if [ "$DEVMEM_SELFTEST" = 1 ] || [ "$K5_HANDOFF_N" != 0 ]; then
+    echo "K7B: refused with DEVMEM_SELFTEST=1 or K5_HANDOFF (their own cycle or hand-off)" >&2; exit 2
+  fi
 fi
 K4_NEG=${K4_NEG:-none}
 case "$K4_NEG" in
@@ -2103,7 +2250,7 @@ case "$TIMER_SELFTEST" in 0|1|2|3|4) ;; *) echo "TIMER_SELFTEST: 0 to 4, not $TI
 TIMER_NEG=${TIMER_NEG:-none}
 case "$TIMER_NEG" in
   none) ;;
-  clock_full_delay|no_bound_store|plain_push|no_cancel_wake|home_in_tstate|push_no_recheck|drop_no_recheck|bound_inf_idle|bound_stale_idle|preresolved_claim|no_rescan|merge_stale_clock|clock_drop_pass|no_sat_loop|late_i1|late_i2|late_mp|late_pp|late_rearm|double_visit|slow_pass_start)
+  clock_full_delay|no_bound_store|plain_push|no_cancel_wake|home_in_tstate|push_no_recheck|drop_no_recheck|bound_inf_idle|bound_stale_idle|preresolved_claim|no_rescan|merge_stale_clock|clock_drop_pass|no_sat_loop|late_i1|late_i2|late_mp|late_pp|late_rearm|double_visit|slow_pass_start|push_nolock)
     [ "$TIMER_SELFTEST" = 4 ] || { echo "TIMER_NEG goes with TIMER_SELFTEST=4" >&2; exit 2; } ;;
   *) echo "TIMER_NEG: none or a timer_lib negative control, not $TIMER_NEG" >&2; exit 2 ;;
 esac
@@ -2562,6 +2709,14 @@ isa_config() {
     # K5_HANDOFF=on (-k5handoff1), with DOM_SELFTEST=3: step 3 hands the
     # parked victim to its home (DomHandOffVictim); no_handoff (-k5handoff2)
     # and reap_off_home (-k5handoff3): its negative controls (KRAKEN_K5_HANDOFF).
+    # K7B=on (-k7b1), with DOM_SELFTEST=3: step 3 runs one K7B cycle (the TCB
+    # walk finds the victims and hands them off; stub/dom_k7b_x64.cc, plus
+    # domgc_x64); reaped (-k7b2) and handoff_killed (-k7b9): a victim reaped
+    # before its hand-off; skip_t2, skip_killed, phase1_victims, no_handoff,
+    # short_walk, handoff_live, nested (-k7b3..8, -k7b10): its negative
+    # controls (KRAKEN_K7B); cap1 (-k7b11): one victim remembered, the
+    # others overflow (an error; their names still taken, no hand-off).
+    # Refused with DOM_RECLAIM, DEVMEM_SELFTEST, K5_HANDOFF.
     # 4 (-domtest4): the K4 allocation self-test in place of the unit's
     # main thread (stub/dom_alloc_selftest_x64.cc); K4_NEG=no_room_test
     # (-k4neg1) and pool_charge (-k4neg2), with it: its negative controls
@@ -2575,7 +2730,7 @@ isa_config() {
     # DOMAINS image.
     if [ "$DOMAINS" = 1 ]; then
       d=$d-dom
-      srcs+=(domain_x64 dom_alloc_x64 dom_k10_x64 dom_unit_x64)  # dom_unit_x64: K7b, the loader's .scc_dom carrier (trusted)
+      srcs+=(domain_x64 dom_alloc_x64 dom_k10_x64 dom_unit_x64 kabi_nodom_x64)  # dom_unit_x64: K7b, the loader's .scc_dom carrier (trusted); kabi_nodom_x64: a non-domain unit's fault entries (trusted)
       srcs+=(heal_x64)  # slot 38's heal leaf (trusted); its stack and call checks follow the compile
       cflags+=(-DKRAKEN_DOMAINS=1)
       if [ "$DOM_SELFTEST" != 0 ]; then
@@ -2638,6 +2793,11 @@ isa_config() {
             d=$d-k5handoff$K5_HANDOFF_N
             cflags+=("-DKRAKEN_K5_HANDOFF=$K5_HANDOFF_N")
           fi
+          if [ "$K7B_N" != 0 ]; then
+            d=$d-k7b$K7B_N
+            cflags+=("-DKRAKEN_K7B=$K7B_N")
+            srcs+=(domgc_x64 dom_k7b_x64)
+          fi
           if [ "$K5_NEG_N" != 0 ]; then
             d=$d-k5neg$K5_NEG_N
             cflags+=("-DKRAKEN_K5_NEG=$K5_NEG_N")
@@ -2658,6 +2818,10 @@ isa_config() {
           if [ "$K4_SLAB_STRICT" = 1 ]; then
             d=$d-k4strict
             cflags+=("-DKRAKEN_K4_SLAB_STRICT=1")
+          fi
+          if [ "$K7BR_PROBE" = 1 ]; then
+            d=$d-k7brp
+            cflags+=("-DKRAKEN_K7BR_PROBE=1")
           fi
         fi
         if [ "$DOM_SELFTEST" = 5 ]; then
@@ -2720,6 +2884,7 @@ isa_config() {
           if [ "$BOARD_GFX_WIN" = 3 ]; then d=$d-cube; fi
           if [ "$GB7T_RCS_ONESHOT" = 1 ]; then d=$d-oneshot; cflags+=(-DKRAKEN_GB7T_RCS_ONESHOT=1); fi
           if [ "$GB7_STATS" = 1 ]; then d=$d-stats; cflags+=(-DKRAKEN_GB7_STATS=1); fi
+          if [ "$GB7_HOLIDAY" = 1 ]; then d=$d-holiday; cflags+=(-DKRAKEN_GB7_HOLIDAY=1); fi
           if [ "$GB7_TEST" != 0 ]; then d=$d-t$GB7_TEST; fi
           if [ "$GB7_SHORT" != 0 ]; then d=$d-short; fi
           cflags+=("-DKRAKEN_BOARD_GFX_WIN=$BOARD_GFX_WIN" "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT")
@@ -2908,6 +3073,11 @@ isa_config() {
       if [ "$K6_PROD_RETURN" = 1 ]; then
         d=$d-k6prodret
         cflags+=(-DKRAKEN_K6_PROD_RETURN=1)
+      fi
+      if [ "$LEAF_RACE_TEST" = 1 ]; then
+        d=$d-leafrace
+        cflags+=(-DKRAKEN_LEAF_RACE_TEST=1)
+        srcs+=(leafrace_selftest_x64)
       fi
       [ "$K6_END" != none ] && d=$d-k6end-$K6_END
       if [ "$DOMAINS_OPASS" = 1 ]; then
@@ -3340,9 +3510,17 @@ isa_config() {
         d=$d-colourneg$COLOUR_NEG_N
         cflags+=("-DKRAKEN_COLOUR_NEG=$COLOUR_NEG_N")
       fi
-      # slot 38's heal leaf without DOMAINS (trusted; with DOMAINS it is in already): reached only
-      # by HEAL_SELFTEST (a non-DOMAINS unit's table stops at slot 23)
+      # slot 38's heal leaf without DOMAINS (trusted; with DOMAINS it is in already): the E11
+      # bridge gives it to every unit as slot 38 (runtime_x64.cc, KRAKEN_SLOT38_BRIDGE; count mode
+      # only, a fault with no cycle), and HEAL_SELFTEST calls it directly. REVISIT (E11): when a
+      # heal-consuming marker has a knob, refuse it here together with COLOURS=1 and DOMAINS=0 (the bridge
+      # is valid only while no heal-consuming marker can run in the image).
       if [ "$DOMAINS" != 1 ]; then srcs+=(heal_x64); fi
+      if [ "$HEAL_DRILL" = 1 ]; then
+        d=$d-healdrill
+        srcs+=(heal_drill_x64)
+        cflags+=(-DKRAKEN_HEAL_DRILL=1)
+      fi
       if [ "$HEAL_SELFTEST" = 1 ]; then
         d=$d-healtest
         srcs+=(heal_raw_selftest_x64)
@@ -3397,6 +3575,27 @@ isa_config() {
         d=$d-phaseneg-$PHASE_NEG
         cflags+=("-DKRAKEN_PHASE_NEG=$PHASE_NEG_N")
       fi
+    fi
+    # The GC maps reader's test images (before -msneg).
+    if [ "$GC_MARKER_TEST" = 1 ]; then
+      d=$d-gcmarker
+      cflags+=(-DKRAKEN_GC_MARKER=1)
+    fi
+    if [ "$GC_LOADPASS_NEG" = skip ]; then
+      d=$d-gclpneg
+      cflags+=(-DKRAKEN_GC_LOADPASS_NEG=1)
+    fi
+    if [ "$GC_LOADMAPS_NEG" = skip ]; then
+      d=$d-gclmneg
+      cflags+=(-DKRAKEN_GC_LOADMAPS_NEG=1)
+    fi
+    if [ "$KABI_NODOM_NEG" = leave26 ]; then
+      d=$d-nodomneg26
+      cflags+=(-DKRAKEN_KABI_NODOM_NEG=1)
+    fi
+    if [ "$GC_PAIRS_USE_TEST" = 1 ]; then
+      d=$d-pairsuse
+      cflags+=(-DKRAKEN_GC_PAIRS_USE_TEST=1)
     fi
     # Morestack's test images (before TRAP_IST1's suffix and the AP entry's path).
     if [ "$RAW_UNIT_MS_PATCH" != 0 ]; then
@@ -3589,7 +3788,7 @@ build_isa() {
     # torn-rebind line and the devmem and kmsi self-tests; DOM_SELFTEST=6:
     # domgc_x64; LINE_PLACE_TEST: line_selftest_x64's closure count);
     # LineStopWaitLoad16: LINE_STOP_TEST.
-    if [ "$DOMAINS_K6" = 1 ] || { [ "$DOMAINS" = 1 ] && [ "$DOM_SELFTEST" = 6 ]; } ||
+    if [ "$DOMAINS_K6" = 1 ] || { [ "$DOMAINS" = 1 ] && { [ "$DOM_SELFTEST" = 6 ] || [ "$K7B_N" != 0 ]; }; } ||
        [ "$LINE_PLACE_TEST_N" != 0 ]; then
       ord_nasm_defs+=(-dKRAKEN_LOAD16)
     fi
@@ -3599,7 +3798,7 @@ build_isa() {
     # The domain pairs' instructions (stub/dom_ord_x64.asm): DOMAINS images.
     if [ "$DOMAINS" = 1 ]; then
       dom_ord_nasm_defs=()
-      if [ "$DOM_SELFTEST" = 6 ]; then dom_ord_nasm_defs+=(-dKRAKEN_DOM_SELFTEST6); fi  # DomCas128
+      if [ "$DOM_SELFTEST" = 6 ] || [ "$K7B_N" != 0 ]; then dom_ord_nasm_defs+=(-dKRAKEN_DOM_SELFTEST6); fi  # DomCas128
       "$NASM" --reproducible -f win64 "${dom_ord_nasm_defs[@]}" -o "$d/dom_ord_x64.obj" "$ROOT/runtime/efi/stub/dom_ord_x64.asm"
       objs+=("$d/dom_ord_x64.obj")
     fi
@@ -3663,7 +3862,7 @@ build_isa() {
     if [ "$TIMER_SELFTEST" = 4 ]; then
       tl_nasm_defs=()
       case "$TIMER_NEG" in
-        no_bound_store|drop_no_recheck|no_rescan) tl_nasm_defs+=("-dTL_NEG_$(echo "$TIMER_NEG" | tr a-z A-Z)") ;;
+        no_bound_store|drop_no_recheck|no_rescan|push_nolock) tl_nasm_defs+=("-dTL_NEG_$(echo "$TIMER_NEG" | tr a-z A-Z)") ;;
       esac
       "$NASM" --reproducible -f win64 "${tl_nasm_defs[@]}" -o "$d/timer_lib_asm_x64.obj" "$ROOT/runtime/efi/stub/timer_lib_x64.asm"
       objs+=("$d/timer_lib_asm_x64.obj")

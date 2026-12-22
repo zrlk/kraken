@@ -72,6 +72,11 @@ static inline void writecr4(uint64_t v) { WriteCr4(v); }  // ord_x64.asm
 constexpr uint64_t kCr0Wp = 1ULL << 16;  // supervisor writes obey read-only pages
 constexpr uint32_t kMsrEfer = 0xC0000080;  // IA32_EFER
 constexpr uint64_t kEferNxe = 1ULL << 11;  // execute-disable (bit 63 of an entry) enabled
+extern bool gHaveNx;  // the CPU has NX (CheckW16): NXE is set and entries may have bit 63
+// The execute-disable bit of a page-table entry (kPteXd, x64_mmu.h) when the
+// CPU has NX, else 0: with NXE clear, bit 63 is reserved and an entry that
+// has it faults on every access (SDM Vol. 3A 4.5). Every XD writer uses this.
+static inline uint64_t kPteXdIfNx() { return gHaveNx ? uint64_t{1} << 63 : 0; }
 constexpr uint64_t kCr0Nw = 1ULL << 29;  // not write-through
 constexpr uint64_t kCr0Cd = 1ULL << 30;  // cache disable
 constexpr uint64_t kCr4Tsd = 1ULL << 2;     // rdtsc faults above CPL 0 (units run at CPL 0)

@@ -590,7 +590,9 @@ void DbSelfTest(volatile uint32_t* lapic) {
   // that is not scc --host raw output in granule form (its reason is on the
   // screen before DisplayClear wiped it), and then no unit is loaded.
   int find = SccGcFindUnit(gRawUnitCode.code_lo, &gUnit);
-  gHaveUnit = find == 0 && gUnit.succs->n_entries > 0;
+  // The cold rows index the maps at version 2's layout (CacheTouch: 24-byte header, 48-byte
+  // entries), so a version-3 unit (gctab_x64.h) has none.
+  gHaveUnit = find == 0 && gUnit.succs->n_entries > 0 && gUnit.maps->version == 2;
   if (gHaveUnit) {
     // A pc one byte into the middle block: the lookup's binary search and
     // block successors, as a drive does.
@@ -637,7 +639,7 @@ void DbSelfTest(volatile uint32_t* lapic) {
     Put("cold rows: the unit's tables are refused, find code ");
     if (find < 0) Put("-");
     PutDec(static_cast<uint64_t>(find < 0 ? -find : find));
-    if (find == 0) Put(" (no blocks)");
+    if (find == 0) Put(gUnit.maps->version == 2 ? " (no blocks)" : " (maps version 3: the cold rows read version 2 only)");
     Put(": FAILED");
     Emit();
     ++gFailures;
