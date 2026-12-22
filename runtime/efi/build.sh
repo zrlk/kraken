@@ -1020,6 +1020,16 @@
 #         CPU, drawn back to front object by object) and gives that window
 #         an italic caption, "Happy holidays", from the font's Mathematical
 #         Italic letters.
+#         HOLIDAY decider knobs (test code, only with GB7_HOLIDAY=1; images
+#         without them are unchanged): GB7_HOL_HOLD=3 (suffix -h3) holds
+#         each yaw for three frames instead of two (two turns = 0x600
+#         frames); GB7_HOL_KPROBE=1 (suffix -kp) counts ball-red pixels in a
+#         box of K (CPU reads through K's own GGTT entries after the render
+#         breadcrumb, before the copy) and in the shown buffer after the
+#         flip, for the yaws of next4's patch; GB7_HOL_KPROBE=2 (suffix
+#         -kpm) is its mutant (a red square painted into K: both counts
+#         non-zero); GB7_HOL_FLUSH2=1 (suffix -f2) adds a second full
+#         PIPE_CONTROL flush and breadcrumb to each tree frame.
 # BOARD_GFX_CURSOR=1 (only with BOARD_GFX_FLIP=1 and GB2_TEST=0) builds the
 #         cursor test image instead (stub/gfx_cursor_x64.inc, directory
 #         -gfxflip-cursor): after the aperture test, plane 1 gives up the top
@@ -1411,6 +1421,15 @@ GB7_HOLIDAY=${GB7_HOLIDAY:-0}
 case "$GB7_HOLIDAY" in 0|1) ;; *) echo "GB7_HOLIDAY: 0 or 1, not $GB7_HOLIDAY" >&2; exit 2 ;; esac
 if [ "$GB7_HOLIDAY" = 1 ] && { [ "$BOARD_GFX_WIN" != 3 ] || [ "$GB7_TEST" = 7 ] || [ "$GB7_TEST" = 8 ]; }; then
   echo "GB7_HOLIDAY=1: only with BOARD_GFX_WIN=3 (the tree is drawn in the cube window) and not with the cube's GB7_TEST 7 or 8" >&2; exit 2
+fi
+GB7_HOL_HOLD=${GB7_HOL_HOLD:-0}
+case "$GB7_HOL_HOLD" in 0|3) ;; *) echo "GB7_HOL_HOLD: 0 or 3, not $GB7_HOL_HOLD" >&2; exit 2 ;; esac
+GB7_HOL_KPROBE=${GB7_HOL_KPROBE:-0}
+case "$GB7_HOL_KPROBE" in 0|1|2) ;; *) echo "GB7_HOL_KPROBE: 0, 1 or 2, not $GB7_HOL_KPROBE" >&2; exit 2 ;; esac
+GB7_HOL_FLUSH2=${GB7_HOL_FLUSH2:-0}
+case "$GB7_HOL_FLUSH2" in 0|1) ;; *) echo "GB7_HOL_FLUSH2: 0 or 1, not $GB7_HOL_FLUSH2" >&2; exit 2 ;; esac
+if [ "$GB7_HOLIDAY" != 1 ] && { [ "$GB7_HOL_HOLD" != 0 ] || [ "$GB7_HOL_KPROBE" != 0 ] || [ "$GB7_HOL_FLUSH2" != 0 ]; }; then
+  echo "GB7_HOL_HOLD/GB7_HOL_KPROBE/GB7_HOL_FLUSH2: only with GB7_HOLIDAY=1" >&2; exit 2
 fi
 if [ "$GB6_TEST" != 0 ] && [ "$BOARD_GFX_RCS" != 1 ]; then
   echo "GB6_TEST=$GB6_TEST: only with BOARD_GFX_RCS=1" >&2; exit 2
@@ -2732,9 +2751,14 @@ isa_config() {
           if [ "$GB7T_RCS_ONESHOT" = 1 ]; then d=$d-oneshot; cflags+=(-DKRAKEN_GB7T_RCS_ONESHOT=1); fi
           if [ "$GB7_STATS" = 1 ]; then d=$d-stats; cflags+=(-DKRAKEN_GB7_STATS=1); fi
           if [ "$GB7_HOLIDAY" = 1 ]; then d=$d-holiday; cflags+=(-DKRAKEN_GB7_HOLIDAY=1); fi
+          if [ "$GB7_HOL_HOLD" != 0 ]; then d=$d-h$GB7_HOL_HOLD; cflags+=("-DKRAKEN_GB7_HOL_HOLD=$GB7_HOL_HOLD"); fi
+          if [ "$GB7_HOL_KPROBE" = 1 ]; then d=$d-kp; cflags+=(-DKRAKEN_GB7_HOL_KPROBE=1); fi
+          if [ "$GB7_HOL_KPROBE" = 2 ]; then d=$d-kpm; cflags+=(-DKRAKEN_GB7_HOL_KPROBE=2); fi
+          if [ "$GB7_HOL_FLUSH2" = 1 ]; then d=$d-f2; fi
           if [ "$GB7_TEST" != 0 ]; then d=$d-t$GB7_TEST; fi
           if [ "$GB7_SHORT" != 0 ]; then d=$d-short; fi
           cflags+=("-DKRAKEN_BOARD_GFX_WIN=$BOARD_GFX_WIN" "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT")
+          cflags+=("-DKRAKEN_GB7_HOL_FLUSH2=$GB7_HOL_FLUSH2")
         fi
       elif [ "$BOARD_GFX_CURSOR" = 1 ]; then
         d=$d-cursor

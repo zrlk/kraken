@@ -788,7 +788,7 @@ bool CubeRcs(uint32_t f) {
 #endif
   uint32_t flush = (1u << 28) | (1u << 27) | (1u << 12) | (1u << 13) | (1u << 5) | (1u << 7) | (1u << 0);
   e.Pc(1u << 9, flush, hwsp + kScratchOff + 16, 0x33);
-  e.Pc(0, 0, hwsp + kCrumbCubeOff, kCrumbCubeT + f);
+  if (KRAKEN_GB7_HOL_FLUSH2) e.Pc(0, 0, hwsp + kScratchOff + 24, kCrumbCubeT + f), e.Pc(1u << 9, flush, hwsp + kScratchOff + 16, 0x44);  e.Pc(0, 0, hwsp + kCrumbCubeOff, kCrumbCubeT + f);  // GB7_HOL_FLUSH2: HolKnobs (one line: PANIC line numbers below stay)
   if (e.n & 1) e(0);
   if (e.n > 1024) {
     SayHex("gb7: a cube frame needs ring dwords ", e.n, ", more than the ring: the run stops\n");
@@ -1473,6 +1473,126 @@ void TreeProbe(const char* phase, uint32_t k) {
   }
   Say("\n");
 }
+// HolKnobs: the HOLIDAY decider knobs (test code; images without them are
+// byte-equal: they are coded below the file's last PANIC, whose message
+// carries its line, except the one-line GB7_HOL_FLUSH2 hook in CubeRcs).
+// GB7_HOL_FLUSH2=1: each tree frame's render submission ends with a
+// first breadcrumb (scratch), the same full flush again, then the frame's
+// breadcrumb, which the CPU waits for before the copy engine is given the
+// frame. build.sh defines KRAKEN_GB7_HOL_FLUSH2 (0 or 1) in every window build.
+// CubeRcs draws only tree frames in a HOLIDAY image (CubeScript hands over
+// to TreeScript), and the knob needs GB7_HOLIDAY=1, so only tree frames
+// get the second flush.
+static_assert(KRAKEN_GB7_HOL_FLUSH2 == 0 || KRAKEN_GB7_HOL_FLUSH2 == 1, "GB7_HOL_FLUSH2: 0 or 1");
+#if defined(KRAKEN_GB7_HOL_HOLD)
+// GB7_HOL_HOLD=3: each yaw held for three frames, not two, so the
+// buffer a frame is drawn into (f & 1) no longer coincides with the first
+// frame of a yaw. Two turns are then 0x600 frames; QEMU's short form draws
+// 9 frames, three yaws 32 apart.
+static_assert(KRAKEN_GB7_HOL_HOLD == 3, "GB7_HOL_HOLD: 3 only");
+constexpr uint32_t kTreeRun = KRAKEN_GB7_SHORT ? 9 : 0x600;
+uint32_t TreeYaw(uint32_t s) { return KRAKEN_GB7_SHORT ? 32 * (s / 3) : s / 3; }
+#else
+constexpr uint32_t kTreeRun = kTreeN;
+uint32_t TreeYaw(uint32_t s) { return KRAKEN_GB7_SHORT ? 32 * s : s / 2; }
+#endif
+static_assert(kTreeRun < 0x800, "a tree frame's breadcrumb stays in the cube's 0x00D4A8xx-0x00D4AFxx range");
+#if defined(KRAKEN_GB7_HOL_KPROBE)
+// GB7_HOL_KPROBE=1 (HOLIDAY decider KP, test code): where the next4 board
+// run showed a dark-red patch (the far ball through the middle cone, about
+// K (181, 200), near yaw 85 of each turn), count the ball-red pixels in a box
+// of K twice for each frame of the yaws around it: in K itself, read by the
+// CPU after the render breadcrumb and before the copy engine copies K into
+// the frame (through GGTT entries of K's own, taken here: K is otherwise
+// mapped only in the PPGTTs), and in the frame's buffer after its flip
+// (Pixel). A frame's line is printed only when either count is non-zero.
+// GB7_HOL_KPROBE=2 (its mutant): the CPU paints a red square into K at the
+// box's centre before the K read, so both counts must be non-zero.
+// The box is 32x16 (0x200 UC reads of K per probed frame) to keep the
+// delay it adds between the render breadcrumb and the copy small; the
+// summary says the vblanks missed over the probed frames so a sheet can
+// read any shift. Its GGTT run is taken below D's, and D's lies below G's
+// (StatsAperture) when GB7_STATS=1: FreeGgttRun's run ends at or below
+// `below`, so the runs are disjoint.
+static_assert(KRAKEN_GB7_HOL_KPROBE == 1 || KRAKEN_GB7_HOL_KPROBE == 2, "GB7_HOL_KPROBE: 1 or 2");
+constexpr uint32_t kKpX = 165, kKpY = 192, kKpW = 32, kKpH = 16;  // the box in K, centred on (181, 200)
+constexpr uint32_t kKpYaw0 = 72, kKpYaw1 = 100;  // yaws probed (each turn)
+struct KProbe {
+  uint64_t gg;  // K's GGTT run; 0: none (the probe is skipped, said)
+  uint32_t frames, k_red, shown_red, max_k, max_shown, missed;
+};
+KProbe gKp;
+// A lit ball's colour: red at least 0x40, green and blue under 0x20 (the
+// balls' kRed lit 0.45-1.0; no other object's lit colour qualifies).
+bool KpRed(uint32_t c) { return (c >> 16 & 0xFF) >= 0x40 && (c >> 8 & 0xFF) < 0x20 && (c & 0xFF) < 0x20; }
+uint64_t KpAt(uint32_t x, uint32_t y) { return gFlip.aperture + (gKp.gg << 12) + uint64_t{y} * kKPitch + 4 * x; }
+void KpTake() {
+  gKp.gg = FreeGgttRun(kKPages, gN.dg);  // below D's run
+  if (gKp.gg == 0) {
+    Say("gb7: kprobe: no free GGTT entries for K: the probe is skipped\n");
+    return;
+  }
+  for (uint64_t i = 0; i < kKPages; ++i) SetPte(gKp.gg + i, gN.k.At(i) | 1);
+  FlushGgtt();
+  SayHex("gb7: kprobe: K at GGTT entry ", gKp.gg, "");
+  SayHex(", box ", kKpX, "");
+  SayHex(",", kKpY, "");
+  SayHex(" size ", kKpW, "");
+  SayHex("x", kKpH, "");
+  SayHex(", yaws ", kKpYaw0, "");
+  SayHex("-", kKpYaw1, KRAKEN_GB7_HOL_KPROBE == 2 ? ", MUTANT: a red square painted into K\n" : "\n");
+}
+void KpEnd() {
+  if (gKp.gg == 0) return;
+  for (uint64_t i = 0; i < kKPages; ++i) SetPte(gKp.gg + i, 0);
+  FlushGgtt();
+  uint64_t left = 0;
+  for (uint64_t i = 0; i < kKPages; ++i) left += PteAt(gKp.gg + i) & 1;
+  SayHex("gb7: kprobe: K's GGTT entries cleared ", kKPages - left, "");
+  SayHex(" of ", kKPages);
+}
+bool KpYaw(uint32_t yaw) { return (yaw & 255) >= kKpYaw0 && (yaw & 255) <= kKpYaw1; }
+// After the render breadcrumb, before the frame's copy: K's box.
+uint32_t KpK() {
+  if (KRAKEN_GB7_HOL_KPROBE == 2) {
+    for (uint32_t y = kKpY + kKpH / 2 - 4; y < kKpY + kKpH / 2 + 4; ++y)
+      for (uint32_t x = kKpX + kKpW / 2 - 4; x < kKpX + kKpW / 2 + 4; ++x) GfxMmioWrite32(KpAt(x, y), kRed);
+  }
+  uint32_t n = 0;
+  for (uint32_t y = kKpY; y < kKpY + kKpH; ++y)
+    for (uint32_t x = kKpX; x < kKpX + kKpW; ++x) n += KpRed(GfxMmioRead32(KpAt(x, y)) & 0xFFFFFFu);
+  return n;
+}
+// After the frame's flip: the same box in buffer k.
+uint32_t KpShown(uint32_t k) {
+  uint32_t n = 0;
+  for (uint32_t y = kKpY; y < kKpY + kKpH; ++y)
+    for (uint32_t x = kKpX; x < kKpX + kKpW; ++x) n += KpRed(Pixel(k, kCubeWX + x, kCubeWY + y));
+  return n;
+}
+void KpFrame(uint32_t f, uint32_t yaw, uint32_t nk, uint32_t ns, uint32_t missed) {
+  ++gKp.frames;
+  gKp.missed += missed;
+  gKp.k_red += nk != 0;
+  gKp.shown_red += ns != 0;
+  if (nk > gKp.max_k) gKp.max_k = nk;
+  if (ns > gKp.max_shown) gKp.max_shown = ns;
+  if (nk == 0 && ns == 0) return;
+  SayHex("gb7: kprobe frame ", f, "");
+  SayHex(" yaw ", yaw & 255, "");
+  SayHex(" K red ", nk, "");
+  SayHex(" shown red ", ns);
+}
+void KpSummary() {
+  if (gKp.gg == 0) return;
+  SayHex("gb7: kprobe summary (hex): frames probed ", gKp.frames, "");
+  SayHex(", with K red ", gKp.k_red, "");
+  SayHex(", with shown red ", gKp.shown_red, "");
+  SayHex(", most K red ", gKp.max_k, "");
+  SayHex(", most shown red ", gKp.max_shown, "");
+  SayHex(", missed vblanks over the probed frames ", gKp.missed);
+}
+#endif
 // Step 5 (SYS2_HOLIDAY): the tree turned, each frame drawn by the render
 // engine, then composed and flipped; tree probes every 64th frame (every
 // frame in QEMU's short form) and at the hold.
@@ -1480,21 +1600,35 @@ bool TreeScript(Cmd& e) {
   TreeBuild();
   uint32_t vb0 = gN.missed;
   bool ok = true;
-  for (uint32_t s = 0; ok && s < kTreeN; ++s) {
-    uint32_t yaw = KRAKEN_GB7_SHORT ? 32 * s : s / 2;
+#if defined(KRAKEN_GB7_HOL_KPROBE)
+  KpTake();
+#endif
+  for (uint32_t s = 0; ok && s < kTreeRun; ++s) {
+    uint32_t yaw = TreeYaw(s);
     TreeProject(yaw, kTreePitch);
-    if (KRAKEN_GB7_SHORT || s % 32 == 0 || s + 1 == kTreeN) TreeSay(gCube.frames, yaw);
+    if (KRAKEN_GB7_SHORT || s % 32 == 0 || s + 1 == kTreeRun) TreeSay(gCube.frames, yaw);
     TreeVertices();
     if (!CubeRcs(gCube.frames)) {
       ok = false;
       break;
     }
+#if defined(KRAKEN_GB7_HOL_KPROBE)
+    bool kp = gKp.gg != 0 && KpYaw(yaw);
+    uint32_t kp_f = gCube.frames, kp_k = kp ? KpK() : 0, kp_vb = gN.missed;
+#endif
     ++gCube.frames;
     Compose(e, Back(gN.frames));
     ok = Frame(e);
+#if defined(KRAKEN_GB7_HOL_KPROBE)
+    if (ok && kp) KpFrame(kp_f, yaw, kp_k, KpShown(Back(gN.frames - 1)), gN.missed - kp_vb);
+#endif
     if (ok && (KRAKEN_GB7_SHORT || s % 64 == 63)) TreeProbe("turn", Back(gN.frames - 1));
   }
   if (gCube.live) CubeOff();
+#if defined(KRAKEN_GB7_HOL_KPROBE)
+  KpSummary();
+  KpEnd();
+#endif
   if (!ok) return false;
   SayHex("gb7: step 5 tree turned, frames ", gCube.frames, "");
   SayHex(", missed vblanks ", gN.missed - vb0);
