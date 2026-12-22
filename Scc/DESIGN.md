@@ -815,11 +815,20 @@ have no source counterpart, so the emitter must not produce these forms:
 
 | Pattern (herd7 allows, `TermRun` forbids) | Obligation |
 |---|---|
-| `SB+cas{,a,l}-rfi-ldr-addrs`, `SB+cas{,a}-rfi-ldar-addrs`: an RMW's write read back by the same thread and used as an address | such an RMW must be an acquire-release (`-AL`) RMW, or the write a release store re-read by `LDAR`; never `LDAPR` |
+| `SB+rfi+rfi-addrs`, `SB+cas{,a,l}-rfi-ldr-addr`, `SB+cas{,a}-rfi-ldar-addr`: any write of the thread (a plain store or an RMW) read back by the same thread and used as an address (WeakCore's explanation: a load forwards into the register's dependency view) | the write must be an acquire-release (`-AL`) RMW, or a release store or release RMW re-read by `LDAR`; a release store re-read by `LDR` (`STLR`+`LDR`) and a plain store re-read by `LDAR` (`STR`+`LDAR`) still diverge; never `LDAPR` (our rule: WeakCore has not tested the `LDAPR` forms). scc emits every RMW `-AL`; a plain store and a later plain reload of the same location follow the source and are not restricted (open until WeakCore's planned fix) |
 | `LB+casp` (`TermRun` makes single-word promises only) | lower `casPair` as `CASPAL`, or `CASP` preceded by `DMB SY` |
 | `MP+str-stp+dmb.sy` (pair store) | a pair store `STP` preceded by `DMB SY` |
 
 These are also the first instruction forms the spike (§5) checks.
+
+The first row's cause is architecture-independent in WeakCore's machine: a load gives its destination
+register the timestamp of the message it read, even the thread's own write, while forwarding lowers only
+the thread's views. So the address form (`SB+rfi+rfi-addrs`) diverges on x86-TSO too, where x86-TSO
+allows it. This is confirmed by WeakCore's raw results for the own-write read-back tests: its machine
+forbids the x86-64 tests `SB+rfi+rfi-addrs` and `SB+rfi-mfence+rfi-addr` with the address dependency,
+which x86-TSO allows.
+x86-64 has no release/acquire remedy for it, so it stays open until WeakCore's planned fix. (Plain store
+forwarding itself, `SB+rfi-pos`, agrees with x86-TSO in WeakCore's current release.)
 
 ### 3.1 The implementation (`Scc/Sem/Kernel.lean`)
 
@@ -1100,8 +1109,9 @@ timestamp `t'` when `t'` exceeds the thread's `coh ℓ`, `vwNew` and `vCAP`
 two machines' ordering rules for the instruction form shows up.
 
 **Expected breakers** (to be confirmed by the spike and folded into
-`WCLowerable`): the emitter obligations of §3 (an RMW's write re-read and
-dereferenced: `-AL` RMW or release store + `LDAR`, never `LDAPR`;
+`WCLowerable`): the emitter obligations of §3 (any own write, a plain store or
+an RMW, re-read and dereferenced: `-AL` RMW, or release store or release RMW
+re-read by `LDAR`; `STLR`+`LDR` and `STR`+`LDAR` still diverge; never `LDAPR`;
 `casPair`: `CASPAL` or `DMB SY; CASP`; pair store: `DMB SY; STP`), plus
 `ldapr` for a source acquire in general (Kraken's RCpc acquire is weaker than
 the `ldar` the source acquire corresponds to; emit `ldar`) and 64-bit
@@ -1749,7 +1759,9 @@ obligations*) are labelled in the runtime (§7.4, item 1).
    - *Threads.* `B.threads = maxThreads + 1` (the main thread counts); the
      abort is at the reservation `i = maxThreads + 1`, after earlier
      reservations' `clone`s complete (a counter of successful spawns), so
-     the source count is the target's. M2: no M1 program spawns.
+     the source count is the target's. General multi-thread programs are
+     still open; two small two-thread programs are proved (`hello_correct`,
+     `correct_a64`/`correct_x64`).
    - *Spin after crossing.* A thread whose counter update finds the part
      already crossed by another thread (`old > B.cells`; a reservation
      past `maxThreads + 1`) does not abort, since that abort would be

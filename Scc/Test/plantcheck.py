@@ -14,9 +14,12 @@ the unplanted file:
 * derived (x64 wc_mix, arm wc_rdBE): a derived address is made live across a safe point by a
   copy into a listed slot (x64) or a load from the wrong word (arm); derivchk reports DERIVED.
 
-The table plants edit the words of scc_gc_maps in the text (format 1 and 2; the text need not
-assemble, both checks read it). Usage: plantcheck.py SCC [WORKDIR]. Prints one line per file and
-plant; exit status 1 if an unplanted file fails or a plant is not detected.
+The table plants edit the words of scc_gc_maps in the text (formats 1, 2 and 3, by the version word:
+header words and entry width 3/5, 3/6 and 4/8; any other version is refused, never guessed; the text
+need not assemble, both checks read it). Usage: plantcheck.py SCC [WORKDIR]. Prints one line per file
+and plant; exit status 1 if an unplanted file fails or a plant is not detected.
+`plantcheck.py --selftest` checks the format reading on synthetic tables (no scc): a version 3 table
+is read with its 4-word header and 8-word entries (not as version 1), and versions 0 and 4 are refused.
 """
 import os, re, subprocess, sys
 
@@ -59,12 +62,30 @@ def maps_span(lines):
     return a, b
 
 
+MAPS_LAYOUT = {1: (3, 5), 2: (3, 6), 3: (4, 8)}  # version: (header words, entry words)
+
+
+def maps_layout(words):
+    """(header words, entry width) of maps `words` by their version word; any other version is
+    refused (exit), never read as another format. Version 3: header {3, N, R, F}, entries of v2's
+    six words plus n_pairs and n_handles; an entry's pair records follow its root words in the
+    shared array, so root indices and firstRoot keep their meaning."""
+    v = int(words[0])
+    if v not in MAPS_LAYOUT:
+        sys.exit('plantcheck: scc_gc_maps version %d is not 1, 2 or 3' % v)
+    return MAPS_LAYOUT[v]
+
+
+def hdr(words):
+    """The number of header words of maps `words`."""
+    return maps_layout(words)[0]
+
+
 def read_maps(lines):
     """(words, entry width, number of entries) of scc_gc_maps; words are text tokens."""
     a, b = maps_span(lines)
     words = [t.strip() for ln in lines[a:b] for t in ln.strip()[5:].split(',')]
-    ew = 6 if int(words[0]) == 2 else 5
-    return words, ew, int(words[1])
+    return words, maps_layout(words)[1], int(words[1])
 
 
 def write_maps(lines, words):
@@ -77,25 +98,26 @@ def entries(words, ew, n):
     """Per entry: (index, label, kind word, first root, number of roots)."""
     out = []
     for i in range(n):
-        f = words[3 + ew * i:3 + ew * (i + 1)]
+        h = hdr(words)
+        f = words[h + ew * i:h + ew * (i + 1)]
         out.append((i, f[0].split(' - ')[0].strip(), int(f[1]), int(f[3]), int(f[2])))
     return out
 
 
 def root_index(words, ew, n, k):
     """The index in `words` of root word k."""
-    return 3 + ew * n + k
+    return hdr(words) + ew * n + k
 
 
 def drop_root(words, ew, n, entry, k):
     """Remove root word k (of `entry`) from the shared root words."""
-    i = entry[0]
+    i, h = entry[0], hdr(words)
     w = list(words)
     del w[root_index(words, ew, n, k)]
-    w[3 + ew * i + 2] = str(entry[4] - 1)
+    w[h + ew * i + 2] = str(entry[4] - 1)
     for j in range(n):
-        if int(w[3 + ew * j + 3]) > k:
-            w[3 + ew * j + 3] = str(int(w[3 + ew * j + 3]) - 1)
+        if int(w[h + ew * j + 3]) > k:
+            w[h + ew * j + 3] = str(int(w[h + ew * j + 3]) - 1)
     w[2] = str(int(w[2]) - 1)
     return w
 
@@ -207,7 +229,51 @@ PLANTS = [  # (unit, plant name, plant, check, what it must report)
 SCRIPTS = {'derivchk': DERIVCHK, 'stackparam2': STACKPARAM2}
 
 
+def selftest():
+    """The format reading on synthetic maps text (no scc). Returns True if every check holds."""
+    def text(ws):
+        return ['scc_gc_maps:'] + ['\t.quad %s' % w for w in ws] + ['scc_gc_succs:']
+    # version 3 (F = 1, a domain unit, so a pair record is legal): 2 entries; A has roots {26, 34}
+    # and 1 pair record (2 words), B has root {18}
+    v3 = ['3', '2', '5', '1',
+          '.LA - scc_text_start', '1', '2', '0', '0', '0', '1', '0',
+          '.LB - scc_text_start', '257', '1', '4', '0', '0', '0', '0',
+          '26', '34', '9', '12', '18']
+    v2 = ['2', '2', '3',
+          '.LA - scc_text_start', '1', '2', '0', '0', '0',
+          '.LB - scc_text_start', '257', '1', '2', '0', '0',
+          '26', '34', '18']
+    ok = True
+    def chk(name, cond):
+        nonlocal ok
+        print('selftest %s: %s' % (name, 'ok' if cond else 'FAIL')); ok &= bool(cond)
+    for tag, ws in (('v3', v3), ('v2', v2)):
+        words, ew, n = read_maps(text(ws))
+        es = entries(words, ew, n)
+        chk('%s layout' % tag, (hdr(words), ew, n) == ((4, 8, 2) if tag == 'v3' else (3, 6, 2)))
+        chk('%s entries' % tag, [(e[1], e[2], e[3], e[4]) for e in es] == [('.LA', 1, 0, 2), ('.LB', 257, ws.index('18') - hdr(words) - ew * n, 1)])
+        chk('%s roots' % tag, [int(words[root_index(words, ew, n, k)]) for k in (0, 1)] == [26, 34])
+        w = drop_root(words, ew, n, es[0], 1)
+        w2, ew2, n2 = read_maps(text(w))
+        e2 = entries(w2, ew2, n2)
+        chk('%s drop_root' % tag, e2[0][4] == 1 and e2[1][3] == es[1][3] - 1 and int(w2[2]) == int(words[2]) - 1
+            and int(w2[root_index(w2, ew2, n2, e2[1][3])]) == 18)
+    # NEG: the old reading (header 3, width 5 for any version but 2) misreads this v3 table
+    old = [v3[3 + 5 * i:3 + 5 * (i + 1)] for i in range(2)]
+    chk('NEG old reading misreads v3', old[0][0] != '.LA - scc_text_start' or old[1][0] != '.LB - scc_text_start')
+    for bad in ('0', '4'):
+        try:
+            read_maps(text([bad] + v3[1:]))
+            chk('NEG version %s refused' % bad, False)
+        except SystemExit as e:
+            chk('NEG version %s refused' % bad, 'is not 1, 2 or 3' in str(e))
+    print('plantcheck selftest: %s' % ('PASS' if ok else 'FAIL'))
+    return ok
+
+
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == '--selftest':
+        return 0 if selftest() else 1
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     scc = os.path.abspath(sys.argv[1])

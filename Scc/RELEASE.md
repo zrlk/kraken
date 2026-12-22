@@ -10,6 +10,19 @@ previous release. Every statement the previous release quoted in §1 was
 compared with its text in this tree, and none of them changed. The changes
 are these:
 
+- **Two kinds of window, named apart.** This note uses "window" in two
+  unrelated senses. A *torn-read window* is the straight-line range of a
+  torn read, from its observation to its `validate` branch, that a restart
+  descriptor names (`scc_gc_rseq`, `MapsWinX64`, `MapsWinA64`) and that the
+  binman model's obligations R-TB and TB-L restrict ("Torn reads"); every
+  bare "window" in the bullets on torn reads and in "The binman collector
+  model" is a torn-read window. A *device window* is a range of a device's
+  memory that a binding start passes in a function package's configuration
+  window and that the window operations (`winSplit`, `winReg`, `winShare`,
+  `winSplitD`, `winReadAtD`, `winReadS`) split and read; "window start",
+  "window program", "the windows release" and WeakCore's "Windows in the
+  core parser" refer to device windows. The two are unrelated: scc emits no
+  torn-read window, and a device window is not a torn read.
 - **Rule H: single-copy atomicity per ISA.** Kraken's memory model now
   says, per ISA, which accesses are one single-copy-atomic event, and
   treats every other access as a fault (`atomicOK` in
@@ -115,6 +128,37 @@ are these:
   reference. The lowering is untrusted and checked by tests (window values
   against TermRun, a register walk at a run-time offset, under QEMU against
   a device model); no certificate covers a window program yet.
+- **The interrupt ping on a window start (test only).** `rtl_piw.u`
+  (`Scc/Test/rtl/zc/rtl_piw/`) is the interrupt-driven RTL8168 ping
+  `rtl_pi.u` on a window start (`--start fnpkg`, binding start version 5,
+  one line): the start passes `main` the device and the first piece of its
+  BAR 2 device window, the driver checks the piece's offset and length and
+  splits the 24 registers it uses out of it with `winSplit` and `winReg`,
+  and then runs as `rtl_pi.u` does. `rtl_piw.w` is its `--emit-w` text;
+  `piw_test.sh` checks the `.u`/`.w` equality and three edits refused at
+  the edited line, and `qemu.sh` runs it under QEMU with `tools/rtldev` on
+  MSI and MSI-X, with the fixed-start `rtl_pi` as a control and three
+  negative runs. It is a test: the lowering of the device-window
+  operations is still checked by tests, not proved, and no certificate
+  covers it.
+- **`plantcheck.py` reads the GC tables by their version word.** The table
+  check took every maps version other than 2 as version 1; it now reads
+  maps versions 1 and 2 with their own header and entry widths, and the
+  version-3 layout of a later format, and refuses any other
+  (`plantcheck.py --selftest`). This scc emits maps version 2 only (the
+  descriptor version, `descVersionRseq`, is a separate word), so its
+  results are unchanged.
+- **The emitter obligation covers any own write read back as an address,
+  on both architectures.** `Scc/DESIGN.md` §3 now says that any write of a
+  thread, a plain store or a read-modify-write, that the same thread reads
+  back and uses as an address diverges from WeakCore's machine unless the
+  write is an acquire-release read-modify-write, or a release store or
+  release read-modify-write re-read by `LDAR`; and that the address form
+  diverges on x86-64 too, as WeakCore's raw results for these tests
+  confirm, where no release/acquire remedy exists. scc emits every
+  read-modify-write in the acquire-release form; a plain store and a later
+  plain reload of the same location follow the source and stay open until
+  WeakCore's planned fix. Documentation only: the emitter is unchanged.
 - **Arm architecture citations re-pointed to the Arm ARM, DDI 0487 M.d.**
   Comments and documents that cited section numbers or sentences of older
   issues (C.a, G.a) of the Arm ARM now cite the same rules in issue M.d:
