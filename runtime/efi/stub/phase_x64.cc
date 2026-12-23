@@ -17,6 +17,16 @@
  *   compare-exchange (Cas64) from the value read to the target, so that two
  *   flippers of one thread cannot both win: the dispatch on the thread's own
  *   CPU and, eager, that CPU's walk of its queue in the round's function.
+ *   And the running thread's switch-out on an armed CPU.
+ * - Cpu::ckpt_pending: written only by its own CPU, interrupts masked
+ *   (armed in the round's function, cleared at the switch-out), plain.
+ * - gPhasePending, the armed running threads not yet resolved: raised in the
+ *   round's function (before the round ends), lowered at their switch-outs
+ *   (Xadd64); PhaseFlip waits for 0 after its round.
+ * - gPhaseCompleteGen, the last generation PhaseFlip found complete (no
+ *   thread pending): a Cas64 max, read by OrdLoad64 at each switch-out.
+ * - gPhaseResidue*, the residue counts: raised in the round's function
+ *   (Xadd64, PhaseMax); read only by the report.
  */
 #include "phase_x64.h"
 
@@ -31,6 +41,10 @@
 
 extern Cpu gCpus[kMaxCpus];       // stub_x64.cc
 extern "C" uint32_t gCpuCount;    // stub_x64.cc
+extern uint64_t gTicksPerSecond;  // stub_x64.cc
+
+// The bound on PhaseFlip's wait for its running threads (seconds; a PANIC past it).
+[[maybe_unused]] constexpr uint64_t kPhaseWaitS = 2;
 
 static_assert(offsetof(SccTcb, ckpt) == 88, "the thread's generation: the platform-owned ckpt word");
 
@@ -42,6 +56,17 @@ uint64_t gPhaseLost;           // compare-exchanges lost to another flipper
 uint64_t gPhaseRounds;         // flips whose round has ended
 uint64_t gPhaseRoundGen;       // the generation of the last such flip
 uint64_t gPhaseRoundAcks;      // CPU acknowledgements taken in a round
+uint64_t gPhasePending;        // Armed running threads not yet resolved
+uint64_t gPhaseCompleteGen;    // The last generation found complete
+uint64_t gPhaseArmed;          // Running threads armed in a round
+uint64_t gPhaseCkptStop;       // ... checkpointed at a drive's stop (kSavedPreempted at a safe point)
+uint64_t gPhaseCkptCall;       // ... checkpointed at a yield or a park (kSavedAtYield, kSavedAtCall)
+uint64_t gPhaseMid;            // ... switched out mid-block: not checkpointed, flips at its dispatch
+uint64_t gPhaseExited;         // ... exited: resolved, never runs again
+uint64_t gPhaseMaxWaitTicks;   // the longest wait of one PhaseFlip for its running threads (TSC ticks)
+uint64_t gPhaseResidue;        // queued threads mid-block below the generation, summed over the rounds' CPUs
+uint64_t gPhaseResidueCpus;    // CPUs (one per round) that found any
+uint64_t gPhaseResidueMax;     // the most one CPU found in one round
 #if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
 uint64_t gPhaseEagerFlipped;   // queued threads checkpointed asleep by the walk
 uint64_t gPhaseEagerAt;        // queued threads the walk found at the generation already
@@ -77,15 +102,9 @@ bool PhaseQueuedAtSafePoint(const SccTcb* t) {
   return !(t->kernel_code == 0 && t->saved == kSavedPreempted && (t->drive_flags & 1) == 0);
 }
 
-#if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
-// PHASE_QUEUED=eager: c's own queue (an AVL tree: its height stays far below
-// kWalkDepth for any thread count that fits memory), walked in the round's
-// function after c acknowledged gen, interrupts masked, so no other code
-// touches the queue. Each queued thread below gen at a safe point and with a
-// closed frontier is checkpointed asleep (colourless: the word alone); the
-// same compare-exchange as the dispatch's decides. Then the walked count is
-// checked against the queue's own count (RqCount), and a second pass checks
-// that none was left behind.
+// c's own queue (an AVL tree: its height stays far below kWalkDepth for any
+// thread count that fits memory), walked in the round's function, interrupts
+// masked, so no other code touches the queue: f on each queued thread.
 constexpr uint32_t kWalkDepth = 96;
 template <typename F>
 void PhaseQueueEach(Cpu& c, F f) {
@@ -103,6 +122,30 @@ void PhaseQueueEach(Cpu& c, F f) {
   }
 }
 
+// The residue: c's queued unit threads below gen switched out in the middle
+// of a block, counted in the round's function (none under `always`).
+void PhaseResidueNote(Cpu& c, uint64_t gen) {
+  uint64_t n = 0;
+  PhaseQueueEach(c, [&](SccTcb* t) {
+    if (OrdLoad64(&t->ckpt) < gen && !PhaseQueuedAtSafePoint(t)) ++n;
+  });
+  if (n == 0) return;
+  Xadd64(&gPhaseResidue, n);
+  Xadd64(&gPhaseResidueCpus, 1);
+  for (uint64_t m = OrdLoad64(&gPhaseResidueMax); m < n;) {
+    const uint64_t was = Cas64(&gPhaseResidueMax, m, n);
+    if (was == m) break;
+    m = was;
+  }
+}
+
+#if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
+// PHASE_QUEUED=eager: c's own queue (PhaseQueueEach), walked in the round's
+// function after c acknowledged gen. Each queued thread below gen at a safe point and with a
+// closed frontier is checkpointed asleep (colourless: the word alone); the
+// same compare-exchange as the dispatch's decides. Then the walked count is
+// checked against the queue's own count (RqCount), and a second pass checks
+// that none was left behind.
 void PhaseEagerWalk(Cpu& c, uint64_t gen) {
   const uint64_t t0 = rdtsc();
   uint64_t walked = 0, flipped = 0, at = 0, mid = 0, open = 0;
@@ -146,15 +189,46 @@ void PhaseEagerWalk(Cpu& c, uint64_t gen) {
 }
 #endif
 
+void PhaseMax(uint64_t* word, uint64_t v) {
+  for (uint64_t cur = OrdLoad64(word); cur < v;) {
+    const uint64_t was = Cas64(word, cur, v);
+    if (was == cur) break;
+    cur = was;
+  }
+}
+
+// In the round's function after the acknowledgement: c's running thread,
+// a unit thread below gen, must pass a checkpoint before the flip is complete.
+// The CPU is armed (its next switch-out of that thread resolves it), counted
+// pending, and its retry is linked kRetryUs away, so that a thread with no
+// slice (nothing else queued: tickless) is interrupted and switched out
+// (KRAKEN_PHASE_FORCED). A thread inside a routine yields at its return.
+void PhaseArmRunning(Cpu& c, uint64_t gen) {
+  const SccTcb* t = c.current;
+  if (t == nullptr || t->kernel_code != 0 || t->state != kThreadRunning || OrdLoad64(&t->ckpt) >= gen) return;
+#if defined(KRAKEN_PHASE_NEG) && KRAKEN_PHASE_NEG == 8  // PHASE_NEG=skip_running: nothing is armed
+  return;
+#endif
+  if (c.ckpt_pending == 0) {
+    Xadd64(&gPhasePending, 1);
+    Xadd64(&gPhaseArmed, 1);
+  }
+  c.ckpt_pending = gen;  // a later flip's arm of a CPU still armed takes the later generation
+  c.resched = 1;
+  ThreadRetrySoon(c);
+}
+
 // The round's function, on every CPU in the scheduler, in its handler (interrupts
-// masked): the CPU acknowledges the target and, eager, then checkpoints its own
-// queued threads asleep. Takes no lock and never waits.
+// masked): the CPU acknowledges the target, arms its running thread and,
+// eager, then checkpoints its own queued threads asleep. Takes no lock and never waits.
 void PhaseRoundAck(void*) {
   Cpu& c = gCpus[ThisCpuIndex()];
   const uint64_t gen = OrdLoad64(&gPhaseGen);
 #if !defined(KRAKEN_PHASE_NEG) || KRAKEN_PHASE_NEG != 5  // PHASE_NEG=no_ack: the round asks, no CPU answers
   if (PhaseAckLocal(c, gen)) Xadd64(&gPhaseRoundAcks, 1);
 #endif
+  PhaseArmRunning(c, OrdLoad64(&c.phase_ack));
+  PhaseResidueNote(c, gen);
 #if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
   PhaseEagerWalk(c, gen);
 #else
@@ -165,6 +239,8 @@ void PhaseRoundAck(void*) {
 }  // namespace
 
 void PhaseFlip() {
+  // The flipper is kernel code (its CPU is never armed: PhaseArmRunning skips kernel_code).
+  if (gCpus[ThisCpuIndex()].current->kernel_code == 0) PANIC("phase: PhaseFlip from a unit thread");
   const uint64_t gen = Xadd64(&gPhaseGen, 1) + 1;
   CpuRound(&PhaseRoundAck, nullptr);
   // Every CPU the round asked (this one and every CPU in the scheduler) is at gen or past it.
@@ -176,12 +252,53 @@ void PhaseFlip() {
   }
   // Monotonic (a compare-exchange max): with more than one flipper, a later round's
   // generation is never replaced by an earlier one's.
-  for (uint64_t cur = OrdLoad64(&gPhaseRoundGen); cur < gen;) {
-    const uint64_t was = Cas64(&gPhaseRoundGen, cur, gen);
-    if (was == cur) break;
-    cur = was;
+  PhaseMax(&gPhaseRoundGen, gen);
+  // Every running thread the round armed is resolved at its switch-out. The
+  // flipper waits with interrupts enabled. The flipper is kernel code and current
+  // here, so this CPU was not armed, and no thread migrates: an armed thread runs on
+  // another CPU, and the wait never holds up what it waits for, at -smp 1 too.
+  const uint64_t t0 = rdtsc();
+#if !defined(KRAKEN_PHASE_NEG) || KRAKEN_PHASE_NEG != 10  // PHASE_NEG=no_wait: complete at once
+  const uint64_t bound = t0 + gTicksPerSecond * kPhaseWaitS;
+  while (OrdLoad64(&gPhasePending) != 0) {
+    if (rdtsc() > bound) PANIC("phase: a running thread was not resolved within the wait's bound");
+    __asm__ volatile("pause");
   }
+#endif
+  PhaseMax(&gPhaseMaxWaitTicks, rdtsc() - t0);
+  PhaseMax(&gPhaseCompleteGen, gen);
   Xadd64(&gPhaseRounds, 1);
+}
+
+void PhaseSwitchOut(Cpu& c, SccTcb* t, bool exiting) {
+  const uint64_t gen = c.ckpt_pending;
+  if (gen != 0) {
+    c.ckpt_pending = 0;
+    // PhaseFlip marks gen complete only once nothing is pending, and this thread still is.
+    if (OrdLoad64(&gPhaseCompleteGen) >= gen) PANIC("phase: a flip completed while a running thread was pending");
+    const uint64_t seen = OrdLoad64(&t->ckpt);
+    if (exiting) {
+      Xadd64(&gPhaseExited, 1);
+    } else if (seen >= gen) {
+      // flipped to gen meanwhile (cannot happen while it runs; counted as a stop)
+      Xadd64(&gPhaseCkptStop, 1);
+    } else if (!PhaseQueuedAtSafePoint(t)) {
+      Xadd64(&gPhaseMid, 1);
+    } else if (Cas64(&t->ckpt, seen, gen) == seen) {
+      Xadd64(t->saved == kSavedPreempted ? &gPhaseCkptStop : &gPhaseCkptCall, 1);
+    } else {
+      Xadd64(&gPhaseLost, 1);
+    }
+#if !defined(KRAKEN_PHASE_NEG) || KRAKEN_PHASE_NEG != 9  // PHASE_NEG=no_resolve: the count never comes down
+    Xadd64(&gPhasePending, ~uint64_t{0});
+#endif
+  }
+  // A unit thread switched out (or exiting) below the last complete generation, and not
+  // resolved just now, ran across that flip with no checkpoint (a mid-block one was
+  // resolved: it flipped at its dispatch since; an armed one that exits is resolved here).
+  if (gen == 0 && t->kernel_code == 0 && OrdLoad64(&t->ckpt) < OrdLoad64(&gPhaseCompleteGen)) {
+    PANIC("phase: a running thread switched out behind a complete generation");
+  }
 }
 
 void PhaseDispatch(Cpu& c, SccTcb* t) {
@@ -212,8 +329,14 @@ void PhaseDispatch(Cpu& c, SccTcb* t) {
   if (now > ack) PANIC("phase: a thread dispatched with a generation newer than its CPU's");
 }
 
+void PhaseHandOver(const Cpu& c, const SccTcb* t) {
+  (void)c;
+  if (!PhaseQueuedAtSafePoint(t) && OrdLoad64(&t->ckpt) < OrdLoad64(&gPhaseGen)) {
+    PANIC("phase: a thread switched out mid-block below the target handed to another CPU");
+  }
+}
+
 #if defined(KRAKEN_PHASE_SELFTEST) && KRAKEN_PHASE_SELFTEST
-extern uint64_t gTicksPerSecond;                            // stub_x64.cc
 SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg);  // thread_x64.cc
 
 namespace {
@@ -263,7 +386,7 @@ void PhaseReport() {
   DisplayUint64(at);
   DisplayString(" of ");
   DisplayUint64(gCpuCount);
-  DisplayString(" (acked, not complete: no running-thread checkpoint)\n");
+  DisplayString(" (complete: running threads resolved)\n");
   DisplayString("phase: threads flipped at dispatch ");
   DisplayUint64(OrdLoad64(&gPhaseFlipped));
   DisplayString(", CPU acknowledgements at dispatch ");
@@ -282,6 +405,30 @@ void PhaseReport() {
   DisplayUint64(past);
   DisplayString(" of ");
   DisplayUint64(gCpuCount);
+  DisplayString("\n");
+  DisplayString("phase: running armed ");
+  DisplayUint64(OrdLoad64(&gPhaseArmed));
+  DisplayString(", checkpointed at a stop ");
+  DisplayUint64(OrdLoad64(&gPhaseCkptStop));
+  DisplayString(", at a yield or park ");
+  DisplayUint64(OrdLoad64(&gPhaseCkptCall));
+  DisplayString(", mid-block ");
+  DisplayUint64(OrdLoad64(&gPhaseMid));
+  DisplayString(", exited ");
+  DisplayUint64(OrdLoad64(&gPhaseExited));
+  DisplayString(", pending ");
+  DisplayUint64(OrdLoad64(&gPhasePending));
+  DisplayString(", complete generation ");
+  DisplayUint64(OrdLoad64(&gPhaseCompleteGen));
+  DisplayString(", longest wait ticks ");
+  DisplayUint64(OrdLoad64(&gPhaseMaxWaitTicks));
+  DisplayString("\n");
+  DisplayString("phase: residue mid-block queued below the generation ");
+  DisplayUint64(OrdLoad64(&gPhaseResidue));
+  DisplayString(", CPUs in a round with any ");
+  DisplayUint64(OrdLoad64(&gPhaseResidueCpus));
+  DisplayString(", most on one CPU ");
+  DisplayUint64(OrdLoad64(&gPhaseResidueMax));
   DisplayString("\n");
 #if defined(KRAKEN_PHASE_EAGER) && KRAKEN_PHASE_EAGER
   DisplayString("phase: queued eager: walked ");

@@ -446,9 +446,12 @@
 #         acknowledgement of it and each thread's (the ckpt word), and the
 #         flip at dispatch (the CPU acknowledges first, then the thread).
 #         PhaseFlip() publishes the next generation and runs the round
-#         (CpuRound) in which every CPU acknowledges it. ACKED, NOT COMPLETE:
-#         a running thread is flipped only at its next dispatch, so no
-#         collector may rely on a flip having reached every thread.
+#         (CpuRound) in which every CPU acknowledges it and arms its running
+#         unit thread, then waits (bounded) until each armed thread is
+#         resolved at its switch-out: checkpointed at a safe point (a drive's
+#         stop, a yield, a park), or counted mid-block or exited; then the
+#         generation is complete. The checkpoint is the word alone (colourless,
+#         no root walk); default off, a test build.
 #         PHASE_SELFTEST=1 adds -phasetest: a kernel thread beside the unit flips
 #         PHASE_FLIPS times (default 64; -phfN otherwise) PHASE_FLIP_US apart
 #         (default 1000; -phusN otherwise) and the unit's end prints "phase:"
@@ -463,7 +466,11 @@
 #         checkpoints nothing, so its check after the walk finds a queued thread
 #         left behind), eager_miss (with PHASE_QUEUED=eager: the walk skips every
 #         right subtree of the run queue, so its check against the queue's own
-#         count fails).
+#         count fails), skip_running (the round arms no running thread: a
+#         unit thread switched out behind a complete generation), no_resolve
+#         (the switch-out never lowers the pending count: the wait's bound),
+#         no_wait (PhaseFlip does not wait: a switch-out finds its flip
+#         complete while it was pending).
 #         PHASE_QUEUED=lazy|eager (default lazy; eager adds -pheager): queued
 #         threads flip at their dispatch (lazy), or, eager, each CPU also
 #         checkpoints its own queued threads asleep in the round's function,
@@ -644,7 +651,7 @@
 #         -drivenever: a preemption in unit code runs the thread on to its
 #         next safe points (DR0/DR1 execute breakpoints) and preempts it at
 #         the #DB there. `never` builds all of it and never drives (the cost
-#         baseline). DRIVE_REDRIVE_US=P (default 20, 1 to 100000) is the
+#         baseline). DRIVE_REDRIVE_US=P (default 20, in-cycle 2; 1 to 100000) is the
 #         re-drive period. THREAD_NEG=drive_no_end (with DRIVE_POLICY=always)
 #         adds -noend: a full routine's entry does not end a live drive (it
 #         only asks for the yield at its return), so that switch out must
@@ -728,6 +735,22 @@
 #         and stack bytes kept as histograms ("dtime: depth frames: ...",
 #         "dtime: depth bytes: ...", "dtime: depth walks ...") and
 #         "KRAKEN DTIME DEPTH SUMMARY: ..." (qemu_smoke.py --dtime-depth).
+# DTIME_REDRIVE=1 (x64; with DRIVE_TIMING=1; -dredrive, after -ddepth): a
+#         diagnostic image (stub/dtime_redrive_x64.cc): the kind of
+#         each drive's first stop and of every re-drive's (a call's return
+#         address, ms_ret, another block entry), the function of a re-drive's
+#         pc (coldSum/warmIn/work/other, from RAW_UNIT's symbols by nm and
+#         readelf; "fn none" without them), chain lengths, per CPU the threads
+#         seen and its drives with APERF/MPERF, and the SMI counter
+#         ("dtime: redrive ...", "dtime: chain lengths ...", "dtime: cpu N ...",
+#         "dtime: freq ..."; qemu_smoke.py --dtime-redrive). Links
+#         db_selftest.asm for its #GP-caught MSR read.
+#         DTIME_REDRIVE_NEG=no_kind (-dredriveneg1) counts every stop as a
+#         block entry, so the check must FAIL (qemu_smoke.py --dtime-redrive-neg).
+#         DTIME_PLACE=1 (with DTIME_REDRIVE=1; -dplace): the unit's
+#         spawns placed by spawn order (dtime's odd spawns, the cold threads,
+#         on CPU 1; the warm ones over CPUs 2 and 3), with 4 CPUs or more;
+#         "dtime: place ..." (qemu_smoke.py --dtime-place).
 # DTIME_WAKE=1 (x64; with DRIVE_TIMING=1 and PARK_TEST_TICKS; -dwake, after
 #         -ddepth): per measured wake, the interrupts from the waking one to
 #         main's run ("dtime: wake interrupts: ...") and "dtime: wake switch at
@@ -2076,7 +2099,8 @@ PHASE_NEG=${PHASE_NEG:-none}
 case "$PHASE_NEG" in
   none) PHASE_NEG_N=0 ;; no_lazy) PHASE_NEG_N=1 ;; ack_skip) PHASE_NEG_N=2 ;; frontier_open) PHASE_NEG_N=3 ;; o3_midblock) PHASE_NEG_N=4 ;;
   no_ack) PHASE_NEG_N=5 ;; eager_skip) PHASE_NEG_N=6 ;; eager_miss) PHASE_NEG_N=7 ;;
-  *) echo "PHASE_NEG: none, no_lazy, ack_skip, frontier_open, o3_midblock, no_ack, eager_skip or eager_miss, not $PHASE_NEG" >&2; exit 2 ;;
+  skip_running) PHASE_NEG_N=8 ;; no_resolve) PHASE_NEG_N=9 ;; no_wait) PHASE_NEG_N=10 ;;
+  *) echo "PHASE_NEG: none, no_lazy, ack_skip, frontier_open, o3_midblock, no_ack, eager_skip, eager_miss, skip_running, no_resolve or no_wait, not $PHASE_NEG" >&2; exit 2 ;;
 esac
 PHASE_FLIPS=${PHASE_FLIPS:-64}
 if ! [[ "$PHASE_FLIPS" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$PHASE_FLIPS))" -lt 1 ] || [ "$((10#$PHASE_FLIPS))" -gt 1000000 ]; then
@@ -2104,7 +2128,7 @@ if [ "$PHASE_NEG_N" != 0 ] && [ "$PHASE_SELFTEST" != 1 ]; then
   echo "PHASE_NEG needs PHASE_SELFTEST=1" >&2; exit 2
 fi
 if [ "$PHASE_HS" = 1 ]; then
-  # Acked, not complete (phase_x64.h): colourless, and only with the drive, under which no thread is switched
+  # Colourless (phase_x64.h), and only with the drive, under which no thread is switched
   # out in the middle of a block (PHASE_NEG=o3_midblock alone takes DRIVE_POLICY=never, to show the check).
   if [ "${1:-all}" != x64 ] || [ "$COLOURS" = 1 ] || [ "${DOMAINS:-0}" = 1 ]; then
     echo "PHASE_HS=1: x64 only (build.sh x64), with COLOURS=0 and DOMAINS=0" >&2; exit 2
@@ -2115,7 +2139,7 @@ if [ "$PHASE_HS" = 1 ]; then
     echo "PHASE_HS=1 needs DRIVE_POLICY=always, not ${DRIVE_POLICY:-unset}" >&2; exit 2
   fi
 fi
-DRIVE_REDRIVE_US=${DRIVE_REDRIVE_US:-20}
+if [ "$DRIVE_POLICY" = in-cycle ]; then DRIVE_REDRIVE_US=${DRIVE_REDRIVE_US:-2}; else DRIVE_REDRIVE_US=${DRIVE_REDRIVE_US:-20}; fi
 if ! [[ "$DRIVE_REDRIVE_US" =~ ^[0-9]{1,6}$ ]] || [ "$((10#$DRIVE_REDRIVE_US))" -lt 1 ] ||
     [ "$((10#$DRIVE_REDRIVE_US))" -gt 100000 ]; then
   echo "DRIVE_REDRIVE_US: 1 to 100000, not $DRIVE_REDRIVE_US" >&2; exit 2
@@ -2208,6 +2232,22 @@ DTIME_DEPTH=${DTIME_DEPTH:-0}
 case "$DTIME_DEPTH" in 0|1) ;; *) echo "DTIME_DEPTH: 0 or 1, not $DTIME_DEPTH" >&2; exit 2 ;; esac
 if [ "$DTIME_DEPTH" = 1 ] && { [ "$DRIVE_TIMING" != 1 ] || [ "$DTIME_SPLIT" = 1 ]; }; then
   echo "DTIME_DEPTH=1 goes with DRIVE_TIMING=1, without DTIME_SPLIT" >&2; exit 2
+fi
+DTIME_REDRIVE=${DTIME_REDRIVE:-0}
+case "$DTIME_REDRIVE" in 0|1) ;; *) echo "DTIME_REDRIVE: 0 or 1, not $DTIME_REDRIVE" >&2; exit 2 ;; esac
+if [ "$DTIME_REDRIVE" = 1 ] && [ "$DRIVE_TIMING" != 1 ]; then
+  echo "DTIME_REDRIVE=1 goes with DRIVE_TIMING=1" >&2; exit 2
+fi
+DTIME_REDRIVE_NEG=${DTIME_REDRIVE_NEG:-none}
+case "$DTIME_REDRIVE_NEG" in none) DTIME_REDRIVE_NEG_N=0 ;; no_kind) DTIME_REDRIVE_NEG_N=1 ;;
+  *) echo "DTIME_REDRIVE_NEG: none or no_kind, not $DTIME_REDRIVE_NEG" >&2; exit 2 ;; esac
+if [ "$DTIME_REDRIVE_NEG_N" != 0 ] && [ "$DTIME_REDRIVE" != 1 ]; then
+  echo "DTIME_REDRIVE_NEG goes with DTIME_REDRIVE=1" >&2; exit 2
+fi
+DTIME_PLACE=${DTIME_PLACE:-0}
+case "$DTIME_PLACE" in 0|1) ;; *) echo "DTIME_PLACE: 0 or 1, not $DTIME_PLACE" >&2; exit 2 ;; esac
+if [ "$DTIME_PLACE" = 1 ] && [ "$DTIME_REDRIVE" != 1 ]; then
+  echo "DTIME_PLACE=1 goes with DTIME_REDRIVE=1" >&2; exit 2
 fi
 DTIME_DRIVER=${DTIME_DRIVER:-0}
 case "$DTIME_DRIVER" in 0|1) ;; *) echo "DTIME_DRIVER: 0 or 1, not $DTIME_DRIVER" >&2; exit 2 ;; esac
@@ -3345,6 +3385,32 @@ isa_config() {
         d=$d-ddepth
         cflags+=("-DKRAKEN_DTIME_DEPTH=1")
       fi
+      if [ "$DTIME_REDRIVE" = 1 ]; then
+        d=$d-dredrive
+        srcs+=(dtime_redrive_x64)
+        cflags+=("-DKRAKEN_DTIME_REDRIVE=1")
+        if [ "$DTIME_REDRIVE_NEG_N" != 0 ]; then
+          d=$d-dredriveneg$DTIME_REDRIVE_NEG_N
+          cflags+=("-DKRAKEN_DTIME_REDRIVE_NEG=$DTIME_REDRIVE_NEG_N")
+        fi
+        if [ "$DTIME_PLACE" = 1 ]; then
+          d=$d-dplace
+          cflags+=("-DKRAKEN_DTIME_PLACE=1")
+        fi
+        # The unit's function ranges, from its ELF symbols (nm -n: a function
+        # ends at the next symbol), relative to its entry (readelf); none: "fn none".
+        dtr_sym=$(nm -n "$RAW_UNIT" 2>/dev/null | awk '
+          { a[NR] = $1; n[NR] = $3 } END {
+            for (i = 1; i < NR; i++) if (n[i] == "wc_coldSum" || n[i] == "wc_warmIn" || n[i] == "wc_work") print n[i], a[i], a[i + 1] }')
+        dtr_entry=$(readelf -h "$RAW_UNIT" 2>/dev/null | awk '/Entry point address:/ { print $4 }')
+        if [ -n "$dtr_entry" ] && [ "$(echo "$dtr_sym" | awk 'NF' | wc -l)" = 3 ]; then
+          cflags+=("-DKRAKEN_DTR_FN_ENTRY=$dtr_entry")
+          while read -r dtr_n dtr_lo dtr_hi; do
+            case "$dtr_n" in wc_coldSum) dtr_k=COLD ;; wc_warmIn) dtr_k=WARM ;; wc_work) dtr_k=WORK ;; esac
+            cflags+=("-DKRAKEN_DTR_FN_${dtr_k}_LO=0x$dtr_lo" "-DKRAKEN_DTR_FN_${dtr_k}_HI=0x$dtr_hi")
+          done <<< "$dtr_sym"
+        fi
+      fi
       if [ "$DTIME_WAKE" = 1 ]; then
         [ "$DTIME_DRIVER" = 1 ] && d=$d-ddriver || d=$d-dwake
         cflags+=("-DKRAKEN_DTIME_WAKE=1")
@@ -3867,7 +3933,7 @@ build_isa() {
       "$NASM" --reproducible -f win64 "${tl_nasm_defs[@]}" -o "$d/timer_lib_asm_x64.obj" "$ROOT/runtime/efi/stub/timer_lib_x64.asm"
       objs+=("$d/timer_lib_asm_x64.obj")
     fi
-    if [ "$DB_SELFTEST" = 1 ]; then
+    if [ "$DB_SELFTEST" = 1 ] || [ "$DTIME_REDRIVE" = 1 ]; then  # DTIME_REDRIVE: DbSafeRdmsr, DbGpEntry
       "$NASM" --reproducible -f win64 -o "$d/db_selftest.obj" "$ROOT/runtime/efi/stub/db_selftest.asm"
       objs+=("$d/db_selftest.obj")
     fi

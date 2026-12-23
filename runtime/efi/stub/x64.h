@@ -566,6 +566,10 @@ struct Cpu {
   /// by this CPU with interrupts masked (OrdStore64, phase_x64.cc); read by
   /// OrdLoad64. Last, on a line of its own, so that no offset above moves.
   alignas(64) uint64_t phase_ack;
+  /// The generation for which this CPU's running thread must still be
+  /// checkpointed (0: none). Set in the round's function, cleared at the
+  /// thread's switch-out; both on this CPU, interrupts masked.
+  uint64_t ckpt_pending;
 #endif
 };
 static_assert(offsetof(Cpu, index) == 36 && offsetof(Cpu, lapic_id) == 40, "the fields keep their offsets");

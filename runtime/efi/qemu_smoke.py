@@ -692,6 +692,24 @@ DTIME_SPLIT_NEG = False
 # bytes: ...", "dtime: depth walks W, at 4096 frames or more C, at the walk's cap H" and "KRAKEN DTIME DEPTH
 # SUMMARY: ...". Checked: both parts count W, H <= C <= W, and with always or in-cycle W > 0.
 DTIME_DEPTH = False
+# --dtime-redrive (with --drive-timing): DTIME_REDRIVE=1's image (-dredrive, after -ddepth): "dtime: redrive first
+# stops: ...", "dtime: redrive kinds ...", "dtime: chain lengths ...", one "dtime: cpu N: ..." per recorded CPU and
+# "dtime: redrive self-check ..." and "dtime: freq ...". Checked: the first stops' drives are the timed stops plus the re-drive saves, their re-driven are
+# the re-driven stops plus the saves, the chain bins sum to the re-driven, the kinds sum to every CPU's re-drives, the
+# CPU lines sum to the totals, and on a unit with symbols ("fn yes") the self-check (every byte of the three
+# functions looked up as a pc) finds some call's return address; --dtime-redrive-threads: also some thread cold and
+# some warm (a thread alone on its CPU takes no interrupt and stays "other", so only rows that share a CPU, e.g.
+# dtime_q at --smp 1, ask it);
+# --dtime-redrive-min-callret N: at least N stops (first or re-drive) are a call's return address (dtime_q at
+# --smp 1 has them: its cold threads share the CPU and are driven). --dtime-redrive-neg (with --dtime-redrive):
+# DTIME_REDRIVE_NEG=no_kind's image (-dredriveneg1): every stop counts as a block entry, so the row must FAIL.
+DTIME_REDRIVE = False
+DTIME_REDRIVE_NEG = False
+DTIME_REDRIVE_MIN_CALLRET = 0
+DTIME_REDRIVE_THREADS = False
+# --dtime-place (with --dtime-redrive): DTIME_PLACE=1's image (-dplace): "dtime: place spawns S, cpu 1 A, cpu 2 B,
+# cpu 3 C" with A + B + C = S, A = S // 2, and CPU 1's line has no warm thread and CPU 2's and 3's no cold one.
+DTIME_PLACE = False
 # --dtime-wake: DTIME_WAKE=1's image (-dwake, after -dsplit): one more part, "dtime: wake interrupts: ...", whose
 # count is the wakes run, and "dtime: wake switch at once S of tests T, main driver yes|no, weight W, request Q,
 # marks M" with S <= T <= the wakes. --dtime-driver: DTIME_DRIVER=1's (-ddriver instead of -dwake): the same, and
@@ -708,6 +726,68 @@ DTIME_PARTS = ("drive entry-lookup", "drive arm", "drive run-to-stop", "drive st
 DTIME_SPLIT_PARTS = ("lookup decision", "lookup stop re-check", "lookup save re-check", "lookup re-drive",
                      "lookup pc-only control", "drive total shallow", "drive total deep", "immediate shallow",
                      "immediate deep", "run-to-stop 0 re-drives", "run-to-stop re-driven")
+
+
+def dtime_recorded(serial):
+    """The recorded CPUs of DRIVE_TIMING's head line (0 without it)."""
+    head = re.search(r"^dtime: cpus [0-9a-f]+ \(recorded ([0-9a-f]+)\)", serial, re.M)
+    return int(head.group(1), 16) if head else 0
+
+
+def dtime_redrive_check(serial, cpus, rec, c):
+    """--dtime-redrive: DTIME_REDRIVE's lines against DRIVE_TIMING's counts c. (ok, lines)."""
+    h = r"([0-9a-f]+)"
+    first = re.search(r"^dtime: redrive first stops: drives %s \(call-ret %s, ms-ret %s, block %s\), re-driven %s "
+                      r"\(call-ret %s, ms-ret %s, block %s\), re-drive saves %s, fn (yes|none)(, neg no_kind)?$"
+                      % ((h,) * 9), serial, re.M)
+    kinds = re.search(r"^dtime: redrive kinds \(call-ret/ms-ret/block/none\): coldSum %s, warmIn %s, work %s, "
+                      r"other %s; re-drives on every CPU %s$" % ((r"%s/%s/%s/%s" % ((h,) * 4),) * 4 + (h,)),
+                      serial, re.M)
+    chain = re.search(r"^dtime: chain lengths: 1 %s, 2 %s, 3 %s, 4-7 %s, 8-15 %s, 16\+ %s; re-drives in them %s$"
+                      % ((h,) * 7), serial, re.M)
+    per = re.findall(r"^dtime: cpu %s: threads cold %s, warm %s, other %s, over %s; drives %s, re-driven %s, "
+                     r"re-drives %s; (?:aperf %s, mperf %s|aperf no)$" % ((h,) * 10), serial, re.M)
+    selfc = re.search(r"^dtime: redrive self-check: pcs %s, call-ret %s, ms-ret %s, block %s, none %s$" % ((h,) * 5),
+                      serial, re.M)
+    freq = re.search(r"^dtime: freq aperf (yes|no), (?:smi delta [0-9a-f]+|smi no), skipped hooks %s$" % h,
+                     serial, re.M)
+    if not DTIME_REDRIVE:
+        none = first is None and kinds is None and chain is None and not per and freq is None and selfc is None
+        return none, [] if none else ["dtime redrive: lines in an image without DTIME_REDRIVE"]
+    if first is None or kinds is None or chain is None or freq is None or selfc is None or len(per) != rec:
+        return False, ["dtime redrive: lines missing"]
+    f = [int(first.group(k), 16) for k in range(1, 10)]
+    k = [int(kinds.group(i), 16) for i in range(1, 18)]
+    ch = [int(chain.group(i), 16) for i in range(1, 8)]
+    pc = [[int(x, 16) if x else 0 for x in row] for row in per]
+    drives, redriven = f[0], f[4]
+    ok = drives == f[1] + f[2] + f[3] and redriven == f[5] + f[6] + f[7] and redriven <= drives
+    ok = ok and drives == c[1] + c[4] and redriven == c[6] + c[4] and f[8] == c[4]
+    ok = ok and sum(ch[:6]) == redriven and ch[6] >= redriven
+    ok = ok and [r[0] for r in pc] == list(range(rec))
+    ok = ok and sum(r[5] for r in pc) == drives and sum(r[6] for r in pc) == redriven and sum(r[7] for r in pc) == ch[6]
+    ok = ok and int(freq.group(2), 16) == 0
+    if rec == cpus:
+        ok = ok and sum(k[:16]) == k[16]
+    call_ret = f[1] + sum(k[4 * i] for i in range(4))
+    cold, warm = sum(r[1] for r in pc), sum(r[2] for r in pc)
+    sck = [int(selfc.group(i), 16) for i in range(1, 6)]
+    ok = ok and sck[0] == sum(sck[1:])
+    if first.group(10) == "yes":
+        ok = ok and sck[0] > 0 and sck[1] > 0
+    if DTIME_REDRIVE_THREADS:
+        ok = ok and cold > 0 and warm > 0
+    place = re.search(r"^dtime: place spawns %s, cpu 1 %s, cpu 2 %s, cpu 3 %s$" % ((h,) * 4), serial, re.M)
+    if DTIME_PLACE:
+        pl = [int(place.group(i), 16) for i in range(1, 5)] if place else [0, -1, 0, 0]
+        ok = (ok and place is not None and pl[0] > 0 and pl[1] + pl[2] + pl[3] == pl[0] and pl[1] == pl[0] // 2 and
+              len(pc) >= 4 and pc[1][2] == 0 and pc[2][1] == 0 and pc[3][1] == 0)
+    else:
+        ok = ok and place is None
+    ok = ok and call_ret >= DTIME_REDRIVE_MIN_CALLRET
+    return ok, ["dtime redrive: drives %d, re-driven %d, call-ret stops %d, threads cold %d warm %d, self-check pcs %d "
+                "call-ret %d, fn %s%s" % (drives, redriven, call_ret, cold, warm, sck[0], sck[1], first.group(10),
+                                          "" if ok else " WRONG")]
 
 
 def dtime_check(serial):
@@ -787,6 +867,8 @@ def dtime_check(serial):
             ok = ok and w > 0
     else:
         ok = ok and dw is None and ds is None
+    rd_ok, rd_lines = dtime_redrive_check(serial, cpus, rec, c)
+    ok = ok and rd_ok
     ws = re.search(r"^dtime: wake switch at once ([0-9a-f]+) of tests ([0-9a-f]+), main driver (yes|no), "
                    r"weight ([0-9a-f]+), request ([0-9a-f]+), marks ([0-9a-f]+)$", serial, re.M)
     if DTIME_WAKE:
@@ -811,6 +893,7 @@ def dtime_check(serial):
         lines += ["dtime: wake switch at once %d of tests %d, main driver %s, weight %d, request %d, marks %d"
                   % (int(ws.group(1), 16), int(ws.group(2), 16), ws.group(3), int(ws.group(4), 16),
                      int(ws.group(5), 16), int(ws.group(6), 16))]
+    lines += rd_lines
     if summ is not None:
         lines += [summ.group(0)]
     if dw is not None:
@@ -847,10 +930,13 @@ DRIVE_LINE = (r"^drive: starts ([0-9a-f]+), stops ([0-9a-f]+), re-drives ([0-9a-
 
 
 # --phase: the PHASE_HS=1 PHASE_SELFTEST=1 image (-phase-phasetest, before -trapist1; build.sh; with --drive): the flipping thread
-# beside the unit and the two "phase:" lines after the drive's. Acked, not complete (stub/phase_x64.h). Checked: at
+# beside the unit and the "phase:" lines after the drive's. Complete: running threads resolved (stub/phase_x64.h). Checked: at
 # least --phase-min-flips N flips (default 1), flips <= rounds ended <= generation <= flips + 1 (one flip's round may be
 # in flight at the unit's end), some thread flipped at its dispatch, some acknowledgement taken in a round, every CPU at
-# or past the last ended round's generation, no flip lost. A fourth line names the queued-thread mode: --phase-eager
+# or past the last ended round's generation, no flip lost; the running line: armed == checkpointed + mid-block + exited
+# + pending, pending <= CPUs, complete generation == the last ended round's, armed >= --phase-min-armed N (default 0;
+# 0 for a one-thread unit or -smp 1, where no unit thread runs at a flip); the residue line (queued threads switched out
+# mid-block below the generation, counted in the rounds): 0 unless --drive in-cycle, any <= total, most <= total. A sixth line names the queued-thread mode: --phase-eager
 # (the PHASE_QUEUED=eager image, -pheager) wants "queued eager" with some thread checkpointed asleep, otherwise "queued
 # lazy". --phase-neg NAME (-phaseneg-NAME): the negative control, which must FAIL with its own PANIC (and the run
 # FAILs); o3_midblock goes with --drive-never.
@@ -868,9 +954,18 @@ PHASE_NEG_PANIC = {"no_lazy": "phase: a thread dispatched with a generation olde
                 "o3_midblock": "phase: a thread switched out in the middle of a block on the lazy path",
                 "no_ack": "phase: a CPU in the scheduler did not acknowledge the round's generation",
                 "eager_skip": "phase: a queued thread at a safe point was not checkpointed asleep",
-                "eager_miss": "phase: the queue walk missed a queued thread"}
+                "eager_miss": "phase: the queue walk missed a queued thread",
+                "skip_running": "phase: a running thread switched out behind a complete generation",
+                "no_resolve": "phase: a running thread was not resolved within the wait's bound",
+                "no_wait": "phase: a flip completed while a running thread was pending"}
+PHASE_MIN_ARMED = 0
 PHASE_LINE1 = (r"^phase: flips ([0-9a-f]+) of ([0-9a-f]+), generation ([0-9a-f]+), CPUs at it ([0-9a-f]+) of ([0-9a-f]+) "
-            r"\(acked, not complete: no running-thread checkpoint\)$")
+            r"\(complete: running threads resolved\)$")
+PHASE_LINE_RUN = (r"^phase: running armed ([0-9a-f]+), checkpointed at a stop ([0-9a-f]+), at a yield or park ([0-9a-f]+), "
+                  r"mid-block ([0-9a-f]+), exited ([0-9a-f]+), pending ([0-9a-f]+), complete generation ([0-9a-f]+), "
+                  r"longest wait ticks ([0-9a-f]+)$")
+PHASE_LINE_RES = (r"^phase: residue mid-block queued below the generation ([0-9a-f]+), CPUs in a round with any ([0-9a-f]+), "
+                  r"most on one CPU ([0-9a-f]+)$")
 PHASE_LINE2 = r"^phase: threads flipped at dispatch ([0-9a-f]+), CPU acknowledgements at dispatch ([0-9a-f]+), lost flips ([0-9a-f]+)$"
 PHASE_LINE3 = (r"^phase: rounds ended ([0-9a-f]+), acknowledgements in a round ([0-9a-f]+), CPUs at or past the last ended "
                r"round's generation ([0-9a-f]+) of ([0-9a-f]+)$")
@@ -896,6 +991,17 @@ def phase_check(serial):
     rounds, racks, past, cpus3 = (int(m3.group(k), 16) for k in (1, 2, 3, 4))
     ok = (not panics and flips >= PHASE_MIN_FLIPS and flips <= rounds <= gen <= flips + 1 and flipped > 0 and
           racks > 0 and past == cpus == cpus3 and lost == 0)
+    mr = re.search(PHASE_LINE_RUN, serial, re.M)
+    if mr is None:
+        return False, [m1.group(0), m2.group(0), m3.group(0), "phase: no running line"] + panics[:2]
+    armed, at_stop, at_call, mid, exited, pending, complete = (int(mr.group(k), 16) for k in range(1, 8))
+    ok = (ok and armed == at_stop + at_call + mid + exited + pending and pending <= cpus and armed >= PHASE_MIN_ARMED and
+          complete <= gen and (rounds == 0 or complete > 0))
+    mres = re.search(PHASE_LINE_RES, serial, re.M)
+    if mres is None:
+        return False, [m1.group(0), m2.group(0), m3.group(0), mr.group(0), "phase: no residue line"] + panics[:2]
+    residue, res_cpus, res_max = (int(mres.group(k), 16) for k in (1, 2, 3))
+    ok = ok and res_cpus <= residue and res_max <= residue and (DRIVE == "in-cycle" or residue == 0)
     m4 = re.search(PHASE_LINE4_EAGER if PHASE_EAGER else PHASE_LINE4_LAZY, serial, re.M)
     if m4 is None:
         return False, [m1.group(0), m2.group(0), m3.group(0), "phase: no queued line of the %s form" % (
@@ -903,7 +1009,8 @@ def phase_check(serial):
     if PHASE_EAGER:
         walked, asleep, at, mid, opened = (int(m4.group(k), 16) for k in (1, 2, 3, 4, 5))
         ok = ok and asleep > 0 and walked == asleep + at + mid + opened
-    return ok, [m1.group(0) + " (floor %d)" % PHASE_MIN_FLIPS, m2.group(0), m3.group(0), m4.group(0)] + panics[:2]
+    return ok, [m1.group(0) + " (floor %d)" % PHASE_MIN_FLIPS, m2.group(0), m3.group(0),
+                mr.group(0) + " (armed floor %d)" % PHASE_MIN_ARMED, mres.group(0), m4.group(0)] + panics[:2]
 
 
 def drive_check(serial):
@@ -1390,6 +1497,7 @@ def image_dir(isa, nic):
                         ("-dline" if DTIME_LINE else "") + ("-dlineneg1" if DTIME_LINE_NEG else "") +
                         ("-dsplit" if DTIME_SPLIT else "") + ("-dsplitneg1" if DTIME_SPLIT_NEG else "") +
                         ("-ddepth" if DTIME_DEPTH else "") +
+                        ("-dredrive" if DTIME_REDRIVE else "") + ("-dredriveneg1" if DTIME_REDRIVE_NEG else "") + ("-dplace" if DTIME_PLACE else "") +
                         ("-ddriver" if DTIME_DRIVER else "-dwake" if DTIME_WAKE else "") +
                         ("-ddriverneg1" if DTIME_DRIVER_NEG else "") +
                         ("-nouperms" if isa == "x64" and not UNIT_PERMS else "") +
@@ -4434,13 +4542,15 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
             drive_rows += r"drive: sched [^\n]*\s+"
         if DRIVE_TIMING:
             drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % ((17 if DTIME_LINE else 16) + (11 if DTIME_SPLIT else 0) +
-                                                        (2 if DTIME_WAKE else 0) + (3 if DTIME_DEPTH else 0))
+                                                        (2 if DTIME_WAKE else 0) + (3 if DTIME_DEPTH else 0) +
+                                                        (5 + dtime_recorded(serial) + (1 if DTIME_PLACE else 0) if DTIME_REDRIVE else 0))
             if DTIME_DEPTH:
                 drive_rows += r"KRAKEN DTIME DEPTH SUMMARY: [^\n]*\s+"
             if DTIME_SPLIT:
                 drive_rows += r"KRAKEN DTIME SPLIT SUMMARY: [^\n]*\s+"
         if PHASE:
-            drive_rows += r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+phase: queued [^\n]*\s+"
+            drive_rows += (r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+phase: running [^\n]*\s+"
+                           r"phase: residue [^\n]*\s+phase: queued [^\n]*\s+")
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes
@@ -5570,6 +5680,7 @@ def main():
         globals()["DTIME_LINE"] = True
     for flag, name in (("--dtime-split-neg", "DTIME_SPLIT_NEG"), ("--dtime-split", "DTIME_SPLIT"),
                        ("--dtime-depth", "DTIME_DEPTH"), ("--dtime-wake", "DTIME_WAKE"),
+                       ("--dtime-redrive-neg", "DTIME_REDRIVE_NEG"), ("--dtime-redrive", "DTIME_REDRIVE"),
                        ("--dtime-driver-neg", "DTIME_DRIVER_NEG"), ("--dtime-driver", "DTIME_DRIVER")):
         if flag in args:
             args.remove(flag)
@@ -5578,9 +5689,21 @@ def main():
         globals()["DTIME_WAKE"] = True
     if DTIME_DRIVER_NEG and not DTIME_DRIVER:
         sys.exit("qemu_smoke: --dtime-driver-neg goes with --dtime-driver")
+    if "--dtime-place" in args:
+        args.remove("--dtime-place")
+        globals()["DTIME_PLACE"] = True
+    if "--dtime-redrive-threads" in args:
+        args.remove("--dtime-redrive-threads")
+        globals()["DTIME_REDRIVE_THREADS"] = True
+    if "--dtime-redrive-min-callret" in args:
+        k = args.index("--dtime-redrive-min-callret")
+        globals()["DTIME_REDRIVE_MIN_CALLRET"] = int(args[k + 1])
+        del args[k:k + 2]
+    if DTIME_REDRIVE_NEG and not DTIME_REDRIVE:
+        sys.exit("qemu_smoke: --dtime-redrive-neg goes with --dtime-redrive")
     if DTIME_SPLIT_NEG and not DTIME_SPLIT:
         sys.exit("qemu_smoke: --dtime-split-neg goes with --dtime-split")
-    global PHASE, PHASE_NEG, PHASE_MIN_FLIPS, PHASE_FLIPS, PHASE_FLIP_US, PHASE_EAGER
+    global PHASE, PHASE_NEG, PHASE_MIN_FLIPS, PHASE_FLIPS, PHASE_FLIP_US, PHASE_EAGER, PHASE_MIN_ARMED
     if "--phase-eager" in args:
         args.remove("--phase-eager")
         PHASE_EAGER = True
@@ -5602,8 +5725,14 @@ def main():
         k = args.index("--phase-min-flips")
         PHASE_MIN_FLIPS = int(args[k + 1])
         del args[k:k + 2]
-    if (PHASE_NEG or PHASE_MIN_FLIPS != 1 or PHASE_FLIPS != 64 or PHASE_FLIP_US != 1000 or PHASE_EAGER) and not PHASE:
-        sys.exit("qemu_smoke: --phase-neg, --phase-min-flips, --phase-flips, --phase-flip-us and --phase-eager need --phase")
+    if "--phase-min-armed" in args:
+        k = args.index("--phase-min-armed")
+        PHASE_MIN_ARMED = int(args[k + 1])
+        del args[k:k + 2]
+    if (PHASE_NEG or PHASE_MIN_FLIPS != 1 or PHASE_MIN_ARMED != 0 or PHASE_FLIPS != 64 or PHASE_FLIP_US != 1000 or
+            PHASE_EAGER) and not PHASE:
+        sys.exit("qemu_smoke: --phase-neg, --phase-min-flips, --phase-min-armed, --phase-flips, --phase-flip-us and "
+                 "--phase-eager need --phase")
     if PHASE_NEG in ("eager_skip", "eager_miss") and not PHASE_EAGER:
         sys.exit("qemu_smoke: --phase-neg eager_skip and eager_miss go with --phase-eager")
     if PHASE and DRIVE != ("never" if PHASE_NEG == "o3_midblock" else "always"):
@@ -5623,8 +5752,9 @@ def main():
         globals()["DRIVE_TIMING"] = True
         if DRIVE is None:
             sys.exit("qemu_smoke: --drive-timing needs --drive, --drive-never or --drive-in-cycle")
-    if (DTIME_SPLIT or DTIME_DEPTH or DTIME_WAKE) and not DRIVE_TIMING:
-        sys.exit("qemu_smoke: --dtime-split, --dtime-depth, --dtime-wake and --dtime-driver need --drive-timing")
+    if (DTIME_SPLIT or DTIME_DEPTH or DTIME_WAKE or DTIME_REDRIVE) and not DRIVE_TIMING:
+        sys.exit("qemu_smoke: --dtime-split, --dtime-depth, --dtime-wake, --dtime-driver and --dtime-redrive need "
+                 "--drive-timing")
     if DTIME_SPLIT and DTIME_DEPTH:
         sys.exit("qemu_smoke: --dtime-split and --dtime-depth are separate images")
     if "--drive-min-stops" in args:

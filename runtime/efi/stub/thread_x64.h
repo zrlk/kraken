@@ -847,4 +847,45 @@ void HealDrillReport();
 #define KRAKEN_HEAL_DRILL_REPORT()
 #endif
 
+// DTIME_REDRIVE (build.sh; with DRIVE_TIMING; a diagnostic image):
+// per drive, the kind of the stop its decision armed (a call's return
+// address, morestack's ms_ret, or another block entry) and the function the
+// pc was in, for the decision and for every re-drive; the re-drive chain
+// lengths; per CPU the threads seen there, its drives and re-drives, and
+// its APERF/MPERF; the SMI counter over the unit (dtime_redrive_x64.cc).
+// DTIME_PLACE (with it): the unit's spawns placed by spawn order
+// (SpawnTarget, before its scan): DtrPlace.
+// Hooks appended to existing lines (thread_x64.cc DriveStart and
+// DriveContinue, after their DriveStops, and ThreadPreemptCheck's every
+// interrupt on a running thread; drive_timing_x64.cc DtSwitch and DtReport),
+// empty without it, so no other image changes.
+#if defined(KRAKEN_DRIVE_TIMING) && KRAKEN_DRIVE_TIMING && defined(KRAKEN_DTIME_REDRIVE) && KRAKEN_DTIME_REDRIVE
+void DtrDecide(Cpu& c, uint64_t pc, const uint64_t* out, int n);
+void DtrRedrive(Cpu& c, uint64_t pc, const uint64_t* out, int n);
+void DtrChain(Cpu& c, uint64_t redrives, bool save);
+void DtrSeen(Cpu& c, SccTcb* t);
+void DtrTick(Cpu& c, uint64_t pc);
+uint32_t DtrPlace(Cpu& c);
+void DtrReport();
+#define KRAKEN_DTR_DECIDE(c, pc, out, n) DtrDecide(c, pc, out, n);
+#define KRAKEN_DTR_REDRIVE(c, pc, out, n) DtrRedrive(c, pc, out, n);
+#define KRAKEN_DTR_CHAIN(c, k, save) DtrChain(c, k, save);
+#define KRAKEN_DTR_SEEN(c, t) DtrSeen(c, t);
+#define KRAKEN_DTR_TICK(c, pc) DtrTick(c, pc);
+#define KRAKEN_DTR_REPORT() DtrReport();
+#if defined(KRAKEN_DTIME_PLACE) && KRAKEN_DTIME_PLACE
+#define KRAKEN_DTR_PLACE(c) if (const uint32_t dtr_to = DtrPlace(c); dtr_to != ~0u) return dtr_to;
+#else
+#define KRAKEN_DTR_PLACE(c)
+#endif
+#else
+#define KRAKEN_DTR_DECIDE(c, pc, out, n)
+#define KRAKEN_DTR_REDRIVE(c, pc, out, n)
+#define KRAKEN_DTR_CHAIN(c, k, save)
+#define KRAKEN_DTR_SEEN(c, t)
+#define KRAKEN_DTR_TICK(c, pc)
+#define KRAKEN_DTR_REPORT()
+#define KRAKEN_DTR_PLACE(c)
+#endif
+
 #endif  // KRAKEN_EFI_THREAD_X64_H_

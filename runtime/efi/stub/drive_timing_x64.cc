@@ -400,7 +400,7 @@ void DtSwitch(Cpu& c, SccTcb* t) {
   DtCpu* d = Dt(c);
   if (d == nullptr) return;
   const uint64_t t4 = rdtsc();
-  if (d->first == 0) d->first = t4;
+  if (d->first == 0) d->first = t4; KRAKEN_DTR_SEEN(c, t)
 #if defined(KRAKEN_DTIME_DRIVER) && KRAKEN_DTIME_DRIVER
   if (t != nullptr && t == gParkTestThread && gDtDriverMarks == 0 && ThreadMarkDriverTcb(c, t)) ++gDtDriverMarks;
 #endif
@@ -442,7 +442,7 @@ void DtSwitch(Cpu& c, SccTcb* t) {
       return;
     }
     ++d->stops;
-    if (c.drive_redrives != d->redrive0) ++d->redriven;
+    if (c.drive_redrives != d->redrive0) ++d->redriven; KRAKEN_DTR_CHAIN(c, c.drive_redrives - d->redrive0, false)
     Add(d->h[kEntryLookup], d->t1f - d->t0);
     Add(d->h[kArm], d->t2 - d->t1f);
     Add(d->h[kRunToStop], d->t3 - d->t2);
@@ -453,7 +453,7 @@ void DtSwitch(Cpu& c, SccTcb* t) {
     Add(d->h[c.drive_redrives != d->redrive0 ? kRunStopRe : kRunStop0], d->t3 - d->t2);
 #endif
   } else if (kind == kDrive && out == 1) {
-    ++d->redrive_save;
+    ++d->redrive_save; KRAKEN_DTR_CHAIN(c, c.drive_redrives - d->redrive0, true)
     if (d->t0 > t4) { ++d->order_bad; return; }
     Add(d->h[kRedriveSave], t4 - d->t0);
   } else if ((kind == kDrive || kind == kTramp) && out == 2) {
@@ -556,7 +556,7 @@ void DtReport() {
   // The unit's run time, for the rate of preemptions: from the first switch on a recorded CPU to
   // this report (the lines printed before it at the unit's end are included; they take far less).
   Show("dtime: unit ticks ", start != 0 && start <= end ? end - start : 0);
-  DisplayString(" (first switch to report)\n");
+  DisplayString(" (first switch to report)\n"); KRAKEN_DTR_REPORT()
 #if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
   {
     uint64_t tests = 0, now = 0;
