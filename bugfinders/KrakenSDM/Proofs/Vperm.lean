@@ -243,9 +243,9 @@ theorem Instr_PERM_reg_ymm (σ : St) (x y : BitVec 256) :
 /-- Kraken's lanes of `vperm n` are `permN`. -/
 theorem vperm_eq_permN (n : Width) (aw : AvxWidth) (a b : BitVec aw.bits) (h : n.toLaneWidth.bits ≤ aw.bits) :
     BitVec.ofLanes aw n.toLaneWidth (fun i => b.lane n.toLaneWidth.bits ((a.lane n.toLaneWidth.bits i.1).toNat %
-      (aw.bits / n.bits))) h = permN n.bits a b := by
+      (aw.bits / n.toLaneWidth.bits))) h = permN n.bits a b := by
   rw [ofLanes_eq_ofLaneFn _ _ _ h (fun i => b.lane n.toLaneWidth.bits ((a.lane n.toLaneWidth.bits i).toNat %
-      (aw.bits / n.bits))) (fun _ => rfl)]
+      (aw.bits / n.toLaneWidth.bits))) (fun _ => rfl)]
   cases n <;> rfl
 
 theorem toLaneWidth_le (n : Width) (aw : AvxWidth) : n.toLaneWidth.bits ≤ aw.bits := by

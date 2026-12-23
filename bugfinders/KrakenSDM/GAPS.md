@@ -23,10 +23,10 @@ checks this table and the Lean it points to has seen every place where the headl
 | Not an instruction | `Coverage.directive` (`Coverage.lean`) | no theorem; nothing is claimed about the bytes the assembler emits | none since [kraken#381](https://github.com/AeneasVerif/kraken/pull/381), which made sized NOPs (`.nop n`, `.nops n`) and alignment (`.align`) directives rather than `Operation`s (GAP-11, GAP-13, GAP-15) |
 | Outside `Instr.inScope` or `Instr.isEncodable` | `Instr.knownGap` (`Scope.lean`), proved to be exactly the complement of `Instr.inScope` (`scope_total`); `AddrExpr.inScope` and the other `inScope`/`isEncodable` arms (`Encodable.lean`) | no theorem; `MatchesSDM` is vacuous for an instruction with no encoding | at a 32-bit address size (`67` prefix), by design, `rip`-relative and absolute (no base, no index) operands (`AddrExpr.inScope32`: Kraken's parser never produces them at that size, nor its printer with `addr32`, so only an `Instr` built directly reaches them; the semantics appear to agree), and displacements in [2^31, 2^32), which GNU as wraps; by design, immediates whose value does not fit the operand, which the assembler truncates without a warning (`addb $65535, %al`; the encoder accepts only values that fit, `immOk`, `imm8Ok`); by design, a displacement in [2^31, 2^32) of a memory operand with no base (`lea 0x80000000, %edx`), which GNU as encodes as the 32-bit value it wraps to (the encoder accepts only one that fits in 32 bits signed, `AddrExpr.ok`); each counted apart by `check-encodings.py`, and drawn only by Kraken's fuzzer (`--source fuzz`) |
 | Interim spec | `bugfinders/KrakenSDM/interim/*.xml`; `TRUST.md`, "Interim specs" | the spec side is our transcription of the SDM PDF, not Intel's XML | `nop`, `vzeroupper`, `vprord`, `vprorq` ([intel/SDM#11](https://github.com/intel/SDM/issues/11)) |
-| Printer-only | none (the theorems never go through printed text) | none | GAP-8 ([kraken#290](https://github.com/AeneasVerif/kraken/issues/290)), GAP-10, GAP-16 (GAP-9 and GAP-11 are closed) |
+| Printer-only | none (the theorems never go through printed text) | none | GAP-8 ([kraken#290](https://github.com/AeneasVerif/kraken/issues/290)), GAP-16 (GAP-9, GAP-10 and GAP-11 are closed) |
 | Not semantic | none | none | GAP-6 |
 
-Not yet reported upstream: GAP-2, GAP-3, GAP-4, GAP-5, GAP-6, GAP-7, GAP-10, GAP-12 and GAP-16. GAP-2 and
+Not yet reported upstream: GAP-2, GAP-3, GAP-4, GAP-5, GAP-6, GAP-7, GAP-12 and GAP-16. GAP-2 and
 GAP-12 record the Kraken change as planned; GAP-4 is a proposed Kraken tag prototyped here.
 
 ## GAP-1: branches to non-canonical addresses
@@ -107,14 +107,14 @@ Not a semantic gap.
 - **Proposed Kraken change:** parenthesize the right operand of `-` (or every operand, as the Intel printer does).
 - **Status:** closed: [kraken#372](https://github.com/AeneasVerif/kraken/pull/372) parenthesizes nested sums and differences ([AeneasVerif/kraken#291](https://github.com/AeneasVerif/kraken/issues/291), closed).
 
-## GAP-10: Kraken's printers omit `*` on indirect `jmp` and `call`
+## GAP-10: Kraken's printers omit `*` on indirect `jmp` and `call` (closed)
 
 - **Spec:** not a semantic gap. The AT&T syntax for an indirect near branch marks the operand with `*` (`call *%rax`, `jmp *8(%rax)`); without it GNU as warns ("indirect call without `*'") and LLVM's assembler rejects the line.
-- **Kraken:** `PrintATT.target` prints `call %rax` and `jmp 8(%rax)`. Kraken's parser accepts that form, so Kraken round-trips, but its output does not assemble with `--fatal-warnings` or with LLVM.
+- **Kraken:** `PrintATT.target` printed `call %rax` and `jmp 8(%rax)`. Kraken's parser accepted that form, so Kraken round-tripped, but its output did not assemble with `--fatal-warnings` or with LLVM.
 - **Evidence:** `bugfinders/KrakenSDM/tool/check-encodings.py` (before it added the `*` itself) rejected every indirect `jmp`/`call`; `as --64` and `clang -c` on `call %rax`.
-- **Workaround:** `bugfinders/KrakenSDM/tool/check-encodings.py` adds the `*` (`gas_syntax`), since it checks the encoder, not the printer. A test that assembles the printer's output would show it; there is none yet.
-- **Proposed Kraken change:** print `*` before a register or memory target in `PrintATT.target` (and accept it in the parser).
-- **Status:** open.
+- **Workaround:** none needed now. `bugfinders/KrakenSDM/tool/check-encodings.py` (`gas_syntax`) still adds a `*` to a line that lacks one, so that it checks the encoder independently of the printer.
+- **Kraken change:** `PrintATT.target` prints `*` before a register or memory target, and the parser accepts it ([kraken#341](https://github.com/AeneasVerif/kraken/pull/341)).
+- **Status:** closed by kraken#341.
 
 
 ## GAP-11: Kraken's AT&T printer prints `nop n` as a memory-operand `nop`

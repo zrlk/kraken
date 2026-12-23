@@ -118,7 +118,7 @@ def _root_.BitVec.toLanes (laneW : LaneWidth) {simdW : AvxWidth} (x : BitVec sim
   Lanes.ofFn laneW simdW (fun i => x.extractLsb' (laneW.bits * i) laneW.bits) h
 
 /-- The vector of `simdW` bits whose lane `i` of `laneW` bits is `f i`. -/
-def _root_.BitVec.ofLanes (simdW : AvxWidth) (laneW : LaneWidth)
+@[irreducible] def _root_.BitVec.ofLanes (simdW : AvxWidth) (laneW : LaneWidth)
     (f : Fin (simdW.bits / laneW.bits) → BitVec laneW.bits)
     (h : laneW.bits ≤ simdW.bits := by grind) : BitVec simdW.bits :=
   BitVec.cast (by simp [LaneWidth.bits_mul_div laneW simdW h]) <|

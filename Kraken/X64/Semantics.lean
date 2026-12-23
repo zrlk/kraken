@@ -1000,10 +1000,10 @@ match i with
   | .vperm n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      let count := w.bits / n.bits
+      let c := n.toLaneWidth.bits
+      let count := w.bits / c
       s.setAvx dst
-        (BitVec.ofLanes w n.toLaneWidth fun ⟨i, _⟩ =>
-          b.lane n.toLaneWidth.bits ((a.lane n.toLaneWidth.bits i).toNat % count))
+        (BitVec.ofLanes w n.toLaneWidth fun i => b.lane c ((a.lane c i).toNat % count))
         p next))
   | .vpror n dst src imm =>
     src.interp s p (fun a s =>
