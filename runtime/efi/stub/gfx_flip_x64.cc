@@ -39,7 +39,7 @@ const unsigned char* DisplayGlyphAny(uint32_t c, bool* wide);  // debug.cc: any 
 #else
 #define KRAKEN_HOL(holiday, plain) plain
 #endif
-#if defined(KRAKEN_GB7_KEYS)
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
 #include "hid_mbox_x64.h"  // the console's keys (GB7_KEYS=1)
 struct SccTcb;
 SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg);  // thread_x64.cc

@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import euasm  # noqa: E402
 
-KERNELS = ('w2_ps', 'ps_flat')
+KERNELS = ('w2_ps', 'ps_flat', 'ps_flat_c')
 
 
 def pins():

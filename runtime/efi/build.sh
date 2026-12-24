@@ -1055,6 +1055,33 @@
 #         CPU, drawn back to front object by object) and gives that window
 #         an italic caption, "Happy holidays", from the font's Mathematical
 #         Italic letters.
+#         GB7_CURSOR=1 (only with BOARD_GFX_WIN=1, 2 or 3, not with
+#         BOARD_GFX_CURSOR=1; needs BOARD_GFX_CURSOR_WM; suffix -cur;
+#         stub/gfx_wcur_x64.inc; M-a over M-b) puts GB-3's cursor plane over
+#         the window scene: plane 1's buffer shrunk and the cursor on before
+#         the first frame, the cursor moved after each frame's flip done
+#         (CUR_POS, then CUR_BASE), everything written back and compared
+#         after the flip back to the firmware's surface.
+#         GB7_WM=1 (only with GB7_CURSOR=1 and BOARD_GFX_WIN=2 or 3, not
+#         with GB7_HOLIDAY or GB7_KEYS; suffix -wm; stub/gfx_wm_x64.inc)
+#         makes every window a desktop window in one order list driven by
+#         a scripted pointer: a press on a title raises, focuses and moves
+#         it, a press in a client raises and focuses it (the cube's turns
+#         the cube while the button is held), keys go to the focused window
+#         only; after each phase the probes and a check against the
+#         script's constants. GB7_TEST (only with GB7_WM=1): 10 the title
+#         bar tested one bar low, 11 composition never raises, 12 keys
+#         ignore the focus, 13 (WIN=3) the cube's drag ends at its edge,
+#         14 the move's clamp left out (a frame past the mode is skipped).
+#         GB7_WM_MBOX=1 (only with GB7_WM=1 and BOARD_HID_MBOX=1, so beside
+#         the xHCI unit; suffix -mbox): after the script and its checks, the
+#         console thread (as GB7_KEYS=1's) feeds the window manager from the
+#         HID mailbox, pointer and keys, until 10 s idle (once a pointer
+#         report came) or 300 s (1800 s with GB7_WM_MBOX_TEST=1; WmLive).
+#         GB7_WM_MBOX_TEST=1 (only with GB7_WM_MBOX=1; suffix -mboxt; the
+#         QEMU row hidmbox_test.py w1): two targets printed at the start,
+#         each report and key printed, check 8 at the end. GB7_TEST=15 (only
+#         with GB7_WM_MBOX_TEST=1) drops the buttons (check 8 fails).
 # BOARD_GFX_CURSOR=1 (only with BOARD_GFX_FLIP=1 and GB2_TEST=0) builds the
 #         cursor test image instead (stub/gfx_cursor_x64.inc, directory
 #         -gfxflip-cursor): after the aperture test, plane 1 gives up the top
@@ -1403,7 +1430,7 @@ fi
 BOARD_GFX_WIN=${BOARD_GFX_WIN:-0}
 case "$BOARD_GFX_WIN" in 0|1|2|3) ;; *) echo "BOARD_GFX_WIN: 0 to 3, not $BOARD_GFX_WIN" >&2; exit 2 ;; esac
 GB7_TEST=${GB7_TEST:-0}
-case "$GB7_TEST" in 0|1|2|3|4|5|6|7|8|9) ;; *) echo "GB7_TEST: 0 to 9, not $GB7_TEST" >&2; exit 2 ;; esac
+case "$GB7_TEST" in 0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15) ;; *) echo "GB7_TEST: 0 to 15, not $GB7_TEST" >&2; exit 2 ;; esac
 if { [ "$BOARD_GFX_WIN" = 1 ] || [ "$BOARD_GFX_WIN" = 2 ]; } && { [ "$BOARD_GFX_GUC" != 1 ] || [ "$GB5_TEST" != 0 ] || [ "$BOARD_GFX_RCS" = 1 ]; }; then
   echo "BOARD_GFX_WIN=$BOARD_GFX_WIN: only with BOARD_GFX_GUC=1 and GB5_TEST=0, not with BOARD_GFX_RCS (a test image; the product path is a driver unit)" >&2; exit 2
 fi
@@ -1443,9 +1470,46 @@ if [ "$GB7_TEST" = 9 ] && [ "$GB7_STATS" != 1 ]; then
   echo "GB7_TEST=9: only with GB7_STATS=1 (the stats window)" >&2; exit 2
 fi
 GB7_HOLIDAY=${GB7_HOLIDAY:-0}
+GB7_HOL_SENDC=${GB7_HOL_SENDC:-0}
+case "$GB7_HOL_SENDC" in 0|1) ;; *) echo "GB7_HOL_SENDC: 0 or 1, not $GB7_HOL_SENDC" >&2; exit 2 ;; esac
 case "$GB7_HOLIDAY" in 0|1) ;; *) echo "GB7_HOLIDAY: 0 or 1, not $GB7_HOLIDAY" >&2; exit 2 ;; esac
 if [ "$GB7_HOLIDAY" = 1 ] && { [ "$BOARD_GFX_WIN" != 3 ] || [ "$GB7_TEST" = 7 ] || [ "$GB7_TEST" = 8 ]; }; then
   echo "GB7_HOLIDAY=1: only with BOARD_GFX_WIN=3 (the tree is drawn in the cube window) and not with the cube's GB7_TEST 7 or 8" >&2; exit 2
+fi
+if [ "$GB7_HOL_SENDC" = 1 ] && [ "$GB7_HOLIDAY" != 1 ]; then
+  echo "GB7_HOL_SENDC=1: only with GB7_HOLIDAY=1 (a HOLIDAY decider)" >&2; exit 2
+fi
+GB7_CURSOR=${GB7_CURSOR:-0}
+case "$GB7_CURSOR" in 0|1) ;; *) echo "GB7_CURSOR: 0 or 1, not $GB7_CURSOR" >&2; exit 2 ;; esac
+if [ "$GB7_CURSOR" = 1 ] && { [ "$BOARD_GFX_WIN" = 0 ] || [ "${BOARD_GFX_CURSOR:-0}" = 1 ]; }; then
+  echo "GB7_CURSOR=1: only with BOARD_GFX_WIN=1, 2 or 3 and not with BOARD_GFX_CURSOR=1 (the cursor plane over the window scene)" >&2; exit 2
+fi
+GB7_WM=${GB7_WM:-0}
+case "$GB7_WM" in 0|1) ;; *) echo "GB7_WM: 0 or 1, not $GB7_WM" >&2; exit 2 ;; esac
+if [ "$GB7_WM" = 1 ] && { [ "$GB7_CURSOR" != 1 ] || { [ "$BOARD_GFX_WIN" != 2 ] && [ "$BOARD_GFX_WIN" != 3 ]; } || [ "$GB7_HOLIDAY" = 1 ] || [ "${GB7_KEYS:-0}" = 1 ]; }; then
+  echo "GB7_WM=1: only with GB7_CURSOR=1 and BOARD_GFX_WIN=2 or 3, not with GB7_HOLIDAY or GB7_KEYS (the window manager over the console scene)" >&2; exit 2
+fi
+if [ "$GB7_TEST" -ge 10 ] && [ "$GB7_WM" != 1 ]; then
+  echo "GB7_TEST=$GB7_TEST: only with GB7_WM=1" >&2; exit 2
+fi
+if [ "$GB7_WM" = 1 ] && [ "$GB7_TEST" != 0 ] && [ "$GB7_TEST" -lt 10 ]; then
+  echo "GB7_TEST=$GB7_TEST: not with GB7_WM=1 (its controls are 10 to 15)" >&2; exit 2
+fi
+if [ "$GB7_TEST" = 13 ] && [ "$BOARD_GFX_WIN" != 3 ]; then
+  echo "GB7_TEST=13: only with BOARD_GFX_WIN=3 (the cube's drag)" >&2; exit 2
+fi
+GB7_WM_MBOX=${GB7_WM_MBOX:-0}
+GB7_WM_MBOX_TEST=${GB7_WM_MBOX_TEST:-0}
+case "$GB7_WM_MBOX" in 0|1) ;; *) echo "GB7_WM_MBOX: 0 or 1, not $GB7_WM_MBOX" >&2; exit 2 ;; esac
+case "$GB7_WM_MBOX_TEST" in 0|1) ;; *) echo "GB7_WM_MBOX_TEST: 0 or 1, not $GB7_WM_MBOX_TEST" >&2; exit 2 ;; esac
+if [ "$GB7_WM_MBOX" = 1 ] && { [ "$GB7_WM" != 1 ] || [ "${BOARD_HID_MBOX:-0}" != 1 ]; }; then
+  echo "GB7_WM_MBOX=1: only with GB7_WM=1 and BOARD_HID_MBOX=1 (the window manager fed by the HID mailbox)" >&2; exit 2
+fi
+if [ "$GB7_WM_MBOX_TEST" = 1 ] && [ "$GB7_WM_MBOX" != 1 ]; then
+  echo "GB7_WM_MBOX_TEST=1: only with GB7_WM_MBOX=1" >&2; exit 2
+fi
+if [ "$GB7_TEST" = 15 ] && [ "$GB7_WM_MBOX_TEST" != 1 ]; then
+  echo "GB7_TEST=15: only with GB7_WM_MBOX_TEST=1 (check 8)" >&2; exit 2
 fi
 if [ "$GB6_TEST" != 0 ] && [ "$BOARD_GFX_RCS" != 1 ]; then
   echo "GB6_TEST=$GB6_TEST: only with BOARD_GFX_RCS=1" >&2; exit 2
@@ -1460,12 +1524,12 @@ case "$BOARD_GFX_CURSOR" in 0|1) ;; *) echo "BOARD_GFX_CURSOR: 0 or 1, not $BOAR
 GB3_TEST=${GB3_TEST:-0}
 case "$GB3_TEST" in 0|1|2|3|4|5) ;; *) echo "GB3_TEST: 0 to 5, not $GB3_TEST" >&2; exit 2 ;; esac
 BOARD_GFX_CURSOR_WM=${BOARD_GFX_CURSOR_WM:-}
-if [ "$BOARD_GFX_CURSOR" = 1 ]; then
-  if [ "$BOARD_GFX_FLIP" != 1 ] || [ "$GB2_TEST" != 0 ]; then
+if [ "$BOARD_GFX_CURSOR" = 1 ] || [ "$GB7_CURSOR" = 1 ]; then
+  if [ "$BOARD_GFX_CURSOR" = 1 ] && { [ "$BOARD_GFX_FLIP" != 1 ] || [ "$GB2_TEST" != 0 ]; }; then
     echo "BOARD_GFX_CURSOR=1: only with BOARD_GFX_FLIP=1 and GB2_TEST=0" >&2; exit 2
   fi
   if [ -z "$BOARD_GFX_CURSOR_WM" ]; then
-    echo "BOARD_GFX_CURSOR=1: needs BOARD_GFX_CURSOR_WM (plane 1 level 0 watermark, plane 1 buffer, cursor level 0 watermark, cursor buffer: four 0x-hex values from the run sheet)" >&2; exit 2
+    echo "BOARD_GFX_CURSOR=1 or GB7_CURSOR=1: needs BOARD_GFX_CURSOR_WM (plane 1 level 0 watermark, plane 1 buffer, cursor level 0 watermark, cursor buffer: four 0x-hex values from the run sheet)" >&2; exit 2
   fi
   # Watermark: enable 31, lines 21:14, blocks 10:0; buffer: end 26:16, start
   # 10:0, bits 31:27 and 15:11 zero.
@@ -1500,8 +1564,8 @@ fi
 if [ "$GB3_TEST" != 0 ] && [ "$BOARD_GFX_CURSOR" != 1 ]; then
   echo "GB3_TEST=$GB3_TEST: only with BOARD_GFX_CURSOR=1" >&2; exit 2
 fi
-if [ -n "$BOARD_GFX_CURSOR_WM" ] && [ "$BOARD_GFX_CURSOR" != 1 ]; then
-  echo "BOARD_GFX_CURSOR_WM: only with BOARD_GFX_CURSOR=1" >&2; exit 2
+if [ -n "$BOARD_GFX_CURSOR_WM" ] && [ "$BOARD_GFX_CURSOR" != 1 ] && [ "$GB7_CURSOR" != 1 ]; then
+  echo "BOARD_GFX_CURSOR_WM: only with BOARD_GFX_CURSOR=1 or GB7_CURSOR=1" >&2; exit 2
 fi
 if [ "$GB2_TEST" != 0 ] && [ "$BOARD_GFX_FLIP" != 1 ]; then
   echo "GB2_TEST=$GB2_TEST: only with BOARD_GFX_FLIP=1" >&2; exit 2
@@ -1509,8 +1573,8 @@ fi
 if [ "$BOARD_GFX_FLIP" = 1 ]; then
   if [ "${DMAR_ALL_UNITS:-0}" != 1 ] || [ "$BOARD_GFX_READOUT" != 0 ] || [ "$BOARD_IOMMU_CHECK" = 1 ] ||
      [ "${DB_SELFTEST:-0}" != 0 ] || [ "${IR_SELFTEST:-0}" != 0 ] || [ "${DOMAINS:-0}" != 0 ] ||
-     { [ "${RAW_UNIT_START:-none}" != none ] && ! { { [ "${BOARD_GFX_CURSOR_SRC:-0}" = 1 ] || [ "${GB7_KEYS:-0}" = 1 ]; } && [ "${BOARD_HID_MBOX:-0}" = 1 ]; }; }; then
-    echo "BOARD_GFX_FLIP=1: only with DMAR_ALL_UNITS=1; not with BOARD_GFX_READOUT, BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST, DOMAINS or RAW_UNIT_START (a unit start only with BOARD_GFX_CURSOR_SRC=1 or GB7_KEYS=1, and BOARD_HID_MBOX=1)" >&2
+     { [ "${RAW_UNIT_START:-none}" != none ] && ! { { [ "${BOARD_GFX_CURSOR_SRC:-0}" = 1 ] || [ "${GB7_KEYS:-0}" = 1 ] || [ "${GB7_WM_MBOX:-0}" = 1 ]; } && [ "${BOARD_HID_MBOX:-0}" = 1 ]; }; }; then
+    echo "BOARD_GFX_FLIP=1: only with DMAR_ALL_UNITS=1; not with BOARD_GFX_READOUT, BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST, DOMAINS or RAW_UNIT_START (a unit start only with BOARD_GFX_CURSOR_SRC=1, GB7_KEYS=1 or GB7_WM_MBOX=1, and BOARD_HID_MBOX=1)" >&2
     exit 2
   fi
 fi
@@ -2507,7 +2571,7 @@ fi
 #         protocol map.
 # HID_MBOX_SELFTEST=1 (only with BOARD_HID_MBOX=1; -mst): the key ring's
 #         self-test at the unit's first line ("hidmbox: selftest ... PASS").
-# HID_MBOX_KSTALL=N (only with BOARD_HID_MBOX=1; 1..60, with GB7_KEYS=1 1..300; default 1; -ks<N>
+# HID_MBOX_KSTALL=N (only with BOARD_HID_MBOX=1; 1..60, with GB7_KEYS=1 or GB7_WM_MBOX=1 1..300; default 1; -ks<N>
 #         when not 1): keys are read only every N vblanks (GB7_KEYS=1: every
 #         N key polls of the console thread, about 16 ms each; k2 uses 250,
 #         so that its whole burst lands before the first read).
@@ -2523,7 +2587,7 @@ case "$BOARD_HID_MBOX" in 0|1) ;; *) echo "BOARD_HID_MBOX: 0 or 1, not $BOARD_HI
 case "$HID_MBOX_TEST" in 0|1|2|3|4) ;; *) echo "HID_MBOX_TEST: 0, 1, 2, 3 or 4, not $HID_MBOX_TEST" >&2; exit 2 ;; esac
 case "$HID_MBOX_SELFTEST" in 0|1) ;; *) echo "HID_MBOX_SELFTEST: 0 or 1, not $HID_MBOX_SELFTEST" >&2; exit 2 ;; esac
 for v in HID_MBOX_KSTALL HID_MBOX_MSTALL; do
-  m=60; if [ "$v" = HID_MBOX_KSTALL ] && [ "$GB7_KEYS" = 1 ]; then m=300; fi  # the console thread's polls
+  m=60; if [ "$v" = HID_MBOX_KSTALL ] && { [ "$GB7_KEYS" = 1 ] || [ "$GB7_WM_MBOX" = 1 ]; }; then m=300; fi  # the console thread's polls
   if ! [[ "${!v}" =~ ^[1-9][0-9]{0,2}$ ]] || [ "${!v}" -gt $m ]; then
     echo "$v: 1 to $m, not ${!v}" >&2; exit 2
   fi
@@ -2916,7 +2980,7 @@ isa_config() {
         if [ "$BOARD_GFX_RCS" = 1 ]; then
           d=$d-rcs
           if [ "$GB6_TEST" != 0 ]; then d=$d-t$GB6_TEST; fi
-          cflags+=(-DKRAKEN_BOARD_GFX_RCS=1 "-DKRAKEN_GB6_TEST=$GB6_TEST")
+          cflags+=(-DKRAKEN_BOARD_GFX_RCS=1 "-DKRAKEN_GB6_TEST=$GB6_TEST" "-DKRAKEN_GB7_HOL_SENDC=$GB7_HOL_SENDC")
         fi
         if [ "$BOARD_GFX_WIN" != 0 ]; then
           d=$d-win; if [ "$BOARD_GFX_WIN" = 2 ]; then d=$d-con; fi
@@ -2924,10 +2988,15 @@ isa_config() {
           if [ "$BOARD_GFX_WIN" = 3 ]; then d=$d-cube; fi
           if [ "$GB7T_RCS_ONESHOT" = 1 ]; then d=$d-oneshot; cflags+=(-DKRAKEN_GB7T_RCS_ONESHOT=1); fi
           if [ "$GB7_STATS" = 1 ]; then d=$d-stats; cflags+=(-DKRAKEN_GB7_STATS=1); fi
+          if [ "$GB7_CURSOR" = 1 ]; then d=$d-cur; cflags+=("-DKRAKEN_GB3_TUNING=$BOARD_GFX_CURSOR_WM"); fi
+          if [ "$GB7_WM" = 1 ]; then d=$d-wm; fi
+          if [ "$GB7_WM_MBOX" = 1 ]; then d=$d-mbox; cflags+=(-DKRAKEN_GB7_WM_MBOX=1); fi
+          if [ "$GB7_WM_MBOX_TEST" = 1 ]; then d=$d-mboxt; cflags+=(-DKRAKEN_GB7_WM_MBOX_TEST=1); fi
           if [ "$GB7_HOLIDAY" = 1 ]; then d=$d-holiday; cflags+=(-DKRAKEN_GB7_HOLIDAY=1); fi
+          if [ "$GB7_HOL_SENDC" = 1 ]; then d=$d-sendc; fi
           if [ "$GB7_TEST" != 0 ]; then d=$d-t$GB7_TEST; fi
           if [ "$GB7_SHORT" != 0 ]; then d=$d-short; fi
-          cflags+=("-DKRAKEN_BOARD_GFX_WIN=$BOARD_GFX_WIN" "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT")
+          cflags+=("-DKRAKEN_BOARD_GFX_WIN=$BOARD_GFX_WIN" "-DKRAKEN_GB7_TEST=$GB7_TEST" "-DKRAKEN_GB7_SHORT=$GB7_SHORT" "-DKRAKEN_GB7_CURSOR=$GB7_CURSOR" "-DKRAKEN_GB7_WM=$GB7_WM")
         fi
       elif [ "$BOARD_GFX_CURSOR" = 1 ]; then
         d=$d-cursor

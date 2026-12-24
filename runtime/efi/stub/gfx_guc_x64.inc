@@ -1031,17 +1031,41 @@ bool WaitFlip(uint32_t n) {
   return true;
 }
 
+#if defined(KRAKEN_BOARD_GFX_WIN)
+#define KRAKEN_FLIPB_WAIT WaitFlip
+#else
+// FlipB's wait (the GuC images without the window test): a flip done,
+// allowing a late one, as WinWaitFlip (gfx_win_x64.inc) does: WaitFlip's
+// bound (8 frames or 1 s) up to four times. A loaded QEMU host can deliver
+// the display interrupt late (gb5_waitflip_result_v1); on the board it comes
+// at the next vblank. The count of late ones is printed.
+uint32_t gFlipBLate;
+bool FlipBWait(uint32_t n) {
+  for (uint32_t i = 0; i < 4; ++i) {
+    if (WaitFlip(n)) {
+      if (i != 0) ++gFlipBLate;
+      return true;
+    }
+  }
+  return false;
+}
+#define KRAKEN_FLIPB_WAIT FlipBWait
+#endif
 // F: flip to B, hold, flip back.
 void FlipB() {
   uint32_t n = OrdLoad32(&gFlipDone);
   W(kPlaneSurf, BSurf());
-  bool to_b = WaitFlip(n);
+  bool to_b = KRAKEN_FLIPB_WAIT(n);
   SayHex(to_b ? "gb5: showing buffer B; held for the photo, seconds " : "gb5: flip to B: no flip done, seconds ", kHoldS);
   WaitMsec(kHoldS * 1000);
   n = OrdLoad32(&gFlipDone);
   W(kPlaneSurf, gFlip.surf0);
-  Say(WaitFlip(n) ? "gb5: flipped back\n" : "gb5: flip back: no flip done\n");
+  Say(KRAKEN_FLIPB_WAIT(n) ? "gb5: flipped back\n" : "gb5: flip back: no flip done\n");
+#if !defined(KRAKEN_BOARD_GFX_WIN)
+  SayHex("gb5: late flip dones ", gFlipBLate);
+#endif
 }
+#undef KRAKEN_FLIPB_WAIT
 
 // T: no GuC or engine DMA after the reset; interrupts off; forcewake off.
 void Teardown() {
@@ -1067,7 +1091,7 @@ void Teardown() {
 #include "gfx_win_x64.inc"  // GB-7c (BOARD_GFX_WIN=1): the window test on this file's GuC path
 #endif
 
-#if defined(KRAKEN_GB7_KEYS)
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
 }  // namespace gb5
 }  // namespace
 const char* GucTail(uint64_t rflags);  // below, after GfxGucRun
@@ -1078,7 +1102,11 @@ namespace gb5 {
 uint32_t gConState;
 uint64_t gConWaiter;
 [[noreturn]] KRAKEN_SCC_ABI void ConsoleThread(uint64_t) {
+#if defined(KRAKEN_GB7_WM_MBOX)
+  bool ok = WmLive();  // the window manager fed by the mailbox (gfx_wm_x64.inc)
+#else
   bool ok = WinTypeMailbox();
+#endif
   ConHold("step 4 final scene", kHold4S);
   WinEnd(ok);
   uint64_t f = IrqSaveCli();
@@ -1097,7 +1125,7 @@ uint64_t gConWaiter;
 }  // namespace gb5
 }  // namespace
 
-#if defined(KRAKEN_GB7_KEYS)
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
 // The unit's exit (SccRtExitProcess) runs inside slot 7's entry, on this
 // CPU's kernel stack, so its wait is a block at the entry (the rule in
 // runtime_x64.h): SccRtPark called directly, as slot 3's entry calls it.
@@ -1194,7 +1222,7 @@ void GfxGucRun() {
     FlipB();
 #endif
   }
-#if defined(KRAKEN_GB7_KEYS)
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
   if (ok && gConLive) {
     // The console thread types from the mailbox beside the unit, then
     // ends the test (WinEnd, GucTail) and parks; the unit's exit waits for
@@ -1256,7 +1284,7 @@ const char* GucTail(uint64_t rflags) {
 #endif
   // A gone GPU drops the entry writes: the count above says how many read
   // back clear; power off resets them either way.
-#if defined(KRAKEN_GB7_KEYS)
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
   return gone ? "gpu not answering; window and plane restore attempted; power off"
               : "GuC test done; window cleared, plane restored; power off (the WOPCM stays locked until then)";
 #else

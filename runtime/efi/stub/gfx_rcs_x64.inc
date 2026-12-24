@@ -211,6 +211,11 @@ bool KernelsOk() {
   bool a = KernelOk("w2_ps", kKernel_w2_ps, sizeof(kKernel_w2_ps) / 16, kKernelPin_w2_ps, false);
   bool b = KernelOk("ps_flat", kKernel_ps_flat, sizeof(kKernel_ps_flat) / 16, kKernelPin_ps_flat,
                     KRAKEN_GB6_TEST == 3);
+#if KRAKEN_GB7_HOL_SENDC
+  // GB7_HOL_SENDC=1 (HOLIDAY decider): ps_flat_c, ps_flat with sendc, is the one loaded.
+  static_assert(sizeof(kKernel_ps_flat_c) == sizeof(kKernel_ps_flat), "ps_flat_c replaces ps_flat in place");
+  b = KernelOk("ps_flat_c", kKernel_ps_flat_c, sizeof(kKernel_ps_flat_c) / 16, kKernelPin_ps_flat_c, false) && b;
+#endif
   if (!(a && b)) Say("gb6: kernel refused: hash\n");
   return a && b;
 }
@@ -302,7 +307,11 @@ void Rss(uint32_t at, uint64_t base, uint32_t w, uint32_t h) {
 void RcsHeaps() {
   uint32_t* k = gR.kern;
   for (uint64_t i = 0; i < sizeof(kKernel_w2_ps) / 4; ++i) k[i] = (&kKernel_w2_ps[0][0])[i];
+#if KRAKEN_GB7_HOL_SENDC
+  for (uint64_t i = 0; i < sizeof(kKernel_ps_flat_c) / 4; ++i) k[kKernFlat / 4 + i] = (&kKernel_ps_flat_c[0][0])[i];
+#else
   for (uint64_t i = 0; i < sizeof(kKernel_ps_flat) / 4; ++i) k[kKernFlat / 4 + i] = (&kKernel_ps_flat[0][0])[i];
+#endif
   // Dynamic state: SAMPLER_STATE (nearest, CLAMP U, V) 0x100, BLEND_STATE
   // 0x200 (off), COLOR_CALC_STATE 0x300, CC_VIEWPORT 0x380 (depth 0-1).
   gR.dyn[0x100 / 4 + 3] = 2u << 6 | 2u << 3;

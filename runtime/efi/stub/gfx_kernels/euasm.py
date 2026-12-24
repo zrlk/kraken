@@ -29,7 +29,7 @@ import re
 import sys
 
 OPS = {'mov': (0x61, 1), 'shl': (0x69, 2), 'mad': (0x5B, 3), 'send': (0x31, 's'),
-       'sync': (0x01, 'y')}
+       'sendc': (0x32, 's'), 'sync': (0x01, 'y')}
 REG_TYPE = {'ub': 0, 'uw': 1, 'ud': 2, 'b': 4, 'w': 5, 'd': 6, 'f': 10}
 IMM_TYPE = {'uw': 1, 'ud': 2, 'w': 5, 'd': 6, 'f': 10}
 TERN_FLOAT = {'f': 2}  # 111b is Reserved for float (Vol 2b TernaryDataType)
