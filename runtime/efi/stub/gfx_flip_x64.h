@@ -40,7 +40,7 @@ void GfxCursorRun();
 void GfxCursorReport();
 #endif
 #endif
-#if defined(KRAKEN_GB7_KEYS)
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
 #include <stdint.h>
 
 // GB7_KEYS=1: at the unit's exit, waits (parked) until the console thread

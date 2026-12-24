@@ -1066,7 +1066,7 @@ bool WinCrumb(uint32_t v) {
   }
   return true;
 }
-
+constexpr bool kWcur = KRAKEN_GB7_CURSOR != 0;  void WcurFrame();  // GB7_CURSOR=1: gfx_wcur_x64.inc
 // Frame f into buffer f & 1: its commands at the ring's tail (wrapped with
 // MI_NOOPs when they do not fit before the end), submitted, its breadcrumb
 // waited for, then the flip and its flip done.
@@ -1128,7 +1128,7 @@ bool Frame(Cmd& e) {
   uint32_t vb = OrdLoad32(&gVblanks) - v0;
   if (vb > gN.max_vb) gN.max_vb = vb;
   if (f != 0 && vb > 1) gN.missed += vb - 1;
-  ++gN.frames;
+  ++gN.frames;  if constexpr (kWcur) WcurFrame();
   e.n = 0;
   return true;
 }
@@ -1560,6 +1560,12 @@ void CubeSummary() {
 }
 #endif
 
+#if KRAKEN_GB7_WM
+#include "gfx_wm_x64.inc"  // GB7_WM=1: the window manager, the pointer's
+#endif
+#if KRAKEN_GB7_CURSOR
+#include "gfx_wcur_x64.inc"  // GB7_CURSOR=1: the cursor plane over the frames
+#endif
 bool WinScript() {
   Cmd e;
   if (kCon) {
@@ -1594,12 +1600,18 @@ bool WinScript() {
   Hold("step 0 three windows, window 1 on top", kHold0S);
   // step 1: window 1 dragged.
   uint32_t vb0 = gN.missed;
+#if KRAKEN_GB7_CURSOR
+  gWcDrag = true;
+#endif
   for (uint32_t s = 0; s < kDragN; ++s) {
     gN.x[1] += kDragDx;
     gN.y[1] += kDragDy;
     Compose(e, Back(gN.frames));
     if (!Frame(e)) return false;
   }
+#if KRAKEN_GB7_CURSOR
+  gWcDrag = false;
+#endif
   SayHex("gb7: step 1 window 1 dragged, frames ", kDragN, "");
   SayHex(", missed vblanks ", gN.missed - vb0);
   Probe("step 1", Back(gN.frames - 1));
@@ -1646,7 +1658,7 @@ bool WinScript() {
   return true;
 }
 
-#if defined(KRAKEN_GB7_KEYS)
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
 // GB7_KEYS=1: the typing step from the HID mailbox, on the console thread
 // (gfx_guc_x64.inc), the one key reader. Each poll is one key frame
 // (HidMboxKeyFrame, which HID_MBOX_KSTALL counts); a frame is composed and
@@ -1804,9 +1816,16 @@ void WinRun() {
   SayHex(gW.ram ? " in frames from " : " stolen memory ", gN.c.At(0));
   WinPpgtt();
   UcW32(gW.l.hwsp, kCrumbWinOff, 0);
+#if KRAKEN_GB7_CURSOR
+  (void)WcurOn();  // false: the frames run without the cursor (said why)
+#endif
   bool cat0 = gW.cat;
+#if KRAKEN_GB7_WM
+  bool ok = WmScript();
+#else
   bool ok = WinScript();
-#if defined(KRAKEN_GB7_KEYS)
+#endif
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
   (void)cat0;  // false: the script runs only after a copy engine run with no CAT
   if (ok) {  // the console thread types, holds and ends the test (WinEnd)
     gConLive = true;
@@ -1823,6 +1842,9 @@ void WinEnd(bool ok) {
   uint32_t n = OrdLoad32(&gFlipDone);
   W(kPlaneSurf, gFlip.surf0);
   Say(WinWaitFlip(n) ? "gb7: flipped back to the firmware's surface\n" : "gb7: flip back: no flip done\n");
+#if KRAKEN_GB7_CURSOR
+  WcurOff();
+#endif
   if (gN.ctx_on) {
     WaitMsec(20);
     uint32_t m[8];
@@ -1872,6 +1894,12 @@ void WinSummary() {
 #endif
 #if defined(KRAKEN_GB7_STATS)
   StatsSummary();
+#endif
+#if KRAKEN_GB7_CURSOR
+  WcurSummary();
+#endif
+#if KRAKEN_GB7_WM
+  WmSummary();
 #endif
 }
 

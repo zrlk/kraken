@@ -173,7 +173,7 @@ void StatsText(char (*t)[kStatsCols + 1]) {
   StatsHex(t[5], a, HeapMappedBytes());
   a = StatsStr(t[6], 0, "keys ");
   a = StatsHex(t[6], a, gCon.keys);
-#if defined(KRAKEN_GB7_KEYS)
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
   a = StatsStr(t[6], a, " kdrop ");
   StatsHex(t[6], a, HidMboxKeyDrops());
 #else

@@ -39,7 +39,7 @@ const unsigned char* DisplayGlyphAny(uint32_t c, bool* wide);  // debug.cc: any 
 #else
 #define KRAKEN_HOL(holiday, plain) plain
 #endif
-#if defined(KRAKEN_GB7_KEYS)
+#if defined(KRAKEN_GB7_KEYS) || defined(KRAKEN_GB7_WM_MBOX)
 #include "hid_mbox_x64.h"  // the console's keys (GB7_KEYS=1)
 struct SccTcb;
 SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg);  // thread_x64.cc
@@ -155,6 +155,20 @@ uint32_t gFlipDone, gFlipsLeft, gVblanks, gSpurious, gGone, gShowingB, gEntries;
 uint64_t gStamp[kFlips];
 uint64_t gUsed[kMaxDsmPages / 64];  // DSM pages in use (WalkGgtt: any present entry; WalkPlane: the plane's)
 uint64_t gSaved[kMaxSaved];         // the firmware's values of the entries the buffer took
+#if defined(KRAKEN_GB7_URUN)
+// GB7_URUN=1 (a window test image with GB7_CURSOR=1): Bind also unmasks
+// pipe underruns (DE_PIPE bit 31) and the GuC test's handler counts them
+// with UrunTake, at most one a frame: an underrun masks its own bit and the
+// next vblank unmasks it (as the cursor image's handler,
+// gfx_cursor_x64.inc). Only while gUrunArmed: from two vblanks after the
+// cursor on (plane 1's and the cursor's watermarks the image's own, latched)
+// to the start of WcurOff; the firmware's read-out plane 1 watermarks (and
+// the frames that change them) are not the image's to count: those go to
+// gUnderrunsOut (the firmware's values' census, U1).
+// Handler's words, read by the main loop at the end.
+constexpr uint32_t kUnderrun = 1u << 31;
+uint32_t gUnderruns, gUnderrunsOut, gUnderrunMasked, gUrunArmed;
+#endif
 
 uint32_t R(uint32_t off) { return GfxMmioRead32(gFlip.bar0 + off); }
 void W(uint32_t off, uint32_t v) { GfxMmioWrite32(gFlip.bar0 + off, v); }
@@ -576,8 +590,13 @@ void Bind() {
   StartBusMastering(kGpu.segment, kGpu.bus, kGpu.dev, kGpu.fn);  // an MSI is a memory write
   EnableMsi(kGpu, m.address, static_cast<uint16_t>(m.data));
   W(kPipeIir, R(kPipeIir));  // stale bits
+#if defined(KRAKEN_GB7_URUN)
+  W(kPipeImr, gFlip.imr0 & ~(kVblank | kFlipDone | kUnderrun));
+  W(kPipeIer, gFlip.ier0 | kVblank | kFlipDone | kUnderrun);
+#else
   W(kPipeImr, gFlip.imr0 & ~(kVblank | kFlipDone));
   W(kPipeIer, gFlip.ier0 | kVblank | kFlipDone);
+#endif
   W(kDisplayIntCtl, kEnable);
   W(kMasterIntr, kEnable);
 }
