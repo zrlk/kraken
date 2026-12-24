@@ -10,14 +10,13 @@
 //
 // (1) Differential: for each case, the same object through SccRtAllocFast
 //     and through SccRtAlloc, each into a slab region first filled with a
-//     pattern: the same result offset, the same slab advance, the same
-//     charge to the heap use, the same words (zeroes and the header), and
-//     no fallback from the fast path.
+//     pattern: the same result offset, the same slab advance (16u: the slab
+//     is the heap budget, runtime_x64.h), the same words (zeroes and the
+//     header), and no fallback from the fast path.
 // (2) Fallbacks: k >= 2^28, u >= 2^59, more than 16 bytes per unit, the
-//     slab too small, and the budget refusing u: each reaches the fallback
-//     with the slab and the heap use as they were.
-// (3) HeapCharge: a charge within the budget adds exactly cells; a refused
-//     one adds nothing; a use above the budget refuses even 0.
+//     slab too small for the object, and the slab's limit (the budget)
+//     short of 16u, reached or below the slab: each reaches the fallback
+//     with the slab as it was.
 // One line per check, "alloc selftest: <check>: ok" or ": FAILED", then
 // "alloc selftest: done, failures <n>"; then the unit runs as usual.
 
@@ -41,9 +40,9 @@ void Check(bool ok, const char* what) {
 using AllocFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t, uint64_t);
 
 // The fallback's record: while gProbe is set, a fallback is counted, the
-// slab and the heap use are recorded, and it returns kSentinel.
+// slab is recorded, and it returns kSentinel.
 bool gProbe = false;
-uint64_t gFallbacks = 0, gSlabAtFallback = 0, gUseAtFallback = 0;
+uint64_t gFallbacks = 0, gSlabAtFallback = 0;
 constexpr uint64_t kSentinel = 0x5A5A5A5A5A5A5A5AULL;
 constexpr uint64_t kPattern = 0xA5A5A5A5A5A5A5A5ULL;
 
@@ -56,7 +55,7 @@ constexpr uint64_t Bytes(uint64_t n, uint64_t m, uint64_t k) {
 }
 
 struct Out {
-  uint64_t off, advance, charged, fallbacks;
+  uint64_t off, advance, fallbacks;
 };
 
 // One allocation through fn, its region first filled with kPattern; the
@@ -64,21 +63,20 @@ struct Out {
 Out Run(AllocFn fn, uint64_t h, uint64_t k, uint64_t u, uint64_t bytes, uint64_t* words) {
   uint64_t slab = Slab();
   for (uint64_t i = 0; i < bytes / 8 + 2; ++i) reinterpret_cast<uint64_t*>(slab)[i] = kPattern;
-  uint64_t use = HeapUse(), f = gFallbacks;
+  uint64_t f = gFallbacks;
   uint64_t r = fn(h, k, u);
-  Out o = {r - slab, Slab() - slab, HeapUse() - use, gFallbacks - f};
+  Out o = {r - slab, Slab() - slab, gFallbacks - f};
   for (uint64_t i = 0; i < bytes / 8 + 2; ++i) words[i] = reinterpret_cast<uint64_t*>(slab)[i];
   return o;
 }
 
 // A fallback probe: fn must reach the fallback with nothing changed.
 bool Falls(uint64_t h, uint64_t k, uint64_t u) {
-  uint64_t slab = Slab(), use = HeapUse(), f = gFallbacks;
+  uint64_t slab = Slab(), f = gFallbacks;
   gProbe = true;
   uint64_t r = SccRtAllocFast(h, k, u);
   gProbe = false;
-  return r == kSentinel && gFallbacks == f + 1 && gSlabAtFallback == slab &&
-         gUseAtFallback == use && Slab() == slab && HeapUse() == use;
+  return r == kSentinel && gFallbacks == f + 1 && gSlabAtFallback == slab && Slab() == slab;
 }
 
 }  // namespace
@@ -86,7 +84,6 @@ bool Falls(uint64_t h, uint64_t k, uint64_t u) {
 extern "C" KRAKEN_SCC_ABI uint64_t AllocSelfTestSlow(uint64_t h, uint64_t k, uint64_t u) {
   ++gFallbacks;
   gSlabAtFallback = Slab();
-  gUseAtFallback = HeapUse();
   if (gProbe) return kSentinel;
   return SccRtAlloc(h, k, u);
 }
@@ -116,14 +113,13 @@ void AllocSelfTest() {
   for (const Case& c : cases) {
     uint64_t bytes = Bytes(c.n, c.m, c.k), u = bytes / 16 + c.extra;
     uint64_t h = Header(c.n, c.m);
-    if (bytes / 8 + 2 > sizeof wf / 8 || bytes + 32 > Limit() - Slab()) {
+    if (bytes / 8 + 2 > sizeof wf / 8 || 16 * u + 32 > Limit() - Slab()) {
       same = false;
       continue;
     }
     Out of = Run(&SccRtAllocFast, h, c.k, u, bytes, wf);
     Out os = Run(&SccRtAlloc, h, c.k, u, bytes, ws);
-    bool eq = of.off == os.off && of.advance == os.advance && of.charged == os.charged &&
-              of.advance == bytes && of.charged == u;
+    bool eq = of.off == os.off && of.advance == os.advance && of.advance == 16 * u;
     for (uint64_t i = 0; i < bytes / 8 + 2; ++i) eq = eq && wf[i] == ws[i];
     // The fast path's own words: zero but the header, the pattern after.
     uint64_t t = 8 * c.k * c.m;
@@ -135,11 +131,11 @@ void AllocSelfTest() {
     ++n_cases;
   }
   Check(n_cases == sizeof cases / sizeof cases[0], "differential: every case run");
-  Check(same, "differential: fast and C++ paths: same offset, slab advance, charge and words");
+  Check(same, "differential: fast and C++ paths: same offset, slab advance (16u) and words");
   Check(header, "differential: zeroed bytes, the header after the k m trace words, nothing past");
   Check(nofall, "differential: the fast path took no fallback");
 
-  // (2) The fallbacks, nothing charged or bumped before them.
+  // (2) The fallbacks, nothing bumped before them.
   Check(Falls(Header(1, 0), uint64_t{1} << 28, 100), "fallback: k = 2^28");
   Check(Falls(Header(1, 0), 1, uint64_t{1} << 59), "fallback: u = 2^59");
   Check(Falls(Header(1, 0), 1, 0), "fallback: 16 bytes for 0 units");
@@ -147,41 +143,28 @@ void AllocSelfTest() {
   {
     uint64_t limit = Limit();
     writegsqword(offsetof(Cpu, small_alloc_slab_limit), Slab() + 32);
-    bool ok = Falls(Header(4, 0), 1, 100);  // 48 bytes, 32 left
-    bool fits = SccRtAllocFast(Header(2, 0), 1, 2) != kSentinel;  // 32 bytes: fits exactly
+    bool ok = Falls(Header(4, 0), 1, 3);  // 48 bytes, 32 left
+    bool fits = SccRtAllocFast(Header(2, 0), 1, 2) != kSentinel;  // 32 bytes, 2 units: fits exactly
     writegsqword(offsetof(Cpu, small_alloc_slab_limit), limit);
     Check(ok, "fallback: the slab 16 bytes short");
     Check(fits, "fast path: an object that fills the slab exactly");
   }
   {
-    uint64_t budget = HeapBudget(), use = HeapUse();
-    HeapSetBudget(use + 5);
+    // The slab's limit is the budget: 5 units left.
+    uint64_t limit = Limit(), s0 = Slab();
+    writegsqword(offsetof(Cpu, small_alloc_slab_limit), s0 + 16 * 5);
     bool refused = Falls(Header(1, 0), 1, 6);
     uint64_t f = gFallbacks;
-    bool at = SccRtAllocFast(Header(1, 0), 1, 5) != kSentinel && HeapUse() == use + 5 &&
+    bool at = SccRtAllocFast(Header(1, 0), 1, 5) != kSentinel && Slab() == s0 + 16 * 5 &&
               gFallbacks == f;
     bool full = Falls(Header(1, 0), 1, 1);
-    HeapSetBudget(use);  // use + 5 > budget now: the borrow case
+    writegsqword(offsetof(Cpu, small_alloc_slab_limit), Slab() - 16);  // the slab past its limit: the borrow case
     bool over = Falls(Header(0, 0), 0, 1);
-    HeapSetBudget(budget);
+    writegsqword(offsetof(Cpu, small_alloc_slab_limit), limit);
     Check(refused, "fallback: the budget 1 unit short");
-    Check(at, "fast path: a charge that reaches the budget exactly");
+    Check(at, "fast path: 16u that reaches the budget exactly");
     Check(full, "fallback: the budget used up");
-    Check(over, "fallback: the use above the budget");
-  }
-
-  // (3) HeapCharge.
-  {
-    uint64_t budget = HeapBudget(), use = HeapUse();
-    HeapSetBudget(use + 10);
-    bool a = HeapCharge(4) && HeapUse() == use + 4;
-    bool b = !HeapCharge(7) && HeapUse() == use + 4;
-    bool c = HeapCharge(6) && HeapUse() == use + 10;
-    bool d = HeapCharge(0) && !HeapCharge(1) && HeapUse() == use + 10;
-    HeapSetBudget(use);
-    bool e = !HeapCharge(0) && HeapUse() == use + 10;
-    HeapSetBudget(budget);
-    Check(a && b && c && d && e, "HeapCharge: within the budget exactly cells, refused nothing");
+    Check(over, "fallback: the slab above its limit");
   }
 
   DisplayString("alloc selftest: done, failures ");

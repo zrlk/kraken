@@ -46,14 +46,14 @@ SccTcb* TcbOf(RqNode* n) {
 
 // Changed only by locked adds (Xadd64) from any CPU, after ThreadsAddMain's store.
 uint64_t gLive = 0;      // threads made runnable (main, spawns) and not exited
-uint64_t gReserved = 0;  // scc_rt_thread_reserve's count (atomic)
+KRAKEN_RESERVE_COUNT_DECL  // scc_rt_thread_reserve's count: self-test images only (thread_x64.h)
 // The report's counts, per CPU (stat_x64.h): each bumped with interrupts
 // off on its own CPU. woken: threads the wake list made runnable;
 // kernel_threads: KernelSpawn's.
 struct alignas(64) ThreadStats {
   uint64_t spawns, exits, blocks, switches, idle_waits, yields, woken, kernel_threads;
 };
-ThreadStats gThreadStats[kStatCpus];
+ThreadStats gThreadStats[kMaxCpus];  // kMaxCpus, not kStatCpus: stat_x64.h
 ThreadStats& St() { return gThreadStats[StatCpu()]; }
 uint64_t StSum(uint64_t ThreadStats::*f) {
   uint64_t n = 0;
@@ -439,7 +439,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
     RuntimeEnterThread();
   } else if (how == kSavedPreempted) {
     SaveAreaGive(c, const_cast<uint8_t*>(t->xstate));
-    --c.save_held; KRAKEN_DRIVE_RESUME_MID(c, t);
+    --c.save_held; KRAKEN_DRIVE_RESUME_MID(c, t); KRAKEN_PHASE_RESUME_MID(c)
     RuntimeEnterThread();
   }
   PANIC("Resume: a runnable thread with no saved context");
@@ -458,7 +458,7 @@ void Schedule(Cpu& c, SccTcb* self) { KRAKEN_DRIVE_SWITCH_OUT(c);
   bool waited = false;
   for (;;) {
     DrainWakes(c); KRAKEN_DOM_CAPPED_DECL
-    SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS);
+    SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS); KRAKEN_DOM_END_DUE(c)
     if (next == self) { KRAKEN_PHASE_DISPATCH(c, self) KRAKEN_DOM_DISPATCH(c, self) KRAKEN_COLOUR_BD5(self)
       self->state = kThreadRunning;
       self->saved = kSavedNone;
@@ -679,7 +679,7 @@ extern "C" void ThreadPreemptCheck(const uint64_t* frame, uint64_t work KRAKEN_D
   bool renewed = RqCharge(&c.rq, rdtsc());  // before any join: V counts its service
   if (wake) DrainWakes(c); KRAKEN_DTR_TICK(c, frame[0])
   if (renewed || c.slice_entry.queued == 0) ArmSlice(c); KRAKEN_PHASE_RETRY(c) KRAKEN_DRIVE_CONTINUE(c, t, frame);
-  if (!KRAKEN_DT_WOULD_SWITCH(c) KRAKEN_STOP_FORCED KRAKEN_PHASE_FORCED) return;
+  if (!KRAKEN_DT_WOULD_SWITCH(c) KRAKEN_STOP_FORCED KRAKEN_PHASE_FORCED KRAKEN_DOM_END_FORCED(c)) return;
 #if KRAKEN_THREAD_NEG == 3
   // THREAD_NEG=no_preempt: the self-test's negative control never preempts.
   return;
@@ -742,7 +742,7 @@ extern "C" void ThreadYieldAtReturn() {
   bool renewed = RqCharge(&c.rq, rdtsc());  // before any join: V counts its service
   DrainWakes(c);
   if (renewed || c.slice_entry.queued == 0) ArmSlice(c);
-  if (!RqWouldSwitch(&c.rq) KRAKEN_STOP_FORCED KRAKEN_PHASE_FORCED) { KRAKEN_DRIVE_YIELD_STAYS(c); KRAKEN_DT_STAYS(c) return; }
+  if (!RqWouldSwitch(&c.rq) KRAKEN_STOP_FORCED KRAKEN_PHASE_FORCED KRAKEN_DOM_END_FORCED(c)) { KRAKEN_DRIVE_YIELD_STAYS(c); KRAKEN_DT_STAYS(c) return; }
   SccTcb* self = CurrentTcb(); KRAKEN_DRIVE_SWITCH_OUT(c); KRAKEN_DT_OUT(c, 2)
   StatAdd(&St().yields, 1);
   SaveControl(self);
@@ -754,7 +754,7 @@ extern "C" void ThreadYieldAtReturn() {
 
 uint64_t ThreadYields() { return StSum(&ThreadStats::yields); }
 
-SccTcb* KernelSpawn(const void* entry, uint64_t arg) {
+SccTcb* KernelSpawn(const void* entry, uint64_t arg, bool counted) {
   // The header of a TCB object for a thread with one scalar argument word.
   SccTcb* t = AllocSlot(3 | (kSccTcbFieldBytes / 8 + 1) << kHeaderNShift | uint64_t{1} << kHeaderLenShift,
                         false);
@@ -773,7 +773,7 @@ SccTcb* KernelSpawn(const void* entry, uint64_t arg) {
   t->rip = reinterpret_cast<uint64_t>(entry);
   t->saved = kSavedFull;
   IrqOff off;
-  Xadd64(&gLive, 1);
+  if (counted) Xadd64(&gLive, 1);  // a detached one never touches gLive (no +1 then -1 around another's last exit)
   StatAdd(&St().kernel_threads, 1);
   t->state = kThreadRunnable;
   Cpu& c = ThisCpu();
@@ -832,11 +832,11 @@ KRAKEN_SCC_ABI uint64_t SccRtAllocTcb(uint64_t h, uint64_t k) {
   return ThreadIdOf(t, mask);
 }
 
-/* scc_rt_thread_reserve() (slot 11), with Linux's semantics until
-   thread_max: counts a spawn; past scc's maxThreads, the `threads` abort. */
+/* scc_rt_thread_reserve() (slot 11): bare metal has no thread maximum; a
+   spawn that memory refuses takes `threads` in alloc_tcb or thread_init. The
+   index (SccTcb::index) has no runtime reader; self-tests count (thread_x64.h). */
 KRAKEN_SCC_ABI uint64_t SccRtThreadReserve() {
-  uint64_t i = Xadd64(&gReserved, 1) + 1;  // a locked add: reservations on several CPUs
-  if (i > kSccMaxThreads) UnitAbort(kAbortThreads, UnitReturnAddress());
+  const uint64_t i = KRAKEN_RESERVE_COUNT(); KRAKEN_RESERVE_CAP(i)
   return i;
 }
 
@@ -984,7 +984,7 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void ExitThreadIrqOff() {
   halt_forever();
 }
 
-extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
+extern "C" uint32_t gCpuCount;  /* stub_x64.cc: the CPUs started */ static uint64_t CpuSum(uint64_t Cpu::*f) { uint64_t s = 0; for (uint32_t j = 0; j < gCpuCount; ++j) s += OrdLoad64(&(gCpus[j].*f)); return s; }  // a per-CPU count over every CPU (the reports)
 
 void ThreadReport() {
   if (StSum(&ThreadStats::spawns) == 0 && StSum(&ThreadStats::kernel_threads) == 0) return;
@@ -1001,24 +1001,24 @@ void ThreadReport() {
   DisplayString(", idle waits ");
   DisplayUint64(StSum(&ThreadStats::idle_waits));
   DisplayString(", wakes pushed ");
-  DisplayUint64(readgsqword(offsetof(Cpu, wake_pushes)));
+  DisplayUint64(CpuSum(&Cpu::wake_pushes));
   DisplayString(", woken ");
   DisplayUint64(StSum(&ThreadStats::woken));
   DisplayString(", yields ");
   DisplayUint64(StSum(&ThreadStats::yields));
-  const Cpu& c = ThisCpu();
+  const uint64_t slice = CpuSum(&Cpu::preempt_slice), wake = CpuSum(&Cpu::preempt_wake);  // every CPU's, as the sums above
   DisplayString(", preemptions ");
-  DisplayUint64(c.preempt_slice + c.preempt_wake);
+  DisplayUint64(slice + wake);
   DisplayString(" (slice ");
-  DisplayUint64(c.preempt_slice);
+  DisplayUint64(slice);
   DisplayString(", wake ");
-  DisplayUint64(c.preempt_wake);
+  DisplayUint64(wake);
   DisplayString("), save areas ");
-  DisplayUint64(c.save_areas);
+  DisplayUint64(CpuSum(&Cpu::save_areas));
   DisplayString(", held ");
-  DisplayUint64(c.save_held);
+  DisplayUint64(CpuSum(&Cpu::save_held));
   DisplayString(", none free ");
-  DisplayUint64(c.preempt_no_area);
+  DisplayUint64(CpuSum(&Cpu::preempt_no_area));
   uint64_t cross = 0, placed = 0;
   for (uint32_t j = 0; j < gCpuCount; ++j) { cross += OrdLoad64(&gCpus[j].cross_handler_wakes); placed += OrdLoad64(&gCpus[j].spawns_remote); }
   DisplayString(", cross-CPU handler wakes ");
@@ -1140,7 +1140,7 @@ void DriveCycleFire(TimerEntry* e) {
 }
 
 void DriveCycleStart(Cpu& c) {
-  if (!kDriveInCycle || c.drive_cycle.fire != nullptr) return;
+  if (!kDriveInCycle || c.drive_cycle.fire != nullptr KRAKEN_PHASE_NO_CYCLE) return;
   c.drive_cycle.fire = &DriveCycleFire;
   TimerLink(c, &c.drive_cycle, rdtsc() + UsTicks(kDriveCycleUs / 2));
   TimerRearm(c);
@@ -1261,7 +1261,7 @@ void DriveAssertIdle(Cpu& c, const char* where) {
 bool DriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
   if (t->kernel_code != 0) return false;
   DriveCycleStart(c);
-  if (!DriveWanted(c)) {  // `never`, or in-cycle outside a cycle: mid-block
+  if (!DriveWanted(c) KRAKEN_PHASE_C3A(c)) {  // `never`, or in-cycle outside a cycle: mid-block
     if (kDriveInCycle) ++c.drive_off_cycle;
     return false;
   }
@@ -1372,12 +1372,12 @@ void DriveResumeMid(Cpu& c, SccTcb* t) {
   WriteDr7(c.drive_dr7);
 }
 
-/* The drive's counts (DRIVE_POLICY), after ThreadReport at the unit's end. */
+/* The drive's counts (DRIVE_POLICY), every CPU's summed, after ThreadReport at the unit's end. */
 void DriveReport() {
-  const Cpu& c = ThisCpu();
-  const uint64_t v[] = {c.drive_starts, c.drive_stops, c.drive_redrives, c.drive_redrive_at_sp,
-                        c.drive_routine_end, c.drive_at_sp, c.drive_none, c.drive_tramp,
-                        c.drive_refused, c.drive_no_area, c.drive_switch_end};
+  // Each CPU counts its own drives; the report runs on one CPU, so it sums them (CpuSum).
+  const uint64_t v[] = {CpuSum(&Cpu::drive_starts), CpuSum(&Cpu::drive_stops), CpuSum(&Cpu::drive_redrives), CpuSum(&Cpu::drive_redrive_at_sp),
+                        CpuSum(&Cpu::drive_routine_end), CpuSum(&Cpu::drive_at_sp), CpuSum(&Cpu::drive_none), CpuSum(&Cpu::drive_tramp),
+                        CpuSum(&Cpu::drive_refused), CpuSum(&Cpu::drive_no_area), CpuSum(&Cpu::drive_switch_end)};
   const char* const name[] = {"drive: starts ", ", stops ", ", re-drives ", " (at a safe point ",
                               "), routine ends ", ", at a safe point ", ", no successor ",
                               ", trampoline ", ", refused ", ", no save area ", ", switch ends "};
@@ -1387,8 +1387,8 @@ void DriveReport() {
     DisplayUint64(v[i]);
   }
   DisplayString("\n");
-  const uint64_t w[] = {c.drive_mid_starts, c.drive_mid_stops, c.drive_sp_saves, c.drive_sp_bad,
-                        c.drive_off_cycle, c.drive_cycle_windows, c.drive_relinks};
+  const uint64_t w[] = {CpuSum(&Cpu::drive_mid_starts), CpuSum(&Cpu::drive_mid_stops), CpuSum(&Cpu::drive_sp_saves), CpuSum(&Cpu::drive_sp_bad),
+                        CpuSum(&Cpu::drive_off_cycle), CpuSum(&Cpu::drive_cycle_windows), CpuSum(&Cpu::drive_relinks)};
   const char* const wname[] = {"drive: mid-block dispatches ", ", their stops ", ", safe-point saves ",
                                " (not at one ", "), off-cycle preemptions ", ", cycle windows ",
                                ", re-drive relinks "};
@@ -1450,7 +1450,7 @@ DomRun gDomRun[kMaxCpus]; static_assert(__builtin_offsetof(DomRun, t) == 0 && __
 constexpr uint32_t kDeadPerPick = 8;  // dead picks removed per call (the kill's step 5)
 struct alignas(64) K5Stats {  // K5 counts bumped on the victim's home CPU, per CPU (stat_x64.h)
   uint64_t reaped, reap_pick, reap_wake, reap_bound, park_killed, capped, victim_dispatches; };  // last: DOM_SELFTEST>=3
-K5Stats gK5Stats[kStatCpus]; K5Stats& K5St() { return gK5Stats[StatCpu()]; }
+K5Stats gK5Stats[kMaxCpus]; K5Stats& K5St() { return gK5Stats[StatCpu()]; }
 uint64_t K5Sum(uint64_t K5Stats::*f) { return StatSum(gK5Stats, f); }
 uint64_t gK5Deferred = 0, gK5Freed = 0, gK5Rounds = 0;  // under gDeferLock
 uint32_t gDeferLock = 0;
@@ -1475,7 +1475,7 @@ bool Reap(Cpu& c, SccTcb* t) {
   if (OrdLoad32(&t->cpu_home) != c.index) PANIC("thread: a reap off the thread's home");
   if (!LiveState(t->state)) return false;
   OrdStore64(reinterpret_cast<uint64_t*>(&t->state), kThreadKilled);
-  Xadd64(&gLive, ~uint64_t{0});
+  if (Xadd64(&gLive, ~uint64_t{0}) == 1 && KRAKEN_GLIVE_NEG != 1) c.end_due = c.resched = 1;  // the last: KRAKEN_DOM_END_DUE
   StatAdd(&K5St().reaped, 1);
   if (t->saved == kSavedPreempted) {  // its save area is this CPU's
     SaveAreaGive(c, const_cast<uint8_t*>(t->xstate));
@@ -1500,9 +1500,12 @@ bool RunnableOrReap(Cpu& c, SccTcb* t) {
 }
 
 // The ack round: every CPU that ran a thread at the close has dispatched
-// since, or is idle now.
+// since, or is idle now. The K5 loops here and in DomStopVictims stop at
+// gCpuCount, not kMaxCpus: the BSP gives each CPU its index (gCpuCount++,
+// stub_x64.cc) before any AP starts, so no CPU at or past gCpuCount ever runs
+// DomRunning, and its gDomRun[i].t stays nullptr (skipped by every loop).
 bool AckDone() {
-  for (uint32_t i = 0; i < kMaxCpus; ++i) {
+  for (uint32_t i = 0; i < gCpuCount; ++i) {
     if (gDeferSnap[i] == ~uint64_t{0}) continue;
     if (OrdLoad64(reinterpret_cast<uint64_t*>(&gDomRun[i].t)) == 0) continue;
     if (OrdLoad64(&gDomRun[i].dispatches) <= gDeferSnap[i]) return false;
@@ -1529,7 +1532,7 @@ void DeferPollSlow() {
   if (gDeferOld == nullptr && gDeferNew != nullptr) {
     gDeferOld = gDeferNew;
     gDeferNew = nullptr;
-    for (uint32_t i = 0; i < kMaxCpus; ++i)
+    for (uint32_t i = 0; i < gCpuCount; ++i)
       gDeferSnap[i] = OrdLoad64(reinterpret_cast<uint64_t*>(&gDomRun[i].t)) != 0
                           ? OrdLoad64(&gDomRun[i].dispatches)
                           : ~uint64_t{0};
@@ -1606,7 +1609,7 @@ void DomLeaveCurr(Cpu& c, SccTcb* self) {
 }
 
 SccTcb* DomPickOrSelf(Cpu& c, SccTcb* self) {
-  SccTcb* next = DomPickNext(c, self, nullptr);
+  SccTcb* next = DomPickNext(c, self, nullptr); KRAKEN_DOM_END_DUE(c)
   if (next == nullptr) { KRAKEN_KICK_IDLE(c, self) PANIC("K5: a preempted or yielding victim with nothing else to run (a remote kill is T3's)"); }
   return next;
 }
@@ -1616,7 +1619,7 @@ void DomStopVictims(const SccTcb* self) {
   uint64_t give_up = rdtsc() + gTicksPerSecond; KRAKEN_KILL_KICKS_DECL
   for (;;) {
     bool any = false;
-    for (uint32_t i = 0; i < kMaxCpus && !any; ++i) {
+    for (uint32_t i = 0; i < gCpuCount && !any; ++i) {  // gCpuCount: AckDone's comment
       const SccTcb* t = reinterpret_cast<const SccTcb*>(OrdLoad64(reinterpret_cast<uint64_t*>(&gDomRun[i].t)));
       any = t != nullptr && t != self && DomDoomedRunnable(t);
     }
@@ -2265,15 +2268,15 @@ void DriveYieldStays3(Cpu& c) {
 /* The drive's counts with the step's two lines (three with SCHED_DRIVE). */
 void DriveReport3() {
   DriveReport();
-  const Cpu& c = ThisCpu();
+  // Every CPU's counts, as DriveReport's (CpuSum).
   DisplayString(kDriveStepMode == 1   ? "drive: step on"
                 : kDriveStepMode == 2 ? "drive: step all"
                 : kDriveStepMode == 3 ? "drive: step refuse"
                                       : "drive: step none");
-  const uint64_t v[] = {c.drive_step_starts, c.drive_step_mid, c.drive_steps, c.drive_step_stops,
-                        c.drive_step_handoffs, c.drive_step_max, c.drive_step_lookup_refused,
-                        c.drive_step_refuse, c.drive_step_kernel, c.drive_step_switch_end,
-                        c.drive_step_sp_set};
+  const uint64_t v[] = {CpuSum(&Cpu::drive_step_starts), CpuSum(&Cpu::drive_step_mid), CpuSum(&Cpu::drive_steps), CpuSum(&Cpu::drive_step_stops),
+                        CpuSum(&Cpu::drive_step_handoffs), CpuSum(&Cpu::drive_step_max), CpuSum(&Cpu::drive_step_lookup_refused),
+                        CpuSum(&Cpu::drive_step_refuse), CpuSum(&Cpu::drive_step_kernel), CpuSum(&Cpu::drive_step_switch_end),
+                        CpuSum(&Cpu::drive_step_sp_set)};
   const char* const name[] = {", begun ", " (mid-block ", "), single-steps ", ", at a safe point ",
                               ", to breakpoints ", ", at the bound ", ", refused lookups ",
                               ", refused on a driver's CPU ", ", kernel steps ", ", switch ends ",
@@ -2283,8 +2286,8 @@ void DriveReport3() {
     DisplayUint64(v[i]);
   }
   DisplayString("\n");
-  const uint64_t w[] = {c.drive_db_bs, c.drive_db_bp, c.drive_db_both, c.drive_db_stale,
-                        c.drive_child_ok, c.drive_child_bad, c.drive_ms_ret_stops, c.drive_rf};
+  const uint64_t w[] = {CpuSum(&Cpu::drive_db_bs), CpuSum(&Cpu::drive_db_bp), CpuSum(&Cpu::drive_db_both), CpuSum(&Cpu::drive_db_stale),
+                        CpuSum(&Cpu::drive_child_ok), CpuSum(&Cpu::drive_child_bad), CpuSum(&Cpu::drive_ms_ret_stops), CpuSum(&Cpu::drive_rf)};
   const char* const wname[] = {"drive: #DB single-step ", ", breakpoint ", ", both ", ", stale bits ",
                                "; children at a safe point ", " (not ", "), ms_ret stops ", ", RF "};
   for (int i = 0; i < 8; ++i) {
@@ -2304,11 +2307,11 @@ void DriveReport3() {
   DisplayString("\n");
 #endif
 #if KRAKEN_SCHED_DRIVE
-  // Kernel skips: every CPU's (each its own CPU's count); the other counts here are this CPU's.
+  // Kernel skips: every CPU's (each its own CPU's count), as are the other counts here (CpuSum).
   uint64_t skips = 0;
   for (uint32_t j = 0; j < kMaxCpus; ++j) skips += OrdLoad64(&gCpus[j].sched_wd_kernel_skips);
-  const uint64_t x[] = {c.sched_slices, c.sched_blocks, c.sched_starts, c.sched_dispatch_arms,
-                        c.sched_return_arms, c.sched_unarmed, c.sched_wd_checks, skips};
+  const uint64_t x[] = {CpuSum(&Cpu::sched_slices), CpuSum(&Cpu::sched_blocks), CpuSum(&Cpu::sched_starts), CpuSum(&Cpu::sched_dispatch_arms),
+                        CpuSum(&Cpu::sched_return_arms), CpuSum(&Cpu::sched_unarmed), CpuSum(&Cpu::sched_wd_checks), skips};
   const char* const xname[] = {"drive: sched slices ", ", blocks ", ", interrupt-end starts ",
                                ", dispatch arms ", ", return arms ", ", nothing to arm ",
                                ", watchdog checks ", ", kernel skips "};
@@ -2368,7 +2371,7 @@ void ThreadsApInit() {
   DebugSetIdleStatus();
   for (;;) {
     KRAKEN_SMP_TEST_POLL() KRAKEN_PARK_RACE_AP_PRE() DrainWakes(c); KRAKEN_PARK_RACE_AP_POST() KRAKEN_DOM_CAPPED_DECL
-    SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS);
+    SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS); KRAKEN_DOM_END_DUE(c)
     if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c)
     KRAKEN_SMP_IDLE_ENTER(c) IdleStiHltCli(); KRAKEN_SMP_IDLE_LEAVE(c) KRAKEN_STOP_POINT_C(c)
   }
@@ -2579,8 +2582,8 @@ void SmpParkRaceApPre() {
     return;
   }
   if (kind == kPrSpawn) {
-    SccTcb* const w = KernelSpawn(reinterpret_cast<const void*>(&PrWEntry), 0);
-    Xadd64(&gLive, ~uint64_t{0});  // not a live thread: the unit's end does not wait for it
+    SccTcb* const w = KernelSpawn(reinterpret_cast<const void*>(&PrWEntry), 0, false);
+    // not a live thread (not counted): the unit's end does not wait for it
     OrdStore64(reinterpret_cast<uint64_t*>(&gPrW), reinterpret_cast<uint64_t>(w));
     return;
   }
@@ -2710,8 +2713,8 @@ KRAKEN_SCC_ABI void SmpParkRaceMain(SccTcb* me, const void*) {
       extra = false;  // needs CPU 2
       want_plays = want_blocks = 0;
     } else if (r == 9) {
-      SccTcb* const v = KernelSpawn(reinterpret_cast<const void*>(&PrVEntry), 0);
-      Xadd64(&gLive, ~uint64_t{0});  // not a live thread: the unit's end does not wait for it
+      SccTcb* const v = KernelSpawn(reinterpret_cast<const void*>(&PrVEntry), 0, false);
+      // not a live thread (not counted): the unit's end does not wait for it
       OrdStore64(reinterpret_cast<uint64_t*>(&gPrV), reinterpret_cast<uint64_t>(v));
       // v is queued (runnable, never run) and stays so while t spins:
       // nothing preempts t until an interrupt end's test says to.
@@ -2873,12 +2876,12 @@ void TestThreadPoll() {
   for (uint32_t k = 0; k < kTestJobSlots; ++k) {
     if (OrdLoad64(&gTestJobs[me][k]) == 0) continue;
     const uint64_t job = Xchg64(&gTestJobs[me][k], 0);
-    KernelSpawn(reinterpret_cast<const void*>(&TestThreadEntry), job);
-    Xadd64(&gLive, ~uint64_t{0});  // not a live thread: the unit's end does not wait for it
+    KernelSpawn(reinterpret_cast<const void*>(&TestThreadEntry), job, false);
+    // not a live thread (not counted): the unit's end does not wait for it
   }
 }
 
-void SmpTestJobsStart() { KRAKEN_GC_AP_FIRST() KRAKEN_HEAL_DRILL_BEGIN()
+void SmpTestJobsStart() { KRAKEN_GC_AP_FIRST() KRAKEN_HEAL_DRILL_BEGIN() KRAKEN_PHASE_COLOUR_AP_JOBS()
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3
   for (uint32_t j = 1; j < gCpuCount; ++j) TestThreadOn(j, &DomKillSelfTestAp);
 #endif
@@ -3161,7 +3164,7 @@ void KillKickTake(Cpu& c) {
   bool waited = false;
   for (;;) {
     DrainWakes(c); KRAKEN_DOM_CAPPED_DECL
-    SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS);
+    SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS); KRAKEN_DOM_END_DUE(c)
     if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c)
     if (waited) ++c.park_spurious;
     waited = true;
@@ -3241,8 +3244,8 @@ void SchedWdKspin() {
 // A kernel thread as KernelSpawn's, not counted live: the unit's end does not wait for it (rule L's trimmer,
 // stack_x64.cc).
 SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg) {
-  SccTcb* t = KernelSpawn(entry, arg);
-  Xadd64(&gLive, ~uint64_t{0});
+  SccTcb* t = KernelSpawn(entry, arg, false);  // never counted: an add and a later untested subtract
+  // could take gLive 1 -> 0 behind the last live thread's exit, which then saw 2 -> 1 (no end)
   return t;
 }
 
@@ -3278,7 +3281,7 @@ bool ThreadMarkDriverTcb(Cpu& c, SccTcb* t) {
 // K5_HANDOFF=no_handoff (2): nothing is handed (the self-test's checks
 // FAIL); reap_off_home (3): Reap is called on a CPU that is not the
 // victim's home (its PANIC); it needs a second CPU, and PANICs without one.
-uint64_t gK5HandOffs = 0;
+struct alignas(64) K5HandOffStat { uint64_t n, spare[7]; }; K5HandOffStat gK5HandOff[kMaxCpus];  // hand-offs, per CPU (stat_x64.h; Xadd64 on the caller's CPU's block)
 void DomHandOffVictim(SccTcb* t) {
   if (!DomDoomed(t)) PANIC("K5: a hand-off of a thread whose HOME is ALIVE");
 #if defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF == 3
@@ -3291,13 +3294,13 @@ void DomHandOffVictim(SccTcb* t) {
   }
 #endif
 #if !defined(KRAKEN_K5_HANDOFF) || KRAKEN_K5_HANDOFF != 2
-  Xadd64(&gK5HandOffs, 1);
+  Xadd64(&gK5HandOff[StatCpu()].n, 1);
   SccRtUnpark(t);
 #endif
 }
 
 void DomK5HandOffCounts(uint64_t out[2]) {
-  out[0] = OrdLoad64(&gK5HandOffs);
+  out[0] = StatSum(gK5HandOff, &K5HandOffStat::n);
   out[1] = K5Sum(&K5Stats::reap_wake);
 }
 #endif

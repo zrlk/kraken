@@ -9,7 +9,7 @@
 #include "stub.h"         // memset
 #include "windows_x64.h"  // kColourMask
 #include "x64.h"          // Load16
-#include "x64_mmu.h"      // AllocatePages
+#include "x64_mmu.h"      // BumpPageForUnit
 
 // The self-test's probe (domgc_x64.h): called with a pair's cell between
 // Scan's classifying read of the name and its 16-byte load of the pair.
@@ -132,7 +132,7 @@ Packet* NewPacket() {
     gFree = p->next;
   } else {
     if (gPages == kDomGcPacketCap) return nullptr;
-    p = reinterpret_cast<Packet*>(AllocatePages(1));
+    p = reinterpret_cast<Packet*>(BumpPageForUnit());  // 0 when the bump refuses: the cap's refusal below
     if (p == nullptr) return nullptr;
     ++gPages;
   }

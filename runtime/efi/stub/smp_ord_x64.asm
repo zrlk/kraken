@@ -99,6 +99,7 @@ SI_LIVE         equ 80
         global SccKabiEntry4
         global SccRtUnpark
         global SlotPublish
+        global SlotChunkPublish
         global LfenceRdtsc
         global TscProbeStep
         global TscProbeRound
@@ -488,7 +489,9 @@ IpiPendingClearThenTake:
 ; the constants with static_assert): rdi, t's ThreadId, loses its colour,
 ; then must lie in the window below the high-water mark and kTcbPrefix
 ; bytes into a slot (the window's base is a multiple of the stride, so
-; its low 14 bits equal 0x100). The mark is loaded with one MOV before any
+; its low 14 bits equal 0x100), and published: its state word nonzero (a
+; slot below the mark is mapped; one a CPU's slot cache holds but has not
+; published reads 0, runtime_x64.cc, AllocSlot). The mark is loaded with one MOV before any
 ; access to t, and ThreadUnparkTcb's reads of t come after it (reads are
 ; not reordered with other reads, Intel SDM Vol. 3A (253668-090US) §11.2.2);
 ; AllocSlot stores it last (SlotPublish). r11 is scratch: caller-saved under
@@ -505,6 +508,8 @@ IpiPendingClearThenTake:
   and r11d, 0x3FFF
   cmp r11d, 0x100
   jne %1
+  cmp qword [rdi + TCB_STATE], 0
+  je %1
 %endmacro
 
 ; SccKabiEntry4: slot 4's entry (scc_rt_unpark), for thread and handler
@@ -547,20 +552,19 @@ SccRtUnpark:
 .refused:
   jmp SccRtUnparkFault
 
-; SlotPublish(rdi: t, rsi: header, rdx: mark): AllocSlot's publication of
-; a new slot's TCB t (runtime_x64.cc), its pages mapped and zeroed: the
-; object header at t - 8, self, state := kThreadAllocated, saved :=
-; kSavedNone, rq := all zero; then, last, the high-water mark
-; (gSlotWindowBounds[1]) := mark, which lets the slot test take t. All
-; plain MOVs in program order: writes are not reordered with other writes
-; (Intel SDM Vol. 3A (253668-090US) §11.2.2), so a CPU that loads the new
-; mark and then reads t (the slot test, then ThreadUnparkTcb) sees every
-; word above, and the zero fill before them (PageTakeCommit's string store,
-; SDM §11.2.4.1).
+; SlotPublish(rdi: t, rsi: header): AllocSlot's publication of a new
+; slot's TCB t (runtime_x64.cc), its pages mapped and zeroed and below the
+; high-water mark already (SlotChunkPublish): the object header at t - 8,
+; self, saved := kSavedNone, rq := all zero, then, last, state :=
+; kThreadAllocated, which lets the slot test take t (it refuses a slot
+; whose state is 0). All plain MOVs in program order: writes are not
+; reordered with other writes (Intel SDM Vol. 3A (253668-090US) §11.2.2),
+; so a CPU that loads the mark, then t's nonzero state, and then reads t
+; (the slot test, then ThreadUnparkTcb) sees every word above, and the zero
+; fill before them (PageTakeCommit's string store, SDM §11.2.4.1).
 SlotPublish:
   mov [rdi + TCB_HEADER_OFF], rsi
   mov [rdi + TCB_SELF], rdi
-  mov qword [rdi + TCB_STATE], THREAD_ALLOCATED
   mov dword [rdi + TCB_SAVED], SAVED_NONE
   xor eax, eax
 %assign i 0
@@ -568,7 +572,16 @@ SlotPublish:
   mov [rdi + TCB_RQ + 8 * i], rax
 %assign i i + 1
 %endrep
-  mov [rel gSlotWindowBounds + 8], rdx
+  mov qword [rdi + TCB_STATE], THREAD_ALLOCATED
+  ret
+
+; SlotChunkPublish(rdi: mark): AllocSlot's refill, under the slot lock,
+; after every page of the slots below rdi is mapped (and came zeroed): the
+; high-water mark (gSlotWindowBounds[1]) := rdi, one plain MOV, the only
+; writer of the mark. A slot below it is mapped; it is a TCB only once
+; SlotPublish has stored its state.
+SlotChunkPublish:
+  mov [rel gSlotWindowBounds + 8], rdi
   ret
 
 ; ThreadUnparkTcb(rdi: t), t a TCB (colour-free, checked): one permit for t,

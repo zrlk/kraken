@@ -333,7 +333,7 @@ bool ChainNotAlive(const DomRecord* x) {
 bool Usable(const DomRecord* r) { return r != nullptr && StateOf(r) != kDomLink; }
 void GiveLock() { SpinAcquireCounted32(&gGiveMutex); }
 void GiveUnlock() { SpinReleaseCounted32(&gGiveMutex); }
-uint64_t gK5Stamped = 0;  // step-1 CASes ALIVE -> DYING that won (K5 report)
+struct alignas(64) K5KillStat { uint64_t stamped, dead, epochs, kills, self_kills; }; K5KillStat gK5KillStat[kMaxCpus];  // the K5 report's counts, per CPU (stat_x64.h; Xadd64 on the naming CPU's block); stamped: step-1 CASes ALIVE -> DYING that won
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST
 void (*gGiveMidHook)(DomRecord* b) = nullptr;  // self-test: runs between the link push and parent(M) := B
 #endif
@@ -438,7 +438,7 @@ void StampOne(DomRecord* r) {
   uint64_t h = DomHdrLoad(&r->hdr);
   while ((h & 0xFF) == kDomAlive) {
     if (DomStampCas(&r->hdr, &h, (h & ~uint64_t{0xFF}) | kDomDying) != 0) {
-      Xadd64(&gK5Stamped, 1);
+      Xadd64(&gK5KillStat[StatCpu()].stamped, 1);
       break;
     }
   }
@@ -616,7 +616,7 @@ void DomForEachChild(DomRecord* p, void (*fn)(void*, DomRecord*), void* ctx) {
 // ---- K5: kill (domain_x64.h, "K5") ----
 namespace {
 uint64_t gDomCycleStarts = 0, gDomCycleEnds = 0;  // K7 wires the marker to them
-uint64_t gK5Kills = 0, gK5Dead = 0, gK5Epochs = 0, gK5SelfKills = 0;
+uint64_t K5KillSum(uint64_t K5KillStat::*f) { return StatSum(gK5KillStat, f); }  // the K5 report's counts (K5KillStat, above)
 uint64_t gK5Epoch = 0;  // the count step 4 stamps, under the give mutex
 // Step 4's store of one record: DYING -> DEAD by LOCK CMPXCHG (the other
 // hdr bits kept). A record that is not DYING is left: DEAD already (a nested
@@ -625,7 +625,7 @@ void DeadOne(DomRecord* r) {
   uint64_t h = OrdLoad64(&r->hdr);
   while ((h & 0xFF) == kDomDying) {
     if (DomCas64(&r->hdr, &h, (h & ~uint64_t{0xFF}) | kDomDead) != 0) {
-      Xadd64(&gK5Dead, 1);
+      Xadd64(&gK5KillStat[StatCpu()].dead, 1);
       return;
     }
   }
@@ -641,7 +641,7 @@ void EpochOne(DomRecord* r) {
   while ((e & 0xFFFFFFFFu) == 0) {
     uint64_t want = (e & ~uint64_t{0xFFFFFFFFu}) | ((gK5Epoch + 1) & 0xFFFFFFFFu);
     if (DomCas64(&r->epochs, &e, want) != 0) {
-      Xadd64(&gK5Epochs, 1);
+      Xadd64(&gK5KillStat[StatCpu()].epochs, 1);
       return;
     }
   }
@@ -692,12 +692,12 @@ DomResult DomKill(DomRecord* auth, DomRecord* d, SccTcb* self) {
   gK5Epoch = DomCycleStarts();
   WalkSubtree(d, EpochOne);
   GiveUnlock();
-  Xadd64(&gK5Kills, 1); KRAKEN_K6_KILL_RETURN(d)
+  Xadd64(&gK5KillStat[StatCpu()].kills, 1); KRAKEN_K6_KILL_RETURN(d)
   if (self != nullptr) DomFetchAnd64(&self->kernel_spare2[kDomFlagsWord], ~kDomInKill);
   // 5 is lazy (thread_x64.cc). Self-kill, or a killer inside the
   // subtree: the caller parks as a victim and never returns.
   if (self != nullptr && DomDoomed(self)) {
-    Xadd64(&gK5SelfKills, 1);
+    Xadd64(&gK5KillStat[StatCpu()].self_kills, 1);
     DomParkKilled(self);
   }
   return kDomOk;
@@ -728,17 +728,17 @@ uint64_t DomTestCountState(DomRecord* d, uint8_t st) {
 #endif
 
 void DomKillReport() {
-  if (gK5Kills == 0) return;
+  if (K5KillSum(&K5KillStat::kills) == 0) return;
   DisplayString("domains: K5 kills ");
-  DisplayUint64(gK5Kills);
+  DisplayUint64(K5KillSum(&K5KillStat::kills));
   DisplayString(", stamped DYING ");
-  DisplayUint64(gK5Stamped);
+  DisplayUint64(K5KillSum(&K5KillStat::stamped));
   DisplayString(", DEAD ");
-  DisplayUint64(gK5Dead);
+  DisplayUint64(K5KillSum(&K5KillStat::dead));
   DisplayString(", epochs ");
-  DisplayUint64(gK5Epochs);
+  DisplayUint64(K5KillSum(&K5KillStat::epochs));
   DisplayString(", self-kills ");
-  DisplayUint64(gK5SelfKills);
+  DisplayUint64(K5KillSum(&K5KillStat::self_kills));
   DisplayString("\n");
   DomThreadKillReport();
 }
@@ -1166,10 +1166,10 @@ void DomSelfTest() {
 
 // ---- K3: HOME/ACTING (domain_x64.h, "K3"; thread_x64.h hooks) ----
 namespace {
-uint64_t gK3RootSet = 0, gK3RootOk = 0;
+// root_set, root_ok: DomTcbHomeRoot's HOME root stores and its check (Xadd64 on the naming CPU's block).
 // Per spawn, per CPU (stat_x64.h): spawns, HOME inherited, ACTING 0 at spawn.
 struct alignas(64) K3Stat {
-  uint64_t spawns, home_inherited, acting0;
+  uint64_t spawns, home_inherited, acting0, root_set, root_ok;
 };
 K3Stat gK3Stat[kMaxCpus];
 uint64_t K3Sum(uint64_t K3Stat::*f) {
@@ -1187,9 +1187,9 @@ DomRecord* DomActingOf(const SccTcb* t) {
 
 void DomTcbHomeRoot(SccTcb* t) {
   DomStore64(&t->home, DomNameOf(gDomRoot));
-  Xadd64(&gK3RootSet, 1);
+  Xadd64(&gK3Stat[StatCpu()].root_set, 1);
   if (t->acting == 0 && DomHomeOf(t) == gDomRoot && DomActingOf(t) == gDomRoot)
-    Xadd64(&gK3RootOk, 1);
+    Xadd64(&gK3Stat[StatCpu()].root_ok, 1);
 }
 
 void DomTcbHomeSpawn(SccTcb* t, const SccTcb* spawner) {
@@ -1224,9 +1224,9 @@ void DomTcbHomeSpawn(SccTcb* t, const SccTcb* spawner) {
 
 void DomThreadReport() {
   DisplayString("domains: K3 threads: HOME root set ");
-  DisplayUint64(gK3RootSet);
+  DisplayUint64(K3Sum(&K3Stat::root_set));
   DisplayString(" (ok ");
-  DisplayUint64(gK3RootOk);
+  DisplayUint64(K3Sum(&K3Stat::root_ok));
   DisplayString("), spawns ");
   DisplayUint64(K3Sum(&K3Stat::spawns));
   DisplayString(", HOME inherited ");

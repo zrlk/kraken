@@ -12,8 +12,9 @@
 #include "domain_x64.h"
 #include "dom_ord_x64.h"  // DomAdmitAdd, DomXadd64, DomStore64, DomXchg64
 #include "ord_x64.h"      // IrqSaveCli, IrqRestore
-#include "runtime_x64.h"  // SccTcb, HeapCharge, UnitAbort
+#include "runtime_x64.h"  // SccTcb, UnitAbort
 #include "stack_x64.h"    // kSccStackBytes, kSccStackPoolBytes, kSccStackCapBytes
+#include "stat_x64.h"     // StatSum: the thread charges' report counts
 #include "thread_x64.h"
 #include "windows_x64.h"  // kSlotStride
 #include "x64.h"  // Cpu, readgsqword
@@ -61,11 +62,16 @@ struct alignas(64) DomCpu {
   uint64_t t2_pending;  // DomT2Grow's charge, until the commit is done
   uint64_t retries_out;  // admissions that lost every retry to racing admissions (not brakes)
   uint32_t ep, aep;      // the allowance's charge record: R's pub_ep and alloc_ep at the charge
-  uint64_t spare[6];
+  // The thread charges' report counts (DomRecordCharge, ChargeTo, DomRecordRefund): bumped
+  // with Xadd64 on this CPU's record, never with StatAdd, since a preempted thread may finish
+  // the add on another CPU; summed by DomAllocReport (stat_x64.h's readers, kStatCpus).
+  uint64_t t_charges, t_bytes, t_refunds, t_brakes;
+  uint64_t spare[2];
 };
 static_assert(sizeof(DomCpu) == 128, "two lines per CPU");
 DomCpu gDomCpu[kMaxCpus];  // by dense index (Cpu::index)
-uint64_t gThreadCharges = 0, gThreadBytes = 0, gThreadRefunds = 0, gThreadBrakes = 0;
+// Field f summed over the CPUs' records, as stat_x64.h's StatSum (STAT_NEG=1: CPU 0's only).
+uint64_t DomCpuSum(uint64_t DomCpu::*f) { return StatSum(gDomCpu, f); }
 
 DomCpu& Here() { return gDomCpu[ThisCpuIndex()]; }
 SccTcb* Self() {
@@ -245,6 +251,9 @@ uint32_t Refill(uint64_t bytes) {
         }
       }
 #if KRAKEN_DOM_SELFTEST == 4
+      // Printed only (the K4 storm's Info line): racy by construction, since another CPU's
+      // admission is visible between its add and its back-out (DomAdmitAdd). The storm checks
+      // the budget once its threads have joined.
       if (Over(r)) Xadd64(&gDomViolations, 1);
 #endif
       d.soft_end = slab + a;
@@ -274,15 +283,17 @@ uint64_t DomBrakeSum(const DomRecord* r) {
 }
 
 bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u) {
-  // SccRtAlloc's layout (k < 2^28 was tested before this call).
+  // SccRtAlloc's layout (k < 2^28 and u < 2^59 were tested before this call).
   uint64_t n = (h >> 8) & ((uint64_t{1} << 14) - 1);
   uint64_t m = (h >> 22) & ((uint64_t{1} << 14) - 1);
   uint64_t bytes = (8 * (1 + k * (n + m)) + 15) & ~uint64_t{15};
   // bytes > 16 u: SccRtAlloc's fault follows, and the domain admits nothing.
+  // The slab moves by 16u (SccRtAlloc), so the allowance is taken in 16u too.
   if (u < (uint64_t{1} << 59) && bytes <= 16 * u) {
+    const uint64_t take = 16 * u;
     uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
-    if (bytes >= kDomLargeBytes || slab + bytes > Here().soft_end) {
-      uint32_t why = Refill(bytes);
+    if (take >= kDomLargeBytes || slab + take > Here().soft_end) {
+      uint32_t why = Refill(take);
       if (why != kDomAdmitOk) {
         DomBuildBrake(Self());  // K10b-2a: counted inside a build (D [BUILD-EXIT] (d))
 #if KRAKEN_DOM_SELFTEST == 4
@@ -292,7 +303,7 @@ bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u) {
       }
     }
   }
-  return HeapCharge(u);
+  return true;
 }
 
 void DomAllocSwitch(Cpu& c, SccTcb* t) {
@@ -324,12 +335,12 @@ uint32_t ChargeTo(DomRecord* r, uint64_t bytes, uint64_t* rec) {
   uint64_t e = Parity();
   if (!CheckAndAdd(r, e, bytes)) {
     Brake(r);
-    Xadd64(&gThreadBrakes, 1);
+    Xadd64(&Here().t_brakes, 1);
     return kDomAdmitShortBudget;
   }
   *rec = DomNameOf(r) | (e & 1);
-  Xadd64(&gThreadCharges, 1);
-  Xadd64(&gThreadBytes, bytes);
+  Xadd64(&Here().t_charges, 1);
+  Xadd64(&Here().t_bytes, bytes);
   return kDomAdmitOk;
 }
 
@@ -449,11 +460,11 @@ uint32_t DomRecordCharge(uint64_t rec, uint64_t bytes) {
   if (rec == 0 || bytes == 0) return kDomAdmitOk;
   if (!CheckAndAdd(Rec(rec), rec & 1, bytes)) {
     Brake(Rec(rec));
-    Xadd64(&gThreadBrakes, 1);
+    Xadd64(&Here().t_brakes, 1);
     return kDomAdmitShortBudget;
   }
-  Xadd64(&gThreadCharges, 1);
-  Xadd64(&gThreadBytes, bytes);
+  Xadd64(&Here().t_charges, 1);
+  Xadd64(&Here().t_bytes, bytes);
   return kDomAdmitOk;
 }
 
@@ -471,7 +482,7 @@ void DomRecordRefund(uint64_t rec, uint64_t bytes) {
 #endif
   if (rec == 0 || bytes == 0) return;
   Refund(Rec(rec), rec & 1, bytes);
-  Xadd64(&gThreadRefunds, 1);
+  Xadd64(&Here().t_refunds, 1);
 }
 
 void DomChargeRefused(uint32_t why, uint64_t abort_kind, uint64_t ret) {
@@ -497,23 +508,22 @@ void DomAllocReport() {
   DisplayString(", brakes ");
   DisplayUint64(brakes);
   DisplayString("; thread charges ");
-  DisplayUint64(gThreadCharges);
+  DisplayUint64(DomCpuSum(&DomCpu::t_charges));
   DisplayString(" (bytes ");
-  DisplayUint64(gThreadBytes);
+  DisplayUint64(DomCpuSum(&DomCpu::t_bytes));
   DisplayString("), refunds ");
-  DisplayUint64(gThreadRefunds);
+  DisplayUint64(DomCpuSum(&DomCpu::t_refunds));
   DisplayString(", brakes ");
-  DisplayUint64(gThreadBrakes);
+  DisplayUint64(DomCpuSum(&DomCpu::t_brakes));
   DisplayString(", retries out ");
   DisplayUint64(retries_out);
   DisplayString("\n");
 }
 
 #if KRAKEN_K4_NEG == 2
-bool DomNegPoolCharge(uint64_t cells, uint64_t bytes) {
+bool DomNegPoolCharge(uint64_t bytes) {
   DomRecord* r = Here().rec;
-  if (r != nullptr && !CheckAndAdd(r, Parity(), bytes)) return false;
-  return HeapCharge(cells);
+  return r == nullptr || CheckAndAdd(r, Parity(), bytes);
 }
 #endif
 

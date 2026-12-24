@@ -90,17 +90,34 @@ void ThreadRetrySoon(Cpu& c);
 // a PANIC if t was switched out mid-block and is below the target.
 void PhaseHandOver(const Cpu& c, const SccTcb* t);
 #define KRAKEN_PHASE_HAND_OVER(c, t) PhaseHandOver(c, t);
+// In-cycle's test hook stays off (DriveCycleStart): the round arms the drive.
+#define KRAKEN_PHASE_NO_CYCLE || true
+#if defined(KRAKEN_PHASE_C3A_TEST) && KRAKEN_PHASE_C3A_TEST
+// PHASE_C3A_TEST: DriveStart declines the armed running thread once per generation.
+bool PhaseC3aDecline(Cpu& c);
+#define KRAKEN_PHASE_C3A(c) || PhaseC3aDecline(c)
+#else
+#define KRAKEN_PHASE_C3A(c)
+#endif
 #define KRAKEN_PHASE_DISPATCH(c, t) PhaseDispatch(c, t);
 #define KRAKEN_PHASE_SWITCH_OUT(c, t) PhaseSwitchOut(c, t, false);
 #define KRAKEN_PHASE_EXIT(c, t) PhaseSwitchOut(c, t, true);
-// An armed CPU switches its thread out even if the queue would not
-// (ThreadPreemptCheck, ThreadYieldAtReturn, beside KRAKEN_STOP_FORCED).
-#define KRAKEN_PHASE_FORCED && c.ckpt_pending == 0
-// While armed, every interrupt's check relinks the retry, so that a check
-// that switches nothing out (a drive under way, a leaf's trampoline, no save
-// area) is followed by another even with no slice (ThreadPreemptCheck).
+// In-cycle: c runs its residue thread (PhaseCycleDispatch), which must be driven to a stop.
+inline bool PhaseRunsResidue(const Cpu& c) { return c.residue_cur != nullptr && c.residue_cur == c.current; }
+// An armed CPU, or one running its residue thread, switches its thread out even if the
+// queue would not (ThreadPreemptCheck, ThreadYieldAtReturn, beside KRAKEN_STOP_FORCED):
+// a residue thread alone on its CPU (tickless) is still driven.
+#define KRAKEN_PHASE_FORCED && c.ckpt_pending == 0 && !PhaseRunsResidue(c)
+// While armed or running the residue thread, every interrupt's check relinks the
+// retry, so that a check that switches nothing out (a drive under way, a leaf's
+// trampoline, no save area) is followed by another even with no slice (ThreadPreemptCheck).
 #define KRAKEN_PHASE_RETRY(c) \
-  if ((c).ckpt_pending != 0) ThreadRetrySoon(c);
+  if ((c).ckpt_pending != 0 || PhaseRunsResidue(c)) ThreadRetrySoon(c);
+// Resume of a thread switched out mid-block, after ArmSlice (which, with nothing else
+// queued, unlinks the retry): a residue thread's retry is linked here, so that it is
+// interrupted, driven to its stop and switched out even with no slice.
+#define KRAKEN_PHASE_RESUME_MID(c) \
+  if (PhaseRunsResidue(c)) ThreadRetrySoon(c);
 #if defined(KRAKEN_PHASE_SELFTEST) && KRAKEN_PHASE_SELFTEST
 // The boot CPU, before the unit runs: starts the flipping thread.
 void PhaseSelfTestStart();
@@ -117,10 +134,55 @@ void PhaseReport();
 #define KRAKEN_PHASE_SWITCH_OUT(c, t)
 #define KRAKEN_PHASE_EXIT(c, t)
 #define KRAKEN_PHASE_HAND_OVER(c, t)
+#define KRAKEN_PHASE_NO_CYCLE
+#define KRAKEN_PHASE_C3A(c)
 #define KRAKEN_PHASE_FORCED
 #define KRAKEN_PHASE_RETRY(c)
+#define KRAKEN_PHASE_RESUME_MID(c)
 #define KRAKEN_PHASE_START()
 #define KRAKEN_PHASE_REPORT()
+#endif
+
+// PHASE_COLOURS=1 (build.sh; a test build): the colour drill on the handshake (phase_colour_x64.cc).
+#if defined(KRAKEN_PHASE_COLOURS) && KRAKEN_PHASE_COLOURS
+#if !(defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS)
+#error "PHASE_COLOURS needs PHASE_HS"
+#endif
+#include <stdint.h>
+struct HealCycleDesc;
+// The colour of generation gen: bit 46 at gen mod 4 = 3, else bit 44 + (gen - gen / 4) mod 2.
+uint64_t PhaseColourOf(uint64_t gen);
+// PhaseFlip, before gen is stored: the phase word gets gen's colour; the heal cycle stays open.
+void PhaseColourFlip(uint64_t gen);
+// PhaseDispatch, after the flip (interrupts masked, t not running): t's mask for its generation gen.
+void PhaseColourDispatch(SccTcb* t, uint64_t gen);
+// The flipper, before its first flip: waits for HealDrillBegin's open cycle.
+void PhaseColourWaitOpen();
+// PhaseSelfTestStart: the mutators. PhaseReport: their lines.
+void PhaseColourStart();
+void PhaseColourReport();
+// SmpTestJobsStart, after HealDrillBegin: each AP spawns its share of the mutators (TestThreadOn).
+void PhaseColourApJobs();
+// HeapCarveApSlabs: the APs' slabs from the carved top of the boot CPU's. HealDrillBegin: the range.
+void PhaseColourApSlabs(uint64_t ap_bytes);
+void PhaseColourRange(HealCycleDesc& d);
+#define KRAKEN_PHASE_COLOUR_FLIP(gen) PhaseColourFlip(gen);
+#define KRAKEN_PHASE_COLOUR_DISPATCH(t, gen) PhaseColourDispatch(t, gen);
+#define KRAKEN_PHASE_COLOUR_WAIT_OPEN() PhaseColourWaitOpen();
+#define KRAKEN_PHASE_COLOUR_START() PhaseColourStart();
+#define KRAKEN_PHASE_COLOUR_REPORT() PhaseColourReport();
+#define KRAKEN_PHASE_COLOUR_AP_JOBS() PhaseColourApJobs();
+#define KRAKEN_PHASE_COLOUR_AP_SLABS(ap_bytes) PhaseColourApSlabs(ap_bytes);
+#define KRAKEN_PHASE_COLOUR_RANGE(d) PhaseColourRange(d);
+#else
+#define KRAKEN_PHASE_COLOUR_FLIP(gen)
+#define KRAKEN_PHASE_COLOUR_DISPATCH(t, gen)
+#define KRAKEN_PHASE_COLOUR_WAIT_OPEN()
+#define KRAKEN_PHASE_COLOUR_START()
+#define KRAKEN_PHASE_COLOUR_REPORT()
+#define KRAKEN_PHASE_COLOUR_AP_JOBS()
+#define KRAKEN_PHASE_COLOUR_AP_SLABS(ap_bytes)
+#define KRAKEN_PHASE_COLOUR_RANGE(d)
 #endif
 
 #endif  // KRAKEN_EFI_PHASE_X64_H_

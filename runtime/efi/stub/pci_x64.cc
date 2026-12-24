@@ -16,7 +16,7 @@
 extern MCFG* gMcfg;  // stub_x64.cc (GetACPITables)
 
 constexpr uint64_t kPage = 4096;
-constexpr uint64_t k2M = 1ull << 21;
+// k2M (1 << 21): x64_mmu.h
 
 // Flushes this CPU's TLBs, global entries and every PCID included (a write
 // to CR4 that changes PGE does that, Intel SDM vol. 3A, 5.10.4.1), and

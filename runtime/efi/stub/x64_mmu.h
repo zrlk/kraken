@@ -146,9 +146,9 @@ void BumpReport();
    code and data, conventional, ACPI reclaim and NVS), whether or not the
    stub may allocate it. The base of the page allocator's reserve. */
 uint64_t RamBytes();
-/* Whether AllocatePages or Map4kPage is running (on any CPU): the stack
-   page-fault handler refuses to commit a page then. */
-bool PageAllocatorBusy();
+/* (PageAllocatorBusy, whether AllocatePages or Map4kPage was running on
+   any CPU, is removed: nothing called it, and its count was a word every
+   CPU wrote; x64_mmu.cc.) */
 /* Lower-half addresses from a bump allocator that never goes past 2^44 -
    4096 (a PANIC): shared memory ends there (start.h, "Placement"). */
 uint64_t AllocateVirtualAddress(uint64_t pages);
@@ -266,9 +266,46 @@ bool MirrorSelfTest(uint64_t heap_page);
    (every page writable and executable). */
 constexpr uint64_t kPteWritable = uint64_t{1} << 1;
 constexpr uint64_t kPteXd = uint64_t{1} << 63;
+// Page-table entry bits and the MTRR MSRs, shared by x64_mmu.cc,
+// mtrr_ram_x64.cc and LeafRaw below (constants and a pure function: nothing
+// here stores).
+constexpr uint64_t k2M = 1ULL << 21;
+constexpr uint64_t k1G = 1ULL << 30;
+// Bit 7: PS in a PDPT or PD entry (a 1 GB or 2 MB page), PAT in a PTE.
+constexpr uint64_t kPageSizeBit = 1ULL << 7;
+// PAT in a 1 GB or 2 MB page's entry.
+constexpr uint64_t kLargePagePat = 1ULL << 12;
+// The physical address bits of an entry (51:12).
+constexpr uint64_t kAddressMask = 0x000FFFFFFFFFF000ULL;
+// MTRRs (SDM 14.11.2): capabilities, default type, the first variable
+// range's base MSR (base and mask MSR pairs follow it).
+constexpr uint32_t kMtrrCapMsr = 0xFE;
+constexpr uint32_t kMtrrDefTypeMsr = 0x2FF;
+constexpr uint32_t kMtrrPhysBase0Msr = 0x200;
+// The PAT entry a leaf entry selects: 4*PAT + 2*PCD + PWT, PAT being bit 7
+// in a 4 KB page's entry and bit 12 in a 2 MB or 1 GB page's (SDM 14.12.3).
+constexpr unsigned PatIndex(uint64_t e, bool large_page) {
+  return (((e & (large_page ? kLargePagePat : kPageSizeBit)) != 0) ? 4 : 0) |
+         (((e >> 4) & 1) << 1) | ((e >> 3) & 1);
+}
 /* The 4 KB leaf entry that maps virtual_address in the live tables, or 0
    when none does (a walk that never allocates, splits or faults). */
 uint64_t Leaf4kRaw(uint64_t virtual_address);
+/* The leaf entry (4 KB, 2 MB or 1 GB page) that maps virtual_address in the
+   live tables, with *bytes set to its page size, or 0 when none does (a
+   read-only walk that never allocates, splits or faults, as Leaf4kRaw). */
+static inline uint64_t LeafRaw(uint64_t virtual_address, uint64_t* bytes) {
+  auto* t = reinterpret_cast<const uint64_t*>(GetRootPageTable());
+  for (int shift = 39;; shift -= 9) {
+    uint64_t e = t[(virtual_address >> shift) & 0x1FF];
+    if ((e & 1) == 0) return 0;
+    if (shift == 12 || (shift < 39 && (e & kPageSizeBit) != 0)) {
+      *bytes = uint64_t{1} << shift;
+      return e;
+    }
+    t = reinterpret_cast<const uint64_t*>(e & kAddressMask);
+  }
+}
 #if defined(KRAKEN_UNIT_PERMS) && KRAKEN_UNIT_PERMS
 /* Map4kPage, then the leaf's R/W := PF_W (bit 1 of p_flags) and XD := not
    PF_X (bit 0). */
@@ -294,5 +331,39 @@ void UnitPermsTest();                                    // unit_perms_x64.cc (U
 #define KRAKEN_UNIT_PERMS_TEST()
 #define KRAKEN_UNIT_TEXT_WRITE
 #endif
+
+/* A unit request's page tables for [virtual_address, +bytes) (lower half
+   below 2^44, or upper half; as Map4kPage would make them): every missing
+   PML4 entry's PDPT, page directory and page table on the way, each
+   a zeroed bump page taken by compare-and-swap, never the bump's last pages
+   (x64_mmu.cc, kBumpKernelFloor). True: Map4kPage there then takes nothing
+   from the bump (tables are never freed). False: the bump refused (tables
+   made before the refusal stay, empty, for a later request) or the range
+   holds a large page. Any CPU; takes the page-table lock. */
+bool BumpTablesForUnit(uint64_t virtual_address, uint64_t bytes);
+/* Bump pages a unit request may still take (BumpPagesLeft() less the
+   floor, 0 below it): for a refusal's "not early" check. Any CPU. */
+uint64_t BumpPagesForUnit();
+/* One zeroed bump page for a unit-driven use that is not a page table (the
+   collector's mark packets), or 0: the same compare-and-swap take and floor
+   as BumpTablesForUnit's. Any CPU. */
+uint64_t BumpPageForUnit();
+#ifndef KRAKEN_LOAD_BUMP_NEG
+#define KRAKEN_LOAD_BUMP_NEG 0  // LOAD_BUMP_NEG=refuse (build.sh): LoadRawUnit's bump check refuses
+#endif
+#if defined(KRAKEN_THREAD_NEG) && KRAKEN_THREAD_NEG == 26
+void BumpFloorArmForTest();  // THREAD_NEG=bump_floor_stack (x64_mmu.cc)
+#define KRAKEN_BUMP_NEG_ARM() BumpFloorArmForTest();
+#else
+#define KRAKEN_BUMP_NEG_ARM()
+#endif
+
+// The memory type of the RAM the stub hands out (mtrr_ram_x64.cc):
+// this CPU's MTRR type of every in-scope memory-map range is WB or WT
+// (skipped under a hypervisor), and, on the BSP (bsp true), every leaf over
+// those ranges is present, identity and WB by the PAT. Report-only unless
+// built with KRAKEN_MTRR_REFUSE=1. The BSP calls it once the maps are final
+// (after MapWriteCombining, before FrameAllocInit); each AP before it joins.
+void CheckRamTypes(uint32_t cpu, bool bsp);
 
 #endif  // KRAKEN_EFI_X64_MMU_H_

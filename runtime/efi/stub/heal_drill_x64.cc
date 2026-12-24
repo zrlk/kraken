@@ -37,7 +37,7 @@ void HealDrillBegin() {
   if (b == kMaxCpus) PANIC("heal drill: no CPU is the BSP");
   HealCycleDesc d;
   d.lo = reinterpret_cast<uint64_t>(gCpus[b].small_alloc_slab_start);
-  d.hi = reinterpret_cast<uint64_t>(gCpus[b].small_alloc_slab_limit);
+  d.hi = reinterpret_cast<uint64_t>(gCpus[b].small_alloc_slab_limit); KRAKEN_PHASE_COLOUR_RANGE(d)  // PHASE_COLOURS: every CPU's slab
   d.bases = nullptr;
   d.marks = nullptr;
   d.grey = nullptr;

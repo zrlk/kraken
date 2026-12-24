@@ -196,7 +196,20 @@ void PreStep3(DomRecord* d) {
 // t5b: gD5 dies between DomKSpawn's ALIVE test and alloc_tcb's guard.
 DomRecord* gD5;
 DomKRes g5bSpawn = {9, 9};
-uint64_t g5bHook = 0, g5bReached = 0, g5bIdx[2], g5bMark[2];
+uint64_t g5bHook = 0, g5bReached = 0, g5bIdx[2], g5bMark[2], g5bAlloc[2];
+// Slots below the mark that are published TCBs (a nonzero state; a slot a CPU's cache holds reads 0), and
+// those of them still kThreadAllocated (never run).
+uint64_t PublishedSlots(uint64_t* allocated) {
+  const uint64_t hi = Load(&gSlotWindowBounds[1]);
+  uint64_t n = 0, a = 0;
+  for (uint64_t s = gSlotWindowBounds[0]; s < hi; s += kSlotStride) {
+    const uint64_t st = Load(reinterpret_cast<const uint64_t*>(&reinterpret_cast<const SccTcb*>(s + kTcbPrefix)->state));
+    n += st != 0;
+    a += st == kThreadAllocated;
+  }
+  *allocated = a;
+  return n;
+}
 void Mid5b(DomRecord* d) {
   gDomK10SpawnMidHook = nullptr;  // once
   Bump(&g5bHook);
@@ -206,13 +219,13 @@ void Mid5b(DomRecord* d) {
   Bump(&g5bReached);
   // The refused spawn's cost: thread_reserve's count (its return, the next
   // index, read before and after: +1 is this probe's own second call, so
-  // the refused spawn took none) and the slot mark (one slot: slots are
-  // bump-allocated and never reused, for any thread).
+  // the refused spawn took none) and the published slots (one more, and one
+  // more never run: slots are never reused, for any thread).
   g5bIdx[0] = Routine<ReserveFn>(kSccRtThreadReserve)();
-  g5bMark[0] = Load(&gSlotWindowBounds[1]);
+  g5bMark[0] = PublishedSlots(&g5bAlloc[0]);
   gDomK10SpawnMidHook = &Mid5b;
   g5bSpawn = DomKSpawn(Self(), H(gD5), reinterpret_cast<uint64_t>(&Noop), 0, 0, 0);
-  g5bMark[1] = Load(&gSlotWindowBounds[1]);
+  g5bMark[1] = PublishedSlots(&g5bAlloc[1]);
   g5bIdx[1] = Routine<ReserveFn>(kSccRtThreadReserve)();
   Bump(&g5bReached);  // only if the guard did not park this thread
   ExitSelf();
@@ -665,8 +678,7 @@ KRAKEN_SCC_ABI void DomK10SelfTestMain(SccTcb* me, const SccStartBlock*) {
         "(HOME X); spawn takes else; D DEAD; no thread_reserve count taken, one slot (never reused) and no stack",
         s5 != nullptr && Load(&g5bHook) == 1 && s5->state == kThreadExited && Load(&g5bReached) == 2 &&
             IsElse(g5bSpawn, kDomRDying) && St(gD5) == kDomDead && g5bIdx[1] == g5bIdx[0] + 1 &&
-            g5bMark[1] - g5bMark[0] == kSlotStride &&
-            reinterpret_cast<SccTcb*>(g5bMark[0] + kTcbPrefix)->state == kThreadAllocated);
+            g5bMark[1] - g5bMark[0] == 1 && g5bAlloc[1] - g5bAlloc[0] == 1);
   Check("isDead h / isDead r: 0 while ALIVE and while DYING (L7), 1 at DEAD; the name form refuses a handle "
         "word",
         alive.ok == 1 && alive.word == 0 && Load(&gHookCalls) == 1 && gIsDeadDying.ok == 1 &&

@@ -30,7 +30,7 @@
  * deeper fails it), grow (scc_rt_grow commits at least twice the committed
  * bytes, moves nothing, lowers the limit, and the deeper frame then runs)
  * and that the page below the new committed pages is still not there (no
- * fault commits it). Then main spawns 1000 threads one after another,
+ * fault commits it). Then main spawns 2000 threads one after another,
  * every 10th on a reservation that it grows by a commit, each of which
  * exits at once; every stack must come back: the pool's live ranges as at
  * the start and every range the cursor carved meanwhile on a free list (an
@@ -392,7 +392,7 @@ __asm__(".text\n.globl ThreadTestFrameAt\nThreadTestFrameAt:\n"
 
 namespace {
 using GrowFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t);
-constexpr uint64_t kCycles = 1000;
+constexpr uint64_t kCycles = 2000;  // past scc's maxThreads (1023): no cap on bare metal
 constexpr uint64_t kPage4 = 4096;
 // The first thread's results (margin, grow).
 bool gT2Spawned = false, gC1Limit = false, gC1Frame = false, gC5 = false, gC1After = false;
@@ -573,7 +573,7 @@ KRAKEN_SCC_ABI void ThreadSelfTest4Main(SccTcb* me, const SccStartBlock*) {
 #if KRAKEN_THREAD_NEG == 14
   OrdStore64(&gEndSampled, 1);
 #endif
-  Check(all && gCycleCommits == tier2s, "1000 threads spawned and exited, every 10th on a reservation it grew");
+  Check(all && gCycleCommits == tier2s, "2000 threads spawned and exited, every 10th on a reservation it grew");
   // Held pages are exactly the free reservations' mapped pages (none is live, and no pool
   // commit failed), counted once each.
   uint64_t held_scan = StackSelfTestHeldScan();
@@ -1743,12 +1743,600 @@ void StormWake(uint64_t i) {
   }
 }
 #endif  // KRAKEN_SPAWN_STORM
+#if defined(KRAKEN_SPAWN_LAT) && KRAKEN_SPAWN_LAT
+/* SPAWN_LAT=1 (with THREAD_SELFTEST=7; 1 CPU or more): the spawn-latency row
+ * in place of the rounds. Each timed spawn makes the three routine calls
+ * SpawnOne makes, with an LfenceRdtsc before the first and after each:
+ * alloc_tcb, thread_init and spawn, and "spawner" for all three (the
+ * spawner's cost). The child's first statement takes the TSC again: spawn to
+ * the child's first instruction, split by whether the child runs on its
+ * spawner's CPU (start-local) or not (start-remote). start-remote compares two CPUs'
+ * TSCs, which only the boot's one-time check bounds (stub_x64.cc, CheckTsc;
+ * under TCG nothing is promised), so it is printed flagged. Every child
+ * exits at once. Phases:
+ *   a-local:  main alone spawns kLatOne children, one at a time, main
+ *             yielding until each has exited; main's queue is empty, so
+ *             each is placed on main's CPU, though an idle CPU may still
+ *             claim it (the start split shows where each ran);
+ *   a-remote: (2 CPUs or more) the same with a spinner on main's CPU, so
+ *             each child is handed to an idle CPU;
+ *   b-all:    one spawner per CPU (placed as the storm places its spawners,
+ *             with up to kLatExtra more until every CPU has one), all
+ *             starting at one go, each making the same number of timed
+ *             spawns, with at most kLatLive of its children alive;
+ *   c-again:  b-all again, after b-all's stacks came back to the pool.
+ * The numbers are TSC ticks in log2 buckets with one bit below the top
+ * (each bucket's upper bound is printed for a percentile, so a percentile
+ * is at most 2x coarse; min and max are exact); one alignas(64) block per
+ * CPU, so the harness adds no shared write inside the timed intervals.
+ * They are printed, not judged. The oracle: every spawn accepted, every
+ * child started once and exited (counted), every spawn and every child
+ * timed once. SPAWN_LAT=slot_spin (KRAKEN_SPAWN_LAT=2) is its control:
+ * AllocSlot (runtime_x64.cc) spins kSpawnLatSpinTicks inside gSlotLock, so
+ * every timed alloc_tcb takes at least that (the hook is on the path), and
+ * b-all's alloc_tcb shows the queueing on the lock. A slot is never reused, so
+ * the row holds every spawn's slot pages to the end (the "slots" line).
+ */
+}  // namespace
+#include "runtime_x64.h"  // SlotPages; SPAWN_LAT=slot_spin: SpawnLatSpins, kSpawnLatSpinTicks
+namespace {
+constexpr uint64_t kLatOne = 1000;          // a-local's and a-remote's spawns
+constexpr uint64_t kLatPerCpu = 1000;       // b/c: timed spawns per spawner at most
+constexpr uint64_t kLatPhaseSpawns = 32768; // b/c: timed spawns per phase at most
+constexpr uint64_t kLatLive = 2;            // b/c: a spawner's children alive at once at most
+constexpr uint64_t kLatStallMs = 5000;      // a wait that sees no progress this long aborts (test only)
+enum : uint64_t { kCost, kAlloc, kInit, kSpawnCall, kStartLocal, kStartRemote, kLatIntervals };
+constexpr uint64_t kLatBuckets = 128;
+// The child's arg word: the spawn's TSC since gLatBase in bits 46:0 (2^47
+// ticks is over 13 hours at 3 GHz), the spawner's CPU in bits 54:47 and the
+// spawner's id in bits 63:55.
+constexpr uint64_t kLatRelBits = 47;
+constexpr uint64_t kLatRelMask = (uint64_t{1} << kLatRelBits) - 1;
+constexpr uint64_t kLatIdShift = kLatRelBits + 8;
+constexpr uint64_t kLatExtra = 64;          // b/c: spawners beyond one per CPU at most (see LatAll)
+constexpr uint64_t kLatMaxSpawners = kMaxCpus + kLatExtra;
+static_assert(kLatMaxSpawners <= uint64_t{1} << (64 - kLatIdShift));
+
+// One CPU's numbers: written with locked adds by the threads that run on it.
+struct alignas(64) LatBlock {
+  uint64_t n[kLatIntervals][kLatBuckets];
+  uint64_t max[kLatIntervals];
+  uint64_t min_inv[kLatIntervals];  // ~min, so that the zero fill means "none"
+  uint64_t started;                 // children that ran their first statement here
+  uint64_t backward;                // starts whose child's TSC was below its spawner's
+};
+LatBlock gLat[kMaxCpus];
+// One spawner's counts (spawner id: 0 for main in phase a, j for b/c's j-th).
+struct alignas(64) LatSpawnerCounts {
+  uint64_t spawned, refused;
+};
+LatSpawnerCounts gLatSp[kLatMaxSpawners];
+struct alignas(64) LatKidsExited {
+  uint64_t n;  // its children counted as exited (written by the children)
+};
+LatKidsExited gLatKidsExited[kLatMaxSpawners];
+uint64_t gLatSpOn[kMaxCpus];  // b/c: spawners placed on each CPU
+uint64_t gLatBase = 0;        // the TSC the arg words count from
+uint64_t gLatPer = 0;         // b/c: timed spawns per spawner
+uint64_t gLatGo = 0, gLatSpDone = 0, gLatAbort = 0;
+uint64_t gLatSpinStop = 0, gLatSpinDone = 0;
+
+uint64_t LatBucket(uint64_t v) {
+  if (v < 2) return 0;
+  const uint64_t m = 63 - static_cast<uint64_t>(__builtin_clzll(v));
+  return 2 * m + ((v >> (m - 1)) & 1);
+}
+
+// The largest value bucket b holds.
+uint64_t LatUpper(uint64_t b) {
+  if (b + 1 >= kLatBuckets) return ~uint64_t{0};
+  const uint64_t nb = b + 1 < 2 ? 2 : b + 1, m = nb / 2;
+  return ((uint64_t{1} << m) | ((nb & 1) << (m - 1))) - 1;
+}
+
+void LatMax(uint64_t* p, uint64_t v) {
+  uint64_t m = OrdLoad64(p);
+  while (v > m) {
+    const uint64_t o = Cas64(p, m, v);
+    if (o == m) return;
+    m = o;
+  }
+}
+
+void LatRecord(uint64_t cpu, uint64_t i, uint64_t v) {
+  LatBlock& b = gLat[cpu];
+  Xadd64(&b.n[i][LatBucket(v)], 1);
+  LatMax(&b.max[i], v);
+  LatMax(&b.min_inv[i], ~v);
+}
+
+SccTcb* Self() {
+  SccTcb* me;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(me));
+  return me;
+}
+
+// Yields: unparks itself and parks, which takes that permit and returns
+// through the scheduler (as THREAD_SELFTEST=4's end wait).
+void LatYield() {
+  reinterpret_cast<UnparkFn>(const_cast<void*>(Routine(kSccRtUnpark)))(reinterpret_cast<uint64_t>(Self()));
+  reinterpret_cast<ParkFn>(const_cast<void*>(Routine(kSccRtPark)))();
+}
+
+// Waits until *w >= v, yielding (yield) or spinning; gives up (and aborts
+// the row) when *w has not changed for kLatStallMs. Whether it got there.
+bool LatWait(uint64_t* w, uint64_t v, bool yield) {
+  uint64_t last = OrdLoad64(w), since = rdtsc();
+  for (;;) {
+    const uint64_t now = OrdLoad64(w);
+    if (now >= v) return true;
+    if (OrdLoad64(&gLatAbort) != 0) return false;
+    if (now != last) {
+      last = now;
+      since = rdtsc();
+    } else if (rdtsc() - since > Ms(kLatStallMs)) {
+      Xchg64(&gLatAbort, 1);
+      return false;
+    }
+    if (yield) {
+      LatYield();
+    } else {
+      cpu_relax();
+    }
+  }
+}
+
+[[noreturn]] KRAKEN_SCC_ABI void LatKid(uint64_t arg) {
+  const uint64_t t = LfenceRdtsc();
+  const uint64_t cpu = ThisCpuIndex();
+  const uint64_t rel = arg & kLatRelMask, from = (arg >> kLatRelBits) & 0xff, id = arg >> kLatIdShift;
+  const uint64_t now = t - OrdLoad64(&gLatBase);
+  if (now < rel) Xadd64(&gLat[cpu].backward, 1);
+  LatRecord(cpu, cpu == from ? kStartLocal : kStartRemote, now >= rel ? now - rel : 0);
+  Xadd64(&gLat[cpu].started, 1);
+  // Last: its spawner may go on.
+  Xadd64(&gLatKidsExited[id].n, 1);
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+
+// One timed spawn by spawner id; whether it was accepted.
+bool SpawnTimed(uint64_t id) {
+  const uint64_t cpu = ThisCpuIndex();
+  const uint64_t t0 = LfenceRdtsc();
+  const uint64_t tcb = reinterpret_cast<AllocTcbFn>(const_cast<void*>(Routine(kSccRtAllocTcb)))(kHeader, 1);
+  const uint64_t t1 = LfenceRdtsc();
+  if (tcb == 0) {
+    Xadd64(&gLatSp[id].refused, 1);
+    return false;
+  }
+  const uint64_t top = reinterpret_cast<InitFn>(const_cast<void*>(Routine(kSccRtThreadInit)))(tcb);
+  const uint64_t t2 = LfenceRdtsc();
+  const uint64_t arg = ((t0 - OrdLoad64(&gLatBase)) & kLatRelMask) | cpu << kLatRelBits | id << kLatIdShift;
+  const int64_t index = reinterpret_cast<SpawnFn>(const_cast<void*>(Routine(kSccRtSpawn)))(
+      tcb, top, reinterpret_cast<uint64_t>(&LatKid), arg, 0, 0);
+  const uint64_t t3 = LfenceRdtsc();
+  if (index <= 0) {
+    Xadd64(&gLatSp[id].refused, 1);
+    return false;
+  }
+  LatRecord(cpu, kAlloc, t1 - t0);
+  LatRecord(cpu, kInit, t2 - t1);
+  LatRecord(cpu, kSpawnCall, t3 - t2);
+  LatRecord(cpu, kCost, t3 - t0);
+  Xadd64(&gLatSp[id].spawned, 1);
+  return true;
+}
+
+// A spinner on main's CPU (a-remote), so that main's queue is not empty.
+[[noreturn]] KRAKEN_SCC_ABI void LatSpinner(uint64_t) {
+  while (OrdLoad64(&gLatSpinStop) == 0 && OrdLoad64(&gLatAbort) == 0) cpu_relax();
+  Xadd64(&gLatSpinDone, 1);
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+
+// b/c's spawner id: placed, then at main's go gLatPer timed spawns, with at
+// most kLatLive of its children alive.
+[[noreturn]] KRAKEN_SCC_ABI void LatSpawner(uint64_t id) {
+  Xadd64(&gLatSpOn[ThisCpuIndex()], 1);
+  while (OrdLoad64(&gLatGo) == 0 && OrdLoad64(&gLatAbort) == 0) cpu_relax();
+  const uint64_t per = OrdLoad64(&gLatPer);
+  for (uint64_t k = 0; k < per && OrdLoad64(&gLatAbort) == 0; ++k) {
+    SpawnTimed(id);
+    const uint64_t s = OrdLoad64(&gLatSp[id].spawned);
+    if (s > kLatLive && !LatWait(&gLatKidsExited[id].n, s - kLatLive, true)) break;
+  }
+  LatWait(&gLatKidsExited[id].n, OrdLoad64(&gLatSp[id].spawned), true);
+  Xadd64(&gLatSpDone, 1);
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+
+const char* const kLatNames[kLatIntervals] = {"spawner", "alloc_tcb", "thread_init", "spawn", "start-local",
+                                              "start-remote (cross-CPU TSC, flagged)"};
+
+struct LatTotals {
+  uint64_t spawned = 0, refused = 0, started = 0, exited = 0, l1 = 0, l2 = 0, backward = 0;
+  uint64_t a_l1a_min = ~uint64_t{0};
+};
+
+void LatShow(const char* phase, uint64_t i, const uint64_t* h, uint64_t count, uint64_t mn, uint64_t mx) {
+  DisplayString("threads: selftest7: lat: ");
+  DisplayString(phase);
+  DisplayString(" ");
+  DisplayString(kLatNames[i]);
+  DisplayString(" n ");
+  DisplayUint64(count);
+  if (count != 0) {
+    constexpr uint64_t kNum[3] = {1, 99, 999}, kDen[3] = {2, 100, 1000};
+    const char* const kQ[3] = {" p50 ", " p99 ", " p999 "};
+    for (uint64_t q = 0; q < 3; ++q) {
+      const uint64_t rank = (count * kNum[q] + kDen[q] - 1) / kDen[q];
+      uint64_t seen = 0, b = 0;
+      for (; b < kLatBuckets; ++b) {
+        seen += h[b];
+        if (seen >= rank) break;
+      }
+      const uint64_t u = LatUpper(b);
+      DisplayString(kQ[q]);
+      DisplayUint64(u < mx ? u : mx);
+    }
+    DisplayString(" min ");
+    DisplayUint64(mn);
+    DisplayString(" max ");
+    DisplayUint64(mx);
+  }
+  DisplayString(" ticks\n");
+}
+
+// After a phase (no thread of it left): its numbers summed over the CPUs
+// and printed, the counts added to tot; then the blocks are cleared.
+void LatPhaseEnd(const char* phase, uint64_t spawners, LatTotals& tot, bool a_phase) {
+  const uint64_t n = gCpuCount;
+  for (uint64_t i = 0; i < kLatIntervals; ++i) {
+    uint64_t h[kLatBuckets] = {};
+    uint64_t count = 0, mx = 0, mn = ~uint64_t{0};
+    for (uint64_t c = 0; c < n; ++c) {
+      for (uint64_t b = 0; b < kLatBuckets; ++b) {
+        const uint64_t v = OrdLoad64(&gLat[c].n[i][b]);
+        h[b] += v;
+        count += v;
+      }
+      const uint64_t cm = OrdLoad64(&gLat[c].max[i]), ci = ~OrdLoad64(&gLat[c].min_inv[i]);
+      if (cm > mx) mx = cm;
+      if (OrdLoad64(&gLat[c].min_inv[i]) != 0 && ci < mn) mn = ci;
+    }
+    LatShow(phase, i, h, count, mn, mx);
+    if (i == kCost) tot.l1 += count;
+    if (i == kStartLocal || i == kStartRemote) tot.l2 += count;
+    if (i == kAlloc && a_phase && count != 0 && mn < tot.a_l1a_min) tot.a_l1a_min = mn;
+  }
+  uint64_t spawned = 0, refused = 0, exited = 0, started = 0, backward = 0;
+  for (uint64_t s = 0; s < spawners; ++s) {
+    spawned += OrdLoad64(&gLatSp[s].spawned);
+    refused += OrdLoad64(&gLatSp[s].refused);
+    exited += OrdLoad64(&gLatKidsExited[s].n);
+  }
+  for (uint64_t c = 0; c < n; ++c) {
+    started += OrdLoad64(&gLat[c].started);
+    backward += OrdLoad64(&gLat[c].backward);
+  }
+  DisplayString("threads: selftest7: lat: ");
+  DisplayString(phase);
+  DisplayString(" spawners ");
+  DisplayUint64(spawners);
+  DisplayString(", spawned ");
+  DisplayUint64(spawned);
+  DisplayString(", refused ");
+  DisplayUint64(refused);
+  DisplayString(", started ");
+  DisplayUint64(started);
+  DisplayString(", exited ");
+  DisplayUint64(exited);
+  DisplayString(", starts before their spawn ");
+  DisplayUint64(backward);
+  DisplayString("\n");
+  tot.spawned += spawned;
+  tot.refused += refused;
+  tot.started += started;
+  tot.exited += exited;
+  tot.backward += backward;
+  for (uint64_t c = 0; c < n; ++c) {
+    uint64_t* w = reinterpret_cast<uint64_t*>(&gLat[c]);
+    for (uint64_t k = 0; k < sizeof(LatBlock) / 8; ++k) OrdStore64(&w[k], 0);
+  }
+  for (uint64_t s = 0; s < kLatMaxSpawners; ++s) {
+    OrdStore64(&gLatSp[s].spawned, 0);
+    OrdStore64(&gLatSp[s].refused, 0);
+    OrdStore64(&gLatKidsExited[s].n, 0);
+  }
+}
+
+// Spawners placed so far, and on how many CPUs.
+void LatPlaced(uint64_t* placed, uint64_t* cpus) {
+  *placed = 0;
+  *cpus = 0;
+  for (uint64_t j = 0; j < gCpuCount; ++j) {
+    const uint64_t k = OrdLoad64(&gLatSpOn[j]);
+    *placed += k;
+    *cpus += k != 0;
+  }
+}
+
+// Every spawner's timed spawns so far.
+uint64_t LatSpawnedSum(uint64_t spawners) {
+  uint64_t t = 0;
+  for (uint64_t s = 0; s < spawners; ++s) t += OrdLoad64(&gLatSp[s].spawned) + OrdLoad64(&gLatSp[s].refused);
+  return t;
+}
+
+// b-all or c-again: one spawner per CPU, placed while the others are idle
+// (as StormMain): the first stays on main's CPU, each next one takes an
+// idle CPU. A CPU can still get two (an idle CPU claims late); then up to
+// kLatExtra more are spawned, one at a time, until every CPU has one (as
+// the storm's kStormHot extras). All start at one go. Main waits for every
+// spawner's end; the stall bound is on their progress (spawns made or a
+// spawner done), not on the ends alone, since one spawner's spawns can take
+// longer than the bound at many CPUs. Whether every CPU got one; the
+// spawners' count in *spawners.
+bool LatAll(const char* phase, uint64_t per, LatTotals& tot, bool& idle, uint64_t* spawners) {
+  const uint64_t n = gCpuCount;
+  idle = OthersIdle(rdtsc()) && idle;
+  for (uint64_t j = 0; j < n; ++j) OrdStore64(&gLatSpOn[j], 0);
+  OrdStore64(&gLatGo, 0);
+  OrdStore64(&gLatSpDone, 0);
+  OrdStore64(&gLatPer, per);
+  uint64_t made = 0, placed = 0, cpus = 0;
+  for (; made < n; ++made) SpawnOne(reinterpret_cast<const void*>(&LatSpawner), made);
+  for (;;) {
+    const uint64_t t0 = rdtsc();
+    for (;;) {
+      LatPlaced(&placed, &cpus);
+      if (placed >= made || rdtsc() - t0 > Ms(kLatStallMs)) break;
+      cpu_relax();
+    }
+    if (cpus >= n || placed < made || made >= n + kLatExtra) break;
+    SpawnOne(reinterpret_cast<const void*>(&LatSpawner), made);
+    ++made;
+  }
+  *spawners = made;
+  OrdStore64(&gLatGo, 1);
+  uint64_t last_done = 0, last_sum = 0, since = rdtsc();
+  for (;;) {
+    const uint64_t done = OrdLoad64(&gLatSpDone);
+    if (done >= made) break;
+    const uint64_t sum = LatSpawnedSum(made);
+    if (done != last_done || sum != last_sum) {
+      last_done = done;
+      last_sum = sum;
+      since = rdtsc();
+    } else if (rdtsc() - since > Ms(kLatStallMs)) {
+      Xchg64(&gLatAbort, 1);
+      // The spawners stop at the abort; let them end before the sums.
+      const uint64_t t1 = rdtsc();
+      while (OrdLoad64(&gLatSpDone) < made && rdtsc() - t1 < Ms(kLatStallMs)) LatYield();
+      break;
+    }
+    LatYield();
+  }
+  LatPhaseEnd(phase, made, tot, false);
+  return cpus == n;
+}
+
+[[noreturn]] void LatMain() {
+  const uint64_t n = gCpuCount;
+  bool idle = OthersIdle(rdtsc());
+  OrdStore64(&gLatBase, rdtsc());
+  const uint64_t t0 = rdtsc();
+  LatTotals tot;
+  uint64_t planned = 0;
+  // a-local: main's queue is empty, so each child stays on main's CPU and
+  // runs when main yields.
+  for (uint64_t k = 0; k < kLatOne && OrdLoad64(&gLatAbort) == 0; ++k) {
+    SpawnTimed(0);
+    LatWait(&gLatKidsExited[0].n, OrdLoad64(&gLatSp[0].spawned), true);
+  }
+  planned += kLatOne;
+  LatPhaseEnd("a-local", 1, tot, true);
+  if (n >= 2) {
+    // a-remote: a spinner keeps main's queue non-empty, so each child is
+    // handed to an idle CPU; main spins until it has exited.
+    SpawnOne(reinterpret_cast<const void*>(&LatSpinner), 0);
+    for (uint64_t k = 0; k < kLatOne && OrdLoad64(&gLatAbort) == 0; ++k) {
+      SpawnTimed(0);
+      LatWait(&gLatKidsExited[0].n, OrdLoad64(&gLatSp[0].spawned), false);
+    }
+    OrdStore64(&gLatSpinStop, 1);
+    LatWait(&gLatSpinDone, 1, true);
+    planned += kLatOne;
+    LatPhaseEnd("a-remote", 1, tot, true);
+  }
+  uint64_t per = kLatPhaseSpawns / n;
+  if (per > kLatPerCpu) per = kLatPerCpu;
+  if (per == 0) per = 1;
+  uint64_t sb = 0, sc = 0;
+  bool every = LatAll("b-all", per, tot, idle, &sb);
+  every = LatAll("c-again", per, tot, idle, &sc) && every;
+  planned += per * (sb + sc);
+  const uint64_t t1 = rdtsc();
+  DisplayString("threads: selftest7: lat: cpus ");
+  DisplayUint64(n);
+  DisplayString(", b/c spawns per spawner ");
+  DisplayUint64(per);
+  DisplayString(", spawners b ");
+  DisplayUint64(sb);
+  DisplayString(" c ");
+  DisplayUint64(sc);
+  DisplayString(", ticks per second ");
+  DisplayUint64(gTicksPerSecond);
+  DisplayString(", ms ");
+  DisplayUint64((t1 - t0) / Ms(1));
+  DisplayString("\n");
+  DisplayString("threads: selftest7: lat: TCB slots held to the end ");
+  DisplayUint64(tot.spawned);
+  DisplayString(", pages per slot ");
+  DisplayUint64(SlotPages());
+  DisplayString(", KiB ");
+  DisplayUint64(tot.spawned * SlotPages() * 4);
+  DisplayString("\n");
+#if KRAKEN_SPAWN_LAT == 2
+  DisplayString("threads: selftest7: lat: slot_spin: spins ");
+  DisplayUint64(SpawnLatSpins());
+  DisplayString(", spin ticks ");
+  DisplayUint64(kSpawnLatSpinTicks);
+  DisplayString(", a-phase alloc_tcb min ");
+  DisplayUint64(tot.a_l1a_min);
+  DisplayString("\n");
+#endif
+  Check(idle, "lat: every phase started with the other CPUs in their idle wait");
+  Check(every, "lat: b-all and c-again: a spawner on every CPU");
+  Check(OrdLoad64(&gLatAbort) == 0 && tot.spawned == planned && tot.refused == 0, "lat: every spawn accepted");
+  Check(tot.started == tot.spawned && tot.exited == tot.spawned, "lat: every child started once and exited, none lost");
+  Check(tot.l1 == tot.spawned && tot.l2 == tot.spawned, "lat: every spawn and every child timed once");
+#if KRAKEN_SPAWN_LAT == 2
+  Check(SpawnLatSpins() >= tot.spawned && tot.a_l1a_min != ~uint64_t{0} &&
+            tot.a_l1a_min >= kSpawnLatSpinTicks,
+        "lat: slot_spin: the spin on every alloc_tcb, each a-phase alloc_tcb at least the spin");
+#endif
+  DisplayString(gFailures == 0 ? "threads: selftest7 ok\n" : "threads: selftest7 FAILED\n");
+  if (gFailures != 0) reinterpret_cast<ExitFn>(const_cast<void*>(Routine(kSccRtExitProcess)))(gFailures);
+  // The unit ends when the live count reaches 0: main is the last thread.
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+#endif  // KRAKEN_SPAWN_LAT
+#if defined(KRAKEN_SLOT_EXHAUST) && KRAKEN_SLOT_EXHAUST
+/* SLOT_EXHAUST=1 (build.sh; THREAD_SELFTEST=7): the slot caches' exhaustion
+ * phase in place of the rounds, for qemu_smoke.py --thread-test 7
+ * --slot-exhaust. One taker per CPU (placed as LatAll places its spawners)
+ * takes unit slots (AllocSlot, unit, called directly: no thread_reserve
+ * count, no stack, never run) until its first refusal, all at one go. At
+ * each refusal the taker records whether one more slot and its tables were
+ * unit room (a refusal with room is early). Taker 0 is the holder: before
+ * the go it takes one slot (its cache's refill, outside the phase's counts),
+ * then takes no more until every other taker was refused, so those refusals
+ * meet a cache that holds slots. Then: the holder held a slot and every
+ * taker was refused, none early; the caches held no slot when a refusal read them
+ * (the steal before a refusal; SLOT_NEG=no_steal must fail exactly this);
+ * and every slot handed out to a cache in the phase was taken or is still
+ * cached. */
+}  // namespace
+#include "page_alloc_x64.h"  // PagesAvailableForUnit
+#include "x64_mmu.h"         // BumpPagesForUnit
+namespace {
+constexpr uint64_t kSlotxStallMs = 20000;
+uint64_t gSlotxOn[kMaxCpus];
+uint64_t gSlotxGo = 0, gSlotxHolding = 0, gSlotxDone = 0, gSlotxTaken = 0, gSlotxEarly = 0, gSlotxRefused = 0;
+
+[[noreturn]] KRAKEN_SCC_ABI void SlotxTaker(uint64_t holder_if_0) {
+  const bool holder = holder_if_0 == 0;
+  if (holder && AllocSlot(kHeader | uint64_t{1} << kHeaderLenShift, true) != nullptr) OrdStore64(&gSlotxHolding, 1);
+  Xadd64(&gSlotxOn[ThisCpuIndex()], 1);
+  while (OrdLoad64(&gSlotxGo) == 0) cpu_relax();
+  if (holder) {
+    const uint64_t since = rdtsc();
+    while (OrdLoad64(&gSlotxDone) + 1 < gCpuCount && rdtsc() - since < Ms(kSlotxStallMs)) cpu_relax();
+  }
+  uint64_t taken = 0;
+  while (AllocSlot(kHeader | uint64_t{1} << kHeaderLenShift, true) != nullptr) ++taken;
+  // The refusal: one more slot's pages and a chunk's tables (2 x 3, runtime_x64.cc) must not be unit room
+  // (the pool's, and the bump's above its floor: BumpTablesForUnit, x64_mmu.h).
+  if (PagesAvailableForUnit(SlotPages() + 6) && BumpPagesForUnit() >= 6) Xadd64(&gSlotxEarly, 1);
+  Xadd64(&gSlotxRefused, 1);
+  Xadd64(&gSlotxTaken, taken);
+  Xadd64(&gSlotxDone, 1);
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+
+[[noreturn]] void SlotxMain() {
+  const uint64_t n = gCpuCount;
+  for (uint64_t j = 0; j < n; ++j) OrdStore64(&gSlotxOn[j], 0);
+  uint64_t made = 0;
+  for (; made < n; ++made) SpawnOne(reinterpret_cast<const void*>(&SlotxTaker), made);
+  uint64_t placed = 0, cpus = 0;
+  const uint64_t t0 = rdtsc();
+  for (;;) {
+    placed = cpus = 0;
+    for (uint64_t j = 0; j < n; ++j) {
+      const uint64_t k = OrdLoad64(&gSlotxOn[j]);
+      placed += k;
+      cpus += k != 0;
+    }
+    if ((placed >= made && OrdLoad64(&gSlotxHolding) != 0) || rdtsc() - t0 > Ms(kSlotxStallMs)) break;
+    cpu_relax();
+  }
+  uint64_t r0, s0, f0, c0, h0, handed0;
+  SlotCacheCounts(&r0, &s0, &f0, &c0, &h0, &handed0);
+  OrdStore64(&gSlotxGo, 1);
+  uint64_t last = 0, since = rdtsc();
+  while (OrdLoad64(&gSlotxDone) < made) {
+    const uint64_t t = OrdLoad64(&gSlotxTaken) + OrdLoad64(&gSlotxDone);
+    if (t != last) {
+      last = t;
+      since = rdtsc();
+    } else if (rdtsc() - since > Ms(kSlotxStallMs)) {
+      break;
+    }
+    cpu_relax();
+  }
+  uint64_t refills, steals, refusals, cached_at_refusal, cached_now, handed;
+  SlotCacheCounts(&refills, &steals, &refusals, &cached_at_refusal, &cached_now, &handed);
+  const uint64_t taken = OrdLoad64(&gSlotxTaken);
+  DisplayString("threads: selftest7: slotx: takers ");
+  DisplayUint64(made);
+  DisplayString(" on cpus ");
+  DisplayUint64(cpus);
+  DisplayString(", slots taken ");
+  DisplayUint64(taken);
+  DisplayString(", refused ");
+  DisplayUint64(OrdLoad64(&gSlotxRefused));
+  DisplayString(" (early ");
+  DisplayUint64(OrdLoad64(&gSlotxEarly));
+  DisplayString("), refills ");
+  DisplayUint64(refills - r0);
+  DisplayString(", steals ");
+  DisplayUint64(steals - s0);
+  DisplayString(", refusals ");
+  DisplayUint64(refusals - f0);
+  DisplayString(", cached at a refusal ");
+  DisplayUint64(cached_at_refusal);
+  DisplayString(", cached now ");
+  DisplayUint64(cached_now);
+  DisplayString(", handed out ");
+  DisplayUint64(handed - handed0);
+  DisplayString("\n");
+  Check(OrdLoad64(&gSlotxHolding) != 0 && OrdLoad64(&gSlotxDone) == made && OrdLoad64(&gSlotxRefused) == made &&
+            OrdLoad64(&gSlotxEarly) == 0,
+        "slotx: every taker refused, none with a slot's unit room left");
+  Check(cached_at_refusal == 0, "slotx: no cache held a slot when a refusal read them");
+  Check(handed - handed0 + h0 == taken + cached_now && taken != 0,
+        "slotx: every slot handed out to a cache was taken or is still cached");
+  DisplayString(gFailures == 0 ? "threads: selftest7 ok\n" : "threads: selftest7 FAILED\n");
+  if (gFailures != 0) reinterpret_cast<ExitFn>(const_cast<void*>(Routine(kSccRtExitProcess)))(gFailures);
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+#endif  // KRAKEN_SLOT_EXHAUST
 }  // namespace
 
 KRAKEN_SCC_ABI void ThreadSelfTest7Main(SccTcb*, const SccStartBlock*) {
   const uint64_t self = ThisCpuIndex();
 #if defined(KRAKEN_SPAWN_STORM) && KRAKEN_SPAWN_STORM
   StormMain();
+#endif
+#if defined(KRAKEN_SPAWN_LAT) && KRAKEN_SPAWN_LAT
+  LatMain();
+#endif
+#if defined(KRAKEN_SLOT_EXHAUST) && KRAKEN_SLOT_EXHAUST
+  SlotxMain();
 #endif
   uint64_t burst_ok = 0, pair_ok = 0, once_ok = 0, ends_ok = 0, idle_ok = 0;
   for (uint64_t r = 0; r < 2 * kRounds && OrdLoad64(&gAbort) == 0; ++r) {

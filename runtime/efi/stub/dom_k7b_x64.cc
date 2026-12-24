@@ -87,8 +87,8 @@ bool DomGcThreadsCycle(DomK7bResult* o) {
   memset(o, 0, sizeof(*o));
   if (!DomGcTryBegin(&gK7bHeap, false)) return false;  // no release: names only
   gNVictim = gNNeverRun = gWalkErrors = 0;
-  // The first phase. The mark once: AllocSlot stores it last, so every slot below it is a
-  // TCB whose words were written before it (IsSlotTcb, ord_x64.asm). A slot handed out after
+  // The first phase. The mark once: every slot below it is mapped, and one whose state reads
+  // nonzero is a TCB whose words were written before its state (SlotPublish). A slot handed out after
   // this load is a spawn after the walk: its HOME is its spawner's ACTING (the spawn guard
   // refuses a dying one), reached through the spawner or made this cycle.
   const uint64_t base = gSlotWindowBounds[0];

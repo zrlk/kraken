@@ -98,6 +98,15 @@ constexpr uint32_t kChildren = 24;
 SccTcb* gChild[kChildren];
 uint64_t gChildN = 0, gChildProg = 0;
 
+// Slots below the mark that are published TCBs (a nonzero state): a slot a CPU's cache holds reads 0.
+uint64_t PublishedSlots() {
+  const uint64_t hi = OrdLoad64(&gSlotWindowBounds[1]);
+  uint64_t n = 0;
+  for (uint64_t s = gSlotWindowBounds[0]; s < hi; s += kSlotStride) {
+    n += OrdLoad64(reinterpret_cast<const uint64_t*>(&reinterpret_cast<const SccTcb*>(s + kTcbPrefix)->state)) != 0;
+  }
+  return n;
+}
 #if defined(KRAKEN_K7B) && KRAKEN_K7B
 DomK7bResult gK7b, gK7bNested, gK7b2, gK7b3;
 bool gK7bNestRan = true, gK7bBeginRan = true;
@@ -285,7 +294,7 @@ void DomKillSelfTestAp() {
 }
 
 KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
-  gRoot = DomRoot();
+  gRoot = DomRoot(); KRAKEN_GLIVE_ROW_RUN(me)
   DisplayString("domains: K5 kill test, CPUs ");
   DisplayUint64(gAwakeCpus);
   DisplayString(", root budget ");
@@ -455,7 +464,7 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
   OrdStore64(&gStop, 1);
   BusyMs(50);
   // 5. The spawn guard (k3).
-  uint64_t mark0 = OrdLoad64(&gSlotWindowBounds[1]);
+  uint64_t mark0 = PublishedSlots();
   bool g = DomNew(t, true, 1 << 20, &gGuardDom[0]) == kDomOk && DomNew(t, true, 1 << 20, &gGuardDom[1]) == kDomOk;
   SccTcb* ga = g ? SpawnIn(gGuardDom[0], &GuardAlloc, 6) : nullptr;
   SccTcb* gi = g ? SpawnIn(gGuardDom[1], &GuardInit, 7) : nullptr;
@@ -464,13 +473,13 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
   while (ga != nullptr && gi != nullptr && rdtsc() < end &&
          (ga->state != kThreadKilled || gi->state != kThreadKilled))
     BusyMs(5);
-  uint64_t mark2 = OrdLoad64(&gSlotWindowBounds[1]);
+  uint64_t mark2 = PublishedSlots();
   uint64_t kk[6];
   DomK5ThreadCounts(kk);
   auto* gt = reinterpret_cast<SccTcb*>(gGuardTcb & ~kColourMask);
   bool gok = ga != nullptr && gi != nullptr && ga->state == kThreadKilled && gi->state == kThreadKilled &&
              Load(&gProg[6]) == 1 && Load(&gProg[7]) == 1 && gGuardTcb != 0 && gt->state == kThreadAllocated &&
-             mark2 - mark0 == 3 * kSlotStride && kk[5] == k[5] + 2;
+             mark2 - mark0 == 3 && kk[5] == k[5] + 2;
   // Steps 3-4 for the two domains (step 1 is idempotent).
   gok = gok && DomKill(gGuardDom[0], gGuardDom[0], me) == kDomOk && DomKill(gGuardDom[1], gGuardDom[1], me) == kDomOk &&
         (gGuardDom[0]->hdr & 0xFF) == kDomDead && (gGuardDom[1]->hdr & 0xFF) == kDomDead;
@@ -1036,3 +1045,111 @@ void DomKickTests(SccTcb* me, DomRecord* t) {
   OrdStore64(&gKStop, 1);
   BusyMs(20);
 }
+
+#if defined(KRAKEN_GLIVE_ROW) && KRAKEN_GLIVE_ROW
+/* ---- GLIVE_ROW (build.sh; dom_kill_selftest_x64.h): the unit's end after a kill ----
+ * In place of the K5 self-test (DomKillSelfTestMain's first line). The unit's end is
+ * the last live thread's exit_thread (thread_x64.cc, ExitThreadIrqOff: gLive's 1 -> 0);
+ * these rows ask whether a kill lets the unit end. Main makes D under the root, spawns
+ * V in D and K in the root, and leaves by exit_thread; K waits until main has gone and
+ * V is ready, then:
+ *   a (1): V parked in D (no wake to come); K kills D; K leaves by exit_thread.
+ *   b (2): V spins in D, queued behind K (--smp 1); K yields (a fresh slice), kills D and
+ *          leaves by exit_thread at once, with no line between (a preemption there would let
+ *          the pick reap V before K's exit), so V is reaped after the last unkilled exit.
+ *   ctl (3): as a, but no kill: K unparks V, which leaves by exit_thread; then K leaves.
+ *   s (4): as a, with PARK_BOUND_US, and main also spawns S, a detached (uncounted) kernel
+ *          thread on V's CPU that spins for ever: after K's exit V's reap (the last) is at a
+ *          bound expiry in the timer interrupt, with S running and nothing else queued, so the
+ *          end waits on the forced switch (thread_x64.h, KRAKEN_DOM_END_FORCED). No trimmer
+ *          (stack_x64.cc, StackTrimmerStart): its bounded park's expiry would queue it, and its
+ *          next park's pick would end the unit without the force.
+ * Every row wants the unit's end (exit status 0, qemu_smoke --unit-end exit:0). Lines:
+ * "domains: glive row <r>: <check>: ok" (or ": FAILED"), and the progress lines below.
+ * At the file's end, so that no line above moves. */
+namespace {
+const char* const kGlRow = KRAKEN_GLIVE_ROW == 1 ? "a" : KRAKEN_GLIVE_ROW == 2 ? "b" : KRAKEN_GLIVE_ROW == 3 ? "ctl" : "s";
+DomRecord* gGlDom = nullptr;
+SccTcb* gGlV = nullptr;
+uint64_t gGlMainGone = 0, gGlVProg = 0;
+[[maybe_unused]] uint64_t gGlRelease = 0;  // ctl: V leaves at its next wake
+[[maybe_unused]] uint64_t gGlSProg = 0;  // s: the detached spinner's progress
+void GlLine(const char* what, const char* end) {
+  DisplayString("domains: glive row ");
+  DisplayString(kGlRow);
+  DisplayString(": ");
+  DisplayString(what);
+  DisplayString(end);
+}
+[[noreturn]] KRAKEN_SCC_ABI void GlV(uint64_t) {
+#if KRAKEN_GLIVE_ROW == 2
+  for (;;) Bump(&gGlVProg);  // spins in D with no routine call
+#else
+  for (;;) {
+    Bump(&gGlVProg);
+    Park()();
+    if (Load(&gGlRelease) != 0) ExitSelf();
+  }
+#endif
+}
+#if KRAKEN_GLIVE_ROW == 4
+[[noreturn]] KRAKEN_SCC_ABI void GlS(uint64_t) {
+  for (;;) Bump(&gGlSProg);  // never parks, never exits; not counted live
+}
+#endif
+bool GlVReady() {
+#if KRAKEN_GLIVE_ROW == 2
+  return Load(&gGlVProg) != 0;
+#else
+  return Load(&gGlVProg) != 0 && gGlV->state == kThreadBlocked
+#if KRAKEN_GLIVE_ROW == 4
+         && Load(&gGlSProg) != 0
+#endif
+      ;
+#endif
+}
+[[noreturn]] KRAKEN_SCC_ABI void GlK(uint64_t) {
+  uint64_t end = rdtsc() + Ms(5000);
+  while ((Load(&gGlMainGone) == 0 || !GlVReady()) && rdtsc() < end) BusyMs(5);
+  BusyMs(20);
+  const bool ready = Load(&gGlMainGone) != 0 && GlVReady();
+#if KRAKEN_GLIVE_ROW == 3
+  OrdStore64(&gGlRelease, 1);
+  if (ready) Unpark()(reinterpret_cast<uint64_t>(gGlV));
+  end = rdtsc() + Ms(2000);
+  while (ready && Load(&gGlV->exited) == 0 && rdtsc() < end) BusyMs(5);
+  GlLine("V parked in D, main gone; K unparks V, V exits by exit_thread (no kill)",
+         ready && Load(&gGlV->exited) != 0 ? ": ok\n" : ": FAILED\n");
+#elif KRAKEN_GLIVE_ROW == 2
+  GlLine(ready ? "V queued in D, main gone; K kills D and exits by exit_thread at once" : "V not ready: FAILED", "\n");
+  // A yield first (unpark self, park: both routine returns yield), so that K kills and exits
+  // early in a fresh slice: no preemption, whose pick would reap V, between the two.
+  Unpark()(reinterpret_cast<uint64_t>(Self()));
+  Park()();
+  if (ready && DomKill(gGlDom, gGlDom, Self()) == kDomOk) ExitSelf();
+  GlLine("K kills D: FAILED", "\n");
+#else
+  const DomResult r = ready ? DomKill(gGlDom, gGlDom, Self()) : kDomRefused;
+  GlLine("V parked in D, main gone; K kills D (kDomOk)", r == kDomOk ? ": ok\n" : ": FAILED\n");
+#endif
+  GlLine("K exits by exit_thread", "\n");
+  ExitSelf();
+}
+}  // namespace
+#if KRAKEN_GLIVE_ROW == 4
+SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg);  // thread_x64.cc
+#endif
+
+void DomGliveRow(SccTcb*) {
+  OrdStore64(&gApRound, ~uint64_t{0});  // the APs' k1 loop ends at once: they park (DomKickAp)
+  const bool mk = DomNew(gRoot, true, 8 << 20, &gGlDom) == kDomOk;
+  gGlV = mk ? SpawnIn(gGlDom, &GlV, 0) : nullptr;
+  SccTcb* k = gGlV != nullptr ? SpawnIn(nullptr, &GlK, 0) : nullptr;
+#if KRAKEN_GLIVE_ROW == 4
+  if (k != nullptr && KernelSpawnDetached(reinterpret_cast<const void*>(&GlS), 0) == nullptr) k = nullptr;
+#endif
+  GlLine(k != nullptr ? "D made, V and K spawned; main exits by exit_thread" : "setup FAILED", "\n");
+  OrdStore64(&gGlMainGone, 1);
+  ExitSelf();
+}
+#endif  // KRAKEN_GLIVE_ROW

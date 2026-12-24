@@ -26,9 +26,9 @@
  * to kDevMemMapsPerAlloc devices at a time, at most once for each and once
  * per translation domain, each mapping writable by its device or read-only.
  *
- * The heap budget: a creation is charged to the heap counter
- * scc_rt_alloc uses (runtime_x64.h, HeapCharge), its bytes as 16-byte
- * cells, and fails, charging nothing, if that would cross the budget.
+ * The budget: device memory's is the pool (DEVMEM_POOL_MB, build.sh), apart
+ * from the heap's (HEAP_MB, runtime_x64.h): a creation or a buffer takes
+ * pool memory only, and fails, taking nothing, when the pool cannot serve it.
  */
 #ifndef KRAKEN_EFI_DEVMEM_X64_H_
 #define KRAKEN_EFI_DEVMEM_X64_H_
@@ -145,7 +145,7 @@ DmarDomain* DevMemDeviceDomain(uint64_t h);
    to `align`, created for the device `dev`. Returns the memory's address, or
    0, creating nothing, if dev is not a device handle, bytes is 0, align is
    not a power of two of at most kDevMemMaxAlign, the pool cannot serve it,
-   the record table is full, or the charge would cross the heap budget. */
+   or the record table is full. */
 KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t align);
 
 /* scc_rt_devmem_map (slot 15): maps the whole allocation that starts at
@@ -184,10 +184,10 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus);
    and zeroed; only the cells' pages are ever mapped for a device. Its bus
    word, and the token of a lend, is the cells' address.
    - scc_rt_ln_try (18): 1, having reserved a buffer of k cells for dev
-     (the pool taken and the heap budget charged now, so ln_new cannot
-     fail), or 0, reserving nothing: dev is not a device handle with a
-     translation domain, k is 0 or too large, or the pool or the budget
-     cannot take it (a buffer takes no entry in the creations' table).
+     (the pool taken now, so ln_new cannot fail), or 0, reserving
+     nothing: dev is not a device handle with a translation domain, k is 0
+     or too large, or the pool cannot take it (a buffer takes no entry in
+     the creations' table).
    - scc_rt_ln_new (19): the cells of a buffer ln_try reserved for (dev, k);
      without one the unit ends with a fault frame (WeakCore: a program
      reaches lnNew only after lnTry said nonzero). Vouched: maps the cells
@@ -202,8 +202,8 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus);
      with a fault frame unless dev is the device the buffer was made for.
    - scc_rt_take_back (22): ends the lend whose token is `token` (the device
      can no longer reach the cells on return, as unmap) and returns the
-     same cells, with what the device wrote. Not charged to the heap budget
-     (the buffer was charged once, at ln_try). The unit ends with a fault frame unless token is a lent
+     same cells, with what the device wrote. Takes nothing from the pool
+     (the buffer was taken once, at ln_try). The unit ends with a fault frame unless token is a lent
      buffer's and k its cell count. Vouched: no unmap; the device keeps its
      mapping (it may no longer write by contract).
    - scc_rt_devmap_o (23): maps the buffer at q read-only for dev and

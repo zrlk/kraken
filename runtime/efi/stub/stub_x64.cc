@@ -174,13 +174,13 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   uint64_t kabi_offset = 0, kabi_vaddr = 0;
   bool have_kabi = false, have_entry = false;
   // The one executable segment (the GC reader records one code range).
-  uint64_t code_vaddr = 0, code_filesz = 0, n_code = 0;
+  uint64_t code_vaddr = 0, code_filesz = 0, n_code = 0, wpages = 0;  // wpages: the bump's writable pages
   for (uint16_t i = 0; i < phnum; ++i) {
     if (u32(ph(i)) != kPtLoad) continue;
     uint32_t flags = u32(ph(i) + 4);
     uint64_t offset = u64(ph(i) + 8), vaddr = u64(ph(i) + 16);
     uint64_t filesz = u64(ph(i) + 32), memsz = u64(ph(i) + 40);
-    uint64_t p_align = u64(ph(i) + 48);
+    uint64_t p_align = u64(ph(i) + 48); if ((flags & kPfW) != 0) wpages += (memsz + kPage - 1) / kPage;
     if (offset % kPage != 0 || vaddr % kPage != 0 || vaddr < hi) {
       return RefuseRawUnit("a PT_LOAD segment is not page aligned or overlaps another");
     }
@@ -230,7 +230,7 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   if (kUnitWindowBase % align != 0) {
     return RefuseRawUnit("its alignment is larger than the unit window's");
   }
-  uint64_t base = kUnitWindowBase - lo;
+  uint64_t base = kUnitWindowBase - lo; if (wpages + (hi - lo) / 0x200000 + (hi - lo) / 0x40000000 + 4 + KRAKEN_LOAD_BUMP_NEG > BumpPagesForUnit()) return RefuseRawUnit("the boot bump cannot hold its writable pages and their page tables");
   gRawUnitLoaded = true;
   DisplayString("raw unit mapped at ");
   DisplayUint64(kUnitWindowBase);
@@ -2240,6 +2240,9 @@ void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit) {
   *slab_limit = *slab + pages * 4096;
 }
 
+// An AP's early slab, in pages (SetupStacksAndTables).
+constexpr size_t kApSlabPages = 10;
+
 void SetupStacksAndTables(Cpu& cpu) {
   if (gCurrentGDTSize + 2 > kGdtPages * 0x1000 / 8) {
     PANIC("GDT too big.");
@@ -2302,13 +2305,14 @@ void SetupStacksAndTables(Cpu& cpu) {
   // coloured references to it work. TCBs are not here: each is in a slot of
   // the slot window, mapped when it is handed out (runtime_x64.cc,
   // AllocSlot).
-  // The BSP runs the unit, so its heap slab is the whole heap budget
-  // (HEAP_MB): scc_rt_alloc charges every object to the budget with at least
-  // one cell (16 bytes) per 16 bytes it takes, so the budget's heap abort
-  // always comes before the slab runs out. The slab is the start of S, the
-  // small-object heap (heap_x64.h: whole 1 GiB slots, mapped once with 2 MiB
-  // pages here, before WakeupAPs). The other CPUs run no unit; their slabs
-  // stay small, 4 KiB-mapped from the bump, until the per-CPU blocks.
+  // The BSP runs the unit, so its heap slab is the heap budget (HEAP_MB)
+  // less the APs' early slabs (HeapCarveApSlabs, once the CPU count is
+  // known): there is no counter, scc_rt_alloc moves a slab by 16 bytes per
+  // source unit and its limit is the crossing (runtime_x64.h). The slab is
+  // the start of S, the small-object heap (heap_x64.h: whole 1 GiB slots,
+  // mapped once with 2 MiB pages here, before WakeupAPs). The other CPUs run
+  // no unit; their slabs stay small (kApSlabPages, 4 KiB-mapped from the
+  // bump), each its share of the budget, until the per-CPU blocks.
   if (cpu.is_bsp) {
     constexpr uint64_t kHeapBytes = uint64_t{KRAKEN_HEAP_MB} << 20;
 #if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
@@ -2320,7 +2324,7 @@ void SetupStacksAndTables(Cpu& cpu) {
 #endif
     cpu.small_alloc_slab_limit = cpu.small_alloc_slab + kHeapBytes;
   } else {
-    AllocEarlySlab(10, &cpu.small_alloc_slab, &cpu.small_alloc_slab_limit);
+    AllocEarlySlab(kApSlabPages, &cpu.small_alloc_slab, &cpu.small_alloc_slab_limit);
   }
   cpu.small_alloc_slab_start = cpu.small_alloc_slab;
 }
@@ -2330,6 +2334,20 @@ void SetupStacksAndTables(Cpu& cpu) {
 // in gApicIds. In xAPIC mode an x2APIC id above 254 is skipped (it does
 // not fit ICR high 31:24); in x2APIC mode every id is kept. A CPU beyond
 // kMaxCpus is skipped.
+/* The heap budget has no counter (runtime_x64.h): each CPU's slab is a share
+   of HEAP_MB. Once SetupApLapics has counted the CPUs and given each AP its
+   early slab, and before any unit runs, the APs' slabs come out of the BSP's
+   (index 0): its limit moves down by (gCpuCount - 1) * kApSlabPages pages. */
+void HeapCarveApSlabs() {
+  const uint64_t ap_bytes = uint64_t{gCpuCount - 1} * kApSlabPages * 4096;
+  Cpu& b = gCpus[0];
+  if (!b.is_bsp) PANIC("heap: CPU 0 is not the BSP");
+  if (ap_bytes >= static_cast<uint64_t>(b.small_alloc_slab_limit - b.small_alloc_slab)) {
+    PANIC("heap: HEAP_MB is not above the APs' early slabs");
+  }
+  b.small_alloc_slab_limit -= ap_bytes; KRAKEN_PHASE_COLOUR_AP_SLABS(ap_bytes)  // PHASE_COLOURS: the APs' slabs from it
+}
+
 void SetupApLapics() {
   const uint8_t* pmax = (uint8_t*)gMadt + gMadt->header.length;
   const uint8_t* p = (uint8_t*)gMadt + sizeof(MADT);
@@ -2826,7 +2844,7 @@ void Handoff() {
   // Before anything is mapped uncached: the LAPIC, the ECAM ranges and
   // device BARs all are.
   ProgramPat();
-  MapWriteCombining(reinterpret_cast<uint64_t>(video_base), video_size);
+  MapWriteCombining(reinterpret_cast<uint64_t>(video_base), video_size); CheckRamTypes(0, true);
   // The 2 MiB frames over every conventional block (frame_alloc_x64.h):
   // after InitMMU fixed the bump's block and MirrorLowerHalf, ProgramPat and
   // MapWriteCombining made the maps final (IdentityMappedWriteBack reads
@@ -2862,6 +2880,7 @@ void Handoff() {
   ConfigureBspLapic();
   SetupCommonTables();
   SetupApLapics(); KRAKEN_LINE_CPUS_SETUP() BootCarveReport();
+  HeapCarveApSlabs();
   MirrorSelfTest(reinterpret_cast<uint64_t>(gCpus[0].small_alloc_slab_start));
   LowerBumpSelfTest();
   FinishCommonTables();
@@ -3054,7 +3073,7 @@ extern "C" void CpuEntryPoint(Cpu* self) {
 #if defined(KRAKEN_END_HOLD_TEST) && KRAKEN_END_HOLD_TEST >= 3
     KRAKEN_END_HOLD_TEST_AP()  // END_HOLD_TEST=3/4: CPU 1 holds the IOMMU's lock across the unit's end
 #endif
-    KRAKEN_LINE_STOP_TEST_AP() KRAKEN_SMP_AP_JOIN(self) } else {
+    KRAKEN_LINE_STOP_TEST_AP() CheckRamTypes(self->index, false); KRAKEN_SMP_AP_JOIN(self) } else {
     //SV(&self);
     //bfi::DisplayString(">>>>>>>> bsp entry point <<<<<<<<<");
     DisplayString("BSP entry point\n");

@@ -104,10 +104,10 @@
 
 struct TimerEntry;  // x64.h: an entry of a CPU's deadline queue
 
-/* scc's Layout.maxThreads (Scc/Config.lean): scc_rt_thread_reserve counts
-   spawns and takes the `threads` abort past it, as on Linux (until
-   thread_max removes reserve). */
-constexpr uint64_t kSccMaxThreads = 1023;
+/* scc's Layout.maxThreads (Scc/Config.lean, 1023) does not bind bare metal:
+   scc_rt_thread_reserve takes no abort, and more than 1023 spawns run beyond
+   what the certified source semantics describes. Linux keeps its cap; here a
+   spawn memory refuses takes `threads` (alloc_tcb, thread_init). */
 /* scc's abort code for a thread that cannot be created (AbortKind.threads). */
 constexpr uint64_t kAbortThreads = 5;
 
@@ -173,7 +173,7 @@ uint64_t ThreadYields();
    slot and a class-0 stack, started at entry(arg) like a spawned thread
    (no unit routine made it), runnable, counted live. For the tests that
    need a second thread beside a unit (THREAD_COMPUTE, build.sh). */
-SccTcb* KernelSpawn(const void* entry, uint64_t arg);
+SccTcb* KernelSpawn(const void* entry, uint64_t arg, bool counted = true);  // counted: in gLive (a unit thread's end waits)
 /* The calling thread binds a handler (rebind, line_x64.cc): it becomes a
    driver, for the unit's run. */
 void ThreadMarkDriver();
@@ -886,6 +886,54 @@ void DtrReport();
 #define KRAKEN_DTR_TICK(c, pc)
 #define KRAKEN_DTR_REPORT()
 #define KRAKEN_DTR_PLACE(c)
+#endif
+
+/* scc_rt_thread_reserve's count (thread_x64.cc): kept only in the images
+   whose self-tests check its return (thread, timer 3, dom 5); elsewhere 1.
+   THREAD_NEG=reserve_cap (24, build.sh): the old cap's abort past 1023. */
+#if (defined(KRAKEN_THREAD_SELFTEST) && KRAKEN_THREAD_SELFTEST != 0) || \
+    (defined(KRAKEN_TIMER_SELFTEST) && KRAKEN_TIMER_SELFTEST == 3) || \
+    (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 5)
+#define KRAKEN_RESERVE_COUNT_DECL uint64_t gReserved = 0;
+#define KRAKEN_RESERVE_COUNT() (Xadd64(&gReserved, 1) + 1)
+#else
+#define KRAKEN_RESERVE_COUNT_DECL
+#define KRAKEN_RESERVE_COUNT() uint64_t{1}
+#endif
+#if defined(KRAKEN_THREAD_NEG) && KRAKEN_THREAD_NEG == 24
+#define KRAKEN_RESERVE_CAP(i) \
+  if ((i) > 1023) UnitAbort(kAbortThreads, UnitReturnAddress());
+#else
+#define KRAKEN_RESERVE_CAP(i)
+#endif
+
+/* DOMAINS: the unit's end, due since a reap on c took the live-thread count to 0 (Reap sets
+   Cpu::end_due): acted on at c's pick, after the drain and the pick (Schedule, ScheduleIdle,
+   ThreadsApIdle, DomPickOrSelf). Every reap site is one of them or ends in one (DomParkKilled
+   in Schedule). A reap in an interrupt (BoundExpire, DrainWakes) on a CPU whose running thread
+   stays (an uncounted kernel thread, nothing better queued) is forced to a pick by
+   KRAKEN_DOM_END_FORCED in the switch tests of ThreadPreemptCheck and ThreadYieldAtReturn, beside
+   KRAKEN_STOP_FORCED: the preemption (ThreadPreempted -> DomPickOrSelf) or, inside a routine,
+   the reschedule flag's yield at its return. Status 0, as
+   the last live thread's exit (ExitThreadIrqOff); interrupts masked, as there, and
+   SccRtExitProcess moves to the kernel stack itself. At the header's end, so no line moves.
+   GLIVE_NEG=reap_untested (1, build.sh; test-only): Reap never sets end_due (the old bare
+   decrement), so GLIVE_ROW=b must hang again. GLIVE_NEG=end_unforced (2; test-only): end_due is
+   not forced, so GLIVE_ROW=s (V's reap at a bound expiry under a detached spinner) must hang. */
+#ifndef KRAKEN_GLIVE_NEG
+#define KRAKEN_GLIVE_NEG 0
+#endif
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#define KRAKEN_DOM_END_DUE(c) \
+  if ((c).end_due != 0) SccRtExitProcess(0);
+#if KRAKEN_GLIVE_NEG == 2
+#define KRAKEN_DOM_END_FORCED(c)
+#else
+#define KRAKEN_DOM_END_FORCED(c) && (c).end_due == 0
+#endif
+#else
+#define KRAKEN_DOM_END_DUE(c)
+#define KRAKEN_DOM_END_FORCED(c)
 #endif
 
 #endif  // KRAKEN_EFI_THREAD_X64_H_

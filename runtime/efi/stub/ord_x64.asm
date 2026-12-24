@@ -25,6 +25,7 @@
 
         bits    64
         default rel
+TCB_STATE_ORD   equ 304    ; SccTcb::state, IsSlotTcb's state test (smp_ord_x64.h checks 304 as TCB_STATE)
         section .text
         global SpinAcquire32
         global SpinRelease32
@@ -252,10 +253,12 @@ PteFillLink:
 ; IsSlotTcb(rdi: a, a ThreadId without its colour): 1 if a is the TCB of a
 ; slot AllocSlot has handed out, kTcbPrefix (0x100) bytes into a slot below
 ; the high-water mark, else 0 (runtime_x64.cc, gSlotWindowBounds; the
-; constants are checked there). The mark is one MOV, so a caller's later
+; constants are checked there), and published: its state word (TCB_STATE_ORD)
+; nonzero (SlotPublish stores it last; a slot below the mark that a CPU's
+; slot cache holds reads 0). The mark is one MOV, so a caller's later
 ; reads of the TCB come after it (reads are not reordered with other reads,
-; Intel SDM Vol. 3A (253668-090US) §11.2.2); AllocSlot stores it last.
-; [0] is never written.
+; Intel SDM Vol. 3A (253668-090US) §11.2.2); a refill stores it once the
+; chunk's pages are mapped (SlotChunkPublish). [0] is never written.
 IsSlotTcb:
   xor eax, eax
   cmp rdi, [rel gSlotWindowBounds]
@@ -265,7 +268,13 @@ IsSlotTcb:
   mov ecx, edi
   and ecx, 0x3FFF
   cmp ecx, 0x100
-  sete al
+  jne .no
+  cmp qword [rdi + TCB_STATE_ORD], 0
+%ifndef KRAKEN_SLOT_NEG_NO_STATE
+  setne al
+%else
+  mov eax, 1  ; SLOT_NEG=no_state_test (build.sh, a test build): the state test skipped
+%endif
 .no:
   ret
 

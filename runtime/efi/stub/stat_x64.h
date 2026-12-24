@@ -10,6 +10,14 @@
 // read while another CPU bumps it may be behind, as with the shared counts
 // before. STAT_NEG=1 (build.sh, a test build) reads CPU 0's block only, the
 // negative control.
+//
+// Where the thread can move between StatCpu() and the write (interrupts on,
+// not pinned: PSt()'s counts and maxima, the K5 kill, hand-off, trim, spawn-lat
+// and refused-unmap blocks), the caller writes the named block with a locked
+// Xadd64 (a maximum: a Cas64 loop) instead: if the thread has moved, the write
+// lands in another CPU's block and loses no count, and only then is that line
+// shared. Two StatCpu() calls in one function may name different blocks; the
+// sum is the same.
 
 #ifndef KRAKEN_EFI_STAT_X64_H_
 #define KRAKEN_EFI_STAT_X64_H_
@@ -45,9 +53,11 @@ static inline void StatMax(uint64_t* c, uint64_t v) {
   IrqRestore(rflags);
 }
 static inline uint64_t StatLoad(const uint64_t* c) { return OrdLoad64(c); }
-// The sum over the kStatCpus blocks of field f.
+// The sum over the first kStatCpus blocks of field f. Every block array has
+// kMaxCpus entries (each CPU writes its own, StatCpu()), STAT_NEG=1 included:
+// only the readers stop at kStatCpus.
 template <class Block>
-uint64_t StatSum(const Block (&blocks)[kStatCpus], uint64_t Block::*f) {
+uint64_t StatSum(const Block (&blocks)[kMaxCpus], uint64_t Block::*f) {
   uint64_t n = 0;
   for (uint32_t i = 0; i < kStatCpus; ++i) n += StatLoad(&(blocks[i].*f));
   return n;

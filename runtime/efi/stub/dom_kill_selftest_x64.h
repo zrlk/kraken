@@ -37,4 +37,14 @@ void DomKickTests(SccTcb* me, DomRecord* t);
 #define KRAKEN_KICK_TESTS(me, t) DomKickTests(me, t);
 #define KRAKEN_KICK_AP() DomKickAp();
 
+/* GLIVE_ROW (build.sh, with DOM_SELFTEST=3; test-only): the unit's-end-after-a-kill
+   rows in place of the K5 self-test, from DomKillSelfTestMain's first line (at
+   dom_kill_selftest_x64.cc's end). Never returns: main leaves by exit_thread. */
+#if defined(KRAKEN_GLIVE_ROW) && KRAKEN_GLIVE_ROW
+[[noreturn]] void DomGliveRow(SccTcb* me);
+#define KRAKEN_GLIVE_ROW_RUN(me) DomGliveRow(me);
+#else
+#define KRAKEN_GLIVE_ROW_RUN(me)
+#endif
+
 #endif  // KRAKEN_EFI_DOM_KILL_SELFTEST_X64_H_

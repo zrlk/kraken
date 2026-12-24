@@ -73,8 +73,17 @@ uint64_t gPoolLockIf = 0;
 // (the self-tests print it).
 uint64_t gPoolLockThreadStackIf = 0;
 #endif
-// Totals over every thread, for the report (atomic, relaxed).
-uint64_t gMoves = 0, gTier2Moves = 0, gCommits = 0, gCommitPages = 0, gResPages = 0;
+// Totals over every thread, for the report: one block per CPU (stat_x64.h), each field
+// bumped only with Xadd64 on the block of the CPU that names it (a thread that moves CPUs
+// between naming it and the add still adds exactly once), read as a sum (SSum). held_pages
+// and reused_pages: StackMapKeep's comment.
+struct alignas(64) StackStat {
+  uint64_t moves, tier2_moves, commits, commit_pages, res_pages, held_pages, reused_pages, spare;
+};
+static_assert(sizeof(StackStat) == 64, "one line per CPU");
+StackStat gStackStat[kMaxCpus];
+StackStat* SSt() { return &gStackStat[StatCpu()]; }
+uint64_t SSum(uint64_t StackStat::*f) { return StatSum(gStackStat, f); }
 // Ranges zeroed when handed out again (StackPoolTake), their bytes, the TSC
 // ticks the zeroing took in all and at most once (atomic, relaxed).
 // Per CPU (stat_x64.h): StackPoolTake zeroes after Unlock, in a routine, so
@@ -399,14 +408,14 @@ void Store(uint64_t a, uint64_t v) { *reinterpret_cast<uint64_t*>(a) = v; }
 bool Commit(SccTcb* tcb, SccThreadStack* ts, uint64_t lo, bool map = true) {
   if (lo >= ts->committed_lo) return true;
   uint64_t pages = (ts->committed_lo - lo) / kPage;
-  if (map && !KRAKEN_T2_MAP_RANGE(lo, ts->committed_lo)) return false;
+  KRAKEN_BUMP_NEG_ARM() if (map && !KRAKEN_T2_MAP_RANGE(lo, ts->committed_lo)) return false;
   ts->committed_lo = lo;
   tcb->stack_limit = lo + kRawStackMargin;
   ++ts->commits;
   ts->commit_pages += pages;
-  Xadd64(&gCommits, 1);
-  Xadd64(&gCommitPages, pages);
-  Xadd64(&gResPages, pages);
+  Xadd64(&SSt()->commits, 1);
+  Xadd64(&SSt()->commit_pages, pages);
+  Xadd64(&SSt()->res_pages, pages);
   return true;
 }
 
@@ -556,8 +565,8 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
   tcb->stack_limit = tier2 ? ts->committed_lo + kRawStackMargin : nb + kSccTcbHeadroom;
   ts->move.state = kStackMoveNone;
   ++ts->moves;
-  Xadd64(&gMoves, 1);
-  if (tier2) Xadd64(&gTier2Moves, 1);
+  Xadd64(&SSt()->moves, 1);
+  if (tier2) Xadd64(&SSt()->tier2_moves, 1);
   out[0] = delta;
   out[1] = base;
   out[2] = size;
@@ -596,7 +605,7 @@ bool ReleaseThreadStack(SccTcb* t) {
   if (ts->reserve_lo != 0) {
     uint64_t pages = (ts->reserve_hi - ts->committed_lo) / kPage; KRAKEN_DOM_T2_REFUND(t, ts->reserve_hi - ts->committed_lo)
     StackResKeep(ts->committed_lo, ts->reserve_hi);
-    Xadd64(&gResPages, 0 - pages);
+    Xadd64(&SSt()->res_pages, 0 - pages);
     GiveBackReservation(ts->reserve_lo);
     ts->reserve_lo = ts->reserve_hi = ts->committed_lo = 0;
   } else if (!StackPoolRelease(t->stack_base, t->stack_top - t->stack_base)) {
@@ -648,11 +657,11 @@ StackCounts StackGetCounts() {
   c.lock_thread_stack_if = OrdLoad64(&gPoolLockThreadStackIf);
 #endif
   Unlock();
-  c.reservation_pages = OrdLoad64(&gResPages); StackHeldCounts(&c);
-  c.moves = OrdLoad64(&gMoves);
-  c.tier2_moves = OrdLoad64(&gTier2Moves);
-  c.commits = OrdLoad64(&gCommits);
-  c.commit_pages = OrdLoad64(&gCommitPages);
+  c.reservation_pages = SSum(&StackStat::res_pages); StackHeldCounts(&c);
+  c.moves = SSum(&StackStat::moves);
+  c.tier2_moves = SSum(&StackStat::tier2_moves);
+  c.commits = SSum(&StackStat::commits);
+  c.commit_pages = SSum(&StackStat::commit_pages);
   return c;
 }
 
@@ -781,12 +790,11 @@ bool StackSelfTestRelease(SccTcb* t) {
 
 /* No stack-window entry goes from present to not present (stack_x64.h,
    Translations). Held pages: mapped in the window and committed by nothing; they stay taken
-   from the page allocator (unit pages, outside the reserve) and charged to no domain. Updated with
-   Xadd64 and read with OrdLoad64 (StackMapKeep runs both under the pool's lock, from
-   StackPoolTake, and outside it, from a tier-2 thread's commit). */
+   from the page allocator (unit pages, outside the reserve) and charged to no domain. Counted in
+   StackStat's held_pages (and reused_pages), with Xadd64 on this CPU's block and read as the sum
+   over the blocks (StackMapKeep runs both under the pool's lock, from StackPoolTake, and outside
+   it, from a tier-2 thread's commit). */
 namespace {
-uint64_t gHeldPages = 0;
-uint64_t gReusedPages = 0;
 #if KRAKEN_THREAD_SELFTEST == 4
 uint64_t gMapKeepFailAt = 0;  // the self-test's undo: the page whose allocation fails, or 0
 #endif
@@ -803,7 +811,7 @@ uint64_t gMapKeepFailAt = 0;  // the self-test's undo: the page whose allocation
 bool StackMapKeep(uint64_t lo, uint64_t hi) {
   uint64_t missing = 0;
   for (uint64_t va = lo; va < hi; va += kPage) missing += IsMapped4k(va) ? 0 : 1;
-  if (!PagesAvailableForUnit(missing)) return false;
+  if (!PagesAvailableForUnit(missing) || (missing != 0 && !BumpTablesForUnit(lo, hi - lo))) return false;
   uint64_t mapped = 0, taken = 0;  // pages mapped fresh; held pages zeroed and taken
   for (uint64_t va = hi; va > lo;) {
     va -= kPage;
@@ -822,14 +830,14 @@ bool StackMapKeep(uint64_t lo, uint64_t hi) {
     }
 #endif
     if (pa == 0) {
-      Xadd64(&gHeldPages, mapped);
+      Xadd64(&SSt()->held_pages, mapped);
       return false;
     }
     Map4kPage(va, pa, PageType::kWriteBack);
     ++mapped;
   }
-  Xadd64(&gHeldPages, 0 - taken);
-  Xadd64(&gReusedPages, taken);
+  Xadd64(&SSt()->held_pages, 0 - taken);
+  Xadd64(&SSt()->reused_pages, taken);
   return true;
 }
 
@@ -843,15 +851,15 @@ void StackResKeep(uint64_t lo, uint64_t hi) {
     if (pa != 0) PageFree(pa);
   }
 #elif KRAKEN_THREAD_NEG == 18
-  Xadd64(&gHeldPages, (hi - lo) / kPage - 1);
+  Xadd64(&SSt()->held_pages, (hi - lo) / kPage - 1);
 #else
-  Xadd64(&gHeldPages, (hi - lo) / kPage);
+  Xadd64(&SSt()->held_pages, (hi - lo) / kPage);
 #endif
 }
 
 void StackHeldCounts(StackCounts* c) {
-  c->held_pages = OrdLoad64(&gHeldPages);
-  c->reused_pages = OrdLoad64(&gReusedPages); KRAKEN_T2_CAP_COUNTS(c)
+  c->held_pages = SSum(&StackStat::held_pages);
+  c->reused_pages = SSum(&StackStat::reused_pages); KRAKEN_T2_CAP_COUNTS(c)
 }
 
 #if KRAKEN_THREAD_SELFTEST == 4
@@ -880,11 +888,11 @@ bool StackSelfTestKeepUndo() {
   uint64_t lo = res + kPage, hi = lo + 4 * kPage;
   bool ok = true;
   for (uint64_t va = lo; va < hi; va += kPage) ok = ok && !IsMapped4k(va);
-  uint64_t h0 = OrdLoad64(&gHeldPages);
+  uint64_t h0 = SSum(&StackStat::held_pages);
   gMapKeepFailAt = lo + kPage;
   ok = !KRAKEN_T2_UNDO_MAP(lo, hi) && ok;
   gMapKeepFailAt = 0;
-  ok = ok && OrdLoad64(&gHeldPages) == h0 + 2 && !IsMapped4k(lo) && !IsMapped4k(lo + kPage) &&
+  ok = ok && SSum(&StackStat::held_pages) == h0 + 2 && !IsMapped4k(lo) && !IsMapped4k(lo + kPage) &&
        IsMapped4k(lo + 2 * kPage) && IsMapped4k(lo + 3 * kPage);
   if (ok) {
     Store(lo + 2 * kPage, 0x5a5a5a5a5a5a5a5a);
@@ -892,37 +900,37 @@ bool StackSelfTestKeepUndo() {
   }
   ok = KRAKEN_T2_UNDO_MAP(lo, hi) && ok;
   for (uint64_t va = lo; va < hi; va += kPage) ok = ok && IsMapped4k(va);
-  ok = ok && OrdLoad64(&gHeldPages) == h0 && Load(lo + 2 * kPage) == 0 && Load(lo + 3 * kPage + 8) == 0;
+  ok = ok && SSum(&StackStat::held_pages) == h0 && Load(lo + 2 * kPage) == 0 && Load(lo + 3 * kPage + 8) == 0;
   uint64_t lo2 = hi, hi2 = lo2 + 4 * kPage;
   ok = KRAKEN_T2_UNDO_MAP(lo2 + 2 * kPage, hi2) && ok;
   StackResKeep(lo2 + 2 * kPage, hi2);
-  uint64_t h1 = OrdLoad64(&gHeldPages), r1 = OrdLoad64(&gReusedPages);
+  uint64_t h1 = SSum(&StackStat::held_pages), r1 = SSum(&StackStat::reused_pages);
   ok = ok && h1 == h0 + 2;
   gMapKeepFailAt = lo2 + kPage;
   ok = !KRAKEN_T2_UNDO_MAP(lo2, hi2) && ok;
   gMapKeepFailAt = 0;
-  ok = ok && OrdLoad64(&gHeldPages) == h1 && OrdLoad64(&gReusedPages) == r1 && !IsMapped4k(lo2) &&
+  ok = ok && SSum(&StackStat::held_pages) == h1 && SSum(&StackStat::reused_pages) == r1 && !IsMapped4k(lo2) &&
        !IsMapped4k(lo2 + kPage) && IsMapped4k(lo2 + 2 * kPage) && IsMapped4k(lo2 + 3 * kPage);
   ok = KRAKEN_T2_UNDO_MAP(lo2, hi2) && ok;
-  ok = ok && OrdLoad64(&gHeldPages) == h0 && OrdLoad64(&gReusedPages) == r1 + 2;
+  ok = ok && SSum(&StackStat::held_pages) == h0 && SSum(&StackStat::reused_pages) == r1 + 2;
   StackResKeep(lo, hi2);
   GiveBackReservation(res);
-  return ok && OrdLoad64(&gHeldPages) == h0 + 8;
+  return ok && SSum(&StackStat::held_pages) == h0 + 8;
 }
 #endif
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 /* The held-stack cap, DOMAINS (build.sh HELD_STACK_CAP, in bytes; DomainInit reserves it in the
    root's budget, domain_x64.cc): the tier-2 stack pages mapped fresh in the stack window, each
    counted once. Only rule L's trim unmaps a window page, and it takes the page off this count as
-   it takes it off gHeldPages (TrimOne, KRAKEN_TRIM_CAP_GIVE), so each counted page stays either
-   committed in a live reservation (gResPages) or held (gHeldPages): t2 cap pages = reservation
+   it takes it off held_pages (TrimOne, KRAKEN_TRIM_CAP_GIVE), so each counted page stays either
+   committed in a live reservation (res_pages) or held (held_pages): t2 cap pages = reservation
    pages + held pages, provided no tier-1 pool commit failed part way (StackMapKeep keeps that
    commit's pages held, and the pool's pages are not counted here). Taking a held page does not change the count; a
-   page that leaves the window must leave this count as it leaves gHeldPages. Updated with Xadd64
-   and read with OrdLoad64, as gHeldPages. */
+   page that leaves the window must leave this count as it leaves held_pages. One global word (a
+   cap: HeldCapTake compares Xadd64's result), updated with Xadd64 and read with OrdLoad64. */
 namespace {
 uint64_t gT2CapPages = 0;
-uint64_t gT2CapRefusals = 0;
+uint64_t gT2CapSaid = 0;  // 1 once a refusal printed the cap line: read first, so only the first refusals write it
 
 /* n more pages under the cap: Xadd64 returns the count before the add; over the cap, the add is
    undone, the first refusal prints the cap line, and the take is refused. Two takes racing near
@@ -932,11 +940,11 @@ bool HeldCapTake(uint64_t n) {
   uint64_t old = Xadd64(&gT2CapPages, n);
 #if KRAKEN_THREAD_NEG == 21
   (void)old;
-  (void)gT2CapRefusals;
+  (void)gT2CapSaid;
 #else
   if (old + n > KRAKEN_HELD_STACK_CAP / kPage) {
     Xadd64(&gT2CapPages, 0 - n);
-    if (Xadd64(&gT2CapRefusals, 1) == 0) {
+    if (OrdLoad64(&gT2CapSaid) == 0 && Xchg64(&gT2CapSaid, 1) == 0) {
       DisplayString("stack: held-stack cap ");
       DisplayUint64(KRAKEN_HELD_STACK_CAP);
       DisplayString(" bytes reached, a tier-2 commit refused\n");
@@ -1005,7 +1013,7 @@ void TrimPark() {  // park through its slot entry (gKabi), which saves what the 
 namespace {
 SccTcb* gTrimmer = nullptr;           // set once, before the unit's threads run
 uint64_t gTrimPending = 0;            // 1 once a release asked for a pass (Xchg64); 0 at a pass's start
-uint64_t gTrims = 0, gTrimPages = 0;  // reservations trimmed, their pages: the trimmer's (Xadd64), read with OrdLoad64
+struct alignas(64) TrimStat { uint64_t trims, pages; }; TrimStat gTrimStat[kMaxCpus];  // reservations trimmed, their pages: per CPU (stat_x64.h; Xadd64 on the trimming CPU's block), summed
 
 /* Under the lock: the oldest trimmed reservation if every CPU flushed since its batch's tag (rule L, end), else 0.
    Taking from the newer batch means the older one is flushed too (tags only grow): the two merge. This CPU gates
@@ -1045,7 +1053,7 @@ bool TrimOne() {
   for (uint64_t va = r + kReservationBytes - kPage; va > r && IsMapped4k(va); va -= kPage) {
     if (KRAKEN_TLB_NEG_trim_partial && !IsMapped4k(va - kPage)) break;  // the NEG: the lowest mapped page stays
     TrimFree(Unmap4kPage(va), va == r + kReservationBytes - kPage);
-    KRAKEN_TRIM_CAP_GIVE(Xadd64(&gHeldPages, KRAKEN_TLB_NEG_trim_count ? 0 : 0 - uint64_t{1}));  // TLB_NEG (build.sh)
+    KRAKEN_TRIM_CAP_GIVE(Xadd64(&SSt()->held_pages, KRAKEN_TLB_NEG_trim_count ? 0 : 0 - uint64_t{1}));  // TLB_NEG (build.sh)
     ++n;
   }
   Lock();
@@ -1056,8 +1064,8 @@ bool TrimOne() {
   ++gResTrimEnd;
   gResTrimBusy = 0;
   Unlock();
-  Xadd64(&gTrims, n != 0 ? 1 : 0);
-  Xadd64(&gTrimPages, n);
+  Xadd64(&gTrimStat[StatCpu()].trims, n != 0 ? 1 : 0);
+  Xadd64(&gTrimStat[StatCpu()].pages, n);
   return true;
 }
 
@@ -1072,7 +1080,7 @@ bool TrimOne() {
 }  // namespace
 
 void StackTrimmerStart() {
-#if KRAKEN_THREAD_SELFTEST != 4 && KRAKEN_TLB_SELFTEST != 2  // test-only: these self-tests run without the trimmer
+#if KRAKEN_THREAD_SELFTEST != 4 && KRAKEN_TLB_SELFTEST != 2 && KRAKEN_GLIVE_ROW != 4  // test-only: these self-tests (and GLIVE_ROW=s: its bounded parks would wake a CPU's pick) run without the trimmer
   gTrimmer = KernelSpawnDetached(reinterpret_cast<const void*>(&StackTrimmerMain), 0);
 #endif
 }
@@ -1082,8 +1090,8 @@ void StackTrimKick() {
   if (Xchg64(&gTrimPending, 1) == 0) ThreadUnparkTcb(gTrimmer);
 }
 
-uint64_t StackTrims() { return OrdLoad64(&gTrims); }
-uint64_t StackTrimPages() { return OrdLoad64(&gTrimPages); }
+uint64_t StackTrims() { return StatSum(gTrimStat, &TrimStat::trims); }
+uint64_t StackTrimPages() { return StatSum(gTrimStat, &TrimStat::pages); }
 
 /* TLB_SELFTEST=1 (tlb_selftest_x64.cc: taken before the unit's exit, printed at the stack report): one trim
    pass, and under the lock the ring's state: the trimmed ranges and their mapped pages, the free ones and theirs,
@@ -1099,7 +1107,7 @@ StackTlbRingState StackTlbRing() {
       (i < gResTrimEnd ? trimmed_mapped : free_mapped) += IsMapped4k(va) ? 1 : 0;
   }
   const StackTlbRingState s = {{gResTrimEnd - gResHead, trimmed_mapped, gResTail - gResTrimEnd, free_mapped,
-                                gResTrimBusy, OrdLoad64(&gHeldPages), gResTrimReuses, gResMade, gResLive,
+                                gResTrimBusy, SSum(&StackStat::held_pages), gResTrimReuses, gResMade, gResLive,
                                 gResSelfGates}};
   Unlock();
   return s;

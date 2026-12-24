@@ -16,7 +16,7 @@
 #include "thread_x64.h"  // the thread routines, ThreadsAddMain, ThreadReport
 #include "page_alloc_x64.h"  // PageAlloc, PageAllocForUnit, PagesAvailableForUnit
 #include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
-#include "x64_mmu.h"  // Map4kPage
+#include "x64_mmu.h"  // Map4kPage, BumpTablesForUnit
 #include "ord_x64.h"  // SpinAcquireIrq32, SpinReleaseIrq32: the slot lock
 #include "heap_x64.h"  // KRAKEN_HEAP_END
 #if KRAKEN_GC_DUMP
@@ -42,24 +42,9 @@ constexpr unsigned kHeaderLenBits = 28;
 #endif
 static_assert(KRAKEN_HEAP_MB >= 1 && KRAKEN_HEAP_MB < 4096);
 
-// The heap counter's words, extern "C" so that runtime.asm names them:
-// HeapCharge (runtime_x64.h) is assembler there, with no call inside: one
-// read of the budget, then the LOCK CMPXCHG loop on the use.
-extern "C" uint64_t gHeapUse, gHeapCells;
-uint64_t gHeapUse = 0;  // cells
-uint64_t gHeapCells = (uint64_t{KRAKEN_HEAP_MB} << 20) / 16;
-static_assert(sizeof gHeapUse == 8 && sizeof gHeapCells == 8, "runtime.asm's qwords");
-// HeapCharge(rcx: cells) -> al (Microsoft x64, as every C++ call here):
-// true and use += cells if use + cells stays within the budget; else false
-// and nothing charged. Any CPU: the charge is one locked instruction
-// (11.2.2), retried from the value a failed one read.
 static_assert(offsetof(Cpu, small_alloc_slab) == 0x30 && offsetof(Cpu, small_alloc_slab_limit) == 0x38, "SccRtAllocFast's gs offsets");
 static_assert(kHeaderNShift == 8 && kHeaderNBits == 14 && kHeaderMShift == 22 && kHeaderMBits == 14 && kHeaderLenShift == 36 && kHeaderLenBits == 28, "SccRtAllocFast's header fields");
-static_assert(KRAKEN_HEAP_MB < 4096 && uint64_t{4096} << 20 >> 4 < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 is never within the budget");
-
-uint64_t HeapUse() { return OrdLoad64(&gHeapUse); }
-uint64_t HeapBudget() { return OrdLoad64(&gHeapCells); }
-void HeapSetBudget(uint64_t cells) { OrdStore64(&gHeapCells, cells); }
+static_assert(KRAKEN_HEAP_MB < 4096 && uint64_t{4096} << 20 >> 4 < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 never fits a slab");
 
 /* Calls fn(a0, a1, a2) on this CPU's kernel stack and never returns
    (runtime.asm). */
@@ -176,36 +161,37 @@ static const char* AbortMessage(uint64_t k) {
    as scc's allocator lays it out (Scc/Lower/Runtime.lean, allocF): the k*m
    trace words, the header h | k << len, then the k*n scalar words; the
    result is the base, the first scalar word. Bump-allocated from the current
-   CPU's small_alloc_slab, never freed, and zeroed, as scc requires. Each
-   object takes a multiple of 16 bytes, as scc's 16-byte cells do. u is the
-   allocation's source units, added to the heap counter (HeapCharge) as
-   scc's allocator adds them. As in scc's allocator, k >= 2^lenBits or u
-   crossing the budget is the heap abort (UnitAbort, code 2). scc promises
-   that an object takes at most 16 bytes per source unit (Scc/Lower/
-   Runtime.lean, allocF: the counter is also its arena's cursor); one that
-   takes more breaks the routine's contract (UnitFault). The CPU that runs
-   the unit has a slab of the whole budget (SetupStacksAndTables), so the
-   slab's limit is never reached first; it stays checked. Per CPU and not
-   atomic: nothing else allocates from this CPU's slab. */
+   CPU's small_alloc_slab, never freed, and zeroed, as scc requires. u is the
+   allocation's source units: the slab moves by 16u, as scc's allocator moves
+   its arena's cursor (Scc/Lower/Runtime.lean, allocF: the counter is also
+   its arena's cursor), so the slabs are the heap budget and there is no
+   counter: the BSP's slab is HEAP_MB less the APs' early slabs
+   (HeapCarveApSlabs, stub_x64.cc), and each AP's is its own share. As in
+   scc's allocator, k >= 2^lenBits or 16u past the slab's limit is the heap
+   abort (UnitAbort, code 2). scc promises that an object takes at most 16
+   bytes per source unit; one that takes more breaks the routine's contract
+   (UnitFault). Per CPU and not atomic: nothing else allocates from this
+   CPU's slab. */
 extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
   // TODO: small_alloc_slab is probably not right here.
   uint64_t ret = UnitReturnAddress();
-  if (k >= (uint64_t{1} << kHeaderLenBits) || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {
+  // u >= 2^59: 16u does not fit, and no slab holds it.
+  if (k >= (uint64_t{1} << kHeaderLenBits) || u >= (uint64_t{1} << 59) || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {
     UnitAbort(kAbortHeap, ret);
   }
   uint64_t n = (h >> kHeaderNShift) & ((uint64_t{1} << kHeaderNBits) - 1);
   uint64_t m = (h >> kHeaderMShift) & ((uint64_t{1} << kHeaderMBits) - 1);
   uint64_t trace_bytes = 8 * k * m;
   uint64_t bytes = (8 * (1 + k * (n + m)) + 15) & ~uint64_t{15};
-  if (bytes > 16 * u) {  // u <= the budget (HeapCharge), so 16 * u fits
+  if (bytes > 16 * u) {  // u < 2^59, so 16 * u fits
     UnitFault(kSccRtAlloc, ret, "the object takes more than 16 bytes per source unit");
   }
   uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
   uint64_t limit = readgsqword(offsetof(Cpu, small_alloc_slab_limit));
-  if (bytes > limit - slab) {
-    PANIC("scc_rt_alloc: the small alloc slab is exhausted");
+  if (slab > limit || 16 * u > limit - slab) {  // the budget crossed
+    UnitAbort(kAbortHeap, ret);
   }
-  writegsqword(offsetof(Cpu, small_alloc_slab), slab + bytes);
+  writegsqword(offsetof(Cpu, small_alloc_slab), slab + 16 * u);
   uint64_t* words = reinterpret_cast<uint64_t*>(slab);
   for (uint64_t i = 0; i < bytes / 8; ++i) words[i] = 0;
   words[trace_bytes / 8] = h | (k << kHeaderLenShift);
@@ -234,15 +220,16 @@ KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
    (thread_x64.h). A wake from another CPU would need an IPI (SMP; no caller
    does that yet). */
 /* The slot window's start and its high-water mark: the end of the last
-   slot AllocSlot has handed out (so [0], [1] bound every TCB). AllocSlot
-   raises the mark, SlotPublish's last store, only once the slot's pages are
-   mapped and its TCB set up, and slots are handed out in order under one
-   lock, so every slot below the mark is mapped and set up.
-   The readers are NASM: IsSlotTcb (ord_x64.asm), slot 4's entry and
-   SccRtUnpark (smp_ord_x64.asm). Each loads the mark with one MOV and only
-   then the TCB, so the TCB's words are read after the mark (reads are not
-   reordered with other reads, Intel SDM Vol. 3A 11.2.2). [0] is never
-   written. Telling live threads apart (an exited thread's
+   chunk of slots AllocSlot's refills have taken (so [0], [1] bound every
+   TCB). A refill raises the mark (SlotChunkPublish) only once the chunk's
+   pages are mapped, and chunks are taken in order under one lock, so every
+   slot below the mark is mapped and zero-filled. A slot below the mark is a
+   TCB once SlotPublish has stored its state, last: a slot a CPU's cache
+   still holds reads state 0. The readers are NASM: IsSlotTcb (ord_x64.asm),
+   slot 4's entry and SccRtUnpark (smp_ord_x64.asm). Each loads the mark
+   with one MOV, then the state, and only then the TCB's other words, so
+   they are read after both (reads are not reordered with other reads, Intel
+   SDM Vol. 3A 11.2.2). [0] is never written. Telling live threads apart (an exited thread's
    slot passes too) is the slot's live bit, with the thread table (slots are never reused). */
 extern "C" uint64_t gSlotWindowBounds[2];
 uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
@@ -857,22 +844,117 @@ constexpr uint64_t SccHeader(uint64_t kind, uint64_t n, uint64_t m) {
 constexpr uint64_t kMainTcbHeader =
     SccHeader(kHeaderKindPinned, kSccTcbFieldBytes / 8, 0) | uint64_t{1} << kHeaderLenShift;
 
+extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
+
 namespace {
-// Slots handed out: slot i is at kSlotWindowBase + i * kSlotStride. Taken in
-// order under gSlotLock, with interrupts masked on the CPU that holds it.
+// Slots handed out to the caches: slot i is at kSlotWindowBase + i *
+// kSlotStride. Taken in order, in chunks, under gSlotLock, with interrupts
+// masked on the CPU that holds it.
 uint64_t gSlotsHandedOut = 0;
 uint32_t gSlotLock = 0;
 constexpr uint64_t kSlotCount = kSlotWindowBytes / kSlotStride;
 // Page-table pages one slot's mapping may need at most (a PDPT, a page
-// directory and a page table, from AllocatePages: the bump, counted among
-// the free pages the reserve is measured against).
-constexpr uint64_t kSlotTablePages = 3;
+// directory and a page table). They come from the bump, not the page pool:
+// a unit's request takes them first (BumpTablesForUnit) or is refused.
+constexpr uint64_t kSlotTablePages = 3;  // still kept free in the pool too
+// A refill's most slots (K), and the table pages a chunk of them may need
+// (it may cross one boundary of each table level).
+constexpr uint64_t kSlotChunk = 64;
+constexpr uint64_t kChunkTablePages = 2 * kSlotTablePages;
+constexpr uint64_t kNoSlot = ~uint64_t{0};
+static_assert(kSlotCount <= (uint64_t{1} << 32), "a slot index fits 32 bits");
 
 struct SlotLock {
   SlotLock() : rflags(SpinAcquireIrq32(&gSlotLock)) {}
   ~SlotLock() { SpinReleaseIrq32(&gSlotLock, rflags); }
   uint64_t rflags;
 };
+struct IrqOff {
+  IrqOff() : flags(IrqSaveCli()) {}
+  ~IrqOff() { IrqRestore(flags); }
+  uint64_t flags;
+};
+
+/* A CPU's slot cache, on its own line: range packs the slots it holds,
+   [next, end), next in bits 0-31 and end in 32-63. Its owner pops from next
+   and another CPU takes one from end (SlotSteal), each by LOCK CMPXCHG of
+   the whole word, so the two never hand out one slot twice; only the owner
+   refills it, and only when it is empty (no steal writes an empty word),
+   with a plain store. Slot indices only grow, so a stale word never matches
+   again. Every slot in a cache was paid for as a unit request (its pages
+   came from PageAllocForUnit), so a unit spawn never pops a slot whose
+   pages came from the reserve. The counts are the owner's (plain). */
+struct alignas(64) SlotCache {
+  uint64_t range;
+  uint64_t refills, steals, refusals, cached_at_refusal;
+};
+SlotCache gSlotCache[kMaxCpus];
+
+uint64_t SlotPop(SlotCache& c) {
+  uint64_t r = OrdLoad64(&c.range);
+  while ((r & 0xFFFFFFFF) < (r >> 32)) {
+    const uint64_t o = Cas64(&c.range, r, r + 1);
+    if (o == r) return r & 0xFFFFFFFF;
+    r = o;
+  }
+  return kNoSlot;
+}
+
+uint64_t SlotSteal(SlotCache& c) {
+  uint64_t r = OrdLoad64(&c.range);
+  while ((r & 0xFFFFFFFF) < (r >> 32)) {
+    const uint64_t o = Cas64(&c.range, r, r - (uint64_t{1} << 32));
+    if (o == r) return (r >> 32) - 1;
+    r = o;
+  }
+  return kNoSlot;
+}
+
+// The slots every cache holds now (a sum of the words read one by one).
+uint64_t SlotCachedSum() {
+  uint64_t n = 0;
+  for (SlotCache& c : gSlotCache) {
+    const uint64_t r = OrdLoad64(&c.range);
+    n += (r >> 32) - (r & 0xFFFFFFFF);
+  }
+  return n;
+}
+
+/* A refill's slot count: K while memory is plentiful, tapered to at most
+   the unit room over 4 N pages (N the CPUs started) once it is not, so the
+   caches together hold at most about a quarter of the room left at their
+   refills; 0 when not even one slot's pages and tables are unit room. */
+uint64_t SlotRefillCount(uint64_t pages) {
+  const uint64_t n = gCpuCount > 1 ? gCpuCount : 1;
+  uint64_t k = kSlotChunk;
+  while (k > 1 && !PagesAvailableForUnit(4 * n * k * pages)) k /= 2;
+  while (k > 0 && !PagesAvailableForUnit(k * pages + kChunkTablePages)) k /= 2;
+  return k;
+}
+
+/* The refill's slot count once its chunk's page tables are the unit's: k,
+   clamped to the window as map_chunk clamps it, if BumpTablesForUnit
+   (x64_mmu.h) found or took every table [first, first + k) needs; 0 if the
+   bump refused them (no refill: the request steals, or a unit's is
+   refused). Under gSlotLock, first being gSlotsHandedOut. */
+uint64_t SlotRefillTables(uint64_t first, uint64_t k) {
+  if (k > kSlotCount - first) k = kSlotCount - first;
+  return k != 0 && BumpTablesForUnit(kSlotWindowBase + first * kSlotStride, k * kSlotStride) ? k : 0;
+}
+
+// One slot's pages: unit pages, or, for `reserve`, the kernel's (which may
+// use the reserve). All or none: a page the cache race refused gives back
+// the ones taken.
+bool SlotPagesTake(uint64_t* pa, uint64_t pages, bool reserve) {
+  for (uint64_t k = 0; k < pages; ++k) {
+    pa[k] = reserve ? PageAlloc() : PageAllocForUnit();
+    if (pa[k] == 0) {
+      for (uint64_t j = 0; j < k; ++j) PageFree(pa[j]);
+      return false;
+    }
+  }
+  return true;
+}
 }  // namespace
 
 uint64_t SlotPages() {
@@ -883,42 +965,92 @@ SccTcb* AllocSlot(uint64_t header, bool unit) {
   // The TCB and the kernel's stack state (stack_x64.h) after the prefix.
   uint64_t pages = SlotPages();
   if (pages * 4096 > kSlotStride) PANIC("a TCB with its stack state does not fit a slot");
-  SlotLock lock;
-  uint64_t i = gSlotsHandedOut;
-  if (i >= kSlotCount) {
-    if (unit) return nullptr;
-    PANIC("AllocSlot: the slot window is full");
-  }
-  // All or none: a unit request asks for all its pages before it changes anything.
-  if (unit && !PagesAvailableForUnit(pages + kSlotTablePages)) return nullptr;
-  uint64_t slot = kSlotWindowBase + i * kSlotStride;
-  uint64_t pa[kSlotStride / 4096];
-  for (uint64_t k = 0; k < pages; ++k) {
-    pa[k] = unit ? PageAllocForUnit() : PageAlloc();
-    if (pa[k] == 0) {
-      // Only a unit request (PageAlloc PANICs instead): another CPU's
-      // cache took pages since the check (page_alloc_x64.h): give back what
-      // this took, and refuse.
-      if (!unit) PANIC("AllocSlot: no page");
-      for (uint64_t j = 0; j < k; ++j) PageFree(pa[j]);
-      return nullptr;
+  KRAKEN_SPAWN_LAT_SPIN();  // SPAWN_LAT=slot_spin only (runtime_x64.h)
+  IrqOff off;               // the pop and the publication on one CPU
+  const uint32_t me = ThisCpuIndex();
+  SlotCache& c = gSlotCache[me];
+  uint64_t i = SlotPop(c);
+  if (i == kNoSlot) {
+    SlotLock lock;
+    // Map `want` slots from gSlotsHandedOut on and raise the mark past them:
+    // the number mapped (a page race may stop it early). The pages came
+    // zeroed. A slot page is never freed (slots are not reused), so its
+    // identity mapping is never handed out again.
+    auto map_chunk = [&](uint64_t want, bool reserve) -> uint64_t {
+      const uint64_t first = gSlotsHandedOut;
+      if (want > kSlotCount - first) want = kSlotCount - first;
+      uint64_t made = 0;
+      for (; made < want; ++made) {
+        const uint64_t slot = kSlotWindowBase + (first + made) * kSlotStride;
+        uint64_t pa[kSlotStride / 4096];
+        if (!SlotPagesTake(pa, pages, reserve)) break;
+        for (uint64_t k = 0; k < pages; ++k) Map4kPage(slot + 4096 * k, pa[k], PageType::kWriteBack);
+      }
+      if (made != 0) {
+        gSlotsHandedOut = first + made;  // read only under gSlotLock
+        SlotChunkPublish(kSlotWindowBase + (first + made) * kSlotStride);
+      }
+      return made;
+    };
+    if (gSlotsHandedOut >= kSlotCount) {
+      if (!unit) PANIC("AllocSlot: the slot window is full");
+    } else if (const uint64_t first = gSlotsHandedOut, made = map_chunk(SlotRefillTables(first, SlotRefillCount(pages)), false); made != 0) {
+      // This cache's new chunk, the first slot for this request.
+      OrdStore64(&c.range, (first + made) << 32 | (first + 1));
+      ++c.refills;
+      i = first;
+    }
+    // No unit room for a refill: one slot from another CPU's cache. Under the
+    // lock no refill completes meanwhile, so a refusal below means every cache
+    // was empty when this pass read it.
+#if !(defined(KRAKEN_SLOT_NEG) && KRAKEN_SLOT_NEG == 1)  // SLOT_NEG=no_steal: skipped
+    for (uint32_t j = 0; i == kNoSlot && j < kMaxCpus; ++j) {
+      if (j != me) i = SlotSteal(gSlotCache[j]);
+      if (i != kNoSlot) ++c.steals;
+    }
+#endif
+    if (i == kNoSlot) {
+      ++c.refusals;
+      const uint64_t held = SlotCachedSum();
+      if (held > c.cached_at_refusal) c.cached_at_refusal = held;
+      if (unit) return nullptr;
+      // A kernel request: one slot whose pages may come from the reserve, never cached.
+      const uint64_t first = gSlotsHandedOut;
+      if (first >= kSlotCount) PANIC("AllocSlot: the slot window is full");
+      if (map_chunk(1, true) == 0) PANIC("AllocSlot: no page");
+      i = first;
     }
   }
-  // Mapped in the slot window, in every colour alias (the lower half is
-  // mirrored), so every CPU sees them; the pages came zeroed. A slot page
-  // is never freed (slots are not reused), so its identity mapping is
-  // never handed out again.
-  for (uint64_t k = 0; k < pages; ++k) Map4kPage(slot + 4096 * k, pa[k], PageType::kWriteBack);
-  auto* t = reinterpret_cast<SccTcb*>(slot + kTcbPrefix);
-  gSlotsHandedOut = i + 1;  // read only under gSlotLock
-  // The TCB's words, then the mark: only now may the slot test take it.
-  // SlotPublish (smp_ord_x64.asm) stores the header at t - 8, self,
-  // state = kThreadAllocated, saved = kSavedNone and rq = {}, then the
-  // mark, all plain stores in that order, so a CPU that loads the new mark
-  // and then reads t sees them (the slot test, then ThreadUnparkTcb). Every
+  auto* t = reinterpret_cast<SccTcb*>(kSlotWindowBase + i * kSlotStride + kTcbPrefix);
+  // The TCB's words, then its state: only now may the slot test take it.
+  // SlotPublish (smp_ord_x64.asm) stores the header at t - 8, self, saved =
+  // kSavedNone and rq = {}, then state = kThreadAllocated, all plain stores
+  // in that order, so a CPU that loads the mark, then the nonzero state, and
+  // then reads t sees them (the slot test, then ThreadUnparkTcb). Every
   // other word of the TCB and its stack state is the pages' zero fill.
-  SlotPublish(t, header, slot + kSlotStride);
+  SlotPublish(t, header);
   return t;
+}
+
+/* The slot caches' counts (SLOT_EXHAUST and SPAWN_LAT images print them). */
+void SlotCacheCounts(uint64_t* refills, uint64_t* steals, uint64_t* refusals, uint64_t* cached_at_refusal,
+                     uint64_t* cached_now, uint64_t* handed_out) {
+  *refills = *steals = *refusals = *cached_at_refusal = 0;
+  for (const SlotCache& c : gSlotCache) {
+    *refills += c.refills;
+    *steals += c.steals;
+    *refusals += c.refusals;
+    if (c.cached_at_refusal > *cached_at_refusal) *cached_at_refusal = c.cached_at_refusal;
+  }
+  *cached_now = SlotCachedSum();
+  *handed_out = gSlotsHandedOut;
+}
+
+/* The first slot this CPU's cache holds and has not published, or 0 (the
+   slot self-test's probe: the slot test must refuse it). */
+uint64_t SlotCachePeek() {
+  const uint64_t r = OrdLoad64(&gSlotCache[ThisCpuIndex()].range);
+  return (r & 0xFFFFFFFF) < (r >> 32) ? kSlotWindowBase + (r & 0xFFFFFFFF) * kSlotStride + kTcbPrefix : 0;
 }
 
 SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
@@ -985,19 +1117,20 @@ void EnterThread(SccTcb* tcb) {
 /* THREAD_SELFTEST=1 (build.sh), after main's slot and before its thread
    runs: main's TCB is at kTcbPrefix into its slot with main's header; then
    10 000 kernel slots (AllocSlot), each with a different header: each TCB
-   at kTcbPrefix into the slot after the previous one, the first after the
-   last slot handed out before (so they are disjoint and in order), its
-   header at tcb - 8 and its kernel record set up; the high-water mark
-   refuses the next TCB before AllocSlot and takes it after,
-   and refuses the slot's start, its second word, tcb + 8 and the next
-   slot's TCB; each mapped page of a slot is a page of the page allocator's
-   block (a word written through the slot reads back through the page's
-   identity address), and the last mapped word came zeroed; every 97th TCB
-   is unparked through slot 4's entry and through SccRtUnpark in colour
-   i mod 8. Then the page allocator's count grew by exactly the slots'
-   pages, and one unit slot (PageAllocForUnit) is handed out with the
-   reserve untouched. A line per check, then "threads: slot self-test ok"
-   (or FAILED); returns, and the unit runs. */
+   at kTcbPrefix into a slot above the previous one (this CPU's cache hands
+   out slots in order, and a refill's chunk lies above every slot handed out
+   before it), its header at tcb - 8 and its kernel record set up; the
+   high-water mark refuses the next TCB before AllocSlot and takes it after,
+   and refuses the slot's start, its second word and tcb + 8; the next slot
+   the cache holds, mapped and below the mark, is refused until published;
+   each mapped page of a slot is a page of the page allocator's block (a
+   word written through the slot reads back through the page's identity
+   address), and the last mapped word came zeroed; every 97th TCB is
+   unparked through slot 4's entry and through SccRtUnpark in colour i mod
+   8. Then the page allocator's count grew by exactly the pages of the slots
+   handed out to caches, and one unit slot (PageAllocForUnit) is handed out
+   with the reserve untouched. A line per check, then "threads: slot
+   self-test ok" (or FAILED); returns, and the unit runs. */
 void ThreadSlotSelfTest(SccTcb* main) {
   constexpr uint64_t kN = 10000;
   constexpr uint64_t kC = uint64_t{1} << kColourShift;
@@ -1026,8 +1159,11 @@ void ThreadSlotSelfTest(SccTcb* main) {
                  header_of(main) == kMainTcbHeader && main->self == m &&
                  main->state == kThreadRunnable && main->saved == kSavedFull));
   uint64_t bad_layout = 0, bad_header = 0, bad_mark = 0, bad_pages = 0, bad_unpark = 0;
-  // The last TCB handed out before the loop: main's, or a kernel thread's spawned after it (rule L's trimmer).
-  uint64_t prev = OrdLoad64(&gSlotWindowBounds[1]) - kSlotStride + kTcbPrefix;
+  uint64_t probes = 0, bad_probe = 0, chunks = 0;
+  const uint64_t handed0 = gSlotsHandedOut, cached0 = SlotCachedSum();
+  // The previous TCB this loop took (0 before the first): this CPU's cache hands out slots in order, and a
+  // refill's chunk lies above every slot handed out before it.
+  uint64_t prev = 0;
   for (uint64_t i = 0; i < kN; ++i) {
     const uint64_t next = OrdLoad64(&gSlotWindowBounds[1]) + kTcbPrefix;
     bad_mark += IsSlotTcb(next) ? 1 : 0;  // not handed out yet
@@ -1036,17 +1172,23 @@ void ThreadSlotSelfTest(SccTcb* main) {
     SccTcb* t = AllocSlot(h, false);
     const uint64_t a = reinterpret_cast<uint64_t>(t);
     const uint64_t slot = a - kTcbPrefix;
-    bad_layout += a == next && a == prev + kSlotStride && slot % kSlotStride == 0 && t->self == a &&
+    chunks += prev != 0 && a != prev + kSlotStride ? 1 : 0;
+    bad_layout += (prev == 0 || a > prev) && slot % kSlotStride == 0 && t->self == a &&
                           t->state == kThreadAllocated && t->saved == kSavedNone &&
                           t->rq.left == nullptr && t->rq.right == nullptr && t->rq.weight == 0
                       ? 0
                       : 1;
     bad_header += header_of(t) == h ? 0 : 1;
-    bad_mark += OrdLoad64(&gSlotWindowBounds[1]) == slot + kSlotStride &&
+    bad_mark += OrdLoad64(&gSlotWindowBounds[1]) >= slot + kSlotStride &&
                         IsSlotTcb(a) && !IsSlotTcb(slot) && !IsSlotTcb(slot + 8) &&
-                        !IsSlotTcb(a + 8) && !IsSlotTcb(a + kSlotStride)
+                        !IsSlotTcb(a + 8)
                     ? 0
                     : 1;
+    // The next slot this CPU's cache holds: mapped, below the mark, not published, so not a TCB.
+    if (const uint64_t q = SlotCachePeek(); q != 0) {
+      ++probes;
+      bad_probe += q < OrdLoad64(&gSlotWindowBounds[1]) && !IsSlotTcb(q) ? 0 : 1;
+    }
     bad_pages += *reinterpret_cast<volatile uint64_t*>(slot + pages * 4096 - 8) == 0 ? 0 : 1;
     for (uint64_t k = 0; k < pages; ++k) {
       const uint64_t va = slot + 4096 * k;
@@ -1073,23 +1215,47 @@ void ThreadSlotSelfTest(SccTcb* main) {
     }
     prev = a;
   }
-  fails += say("10000 slots: each TCB at slot + 256, after the previous slot, set up", bad_layout);
+  fails += say("10000 slots: each TCB at slot + 256, below the mark, after the previous slot, set up", bad_layout);
   fails += say("10000 slots: each header at tcb - 8", bad_header);
   fails += say("10000 slots: the mark takes a TCB only once handed out, refuses its slot's start, "
-               "slot + 8, tcb + 8 and the next TCB",
+               "slot + 8 and tcb + 8",
                bad_mark);
+  DisplayString("threads: slot cache probes ");
+  DisplayUint64(probes);
+  DisplayString(", chunks after the first ");
+  DisplayUint64(chunks);
+  DisplayString("\n");
+  fails += say("10000 slots: a slot the cache holds, below the mark, is not a TCB until published",
+               probes != 0 ? bad_probe : 1);
   fails += say("10000 slots: mapped pages of the page allocator's block, zeroed", bad_pages);
   fails += say("10000 slots: unpark through slot 4's entry and the routine, every colour",
                bad_unpark);
   const PageAllocCounts c1 = PageAllocGetCounts();
-  fails += say("page allocator: allocs grew by the slots' pages exactly",
-               c1.allocs - c0.allocs == kN * pages && c1.frees == c0.frees ? 0 : 1);
+  const uint64_t handed1 = gSlotsHandedOut;
+  DisplayString("threads: allocs ");
+  DisplayUint64(c1.allocs - c0.allocs);
+  DisplayString(", frees ");
+  DisplayUint64(c1.frees - c0.frees);
+  DisplayString(", handed out ");
+  DisplayUint64(handed1 - handed0);
+  DisplayString(", cached before ");
+  DisplayUint64(cached0);
+  DisplayString(", after ");
+  DisplayUint64(SlotCachedSum());
+  DisplayString("\n");
+  fails += say("page allocator: allocs grew by the pages of the slots handed out to caches exactly",
+               c1.allocs - c0.allocs == (handed1 - handed0) * pages &&
+                       cached0 + (handed1 - handed0) - SlotCachedSum() == kN &&
+                       c1.frees == c0.frees
+                   ? 0
+                   : 1);
   SccTcb* u = AllocSlot(kMainTcbHeader, true);
   const PageAllocCounts c2 = PageAllocGetCounts();
   fails += say("a unit slot: handed out from unit pages, after the others",
-               u != nullptr && reinterpret_cast<uint64_t>(u) == prev + kSlotStride &&
+               u != nullptr && reinterpret_cast<uint64_t>(u) > prev &&
                        header_of(u) == kMainTcbHeader && IsSlotTcb(reinterpret_cast<uint64_t>(u)) &&
-                       c2.unit_refused == c1.unit_refused && c2.allocs - c1.allocs == pages
+                       c2.unit_refused == c1.unit_refused &&
+                       c2.allocs - c1.allocs == (gSlotsHandedOut - handed1) * pages
                    ? 0
                    : 1);
   DisplayString("threads: slots handed out ");
@@ -1140,3 +1306,17 @@ void FillUnitKabiFor(SccUnitKabi* table, bool dom) {
   (void)dom;
   FillUnitKabi(table);
 }
+
+#if defined(KRAKEN_SPAWN_LAT) && KRAKEN_SPAWN_LAT == 2
+#include "stat_x64.h"  // StatCpu, StatSum: the spins, per CPU
+namespace {
+struct alignas(64) SpawnLatStat { uint64_t spins, spare[7]; };
+SpawnLatStat gSpawnLatStat[kMaxCpus];  // Xadd64 on the spinning CPU's block (no lock held)
+}  // namespace
+uint64_t SpawnLatSpins() { return StatSum(gSpawnLatStat, &SpawnLatStat::spins); }
+// At AllocSlot's entry, before the cache pop: a fixed spin, counted.
+void SpawnLatSpin() {
+  for (const uint64_t s0 = rdtsc(); rdtsc() - s0 < kSpawnLatSpinTicks;) cpu_relax();
+  Xadd64(&gSpawnLatStat[StatCpu()].spins, 1);
+}
+#endif

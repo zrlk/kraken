@@ -567,9 +567,22 @@ struct Cpu {
   /// OrdLoad64. Last, on a line of its own, so that no offset above moves.
   alignas(64) uint64_t phase_ack;
   /// The generation for which this CPU's running thread must still be
-  /// checkpointed (0: none). Set in the round's function, cleared at the
-  /// thread's switch-out; both on this CPU, interrupts masked.
+  /// checkpointed (0: none). Set in the round's function, cleared at the switch-out, on this
+  /// CPU, interrupts masked (OrdStore64); read by the flipper's wait (OrdLoad64).
   uint64_t ckpt_pending;
+  /// DRIVE_POLICY=in-cycle (phase_x64.cc): the latest generation this CPU put off
+  /// acknowledging (the CPU is pending while it exceeds phase_ack), its mid-block
+  /// residue still to drive to a stop, and the residue thread it runs now (or
+  /// null). All written only by this CPU, interrupts masked; phase_defer_gen is
+  /// also read by the flipper (OrdLoad64).
+  uint64_t phase_defer_gen, residue_n;
+  const void* residue_cur;
+#endif
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  /// DOMAINS (thread_x64.cc, Reap): set when a reap on this CPU took the live-thread count to 0
+  /// (the unit's end is due); acted on at this CPU's next pick (DomEndDue: SccRtExitProcess(0)).
+  /// Written and read only by this CPU, interrupts masked. Last, so that no offset above moves.
+  uint64_t end_due;
 #endif
 };
 static_assert(offsetof(Cpu, index) == 36 && offsetof(Cpu, lapic_id) == 40, "the fields keep their offsets");

@@ -176,15 +176,15 @@ EFI_STATUS InitMMU(EFI_MEMORY_DESCRIPTOR* map, UINTN memory_map_size, UINTN desc
 }
 
 namespace {
-// Nonzero while AllocatePages, Map4kPage or Unmap4kPage runs on any CPU:
-// none is reentrant (PageAllocatorBusy; no fault handler maps pages since
-// stacks are committed by the check, stack_x64.h). A count, not a lock: the
-// mutual exclusion of page-table changes is gMmuLock (below).
-uint64_t gMmuBusy = 0;
-struct MmuBusyScope {
-  MmuBusyScope() { Xadd64(&gMmuBusy, 1); }
-  ~MmuBusyScope() { Xadd64(&gMmuBusy, ~uint64_t{0}); }
-};
+// No busy count: AllocatePages, Map4kPage, Unmap4kPage and the bump's
+// table takes once raised one word every CPU wrote (two locked adds per
+// call) for PageAllocatorBusy, which nothing read. None of them is
+// reentrant: no fault handler maps pages, since stacks are committed by
+// the check (stack_x64.h). The mutual exclusion of page-table changes is
+// gMmuLock (below); the bump's takes are a Cas64.
+// These lines stand in for the count's, so that no PANIC line below moves.
+//
+//
 
 // The page-table lock. Every change to the page tables (a new table at
 // any level, a split large page, a leaf written or cleared) is made under
@@ -286,10 +286,10 @@ uint64_t RamBytes() {
   return pages * 0x1000;
 }
 
-bool PageAllocatorBusy() { return OrdLoad64(&gMmuBusy) != 0; }
+// (PageAllocatorBusy, removed with the count: it had no caller.)
 
 uint64_t AllocatePages(uint64_t pages) {
-  MmuBusyScope busy;
+  // (no busy count: removed, above)
   // The block InitMMU chose is all there is: past it lies memory the
   // firmware or someone else owns.
   // The cursor moves by compare-and-swap: PageAlloc (page_alloc_x64.cc)
@@ -383,14 +383,14 @@ void LowerBumpSelfTest() {
   DisplayString(ok ? ": ok\n" : ": FAILED\n");
 }
 
-constexpr uint64_t k2M = 1ULL << 21;
-constexpr uint64_t k1G = 1ULL << 30;
-// Bit 7: PS in a PDPT or PD entry (a 1 GB or 2 MB page), PAT in a PTE.
-constexpr uint64_t kPageSizeBit = 1ULL << 7;
-// PAT in a 1 GB or 2 MB page's entry.
-constexpr uint64_t kLargePagePat = 1ULL << 12;
-// The physical address bits of an entry (51:12).
-constexpr uint64_t kAddressMask = 0x000FFFFFFFFFF000ULL;
+// k2M, k1G, kPageSizeBit, kLargePagePat and kAddressMask: x64_mmu.h
+// (shared with mtrr_ram_x64.cc).
+//
+//
+//
+//
+//
+//
 
 /* ----------------------------------------------------------------------
  * The mirrored lower half
@@ -602,9 +602,9 @@ static void SplitLargePage(uint64_t* entry, bool one_gb,
 
 // MTRRs (SDM 14.11.2): capabilities, default type, the fixed ranges below
 // 1 MB and the variable ranges (base and mask MSR pairs).
-constexpr uint32_t kMtrrCapMsr = 0xFE;
-constexpr uint32_t kMtrrDefTypeMsr = 0x2FF;
-constexpr uint32_t kMtrrPhysBase0Msr = 0x200;
+// kMtrrCapMsr, kMtrrDefTypeMsr and kMtrrPhysBase0Msr: x64_mmu.h (shared
+// with mtrr_ram_x64.cc).
+//
 constexpr uint64_t kMtrrTypeWc = 1;
 
 // Whether [base, end) overlaps a range of the memory map (RAM, used write-
@@ -727,12 +727,12 @@ void CheckMtrrs() {
   }
 }
 
-// The PAT entry a leaf entry selects: 4*PAT + 2*PCD + PWT, PAT being bit 7
-// in a 4 KB page's entry and bit 12 in a 2 MB or 1 GB page's (SDM 14.12.3).
-static unsigned PatIndex(uint64_t e, bool large_page) {
-  bool pat = (e & (large_page ? kLargePagePat : kPageSizeBit)) != 0;
-  return (pat ? 4 : 0) | (((e >> 4) & 1) << 1) | ((e >> 3) & 1);
-}
+// PatIndex, the PAT entry a leaf entry selects: x64_mmu.h (shared with
+// mtrr_ram_x64.cc).
+//
+//
+//
+//
 
 bool FindPatIndexUser(uint8_t index_mask, uint64_t* virtual_address,
                       uint64_t* entry, unsigned* index) {
@@ -884,7 +884,7 @@ void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
 
 void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
                 PageType type, bool remap_ok, bool no_alloc) {
-  MmuBusyScope busy;
+  // (no busy count: removed, above)
   MmuLock lock;
   auto pt4 = GetRootPageTable();
   DisableWriteProtection dwp;
@@ -953,7 +953,7 @@ bool IsMapped4k(uint64_t virtual_address) { return Present4kLeaf(virtual_address
 
 uint64_t Unmap4kPage(uint64_t virtual_address) {
   if (IsLowerHalf(virtual_address)) PANIC("Unmap4kPage: a lower-half address");
-  MmuBusyScope busy;
+  // (no busy count: removed, above)
   MmuLock lock;
   uint64_t* e = Present4kLeaf(virtual_address);
   if (e == nullptr) return 0;
@@ -1079,4 +1079,122 @@ uint64_t Leaf4kForTest(uint64_t va) {
   const uint64_t* e = Present4kLeaf(va);
   return e != nullptr ? *e : 0;
 }
+#endif
+
+/* BumpTablesForUnit (x64_mmu.h). A unit's request takes its page tables
+   here, before it maps: a refusal instead of AllocatePages' PANIC. */
+namespace {
+// Bump pages a unit's request never takes: they stay for the kernel's own
+// AllocatePages users (the stack window's tables, the collector's packets,
+// the IOMMU's tables), which PANIC when the bump is out.
+constexpr uint64_t kBumpKernelFloor = 512;  // 2 MiB
+#if defined(KRAKEN_THREAD_NEG) && KRAKEN_THREAD_NEG == 25
+// THREAD_NEG=bump_floor (build.sh, test only): for the lower half (the slot
+// window) only, the floor is set at the first request there to what is left
+// then minus 4, so a spawn storm reaches the refusal; the stack window keeps
+// the real floor (its self-tests PANIC on a refusal by design). Only a take
+// arms it (BumpUnitFloor); a read (BumpUnitFloorPeek: BumpPagesForUnit, e.g.
+// LoadRawUnit's boot check) sees the floor as it stands and arms nothing.
+uint64_t gBumpUnitFloor = 0;
+uint64_t BumpUnitFloorPeek(uint64_t va) { return (va >> 47) == 0 && gBumpUnitFloor != 0 ? gBumpUnitFloor : kBumpKernelFloor; }
+uint64_t BumpUnitFloor(uint64_t va) {
+  if ((va >> 47) != 0) return kBumpKernelFloor;
+  if (gBumpUnitFloor == 0) gBumpUnitFloor = BumpPagesLeft() > kBumpKernelFloor + 4 ? BumpPagesLeft() - 4 : kBumpKernelFloor;
+  return gBumpUnitFloor;
+}
+#elif defined(KRAKEN_THREAD_NEG) && KRAKEN_THREAD_NEG == 26
+// THREAD_NEG=bump_floor_stack (build.sh, test only): the second tier-2 commit
+// (stack_x64.cc, KRAKEN_BUMP_NEG_ARM; the first is the self-test's setup,
+// which PANICs on a refusal) sets the floor to what is left then, for the
+// upper half (the stack window) only: the next stack page table a unit
+// request needs is refused, while the slot window's tables are not.
+uint64_t gBumpUnitFloor = 0;
+uint64_t BumpUnitFloor(uint64_t va) {
+  return gBumpUnitFloor != 0 && (va >> 47) != 0 ? gBumpUnitFloor : kBumpKernelFloor;
+}
+}  // namespace
+uint64_t gBumpArmCalls = 0;
+void BumpFloorArmForTest() {
+  if (++gBumpArmCalls != 2 || gBumpUnitFloor != 0) return;
+  gBumpUnitFloor = BumpPagesLeft() > kBumpKernelFloor ? BumpPagesLeft() : kBumpKernelFloor;
+}
+namespace {
+#else
+uint64_t BumpUnitFloor(uint64_t) { return kBumpKernelFloor; }
+#endif
+#if !defined(KRAKEN_THREAD_NEG) || KRAKEN_THREAD_NEG != 25
+uint64_t BumpUnitFloorPeek(uint64_t va) { return BumpUnitFloor(va); }  // arms nothing: only NEG 25's floor is lazy
+#endif
+
+// One zeroed bump page for a unit's page table, or 0: AllocatePages'
+// compare-and-swap, with a refusal where AllocatePages would PANIC and
+// never below the floor. The take itself is the check, so another CPU's
+// AllocatePages between two takes cannot make one PANIC.
+uint64_t BumpTablePageForUnit(uint64_t va) {
+  // (no busy count: removed, above)
+  const uint64_t floor = BumpUnitFloor(va);
+  uint64_t base = OrdLoad64(&gAllocBase);
+  for (;;) {
+    if ((gAllocLimit - base) / 0x1000 <= floor) return 0;
+    uint64_t seen = Cas64(&gAllocBase, base, base + 0x1000);
+    if (seen == base) break;
+    base = seen;
+  }
+  ZeroPages(reinterpret_cast<char*>(base), 1);  // before any entry names it
+  return base;
+}
+}  // namespace
+
+bool BumpTablesForUnit(uint64_t virtual_address, uint64_t bytes) {
+  if (bytes == 0 || bytes > ~virtual_address) return false;
+  // (no busy count: removed, above)
+  MmuLock lock;
+  auto pt4 = GetRootPageTable();
+  DisableWriteProtection dwp;
+  if (!gLowerHalfMirrored) return false;
+  const uint64_t end = virtual_address + bytes;
+  // Each 2 MiB step's PML4, PDPT and page-directory entries, as Pdpt and
+  // Map4kPage would make them; a large page on the way is not a unit window.
+  for (uint64_t a = virtual_address & ~0x1FFFFFULL; a < end; a += 0x200000) {
+    const uint64_t i = Pml4Index(a);
+    if (i >= kMirrorPeriod && i < kLowerPml4Entries) return false;  // the colour aliases (as Pdpt)
+    if (pt4[i].raw == 0) {
+      const uint64_t t = BumpTablePageForUnit(a);
+      if (t == 0) return false;
+      if (i < kMirrorPeriod) {
+        SetLowerPml4e(pt4, i, t | 3);
+      } else {
+        PteStore(&pt4[i].raw, t | 3);
+      }
+    }
+    auto pt3 = (pt3e*)(pt4[i].ptr_shr_12 << 12);
+    const uint64_t pt3_ofs = (a >> 30) & 0x1FFULL;
+    if (pt3[pt3_ofs].raw == 0) {
+      const uint64_t t = BumpTablePageForUnit(a);
+      if (t == 0) return false;
+      PteStore(&pt3[pt3_ofs].raw, t | 3);
+    }
+    if (pt3[pt3_ofs].raw & kPageSizeBit) return false;
+    auto pt2 = (pt2e*)(pt3[pt3_ofs].ptr_shr_12 << 12);
+    const uint64_t pt2_ofs = (a >> 21) & 0x1FFULL;
+    if (pt2[pt2_ofs].raw == 0) {
+      const uint64_t t = BumpTablePageForUnit(a);
+      if (t == 0) return false;
+      PteStore(&pt2[pt2_ofs].raw, t | 3);
+    } else if (pt2[pt2_ofs].is_2mb_pt2e) {
+      return false;
+    }
+  }
+  return true;
+}
+
+uint64_t BumpPagesForUnit() {
+  const uint64_t left = BumpPagesLeft(), floor = BumpUnitFloorPeek(0);  // a read: it must not arm NEG 25's floor
+  return left > floor ? left - floor : 0;
+}
+
+#if defined(KRAKEN_DOMGC_BUMP_NEG) && KRAKEN_DOMGC_BUMP_NEG
+uint64_t BumpPageForUnit() { return 0; }  // DOMGC_BUMP_NEG=refuse (build.sh, test only): every take refused
+#else
+uint64_t BumpPageForUnit() { return BumpTablePageForUnit(0); }
 #endif

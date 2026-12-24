@@ -48,14 +48,14 @@
 
 #include <stdint.h>  // clang's own header
 
-/* devmem's PoolTake charge: the global cells only, with DOMAINS or
-   without; K4_NEG=pool_charge (2), the negative control, charges the
-   running thread's domain too, as K4 first did. */
+/* devmem's PoolTake charge: none, with DOMAINS or without (device memory's
+   budget is the pool, devmem_x64.h); K4_NEG=pool_charge (2), the negative
+   control, charges the running thread's domain, as K4 first did. */
 #if defined(KRAKEN_K4_NEG) && KRAKEN_K4_NEG == 2
-bool DomNegPoolCharge(uint64_t cells, uint64_t bytes);
-#define KRAKEN_DOM_POOL_CHARGE(cells, bytes) DomNegPoolCharge(cells, bytes)
+bool DomNegPoolCharge(uint64_t bytes);
+#define KRAKEN_DOM_POOL_CHARGE(bytes) DomNegPoolCharge(bytes)
 #else
-#define KRAKEN_DOM_POOL_CHARGE(cells, bytes) HeapCharge(cells)
+#define KRAKEN_DOM_POOL_CHARGE(bytes) true
 #endif
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
@@ -78,9 +78,9 @@ enum DomAdmit : uint32_t {
   kDomAdmitShortBudget = 1,  // the room test failed: the brake (rc set)
   kDomAdmitDying = 2,        // the charged thread is a victim: the kill path
 };
-/* SccRtAlloc's charge: the domain's admission first, then the global
-   cells (HeapCharge(u)); false: the heap abort, with no cells charged when
-   the domain refused. */
+/* SccRtAlloc's charge: the domain's admission of the object's 16u bytes (the
+   slab moves by 16u, runtime_x64.h); false: the heap abort. There is no
+   global charge: the slab's limit is the heap budget. */
 bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u);
 /* Device-pool memory (devmem's PoolTake) is never charged to a domain:
    pools count against their own static capacity, never a heap budget
@@ -154,7 +154,7 @@ void DomAllocReport();
 #define KRAKEN_DOM_T2_REFUND(t, bytes) DomT2Refund(t, bytes);
 #define KRAKEN_DOM_T2_UNDO(tcb) DomT2Undo(tcb),
 #else
-#define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) HeapCharge(u)
+#define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) true  // no domain; the slab's limit is the budget (runtime_x64.h)
 #if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAlloc  // COLOURS=1: the colour at birth is SccRtAlloc's (KRAKEN_COLOUR_BIRTH)
 #else

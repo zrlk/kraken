@@ -1086,9 +1086,9 @@ KRAKEN_SCC_ABI void TlSelfTest(SccTcb* me) {
 
   // (b) never early: 1000 waits in 8 owners, waits in [1, 300] ms, by 900
   // waiter threads (jobs 0-99 make two waits, the rest one). A process has
-  // kSccMaxThreads = 1023 spawns in all (scc_rt_thread_reserve counts and
-  // never gives back) and the tests before use about 30, so 1000 threads
-  // do not fit; (b) runs last but (a).
+  // once had a cap of 1023 spawns in all (scc's maxThreads); bare metal has
+  // none now, but each waiter still costs a slot and a stack, and the tests
+  // before use about 30, so 900; (b) runs last but (a).
   x = 0x9e3779b97f4a7c15ULL;
   for (uint64_t k = 0; k < 900; ++k) {
     x = x * 6364136223846793005ULL + 1442695040888963407ULL;

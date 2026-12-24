@@ -270,6 +270,14 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   uint64_t c1[4];
   DomTestAllocCounts(c1);
   bool storm = all && stopped, refused = storm, exact = storm, rc = storm;
+  // The budget at quiescence (the storm threads joined): brake sum + reserved <= budget in each
+  // domain. Read here, not at each refill: a refill's read can see another CPU's admission
+  // between its add and its back-out (DomAdmitAdd), a sum that was never admitted.
+  bool within = storm;
+  for (uint32_t j = 0; j < 3 && storm; ++j) {
+    uint64_t b = Load(&sd[j]->budget), s = DomBrakeSum(sd[j]), res = Load(&sd[j]->reserved);
+    within = within && s <= b && res <= b - s;
+  }
   uint64_t slab_stops = 0, braked = 0, checked = 0;
   for (uint32_t i = 0; i < kStorm; ++i) slab_stops += gSlabStop[i];
   for (uint32_t j = 0; j < 3 && storm; ++j) {
@@ -299,8 +307,8 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Info("storm objects (threads 0, 5)", gObjs[0], gObjs[5]);
   Info("refills, brakes", c1[0] - c0[0], c1[2] - c0[2]);
   Check("storm (3 domains, 6 preemptible threads, 2 yielding at each object): admitted never past the budget "
-        "(no refill saw brake sum + reserved > budget)",
-        storm && gDomViolations == 0);
+        "(brake sum + reserved <= budget in each domain once the storm joined, the final used within it)",
+        storm && within);
   Check("storm: every thread stopped by its domain's brake within one object of the budget, rc set on each "
         "domain, SHORT_BUDGET to the hook",
         refused && rc && checked >= 1 && c1[2] - c0[2] >= braked && gHookWhy == kDomAdmitShortBudget);
@@ -346,9 +354,8 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
     used += 4096;
     ++n;
   }
-  uint64_t heap0 = HeapUse();
   bool again = br && TestAlloc(511);
-  uint64_t heap1 = HeapUse(), b1[4];
+  uint64_t b1[4];
   DomTestAllocCounts(b1);
   Wear(f);
   Info("brake: objects, alloc", n, br ? Alloc0(f) : 0);
@@ -356,19 +363,19 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Check("brake: 4 KiB objects stop at the budget (16 of 64 KiB), rc set, SHORT_BUDGET, the brake counted",
         br && n == 16 && used == (64 << 10) && !again && Load(&f->rc) != 0 &&
             gHookCalls == hooks0 + 2 && gHookWhy == kDomAdmitShortBudget && b1[2] == b0[2] + 2);
-  Check("brake: the refused object charged no global heap cells (n1), alloc = the bytes used",
-        br && heap1 == heap0 && Alloc0(f) == used);
+  Check("brake: the refused object admitted nothing (n1), alloc = the bytes used",
+        br && Alloc0(f) == used);
   Check("brake: a 64 KiB+ object refused at budget", br && !TestAlloc(kDomLargeBytes / 8));
 
   // 4. Device-pool memory charges no domain (pools count against their own
   // capacity), at budget or with room; then a carve against the brake sum.
-  uint64_t h0 = HeapUse(), af = br ? Alloc0(f) : 0;
-  bool dv_full = br && DomTestPoolTake(4096) != 0 && HeapUse() == h0 + 256 && Alloc0(f) == af;
+  uint64_t af = br ? Alloc0(f) : 0;
+  bool dv_full = br && DomTestPoolTake(4096) != 0 && Alloc0(f) == af;
   Wear(e);
   uint64_t ae = Alloc0(e);
-  bool dv_room = m2 && DomTestPoolTake(8192) != 0 && Alloc0(e) == ae && HeapUse() == h0 + 768;
-  Check("devmem: a pool take (create, ln_try) charges the global cells only, never ACTING's domain (at budget "
-        "or with room)",
+  bool dv_room = m2 && DomTestPoolTake(8192) != 0 && Alloc0(e) == ae;
+  Check("devmem: a pool take (create, ln_try) takes pool memory only, never charging ACTING's domain (at "
+        "budget or with room)",
         dv_full && dv_room);
   DomRecord* carve = nullptr;
   uint64_t fres = br ? Load(&f->reserved) : 0;
@@ -486,7 +493,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
           pc[3] >= 1 && pc[4] == 0);
   }
 #endif
-  Info("violations, nc", gDomViolations, gAwakeCpus);
+  Info("refill-time over sightings (racy, not a check), nc", gDomViolations, gAwakeCpus);
   if (gFailed == 0) {
     DisplayString("domains: K4 self-test ok\n");
   } else {

@@ -422,7 +422,7 @@ void StackT2CapPrint(const StackCounts& c);
 #define KRAKEN_T2_CAP_CHECK(e) \
   &&(e).t2_cap_pages == (e).reservation_pages + (e).held_pages && (e).t2_cap_pages * 4096 <= KRAKEN_HELD_STACK_CAP
 #define KRAKEN_T2_CAP_PRINT(e) StackT2CapPrint(e);
-// Rule L's trim (stack_x64.cc, TrimOne): each page it unmaps leaves the count as it leaves gHeldPages
+// Rule L's trim (stack_x64.cc, TrimOne): each page it unmaps leaves the count as it leaves held_pages
 // (held), with interrupts masked between the two, so no unit-end stop acks between them (thread_x64.h).
 #define KRAKEN_TRIM_CAP_GIVE(held)          \
   {                                         \

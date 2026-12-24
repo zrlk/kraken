@@ -225,12 +225,10 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
   };
   uint64_t pool_lo, pool_hi;
   DevMemPoolRange(&pool_lo, &pool_hi);
-  uint64_t use = HeapUse();
   Check(ln_try(kNotAHandle, kK) == 0 && ln_try(dev, 0) == 0 &&
-            ln_try(dev, (pool_hi - pool_lo) / 8) == 0 && HeapUse() == use,
+            ln_try(dev, (pool_hi - pool_lo) / 8) == 0,
         "ln_try: not a handle, 0 cells, the whole pool: 0, nothing charged");
-  Check(ln_try(dev, kK) == 1 && HeapUse() == use + 2 * 4096 / 16,
-        "ln_try of 512 cells: 1, two pages charged (the header's and the cells')");
+  Check(ln_try(dev, kK) == 1, "ln_try of 512 cells: 1 (two pages of pool: the header's and the cells')");
   uint64_t work = iommu_work();
   uint64_t q = ln_new(dev, kK);
   Check(vouched ? iommu_work() > work : iommu_work() == work,
@@ -238,8 +236,7 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
                 : "ln_new (enforced): nothing mapped");
   bool zero = q != 0;
   for (uint64_t i = 0; zero && i < 8 * kK; ++i) zero = Load8(reinterpret_cast<const uint8_t*>(q) + i) == 0;
-  Check(q % 4096 == 0 && pool_lo + 4096 <= q && q + 8 * kK <= pool_hi && zero &&
-            HeapUse() == use + 2 * 4096 / 16,
+  Check(q % 4096 == 0 && pool_lo + 4096 <= q && q + 8 * kK <= pool_hi && zero,
         "ln_new: page-aligned zeroed cells in the pool, the header word below them free, "
         "nothing more charged");
 #if defined(KRAKEN_R37_NEG) && KRAKEN_R37_NEG
@@ -293,9 +290,8 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
   bool sent = WaitFor([&] { return MmioRead16(&nic.used->idx) == static_cast<uint16_t>(used_before + 1); }, 2000);
   Check(sent && PollDmarFaults("devmem selftest: frame 5, lent buffer") == 0,
         "frame 5: sent from the lent buffer, no DMA fault");
-  use = HeapUse();
   work = iommu_work();
-  Check(take_back(q, kK) == q && HeapUse() == use, "take_back: the same cells, nothing charged");
+  Check(take_back(q, kK) == q, "take_back: the same cells, nothing charged");
   Check(vouched ? iommu_work() == work : iommu_work() > work,
         vouched ? "take_back (vouched): no IOMMU work" : "take_back (enforced): unmapped");
   Check(MmioRead8(&nic.buf[kNetHdr + 12]) == 0x88 && MmioRead8(&nic.buf[kNetHdr + 13]) == 0xB5,
@@ -621,10 +617,8 @@ uint64_t DevMemTiming(uint64_t dev, uint64_t iters, bool capacity) {
   // Capacity: 8192 buffers of 256 cells for one device; then the pair on
   // the last one made costs what it costs on the first (no search).
   if (capacity) {
-    // The heap budget raised for the 64 MiB the 8192 buffers take (two
-    // pages each), and put back after: the image's HEAP_MB is the unit's.
-    uint64_t budget = HeapBudget();
-    HeapSetBudget(budget + kTimingBuffers * 2 * 4096 / 16);
+    // The 8192 buffers take 64 MiB of pool (two pages each); the heap
+    // budget (HEAP_MB, objects only) is not involved.
     uint64_t made = 0, last = 0;
     for (uint64_t i = 0; i < kTimingBuffers; ++i) {
       if (ln_try(vdev, kTimingCells) != 1) break;
@@ -639,7 +633,6 @@ uint64_t DevMemTiming(uint64_t dev, uint64_t iters, bool capacity) {
       Row("C1", "lend + take_back, vouched, on the 8192nd buffer", "pair",
           [&] { return lend(vdev, last) == last && KRAKEN_OPASS_OR(take_back, take_back_v)(last, k) == last; });
     }
-    HeapSetBudget(budget);
   }
 
   wrmsr(kGsBaseMSR, saved_gs);
@@ -1121,33 +1114,21 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
   if (own != nullptr) Unmap(third, buf);
   Check(DevMemRefusedUnmaps() == refused + 3, "and unmaps it");
 
-  // The heap budget: lowered to the use plus two pages' worth of
-  // cells. A page then a page fit; two pages after the first, or a page
-  // after both, would cross it and are refused, charging nothing and taking
-  // no pool. The first page's contents survive the refusals.
+  // The heap budget is objects only (HEAP_MB, runtime_x64.h): a creation
+  // takes pool memory and leaves this CPU's heap slab where it was.
   {
-    constexpr uint64_t kPageCells = 4096 / 16;
-    uint64_t use = HeapUse(), budget = HeapBudget();
-    HeapSetBudget(use + 2 * kPageCells);
+    const uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
     uint64_t a = Create(dev, 4096, 4096);
     if (a != 0) memset(reinterpret_cast<void*>(a), 0xA5, 4096);
-    Check(a != 0 && HeapUse() == use + kPageCells, "heap budget: a page, charged 256 cells "
-          "(hex 100)");
-    Check(Create(dev, 8192, 4096) == 0 && HeapUse() == use + kPageCells,
-          "heap budget: two more pages would cross it: 0, nothing charged");
     uint64_t c = Create(dev, 4096, 4096);
-    Check(c == a + 4096 && HeapUse() == use + 2 * kPageCells, "heap budget: a page more, "
-          "right after the first (the refusal took no pool), the budget reached");
-    Check(Create(dev, 1, 8) == 0 && HeapUse() == use + 2 * kPageCells,
-          "heap budget: one byte more: 0, nothing charged");
+    Check(a != 0 && c == a + 4096 && readgsqword(offsetof(Cpu, small_alloc_slab)) == slab,
+          "heap budget: two pages created from the pool, the heap slab unmoved");
     bool intact = a != 0;
     for (uint64_t i = 0; intact && i < 4096; ++i) {
       intact = Load8(reinterpret_cast<const uint8_t*>(a) + i) == 0xA5;
     }
-    Check(intact && a != 0 && Map(dev, a) == a, "heap budget: the first page intact after the "
-          "refusals, and it maps");
+    Check(intact && a != 0 && Map(dev, a) == a, "heap budget: the first page intact, and it maps");
     if (a != 0) Unmap(dev, a);
-    HeapSetBudget(budget);
   }
 
   // A full record table: the limit lowered to the records made plus 3 (so
@@ -1165,8 +1146,7 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
     }
     Check(all && DevMemRecordCount() == made + 3, "record table: filled (3 records to the "
           "lowered limit)");
-    uint64_t use = HeapUse();
-    Check(Create(dev, 4096, 4096) == 0 && DevMemRecordCount() == made + 3 && HeapUse() == use,
+    Check(Create(dev, 4096, 4096) == 0 && DevMemRecordCount() == made + 3,
           "record table full: the next creation 0, no record, nothing charged");
     Check(all && Map(dev, p[0]) == p[0] && Map(xdev, p[0]) == p[0],
           "record table full: a recorded allocation maps, for both devices");
@@ -2073,7 +2053,6 @@ void DevMemK6SelfTest(const VirtioNetFn& fn, uint64_t dev) {
     // The pool stays flat: 64 consumers killed while each holds qa, then 64
     // returns of the device while C holds it.
     {
-      const uint64_t use = HeapUse();
       bool flat = true;
       for (int i = 0; i < 64 && flat; ++i) {
         DomRecord* y = mk(DomRoot(), 4096);
@@ -2081,7 +2060,7 @@ void DevMemK6SelfTest(const VirtioNetFn& fn, uint64_t dev) {
         home(DomNameOf(y));
         flat = flat && accept_vol(qa, nb) == qa;
         home(root);
-        flat = flat && kill(y) && st(qa) == kLendReserved && ln_new(dev, kK) == qa && HeapUse() == use;
+        flat = flat && kill(y) && st(qa) == kLendReserved && ln_new(dev, kK) == qa;
       }
       K6Check(flat, "64 consumers killed while each holds the buffer: it comes back each time, the pool flat");
       flat = true;
@@ -2095,7 +2074,7 @@ void DevMemK6SelfTest(const VirtioNetFn& fn, uint64_t dev) {
         home(c);
         if (flat && st(qa) == kLendHeld) release(qa);
         home(root);
-        flat = flat && st(qa) == kLendReserved && ln_new(dev, kK) == qa && HeapUse() == use;
+        flat = flat && st(qa) == kLendReserved && ln_new(dev, kK) == qa;
       }
       K6Check(flat, "64 returns of the device while C holds the buffer: C's release brings it back each time, the "
               "pool flat");
@@ -2108,14 +2087,11 @@ void DevMemK6SelfTest(const VirtioNetFn& fn, uint64_t dev) {
     // buffer of every device. Up to 8192 one-cell buffers made for the
     // device (the image's pool allowing), then the sweep of a killed
     // consumer that held none, the least of 8 runs, in TSC ticks and
-    // nanoseconds. The heap budget is put back after.
+    // nanoseconds.
     {
       extern uint64_t gTicksPerSecond;  // stub_x64.cc (CalibrateTicks)
-      const uint64_t budget = HeapBudget();
-      HeapSetBudget(budget + 8192 * 2 * 4096 / 16);
       uint64_t n = 0;
       while (n < 8192 && ln_try(dev, 1) == 1 && ln_new(dev, 1) != 0) ++n;
-      HeapSetBudget(budget);
       DomRecord* y = mk(DomRoot(), 4096);
       bool k = kill(y);
       // Twice: no live pass on the device, then one to C (qa passed, not

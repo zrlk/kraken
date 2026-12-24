@@ -6,13 +6,13 @@
 #include "debug.h"
 #include "dmar_x64.h"
 #include "irq_x64.h"  // IrqAllocate, for END_HOLD_TEST
-#include "runtime_x64.h"  // HeapCharge
+#include "runtime_x64.h"
 #include "stub.h"  // memset
 #include "x64.h"
 #include "x64_mmu.h"  // AllocatePages, IdentityMappedWriteBack
 #include "ord_x64.h"  // SpinAcquire32, SpinRelease32: the locks' instructions; IrqSaveCli, IrqRestore; ZeroPages
 #include "smp_ord_x64.h"  // the counted locks' instructions
-
+#include "stat_x64.h"  // StatCpu, StatSum: the refused unmaps, per CPU
 namespace { uint64_t D2PoolTake(uint64_t dev, const char* what, uint64_t size, uint64_t a, bool record);
 
 constexpr uint64_t kPage = 4096;
@@ -77,7 +77,7 @@ uint64_t gRecordPending = 0;
 uint64_t gRecordLimit = kDevMemRecords;  // lowered only by the self-test
 Device gDevices[kDevMemDevices];
 uint64_t gDeviceCount = 0;
-uint64_t gRefusedUnmaps = 0;  // atomic: counted under different locks
+struct alignas(64) RefusedStat { uint64_t n, spare[7]; }; RefusedStat gRefused[kMaxCpus];  // unmaps refused, per CPU (stat_x64.h; Xadd64 on the caller's CPU's block: counted under different locks)
 bool gSealed = false;  // DevMemSeal: the device table is fixed
 
 // What devmem_unmap, take_back and the collector must leave alone, in
@@ -227,10 +227,11 @@ Mapping* LiveMapping(Mapping* map, uint64_t dev) {
 }
 
 // Takes [base, base + size) from the pool at alignment a (a power of two of
-// at least a page) and charges it to the heap budget as 16-byte cells; with
-// `record`, only if the creations' table has room, and then holds a place
-// in it (gRecordPending) until PublishRecord. Returns base, or 0 (saying
-// why as `what`'s refusal) with nothing taken or charged. Under gLock. The
+// at least a page); the pool is device memory's budget, apart from the heap
+// (HEAP_MB, runtime_x64.h). With `record`, only if the creations' table has
+// room, and then holds a place in it (gRecordPending) until PublishRecord.
+// Returns base, or 0 (saying why as `what`'s refusal) with nothing taken.
+// Under gLock. The
 // range is not zeroed here: the caller zeroes it with ZeroTaken after
 // releasing gLock and before anything else can see it (the bound: the lock is
 // not held for O(size) work).
@@ -244,10 +245,10 @@ uint64_t PoolTake(const char* what, uint64_t size, uint64_t a, bool record) {
     Say(what, "the record table is full");
     return 0;
   }
-  // Charged last, when nothing else can refuse, so a refused creation
-  // charges nothing: the allocation's bytes as 16-byte cells.
-  if (!KRAKEN_DOM_POOL_CHARGE(size / 16, size)) {
-    Say(what, "the heap budget would be crossed");
+  // K4_NEG=pool_charge (dom_alloc_x64.h): the negative control charges the
+  // running thread's domain, last, so a refused take charges nothing.
+  if (!KRAKEN_DOM_POOL_CHARGE(size)) {
+    Say(what, "the domain's budget would be crossed");
     return 0;
   }
   if (record) ++gRecordPending;
@@ -546,7 +547,7 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus) { KRAKEN_K6_OWN
       return;
     }
   }
-  Xadd64(&gRefusedUnmaps, 1);
+  Xadd64(&gRefused[StatCpu()].n, 1);
   Say("unmap", d == nullptr ? "not a device handle; nothing changed"
                             : "no live mapping of that word for the device; nothing changed");
 }
@@ -562,7 +563,7 @@ uint64_t DevMemRecordCount() {
   return gRecordCount;
 }
 
-uint64_t DevMemRefusedUnmaps() { return OrdLoad64(&gRefusedUnmaps); }
+uint64_t DevMemRefusedUnmaps() { return StatSum(gRefused, &RefusedStat::n); }
 
 /* ----------------------------------------------------------------------
  * Lendable buffers, slots 18-23 (devmem_x64.h)

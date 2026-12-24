@@ -290,29 +290,21 @@ bool CheckUnitKabi(const SccUnitKabi* table);
    routine[0 .. slot_count). */
 void FillUnitKabi(SccUnitKabi* table);
 
-/* The heap counter: one per image, in scc's 16-byte cells, shared by
-   scc_rt_alloc and device-memory creation. In a raw unit the counter is the
-   kernel's: scc drops its own runtime data, scc_rt_heap_use with it, and
-   calls the kernel's scc_rt_alloc. The budget is HEAP_MB MiB (build.sh) as
-   cells, scc's heapCells = heapBytes / 16. scc_rt_alloc adds its source
-   units u, as scc's allocator does, and stops the stub (scc's heap abort) if
-   that crosses the budget. HeapCharge is creation's: it adds `cells` only if
-   the total stays within the budget, and otherwise adds nothing and returns
-   false, so a refused creation charges nothing. Any CPU; atomic. */
-extern "C" bool HeapCharge(uint64_t cells);  // runtime.asm
+/* The heap budget: HEAP_MB MiB (build.sh) of objects, scc's heapBytes, with
+   no counter. scc_rt_alloc moves its CPU's slab by 16 bytes per source unit
+   u, as scc's allocator moves its arena's cursor (in a raw unit scc drops its
+   own runtime data and calls the kernel's scc_rt_alloc), so the slabs are the
+   budget: the BSP's slab is HEAP_MB less the APs' early slabs, each AP's
+   slab its own share (stub_x64.cc, HeapCarveApSlabs), and 16u past a slab's
+   limit is scc's heap abort. Device memory has its own budget, the pool
+   (DEVMEM_POOL_MB, devmem_x64.h). */
 /* scc_rt_alloc (slot 0) in images without DOMAINS: runtime.asm's
    SccRtAllocFast, scc_rt_alloc's usual case with no call (the checks, the
-   charge, the bump, the zeroing and the header), which goes on to the C++
-   SccRtAlloc (runtime_x64.cc) for every other case before it charges
-   anything. With DOMAINS the slot is SccRtAlloc itself (the domain's
+   bump, the zeroing and the header), which goes on to the C++ SccRtAlloc
+   (runtime_x64.cc) for every other case before it writes anything. With DOMAINS the slot is SccRtAlloc itself (the domain's
    admission first: dom_alloc_x64.h). */
 extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u);
 extern "C" KRAKEN_SCC_ABI uint64_t SccRtAllocFast(uint64_t h, uint64_t k, uint64_t u);
-uint64_t HeapUse();     // cells charged so far
-uint64_t HeapBudget();  // the budget in cells
-// Sets the budget, for the device-memory self-test, which lowers it to just
-// above the use and then puts it back.
-void HeapSetBudget(uint64_t cells);
 
 /* scc's abort codes the kernel itself takes (Scc/IR/Core.lean,
    AbortKind.code). */
@@ -575,24 +567,38 @@ uint64_t ThreadIdOf(const SccTcb* t, uint64_t bad_mask);
 
 struct SccStartBlock;  // start.h
 
-/* The next slot of the slot window (windows_x64.h), set up: the pages that
-   hold its prefix and TCB taken from the page allocator, zeroed, and mapped
-   (every CPU sees them), the object header `header` at tcb - 8, the
-   kernel's record (state kThreadAllocated, saved kSavedNone, no links) and
-   self; only then does the high-water mark (gSlotWindowBounds) pass it, so
-   unpark takes the TCB only once it is set up. Returns the TCB. A unit
-   request (`unit`: the pages come from PageAllocForUnit, all checked for
-   first) returns nullptr, with nothing changed, when its pages would enter
-   the reserve or the window is full; a kernel request PANICs then. Any
-   CPU; not from an interrupt handler. */
+/* A slot of the slot window (windows_x64.h), set up: popped from this
+   CPU's slot cache (runtime_x64.cc), whose slots' pages were taken from the
+   page allocator as unit requests, zeroed, mapped (every CPU sees them) and
+   put below the high-water mark (gSlotWindowBounds) at the refill; then the
+   object header `header` at tcb - 8, the kernel's record (saved
+   kSavedNone, no links) and self, and last its state kThreadAllocated, so
+   unpark takes the TCB only once it is set up. An empty cache refills under
+   the slot lock, or takes one slot from another CPU's cache. Returns the
+   TCB. A unit request (`unit`) returns nullptr, with nothing changed, when
+   no cache holds a slot and a refill's pages would enter the reserve or the
+   window is full; a kernel request then takes one slot whose pages may come
+   from the reserve (never cached), and PANICs when none is left. Any CPU;
+   not from an interrupt handler. */
 SccTcb* AllocSlot(uint64_t header, bool unit);
 /* AllocSlot's publication of t (smp_ord_x64.asm): the header at t - 8,
-   self, state, saved and rq, then the high-water mark := mark, in that
-   order, all plain stores (smp_ord_x64.h checks the offsets). */
-extern "C" KRAKEN_SCC_ABI void SlotPublish(SccTcb* t, uint64_t header, uint64_t mark);
+   self, saved and rq, then last the state, in that order, all plain stores
+   (smp_ord_x64.h checks the offsets). SlotChunkPublish (smp_ord_x64.asm),
+   the refill's: the high-water mark := mark, one plain store, after the
+   slots below it are mapped; the only writer of the mark. */
+extern "C" KRAKEN_SCC_ABI void SlotPublish(SccTcb* t, uint64_t header);
+extern "C" KRAKEN_SCC_ABI void SlotChunkPublish(uint64_t mark);
+/* The slot caches' counts, summed over the CPUs (cached_at_refusal: the most
+   slots the caches held when a refusal read them), the slots they hold now
+   and the slots handed out to them (runtime_x64.cc; test reports). */
+void SlotCacheCounts(uint64_t* refills, uint64_t* steals, uint64_t* refusals, uint64_t* cached_at_refusal,
+                     uint64_t* cached_now, uint64_t* handed_out);
+/* The first slot's TCB address this CPU's cache holds unpublished, or 0. */
+uint64_t SlotCachePeek();
 /* Whether a, a ThreadId with its colour stripped, is the TCB of a slot
-   AllocSlot has handed out: kTcbPrefix bytes into a slot below the mark
-   (ord_x64.asm; the mark is loaded with one MOV). */
+   AllocSlot has handed out: kTcbPrefix bytes into a slot below the mark,
+   with a nonzero state (published; ord_x64.asm; the mark is loaded with one
+   MOV, then the state). */
 extern "C" KRAKEN_SCC_ABI bool IsSlotTcb(uint64_t a);
 /* Pages a slot has mapped: the prefix, the TCB and the kernel's stack
    state, rounded up. */
@@ -952,7 +958,7 @@ inline uint64_t ColourAtBirth(uint64_t a) {
 #if defined(KRAKEN_COLOUR_NEG) && KRAKEN_COLOUR_NEG == 1
 #define KRAKEN_COLOUR_BIRTH(a) (a)  /* COLOUR_NEG=alloc0 */
 #else
-#define KRAKEN_COLOUR_BIRTH(a) ColourAtBirth(a)
+#define KRAKEN_COLOUR_BIRTH(a) (ColourAtBirth(a) | KRAKEN_COLOUR_BIRTH_BAD)  /* _BAD: COLOUR_NEG=alloc_bad, below */
 #endif
 /* A thread the kernel makes on its own (KernelSpawn) starts with the
    initial bad mask, set explicitly rather than read from its zeroed slot. */
@@ -1085,6 +1091,31 @@ void KabiTableIdentityReadOnly(uint64_t table_virtual_address);
 #define KRAKEN_KABI_RO_IDENTITY(va) KabiTableIdentityReadOnly(va);
 #else
 #define KRAKEN_KABI_RO_IDENTITY(va)
+#endif
+
+
+/* COLOUR_NEG=alloc_bad (a test build, COLOURS=1, scc's loaded-value barrier row c4n1): scc_rt_alloc's
+   result also carries colour 2 (bit 45), a bad colour under kInitialBadMask, so a compiled unit's first
+   barrier on that word takes its heal stub, and slot 38 faults (no cycle is published). 0 otherwise. */
+#if defined(KRAKEN_COLOUR_NEG) && KRAKEN_COLOUR_NEG == 3
+#define KRAKEN_COLOUR_BIRTH_BAD (uint64_t{2} << kColourShift)
+#else
+#define KRAKEN_COLOUR_BIRTH_BAD uint64_t{0}
+#endif
+
+/* SPAWN_LAT=slot_spin (build.sh; stub/thread_selftest_x64.cc): the spawn-
+   latency row's control. AllocSlot spins kSpawnLatSpinTicks at its entry,
+   before the cache pop and with no lock held, and counts each spin per CPU
+   (SpawnLatSpins, runtime_x64.cc, at its end). */
+#if defined(KRAKEN_SPAWN_LAT) && KRAKEN_SPAWN_LAT == 2
+// 2^20 ticks: well above a TCG alloc_tcb (~45k ticks), so the check that
+// every a-phase alloc_tcb took at least this tells hook from noise.
+constexpr uint64_t kSpawnLatSpinTicks = uint64_t{1} << 20;
+uint64_t SpawnLatSpins();  // the spins, summed over the CPUs
+void SpawnLatSpin();
+#define KRAKEN_SPAWN_LAT_SPIN() SpawnLatSpin()
+#else
+#define KRAKEN_SPAWN_LAT_SPIN()
 #endif
 
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_
