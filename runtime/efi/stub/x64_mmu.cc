@@ -220,21 +220,21 @@ struct MmuLock {
   // The instructions are ord_x64.asm's: CLI; LOCK CMPXCHG 0 -> token; MOV 0.
   MmuLock() : rflags(IrqSaveCli()) {
     if (kMmuNoLock) return;
-    const uint64_t me = MmuOwner();
+    const uint64_t me = MmuOwner(); KRAKEN_MMU_STAT_T0
     for (;;) {
       uint64_t was = CasTry64(&gMmuLock, me);
       if (was == 0) break;
       if (was == me) PANIC("MmuLock: taken again by its holder (not reentrant)");
-      while (OrdLoad64(&gMmuLock) != 0) __builtin_ia32_pause();
-    }
+      KRAKEN_MMU_STAT_RETRY while (OrdLoad64(&gMmuLock) != 0) { __builtin_ia32_pause(); KRAKEN_MMU_STAT_SPIN }
+    } KRAKEN_MMU_STAT_TAKEN
   }
   ~MmuLock() {
-    if (!kMmuNoLock) SpinRelease64(&gMmuLock);
+    KRAKEN_MMU_STAT_HOLD if (!kMmuNoLock) SpinRelease64(&gMmuLock);
     IrqRestore(rflags);
   }
   MmuLock(const MmuLock&) = delete;
   MmuLock& operator=(const MmuLock&) = delete;
-  uint64_t rflags;
+  uint64_t rflags; KRAKEN_MMU_STAT_MEMBER
 };
 // For the helpers' check: this CPU holds the lock. (PANIC takes a string
 // literal, so a macro.)

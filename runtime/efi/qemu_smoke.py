@@ -1593,7 +1593,7 @@ def image_dir(isa, nic):
                         ({0: "", 1: "-frametest", 2: "-frametest2", 3: "-frametest3"}[FRAME_TEST]) +
                         ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
-                        ("-statneg" if STAT_NEG else "") + ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-heaptime" if HEAP_TIME else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
+                        ("-statneg" if STAT_NEG else "") + ("-mmustat" if MMU_STAT else "") + ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-heaptime" if HEAP_TIME else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
                          4: "-threadtest4", 5: "-threadtest5", 6: "-threadtest6",
                          7: "-threadtest7"}[THREAD_TEST] +
@@ -3198,6 +3198,7 @@ DOM_K7BR_CHECKS = [
 ]
 K4_SLAB_STRICT = False  # --k4-slab-strict: the K4_SLAB_STRICT=1 image (-k4strict), whose storm adds the no-slab-stop check
 CARVE_NEG = False  # --carve-neg: the CARVE_NEG=1 image (-carveneg), whose boot carve takes no frame
+MMU_STAT = False  # --mmu-stat: the MMU_LOCK_STAT=1 image (-mmustat): its "mmu lock:" line is printed, not checked
 STAT_NEG = False  # --stat-neg (with --page-test): the STAT_NEG=1 image (-statneg), whose count readers see CPU 0 only
 HEAP_TIME = False  # --heap-time: the HEAP_TIME=1 image (-heaptime): the heap setup's TSC lines (heapz: and its summary)
 FRAME_PERM_NEG = 0  # --frame-perm-neg [2|3]: the FRAME_PERM_NEG=1 image (-permneg): a stray free of a carve frame, refused; 2 (-permneg2): of an S frame; 3 (-permneg3): the same on an S of frames and bump pages
@@ -4616,6 +4617,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     after = "\n".join(l for l in after.splitlines() if not l.startswith("mtrr ram check: "))
     if GC_VERIFY:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcverify: "))
+    if MMU_STAT:  # MMU_LOCK_STAT's line (StackReport), a measurement: printed below, not checked
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("mmu lock: "))
     if MS_TEST:  # MSTEST's line (StackReport, mstest_check), at each report
         after = "\n".join(l for l in after.splitlines() if not l.startswith("mstest: "))
     if IRQ_TEST:
@@ -5487,7 +5490,7 @@ def main():
     global FW_QI_TEST
     global END_HOLD_TEST
     global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, K7BR_PROBE, FR_NEG, K7_NEG, K5_HANDOFF, K7B, GLIVE_ROW, GLIVE_NEG
-    global CARVE_NEG, FRAME_PERM_NEG, HEAP_TIME, STAT_NEG
+    global CARVE_NEG, FRAME_PERM_NEG, HEAP_TIME, STAT_NEG, MMU_STAT
     global PAIR_NEG
     global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_DRILL, HEAL_DRILL_COUNTS, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
     global HEAL_T24, HEAL_NEG_CNT
@@ -5735,6 +5738,9 @@ def main():
         STAT_NEG = True
         if PAGE_TEST != 1:
             sys.exit("qemu_smoke: --stat-neg goes with --page-test (after it)")
+    if "--mmu-stat" in args:  # x64 only: the MMU_LOCK_STAT=1 image (build.sh), -mmustat
+        args.remove("--mmu-stat")
+        MMU_STAT = True
     if "--carve-neg" in args:  # x64 only: the CARVE_NEG=1 image (build.sh), -carveneg
         args.remove("--carve-neg")
         CARVE_NEG = True

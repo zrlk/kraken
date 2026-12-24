@@ -865,8 +865,8 @@ constexpr uint64_t kNoSlot = ~uint64_t{0};
 static_assert(kSlotCount <= (uint64_t{1} << 32), "a slot index fits 32 bits");
 
 struct SlotLock {
-  SlotLock() : rflags(SpinAcquireIrq32(&gSlotLock)) {}
-  ~SlotLock() { SpinReleaseIrq32(&gSlotLock, rflags); }
+  SlotLock() : rflags(KRAKEN_SLOT_STAT_ACQUIRE(&gSlotLock)) {}
+  ~SlotLock() { KRAKEN_SLOT_STAT_RELEASE SpinReleaseIrq32(&gSlotLock, rflags); }
   uint64_t rflags;
 };
 struct IrqOff {
@@ -939,7 +939,7 @@ uint64_t SlotRefillCount(uint64_t pages) {
    refused). Under gSlotLock, first being gSlotsHandedOut. */
 uint64_t SlotRefillTables(uint64_t first, uint64_t k) {
   if (k > kSlotCount - first) k = kSlotCount - first;
-  return k != 0 && BumpTablesForUnit(kSlotWindowBase + first * kSlotStride, k * kSlotStride) ? k : 0;
+  KRAKEN_MMU_PATH(1) return k != 0 && BumpTablesForUnit(kSlotWindowBase + first * kSlotStride, k * kSlotStride) ? k : 0;
 }
 
 // One slot's pages: unit pages, or, for `reserve`, the kernel's (which may
@@ -971,7 +971,7 @@ SccTcb* AllocSlot(uint64_t header, bool unit) {
   SlotCache& c = gSlotCache[me];
   uint64_t i = SlotPop(c);
   if (i == kNoSlot) {
-    SlotLock lock;
+    SlotLock lock; KRAKEN_MMU_PATH(1)  // the refill (its tables, its pages) under the page-table lock
     // Map `want` slots from gSlotsHandedOut on and raise the mark past them:
     // the number mapped (a page race may stop it early). The pages came
     // zeroed. A slot page is never freed (slots are not reused), so its
@@ -1093,7 +1093,7 @@ SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
   // Every register is in the TCB: RuntimeEnterThread starts it (EnterThread).
   new_thread->state = kThreadRunnable;
   new_thread->saved = kSavedFull;
-  ThreadsAddMain(new_thread); StackTrimmerStart();  // rule L's trimmer, homed here (the boot CPU)
+  ThreadsAddMain(new_thread); StackTrimmerStart(); KRAKEN_MMU_STAT_ON  // rule L's trimmer, homed here (the boot CPU)
   DisplayString("thread: TCB ");
   DisplayUint64(reinterpret_cast<uint64_t>(new_thread));
   DisplayString(", stack ");

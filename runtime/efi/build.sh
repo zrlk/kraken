@@ -396,6 +396,10 @@
 #         count readers sum CPU 0's per-CPU block only (KRAKEN_STAT_NEG=1),
 #         the negative control of the per-CPU counts: with PAGE_SELFTEST=1 or
 #         FRAME_SELFTEST=1 on 2 CPUs or more the multi-CPU steps must FAIL.
+# MMU_LOCK_STAT=1 (x64 only, a test build) adds -mmustat: the page-table
+#         lock's per-CPU counts (takes, contended takes, retries, spins, wait
+#         and hold ticks, takes per path), one "mmu lock:" line at the stack
+#         report (stub/mmu_lock_stat_x64.cc): a measurement, no check.
 # CARVE_NEG=1 (x64 only, a test build) adds -carveneg: the boot carve
 #         (stub_x64.cc, BootCarvePages) takes no frame, so the bump serves
 #         every per-CPU request; the boot line "carve: … requests the bump
@@ -1739,6 +1743,8 @@ HEAP_TIME=${HEAP_TIME:-0}
 case "$HEAP_TIME" in 0|1) ;; *) echo "HEAP_TIME: 0 or 1, not $HEAP_TIME" >&2; exit 2 ;; esac
 case "$FRAME_PERM_NEG" in 0|1|2|3) ;; *) echo "FRAME_PERM_NEG: 0, 1, 2 or 3, not $FRAME_PERM_NEG" >&2; exit 2 ;; esac
 case "$STAT_NEG" in 0|1) ;; *) echo "STAT_NEG: 0 or 1, not $STAT_NEG" >&2; exit 2 ;; esac
+MMU_LOCK_STAT=${MMU_LOCK_STAT:-0}
+case "$MMU_LOCK_STAT" in 0|1) ;; *) echo "MMU_LOCK_STAT: 0 or 1, not $MMU_LOCK_STAT" >&2; exit 2 ;; esac
 FRAME_SELFTEST=${FRAME_SELFTEST:-0}
 HEAP_SELFTEST=${HEAP_SELFTEST:-0}
 HEAP_NEG=${HEAP_NEG:-none}
@@ -3368,6 +3374,11 @@ isa_config() {
     if [ "$STAT_NEG" = 1 ]; then
       d=$d-statneg
       cflags+=(-DKRAKEN_STAT_NEG=1)
+    fi
+    if [ "$MMU_LOCK_STAT" = 1 ]; then
+      d=$d-mmustat
+      cflags+=(-DKRAKEN_MMU_LOCK_STAT=1)
+      srcs+=(mmu_lock_stat_x64)  # the counts and their report (its own TU)
     fi
     if [ "$CARVE_NEG" = 1 ]; then
       d=$d-carveneg

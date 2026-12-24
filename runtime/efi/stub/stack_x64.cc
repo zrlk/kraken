@@ -685,7 +685,7 @@ uint64_t StackSelfTestTier2(SccTcb* t) {
 #endif
 
 void StackTlbSelfTestReport(); void StackReport() {  // the first: rule L's test line (end)
-  StackTlbSelfTestReport(); StackCounts n = StackGetCounts();
+  StackTlbSelfTestReport(); KRAKEN_MMU_STAT_REPORT StackCounts n = StackGetCounts();
 #if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST
   SccGcMsTestReport();  // MSTEST (build.sh): test (c)'s walks, before the moves line
 #endif
@@ -808,7 +808,7 @@ uint64_t gMapKeepFailAt = 0;  // the self-test's undo: the page whose allocation
    held ones taken so far stay held (zeroed, still held), so the counts are as if nothing had
    been taken, and [lo,
    hi)'s mapped pages are still one run ending at hi. */
-bool StackMapKeep(uint64_t lo, uint64_t hi) {
+bool StackMapKeep(uint64_t lo, uint64_t hi) { KRAKEN_MMU_PATH(2)
   uint64_t missing = 0;
   for (uint64_t va = lo; va < hi; va += kPage) missing += IsMapped4k(va) ? 0 : 1;
   if (!PagesAvailableForUnit(missing) || (missing != 0 && !BumpTablesForUnit(lo, hi - lo))) return false;
@@ -967,7 +967,7 @@ uint64_t MappedPages(uint64_t lo, uint64_t hi) {
    When it fails, the pages it did not map go back to the cap; those it mapped stay held, and
    counted. Only the reservation's own thread commits in it, so no other CPU maps a page of
    [lo, hi) in between. THREAD_NEG=cap_fail_keep (KRAKEN_THREAD_NEG=22) gives nothing back. */
-bool StackMapKeepTier2(uint64_t lo, uint64_t hi) {
+bool StackMapKeepTier2(uint64_t lo, uint64_t hi) { KRAKEN_MMU_PATH(3)
   uint64_t before = MappedPages(lo, hi);
   uint64_t missing = (hi - lo) / kPage - before;
   if (!HeldCapTake(missing)) return false;
@@ -1040,7 +1040,7 @@ void TrimFree(uint64_t pa, bool top) {
   PageFree(pa);
 }
 
-bool TrimOne() {
+bool TrimOne() { KRAKEN_MMU_PATH(4)
   Lock();
   if (gResTail == gResTrimEnd || gResTrimBusy != 0) {  // busy: another pass has it (the test report's drain)
     Unlock();

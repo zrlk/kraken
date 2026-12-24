@@ -366,4 +366,48 @@ void BumpFloorArmForTest();  // THREAD_NEG=bump_floor_stack (x64_mmu.cc)
 // (after MapWriteCombining, before FrameAllocInit); each AP before it joins.
 void CheckRamTypes(uint32_t cpu, bool bsp);
 
+// MMU_LOCK_STAT=1 (build.sh, a test build; mmu_lock_stat_x64.cc): the page-table lock's per-CPU counts
+// (a measurement). Every macro is empty without it.
+#if defined(KRAKEN_MMU_LOCK_STAT) && KRAKEN_MMU_LOCK_STAT
+constexpr uint64_t kMmuPaths = 5;  // 0 other, 1 slot refill, 2 StackMapKeep, 3 StackMapKeepTier2, 4 the trimmer
+void MmuLockStatStart();
+void MmuStatTaken(uint64_t wait, uint64_t spins, uint64_t retries);
+void MmuStatReleased(uint64_t hold);
+uint64_t MmuPathEnter(uint64_t p);
+void MmuPathLeave(uint64_t was);
+void MmuLockStatReport();
+struct MmuPathScope {
+  explicit MmuPathScope(uint64_t p) : was(MmuPathEnter(p)) {}
+  ~MmuPathScope() { MmuPathLeave(was); }
+  uint64_t was;
+};
+#define KRAKEN_MMU_STAT_T0 const uint64_t mst_t0 = rdtsc(); uint64_t mst_spins = 0, mst_retries = 0;
+#define KRAKEN_MMU_STAT_RETRY ++mst_retries;
+#define KRAKEN_MMU_STAT_SPIN ++mst_spins;
+#define KRAKEN_MMU_STAT_TAKEN mst_acq = rdtsc(); MmuStatTaken(mst_acq - mst_t0, mst_spins, mst_retries);
+#define KRAKEN_MMU_STAT_HOLD if (mst_acq != 0) MmuStatReleased(rdtsc() - mst_acq);
+#define KRAKEN_MMU_STAT_MEMBER uint64_t mst_acq = 0;
+#define KRAKEN_MMU_PATH(p) MmuPathScope mmu_path_scope_(p);
+#define KRAKEN_MMU_STAT_ON MmuLockStatStart();
+#define KRAKEN_MMU_STAT_REPORT MmuLockStatReport();
+// The slot lock (runtime_x64.cc, SlotLock) under the same knob: its takes, the takes that found it
+// held, wait and hold ticks. SlotStatAcquire takes it (SpinAcquireIrq32) and returns its rflags.
+uint64_t SlotStatAcquire(uint32_t* l);
+void SlotStatRelease();
+#define KRAKEN_SLOT_STAT_ACQUIRE(l) SlotStatAcquire(l)
+#define KRAKEN_SLOT_STAT_RELEASE SlotStatRelease();
+#else
+#define KRAKEN_SLOT_STAT_ACQUIRE(l) SpinAcquireIrq32(l)
+#define KRAKEN_SLOT_STAT_RELEASE
+#define KRAKEN_MMU_STAT_T0
+#define KRAKEN_MMU_STAT_RETRY
+#define KRAKEN_MMU_STAT_SPIN
+#define KRAKEN_MMU_STAT_TAKEN
+#define KRAKEN_MMU_STAT_HOLD
+#define KRAKEN_MMU_STAT_MEMBER
+#define KRAKEN_MMU_PATH(p)
+#define KRAKEN_MMU_STAT_ON
+#define KRAKEN_MMU_STAT_REPORT
+#endif
+
 #endif  // KRAKEN_EFI_X64_MMU_H_
