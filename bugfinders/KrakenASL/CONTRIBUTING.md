@@ -312,9 +312,9 @@ checks green after each step.
   `decode_covered` and `decode_unique_of_ne_nop` (the word against every encoding in Arm's XML,
   following `instr_dsb_encodings_ok`). `encoderClasses_count` pins the number of classes; update it,
   its docstring, and the other places that cite the count: `README.md`, `RATCHET.md`,
-  `translate/README.md` (the class count, and the calibration's 274 tests, twice the count),
+  `translate/README.md` (the class count, and the calibration's 276 tests, twice the count),
   `ASL_FINDINGS.md` (the definition of "the slice"), the comment on the hardware tests in
-  `Diff/Kraken.lean`, and the calibration's count of tests in `translate/hw-session.py` (274).
+  `Diff/Kraken.lean`, and the calibration's count of tests in `translate/hw-session.py` (276).
 
 ### 3. Generate and test it
 
@@ -335,9 +335,9 @@ checks green after each step.
 - For each shape, prove `MatchesASL` in a file of `Proofs/`, one per instruction family. The
   closest existing family is the best template: `Proofs/Carry.lean` for a small register
   instruction, `Proofs/LdUr.lean` for loads and stores, `Proofs/Dsb.lean` for a barrier.
-  No template exists yet for a class that needs a processor feature, or for an acquire or release
-  access: the first such class (`LDAPR`, which needs FEAT_LRCPC, is the likely one) brings the
-  first case of `features_needed` and its negative control (below, "Features").
+  `Proofs/Ldaprb.lean` is the template for a class that needs a processor feature and for an
+  acquire access (`LDAPRB`, FEAT_LRCPC), with its case of `features_needed` (`ldaprb_features`)
+  and its negative control (below, "Features").
 - Add the constructor's case to `kraken_matches_asl` (`Proofs/Headline.lean`), and remove its
   temporary `Instr.excluded` entry, if it had one. A shape that cannot be proved because Kraken is
   unsound there goes in `Instr.excluded` (`Statement.lean`), which needs a `GAPS.md` entry, a

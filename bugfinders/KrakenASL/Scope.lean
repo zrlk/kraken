@@ -49,10 +49,10 @@ Each reason is one of three kinds, said in its docstring:
 - **By design.** Not one instruction: the assembler turns Kraken's text into more than an
   instruction word, so there is no single word to run the spec on.
 - **Gap.** The toolchain encodes it, and it is out of scope until a `GAPS.md` entry is closed.
-  At present the load-acquire and store-release instructions (`LDAR`, `LDAPR`, `STLR`, `LDAPUR`,
-  `STLUR` and their byte, halfword and sign-extending forms; GAP-17): Kraken has them and the
-  toolchain encodes them, but they are not yet connected to Arm's spec (no encoder entry, no class
-  translated, no proof), so every instruction of these constructors is in the ledger. -/
+  At present the load-acquire and store-release instructions but `LDAPRB` (`LDAR`, `LDAPR`, `STLR`,
+  `LDAPUR`, `STLUR` and their byte, halfword and sign-extending forms; GAP-17): Kraken has them and
+  the toolchain encodes them, but they are not yet connected to Arm's spec (no encoder entry, no
+  class translated, no proof), so every instruction of these constructors is in the ledger. -/
 
 /-- **By design** (`RATCHET.md`, "Current state"). `ldr x0, =imm` (`Literal.pool`): the assembler
 places the constant in a literal pool and emits a load from it, so the instruction is a word and a
@@ -112,7 +112,8 @@ def _root_.Kraken.AArch64.Instr.knownGap : Instr → Bool
   | ⟨_, .LDRSB _ a⟩ | ⟨_, .LDRSH _ a⟩ => a.off.singleGap
   | ⟨_, .LDUR ..⟩ | ⟨_, .STUR ..⟩ | ⟨_, .LDURB ..⟩ | ⟨_, .STURB ..⟩ | ⟨_, .LDURSB ..⟩
   | ⟨_, .LDURH ..⟩ | ⟨_, .STURH ..⟩ | ⟨_, .LDURSH ..⟩ | ⟨_, .LDURSW ..⟩ => false
-  | ⟨_, .LDAR ..⟩ | ⟨_, .LDARB ..⟩ | ⟨_, .LDARH ..⟩ | ⟨_, .LDAPR ..⟩ | ⟨_, .LDAPRB ..⟩
+  | ⟨_, .LDAPRB ..⟩ => false
+  | ⟨_, .LDAR ..⟩ | ⟨_, .LDARB ..⟩ | ⟨_, .LDARH ..⟩ | ⟨_, .LDAPR ..⟩
   | ⟨_, .LDAPRH ..⟩ | ⟨_, .STLR ..⟩ | ⟨_, .STLRB ..⟩ | ⟨_, .STLRH ..⟩ | ⟨_, .LDAPUR ..⟩
   | ⟨_, .LDAPURB ..⟩ | ⟨_, .LDAPURH ..⟩ | ⟨_, .LDAPURSB ..⟩ | ⟨_, .LDAPURSH ..⟩
   | ⟨_, .LDAPURSW ..⟩ | ⟨_, .STLUR ..⟩ | ⟨_, .STLURB ..⟩ | ⟨_, .STLURH ..⟩ =>
@@ -212,8 +213,9 @@ def _root_.Kraken.AArch64.Instr.deadShape : Instr → Bool
   | ⟨_, .LDUR _ ⟨_, c⟩⟩ | ⟨_, .STUR _ ⟨_, c⟩⟩ | ⟨_, .LDURB _ ⟨_, c⟩⟩ | ⟨_, .STURB _ ⟨_, c⟩⟩
   | ⟨_, .LDURSB _ ⟨_, c⟩⟩ | ⟨_, .LDURH _ ⟨_, c⟩⟩ | ⟨_, .STURH _ ⟨_, c⟩⟩ | ⟨_, .LDURSH _ ⟨_, c⟩⟩
   | ⟨_, .LDURSW _ ⟨_, c⟩⟩ => c.deadLit simm9Fits
+  | ⟨_, .LDAPRB ..⟩ => false
   -- Out of scope (GAP-17), so the value says nothing.
-  | ⟨_, .LDAR ..⟩ | ⟨_, .LDARB ..⟩ | ⟨_, .LDARH ..⟩ | ⟨_, .LDAPR ..⟩ | ⟨_, .LDAPRB ..⟩
+  | ⟨_, .LDAR ..⟩ | ⟨_, .LDARB ..⟩ | ⟨_, .LDARH ..⟩ | ⟨_, .LDAPR ..⟩
   | ⟨_, .LDAPRH ..⟩ | ⟨_, .STLR ..⟩ | ⟨_, .STLRB ..⟩ | ⟨_, .STLRH ..⟩ | ⟨_, .LDAPUR ..⟩
   | ⟨_, .LDAPURB ..⟩ | ⟨_, .LDAPURH ..⟩ | ⟨_, .LDAPURSB ..⟩ | ⟨_, .LDAPURSH ..⟩
   | ⟨_, .LDAPURSW ..⟩ | ⟨_, .STLUR ..⟩ | ⟨_, .STLURB ..⟩ | ⟨_, .STLURH ..⟩ => false

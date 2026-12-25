@@ -74,8 +74,8 @@ KINDS = [
 KIND_NAMES = [k for k, _, _ in KINDS]
 # The `kvm` step's kinds: `kvm<configuration>` (`kvm.CONFIGS`), run at EL0 in a virtual machine.
 KVM_KINDS = [
-    ("kvmcal", ["hwcfg", "cal", str(SEED), "274"],
-     "calibration, Linux's EL0 configuration: the first 274 tests of `main`"),
+    ("kvmcal", ["hwcfg", "cal", str(SEED), "276"],
+     "calibration, Linux's EL0 configuration: the first 276 tests of `main`"),
     ("kvmalign", ["hwcfg", "align", str(SEED), "2"],
      "loads and stores at any byte of the data memory, with SCTLR_EL1.A set"),
     ("kvmsa0", ["hwcfg", "sa0", str(SEED), "2"],

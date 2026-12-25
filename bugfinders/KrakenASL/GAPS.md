@@ -86,8 +86,8 @@ file that carries it.
 - By design, `ldr x0, =imm`: `Literal.pooled`.
 - No encoding, `PRFM` with writeback: `AddrOff.prfmWriteback`.
 - No encoding, `LDP`, `STP` and `LDPSW` with a register offset: `AddrOff.pairRegister`.
-- Gap, GAP-17, the load-acquire and store-release instructions: the arm of `Instr.knownGap` for
-  them.
+- Gap, GAP-17, the load-acquire and store-release instructions but `LDAPRB`: the arm of
+  `Instr.knownGap` for them.
 
 ### Dead shapes
 
@@ -309,13 +309,15 @@ file that carries it.
   other (`SoundFor`).
   A program needs the features of all its instructions, on one processor; `witness_ok` gives one
   processor that has them all.
-  **No class in scope needs a feature**, so the list is empty and the assumption holds of every
-  processor: `translate/check-features.py` (CI) checks the decode text of every class in scope.
-  The first that will are those of the acquire and release loads and the atomics (Kraken issue
-  #353: `LDAPR` needs FEAT_LRCPC, `LDAPUR` FEAT_LRCPC2, the atomics FEAT_LSE).
+  **One class in scope needs a feature:** `LDAPRB` (`instr_ldaprb`) needs FEAT_LRCPC, the only
+  entry of the list; `translate/check-features.py` (CI) checks the decode text of every class in
+  scope against it. The next will be those of the other acquire and release loads and the atomics
+  (Kraken issue #353: `LDAPR` and `LDAPRH` need FEAT_LRCPC, `LDAPUR` FEAT_LRCPC2, the atomics
+  FEAT_LSE).
   `features_needed` proves that each feature listed is needed (without it the spec raises
-  an Undefined Instruction exception where Kraken runs on), so the list cannot assume too much; it is vacuous while the
-  list is empty.
+  an Undefined Instruction exception where Kraken runs on), so the list cannot assume too much;
+  for FEAT_LRCPC the witness is `witnessCU` without it (`ldaprb_features`), and the negative
+  control `FeaturesOK: LDAPRB without FEAT_LRCPC` shows that `LDAPRB`'s soundness needs the entry.
   A class that needs a feature and has no entry cannot be proved, so the list cannot assume too
   little either.
   Completeness does not assume the features: without one, the class's decode raises, so
@@ -352,14 +354,16 @@ file that carries it.
   translator's slice (`translate/README.md`): a function that touched them would have kept them.
   So a program whose correctness depends on, for example, the AAPCS64 callee-saved `d8` to `d15`
   around Kraken code is covered for those registers (they are in `_Z`), but not for `FPCR`.
-- **GAP-17 Load-acquire and store-release.** Out of scope: every instruction of Kraken's `LDAR`,
-  `LDARB`, `LDARH`, `LDAPR`, `LDAPRB`, `LDAPRH`, `STLR`, `STLRB`, `STLRH`, `LDAPUR`, `LDAPURB`,
-  `LDAPURH`, `LDAPURSB`, `LDAPURSH`, `LDAPURSW`, `STLUR`, `STLURB` and `STLURH` is in the ledger
-  (`Instr.knownGap`), and each is `.gap` in `Coverage.lean`, so nothing is claimed for them.
+- **GAP-17 Load-acquire and store-release.** `LDAPRB` is connected (`Proofs/Ldaprb.lean`,
+  `.proved`, with its entry of `Cls.requires`, FEAT_LRCPC, and in `Instr.spBase`). The other 17
+  are out of scope: every instruction of Kraken's `LDAR`, `LDARB`, `LDARH`, `LDAPR`, `LDAPRH`,
+  `STLR`, `STLRB`, `STLRH`, `LDAPUR`, `LDAPURB`, `LDAPURH`, `LDAPURSB`, `LDAPURSH`, `LDAPURSW`,
+  `STLUR`, `STLURB` and `STLURH` is in the ledger (`Instr.knownGap`), and each is `.gap` in
+  `Coverage.lean`, so nothing is claimed for them.
   The toolchain encodes them; they are not yet connected to Arm's spec: no encoder entry, no class
   translated, no proof.
   Connecting them (`CONTRIBUTING.md`, "Connecting an instruction") is expected to need:
-  - entries of `Cls.requires` (`Features.lean`): FEAT_LRCPC for `LDAPR`, `LDAPRB` and `LDAPRH`,
+  - entries of `Cls.requires` (`Features.lean`): FEAT_LRCPC for `LDAPR` and `LDAPRH`,
     FEAT_LRCPC2 for the `LDAPUR` and `STLUR` forms (GAP-15), each with its case of
     `features_needed`;
   - a second instance of `CompletePre`, "the address is aligned to the access size", for the
@@ -465,7 +469,8 @@ the spec state's `oracle_*` fields.
 
 **The configuration the witnesses exhibit.** `witness_ok` and `witness_tbi_ok`
 (`Proofs/Headline.lean`, `witnessCU`) prove that the hypotheses can be met together, by one state.
-That state implements FEAT_AA64, FEAT_AA64EL0 and FEAT_AA64EL1 and no other feature: no EL2, and
+That state implements FEAT_AA64, FEAT_AA64EL0 and FEAT_AA64EL1, and FEAT_LRCPC (`Satisfiable`
+asks for `FeaturesOK` of every encoding, and `LDAPRB`'s needs it), and no other feature: no EL2, and
 none of FEAT_LSE2, MTE, HCX, XS, GCS, SPE or BRBE.
 Its `SCTLR_EL1` has only `SA0` set.
 Its `TCR_EL1` is zero for `witness_ok`, and has top-byte-ignore on for user addresses (`TBI0`) for
@@ -476,7 +481,8 @@ state has `aslref`'s initial value.
 `Proofs/Headline.lean`, `witnessLinux`) prove the same on a processor configured as Linux
 7.4-rc4, its KVM and firmware configure it. It implements AArch64 at every exception level, the
 Secure state with Secure EL2, FEAT_VHE, FEAT_LSE2, FEAT_MTE and FEAT_MTE2, FEAT_HCX, FEAT_XS,
-FEAT_GCS, FEAT_SPE, FEAT_BRBE, FEAT_CPA and FEAT_CPA2, FEAT_PAuth and FEAT_SCTLR2.
+FEAT_GCS, FEAT_SPE, FEAT_BRBE, FEAT_CPA and FEAT_CPA2, FEAT_PAuth, FEAT_SCTLR2 and FEAT_LRCPC
+(for `FeaturesOK` of `LDAPRB`; a processor with FEAT_LSE2 is Armv8.4 or later, which has it).
 On the host, EL0 is user space of a VHE host: `HCR_EL2` is `HCR_HOST_VHE_FLAGS` (`E2H` and `TGE`
 set) and `HCRX_EL2` is what `__init_el2_hcrx` sets.
 In the guest, `HCR_EL2` and `HCRX_EL2` are what KVM sets while a guest runs (`TGE` clear), so EL0

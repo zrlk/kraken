@@ -556,8 +556,8 @@ def DecodeUniqueExceptNop : Prop :=
 
 /-- The processor of `σ` can run encoding `e`: it implements every feature `e`'s class needs
 (`Cls.requires`, `Features.lean`). It reads only the features, which are part of `St.fixed`, so a
-step that keeps `St.fixed` keeps it. No class in scope needs a feature, so today it holds of every
-state. -/
+step that keeps `St.fixed` keeps it. One class in scope needs a feature: `LDAPRB` needs
+FEAT_LRCPC. -/
 def FeaturesOK (e : Enc) (σ : St) : Prop :=
   ∀ f ∈ e.cls.requires, σ.oracle_IsFeatureImplemented f = true
 
@@ -620,6 +620,7 @@ def _root_.Kraken.AArch64.Instr.spBase : Instr → Bool
   | ⟨_, .LDRH _ a⟩ | ⟨_, .STRH _ a⟩ | ⟨_, .LDRSH _ a⟩ => isSP a.base
   | ⟨_, .LDUR _ a⟩ | ⟨_, .STUR _ a⟩ | ⟨_, .LDURB _ a⟩ | ⟨_, .STURB _ a⟩ | ⟨_, .LDURSB _ a⟩
   | ⟨_, .LDURH _ a⟩ | ⟨_, .STURH _ a⟩ | ⟨_, .LDURSH _ a⟩ | ⟨_, .LDURSW _ a⟩ => isSP a.base
+  | ⟨_, .LDAPRB _ b⟩ => isSP b
   | _ => false
 where
   isSP (b : RegOrSp .W64) : Bool :=
@@ -802,7 +803,8 @@ def SatisfiableTBI : Prop :=
 
 /-! ### The hypotheses on a Linux host and in a KVM guest
 
-`Satisfiable` and `SatisfiableTBI` use a bare processor (AArch64 at EL0 and EL1, nothing else).
+`Satisfiable` and `SatisfiableTBI` use a bare processor (AArch64 at EL0 and EL1, and FEAT_LRCPC,
+which `FeaturesOK` of `LDAPRB`'s encoding asks for; nothing else).
 The two statements below show that the clauses of `Inv` can also be met, jointly, on a processor
 with EL2, EL3 and the features of a recent core, configured as Linux 7.4-rc4, its KVM and firmware
 configure it: once on the host, with EL0 in EL2's host regime (VHE), and once in a guest, with EL0
@@ -904,8 +906,8 @@ meeting every other hypothesis of `SoundFor` (on a processor that implements eve
 of the class but not `f`), from which Kraken runs on to a user-space address while every behaviour
 of the spec is an Undefined Instruction exception. So the spec refuses the instruction there; a
 spec run that fails for another reason (a cut, an assertion) does not count. So `Cls.requires`
-assumes no feature soundness does not need, and an entry naming one fails the build. **Vacuous
-while `Cls.requires` is empty**, as it is: no class in scope needs a feature. Proved in
+assumes no feature soundness does not need, and an entry naming one fails the build. One entry
+today: FEAT_LRCPC for `LDAPRB`. Proved in
 `Proofs/Headline.lean` (`features_needed`; `features_needed_unsound` derives that `SoundFor`
 fails without the feature). -/
 def FeaturesNeeded : Prop :=

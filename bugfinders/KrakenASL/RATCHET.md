@@ -100,15 +100,13 @@ A control shows that an assumption is needed by OUR proof, not that Kraken is wr
 a weaker statement may still be true, with a different proof.
 
 The features an encoding's class needs (`Cls.requires`, `Features.lean`, assumed by soundness
-through `FeaturesOK`) have no control yet: no class in scope needs a feature, so there is nothing
-to remove.
-The first entry brings one: the class proved with its entry, and the proof failing without it.
-`features_needed` already requires, for each entry, a proof that soundness fails without the
-feature.
+through `FeaturesOK`) have one control per entry: `FeaturesOK: LDAPRB without FEAT_LRCPC` removes
+the one entry, and `LDAPRB`'s soundness proof fails.
+`features_needed` also proves, for each entry, that soundness fails without the feature.
 
 ## Current state
 
-`inScope` (137 instruction classes, 138 with the generic hint `HINT` under which `NOP`'s word is
+`inScope` (138 instruction classes, 139 with the generic hint `HINT` under which `NOP`'s word is
 also proved: `encoderClasses_count`; every operand form listed is proved sound and complete):
 
 | Family | Kraken operations | Notes |
@@ -137,6 +135,7 @@ also proved: `encoderClasses_count`; every operand form listed is proved sound a
 | Prefetch | `PRFM` with `.imm` (no writeback) and `.reg`, every operation | offsets `0` to `32760`, multiples of 8; index as `LDR` (register offset, 8 bytes); a hint: the spec's `Prefetch` has no effect, reads no memory and checks no alignment, and Kraken goes on to the next instruction |
 | Load, literal | `LDR`, `LDRSW` from a label (`Literal.addr`) | a label a multiple of 4 from the instruction, within `±1 MiB`; Kraken and the spec load from the label's address |
 | Load and store pair | `LDP`, `STP`, `LDPSW` with `.imm`, signed offset, pre- and post-indexed | offsets `-64 * size` to `63 * size`, multiples of the size; `SP` as base; a writeback base that is also a transfer register, and a load pair with equal destinations, are excluded (below) |
+| Load-acquire | `LDAPRB` | base register only, `Xn` or `SP`; `SP` as base (aligned SP, else a fault in both); needs FEAT_LRCPC (`Cls.requires`: assumed by soundness; without it the spec raises Undefined Instruction); the acquire changes nothing for one byte on a flat memory (single thread, GAP-14) |
 | Barriers and hints | `DMB` and `DSB` (every option), `ISB`, `NOP` | no-ops in Kraken pending its memory model (Kraken issue #353), sound for one instruction run by a single agent (GAP-14); the spec's barriers have no effect, and `ISB`'s branch record is off at EL0 (`Inv.noBrbe`); `DSB`'s `CRm` is never 0000 or 0100 (`SSBB`, `PSSBB`), and its nXS qualifier (FEAT_XS) reads `HCRX_EL2` after asking whether EL2 uses AArch32, which needs EL2 implemented when FEAT_HCX is (`Inv.hcxEl2`, a rule of Arm's feature model); `NOP` ends by an end of the instruction with reason `Retired`, which `step` takes as completion (`TRUST.md`), and its word is proved under both classes Arm's XML matches to it, `NOP` and the generic hint `HINT` (`DecodeCovered`) |
 
 Both register widths throughout, where Kraken has them. `imprecise`: empty. `excluded`: branch and
@@ -146,7 +145,8 @@ register, and a load pair with two equal destinations; Kraken issue #396). For e
 the encoder encodes,
 `unpredictable_justified` proves Kraken unsound (it completes where an allowed choice makes the spec
 raise Undefined Instruction), so the exclusion is no wider than it must be (`GAPS.md`).
-Out of scope, with their reasons in the ledger `Instr.knownGap` (`Scope.lean`): `PRFM` with
+Out of scope, with their reasons in the ledger `Instr.knownGap` (`Scope.lean`): the load-acquire
+and store-release instructions but `LDAPRB` (GAP-17); `PRFM` with
 writeback (Kraken's parser rejects it, and the spec has no such form), and `LDP`, `STP` and `LDPSW`
 with a register offset (A64 has no such form; Kraken's parser never builds it). Not in Kraken's
 syntax at all: `PRFM` from a label and `PRFUM` (Kraken has no such operation). Kraken's

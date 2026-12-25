@@ -28,22 +28,36 @@ namespace KrakenASL
 
 open Spec
 
+/-- The load-acquire and store-release instructions in the encoder's scope (part of
+`Instr.inScope`): `LDAPRB`. The others are gaps (`GAPS.md`, GAP-17). -/
+def _root_.Kraken.AArch64.Instr.inScopeAcqRel (i : Instr) : Bool :=
+  match i with
+  | ⟨_, .LDAPRB _ _⟩ => true
+  | _ => false
+
+/-- An assembler accepts every load-acquire in scope (part of `Instr.isEncodable`): they have no
+constants. -/
+def _root_.Kraken.AArch64.Instr.isEncodableAcqRel (i : Instr) : Bool :=
+  match i with
+  | ⟨_, .LDAPRB _ _⟩ => true
+  | _ => false
+
 /-- The barriers in the encoder's scope (part of `Instr.inScope`): `DMB` and `DSB` with every
-option, and `ISB`; and `NOP`. Kraken models the barriers as no-ops pending its memory model (Kraken issue #353);
+option, and `ISB`; and `NOP`; otherwise the load-acquires (`Instr.inScopeAcqRel`). Kraken models the barriers as no-ops pending its memory model (Kraken issue #353);
 that is sound here because the theorems are about one instruction run by a single agent (`GAPS.md`,
 GAP-14), where the order in which other observers see accesses, and the refetch of instructions,
 are invisible. -/
 def _root_.Kraken.AArch64.Instr.inScopeBarrier (i : Instr) : Bool :=
   match i with
   | ⟨_, .DMB _⟩ | ⟨_, .DSB _⟩ | ⟨_, .ISB⟩ | ⟨_, .NOP⟩ => true
-  | _ => false
+  | i => i.inScopeAcqRel
 
 /-- An assembler accepts every barrier in scope, and `NOP` (part of `Instr.isEncodable`): they have
 no constants. -/
 def _root_.Kraken.AArch64.Instr.isEncodableBarrier (i : Instr) : Bool :=
   match i with
   | ⟨_, .DMB _⟩ | ⟨_, .DSB _⟩ | ⟨_, .ISB⟩ | ⟨_, .NOP⟩ => true
-  | _ => false
+  | i => i.isEncodableAcqRel
 
 /-- The load and store pairs in the encoder's scope (part of `Instr.inScope`): `LDP`, `STP` and
 `LDPSW` with an immediate offset, signed offset, pre-index or post-index; otherwise the barriers

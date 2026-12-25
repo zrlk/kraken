@@ -147,7 +147,8 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
   - **Why it is believed:** the statement; reviewed
 - `Features.lean`
   - **What:** `Cls.requires`: the features of the architecture each encoding class needs, which
-    soundness assumes of the processor (`FeaturesOK`); empty, as no class in scope needs one
+    soundness assumes of the processor (`FeaturesOK`); one entry, FEAT_LRCPC for `LDAPRB`
+    (`instr_ldaprb`)
   - **Why it is believed:** `translate/check-features.py` compares it with the decode text of
     every class in scope; a class that needs a feature it does not list cannot be proved; a
     feature it lists that is not needed fails `features_needed`

@@ -1036,9 +1036,11 @@ theorem str_idx_needed [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : 
 
 /-! ## The excluded overlap: an allowed choice makes the spec raise Undefined Instruction -/
 
-/-- The features of the witness (`Proofs/Headline.lean`): AArch64 at EL0 and EL1 only. -/
+/-- The features of the witness (`Proofs/Headline.lean`): AArch64 at EL0 and EL1, and FEAT_LRCPC
+(which `LDAPRB` needs). -/
 def witnessFeat : Feature → Bool := fun f => match f with
   | .FEAT_AA64 | .FEAT_AA64EL0 | .FEAT_AA64EL1 => true
+  | .FEAT_LRCPC => true
   | _ => false
 
 theorem endOfDecode_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)

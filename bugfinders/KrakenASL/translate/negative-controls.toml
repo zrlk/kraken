@@ -367,6 +367,22 @@ module = "KrakenASL.Proofs.LdrStr"
 expect = "bugfinders/KrakenASL/Proofs/LdrStr.lean"
 decl = "str_matches"
 
+# --- The features an encoding's class needs (Cls.requires, FeaturesOK) ---------------------------
+
+# Dropping `LDAPRB`'s entry (FEAT_LRCPC) from `Cls.requires` drops `FeaturesOK` from its soundness,
+# and the proof fails: on a processor without the feature the spec raises an Undefined Instruction
+# exception where Kraken loads the byte.
+
+[[control]]
+name = "FeaturesOK: LDAPRB without FEAT_LRCPC"
+clause = "Cls.requires (FeaturesOK)"
+edits = [
+  { file = "bugfinders/KrakenASL/Features.lean", find = "  | .instr_ldaprb => [.FEAT_LRCPC]\n", replace = "" },
+]
+module = "KrakenASL.Proofs.Ldaprb"
+expect = "bugfinders/KrakenASL/Proofs/Ldaprb.lean"
+decl = "ldaprb_matches"
+
 # --- The scope ledger (Scope.lean, Proofs/Scope.lean) ---------------------------------------------
 
 # A new Kraken constructor breaks the build at the ledger, which names every constructor, instead

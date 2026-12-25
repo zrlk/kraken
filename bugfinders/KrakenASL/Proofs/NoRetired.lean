@@ -9,9 +9,11 @@ public meta import Lean
 completion, so a fault that a proof relies on (`Outcome.Bad`) must be another exception. The spec's
 faults end in `AArch64_TakeException`, after reads of system registers and configuration queries;
 `NR x` (`Proofs/Wp.lean`) says that none of the behaviours of `x` ends the instruction with reason
-`Retired`. This file proves `NR` of the replacement's memory check (`KrakenMemCheck`) and of the
-stack alignment fault (`AArch64_SPAlignmentFault`), the faults that completeness uses, and of every
-function they call: one lemma per function, callees first, each proved by unfolding the function
+`Retired`. This file proves `NR` of the replacement's memory check (`KrakenMemCheck`), of the
+stack alignment fault (`AArch64_SPAlignmentFault`), and of the Undefined Instruction exception
+(`Undefined`) with the branch target check that `EndOfDecode` runs before it (`BranchTargetCheck`),
+the faults that completeness uses (the last two for a class whose decode needs a feature), and of
+every function they call: one lemma per function, callees first, each proved by unfolding the function
 and running `nr` with its callees' lemmas in the context. The list of functions comes from the
 generated spec's call graph (`translate/gen-noretired.py`); every lemma is proved here. -/
 
@@ -226,6 +228,10 @@ elab "nr" : tactic => do
 theorem nr_krakenMemMapped : ∀ a0 a1, NR (krakenMemMapped a0 a1) := by
   intro a0 a1
   unfold krakenMemMapped
+  nr
+
+theorem nr_AArch32_Undefined : NR AArch32_Undefined := by
+  unfold AArch32_Undefined
   nr
 
 theorem nr_AArch64_EncodeSyncErrorSyndrome : ∀ a0, NR (AArch64_EncodeSyncErrorSyndrome a0) := by
@@ -730,6 +736,16 @@ theorem nr_AArch64_Abort : ∀ a0, NR (AArch64_Abort a0) := by
   unfold AArch64_Abort
   nr
 
+theorem nr_AArch64_BranchTargetException : ∀ a0, NR (AArch64_BranchTargetException a0) := by
+  intro a0
+  unfold AArch64_BranchTargetException
+  nr
+
+theorem nr_IsZero : ∀ a0 a1, NR (IsZero a0 a1) := by
+  intro a0 a1
+  unfold IsZero
+  nr
+
 theorem nr_GPCNoFault : NR GPCNoFault := by
   unfold GPCNoFault
   nr
@@ -750,6 +766,18 @@ theorem nr_KrakenMemCheck : ∀ a0 a1 a2, NR (KrakenMemCheck a0 a1 a2) := by
 
 theorem nr_AArch64_SPAlignmentFault : NR AArch64_SPAlignmentFault := by
   unfold AArch64_SPAlignmentFault
+  nr
+
+theorem nr_AArch64_Undefined : NR AArch64_Undefined := by
+  unfold AArch64_Undefined
+  nr
+
+theorem nr_BranchTargetCheck : NR BranchTargetCheck := by
+  unfold BranchTargetCheck
+  nr
+
+theorem nr_Undefined : NR Undefined := by
+  unfold Undefined
   nr
 
 

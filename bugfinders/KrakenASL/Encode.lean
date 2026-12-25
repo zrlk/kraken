@@ -408,6 +408,11 @@ def ldStUrEnc (cls : Cls) (size opc : BitVec 2) (rt : BitVec 5) (base : RegOrSp 
   if simm9Fits off then [⟨cls, ldStUrWord size opc (BitVec.ofInt 9 off.toInt) (regField base) rt⟩]
   else []
 
+/-- Load-acquire RCpc register byte (`LDAPRB`): `00 111000 1 0 1 11111 1 100 00 Rn Rt` (`Rs`, bits
+20:16, should be one, as the assemblers emit it). -/
+def ldaprbWord (rn rt : BitVec 5) : BitVec 32 :=
+  0b0011100010111111110000#22 ++ rn ++ rt
+
 /-- Load or store (register offset), general registers:
 `size 111 0 00 opc 1 Rm option S 10 Rn Rt` (`S` set: the index is shifted by the access size's log2). -/
 def ldStRegWord (size opc : BitVec 2) (rm : BitVec 5) (option : BitVec 3) (sh : BitVec 1) (rn rt : BitVec 5) :
@@ -549,19 +554,28 @@ def ldStPairEnc (bytes : Nat) (cls : Cls) (opc : BitVec 2) (idx : BitVec 3) (l :
 /-- `NOP`: the hint `1101010100 0 00 011 0010 0000 000 11111`. -/
 def nopWord : BitVec 32 := 0xd503201f#32
 
+/-- The encodings of a load-acquire or store-release: `LDAPRB` (base register only). -/
+def encodeAcqRel (i : Instr) : List Enc :=
+  match i with
+  | ⟨_, .LDAPRB dst base⟩ => [⟨.instr_ldaprb, ldaprbWord (regField base) (zrField dst)⟩]
+  | _ => []
+
 /-- The encodings of a barrier: `DMB` and `DSB` with the option in `CRm` (never 0000 or 0100,
 which are `SSBB` and `PSSBB`, as every option has an access type), and `ISB` with `CRm` 1111 (`SY`,
 the only option an assembler writes as plain `isb`). `NOP` has one word under two classes: Arm's
 XML gives the word both to `NOP` and to the generic hint `HINT #0`, whose encoding leaves the hint
 number free (the encoding index resolves the generic row to the specific one). Both are encodings
-here, so the theorems cover the word whichever class decodes it (`DecodeCovered`). -/
+here, so the theorems cover the word whichever class decodes it (`DecodeCovered`). Otherwise those
+of a load-acquire (`encodeAcqRel`). -/
 def encodeBarrier (i : Instr) : List Enc :=
   match i with
   | ⟨_, .DMB op⟩ => [⟨.instr_dmb, barrierWord (barrierField op) 0b101⟩]
   | ⟨_, .DSB op⟩ => [⟨.instr_dsb_iclass_memory_barrier, barrierWord (barrierField op) 0b100⟩]
   | ⟨_, .ISB⟩ => [⟨.instr_isb, barrierWord 0b1111 0b110⟩]
   | ⟨_, .NOP⟩ => [⟨.instr_nop, nopWord⟩, ⟨.instr_hint, nopWord⟩]
-  | _ => []
+  -- The load-acquires hang off this catch-all rather than the main match of `encode`: an arm there
+  -- made `decode_unique_of_ne_nop` and `encode_classes` (`Proofs/Decode.lean`) run out of heartbeats.
+  | i => encodeAcqRel i
 
 /-- The encodings of a load or store pair; otherwise those of a barrier or `NOP` (`encodeBarrier`). -/
 def encodePair (i : Instr) (val : ConstExpr → Int64) : List Enc :=
@@ -870,7 +884,7 @@ def encoderClasses : List String :=
     "instr_ldrsb_imm_iclass_post_index", "instr_ldrsh_imm_iclass_unsigned_offset",
     "instr_ldrsh_imm_iclass_pre_index", "instr_ldrsh_imm_iclass_post_index",
     "instr_ldrsw_imm_iclass_unsigned_offset", "instr_ldrsw_imm_iclass_pre_index",
-    "instr_ldrsw_imm_iclass_post_index", "instr_ldr_lit_gen", "instr_ldrsw_lit",
+    "instr_ldrsw_imm_iclass_post_index", "instr_ldr_lit_gen", "instr_ldrsw_lit", "instr_ldaprb",
     "instr_ldrb_reg", "instr_strb_reg", "instr_ldrh_reg", "instr_strh_reg", "instr_ldrsb_reg",
     "instr_ldrsh_reg", "instr_ldrsw_reg", "instr_prfm_imm", "instr_prfm_reg",
     "instr_ldp_gen_iclass_signed_offset", "instr_stp_gen_iclass_signed_offset",

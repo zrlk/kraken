@@ -125,6 +125,11 @@ def tests(seed, count, source="own"):
             [r for r in rows[1:] if "ledger" in r])
 
 
+# The architecture extensions the encoder's classes need beyond the assemblers' default: FEAT_LRCPC
+# (`LDAPRB`). Both assemblers otherwise reject those instructions.
+MARCH = "-march=armv8-a+rcpc"
+
+
 def assemble(kind, batch, tmp):
     """Assemble `batch` (tests at distinct addresses). Returns {index in batch: word or None}."""
     result = {}
@@ -140,9 +145,9 @@ def assemble(kind, batch, tmp):
         src.write_text("\n".join(lines) + "\n")
         obj = tmp / "t.o"
         if kind == "gas":
-            cmd = [GNU + "as", "-o", str(obj), str(src)]
+            cmd = [GNU + "as", MARCH, "-o", str(obj), str(src)]
         else:
-            cmd = ["clang", "--target=aarch64-linux-gnu", "-c", "-o", str(obj), str(src)]
+            cmd = ["clang", "--target=aarch64-linux-gnu", MARCH, "-c", "-o", str(obj), str(src)]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
             bad = {int(m) for m in re.findall(r"t\.s:(\d+):(?:\d+:)? ?[Ee]rror", r.stderr)}

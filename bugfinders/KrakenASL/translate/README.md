@@ -129,7 +129,7 @@ disagreements.
   `ELUsingAArch32` with its recursion limit raised from 1 to 3 (`ASL_FINDINGS.md`, finding 22).
 - `check-features.py`: fails unless `Cls.requires` (`Features.lean`) lists, for every class in
   `roots.txt`, exactly the features its decode tests before an Undefined Instruction exception
-  (none today), and on a test the table cannot express; it prints, for triage only, where the
+  (today FEAT_LRCPC for `instr_ldaprb`), and on a test the table cannot express; it prints, for triage only, where the
   instruction XML's `arch_variant` names other features (the XML also names features a class only
   reads).
 - `check-recurselimit.py`: fails unless Arm's `ELUsingAArch32` still carries limit 1 and the slice
@@ -160,8 +160,8 @@ disagreements.
 
 ### The hardware harness
 
-`lake exe kraken_asl_diff hw SEED COUNT` cycles through the 137 classes, so `COUNT` tests give each
-class `COUNT / 137`. Each test's word runs at the address the generator chose (`ADR`/`ADRP` see that
+`lake exe kraken_asl_diff hw SEED COUNT` cycles through the 138 classes, so `COUNT` tests give each
+class `COUNT / 138`. Each test's word runs at the address the generator chose (`ADR`/`ADRP` see that
 PC; the address is often the first or last word of a page), with a trapping landing pad (`brk`) at
 the next address and at a branch's target, so the PC at the trap tells taken from fall-through and
 the registers (X30 too) are compared. Register-indirect branches get a landing address in their
@@ -294,7 +294,7 @@ Linux one, it is `KRAKEN divergence: outside <clause>, expected`; Kraken faultin
 processor completes claims nothing; anything else is `KRAKEN!=HW` and fails. A configuration bit
 the processor does not implement (it reads back as Linux's, e.g. `E0E` without mixed-endian
 support) is reported, and those tests are judged against the Linux prediction. The calibration
-is the first 274 tests of `main` under Linux's configuration: it must match the spec and, when
+is the first 276 tests of `main` under Linux's configuration: it must match the spec and, when
 the same tarball holds user-mode results for the same core type (`all`), the user-mode outcomes
 exactly; otherwise `judge` refuses that core type's kvm results (`REFUSED: the calibration ...`),
 a guard against a fault in the mini-OS.

@@ -556,7 +556,7 @@ theorem matches_bc (imm19 : BitVec 19) (cond : BitVec 4) :
 theorem condHolds_bits (cc : CondCode) (n z c v : Bool) (σ : St) (hn : σ.PSTATE.N = bit n) (hz : σ.PSTATE.Z = bit z)
     (hc : σ.PSTATE.C = bit c) (hv : σ.PSTATE.V = bit v) :
     (ConditionHolds ⟨4, BitVec.ofNat 4 cc.num⟩).run σ = .ok (cc.interp ⟨n, z, c, v⟩, σ) := by
-  obtain ⟨B1, B2, B3, B4, B5, B5', P, B6⟩ := σ
+  obtain ⟨B1, B2, B3, B4, B5, B5', B7, P, B6⟩ := σ
   obtain ⟨N, Z, C, V⟩ := P
   simp only at hn hz hc hv
   subst hn hz hc hv

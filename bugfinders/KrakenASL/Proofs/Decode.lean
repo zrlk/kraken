@@ -1334,6 +1334,21 @@ theorem instr_isb_encodings_ok : Encoding.all.all (fun enc =>
       enc.name ∈ (Cls.encodings .instr_isb).map (·.name)) = true := by
   decide +kernel
 
+/-! ### Load-acquire -/
+
+theorem ldaprb_fixed (rn rt : BitVec 5) : ldaprbWord rn rt &&& 0xfffffc00#32 = 0x38bfc000#32 := by
+  ext i hi
+  simp only [ldaprbWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+/-- Every encoding in the XML that can match an `LDAPRB` word (`Rs` all ones) is `LDAPRB`'s. -/
+theorem instr_ldaprb_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xfffffc00#32 &&& (enc.value ^^^ 0x38bfc000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_ldaprb).map (·.name)) = true := by
+  decide +kernel
+
 /-- Every encoding in the XML matching a load or store (register offset) word of `cls` is one of
 `cls`'s, given its table check. -/
 theorem regN_unique {cls : Cls} {size opc : BitVec 2} (ht : regNOk cls size opc = true)
@@ -1845,7 +1860,11 @@ theorem decode_unique_of_ne_nop : DecodeUniqueExceptNop := by
           · simp only [List.mem_singleton] at he; subst he
             exact unique_of isb_fixed instr_isb_encodings_ok enc henc hm
           · exact absurd rfl (hne _)
-          · simp at he
+          · unfold encodeAcqRel at he
+            split at he
+            · simp only [List.mem_singleton] at he; subst he
+              exact unique_of (ldaprb_fixed ..) instr_ldaprb_encodings_ok enc henc hm
+            · simp at he
 
 /-- Every encoding in the XML that matches `NOP`'s word is `NOP`'s or the generic hint's: the other
 encodings whose fixed bits the word has are ruled out by their exclusions (the extended hints). -/
@@ -2046,13 +2065,16 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
       · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at he
         rcases he with rfl | rfl <;> simp [encoderClasses, Cls.name]
-      · simp at he
+      · unfold encodeAcqRel at he
+        split at he
+        · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+        · simp at he
 
-/-- `encoderClasses` lists 138 distinct classes: the 137 in scope and the generic hint `HINT`,
+/-- `encoderClasses` lists 139 distinct classes: the 138 in scope and the generic hint `HINT`,
 under which `NOP`'s word is also proved. With `encode_classes`, the encoder emits no class outside
-these 138; `translate/check-encodings.py` checks on every run that it emits each of the 137 it
+these 139; `translate/check-encodings.py` checks on every run that it emits each of the 138 it
 compares (`NOP`'s word is compared once, under `NOP`). The README and `RATCHET.md` cite the count. -/
-theorem encoderClasses_count : encoderClasses.length = 138 ∧ encoderClasses.Nodup := by
+theorem encoderClasses_count : encoderClasses.length = 139 ∧ encoderClasses.Nodup := by
   decide +kernel
 
 end KrakenASL

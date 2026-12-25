@@ -239,7 +239,7 @@ def testClasses : List String := encoderClasses.filter (· != "instr_hint")
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 137
+  let k ← rnd 138
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -565,6 +565,7 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   | 136 =>
     -- DSB with any option.
     return ⟨.W64, .DSB (barrierOps.getD (← rnd barrierOps.size) .sy)⟩
+  | 137 => return ⟨.W32, .LDAPRB (← rndRegOrZr .W32) (← rndRegOrSp .W64)⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -687,6 +688,7 @@ def ldstImm? : Instr → Option (RegOrSp .W64 × Int64)
   | ⟨_, .STURB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURH _ ⟨b, .int64 o⟩⟩ | ⟨_, .STURH _ ⟨b, .int64 o⟩⟩
   | ⟨_, .LDURSB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSH _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSW _ ⟨b, .int64 o⟩⟩ =>
     some (b, o)
+  | ⟨_, .LDAPRB _ b⟩ => some (b, 0)
   | ⟨_, .LDRB _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .STRB _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
   | ⟨_, .LDRH _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .STRH _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
   | ⟨_, .LDRSB _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .LDRSH _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
@@ -1281,7 +1283,7 @@ def hwCfgMain (cfg : String) (seed n : Nat) : IO UInt32 := do
     -- as `hw`: the cases in turn, each retried until it has an encoding
     let mut found := 0
     while found < n do
-      let (t?, g') := (rndHwTest (found % 137)).run g
+      let (t?, g') := (rndHwTest (found % 138)).run g
       g := g'
       let some t := t? | continue
       found := found + 1
@@ -1428,9 +1430,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (testClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 137 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 138 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 137) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 138) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1

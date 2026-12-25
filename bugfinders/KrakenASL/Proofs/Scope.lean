@@ -93,7 +93,7 @@ theorem not_encodable_of_dead (i : Instr) (val : ConstExpr → Int64) (hv : ∀ 
   all_goals simp only [Instr.deadShape, AddrOff.dead, AddrOrLit.dead, ExtOrImmReg.deadAddSub,
     Bool.false_eq_true] at hd
   all_goals dsimp only [Instr.isEncodable, Instr.isEncodableRegN, Instr.isEncodablePrfm,
-    Instr.isEncodablePair, Instr.isEncodableBarrier]
+    Instr.isEncodablePair, Instr.isEncodableBarrier, Instr.isEncodableAcqRel]
   all_goals first
     | (guard_hyp hd :~ ConstExpr.deadLit _ _ = true
        first
@@ -138,7 +138,7 @@ theorem encodable_of_live (i : Instr) (val : ConstExpr → Int64) (hv : ∀ n, v
     Bool.false_eq_true] at hl
   all_goals simp only [Instr.deadShape, AddrOff.dead, AddrOrLit.dead, ExtOrImmReg.deadAddSub] at hd
   all_goals dsimp only [Instr.isEncodable, Instr.isEncodableRegN, Instr.isEncodablePrfm,
-    Instr.isEncodablePair, Instr.isEncodableBarrier]
+    Instr.isEncodablePair, Instr.isEncodableBarrier, Instr.isEncodableAcqRel]
   all_goals first
     | rfl
     | (guard_hyp hd :~ ConstExpr.deadLit (offsetFits _) _ = false; exact lit_branch hl hd)
@@ -148,7 +148,7 @@ theorem encodable_of_live (i : Instr) (val : ConstExpr → Int64) (hv : ∀ n, v
     | (guard_hyp hd :~ (!_) = false; exact eq_true_of_not hd)
     | exact tb_live hl hd
     | (dsimp only [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair,
-        Instr.inScopeBarrier] at hs
+        Instr.inScopeBarrier, Instr.inScopeAcqRel] at hs
        exact absurd hs Bool.false_ne_true)
 
 /-- A dead shape has no encoding under the headline's valuation, for every labelling and every

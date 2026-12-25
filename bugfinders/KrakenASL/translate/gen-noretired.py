@@ -3,7 +3,8 @@
 
 `step` takes an end of the instruction with reason `Retired` as normal completion, so the faults
 that completeness relies on must be other exceptions: `NR` (no behaviour throws that exception) of
-the memory check and of the stack alignment fault, and of every function they call. This script
+the memory check, of the stack alignment fault, and of the Undefined Instruction exception and the
+branch target check before it (`EndOfDecode`), and of every function they call. This script
 walks the generated spec's call graph from those roots and writes one lemma per function, callees
 first (in the order of `Generated/Spec.lean`), each proved by unfolding the function and running
 the `nr` tactic. In a recursive group, the member with the `recurselimit` (`f_rec room`) gets a
@@ -21,7 +22,7 @@ from pathlib import Path
 KRAKEN_ASL = Path(__file__).resolve().parent.parent
 SPEC = KRAKEN_ASL / "Generated" / "Spec.lean"
 OUT = KRAKEN_ASL / "Proofs" / "NoRetired.lean"
-ROOTS = ["AArch64_SPAlignmentFault", "KrakenMemCheck"]
+ROOTS = ["AArch64_SPAlignmentFault", "KrakenMemCheck", "Undefined", "BranchTargetCheck"]
 MARKER = "/-! ## The generated spec's functions -/\n"
 
 
