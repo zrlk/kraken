@@ -108,7 +108,7 @@ Kraken constructor has an instruction in scope, encodable and not excluded.
 
 **The complement of the claim is a ledger the build checks.** `Instr.knownGap` (`Scope.lean`)
 lists the instructions outside `Instr.inScope`, one commented line per reason, each marked as having
-no encoding at all (GNU as and clang reject Kraken's text), as a gap (`GAPS.md`; none at present),
+no encoding at all (GNU as and clang reject Kraken's text), as a gap (`GAPS.md`; at present only GAP-17, the load-acquire and store-release instructions),
 or as out by design (`ldr x0, =imm`, which is not one instruction). `scope_total` and
 `knownGap_not_inScope` (`Proofs/Scope.lean`) prove that it is exactly the complement of the scope,
 so a new constructor or operand shape left out of scope without a reason breaks the build. So the

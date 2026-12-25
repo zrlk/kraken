@@ -49,7 +49,10 @@ Each reason is one of three kinds, said in its docstring:
 - **By design.** Not one instruction: the assembler turns Kraken's text into more than an
   instruction word, so there is no single word to run the spec on.
 - **Gap.** The toolchain encodes it, and it is out of scope until a `GAPS.md` entry is closed.
-  None at present. -/
+  At present the load-acquire and store-release instructions (`LDAR`, `LDAPR`, `STLR`, `LDAPUR`,
+  `STLUR` and their byte, halfword and sign-extending forms; GAP-17): Kraken has them and the
+  toolchain encodes them, but they are not yet connected to Arm's spec (no encoder entry, no class
+  translated, no proof), so every instruction of these constructors is in the ledger. -/
 
 /-- **By design** (`RATCHET.md`, "Current state"). `ldr x0, =imm` (`Literal.pool`): the assembler
 places the constant in a literal pool and emits a load from it, so the instruction is a word and a
@@ -109,6 +112,11 @@ def _root_.Kraken.AArch64.Instr.knownGap : Instr → Bool
   | ⟨_, .LDRSB _ a⟩ | ⟨_, .LDRSH _ a⟩ => a.off.singleGap
   | ⟨_, .LDUR ..⟩ | ⟨_, .STUR ..⟩ | ⟨_, .LDURB ..⟩ | ⟨_, .STURB ..⟩ | ⟨_, .LDURSB ..⟩
   | ⟨_, .LDURH ..⟩ | ⟨_, .STURH ..⟩ | ⟨_, .LDURSH ..⟩ | ⟨_, .LDURSW ..⟩ => false
+  | ⟨_, .LDAR ..⟩ | ⟨_, .LDARB ..⟩ | ⟨_, .LDARH ..⟩ | ⟨_, .LDAPR ..⟩ | ⟨_, .LDAPRB ..⟩
+  | ⟨_, .LDAPRH ..⟩ | ⟨_, .STLR ..⟩ | ⟨_, .STLRB ..⟩ | ⟨_, .STLRH ..⟩ | ⟨_, .LDAPUR ..⟩
+  | ⟨_, .LDAPURB ..⟩ | ⟨_, .LDAPURH ..⟩ | ⟨_, .LDAPURSB ..⟩ | ⟨_, .LDAPURSH ..⟩
+  | ⟨_, .LDAPURSW ..⟩ | ⟨_, .STLUR ..⟩ | ⟨_, .STLURB ..⟩ | ⟨_, .STLURH ..⟩ =>
+    true                                                            -- gap: GAP-17
   -- Arithmetic.
   | ⟨_, .ADD_e _ _ s⟩ | ⟨_, .ADDS_e _ _ s⟩ | ⟨_, .SUB_e _ _ s⟩ | ⟨_, .SUBS_e _ _ s⟩ => s.addSubGap
   | ⟨_, .ADD_s ..⟩ | ⟨_, .ADDS_s ..⟩ | ⟨_, .SUB_s ..⟩ | ⟨_, .SUBS_s ..⟩ => false
@@ -204,6 +212,11 @@ def _root_.Kraken.AArch64.Instr.deadShape : Instr → Bool
   | ⟨_, .LDUR _ ⟨_, c⟩⟩ | ⟨_, .STUR _ ⟨_, c⟩⟩ | ⟨_, .LDURB _ ⟨_, c⟩⟩ | ⟨_, .STURB _ ⟨_, c⟩⟩
   | ⟨_, .LDURSB _ ⟨_, c⟩⟩ | ⟨_, .LDURH _ ⟨_, c⟩⟩ | ⟨_, .STURH _ ⟨_, c⟩⟩ | ⟨_, .LDURSH _ ⟨_, c⟩⟩
   | ⟨_, .LDURSW _ ⟨_, c⟩⟩ => c.deadLit simm9Fits
+  -- Out of scope (GAP-17), so the value says nothing.
+  | ⟨_, .LDAR ..⟩ | ⟨_, .LDARB ..⟩ | ⟨_, .LDARH ..⟩ | ⟨_, .LDAPR ..⟩ | ⟨_, .LDAPRB ..⟩
+  | ⟨_, .LDAPRH ..⟩ | ⟨_, .STLR ..⟩ | ⟨_, .STLRB ..⟩ | ⟨_, .STLRH ..⟩ | ⟨_, .LDAPUR ..⟩
+  | ⟨_, .LDAPURB ..⟩ | ⟨_, .LDAPURH ..⟩ | ⟨_, .LDAPURSB ..⟩ | ⟨_, .LDAPURSH ..⟩
+  | ⟨_, .LDAPURSW ..⟩ | ⟨_, .STLUR ..⟩ | ⟨_, .STLURB ..⟩ | ⟨_, .STLURH ..⟩ => false
   -- Arithmetic: an extended register of the wrong width, or a literal immediate that does not fit;
   -- a shift by `ROR`, or by an amount outside the width (`addSubShiftFits`).
   | ⟨w, .ADD_e _ _ s⟩ | ⟨w, .ADDS_e _ _ s⟩ | ⟨w, .SUB_e _ _ s⟩ | ⟨w, .SUBS_e _ _ s⟩ =>
@@ -270,6 +283,11 @@ def _root_.Kraken.AArch64.Instr.literalOnly : Instr → Bool
   | ⟨_, .LDUR _ ⟨_, c⟩⟩ | ⟨_, .STUR _ ⟨_, c⟩⟩ | ⟨_, .LDURB _ ⟨_, c⟩⟩ | ⟨_, .STURB _ ⟨_, c⟩⟩
   | ⟨_, .LDURSB _ ⟨_, c⟩⟩ | ⟨_, .LDURH _ ⟨_, c⟩⟩ | ⟨_, .STURH _ ⟨_, c⟩⟩ | ⟨_, .LDURSH _ ⟨_, c⟩⟩
   | ⟨_, .LDURSW _ ⟨_, c⟩⟩ => c.isLit
+  | ⟨_, .LDAR ..⟩ | ⟨_, .LDARB ..⟩ | ⟨_, .LDARH ..⟩ | ⟨_, .LDAPR ..⟩ | ⟨_, .LDAPRB ..⟩
+  | ⟨_, .LDAPRH ..⟩ | ⟨_, .STLR ..⟩ | ⟨_, .STLRB ..⟩ | ⟨_, .STLRH ..⟩ => true
+  | ⟨_, .LDAPUR _ ⟨_, c⟩⟩ | ⟨_, .LDAPURB _ ⟨_, c⟩⟩ | ⟨_, .LDAPURH _ ⟨_, c⟩⟩
+  | ⟨_, .LDAPURSB _ ⟨_, c⟩⟩ | ⟨_, .LDAPURSH _ ⟨_, c⟩⟩ | ⟨_, .LDAPURSW _ ⟨_, c⟩⟩
+  | ⟨_, .STLUR _ ⟨_, c⟩⟩ | ⟨_, .STLURB _ ⟨_, c⟩⟩ | ⟨_, .STLURH _ ⟨_, c⟩⟩ => c.isLit
   | ⟨_, .ADD_e _ _ (.imm ⟨c, _⟩)⟩ | ⟨_, .ADDS_e _ _ (.imm ⟨c, _⟩)⟩ | ⟨_, .SUB_e _ _ (.imm ⟨c, _⟩)⟩
   | ⟨_, .SUBS_e _ _ (.imm ⟨c, _⟩)⟩ => c.isLit
   | ⟨_, .ADD_e _ _ (.ext _)⟩ | ⟨_, .ADDS_e _ _ (.ext _)⟩ | ⟨_, .SUB_e _ _ (.ext _)⟩

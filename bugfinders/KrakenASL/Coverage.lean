@@ -92,7 +92,8 @@ inductive Coverage
   | «partial»
   /-- No shape of this constructor is in scope yet: each is in `Instr.knownGap` as a gap, with its
   `GAPS.md` entry (`CONTRIBUTING.md`, "Checking a Kraken PR that adds an instruction"). Nothing is
-  claimed for it, so it needs no witness. None at present. -/
+  claimed for it, so it needs no witness. At present the load-acquire and store-release
+  constructors (GAP-17). -/
   | gap
   deriving DecidableEq, Repr
 
@@ -106,6 +107,11 @@ def opCoverage : List (Name × Coverage) :=
     (`STRH, .proved), (`STURH, .proved), (`LDRSH, .proved), (`LDURSH, .proved),
     -- `LDRSW`: `Literal.pool` is in the ledger too, but Kraken's parser rejects `ldrsw x0, =imm`.
     (`LDRSW, .proved), (`LDURSW, .proved), (`LDPSW, .proved),
+    -- Load-acquire and store-release: not yet connected to Arm's spec (`GAPS.md`, GAP-17).
+    (`LDAR, .gap), (`LDARB, .gap), (`LDARH, .gap), (`LDAPR, .gap), (`LDAPRB, .gap),
+    (`LDAPRH, .gap), (`STLR, .gap), (`STLRB, .gap), (`STLRH, .gap), (`LDAPUR, .gap),
+    (`LDAPURB, .gap), (`LDAPURH, .gap), (`LDAPURSB, .gap), (`LDAPURSH, .gap), (`LDAPURSW, .gap),
+    (`STLUR, .gap), (`STLURB, .gap), (`STLURH, .gap),
     (`ADD_e, .proved), (`ADD_s, .proved), (`ADDS_e, .proved), (`ADDS_s, .proved),
     (`SUB_e, .proved), (`SUB_s, .proved), (`SUBS_e, .proved), (`SUBS_s, .proved),
     (`ADC, .proved), (`ADCS, .proved), (`SBC, .proved), (`SBCS, .proved),

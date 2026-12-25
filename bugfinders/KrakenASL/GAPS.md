@@ -86,7 +86,8 @@ file that carries it.
 - By design, `ldr x0, =imm`: `Literal.pooled`.
 - No encoding, `PRFM` with writeback: `AddrOff.prfmWriteback`.
 - No encoding, `LDP`, `STP` and `LDPSW` with a register offset: `AddrOff.pairRegister`.
-- Gap: none at present.
+- Gap, GAP-17, the load-acquire and store-release instructions: the arm of `Instr.knownGap` for
+  them.
 
 ### Dead shapes
 
@@ -351,6 +352,23 @@ file that carries it.
   translator's slice (`translate/README.md`): a function that touched them would have kept them.
   So a program whose correctness depends on, for example, the AAPCS64 callee-saved `d8` to `d15`
   around Kraken code is covered for those registers (they are in `_Z`), but not for `FPCR`.
+- **GAP-17 Load-acquire and store-release.** Out of scope: every instruction of Kraken's `LDAR`,
+  `LDARB`, `LDARH`, `LDAPR`, `LDAPRB`, `LDAPRH`, `STLR`, `STLRB`, `STLRH`, `LDAPUR`, `LDAPURB`,
+  `LDAPURH`, `LDAPURSB`, `LDAPURSH`, `LDAPURSW`, `STLUR`, `STLURB` and `STLURH` is in the ledger
+  (`Instr.knownGap`), and each is `.gap` in `Coverage.lean`, so nothing is claimed for them.
+  The toolchain encodes them; they are not yet connected to Arm's spec: no encoder entry, no class
+  translated, no proof.
+  Connecting them (`CONTRIBUTING.md`, "Connecting an instruction") is expected to need:
+  - entries of `Cls.requires` (`Features.lean`): FEAT_LRCPC for `LDAPR`, `LDAPRB` and `LDAPRH`,
+    FEAT_LRCPC2 for the `LDAPUR` and `STLUR` forms (GAP-15), each with its case of
+    `features_needed`;
+  - a second instance of `CompletePre`, "the address is aligned to the access size", for the
+    halfword, word and doubleword forms: Kraken faults on an unaligned address, where Arm's ASL
+    completes without FEAT_LSE2 and faults with it only across a 16-byte boundary
+    (`ASL_FINDINGS.md`, finding 24). The witness theorems then need restating, since no one state
+    is aligned for every address. Both are statement changes.
+  Kraken's semantics for them (single-thread: ordinary accesses, with the alignment check) were
+  read against the ASL; the order of checks, the register writes and the data widths agree.
 
 **Implementation choices the spec constrains only by an assertion.** Two clauses of `Inv` require
 the processor to obey the spec where the model would let it not.
