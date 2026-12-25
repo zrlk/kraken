@@ -32,6 +32,13 @@ def corpus : List String := [
   "ldrh w0, [x1, #6]", "ldurh w0, [x1, #-6]", "strh w0, [x1, #8]", "sturh w0, [x1, #-8]",
   "ldrsh w0, [x1, #6]", "ldrsh x0, [x1, #6]", "ldursh x0, [x1, #-6]",
   "ldrsw x0, [x1, #8]", "ldrsw x0, sym", "ldursw x0, [x1, #-8]", "ldpsw x0, x1, [sp, #8]",
+  "ldar x0, [x1]", "ldar w0, [sp]", "ldarb w2, [sp]", "ldarh w2, [x3]",
+  "ldapr x0, [x1]", "ldaprb w0, [x1]", "ldaprh w0, [x1]",
+  "stlr w3, [x4]", "stlr x3, [sp]", "stlrb w3, [x4]", "stlrh w3, [x4]",
+  "ldapur x5, [x6, #-8]", "ldapur w5, [x6]", "ldapurb w5, [x6, #1]", "ldapurh w5, [x6, #-2]",
+  "ldapursb x7, [x8, #3]", "ldapursb w7, [x8, #-3]", "ldapursh x7, [x8, #-6]", "ldapursh w7, [x8]",
+  "ldapursw x9, [sp, #255]",
+  "stlur x0, [x1, #-8]", "stlur w0, [x1]", "stlurb w2, [sp, #255]", "stlurh w3, [x4, #-256]",
   -- arithmetic (extended, immediate, shifted)
   "add x0, x1, #42", "add x0, x1, #42, lsl #12", "add sp, sp, #16", "add x0, x0, :lo12:sym",
   "add x0, x1, w2, uxtw #2", "add sp, x1, x2", "add x0, x1, x2, sxtx #3",

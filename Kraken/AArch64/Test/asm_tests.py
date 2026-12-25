@@ -161,10 +161,10 @@ def find_elan_lld() -> Optional[str]:
 def get_assembler() -> Optional[List[str]]:
     as_bin = find_tool(["aarch64-linux-gnu-as", "aarch64-none-elf-as"])
     if as_bin:
-        return [as_bin]
+        return [as_bin, "-march=armv8.4-a"]
     clang_bin = find_tool(["clang", "clang-19", "clang-18", "clang-17", "clang-16"])
     if clang_bin:
-        return [clang_bin, "--target=aarch64-linux-gnu", "-c"]
+        return [clang_bin, "--target=aarch64-linux-gnu", "-march=armv8.4-a", "-c"]
     return None
 
 def get_linker() -> Optional[List[str]]:

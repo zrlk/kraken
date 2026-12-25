@@ -250,6 +250,62 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| ldpsw x0, x1, [sp, #8] ⸩
 
+-- Test: load-acquire and store-release, every form (`#0` is accepted and dropped)
+/--
+info: ⸨prog|
+  ldar x0, [x1]
+  ldar w0, [sp]
+  ldarb w0, [x1]
+  ldarh w0, [x1]
+  ldapr x0, [x1]
+  ldapr w0, [x1]
+  ldaprb w0, [x1]
+  ldaprh w0, [x1]
+  stlr x0, [x1]
+  stlr w0, [sp]
+  stlrb w0, [x1]
+  stlrh w0, [x1]
+  ldapur x0, [x1, #-8]
+  ldapur w0, [x1]
+  ldapurb w0, [x1, #1]
+  ldapurh w0, [x1, #2]
+  ldapursb x0, [x1, #-3]
+  ldapursb w0, [x1, #3]
+  ldapursh x0, [x1, #4]
+  ldapursh w0, [x1, #4]
+  ldapursw x0, [sp, #255]
+  stlur x0, [x1, #-8]
+  stlur w0, [x1, #4]
+  stlurb w0, [sp, #255]
+  stlurh w0, [x1, #-256]⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| ldar x0, [x1, #0]
+  ldar w0, [sp]
+  ldarb w0, [x1]
+  ldarh w0, [x1]
+  ldapr x0, [x1]
+  ldapr w0, [x1]
+  ldaprb w0, [x1]
+  ldaprh w0, [x1]
+  stlr x0, [x1]
+  stlr w0, [sp]
+  stlrb w0, [x1]
+  stlrh w0, [x1]
+  ldapur x0, [x1, #-8]
+  ldapur w0, [x1]
+  ldapurb w0, [x1, #1]
+  ldapurh w0, [x1, #2]
+  ldapursb x0, [x1, #-3]
+  ldapursb w0, [x1, #3]
+  ldapursh x0, [x1, #4]
+  ldapursh w0, [x1, #4]
+  ldapursw x0, [sp, #255]
+  stlur x0, [x1, #-8]
+  stlur w0, [x1, #4]
+  stlurb w0, [sp, #255]
+  stlurh w0, [x1, #-256] ⸩
+
 -- ============================================================================
 -- 2. Arithmetic Instructions (ADD, ADDS, SUB, SUBS, CMP, CMN, NEG, NEGS)
 -- ============================================================================
@@ -1414,6 +1470,18 @@ local elab "elabAArch64% " s:str : term => elabAArch64 s.getString
 /-- error: requires 32-bit registers (got 64-bit) -/
 #guard_msgs in
 #check ⸨prog| strb x0, [x1] ⸩
+
+/-- error: expected offset #0 -/
+#guard_msgs in
+#check ⸨prog| ldar x0, [x1, #8] ⸩
+
+/-- error: requires 32-bit registers (got 64-bit) -/
+#guard_msgs in
+#check ⸨prog| ldarb x0, [x1] ⸩
+
+/-- error: expected base register address operand [Xn|SP] -/
+#guard_msgs in
+#check ⸨prog| ldapr x0, [x1, x2] ⸩
 
 /-- error: requires 32-bit registers (got 64-bit) -/
 #guard_msgs in

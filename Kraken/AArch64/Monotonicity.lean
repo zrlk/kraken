@@ -73,6 +73,12 @@ theorem UnscaledAddrExpr.interpStore_mono {w : MemWidth} (mem : UnscaledAddrExpr
       @UnscaledAddrExpr.interpStore L₂ w mem s p val next := by
   simp only [UnscaledAddrExpr.interpStore, UnscaledAddrExpr.eval_mono hL mem hb]
 
+theorem UnscaledAddrExpr.checkAlignment_mono (mem : UnscaledAddrExpr)
+    (hb : ∀ l ∈ mem.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
+    (w : MemWidth) (ok : Unit → Effects) :
+    @UnscaledAddrExpr.checkAlignment L₁ mem s p w ok = @UnscaledAddrExpr.checkAlignment L₂ mem s p w ok := by
+  simp only [UnscaledAddrExpr.checkAlignment, UnscaledAddrExpr.eval_mono hL mem hb]
+
 theorem Literal.interpLoad_mono {w : MemWidth} (expr : Literal)
     (hb : ∀ l ∈ expr.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (ret : w.type → MachineData → Effects) :
@@ -105,7 +111,8 @@ theorem Operation.interp_mono {w : RegWidth} (i : Operation w)
         [Operation.interp, ConstExpr.interp!_mono hL, ConstExpr.evalBranchTarget_mono hL,
          ExtOrImmReg.interp_mono hL, AddrExpr.eval_mono hL, AddrExpr.interpLoad_mono hL,
          AddrExpr.interpStore_mono hL, UnscaledAddrExpr.interpLoad_mono hL,
-         UnscaledAddrExpr.interpStore_mono hL, AddrOrLit.interpLoad_mono hL]
+         UnscaledAddrExpr.interpStore_mono hL, UnscaledAddrExpr.checkAlignment_mono hL,
+         AddrOrLit.interpLoad_mono hL]
 
 theorem Instr.interp_mono (i : Instr) (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)

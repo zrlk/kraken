@@ -239,6 +239,12 @@ syntax_affixed (suffixes := ld_size) "ldr" : aarch64_ldr_op
 declare_syntax_cat aarch64_ldur_op (behavior := both)
 /-- Load register with unscaled signed 9-bit offset. -/
 syntax_affixed (suffixes := ld_size) "ldur" : aarch64_ldur_op
+/-- Load-acquire RCpc register with unscaled signed 9-bit offset. -/
+syntax_affixed (suffixes := ld_size) "ldapur" : aarch64_ldur_op
+/-- Load-acquire register (`[Xn|SP]` only). -/
+syntax_affixed (suffixes := st_size) "ldar" : aarch64_ldur_op
+/-- Load-acquire RCpc register (`[Xn|SP]` only). -/
+syntax_affixed (suffixes := st_size) "ldapr" : aarch64_ldur_op
 
 /-- Single-register store mnemonics taking `(Rt, address)`. -/
 declare_syntax_cat aarch64_str_op (behavior := both)
@@ -249,6 +255,10 @@ syntax_affixed (suffixes := st_size) "str" : aarch64_str_op
 declare_syntax_cat aarch64_stur_op (behavior := both)
 /-- Store register with unscaled signed 9-bit offset. -/
 syntax_affixed (suffixes := st_size) "stur" : aarch64_stur_op
+/-- Store-release register with unscaled signed 9-bit offset. -/
+syntax_affixed (suffixes := st_size) "stlur" : aarch64_stur_op
+/-- Store-release register (`[Xn|SP]` only). -/
+syntax_affixed (suffixes := st_size) "stlr" : aarch64_stur_op
 
 /-- Register-pair load/store mnemonics taking `(Rt1, Rt2, address)`. -/
 declare_syntax_cat aarch64_pair_op (behavior := both)
