@@ -10,13 +10,65 @@
  *   entry of S's slot in all 8 colour copies, taken at setup, again after
  *   WakeupAPs and again at the unit's end: all three equal (the accessed and
  *   dirty bits, which the processor sets, masked).
- * - Region row: every space classified (S used = allocating, the rest of the
- *   mapped part free-zeroed, the unmapped tail unmapped, L unbound, outside
- *   both unmapped); IsHeap true exactly on the used part; a coloured address
- *   classified as its uncoloured one; L and S each whole slots; the next bump
- *   address past L.
+ * - Region row (at the unit's end, after it allocated): every space
+ *   classified (each whole group of S's mapped part in one state of the group
+ *   protocol: free, reserved, allocating, allocated, or a run's head and
+ *   tails; the unmapped tail unmapped, L unbound, outside both unmapped); at
+ *   most one allocating and one reserved group per CPU; IsHeap true exactly on
+ *   blocks and runs; a coloured address classified as its uncoloured one; L
+ *   and S each whole slots, S's mapped part HeapMappedFor(HEAP_MB, cpus); the
+ *   next bump address past L; no block retired with room for its object
+ *   (HeapCountsOf, early_retires 0), and the counters printed.
+ * - Stress (every CPU): each other CPU, on a test thread (TestThreadOn)
+ *   right after the join, and then the boot CPU at the unit's end, makes
+ *   kStressObjs objects as SccRtAlloc places them (its block's bump; a new
+ *   block, HeapCpuNewBlock, when the block cannot hold one; every 64th a
+ *   run, HeapAllocRun, unless S is small for the CPU count), checks each is
+ *   zero and stamps it with its CPU and number. At the end every stamp must
+ *   be intact (no two objects overlap, none outside a block or run), and
+ *   each CPU's block is one group of its own, allocating, with its
+ *   AllocBlock inside its kernel bounds.
  * - Refusal row: HeapMapArgsOk refuses a misaligned VA, a misaligned PA, a VA
  *   below S, and a VA past the mapped part, before any Map2MPage call.
+ * - HEAP_RUN_STORM=1: the storm's objects are also, every 8th, a run of two
+ *   or three groups, so run claims meet held groups and roll back (Release);
+ *   the budget line's "released" (groups given back to free, the whole
+ *   unit) must then be at least 4 (qemu_smoke
+ *   --heap-run-storm). HEAP_NEG=release_head_first (with it, BLOCK_KB > 256):
+ *   the rollback frees the first byte before the tail; the storm must PANIC.
+ *   HEAP_RELEASE_WAIT=1: the same wait in the fixed order; the storm passes.
+ * - HEAP_MAXRUN=1 (instead of the stress and the storm): every CPU makes one
+ *   16-byte object; then, at the unit's end, the placement row: each CPU's
+ *   block and reserve at groups 2c and 2c + 1 (the packed hints), the free
+ *   groups one stretch of gGroups - 2 cpus from group 2 cpus, a run of the
+ *   budget's whole room (HEAP_MB less what the CPUs hold) placed at S's high
+ *   end, and one more group's run then refused by the budget, not by S
+ *   (qemu_smoke --heap-maxrun). HEAP_MAXRUN=2, the fill: the same block and
+ *   stretch checks, then runs of kRunThreshold + 16 bytes (a whole group
+ *   each) until one is refused, by the budget, not by S, with less than one
+ *   run's room left (qemu_smoke --heap-fill).
+ * - HEAP_RELEASE_SELFTEST=1 (instead of the stress and the storm; ReleaseRow
+ *   at the end): the known-dead release rows. kRelCycles (8) cycles; in each, the
+ *   APs (the boot CPU alone at smp 1) make objects of 16 B .. 4 KiB and, every
+ *   32nd, a run of one or two groups, until the budget refuses (or S has no
+ *   group). Nothing is published (each object's first word is checked zero and
+ *   stamped; its address is not kept), so every block retired in the fill and
+ *   every run is dead by construction; a block open when the first fill
+ *   started holds older objects and is never listed. Then the boot CPU gives
+ *   each listed group back by HeapReclaimGroup (runtime_x64.h: release, then
+ *   the credit to the owner's word, another CPU's at smp > 1). Rows: every
+ *   reclaim frees exactly the listed groups, each region then free-dirty; each
+ *   credit is the group's charge (a run: its bytes; a block: more than a group
+ *   less 4 KiB); each CPU's word drops by exactly what was credited to it, and
+ *   the sum likewise; refused: the boot CPU's open block, a group already
+ *   released, a misaligned base and one below S, each counted; every fill after
+ *   the first makes at least half of the first's bytes (no credit: ~0); a
+ *   later fill takes released (dirty) groups and every object it makes reads
+ *   zero; no list overflow. Also the largest free window before and after, and
+ *   after the cycles a run of the budget's whole room (HEAP_MB less what the
+ *   CPUs hold) must still be placed (the free groups' holes never bound the
+ *   largest object below the budget at 2 x HEAP_MB of S), then reclaimed.
+ *   HEAP_NEG=credit_twice: one group credited a second time: the PANIC.
  * - HEAP_NEG=heap_remap: after the setup hash, remap S's first 2 MiB page to
  *   another frame (a second Map2MPage site, as an errant writer would be):
  *   the entries check must FAIL (and the writer-site gate must refuse the tree).
@@ -24,12 +76,19 @@
 #include "heap_x64.h"
 
 #include "debug.h"
+#include "ord_x64.h"      // OrdLoad64, OrdStore64
+#include "heap_budget_x64.h"  // HeapBudgetSum, HeapBudgetCountsOf
+#include "runtime_x64.h"  // HeapCpuNewBlock, HeapCpuRun
+#include "thread_x64.h"   // TestThreadOn
 #include "windows_x64.h"  // kColourShift
-#include "x64.h"          // readcr3
+#include "x64.h"          // readcr3, kMaxCpus, Cpu, AllocBlock
 #include "x64_mmu.h"      // pt4e, pt3e, pt2e, GetRootPageTable, AllocateVirtualAddress
 #if defined(KRAKEN_HEAP_NEG_heap_remap)
 #include "x64_mmu.h"  // Map2MPage, AllocatePages (the errant remap)
 #endif
+
+extern uint32_t gCpuCount;  // stub_x64.cc
+extern Cpu gCpus[kMaxCpus];  // stub_x64.cc
 
 namespace {
 
@@ -78,6 +137,133 @@ void Line(const char* what, bool ok) {
   DisplayString(ok ? ": ok\n" : ": FAILED\n");
 }
 
+
+// The allocation stress: per CPU, the objects it made (address, bytes).
+constexpr uint64_t kStressObjs = 192;
+struct alignas(64) Stress {
+  uint64_t addr[kStressObjs], bytes[kStressObjs];
+  uint64_t made, nonzero, refused, done;
+};
+Stress gStress[kMaxCpus];
+
+// The budget storm (HeapSelfTestEnd): per CPU, the bytes and objects it made.
+struct alignas(64) Storm {
+  uint64_t bytes, objs, done;
+};
+Storm gStorm[kMaxCpus];
+uint64_t gStormCap = 0;  // each CPU's runaway bound (S is only so big)
+uint64_t gStormGo = 0;   // set by the boot CPU at the unit's end: the APs storm
+uint64_t Make(uint64_t b);  // below
+void ReleaseJob();  // HEAP_RELEASE_SELFTEST, at the end
+void ReleaseRow();
+
+// Objects of 16 B .. 4 KiB until the heap abort (or no group, or the bound).
+void StormJob() {
+  const uint32_t cpu = ThisCpuIndex();
+  Storm& st = gStorm[cpu];
+  for (uint64_t x = 0x2545F4914F6CDD1DULL * (cpu + 1);;) {
+    x = x * 6364136223846793005ULL + 1442695040888963407ULL;
+    uint64_t b = 16 * (1 + ((x >> 33) % 256));
+#if defined(KRAKEN_HEAP_RUN_STORM)
+    if ((x >> 20) % 8 == 7) b = kBlockBytes + 16 * (1 + ((x >> 40) % (kBlockBytes / 8)));  // two or three groups
+#endif
+    if (Make(b) == 0) break;
+    st.bytes += b;
+    ++st.objs;
+    if (st.bytes > gStormCap) break;
+  }
+  OrdStore64(&st.done, 1);
+}
+
+uint64_t Stamp(uint32_t cpu, uint64_t i, uint64_t w) {
+  return uint64_t{0xC0DE} << 48 | uint64_t{cpu} << 32 | i << 16 | (w & 0xFFFF);
+}
+
+// One object of b bytes (a multiple of 16), placed as SccRtAlloc places it,
+// interrupts masked from the place to the bump (the callers are kernel-code
+// threads, preemptible anywhere: the give-back at a switch must not meet a
+// bump in flight, heap_budget_x64.h).
+uint64_t Make(uint64_t b) {
+  const uint64_t fl = IrqSaveCli();
+  AllocBlock* blk = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  uint64_t a = 0;
+  if (b > OrdLoad64(&blk->lim) - OrdLoad64(&blk->cur)) {
+    if (b > kRunThreshold) {
+      a = HeapCpuRun(b);
+      IrqRestore(fl);
+      return a;
+    }
+    if (!HeapCpuNewBlock(b)) {
+      IrqRestore(fl);
+      return 0;
+    }
+  }
+  a = OrdLoad64(&blk->cur);
+  OrdStore64(&blk->cur, a + b);
+  IrqRestore(fl);
+  return a;
+}
+
+void StressJob() {
+  const uint32_t cpu = ThisCpuIndex();
+  Stress& st = gStress[cpu];
+#if defined(KRAKEN_HEAP_RELEASE)
+  (void)st;
+  ReleaseJob();
+  return;
+#endif
+#if defined(KRAKEN_HEAP_MAXRUN)
+  st.made = Make(16) != 0 ? 1 : 0;  // HEAP_MAXRUN: one object, the CPU's first block
+  OrdStore64(&st.done, 1);
+  return;
+#endif
+  // The stress takes at most about a quarter of HEAP_MB in all, so that the
+  // unit still runs after it: objects up to 16 KiB, smaller with many CPUs,
+  // and runs (each a whole group) only while every CPU's share holds 16 groups.
+  const uint64_t share = (uint64_t{KRAKEN_HEAP_MB} << 20) / gCpuCount;
+  const bool runs = share >= 16 * kBlockBytes;
+  uint64_t cells = share / (4 * kStressObjs) / 16;  // mean object about half the largest
+  cells = cells < 1 ? 1 : cells > 1024 ? 1024 : cells;
+  uint64_t x = 0x9E3779B97F4A7C15ULL * (cpu + 1);
+  for (uint64_t i = 0; i < kStressObjs; ++i) {
+    x = x * 6364136223846793005ULL + 1442695040888963407ULL;
+    uint64_t b = 16 * (1 + ((x >> 33) % cells));  // 16 B .. 16 KiB
+    if (runs && i % 64 == 63) b = kRunThreshold + 16 * (1 + ((x >> 40) % 64));  // just above B/2: one group
+    const uint64_t a = Make(b);
+    if (a == 0) {
+      ++st.refused;
+      break;
+    }
+    uint64_t* w = reinterpret_cast<uint64_t*>(a);
+    for (uint64_t j = 0; j < b / 8; ++j) {
+      if (w[j] != 0) ++st.nonzero;
+      w[j] = Stamp(cpu, i, j);
+    }
+    st.addr[i] = a;
+    st.bytes[i] = b;
+    st.made = i + 1;
+  }
+  OrdStore64(&st.done, 1);
+  if (cpu == 0) return;
+  // An AP's stress thread then waits (masked, as the stress ran) for the
+  // boot CPU's storm at the unit's end (HeapSelfTestEnd), and storms with it:
+  // a test thread asked for at the end is never started (the boot CPU ends
+  // the unit masked).
+  while (OrdLoad64(&gStormGo) == 0) cpu_relax();
+  StormJob();
+}
+
+// Every other CPU's stress done (bounded: the jobs ran right after the join).
+bool StressDone() {
+  for (uint64_t spin = 0; spin < (uint64_t{1} << 32); ++spin) {
+    bool all = true;
+    for (uint32_t c = 1; c < gCpuCount; ++c) all = all && OrdLoad64(&gStress[c].done) == 1;
+    if (all) return true;
+    cpu_relax();
+  }
+  return false;
+}
+
 }  // namespace
 
 void HeapSelfTestPreMap(uint64_t s_base, uint64_t s_bytes) {
@@ -98,12 +284,121 @@ void HeapSelfTestSetupDone() {
 #endif
 }
 
+void HeapSelfTestJobs() {
+  for (uint32_t c = 1; c < gCpuCount; ++c) TestThreadOn(c, &StressJob);
+}
+
 void HeapSelfTestAfterWakeup() {
   gHashWake = HashS();
   gWakeTaken = true;
 }
 
+#if defined(KRAKEN_HEAP_MAXRUN)
+// The placement rows' first figures: S's groups, the CPUs, the free
+// stretch and the budget's room.
+void ShowStretch(const char* row, uint64_t groups, uint64_t cpus, uint64_t nfree, uint64_t lo, uint64_t hi,
+                 uint64_t held, uint64_t room) {
+  DisplayString("heap test: ");
+  DisplayString(row);
+  DisplayString(" groups ");
+  DisplayUint64(groups);
+  DisplayString(", cpus ");
+  DisplayUint64(cpus);
+  DisplayString(", free ");
+  DisplayUint64(nfree);
+  DisplayString(" from ");
+  DisplayUint64(lo);
+  DisplayString(" to ");
+  DisplayUint64(hi);
+  DisplayString(", budget held ");
+  DisplayUint64(held);
+  DisplayString(", room ");
+  DisplayUint64(room);
+}
+
+// HEAP_MAXRUN=1: the placement row; 2: the fill row (the header comment above).
+void MaxRunRow() {
+  const bool first = Make(16) != 0;  // the boot CPU's own first object
+  const bool done = StressDone();
+  const uint64_t s = HeapSBase(), groups = HeapMappedBytes() / kBlockBytes, cpus = gCpuCount;
+  bool packed = first && done;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    const uint64_t bs = reinterpret_cast<uint64_t>(gCpus[c].block_start);
+    packed = packed && gStress[c].made == (c == 0 ? 0 : 1) && bs == s + 2 * uint64_t{c} * kBlockBytes &&
+             HeapRegionState(bs) == kRegAllocating && HeapRegionState(bs + kBlockBytes) == kRegReserved;
+  }
+  uint64_t nfree = 0, lo = groups, hi = 0;
+  for (uint64_t g = 0; g < groups; ++g) {
+    const HeapRegion st = HeapRegionState(s + g * kBlockBytes);
+    if (st == kRegFreeZeroed || st == kRegFreeDirty) {
+      ++nfree;
+      lo = g < lo ? g : lo;
+      hi = g + 1;
+    }
+  }
+  const uint64_t used = uint64_t{KRAKEN_HEAP_MB} << 20, held = HeapBudgetSum();
+  const uint64_t room = used > held ? used - held : 0;
+  const uint64_t ng0 = HeapCountsOf(0).no_group, rf0 = HeapBudgetCountsOf(0).refusals;
+#if KRAKEN_HEAP_MAXRUN == 2
+  const uint64_t need = kRunThreshold + 16;
+  uint64_t n = 0;
+  while (HeapCpuRun(need) != 0) ++n;
+  const uint64_t sum_after = HeapBudgetSum();
+  const uint64_t ng1 = HeapCountsOf(0).no_group, rf1 = HeapBudgetCountsOf(0).refusals;
+  ShowStretch("fill", groups, cpus, nfree, lo, hi, held, room);
+  DisplayString(", runs ");
+  DisplayUint64(n);
+  DisplayString(", charged after ");
+  DisplayUint64(sum_after);
+  DisplayString(", no group ");
+  DisplayUint64(ng1 - ng0);
+  DisplayString(", refusals ");
+  DisplayUint64(rf1 - rf0);
+  DisplayString("\n");
+#else
+  const uint64_t run = HeapCpuRun(room);
+  const uint64_t run_groups = (room + kBlockBytes - 1) / kBlockBytes;
+  const uint64_t sum_after = HeapBudgetSum();
+  const uint64_t more = HeapCpuRun(kRunThreshold + 16);
+  const uint64_t ng1 = HeapCountsOf(0).no_group, rf1 = HeapBudgetCountsOf(0).refusals;
+  ShowStretch("maxrun", groups, cpus, nfree, lo, hi, held, room);
+  DisplayString(", run at ");
+  DisplayUint64(run == 0 ? 0 : (run - s) / kBlockBytes);
+  DisplayString(" of ");
+  DisplayUint64(run_groups);
+  DisplayString(", charged after ");
+  DisplayUint64(sum_after);
+  DisplayString("; one more: ");
+  DisplayUint64(more);
+  DisplayString(", no group ");
+  DisplayUint64(ng1 - ng0);
+  DisplayString(", refusals ");
+  DisplayUint64(rf1 - rf0);
+  DisplayString("\n");
+#endif
+  Line("each CPU's first block and reserve at groups 2c and 2c + 1", packed);
+  Line("the free groups one stretch of all but 2 per CPU, above the blocks",
+       nfree == groups - 2 * cpus && lo == 2 * cpus && hi == groups);
+#if KRAKEN_HEAP_MAXRUN == 2
+  Line("runs of a group each until the budget refuses one, not S, less than one run's room left",
+       n != 0 && rf1 - rf0 == 1 && ng1 - ng0 == 0 && sum_after <= used && sum_after + need > used);
+#else
+  Line("a run of the budget's whole room placed at S's high end",
+       run != 0 && run == s + (groups - run_groups) * kBlockBytes && sum_after == used);
+  Line("one more group's run then refused by the budget, not by S", more == 0 && rf1 - rf0 == 1 && ng1 - ng0 == 0);
+#endif
+}
+#endif
+
 void HeapSelfTestEnd() {
+#if defined(KRAKEN_HEAP_MAXRUN)
+  MaxRunRow();
+  return;
+#endif
+#if defined(KRAKEN_HEAP_RELEASE)
+  ReleaseRow();
+  return;
+#endif
   const uint64_t hash_end = HashS();
   const uint64_t s = HeapSBase(), sb = HeapSBytes(), m = HeapMappedBytes(), l = HeapLBase(), lb = HeapLBytes();
   const uint64_t used = uint64_t{KRAKEN_HEAP_MB} << 20;
@@ -129,22 +424,446 @@ void HeapSelfTestEnd() {
   Line("S's entries unchanged after WakeupAPs", gWakeTaken && gHashWake == gHashSetup);
   Line("S's entries unchanged at the unit's end", hash_end == gHashSetup);
   Line("S and L whole 1 GiB slots, adjacent",
-       s % kHeapSlotBytes == 0 && sb % kHeapSlotBytes == 0 && lb == sb && l == s + sb && m <= sb && m >= used &&
-           m - used < kHeapPageBytes);
+       s % kHeapSlotBytes == 0 && sb % kHeapSlotBytes == 0 && lb == sb && l == s + sb && m <= sb &&
+           m == HeapMappedFor(used, gCpuCount) && m % kBlockBytes == 0);
   Line("the next bump address past L", AllocateVirtualAddress(0) >= l + lb);
-  bool cls = HeapRegionState(s) == kRegAllocating && HeapRegionState(s + used - 1) == kRegAllocating &&
-             (m == used || (HeapRegionState(s + used) == kRegFreeZeroed && HeapRegionState(s + m - 1) == kRegFreeZeroed)) &&
+  // The other CPUs' stress first (done after the join): the census below reads
+  // each group's state and then IsHeap on it, so no other CPU may still take
+  // or give back groups (an AP's run claim rolling back between the two reads
+  // was a false "IsHeap" FAIL under HEAP_RELEASE_WAIT). The APs then wait for
+  // the storm (gStormGo), claiming nothing.
+  const bool done = StressDone();
+  // Each whole group: all its regions in one state (a run: its head group's
+  // first region RunHead, every other region of the run RunTail).
+  bool groups = true, isheap = true;
+  uint64_t allocating = 0, reserved = 0, runs = 0, freed = 0;
+  for (uint64_t g = s; g < s + m; g += kBlockBytes) {
+    const HeapRegion first = HeapRegionState(g);
+    for (uint64_t r = g + kRegionBytes; r < g + kBlockBytes; r += kRegionBytes) {
+      const HeapRegion st = HeapRegionState(r);
+      groups = groups && (st == first || (first == kRegRunHead && st == kRegRunTail));
+    }
+    switch (first) {
+      case kRegFreeZeroed: case kRegFreeDirty: ++freed; break;
+      case kRegReserved: ++reserved; break;
+      case kRegAllocating: ++allocating; break;
+      case kRegAllocated: case kRegRunTail: break;
+      case kRegRunHead: ++runs; break;
+      default: groups = false; break;
+    }
+    const bool heap = first == kRegAllocating || first == kRegAllocated || first == kRegRunHead || first == kRegRunTail;
+    isheap = isheap && IsHeap(g) == heap && IsHeap(g + kBlockBytes - 1) == (heap && HeapRegionState(g + kBlockBytes - 1) != kRegFreeZeroed);
+  }
+  bool cls = groups && allocating <= gCpuCount && reserved <= gCpuCount &&
              HeapRegionState(s + m) == kRegUnmapped && HeapRegionState(s + sb - 1) == kRegUnmapped &&
              HeapRegionState(l) == kRegLosUnbound && HeapRegionState(l + lb - 1) == kRegLosUnbound &&
              HeapRegionState(s - 1) == kRegUnmapped && HeapRegionState(l + lb) == kRegUnmapped;
+  // A census taken without the join (StressDone timed out) may have raced the
+  // APs: its two lines fail then, not only the stress line.
+  cls = cls && done;
+  isheap = isheap && done;
+  // The stress: the other CPUs' (waited for above), then this CPU's, now.
+  StressJob();
+  uint64_t made = 0, nonzero = 0, refused = 0, broken = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    const Stress& st = gStress[c];
+    made += st.made;
+    nonzero += st.nonzero;
+    refused += st.refused;
+    for (uint64_t i = 0; i < st.made; ++i) {
+      const uint64_t* w = reinterpret_cast<const uint64_t*>(st.addr[i]);
+      for (uint64_t j = 0; j < st.bytes[i] / 8; ++j) broken += w[j] != Stamp(c, i, j);
+      broken += !IsHeap(st.addr[i]) || !IsHeap(st.addr[i] + st.bytes[i] - 1);
+    }
+  }
+  bool blocks = true;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    const uint64_t bs = reinterpret_cast<uint64_t>(gCpus[c].block_start), be = reinterpret_cast<uint64_t>(gCpus[c].block_end);
+    const AllocBlock* ab = gCpus[c].alloc_block;
+    if (bs == 0) {
+      blocks = blocks && be == 0 && ab->cur == 0 && ab->lim == 0;
+      continue;
+    }
+    blocks = blocks && (bs - s) % kBlockBytes == 0 && be == bs + kBlockBytes && HeapRegionState(bs) == kRegAllocating &&
+             HeapBlockOk(bs, ab->cur, ab->lim, be);
+    for (uint32_t d = 0; d < c; ++d) blocks = blocks && reinterpret_cast<uint64_t>(gCpus[d].block_start) != bs;
+  }
+  DisplayString("heap test: stress cpus ");
+  DisplayUint64(gCpuCount);
+  DisplayString(", objects ");
+  DisplayUint64(made);
+  DisplayString(", nonzero words ");
+  DisplayUint64(nonzero);
+  DisplayString(", refused ");
+  DisplayUint64(refused);
+  DisplayString(", broken ");
+  DisplayUint64(broken);
+  DisplayString("\n");
+  HeapCounts t = {};
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    const HeapCounts n = HeapCountsOf(c);
+    t.takes += n.takes; t.from_reserve += n.from_reserve; t.dirty_zeroed += n.dirty_zeroed; t.cas_lost += n.cas_lost;
+    t.retires += n.retires; t.early_retires += n.early_retires; t.runs += n.runs; t.no_group += n.no_group;
+  }
+  DisplayString("heap test: groups ");
+  DisplayUint64(m / kBlockBytes);
+  DisplayString(" of ");
+  DisplayUint64(kBlockBytes);
+  DisplayString(": free ");
+  DisplayUint64(freed);
+  DisplayString(", reserved ");
+  DisplayUint64(reserved);
+  DisplayString(", allocating ");
+  DisplayUint64(allocating);
+  DisplayString(", runs ");
+  DisplayUint64(runs);
+  DisplayString("; takes ");
+  DisplayUint64(t.takes);
+  DisplayString(" (reserve ");
+  DisplayUint64(t.from_reserve);
+  DisplayString(", zeroed dirty ");
+  DisplayUint64(t.dirty_zeroed);
+  DisplayString("), cas lost ");
+  DisplayUint64(t.cas_lost);
+  DisplayString(", retires ");
+  DisplayUint64(t.retires);
+  DisplayString(" (early ");
+  DisplayUint64(t.early_retires);
+  DisplayString("), runs ");
+  DisplayUint64(t.runs);
+  DisplayString(", no group ");
+  DisplayUint64(t.no_group);
+  DisplayString("\n");
+  // The budget (heap_budget_x64.h): this CPU alone allocates to half of
+  // HEAP_MB, the other CPUs idle (their allowances given back at the switch),
+  // then every CPU at once to the heap abort.
+  // The test's own count of bytes made (the stress's and this storm's)
+  // never passes HEAP_MB; HEAP_NEG=budget_no_backout must fail exactly that.
+  uint64_t stress_bytes = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    for (uint64_t i = 0; i < gStress[c].made; ++i) stress_bytes += gStress[c].bytes[i];
+  }
+  const uint64_t ng0 = t.no_group;
+  // One CPU (this one) to half of HEAP_MB, the others waiting; then every
+  // CPU (the APs on their stress threads) at once to the heap abort (the
+  // refills contend).
+  gStormCap = 2 * used + HeapMappedBytes();
+  for (uint64_t x = 0x2545F4914F6CDD1DULL; stress_bytes + gStorm[0].bytes < used / 2;) {
+    x = x * 6364136223846793005ULL + 1442695040888963407ULL;
+    const uint64_t b = 16 * (1 + ((x >> 33) % 256));  // 16 B .. 4 KiB
+    if (Make(b) == 0) break;
+    gStorm[0].bytes += b;
+    ++gStorm[0].objs;
+  }
+  const uint64_t half = gStorm[0].bytes;
+  OrdStore64(&gStormGo, 1);
+  StormJob();
+  bool storm_done = true;
+  for (uint32_t c = 1; c < gCpuCount; ++c) {
+    uint64_t spin = 0;
+    while (OrdLoad64(&gStorm[c].done) == 0 && spin < (uint64_t{1} << 32)) {
+      cpu_relax();
+      ++spin;
+    }
+    storm_done = storm_done && OrdLoad64(&gStorm[c].done) == 1;
+  }
+  uint64_t storm = 0, storm_objs = 0, refusing = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    storm += gStorm[c].bytes;
+    storm_objs += gStorm[c].objs;
+  }
+  const uint64_t charged = HeapBudgetSum();
+  HeapBudgetCounts bt = {};
+  uint64_t ng1 = 0, released = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    const HeapBudgetCounts n = HeapBudgetCountsOf(c);
+    bt.takes += n.takes; bt.refusals += n.refusals; bt.backouts += n.backouts; bt.contended += n.contended;
+    bt.cycles += n.cycles; bt.gives += n.gives; bt.given += n.given;
+    if (n.max_rounds > bt.max_rounds) bt.max_rounds = n.max_rounds;
+    if (n.max_cycles > bt.max_cycles) bt.max_cycles = n.max_cycles;
+    if (n.refusal_rounds > bt.refusal_rounds) bt.refusal_rounds = n.refusal_rounds;
+    refusing += n.refusals != 0;
+    ng1 += HeapCountsOf(c).no_group;
+    released += HeapCountsOf(c).released;
+  }
+  DisplayString("heap test: budget ");
+  DisplayUint64(used);
+  DisplayString(", made ");
+  DisplayUint64(stress_bytes + storm);
+  DisplayString(" (storm ");
+  DisplayUint64(storm);
+  DisplayString(" in ");
+  DisplayUint64(storm_objs);
+  DisplayString(", one CPU's first ");
+  DisplayUint64(half);
+  DisplayString("), charged ");
+  DisplayUint64(charged);
+  DisplayString(", early ");
+  DisplayUint64(used > charged ? used - charged : 0);
+  DisplayString("; refills ");
+  DisplayUint64(bt.takes);
+  DisplayString(", refusals ");
+  DisplayUint64(bt.refusals);
+  DisplayString(", back-outs ");
+  DisplayUint64(bt.backouts);
+  DisplayString(", contended ");
+  DisplayUint64(bt.contended);
+  DisplayString(", max rounds ");
+  DisplayUint64(bt.max_rounds);
+  DisplayString(", refusing CPUs ");
+  DisplayUint64(refusing);
+  DisplayString(" (most rounds before a refusal ");
+  DisplayUint64(bt.refusal_rounds);
+  DisplayString("), cycles per refill ");
+  DisplayUint64(bt.takes != 0 ? bt.cycles / bt.takes : 0);
+  DisplayString(" (max ");
+  DisplayUint64(bt.max_cycles);
+  DisplayString("), give-backs ");
+  DisplayUint64(bt.gives);
+  DisplayString(" (bytes ");
+  DisplayUint64(bt.given);
+  DisplayString("), no group in the storm ");
+  DisplayUint64(ng1 - ng0);
+  DisplayString(", released ");
+  DisplayUint64(released);
+  DisplayString("\n");
   Line("every space classified", cls);
-  Line("IsHeap exactly on the used part",
-       IsHeap(s) && IsHeap(s + used - 1) && !IsHeap(s + used) && !IsHeap(s - 1) && !IsHeap(l) && !IsHeap(l + lb - 1));
+  Line("IsHeap exactly on blocks and runs", isheap && !IsHeap(s - 1) && !IsHeap(l) && !IsHeap(l + lb - 1));
   Line("a coloured address classified as its uncoloured one",
-       HeapRegionState(s | (uint64_t{5} << kColourShift)) == kRegAllocating &&
+       HeapRegionState(s | (uint64_t{5} << kColourShift)) == HeapRegionState(s) &&
            HeapRegionState(l | (uint64_t{7} << kColourShift)) == kRegLosUnbound);
+  Line("no block retired with room for its object", t.early_retires == 0 && t.takes >= 1);
+  Line("every CPU's objects zero, disjoint, in blocks or runs",
+       done && made == uint64_t{gCpuCount} * kStressObjs && nonzero == 0 && refused == 0 && broken == 0);
+  Line("each CPU's block one group of its own, allocating, its words within its bounds", blocks);
   Line("map checks refuse misaligned, below S and past the mapped part",
        HeapMapArgsOk(s, kHeapPageBytes) && !HeapMapArgsOk(s + 4096, kHeapPageBytes) &&
            !HeapMapArgsOk(s, kHeapPageBytes + 4096) && !HeapMapArgsOk(s - kHeapPageBytes, kHeapPageBytes) &&
            !HeapMapArgsOk(s + m, kHeapPageBytes));
+  Line("bytes made never pass HEAP_MB (one CPU storms to half, then every CPU to the heap abort)",
+       storm_done && storm_objs != 0 && stress_bytes + storm <= used);
 }
+
+#if defined(KRAKEN_HEAP_RELEASE)
+namespace {
+
+constexpr uint32_t kRelCycles = 8;
+constexpr uint64_t kRelMax = uint64_t{1} << 14;
+struct RelEntry {
+  uint64_t base, groups, run_bytes, owner;  // run_bytes 0 for a block
+};
+RelEntry gRel[kRelMax];  // outside S (static), so no release frees the list
+uint64_t gRelN = 0;      // entries taken (Xadd64), reset by the boot CPU per cycle
+uint64_t gRelGo = 0;     // the cycle the APs fill for
+struct alignas(64) RelCpu {
+  uint64_t done, made, objs, nonzero, overflow, first_block;
+};
+RelCpu gRelCpu[kMaxCpus];
+
+void RelPush(uint64_t base, uint64_t groups, uint64_t run_bytes) {
+  const uint32_t cpu = ThisCpuIndex();
+  const uint64_t i = Xadd64(&gRelN, 1);
+  if (i >= kRelMax) {
+    ++gRelCpu[cpu].overflow;
+    return;
+  }
+  gRel[i] = RelEntry{base, groups, run_bytes, cpu};
+}
+
+uint64_t BlockStart() { return readgsqword(offsetof(Cpu, block_start)); }
+
+// One fill (this CPU): objects until the budget refuses, none kept.
+void RelFill(uint32_t cycle) {
+  const uint32_t cpu = ThisCpuIndex();
+  RelCpu& rc = gRelCpu[cpu];
+  if (cycle == 1) rc.first_block = BlockStart();
+  uint64_t made = 0, objs = 0, nonzero = 0;
+  for (uint64_t x = 0x51ED2701A5F0C3B5ULL * (cpu + 1) + cycle;;) {
+    x = x * 6364136223846793005ULL + 1442695040888963407ULL;
+    uint64_t a = 0, b = 0;
+    if ((x >> 20) % 32 == 31) {
+      b = (x >> 40) % 2 == 0 ? kRunThreshold + 16 : kBlockBytes + 16;  // a run of one group, or of two
+      a = HeapCpuRun(b);
+      if (a != 0) RelPush(a, (b + kBlockBytes - 1) / kBlockBytes, b);
+    } else {
+      b = 16 * (1 + ((x >> 33) % 256));
+      const uint64_t before = BlockStart();
+      a = Make(b);
+      if (before != 0 && BlockStart() != before && before != rc.first_block) RelPush(before, 1, 0);  // retired here
+    }
+    if (a == 0) break;
+    uint64_t* w = reinterpret_cast<uint64_t*>(a);
+    if (w[0] != 0) ++nonzero;
+    w[0] = Stamp(cpu, objs & 0xFFFF, 0);
+    made += b;
+    ++objs;
+  }
+  const uint64_t fl = IrqSaveCli();
+  HeapBudgetGiveBack();  // the allowance left back now, so no later switch changes this CPU's word mid-row
+  IrqRestore(fl);
+  rc.made = made;
+  rc.objs = objs;
+  rc.nonzero += nonzero;
+  OrdStore64(&rc.done, cycle);
+}
+
+void ReleaseJob() {
+  for (uint32_t k = 1; k <= kRelCycles; ++k) {
+    while (OrdLoad64(&gRelGo) < k) cpu_relax();
+    RelFill(k);
+  }
+}
+
+bool RelAllDone(uint32_t k) {
+  for (uint64_t spin = 0; spin < (uint64_t{1} << 34); ++spin) {
+    bool all = true;
+    for (uint32_t c = 1; c < gCpuCount; ++c) all = all && OrdLoad64(&gRelCpu[c].done) == k;
+    if (all) return true;
+    cpu_relax();
+  }
+  return false;
+}
+
+// The longest stretch of free groups (zeroed or dirty), in groups.
+uint64_t LargestFree() {
+  const uint64_t s = HeapSBase(), groups = HeapMappedBytes() / kBlockBytes;
+  uint64_t best = 0, run = 0;
+  for (uint64_t g = 0; g < groups; ++g) {
+    const HeapRegion st = HeapRegionState(s + g * kBlockBytes);
+    run = st == kRegFreeZeroed || st == kRegFreeDirty ? run + 1 : 0;
+    best = run > best ? run : best;
+  }
+  return best;
+}
+
+uint64_t gRelExpect[kMaxCpus], gRelWord0[kMaxCpus];
+
+void ReleaseRow() {
+  const uint32_t me = ThisCpuIndex();
+  const uint64_t s = HeapSBase(), win0 = LargestFree();
+  bool all_done = true, exact = true, states = true, charges = true, words = true, sums = true, refill = true;
+  bool refusals = true;
+  uint64_t made1 = 0, groups_all = 0, entries_all = 0, credited_all = 0, overflow = 0;
+  for (uint32_t k = 1; k <= kRelCycles; ++k) {
+    OrdStore64(&gRelN, 0);
+    OrdStore64(&gRelGo, k);
+    if (gCpuCount == 1) {
+      RelFill(k);
+    } else {
+      all_done = RelAllDone(k) && all_done;
+    }
+    uint64_t made = 0;
+    for (uint32_t c = 0; c < gCpuCount; ++c) {
+      if (gCpuCount == 1 || c != 0) made += gRelCpu[c].made;
+      gRelExpect[c] = 0;
+      gRelWord0[c] = HeapBudgetChargeOf(c);
+    }
+    if (k == 1) made1 = made; else refill = refill && 2 * made >= made1;
+    const uint64_t taken = OrdLoad64(&gRelN), n = taken < kRelMax ? taken : kRelMax;
+    const uint64_t sum0 = HeapBudgetSum();
+    uint64_t groups = 0, credited = 0;
+    for (uint64_t i = 0; i < n; ++i) {
+      const RelEntry e = gRel[i];
+      const uint64_t c0 = HeapBudgetCountsOf(me).credited;
+      const uint64_t got = HeapReclaimGroup(e.base);
+#if defined(KRAKEN_HEAP_NEG_credit_twice)
+      if (i == 0) HeapBudgetCreditGroup(e.base);  // HEAP_NEG=credit_twice: its record is gone: the PANIC
+#endif
+      const uint64_t bytes = HeapBudgetCountsOf(me).credited - c0;
+      exact = exact && got == e.groups;
+      charges = charges && (e.run_bytes != 0 ? bytes == e.run_bytes : bytes > kBlockBytes - 4096 && bytes <= kBlockBytes);
+      for (uint64_t r = 0; r < e.groups * kBlockRegions; ++r) {
+        states = states && HeapRegionState(e.base + r * kRegionBytes) == kRegFreeDirty;
+      }
+      if (e.owner < gCpuCount) gRelExpect[e.owner] += bytes; else words = false;
+      groups += got;
+      credited += bytes;
+    }
+    for (uint32_t c = 0; c < gCpuCount; ++c) words = words && gRelWord0[c] - HeapBudgetChargeOf(c) == gRelExpect[c];
+    sums = sums && sum0 - HeapBudgetSum() == credited;
+    if (k == 1 && n != 0) {
+      // Refusals, each counted: the open block, a group just released, a misaligned base, one below S.
+      const uint64_t r0 = HeapCountsOf(me).release_refused, own = BlockStart();
+      uint64_t tries = 3;
+      bool none = HeapReclaimGroup(gRel[0].base) == 0 && HeapReclaimGroup(gRel[0].base + 16) == 0 &&
+                  HeapReclaimGroup(s - kBlockBytes) == 0;
+      if (own != 0) {
+        none = none && HeapReclaimGroup(own) == 0;
+        ++tries;
+      }
+      refusals = none && HeapCountsOf(me).release_refused - r0 == tries;
+    }
+    groups_all += groups;
+    entries_all += n;
+    credited_all += credited;
+    DisplayString("heap test: release cycle ");
+    DisplayUint64(k);
+    DisplayString(": made ");
+    DisplayUint64(made);
+    DisplayString(", listed ");
+    DisplayUint64(taken);
+    DisplayString(", groups freed ");
+    DisplayUint64(groups);
+    DisplayString(", credited ");
+    DisplayUint64(credited);
+    DisplayString(", sum ");
+    DisplayUint64(sum0);
+    DisplayString(" -> ");
+    DisplayUint64(HeapBudgetSum());
+    DisplayString(", largest free window ");
+    DisplayUint64(LargestFree());
+    DisplayString(" groups\n");
+  }
+  // The largest object after the cycles: a run of the budget's whole room.
+  const uint64_t used = uint64_t{KRAKEN_HEAP_MB} << 20, held = HeapBudgetSum();
+  const uint64_t room = used > held ? (used - held) / 16 * 16 : 0, win1 = LargestFree();
+  const uint64_t big = room > kRunThreshold ? HeapCpuRun(room) : 0;
+  const uint64_t big_groups = big != 0 ? HeapReclaimGroup(big) : 0;
+  DisplayString("heap test: release: largest object after the cycles: room ");
+  DisplayUint64(room);
+  DisplayString(", run at group ");
+  DisplayUint64(big == 0 ? 0 : (big - s) / kBlockBytes);
+  DisplayString(" of ");
+  DisplayUint64(big_groups);
+  DisplayString(" groups (largest free window ");
+  DisplayUint64(win1);
+  DisplayString(")\n");
+  uint64_t dirty = 0, nonzero = 0, freed = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    dirty += HeapCountsOf(c).dirty_zeroed;
+    freed += HeapCountsOf(c).freed;
+    nonzero += gRelCpu[c].nonzero;
+    overflow += gRelCpu[c].overflow;
+  }
+  DisplayString("heap test: release: groups freed ");
+  DisplayUint64(groups_all);
+  DisplayString(" plus the whole-room run (counted ");
+  DisplayUint64(freed);
+  DisplayString(") in ");
+  DisplayUint64(entries_all);
+  DisplayString(" reclaims, credited ");
+  DisplayUint64(credited_all);
+  DisplayString(", dirty groups zeroed ");
+  DisplayUint64(dirty);
+  DisplayString(", nonzero first words ");
+  DisplayUint64(nonzero);
+  DisplayString(", largest free window before ");
+  DisplayUint64(win0);
+  DisplayString(" after ");
+  DisplayUint64(LargestFree());
+  DisplayString(" groups of ");
+  DisplayUint64(kBlockBytes);
+  DisplayString("\n");
+  Line("every fill done and listed in full", all_done && overflow == 0 && entries_all != 0);
+  Line("every reclaim freed its groups, each region free-dirty", exact && states && freed == groups_all + big_groups);
+  Line("each credit is its group's charge", charges);
+  Line("each CPU's word and the sum drop by exactly what was credited", words && sums);
+  Line("an open block, a released group, a misaligned base and one below S refused, counted", refusals);
+  Line("every fill after the first makes at least half the first's bytes", refill && made1 != 0);
+  Line("released groups taken again, every object made zero", dirty != 0 && nonzero == 0);
+  Line("a run of the budget's whole room still placed after the cycles",
+       big != 0 && big_groups == (room + kBlockBytes - 1) / kBlockBytes);
+}
+
+}  // namespace
+#endif

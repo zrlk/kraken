@@ -57,7 +57,7 @@
  * no handler-context test is made; a cmpxchg from handler context in this branch comes from the
  * self-test's drill (it calls SccKabiLeaf38 itself) or, under the E11 bridge (the leaf is slot 38
  * of every unit's table, runtime_x64.cc), from a unit's handler. The push mode must be
- * kHealPushCount (HealCycleBegin refuses mark: no marker exists for ordinary units).
+ * kHealPushCount (HealCycleBegin refuses mark but heal_mark_x64.h's own, GC_MARKER_TEST=2 only).
  */
 #ifndef KRAKEN_EFI_HEAL_X64_H_
 #define KRAKEN_EFI_HEAL_X64_H_
@@ -156,6 +156,15 @@ HealCounts HealCountsCpu(uint64_t c);
 /* DOM_SELFTEST=7 t15: the leaf's inline copies, callable (no other caller). */
 const DomRecord* HealTestRecordOfName(uint64_t w);
 bool HealTestDeadAtStart(const DomRecord* r, uint64_t start);
+#endif
+
+/* The mark mode (KRAKEN_HEAL_MARK: GC_MARKER_TEST=2 with COLOURS=1 and DOMAINS=0, build.sh): the
+   mark-mode push without DOMAINS. Every other image: Push's count line and Begin's refusal as were. */
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+#include "heal_mark_x64.h"
+#else
+#define KRAKEN_HEAL_MARK_PUSH(a, push, f) Bump(f)
+#define KRAKEN_HEAL_MARK_ADMIT(d) false
 #endif
 
 #endif  // KRAKEN_EFI_HEAL_X64_H_

@@ -18,7 +18,16 @@
      "base": "fault",
      "lse2": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 4 bytes at line offset 2; STR 4 bytes at line offset 2 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 4 bytes at line offset 2; STR 4 bytes at line offset 2 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "inside a 16-byte block: LSE2 vs base"
    },
@@ -45,7 +54,16 @@
      "base": "fault",
      "lse2": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 4 bytes at line offset 2; LDR 4 bytes at line offset 2 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 4 bytes at line offset 2; LDR 4 bytes at line offset 2 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "inside a 16-byte block: LSE2 vs base"
    },
@@ -72,7 +90,16 @@
      "base": "fault",
      "lse2": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 8 bytes at line offset 1; STR 8 bytes at line offset 1 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 8 bytes at line offset 1; STR 8 bytes at line offset 1 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "inside a 16-byte block: LSE2 vs base"
    },
@@ -99,7 +126,16 @@
      "base": "fault",
      "lse2": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 8 bytes at line offset 1; LDR 8 bytes at line offset 1 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 8 bytes at line offset 1; LDR 8 bytes at line offset 1 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "inside a 16-byte block: LSE2 vs base"
    },
@@ -126,7 +162,16 @@
      "base": "fault",
      "lse2": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 8 bytes at line offset 4; STR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 8 bytes at line offset 4; STR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "inside a 16-byte block: LSE2 vs base"
    },
@@ -153,7 +198,16 @@
      "base": "fault",
      "lse2": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 8 bytes at line offset 4; LDR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 8 bytes at line offset 4; LDR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "inside a 16-byte block: LSE2 vs base"
    },
@@ -180,7 +234,16 @@
      "base": "fault",
      "lse2": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 8 bytes at line offset 60; STR 8 bytes at line offset 60 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 8 bytes at line offset 60; STR 8 bytes at line offset 60 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "across a line"
    },
@@ -207,7 +270,16 @@
      "base": "fault",
      "lse2": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 8 bytes at line offset 60; LDR 8 bytes at line offset 60 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 8 bytes at line offset 60; LDR 8 bytes at line offset 60 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "across a line"
    },
@@ -234,7 +306,16 @@
      "base": "fault",
      "lse2": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "CASAL 8 bytes at line offset 12; CASAL 8 bytes at line offset 12 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "CASAL 8 bytes at line offset 12; CASAL 8 bytes at line offset 12 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
    },
@@ -263,7 +344,16 @@
      "base": "fault",
      "lse2": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "CASAL 8 bytes at line offset 12; LDR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "CASAL 8 bytes at line offset 12; LDR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
    },
@@ -290,7 +380,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "CASAL 8 bytes at line offset 4; CASAL 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "CASAL 8 bytes at line offset 4; CASAL 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "atomic inside a 16-byte block: strict until tested vs LSE2 one event"
    },
@@ -319,7 +418,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "CASAL 8 bytes at line offset 4; LDR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "CASAL 8 bytes at line offset 4; LDR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "atomic inside a 16-byte block: strict until tested vs LSE2 one event"
    },
@@ -346,7 +454,16 @@
      "base": "fault",
      "lse2": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "CASP 16 bytes at line offset 8 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "CASP 16 bytes at line offset 8 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "CASP of X registers: total-size alignment"
    },
@@ -373,7 +490,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "CASP 8 bytes at line offset 4; CASP 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "CASP 8 bytes at line offset 4; CASP 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "CASP of W registers: total-size alignment, strict until tested"
    },
@@ -430,7 +556,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "LDADDAL 8 bytes at line offset 4; LDADDAL 8 bytes at line offset 4; LDR 8 bytes at line offset 4; LDR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "LDADDAL 8 bytes at line offset 4; LDADDAL 8 bytes at line offset 4; LDR 8 bytes at line offset 4; LDR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "atomic add inside a 16-byte block: strict until tested vs LSE2 one event"
    },
@@ -475,7 +610,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STLR 8 bytes at line offset 4; LDAPR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STLR 8 bytes at line offset 4; LDAPR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "RCpc acquire inside a 16-byte block: strict until tested vs LSE2 one event"
    },
@@ -502,7 +646,16 @@
      "base": "fault",
      "lse2": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STLR 8 bytes at line offset 12; STLR 8 bytes at line offset 12; LDAR 8 bytes at line offset 12; LDAR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STLR 8 bytes at line offset 12; STLR 8 bytes at line offset 12; LDAR 8 bytes at line offset 12; LDAR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
    },
@@ -535,7 +688,16 @@
      "base": "fault",
      "lse2": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STLR 8 bytes at line offset 12; LDAR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STLR 8 bytes at line offset 12; LDAR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
    },
@@ -562,7 +724,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STLR 8 bytes at line offset 4; STLR 8 bytes at line offset 4; LDAR 8 bytes at line offset 4; LDAR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STLR 8 bytes at line offset 4; STLR 8 bytes at line offset 4; LDAR 8 bytes at line offset 4; LDAR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "acquire/release inside a 16-byte block: strict until tested vs LSE2 one event"
    },
@@ -595,7 +766,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STLR 8 bytes at line offset 4; LDAR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STLR 8 bytes at line offset 4; LDAR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "acquire/release inside a 16-byte block: strict until tested vs LSE2 one event"
    },
@@ -622,7 +802,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "LDXR 8 bytes at line offset 4; LDXR 8 bytes at line offset 4; STXR 8 bytes at line offset 4; STXR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "LDXR 8 bytes at line offset 4; LDXR 8 bytes at line offset 4; STXR 8 bytes at line offset 4; STXR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "exclusive inside a 16-byte block: Kraken stays naturally aligned until tested"
    },
@@ -651,7 +840,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 8 bytes at line offset 4; LDXR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 8 bytes at line offset 4; LDXR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "exclusive inside a 16-byte block: Kraken stays naturally aligned until tested"
    },
@@ -678,7 +876,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STLR 4 bytes at line offset 2; STLR 4 bytes at line offset 2; LDAR 4 bytes at line offset 2; LDAR 4 bytes at line offset 2 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STLR 4 bytes at line offset 2; STLR 4 bytes at line offset 2; LDAR 4 bytes at line offset 2; LDAR 4 bytes at line offset 2 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "4-byte release inside a 16-byte block: strict until tested vs LSE2 one event"
    },
@@ -711,7 +918,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "SWP 8 bytes at line offset 4; SWP 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "SWP 8 bytes at line offset 4; SWP 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "atomic inside a 16-byte block: strict until tested vs LSE2 one event"
    },
@@ -740,7 +956,16 @@
      "base": "fault",
      "lse2": "fault (strict until tested)"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "SWP 8 bytes at line offset 4; LDR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "SWP 8 bytes at line offset 4; LDR 8 bytes at line offset 4 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "atomic inside a 16-byte block: strict until tested vs LSE2 one event"
    },
@@ -767,7 +992,16 @@
      "base": "fault",
      "lse2": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 8 bytes at line offset 12; STR 8 bytes at line offset 12; LDR 8 bytes at line offset 12; LDR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 8 bytes at line offset 12; STR 8 bytes at line offset 12; LDR 8 bytes at line offset 12; LDR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
    },
@@ -800,7 +1034,16 @@
      "base": "fault",
      "lse2": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "base": {
+      "fault": "STR 8 bytes at line offset 12; LDR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "lse2": {
+      "fault": "STR 8 bytes at line offset 12; LDR 8 bytes at line offset 12 fails atomicOK"
+     },
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run"
+    },
     "natural": "fault",
     "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
    },
@@ -826,7 +1069,14 @@
     "h": {
      "x86": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "verdict": "one event",
+      "why": "every access passes atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "locked inside a line: H vs natural"
    },
@@ -854,7 +1104,14 @@
     "h": {
      "x86": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "verdict": "one event",
+      "why": "every access passes atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "locked inside a line: H vs natural"
    },
@@ -880,7 +1137,14 @@
     "h": {
      "x86": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "verdict": "one event",
+      "why": "every access passes atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "locked inside a line: H vs natural"
    },
@@ -908,7 +1172,14 @@
     "h": {
      "x86": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "verdict": "one event",
+      "why": "every access passes atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "locked inside a line: H vs natural"
    },
@@ -934,7 +1205,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "lock xaddq 8 bytes at line offset 60; lock xaddq 8 bytes at line offset 60 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "split lock: Kraken refuses (sound)"
    },
@@ -962,7 +1239,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movl 4 bytes at line offset 6; movl 4 bytes at line offset 6; movl 4 bytes at line offset 6; movl 4 bytes at line offset 6 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "crosses a quadword inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
    },
@@ -994,7 +1277,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movl 4 bytes at line offset 6; movl 4 bytes at line offset 6 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "crosses a quadword inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
    },
@@ -1020,7 +1309,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movq 8 bytes at line offset 60; movq 8 bytes at line offset 60 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "plain 8-byte across a page"
    },
@@ -1046,7 +1341,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movq 8 bytes at line offset 60; movq 8 bytes at line offset 60 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "plain 8-byte across a page"
    },
@@ -1072,7 +1373,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movq 8 bytes at line offset 60; movq 8 bytes at line offset 60 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "plain 8-byte across a line"
    },
@@ -1098,7 +1405,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "lock cmpxchgq 8 bytes at line offset 60; movq 8 bytes at line offset 60 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "split lock: Kraken refuses (sound)"
    },
@@ -1124,7 +1437,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movq 8 bytes at line offset 60; movq 8 bytes at line offset 60 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "plain 8-byte across a line"
    },
@@ -1150,7 +1469,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "xchgq 8 bytes at line offset 60; movq 8 bytes at line offset 60 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "split lock: Kraken refuses (sound)"
    },
@@ -1176,7 +1501,14 @@
     "h": {
      "x86": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "verdict": "one event",
+      "why": "every access passes atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "inside a quadword: H vs natural"
    },
@@ -1202,7 +1534,14 @@
     "h": {
      "x86": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "verdict": "one event",
+      "why": "every access passes atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "inside a quadword: H vs natural"
    },
@@ -1228,7 +1567,14 @@
     "h": {
      "x86": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "verdict": "one event",
+      "why": "every access passes atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "inside a quadword: H vs natural"
    },
@@ -1254,7 +1600,14 @@
     "h": {
      "x86": "one event"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "verdict": "one event",
+      "why": "every access passes atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "inside a quadword: H vs natural"
    },
@@ -1280,7 +1633,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movq 8 bytes at line offset 1; movq 8 bytes at line offset 1 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
    },
@@ -1306,7 +1665,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movq 8 bytes at line offset 1; movq 8 bytes at line offset 1 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
    },
@@ -1332,7 +1697,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movq 8 bytes at line offset 4; movq 8 bytes at line offset 4 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
    },
@@ -1358,7 +1729,13 @@
     "h": {
      "x86": "fault"
     },
-    "kraken_h": "pending H",
+    "kraken_h": {
+     "kraken_rev": "d7a84f33b04e149a9ecf03d89d6984409fd407d1",
+     "source": "derived from atomicOK at d7a84f33, not a Kraken run",
+     "x86": {
+      "fault": "movq 8 bytes at line offset 4; movq 8 bytes at line offset 4 fails atomicOK"
+     }
+    },
     "natural": "fault",
     "separates": "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
    },

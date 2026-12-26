@@ -94,6 +94,10 @@ void DomAllocRepoint();
 /* A check-and-add of bytes for a thread slot or stack, to the charge
    domain; *rec := the record to refund to (0: nothing charged). */
 uint32_t DomThreadCharge(uint64_t bytes, uint64_t* rec);  // a new thread's: its HOME
+/* A thread slot's charge: the slot's committed pages,
+   SlotPages() x 4 KiB, not the window's stride (kSlotStride): the spawn's
+   charge, its give-back (DomSlotTaken) and the slot's record all use it. */
+uint64_t DomSlotChargeBytes();
 uint32_t DomGrowCharge(uint64_t bytes, uint64_t* rec);    // growth: the thread's HOME
 /* Refused: the kill path (DomParkKilled) for a victim, else the unit's
    abort of that kind (interim, as the heap's). */
@@ -111,13 +115,18 @@ uint64_t DomStackPoolBase();                  // stack_x64.cc
 void DomSpawnGuard(SccTcb* self);
 void DomAllocReport();
 #define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) DomAllocCharge(h, k, u)
+/* SccRtAlloc's refill moves this CPU to a new block (heap_x64.h): the old
+   block's allowance (above its cursor old_cur) goes back to its domain, and
+   the new block (from new_start, 0 if none) starts with none. */
+void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start);
+#define KRAKEN_DOM_BLOCK_NEW(old_cur, new_start) DomAllocBlockNew(old_cur, new_start);
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAlloc  // the admission is C++ (runtime_x64.h)
 /* The hooks below go at the ends of existing lines; each charge
    declares dom_rec_, which the TAKEN hook after the take reads. */
 #define KRAKEN_DOM_SPAWN_SLOT(ret)                                 \
   DomSpawnGuard(CurrentTcb());                                     \
   uint64_t dom_rec_ = 0;                                           \
-  if (uint32_t dom_why_ = DomThreadCharge(kSlotStride, &dom_rec_)) \
+  if (uint32_t dom_why_ = DomThreadCharge(DomSlotChargeBytes(), &dom_rec_)) \
     DomChargeRefused(dom_why_, kAbortThreads, ret);
 #define KRAKEN_DOM_SLOT_TAKEN(t) DomSlotTaken(t, dom_rec_);
 #define KRAKEN_DOM_SPAWN_STACK(ret)                                   \
@@ -154,7 +163,8 @@ void DomAllocReport();
 #define KRAKEN_DOM_T2_REFUND(t, bytes) DomT2Refund(t, bytes);
 #define KRAKEN_DOM_T2_UNDO(tcb) DomT2Undo(tcb),
 #else
-#define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) true  // no domain; the slab's limit is the budget (runtime_x64.h)
+#define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) true  // no domain; S's groups are the budget (runtime_x64.h)
+#define KRAKEN_DOM_BLOCK_NEW(old_cur, new_start)
 #if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAlloc  // COLOURS=1: the colour at birth is SccRtAlloc's (KRAKEN_COLOUR_BIRTH)
 #else

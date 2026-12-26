@@ -7,11 +7,13 @@
 #       regenerates every .s and relinks every unit in a scratch directory and compares them with the committed
 #       ones byte for byte, then checks SHA256SUMS.
 set -euo pipefail
-D=$(cd "$(dirname "$0")" && pwd); R=$D/../../../..; LD_SCRIPT=$R/Scc/Test/elf/raw.ld
+D=$(cd "$(dirname "$0")" && pwd); R=$D/../../../..; LD_SCRIPT=$R/Scc/Test/rtl/board/raw.ld
+echo "40b9cd3c8dae028936045b94bd8f8a19  $LD_SCRIPT" | md5sum -c --quiet - ||
+  { echo "$0: $LD_SCRIPT is not the pinned link script" >&2; exit 1; }  # .scc_kabi first in the writable segment
 HELLO=$R/Scc/Test/elf/hello1rawx64/hello1.s      # scc --host raw hello1 (no slot calls)
-DOM=$R/runtime/efi/test/dom_unit/store_only.x64.s  # scc-dom --host raw, a .scc_dom unit
+DOM=$D/src/store_only_v2.x64.s  # scc-dom --host raw, a .scc_dom unit: the maps-v2 text frozen from test/dom_unit (test/dom_unit/README)
 HEAL=$R/runtime/efi/units/e11/f24h.s               # the E11 bridge's unit: one heal call through slot 38
-# unit  source  mkv3 arguments  [mkcall arguments, applied first]
+# unit  source  mkv3 arguments (- : none, the unit stays maps version 2)  [mkcall arguments, applied first]
 UNITS=(
   "v3_f0|$HELLO|--flags 0|"
   "v3_f1|$DOM|--flags 1|"
@@ -32,12 +34,13 @@ UNITS=(
   "v3_n4d|$HELLO|--flags 1 --entry-last --pairs 1 --extra-roots 1,256|"
   "v3_n4e|$DOM|--flags 1 --entry-last --pairs 1 --extra-roots 65,0|"
   "v3_n4f|$DOM|--flags 1 --entry-last --pairs 1 --extra-roots 1,124|"
+  "v2_s27s26|$DOM|-|--block 27-26"
 )
 # The object is always named <unit>.o in the output directory: ld records its path in the symbol table.
 build() { local out=$1 u src args cargs; shift
   for x in "${UNITS[@]}"; do IFS='|' read -r u src args cargs <<< "$x"
     if [ -n "$cargs" ]; then python3 "$D/mkcall.py" $cargs "$src" "$out/$u.c.s" > /dev/null; src=$out/$u.c.s; fi
-    python3 "$D/mkv3.py" $args "$src" "$out/$u.s" > /dev/null
+    if [ "$args" = - ]; then cp "$src" "$out/$u.s"; else python3 "$D/mkv3.py" $args "$src" "$out/$u.s" > /dev/null; fi
     rm -f "$out/$u.c.s"
     (cd "$out" && as --64 -o "$u.o" "$u.s" && ld -static -T "$LD_SCRIPT" -z max-page-size=65536 -z noexecstack -o "$u" "$u.o" && rm -f "$u.o")
   done; }

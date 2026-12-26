@@ -6,10 +6,10 @@
  *
  * The E11 bridge: a COLOURS=1 image without DOMAINS gives every
  * unit slot 38, the heal leaf (heal_x64.cc), with no marker section. There the leaf has count
- * mode only (HealCycleBegin refuses mark mode without DOMAINS, and Push's mark path is
- * DOMAINS-only), and with no cycle published a heal call is slot 38's UnitFault. Valid only
- * while no heal-consuming (mark-mode) marker can run in such an image: build.sh must refuse the
- * bridge together with such a marker (REVISIT when its knob exists). Slots 24-37 stay absent.
+ * mode only, except in the marker's test image (GC_MARKER_TEST=2, KRAKEN_HEAL_MARK: the
+ * trusted heal_mark_x64, whose cycle is the only mark cycle HealCycleBegin admits); with no cycle
+ * published a heal call is slot 38's UnitFault. build.sh refuses the bridge with GC_MARKER_TEST=1
+ * and GC_MARKER refuses (REVISIT when a production marker's knob exists). Slots 24-37 stay absent.
  * KRAKEN_SLOT38_BRIDGE is slot 38's word in gSccKabiTarget and in gKabi: the leaf itself, no
  * slot entry (a leaf runs on the unit's stack).
  */

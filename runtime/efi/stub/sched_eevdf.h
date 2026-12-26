@@ -104,7 +104,7 @@ uint64_t RqTicksLeft(const RqQueue* q);
 // Members on the tree (O(n); for tests and reports).
 uint64_t RqCount(const RqQueue* q);
 
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#if (defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS) || (defined(KRAKEN_PHASE_RESIDUE_FIRST) && KRAKEN_PHASE_RESIDUE_FIRST)
 /* DOMAINS K5 (thread_x64.cc, RunnableOrReap): the running node, a killed
    thread's, leaves for good: dropped, its lag forgotten, never delayed. */
 void RqDropCurr(RqQueue* q);

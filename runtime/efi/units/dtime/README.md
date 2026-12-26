@@ -36,7 +36,7 @@ SCC=<that scc-x64> runtime/efi/units/dtime/mk.sh           # writes dtime_{q,b,s
 runtime/efi/units/dtime/mk.sh --check                      # relinks the committed .s and compares; no compiler
 SCC=<that scc-x64> runtime/efi/units/dtime/mk.sh --check   # also recompiles and compares the .s
 ```
-Linking is `as`, then `ld -static -T Scc/Test/elf/raw.ld -z max-page-size=65536 -z noexecstack`, as for
+Linking is `as`, then `ld -static -T Scc/Test/rtl/board/raw.ld -z max-page-size=65536 -z noexecstack`, as for
 `Scc/Test/elf/hello1rawx64`.
 
 sha256: `dtime_q` f9b95e489cc1fb8bfaed8eed08611cce8ca6a5b9fd98a5f7a78e34bb6f63d84c,

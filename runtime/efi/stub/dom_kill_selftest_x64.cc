@@ -803,7 +803,8 @@ void DomK6SmpTests(SccTcb* me, DomRecord* t) {
  *     then calls a routine (the forced yield at the routine's return,
  *     point b);
  * kr3 16 victims queued on one AP, each as in kr2 (the dead-pick cap: the
- *     switched-from thread left on the queue for the idle loop's picks);
+ *     switched-from thread left on the queue for the idle loop's picks;
+ *     kr3-det leaves it by construction with a one-shot zero cap);
  * kr4 a victim beside a survivor: once the victim is gone the survivor,
  *     alone on its AP, is not preempted again (the point re-tests the
  *     kick before it forces a switch).
@@ -816,6 +817,25 @@ extern uint64_t gSpawnLocalTest;  // thread_x64.cc: spawns stay on their CPU
 
 namespace {
 constexpr uint32_t kKickN = 16;
+// The cases' round caps, and the kick parent they carve from. A killed
+// domain's carve stays in its parent's reserved word (a zombie) until K8
+// returns it (domain_x64.h, DomRecordReclaim), so every round's case domain
+// is used up for good: the parent is sized for every case at its cap.
+constexpr uint32_t kKr2Rounds = 4, kKr3Rounds = 4, kKr4Rounds = 6;  // kr3-det is one more round
+constexpr uint64_t kKickCarve = 4 << 20, kKickSurvCarve = 1 << 20;
+// Each case domain and survivor is also a record the parent creates, and the
+// parent pays one slab page (kDomPageBytes) into its reserved word for every
+// kDomSlots records (AllocAdmitted; pages are not returned before K7). The
+// parent's brake sum is printed after the cases (no thread is charged to it).
+constexpr uint64_t kKickRecords = 1 + kKr2Rounds + kKr3Rounds + 1 + 2 * kKr4Rounds;
+constexpr uint64_t kKickPages = (kKickRecords + kDomSlots - 1) / kDomSlots;
+constexpr uint64_t kKickParentBytes = (1 + kKr2Rounds + kKr3Rounds + 1 + kKr4Rounds) * kKickCarve +
+                                      kKr4Rounds * kKickSurvCarve + kKickPages * kDomPageBytes;
+static_assert(kKickRecords == 22 && kKickPages == 2 && kKickParentBytes == (uint64_t{70} << 20) + 2 * 4096,
+              "the kick parent: (1 + 4 + 4 + 1 + 6) x 4 MiB + 6 x 1 MiB + 2 slab pages (22 records, 21 a page)");
+static_assert(kKr2Rounds == 4 && kKr3Rounds == 4 && kKr4Rounds == 6,
+              "the kr2/kr3/kr4 check texts (and qemu_smoke.py's) say at most 4/4/6 rounds");
+DomRecord* gKParent = nullptr;  // the cases' parent (DomKickTests), a child of the root
 uint64_t gKProg[kKickN + 1], gKStop = 0, gKJobDone = 0;
 SccTcb* gKTcb[kKickN + 1];
 SccTcb* gKJob = nullptr;
@@ -889,8 +909,21 @@ bool KSetup(DomRecord* t, uint32_t cpu, uint32_t n, uint64_t fn, bool survivor) 
   OrdStore64(&gKJobDone, 0);
   gKJob = nullptr;
   gKDom = gKSurv = nullptr;
-  if (DomNew(t, true, 4 << 20, &gKDom) != kDomOk) return false;
-  if (survivor && DomNew(t, true, 1 << 20, &gKSurv) != kDomOk) return false;
+  (void)t;
+  uint64_t asked = kKickCarve;
+  DomResult dn = DomNew(gKParent, true, asked, &gKDom);
+  if (dn == kDomOk && survivor) {
+    asked = kKickSurvCarve;
+    dn = DomNew(gKParent, true, asked, &gKSurv);
+  }
+  if (dn != kDomOk) {
+    KInfo("setup: the kick parent refused a case domain: code, CPU", dn, cpu);
+    KInfo("setup: the refused request's bytes, the kick parent's budget - reserved", asked,
+          Load(&gKParent->budget) - Load(&gKParent->reserved));
+    KCheck("setup: room in the kick parent for the case's domains (a killed domain's carve stays reserved until K8)",
+           false);
+    return false;
+  }
   gKCount = n;
   gKFn = fn;
   uint64_t end = rdtsc() + Ms(2000);
@@ -898,6 +931,7 @@ bool KSetup(DomRecord* t, uint32_t cpu, uint32_t n, uint64_t fn, bool survivor) 
   SccTcb* ap = reinterpret_cast<SccTcb*>(Load(&gKAp[cpu]));
   if (ap == nullptr) {
     KInfo("setup: no test thread on CPU", cpu, 0);
+    KCheck("setup: a test thread on the case's CPU", false);
     return false;
   }
   OrdStore64(&gKAsk[cpu], 1);
@@ -911,6 +945,7 @@ bool KSetup(DomRecord* t, uint32_t cpu, uint32_t n, uint64_t fn, bool survivor) 
     if (rdtsc() > end) {
       KInfo("setup timed out: job done, job state", Load(&gKJobDone), gKJob != nullptr ? gKJob->state : 99);
       KInfo("setup timed out: first thread, its progress", reinterpret_cast<uint64_t>(gKTcb[0]), Load(&gKProg[0]));
+      KCheck("setup: the case's threads ran and its test thread parked within 5 s", false);
       return false;
     }
     BusyMs(2);
@@ -949,6 +984,17 @@ void DomKickTests(SccTcb* me, DomRecord* t) {
     KCheck("setup: 4 CPUs", false);
     return;
   }
+  {
+    KInfo("kick parent: root budget, reserved before", Load(&gRoot->budget), Load(&gRoot->reserved));
+    const uint64_t want = kKickParentBytes;
+    DomResult pr = DomNew(gRoot, true, want, &gKParent);
+    KInfo("kick parent bytes requested ((1 + 4 + 4 + 1 + 6) x 4 MiB + 6 survivors x 1 MiB + 2 slab pages), code", want, pr);
+    KInfo("kick parent: root budget, reserved after", Load(&gRoot->budget), Load(&gRoot->reserved));
+    if (pr != kDomOk) {
+      KCheck("setup: the kick parent under the root", false);
+      return;
+    }
+  }
   uint64_t k[6];
   // kr1: a lone victim spinning on CPU 1.
   uint64_t h1 = SaveHeld(1);
@@ -968,7 +1014,7 @@ void DomKickTests(SccTcb* me, DomRecord* t) {
   bool ok2 = true, yield2 = false;
   uint32_t rounds2 = 0;
   uint64_t dp2 = 0, dy2 = 0;
-  for (; ok2 && !yield2 && rounds2 < 4; ++rounds2) {
+  for (; ok2 && !yield2 && rounds2 < kKr2Rounds; ++rounds2) {
     bool s2 = KSetup(t, 2, 1, 1, false);
     DomK5ThreadCounts(k);
     uint64_t p2 = Preempts(2), y2 = ThreadYields(), i2 = KickIdleCount(0), pk2 = k[5];
@@ -985,24 +1031,58 @@ void DomKickTests(SccTcb* me, DomRecord* t) {
          "returns, the victim KILLED and stopped, the AP idle with its save areas back, after a forced yield "
          "at the routine's return (no preemption, no park) and the idle entry",
          ok2 && yield2);
-  // kr3: 16 victims queued on CPU 3. Which victim runs at the kill, and so
-  // where the switched-from thread sits in the queue's order, is up to the
-  // queue: the case repeats (at most 6 rounds) until a switch away found
-  // 8 dead picks ahead of it (the cap) and left it on the queue.
+  // kr3: 16 victims queued on CPU 3. Whether the switched-from thread is left
+  // on the queue depends on where it sits in the queue's pick order at the
+  // kick (left iff at least kDeadPerPick doomed threads come before it),
+  // which this test does not control: it varies with load and is correlated
+  // across rounds within one boot (one gate saw 0 of 6 rounds). The rounds
+  // bound does not make a miss negligible; the rounds used and the
+  // left/reaped counts are printed so the rate stays visible. The check of
+  // record is the round with the one-shot zero cap (gKr3CapOnce, consumed
+  // only when it puts a doomed pick back), which leaves it by construction.
   uint64_t h3 = SaveHeld(3), c3 = KickIdleCount(1), i3 = KickIdleCount(0);
   bool ok3 = true;
   uint32_t rounds3 = 0;
-  for (; ok3 && rounds3 < 6 && KickIdleCount(1) == c3; ++rounds3) {
+  for (; ok3 && rounds3 < kKr3Rounds && KickIdleCount(1) == c3; ++rounds3) {
     bool s3 = KSetup(t, 3, kKickN, 1, false);
     DomResult r3 = s3 ? DomKill(gKDom, gKDom, me) : kDomRefused;
     ok3 = s3 && r3 == kDomOk && KSettle(3, kKickN, true) && SaveHeld(3) == h3;
   }
   KInfo("kr3 rounds, idle entries with the switched-from thread left on the queue", rounds3, KickIdleCount(1) - c3);
   KInfo("kr3 idle entries with it reaped", KickIdleCount(0) - i3, 0);
-  KCheck("kr3 16 victims on one AP, killed from CPU 0 (at most 6 rounds): the dead-pick cap leaves the "
-         "switched-from victim on the queue, the idle loop's picks reap it and the rest; all KILLED and "
-         "stopped, the AP idle with its save areas back",
-         ok3 && KickIdleCount(1) - c3 >= 1);
+  KCheck("kr3 16 victims on one AP, killed from CPU 0 (at most 4 rounds; whether the dead-pick cap left "
+         "the switched-from victim on the queue is information): all KILLED and stopped, the AP idle with its "
+         "save areas back",
+         ok3);
+  // kr3-det: one more round, with CPU 3's one-shot zero cap armed. The kill
+  // waits (at most 2 s) until CPU 3 has made a DomPickOrSelf pick among its
+  // live victims (it returns before the cap branch, so the word stays armed);
+  // at the kick every thread there is doomed, so the first pick goes back and
+  // the switched-from thread is left on the queue: the idle loop's picks (cap
+  // kDeadPerPick) reap all 16.
+  bool s3d = KSetup(t, 3, kKickN, 1, false);
+  DomK5ThreadCounts(k);
+  uint64_t rp3 = k[0], f3 = Kr3CapFired(3), c3d = KickIdleCount(1), p3d = Preempts(3), y3d = ThreadYields();
+  if (s3d) Kr3CapArm(3);
+  uint64_t q3 = Kr3PickOrSelfCalls(3);  // after the arm: every pick counted below saw the word armed
+  uint64_t wend = rdtsc() + Ms(2000);
+  while (s3d && Kr3PickOrSelfCalls(3) == q3 && rdtsc() < wend) BusyMs(1);
+  uint64_t armed3 = Kr3CapArmed(3), fw3 = Kr3CapFired(3) - f3, sw3 = Preempts(3) - p3d, yw3 = ThreadYields() - y3d;
+  uint64_t lp3 = Kr3PickOrSelfCalls(3) - q3;
+  DomResult r3d = s3d ? DomKill(gKDom, gKDom, me) : kDomRefused;
+  bool ok3d = s3d && r3d == kDomOk && KSettle(3, kKickN, true) && SaveHeld(3) == h3;
+  DomK5ThreadCounts(k);
+  uint64_t fired3 = Kr3CapFired(3) - f3, left3 = KickIdleCount(1) - c3d, reaped3 = k[0] - rp3;
+  KInfo("kr3-det before the kill: zero cap armed, fired", armed3, fw3);
+  KInfo("kr3-det before the kill: CPU 3 DomPickOrSelf picks (live), CPU 3 preemptions", lp3, sw3);
+  KInfo("kr3-det before the kill: yields (all CPUs)", yw3, 0);
+  KInfo("kr3-det zero cap fired, idle entries with the switched-from thread left on the queue", fired3, left3);
+  KInfo("kr3-det threads reaped, zero cap armed after", reaped3, Kr3CapArmed(3));
+  KCheck("kr3-det 16 victims on one AP with its one-shot zero dead-pick cap armed, killed from CPU 0: the cap "
+         "survives a pick among its live victims, fires once at the kick and leaves the switched-from "
+         "victim on the queue; the idle loop's picks reap all 16; all KILLED and stopped, the AP idle with its "
+         "save areas back, the cap disarmed",
+         ok3d && lp3 >= 1 && armed3 == 1 && fw3 == 0 && fired3 == 1 && left3 == 1 && reaped3 == kKickN && Kr3CapArmed(3) == 0);
   // kr4: a victim and a survivor on CPU 1, killed while the victim runs.
   // Whether the victim is still current when the kick arrives is up to the
   // slice: the case repeats (at most 6 rounds) until CPU 1's call vector
@@ -1010,7 +1090,7 @@ void DomKickTests(SccTcb* me, DomRecord* t) {
   bool ok4 = true, marked4 = false, cur = false;
   uint32_t rounds4 = 0;
   uint64_t dp4 = 0, dv4 = 0;
-  for (; ok4 && !marked4 && rounds4 < 6; ++rounds4) {
+  for (; ok4 && !marked4 && rounds4 < kKr4Rounds; ++rounds4) {
     if (rounds4 != 0) {  // the last round's survivor exits first
       OrdStore64(&gKStop, 1);
       uint64_t e = rdtsc() + Ms(500);
@@ -1042,6 +1122,8 @@ void DomKickTests(SccTcb* me, DomRecord* t) {
          "the kick is marked): the victim KILLED and stopped; the survivor, alone on the AP, runs on and is "
          "preempted at most twice over 20 wake IPIs",
          ok4 && cur && marked4 && dv4 > 0 && dp4 <= 2 && gKTcb[kKickN]->state != kThreadKilled);
+  KInfo("kick parent after the cases: budget, reserved", Load(&gKParent->budget), Load(&gKParent->reserved));
+  KInfo("kick parent after the cases: brake sum (K4)", DomBrakeSum(gKParent), 0);
   OrdStore64(&gKStop, 1);
   BusyMs(20);
 }
@@ -1064,16 +1146,37 @@ void DomKickTests(SccTcb* me, DomRecord* t) {
  *          end waits on the forced switch (thread_x64.h, KRAKEN_DOM_END_FORCED). No trimmer
  *          (stack_x64.cc, StackTrimmerStart): its bounded park's expiry would queue it, and its
  *          next park's pick would end the unit without the force.
+ * Rows of the kill's hand-off walk (domain_x64.h; --smp 2):
+ *   p (6): V spins in D until the go, then parks in a loop; the go comes from DomKill's pre-step-3
+ *          hook (after DYING), then 0..32 us (TSC-taken) before step 3, so V's park races step 3.
+ *   q (7): V spins in D for ever (kicked by step 3, reaped at its pick).
+ *   o (8): overlapping kills: E is D's child, V parks in E; K kills E while K2 kills D, at once.
+ *   w (5): the walk's cost: main spawns GLIVE_W_SLOTS threads that exit at once (batches of 32), then
+ *          times DomKillHandOffWalk three times (cold, warm) and one DomKill of an empty domain.
  * Every row wants the unit's end (exit status 0, qemu_smoke --unit-end exit:0). Lines:
  * "domains: glive row <r>: <check>: ok" (or ": FAILED"), and the progress lines below.
  * At the file's end, so that no line above moves. */
 namespace {
-const char* const kGlRow = KRAKEN_GLIVE_ROW == 1 ? "a" : KRAKEN_GLIVE_ROW == 2 ? "b" : KRAKEN_GLIVE_ROW == 3 ? "ctl" : "s";
+const char* const kGlRow = KRAKEN_GLIVE_ROW == 1 ? "a" : KRAKEN_GLIVE_ROW == 2 ? "b" : KRAKEN_GLIVE_ROW == 3 ? "ctl" :
+                           KRAKEN_GLIVE_ROW == 5 ? "w" : KRAKEN_GLIVE_ROW == 6 ? "p" : KRAKEN_GLIVE_ROW == 7 ? "q" :
+                           KRAKEN_GLIVE_ROW == 8 ? "o" : "s";
 DomRecord* gGlDom = nullptr;
 SccTcb* gGlV = nullptr;
 uint64_t gGlMainGone = 0, gGlVProg = 0;
 [[maybe_unused]] uint64_t gGlRelease = 0;  // ctl: V leaves at its next wake
 [[maybe_unused]] uint64_t gGlSProg = 0;  // s: the detached spinner's progress
+[[maybe_unused]] uint64_t gGlGo = 0, gGlVParks = 0, gGlJit = 0;  // p, o: the go; V's parks returned; p's jitter
+[[maybe_unused]] DomRecord* gGlE = nullptr;  // o: D's child, V's domain
+[[maybe_unused]] uint64_t gGlK2Done = 0;  // o: K2 has killed D
+#if KRAKEN_GLIVE_ROW == 6
+void GlPreStep3(DomRecord*) {  // DomKill's pre-step-3 hook (DOM_SELFTEST): the go, then the jitter
+  OrdStore64(&gGlGo, 1);
+  const uint64_t t0 = rdtsc(), j = Ms(1) / 32768 * ((t0 >> 6) & 1023);
+  OrdStore64(&gGlJit, j);
+  while (rdtsc() - t0 < j) {
+  }
+}
+#endif
 void GlLine(const char* what, const char* end) {
   DisplayString("domains: glive row ");
   DisplayString(kGlRow);
@@ -1082,8 +1185,14 @@ void GlLine(const char* what, const char* end) {
   DisplayString(end);
 }
 [[noreturn]] KRAKEN_SCC_ABI void GlV(uint64_t) {
-#if KRAKEN_GLIVE_ROW == 2
+#if KRAKEN_GLIVE_ROW == 2 || KRAKEN_GLIVE_ROW == 7
   for (;;) Bump(&gGlVProg);  // spins in D with no routine call
+#elif KRAKEN_GLIVE_ROW == 6
+  while (Load(&gGlGo) == 0) Bump(&gGlVProg);  // spins until the go
+  for (;;) {  // then parks at once, again at every return
+    Park()();
+    Bump(&gGlVParks);
+  }
 #else
   for (;;) {
     Bump(&gGlVProg);
@@ -1098,7 +1207,7 @@ void GlLine(const char* what, const char* end) {
 }
 #endif
 bool GlVReady() {
-#if KRAKEN_GLIVE_ROW == 2
+#if KRAKEN_GLIVE_ROW == 2 || KRAKEN_GLIVE_ROW == 6 || KRAKEN_GLIVE_ROW == 7
   return Load(&gGlVProg) != 0;
 #else
   return Load(&gGlVProg) != 0 && gGlV->state == kThreadBlocked
@@ -1128,6 +1237,29 @@ bool GlVReady() {
   Park()();
   if (ready && DomKill(gGlDom, gGlDom, Self()) == kDomOk) ExitSelf();
   GlLine("K kills D: FAILED", "\n");
+#elif KRAKEN_GLIVE_ROW == 6 || KRAKEN_GLIVE_ROW == 7
+  DisplayString("domains: glive row "); DisplayString(kGlRow); DisplayString(": V on CPU ");
+  DisplayUint64(OrdLoad32(&gGlV->cpu_home)); DisplayString(", K on CPU "); DisplayUint64(OrdLoad32(&Self()->cpu_home)); DisplayString("\n");
+#if KRAKEN_GLIVE_ROW == 6
+  gDomKillPreStep3Hook = &GlPreStep3;
+#endif
+  const DomResult r = ready ? DomKill(gGlDom, gGlDom, Self()) : kDomRefused;
+#if KRAKEN_GLIVE_ROW == 6
+  gDomKillPreStep3Hook = nullptr;
+  DisplayString("domains: glive row p: jitter ticks before step 3 "); DisplayUint64(Load(&gGlJit)); DisplayString("\n");
+#endif
+  GlLine(KRAKEN_GLIVE_ROW == 6 ? "V spins then parks in D, main gone; K kills D (kDomOk)" : "V spins in D, main gone; K kills D (kDomOk)",
+         r == kDomOk ? ": ok\n" : ": FAILED\n");
+#elif KRAKEN_GLIVE_ROW == 8
+  // o: K kills E (D's child, V's domain) while K2 kills D; either kill may find E already dying
+  // (DomKill's result is printed, not judged); the row wants the unit's end with V reaped once
+  OrdStore64(&gGlGo, 1);
+  const DomResult r = ready ? DomKill(gGlE, gGlE, Self()) : kDomRefused;
+  uint64_t end2 = rdtsc() + Ms(2000);
+  while (Load(&gGlK2Done) == 0 && rdtsc() < end2) BusyMs(1);
+  DisplayString("domains: glive row o: K kills E: result "); DisplayUint64(static_cast<uint64_t>(r));
+  DisplayString(", K2 kills D: result "); DisplayUint64(Load(&gGlK2Done) - 1); DisplayString("\n");
+  GlLine("V parked in E (D's child), main gone; K kills E, K2 kills D", ready && Load(&gGlK2Done) != 0 ? ": ok\n" : ": FAILED\n");
 #else
   const DomResult r = ready ? DomKill(gGlDom, gGlDom, Self()) : kDomRefused;
   GlLine("V parked in D, main gone; K kills D (kDomOk)", r == kDomOk ? ": ok\n" : ": FAILED\n");
@@ -1135,6 +1267,38 @@ bool GlVReady() {
   GlLine("K exits by exit_thread", "\n");
   ExitSelf();
 }
+#if KRAKEN_GLIVE_ROW == 8
+[[noreturn]] KRAKEN_SCC_ABI void GlK2(uint64_t) {  // o: kills D at K's go
+  const uint64_t end = rdtsc() + Ms(6000);
+  while (Load(&gGlGo) == 0 && rdtsc() < end) __asm__ volatile("pause");
+  const DomResult r = DomKill(gGlDom, gGlDom, Self());
+  OrdStore64(&gGlK2Done, static_cast<uint64_t>(r) + 1);
+  ExitSelf();
+}
+#endif
+#if KRAKEN_GLIVE_ROW == 5
+#ifndef KRAKEN_GLIVE_W_SLOTS
+#define KRAKEN_GLIVE_W_SLOTS 960
+#endif
+uint64_t gGlWDone = 0;
+[[noreturn]] KRAKEN_SCC_ABI void GlX(uint64_t) {
+  Xadd64(&gGlWDone, 1);
+  ExitSelf();
+}
+void GlWLine(const char* what, uint64_t ticks, const uint64_t c0[3], const uint64_t c1[3]) {
+  DisplayString("domains: glive row w: ");
+  DisplayString(what);
+  DisplayString(" ticks ");
+  DisplayUint64(ticks);
+  DisplayString(" slots read ");
+  DisplayUint64(c1[1] - c0[1]);
+  DisplayString(" handed off ");
+  DisplayUint64(c1[2] - c0[2]);
+  DisplayString(" ticks/s ");
+  DisplayUint64(gTicksPerSecond);
+  DisplayString("\n");
+}
+#endif
 }  // namespace
 #if KRAKEN_GLIVE_ROW == 4
 SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg);  // thread_x64.cc
@@ -1142,8 +1306,40 @@ SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg);  // thread_x64.cc
 
 void DomGliveRow(SccTcb*) {
   OrdStore64(&gApRound, ~uint64_t{0});  // the APs' k1 loop ends at once: they park (DomKickAp)
+#if KRAKEN_GLIVE_ROW == 5
+  for (uint64_t n = 0; n < KRAKEN_GLIVE_W_SLOTS; n += 32) {
+    for (uint64_t i = 0; i < 32; ++i)
+      if (SpawnIn(nullptr, &GlX, i) == nullptr) { GlLine("spawn FAILED", "\n"); ExitSelf(); }
+    while (Load(&gGlWDone) < n + 32) BusyMs(1);
+  }
+  BusyMs(50);
+  uint64_t c0[3], c1[3];
+  for (int k = 0; k < 3; ++k) {
+    DomKillWalkCounts(c0);
+    const uint64_t t0 = rdtsc();
+    DomKillHandOffWalk(Self());
+    const uint64_t t1 = rdtsc();
+    DomKillWalkCounts(c1);
+    GlWLine(k == 0 ? "walk cold" : "walk warm", t1 - t0, c0, c1);
+  }
+  DomRecord* e = nullptr;
+  const bool mke = DomNew(gRoot, true, 1 << 20, &e) == kDomOk;
+  DomKillWalkCounts(c0);
+  const uint64_t t0 = rdtsc();
+  const DomResult r = mke ? DomKill(e, e, Self()) : kDomRefused;
+  const uint64_t t1 = rdtsc();
+  DomKillWalkCounts(c1);
+  GlWLine(r == kDomOk ? "kill of an empty domain, end to end" : "kill FAILED", t1 - t0, c0, c1);
+  ExitSelf();
+#endif
   const bool mk = DomNew(gRoot, true, 8 << 20, &gGlDom) == kDomOk;
+#if KRAKEN_GLIVE_ROW == 8
+  const bool mke = mk && DomNew(gGlDom, true, 2 << 20, &gGlE) == kDomOk;
+  gGlV = mke ? SpawnIn(gGlE, &GlV, 0) : nullptr;
+  if (gGlV != nullptr && SpawnIn(nullptr, &GlK2, 0) == nullptr) gGlV = nullptr;
+#else
   gGlV = mk ? SpawnIn(gGlDom, &GlV, 0) : nullptr;
+#endif
   SccTcb* k = gGlV != nullptr ? SpawnIn(nullptr, &GlK, 0) : nullptr;
 #if KRAKEN_GLIVE_ROW == 4
   if (k != nullptr && KernelSpawnDetached(reinterpret_cast<const void*>(&GlS), 0) == nullptr) k = nullptr;
@@ -1153,3 +1349,24 @@ void DomGliveRow(SccTcb*) {
   ExitSelf();
 }
 #endif  // KRAKEN_GLIVE_ROW
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* kr3-det's one-shot zero dead-pick cap (thread_x64.h, KRAKEN_KR3_CAP): per
+   CPU, armed by the test, consumed where it takes effect (Kr3CapFire). */
+namespace {
+uint64_t gKr3CapOnce[kMaxCpus], gKr3CapFired[kMaxCpus], gKr3InPos[kMaxCpus], gKr3PosCalls[kMaxCpus];
+}  // namespace
+void Kr3CapArm(uint32_t cpu) { OrdStore64(&gKr3CapOnce[cpu], 1); }
+uint64_t Kr3CapArmed(uint32_t cpu) { return OrdLoad64(&gKr3CapOnce[cpu]); }
+uint64_t Kr3CapFired(uint32_t cpu) { return OrdLoad64(&gKr3CapFired[cpu]); }
+bool Kr3CapZero(const Cpu& c) { return gKr3InPos[c.index] != 0 && OrdLoad64(&gKr3CapOnce[c.index]) != 0; }
+void Kr3CapFire(const Cpu& c) {
+  OrdStore64(&gKr3CapOnce[c.index], 0);
+  Xadd64(&gKr3CapFired[c.index], 1);
+}
+uint64_t Kr3PickOrSelfCalls(uint32_t cpu) { return OrdLoad64(&gKr3PosCalls[cpu]); }
+void Kr3InPickOrSelf(const Cpu& c, uint64_t on) {
+  gKr3InPos[c.index] = on;
+  if (on != 0) Xadd64(&gKr3PosCalls[c.index], 1);
+}
+#endif  // KRAKEN_DOMAINS

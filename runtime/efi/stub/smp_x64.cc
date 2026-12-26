@@ -512,7 +512,7 @@ void CpuRound(SmpFn fn, void* arg) { RoundBounded(fn, arg, true, nullptr); }
   // console); this CPU has nothing else to do.
   while (OrdLoad64(&gSmpGo) == 0) cpu_relax();
   SmpApTimer(self->lapic);
-  ThreadsApInit();
+  ThreadsApInit(); KRAKEN_PHASE_AP_JOIN()  // in-cycle self-test: no flip yet
   OrdStore64(&self->tlb_seen, 0); Xchg64(&self->smp_joined, 1); TlbGateNow();  // rule L FIX-1b (TlbAllFlushedSince)
   Xadd64(&gSmpJoined, 1);
   ThreadsApIdle();

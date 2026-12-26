@@ -6,7 +6,7 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--gc-dump] [--board-check] [--devmem [--acs-topo rp|sw|rp0|rcmf]]
                                  [--unit-out REGEX] [--unit-end KIND:N | exit:failed]
                                  [--reload-test] [--irq-test | --irq-test-pf]
-                                 [--park-calls N] [--reg-inval]
+                                 [--park-calls N] [--kernel-exits N|+] [--reg-inval]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
                                  [--tsc-expect REGEX] [--no-nx]
        runtime/efi/qemu_smoke.py x64 --dmar-await-test [--wait SECONDS]
@@ -42,7 +42,10 @@ records it, and execute-disable is used only with it), so that boot must be
 the normal one. --park-calls N (x64), for an image built with
 PARK_TEST_TICKS and a unit that parks: the stub's line at the unit's exit
 must say the unit called scc_rt_park N times; it is printed, with the
-spurious wakes.
+spurious wakes. --kernel-exits N (x64; a tripwire): the thread report's
+"kernel threads exited" count (threads with kernel_code that left by
+scc_rt_exit_thread) must be N; "+" means at least 1. A default image must
+show 0: no production kernel thread exits (the trimmer never does).
 
 x64 only, a modern virtio-net function for the stub to find (pci_x64.cc),
 with a fixed MAC address, no option ROM (romfile=) and no network behind
@@ -270,7 +273,8 @@ ending its walk at fp = 0 with at least one frame, a blocked-in-routine
 line and the routine's argument lines for each call, and no refusal. The
 lines are printed.
 
-x64 only, --gc-verify, --gc-verify-strict, --gc-verify-neg: for an image
+x64 only, --gc-verify, --gc-verify-strict, --gc-verify-neg (and --gc-allcpu 1|2 with --gc-verify: see
+GC_ALLCPU): for an image
 built with GC_VERIFY=1 or 4 (the first two) or GC_VERIFY=2 or 3 (the last), whose
 "gcverify: " lines (stub/gcmark_x64.h) are taken out before the output is
 matched as above. PASS also needs at least one collection and no ERROR line
@@ -283,7 +287,8 @@ controls leave out a map entry, or a frame's save words). The summary lines and 
 Not part of the Lean build, the merge gates or Scc/Test: a manual check.
 Policy: `-accel tcg`
 only (with --tcg-insn-tb, `-accel tcg,one-insn-per-tb=on`, for an
-RSEQ_SELFTEST image only), run inside `unshare -rn` (no network interfaces; macOS has no unshare, so
+RSEQ_SELFTEST image only; the one exception, --accel kvm, only on a named
+DevRez host and only as measurement evidence, never of record: see ACCEL), run inside `unshare -rn` (no network interfaces; macOS has no unshare, so
 there only `-nic none` keeps the guest off the network), `-nodefaults -nic
 none`, no host directories or files exposed to the guest except our image.
 
@@ -357,6 +362,99 @@ if "--mem" in sys.argv:
     if not re.fullmatch(r"[1-9][0-9]*[MG]", QEMU_MEM):
         sys.exit("qemu_smoke: --mem N[M|G]")
     del sys.argv[_k:_k + 2]
+# --accel kvm|tcg (default tcg). KVM is for a DevRez host only, as measurement
+# evidence, never of record: the line gate, the landing rows and every gate tool run TCG on the workstation.
+# --accel kvm is refused unless all three hold: KRAKEN_TCG_ONLY is not in the environment (a guard a gate may
+# set); the host is named, by --devrez-host NAME or the environment's KRAKEN_DEVREZ_HOST; and /dev/kvm opens
+# read-write. A host name alone never selects KVM: without --accel kvm the run is TCG whatever the environment
+# holds, and its QEMU command line is the same as before the option existed. Under KVM (x64 only; not with
+# --icount or --tcg-insn-tb): -accel kvm, the machine's kernel-irqchip=split (intel-iommu's interrupt remapping
+# needs the split irqchip), -cpu max or, with --kvm-cpu host, the host's model; --kvm-pin LIST runs QEMU under
+# `taskset -c LIST` (the vCPU threads inherit it). A KVM run prints a header line before anything else and a
+# result line at its end, both naming the accel, the host, its thread count, the pinning and the PLE state
+# (KVM_TAG).
+ACCEL = "tcg"
+DEVREZ_HOST = None
+KVM_CPU = "max"
+KVM_PIN = None
+KVM_TAG = None
+
+
+def _accel_opt(flag):
+    """The value after FLAG in sys.argv, both removed; None if FLAG is absent."""
+    if flag not in sys.argv:
+        return None
+    k = sys.argv.index(flag)
+    if k + 1 >= len(sys.argv):
+        sys.exit("qemu_smoke: %s needs a value" % flag)
+    v = sys.argv[k + 1]
+    del sys.argv[k:k + 2]
+    return v
+
+
+def kvm_refusal(accel, host_flag, host_env, kvm_cpu, pin, tcg_only, dev_ok):
+    """None if the accel options are acceptable, else the refusal. host_flag: --devrez-host's value or None;
+    host_env: KRAKEN_DEVREZ_HOST or None; kvm_cpu, pin: --kvm-cpu's and --kvm-pin's values or None;
+    tcg_only: KRAKEN_TCG_ONLY is set; dev_ok: a function telling whether /dev/kvm opens read-write
+    (called only when everything else allows KVM)."""
+    if accel not in ("tcg", "kvm"):
+        return "--accel kvm|tcg"
+    if accel == "tcg":
+        if host_flag is not None or kvm_cpu is not None or pin is not None:
+            return "--devrez-host, --kvm-cpu and --kvm-pin go with --accel kvm"
+        return None
+    if tcg_only:
+        return "--accel kvm refused: KRAKEN_TCG_ONLY is set (a gate or landing run is TCG only)"
+    host = host_flag if host_flag is not None else host_env
+    if not host:
+        return ("--accel kvm refused: not marked as a DevRez host (--devrez-host NAME or KRAKEN_DEVREZ_HOST); "
+                "KVM rows are DevRez measurement evidence only")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", host):
+        return "--devrez-host: a host name (letters, digits, . _ -)"
+    if kvm_cpu is not None and kvm_cpu not in ("max", "host"):
+        return "--kvm-cpu max|host"
+    if pin is not None and not re.fullmatch(r"[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*", pin):
+        return "--kvm-pin: a taskset CPU list (N, N-M, comma-separated)"
+    if not dev_ok():
+        return "--accel kvm refused: /dev/kvm is not usable here (absent or not read-write)"
+    return None
+
+
+def _kvm_dev_ok():
+    try:
+        os.close(os.open("/dev/kvm", os.O_RDWR))
+        return True
+    except OSError:
+        return False
+
+
+def _ple_state():
+    """The host's pause-loop exiting setting, for KVM_TAG."""
+    for f, name in (("/sys/module/kvm_intel/parameters/ple_gap", "ple_gap"),
+                    ("/sys/module/kvm_amd/parameters/pause_filter_count", "pause_filter_count")):
+        try:
+            return "%s %s" % (name, open(f).read().strip())
+        except OSError:
+            pass
+    return "ple n/a"
+
+
+_accel = _accel_opt("--accel")
+_host_flag = _accel_opt("--devrez-host")
+_kvm_cpu = _accel_opt("--kvm-cpu")
+_kvm_pin = _accel_opt("--kvm-pin")
+if _accel is not None or _host_flag is not None or _kvm_cpu is not None or _kvm_pin is not None:
+    _r = kvm_refusal(_accel or "tcg", _host_flag, os.environ.get("KRAKEN_DEVREZ_HOST"), _kvm_cpu, _kvm_pin,
+                     "KRAKEN_TCG_ONLY" in os.environ, _kvm_dev_ok)
+    if _r:
+        sys.exit("qemu_smoke: " + _r)
+    ACCEL = _accel or "tcg"
+    if ACCEL == "kvm":
+        DEVREZ_HOST = _host_flag if _host_flag is not None else os.environ["KRAKEN_DEVREZ_HOST"]
+        KVM_CPU = _kvm_cpu or "max"
+        KVM_PIN = _kvm_pin
+        KVM_TAG = ("accel kvm (DevRez measurement evidence, not of record): host %s, host threads %d, pin %s, "
+                   "%s, cpu %s" % (DEVREZ_HOST, os.cpu_count() or 0, KVM_PIN or "none", _ple_state(), KVM_CPU))
 NIC_MAC = "52:54:00:12:34:56"
 NIC_DEVICE = ("virtio-net-pci,disable-legacy=on,iommu_platform=on,romfile=,mac=" + NIC_MAC)
 # The device-memory self-test (--devmem): the ok lines it prints when
@@ -966,6 +1064,39 @@ PHASE_FLIPS = 64
 PHASE_FLIP_US = 1000
 # --phase-eager: the PHASE_QUEUED=eager image (-pheager).
 PHASE_EAGER = False
+# --phase-scale: the PHASE_SCALE=1 image (-phscale; the handshake's timings under load, stub/phase_scale_x64.cc). PASS also needs its lines:
+# every flip timed (as many as the rounds ended, or one more), each histogram's counts summing to its line's count, and
+# at least one thread flip timed. The numbers are printed for the row, never judged.
+PHASE_SCALE = False
+PHASE_SCALE_LINE1 = (r"^phase scale: flips timed ([0-9a-f]+), length max ([0-9a-f]+) sum ([0-9a-f]+), round max ([0-9a-f]+) "
+                     r"sum ([0-9a-f]+), wait max ([0-9a-f]+) sum ([0-9a-f]+) \(TSC ticks, publish to complete\)$")
+PHASE_SCALE_HIST = r"^phase scale: %s log2((?: [0-9a-f]+:[0-9a-f]+)*)$"
+PHASE_SCALE_LINE2 = (r"^phase scale: round function runs ([0-9a-f]+), ticks sum ([0-9a-f]+) max ([0-9a-f]+), queue members "
+                     r"at a run, most on one CPU ([0-9a-f]+)$")
+PHASE_SCALE_LINE3 = (r"^phase scale: thread flips timed at dispatch ([0-9a-f]+), at a switch-out ([0-9a-f]+), eager ([0-9a-f]+), "
+                     r"stale ([0-9a-f]+), skew ([0-9a-f]+), longest delay ([0-9a-f]+), longest behind ([0-9a-f]+), "
+                     r"behind stale ([0-9a-f]+) \(TSC ticks, publish to flip\)$")
+PHASE_SCALE_LINE4 = r"^phase scale: TSC ticks per second ([0-9a-f]+), first publish ([0-9a-f]+), last complete ([0-9a-f]+), report ([0-9a-f]+) \(TSC\)$"
+
+
+def phase_scale_check(serial):
+    """--phase-scale: the six lines. (ok, lines)."""
+    m1, m2, m3, m4 = (re.search(PHASE_SCALE_LINE1, serial, re.M), re.search(PHASE_SCALE_LINE2, serial, re.M),
+                      re.search(PHASE_SCALE_LINE3, serial, re.M), re.search(PHASE_SCALE_LINE4, serial, re.M))
+    hl, hd = re.search(PHASE_SCALE_HIST % "length", serial, re.M), re.search(PHASE_SCALE_HIST % "delay", serial, re.M)
+    r3 = re.search(PHASE_LINE3, serial, re.M)
+    if None in (m1, m2, m3, m4, hl, hd, r3):
+        return False, ["phase scale: a line is missing"]
+    def hsum(m):
+        return sum(int(p.split(":")[1], 16) for p in m.group(1).split())
+    timed, runs = int(m1.group(1), 16), int(m2.group(1), 16)
+    disp, sw, eager = (int(m3.group(k), 16) for k in (1, 2, 3))
+    rounds = int(r3.group(1), 16)
+    # The unit's end may stop the flipper (interrupts on) between its count, its histogram and rounds; the threads'
+    # flips are each counted with interrupts masked, so their histogram is exact.
+    ok = (rounds <= timed <= rounds + 1 and timed - 1 <= hsum(hl) <= timed and hsum(hd) == disp + sw + eager and
+          disp + sw + eager > 0 and runs >= rounds)
+    return ok, [m1.group(0), hl.group(0), m2.group(0), m3.group(0), hd.group(0), m4.group(0)]
 PHASE_NEG_PANIC = {"no_lazy": "phase: a thread dispatched with a generation older than the target",
                 "ack_skip": "phase: a thread dispatched with a generation newer than its CPU's",
                 "frontier_open": "phase: an unflipped thread dispatched while its frontier is open",
@@ -984,9 +1115,34 @@ PHASE_NEG_PANIC = {"no_lazy": "phase: a thread dispatched with a generation olde
                 "late_ack_skip": "phase: a CPU's residue was not driven to a stop within the wait's bound",
                 "round_ack_skip": "phase: a CPU in the scheduler did not acknowledge the round's generation",
                 "pending_target": "phase: a thread switched out in the middle of a block on the lazy path",
-                "c3a_skip": "phase: a thread switched out in the middle of a block on the lazy path"}
+                "c3a_skip": "phase: a thread switched out in the middle of a block on the lazy path",
+                "dispatch_ack": "phase: a thread switched out in the middle of a block on the lazy path",
+                "dispatch_ack_trip": "phase: a thread switched out in the middle of a block on the lazy path",
+                "residue_starve": "phase: a CPU's residue was not driven to a stop within the wait's bound",
+                "arm_no_switch": "phase: a running thread was not resolved within the wait's bound"}
 PHASE_NEG_IN_CYCLE_ONLY = ("arm_skip", "residue_ack_early", "residue_skip", "handoff_mid", "late_ack_skip",
-                           "round_ack_skip", "pending_target", "c3a_skip")
+                           "round_ack_skip", "pending_target", "c3a_skip", "dispatch_ack", "dispatch_ack_trip",
+                           "residue_starve")
+# The dispatch_ack controls (fix (A), stub/phase_x64.h) only: the FIRST PANIC must be the control's (dispatch_ack_trip: one
+# of the self-test's checks of (A), or the lazy path's); after it, only the flipper's bound on the residue may follow (the
+# PANICking CPU never acknowledges). Every other control still wants all its PANICs to be its own.
+PHASE_NEG_FIRST_ONLY = {"dispatch_ack": ("phase: a thread switched out in the middle of a block on the lazy path",),
+                        "dispatch_ack_trip": ("phase: a round found its CPU acknowledged at or past its generation (a dispatch outran it)",
+                                              "phase: a round found residue on a CPU not pending",
+                                              "phase: a CPU acknowledged a generation with a queued thread mid-block below it",
+                                              "phase: a thread switched out mid-block below its CPU's acknowledgement",
+                                              "phase: a thread switched out in the middle of a block on the lazy path")}
+PHASE_NEG_FOLLOW = "phase: a CPU's residue was not driven to a stop within the wait's bound"
+# --phase-round-delay-us N: the PHASE_ROUND_DELAY_US image (-phrdN; in-cycle). --phase-shapes: an in-cycle image's
+# "phase: shapes:" line (fix (A)) must show no outrun round (nor one left pending) and no lazy-path PANIC (V1 or pending,
+# each counting only the lazy path's mid-block PANIC, by whether its CPU was pending) with at least one
+# window (a dispatch, on a CPU whose round had not landed, of a unit thread below the generation; mid-block and at a
+# safe point are counted apart, and the packet sums the mid-block ones over its rows).
+# With a dispatch_ack control the lines before its PANIC (the shapes, the lazy path's CPU, target and outrun) are shown.
+PHASE_ROUND_DELAY_US = 0
+PHASE_SHAPES = False
+PHASE_LINE_SHAPES = (r"^phase: shapes: windows mid-block ([0-9a-f]+), at a safe point ([0-9a-f]+), rounds outrun ([0-9a-f]+), "
+                     r"lazy-path V1 ([0-9a-f]+), lazy-path pending ([0-9a-f]+), outrun then pending ([0-9a-f]+)$")
 # Not with --drive-in-cycle: ack_skip and no_ack skip the acknowledgement in the round's always path, which the
 # in-cycle round does not take (round_ack_skip and pending_target are their in-cycle controls).
 PHASE_NEG_ALWAYS_ONLY = ("ack_skip", "no_ack")
@@ -996,6 +1152,32 @@ PHASE_NEG_ALWAYS_ONLY = ("ack_skip", "no_ack")
 PHASE_C3A = False
 PHASE_MIN_MID = 0
 PHASE_LINE_C3A = r"^phase: armed running threads left undriven \(test\) ([0-9a-f]+)$"
+# The progress bound's line (every self-test image; stub/phase_x64.cc, PhaseProgressReport): shown; judged only in
+# that the weight assert saw kernel threads (the flipper is one: kernel > 0).
+PHASE_LINE_PROGRESS = (r"^phase: progress bound k ([0-9a-f]+), slice ticks ([0-9a-f]+), largest progress per mille of "
+                       r"its budget ([0-9a-f]+), checked dispatches: unit ([0-9a-f]+), kernel ([0-9a-f]+), "
+                       r"driver ([0-9a-f]+)$")
+# --phase-spin: the PHASE_SPIN_TEST=1 image (-phspin): park's entry spun once, a second, on a CPU other than the
+# flipper's, armed during it, with its progress below the armed budget (no PANIC: the rest of --phase as usual).
+PHASE_SPIN = False
+PHASE_LINE_SPIN = (r"^phase: spin test CPU ([0-9a-f]+), flipper's CPU ([0-9a-f]+), spun ticks ([0-9a-f]+) of ticks per "
+                   r"second ([0-9a-f]+), armed during it ([0-9a-f]+), largest progress per mille of the armed budget "
+                   r"([0-9a-f]+)$")
+# --phase-rf: the PHASE_RESIDUE_FIRST=1 image (-phrf; with --drive-in-cycle); --phase-rf-frac N (-phrff<N>, default 8),
+# --phase-rf-burst-us N (-phrfb<N>; default 0: PHASE_FLIP_US) and --phase-rf-neg NAME (-phrfneg-<NAME>, a mutant) pick
+# its variant. Its "phase: rf:" line must show at least --phase-rf-min-picks N out-of-turn picks (default 1) and,
+# without a mutant, a window excess over the burst no more than the most overrun (E <= eps_obs,
+# the fairness bound's fine judgement); a mutant's verdict is its row's: the line is only parsed and shown.
+PHASE_RF = False
+PHASE_RF_FRAC = 8
+PHASE_RF_BURST_US = 0
+PHASE_RF_NEG = ""
+PHASE_RF_MIN_PICKS = 1
+PHASE_LINE_RF = (r"^phase: rf: picks ([0-9a-f]+), refused ([0-9a-f]+), budget hits ([0-9a-f]+), wake cuts ([0-9a-f]+), "
+                 r"forced ([0-9a-f]+), out-of-turn ticks ([0-9a-f]+), burst ([0-9a-f]+), rate 1/([0-9a-f]+), "
+                 r"most debt ([0-9a-f]+), window excess over the burst ([0-9a-f]+), most overrun ([0-9a-f]+), "
+                 r"bound eps ([0-9a-f]+), most runs in a pending period ([0-9a-f]+), longest list ([0-9a-f]+), "
+                 r"D max ([0-9a-f]+), D mean ([0-9a-f]+), listed ([0-9a-f]+), relisted ([0-9a-f]+)$")
 # --phase-min-residue N (with --drive-in-cycle): at least N residue threads counted and as many resolved.
 PHASE_MIN_RESIDUE = 0
 PHASE_MIN_ARMED = 0
@@ -1024,7 +1206,10 @@ PHASE_COLOURS_NEG = ""
 PHASE_COLOURS_NEG_LINE = {"colour_end": "heal: no cycle published",
                           "no_mask_flip": "phase colours: a thread dispatched with a mask other than its generation's",
                           "narrow_range": "heal: slot outside the heap",
-                          "fs_colour": "phase colours: a heal took a colour other than the phase's"}
+                          "fs_colour": "phase colours: a heal took a colour other than the phase's",
+                          "skip_running": "gcverify: c4 FAIL: a running thread behind its CPU",
+                          "ack_late": "phase colours: c4: a dispatch more than one flip behind the phase",
+                          "mask_gen": "phase colours: c4: a thread's colour is not its generation's"}
 PHASE_COLOURS_LINE1 = r"^phase colours: colour flips ([0-9a-f]+), phase cycle ([0-9a-f]+), good colour ([0-9a-f]+), open ([0-9a-f]+)$"
 PHASE_COLOURS_LINE2 = (r"^phase colours: mutators ([0-9a-f]+), done ([0-9a-f]+), loads ([0-9a-f]+), slow paths ([0-9a-f]+), "
                        r"objects ([0-9a-f]+), CPUs ([0-9a-f]+)$")
@@ -1053,6 +1238,13 @@ def phase_check(serial):
     panics = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
     if PHASE_NEG:
         want = PHASE_NEG_PANIC[PHASE_NEG]
+        if PHASE_NEG in PHASE_NEG_FIRST_ONLY:
+            firsts = PHASE_NEG_FIRST_ONLY[PHASE_NEG]
+            shape = (len(panics) >= 1 and any(panics[0].endswith(": " + w) for w in firsts) and
+                     all(p.endswith(": " + PHASE_NEG_FOLLOW) for p in panics[1:]))
+            lazy = re.findall(r"^phase: (?:shapes at the lazy path: |lazy path )[^\n]*", serial, re.M)
+            return False, (["phase negative control %s: %s" % (PHASE_NEG, "failed as required" if shape else "NOT as required")] +
+                           panics[:2] + lazy[:2])
         shape = len(panics) >= 1 and all(p.endswith(": " + want) for p in panics)
         return False, ["phase negative control %s: %s" % (PHASE_NEG, "failed as required" if shape else "NOT as required")] + panics[:2]
     m1, m2, m3 = (re.search(PHASE_LINE1, serial, re.M), re.search(PHASE_LINE2, serial, re.M),
@@ -1090,6 +1282,34 @@ def phase_check(serial):
             return False, [m1.group(0), mr.group(0), mres.group(0), "phase: no undriven (test) line"] + panics[:2]
         ok = ok and int(mc.group(1), 16) > 0
         extra = [mc.group(0)]
+    mp = re.search(PHASE_LINE_PROGRESS, serial, re.M)
+    if mp is None:
+        return False, [m1.group(0), mr.group(0), mres.group(0), "phase: no progress bound line"] + panics[:2]
+    ok = ok and int(mp.group(5), 16) > 0
+    extra.append(mp.group(0) + " (wanted: kernel > 0)")
+    if PHASE_SPIN:
+        mq = re.search(PHASE_LINE_SPIN, serial, re.M)
+        if mq is None:
+            return False, [m1.group(0), mr.group(0), mres.group(0), "phase: no spin test line"] + panics[:2]
+        scpu, fcpu, spun, tps, sarmed, spm = (int(mq.group(k), 16) for k in range(1, 7))
+        ok = ok and scpu != fcpu and spun >= tps and sarmed == 1 and spm < 1000
+        extra.append(mq.group(0) + " (wanted: another CPU, spun >= a second, armed 1, below 1000 per mille)")
+    if PHASE_RF:
+        mf = re.search(PHASE_LINE_RF, serial, re.M)
+        if mf is None:
+            return False, [m1.group(0), mr.group(0), mres.group(0), "phase: no rf line"] + panics[:2]
+        picks, excess, overrun = int(mf.group(1), 16), int(mf.group(10), 16), int(mf.group(11), 16)
+        if not PHASE_RF_NEG:
+            ok = ok and picks >= PHASE_RF_MIN_PICKS and excess <= overrun
+        extra.append(mf.group(0) + (" (mutant %s: parsed only)" % PHASE_RF_NEG if PHASE_RF_NEG else
+                                    " (wanted: picks >= %d, window excess <= most overrun)" % PHASE_RF_MIN_PICKS))
+    if PHASE_SHAPES:
+        ms = re.search(PHASE_LINE_SHAPES, serial, re.M)
+        if ms is None:
+            return False, [m1.group(0), mr.group(0), mres.group(0), "phase: no shapes line"] + panics[:2]
+        win_mid, win_safe, outrun, v1, pend, outrun_pend = (int(ms.group(k), 16) for k in range(1, 7))
+        ok = ok and win_mid + win_safe >= 1 and outrun == v1 == pend == outrun_pend == 0
+        extra.append(ms.group(0) + " (wanted: windows >= 1, no outrun, no lazy-path V1 or pending)")
     return ok, [m1.group(0) + " (floor %d)" % PHASE_MIN_FLIPS, m2.group(0), m3.group(0),
                 mr.group(0) + " (armed floor %d, mid-block floor %d)" % (PHASE_MIN_ARMED, PHASE_MIN_MID), mres.group(0),
                 m4.group(0)] + extra + panics[:2]
@@ -1549,6 +1769,30 @@ def self_test():
         got, _ = bm_pre_check(serial)
         print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
         ok = ok and got == want
+    # --accel: the refusal rules (kvm_refusal), with /dev/kvm's answer made up.
+    yes, no = (lambda: True), (lambda: False)
+    accel_cases = [
+        ("accel: tcg, nothing else", ("tcg", None, None, None, None, False, yes), True),
+        ("accel: tcg, KRAKEN_DEVREZ_HOST set (ignored)", ("tcg", None, "h1", None, None, False, yes), True),
+        ("accel: tcg with --devrez-host", ("tcg", "h1", None, None, None, False, yes), False),
+        ("accel: tcg with --kvm-pin", ("tcg", None, None, None, "0-3", False, yes), False),
+        ("accel: neither", ("hvf", None, None, None, None, False, yes), False),
+        ("accel: kvm, no host named", ("kvm", None, None, None, None, False, yes), False),
+        ("accel: kvm, empty host", ("kvm", "", None, None, None, False, yes), False),
+        ("accel: kvm, host by flag", ("kvm", "h1", None, None, None, False, yes), True),
+        ("accel: kvm, host by environment", ("kvm", None, "h1.devrez", None, None, False, yes), True),
+        ("accel: kvm, KRAKEN_TCG_ONLY", ("kvm", "h1", "h1", None, None, True, yes), False),
+        ("accel: kvm, no /dev/kvm", ("kvm", "h1", None, None, None, False, no), False),
+        ("accel: kvm, bad host name", ("kvm", "h 1", None, None, None, False, yes), False),
+        ("accel: kvm, --kvm-cpu host", ("kvm", "h1", None, "host", None, False, yes), True),
+        ("accel: kvm, --kvm-cpu other", ("kvm", "h1", None, "Westmere", None, False, yes), False),
+        ("accel: kvm, --kvm-pin list", ("kvm", "h1", None, None, "0-3,8,10-11", False, yes), True),
+        ("accel: kvm, --kvm-pin bad", ("kvm", "h1", None, None, "0-3;x", False, yes), False),
+    ]
+    for name, a, want in accel_cases:
+        got = kvm_refusal(*a) is None
+        print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
+        ok = ok and got == want
     print("self-test: %s" % ("PASS" if ok else "FAIL"))
     return ok
 
@@ -1563,6 +1807,7 @@ def image_dir(isa, nic):
                         ("-k7b%d" % K7B if K7B else "") +
                         ("-k5neg%d" % K5_NEG if K5_NEG else "") +
                         ("-glive%d" % GLIVE_ROW if GLIVE_ROW else "") +
+                        ("-w%d" % GLIVE_W if GLIVE_W else "") +
                         ("-gliveneg%d" % GLIVE_NEG if GLIVE_NEG else "") +
                         ("-k4neg%d" % K4_NEG if K4_NEG else "") + ("-k4strict" if K4_SLAB_STRICT else "") +
                         ("-k7brp" if K7BR_PROBE else "") +
@@ -1591,7 +1836,8 @@ def image_dir(isa, nic):
                         ("-endhold%d" % END_HOLD_TEST if END_HOLD_TEST else "") +
                         ({0: "", 1: "-pagetest", 2: "-pagetest2", 3: "-pagetest3"}[PAGE_TEST]) +
                         ({0: "", 1: "-frametest", 2: "-frametest2", 3: "-frametest3"}[FRAME_TEST]) +
-                        ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") +
+                        ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") + ("-hbr0" if HEAP_ROUNDS0 else "") +
+                        ("-hrs" if HEAP_RUN_STORM else "") + ("-hrw" if HEAP_RELEASE_WAIT else "") + {0: "", 1: "-hmr", 2: "-hmf"}[HEAP_MAXRUN] + ("-hrel" if HEAP_RELEASE else "") + ("-bk%d" % BLOCK_KB if BLOCK_KB != 256 else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
                         ("-statneg" if STAT_NEG else "") + ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-heaptime" if HEAP_TIME else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
@@ -1645,6 +1891,7 @@ def image_dir(isa, nic):
                         ("-upermtest%d" % UNIT_PERM_TEST if UNIT_PERM_TEST else "") +
                         ("-upneg%d" % UNIT_PERMS_NEG if UNIT_PERMS_NEG in (1, 2) else "") +  # 3: the default image
                         ("-pcineg-" + PCI_NEG if PCI_NEG else "") +
+                        ("-fn" if XHC else "") +  # build.sh's FNPKG_FUNCTION (-fn), after -pcineg
                         {0: "", 1: "-tlbtest", 2: "-tlbtest2"}[TLB_TEST] + ("-tlbneg-" + TLB_NEG if TLB_NEG else "") +
                         ("-rseqtest" if RSEQ_TEST else "") + {0: "", 1: "-rseqstorm", 2: "-rseqmech"}[RSEQ_STORM] + ("-rseqboard" if RSEQ_BOARD else "") +
                         ("-rseqneg-" + RSEQ_NEG if RSEQ_NEG else "") +
@@ -1656,11 +1903,16 @@ def image_dir(isa, nic):
                         ("-kcolourneg%d" % KABI_COLOUR_NEG if KABI_COLOUR_NEG else "") +
                         ("-irmneg1" if IRM_NEG else "") +
                         ("-bd5neg1" if BD5_NEG else "") + ("-idleneg1" if IDLE_NEG else "") +
+                        ("-lvbrawtest" if LVB_RAW_TEST else "") +
                         ("-phase-phasetest" if PHASE else "") + ("-phf%d" % PHASE_FLIPS if PHASE_FLIPS != 64 else "") +
-                        ("-phus%d" % PHASE_FLIP_US if PHASE_FLIP_US != 1000 else "") + ("-pheager" if PHASE_EAGER else "") + ("-phc3a" if PHASE_C3A else "") +
+                        ("-phus%d" % PHASE_FLIP_US if PHASE_FLIP_US != 1000 else "") + ("-phscale" if PHASE_SCALE else "") +
+                        ("-phrd%d" % PHASE_ROUND_DELAY_US if PHASE_ROUND_DELAY_US else "") + ("-pheager" if PHASE_EAGER else "") + ("-phc3a" if PHASE_C3A else "") + ("-phspin" if PHASE_SPIN else "") +
+                        ("-phrf" if PHASE_RF else "") + ("-phrff%d" % PHASE_RF_FRAC if PHASE_RF and PHASE_RF_FRAC != 8 else "") +
+                        ("-phrfb%d" % PHASE_RF_BURST_US if PHASE_RF_BURST_US and PHASE_RF_BURST_US != PHASE_FLIP_US else "") +
+                        ("-phrfneg-" + PHASE_RF_NEG if PHASE_RF_NEG else "") +
                         ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") + ("-phcol" if PHASE_COLOURS else "") +
                         ("-phcolneg-" + PHASE_COLOURS_NEG if PHASE_COLOURS_NEG else "") +
-                        ("-gcmarker" if GC_MARKER_TEST else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
+                        {0: "", 1: "-gcmarker", 2: "-gcmarkert"}[GC_MARKER_TEST] + ("-mkneg%d" % MARKER_NEG if MARKER_NEG else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
                         ("-gclmneg" if GC_LOADMAPS_NEG else "") + ("-loadbumpneg" if LOAD_BUMP_NEG else "") + ("-domgcbumpneg" if DOMGC_BUMP_NEG else "") + ("-nodomneg26" if KABI_NODOM_NEG else "") +
                         ("-pairsuse" if GC_PAIRS_USE_TEST else "") +
                         ("-msneg%d" % MS_NEG if MS_NEG else "") + ("-mstest%d" % MS_TEST if MS_TEST else "") +
@@ -1823,13 +2075,18 @@ def ms_fault_test(wait):
     return ok
 
 
-# The GC maps reader's test images (build.sh): --gc-marker-test (GC_MARKER_TEST=1),
+# The GC maps reader's test images (build.sh): --gc-marker-test (GC_MARKER_TEST=1), --gc-marker-image
+# (GC_MARKER_TEST=2, the marker's test image: the same marking image, where the marker's code is built),
 # --gc-loadpass-neg (GC_LOADPASS_NEG=skip), --gc-loadmaps-neg (GC_LOADMAPS_NEG=skip),
 # --kabi-nodom-neg (KABI_NODOM_NEG=leave26), --gc-pairs-use-test (GC_PAIRS_USE_TEST=1: the image
 # only; the rows read its "gc pairs use test:" line). --unit-refused TEXT (x64): a run whose unit must be
 # refused before it starts: the serial must have the line "raw unit refused: TEXT", every
 # --want-line TEXT as a whole line, and no PANIC; there is no banner or unit check.
-GC_MARKER_TEST = False
+GC_MARKER_TEST = 0  # 1 --gc-marker-test, 2 --gc-marker-image
+# --marker-neg N (with --gc-marker-image): MARKER_NEG's image (build.sh, -mknegN: 1 no_scan_check,
+# 2 scan_check_cas_only, 3 walker_unmasked, 4 no_place_tolerance, 5 no_reclamp, 6 term_one_round,
+# 7 grey_push_unmasked, 8 term_flag_late, 9 no_yield_results); the row reads its PANIC line, if any.
+MARKER_NEG = 0
 GC_LOADPASS_NEG = False
 GC_LOADMAPS_NEG = False
 LOAD_BUMP_NEG = False  # --load-bump-neg (LOAD_BUMP_NEG=refuse): the -loadbumpneg image, with --unit-refused
@@ -2123,13 +2380,572 @@ def db_test(wait):
     return ok
 
 
+# --xhc [evro] [--domains] [--wait S]: the xHCI driver unit (runtime/efi/units/xhc, README.md) on
+# q35 + intel-iommu (caching mode on, interrupt remapping, snoop control) + one qemu-xhci at 00:05.0
+# (MSI, no MSI-X, 12 USB2 and 4 USB3 ports) with a keyboard, a mouse and a tablet attached. The image:
+# RAW_UNIT=runtime/efi/units/xhc/xhc_q3 RAW_UNIT_START=fnpkg RAW_UNIT_LINES=1 TIMER_LINE_US=1000
+# FNPKG_FUNCTION=00:05.0 (-tline-fn); --domains: plus DOMAINS=1 DOMAINS_K6=1 DOMAINS_OPASS=1
+# (-dom-k6-opass). LEND_MODE stays enforced. evro: the unit xhc_q3_evro (the unit's own IOMMU negative
+# q8() = 3: the event ring segment mapped read-only for the controller), which must end with the
+# controller's write refused by the IOMMU at the "q8ev" page and the unit's error XHC_EVRO_ERR.
+XHC = False
+XHC_PORTS = [9, 10, 11]  # the xHCI port numbers of the three devices (USB2 ports 5-7 after the 4 USB3)
+XHC_ARGV = ["-device", "qemu-xhci,id=xa,msi=on,msix=off,p2=12,p3=4,addr=05.0",
+            "-device", "usb-kbd,usb_version=1,bus=xa.0,port=5",
+            "-device", "usb-mouse,bus=xa.0,port=6", "-device", "usb-tablet,bus=xa.0,port=7"]
+XHC_EVRO_ERR = 0x14  # "a completion did not come" (xhc_q3.u, the result codes), as the first dry run showed
+XHC_STOP = b"dmar: faults at the unit's end: "
+# --xhc fat32 [wneg] | fat12 | fat16 | exfat | fsinfo | fewclus | uas: the unit xhc_q3_fat (mass storage, large step
+# and FAT step on) with a usb-storage device on root port 8 (xHCI port 12) holding a GPT disk that units/xhc/mkfat.py
+# makes (partition 1 at LBA 2048). fat32: the boot volume the unit takes; all its files are read. The others are
+# the refusals of the decided boot-volume rule (BOT + FAT32 only; units/xhc/README.md): fat12 and fat16 (refused at
+# the type line, "fbad 09"), exfat ("fbad 0a"), fsinfo, fsinfo_struct, fsinfo_trail, fsinfo_none and bpb16 (a
+# FAT32 disk with FSInfo's lead, struct or trail signature cleared, no FSInfo sector, or a root entry count:
+# "fbad 0b"), mbr (the FAT32 volume in partition 1 of an MBR table, type 0Ch, as a stock stick ships: today's
+# unit refuses an MBR table, "fbad 03", before any type line), fewclus (formatted FAT32 with fewer than 65525 clusters, so FAT16 by the count, "fbad 09"): each must end
+# its port with error 50 ("perr 0c32") and the summary "unit FAIL err 32", after the same storage lines and SCSI
+# rules as fat32 and before any file line. uas: the fat32 disk behind QEMU's usb-uas device (no bulk-only
+# interface): the unit must refuse it ("mnob 0c<subclass><protocol>", error 52) and the trace holds no SCSI
+# command. bare: the FAT32 volume from sector 0 with no partition table ("superfloppy"), which today's unit
+# accepts ("fpt n 0") and reads like fat32. mbr_eb: mbr's disk with sector 0 starting EBh 63h 90h (as common MBR
+# boot code does): today's unit takes it for a bare volume ("fpt n 0") and refuses its sector 0 as a BPB it does
+# not read ("fbad 04"). mbr, mbr_eb and bare record today's behaviour for the layout decision.
+# The disk is attached read-only (readonly=on): its sha256 must equal
+# the pinned one before and after the run. QEMU traces the device's SCSI commands; the run may show no
+# write-type opcode, no command with a to-device data phase and no bulk OUT data, and the unit's own commands
+# (every command after the firmware's reset-separated block) must be in XHC_SCSI_ALLOW. wneg: the unit xhc_q3_fat_wneg (a hand-edited
+# text: the FAT step's READ(10) opcode 28h made 2Ah, WRITE(10)), which PASSes when the trace catches that
+# write-type opcode from the unit, the disk is unchanged and the FAT step does not finish.
+XHC_DISK = None
+XHC_WNEG = False
+XHC_MSC_PORT = 12
+XHC_DISK_SHA = {"fat32": "3bb9ec5127e9962e52eb3182ecf485687197a068506bfab37d363efd91ec6796",
+                "fat12": "1281a63b6559cac935c9b60d5e689d498832fddf1564fd628eafd860ad1828f3",
+                "fat16": "a2b2196a9b2e75295a50278ca0f5c6a8762b81e1b22cde1c39dfa38b75ffa0d8",
+                "exfat": "66022328f4bfb633a7583d120f4fe3f6fcd6d92d13f4b519e9503edcd7a0bfe7",
+                "fsinfo": "71031d23b728ffa214646dfd45eac6f232ad1216570fd9c6a8b69d596d4d3cd4",
+                "fsinfo_struct": "13ece909c9c0197fb708a77962fd67d67c2a54badd76b88a751faa8be9e41821",
+                "fsinfo_trail": "09d6c601b69efe136b05a89869cafed3a6f20238922b0e6b89b7dfa589b20a50",
+                "fsinfo_none": "0fda617cbe0740619f24979991a86916fe1477dfe24443e52c04fb984b351857",
+                "bpb16": "af212c0f5b1674a16016575092ad192c81d5741b38d9acc9754a02ab31f03e35",
+                "fewclus": "cd9e391d28c21a55e3ab8d5c27bdf90588d706c465c3183cbdb34ed4416302f3",
+                "mbr": "e05e87676cada980c81fbf3ab6b0d03e7d701d5a50d1e20523f1d1adbce8ca86",
+                "bare": "3ae2a586f5d5ce46ae4cdfbe48b16a021289b81933682785b283523982e66ac7",
+                "mbr_eb": "f2b0a82628bc290dc8ffc9c09c82b07256e0f34d31388cdce3afb2cfaa4a93f4"}
+XHC_DISK_SHA["uas"] = XHC_DISK_SHA["fat32"]
+# mkfat.py's arguments per mode, and the refusals' "fbad" codes (the unit's FAT step, xhc_q3.u's fatOn comment).
+XHC_DISK_MK = {"fat32": ["gpt", "32"], "fat12": ["gpt", "12"], "fat16": ["gpt", "16"], "exfat": ["gpt", "exfat"],
+               "uas": ["gpt", "32"], "mbr": ["mbr", "32"], "bare": ["none", "32"],
+               "mbr_eb": ["mbr", "32", "--neg", "mbr_eb"]}
+XHC_DISK_MK.update({n: ["gpt", "32", "--neg", n] for n in ("fsinfo", "fsinfo_struct", "fsinfo_trail", "fsinfo_none",
+                                                           "bpb16", "fewclus")})
+XHC_REFUSE = {"fat12": "09", "fat16": "09", "exfat": "0a", "fsinfo": "0b", "fsinfo_struct": "0b", "fsinfo_trail": "0b",
+              "fsinfo_none": "0b", "bpb16": "0b", "fewclus": "09", "mbr": "03", "mbr_eb": "04"}
+XHC_REFUSE_ERR = 0x32  # the FAT step's refusals end the port with error 50
+XHC_UAS_ERR = 0x34  # a class-08h interface that is not bulk-only: error 52 ("mnob")
+XHC_SCSI_ALLOW = {0x00, 0x03, 0x12, 0x25, 0x28}  # TEST UNIT READY, REQUEST SENSE, INQUIRY, READ CAPACITY, READ(10)
+XHC_SCSI_WRITES = {0x04: "FORMAT UNIT", 0x0a: "WRITE(6)", 0x15: "MODE SELECT(6)", 0x2a: "WRITE(10)",
+                   0x2e: "WRITE AND VERIFY(10)", 0x35: "SYNCHRONIZE CACHE(10)", 0x3b: "WRITE BUFFER",
+                   0x3f: "WRITE LONG(10)", 0x41: "WRITE SAME(10)", 0x42: "UNMAP", 0x55: "MODE SELECT(10)",
+                   0x89: "COMPARE AND WRITE", 0x8a: "WRITE(16)", 0x8e: "WRITE AND VERIFY(16)",
+                   0x91: "SYNCHRONIZE CACHE(16)", 0x93: "WRITE SAME(16)", 0xaa: "WRITE(12)", 0xae: "WRITE AND VERIFY(12)"}
+XHC_SCSI_EVENTS = ("scsi_req_parsed", "scsi_req_build_sense", "usb_msd_reset", "usb_msd_maxlun", "usb_msd_data_out")
+# Per disk: its blocks, and the unit lines it must print (mkfat.py's .want values and the disk's own bytes: the
+# reads of block 0 and blocks 2-7 with their checksums, the large step's two reads, the FAT step's lines).
+XHC_FAT_WANT = {
+    "fat32": (98304, [
+        "mrd 0001000200\nmsum 4943061b99365b95",
+        "mrd 0206000c00\nmsum 4c90503cd7b8668a",
+        "mdone 0c",
+        "mbig 00100080010000\nmsum 0000000000000000\nmpat 00000000",
+        "mbig 00a00801100200\nmsum 474535a19eab3548\nmpat 00000000",
+        "mbdone 0c",
+        "fpt g 00000800",
+        "ftyp 200171d8",
+        "fdir 02",
+        "ffil 0000006401\nmsum 1a130cf99931eef5",
+        "ffil 0103200001\nmsum ffff9c0050848e00",
+        "ffil 0201000080\nmsum ffffe0007466f000",
+        "ffil 0318000002\nmsum fffd000043be8000",
+        "ffil 0400000000\nmsum 0000000000000000",
+        "fdone 0c",
+    ]),
+    "fat12": (65536, [
+        "mrd 0001000200\nmsum bf430412f9363d10",
+        "mrd 0206000c00\nmsum 4c8fd03cd63d668a",
+        "mbig 00100080010000\nmsum 0000000000000000\nmpat 00000000",
+        "mbig 00a00801100200\nmsum 8966f3c8ee85d10d\nmpat 00000000",
+        "mbdone 0c",
+        "fpt g 00000800\nftyp 0c0007ba\nfbad 09\nperr 0c32",
+    ]),
+    "fat16": (65536, [
+        "mrd 0001000200\nmsum bf430412f9363d10",
+        "mrd 0206000c00\nmsum 4c8fd03cd63d668a",
+        "mbdone 0c",
+        "fpt g 00000800\nftyp 10003dc7\nfbad 09\nperr 0c32",
+    ]),
+    "exfat": (65536, [
+        "mrd 0001000200\nmsum bf430412f9363d10",
+        "mrd 0206000c00\nmsum 4c8fd03cd63d668a",
+        "mbdone 0c",
+        "fpt g 00000800\nfbad 0a\nperr 0c32",
+    ]),
+    "mbr": (98304, [
+        "mrd 0001000200\nmsum 71b5414abcfc9734",
+        "mrd 0206000c00\nmsum 0000000000000000",
+        "mbdone 0c",
+        "fbad 03\nperr 0c32",
+    ]),
+    "mbr_eb": (98304, [
+        "mrd 0001000200\nmsum 7245a535052e8cb4",
+        "mrd 0206000c00\nmsum 0000000000000000",
+        "mbdone 0c",
+        "fpt n 0\nfbad 04\nperr 0c32",
+    ]),
+    "bare": (98304, [
+        "mrd 0001000200\nmsum 4e74432930ad7f83",
+        "mrd 0206000c00\nmsum 9b6d81e66ea039f5",
+        "mbdone 0c",
+        "fpt n 0\nftyp 200179f8\nfdir 02",
+        "ffil 0000006401\nmsum 1a130cf99931eef5",
+        "ffil 0103200001\nmsum ffff9c0050848e00",
+        "ffil 0201000080\nmsum ffffe0007466f000",
+        "ffil 0318000002\nmsum fffd000043be8000",
+        "ffil 0400000000\nmsum 0000000000000000",
+        "fdone 0c",
+    ]),
+    "fewclus": (32768, [
+        "mrd 0001000200\nmsum 3543020a59361e98",
+        "mrd 0206000c00\nmsum 4c8f503cd4c2668a",
+        "mbdone 0c",
+        "fpt g 00000800\nftyp 100075c8\nfbad 09\nperr 0c32",
+    ]),
+}
+# The FAT32 disks with one BPB or FSInfo field changed (mkfat.py's BPB/FSInfo negatives): fat32's storage lines,
+# then the type line (bpb16's root entry count takes one sector from the data region) and the refusal.
+XHC_FAT_WANT.update({n: (98304, XHC_FAT_WANT["fat32"][1][:2] + [
+    "mbdone 0c", "fpt g 00000800\nftyp %s\nfbad 0b\nperr 0c32" % ("200171d7" if n == "bpb16" else "200171d8")])
+    for n in ("fsinfo", "fsinfo_struct", "fsinfo_trail", "fsinfo_none", "bpb16")})
+
+
+def xhc_scsi(trace):
+    """The SCSI trace's events: (all commands [(opcode, dir)], unit commands, senses, bulk OUT data count, unit
+    Get Max LUN count, the trace's shape is the one wanted). The commands fall in blocks separated by device
+    resets: the firmware's block (before the boot), then the unit's (it resets the port before it addresses the
+    device). Exactly these two blocks are wanted, so every command after the firmware's block is the unit's: a
+    unit command before a later reset of its own would make a third block, and fails."""
+    ev = []
+    for l in trace.splitlines():
+        m = re.search(r"scsi_req_parsed target \d+ lun \d+ tag \d+ command (\d+) dir (\d+)", l)
+        if m:
+            ev.append(("cmd", int(m.group(1)), int(m.group(2))))
+            continue
+        m = re.search(r"scsi_req_build_sense target \d+ lun \d+ tag \d+ key 0x([0-9a-f]+) asc 0x([0-9a-f]+) "
+                      r"ascq 0x([0-9a-f]+)", l)
+        if m:
+            ev.append(("sense", "%s/%s/%s" % m.groups(), 0))
+        elif "usb_msd_reset" in l:
+            ev.append(("reset", 0, 0))
+        elif "usb_msd_maxlun" in l:
+            ev.append(("maxlun", 0, 0))
+        elif "usb_msd_data_out" in l:
+            ev.append(("dataout", 0, 0))
+    blocks, cur, after_reset = [], None, True
+    for e in ev:
+        if e[0] == "reset":
+            after_reset = True
+        elif e[0] in ("cmd", "maxlun"):
+            if after_reset:
+                cur = []
+                blocks.append(cur)
+                after_reset = False
+            cur.append(e)
+    shape = len(blocks) == 2 and ev[0][0] == "reset"
+    unit = blocks[-1] if shape else [e for b in blocks[1:] for e in b]
+    cmds = [(c, d) for k, c, d in ev if k == "cmd"]
+    ucmds = [(c, d) for k, c, d in unit if k == "cmd"]
+    return (cmds, ucmds, [c for k, c, _ in ev if k == "sense"], sum(1 for e in ev if e[0] == "dataout"),
+            sum(1 for e in unit if e[0] == "maxlun"), shape)
+
+
+def xhc_msc_check(out, text, trace, sha_before, sha_after, bad, info):
+    """The storage checks common to every disk mode: the pinned disk, unchanged, and the SCSI trace."""
+    want = XHC_DISK_SHA[XHC_DISK]
+    if sha_before != want or sha_after != want:
+        bad.append("disk sha256 before %s after %s (want both %s)" % (sha_before, sha_after, want))
+    cmds, ucmds, senses, dout, umax, reset = xhc_scsi(trace)
+    ops = sorted({c for c, _ in cmds})
+    uops = sorted({c for c, _ in ucmds})
+    info.append("scsi all %d opcodes %s todev %d dataout %d sense %s; unit %d opcodes %s maxlun %d" % (
+        len(cmds), ",".join("%02x" % c for c in ops), sum(1 for _, d in cmds if d == 2), dout,
+        ",".join(senses) or "-", len(ucmds), ",".join("%02x" % c for c in uops), umax))
+    writes = sorted(set(ops) & set(XHC_SCSI_WRITES))
+    return cmds, ucmds, writes, dout, umax, reset, uops
+
+
+XHC_WNEG_ERR = 0x32  # the write negative's unit error (the FAT step's failed read ends the port), as the first dry run showed
+
+
+def xhc_fat_check(out, text, bad):
+    """The unit's mass storage, large-step and FAT-step lines against the disk mkfat.py made (its .want values
+    are the XHC_FAT_WANT entries below, from the pinned disk)."""
+    pn = XHC_MSC_PORT
+    disk_blocks, want = XHC_FAT_WANT[XHC_DISK]
+    if not re.search(r"^mscgo %02x[0-9a-f]{4}$" % pn, out, re.M):
+        bad.append("no 'mscgo %02x'" % pn)
+    mi = re.search(r"^minq ([0-9a-f]{8})$", out, re.M)
+    if not mi or int(mi.group(1), 16) & 31 != 0:
+        bad.append("minq %s (want a direct-access device)" % (mi.group(1) if mi else None))
+    mv = re.search(r"^mven ([0-9a-f]{8})([0-9a-f]{8})$", out, re.M)
+    ven = (int(mv.group(1), 16).to_bytes(4, "little") + int(mv.group(2), 16).to_bytes(4, "little")) if mv else b""
+    if not ven.startswith(b"QEMU"):
+        bad.append("vendor %r (want QEMU)" % ven)
+    if "mcap %08x00000200\n" % (disk_blocks - 1) not in out:
+        bad.append("no 'mcap' of %d blocks of 512" % disk_blocks)
+    for w in want:
+        if w + "\n" not in out:
+            bad.append("no %r" % w)
+    if XHC_DISK in XHC_REFUSE:
+        # A refused volume: its fbad line once, no file line, the FAT step not done.
+        if out.count("fbad ") != 1 or "fbad %s\n" % XHC_REFUSE[XHC_DISK] not in out:
+            bad.append("fbad lines %s (want one, 'fbad %s')" % (re.findall(r"^fbad \S+$", out, re.M), XHC_REFUSE[XHC_DISK]))
+        if re.search(r"^(ffil|fdir|fdone) ", out, re.M):
+            bad.append("a file, directory or fdone line on a refused volume")
+        if XHC_DISK == "exfat" and re.search(r"^ftyp ", out, re.M):
+            bad.append("an ftyp line on exFAT (want the refusal before the BPB)")
+        if XHC_DISK == "mbr" and re.search(r"^(fpt|ftyp) ", out, re.M):
+            bad.append("an fpt or ftyp line on an MBR table (want the refusal before them)")
+    ml = re.search(r"devmem: lendable buffers at the unit's end: (\S+), lent (\S+) \(vouched (\S+)\), "
+                   r"handed out (\S+), free (\S+)", text)
+    if not ml or [int(x, 16) for x in ml.groups()] != [1, 0, 0, 0, 1]:
+        bad.append("lendable buffers at the end: %s (want 1, lent 0, free 1)" % (ml.groups() if ml else None))
+
+
+def xhc_unit_lines(frames, bad):
+    """The unit's own lines (its "out" frames): (raw lines, summary match, body without "usb: ")."""
+    raw = b"".join(p for k, p in frames if k == "out").decode("ascii", "replace")
+    rl = raw.strip("\n").split("\n") if raw.strip("\n") else []
+    if not rl or rl[0] != "usb: all numbers are hex":
+        bad.append("first unit line %r (want 'usb: all numbers are hex')" % (rl[0] if rl else None))
+    ms = re.match(r"^KRAKEN USB SUMMARY: hid ([0-9a-f]{2}) storage ([01])([01])([01]) unit "
+                  r"(ok|FAIL err ([0-9a-f]{2}))$", rl[-1]) if rl else None
+    if not ms:
+        bad.append("last unit line %r (want 'KRAKEN USB SUMMARY: ...')" % (rl[-1] if rl else None))
+    body = rl[1:-1] if len(rl) >= 2 else []
+    nopfx = [l for l in body if not l.startswith("usb: ")]
+    if nopfx:
+        bad.append("%d unit lines without 'usb: ' (first %r)" % (len(nopfx), nopfx[0]))
+    return rl, ms, [l[5:] if l.startswith("usb: ") else l for l in body]
+
+
+def xhc_check(raw, neg, dom, msc=None):
+    """The --xhc checks over the serial bytes: (ok, lines). msc: (SCSI trace text, disk sha256 before, after)
+    for a disk mode (XHC_DISK)."""
+    bad, info = [], []
+    bi = raw.find(BANNER.encode())
+    if bi < 0:
+        return False, ["no banner"]
+    head = re.sub(r"\r\n?", "\n", raw[:bi].decode(errors="replace"))
+    text, frames, errors = parse_frames(raw[bi:])
+    text = re.sub(r"\r\n?", "\n", text)
+    serial = head + text
+    bad += ["frame error: " + e for e in errors]
+    rl, ms, body = xhc_unit_lines(frames, bad)
+    out = "".join(l + "\n" for l in body)
+    ends = [(k, p) for k, p in frames if k in TERMINAL]
+    status = frame_value(ends[0][1]) if len(ends) == 1 and ends[0][0] == "exit" else None
+    if status is None:
+        bad.append("terminal frames %s (want one exit frame)" % [k for k, _ in ends])
+    m = re.search(r"^scc_rt_exit_process: status ([0-9a-f]+)$", serial, re.M)
+    if not m or status is None or int(m.group(1), 16) != status:
+        bad.append("exit line %s, exit frame %s" % (m.group(1) if m else "none", status))
+    # Enforced lending, once (devmem_x64.cc); a vouched image fails.
+    nlend = len(re.findall(r"^devmem: device [0-9a-f]+: lend mode enforced$", serial, re.M))
+    if nlend != 1:
+        bad.append("'lend mode enforced' lines %d (want 1)" % nlend)
+    if re.search(r"lend mode vouched", serial):
+        bad.append("a 'lend mode vouched' line")
+    for w in ("translation on", "bus mastering on", "before the unit runs"):
+        if not re.search(r"^dmar: faults %s: 0$" % w, serial, re.M):
+            bad.append("no 'dmar: faults %s: 0'" % w)
+    if not re.search(r"^dmar: faults at the unit's end: [0-9a-f]+$", serial, re.M):
+        bad.append("no 'dmar: faults at the unit's end' line")
+    mi = re.search(r"^irq: fn MSI, vector [0-9a-f]+: interrupts taken ([0-9a-f]+), pending at exit ([0-9a-f]+)$",
+                   serial, re.M)
+    taken = int(mi.group(1), 16) if mi else 0
+    if not mi or mi.group(2) != "0":
+        bad.append("fn MSI line %s (want pending at exit 0)" % (mi.group(0) if mi else "none"))
+    # The kernel threads' exits (the threads line only, not any "exits 0").
+    if not re.search(r"^threads: [^\n]*, exits 0, ", serial, re.M):
+        bad.append("no 'threads: ..., exits 0, ...' line")
+    if re.search(r"PANIC|^cpu exception", serial, re.M):
+        bad.append("a PANIC or cpu exception line")
+    if dom:
+        if len(re.findall(r"^devmem: K6 device owners: the root \(start package\), 1 devices$", serial, re.M)) != 1:
+            bad.append("K6 owners line not once")
+        if not re.search(r"^domains: K3 threads: HOME root set 2 \(ok 2\), ", serial, re.M):
+            bad.append("no 'domains: K3 threads: HOME root set 2 (ok 2)' line")
+    faults = re.findall(r"^dmar: fault: source (\S+) reason (\S+) (read|write) (\S+)", serial, re.M)
+    if neg:
+        # The unit's IOMMU negative: the event ring segment read-only, so the controller's first event
+        # write is refused at the "q8ev" page, and the No Op's completion never arrives.
+        mw = re.search(r"^q8ev ([0-9a-f]{8})$", out, re.M)
+        if not mw:
+            bad.append("no 'q8ev' line")
+        else:
+            w = int(mw.group(1), 16)
+            if w & 4095:
+                bad.append("q8ev %08x not 4 KiB aligned" % w)
+            # The fault line names the source as bus:device.function without leading zeros ("0:5.0").
+            # Any write in the q8ev page counts (the page base, not the exact address).
+            hits = [f for f in faults if f[0] in ("0:5.0", "00:05.0") and f[2] == "write" and
+                    int(f[3], 16) & 0xffffffff & ~0xfff == w]
+            if hits:
+                info.append("IOMMU: wanted fault: %d at %08x, first reason %s" % (len(hits), w, hits[0][1]))
+            else:
+                bad.append("IOMMU: no write fault from 00:05.0 at %08x (faults %s)" % (w, faults[:3]))
+        if "done 0\n" in out:
+            bad.append("a 'done 0' line")
+        mf = re.search(r"^dmar: faults at the unit's end: ([0-9a-f]+)$", serial, re.M)
+        if not mf or int(mf.group(1), 16) == 0:
+            bad.append("dmar faults at the unit's end %s (want at least 1)" % (mf.group(1) if mf else "none"))
+        if status != XHC_EVRO_ERR:
+            bad.append("exit status %s (want %#x)" % (status, XHC_EVRO_ERR))
+        if not ms or ms.group(6) is None or int(ms.group(6), 16) != XHC_EVRO_ERR:
+            bad.append("summary %r (want unit FAIL err %02x)" % (rl[-1] if rl else None, XHC_EVRO_ERR))
+        if not body or body[-1] != "err %02x" % XHC_EVRO_ERR:
+            bad.append("last body line %r (want 'err %02x')" % (body[-1] if body else None, XHC_EVRO_ERR))
+    elif XHC_WNEG:
+        # The hand-edited write negative: the FAT step's first READ(10) goes out as WRITE(10). The trace
+        # must show it (a write-type opcode among the unit's commands), the read-only disk stays unchanged,
+        # and the FAT step does not finish.
+        cmds, ucmds, writes, dout, umax, reset, uops = xhc_msc_check(out, text, *msc, bad, info)
+        if not reset:
+            bad.append("SCSI trace not one firmware block and one unit block, each after device resets")
+        uw = sorted(set(uops) & set(XHC_SCSI_WRITES))
+        if uw != [0x2a]:
+            bad.append("the unit's write-type opcodes %s (want exactly WRITE(10), 2a)" % ["%02x" % c for c in uw])
+        else:
+            info.append("SCSI: wanted write-type opcode from the unit: 2a WRITE(10)")
+        # No data reached the device: the only to-device commands are the refused WRITE(10)s, with no bulk OUT data.
+        todev = sorted({c for c, d in cmds if d == 2})
+        if todev not in ([], [0x2a]):
+            bad.append("to-device commands %s (want only WRITE(10))" % ["%02x" % c for c in todev])
+        if dout:
+            bad.append("%d bulk OUT data packet(s)" % dout)
+        if re.search(r"^fdone ", out, re.M):
+            bad.append("an 'fdone' line")
+        if faults:
+            bad.append("dmar fault lines %d (first %s)" % (len(faults), faults[0]))
+        # QEMU's device refuses the write on the read-only drive: DATA PROTECT, WRITE PROTECTED (07/27/00).
+        if "07/27/00" not in xhc_scsi(msc[0])[2]:
+            bad.append("no DATA PROTECT sense (07/27/00) in the trace")
+        if status != XHC_WNEG_ERR:
+            bad.append("exit status %s (want %#x)" % (status, XHC_WNEG_ERR))
+        if not ms or ms.group(6) is None or int(ms.group(6), 16) != XHC_WNEG_ERR:
+            bad.append("summary %r (want unit FAIL err %02x)" % (rl[-1] if rl else None, XHC_WNEG_ERR))
+        if "sum %02x " % XHC_MSC_PORT not in out or not re.search(r"^sum %02x .* cls 08 perr %02x$" % (XHC_MSC_PORT, XHC_WNEG_ERR), out, re.M):
+            bad.append("no 'sum %02x ... cls 08 perr %02x' line" % (XHC_MSC_PORT, XHC_WNEG_ERR))
+    elif XHC_DISK == "uas":
+        # The fat32 disk behind usb-uas: the unit finds a class-08h interface that is not bulk-only, refuses it
+        # ("mnob"), and the trace holds no SCSI command at all (nor did the firmware send one); the disk unchanged.
+        # The port-level checks of the other modes (the controller's halt/reset/run lines, the HID ports' sum
+        # lines) are not repeated here: this row is about the refusal.
+        cmds, ucmds, writes, dout, umax, reset, uops = xhc_msc_check(out, text, *msc, bad, info)
+        if cmds or dout:
+            bad.append("%d SCSI command(s) and %d bulk OUT data packet(s) in the trace (want none)" % (len(cmds), dout))
+        mn = re.findall(r"^mnob (%02x)([0-9a-f]{2})([0-9a-f]{2})$" % XHC_MSC_PORT, out, re.M)
+        if len(mn) != 1 or mn[0][1] == "06" and mn[0][2] == "50":
+            bad.append("mnob lines %s (want one, not subclass 06 protocol 50)" % mn)
+        else:
+            info.append("USB: wanted refusal: mnob subclass %s protocol %s" % mn[0][1:])
+        if re.search(r"^(mscgo|minq|mrd|fpt|ftyp|fbad) ", out, re.M):
+            bad.append("a storage line (the unit must not use the interface)")
+        if "perr %02x%02x\n" % (XHC_MSC_PORT, XHC_UAS_ERR) not in out:
+            bad.append("no 'perr %02x%02x'" % (XHC_MSC_PORT, XHC_UAS_ERR))
+        if status != XHC_UAS_ERR:
+            bad.append("exit status %s (want %#x)" % (status, XHC_UAS_ERR))
+        wsum = "KRAKEN USB SUMMARY: hid 00 storage 111 unit FAIL err %02x" % XHC_UAS_ERR
+        if not ms or ms.group(0) != wsum:
+            bad.append("summary %r (want %r)" % (rl[-1] if rl else None, wsum))
+        if not re.search(r"^sum %02x .* cls 08 perr %02x$" % (XHC_MSC_PORT, XHC_UAS_ERR), out, re.M):
+            bad.append("no 'sum %02x ... cls 08 perr %02x' line" % (XHC_MSC_PORT, XHC_UAS_ERR))
+        if faults:
+            bad.append("dmar fault lines %d (first %s)" % (len(faults), faults[0]))
+    else:
+        uerr = XHC_REFUSE_ERR if XHC_DISK in XHC_REFUSE else 0
+        if XHC_DISK:
+            cmds, ucmds, writes, dout, umax, reset, uops = xhc_msc_check(out, text, *msc, bad, info)
+            if writes:
+                bad.append("SCSI write-type opcode(s) %s" % ", ".join("%02x %s" % (c, XHC_SCSI_WRITES[c]) for c in writes))
+            if any(d == 2 for _, d in cmds):
+                bad.append("SCSI command(s) with a to-device data phase")
+            if dout:
+                bad.append("%d bulk OUT data packet(s)" % dout)
+            if not reset or not ucmds:
+                bad.append("SCSI trace not one firmware block and one unit block, each after device resets")
+            if set(uops) - XHC_SCSI_ALLOW:
+                bad.append("the unit's opcodes %s outside the allowlist" % ["%02x" % c for c in sorted(set(uops) - XHC_SCSI_ALLOW)])
+            if umax:
+                bad.append("the unit sent %d Get Max LUN" % umax)
+            xhc_fat_check(out, text, bad)
+        if faults:
+            bad.append("dmar fault lines %d (first %s)" % (len(faults), faults[0]))
+        if not re.search(r"^dmar: faults at the unit's end: 0$", serial, re.M):
+            bad.append("dmar faults at the unit's end not 0")
+        if status != uerr:
+            bad.append("exit status %s (want %#x)" % (status, uerr))
+        wsum = "KRAKEN USB SUMMARY: hid 00 storage %s unit %s" % ("111" if XHC_DISK else "000",
+                                                                 "FAIL err %02x" % uerr if uerr else "ok")
+        if not ms or ms.group(0) != wsum:
+            bad.append("summary %r (want %r)" % (rl[-1] if rl else None, wsum))
+        wlast = "err %02x" % uerr if uerr else "done 0"
+        if not body or body[-1] != wlast:
+            bad.append("last body line %r (want %r)" % (body[-1] if body else None, wlast))
+        for w in ("halt 1", "reset 1", "run 1", "noop 0014", "cwrap 0002", "ewrap 0001") + (() if uerr else ("done 0",)):
+            if w + "\n" not in out:
+                bad.append("no '%s'" % w)
+        if out.count("reset 1\n") != 2:
+            bad.append("reset lines %d (want 2)" % out.count("reset 1\n"))
+        hw = [int(x, 16) for x in re.findall(r"^hwait ([0-9a-f]{4})$", out, re.M)]
+        if len(hw) != 2 or min(hw) < 5:
+            bad.append("hwait runs %s (want two, each >= 5)" % hw)
+        if taken < 20:
+            bad.append("interrupts taken %d (want >= 20)" % taken)
+        # Each attached device's port: "port <nn><PORTSC>" with PED (bit 1), a slot, a configured device.
+        ports = XHC_PORTS + ([XHC_MSC_PORT] if XHC_DISK else [])
+        got = {int(x[:2], 16): int(x[2:], 16) for x in re.findall(r"^port ([0-9a-f]{10})$", out, re.M)}
+        if sorted(got) != ports:
+            bad.append("port lines for %s (want %s)" % (sorted(got), ports))
+        bad += ["port %d not enabled (PORTSC %08x)" % (n, v) for n, v in got.items() if not v & 2]
+        slots = {int(x[:2], 16): int(x[2:4], 16) for x in re.findall(r"^slot ([0-9a-f]{6})$", out, re.M)}
+        if sorted(slots) != ports or len(set(slots.values())) != len(slots):
+            bad.append("slot lines %s (want one distinct slot per port of %s)" % (slots, ports))
+        devs = sorted(int(x[:2], 16) for x in re.findall(r"^dev ([0-9a-f]{14})$", out, re.M))
+        if devs != ports:
+            bad.append("dev lines for %s (want %s)" % (devs, ports))
+        if re.search(r"^(refhub|evalctx) ", out, re.M):
+            bad.append("a refhub or evalctx line")
+        sums = {int(x[0], 16): x for x in re.findall(
+            r"^sum ([0-9a-f]{2}) sp ([0-9a-f]) slot ([0-9a-f]{2}) ([0-9a-f]{4}):([0-9a-f]{4}) mps0 ([0-9a-f]{3}) "
+            r"cls ([0-9a-f]{2}) (ok|skipE0|refhub|perr [0-9a-f]{2})$", out, re.M)}
+        if sorted(sums) != ports:
+            bad.append("sum lines for %s (want %s)" % (sorted(sums), ports))
+        for pn, x in sums.items():
+            cls = "08" if pn == XHC_MSC_PORT and XHC_DISK else "03"  # mass storage, else HID
+            pend = "perr %02x" % uerr if uerr and pn == XHC_MSC_PORT else "ok"
+            if x[7] != pend or x[6] != cls or x[3] + x[4] == "00000000" or slots.get(pn) != int(x[2], 16):
+                bad.append("sum line for port %d: %s" % (pn, " ".join(x)))
+        mq = re.search(r"^irq ([0-9a-f]{8}) events ([0-9a-f]{4}) evskip ([0-9a-f]{4})$", out, re.M)
+        if not mq or int(mq.group(1), 16) < 20:
+            bad.append("irq/events/evskip line %s (want irq >= 20)" % (mq.group(0) if mq else "none"))
+        tail = out.strip().split("\n")
+        if not re.search(r"^legnone [0-9a-f]{8}$", out, re.M) or len(tail) < 2 or tail[-2] != "legnone 0":
+            bad.append("no legnone line from the walk, or 'legnone 0' not before the last line")
+    info.append("unit: %d lines, last %r; exit status %s; fn MSI interrupts taken %d; dmar fault lines %d" %
+                (len(rl), rl[-1] if rl else None, status, taken, len(faults)))
+    return not bad, info + ["FAIL: " + b for b in bad]
+
+
+def xhc_setup(dom, disk=None, wneg=False):
+    """The --xhc image's knobs (image_dir, cmdline): -tline-fn, snoop control; -dom-k6-opass with dom; the
+    disk mode and the write negative."""
+    global XHC, TIMER_LINE, SNOOP_CONTROL, DOMAINS_ON, K6_SUFFIX, XHC_DISK, XHC_WNEG
+    XHC, TIMER_LINE, SNOOP_CONTROL = True, True, True
+    XHC_DISK, XHC_WNEG = disk, wneg
+    if dom:
+        DOMAINS_ON, K6_SUFFIX = True, "-k6-opass"
+
+
+def xhc_sha(path):
+    """A file's sha256 (None for no file)."""
+    if path is None:
+        return None
+    import hashlib
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+
+def xhc_test(wait, neg, dom):
+    """Boots the --xhc image, waits up to `wait` seconds for the unit's end (its fault poll line after
+    the exit line), then checks (xhc_check). The run ends at that line or at the wait, never later."""
+    tmp = tempfile.mkdtemp(prefix="kraken-efi-")
+    mon = os.path.join(tmp, "mon.sock")
+    img = image_dir("x64", "xhc")
+    if not os.path.isfile(os.path.join(img, "esp.img")):
+        print("x64: FAIL (no image %s: build it with the --xhc environment)" % img)
+        return False
+    extra, disk, trace_path = [], None, os.path.join(tmp, "trace.log")
+    if XHC_DISK:
+        # The disk, made fresh (mkfat.py is deterministic) and attached read-only, with the SCSI trace.
+        disk = os.path.join(tmp, "disk.img")
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "runtime", "efi", "units", "xhc", "mkfat.py"), disk] +
+                           XHC_DISK_MK[XHC_DISK], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           env=dict(os.environ, PATH=os.environ.get("PATH", "") + ":/usr/sbin:/sbin"))
+        if r.returncode != 0:
+            # No verdict line: a host without the disk tools (rc 2) or a disk that fails its own checks is not a
+            # result of the unit (the stage counts a run with no verdict line as INFRA).
+            print("x64 xhc: no disk (mkfat.py rc %d: %s)" % (r.returncode, (r.stdout + r.stderr).strip()[-300:]))
+            sys.exit(2)
+        extra = ["-drive", "if=none,id=st,format=raw,readonly=on,file=" + disk]
+        if XHC_DISK == "uas":
+            extra += ["-device", "usb-uas,bus=xa.0,port=8,id=uas", "-device", "scsi-hd,bus=uas.0,scsi-id=0,lun=0,drive=st"]
+        else:
+            extra += ["-device", "usb-storage,bus=xa.0,port=8,drive=st"]
+        for e in XHC_SCSI_EVENTS:
+            extra += ["-trace", e]
+        extra += ["-D", trace_path]
+    sha_before = xhc_sha(disk)
+    argv = ([] if MACOS else ["unshare", "-rn"]) + cmdline("x64", tmp, mon, "xhc", "on") + extra
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    serial_path = os.path.join(tmp, "serial.txt")
+    raw, t0, ended = b"", time.time(), False
+    try:
+        while time.time() - t0 < wait and p.poll() is None:
+            time.sleep(1.0)
+            if os.path.exists(serial_path):
+                raw = open(serial_path, "rb").read()
+                if XHC_STOP in raw:
+                    time.sleep(2.0)
+                    ended = True
+                    break
+        exited = p.poll()
+        raw = open(serial_path, "rb").read() if os.path.exists(serial_path) else b""
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+    trace = open(trace_path, errors="replace").read() if disk and os.path.exists(trace_path) else ""
+    msc = (trace, sha_before, xhc_sha(disk)) if disk else None
+    if os.environ.get("KRAKEN_SERIAL_COPY"):  # the bytes as received, frames included (xhc_check rereads them)
+        with open(os.environ["KRAKEN_SERIAL_COPY"], "wb") as f:
+            f.write(raw)
+        if disk:
+            with open(os.environ["KRAKEN_SERIAL_COPY"] + ".scsi_trace", "w") as f:
+                f.write(trace)
+    if exited is not None:
+        print("x64: FAIL (QEMU exited with %d)\n%s" % (exited, p.stdout.read().decode(errors="replace")))
+        return False
+    ok, lines = xhc_check(raw, neg, dom, msc)
+    ok = ok and ended
+    print("x64 xhc%s%s%s%s: unit end %s after %.0f s" % (" evro" if neg else "", " domains" if dom else "",
+                                                        " " + XHC_DISK if XHC_DISK else "", " wneg" if XHC_WNEG else "",
+                                                    "seen" if ended else "NOT seen (wait over)", time.time() - t0))
+    for l in lines:
+        print(l)
+    print("x64: %s" % ("PASS" if ok else "FAIL"))
+    return ok
+
+
 def cmdline(isa, tmp, mon, nic=None, cm=None):
     """nic: None, "plain", "page-per-vq", "root-port", "devmem", "edu" (no NIC), or for
     --board-check "board-shared" or "board-separate"."""
     img = os.path.join(image_dir(isa, nic), "esp.img")
     # Linux: QEMU's data directory for option ROMs (macOS: QEMU's own default).
     roms = [] if MACOS else ["-L", os.path.join(QDIR, "fw")]
+    if ACCEL == "kvm" and (isa != "x64" or ICOUNT or TCG_INSN_TB):
+        sys.exit("qemu_smoke: --accel kvm is x64 only, and not with --icount or --tcg-insn-tb")
     common = roms + ["-nodefaults", "-nic", "none", "-accel",
+              "kvm" if ACCEL == "kvm" else
               "tcg" + (",thread=single" if ICOUNT else "") + (",one-insn-per-tb=on" if TCG_INSN_TB else ""),
               "-display", "none"] + (["-icount", "shift=0,sleep=off"] if ICOUNT else []) + [
               "-serial", "file:" + os.path.join(tmp, "serial.txt"), "-m", QEMU_MEM,
@@ -2140,7 +2956,13 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
         vars_copy = os.path.join(tmp, "vars.fd")
         shutil.copy(os.path.join(FW_X64, "edk2-i386-vars.fd"), vars_copy)
         machine = "q35,default-bus-bypass-iommu=on" if nic == "board-separate" else "q35"
-        return [os.path.join(QDIR, "qemu-system-x86_64"), "-M", machine, "-cpu", X64_CPU,
+        cpu = X64_CPU
+        if ACCEL == "kvm":
+            machine += ",kernel-irqchip=split"
+            if KVM_CPU == "host" and cpu.startswith("max"):
+                cpu = "host" + cpu[len("max"):]
+        return (["taskset", "-c", KVM_PIN] if ACCEL == "kvm" and KVM_PIN else []) + [
+                os.path.join(QDIR, "qemu-system-x86_64"), "-M", machine, "-cpu", cpu,
                 "-smp", str(X64_CPUS),
                 # Before the other PCI devices, as QEMU wants.
                 # Interrupt remapping on explicitly (QEMU's default depends on
@@ -2153,7 +2975,7 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
                 "-drive", "if=pflash,format=raw,readonly=on,file=" +
                 os.path.join(FW_X64, "edk2-x86_64-code.fd"),
                 "-drive", "if=pflash,format=raw,file=" + vars_copy] + common + (
-                    [] if nic is None else
+                    [] if nic is None else XHC_ARGV if nic == "xhc" else
                     ["-device", "pcie-root-port,id=rp1,chassis=1,slot=1",
                      "-device", NIC_DEVICE + ",bus=rp1"] if nic == "root-port" else
                     ["-device", "pcie-root-port,id=rp1,chassis=1,slot=1",
@@ -2600,6 +3422,13 @@ def gc_dump_check(serial):
 
 # Set by --gc-verify*: "any", "strict" or "neg" (gc_verify_check).
 GC_VERIFY = None
+# --gc-allcpu 1|2 (with --gc-verify): the GC_VERIFY_ALLCPU=1 or 2 image (build.sh). 1: the unit's first
+# collection marks the chains every AP allocated (X64_UP - 1 test roots), each a recorded base, and every
+# chain object (64 per root) marked, no ERROR. 2, the negative control (only the BSP's allocations
+# recorded): every test root is an ERROR and these are the only ERRORs; with no AP (--smp 1) there is no
+# test root and it reads as 1.
+GC_ALLCPU = None
+GC_ALLCPU_CHAIN = 64
 
 
 def gc_verify_check(serial, mode):
@@ -2608,8 +3437,37 @@ def gc_verify_check(serial, mode):
     sums = [re.match(r"^gcverify: #\d+ .*candidates (\d+); errors (\d+); totals: "
                      r"errors (\d+), candidates (\d+)$", l) for l in lines
             if l.startswith("gcverify: #")]
-    ok = (len(sums) >= 1 and None not in sums and not any(" ERROR " in l for l in lines) and
-          int(sums[-1].group(3)) == 0)
+    # The record line after each collection (stub/gcmark_x64.cc, step 4): every recorded base's header in an
+    # object region of the heap.
+    recs = [re.match(r"^gcverify: record: bases (\d+) \(by CPU((?: \d+:\d+)*)\), outside the heap's object "
+                     r"regions (\d+)$", l) for l in lines if l.startswith("gcverify: record: ")]
+    rec_ok = len(recs) == len(sums) and None not in recs and all(m.group(3) == "0" for m in recs)
+    errs = [l for l in lines if " ERROR " in l]
+    allcpu_neg = GC_ALLCPU == 2 and X64_UP > 1
+    if allcpu_neg:
+        # Only the test roots' ERRORs, one per AP.
+        root_errs = [l for l in errs if " ERROR test root (a chain an AP allocated) is not a recorded base: " in l]
+        ok = (len(sums) >= 1 and None not in sums and rec_ok and len(root_errs) == len(errs) and
+              int(sums[-1].group(3)) == X64_UP - 1 and len(errs) == min(X64_UP - 1, 6))  # at most 6 lines a collection
+    else:
+        ok = (len(sums) >= 1 and None not in sums and not errs and int(sums[-1].group(3)) == 0 and rec_ok)
+    if GC_ALLCPU:
+        al = [re.match(r"^gcverify: allcpu: collection #(\d+) test roots (\d+), chain objects marked (\d+) of "
+                       r"(\d+), test root errors (\d+)$", l) for l in lines if l.startswith("gcverify: allcpu: ")]
+        roots = X64_UP - 1
+        # One allcpu line, for the unit's first collection (with no AP: test roots 0, 0 of 0).
+        ok = ok and len(al) == 1 and al[0] is not None
+        if roots > 0:
+            if ok:
+                _, r, marked, of, e = (int(g) for g in al[0].groups())
+                ok = r == roots and of == roots * GC_ALLCPU_CHAIN and (
+                    marked == 0 and e == roots if allcpu_neg else marked == of and e == 0)
+            # Every AP's allocations are in the record (1), or none of them (2).
+            last = recs[-1].group(2).split() if recs and recs[-1] else []
+            cpus = {int(x.split(":")[0]) for x in last}
+            ok = ok and (cpus == {0} if allcpu_neg else len(cpus) == X64_UP)
+        elif ok:
+            ok = [int(g) for g in al[0].groups()[1:]] == [0, 0, 0, 0]
     # GC_VERIFY_BP: every site hit has its byte read back as restored, at a planted site.
     planted = set(re.findall(r"^gcverify: breakpoint planted at text\+(\S+)$", serial, re.M))
     hits = re.findall(r"^gcverify: breakpoint at text\+(\S+) sp ", serial, re.M)
@@ -2637,11 +3495,19 @@ def gc_verify_check(serial, mode):
         ph = [re.match(r"^gcverify: colour phase: threads checked (\d+), bad (\d+), dispatches checked (\d+)$", l)
               for l in lines if l.startswith("gcverify: colour phase: ")]
         ok = ok and len(ph) == len(sums) and None not in ph and int(ph[-1].group(1)) > 0 and int(ph[-1].group(2)) == 0
+        if PHASE_COLOURS:
+            # c4 (colours_x64.cc, B2r-6b P2b): per collection, no running thread behind its CPU, no mask off its generation.
+            c4 = [re.match(r"^gcverify: c4: running behind ([0-9a-f]+), running armed ([0-9a-f]+), mask-gen mismatches "
+                           r"([0-9a-f]+), lagging ([0-9a-f]+)$", l) for l in lines if l.startswith("gcverify: c4: ")]
+            ok = (ok and len(c4) == len(sums) and None not in c4 and all(m.group(1) == "0" and m.group(3) == "0" for m in c4)
+                  and not any(l.startswith("gcverify: c4 FAIL") for l in lines))
     return ok, lines
 
 
 # Set by --park-calls.
 PARK_CALLS = None
+# Set by --kernel-exits: an int, or "+" (at least 1).
+KERNEL_EXITS = None
 
 # Set by --irq-test ("plain") and --irq-test-pf ("pf").
 IRQ_TEST = None
@@ -2969,6 +3835,9 @@ COLOUR1_FLOOR = 1
 # the run must end in the dispatch or the idle PANIC.
 BD5_NEG = False
 IDLE_NEG = False
+# --lvb-raw-test: the LVB_RAW_TEST=1 image (-lvbrawtest, x64 only; build.sh), whose kernel also accepts a raw
+# unit with the test routine-table magic (scc --gc lvb --host raw --lvb-raw-test). It names the image only.
+LVB_RAW_TEST = False
 BD5_PANIC = r"\*\*\* PANIC \*\*\* \*\*\* \*\*\* [^\n]*: a thread's colour is not its CPU's phase"
 IDLE_PANIC = r"\*\*\* PANIC \*\*\* \*\*\* \*\*\* [^\n]*: idle: fs base moved while idle"
 IRM_PANIC = r"\*\*\* PANIC \*\*\* \*\*\* \*\*\* [^\n]*: a coloured word reached a heap compare"
@@ -3212,12 +4081,16 @@ K5_HANDOFF = 0
 # at --smp 1) or, 3, kills nothing (V leaves by exit_thread); then K leaves by exit_thread. Wants the
 # row's lines and the unit's end (run with --unit-out '' --unit-end exit:0).
 GLIVE_ROW = 0
-GLIVE_NEG = 0  # --glive-neg 1|2 (with --glive-row): the GLIVE_NEG=reap_untested|end_unforced image (-gliveneg1|2); the row then hangs
+GLIVE_W = 0  # --glive-w N (with --glive-row 5): the GLIVE_W_SLOTS=N image (-wN)
+GLIVE_NEG = 0  # --glive-neg 1|2|3 (with --glive-row): the GLIVE_NEG=reap_untested|end_unforced|no_kill_handoff image (-gliveneg1..3); the row then hangs
 # Row 2 prints no check (K kills and exits with no line between); its kill is read from the unit's-end
 # K5 lines, as every row's: kills 1 and reaped 1 (rows 1, 2), kills 0 and reaped 0 (row 3).
 GLIVE_ROW_CHECKS = {1: "V parked in D, main gone; K kills D (kDomOk)",
                     3: "V parked in D, main gone; K unparks V, V exits by exit_thread (no kill)",
-                    4: "V parked in D, main gone; K kills D (kDomOk)"}
+                    4: "V parked in D, main gone; K kills D (kDomOk)",
+                    6: "V spins then parks in D, main gone; K kills D (kDomOk)",
+                    7: "V spins in D, main gone; K kills D (kDomOk)",
+                    8: "V parked in E (D's child), main gone; K kills E, K2 kills D"}
 # --k7b N: the DOM_SELFTEST=3 image built with K7B (-k7bN; build.sh: 1 on, 2 reaped, 3 skip_t2,
 # 4 skip_killed, 5 phase1_victims, 6 no_handoff, 7 short_walk, 8 handoff_live, 9 handoff_killed,
 # 10 nested, 11 cap1): the K7B checks after the trace check and after the deferred free (DOM_K7B_*).
@@ -3362,9 +4235,13 @@ DOM_K5_KICK_CHECKS = [
     "kr2 a lone victim inside a counted section, then a routine, on an AP (at most 4 rounds): the kill "
     "returns, the victim KILLED and stopped, the AP idle with its save areas back, after a forced yield "
     "at the routine's return (no preemption, no park) and the idle entry",
-    "kr3 16 victims on one AP, killed from CPU 0 (at most 6 rounds): the dead-pick cap leaves the "
-    "switched-from victim on the queue, the idle loop's picks reap it and the rest; all KILLED and "
-    "stopped, the AP idle with its save areas back",
+    "kr3 16 victims on one AP, killed from CPU 0 (at most 4 rounds; whether the dead-pick cap left "
+    "the switched-from victim on the queue is information): all KILLED and stopped, the AP idle with its "
+    "save areas back",
+    "kr3-det 16 victims on one AP with its one-shot zero dead-pick cap armed, killed from CPU 0: the cap "
+    "survives a pick among its live victims, fires once at the kick and leaves the switched-from "
+    "victim on the queue; the idle loop's picks reap all 16; all KILLED and stopped, the AP idle with its "
+    "save areas back, the cap disarmed",
     "kr4 a victim beside a survivor on an AP, killed while the victim runs (at most 6 rounds, until "
     "the kick is marked): the victim KILLED and stopped; the survivor, alone on the AP, runs on and is "
     "preempted at most twice over 20 wake IPIs",
@@ -3372,7 +4249,7 @@ DOM_K5_KICK_CHECKS = [
 # The K4 allocation self-test's checks (DOM_SELFTEST=4, stub/dom_alloc_selftest_x64.cc), in order.
 DOM_K4_CHECKS = [
     "the charge record at main's dispatch is its HOME (the root)",
-    "spawn: each thread's slot and stack charged to its HOME (2 x (16 KiB + 16 KiB) per domain), the stacks recorded",
+    "spawn: each thread's slot and stack charged to its HOME (2 x (slot + 16 KiB) per domain), the stacks recorded",
     'storm (3 domains, 6 preemptible threads, 2 yielding at each object): admitted never past the budget (brake sum + reserved <= budget in each domain once the storm joined, the final used within it)',
     "storm: every thread stopped by its domain's brake within one object of the budget, rc set on each domain, SHORT_BUDGET to the hook",
     'storm: after the exits alloc = the bytes used + the slots exactly (allowances refunded at switch-out, interleaved domains charged only their own, stacks refunded to their records)',
@@ -3389,6 +4266,8 @@ DOM_K4_CHECKS = [
     'a thread slot past the budget: SHORT_BUDGET, no record, alloc and reserved unchanged',
     'a refill by a thread whose HOME is DYING goes to the kill path (parked killed by itself, nothing admitted)',
     'spawn guard: alloc_tcb for a dying new-thread domain parks the caller, with nothing charged',
+    "slot charge: SlotPages() x 4 KiB (at most the stride); the spawn's charge, alloc_tcb's give-back and every storm thread's slot record are that many bytes",
+    "spawn fill: in a 1 MiB domain, threads that exit at once fill it to exactly (budget - one stack) / slot spawns, each leaving its slot charged; the next spawn's charges are refused, nothing left charged",
 ]
 # K4_SLAB_STRICT=1 (--k4-slab-strict): after the storm's checks, no thread stopped at its CPU's slab.
 DOM_K4_STRICT_CHECK = "storm: no thread stopped by its CPU's slab (K4_SLAB_STRICT: per-CPU slabs)"
@@ -3560,6 +4439,19 @@ HEAL_RAW_CHECKS = [
     "t21 count mode with no logs: begun, the slot healed and written, one push counted",
     "t0c after end the phase word is closed, its colour unchanged (rule C0)",
 ]
+# With --gc-marker-image (GC_MARKER_TEST=2 with COLOURS=1: build.sh's HEAL_MARK, the heal's mark mode,
+# heal_mark_x64.cc): the mark checks, printed after t21 in this order, before t0c.
+HEAL_RAW_MARK_CHECKS = [
+    "m0 the mark cycle over S is begun (HealMarkBegin) with a block carved",
+    "m1 a white old object: healed, its bit set, one log entry, one push",
+    "m2 the same object again: healed, a dup, no second entry",
+    "m3 a word outside S: healed, counted outside, no push",
+    "m4 armed: a white object counts one late mark, its second heal none; disarmed: none",
+    "m5 the TAMS record at the first Place: an object past it is young (no bit, no push), one before it marks",
+    "m6 a group taken after HealMarkTams (HeapTakeBlock's stamp) is young from its start",
+    "m8 a run taken after HealMarkTams is young in each of its groups",
+    "m7 a mark descriptor that is not heal_mark's own is refused, counted, nothing published",
+]
 HEAL_RAW_NEG_FAILS = {2: {"t18 with the thread's good colour not the phase's the heal colours with PhaseGood()",
                           "t19 a flip while open: the open bit kept, the previous colour recorded, the heal colours with the new phase"}}
 HEAL_RAW_FAULT_WHY = {1: "heal: bad kind", 5: "heal: no cycle published", 6: "heal: slot outside the heap",
@@ -3596,7 +4488,9 @@ def heal_raw_check(serial):
     lines = re.findall(r"^heal raw[: ][^\n]*$", serial, re.M)
     fails = HEAL_RAW_NEG_FAILS.get(HEAL_NEG_RAW, set())
     results = [l for l in lines if l.endswith((": ok", ": FAILED")) or l.startswith("heal raw self-test")]
-    want = ["heal raw: %s: %s" % (c, "FAILED" if c in fails else "ok") for c in HEAL_RAW_CHECKS] + \
+    checks = HEAL_RAW_CHECKS[:-1] + HEAL_RAW_MARK_CHECKS + HEAL_RAW_CHECKS[-1:] if GC_MARKER_TEST == 2 \
+        else HEAL_RAW_CHECKS
+    want = ["heal raw: %s: %s" % (c, "FAILED" if c in fails else "ok") for c in checks] + \
         (["heal raw self-test FAILED (%d)" % len(fails)] if fails else ["heal raw self-test ok"])
     ok = results == want
     if HEAL_FAULT in HEAL_BEGIN_PANIC:
@@ -3729,14 +4623,20 @@ def domains_check(serial):
         return root_ok and results[:len(base)] == base and named <= fails and neg_ok, \
             lines + [why]
     if DOM_TEST == 3 and GLIVE_ROW:
-        r = {1: "a", 2: "b", 3: "ctl", 4: "s"}[GLIVE_ROW]
+        if GLIVE_ROW == 5:  # w: the walk's cost lines, no FAILED
+            ok = sum(l.startswith("domains: glive row w: walk ") for l in lines) == 3 and \
+                any(l.startswith("domains: glive row w: kill of an empty domain") for l in lines) and \
+                not any("FAILED" in l for l in lines if "glive row" in l)
+            return ok, lines + ([] if ok else ["(glive row w lines missing, or a FAILED line)"])
+        r = {1: "a", 2: "b", 3: "ctl", 4: "s", 6: "p", 7: "q", 8: "o"}[GLIVE_ROW]
         want = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"] + \
             ["domains: glive row %s: %s: ok" % (r, GLIVE_ROW_CHECKS[GLIVE_ROW]) for _ in [0] if GLIVE_ROW != 2]
         need = ["domains: glive row %s: D made, V and K spawned; main exits by exit_thread" % r] + \
             (["domains: glive row b: V queued in D, main gone; K kills D and exits by exit_thread at once"]
              if GLIVE_ROW == 2 else ["domains: glive row %s: K exits by exit_thread" % r])
         n = 0 if GLIVE_ROW == 3 else 1
-        k5 = [l for l in lines if l.startswith("domains: K5 kills %d, " % n)]
+        nk = 2 if GLIVE_ROW == 8 else n  # o: K kills E, K2 kills D; V (in E) is reaped once
+        k5 = [l for l in lines if l.startswith("domains: K5 kills %d, " % nk)]
         k5t = [l for l in lines if l.startswith("domains: K5 threads: reaped %d (" % n)]
         if any(l not in lines for l in need) or any("FAILED" in l for l in lines if "glive row" in l):
             return False, lines + ["(glive row progress lines missing, or a FAILED line)"]
@@ -3744,7 +4644,7 @@ def domains_check(serial):
             if any(l.startswith("domains: K5 ") for l in lines):
                 return False, lines + ["(K5 lines with no kill)"]
         elif len(k5) != 1 or len(k5t) != 1 or not k5t[0].endswith(", victim dispatches 0"):
-            return False, lines + ["(K5 kills %d / reaped %d lines missing, or victim dispatches not 0)" % (n, n)]
+            return False, lines + ["(K5 kills %d / reaped %d lines missing, or victim dispatches not 0)" % (nk, n)]
     elif DOM_TEST == 3:
         want = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"] + \
             ["domains: K5: %s: ok" % c for c in k5_checks()] + \
@@ -4165,12 +5065,54 @@ TLB_NEG = None
 # (its remap changes S's entries after the setup hash).
 HEAP_TEST = False
 HEAP_NEG = None
-HEAP_NEGS = ("heap_remap",)
+# --heap-rounds0 (with --heap-test): HEAP_BUDGET_ROUNDS=0, every refill in the
+# a=need loop; the budget line must then show contended > 0 (that loop ran).
+HEAP_ROUNDS0 = False
+# --heap-run-storm (with --heap-test): HEAP_RUN_STORM=1 (-hrs), the storm also makes runs of two or three groups, so
+# run claims meet held groups and roll back (heap_x64.cc Release). The budget line's "released" is recorded as evidence,
+# not gated: how many claims roll back depends on how the CPUs' claims interleave (0 is possible; 2 .. 0x17 in the f5
+# hrw512 rows), so a threshold would be a flake. The row gates on the heap checks (and the release_head_first NEG).
+HEAP_RUN_STORM = False
+# --heap-release-wait (with --heap-run-storm): HEAP_RELEASE_WAIT=1 (-hrw), the rollback waits between its tail and its
+# first byte (the NEG's wait, in the fixed order): the run storm must still pass.
+HEAP_RELEASE_WAIT = False
+# --heap-maxrun (with --heap-test, alone): HEAP_MAXRUN=1 (-hmr), the placement row instead of the stress and storm
+# (heap_selftest_x64.cc MaxRunRow): every HEAP_MAXRUN_CHECKS[1] line ok, in order. --heap-fill (the same): HEAP_MAXRUN=2
+# (-hmf), the fill row: every HEAP_MAXRUN_CHECKS[2] line ok, in order.
+HEAP_MAXRUN = 0
+# --heap-release (with --heap-test, alone but for --heap-neg credit_twice): HEAP_RELEASE_SELFTEST=1 (-hrel), the
+# known-dead release rows (heap_selftest_x64.cc ReleaseRow): every HEAP_RELEASE_CHECKS line ok, in order.
+HEAP_RELEASE = False
+HEAP_RELEASE_CHECKS = ["every fill done and listed in full", "every reclaim freed its groups, each region free-dirty",
+                       "each credit is its group's charge",
+                       "each CPU's word and the sum drop by exactly what was credited",
+                       "an open block, a released group, a misaligned base and one below S refused, counted",
+                       "every fill after the first makes at least half the first's bytes",
+                       "released groups taken again, every object made zero",
+                       "a run of the budget's whole room still placed after the cycles"]
+HEAP_PLACED_CHECKS = ["each CPU's first block and reserve at groups 2c and 2c + 1",
+                      "the free groups one stretch of all but 2 per CPU, above the blocks"]
+HEAP_MAXRUN_CHECKS = {1: HEAP_PLACED_CHECKS + ["a run of the budget's whole room placed at S's high end",
+                                               "one more group's run then refused by the budget, not by S"],
+                      2: HEAP_PLACED_CHECKS + ["runs of a group each until the budget refuses one, not S, "
+                                               "less than one run's room left"]}
+# --block-kb N (512, 1024 or 2048): the BLOCK_KB=N image (-bkN); 256 is the default image.
+BLOCK_KB = 256
+HEAP_NEGS = ("heap_remap", "budget_no_backout", "release_head_first", "credit_twice")
+# A negative control that must end in its own PANIC (and the run FAILs): --heap-neg release_head_first, with
+# --heap-run-storm and --block-kb > 256 (a rollback frees the first byte before the tail; a taker's SetTail PANICs).
+HEAP_NEG_PANIC = {"release_head_first": "heap: a group's later region was not in its first region's state",
+                  "credit_twice": "heap budget: a credit for a group with no record (credited twice?)"}
 HEAP_CHECKS = ["S's PDPT entries 0 before setup", "no page refused at setup", "S's entries unchanged after WakeupAPs",
                "S's entries unchanged at the unit's end", "S and L whole 1 GiB slots, adjacent",
-               "the next bump address past L", "every space classified", "IsHeap exactly on the used part",
-               "a coloured address classified as its uncoloured one",
-               "map checks refuse misaligned, below S and past the mapped part"]
+               "the next bump address past L", "every space classified", "IsHeap exactly on blocks and runs",
+               "a coloured address classified as its uncoloured one", "no block retired with room for its object",
+               "every CPU's objects zero, disjoint, in blocks or runs",
+               "each CPU's block one group of its own, allocating, its words within its bounds",
+               "map checks refuse misaligned, below S and past the mapped part",
+               "bytes made never pass HEAP_MB (one CPU storms to half, then every CPU to the heap abort)"]
+# Each negative control's FAILED lines, exactly (the others must stay ok).
+HEAP_NEG_FAILS = {"budget_no_backout": {"bytes made never pass HEAP_MB (one CPU storms to half, then every CPU to the heap abort)"}}
 TLB_NEGS = ("off8", "trim_count", "trim_partial", "no_unpark")
 TLB_NEGS2 = ("no_flush", "idle_no_exit", "no_check", "no_dgate")
 TLB_LINE = (r"^tlb: tlb_seen offset ([0-9a-f]+), TLB_SEEN ([0-9a-f]+), trims in the run ([0-9a-f]+), trims ([0-9a-f]+), "
@@ -4183,6 +5125,30 @@ def heap_test_check(serial):
     lines = re.findall(r"^heap test: [^\n]*$", serial, re.M)
     results = [l for l in lines if l.endswith((": ok", ": FAILED"))]
     want = ["heap test: %s: ok" % c for c in HEAP_CHECKS]
+    if HEAP_MAXRUN:
+        return results == ["heap test: %s: ok" % c for c in HEAP_MAXRUN_CHECKS[HEAP_MAXRUN]], lines
+    if HEAP_RELEASE and HEAP_NEG not in HEAP_NEG_PANIC:
+        return results == ["heap test: %s: ok" % c for c in HEAP_RELEASE_CHECKS], lines
+    if HEAP_NEG in HEAP_NEG_PANIC:
+        panics = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
+        shape = len(panics) >= 1 and all(p.endswith(": " + HEAP_NEG_PANIC[HEAP_NEG]) for p in panics)
+        return False, lines + ["heap negative control %s: %s" % (HEAP_NEG, "failed as required" if shape else "NOT as required")] + panics[:2]
+    if HEAP_NEG in HEAP_NEG_FAILS:
+        # The negative control must fail exactly its lines: the caller wants False, so return False only then.
+        fails = {c for c in HEAP_CHECKS if "heap test: %s: FAILED" % c in results}
+        exact = len(results) == len(want) and fails == HEAP_NEG_FAILS[HEAP_NEG] and \
+            all(r == w for r, w, c in zip(results, want, HEAP_CHECKS) if c not in fails)
+        return not exact, lines
+    if HEAP_ROUNDS0:
+        m = [re.search(r", contended ([0-9a-f]+),", l) for l in lines if l.startswith("heap test: budget ")]
+        if len(m) != 1 or m[0] is None or int(m[0].group(1), 16) == 0:
+            return False, lines + ["heap test: (qemu_smoke) --heap-rounds0: no budget line with contended > 0"]
+    if HEAP_RUN_STORM:
+        # Exactly one budget line with its released count (a verdict); the count itself is evidence only (above).
+        m = [re.search(r", released ([0-9a-f]+)$", l) for l in lines if l.startswith("heap test: budget ")]
+        if len(m) != 1 or m[0] is None:
+            return False, lines + ["heap test: (qemu_smoke) --heap-run-storm: not exactly one budget line with released"]
+        lines = lines + ["heap test: (qemu_smoke) --heap-run-storm: released %s (evidence, not gated)" % m[0].group(1)]
     return results == want, lines
 
 
@@ -4647,6 +5613,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("heal drill: "))
     if PHASE_COLOURS:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("phase colours: "))
+    if PHASE_SCALE:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("phase scale: "))
     if PAGE_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("pages: "))
     if page3_traps:
@@ -4792,10 +5760,17 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
                 drive_rows += r"KRAKEN DTIME DEPTH SUMMARY: [^\n]*\s+"
             if DTIME_SPLIT:
                 drive_rows += r"KRAKEN DTIME SPLIT SUMMARY: [^\n]*\s+"
+        if PHASE and GC_MARKER_TEST == 2:
+            # The marker's report lines (marker_roots_x64.cc, MarkReport), first in PhaseReport:
+            # the roots/trace line, then the allocation colour and termination line.
+            drive_rows += r"marker: flips [^\n]*\s+marker colour: [^\n]*\s+"
         if PHASE:
             drive_rows += (r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+phase: running [^\n]*\s+"
                            r"phase: residue [^\n]*\s+phase: queued [^\n]*\s+" +
-                           (r"phase: armed running threads left undriven [^\n]*\s+" if PHASE_C3A else ""))
+                           (r"phase: shapes: [^\n]*\s+" if DRIVE == "in-cycle" else "") +
+                           (r"phase: rf: [^\n]*\s+" if PHASE_RF else "") +
+                           (r"phase: armed running threads left undriven [^\n]*\s+" if PHASE_C3A else "") +
+                           r"phase: progress bound [^\n]*\s+" + (r"phase: spin test [^\n]*\s+" if PHASE_SPIN else ""))
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes
@@ -4830,6 +5805,11 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         phase_ok, phase_lines = phase_check(serial)
         ok = ok and phase_ok
         for line in phase_lines:
+            print(line)
+    if PHASE_SCALE:
+        ps_ok, ps_lines = phase_scale_check(serial)
+        ok = ok and ps_ok
+        for line in ps_lines:
             print(line)
     if PHASE_COLOURS:
         pc_ok, pc_lines = phase_colours_check(serial)
@@ -5149,6 +6129,14 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if pk is None or int(pk.group(1), 16) != PARK_CALLS:
             park_line += "\nWRONG: expected %d calls" % PARK_CALLS
             ok = False
+    kexit_line = None
+    if KERNEL_EXITS is not None:
+        ke = re.search(r"^threads: spawns [^\n]*, kernel threads exited ([0-9a-f]+)$", serial, re.M)
+        kexit_line = "kernel threads exited " + (ke.group(1) if ke else "MISSING (no threads line with the count)")
+        n = int(ke.group(1), 16) if ke else None
+        if n is None or (n < 1 if KERNEL_EXITS == "+" else n != KERNEL_EXITS):
+            kexit_line += "\nWRONG: expected %s" % ("at least 1" if KERNEL_EXITS == "+" else "%d" % KERNEL_EXITS)
+            ok = False
     if K6_SUFFIX.endswith("-k6end-quarantine"):
         # The image ends inside the devmem self-test, before the unit's
         # thread exists, so the after-banner and window checks above do not
@@ -5274,6 +6262,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
                                                      "ok" if stop_ok else "FAILED") + "\n".join(stop_lines))
     if park_line:
         print("--- park ---\n" + park_line)
+    if kexit_line:
+        print("--- kernel thread exits ---\n" + kexit_line)
     # The thread routines' counts and park's, when the unit spawned (thread_x64.h).
     tl = re.findall(r"^(?:threads: spawns|park: calls) [^\n]*$", serial, re.M)
     if tl and not park_line:
@@ -5405,6 +6395,29 @@ def main():
         if args and args != ["x64"]:
             sys.exit("qemu_smoke: --db-test is x64 only and takes only --wait")
         sys.exit(0 if db_test(wait) else 1)
+    if "--xhc" in args:
+        k = args.index("--xhc")
+        args.pop(k)
+        neg = k < len(args) and args[k] == "evro"
+        if neg:
+            args.pop(k)
+        disk = args.pop(k) if not neg and k < len(args) and args[k] in XHC_DISK_MK else None
+        wneg = disk == "fat32" and k < len(args) and args[k] == "wneg"
+        if wneg:
+            args.pop(k)
+        dom = "--domains" in args
+        if dom:
+            args.remove("--domains")
+        wait = 300.0
+        if "--wait" in args:
+            k = args.index("--wait")
+            wait = float(args[k + 1])
+            del args[k:k + 2]
+        if args != ["x64"]:
+            sys.exit("qemu_smoke: --xhc [evro | fat32 [wneg] | <disk mode: %s>] is x64 only and takes only --domains and "
+                     "--wait" % " | ".join(m for m in XHC_DISK_MK if m != "fat32"))
+        xhc_setup(dom, disk, wneg)
+        sys.exit(0 if xhc_test(wait, neg, dom) else 1)
     if "--snoop-control" in args:
         global SNOOP_CONTROL
         SNOOP_CONTROL = True
@@ -5452,6 +6465,13 @@ def main():
             args.remove(flag)
     if GC_VERIFY and gc_dump:
         sys.exit("qemu_smoke: --gc-verify* and --gc-dump need different images")
+    if "--gc-allcpu" in args:
+        global GC_ALLCPU
+        k = args.index("--gc-allcpu")
+        if k + 1 >= len(args) or args[k + 1] not in ("1", "2") or GC_VERIFY != "any":
+            sys.exit("qemu_smoke: --gc-allcpu 1|2 goes with --gc-verify")
+        GC_ALLCPU = int(args[k + 1])
+        del args[k:k + 2]
     board = "--board-check" in args
     if board:
         args.remove("--board-check")
@@ -5486,7 +6506,7 @@ def main():
     global IR_BLOCKING
     global FW_QI_TEST
     global END_HOLD_TEST
-    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, K7BR_PROBE, FR_NEG, K7_NEG, K5_HANDOFF, K7B, GLIVE_ROW, GLIVE_NEG
+    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, K4_SLAB_STRICT, K7BR_PROBE, FR_NEG, K7_NEG, K5_HANDOFF, K7B, GLIVE_ROW, GLIVE_NEG, GLIVE_W
     global CARVE_NEG, FRAME_PERM_NEG, HEAP_TIME, STAT_NEG
     global PAIR_NEG
     global K10_SLOT_FAULT, DOM_NEG, HEAL_FAULT, HEAL_NEG, HEAL_TEST, HEAL_DRILL, HEAL_DRILL_COUNTS, HEAL_NEG_RAW, HEAL_T20, HEAL_NEG_ROUND, HEAL_TIMING
@@ -5718,14 +6738,18 @@ def main():
         k = args.index("--glive-row")
         args.pop(k)
         GLIVE_ROW = int(args.pop(k))
-        if GLIVE_ROW not in (1, 2, 3, 4):
-            sys.exit("qemu_smoke: --glive-row 1, 2, 3 or 4")
+        if GLIVE_ROW not in (1, 2, 3, 4, 5, 6, 7, 8):
+            sys.exit("qemu_smoke: --glive-row 1..8")
+    if "--glive-w" in args:
+        k = args.index("--glive-w")
+        args.pop(k)
+        GLIVE_W = int(args.pop(k))
     if "--glive-neg" in args:
         k = args.index("--glive-neg")
         args.pop(k)
         GLIVE_NEG = int(args.pop(k))
-        if GLIVE_NEG not in (1, 2) or not GLIVE_ROW:
-            sys.exit("qemu_smoke: --glive-neg 1 or 2, after --glive-row")
+        if GLIVE_NEG not in (1, 2, 3) or not GLIVE_ROW:
+            sys.exit("qemu_smoke: --glive-neg 1, 2 or 3, after --glive-row")
     if "--k7b" in args:  # with --dom-test 3: the K7B image (build.sh K7B; 1 on, 2..10 its variants)
         k = args.index("--k7b")
         args.pop(k)
@@ -5936,6 +6960,12 @@ def main():
         k = args.index("--park-calls")
         PARK_CALLS = int(args[k + 1], 0)
         del args[k:k + 2]
+    global KERNEL_EXITS
+    if "--kernel-exits" in args:
+        k = args.index("--kernel-exits")
+        v = args[k + 1] if k + 1 < len(args) else ""
+        KERNEL_EXITS = "+" if v == "+" else int(v, 0)
+        del args[k:k + 2]
     global DRIVE, DRIVE_MIN_STOPS, DRIVE_NO_END, DRIVE_MIN_MID, DRIVE_NO_MID, DRIVE_SP_LIE
     global DRIVE_STEP, DRIVE_MIN_STEPS, DRIVE_TF_LEAK, SCHED_DRIVE, SCHED_MIN_BLOCKS, SCHED_NO_REDRIVE
     for flag, name in (("--sched-drive", "SCHED_DRIVE"), ("--sched-no-redrive", "SCHED_NO_REDRIVE")):
@@ -6017,14 +7047,39 @@ def main():
     if "--phase-eager" in args:
         args.remove("--phase-eager")
         PHASE_EAGER = True
+    if "--phase-scale" in args:
+        args.remove("--phase-scale")
+        globals()["PHASE_SCALE"] = True
     if "--phase-c3a" in args:
         args.remove("--phase-c3a")
         globals()["PHASE_C3A"] = True
         globals()["PHASE_MIN_MID"] = 1
+    if "--phase-spin" in args:
+        args.remove("--phase-spin")
+        globals()["PHASE_SPIN"] = True
+    if "--phase-rf" in args:
+        args.remove("--phase-rf")
+        globals()["PHASE_RF"] = True
+    for flag, name, conv in (("--phase-rf-frac", "PHASE_RF_FRAC", int), ("--phase-rf-neg", "PHASE_RF_NEG", str),
+                             ("--phase-rf-burst-us", "PHASE_RF_BURST_US", int),
+                             ("--phase-rf-min-picks", "PHASE_RF_MIN_PICKS", int)):
+        if flag in args:
+            k = args.index(flag)
+            globals()[name] = conv(args[k + 1])
+            del args[k:k + 2]
     if "--phase-min-mid" in args:
         k = args.index("--phase-min-mid")
         globals()["PHASE_MIN_MID"] = int(args[k + 1])
         del args[k:k + 2]
+    if "--phase-round-delay-us" in args:
+        k = args.index("--phase-round-delay-us")
+        globals()["PHASE_ROUND_DELAY_US"] = int(args[k + 1])
+        del args[k:k + 2]
+        if not 1 <= PHASE_ROUND_DELAY_US <= 100000:
+            sys.exit("qemu_smoke: --phase-round-delay-us 1 to 100000")
+    if "--phase-shapes" in args:
+        args.remove("--phase-shapes")
+        globals()["PHASE_SHAPES"] = True
     for flag, name in (("--phase-flips", "PHASE_FLIPS"), ("--phase-flip-us", "PHASE_FLIP_US")):
         if flag in args:
             k = args.index(flag)
@@ -6040,8 +7095,8 @@ def main():
         k = args.index("--phase-colours-neg")
         globals()["PHASE_COLOURS_NEG"] = args[k + 1] if k + 1 < len(args) else ""
         del args[k:k + 2]
-        if PHASE_COLOURS_NEG not in ("colour_end", "no_mask_flip", "narrow_range"):
-            sys.exit("qemu_smoke: --phase-colours-neg colour_end, no_mask_flip or narrow_range")
+        if PHASE_COLOURS_NEG not in PHASE_COLOURS_NEG_LINE or PHASE_COLOURS_NEG == "fs_colour":
+            sys.exit("qemu_smoke: --phase-colours-neg colour_end, no_mask_flip, narrow_range, skip_running, ack_late or mask_gen")
     if "--phase-neg" in args:
         k = args.index("--phase-neg")
         PHASE_NEG = args[k + 1] if k + 1 < len(args) else ""
@@ -6061,9 +7116,9 @@ def main():
         globals()["PHASE_MIN_RESIDUE"] = int(args[k + 1])
         del args[k:k + 2]
     if (PHASE_NEG or PHASE_MIN_FLIPS != 1 or PHASE_MIN_ARMED != 0 or PHASE_FLIPS != 64 or PHASE_FLIP_US != 1000 or
-            PHASE_EAGER) and not PHASE:
-        sys.exit("qemu_smoke: --phase-neg, --phase-min-flips, --phase-min-armed, --phase-flips, --phase-flip-us and "
-                 "--phase-eager need --phase")
+            PHASE_EAGER or PHASE_SCALE) and not PHASE:
+        sys.exit("qemu_smoke: --phase-neg, --phase-min-flips, --phase-min-armed, --phase-flips, --phase-flip-us, "
+                 "--phase-eager and --phase-scale need --phase")
     if PHASE_NEG in ("eager_skip", "eager_miss") and not PHASE_EAGER:
         sys.exit("qemu_smoke: --phase-neg eager_skip and eager_miss go with --phase-eager")
     if PHASE and not (DRIVE == "never" if PHASE_NEG == "o3_midblock" else
@@ -6075,10 +7130,18 @@ def main():
                  " and ".join(PHASE_NEG_ALWAYS_ONLY) + " with --drive)")
     if PHASE_NEG == "c3a_skip" and not PHASE_C3A:
         sys.exit("qemu_smoke: --phase-neg c3a_skip goes with --phase-c3a")
+    if PHASE_SPIN and (not PHASE or X64_CPUS < 2):
+        sys.exit("qemu_smoke: --phase-spin needs --phase and --smp 2 or more (the spin is on a CPU other than the flipper's)")
+    if (PHASE_RF_FRAC != 8 or PHASE_RF_BURST_US or PHASE_RF_NEG or PHASE_RF_MIN_PICKS != 1) and not PHASE_RF:
+        sys.exit("qemu_smoke: --phase-rf-frac, --phase-rf-burst-us, --phase-rf-neg and --phase-rf-min-picks go with --phase-rf")
+    if PHASE_RF and (DRIVE != "in-cycle" or PHASE_NEG or not PHASE):
+        sys.exit("qemu_smoke: --phase-rf goes with --phase and --drive-in-cycle, without --phase-neg")
     if PHASE_C3A and X64_CPUS < 2:
         sys.exit("qemu_smoke: --phase-c3a needs --smp 2 or more (at --smp 1 no unit thread is running at a flip)")
     if PHASE_MIN_RESIDUE and DRIVE != "in-cycle":
         sys.exit("qemu_smoke: --phase-min-residue goes with --drive-in-cycle")
+    if (PHASE_ROUND_DELAY_US or PHASE_SHAPES) and not (PHASE and DRIVE == "in-cycle"):
+        sys.exit("qemu_smoke: --phase-round-delay-us and --phase-shapes go with --phase and --drive-in-cycle")
     if "--dtime-min-wakes" in args:
         k = args.index("--dtime-min-wakes")
         globals()["DTIME_MIN_WAKES"] = int(args[k + 1])
@@ -6122,7 +7185,42 @@ def main():
         args.remove("--drive-sp-lie")
         if DRIVE is None or DRIVE_NO_END or DRIVE_NO_MID:
             sys.exit("qemu_smoke: --drive-sp-lie needs a --drive* image, alone")
-    global TLB_TEST, TLB_NEG, HEAP_TEST, HEAP_NEG
+    global TLB_TEST, TLB_NEG, HEAP_TEST, HEAP_NEG, HEAP_ROUNDS0, HEAP_RUN_STORM, HEAP_RELEASE_WAIT, BLOCK_KB, HEAP_MAXRUN
+    global HEAP_RELEASE
+    if "--heap-release" in args:
+        args.remove("--heap-release")
+        HEAP_RELEASE = True
+        if "--heap-test" not in args or any(a in args for a in ("--heap-run-storm", "--heap-rounds0", "--heap-maxrun",
+                                                                  "--heap-fill")):
+            sys.exit("qemu_smoke: --heap-release (with --heap-test, alone but for --heap-neg credit_twice)")
+    for flag, mode in (("--heap-maxrun", 1), ("--heap-fill", 2)):
+        if flag in args:
+            args.remove(flag)
+            if HEAP_MAXRUN or "--heap-test" not in args or any(
+                    a in args for a in ("--heap-run-storm", "--heap-rounds0", "--heap-neg")):
+                sys.exit("qemu_smoke: %s (with --heap-test, alone)" % flag)
+            HEAP_MAXRUN = mode
+    if "--heap-release-wait" in args:
+        args.remove("--heap-release-wait")
+        HEAP_RELEASE_WAIT = True
+        if "--heap-run-storm" not in args or "--heap-neg" in args:
+            sys.exit("qemu_smoke: --heap-release-wait (with --heap-run-storm, no --heap-neg)")
+    if "--block-kb" in args:
+        k = args.index("--block-kb")
+        args.pop(k)
+        BLOCK_KB = int(args.pop(k)) if k < len(args) and args[k] in ("512", "1024", "2048") else 0
+        if BLOCK_KB == 0:
+            sys.exit("qemu_smoke: --block-kb 512, 1024 or 2048")
+    if "--heap-run-storm" in args:
+        args.remove("--heap-run-storm")
+        HEAP_RUN_STORM = True
+        if "--heap-test" not in args:
+            sys.exit("qemu_smoke: --heap-run-storm (with --heap-test)")
+    if "--heap-rounds0" in args:
+        args.remove("--heap-rounds0")
+        HEAP_ROUNDS0 = True
+        if "--heap-test" not in args:
+            sys.exit("qemu_smoke: --heap-rounds0 (with --heap-test)")
     if "--heap-test" in args:
         args.remove("--heap-test")
         HEAP_TEST = True
@@ -6132,6 +7230,10 @@ def main():
         HEAP_NEG = args.pop(k) if k < len(args) else ""
         if not HEAP_TEST or HEAP_NEG not in HEAP_NEGS:
             sys.exit("qemu_smoke: --heap-neg " + ", ".join(HEAP_NEGS) + " (with --heap-test)")
+        if (HEAP_NEG == "credit_twice" and not HEAP_RELEASE) or (HEAP_RELEASE and HEAP_NEG != "credit_twice"):
+            sys.exit("qemu_smoke: --heap-neg credit_twice needs --heap-release, and --heap-release takes no other --heap-neg")
+        if HEAP_NEG == "release_head_first" and (not HEAP_RUN_STORM or BLOCK_KB == 256):
+            sys.exit("qemu_smoke: --heap-neg release_head_first needs --heap-run-storm and --block-kb > 256")
     if "--tlb-test" in args:
         k = args.index("--tlb-test")
         args.pop(k)
@@ -6200,7 +7302,10 @@ def main():
         args.remove("--mtrr-refuse")
         MTRR_REFUSE = True
         MTRR_CHECK = True
-    global COLOURS, COLOUR_NEG, IRM_NEG, KABI_COLOUR_TEST, KABI_COLOUR_NEG, BD5_NEG, IDLE_NEG, COLOUR1_FLOOR
+    global COLOURS, COLOUR_NEG, IRM_NEG, KABI_COLOUR_TEST, KABI_COLOUR_NEG, BD5_NEG, IDLE_NEG, COLOUR1_FLOOR, LVB_RAW_TEST
+    if "--lvb-raw-test" in args:
+        args.remove("--lvb-raw-test")
+        LVB_RAW_TEST = True
     if "--colour1-floor" in args:
         k = args.index("--colour1-floor")
         COLOUR1_FLOOR = int(args[k + 1], 0)
@@ -6282,11 +7387,23 @@ def main():
     if "--domgc-bump-neg" in args:
         args.remove("--domgc-bump-neg")
         DOMGC_BUMP_NEG = True
-    for flag in ("--gc-marker-test", "--gc-loadpass-neg", "--gc-loadmaps-neg", "--kabi-nodom-neg", "--gc-pairs-use-test"):
+    if "--gc-marker-test" in args and "--gc-marker-image" in args:
+        sys.exit("qemu_smoke: --gc-marker-test and --gc-marker-image are two images; give one")
+    global MARKER_NEG
+    if "--marker-neg" in args:
+        i = args.index("--marker-neg")
+        if i + 1 >= len(args) or args[i + 1] not in ("1", "2", "3", "4", "5", "6", "7", "8", "9") or "--gc-marker-image" not in args:
+            sys.exit("qemu_smoke: --marker-neg 1-9 goes with --gc-marker-image")
+        MARKER_NEG = int(args[i + 1])
+        del args[i:i + 2]
+    for flag in ("--gc-marker-test", "--gc-marker-image", "--gc-loadpass-neg", "--gc-loadmaps-neg", "--kabi-nodom-neg",
+                 "--gc-pairs-use-test"):
         if flag in args:
             args.remove(flag)
             if flag == "--gc-marker-test":
-                GC_MARKER_TEST = True
+                GC_MARKER_TEST = 1
+            elif flag == "--gc-marker-image":
+                GC_MARKER_TEST = 2
             elif flag == "--gc-loadpass-neg":
                 GC_LOADPASS_NEG = True
             elif flag == "--gc-loadmaps-neg":
@@ -6328,4 +7445,17 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if ACCEL != "kvm":
+        main()
+    else:
+        print("qemu_smoke: " + KVM_TAG, flush=True)
+        _code = 1
+        try:
+            main()
+            _code = 0
+        except SystemExit as e:
+            _code = e.code
+            raise
+        finally:
+            _rc = 0 if _code in (None, 0) else _code if isinstance(_code, int) else 1
+            print("qemu_smoke result: %s (rc %d) [%s]" % ("PASS" if _rc == 0 else "FAIL", _rc, KVM_TAG), flush=True)

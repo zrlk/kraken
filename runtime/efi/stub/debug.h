@@ -239,4 +239,54 @@ void HeapzEnd();
 #define KRAKEN_HID_MBOX_EXIT()
 #endif
 
+// GC_MARKER_TEST=2 (build.sh, the marker's test image): the mark bitmap's setup
+// right after HeapSetup (stub_x64.cc SetupHeap; marker_x64.h); otherwise empty.
+#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+void MarkBitmapInit();
+#define KRAKEN_MARK_INIT() MarkBitmapInit()
+#else
+#define KRAKEN_MARK_INIT() ((void)0)
+#endif
+
+// The heal's mark mode (build.sh KRAKEN_HEAL_MARK: GC_MARKER_TEST=2 with COLOURS=1, DOMAINS=0;
+// heal_mark_x64.h): the mark-mode heal's setup right after HeapSetup (stub_x64.cc SetupHeap),
+// Place's TAMS record (runtime_x64.cc, Place, interrupts masked) and heal_raw_selftest's mark checks
+// (HEAL_SELFTEST=1); otherwise empty. heap_x64's take hook (KRAKEN_HEAL_MARK_TAKE) is heap_x64.h's: it
+// expands in trusted code, so it is defined in a trusted file.
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+void HealMarkSetup(uint32_t cpus);
+void HealMarkPlace();
+void HealMarkSelfTest(uint64_t good, uint64_t bad);
+#define KRAKEN_HEAL_MARK_INIT(cpus) HealMarkSetup(cpus)
+#define KRAKEN_HEAL_MARK_PLACE() HealMarkPlace()
+#define KRAKEN_HEAL_MARK_SELFTEST(good, bad) HealMarkSelfTest(good, bad)
+#else
+#define KRAKEN_HEAL_MARK_INIT(cpus) ((void)0)
+#define KRAKEN_HEAL_MARK_PLACE() ((void)0)
+#define KRAKEN_HEAL_MARK_SELFTEST(good, bad) ((void)0)
+#endif
+
+// GC_MARKER_TEST=2: the allocation colour's hooks in Place, HeapCpuNewBlock,
+// HeapCpuRun and SccRtAlloc (runtime_x64.cc; marker_colour_x64.cc).
+// Each sits on an existing line; elsewhere each is today's expression or empty.
+#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+struct AllocBlock;  // x64.h
+uint64_t MarkPlaceLim(AllocBlock* b, uint64_t start, uint64_t end, uint64_t cur);
+void MarkReclamp(AllocBlock* b);
+void MarkNewGroup(uint64_t g, uint64_t bytes);
+void MarkIrqRestore(uint64_t fl);
+void MarkBirth(uint64_t base, uint64_t fl);
+#define KRAKEN_MARK_PLACE_LIM(b, start, end, cur) MarkPlaceLim(b, start, end, cur)
+#define KRAKEN_MARK_RECLAMP(b) MarkReclamp(b);
+#define KRAKEN_MARK_NEW_GROUP(g, bytes) MarkNewGroup(g, bytes);
+#define KRAKEN_MARK_IRQ_RESTORE(fl) MarkIrqRestore(fl)
+#define KRAKEN_MARK_BIRTH(base, fl) MarkBirth(base, fl);
+#else
+#define KRAKEN_MARK_PLACE_LIM(b, start, end, cur) OrdLoad64(&(b)->lim)
+#define KRAKEN_MARK_RECLAMP(b)
+#define KRAKEN_MARK_NEW_GROUP(g, bytes)
+#define KRAKEN_MARK_IRQ_RESTORE(fl) IrqRestore(fl)
+#define KRAKEN_MARK_BIRTH(base, fl)
+#endif
+
 #endif  // KRAKEN_EFI_DEBUG_H_

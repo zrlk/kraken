@@ -21,6 +21,7 @@
 #include <stddef.h>  // clang's own header: offsetof
 
 #include "debug.h"
+#include "heap_x64.h"  // HeapSBase
 #include "ord_x64.h"
 #include "runtime_x64.h"
 #include "thread_x64.h"
@@ -89,8 +90,8 @@ KRAKEN_SCC_ABI void HedgeSelfTestMain(SccTcb*, const SccStartBlock*) {
   init(tcb);
 #else
   const uint64_t entry = reinterpret_cast<uint64_t>(&Child);
-  // A heap address (this CPU's small-object slab): not a slot's TCB.
-  uint64_t heap = readgsqword(offsetof(Cpu, small_alloc_slab));
+  // A heap address (S's base, heap_x64.h): not a slot's TCB.
+  uint64_t heap = HeapSBase();
   Check(spawn(heap, heap + 0x4000, entry, 0, 0, 0) == -1, "spawn of a heap address returns -1");
   reserve();
   uint64_t tcb = alloc_tcb(kHeader, 1);

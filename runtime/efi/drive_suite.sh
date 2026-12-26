@@ -9,7 +9,7 @@
 #          runtime/efi/drive_suite.sh [CASE...]
 #
 #   UNITS       a directory with the raw units spin2, spin5, spin7 and grow3, each
-#               `scc --host raw` output linked with Scc/Test/elf/raw.ld (not built here).
+#               `scc --host raw` output linked with Scc/Test/rtl/board/raw.ld (not built here).
 #               spinN runs N compute threads and exits with 2N+3; grow3 runs threads whose
 #               recursion grows their stacks through morestack and exits with 1152288000.
 #   QEMU_WRAP   a command put in front of each qemu_smoke.py run (for example a lock that

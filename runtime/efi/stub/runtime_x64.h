@@ -251,7 +251,7 @@ static_assert(sizeof(SccKabi) == 8 * kSccKabiSlotCount);
 
    Layout: a section `.scc_kabi`, 4 KiB aligned and 4 KiB long, the first
    thing in the unit's writable segment: at the granule after `.rodata`,
-   before `.data` (Scc/Test/elf/raw.ld). Word 0 is the magic "SCCKABI1" (the
+   before `.data` (Scc/Test/rtl/board/raw.ld). Word 0 is the magic "SCCKABI1" (the
    bytes S C C K A B I 1 in memory order), word 1 the number of slots the
    unit uses, both written by the compiler; words 2.. are the routine
    addresses in SccKabiSlot order, zero in the file.
@@ -291,13 +291,19 @@ bool CheckUnitKabi(const SccUnitKabi* table);
 void FillUnitKabi(SccUnitKabi* table);
 
 /* The heap budget: HEAP_MB MiB (build.sh) of objects, scc's heapBytes, with
-   no counter. scc_rt_alloc moves its CPU's slab by 16 bytes per source unit
-   u, as scc's allocator moves its arena's cursor (in a raw unit scc drops its
-   own runtime data and calls the kernel's scc_rt_alloc), so the slabs are the
-   budget: the BSP's slab is HEAP_MB less the APs' early slabs, each AP's
-   slab its own share (stub_x64.cc, HeapCarveApSlabs), and 16u past a slab's
-   limit is scc's heap abort. Device memory has its own budget, the pool
-   (DEVMEM_POOL_MB, devmem_x64.h). */
+   no counter. scc_rt_alloc moves its CPU's block cursor by 16 bytes per
+   source unit u, as scc's allocator moves its arena's cursor (in a raw unit
+   scc drops its own runtime data and calls the kernel's scc_rt_alloc), within
+   the CPU's allowance (heap_budget_x64.h: per-CPU charge words summed at each
+   refill). A refill the budget refuses is scc's heap abort, early by at most
+   the allowances other CPUs hold, never late; so is S having no free group. Device memory
+   has its own budget, the pool (DEVMEM_POOL_MB, devmem_x64.h). */
+/* This CPU's next block (heap_x64.h): retires the current one (for an object
+   taking `need` bytes; HeapRetire counts a retire with room for it), takes
+   the next group and publishes it in Cpu's bounds and the AllocBlock. False
+   (no block now) when S has no free group. SccRtAlloc's refill; the
+   self-tests. */
+bool HeapCpuNewBlock(uint64_t need);
 /* scc_rt_alloc (slot 0) in images without DOMAINS: runtime.asm's
    SccRtAllocFast, scc_rt_alloc's usual case with no call (the checks, the
    bump, the zeroing and the header), which goes on to the C++ SccRtAlloc
@@ -967,8 +973,8 @@ void ColourInitMask(SccTcb* t);  // colours_x64.cc: t's bad mask := kInitialBadM
 #if defined(KRAKEN_GC_VERIFY) && KRAKEN_GC_VERIFY
 /* Rule BD5 (c) at dispatch (colours_x64.cc): the incoming thread's good
    colour is its CPU's phase (the current one; the previous one is allowed
-   only while a handshake is open, which this kernel has none of). PANICs
-   otherwise. */
+   only while a handshake is open: PHASE_COLOURS, whose c4 rule takes its
+   place, colours_x64.cc). PANICs otherwise. */
 void PhaseCheckDispatch(SccTcb* t);
 void PhaseThreadsCount(uint64_t* checked, uint64_t* bad, uint64_t* dispatches);
 #define KRAKEN_COLOUR_BD5(t) PhaseCheckDispatch(t);
@@ -1072,9 +1078,9 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t id, const SccStartBlock* start)
 #define KRAKEN_COLOUR_MAIN_ENTRY(e) (e)
 #endif
 
-/* LoadRawUnit's fill (stub_x64.cc): FillUnitKabi for a domain unit (dom: a version-2 unit, or a
-   version-3 unit with F bit 0 set); for any other unit in a DOMAINS image, gKabi with every slot
-   that a non-DOMAINS image leaves absent (38 excepted) replaced by an entry whose routine ends the
+/* LoadRawUnit's fill (stub_x64.cc): FillUnitKabi for a domain unit (dom: a version-3 unit with F
+   bit 0 set; a version-2 unit is not one); for any other unit in a DOMAINS image, gKabi with every
+   slot that a non-DOMAINS image leaves absent (38 excepted) replaced by an entry whose routine ends the
    unit with a fault frame naming the slot (KabiNoDomRoutine, runtime_x64.cc). Without DOMAINS it
    is FillUnitKabi. */
 void FillUnitKabiFor(SccUnitKabi* table, bool dom);
@@ -1117,5 +1123,38 @@ void SpawnLatSpin();
 #else
 #define KRAKEN_SPAWN_LAT_SPIN()
 #endif
+
+/* LVB_RAW_TEST=1 (build.sh, a test kernel, -lvbrawtest): CheckUnitKabi also accepts a test unit's
+   routine table, whose magic is "SCCKABT1" (scc --gc lvb --host raw --lvb-raw-test: the loaded-value
+   barrier's uncertified IR form, with the unit's own identity heal). Every other kernel refuses such a
+   unit as one with no routine table, so a test unit runs only on a kernel built for tests. */
+#if defined(KRAKEN_LVB_RAW_TEST) && KRAKEN_LVB_RAW_TEST
+constexpr uint64_t kSccUnitKabiMagicTest = 0x315442414b434353ull;  // "SCCKABT1"
+#define KRAKEN_KABI_MAGIC_OK(t) ((t)->magic == kSccUnitKabiMagic || (t)->magic == kSccUnitKabiMagicTest)
+#else
+#define KRAKEN_KABI_MAGIC_OK(t) ((t)->magic == kSccUnitKabiMagic)
+#endif
+
+/* The per-CPU blocks' budget, at the end so that no PANIC line above moves.
+   HeapCpuRun: a run for an object above kRunThreshold, the budget charged
+   exactly need first (heap_budget_x64.h), then HeapAllocRun; 0 (the heap
+   abort) if either refuses, with nothing kept. HeapPreemptGuard: at a
+   preemption (thread_x64.cc), a kernel-code thread with rip inside
+   SccRtAllocFast has a bump in flight, which the give-back at the switch
+   would race: a PANIC. HeapBudgetGiveBack: heap_budget_x64.h (the switch and
+   the idle sites call it). */
+uint64_t HeapCpuRun(uint64_t need);
+void HeapPreemptGuard(uint64_t kernel_code, uint64_t rip);
+void HeapBudgetGiveBack();
+/* At setup (stub_x64.cc, SetupHeap; untrusted): a warning line when HEAP_MB is
+   below 4 blocks per CPU. The heap still runs: the budget is the allowances,
+   not S's groups. */
+void HeapBudgetWarn(uint64_t heap_bytes, uint32_t cpus);
+
+/* A retired block's group or a whole run that nothing refers to, back to
+   free and its charge back to its owner's word: HeapReleaseGroup, then (only
+   if it freed) HeapBudgetCreditGroup, interrupts masked. The groups freed,
+   0 if refused. */
+uint64_t HeapReclaimGroup(uint64_t base);
 
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_

@@ -307,6 +307,15 @@ static inline void ApicWrite(volatile uint32_t* lapic, uint32_t reg, uint32_t va
 /// by dense index (Cpu::index).
 constexpr uint32_t kMaxCpus = 256;
 
+/* A CPU's allocation block (Cpu::alloc_block): cur, the next free byte, and
+   lim, one past the last; [cur, lim) is zero. One cache line each, so that
+   no other CPU's writes share it. */
+struct alignas(64) AllocBlock {
+  uint64_t cur, lim;
+  uint64_t spare[6];
+};
+static_assert(sizeof(AllocBlock) == 64, "one line per block");
+
 struct Cpu {
   /// The top of this cpu's kernel stack.
   uint64_t stack_top;
@@ -327,14 +336,17 @@ struct Cpu {
   /// This cpu's (initial xAPIC) APIC id: for interrupt destinations only,
   /// never an index.
   uint32_t lapic_id;
-  /// The current small alloc slab pointer.
-  uint8_t* small_alloc_slab;
-  /// One past the end of the small alloc slab.
-  uint8_t* small_alloc_slab_limit;
-  /// The first byte of the small alloc slab: what the allocator has handed
-  /// out is [small_alloc_slab_start, small_alloc_slab) (the GC dump's heap
-  /// range, gctab_x64.cc).
-  uint8_t* small_alloc_slab_start;
+  /// This cpu's allocation block (stub_x64.cc, gAllocBlocks: one cache
+  /// line per CPU, lower-half shared memory): its cur and lim are the one
+  /// cursor every allocator bumps (runtime.asm's fast path, SccRtAlloc).
+  /// Later unit code bumps it too, so the kernel checks it against the
+  /// bounds below before it trusts it (HeapBlockOk).
+  struct AllocBlock* alloc_block;
+  /// The block's kernel bounds: [block_start, block_end), the group of S the
+  /// CPU holds (heap_x64.h); both 0 until its first allocation takes one.
+  /// Written by this CPU only; not unit-visible.
+  uint8_t* block_end;
+  uint8_t* block_start;
   /// The scheduler's per-CPU state (thread_x64.h). Touched with interrupts
   /// masked on this CPU, but for wake_head, resched and wake_pushes, which
   /// unpark changes from thread or handler context (runtime_x64.cc,
@@ -577,6 +589,30 @@ struct Cpu {
   /// also read by the flipper (OrdLoad64).
   uint64_t phase_defer_gen, residue_n;
   const void* residue_cur;
+  /// PhaseFlip's progress bound (phase_x64.cc, the file's end): the progress clock (TSC
+  /// ticks of service while armed or pending, at most a slice per event), the last event's TSC, the
+  /// queued count at the start, the joins and the dispatch count at the last start or reset, the
+  /// dispatch count, and this CPU's tick (thread_x64.cc, PhaseTickLink). Written only by this CPU,
+  /// interrupts masked; all but wd_last and wd_tick also read by the flipper (OrdLoad64).
+  uint64_t wd_p, wd_last, wd_q0, wd_j0, wd_disp0, wd_disp;
+  TimerEntry wd_tick;
+#endif
+#if defined(KRAKEN_PHASE_RESIDUE_FIRST) && KRAKEN_PHASE_RESIDUE_FIRST
+  /// PHASE_RESIDUE_FIRST (phase_x64.cc, at its end): the CPU's
+  /// list of residue threads to pick out of turn (SccTcb*, head and tail, linked through
+  /// kernel_spare2) and its length; the thread it runs out of turn now (or null), the run's
+  /// start, its armed hard stop (TSC) and whether that stop fired, and preempt_wake at its pick;
+  /// the token bucket (TSC ticks; negative: an overrun's debt) and its last refill; the
+  /// independent check's total out-of-turn ticks S and least X = FRAC*S - now over the
+  /// switch-ins (rf_m_set once taken); the pending period (phase_defer_gen) the run count
+  /// rf_pp_n belongs to; the start of the residue thread's run (its D); picks refused in a row.
+  /// All written and read only by this CPU, interrupts masked.
+  void* rf_head;
+  void* rf_tail;
+  const void* rf_cur;
+  int64_t rf_tokens, rf_m;
+  uint64_t rf_n, rf_start, rf_stop_at, rf_expired, rf_wake0, rf_last, rf_s, rf_m_set;
+  uint64_t rf_pp_gen, rf_pp_n, rf_rstart, rf_refused_row;
 #endif
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   /// DOMAINS (thread_x64.cc, Reap): set when a reap on this CPU took the live-thread count to 0

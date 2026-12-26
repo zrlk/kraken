@@ -33,7 +33,9 @@ torn value or a SIGBUS is a finding, or "fault", where Kraken stops the program 
 claims nothing, so a torn value or a SIGBUS is information, not a finding. The row is
 x86 for x86-64, and lse2 or base for AArch64, read from the results' machine record
 (the cpuinfo feature uscat = FEAT_LSE2). Kraken's own verdicts from a rule-H build are
-used when the record has them ("kraken_h"); until then it says "pending H", and a
+used when the record has them ("kraken_h": from a rule-H build, gen_extra.py --kraken-h, or derived from
+the model's atomicOK without running Kraken, ../../litmus-extra/gen/derive_kraken_h.py, which says so in
+the record and in each line); until then it says "pending H", and a
 torn value or SIGBUS is a finding on every row (against the Kraken binary that
 produced the states, which makes every access one event): it becomes information
 only when Kraken H's recorded verdict for the row is a fault.
@@ -253,6 +255,7 @@ def ruleh_outcome(test, k, res, widths):
         if got == "fault" and verdict == STU:
             got = STU
         kh_text = f"Kraken H ({kh.get('kraken_rev', '?')[:8]}): {got}" + ("" if got == verdict else f" (the spec says {verdict})")
+        kh_text += f" [{kh['source']}]" if kh.get("source") else ""
         verdict = got
         allowed_src = kh[row].get("states") or k["states"]
     else:
@@ -509,8 +512,9 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
     if ruleh:
         p()
         p(f"(4) RULE-H SEPARATING TESTS: {len(ruleh)} ({sum(k == 'finding' for k, _ in ruleh)} with findings, listed in (1) "
-          "too; while Kraken H is pending every tear or SIGBUS is a finding against base; once a rule-H build "
-          "says fault for the row, it is information)")
+          "too; while Kraken H is pending every tear or SIGBUS is a finding against base; once Kraken H's "
+          "verdict for the row is recorded (a rule-H build's, or derived from the model's atomicOK) and says "
+          "fault, it is information)")
         for kind, line in ruleh:
             p(f"  {'FINDING ' if kind == 'finding' else ''}rule-H separating {line}")
     return len(findings)
@@ -614,7 +618,13 @@ def selftest_ruleh(states_json):
     if not rh:
         print("SELFTEST rule-H: no rule-H tests in the states files")
         return False
-    ok_pending = selftest_ruleh_phase(states_json, rh, pending=True)
+    # Kraken H pending: the records' kraken_h set back to "pending H"
+    pend = {"tests": {t: (dict(r, ruleh=dict(r["ruleh"], kraken_h="pending H")) if r.get("ruleh") else r)
+                      for t, r in kraken.items()}}
+    ok_pending = selftest_ruleh_phase(pend, rh, pending=True)
+    # Kraken H as recorded in the states files (derive_kraken_h.py: from the model's atomicOK), if recorded
+    recorded = all(isinstance(kraken[t]["ruleh"].get("kraken_h"), dict) for t in rh)
+    ok_recorded = selftest_ruleh_phase(states_json, rh, pending=False) if recorded else True
     # the same with Kraken H filled in from the spec (fault rows fault, one-event rows keep the states)
     filled = {"tests": {}}
     for t, r in kraken.items():
@@ -625,6 +635,8 @@ def selftest_ruleh(states_json):
                  for row, v in r["ruleh"]["h"].items()}, kraken_rev="selftest"))
         filled["tests"][t] = r
     ok_filled = selftest_ruleh_phase(filled, rh, pending=False)
+    ok_filled = ok_filled and ok_recorded
+    print(f"  Kraken H in the states files: {'recorded, checked as a third phase' if recorded else 'pending H'}")
     print(f"SELFTEST rule-H {'PASS' if ok_pending and ok_filled else 'FAIL'}: {len(rh)} rule-H separating tests on an x86 "
           "and an LSE2 AArch64 machine, 8 torn/SIGBUS injections: Kraken H pending, all 8 are findings (against base); "
           "Kraken H recorded, 3 are findings (a tear on a one-event row, two tears on strict-until-tested rows) and "

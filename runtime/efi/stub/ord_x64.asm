@@ -1312,3 +1312,14 @@ LendPublish:
   lock cmpxchg [rdi], rcx
   jnz .again
   ret
+
+; SlotWindowMark() -> rax: the slot window's high-water mark (gSlotWindowBounds + 8), the one reader of
+; the mark outside the slot tests (DOMAINS, the kill's hand-off walk, domain_x64.cc). One MOV, so a
+; caller's later reads of a TCB below it come after it (reads are not reordered with other reads, as for
+; IsSlotTcb above). Its only writer is SlotChunkPublish (smp_ord_x64.asm), which stores it
+; once the chunk's pages are mapped, so every slot below it is mapped; a slot a CPU's cache holds reads
+; state 0. At the file's end, so that no line above moves.
+        global SlotWindowMark
+SlotWindowMark:
+  mov rax, [rel gSlotWindowBounds + 8]
+  ret

@@ -693,7 +693,7 @@ DomResult DomKill(DomRecord* auth, DomRecord* d, SccTcb* self) {
   WalkSubtree(d, EpochOne);
   GiveUnlock();
   Xadd64(&gK5KillStat[StatCpu()].kills, 1); KRAKEN_K6_KILL_RETURN(d)
-  if (self != nullptr) DomFetchAnd64(&self->kernel_spare2[kDomFlagsWord], ~kDomInKill);
+  if (self != nullptr) DomFetchAnd64(&self->kernel_spare2[kDomFlagsWord], ~kDomInKill); DomKillHandOffWalk(self);  // unconditional
   // 5 is lazy (thread_x64.cc). Self-kill, or a killer inside the
   // subtree: the caller parks as a victim and never returns.
   if (self != nullptr && DomDoomed(self)) {
@@ -740,7 +740,7 @@ void DomKillReport() {
   DisplayString(", self-kills ");
   DisplayUint64(K5KillSum(&K5KillStat::self_kills));
   DisplayString("\n");
-  DomThreadKillReport();
+  DomThreadKillReport(); DomKillWalkReport();
 }
 
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST
@@ -1408,4 +1408,60 @@ DomRecord* DomTestRecordInLastFrame(uint64_t creator) {
   return r != nullptr && a - DomFrameBase(n - 1) < kFrameBytes ? r : nullptr;
 }
 #endif
+#endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* The kill's hand-off walk (domain_x64.h). At the file's end, so that no line above moves. The mark is
+   read by the one asm reader (SlotWindowMark: one MOV, so the TCB reads below come after it: x86 does not
+   reorder reads with other reads; its writer SlotChunkPublish raises it after the chunk is mapped, so every slot below it is
+   mapped); the base is the constant kSlotWindowBase. Counts per CPU (stat_x64.h: a locked add on the
+   caller's CPU's block; a migration only moves a count to another block). */
+extern "C" uint64_t SlotWindowMark();  // ord_x64.asm
+namespace {
+struct alignas(64) DomKillWalkStat { uint64_t walks, slots, handed, spare[5]; };
+DomKillWalkStat gDomKillWalk[kMaxCpus];
+}  // namespace
+// None handed (the walk only counts the victims it would hand off): GLIVE_NEG=no_kill_handoff (row a
+// hangs); K5_HANDOFF and K7B, whose self-tests hand the victims off themselves (both build only with
+// DOM_SELFTEST=3, build.sh; the K7B clause goes when K7b leaves DOM_SELFTEST=3).
+#if (!defined(KRAKEN_GLIVE_NEG) || KRAKEN_GLIVE_NEG != 3) && !(defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF) && \
+    !(defined(KRAKEN_K7B) && KRAKEN_K7B)
+#define KRAKEN_DOM_WALK_HANDS 1
+#else
+#define KRAKEN_DOM_WALK_HANDS 0
+#endif
+void DomKillHandOffWalk(const SccTcb* self) {
+  const uint64_t hi = SlotWindowMark();
+  uint64_t handed = 0;
+  for (uint64_t s = kSlotWindowBase; s < hi; s += kSlotStride) {
+    SccTcb* const t = reinterpret_cast<SccTcb*>(s + kTcbPrefix);
+    if (t == self) continue;
+    const uint64_t st = OrdLoad64(reinterpret_cast<const uint64_t*>(&t->state));
+    if (st < kThreadInit || st > kThreadBlocked || !DomDoomed(t)) continue;
+#if KRAKEN_DOM_WALK_HANDS
+    DomHandOffVictim(t);
+#endif
+    ++handed;
+  }
+  DomKillWalkStat& w = gDomKillWalk[StatCpu()];
+  Xadd64(&w.walks, 1);
+  Xadd64(&w.slots, (hi - kSlotWindowBase) / kSlotStride);
+  Xadd64(&w.handed, handed);
+}
+void DomKillWalkCounts(uint64_t out[3]) {
+  out[0] = StatSum(gDomKillWalk, &DomKillWalkStat::walks);
+  out[1] = StatSum(gDomKillWalk, &DomKillWalkStat::slots);
+  out[2] = StatSum(gDomKillWalk, &DomKillWalkStat::handed);
+}
+void DomKillWalkReport() {
+  uint64_t c[3];
+  DomKillWalkCounts(c);
+  DisplayString("domains: K5 kill walks ");
+  DisplayUint64(c[0]);
+  DisplayString(", slots read ");
+  DisplayUint64(c[1]);
+  DisplayString(KRAKEN_DOM_WALK_HANDS ? ", handed off " : ", would hand off ");
+  DisplayUint64(c[2]);
+  DisplayString("\n");
+}
 #endif

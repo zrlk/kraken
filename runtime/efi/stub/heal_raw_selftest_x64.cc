@@ -247,7 +247,7 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
     Check("t21 count mode with no logs: begun, the slot healed and written, one push counted",
           begun && r21.a == (o21 | good) && at(s21) == (o21 | good) && c21.pushes == 1 && c21.writes == 1);
   }
-  HealCycleEnd();
+  HealCycleEnd(); KRAKEN_HEAL_MARK_SELFTEST(good, bad);  // the mark-mode heal's checks (GC_MARKER_TEST=2 with COLOURS=1)
   Check("t0c after end the phase word is closed, its colour unchanged (rule C0)", !PhaseOpen() && PhaseGood() == good);
 
   if (gFailed == 0) {
@@ -295,4 +295,128 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
   }
 }
 
+#endif
+
+#if defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+// The mark-mode heal's checks (heal_mark_x64.h), after t21's End: a mark cycle over S itself
+// (HealMarkBegin's descriptor). The old objects and every slot are carved from this CPU's block
+// before the TAMS record; the young objects lie in the groups this CPU takes after it. One line per
+// check, as above (Check, the same failure count).
+#include "heap_x64.h"  // HeapSBase, kBlockBytes
+
+namespace {
+constexpr uint64_t kMarkGen = 1;  // the self-test's one generation
+
+uint64_t At(uint64_t s) { return HealLoad64(reinterpret_cast<const uint64_t*>(s)); }
+void Put(uint64_t s, uint64_t v) { HealStore64(reinterpret_cast<uint64_t*>(s), v); }
+// The mark bit of the object whose base is a (its header a - 8).
+uint64_t MarkBitOf(uint64_t a) {
+  const uint64_t k = (a - 8 - HeapSBase()) / 8;
+  return HealLoad64(&HealMarkBits()[k / 64]) >> (k % 64) & 1;
+}
+// The entries naming a in every CPU's log (the thread may move between CPUs).
+uint64_t LogEntriesOf(uint64_t a) {
+  uint64_t hits = 0;
+  for (uint64_t c = 0; c < kHealCpus; ++c) {
+    uint64_t n = 0;
+    const HealLogEntry* log = HealMarkLog(c, &n);
+    for (uint64_t i = 0; log != nullptr && i < n; ++i) hits += log[i].a == a && log[i].rec == 0 ? 1 : 0;
+  }
+  return hits;
+}
+// n bytes (16-aligned) of this CPU's block, bumped as SccRtAlloc's place would; 0 if no room.
+uint64_t Carve(uint64_t n) {
+  const uint64_t fl = IrqSaveCli();
+  AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  uint64_t cur = OrdLoad64(&b->cur);
+  const bool room = OrdLoad64(&b->lim) - cur >= n || (HeapCpuNewBlock(n) && (cur = OrdLoad64(&b->cur), true));
+  if (room) OrdStore64(&b->cur, cur + n);
+  IrqRestore(fl);
+  return room ? cur : 0;
+}
+// A new group for this CPU (HeapCpuNewBlock of a whole block, after 16 bytes of the current one so
+// that it cannot serve): its start, or 0. The Place hook runs in it.
+uint64_t FreshGroup() {
+  const uint64_t fl = IrqSaveCli();
+  AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  const uint64_t cur = OrdLoad64(&b->cur);
+  if (cur != 0 && OrdLoad64(&b->lim) - cur >= 16) OrdStore64(&b->cur, cur + 16);
+  const bool ok = HeapCpuNewBlock(kBlockBytes);
+  const uint64_t start = readgsqword(offsetof(Cpu, block_start));
+  IrqRestore(fl);
+  return ok ? start : 0;
+}
+}  // namespace
+
+void HealMarkSelfTest(uint64_t good, uint64_t bad) {
+  const uint64_t old = Carve(4096);  // old objects at old + 16 + 32i, slots from old + 2048
+  auto slot = [&](uint64_t i) { return old + 2048 + 16 * i; };
+  auto heal = [&](uint64_t i, uint64_t o) {
+    Put(slot(i), o | bad);
+    const SccRtPair r = Heal(0, slot(i), o | bad, 0);
+    return r.a == (o | good) && At(slot(i)) == (o | good);
+  };
+  HealRoundWitness();  // this thread is the only healer
+  const bool begun = HealMarkBegin(kMarkGen);
+  Check("m0 the mark cycle over S is begun (HealMarkBegin) with a block carved", old != 0 && begun && PhaseOpen());
+  const uint64_t o1 = old + 16;
+  const bool h1 = heal(0, o1);
+  HealCounts c1 = HealCountsNow();
+  Check("m1 a white old object: healed, its bit set, one log entry, one push",
+        h1 && MarkBitOf(o1) == 1 && LogEntriesOf(o1) == 1 && c1.pushes == 1 && c1.dups == 0 && c1.outside == 0);
+  const bool h2 = heal(1, o1);
+  HealCounts c2 = HealCountsNow();
+  Check("m2 the same object again: healed, a dup, no second entry",
+        h2 && LogEntriesOf(o1) == 1 && c2.dups == 1 && c2.pushes == 1);
+  const uint64_t outside = reinterpret_cast<uint64_t>(&gFailed) & ~uint64_t{15};
+  const bool h3 = heal(2, outside);
+  HealCounts c3 = HealCountsNow();
+  Check("m3 a word outside S: healed, counted outside, no push", h3 && c3.outside == 1 && c3.pushes == 1);
+  HealMarkArm(kMarkGen);
+  const uint64_t o4 = old + 48;
+  const bool h4 = heal(3, o4), h5 = heal(4, o4);
+  const uint64_t late45 = HealMarkLate();
+  HealMarkDisarm();
+  const uint64_t o6 = old + 80;
+  const bool h6 = heal(5, o6);
+  Check("m4 armed: a white object counts one late mark, its second heal none; disarmed: none",
+        h4 && h5 && h6 && late45 == 1 && HealMarkLate() == 1 && MarkBitOf(o4) == 1 && MarkBitOf(o6) == 1);
+  HealMarkTams(kMarkGen);
+  const uint64_t f5 = IrqSaveCli();
+  HealMarkPlace();  // as Place's entry: this CPU's TAMS in the block carved above
+  IrqRestore(f5);
+  const uint64_t y5 = Carve(32), o7 = y5 + 16, o9 = old + 112;
+  const uint64_t pushes7 = HealCountsNow().pushes;
+  const bool h7 = y5 != 0 && heal(6, o7), h9 = heal(8, o9);
+  Check("m5 the TAMS record at the first Place: an object past it is young (no bit, no push), one before it marks",
+        h7 && h9 && MarkBitOf(o7) == 0 && HealMarkYoungCount() == 1 && HealCountsNow().pushes == pushes7 + 1 &&
+            MarkBitOf(o9) == 1 && LogEntriesOf(o9) == 1);
+  const uint64_t g2 = FreshGroup(), o8 = g2 + 16;
+  const bool h8 = g2 != 0 && g2 != (old & ~(kBlockBytes - 1)) && heal(7, o8);
+  Check("m6 a group taken after HealMarkTams (HeapTakeBlock's stamp) is young from its start",
+        h8 && MarkBitOf(o8) == 0 && HealMarkYoungCount() == 2);
+  const uint64_t f8 = IrqSaveCli();
+  const uint64_t run = HeapCpuRun(2 * kBlockBytes);  // two groups (HeapAllocRun's stamp)
+  IrqRestore(f8);
+  const uint64_t o10 = run + 16, o11 = run + kBlockBytes + 16;
+  const bool h10 = run != 0 && heal(9, o10) && heal(10, o11);
+  Check("m8 a run taken after HealMarkTams is young in each of its groups",
+        h10 && MarkBitOf(o10) == 0 && MarkBitOf(o11) == 0 && HealMarkYoungCount() == 4);
+  HealCycleEnd();
+  HealRoundWitness();
+  HealCycleDesc d;
+  d.lo = HeapSBase();
+  d.hi = HeapSBase() + HeapMappedBytes();
+  d.bases = nullptr;
+  d.marks = HealMarkBits();
+  d.grey = HealMarkGrey();
+  d.start = kMarkGen + 1;  // not HealMarkBegin's generation
+  d.good = good;
+  d.push = kHealPushMark;
+  d.cap = kHealLogEntries;
+  d.logs = nullptr;
+  const uint64_t refused = HealBeginRefusals();
+  Check("m7 a mark descriptor that is not heal_mark's own is refused, counted, nothing published",
+        !HealCycleBegin(d) && HealBeginRefusals() == refused + 1 && !PhaseOpen());
+}
 #endif

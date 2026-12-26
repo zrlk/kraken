@@ -1,0 +1,196 @@
+/*
+ * Kraken EFI stub, x86-64: the marker's tracing (marktrace_x64.h; built only
+ * in the marker's test image, GC_MARKER_TEST=2).
+ */
+#include "marktrace_x64.h"
+
+#include "debug.h"        // PANIC
+#include "heap_x64.h"     // HeapSBase, HeapMappedBytes
+#include "marker_x64.h"   // MarkBit, MarkTest
+#include "ord_x64.h"      // SpinAcquireIrq32, SpinReleaseIrq32, OrdLoad64, OrdStore32, Xadd64, CasTry32
+#include "windows_x64.h"  // kColourMask
+
+namespace {
+
+constexpr unsigned kHeaderNShift = 8, kHeaderMShift = 22, kHeaderLenShift = 36;
+constexpr uint64_t kHeaderField14 = (uint64_t{1} << 14) - 1;
+constexpr uint64_t kHeaderField28 = (uint64_t{1} << 28) - 1;
+constexpr uint64_t kHeaderTag = 7, kHeaderFloor = uint64_t{1} << kHeaderNShift;
+constexpr uint64_t kNicheTop = 256;  // below: 0 or a niche, never a reference
+
+bool IsHeader(uint64_t w) { return (w & kHeaderTag) == kHeaderTag && w >= kHeaderFloor; }
+
+uint64_t gQueue[kMarkQueueEntries];
+uint64_t gQueueTop = 0;    // entries in gQueue, under gQueueLock
+bool gOverflow = false;    // under gQueueLock
+bool gClosed = false;      // under gQueueLock: the cycle's mark terminated (MarkTryTerminate); MarkQueueOpen clears it
+uint32_t gQueueLock = 0;
+uint32_t gDrainOwner = 0;  // 0 free, 1 a drainer runs (CasTry32)
+
+// Counters (Xadd64).
+uint64_t gSkipped, gNotHeap, gRefAlign, gRefHeader, gRefExtent, gRefMark;
+uint64_t gQueued, gOld, gOverflows, gRescans, gScanned, gTraceWords;
+uint64_t gLateMarked;  // marked after the term: not pushed (nobody drains), counted
+
+// False when the cycle is closed: the term is tested under the same lock as
+// MarkTryTerminate decides it, so a push either precedes the term (the queue
+// is non-empty there, or Pushes() moved: another round) or sees it.
+bool Push(uint64_t b) {
+  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
+  if (gClosed) {
+    SpinReleaseIrq32(&gQueueLock, fl);
+    Xadd64(&gLateMarked, 1);
+    return false;
+  }
+  if (gQueueTop == kMarkQueueEntries) {
+    gOverflow = true;
+    Xadd64(&gOverflows, 1);
+  } else {
+    gQueue[gQueueTop++] = b;
+  }
+  SpinReleaseIrq32(&gQueueLock, fl);
+  return true;
+}
+
+// 0: empty; then *overflow := whether a push was lost, and the flag is cleared
+// (the caller rescans). Same lock as Push.
+uint64_t Pop(bool* overflow) {
+  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
+  const uint64_t b = gQueueTop != 0 ? gQueue[--gQueueTop] : 0;
+  *overflow = gOverflow;
+  if (b == 0) gOverflow = false;  // the caller rescans now
+  SpinReleaseIrq32(&gQueueLock, fl);
+  return b;
+}
+
+// b is marked and its header checked (MarkObject); reads its trace words.
+void Scan(uint64_t b) {
+  const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(b - 8));
+  const uint64_t m = (h >> kHeaderMShift) & kHeaderField14, len = (h >> kHeaderLenShift) & kHeaderField28;
+  const uint64_t trace = len * m;
+  Xadd64(&gScanned, 1);
+  Xadd64(&gTraceWords, trace);
+  for (uint64_t j = 0; j < trace; ++j) MarkObject(OrdLoad64(reinterpret_cast<const uint64_t*>(b - 16 - 8 * j)));
+}
+
+// Every marked object scanned again (after a lost push): MarkTest over S.
+void Rescan() {
+  Xadd64(&gRescans, 1);
+  const uint64_t s = HeapSBase(), bytes = HeapMappedBytes();
+  for (uint64_t hdr = s; hdr < s + bytes; hdr += 8) {
+    if (MarkTest(hdr)) Scan(hdr + 8);
+  }
+}
+
+}  // namespace
+
+namespace {
+// MarkObject's tests before the bit: kTraceQueued here means "an object's
+// base b with [*lo, *hi)"; any other result is final (counted).
+TraceResult Check(uint64_t v, uint64_t* bp, uint64_t* lo, uint64_t* hi) {
+  const uint64_t b = (v >> 47) == 0 ? v & ~kColourMask : v;
+  if (b < kNicheTop) {
+    Xadd64(&gSkipped, 1);
+    return kTraceSkip;
+  }
+  const uint64_t s = HeapSBase(), bytes = HeapMappedBytes();
+  if (b < s || b - s > bytes) {  // b == S's end: an object with no scalar words may end there
+    Xadd64(&gNotHeap, 1);
+    return kTraceNotHeap;
+  }
+  if (b % 8 != 0 || b < s + 8) {
+    Xadd64(&gRefAlign, 1);
+    return kTraceRefused;
+  }
+  const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(b - 8));
+  if (!IsHeader(h)) {
+    Xadd64(&gRefHeader, 1);
+    return kTraceRefused;
+  }
+  const uint64_t n = (h >> kHeaderNShift) & kHeaderField14, m = (h >> kHeaderMShift) & kHeaderField14;
+  const uint64_t len = (h >> kHeaderLenShift) & kHeaderField28;
+  const uint64_t below = 8 + 8 * len * m, above = 8 * len * n;  // < 2^46 each: no wrap
+  if (below > b - s || above > s + bytes - b) {
+    Xadd64(&gRefExtent, 1);
+    return kTraceRefused;
+  }
+  *bp = b, *lo = b - below, *hi = b + above;
+  return kTraceQueued;
+}
+}  // namespace
+
+TraceResult MarkObject(uint64_t v) {
+  uint64_t b = 0, lo = 0, hi = 0;
+  if (const TraceResult r = Check(v, &b, &lo, &hi); r != kTraceQueued) return r;
+  switch (MarkBit(b - 8, lo, hi)) {
+    case kMarkNew:
+      // Order required: the count before Push's lock, so a
+      // MarkTryTerminate between the two already sees Pushes() moved.
+      Xadd64(&gQueued, 1);
+      return Push(b) ? kTraceQueued : kTraceLate;
+    case kMarkOld:
+      Xadd64(&gOld, 1);
+      return kTraceOld;
+    default:
+      Xadd64(&gRefMark, 1);
+      return kTraceRefused;
+  }
+}
+
+TraceResult MarkPeek(uint64_t v) {
+  uint64_t b = 0, lo = 0, hi = 0;
+  if (const TraceResult r = Check(v, &b, &lo, &hi); r != kTraceQueued) return r;
+  return MarkTest(b - 8) ? kTraceOld : kTraceUnmarked;
+}
+
+bool MarkEnqueueMarked(uint64_t b) {
+  Xadd64(&gQueued, 1);  // the same order as MarkObject's
+  return Push(b);
+}
+
+bool MarkTryTerminate(uint64_t s, uint64_t heal_pushes, bool frontiers_open) {
+  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
+  const bool done = !frontiers_open && gQueueTop == 0 && !gOverflow && OrdLoad64(&gQueued) + heal_pushes == s;
+#if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 8  // MARKER_NEG=term_flag_late: closed after the unlock
+  SpinReleaseIrq32(&gQueueLock, fl);
+  if (done) {
+    for (int i = 0; i < 1000; ++i) __asm__ volatile("pause");  // widens the window a push may use
+    gClosed = true;
+  }
+#else
+  if (done) gClosed = true;  // before the unlock
+  SpinReleaseIrq32(&gQueueLock, fl);
+#endif
+  return done;
+}
+
+void MarkQueueOpen() {
+  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
+  const bool clean = gQueueTop == 0 && !gOverflow;
+  gClosed = false;
+  SpinReleaseIrq32(&gQueueLock, fl);
+  if (!clean) PANIC("marker: the queue is not empty at MarkFlip (a push after the term was kept)");
+}
+
+bool MarkDrain() {
+  if (CasTry32(&gDrainOwner, 1) != 0) return false;  // another drainer (CasTry32 returns the old word)
+  for (;;) {
+    bool overflow = false;
+    const uint64_t b = Pop(&overflow);
+    if (b != 0) {
+      Scan(b);
+      continue;
+    }
+    if (!overflow) break;
+    Rescan();
+  }
+  OrdStore32(&gDrainOwner, 0);  // x86 TSO: the scans' stores are visible first
+  return true;
+}
+
+TraceCounts TraceCountsOf() {
+  return TraceCounts{OrdLoad64(&gSkipped),   OrdLoad64(&gNotHeap),   OrdLoad64(&gRefAlign), OrdLoad64(&gRefHeader),
+                     OrdLoad64(&gRefExtent), OrdLoad64(&gRefMark),   OrdLoad64(&gQueued),   OrdLoad64(&gOld),
+                     OrdLoad64(&gOverflows), OrdLoad64(&gRescans),   OrdLoad64(&gScanned),  OrdLoad64(&gTraceWords),
+                     OrdLoad64(&gLateMarked)};
+}

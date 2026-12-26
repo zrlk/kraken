@@ -11,12 +11,13 @@
 #include "dom_k10_x64.h"  // DomNewThreadHome
 #include "domain_x64.h"
 #include "dom_ord_x64.h"  // DomAdmitAdd, DomXadd64, DomStore64, DomXchg64
+#include "heap_x64.h"     // kRunThreshold
 #include "ord_x64.h"      // IrqSaveCli, IrqRestore
 #include "runtime_x64.h"  // SccTcb, UnitAbort
 #include "stack_x64.h"    // kSccStackBytes, kSccStackPoolBytes, kSccStackCapBytes
 #include "stat_x64.h"     // StatSum: the thread charges' report counts
 #include "thread_x64.h"
-#include "windows_x64.h"  // kSlotStride
+#include "windows_x64.h"  // kSlotStride (the walk below)
 #include "x64.h"  // Cpu, readgsqword
 
 extern volatile uint64_t gAwakeCpus;  // stub_x64.cc: the CPUs up, the BSP included
@@ -197,17 +198,24 @@ bool CheckAndAdd(DomRecord* r, uint64_t e, uint64_t n) {
 /* The refill, interrupts masked; ONE return point, which
    is the brake's SHORT_BUDGET (rc set) or OK. A victim's refill is the kill
    path (K5: DomParkKilled, never returns). */
+static_assert(kRunThreshold >= kDomLargeBytes, "a run is always admitted exactly (BLOCK_KB >= 256)");
+
 uint32_t Refill(uint64_t bytes) {
   uint32_t res = kDomAdmitOk;
   uint64_t fl = IrqSaveCli();
   DomCpu& d = Here();
-  uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
-  uint64_t limit = readgsqword(offsetof(Cpu, small_alloc_slab_limit));
+  const AllocBlock* b = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  uint64_t slab = b->cur;
+  uint64_t limit = b->lim;
   SccTcb* self = Self();
   if (DomDoomedRunnable(self)) DomParkKilled(self);
-  // No record (no thread or no domain yet), or a slab too short for the
-  // object (SccRtAlloc's PANIC follows): nothing to admit.
-  if (d.rec != nullptr && bytes <= limit - slab) {
+  // SccRtAlloc placed the object first (its Place): either the block holds
+  // it, or it is a run of its own (above kRunThreshold, so kDomLargeBytes and
+  // up), whose exact bytes are admitted while the block keeps no allowance
+  // (what it had goes back first), so that no later object uses bytes
+  // admitted for the run. No record (no thread or no domain yet): nothing.
+  const bool run = bytes > limit - slab;
+  if (d.rec != nullptr) {
 #if KRAKEN_DOM_NEG != 7  // DOM_NEG=build_brake_home: the refill stays on the dying D (t7b must FAIL)
     if (!Alive(d.rec)) {
       // ACTING not ALIVE while HOME is (K10's build of a dying D): the
@@ -219,7 +227,7 @@ uint32_t Refill(uint64_t bytes) {
     DomRecord* r = d.rec;
     uint64_t e = Parity();
     uint64_t out = d.soft_end > slab ? d.soft_end - slab : 0;
-    if (out != 0 && d.parity != e) {  // charged to the other parity: back there
+    if (out != 0 && (run || d.parity != e)) {  // charged to the other parity, or a run: back there
       Drop(d, slab);
       out = 0;
     }
@@ -231,7 +239,7 @@ uint32_t Refill(uint64_t bytes) {
       d.spare[0] = room;  // DomTestRoom: the K4 storm's brake-condition check
 #endif
       uint64_t a = bytes;              // kDomLargeBytes and up: exactly the object
-      if (bytes < kDomLargeBytes) {
+      if (!run && bytes < kDomLargeBytes) {
         uint64_t f = room / Nc();
         a = f > kDomAllowanceFloor ? f : kDomAllowanceFloor;
         if (a > room) a = room;
@@ -256,7 +264,7 @@ uint32_t Refill(uint64_t bytes) {
       // the budget once its threads have joined.
       if (Over(r)) Xadd64(&gDomViolations, 1);
 #endif
-      d.soft_end = slab + a;
+      d.soft_end = run ? slab : slab + a;  // a run's bytes are spent at once
       d.parity = e;
       d.ep = static_cast<uint32_t>(Ld(&r->pub_ep));  // 0 until K8 publishes
       d.aep = 0;
@@ -291,7 +299,7 @@ bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u) {
   // The slab moves by 16u (SccRtAlloc), so the allowance is taken in 16u too.
   if (u < (uint64_t{1} << 59) && bytes <= 16 * u) {
     const uint64_t take = 16 * u;
-    uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
+    uint64_t slab = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur;
     if (take >= kDomLargeBytes || slab + take > Here().soft_end) {
       uint32_t why = Refill(take);
       if (why != kDomAdmitOk) {
@@ -308,21 +316,29 @@ bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u) {
 
 void DomAllocSwitch(Cpu& c, SccTcb* t) {
   DomCpu& d = gDomCpu[c.index];
-  Drop(d, reinterpret_cast<uint64_t>(c.small_alloc_slab));
+  Drop(d, c.alloc_block->cur);
   d.rec = ChargeRecOf(t);
+}
+
+void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start) {
+  uint64_t fl = IrqSaveCli();
+  DomCpu& d = Here();
+  Drop(d, old_cur);
+  d.soft_end = new_start;
+  IrqRestore(fl);
 }
 
 void DomAllocRepoint() {
   uint64_t fl = IrqSaveCli();
   DomCpu& d = Here();
-  Drop(d, readgsqword(offsetof(Cpu, small_alloc_slab)));
+  Drop(d, reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur);
   d.rec = ChargeRecOf(Self());
   IrqRestore(fl);
 }
 
 void DomAllocH1Refund() {
   uint64_t fl = IrqSaveCli();
-  Drop(Here(), readgsqword(offsetof(Cpu, small_alloc_slab)));
+  Drop(Here(), reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur);
   IrqRestore(fl);
 }
 
@@ -378,13 +394,15 @@ uint32_t DomGrowCharge(uint64_t bytes, uint64_t* rec) {
   return ChargeTo(HomeRec(self), bytes, rec);
 }
 
+uint64_t DomSlotChargeBytes() { return SlotPages() * 4096; }
+
 void DomSlotTaken(SccTcb* t, uint64_t rec) {
   if (t == nullptr) {
-    DomRecordRefund(rec, kSlotStride);  // no slot: the charge back
+    DomRecordRefund(rec, DomSlotChargeBytes());  // no slot: the charge back
     return;
   }
   t->kernel_spare2[kDomSlotWord] = rec;  // slots are not reused: it stays
-  ThreadStackOf(t)->slot_charge = DomChargeRec{PubEp(rec), 0, rec != 0 ? kSlotStride : 0};
+  ThreadStackOf(t)->slot_charge = DomChargeRec{PubEp(rec), 0, rec != 0 ? DomSlotChargeBytes() : 0};
 }
 
 void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {

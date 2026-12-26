@@ -581,8 +581,8 @@ uint64_t KickMarkedCount(uint32_t cpu);
     (defined(KRAKEN_LINE_STOP_TEST) && KRAKEN_LINE_STOP_TEST) || (defined(KRAKEN_LINE_PLACE_TEST) && KRAKEN_LINE_PLACE_TEST) || (defined(KRAKEN_IR_TO_AP) && KRAKEN_IR_TO_AP) || \
     (defined(KRAKEN_UNIT_STOP_TEST) && KRAKEN_UNIT_STOP_TEST) || \
     (defined(KRAKEN_ALARM_SELFTEST) && KRAKEN_ALARM_SELFTEST) || (defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20) || (defined(KRAKEN_HEAL_T24) && KRAKEN_HEAL_T24) || \
-    (defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST) || (defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST) || (defined(KRAKEN_HEAL_DRILL) && KRAKEN_HEAL_DRILL) || \
-    (defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST)
+    (defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST) || (defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST) || (defined(KRAKEN_GC_VERIFY_ALLCPU) && KRAKEN_GC_VERIFY_ALLCPU) || (defined(KRAKEN_HEAL_DRILL) && KRAKEN_HEAL_DRILL) || \
+    (defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST) || (defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST)
 #define KRAKEN_SMP_TEST_JOBS 1
 // Asks CPU cpu (in the scheduler) to run job() on a test thread homed there,
 // interrupts masked while job runs; the thread then parks for good and
@@ -592,6 +592,10 @@ void TestThreadOn(uint32_t cpu, void (*job)());
 void TestThreadPoll();
 // The boot CPU, after the join: asks each test's CPUs for its side.
 void SmpTestJobsStart();
+#if defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST
+void HeapSelfTestJobs();  // heap_selftest_x64.cc: the other CPUs' allocation stress
+#define KRAKEN_HEAP_JOBS() HeapSelfTestJobs();
+#endif
 #if defined(KRAKEN_UNIT_STOP_TEST) && KRAKEN_UNIT_STOP_TEST
 void StopTestJobsStart();  // smp_x64.cc: UNIT_STOP_TEST's threads on the APs
 #endif
@@ -826,8 +830,8 @@ void SccGcUnitDispatch(const struct Cpu& c, const SccTcb* t);
 #define KRAKEN_GC_ONE_CPU(c, t)
 #endif
 // GC_VERIFY_APFIRST=1 (build.sh; gcmark_x64.cc, SccGcApFirst): in
-// SmpTestJobsStart, a kernel caller on CPU 1 collects before the unit starts.
-#if defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST
+// SmpTestJobsStart, a kernel caller on CPU 1 collects before the unit starts (GC_VERIFY_ALLCPU: every AP allocates a chain).
+#if (defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST) || (defined(KRAKEN_GC_VERIFY_ALLCPU) && KRAKEN_GC_VERIFY_ALLCPU)
 void SccGcApFirst();
 #define KRAKEN_GC_AP_FIRST() SccGcApFirst();
 #else
@@ -919,7 +923,7 @@ void DtrReport();
    SccRtExitProcess moves to the kernel stack itself. At the header's end, so no line moves.
    GLIVE_NEG=reap_untested (1, build.sh; test-only): Reap never sets end_due (the old bare
    decrement), so GLIVE_ROW=b must hang again. GLIVE_NEG=end_unforced (2; test-only): end_due is
-   not forced, so GLIVE_ROW=s (V's reap at a bound expiry under a detached spinner) must hang. */
+   not forced, so GLIVE_ROW=s (V's reap at a bound expiry under a detached spinner) must hang (3, no_kill_handoff: domain_x64.h, the kill's walk). */
 #ifndef KRAKEN_GLIVE_NEG
 #define KRAKEN_GLIVE_NEG 0
 #endif
@@ -936,4 +940,36 @@ void DtrReport();
 #define KRAKEN_DOM_END_FORCED(c)
 #endif
 
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3
+/* DOM_SELFTEST=3 (test only; kr3's check of record, dom_kill_selftest_x64.cc):
+   a one-shot zero dead-pick cap for DomPickOrSelf's pick on one CPU. The test
+   arms it (Kr3CapArm). It is consumed only where it takes effect: in
+   DomPickNext's cap branch, when a doomed pick goes back with the cap at 0
+   (Kr3CapFire clears the word and counts the firing). A pick of a live
+   thread returns before that branch and leaves the word armed; PickNext
+   (Schedule, ScheduleIdle) never reads it. Interrupts are masked in
+   DomPickOrSelf, so the per-CPU "inside DomPickOrSelf" word is this CPU's
+   alone. */
+void Kr3CapArm(uint32_t cpu);
+uint64_t Kr3CapArmed(uint32_t cpu);
+uint64_t Kr3CapFired(uint32_t cpu);
+uint64_t Kr3PickOrSelfCalls(uint32_t cpu);
+bool Kr3CapZero(const struct Cpu& c);
+void Kr3CapFire(const struct Cpu& c);
+void Kr3InPickOrSelf(const struct Cpu& c, uint64_t on);
+#define KRAKEN_KR3_POS(c, on) Kr3InPickOrSelf(c, on);
+#define KRAKEN_KR3_CAP_DECL(c) const uint32_t kr3cap_ = Kr3CapZero(c) ? 0 : kDeadPerPick;
+#define KRAKEN_KR3_CAP kr3cap_
+#define KRAKEN_KR3_CAP_FIRED(c) \
+  if (kr3cap_ == 0) Kr3CapFire(c);
+#else
+#define KRAKEN_KR3_POS(c, on)
+#define KRAKEN_KR3_CAP_DECL(c)
+#define KRAKEN_KR3_CAP kDeadPerPick
+#define KRAKEN_KR3_CAP_FIRED(c)
+#endif
+
+#ifndef KRAKEN_HEAP_JOBS
+#define KRAKEN_HEAP_JOBS()
+#endif
 #endif  // KRAKEN_EFI_THREAD_X64_H_

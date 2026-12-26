@@ -1115,13 +1115,14 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
   Check(DevMemRefusedUnmaps() == refused + 3, "and unmaps it");
 
   // The heap budget is objects only (HEAP_MB, runtime_x64.h): a creation
-  // takes pool memory and leaves this CPU's heap slab where it was.
+  // takes pool memory and leaves this CPU's heap block where it was.
   {
-    const uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
+    const AllocBlock* blk = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+    const uint64_t slab = blk->cur;
     uint64_t a = Create(dev, 4096, 4096);
     if (a != 0) memset(reinterpret_cast<void*>(a), 0xA5, 4096);
     uint64_t c = Create(dev, 4096, 4096);
-    Check(a != 0 && c == a + 4096 && readgsqword(offsetof(Cpu, small_alloc_slab)) == slab,
+    Check(a != 0 && c == a + 4096 && blk->cur == slab,
           "heap budget: two pages created from the pool, the heap slab unmoved");
     bool intact = a != 0;
     for (uint64_t i = 0; intact && i < 4096; ++i) {

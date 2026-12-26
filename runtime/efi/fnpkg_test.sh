@@ -18,7 +18,12 @@ OUT=$ROOT/.lake/fnpkg
 python3 "$HERE/fnpkg_test.py" --socket-check "$OUT/runs" "$@"
 mkdir -p "$OUT"
 as -o "$OUT/rtl_a.o" "$ROOT/Scc/Test/rtl/board/rtl_a_x64.s"
-ld -static -T "$ROOT/Scc/Test/elf/raw.ld" -z max-page-size=65536 -z noexecstack \
+# The unit link script of record (Scc/Test/rtl/board/raw.ld, the compiler's
+# pinned copy: .scc_kabi first in the writable segment); refuse any other.
+RAW_LD=$ROOT/Scc/Test/rtl/board/raw.ld
+echo "40b9cd3c8dae028936045b94bd8f8a19  $RAW_LD" | md5sum -c --quiet - ||
+  { echo "$0: $RAW_LD is not the pinned link script" >&2; exit 1; }
+ld -static -T "$RAW_LD" -z max-page-size=65536 -z noexecstack \
   -o "$OUT/rtl_a" "$OUT/rtl_a.o"
 RAW_UNIT=$OUT/rtl_a RAW_UNIT_START=fnpkg bash "$ROOT/runtime/efi/build.sh" x64
 python3 "$HERE/fnpkg_test.py" "$RTLDEV" "$ROOT/.lake/efi" "$OUT/runs" "$@"

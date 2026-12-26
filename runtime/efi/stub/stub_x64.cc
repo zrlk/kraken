@@ -19,7 +19,7 @@
 #include "stub.h"
 #include "x64_mmu.h"
 #include "x64.h"
-#include "runtime_x64.h"
+#include "runtime_x64.h"  // and HeapBudgetWarn (heap_budget_x64.cc)
 #include "stack_x64.h"  // StackPoolInit, StackFaultWhere
 #include "thread_x64.h"  // ThreadTimerArm, ThreadTimerDisarm (defined here)
 #include "windows_x64.h"  // kUnitWindowBase, kUnitWindowBytes
@@ -120,7 +120,7 @@ static const uint8_t* RefuseRawUnit(const char* why) {
 }
 
 // Loads the raw unit b[0 .. size), an x86-64 ELF executable of
-// `scc --host raw` (linked by Scc/Test/elf/raw.ld), and returns its entry
+// `scc --host raw` (linked by Scc/Test/rtl/board/raw.ld), and returns its entry
 // point (e_entry: scc_rt_main, raw.ld's ENTRY), or refuses it (says why and
 // returns nullptr).
 //
@@ -317,7 +317,7 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   // before the unit's first instruction and before the APs start.
   if (const char* why = RseqLoad(desc, text_start, text_end, ro_lo, ro_hi)) return RefuseRawUnit(why); uint64_t gc_mv = 0, gc_f = 0; if (const char* why = KRAKEN_GC_LOADMAPS(desc, &gc_mv, &gc_f)) return RefuseRawUnit(why); KRAKEN_DOM_UNIT_KABIV(gc_mv, gc_f)
   KRAKEN_DOM_UNIT_DESC(b, size, d - base, base) gRawUnitCode = {code_lo, code_hi, desc, base + entry, base + kabi_vaddr};
-  FillUnitKabiFor(reinterpret_cast<SccUnitKabi*>(base + kabi_vaddr), gc_mv != 3 || (gc_f & 1) != 0);
+  FillUnitKabiFor(reinterpret_cast<SccUnitKabi*>(base + kabi_vaddr), gc_mv == 3 && (gc_f & 1) != 0);
   Set4kPageReadOnly(base + kabi_vaddr); KRAKEN_KABI_RO_IDENTITY(base + kabi_vaddr) if (const char* why = SccGcReachCheck()) return RefuseRawUnit(why); KRAKEN_TSC_HOOK(TscNoteUnit(b, base)); KRAKEN_UNIT_PERMS_HOOK(b, base);  // TSC=1; UNIT_PERMS=1
   return reinterpret_cast<const uint8_t*>(base + entry);
 }
@@ -2226,22 +2226,23 @@ static void GiveBackHeldFrames() {
 }
 #endif
 
-// Lower half (shared memory): takes at least 16 pages of addresses and
-// memory, of which `pages` are mapped.
-void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit) {
-  size_t taken = pages < 16 ? 16 : pages;
-  auto small_alloc_page = AllocateVirtualAddress(taken);
-  auto small_alloc_phy = BootCarvePages(taken);
-  for (size_t s = 0; s < pages; ++s) {
-    Map4kPage(small_alloc_page + s * 4096, small_alloc_phy + s * 4096,
-              PageType::kWriteBack);
-  }
-  *slab = (uint8_t*)small_alloc_page;
-  *slab_limit = *slab + pages * 4096;
-}
+// Every CPU's allocation block (x64.h, Cpu::alloc_block): one line each, in
+// the image's data (lower half, shared memory), all {0, 0} until the CPU's
+// first allocation takes a group of S (heap_x64.h; SccRtAlloc).
+AllocBlock gAllocBlocks[kMaxCpus];
 
-// An AP's early slab, in pages (SetupStacksAndTables).
-constexpr size_t kApSlabPages = 10;
+// The heap: S, L and the region table (heap_x64.h), once the MADT walk has
+// counted the CPUs (SetupApLapics) and before WakeupAPs (G-O9b).
+static void SetupHeap() {
+  constexpr uint64_t kHeapBytes = uint64_t{KRAKEN_HEAP_MB} << 20;
+#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
+  HoldFramesForBump(HeapMappedFor(kHeapBytes, gCpuCount));
+#endif
+  KRAKEN_HEAPZ_BEGIN(); HeapSetup(kHeapBytes, gCpuCount); KRAKEN_HEAPZ_END(); HeapBudgetWarn(kHeapBytes, gCpuCount); KRAKEN_MARK_INIT(); KRAKEN_HEAL_MARK_INIT(gCpuCount);
+#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
+  GiveBackHeldFrames();
+#endif
+}
 
 void SetupStacksAndTables(Cpu& cpu) {
   if (gCurrentGDTSize + 2 > kGdtPages * 0x1000 / 8) {
@@ -2304,29 +2305,11 @@ void SetupStacksAndTables(Cpu& cpu) {
   // The heap (scc_rt_alloc) is shared memory: lower half, mirrored, so that
   // coloured references to it work. TCBs are not here: each is in a slot of
   // the slot window, mapped when it is handed out (runtime_x64.cc,
-  // AllocSlot).
-  // The BSP runs the unit, so its heap slab is the heap budget (HEAP_MB)
-  // less the APs' early slabs (HeapCarveApSlabs, once the CPU count is
-  // known): there is no counter, scc_rt_alloc moves a slab by 16 bytes per
-  // source unit and its limit is the crossing (runtime_x64.h). The slab is
-  // the start of S, the small-object heap (heap_x64.h: whole 1 GiB slots,
-  // mapped once with 2 MiB pages here, before WakeupAPs). The other CPUs run
-  // no unit; their slabs stay small (kApSlabPages, 4 KiB-mapped from the
-  // bump), each its share of the budget, until the per-CPU blocks.
-  if (cpu.is_bsp) {
-    constexpr uint64_t kHeapBytes = uint64_t{KRAKEN_HEAP_MB} << 20;
-#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
-    HoldFramesForBump(kHeapBytes);
-#endif
-    KRAKEN_HEAPZ_BEGIN(); cpu.small_alloc_slab = reinterpret_cast<uint8_t*>(HeapSetup(kHeapBytes)); KRAKEN_HEAPZ_END();
-#if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
-    GiveBackHeldFrames();
-#endif
-    cpu.small_alloc_slab_limit = cpu.small_alloc_slab + kHeapBytes;
-  } else {
-    AllocEarlySlab(kApSlabPages, &cpu.small_alloc_slab, &cpu.small_alloc_slab_limit);
-  }
-  cpu.small_alloc_slab_start = cpu.small_alloc_slab;
+  // AllocSlot). Every CPU allocates from its own block, a group of S
+  // (heap_x64.h; SetupHeap, after this walk), taken at its first allocation.
+  cpu.alloc_block = &gAllocBlocks[cpu.index];
+  cpu.block_start = nullptr;
+  cpu.block_end = nullptr;
 }
 
 // Every enabled CPU of the MADT (types 0 and 9) gets the
@@ -2334,20 +2317,6 @@ void SetupStacksAndTables(Cpu& cpu) {
 // in gApicIds. In xAPIC mode an x2APIC id above 254 is skipped (it does
 // not fit ICR high 31:24); in x2APIC mode every id is kept. A CPU beyond
 // kMaxCpus is skipped.
-/* The heap budget has no counter (runtime_x64.h): each CPU's slab is a share
-   of HEAP_MB. Once SetupApLapics has counted the CPUs and given each AP its
-   early slab, and before any unit runs, the APs' slabs come out of the BSP's
-   (index 0): its limit moves down by (gCpuCount - 1) * kApSlabPages pages. */
-void HeapCarveApSlabs() {
-  const uint64_t ap_bytes = uint64_t{gCpuCount - 1} * kApSlabPages * 4096;
-  Cpu& b = gCpus[0];
-  if (!b.is_bsp) PANIC("heap: CPU 0 is not the BSP");
-  if (ap_bytes >= static_cast<uint64_t>(b.small_alloc_slab_limit - b.small_alloc_slab)) {
-    PANIC("heap: HEAP_MB is not above the APs' early slabs");
-  }
-  b.small_alloc_slab_limit -= ap_bytes; KRAKEN_PHASE_COLOUR_AP_SLABS(ap_bytes)  // PHASE_COLOURS: the APs' slabs from it
-}
-
 void SetupApLapics() {
   const uint8_t* pmax = (uint8_t*)gMadt + gMadt->header.length;
   const uint8_t* p = (uint8_t*)gMadt + sizeof(MADT);
@@ -2879,9 +2848,8 @@ void Handoff() {
   _wbinvd();
   ConfigureBspLapic();
   SetupCommonTables();
-  SetupApLapics(); KRAKEN_LINE_CPUS_SETUP() BootCarveReport();
-  HeapCarveApSlabs();
-  MirrorSelfTest(reinterpret_cast<uint64_t>(gCpus[0].small_alloc_slab_start));
+  SetupApLapics(); SetupHeap(); KRAKEN_LINE_CPUS_SETUP() BootCarveReport();
+  MirrorSelfTest(HeapSBase());
   LowerBumpSelfTest();
   FinishCommonTables();
   PollDmarFaults("before the unit runs");

@@ -132,7 +132,7 @@ __attribute__((always_inline)) inline void Push(uint64_t a, uint64_t rec) {
   }
 #else
   (void)rec;
-  Bump(&HealCounts::pushes);  // HealCycleBegin refuses mark mode without DOMAINS
+  KRAKEN_HEAL_MARK_PUSH(a, gPush, &HealCounts::pushes);  // mark mode without DOMAINS: GC_MARKER_TEST=2 only (heal_mark_x64.h)
 #endif
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   uint64_t k = (a - gLo) / 8;
@@ -350,7 +350,7 @@ bool HealCycleBegin(const HealCycleDesc& d) {
     return false;
   }
 #if !(defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS)
-  if (d.push != kHealPushCount) {
+  if (d.push != kHealPushCount && !KRAKEN_HEAL_MARK_ADMIT(d)) {  // mark: heal_mark_x64.h's own words only
     gHealBeginRefused = gHealBeginRefused + 1;
     return false;
   }

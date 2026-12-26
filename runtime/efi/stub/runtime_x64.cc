@@ -19,6 +19,7 @@
 #include "x64_mmu.h"  // Map4kPage, BumpTablesForUnit
 #include "ord_x64.h"  // SpinAcquireIrq32, SpinReleaseIrq32: the slot lock
 #include "heap_x64.h"  // KRAKEN_HEAP_END
+#include "heap_budget_x64.h"  // the heap budget: per-CPU allowances
 #if KRAKEN_GC_DUMP
 #include "gctab_x64.h"
 #endif
@@ -42,7 +43,8 @@ constexpr unsigned kHeaderLenBits = 28;
 #endif
 static_assert(KRAKEN_HEAP_MB >= 1 && KRAKEN_HEAP_MB < 4096);
 
-static_assert(offsetof(Cpu, small_alloc_slab) == 0x30 && offsetof(Cpu, small_alloc_slab_limit) == 0x38, "SccRtAllocFast's gs offsets");
+static_assert(offsetof(Cpu, alloc_block) == 0x30 && offsetof(AllocBlock, cur) == 0 && offsetof(AllocBlock, lim) == 8,
+              "SccRtAllocFast's gs offset and block words");
 static_assert(kHeaderNShift == 8 && kHeaderNBits == 14 && kHeaderMShift == 22 && kHeaderMBits == 14 && kHeaderLenShift == 36 && kHeaderLenBits == 28, "SccRtAllocFast's header fields");
 static_assert(KRAKEN_HEAP_MB < 4096 && uint64_t{4096} << 20 >> 4 < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 never fits a slab");
 
@@ -157,28 +159,107 @@ static const char* AbortMessage(uint64_t k) {
   RuntimeOnKernelStack(k, ret, 0, &AbortOnKernelStack);
 }
 
+/* Where an object whose cursor move is `need` bytes (16u) goes, on this
+   CPU (heap_x64.h; interrupts masked): 0 when the CPU's block now holds it
+   within its allowance (as it was, or after a refill: a new allowance in the
+   block, or the block retired and the next group taken, which only an object
+   of at most kRunThreshold does); a run's base for a larger object that the
+   block does not hold; 1 for the heap abort (the budget refused, room below
+   need on a clean sum, or S has no free group); 2 when the block's words are
+   not within its kernel bounds and the allowance end (the caller's
+   UnitFault, after its interrupts are back). */
+static uint64_t Place(uint64_t need) {
+  AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  const uint64_t start = readgsqword(offsetof(Cpu, block_start)), end = readgsqword(offsetof(Cpu, block_end));
+  const uint64_t cur = OrdLoad64(&b->cur), lim = KRAKEN_MARK_PLACE_LIM(b, start, end, cur);  // each read once
+  if (start == 0 ? (cur != 0 || lim != 0) : (!HeapBlockOk(start, cur, lim, end) || lim != HeapBudgetEnd())) {
+    return 2;
+  }
+  KRAKEN_HEAL_MARK_PLACE(); if (need <= lim - cur) return 0;  // the mark-mode heal: this CPU's TAMS record (heal_mark_x64.h)
+  if (need > kRunThreshold) {
+    const uint64_t run = HeapCpuRun(need);
+    return run != 0 ? run : 1;
+  }
+  return HeapCpuNewBlock(need) ? 0 : 1;
+}
+
+bool HeapCpuNewBlock(uint64_t need) {
+  if (need == 0 || need > kBlockBytes) return false;  // a block never holds it
+  const uint64_t fl = IrqSaveCli();
+  AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  const uint32_t cpu = ThisCpuIndex();
+  const uint64_t start = readgsqword(offsetof(Cpu, block_start)), end = readgsqword(offsetof(Cpu, block_end));
+  HeapBudgetGiveBack();  // lim := cur, the allowance left back to this CPU's word
+  const uint64_t cur = OrdLoad64(&b->cur);
+  bool ok = false;
+  if (start != 0 && cur >= start && cur <= end && need <= end - cur) {
+    // The block holds it: a new allowance in the same block.
+    const uint64_t a = HeapBudgetTake(need, end - cur);
+    if (a != 0) {
+      HeapBudgetSetEnd(cur + a);
+      OrdStore64(&b->lim, cur + a); KRAKEN_MARK_RECLAMP(b)
+      ok = true;
+    }
+  } else if (const uint64_t a = HeapBudgetTake(need, kBlockBytes)) {
+    // The budget first, so that a refusal keeps the block; then the next group.
+    if (start != 0) { HeapBudgetNoteGroup(start, cur - start); HeapRetire(cpu, start, cur, end, need); }  // cur - start: the block's charge (every allowance given back above)
+    const uint64_t g = HeapTakeBlock(cpu);
+    KRAKEN_DOM_BLOCK_NEW(cur, g);
+    // Bounds first, then the words (only this CPU reads either).
+    writegsqword(offsetof(Cpu, block_start), g);
+    writegsqword(offsetof(Cpu, block_end), g == 0 ? 0 : g + kBlockBytes);
+    HeapBudgetSetEnd(g == 0 ? 0 : g + a);
+    OrdStore64(&b->cur, g);
+    OrdStore64(&b->lim, g == 0 ? 0 : g + a); KRAKEN_MARK_RECLAMP(b) KRAKEN_MARK_NEW_GROUP(g, kBlockBytes)
+    if (g == 0) HeapBudgetRefund(a);
+    ok = g != 0;
+  }
+  IrqRestore(fl);
+  return ok;
+}
+
+uint64_t HeapCpuRun(uint64_t need) {
+  const uint64_t fl = IrqSaveCli();
+  uint64_t run = 0;
+  if (HeapBudgetTake(need, need) != 0) {  // exactly need: a run keeps no allowance
+    run = HeapAllocRun(ThisCpuIndex(), need); KRAKEN_MARK_NEW_GROUP(run, need) if (run != 0) HeapBudgetNoteGroup(run, need);  // exactly need was charged
+    if (run == 0) HeapBudgetRefund(need);
+  }
+  IrqRestore(fl);
+  return run;
+}
+
+extern "C" char SccRtAllocFastEnd[];  // runtime.asm: one past SccRtAllocFast
+void HeapPreemptGuard(uint64_t kernel_code, uint64_t rip) {
+  if (kernel_code != 0 && rip >= reinterpret_cast<uint64_t>(&SccRtAllocFast) &&
+      rip < reinterpret_cast<uint64_t>(SccRtAllocFastEnd)) {
+    PANIC("heap: a kernel-code thread to be preempted inside SccRtAllocFast (a bump in flight)");
+  }
+}
+
 /* scc_rt_alloc(h, k, u): an object of k elements with header h (length 0),
    as scc's allocator lays it out (Scc/Lower/Runtime.lean, allocF): the k*m
    trace words, the header h | k << len, then the k*n scalar words; the
    result is the base, the first scalar word. Bump-allocated from the current
-   CPU's small_alloc_slab, never freed, and zeroed, as scc requires. u is the
-   allocation's source units: the slab moves by 16u, as scc's allocator moves
-   its arena's cursor (Scc/Lower/Runtime.lean, allocF: the counter is also
-   its arena's cursor), so the slabs are the heap budget and there is no
-   counter: the BSP's slab is HEAP_MB less the APs' early slabs
-   (HeapCarveApSlabs, stub_x64.cc), and each AP's is its own share. As in
-   scc's allocator, k >= 2^lenBits or 16u past the slab's limit is the heap
-   abort (UnitAbort, code 2). scc promises that an object takes at most 16
-   bytes per source unit; one that takes more breaks the routine's contract
-   (UnitFault). Per CPU and not atomic: nothing else allocates from this
-   CPU's slab. */
+   CPU's block (Cpu::alloc_block; Place takes the next group, or a run for a
+   large object), never freed, and zeroed, as scc requires. u is the
+   allocation's source units: the block's cursor moves by 16u, as scc's
+   allocator moves its arena's cursor (Scc/Lower/Runtime.lean, allocF: the
+   counter is also its arena's cursor), and the block's lim is the end of the
+   CPU's allowance of the budget (heap_budget_x64.h). As in scc's allocator,
+   k >= 2^lenBits is the heap abort (UnitAbort, code 2), and so are the
+   budget refusing (early by at most the allowances other CPUs hold, never
+   late) and S having no free group for the next block or a run. scc promises
+   that an object takes at most 16 bytes per source unit; one that takes
+   more breaks the routine's contract (UnitFault). Per CPU and not atomic:
+   nothing else bumps this CPU's block (a unit thread in kernel code is not
+   preempted, ThreadPreemptCheck). The place is found before a DOMAINS
+   image's domain charge, so a refused charge may leave a taken group or run
+   behind; the unit ends there. */
 extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
-  // TODO: small_alloc_slab is probably not right here.
   uint64_t ret = UnitReturnAddress();
-  // u >= 2^59: 16u does not fit, and no slab holds it.
-  if (k >= (uint64_t{1} << kHeaderLenBits) || u >= (uint64_t{1} << 59) || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {
-    UnitAbort(kAbortHeap, ret);
-  }
+  // u >= 2^59: 16u does not fit, and no block or run holds it.
+  if (k >= (uint64_t{1} << kHeaderLenBits) || u >= (uint64_t{1} << 59)) UnitAbort(kAbortHeap, ret);
   uint64_t n = (h >> kHeaderNShift) & ((uint64_t{1} << kHeaderNBits) - 1);
   uint64_t m = (h >> kHeaderMShift) & ((uint64_t{1} << kHeaderMBits) - 1);
   uint64_t trace_bytes = 8 * k * m;
@@ -186,16 +267,34 @@ extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u
   if (bytes > 16 * u) {  // u < 2^59, so 16 * u fits
     UnitFault(kSccRtAlloc, ret, "the object takes more than 16 bytes per source unit");
   }
-  uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
-  uint64_t limit = readgsqword(offsetof(Cpu, small_alloc_slab_limit));
-  if (slab > limit || 16 * u > limit - slab) {  // the budget crossed
+  const uint64_t take = 16 * u;  // the cursor's move (the pad past `bytes` is zero already)
+  // Interrupts masked from the place to the bump: a kernel-code caller, which
+  // may be preempted anywhere, then has no bump in flight at a switch (the
+  // give-back there, heap_budget_x64.h). The object's bytes are its own after.
+  const uint64_t fl = IrqSaveCli();
+  const uint64_t run = Place(take);
+  if (run == 2) {
+    IrqRestore(fl);
+    UnitFault(kSccRtAlloc, ret, "the allocation block is not within its bounds");
+  }
+  if (run == 1 || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {
+    IrqRestore(fl);
     UnitAbort(kAbortHeap, ret);
   }
-  writegsqword(offsetof(Cpu, small_alloc_slab), slab + 16 * u);
-  uint64_t* words = reinterpret_cast<uint64_t*>(slab);
-  for (uint64_t i = 0; i < bytes / 8; ++i) words[i] = 0;
-  words[trace_bytes / 8] = h | (k << kHeaderLenShift);
-  return KRAKEN_COLOUR_BIRTH(slab + trace_bytes + 8);
+  uint64_t* words;
+  if (run != 0) {
+    KRAKEN_MARK_IRQ_RESTORE(fl);
+    words = reinterpret_cast<uint64_t*>(run);  // whole zero groups of its own
+  } else {
+    AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+    const uint64_t cur = OrdLoad64(&b->cur);
+    OrdStore64(&b->cur, cur + take);
+    KRAKEN_MARK_IRQ_RESTORE(fl);
+    words = reinterpret_cast<uint64_t*>(cur);
+    for (uint64_t i = 0; i < bytes / 8; ++i) words[i] = 0;
+  }
+  words[trace_bytes / 8] = h | (k << kHeaderLenShift); KRAKEN_MARK_BIRTH(reinterpret_cast<uint64_t>(words) + trace_bytes + 8, fl)
+  return KRAKEN_COLOUR_BIRTH(reinterpret_cast<uint64_t>(words) + trace_bytes + 8);
 }
 
 // Slot 1, scc_rt_alloc_tcb: thread_x64.cc.
@@ -637,7 +736,7 @@ static void CallEntry4(uint64_t id) {
     DisplayString(entry && routine && self ? ": ok\n" : ": BAD\n");
   }
   t->permit = 0;
-  uint64_t heap = readgsqword(offsetof(Cpu, small_alloc_slab));
+  uint64_t heap = HeapSBase();  // an address in S (heap_x64.h), never a slot
   // t's slot's start, its second word and its object header (a - 8), and
   // a + 8, all in t's slot; next: the mark's TCB (a + kSlotStride may be a kernel thread's).
   const uint64_t slot = a - kTcbPrefix;
@@ -736,7 +835,7 @@ __asm__(".text\n" KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_ENTRY) KRAKEN_ABSENT_PASS(KRAK
 #undef KABI_PRINT
 
 bool CheckUnitKabi(const SccUnitKabi* table) {
-  if (table->magic != kSccUnitKabiMagic) {
+  if (!KRAKEN_KABI_MAGIC_OK(table)) {
     DisplayString("raw unit refused: no routine table (magic SCCKABI1) at the "
                   "start of its writable segment\n");
     return false;
@@ -1270,10 +1369,10 @@ void ThreadSlotSelfTest(SccTcb* main) {
 #endif
 
 /* ---------------------------------------------------------------------- */
-/* The routine table of a unit that is not a domain unit (its GC maps are version 3 with F bit 0
-   clear) in a DOMAINS image: gKabi with every slot that a non-DOMAINS image built with the same
-   other knobs leaves absent (38 excepted, as under the E11 bridge, slot38_bridge_x64.h) replaced by
-   that slot's fault entry. The entries and the list of their slots are trusted
+/* The routine table of a unit that is not a domain unit (its GC maps are version 2, or version 3
+   with F bit 0 clear) in a DOMAINS image: gKabi with every slot that a non-DOMAINS image built
+   with the same other knobs leaves absent (38 excepted, as under the E11 bridge, slot38_bridge_x64.h)
+   replaced by that slot's fault entry. The entries and the list of their slots are trusted
    (kabi_nodom_x64.cc, KabiNoDomEntry); this fill is not, as gKabi and 7a (dom_unit_x64.cc) are
    not. The trusted reach check (gctab_x64.cc, SccGcReachCheck) runs after the table is made
    read-only and refuses the unit unless every listed slot holds its fault entry. Appended here so
@@ -1320,3 +1419,11 @@ void SpawnLatSpin() {
   Xadd64(&gSpawnLatStat[StatCpu()].spins, 1);
 }
 #endif
+
+uint64_t HeapReclaimGroup(uint64_t base) {
+  const uint64_t fl = IrqSaveCli();
+  const uint64_t n = HeapReleaseGroup(ThisCpuIndex(), base);
+  if (n != 0) HeapBudgetCreditGroup(base);  // strictly after the release (locked CASes, then the locked add)
+  IrqRestore(fl);
+  return n;
+}

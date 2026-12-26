@@ -30,6 +30,7 @@
 #include "dom_alloc_x64.h"  // DomAllocCharge, kDomLargeBytes
 #include "dom_k10_x64.h"
 #include "domain_x64.h"
+#include "heap_x64.h"  // kRunThreshold
 #include "runtime_x64.h"
 #include "stack_x64.h"  // kDomBuildMax
 #include "thread_x64.h"
@@ -401,11 +402,10 @@ bool TestAlloc(uint64_t words, uint64_t k = 1) {
   uint64_t bytes = (8 * (1 + k * words) + 15) & ~uint64_t{15};
   uint64_t f;
   __asm__ volatile("pushfq; popq %0; cli" : "=r"(f)::"memory");
-  bool ok = DomAllocCharge(h, k, bytes / 16);
-  if (ok) {
-    uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
-    writegsqword(offsetof(Cpu, small_alloc_slab), slab + bytes);
-  }
+  AllocBlock* blk = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  bool room = bytes <= blk->lim - blk->cur || HeapCpuNewBlock(bytes);  // as SccRtAlloc's refill
+  bool ok = room && DomAllocCharge(h, k, bytes / 16);
+  if (ok) blk->cur += bytes;
   if (f & 0x200) __asm__ volatile("sti" ::: "memory");
   return ok;
 }

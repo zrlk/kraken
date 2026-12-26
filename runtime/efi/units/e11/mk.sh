@@ -6,7 +6,9 @@
 # The object is always named f24h.o: ld records the object's name in the symbol table, so another name gives
 # other bytes (the same .text).
 set -euo pipefail
-D=$(cd "$(dirname "$0")" && pwd); LD_SCRIPT=$D/../../../../Scc/Test/elf/raw.ld
+D=$(cd "$(dirname "$0")" && pwd); LD_SCRIPT=$D/../../../../Scc/Test/rtl/board/raw.ld
+echo "40b9cd3c8dae028936045b94bd8f8a19  $LD_SCRIPT" | md5sum -c --quiet - ||
+  { echo "$0: $LD_SCRIPT is not the pinned link script" >&2; exit 1; }  # .scc_kabi first in the writable segment
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 (cd "$T" && as --64 -o f24h.o "$D/f24h.s" && ld -static -T "$LD_SCRIPT" -z max-page-size=65536 -z noexecstack -o f24h f24h.o)
 if [ "${1:-}" = --check ]; then

@@ -27,18 +27,18 @@
  *   38's routine word (the barrier's slow path), and the result is checked: the same address,
  *   one colour bit, and, when this call's CAS wrote it (this CPU's lost-CAS count unchanged, with
  *   interrupts masked around the call), the phase word's colour whenever no flip came between the
- *   two reads of it around the call. Every 64 loads a new object comes from the CPU's slab (interrupts masked:
+ *   two reads of it around the call. Every 64 loads a new object comes from the CPU's block (interrupts masked:
  *   nothing else on the CPU moves it then; a unit's fast path is rewound past it), every 16 the
  *   thread yields (its dispatch flips it). They stop once the flipper is done, and park.
- * - The heal cycle's heap range covers every CPU's slab: HeapCarveApSlabs gives the APs their
- *   slabs from the carved top of the boot CPU's (inside S, mapped and zeroed), and HealDrillBegin
- *   publishes [lowest start, highest limit).
+ * - The heal cycle's heap range covers every CPU's objects: each mutator's objects come from its
+ *   CPU's allocation block (Cpu::alloc_block, a group of S, zero), and HealDrillBegin publishes
+ *   S's mapped part, which holds every CPU's blocks.
  * - PHASE_COLOURS_NEG (each must fail): colour_end (1: the first flip ends the heal cycle after
  *   its publish, so a mutator's heal faults: "heal: no cycle published"); no_mask_flip (2: the
  *   dispatch does not change the mask: "phase colours: a thread dispatched with a mask other than
- *   its generation's"); narrow_range (3: the APs keep their early slabs and the cycle covers the
- *   boot CPU's slab only, so a mutator's heal on an AP's object faults: "heal: slot outside the
- *   heap"). HEAL_NEG=fs_colour with this knob: the leaf takes the colour from the thread's mask, so
+ *   its generation's"); narrow_range (3: the cycle covers S's first group only, so a mutator's
+ *   heal on an object of another CPU's block faults: "heal: slot outside the heap"; smp 2 or
+ *   more). HEAL_NEG=fs_colour with this knob: the leaf takes the colour from the thread's mask, so
  *   an unflipped mutator's heal takes the old colour: "phase colours: a heal took a colour other
  *   than the phase's".
  * The words: gColourFlips (the flipper's only), MutStat (one block per mutator, written by that
@@ -56,6 +56,7 @@
 
 #include "debug.h"         // PANIC, DisplayString, DisplayUint64
 #include "heal_x64.h"      // HealCycleDesc, HealCycleEnd, SccKabiLeaf38
+#include "heap_x64.h"      // kBlockBytes, HeapSBase
 #include "ord_x64.h"       // OrdLoad64, OrdStore64, IrqSaveCli, IrqRestore
 #include "runtime_x64.h"   // SccTcb, SccRtPair, gGcPhase, PhasePublish, GoodColourOf
 #include "thread_x64.h"    // SccRtPark, TestThreadOn
@@ -75,7 +76,7 @@ using LeafFn = KRAKEN_SCC_ABI SccRtPair (*)(uint64_t, uint64_t, uint64_t, uint64
 struct alignas(64) MutStat {
   uint64_t loads;    // loads of word 0
   uint64_t slow;     // loads the mutator's mask called bad: slot 38 called
-  uint64_t objs;     // objects taken from a slab
+  uint64_t objs;     // objects taken from a block
   uint64_t cpus;     // the CPUs (bit = dense index, below 64) it took an object on
   uint64_t done;     // stopped (the flipper was done)
   uint64_t spare[3];
@@ -91,14 +92,17 @@ SccTcb* Self() {
   return t;
 }
 
-// A new object on this CPU's slab, coloured with good, its word 0 holding itself (0: the slab is full).
+// A new object in this CPU's allocation block (Cpu::alloc_block, as SccRtAlloc bumps it: interrupts
+// masked from the check to the bump; HeapCpuNewBlock refills it within the budget), coloured with
+// good, its word 0 holding itself (0: the budget or S refused).
 uint64_t NewObj(uint64_t good, MutStat& s) {
   const uint64_t f = IrqSaveCli();
-  Cpu& c = gCpus[ThisCpuIndex()];
+  AllocBlock* b = gCpus[ThisCpuIndex()].alloc_block;
   uint64_t obj = 0;
-  if (c.small_alloc_slab + kObjBytes <= c.small_alloc_slab_limit) {
-    uint64_t* p = reinterpret_cast<uint64_t*>(c.small_alloc_slab);
-    c.small_alloc_slab += kObjBytes;
+  if (const uint64_t c0 = OrdLoad64(&b->cur), l0 = OrdLoad64(&b->lim); (c0 <= l0 && l0 - c0 >= kObjBytes) || HeapCpuNewBlock(kObjBytes)) {
+    const uint64_t cur = OrdLoad64(&b->cur);
+    uint64_t* p = reinterpret_cast<uint64_t*>(cur);
+    OrdStore64(&b->cur, cur + kObjBytes);
     p[0] = kObjHeader;
     obj = reinterpret_cast<uint64_t>(p + 1) | good;
     OrdStore64(p + 1, obj);
@@ -115,7 +119,7 @@ uint64_t NewObj(uint64_t good, MutStat& s) {
   PhaseColourWaitOpen();  // HealDrillBegin's cycle (the boot CPU's mutators may run before it)
   const LeafFn leaf = reinterpret_cast<LeafFn>(reinterpret_cast<uint64_t>(&SccKabiLeaf38));  // the routine word
   uint64_t obj = NewObj(GoodColourOf(OrdLoad64(&self->bad_mask)), s);
-  if (obj == 0) PANIC("phase colours: no room on the slab for a mutator's first object");
+  if (obj == 0) PANIC("phase colours: no room for a mutator's first object (budget or S)");
   OrdStore64(&s.objs, 1);
   OrdStore64(&gObj[i], obj);
   for (uint64_t n = 1; OrdLoad64(&gColourFlips) < KRAKEN_PHASE_FLIPS; ++n) {
@@ -201,36 +205,13 @@ void PhaseColourApJobs() {
   for (uint32_t j = 1; j < gCpuCount && j < kMutators; ++j) TestThreadOn(j, &PhaseColourSpawnHere);
 }
 
-void PhaseColourApSlabs(uint64_t ap_bytes) {
-#if !defined(KRAKEN_PHASE_COLOURS_NEG) || KRAKEN_PHASE_COLOURS_NEG != 3  // narrow_range: the APs keep their early slabs
-  if (gCpuCount < 2) return;
-  const uint64_t share = ap_bytes / (gCpuCount - 1);
-  uint8_t* p = gCpus[0].small_alloc_slab_limit;  // the carved top of the boot CPU's slab
-  for (uint32_t j = 1; j < gCpuCount; ++j) {
-    Cpu& c = gCpus[j];
-    if (c.small_alloc_slab != c.small_alloc_slab_start) PANIC("phase colours: an AP's early slab was used before the carve");
-    c.small_alloc_slab = p;
-    c.small_alloc_slab_start = p;
-    p += share;
-    c.small_alloc_slab_limit = p;
-  }
-#else
-  (void)ap_bytes;
-#endif
-}
-
+// HealDrillBegin's range is S's mapped part, every CPU's blocks and runs: nothing to widen.
+// narrow_range (3): S's first group only. Each CPU takes its own group, so with 2 or more CPUs
+// at most one CPU's first block is in it; a heal on any other CPU's object (or a refill's) faults.
 void PhaseColourRange(HealCycleDesc& d) {
-#if !defined(KRAKEN_PHASE_COLOURS_NEG) || KRAKEN_PHASE_COLOURS_NEG != 3  // narrow_range: the boot CPU's slab only
-  uint64_t lo = d.lo, hi = d.hi;
-  for (uint32_t j = 0; j < gCpuCount; ++j) {
-    const uint64_t s = reinterpret_cast<uint64_t>(gCpus[j].small_alloc_slab_start);
-    const uint64_t e = reinterpret_cast<uint64_t>(gCpus[j].small_alloc_slab_limit);
-    lo = s < lo ? s : lo;
-    hi = e > hi ? e : hi;
-  }
-  if (hi - lo > (uint64_t{KRAKEN_HEAP_MB} << 20)) PANIC("phase colours: the CPUs' slabs are not one heap range");
-  d.lo = lo;
-  d.hi = hi;
+#if defined(KRAKEN_PHASE_COLOURS_NEG) && KRAKEN_PHASE_COLOURS_NEG == 3
+  d.lo = HeapSBase();
+  d.hi = d.lo + kBlockBytes;
 #else
   (void)d;
 #endif

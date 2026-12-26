@@ -21,6 +21,7 @@
 // "alloc selftest: done, failures <n>"; then the unit runs as usual.
 
 #include "debug.h"
+#include "ord_x64.h"  // OrdLoad64, OrdStore64
 #include "runtime_x64.h"
 #include "stub.h"  // memset
 #include "x64.h"
@@ -46,8 +47,12 @@ uint64_t gFallbacks = 0, gSlabAtFallback = 0;
 constexpr uint64_t kSentinel = 0x5A5A5A5A5A5A5A5AULL;
 constexpr uint64_t kPattern = 0xA5A5A5A5A5A5A5A5ULL;
 
-uint64_t Slab() { return readgsqword(offsetof(Cpu, small_alloc_slab)); }
-uint64_t Limit() { return readgsqword(offsetof(Cpu, small_alloc_slab_limit)); }
+// This CPU's block (x64.h, Cpu::alloc_block): the cursor the paths bump.
+AllocBlock* Blk() { return reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block))); }
+uint64_t Slab() { return OrdLoad64(&Blk()->cur); }
+uint64_t Limit() { return OrdLoad64(&Blk()->lim); }
+// A block with room for `bytes` (a new one if this one has less).
+bool Room(uint64_t bytes) { return bytes <= Limit() - Slab() || (HeapCpuNewBlock(bytes) && bytes <= Limit() - Slab()); }
 
 constexpr uint64_t Header(uint64_t n, uint64_t m) { return 3 | n << 8 | m << 22; }
 constexpr uint64_t Bytes(uint64_t n, uint64_t m, uint64_t k) {
@@ -113,11 +118,15 @@ void AllocSelfTest() {
   for (const Case& c : cases) {
     uint64_t bytes = Bytes(c.n, c.m, c.k), u = bytes / 16 + c.extra;
     uint64_t h = Header(c.n, c.m);
-    if (bytes / 8 + 2 > sizeof wf / 8 || 16 * u + 32 > Limit() - Slab()) {
+    if (bytes / 8 + 2 > sizeof wf / 8 || !Room(16 * u + 32)) {
       same = false;
       continue;
     }
     Out of = Run(&SccRtAllocFast, h, c.k, u, bytes, wf);
+    if (!Room(16 * u + 32)) {  // each path's object in a block with room for it and the pattern after
+      same = false;
+      continue;
+    }
     Out os = Run(&SccRtAlloc, h, c.k, u, bytes, ws);
     bool eq = of.off == os.off && of.advance == os.advance && of.advance == 16 * u;
     for (uint64_t i = 0; i < bytes / 8 + 2; ++i) eq = eq && wf[i] == ws[i];
@@ -141,28 +150,30 @@ void AllocSelfTest() {
   Check(Falls(Header(1, 0), 1, 0), "fallback: 16 bytes for 0 units");
   Check(Falls(Header(4, 0), 1, 2), "fallback: 48 bytes for 2 units");
   {
+    bool room = Room(64);
     uint64_t limit = Limit();
-    writegsqword(offsetof(Cpu, small_alloc_slab_limit), Slab() + 32);
-    bool ok = Falls(Header(4, 0), 1, 3);  // 48 bytes, 32 left
-    bool fits = SccRtAllocFast(Header(2, 0), 1, 2) != kSentinel;  // 32 bytes, 2 units: fits exactly
-    writegsqword(offsetof(Cpu, small_alloc_slab_limit), limit);
+    OrdStore64(&Blk()->lim, Slab() + 32);  // the block 32 bytes from its end, for the fast path only
+    bool ok = room && Falls(Header(4, 0), 1, 3);  // 48 bytes, 3 units, 32 left
+    bool fits = room && SccRtAllocFast(Header(2, 0), 1, 2) != kSentinel;  // 32 bytes, 2 units: fits exactly
+    OrdStore64(&Blk()->lim, limit);
     Check(ok, "fallback: the slab 16 bytes short");
     Check(fits, "fast path: an object that fills the slab exactly");
   }
   {
-    // The slab's limit is the budget: 5 units left.
+    // The block's end as the budget: 5 units left (the fast path only reads lim).
+    bool room = Room(16 * 6);
     uint64_t limit = Limit(), s0 = Slab();
-    writegsqword(offsetof(Cpu, small_alloc_slab_limit), s0 + 16 * 5);
+    OrdStore64(&Blk()->lim, s0 + 16 * 5);
     bool refused = Falls(Header(1, 0), 1, 6);
     uint64_t f = gFallbacks;
     bool at = SccRtAllocFast(Header(1, 0), 1, 5) != kSentinel && Slab() == s0 + 16 * 5 &&
               gFallbacks == f;
     bool full = Falls(Header(1, 0), 1, 1);
-    writegsqword(offsetof(Cpu, small_alloc_slab_limit), Slab() - 16);  // the slab past its limit: the borrow case
+    OrdStore64(&Blk()->lim, Slab() - 16);  // cur past lim: the borrow case
     bool over = Falls(Header(0, 0), 0, 1);
-    writegsqword(offsetof(Cpu, small_alloc_slab_limit), limit);
-    Check(refused, "fallback: the budget 1 unit short");
-    Check(at, "fast path: 16u that reaches the budget exactly");
+    OrdStore64(&Blk()->lim, limit);
+    Check(room && refused, "fallback: the budget 1 unit short");
+    Check(room && at, "fast path: 16u that reaches the budget exactly");
     Check(full, "fallback: the budget used up");
     Check(over, "fallback: the slab above its limit");
   }

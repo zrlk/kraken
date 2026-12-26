@@ -370,3 +370,9 @@ LineClosure LineRebindSmp(LineSlot* s, uint64_t code, uint64_t env) {
 // which must not compile (the round is in test images only).
 void SmpRoundsNegCaller() { CpuRound(nullptr, nullptr); }
 #endif
+
+#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+// The marker's kernel roots (marker_roots_x64.cc): line i's slot, or null
+// past the lines made so far.
+LineSlot* LineSlotAt(uint64_t i) { return i < OrdLoad64(&gLineCount) ? &gLineSlots[i] : nullptr; }
+#endif

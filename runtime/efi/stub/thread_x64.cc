@@ -49,9 +49,9 @@ uint64_t gLive = 0;      // threads made runnable (main, spawns) and not exited
 KRAKEN_RESERVE_COUNT_DECL  // scc_rt_thread_reserve's count: self-test images only (thread_x64.h)
 // The report's counts, per CPU (stat_x64.h): each bumped with interrupts
 // off on its own CPU. woken: threads the wake list made runnable;
-// kernel_threads: KernelSpawn's.
+// kernel_threads: KernelSpawn's; exits/kernel_exits: the exits of threads without/with kernel_code (the report sums both; kernel_exits is a tripwire: 0 in production).
 struct alignas(64) ThreadStats {
-  uint64_t spawns, exits, blocks, switches, idle_waits, yields, woken, kernel_threads;
+  uint64_t spawns, exits, blocks, switches, idle_waits, yields, woken, kernel_threads, kernel_exits;
 };
 ThreadStats gThreadStats[kMaxCpus];  // kMaxCpus, not kStatCpus: stat_x64.h
 ThreadStats& St() { return gThreadStats[StatCpu()]; }
@@ -99,7 +99,7 @@ void Enqueue(Cpu& c, SccTcb* t) {
 bool Others(const Cpu& c) { return c.rq.root != nullptr; }
 
 // The queue's pick, taken off it and made the running node; null if none.
-SccTcb* PickNext(Cpu& c KRAKEN_DOM_PICK_PARAMS) { KRAKEN_DOM_PICK(c) return TcbOf(RqPickNext(&c.rq, rdtsc())); }
+SccTcb* PickNext(Cpu& c KRAKEN_DOM_PICK_PARAMS) { KRAKEN_DOM_PICK(c) KRAKEN_PHASE_PICK(c) KRAKEN_PHASE_RF_PICK(c) return TcbOf(RqPickNext(&c.rq, rdtsc())); }
 
 #if !defined(KRAKEN_PARK_BOUND_US)
 #error "build with runtime/efi/build.sh: it says whether parks are bounded (PARK_BOUND_US)"
@@ -413,7 +413,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
    was preempted at (kSavedPreempted: its save area goes back to the pool
    first; RuntimeEnterThread restores from it before anything can take it).
    Never returns: the kernel stack's frames are dropped. */
-[[noreturn]] void Resume(Cpu& c, SccTcb* t) { KRAKEN_PHASE_DISPATCH(c, t) KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c, t) KRAKEN_GC_ONE_CPU(c, t)
+[[noreturn]] void Resume(Cpu& c, SccTcb* t) { HeapBudgetGiveBack(); KRAKEN_PHASE_DISPATCH(c, t) KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c, t) KRAKEN_GC_ONE_CPU(c, t)
   StatAdd(&St().switches, 1); KRAKEN_DRIVE_IDLE(c, "Resume"); KRAKEN_SMP_SWITCH_CHECK(c)
   wrmsr(kFsBaseMSR, reinterpret_cast<uint64_t>(t));
   c.current = t;
@@ -465,7 +465,7 @@ void Schedule(Cpu& c, SccTcb* self) { KRAKEN_DRIVE_SWITCH_OUT(c);
       ArmSlice(c);
       return;
     }
-    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c)
+    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) HeapBudgetGiveBack();
     // A wake that found nothing to run: an interrupt whose handler
     // unparked no blocked thread.
     if (waited) ++c.park_spurious;
@@ -674,7 +674,7 @@ KRAKEN_SCC_ABI int64_t SccRtSpawnFlags(uint64_t tcb, uint64_t flags, uint64_t co
 extern "C" void ThreadPreemptCheck(const uint64_t* frame, uint64_t work KRAKEN_DRIVE_RBP_PARAM) {
   Cpu& c = ThisCpu();
   SccTcb* t = c.current;
-  if (t == nullptr || t->state != kThreadRunning) return; KRAKEN_STOP_POINT_A(c, t, frame)  // idle, or no thread yet
+  if (t == nullptr || t->state != kThreadRunning) return; KRAKEN_STOP_POINT_A(c, t, frame) KRAKEN_PHASE_RF_NOCHARGE(c)  // idle, or no thread yet
   bool wake = work != 0;  // wake_head | wake_remote, loaded by entry.asm (isr_standard_stub) after InterruptStub
   bool renewed = RqCharge(&c.rq, rdtsc());  // before any join: V counts its service
   if (wake) DrainWakes(c); KRAKEN_DTR_TICK(c, frame[0])
@@ -697,7 +697,7 @@ extern "C" void ThreadPreemptCheck(const uint64_t* frame, uint64_t work KRAKEN_D
     TimerLink(c, &c.retry_entry, rdtsc() + RetryTicks());
     TimerRearm(c);
     return;
-  } KRAKEN_DRIVE_START(c, t, frame);
+  } HeapPreemptGuard(t->kernel_code, rip); KRAKEN_PHASE_ACCRUE(c) KRAKEN_DRIVE_START(c, t, frame);
   c.preempt_area = SaveAreaTake(c);
   c.preempt_pending = 1;
   if (wake) {
@@ -738,7 +738,7 @@ uint64_t ThreadSaveAreasHeld() { return ThisCpu().save_held; }
    the routine's caller goes on. */
 extern "C" void ThreadYieldAtReturn() {
   IrqOff off; KRAKEN_STOP_POINT_B()
-  Cpu& c = ThisCpu();
+  Cpu& c = ThisCpu(); KRAKEN_PHASE_RF_NOCHARGE(c)
   bool renewed = RqCharge(&c.rq, rdtsc());  // before any join: V counts its service
   DrainWakes(c);
   if (renewed || c.slice_entry.queued == 0) ArmSlice(c);
@@ -928,7 +928,7 @@ KRAKEN_SCC_ABI int64_t SccRtSpawn(uint64_t tcb, uint64_t top, uint64_t entry, ui
    interrupt handler in between is not lost: it ends the HLT. Park calls
    and spurious wakes (a wake that found no thread to run) are counted. */
 KRAKEN_SCC_ABI void SccRtPark() {
-  SccTcb* self = CurrentTcb();
+  SccTcb* self = CurrentTcb(); KRAKEN_PHASE_SPIN()
   IrqOff off;
   Cpu& c = ThisCpu();
   ++c.park_calls;
@@ -972,7 +972,7 @@ uint64_t ThreadBoundReturns() {
 extern "C" [[noreturn]] KRAKEN_SCC_ABI void ExitThreadIrqOff() {
   if (readrflags() & kRflagsIf) PANIC("scc_rt_exit_thread's body entered with interrupts on");  // kernel assertion
   SccTcb* self = CurrentTcb();
-  StatAdd(&St().exits, 1);
+  StatAdd(self->kernel_code != 0 ? &St().kernel_exits : &St().exits, 1);  // one count per exit, before the last-exit test
   // The count goes down first (a locked add, as threads exit on several
   // CPUs): the exit that takes it from 1 to 0 is the last, and ends the
   // process on its own stack, which stays.
@@ -993,7 +993,7 @@ void ThreadReport() {
   DisplayString(", kernel threads ");
   DisplayUint64(StSum(&ThreadStats::kernel_threads));
   DisplayString(", exits ");
-  DisplayUint64(StSum(&ThreadStats::exits));
+  DisplayUint64(StSum(&ThreadStats::exits) + StSum(&ThreadStats::kernel_exits));
   DisplayString(", blocks ");
   DisplayUint64(StSum(&ThreadStats::blocks));
   DisplayString(", switches ");
@@ -1023,7 +1023,7 @@ void ThreadReport() {
   for (uint32_t j = 0; j < gCpuCount; ++j) { cross += OrdLoad64(&gCpus[j].cross_handler_wakes); placed += OrdLoad64(&gCpus[j].spawns_remote); }
   DisplayString(", cross-CPU handler wakes ");
   DisplayUint64(cross); DisplayString(", spawns placed on another CPU "); DisplayUint64(placed);
-  DisplayString("\n"); KRAKEN_COLOUR_IDLE_REPORT()
+  DisplayString(", kernel threads exited "); DisplayUint64(StSum(&ThreadStats::kernel_exits)); DisplayString("\n"); KRAKEN_COLOUR_IDLE_REPORT()
 }
 
 #if KRAKEN_DRIVE_POLICY
@@ -1362,7 +1362,7 @@ void DriveResumeMid(Cpu& c, SccTcb* t) {
 #if KRAKEN_THREAD_NEG == 7
   return;
 #endif
-  if (t->kernel_code != 0 || (KRAKEN_AT_SP_WORD(t) & 1) != 0 || !DriveWanted(c)) return;
+  if (t->kernel_code != 0 || (KRAKEN_AT_SP_WORD(t) & 1) != 0 || !DriveWanted(c) KRAKEN_PHASE_RF_NODRIVE(c, t)) return;
   uint64_t out[2];
   int n = DriveStops(c, t->rip, t->gprs.rbp, t->gprs.rsp, out);
   if (n <= 0) return;  // at a safe point after all, no successor, refused, or a trampoline
@@ -1565,7 +1565,7 @@ void DomIdle(Cpu& c) { OrdStore64(reinterpret_cast<uint64_t*>(&gDomRun[CpuIndex(
 // yielding or preempted thread, on the tree, if it is no victim) or
 // nullptr with *capped set (Schedule then runs its idle path without HLT).
 SccTcb* DomPickNext(Cpu& c, SccTcb* fallback, bool* capped) {
-  for (uint32_t dead = 0;;) {
+  KRAKEN_KR3_CAP_DECL(c) for (uint32_t dead = 0;;) {
     SccTcb* t = TcbOf(RqPickNext(&c.rq, rdtsc()));
 #if KRAKEN_K5_NEG == 0
     if (t == nullptr || !DomDoomedRunnable(t)) return t;
@@ -1575,7 +1575,7 @@ SccTcb* DomPickNext(Cpu& c, SccTcb* fallback, bool* capped) {
     (void)capped;
     return t;
 #endif
-    if (dead == kDeadPerPick) {
+    if (dead == KRAKEN_KR3_CAP) { KRAKEN_KR3_CAP_FIRED(c)
       RqPutCurr(&c.rq);
       StatAdd(&K5St().capped, 1);
       c.resched = 1;
@@ -1609,7 +1609,7 @@ void DomLeaveCurr(Cpu& c, SccTcb* self) {
 }
 
 SccTcb* DomPickOrSelf(Cpu& c, SccTcb* self) {
-  SccTcb* next = DomPickNext(c, self, nullptr); KRAKEN_DOM_END_DUE(c)
+  KRAKEN_KR3_POS(c, 1) SccTcb* next = DomPickNext(c, self, nullptr); KRAKEN_KR3_POS(c, 0) KRAKEN_DOM_END_DUE(c)
   if (next == nullptr) { KRAKEN_KICK_IDLE(c, self) PANIC("K5: a preempted or yielding victim with nothing else to run (a remote kill is T3's)"); }
   return next;
 }
@@ -2372,7 +2372,7 @@ void ThreadsApInit() {
   for (;;) {
     KRAKEN_SMP_TEST_POLL() KRAKEN_PARK_RACE_AP_PRE() DrainWakes(c); KRAKEN_PARK_RACE_AP_POST() KRAKEN_DOM_CAPPED_DECL
     SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS); KRAKEN_DOM_END_DUE(c)
-    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c)
+    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) HeapBudgetGiveBack();
     KRAKEN_SMP_IDLE_ENTER(c) IdleStiHltCli(); KRAKEN_SMP_IDLE_LEAVE(c) KRAKEN_STOP_POINT_C(c)
   }
 }
@@ -2881,7 +2881,7 @@ void TestThreadPoll() {
   }
 }
 
-void SmpTestJobsStart() { KRAKEN_GC_AP_FIRST() KRAKEN_HEAL_DRILL_BEGIN() KRAKEN_PHASE_COLOUR_AP_JOBS()
+void SmpTestJobsStart() { KRAKEN_GC_AP_FIRST() KRAKEN_HEAL_DRILL_BEGIN() KRAKEN_PHASE_COLOUR_AP_JOBS() KRAKEN_HEAP_JOBS()
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3
   for (uint32_t j = 1; j < gCpuCount; ++j) TestThreadOn(j, &DomKillSelfTestAp);
 #endif
@@ -3165,7 +3165,7 @@ void KillKickTake(Cpu& c) {
   for (;;) {
     DrainWakes(c); KRAKEN_DOM_CAPPED_DECL
     SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS); KRAKEN_DOM_END_DUE(c)
-    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c)
+    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) HeapBudgetGiveBack();
     if (waited) ++c.park_spurious;
     waited = true;
     StatAdd(&St().idle_waits, 1);
@@ -3268,8 +3268,8 @@ bool ThreadMarkDriverTcb(Cpu& c, SccTcb* t) {
 }
 #endif
 
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && ((defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF) || (defined(KRAKEN_K7B) && KRAKEN_K7B))
-// The hand-off of a victim to its home (K5_HANDOFF, DOM_SELFTEST=3): a thread
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS  // the kill's walk (domain_x64.cc), K5_HANDOFF, K7B
+// The hand-off of a victim to its home (the kill's walk; K5_HANDOFF): a thread
 // whose HOME is not ALIVE is reaped only on its home CPU (Reap), so the
 // caller, on any CPU, never reaps it. Every victim gets a wake, whatever
 // state it is read in: ThreadUnparkTcb sets the permit on the home and
@@ -3313,5 +3313,44 @@ void ThreadRetrySoon(Cpu& c) {
   TimerUnlink(c, &c.retry_entry);
   TimerLink(c, &c.retry_entry, rdtsc() + RetryTicks());
   TimerRearm(c);
+}
+
+/* Flip progress bound (phase_x64.cc, PhaseProgressStart): c's progress tick, a slice away, linked at the
+   round's arm and put-off and re-linked at each fire while c is armed or pending, so that a
+   thread alone on its CPU (tickless) still meets a preemption check each slice (the check, not
+   the fire, adds progress). Not unlinked when c resolves: at most one stale fire, which links
+   nothing. Interrupts masked, on c; a fire links an entry a slice ahead, never an expired one. */
+namespace {
+void PhaseTickFire(TimerEntry* e) {
+  Cpu& c = ThisCpu();
+  if (PhaseWdLive(c)) TimerLink(c, e, rdtsc() + SliceTicks());
+}
+}  // namespace
+
+// PhaseProgressDispatch's assert admits kPhaseDriverWeight: a driver's weight must be it.
+static_assert(kDriverWeight == kPhaseDriverWeight, "phase_x64.h kPhaseDriverWeight != kDriverWeight");
+
+void PhaseTickLink(Cpu& c) {
+  c.wd_tick.fire = &PhaseTickFire;
+  TimerUnlink(c, &c.wd_tick);
+  TimerLink(c, &c.wd_tick, rdtsc() + SliceTicks());
+  TimerRearm(c);
+}
+#endif
+
+#if defined(KRAKEN_PHASE_RESIDUE_FIRST) && KRAKEN_PHASE_RESIDUE_FIRST
+#if KRAKEN_DRIVE_C3
+#error "PHASE_RESIDUE_FIRST: the hard stop ends a DriveArm drive (DriveEnd); not with DRIVE_STEP or SCHED_DRIVE"
+#endif
+/* PHASE_RESIDUE_FIRST (phase_x64.cc, PhaseRfPick): the admission's test, DriveResumeMid's
+   preconditions (its resume will arm the drive), and the hard stop's end of a live drive, so
+   that ThreadPreemptCheck preempts the thread where it is (DriveStart declines it after,
+   KRAKEN_PHASE_RF_DECLINE). Interrupts masked, on c. */
+bool ThreadRfDriveArms(const Cpu& c, const SccTcb* t) {
+  return t->kernel_code == 0 && (KRAKEN_AT_SP_WORD(t) & 1) == 0 && DriveWanted(c);
+}
+
+void ThreadRfStop(Cpu& c) {
+  if (c.drive_active != 0) DriveEnd(c);
 }
 #endif

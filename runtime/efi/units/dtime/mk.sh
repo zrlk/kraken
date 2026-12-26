@@ -7,7 +7,9 @@
 #       byte for byte, and regenerates dtime_{q,b,s}.w from dtime.w.in and compares them (no compiler needed);
 #       with SCC set it also recompiles them and compares the .s texts.
 set -euo pipefail
-D=$(cd "$(dirname "$0")" && pwd); LD_SCRIPT=$D/../../../../Scc/Test/elf/raw.ld
+D=$(cd "$(dirname "$0")" && pwd); LD_SCRIPT=$D/../../../../Scc/Test/rtl/board/raw.ld
+echo "40b9cd3c8dae028936045b94bd8f8a19  $LD_SCRIPT" | md5sum -c --quiet - ||
+  { echo "$0: $LD_SCRIPT is not the pinned link script" >&2; exit 1; }  # .scc_kabi first in the writable segment
 CONSTS_q="4 400 20000 60000"   # threads rounds warmIters coldDepth: the QEMU text
 CONSTS_b="8 40000 20000 60000" # the board text
 CONSTS_s="8 40000 20000 32"    # the board text, shallow: the cold recursion 32 deep (a control)

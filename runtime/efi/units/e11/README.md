@@ -28,7 +28,7 @@ for every unit (runtime_x64.cc, slot38_bridge_x64.h). The unit makes one heal ca
 
 ## Build
 `runtime/efi/units/e11/mk.sh` assembles and links f24h.s with `as`, then
-`ld -static -T Scc/Test/elf/raw.ld -z max-page-size=65536 -z noexecstack`, as for the dtime unit.
+`ld -static -T Scc/Test/rtl/board/raw.ld -z max-page-size=65536 -z noexecstack`, as for the dtime unit.
 `runtime/efi/units/e11/mk.sh --check` relinks and compares with the committed f24h.
 
 sha256: `f24h` 354f829286a77613a8d4ecb33104caa7921be49d916853a1d54b10e6c82ae575,

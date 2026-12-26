@@ -26,10 +26,11 @@
 
 #include "debug.h"
 #include "domain_x64.h"
+#include "heap_x64.h"  // kRunThreshold
 #include "runtime_x64.h"
 #include "stack_x64.h"
 #include "thread_x64.h"
-#include "windows_x64.h"  // kColourMask, kSlotStride
+#include "windows_x64.h"  // kColourMask, kSlotStride (the slot charge's bound)
 #include "x64.h"
 
 extern uint64_t gTicksPerSecond;      // stub_x64.cc
@@ -110,12 +111,14 @@ bool TestAlloc(uint64_t words, uint64_t k = 1, bool* slab_stop = nullptr, uint64
   uint64_t bytes = (8 * (1 + k * words) + 15) & ~uint64_t{15};
   uint64_t f;
   __asm__ volatile("pushfq; popq %0; cli" : "=r"(f)::"memory");
-  uint64_t slab = readgsqword(offsetof(Cpu, small_alloc_slab));
-  uint64_t limit = readgsqword(offsetof(Cpu, small_alloc_slab_limit));
-  bool room = bytes <= limit - slab;
+  AllocBlock* blk = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  // As SccRtAlloc: a block too short for an object of at most kRunThreshold
+  // is retired and the next group taken (a slab stop only if S has none).
+  bool room = bytes <= blk->lim - blk->cur || (bytes <= kRunThreshold && HeapCpuNewBlock(bytes));
+  uint64_t slab = blk->cur;
   DomTestRoomReset();  // a refusal with no refill round then reads ~0 and fails the brake check
   bool ok = room && DomAllocCharge(h, k, bytes / 16);
-  if (ok) writegsqword(offsetof(Cpu, small_alloc_slab), slab + bytes);
+  if (ok) blk->cur = slab + bytes;
   if (!ok && room && room_left != nullptr) *room_left = DomTestRoom();
   if (f & 0x200) __asm__ volatile("sti" ::: "memory");
   if (slab_stop != nullptr) *slab_stop = !room;
@@ -219,6 +222,8 @@ DomRecord* gGuardDom = nullptr;
 // The probe's tier-2 driver: the thread on its tier-2 reservation just exits (its exit refunds the reservation).
 [[noreturn]] KRAKEN_SCC_ABI void K7brT2Exit(uint64_t) { ExitSelf(); }
 #endif
+// 11. The spawn fill: threads that exit at once.
+[[noreturn]] KRAKEN_SCC_ABI void FillExit(uint64_t) { ExitSelf(); }
 uint64_t gHookCalls = 0, gHookWhy = 0;
 void BrakeHook(uint32_t why) {
   ++gHookCalls;
@@ -252,9 +257,15 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   uint64_t segs1 = DomTestSegRecords();
   uint64_t spawned[3];
   for (uint32_t j = 0; j < 3; ++j) spawned[j] = mk ? Alloc0(sd[j]) : 0;
-  Check("spawn: each thread's slot and stack charged to its HOME (2 x (16 KiB + 16 KiB) per domain), the "
+  // A slot is charged its committed pages (DomSlotChargeBytes), not the window's stride.
+  const uint64_t slot = DomSlotChargeBytes();
+  bool slot_recs = all;
+  for (uint32_t i = 0; all && i < kStorm; ++i)
+    slot_recs = slot_recs && ThreadStackOf(gStormTcb[i])->slot_charge.cur == slot;
+  Info("slot charge (SlotPages x 4 KiB), stack", slot, kSccStackBytes);
+  Check("spawn: each thread's slot and stack charged to its HOME (2 x (slot + 16 KiB) per domain), the "
         "stacks recorded",
-        all && spawned[0] == 2 * (kSlotStride + kSccStackBytes) && spawned[1] == spawned[0] &&
+        all && spawned[0] == 2 * (slot + kSccStackBytes) && spawned[1] == spawned[0] &&
             spawned[2] == spawned[0] && segs1 - segs0 == kStorm);
   uint64_t c0[4];
   DomTestAllocCounts(c0);
@@ -284,7 +295,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
     uint64_t used = gUsed[2 * j] + gUsed[2 * j + 1];
     uint64_t a = Alloc0(sd[j]);
     Info("domain: used, alloc", used, a);
-    exact = exact && a == used + 2 * kSlotStride;  // the stacks refunded at exit, the slots stay (never reused)
+    exact = exact && a == used + 2 * slot;  // the stacks refunded at exit, the slots stay (never reused)
     // A domain with a slab-stopped thread need not reach its budget: the brake check leaves it out.
     if (gSlabStop[2 * j] || gSlabStop[2 * j + 1]) continue;
     ++checked;
@@ -292,7 +303,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
     // The two slots stay charged; the stack of the domain's thread that
     // stopped first is refunded at its exit, so its sibling, still holding
     // its own stack, may go on into that room.
-    storm = storm && used + 2 * kSlotStride + kSccStackBytes <= kStormBudget;
+    storm = storm && used + 2 * slot + kSccStackBytes <= kStormBudget;
     refused = refused && gRefused[2 * j] && gRefused[2 * j + 1];
     // The brake's own condition, at each refusal: the object did not fit the room the
     // refill saw (so no more than one object, 2 KiB + header, of room was left). The
@@ -300,7 +311,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
     // on preemption (it exits after its stop).
     for (uint32_t i = 2 * j; i < 2 * j + 2; ++i) refused = refused && gRefBytes[i] > gRefRoom[i];
     Info("final room (budget - used - slots - one stack, signed), refusal room max", kStormBudget - used -
-         2 * kSlotStride - kSccStackBytes, gRefRoom[2 * j] > gRefRoom[2 * j + 1] ? gRefRoom[2 * j] : gRefRoom[2 * j + 1]);
+         2 * slot - kSccStackBytes, gRefRoom[2 * j] > gRefRoom[2 * j + 1] ? gRefRoom[2 * j] : gRefRoom[2 * j + 1]);
     rc = rc && Load(&sd[j]->rc) != 0;
   }
   Info("slab stops (threads), domains brake-checked", slab_stops, checked);
@@ -408,10 +419,10 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
 
   // 6. A refused thread charge charges nothing (the brake side).
   DomRecord* g = nullptr;
-  bool tc = DomNew(root, true, 8 << 10, &g) == kDomOk;
+  bool tc = DomNew(root, true, DomSlotChargeBytes() / 2, &g) == kDomOk;  // half a slot's charge
   OrdStore64(&me->home, tc ? DomNameOf(g) : oldh);
   uint64_t rec = 1, g0 = tc ? Alloc0(g) : 0, gr0 = tc ? Load(&g->reserved) : 0;
-  uint32_t why = tc ? DomThreadCharge(kSlotStride, &rec) : kDomAdmitOk;
+  uint32_t why = tc ? DomThreadCharge(DomSlotChargeBytes(), &rec) : kDomAdmitOk;
   OrdStore64(&me->home, oldh);
   Check("a thread slot past the budget: SHORT_BUDGET, no record, alloc and reserved unchanged",
         tc && why == kDomAdmitShortBudget && rec == 0 && Alloc0(g) == g0 && Load(&g->reserved) == gr0);
@@ -451,6 +462,58 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Check("spawn guard: alloc_tcb for a dying new-thread domain parks the caller, with nothing charged",
         gt != nullptr && gk && Load(&gGuardProg) == 1 && Alloc0(q) <= q0 && Load(&q->reserved) == qr0);
   if (sgd) DomKill(q, q, me);
+
+  // 10. The slot charge, its give-back and its record agree. A charge of DomSlotChargeBytes() to a
+  // domain with room, then DomSlotTaken(nullptr, rec) (alloc_tcb found no slot) gives back exactly it.
+  DomRecord* sc = nullptr;
+  bool scn = DomNew(root, true, 1 << 20, &sc) == kDomOk;
+  OrdStore64(&me->home, scn ? DomNameOf(sc) : oldh);
+  uint64_t srec = 0, sa0 = scn ? Alloc0(sc) : 0;
+  uint32_t swhy = scn ? DomThreadCharge(DomSlotChargeBytes(), &srec) : kDomAdmitShortBudget;
+  uint64_t sa1 = scn ? Alloc0(sc) : 0;
+  if (swhy == kDomAdmitOk) DomSlotTaken(nullptr, srec);
+  uint64_t sa2 = scn ? Alloc0(sc) : 0;
+  OrdStore64(&me->home, oldh);
+  if (scn) DomKill(sc, sc, me);
+  Info("slot charge: alloc charged, alloc left after the give-back", sa1 - sa0, sa2 - sa0);
+  Check("slot charge: SlotPages() x 4 KiB (at most the stride); the spawn's charge, alloc_tcb's give-back and "
+        "every storm thread's slot record are that many bytes",
+        slot == SlotPages() * 4096 && slot >= 4096 && slot <= kSlotStride && slot_recs && swhy == kDomAdmitOk &&
+            srec != 0 && sa1 - sa0 == slot && sa2 == sa0);
+
+  // 11. Spawn to refusal. In a domain of kFillBudget, spawn threads that exit at once, one at a
+  // time: each exit refunds its stack, its slot stays charged (slots are not reused before T7b), so
+  // spawn k + 1 fits iff (k + 1) x slot + one stack <= the budget, and the fill must stop at exactly
+  // N = (budget - stack) / slot spawns. The refusal itself is then the next spawn's charges
+  // (DomThreadCharge, the path alloc_tcb's and thread_init's hooks take), with the slot's given back
+  // as alloc_tcb would: a real refused spawn ends the unit (abort 5 or 3).
+  constexpr uint64_t kFillBudget = 1 << 20;
+  const uint64_t fill_want = (kFillBudget - kSccStackBytes) / slot;
+  DomRecord* fd = nullptr;
+  bool fn = DomNew(root, true, kFillBudget, &fd) == kDomOk;
+  uint64_t filled = 0;
+  bool fill_ok = fn;
+  while (fill_ok && Load(&fd->budget) - Alloc0(fd) >= slot + kSccStackBytes && filled <= fill_want) {
+    SccTcb* ft = SpawnIn(fd, &FillExit, filled);
+    ++filled;
+    uint64_t fend = rdtsc() + Ms(1000);
+    while (ft != nullptr && Alloc0(fd) != filled * slot && rdtsc() < fend) BusyMs(1);
+    fill_ok = ft != nullptr && Alloc0(fd) == filled * slot;
+  }
+  OrdStore64(&me->home, fn ? DomNameOf(fd) : oldh);
+  uint64_t fs_rec = 0, fk_rec = 0;
+  uint32_t fs_why = fn ? DomThreadCharge(slot, &fs_rec) : kDomAdmitShortBudget;
+  uint32_t fk_why = fs_why == kDomAdmitOk ? DomThreadCharge(kSccStackBytes, &fk_rec) : kDomAdmitShortBudget;
+  if (fs_why == kDomAdmitOk) DomSlotTaken(nullptr, fs_rec);
+  if (fk_why == kDomAdmitOk) DomSegTaken(0, kSccStackBytes, fk_rec);
+  OrdStore64(&me->home, oldh);
+  uint64_t fa = fn ? Alloc0(fd) : 0;
+  if (fn) DomKill(fd, fd, me);
+  Info("spawn fill: budget, slot", kFillBudget, slot);
+  Info("spawn fill: spawned, expected (budget - stack) / slot", filled, fill_want);
+  Check("spawn fill: in a 1 MiB domain, threads that exit at once fill it to exactly (budget - one stack) / slot "
+        "spawns, each leaving its slot charged; the next spawn's charges are refused, nothing left charged",
+        fill_ok && filled == fill_want && fa == filled * slot && fk_why == kDomAdmitShortBudget && fk_rec == 0);
 
   Wear(nullptr);
   gDomBrakeHook = nullptr;

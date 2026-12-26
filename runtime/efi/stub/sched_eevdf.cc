@@ -415,7 +415,7 @@ uint64_t CountNodes(const RqNode* n) {
 
 uint64_t RqCount(const RqQueue* q) { return CountNodes(q->root); }
 
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#if (defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS) || (defined(KRAKEN_PHASE_RESIDUE_FIRST) && KRAKEN_PHASE_RESIDUE_FIRST)
 void RqDropCurr(RqQueue* q) {
   RqNode* n = q->curr;
   if (n == nullptr) return;

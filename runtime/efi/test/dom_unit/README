@@ -1,4 +1,18 @@
 Dom raw units for dom_unit_test.sh (DOMAINS K7b c1): scc-dom --arch x64 --host raw of
 Scc/Test/DomC3/{store_only,inline_cells}.w (the carrier: .scc_dom = {SCCDOMU1, 1, scc_dom_desc - scc_gc_desc}),
-linked as Scc/Test/DomC3/run.sh's link_x64 (as; ld -static -T Scc/Test/elf/raw.ld -z max-page-size=65536 -z noexecstack).
-Both pass Scc/Test/DomC3/unit_check.py. The .s files are the compiler output.
+linked as Scc/Test/DomC3/run.sh's link_x64 (as; ld -static -T Scc/Test/rtl/board/raw.ld -z max-page-size=65536 -z noexecstack).
+The .s files are the compiler output.
+
+store_only.x64 and inline_cells.x64 are maps version 3 with the domain flag set
+(header 3, N, R, 1; 8-word entries): rebuilt with an scc-dom that emits them (md5 07950ee35e8b4c06286cf0eafd48af8c), from
+the compiler's DomC3 store_only.w md5 501a1d206d3c634bea502c68e8cc3817 and inline_cells.w md5
+cc4db66cd07bffc48580fb141d213536. Besides the maps version they carry every
+compiler change since the previous units (12-12): the 39-slot domain routine table, one aligned 16-byte access per
+pair load and store, and the GC entries and padding that follow from those.
+The rebuilt units do not pass the compiler's DomC3 unit_check.py at compiler 6a4d08c3, which reads the maps-v2 widths
+only (a 24-byte header and 48-byte entries); unit_check.py at compiler e5df5c97 reads both versions, and all three
+units here pass it.
+
+store_only_v2.x64 (+ .s) is the previous store_only unit, byte for byte: a maps-version-2 domain unit, kept for
+build.sh's GC_PAIRS_USE_TEST row (every entry of a version-2 unit refused at use). units/v3/src/store_only_v2.x64.s
+is the same text, the fixed source of the hand-made v3 units (units/v3/mk.sh).

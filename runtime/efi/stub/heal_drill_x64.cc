@@ -13,6 +13,7 @@
  */
 #include "debug.h"
 #include "heal_x64.h"
+#include "heap_x64.h"     // HeapSBase, HeapMappedBytes
 #include "runtime_x64.h"  // PhaseGood
 #include "thread_x64.h"   // HealDrillBegin, HealDrillReport
 #include "x64.h"          // Cpu, gCpus
@@ -36,8 +37,8 @@ void HealDrillBegin() {
   while (b < kMaxCpus && !gCpus[b].is_bsp) ++b;
   if (b == kMaxCpus) PANIC("heal drill: no CPU is the BSP");
   HealCycleDesc d;
-  d.lo = reinterpret_cast<uint64_t>(gCpus[b].small_alloc_slab_start);
-  d.hi = reinterpret_cast<uint64_t>(gCpus[b].small_alloc_slab_limit); KRAKEN_PHASE_COLOUR_RANGE(d)  // PHASE_COLOURS: every CPU's slab
+  d.lo = HeapSBase();  // S's mapped part: every CPU's blocks and runs (heap_x64.h)
+  d.hi = HeapSBase() + HeapMappedBytes(); KRAKEN_PHASE_COLOUR_RANGE(d)  // PHASE_COLOURS_NEG=narrow_range only
   d.bases = nullptr;
   d.marks = nullptr;
   d.grey = nullptr;

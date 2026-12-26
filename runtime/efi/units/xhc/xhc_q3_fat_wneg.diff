@@ -1,0 +1,38 @@
+--- xhc_q3.s
++++ xhc_q3_fat_wneg.s
+@@ -16275,7 +16275,7 @@
+ 	jb .Lwc_mscOn.stk
+ 	subq $0, %rsp
+ .Lwc_mscOn.entry:
+-	movq $0, %rax
++	movq $1, %rax
+ 	movq %rbp, %rsp
+ 	popq %rbp
+ .Lwc_mscOn.x0:
+@@ -16311,7 +16311,7 @@
+ 	jb .Lwc_mscBig.stk
+ 	subq $0, %rsp
+ .Lwc_mscBig.entry:
+-	movq $0, %rax
++	movq $1, %rax
+ 	movq %rbp, %rsp
+ 	popq %rbp
+ .Lwc_mscBig.x0:
+@@ -16503,7 +16503,7 @@
+ 	jb .Lwc_fatOn.stk
+ 	subq $0, %rsp
+ .Lwc_fatOn.entry:
+-	movq $0, %rax
++	movq $1, %rax
+ 	movq %rbp, %rsp
+ 	popq %rbp
+ .Lwc_fatOn.x0:
+@@ -23963,7 +23963,7 @@
+ 	movq -56(%rbp), %rcx
+ 	orq %rcx, %rax
+ 	movq %rax, -64(%rbp)
+-	movq $40, %rax
++	movq $42, %rax
+ 	movq -64(%rbp), %rcx
+ 	orq %rcx, %rax
+ 	movq %rax, -72(%rbp)

@@ -24,6 +24,7 @@
         global RuntimeOnKernelStack
         global SccRtGrow
         global SccRtAllocFast
+        global SccRtAllocFastEnd
         extern SccRtAlloc
 %ifdef KRAKEN_ALLOC_SELFTEST
         extern AllocSelfTestSlow  ; alloc_selftest_x64.cc
@@ -297,17 +298,19 @@ SccRtGrow:
 ; (slot 0) in images without DOMAINS (runtime_x64.h). The same object as the
 ; C++ SccRtAlloc (runtime_x64.cc), in its usual case, with no call: k below
 ; 2^kHeaderLenBits, u below 2^59 (so 16u fits), bytes = (8 (1 + k (n + m))
-; + 15) & ~15 at most 16u, and 16u within this CPU's slab (Cpu.small_alloc_slab,
-; _limit at gs:30h, gs:38h); then the slab bumped by 16u (the heap budget is
-; the slab: its limit is the crossing, as scc's own arena cursor), the bytes
+; + 15) & ~15 at most 16u, and 16u within this CPU's block (Cpu.alloc_block
+; at gs:30h -> AllocBlock {cur, lim}; a CPU with no block yet has cur = lim =
+; 0, so its first object goes to SccRtAlloc, which takes one); then cur
+; bumped by 16u (lim is the end of the CPU's allowance, heap_budget_x64.h), the bytes
 ; zeroed, and the header h | k << kHeaderLenShift stored after the k m trace
 ; words; the result is the word after the header. The offsets and fields
 ; are pinned by static_asserts in runtime_x64.cc.
-; Every other case (16u past the limit included) jumps to SccRtAlloc with
-; rdi, rsi, rdx as they came, BEFORE anything is written: SccRtAlloc then
-; makes every test again and ends the unit as it does (UnitAbort, UnitFault).
-; The slab is this CPU's alone, as in SccRtAlloc: a plain load and store, no
-; locked instruction. Changes only rax, rcx, rdi, rsi, r8-r11 (caller-saved).
+; Every other case (16u past the block's end included) jumps to SccRtAlloc
+; with rdi, rsi, rdx as they came, BEFORE anything is written: SccRtAlloc
+; then makes every test again, takes the next block or a run, and ends the
+; unit as it does (UnitAbort, UnitFault). The block is this CPU's alone, as
+; in SccRtAlloc: a plain load and store, no locked instruction. Changes only
+; rax, rcx, rdi, rsi, r8-r11 (caller-saved).
 SccRtAllocFast:
   cmp rsi, 10000000h        ; k >= 2^28 (kHeaderLenBits)
   jae .slow
@@ -328,15 +331,16 @@ SccRtAllocFast:
   shl rcx, 4                ; 16u
   cmp rax, rcx
   ja .slow
-  mov r10, [gs:30h]         ; slab
-  mov r11, [gs:38h]         ; limit
-  sub r11, r10              ; room; borrow: the slab past its limit
+  mov r8, [gs:30h]          ; this CPU's AllocBlock
+  mov r10, [r8]             ; cur
+  mov r11, [r8 + 8]         ; lim
+  sub r11, r10              ; room; borrow: cur past lim
   jb .slow
-  cmp rcx, r11              ; 16u past the limit: the heap abort, in SccRtAlloc
+  cmp rcx, r11              ; 16u past the block's end: SccRtAlloc (the next block, or the heap abort)
   ja .slow
   mov r11, rax              ; bytes
-  lea rax, [r10 + rcx]      ; the slab bumped by 16u: from here on no branch to .slow
-  mov [gs:30h], rax
+  lea rax, [r10 + rcx]      ; cur bumped by 16u: from here on no branch to .slow
+  mov [r8], rax
   xor ecx, ecx
 .zero:                      ; bytes is a nonzero multiple of 16
   mov qword [r10 + rcx], 0
@@ -357,3 +361,4 @@ SccRtAllocFast:
 %else
   jmp SccRtAlloc
 %endif
+SccRtAllocFastEnd:          ; one past SccRtAllocFast (HeapPreemptGuard, runtime_x64.cc)

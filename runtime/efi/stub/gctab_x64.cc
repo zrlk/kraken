@@ -6,6 +6,7 @@
 
 #include "debug.h"
 #include "gcroots_x64.h"
+#include "heap_x64.h"     // HeapSBase, HeapMappedBytes
 #include "rseq_x64.h"     // RseqDescVersionOk
 #include "runtime_x64.h"  // SccTcb
 #include "x64.h"          // Cpu, readgsqword
@@ -523,7 +524,7 @@ static const char* const kRegNames[16] = {
 
 struct DumpCx {
   const SccTcb* tcb;
-  uint64_t heap_lo, heap_hi;  // what this CPU's allocator handed out
+  uint64_t heap_lo, heap_hi;  // S's mapped part (heap_x64.h): every CPU's blocks and runs
   uint64_t text_start;
   uint64_t roots;
 };
@@ -565,7 +566,7 @@ static void Value(const DumpCx* cx, uint64_t v, int tag) {
       DisplayString(", header at -8: ");
       Hex(*reinterpret_cast<const uint64_t*>(KRAKEN_IRM(v) - 8));
     } else {
-      DisplayString(", outside this CPU's allocated slab [");
+      DisplayString(", outside S's mapped part [");
       Hex(cx->heap_lo);
       DisplayString(", ");
       Hex(cx->heap_hi);
@@ -585,7 +586,7 @@ static void Target(const DumpCx* cx, uint64_t v) {
       Hex(*reinterpret_cast<const uint64_t*>(v));
     }
   } else if (KRAKEN_IRM(v) >= cx->heap_lo && KRAKEN_IRM(v) < cx->heap_hi) {
-    DisplayString(": this CPU's allocated slab +");
+    DisplayString(": S +");
     Hex(KRAKEN_IRM(v) - cx->heap_lo);
     if (KRAKEN_IRM(v) % 8 == 0 && KRAKEN_IRM(v) >= cx->heap_lo + 8) {
       DisplayString(", word at -8 (header if a base) ");
@@ -594,7 +595,7 @@ static void Target(const DumpCx* cx, uint64_t v) {
       DisplayString(" (unaligned: inside an object; base unknown)");
     }
   } else {
-    DisplayString(": not this thread's stack or this CPU's slab");
+    DisplayString(": not this thread's stack or S's mapped part");
   }
 }
 
@@ -638,11 +639,11 @@ static void Place(bool is_slot, int64_t reg, int64_t off, bool frameless) {
 int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
   DumpCx cx;
   cx.tcb = tcb;
-  // The heap: what SccRtAlloc has handed out from this CPU's slab
-  // (runtime_x64.cc). There is no other heap record; objects allocated on
-  // another CPU are not recognised.
-  cx.heap_lo = readgsqword(offsetof(Cpu, small_alloc_slab_start));
-  cx.heap_hi = readgsqword(offsetof(Cpu, small_alloc_slab));
+  // The heap: S's mapped part, where SccRtAlloc hands out every CPU's
+  // objects from its block or a run (heap_x64.h). Mapped as a whole at
+  // setup, so the word at -8 of any address in it can be read.
+  cx.heap_lo = HeapSBase();
+  cx.heap_hi = HeapSBase() + HeapMappedBytes();
   cx.roots = 0;
   uint64_t pc = r->pc, fp = r->gpr[5], sp = r->gpr[4];
   DisplayString("gcdump: thread tcb ");
@@ -1179,7 +1180,7 @@ int SccGcEntryPairs(const SccGcUnit* u, const SccGcMapEntry* x, uint64_t* n,
                     const int64_t** words) {
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   // A version-2 unit's maps carry no pair records, yet in a DOMAINS image it may reach the domain
-  // routines (its table is filled as a domain unit's): "no pairs" would be false, so it is refused.
+  // routines (the fill of its table is not checked): "no pairs" would be false, so it is refused.
   if (u->entry_words != kEntryWordsV3) {
     *n = 0;
     *words = nullptr;

@@ -291,4 +291,10 @@ void LineStopTestCheck();
 #define KRAKEN_LINE_STOP_TEST_CHECK()
 #endif
 
+#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+// Line i's slot, or null past the lines made so far (the marker's kernel
+// roots read each closure with one 16-byte load, never the bind lock).
+LineSlot* LineSlotAt(uint64_t i);
+#endif
+
 #endif  // KRAKEN_EFI_LINE_X64_H_

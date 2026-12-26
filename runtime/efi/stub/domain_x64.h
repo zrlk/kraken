@@ -499,8 +499,8 @@ void DomHeldCapInit(DomRecord* r);
 #else
 #define KRAKEN_DOM_HELD_CAP_INIT(r)
 #endif
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && ((defined(KRAKEN_K5_HANDOFF) && KRAKEN_K5_HANDOFF) || (defined(KRAKEN_K7B) && KRAKEN_K7B))
-/* DOMAINS K5_HANDOFF (DOM_SELFTEST=3; thread_x64.cc): hand victim t (its HOME not ALIVE,
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS  // the kill's walk (domain_x64.cc), K5_HANDOFF, K7B
+/* DOMAINS (thread_x64.cc; the kill's walk, K5_HANDOFF, K7B): hand victim t (its HOME not ALIVE,
    else PANIC) to its home CPU, which alone reaps it: t is woken whatever its state (a blocked
    t is then reaped by its home's wake drain, a queued t by its pick). Any CPU, interrupts on. */
 void DomHandOffVictim(SccTcb* t);
@@ -512,6 +512,22 @@ void DomK5HandOffCounts(uint64_t out[2]);
 /* Whether a stack charge word (a tier-1 pool range's, a CPU's charge record, a TCB's tier-2 word)
    still names r (dom_alloc_x64.cc); DomRecordReclaim PANICs if one does. At the file's end. */
 bool DomChargeNames(const DomRecord* r);
+#endif
+
+/* DOMAINS (domain_x64.cc, at its end): the kill's hand-off walk. After step 4 (DEAD), GiveUnlock and
+   the in-kill flag's clear, interrupts on, holding nothing: every slot below the slot window's mark
+   (read once, SlotWindowMark, ord_x64.asm) whose thread is live (Init..Blocked), not self, and a victim
+   (DomDoomed: its HOME is not ALIVE) is handed to its home CPU (DomHandOffVictim), which reaps it, so a
+   parked victim with no wake to come cannot keep the unit from ending (gLive). A slot above the mark was
+   handed out after DEAD: the spawn guard refused it or its first pick reaps it. State 0 (a slot a CPU's
+   cache holds, (A)) is skipped. Cost: one state read per slot below the mark per kill (the mark never
+   falls; slots are not reused until T7b, which must add the reuse re-check). GLIVE_NEG=no_kill_handoff
+   (3, build.sh; test-only): the walk hands nothing off, so GLIVE_ROW=a must hang. DomKillWalkReport:
+   the unit's-end line "domains: K5 kill walks …" (after the K5 lines, only when something was killed). */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+void DomKillHandOffWalk(const SccTcb* self);
+void DomKillWalkReport();
+void DomKillWalkCounts(uint64_t out[3]);  // walks, slots read, handed off (all CPUs)
 #endif
 
 #endif  // KRAKEN_EFI_DOMAIN_X64_H_

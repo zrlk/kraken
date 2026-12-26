@@ -7,6 +7,8 @@
 #include "debug.h"
 #include "devmem_x64.h"  // DevMemPoolRange
 #include "gcroots_x64.h"
+#include "heap_x64.h"    // HeapSBase, HeapMappedBytes, IsHeap
+#include "ord_x64.h"     // OrdLoad64 (gBases, which every CPU sets)
 #include "runtime_x64.h"  // SccTcb, KRAKEN_SCC_ABI
 #include "smp_ord_x64.h"  // LfenceRdtsc
 #include "stub.h"         // halt_forever
@@ -48,26 +50,32 @@ static bool IsHeader(uint64_t w) {
   return (w & kHeaderTag) == kHeaderTag && w >= kHeaderFloor;
 }
 
-/* The heap is what SccRtAlloc hands out: this CPU's small_alloc_slab,
-   [small_alloc_slab_start, small_alloc_slab_limit), of which
-   [start, small_alloc_slab) is allocated. A bitmap has one bit per word:
+/* The heap is where SccRtAlloc hands out objects: S's mapped part
+   (heap_x64.h), [HeapSBase, + HeapMappedBytes), where every CPU's blocks
+   and runs lie; which words are objects only gBases says (NoteAlloc). A
+   bitmap has one bit per word:
    bit i stands for the object whose header is the word at start + 8i
    (its base is start + 8i + 8). Keyed by the header, not the base: an
    object with no scalar words has its base one past its last word, which
-   may be the end of the slab. The bitmaps are sized from the slab at the
-   first call (the slab holds the whole heap budget, HEAP_MB) and taken from
-   AllocatePages, zeroed. */
+   may be the end of a block. The bitmaps are sized from S's mapped part at
+   the first call and taken from AllocatePages, zeroed. */
 static uint64_t* gBases;  // set: scc_rt_alloc returned this base
 static uint64_t* gMarks;  // set: marked in this collection
 static uint64_t gMapWords;  // words in each bitmap
 static uint64_t gHeapLo;  // 0 until the first call
 
-/* The bitmaps cover the BSP's slab, the unit's heap (stub_x64.cc): gHeapCpu
-   is the CPU whose is_bsp flag is set, found at the first call from that
-   CPU's Cpu, whichever CPU makes the call (a kernel self-test's thread on an
-   AP may collect first; GC_VERIFY_APFIRST tests it). */
+/* The bitmaps cover all of S, and every CPU's allocations are recorded
+   (SccGcVerifyAlloc, NoteAlloc): under the per-CPU heap every CPU bumps in
+   its own blocks and claims runs, all in S. gRecorded counts them per CPU
+   (each CPU writes only its own entry). gHeapCpu is the CPU whose is_bsp
+   flag is set, found at the first call from the Cpu records, whichever CPU
+   makes the call (a kernel self-test's thread on an AP may collect first;
+   GC_VERIFY_APFIRST tests it): the one CPU unit threads run on (GcLock,
+   SccGcUnitDispatch). GC_VERIFY_ALLCPU=2 (a negative control) records the
+   BSP's allocations only, as before the per-CPU heap. */
 extern Cpu gCpus[kMaxCpus];  // stub_x64.cc
 static uint32_t gHeapCpu;    // the BSP's dense index (Cpu::is_bsp)
+static uint64_t gRecorded[kMaxCpus];  // bases recorded, per CPU (dense index)
 
 static void HeapInit() {
   if (gHeapLo != 0) return;
@@ -75,8 +83,8 @@ static void HeapInit() {
   while (b < kMaxCpus && !gCpus[b].is_bsp) ++b;
   if (b == kMaxCpus) PANIC("gcverify: no CPU is the BSP");
   gHeapCpu = b;
-  uint64_t lo = reinterpret_cast<uint64_t>(gCpus[b].small_alloc_slab_start);
-  uint64_t limit = reinterpret_cast<uint64_t>(gCpus[b].small_alloc_slab_limit);
+  uint64_t lo = HeapSBase();
+  uint64_t limit = lo + HeapMappedBytes();
   gMapWords = ((limit - lo) / 8 + 63) / 64;
   uint64_t pages = (gMapWords * 8 + 4095) / 4096;
   gBases = reinterpret_cast<uint64_t*>(AllocatePages(pages));
@@ -84,23 +92,19 @@ static void HeapInit() {
   gHeapLo = lo;
 }
 
-/* The BSP's slab pointer, from its Cpu (volatile: the BSP moves it), so a
-   kernel caller's collection on another CPU sees the unit's heap, not its
-   own slab. */
-static uint64_t HeapHi() {
-  return reinterpret_cast<uint64_t>(*reinterpret_cast<uint8_t* volatile*>(&gCpus[gHeapCpu].small_alloc_slab));
-}
+/* The end of what the bitmaps cover: S's mapped end (fixed at setup). */
+static uint64_t HeapHi() { return HeapSBase() + HeapMappedBytes(); }
 
 /* One collection at a time: the collection's state is static (gMarks,
    gMarkStack, gIter, the counts), so GcLock holds gCollectLock, with
    interrupts masked, from HeapInit to the copy-back of the registers, and
-   GcUnlock lets it go. The bitmaps cover the BSP's slab (gHeapCpu,
-   HeapInit), the unit's heap, and SccGcUnitDispatch (at the end) keeps
-   every unit thread on the BSP; a unit thread's collection on another CPU
-   is refused all the same (its allocations would be in a slab the bitmaps
-   do not cover). A kernel-code thread (SccTcb::kernel_code) may collect on
-   any CPU: its walk is skipped (Collect), and what it allocates off the
-   BSP is not recorded (SccGcVerifyAlloc). */
+   GcUnlock lets it go. A collection walks only the thread that calls it
+   (the single-thread premise, gcmark_x64.h), so SccGcUnitDispatch (at the
+   end) keeps every unit thread on the BSP, and a unit thread's collection
+   on another CPU is refused all the same. A kernel-code thread
+   (SccTcb::kernel_code) may collect on any CPU: its walk is skipped
+   (Collect); what it allocates is recorded like any other allocation
+   (SccGcVerifyAlloc). */
 static uint32_t gCollectLock;
 static uint64_t GcLock() {
   const uint64_t rflags = SpinAcquireIrq32(&gCollectLock);
@@ -108,7 +112,7 @@ static uint64_t GcLock() {
   uint64_t self;
   __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
   if (ThisCpuIndex() != gHeapCpu && reinterpret_cast<const SccTcb*>(self)->kernel_code == 0) {
-    PANIC("gcverify: a collection on a CPU other than the one whose slab the bitmaps cover");
+    PANIC("gcverify: a unit thread's collection on a CPU other than the BSP");
   }
   return rflags;
 }
@@ -124,16 +128,32 @@ static void SetBit(uint64_t* map, uint64_t base) {
   map[i / 64] |= uint64_t{1} << (i % 64);
 }
 
+/* gBases' bit for base, read as one 64-bit load (OrdLoad64): other CPUs set
+   bits in it while a collection reads it (NoteAlloc runs outside GcLock). */
+static bool TestBaseBit(uint64_t base) {
+  uint64_t i = (base - 8 - gHeapLo) / 8;
+  return (OrdLoad64(&gBases[i / 64]) >> (i % 64)) & 1;
+}
+
 /* Whether v is a base that scc_rt_alloc returned. */
 static bool IsBase(uint64_t v) { KRAKEN_IRM_CHECK(v);
-  return v % 8 == 0 && v >= gHeapLo + 8 && v <= HeapHi() && TestBit(gBases, v);
+  return v % 8 == 0 && v >= gHeapLo + 8 && v <= HeapHi() && TestBaseBit(v);
+}
+
+/* gBases' bit for base, by one locked OR: every CPU records into the same
+   bitmap, and two CPUs' objects may share a bitmap word (64 words of S) where
+   one CPU's block or run ends and another's begins. */
+static void SetBitLocked(uint64_t* map, uint64_t base) {
+  uint64_t i = (base - 8 - gHeapLo) / 8;
+  __asm__ volatile("lock orq %1, %0" : "+m"(map[i / 64]) : "r"(uint64_t{1} << (i % 64)) : "memory");
 }
 
 static void NoteAlloc(uint64_t base) { KRAKEN_IRM_CHECK(base);
   if (base % 8 != 0 || base < gHeapLo + 8 || base > HeapHi()) {
-    PANIC("gcverify: scc_rt_alloc returned a base outside the slab");
+    PANIC("gcverify: scc_rt_alloc returned a base outside S's mapped part");
   }
-  SetBit(gBases, base);
+  SetBitLocked(gBases, base);
+  ++gRecorded[ThisCpuIndex()];
 }
 
 /* ----------------------------------------------------------------------
@@ -349,6 +369,76 @@ static void Drain(Collection* c) {
  * -------------------------------------------------------------------- */
 
 static uint64_t gCollections, gTotalErrors, gTotalCandidates;
+
+/* GC_VERIFY_ALLCPU=1 (build.sh; a test build, needs --smp 2 or more for its
+   chains): before the unit's thread starts (SmpTestJobsStart, via
+   KRAKEN_GC_AP_FIRST), a kernel thread on every AP (TestThreadOn) allocates
+   kAllCpuChain objects through scc_rt_alloc, each with one trace word, the
+   previous object's base (the first's is null), and publishes the last one
+   in gAllHead[its CPU]. The unit's first collection (on the BSP) marks every
+   published head as a root (a test root): each must be a recorded base, and
+   the drain must then mark every chain object, so the record covers the APs'
+   blocks. GC_VERIFY_ALLCPU=2 (the negative control) is the same image with
+   only the BSP's allocations recorded (SccGcVerifyAlloc): every test root is
+   then an ERROR. */
+#if defined(KRAKEN_GC_VERIFY_ALLCPU) && KRAKEN_GC_VERIFY_ALLCPU
+constexpr uint64_t kAllCpuChain = 64;
+static uint64_t gAllHead[kMaxCpus];  // OrdStore64 by the AP's job, read after all are done
+static bool gAllDone;                // the test roots went into one unit collection
+static uint64_t gAllRoots, gAllMarked, gAllErrors, gAllCollection;
+static void AllCpuRoots(Collection* c, bool kernel_caller) {
+  if (kernel_caller || gAllDone) return;
+  gAllDone = true;
+  gAllCollection = gCollections;
+  const uint64_t before = c->errors;
+  for (uint32_t i = 0; i < kMaxCpus; ++i) {
+    const uint64_t v = KRAKEN_IRM(gAllHead[i]);
+    if (v == 0) continue;
+    ++gAllRoots;
+    if (!IsBase(v)) {
+      Fail(c, nullptr, "test root (a chain an AP allocated) is not a recorded base:", v);
+      continue;
+    }
+    Mark(v);
+  }
+  gAllErrors = c->errors - before;
+}
+/* After the drain and the conservative scan: the chain objects marked, each
+   chain followed from its head through its trace words while they are
+   marked recorded bases. */
+static void AllCpuCount(Collection* c) {
+  (void)c;
+  if (gAllCollection != gCollections) return;
+  for (uint32_t i = 0; i < kMaxCpus; ++i) {
+    uint64_t v = KRAKEN_IRM(gAllHead[i]);
+    for (uint64_t n = 0; v != 0 && n < kAllCpuChain && IsBase(v) && TestBit(gMarks, v); ++n) {
+      ++gAllMarked;
+      v = KRAKEN_IRM(reinterpret_cast<const uint64_t*>(v - 16)[0]);
+    }
+  }
+}
+static void AllCpuSummary() {
+  if (gAllCollection != gCollections) return;
+  DisplayString("gcverify: allcpu: collection #");
+  Dec(gCollections);
+  DisplayString(" test roots ");
+  Dec(gAllRoots);
+  DisplayString(", chain objects marked ");
+  Dec(gAllMarked);
+  DisplayString(" of ");
+  Dec(gAllRoots * kAllCpuChain);
+  DisplayString(", test root errors ");
+  Dec(gAllErrors);
+  DisplayString("\n");
+}
+#define KRAKEN_GC_ALLCPU_ROOTS(c, k) AllCpuRoots(c, k);
+#define KRAKEN_GC_ALLCPU_COUNT(c) AllCpuCount(c);
+#define KRAKEN_GC_ALLCPU_SUMMARY() AllCpuSummary();
+#else
+#define KRAKEN_GC_ALLCPU_ROOTS(c, k)
+#define KRAKEN_GC_ALLCPU_COUNT(c)
+#define KRAKEN_GC_ALLCPU_SUMMARY()
+#endif
 static SccGcRootIter gIter, gPieceIter;
 
 /* The frame that a stack word at a lies in, found up the frame-pointer
@@ -680,25 +770,46 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
   }
   int64_t n_frames = it->n_frames;
   if (KRAKEN_GC_VERIFY >= 4 && !kernel_caller) CompareChunked(&c, tcb, regs);
+  KRAKEN_GC_ALLCPU_ROOTS(&c, kernel_caller)
   // 2. Mark.
   uint64_t t_mark = Cycles();
   Drain(&c);
   uint64_t t_scan = Cycles();
   // 3. The conservative scan: the unit's stack from its sp, and its
-  // registers.
-  for (uint64_t a = c.sp; a < tcb->stack_top; a += 8) {
+  // registers. Not for a kernel-code caller: with no unit frames nothing was
+  // marked from roots, so every recorded base it holds would be a candidate
+  // by construction, which shows no missed map or walk.
+  if (kernel_caller) {
+    DisplayString("gcverify:   NOTE kernel-code caller: candidate scan skipped\n");
+  }
+  for (uint64_t a = c.sp; !kernel_caller && a < tcb->stack_top; a += 8) {
     uint64_t v = KRAKEN_IRM_SCAN(*reinterpret_cast<const uint64_t*>(a));
     ++c.words;
     if (!IsBase(v)) continue; KRAKEN_GC_COLOUR1(*reinterpret_cast<const uint64_t*>(a))
     ++c.hits;
     if (!TestBit(gMarks, v)) Candidate(&c, it, a, -1, v);
   }
-  for (int n = 0; n < 16; ++n) {  // the saved ones (SccGcVerifyAt)
+  for (int n = 0; !kernel_caller && n < 16; ++n) {  // the saved ones (SccGcVerifyAt)
     uint64_t v = KRAKEN_IRM(regs->gpr[n]);
     if (n == 4 || !IsBase(v)) continue;
     ++c.hits;
     if (!TestBit(gMarks, v)) Candidate(&c, it, 0, n, v);
   }
+  // 4. The record against the heap: every recorded base's header in a region
+  // that holds objects (HeapRegionState via IsHeap: a CPU's allocating or
+  // allocated block, a run's regions). Read only; the table is the heap's.
+  uint64_t recorded = 0, outside = 0;
+  for (uint64_t w = 0; w < gMapWords; ++w) {
+    for (uint64_t m = OrdLoad64(&gBases[w]); m != 0; m &= m - 1) {
+      uint64_t hdr = gHeapLo + 8 * (64 * w + __builtin_ctzll(m));
+      ++recorded;
+      if (!IsHeap(hdr)) {
+        ++outside;
+        Fail(&c, nullptr, "recorded base whose header is in no object region of the heap: base", hdr + 8);
+      }
+    }
+  }
+  KRAKEN_GC_ALLCPU_COUNT(&c)
   uint64_t t_end = Cycles();
   gTotalErrors += c.errors;
   gTotalCandidates += c.candidates;
@@ -768,8 +879,8 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
     Dec(c.devmem_trace);
     DisplayString(")");
   }
-  DisplayString(" of ");
-  Dec(HeapHi() - gHeapLo);
+  DisplayString(" of S's ");
+  Dec(HeapHi() - gHeapLo);  // S's mapped part: every CPU's blocks and runs (no counter says what is handed out)
   DisplayString(" bytes; scan ");
   Dec(c.words);
   DisplayString(" words, hits ");
@@ -783,6 +894,21 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
   DisplayString(", candidates ");
   Dec(gTotalCandidates); KRAKEN_GC_COLOUR1_SUMMARY()
   DisplayString("\n");
+  // The record (step 4), on its own line so the line above keeps its fields.
+  DisplayString("gcverify: record: bases ");
+  Dec(recorded);
+  DisplayString(" (by CPU");
+  for (uint32_t i = 0; i < kMaxCpus; ++i) {
+    if (gRecorded[i] == 0) continue;
+    DisplayString(" ");
+    Dec(i);
+    DisplayString(":");
+    Dec(gRecorded[i]);
+  }
+  DisplayString("), outside the heap's object regions ");
+  Dec(outside);
+  DisplayString("\n");
+  KRAKEN_GC_ALLCPU_SUMMARY()
 }
 
 /* A collection for the unit's call of the routine in slot `slot`, from
@@ -844,9 +970,13 @@ KRAKEN_SCC_ABI uint64_t SccGcVerifyAlloc(uint64_t h, uint64_t k, uint64_t u) {
   const uint64_t args[3] = {h, k, u};
   SccGcVerifyAt(kSccRtAlloc, 3, args);
   uint64_t base = SccRtAlloc(h, k, u);
-  // Off the BSP only a kernel-code caller gets here (GcLock), and its object
-  // is in its own CPU's slab, which the bitmaps do not cover: not recorded.
-  if (ThisCpuIndex() == gHeapCpu) NoteAlloc(KRAKEN_IRM(base));
+  // Every CPU's object is recorded (off the BSP only a kernel-code caller
+  // gets here, GcLock); GC_VERIFY_ALLCPU=2, the negative control, records
+  // the BSP's only.
+#if defined(KRAKEN_GC_VERIFY_ALLCPU) && KRAKEN_GC_VERIFY_ALLCPU == 2
+  if (ThisCpuIndex() == gHeapCpu)
+#endif
+    NoteAlloc(KRAKEN_IRM(base));
   return base;
 }
 
@@ -1097,9 +1227,9 @@ void SccGcColour1Summary() {
 
 /* GC_VERIFY's one-CPU rule (thread_x64.h, KRAKEN_GC_ONE_CPU, in Resume): a
    collection walks only the thread that calls it, while the others are
-   stopped (the single-thread premise, gcmark_x64.h), and its bitmaps cover
-   the BSP's slab. A unit thread (not kernel_code) dispatched on any other
-   CPU breaks both, so it is refused here, before it runs. Kernel self-test
+   stopped (the single-thread premise, gcmark_x64.h). A unit thread (not kernel_code)
+   dispatched on any other CPU breaks it, so it is refused here, before it
+   runs (the bitmaps cover every CPU's allocations: that is not the reason). Kernel self-test
    threads may run anywhere: their collections skip the walk. A unit thread
    here is any thread with kernel_code 0, i.e. whose entry is not in the
    kernel's image (runtime_x64.cc, scc_rt_spawn), so a kernel thread started
@@ -1111,6 +1241,47 @@ void SccGcUnitDispatch(const Cpu& c, const SccTcb* t) {
     PANIC("gcverify: a unit thread dispatched on a CPU other than the BSP (GC_VERIFY needs every unit thread on one CPU: --smp 1)");
   }
 }
+
+#if defined(KRAKEN_GC_VERIFY_ALLCPU) && KRAKEN_GC_VERIFY_ALLCPU
+/* GC_VERIFY_ALLCPU's jobs (above, AllCpuRoots): one per AP, then the BSP
+   waits for all of them (SccGcApFirst is the hook's name, KRAKEN_GC_AP_FIRST;
+   build.sh refuses ALLCPU with APFIRST). */
+#include "ord_x64.h"     // OrdLoad64, OrdStore64
+#include "thread_x64.h"  // TestThreadOn
+extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
+static uint64_t gAllJobs;       // jobs finished (each adds one under gAllJobsLock)
+static uint32_t gAllJobsLock;
+static void AllCpuJob() {
+  using AllocFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t, uint64_t);
+  const AllocFn alloc = reinterpret_cast<AllocFn>(const_cast<void*>(gKabi.routine[kSccRtAlloc]));
+  // One trace word and no scalar word: header tag 111, m = 1, len 1; 16 bytes.
+  const uint64_t h = kHeaderTag | uint64_t{1} << kHeaderMShift;
+  uint64_t prev = 0;
+  for (uint64_t n = 0; n < kAllCpuChain; ++n) {
+    const uint64_t base = alloc(h, 1, 1);
+    reinterpret_cast<uint64_t*>(KRAKEN_IRM(base) - 16)[0] = prev;
+    prev = base;
+  }
+  OrdStore64(&gAllHead[ThisCpuIndex()], prev);
+  const uint64_t fl = SpinAcquireIrq32(&gAllJobsLock);
+  OrdStore64(&gAllJobs, OrdLoad64(&gAllJobs) + 1);
+  SpinReleaseIrq32(&gAllJobsLock, fl);
+}
+void SccGcApFirst() {
+  uint32_t asked = 0;
+  for (uint32_t i = 0; i < gCpuCount && i < kMaxCpus; ++i) {
+    if (gCpus[i].is_bsp) continue;
+    TestThreadOn(i, &AllCpuJob);
+    ++asked;
+  }
+  while (OrdLoad64(&gAllJobs) != asked) cpu_relax();
+  DisplayString("gcverify:   NOTE ALLCPU: chains of ");
+  Dec(kAllCpuChain);
+  DisplayString(" objects allocated on ");
+  Dec(asked);
+  DisplayString(" APs before the unit starts\n");
+}
+#endif
 
 #if defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST
 /* GC_VERIFY_APFIRST=1 (build.sh; a test build): before the unit's thread
@@ -1135,7 +1306,7 @@ static void ApFirstJob() {
   Dec(gCollections);
   DisplayString("; its object at ");
   Hex(base);
-  DisplayString(" (its own slab, not recorded)\n");
+  DisplayString(" (recorded)\n");
   OrdStore64(&gApFirstDone, 1);
 }
 void SccGcApFirst() {
