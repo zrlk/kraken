@@ -12,6 +12,7 @@
     "KrakenASL.witness_tbi_ok",
     "KrakenASL.witness_linux_ok",
     "KrakenASL.witness_linux_guest_ok",
+    "KrakenASL.align_satisfiable",
     "KrakenASL.unpredictable_justified",
     "KrakenASL.unpredictable_unsound",
     "KrakenASL.features_needed",

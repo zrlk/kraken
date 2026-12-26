@@ -744,7 +744,7 @@ theorem ldr_idx_core [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Re
   · rw [kraken_ldr_idx]
     obtain ⟨hi0, hrel0, hsp0, hR0, hacc, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base (fun hb => hs.pre (by simp [Instr.spBase, Instr.spBase.isSP, hb]))
+      refine stackFine_of s σ base (fun hb => hs.pre.1 (by simp [Instr.spBase, Instr.spBase.isSP, hb]))
         (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb
@@ -840,7 +840,7 @@ theorem str_idx_core [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Re
   · rw [kraken_str_idx]
     obtain ⟨hi0, hrel0, hsp0, hR0, hacc, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base (fun hb => hs.pre (by simp [Instr.spBase, Instr.spBase.isSP, hb]))
+      refine stackFine_of s σ base (fun hb => hs.pre.1 (by simp [Instr.spBase, Instr.spBase.isSP, hb]))
         (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb

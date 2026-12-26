@@ -96,6 +96,11 @@ public theorem witness_linux_ok : SatisfiableLinux := by
 public theorem witness_linux_guest_ok : SatisfiableLinuxGuest := by
   sorry
 
+/-- Completeness's whole assumption, `AlignOK` included, can be met for every instruction at once
+by one processor, choosing the registers. -/
+public theorem align_satisfiable : AlignSatisfiable := by
+  sorry
+
 /-- Kraken is unsound for every instruction of `Instr.unpredictable` the encoder encodes, so the
 exclusion is no wider than it must be. -/
 public theorem unpredictable_justified : UnpredictableJustified := by

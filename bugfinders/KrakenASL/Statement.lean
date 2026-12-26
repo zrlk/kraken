@@ -77,8 +77,10 @@ The two theorems above unfold these definitions, which the rest of the file give
   memory is in user space (`MemLow`).
 - `FeaturesOK`: the processor implements the features the encoding's class needs (`Cls.requires`,
   `Features.lean`; none yet), a hypothesis of soundness about that encoding only.
-- `CompletePre`: what completeness assumes of the state beyond the common setting, per instruction
-  (today: `StackOK`, for a load or store through SP; see "Alignment" below).
+- `CompletePre`: what completeness assumes of the state beyond the common setting, per instruction,
+  in two parts: `ProcPre`, of the processor (today: `StackOK`, for a load or store through SP),
+  and `AlignOK`, of Kraken's registers (today: `LDAPR`'s address is aligned); see "Alignment"
+  below.
 - `SoundFor`, `CompleteFor`: the two statements for one encoding; `SoundWrtASL`, `CompleteWrtASL`:
   for every encoding and placement; `MatchesASL i`: both (completeness unless `imprecise i`).
 
@@ -92,6 +94,7 @@ and the headline theorems are
     theorem witness_tbi_ok : SatisfiableTBI   -- also with top-byte-ignore on, as on Linux
     theorem witness_linux_ok : SatisfiableLinux  -- also on a Linux host with VHE
     theorem witness_linux_guest_ok : SatisfiableLinuxGuest  -- and in a KVM guest
+    theorem align_satisfiable : AlignSatisfiable  -- all of `CompletePre`, choosing the registers
     theorem unpredictable_justified : UnpredictableJustified  -- Kraken runs, the spec may refuse
     theorem unpredictable_unsound [Labels] (i : Instr) (hu : i.unpredictable = true)
         (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode i (·.interp! p))
@@ -194,6 +197,27 @@ so. The theorems state it:
   `SA0` is set. Where neither holds, Kraken faults but the processor would carry on: Kraken is
   incomplete there (it rejects such a program), never wrong. `completePre_needed` proves the
   assumption is needed for every such instruction; no other instruction makes it.
+- **Alignment of acquire loads, an assumption of completeness only** (`AlignOK`, assumed through
+  `CompletePre` by an instruction with `Instr.alignedAccess?`: today `LDAPR` through a general
+  register; through SP, `StackOK` suffices; GAP-17). Kraken faults on an `LDAPR` whose address is
+  not a multiple of its size. That is the rule Arm's prose gives a processor without FEAT_LSE2, and
+  what an Armv8.2 core without FEAT_LSE2 does (`hwresults/`, session 3), so a program that must run
+  on every processor keeps such addresses aligned. Arm's spec is more permissive than its prose and
+  that core: with `A` clear it completes such an access when it stays inside a 16-byte block, with
+  or without FEAT_LSE2 (and across one unless the processor has FEAT_LSE2 with `nAA` clear). QEMU
+  follows the prose (`ASL_FINDINGS.md`, finding 24). Soundness needs no assumption: Kraken lets only
+  aligned accesses complete, and every processor completes those. Completeness needs the address
+  aligned. Against the spec as written, no configuration of the processor makes Kraken's fault
+  right, so, unlike `StackOK`, this is a condition on Kraken's registers, which the program must
+  establish, as it must make any load's address valid. It excludes more states than it must, but
+  only ones where the spec faults too (across a 16-byte boundary with FEAT_LSE2 and `nAA` clear),
+  where completeness claims nothing. `completePre_needed` proves it is needed for `LDAPR` both on a
+  processor with FEAT_LSE2, where the prose, the spec, QEMU and an Armv9 core agree that the access
+  completes, and on one without, where only the spec says so: by the prose it takes an Alignment
+  fault, and on QEMU and an Armv8.2 core it does (finding 24). So the second half is a fact about
+  the spec, which the one processor without FEAT_LSE2 we ran contradicts. If Arm brings the spec in
+  line with the prose, it no longer holds and its proof breaks, which is the signal to revisit this
+  assumption.
 
 Both are checked against how a real OS behaves only by reading Linux's source: QEMU's user mode
 does not model `SA0`, and no test here runs with `A` set. `GAPS.md` and `TRUST.md` say more.
@@ -620,13 +644,39 @@ def _root_.Kraken.AArch64.Instr.spBase : Instr → Bool
   | ⟨_, .LDRH _ a⟩ | ⟨_, .STRH _ a⟩ | ⟨_, .LDRSH _ a⟩ => isSP a.base
   | ⟨_, .LDUR _ a⟩ | ⟨_, .STUR _ a⟩ | ⟨_, .LDURB _ a⟩ | ⟨_, .STURB _ a⟩ | ⟨_, .LDURSB _ a⟩
   | ⟨_, .LDURH _ a⟩ | ⟨_, .STURH _ a⟩ | ⟨_, .LDURSH _ a⟩ | ⟨_, .LDURSW _ a⟩ => isSP a.base
-  | ⟨_, .LDAPRB _ b⟩ => isSP b
+  | ⟨_, .LDAPRB _ b⟩ | ⟨_, .LDAPR _ b⟩ => isSP b
   | _ => false
 where
   isSP (b : RegOrSp .W64) : Bool :=
     match b.base with
     | .SP => true
     | _ => false
+
+/-- Whether `i` is a load or store for which Kraken faults unless its address is aligned to the
+access size (`UnscaledAddrExpr.checkAlignment` in Kraken's semantics), with its base register and
+that size in bytes. Today `LDAPR` (32- and 64-bit); its byte form `LDAPRB` has no check. Not with
+SP as the base: there `StackOK` (`ProcPre`) already suffices, since an address that is not a
+multiple of 4 or 8 is not one of 16 either, so with `StackOK` the processor checks stack alignment
+and faults as Kraken does. -/
+def _root_.Kraken.AArch64.Instr.alignedAccess? : Instr → Option (RegOrSp .W64 × Nat)
+  | ⟨w, .LDAPR _ b⟩ =>
+    match b.base with
+    | .SP => none
+    | _ => some (b, w.bytes)
+  | _ => none
+
+/-- **Assumption of completeness only, of Kraken's registers: the address of an access Kraken
+requires to be aligned is aligned** (see "Alignment" at the top of this file; `GAPS.md`, GAP-17).
+The address is the base register's value: the forms listed in `Instr.alignedAccess?` have no
+offset. -/
+def AlignOK (i : Instr) (s : MachineData) : Prop :=
+  ∀ b n, i.alignedAccess? = some (b, n) → (s.regs.getRegOrSp b).toNat % n = 0
+
+/-- The part of `CompletePre` that is about the processor: a load or store through SP
+(`Instr.spBase`) assumes `StackOK` (`GAPS.md`, "Stack alignment"). The witness statements
+(`Satisfiable` and the three after it) show one spec state meets it for every instruction. -/
+def ProcPre (i : Instr) (s : MachineData) (σ : St) : Prop :=
+  i.spBase = true → StackOK s σ
 
 /-- **Assumptions of completeness, per instruction: everything completeness assumes of the state
 beyond the common setting (`Setting`).** Kraken faults in some places where the processor may not,
@@ -638,10 +688,15 @@ names its `GAPS.md` entry and the Kraken change that would remove it; `completeP
 (`CompletePreNeeded`) proves each is needed, and `witness_ok` (`Satisfiable`) that all can be met
 at once.
 
-Today there is one instance: a load or store through SP (`Instr.spBase`) assumes `StackOK`
-(`GAPS.md`, "Stack alignment"). Every other instruction assumes nothing. -/
+Today there are two instances, in two parts. Of the processor (`ProcPre`): a load or store
+through SP (`Instr.spBase`) assumes `StackOK`. Of Kraken's registers (`AlignOK`): `LDAPR` assumes
+its address aligned. FEAT_LSE2 changes what an unaligned `LDAPR` does, yet is not assumed: in
+Arm's spec, an unaligned access inside a 16-byte block completes with and without it, so no
+setting of the processor makes Kraken's fault right there (Arm's prose, and an Armv8.2 core,
+disagree without FEAT_LSE2: `ASL_FINDINGS.md`, finding 24). Every other instruction assumes
+nothing. -/
 def CompletePre (i : Instr) (s : MachineData) (σ : St) : Prop :=
-  i.spBase = true → StackOK s σ
+  ProcPre i s σ ∧ AlignOK i s
 
 /-- The starting point of completeness for `i`: `Setting`, and `i`'s own assumption
 (`CompletePre`). -/
@@ -782,12 +837,15 @@ def ScopeEncoded : Prop :=
 /-- The hypotheses about states can be met: for every Kraken state whose memory is in user space
 (`MemLow`, which `Rel` requires) and every 4-byte placement there is a spec state meeting every
 hypothesis of `SoundFor` and `CompleteFor`, for every encoding and every instruction at once (one
-processor runs a whole program): `Setting`, `FeaturesOK` of every encoding, and `CompletePre` of
-every instruction, even where SP is misaligned: the witness checks stack alignment, as Linux does.
+processor runs a whole program): `Setting`, `FeaturesOK` of every encoding, and the processor's
+part of `CompletePre` (`ProcPre`) of every instruction, even where SP is misaligned: the witness
+checks stack alignment, as Linux does. The other part, `AlignOK`, is about Kraken's registers, not
+the spec's state, so no spec state can meet it for every Kraken state; `AlignSatisfiable` shows
+both parts can be met at once, for every instruction, by one processor and one register file.
 Proved in `Proofs/Headline.lean` (`witness_ok`). -/
 def Satisfiable : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
-    ∃ σ, (Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ
+    ∃ σ, (Setting s p σ ∧ ∀ i, ProcPre i s σ) ∧ ∀ e, FeaturesOK e σ
 
 /-- The hypotheses can also be met with top-byte-ignore on, as on Linux: the spec state of
 `Satisfiable` (for a Kraken state whose memory is in user space, `MemLow`) can be one whose
@@ -797,7 +855,7 @@ def Satisfiable : Prop :=
 `Proofs/Headline.lean` (`witness_tbi_ok`). -/
 def SatisfiableTBI : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
-    ∃ σ, ((Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
+    ∃ σ, ((Setting s p σ ∧ ∀ i, ProcPre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
       ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
         (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
 
@@ -848,7 +906,7 @@ user-space address (bit 55 clear), instruction or data. Proved in `Proofs/Headli
 (`witness_linux_ok`). -/
 def SatisfiableLinux : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
-    ∃ σ, ((Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
+    ∃ σ, ((Setting s p σ ∧ ∀ i, ProcPre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
       linuxRequiredFeatures.all σ.oracle_IsFeatureImplemented = true ∧
       σ._HCR_EL2.getLsbD Bit.HCR_E2H = true ∧ σ._HCR_EL2.getLsbD Bit.HCR_TGE = true ∧
       σ._SCR_EL3.getLsbD Bit.SCR_NS = true ∧
@@ -866,7 +924,7 @@ set, as the guest's Linux sets them. Proved in `Proofs/Headline.lean`
 (`witness_linux_guest_ok`). -/
 def SatisfiableLinuxGuest : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
-    ∃ σ, ((Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
+    ∃ σ, ((Setting s p σ ∧ ∀ i, ProcPre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
       linuxRequiredFeatures.all σ.oracle_IsFeatureImplemented = true ∧
       σ._HCR_EL2.getLsbD Bit.HCR_TGE = false ∧ σ._SCR_EL3.getLsbD Bit.SCR_NS = true ∧
       SCTLR_ELx.run σ = .ok (⟨64, σ._SCTLR_EL1⟩, σ) ∧
@@ -875,6 +933,17 @@ def SatisfiableLinuxGuest : Prop :=
       σ.oracle_ImpDefInt "Aligned quantity for atomic access" = 16 ∧
       ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
         (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
+
+/-- Completeness's whole assumption can be met for every instruction at once, by one processor
+running a whole program: from every Kraken state whose memory is in user space, changing its
+registers alone (memory and flags stay), there is a spec state meeting every hypothesis of
+`CompleteFor` (`CompleteSetting`, so `AlignOK` too) for every instruction, and `FeaturesOK` of
+every encoding. Unlike `Satisfiable`, the registers may change, since `AlignOK` is about them.
+Proved in `Proofs/Headline.lean` (`align_satisfiable`). -/
+def AlignSatisfiable : Prop :=
+  ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
+    ∃ (r : Reg64s) (σ : St), (∀ i, CompleteSetting i { s with regs := r } p σ) ∧
+      ∀ e, FeaturesOK e σ
 
 /-- An Undefined Instruction exception: the spec reports one as an exception whose type is
 `Exception_Uncategorized` (the exception class for instructions the processor does not execute). -/
@@ -922,17 +991,25 @@ def FeaturesNeeded : Prop :=
 
 /-- Completeness's per-instruction assumption is needed wherever it is made: for every instruction
 the headline covers, every encoding and every placement where `CompletePre` can fail (today, the
-instructions with `Instr.spBase`; for every other instruction it is `True`, and this says nothing),
+instructions with `Instr.spBase` or `Instr.alignedAccess?`; for every other instruction it is
+`True`, and this says nothing),
 there are a Kraken state and a spec state meeting every hypothesis of `CompleteFor` but
 `CompletePre` (and `FeaturesOK`), from which every behaviour of the spec is a normal one, while
 Kraken faults. So completeness without the assumption is false for each of them. It does not say
 that completeness fails in every state outside `CompletePre`, which is not true (where the memory
-is not mapped both fault). Proved in `Proofs/Headline.lean` (`completePre_needed`). -/
+is not mapped both fault). For an instruction with `Instr.alignedAccess?`, it holds both on a
+processor with FEAT_LSE2 and on one without (`lse2`). With FEAT_LSE2, Arm's prose, its spec, QEMU
+and an Armv9 core agree that the access completes. Without, only the spec says so: by the prose it
+takes an Alignment fault, and on QEMU and an Armv8.2 core it does (`ASL_FINDINGS.md`, finding 24).
+So that half is a fact about the spec, which the one processor without FEAT_LSE2 we ran
+contradicts. For every other instruction `lse2` constrains nothing. Proved in
+`Proofs/Headline.lean` (`completePre_needed`). -/
 def CompletePreNeeded : Prop :=
   ∀ (i : Instr), i.excluded = false → ∀ (_ : Labels) (p : Std.Rco Int64) e,
     e ∈ encode i (·.interp! p) → p.upper = p.lower + 4 →
-      (∃ s σ, Setting s p σ ∧ ¬ CompletePre i s σ) →
+      (∃ s σ, Setting s p σ ∧ ¬ CompletePre i s σ) → ∀ lse2 : Bool,
       ∃ s σ, Setting s p σ ∧ FeaturesOK e σ ∧ ¬ CompletePre i s σ ∧
+        (i.alignedAccess?.isSome → σ.oracle_IsFeatureImplemented .FEAT_LSE2 = lse2) ∧
         (Arm.run e σ).All (fun _ => True) (fun _ => False) ∧
         ¬ (Kraken.run i s p).All (fun _ => True)
 

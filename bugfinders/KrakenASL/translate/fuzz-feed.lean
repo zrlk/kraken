@@ -245,7 +245,7 @@ meta def mainM : MetaM Unit := do
           let (tag, msg) := match compare k0 k1 (runSpec e σ false) (runSpec e σ true) with
             | .agree => ("agree", "")
             | .unsound w => ("UNSOUND", w)
-            | .incomplete w => (if imprecise i then "imprecise" else "INCOMPLETE", w)
+            | .incomplete w => (incompleteTag i s, w)
             | .specFail w => ("SPECFAIL", w)
           verdicts := bump verdicts tag
           if tag ∈ ["UNSOUND", "INCOMPLETE", "SPECFAIL"] then

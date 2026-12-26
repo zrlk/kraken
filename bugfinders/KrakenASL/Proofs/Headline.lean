@@ -18,6 +18,7 @@ public import KrakenASL.Proofs.LdrStrIdx
 public import KrakenASL.Proofs.LdStPair
 public import KrakenASL.Proofs.LdUr
 public import KrakenASL.Proofs.Ldaprb
+public import KrakenASL.Proofs.Ldapr
 public import KrakenASL.Proofs.LdrStrReg
 public import KrakenASL.Proofs.LdrNarrow
 public import KrakenASL.Proofs.LdrLit
@@ -123,6 +124,7 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
   case STP => exact Proofs.LdStPair.stp_encode_iff _ _ _ _ val
   case LDPSW => exact Proofs.LdStPair.ldpsw_encode_iff _ _ _ val
   case LDAPRB => exact Proofs.Ldaprb.ldaprb_encode_iff _ _ val
+  case LDAPR => exact Proofs.Ldapr.ldapr_encode_iff _ _ val
   all_goals simp only [encode, encodeRegN, encodePrfm, encodePair, encodeBarrier, encodeAcqRel,
     Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier,
     Instr.inScopeAcqRel, Instr.isEncodable, Instr.isEncodableRegN, Instr.isEncodablePrfm,
@@ -262,6 +264,7 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case ISB => exact Proofs.Barriers.isb_matchesASL.toMatchesASL
     case NOP => exact (Proofs.Barriers.nop_matchesASL _).toMatchesASL
     case LDAPRB => exact Proofs.Ldaprb.ldaprb_matchesASL _ _
+    case LDAPR => exact Proofs.Ldapr.ldapr_matchesASL _ _
     all_goals
       exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier, Instr.inScopeAcqRel])
 
@@ -496,33 +499,55 @@ theorem witnessCU_setting (cu : Unpredictable → Constraint)
     ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hlow⟩, hp⟩
   intro r; cases r <;> rfl
 
+/-- `AlignOK` holds of every state for an instruction without `Instr.alignedAccess?`. -/
+theorem alignOK_none {i : Instr} {s : MachineData} (h : i.alignedAccess? = none) : AlignOK i s :=
+  fun _ _ h' => by rw [h] at h'; cases h'
+
 /-- The witness, with any `TCR_EL1` for which `AddrTopOK` holds, meets every hypothesis, for any
 implementation choices that do not make a misaligned access split into bytes fault. -/
 theorem witnessCU_ok' (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
     (tcr : BitVec 64) (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4)
     (htcr : AddrTopOK (witnessCU cu s p.lower tcr)) (hlow : MemLow s.dmem) :
-    Setting s p (witnessCU cu s p.lower tcr) ∧ ∀ i, CompletePre i s (witnessCU cu s p.lower tcr) :=
+    Setting s p (witnessCU cu s p.lower tcr) ∧ ∀ i, ProcPre i s (witnessCU cu s p.lower tcr) :=
   ⟨witnessCU_setting cu hcu tcr true s p hp true htcr hlow, fun _ _ => .inr (witness_stack cu s _ _)⟩
 
 /-- The witness meets every hypothesis, for any implementation choices that do not make a
 misaligned access split into bytes fault. -/
 theorem witnessCU_ok (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
     (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4) (hlow : MemLow s.dmem) :
-    Setting s p (witnessCU cu s p.lower) ∧ ∀ i, CompletePre i s (witnessCU cu s p.lower) :=
+    Setting s p (witnessCU cu s p.lower) ∧ ∀ i, ProcPre i s (witnessCU cu s p.lower) :=
   witnessCU_ok' cu hcu _ s p hp (witness_addrTop cu s _) hlow
 
 /-- A state meets `FeaturesOK`, for every encoding, if it implements FEAT_LRCPC: the one feature
-in `Cls.requires` (`LDAPRB`'s). The witnesses below implement it. -/
+in `Cls.requires` (`LDAPRB`'s and `LDAPR`'s). The witnesses below implement it. -/
 theorem featuresOK (e : Enc) (σ : St) (h : σ.oracle_IsFeatureImplemented .FEAT_LRCPC = true) :
     FeaturesOK e σ := by
   intro f hf
   simp only [Cls.requires] at hf
   split at hf
   · simp only [List.mem_singleton] at hf; subst hf; exact h
+  · simp only [List.mem_singleton] at hf; subst hf; exact h
   · simp at hf
 
 theorem witness_ok : Satisfiable := fun s p hlow hp =>
   ⟨_, witnessCU_ok witnessOracle rfl s p hp hlow, fun e => featuresOK e _ rfl⟩
+
+/-- With every register zero, SP too, every base register is 0, so aligned (`AlignOK`). -/
+theorem zeroRegs_getRegOrSp (b : RegOrSp .W64) : (({} : Reg64s).getRegOrSp b).toNat = 0 := by
+  obtain ⟨r, _⟩ := b
+  have h : ({} : Reg64s).getRegOrSp64 r = 0 := by
+    cases r with
+    | SP => rfl
+    | reg x => cases x <;> rfl
+  simp [Reg64s.getRegOrSp, RegOrSp.base, h, BitVec.take]
+
+/-- All of `CompletePre`, `AlignOK` included, for every instruction at once
+(`AlignSatisfiable`): `witness_ok`'s spec state, for Kraken's state with every register zero. -/
+theorem align_satisfiable : AlignSatisfiable := fun s p hlow hp => by
+  have hw := witnessCU_ok witnessOracle rfl { s with regs := {} } p hp hlow
+  refine ⟨{}, _, fun i => ⟨hw.1, hw.2 i, fun b n _ => ?_⟩, fun e => featuresOK e _ rfl⟩
+  show (({} : Reg64s).getRegOrSp b).toNat % n = 0
+  rw [zeroRegs_getRegOrSp, Nat.zero_mod]
 
 /-- `TCR_EL1` with top-byte-ignore on for user addresses (`TBI0`, bit 37, which Linux 7.4-rc4 always
 sets, with `TBID0` clear) and off for addresses whose bit 55 is set (`TBI1` and `TBID1` clear).
@@ -832,7 +857,7 @@ theorem linux_stack (g : Bool) (s : MachineData) (pc : Int64) :
 /-- Every hypothesis of the theorems, for both Linux witnesses. -/
 theorem linux_setting (g : Bool) (s : MachineData) (p : Std.Rco Int64) (hlow : MemLow s.dmem)
     (hp : p.upper = p.lower + 4) :
-    (Setting s p (witnessLinux g s p.lower) ∧ ∀ i, CompletePre i s (witnessLinux g s p.lower)) ∧
+    (Setting s p (witnessLinux g s p.lower) ∧ ∀ i, ProcPre i s (witnessLinux g s p.lower)) ∧
       ∀ e, FeaturesOK e (witnessLinux g s p.lower) :=
   ⟨⟨⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl,
       fun σ' h a instr ha => ⟨_, by split <;> simp, linux_addrTop g s _ σ' h a instr ha⟩,
@@ -912,7 +937,7 @@ theorem ldr_justified [Labels] (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix)),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix)),
         featuresOK _ _ rfl⟩,
       Proofs.LdrStrIdx.ldr_idx_completes w dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrStrIdx.ldr_idx_undef w dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -931,7 +956,7 @@ theorem str_justified [Labels] (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix)),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix)),
         featuresOK _ _ rfl⟩,
       Proofs.LdrStrIdx.str_idx_completes w src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrStrIdx.str_idx_undef w src base c ix p e hov he _ (undefSt _ _)⟩
@@ -950,7 +975,7 @@ theorem ldrb_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _ rfl⟩,
       Proofs.LdrNarrow.ldrb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -969,7 +994,7 @@ theorem strb_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _ rfl⟩,
       Proofs.LdrNarrow.strb_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strb_undef src base c ix p e hov he _ (undefSt _ _)⟩
@@ -988,7 +1013,7 @@ theorem ldrh_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _ rfl⟩,
       Proofs.LdrNarrow.ldrh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -1007,7 +1032,7 @@ theorem strh_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _ rfl⟩,
       Proofs.LdrNarrow.strh_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strh_undef src base c ix p e hov he _ (undefSt _ _)⟩
@@ -1026,7 +1051,7 @@ theorem ldrsb_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _ rfl⟩,
       Proofs.LdrNarrow.ldrsb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -1045,7 +1070,7 @@ theorem ldrsh_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _ rfl⟩,
       Proofs.LdrNarrow.ldrsh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -1064,7 +1089,7 @@ theorem ldrsw_justified [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _ rfl⟩,
       Proofs.LdrNarrow.ldrsw_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsw_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -1081,7 +1106,7 @@ theorem ldp_justified [Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
       (Kraken.run ⟨w, .LDP d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix)),
+  · exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix)),
       featuresOK _ _ rfl⟩,
       Proofs.LdStPair.ldp_completes w d1 d2 base c ix p,
       Proofs.LdStPair.ldp_undef w d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
@@ -1096,7 +1121,7 @@ theorem ldpsw_justified [Labels] (d1 d2 : RegOrZr .W64) (a : AddrExpr)
       (Kraken.run ⟨.W64, .LDPSW d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix)),
+  · exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix)),
       featuresOK _ _ rfl⟩,
       Proofs.LdStPair.ldpsw_completes d1 d2 base c ix p,
       Proofs.LdStPair.ldpsw_undef d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
@@ -1110,7 +1135,7 @@ theorem stp_justified [Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
       (Kraken.run ⟨w, .STP s1 s2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix)),
+  · exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _, alignOK_none rfl⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix)),
       featuresOK _ _ rfl⟩,
       Proofs.LdStPair.stp_completes w s1 s2 base c ix p,
       Proofs.LdStPair.stp_undef w s1 s2 base c ix p e hu he _ (pairUndefSt _ _)⟩
@@ -1198,24 +1223,68 @@ theorem ldaprb_features [Labels] (dst : RegOrZr .W32) (b : RegOrSp .W64) (p : St
     exact Asl.Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h)
       (Proofs.Ldaprb.endOfDecode_undef' _ rfl rfl rfl rfl)
 
-/-- Each feature a class needs is needed (`FeaturesNeeded`). The one entry of `Cls.requires` is
-`LDAPRB`'s FEAT_LRCPC (`ldaprb_features`); only `LDAPRB` is encoded with its class
-(`Proofs.Ldaprb.encode_ldaprb`). -/
+/-- FEAT_LRCPC is needed by `LDAPR`: as `ldaprb_features`, with the base register's value
+`featV`, a multiple of 16, so that Kraken's alignment checks pass. -/
+theorem ldapr_features [Labels] {w : RegWidth} (dst : RegOrZr w) (b : RegOrSp .W64)
+    (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDAPR dst b⟩ (·.interp! p))
+    (hp : p.upper = p.lower + 4) (hl : Low p.upper.toBitVec) :
+    ∃ (s : MachineData) (σ : St), Setting s p σ ∧
+      σ.oracle_IsFeatureImplemented .FEAT_LRCPC = false ∧
+      (∀ g ∈ e.cls.requires, g ≠ .FEAT_LRCPC → σ.oracle_IsFeatureImplemented g = true) ∧
+      (Kraken.run ⟨w, .LDAPR dst b⟩ s p).All (fun st => Low st.pc.toBitVec) ∧
+      (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
+  obtain rfl := Proofs.Ldapr.enc_eq dst b p e he
+  let R := Proofs.witRegs featV
+  let a := Proofs.LdrStr.kaddr ({ regs := R } : MachineData) b (.int64 0) p
+  have hlow : a.toNat + 16 ≤ 2 ^ 55 := featOff_low b
+  have ha : a = featV := by
+    show Proofs.LdrStr.kaddr ({ regs := R } : MachineData) b (.int64 0) p = featV
+    rw [Proofs.Ldapr.kaddr0]
+    exact Proofs.witRegs_get featV b
+  let s0 : MachineData := { regs := R, dmem := _root_.Mem.storeBytes (∅ : Asl.Mem) a (List.replicate 16 0) }
+  have hlow' : MemLow s0.dmem := Proofs.memLow_fresh _ 16 (by decide) hlow
+  have hs := witnessCU_setting witnessOracle rfl 0 true s0 p hp false
+    (witness_addrTop witnessOracle s0 p.lower true false) hlow'
+  have hk : (w : MemWidth).bytes ≤ 16 := by cases w <;> decide
+  refine ⟨s0, _, hs, rfl, fun g hg hne => ?_, ?_, ?_⟩
+  · simp only [Cls.requires, List.mem_singleton] at hg
+    exact absurd hg hne
+  · rw [Proofs.Ldapr.kraken_ldapr]
+    obtain ⟨bs, hbs⟩ := Proofs.loadBytes_of_mapped (Proofs.mapped_fresh a _ 16 hk (by decide))
+    refine ⟨fun _ => by show (Proofs.witRegs featV).SP.toBitVec.toNat % 16 = 0; decide, ?_, bs, hbs,
+      hl⟩
+    show a.toNat % (w : MemWidth).bytes = 0
+    rw [ha]; cases w <;> decide
+  · refine Proofs.LdrStrIdx.arm_exc _ _ (Proofs.Ldapr.matches_apr _ _ _) _ ?_
+      Proofs.LdrStrIdx.undefined_not_retired
+    obtain ⟨k, hk⟩ := Proofs.Ldapr.ldapr_noFeat
+      { (witnessCU witnessOracle s0 p.lower 0 true false) with krakenBranched := false }
+      rfl w (regField b) (zrField dst)
+    rw [hk, Asl.Outcome.All_bind]
+    exact Asl.Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h)
+      (Proofs.Ldaprb.endOfDecode_undef' _ rfl rfl rfl rfl)
+
+/-- Each feature a class needs is needed (`FeaturesNeeded`). The entries of `Cls.requires` are
+`LDAPRB`'s and `LDAPR`'s FEAT_LRCPC (`ldaprb_features`, `ldapr_features`); only they are encoded
+with their classes (`Proofs.Ldaprb.encode_acqRel`). -/
 theorem features_needed : FeaturesNeeded := by
   intro i _ _ p e he hp hl f hf
-  have hc : e.cls = .instr_ldaprb ∧ f = .FEAT_LRCPC := by
+  have hc : (e.cls = .instr_ldaprb ∨ e.cls = .instr_ldapr_iclass_no_offset) ∧
+      f = .FEAT_LRCPC := by
     revert hf
     unfold Cls.requires
     split
-    · intro hf; exact ⟨‹_›, List.mem_singleton.mp hf⟩
+    · intro hf; exact ⟨.inl ‹_›, List.mem_singleton.mp hf⟩
+    · intro hf; exact ⟨.inr ‹_›, List.mem_singleton.mp hf⟩
     · simp
   obtain ⟨hcls, rfl⟩ := hc
-  have hi := Proofs.Ldaprb.encode_ldaprb i _ e he hcls
+  have hi := Proofs.Ldaprb.encode_acqRel i _ e he hcls
   obtain ⟨w, op⟩ := i
   cases op
   case LDAPRB =>
     rename_i dst b _
     exact ldaprb_features dst b p e he hp hl
+  case LDAPR => exact ldapr_features _ _ p e he hp hl
   all_goals simp [Instr.inScopeAcqRel] at hi
 
 /-- So, for a feature `f` a class needs, soundness without `FeaturesOK` fails for each encoding of
@@ -1239,11 +1308,11 @@ theorem features_needed_unsound [Labels] (i : Instr) (hx : i.excluded = false) (
 
 /-! ## Completeness's per-instruction assumption is needed -/
 
-/-- `CompletePre` holds of every state for an instruction without `Instr.spBase`, so
-`CompletePreNeeded` has nothing to prove for it. -/
-theorem completePre_of_not_spBase (i : Instr) (h : i.spBase = false) (s : MachineData) (σ : St) :
-    CompletePre i s σ :=
-  fun h' => absurd (h.symm.trans h') Bool.false_ne_true
+/-- `CompletePre` holds of every state for an instruction with neither `Instr.spBase` nor
+`Instr.alignedAccess?`, so `CompletePreNeeded` has nothing to prove for it. -/
+theorem completePre_of_not_spBase (i : Instr) (h : i.spBase = false)
+    (ha : i.alignedAccess? = none) (s : MachineData) (σ : St) : CompletePre i s σ :=
+  ⟨fun h' => absurd (h.symm.trans h') Bool.false_ne_true, alignOK_none ha⟩
 
 /-- The register value of the witness of `completePre_needed`: `2^20 + 1`, so SP is misaligned. -/
 def missV : BitVec 64 := 0x100001
@@ -1287,7 +1356,7 @@ theorem completePre_needed_of [Labels] (i : Instr) (hi : i.spBase = true) (p : S
   have hs := witnessCU_setting witnessOracle rfl 0 false (missSt R a) p hp true
     (witness_addrTop witnessOracle (missSt R a) p.lower false) hlow'
   have hn := witness_noStack witnessOracle (missSt R a) p.lower 0
-  exact ⟨missSt R a, _, hs, featuresOK _ _ rfl, fun h' => missSt_stack R hR a _ hn (h' hi),
+  exact ⟨missSt R a, _, hs, featuresOK _ _ rfl, fun h' => missSt_stack R hR a _ hn (h'.1 hi),
     h.1 _ _ hs hn (by rw [hA]; exact Proofs.mapped_fresh a kb 16 hkb (Nat.le_refl _)),
     h.2 _ (missSt_sp R hR a)⟩
 
@@ -1640,10 +1709,88 @@ theorem cpn_ldaprb [Labels] (dst : RegOrZr .W32) (b : RegOrSp .W64)
   have hs := witnessCU_setting witnessOracle rfl 0 false (missSt R a) p hp true
     (witness_addrTop witnessOracle (missSt R a) p.lower false) hlow'
   have hn := witness_noStack witnessOracle (missSt R a) p.lower 0
-  exact ⟨missSt R a, _, hs, featuresOK _ _ rfl, fun h' => missSt_stack R rfl a _ hn (h' hsp),
+  exact ⟨missSt R a, _, hs, featuresOK _ _ rfl, fun h' => missSt_stack R rfl a _ hn (h'.1 hsp),
     Proofs.Ldaprb.ldaprb_unchecked dst b p _ _ hs rfl hn
       (Proofs.mapped_fresh a 1 16 (by decide) (by decide)),
     Proofs.Ldaprb.kraken_sp_bad dst b p hb _ (missSt_sp R rfl a)⟩
+
+/-- `CompletePreNeeded` for `LDAPR` through SP: as `cpn_ldaprb`. SP, `missV`, is not a multiple
+of 4 or 8 either, but the access lies inside an aligned 16 bytes, so the spec's alignment check
+passes and it completes. -/
+theorem cpn_ldapr_sp [Labels] {w : RegWidth} (dst : RegOrZr w) (b : RegOrSp .W64)
+    (hsp : Instr.spBase ⟨w, .LDAPR dst b⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .LDAPR dst b⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .LDAPR dst b⟩ p e := by
+  have hb := base_sp_of b hsp
+  obtain rfl := Proofs.Ldapr.enc_eq dst b p e he
+  unfold CPNFor
+  let R := Proofs.witRegs missV
+  let a := Proofs.LdrStr.kaddr ({ regs := R } : MachineData) b (.int64 0) p
+  have ha : a = missV := by
+    show Proofs.LdrStr.kaddr ({ regs := R } : MachineData) b (.int64 0) p = missV
+    rw [Proofs.Ldapr.kaddr0]
+    exact Proofs.witRegs_get missV b
+  have hlow : a.toNat + 16 ≤ 2 ^ 55 := missOff_low b 0 (by decide) (by decide)
+  have hlow' : MemLow (missSt R a).dmem := Proofs.memLow_fresh _ 16 (by decide) hlow
+  have hs := witnessCU_setting witnessOracle rfl 0 false (missSt R a) p hp true
+    (witness_addrTop witnessOracle (missSt R a) p.lower false) hlow'
+  have hn := witness_noStack witnessOracle (missSt R a) p.lower 0
+  have hk : (w : MemWidth).bytes ≤ 16 := by cases w <;> decide
+  have hin : a.toNat % 16 + (w : MemWidth).bytes ≤ 16 := by rw [ha]; cases w <;> decide
+  exact ⟨missSt R a, _, hs, featuresOK _ _ rfl, fun h' => missSt_stack R rfl a _ hn (h'.1 hsp),
+    Proofs.Ldapr.ldapr_completes dst b p _ _ hs rfl (.inr hn) hin
+      (Proofs.mapped_fresh a _ 16 hk (by decide)),
+    Proofs.Ldapr.kraken_sp_bad dst b p hb _ (missSt_sp R rfl a)⟩
+
+/-- `LDAPR` through a general register assumes its address aligned (`AlignOK`). -/
+theorem alignedAccess?_ldapr {w : RegWidth} (dst : RegOrZr w) (b : RegOrSp .W64)
+    (hb : b.base ≠ .SP) : Instr.alignedAccess? ⟨w, .LDAPR dst b⟩ = some (b, (w : MemWidth).bytes) := by
+  obtain ⟨r, _⟩ := b
+  cases r with
+  | SP => exact absurd rfl hb
+  | reg x => rfl
+
+/-- `CompletePreNeeded` for `LDAPR` through a general register, on a processor with FEAT_LSE2
+(`lse2`; the Linux host witness, `witnessLinux`) and on one without (`witnessCU`). Kraken's state
+is `missSt` with every register `missV`, `2^20 + 1`: the address is not a multiple of 4 or 8, so
+`AlignOK` fails and Kraken faults (`gp_unaligned`), but the access lies inside an aligned 16 bytes,
+so the spec's alignment check passes, with or without FEAT_LSE2, and it completes. -/
+theorem cpn_ldapr [Labels] {w : RegWidth} (dst : RegOrZr w) (b : RegOrSp .W64)
+    (x : RegOrSp .W64 × Nat) (hx : Instr.alignedAccess? ⟨w, .LDAPR dst b⟩ = some x)
+    (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .LDAPR dst b⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) (lse2 : Bool) :
+    ∃ s σ, Setting s p σ ∧ FeaturesOK e σ ∧ ¬ CompletePre ⟨w, .LDAPR dst b⟩ s σ ∧
+      σ.oracle_IsFeatureImplemented .FEAT_LSE2 = lse2 ∧
+      (Arm.run e σ).All (fun _ => True) (fun _ => False) ∧
+      ¬ (Kraken.run ⟨w, .LDAPR dst b⟩ s p).All (fun _ => True) := by
+  have hb : b.base ≠ .SP := fun h => by simp [Instr.alignedAccess?, h] at hx
+  obtain rfl := Proofs.Ldapr.enc_eq dst b p e he
+  let R := Proofs.witRegs missV
+  let a := Proofs.LdrStr.kaddr ({ regs := R } : MachineData) b (.int64 0) p
+  have ha : a = missV := by
+    show Proofs.LdrStr.kaddr ({ regs := R } : MachineData) b (.int64 0) p = missV
+    rw [Proofs.Ldapr.kaddr0]
+    exact Proofs.witRegs_get missV b
+  have hlow : a.toNat + 16 ≤ 2 ^ 55 := missOff_low b 0 (by decide) (by decide)
+  have hlow' : MemLow (missSt R a).dmem := Proofs.memLow_fresh _ 16 (by decide) hlow
+  have hk : (w : MemWidth).bytes ≤ 16 := by cases w <;> decide
+  have hin : a.toNat % 16 + (w : MemWidth).bytes ≤ 16 := by rw [ha]; cases w <;> decide
+  have hun : a.toNat % (w : MemWidth).bytes ≠ 0 := by rw [ha]; cases w <;> decide
+  have hmap := Proofs.mapped_fresh a _ 16 hk (by decide)
+  have hst : Proofs.LdrStr.StackFine (missSt R a) b := fun h => absurd h hb
+  have hnpre : ∀ σ, ¬ CompletePre ⟨w, .LDAPR dst b⟩ (missSt R a) σ := fun σ h => by
+    have h2 := h.2 b _ (alignedAccess?_ldapr dst b hb)
+    rw [← Proofs.Ldapr.kaddr0 _ _ p] at h2
+    exact hun h2
+  have hkr := Proofs.Ldapr.kraken_unaligned_bad dst b p (missSt R a) hun
+  cases lse2
+  · have hs := witnessCU_setting witnessOracle rfl 0 true (missSt R a) p hp true
+      (witness_addrTop witnessOracle (missSt R a) p.lower) hlow'
+    exact ⟨missSt R a, _, hs, featuresOK _ _ rfl, hnpre _, rfl,
+      Proofs.Ldapr.ldapr_completes dst b p _ _ hs rfl (.inl hst) hin hmap, hkr⟩
+  · have hs := linux_setting false (missSt R a) p hlow' hp
+    exact ⟨missSt R a, _, hs.1.1, hs.2 _, hnpre _, rfl,
+      Proofs.Ldapr.ldapr_completes dst b p _ _ hs.1.1 rfl (.inl hst) hin hmap, hkr⟩
 
 theorem cpn_ldurh [Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr)
     (hsp : Instr.spBase ⟨.W32, .LDURH dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
@@ -1788,14 +1935,25 @@ Where `CompletePre` can fail, the instruction is a load or store through SP (`In
 every other instruction `CompletePre` holds, `completePre_of_not_spBase`), and `completePre_needed_of`
 gives the witness from each form's `SpNeeded`. -/
 theorem completePre_needed : CompletePreNeeded := by
-  rintro i hx _ p e he hp ⟨s0, σ0, -, hn⟩
-  have hsp : i.spBase = true := by
-    cases h : i.spBase
-    · exact absurd (completePre_of_not_spBase i h s0 σ0) hn
-    · rfl
+  rintro i hx _ p e he hp ⟨s0, σ0, -, hn⟩ lse2
   cases hs : i.inScope
   · simp [encode_eq_nil_of_not_inScope _ hs] at he
-  show CPNFor i p e
+  cases ha : i.alignedAccess? with
+  | some x =>
+    obtain ⟨w, op⟩ := i
+    cases op
+    case LDAPR =>
+      obtain ⟨s, σ, h1, h2, h3, h4, h5, h6⟩ := cpn_ldapr _ _ _ ha p e he hp lse2
+      exact ⟨s, σ, h1, h2, h3, fun _ => h4, h5, h6⟩
+    all_goals simp [Instr.alignedAccess?] at ha
+  | none =>
+  suffices h : CPNFor i p e by
+    obtain ⟨s, σ, h1, h2, h3, h4, h5⟩ := h
+    exact ⟨s, σ, h1, h2, h3, fun h => by simp at h, h4, h5⟩
+  have hsp : i.spBase = true := by
+    cases h : i.spBase
+    · exact absurd (completePre_of_not_spBase i h ha s0 σ0) hn
+    · rfl
   obtain ⟨w, op⟩ := i
   cases op
   case LDR => exact cpn_ldr _ _ _ hsp p e he hp
@@ -1820,6 +1978,7 @@ theorem completePre_needed : CompletePreNeeded := by
   case LDPSW => exact cpn_ldpsw _ _ _ hs hx hsp p e he hp
   case STP => exact cpn_stp _ _ _ _ hs hx hsp p e he hp
   case LDAPRB => exact cpn_ldaprb _ _ hsp p e he hp
+  case LDAPR => exact cpn_ldapr_sp _ _ hsp p e he hp
   all_goals exact absurd hsp (by simp [Instr.spBase])
 
 end KrakenASL

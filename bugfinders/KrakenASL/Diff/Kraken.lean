@@ -18,7 +18,9 @@ Verdicts:
 - `UNSOUND`: Kraken determines a component the spec determines differently, or completes where the
   spec faults or fails.
 - `INCOMPLETE`: the spec determines a component Kraken does not, or Kraken faults where the spec
-  completes. An error unless the instruction is listed in `imprecise` (`RATCHET.md`).
+  completes. An error unless the instruction is listed in `imprecise` (`RATCHET.md`), or the state
+  is outside `AlignOK` (`unaligned`: an `LDAPR` whose address is not a multiple of its size, where
+  completeness claims nothing; `Statement.lean`, "Alignment").
 
 `lake exe kraken_asl_diff hw SEED COUNT` prints tests as JSON lines (class, word, address, branch
 target, initial state, and both sides' outcomes) for `translate/hw-diff.py`, which runs each word on
@@ -239,7 +241,7 @@ def testClasses : List String := encoderClasses.filter (· != "instr_hint")
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 138
+  let k ← rnd 139
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -566,6 +568,7 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     -- DSB with any option.
     return ⟨.W64, .DSB (barrierOps.getD (← rnd barrierOps.size) .sy)⟩
   | 137 => return ⟨.W32, .LDAPRB (← rndRegOrZr .W32) (← rndRegOrSp .W64)⟩
+  | 138 => return ⟨w, .LDAPR (← rndRegOrZr w) (← rndRegOrSp .W64)⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -641,12 +644,32 @@ the state of `witness_tbi_ok`. The tagged hardware tests (`hwtag`, `hwkind tagbr
 spec's outcome from it. -/
 def witnessTbi (s : MachineData) (pc : Int64) : St := witnessCU witnessOracle s pc tbiTCR
 
+/-- The witness with FEAT_LSE2 (and `SCTLR_EL1.nAA` clear, as the witness has it), for the spec's
+prediction on a processor that has it (`hwkind unal`). Test-only: no theorem is about it
+(`completePre_needed` uses the Linux witness for FEAT_LSE2). -/
+def witnessLse2 (s : MachineData) (pc : Int64) : St :=
+  { witness s pc with oracle_IsFeatureImplemented := fun f => match f with
+      | .FEAT_LSE2 => true
+      | f => (witness s pc).oracle_IsFeatureImplemented f }
+
 /-- The components both runs of a side agree on. -/
 def determined : Result → Result → Option (List (String × Option String))
   | .ok a, .ok b => some (a.zipWith (fun (n, x) (_, y) => (n, if x == y then some x else none)) b)
   | _, _ => none
 
 inductive Verdict | agree | unsound (why : String) | incomplete (why : String) | specFail (why : String)
+
+/-- Whether Kraken's state meets `AlignOK` for `i` (`Statement.lean`): the address of an access
+Kraken requires to be aligned (`Instr.alignedAccess?`) is aligned. -/
+def alignOK (i : Instr) (s : MachineData) : Bool :=
+  match i.alignedAccess? with
+  | some (b, n) => (s.regs.getRegOrSp b).toNat % n == 0
+  | none => true
+
+/-- The tag of an incompleteness: `imprecise` for an instruction listed there, `unaligned` outside
+`AlignOK` (completeness assumes it, so neither is an error), otherwise `INCOMPLETE`. -/
+def incompleteTag (i : Instr) (s : MachineData) : String :=
+  if imprecise i then "imprecise" else if alignOK i s then "INCOMPLETE" else "unaligned"
 
 def compare (k0 k1 s0 s1 : Result) : Verdict :=
   match s0, s1 with
@@ -688,7 +711,7 @@ def ldstImm? : Instr → Option (RegOrSp .W64 × Int64)
   | ⟨_, .STURB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURH _ ⟨b, .int64 o⟩⟩ | ⟨_, .STURH _ ⟨b, .int64 o⟩⟩
   | ⟨_, .LDURSB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSH _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSW _ ⟨b, .int64 o⟩⟩ =>
     some (b, o)
-  | ⟨_, .LDAPRB _ b⟩ => some (b, 0)
+  | ⟨_, .LDAPRB _ b⟩ | ⟨_, .LDAPR _ b⟩ => some (b, 0)
   | ⟨_, .LDRB _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .STRB _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
   | ⟨_, .LDRH _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .STRH _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
   | ⟨_, .LDRSB _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .LDRSH _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
@@ -744,6 +767,12 @@ def memFix (hw : Bool) (i : Instr) (s : MachineData) : R MachineData := do
         | 1 => (memBase.toNat : Int) - b
         | _ => a
     | none => a
+  -- For the harness, an `LDAPR` (`Instr.alignedAccess?`) aligned to its size: unaligned, whether it
+  -- completes depends on FEAT_LSE2 (and without it Arm's spec and its prose disagree:
+  -- `ASL_FINDINGS.md`, finding 24), so those are the deliberate tests of `hwkind unal`.
+  let a : Int := match hw, i.alignedAccess? with
+    | true, some (_, n) => a - a % (n : Int)
+    | _, _ => a
   let mis ← rnd 8
   let by_ ← rnd 15
   match base.base with
@@ -1049,7 +1078,15 @@ def asmLine (pc : Int64) (i : Instr) : String :=
   at `hwStraddleUpper` (`edge` `upper`) or the first 256 of the chunk at `hwStraddleLower`
   (`lower`); the base is a general register or SP (16-byte aligned; not post-indexed).
 - `unpred`: the CONSTRAINED UNPREDICTABLE shapes of `Instr.unpredictable` (`shape`), in the data
-  memory, for recording what a processor does. -/
+  memory, for recording what a processor does.
+- `unal`: `LDAPR` through a general register at an address that is not a multiple of its size
+  (outside `AlignOK`), in four cases: 32 and 64 bits (`width`), inside an aligned 16 bytes
+  (`in16` true) or across one. Kraken faults on each. `spec` is the spec's outcome from the witness
+  (no FEAT_LSE2): it completes on each (bytewise). `specLse2` is from `witnessLse2` (FEAT_LSE2,
+  `SCTLR_EL1.nAA` clear): it completes inside an aligned 16 bytes and faults (an alignment fault)
+  across one. `translate/hw-diff.py` compares a processor with the prediction for its FEAT_LSE2;
+  without it, Arm's prose and QEMU fault inside an aligned 16 bytes too (`ASL_FINDINGS.md`,
+  finding 24). -/
 
 def hwStraddleUpper : Nat := 0x210000 - memSize
 def hwStraddleLower : Nat := 0x300000
@@ -1062,6 +1099,8 @@ def hwKindCases : String → List Nat
   | "straddle" => (List.range 9).map (124 + ·)
   | "unpred" => [77, 78, 79, 80] ++ ((List.range 21).filter (· % 3 != 0)).map (92 + ·) ++
       [124, 126, 127, 128, 129, 130, 131, 132]
+  -- (not cases of `rndInstr`: the four cases of `unal`, each drawn from case 138, `LDAPR`)
+  | "unal" => [0, 1, 2, 3]
   | _ => []
 
 /-- The base register of a load or store with an immediate or register offset. -/
@@ -1126,7 +1165,7 @@ harness's landing address for a branch, and the kind's extra fields (without the
 under `SA0` clear, which `hwKindMain` adds). -/
 def rndHwKindTest (kind : String) (k sel : Nat) :
     R (Option (Test × BitVec 64 × Option Int64 × String)) := do
-  let some t ← rndHwTest k | return none
+  let some t ← rndHwTest (if kind == "unal" then 138 else k) | return none
   let p : Std.Rco Int64 := ⟨t.pc, t.pc + 4⟩
   match kind with
   | "tagbr" =>
@@ -1165,6 +1204,21 @@ def rndHwKindTest (kind : String) (k sel : Nat) :
     let t := { t with s }
     return some (t, BitVec.ofNat 64 base, none,
       s!",\"kind\":\"straddle\",\"edge\":\"{if upper then "upper" else "lower"}\"")
+  | "unal" =>
+    -- case `k`: 32 bits (even) or 64 (odd), inside an aligned 16 bytes (`k < 2`) or across one
+    let ⟨_, .LDAPR (.low d _) b⟩ := t.i | return none
+    let .reg x := b.base | return none
+    let w : RegWidth := if k % 2 == 0 then .W32 else .W64
+    let n := (w : MemWidth).bytes
+    let offs : List Nat := (List.range 16).filter fun o =>
+      o % n != 0 && (if k < 2 then o + n ≤ 16 else 16 < o + n)
+    let o := offs.getD (← rnd offs.length) 1
+    let blk ← rnd (memSize / 16 - 2)
+    let addr := memBase + BitVec.ofNat 64 (16 * (blk + 1) + o)
+    let i : Instr := ⟨w, .LDAPR (.low d w) b⟩
+    let some e := (encode i (·.interp! p)).head? | return none
+    return some ({ t with i, e, s := { t.s with regs := t.s.regs.setXReg x addr } }, memBase, none,
+      s!",\"kind\":\"unal\",\"width\":{8 * n},\"in16\":{decide (k < 2)}")
   | "unpred" =>
     let some (i, shape) := unpredOf sel t.i | return none
     unless i.unpredictable do return none
@@ -1178,7 +1232,7 @@ def rndHwKindTest (kind : String) (k sel : Nat) :
 def hwKindMain (kind : String) (seed n : Nat) : IO UInt32 := do
   let cases := hwKindCases kind
   if cases.isEmpty then
-    IO.eprintln s!"hwkind: unknown kind {kind} (tagbr, missp, straddle, unpred)"
+    IO.eprintln s!"hwkind: unknown kind {kind} (tagbr, missp, straddle, unpred, unal)"
     return 2
   let mut g := mkStdGen seed
   for k in cases do
@@ -1203,6 +1257,11 @@ def hwKindMain (kind : String) (seed n : Nat) : IO UInt32 := do
           | .ok _, .ok _ =>
             pure (some (extra ++ s!",\"specSa0Clear\":[{jsonComps c0},{jsonComps c1}]"))
           | _, _ => pure none
+        else if kind == "unal" then do
+          -- the spec on a processor with FEAT_LSE2
+          let σl := witnessLse2 t.s t.pc
+          pure (some (extra ++
+            s!",\"specLse2\":[{jsonComps (runSpec t.e σl false base)},{jsonComps (runSpec t.e σl true base)}]"))
         else pure (some extra)
       let some extra := extra | continue
       found := found + 1
@@ -1283,7 +1342,7 @@ def hwCfgMain (cfg : String) (seed n : Nat) : IO UInt32 := do
     -- as `hw`: the cases in turn, each retried until it has an encoding
     let mut found := 0
     while found < n do
-      let (t?, g') := (rndHwTest (found % 138)).run g
+      let (t?, g') := (rndHwTest (found % 139)).run g
       g := g'
       let some t := t? | continue
       found := found + 1
@@ -1430,9 +1489,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (testClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 138 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 139 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 138) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 139) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1
@@ -1454,7 +1513,7 @@ public def main (args : List String) : IO UInt32 := do
       let (tag, msg) := match compare k0 k1 s0 s1 with
         | .agree => ("agree", "")
         | .unsound w => ("UNSOUND", w)
-        | .incomplete w => (if imprecise t.i then "imprecise" else "INCOMPLETE", w)
+        | .incomplete w => (incompleteTag t.i t.s, w)
         | .specFail w => ("SPECFAIL", w)
       counts := counts.insert tag (counts.getD tag 0 + 1)
       if tag ∈ ["UNSOUND", "INCOMPLETE", "SPECFAIL"] then

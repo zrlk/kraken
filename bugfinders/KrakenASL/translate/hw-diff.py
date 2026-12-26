@@ -64,6 +64,19 @@ What the harness assumes or cannot show:
   mapped without `PROT_BTI`, so nothing is guarded and the harness never sees a Branch Target
   exception. Neither model has one; this harness does not test BTI.
 - The Guarded Control Stack (GAP-8) is off: Linux enables it only on a process's request.
+- FEAT_LSE2 decides what an unaligned `LDAPR` does, so the spec's prediction must be for a
+  processor with the same answer. The random tests keep `LDAPR`'s address aligned; a fixed set
+  (`kraken_asl_diff hwkind unal 1 N`, `--unal N` per case, 0 to skip) is unaligned on purpose:
+  32 and 64 bits, inside an aligned 16 bytes (`in16`) or across one. The script asks the processor
+  (`AT_HWCAP`'s `HWCAP_USCAT`, by a probe binary run the same way as the tests) whether it has
+  FEAT_LSE2, and compares those tests with the spec's prediction for it: `spec` (the witness, no
+  FEAT_LSE2) or `specLse2` (`witnessLse2`, with it and `SCTLR_EL1.nAA` clear, as Linux leaves it).
+  Kraken faults on every one. With FEAT_LSE2, the processor and the spec complete inside an
+  aligned 16 bytes and fault across one. Without, the spec completes on all of them (bytewise),
+  but Arm's prose says an unaligned load-acquire faults, as QEMU does (`ASL_FINDINGS.md`,
+  finding 24): such a test is `known #24 (no FEAT_LSE2)`, counted and shown apart (not an
+  agreement, and not a failure), when the processor faults and the spec completes. Under QEMU, `--cpu MODEL`
+  picks the processor (`QEMU_CPU`; e.g. `max`, with FEAT_LSE2, or `cortex-a76`, without).
 - QEMU user mode does not check SP alignment (SCTLR_EL1.SA0) or data alignment (SCTLR_EL1.A),
   does not model caches, and is one implementation's reading of the architecture; on a real
   processor both alignment checks are Linux's settings (SA0 set, A clear). Instruction fetch
@@ -112,6 +125,54 @@ def run_local(exe, how):
         return b""
 
 
+# Prints `HWCAP_USCAT` (bit 25 of `AT_HWCAP`: FEAT_LSE2) as `0` or `1`, from the auxiliary vector
+# after the arguments and the environment on the initial stack.
+PROBE_LSE2 = """\
+    .text
+    .global _start
+_start:
+    mov x0, sp
+    ldr x1, [x0], #8
+    add x0, x0, x1, lsl #3
+    add x0, x0, #8
+1:  ldr x1, [x0], #8
+    cbnz x1, 1b
+2:  ldp x1, x2, [x0], #16
+    cbz x1, 3f
+    cmp x1, #16
+    b.ne 2b
+    ubfx x2, x2, #25, #1
+    add x2, x2, #'0'
+    adrp x1, buf
+    add x1, x1, :lo12:buf
+    strb w2, [x1]
+    mov x0, #1
+    mov x2, #1
+    mov x8, #64
+    svc #0
+3:  mov x0, #0
+    mov x8, #93
+    svc #0
+    .data
+buf: .byte 0
+"""
+
+
+def probe_lse2(tmp, as_ld, how):
+    """Whether the processor the tests run on has FEAT_LSE2 (`HWCAP_USCAT`)."""
+    src, obj, exe = (Path(tmp) / f"probe.{e}" for e in ("s", "o", "elf"))
+    src.write_text(PROBE_LSE2)
+    subprocess.run([as_ld[0], "-o", obj, src], check=True)
+    subprocess.run([as_ld[1], "-static", "-Ttext=0x20000000", "-o", exe, obj], check=True)
+    out = run_local(exe, how) if how in ("native", "qemu") else run_ssh([exe], how, tmp)[0]
+    if out not in (b"0", b"1"):
+        sys.exit(f"the FEAT_LSE2 probe printed {out!r}")
+    return out == b"1"
+
+
+UNAL_KNOWN = "known #24 (no FEAT_LSE2)"
+
+
 def run_ssh(exes, host, tmp):
     """Copies every binary to HOST in one go, runs them there and fetches the outputs."""
     rdir = subprocess.run(["ssh", host, "mktemp -d"], capture_output=True, text=True,
@@ -149,11 +210,18 @@ def main():
     ap.add_argument("--classes", action="store_true", help="print the per-class table in full")
     ap.add_argument("--no-tagged", dest="tagged", action="store_false",
                     help="skip the tagged-address tests (Kraken issue #399)")
+    ap.add_argument("--unal", type=int, default=4, metavar="N",
+                    help="unaligned LDAPR tests per case (`hwkind unal`; default 4, 0 to skip)")
+    ap.add_argument("--cpu", metavar="MODEL", help="QEMU's processor model (QEMU_CPU)")
     args = ap.parse_args()
     how = ("native" if args.native or (not args.qemu and not args.ssh and platform.machine() == "aarch64")
            else args.ssh if args.ssh else "qemu")
     if how == "qemu" and not shutil.which("qemu-aarch64"):
         sys.exit("qemu-aarch64 not found")
+    if args.cpu:
+        if how != "qemu":
+            sys.exit("--cpu is for QEMU")
+        os.environ["QEMU_CPU"] = args.cpu
     as_ld = tools()
     if args.tests:
         lines = Path(args.tests).read_text().splitlines()
@@ -164,13 +232,24 @@ def main():
             # The tagged tests are a fixed set: the same seed and count every run.
             lines += subprocess.run(["lake", "exe", "kraken_asl_diff", "hwtag", "1", "2"], cwd=ROOT,
                                     capture_output=True, text=True, check=True).stdout.splitlines()
+        if args.unal:
+            # The unaligned LDAPR tests are a fixed set too.
+            lines += subprocess.run(["lake", "exe", "kraken_asl_diff", "hwkind", "unal", "1",
+                                     str(args.unal)], cwd=ROOT, capture_output=True, text=True,
+                                    check=True).stdout.splitlines()
     objs = [json.loads(l) for l in lines if l.startswith("{")]
     classes = next(o["classes"] for o in objs if "classes" in o)
-    tests = [o for o in objs if "word" in o and "tag" not in o]
+    tests = [o for o in objs if "word" in o and "tag" not in o and o.get("kind") != "unal"]
     tagged = [o for o in objs if "tag" in o] if args.tagged else []
+    unal = [o for o in objs if o.get("kind") == "unal"]
     stats = {"agree": 0, "KRAKEN!=HW": 0, "SPEC!=HW": 0, "harness": 0}
     if args.tagged:
         stats |= {KNOWN_TAGGED: 0, CHANGED_TAGGED: 0}
+    if unal:
+        stats |= {UNAL_KNOWN: 0}
+    # per case of the unaligned tests ((width, in16)): verdict counts
+    unal_per = collections.defaultdict(collections.Counter)
+    lse2 = None
     per = {c: collections.Counter() for c in classes}
     adrp = collections.Counter()
     tagged_spec = collections.Counter()
@@ -178,12 +257,43 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
             exes = list(pool.map(lambda it: build(it[1], tmp, it[0], as_ld),
-                                 enumerate(tests + tagged)))
+                                 enumerate(tests + tagged + unal)))
             if how in ("native", "qemu"):
                 outs = list(pool.map(lambda e: run_local(e, how), exes))
             else:
                 outs = run_ssh(exes, how, tmp)
-        outs, tagged_outs = outs[:len(tests)], outs[len(tests):]
+        if unal:
+            lse2 = probe_lse2(tmp, as_ld, how)
+        outs, tagged_outs, unal_outs = (outs[:len(tests)], outs[len(tests):len(tests) + len(tagged)],
+                                        outs[len(tests) + len(tagged):])
+        for t, out in zip(unal, unal_outs):
+            case = (t["width"], t["in16"])
+            res = parse(out)
+            if res is None:
+                stats["harness"] += 1
+                unal_per[case]["harness"] += 1
+                print(f"HARNESS unal word=0x{t['word']:08x} pc=0x{t['pc']:x}: no dump")
+                continue
+            hw = hw_comps(t, res)
+            unal_per[case]["hw faults" if hw is None else "hw completes"] += 1
+            spec = t["specLse2"] if lse2 else t["spec"]
+            dk = check("Kraken", determined(t["kraken"]), hw)
+            ds = check("Spec", determined(spec), hw)
+            if dk:
+                stats["KRAKEN!=HW"] += 1
+            if ds and not lse2 and hw is None and not dk:
+                stats[UNAL_KNOWN] += 1
+                unal_per[case][UNAL_KNOWN] += 1
+                continue
+            if ds:
+                stats["SPEC!=HW"] += 1
+            if dk or ds:
+                unal_per[case]["bad"] += 1
+                print(f"unal {t['asm']} word=0x{t['word']:08x}: " +
+                      "; ".join([f"KRAKEN!=HW {x}" for x in dk] + [f"SPEC!=HW {x}" for x in ds])[:300])
+            else:
+                stats["agree"] += 1
+                unal_per[case]["agree"] += 1
         for t, out in zip(tagged, tagged_outs):
             res = parse(out)
             if res is None:
@@ -246,8 +356,15 @@ def main():
         print(f"tagged data (#399): {len(tagged)} tests; expected: processor completes as for the "
               f"untagged address, Kraken faults; spec: "
               + ", ".join(f"{k} {v}" for k, v in sorted(tagged_spec.items())))
-    print(f"[{how}] tests {len(tests)}" + (f" + {len(tagged)} tagged" if tagged else "")
-          + f"; {stats}")
+    if unal:
+        print(f"unaligned LDAPR (processor FEAT_LSE2: {'yes' if lse2 else 'no'}; Kraken faults on "
+              "each): " + "; ".join(
+                  f"{w}-bit {'in16' if i16 else 'across16'} "
+                  + ", ".join(f"{k} {v}" for k, v in sorted(unal_per[(w, i16)].items()))
+                  for w, i16 in sorted(unal_per)))
+    print(f"[{how}{' -cpu ' + args.cpu if args.cpu else ''}] tests {len(tests)}"
+          + (f" + {len(tagged)} tagged" if tagged else "")
+          + (f" + {len(unal)} unaligned LDAPR" if unal else "") + f"; {stats}")
     if how == "qemu" and (stats["KRAKEN!=HW"] or stats["SPEC!=HW"]):
         print("QEMU is not evidence about real processors: investigate, and record in "
               "ASL_FINDINGS.md; never change the theorems or the exception lists for it.")

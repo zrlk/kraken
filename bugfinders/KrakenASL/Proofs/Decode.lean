@@ -1349,6 +1349,44 @@ theorem instr_ldaprb_encodings_ok : Encoding.all.all (fun enc =>
       enc.name ∈ (Cls.encodings .instr_ldaprb).map (·.name)) = true := by
   decide +kernel
 
+theorem ldapr_fixed32 (rn rt : BitVec 5) :
+    ldaprWord (RegWidth.W32 : MemWidth).sizeField rn rt &&& 0xfffffc00#32 = 0xb8bfc000#32 := by
+  rw [show (RegWidth.W32 : MemWidth).sizeField = 2#2 from rfl]
+  ext i hi
+  simp only [ldaprWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem ldapr_fixed64 (rn rt : BitVec 5) :
+    ldaprWord (RegWidth.W64 : MemWidth).sizeField rn rt &&& 0xfffffc00#32 = 0xf8bfc000#32 := by
+  rw [show (RegWidth.W64 : MemWidth).sizeField = 3#2 from rfl]
+  ext i hi
+  simp only [ldaprWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+/-- Every encoding in the XML that can match a 32-bit `LDAPR` word (`Rs` all ones) is `LDAPR`'s. -/
+theorem instr_ldapr32_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xfffffc00#32 &&& (enc.value ^^^ 0xb8bfc000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_ldapr_iclass_no_offset).map (·.name)) = true := by
+  decide +kernel
+
+/-- ... and a 64-bit one. -/
+theorem instr_ldapr64_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xfffffc00#32 &&& (enc.value ^^^ 0xf8bfc000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_ldapr_iclass_no_offset).map (·.name)) = true := by
+  decide +kernel
+
+/-- Every encoding in the XML that matches an `LDAPR` word, of either width, is `LDAPR`'s. -/
+theorem ldapr_unique (w : RegWidth) (rn rt : BitVec 5) :
+    ∀ enc ∈ Encoding.all, ldaprWord (w : MemWidth).sizeField rn rt &&& enc.mask = enc.value →
+      enc.name ∈ (Cls.encodings .instr_ldapr_iclass_no_offset).map (·.name) := by
+  cases w
+  · exact unique_of (ldapr_fixed32 rn rt) instr_ldapr32_encodings_ok
+  · exact unique_of (ldapr_fixed64 rn rt) instr_ldapr64_encodings_ok
+
 /-- Every encoding in the XML matching a load or store (register offset) word of `cls` is one of
 `cls`'s, given its table check. -/
 theorem regN_unique {cls : Cls} {size opc : BitVec 2} (ht : regNOk cls size opc = true)
@@ -1864,6 +1902,8 @@ theorem decode_unique_of_ne_nop : DecodeUniqueExceptNop := by
             split at he
             · simp only [List.mem_singleton] at he; subst he
               exact unique_of (ldaprb_fixed ..) instr_ldaprb_encodings_ok enc henc hm
+            · simp only [List.mem_singleton] at he; subst he
+              exact ldapr_unique _ _ _ enc henc hm
             · simp at he
 
 /-- Every encoding in the XML that matches `NOP`'s word is `NOP`'s or the generic hint's: the other
@@ -2068,13 +2108,14 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
       · unfold encodeAcqRel at he
         split at he
         · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+        · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
         · simp at he
 
-/-- `encoderClasses` lists 139 distinct classes: the 138 in scope and the generic hint `HINT`,
+/-- `encoderClasses` lists 140 distinct classes: the 139 in scope and the generic hint `HINT`,
 under which `NOP`'s word is also proved. With `encode_classes`, the encoder emits no class outside
-these 139; `translate/check-encodings.py` checks on every run that it emits each of the 138 it
+these 140; `translate/check-encodings.py` checks on every run that it emits each of the 139 it
 compares (`NOP`'s word is compared once, under `NOP`). The README and `RATCHET.md` cite the count. -/
-theorem encoderClasses_count : encoderClasses.length = 139 ∧ encoderClasses.Nodup := by
+theorem encoderClasses_count : encoderClasses.length = 140 ∧ encoderClasses.Nodup := by
   decide +kernel
 
 end KrakenASL

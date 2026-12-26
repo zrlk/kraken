@@ -376,7 +376,7 @@ theorem ld_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w) 
   · rw [hK]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base (fun hb => hs.pre (hsp hb))
+      refine stackFine_of s σ base (fun hb => hs.pre.1 (hsp hb))
         (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb
@@ -452,7 +452,7 @@ theorem st_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w) 
   · rw [hK]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base (fun hb => hs.pre (hsp hb))
+      refine stackFine_of s σ base (fun hb => hs.pre.1 (hsp hb))
         (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb

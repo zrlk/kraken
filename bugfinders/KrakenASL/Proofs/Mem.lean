@@ -172,6 +172,21 @@ theorem GprAcc.split {a : AccessDescriptor} (ha : GprAcc a) :
     GprAcc { a with acctype := .AccessType_GPR, ispair := false, lowestaddress := false } :=
   ⟨rfl, ha.el, ha.exclusive, ha.atomicop, ha.rcw, ha.ls64, ha.acqsc, ha.acqpc, ha.relsc, ha.lscp⟩
 
+/-- What the memory access path reads of a load's descriptor beyond its alignment check
+(`AArch64_CheckAlignmentFault`): its type and exception level. An ordinary descriptor
+(`GprAcc.ld`) and an acquire one (`LDAPR`'s) both have it; the theorems about `Mem` stated with it
+(`mem_read_of`, `mem_read_bad_of`) take the alignment check's result as a hypothesis. -/
+structure LdAcc (a : AccessDescriptor) : Prop where
+  acctype : a.acctype = .AccessType_GPR
+  el : a.el = Bits.lit 2 0
+
+theorem GprAcc.ld {a : AccessDescriptor} (ha : GprAcc a) : LdAcc a := ⟨ha.acctype, ha.el⟩
+
+/-- The descriptor of the bytes after the first of a split access. -/
+theorem LdAcc.split {a : AccessDescriptor} (ha : LdAcc a) :
+    LdAcc { a with acctype := .AccessType_GPR, ispair := false, lowestaddress := false } :=
+  ⟨rfl, ha.el⟩
+
 theorem createAcc_run (σ : St) (h : Inv σ) (memop : MemOp) (nt tc ispair : Bool) (rt rt2 : Int)
     (P : AccessDescriptor × St → Prop) (Q : Exn × St → Prop)
     (hP : ∀ a, GprAcc a → a.ispair = ispair → P (a, σ)) :
@@ -435,8 +450,11 @@ theorem memSingle8_run (σ : St) (addr : BitVec 64) (a : AccessDescriptor) (al :
 theorem ofInt_idx (i : Nat) : BitVec.ofInt 64 (1 + Int.ofNat i) = BitVec.ofNat 64 (i + 1) := by
   rw [show (1 + Int.ofNat i) = ((i + 1 : Nat) : Int) by simp; omega, BitVec.ofInt_natCast]
 
-theorem mem_read (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8)
-    (addr : BitVec 64) (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false)
+/-- `Mem`'s read of `k` bytes at `addr`, for a descriptor with `LdAcc` whose alignment check
+passes (`hca`), returns the bytes. -/
+theorem mem_read_of (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8)
+    (addr : BitVec 64) (a : AccessDescriptor) (ha : LdAcc a) (hp : a.ispair = false)
+    (hca : ∀ al, (AArch64_CheckAlignmentFault ⟨64, addr⟩ a al (k : Int)).run σ = .ok (false, σ))
     (bs : List UInt8) (hl : σ.mem.loadBytes addr k = some bs) (hlow : MemLow σ.mem) :
     (Spec.Mem ((8 * k : Nat) : Int) ⟨64, addr⟩ a).run σ =
       .ok (⟨8 * k, BitVec.ofNat (8 * k) (Nat.ofBytes bs)⟩, σ) := by
@@ -449,7 +467,7 @@ theorem mem_read (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 
     simp only [Asl.Int.slice]; rw [ite_eq_left (by omega)]
     show Outcome.ok _ = _; congr 3 <;> simp
   simp only [Spec.Mem, bind_run, div8_run, Outcome.ok_bind', hp, Bool.false_and, Bool.false_eq_true,
-    ite_false, isAligned_run σ addr k hk0, checkAlign_run σ h _ a ha, ha.acctype, pure_run, e1, e2,
+    ite_false, isAligned_run σ addr k hk0, hca, ha.acctype, pure_run, e1, e2,
     Bool.false_and, Bool.and_false, IsFeatureImplemented, getThe_run, ite_run, hg,
     hz]
   obtain ⟨hlen, hget⟩ := loadBytes_spec hl
@@ -510,6 +528,13 @@ theorem mem_read (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 
          simp only [ofInt_idx, BitVec.setWidth_eq, Outcome.ok_bind',
            memSingle8_run σ _ _ _ _ hb1 h ha.split.el (low_of_isSome hlow (by rw [hb1]; rfl)),
            pure_run, e3, hsl])
+
+theorem mem_read (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8)
+    (addr : BitVec 64) (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false)
+    (bs : List UInt8) (hl : σ.mem.loadBytes addr k = some bs) (hlow : MemLow σ.mem) :
+    (Spec.Mem ((8 * k : Nat) : Int) ⟨64, addr⟩ a).run σ =
+      .ok (⟨8 * k, BitVec.ofNat (8 * k) (Nat.ofBytes bs)⟩, σ) :=
+  mem_read_of σ h k hk addr a ha.ld hp (fun al => checkAlign_run σ h _ a ha al _) bs hl hlow
 
 /-! ## The spec's `Mem`, written -/
 
@@ -715,7 +740,7 @@ theorem noFault_returns (a : AccessDescriptor) (addr : Bits) :
   intros
   trivial
 
-theorem diverges_memCheck (addr : Bits) (n : Int) (a : AccessDescriptor) (ha : GprAcc a) (s : St)
+theorem diverges_memCheck (addr : Bits) (n : Int) (a : AccessDescriptor) (ha : LdAcc a) (s : St)
     (hm : Asl.Mem.mapped s.mem (addr.v.setWidth 64) n.toNat = false) :
     ((KrakenMemCheck addr n a).run s).NoOk := by
   rw [KrakenMemCheck, bind_run]
@@ -731,8 +756,8 @@ theorem diverges_memCheck (addr : Bits) (n : Int) (a : AccessDescriptor) (ha : G
 /-- An access that is not to mapped bytes at a `Low` address faults or is a model failure: the
 replacement's address check refuses an address that is not `Low`, and its translation fault
 catches an unmapped byte. -/
-theorem memSingle_bad' (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : Nat) : Int))
-    (addr : BitVec 64) (a : AccessDescriptor) (ha : GprAcc a) (al : Bool)
+theorem memSingle_bad_of (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : Nat) : Int))
+    (addr : BitVec 64) (a : AccessDescriptor) (ha : LdAcc a) (al : Bool)
     (hm : ¬ (Asl.Mem.mapped σ.mem addr k = true ∧ Low addr)) (h : Inv σ) :
     ((AArch64_MemSingle size ⟨64, addr⟩ a al).run σ).Bad := by
   subst hk
@@ -744,6 +769,12 @@ theorem memSingle_bad' (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : N
     simpa [hla] using hm
   · simp only [tagCheck_run σ h a ha.el, Outcome.ok_bind']
     exact Outcome.Bad_bind_left _ _ (addrCheck_bad σ addr hla)
+
+theorem memSingle_bad' (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : Nat) : Int))
+    (addr : BitVec 64) (a : AccessDescriptor) (ha : GprAcc a) (al : Bool)
+    (hm : ¬ (Asl.Mem.mapped σ.mem addr k = true ∧ Low addr)) (h : Inv σ) :
+    ((AArch64_MemSingle size ⟨64, addr⟩ a al).run σ).Bad :=
+  memSingle_bad_of σ size k hk addr a ha.ld al hm h
 
 theorem memSingle_bad (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : Nat) : Int))
     (addr : BitVec 64) (a : AccessDescriptor) (ha : GprAcc a) (al : Bool)
@@ -760,7 +791,7 @@ theorem memSingleW_bad' (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : 
   refine singleCheck_bad σ h addr k a _ ?_
   by_cases hla : Low addr
   · simp only [tagCheck_run σ h a ha.el, addrCheck_run σ addr hla, Outcome.ok_bind']
-    refine Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_memCheck _ _ a ha σ ?_) ((nr_KrakenMemCheck _ _ _).run _))
+    refine Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_memCheck _ _ a ha.ld σ ?_) ((nr_KrakenMemCheck _ _ _).run _))
     simpa [hla] using hm
   · simp only [tagCheck_run σ h a ha.el, Outcome.ok_bind']
     exact Outcome.Bad_bind_left _ _ (addrCheck_bad σ addr hla)
@@ -783,8 +814,9 @@ theorem mapped_one (m : Asl.Mem) (addr : BitVec 64) :
 model failure (`Outcome.Bad`). That is what completeness needs where Kraken reports the unmapped
 access: the spec's outcomes do not all end normally, so its hypothesis is false. Soundness does not
 use it, since Kraken faults there. -/
-theorem mem_read_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8)
-    (addr : BitVec 64) (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false)
+theorem mem_read_bad_of (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8)
+    (addr : BitVec 64) (a : AccessDescriptor) (ha : LdAcc a) (hp : a.ispair = false)
+    (hca : ∀ al, (AArch64_CheckAlignmentFault ⟨64, addr⟩ a al (k : Int)).run σ = .ok (false, σ))
     (hm : Asl.Mem.mapped σ.mem addr k = false) :
     ((Spec.Mem ((8 * k : Nat) : Int) ⟨64, addr⟩ a).run σ).Bad := by
   have hk0 : 0 < k := by omega
@@ -796,9 +828,9 @@ theorem mem_read_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ 
     simp only [Asl.Int.slice]; rw [ite_eq_left (by omega)]
     show Outcome.ok _ = _; congr 3 <;> simp
   simp only [Spec.Mem, bind_run, div8_run, Outcome.ok_bind', hp, Bool.false_and, Bool.false_eq_true,
-    ite_false, isAligned_run σ addr k hk0, checkAlign_run σ h _ a ha, ha.acctype, pure_run, e1, e2,
+    ite_false, isAligned_run σ addr k hk0, hca, ha.acctype, pure_run, e1, e2,
     Bool.false_and, Bool.and_false, IsFeatureImplemented, getThe_run, ite_run, hg, hz]
-  have hms := fun al => memSingle_bad σ _ k rfl addr a ha al hm h
+  have hms := fun al => memSingle_bad_of σ _ k rfl addr a ha al (by simp [hm]) h
   have hsingle : ∀ al (f : Bits × St → Outcome (Exn × St) (Bits × St)),
       (((AArch64_MemSingle ((8 * k : Nat) : Int) ⟨64, addr⟩ a al).run σ).bind f).Bad :=
     fun al f => Outcome.Bad_bind_left _ _ (hms al)
@@ -817,7 +849,7 @@ theorem mem_read_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ 
     by_cases hok0 : ∃ b0, σ.mem.get? addr = some b0 ∧ Low addr
     rotate_left
     · have hb : ∀ al, ((AArch64_MemSingle 8 ⟨64, addr⟩ a al).run σ).Bad := fun al =>
-        memSingle_bad' σ 8 1 rfl addr a ha al (fun ⟨h1, h2⟩ => hok0 (by
+        memSingle_bad_of σ 8 1 rfl addr a ha al (fun ⟨h1, h2⟩ => hok0 (by
           rw [mapped_one] at h1; obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp h1
           exact ⟨b, hb, h2⟩)) h
       cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
@@ -836,7 +868,7 @@ theorem mem_read_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ 
         rintro rfl
         have e0 : addr + BitVec.ofNat 64 0 = addr := by simp
         rw [e0, h0] at hn; cases hn
-      have hloop : ∀ al (acc : AccessDescriptor), GprAcc acc → ∀ (v : Bits), v.w = 8 * k →
+      have hloop : ∀ al (acc : AccessDescriptor), LdAcc acc → ∀ (v : Bits), v.w = 8 * k →
           ((forIn (List.map (fun k => 1 + Int.ofNat k) (List.range (k - 1))) v
             (fun (l_i : Int) (r : Bits) => (do
               let x ← AddressIncrement ⟨64, addr⟩ l_i acc
@@ -865,7 +897,7 @@ theorem mem_read_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ 
           obtain ⟨rfl, -⟩ := hs
           simp only [bind_run]
           rw [addressIncrement_run σ h ⟨64, addr⟩ _ _ rfl hacc.el, Outcome.ok_bind']
-          refine Outcome.Bad_bind_left _ _ (memSingle_bad' σ 8 1 rfl _ acc hacc al ?_ h)
+          refine Outcome.Bad_bind_left _ _ (memSingle_bad_of σ 8 1 rfl _ acc hacc al ?_ h)
           rw [mapped_one, BitVec.setWidth_eq]; exact hP
         · refine ⟨1 + Int.ofNat (i - 1), List.mem_map.mpr ⟨i - 1, by simp; omega, rfl⟩, ?_⟩
           rw [ofInt_idx, Nat.sub_add_cancel (by omega), hn]; simp
@@ -876,6 +908,12 @@ theorem mem_read_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ 
       first
       | exact hsingle _ _
       | exact Outcome.Bad_bind_left _ _ (hloop _ _ ha.split _ rfl)
+
+theorem mem_read_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8)
+    (addr : BitVec 64) (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false)
+    (hm : Asl.Mem.mapped σ.mem addr k = false) :
+    ((Spec.Mem ((8 * k : Nat) : Int) ⟨64, addr⟩ a).run σ).Bad :=
+  mem_read_bad_of σ h k hk addr a ha.ld hp (fun al => checkAlign_run σ h _ a ha al _) hm
 
 /-- The rest of a misaligned store, when some later byte is unmapped, faults. -/
 theorem store_loop_bad (σ : St) (k : Nat) (addr : BitVec 64) (v : BitVec (8 * k)) (al : Bool)

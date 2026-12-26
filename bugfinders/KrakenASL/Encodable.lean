@@ -29,17 +29,17 @@ namespace KrakenASL
 open Spec
 
 /-- The load-acquire and store-release instructions in the encoder's scope (part of
-`Instr.inScope`): `LDAPRB`. The others are gaps (`GAPS.md`, GAP-17). -/
+`Instr.inScope`): `LDAPRB` and `LDAPR`. The others are gaps (`GAPS.md`, GAP-17). -/
 def _root_.Kraken.AArch64.Instr.inScopeAcqRel (i : Instr) : Bool :=
   match i with
-  | ⟨_, .LDAPRB _ _⟩ => true
+  | ⟨_, .LDAPRB _ _⟩ | ⟨_, .LDAPR _ _⟩ => true
   | _ => false
 
 /-- An assembler accepts every load-acquire in scope (part of `Instr.isEncodable`): they have no
 constants. -/
 def _root_.Kraken.AArch64.Instr.isEncodableAcqRel (i : Instr) : Bool :=
   match i with
-  | ⟨_, .LDAPRB _ _⟩ => true
+  | ⟨_, .LDAPRB _ _⟩ | ⟨_, .LDAPR _ _⟩ => true
   | _ => false
 
 /-- The barriers in the encoder's scope (part of `Instr.inScope`): `DMB` and `DSB` with every

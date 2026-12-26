@@ -367,6 +367,20 @@ module = "KrakenASL.Proofs.LdrStr"
 expect = "bugfinders/KrakenASL/Proofs/LdrStr.lean"
 decl = "str_matches"
 
+# Dropping `AlignOK` from `CompletePre` drops the alignment of `LDAPR`'s address from its
+# completeness, and the proof fails: Kraken faults on an unaligned address, which the spec loads
+# when it lies inside an aligned 16 bytes.
+
+[[control]]
+name = "CompletePre: LDAPR without AlignOK"
+clause = "CompletePre (AlignOK)"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "  ProcPre i s σ ∧ AlignOK i s", replace = "  ProcPre i s σ ∧ True" },
+]
+module = "KrakenASL.Proofs.Ldapr"
+expect = "bugfinders/KrakenASL/Proofs/Ldapr.lean"
+decl = "ldapr_matches"
+
 # --- The features an encoding's class needs (Cls.requires, FeaturesOK) ---------------------------
 
 # Dropping `LDAPRB`'s entry (FEAT_LRCPC) from `Cls.requires` drops `FeaturesOK` from its soundness,
@@ -382,6 +396,19 @@ edits = [
 module = "KrakenASL.Proofs.Ldaprb"
 expect = "bugfinders/KrakenASL/Proofs/Ldaprb.lean"
 decl = "ldaprb_matches"
+
+# The same for `LDAPR`'s entry: on a processor without FEAT_LRCPC the spec raises where Kraken loads
+# the word.
+
+[[control]]
+name = "FeaturesOK: LDAPR without FEAT_LRCPC"
+clause = "Cls.requires (FeaturesOK)"
+edits = [
+  { file = "bugfinders/KrakenASL/Features.lean", find = "  | .instr_ldapr_iclass_no_offset => [.FEAT_LRCPC]\n", replace = "" },
+]
+module = "KrakenASL.Proofs.Ldapr"
+expect = "bugfinders/KrakenASL/Proofs/Ldapr.lean"
+decl = "ldapr_matches"
 
 # --- The scope ledger (Scope.lean, Proofs/Scope.lean) ---------------------------------------------
 

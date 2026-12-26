@@ -1184,7 +1184,7 @@ theorem ld_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List
   · rw [hkr]
     obtain ⟨hi0, hrel0, hsp0, hR0, hA, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base (fun hb => hs.pre (hsp hb))
+      refine stackFine_of s σ base (fun hb => hs.pre.1 (hsp hb))
         (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb
@@ -1295,7 +1295,7 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
   · rw [hkr]
     obtain ⟨hi0, hrel0, hsp0, hR0, hA, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base (fun hb => hs.pre (hsp hb))
+      refine stackFine_of s σ base (fun hb => hs.pre.1 (hsp hb))
         (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb

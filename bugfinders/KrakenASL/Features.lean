@@ -46,6 +46,7 @@ the spec raises an Undefined Instruction exception where Kraken runs on, so soun
 there. -/
 def _root_.KrakenASL.Spec.Cls.requires : Cls → List Feature
   | .instr_ldaprb => [.FEAT_LRCPC]
+  | .instr_ldapr_iclass_no_offset => [.FEAT_LRCPC]
   | _ => []
 
 end KrakenASL

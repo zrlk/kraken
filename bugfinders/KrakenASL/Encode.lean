@@ -413,6 +413,11 @@ def ldStUrEnc (cls : Cls) (size opc : BitVec 2) (rt : BitVec 5) (base : RegOrSp 
 def ldaprbWord (rn rt : BitVec 5) : BitVec 32 :=
   0b0011100010111111110000#22 ++ rn ++ rt
 
+/-- Load-acquire RCpc register (`LDAPR`, no offset): `size 111000 1 0 1 11111 1 100 00 Rn Rt`
+(`size` 10 for 32 bits, 11 for 64; `Rs`, bits 20:16, should be one, as the assemblers emit it). -/
+def ldaprWord (size : BitVec 2) (rn rt : BitVec 5) : BitVec 32 :=
+  size ++ 0b11100010111111110000#20 ++ rn ++ rt
+
 /-- Load or store (register offset), general registers:
 `size 111 0 00 opc 1 Rm option S 10 Rn Rt` (`S` set: the index is shifted by the access size's log2). -/
 def ldStRegWord (size opc : BitVec 2) (rm : BitVec 5) (option : BitVec 3) (sh : BitVec 1) (rn rt : BitVec 5) :
@@ -554,10 +559,14 @@ def ldStPairEnc (bytes : Nat) (cls : Cls) (opc : BitVec 2) (idx : BitVec 3) (l :
 /-- `NOP`: the hint `1101010100 0 00 011 0010 0000 000 11111`. -/
 def nopWord : BitVec 32 := 0xd503201f#32
 
-/-- The encodings of a load-acquire or store-release: `LDAPRB` (base register only). -/
+/-- The encodings of a load-acquire or store-release: `LDAPRB` and `LDAPR` (base register
+only). -/
 def encodeAcqRel (i : Instr) : List Enc :=
   match i with
   | ⟨_, .LDAPRB dst base⟩ => [⟨.instr_ldaprb, ldaprbWord (regField base) (zrField dst)⟩]
+  | ⟨w, .LDAPR dst base⟩ =>
+    [⟨.instr_ldapr_iclass_no_offset,
+      ldaprWord (w : MemWidth).sizeField (regField base) (zrField dst)⟩]
   | _ => []
 
 /-- The encodings of a barrier: `DMB` and `DSB` with the option in `CRm` (never 0000 or 0100,
@@ -885,6 +894,7 @@ def encoderClasses : List String :=
     "instr_ldrsh_imm_iclass_pre_index", "instr_ldrsh_imm_iclass_post_index",
     "instr_ldrsw_imm_iclass_unsigned_offset", "instr_ldrsw_imm_iclass_pre_index",
     "instr_ldrsw_imm_iclass_post_index", "instr_ldr_lit_gen", "instr_ldrsw_lit", "instr_ldaprb",
+    "instr_ldapr_iclass_no_offset",
     "instr_ldrb_reg", "instr_strb_reg", "instr_ldrh_reg", "instr_strh_reg", "instr_ldrsb_reg",
     "instr_ldrsh_reg", "instr_ldrsw_reg", "instr_prfm_imm", "instr_prfm_reg",
     "instr_ldp_gen_iclass_signed_offset", "instr_stp_gen_iclass_signed_offset",

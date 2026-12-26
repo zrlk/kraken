@@ -405,7 +405,7 @@ theorem ldaprb_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64
       rw [hk]
       exact Outcome.Bad_bind_left _ _ (endOfDecode_bad _)
     have hst : StackFine s base := by
-      refine stackFine_of s σ base (fun hb => hs.pre (by
+      refine stackFine_of s σ base (fun hb => hs.pre.1 (by
           simp [Instr.spBase, Instr.spBase.isSP, hb])) (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb
@@ -475,181 +475,184 @@ theorem ldaprb_matchesASL (dst : RegOrZr .W32) (base : RegOrSp .W64) :
   ⟨fun _ p e he => (ldaprb_matches dst base p e he).1,
     fun _ _ p e he => (ldaprb_matches dst base p e he).2.complete⟩
 
-/-- Only `LDAPRB`'s encodings are of class `instr_ldaprb` (as `encode_classes`, case by case): so
-the one entry of `Cls.requires` is about `LDAPRB` alone (`features_needed`). -/
-theorem encode_ldaprb (i : Instr) (val : ConstExpr → Int64) (e : Enc) (he : e ∈ encode i val)
-    (hc : e.cls = .instr_ldaprb) : i.inScopeAcqRel = true := by
+/-- Only the load-acquires' encodings are of class `instr_ldaprb` or
+`instr_ldapr_iclass_no_offset` (as `encode_classes`, case by case): so the entries of
+`Cls.requires` are about them alone (`features_needed`). -/
+theorem encode_acqRel (i : Instr) (val : ConstExpr → Int64) (e : Enc) (he : e ∈ encode i val)
+    (hc : e.cls = .instr_ldaprb ∨ e.cls = .instr_ldapr_iclass_no_offset) :
+    i.inScopeAcqRel = true := by
   unfold encode at he
   split at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
-  · obtain ⟨_, _, _, rfl⟩ := addSubExtEnc_mem he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := addSubExtEnc_mem he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := addSubExtEnc_mem he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := addSubExtEnc_mem he; cases hc
+  · obtain ⟨_, _, _, rfl⟩ := addSubExtEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := addSubExtEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := addSubExtEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := addSubExtEnc_mem he; (rcases hc with hc | hc <;> cases hc)
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
-    · simp at he
-  · simp only at he
-    split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+    · simp at he
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
   · split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
-    · simp at he
-  · split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
+  · split at he
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+    · simp at he
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · simp only at he
     split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
-  · obtain ⟨_, _, _, rfl⟩ := logImmEnc_mem he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := logImmEnc_mem he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := logImmEnc_mem he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := logImmEnc_mem he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
+  · obtain ⟨_, _, _, rfl⟩ := logImmEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := logImmEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := logImmEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := logImmEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
   · split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
-    · simp at he
-  · split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
   · split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; cases hc
-  · obtain rfl := bfmEnc_mem' he; cases hc
-  · obtain rfl := bfmEnc_mem' he; cases hc
-  · obtain rfl := bfmEnc_mem' he; cases hc
   · split at he
-    · simp only [List.mem_singleton] at he; subst he; cases hc
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
     · simp at he
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · simp only [List.mem_singleton] at he; subst he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; cases hc
-  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; cases hc
-  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; cases hc
-  · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; cases hc
-  · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; cases hc
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain rfl := bfmEnc_mem' he; (rcases hc with hc | hc <;> cases hc)
+  · obtain rfl := bfmEnc_mem' he; (rcases hc with hc | hc <;> cases hc)
+  · obtain rfl := bfmEnc_mem' he; (rcases hc with hc | hc <;> cases hc)
+  · split at he
+    · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+    · simp at he
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+  · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; (rcases hc with hc | hc <;> cases hc)
   all_goals try (rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
-    cases hc <;> done)
-  all_goals try (obtain ⟨_, rfl⟩ := litEnc_mem he; cases hc; done)
+    (rcases hc with hc | hc <;> cases hc) <;> done)
+  all_goals try (obtain ⟨_, rfl⟩ := litEnc_mem he; (rcases hc with hc | hc <;> cases hc); done)
   · unfold encodeRegN at he
     split at he
-    all_goals try (obtain ⟨_, _, rfl⟩ := ldStRegNEnc_mem he; cases hc; done)
+    all_goals try (obtain ⟨_, _, rfl⟩ := ldStRegNEnc_mem he; (rcases hc with hc | hc <;> cases hc); done)
     unfold encodePrfm at he
     split at he
-    · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; cases hc
-    · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; cases hc
+    · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; (rcases hc with hc | hc <;> cases hc)
+    · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; (rcases hc with hc | hc <;> cases hc)
     · unfold encodePair at he
       split at he
-      all_goals try (obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; cases hc; done)
+      all_goals try (obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; (rcases hc with hc | hc <;> cases hc); done)
       unfold encodeBarrier at he
       split at he
-      · simp only [List.mem_singleton] at he; subst he; cases hc
-      · simp only [List.mem_singleton] at he; subst he; cases hc
-      · simp only [List.mem_singleton] at he; subst he; cases hc
+      · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+      · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
+      · simp only [List.mem_singleton] at he; subst he; (rcases hc with hc | hc <;> cases hc)
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl <;> cases hc
+        rcases he with rfl | rfl <;> (rcases hc with hc | hc <;> cases hc)
       · unfold encodeAcqRel at he
         split at he
+        · rfl
         · rfl
         · simp at he
 

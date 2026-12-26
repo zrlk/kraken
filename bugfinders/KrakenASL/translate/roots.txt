@@ -44,6 +44,7 @@ instr_eor_log_imm
 instr_eor_log_shift
 instr_extr
 instr_isb
+instr_ldapr_iclass_no_offset
 instr_ldaprb
 instr_ldp_gen_iclass_post_index
 instr_ldp_gen_iclass_pre_index
