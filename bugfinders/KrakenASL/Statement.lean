@@ -580,8 +580,8 @@ def DecodeUniqueExceptNop : Prop :=
 
 /-- The processor of `σ` can run encoding `e`: it implements every feature `e`'s class needs
 (`Cls.requires`, `Features.lean`). It reads only the features, which are part of `St.fixed`, so a
-step that keeps `St.fixed` keeps it. One class in scope needs a feature: `LDAPRB` needs
-FEAT_LRCPC. -/
+step that keeps `St.fixed` keeps it. Two classes in scope need a feature: `LDAPRB` and `LDAPR`
+(no offset) need FEAT_LRCPC. -/
 def FeaturesOK (e : Enc) (σ : St) : Prop :=
   ∀ f ∈ e.cls.requires, σ.oracle_IsFeatureImplemented f = true
 

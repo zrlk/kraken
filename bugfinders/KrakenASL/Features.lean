@@ -17,10 +17,10 @@ theorem about an instruction assumes only what its own machine code needs, and a
 features of all its instructions, on one processor. Completeness does not assume it: without a
 gating feature the spec raises, and completeness holds there with nothing to assume.
 
-**One class in scope needs a feature:** `LDAPRB` (`instr_ldaprb`), FEAT_LRCPC. Every other
-class's decode runs on every processor (`translate/check-features.py` checks the generated spec for
-a feature test before an Undefined Instruction exception in each class in scope, and that the table
-lists it).
+**Two classes in scope need a feature:** `LDAPRB` (`instr_ldaprb`) and `LDAPR` (no offset,
+`instr_ldapr_iclass_no_offset`) need FEAT_LRCPC. Every other class's decode runs on every
+processor (`translate/check-features.py` checks the generated spec for a feature test before an
+Undefined Instruction exception in each class in scope, and that the table lists it).
 
 The table is keyed by the encoder's class, not by Kraken's mnemonic, because one mnemonic can have
 classes with different needs (`LDAPR` without offset needs FEAT_LRCPC; its post-indexed class,
@@ -35,15 +35,15 @@ namespace KrakenASL
 open Spec
 
 /-- The features of Arm's architecture that the decode of class `c` needs: on a processor without
-one of them, the class raises an Undefined Instruction exception. `LDAPRB` needs FEAT_LRCPC (its
-decode: `if !IsFeatureImplemented(FEAT_LRCPC) then EndOfDecode(Decode_UNDEF)`); no other class in
-scope needs any, so every other class falls under the catch-all. The catch-all is safe in one
-direction only: a class that needs a feature but has no entry here cannot be proved (the spec raises
-where Kraken does not), so a forgotten entry fails the build. An entry that names a feature the
-class does not need would weaken its theorems silently; `features_needed` (`Statement.lean`,
-`FeaturesNeeded`) rules that out by proving, for each entry, that on a processor without the feature
-the spec raises an Undefined Instruction exception where Kraken runs on, so soundness fails
-there. -/
+one of them, the class raises an Undefined Instruction exception. `LDAPRB` and `LDAPR` (no offset)
+need FEAT_LRCPC (each decode:
+`if !IsFeatureImplemented(FEAT_LRCPC) then EndOfDecode(Decode_UNDEF)`); no other class in scope
+needs any, so every other class falls under the catch-all. The catch-all is safe in one direction
+only: a class that needs a feature but has no entry here cannot be proved (the spec raises where
+Kraken does not), so a forgotten entry fails the build. An entry that names a feature the class does
+not need would weaken its theorems silently; `features_needed` (`Statement.lean`, `FeaturesNeeded`)
+rules that out by proving, for each entry, that on a processor without the feature the spec raises
+an Undefined Instruction exception where Kraken runs on, so soundness fails there. -/
 def _root_.KrakenASL.Spec.Cls.requires : Cls → List Feature
   | .instr_ldaprb => [.FEAT_LRCPC]
   | .instr_ldapr_iclass_no_offset => [.FEAT_LRCPC]
