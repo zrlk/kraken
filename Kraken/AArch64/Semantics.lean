@@ -338,6 +338,17 @@ open Kraken (Labels label!)
     let addr := mem.eval s p
     s.store addr (w := w) val next)
 
+@[kstep] def UnscaledAddrExpr.ofBase (base : RegOrSp .W64) : UnscaledAddrExpr := { base, imm := .int64 0 }
+
+/-- Load-acquire and store-release accesses fault unless the address is aligned to the access size.
+    This is what Arm's prose requires without FEAT_LSE2, and is at least as strict as every
+    configuration of Arm's 2026-12 ASL. -/
+@[kstep] def UnscaledAddrExpr.checkAlignment [Labels] (mem : UnscaledAddrExpr) (s : MachineData)
+    (p : Std.Rco Int64) (w : MemWidth) (ok : Unit → Effects) : Effects :=
+  mem.checkSPAlignment s (fun _unit =>
+    let addr := mem.eval s p
+    if addr % w.bytesv != 0#64 then .gp_unaligned addr w.bytes else ok ())
+
 @[kstep] def Literal.interpLoad [Labels] {w : MemWidth} (expr : Literal) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) : Effects :=
   match expr with
   | .addr addr_expr => -- Load from address.
@@ -483,17 +494,17 @@ set_option maxHeartbeats 1000000
   | .LDRB dst src =>
     src.interpLoad (w := .W8) s p (fun val s' =>
       s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
-  | .LDURB dst src =>
+  | .LDURB dst src | .LDAPURB dst src =>
     src.interpLoad (w := .W8) s p (fun val s' =>
       s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
   | .STRB src dst =>
     dst.interpStore (w := .W8) s p ((s.regs.getRegOrZr src).take MemWidth.W8.bits) next
-  | .STURB src dst =>
+  | .STURB src dst | .STLURB src dst =>
     dst.interpStore (w := .W8) s p ((s.regs.getRegOrZr src).take MemWidth.W8.bits) next
   | .LDRSB dst src =>
     src.interpLoad (w := .W8) s p (fun val s' =>
       s'.setRegOrZr dst (val.signExtend w.bits) next)
-  | .LDURSB dst src =>
+  | .LDURSB dst src | .LDAPURSB dst src =>
     src.interpLoad (w := .W8) s p (fun val s' =>
       s'.setRegOrZr dst (val.signExtend w.bits) next)
   | .LDRH dst src =>
@@ -525,6 +536,41 @@ set_option maxHeartbeats 1000000
         s''.load (addr + MemWidth.W32.bytesv) .W32 (fun val2 s''' =>
           s'''.setRegOrZr dst1 (val1.signExtend RegWidth.W64.bits) (fun s'''' =>
             s''''.setRegOrZr dst2 (val2.signExtend RegWidth.W64.bits) next))))
+  | .LDAR dst src | .LDAPR dst src =>
+    let a := UnscaledAddrExpr.ofBase src
+    a.checkAlignment s p w fun _ => a.interpLoad s p (fun val s => s.setRegOrZr dst val next)
+  | .LDARB dst src | .LDAPRB dst src =>
+    (UnscaledAddrExpr.ofBase src).interpLoad (w := .W8) s p (fun val s' =>
+      s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
+  | .LDARH dst src | .LDAPRH dst src =>
+    let a := UnscaledAddrExpr.ofBase src
+    a.checkAlignment s p .W16 fun _ => a.interpLoad (w := .W16) s p (fun val s' =>
+      s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
+  | .STLR src dst =>
+    let a := UnscaledAddrExpr.ofBase dst
+    a.checkAlignment s p w fun _ => a.interpStore s p (s.regs.getRegOrZr src) next
+  | .STLRB src dst =>
+    (UnscaledAddrExpr.ofBase dst).interpStore (w := .W8) s p ((s.regs.getRegOrZr src).take MemWidth.W8.bits) next
+  | .STLRH src dst =>
+    let a := UnscaledAddrExpr.ofBase dst
+    a.checkAlignment s p .W16 fun _ =>
+      a.interpStore (w := .W16) s p ((s.regs.getRegOrZr src).take MemWidth.W16.bits) next
+  | .LDAPUR dst src =>
+    src.checkAlignment s p w fun _ => src.interpLoad s p (fun val s => s.setRegOrZr dst val next)
+  | .LDAPURH dst src =>
+    src.checkAlignment s p .W16 fun _ => src.interpLoad (w := .W16) s p (fun val s' =>
+      s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
+  | .LDAPURSH dst src =>
+    src.checkAlignment s p .W16 fun _ => src.interpLoad (w := .W16) s p (fun val s' =>
+      s'.setRegOrZr dst (val.signExtend w.bits) next)
+  | .LDAPURSW dst src =>
+    src.checkAlignment s p .W32 fun _ => src.interpLoad (w := .W32) s p (fun val s' =>
+      s'.setRegOrZr dst (val.signExtend RegWidth.W64.bits) next)
+  | .STLUR src dst =>
+    dst.checkAlignment s p w fun _ => dst.interpStore s p (s.regs.getRegOrZr src) next
+  | .STLURH src dst =>
+    dst.checkAlignment s p .W16 fun _ =>
+      dst.interpStore (w := .W16) s p ((s.regs.getRegOrZr src).take MemWidth.W16.bits) next
   | .ADD_e dst src1 src2 =>
     let val1 := s.regs.getRegOrSp src1
     let val2 := src2.interp s.regs p

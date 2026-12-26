@@ -614,8 +614,9 @@ private def delabScaledLdr (sfx : String) (rtIdx addrIdx : Nat) (scale? : Option
   let src ← `(aarch64_load_src| $m:aarch64_mem)
   `(aarch64_instr| $op:aarch64_ldr_op $rt:aarch64_reg, $src:aarch64_load_src)
 
-private def delabUnscaledLdr (sfx : String) (rtIdx addrIdx : Nat) : DelabM (TSyntax `aarch64_instr) := do
-  let op := mkSuffixed `aarch64_ldur_op "ldur" sfx
+private def delabUnscaledLdr (sfx : String) (rtIdx addrIdx : Nat) (stem := "ldur") :
+    DelabM (TSyntax `aarch64_instr) := do
+  let op := mkSuffixed `aarch64_ldur_op stem sfx
   let rt ← withNaryArg rtIdx delabRegOrZr
   let m ← withNaryArg addrIdx delabUnscaledAddr
   `(aarch64_instr| $op:aarch64_ldur_op $rt:aarch64_reg, $m:aarch64_mem)
@@ -627,11 +628,24 @@ private def delabScaledStr (sfx : String) (rtIdx addrIdx : Nat) (scale? : Option
   let m ← withNaryArg addrIdx (delabScaledAddr scale?)
   `(aarch64_instr| $op:aarch64_str_op $rt:aarch64_reg, $m:aarch64_mem)
 
-private def delabUnscaledStr (sfx : String) (rtIdx addrIdx : Nat) : DelabM (TSyntax `aarch64_instr) := do
-  let op := mkSuffixed `aarch64_stur_op "stur" sfx
+private def delabUnscaledStr (sfx : String) (rtIdx addrIdx : Nat) (stem := "stur") :
+    DelabM (TSyntax `aarch64_instr) := do
+  let op := mkSuffixed `aarch64_stur_op stem sfx
   let rt ← withNaryArg rtIdx delabRegOrZr
   let m ← withNaryArg addrIdx delabUnscaledAddr
   `(aarch64_instr| $op:aarch64_stur_op $rt:aarch64_reg, $m:aarch64_mem)
+
+private def delabBaseOnlyLdr (stem sfx : String) (rtIdx baseIdx : Nat) : DelabM (TSyntax `aarch64_instr) := do
+  let op := mkSuffixed `aarch64_ldur_op stem sfx
+  let rt ← withNaryArg rtIdx delabRegOrZr
+  let base ← withNaryArg baseIdx delabRegOrSp
+  `(aarch64_instr| $op:aarch64_ldur_op $rt:aarch64_reg, [$base:aarch64_reg])
+
+private def delabBaseOnlyStr (sfx : String) (rtIdx baseIdx : Nat) : DelabM (TSyntax `aarch64_instr) := do
+  let op := mkSuffixed `aarch64_stur_op "stlr" sfx
+  let rt ← withNaryArg rtIdx delabRegOrZr
+  let base ← withNaryArg baseIdx delabRegOrSp
+  `(aarch64_instr| $op:aarch64_stur_op $rt:aarch64_reg, [$base:aarch64_reg])
 
 private def delabArithExt (stem sfx : String) (rdSp : Bool) : DelabM (TSyntax `aarch64_instr) := do
   let op := mkSuffixed `aarch64_arith_op stem sfx
@@ -764,6 +778,24 @@ private def delabLoadStoreOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_i
     let rt2 ← withNaryArg 1 delabRegOrZr
     let m ← withNaryArg 2 delabPairAddr
     `(aarch64_instr| ldpsw $rt1:aarch64_reg, $rt2:aarch64_reg, $m:aarch64_mem)
+  | Operation.LDAR _ _ _     => delabBaseOnlyLdr "ldar" "" 1 2
+  | Operation.LDARB _ _      => delabBaseOnlyLdr "ldar" "b" 0 1
+  | Operation.LDARH _ _      => delabBaseOnlyLdr "ldar" "h" 0 1
+  | Operation.LDAPR _ _ _    => delabBaseOnlyLdr "ldapr" "" 1 2
+  | Operation.LDAPRB _ _     => delabBaseOnlyLdr "ldapr" "b" 0 1
+  | Operation.LDAPRH _ _     => delabBaseOnlyLdr "ldapr" "h" 0 1
+  | Operation.STLR _ _ _     => delabBaseOnlyStr "" 1 2
+  | Operation.STLRB _ _      => delabBaseOnlyStr "b" 0 1
+  | Operation.STLRH _ _      => delabBaseOnlyStr "h" 0 1
+  | Operation.LDAPUR _ _ _   => delabUnscaledLdr "" 1 2 "ldapur"
+  | Operation.LDAPURB _ _    => delabUnscaledLdr "b" 0 1 "ldapur"
+  | Operation.LDAPURH _ _    => delabUnscaledLdr "h" 0 1 "ldapur"
+  | Operation.LDAPURSB _ _ _ => delabUnscaledLdr "sb" 1 2 "ldapur"
+  | Operation.LDAPURSH _ _ _ => delabUnscaledLdr "sh" 1 2 "ldapur"
+  | Operation.LDAPURSW _ _   => delabUnscaledLdr "sw" 0 1 "ldapur"
+  | Operation.STLUR _ _ _    => delabUnscaledStr "" 1 2 "stlur"
+  | Operation.STLURB _ _     => delabUnscaledStr "b" 0 1 "stlur"
+  | Operation.STLURH _ _     => delabUnscaledStr "h" 0 1 "stlur"
   | _ => failure
 
 /-- Delaborate an arithmetic, multiply, division or variable-shift `Operation` constructor. -/

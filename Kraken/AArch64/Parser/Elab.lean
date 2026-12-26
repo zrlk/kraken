@@ -978,6 +978,34 @@ def elabStoreOp (stx : Syntax) : AArch64ElabM MemOp := withRef stx do
   | "h" => mkFixedMemOp .W32 .W16 ``Operation.STRH ``Operation.STURH
   | _   => throwError "invalid store mnemonic"
 
+/-- The operation of a load-acquire or store-release mnemonic `stem` with size suffix `sfx`, applied
+    to the operand width unless the suffix fixes it (`b`/`h` to 32 bits, `sw` to 64 bits). -/
+def elabAcqRelOp (stem sfx : String) : AArch64ElabM Expr := do
+  let mk ← match stem, sfx with
+    | "ldar", ""      => pure ``Operation.LDAR
+    | "ldar", "b"     => pure ``Operation.LDARB
+    | "ldar", "h"     => pure ``Operation.LDARH
+    | "ldapr", ""     => pure ``Operation.LDAPR
+    | "ldapr", "b"    => pure ``Operation.LDAPRB
+    | "ldapr", "h"    => pure ``Operation.LDAPRH
+    | "stlr", ""      => pure ``Operation.STLR
+    | "stlr", "b"     => pure ``Operation.STLRB
+    | "stlr", "h"     => pure ``Operation.STLRH
+    | "ldapur", ""    => pure ``Operation.LDAPUR
+    | "ldapur", "b"   => pure ``Operation.LDAPURB
+    | "ldapur", "h"   => pure ``Operation.LDAPURH
+    | "ldapur", "sb"  => pure ``Operation.LDAPURSB
+    | "ldapur", "sh"  => pure ``Operation.LDAPURSH
+    | "ldapur", "sw"  => pure ``Operation.LDAPURSW
+    | "stlur", ""     => pure ``Operation.STLUR
+    | "stlur", "b"    => pure ``Operation.STLURB
+    | "stlur", "h"    => pure ``Operation.STLURH
+    | _, _            => throwError "invalid load-acquire/store-release mnemonic"
+  match sfx with
+  | "b" | "h" => requireWidth .W32; return mkConst mk
+  | "sw"      => requireWidth .W64; return mkConst mk
+  | _         => mkAppWidth (mkConst mk)
+
 /-- Build `AddrOff.imm (ImmAddrExpr.mk imm index)`. -/
 def mkImmAddrOff (imm : Expr) (index : Option Index) : Expr :=
   mkApp (mkConst ``AddrOff.imm) (mkApp2 (mkConst ``ImmAddrExpr.mk) imm (toExpr index))
@@ -1085,6 +1113,16 @@ def elabUnscaledMem (stx : TSyntax `aarch64_mem) : AArch64ElabM Expr := withRef 
   | `(aarch64_mem| ❰ $t ❱) =>
     elabAntiquot t (mkConst ``UnscaledAddrExpr)
   | _ => throwError "invalid unscaled address operand"
+
+/-- Elaborate the memory operand `[Xn|SP{, #0}]` of a load-acquire/store-release into an `Expr` of type
+    `RegOrSp .W64`. -/
+def elabBaseOnlyMem (stx : TSyntax `aarch64_mem) : AArch64ElabM Expr := withRef stx do
+  let `(aarch64_mem| [$b:aarch64_reg $[, $off?:aarch64_const]?]) := stx
+    | throwError "expected base register address operand [Xn|SP]"
+  if let some off := off? then
+    let `(aarch64_const| $i:aarch64_imm) := off | throwErrorAt off "expected offset #0"
+    unless (← evalImm64 i) == 0 do throwErrorAt off "expected offset #0"
+  elabBaseReg b
 
 def elabPrfmMem (stx : TSyntax `aarch64_mem) : AArch64ElabM Expr := withRef stx do
   let op : MemOp := { scaled := mkConst ``Operation.PRFM, unscaled := mkConst ``Operation.PRFM,
@@ -1536,16 +1574,22 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     mkInstr (← elabLitAccess op rt lit)
   | `(aarch64_instr| $op:aarch64_ldur_op $rt:aarch64_reg, $m:aarch64_mem) =>
     let rt ← elabRegOrZr rt
-    let op ← elabLoadOp op
-    mkInstr (mkApp2 op.unscaled rt (← elabUnscaledMem m))
+    let (stem, sfx) ← splitSuffixed op
+    match stem with
+    | "ldar" | "ldapr" => mkInstr (mkApp2 (← withRef op <| elabAcqRelOp stem sfx) rt (← elabBaseOnlyMem m))
+    | "ldapur" => mkInstr (mkApp2 (← withRef op <| elabAcqRelOp stem sfx) rt (← elabUnscaledMem m))
+    | _ => mkInstr (mkApp2 (← elabLoadOp op).unscaled rt (← elabUnscaledMem m))
   | `(aarch64_instr| $op:aarch64_str_op $rt:aarch64_reg, $m:aarch64_mem) =>
     let rt ← elabRegOrZr rt
     let op ← elabStoreOp op
     mkInstr (← elabMemAccess op rt m)
   | `(aarch64_instr| $op:aarch64_stur_op $rt:aarch64_reg, $m:aarch64_mem) =>
     let rt ← elabRegOrZr rt
-    let op ← elabStoreOp op
-    mkInstr (mkApp2 op.unscaled rt (← elabUnscaledMem m))
+    let (stem, sfx) ← splitSuffixed op
+    match stem with
+    | "stlr" => mkInstr (mkApp2 (← withRef op <| elabAcqRelOp stem sfx) rt (← elabBaseOnlyMem m))
+    | "stlur" => mkInstr (mkApp2 (← withRef op <| elabAcqRelOp stem sfx) rt (← elabUnscaledMem m))
+    | _ => mkInstr (mkApp2 (← elabStoreOp op).unscaled rt (← elabUnscaledMem m))
   | `(aarch64_instr| $op:aarch64_pair_op $rt1:aarch64_reg, $rt2:aarch64_reg, $m:aarch64_mem) =>
     let rt1 ← elabRegOrZr rt1
     let rt2 ← elabRegOrZr rt2

@@ -41,7 +41,9 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .STR _ a | .LDP _ _ a | .STP _ _ a | .LDRB _ a | .STRB _ a
   | .LDRSB _ a | .LDRH _ a | .STRH _ a | .LDRSH _ a | .LDPSW _ _ a | .PRFM _ a => a.usedLabels
   | .LDUR _ a | .STUR _ a | .LDURB _ a | .STURB _ a | .LDURSB _ a
-  | .LDURH _ a | .STURH _ a | .LDURSH _ a | .LDURSW _ a => a.usedLabels
+  | .LDURH _ a | .STURH _ a | .LDURSH _ a | .LDURSW _ a
+  | .LDAPUR _ a | .LDAPURB _ a | .LDAPURH _ a | .LDAPURSB _ a | .LDAPURSH _ a
+  | .LDAPURSW _ a | .STLUR _ a | .STLURB _ a | .STLURH _ a => a.usedLabels
   | .ADD_e _ _ s | .ADDS_e _ _ s | .SUB_e _ _ s | .SUBS_e _ _ s => s.usedLabels
   | .AND_i _ _ imm | .ANDS_i _ _ imm | .ORR_i _ _ imm | .EOR_i _ _ imm => imm.usedLabels
   | .MOVZ _ imm _ | .MOVK _ imm _ | .MOVN _ imm _ => imm.usedLabels
@@ -59,6 +61,8 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .LSLV _ _ _ | .LSRV _ _ _ | .ASRV _ _ _ | .RORV _ _ _
   | .CSEL _ _ _ _ | .CSINC _ _ _ _ | .CSINV _ _ _ _ | .CSNEG _ _ _ _
   | .CCMP_reg _ _ _ _ | .CCMP_imm _ _ _ _ | .CCMN_reg _ _ _ _ | .CCMN_imm _ _ _ _
+  | .LDAR _ _ | .LDARB _ _ | .LDARH _ _ | .LDAPR _ _ | .LDAPRB _ _ | .LDAPRH _ _
+  | .STLR _ _ | .STLRB _ _ | .STLRH _ _
   | .BLR _ | .BR _ | .RET _ | .NOP | .DMB _ | .DSB _ | .ISB => []
 
 def Instr.usedLabels (i : Instr) : List Label := i.operation.usedLabels

@@ -415,6 +415,24 @@ inductive Operation : RegWidth → Type
   | LDRSW (dst : RegOrZr .W64) (src : AddrOrLit) : Operation .W64
   | LDURSW (dst : RegOrZr .W64) (src : UnscaledAddrExpr) : Operation .W64
   | LDPSW (dst1 : RegOrZr .W64) (dst2 : RegOrZr .W64) (src : AddrExpr) : Operation .W64
+  | LDAR {w} (dst : RegOrZr w) (src : RegOrSp .W64) : Operation w
+  | LDARB (dst : RegOrZr .W32) (src : RegOrSp .W64) : Operation .W32
+  | LDARH (dst : RegOrZr .W32) (src : RegOrSp .W64) : Operation .W32
+  | LDAPR {w} (dst : RegOrZr w) (src : RegOrSp .W64) : Operation w
+  | LDAPRB (dst : RegOrZr .W32) (src : RegOrSp .W64) : Operation .W32
+  | LDAPRH (dst : RegOrZr .W32) (src : RegOrSp .W64) : Operation .W32
+  | STLR {w} (src : RegOrZr w) (dst : RegOrSp .W64) : Operation w
+  | STLRB (src : RegOrZr .W32) (dst : RegOrSp .W64) : Operation .W32
+  | STLRH (src : RegOrZr .W32) (dst : RegOrSp .W64) : Operation .W32
+  | LDAPUR {w} (dst : RegOrZr w) (src : UnscaledAddrExpr) : Operation w
+  | LDAPURB (dst : RegOrZr .W32) (src : UnscaledAddrExpr) : Operation .W32
+  | LDAPURH (dst : RegOrZr .W32) (src : UnscaledAddrExpr) : Operation .W32
+  | LDAPURSB {w} (dst : RegOrZr w) (src : UnscaledAddrExpr) : Operation w
+  | LDAPURSH {w} (dst : RegOrZr w) (src : UnscaledAddrExpr) : Operation w
+  | LDAPURSW (dst : RegOrZr .W64) (src : UnscaledAddrExpr) : Operation .W64
+  | STLUR {w} (src : RegOrZr w) (dst : UnscaledAddrExpr) : Operation w
+  | STLURB (src : RegOrZr .W32) (dst : UnscaledAddrExpr) : Operation .W32
+  | STLURH (src : RegOrZr .W32) (dst : UnscaledAddrExpr) : Operation .W32
   --
   -- Arithmetic (instructions have an extended (_e) and shifted reg (_s) form).
   | ADD_e {w} (dst : RegOrSp w) (src1 : RegOrSp w) (src2 : ExtOrImmReg) : Operation w
