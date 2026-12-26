@@ -334,6 +334,28 @@ uint64_t Carve(uint64_t n) {
   IrqRestore(fl);
   return room ? cur : 0;
 }
+// The mark bit of a in generation gen's set (heal_mark_x64.h, HealMarkBitsOf).
+uint64_t MarkBitIn(uint64_t gen, uint64_t a) {
+  const uint64_t k = (a - 8 - HeapSBase()) / 8;
+  return HealLoad64(&HealMarkBitsOf(gen)[k / 64]) >> (k % 64) & 1;
+}
+// The log entries of generation gen's set, every CPU.
+uint64_t LogNOf(uint64_t gen) {
+  uint64_t t = 0;
+  for (uint64_t c = 0; c < kHealCpus; ++c) {
+    uint64_t n = 0;
+    (void)HealMarkLogOf(gen, c, &n);
+    t += n;
+  }
+  return t;
+}
+// A colour bit of kColourMask that is neither x nor y.
+uint64_t OtherColour(uint64_t x, uint64_t y) {
+  for (uint64_t b = kColourMask & -kColourMask; (b & kColourMask) != 0; b <<= 1) {
+    if (b != x && b != y) return b;
+  }
+  return 0;
+}
 // A new group for this CPU (HeapCpuNewBlock of a whole block, after 16 bytes of the current one so
 // that it cannot serve): its start, or 0. The Place hook runs in it.
 uint64_t FreshGroup() {
@@ -355,6 +377,11 @@ void HealMarkSelfTest(uint64_t good, uint64_t bad) {
     Put(slot(i), o | bad);
     const SccRtPair r = Heal(0, slot(i), o | bad, 0);
     return r.a == (o | good) && At(slot(i)) == (o | good);
+  };
+  auto healc = [&](uint64_t i, uint64_t o, uint64_t col) {  // under the phase colour col
+    Put(slot(i), o | bad);
+    const SccRtPair r = Heal(0, slot(i), o | bad, 0);
+    return r.a == (o | col) && At(slot(i)) == (o | col);
   };
   HealRoundWitness();  // this thread is the only healer
   const bool begun = HealMarkBegin(kMarkGen);
@@ -402,6 +429,78 @@ void HealMarkSelfTest(uint64_t good, uint64_t bad) {
   const bool h10 = run != 0 && heal(9, o10) && heal(10, o11);
   Check("m8 a run taken after HealMarkTams is young in each of its groups",
         h10 && MarkBitOf(o10) == 0 && MarkBitOf(o11) == 0 && HealMarkYoungCount() == 4);
+  // r1-r4: the next generations (HealMarkRollover), set A (good, kMarkGen) -> set B (cb, rg1) -> set A
+  // (good again, rg2), interrupts masked from the first rollover to the publish back to good (no
+  // dispatch sees a flip, as t19); this thread is the only healer and the marker (its drained counts).
+  const uint64_t cb = OtherColour(good, 0), rg1 = kMarkGen + 1, rg2 = kMarkGen + 2;
+  const uint64_t fr = IrqSaveCli();
+  HealMarkRollover(rg1, cb, LogNOf(kMarkGen), 0);
+  const uint64_t dups1 = HealCountsNow().dups;
+  const bool hr1 = heal(11, o1);  // the phase is still good: set A, where o1 is marked (a dup)
+  const bool r1 = hr1 && HealCountsNow().dups == dups1 + 1 && MarkBitIn(rg1, o1) == 0 && LogNOf(rg1) == 0;
+  PhasePublish(cb);
+  const uint64_t na = LogNOf(kMarkGen);
+  const bool hr2 = healc(12, o1, cb);  // set B: o1 white there
+  const bool r2 = hr2 && MarkBitIn(rg1, o1) == 1 && LogNOf(rg1) == 1 && LogNOf(kMarkGen) == na;
+  // r5: a run of one group taken before HealMarkTams(rg1) is not this CPU's block (HealMarkTake's
+  // is_block), so the TAMS record lands in the open block and an object bumped there after it is young.
+  const uint64_t runs5 = HeapCountsOf(ThisCpuIndex()).runs;
+  const uint64_t run5 = HeapCpuRun(kRunThreshold + 16);  // one group (B/2 < bytes <= B), masked (fr)
+  const uint64_t nrun5 = HeapCountsOf(ThisCpuIndex()).runs - runs5;
+  const uint64_t blk5 = readgsqword(offsetof(Cpu, block_start));  // the open block, taken in kMarkGen
+  HealMarkTams(rg1);
+  HealMarkPlace();  // as Place's entry: this CPU's TAMS for rg1 in its open block, not in run5
+  const uint64_t yr5 = Carve(32), or5 = yr5 + 16;  // bumped in the open block after the TAMS record
+  const bool hr5 = run5 != 0 && yr5 != 0 && run5 != blk5 && (yr5 & ~(kBlockBytes - 1)) == blk5 &&
+                   healc(17, or5, cb);
+  const uint64_t young5 = HealMarkYoungCountOf(rg1);
+  const bool r5 = hr5 && nrun5 == 1 && MarkBitIn(rg1, or5) == 0 && young5 == 1;
+  const uint64_t gy = FreshGroup(), oy = gy + 16;  // taken after HealMarkTams(rg1): young in rg1
+  const bool hy = gy != 0 && healc(13, oy, cb);
+  const bool r2y = hy && MarkBitIn(rg1, oy) == 0 && HealMarkYoungCountOf(rg1) == young5 + 1;
+  HealMarkRollover(rg2, good, LogNOf(rg1), 0);
+  PhasePublish(good);
+  const bool hr3 = heal(14, o1);  // set A again, zeroed: o1 white
+  const bool r3 = hr3 && MarkBitIn(rg2, o1) == 1 && LogNOf(rg2) == 1 && HealMarkLateOf(rg2) == 0 &&
+                  HealMarkYoungCountOf(rg2) == 0;
+  HealMarkTams(rg2);
+  const bool r3b = LogNOf(rg2) == 1 && MarkBitIn(rg2, o1) == 1;  // nothing reset after the publish
+  const bool hr4 = heal(15, oy);  // young in rg1, old in rg2
+  const bool r4 = hr4 && MarkBitIn(rg2, oy) == 1 && LogNOf(rg2) == 2;
+  IrqRestore(fr);
+  Check("r1 a rollover before its publish: the heal uses the published colour's set (a dup there), the new set untouched", r1);
+  Check("r2 after the publish the heal pushes into the new set (bit, log), the old set unchanged; young there by its own gen", r2 && r2y);
+  Check("r3 the second rollover zeroed the reused set: an object marked two generations ago is white and pushes, the rows at 0", r3);
+  Check("r3b HealMarkTams after the publish resets nothing: the appended entry and its bit stay", r3b);
+  Check("r4 an object young in the previous generation is old in this one and pushes", r4);
+  DisplayString("heal raw: r5 witness: runs ");  // HeapAllocRun's count for run5 (1), rg1's young
+  DisplayUint64(nrun5);
+  DisplayString(", young ");
+  DisplayUint64(young5);
+  DisplayString("\n");
+  Check("r5 a one-group run taken before HealMarkTams is not the CPU's block: an object bumped in the open block after the TAMS record is young", r5);
+#if defined(KRAKEN_HEAL_FAULT) && KRAKEN_HEAL_FAULT >= 12
+  {
+    // The mark probes (HEAL_FAULT 12-14): each must end in heal_mark_x64.cc's PANIC.
+    const uint64_t f = KRAKEN_HEAL_FAULT;
+    DisplayString("heal raw: mark probe: case ");
+    DisplayUint64(f);
+    DisplayString("\n");
+    if (f == 12) HealMarkTams(rg2 + 1);  // a generation no published set holds
+    if (f == 13) {  // a colour no set serves: the heal marks nothing, the next trusted entry PANICs
+      const uint64_t fl = IrqSaveCli();
+      const uint64_t cc = OtherColour(good, cb);
+      PhasePublish(cc);
+      (void)healc(16, old + 176, cc);
+      uint64_t n = 0;
+      (void)HealMarkLogOf(rg2, 0, &n);
+      PhasePublish(good);
+      IrqRestore(fl);
+    }
+    if (f == 14) HealMarkRollover(rg2 + 1, cb, LogNOf(rg2) - 1, 0);  // one push not drained
+    DisplayString("heal raw: mark probe: returned\n");
+  }
+#endif
   HealCycleEnd();
   HealRoundWitness();
   HealCycleDesc d;

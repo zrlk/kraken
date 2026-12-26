@@ -41,6 +41,9 @@
 void MarkBitmapInit();
 // MarkFlip only: every bit and every live total back to 0.
 void MarkBitmapClear();
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // the marker reads and sets generation g's trusted bitmap (HealMarkBitsOf),
+void MarkBitmapBind(uint64_t* bits);  // bound at each MarkFlip after the rollover; MarkBitmapClear clears only the live table
+#endif
 
 enum MarkResult : uint8_t {
   kMarkNew = 0,      // this call set the bit: the caller owns the object's trace

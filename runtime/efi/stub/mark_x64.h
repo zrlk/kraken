@@ -96,10 +96,49 @@ MarkTams MarkTamsOf(uint32_t cpu);
 MarkColourCounts MarkColourCountsOf();
 // The open-frontier count (termination needs it 0): 0 until frontiers exist.
 extern uint64_t gMarkOpenFrontiers;
-// The heal's TAMS record in the round and its log drain (KRAKEN_HEAL_MARK, =2+COLOURS=1): inert
-// here; the marker-heal wiring defines them.
+// The marker's wiring to the heal's mark mode (KRAKEN_HEAL_MARK, =2+COLOURS=1; marker_heal_x64.cc):
+// each hook is a statement (its own semicolon) or empty without the heal's mark mode.
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+enum TraceResult : uint8_t;  // marktrace_x64.h
+struct SccGcThreadRegs;      // gctab_x64.h
+uint64_t MarkHealColourOf(uint64_t gen);  // generation gen's marking colour: bit 44 + gen mod 3
+void MarkHealInit();                      // MarkBitmapInit: the drained-grey bitmap
+void MarkHealFlip(uint64_t gen);          // MarkFlip: the term check, the rollover, the bind, PhasePublish
+void MarkHealTams(uint64_t gen);          // MarkFlipDone at h1c: HealMarkTams(gen + 1)
+void MarkHealDrain();                     // each termination round: the set's logs and grey bits
+void MarkHealTerm(uint64_t gen);          // at the term: the heal's push total kept, the census
+void MarkHealField(uint64_t* p, uint64_t v, TraceResult r);           // Scan: (a), the field CAS
+void MarkHealRoot(SccTcb* t, const SccGcThreadRegs& r, uint64_t* where);  // a walked root: (b)
+void MarkHealTcb(SccTcb* t);              // a never-run thread's spawn words, a yield's results: (b)
+int MarkHealYoung(uint64_t hdr);          // the heal's young test: 1, 0, or -1 before the first rollover
+void MarkHealReport();
+void HealMarkPlace();  // heal_mark_x64.h
+#define KRAKEN_MARK_HEAL_PLACE() HealMarkPlace();
+#define KRAKEN_MARK_HEAL_LOG_DRAIN() MarkHealDrain();
+#define KRAKEN_MARK_HEAL_INIT() MarkHealInit();
+#define KRAKEN_MARK_HEAL_FLIP(gen) MarkHealFlip(gen);
+#define KRAKEN_MARK_HEAL_TAMS(gen) MarkHealTams(gen);
+#define KRAKEN_MARK_HEAL_TERM(gen) MarkHealTerm(gen);
+#define KRAKEN_MARK_HEAL_FIELD(p, v, r) MarkHealField(p, v, r);
+#define KRAKEN_MARK_HEAL_ROOT(t, regs, where) MarkHealRoot(t, regs, where);
+#define KRAKEN_MARK_HEAL_TCB(t) MarkHealTcb(t);
+#define KRAKEN_MARK_HEAL_YOUNG(hdr) { const int heal_young = MarkHealYoung(hdr); if (heal_young >= 0) return heal_young != 0; }
+#define KRAKEN_MARK_HEAL_REPORT() MarkHealReport();
+#define KRAKEN_MARK_BITS_GUARD gMarkLive  // MarkBitmapInit's twice-guard: gMarkBits is the heal's, bound later
+#else
 #define KRAKEN_MARK_HEAL_PLACE()
 #define KRAKEN_MARK_HEAL_LOG_DRAIN()
+#define KRAKEN_MARK_HEAL_INIT()
+#define KRAKEN_MARK_HEAL_FLIP(gen)
+#define KRAKEN_MARK_HEAL_TAMS(gen)
+#define KRAKEN_MARK_HEAL_TERM(gen)
+#define KRAKEN_MARK_HEAL_FIELD(p, v, r)
+#define KRAKEN_MARK_HEAL_ROOT(t, regs, where)
+#define KRAKEN_MARK_HEAL_TCB(t)
+#define KRAKEN_MARK_HEAL_YOUNG(hdr)
+#define KRAKEN_MARK_HEAL_REPORT()
+#define KRAKEN_MARK_BITS_GUARD gMarkBits
+#endif
 #else
 // Empty outside the marker's test image, so every other image is unchanged
 // and every hook sits on an existing line (no __LINE__ of a PANIC moves).
@@ -109,6 +148,7 @@ extern uint64_t gMarkOpenFrontiers;
 #define KRAKEN_MARK_ROUND(c)
 #define KRAKEN_MARK_SCAN_WAIT(t, pending, seen, gen)
 #define KRAKEN_MARK_REPORT()
+#define KRAKEN_MARK_BITS_GUARD gMarkBits
 #endif
 
 #endif  // KRAKEN_EFI_MARK_X64_H_

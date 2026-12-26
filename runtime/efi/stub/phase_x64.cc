@@ -432,7 +432,7 @@ void PhaseFlip() {
   }
 #endif
   PhaseMax(&gPhaseMaxWaitTicks, rdtsc() - t0);
-  PhaseMax(&gPhaseCompleteGen, gen); KRAKEN_PHASE_SCALE_COMPLETE(gen, t0) KRAKEN_MARK_FLIP_DONE(gen)
+  PhaseMax(&gPhaseCompleteGen, gen); KRAKEN_PHASE_SCALE_COMPLETE(gen, t0) KRAKEN_MARK_FLIP_DONE(gen) KRAKEN_RECLAIM_MARK_END(gen)
   Xadd64(&PSt().rounds, 1);
 }
 
@@ -623,7 +623,7 @@ void PhaseSelfTestStart() {
 }
 
 void PhaseReport() {
-  const uint64_t gen = OrdLoad64(&gPhaseGen); KRAKEN_PHASE_COLOUR_REPORT() KRAKEN_PHASE_SCALE_REPORT() KRAKEN_MARK_REPORT()
+  const uint64_t gen = OrdLoad64(&gPhaseGen); KRAKEN_PHASE_COLOUR_REPORT() KRAKEN_PHASE_SCALE_REPORT() KRAKEN_MARK_REPORT() KRAKEN_RECLAIM_REPORT()
   uint64_t at = 0;
   for (uint32_t j = 0; j < gCpuCount; ++j) at += OrdLoad64(&gCpus[j].phase_ack) == gen ? 1 : 0;
   DisplayString("phase: flips ");

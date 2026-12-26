@@ -120,5 +120,8 @@ struct TraceCounts {
   uint64_t late_marked;
 };
 TraceCounts TraceCountsOf();
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // a heal push's object a (its bit already set by the heal): charged and queued
+bool MarkAdoptHealed(uint64_t a);  // for its scan, never re-marked. False if a is no object's base in S, or its bit is clear
+#endif
 
 #endif  // KRAKEN_EFI_MARKTRACE_X64_H_

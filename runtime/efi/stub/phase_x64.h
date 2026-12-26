@@ -403,4 +403,12 @@ void ThreadRfStop(Cpu& c);                               // thread_x64.cc: a liv
 // The marker's calls (empty outside GC_MARKER_TEST=2): phase_x64.cc's hooks.
 #include "mark_x64.h"
 
+// The heal's mark mode (KRAKEN_HEAL_MARK; PHASE_COLOURS is refused with it): the dispatch's colour line
+// sets t's mask for its generation (marker_heal_x64.cc).
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS
+void MarkHealDispatch(SccTcb* t, uint64_t gen);
+#undef KRAKEN_PHASE_COLOUR_DISPATCH
+#define KRAKEN_PHASE_COLOUR_DISPATCH(t, gen) MarkHealDispatch(t, gen);
+#endif
+
 #endif  // KRAKEN_EFI_PHASE_X64_H_

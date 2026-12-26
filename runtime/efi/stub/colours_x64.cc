@@ -107,13 +107,13 @@ static uint64_t gBd5Checked;
 // colour, neither the current nor the previous one: the check must PANIC.
 void PhaseCheckDispatch(SccTcb* t) {
 #if defined(KRAKEN_BD5_NEG) && KRAKEN_BD5_NEG == 1
-  if (gBd5Checked == 0) t->bad_mask = uint64_t{3} << kColourShift;  // good colour 4
+  if (gBd5Checked == 0) t->bad_mask = KRAKEN_BD5_NEG_MASK(t);  // good colour 4 (under the heal's mark mode: the third colour, debug.h)
 #endif
   ++gBd5Checked;
 #if defined(KRAKEN_PHASE_COLOURS) && KRAKEN_PHASE_COLOURS
   C4Dispatch(t);
 #else
-  if (GoodColourOf(t->bad_mask) != PhaseGood()) PANIC("a thread's colour is not its CPU's phase");
+  if (KRAKEN_BD5_BAD(t)) PANIC("a thread's colour is not its CPU's phase");  // debug.h: the heal's mark mode has its own rule
 #endif
 }
 
@@ -131,7 +131,7 @@ void PhaseThreadsCount(uint64_t* checked_out, uint64_t* bad_out, uint64_t* dispa
     const SccTcb* t = reinterpret_cast<const SccTcb*>(s + kTcbPrefix);
     if (t->state < kThreadInit || t->state > kThreadBlocked) continue;
     ++checked;
-    if (GoodColourOf(t->bad_mask) != good) ++bad;
+    if (KRAKEN_PHASE_THREAD_BAD(t, good)) ++bad;  // debug.h: the heal's mark mode has its own rule
   }
   *checked_out = checked;
   *bad_out = bad;

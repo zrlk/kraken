@@ -102,6 +102,7 @@ int WalkThread(SccTcb* t, bool late) {
     }
     Count(&MarkRootCounts::roots);
     Root(*loc.where, late);
+    KRAKEN_MARK_HEAL_ROOT(t, regs, loc.where)  // (b): the root's source word to the generation's colour
   }
   Count(&MarkRootCounts::threads);
   return 0;
@@ -210,6 +211,7 @@ int MarkThreadRoots(SccTcb* t, bool late) {
   if (t->saved == kSavedFull) {  // the first dispatch of a never-run thread
     Count(&MarkRootCounts::fresh_args);
     GreySpawnArgs(t, late);
+    KRAKEN_MARK_HEAL_TCB(t)
     return 0;
   }
 #if !defined(KRAKEN_MARKER_NEG) || KRAKEN_MARKER_NEG != 9  // MARKER_NEG=no_yield_results: not greyed
@@ -221,6 +223,7 @@ int MarkThreadRoots(SccTcb* t, bool late) {
     }
   }
 #endif
+  KRAKEN_MARK_HEAL_TCB(t)
   return WalkThread(t, late);
 }
 
@@ -312,8 +315,9 @@ void MarkFlip(uint64_t gen) {
   MarkQueueOpen();  // PANICs if a push outlived the last term
   OrdStore64(&gMarkGen, gen);
   MarkBitmapClear();
+  KRAKEN_MARK_HEAL_FLIP(gen)  // the heal's rollover, the bitmap bound, PhasePublish (marker_heal_x64.cc)
   Count(&MarkRootCounts::flips);
-  MarkColourClamp(gen);  // round A, before PhaseFlip publishes gen
+  MarkColourClamp(gen); KRAKEN_RECLAIM_SNAPSHOT(gen)  // round A, before PhaseFlip publishes gen; then the candidates
   MarkKernelRoots();
 }
 
@@ -332,6 +336,7 @@ void MarkCheckpoint(Cpu& c, SccTcb* t) {
 
 void MarkFlipDone(uint64_t gen) {
   MarkColourDone(gen);  // `h1c`: Place colours black from here
+  KRAKEN_MARK_HEAL_TAMS(gen)
   MarkKernelRoots();
   uint64_t r = 0, pending = 0;
   for (;; ++r) {
@@ -352,6 +357,7 @@ void MarkFlipDone(uint64_t gen) {
     if (r + 1 >= kMarkTermRounds) PANIC("marker: termination did not converge");
   }
   OrdStore64(&gMarkTerm, gen);  // MarkCheckpoint's late test (the queue is closed already)
+  KRAKEN_MARK_HEAL_TERM(gen)
   Max(&gRc.max_term_rounds, r + 1);
   if (pending != 0) PANIC("marker: a thread was still pending after the last walk before the term");
   if (!MarkTamsAll(gen)) PANIC("marker: a joined CPU has no TAMS after the termination round");
@@ -443,6 +449,7 @@ void MarkReport() {
   DisplayString(", late marked ");
   DisplayUint64(q.late_marked);
   DisplayString("\n");
+  KRAKEN_MARK_HEAL_REPORT()
   if (r.walks_refused != 0 || r.regs_refused != 0) PANIC("marker: a root walk was refused");
   if (r.vectors_refused != 0 || r.routine_args != 0) PANIC("marker: a root was skipped (a vector root or a routine argument)");
 }

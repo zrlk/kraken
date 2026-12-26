@@ -3354,3 +3354,8 @@ void ThreadRfStop(Cpu& c) {
   if (c.drive_active != 0) DriveEnd(c);
 }
 #endif
+
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
+// reclaim_x64.cc: the unit's spawns so far (its oracle walks the collecting thread only).
+uint64_t ReclaimUnitSpawns() { return StSum(&ThreadStats::spawns); }
+#endif

@@ -6,7 +6,8 @@
 
 #include "debug.h"        // PANIC
 #include "heap_x64.h"     // HeapSBase, HeapMappedBytes
-#include "marker_x64.h"   // MarkBit, MarkTest
+#include "mark_x64.h"     // KRAKEN_MARK_HEAL_FIELD
+#include "marker_x64.h"   // MarkBit, MarkCharge, MarkTest
 #include "ord_x64.h"      // SpinAcquireIrq32, SpinReleaseIrq32, OrdLoad64, OrdStore32, Xadd64, CasTry32
 #include "windows_x64.h"  // kColourMask
 
@@ -70,7 +71,12 @@ void Scan(uint64_t b) {
   const uint64_t trace = len * m;
   Xadd64(&gScanned, 1);
   Xadd64(&gTraceWords, trace);
-  for (uint64_t j = 0; j < trace; ++j) MarkObject(OrdLoad64(reinterpret_cast<const uint64_t*>(b - 16 - 8 * j)));
+  for (uint64_t j = 0; j < trace; ++j) {
+    uint64_t* const p = reinterpret_cast<uint64_t*>(b - 16 - 8 * j);
+    const uint64_t v = OrdLoad64(p);
+    [[maybe_unused]] const TraceResult r = MarkObject(v);
+    KRAKEN_MARK_HEAL_FIELD(p, v, r)  // (a): the field to the generation's colour (marker_heal_x64.cc)
+  }
 }
 
 // Every marked object scanned again (after a lost push): MarkTest over S.
@@ -147,7 +153,15 @@ bool MarkEnqueueMarked(uint64_t b) {
   Xadd64(&gQueued, 1);  // the same order as MarkObject's
   return Push(b);
 }
-
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // the heal's mark mode only
+bool MarkAdoptHealed(uint64_t a) {
+  uint64_t b = 0, lo = 0, hi = 0;
+  if (Check(a, &b, &lo, &hi) != kTraceQueued) return false;
+  if (MarkCharge(b - 8, lo, hi) != kMarkOld) return false;  // the heal's bit: the charge, once
+  MarkEnqueueMarked(b);  // a closed queue counts it late (the post-term push check PANICs first)
+  return true;
+}
+#endif
 bool MarkTryTerminate(uint64_t s, uint64_t heal_pushes, bool frontiers_open) {
   const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
   const bool done = !frontiers_open && gQueueTop == 0 && !gOverflow && OrdLoad64(&gQueued) + heal_pushes == s;

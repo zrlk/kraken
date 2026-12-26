@@ -289,4 +289,45 @@ void MarkBirth(uint64_t base, uint64_t fl);
 #define KRAKEN_MARK_BIRTH(base, fl)
 #endif
 
+// Rule BD5 at dispatch (colours_x64.cc PhaseCheckDispatch). Under the heal's mark mode (KRAKEN_HEAL_MARK,
+// a lazy handshake: MarkHealDispatch sets a thread's mask for its own generation) BD5's one global phase
+// does not hold, as under PHASE_COLOURS; MarkHealBd5Ok (marker_heal_x64.cc) is its rule, C4Dispatch's shape.
+// Without PHASE_HS there is no handshake (every thread's ckpt stays 0): today's rule stands.
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS
+struct SccTcb;
+bool MarkHealBd5Ok(const SccTcb* t);
+bool MarkHealThreadOk(const SccTcb* t);
+uint64_t MarkHealColourOf(uint64_t gen);
+#define KRAKEN_BD5_BAD(t) (!MarkHealBd5Ok(t))
+// The collection's thread count (colours_x64.cc PhaseThreadsCount), C4Count's shape: queued or parked threads lag.
+#define KRAKEN_PHASE_THREAD_BAD(t, good) ((void)(good), !MarkHealThreadOk(t))
+// BD5_NEG=stale: c(ck + 1), the one colour of the three that is neither t's generation's nor the one before.
+#define KRAKEN_BD5_NEG_MASK(t) (kColourMask & ~MarkHealColourOf((t)->ckpt + 1))
+#else
+#define KRAKEN_BD5_NEG_MASK(t) (uint64_t{3} << kColourShift)
+#define KRAKEN_BD5_BAD(t) (GoodColourOf((t)->bad_mask) != PhaseGood())
+#define KRAKEN_PHASE_THREAD_BAD(t, good) (GoodColourOf((t)->bad_mask) != (good))
+#endif
+
+// GC_RECLAIM_TEST=1 (build.sh; reclaim_x64.h): the marker's dead groups, released at the unit's
+// next GC_VERIFY collection with the oracle first; otherwise every hook is empty.
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
+void ReclaimSnapshot(uint64_t gen);
+void ReclaimMarkEnd(uint64_t gen);
+void ReclaimAtCollection(const uint64_t* marks, uint64_t* bases, uint64_t lo);
+void ReclaimReport();
+bool ReclaimDemand();
+#define KRAKEN_RECLAIM_SNAPSHOT(gen) ReclaimSnapshot(gen);
+#define KRAKEN_RECLAIM_MARK_END(gen) ReclaimMarkEnd(gen);
+#define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo) if (walked) ReclaimAtCollection(marks, bases, lo);
+#define KRAKEN_RECLAIM_REPORT() ReclaimReport();
+#define KRAKEN_RECLAIM_DEMAND() ReclaimDemand()  // an armed list waits: the unit's next call collects
+#else
+#define KRAKEN_RECLAIM_SNAPSHOT(gen)
+#define KRAKEN_RECLAIM_MARK_END(gen)
+#define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo)
+#define KRAKEN_RECLAIM_REPORT()
+#define KRAKEN_RECLAIM_DEMAND() false
+#endif
+
 #endif  // KRAKEN_EFI_DEBUG_H_

@@ -128,7 +128,7 @@ constexpr uint64_t HeapMappedFor(uint64_t heap_bytes, uint64_t cpus) {
 
 /* The group protocol (above). Any CPU, after setup, interrupts as the caller
    has them (each touches only `cpu`'s hint and reserve, so `cpu` must be the
-   calling CPU and the call not reentered from a handler on it).
+   calling CPU (HeapTakeBlock, HeapRetire, HeapAllocRun: PANIC otherwise) and the call not reentered from a handler on it).
    HeapTakeBlock: a zero group for cpu's next block, its base (the reserve
    first; else a free-zeroed group by CAS from the hint; else a free-dirty
    one, held kRegZeroing while it is zeroed in 4 KiB steps), its bytes all
@@ -153,6 +153,9 @@ bool HeapBlockOk(uint64_t start, uint64_t cur, uint64_t lim, uint64_t end);
 struct HeapCounts {
   uint64_t takes, from_reserve, dirty_zeroed, cas_lost, retires, early_retires, runs, no_group;
   uint64_t released, freed, release_refused;  // groups given back to free (Release: rollbacks and HeapReleaseGroup); those by HeapReleaseGroup; its refusals
+  // The split (the dirty path): dirty_zeroed = dirty_block (HeapTakeBlock) + dirty_run (HeapAllocRun, per group);
+  // cas_lost = take_cas_lost (Take's lost CAS) + run_refused (a run window refused); a run window's rollback, per group.
+  uint64_t dirty_block, dirty_run, take_cas_lost, run_refused, rollback_zeroed, rollback_dirty;
 };
 HeapCounts HeapCountsOf(uint32_t cpu);
 
@@ -189,14 +192,14 @@ void HeapSelfTestEnd();
 #endif
 
 /* The heal's mark mode (KRAKEN_HEAL_MARK, build.sh: GC_MARKER_TEST=2 with COLOURS=1, DOMAINS=0):
-   HeapTakeBlock's and HeapAllocRun's hook on their return lines, HealMarkTake (heal_mark_x64.cc,
-   trusted) recording the CPU's block and stamping the taken groups young. Defined here, in a trusted
-   file, because it expands in trusted code; empty in every other image. */
+   HeapTakeBlock's (is_block) and HeapAllocRun's hook on their return lines, HealMarkTake (trusted)
+   recording the CPU's block (HeapTakeBlock's only) and stamping the taken groups young. Defined
+   here, in a trusted file, because it expands in trusted code; empty in every other image. */
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
-void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups);
-#define KRAKEN_HEAL_MARK_TAKE(cpu, base, groups) HealMarkTake(cpu, base, groups);
+void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups, bool is_block);
+#define KRAKEN_HEAL_MARK_TAKE(cpu, base, groups, is_block) HealMarkTake(cpu, base, groups, is_block);
 #else
-#define KRAKEN_HEAL_MARK_TAKE(cpu, base, groups)
+#define KRAKEN_HEAL_MARK_TAKE(cpu, base, groups, is_block)
 #endif
 
 /* A retired block's group, or a whole run, by its base, back to free
@@ -212,5 +215,59 @@ void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups);
    increments). A release racing a take on the region table is
    not modelled yet (above), and no self-test row runs one. */
 uint64_t HeapReleaseGroup(uint32_t cpu, uint64_t base);
+
+// Test builds only (HEAP_SELFTEST=1; build.sh refuses each knob otherwise):
+// heap_x64.cc's test switches, as constants, so each sits on a line of the
+// code it changes (no line of heap_x64.cc moves) and every image without
+// the knob compiles it away. HEAP_TAKE_WAIT=1: a wait between Take's state
+// read and its CAS; HEAP_SAME_HINT=1: every CPU's search starts at group 0
+// (both widen Take's race). The HEAP_NEG ones each break one step, for the
+// self-test to catch: skip_zero_block, skip_zero_run (a dirty group handed
+// out unzeroed by a block, by a run), zero_first_page (only a group's first
+// 4 KiB zeroed), dirty_as_zeroed (a dirty group taken straight to
+// allocating) and take_store_not_cas (Take's CAS a plain store).
+#if defined(KRAKEN_HEAP_TAKE_WAIT)
+constexpr bool kHeapTakeWait = true;
+#else
+constexpr bool kHeapTakeWait = false;
+#endif
+#if defined(KRAKEN_HEAP_SAME_HINT)
+constexpr bool kHeapSameHint = true;
+#else
+constexpr bool kHeapSameHint = false;
+#endif
+#if defined(KRAKEN_HEAP_NEG_skip_zero_block)
+constexpr bool kHeapNegSkipZeroBlock = true;
+#else
+constexpr bool kHeapNegSkipZeroBlock = false;
+#endif
+#if defined(KRAKEN_HEAP_NEG_skip_zero_run)
+constexpr bool kHeapNegSkipZeroRun = true;
+#else
+constexpr bool kHeapNegSkipZeroRun = false;
+#endif
+#if defined(KRAKEN_HEAP_NEG_zero_first_page)
+constexpr bool kHeapNegZeroFirstPage = true;
+#else
+constexpr bool kHeapNegZeroFirstPage = false;
+#endif
+#if defined(KRAKEN_HEAP_NEG_dirty_as_zeroed)
+constexpr bool kHeapNegDirtyAsZeroed = true;
+#else
+constexpr bool kHeapNegDirtyAsZeroed = false;
+#endif
+#if defined(KRAKEN_HEAP_NEG_take_store_not_cas)
+constexpr bool kHeapNegTakeStoreNotCas = true;
+#else
+constexpr bool kHeapNegTakeStoreNotCas = false;
+#endif
+#if defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST
+constexpr bool kHeapSelfTestBuild = true;
+#else
+constexpr bool kHeapSelfTestBuild = false;
+#endif
+static_assert(kHeapSelfTestBuild || !(kHeapTakeWait || kHeapSameHint || kHeapNegSkipZeroBlock || kHeapNegSkipZeroRun ||
+                                      kHeapNegZeroFirstPage || kHeapNegDirtyAsZeroed || kHeapNegTakeStoreNotCas),
+              "heap test switches only in HEAP_SELFTEST builds");
 
 #endif  // KRAKEN_EFI_HEAP_X64_H_

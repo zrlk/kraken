@@ -3,7 +3,7 @@
 
 #include "heap_x64.h"
 
-#include "debug.h"            // PANIC; cpu_relax (the test builds' release wait)
+#include "debug.h"            // PANIC; cpu_relax (the test builds' release and take waits)
 #include "frame_alloc_x64.h"  // FrameAllocPermanent, FramesFree: S's frames
 #include "ord_x64.h"          // Cas64, Load8, OrdLoad64, ZeroPages
 #include "windows_x64.h"      // kColourMask, kLowerBumpStart
@@ -115,9 +115,9 @@ uint64_t Take(PerCpu& p, uint8_t was, uint8_t now) {
     uint64_t g = p.hint + i;
     if (g >= gGroups) g -= gGroups;
     const uint64_t r = First(g);
-    if (Load8(gRegions + r) != was) continue;
-    if (!RegionCas(r, was, now)) {
-      ++p.n.cas_lost;
+    if (Load8(gRegions + r) != was) continue; if (kHeapTakeWait) for (uint32_t k = 0; k < (uint32_t{1} << 16); ++k) cpu_relax();  // test switch: on this line so no line moves
+    if (kHeapNegTakeStoreNotCas ? (gRegions[r] = now, false) : !RegionCas(r, was, now)) {
+      ++p.n.cas_lost; ++p.n.take_cas_lost;
       continue;
     }
     SetTail(g, was, now);
@@ -130,7 +130,7 @@ uint64_t Take(PerCpu& p, uint8_t was, uint8_t now) {
 // Zeroes group g (held, kRegZeroing) in 4 KiB steps.
 void ZeroGroup(uint64_t g) {
   const uint64_t base = GroupBase(g);
-  for (uint64_t off = 0; off < kBlockBytes; off += 4096) ZeroPages(reinterpret_cast<void*>(base + off), 1);
+  for (uint64_t off = 0; off < (kHeapNegZeroFirstPage ? 4096 : kBlockBytes); off += 4096) ZeroPages(reinterpret_cast<void*>(base + off), 1);
 }
 
 }  // namespace
@@ -215,7 +215,7 @@ uint64_t HeapSetup(uint64_t heap_bytes, uint32_t cpus) {
   // the largest run is bounded by the free groups, not by the CPU count.
   // (CPUs' first refills share table words: RegionCas only retries.)
   gGroups = gMapped / kBlockBytes;
-  for (uint32_t c = 0; c < cpus; ++c) gPer[c].hint = 2 * uint64_t{c};
+  for (uint32_t c = 0; c < cpus; ++c) gPer[c].hint = kHeapSameHint ? 0 : 2 * uint64_t{c};
   for (uint64_t r = s_regions; r < gRegionCount; ++r) gRegions[r] = kRegLosUnbound;
   DisplayString("heap: S ");
   DisplayUint64(gSBase);
@@ -269,7 +269,7 @@ bool IsHeap(uint64_t a) {
 }
 
 uint64_t HeapTakeBlock(uint32_t cpu) {
-  PerCpu& p = gPer[cpu];
+  if (cpu != ThisCpuIndex()) PANIC("heap: a block or run call names another CPU"); PerCpu& p = gPer[cpu];
   uint64_t g1 = 0;
   if (p.reserve != 0) {
     g1 = p.reserve;
@@ -279,21 +279,21 @@ uint64_t HeapTakeBlock(uint32_t cpu) {
   } else if ((g1 = Take(p, kRegFreeZeroed, kRegAllocating)) == 0) {
     // A dirty group, held privately (kRegZeroing: nobody's block) until all
     // of it is zero; only then allocating.
-    if ((g1 = Take(p, kRegFreeDirty, kRegZeroing)) == 0) {
+    if ((g1 = Take(p, kRegFreeDirty, kHeapNegDirtyAsZeroed ? kRegAllocating : kRegZeroing)) == 0) {
       ++p.n.no_group;
       return 0;
     }
-    ZeroGroup(g1 - 1);
-    SetGroup(g1 - 1, kRegZeroing, kRegAllocating);
-    ++p.n.dirty_zeroed;
+    if (!kHeapNegSkipZeroBlock && !kHeapNegDirtyAsZeroed) ZeroGroup(g1 - 1);
+    if (!kHeapNegDirtyAsZeroed) SetGroup(g1 - 1, kRegZeroing, kRegAllocating);
+    ++p.n.dirty_zeroed; ++p.n.dirty_block;
   }
   ++p.n.takes;
   if (const uint64_t r1 = Take(p, kRegFreeZeroed, kRegReserved)) p.reserve = r1;  // best effort: zero groups only
-  KRAKEN_HEAL_MARK_TAKE(cpu, GroupBase(g1 - 1), 1) return GroupBase(g1 - 1);  // heal_mark_x64.h
+  KRAKEN_HEAL_MARK_TAKE(cpu, GroupBase(g1 - 1), 1, true) return GroupBase(g1 - 1);  // heal_mark_x64.h
 }
 
 void HeapRetire(uint32_t cpu, uint64_t start, uint64_t cur, uint64_t end, uint64_t need) {
-  PerCpu& p = gPer[cpu];
+  if (cpu != ThisCpuIndex()) PANIC("heap: a block or run call names another CPU"); PerCpu& p = gPer[cpu];
   if (start < gSBase || end - start != kBlockBytes || (start - gSBase) % kBlockBytes != 0 || end > gSBase + gMapped ||
       (start - gSBase) / kBlockBytes >= gGroups || cur < start || cur > end) {
     PANIC("heap: retire of something that is not a block");
@@ -304,7 +304,7 @@ void HeapRetire(uint32_t cpu, uint64_t start, uint64_t cur, uint64_t end, uint64
 }
 
 uint64_t HeapAllocRun(uint32_t cpu, uint64_t bytes) {
-  PerCpu& p = gPer[cpu];
+  if (cpu != ThisCpuIndex()) PANIC("heap: a block or run call names another CPU"); PerCpu& p = gPer[cpu];
   const uint64_t need = (bytes + kBlockBytes - 1) / kBlockBytes;
   if (need == 0 || need > gGroups) {
     ++p.n.no_group;
@@ -335,24 +335,24 @@ uint64_t HeapAllocRun(uint32_t cpu, uint64_t bytes) {
       if (got == need) { gRunGroups[g] = static_cast<uint32_t>(need);  // before the head's CAS below (locked): a releaser that sees RunHead sees it
         for (uint64_t j = 0; j < need; ++j) {
           if (Load8(gRegions + First(g + j)) == kRegZeroing) {
-            ZeroGroup(g + j);
+            if (!kHeapNegSkipZeroRun) ZeroGroup(g + j);
             SetGroup(g + j, kRegZeroing, kRegRunTail);
-            ++p.n.dirty_zeroed;
+            ++p.n.dirty_zeroed; ++p.n.dirty_run;
           }
         }
         if (!RegionCas(First(g), kRegRunTail, kRegRunHead)) PANIC("heap: a run's first group changed under its holder");
         ++p.n.runs;
-        KRAKEN_HEAL_MARK_TAKE(cpu, GroupBase(g), need) return GroupBase(g);  // heal_mark_x64.h
+        KRAKEN_HEAL_MARK_TAKE(cpu, GroupBase(g), need, false) return GroupBase(g);  // heal_mark_x64.h
       }
       const uint64_t refused = g + need - 1 - got;  // not free
       for (uint64_t j = refused + 1; j < g + need; ++j) {
         if (Load8(gRegions + First(j)) == kRegRunTail) {
-          Release(p, j, kRegRunTail, kRegFreeZeroed);
+          Release(p, j, kRegRunTail, kRegFreeZeroed); ++p.n.rollback_zeroed;
         } else {
-          Release(p, j, kRegZeroing, kRegFreeDirty);
+          Release(p, j, kRegZeroing, kRegFreeDirty); ++p.n.rollback_dirty;
         }
       }
-      ++p.n.cas_lost;
+      ++p.n.cas_lost; ++p.n.run_refused;
       if (refused < need) break;  // no window ends below it
       g = refused - need;
     }

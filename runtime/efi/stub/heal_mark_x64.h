@@ -22,8 +22,17 @@
  *      between the load and the BTS, so it was no late mark). Won: {a, 0} appended to this CPU's
  *      log if it has room, else h's grey bit and the overflow count.
  * late = sum(late_pre) - sum(late_dup) (HealMarkLate), exact once no body runs (after a round).
- * Generations: HealMarkBegin takes them strictly increasing and PANICs once one is 0xFFFF or more
- * past the first, so no two cycles of a boot share a young tag (HealMarkTag).
+ * Generations: HealMarkBegin takes the first; each HealMarkRollover the next (exactly +1), and both
+ * PANIC once one is 0xFFFF or more past the first, so no two generations of a boot share a young tag.
+ *
+ * Across generations (the rollover): the heal cycle HealMarkBegin opened never ends. Two sets of the
+ * per-generation words (HealMarkSet: colour, gen, tams, arm, bitmaps, logs, rows) are keyed by colour.
+ * The push picks the set whose colour is the phase word's colour, from its own load of the phase word,
+ * later in program order than the load HealBody took its colour from (heal_x64.cc), so the set is
+ * never older than the colour the body heals to. No set has that colour: no set is written, the
+ * sticky word noset records it, and every later trusted entry PANICs (fail-closed: no cycle can end
+ * and no reclaim can read a bitmap). HealMarkRollover prepares the idle set (round, zero, new colour)
+ * before the caller publishes the colour, and resets nothing after it.
  */
 #ifndef KRAKEN_EFI_HEAL_MARK_X64_H_
 #define KRAKEN_EFI_HEAL_MARK_X64_H_
@@ -31,25 +40,42 @@
 #include <stddef.h>  // offsetof
 #include <stdint.h>  // clang's own header
 
-#include "heal_ord_x64.h"  // HealLoad64, HealIncLocal64, HealBts64
+#include "heal_ord_x64.h"  // HealLoad64, HealStore64, HealIncLocal64, HealBts64
 #include "heap_x64.h"      // kBlockBytes
+#include "runtime_x64.h"   // gGcPhase (the phase word, already read by the leaf: heal_x64.cc)
+#include "windows_x64.h"   // kColourMask
 #include "x64.h"           // Cpu, readgsdword
 
-/* The words the leaf reads; written only by heal_mark_x64.cc (setup, begin, arm, TAMS). */
+/* One CPU's counts for one set, on its own line; only its own CPU writes it (its bodies, masked). */
+struct alignas(64) HealMarkRow {
+  uint64_t late_pre, late_dup, young, logn;
+  uint64_t greyn;  // won BTSes that set a grey bit (the log full): a grey bit is set at most once per object per set
+};
+/* One generation's words. The pointers are HealMarkSetup's, fixed for the boot; colour, gen, tams,
+   arm and the rows are rewritten only by HealMarkBegin (set 0) and HealMarkRollover (the idle set),
+   before the colour is published, and tams/arm by HealMarkTams/HealMarkArm for the published set. */
+struct HealMarkSet {
+  uint64_t colour;  // the phase colour this set serves (one bit of kColourMask), 0 never used
+  uint64_t gen;     // its generation
+  uint64_t tams;    // the generation whose TAMS records Place takes (HealMarkTams), 0 none
+  uint64_t arm;     // the generation the late check armed (HealMarkArm), 0 disarmed
+  uint64_t* marks;  // one bit per word of [sbase, sbase + mapped)
+  uint64_t* grey;   // the same shape: a won bit no log had room for
+  uint64_t final_logn, final_greyn;  // the totals the marker declared drained (HealMarkRollover step 0)
+  HealLogEntry* logs[kHealCpus];     // kHealLogEntries entries each, for the CPUs setup saw; else null
+  HealMarkRow rows[kHealCpus];
+};
+/* The words the leaf reads; written only by heal_mark_x64.cc. */
 struct HealMarkWords {
   uint64_t sbase, mapped;  // S's mapped part, from heap_x64 at setup
-  uint64_t* marks;         // one bit per word of [sbase, sbase + mapped)
-  uint64_t* grey;          // the same shape: a won bit no log had room for
   uint64_t* ythr;          // one word per group of S: HealMarkTag(gen) << 48 | thr
   uint64_t groups;         // mapped / kBlockBytes
-  uint64_t gen;            // HealMarkBegin's generation (the cycle's start word), nonzero
-  uint64_t tams;           // the generation whose TAMS records Place takes (HealMarkTams), 0 none
-  uint64_t arm;            // the generation the check armed (HealMarkArm), 0 disarmed
-  HealLogEntry* logs[kHealCpus];  // kHealLogEntries entries each, for the CPUs setup saw; else null
+  uint64_t noset;          // sticky: nonzero once a push or take found no set for the phase colour
+  uint64_t begin_gen;      // nonzero only inside HealMarkBegin: the generation HealMarkAdmit admits
+  HealMarkSet sets[2];
 };
-/* One row per CPU by the dense index, each on its own line; only its own CPU writes it. */
+/* One row per CPU by the dense index (shared by both sets); only its own CPU writes it. */
 struct alignas(64) HealMarkCpu {
-  uint64_t late_pre, late_dup, young, logn;
   uint64_t tams_gen;  // the generation whose TAMS this CPU recorded (HealMarkPlace)
   uint64_t block;     // the group heap_x64 last gave this CPU as its block (HealMarkTake), 0 none
 };
@@ -67,6 +93,13 @@ __attribute__((always_inline)) inline bool HealMarkIsYoung(uint64_t h, uint64_t 
   return (y >> 48) == HealMarkTag(gen) && h >= (y & kHealMarkThrMask);
 }
 
+/* The set serving the phase colour c (an exact match), or nullptr: never a default. */
+__attribute__((always_inline)) inline HealMarkSet* HealMarkSetOfColour(uint64_t c) {
+  if (c != 0 && HealLoad64(&gHealMark.sets[0].colour) == c) return &gHealMark.sets[0];
+  if (c != 0 && HealLoad64(&gHealMark.sets[1].colour) == c) return &gHealMark.sets[1];
+  return nullptr;
+}
+
 /* Push's count field for a under push mode `push`: `count` in count mode; in mark mode the mark
    path above, and the field to count (nullptr: counted here, young). Interrupts masked (the leaf). */
 __attribute__((always_inline)) inline uint64_t HealCounts::*HealMarkPush(uint64_t a, uint64_t push,
@@ -74,22 +107,30 @@ __attribute__((always_inline)) inline uint64_t HealCounts::*HealMarkPush(uint64_
   if (push != kHealPushMark) return count;
   const uint64_t h = a - 8, sbase = gHealMark.sbase;
   if ((h & 7) != 0 || h < sbase || h - sbase >= gHealMark.mapped) return &HealCounts::outside;
-  const uint64_t gen = gHealMark.gen;
+  // The set: from this load of the phase word, after HealBody's (the colour healed to), so never older.
+  const uint64_t colour = HealLoad64(&gGcPhase) & kColourMask;
+  HealMarkSet* const s = HealMarkSetOfColour(colour);
+  if (s == nullptr) {  // a colour no set serves: nothing marked, recorded; every later trusted entry PANICs
+    HealStore64(&gHealMark.noset, colour | 1);
+    return &HealCounts::outside;
+  }
+  const uint64_t gen = HealLoad64(&s->gen);
   const uint64_t c = readgsdword(offsetof(Cpu, index));
-  HealMarkCpu* row = c < kHealCpus ? &gHealMarkCpu[c] : nullptr;  // none past: the MADT walk
+  HealMarkRow* row = c < kHealCpus ? &s->rows[c] : nullptr;  // none past: the MADT walk
   if (HealMarkIsYoung(h, gen)) {
     if (row != nullptr) HealIncLocal64(&row->young);
     return nullptr;
   }
+  uint64_t* const marks = s->marks;
   const uint64_t k = (h - sbase) / 8;
-  const bool pre = row != nullptr && HealLoad64(&gHealMark.arm) == gen &&
-                   (HealLoad64(&gHealMark.marks[k / 64]) >> (k % 64) & 1) == 0;
+  const bool pre = row != nullptr && HealLoad64(&s->arm) == gen &&
+                   (HealLoad64(&marks[k / 64]) >> (k % 64) & 1) == 0;
   if (pre) HealIncLocal64(&row->late_pre);  // before the BTS (step 3)
-  if (HealBts64(gHealMark.marks, k) != 0) {
+  if (HealBts64(marks, k) != 0) {
     if (pre) HealIncLocal64(&row->late_dup);
     return &HealCounts::dups;
   }
-  HealLogEntry* log = row != nullptr ? gHealMark.logs[c] : nullptr;
+  HealLogEntry* log = row != nullptr ? s->logs[c] : nullptr;
   const uint64_t i = row != nullptr ? row->logn : 0;
   if (log != nullptr && i < kHealLogEntries) {
     log[i].a = a;
@@ -97,52 +138,76 @@ __attribute__((always_inline)) inline uint64_t HealCounts::*HealMarkPush(uint64_
     row->logn = i + 1;
     return &HealCounts::pushes;
   }
-  HealBts64(gHealMark.grey, k);
+  HealBts64(s->grey, k);
+  if (row != nullptr) HealIncLocal64(&row->greyn);
   return &HealCounts::overflow;
 }
 
-/* HealCycleBegin's admission of a mark descriptor without DOMAINS: HealMarkBegin's words only. */
+/* HealCycleBegin's admission of a mark descriptor without DOMAINS: HealMarkBegin's words only, and
+   only while HealMarkBegin runs (begin_gen): set 0, its colour the descriptor's. */
 inline bool HealMarkAdmit(const HealCycleDesc& d) {
-  return d.push == kHealPushMark && gHealMark.marks != nullptr && d.start != 0 && d.start == gHealMark.gen &&
-         d.lo == gHealMark.sbase && d.hi == gHealMark.sbase + gHealMark.mapped && d.bases == nullptr &&
-         d.marks == gHealMark.marks && d.grey == gHealMark.grey && d.logs == gHealMark.logs;
+  const HealMarkSet& s = gHealMark.sets[0];
+  return d.push == kHealPushMark && s.marks != nullptr && gHealMark.begin_gen != 0 && d.start == gHealMark.begin_gen &&
+         d.start == s.gen && d.good == s.colour && d.lo == gHealMark.sbase &&
+         d.hi == gHealMark.sbase + gHealMark.mapped && d.bases == nullptr && d.marks == s.marks &&
+         d.grey == s.grey && d.logs == s.logs;
 }
 
 /* Once on the BSP after HeapSetup, before the APs run (debug.h KRAKEN_HEAL_MARK_INIT); PANICs if
-   called twice or before HeapSetup. cpus: the CPUs that get a log. */
+   called twice or before HeapSetup. cpus: the CPUs that get a log (in each set). */
 void HealMarkSetup(uint32_t cpus);
-/* The mark and grey bitmaps (the marker's bitmap reader and the independent check read the bits through these). */
+/* Publishes the mark-mode cycle for the boot's first generation gen (nonzero) with HealCycleBegin,
+   on set 0: its colour is the phase word's, every pointer this file's, the TAMS records and the late
+   counter disarmed, the rows at 0. The cycle never ends after it (HealMarkRollover moves to the
+   next generation); a second HealMarkBegin PANICs. False if HealCycleBegin refused (nothing kept).
+   Thread context, under HealCycleBegin's rules (its PANICs). */
+bool HealMarkBegin(uint64_t gen);
+/* The next generation gen (the published set's + 1) under colour (one bit of kColourMask, neither
+   the phase word's nor the published set's), for the flipper, before it publishes colour:
+     0. PANIC unless the published set's sum of logn and of greyn are drained_logn and drained_greyn
+        (every push the marker drained: an undrained append is a termination miss, never a race);
+        records them as that set's final totals;
+     1. a round (no body that chose the idle set by an older colour still runs; without rounds it
+        PANICs with more than one CPU, but in the heal self-test);
+     2. PANIC unless the idle set's totals still equal its final totals (an append after its step 0,
+        before the next publish, is the same miss); zero its bitmaps and rows, set its gen, tams 0,
+        arm 0, and last its colour.
+   Nothing is reset after the caller's publish. PANICs while noset, and as HealMarkBegin past 0xFFFF. */
+void HealMarkRollover(uint64_t gen, uint64_t colour, uint64_t drained_logn, uint64_t drained_greyn);
+/* Generation gen's set's words (gen one of the two sets'); each PANICs otherwise or while noset.
+   The marker binds its bitmap reader to HealMarkBitsOf(gen) per generation and drains only the
+   published generation's logs and grey bits. */
+uint64_t* HealMarkBitsOf(uint64_t gen);
+uint64_t* HealMarkGreyOf(uint64_t gen);
+/* CPU c's log in generation gen's set and its entries (*n). The marker charges and scans each
+   entry's object without re-testing its bit (a won bit is the heal's push). */
+const HealLogEntry* HealMarkLogOf(uint64_t gen, uint64_t c, uint64_t* n);
+uint64_t HealMarkLateOf(uint64_t gen);
+uint64_t HealMarkYoungCountOf(uint64_t gen);
+/* The same for the published colour's set (PANIC if none). */
 uint64_t* HealMarkBits();
 uint64_t* HealMarkGrey();
-/* CPU c's log this cycle and its entries (*n). The marker drains them (and the grey bits): it
-   charges and scans each entry's object without re-testing its bit (a won bit is the heal's push).
-   HealCountsNow().pushes + .overflow counts every push since HealMarkBegin (for termination). */
 const HealLogEntry* HealMarkLog(uint64_t c, uint64_t* n);
-/* Publishes a mark-mode cycle for generation gen (nonzero, past the last; see above) with
-   HealCycleBegin: the colour is the phase word's, every pointer this file's; the TAMS records and
-   the late counter start disarmed, the rows at 0. The bitmaps are the marker's to clear before.
-   False if HealCycleBegin refused. Thread context, under HealCycleBegin's rules (its PANICs). */
-bool HealMarkBegin(uint64_t gen);
-/* From now on the first Place on each CPU records its TAMS for gen (the marker calls it once h1c
-   is complete: the values are trusted, the timing is not). */
-void HealMarkTams(uint64_t gen);
-/* heap_x64's hook in HeapTakeBlock (groups 1) and HeapAllocRun (the run's groups), after the take:
-   the CPU's block record, and once HealMarkTams armed the records, every taken group young from its
-   start. PANICs on a range that is not whole groups of S. */
-void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups);
-/* Place's hook (runtime_x64.cc, interrupts masked): this CPU's TAMS record in the block of its
-   HealMarkTake record. No write while the CPU has no block. Also callable from the marker's
-   round handler (masked, on its own CPU): it records a pending TAMS (a CPU with no Place since
-   HealMarkTams), first writer wins; a bump in flight under it lands at or past that TAMS. */
-void HealMarkPlace();
-/* The late counter: armed for gen (a release store, then a round, so no body that read the old
-   arm word still runs; without rounds it PANICs with more than one CPU, but in the heal self-test,
-   whose one thread is the only healer), disarmed (also by the next HealMarkBegin),
-   and its sum (exact after a round). */
-void HealMarkArm(uint64_t gen);
-void HealMarkDisarm();
 uint64_t HealMarkLate();
 uint64_t HealMarkYoungCount();
+/* From now on the first Place on each CPU records its TAMS for gen, which must be the published
+   colour's set's generation (a publish without a rollover is caught here), else PANIC. */
+void HealMarkTams(uint64_t gen);
+/* heap_x64's hook in HeapTakeBlock (groups 1, is_block) and HeapAllocRun (the run's groups, not a
+   block): the CPU's block record (is_block only), and once HealMarkTams armed the published set's
+   records, every taken group young from its start. PANICs on a range that is not whole groups of S.
+   No set for the phase colour after HealMarkBegin: noset, nothing stamped. */
+void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups, bool is_block);
+/* Place's hook (runtime_x64.cc, interrupts masked): this CPU's TAMS record in the block of its
+   HealMarkTake record, for the published set. No write while the CPU has no block. Also callable
+   from the marker's round handler (masked, on its own CPU): it records a pending TAMS (a CPU with
+   no Place since HealMarkTams), first writer wins; a bump in flight under it lands at or past that TAMS. */
+void HealMarkPlace();
+/* The late counter of the published set: armed for gen (its generation; a release store, then a
+   round, so no body that read the old arm word still runs; without rounds it PANICs with more than
+   one CPU, but in the heal self-test), and disarmed. HealMarkLateOf: exact after a round. */
+void HealMarkArm(uint64_t gen);
+void HealMarkDisarm();
 
 /* heal_x64.cc's hooks, on its existing lines (heal_x64.h defines them for every other image): Push's
    count line (f in count mode; the mark path in mark mode, nothing more counted for a young one) and

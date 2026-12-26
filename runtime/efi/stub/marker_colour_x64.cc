@@ -211,6 +211,7 @@ void MarkBirth(uint64_t base, uint64_t fl) {
 uint64_t MarkCycleGen() { return OrdLoad64(&gMarkClamp); }
 
 bool MarkYoung(uint64_t hdr) {
+  KRAKEN_MARK_HEAL_YOUNG(hdr)  // the heal's young table, once it is rolled over (marker_heal_x64.cc)
   const uint64_t k = OrdLoad64(&gMarkClamp);
   if (k == 0) return false;
   for (uint32_t j = 0; j < gCpuCount; ++j) {

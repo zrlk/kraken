@@ -1837,7 +1837,7 @@ def image_dir(isa, nic):
                         ({0: "", 1: "-pagetest", 2: "-pagetest2", 3: "-pagetest3"}[PAGE_TEST]) +
                         ({0: "", 1: "-frametest", 2: "-frametest2", 3: "-frametest3"}[FRAME_TEST]) +
                         ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") + ("-hbr0" if HEAP_ROUNDS0 else "") +
-                        ("-hrs" if HEAP_RUN_STORM else "") + ("-hrw" if HEAP_RELEASE_WAIT else "") + {0: "", 1: "-hmr", 2: "-hmf"}[HEAP_MAXRUN] + ("-hrel" if HEAP_RELEASE else "") + ("-bk%d" % BLOCK_KB if BLOCK_KB != 256 else "") +
+                        ("-hrs" if HEAP_RUN_STORM else "") + ("-hrw" if HEAP_RELEASE_WAIT else "") + ("-htw" if HEAP_TAKE_WAIT else "") + ("-hsh" if HEAP_SAME_HINT else "") + {0: "", 1: "-hmr", 2: "-hmf"}[HEAP_MAXRUN] + ("-hrel" if HEAP_RELEASE else "") + ("-hdz" if HEAP_DIRTY_CHECK else "") + ("-bk%d" % BLOCK_KB if BLOCK_KB != 256 else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
                         ("-statneg" if STAT_NEG else "") + ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-heaptime" if HEAP_TIME else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
@@ -1912,7 +1912,7 @@ def image_dir(isa, nic):
                         ("-phrfneg-" + PHASE_RF_NEG if PHASE_RF_NEG else "") +
                         ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") + ("-phcol" if PHASE_COLOURS else "") +
                         ("-phcolneg-" + PHASE_COLOURS_NEG if PHASE_COLOURS_NEG else "") +
-                        {0: "", 1: "-gcmarker", 2: "-gcmarkert"}[GC_MARKER_TEST] + ("-mkneg%d" % MARKER_NEG if MARKER_NEG else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
+                        {0: "", 1: "-gcmarker", 2: "-gcmarkert"}[GC_MARKER_TEST] + ("-mkneg%d" % MARKER_NEG if MARKER_NEG else "") + ("-rcl" if RECLAIM else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
                         ("-gclmneg" if GC_LOADMAPS_NEG else "") + ("-loadbumpneg" if LOAD_BUMP_NEG else "") + ("-domgcbumpneg" if DOMGC_BUMP_NEG else "") + ("-nodomneg26" if KABI_NODOM_NEG else "") +
                         ("-pairsuse" if GC_PAIRS_USE_TEST else "") +
                         ("-msneg%d" % MS_NEG if MS_NEG else "") + ("-mstest%d" % MS_TEST if MS_TEST else "") +
@@ -2085,8 +2085,12 @@ def ms_fault_test(wait):
 GC_MARKER_TEST = 0  # 1 --gc-marker-test, 2 --gc-marker-image
 # --marker-neg N (with --gc-marker-image): MARKER_NEG's image (build.sh, -mknegN: 1 no_scan_check,
 # 2 scan_check_cas_only, 3 walker_unmasked, 4 no_place_tolerance, 5 no_reclamp, 6 term_one_round,
-# 7 grey_push_unmasked, 8 term_flag_late, 9 no_yield_results); the row reads its PANIC line, if any.
+# 7 grey_push_unmasked, 8 term_flag_late, 9 no_yield_results; with --colours 10 no_field_recolour,
+# 11 no_root_recolour, 12 two_colours, 13 no_source_map); the row reads its PANIC line, if any.
 MARKER_NEG = 0
+# --reclaim (with --gc-marker-image and --gc-verify): GC_RECLAIM_TEST=1's image (-rcl; build.sh,
+# stub/reclaim_x64.h): its "reclaim:" report line must show released groups > 0 and no oracle veto.
+RECLAIM = False
 GC_LOADPASS_NEG = False
 GC_LOADMAPS_NEG = False
 LOAD_BUMP_NEG = False  # --load-bump-neg (LOAD_BUMP_NEG=refuse): the -loadbumpneg image, with --unit-refused
@@ -4450,8 +4454,19 @@ HEAL_RAW_MARK_CHECKS = [
     "m5 the TAMS record at the first Place: an object past it is young (no bit, no push), one before it marks",
     "m6 a group taken after HealMarkTams (HeapTakeBlock's stamp) is young from its start",
     "m8 a run taken after HealMarkTams is young in each of its groups",
+    "r1 a rollover before its publish: the heal uses the published colour's set (a dup there), the new set untouched",
+    "r2 after the publish the heal pushes into the new set (bit, log), the old set unchanged; young there by its own gen",
+    "r3 the second rollover zeroed the reused set: an object marked two generations ago is white and pushes, the rows at 0",
+    "r3b HealMarkTams after the publish resets nothing: the appended entry and its bit stay",
+    "r4 an object young in the previous generation is old in this one and pushes",
+    "r5 a one-group run taken before HealMarkTams is not the CPU's block: an object bumped in the open block after the TAMS record is young",
     "m7 a mark descriptor that is not heal_mark's own is refused, counted, nothing published",
 ]
+# --heal-fault 12-14 with --gc-marker-image --heal-test: the mark probe after r5 and heal_mark_x64.cc's PANIC
+# (the checks through r5 all ok, then the probe's line, the PANIC, and never the probe's return).
+HEAL_MARK_PANIC = {12: "heal mark: HealMarkTams for a generation that is not the published colour's set's",
+                   13: "heal mark: a heal under a colour with no set",
+                   14: "heal mark: the drained count is not the set's pushes (a termination miss)"}
 HEAL_RAW_NEG_FAILS = {2: {"t18 with the thread's good colour not the phase's the heal colours with PhaseGood()",
                           "t19 a flip while open: the open bit kept, the previous colour recorded, the heal colours with the new phase"}}
 HEAL_RAW_FAULT_WHY = {1: "heal: bad kind", 5: "heal: no cycle published", 6: "heal: slot outside the heap",
@@ -4490,6 +4505,14 @@ def heal_raw_check(serial):
     results = [l for l in lines if l.endswith((": ok", ": FAILED")) or l.startswith("heal raw self-test")]
     checks = HEAL_RAW_CHECKS[:-1] + HEAL_RAW_MARK_CHECKS + HEAL_RAW_CHECKS[-1:] if GC_MARKER_TEST == 2 \
         else HEAL_RAW_CHECKS
+    if GC_MARKER_TEST == 2 and HEAL_FAULT in HEAL_MARK_PANIC:
+        upto = HEAL_RAW_CHECKS[:-1] + HEAL_RAW_MARK_CHECKS[:-1]  # through r5: the PANIC ends the run before m7
+        ok = results == ["heal raw: %s: ok" % c for c in upto]
+        probe = re.search(r"^heal raw: mark probe: case %x$" % HEAL_FAULT, serial, re.M)
+        panic = re.search(r"^[^\n]*\*\*\* PANIC \*\*\* \*\*\* \*\*\* [^\n]*heal_mark_x64\.cc:\d+: %s$" %
+                          re.escape(HEAL_MARK_PANIC[HEAL_FAULT]), serial, re.M)
+        ok = ok and probe is not None and panic is not None and "heal raw: mark probe: returned" not in serial
+        return ok, lines + [panic.group(0) if panic else "(no heal mark PANIC)"]
     want = ["heal raw: %s: %s" % (c, "FAILED" if c in fails else "ok") for c in checks] + \
         (["heal raw self-test FAILED (%d)" % len(fails)] if fails else ["heal raw self-test ok"])
     ok = results == want
@@ -4870,6 +4893,7 @@ def smp_check(serial):
     # The colour and heal rows whose verdict is their own PANIC (HealCycleBegin's, the dispatch,
     # idle and strip-before-compare controls): that PANIC is checked by its row, not counted here.
     expected = ([HEAL_BEGIN_PANIC[HEAL_FAULT]] if HEAL_FAULT in HEAL_BEGIN_PANIC else []) + \
+        ([HEAL_MARK_PANIC[HEAL_FAULT]] if HEAL_FAULT in HEAL_MARK_PANIC and GC_MARKER_TEST == 2 else []) + \
         (["a thread's colour is not its CPU's phase"] if BD5_NEG else []) + \
         (["idle: fs base moved while idle"] if IDLE_NEG else []) + \
         (["a coloured word reached a heap compare"] if IRM_NEG else [])
@@ -5090,6 +5114,12 @@ HEAP_RELEASE_CHECKS = ["every fill done and listed in full", "every reclaim free
                        "every fill after the first makes at least half the first's bytes",
                        "released groups taken again, every object made zero",
                        "a run of the budget's whole room still placed after the cycles"]
+# --heap-dirty-check (with --heap-release, no --heap-neg): HEAP_DIRTY_CHECK=1 (-hdz), HEAP_RELEASE_CHECKS and then
+# every HEAP_DIRTY_CHECKS line ok, in order.
+HEAP_DIRTY_CHECK = False
+HEAP_DIRTY_CHECKS = ["every object made zero in every word, its groups whole for a run",
+                     "the dirty and lost-CAS splits add up to their sums",
+                     "dirty groups taken by a block and by a run, after the zeroed groups ran out"]
 HEAP_PLACED_CHECKS = ["each CPU's first block and reserve at groups 2c and 2c + 1",
                       "the free groups one stretch of all but 2 per CPU, above the blocks"]
 HEAP_MAXRUN_CHECKS = {1: HEAP_PLACED_CHECKS + ["a run of the budget's whole room placed at S's high end",
@@ -5098,11 +5128,25 @@ HEAP_MAXRUN_CHECKS = {1: HEAP_PLACED_CHECKS + ["a run of the budget's whole room
                                                "less than one run's room left"]}
 # --block-kb N (512, 1024 or 2048): the BLOCK_KB=N image (-bkN); 256 is the default image.
 BLOCK_KB = 256
-HEAP_NEGS = ("heap_remap", "budget_no_backout", "release_head_first", "credit_twice")
+HEAP_NEGS = ("heap_remap", "budget_no_backout", "release_head_first", "credit_twice", "skip_zero_block", "skip_zero_run",
+             "zero_first_page", "dirty_as_zeroed", "take_store_not_cas", "cpu_oob", "cpu_other")
+# The dirty-path NEGs (with --heap-dirty-check): each must FAIL the whole-object zero check with nonzero words
+# (dirty_as_zeroed: or end in a PANIC); VOID when the path it breaks never ran (its counter 0).
+HEAP_DIRTY_NEGS = ("skip_zero_block", "skip_zero_run", "zero_first_page", "dirty_as_zeroed")
+# --heap-take-wait / --heap-same-hint (with --heap-test, no --heap-release or --heap-maxrun/--heap-fill):
+# HEAP_TAKE_WAIT=1 (-htw) / HEAP_SAME_HINT=1 (-hsh); with --heap-take-wait HEAP_CHECKS and then HEAP_TAKE_WAIT_CHECK.
+# --heap-neg take_store_not_cas (with both): a PANIC or a FAILED stress line (two CPUs took one group).
+HEAP_TAKE_WAIT = False
+HEAP_SAME_HINT = False
+HEAP_TAKE_WAIT_CHECK = "the take's CAS lost to another CPU at least once"
+HEAP_STORE_NEG_LINES = ("every CPU's objects zero, disjoint, in blocks or runs",
+                        "each CPU's block one group of its own, allocating, its words within its bounds")
 # A negative control that must end in its own PANIC (and the run FAILs): --heap-neg release_head_first, with
 # --heap-run-storm and --block-kb > 256 (a rollback frees the first byte before the tail; a taker's SetTail PANICs).
 HEAP_NEG_PANIC = {"release_head_first": "heap: a group's later region was not in its first region's state",
-                  "credit_twice": "heap budget: a credit for a group with no record (credited twice?)"}
+                  "credit_twice": "heap budget: a credit for a group with no record (credited twice?)",
+                  "cpu_oob": "heap: a block or run call names another CPU",
+                  "cpu_other": "heap: a block or run call names another CPU"}
 HEAP_CHECKS = ["S's PDPT entries 0 before setup", "no page refused at setup", "S's entries unchanged after WakeupAPs",
                "S's entries unchanged at the unit's end", "S and L whole 1 GiB slots, adjacent",
                "the next bump address past L", "every space classified", "IsHeap exactly on blocks and runs",
@@ -5124,11 +5168,28 @@ TLB_LINE = (r"^tlb: tlb_seen offset ([0-9a-f]+), TLB_SEEN ([0-9a-f]+), trims in 
 def heap_test_check(serial):
     lines = re.findall(r"^heap test: [^\n]*$", serial, re.M)
     results = [l for l in lines if l.endswith((": ok", ": FAILED"))]
-    want = ["heap test: %s: ok" % c for c in HEAP_CHECKS]
+    want = ["heap test: %s: ok" % c for c in HEAP_CHECKS + ([HEAP_TAKE_WAIT_CHECK] if HEAP_TAKE_WAIT else [])]
+    panics = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
+    if HEAP_NEG in HEAP_DIRTY_NEGS:
+        m = [re.search(r", nonzero ([0-9a-f]+), dirty block ([0-9a-f]+), dirty run ([0-9a-f]+) \(", l)
+             for l in lines if l.startswith("heap test: dirty check: ")]
+        if HEAP_NEG == "dirty_as_zeroed" and panics:
+            v = "failed as required (a PANIC)"
+        elif len(m) != 1 or m[0] is None:
+            v = "NOT as required (no dirty check line)"
+        else:
+            nz, db, dr = (int(x, 16) for x in m[0].groups())
+            ran = {"skip_zero_run": dr, "zero_first_page": db + dr}.get(HEAP_NEG, db)
+            zf = "heap test: %s: FAILED" % HEAP_DIRTY_CHECKS[0] in results
+            v = "VOID (the path never ran)" if ran == 0 else "failed as required" if nz > 0 and zf else "NOT as required"
+        return False, lines + ["heap negative control %s: %s" % (HEAP_NEG, v)] + panics[:2]
+    if HEAP_NEG == "take_store_not_cas":
+        hit = bool(panics) or any("heap test: %s: FAILED" % c in results for c in HEAP_STORE_NEG_LINES)
+        return False, lines + ["heap negative control %s: %s" % (HEAP_NEG, "failed as required" if hit else "NOT as required")] + panics[:2]
     if HEAP_MAXRUN:
         return results == ["heap test: %s: ok" % c for c in HEAP_MAXRUN_CHECKS[HEAP_MAXRUN]], lines
     if HEAP_RELEASE and HEAP_NEG not in HEAP_NEG_PANIC:
-        return results == ["heap test: %s: ok" % c for c in HEAP_RELEASE_CHECKS], lines
+        return results == ["heap test: %s: ok" % c for c in HEAP_RELEASE_CHECKS + (HEAP_DIRTY_CHECKS if HEAP_DIRTY_CHECK else [])], lines
     if HEAP_NEG in HEAP_NEG_PANIC:
         panics = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
         shape = len(panics) >= 1 and all(p.endswith(": " + HEAP_NEG_PANIC[HEAP_NEG]) for p in panics)
@@ -5581,7 +5642,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     # mtrr_check with --mtrr-check.
     after = "\n".join(l for l in after.splitlines() if not l.startswith("mtrr ram check: "))
     if GC_VERIFY:
-        after = "\n".join(l for l in after.splitlines() if not l.startswith("gcverify: "))
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("gcverify: ") and (not RECLAIM or not l.startswith("reclaim: ") or l.startswith("reclaim: cycles ")))  # --reclaim: its event lines (the end line is a PhaseReport row)
     if MS_TEST:  # MSTEST's line (StackReport, mstest_check), at each report
         after = "\n".join(l for l in after.splitlines() if not l.startswith("mstest: "))
     if IRQ_TEST:
@@ -5763,7 +5824,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if PHASE and GC_MARKER_TEST == 2:
             # The marker's report lines (marker_roots_x64.cc, MarkReport), first in PhaseReport:
             # the roots/trace line, then the allocation colour and termination line.
-            drive_rows += r"marker: flips [^\n]*\s+marker colour: [^\n]*\s+"
+            drive_rows += r"marker: flips [^\n]*\s+marker colour: [^\n]*\s+" + (r"marker heal: [^\n]*\s+" if COLOURS else "") + (r"reclaim: cycles [^\n]*\s+" if RECLAIM else "")  # PhaseReport: KRAKEN_RECLAIM_REPORT after MARK_REPORT
         if PHASE:
             drive_rows += (r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+phase: running [^\n]*\s+"
                            r"phase: residue [^\n]*\s+phase: queued [^\n]*\s+" +
@@ -5995,6 +6056,15 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if GC_VERIFY:
         verify_ok, verify_lines = gc_verify_check(serial, GC_VERIFY)
         ok = ok and verify_ok
+    if RECLAIM:
+        rm = re.search(r"^reclaim: cycles [0-9a-f]+ \(no snapshot [0-9a-f]+\), candidates [0-9a-f]+, dead [0-9a-f]+ "
+                       r"\(groups [0-9a-f]+\), refused cycles [0-9a-f]+ \(mask [0-9a-f]+\), stale lists [0-9a-f]+, not listed [0-9a-f]+, demand collections "
+                       r"[0-9a-f]+, lists released "
+                       r"[0-9a-f]+, released [0-9a-f]+ \(groups ([0-9a-f]+)\), oracle vetoes 0$", serial, re.M)
+        rcl_ok = rm is not None and int(rm.group(1), 16) > 0
+        verify_lines = list(verify_lines) + [rm.group(0) if rm else "reclaim: line MISSING or malformed",
+                                             "reclaim: groups released > 0: " + ("ok" if rcl_ok else "FAILED")]
+        ok = ok and rcl_ok
     if IRQ_TEST:
         irq_ok, irq_lines = irq_test_check(serial)
         ok = ok and irq_ok
@@ -6031,8 +6101,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if HEAL_DRILL:
         heal_drill_ok, heal_drill_lines = heal_drill_check(serial)
         ok = ok and heal_drill_ok
-    if HEAL_FAULT in HEAL_BEGIN_PANIC:
-        # The begin PANIC ends the run before the unit ends: its own check is the verdict.
+    if HEAL_FAULT in HEAL_BEGIN_PANIC or (HEAL_FAULT in HEAL_MARK_PANIC and GC_MARKER_TEST == 2 and HEAL_TEST):
+        # The begin PANIC (or a mark probe's) ends the run before the unit ends: its own check is the verdict.
         if HEAL_TEST:
             ok = heal_raw_ok
         else:
@@ -7186,7 +7256,22 @@ def main():
         if DRIVE is None or DRIVE_NO_END or DRIVE_NO_MID:
             sys.exit("qemu_smoke: --drive-sp-lie needs a --drive* image, alone")
     global TLB_TEST, TLB_NEG, HEAP_TEST, HEAP_NEG, HEAP_ROUNDS0, HEAP_RUN_STORM, HEAP_RELEASE_WAIT, BLOCK_KB, HEAP_MAXRUN
-    global HEAP_RELEASE
+    global HEAP_RELEASE, HEAP_DIRTY_CHECK, HEAP_TAKE_WAIT, HEAP_SAME_HINT
+    if "--heap-dirty-check" in args:
+        args.remove("--heap-dirty-check")
+        HEAP_DIRTY_CHECK = True
+        k = args.index("--heap-neg") if "--heap-neg" in args else -1
+        if "--heap-release" not in args or (k >= 0 and args[k + 1:k + 2] not in [[n] for n in HEAP_DIRTY_NEGS]):
+            sys.exit("qemu_smoke: --heap-dirty-check (with --heap-release; --heap-neg only " + ", ".join(HEAP_DIRTY_NEGS) + ")")
+    for flag in ("--heap-take-wait", "--heap-same-hint"):
+        if flag in args:
+            args.remove(flag)
+            if "--heap-test" not in args or any(a in args for a in ("--heap-release", "--heap-maxrun", "--heap-fill")):
+                sys.exit("qemu_smoke: %s (with --heap-test, no --heap-release, --heap-maxrun or --heap-fill)" % flag)
+            if flag == "--heap-take-wait":
+                HEAP_TAKE_WAIT = True
+            else:
+                HEAP_SAME_HINT = True
     if "--heap-release" in args:
         args.remove("--heap-release")
         HEAP_RELEASE = True
@@ -7230,8 +7315,14 @@ def main():
         HEAP_NEG = args.pop(k) if k < len(args) else ""
         if not HEAP_TEST or HEAP_NEG not in HEAP_NEGS:
             sys.exit("qemu_smoke: --heap-neg " + ", ".join(HEAP_NEGS) + " (with --heap-test)")
-        if (HEAP_NEG == "credit_twice" and not HEAP_RELEASE) or (HEAP_RELEASE and HEAP_NEG != "credit_twice"):
-            sys.exit("qemu_smoke: --heap-neg credit_twice needs --heap-release, and --heap-release takes no other --heap-neg")
+        if (HEAP_NEG == "credit_twice" and not HEAP_RELEASE) or (HEAP_RELEASE and HEAP_NEG != "credit_twice" and HEAP_NEG not in HEAP_DIRTY_NEGS):
+            sys.exit("qemu_smoke: --heap-neg credit_twice needs --heap-release, and --heap-release takes no other --heap-neg but a dirty-path one")
+        if HEAP_NEG in HEAP_DIRTY_NEGS and not HEAP_DIRTY_CHECK:
+            sys.exit("qemu_smoke: --heap-neg %s needs --heap-dirty-check" % HEAP_NEG)
+        if HEAP_NEG == "take_store_not_cas" and not (HEAP_TAKE_WAIT and HEAP_SAME_HINT):
+            sys.exit("qemu_smoke: --heap-neg take_store_not_cas needs --heap-take-wait and --heap-same-hint")
+        if HEAP_NEG in ("cpu_oob", "cpu_other") and (HEAP_RELEASE or HEAP_RUN_STORM or HEAP_ROUNDS0 or HEAP_TAKE_WAIT or HEAP_SAME_HINT):
+            sys.exit("qemu_smoke: --heap-neg %s (with --heap-test alone)" % HEAP_NEG)
         if HEAP_NEG == "release_head_first" and (not HEAP_RUN_STORM or BLOCK_KB == 256):
             sys.exit("qemu_smoke: --heap-neg release_head_first needs --heap-run-storm and --block-kb > 256")
     if "--tlb-test" in args:
@@ -7353,8 +7444,8 @@ def main():
         sys.exit("qemu_smoke: --phase-colours needs --phase, --colours and --heal-drill; --phase-colours-neg needs --phase-colours")
     if HEAL_NEG_RAW == 3 and HEAL_FAULT != 5:
         sys.exit("qemu_smoke: --heal-neg-open needs --heal-fault 5")
-    if HEAL_TEST and (DOMAINS_ON or HEAL_FAULT not in (0, 1, 5, 6, 7, 8, 9, 10, 11)):
-        sys.exit("qemu_smoke: --heal-test: no --dom-test; --heal-fault 1 or 5-11")
+    if HEAL_TEST and (DOMAINS_ON or HEAL_FAULT not in (0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)):
+        sys.exit("qemu_smoke: --heal-test: no --dom-test; --heal-fault 1 or 5-11 (12-14 with --gc-marker-image)")
     if (BD5_NEG or IDLE_NEG) and not COLOURS:
         sys.exit("qemu_smoke: --bd5-neg and --idle-neg need --colours")
     if COLOUR_NEG == 2 and not DOMAINS_ON:
@@ -7392,10 +7483,16 @@ def main():
     global MARKER_NEG
     if "--marker-neg" in args:
         i = args.index("--marker-neg")
-        if i + 1 >= len(args) or args[i + 1] not in ("1", "2", "3", "4", "5", "6", "7", "8", "9") or "--gc-marker-image" not in args:
-            sys.exit("qemu_smoke: --marker-neg 1-9 goes with --gc-marker-image")
+        if i + 1 >= len(args) or args[i + 1] not in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13") or "--gc-marker-image" not in args:
+            sys.exit("qemu_smoke: --marker-neg 1-13 goes with --gc-marker-image")
         MARKER_NEG = int(args[i + 1])
         del args[i:i + 2]
+    global RECLAIM
+    if "--reclaim" in args:
+        if "--gc-marker-image" not in args or not GC_VERIFY:  # GC_VERIFY: --gc-verify*, parsed above
+            sys.exit("qemu_smoke: --reclaim goes with --gc-marker-image and --gc-verify")
+        args.remove("--reclaim")
+        RECLAIM = True
     for flag in ("--gc-marker-test", "--gc-marker-image", "--gc-loadpass-neg", "--gc-loadmaps-neg", "--kabi-nodom-neg",
                  "--gc-pairs-use-test"):
         if flag in args:

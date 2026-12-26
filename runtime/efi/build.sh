@@ -293,14 +293,30 @@
 #         first byte before its tail, with the same wait between: the run
 #         storm must PANIC "heap: a group's later region was not in its first
 #         region's state".
-#         HEAP_RELEASE_SELFTEST=1 (-hrel; HEAP_SELFTEST=1 alone, no GC_VERIFY
-#         or DOMAINS): the known-dead release rows instead of the stress and
+#         HEAP_RELEASE_SELFTEST=1 (-hrel; HEAP_SELFTEST=1 alone, no GC_VERIFY,
+#         DOMAINS, COLOURS, GC_MARKER_TEST, GC_DUMP or LVB_RAW_TEST: no
+#         heap reader beside a release): the known-dead release rows instead of the stress and
 #         storm (heap_selftest_x64.cc ReleaseRow; qemu_smoke --heap-release):
 #         fills whose objects are never kept, their groups given back by
 #         HeapReclaimGroup and credited, then filled again. HEAP_NEG=
 #         credit_twice (with it): a second credit of one group must PANIC.
 #         (The reclaim's tail-first order is the rollback's Release, which
 #         the run storm's release_head_first NEG covers.)
+#         HEAP_DIRTY_CHECK=1 (-hdz; with HEAP_RELEASE_SELFTEST=1, HEAP_NEG none
+#         or a dirty-path one): every object of the fills checked zero in every word and
+#         written whole, the dirty-path counters and their sums (qemu_smoke
+#         --heap-dirty-check). Dirty-path NEGs (with it; each must fail the
+#         whole-object zero check): HEAP_NEG=skip_zero_block, skip_zero_run,
+#         zero_first_page, dirty_as_zeroed (or a PANIC).
+#         HEAP_TAKE_WAIT=1 (-htw) and HEAP_SAME_HINT=1 (-hsh) (with
+#         HEAP_SELFTEST=1, no HEAP_RELEASE_SELFTEST or HEAP_MAXRUN): a wait
+#         between Take's read and its CAS, every CPU's search from group 0;
+#         the self-test then needs Take's CAS lost at least once (-htw).
+#         HEAP_NEG=take_store_not_cas (with both): Take's CAS a plain store;
+#         two CPUs take one group (a PANIC or a failed stress line).
+#         HEAP_NEG=cpu_oob / cpu_other (with HEAP_SELFTEST=1 alone;
+#         cpu_other at smp >= 2): a block call naming CPU kMaxCpus / the
+#         next CPU must PANIC.
 # PAGE_SELFTEST=1 (x64 only, a test build) adds -pagetest: before the
 #         unit's thread runs, the BSP runs the page allocator's self-test
 #         (allocate, free, reallocate, refusals; KRAKEN_PAGE_SELFTEST,
@@ -1833,17 +1849,25 @@ HEAP_SELFTEST=${HEAP_SELFTEST:-0}
 HEAP_NEG=${HEAP_NEG:-none}
 HEAP_BUDGET_ROUNDS=${HEAP_BUDGET_ROUNDS:-}
 case "$HEAP_SELFTEST:$HEAP_BUDGET_ROUNDS" in *:|1:0) ;; *) echo "HEAP_BUDGET_ROUNDS: 0, with HEAP_SELFTEST=1" >&2; exit 2 ;; esac
-case "$HEAP_SELFTEST:$HEAP_NEG" in 0:none|1:none|1:heap_remap|1:budget_no_backout|1:release_head_first|1:credit_twice) ;; *) echo "HEAP_SELFTEST: 0 or 1; HEAP_NEG (with 1): heap_remap, budget_no_backout, release_head_first or credit_twice" >&2; exit 2 ;; esac
+case "$HEAP_SELFTEST:$HEAP_NEG" in 0:none|1:none|1:heap_remap|1:budget_no_backout|1:release_head_first|1:credit_twice|1:skip_zero_block|1:skip_zero_run|1:zero_first_page|1:dirty_as_zeroed|1:take_store_not_cas|1:cpu_oob|1:cpu_other) ;; *) echo "HEAP_SELFTEST: 0 or 1; HEAP_NEG (with 1): heap_remap, budget_no_backout, release_head_first, credit_twice, skip_zero_block, skip_zero_run, zero_first_page, dirty_as_zeroed, take_store_not_cas, cpu_oob or cpu_other" >&2; exit 2 ;; esac
 HEAP_RUN_STORM=${HEAP_RUN_STORM:-0}
 case "$HEAP_SELFTEST:$HEAP_RUN_STORM" in *:0|1:1) ;; *) echo "HEAP_RUN_STORM: 0, or 1 with HEAP_SELFTEST=1" >&2; exit 2 ;; esac
 HEAP_RELEASE_WAIT=${HEAP_RELEASE_WAIT:-0}
 HEAP_MAXRUN=${HEAP_MAXRUN:-0}
 HEAP_RELEASE_SELFTEST=${HEAP_RELEASE_SELFTEST:-0}
-case "$HEAP_SELFTEST:$HEAP_RELEASE_SELFTEST:$HEAP_MAXRUN:$HEAP_RUN_STORM:$HEAP_NEG:$HEAP_BUDGET_ROUNDS:$GC_VERIFY:${DOMAINS:-0}" in ?:0:*:*:*:*:*:*|1:1:0:0:none::0:0|1:1:0:0:credit_twice::0:0) ;; *) echo "HEAP_RELEASE_SELFTEST: 0, or 1 with HEAP_SELFTEST=1 (no HEAP_MAXRUN, HEAP_RUN_STORM, HEAP_BUDGET_ROUNDS, GC_VERIFY or DOMAINS; HEAP_NEG none or credit_twice)" >&2; exit 2 ;; esac
+case "$HEAP_SELFTEST:$HEAP_RELEASE_SELFTEST:$HEAP_MAXRUN:$HEAP_RUN_STORM:$HEAP_NEG:$HEAP_BUDGET_ROUNDS:$GC_VERIFY:${DOMAINS:-0}" in ?:0:*:*:*:*:*:*|1:1:0:0:none::0:0|1:1:0:0:credit_twice::0:0|1:1:0:0:skip_zero_block::0:0|1:1:0:0:skip_zero_run::0:0|1:1:0:0:zero_first_page::0:0|1:1:0:0:dirty_as_zeroed::0:0) ;; *) echo "HEAP_RELEASE_SELFTEST: 0, or 1 with HEAP_SELFTEST=1 (no HEAP_MAXRUN, HEAP_RUN_STORM, HEAP_BUDGET_ROUNDS, GC_VERIFY or DOMAINS; HEAP_NEG none, credit_twice or a dirty-path one)" >&2; exit 2 ;; esac
 case "$HEAP_NEG:$HEAP_RELEASE_SELFTEST" in credit_twice:0) echo "HEAP_NEG=credit_twice: with HEAP_RELEASE_SELFTEST=1" >&2; exit 2 ;; esac
+HEAP_DIRTY_CHECK=${HEAP_DIRTY_CHECK:-0}
+case "$HEAP_DIRTY_CHECK:$HEAP_RELEASE_SELFTEST:$HEAP_NEG" in 0:*|1:1:none|1:1:skip_zero_block|1:1:skip_zero_run|1:1:zero_first_page|1:1:dirty_as_zeroed) ;; *) echo "HEAP_DIRTY_CHECK: 0, or 1 with HEAP_RELEASE_SELFTEST=1 and HEAP_NEG none or a dirty-path one" >&2; exit 2 ;; esac
+case "$HEAP_NEG:$HEAP_DIRTY_CHECK" in skip_zero_block:0|skip_zero_run:0|zero_first_page:0|dirty_as_zeroed:0) echo "HEAP_NEG=$HEAP_NEG: with HEAP_DIRTY_CHECK=1" >&2; exit 2 ;; esac
 case "$HEAP_SELFTEST:$HEAP_MAXRUN:$HEAP_RUN_STORM:$HEAP_NEG:$HEAP_BUDGET_ROUNDS" in ?:0:*|1:[12]:0:none:) ;; *) echo "HEAP_MAXRUN: 0, or 1 or 2 with HEAP_SELFTEST=1 alone (no HEAP_RUN_STORM, HEAP_NEG or HEAP_BUDGET_ROUNDS)" >&2; exit 2 ;; esac
 case "$HEAP_RUN_STORM:$HEAP_RELEASE_WAIT:$HEAP_NEG" in *:0:*|1:1:none) ;; *) echo "HEAP_RELEASE_WAIT: 0, or 1 with HEAP_RUN_STORM=1 and no HEAP_NEG" >&2; exit 2 ;; esac
 case "$HEAP_NEG:$HEAP_RUN_STORM:$BLOCK_KB" in release_head_first:1:256|release_head_first:0:*) echo "HEAP_NEG=release_head_first: with HEAP_RUN_STORM=1 and BLOCK_KB > 256" >&2; exit 2 ;; esac
+HEAP_TAKE_WAIT=${HEAP_TAKE_WAIT:-0}
+HEAP_SAME_HINT=${HEAP_SAME_HINT:-0}
+case "$HEAP_SELFTEST:$HEAP_RELEASE_SELFTEST:$HEAP_MAXRUN:$HEAP_TAKE_WAIT:$HEAP_SAME_HINT" in *:*:*:0:0|1:0:0:[01]:[01]) ;; *) echo "HEAP_TAKE_WAIT, HEAP_SAME_HINT: 0, or 1 with HEAP_SELFTEST=1 (no HEAP_RELEASE_SELFTEST or HEAP_MAXRUN)" >&2; exit 2 ;; esac
+case "$HEAP_NEG:$HEAP_TAKE_WAIT:$HEAP_SAME_HINT" in take_store_not_cas:1:1) ;; take_store_not_cas:*) echo "HEAP_NEG=take_store_not_cas: with HEAP_TAKE_WAIT=1 and HEAP_SAME_HINT=1" >&2; exit 2 ;; esac
+case "$HEAP_NEG:$HEAP_RELEASE_SELFTEST:$HEAP_RUN_STORM:$HEAP_TAKE_WAIT:$HEAP_SAME_HINT:$HEAP_BUDGET_ROUNDS" in cpu_oob:0:0:0:0:|cpu_other:0:0:0:0:) ;; cpu_oob:*|cpu_other:*) echo "HEAP_NEG=$HEAP_NEG: with HEAP_SELFTEST=1 alone" >&2; exit 2 ;; esac
 # BLOCK_KB other than 256 only in HEAP_SELFTEST=1 images: above 256 a block is a group of several regions,
 # whose take/retire/release protocol (heap_x64.cc SetTail, Release) is unmodelled and has had a real race in it.
 case "$BLOCK_KB:$HEAP_SELFTEST" in 256:*|*:1) ;; *) echo "BLOCK_KB=$BLOCK_KB: only 256 outside HEAP_SELFTEST=1 images (multi-region groups are test-only until modelled)" >&2; exit 2 ;; esac
@@ -1861,8 +1885,11 @@ case "$DOM_SELFTEST" in 0|1|2|3|4|5|6|7) ;; *) echo "DOM_SELFTEST: 0 to 7, not $
 # (qemu_smoke.py --heal-fault n): 1 kind 3, 2 rec 0 on the interrupt stack, 3 a pair slot not
 # 16-aligned, 4 a handle word as rec, 5 no cycle published, 6 a slot in kernel memory, 7 kind 1
 # without DOMAINS, 8 kind 2 without DOMAINS, 9 a record argument without DOMAINS; or (COLOURS=1)
-# makes a HealCycleBegin that must PANIC (10, begun while open) or be refused (11, a colour not the phase's).
-# DOM_SELFTEST=7 takes 1-6, and 10-11 with COLOURS=1; HEAL_SELFTEST=1 takes 1 and 5-11.
+# makes a HealCycleBegin that must PANIC (10, begun while open) or be refused (11, a colour not the phase's);
+# or (HEAL_MARK, GC_MARKER_TEST=2 with COLOURS=1) a mark probe after r4 that must PANIC in heal_mark_x64.cc:
+# 12 HealMarkTams for a generation no published set holds, 13 a heal under a colour no set serves
+# then HealMarkLogOf, 14 HealMarkRollover with one push not drained.
+# DOM_SELFTEST=7 takes 1-6, and 10-11 with COLOURS=1; HEAL_SELFTEST=1 takes 1 and 5-11, and 12-14 with HEAL_MARK.
 # HEAL_NEG=pair_push_before_dead_test (with DOM_SELFTEST=7): the pair heal pushes before its dead
 # test; the dead-pair check must FAIL. HEAL_NEG=fs_colour (with HEAL_SELFTEST=1): the leaf takes
 # the colour from the thread's bad mask, so t18 and t19 must FAIL. HEAL_NEG=open_ignored (with
@@ -1938,11 +1965,32 @@ fi
 if [ "$GC_MARKER_TEST" = 2 ] && [ "$DOMAINS" = 1 ]; then
   echo "GC_MARKER_TEST=2: the marker's test image is not built with DOMAINS (a domain's threads can be killed and reaped mid-walk)" >&2; exit 2
 fi
+# -hrel gives groups back as free-dirty (HeapReleaseGroup): fail closed, no heap reader beside it.
+if [ "$HEAP_RELEASE_SELFTEST" = 1 ]; then
+  [ "$GC_MARKER_TEST" = 0 ] || { echo "HEAP_RELEASE_SELFTEST=1: not with GC_MARKER_TEST (a release under the marker's or the heal's mark records is not modelled)" >&2; exit 2; }
+  [ "$COLOURS" = 0 ] || { echo "HEAP_RELEASE_SELFTEST=1: not with COLOURS (a heal or colour walker over S would meet free-dirty groups)" >&2; exit 2; }
+  [ "$GC_DUMP" = 0 ] || { echo "HEAP_RELEASE_SELFTEST=1: not with GC_DUMP (a dump reads objects, and a released group is free-dirty)" >&2; exit 2; }
+  [ "$LVB_RAW_TEST" = 0 ] || { echo "HEAP_RELEASE_SELFTEST=1: not with LVB_RAW_TEST (its loads read objects, and a released group is free-dirty)" >&2; exit 2; }
+fi
+# GC_RECLAIM_TEST=1 (-rcl; reclaim_x64.h): the marker's dead groups, fixed at the
+# flip and released at the unit's next GC_VERIFY collection, the oracle first. A test image only.
+GC_RECLAIM_TEST=${GC_RECLAIM_TEST:-0}
+case "$GC_RECLAIM_TEST" in 0|1) ;; *) echo "GC_RECLAIM_TEST: 0 or 1, not $GC_RECLAIM_TEST" >&2; exit 2 ;; esac
+if [ "$GC_RECLAIM_TEST" = 1 ]; then
+  [ "$GC_MARKER_TEST" = 2 ] || { echo "GC_RECLAIM_TEST=1: only with GC_MARKER_TEST=2 (the marker's live bytes)" >&2; exit 2; }
+  [ "$GC_VERIFY" != 0 ] || { echo "GC_RECLAIM_TEST=1: needs GC_VERIFY (the oracle before every release)" >&2; exit 2; }
+  [ "${PHASE_HS:-0}" = 1 ] || { echo "GC_RECLAIM_TEST=1: needs PHASE_HS=1 (MarkFlip and the mark end run only in PhaseFlip)" >&2; exit 2; }
+  [ "$HEAP_SELFTEST" = 0 ] || { echo "GC_RECLAIM_TEST=1: not with HEAP_SELFTEST (its rows release too)" >&2; exit 2; }
+  # The readers of S beside a release (reclaim_x64.h): the heal drill's and the colour self-tests' walks are refused.
+  [ "$HEAL_DRILL" = 0 ] && [ "$HEAL_SELFTEST" = 0 ] && [ "$KABI_COLOUR_SELFTEST" = 0 ] || { echo "GC_RECLAIM_TEST=1: not with HEAL_DRILL, HEAL_SELFTEST or KABI_COLOUR_SELFTEST (their walks over S would meet free-dirty groups)" >&2; exit 2; }
+fi
 HEAL_MARK=0  # the heal's mark mode (heal_mark_x64): the marker's test image with the E11 bridge
 if [ "$GC_MARKER_TEST" = 2 ] && [ "$COLOURS" = 1 ]; then HEAL_MARK=1; fi
 # MARKER_NEG (GC_MARKER_TEST=2 only; -mknegN): the marker's negative controls (marker_roots_x64.cc).
 MARKER_NEG=${MARKER_NEG:-none}
-case "$MARKER_NEG" in none|no_scan_check|scan_check_cas_only|walker_unmasked|no_place_tolerance|no_reclamp|term_one_round|grey_push_unmasked|term_flag_late|no_yield_results) ;; *) echo "MARKER_NEG: none, no_scan_check, scan_check_cas_only, walker_unmasked, no_place_tolerance, no_reclamp, term_one_round, grey_push_unmasked, term_flag_late or no_yield_results, not $MARKER_NEG" >&2; exit 2 ;; esac
+case "$MARKER_NEG" in none|no_scan_check|scan_check_cas_only|walker_unmasked|no_place_tolerance|no_reclamp|term_one_round|grey_push_unmasked|term_flag_late|no_yield_results|no_field_recolour|no_root_recolour|two_colours|no_source_map) ;; *) echo "MARKER_NEG: none, no_scan_check, scan_check_cas_only, walker_unmasked, no_place_tolerance, no_reclamp, term_one_round, grey_push_unmasked, term_flag_late, no_yield_results, no_field_recolour, no_root_recolour, two_colours or no_source_map, not $MARKER_NEG" >&2; exit 2 ;; esac
+case "$MARKER_NEG" in no_field_recolour|no_root_recolour|two_colours|no_source_map)
+  if [ "$HEAL_MARK" != 1 ]; then echo "MARKER_NEG=$MARKER_NEG: only with COLOURS=1 (the heal's mark mode)" >&2; exit 2; fi ;; esac
 if [ "$MARKER_NEG" != none ] && [ "$GC_MARKER_TEST" != 2 ]; then
   echo "MARKER_NEG: only with GC_MARKER_TEST=2" >&2; exit 2
 fi
@@ -2011,7 +2059,7 @@ if [ "$GC_PAIRS_USE_TEST" = 1 ]; then
   fi
 fi
 HEAL_FAULT=${HEAL_FAULT:-}
-case "$HEAL_FAULT" in ''|1|2|3|4|5|6|7|8|9|10|11) ;; *) echo "HEAL_FAULT: 1 to 11, not $HEAL_FAULT" >&2; exit 2 ;; esac
+case "$HEAL_FAULT" in ''|1|2|3|4|5|6|7|8|9|10|11|12|13|14) ;; *) echo "HEAL_FAULT: 1 to 14, not $HEAL_FAULT" >&2; exit 2 ;; esac
 HEAL_NEG=${HEAL_NEG:-none}
 case "$HEAL_NEG" in none) HEAL_NEG_N=0 ;; pair_push_before_dead_test) HEAL_NEG_N=1 ;; fs_colour) HEAL_NEG_N=2 ;;
   open_ignored) HEAL_NEG_N=3 ;; no_round) HEAL_NEG_N=4 ;; writes_proto) HEAL_NEG_N=5 ;; cnt_row0) HEAL_NEG_N=6 ;;
@@ -2041,12 +2089,12 @@ if { [ -n "$HEAL_FAULT" ] || [ "$HEAL_NEG_N" != 0 ]; } && [ "$DOM_SELFTEST" != 7
    ! { [ "$HEAL_NEG_N" = 2 ] && [ "${PHASE_COLOURS:-0}" = 1 ]; }; then
   echo "HEAL_FAULT and HEAL_NEG go with DOM_SELFTEST=7 or HEAL_SELFTEST=1 (HEAL_NEG=fs_colour also with PHASE_COLOURS=1)" >&2; exit 2
 fi
-if [ "$DOM_SELFTEST" = 7 ] && { case "$HEAL_FAULT" in 7|8|9) true ;; 10|11) [ "$COLOURS" != 1 ] ;; *) false ;; esac ||
+if [ "$DOM_SELFTEST" = 7 ] && { case "$HEAL_FAULT" in 7|8|9|12|13|14) true ;; 10|11) [ "$COLOURS" != 1 ] ;; *) false ;; esac ||
                                 [ "$HEAL_NEG_N" = 2 ] || [ "$HEAL_NEG_N" = 3 ]; }; then
   echo "DOM_SELFTEST=7: HEAL_FAULT 1-6 (10-11 with COLOURS=1), HEAL_NEG pair_push_before_dead_test (no_round with HEAL_T20)" >&2; exit 2
 fi
-if [ "$HEAL_SELFTEST" = 1 ] && { case "$HEAL_FAULT" in 2|3|4) true ;; *) false ;; esac || [ "$HEAL_NEG_N" = 1 ] || [ "$HEAL_NEG_N" = 4 ] || [ "$HEAL_NEG_N" = 5 ]; }; then
-  echo "HEAL_SELFTEST=1: HEAL_FAULT 1 or 5-11, HEAL_NEG fs_colour or open_ignored" >&2; exit 2
+if [ "$HEAL_SELFTEST" = 1 ] && { case "$HEAL_FAULT" in 2|3|4) true ;; 12|13|14) [ "$HEAL_MARK" != 1 ] ;; *) false ;; esac || [ "$HEAL_NEG_N" = 1 ] || [ "$HEAL_NEG_N" = 4 ] || [ "$HEAL_NEG_N" = 5 ]; }; then
+  echo "HEAL_SELFTEST=1: HEAL_FAULT 1 or 5-11 (12-14, the mark probes, with GC_MARKER_TEST=2), HEAL_NEG fs_colour or open_ignored" >&2; exit 2
 fi
 FR_NEG=${FR_NEG:-none}
 case "$FR_NEG" in none|heal_before_dead_test) ;; *) echo "FR_NEG: none or heal_before_dead_test, not $FR_NEG" >&2; exit 2 ;; esac
@@ -2449,8 +2497,9 @@ fi
 if [ "$PHASE_HS" = 1 ]; then
   # Colourless (phase_x64.h), and only with the drive, under which no thread is switched
   # out in the middle of a block (PHASE_NEG=o3_midblock alone takes DRIVE_POLICY=never, to show the check).
-  if [ "${1:-all}" != x64 ] || { [ "$COLOURS" = 1 ] && [ "$PHASE_COLOURS" != 1 ]; } || [ "${DOMAINS:-0}" = 1 ]; then
-    echo "PHASE_HS=1: x64 only (build.sh x64), with COLOURS=0 (COLOURS=1 only with PHASE_COLOURS=1) and DOMAINS=0" >&2; exit 2
+  # COLOURS=1 also with GC_MARKER_TEST=2 (HEAL_MARK): the marker's image with the live barrier (marker_heal_x64.cc).
+  if [ "${1:-all}" != x64 ] || { [ "$COLOURS" = 1 ] && [ "$PHASE_COLOURS" != 1 ] && [ "$HEAL_MARK" != 1 ]; } || [ "${DOMAINS:-0}" = 1 ]; then
+    echo "PHASE_HS=1: x64 only (build.sh x64), with COLOURS=0 (COLOURS=1 only with PHASE_COLOURS=1 or GC_MARKER_TEST=2) and DOMAINS=0" >&2; exit 2
   fi
   if [ "$PHASE_NEG_N" = 4 ]; then
     [ "$DRIVE_POLICY" = never ] || { echo "PHASE_NEG=o3_midblock goes with DRIVE_POLICY=never" >&2; exit 2; }
@@ -3495,9 +3544,12 @@ isa_config() {
       if [ -n "$HEAP_BUDGET_ROUNDS" ]; then d=$d-hbr$HEAP_BUDGET_ROUNDS; cflags+=("-DKRAKEN_HEAP_BUDGET_ROUNDS=$HEAP_BUDGET_ROUNDS"); fi
       if [ "$HEAP_RUN_STORM" = 1 ]; then d=$d-hrs; cflags+=(-DKRAKEN_HEAP_RUN_STORM=1); fi
       if [ "$HEAP_RELEASE_WAIT" = 1 ]; then d=$d-hrw; cflags+=(-DKRAKEN_HEAP_RELEASE_WAIT=1); fi
+      if [ "$HEAP_TAKE_WAIT" = 1 ]; then d=$d-htw; cflags+=(-DKRAKEN_HEAP_TAKE_WAIT=1); fi
+      if [ "$HEAP_SAME_HINT" = 1 ]; then d=$d-hsh; cflags+=(-DKRAKEN_HEAP_SAME_HINT=1); fi
       case "$HEAP_MAXRUN" in 1) d=$d-hmr ;; 2) d=$d-hmf ;; esac
       if [ "$HEAP_MAXRUN" != 0 ]; then cflags+=(-DKRAKEN_HEAP_MAXRUN="$HEAP_MAXRUN"); fi
       if [ "$HEAP_RELEASE_SELFTEST" = 1 ]; then d=$d-hrel; cflags+=(-DKRAKEN_HEAP_RELEASE=1); fi
+      if [ "$HEAP_DIRTY_CHECK" = 1 ]; then d=$d-hdz; cflags+=(-DKRAKEN_HEAP_DIRTY_CHECK=1); fi
     fi
     if [ "$BLOCK_KB" != 256 ]; then d=$d-bk$BLOCK_KB; fi  # qemu_smoke --block-kb N
     if [ "$R37_NEG" = forged_owner ]; then
@@ -4130,10 +4182,16 @@ isa_config() {
       srcs+=(marktrace_x64)  # the marker's tracing (marktrace_x64.h)
       if [ "$HEAL_MARK" = 1 ]; then
         srcs+=(heal_mark_x64)  # the heal's mark mode without DOMAINS (trusted; heal_mark_x64.h)
+        srcs+=(marker_heal_x64)  # the marker's wiring to it (mark_x64.h)
         cflags+=(-DKRAKEN_HEAL_MARK=1)
       fi
       srcs+=(marker_roots_x64)  # the marker's roots and its calls from the phase layer (marker_roots_x64.h)
       srcs+=(marker_colour_x64)  # the marker's allocation colour, TAMS and young test (mark_x64.h)
+      if [ "$GC_RECLAIM_TEST" = 1 ]; then
+        d=$d-rcl
+        srcs+=(reclaim_x64)  # the marker's dead groups, released (reclaim_x64.h)
+        cflags+=(-DKRAKEN_GC_RECLAIM_TEST=1)
+      fi
       case "$MARKER_NEG" in
         none) ;;
         no_scan_check) d=$d-mkneg1; cflags+=(-DKRAKEN_MARKER_NEG=1) ;;        # a dispatch never waits for a claim
@@ -4145,6 +4203,10 @@ isa_config() {
         grey_push_unmasked) d=$d-mkneg7; cflags+=(-DKRAKEN_MARKER_NEG=7) ;;   # interrupts back before the grey push
         term_flag_late) d=$d-mkneg8; cflags+=(-DKRAKEN_MARKER_NEG=8) ;;       # the queue closed after the term's unlock
         no_yield_results) d=$d-mkneg9; cflags+=(-DKRAKEN_MARKER_NEG=9) ;;     # a yield's routine results are not greyed (4-8 are taken)
+        no_field_recolour) d=$d-mkneg10; cflags+=(-DKRAKEN_MARKER_NEG=10) ;;  # (a) off: scanned fields keep their colour
+        no_root_recolour) d=$d-mkneg11; cflags+=(-DKRAKEN_MARKER_NEG=11) ;;   # (b) off: roots keep their colour
+        two_colours) d=$d-mkneg12; cflags+=(-DKRAKEN_MARKER_NEG=12) ;;        # marking colours of period 2
+        no_source_map) d=$d-mkneg13; cflags+=(-DKRAKEN_MARKER_NEG=13) ;;      # (b) writes synthesized registers back
       esac
     fi
     if [ "$GC_LOADPASS_NEG" = skip ]; then

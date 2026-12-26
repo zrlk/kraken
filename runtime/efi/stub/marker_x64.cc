@@ -30,14 +30,16 @@ bool HoldsObjects(HeapRegion r) {
 }  // namespace
 
 void MarkBitmapInit() {
-  if (gMarkBits != nullptr) PANIC("marker: MarkBitmapInit twice");
+  if (KRAKEN_MARK_BITS_GUARD != nullptr) PANIC("marker: MarkBitmapInit twice");
   gMarkBase = HeapSBase();
   gMarkBytes = HeapMappedBytes();
   if (gMarkBase == 0 || gMarkBytes == 0 || gMarkBytes % kBlockBytes != 0)
     PANIC("marker: MarkBitmapInit before HeapSetup, or S not whole groups");
   gMarkWords = gMarkBytes / 8 / 64;  // S is whole 2 MiB pages, so this is exact
   gMarkGroupCount = gMarkBytes / kBlockBytes;
+#if !(defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK)  // else the heal's, bound at each MarkFlip
   gMarkBits = reinterpret_cast<uint64_t*>(AllocatePages((gMarkWords * 8 + kPage - 1) / kPage));
+#endif
   gMarkLive = reinterpret_cast<uint64_t*>(AllocatePages((gMarkGroupCount * 8 + kPage - 1) / kPage));
   DisplayString("marker: bitmap ");
   DisplayUint64(gMarkWords * 8);
@@ -47,15 +49,23 @@ void MarkBitmapInit() {
   DisplayUint64(gMarkGroupCount);
   DisplayString("\n");
   MarkColourInit();  // the young-group stamps (marker_colour_x64.cc)
+  KRAKEN_MARK_HEAL_INIT()
 }
 
 void MarkBitmapClear() {
   // MarkFlip only, before marking is on: no MarkBit runs concurrently.
+#if !(defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK)  // the heal's bitmaps: zeroed by its rollover only
   for (uint64_t i = 0; i < gMarkWords; ++i) gMarkBits[i] = 0;
+#endif
   for (uint64_t g = 0; g < gMarkGroupCount; ++g) gMarkLive[g] = 0;
   gLiveTotal = 0;
 }
-
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // the heal's mark mode only
+void MarkBitmapBind(uint64_t* bits) {
+  if (bits == nullptr) PANIC("marker: no bitmap to bind");
+  gMarkBits = bits;  // MarkFlip only, before marking is on
+}
+#endif
 // MarkBit's and MarkCharge's refusals (each counted).
 static bool Valid(uint64_t hdr, uint64_t lo, uint64_t hi) {
   if (hdr % 8 != 0 || hdr < gMarkBase || hdr - gMarkBase >= gMarkBytes || lo > hdr || hi <= hdr ||

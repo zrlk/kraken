@@ -1,6 +1,7 @@
 /*
  * Kraken EFI stub, x86-64: the mark-mode heal's non-leaf part (heal_mark_x64.h): the setup of the words the
- * mark-mode leaf reads, the cycle's begin, the TAMS records, the late counter's arm and its sums.
+ * mark-mode leaf reads, the cycle's begin, the rollover to the next generation, the TAMS records,
+ * the late counter's arm and its sums.
  * Built only in the marker's test image with the E11 bridge (GC_MARKER_TEST=2, COLOURS=1,
  * DOMAINS=0; build.sh KRAKEN_HEAL_MARK). Trusted: every pointer and threshold the leaf uses is
  * written here, from heap_x64's words and this CPU's own block bounds, never from a caller.
@@ -22,6 +23,7 @@ namespace {
 
 uint64_t gFirstGen;   // the first generation HealMarkBegin took (tags stay distinct while gen - it < 0xFFFF)
 uint32_t gSetupCpus;  // the CPUs HealMarkSetup gave a log
+uint64_t gWords;      // the bitmaps' length in words
 
 // bytes of zeroed pages (AllocatePages zeroes them).
 template <typename T>
@@ -29,98 +31,206 @@ T* Pages(uint64_t bytes) {
   return reinterpret_cast<T*>(AllocatePages((bytes + 4095) / 4096));
 }
 
-// Sum of field f over every CPU's row, each by one load (exact once no body runs).
-uint64_t SumRows(uint64_t HealMarkCpu::*f) {
-  uint64_t s = 0;
-  for (uint64_t c = 0; c < kHealCpus; ++c) s += HealLoad64(&(gHealMarkCpu[c].*f));
-  return s;
+// Sum of field f over every CPU's row of set s, each by one load (exact once no body runs).
+uint64_t SumRows(const HealMarkSet& s, uint64_t HealMarkRow::*f) {
+  uint64_t t = 0;
+  for (uint64_t c = 0; c < kHealCpus; ++c) t += HealLoad64(&(s.rows[c].*f));
+  return t;
+}
+
+void NoSetCheck() {
+  if (HealLoad64(&gHealMark.noset) != 0) PANIC("heal mark: a heal under a colour with no set");
+}
+
+// The set serving the phase word's colour now, PANIC if none (the trusted entries' view).
+HealMarkSet& Published() {
+  NoSetCheck();
+  HealMarkSet* const s = HealMarkSetOfColour(HealLoad64(&gGcPhase) & kColourMask);
+  if (s == nullptr) {
+    PANIC("heal mark: no set serves the phase colour (a publish without a rollover)");
+    for (;;) {
+    }
+  }
+  return *s;
+}
+
+// Generation gen's set, PANIC if neither set holds it.
+HealMarkSet& OfGen(uint64_t gen) {
+  NoSetCheck();
+  for (HealMarkSet& s : gHealMark.sets) {
+    if (gen != 0 && HealLoad64(&s.colour) != 0 && HealLoad64(&s.gen) == gen) return s;
+  }
+  PANIC("heal mark: a generation neither set holds");
+  for (;;) {
+  }
+}
+
+// A round: no body that loaded an older word still runs (bodies are masked). Without rounds only
+// the heal self-test, whose one thread is the only healer, may go on with more than one CPU:
+// false otherwise (the caller PANICs).
+bool Round() {
+#if KRAKEN_SMP_ROUNDS
+  CpuRound(&HealRoundNop, nullptr);
+  return true;
+#elif !(defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST)
+  return gSetupCpus <= 1;
+#else
+  return true;
+#endif
 }
 
 }  // namespace
 
 void HealMarkSetup(uint32_t cpus) {
-  if (gHealMark.marks != nullptr) PANIC("heal mark: HealMarkSetup twice");
+  if (gHealMark.sets[0].marks != nullptr) PANIC("heal mark: HealMarkSetup twice");
   const uint64_t sbase = HeapSBase(), mapped = HeapMappedBytes();
   if (sbase == 0 || mapped == 0 || sbase % kBlockBytes != 0 || mapped % kBlockBytes != 0 ||
       ((sbase + mapped) & ~kHealMarkThrMask) != 0) {
     PANIC("heal mark: HealMarkSetup before HeapSetup, or S not whole groups below 2^48");
   }
-  const uint64_t words = (mapped / 8 + 63) / 64;  // one bit per word of S
+  gWords = (mapped / 8 + 63) / 64;  // one bit per word of S
   gHealMark.sbase = sbase;
   gHealMark.mapped = mapped;
   gHealMark.groups = mapped / kBlockBytes;
-  gHealMark.grey = Pages<uint64_t>(words * 8);
   gHealMark.ythr = Pages<uint64_t>(gHealMark.groups * 8);
   gSetupCpus = cpus < kHealCpus ? cpus : kHealCpus;
-  for (uint32_t c = 0; c < gSetupCpus; ++c) gHealMark.logs[c] = Pages<HealLogEntry>(kHealLogEntries * sizeof(HealLogEntry));
-  gHealMark.marks = Pages<uint64_t>(words * 8);  // last: HealMarkAdmit needs it
+  for (HealMarkSet& s : gHealMark.sets) {
+    s.grey = Pages<uint64_t>(gWords * 8);
+    for (uint32_t c = 0; c < gSetupCpus; ++c) s.logs[c] = Pages<HealLogEntry>(kHealLogEntries * sizeof(HealLogEntry));
+  }
+  gHealMark.sets[1].marks = Pages<uint64_t>(gWords * 8);
+  gHealMark.sets[0].marks = Pages<uint64_t>(gWords * 8);  // last: HealMarkAdmit and the setup test need it
   DisplayString("heal mark: bitmaps ");
-  DisplayUint64(words * 8);
+  DisplayUint64(gWords * 8);
   DisplayString(" bytes each over S ");
   DisplayUint64(mapped >> 20);
   DisplayString(" MiB, groups ");
   DisplayUint64(gHealMark.groups);
   DisplayString(", logs ");
   DisplayUint64(gSetupCpus);
-  DisplayString("\n");
+  DisplayString(", sets 2\n");
 }
 
-uint64_t* HealMarkBits() { return gHealMark.marks; }
-uint64_t* HealMarkGrey() { return gHealMark.grey; }
+uint64_t* HealMarkBitsOf(uint64_t gen) { return OfGen(gen).marks; }
+uint64_t* HealMarkGreyOf(uint64_t gen) { return OfGen(gen).grey; }
 
-const HealLogEntry* HealMarkLog(uint64_t c, uint64_t* n) {
-  *n = c < kHealCpus ? HealLoad64(&gHealMarkCpu[c].logn) : 0;
-  return c < kHealCpus ? gHealMark.logs[c] : nullptr;
+const HealLogEntry* HealMarkLogOf(uint64_t gen, uint64_t c, uint64_t* n) {
+  HealMarkSet& s = OfGen(gen);
+  *n = c < kHealCpus ? HealLoad64(&s.rows[c].logn) : 0;
+  return c < kHealCpus ? s.logs[c] : nullptr;
 }
+
+uint64_t HealMarkLateOf(uint64_t gen) {
+  HealMarkSet& s = OfGen(gen);
+  return SumRows(s, &HealMarkRow::late_pre) - SumRows(s, &HealMarkRow::late_dup);
+}
+
+uint64_t HealMarkYoungCountOf(uint64_t gen) { return SumRows(OfGen(gen), &HealMarkRow::young); }
+
+uint64_t* HealMarkBits() { return Published().marks; }
+uint64_t* HealMarkGrey() { return Published().grey; }
+const HealLogEntry* HealMarkLog(uint64_t c, uint64_t* n) { return HealMarkLogOf(Published().gen, c, n); }
+uint64_t HealMarkLate() { return HealMarkLateOf(Published().gen); }
+uint64_t HealMarkYoungCount() { return HealMarkYoungCountOf(Published().gen); }
 
 bool HealMarkBegin(uint64_t gen) {
-  if (gHealMark.marks == nullptr) PANIC("heal mark: HealMarkBegin before HealMarkSetup");
-  if (gen == 0 || gen <= gHealMark.gen || (gFirstGen != 0 && gen - gFirstGen >= 0xFFFF)) {
-    PANIC("heal mark: a generation not past the last, or 0xFFFF past the first (the young tags would repeat)");
-  }
-  if (gFirstGen == 0) gFirstGen = gen;
-  // HealCycleBegin PANICs unless the last cycle ended and a round followed: no body runs, so the
-  // rows and words below are this thread's alone until the open bit is set.
-  HealStore64(&gHealMark.tams, 0);
-  HealStore64(&gHealMark.arm, 0);
-  gHealMark.gen = gen;
-  for (uint64_t c = 0; c < kHealCpus; ++c) {
-    gHealMarkCpu[c].late_pre = 0;
-    gHealMarkCpu[c].late_dup = 0;
-    gHealMarkCpu[c].young = 0;
-    gHealMarkCpu[c].logn = 0;
-  }
+  HealMarkSet& s = gHealMark.sets[0];
+  if (s.marks == nullptr) PANIC("heal mark: HealMarkBegin before HealMarkSetup");
+  if (gFirstGen != 0) PANIC("heal mark: HealMarkBegin twice (the mark cycle never ends; HealMarkRollover)");
+  if (gen == 0) PANIC("heal mark: HealMarkBegin for generation 0");
+  // HealCycleBegin PANICs unless the last cycle ended and a round followed: no body runs, so set 0
+  // is this thread's alone until the open bit is set.
+  const uint64_t colour = HealLoad64(&gGcPhase) & kColourMask;
+  s.gen = gen;
+  s.tams = 0;
+  s.arm = 0;
+  HealStore64(&s.colour, colour);
   HealCycleDesc d;
   d.lo = gHealMark.sbase;
   d.hi = gHealMark.sbase + gHealMark.mapped;
   d.bases = nullptr;
-  d.marks = gHealMark.marks;
-  d.grey = gHealMark.grey;
+  d.marks = s.marks;
+  d.grey = s.grey;
   d.start = gen;
-  d.good = HealLoad64(&gGcPhase) & kColourMask;
+  d.good = colour;
   d.push = kHealPushMark;
   d.cap = kHealLogEntries;
-  d.logs = gHealMark.logs;
-  return HealCycleBegin(d);
+  d.logs = s.logs;
+  gHealMark.begin_gen = gen;
+  const bool begun = HealCycleBegin(d);
+  gHealMark.begin_gen = 0;
+  if (!begun) {
+    HealStore64(&s.colour, 0);
+    s.gen = 0;
+    return false;
+  }
+  gFirstGen = gen;
+  return true;
+}
+
+void HealMarkRollover(uint64_t gen, uint64_t colour, uint64_t drained_logn, uint64_t drained_greyn) {
+  if (gFirstGen == 0) PANIC("heal mark: HealMarkRollover before HealMarkBegin");
+  HealMarkSet& cur = Published();
+  if (gen != HealLoad64(&cur.gen) + 1 || gen - gFirstGen >= 0xFFFF) {
+    PANIC("heal mark: a rollover not to the next generation, or 0xFFFF past the first (the young tags would repeat)");
+  }
+  const uint64_t phase_colour = HealLoad64(&gGcPhase) & kColourMask;
+  if (colour == 0 || (colour & ~kColourMask) != 0 || (colour & (colour - 1)) != 0 || colour == phase_colour ||
+      colour == HealLoad64(&cur.colour)) {
+    PANIC("heal mark: a rollover colour that is not one fresh colour bit");
+  }
+  // 0. The published set's pushes are exactly the ones the marker drained.
+  if (SumRows(cur, &HealMarkRow::logn) != drained_logn || SumRows(cur, &HealMarkRow::greyn) != drained_greyn) {
+    PANIC("heal mark: the drained count is not the set's pushes (a termination miss)");
+  }
+  cur.final_logn = drained_logn;
+  cur.final_greyn = drained_greyn;
+  // 1. No body that chose the idle set (by a colour two flips old) still runs.
+  if (!Round()) PANIC("heal mark: HealMarkRollover with more than one CPU and no rounds (KRAKEN_SMP_ROUNDS)");
+  // 2. The idle set: its late appends checked, then zeroed and given the generation, its colour last.
+  HealMarkSet& idle = &cur == &gHealMark.sets[0] ? gHealMark.sets[1] : gHealMark.sets[0];
+  if (HealLoad64(&idle.colour) != 0 &&
+      (SumRows(idle, &HealMarkRow::logn) != idle.final_logn || SumRows(idle, &HealMarkRow::greyn) != idle.final_greyn)) {
+    PANIC("heal mark: a push into a set after its generation was drained (a termination miss)");
+  }
+  for (uint64_t w = 0; w < gWords; ++w) {
+    HealStore64(&idle.marks[w], 0);
+    HealStore64(&idle.grey[w], 0);
+  }
+  for (uint64_t c = 0; c < kHealCpus; ++c) idle.rows[c] = HealMarkRow{};
+  idle.final_logn = 0;
+  idle.final_greyn = 0;
+  idle.tams = 0;
+  idle.arm = 0;
+  idle.gen = gen;
+  HealStore64(&idle.colour, colour);  // last: a body that loads the published colour finds the set prepared
 }
 
 void HealMarkTams(uint64_t gen) {
-  if (gen == 0 || gen != gHealMark.gen) PANIC("heal mark: HealMarkTams for a generation that is not the cycle's");
-  HealStore64(&gHealMark.tams, gen);
+  HealMarkSet& s = Published();
+  if (gen == 0 || gen != HealLoad64(&s.gen)) PANIC("heal mark: HealMarkTams for a generation that is not the published colour's set's");
+  HealStore64(&s.tams, gen);
 }
 
-void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups) {
-  // heap_x64's takes, after the group or run is the caller's: the trusted record of the CPU's
-  // block, and the young stamp of every group taken once the TAMS records are armed (an object in
-  // it is allocated after h1c, so young from the group's start).
+void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups, bool is_block) {
+  // heap_x64's takes, after the group or run is the caller's: HeapTakeBlock's (is_block) is the
+  // trusted record of the CPU's block (a run, even of one group, is not); every group taken once the
+  // published set's TAMS records are armed is stamped young (allocated after h1c, young from its start).
   const uint64_t sbase = gHealMark.sbase;
-  if (gHealMark.marks == nullptr) return;  // before HealMarkSetup: no cycle yet, nothing young
+  if (gHealMark.sets[0].marks == nullptr) return;  // before HealMarkSetup: no cycle yet, nothing young
   if (base < sbase || base - sbase >= gHealMark.mapped ||
       (base - sbase) % kBlockBytes != 0 || groups > gHealMark.groups - (base - sbase) / kBlockBytes) {
     PANIC("heal mark: a take that is not whole groups of S");
   }
-  if (groups == 1 && cpu < kHealCpus) HealStore64(&gHealMarkCpu[cpu].block, base);
-  const uint64_t tams = HealLoad64(&gHealMark.tams);
+  if (is_block && groups == 1 && cpu < kHealCpus) HealStore64(&gHealMarkCpu[cpu].block, base);
+  if (gFirstGen == 0) return;  // before HealMarkBegin: no set is published yet
+  const uint64_t colour = HealLoad64(&gGcPhase) & kColourMask;
+  const HealMarkSet* const s = HealMarkSetOfColour(colour);
+  if (s == nullptr) {  // as the push: nothing stamped, recorded, every later trusted entry PANICs
+    HealStore64(&gHealMark.noset, colour | 1);
+    return;
+  }
+  const uint64_t tams = HealLoad64(&s->tams);
   if (tams == 0) return;
   const uint64_t tag = HealMarkTag(tams);
   for (uint64_t g = (base - sbase) / kBlockBytes, k = 0; k < groups; ++k) {
@@ -130,8 +240,16 @@ void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups) {
 }
 
 void HealMarkPlace() {
-  const uint64_t tams = HealLoad64(&gHealMark.tams), c = ThisCpuIndex();
-  if (tams == 0 || c >= kHealCpus) return;
+  const uint64_t c = ThisCpuIndex();
+  if (gFirstGen == 0 || c >= kHealCpus) return;
+  const uint64_t colour = HealLoad64(&gGcPhase) & kColourMask;
+  const HealMarkSet* const s = HealMarkSetOfColour(colour);
+  if (s == nullptr) {
+    HealStore64(&gHealMark.noset, colour | 1);
+    return;
+  }
+  const uint64_t tams = HealLoad64(&s->tams);
+  if (tams == 0) return;
   HealMarkCpu& row = gHealMarkCpu[c];
   if (row.tams_gen == tams) return;
   // The first Place since HealMarkTams (or the marker's round handler): this CPU's TAMS is its
@@ -152,20 +270,13 @@ void HealMarkPlace() {
 }
 
 void HealMarkArm(uint64_t gen) {
-  if (gen == 0 || gen != gHealMark.gen) PANIC("heal mark: HealMarkArm for a generation that is not the cycle's");
-  HealStore64(&gHealMark.arm, gen);
-#if KRAKEN_SMP_ROUNDS
+  HealMarkSet& s = Published();
+  if (gen == 0 || gen != HealLoad64(&s.gen)) PANIC("heal mark: HealMarkArm for a generation that is not the published colour's set's");
+  HealStore64(&s.arm, gen);
   // Bodies run with interrupts masked: after the round none that read the old arm word runs.
-  CpuRound(&HealRoundNop, nullptr);
-#elif !(defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST)
-  // Without rounds only the heal self-test, whose one thread is the only healer, may arm: anywhere
-  // else a body on another CPU could still hold the old arm word (the marker's images have rounds).
-  if (gSetupCpus > 1) PANIC("heal mark: HealMarkArm with more than one CPU and no rounds (KRAKEN_SMP_ROUNDS)");
-#endif
+  if (!Round()) PANIC("heal mark: HealMarkArm with more than one CPU and no rounds (KRAKEN_SMP_ROUNDS)");
 }
 
-void HealMarkDisarm() { HealStore64(&gHealMark.arm, 0); }
-
-uint64_t HealMarkLate() { return SumRows(&HealMarkCpu::late_pre) - SumRows(&HealMarkCpu::late_dup); }
-
-uint64_t HealMarkYoungCount() { return SumRows(&HealMarkCpu::young); }
+void HealMarkDisarm() {
+  for (HealMarkSet& s : gHealMark.sets) HealStore64(&s.arm, 0);
+}

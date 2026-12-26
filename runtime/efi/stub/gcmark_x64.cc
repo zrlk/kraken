@@ -798,7 +798,7 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
   // 4. The record against the heap: every recorded base's header in a region
   // that holds objects (HeapRegionState via IsHeap: a CPU's allocating or
   // allocated block, a run's regions). Read only; the table is the heap's.
-  uint64_t recorded = 0, outside = 0;
+  KRAKEN_RECLAIM_AT_COLLECTION(!kernel_caller, gMarks, gBases, gHeapLo) uint64_t recorded = 0, outside = 0;  // reclaim_x64.h: after the oracle's mark, before the record check
   for (uint64_t w = 0; w < gMapWords; ++w) {
     for (uint64_t m = OrdLoad64(&gBases[w]); m != 0; m &= m - 1) {
       uint64_t hdr = gHeapLo + 8 * (64 * w + __builtin_ctzll(m));
@@ -923,7 +923,7 @@ static void SccGcVerifyAt(int slot, int nargs, const uint64_t* args) {
   const uint64_t rflags = GcLock();
   // GC_VERIFY_EVERY=N (build.sh): collect at every Nth call only.
   static uint64_t calls;
-  if (++calls % KRAKEN_GC_VERIFY_EVERY != 0) {
+  if (++calls % KRAKEN_GC_VERIFY_EVERY != 0 && !KRAKEN_RECLAIM_DEMAND()) {  // GC_RECLAIM_TEST: or an armed list waits
     GcUnlock(rflags);
     return;
   }

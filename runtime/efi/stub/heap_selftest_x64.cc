@@ -69,6 +69,19 @@
  *   CPUs hold) must still be placed (the free groups' holes never bound the
  *   largest object below the budget at 2 x HEAP_MB of S), then reclaimed.
  *   HEAP_NEG=credit_twice: one group credited a second time: the PANIC.
+ *   HEAP_DIRTY_CHECK=1 (with it): every object a fill makes is checked zero
+ *   in every word (a run: all of its groups) and then written whole with a
+ *   pattern of its cycle, so a group reused without a full zeroing shows
+ *   nonzero words; the heap's dirty-path counters are printed, their sums
+ *   checked (dirty_zeroed = dirty_block + dirty_run, cas_lost = take_cas_lost
+ *   + run_refused), both dirty paths must have run, and the cycle at which
+ *   the zeroed groups first ran out is reported (qemu_smoke --heap-dirty-check).
+ *   Its NEGs (heap_x64.h): skip_zero_block, skip_zero_run, zero_first_page,
+ *   dirty_as_zeroed must each fail that whole-object check (or PANIC).
+ * - HEAP_TAKE_WAIT=1 [HEAP_SAME_HINT=1]: also Take's CAS lost at least
+ *   once; HEAP_NEG=take_store_not_cas (with both) must break the stress.
+ * - HEAP_NEG=cpu_oob / cpu_other: after the wakeup, a block call naming
+ *   another CPU: the PANIC.
  * - HEAP_NEG=heap_remap: after the setup hash, remap S's first 2 MiB page to
  *   another frame (a second Map2MPage site, as an errant writer would be):
  *   the entries check must FAIL (and the writer-site gate must refuse the tree).
@@ -291,6 +304,17 @@ void HeapSelfTestJobs() {
 void HeapSelfTestAfterWakeup() {
   gHashWake = HashS();
   gWakeTaken = true;
+#if defined(KRAKEN_HEAP_NEG_cpu_oob) || defined(KRAKEN_HEAP_NEG_cpu_other)
+  // HEAP_NEG=cpu_oob / cpu_other: a block call naming CPU kMaxCpus (outside
+  // gPer) / the next CPU (smp >= 2); HeapTakeBlock must PANIC first.
+  DisplayString("heap test: a block call naming another CPU\n");
+#if defined(KRAKEN_HEAP_NEG_cpu_oob)
+  (void)HeapTakeBlock(kMaxCpus);
+#else
+  (void)HeapTakeBlock((ThisCpuIndex() + 1) % gCpuCount);
+#endif
+  DisplayString("heap test: the block call returned (no PANIC)\n");
+#endif
 }
 
 #if defined(KRAKEN_HEAP_MAXRUN)
@@ -642,6 +666,15 @@ void HeapSelfTestEnd() {
            !HeapMapArgsOk(s + m, kHeapPageBytes));
   Line("bytes made never pass HEAP_MB (one CPU storms to half, then every CPU to the heap abort)",
        storm_done && storm_objs != 0 && stress_bytes + storm <= used);
+#if defined(KRAKEN_HEAP_TAKE_WAIT)
+  // HEAP_TAKE_WAIT: Take's CAS retry seen (the stress's and the storm's takes).
+  uint64_t tcl = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) tcl += HeapCountsOf(c).take_cas_lost;
+  DisplayString("heap test: take cas lost ");
+  DisplayUint64(tcl);
+  DisplayString("\n");
+  Line("the take's CAS lost to another CPU at least once", tcl != 0);
+#endif
 }
 
 #if defined(KRAKEN_HEAP_RELEASE)
@@ -659,6 +692,12 @@ struct alignas(64) RelCpu {
   uint64_t done, made, objs, nonzero, overflow, first_block;
 };
 RelCpu gRelCpu[kMaxCpus];
+#if defined(KRAKEN_HEAP_DIRTY_CHECK)
+struct alignas(64) DzCpu {
+  uint64_t words, nonzero;  // words checked, nonzero among them
+};
+DzCpu gDzCpu[kMaxCpus];
+#endif
 
 void RelPush(uint64_t base, uint64_t groups, uint64_t run_bytes) {
   const uint32_t cpu = ThisCpuIndex();
@@ -681,7 +720,13 @@ void RelFill(uint32_t cycle) {
   for (uint64_t x = 0x51ED2701A5F0C3B5ULL * (cpu + 1) + cycle;;) {
     x = x * 6364136223846793005ULL + 1442695040888963407ULL;
     uint64_t a = 0, b = 0;
+#if defined(KRAKEN_HEAP_DIRTY_CHECK)
+    bool run = false;
+#endif
     if ((x >> 20) % 32 == 31) {
+#if defined(KRAKEN_HEAP_DIRTY_CHECK)
+      run = true;
+#endif
       b = (x >> 40) % 2 == 0 ? kRunThreshold + 16 : kBlockBytes + 16;  // a run of one group, or of two
       a = HeapCpuRun(b);
       if (a != 0) RelPush(a, (b + kBlockBytes - 1) / kBlockBytes, b);
@@ -693,8 +738,19 @@ void RelFill(uint32_t cycle) {
     }
     if (a == 0) break;
     uint64_t* w = reinterpret_cast<uint64_t*>(a);
+#if defined(KRAKEN_HEAP_DIRTY_CHECK)
+    // A run is whole groups: its every byte, not only the b asked for.
+    const uint64_t span = run ? (b + kBlockBytes - 1) / kBlockBytes * kBlockBytes : b;
+    uint64_t nz = 0;
+    for (uint64_t j = 0; j < span / 8; ++j) nz += w[j] != 0;
+    gDzCpu[cpu].words += span / 8;
+    gDzCpu[cpu].nonzero += nz;
+#endif
     if (w[0] != 0) ++nonzero;
     w[0] = Stamp(cpu, objs & 0xFFFF, 0);
+#if defined(KRAKEN_HEAP_DIRTY_CHECK)
+    for (uint64_t j = 1; j < span / 8; ++j) w[j] = 0xA5A5A5A5A5A5A5A5ULL ^ cycle;
+#endif
     made += b;
     ++objs;
   }
@@ -744,6 +800,9 @@ void ReleaseRow() {
   bool all_done = true, exact = true, states = true, charges = true, words = true, sums = true, refill = true;
   bool refusals = true;
   uint64_t made1 = 0, groups_all = 0, entries_all = 0, credited_all = 0, overflow = 0;
+#if defined(KRAKEN_HEAP_DIRTY_CHECK)
+  uint64_t dz_cycle = 0, dz_zeroed = 0;  // the first cycle whose fill took a dirty block; free zeroed groups then
+#endif
   for (uint32_t k = 1; k <= kRelCycles; ++k) {
     OrdStore64(&gRelN, 0);
     OrdStore64(&gRelGo, k);
@@ -759,6 +818,16 @@ void ReleaseRow() {
       gRelWord0[c] = HeapBudgetChargeOf(c);
     }
     if (k == 1) made1 = made; else refill = refill && 2 * made >= made1;
+#if defined(KRAKEN_HEAP_DIRTY_CHECK)
+    if (dz_cycle == 0) {
+      uint64_t db = 0;
+      for (uint32_t c = 0; c < gCpuCount; ++c) db += HeapCountsOf(c).dirty_block;
+      if (db != 0) {
+        dz_cycle = k;
+        for (uint64_t g = 0; g < HeapMappedBytes() / kBlockBytes; ++g) dz_zeroed += HeapRegionState(s + g * kBlockBytes) == kRegFreeZeroed;
+      }
+    }
+#endif
     const uint64_t taken = OrdLoad64(&gRelN), n = taken < kRelMax ? taken : kRelMax;
     const uint64_t sum0 = HeapBudgetSum();
     uint64_t groups = 0, credited = 0;
@@ -863,6 +932,30 @@ void ReleaseRow() {
   Line("released groups taken again, every object made zero", dirty != 0 && nonzero == 0);
   Line("a run of the budget's whole room still placed after the cycles",
        big != 0 && big_groups == (room + kBlockBytes - 1) / kBlockBytes);
+#if defined(KRAKEN_HEAP_DIRTY_CHECK)
+  HeapCounts t = {};
+  uint64_t dz_words = 0, nzw = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    const HeapCounts n = HeapCountsOf(c);
+    t.dirty_zeroed += n.dirty_zeroed; t.dirty_block += n.dirty_block; t.dirty_run += n.dirty_run;
+    t.cas_lost += n.cas_lost; t.take_cas_lost += n.take_cas_lost; t.run_refused += n.run_refused;
+    t.rollback_zeroed += n.rollback_zeroed; t.rollback_dirty += n.rollback_dirty;
+    dz_words += gDzCpu[c].words;
+    nzw += gDzCpu[c].nonzero;
+  }
+  const uint64_t v[] = {dz_words, nzw, t.dirty_block, t.dirty_run, t.dirty_zeroed, t.take_cas_lost, t.run_refused, t.cas_lost,
+                        t.rollback_zeroed, t.rollback_dirty, dz_cycle, dz_zeroed};
+  const char* const name[] = {"heap test: dirty check: words checked ", ", nonzero ", ", dirty block ", ", dirty run ",
+                              " (zeroed ", "), take cas lost ", ", run refused ", " (cas lost ", "), rollback zeroed ",
+                              ", rollback dirty ", ", zeroed exhausted at cycle ", " (free zeroed groups then "};
+  for (uint32_t i = 0; i < 12; ++i) { DisplayString(name[i]); DisplayUint64(v[i]); }
+  DisplayString(")\n");
+  Line("every object made zero in every word, its groups whole for a run", dz_words != 0 && nzw == 0);
+  Line("the dirty and lost-CAS splits add up to their sums",
+       t.dirty_zeroed == t.dirty_block + t.dirty_run && t.cas_lost == t.take_cas_lost + t.run_refused);
+  Line("dirty groups taken by a block and by a run, after the zeroed groups ran out",
+       t.dirty_block != 0 && t.dirty_run != 0 && dz_cycle != 0);
+#endif
 }
 
 }  // namespace
