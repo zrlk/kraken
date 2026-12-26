@@ -5826,7 +5826,7 @@ e41480ba8d23aece484b08e2c58a74f1  Spike/Test/MapsX64Test.lean
 0369bc8c8b5987dc6e54a9e7a8815574  WeakCore/SceCli.lean
 c969f3e5af6392d3b9e11e30cb8a4972  runtime/efi/stub/entry.asm
 1e0c33bab0d5ce67c38046473d628cb5  runtime/efi/stub/gctab_x64.cc
-897841f7b6bd93370abc5c06d28415c4  runtime/efi/stub/heal_mark_x64.cc
+a961e2b2b6436c1e50ddd565664e2e92  runtime/efi/stub/heal_mark_x64.cc
 079b9a1b0717a431072139528b9e587a  runtime/efi/stub/heal_mark_x64.h
 3540d32d9c262e3b107fcc3d30a8a134  runtime/efi/stub/heal_ord_x64.asm
 1b4e2a79d85eb480b354c5217c6b951d  runtime/efi/stub/heal_ord_x64.h

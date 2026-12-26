@@ -11,8 +11,8 @@ set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); LD_SCRIPT=$D/../../../../Scc/Test/rtl/board/raw.ld
 echo "40b9cd3c8dae028936045b94bd8f8a19  $LD_SCRIPT" | md5sum -c --quiet - ||
   { echo "$0: $LD_SCRIPT is not the pinned link script" >&2; exit 1; }
-UNITS="lvbloop2k lvbloop cas_ptr spawni"
-SRC_lvbloop2k=lvbloop2k.w; SRC_lvbloop=lvbloop.w; SRC_cas_ptr=cas_ptr.w; SRC_spawni=spawni.w
+UNITS="lvbloop2k lvbloop cas_ptr spawni retain"
+SRC_lvbloop2k=lvbloop2k.w; SRC_lvbloop=lvbloop.w; SRC_cas_ptr=cas_ptr.w; SRC_spawni=spawni.w; SRC_retain=retain.w
 link() { (cd "$1" && as -o raw.o raw.s && ld -static -T "$LD_SCRIPT" -z max-page-size=65536 -z noexecstack -o raw raw.o && rm -f raw.o); }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 if [ "${1:-}" = --check ]; then

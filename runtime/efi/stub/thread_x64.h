@@ -972,4 +972,19 @@ void Kr3InPickOrSelf(const struct Cpu& c, uint64_t on);
 #ifndef KRAKEN_HEAP_JOBS
 #define KRAKEN_HEAP_JOBS()
 #endif
+// DTIME_NICWAKE (build.sh; drive_timing_x64.cc): the unit's line bracketed at its dispatch
+// (stub_x64.cc InterruptStub) and named at its bind (line_x64.cc, the rebind).
+#if defined(KRAKEN_DTIME_NICWAKE) && KRAKEN_DTIME_NICWAKE
+struct LineSlot;
+bool DtNicDispatch(uint64_t vector);
+void DtNicBind(LineSlot* s, uint64_t code);
+void DtNicReport();
+#define KRAKEN_DT_NIC_DISPATCH(v) DtNicDispatch(v)
+#define KRAKEN_DT_NIC_BIND(s, code) DtNicBind(s, code);
+#define KRAKEN_DT_NIC_REPORT() DtNicReport();
+#else
+#define KRAKEN_DT_NIC_DISPATCH(v) IrqDispatch(v)
+#define KRAKEN_DT_NIC_BIND(s, code)
+#define KRAKEN_DT_NIC_REPORT()
+#endif
 #endif  // KRAKEN_EFI_THREAD_X64_H_

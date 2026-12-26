@@ -13,13 +13,14 @@ and the longest delay any thread sees, with the run queues full.
 - Exit status 15 (`qemu_smoke.py --unit-out '' --unit-end exit:15`).
 
 ## Texts
-`phscale.w.in` is the source. `mk.sh` writes three texts from it; only the three constants differ:
+`phscale.w.in` is the source. `mk.sh` writes four texts from it; only the three constants differ:
 
 | text | threads | rounds | warmIters | QEMU memory |
 |---|---|---|---|---|
 | `phscale_e2` | 100 | 60 | 20000 | default (256M) |
 | `phscale_e4` | 10000 | 6 | 2000 | `--mem 512M` |
 | `phscale_3e4` | 30000 | 2 | 2000 | `--mem 1G` |
+| `phscale_e4l` | 10000 | 600 | 2000 | `--mem 512M` |
 
 **Thread cap.** Each live thread holds a 4 KiB TCB slot and a first stack of 16 KiB from the stack pool
 (512 MiB), so at most 32768 threads can be live at once; stack growth lowers that ("≤32 768").
@@ -41,7 +42,8 @@ pinned link script, md5 40b9cd3c), as for the dtime unit.
 
 sha256: `phscale_e2` 929d1c995869310958bcc943244b143014dac8148765ff5543dfed1f455105fb,
 `phscale_e4` eaca857782ae3662d3e53088e15b8355703a7362e55f27d1d812911e21eb6a78,
-`phscale_3e4` da632855bca4a8851b0ed755d611c7cfcfa9b6af53e1e4f7d515f3fd55ba039a (the linked file
+`phscale_3e4` da632855bca4a8851b0ed755d611c7cfcfa9b6af53e1e4f7d515f3fd55ba039a, `phscale_e4l`
+a48daa04b4d7bf40130eeb993beee0565d2e84b4eecb3da7fb712f5b5c94330b (the linked file
 names its object file, so a rename changes the bytes and not the code).
 
 ## Images and rows
@@ -51,3 +53,7 @@ the flips fall while the workers run. Run with
 `qemu_smoke.py x64 --drive|--drive-in-cycle [--phase-eager] --phase --phase-scale --phase-flips F --phase-flip-us U --unit-out '' --unit-end exit:15 --mem M --smp S`.
 PASS means every flip completes with no PANIC (the --phase checks) and the "phase scale:" lines are consistent
 (every flip timed, each histogram summing to its count). The numbers are printed, never judged.
+
+`phscale_e4l` (a long run on real clocks: about 8 s on a 4-core board, thousands of flips) was compiled with the scc of
+commit `c9ad04dbd` (`scc-x64` sha256 `b21df78b825bf201f40f81dee0c9de2c0bdc5111a9b3da604048bd4b7e4fff12`), which compiles
+`phscale_e4.w` to the committed `phscale_e4.s` byte for byte. Under TCG it does not finish in a practical time.

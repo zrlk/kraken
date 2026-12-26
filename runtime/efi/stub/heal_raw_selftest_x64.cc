@@ -467,6 +467,16 @@ void HealMarkSelfTest(uint64_t good, uint64_t bad) {
   const bool r3b = LogNOf(rg2) == 1 && MarkBitIn(rg2, o1) == 1;  // nothing reset after the publish
   const bool hr4 = heal(15, oy);  // young in rg1, old in rg2
   const bool r4 = hr4 && MarkBitIn(rg2, oy) == 1 && LogNOf(rg2) == 2;
+  // r6: the first Place of rg2 while this CPU holds no block (cursor 0, as after a retire and a refused take) stamps
+  // nothing on its stale record gy, so a later take of gy (HealMarkTake, as another CPU's) stamps it young from its start.
+  AllocBlock* const b6 = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  const uint64_t cur6 = OrdLoad64(&b6->cur), oz = gy + 48, young6 = HealMarkYoungCountOf(rg2);
+  OrdStore64(&b6->cur, 0);
+  HealMarkPlace();  // rg2's first Place on this CPU (masked since fr): its record is still gy
+  OrdStore64(&b6->cur, cur6);
+  HealMarkTake(ThisCpuIndex(), gy, 1, false);  // gy retaken after HealMarkTams(rg2), not as this CPU's block
+  const bool hr6 = gy != 0 && heal(18, oz);
+  const bool r6 = hr6 && MarkBitIn(rg2, oz) == 0 && HealMarkYoungCountOf(rg2) == young6 + 1;
   IrqRestore(fr);
   Check("r1 a rollover before its publish: the heal uses the published colour's set (a dup there), the new set untouched", r1);
   Check("r2 after the publish the heal pushes into the new set (bit, log), the old set unchanged; young there by its own gen", r2 && r2y);
@@ -479,6 +489,7 @@ void HealMarkSelfTest(uint64_t good, uint64_t bad) {
   DisplayUint64(young5);
   DisplayString("\n");
   Check("r5 a one-group run taken before HealMarkTams is not the CPU's block: an object bumped in the open block after the TAMS record is young", r5);
+  Check("r6 a Place while the CPU holds no block stamps nothing on its stale record: that group taken after HealMarkTams is young from its start", r6);
 #if defined(KRAKEN_HEAL_FAULT) && KRAKEN_HEAL_FAULT >= 12
   {
     // The mark probes (HEAL_FAULT 12-14): each must end in heal_mark_x64.cc's PANIC.

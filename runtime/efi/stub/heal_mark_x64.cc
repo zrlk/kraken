@@ -263,10 +263,10 @@ void HealMarkPlace() {
   if ((HealLoad64(y) >> 48) == HealMarkTag(tams)) return;
   const AllocBlock* b = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   const uint64_t cur = HealLoad64(&b->cur);
-  // A cursor outside the block gives the block's end: nothing in it young (the FAIL direction).
+  // A cursor outside the block: the CPU holds no block now (a refused take after a retire); nothing.
   // A cursor inside it but below the true one is not detected here: the cursor word is the only
   // record of it (heap_x64.h, AllocBlock); HeapBlockOk bounds it, nothing orders it.
-  HealStore64(y, HealMarkTag(tams) << 48 | (cur >= start && cur <= start + kBlockBytes ? cur : start + kBlockBytes));
+  if (cur >= start && cur <= start + kBlockBytes) HealStore64(y, HealMarkTag(tams) << 48 | cur);
 }
 
 void HealMarkArm(uint64_t gen) {

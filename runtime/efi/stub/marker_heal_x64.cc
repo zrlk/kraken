@@ -42,7 +42,7 @@ namespace {
 
 struct MarkHealCounts {
   uint64_t flips, drained_log, drained_grey, adopt_refused, fields, fields_lost, roots, tcb_words, census_objects,
-      stale_fields, stale_envs;
+      stale_fields, stale_envs, stale_roots, srcmap;
 };
 MarkHealCounts gN;  // Xadd64 only
 
@@ -67,7 +67,7 @@ uint64_t HealPushesNow() {
 uint64_t ColourOfRef(uint64_t v) {
   if ((v >> 47) != 0) return 0;
   const uint64_t c = v & kColourMask, b = v & ~kColourMask;
-  if (c == 0 || b < gSBase + 8 || b - gSBase > gWords * 64 * 8) return 0;
+  if (c == 0 || b < gSBase + 8 || b - gSBase >= gWords * 64 * 8) return 0;
   return c;
 }
 
@@ -238,7 +238,7 @@ void MarkHealField(uint64_t* p, uint64_t v, TraceResult r) {
 #endif
 }
 
-void MarkHealRoot(SccTcb* t, const SccGcThreadRegs& r, uint64_t* where) {
+void MarkHealRoot(SccTcb* t, const SccGcThreadRegs& r, uint64_t* where) { MarkHealStaleCheck(*where);
 #if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 11  // MARKER_NEG=no_root_recolour
   (void)t, (void)r, (void)where;
 #else
@@ -256,7 +256,7 @@ void MarkHealRoot(SccTcb* t, const SccGcThreadRegs& r, uint64_t* where) {
 #endif
 }
 
-void MarkHealTcb(SccTcb* t) {
+void MarkHealTcb(SccTcb* t) { MarkHealStaleTcb(t);
 #if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 11
   (void)t;
 #else
@@ -307,9 +307,59 @@ void MarkHealReport() {
   DisplayString(" stale fields ");
   DisplayUint64(OrdLoad64(&n.stale_fields));
   DisplayString(" envs ");
-  DisplayUint64(OrdLoad64(&n.stale_envs));
+  DisplayUint64(OrdLoad64(&n.stale_envs)); MarkHealReportStale();
   DisplayString("\n");
   if (OrdLoad64(&n.adopt_refused) != 0) PANIC("marker: a heal push the marker could not adopt");
+  if (OrdLoad64(&n.stale_roots) != 0) PANIC("marker: a root kept the colour two generations old (not recoloured)");
+}
+
+// Appended below every existing line (no PANIC line above moves). Declared in mark_x64.h.
+
+// (b) checked at the walk, before any recolour (and in MARKER_NEG=no_root_recolour's image too): the
+// walk before recoloured each of the thread's roots to colour(g - 1), and a word the thread got since
+// came from a load (the heal: colour(g - 1) or colour(g)), an allocation or the kernel, or is a referent
+// walk g - 1 did not mark (refused or late: counted elsewhere, so not judged here). So a coloured root to
+// a marked old object (Stale's set) carries colour(g) or colour(g - 1); the third colour is one the walk
+// before left (counted). Called after the walk's Root()/MarkObject of the same word, so a reachable old
+// referent Peeks kTraceOld here.
+// colour(g - 1) comes from colour(g) (the rotation), not from gPrev2, which MarkHealFlip stores after
+// PhasePublish. Before the first MarkFlip gColour is 0: nothing to check. At g = 1, colour(0) is the boot colour.
+void MarkHealStaleCheck(uint64_t v) {
+  const uint64_t c0 = OrdLoad64(&gColour), vc = ColourOfRef(v);
+  if (c0 == 0 || vc == 0 || vc == c0) return;
+  const uint64_t k = static_cast<uint64_t>(__builtin_ctzll(c0)) - kColourShift;
+  if (vc == uint64_t{1} << (kColourShift + (k + 2) % 3) || MarkPeek(v) != kTraceOld) return;
+  Count(&MarkHealCounts::stale_roots);
+}
+
+// The TCB words MarkHealTcb recolours: a never-run thread's spawn words, a yield's results.
+void MarkHealStaleTcb(SccTcb* t) {
+  const GprBlock& g = t->gprs;
+  if (t->saved == kSavedFull) {
+    const uint64_t w[6] = {g.rdi, g.rsi, g.rdx, g.rcx, g.r8, g.r9};
+    for (uint64_t v : w) MarkHealStaleCheck(v);
+  } else if (t->saved == kSavedAtYield) {
+    const uint64_t w[3] = {g.rax, g.rdx, g.rcx};
+    for (uint64_t v : w) MarkHealStaleCheck(v);
+  }
+}
+
+// Each walked thread's register source map (MarkHealRoot's write-back target) against MarkRegsOf's
+// copy: a register Source() names must hold exactly the TCB word it names (MARKER_NEG=no_source_map
+// names the TCB's rbp and rsp for a thread in morestack, where MarkRegsOf synthesized them).
+void MarkHealSrcmap(SccTcb* t, const SccGcThreadRegs& r) {
+  for (uint64_t i = 0; i < 16; ++i) {
+    const uint64_t* const src = Source(t, r, i);
+    if (src != nullptr && *src != r.gpr[i]) PANIC("marker: the register source map disagrees with the TCB");
+  }
+  Count(&MarkHealCounts::srcmap);
+}
+
+void MarkHealReportStale() {
+  DisplayString(" roots ");
+  DisplayUint64(OrdLoad64(&gN.stale_roots));
+  DisplayString("; source maps checked ");
+  DisplayUint64(OrdLoad64(&gN.srcmap));
 }
 
 #if defined(KRAKEN_GC_VERIFY) && KRAKEN_GC_VERIFY && defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS

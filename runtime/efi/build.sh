@@ -883,6 +883,16 @@
 #         wake line (qemu_smoke.py --dtime-line). DTIME_LINE_NEG=no_mark (with
 #         DTIME_LINE=1; -dlineneg1): the handler's unpark skips the wake mark, so
 #         a row with --dtime-min-wakes must FAIL.
+# DTIME_NICWAKE=1 (x64; with DRIVE_TIMING=1, RAW_UNIT_START=rtl8168 and
+#         RAW_UNIT_LINES=1; not with DTIME_LINE, PARK_TEST_TICKS or LINE_SELFTEST;
+#         -dnic, after -dline's place): the wake-to-run row's NIC source
+#         (drive_timing_x64.cc DtNicDispatch): the unit's line (its first rebind
+#         with a handler; the binder is the driver) bracketed at each dispatch, and
+#         the driver's wake marked when that dispatch's handler unparked it on its
+#         home; "dtime: nic dispatches ..." follows the wake line (qemu_smoke.py
+#         --dtime-nicwake). DTIME_NICWAKE_NEG=no_mark (with DTIME_NICWAKE=1;
+#         -dnicneg1): the dispatches are classed but no wake is marked, so a row
+#         with --dtime-min-wakes must FAIL.
 # DTIME_SPLIT=1 (x64; with DRIVE_TIMING=1; -dsplit, after -dline): a diagnostic
 #         image (its totals are not of record: the control below lengthens each
 #         decision): every lookup on the drive's path timed by its site, the
@@ -2633,6 +2643,18 @@ fi
 if [ "$DTIME_LINE_NEG_N" != 0 ] && [ "$DTIME_LINE" != 1 ]; then
   echo "DTIME_LINE_NEG goes with DTIME_LINE=1" >&2; exit 2
 fi
+DTIME_NICWAKE=${DTIME_NICWAKE:-0}
+case "$DTIME_NICWAKE" in 0|1) ;; *) echo "DTIME_NICWAKE: 0 or 1, not $DTIME_NICWAKE" >&2; exit 2 ;; esac
+DTIME_NICWAKE_NEG=${DTIME_NICWAKE_NEG:-none}
+case "$DTIME_NICWAKE_NEG" in none) DTIME_NICWAKE_NEG_N=0 ;; no_mark) DTIME_NICWAKE_NEG_N=1 ;;
+  *) echo "DTIME_NICWAKE_NEG: none or no_mark, not $DTIME_NICWAKE_NEG" >&2; exit 2 ;; esac
+if [ "$DTIME_NICWAKE" = 1 ] && { [ "$DRIVE_TIMING" != 1 ] || [ "$RAW_UNIT_START" != rtl8168 ] || [ "${RAW_UNIT_LINES:-0}" != 1 ] ||
+                                  [ "$DTIME_LINE" = 1 ] || [ "${PARK_TEST_TICKS:-0}" != 0 ] || [ "${LINE_SELFTEST:-0}" != 0 ]; }; then
+  echo "DTIME_NICWAKE=1 goes with DRIVE_TIMING=1, RAW_UNIT_START=rtl8168 and RAW_UNIT_LINES=1, without DTIME_LINE, PARK_TEST_TICKS or LINE_SELFTEST" >&2; exit 2
+fi
+if [ "$DTIME_NICWAKE_NEG_N" != 0 ] && [ "$DTIME_NICWAKE" != 1 ]; then
+  echo "DTIME_NICWAKE_NEG goes with DTIME_NICWAKE=1" >&2; exit 2
+fi
 DTIME_SPLIT=${DTIME_SPLIT:-0}
 case "$DTIME_SPLIT" in 0|1) ;; *) echo "DTIME_SPLIT: 0 or 1, not $DTIME_SPLIT" >&2; exit 2 ;; esac
 if [ "$DTIME_SPLIT" = 1 ] && [ "$DRIVE_TIMING" != 1 ]; then
@@ -3856,6 +3878,14 @@ isa_config() {
         if [ "$DTIME_LINE_NEG_N" != 0 ]; then
           d=$d-dlineneg$DTIME_LINE_NEG_N
           cflags+=("-DKRAKEN_DTIME_LINE_TEST_NEG=$DTIME_LINE_NEG_N")
+        fi
+      fi
+      if [ "$DTIME_NICWAKE" = 1 ]; then
+        d=$d-dnic
+        cflags+=("-DKRAKEN_DTIME_NICWAKE=1")
+        if [ "$DTIME_NICWAKE_NEG_N" != 0 ]; then
+          d=$d-dnicneg$DTIME_NICWAKE_NEG_N
+          cflags+=("-DKRAKEN_DTIME_NICWAKE_NEG=$DTIME_NICWAKE_NEG_N")
         fi
       fi
       if [ "$DTIME_SPLIT" = 1 ]; then

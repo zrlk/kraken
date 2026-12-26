@@ -2048,7 +2048,7 @@ extern "C" bool InterruptStub(uint64_t vector) { KRAKEN_DT_IRQ() KRAKEN_RSEQ_TES
     if (!kTickHook) gCpus[index].timer_armed = 0;
     ThreadTimerExpire();
     return true;
-  } else if (vector > 32 && (KRAKEN_SMP_VECTOR_OR(vector) IrqDispatch(vector))) {
+  } else if (vector > 32 && (KRAKEN_SMP_VECTOR_OR(vector) KRAKEN_DT_NIC_DISPATCH(vector))) {
     // A registered vector (irq_x64.h) or an IPI (smp_x64.cc): the EOI after its handler.
     return true;
   } else if (vector > 32) {

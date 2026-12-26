@@ -787,6 +787,14 @@ DTIME_LINE = False
 # --dtime-line-neg (with --dtime-line): DTIME_LINE_NEG=no_mark's image (-dlineneg1): no wake is measured, so a
 # row with --dtime-min-wakes must FAIL.
 DTIME_LINE_NEG = False
+# --dtime-nicwake: DTIME_NICWAKE=1's image (-dnic, after -dline's place; build.sh): the wake comes from the unit's
+# NIC line (drive_timing_x64.cc DtNicDispatch); one more line, "dtime: nic dispatches N, marked M, already A, not
+# blocked B, no unpark U, off home H, cross handler wakes X", with M + A + B + U + H == N, H == 0, X == 0 (every
+# NIC dispatch on the driver's home; no handler unpark across CPUs) and the wakes measured == M (each marked
+# dispatch is one wake). --dtime-nicwake-neg (with --dtime-nicwake): DTIME_NICWAKE_NEG=no_mark's image (-dnicneg1):
+# the dispatches are classed but no wake is marked (wakes 0), so a row with --dtime-min-wakes must FAIL.
+DTIME_NICWAKE = False
+DTIME_NICWAKE_NEG = False
 # --dtime-split (with --drive-timing): DTIME_SPLIT=1's image (-dsplit, after -dline; build.sh), a diagnostic one:
 # eleven more parts (DTIME_SPLIT_PARTS) and "KRAKEN DTIME SPLIT SUMMARY: ..." after the dtime lines. Checked: the
 # shallow and deep totals add up to drive total and immediate total, the run-to-stop split to the stops and its
@@ -951,6 +959,15 @@ def dtime_check(serial):
               taken is not None and int(taken.group(1), 16) == lruns)
     else:
         ok = ok and lk is None
+    nic = re.search(r"^dtime: nic dispatches ([0-9a-f]+), marked ([0-9a-f]+), already ([0-9a-f]+), not blocked "
+                    r"([0-9a-f]+), no unpark ([0-9a-f]+), off home ([0-9a-f]+), cross handler wakes ([0-9a-f]+)$",
+                    serial, re.M)
+    if DTIME_NICWAKE:
+        nv = [int(nic.group(k), 16) for k in range(1, 8)] if nic else [0, 0, 0, 0, 0, 1, 1]
+        ok = (ok and nic is not None and sum(nv[1:6]) == nv[0] and nv[5] == 0 and nv[6] == 0 and
+              wakes == (0 if DTIME_NICWAKE_NEG else nv[1]))
+    else:
+        ok = ok and nic is None
     summ = re.search(r"^KRAKEN DTIME SPLIT SUMMARY: lookup p99\.9 decision ([0-9a-f]+) / stop ([0-9a-f]+) / "
                      r"save ([0-9a-f]+) / control ([0-9a-f]+) \(hex ticks\), untimed ([0-9a-f]+)$", serial, re.M)
     if DTIME_SPLIT:
@@ -1007,6 +1024,8 @@ def dtime_check(serial):
                   % (int(ws.group(1), 16), int(ws.group(2), 16), ws.group(3), int(ws.group(4), 16),
                      int(ws.group(5), 16), int(ws.group(6), 16))]
     lines += rd_lines
+    if nic is not None:
+        lines += [nic.group(0)]
     if summ is not None:
         lines += [summ.group(0)]
     if dw is not None:
@@ -1882,6 +1901,7 @@ def image_dir(isa, nic):
                         ("-sched" if SCHED_DRIVE else "") + {0: "", 1: "-wdkspin", 2: "-wdkspin2"}[SCHED_WD_KSPIN] +
                         ("-slice%d" % SLICE_US if SLICE_US != 1000 else "") + ("-dtime" if DRIVE_TIMING else "") +
                         ("-dline" if DTIME_LINE else "") + ("-dlineneg1" if DTIME_LINE_NEG else "") +
+                        ("-dnic" if DTIME_NICWAKE else "") + ("-dnicneg1" if DTIME_NICWAKE_NEG else "") +
                         ("-dsplit" if DTIME_SPLIT else "") + ("-dsplitneg1" if DTIME_SPLIT_NEG else "") +
                         ("-ddepth" if DTIME_DEPTH else "") +
                         ("-dredrive" if DTIME_REDRIVE else "") + ("-dredriveneg1" if DTIME_REDRIVE_NEG else "") + ("-dplace" if DTIME_PLACE else "") +
@@ -1912,7 +1932,7 @@ def image_dir(isa, nic):
                         ("-phrfneg-" + PHASE_RF_NEG if PHASE_RF_NEG else "") +
                         ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") + ("-phcol" if PHASE_COLOURS else "") +
                         ("-phcolneg-" + PHASE_COLOURS_NEG if PHASE_COLOURS_NEG else "") +
-                        {0: "", 1: "-gcmarker", 2: "-gcmarkert"}[GC_MARKER_TEST] + ("-mkneg%d" % MARKER_NEG if MARKER_NEG else "") + ("-rcl" if RECLAIM else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
+                        {0: "", 1: "-gcmarker", 2: "-gcmarkert"}[GC_MARKER_TEST] + ("-rcl" if RECLAIM else "") + ("-mkneg%d" % MARKER_NEG if MARKER_NEG else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
                         ("-gclmneg" if GC_LOADMAPS_NEG else "") + ("-loadbumpneg" if LOAD_BUMP_NEG else "") + ("-domgcbumpneg" if DOMGC_BUMP_NEG else "") + ("-nodomneg26" if KABI_NODOM_NEG else "") +
                         ("-pairsuse" if GC_PAIRS_USE_TEST else "") +
                         ("-msneg%d" % MS_NEG if MS_NEG else "") + ("-mstest%d" % MS_TEST if MS_TEST else "") +
@@ -4460,10 +4480,11 @@ HEAL_RAW_MARK_CHECKS = [
     "r3b HealMarkTams after the publish resets nothing: the appended entry and its bit stay",
     "r4 an object young in the previous generation is old in this one and pushes",
     "r5 a one-group run taken before HealMarkTams is not the CPU's block: an object bumped in the open block after the TAMS record is young",
+    "r6 a Place while the CPU holds no block stamps nothing on its stale record: that group taken after HealMarkTams is young from its start",
     "m7 a mark descriptor that is not heal_mark's own is refused, counted, nothing published",
 ]
-# --heal-fault 12-14 with --gc-marker-image --heal-test: the mark probe after r5 and heal_mark_x64.cc's PANIC
-# (the checks through r5 all ok, then the probe's line, the PANIC, and never the probe's return).
+# --heal-fault 12-14 with --gc-marker-image --heal-test: the mark probe after r6 and heal_mark_x64.cc's PANIC
+# (the checks through r6 all ok, then the probe's line, the PANIC, and never the probe's return).
 HEAL_MARK_PANIC = {12: "heal mark: HealMarkTams for a generation that is not the published colour's set's",
                    13: "heal mark: a heal under a colour with no set",
                    14: "heal mark: the drained count is not the set's pushes (a termination miss)"}
@@ -4506,7 +4527,7 @@ def heal_raw_check(serial):
     checks = HEAL_RAW_CHECKS[:-1] + HEAL_RAW_MARK_CHECKS + HEAL_RAW_CHECKS[-1:] if GC_MARKER_TEST == 2 \
         else HEAL_RAW_CHECKS
     if GC_MARKER_TEST == 2 and HEAL_FAULT in HEAL_MARK_PANIC:
-        upto = HEAL_RAW_CHECKS[:-1] + HEAL_RAW_MARK_CHECKS[:-1]  # through r5: the PANIC ends the run before m7
+        upto = HEAL_RAW_CHECKS[:-1] + HEAL_RAW_MARK_CHECKS[:-1]  # through r6: the PANIC ends the run before m7
         ok = results == ["heal raw: %s: ok" % c for c in upto]
         probe = re.search(r"^heal raw: mark probe: case %x$" % HEAL_FAULT, serial, re.M)
         panic = re.search(r"^[^\n]*\*\*\* PANIC \*\*\* \*\*\* \*\*\* [^\n]*heal_mark_x64\.cc:\d+: %s$" %
@@ -7088,6 +7109,10 @@ def main():
     if "--dtime-line" in args:
         args.remove("--dtime-line")
         globals()["DTIME_LINE"] = True
+    for flag, name in (("--dtime-nicwake-neg", "DTIME_NICWAKE_NEG"), ("--dtime-nicwake", "DTIME_NICWAKE")):
+        if flag in args:
+            args.remove(flag)
+            globals()[name] = True
     for flag, name in (("--dtime-split-neg", "DTIME_SPLIT_NEG"), ("--dtime-split", "DTIME_SPLIT"),
                        ("--dtime-depth", "DTIME_DEPTH"), ("--dtime-wake", "DTIME_WAKE"),
                        ("--dtime-redrive-neg", "DTIME_REDRIVE_NEG"), ("--dtime-redrive", "DTIME_REDRIVE"),

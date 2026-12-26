@@ -67,7 +67,7 @@ int WalkThread(SccTcb* t, bool late) {
     Count(&MarkRootCounts::regs_refused);
     return kSccGcWalkRefused;
   }
-  SccGcRootIter it = {};
+  SccGcRootIter it = {}; KRAKEN_MARK_HEAL_SRCMAP(t, regs)  // the register source map (marker_heal_x64.cc)
   int r = SccGcRootsBegin(&it, t, &regs);
   if (r != 0) {
     Count(&MarkRootCounts::walks_refused);

@@ -10,6 +10,7 @@ PHASE_COLOURS colour drill and its GC_VERIFY c4 checks (E2 / B2r-6b P2b). Each `
 | lvbloop | lvbloop/lvbloop.w | the same, 400 000 rounds (no GC_VERIFY: a collection at every allocation is too slow) | exit:0x12a0622d3f | 0c33a41970abbb2b6798ba6afa6a7cf2 |
 | cas_ptr | cas_ptr/cas_ptr.w | compare-and-swap on published pointers; 3 heal stubs | exit:7 | e98a955a4d56e24269550274b1c9befa |
 | spawni | spawni/spawni.w | spawns threads | exit:42 | e0f7b24ae3cb24590e6cc17d868730fa |
+| retain | retain/retain.w | lvbloop's loop plus a chain keep -> g -> e (two pointer cells and an Int cell holding 7), built once in main, never written again and held only in the loop's argument (a root at every safe point); loaded once after the last round. For the S4h (=2 + COLOURS) rows: MARKER_NEG=no_field_recolour leaves the chain's fields, and MARKER_NEG=no_root_recolour the root, on the boot colour | exit:0x12a0622d46 (lvbloop's sum + 7) | 08f05edc5e780887ae6359afc237f5d2 |
 
 cas_ptr.w and spawni.w are the scc test sources these two units were compiled from; recompiled with the scc below
 they give the committed raw.s.

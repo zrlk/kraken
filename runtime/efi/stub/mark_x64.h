@@ -112,6 +112,10 @@ void MarkHealRoot(SccTcb* t, const SccGcThreadRegs& r, uint64_t* where);  // a w
 void MarkHealTcb(SccTcb* t);              // a never-run thread's spawn words, a yield's results: (b)
 int MarkHealYoung(uint64_t hdr);          // the heal's young test: 1, 0, or -1 before the first rollover
 void MarkHealReport();
+void MarkHealStaleCheck(uint64_t v);  // (b) at the walk: a root with neither colour(g) nor colour(g - 1)
+void MarkHealStaleTcb(SccTcb* t);     // the same, for MarkHealTcb's words
+void MarkHealSrcmap(SccTcb* t, const SccGcThreadRegs& r);  // a walked thread's register source map
+void MarkHealReportStale();          // the heal line's stale roots and source maps checked
 void HealMarkPlace();  // heal_mark_x64.h
 #define KRAKEN_MARK_HEAL_PLACE() HealMarkPlace();
 #define KRAKEN_MARK_HEAL_LOG_DRAIN() MarkHealDrain();
@@ -125,6 +129,7 @@ void HealMarkPlace();  // heal_mark_x64.h
 #define KRAKEN_MARK_HEAL_YOUNG(hdr) { const int heal_young = MarkHealYoung(hdr); if (heal_young >= 0) return heal_young != 0; }
 #define KRAKEN_MARK_HEAL_REPORT() MarkHealReport();
 #define KRAKEN_MARK_BITS_GUARD gMarkLive  // MarkBitmapInit's twice-guard: gMarkBits is the heal's, bound later
+#define KRAKEN_MARK_HEAL_SRCMAP(t, regs) MarkHealSrcmap(t, regs);
 #else
 #define KRAKEN_MARK_HEAL_PLACE()
 #define KRAKEN_MARK_HEAL_LOG_DRAIN()
@@ -138,6 +143,7 @@ void HealMarkPlace();  // heal_mark_x64.h
 #define KRAKEN_MARK_HEAL_YOUNG(hdr)
 #define KRAKEN_MARK_HEAL_REPORT()
 #define KRAKEN_MARK_BITS_GUARD gMarkBits
+#define KRAKEN_MARK_HEAL_SRCMAP(t, regs)
 #endif
 #else
 // Empty outside the marker's test image, so every other image is unchanged

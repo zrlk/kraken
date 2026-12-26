@@ -129,7 +129,7 @@ KRAKEN_SCC_ABI LineClosure SccRtRebind(uint64_t slot, uint64_t line, uint64_t co
   bool allowed = code >= gLineCodeLo && code < gLineCodeHi;
   if (code != 0 && !in_unit && !allowed) refuse("the code is not in the unit's text");
   // A thread that binds a handler is a driver (thread_x64.h).
-  if (code != 0) ThreadMarkDriver(); KRAKEN_LINE_REBIND_SMP(s, code, env)
+  if (code != 0) ThreadMarkDriver(); KRAKEN_DT_NIC_BIND(s, code) KRAKEN_LINE_REBIND_SMP(s, code, env)
   // Interrupts masked and the lock tried in one routine (ord_x64.asm:
   // CLI, then XCHG).
   uint64_t rflags;

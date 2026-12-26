@@ -611,7 +611,7 @@ void DtReport() {
     DisplayString("\n");
   }
 #endif
-}
+KRAKEN_DT_NIC_REPORT() }
 
 #if defined(KRAKEN_DTIME_LINE_TEST) && KRAKEN_DTIME_LINE_TEST
 // line_selftest.asm: the handler in the unit's convention, and its code range.
@@ -649,4 +649,103 @@ void DtLineKick(volatile uint32_t* lapic) {
   gApic.ipi(lapic, 0, static_cast<uint32_t>(gDtLine->vector) | (1u << 14) | (1u << 18));
 }
 #endif  // KRAKEN_DTIME_LINE_TEST
+
+#if defined(KRAKEN_DTIME_NICWAKE) && KRAKEN_DTIME_NICWAKE
+#include "irq_x64.h"
+#include "line_x64.h"
+#include "ord_x64.h"
+
+/* DTIME_NICWAKE (build.sh): the wake of a unit's driver by its NIC's line. The
+ * unit's first rebind with a handler names the line and the binder, the driver
+ * (DtNicBind, on the binder's own thread; the rebind marks it a driver). Every
+ * interrupt on that line's vector is bracketed in InterruptStub (interrupts
+ * masked): the driver's permit and state before the dispatch, then one class
+ * after it:
+ *   marked       blocked with permit 0 before, permit 1 after: the handler's
+ *                unpark (slot 4 on the driver's home, smp_ord_x64.asm
+ *                ThreadUnparkTcb; only t's home writes t's permit, so on the
+ *                home with interrupts masked only this handler wrote it). The
+ *                wake is marked (DtWake: t0 = this interrupt's entry, DtIrq),
+ *                except under DTIME_NICWAKE_NEG=no_mark;
+ *   already      the permit was 1 before (an earlier wake not yet taken);
+ *   not blocked  the driver was running or runnable;
+ *   no unpark    blocked with permit 0 before and after;
+ *   off home     taken on another CPU than the driver's home: not bracketed (a
+ *                cross-CPU wake is not measured, as the line wake's).
+ * "dtime: nic dispatches N, marked M, already A, not blocked B, no unpark U,
+ * off home H, cross handler wakes X" (X: every CPU's unparks from a handler of
+ * a thread homed elsewhere, ThreadUnparkRemote). */
+namespace {
+struct DtNicCpu {
+  uint64_t dispatches, marked, already, not_blocked, no_unpark, off_home;
+};
+DtNicCpu gDtNic[kDtCpus];
+uint64_t gDtNicSlot;  // LineSlot*, 0 before the bind
+uint64_t gDtNicMain;  // SccTcb*: the binder
+}  // namespace
+
+void DtNicBind(LineSlot* s, uint64_t code) {
+  if (code == 0 || OrdLoad64(&gDtNicSlot) != 0) return;
+  const uint64_t flags = IrqSaveCli();
+  OrdStore64(&gDtNicMain, reinterpret_cast<uint64_t>(gCpus[ThisCpuIndex()].current));
+  OrdStore64(&gDtNicSlot, reinterpret_cast<uint64_t>(s));
+  IrqRestore(flags);
+}
+
+bool DtNicDispatch(uint64_t vector) {
+  const LineSlot* s = reinterpret_cast<const LineSlot*>(OrdLoad64(&gDtNicSlot));
+  if (s == nullptr || vector != s->vector) return IrqDispatch(vector);
+  SccTcb* t = reinterpret_cast<SccTcb*>(OrdLoad64(&gDtNicMain));
+  const uint32_t i = ThisCpuIndex();
+  if (i >= kDtCpus) {
+    ++gDtSkipped;
+    return IrqDispatch(vector);
+  }
+  DtNicCpu& n = gDtNic[i];
+  ++n.dispatches;
+  if (t->cpu_home != i) {
+    ++n.off_home;
+    return IrqDispatch(vector);
+  }
+  const uint64_t permit0 = t->permit;
+  const bool blocked0 = t->state == kThreadBlocked;
+  const bool r = IrqDispatch(vector);
+  if (permit0 != 0) {
+    ++n.already;
+  } else if (!blocked0) {
+    ++n.not_blocked;
+  } else if (t->permit != 0) {
+    ++n.marked;
+#if !(defined(KRAKEN_DTIME_NICWAKE_NEG) && KRAKEN_DTIME_NICWAKE_NEG == 1)
+    DtWake(t);
+#endif
+  } else {
+    ++n.no_unpark;
+  }
+  return r;
+}
+
+void DtNicReport() {
+  const uint32_t ncpu = gCpuCount, rec = ncpu < kDtCpus ? ncpu : kDtCpus;
+  DtNicCpu a = {};
+  for (uint32_t j = 0; j < rec; ++j) {
+    a.dispatches += gDtNic[j].dispatches;
+    a.marked += gDtNic[j].marked;
+    a.already += gDtNic[j].already;
+    a.not_blocked += gDtNic[j].not_blocked;
+    a.no_unpark += gDtNic[j].no_unpark;
+    a.off_home += gDtNic[j].off_home;
+  }
+  uint64_t cross = 0;
+  for (uint32_t j = 0; j < ncpu; ++j) cross += gCpus[j].cross_handler_wakes;
+  Show("dtime: nic dispatches ", a.dispatches);
+  Show(", marked ", a.marked);
+  Show(", already ", a.already);
+  Show(", not blocked ", a.not_blocked);
+  Show(", no unpark ", a.no_unpark);
+  Show(", off home ", a.off_home);
+  Show(", cross handler wakes ", cross);
+  DisplayString("\n");
+}
+#endif  // KRAKEN_DTIME_NICWAKE
 #endif  // KRAKEN_DRIVE_TIMING
