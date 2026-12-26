@@ -150,10 +150,10 @@ The nightly run uses a different seed each day for the same reason.
 ### 3. Did the checks change?
 
 The other scripts of `translate/` (`check-encodings.py`, `difftest.py`, `hw-diff.py`,
-`check-scope.py`, `check-limits.py`, ...), `Axioms.lean`, `comparator.json` and
+`check-scope.py`, `check-limits.py`, `check-axioms.py`, ...), `Axioms.lean`, `comparator.json` and
 `.github/workflows/kraken_asl.yml`: a change to these changes what a green run means.
 `comparator.json` names the theorems compared with the challenge: one dropped from it is no longer
-checked.
+checked. One added to it needs a check of its axioms in `Axioms.lean` too (`check-axioms.py`).
 
 ### What needs no review
 
@@ -208,6 +208,7 @@ what is left out.
    python3 bugfinders/KrakenASL/translate/check-encodings.py --seed 1 --count 4000   # 0 failures
    python3 bugfinders/KrakenASL/translate/check-scope.py --self-test
    python3 bugfinders/KrakenASL/translate/check-limits.py --self-test
+   python3 bugfinders/KrakenASL/translate/check-axioms.py --self-test
    lake comparator --config bugfinders/KrakenASL/comparator.json              # "Your solution is okay!"
    ```
 3. **The new instruction against the spec, before any proof.** The differential test runs only
@@ -397,6 +398,7 @@ out by design. No arm in `Scope.lean` may be a catch-all (`translate/check-scope
 T=bugfinders/KrakenASL/translate
 python3 $T/check-scope.py --self-test
 python3 $T/check-limits.py --self-test
+python3 $T/check-axioms.py --self-test
 opam exec -- python3 $T/prepare.py
 python3 $T/check-limits.py
 python3 $T/negative-controls.py --list

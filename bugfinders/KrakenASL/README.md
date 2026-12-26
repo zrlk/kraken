@@ -243,6 +243,7 @@ opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed 1 --per-c
 python3 bugfinders/KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 800 --min-per-class 4   # against QEMU
 python3 bugfinders/KrakenASL/translate/check-scope.py --self-test      # no catch-all arm in Scope.lean
 python3 bugfinders/KrakenASL/translate/check-limits.py --self-test     # no raised maxHeartbeats, maxRecDepth
+python3 bugfinders/KrakenASL/translate/check-axioms.py --self-test     # Axioms.lean checks every compared theorem
 python3 bugfinders/KrakenASL/translate/negative-controls.py            # each assumption is needed (RATCHET.md)
 ```
 

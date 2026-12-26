@@ -46,6 +46,10 @@ jobs:
       # the generated files (below).
       - name: No raised resource limits
         run: python3 bugfinders/KrakenASL/translate/check-limits.py --self-test
+      # Axioms.lean checks the axioms of every theorem comparator.json names (the self-test shows a
+      # missing check, an unguarded one and an unpermitted axiom are caught).
+      - name: Axioms.lean covers comparator.json
+        run: python3 bugfinders/KrakenASL/translate/check-axioms.py --self-test
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: 5.4.1
