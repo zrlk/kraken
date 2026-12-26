@@ -72,11 +72,11 @@ For every instruction in scope, and every machine-code encoding of it:
   instruction is true of every behaviour Arm's spec allows (with each implementation-defined or
   CONSTRAINED UNPREDICTABLE choice made the same way throughout the step: `TRUST.md`, "Oracles"),
   on every processor the spec describes that implements the features the instruction's encoding
-  needs (`FeaturesOK`; today FEAT_LRCPC for `LDAPRB` and `LDAPR`), in a user process. "The spec" here has memory replaced by
-  Kraken's flat byte map, and has no instruction fetch: some limits (for example, Kraken proves
-  that a store to a read-only page succeeds) are not assumptions of the theorems but gaps, listed
-  in "What is and is not claimed" in [`Statement.lean`](Statement.lean) and in
-  [`GAPS.md`](GAPS.md).
+  needs (`FeaturesOK`; today FEAT_LRCPC for `LDAPRB` and `LDAPR`), in a user process. "The spec"
+  here has memory replaced by Kraken's flat byte map, and has no instruction fetch: some limits (for
+  example, Kraken proves that a store to a read-only page succeeds) are not assumptions of the
+  theorems but gaps, listed in "What is and is not claimed" in [`Statement.lean`](Statement.lean)
+  and in [`GAPS.md`](GAPS.md).
 - **Completeness** (`kraken_complete`): where the spec determines the outcome, so does Kraken,
   provided, for a load or store through SP, that the stack is 16-byte aligned or the OS checks
   that it is (`StackOK`, assumed per instruction through `CompletePre`).
@@ -320,14 +320,14 @@ counterpart here. It differs where the architecture or the spec does:
   for every combination of features, constrained by `Inv` where needed (`Inv.hcxEl2`, a rule of
   Arm's feature model, checked against `Features.json` by `translate/featrule.py`) and by the
   features an encoding's class needs (`Cls.requires` in `Features.lean`, assumed by `FeaturesOK`;
-  today FEAT_LRCPC for `LDAPRB` and `LDAPR`). KrakenSDM has a `Features` structure and `Instr.features`, and assumes them in
-  soundness and in completeness. Here completeness does not assume them: on a processor without a
-  feature a class needs, Arm's decode raises an Undefined Instruction exception, so completeness's
-  premise (the spec does not fault) is false and it holds with nothing assumed. The theorem is
-  stronger that way, and its proof shows that each listed feature only gates the decode. The table
-  is keyed by the encoder's class, not by Kraken's instruction, because one mnemonic can have
-  classes with different needs. `features_needed` proves each listed feature is needed (`GAPS.md`,
-  GAP-15).
+  today FEAT_LRCPC for `LDAPRB` and `LDAPR`). KrakenSDM has a `Features` structure and
+  `Instr.features`, and assumes them in soundness and in completeness. Here completeness does not
+  assume them: on a processor without a feature a class needs, Arm's decode raises an Undefined
+  Instruction exception, so completeness's premise (the spec does not fault) is false and it holds
+  with nothing assumed. The theorem is stronger that way, and its proof shows that each listed
+  feature only gates the decode. The table is keyed by the encoder's class, not by Kraken's
+  instruction, because one mnemonic can have classes with different needs. `features_needed` proves
+  each listed feature is needed (`GAPS.md`, GAP-15).
 - **Decoding is part of the claim.** `decode_covered` proves that an encoder's word decodes only to
   classes proved for it, and `decode_unique_of_ne_nop` that it has a single class but for `NOP`,
   whose word is also the generic hint `HINT`'s, so it is proved under both.

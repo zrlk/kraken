@@ -363,12 +363,12 @@ file that carries it.
   around Kraken code is covered for those registers (they are in `_Z`), but not for `FPCR`.
 - **GAP-17 Load-acquire and store-release.** `LDAPRB` is connected (`Proofs/Ldaprb.lean`,
   `.proved`, with its entry of `Cls.requires`, FEAT_LRCPC, and in `Instr.spBase`), and so is
-  `LDAPR` without offset, 32 and 64 bits (`Proofs/Ldapr.lean`, `.proved`, `instr_ldapr_iclass_no_offset`:
-  FEAT_LRCPC, `Instr.spBase` through SP, and the second instance of `CompletePre`, `AlignOK`, below).
-  The other 16 are out of scope: every instruction of Kraken's `LDAR`, `LDARB`, `LDARH`, `LDAPRH`,
-  `STLR`, `STLRB`, `STLRH`, `LDAPUR`, `LDAPURB`, `LDAPURH`, `LDAPURSB`, `LDAPURSH`, `LDAPURSW`,
-  `STLUR`, `STLURB` and `STLURH` is in the ledger (`Instr.knownGap`), and each is `.gap` in
-  `Coverage.lean`, so nothing is claimed for them.
+  `LDAPR` without offset, 32 and 64 bits (`Proofs/Ldapr.lean`, `.proved`,
+  `instr_ldapr_iclass_no_offset`: FEAT_LRCPC, `Instr.spBase` through SP, and the second instance of
+  `CompletePre`, `AlignOK`, below). The other 16 are out of scope: every instruction of Kraken's
+  `LDAR`, `LDARB`, `LDARH`, `LDAPRH`, `STLR`, `STLRB`, `STLRH`, `LDAPUR`, `LDAPURB`, `LDAPURH`,
+  `LDAPURSB`, `LDAPURSH`, `LDAPURSW`, `STLUR`, `STLURB` and `STLURH` is in the ledger
+  (`Instr.knownGap`), and each is `.gap` in `Coverage.lean`, so nothing is claimed for them.
   The toolchain encodes them; they are not yet connected to Arm's spec: no encoder entry, no class
   translated, no proof.
   Connecting them (`CONTRIBUTING.md`, "Connecting an instruction") is expected to need entries of
@@ -382,17 +382,17 @@ file that carries it.
   fault on every unaligned `LDAPR`, inside an aligned 16 bytes too, and an Armv9 core with
   FEAT_LSE2 completes inside one and faults across one. Arm's ASL completes such an access inside
   an aligned 16 bytes with or without FEAT_LSE2, and across one too unless the processor has
-  FEAT_LSE2 with `nAA` clear (`ASL_FINDINGS.md`, finding 24). So `kraken_complete` assumes, through `CompletePre`, that the
-  address of an `LDAPR` through a general register is aligned (`AlignOK`, `Instr.alignedAccess?`);
-  through SP, `StackOK` suffices. Unlike `StackOK`, this is a condition on Kraken's registers,
-  which no configuration of the processor makes true, so `Satisfiable` and the three witness
-  statements after it now ask only for the processor's part (`ProcPre`), and `align_satisfiable`
-  (`AlignSatisfiable`) shows both parts can be met at once, for every instruction, with every
-  register zero. `completePre_needed` proves `AlignOK` needed both on a processor with FEAT_LSE2
-  (the Linux witness) and on one without (`witnessCU`): with every register `2^20 + 1`, the access
-  lies inside an aligned 16 bytes, the spec completes and Kraken faults (`cpn_ldapr`). Soundness
-  needs no assumption: Kraken lets only aligned accesses complete, and every processor completes
-  those (`ldapr_matches`).
+  FEAT_LSE2 with `nAA` clear (`ASL_FINDINGS.md`, finding 24). So `kraken_complete` assumes, through
+  `CompletePre`, that the address of an `LDAPR` through a general register is aligned (`AlignOK`,
+  `Instr.alignedAccess?`); through SP, `StackOK` suffices. Unlike `StackOK`, this is a condition on
+  Kraken's registers, which no configuration of the processor makes true, so `Satisfiable` and the
+  three witness statements after it now ask only for the processor's part (`ProcPre`), and
+  `align_satisfiable` (`AlignSatisfiable`) shows both parts can be met at once, for every
+  instruction, with every register zero. `completePre_needed` proves `AlignOK` needed both on a
+  processor with FEAT_LSE2 (the Linux witness) and on one without (`witnessCU`): with every register
+  `2^20 + 1`, the access lies inside an aligned 16 bytes, the spec completes and Kraken faults
+  (`cpn_ldapr`). Soundness needs no assumption: Kraken lets only aligned accesses complete, and
+  every processor completes those (`ldapr_matches`).
   The tests: `kraken_asl_diff` and Kraken's fuzzer (`translate/fuzz-feed.lean`) report a test
   outside `AlignOK` where Kraken faults and the spec completes as `unaligned`, not an error;
   `translate/hw-diff.py` runs unaligned `LDAPR` on purpose (32 and 64 bits, inside an aligned 16

@@ -75,8 +75,9 @@ What the harness assumes or cannot show:
   aligned 16 bytes and fault across one. Without, the spec completes on all of them (bytewise),
   but Arm's prose says an unaligned load-acquire faults, as QEMU does (`ASL_FINDINGS.md`,
   finding 24): such a test is `known #24 (no FEAT_LSE2)`, counted and shown apart (not an
-  agreement, and not a failure), when the processor faults and the spec completes. Under QEMU, `--cpu MODEL`
-  picks the processor (`QEMU_CPU`; e.g. `max`, with FEAT_LSE2, or `cortex-a76`, without).
+  agreement, and not a failure), when the processor faults and the spec completes. Under QEMU,
+  `--cpu MODEL` picks the processor (`QEMU_CPU`; e.g. `max`, with FEAT_LSE2, or `cortex-a76`,
+  without).
 - QEMU user mode does not check SP alignment (SCTLR_EL1.SA0) or data alignment (SCTLR_EL1.A),
   does not model caches, and is one implementation's reading of the architecture; on a real
   processor both alignment checks are Linux's settings (SA0 set, A clear). Instruction fetch
@@ -264,8 +265,8 @@ def main():
                 outs = run_ssh(exes, how, tmp)
         if unal:
             lse2 = probe_lse2(tmp, as_ld, how)
-        outs, tagged_outs, unal_outs = (outs[:len(tests)], outs[len(tests):len(tests) + len(tagged)],
-                                        outs[len(tests) + len(tagged):])
+        n, m = len(tests), len(tests) + len(tagged)
+        outs, tagged_outs, unal_outs = outs[:n], outs[n:m], outs[m:]
         for t, out in zip(unal, unal_outs):
             case = (t["width"], t["in16"])
             res = parse(out)
@@ -290,7 +291,8 @@ def main():
             if dk or ds:
                 unal_per[case]["bad"] += 1
                 print(f"unal {t['asm']} word=0x{t['word']:08x}: " +
-                      "; ".join([f"KRAKEN!=HW {x}" for x in dk] + [f"SPEC!=HW {x}" for x in ds])[:300])
+                      "; ".join([f"KRAKEN!=HW {x}" for x in dk]
+                                + [f"SPEC!=HW {x}" for x in ds])[:300])
             else:
                 stats["agree"] += 1
                 unal_per[case]["agree"] += 1

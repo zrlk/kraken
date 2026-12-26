@@ -22,8 +22,9 @@ Run after `prepare.py`. Usage: bugfinders/KrakenASL/translate/check-features.py
     [--self-test]
 
 `--self-test` also checks that the check fails on a table with an entry
-removed and with an entry added, using a gated class outside the scope
-(`instr_ldapr_iclass_no_offset`, which needs FEAT_LRCPC).
+removed (for each class in scope with an entry), on a table with an entry
+added (for a class the decode does not gate), and on a feature test the
+table cannot express.
 """
 
 import argparse
@@ -37,7 +38,7 @@ from prepare import CACHE, KRAKEN_ASL, RELEASE
 HERE = Path(__file__).resolve().parent
 ISA = CACHE / "spec" / f"ISA_A64_xml_A_profile-{RELEASE}"
 INSTRUCTIONS = CACHE / "bundled" / "instructions.asl"
-SELF_TEST_CLASS, SELF_TEST_FEATURE = "instr_ldapr_iclass_no_offset", "FEAT_LRCPC"
+SELF_TEST_EXTRA_FEATURE = "FEAT_LRCPC"  # added to an ungated class by --self-test
 
 FEAT = r"IsFeatureImplemented\((FEAT_\w+)\)"
 
@@ -167,20 +168,22 @@ def main():
     print(f"check-features.py: {len(names)} classes; {gated} need a feature; Cls.requires agrees with "
           f"the decode text")
     if args.self_test:
-        c, f = SELF_TEST_CLASS, SELF_TEST_FEATURE
-        if gates(sections[c])[0] != [f]:
-            sys.exit(f"check-features.py: self-test: {c} is no longer gated by {f} alone")
-        missing, _ = check(names + [c], sections, tab)
-        if not any(c in e and "lists none" in e for e in missing):
-            sys.exit("check-features.py: self-test: a gated class without an entry was not caught")
-        extra, _ = check(names, sections, {**tab, names[0]: [f]})
-        if not any(names[0] in e for e in extra):
+        gated_names = [n for n in names if tab.get(n)]
+        if not gated_names:
+            sys.exit("check-features.py: self-test: no class in scope has a Cls.requires entry")
+        for c in gated_names:
+            missing, _ = check(names, sections, {k: v for k, v in tab.items() if k != c})
+            if not any(e.startswith(c + ":") and "lists none" in e for e in missing):
+                sys.exit(f"check-features.py: self-test: {c} without its entry was not caught")
+        plain = next(n for n in names if not tab.get(n))
+        extra, _ = check(names, sections, {**tab, plain: [SELF_TEST_EXTRA_FEATURE]})
+        if not any(e.startswith(plain + ":") for e in extra):
             sys.exit("check-features.py: self-test: an entry the decode does not need was not caught")
         if not gates("if !IsFeatureImplemented(FEAT_A) && !IsFeatureImplemented(FEAT_B) then "
                      "EndOfDecode(Decode_UNDEF); end;")[1]:
             sys.exit("check-features.py: self-test: a choice between features was not reported")
-        print("check-features.py: self-test passed (missing entry, extra entry and inexpressible "
-              "test are caught)")
+        print(f"check-features.py: self-test passed (missing entry for each of {len(gated_names)} "
+              f"gated classes, extra entry and inexpressible test are caught)")
 
 
 if __name__ == "__main__":
