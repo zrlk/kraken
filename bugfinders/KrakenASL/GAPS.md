@@ -50,12 +50,13 @@ file that carries it.
 
 ### Required features
 
-- GAP-15, processor features: `Cls.requires`.
-  None at present: no class in scope needs a feature.
+- GAP-15, processor features: `Cls.requires`: FEAT_LRCPC for `LDAPRB` and `LDAPR`.
 
 ### Completeness only
 
 - Stack alignment, for the loads and stores through SP (`Instr.spBase`): `StackOK`.
+- GAP-17, alignment of `LDAPR`'s address, through a general register (`Instr.alignedAccess?`):
+  `AlignOK`.
 
 ### Limit of the model
 
@@ -86,8 +87,8 @@ file that carries it.
 - By design, `ldr x0, =imm`: `Literal.pooled`.
 - No encoding, `PRFM` with writeback: `AddrOff.prfmWriteback`.
 - No encoding, `LDP`, `STP` and `LDPSW` with a register offset: `AddrOff.pairRegister`.
-- Gap, GAP-17, the load-acquire and store-release instructions but `LDAPRB`: the arm of
-  `Instr.knownGap` for them.
+- Gap, GAP-17, the load-acquire and store-release instructions but `LDAPRB` and `LDAPR`: the arm
+  of `Instr.knownGap` for them.
 
 ### Dead shapes
 
@@ -216,17 +217,23 @@ file that carries it.
   Hardware session 2 ran it on Cortex-A520, Cortex-A720, Cortex-X4 and Apple M3 (`ASL_FINDINGS.md`,
   finding 23): of 108 tests, 49 alignment faults and 59 completions, as the spec predicts; Kraken
   completes the 49, so the clause is needed.
-- **GAP-10 Memory type.** The replacement for `AArch64_MemSingle` treats all memory as Normal
-  memory.
-  A misaligned access to Device memory faults whatever `A` says, and Device accesses have other
-  effects; Kraken's flat memory has neither.
-  The theorems cover a process whose data memory is Normal memory, as a user process's ordinary
-  memory is.
-  With the first class whose access is acquire, release, exclusive or atomic, the faults the
-  replacement drops also include the CONSTRAINED UNPREDICTABLE alignment fault
-  (`Unpredictable_LSE2_ALIGNMENT_FAULT`) on Normal memory that is not Inner and Outer Write-Back
-  Shareable, or with caches off.
-  This entry must then say "Normal, Inner and Outer Write-Back, Shareable, caches on".
+- **GAP-10 Memory type.** The replacement for `AArch64_MemSingle` treats all memory as Normal,
+  Inner and Outer Write-Back, Inner- or Outer-Shareable memory with data caching enabled
+  (`IsWBShareable`; `SCTLR_ELx.C` set and, with stage 2, `HCR_EL2.CD` clear), which is what Linux
+  gives a process's ordinary memory (MAIR index 0 is `0xff`, `PTE_SHARED`, `SCTLR_EL1.C`).
+  Translation is not modelled, and with it the replacement drops: (a) on Device memory, alignment
+  faults (a misaligned access to Device memory faults whatever `A` says) and the other effects of
+  Device accesses; (b) on other Normal memory, or with caches off, for an unaligned exclusive,
+  atomic, acquire or release access, the CONSTRAINED UNPREDICTABLE alignment fault of
+  `AArch64_S1HasAlignmentFaultDueToMemType` and `AArch64_S2HasAlignmentFaultDueToMemType`
+  (`Unpredictable_LSE2_ALIGNMENT_FAULT`); (c) for an atomic access to such memory, the
+  `Fault_Exclusive` of `Unpredictable_Atomic_MMU_IMPDEF_FAULT` and the `Unpredictable_Atomic_NOP`
+  outcome (once `MemAtomic` is replaced). Kraken's flat memory has none of these.
+  (a) and, from `LDAPR` on, (b) are reachable: `LDAPR` is an acquire access. Kraken lets only an
+  aligned `LDAPR` complete, and (b) is about unaligned accesses, so for `LDAPR` it matters to
+  completeness only, where `AlignOK` already assumes the address aligned.
+  The theorems cover a process whose data memory is such memory, as a user process's ordinary
+  memory is; not a process that maps Non-cacheable or Device memory through a driver.
 
 - **GAP-11 Endianness.** `Inv.littleEndian` (`LittleEndian`): the spec's `BigEndian` is false for
   ordinary loads and stores at EL0, i.e. the `E0E` bit of the system control register of EL0's
@@ -309,11 +316,11 @@ file that carries it.
   other (`SoundFor`).
   A program needs the features of all its instructions, on one processor; `witness_ok` gives one
   processor that has them all.
-  **One class in scope needs a feature:** `LDAPRB` (`instr_ldaprb`) needs FEAT_LRCPC, the only
-  entry of the list; `translate/check-features.py` (CI) checks the decode text of every class in
-  scope against it. The next will be those of the other acquire and release loads and the atomics
-  (Kraken issue #353: `LDAPR` and `LDAPRH` need FEAT_LRCPC, `LDAPUR` FEAT_LRCPC2, the atomics
-  FEAT_LSE).
+  **Two classes in scope need a feature:** `LDAPRB` (`instr_ldaprb`) and `LDAPR`
+  (`instr_ldapr_iclass_no_offset`) need FEAT_LRCPC, the two entries of the list;
+  `translate/check-features.py` (CI) checks the decode text of every class in scope against it.
+  The next will be those of the other acquire and release loads and the atomics (Kraken issue
+  #353: `LDAPRH` needs FEAT_LRCPC, `LDAPUR` FEAT_LRCPC2, the atomics FEAT_LSE).
   `features_needed` proves that each feature listed is needed (without it the spec raises
   an Undefined Instruction exception where Kraken runs on), so the list cannot assume too much;
   for FEAT_LRCPC the witness is `witnessCU` without it (`ldaprb_features`), and the negative
@@ -355,24 +362,47 @@ file that carries it.
   So a program whose correctness depends on, for example, the AAPCS64 callee-saved `d8` to `d15`
   around Kraken code is covered for those registers (they are in `_Z`), but not for `FPCR`.
 - **GAP-17 Load-acquire and store-release.** `LDAPRB` is connected (`Proofs/Ldaprb.lean`,
-  `.proved`, with its entry of `Cls.requires`, FEAT_LRCPC, and in `Instr.spBase`). The other 17
-  are out of scope: every instruction of Kraken's `LDAR`, `LDARB`, `LDARH`, `LDAPR`, `LDAPRH`,
+  `.proved`, with its entry of `Cls.requires`, FEAT_LRCPC, and in `Instr.spBase`), and so is
+  `LDAPR` without offset, 32 and 64 bits (`Proofs/Ldapr.lean`, `.proved`, `instr_ldapr_iclass_no_offset`:
+  FEAT_LRCPC, `Instr.spBase` through SP, and the second instance of `CompletePre`, `AlignOK`, below).
+  The other 16 are out of scope: every instruction of Kraken's `LDAR`, `LDARB`, `LDARH`, `LDAPRH`,
   `STLR`, `STLRB`, `STLRH`, `LDAPUR`, `LDAPURB`, `LDAPURH`, `LDAPURSB`, `LDAPURSH`, `LDAPURSW`,
   `STLUR`, `STLURB` and `STLURH` is in the ledger (`Instr.knownGap`), and each is `.gap` in
   `Coverage.lean`, so nothing is claimed for them.
   The toolchain encodes them; they are not yet connected to Arm's spec: no encoder entry, no class
   translated, no proof.
-  Connecting them (`CONTRIBUTING.md`, "Connecting an instruction") is expected to need:
-  - entries of `Cls.requires` (`Features.lean`): FEAT_LRCPC for `LDAPR` and `LDAPRH`,
-    FEAT_LRCPC2 for the `LDAPUR` and `STLUR` forms (GAP-15), each with its case of
-    `features_needed`;
-  - a second instance of `CompletePre`, "the address is aligned to the access size", for the
-    halfword, word and doubleword forms: Kraken faults on an unaligned address, where Arm's ASL
-    completes without FEAT_LSE2 and faults with it only across a 16-byte boundary
-    (`ASL_FINDINGS.md`, finding 24). The witness theorems then need restating, since no one state
-    is aligned for every address. Both are statement changes.
-  Kraken's semantics for them (single-thread: ordinary accesses, with the alignment check) were
-  read against the ASL; the order of checks, the register writes and the data widths agree.
+  Connecting them (`CONTRIBUTING.md`, "Connecting an instruction") is expected to need entries of
+  `Cls.requires` (`Features.lean`): FEAT_LRCPC for `LDAPRH`, FEAT_LRCPC2 for the `LDAPUR` and
+  `STLUR` forms (GAP-15), each with its case of `features_needed`; and, for their halfword, word
+  and doubleword forms, entries of `Instr.alignedAccess?` (a statement change).
+  **Alignment (completeness only).** Kraken faults on an `LDAPR` whose address is not a multiple
+  of its size (`UnscaledAddrExpr.checkAlignment`), which is what Arm's prose requires of a
+  processor without FEAT_LSE2, and what one does: in hardware session 3
+  (`hwresults/2026-12-26-alignment.md`), an Armv8.2 core without FEAT_LSE2 takes an Alignment
+  fault on every unaligned `LDAPR`, inside an aligned 16 bytes too, and an Armv9 core with
+  FEAT_LSE2 completes inside one and faults across one. Arm's ASL completes such an access inside
+  an aligned 16 bytes with or without FEAT_LSE2, and across one too unless the processor has
+  FEAT_LSE2 with `nAA` clear (`ASL_FINDINGS.md`, finding 24). So `kraken_complete` assumes, through `CompletePre`, that the
+  address of an `LDAPR` through a general register is aligned (`AlignOK`, `Instr.alignedAccess?`);
+  through SP, `StackOK` suffices. Unlike `StackOK`, this is a condition on Kraken's registers,
+  which no configuration of the processor makes true, so `Satisfiable` and the three witness
+  statements after it now ask only for the processor's part (`ProcPre`), and `align_satisfiable`
+  (`AlignSatisfiable`) shows both parts can be met at once, for every instruction, with every
+  register zero. `completePre_needed` proves `AlignOK` needed both on a processor with FEAT_LSE2
+  (the Linux witness) and on one without (`witnessCU`): with every register `2^20 + 1`, the access
+  lies inside an aligned 16 bytes, the spec completes and Kraken faults (`cpn_ldapr`). Soundness
+  needs no assumption: Kraken lets only aligned accesses complete, and every processor completes
+  those (`ldapr_matches`).
+  The tests: `kraken_asl_diff` and Kraken's fuzzer (`translate/fuzz-feed.lean`) report a test
+  outside `AlignOK` where Kraken faults and the spec completes as `unaligned`, not an error;
+  `translate/hw-diff.py` runs unaligned `LDAPR` on purpose (32 and 64 bits, inside an aligned 16
+  bytes and across one) against the spec's prediction for the processor's FEAT_LSE2, with the
+  known difference of finding 24 counted apart (`known #24 (no FEAT_LSE2)`). The random hardware
+  tests keep `LDAPR`'s address aligned, so the hardware session's tests (`hwtests/`) do not depend
+  on FEAT_LSE2; unaligned acquire and release accesses ran on hardware through the alignment probe
+  (`translate/align-probe.py`, hardware session 3), not through `hw-session.sh`.
+  Kraken's semantics for the others (single-thread: ordinary accesses, with the alignment check)
+  were read against the ASL; the order of checks, the register writes and the data widths agree.
 
 **Implementation choices the spec constrains only by an assertion.** Two clauses of `Inv` require
 the processor to obey the spec where the model would let it not.
@@ -470,8 +500,11 @@ the spec state's `oracle_*` fields.
 **The configuration the witnesses exhibit.** `witness_ok` and `witness_tbi_ok`
 (`Proofs/Headline.lean`, `witnessCU`) prove that the hypotheses can be met together, by one state.
 That state implements FEAT_AA64, FEAT_AA64EL0 and FEAT_AA64EL1, and FEAT_LRCPC (`Satisfiable`
-asks for `FeaturesOK` of every encoding, and `LDAPRB`'s needs it), and no other feature: no EL2, and
-none of FEAT_LSE2, MTE, HCX, XS, GCS, SPE or BRBE.
+asks for `FeaturesOK` of every encoding, and `LDAPRB`'s and `LDAPR`'s need it), and no other
+feature: no EL2, and none of FEAT_LSE2, MTE, HCX, XS, GCS, SPE or BRBE.
+The witnesses meet the processor's part of `CompletePre` (`ProcPre`) for every Kraken state;
+`align_satisfiable` meets all of it, `AlignOK` too, with that state for Kraken's state with every
+register zero.
 Its `SCTLR_EL1` has only `SA0` set.
 Its `TCR_EL1` is zero for `witness_ok`, and has top-byte-ignore on for user addresses (`TBI0`) for
 `witness_tbi_ok`.

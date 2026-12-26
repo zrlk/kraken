@@ -137,18 +137,20 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
     `HcxEl2`, `St.fixed`), `St.frame`, `bit`, `bits64`, `Rel`, `FeaturesOK`, `Kraken.run`,
     `Setting`,
     `SoundFor`, `SoundWrtASL`,
-    `StackAlignChecked`, `StackOK`, `Instr.spBase`, `CompletePre`, `CompleteSetting`,
+    `StackAlignChecked`, `StackOK`, `Instr.spBase`, `Instr.alignedAccess?`, `AlignOK`, `ProcPre`,
+    `CompletePre`, `CompleteSetting`,
     `CompleteFor`, `CompleteWrtASL`,
     `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`,
     `sameReg`, `sameZr`, `AddrExpr.wback`), `ScopeEncoded`, `DecodeCovered`,
     `DecodeUniqueExceptNop`, `Satisfiable`, `SatisfiableTBI`, `SatisfiableLinux`,
-    `SatisfiableLinuxGuest` (with `Bit`, `linuxRequiredFeatures`), `UnpredictableJustified` (with
+    `SatisfiableLinuxGuest` (with `Bit`, `linuxRequiredFeatures`), `AlignSatisfiable`,
+    `UnpredictableJustified` (with
     `IsUndefined`), `FeaturesNeeded`, `CompletePreNeeded`
   - **Why it is believed:** the statement; reviewed
 - `Features.lean`
   - **What:** `Cls.requires`: the features of the architecture each encoding class needs, which
-    soundness assumes of the processor (`FeaturesOK`); one entry, FEAT_LRCPC for `LDAPRB`
-    (`instr_ldaprb`)
+    soundness assumes of the processor (`FeaturesOK`); two entries, FEAT_LRCPC for `LDAPRB`
+    (`instr_ldaprb`) and for `LDAPR` (`instr_ldapr_iclass_no_offset`)
   - **Why it is believed:** `translate/check-features.py` compares it with the decode text of
     every class in scope; a class that needs a feature it does not list cannot be proved; a
     feature it lists that is not needed fails `features_needed`

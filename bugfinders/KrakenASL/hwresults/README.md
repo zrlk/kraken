@@ -61,6 +61,20 @@ the calibration with user mode only within one tarball.
 All three reports: **PASS**. Summary in `ASL_FINDINGS.md`, "Hardware session 2 and the kvm
 session (2026-12-23)".
 
+## Session 3 (2026-12-26): alignment of acquire and release
+
+Not a `hw-session.sh` run: a targeted probe for `ASL_FINDINGS.md` finding 24
+(`translate/align-probe.py`, `translate/align-probe.sh`; 51 single-access cases, each SIGBUS
+described by its `si_code` and ESR), on an Armv8.2 core without FEAT_LSE2 and an Armv9 core with
+it.
+
+- [2026-12-26-alignment.md](2026-12-26-alignment.md): on the Armv8.2 core, every unaligned
+  `LDAPR`, `LDAPRH`, `LDAR`, `LDARH` and `STLR` takes an Alignment fault, inside a 16-byte quantity
+  too (the Arm ARM's text and Kraken's rule; the pseudocode completes them); on the Armv9 core they
+  complete inside a 16-byte quantity and fault across one. Unaligned `LDR` completes on both.
+
+There is nothing to judge again: the report has the results.
+
 ## Judging again
 
 With the result tarball (kept by its owner) at a commit whose `hwtests/` data is identical:

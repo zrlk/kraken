@@ -72,7 +72,7 @@ For every instruction in scope, and every machine-code encoding of it:
   instruction is true of every behaviour Arm's spec allows (with each implementation-defined or
   CONSTRAINED UNPREDICTABLE choice made the same way throughout the step: `TRUST.md`, "Oracles"),
   on every processor the spec describes that implements the features the instruction's encoding
-  needs (`FeaturesOK`; today FEAT_LRCPC for `LDAPRB`), in a user process. "The spec" here has memory replaced by
+  needs (`FeaturesOK`; today FEAT_LRCPC for `LDAPRB` and `LDAPR`), in a user process. "The spec" here has memory replaced by
   Kraken's flat byte map, and has no instruction fetch: some limits (for example, Kraken proves
   that a store to a read-only page succeeds) are not assumptions of the theorems but gaps, listed
   in "What is and is not claimed" in [`Statement.lean`](Statement.lean) and in
@@ -87,7 +87,7 @@ assumptions about the environment (little-endian data, no checked pointer arithm
 implementation choices the spec constrains only by an assertion, one rule of Arm's feature model,
 ...) are tabulated in "The environment, clause by clause" there.
 
-In scope are 138 instruction classes (139 with `HINT`, below; `encoderClasses_count`): the integer
+In scope are 139 instruction classes (140 with `HINT`, below; `encoderClasses_count`): the integer
 data-processing instructions, the branches, and the single-register loads and stores with an
 immediate offset (all widths and the unscaled forms), the same loads and stores with a register
 offset, `LDR`/`LDRSW` from a label, `PRFM`, the general-register pairs (`LDP`, `STP`, `LDPSW`), the
@@ -141,11 +141,14 @@ table "The environment, clause by clause" in [`Statement.lean`](Statement.lean) 
   obligation on Kraken's users: a program verified with Kraken must not keep data at tagged or
   kernel addresses.
 - **`FeaturesOK`** (soundness only): the processor implements the features the instruction's
-  encoding class needs (`Cls.requires`, `Features.lean`); today one entry, FEAT_LRCPC for
-  `LDAPRB` (GAP-15).
+  encoding class needs (`Cls.requires`, `Features.lean`); today two entries, FEAT_LRCPC for
+  `LDAPRB` and for `LDAPR` (GAP-15).
 - **`CompletePre`** (completeness only, per instruction): for a load or store through SP
   (`Instr.spBase`), `StackOK`: SP is 16-byte aligned, or the OS makes accesses through a
-  misaligned SP fault (`GAPS.md`, "Stack alignment"); nothing for any other instruction.
+  misaligned SP fault (`GAPS.md`, "Stack alignment"); for `LDAPR` through a general register
+  (`Instr.alignedAccess?`), `AlignOK`: its address is a multiple of its size, a condition on
+  Kraken's registers (`GAPS.md`, GAP-17; `align_satisfiable` shows all of `CompletePre` can be met
+  at once); nothing for any other instruction.
   `completePre_needed` proves it is needed wherever it is assumed.
 
 Not a condition, but a limit of the frame: soundness says the step leaves every part of the spec
@@ -272,7 +275,7 @@ The evidence besides the proofs:
 | `translate/check-encodings.py` | the encoder against GNU as and clang, on Kraken's printed text | yes |
 | `lake exe kraken_asl_diff` | Kraken against the translated spec on random instructions (a quick check that needs no proof) | yes |
 | `translate/fuzz-feed.lean`, `check-encodings.py --source fuzz` | the two rows above, on instructions drawn by Kraken's own fuzzer | yes |
-| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 138 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU (seeds 1-3, every class); real processors through `translate/hw-session.sh`: hardware sessions 1 and 2 (Cortex-A520, A720, X4 in a Steam Frame; Apple M3 under Lima, and under macOS for the `kvm` step), no disagreement (`hwresults/`) |
+| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 139 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU (seeds 1-3, every class); real processors through `translate/hw-session.sh`: hardware sessions 1 and 2 (Cortex-A520, A720, X4 in a Steam Frame; Apple M3 under Lima, and under macOS for the `kvm` step), no disagreement (`hwresults/`) |
 | `translate/align-probe.py` | where an AArch64 processor faults on unaligned acquire, release and plain loads and stores (`ASL_FINDINGS.md`, finding 24) | no; its self-test under QEMU (`--selftest`: `-cpu neoverse-n1` and `-cpu max`); real processors: hardware session 3 (`hwresults/`) |
 
 `hw-diff.py` also runs a fixed set of loads and stores through a tagged base register, and
@@ -317,7 +320,7 @@ counterpart here. It differs where the architecture or the spec does:
   for every combination of features, constrained by `Inv` where needed (`Inv.hcxEl2`, a rule of
   Arm's feature model, checked against `Features.json` by `translate/featrule.py`) and by the
   features an encoding's class needs (`Cls.requires` in `Features.lean`, assumed by `FeaturesOK`;
-  today FEAT_LRCPC for `LDAPRB`). KrakenSDM has a `Features` structure and `Instr.features`, and assumes them in
+  today FEAT_LRCPC for `LDAPRB` and `LDAPR`). KrakenSDM has a `Features` structure and `Instr.features`, and assumes them in
   soundness and in completeness. Here completeness does not assume them: on a processor without a
   feature a class needs, Arm's decode raises an Undefined Instruction exception, so completeness's
   premise (the spec does not fault) is false and it holds with nothing assumed. The theorem is
@@ -335,7 +338,7 @@ counterpart here. It differs where the architecture or the spec does:
   hypothesis is visible; `scope_encoded`, `decode_covered` and `decode_unique_of_ne_nop`;
   `witness_ok` and `witness_tbi_ok`, which show the hypotheses can be met (the second with
   top-byte-ignore on, as on Linux), by one processor for every encoding (one with FEAT_LRCPC, for
-  `LDAPRB`; KrakenSDM has a
+  `LDAPRB` and `LDAPR`; KrakenSDM has a
   `witness_ok` too, but as a lemma that comparator does not check), and `witness_linux_ok` and
   `witness_linux_guest_ok`, the same on a processor with EL2, EL3 and recent features configured
   as a Linux host with VHE and as a KVM guest (`GAPS.md`, "The configuration the witnesses

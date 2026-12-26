@@ -8,8 +8,8 @@ reproduced, so this file names spec functions, types and values and does not quo
   `AARCHMRS_A_profile-2026-12_na` (SHA-256 in `translate/prepare.py`), documented by the Arm ARM
   DDI 0487 N.a.
 - Tools: herdtools7 at commit `ec1267466` (`aslref` 1.0-EAC3, `bundler.py`).
-- "The slice" is what the 140 instruction classes of `translate/roots.txt` reach: the 139 classes
-  the encoder emits (`encoderClasses`, `RATCHET.md`: the 138 in scope and the generic hint
+- "The slice" is what the 141 instruction classes of `translate/roots.txt` reach: the 140 classes
+  the encoder emits (`encoderClasses`, `RATCHET.md`: the 139 in scope and the generic hint
   `instr_hint`, under which `NOP`'s word is also proved), and `instr_prfm_lit` (`PRFM` from a
   label, which Kraken has no syntax for). "Outside the slice" findings come from type-checking the whole
   release and have not been investigated further.
@@ -45,7 +45,7 @@ Kraken's AArch64 syntax, printer or semantics; **hw** = observed on real process
 | 21 | Hardware session 1: the CONSTRAINED UNPREDICTABLE shapes Kraken gives one meaning (#396) are Undefined Instruction on real cores (`LDP` equal destinations on all four core types; writeback overlap on two) | hw | Yes: the shapes of finding 8 | Confirms the exclusion (`Instr.excluded`, `unpredictable_justified`); #399, SA0 and straddling pairs observed as modelled. `hwresults/` |
 | 22 | `recurselimit 1` on `ELUsingAArch32` is too small: the spec nests it 3 deep, and 2 deep on configurations `Features.json` allows, some matching shipping cores | spec | Yes: branches, loads and stores with AArch32 at EL1 and VHE, which `Inv` allows; not the witness | Replaced with limit 3 (trusted), pinned (`check-recurselimit.py`); Arm report: to be reported. The reference's formal rule is off by one (tool; to be reported) |
 | 23 | Hardware session 2 and the kvm session: at EL0 under Linux's configuration and with `A` set, `SA0` clear, `E0E` set or `TBI0` clear, four core types behave as the spec predicts; Kraken diverges exactly outside its assumptions | hw | Yes: every load and store; `BR`, `BLR`, `RET` | Confirms that `Inv.noAlignCheck`, `Inv.littleEndian`, `StackOK` (completeness) and `Low`/`MemLow` are needed; no errata override. `hwresults/` |
-| 24 | Without FEAT_LSE2, an unaligned Load-Acquire or Store-Release completes in the pseudocode; the Arm ARM's text says it takes an Alignment fault | spec | No: no acquire or release instruction is in scope yet | None needed today; decides the alignment rule of the planned acquire and release loads and stores. Arm report: to be reported |
+| 24 | Without FEAT_LSE2, an unaligned Load-Acquire or Store-Release completes in the pseudocode; the Arm ARM's text says it takes an Alignment fault, and an Armv8.2 core without FEAT_LSE2 does (hardware session 3) | spec | Yes: `LDAPR` (32 and 64 bits) | Kraken's rule is the text's (fault unless aligned); completeness assumes the address aligned (`AlignOK`, GAP-17), and `completePre_needed` proves that needed on a processor with FEAT_LSE2 and, against the pseudocode, on one without. Arm report: to be reported |
 | 25 | GNU as keeps only the low 32 bits of a load or store's immediate offset, without a warning | tool | Only for instructions Kraken's parser does not produce | A reported category of `check-encodings.py --source fuzz` |
 
 ## 1. SCA-granule size: the spec fails above 64 bytes, or unless a multiple of 16 (spec)
@@ -596,9 +596,9 @@ Nowhere does the processor disagree with the spec, so no errata override is need
 
 ## 24. Unaligned Load-Acquire and Store-Release without FEAT_LSE2: the text faults, the pseudocode does not (spec)
 
-Found while preparing for Kraken's planned acquire and release instructions (`LDAR`, `STLR`,
-`LDAPR`, `LDAPUR`), which are not in scope yet, by running them in `aslref` on a slice widened for
-the purpose.
+Found while preparing for Kraken's acquire and release instructions (`LDAR`, `STLR`, `LDAPR`,
+`LDAPUR`), by running them in `aslref` on a slice widened for the purpose. Of these, `LDAPR` and
+`LDAPRB` are in scope now (GAP-17).
 
 **The text.** The Arm ARM (B2.8.2.1.3, p. B2-325; C3.2.11, pp. C3-401 to C3-402) says that on a
 processor without FEAT_LSE2 a non-atomic Load-Acquire, Load-AcquirePC or Store-Release (other than
@@ -618,17 +618,42 @@ Write-Back Shareable or with caches off, whose default is no fault.
   FEAT_LSE2 the results agree with the text.
 - QEMU 11.1.4 in user mode follows the text: on `cortex-a76` and `neoverse-n1` (FEAT_LRCPC, no
   FEAT_LSE2) every unaligned `LDAR`, `STLR` and `LDAPR` raises SIGBUS.
-- Not tested on hardware: every core we have implements FEAT_LSE2.
+- Hardware session 3 (2026-12-26; `hwresults/2026-12-26-alignment.md`) follows the text. On an
+  Armv8.2 core without FEAT_LSE2 (with FEAT_LRCPC; Linux, EL0), `LDAPR`, `LDAR` and `STLR` (word
+  and doubleword), `LDAPRH` and `LDARH` take an Alignment fault (SIGBUS, `BUS_ADRALN`, ESR fault
+  status 0x21) at every unaligned offset tried, inside one 16-byte quantity as well as across
+  one, while unaligned `LDR` completes (so `SCTLR_EL1.A` is clear). On an Armv9 core with
+  FEAT_LSE2 the same accesses complete inside a 16-byte quantity and take an Alignment fault
+  across one, as the text and the pseudocode both say. A second QEMU build, 11.0.5, gave the same
+  102 results on a model without FEAT_LSE2 and one with. Not tried: `STLRH`, and the FEAT_LRCPC2
+  forms (`LDAPUR`, `STLUR`), which that core does not implement.
 
 **Consequence for Kraken.** A rule "fault unless the address is aligned to the access size" is what
-the text requires without FEAT_LSE2, and is at least as strict as every configuration of the
-2026-12 pseudocode, so it stays sound if Arm changes the pseudocode to match the text. A weaker
-rule taken from today's pseudocode ("fault only across a 16-byte boundary") would become unsound
-for processors without FEAT_LSE2.
+the text requires without FEAT_LSE2 and what an Armv8.2 core without FEAT_LSE2 does, and is at least
+as strict as every configuration of the 2026-12 pseudocode, so it stays sound if Arm changes the
+pseudocode to match the text. A weaker rule taken from today's pseudocode ("fault only across a
+16-byte boundary") would let Kraken complete accesses on which that core faults, as would every
+processor without FEAT_LSE2 that follows the text.
 
-**Our handling.** None is needed today: no class in scope is an acquire or release access. When
-the first is added, completeness will assume alignment for it through `CompletePre`
-(`CONTRIBUTING.md`), and `GAPS.md` GAP-10 must then name the memory type.
+**Our handling.** Kraken's `LDAPR` follows the text. Soundness needs nothing. Completeness assumes
+the address aligned (`AlignOK` in `CompletePre`; `Statement.lean`, "Alignment"; GAP-17), and
+`completePre_needed` proves the assumption needed both on a processor with FEAT_LSE2, where the
+text, the pseudocode and an Armv9 core agree that an unaligned access inside a 16-byte quantity
+completes, and, against the pseudocode only, on one without. That second half is a fact about the
+pseudocode, which the text and the one such processor we ran contradict; if Arm brings the
+pseudocode in line with the text, its proof breaks, which is the signal to revisit it. `GAPS.md`
+GAP-10 names the memory type.
+
+**Option not taken (2026-12-26): amend the pseudocode.** As for finding 22, a trusted replacement
+in `translate/asl/` could make `AArch64_CheckAlignmentFault` return an Alignment fault for an
+unaligned acquire or release access when FEAT_LSE2 is not implemented (the fix the Arm report
+suggests). Completeness of `LDAPR` would then hold outright on processors without FEAT_LSE2, and
+`AlignOK` would be needed only with FEAT_LSE2. It is not done because the theorems would then be
+about Arm's spec as amended by us on the evidence of the text and one core, and, unlike finding
+22, where the spec fails, the pseudocode here is only more permissive, so soundness holds without
+the change. Revisit when Arm answers the report: if Arm amends the pseudocode, the half of
+`completePre_needed` without FEAT_LSE2 stops holding and its proof breaks, which forces the
+question.
 
 **Status:** Arm report: to be reported.
 
