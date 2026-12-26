@@ -273,6 +273,7 @@ The evidence besides the proofs:
 | `lake exe kraken_asl_diff` | Kraken against the translated spec on random instructions (a quick check that needs no proof) | yes |
 | `translate/fuzz-feed.lean`, `check-encodings.py --source fuzz` | the two rows above, on instructions drawn by Kraken's own fuzzer | yes |
 | `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 138 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU (seeds 1-3, every class); real processors through `translate/hw-session.sh`: hardware sessions 1 and 2 (Cortex-A520, A720, X4 in a Steam Frame; Apple M3 under Lima, and under macOS for the `kvm` step), no disagreement (`hwresults/`) |
+| `translate/align-probe.py` | where an AArch64 processor faults on unaligned acquire, release and plain loads and stores (`ASL_FINDINGS.md`, finding 24) | no; its self-test under QEMU (`--selftest`: `-cpu neoverse-n1` and `-cpu max`); real processors: hardware session 3 (`hwresults/`) |
 
 `hw-diff.py` also runs a fixed set of loads and stores through a tagged base register, and
 requires the known top-byte-ignore difference (`known #399 (tagged data)`: the processor completes,

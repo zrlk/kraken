@@ -223,6 +223,16 @@ Any `KRAKEN!=HW`, `SPEC!=HW`, test that did not run, `#399 CHANGED`, `SA0 CLEAR?
 straddle makes `judge` exit 1. Under QEMU (`selftest`) the `missp` tests are `qemu: not checked`
 (QEMU's user mode does not check SP alignment); everything else is checked there too.
 
+The alignment probe (`translate/align-probe.py` and `align-probe.sh`; `ASL_FINDINGS.md`,
+finding 24; hardware session 3, `hwresults/2026-12-26-alignment.md`) is separate: one static
+binary per load or store (acquire, release, plain) and offset (aligned, inside an aligned 16
+bytes, across one, across 64 bytes), each reporting that its access completed or the SIGBUS it
+took (`si_code`, the addresses, the ESR). `python3 bugfinders/KrakenASL/translate/align-probe.py
+DIR` builds them with the cross tools; copy `DIR` and `align-probe.sh` to the machine and run
+`sh align-probe.sh` in `DIR`, which writes `results.txt`. `align-probe.py --selftest` runs every
+case under `qemu-aarch64` with `-cpu neoverse-n1` (no FEAT_LSE2) and `-cpu max` (FEAT_LSE2) and
+checks the outcomes QEMU gives (not in CI).
+
 On the machine (no root and no network needed; it changes nothing on the system, writes only a
 temporary directory and the tarball in the current directory, and takes about a minute): it needs
 python3 and either GNU `as`+`ld` (binutils) or `clang`+`ld.lld`; `taskset` (util-linux) to run on
