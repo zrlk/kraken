@@ -104,14 +104,13 @@ uint32_t DomGrowCharge(uint64_t bytes, uint64_t* rec);    // growth: the thread'
 [[noreturn]] void DomChargeRefused(uint32_t why, uint64_t abort_kind, uint64_t ret);
 void DomSlotTaken(SccTcb* t, uint64_t rec);                  // t nullptr: the charge back
 void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec);  // base 0: the charge back
-void DomSegRefund(uint64_t base, uint64_t size);  // a pool range's release (under the pool's lock, or after a class-0 range's claim)
+void DomSegRefund(uint64_t base, uint64_t size);  // a pool range's release (under the pool's lock)
 /* The charge words' table (dom_alloc_x64.cc), like gLive (stack_x64.h): DomSegReserve reserves its
    addresses for the pool's granules (StackPoolInit); DomSegCover maps its pages to cover granules
    [0, g) and says whether they do (StackPoolTake, under the pool's lock, before the cursor hands out
    a granule below g). */
 void DomSegReserve(uint64_t granules);
 bool DomSegCover(uint64_t g);
-uint64_t DomSegGranules();  // the granules the charge table covers now (only grows)
 /* A tier-2 commit for want bytes below top (Tier2Commit's sizes): the new
    pages charged to the reservation's record; refused: DomChargeRefused. */
 void DomT2Grow(SccTcb* t, uint64_t top, uint64_t committed_lo, uint64_t want, uint64_t ret);
@@ -154,7 +153,6 @@ void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start);
 #define KRAKEN_DOM_SEG_REFUND(base, size) DomSegRefund(base, size);
 #define KRAKEN_DOM_SEG_RESERVE(granules) DomSegReserve(granules);
 #define KRAKEN_DOM_SEG_COVER(g) DomSegCover(g)
-#define KRAKEN_DOM_SEG_GRANULES DomSegGranules()
 #define KRAKEN_DOM_T2_CHARGE(tcb, ts, c, res, ret)            \
   {                                                           \
     uint64_t dom_rec_ = 0;                                    \
@@ -193,7 +191,6 @@ void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start);
 #define KRAKEN_DOM_SEG_REFUND(base, size)
 #define KRAKEN_DOM_SEG_RESERVE(granules)
 #define KRAKEN_DOM_SEG_COVER(g) true
-#define KRAKEN_DOM_SEG_GRANULES (~uint64_t{0})
 #define KRAKEN_DOM_T2_CHARGE(tcb, ts, c, res, ret)
 #define KRAKEN_DOM_T2_GROW(tcb, ts, top, want, ret)
 #define KRAKEN_DOM_T2_REFUND(t, bytes)

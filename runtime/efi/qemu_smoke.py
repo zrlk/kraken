@@ -505,10 +505,8 @@ IRQ_TEST_VECTOR = 0x50
 IRQ_TEST_SENDS = 3
 LOWER_BUMP_LINE = r"^lower half: bump allocator at ([0-9a-f]+), bounded by ffffffff000: ok$"
 START_BLOCK_LINE = r"^start block at ([0-9a-f]+): version"
-STACK_POOL_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, windows [0-9a-f]+, tier-1 classes 16 to 128 KiB, "
-                    r"class-0 cache [0-9a-f]+ per CPU\n"
-                    r"stack pool self-test: reused range zeroed yes(, a refused table page changed nothing yes, "
-                    r"a failed batch handed out one range and its held pages back yes)?, "
+STACK_POOL_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, windows [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
+                    r"stack pool self-test: reused range zeroed yes(, a refused table page changed nothing yes)?, "
                     r"failures 0$")
 # Set by --stack-neg: the STACK_NEG=no_zero image (build.sh), whose self-test must find its
 # canary in a range handed out again, and say so, and boot on.
@@ -638,8 +636,7 @@ def acs_check(serial):
           "devmem selftest: no virtio-net function; done, failures 1" in lines and
           not any(l.startswith("pci: bus mastering on") for l in lines))
     return ok, lines
-STACK_NEG_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, windows [0-9a-f]+, tier-1 classes 16 to 128 KiB, "
-                   r"class-0 cache [0-9a-f]+ per CPU\n"
+STACK_NEG_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, windows [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
                    r"stack pool self-test: reused range zeroed NO, failures 1$")
 # The IDT check (stub_x64.cc, FinishCommonTables): no gate changed between
 # SetupCommonTables filling the IDT and the tables' finish, at any CPU count.
@@ -1877,7 +1874,7 @@ def image_dir(isa, nic):
                         ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") + ("-hbr0" if HEAP_ROUNDS0 else "") +
                         ("-hrs" if HEAP_RUN_STORM else "") + ("-hrw" if HEAP_RELEASE_WAIT else "") + ("-htw" if HEAP_TAKE_WAIT else "") + ("-hsh" if HEAP_SAME_HINT else "") + {0: "", 1: "-hmr", 2: "-hmf"}[HEAP_MAXRUN] + ("-hrel" if HEAP_RELEASE else "") + ("-hdz" if HEAP_DIRTY_CHECK else "") + ("-hrace" if HEAP_RACE else "") + ("-bk%d" % BLOCK_KB if BLOCK_KB != 256 else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
-                        ("-statneg" if STAT_NEG else "") + ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-heaptime" if HEAP_TIME else "") + ("-nozero" if STACK_NEG and not STACK_CACHE_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") + ("-tablerefuse" if TABLE_REFUSE else "") + {"": "", "no_cas": "-nocas", "no_zero_cached": "-nozerocached"}[STACK_CACHE_NEG] +
+                        ("-statneg" if STAT_NEG else "") + ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-heaptime" if HEAP_TIME else "") + ("-nozero" if STACK_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") + ("-tablerefuse" if TABLE_REFUSE else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
                          4: "-threadtest4", 5: "-threadtest5", 6: "-threadtest6",
                          7: "-threadtest7"}[THREAD_TEST] +
@@ -2308,8 +2305,7 @@ X64_CPU = "max,-nx" if NO_NX else "max"
 W16_NEG_CPU, W16_REFUSED = "Westmere", b"W16: machine refused (no AVX)"
 
 
-STACK_NOMEM_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, windows [0-9a-f]+, tier-1 classes 16 to 128 KiB, "
-                     r"class-0 cache [0-9a-f]+ per CPU\n"
+STACK_NOMEM_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, windows [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
                      r"stack pool self-test: no memory for the test ranges\n"
                      r"[^\n]*\*\*\* PANIC \*\*\* \*\*\* \*\*\* \S*stack_x64\.cc:\d+: the stack pool's self-test failed$")
 
@@ -4164,9 +4160,6 @@ HELD_CAP_NEG = False
 # --table-refuse: the image built with STACK_NEG=table_refuse (build.sh), whose stack pool refuses every
 # table page past each table's first (stub/stack_x64.cc); run with a unit's --unit-end abort:3.
 TABLE_REFUSE = False
-# --stack-cache-neg no_cas|no_zero_cached: the image built with that STACK_NEG (build.sh). no_cas: THREAD_SELFTEST=4's
-# double-release check FAILs, every other check ok. no_zero_cached: the pool self-test's NEG line, as --stack-neg.
-STACK_CACHE_NEG = ""
 HELD_CAP_EQUAL = False
 HELD_CAP_COUNT_NEG = False
 K7BR_PROBE = False  # --k7br-probe (with --dom-test 4): the K7BR_PROBE=1 image (-k7brp), whose K4 self-test adds the probe's 3 checks
@@ -5733,8 +5726,6 @@ THREAD_TEST4_CHECKS = [
     "2000 threads spawned and exited, every 10th on a reservation it grew",
     "every stack returned: no pool range left live, each one carved on a free list, no reservation or page left",
 ]
-# Checked after the kept-reservation check, just before the stack check (stack_x64.cc, ClaimLive).
-THREAD_TEST4_RACE_CHECK = "one class-0 range released by two threads at once is accepted once"
 # Checked just before the stack check (stack_x64.h, Translations).
 THREAD_TEST4_KEEP_CHECK = ("kept reservations: released pages stay mapped and are counted held, reused pages read zero, "
                            "a failed commit keeps what it mapped")
@@ -5829,11 +5820,7 @@ def thread_test_check(serial):
         if n == 7 and SLOT_EXHAUST:
             checks = THREAD_TEST7_SLOTX_CHECKS
         if n == 4:
-            checks = checks[:-1] + [THREAD_TEST4_KEEP_CHECK, THREAD_TEST4_RACE_CHECK] + checks[-1:]
-
-        def want4(failed):  # every check ok but those named, which FAIL, and the self-test FAILED
-            return ["threads: selftest4: %s: %s" % (c, "FAILED" if c in failed else "ok") for c in checks] + [
-                "threads: selftest4 FAILED"]
+            checks = checks[:-1] + [THREAD_TEST4_KEEP_CHECK] + checks[-1:]
         want = ["threads: selftest%d: %s: ok" % (n, c) for c in checks] + [
             "threads: selftest%d ok" % n]
         if n == 7 and SLOT_NEG == "no_steal":
@@ -5846,18 +5833,16 @@ def thread_test_check(serial):
         elif n == 4 and THREAD_NEG == "lose_res":
             # The lost reservation is caught twice: its held pages are counted but not on a free
             # list (the kept-reservation check), and it stays live (the stack check).
-            want = want4({THREAD_TEST4_KEEP_CHECK, checks[-1]})
+            want = want[:-3] + ["threads: selftest4: %s: FAILED" % checks[-2],
+                                "threads: selftest4: %s: FAILED" % checks[-1], "threads: selftest4 FAILED"]
         elif n == 4 and THREAD_NEG in ("leak_stack", "lose_range", "no_end_wait"):
             # A stack control: every check ok but the stack check, which FAILs, and the
             # self-test FAILED; no other check may be the one that catches it.
-            want = want4({checks[-1]})
+            want = want[:-2] + ["threads: selftest4: %s: FAILED" % checks[-1], "threads: selftest4 FAILED"]
         elif n == 4 and THREAD_NEG in THREAD_TEST4_KEEP_NEGS:
-            # A kept-reservation control: that check FAILs, the checks after it are ok.
-            want = want4({THREAD_TEST4_KEEP_CHECK})
-        elif n == 4 and STACK_CACHE_NEG == "no_cas":
-            # The claim's control: the double-release check FAILs (both releases accepted), every
-            # other check ok (the stack check reads counts sampled before it).
-            want = want4({THREAD_TEST4_RACE_CHECK})
+            # A kept-reservation control: that check FAILs, the stack check after it is ok.
+            want = want[:-3] + ["threads: selftest4: %s: FAILED" % checks[-2],
+                                "threads: selftest4: %s: ok" % checks[-1], "threads: selftest4 FAILED"]
         elif n == 4 and THREAD_NEG in ("reserve_cap", "bump_floor"):
             # The old cap's control, and the bump floor's: the first thread's five checks ok, then the
             # unit aborts in the spawn loop, so no later check and no self-test line.
@@ -7247,17 +7232,7 @@ def main():
     if "--domains" in args:
         args.remove("--domains")
         DOMAINS_ON = True
-    global HELD_CAP_REACHED, HELD_CAP_NEG, HELD_CAP_EQUAL, HELD_CAP_COUNT_NEG, TABLE_REFUSE, STACK_CACHE_NEG
-    if "--stack-cache-neg" in args:
-        k = args.index("--stack-cache-neg")
-        args.pop(k)
-        STACK_CACHE_NEG = args.pop(k) if k < len(args) else ""
-        if STACK_CACHE_NEG not in ("no_cas", "no_zero_cached"):
-            sys.exit("qemu_smoke: --stack-cache-neg no_cas|no_zero_cached")
-        STACK_NEG = STACK_CACHE_NEG == "no_zero_cached"
-        # no_cas: selftest4 exits with its one failure (the double release); no_zero_cached boots on to exit 0.
-        if STACK_CACHE_NEG == "no_cas":
-            UNIT["out"], UNIT["end"] = b"", ("exit", 1)
+    global HELD_CAP_REACHED, HELD_CAP_NEG, HELD_CAP_EQUAL, HELD_CAP_COUNT_NEG, TABLE_REFUSE
     if "--table-refuse" in args:
         args.remove("--table-refuse")
         TABLE_REFUSE = True

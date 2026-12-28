@@ -509,16 +509,6 @@
 #         keeps more than 4096 first stacks live must end with abort 3, never a
 #         PANIC (qemu_smoke.py --table-refuse --unit-end abort:3). Not with
 #         DOMAINS=1, whose charge-word tables reach their second page sooner.
-# STACK_NEG=no_cas (with THREAD_SELFTEST=4) adds -nocas: a class-0 range's
-#         release claims it by a plain test and store, and two releases of
-#         one range wait for each other between them (KRAKEN_STACK_CACHE_NEG=1,
-#         stack_x64.cc), so the self-test's double-release check must FAIL
-#         (qemu_smoke.py --thread-test 4 --stack-cache-neg no_cas).
-# STACK_NEG=no_zero_cached (x64 only, a test build) adds -nozerocached: a
-#         class-0 range handed out again from a CPU's cache is not zeroed
-#         (KRAKEN_STACK_CACHE_NEG=2); the pool's self-test must find its canary,
-#         say "reused range zeroed NO, failures 1" and boot on
-#         (qemu_smoke.py --stack-cache-neg no_zero_cached).
 # THREAD_SELFTEST=1 to 6 (x64 only, a test build) adds -threadtest<N>
 #         (1: -threadtest). 1: after the
 #         unit's thread's slot is handed out, the BSP hands out 10 000 more
@@ -1925,10 +1915,7 @@ DEBUG_ASSERT=${DEBUG_ASSERT:-0}
 case "$DEBUG_ASSERT" in 0|1) ;; *) echo "DEBUG_ASSERT: 0 or 1, not $DEBUG_ASSERT" >&2; exit 2 ;; esac
 R37_NEG=${R37_NEG:-none}
 case "$R37_NEG" in none|forged_owner) ;; *) echo "R37_NEG: none or forged_owner, not $R37_NEG" >&2; exit 2 ;; esac
-case "$STACK_NEG" in none|no_zero|no_mem|table_refuse|no_cas|no_zero_cached) ;; *) echo "STACK_NEG: none, no_zero, no_mem, table_refuse, no_cas or no_zero_cached, not $STACK_NEG" >&2; exit 2 ;; esac
-if [ "$STACK_NEG" = no_cas ] && [ "${THREAD_SELFTEST:-0}" != 4 ]; then
-  echo "STACK_NEG=no_cas goes with THREAD_SELFTEST=4 (its double-release check)" >&2; exit 2
-fi
+case "$STACK_NEG" in none|no_zero|no_mem|table_refuse) ;; *) echo "STACK_NEG: none, no_zero, no_mem or table_refuse, not $STACK_NEG" >&2; exit 2 ;; esac
 if [ "$STACK_NEG" = table_refuse ] && [ "${DOMAINS:-0}" != 0 ]; then
   echo "STACK_NEG=table_refuse: not with DOMAINS (its rows count gLive's pages alone)" >&2; exit 2
 fi
@@ -4049,14 +4036,6 @@ isa_config() {
     if [ "$STACK_NEG" = table_refuse ]; then
       d=$d-tablerefuse
       cflags+=(-DKRAKEN_STACK_TABLE_REFUSE=1)
-    fi
-    if [ "$STACK_NEG" = no_cas ]; then
-      d=$d-nocas
-      cflags+=(-DKRAKEN_STACK_CACHE_NEG=1)
-    fi
-    if [ "$STACK_NEG" = no_zero_cached ]; then
-      d=$d-nozerocached
-      cflags+=(-DKRAKEN_STACK_CACHE_NEG=2)
     fi
     if [ "$THREAD_SELFTEST" = 1 ]; then
       d=$d-threadtest

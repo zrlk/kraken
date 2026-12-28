@@ -108,24 +108,6 @@
 constexpr uint64_t kSccStackBytes = 16 * 1024;
 /* scc's Layout.stackCapBytes: no range is larger. */
 constexpr uint64_t kSccStackCapBytes = 64 * 1024 * 1024;
-/* The per-CPU class-0 cache (stack_x64.cc): a thread's first stack is taken
-   from, and given back to, its CPU's own cache of at most kStackCacheMax
-   free class-0 ranges, so a spawn and an exit on one CPU take no lock; an
-   empty cache takes up to kStackCacheBatch ranges under the pool's lock
-   (one commit for the fresh ones), a full one gives the older half back.
-   Cached ranges are committed and free, counted in "pool free bytes" and
-   "cached ranges": at most kStackCacheMax x 16 KiB per CPU (128 KiB; 32 MiB
-   at 256 CPUs). A CPU never refuses a take while its own cache holds a
-   range, but at the pool's real exhaustion the other CPUs' cached ranges,
-   at most kStackCacheMax x 16 KiB each, are memory this take cannot use: a
-   stated bound, not a count. Classes 1 to 3 and tier 2 do not use it.
-   A refill runs with interrupts masked (CacheTake): its batch commit maps
-   at most kStackCacheBatch ranges' pages (16 pages through StackMapKeep,
-   which zeroes any held page it takes) in one masked window, where a take
-   without the cache mapped one range's 4 pages under the lock. */
-constexpr uint64_t kStackCacheMax = 8;
-constexpr uint64_t kStackCacheBatch = 4;
-static_assert(kStackCacheBatch <= kStackCacheMax && kStackCacheMax % 2 == 0);
 /* The first size that is not tier 1 (the tier threshold). One constant,
    to be measured again as programs grow. */
 constexpr uint64_t kStackTier2Bytes = 256 * 1024;
@@ -335,8 +317,7 @@ struct StackCounts {
   uint64_t live_ranges, free_ranges;  // tier-1 ranges handed out; on the free lists
   uint64_t pool_cursor;               // pool bytes the bump cursor handed out
   uint64_t pool_committed;            // pool bytes committed (only grows)
-  uint64_t pool_free_bytes;           // the free ranges' bytes (committed: the free lists and the caches)
-  uint64_t cached_ranges;             // class-0 ranges in the per-CPU caches (also in free_ranges)
+  uint64_t pool_free_bytes;           // the free ranges' bytes (committed, on the free lists)
   uint64_t reservations_live;         // tier-2 reservations held by threads
   uint64_t reservations_made;         // reservations' addresses taken from the window
 #if KRAKEN_THREAD_SELFTEST == 4
@@ -540,16 +521,6 @@ extern uint64_t gTrimBoundReturns, gTestBoundReturns;
   Xadd64((t) == StackTrimmerTcb() ? &gTrimBoundReturns : &gTestBoundReturns, 1);
 #else
 #define KRAKEN_BOUND_RETURN_COUNT(t)
-#endif
-
-#if defined(KRAKEN_STACK_CACHE_NEG) && KRAKEN_STACK_CACHE_NEG == 1
-/* STACK_NEG=no_cas (stack_x64.cc, ClaimLive): the class-0 range whose releases wait for each
-   other, armed by THREAD_SELFTEST=4's double release before its two releasers start; every other
-   release claims at once. */
-inline uint64_t gNoCasHold = 0;
-#define KRAKEN_NO_CAS_HOLD(r) OrdStore64(&gNoCasHold, (r));
-#else
-#define KRAKEN_NO_CAS_HOLD(r)
 #endif
 
 #endif  // KRAKEN_EFI_STACK_X64_H_

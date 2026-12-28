@@ -513,8 +513,6 @@ bool DomSegCover(uint64_t g) {
   return n >= g;
 }
 
-uint64_t DomSegGranules() { return Ld(&gDomSegGranules); }
-
 uint32_t DomThreadCharge(uint64_t bytes, uint64_t* rec) {
   SccTcb* self = Self();
   *rec = 0;
@@ -559,10 +557,8 @@ void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {
    or locked instructions (Intel SDM Vol. 3A (253668-090US) §11.2.2). The
    other order (clear, then refund) let a reader see 0 while the refund to
    the record was still to come. Each word has one writer, so no exchange
-   is needed: a pool range's is written under the pool's lock, or for a
-   class-0 range by the one CPU whose claim of it won (stack_x64.cc,
-   ClaimLive: of two releases exactly one claims), its take stored after
-   the take returns it, a reservation's by its own thread
+   is needed: a pool range's is written under the pool's lock (its take
+   is stored after the take returns it), a reservation's by its own thread
    or, once reaped, by the deferred free alone. In between, the word still
    names the record: a reclaim then refuses it (it fails closed). */
 void DomSegRefund(uint64_t base, uint64_t size) {
