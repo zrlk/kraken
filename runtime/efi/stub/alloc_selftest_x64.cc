@@ -10,13 +10,15 @@
 //
 // (1) Differential: for each case, the same object through SccRtAllocFast
 //     and through SccRtAlloc, each into a slab region first filled with a
-//     pattern: the same result offset, the same slab advance (16u: the slab
-//     is the heap budget, runtime_x64.h), the same words (zeroes and the
-//     header), and no fallback from the fast path.
+//     pattern: the same result offset, the same slab advance (the object's
+//     16-rounded bytes, also when 16u is more: the slab is the heap budget,
+//     runtime_x64.h), the same words (zeroes and the header), and no
+//     fallback from the fast path.
 // (2) Fallbacks: k >= 2^28, u >= 2^59, more than 16 bytes per unit, the
 //     slab too small for the object, and the slab's limit (the budget)
-//     short of 16u, reached or below the slab: each reaches the fallback
-//     with the slab as it was.
+//     16 bytes short of the object, reached or below the slab: each reaches
+//     the fallback with the slab as it was; an object whose bytes reach the
+//     budget exactly fits.
 // One line per check, "alloc selftest: <check>: ok" or ": FAILED", then
 // "alloc selftest: done, failures <n>"; then the unit runs as usual.
 
@@ -118,17 +120,17 @@ void AllocSelfTest() {
   for (const Case& c : cases) {
     uint64_t bytes = Bytes(c.n, c.m, c.k), u = bytes / 16 + c.extra;
     uint64_t h = Header(c.n, c.m);
-    if (bytes / 8 + 2 > sizeof wf / 8 || !Room(16 * u + 32)) {
+    if (bytes / 8 + 2 > sizeof wf / 8 || !Room(bytes + 32)) {
       same = false;
       continue;
     }
     Out of = Run(&SccRtAllocFast, h, c.k, u, bytes, wf);
-    if (!Room(16 * u + 32)) {  // each path's object in a block with room for it and the pattern after
+    if (!Room(bytes + 32)) {  // each path's object in a block with room for it and the pattern after
       same = false;
       continue;
     }
     Out os = Run(&SccRtAlloc, h, c.k, u, bytes, ws);
-    bool eq = of.off == os.off && of.advance == os.advance && of.advance == 16 * u;
+    bool eq = of.off == os.off && of.advance == os.advance && of.advance == bytes;
     for (uint64_t i = 0; i < bytes / 8 + 2; ++i) eq = eq && wf[i] == ws[i];
     // The fast path's own words: zero but the header, the pattern after.
     uint64_t t = 8 * c.k * c.m;
@@ -140,7 +142,7 @@ void AllocSelfTest() {
     ++n_cases;
   }
   Check(n_cases == sizeof cases / sizeof cases[0], "differential: every case run");
-  Check(same, "differential: fast and C++ paths: same offset, slab advance (16u) and words");
+  Check(same, "differential: fast and C++ paths: same offset, slab advance (the 16-rounded bytes) and words");
   Check(header, "differential: zeroed bytes, the header after the k m trace words, nothing past");
   Check(nofall, "differential: the fast path took no fallback");
 
@@ -154,26 +156,27 @@ void AllocSelfTest() {
     uint64_t limit = Limit();
     OrdStore64(&Blk()->lim, Slab() + 32);  // the block 32 bytes from its end, for the fast path only
     bool ok = room && Falls(Header(4, 0), 1, 3);  // 48 bytes, 3 units, 32 left
-    bool fits = room && SccRtAllocFast(Header(2, 0), 1, 2) != kSentinel;  // 32 bytes, 2 units: fits exactly
+    bool fits = room && SccRtAllocFast(Header(2, 0), 1, 3) != kSentinel;  // 32 bytes, 3 units (48 at 16u): fits exactly
     OrdStore64(&Blk()->lim, limit);
     Check(ok, "fallback: the slab 16 bytes short");
     Check(fits, "fast path: an object that fills the slab exactly");
   }
   {
-    // The block's end as the budget: 5 units left (the fast path only reads lim).
-    bool room = Room(16 * 6);
+    // The block's end as the budget: 80 bytes left (the fast path only reads lim). One source unit
+    // per word and the header, so 16u is twice the bytes: the budget is met in bytes.
+    bool room = Room(96);
     uint64_t limit = Limit(), s0 = Slab();
-    OrdStore64(&Blk()->lim, s0 + 16 * 5);
-    bool refused = Falls(Header(1, 0), 1, 6);
+    OrdStore64(&Blk()->lim, s0 + 80);
+    bool refused = Falls(Header(11, 0), 1, 12);  // 96 bytes
     uint64_t f = gFallbacks;
-    bool at = SccRtAllocFast(Header(1, 0), 1, 5) != kSentinel && Slab() == s0 + 16 * 5 &&
+    bool at = SccRtAllocFast(Header(9, 0), 1, 10) != kSentinel && Slab() == s0 + 80 &&  // 80 bytes
               gFallbacks == f;
     bool full = Falls(Header(1, 0), 1, 1);
     OrdStore64(&Blk()->lim, Slab() - 16);  // cur past lim: the borrow case
     bool over = Falls(Header(0, 0), 0, 1);
     OrdStore64(&Blk()->lim, limit);
-    Check(room && refused, "fallback: the budget 1 unit short");
-    Check(room && at, "fast path: 16u that reaches the budget exactly");
+    Check(room && refused, "fallback: the budget 16 bytes short of the object");
+    Check(room && at, "fast path: an object whose bytes reach the budget exactly");
     Check(full, "fallback: the budget used up");
     Check(over, "fallback: the slab above its limit");
   }

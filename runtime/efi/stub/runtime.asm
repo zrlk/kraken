@@ -29,6 +29,9 @@
 %ifdef KRAKEN_ALLOC_SELFTEST
         extern AllocSelfTestSlow  ; alloc_selftest_x64.cc
 %endif
+%ifdef KRAKEN_ALLOC_PLACE_COUNT
+        extern gAllocPlace        ; runtime_x64.cc: objects, bytes placed, source units
+%endif
         global ThreadPreemptTail
         extern ThreadPreempted
         extern GrowOnKernelStack
@@ -298,20 +301,27 @@ SccRtGrow:
 ; (slot 0) in images without DOMAINS (runtime_x64.h). The same object as the
 ; C++ SccRtAlloc (runtime_x64.cc), in its usual case, with no call: k below
 ; 2^kHeaderLenBits, u below 2^59 (so 16u fits), bytes = (8 (1 + k (n + m))
-; + 15) & ~15 at most 16u, and 16u within this CPU's block (Cpu.alloc_block
-; at gs:30h -> AllocBlock {cur, lim}; a CPU with no block yet has cur = lim =
-; 0, so its first object goes to SccRtAlloc, which takes one); then cur
-; bumped by 16u (lim is the end of the CPU's allowance, heap_budget_x64.h), the bytes
-; zeroed, and the header h | k << kHeaderLenShift stored after the k m trace
-; words; the result is the word after the header. The offsets and fields
-; are pinned by static_asserts in runtime_x64.cc.
-; Every other case (16u past the block's end included) jumps to SccRtAlloc
+; + 15) & ~15 at most 16u (u is the contract's check only), and bytes within
+; this CPU's block (Cpu.alloc_block at gs:30h -> AllocBlock {cur, lim}; a CPU
+; with no block yet has cur = lim = 0, so its first object goes to
+; SccRtAlloc, which takes one); then cur bumped by bytes (lim is the end of
+; the CPU's allowance, heap_budget_x64.h), the bytes zeroed, and the header
+; h | k << kHeaderLenShift stored after the k m trace words; the result is
+; the word after the header. The offsets and fields are pinned by
+; static_asserts in runtime_x64.cc. There is no region test here: bytes within
+; the block is at most kBlockBytes (2 MiB at most, BLOCK_KB), so an object
+; with a region of 4 GiB or more always reaches SccRtAlloc's refusal.
+; Every other case (bytes past the block's end included) jumps to SccRtAlloc
 ; with rdi, rsi, rdx as they came, BEFORE anything is written: SccRtAlloc
 ; then makes every test again, takes the next block or a run, and ends the
 ; unit as it does (UnitAbort, UnitFault). The block is this CPU's alone, as
-; in SccRtAlloc: a plain load and store, no locked instruction. Changes only
+; in SccRtAlloc: a plain load and store, no locked instruction (but
+; ALLOC_PLACE_COUNT's report adds, a test build). Changes only
 ; rax, rcx, rdi, rsi, r8-r11 (caller-saved).
 SccRtAllocFast:
+%ifdef KRAKEN_ALLOC_FAST_COLOURS_NEG
+  jmp .slow                 ; ALLOC_FAST_COLOURS_NEG=slow (a test build): every object goes to SccRtAlloc
+%endif
   cmp rsi, 10000000h        ; k >= 2^28 (kHeaderLenBits)
   jae .slow
   mov rax, rdx
@@ -329,18 +339,23 @@ SccRtAllocFast:
   and rax, -16              ; bytes
   mov rcx, rdx
   shl rcx, 4                ; 16u
-  cmp rax, rcx
+  cmp rax, rcx              ; more than 16 bytes per source unit: SccRtAlloc's fault
   ja .slow
   mov r8, [gs:30h]          ; this CPU's AllocBlock
   mov r10, [r8]             ; cur
   mov r11, [r8 + 8]         ; lim
   sub r11, r10              ; room; borrow: cur past lim
   jb .slow
-  cmp rcx, r11              ; 16u past the block's end: SccRtAlloc (the next block, or the heap abort)
+  cmp rax, r11              ; bytes past the block's end: SccRtAlloc (the next block, or the heap abort)
   ja .slow
   mov r11, rax              ; bytes
-  lea rax, [r10 + rcx]      ; cur bumped by 16u: from here on no branch to .slow
+  add rax, r10              ; cur bumped by bytes: from here on no branch to .slow
   mov [r8], rax
+%ifdef KRAKEN_ALLOC_PLACE_COUNT
+  lock add qword [gAllocPlace], 1        ; ALLOC_PLACE_COUNT (a report build): the object,
+  lock add qword [gAllocPlace + 8], r11  ; the bytes placed
+  lock add qword [gAllocPlace + 16], rdx ; and its source units
+%endif
   xor ecx, ecx
 .zero:                      ; bytes is a nonzero multiple of 16
   mov qword [r10 + rcx], 0
@@ -354,6 +369,23 @@ SccRtAllocFast:
   or rsi, rdi
   mov [r10 + r9], rsi
   lea rax, [r10 + r9 + 8]
+%ifdef KRAKEN_ALLOC_FAST_COLOURS
+  ; ALLOC_FAST_COLOURS=1 (COLOURS=1): the colour at birth, as SccRtAlloc's KRAKEN_COLOUR_BIRTH:
+  ; GoodColourOf(%fs:30h, the running thread's bad mask) = mask ? ~mask & kColourMask : 0. The
+  ; thread is not switched here (a kernel-image rip on the kernel stack), so the mask is the one
+  ; SccRtAlloc would read. r8, r9 and rcx are free after the header store.
+  mov r8, [fs:30h]          ; SccTcb::bad_mask (runtime_x64.cc, static_assert at the end)
+  mov rcx, r8
+  not rcx
+  mov r9, 700000000000h     ; kColourMask
+  and rcx, r9
+  test r8, r8
+  cmovz rcx, r8             ; bad mask 0: no colour
+  or rax, rcx
+%ifdef KRAKEN_COLOUR_NEG3
+  bts rax, 45               ; COLOUR_NEG=alloc_bad (a test build): colour 2 too, as KRAKEN_COLOUR_BIRTH_BAD
+%endif
+%endif
   ret
 .slow:
 %ifdef KRAKEN_ALLOC_SELFTEST

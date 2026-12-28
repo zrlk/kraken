@@ -3,20 +3,20 @@
  * sets UNIT_CHECKS; build.sh), in place of the raw unit (which is loaded all
  * the same), for qemu_smoke.py --hedge-test N. It calls the routines' slot
  * entries as a raw as/ld fixture could, which certified code never does
- * (BACKLOG 18 h1: the checks are test-only), and each of UNIT_CHECKS'
+ * (the checks are test-only), and each of UNIT_CHECKS'
  * thread checks must refuse:
- * 1 alloc_tcb with k = 2 (C5): slot 1's fault "a TCB is one object (k = 1)".
+ * 1 alloc_tcb with k = 2: slot 1's fault "a TCB is one object (k = 1)".
  * 2 alloc_tcb with a header of more scalar words than the TCB's fields
- *   (C5): slot 1's fault "the TCB object does not fit its slot".
- * 3 thread_init twice on one TCB (C3): the second, slot 12's fault "not a
+ *   slot 1's fault "the TCB object does not fit its slot".
+ * 3 thread_init twice on one TCB: the second, slot 12's fault "not a
  *   fresh TCB".
- * 4 spawn (C4) of a heap address, of a fresh TCB with a wrong stack top,
+ * 4 spawn of a heap address, of a fresh TCB with a wrong stack top,
  *   and of a TCB already spawned: each returns -1 (the good spawn between
  *   them returns its index); one line per check, then exit status 0 (the
  *   failures).
  * 1-3 print the line "hedge selftest: <what>" before the refused call and
  * "hedge selftest: the refused call returned" only if it did. Slot 4's
- * test (C1) has its own self-test (UNPARK_SELFTEST).
+ * test has its own self-test (UNPARK_SELFTEST).
  */
 #include <stddef.h>  // clang's own header: offsetof
 

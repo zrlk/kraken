@@ -25,11 +25,11 @@
  *    build-exit decision give the slow path its wait; the "SHORT_BUDGET
  *    since" word is neither written nor read here.
  * 4. Check-and-add (thread slots and stacks): one atomic
- *    on alloc[e], fence, re-test against the brake sum. A new thread's
+ *    on held (thread memory, never reset), fence, re-test against the brake sum. A new thread's
  *    slot and first stack are charged to its HOME (today the spawner's
  *    HOME, K3; K10's spawn target later); stack growth (stack_take, grow,
  *    a tier-2 commit) to the growing thread's HOME, inside a build too. Each
- *    charge is recorded with the charged parity, per slot (TCB word 504),
+ *    charge is recorded with its record, per slot (TCB word 504),
  *    per tier-1 pool range (a table by granule) and per tier-2 reservation
  *    (TCB word 496), and refunded to that record when the range goes back.
  *    Slots are never reused, so a slot's charge stays until then.
@@ -66,7 +66,7 @@ constexpr uint64_t kDomAllowanceFloor = 4096;    // f, the refill's floor
 /* The kernel's TCB words (SccTcb::kernel_spare2[i], TCB 464 + 8 i; the
    offsets are asserted in dom_alloc_x64.cc): K5's deferred-free link and
    its in-kill flag, K9's group word, K10's spawn target, and K4's stack
-   and slot charge records (a domain name word | the parity charged). */
+   and slot charge records (a domain name word). */
 constexpr unsigned kDomDeferWord = 0;        // 464
 constexpr unsigned kDomFlagsWord = 1;       // 472: the kernel's flags word (domain_x64.h, kDomInKill)
 constexpr unsigned kDomGroupWord = 2;        // 480 (K9)
@@ -78,8 +78,8 @@ enum DomAdmit : uint32_t {
   kDomAdmitShortBudget = 1,  // the room test failed: the brake (rc set)
   kDomAdmitDying = 2,        // the charged thread is a victim: the kill path
 };
-/* SccRtAlloc's charge: the domain's admission of the object's 16u bytes (the
-   slab moves by 16u, runtime_x64.h); false: the heap abort. There is no
+/* SccRtAlloc's charge: the domain's admission of the object's 16-rounded
+   bytes (the slab moves by them, runtime_x64.h); false: the heap abort. There is no
    global charge: the slab's limit is the heap budget. */
 bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u);
 /* Device-pool memory (devmem's PoolTake) is never charged to a domain:
@@ -104,7 +104,14 @@ uint32_t DomGrowCharge(uint64_t bytes, uint64_t* rec);    // growth: the thread'
 [[noreturn]] void DomChargeRefused(uint32_t why, uint64_t abort_kind, uint64_t ret);
 void DomSlotTaken(SccTcb* t, uint64_t rec);                  // t nullptr: the charge back
 void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec);  // base 0: the charge back
-void DomSegRefund(uint64_t base, uint64_t size);  // a pool range's release (under the pool's lock)
+void DomSegRefund(uint64_t base, uint64_t size);  // a pool range's release (under the pool's lock, or after a class-0 range's claim)
+/* The charge words' table (dom_alloc_x64.cc), like gLive (stack_x64.h): DomSegReserve reserves its
+   addresses for the pool's granules (StackPoolInit); DomSegCover maps its pages to cover granules
+   [0, g) and says whether they do (StackPoolTake, under the pool's lock, before the cursor hands out
+   a granule below g). */
+void DomSegReserve(uint64_t granules);
+bool DomSegCover(uint64_t g);
+uint64_t DomSegGranules();  // the granules the charge table covers now (only grows)
 /* A tier-2 commit for want bytes below top (Tier2Commit's sizes): the new
    pages charged to the reservation's record; refused: DomChargeRefused. */
 void DomT2Grow(SccTcb* t, uint64_t top, uint64_t committed_lo, uint64_t want, uint64_t ret);
@@ -114,6 +121,11 @@ void DomT2Charged(SccTcb* t, uint64_t rec, uint64_t bytes);  // the reservation'
 uint64_t DomStackPoolBase();                  // stack_x64.cc
 void DomSpawnGuard(SccTcb* self);
 void DomAllocReport();
+#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+/* The marker's phase 2 (marker_dom_x64.cc): f(name) for every nonzero stack-charge word that is not a
+   TCB's (the tier-1 pool ranges' and each CPU's charge record); dom_k7b_x64.h declares it for K7B. */
+void DomK7bChargeWords(void (*f)(uint64_t name));
+#endif
 #define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) DomAllocCharge(h, k, u)
 /* SccRtAlloc's refill moves this CPU to a new block (heap_x64.h): the old
    block's allowance (above its cursor old_cur) goes back to its domain, and
@@ -140,6 +152,9 @@ void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start);
     DomChargeRefused(dom_why_, kAbortStack, ret);
 #define KRAKEN_DOM_SEG_TAKEN(base, size) DomSegTaken(base, size, dom_rec_);
 #define KRAKEN_DOM_SEG_REFUND(base, size) DomSegRefund(base, size);
+#define KRAKEN_DOM_SEG_RESERVE(granules) DomSegReserve(granules);
+#define KRAKEN_DOM_SEG_COVER(g) DomSegCover(g)
+#define KRAKEN_DOM_SEG_GRANULES DomSegGranules()
 #define KRAKEN_DOM_T2_CHARGE(tcb, ts, c, res, ret)            \
   {                                                           \
     uint64_t dom_rec_ = 0;                                    \
@@ -165,7 +180,7 @@ void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start);
 #else
 #define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) true  // no domain; S's groups are the budget (runtime_x64.h)
 #define KRAKEN_DOM_BLOCK_NEW(old_cur, new_start)
-#if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
+#if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS && !(defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS)
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAlloc  // COLOURS=1: the colour at birth is SccRtAlloc's (KRAKEN_COLOUR_BIRTH)
 #else
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAllocFast  // runtime.asm (runtime_x64.h)
@@ -176,6 +191,9 @@ void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start);
 #define KRAKEN_DOM_GROW_CHARGE(size, ret)
 #define KRAKEN_DOM_SEG_TAKEN(base, size)
 #define KRAKEN_DOM_SEG_REFUND(base, size)
+#define KRAKEN_DOM_SEG_RESERVE(granules)
+#define KRAKEN_DOM_SEG_COVER(g) true
+#define KRAKEN_DOM_SEG_GRANULES (~uint64_t{0})
 #define KRAKEN_DOM_T2_CHARGE(tcb, ts, c, res, ret)
 #define KRAKEN_DOM_T2_GROW(tcb, ts, top, want, ret)
 #define KRAKEN_DOM_T2_REFUND(t, bytes)

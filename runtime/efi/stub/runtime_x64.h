@@ -291,9 +291,9 @@ bool CheckUnitKabi(const SccUnitKabi* table);
 void FillUnitKabi(SccUnitKabi* table);
 
 /* The heap budget: HEAP_MB MiB (build.sh) of objects, scc's heapBytes, with
-   no counter. scc_rt_alloc moves its CPU's block cursor by 16 bytes per
-   source unit u, as scc's allocator moves its arena's cursor (in a raw unit
-   scc drops its own runtime data and calls the kernel's scc_rt_alloc), within
+   no counter. scc_rt_alloc moves its CPU's block cursor by the object's
+   16-rounded bytes (scc's allocator moves its arena's by 16 per source unit;
+   in a raw unit scc drops its own runtime data and calls scc_rt_alloc), within
    the CPU's allowance (heap_budget_x64.h: per-CPU charge words summed at each
    refill). A refill the budget refuses is scc's heap abort, early by at most
    the allowances other CPUs hold, never late; so is S having no free group. Device memory
@@ -326,9 +326,9 @@ constexpr uint64_t kAbortStack = 3;
 [[noreturn]] void UnitFault(uint64_t slot, uint64_t ret, const char* why);
 /* UNIT_CHECKS (build.sh; a test build, which UNPARK_SELFTEST and
    HEDGE_SELFTEST set): the unpark/spawn checks certified code can never trip
-   (BACKLOG 18 h1, the no-hedge rule) are kept: slot 4's slot test
-   (smp_ord_x64.asm, SccKabiEntry4), alloc_tcb's (C5), thread_init's (C3) and
-   spawn's (C4, thread_x64.cc). Off, none of them is compiled. */
+   (the no-hedge rule) are kept: slot 4's slot test
+   (smp_ord_x64.asm, SccKabiEntry4), alloc_tcb's, thread_init's and
+   spawn's (thread_x64.cc). Off, none of them is compiled. */
 #if defined(KRAKEN_UNIT_CHECKS) && KRAKEN_UNIT_CHECKS
 inline constexpr bool kUnitChecks = true;
 #else
@@ -1156,5 +1156,75 @@ void HeapBudgetWarn(uint64_t heap_bytes, uint32_t cpus);
    if it freed) HeapBudgetCreditGroup, interrupts masked. The groups freed,
    0 if refused. */
 uint64_t HeapReclaimGroup(uint64_t base);
+
+/* ALLOC_FAST_COLOURS (runtime_x64.cc, at the end): the allocation counts, hooks on existing lines. */
+#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
+void AllocCountSlow(uint64_t take, bool run);
+void AllocCountRetire(uint64_t bytes);
+void AllocReport();
+#define KRAKEN_ALLOC_COUNT_SLOW(take, run) AllocCountSlow(take, run);
+#define KRAKEN_ALLOC_COUNT_RETIRE(bytes) AllocCountRetire(bytes);
+#define KRAKEN_ALLOC_REPORT() AllocReport();
+#else
+#define KRAKEN_ALLOC_COUNT_SLOW(take, run)
+#define KRAKEN_ALLOC_COUNT_RETIRE(bytes)
+#define KRAKEN_ALLOC_REPORT()
+#endif
+
+/* ALLOC_PLACE_COUNT (runtime_x64.cc, at the end; a report build): every object counted where it is
+   placed, SccRtAllocFast's hit (runtime.asm) and SccRtAlloc: the objects, the bytes charged for them
+   (the block cursor's move; for a run its charge, not the run's extent) and their source units, as
+   locked adds to one array; PhaseReport prints them. Objects that scc's --inline-alloc places in the
+   unit's own code are not counted. Hooks on existing lines. */
+#if defined(KRAKEN_ALLOC_PLACE_COUNT) && KRAKEN_ALLOC_PLACE_COUNT
+extern "C" uint64_t gAllocPlace[3];  // objects, bytes placed, source units
+void AllocPlaceReport();
+#define KRAKEN_ALLOC_PLACE(take, u) Xadd64(&gAllocPlace[0], 1); Xadd64(&gAllocPlace[1], take); Xadd64(&gAllocPlace[2], u);
+#define KRAKEN_ALLOC_PLACE_REPORT() AllocPlaceReport();
+#else
+#define KRAKEN_ALLOC_PLACE(take, u)
+#define KRAKEN_ALLOC_PLACE_REPORT()
+#endif
+
+/* UNIT_LVB_ONLY (build.sh, derived: GC_RECLAIM_TEST=1, or HEAL_MARK; it requires LVB_RAW_TEST=1; at the end,
+   a hook on an existing line of runtime_x64.cc, so that no line above moves): the image releases unit memory
+   or its marker recolours it, so every heap load of the unit must go through the loaded-value barrier. Such
+   a kernel accepts ONLY the test magic SCCKABT1: CheckUnitKabi refuses a unit without the barrier (magic
+   SCCKABI1) with its own line, since nothing else keeps such an image from running one. The kernel
+   self-tests that replace the unit's main (HEAL_SELFTEST, KABI_COLOUR_SELFTEST) are the only marker images
+   with HEAL_MARK and without it (DOM_SELFTEST=7's HEAL_MARK image has no marker); the self-tests that load
+   SCCKABI1 tables (DOM_SELFTEST, DEVMEM_SELFTEST) never meet it. */
+#if (defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST) && !(defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY)
+#error "KRAKEN_GC_RECLAIM_TEST needs KRAKEN_UNIT_LVB_ONLY (build.sh derives it)"
+#endif
+#if (defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK) && (defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2) && \
+    !(defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY) && \
+    !(defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST) && !(defined(KRAKEN_KABI_COLOUR_SELFTEST) && KRAKEN_KABI_COLOUR_SELFTEST)
+#error "the marker's HEAL_MARK image needs KRAKEN_UNIT_LVB_ONLY unless a kernel self-test replaces the unit's main"
+#endif
+#if defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY
+#if !(defined(KRAKEN_LVB_RAW_TEST) && KRAKEN_LVB_RAW_TEST)
+#error "KRAKEN_UNIT_LVB_ONLY needs KRAKEN_LVB_RAW_TEST (build.sh: LVB_RAW_TEST=1)"
+#endif
+#if (defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST) || (defined(KRAKEN_KABI_COLOUR_SELFTEST) && KRAKEN_KABI_COLOUR_SELFTEST) || \
+    (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST) || (defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST)
+#error "KRAKEN_UNIT_LVB_ONLY: not with HEAL_SELFTEST, KABI_COLOUR_SELFTEST, DOM_SELFTEST or DEVMEM_SELFTEST"
+#endif
+#undef KRAKEN_KABI_MAGIC_OK
+#define KRAKEN_KABI_MAGIC_OK(t) ((t)->magic == kSccUnitKabiMagicTest)
+#define KRAKEN_KABI_RECLAIM_REFUSE(t)                                                                        \
+  if ((t)->magic == kSccUnitKabiMagic) {                                                                     \
+    DisplayString("raw unit refused: an image that releases or recolours unit memory runs only units with "  \
+                  "the loaded-value barrier (magic SCCKABT1), not SCCKABI1\n");                              \
+    return false;                                                                                            \
+  }
+#else
+#define KRAKEN_KABI_RECLAIM_REFUSE(t)
+#endif
+
+/* The heap's boot line (runtime_x64.cc; SetupHeap, stub_x64.cc): HEAP_MB in MiB
+   and the per-object bound, one object's scalar and trace regions each below
+   4 GiB (SccRtAlloc refuses a larger one with its line). */
+void HeapLimitLine(uint64_t heap_bytes);
 
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_

@@ -8,16 +8,33 @@
  * kSccStackBytes << k:
  *
  * - Tier 1, the pool: the classes below kStackTier2Bytes come from the
- *   stack pool, kSccStackPoolBytes of addresses in the stack window
- *   (windows_x64.h; thread-private: start.h, "Placement") with one free
- *   list per class and a bump cursor, as scc's pool has. Nothing is
+ *   stack pool, whose addresses are a window of their own (windows_x64.h,
+ *   kPoolWindowBase; thread-private: start.h, "Placement"): as many PML4
+ *   entries of 512 GiB as StackPoolInit sizes from the memory the page
+ *   allocator spans (one per 512 GiB, at least one), so the pool follows
+ *   memory: a first stack commits its 16 KiB when it is taken, so memory
+ *   runs out before the pool's addresses do. It has one free list per class
+ *   and a bump cursor, as scc's pool has. Nothing is
  *   committed at boot: a range the bump cursor hands out is
  *   committed when it is taken, with unit pages (PageAllocForUnit, all
  *   asked for first, all or none: none left outside the reserve is scc's stack
  *   abort), never by a fault. A released range stays committed and goes on
- *   its class's free list, linked through the range's first word; per
+ *   its class's free list, linked through the range's first word; nothing
+ *   gives a free range's pages back yet, so after a peak the pool keeps the
+ *   peak's live first stacks' 16 KiB each (and larger classes' sizes), which
+ *   the stack report shows as "pool committed" and "pool free bytes". Per
  *   granule, gLive records the class of the live range that starts there,
- *   which a release is checked against. A range is not zeroed when it is
+ *   which a release is checked against. gLive (and, with DOMAINS, the
+ *   ranges' charge words, dom_alloc_x64.cc) is a table in the upper half's
+ *   kernel region (AllocateUpperVirtualAddress): its addresses are reserved
+ *   for the whole pool at boot, and its pages are committed with unit pages
+ *   (StackMapKeep, one page at a time) when the cursor first reaches the
+ *   granules they cover, before the range is handed out; a table page that
+ *   cannot be had refuses the take, as a range's own page does (scc's stack
+ *   abort at a unit's spawn). scc's Layout.stackPoolBytes (Scc/Config.lean,
+ *   512 MiB) is the size of the Linux runtime's pool only: a raw unit
+ *   carries no data, so no raw code depends on the pool's size, and nothing
+ *   here equals it. A range is not zeroed when it is
  *   handed out again (only the free list's link word is cleared): a
  *   thread's stack is private to it and scc's code reads only stack words
  *   it wrote, but a collector that scans never-written map slots would
@@ -29,7 +46,11 @@
  * - Tier 2, the reservation (commit-by-check): when a
  *   thread first needs kStackTier2Bytes or more, it moves once into a
  *   reservation of its own in the stack window: a guard page, never
- *   mapped, then kSccStackCapBytes of addresses. Its range is then the
+ *   mapped, then kSccStackCapBytes of addresses. The window holds
+ *   2^39 / (4 KiB + 64 MiB), rounded down: 8191 reservations, so at most
+ *   8191 tier-2 threads are live at once, a limit of addresses, not of
+ *   memory (a reservation the window cannot give is scc's stack abort).
+ *   Its range is then the
  *   whole reservation above the guard page; only the top part is
  *   committed, and stack_limit = committed_lo + kRawStackMargin (the margin), so a
  *   frame that would reach below the committed pages fails its prologue
@@ -87,8 +108,24 @@
 constexpr uint64_t kSccStackBytes = 16 * 1024;
 /* scc's Layout.stackCapBytes: no range is larger. */
 constexpr uint64_t kSccStackCapBytes = 64 * 1024 * 1024;
-/* scc's Layout.stackPoolBytes: the pool's addresses (committed on demand). */
-constexpr uint64_t kSccStackPoolBytes = 512 * 1024 * 1024;
+/* The per-CPU class-0 cache (stack_x64.cc): a thread's first stack is taken
+   from, and given back to, its CPU's own cache of at most kStackCacheMax
+   free class-0 ranges, so a spawn and an exit on one CPU take no lock; an
+   empty cache takes up to kStackCacheBatch ranges under the pool's lock
+   (one commit for the fresh ones), a full one gives the older half back.
+   Cached ranges are committed and free, counted in "pool free bytes" and
+   "cached ranges": at most kStackCacheMax x 16 KiB per CPU (128 KiB; 32 MiB
+   at 256 CPUs). A CPU never refuses a take while its own cache holds a
+   range, but at the pool's real exhaustion the other CPUs' cached ranges,
+   at most kStackCacheMax x 16 KiB each, are memory this take cannot use: a
+   stated bound, not a count. Classes 1 to 3 and tier 2 do not use it.
+   A refill runs with interrupts masked (CacheTake): its batch commit maps
+   at most kStackCacheBatch ranges' pages (16 pages through StackMapKeep,
+   which zeroes any held page it takes) in one masked window, where a take
+   without the cache mapped one range's 4 pages under the lock. */
+constexpr uint64_t kStackCacheMax = 8;
+constexpr uint64_t kStackCacheBatch = 4;
+static_assert(kStackCacheBatch <= kStackCacheMax && kStackCacheMax % 2 == 0);
 /* The first size that is not tier 1 (the tier threshold). One constant,
    to be measured again as programs grow. */
 constexpr uint64_t kStackTier2Bytes = 256 * 1024;
@@ -117,9 +154,11 @@ constexpr uint64_t kRawStackMargin = 256;
 static_assert(kRawStackMargin >= 16 + kSccGrowExtra && kRawStackMargin >= 8);
 static_assert(kRawStackMargin % 16 == 0 && kRawStackMargin < 4096);
 
-/* Reserves the pool's addresses (nothing is committed), sets up its lists,
-   and runs its self-test (StackPoolSelfTest). Once, on the BSP, after
-   PageAllocInit and before any thread exists. */
+/* Sizes the pool's window from memory, checks its PML4 entries are empty,
+   reserves the addresses of the pool and of its tables (nothing is
+   committed), prints "stack pool: LO - HI, windows N, tier-1 classes 16 to
+   128 KiB", and runs its self-test (StackPoolSelfTest). Once, on the BSP,
+   after PageAllocInit and before any thread exists. */
 void StackPoolInit();
 /* The pool's self-test: takes and releases ranges and checks that a released
    range is handed out again, zeroed (a canary written before the release is
@@ -139,6 +178,14 @@ uint64_t StackPoolTake(uint64_t size);
 /* Gives back a range StackPoolTake handed out with the same size; returns
    false (and changes nothing) for anything else. Any CPU. */
 bool StackPoolRelease(uint64_t base, uint64_t size);
+/* A per-granule table of the pool at base, top bytes of it mapped (a
+   multiple of 4 KiB): maps its pages from top up to at least need bytes, one
+   page at a time with unit pages (StackMapKeep; a page that cannot be had
+   maps nothing), and returns the bytes now mapped, less than need when a
+   page was refused. Under the pool's lock, before the cursor hands out a
+   granule the table does not cover yet: gLive's here, and the DOMAINS charge
+   words' (dom_alloc_x64.cc, DomSegCover). */
+uint64_t StackTableCover(uint64_t base, uint64_t top, uint64_t need);
 
 /* The kernel's per-thread stack state, after the TCB in the TCB's slot
    (ThreadStackOf). `move` says whether the thread's stack is
@@ -171,14 +218,13 @@ struct DomBuildChain {
   uint64_t name[kDomBuildMax];
 };
 static_assert(sizeof(DomBuildChain) == 136, "DomBuildChain: depth, flags, 16 names");
-/* A thread charge's record (K8's drop-or-undo rule reads it): the charged
-   record's pub_ep and alloc_ep at the charge, and the bytes charged. */
+/* A thread charge's record: the bytes charged to the record its word names (thread memory is the
+   record's held, so the refund is exact). pad is zero. */
 struct DomChargeRec {
-  uint32_t ep;
-  uint32_t aep;
+  uint64_t pad;
   uint64_t cur;
 };
-static_assert(sizeof(DomChargeRec) == 16, "DomChargeRec: ep, aep, cur");
+static_assert(sizeof(DomChargeRec) == 16, "DomChargeRec: pad, cur");
 #endif
 struct SccThreadStack {
   StackMove move;
@@ -289,6 +335,8 @@ struct StackCounts {
   uint64_t live_ranges, free_ranges;  // tier-1 ranges handed out; on the free lists
   uint64_t pool_cursor;               // pool bytes the bump cursor handed out
   uint64_t pool_committed;            // pool bytes committed (only grows)
+  uint64_t pool_free_bytes;           // the free ranges' bytes (committed: the free lists and the caches)
+  uint64_t cached_ranges;             // class-0 ranges in the per-CPU caches (also in free_ranges)
   uint64_t reservations_live;         // tier-2 reservations held by threads
   uint64_t reservations_made;         // reservations' addresses taken from the window
 #if KRAKEN_THREAD_SELFTEST == 4
@@ -375,12 +423,23 @@ void StackTrimmerStart();
 #ifndef KRAKEN_TLB_NEG_no_check
 #define KRAKEN_TLB_NEG_no_check 0
 #endif
-// TLB_SELFTEST=2: the probe (stack_x64.cc, end) is the unit's main thread.
+// TLB_SELFTEST=2: the probe (stack_x64.cc, end) is the unit's main thread; 3: the bound's
+// test (tlb_selftest_x64.cc) is.
 #if KRAKEN_TLB_SELFTEST == 2
 KRAKEN_SCC_ABI void StackTlbProbeMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_TLB_MAIN_ENTRY(e) reinterpret_cast<const void*>(&StackTlbProbeMain)
+#elif KRAKEN_TLB_SELFTEST == 3
+KRAKEN_SCC_ABI void TlbBoundMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_TLB_MAIN_ENTRY(e) reinterpret_cast<const void*>(&TlbBoundMain)
 #else
 #define KRAKEN_TLB_MAIN_ENTRY(e) (e)
+#endif
+// LOS_SELFTEST=1: the large-object space's self-test (los_selftest_x64.cc) is the unit's main thread.
+#if defined(KRAKEN_LOS_SELFTEST) && KRAKEN_LOS_SELFTEST
+KRAKEN_SCC_ABI void LosSelfTestMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_LOS_MAIN_ENTRY(e) reinterpret_cast<const void*>(&LosSelfTestMain)
+#else
+#define KRAKEN_LOS_MAIN_ENTRY(e) (e)
 #endif
 void StackTrimKick();
 uint64_t StackTrims();
@@ -481,6 +540,16 @@ extern uint64_t gTrimBoundReturns, gTestBoundReturns;
   Xadd64((t) == StackTrimmerTcb() ? &gTrimBoundReturns : &gTestBoundReturns, 1);
 #else
 #define KRAKEN_BOUND_RETURN_COUNT(t)
+#endif
+
+#if defined(KRAKEN_STACK_CACHE_NEG) && KRAKEN_STACK_CACHE_NEG == 1
+/* STACK_NEG=no_cas (stack_x64.cc, ClaimLive): the class-0 range whose releases wait for each
+   other, armed by THREAD_SELFTEST=4's double release before its two releasers start; every other
+   release claims at once. */
+inline uint64_t gNoCasHold = 0;
+#define KRAKEN_NO_CAS_HOLD(r) OrdStore64(&gNoCasHold, (r));
+#else
+#define KRAKEN_NO_CAS_HOLD(r)
 #endif
 
 #endif  // KRAKEN_EFI_STACK_X64_H_

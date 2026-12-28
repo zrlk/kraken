@@ -17,6 +17,7 @@ KRAKEN_SCC_ABI uint64_t DomPushChildTest(uint64_t* head, uint64_t name, uint64_t
 // 1 done, 2 done but over budget (the carve side of the K4 pair).
 KRAKEN_SCC_ABI uint32_t DomReserveCommit(DomRecord* p, uint64_t* r, uint64_t n);
 // *w += delta, then the re-test of r: 1 if over budget (the refill side).
+// Both re-tests are DomOverBudget's, called after the locked write.
 KRAKEN_SCC_ABI uint32_t DomAdmitAdd(const DomRecord* r, uint64_t* w, uint64_t delta);
 // parent := name, then the chain from name: 0 all ALIVE, 1 one is not,
 // 2 longer than bound + 1 (give 3b).
@@ -43,6 +44,9 @@ KRAKEN_SCC_ABI uint64_t DomXchg64(uint64_t* p, uint64_t v);
 // One 16-bit MOVZX load; one 16-bit MOV store.
 KRAKEN_SCC_ABI uint64_t DomLoad16(const uint16_t* p);
 KRAKEN_SCC_ABI void DomStore16(uint16_t* p, uint16_t v);
+// 1 if r's brake sum + reserved > budget, else 0 (dom_alloc_x64.cc: DomBrakeSum, the one brake sum);
+// DomReserveCommit and DomAdmitAdd call it after their locked write.
+KRAKEN_SCC_ABI uint32_t DomOverBudget(const DomRecord* r);
 #if (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 6) || (defined(KRAKEN_K7B) && KRAKEN_K7B)
 // LOCK CMPXCHG16B at p (16-aligned): 1 if the 16 bytes were (lo, hi) and are
 // now (nlo, nhi), else 0. Only in DOM_SELFTEST=6 and K7B images.
@@ -52,8 +56,7 @@ KRAKEN_SCC_ABI uint32_t DomCas128(void* p, uint64_t lo, uint64_t hi, uint64_t nl
 
 // The words dom_ord_x64.asm reads by offset, and the state it compares.
 static_assert(__builtin_offsetof(DomRecord, hdr) == 0 && __builtin_offsetof(DomRecord, parent) == 16 &&
-                  __builtin_offsetof(DomRecord, budget) == 32 && __builtin_offsetof(DomRecord, alloc) == 128 &&
-                  __builtin_offsetof(DomRecord, reserved) == 144 && __builtin_offsetof(DomRecord, charge_last) == 160,
+                  __builtin_offsetof(DomRecord, reserved) == 144,
               "dom_ord_x64.asm's REC_* offsets");
 static_assert(sizeof(DomRecord::alloc) == 16 && alignof(DomRecord) >= 8, "alloc[0], alloc[1]: aligned quadwords");
 static_assert(kDomAlive == 1, "dom_ord_x64.asm's DOM_ALIVE");

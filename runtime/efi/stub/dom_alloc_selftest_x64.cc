@@ -41,7 +41,7 @@ extern void (*gDomBrakeHook)(uint32_t why);
 DomRecord* DomTestChargeRec();
 #if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
 void DomK7brProbeCounts(uint64_t out[6]);  // dom_alloc_x64.cc
-uint64_t StackK7brTier2(SccTcb* t);        // stack_x64.cc: the tier-2 driver's reservation
+uint64_t StackProbeTier2(SccTcb* t);       // stack_x64.cc: the tier-2 driver's reservation
 #endif
 uint64_t DomTestRoom();
 void DomTestRoomReset();
@@ -95,12 +95,13 @@ SccTcb* Self() {
   return t;
 }
 uint64_t Load(const uint64_t* p) { return OrdLoad64(p); }
-uint64_t Alloc0(const DomRecord* r) { return Load(&r->alloc[0]) + Load(&r->alloc[1]); }
+uint64_t Alloc0(const DomRecord* r) { return Load(&r->alloc[0]) + Load(&r->alloc[1]) + Load(&r->held); }
 uint64_t Bytes(uint64_t words) { return (8 * (1 + words) + 15) & ~uint64_t{15}; }
 
 /* SccRtAlloc's charge and bump for an object of `words` scalar words
-   (k = 1, no trace words; k > 1 for the large ones), interrupts masked as
-   in the routine (which is never preempted). False: refused, by the
+   (k = 1, no trace words; k > 1 for the large ones) and one source unit per
+   word and the header (so 16u is above its bytes: the charge is the bytes),
+   interrupts masked as in the routine (which is never preempted). False: refused, by the
    domain's charge, or (*slab_stop set) because this CPU's slab cannot hold
    the object: SccRtAlloc would PANIC there, and K4's refill admits nothing
    for such an object, so it is neither charged nor bumped. On a refusal by the
@@ -117,7 +118,7 @@ bool TestAlloc(uint64_t words, uint64_t k = 1, bool* slab_stop = nullptr, uint64
   bool room = bytes <= blk->lim - blk->cur || (bytes <= kRunThreshold && HeapCpuNewBlock(bytes));
   uint64_t slab = blk->cur;
   DomTestRoomReset();  // a refusal with no refill round then reads ~0 and fails the brake check
-  bool ok = room && DomAllocCharge(h, k, bytes / 16);
+  bool ok = room && DomAllocCharge(h, k, 1 + k * words);
   if (ok) blk->cur = slab + bytes;
   if (!ok && room && room_left != nullptr) *room_left = DomTestRoom();
   if (f & 0x200) __asm__ volatile("sti" ::: "memory");
@@ -348,9 +349,10 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Check("M2: a 64 KiB+ object admitted as exactly its size (no allowance), counted large",
         big && a1 - a0 == 81936 && l1[3] == l0[3] + 1);
   Check("M2: an object larger than the allowance admitted as exactly its size", mid && a3 - a2 == 32768);
-  // Through the routine itself: 10 objects of 64 B, then the allowance dropped.
+  // Through the routine itself: 10 objects of 64 B (7 words and the header, 8 source units: 128 B at
+  // 16u), then the allowance dropped.
   uint64_t r0 = Alloc0(e);
-  for (uint32_t i = 0; m2 && i < 10; ++i) Routine<AllocFn>(kSccRtAlloc)(1 | 7 << kHeaderNShift, 1, 4);
+  for (uint32_t i = 0; m2 && i < 10; ++i) Routine<AllocFn>(kSccRtAlloc)(1 | 7 << kHeaderNShift, 1, 8);
   Wear(e);
   Check("scc_rt_alloc charges ACTING's domain: 10 objects of 64 B, alloc + 640 after the switch's refund",
         m2 && Alloc0(e) - r0 == 640);
@@ -520,7 +522,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
 #if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
   {
     // The tier-2 driver: a thread of its own domain on a tier-2 reservation charged to that domain
-    // (StackK7brTier2), spawned; it exits at once, and its exit's ReleaseThreadStack refunds the
+    // (StackProbeTier2), spawned; it exits at once, and its exit's ReleaseThreadStack refunds the
     // reservation through DomT2Refund (the path K5's reap takes too).
     uint64_t pc0[6], pc[6];
     DomK7brProbeCounts(pc0);
@@ -534,7 +536,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
       uint64_t tcb = Routine<AllocTcbFn>(kSccRtAllocTcb)(kHeader, 1);
       uint64_t top = Routine<InitFn>(kSccRtThreadInit)(tcb);
       t2t = reinterpret_cast<SccTcb*>(tcb & ~kColourMask);
-      top = StackK7brTier2(t2t);
+      top = StackProbeTier2(t2t);
       t2w = top != 0 && Load(&t2t->kernel_spare2[kDomStackWord]) != 0;
       t2s = t2w && Routine<SpawnFn>(kSccRtSpawn)(tcb, top, reinterpret_cast<uint64_t>(&K7brT2Exit), 0, 0, 0) > 0;
       OrdStore64(&me->home, old);

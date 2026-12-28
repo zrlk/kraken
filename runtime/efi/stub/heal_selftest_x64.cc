@@ -22,6 +22,9 @@
 #include "ord_x64.h"   // t20: OrdLoad64, OrdStore64, IrqSaveCli, IrqRestore
 #include "thread_x64.h"  // t20: TestThreadOn
 #include "smp_ord_x64.h"  // t21: LfenceRdtsc
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+#include "heap_x64.h"  // the mark mode: HeapSBase, HeapMappedBytes, HeapCpuNewBlock
+#endif
 
 extern "C" const uint64_t gIsrStackBytes;  // stub_x64.cc
 extern uint64_t gTicksPerUsec;              // stub_x64.cc
@@ -74,39 +77,82 @@ SccTcb* Self() {
 }
 uint64_t gLo, gHi;
 uint64_t *gBases, *gMarks, *gGrey;
-HealLogEntry* gLog;
-HealLogEntry* gLogs[kHealCpus];
 uint64_t gCpu;
 uint64_t gStart;
 
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+// The mark mode (heal_mark_x64.h, the leaf's only one with DOMAINS): its bitmaps are keyed by the
+// header word (a - 8) from S's base, its log is this CPU's in the published set, and the objects and
+// cells are carved from this CPU's block in S. One mark cycle (HealMarkBegin) for every mark check.
+bool gMarkBegun = false;
 bool Bit(const uint64_t* m, uint64_t a) {
-  uint64_t k = (a - gLo) / 8;
-  return (m[k / 64] >> (k % 64) & 1) != 0;
+  uint64_t k = (a - 8 - HeapSBase()) / 8;
+  return (HealLoad64(&m[k / 64]) >> (k % 64) & 1) != 0;
 }
+uint64_t LogCount() {
+  uint64_t n = 0;
+  (void)HealMarkLog(gCpu, &n);
+  return n;
+}
+HealLogEntry LogAt(uint64_t i) {
+  uint64_t n = 0;
+  const HealLogEntry* l = HealMarkLog(gCpu, &n);
+  return l != nullptr && i < n ? l[i] : HealLogEntry{0, 0};
+}
+// n bytes (16-aligned) of this CPU's block, bumped as SccRtAlloc's place would; 0 if no room.
+uint64_t Carve(uint64_t n) {
+  const uint64_t fl = IrqSaveCli();
+  AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  uint64_t cur = OrdLoad64(&b->cur);
+  const bool room = OrdLoad64(&b->lim) - cur >= n || (HeapCpuNewBlock(n) && (cur = OrdLoad64(&b->cur), true));
+  if (room) OrdStore64(&b->cur, cur + n);
+  IrqRestore(fl);
+  return room ? cur : 0;
+}
+bool Logged(uint64_t i, uint64_t a, uint64_t rec) { return LogCount() > i && LogAt(i).a == a && LogAt(i).rec == rec; }
+#endif
 uint64_t Obj(uint64_t i) {  // the i-th object's base (every 32 bytes), recorded in the bases bitmap
   uint64_t b = gLo + 16 + 32 * i;
   uint64_t k = (b - gLo) / 8;
   gBases[k / 64] |= uint64_t{1} << (k % 64);
   return b;
 }
-bool Publish(uint64_t cap, uint64_t good = kGood, uint64_t lo = 0) {  // lo: the descriptor's lower bound, 0 for gLo
-  uint64_t words = (gHi - gLo) / 8 / 64 + 1;
-  memset(gMarks, 0, words * 8);
-  memset(gGrey, 0, words * 8);
+bool Publish(uint64_t good = kGood, uint64_t lo = 0) {  // lo: the descriptor's lower bound, 0 for the heap's
+  // A count-mode cycle: the leaf's mark mode admits only heal_mark's descriptor (HealMarkBegin, below,
+  // with HEAL_MARK), so every other cycle here is a count-mode one, whose begin, quiescence and
+  // refusals are the leaf's own; with HEAL_MARK over S, else over this test's heap.
   HealCycleDesc d;
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+  d.lo = lo != 0 ? lo : HeapSBase();
+  d.hi = HeapSBase() + HeapMappedBytes();
+#else
   d.lo = lo != 0 ? lo : gLo;
   d.hi = gHi;
-  d.bases = gBases;
-  d.marks = gMarks;
-  d.grey = gGrey;
+#endif
+  d.bases = nullptr;
+  d.marks = nullptr;
+  d.grey = nullptr;
   d.start = gStart;
   d.good = good;
-  d.push = kHealPushMark;
-  d.cap = cap;
-  d.logs = gLogs;
+  d.push = kHealPushCount;
+  d.logs = nullptr;
   HealRoundWitness();  // this thread is the only healer: no heal of an ended cycle runs
   return HealCycleBegin(d);
 }
+// A refused begin is a failed check, never a silent continue (the checks after it would test no cycle).
+void Begun(bool begun, const char* what) {
+  if (!begun) Check(what, false);
+}
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+// The one mark cycle: heal_mark's, over S, at the cycle-start count of this test's domain cycle.
+bool PublishMark() {
+  HealRoundWitness();  // this thread is the only healer
+  gMarkBegun = HealMarkBegin(1);
+  gMarks = HealMarkBits();
+  gGrey = HealMarkGrey();
+  return gMarkBegun;
+}
+#endif
 // One call of slot 38 through its routine word; the slot is base - 16, base carries the bad colour.
 SccRtPair Heal(uint64_t kind, uint64_t slot, uint64_t w0, uint64_t w1, uint64_t stack = 0) {
   gProbeFn = gKabi.routine[kSccRtDomHealBarrier];
@@ -142,7 +188,6 @@ void HealT20Ap() {
   OrdStore64(&gT20Done, 1);
 }
 #endif
-bool Logged(uint64_t i, uint64_t a, uint64_t rec) { return HealLogCount(gCpu) > i && gLog[i].a == a && gLog[i].rec == rec; }
 DomRecord* New(uint64_t budget) {
   DomRecord* d = nullptr;
   if (DomNew(DomRoot(), true, budget, &d) != kDomOk) PANIC("heal self-test: newDomain");
@@ -155,8 +200,14 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
   DomRecord* root = DomRoot();
   DomRecord* A = New(1 << 20);
   DomRecord* C = New(1 << 20);
-  const uint64_t nR = DomNameOf(root), nA = DomNameOf(A), nC = DomNameOf(C);
+  const uint64_t nA = DomNameOf(A);
+  [[maybe_unused]] const uint64_t nR = DomNameOf(root), nC = DomNameOf(C);  // the mark-mode checks' names
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+  gLo = Carve(kHeapPages * 4096);  // in S: the mark mode marks only S's objects
+  if (gLo == 0) PANIC("heal self-test: no room in this CPU's block for the test's objects");
+#else
   gLo = AllocatePages(kHeapPages);
+#endif
   gHi = gLo + kHeapPages * 4096;
   memset(reinterpret_cast<void*>(gLo), 0, kHeapPages * 4096);
   uint64_t meta = AllocatePages(1);
@@ -165,9 +216,6 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
   gMarks = gBases + 64;
   gGrey = gMarks + 64;
   gCpu = ThisCpuIndex();  // the leaf's log index (heal_x64.cc, Push)
-  gLog = reinterpret_cast<HealLogEntry*>(AllocatePages(kHealLogEntries * sizeof(HealLogEntry) / 4096));
-  for (auto& l : gLogs) l = nullptr;
-  gLogs[gCpu] = gLog;
   uint64_t cells = gLo + (kHeapPages - 1) * 4096;  // the slots healed (16-aligned granules), in the heap
   auto cell = [&](uint64_t i) { return cells + 16 * i; };
   auto at = [](uint64_t s, uint64_t w = 0) { return HealLoad64(reinterpret_cast<const uint64_t*>(s) + w); };
@@ -196,7 +244,9 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
   }
   Check("t15 the leaf's copies of DomRecordOfName and DomDeadAtStart agree with the originals", t15);
 
-  Publish(kHealLogEntries);
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+  // The mark-mode checks (t1-t14): DOMAINS has heal_mark's mark mode only, which needs COLOURS=1.
+  if (!PublishMark()) PANIC("heal self-test: HealMarkBegin refused the mark cycle");
   // t1: kind 0, rec 0, thread context: ACTING = HOME = root.
   uint64_t o1 = Obj(1), s1 = cell(1);
   put(s1, o1 | kBad);
@@ -230,16 +280,16 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
   uint64_t o5 = Obj(5), s5 = cell(5);
   put(s5, o5 | kBad, 0);
   put(s5, nC, 1);
-  uint64_t n5 = HealLogCount(gCpu);
+  uint64_t n5 = LogCount();
   SccRtPair r5 = Heal(2, s5, nC, o5 | kBad);
   Check("t5 kind 2 with a dead name: {name, tgt} unchanged, the cell byte-identical, nothing pushed",
         r5.a == nC && r5.b == (o5 | kBad) && at(s5, 0) == (o5 | kBad) && at(s5, 1) == nC &&
-            HealLogCount(gCpu) == n5 && !Bit(gMarks, o5));
+            LogCount() == n5 && !Bit(gMarks, o5));
   // t5b: a live pair: the target healed by cmpxchg16b, the name kept.
   uint64_t o6 = Obj(6), s6 = cell(6);
   put(s6, o6 | kBad, 0);
   put(s6, nA, 1);
-  uint64_t n6 = HealLogCount(gCpu);  // its own index: t5's push under HEAL_NEG must not shift it
+  uint64_t n6 = LogCount();  // its own index: t5's push under HEAL_NEG must not shift it
   SccRtPair r6 = Heal(2, s6, nA, o6 | kBad);
   Check("t5b kind 2 with a live name: {name, a | good}, the cell's target healed, the name kept, under the name",
         r6.a == nA && r6.b == (o6 | kGood) && at(s6, 0) == (o6 | kGood) && at(s6, 1) == nA &&
@@ -258,27 +308,30 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
   // t7: a second heal of a marked object pushes nothing; a word that is no recorded base is not pushed.
   uint64_t s9 = cell(9), s10 = cell(10);
   put(s9, o1 | kBad);
-  uint64_t n7 = HealLogCount(gCpu);
+  uint64_t n7 = LogCount();
   SccRtPair r9 = Heal(0, s9, o1 | kBad, nA);
   put(s10, (o1 + 8) | kBad);
   SccRtPair r10 = Heal(0, s10, (o1 + 8) | kBad, 0);
   HealCounts c7 = HealCountsNow();
-  Check("t7 an object already marked: healed, no push; a word that is no recorded base: healed, not pushed",
-        r9.a == (o1 | kGood) && r10.a == ((o1 + 8) | kGood) && HealLogCount(gCpu) == n7 && c7.dups >= 2 &&
-            c7.outside == 1);
+  // No bases test in the mark mode: an interior word gets its own bit and entry (an over-mark), which
+  // the marker's drain refuses (it is no object's base: its header word is not a header).
+  Check("t7 an object already marked: healed, no push; an interior word of an object: healed, logged {a, rec} with its own bit",
+        r9.a == (o1 | kGood) && r10.a == ((o1 + 8) | kGood) && LogCount() == n7 + 1 && Logged(n7, o1 + 8, nR) &&
+            Bit(gMarks, o1 + 8) && c7.dups >= 1 && c7.outside == 0);
+  ++n7;  // t7b's count: the interior word's entry
   // t7b: o1 + 4 shares o1's bitmap index; a misaligned word must count as outside, not as o1 (a dup).
   uint64_t s10b = cell(10) + 8;
   put(s10b, (o1 + 4) | kBad);
   SccRtPair r10b = Heal(0, s10b, (o1 + 4) | kBad, 0);
   HealCounts c7b = HealCountsNow();
   Check("t7b a misaligned word inside an object: healed, not pushed (no base bit read for it)",
-        r10b.a == ((o1 + 4) | kGood) && HealLogCount(gCpu) == n7 && c7b.outside == c7.outside + 1 &&
+        r10b.a == ((o1 + 4) | kGood) && LogCount() == n7 && c7b.outside == c7.outside + 1 &&
             c7b.dups == c7.dups);
   // t13 (a): handler context (rsp on this CPU's interrupt stack, IST 1), a scoped heal: no fault.
   uint64_t ist = readgsqword(offsetof(Cpu, isr_stack_top));
   uint64_t o11 = Obj(11), s11 = cell(11);
   put(s11, o11 | kBad);
-  uint64_t n13 = HealLogCount(gCpu);
+  uint64_t n13 = LogCount();
   SccRtPair r11 = Heal(0, s11, o11 | kBad, nA, ist - 2048);
   Check("t13a on the interrupt stack a scoped heal (rec A) is served: healed, written, under A",
         r11.a == (o11 | kGood) && at(s11) == (o11 | kGood) && Logged(n13, o11, nA));
@@ -295,17 +348,20 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
             at(s12) == (o12 | kGood));
   // t17: the heap's first and last slots are healable (the slot test is [lo, hi)), a pair in its last 16 bytes too.
   uint64_t o17 = Obj(17), o18 = Obj(18), o19 = Obj(19);
+  const uint64_t hiS = HeapSBase() + HeapMappedBytes();  // the published heap is S: its last slot and pair
   put(gLo, o17 | kBad);
   SccRtPair r17 = Heal(0, gLo, o17 | kBad, nA);
   bool t17 = r17.a == (o17 | kGood) && at(gLo) == (o17 | kGood);
-  put(gHi - 8, o18 | kBad);
-  SccRtPair r18 = Heal(0, gHi - 8, o18 | kBad, nA);
-  t17 = t17 && r18.a == (o18 | kGood) && at(gHi - 8) == (o18 | kGood);
-  put(gHi - 16, o19 | kBad, 0);
-  put(gHi - 16, nA, 1);
-  SccRtPair r19 = Heal(2, gHi - 16, nA, o19 | kBad);
-  Check("t17 the heap's first slot, its last slot and a pair at its end are healed and written",
-        t17 && r19.b == (o19 | kGood) && at(gHi - 16, 0) == (o19 | kGood) && at(gHi - 16, 1) == nA);
+  put(hiS - 8, o18 | kBad);
+  SccRtPair r18 = Heal(0, hiS - 8, o18 | kBad, nA);
+  t17 = t17 && r18.a == (o18 | kGood) && at(hiS - 8) == (o18 | kGood);
+  put(hiS - 16, o19 | kBad, 0);
+  put(hiS - 16, nA, 1);
+  SccRtPair r19 = Heal(2, hiS - 16, nA, o19 | kBad);
+  const bool t17b = t17 && r19.b == (o19 | kGood) && at(hiS - 16, 0) == (o19 | kGood) && at(hiS - 16, 1) == nA;
+  put(hiS - 16, 0, 0);  // S's last bytes as they were (no unit runs in this image)
+  put(hiS - 16, 0, 1);
+  Check("t17 the test region's first slot, S's last slot and a pair at S's end are healed and written", t17b);
   // t21 (IF=0 budget, measured): the TSC time of one probed call (interrupts masked by the probe, as
   // in the leaf), per form, with the record space's frame list full (InRecordSpace's longest walk
   // when a word is in no frame). Each call pushes a fresh object (mark bit, log append), the slot
@@ -393,22 +449,176 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
     Check("t21 every timed heal healed and wrote its slot and marked its object; the record test agrees",
           ok21);
   }
-  HealCycleEnd();
-  // t14: a log of 4 entries: the 5th push goes grey; nothing lost.
-  Publish(4);
-  uint64_t o14[5];
-  bool t14 = true;
-  for (uint64_t i = 0; i < 5; ++i) {
-    o14[i] = Obj(20 + i);
-    uint64_t s = cell(20 + i);
-    put(s, o14[i] | kBad);
-    t14 = t14 && Heal(0, s, o14[i] | kBad, nA).a == (o14[i] | kGood);
+#if defined(KRAKEN_HEAL_TIMING) && KRAKEN_HEAL_TIMING
+  // t23 (HEAL_TIMING=1, the timing row for the leaf's masked body, here its mark-mode push, heal_mark's):
+  // every form's record is in the record space's last frame (t21 filled the list), so each record test
+  // walks all kDomMaxFrames frames (rec 0: HOME and ACTING, two walks). Each timed call, through the
+  // probe (interrupts masked, as in the leaf), is on a fresh object carved in S, one cell reused. Each
+  // log-appending form runs all its calls in a fresh generation of its own (two rollovers, A to B and
+  // back to A, which zero set A's bits and log), so its log has room for every call; one more
+  // follows them, so t14 fills an empty log. The grey-bit form runs after t14 has filled the log. The
+  // minimum, median, 99.9th percentile and maximum, decimal. Reported, not judged: QEMU time is not
+  // board time.
+  constexpr uint64_t kT23Calls = 4096;
+  static_assert(kT23Calls <= kHealLogEntries, "t23: one log-appending form's calls fit one generation's log");
+  DomRecord* const L23 = DomTestRecordInLastFrame(nR);
+  const bool rec23 = L23 != nullptr && HealTestRecordOfName(DomNameOf(L23)) == L23;  // checked after t14
+  const uint64_t nL23 = L23 != nullptr ? DomNameOf(L23) : 0;
+  const uint64_t home23 = HealLoad64(&me->home), acting23 = HealLoad64(&me->acting);
+  uint32_t* const t23 = reinterpret_cast<uint32_t*>(AllocatePages(kT23Calls * sizeof(uint32_t) / 4096));
+  bool ok23 = L23 != nullptr;
+  // One timed probe, inside one masked window (no tick lands between the two reads, so the forms
+  // compare); rec 0 runs with HOME and ACTING set to the record, both put back before interrupts are
+  // taken again (nothing else sees them).
+  auto t23timed = [&](bool rec0) {
+    const uint64_t flags = IrqSaveCli();
+    if (rec0) {
+      HealStore64(&me->home, nL23);
+      HealStore64(&me->acting, nL23);
+    }
+    const uint64_t t0 = LfenceRdtsc();
+    HealProbe();
+    const uint64_t d = LfenceRdtsc() - t0;
+    if (rec0) {
+      HealStore64(&me->home, home23);
+      HealStore64(&me->acting, acting23);
+    }
+    IrqRestore(flags);
+    return d > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<uint32_t>(d);
+  };
+  auto t23dec = [](uint64_t v) {
+    char d[20];
+    uint64_t n = 0;
+    for (; n == 0 || v != 0; v /= 10) d[n++] = static_cast<char>('0' + v % 10);
+    while (n != 0) DisplayChars(&d[--n], 1);
+  };
+  // An in-place Shell sort of the first n times, then the line (what a board photo is read for).
+  auto t23report = [&](const char* form, uint64_t n) {
+    for (uint64_t gap = n / 2; gap != 0; gap /= 2) {
+      for (uint64_t i = gap; i < n; ++i) {
+        const uint32_t x = t23[i];
+        uint64_t j = i;
+        for (; j >= gap && t23[j - gap] > x; j -= gap) t23[j] = t23[j - gap];
+        t23[j] = x;
+      }
+    }
+    const char* what[4] = {" min ", " p50 ", " p99.9 ", " max "};
+    const uint64_t at4[4] = {0, n / 2, n * 999 / 1000, n - 1};
+    DisplayString("domains: heal: t23 ");
+    DisplayString(form);
+    DisplayString(gTicksPerUsec != 0 ? ": ns" : ": TSC ticks");
+    for (uint64_t k = 0; k < 4; ++k) {
+      const uint64_t q = n != 0 ? t23[at4[k]] : 0;
+      DisplayString(what[k]);
+      t23dec(gTicksPerUsec != 0 ? q * 1000 / gTicksPerUsec : q);
+    }
+    DisplayString(" (");
+    t23dec(n);
+    DisplayString(" calls)\n");
+  };
+  // One form: n timed calls, each on a fresh object (16 bytes apart in S, its mark bit clear), the
+  // slot or pair written, the object marked, and its grey bit set exactly when the log has no room.
+  auto t23form = [&](const char* name, uint64_t kind, bool rec0, bool dup, bool grey, uint64_t n) {
+    const uint64_t r = n != 0 ? Carve((n + 1) * 16 + 16) : 0;
+    if (n != 0 && r == 0) ok23 = false;
+    if (r == 0) return;
+    const uint64_t s = cell(21);
+    for (uint64_t i = 0; i < n; ++i) {
+      const uint64_t o = r + 16 + 16 * i;
+      const uint64_t w0 = kind == 0 ? o | kBad : nL23;
+      const uint64_t w1 = kind == 0 ? (rec0 ? 0 : nL23) : o | kBad;
+      if (dup) Heal(kind, s, w0, w1);  // untimed: the object's mark bit is set first
+      put(s, o | kBad, 0);
+      put(s, nL23, 1);
+      gProbeFn = gKabi.routine[kSccRtDomHealBarrier];
+      gProbeArgs[0] = kind;
+      gProbeArgs[1] = (s + 16) | kBad;
+      gProbeArgs[2] = 16;
+      gProbeArgs[3] = w0;
+      gProbeArgs[4] = w1;
+      gProbeStack = 0;
+      t23[i] = t23timed(rec0);
+      ok23 = ok23 && at(s) == (o | kGood) && Bit(gMarks, o) && Bit(gGrey, o) == grey;
+    }
+    t23report(name, n);
+  };
+  if (L23 != nullptr) {
+    for (uint64_t i = 0; i < kT23Calls; ++i) {
+      gProbeFn = reinterpret_cast<const void*>(&HealNopLeaf);
+      gProbeStack = 0;
+      t23[i] = t23timed(false);
+    }
+    t23report("baseline, the probe around an empty leaf", kT23Calls);
+    // A fresh generation: set A (the published one, kGood) to set B under kBad and back to set A, each
+    // rollover after a domain cycle begun since the last and with every push of the set it leaves
+    // counted as drained (this thread is the only healer and the marker). Interrupts stay enabled, as
+    // for the flipper: each rollover's round is a CpuCall, which PANICs with them masked (a dispatch
+    // between the two publishes sees kBad; no heal runs then). Set A comes back zeroed: its bits
+    // (gMarks, gGrey) and every CPU's log are empty again.
+    uint64_t g23 = 1;  // PublishMark's HealMarkBegin(1); no rollover before t23
+    auto logn23 = [](uint64_t gen) {
+      uint64_t t = 0;
+      for (uint64_t c = 0; c < kHealCpus; ++c) {
+        uint64_t n = 0;
+        (void)HealMarkLogOf(gen, c, &n);
+        t += n;
+      }
+      return t;
+    };
+    auto fresh23 = [&]() {
+      DomCycleEnd();
+      DomCycleBegin();
+      HealMarkRollover(g23 + 1, kBad, logn23(g23), 0);
+      PhasePublish(kBad);
+      DomCycleEnd();
+      DomCycleBegin();
+      HealMarkRollover(g23 + 2, kGood, logn23(g23 + 1), 0);
+      PhasePublish(kGood);
+      g23 += 2;
+      ok23 = ok23 && LogCount() == 0 && HealMarkBits() == gMarks && HealMarkGrey() == gGrey;
+    };
+    // Each of the four forms, and the primed heal of the fifth, logs one entry per call.
+    fresh23();
+    t23form("kind 0 rec 0, HOME and ACTING in the last frame", 0, true, false, false, kT23Calls);
+    fresh23();
+    t23form("kind 0 rec L", 0, false, false, false, kT23Calls);
+    fresh23();
+    t23form("kind 1 rec L", 1, false, false, false, kT23Calls);
+    fresh23();
+    t23form("kind 2 name L", 2, false, false, false, kT23Calls);
+    fresh23();
+    t23form("kind 0 rec L, the mark bit already set", 0, false, true, false, kT23Calls);
+    fresh23();  // t14's log starts empty
   }
-  HealCounts c14 = HealCountsNow();
-  for (uint64_t i = 0; i < 4; ++i) t14 = t14 && Logged(i, o14[i], nA) && !Bit(gGrey, o14[i]);
-  Check("t14 a full log: the 5th push sets the object's grey bit, counted; the first 4 logged, all marked",
-        t14 && HealLogCount(gCpu) == 4 && Bit(gGrey, o14[4]) && c14.overflow == 1 && Bit(gMarks, o14[4]));
+#endif
+  // t14: the log full at kHealLogEntries: the next push goes grey; nothing lost. The same mark cycle
+  // (heal_mark's is begun once): fresh objects 16 bytes apart in S, one cell reused.
+  {
+    const uint64_t room = kHealLogEntries - LogCount();
+    const uint64_t r14 = Carve((room + 1) * 16 + 16);
+    bool t14 = r14 != 0;
+    const uint64_t s14 = cell(20);
+    uint64_t last = 0;
+    for (uint64_t i = 0; t14 && i <= room; ++i) {
+      last = r14 + 16 + 16 * i;
+      put(s14, last | kBad);
+      t14 = Heal(0, s14, last | kBad, nA).a == (last | kGood);
+    }
+    HealCounts c14 = HealCountsNow();
+    Check("t14 a full log: the push past kHealLogEntries sets the object's grey bit, counted; the log full, all marked",
+          t14 && LogCount() == kHealLogEntries && Logged(kHealLogEntries - 1, last - 16, nA) && Bit(gGrey, last) &&
+              c14.overflow == 1 && Bit(gMarks, last) && !Bit(gGrey, last - 16));
+  }
+#if defined(KRAKEN_HEAL_TIMING) && KRAKEN_HEAL_TIMING
+  if (L23 != nullptr) t23form("kind 0 rec L, no log room (the grey bit)", 0, false, false, true, kT23Calls);
+  Check("t23 the timing record is in the record space's last frame (kDomMaxFrames)", rec23);
+  Check("t23 every timed heal healed and wrote its slot and marked its object (no log room: its grey bit)",
+        ok23);
+#endif
   HealCycleEnd();
+#else
+  DisplayString("domains: heal: the mark-mode checks need COLOURS=1 (the heal's mark mode); count mode only\n");
+#endif  // the mark-mode checks
   // t22: count mode with logs = nullptr (and no bitmaps), as heal_x64.h allows: Begin reads no log
   // pointer, the heal counts its push and writes the slot.
   {
@@ -421,7 +631,6 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
     d.start = gStart;
     d.good = kGood;
     d.push = kHealPushCount;
-    d.cap = 0;
     d.logs = nullptr;
     HealRoundWitness();
     const bool begun = HealCycleBegin(d);
@@ -429,133 +638,10 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
     put(s22, o22 | kBad);
     SccRtPair r22 = Heal(0, s22, o22 | kBad, nA);
     HealCounts c22 = HealCountsNow();
-    Check("t22 count mode with no logs: begun, the slot healed and written, one push counted, no log entry",
-          begun && r22.a == (o22 | kGood) && at(s22) == (o22 | kGood) && c22.pushes == 1 && c22.writes == 1 &&
-              HealLogCount(gCpu) == 0);
+    Check("t22 count mode with no logs: begun, the slot healed and written, one push counted",
+          begun && r22.a == (o22 | kGood) && at(s22) == (o22 | kGood) && c22.pushes == 1 && c22.writes == 1);
     HealCycleEnd();
   }
-#if defined(KRAKEN_HEAL_TIMING) && KRAKEN_HEAL_TIMING
-  // t23 (HEAL_TIMING=1, the timing row for the leaf's masked body): every form's record is in the
-  // record space's last frame, so each record test walks all kDomMaxFrames frames (rec 0: HOME and
-  // ACTING, two walks). kT23Calls calls per form through the probe (interrupts masked, as in the
-  // leaf), each on a fresh object (the cycle republished every kT23Objs calls); the minimum, median,
-  // 99.9th percentile and maximum, decimal. Reported, not judged: QEMU time is not board time.
-  {
-    constexpr uint64_t kT23Calls = 4096, kT23Objs = 128, kT23First = 230;
-    DomRecord* L = DomTestRecordInLastFrame(nR);
-    Check("t23 the timing record is in the record space's last frame (kDomMaxFrames)",
-          L != nullptr && HealTestRecordOfName(DomNameOf(L)) == L);
-    if (L != nullptr) {
-      // Heal's arguments without the call (t23 times the probe itself).
-      auto arm = [](uint64_t kind, uint64_t slot, uint64_t w0, uint64_t w1) {
-        gProbeFn = gKabi.routine[kSccRtDomHealBarrier];
-        gProbeArgs[0] = kind;
-        gProbeArgs[1] = (slot + 16) | kBad;
-        gProbeArgs[2] = 16;
-        gProbeArgs[3] = w0;
-        gProbeArgs[4] = w1;
-        gProbeStack = 0;
-      };
-      // An in-place Shell sort of the per-call times; decimal output (what a board photo is read for).
-      auto sort = [](uint32_t* v, uint64_t n) {
-        for (uint64_t gap = n / 2; gap != 0; gap /= 2) {
-          for (uint64_t i = gap; i < n; ++i) {
-            const uint32_t x = v[i];
-            uint64_t j = i;
-            for (; j >= gap && v[j - gap] > x; j -= gap) v[j] = v[j - gap];
-            v[j] = x;
-          }
-        }
-      };
-      auto dec = [](uint64_t v) {
-        char d[20];
-        uint64_t n = 0;
-        for (; n == 0 || v != 0; v /= 10) d[n++] = static_cast<char>('0' + v % 10);
-        while (n != 0) DisplayChars(&d[--n], 1);
-      };
-      const uint64_t nL = DomNameOf(L);
-      const uint64_t home0 = HealLoad64(&me->home), acting0 = HealLoad64(&me->acting);
-      uint32_t* t = reinterpret_cast<uint32_t*>(AllocatePages(kT23Calls * sizeof(uint32_t) / 4096));
-      // One timed probe, every form inside one masked window (no tick lands between the two
-      // reads, so the forms compare); rec 0 runs with HOME and ACTING set to L, both put back
-      // before interrupts are taken again (nothing else sees them).
-      auto timed = [&](bool rec0) {
-        const uint64_t flags = IrqSaveCli();
-        if (rec0) {
-          HealStore64(&me->home, nL);
-          HealStore64(&me->acting, nL);
-        }
-        const uint64_t t0 = LfenceRdtsc();
-        HealProbe();
-        const uint64_t d = LfenceRdtsc() - t0;
-        if (rec0) {
-          HealStore64(&me->home, home0);
-          HealStore64(&me->acting, acting0);
-        }
-        IrqRestore(flags);
-        return d > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<uint32_t>(d);
-      };
-      auto report = [&](const char* form) {
-        sort(t, kT23Calls);
-        const uint32_t q[4] = {t[0], t[kT23Calls / 2], t[kT23Calls * 999 / 1000], t[kT23Calls - 1]};
-        const char* what[4] = {" min ", " p50 ", " p99.9 ", " max "};
-        DisplayString("domains: heal: t23 ");
-        DisplayString(form);
-        DisplayString(gTicksPerUsec != 0 ? ": ns" : ": TSC ticks");
-        for (uint64_t k = 0; k < 4; ++k) {
-          DisplayString(what[k]);
-          dec(gTicksPerUsec != 0 ? uint64_t{q[k]} * 1000 / gTicksPerUsec : q[k]);
-        }
-        DisplayString(" (");
-        dec(kT23Calls);
-        DisplayString(" calls)\n");
-      };
-      for (uint64_t i = 0; i < kT23Calls; ++i) {
-        gProbeFn = reinterpret_cast<const void*>(&HealNopLeaf);
-        gProbeStack = 0;
-        t[i] = timed(false);
-      }
-      report("baseline, the probe around an empty leaf");
-      struct Form {
-        const char* name;
-        uint64_t kind;
-        bool rec0, dup;
-        uint64_t cap;
-      };
-      const Form forms[] = {
-          {"kind 0 rec 0, HOME and ACTING in the last frame", 0, true, false, kHealLogEntries},
-          {"kind 0 rec L", 0, false, false, kHealLogEntries},
-          {"kind 1 rec L", 1, false, false, kHealLogEntries},
-          {"kind 2 name L", 2, false, false, kHealLogEntries},
-          {"kind 0 rec L, the mark bit already set", 0, false, true, kHealLogEntries},
-          {"kind 0 rec L, no log room (the grey bit)", 0, false, false, 0},
-      };
-      bool ok23 = true;
-      for (const Form& f : forms) {
-        for (uint64_t i = 0; i < kT23Calls; ++i) {
-          const uint64_t j = i % kT23Objs;
-          if (j == 0) {
-            if (i != 0) HealCycleEnd();
-            Publish(f.cap);
-          }
-          const uint64_t o = Obj(kT23First + j), s = cell(j);
-          const uint64_t w0 = f.kind == 0 ? o | kBad : nL;
-          const uint64_t w1 = f.kind == 0 ? (f.rec0 ? 0 : nL) : o | kBad;
-          if (f.dup) Heal(f.kind, s, w0, w1);  // untimed: the object's mark bit is set first
-          put(s, o | kBad, 0);
-          put(s, nL, 1);
-          arm(f.kind, s, w0, w1);
-          t[i] = timed(f.rec0);
-          ok23 = ok23 && at(s) == (o | kGood) && Bit(f.cap == 0 ? gGrey : gMarks, o);
-        }
-        HealCycleEnd();
-        report(f.name);
-      }
-      Check("t23 every timed heal healed and wrote its slot and marked its object (no log room: its grey bit)",
-            ok23);
-    }
-  }
-#endif
 #if defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20
   // t20 (heal quiescence): CPU 1 heals in a loop, each body waiting inside, while this thread runs End,
   // HealQuiesce (a round, then the witness) and Begin with the lower bound moved by 64 bytes,
@@ -565,7 +651,7 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
   gT20Slot = cell(50);
   gT20Name = nA;
   HealRoundWitness();
-  Publish(kHealLogEntries);
+  Begun(Publish(), "t20 the cycle was begun");
   TestThreadOn(1, &HealT20Ap);
   while (OrdLoad64(&gT20Started) == 0) {
   }
@@ -576,7 +662,7 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
 #else
     HealQuiesce();
 #endif
-    Publish(kHealLogEntries, kGood, (i & 1) != 0 ? gLo : gLo + 64);
+    Begun(Publish(kGood, (i & 1) != 0 ? gLo : gLo + 64), "t20 the cycle was begun");
   }
   OrdStore64(&gT20Stop, 1);
   while (OrdLoad64(&gT20Done) == 0) {
@@ -621,7 +707,7 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
     gT24Name = nA;
     const uint64_t o24 = Obj(53), s24 = cell(53);
     HealRoundWitness();
-    Publish(kHealLogEntries);
+    Begun(Publish(), "t24 the cycle was begun");
     TestThreadOn(1, ap);
     OrdStore64(&gT24Go, 1);
     for (uint64_t i = 0; i < kT24Calls; ++i) {
@@ -658,13 +744,13 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
 #if defined(KRAKEN_HEAL_FAULT)
   if (gFailed == 0) {
     uint64_t f = KRAKEN_HEAL_FAULT;
-    if (f != 5 && f != 11) Publish(kHealLogEntries);
+    if (f != 5 && f != 11) Begun(Publish(), "fault: the cycle was begun");
     if (f == 10 || f == 11) {  // COLOURS=1: a HealCycleBegin that must PANIC (10) or be refused (11)
       DisplayString("domains: heal: begin probe: case ");
       DisplayUint64(f);
       DisplayString("\n");
       const uint64_t refused = HealBeginRefusals();
-      const bool begun = Publish(kHealLogEntries, f == 10 ? kGood : kBad);  // begun while open; a colour not the phase's
+      const bool begun = Publish(f == 10 ? kGood : kBad);  // begun while open; a colour not the phase's
       if (!begun && HealBeginRefusals() == refused + 1 && !PhaseOpen()) {
         DisplayString("domains: heal: begin probe: refused, counted, nothing published\n");
       } else {
@@ -679,7 +765,7 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
     uint64_t o = Obj(40), s = cell(40);
     put(s, o | kBad);
     if (f == 1) Heal(3, s, o | kBad, 0);
-    if (f == 2) Heal(0, s, o | kBad, 0, ist - 2048);
+    if (f == 2) Heal(0, s, o | kBad, 0, readgsqword(offsetof(Cpu, isr_stack_top)) - 2048);  // on the interrupt stack
     if (f == 3) Heal(2, s + 8, nA, o | kBad);
     if (f == 4) Heal(0, s, o | kBad, nA | 8);
     if (f == 5) Heal(0, s, o | kBad, 0);

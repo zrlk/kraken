@@ -13,7 +13,7 @@ and the longest delay any thread sees, with the run queues full.
 - Exit status 15 (`qemu_smoke.py --unit-out '' --unit-end exit:15`).
 
 ## Texts
-`phscale.w.in` is the source. `mk.sh` writes four texts from it; only the three constants differ:
+`phscale.w.in` is the source. `mk.sh` writes five texts from it; only the three constants differ:
 
 | text | threads | rounds | warmIters | QEMU memory |
 |---|---|---|---|---|
@@ -21,19 +21,21 @@ and the longest delay any thread sees, with the run queues full.
 | `phscale_e4` | 10000 | 6 | 2000 | `--mem 512M` |
 | `phscale_3e4` | 30000 | 2 | 2000 | `--mem 1G` |
 | `phscale_e4l` | 10000 | 600 | 2000 | `--mem 512M` |
+| `phscale_33e3` | 33000 | 2 | 2000 | `--mem 2G` |
 
-**Thread cap.** Each live thread holds a 4 KiB TCB slot and a first stack of 16 KiB from the stack pool
-(512 MiB), so at most 32768 threads can be live at once; stack growth lowers that ("≤32 768").
-`phscale_3e4` stays below it. 10^5 needs the pool-span change first; it is expected to need `--mem 3G`
-(not yet run). About 20 KiB per live thread (a slot plus a first stack); 3x10^4 threads take about 600 MiB,
-hence `--mem 1G`.
+**Memory per thread.** Each live thread holds a 4 KiB TCB slot and a first stack of 16 KiB from the stack
+pool, about 20 KiB per live thread; 3x10^4 threads take about 600 MiB, hence `--mem 1G`. The pool's window is
+sized from memory at boot (stub/stack_x64.h), so memory is what limits the live threads, not a fixed pool:
+`phscale_33e3` keeps 33000 threads live, more than a 512 MiB pool of 16 KiB first stacks (32768) holds, at
+`--mem 2G`; at `--mem 512M` it must end in an abort (3, the stack, or 5, the threads' slot), not a PANIC or a
+hang. 10^5 is expected to need `--mem 3G` (not yet run).
 
 ## Compiler
 scc at commit `d7a84f33` (the compiler tip of record). Its `scc-x64` has sha256
 `1d2b43d5a5f56b0b270b04f20e61a170bfb4216aed4fda416c2c2b545c0b5913`.
 
 ```
-SCC=<that scc-x64> runtime/efi/units/phscale/mk.sh           # writes phscale_{e2,e4,3e4}.w, .s and the linked files
+SCC=<that scc-x64> runtime/efi/units/phscale/mk.sh           # writes phscale_{e2,e4,3e4,e4l,33e3}.w, .s and the linked files
 runtime/efi/units/phscale/mk.sh --check                      # relinks the committed .s and compares; no compiler
 SCC=<that scc-x64> runtime/efi/units/phscale/mk.sh --check   # also recompiles and compares the .s
 ```
@@ -43,7 +45,8 @@ pinned link script, md5 40b9cd3c), as for the dtime unit.
 sha256: `phscale_e2` 929d1c995869310958bcc943244b143014dac8148765ff5543dfed1f455105fb,
 `phscale_e4` eaca857782ae3662d3e53088e15b8355703a7362e55f27d1d812911e21eb6a78,
 `phscale_3e4` da632855bca4a8851b0ed755d611c7cfcfa9b6af53e1e4f7d515f3fd55ba039a, `phscale_e4l`
-a48daa04b4d7bf40130eeb993beee0565d2e84b4eecb3da7fb712f5b5c94330b (the linked file
+a48daa04b4d7bf40130eeb993beee0565d2e84b4eecb3da7fb712f5b5c94330b, `phscale_33e3`
+504fb3310054ea7df0bb7875734f4c31090fe4398d4321dd8e4c0650006eaa85 (the linked file
 names its object file, so a rename changes the bytes and not the code).
 
 ## Images and rows

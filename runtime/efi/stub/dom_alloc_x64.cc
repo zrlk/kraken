@@ -14,11 +14,12 @@
 #include "heap_x64.h"     // kRunThreshold
 #include "ord_x64.h"      // IrqSaveCli, IrqRestore
 #include "runtime_x64.h"  // SccTcb, UnitAbort
-#include "stack_x64.h"    // kSccStackBytes, kSccStackPoolBytes, kSccStackCapBytes
+#include "stack_x64.h"    // kSccStackBytes, kSccStackCapBytes, StackTableCover
 #include "stat_x64.h"     // StatSum: the thread charges' report counts
 #include "thread_x64.h"
 #include "windows_x64.h"  // kSlotStride (the walk below)
 #include "x64.h"  // Cpu, readgsqword
+#include "x64_mmu.h"  // AllocateUpperVirtualAddress: the charge words' table
 
 extern volatile uint64_t gAwakeCpus;  // stub_x64.cc: the CPUs up, the BSP included
 
@@ -62,7 +63,7 @@ struct alignas(64) DomCpu {
   uint64_t refills, refunds, brakes, large;
   uint64_t t2_pending;  // DomT2Grow's charge, until the commit is done
   uint64_t retries_out;  // admissions that lost every retry to racing admissions (not brakes)
-  uint32_t ep, aep;      // the allowance's charge record: R's pub_ep and alloc_ep at the charge
+  uint32_t aep, pad;     // the alloc_ep half the allowance was charged under (Ready); pad zero
   // The thread charges' report counts (DomRecordCharge, ChargeTo, DomRecordRefund): bumped
   // with Xadd64 on this CPU's record, never with StatAdd, since a preempted thread may finish
   // the add on another CPU; summed by DomAllocReport (stat_x64.h's readers, kStatCpus).
@@ -115,13 +116,63 @@ DomRecord* ChargeDomain(const SccTcb* t) {
   return r;
 }
 
-/* K8 seams: the allocation parity e (flips at each cycle start) and
-   alloc[e]@end (saved at the cycle end, after the allowance refunds). No cycle runs
-   before K7/K8, so e = 0 and alloc_end = 0. dom_ord_x64.asm's re-test
-   (DomAdmitAdd, DomReserveCommit) reads the brake sum as charge_last +
-   alloc[0] + alloc[1], which is DomBrakeSum only while both return 0. */
-uint64_t Parity() { return 0; }
-uint64_t AllocEnd(const DomRecord*) { return 0; }
+/* The allocation epoch E and its parity. gDomEpoch is E (it starts at 0); the flipper ends an
+   epoch in each generation's publication (DomPublishEnd), and the round that follows drops every
+   CPU's allowance (MarkDomPublish's DropFn: DomAllocH1Refund), so no allowance outlives its epoch.
+   An object's charge and bump are one masked section (SccRtAlloc, from Place to the bump), so every
+   object of epoch E is placed before the next generation starts, and that generation traces it if
+   it is live: one bumped but not yet born when the generation starts lies below its CPU's TAMS, so
+   the generation counts it as existing (marker_colour_x64.cc, MarkNewGroup and MarkBirth). An
+   admission of epoch E adds to alloc[E & 1]. The record's first admission of epoch E claims E in
+   that parity's alloc_ep half (bits 30:0: the low 31 bits of E + 1; bit 31: the claim is decided)
+   and zeroes the word iff gDomExact >= E, that is, iff the generation that published while the
+   epoch was E - 1 was EXACT: the word then holds only epochs E - 2 and before, which that
+   generation traced where they live. Otherwise the word is kept (an over-count until that parity's
+   next allowed claim). One claim per record and epoch: an admission that finds the epoch claimed
+   waits for the decision, a few masked instructions on another CPU. gDomExact is E + 1 of the last
+   EXACT publication (0: none), stored before the epoch ends, so the decision for an epoch is known
+   before it begins. Halves repeat after 2^31 epochs and slot tags after 2^32 (the bound, as
+   DomDeadAtStart's 32-bit epochs). Epochs 0 and 1 claim words never used, so they reset nothing.
+   Thread memory (slots, stacks, tier-2 commits) is charged to held, which no claim resets: no
+   generation traces it. */
+constexpr uint32_t kAepDone = 0x80000000u;
+uint64_t gDomEpoch = 0;  // the flipper's (DomPublishEnd)
+uint64_t gDomExact = 0;  // the flipper's (DomPublishEnd)
+uint64_t gDomPubResets = 0, gDomPubKept = 0, gDomPubDrops = 0, gDomPubUndos = 0;  // Xadd64 only (DomPubCounts)
+uint32_t AepOf(uint64_t w, uint64_t p) { return static_cast<uint32_t>(w >> (32 * (p & 1))); }
+// The epoch an admission to r is made under, with alloc[E & 1] claimed and decided for it;
+// *aep := the half it is made under (decided).
+uint64_t Ready(DomRecord* r, uint32_t* aep) {
+  for (;;) {
+    const uint64_t e = Ld(&gDomEpoch), p = e & 1, sh = 32 * p;
+    const uint32_t want = static_cast<uint32_t>(e + 1) & ~kAepDone;
+    uint64_t w = Ld(&r->alloc_ep);
+    const uint32_t h = AepOf(w, p);
+    if ((h & ~kAepDone) == want) {
+      if ((h & kAepDone) != 0) {
+        *aep = h;
+        return e;
+      }
+      cpu_relax();  // another admission's decision
+      continue;
+    }
+    if (Ld(&gDomEpoch) != e) continue;  // the epoch ended meanwhile (h may be a later epoch's)
+    const uint64_t fl = IrqSaveCli();
+    if (DomCas64(&r->alloc_ep, &w, (w & ~(uint64_t{0xFFFFFFFFu} << sh)) | (uint64_t{want} << sh)) != 0) {
+      if (KRAKEN_DOM_PUB_RESET_OK(e, Ld(&gDomExact) >= e)) {
+        DomXchg64(DomAllocWord(r, p), 0);
+        Xadd64(&gDomPubResets, 1);
+      } else {
+        Xadd64(&gDomPubKept, 1);
+      }
+      DomFetchOr64(&r->alloc_ep, uint64_t{kAepDone} << sh);
+      IrqRestore(fl);
+      *aep = want | kAepDone;
+      return e;
+    }
+    IrqRestore(fl);
+  }
+}
 /* K9 seams (the group credit of a LAX member): no-ops until K9. */
 uint32_t GroupDebit(DomRecord*, uint64_t) { return kDomAdmitOk; }
 void GroupRefund(DomRecord*, uint64_t) {}
@@ -145,28 +196,49 @@ uint64_t Slack(const DomRecord* r) {
   return s <= b && res <= b - s ? b - s - res : 0;
 }
 void Brake(DomRecord* r) { DomStore64(&r->rc, 1); }
-void Refund(DomRecord* r, uint64_t parity, uint64_t n) {
+/* n bytes back to alloc[p], only under the half aep they were charged under (Ready, before their
+   locked add): load the half, drop the refund if it moved, else LOCK XADD it, load the half again,
+   and undo if it moved. A claim is a LOCK CMPXCHG of the half before its exchange of the word, so of
+   a claim and this refund at least one sees the other: the bytes go back exactly, or stay counted
+   (an over-count until the word's next reset). */
+void Unadmit(DomRecord* r, uint64_t p, uint32_t aep, uint64_t n) {
   if (r == nullptr || n == 0) return;
-  DomXadd64(DomAllocWord(r, parity), 0 - n);
+  uint64_t* w = DomAllocWord(r, p);
+  if (AepOf(Ld(&r->alloc_ep), p) != aep) {
+    Xadd64(&gDomPubDrops, 1);
+    return;
+  }
+  DomXadd64(w, 0 - n);
+  KRAKEN_DOM_PUB_UNDO_HOOK(r, p);
+  if (KRAKEN_DOM_PUB_UNDO_CHECK(AepOf(Ld(&r->alloc_ep), p) != aep)) {
+    DomXadd64(w, n);
+    Xadd64(&gDomPubUndos, 1);
+    return;
+  }
   if (Lax(r)) GroupRefund(r, n);
 }
-// The CPU's allowance back: its unbumped bytes to the parity they were charged to.
+// n bytes of thread memory back to held (exact: held is never reset).
+void Unheld(DomRecord* r, uint64_t n) {
+  if (r == nullptr || n == 0) return;
+  DomXadd64(&r->held, 0 - n);
+  if (Lax(r)) GroupRefund(r, n);
+}
+// The CPU's allowance back: its unbumped bytes to the word and half they were charged under.
 void Drop(DomCpu& d, uint64_t slab) {
   if (d.soft_end > slab) {
-    Refund(d.rec, d.parity, d.soft_end - slab);
+    Unadmit(d.rec, d.parity, d.aep, d.soft_end - slab);
     ++d.refunds;
   }
   d.soft_end = slab;
 }
 
-/* alloc[e] += add - out, admitted only if brake sum + reserved <= budget
+/* *w (one of r's alloc words, or held) += add - out, admitted only if brake sum + reserved <= budget
    after it: one LOCK XADD and the re-test after it, in one routine
-   (DomAdmitAdd; reserved is another word: K2's Reserve does the same, so
+   (DomAdmitAdd, whose re-test is DomOverBudget; reserved is another word: domain_x64.cc's Reserve does the same, so
    of a refill and a carve racing at least one sees the other's write and
-   backs out). out is bytes of r's
-   alloc[e] this CPU gives back in the same atomic (its allowance left). */
-bool Admit(DomRecord* r, uint64_t e, uint64_t out, uint64_t add) {
-  uint64_t* w = DomAllocWord(r, e);
+   backs out). out is bytes of the same
+   word this CPU gives back in the same atomic (its allowance left). */
+bool Admit(DomRecord* r, uint64_t* w, uint64_t out, uint64_t add) {
   uint32_t over = DomAdmitAdd(r, w, add - out);  // mod 2^64: add < out lowers it
 #if KRAKEN_K4_NEG != 1
   if (add > out && over != 0) {
@@ -178,14 +250,15 @@ bool Admit(DomRecord* r, uint64_t e, uint64_t out, uint64_t add) {
 #endif
   return true;
 }
-bool CheckAndAdd(DomRecord* r, uint64_t e, uint64_t n) {
+// held += n, as Admit (thread memory: slots, stacks, tier-2 commits).
+bool CheckAndAdd(DomRecord* r, uint64_t n) {
   for (unsigned i = 0; i < kRetries; ++i) {
 #if KRAKEN_K4_NEG != 1
     if (n > Slack(r)) return false;
 #endif
-    if (Admit(r, e, 0, n)) {
+    if (Admit(r, &r->held, 0, n)) {
       if (Lax(r) && GroupDebit(r, n) != kDomAdmitOk) {
-        Refund(r, e, n);
+        Unheld(r, n);
         return false;
       }
       return true;
@@ -225,9 +298,10 @@ uint32_t Refill(uint64_t bytes) {
     }
 #endif
     DomRecord* r = d.rec;
-    uint64_t e = Parity();
+    uint32_t aep = 0;
+    const uint64_t e = r != nullptr ? Ready(r, &aep) & 1 : 0;  // the epoch's word, claimed for it
     uint64_t out = d.soft_end > slab ? d.soft_end - slab : 0;
-    if (out != 0 && (run || d.parity != e)) {  // charged to the other parity, or a run: back there
+    if (out != 0 && (run || d.parity != e || d.aep != aep)) {  // charged to another word or half, or a run: back there
       Drop(d, slab);
       out = 0;
     }
@@ -249,11 +323,11 @@ uint32_t Refill(uint64_t bytes) {
 #if KRAKEN_K4_NEG != 1
       if (a > room) break;
 #endif
-      if (!Admit(r, e, out, a)) continue;
+      if (!Admit(r, DomAllocWord(r, e), out, a)) continue;
       if (Lax(r)) {
         GroupRefund(r, out);
         if (GroupDebit(r, a) != kDomAdmitOk) {
-          Refund(r, e, a);
+          Unadmit(r, e, aep, a);
           d.soft_end = slab;
           break;
         }
@@ -266,8 +340,7 @@ uint32_t Refill(uint64_t bytes) {
 #endif
       d.soft_end = run ? slab : slab + a;  // a run's bytes are spent at once
       d.parity = e;
-      d.ep = static_cast<uint32_t>(Ld(&r->pub_ep));  // 0 until K8 publishes
-      d.aep = 0;
+      d.aep = aep;
       ++d.refills;
       if (bytes >= kDomLargeBytes) ++d.large;
       res = kDomAdmitOk;
@@ -284,10 +357,58 @@ uint32_t Refill(uint64_t bytes) {
 }
 }  // namespace
 
+/* The traced bytes of the last EXACT publication (the slot tagged gDomExact; 0 when the record
+   has none, which under an EXACT generation means none of its objects was live) + alloc[0] +
+   alloc[1] + held, every word read in one window: gDomExact and the tags first, the counters next,
+   then both again; a move of either means a publication (or this record's other slot written)
+   meanwhile, and the sum is read again. A claim's reset needs gDomExact to have moved first, so a
+   sum read in a window never pairs a slot with a word reset after it. An alloc word at or above 2^63
+   (a refund and its undo, Unadmit) reads as 0; between an Unadmit's refund and its undo, a few masked
+   instructions on one CPU, the sum may read low by that refund. */
 uint64_t DomBrakeSum(const DomRecord* r) {
-  uint64_t e = Parity();
-  uint64_t ae = Ld(&r->alloc[e & 1]), ao = Ld(&r->alloc[(e & 1) ^ 1]);
-  return Ld(&r->charge_last) + (ae - AllocEnd(r)) + ao;
+  KRAKEN_DOM_PUB_LATE_ALLOC(r);
+  for (;;) {
+    const uint64_t l = Ld(&gDomExact), tags = Ld(&r->pub_ep);
+    const uint32_t tag = static_cast<uint32_t>(l);
+    uint64_t t = 0;
+    if (l != 0 && static_cast<uint32_t>(tags) == tag) {
+      t = Ld(&r->traced[0]);
+    } else if (l != 0 && static_cast<uint32_t>(tags >> 32) == tag) {
+      t = Ld(&r->traced[1]);
+    }
+    const uint64_t a0 = Ld(&r->alloc[0]), a1 = Ld(&r->alloc[1]), h = Ld(&r->held);
+    if (Ld(&gDomExact) == l && Ld(&r->pub_ep) == tags) {
+      return t + (a0 >> 63 != 0 ? 0 : a0) + (a1 >> 63 != 0 ? 0 : a1) + h;
+    }
+  }
+}
+
+KRAKEN_SCC_ABI uint32_t DomOverBudget(const DomRecord* r) {
+  KRAKEN_DOM_PUB_RETEST(r);
+  return Over(r) ? 1 : 0;
+}
+
+void DomPublishTraced(DomRecord* r, uint64_t bytes) {
+  const uint32_t last = static_cast<uint32_t>(Ld(&gDomExact));
+  const uint64_t tag = static_cast<uint32_t>(Ld(&gDomEpoch) + 1), tags = Ld(&r->pub_ep);
+  const uint64_t k = last != 0 && static_cast<uint32_t>(tags) == last ? 1 : 0;  // the slot not read
+  OrdStore64(&r->traced[k], bytes);
+  OrdStore64(&r->pub_ep, k == 0 ? (tags & ~uint64_t{0xFFFFFFFFu}) | tag : (tags & 0xFFFFFFFFu) | tag << 32);
+}
+
+void DomPublishEnd(bool exact) {
+  const uint64_t e = Ld(&gDomEpoch);
+  if (exact) OrdStore64(&gDomExact, e + 1);
+  OrdStore64(&gDomEpoch, e + 1);
+}
+
+void DomPubCounts(uint64_t out[6]) {
+  out[0] = Ld(&gDomEpoch);
+  out[1] = Ld(&gDomExact);
+  out[2] = Ld(&gDomPubResets);
+  out[3] = Ld(&gDomPubKept);
+  out[4] = Ld(&gDomPubDrops);
+  out[5] = Ld(&gDomPubUndos);
 }
 
 bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u) {
@@ -296,9 +417,9 @@ bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u) {
   uint64_t m = (h >> 22) & ((uint64_t{1} << 14) - 1);
   uint64_t bytes = (8 * (1 + k * (n + m)) + 15) & ~uint64_t{15};
   // bytes > 16 u: SccRtAlloc's fault follows, and the domain admits nothing.
-  // The slab moves by 16u (SccRtAlloc), so the allowance is taken in 16u too.
+  // The slab moves by the object's bytes (SccRtAlloc), so the allowance is taken in bytes too.
   if (u < (uint64_t{1} << 59) && bytes <= 16 * u) {
-    const uint64_t take = 16 * u;
+    const uint64_t take = bytes;
     uint64_t slab = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur;
     if (take >= kDomLargeBytes || slab + take > Here().soft_end) {
       uint32_t why = Refill(take);
@@ -337,46 +458,62 @@ void DomAllocRepoint() {
 }
 
 void DomAllocH1Refund() {
+  KRAKEN_DOM_PUB_NO_ROUND_B();
   uint64_t fl = IrqSaveCli();
   Drop(Here(), reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur);
   IrqRestore(fl);
 }
 
 namespace {
-// A check-and-add of bytes to r; *rec := r's name | the parity (names are
-// 32-aligned: bit 0 holds it), 0 when nothing was charged.
+// A check-and-add of bytes to r's held; *rec := r's name, 0 when nothing was charged.
 uint32_t ChargeTo(DomRecord* r, uint64_t bytes, uint64_t* rec) {
   *rec = 0;
   if (r == nullptr || bytes == 0) return kDomAdmitOk;
-  uint64_t e = Parity();
-  if (!CheckAndAdd(r, e, bytes)) {
+  if (!CheckAndAdd(r, bytes)) {
     Brake(r);
     Xadd64(&Here().t_brakes, 1);
     return kDomAdmitShortBudget;
   }
-  *rec = DomNameOf(r) | (e & 1);
+  *rec = DomNameOf(r);
   Xadd64(&Here().t_charges, 1);
   Xadd64(&Here().t_bytes, bytes);
   return kDomAdmitOk;
 }
 
 /* Each tier-1 pool range's charge record, by granule (stack_x64.cc's
-   gLive[] twin): written at the take, read and cleared at the release
-   under the pool's lock. */
-constexpr uint64_t kSegGranules = kSccStackPoolBytes / kSccStackBytes;
-uint64_t gDomSeg[kSegGranules];
-struct DomSegEp {
-  uint32_t ep, aep;  // the charged record's pub_ep and alloc_ep at the take
-};
-DomSegEp gDomSegEp[kSegGranules];
-// pub_ep of the record a charge record word names (0 until K8 publishes).
-uint32_t PubEp(uint64_t rec) { return rec != 0 ? static_cast<uint32_t>(Ld(&Rec(rec)->pub_ep)) : 0; }
+   gLive twin): written at the take, read and cleared at the release
+   under the pool's lock. A table in the upper half, as gLive is: its
+   addresses reserved for every granule of the pool (DomSegReserve), its
+   pages mapped as the pool's cursor first reaches the granules they cover
+   (DomSegCover, under the pool's lock). gDomSegGranules is the granules
+   it covers, stored (DomStore64) after their pages are mapped and only
+   ever raised; whoever reads the table reads it first (Ld) and reads no
+   entry at or past it. */
+uint64_t* gDomSeg = nullptr;
+uint64_t gDomSegTop = 0;  // the table's bytes mapped (under the pool's lock)
+uint64_t gDomSegGranules = 0;
 uint64_t* SegOf(uint64_t base) {
   uint64_t pb = DomStackPoolBase();
-  if (pb == 0 || base < pb || base - pb >= kSccStackPoolBytes || (base - pb) % kSccStackBytes != 0) return nullptr;
+  if (pb == 0 || base < pb || (base - pb) % kSccStackBytes != 0 || (base - pb) / kSccStackBytes >= Ld(&gDomSegGranules)) {
+    return nullptr;
+  }
   return &gDomSeg[(base - pb) / kSccStackBytes];
 }
 }  // namespace
+
+void DomSegReserve(uint64_t granules) {
+  const uint64_t page = 4096;
+  gDomSeg = reinterpret_cast<uint64_t*>(AllocateUpperVirtualAddress((granules * sizeof(uint64_t) + page - 1) / page));
+}
+
+bool DomSegCover(uint64_t g) {
+  gDomSegTop = StackTableCover(reinterpret_cast<uint64_t>(gDomSeg), gDomSegTop, g * sizeof(uint64_t));
+  const uint64_t n = gDomSegTop / sizeof(uint64_t);
+  if (n > gDomSegGranules) DomStore64(&gDomSegGranules, n);
+  return n >= g;
+}
+
+uint64_t DomSegGranules() { return Ld(&gDomSegGranules); }
 
 uint32_t DomThreadCharge(uint64_t bytes, uint64_t* rec) {
   SccTcb* self = Self();
@@ -402,7 +539,7 @@ void DomSlotTaken(SccTcb* t, uint64_t rec) {
     return;
   }
   t->kernel_spare2[kDomSlotWord] = rec;  // slots are not reused: it stays
-  ThreadStackOf(t)->slot_charge = DomChargeRec{PubEp(rec), 0, rec != 0 ? DomSlotChargeBytes() : 0};
+  ThreadStackOf(t)->slot_charge = DomChargeRec{0, rec != 0 ? DomSlotChargeBytes() : 0};
 }
 
 void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {
@@ -411,7 +548,6 @@ void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {
     DomRecordRefund(rec, size);  // no range: the charge back
     return;
   }
-  gDomSegEp[w - gDomSeg] = DomSegEp{PubEp(rec), 0};
   DomStore64(w, rec);
 }
 
@@ -423,8 +559,10 @@ void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {
    or locked instructions (Intel SDM Vol. 3A (253668-090US) §11.2.2). The
    other order (clear, then refund) let a reader see 0 while the refund to
    the record was still to come. Each word has one writer, so no exchange
-   is needed: a pool range's is written under the pool's lock (its take
-   is stored after the take returns it), a reservation's by its own thread
+   is needed: a pool range's is written under the pool's lock, or for a
+   class-0 range by the one CPU whose claim of it won (stack_x64.cc,
+   ClaimLive: of two releases exactly one claims), its take stored after
+   the take returns it, a reservation's by its own thread
    or, once reaped, by the deferred free alone. In between, the word still
    names the record: a reclaim then refuses it (it fails closed). */
 void DomSegRefund(uint64_t base, uint64_t size) {
@@ -434,7 +572,7 @@ void DomSegRefund(uint64_t base, uint64_t size) {
   gK7brArm[ThisCpuIndex()] = K7brArm{Self(), w, 0};
 #endif
   const uint64_t rec = Ld(w);
-  DomRecordRefund(rec, size);
+  DomRecordRefund(rec, KRAKEN_DOM_PUB_SEG_SHORT(size));
   DomStore64(w, 0);
 }
 
@@ -453,7 +591,7 @@ void DomT2Grow(SccTcb* t, uint64_t top, uint64_t committed_lo, uint64_t want, ui
 }
 
 void DomT2Charged(SccTcb* t, uint64_t rec, uint64_t bytes) {
-  ThreadStackOf(t)->t2_charge = DomChargeRec{PubEp(rec), 0, rec != 0 ? bytes : 0};
+  ThreadStackOf(t)->t2_charge = DomChargeRec{0, rec != 0 ? bytes : 0};
 }
 
 void DomT2Undo(SccTcb* t) {
@@ -468,6 +606,8 @@ void DomT2Refund(SccTcb* t, uint64_t bytes) {  // the refund, then the clear (ab
   gK7brArm[ThisCpuIndex()] = K7brArm{Self(), &t->kernel_spare2[kDomStackWord], 1};
 #endif
   const uint64_t rec = Ld(&t->kernel_spare2[kDomStackWord]);
+  // held is never reset, so a refund other than the bytes charged would stay wrong for good.
+  if (rec != 0 && ThreadStackOf(t)->t2_charge.cur != KRAKEN_DOM_PUB_T2_SHORT(bytes)) PANIC("domains: a tier-2 refund other than its charge");
   ThreadStackOf(t)->t2_charge = DomChargeRec{};
   DomRecordRefund(rec, bytes);
   DomStore64(&t->kernel_spare2[kDomStackWord], 0);
@@ -476,7 +616,7 @@ void DomT2Refund(SccTcb* t, uint64_t bytes) {  // the refund, then the clear (ab
 uint32_t DomRecordCharge(uint64_t rec, uint64_t bytes) {
   if (DomDoomedRunnable(Self())) return kDomAdmitDying;
   if (rec == 0 || bytes == 0) return kDomAdmitOk;
-  if (!CheckAndAdd(Rec(rec), rec & 1, bytes)) {
+  if (!CheckAndAdd(Rec(rec), bytes)) {
     Brake(Rec(rec));
     Xadd64(&Here().t_brakes, 1);
     return kDomAdmitShortBudget;
@@ -499,7 +639,7 @@ void DomRecordRefund(uint64_t rec, uint64_t bytes) {
   }
 #endif
   if (rec == 0 || bytes == 0) return;
-  Refund(Rec(rec), rec & 1, bytes);
+  Unheld(Rec(rec), bytes);
   Xadd64(&Here().t_refunds, 1);
 }
 
@@ -541,7 +681,7 @@ void DomAllocReport() {
 #if KRAKEN_K4_NEG == 2
 bool DomNegPoolCharge(uint64_t bytes) {
   DomRecord* r = Here().rec;
-  return r == nullptr || CheckAndAdd(r, Parity(), bytes);
+  return r == nullptr || CheckAndAdd(r, bytes);
 }
 #endif
 
@@ -564,7 +704,7 @@ void DomTestAllocCounts(uint64_t out[4]) {
 // The live pool ranges with a charge record.
 uint64_t DomTestSegRecords() {
   uint64_t n = 0;
-  for (uint64_t w : gDomSeg) n += w != 0 ? 1 : 0;
+  for (uint64_t i = 0, e = Ld(&gDomSegGranules); i < e; ++i) n += gDomSeg[i] != 0 ? 1 : 0;
   return n;
 }
 #endif
@@ -581,12 +721,12 @@ uint64_t DomTestSegRecords() {
    admits only in test code: the record reclaim's only callers are the devmem
    self-test's (DEVMEM_SELFTEST), so without it the pass is not built and a
    reclaim PANICs here (fails closed). REVISIT: a production reclaim needs an I4
-   rule change or an asm mark reader, through the gates owner.
-   At the file's end, so that no line moves. */
+   rule change or an asm mark reader.
+ */
 extern "C" uint64_t gSlotWindowBounds[2];  // runtime_x64.cc
 bool DomChargeNames(const DomRecord* r) {
-  for (const uint64_t& w : gDomSeg) {
-    const uint64_t v = Ld(&w);
+  for (uint64_t i = 0, e = Ld(&gDomSegGranules); i < e; ++i) {
+    const uint64_t v = Ld(&gDomSeg[i]);
     if (v != 0 && Rec(v) == r) return true;
   }
   for (const DomCpu& d : gDomCpu) {
@@ -606,8 +746,8 @@ bool DomChargeNames(const DomRecord* r) {
 #endif
 }
 #if defined(KRAKEN_DOM_RECLAIM_END) && KRAKEN_DOM_RECLAIM_END == 7
-// DOM_RECLAIM_END=charged: the last pool range's charge word made to name r.
-void DomTestChargeName(const DomRecord* r) { DomStore64(&gDomSeg[kSegGranules - 1], DomNameOf(r)); }
+// DOM_RECLAIM_END=charged: the last mapped granule's charge word made to name r.
+void DomTestChargeName(const DomRecord* r) { DomStore64(&gDomSeg[Ld(&gDomSegGranules) - 1], DomNameOf(r)); }
 #endif
 #if defined(KRAKEN_DOM_RECLAIM_END) && KRAKEN_DOM_RECLAIM_END == 8
 // DOM_RECLAIM_END=charged_t2: the tier-2 TCB charge word of a slot TCB made to name r. The K6
@@ -621,12 +761,12 @@ void DomTestChargeNameT2(const DomRecord* r) {
 #endif
 #endif
 
-#if defined(KRAKEN_K7B) && KRAKEN_K7B
-/* K7B (dom_k7b_x64.h): every nonzero stack-charge word that is not a TCB's, as a record name:
+#if (defined(KRAKEN_K7B) && KRAKEN_K7B) || (defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2)
+/* K7B (dom_k7b_x64.h) and the marker's phase 2 (marker_dom_x64.cc): every nonzero stack-charge word that is not a TCB's, as a record name:
    the tier-1 pool ranges' (gDomSeg) and each CPU's charge record (DomCpu::rec). */
 void DomK7bChargeWords(void (*f)(uint64_t name)) {
-  for (const uint64_t& w : gDomSeg) {
-    const uint64_t v = Ld(&w);
+  for (uint64_t i = 0, e = Ld(&gDomSegGranules); i < e; ++i) {
+    const uint64_t v = Ld(&gDomSeg[i]);
     if (v != 0) f(v & kDomRecordAddrMask);
   }
   for (const DomCpu& d : gDomCpu) {
@@ -644,4 +784,74 @@ void DomK7brProbeCounts(uint64_t out[6]) {
     out[3 * k + 2] = OrdLoad64(&gK7brZero[k]);
   }
 }
+#endif
+
+#if defined(KRAKEN_DOM_PUB_SELFTEST) && KRAKEN_DOM_PUB_SELFTEST
+/* DOM_PUB_SELFTEST's entry points (dom_pub_selftest_x64.cc). */
+void DomPubTestWord(const DomRecord* r, uint64_t p, uint64_t out[2]) {
+  out[0] = AepOf(Ld(&r->alloc_ep), p);
+  out[1] = Ld(&r->alloc[p & 1]);
+}
+uint64_t DomPubTestAllowance() {
+  const DomCpu& d = Here();
+  const uint64_t cur = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur;
+  return d.soft_end > cur ? d.soft_end - cur : 0;
+}
+uint64_t DomPubTestTraced(const DomRecord* r) {
+  const uint64_t l = Ld(&gDomExact), tags = Ld(&r->pub_ep);
+  if (l == 0) return 0;
+  if (static_cast<uint32_t>(tags) == static_cast<uint32_t>(l)) return Ld(&r->traced[0]);
+  if (static_cast<uint32_t>(tags >> 32) == static_cast<uint32_t>(l)) return Ld(&r->traced[1]);
+  return 0;
+}
+void DomPubTestUnadmit(DomRecord* r, uint64_t p, uint32_t aep, uint64_t n) { Unadmit(r, p, aep, n); }
+// refund (b): the next Unadmit of r has its half moved between its add and its re-load.
+const DomRecord* gDomPubUndoRec = nullptr;
+void DomPubTestArmUndo(const DomRecord* r) { gDomPubUndoRec = r; }
+void DomPubUndoHook(DomRecord* r, uint64_t p) {
+  if (r != gDomPubUndoRec) return;
+  gDomPubUndoRec = nullptr;
+  uint64_t w = Ld(&r->alloc_ep);
+  while (DomCas64(&r->alloc_ep, &w, w ^ (uint64_t{1} << (32 * (p & 1)))) == 0) {
+  }
+}
+// window's reader under DOM_PUB_NEG=late_alloc (KRAKEN_DOM_PUB_LATE_ALLOC): armed for one reader thread and one record.
+const SccTcb* gDomPubLateReader = nullptr;
+const DomRecord* gDomPubLateRec = nullptr;
+uint64_t gDomPubLateEpoch = 0;
+void DomPubTestLateArm(const SccTcb* reader, const DomRecord* r, uint64_t epoch) {
+  gDomPubLateEpoch = epoch;
+  gDomPubLateRec = r;
+  gDomPubLateReader = reader;
+}
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 3
+bool DomPubLateWanted(const DomRecord* r) { return r == gDomPubLateRec && Self() == gDomPubLateReader; }
+/* DOM_PUB_NEG=late_alloc: the slot read and checked first, then (once) a wait until r's epoch k + 2 claim
+   has decided alloc[k & 1], then the counters: the order the window forbids. */
+uint64_t DomPubLateSum(const DomRecord* r) {
+  uint64_t l, tags, t;
+  for (;;) {
+    l = Ld(&gDomExact), tags = Ld(&r->pub_ep), t = 0;
+    if (l != 0 && static_cast<uint32_t>(tags) == static_cast<uint32_t>(l)) t = Ld(&r->traced[0]);
+    else if (l != 0 && static_cast<uint32_t>(tags >> 32) == static_cast<uint32_t>(l)) t = Ld(&r->traced[1]);
+    if (Ld(&gDomExact) == l && Ld(&r->pub_ep) == tags) break;
+  }
+  const uint64_t k = gDomPubLateEpoch, want = (static_cast<uint32_t>(k + 3) & ~kAepDone) | kAepDone;
+  if (l <= k + 1) {
+    gDomPubLateReader = nullptr;
+    while (AepOf(Ld(&r->alloc_ep), k) != want && Ld(&gDomEpoch) <= k + 4) cpu_relax();
+  }
+  const uint64_t a0 = Ld(&r->alloc[0]), a1 = Ld(&r->alloc[1]), h = Ld(&r->held);
+  return t + (a0 >> 63 != 0 ? 0 : a0) + (a1 >> 63 != 0 ? 0 : a1) + h;
+}
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 9
+// DOM_PUB_NEG=retest_no_traced: the re-test's sum without the traced slot.
+uint32_t DomPubOverNoTraced(const DomRecord* r) {
+  const uint64_t a0 = Ld(&r->alloc[0]), a1 = Ld(&r->alloc[1]);
+  const uint64_t s = (a0 >> 63 != 0 ? 0 : a0) + (a1 >> 63 != 0 ? 0 : a1) + Ld(&r->held);
+  const uint64_t b = Ld(&r->budget), res = Ld(&r->reserved);
+  return s > b || res > b - s ? 1 : 0;
+}
+#endif
 #endif

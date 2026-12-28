@@ -13,7 +13,7 @@ extern uint32_t gCpuCount;  // stub_x64.cc: counted before WakeupAPs, then fixed
 namespace {
 
 constexpr uint64_t kBudget = uint64_t{KRAKEN_HEAP_MB} << 20;
-constexpr uint64_t kFloor = 4096;  // K4's floor (dom_alloc_x64.h, kDomAllowanceFloor)
+constexpr uint64_t kFloor = 4096;  // the domains' refill floor (dom_alloc_x64.h, kDomAllowanceFloor)
 #if defined(KRAKEN_HEAP_BUDGET_ROUNDS)
 constexpr unsigned kBudgetRounds = KRAKEN_HEAP_BUDGET_ROUNDS;  // HEAP_BUDGET_ROUNDS (a test build)
 #else

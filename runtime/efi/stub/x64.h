@@ -631,11 +631,23 @@ static inline uint32_t ThisCpuIndex() { return readgsdword(offsetof(Cpu, index))
 // (OrdLoad64), one per joined CPU, at most kMaxCpus; for an allocator
 // before it re-binds a range retired with tag g (TlbRetire).
 bool TlbAllFlushedSince(uint64_t g);
+// Rule L's bound (smp_x64.cc): the wake interrupt (SendIpi(j, 0)) once to
+// each joined CPU j that is not idle (tlb_seen bit 63 clear) and has not
+// flushed for generation g (bits 0-62 < g); that interrupt's end gates
+// (ThreadPreemptCheck), so a CPU running one thread with no tick passes g
+// within one delivery plus its longest masked stretch. For a waiter on tag
+// g, after its own gate; in any context SendIpi allows. Returns the wakes
+// sent (none to a CPU with a wake pending: that one's end gates as well).
+uint32_t TlbLaggards(uint64_t g);
 
 // One aligned 16-byte load of the pair at a (movdqa: single-copy atomic on
 // every CPU the stub runs on, which boot checks), its words into *lo (a)
 // and *hi (a + 8). a must be 16-byte aligned. ord_x64.asm, assembled in the
 // images that use it (build.sh, KRAKEN_LOAD16: DOMAINS_K6, DOM_SELFTEST=6, LINE_PLACE_TEST).
 extern "C" KRAKEN_SCC_ABI void Load16(uint64_t a, uint64_t* lo, uint64_t* hi);
+
+// Whether the BSP has released the APs into the scheduler (smp_x64.cc,
+// SmpBspBarrier's go); false throughout setup. Any CPU (OrdLoad64).
+bool SmpApsReleased();
 
 #endif  // KRAKEN_EFI_X64_H_

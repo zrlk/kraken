@@ -36,17 +36,17 @@ constexpr unsigned kHeaderMBits = 14;
 constexpr unsigned kHeaderLenShift = kHeaderMShift + kHeaderMBits;
 constexpr unsigned kHeaderLenBits = 28;
 
-/* The heap budget in MiB (build.sh, HEAP_MB): below 4 GiB, as scc requires
-   of heapBytes. */
+/* The heap budget in MiB (build.sh, HEAP_MB): below 2^22 MiB, so that S and L
+   fit the lower bump's 2^44 (one object's regions: SccRtAlloc). */
 #if !defined(KRAKEN_HEAP_MB)
 #error "build with runtime/efi/build.sh: it says what the heap budget is"
 #endif
-static_assert(KRAKEN_HEAP_MB >= 1 && KRAKEN_HEAP_MB < 4096);
+static_assert(KRAKEN_HEAP_MB >= 1 && KRAKEN_HEAP_MB < (1 << 22));
 
 static_assert(offsetof(Cpu, alloc_block) == 0x30 && offsetof(AllocBlock, cur) == 0 && offsetof(AllocBlock, lim) == 8,
               "SccRtAllocFast's gs offset and block words");
 static_assert(kHeaderNShift == 8 && kHeaderNBits == 14 && kHeaderMShift == 22 && kHeaderMBits == 14 && kHeaderLenShift == 36 && kHeaderLenBits == 28, "SccRtAllocFast's header fields");
-static_assert(KRAKEN_HEAP_MB < 4096 && uint64_t{4096} << 20 >> 4 < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 never fits a slab");
+static_assert((uint64_t{KRAKEN_HEAP_MB} << 20 >> 4) < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 never fits a slab");
 
 /* Calls fn(a0, a1, a2) on this CPU's kernel stack and never returns
    (runtime.asm). */
@@ -89,7 +89,7 @@ static TeardownStep gTeardown = TeardownStep::kRunning;
   (void)TeardownAdvance(&gTeardown, TeardownStep::kBusMasteringOff);
   DevMemReportAtEnd();
   PollDmarFaults("at the unit's end");
-  BumpReport();  // x64_mmu.h: the bump's use, the evidence for its cap
+  KRAKEN_SIDEMAP_REPORT() BumpReport();  // sidemap_x64.h: each slot; x64_mmu.h: the bump's use, the evidence for its cap, last
   DebugSetIdleStatus();
   halt_forever();
 }
@@ -142,13 +142,13 @@ static const char* AbortMessage(uint64_t k) {
                        reinterpret_cast<uint64_t>("the abort code is none of 1 to 6"));
   }
   disable_interrupts(); KRAKEN_UNIT_STOP()
-  StackReport();
+  StackReport(); KRAKEN_GC_DRIVER_REPORT()
   SerialFrame(kSerialFrameAbort, &k, sizeof k);
   DisplayString("scc_rt_abort: code ");
   DisplayUint64(k);
   DisplayString(": ");
   DisplayString(message);
-  DisplayString("\n");
+  DisplayString("\n"); KRAKEN_WAIT_ABORT_REPORT() KRAKEN_FRAG_REPORT()
   HaltUnit();
 }
 
@@ -159,7 +159,7 @@ static const char* AbortMessage(uint64_t k) {
   RuntimeOnKernelStack(k, ret, 0, &AbortOnKernelStack);
 }
 
-/* Where an object whose cursor move is `need` bytes (16u) goes, on this
+/* Where an object whose cursor move is `need` bytes (its size) goes, on this
    CPU (heap_x64.h; interrupts masked): 0 when the CPU's block now holds it
    within its allowance (as it was, or after a refill: a new allowance in the
    block, or the block retired and the next group taken, which only an object
@@ -185,7 +185,7 @@ static uint64_t Place(uint64_t need) {
 
 bool HeapCpuNewBlock(uint64_t need) {
   if (need == 0 || need > kBlockBytes) return false;  // a block never holds it
-  const uint64_t fl = IrqSaveCli();
+  const uint64_t fl = IrqSaveCli(); KRAKEN_GC_DRIVER_PRESSURE()
   AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   const uint32_t cpu = ThisCpuIndex();
   const uint64_t start = readgsqword(offsetof(Cpu, block_start)), end = readgsqword(offsetof(Cpu, block_end));
@@ -202,8 +202,8 @@ bool HeapCpuNewBlock(uint64_t need) {
     }
   } else if (const uint64_t a = HeapBudgetTake(need, kBlockBytes)) {
     // The budget first, so that a refusal keeps the block; then the next group.
-    if (start != 0) { HeapBudgetNoteGroup(start, cur - start); HeapRetire(cpu, start, cur, end, need); }  // cur - start: the block's charge (every allowance given back above)
-    const uint64_t g = HeapTakeBlock(cpu);
+    if (start != 0) { HeapBudgetNoteGroup(start, cur - start); KRAKEN_ALLOC_COUNT_RETIRE(cur - start) HeapRetire(cpu, start, cur, end, need); }  // cur - start: the block's charge (every allowance given back above)
+    const uint64_t g = KRAKEN_WAIT_TAKE_BLOCK(cpu, start);
     KRAKEN_DOM_BLOCK_NEW(cur, g);
     // Bounds first, then the words (only this CPU reads either).
     writegsqword(offsetof(Cpu, block_start), g);
@@ -211,7 +211,7 @@ bool HeapCpuNewBlock(uint64_t need) {
     HeapBudgetSetEnd(g == 0 ? 0 : g + a);
     OrdStore64(&b->cur, g);
     OrdStore64(&b->lim, g == 0 ? 0 : g + a); KRAKEN_MARK_RECLAMP(b) KRAKEN_MARK_NEW_GROUP(g, kBlockBytes)
-    if (g == 0) HeapBudgetRefund(a);
+    if (g == 0) HeapBudgetRefund(a); KRAKEN_WAIT_TAKE(g)
     ok = g != 0;
   }
   IrqRestore(fl);
@@ -223,8 +223,8 @@ uint64_t HeapCpuRun(uint64_t need) {
   uint64_t run = 0;
   if (HeapBudgetTake(need, need) != 0) {  // exactly need: a run keeps no allowance
     run = HeapAllocRun(ThisCpuIndex(), need); KRAKEN_MARK_NEW_GROUP(run, need) if (run != 0) HeapBudgetNoteGroup(run, need);  // exactly need was charged
-    if (run == 0) HeapBudgetRefund(need);
-  }
+    if (run == 0) HeapBudgetRefund(need); KRAKEN_WAIT_TAKE_RUN(run) KRAKEN_FRAG_RUN_S(run, need)
+  } KRAKEN_FRAG_RUN_ELSE(need)
   IrqRestore(fl);
   return run;
 }
@@ -242,12 +242,14 @@ void HeapPreemptGuard(uint64_t kernel_code, uint64_t rip) {
    trace words, the header h | k << len, then the k*n scalar words; the
    result is the base, the first scalar word. Bump-allocated from the current
    CPU's block (Cpu::alloc_block; Place takes the next group, or a run for a
-   large object), never freed, and zeroed, as scc requires. u is the
-   allocation's source units: the block's cursor moves by 16u, as scc's
-   allocator moves its arena's cursor (Scc/Lower/Runtime.lean, allocF: the
-   counter is also its arena's cursor), and the block's lim is the end of the
+   large object), never freed, and zeroed, as scc requires. The cursor moves
+   by the object's 16-rounded bytes, a DOMAINS image charges them, and u, the
+   source units, is the contract's check only (scc's own allocator moves its
+   arena's cursor by 16u, allocF), and the block's lim is the end of the
    CPU's allowance of the budget (heap_budget_x64.h). As in scc's allocator,
-   k >= 2^lenBits is the heap abort (UnitAbort, code 2), and so are the
+   k >= 2^lenBits is the heap abort (UnitAbort, code 2), and so are an object
+   whose scalar or trace region takes 4 GiB or more (with its line: a
+   locative's offset word holds two 32-bit byte offsets, Scc/LAYOUT.md), the
    budget refusing (early by at most the allowances other CPUs hold, never
    late) and S having no free group for the next block or a run. scc promises
    that an object takes at most 16 bytes per source unit; one that takes
@@ -257,43 +259,48 @@ void HeapPreemptGuard(uint64_t kernel_code, uint64_t rip) {
    image's domain charge, so a refused charge may leave a taken group or run
    behind; the unit ends there. */
 extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
-  uint64_t ret = UnitReturnAddress();
+  uint64_t ret = UnitReturnAddress(); KRAKEN_WAIT_ENTRY()
   // u >= 2^59: 16u does not fit, and no block or run holds it.
   if (k >= (uint64_t{1} << kHeaderLenBits) || u >= (uint64_t{1} << 59)) UnitAbort(kAbortHeap, ret);
   uint64_t n = (h >> kHeaderNShift) & ((uint64_t{1} << kHeaderNBits) - 1);
   uint64_t m = (h >> kHeaderMShift) & ((uint64_t{1} << kHeaderMBits) - 1);
+  // k < 2^28 and n, m < 2^14, so 8kn and 8km are below 2^45; before the place and the budget.
+  if (8 * k * n >= (uint64_t{1} << 32) || 8 * k * m >= (uint64_t{1} << 32)) {
+    DisplayString("scc_rt_alloc: an object region of 4 GiB or more is refused\n");
+    UnitAbort(kAbortHeap, ret);
+  }
   uint64_t trace_bytes = 8 * k * m;
   uint64_t bytes = (8 * (1 + k * (n + m)) + 15) & ~uint64_t{15};
   if (bytes > 16 * u) {  // u < 2^59, so 16 * u fits
     UnitFault(kSccRtAlloc, ret, "the object takes more than 16 bytes per source unit");
   }
-  const uint64_t take = 16 * u;  // the cursor's move (the pad past `bytes` is zero already)
+  const uint64_t take = bytes;  // the cursor's move: the object's 16-rounded size
   // Interrupts masked from the place to the bump: a kernel-code caller, which
   // may be preempted anywhere, then has no bump in flight at a switch (the
   // give-back there, heap_budget_x64.h). The object's bytes are its own after.
   const uint64_t fl = IrqSaveCli();
-  const uint64_t run = Place(take);
+  const uint64_t run = Place(take); KRAKEN_WAIT_E2E_CHECK()
   if (run == 2) {
     IrqRestore(fl);
     UnitFault(kSccRtAlloc, ret, "the allocation block is not within its bounds");
   }
   if (run == 1 || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {
-    IrqRestore(fl);
+    IrqRestore(fl); KRAKEN_WAIT_REFUSED(run == 1, h, k, u)
     UnitAbort(kAbortHeap, ret);
   }
   uint64_t* words;
   if (run != 0) {
     KRAKEN_MARK_IRQ_RESTORE(fl);
-    words = reinterpret_cast<uint64_t*>(run);  // whole zero groups of its own
+    words = reinterpret_cast<uint64_t*>(run); KRAKEN_ALLOC_COUNT_SLOW(take, true)  // whole zero groups of its own
   } else {
     AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
     const uint64_t cur = OrdLoad64(&b->cur);
-    OrdStore64(&b->cur, cur + take);
+    OrdStore64(&b->cur, cur + take); KRAKEN_ALLOC_COUNT_SLOW(take, false)
     KRAKEN_MARK_IRQ_RESTORE(fl);
     words = reinterpret_cast<uint64_t*>(cur);
     for (uint64_t i = 0; i < bytes / 8; ++i) words[i] = 0;
   }
-  words[trace_bytes / 8] = h | (k << kHeaderLenShift); KRAKEN_MARK_BIRTH(reinterpret_cast<uint64_t>(words) + trace_bytes + 8, fl)
+  words[trace_bytes / 8] = h | (k << kHeaderLenShift); KRAKEN_MARK_BIRTH(reinterpret_cast<uint64_t>(words) + trace_bytes + 8, fl) KRAKEN_ALLOC_PLACE(take, u)
   return KRAKEN_COLOUR_BIRTH(reinterpret_cast<uint64_t>(words) + trace_bytes + 8);
 }
 
@@ -359,7 +366,7 @@ uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
   QuiesceHandedOutInterrupts(); ReportHeldMessages(); StopHandedOutInterrupts(); KRAKEN_UNIT_STOP_ROUND()  // irq_x64.h; pci_x64.h: masked, taken, held, then off
   StackReport();
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
-  ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DT_REPORT() KRAKEN_PHASE_REPORT() KRAKEN_DOM_THREAD_REPORT(); KRAKEN_HEAL_DRILL_REPORT()
+  ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DT_REPORT() KRAKEN_PHASE_REPORT() KRAKEN_GC_DRIVER_REPORT() KRAKEN_DOM_THREAD_REPORT(); KRAKEN_HEAL_DRILL_REPORT()
   if (readgsqword(offsetof(Cpu, park_calls)) != 0) {
     DisplayString("park: calls ");
     DisplayUint64(readgsqword(offsetof(Cpu, park_calls)));
@@ -834,7 +841,7 @@ __asm__(".text\n" KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_ENTRY) KRAKEN_ABSENT_PASS(KRAK
 #undef KABI_ALLOC
 #undef KABI_PRINT
 
-bool CheckUnitKabi(const SccUnitKabi* table) {
+bool CheckUnitKabi(const SccUnitKabi* table) { KRAKEN_KABI_RECLAIM_REFUSE(table)
   if (!KRAKEN_KABI_MAGIC_OK(table)) {
     DisplayString("raw unit refused: no routine table (magic SCCKABI1) at the "
                   "start of its writable segment\n");
@@ -1426,4 +1433,65 @@ uint64_t HeapReclaimGroup(uint64_t base) {
   if (n != 0) HeapBudgetCreditGroup(base);  // strictly after the release (locked CASes, then the locked add)
   IrqRestore(fl);
   return n;
+}
+
+#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
+static_assert(offsetof(SccTcb, bad_mask) == 0x30 && kColourMask == 0x0000700000000000ULL,
+              "SccRtAllocFast's colour at birth (runtime.asm, ALLOC_FAST_COLOURS): %fs:30h and the mask");
+#endif
+
+#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
+/* ALLOC_FAST_COLOURS: where the bytes went, with no instruction added to the fast path. The slow
+   path counts its calls and bytes (block or run); a retired block's bytes (cur - start, every
+   allowance given back) are summed at the retire, and the live blocks' at the report. Block bytes
+   past the slow path's are the fast path's. */
+namespace {
+uint64_t gAllocSlowCalls, gAllocSlowBlockBytes, gAllocRunBytes, gAllocRetiredBytes;
+}  // namespace
+void AllocCountSlow(uint64_t take, bool run) {
+  Xadd64(&gAllocSlowCalls, 1);
+  Xadd64(run ? &gAllocRunBytes : &gAllocSlowBlockBytes, take);
+}
+void AllocCountRetire(uint64_t bytes) { Xadd64(&gAllocRetiredBytes, bytes); }
+extern Cpu gCpus[kMaxCpus];  // stub_x64.cc
+void AllocReport() {
+  uint64_t live = 0;  // a report, not a check: other CPUs' words read without a lock
+  for (uint32_t j = 0; j < kMaxCpus; ++j) {
+    const AllocBlock* b = gCpus[j].alloc_block;
+    const uint64_t start = reinterpret_cast<uint64_t>(gCpus[j].block_start);
+    if (b == nullptr || start == 0) continue;
+    const uint64_t cur = OrdLoad64(&b->cur);
+    if (cur >= start && cur <= start + kBlockBytes) live += cur - start;
+  }
+  DisplayString("alloc: fast colours, slow calls ");
+  DisplayUint64(OrdLoad64(&gAllocSlowCalls));
+  DisplayString(", slow block bytes ");
+  DisplayUint64(OrdLoad64(&gAllocSlowBlockBytes));
+  DisplayString(", run bytes ");
+  DisplayUint64(OrdLoad64(&gAllocRunBytes));
+  DisplayString(", block bytes ");
+  DisplayUint64(OrdLoad64(&gAllocRetiredBytes) + live);
+  DisplayString("\n");
+}
+#endif
+
+#if defined(KRAKEN_ALLOC_PLACE_COUNT) && KRAKEN_ALLOC_PLACE_COUNT
+uint64_t gAllocPlace[3] = {};  // C linkage from runtime_x64.h: runtime.asm adds to it
+void AllocPlaceReport() {  // a report, not a check: read without a lock
+  DisplayString("alloc place: objects ");
+  DisplayUint64(OrdLoad64(&gAllocPlace[0]));
+  DisplayString(", bytes placed ");
+  DisplayUint64(OrdLoad64(&gAllocPlace[1]));
+  DisplayString(", units ");
+  DisplayUint64(OrdLoad64(&gAllocPlace[2]));
+  DisplayString("\n");
+}
+#endif
+
+/* SetupHeap's line (stub_x64.cc), once, before the APs start: the budget and
+   the per-object bound SccRtAlloc keeps. */
+void HeapLimitLine(uint64_t heap_bytes) {
+  DisplayString("heap: HEAP_MB ");
+  DisplayUint64(heap_bytes >> 20);
+  DisplayString(" MiB; an object's scalar and trace regions below 4 GiB each\n");
 }

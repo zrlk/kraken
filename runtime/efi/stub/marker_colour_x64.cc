@@ -32,6 +32,9 @@
 #include "thread_x64.h"        // CpuRound (KRAKEN_SMP_ROUNDS: PHASE_HS=1 builds it)
 #include "x64.h"               // Cpu, AllocBlock, gCpus, ThisCpuIndex, readgsqword, rdtsc, kMaxCpus
 #include "x64_mmu.h"           // AllocatePages
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#include "marker_dom_x64.h"    // MarkDomSelfRec
+#endif
 
 extern Cpu gCpus[kMaxCpus];     // stub_x64.cc
 extern "C" uint32_t gCpuCount;  // stub_x64.cc
@@ -81,7 +84,7 @@ void TamsIfPending(ColourCpu& c, uint64_t k, bool from_round) {
   const uint64_t cur = OrdLoad64(&b->cur), held = HeapBudgetEnd();
   c.tams = start == 0 ? 0 : cur;
   c.tams_block = start;
-  OrdStore64(&c.tams_gen, k);  // the young test (any CPU) reads it
+  KRAKEN_MARK_NEG19_SKIP(from_round) OrdStore64(&c.tams_gen, k);  // the young test (any CPU) reads it
   Count(from_round ? &MarkColourCounts::tams_round : &MarkColourCounts::tams_place);
   // Clamp cleared: only on words within their bounds (else Place faults on them, as today).
   if (start != 0 && start <= cur && cur <= held && held <= end) OrdStore64(&b->lim, held);
@@ -100,7 +103,7 @@ void ClampFn(void*) {
 void RoundFn(void*) {
   ColourCpu& c = gC[ThisCpuIndex()];
   c.term_seen = 1;
-  const uint64_t k = OrdLoad64(&gMarkClamp);
+  const uint64_t k = OrdLoad64(&gMarkClamp); KRAKEN_MARK_CLAMP_LOST(Clamped(c, k))
   if (Clamped(c, k) && OrdLoad64(&gMarkDone) >= k) TamsIfPending(c, k, true);
   KRAKEN_MARK_HEAL_PLACE()  // the heal's own TAMS record (HealMarkPlace); empty here
   Count(&MarkColourCounts::round_calls);
@@ -119,7 +122,7 @@ void Stamp(uint64_t lo, uint64_t bytes, uint64_t k) {
 void MarkColourInit() {
   gSBase = HeapSBase();
   gGroups = HeapMappedBytes() / kBlockBytes;
-  gGroupGen = reinterpret_cast<uint64_t*>(AllocatePages((gGroups * 8 + 4095) / 4096));
+  gGroupGen = reinterpret_cast<uint64_t*>(SideMapSlot(kSmGroupGen, (gGroups * 8 + 4095) / 4096));
 }
 
 // Only MarkFlip and MarkFlipDone call these, from PhaseFlip, which PHASE_HS=1 builds with its
@@ -152,7 +155,7 @@ uint64_t MarkPlaceLim(AllocBlock* b, uint64_t start, uint64_t end, uint64_t cur)
   const uint64_t p = PhaseGenLoad();  // P before D (the header)
   const uint64_t d = OrdLoad64(&gMarkDone);
   if (d >= k) {  // black: `h1c` seen
-    TamsIfPending(c, k, false);
+    TamsIfPending(c, k, false); KRAKEN_MARK_TAMS_GAP_COUNT()
     return OrdLoad64(&b->lim);  // the held allowance's end (or the raw words, which then fault)
   }
   if (p >= k) {
@@ -187,7 +190,7 @@ void MarkNewGroup(uint64_t g, uint64_t bytes) {
   if (g == 0) return;
   const ColourCpu& c = gC[ThisCpuIndex()];
   const uint64_t k = OrdLoad64(&gMarkClamp);
-  if (k != 0 && c.tams_gen == k) Stamp(g, bytes, k);  // taken after this CPU's TAMS: young
+  if (k != 0 && c.tams_gen == k) Stamp(g, bytes, k); KRAKEN_MARK_YOUNG_WINDOW_CHECK(c.tams_gen, c.grey_held, k)  // taken after this CPU's TAMS: young
 }
 
 void MarkIrqRestore(uint64_t fl) {
@@ -202,7 +205,11 @@ void MarkBirth(uint64_t base, uint64_t fl) {
   ColourCpu& c = gC[ThisCpuIndex()];
   if (c.grey_held == 0) return;
   c.grey_held = 0;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  MarkObjectUnder(base, MarkDomSelfRec());  // charged to the allocating thread's record (marker_dom_x64.h)
+#else
   MarkObject(base);  // the header is stored: MarkObject accepts it (counted push, O-a)
+#endif
   Count(&MarkColourCounts::grey_pushes);
   Max(&gN.max_grey_masked_ticks, rdtsc() - c.place_t0);
   IrqRestore(fl);
@@ -245,3 +252,48 @@ MarkColourCounts MarkColourCountsOf() {
   for (uint64_t i = 0; i < sizeof(c) / 8; ++i) dst[i] = OrdLoad64(src + i);
   return c;
 }
+
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+uint64_t MarkGroupGenOf(uint64_t g) { return gGroupGen != nullptr && g < gGroups ? OrdLoad64(&gGroupGen[g]) : 0; }
+#endif
+
+#if defined(KRAKEN_MARKER_CENSUS) && KRAKEN_MARKER_CENSUS
+#include "heal_x64.h"  // heal_mark_x64.h: HealMarkSetOfColour (MARKER_CENSUS needs the heal's mark mode)
+namespace {
+uint64_t gYoungWindowNotGrey;  // Xadd64 only
+}  // namespace
+
+// MarkNewGroup, interrupts masked (mark_x64.h, MARKER_CENSUS): the heal armed for this colour, no TAMS
+// record of this CPU's for the cycle, and not a grey Place. The arm is read as HealMarkTake reads it.
+void MarkYoungWindowCheck(uint64_t tams_gen, uint64_t grey_held, uint64_t k) {
+  if (k == 0 || tams_gen == k || grey_held != 0) return;
+  const HealMarkSet* const s = HealMarkSetOfColour(HealLoad64(&gGcPhase) & kColourMask);
+  if (s != nullptr && HealLoad64(&s->tams) != 0) Xadd64(&gYoungWindowNotGrey, 1);
+}
+
+uint64_t MarkYoungWindowNotGrey() { return OrdLoad64(&gYoungWindowNotGrey); }
+
+void MarkYoungWindowReport() {
+  DisplayString(", young window not grey ");
+  DisplayUint64(OrdLoad64(&gYoungWindowNotGrey));
+}
+#endif
+
+#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
+/* ALLOC_FAST_COLOURS: while this CPU is clamped every write of lim is followed by lim := cur (round A,
+   MarkReclamp after a refill, MarkPlaceLim's re-clamp, the give-back), so at a termination round a
+   clamped CPU has lim <= cur. A clamped CPU with lim > cur lets the asm bump past the clamp: counted
+   (MARKER_NEG=no_reclamp's detector). */
+namespace {
+uint64_t gClampLost;
+}  // namespace
+void MarkClampLost(bool clamped) {
+  const AllocBlock* b = Block();
+  if (clamped && OrdLoad64(&b->lim) > OrdLoad64(&b->cur)) Xadd64(&gClampLost, 1);
+}
+void MarkClampLostReport() {
+  DisplayString("marker clamp: lost ");
+  DisplayUint64(OrdLoad64(&gClampLost));
+  DisplayString("\n");
+}
+#endif

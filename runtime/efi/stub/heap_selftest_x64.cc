@@ -77,7 +77,7 @@
  *   + run_refused), both dirty paths must have run, and the cycle at which
  *   the zeroed groups first ran out is reported (qemu_smoke --heap-dirty-check).
  *   Its NEGs (heap_x64.h): skip_zero_block, skip_zero_run, zero_first_page,
- *   dirty_as_zeroed must each fail that whole-object check (or PANIC).
+ *   dirty_as_zeroed must each fail that whole-object check.
  * - HEAP_TAKE_WAIT=1 [HEAP_SAME_HINT=1]: also Take's CAS lost at least
  *   once; HEAP_NEG=take_store_not_cas (with both) must break the stress.
  * - HEAP_NEG=cpu_oob / cpu_other: after the wakeup, a block call naming
@@ -150,6 +150,20 @@ void Line(const char* what, bool ok) {
   DisplayString(ok ? ": ok\n" : ": FAILED\n");
 }
 
+// Every CPU's searches run again because a release overlapped them, and the refusals after the last (a report).
+void RescanLine() {
+  uint64_t rescans = 0, capped = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    rescans += HeapCountsOf(c).rescans;
+    capped += HeapCountsOf(c).rescan_capped;
+  }
+  DisplayString("heap test: searches run again ");
+  DisplayUint64(rescans);
+  DisplayString(", refused after the last ");
+  DisplayUint64(capped);
+  DisplayString("\n");
+}
+
 
 // The allocation stress: per CPU, the objects it made (address, bytes).
 constexpr uint64_t kStressObjs = 192;
@@ -169,6 +183,8 @@ uint64_t gStormGo = 0;   // set by the boot CPU at the unit's end: the APs storm
 uint64_t Make(uint64_t b);  // below
 void ReleaseJob();  // HEAP_RELEASE_SELFTEST, at the end
 void ReleaseRow();
+void RaceJob();  // HEAP_RACE, at the end
+void RaceRow();
 
 // Objects of 16 B .. 4 KiB until the heap abort (or no group, or the bound).
 void StormJob() {
@@ -187,6 +203,67 @@ void StormJob() {
   }
   OrdStore64(&st.done, 1);
 }
+
+#if defined(KRAKEN_HEAP_RUN_STORM) && (defined(KRAKEN_HEAP_RELEASE_WAIT) || defined(KRAKEN_HEAP_NEG_release_head_first))
+// The release race (the run storm's images whose Release waits between its two
+// steps; smp >= 2), before the storm: the boot CPU takes a one-group run (at
+// S's high end) and gives it back by HeapReclaimGroup, kReleaseRaceRounds times,
+// while CPU 1 takes and gives back one-group runs without pause, so that its
+// claim, which scans from the high end too, meets the boot CPU's group while
+// that group is between Release's two steps. Release's order survives it
+// (HEAP_RELEASE_WAIT=1); the old order (HEAP_NEG=release_head_first) frees the
+// first byte over a held tail, and a claim's SetTail PANICs.
+constexpr uint32_t kReleaseRaceRounds = 64;
+uint64_t gRelRaceGo = 0, gRelRaceStop = 0, gRelRaceBase = 0, gRelRaceRuns = 0, gRelRaceTook = 0;
+
+// A one-group run, masked as Make masks (Make would bump-place it in an open block with room).
+uint64_t ReleaseRaceRun() {
+  const uint64_t fl = IrqSaveCli();
+  const uint64_t a = HeapCpuRun(kRunThreshold + 16);
+  IrqRestore(fl);
+  return a;
+}
+
+// CPU 1, after its stress: runs taken and given back until the boot CPU's rounds end.
+void ReleaseRaceClaimer() {
+  while (OrdLoad64(&gRelRaceGo) == 0) cpu_relax();
+  while (OrdLoad64(&gRelRaceStop) == 0) {
+    const uint64_t a = ReleaseRaceRun();
+    if (a == 0) continue;
+    if (a == OrdLoad64(&gRelRaceBase)) OrdStore64(&gRelRaceTook, gRelRaceTook + 1);
+    OrdStore64(&gRelRaceRuns, gRelRaceRuns + 1);
+    HeapReclaimGroup(a);
+  }
+}
+
+// The boot CPU's rounds, then the line: rounds, CPU 1's runs, and how many of
+// them were the group the boot CPU had just given back.
+void ReleaseRaceRow() {
+  uint32_t rounds = 0;
+  if (gCpuCount >= 2) {
+    OrdStore64(&gRelRaceGo, 1);
+    for (; rounds < kReleaseRaceRounds; ++rounds) {
+      const uint64_t a = ReleaseRaceRun();
+      if (a == 0) break;
+      OrdStore64(&gRelRaceBase, a);
+      // CPU 1 claiming around it: two of its runs begun since this one (bounded).
+      const uint64_t r0 = OrdLoad64(&gRelRaceRuns);
+      for (uint64_t spin = 0; OrdLoad64(&gRelRaceRuns) < r0 + 2 && spin < (uint64_t{1} << 32); ++spin) cpu_relax();
+      HeapReclaimGroup(a);
+    }
+    OrdStore64(&gRelRaceStop, 1);
+  }
+  DisplayString("heap test: release race rounds ");
+  DisplayUint64(rounds);
+  DisplayString(" of ");
+  DisplayUint64(gCpuCount >= 2 ? kReleaseRaceRounds : 0);
+  DisplayString(", CPU 1's runs ");
+  DisplayUint64(OrdLoad64(&gRelRaceRuns));
+  DisplayString(", of them the group just given back ");
+  DisplayUint64(OrdLoad64(&gRelRaceTook));
+  DisplayString("\n");
+}
+#endif
 
 uint64_t Stamp(uint32_t cpu, uint64_t i, uint64_t w) {
   return uint64_t{0xC0DE} << 48 | uint64_t{cpu} << 32 | i << 16 | (w & 0xFFFF);
@@ -223,6 +300,11 @@ void StressJob() {
 #if defined(KRAKEN_HEAP_RELEASE)
   (void)st;
   ReleaseJob();
+  return;
+#endif
+#if defined(KRAKEN_HEAP_RACE)
+  (void)st;
+  RaceJob();
   return;
 #endif
 #if defined(KRAKEN_HEAP_MAXRUN)
@@ -262,6 +344,9 @@ void StressJob() {
   // boot CPU's storm at the unit's end (HeapSelfTestEnd), and storms with it:
   // a test thread asked for at the end is never started (the boot CPU ends
   // the unit masked).
+#if defined(KRAKEN_HEAP_RUN_STORM) && (defined(KRAKEN_HEAP_RELEASE_WAIT) || defined(KRAKEN_HEAP_NEG_release_head_first))
+  if (cpu == 1) ReleaseRaceClaimer();
+#endif
   while (OrdLoad64(&gStormGo) == 0) cpu_relax();
   StormJob();
 }
@@ -411,6 +496,7 @@ void MaxRunRow() {
        run != 0 && run == s + (groups - run_groups) * kBlockBytes && sum_after == used);
   Line("one more group's run then refused by the budget, not by S", more == 0 && rf1 - rf0 == 1 && ng1 - ng0 == 0);
 #endif
+  RescanLine();
 }
 #endif
 
@@ -421,6 +507,10 @@ void HeapSelfTestEnd() {
 #endif
 #if defined(KRAKEN_HEAP_RELEASE)
   ReleaseRow();
+  return;
+#endif
+#if defined(KRAKEN_HEAP_RACE)
+  RaceRow();
   return;
 #endif
   const uint64_t hash_end = HashS();
@@ -447,8 +537,13 @@ void HeapSelfTestEnd() {
   Line("no page refused at setup", HeapMapRefused() == 0);
   Line("S's entries unchanged after WakeupAPs", gWakeTaken && gHashWake == gHashSetup);
   Line("S's entries unchanged at the unit's end", hash_end == gHashSetup);
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  const uint64_t l_bytes = kLosLBytes;  // L's classes (heap_x64.h)
+#else
+  const uint64_t l_bytes = sb;  // L: as many slots as S
+#endif
   Line("S and L whole 1 GiB slots, adjacent",
-       s % kHeapSlotBytes == 0 && sb % kHeapSlotBytes == 0 && lb == sb && l == s + sb && m <= sb &&
+       s % kHeapSlotBytes == 0 && sb % kHeapSlotBytes == 0 && lb == l_bytes && l == s + sb && m <= sb &&
            m == HeapMappedFor(used, gCpuCount) && m % kBlockBytes == 0);
   Line("the next bump address past L", AllocateVirtualAddress(0) >= l + lb);
   // The other CPUs' stress first (done after the join): the census below reads
@@ -571,6 +666,9 @@ void HeapSelfTestEnd() {
   // One CPU (this one) to half of HEAP_MB, the others waiting; then every
   // CPU (the APs on their stress threads) at once to the heap abort (the
   // refills contend).
+#if defined(KRAKEN_HEAP_RUN_STORM) && (defined(KRAKEN_HEAP_RELEASE_WAIT) || defined(KRAKEN_HEAP_NEG_release_head_first))
+  ReleaseRaceRow();
+#endif
   gStormCap = 2 * used + HeapMappedBytes();
   for (uint64_t x = 0x2545F4914F6CDD1DULL; stress_bytes + gStorm[0].bytes < used / 2;) {
     x = x * 6364136223846793005ULL + 1442695040888963407ULL;
@@ -675,6 +773,7 @@ void HeapSelfTestEnd() {
   DisplayString("\n");
   Line("the take's CAS lost to another CPU at least once", tcl != 0);
 #endif
+  RescanLine();
 }
 
 #if defined(KRAKEN_HEAP_RELEASE)
@@ -956,6 +1055,178 @@ void ReleaseRow() {
   Line("dirty groups taken by a block and by a run, after the zeroed groups ran out",
        t.dirty_block != 0 && t.dirty_run != 0 && dz_cycle != 0);
 #endif
+  RescanLine();
+}
+
+}  // namespace
+#endif
+
+#if defined(KRAKEN_HEAP_RACE)
+// HEAP_RACE=1: the release race row (instead of the stress and the storm, at
+// the unit's end; smp >= 3). The boot CPU fills S with runs of one group, so
+// that no group is free, then gives one group A back: A is the only free
+// group. CPU 1 searches (the take arm: HeapTakeBlock, whose dirty search
+// starts at its first group, 2; the run arm: HeapAllocRun, from S's top). The
+// heap's hook (heap_x64.h, kHeapRace) runs once in that search, after it has
+// passed a held group B (the take arm: B is group 2; the run arm: B is the top
+// group): CPU 1 takes A itself, then CPU 2 releases B, and the hook returns
+// once B's first byte is free. When the search ends, the only free group is
+// B, behind it. The search must find B by running again (the release
+// overlapped it): the block or run returned is B, CPU 1's rescans grew and no
+// refusal is counted. HEAP_NEG=release_count_after_cas: B's release counts
+// itself only after CPU 1's search returns, so the search refuses: both
+// "placed by a search run again" lines FAIL, with no PANIC.
+namespace {
+
+constexpr uint64_t kRaceSpins = uint64_t{1} << 34;
+constexpr uint64_t kRaceRunBytes = kRunThreshold + 16;  // a run of one group
+uint64_t gRaceArm = 0;   // 1: take, 2: run; the hook clears it when it runs
+uint64_t gRaceGo = 0;    // the arm CPU 1 searches for
+uint64_t gRaceRel = 0;   // the arm whose B CPU 2 releases
+uint64_t gRaceDone = 0;  // the arm CPU 1's search has returned for
+uint64_t gRaceFreed = 0; // the arm whose B CPU 2 has released
+uint64_t gRaceA = 0, gRaceB = 0, gRaceGot[3], gRaceRes[3], gRaceFreedN[3], gRaceHookOk[3];
+
+bool RaceWait(const uint64_t* w, uint64_t v) {
+  for (uint64_t spin = 0; spin < kRaceSpins; ++spin) {
+    if (OrdLoad64(w) >= v) return true;
+    cpu_relax();
+  }
+  return false;
+}
+
+uint64_t RaceFree() {
+  const uint64_t s = HeapSBase(), groups = HeapMappedBytes() / kBlockBytes;
+  uint64_t n = 0;
+  for (uint64_t g = 0; g < groups; ++g) {
+    const HeapRegion st = HeapRegionState(s + g * kBlockBytes);
+    if (st == kRegFreeZeroed || st == kRegFreeDirty) ++n;
+  }
+  return n;
+}
+
+void RaceJob() {
+  const uint32_t cpu = ThisCpuIndex();
+  for (uint64_t arm = 1; arm <= 2; ++arm) {
+    if (cpu == 1) {
+      if (!RaceWait(&gRaceGo, arm)) return;
+      const uint64_t fl = IrqSaveCli();
+      gRaceRes[arm] = arm == 1 ? HeapTakeBlock(1) : HeapAllocRun(1, kRaceRunBytes);
+      IrqRestore(fl);
+      OrdStore64(&gRaceDone, arm);
+    } else if (cpu == 2) {
+      if (!RaceWait(&gRaceRel, arm)) return;
+      const uint64_t fl = IrqSaveCli();
+      gRaceFreedN[arm] = HeapReleaseGroup(2, gRaceB);
+      IrqRestore(fl);
+      OrdStore64(&gRaceFreed, arm);
+    } else {
+      return;
+    }
+  }
+}
+
+// The boot CPU's one-group runs until S has no free group.
+void RaceFill() {
+  const uint64_t fl = IrqSaveCli();
+  while (HeapAllocRun(0, kRaceRunBytes) != 0) {
+  }
+  IrqRestore(fl);
+}
+
+// Group g, a run of the boot CPU's fill, back to free by the boot CPU.
+bool RaceGiveBack(uint64_t base) {
+  const uint64_t fl = IrqSaveCli();
+  const uint64_t n = HeapReleaseGroup(0, base);
+  IrqRestore(fl);
+  return n == 1;
+}
+
+void RaceCounts(const char* arm, const HeapCounts& a, const HeapCounts& b) {
+  DisplayString("heap test: race ");
+  DisplayString(arm);
+  DisplayString(": rescans ");
+  DisplayUint64(b.rescans - a.rescans);
+  DisplayString(", rescans capped ");
+  DisplayUint64(b.rescan_capped - a.rescan_capped);
+  DisplayString(", refused ");
+  DisplayUint64(b.no_group - a.no_group);
+  DisplayString("\n");
+}
+
+}  // namespace
+
+void HeapRaceHook(int site) {
+  if (ThisCpuIndex() != 1) return;
+  const uint64_t arm = OrdLoad64(&gRaceArm);
+  if (arm == 0 || (arm == 1) != (site == 0)) return;
+  OrdStore64(&gRaceArm, 0);
+  // A, the only free group, taken by CPU 1 (the other kind of search, so
+  // this hook does not run in it), then B released by CPU 2 behind the search.
+  gRaceGot[arm] = arm == 1 ? HeapAllocRun(1, kRaceRunBytes) : HeapTakeBlock(1);
+  OrdStore64(&gRaceRel, arm);
+  bool freed = false;
+  for (uint64_t spin = 0; spin < kRaceSpins && !freed; ++spin) {
+    freed = HeapRegionState(gRaceB) == kRegFreeDirty;
+    if (!freed) cpu_relax();
+  }
+  gRaceHookOk[arm] = gRaceGot[arm] == gRaceA && freed ? 1 : 0;
+}
+
+void HeapRaceReleaseWait() {
+  if (ThisCpuIndex() != 2) return;
+  const uint64_t arm = OrdLoad64(&gRaceRel);
+  if (arm != 0) (void)RaceWait(&gRaceDone, arm);
+}
+
+namespace {
+
+void RaceRow() {
+  const uint64_t s = HeapSBase(), groups = HeapMappedBytes() / kBlockBytes, top = groups - 1;
+  const bool cpus = gCpuCount >= 3 && groups > 8;
+  // The take arm: S full, then A (the top group) given back; B is group 2,
+  // where CPU 1's first search starts. CPU 1 must have taken nothing yet (no
+  // block, so no reserve, and no run): otherwise its search starts elsewhere
+  // or is served from its reserve, and the row fails at its setup line.
+  const HeapCounts cpu1 = HeapCountsOf(1);
+  const bool fresh1 = cpu1.takes == 0 && cpu1.runs == 0;
+  RaceFill();
+  const uint64_t b1 = s + 2 * kBlockBytes, a1 = s + top * kBlockBytes;
+  const bool full1 = RaceFree() == 0 && HeapRegionState(b1) == kRegRunHead;
+  const bool set1 = cpus && fresh1 && full1 && RaceGiveBack(a1) && RaceFree() == 1;
+  gRaceA = a1;
+  gRaceB = b1;
+  const HeapCounts c0 = HeapCountsOf(1);
+  OrdStore64(&gRaceArm, 1);
+  OrdStore64(&gRaceGo, 1);
+  const bool done1 = set1 && RaceWait(&gRaceDone, 1) && RaceWait(&gRaceFreed, 1);
+  const HeapCounts c1 = HeapCountsOf(1);
+  // The run arm: S full again; B is the top group (CPU 1's run A from the
+  // take arm), A the group below it given back by the boot CPU.
+  RaceFill();
+  const uint64_t b2 = s + top * kBlockBytes, a2 = s + (top - 1) * kBlockBytes;
+  const bool full2 = RaceFree() == 0 && HeapRegionState(b2) == kRegRunHead;
+  const bool set2 = done1 && full2 && RaceGiveBack(a2) && RaceFree() == 1;
+  gRaceA = a2;
+  gRaceB = b2;
+  OrdStore64(&gRaceArm, set2 ? 2 : 0);
+  OrdStore64(&gRaceGo, 2);
+  const bool done2 = set2 && RaceWait(&gRaceDone, 2) && RaceWait(&gRaceFreed, 2);
+  const HeapCounts c2 = HeapCountsOf(1);
+  RaceCounts("take", c0, c1);
+  RaceCounts("run", c1, c2);
+  Line("race take: CPU 1 fresh, S full but A (the top group); B (group 2) held by a run", set1);
+  Line("race take: A taken and B freed behind the search, in the search",
+       done1 && gRaceHookOk[1] == 1 && gRaceFreedN[1] == 1);
+  Line("race take: the block is B, placed by a search run again",
+       done1 && gRaceRes[1] == b1 && c1.rescans > c0.rescans && c1.rescan_capped == c0.rescan_capped &&
+           c1.no_group == c0.no_group);
+  Line("race run: S full but A (below the top group); B (the top group) held by a run", set2);
+  Line("race run: A taken and B freed behind the search, in the search",
+       done2 && gRaceHookOk[2] == 1 && gRaceFreedN[2] == 1);
+  Line("race run: the run is B, placed by a search run again",
+       done2 && gRaceRes[2] == b2 && c2.rescans > c1.rescans && c2.rescan_capped == c1.rescan_capped &&
+           c2.no_group == c1.no_group);
 }
 
 }  // namespace

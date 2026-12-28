@@ -3,11 +3,14 @@
  * memory, each with its named base and limit.
  *
  * Threads' stacks are in the upper half (bit 47 set: not mirrored, never
- * coloured; start.h, "Placement"), in the stack window, which holds the
- * stack pool (stack_x64.h) and every tier-2 stack reservation and nothing
- * else, with its own bump allocator, apart from the kernel's upper-half
- * allocations (AllocateUpperVirtualAddress, PML4 entry 256: kernel stacks,
- * device windows). So a stack range never lies inside another region.
+ * coloured; start.h, "Placement"), in two windows of their own: the stack
+ * pool's (kPoolWindowBase, sized at boot: stack_x64.h), which holds the
+ * pool's ranges and nothing else, and the stack window, which holds every
+ * tier-2 stack reservation and nothing else, with its own bump allocator.
+ * Both are apart from the kernel's upper-half allocations
+ * (AllocateUpperVirtualAddress, PML4 entry 256: kernel stacks, device
+ * windows, the pool's per-granule tables). So a stack range never lies
+ * inside another region.
  *
  * In the lower half, each with its own window: the unit's image
  * (kUnitWindowBase) and the threads' slots (kSlotWindowBase), each holding
@@ -19,11 +22,20 @@
 
 #include <stdint.h>  // clang's own header
 
-/* The stack window: PML4 entry 260, 512 GiB (the whole entry): the stack
-   pool and, per thread that grows past the tier-1 sizes, one reservation of
-   the stack cap and a guard page. */
+/* The stack window: PML4 entry 260, 512 GiB (the whole entry): per thread
+   that grows past the tier-1 sizes, one reservation of the stack cap and a
+   guard page. */
 constexpr uint64_t kStackWindowBase = 0xFFFF820000000000ULL;
 constexpr uint64_t kStackWindowLimit = kStackWindowBase + (uint64_t{1} << 39);
+
+/* The stack pool's window: consecutive PML4 entries from 261, right after
+   the stack window, as many as StackPoolInit sizes from memory (at least
+   one), each kPoolWindowBytes; the pool is one range from kPoolWindowBase.
+   At most kPoolWindowsMax entries: the upper half ends at entry 511. */
+constexpr uint64_t kPoolWindowBytes = uint64_t{1} << 39;
+constexpr uint64_t kPoolWindowBase = kStackWindowLimit;
+constexpr uint64_t kPoolWindowsMax = 512 - ((kPoolWindowBase >> 39) & 511);
+static_assert(kPoolWindowBase == 0xFFFF828000000000ULL && kPoolWindowsMax == 251);
 
 /* The unit window, lower half: the raw unit's image (its code, read-only
    data, routine table and writable segment) is mapped from its base b0 =

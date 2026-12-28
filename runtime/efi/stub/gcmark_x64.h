@@ -115,4 +115,59 @@ extern "C" void SccGcVerifyGrowEntry();
 extern "C" void SccGcBpInstall();
 #endif
 
+// GC_VERIFY_ALLTHREADS=1 (build.sh; gcmark_x64.cc, at the end): every unit thread's roots, not the
+// collector's alone, so a release after a spawn is judged by a complete oracle (or refused).
+#if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS
+struct Collection;  // gcmark_x64.cc
+struct SccTcb;      // runtime_x64.h
+void SccGcPeerRoots(Collection* c, const SccTcb* self, bool kernel_caller);
+void SccGcKAllocNote();
+#define KRAKEN_GC_PEER_ROOTS(c, t, k) SccGcPeerRoots(c, t, k);
+#define KRAKEN_GC_KALLOC_SEEN() SccGcKAllocNote();
+#else
+#define KRAKEN_GC_PEER_ROOTS(c, t, k)
+#define KRAKEN_GC_KALLOC_SEEN()
+#endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* With DOMAINS the oracle classifies a scanned object's trace words before it follows any, in its own
+   code (not the marker's): a word in record space is a domain-pointer pair's name, its target the next
+   trace word, followed only if the name is not dead_at_start. The start is the published heal set's
+   cycle-start in the marker's image (the set whose colour is the phase colour, read once per
+   collection under GcLock: the leaf's for that colour), else DomCycleStarts(). A dom
+   unit's frame pairs travel in tables the oracle does not read yet, so with one loaded every
+   collection is incomplete (no release). A name that is the object's last trace word is a Fail (no
+   scc-dom layout makes one). A null pair (name 0) is skipped as any 0 word, and its target word is
+   then read as a plain trace word (an over-mark if nonzero, conservative). gcmark_x64.cc, at the end. */
+struct Collection;
+uint64_t SccGcDomPair(Collection* c, uint64_t b, uint64_t j, uint64_t trace, uint64_t t0);
+uint64_t SccGcDomIncomplete();
+void SccGcDomReport();
+void SccGcDomStartNow();
+#define KRAKEN_GC_DOM_PAIR(c, b, j, trace, t0) \
+  if (const uint64_t dom_k_ = SccGcDomPair(c, b, j, trace, t0); dom_k_ != 0) { j += dom_k_ - 1; continue; }
+#define KRAKEN_GC_DOM_INCOMPLETE() gAtIncomplete |= SccGcDomIncomplete();
+#define KRAKEN_GC_DOM_REPORT() SccGcDomReport();
+#define KRAKEN_GC_DOM_START() SccGcDomStartNow();
+#if defined(KRAKEN_DOM_CYCLE_NEG) && KRAKEN_DOM_CYCLE_NEG
+/* DOM_CYCLE_NEG (a test build, the marker's image): the oracle also drives a domain cycle around each
+   collection, a second driver. overlap (1): domain_x64.cc's one-driver check is compiled out, so the
+   cycles overlap; drive (2): the check stays, and the first collection inside a marker
+   generation must PANIC "a cycle begun while one is in progress". */
+void DomCycleBegin();
+void DomCycleEnd();
+#define KRAKEN_GC_DOM_CYCLE_BEGIN() DomCycleBegin();
+#define KRAKEN_GC_DOM_CYCLE_END() DomCycleEnd();
+#else
+#define KRAKEN_GC_DOM_CYCLE_BEGIN()
+#define KRAKEN_GC_DOM_CYCLE_END()
+#endif
+#else
+#define KRAKEN_GC_DOM_CYCLE_BEGIN()
+#define KRAKEN_GC_DOM_CYCLE_END()
+#define KRAKEN_GC_DOM_PAIR(c, b, j, trace, t0)
+#define KRAKEN_GC_DOM_INCOMPLETE()
+#define KRAKEN_GC_DOM_REPORT()
+#define KRAKEN_GC_DOM_START()
+#endif
 #endif  // KRAKEN_EFI_GCMARK_X64_H_

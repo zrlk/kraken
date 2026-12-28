@@ -9,7 +9,8 @@
 #include "x64.h"
 #include "stat_x64.h"  // the zeroing counts, per CPU
 #include "page_alloc_x64.h"  // PageAllocForUnit, PagesAvailableForUnit, PageFree
-#include "windows_x64.h"  // AllocateStackWindow, kStackWindowBase
+#include "frame_alloc_x64.h"  // FrameCount, kFrameBytes: the pool's window count
+#include "windows_x64.h"  // AllocateStackWindow, kStackWindowBase, kPoolWindowBase
 #include "x64_mmu.h"
 #include "ord_x64.h"  // SpinAcquireIrq32, SpinReleaseIrq32: the pool lock
 #include "smp_ord_x64.h"  // Xadd64: the counts
@@ -23,21 +24,30 @@
 #ifndef KRAKEN_STACK_NO_MEM
 #define KRAKEN_STACK_NO_MEM 0
 #endif
+#ifndef KRAKEN_STACK_TABLE_REFUSE
+#define KRAKEN_STACK_TABLE_REFUSE 0
+#endif
+#ifndef KRAKEN_STACK_CACHE_NEG
+#define KRAKEN_STACK_CACHE_NEG 0  // STACK_NEG=no_cas (1) or no_zero_cached (2), build.sh
+#endif
 
 extern uint64_t gTicksPerUsec;  // stub_x64.cc
 
 namespace {
 
 constexpr uint64_t kPage = 4096;
-// The pool's granule: every tier-1 range starts at a multiple of it from the
-// pool's base, since the bump cursor only moves by class sizes.
-constexpr uint64_t kGranules = kSccStackPoolBytes / kSccStackBytes;
 // A tier-2 reservation: a guard page and the cap's bytes.
 constexpr uint64_t kReservationBytes = kPage + kSccStackCapBytes;
-// The most reservations the stack window holds beside the pool.
+// The most reservations the stack window holds (stack_x64.h: 8191).
 constexpr uint64_t kMaxReservations =
-    (kStackWindowLimit - kStackWindowBase - kSccStackPoolBytes) / kReservationBytes;
+    (kStackWindowLimit - kStackWindowBase) / kReservationBytes;
+static_assert(kMaxReservations == 8191);
 
+// The pool: gPoolWindows PML4 entries from kPoolWindowBase (StackPoolInit),
+// gPoolBytes of addresses. Its granule is kSccStackBytes: every tier-1 range
+// starts at a multiple of it from the pool's base, since the bump cursor only
+// moves by class sizes.
+uint64_t gPoolWindows = 0, gPoolBytes = 0;  // 0 until StackPoolInit
 uint64_t gPoolBase = 0;       // 0 until StackPoolInit
 uint64_t gPoolCursor = 0;     // offset of the first byte never handed out
 uint64_t gPoolCommitted = 0;  // offset of the first byte not committed (only grows)
@@ -47,13 +57,29 @@ uint64_t gFreeHead[kStackTier1Classes];
 uint64_t gFreeCount[kStackTier1Classes];
 uint64_t gLiveRanges = 0;     // tier-1 ranges handed out and not given back
 // Per granule: 1 + the class of the live range that starts there, else 0.
-// What StackPoolRelease checks a release against.
-uint8_t gLive[kGranules];
+// What StackPoolRelease checks a release against. A table in the upper half,
+// a byte per granule of the whole pool reserved at StackPoolInit; its first
+// gLiveTop bytes are mapped (TablesCover), which covers every granule below
+// gPoolCommitted, and only those granules are read.
+uint8_t* gLive = nullptr;
+uint64_t gLiveTop = 0;
+#if KRAKEN_THREAD_SELFTEST == 4
+uint64_t gMapKeepFailAt = 0;  // StackMapKeep's undo and the table refusal: the page whose allocation fails, or 0
+#endif
 // Reservations given back at exit, a ring (counters mod kMaxReservations; rule L, end): [gResHead, gResPrevMark) trimmed
 // under tags <= gResPrevTag, [gResPrevMark, gResTrimEnd) trimmed under tags <= gResTrimTag, [gResTrimEnd, gResTail) free
 uint64_t gResFree[kMaxReservations];  // with their pages kept mapped (stack_x64.h; the guard page never is), newest last
 uint64_t gResHead = 0, gResPrevMark = 0, gResTrimEnd = 0, gResTail = 0, gResTrimBusy = 0, gResPrevTag = 0, gResTrimTag = 0;
 uint64_t gResMade = 0, gResLive = 0, gResTrimReuses = 0, gResSelfGates = 0;  // under the lock (rule L, end: reuses, self-gates)
+// The per-CPU class-0 cache (stack_x64.h): kStackCacheMax ranges per CPU at most, refilled
+// kStackCacheBatch at a time. Only the CPU that owns a block reads or writes it, with interrupts
+// masked, apart from StackGetCounts' sums (OrdLoad64 of n and live, exact once the CPUs are quiet).
+struct alignas(64) StackCache {
+  uint64_t n;                  // ranges held, r[0 .. n), newest last
+  uint64_t r[kStackCacheMax];  // a range's base, | 1 if it was handed out before (zeroed at its take)
+  uint64_t live;               // class-0 takes less releases on this CPU, mod 2^64 (only the sum counts)
+};
+StackCache gStackCache[kMaxCpus];
 // The pool's lock: taken with an atomic exchange, released with a release
 // store, as scc's pool lock. Thread context only (the routines refuse
 // handler context, KRAKEN_KABI_GUARD). The invariant: a holder runs with
@@ -151,19 +177,185 @@ uint64_t PageUp(uint64_t n) { return (n + kPage - 1) & ~(kPage - 1); }
    no stack-window entry is ever removed). */
 bool MapUnitRange(uint64_t lo, uint64_t hi) { return StackMapKeep(lo, hi); }
 
+/* Whether the pool's tables cover granules [0, g): gLive and, with DOMAINS,
+   the charge words (KRAKEN_DOM_SEG_COVER). Under the lock, before the cursor
+   first hands out a granule below g. */
+bool TablesCover(uint64_t g) {
+  gLiveTop = StackTableCover(reinterpret_cast<uint64_t>(gLive), gLiveTop, g);
+  return gLiveTop >= g && KRAKEN_DOM_SEG_COVER(g);
+}
+
+/* Up to kStackCacheBatch class-0 ranges into c, which is empty: from the class-0 free list,
+   else fresh from the cursor, their own pages committed for the whole batch at once (one
+   KRAKEN_POOL_MAP_RANGE). A batch stays within the granules the tables already cover, so it
+   maps no table page; one range, as a take without the cache, covers the tables itself. If
+   the batch's commit fails, one range is committed as that take would be, so a take is refused
+   exactly when it would be without the cache (a batch asks for all its missing pages first,
+   StackMapKeep, so it can fail where one range would not). Pages a failed batch commit mapped
+   stay held, and the commits after it zero and take them (StackMapKeep). Under the lock, from
+   the owner, with interrupts masked. */
+void CacheRefill(StackCache* c) {
+  Lock();
+  while (c->n < kStackCacheBatch && gFreeCount[0] > 0) {
+    const uint64_t b = gFreeHead[0];
+    gFreeHead[0] = Next(b);
+    --gFreeCount[0];
+    Next(b) = 0;
+    c->r[c->n++] = b | 1;
+  }
+  const uint64_t room = (gPoolBytes - gPoolCursor) / kSccStackBytes, at = gPoolCursor / kSccStackBytes;
+  const uint64_t covered = gLiveTop < KRAKEN_DOM_SEG_GRANULES ? gLiveTop : KRAKEN_DOM_SEG_GRANULES;
+  uint64_t batch = covered > at ? covered - at : 0;
+  batch = batch < room ? batch : room;
+  batch = batch < kStackCacheBatch ? batch : kStackCacheBatch;
+  for (uint64_t want = batch >= 2 ? batch : 1; c->n == 0 && want != 0 && room != 0; want = want == 1 ? 0 : 1) {
+    const uint64_t lo = gPoolCursor, hi = gPoolCursor + want * kSccStackBytes;
+    const uint64_t c_lo = lo < gPoolCommitted ? gPoolCommitted : lo;
+    if (TablesCover(hi / kSccStackBytes) && (c_lo >= hi || KRAKEN_POOL_MAP_RANGE(gPoolBase + c_lo, gPoolBase + hi))) {
+      if (hi > gPoolCommitted) gPoolCommitted = hi;
+      gPoolCursor = hi;
+      for (uint64_t a = hi; a > lo;) {
+        a -= kSccStackBytes;
+        c->r[c->n++] = gPoolBase + a;
+      }
+    }
+  }
+  Unlock();
+}
+
+/* c is full: its oldest kStackCacheMax - kStackCacheMax / 2 ranges go onto the class-0 free
+   list (under the lock) and it keeps the newest half, so a CPU that only releases takes the
+   lock once per kStackCacheMax - kStackCacheMax / 2 releases. From the owner, interrupts
+   masked. */
+void CacheSpill(StackCache* c) {
+  constexpr uint64_t m = kStackCacheMax - kStackCacheMax / 2;
+  Lock();
+  for (uint64_t i = 0; i < m; ++i) {
+    const uint64_t b = c->r[i] & ~uint64_t{1};
+    Next(b) = gFreeHead[0];
+    gFreeHead[0] = b;
+    ++gFreeCount[0];
+  }
+  Unlock();
+  for (uint64_t i = m; i < c->n; ++i) c->r[i - m] = c->r[i];
+  c->n -= m;
+}
+
+/* A class-0 range from this CPU's cache, refilled when empty: its base, | 1 if it was handed
+   out before (the caller zeroes it), or 0 when the pool has none left or its pages cannot be
+   had. Its gLive byte is stored here, outside the lock: the range is this CPU's alone (from its
+   cache, or from a batch it took under the lock), so that byte has one writer. */
+uint64_t CacheTake() {
+  const uint64_t f = IrqSaveCli();
+  StackCache* c = &gStackCache[ThisCpuIndex()];
+  if (c->n == 0) CacheRefill(c);
+  uint64_t e = 0;
+  if (c->n > 0) {
+    e = c->r[--c->n];
+    gLive[((e & ~uint64_t{1}) - gPoolBase) / kSccStackBytes] = 1;
+    ++c->live;
+  }
+  IrqRestore(f);
+  return e;
+}
+
+/* gLive[g]: 1 -> 0 by a locked compare-and-swap of the aligned quadword that holds it, so of
+   two releases of one class-0 range exactly one claims it, and a granule whose byte is not 1
+   (not live, or the start of a larger class's range) is refused, as under the lock. The other
+   bytes of that quadword are other granules', written by their own owners (plain byte stores)
+   or under the lock: a store between the load and the swap fails the swap, which retries. */
+#if KRAKEN_STACK_CACHE_NEG == 1
+/* STACK_NEG=no_cas: the claim is a plain test and a plain store. A release of the range the
+   double release armed (gNoCasHold) waits between them (at most 100 ms) until a second one has
+   passed its test too, so the two both claim it: THREAD_SELFTEST=4's double release must FAIL. */
+uint64_t gNoCasTested = 0;  // releases of gNoCasHold's range only
+bool ClaimLive(uint64_t g) {
+  if (gLive[g] != 1) return false;
+  const bool held = gPoolBase + g * kSccStackBytes == OrdLoad64(&gNoCasHold);
+  const uint64_t until = rdtsc() + gTicksPerUsec * 100000; if (held) Xadd64(&gNoCasTested, 1);
+  while (held && OrdLoad64(&gNoCasTested) < 2 && rdtsc() < until) cpu_relax();
+  gLive[g] = 0;
+  return true;
+}
+#else
+bool ClaimLive(uint64_t g) {
+  uint64_t* w = reinterpret_cast<uint64_t*>(reinterpret_cast<uint64_t>(gLive) + (g & ~uint64_t{7}));
+  const uint64_t sh = (g & 7) * 8;
+  for (;;) {
+    const uint64_t v = OrdLoad64(w);
+    if (((v >> sh) & 0xFF) != 1) return false;
+    if (Cas64(w, v, v & ~(uint64_t{0xFF} << sh)) == v) return true;
+  }
+}
+#endif
+
+/* A class-0 range given back: claimed (ClaimLive), its charge refunded after the claim (the
+   claim makes this CPU the range's one releaser), then kept in this CPU's cache, half the
+   cache spilled first when it is full. A granule at or past gPoolCommitted (it only grows)
+   was never handed out and is refused before gLive is read. */
+bool CacheRelease(uint64_t base, uint64_t g) {
+  if (base - gPoolBase >= OrdLoad64(&gPoolCommitted)) return false;
+  const uint64_t f = IrqSaveCli();
+  const bool ok = ClaimLive(g);
+  if (ok) {
+    KRAKEN_DOM_SEG_REFUND(base, kSccStackBytes)
+    StackCache* c = &gStackCache[ThisCpuIndex()];
+    --c->live; KRAKEN_STACK_NEG_LOSE_BEGIN
+    if (c->n == kStackCacheMax) CacheSpill(c);
+    c->r[c->n++] = base | 1; KRAKEN_STACK_NEG_LOSE_END
+  }
+  IrqRestore(f);
+  return ok;
+}
+
 }  // namespace
+
+/* STACK_NEG=table_refuse (KRAKEN_STACK_TABLE_REFUSE, build.sh; not with
+   DOMAINS): every table page past a table's first is refused, so the take
+   that first reaches gLive's second page (the 4097th granule) is refused: a
+   unit with that many live first stacks must end in scc's stack abort, not a
+   PANIC. */
+uint64_t StackTableCover(uint64_t base, uint64_t top, uint64_t need) {
+  while (top < need && (!KRAKEN_STACK_TABLE_REFUSE || top == 0) && StackMapKeep(base + top, base + top + kPage)) {
+    top += kPage;
+  }
+  return top;
+}
 
 void StackPoolInit() {
   if (gPoolBase != 0) PANIC("StackPoolInit: twice");
-  gPoolBase = AllocateStackWindow(kSccStackPoolBytes / kPage);  // addresses only
+  // One window per 512 GiB of the memory the page allocator spans, at least
+  // one: more pool than memory can never be committed, so the pool's
+  // addresses never bind before memory does (below 251 windows, 125.5 TiB).
+  const uint64_t m = FrameCount() * kFrameBytes;
+  uint64_t w = (m + kPoolWindowBytes - 1) / kPoolWindowBytes;
+  w = w == 0 ? 1 : w > kPoolWindowsMax ? kPoolWindowsMax : w;
+  // Every table below the pool's entries comes from Map4kPage once threads
+  // run, as for the other windows (MirrorLowerHalf), so the firmware must
+  // have left them empty.
+  for (uint64_t i = 0; i < w; ++i) {
+    if (!Pml4EntryEmpty(kPoolWindowBase + i * kPoolWindowBytes)) PANIC("the stack pool's PML4 entries are not empty");
+  }
+  gPoolWindows = w;
+  gPoolBytes = w * kPoolWindowBytes;
+  gPoolBase = kPoolWindowBase;  // addresses only
+  // The tables' addresses come from entry 256's bump (AllocateUpperVirtualAddress, 512 GiB, shared
+  // with kernel stacks and device windows): 32 MiB of gLive per window, and with DOMAINS 2 x 256 MiB
+  // of charge words, so at most about 136 GiB at 251 windows.
+  gLive = reinterpret_cast<uint8_t*>(AllocateUpperVirtualAddress(PageUp(gPoolBytes / kSccStackBytes) / kPage));
+  KRAKEN_DOM_SEG_RESERVE(gPoolBytes / kSccStackBytes)
   DisplayString("stack pool: ");
   DisplayUint64(gPoolBase);
   DisplayString(" - ");
-  DisplayUint64(gPoolBase + kSccStackPoolBytes);
-  DisplayString(", tier-1 classes 16 to 128 KiB\n");
+  DisplayUint64(gPoolBase + gPoolBytes);
+  DisplayString(", windows ");
+  DisplayUint64(gPoolWindows);
+  DisplayString(", tier-1 classes 16 to 128 KiB, class-0 cache ");
+  DisplayUint64(kStackCacheMax);
+  DisplayString(" per CPU\n");
   // The negative control (STACK_NEG=no_zero) goes on: its self-test line
   // says the canary survived, for qemu_smoke.py --stack-neg to check.
-  if (!StackPoolSelfTest() && !KRAKEN_STACK_NO_ZERO) PANIC("the stack pool's self-test failed");
+  if (!StackPoolSelfTest() && !KRAKEN_STACK_NO_ZERO && KRAKEN_STACK_CACHE_NEG != 2) PANIC("the stack pool's self-test failed");
 }
 
 /* A range given back keeps what its last thread left there until it is
@@ -181,29 +373,40 @@ uint64_t StackPoolTake(uint64_t size) {
   if (k < 0 || gPoolBase == 0 || KRAKEN_STACK_NO_MEM) return 0;
   uint64_t base = 0;
   bool reused = false;
-  Lock();
-  if (gFreeCount[k] > 0) {
-    base = gFreeHead[k];
-    gFreeHead[k] = Next(base);
-    --gFreeCount[k];
-    Next(base) = 0;
-    reused = true;
-  } else if (size <= kSccStackPoolBytes - gPoolCursor) {
-    // A range the cursor has not handed out before: its pages not yet
-    // committed are committed now, all or none, never by a fault.
-    uint64_t lo = gPoolCursor, hi = gPoolCursor + size;
-    uint64_t c_lo = lo < gPoolCommitted ? gPoolCommitted : lo;
-    if (c_lo >= hi || KRAKEN_POOL_MAP_RANGE(gPoolBase + c_lo, gPoolBase + hi)) {
-      if (hi > gPoolCommitted) gPoolCommitted = hi;
-      base = gPoolBase + lo;
-      gPoolCursor = hi;
+  if (k == 0) {
+    const uint64_t e = CacheTake();
+    base = e & ~uint64_t{1};
+    // STACK_NEG=no_zero_cached (KRAKEN_STACK_CACHE_NEG 2): a cached range handed out again is not
+    // zeroed; the pool's self-test must find its canary (its release and take go through the cache).
+    reused = (e & 1) != 0 && KRAKEN_STACK_CACHE_NEG != 2;
+  } else {
+    Lock();
+    if (gFreeCount[k] > 0) {
+      base = gFreeHead[k];
+      gFreeHead[k] = Next(base);
+      --gFreeCount[k];
+      Next(base) = 0;
+      reused = true;
+    } else if (size <= gPoolBytes - gPoolCursor) {
+      // A range the cursor has not handed out before: the tables' pages for its
+      // granules, then its own pages not yet committed, are committed now, all
+      // or none each, never by a fault. A page of either that cannot be had
+      // refuses the take; table pages committed before a refused range stay
+      // (they cover the granules the cursor hands out next).
+      uint64_t lo = gPoolCursor, hi = gPoolCursor + size;
+      uint64_t c_lo = lo < gPoolCommitted ? gPoolCommitted : lo;
+      if (TablesCover(hi / kSccStackBytes) && (c_lo >= hi || KRAKEN_POOL_MAP_RANGE(gPoolBase + c_lo, gPoolBase + hi))) {
+        if (hi > gPoolCommitted) gPoolCommitted = hi;
+        base = gPoolBase + lo;
+        gPoolCursor = hi;
+      }
     }
+    if (base != 0) {
+      gLive[(base - gPoolBase) / kSccStackBytes] = static_cast<uint8_t>(k + 1);
+      ++gLiveRanges;
+    }
+    Unlock();
   }
-  if (base != 0) {
-    gLive[(base - gPoolBase) / kSccStackBytes] = static_cast<uint8_t>(k + 1);
-    ++gLiveRanges;
-  }
-  Unlock();
   if (reused && !KRAKEN_STACK_NO_ZERO) {
     // The zeroing and its counts in one routine (smp_ord_x64.asm,
     // StackZeroCount): the TSC, REP STOSQ over [base, base + size), the TSC
@@ -219,13 +422,16 @@ uint64_t StackPoolTake(uint64_t size) {
 
 bool StackPoolRelease(uint64_t base, uint64_t size) {
   int k = ClassOf(size);
-  if (k < 0 || gPoolBase == 0 || base < gPoolBase || base - gPoolBase >= kSccStackPoolBytes ||
+  if (k < 0 || gPoolBase == 0 || base < gPoolBase || base - gPoolBase >= gPoolBytes ||
       (base - gPoolBase) % kSccStackBytes != 0) {
     return false;
   }
   uint64_t g = (base - gPoolBase) / kSccStackBytes;
+  if (k == 0) return CacheRelease(base, g);
   Lock();
-  bool ok = gLive[g] == k + 1;
+  // Past gPoolCommitted no range was ever handed out, and gLive's page there
+  // may not be mapped: refused without reading it.
+  bool ok = base - gPoolBase < gPoolCommitted && gLive[g] == k + 1;
   if (ok) {
     gLive[g] = 0; KRAKEN_DOM_SEG_REFUND(base, size)
     --gLiveRanges; KRAKEN_STACK_NEG_LOSE_BEGIN
@@ -240,6 +446,41 @@ bool StackPoolRelease(uint64_t base, uint64_t size) {
 bool StackPoolSelfTest() {
   uint64_t failures = 0;
   auto check = [&](bool ok) { failures += ok ? 0 : 1; };
+  // The window StackPoolInit sized: whole consecutive entries from 261.
+  check(gPoolBase == kPoolWindowBase && gPoolWindows >= 1 && gPoolWindows <= kPoolWindowsMax &&
+        gPoolBytes == gPoolWindows * kPoolWindowBytes);
+#if KRAKEN_THREAD_SELFTEST == 4
+  // The first take reaches gLive's first page. With that page refused, the
+  // take returns 0 and changes nothing: cursor, committed bytes and the
+  // table's mapped bytes as they were, the page still not mapped. The take
+  // below then maps it.
+  const uint64_t cursor0 = gPoolCursor, committed0 = gPoolCommitted, top0 = gLiveTop;
+  gMapKeepFailAt = reinterpret_cast<uint64_t>(gLive);
+  const bool table_refused = StackPoolTake(kSccStackBytes) == 0;
+  gMapKeepFailAt = 0;
+  const bool table_same = gPoolCursor == cursor0 && gPoolCommitted == committed0 && gLiveTop == top0 &&
+                          !IsMapped4k(reinterpret_cast<uint64_t>(gLive));
+  check(table_refused && table_same);
+  // A class-0 refill whose batch commit fails (the batch's fifth page, its second range's first,
+  // cannot be had) still hands out one range, as a take without the cache would. The 11 pages the
+  // batch mapped above the failure (StackMapKeep maps top down) stay held, and the next refill,
+  // over them, zeroes and takes them back: the held count is as before. A first take maps
+  // gLive's page (one range: no table covers the cursor yet), so the refills after it batch.
+  const uint64_t warm = StackPoolTake(kSccStackBytes);
+  const uint64_t held0 = SSum(&StackStat::held_pages), first = gPoolBase + gPoolCursor;
+  gMapKeepFailAt = first + kSccStackBytes;
+  const uint64_t one = StackPoolTake(kSccStackBytes);
+  gMapKeepFailAt = 0;
+  const uint64_t held1 = SSum(&StackStat::held_pages);
+  const uint64_t two = StackPoolTake(kSccStackBytes);
+  const uint64_t held2 = SSum(&StackStat::held_pages);
+  const bool batch_ok = warm != 0 && one == first && two == first + kSccStackBytes && held1 == held0 + 11 &&
+                        held2 == held0;
+  if (warm != 0) StackPoolRelease(warm, kSccStackBytes);
+  if (one != 0) StackPoolRelease(one, kSccStackBytes);
+  if (two != 0) StackPoolRelease(two, kSccStackBytes);
+  check(batch_ok);
+#endif
   uint64_t a = StackPoolTake(kSccStackBytes);
   uint64_t b = StackPoolTake(kSccStackBytes * 2);
   if (a == 0 || b == 0) {
@@ -278,18 +519,31 @@ bool StackPoolSelfTest() {
   uint64_t a2 = StackPoolTake(kSccStackBytes), b2 = StackPoolTake(kSccStackBytes * 2);
   check(a2 == a && b2 == b);
   if (a2 == a && b2 == b) {  // otherwise the lists are not as the test left them: fails below
+    // At boot only (StackPoolInit, no other CPU or thread holds a range): a came from this CPU's
+    // cache with the rest of its batch, so the cache is emptied too (its ranges were never handed
+    // out but a, which a2's take zeroed) and the rewound cursor hands them out again, fresh.
     Lock();
     gLive[(a - gPoolBase) / kSccStackBytes] = 0;
     gLive[(b - gPoolBase) / kSccStackBytes] = 0;
-    gLiveRanges -= 2;
+    gLiveRanges -= 1;
+    StackCache* c = &gStackCache[ThisCpuIndex()];
+    --c->live;
+    c->n = 0;
     gPoolCursor = 0;
     Unlock();
   }
-  check(gLiveRanges == 0 && gFreeCount[0] == 0 && gFreeCount[1] == 0);
+  check(gLiveRanges == 0 && gStackCache[ThisCpuIndex()].live == 0 && gStackCache[ThisCpuIndex()].n == 0 &&
+        gFreeCount[0] == 0 && gFreeCount[1] == 0);
   // The test's own zeroing is not the units' (StackReport).
   for (ZeroStat& z : gZero) z = ZeroStat{};
   DisplayString("stack pool self-test: reused range zeroed ");
   DisplayString(zeroed ? "yes" : "NO");
+#if KRAKEN_THREAD_SELFTEST == 4
+  DisplayString(", a refused table page changed nothing ");
+  DisplayString(table_refused && table_same ? "yes" : "NO");
+  DisplayString(", a failed batch handed out one range and its held pages back ");
+  DisplayString(batch_ok ? "yes" : "NO");
+#endif
   DisplayString(", failures ");
   DisplayUint64(failures);
   DisplayString("\n");
@@ -616,11 +870,12 @@ bool ReleaseThreadStack(SccTcb* t) {
 }
 
 const char* StackFaultWhere(uint64_t cr2) {
-  if (cr2 < kStackWindowBase || cr2 >= kStackWindowLimit) return nullptr;
+  const bool pool = gPoolBase != 0 && cr2 >= gPoolBase && cr2 - gPoolBase < gPoolBytes;
+  if (!pool && (cr2 < kStackWindowBase || cr2 >= kStackWindowLimit)) return nullptr;
   // Whether the page is there is read from the page tables, not from the
   // kernel's records, which a broken commit would have wrong.
   bool mapped = IsMapped4k(cr2 & ~(kPage - 1));
-  if (gPoolBase != 0 && cr2 >= gPoolBase && cr2 < gPoolBase + kSccStackPoolBytes) {
+  if (pool) {
     return mapped ? "in the stack pool, on a committed page" : "in the stack pool, on a page not committed";
   }
   // The FS base is read only when it is a TCB AllocSlot handed out
@@ -645,7 +900,18 @@ StackCounts StackGetCounts() {
   StackCounts c = {};
   Lock();
   c.live_ranges = gLiveRanges;
-  for (unsigned k = 0; k < kStackTier1Classes; ++k) c.free_ranges += gFreeCount[k];
+  for (unsigned k = 0; k < kStackTier1Classes; ++k) {
+    c.free_ranges += gFreeCount[k];
+    c.pool_free_bytes += gFreeCount[k] * (kSccStackBytes << k);
+  }
+  // The per-CPU caches, summed: free (cached) ranges and each CPU's class-0 takes less releases.
+  for (uint32_t i = 0; i < kMaxCpus; ++i) {
+    const uint64_t n = OrdLoad64(&gStackCache[i].n);
+    c.cached_ranges += n;
+    c.live_ranges += OrdLoad64(&gStackCache[i].live);
+  }
+  c.free_ranges += c.cached_ranges;
+  c.pool_free_bytes += c.cached_ranges * kSccStackBytes;
   c.pool_cursor = gPoolCursor;
   c.pool_committed = gPoolCommitted;
   c.reservations_live = gResLive;
@@ -700,6 +966,10 @@ void StackTlbSelfTestReport(); void StackReport() {  // the first: rule L's test
     DisplayUint64(n.commit_pages);
     DisplayString(", pool committed ");
     DisplayUint64(n.pool_committed);
+    DisplayString(", pool free bytes ");
+    DisplayUint64(n.pool_free_bytes);
+    DisplayString(", cached ranges ");
+    DisplayUint64(n.cached_ranges);
     DisplayString(", reservations ");
     DisplayUint64(n.reservations_live);
     DisplayString(" live of ");
@@ -794,12 +1064,6 @@ bool StackSelfTestRelease(SccTcb* t) {
    StackStat's held_pages (and reused_pages), with Xadd64 on this CPU's block and read as the sum
    over the blocks (StackMapKeep runs both under the pool's lock, from StackPoolTake, and outside
    it, from a tier-2 thread's commit). */
-namespace {
-#if KRAKEN_THREAD_SELFTEST == 4
-uint64_t gMapKeepFailAt = 0;  // the self-test's undo: the page whose allocation fails, or 0
-#endif
-}  // namespace
-
 /* MapUnitRange: [lo, hi) mapped with unit pages, from the top down. A page
    already mapped there is held (a released reservation's, or one a failed commit kept): it is
    zeroed and taken, its translation unchanged. False when the pages missing are not there
@@ -1080,7 +1344,7 @@ bool TrimOne() {
 }  // namespace
 
 void StackTrimmerStart() {
-#if KRAKEN_THREAD_SELFTEST != 4 && KRAKEN_TLB_SELFTEST != 2 && KRAKEN_GLIVE_ROW != 4  // test-only: these self-tests (and GLIVE_ROW=s: its bounded parks would wake a CPU's pick) run without the trimmer
+#if KRAKEN_THREAD_SELFTEST != 4 && KRAKEN_TLB_SELFTEST != 2 && KRAKEN_TLB_SELFTEST != 3 && KRAKEN_GLIVE_ROW != 4  // test-only: these self-tests (and GLIVE_ROW=s: its bounded parks would wake a CPU's pick) run without the trimmer
   gTrimmer = KernelSpawnDetached(reinterpret_cast<const void*>(&StackTrimmerMain), 0);
 #endif
 }
@@ -1279,13 +1543,13 @@ SccTcb* StackTrimmerTcb() { return gTrimmer; }  // stack_x64.h: TIMER_SELFTEST=3
 uint64_t gTrimBoundReturns = 0, gTestBoundReturns = 0;
 #endif
 
-#if KRAKEN_DOM_SELFTEST == 4 && defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE  // build.sh: K7BR_PROBE needs DOM_SELFTEST=4
+#if defined(KRAKEN_STACK_TIER2_TEST) && KRAKEN_STACK_TIER2_TEST  // build.sh: the tier-2 probe images only
 /* K7BR_PROBE=1 (test-only; DOMAINS=1 DOM_SELFTEST=4): the probe's tier-2 driver. A fresh thread (alloc_tcb and
    thread_init done, not spawned) is moved onto a tier-2 reservation, its top 2 x 16 KiB committed and
    charged to the caller's HOME the way GrowOnKernelStack's tier-2 step charges it (KRAKEN_DOM_T2_CHARGE:
    the record in TCB 496, DomT2Charged). Its exit (or K5's reap) then refunds it through
    ReleaseThreadStack and DomT2Refund. Returns the new top; 0 when no reservation, no pages or no charge. */
-uint64_t StackK7brTier2(SccTcb* t) {
+uint64_t StackProbeTier2(SccTcb* t) {
   SccThreadStack* ts = ThreadStackOf(t);
   if (ts->reserve_lo != 0 || !StackPoolRelease(t->stack_base, t->stack_top - t->stack_base)) return 0;
   uint64_t res = TakeReservation();

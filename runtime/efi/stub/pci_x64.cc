@@ -1408,7 +1408,7 @@ void AssertGrantedBusMastering(const char* where) {
 
 
 #if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
-// DOMAINS K6a teardown (pci_x64.h); at the file's end so that no line moves.
+// A device's teardown when its domain dies (pci_x64.h).
 bool MsixMasked(const PciFunctionId& f, const MsixTable* t) {
   ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
   if (c.base == 0) return false;
@@ -1511,7 +1511,7 @@ void ReportHeldMessages() {
   }
 }
 #if defined(KRAKEN_FNPKG_FUNCTION) && KRAKEN_FNPKG_FUNCTION
-// K-MSI (pci_x64.h): at the file's end, so that no line moves.
+// The window package's function test (pci_x64.h).
 #if !defined(KRAKEN_FNPKG_FUNCTION_BUS) || !defined(KRAKEN_FNPKG_FUNCTION_DEV) || \
     !defined(KRAKEN_FNPKG_FUNCTION_FN)
 #error "build with runtime/efi/build.sh: FNPKG_FUNCTION=BB:DD.F"

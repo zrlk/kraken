@@ -155,6 +155,7 @@
 // ordering routines; W strips the volatile some of them carry, for the
 // routine's argument.
 static inline uint64_t* W(const volatile uint64_t* p) { return const_cast<uint64_t*>(p); }
+extern uint64_t gTicksPerUsec;  // stub_x64.cc: the double release's wait
 #if KRAKEN_THREAD_SELFTEST == 4
 #include "stack_x64.h"   // StackGetCounts, StackSelfTestTier2, StackPageMapped
 #include "windows_x64.h" // kColourMask
@@ -497,6 +498,21 @@ constexpr uint64_t kKeepPattern = 0x5a5a5a5a5a5a5a5a;
   }
   ExitWaking((arg & 2) != 0);
 }
+
+/* The double release (stack_x64.cc, ClaimLive): two threads give back one class-0 range at once.
+   Each counts itself ready and waits (at most 100 ms) for the other, notes its CPU, releases the
+   range and counts an accepted release; exactly one may be accepted. */
+uint64_t gRaceRange = 0, gRaceReady = 0, gRaceOk = 0, gRaceDone = 0;
+uint64_t gRaceCpu[2] = {~uint64_t{0}, ~uint64_t{0}};
+[[noreturn]] KRAKEN_SCC_ABI void RaceRelease(uint64_t i) {
+  Xadd64(&gRaceReady, 1);
+  const uint64_t until = rdtsc() + gTicksPerUsec * 100000;
+  while (OrdLoad64(&gRaceReady) < 2 && rdtsc() < until) __asm__ volatile("pause");
+  OrdStore64(&gRaceCpu[i], ThisCpuIndex());
+  if (StackPoolRelease(OrdLoad64(&gRaceRange), kSccStackBytes)) Xadd64(&gRaceOk, 1);
+  Xadd64(&gRaceDone, 1);
+  ExitWaking();
+}
 }  // namespace
 
 KRAKEN_SCC_ABI void ThreadSelfTest4Main(SccTcb* me, const SccStartBlock*) {
@@ -581,6 +597,30 @@ KRAKEN_SCC_ABI void ThreadSelfTest4Main(SccTcb* me, const SccStartBlock*) {
   Check(dirty == 0 && reused > 0 && kept_mapped && undo && end.held_pages == held_scan KRAKEN_T2_CAP_CHECK(end),
         "kept reservations: released pages stay mapped and are counted held, reused pages read zero, "
         "a failed commit keeps what it mapped");
+  // After the end sample, so a release accepted twice (STACK_NEG=no_cas) moves no count the stack
+  // check below reads: one class-0 range main took, given back by two threads at once.
+  const uint64_t race = StackPoolTake(kSccStackBytes);
+  OrdStore64(&gRaceRange, race); KRAKEN_NO_CAS_HOLD(race)  // STACK_NEG=no_cas: its releases wait
+  bool race_spawned = race != 0;
+  for (uint64_t i = 0; i < 2 && race_spawned; ++i) {
+    reserve();
+    uint64_t tcb = alloc_tcb(kHeader, 1);
+    uint64_t top = init(tcb);
+    race_spawned = spawn(tcb, top, reinterpret_cast<uint64_t>(&RaceRelease), i, 0, 0) > 0;
+  }
+  for (uint64_t y = 0; race_spawned && OrdLoad64(&gRaceDone) < 2 && y < 1000000; ++y) {
+    unpark(gMain);
+    park();
+  }
+  Check(race_spawned && OrdLoad64(&gRaceDone) == 2 && OrdLoad64(&gRaceOk) == 1,
+        "one class-0 range released by two threads at once is accepted once");
+  DisplayString("threads: selftest4: the double release ran on CPUs ");
+  DisplayUint64(OrdLoad64(&gRaceCpu[0]));
+  DisplayString(" and ");
+  DisplayUint64(OrdLoad64(&gRaceCpu[1]));
+  DisplayString(", accepted ");
+  DisplayUint64(OrdLoad64(&gRaceOk));
+  DisplayString("\n");
   // No stack lost, however the exits overlapped: no pool range live beyond
   // the start's, and every range the cursor carved during the test is on a
   // free list (a thread preempted before its exit's release can make main

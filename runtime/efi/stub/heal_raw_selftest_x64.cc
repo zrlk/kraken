@@ -15,6 +15,10 @@
  * slot outside the heap, 7 kind 1, 8 kind 2, 9 a nonzero record argument; or one HealCycleBegin
  * that must PANIC (10, begun while open) or be refused (11, a colour that is not the phase's).
  * HEAL_NEG=fs_colour: t18 and t19 FAIL (the thread's colour is neither the phase's nor the flip's). HEAL_NEG=open_ignored: with HEAL_FAULT=5 the slot returns.
+ * LOS=1: after t21's End, hl1-hl2 on objects of the large-object space (HeapLosAlloc, HeapLosPublish), in a
+ * count cycle of their own; HEAL_FAULT=15 a slot past the object's pages in its L slot, 16 a slot in a
+ * Retired L slot (each slot 38's fault frame, as 6). With GC_MARKER_TEST=2, ml1-ml7 after r6 (and after
+ * the mark probes), before m7. HEAL_NEG=heal_outside: hl1's heal faults. HEAL_NEG=no_hdr_test: ml3, ml4 FAIL.
  */
 #include "debug.h"
 #include "heal_x64.h"
@@ -24,6 +28,9 @@
 #include "x64.h"
 #include "x64_mmu.h"  // AllocatePages
 #include "ord_x64.h"  // IrqSaveCli, IrqRestore
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+#include "heap_x64.h"  // HeapLosAlloc, HeapLosPublish, HeapLosRelease, HeapLBase, kHeapPageBytes
+#endif
 
 #if defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST
 
@@ -86,7 +93,6 @@ bool Publish(uint64_t good) {
   d.start = 0;
   d.good = good;
   d.push = kHealPushCount;
-  d.cap = 0;
   d.logs = gNoLogs;
   HealRoundWitness();  // this thread is the only healer: no heal of an ended cycle runs
   return HealCycleBegin(d);
@@ -104,6 +110,43 @@ SccRtPair Heal(uint64_t kind, uint64_t slot, uint64_t w0, uint64_t w1, uint64_t 
   return SccRtPair{gRawProbeRes[0], gRawProbeRes[1]};
 }
 uint64_t Obj(uint64_t i) { return gLo + 16 + 32 * i; }  // the i-th object's base (every 32 bytes)
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+// A Live L object of `pages` 2 MiB pages, its header at its first byte (as the self-test's objects): its
+// first byte, or 0.
+uint64_t LosObject(uint64_t pages) {
+  uint64_t wait = 0;
+  const uint64_t b = HeapLosAlloc(pages * kHeapPageBytes, &wait);
+  if (b != 0) HeapLosPublish(b, b);
+  return b;
+}
+// The count cycle's L checks (count mode: an L base of a Live slot is a push, any other outside).
+void HealLosSelfTest(uint64_t good, uint64_t bad, uint64_t cells) {
+  auto at = [](uint64_t s) { return HealLoad64(reinterpret_cast<const uint64_t*>(s)); };
+  auto put = [](uint64_t s, uint64_t v) { HealStore64(reinterpret_cast<uint64_t*>(s), v); };
+  const uint64_t b1 = LosObject(1);
+  const bool begun = b1 != 0 && Publish(good);
+  const uint64_t a1 = b1 + 8, s1 = b1 + 4096;  // a slot inside the object, a page into it
+  put(s1, a1 | bad);
+  DisplayString("heal raw: L probe: call site ");  // HEAL_NEG=heal_outside: hl1's heal faults from here
+  DisplayUint64(reinterpret_cast<uint64_t>(&RawHealProbeSite));
+  DisplayString("\n");
+  const HealCounts c0 = HealCountsNow();
+  const SccRtPair r1 = Heal(0, s1, a1 | bad, 0);
+  const HealCounts c1 = HealCountsNow();
+  Check("hl1 a slot inside a Live L object heals (write-back, one push of an L base)",
+        begun && r1.a == (a1 | good) && at(s1) == (a1 | good) && c1.pushes == c0.pushes + 1 &&
+            c1.writes == c0.writes + 1 && c1.outside == c0.outside);
+  const bool released = b1 != 0 && HeapLosRelease(b1) == kHeapPageBytes;
+  const uint64_t s2 = cells + 16 * 41;
+  put(s2, a1 | bad);
+  const SccRtPair r2 = Heal(0, s2, a1 | bad, 0);
+  const HealCounts c2 = HealCountsNow();
+  Check("hl2 an L base that is not a Live slot's pushes nothing (outside)",
+        released && r2.a == (a1 | good) && at(s2) == (a1 | good) && c2.pushes == c1.pushes &&
+            c2.outside == c1.outside + 1);
+  HealCycleEnd();
+}
+#endif
 }  // namespace
 
 KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
@@ -124,7 +167,7 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
 
   Check("t0 before the first begin the phase word is closed with a nonzero colour (rule C0)",
         !PhaseOpen() && good != 0);
-  Publish(good);
+  if (!Publish(good)) Check("t0a the count cycle is begun", false);  // a refused begin fails, never continues
   Check("t0b after begin the phase word is open, its colour unchanged", PhaseOpen() && PhaseGood() == good);
   // t1: kind 0, rec 0: v' = a | PhaseGood(), one count push, one write.
   uint64_t o1 = Obj(1), s1 = cell(1);
@@ -236,7 +279,6 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
     d.start = 0;
     d.good = good;
     d.push = kHealPushCount;
-    d.cap = 0;
     d.logs = nullptr;
     HealRoundWitness();
     const bool begun = HealCycleBegin(d);
@@ -247,7 +289,11 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
     Check("t21 count mode with no logs: begun, the slot healed and written, one push counted",
           begun && r21.a == (o21 | good) && at(s21) == (o21 | good) && c21.pushes == 1 && c21.writes == 1);
   }
-  HealCycleEnd(); KRAKEN_HEAL_MARK_SELFTEST(good, bad);  // the mark-mode heal's checks (GC_MARKER_TEST=2 with COLOURS=1)
+  HealCycleEnd();
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  HealLosSelfTest(good, bad, cells);  // LOS=1: hl1-hl2
+#endif
+  KRAKEN_HEAL_MARK_SELFTEST(good, bad);  // the mark-mode heal's checks (GC_MARKER_TEST=2 with COLOURS=1)
   Check("t0c after end the phase word is closed, its colour unchanged (rule C0)", !PhaseOpen() && PhaseGood() == good);
 
   if (gFailed == 0) {
@@ -260,7 +306,7 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
 #if defined(KRAKEN_HEAL_FAULT)
   if (gFailed == 0) {
     uint64_t f = KRAKEN_HEAL_FAULT;
-    if (f != 5 && f != 11) Publish(good);
+    if (f != 5 && f != 11 && !Publish(good)) Check("fault: the count cycle is begun", false);
     if (f == 10 || f == 11) {
       DisplayString("heal raw: begin probe: case ");
       DisplayUint64(f);
@@ -280,6 +326,16 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
       DisplayString("\n");
       uint64_t o = Obj(40), s = cell(40);
       put(s, o | bad);
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+      if (f == 15) {  // three pages in a slot of four: the slot just past the third page
+        const uint64_t b = LosObject(3);
+        if (b != 0) Heal(0, b + 3 * kHeapPageBytes, o | bad, 0);
+      }
+      if (f == 16) {  // a slot in a Retired L slot (released: unmapped, its frames held until its tag)
+        const uint64_t b = LosObject(1);
+        if (b != 0 && HeapLosRelease(b) != 0) Heal(0, b + 4096, o | bad, 0);
+      }
+#endif
       if (f == 1) Heal(3, s, o | bad, 0);
       if (f == 5) Heal(0, s, o | bad, 0);
       if (f == 6) Heal(0, outside, o | bad, 0);  // kernel memory
@@ -306,6 +362,15 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
 
 namespace {
 constexpr uint64_t kMarkGen = 1;  // the self-test's one generation
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+// The global index of the L slot whose first byte is b (heap_x64.h's geometry).
+uint64_t LosSlotIndex(uint64_t b) {
+  const uint64_t off = b - HeapLBase(), j = off >> kLosRegionShift;
+  return LosSlotsBelow(static_cast<unsigned>(j)) + ((off & (kLosRegionBytes - 1)) >> (21 + j));
+}
+// The L mark bit of slot index s in generation gen's set.
+uint64_t LosBitIn(uint64_t gen, uint64_t s) { return HealLoad64(&HealMarkLosBitsOf(gen)[s / 64]) >> (s % 64) & 1; }
+#endif
 
 uint64_t At(uint64_t s) { return HealLoad64(reinterpret_cast<const uint64_t*>(s)); }
 void Put(uint64_t s, uint64_t v) { HealStore64(reinterpret_cast<uint64_t*>(s), v); }
@@ -372,6 +437,11 @@ uint64_t FreshGroup() {
 
 void HealMarkSelfTest(uint64_t good, uint64_t bad) {
   const uint64_t old = Carve(4096);  // old objects at old + 16 + 32i, slots from old + 2048
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  // ml1-ml7's old L objects, published before HealMarkBegin (no set: never young): one page, two pages
+  // (ml3, ml4), and one to be released (ml6).
+  const uint64_t lb1 = LosObject(1), lb2 = LosObject(2), lb3 = LosObject(1);
+#endif
   auto slot = [&](uint64_t i) { return old + 2048 + 16 * i; };
   auto heal = [&](uint64_t i, uint64_t o) {
     Put(slot(i), o | bad);
@@ -512,6 +582,55 @@ void HealMarkSelfTest(uint64_t good, uint64_t bad) {
     DisplayString("heal raw: mark probe: returned\n");
   }
 #endif
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  {
+    // ml1-ml7 in rg2's set (set A, the phase colour good, TAMS armed for rg2). Slots from slot(20).
+    const uint64_t l1 = LosSlotIndex(lb1), l2 = LosSlotIndex(lb2), la1 = lb1 + 8, la2 = lb2 + 8;
+    const bool objs = lb1 != 0 && lb2 != 0 && lb3 != 0;
+    const HealCounts q0 = HealCountsNow();
+    const bool g1 = objs && heal(20, la1);
+    const HealCounts q1 = HealCountsNow();
+    Check("ml1 an L object's base: its slot bit set, one log entry, one push",
+          g1 && LosBitIn(rg2, l1) == 1 && LogEntriesOf(la1) == 1 && q1.pushes == q0.pushes + 1 && q1.outside == q0.outside);
+    const bool g2 = objs && heal(21, la1);
+    const HealCounts q2 = HealCountsNow();
+    Check("ml2 the same base again: a dup, no second entry",
+          g2 && LogEntriesOf(la1) == 1 && q2.dups == q1.dups + 1 && q2.pushes == q1.pushes);
+    const uint64_t ai = lb2 + kHeapPageBytes + 8;  // a word of the second page: its "header" a page above lb2's
+    const bool g3 = objs && heal(22, ai);
+    const HealCounts q3 = HealCountsNow();
+    Check("ml3 an interior word of a Live L object (a page above its header): outside, the slot bit clear",
+          g3 && q3.outside == q2.outside + 1 && LosBitIn(rg2, l2) == 0 && LogEntriesOf(ai) == 0);
+    const bool g4 = objs && heal(23, la2);
+    const HealCounts q4 = HealCountsNow();
+    Check("ml4 the header's push after an interior word's: the bit set by the header's push, one log entry",
+          g4 && LosBitIn(rg2, l2) == 1 && LogEntriesOf(la2) == 1 && q4.pushes == q3.pushes + 1);
+    const uint64_t young0 = HealMarkYoungCountOf(rg2);
+    const uint64_t lb5 = LosObject(1), l5 = lb5 != 0 ? LosSlotIndex(lb5) : 0;  // published after HealMarkTams(rg2)
+    const bool g5 = lb5 != 0 && heal(24, lb5 + 8);
+    const HealCounts q5 = HealCountsNow();
+    Check("ml5 an L object published after HealMarkTams: young (no bit, no push)",
+          g5 && LosBitIn(rg2, l5) == 0 && HealMarkYoungCountOf(rg2) == young0 + 1 && q5.pushes == q4.pushes &&
+              LogEntriesOf(lb5 + 8) == 0);
+    const bool rel3 = objs && HeapLosRelease(lb3) == kHeapPageBytes;
+    const bool g6 = rel3 && heal(25, lb3 + 8);
+    const HealCounts q6 = HealCountsNow();
+    Check("ml6 a Retired slot's old base: outside",
+          g6 && q6.outside == q5.outside + 1 && LosBitIn(rg2, LosSlotIndex(lb3)) == 0 && LogEntriesOf(lb3 + 8) == 0);
+    // ml7: rg3 (set B, cb), then rg4 (set A again, good): rg4's rollover zeroed set A's L bits.
+    const uint64_t rg3 = rg2 + 1, rg4 = rg2 + 2;
+    const uint64_t f7 = IrqSaveCli();
+    HealMarkRollover(rg3, cb, LogNOf(rg2), 0);
+    PhasePublish(cb);
+    HealMarkRollover(rg4, good, LogNOf(rg3), 0);
+    PhasePublish(good);
+    const bool zeroed = LosBitIn(rg4, l1) == 0 && LosBitIn(rg4, l2) == 0;
+    const bool g7 = objs && heal(26, la1);
+    IrqRestore(f7);
+    Check("ml7 HealMarkRollover zeroes the reused set's L bits",
+          zeroed && g7 && LosBitIn(rg4, l1) == 1 && LogNOf(rg4) == 1);
+  }
+#endif
   HealCycleEnd();
   HealRoundWitness();
   HealCycleDesc d;
@@ -523,7 +642,6 @@ void HealMarkSelfTest(uint64_t good, uint64_t bad) {
   d.start = kMarkGen + 1;  // not HealMarkBegin's generation
   d.good = good;
   d.push = kHealPushMark;
-  d.cap = kHealLogEntries;
   d.logs = nullptr;
   const uint64_t refused = HealBeginRefusals();
   Check("m7 a mark descriptor that is not heal_mark's own is refused, counted, nothing published",

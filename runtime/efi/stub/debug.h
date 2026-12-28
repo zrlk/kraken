@@ -322,12 +322,214 @@ bool ReclaimDemand();
 #define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo) if (walked) ReclaimAtCollection(marks, bases, lo);
 #define KRAKEN_RECLAIM_REPORT() ReclaimReport();
 #define KRAKEN_RECLAIM_DEMAND() ReclaimDemand()  // an armed list waits: the unit's next call collects
+#if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS
+// The oracle walked every unit thread (gcmark_x64.cc): a list is refused only when this collection's
+// walk was incomplete, its causes in the mask bits above kGateWords; a veto says whether a strict
+// root reached the object or only a conservative word (a spawn argument or a yield result).
+uint64_t SccGcOracleIncomplete();
+uint64_t SccGcOracleStrictWord(uint64_t w);
+#define KRAKEN_RECLAIM_ORACLE_PARTIAL() SccGcOracleIncomplete() != 0
+#define KRAKEN_RECLAIM_PARTIAL_CAUSES(mask, k) mask |= SccGcOracleIncomplete() << ((k) + 1);
+#define KRAKEN_RECLAIM_VETO_CLASS(marks, w) \
+  if (((marks)[w] & SccGcOracleStrictWord(w)) != 0) PANIC("reclaim: release with the oracle disagreeing"); \
+  if ((marks)[w] != 0) PANIC("reclaim: release with the oracle disagreeing (conservative root)");
+#if KRAKEN_GC_VERIFY_ALLTHREADS == 2
+// GC_VERIFY_ALLTHREADS=2 (reclaim_x64.cc, at the end): the audit. At the first collection after a
+// cycle's term, every object the oracle reached in a group of that cycle's snapshot must be marked by
+// the marker (a PANIC otherwise); elsewhere, an old unmarked one is only counted. Nothing is released.
+void ReclaimAudit(const uint64_t* marks, uint64_t lo);
+void ReclaimAuditTerm(uint64_t gen);
+void ReclaimCandGen(uint64_t gen);
+void ReclaimAuditKept();
+void ReclaimAuditReport();
+#undef KRAKEN_RECLAIM_AT_COLLECTION
+#define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo) \
+  if (walked) {                                                  \
+    ReclaimAudit(marks, lo);                                     \
+    ReclaimAtCollection(marks, bases, lo);                       \
+  }
+#define KRAKEN_RECLAIM_CAND_GEN(gen) ReclaimCandGen(gen);
+#define KRAKEN_RECLAIM_AUDIT_TERM(gen) OrdStore64(&gDemand, 1); ReclaimAuditTerm(gen);
+#define KRAKEN_RECLAIM_AUDIT_ONLY(l, fl) \
+  {                                      \
+    ReclaimAuditKept();                  \
+    (l).gen = 0;                         \
+    (l).armed = false;                   \
+    (l).n = 0;                           \
+    SpinReleaseIrq32(&gLock, fl);        \
+    continue;                            \
+  }
+#define KRAKEN_RECLAIM_AUDIT_REPORT() ReclaimAuditReport();
+#else
+#define KRAKEN_RECLAIM_CAND_GEN(gen)
+#define KRAKEN_RECLAIM_AUDIT_TERM(gen)
+#define KRAKEN_RECLAIM_AUDIT_ONLY(l, fl)
+#define KRAKEN_RECLAIM_AUDIT_REPORT()
+#endif
+#else
+#define KRAKEN_RECLAIM_ORACLE_PARTIAL() ReclaimUnitSpawns() != 0  // the oracle saw one thread of several
+#define KRAKEN_RECLAIM_PARTIAL_CAUSES(mask, k)
+#define KRAKEN_RECLAIM_VETO_CLASS(marks, w)
+#define KRAKEN_RECLAIM_CAND_GEN(gen)
+#define KRAKEN_RECLAIM_AUDIT_TERM(gen)
+#define KRAKEN_RECLAIM_AUDIT_ONLY(l, fl)
+#define KRAKEN_RECLAIM_AUDIT_REPORT()
+#endif
 #else
 #define KRAKEN_RECLAIM_SNAPSHOT(gen)
 #define KRAKEN_RECLAIM_MARK_END(gen)
 #define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo)
 #define KRAKEN_RECLAIM_REPORT()
 #define KRAKEN_RECLAIM_DEMAND() false
+#endif
+
+/* WAIT_CYCLE=1 (build.sh; thread_x64.cc, at its end): a unit thread's refused allocation waits for a
+   completed cycle before the heap abort. Same-line hooks, empty without the knob. */
+#if defined(KRAKEN_WAIT_CYCLE) && KRAKEN_WAIT_CYCLE
+#include <stdint.h>  // clang's own header
+struct Cpu;
+struct SccTcb;
+extern uint64_t gWaitEndGen;  // reclaim_x64.cc: the last generation whose mark end ran
+void WaitTakeRefused(bool block);  // HeapCpuNewBlock (block), HeapCpuRun: no group for the next block or run (masked)
+void WaitEntry();             // SccRtAlloc's entry: a retry's words become the call's
+void WaitRefused(bool place_refused, uint64_t h, uint64_t k, uint64_t u);  // returns only to the abort
+void WaitResume(Cpu& c, SccTcb* t);  // Resume of a thread left at a call, before its permit is taken
+void WaitPermitBack(SccTcb* t);      // after it: a waiter's permit stays for its next park
+void WaitReport();                   // ReclaimReport's last line
+#define KRAKEN_WAIT_TAKE(g) if ((g) == 0) WaitTakeRefused(true);
+#define KRAKEN_WAIT_TAKE_RUN(g) if ((g) == 0) WaitTakeRefused(false);
+#define KRAKEN_WAIT_ENTRY() WaitEntry();
+#define KRAKEN_WAIT_REFUSED(place_refused, h, k, u) WaitRefused(place_refused, h, k, u);
+#define KRAKEN_WAIT_RESUME(c, t, how) if ((how) == kSavedAtCall) WaitResume(c, t);
+#define KRAKEN_WAIT_PERMIT(t) WaitPermitBack(t);
+#define KRAKEN_WAIT_END_GEN(gen) OrdStore64(&gWaitEndGen, gen);
+#define KRAKEN_WAIT_REPORT() WaitReport();
+#define KRAKEN_WAIT_ABORT_REPORT() WaitReport();  // the abort's end: the wait line (a settled or deadline abort's counts)
+#if defined(KRAKEN_WAIT_TAKE_REFUSE) && KRAKEN_WAIT_TAKE_REFUSE
+uint64_t WaitTakeBlock(uint32_t cpu, uint64_t start);  // HeapCpuNewBlock's take: refused once (the end-to-end row)
+void WaitE2eCheck();                                    // SccRtAlloc, after its Place
+#define KRAKEN_WAIT_TAKE_BLOCK(cpu, start) WaitTakeBlock(cpu, start)
+#define KRAKEN_WAIT_E2E_CHECK() WaitE2eCheck();
+void WaitE2eEntry();                                    // WaitEntry, at a retry: helper B's round, once
+void WaitE2eReport();                                   // WaitReport's last line
+#define KRAKEN_WAIT_E2E_ENTRY(act) if (((act) & kWaitArmed) != 0) WaitE2eEntry();
+#define KRAKEN_WAIT_E2E_REPORT() WaitE2eReport();
+#endif
+#else
+#define KRAKEN_WAIT_TAKE(g)
+#define KRAKEN_WAIT_TAKE_RUN(g)
+#define KRAKEN_WAIT_ENTRY()
+#define KRAKEN_WAIT_REFUSED(place_refused, h, k, u)
+#define KRAKEN_WAIT_RESUME(c, t, how)
+#define KRAKEN_WAIT_PERMIT(t)
+#define KRAKEN_WAIT_END_GEN(gen)
+#define KRAKEN_WAIT_REPORT()
+#define KRAKEN_WAIT_ABORT_REPORT()
+#endif
+#ifndef KRAKEN_WAIT_TAKE_BLOCK
+#define KRAKEN_WAIT_TAKE_BLOCK(cpu, start) HeapTakeBlock(cpu)
+#define KRAKEN_WAIT_E2E_CHECK()
+#define KRAKEN_WAIT_E2E_ENTRY(act)
+#define KRAKEN_WAIT_E2E_REPORT()
+#endif
+
+/* MARKER_DOM_HOLD (build.sh; a test build): the kill's hand-off wakes no victim (thread_x64.cc,
+   DomHandOffVictim), so a parked victim stays blocked with its HOME dead and is never reaped: the
+   marker's victim skip and phase 2 then see it every generation. Its objects are never marked and
+   never needed only because it never runs again; a release would free them under a blocked TCB, so
+   the first released group PANICs (reclaim_x64.cc). Today no list is released in these images (a
+   dom unit's unread frame pairs make every collection incomplete); a change that lets them release
+   must also refuse the hold. */
+#if defined(KRAKEN_MARKER_DOM_HOLD) && KRAKEN_MARKER_DOM_HOLD
+#define KRAKEN_MARKER_DOM_HOLD_RELEASE() PANIC("reclaim: a release under MARKER_DOM_HOLD (a held victim's objects are unmarked)");
+#else
+#define KRAKEN_MARKER_DOM_HOLD_RELEASE()
+#endif
+
+/* FRAG_TRACE=1 (build.sh, with GC_RECLAIM_TEST; reclaim_x64.cc, at its end): report-only samples of S's
+   free groups, the largest free stretch against all of them, at each released list and at a refused run,
+   a line per placed run, and an end line at the unit's exit or abort. Same-line hooks, empty without the knob. */
+#if defined(KRAKEN_FRAG_TRACE) && KRAKEN_FRAG_TRACE
+#include <stdint.h>  // clang's own header
+void FragRunRefused(bool by_s, uint64_t need);  // HeapCpuRun (masked): by S (no window) or by the budget
+void FragRunPlaced(uint64_t need);              // HeapCpuRun (masked): a run placed
+void FragReleased(uint64_t gen, uint64_t n);    // ReclaimAtCollection, after a list's release
+void FragReport();                              // the unit's exit (ReclaimReport) or abort
+#define KRAKEN_FRAG_RUN_S(run, need) if ((run) == 0) FragRunRefused(true, need); else FragRunPlaced(need);
+#define KRAKEN_FRAG_RUN_ELSE(need) else FragRunRefused(false, need);
+#define KRAKEN_FRAG_RELEASED(gen, n) FragReleased(gen, n);
+#define KRAKEN_FRAG_REPORT() FragReport();
+#else
+#define KRAKEN_FRAG_RUN_S(run, need)
+#define KRAKEN_FRAG_RUN_ELSE(need)
+#define KRAKEN_FRAG_RELEASED(gen, n)
+#define KRAKEN_FRAG_REPORT()
+#endif
+
+/* DOM_PUB_SELFTEST=1 (build.sh; the DOMAINS marker image only): the domain publication self-test's hooks
+   (dom_pub_selftest_x64.cc), each a statement on its own line, and DOM_PUB_NEG's arms (1 no_reset, 2
+   reset_after_inexact, 3 late_alloc, 4 exact_always, 5 no_round_b, 6 t2_short, 7 seg_short, 8 no_undo,
+   9 retest_no_traced). Without them each statement hook is ((void)0) and each expression hook its operand. */
+#if defined(KRAKEN_DOM_PUB_SELFTEST) && KRAKEN_DOM_PUB_SELFTEST
+struct DomRecord;
+void DomPubTestRoots();
+void DomPubUndoHook(DomRecord* r, uint64_t p);
+bool DomPubLateWanted(const DomRecord* r);
+uint64_t DomPubLateSum(const DomRecord* r);
+uint32_t DomPubOverNoTraced(const DomRecord* r);
+uint64_t DomPubTestUncharge(uint64_t rec);
+#define KRAKEN_DOM_PUB_TEST_ROOTS() DomPubTestRoots()
+#define KRAKEN_DOM_PUB_TEST_UNCHARGE(rec) ((rec) = DomPubTestUncharge(rec))
+#define KRAKEN_DOM_PUB_UNDO_HOOK(r, p) DomPubUndoHook(r, p)
+#else
+#define KRAKEN_DOM_PUB_TEST_ROOTS() ((void)0)
+#define KRAKEN_DOM_PUB_TEST_UNCHARGE(rec) ((void)0)
+#define KRAKEN_DOM_PUB_UNDO_HOOK(r, p) ((void)0)
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 1
+#define KRAKEN_DOM_PUB_RESET_OK(e, x) false
+#elif defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 2
+#define KRAKEN_DOM_PUB_RESET_OK(e, x) ((e) >= 2)
+#else
+#define KRAKEN_DOM_PUB_RESET_OK(e, x) ((e) >= 2 && (x))
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 3
+#define KRAKEN_DOM_PUB_LATE_ALLOC(r)                    \
+  do {                                                  \
+    if (DomPubLateWanted(r)) return DomPubLateSum(r);   \
+  } while (0)
+#else
+#define KRAKEN_DOM_PUB_LATE_ALLOC(r) ((void)0)
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 4
+#define KRAKEN_DOM_PUB_EXACT(x) true
+#else
+#define KRAKEN_DOM_PUB_EXACT(x) (x)
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 5
+#define KRAKEN_DOM_PUB_NO_ROUND_B() return
+#else
+#define KRAKEN_DOM_PUB_NO_ROUND_B() ((void)0)
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 6
+#define KRAKEN_DOM_PUB_T2_SHORT(n) ((n) - 4096)
+#else
+#define KRAKEN_DOM_PUB_T2_SHORT(n) (n)
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 7
+#define KRAKEN_DOM_PUB_SEG_SHORT(n) ((n) - 4096)
+#else
+#define KRAKEN_DOM_PUB_SEG_SHORT(n) (n)
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 8
+#define KRAKEN_DOM_PUB_UNDO_CHECK(x) false
+#else
+#define KRAKEN_DOM_PUB_UNDO_CHECK(x) (x)
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 9
+#define KRAKEN_DOM_PUB_RETEST(r) return DomPubOverNoTraced(r)
+#else
+#define KRAKEN_DOM_PUB_RETEST(r) ((void)0)
 #endif
 
 #endif  // KRAKEN_EFI_DEBUG_H_

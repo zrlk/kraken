@@ -115,15 +115,14 @@ struct alignas(64) DomRecord {
   uint64_t pin;           // K8
   uint64_t pin_holder;    // K8
   uint64_t group_ctr;     // K8 (a strict domain's group counter)
-  uint64_t spare;
+  uint64_t held;          // thread memory admitted (slots, stacks, tier-2), never reset
   // Line 2 (the mutators and publication).
   uint64_t alloc[2];      // admitted bytes by parity (K4)
   uint64_t reserved;      // reserved(P): live carves + zombies, ONE word (see K2)
   uint64_t rc;            // request-cycle: nonzero once a brake asked for a cycle (K4)
-  uint64_t charge_last;   // published at cycle end (K8)
-  uint64_t alloc_end;     // alloc[parity] at the last cycle end (K8)
-  uint64_t pub_ep;        // the cycle of the last publication (K8)
-  uint64_t alloc_ep;      // the parity reset's epoch (K8; 0 until then)
+  uint64_t traced[2];     // a publication's traced bytes, by slot
+  uint64_t pub_ep;        // slot k's tag (its epoch + 1, low 32 bits) in bits 32k+31:32k
+  uint64_t alloc_ep;      // half p: alloc[p]'s claimed epoch + 1 (bits 30:0), decided (bit 31)
 };
 static_assert(sizeof(DomRecord) == kDomRecordBytes, "the record is one 192-byte slot");
 static_assert(__builtin_offsetof(DomRecord, hdr) == 0 && __builtin_offsetof(DomRecord, epochs) == 8 &&
@@ -134,13 +133,13 @@ static_assert(__builtin_offsetof(DomRecord, hdr) == 0 && __builtin_offsetof(DomR
 static_assert(__builtin_offsetof(DomRecord, charge_cur) == 64 && __builtin_offsetof(DomRecord, cepoch) == 72 &&
                   __builtin_offsetof(DomRecord, touched_link) == 80 && __builtin_offsetof(DomRecord, zombie) == 88 &&
                   __builtin_offsetof(DomRecord, pin) == 96 && __builtin_offsetof(DomRecord, pin_holder) == 104 &&
-                  __builtin_offsetof(DomRecord, group_ctr) == 112 && __builtin_offsetof(DomRecord, spare) == 120,
-              "line 1: charge_cur, cepoch, touched_link, zombie, pin, pin_holder, group_ctr, spare");
+                  __builtin_offsetof(DomRecord, group_ctr) == 112 && __builtin_offsetof(DomRecord, held) == 120,
+              "line 1: charge_cur, cepoch, touched_link, zombie, pin, pin_holder, group_ctr, held");
 static_assert(__builtin_offsetof(DomRecord, alloc) == 128 && __builtin_offsetof(DomRecord, reserved) == 144 &&
-                  __builtin_offsetof(DomRecord, rc) == 152 && __builtin_offsetof(DomRecord, charge_last) == 160 &&
-                  __builtin_offsetof(DomRecord, alloc_end) == 168 && __builtin_offsetof(DomRecord, pub_ep) == 176 &&
+                  __builtin_offsetof(DomRecord, rc) == 152 && __builtin_offsetof(DomRecord, traced) == 160 &&
+                  sizeof(DomRecord::traced) == 16 && __builtin_offsetof(DomRecord, pub_ep) == 176 &&
                   __builtin_offsetof(DomRecord, alloc_ep) == 184,
-              "line 2: alloc[2], reserved, rc, charge_last, alloc_end, pub_ep, alloc_ep");
+              "line 2: alloc[2], reserved, rc, traced[2], pub_ep, alloc_ep");
 constexpr uint64_t kDomHdrZeroBits = (uint64_t{1} << 9) | (~uint64_t{0} << 32);
 
 /* A slab page's header (64 bytes). */
@@ -303,10 +302,12 @@ inline bool DomDoomedRunnable(const SccTcb* t) { return DomDoomedRunnableAsm(t);
    run is thread_x64.cc's DomRun (t at 0, dispatches at 8). */
 constexpr uint64_t kDomDispatchVictim = 1, kDomDispatchDeferred = 2;
 extern "C" uint64_t DomDispatchAsm(void* run, const SccTcb* t, const void* defer_new, const void* defer_old);
-/* The cycle-start and cycle-end counts (K7's marker bumps them through
-   DomCycleBegin/End; no caller before K7, so no cycle is ever in progress
-   in K5): step 4's epoch and the deferred stack free's "end of any cycle
-   in progress at discovery" (DomCycleEndedSince(starts at discovery)). */
+/* The cycle-start and cycle-end counts (the image's one cycle driver bumps them through
+   DomCycleBegin/End: the marker with GC_MARKER_TEST=2, else a self-test): step 4's epoch and the
+   deferred stack free's "end of any cycle in progress at discovery" (DomCycleEndedSince(starts at
+   discovery)). One driver at a time: DomCycleBegin/BeginRead PANIC while a cycle is in progress
+   (ends != starts), DomCycleEnd when none is (DOM_CYCLE_NEG=overlap, a test build, drops the
+   begin's check; gcmark_x64.h). */
 uint64_t DomCycleStarts();
 void DomCycleBegin(); uint64_t DomCycleBeginRead();  // DomCycleBegin, then the count after it: one LOCK XADD
 void DomCycleEnd();
@@ -352,16 +353,24 @@ DomRecord* DomTestRecordInLastFrame(uint64_t creator);
 void DomK5ThreadCounts(uint64_t out[6]);
 #endif
 
-/* DOMAINS K4 (dom_alloc_x64.cc): the allocation counters. alloc[e] of
-   parity e (bit 0 of e); the brake sum (charge_last + alloc[e] - alloc[e]@end
-   + alloc[!e]: what the room test counts against the budget); a
-   charge or refund of bytes to a slot or stack record (a name word | the
-   parity charged: bit 0); the allowance refund at a cycle's end (K8). */
+/* DOMAINS (dom_alloc_x64.cc): the allocation counters. alloc[e] of
+   parity e (bit 0 of the allocation epoch); the brake sum (the last EXACT publication's traced
+   bytes + alloc[0] + alloc[1] + held: what the room test counts against the budget); a
+   charge or refund of bytes to a slot or stack record (a name word), in held; the
+   allowance refund at an epoch's end. */
 inline uint64_t* DomAllocWord(DomRecord* r, uint64_t e) { return &r->alloc[e & 1]; }
 uint64_t DomBrakeSum(const DomRecord* r);
 uint32_t DomRecordCharge(uint64_t rec, uint64_t bytes);
 void DomRecordRefund(uint64_t rec, uint64_t bytes);
 void DomAllocH1Refund();
+/* The publication (marker_dom_x64.cc, MarkDomPublish; the flipper only): r's traced bytes of the
+   generation into the slot that the readers of the last EXACT publication do not read, tagged with
+   the epoch; after every touched record, DomPublishEnd: gDomExact := the epoch + 1 if the charges
+   are EXACT, then the epoch ends. The caller then drops every CPU's allowance in a round. */
+void DomPublishTraced(DomRecord* r, uint64_t bytes);
+void DomPublishEnd(bool exact);
+/* The publication's counts: the epoch, gDomExact, claims that reset, claims that kept, refunds dropped, undone. */
+void DomPubCounts(uint64_t out[6]);
 
 /* Takes the first frame, makes the root (its own creator: slot 0 of the
    first page), prints the boot line "domains: ..." and, in DOM_SELFTEST
@@ -482,7 +491,7 @@ bool DevMemNamesDomain(uint64_t name);
    walker that could still meet r runs under the give mutex too. */
 bool DomTestUnlink(DomRecord* r);
 /* The reclaim test (devmem_selftest_x64.cc), on a killed holder g and its
-   killed parent p; a macro on the kill test's line, so no line moves. */
+   killed parent p. */
 void DomReclaimSelfTest(DomRecord* p, DomRecord* g);
 #define KRAKEN_DOM_RECLAIM_TEST(p, g) DomReclaimSelfTest(p, g);
 #endif
@@ -492,7 +501,7 @@ void DomReclaimSelfTest(DomRecord* p, DomRecord* g);
 #endif
 /* DOMAINS=1: the held-stack cap (build.sh HELD_STACK_CAP; stack_x64.h), reserved in the
    root's budget by DomainInit after its budget line ("domains: held-stack cap N bytes reserved");
-   a root budget below it is a PANIC. On the budget line's line, so no line moves. */
+   a root budget below it is a PANIC. */
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 void DomHeldCapInit(DomRecord* r);
 #define KRAKEN_DOM_HELD_CAP_INIT(r) DomHeldCapInit(r);

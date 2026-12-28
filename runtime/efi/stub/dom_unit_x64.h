@@ -94,7 +94,7 @@ uint32_t DomUnitDesc(const uint8_t* b, uint64_t size, uint64_t gcd_vaddr, uint64
 uint32_t DomUnitLoad(const uint8_t* b, uint64_t size, uint64_t gcd_vaddr, uint64_t dom_off,
                      uint64_t base);
 
-/* The hooks, each on one existing line of LoadRawUnit (no line moves). */
+/* The hooks LoadRawUnit calls. */
 #define KRAKEN_DOM_UNIT_SHDRS(b, size)                     \
   uint64_t dom_sd_ = 0;                                    \
   if (uint32_t dom_why_ = DomUnitShdrs(b, size, &dom_sd_)) \

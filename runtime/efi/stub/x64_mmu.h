@@ -163,6 +163,10 @@ uint64_t Allocate2MVirtualAddress(uint64_t pages);
    mappings handed to a unit (start.h, "Placement"). AllocateVirtualAddress
    hands out lower-half addresses, for shared memory and the kernel's own. */
 uint64_t AllocateUpperVirtualAddress(uint64_t pages);
+/* Whether the PML4 entry that maps virtual_address is empty: StackPoolInit
+   checks that the firmware left the stack pool's entries empty, as
+   MirrorLowerHalf checks the other windows' (a read only). */
+bool Pml4EntryEmpty(uint64_t virtual_address);
 uint64_t PhysicalAddressForVirtualAddress(uint64_t virtual_address);
 /* The memory type of a page Map4kPage or Map2MPage maps. The entry's PAT
    bit stays clear, and PCD and PWT select (SDM Table 14-11) PAT entry 0,
@@ -365,5 +369,35 @@ void BumpFloorArmForTest();  // THREAD_NEG=bump_floor_stack (x64_mmu.cc)
 // built with KRAKEN_MTRR_REFUSE=1. The BSP calls it once the maps are final
 // (after MapWriteCombining, before FrameAllocInit); each AP before it joins.
 void CheckRamTypes(uint32_t cpu, bool bsp);
+
+// The collector's S-sized tables are no longer in the bump: they are the side maps (sidemap_x64.h),
+// taken from frames and sized after SetupApLapics from the CPUs it took, so the bump's need has no
+// collector term and no CPU check.
+#define KRAKEN_BUMP_CONST constexpr
+#define KRAKEN_BUMP_COLLECTOR_ADD
+#define KRAKEN_BUMP_CPU_CHECK()
+
+#include "sidemap_x64.h"  // the collector's side maps (KRAKEN_SIDEMAP, SideMapSlot, KRAKEN_BUMP_HEAP_TERM)
+
+/* Once per boot, at setup, before the APs are released (a PANIC after
+   SmpApsReleased, or on a second call): [virtual_address, virtual_address
+   + bytes), whole 1 GiB slots of the lower half below 2^44 that nothing
+   has mapped yet (a PANIC if a slot
+   already has a page directory), gets a PDPT entry and a zeroed page
+   directory per slot, from AllocatePages (a PDPT, and its PML4 entries
+   through SetLowerPml4e, where missing). Afterwards Map2MPage with no_alloc
+   maps a 2 MiB leaf there without taking a table, and Unmap2MPage clears
+   one; no table of the range is ever freed. The range is the only one
+   Unmap2MPage accepts; it reads the range without the page-table lock,
+   which is sound because the range is written once, before the APs run. */
+void PrebuildLowerTables(uint64_t virtual_address, uint64_t bytes);
+/* Inside PrebuildLowerTables's range only (2 MiB-aligned, uncoloured; a
+   PANIC otherwise): clears the 2 MiB leaf entry for virtual_address under the
+   page-table lock and invalidates its page in all 8 colour aliases in this
+   CPU's TLB; returns the physical page it mapped, or 0 if no present 2 MiB
+   leaf maps it. No table is allocated, split or freed. Other CPUs' TLBs are
+   not shot down: the caller retires the address under rule L (TlbRetire)
+   and reuses it, or its frame, only once TlbAllFlushedSince holds. */
+uint64_t Unmap2MPage(uint64_t virtual_address);
 
 #endif  // KRAKEN_EFI_X64_MMU_H_

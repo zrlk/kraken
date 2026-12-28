@@ -21,24 +21,26 @@
  * What it reads: the phase word gGcPhase (runtime_x64.h) first, by one acquire load: its open bit
  * (kPhaseOpen, set by HealCycleBegin after the descriptor's words, release) and its current good
  * colour (never from %fs: a handler's %fs is the interrupted thread's), both from that one word;
- * then the published cycle: the cycle-start count, the push mode, the heap range and its
- * bitmaps, the per-CPU logs. Record tests are inline copies of DomRecordOfName and
+ * then the published cycle: the cycle-start count, the push mode and the heap range (the mark
+ * mode's bitmaps and per-CPU logs are heal_mark_x64's, never this file's). Record tests are
+ * inline copies of DomRecordOfName and
  * DomDeadAtStart (no call out; DOM_SELFTEST=7 t15 compares them with the originals). ACTING/HOME come from
  * %fs only for a rec = 0 heal in thread context; in handler context (rsp on this CPU's IST 1, the
  * guard's own test) a rec = 0 heal is a UnitFault (scc refuses it in handler code).
  *
  * The push, in the cycle's mode (HealCycleDesc.push). kHealPushCount: a word that is 8-aligned
  * and inside the heap is counted (HealCounts.pushes, an upper bound on the objects: there is no
- * bases test), and nothing else is read or written. kHealPushMark: the object's bit in the cycle's MARK bitmap (DomGcHeap.marks, one bit per 8
- * heap bytes, (a - lo) / 8) by lock bts; already set: no push (the marker or another heal has it).
- * Won: an entry (a, R) in this CPU's log under pushfq; cli (a straight line); a full or missing log
- * sets the object's bit in the GREY bitmap instead (lock bts) and counts an overflow. A word that is
- * not a recorded base of the heap (the bases bitmap, read only) is healed but not pushed (counted).
- * A heal that wins the mark bit owns the object's charge and scan: the marker's termination drains
- * every CPU's log (charge a's size to R, scan a under R, without re-testing the bit) and then the grey
- * bitmap, before the cycle ends. A precondition on any concurrent marker: while a cycle is published
- * it sets and clears mark and grey bits only by atomic RMW. The marker today is stop-the-world and
- * never runs with a published heal cycle, so nothing is drained yet (the self-test is the producer).
+ * bases test), and nothing else is read or written. kHealPushMark exists only with KRAKEN_HEAL_MARK
+ * (heal_mark_x64.h, trusted): HealCycleBegin admits no other mark descriptor, with or without
+ * DOMAINS. The object's header bit in the generation's set by lock bts; already set: no push. Won:
+ * an entry (a, R) in this CPU's log of that set (R = 0 without DOMAINS); a full log sets the grey
+ * bit instead and counts an overflow. There is no bases test: a word that is no object's header
+ * gets a bit (an over-mark), and the marker refuses it at drain. With DOMAINS the body takes the set
+ * for the phase colour once, before its dead tests, and tests dead_at_start against that set's
+ * cycle-start count (so the leaf and the marker use the same start for a generation); no set for
+ * the colour is a fault. A heal that wins the mark bit owns the object's charge and scan: the
+ * marker's termination drains every CPU's log (charge a's size to R, scan a under R, without
+ * re-testing the bit) and then the grey bitmap, before the generation's term.
  * The write-back (one attempt, no loop): HealDom, when R is not dead_at_start, one 8-byte lock
  * cmpxchg at the slot expecting v -> a | good, lost: the slot's current word is returned (the
  * caller's barrier re-tests); HealPair, the dead test first (before tgt is read), dead: unchanged and no write;
@@ -47,10 +49,10 @@
  * (the open bit clear, or the colour 0); a
  * bad record word (not a name of an allocated record, bit 3, colour or bits 63:48 set); kind 1 with
  * rec 0; rec = 0 in handler context; a slot not 8-aligned (kinds 0, 1) or 16-aligned (kind 2); a slot
- * not inside the published heap's bytes [lo, hi).
+ * not inside the published heap's bytes [lo, hi) (with LOS=1: nor inside a Live L object's pages, below).
  *
- * The producer: no concurrent marker exists yet, so only the self-tests (and, without DOMAINS, the
- * count-mode drill HEAL_DRILL) publish a cycle; with no cycle a heal call is a fault (fail closed).
+ * The producers: the self-tests, HEAL_DRILL (count mode, no DOMAINS) and the concurrent marker's heal
+ * mark mode (heal_mark_x64.h: HealMarkBegin publishes); with no cycle a heal call is a fault (fail closed).
  *
  * TRUSTED: new branch. Without DOMAINS (COLOURS=1) there are no records: kind 0 with rec 0 is
  * the only heal; kinds 1 and 2 and a nonzero rec are UnitFaults. Nothing is read from %fs, so
@@ -58,6 +60,20 @@
  * self-test's drill (it calls SccKabiLeaf38 itself) or, under the E11 bridge (the leaf is slot 38
  * of every unit's table, runtime_x64.cc), from a unit's handler. The push mode must be
  * kHealPushCount (HealCycleBegin refuses mark but heal_mark_x64.h's own, GC_MARKER_TEST=2 only).
+ *
+ * TRUSTED: new branch, LOS=1 (no DOMAINS): the large-object space L (heap_x64.h). heap_x64.cc's
+ * LosSetupTables hands the leaf its own copy of L's base, size, state bytes and records once, before the
+ * APs run (HealLosSetup, which calls nothing; the leaf only reads through them, each word by HealLoad64).
+ * A slot outside [lo, hi) is also admitted when [slot, slot + width) lies inside L, in a slot whose state
+ * is Live, below the end of the pages taken for its object (pages x 2 MiB from the slot's first byte);
+ * else the same fault. Live is read once, before the write: a release on another CPU may unmap the page
+ * after the test, but only after a wrong dead verdict (a reachable object is never released); its frames
+ * are held until its tag, which cannot pass while this CPU is in the masked leaf, so a write through a
+ * stale translation lands in a held frame (every later taker of a frame zeroes or overwrites it first),
+ * and a write after the unmap is a kernel page fault (fail-stop). A pushed a that is an L base
+ * (8-aligned, lbase < a <= lbase + lbytes) is tested before S's range: h = a - 8 counts as the object's
+ * header only if its slot is Live and the slot's recorded header is h. Count mode: pushes for a Live
+ * slot, else outside. Mark mode: heal_mark_x64.h's L push (one mark bit per slot), only for the header.
  */
 #ifndef KRAKEN_EFI_HEAL_X64_H_
 #define KRAKEN_EFI_HEAL_X64_H_
@@ -80,17 +96,17 @@ struct HealLogEntry {
   uint64_t rec;  // the record pushed under (a name word)
 };
 
-/* The push modes (HealCycleDesc.push). Mark: the bases test, the mark bit, the log or the grey
-   bit (bases, marks, grey and logs are used). Count: the aligned and in-heap test, then a count
-   (bases, marks, grey and logs may be null and are never read; HealCycleBegin reads no log
-   pointer when logs is null). */
+/* The push modes (HealCycleDesc.push). Mark: heal_mark_x64's push (HealMarkPush) on its own
+   bitmaps and logs, which a mark descriptor must name exactly (HealMarkAdmit compares bases,
+   marks, grey and logs; this file keeps no copy of them). Count: the aligned and in-heap test,
+   then a count (bases, marks, grey and logs may be null and are never read). */
 constexpr uint64_t kHealPushMark = 0;
 constexpr uint64_t kHealPushCount = 1;
 
-/* A cycle as the drill (later the marker) publishes it. logs[c]: the log of the CPU whose dense
-   index (Cpu::index) is c, of `cap` entries (cap <= kHealLogEntries), or nullptr (that CPU's pushes
-   go grey); logs itself may be null (every CPU's log missing). In mark mode bases, marks and grey
-   each hold at least (hi - lo) / 8 + 1 bits: bit (a - lo) / 8 for every lo < a <= hi. */
+/* A cycle as its producer publishes it. In mark mode bases is null and marks, grey and logs are
+   heal_mark_x64's own (HealMarkAdmit): logs[c] is the log, of kHealLogEntries entries, of the CPU
+   whose dense index (Cpu::index) is c; marks and grey each hold at least (hi - lo) / 8 + 1 bits,
+   bit (a - lo) / 8 for every lo < a <= hi. In count mode none of the four is read. */
 struct HealCycleDesc {
   uint64_t lo, hi;  // the heap, as DomGcHeap: a pushable object a has lo < a <= hi
   const uint64_t* bases;  // read only
@@ -99,7 +115,6 @@ struct HealCycleDesc {
   uint64_t start;  // the cycle-start count (DomCycleStarts after the cycle's begin)
   uint64_t good;   // the good colour (one colour bit, in kColourMask), nonzero; under COLOURS=1 PhaseGood()
   uint64_t push;   // kHealPushMark or kHealPushCount
-  uint64_t cap;
   HealLogEntry* const* logs;  // kHealCpus pointers, or nullptr
 };
 
@@ -116,8 +131,9 @@ extern "C" void SccKabiLeaf38();  // the routine word of slot 38 (runtime_x64.cc
    phase word is 0 first, then good | kPhaseOpen. COLOURS=1: the words, then fetch_or of
    kPhaseOpen. Either way it PANICs if a cycle is open or if a cycle
    ended with no HealRoundWitness since (a broken producer). COLOURS=1: a descriptor whose colour
-   is not PhaseGood(), or (without DOMAINS) whose push is not kHealPushCount, is refused: false,
-   counted (HealBeginRefusals), nothing published; true once the cycle is open. */
+   is not PhaseGood(), or whose push is not kHealPushCount and which is not heal_mark_x64's (any
+   COLOURS with DOMAINS), is refused: false, counted (HealBeginRefusals), nothing published; true
+   once the cycle is open. */
 bool HealCycleBegin(const HealCycleDesc& d);
 uint64_t HealBeginRefusals();
 /* Ends it (COLOURS=0: the phase word 0; COLOURS=1: fetch_and clearing kPhaseOpen; release):
@@ -143,28 +159,49 @@ inline void HealQuiesce() {
   HealRoundWitness();
 }
 #endif
-/* The entries this cycle of the CPU whose dense index is c, and the counts: HealCountsNow sums
+/* The counts: HealCountsNow sums
    every CPU's row, each field by one load. While heals run on other CPUs the sum is not one
    instant's; it is exact once no body runs (after HealQuiesce, or for the self-tests' own thread,
    or after another CPU's heals are known finished through an acquire load of a word it stored
    after them). HealCountsCpu: the row of the CPU whose dense index is c (zero if c >= kHealCpus). */
-uint64_t HealLogCount(uint64_t c);
 HealCounts HealCountsNow();
 HealCounts HealCountsCpu(uint64_t c);
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-/* DOM_SELFTEST=7 t15: the leaf's inline copies, callable (no other caller). */
+/* The leaf's inline copies, callable: DOM_SELFTEST=7 t15 compares them with the originals, and
+   heal_mark_x64.cc's HealMarkNullDeadPair (with KRAKEN_HEAL_MARK) tests a name with them. */
 const DomRecord* HealTestRecordOfName(uint64_t w);
 bool HealTestDeadAtStart(const DomRecord* r, uint64_t start);
 #endif
 
-/* The mark mode (KRAKEN_HEAL_MARK: GC_MARKER_TEST=2 with COLOURS=1 and DOMAINS=0, build.sh): the
-   mark-mode push without DOMAINS. Every other image: Push's count line and Begin's refusal as were. */
+/* The mark mode (KRAKEN_HEAL_MARK: GC_MARKER_TEST=2 with COLOURS=1, build.sh): the mark-mode push,
+   with or without DOMAINS. Every other image: Push's count line and Begin's refusal as were (with
+   DOMAINS: no set, so count mode only). */
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
 #include "heal_mark_x64.h"
 #else
 #define KRAKEN_HEAL_MARK_PUSH(a, push, f) Bump(f)
 #define KRAKEN_HEAL_MARK_ADMIT(d) false
+/* LOS=1 (heal_x64.cc's PushL): count mode only, so an L base of a Live slot counts f, any other outside. */
+#define KRAKEN_HEAL_MARK_PUSH_L(a, s, live, is_hdr, push, f) \
+  do {                                                      \
+    (void)(a);                                              \
+    (void)(s);                                              \
+    (void)(is_hdr);                                         \
+    (void)(push);                                           \
+    Bump((live) ? (f) : &HealCounts::outside);              \
+  } while (0)
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+struct HealMarkSet;  // no mark mode in this image
+#define KRAKEN_HEAL_MARK_SET_NOW() static_cast<HealMarkSet*>(nullptr)
+#define KRAKEN_HEAL_MARK_CSTART(s) uint64_t{0}
+#define KRAKEN_HEAL_MARK_PUSH_SET(a, rec, s, f) \
+  do {                                          \
+    (void)(rec);                                \
+    (void)(s);                                  \
+    Bump(f);                                    \
+  } while (0)
+#endif
 #endif
 
 #endif  // KRAKEN_EFI_HEAL_X64_H_

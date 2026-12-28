@@ -8,8 +8,8 @@
 #include "domain_x64.h"
 #include "frame_alloc_x64.h"  // kFrameBytes
 #endif
-#if defined(KRAKEN_HEAL_NEG_PROTO)
-#include "heap_x64.h"  // HEAL_NEG=writes_proto: HeapSBase
+#if defined(KRAKEN_HEAL_NEG_PROTO) || (defined(KRAKEN_LOS) && KRAKEN_LOS)
+#include "heap_x64.h"  // HEAL_NEG=writes_proto: HeapSBase; LOS=1: L's geometry (constexpr) and LosRecord
 #include "x64_mmu.h"   // HEAL_NEG=writes_proto: Map4kPage
 #endif
 #include "debug.h"  // PANIC (HealCycleBegin only; build.sh checks HealLeaf calls nothing but UnitFault and heal_ord)
@@ -46,17 +46,12 @@ uint64_t gGcPhase;
 namespace {
 
 // The published cycle. The phase word's open bit is set last (release) and read first (acquire).
-uint64_t gLo, gHi, gStart, gCap, gPush;
+uint64_t gLo, gHi, gStart, gPush;
 #if defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20
 uint64_t gT20Mixed;  // t20: bodies that saw the lower bound change under them
 #endif
 uint64_t gHealBeginRefused;  // HealCycleBegin's refusals (the producer's word)
 uint64_t gHealEnds, gHealQuiet;  // HealCycleEnd's count; the count HealRoundWitness last recorded (the producer's words)
-const uint64_t* gBases;
-uint64_t* gMarks;
-uint64_t* gGrey;
-HealLogEntry* gLogs[kHealCpus];
-uint64_t gLogN[kHealCpus];
 // The counts, one row per CPU by the dense index (Cpu::index, as the logs), each row on its own
 // cache line. Only its own CPU writes its row, so a count is one INC without LOCK (HealIncLocal64:
 // one instruction, so no handler on that CPU, NMI included, sees it half done; never torn for a
@@ -81,6 +76,59 @@ __attribute__((always_inline)) inline void Bump(uint64_t HealCounts::*f) {
     HealInc64(&(gCntSpill.*f));
   }
 }
+
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#error "heal: LOS=1 with DOMAINS (build.sh refuses it)"
+#endif
+// L's words, the heal's own copy (HealLosSetup's, once, before the APs run; 0 until then): L's base
+// and size, its state bytes and its records (heap_x64.cc's tables, only read here, each by HealLoad64).
+uint64_t gLBase, gLBytes;
+const uint8_t* gLState;
+const LosRecord* gLRec;
+
+// The slot whose bytes hold a (gLBase <= a < gLBase + gLBytes), by heap_x64.h's geometry, and its first
+// byte in *first; kLosSlots past the last class. Shifts and a loop over at most kLosClasses classes: no call.
+__attribute__((always_inline)) inline uint64_t LosSlotHolding(uint64_t a, uint64_t* first) {
+  const uint64_t off = a - gLBase, j = off >> kLosRegionShift;
+  if (j >= kLosClasses) return kLosSlots;
+  uint64_t below = 0;
+  for (uint64_t k = 0; k < j; ++k) below += kLosRegionBytes >> (21 + k);
+  const uint64_t in = (off & (kLosRegionBytes - 1)) >> (21 + j);
+  *first = gLBase + j * kLosRegionBytes + (in << (21 + j));
+  return below + in;
+}
+// Slot s's state byte, from one load of the aligned word that holds it (as heap_x64.cc's LosState).
+__attribute__((always_inline)) inline uint64_t LosStateOf(uint64_t s) {
+  return HealLoad64(reinterpret_cast<const uint64_t*>(gLState + (s & ~uint64_t{7}))) >> ((s & 7) * 8) & 0xFF;
+}
+// The slot test's L arm: [slot, slot + width) inside L, in a Live slot, below the end of the pages
+// taken for its object. Live is read once, before the write (heal_x64.h: a release racing the write).
+__attribute__((always_inline)) inline bool LosSlotOk(uint64_t slot, uint64_t width) {
+#if defined(KRAKEN_HEAL_NEG) && KRAKEN_HEAL_NEG == 7
+  (void)slot;  // HEAL_NEG=heal_outside: no L arm, so a heal inside a Live L object faults (hl1)
+  (void)width;
+  return false;
+#else
+  if (gLBase == 0 || slot < gLBase || slot - gLBase >= gLBytes || gLBytes - (slot - gLBase) < width) return false;
+  uint64_t first = 0;
+  const uint64_t s = LosSlotHolding(slot, &first);
+  if (s == kLosSlots || LosStateOf(s) != kLosLive) return false;
+  return slot + width <= first + HealLoad64(&gLRec[s].pages) * kHeapPageBytes;
+#endif
+}
+// The push of an L base a (8-aligned, gLBase < a <= gLBase + gLBytes): h = a - 8 is the header of the
+// Live slot holding it only if the slot's recorded header is h. Count mode: pushes if so, else outside.
+// Mark mode: heal_mark_x64.h's L push (KRAKEN_HEAL_MARK_PUSH_L), given the slot and both tests.
+__attribute__((always_inline)) inline void PushL(uint64_t a) {
+  const uint64_t h = a - 8;
+  uint64_t first = 0;
+  const uint64_t s = LosSlotHolding(h, &first);
+  const bool live = s != kLosSlots && LosStateOf(s) == kLosLive;
+  const bool is_hdr = live && HealLoad64(&gLRec[s].hdr) == h;  // read only for a Live slot
+  KRAKEN_HEAL_MARK_PUSH_L(a, s, live, is_hdr, gPush, &HealCounts::pushes);
+}
+#endif  // KRAKEN_LOS
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 
@@ -115,12 +163,20 @@ __attribute__((always_inline)) inline bool DeadAtStart(const DomRecord* r, uint6
 }
 #endif  // KRAKEN_DOMAINS
 
-// lock bts on bit k of the bitmap m: the bit's old value.
-__attribute__((always_inline)) inline bool TestAndSet(uint64_t* m, uint64_t k) { return HealBts64(m, k) != 0; }
-
-// The push of a under the record name word rec. Count mode (always without DOMAINS): the count.
-// Mark mode: the mark bit, then this CPU's log under pushfq; cli, or the grey bitmap.
+// The push of a under the record name word rec. Count mode: the count. Mark mode: heal_mark_x64's
+// only (KRAKEN_HEAL_MARK; HealCycleBegin admits no other mark descriptor), with DOMAINS into the set
+// the body chose before its dead tests, the entry {a, rec}.
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+__attribute__((always_inline)) inline void Push(uint64_t a, uint64_t rec, HealMarkSet* set) {
+#else
 __attribute__((always_inline)) inline void Push(uint64_t a, uint64_t rec) {
+#endif
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if ((a & 7) == 0 && gLBase != 0 && a > gLBase && a - gLBase <= gLBytes) {  // an L base: before S's range test
+    PushL(a);
+    return;
+  }
+#endif
   if ((a & 7) != 0 || !(a > gLo && a <= gHi)) {  // a base is 8-aligned: a misaligned word is no base
     Bump(&HealCounts::outside);
     return;
@@ -130,39 +186,11 @@ __attribute__((always_inline)) inline void Push(uint64_t a, uint64_t rec) {
     Bump(&HealCounts::pushes);  // an upper bound on objects: no bases test
     return;
   }
+  KRAKEN_HEAL_MARK_PUSH_SET(a, rec, set, &HealCounts::pushes);  // mark mode with DOMAINS (heal_mark_x64.h)
 #else
   (void)rec;
   KRAKEN_HEAL_MARK_PUSH(a, gPush, &HealCounts::pushes);  // mark mode without DOMAINS: GC_MARKER_TEST=2 only (heal_mark_x64.h)
 #endif
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-  uint64_t k = (a - gLo) / 8;
-  if ((gBases[k / 64] >> (k % 64) & 1) == 0) {
-    Bump(&HealCounts::outside);
-    return;
-  }
-  if (TestAndSet(gMarks, k)) {
-    Bump(&HealCounts::dups);
-    return;
-  }
-  // HealLeaf's body runs with interrupts masked: no migration between this read and the append.
-  // The dense CPU index (Cpu::index, below kMaxCpus = kHealCpus: the MADT walk takes no more CPUs),
-  // one gs load and no call; an index out of range would find no log (the grey bit), never another's.
-  const uint64_t c = readgsdword(offsetof(Cpu, index));
-  HealLogEntry* log = c < kHealCpus ? gLogs[c] : nullptr;
-  uint64_t i = c < kHealCpus ? gLogN[c] : 0;
-  bool logged = log != nullptr && i < gCap;
-  if (logged) {
-    log[i].a = a;
-    log[i].rec = rec;
-    gLogN[c] = i + 1;
-  }
-  if (logged) {
-    Bump(&HealCounts::pushes);
-  } else {
-    TestAndSet(gGrey, k);
-    Bump(&HealCounts::overflow);
-  }
-#endif  // KRAKEN_DOMAINS
 }
 
 }  // namespace
@@ -202,7 +230,12 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
   // The slot must lie in the published heap's bytes [lo, hi) (hi is the allocation end, as in the
   // marker's object-extent test), so a heal can never write outside the heap whatever base and disp are.
   const uint64_t width = kind == 2 ? 16 : 8;
-  if (slot < gLo || slot > gHi || gHi - slot < width) UnitFault(kSlot, ret, "heal: slot outside the heap");
+  // LOS=1: or inside a Live L object's pages (LosSlotOk).
+  if (slot < gLo || slot > gHi || gHi - slot < width)
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+    if (!LosSlotOk(slot, width))
+#endif
+      UnitFault(kSlot, ret, "heal: slot outside the heap");
 #if defined(KRAKEN_HEAL_NEG_PROTO)
   // HEAL_NEG=writes_proto (a negative control that must not build): the heal rewrites a page-table
   // entry of the small-object space S. The page-table writer-site gate (with this NEG defined) must
@@ -237,7 +270,14 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
   __asm__ volatile("movq %%rsp, %0" : "=r"(rsp));
   uint64_t ist = readgsqword(offsetof(Cpu, isr_stack_top));
   bool handler = rsp < ist && rsp >= ist - gIsrStackBytes;
-  const uint64_t start = gStart;
+  // Mark mode: the set for the phase colour, chosen once from a phase load after the one above (so
+  // never older than the colour healed to). Its cycle-start count is every dead test's below and it
+  // is the set the push marks in, so the leaf and the marker test against the same start
+  // (heal_mark_x64.h). No set for the colour: recorded (noset) and a fault, never a dead test against
+  // a start no generation owns. Count mode: the descriptor's start.
+  HealMarkSet* const set = gPush == kHealPushCount ? nullptr : KRAKEN_HEAL_MARK_SET_NOW();
+  if (gPush != kHealPushCount && set == nullptr) UnitFault(kSlot, ret, "heal: no mark set for the phase colour");
+  const uint64_t start = set != nullptr ? KRAKEN_HEAL_MARK_CSTART(set) : gStart;
   if (kind == 2) {
     const uint64_t name = w0, tgt = w1;
     if ((slot & 15) != 0) UnitFault(kSlot, ret, "heal: pair misaligned");
@@ -247,14 +287,14 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
     if (r == nullptr) UnitFault(kSlot, ret, "heal: bad record argument");
     uint64_t a = tgt & ~kColourMask;
 #if defined(KRAKEN_HEAL_NEG) && KRAKEN_HEAL_NEG == 1
-    Push(a, name);  // HEAL_NEG=pair_push_before_dead_test: the push before the dead test
+    Push(a, name, set);  // HEAL_NEG=pair_push_before_dead_test: the push before the dead test
 #endif
     if (DeadAtStart(r, start)) {  // the dead test before anything of tgt
       Bump(&HealCounts::dead_no_write);
       return SccRtPair{name, tgt};
     }
 #if !defined(KRAKEN_HEAL_NEG) || KRAKEN_HEAL_NEG != 1
-    Push(a, name);
+    Push(a, name, set);
 #endif
     uint64_t nlo = a != 0 ? a | good : 0, nhi = name;
     const HealPair old = HealCas128(reinterpret_cast<void*>(slot), tgt, name, nlo, nhi);
@@ -300,7 +340,7 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
       }
     }
   }
-  if (a != 0) Push(a, r_name);
+  if (a != 0) Push(a, r_name, set);
   if (dead) {  // the scoped case under a dead record: the field is not written. The push above is
     // kept: a scope names its record, which keeps the record's objects reachable to the marker even
     // when dead_at_start, unlike a dead pair name (whose target is never read) or ACTING (-> HOME).
@@ -341,6 +381,13 @@ bool HealCycleBegin(const HealCycleDesc& d) {
   // rewritten only once a round has been witnessed (heal_x64.h, HealRoundWitness).
   const uint64_t p = HealLoad64(&gGcPhase);
   if ((p & kPhaseOpen) != 0 || gHealEnds != gHealQuiet) PANIC("heal: cycle begun while open or with no round since the last end");
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  // Mark mode with DOMAINS: heal_mark_x64's descriptor only (the leaf has no other mark mode).
+  if (d.push != kHealPushCount && !KRAKEN_HEAL_MARK_ADMIT(d)) {
+    gHealBeginRefused = gHealBeginRefused + 1;
+    return false;
+  }
+#endif
 #if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
   // The phase word is never NO_CYCLE here (rule C0).
   // A descriptor the phase word cannot serve is refused, counted, and nothing is published (the
@@ -360,16 +407,8 @@ bool HealCycleBegin(const HealCycleDesc& d) {
 #endif
   gLo = d.lo;
   gHi = d.hi;
-  gBases = d.bases;
-  gMarks = d.marks;
-  gGrey = d.grey;
   gStart = d.start;
   gPush = d.push;
-  gCap = d.cap < kHealLogEntries ? d.cap : kHealLogEntries;
-  for (uint64_t c = 0; c < kHealCpus; ++c) {
-    gLogs[c] = d.logs != nullptr ? d.logs[c] : nullptr;  // count mode may give no logs (heal_x64.h)
-    gLogN[c] = 0;
-  }
   for (uint64_t c = 0; c < kHealCpus; ++c) gCntCpu[c].c = HealCounts{};  // no body runs (the witness)
   gCntSpill = HealCounts{};
 #if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
@@ -381,6 +420,17 @@ bool HealCycleBegin(const HealCycleDesc& d) {
 }
 
 uint64_t HealBeginRefusals() { return gHealBeginRefused; }
+
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+bool HealLosSetup(uint64_t lbase, uint64_t lbytes, const uint8_t* state, const LosRecord* rec) {
+  if (gLBase != 0 || lbase == 0 || lbytes == 0 || state == nullptr || rec == nullptr) return false;
+  gLBytes = lbytes;
+  gLState = state;
+  gLRec = rec;
+  gLBase = lbase;  // last: the words are set once gLBase is (the APs start after this)
+  return true;
+}
+#endif
 
 void HealCycleEnd() {
 #if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
@@ -395,8 +445,6 @@ void HealRoundWitness() { gHealQuiet = gHealEnds; }
 #if defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20
 uint64_t HealT20Mixed() { return HealLoad64(&gT20Mixed); }
 #endif
-
-uint64_t HealLogCount(uint64_t c) { return c < kHealCpus ? gLogN[c] : 0; }
 
 namespace {
 // Adds row r into c, each field by one MOV (HealLoad64).

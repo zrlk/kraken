@@ -16,6 +16,9 @@
 #include "runtime_x64.h"   // SccTcb, kSaved*, kThread*
 #include "windows_x64.h"   // kSlotWindowBase, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"           // Load16, rdtsc
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#include "marker_dom_x64.h"  // MarkDomWalk: a walked thread's roots charged to its record, or a victim's not walked
+#endif
 
 extern "C" uint64_t SlotWindowMark();  // ord_x64.asm (domain_x64.cc declares it the same way)
 extern uint64_t gTicksPerSecond;      // stub_x64.cc
@@ -51,9 +54,18 @@ void Max(uint64_t* p, uint64_t v) {
 // One thread's walk (A and B share it). t is stopped and nobody else runs it.
 // A root word: marked (before the term), or only tested after it (late:
 // nothing is pushed into a queue nobody drains).
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+// The record the thread being walked on this CPU charges its roots to (MarkThreadRoots sets it; a walk
+// runs masked on one CPU from its claim to its release, MarkCheckpoint masked too).
+uint64_t gWalkRec[kMaxCpus];
+#endif
 void Root(uint64_t v, bool late) {
   if (!late) {
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    MarkObjectUnder(v, gWalkRec[ThisCpuIndex()]);  // strips the colour; irq-safe
+#else
     MarkObject(v);  // strips the colour; irq-safe
+#endif
     return;
   }
   if (MarkPeek(v) != kTraceUnmarked) return;  // marked, or no heap base (counted there)
@@ -207,7 +219,13 @@ bool MarkRegsOf(const SccTcb* t, SccGcThreadRegs* r) {
   }
 }
 
-int MarkThreadRoots(SccTcb* t, bool late) {
+int MarkThreadRoots(SccTcb* t, bool late) { KRAKEN_CC_ROOTS(t)
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#if !defined(KRAKEN_MARKER_NEG) || KRAKEN_MARKER_NEG != 3  // MARKER_NEG=walker_unmasked: preemptible (its own PANIC is the row's)
+  if ((readrflags() & kRflagsIf) != 0) PANIC("marker: a thread's roots walked with interrupts enabled (its record is per CPU)");
+#endif
+  if (!MarkDomWalk(t, late, &gWalkRec[ThisCpuIndex()])) return 0;  // a victim: none of its roots (the lazy reap)
+#endif
   if (t->saved == kSavedFull) {  // the first dispatch of a never-run thread
     Count(&MarkRootCounts::fresh_args);
     GreySpawnArgs(t, late);
@@ -253,7 +271,7 @@ void MarkStoppedWalk(uint64_t gen) {
     for (const uint64_t until = rdtsc() + gTicksPerSecond / 20; rdtsc() < until;) __asm__ volatile("pause");
 #endif
     Count(&MarkRootCounts::stopped_claimed);
-    MarkThreadRoots(t);  // a refusal is counted; MarkReport PANICs on it
+    KRAKEN_MARK_NEG18_SKIP(t, gen) MarkThreadRoots(t);  // a refusal is counted; MarkReport PANICs on it
     if (!StoppedNow(t)) PANIC("marker: a claimed thread ran during its walk");
     OrdStore64(&t->ckpt, gen);  // release: a dispatch may run t now
     Max(&gRc.max_masked_ticks, rdtsc() - t0);
@@ -288,6 +306,7 @@ void MarkKernelRoots() {
     Count(&MarkRootCounts::line_envs);
     MarkObject(env);
   }
+  KRAKEN_DOM_PUB_TEST_ROOTS();
 }
 
 void MarkScanWait(const SccTcb* t, bool pending, uint64_t seen, uint64_t gen) {
@@ -317,7 +336,7 @@ void MarkFlip(uint64_t gen) {
   MarkBitmapClear();
   KRAKEN_MARK_HEAL_FLIP(gen)  // the heal's rollover, the bitmap bound, PhasePublish (marker_heal_x64.cc)
   Count(&MarkRootCounts::flips);
-  MarkColourClamp(gen); KRAKEN_RECLAIM_SNAPSHOT(gen)  // round A, before PhaseFlip publishes gen; then the candidates
+  KRAKEN_MARK_TW_TIME_ROUND_A(MarkColourClamp(gen)) KRAKEN_RECLAIM_SNAPSHOT(gen)  // round A, before PhaseFlip publishes gen; then the candidates
   MarkKernelRoots();
 }
 
@@ -335,8 +354,8 @@ void MarkCheckpoint(Cpu& c, SccTcb* t) {
 }
 
 void MarkFlipDone(uint64_t gen) {
+  KRAKEN_MARK_HEAL_TAMS(gen) KRAKEN_MARK_TAMS_GAP()  // first: a Place after `h1c` finds the heal's TAMS armed, so it never un-clamps unrecorded
   MarkColourDone(gen);  // `h1c`: Place colours black from here
-  KRAKEN_MARK_HEAL_TAMS(gen)
   MarkKernelRoots();
   uint64_t r = 0, pending = 0;
   for (;; ++r) {
@@ -358,9 +377,9 @@ void MarkFlipDone(uint64_t gen) {
   }
   OrdStore64(&gMarkTerm, gen);  // MarkCheckpoint's late test (the queue is closed already)
   KRAKEN_MARK_HEAL_TERM(gen)
-  Max(&gRc.max_term_rounds, r + 1);
+  Max(&gRc.max_term_rounds, r + 1); KRAKEN_MARK_TW_TIME_ROUNDS(r + 1)
   if (pending != 0) PANIC("marker: a thread was still pending after the last walk before the term");
-  if (!MarkTamsAll(gen)) PANIC("marker: a joined CPU has no TAMS after the termination round");
+  if (!MarkTamsAll(gen)) PANIC("marker: a joined CPU has no TAMS after the termination round"); KRAKEN_MARK_HEAL_TW(gen) KRAKEN_MARK_CENSUS(gen) KRAKEN_CC_TERM(gen)
 }
 
 void MarkRound(Cpu& c) { (void)c; }
@@ -447,9 +466,9 @@ void MarkReport() {
   DisplayString(" roots ");
   DisplayUint64(r.late_roots);
   DisplayString(", late marked ");
-  DisplayUint64(q.late_marked);
+  DisplayUint64(q.late_marked); KRAKEN_MARK_TAMS_GAP_REPORT() KRAKEN_MARK_YOUNG_WINDOW_REPORT() KRAKEN_MARK_NEG18_REPORT()
   DisplayString("\n");
-  KRAKEN_MARK_HEAL_REPORT()
+  KRAKEN_MARK_HEAL_REPORT() KRAKEN_CC_REPORT()
   if (r.walks_refused != 0 || r.regs_refused != 0) PANIC("marker: a root walk was refused");
   if (r.vectors_refused != 0 || r.routine_args != 0) PANIC("marker: a root was skipped (a vector root or a routine argument)");
 }
@@ -461,3 +480,135 @@ MarkRootCounts MarkRootCountsOf() {
   for (uint64_t i = 0; i < sizeof(c) / 8; ++i) dst[i] = OrdLoad64(src + i);
   return c;
 }
+
+#if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS == 2
+// GC_VERIFY_ALLTHREADS=2 (reclaim_x64.cc, the audit): the last MarkFlip's generation (stored before its
+// bitmap clear) and the last term's.
+uint64_t MarkAuditGen() { return OrdLoad64(&gMarkGen); }
+uint64_t MarkAuditTerm() { return OrdLoad64(&gMarkTerm); }
+#endif
+
+#if defined(KRAKEN_MARKER_TAMS_GAP_US) && KRAKEN_MARKER_TAMS_GAP_US
+#if !defined(KRAKEN_HEAL_MARK) || !KRAKEN_HEAL_MARK
+#error "MARKER_TAMS_GAP_US needs the heal's mark mode (build.sh)"
+#endif
+// MARKER_TAMS_GAP_US: the flipper spins between MarkFlipDone's first two statements, unmasked (as its
+// own wait between flips), so the boot CPU's unit thread may run and place in that window. The black
+// arm's count reads the published heal set's TAMS word (heal_mark_x64.h) and writes nothing of it.
+namespace {
+uint64_t gTamsGaps, gTamsGapMaxTicks, gTamsGapBlack, gTamsGapNoSet;  // Xadd64 / Cas64 only
+}  // namespace
+
+void MarkTamsGap() {
+  const uint64_t t0 = rdtsc(), until = t0 + gTicksPerSecond / 1000000 * KRAKEN_MARKER_TAMS_GAP_US;
+  while (rdtsc() < until) __asm__ volatile("pause");
+  Xadd64(&gTamsGaps, 1);
+  const uint64_t d = rdtsc() - t0;
+  for (uint64_t m = OrdLoad64(&gTamsGapMaxTicks); m < d;) {
+    const uint64_t was = Cas64(&gTamsGapMaxTicks, m, d);
+    if (was == m) break;
+    m = was;
+  }
+}
+
+void MarkTamsGapCount() {  // Place's black arm, interrupts masked: HealMarkPlace's own set selection
+  const HealMarkSet* const s = HealMarkSetOfColour(HealLoad64(&gGcPhase) & kColourMask);
+  if (s == nullptr) {
+    Xadd64(&gTamsGapNoSet, 1);
+  } else if (HealLoad64(&s->tams) == 0) {
+    Xadd64(&gTamsGapBlack, 1);
+  }
+}
+
+void MarkTamsGapReport() {
+  DisplayString(", tams gap spins ");
+  DisplayUint64(OrdLoad64(&gTamsGaps));
+  DisplayString(" (max ticks ");
+  DisplayUint64(OrdLoad64(&gTamsGapMaxTicks));
+  DisplayString("), black before heal arm ");
+  DisplayUint64(OrdLoad64(&gTamsGapBlack));
+  DisplayString(", no set ");
+  DisplayUint64(OrdLoad64(&gTamsGapNoSet));
+}
+#endif
+
+#if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 18
+#include "heap_x64.h"  // HeapSBase, HeapMappedBytes, HeapRegionState, kRegAllocated, kBlockBytes
+#ifndef KRAKEN_MARKER_NEG18_GEN
+#define KRAKEN_MARKER_NEG18_GEN 0  // build.sh MARKER_NEG18_GEN: 0 = the run's first claim
+#endif
+namespace {
+uint64_t gNeg18Done, gNeg18Gen, gNeg18Tcb, gNeg18Roots, gNeg18Base, gNeg18Tested;
+
+// t's root words read only (nothing marked, recoloured or counted): the lowest base in a kRegAllocated
+// group (the longest-held, e.g. retain's chain from main), else 0; *n = the heap roots seen. A refused
+// walk reads as none (the real walk counts and reports it).
+uint64_t Neg18AllocatedRoot(const SccTcb* t, uint64_t* n) {
+  *n = 0;
+  SccGcThreadRegs regs = {};
+  if (!MarkRegsOf(t, &regs)) return 0;
+  SccGcRootIter it = {};
+  if (SccGcRootsBegin(&it, t, &regs) != 0) return 0;
+  const uint64_t lo = HeapSBase(), hi = lo + HeapMappedBytes();
+  uint64_t found = 0;
+  SccGcRootLoc loc;
+  for (int r; (r = SccGcRootsNext(&it, &loc)) != 0;) {
+    if (r < 0) return 0;
+    if (r == kSccGcRootsFrame || loc.where == nullptr || loc.tag == 1) continue;
+    if (loc.kind != kSccGcRootSlot && loc.kind != kSccGcRootReg) continue;
+    const uint64_t v = *loc.where;
+    const uint64_t b = (v >> 47) == 0 ? v & ~kColourMask : v;
+    ++*n;
+    if (b >= lo && b < hi && (found == 0 || b < found) && HeapRegionState(b) == kRegAllocated) found = b;
+  }
+  return found;
+}
+
+}  // namespace
+void MarkNeg18Report() {
+  DisplayString(", neg18 skipped generation ");
+  DisplayUint64(OrdLoad64(&gNeg18Gen));
+  DisplayString(" tcb ");
+  DisplayUint64(OrdLoad64(&gNeg18Tcb));
+  DisplayString(" roots ");
+  DisplayUint64(OrdLoad64(&gNeg18Roots));
+  DisplayString(" allocated base ");
+  const uint64_t b = OrdLoad64(&gNeg18Base);
+  DisplayUint64(b);
+  DisplayString(" (group ");
+  DisplayUint64(b != 0 ? (b - HeapSBase()) / kBlockBytes : 0);
+  DisplayString("), claims tested ");
+  DisplayUint64(OrdLoad64(&gNeg18Tested));
+}
+
+bool MarkNeg18Skip(const SccTcb* t, uint64_t gen) {
+  if (OrdLoad64(&gNeg18Done) != 0) return false;
+  uint64_t n = 0, b = 0;
+  if (KRAKEN_MARKER_NEG18_GEN != 0) {
+    if (gen < KRAKEN_MARKER_NEG18_GEN) return false;
+    Xadd64(&gNeg18Tested, 1);
+    b = Neg18AllocatedRoot(t, &n);
+    if (b == 0) return false;
+  }
+  if (Cas64(&gNeg18Done, 0, 1) != 0) return false;
+  OrdStore64(&gNeg18Gen, gen);
+  OrdStore64(&gNeg18Tcb, reinterpret_cast<uint64_t>(t));
+  OrdStore64(&gNeg18Roots, n);
+  OrdStore64(&gNeg18Base, b);
+  // One line, once (the flipper's; it may interleave with another CPU's line): the row needs the skip
+  // even when a later PANIC ends the run before MarkReport.
+  DisplayString("marker: neg18 skipped generation ");
+  DisplayUint64(gen);
+  DisplayString(" tcb ");
+  DisplayUint64(reinterpret_cast<uint64_t>(t));
+  DisplayString(" roots ");
+  DisplayUint64(n);
+  DisplayString(" allocated base ");
+  DisplayUint64(b);
+  DisplayString(" (group ");
+  DisplayUint64(b != 0 ? (b - HeapSBase()) / kBlockBytes : 0);
+  DisplayString(")\n");
+  return true;
+}
+uint64_t MarkNeg18Base() { return OrdLoad64(&gNeg18Base); }
+#endif

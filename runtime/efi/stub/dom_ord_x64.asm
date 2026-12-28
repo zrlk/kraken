@@ -1,13 +1,15 @@
 ; Kraken EFI stub, x86-64: the domain pairs' instructions (DOMAINS, build.sh;
 ; dom_ord_x64.h). Each routine is one side of a pair whole: the locked
 ; read-modify-write and the reads after it that the pair needs are in the
-; same routine. Where an argument also orders one routine against another
+; same routine, or in the C reader it calls after the locked write
+; (DomOverBudget, dom_alloc_x64.cc, the one brake sum). Where an argument also orders one routine against another
 ; (newDomain's hdr store before its push; step 4's DEAD stores before the
 ; cycle-count read; the kill's stamp and fence before its list reads), it
 ; rests on the calls being made in program order: each routine is in a
 ; separately assembled object, called, never inlined. Assembled for every DOMAINS image. System V (KRAKEN_SCC_ABI):
-; arguments in rdi, rsi, rdx, rcx; the result in rax; only rax, rcx, rdx,
-; rsi, r8 and the argument registers are changed, all caller-saved.
+; arguments in rdi, rsi, rdx, rcx; the result in rax; only System V
+; caller-saved registers are changed (DomOverBudget, a C function, may
+; change any of them).
 ;
 ; Intel SDM Vol. 3A (253668-090US):
 ; - An aligned quadword access is atomic (SDM §11.1.1). Every word here
@@ -23,9 +25,8 @@
 ;   least one reads the other's write.
 ; - Writes are not reordered with other writes (SDM §11.2.2).
 ;
-; Record words (domain_x64.h static_asserts): hdr 0, parent 16, budget 32,
-; children 40, sibling 48, alloc[0] 128, alloc[1] 136, reserved 144,
-; charge_last 160. The state is hdr bits 7:0; ALIVE is 1.
+; Record words (domain_x64.h static_asserts): hdr 0, parent 16, reserved 144.
+; The state is hdr bits 7:0; ALIVE is 1.
 
         bits    64
         default rel
@@ -46,37 +47,12 @@
         global DomXchg64
         global DomLoad16
         global DomStore16
+        extern DomOverBudget
 
 %define REC_HDR         0
 %define REC_PARENT      16
-%define REC_BUDGET      32
-%define REC_ALLOC0      128
-%define REC_ALLOC1      136
 %define REC_RESERVED    144
-%define REC_CHARGE_LAST 160
 %define DOM_ALIVE       1
-
-; OVER_TEST: rdi = a record. ecx := 1 if brake sum + reserved > budget,
-; else 0; brake sum = charge_last + alloc[0] + alloc[1] (mod 2^64). Reads
-; budget, the brake sum's words and reserved, one MOV each. Changes rcx,
-; rdx, r8.
-%macro OVER_TEST 0
-  mov r8, [rdi + REC_BUDGET]
-  mov rcx, [rdi + REC_CHARGE_LAST]
-  add rcx, [rdi + REC_ALLOC0]
-  add rcx, [rdi + REC_ALLOC1]
-  mov rdx, [rdi + REC_RESERVED]
-  cmp rcx, r8
-  ja %%over                     ; brake sum > budget
-  sub r8, rcx
-  cmp rdx, r8
-  ja %%over                     ; reserved > budget - brake sum
-  xor ecx, ecx
-  jmp %%done
-%%over:
-  mov ecx, 1
-%%done:
-%endmacro
 
 ; DomPushChild(rdi: &head, rsi: name, rdx: &sibling): pushes name on the
 ; list at head: sibling := head, then LOCK CMPXCHG head from that value to
@@ -109,16 +85,19 @@ DomPushChildTest:
 ; *r (*r := the value read), 1 if reserved(p) went from *r to *r + n and
 ; the re-test passed, 2 if it went and the re-test failed (brake sum +
 ; reserved > budget, read after the CMPXCHG). One LOCK CMPXCHG on
-; reserved, then OVER_TEST. With Admit's locked add of alloc[e] then its
-; re-test (DomAdmitAdd), at least one of the two sees the other's write
+; reserved, then the call of DomOverBudget(p), whose reads follow it. With
+; Admit's locked add of an alloc word or held then its re-test
+; (DomAdmitAdd), at least one of the two sees the other's write
 ; (SDM §11.2.2).
 DomReserveCommit:
   mov rax, [rsi]
   lea rcx, [rax + rdx]
   lock cmpxchg [rdi + REC_RESERVED], rcx
   jnz .lost
-  OVER_TEST
-  lea eax, [rcx + 1]
+  sub rsp, 8                    ; rsp 16-aligned at the call (8 mod 16 at entry)
+  call DomOverBudget            ; rdi = p
+  add rsp, 8
+  inc eax
   ret
 .lost:
   mov [rsi], rax
@@ -127,13 +106,12 @@ DomReserveCommit:
 
 ; DomAdmitAdd(rdi: r, rsi: w, rdx: delta) -> 1 if brake sum + reserved >
 ; budget for r, read after the add, else 0. LOCK XADD delta to the
-; quadword at w (one of r's alloc words), then OVER_TEST. The other side
-; of DomReserveCommit's pair.
+; quadword at w (one of r's alloc words, or held), then the tail jump to
+; DomOverBudget(r), whose reads follow it. The other side of
+; DomReserveCommit's pair.
 DomAdmitAdd:
   lock xadd [rsi], rdx
-  OVER_TEST
-  mov eax, ecx
-  ret
+  jmp DomOverBudget             ; rdi = r
 
 ; DomGiveRetest(rdi: &parent, rsi: name, rdx: bound) -> 0 if every record
 ; on the parent chain from name is ALIVE, 1 if one is not, 2 if the chain

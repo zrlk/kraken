@@ -653,15 +653,35 @@ void (*gDomKillPreStep3Hook)(DomRecord* d) = nullptr;
 #endif
 
 uint64_t DomCycleStarts() { return OrdLoad64(&gDomCycleStarts); }
-void DomCycleBegin() { DomCycleBeginStart(&gDomCycleStarts); }
-uint64_t DomCycleBeginRead() { return DomCycleBeginStart(&gDomCycleStarts); }
+// One cycle driver at a time: a begin while a cycle is in progress (ends behind starts) would let the
+// deferred stack free (DomCycleEndedSince) see another cycle's end as this one's, and free a stack
+// this cycle may still walk. So a begin PANICs unless every begun cycle has ended, and an end PANICs
+// unless a cycle is in progress. Plain loads: the image's one driver is the only writer.
+namespace {
+void DomCycleBeginCheck() {
+#if !(defined(KRAKEN_DOM_CYCLE_NEG) && KRAKEN_DOM_CYCLE_NEG == 1)  // DOM_CYCLE_NEG=overlap: the check is not made
+  if (OrdLoad64(&gDomCycleEnds) != OrdLoad64(&gDomCycleStarts)) PANIC("domains: a cycle begun while one is in progress");
+#endif
+}
+}  // namespace
+void DomCycleBegin() {
+  DomCycleBeginCheck();
+  DomCycleBeginStart(&gDomCycleStarts);
+}
+uint64_t DomCycleBeginRead() {
+  DomCycleBeginCheck();
+  return DomCycleBeginStart(&gDomCycleStarts);
+}
 /* The cycle-end count and its test (the deferred stack free, thread_x64.cc):
    a cycle's reads of the stacks come before its LOCK XADD of the count, and
    the free's writes come after its read of the count (one MOV): reads are
    not reordered with a later locked instruction, and writes are
    not reordered with older reads, so a free that sees the count
    never overtakes the cycle's reads. */
-void DomCycleEnd() { DomXadd64(&gDomCycleEnds, 1); }
+void DomCycleEnd() {
+  if (OrdLoad64(&gDomCycleEnds) >= OrdLoad64(&gDomCycleStarts)) PANIC("domains: a cycle ended with none in progress");
+  DomXadd64(&gDomCycleEnds, 1);
+}
 bool DomCycleEndedSince(uint64_t starts) { return OrdLoad64(&gDomCycleEnds) >= starts; }
 
 DomResult DomKill(DomRecord* auth, DomRecord* d, SccTcb* self) {
@@ -1240,7 +1260,7 @@ void DomThreadReport() {
 }
 
 #if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
-/* DOMAINS K6b (domain_x64.h): at the file's end, so that no line moves. */
+/* The give mutex and tree queries for device memory (domain_x64.h). */
 void DomK6Lock() { GiveLock(); }
 void DomK6Unlock() { GiveUnlock(); }
 bool DomK6InSubtree(const DomRecord* d, uint64_t name) { return name != 0 && AncestorOrSelf(d, At(name)); }
@@ -1282,7 +1302,7 @@ uint64_t DomRecordName(uint64_t index) {
 #endif
 
 #if defined(KRAKEN_DOM_RECLAIM) && KRAKEN_DOM_RECLAIM
-/* K7-free-a (domain_x64.h, DomRecordReclaim): at the file's end, so that no line moves. */
+/* Record reclaim (domain_x64.h, DomRecordReclaim). */
 // Where the r7 queue's kill and device return of a device-naming record will
 // run; until it exists, reclaiming such a record is a PANIC.
 #ifndef KRAKEN_DOM_RECLAIM_R7

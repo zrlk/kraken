@@ -61,6 +61,7 @@
 #define KRAKEN_EFI_MARK_X64_H_
 
 #include <stdint.h>  // clang's own header
+#include "closure_check_x64.h"  // the closure-check lever's tokens (empty without GC_CLOSURE_CHECK)
 
 struct Cpu;     // x64.h
 struct SccTcb;  // runtime_x64.h
@@ -87,7 +88,7 @@ struct MarkColourCounts {
 };
 void MarkColourInit();                // MarkBitmapInit: the young-group stamps
 void MarkColourClamp(uint64_t gen);   // MarkFlip: gMarkClamp := gen, then round A
-void MarkColourDone(uint64_t gen);    // MarkFlipDone's first statement: gMarkDone := gen (`h1c`)
+void MarkColourDone(uint64_t gen);    // MarkFlipDone, right after the heal's TAMS arm: gMarkDone := gen (`h1c`)
 void MarkColourRound();               // one termination round (CpuRound of MarkRound's handler)
 bool MarkYoung(uint64_t hdr);         // the untrusted young test (O-e mirror)
 uint64_t MarkCycleGen();              // gMarkClamp: the cycle's generation from MarkFlip on
@@ -104,7 +105,7 @@ struct SccGcThreadRegs;      // gctab_x64.h
 uint64_t MarkHealColourOf(uint64_t gen);  // generation gen's marking colour: bit 44 + gen mod 3
 void MarkHealInit();                      // MarkBitmapInit: the drained-grey bitmap
 void MarkHealFlip(uint64_t gen);          // MarkFlip: the term check, the rollover, the bind, PhasePublish
-void MarkHealTams(uint64_t gen);          // MarkFlipDone at h1c: HealMarkTams(gen + 1)
+void MarkHealTams(uint64_t gen);          // MarkFlipDone, just before h1c: HealMarkTams(gen + 1)
 void MarkHealDrain();                     // each termination round: the set's logs and grey bits
 void MarkHealTerm(uint64_t gen);          // at the term: the heal's push total kept, the census
 void MarkHealField(uint64_t* p, uint64_t v, TraceResult r);           // Scan: (a), the field CAS
@@ -155,6 +156,195 @@ void HealMarkPlace();  // heal_mark_x64.h
 #define KRAKEN_MARK_SCAN_WAIT(t, pending, seen, gen)
 #define KRAKEN_MARK_REPORT()
 #define KRAKEN_MARK_BITS_GUARD gMarkBits
+#endif
+
+// The marker-vs-heal TAMS tripwire at the term (marker_heal_x64.cc; the heal's mark mode only): each
+// joined CPU's TAMS block, and every group the marker stamped young, read against the heal's young
+// table. A disagreement that leaves a marker-young object heal-old refuses the cycle (the heal gate).
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+void MarkHealTw(uint64_t gen);
+void MarkHealTwReport();
+uint64_t MarkGroupGenOf(uint64_t g);  // marker_colour_x64.cc: the generation group g was stamped young in
+#define KRAKEN_MARK_HEAL_TW(gen) MarkHealTw(gen);
+#define KRAKEN_MARK_HEAL_TW_REPORT() MarkHealTwReport();
+#else
+#define KRAKEN_MARK_HEAL_TW(gen)
+#define KRAKEN_MARK_HEAL_TW_REPORT()
+#endif
+
+// HEAL_TAG_PERIOD=N (build.sh, -tagpN; the heal's mark mode): the young tags repeat every N generations.
+// After each rollover the marker counts ythr words that already carry the new generation's tag (the
+// rollover's sweep must leave none), and the marker heal line adds the counts (marker_heal_x64.cc).
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && defined(KRAKEN_HEAL_TAG_PERIOD) && KRAKEN_HEAL_TAG_PERIOD
+void MarkHealTagAlias(uint64_t gen);
+void MarkHealTagReport();
+#define KRAKEN_MARK_HEAL_TAG_ALIAS(gen) MarkHealTagAlias(gen);
+#define KRAKEN_MARK_HEAL_TAG_REPORT() MarkHealTagReport();
+#else
+#define KRAKEN_MARK_HEAL_TAG_ALIAS(gen)
+#define KRAKEN_MARK_HEAL_TAG_REPORT()
+#endif
+
+// MARKER_TAMS_GAP_US=N (build.sh, -tamsgapN; the marker's test image with the heal's mark mode): a
+// test knob. MarkFlipDone spins N us on the flipper between its first two statements (marker_roots_x64.cc),
+// and Place's black arm counts a Place that finds the published heal set's TAMS not yet armed; the marker
+// line reports both. Empty otherwise, so every other image is unchanged.
+#if defined(KRAKEN_MARKER_TAMS_GAP_US) && KRAKEN_MARKER_TAMS_GAP_US
+void MarkTamsGap();
+void MarkTamsGapCount();
+void MarkTamsGapReport();
+#define KRAKEN_MARK_TAMS_GAP() MarkTamsGap();
+#define KRAKEN_MARK_TAMS_GAP_COUNT() MarkTamsGapCount();
+#define KRAKEN_MARK_TAMS_GAP_REPORT() MarkTamsGapReport();
+#else
+#define KRAKEN_MARK_TAMS_GAP()
+#define KRAKEN_MARK_TAMS_GAP_COUNT()
+#define KRAKEN_MARK_TAMS_GAP_REPORT()
+#endif
+
+// MARKER_CENSUS=1 (build.sh, -mkcen; the marker's test image with the heal's mark mode and PHASE_HS): two
+// untrusted detectors for the trusted review's per-CPU young record and young-from-start window.
+// - The young window, at MarkNewGroup (marker_colour_x64.cc): a group taken while the heal's published set is armed
+//   (its tams != 0: the heal stamps the group young) by a CPU with no TAMS record of its own for the
+//   cycle (the marker does not) must come from a grey Place (grey_held: the object is pushed, an
+//   over-mark). Otherwise counted: `young window not grey` on the colour line.
+// - The young record, at the term after the tripwire (marker_heal_x64.cc): each joined CPU's heal record classed by its
+//   end state (read order: block_start, the heal's block, its young word, then cur): recorded, young
+//   from start, no block, stale (a stale tag, the CPU elsewhere: a legal skip), stale live (a stale tag
+//   while the CPU still bumps in that block: the record lost), not placed (no heal TAMS record for the
+//   armed generation). On the heal line, after the tripwire.
+// young window not grey and stale live feed the heal gate (reclaim's word 15): the cycle is refused.
+// MARKER_NEG=skip_tams_if_pending (19): Place's black arm makes no TAMS record (the round's still does).
+#if defined(KRAKEN_MARKER_CENSUS) && KRAKEN_MARKER_CENSUS
+void MarkYoungWindowCheck(uint64_t tams_gen, uint64_t grey_held, uint64_t k);
+void MarkYoungWindowReport();
+void MarkCensus(uint64_t gen);
+void MarkCensusReport();
+uint64_t MarkCensusGate();
+#define KRAKEN_MARK_YOUNG_WINDOW_CHECK(tams_gen, grey_held, k) MarkYoungWindowCheck(tams_gen, grey_held, k);
+#define KRAKEN_MARK_YOUNG_WINDOW_REPORT() MarkYoungWindowReport();
+#define KRAKEN_MARK_CENSUS(gen) MarkCensus(gen);
+#define KRAKEN_MARK_CENSUS_REPORT() MarkCensusReport();
+#define KRAKEN_MARK_CENSUS_GATE_ADD + MarkCensusGate()
+#else
+#define KRAKEN_MARK_YOUNG_WINDOW_CHECK(tams_gen, grey_held, k)
+#define KRAKEN_MARK_YOUNG_WINDOW_REPORT()
+#define KRAKEN_MARK_CENSUS(gen)
+#define KRAKEN_MARK_CENSUS_REPORT()
+#define KRAKEN_MARK_CENSUS_GATE_ADD
+#endif
+#if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 19
+#define KRAKEN_MARK_NEG19_SKIP(from_round) if (from_round)
+#else
+#define KRAKEN_MARK_NEG19_SKIP(from_round)
+#endif
+// MARKER_NEG=skip_one_walk (18; build.sh -mkneg18): one stopped claim is not walked, though its ckpt
+// still advances to the generation (marker_roots_x64.cc MarkStoppedWalk). Without MARKER_NEG18_GEN, the
+// run's first claim; with MARKER_NEG18_GEN=K (-mkneg18gK), the first claim at a generation >= K whose
+// roots hold a base in a kRegAllocated group (a reclaim candidate). A test build. The closure-check
+// lever's coverage (cause C) detects the walk breach; reclaim's release-time oracle veto
+// (reclaim_x64.cc) catches a reference the skip hid only if it is still live at the release. The run's
+// first claim on lvbloop hid none (the unit thread at generation 2).
+#if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 18
+bool MarkNeg18Skip(const SccTcb* t, uint64_t gen);  // marker_roots_x64.cc
+void MarkNeg18Report();  // the marker line's tail
+#define KRAKEN_MARK_NEG18_REPORT() MarkNeg18Report();
+uint64_t MarkNeg18Base();  // the skipped walk's allocated-group base (0: none yet, or MARKER_NEG18_GEN unset)
+#define KRAKEN_MARK_NEG18_SKIP(t, gen) if (!MarkNeg18Skip(t, gen))
+#else
+#define KRAKEN_MARK_NEG18_SKIP(t, gen)
+#define KRAKEN_MARK_NEG18_REPORT()
+#endif
+
+// MARKER_NEG18_GEN (mark_x64.h): the skipped walk's group, followed. Listed: the generation whose dead
+// list took it (0: none). Its release after the oracle passed it PANICs: a hole if the unit still holds
+// the object (the row's unit, retain, holds its chain to the end), else a benign late death (other units).
+// An oracle veto first names the vetoed group and whether it is the hidden one, so a caught row is tied
+// to the skip by the serial, not by a control.
+#if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 18 && defined(KRAKEN_EFI_HEAP_X64_H_)
+inline uint64_t gNeg18Listed;  // reclaim_x64.cc only (gLock)
+inline bool Neg18In(uint64_t g, uint64_t e) {
+  const uint64_t b = MarkNeg18Base();
+  if (b == 0) return false;
+  const uint64_t x = (b - HeapSBase()) / kBlockBytes;  // heap_x64.h: the includer (reclaim_x64.cc)
+  return x >= g && x < e;
+}
+#define KRAKEN_RECLAIM_NEG18_LISTED(g, e, gen) if (Neg18In(g, e)) gNeg18Listed = gen;
+#define KRAKEN_RECLAIM_NEG18_RELEASE(g, e) \
+  if (Neg18In(g, e)) PANIC("reclaim: neg18's hidden group released, the oracle passing it");
+#define KRAKEN_RECLAIM_NEG18_VETO(g, e, m) \
+  if ((m) != 0) { \
+    DisplayString("reclaim: neg18 veto group "); DisplayUint64(g); \
+    DisplayString(Neg18In(g, e) ? " (the hidden group)\n" : " (not the hidden group)\n"); \
+  }
+#define KRAKEN_RECLAIM_NEG18_REPORT() \
+  DisplayString("reclaim: neg18 listed "); DisplayUint64(OrdLoad64(&gNeg18Listed)); DisplayString("\n");
+#else
+#define KRAKEN_RECLAIM_NEG18_VETO(g, e, m)
+#define KRAKEN_RECLAIM_NEG18_LISTED(g, e, gen)
+#define KRAKEN_RECLAIM_NEG18_RELEASE(g, e)
+#define KRAKEN_RECLAIM_NEG18_REPORT()
+#endif
+// ALLOC_FAST_COLOURS on the marker's test image (marker_colour_x64.cc, at the end): the clamp check
+// at a termination round, a hook on an existing line, and its report line.
+#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS && defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+void MarkClampLost(bool clamped);
+void MarkClampLostReport();
+#define KRAKEN_MARK_CLAMP_LOST(clamped) MarkClampLost(clamped);
+#define KRAKEN_MARK_CLAMP_REPORT() MarkClampLostReport();
+#else
+#define KRAKEN_MARK_CLAMP_LOST(clamped)
+#define KRAKEN_MARK_CLAMP_REPORT()
+#endif
+
+// MARK_TW_TIME=1 (build.sh, -twt; the heal's mark mode; a diagnostic knob, never in a gate image): the
+// marker TSC-times the tripwire (MarkHealTw), the whole HealMarkRollover call (Round, the tag sweep and the
+// idle set's two bitmaps), an untrusted load-only twin of the tag sweep, round A (MarkColourClamp: the twin
+// of the rollover's Round), MarkHealFlip's gGreyDone zeroing, MarkHealDrain's grey scan per termination
+// round, the census's marks scan and the generation (flip to flip), and records per generation the
+// termination rounds, the drained grey bits and the live bytes at the term. One "marker tw time" line
+// follows the marker heal line (marker_heal_x64.cc). Every hook sits on an existing line and is empty (or
+// the plain statement) otherwise, so every other image is unchanged.
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && defined(KRAKEN_MARK_TW_TIME) && KRAKEN_MARK_TW_TIME
+enum MarkTwSeries : uint32_t {
+  kTwTripwire, kTwRollover, kTwSweepTwin, kTwRoundA, kTwGreyDone, kTwDrainGrey, kTwCensus, kTwGeneration,
+  kTwRounds, kTwGrey, kTwLive, kTwSeries
+};
+void MarkHealTwTimed(uint64_t gen);
+uint64_t MarkTwTimeStart();
+void MarkTwTimeEnd(uint32_t series, uint64_t t0);
+void MarkTwTimeAdd(uint32_t series, uint64_t v);
+void MarkTwTimeSweepTwin(uint64_t gen);
+void MarkTwTimeFlip();
+void MarkTwTimeFlipDone();
+void MarkTwTimeTerm();
+void MarkTwTimeTermDone(uint64_t rounds);
+void MarkTwTimeStage(uint32_t series, uint64_t t0);
+void MarkTwTimeReport();
+#undef KRAKEN_MARK_HEAL_TW
+#define KRAKEN_MARK_HEAL_TW(gen) MarkHealTwTimed(gen);
+#define KRAKEN_MARK_TW_TIME_CALL(series, ...) { const uint64_t tw_t0_ = MarkTwTimeStart(); __VA_ARGS__; MarkTwTimeEnd(series, tw_t0_); }
+#define KRAKEN_MARK_TW_TIME_ROLLOVER(...) { const uint64_t tw_t0_ = MarkTwTimeStart(); __VA_ARGS__; MarkTwTimeFlipDone(); MarkTwTimeEnd(kTwRollover, tw_t0_); }
+#define KRAKEN_MARK_TW_TIME_ROUND_A(...) KRAKEN_MARK_TW_TIME_CALL(kTwRoundA, __VA_ARGS__)
+#define KRAKEN_MARK_TW_TIME_GREYDONE(...) KRAKEN_MARK_TW_TIME_CALL(kTwGreyDone, __VA_ARGS__)
+#define KRAKEN_MARK_TW_TIME_TWIN(gen) MarkTwTimeSweepTwin(gen);
+#define KRAKEN_MARK_TW_TIME_BEGIN() const uint64_t tw_t0_ = MarkTwTimeStart();
+#define KRAKEN_MARK_TW_TIME_END(series) MarkTwTimeStage(series, tw_t0_);
+#define KRAKEN_MARK_TW_TIME_FLIP() MarkTwTimeFlip();
+#define KRAKEN_MARK_TW_TIME_TERM() MarkTwTimeTerm();
+#define KRAKEN_MARK_TW_TIME_ROUNDS(n) MarkTwTimeTermDone(n);
+#define KRAKEN_MARK_TW_TIME_REPORT() MarkTwTimeReport();
+#else
+#define KRAKEN_MARK_TW_TIME_ROLLOVER(...) __VA_ARGS__;
+#define KRAKEN_MARK_TW_TIME_ROUND_A(...) __VA_ARGS__;
+#define KRAKEN_MARK_TW_TIME_GREYDONE(...) __VA_ARGS__
+#define KRAKEN_MARK_TW_TIME_TWIN(gen)
+#define KRAKEN_MARK_TW_TIME_BEGIN()
+#define KRAKEN_MARK_TW_TIME_END(series)
+#define KRAKEN_MARK_TW_TIME_FLIP()
+#define KRAKEN_MARK_TW_TIME_TERM()
+#define KRAKEN_MARK_TW_TIME_ROUNDS(n)
+#define KRAKEN_MARK_TW_TIME_REPORT()
 #endif
 
 #endif  // KRAKEN_EFI_MARK_X64_H_

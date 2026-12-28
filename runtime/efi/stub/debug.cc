@@ -5,7 +5,7 @@
 
 #if defined(__x86_64__)
 #include "x64.h"
-#include "ord_x64.h"  // CasTry32, OrdLoad32, SpinRelease32, IrqSaveCli, IrqRestore: the serial lock
+#include "ord_x64.h"  // CasTry32, OrdLoad32/OrdStore32, SpinRelease32, IrqSaveCli, IrqRestore: the console hold
 #endif
 
 #if defined(__x86_64__)
@@ -16,22 +16,47 @@ static void SerialPutByte(uint8_t b) {
   outb(0x3f8, b);
 }
 
-/* The serial port's owner: 0 when free, else the owning CPU's initial APIC
-   ID plus one (CPUID leaf 1, so that it works before the per-CPU records
-   exist). Held for a frame and for each DisplayChars call's bytes, with
-   interrupts masked, so that a frame is never split. A CPU that already
-   owns it (a fault or PANIC while it sends) goes on without waiting. */
+/* The console's owner: 0 when free, else the owning CPU's APIC ID plus one.
+   Held for a frame and for each DisplayChars call's bytes (the screen's
+   glyphs and the port's), with interrupts masked, so that neither a frame
+   nor a call's text is split or interleaved with another CPU's. A CPU that
+   already owns it (a fault or PANIC while it sends) goes on without
+   waiting. Panic takes it and never gives it back (below). */
 static uint32_t gSerialOwner = 0;
 struct SerialHold {
   bool taken;
   bool interrupts_were_on;
 };
+/* This CPU's whole APIC ID, as ThisApicId (stub_x64.cc) finds it: CPUID
+   leaf 0BH's EDX (32 bits, so x2APIC IDs above 255 do not alias) when leaf
+   0BH exists, otherwise CPUID.01H:EBX[31:24]. By CPUID alone, so that it
+   works before the per-CPU records exist; which leaf to read is the same on
+   every CPU and found once (a race only finds it twice). One CPUID per call
+   after the first, as before. */
+static uint32_t gSerialIdLeaf = 0;  // 0 not yet found, else 0x1 or 0xB
+static uint32_t SerialOwnerId() {
+  uint32_t a, b, c, d;
+  uint32_t leaf = OrdLoad32(&gSerialIdLeaf);
+  if (leaf == 0) {
+    leaf = 0x1;
+    __cpuid(0, a, b, c, d);
+    if (a >= 0xB) {
+      __cpuid_count(0xB, 0, a, b, c, d);
+      if (b != 0) leaf = 0xB;
+    }
+    OrdStore32(&gSerialIdLeaf, leaf);
+  }
+  if (leaf == 0xB) {
+    __cpuid_count(0xB, 0, a, b, c, d);
+    return d;
+  }
+  __cpuid(1, a, b, c, d);
+  return b >> 24;
+}
 // The instructions are ord_x64.asm's: CLI; LOCK CMPXCHG 0 -> token; MOV 0.
 static SerialHold SerialAcquire() {
   bool on = (IrqSaveCli() & 0x200) != 0;
-  uint32_t a, b, c, d;
-  __cpuid(1, a, b, c, d);
-  uint32_t me = (b >> 24) + 1;
+  uint32_t me = SerialOwnerId() + 1;
   if (OrdLoad32(&gSerialOwner) == me) return {false, on};
   while (CasTry32(&gSerialOwner, me) != 0) cpu_relax();
   return {true, on};
@@ -212,6 +237,12 @@ uint32_t PlotCharacter(uint32_t ox, uint32_t oy, uint32_t c, uint32_t fg,
 }
 
 void DisplayClear(uint32_t scale) {
+#if defined(__x86_64__)
+  // Under the console hold, like the glyphs: a selftest's summary page can
+  // clear with the APs up, and a cursor reset must not land inside another
+  // CPU's line (or a PANIC's).
+  SerialHold h = SerialAcquire();
+#endif
 #ifdef KRAKEN_FB_SELFTEST
   if (!fb_selftest_started)
 #endif
@@ -221,6 +252,9 @@ void DisplayClear(uint32_t scale) {
   gCursorX = 0;
   gCursorY = 0;
   gScale = scale == 0 ? 1 : scale;
+#if defined(__x86_64__)
+  SerialRelease(h);
+#endif
 }
 
 uint32_t DisplayRows(uint32_t scale) { return video_vres / (16 * (scale == 0 ? 1 : scale)); }
@@ -366,16 +400,32 @@ static void NewLine() {
   ClearTextLine(gCursorY);
 }
 
+static void ScreenCharsHeld(const char* st, uint64_t n);
+
 void DisplayChars(const char* st, uint64_t n) {
-  ScreenChars(st, n);
 #if defined(__x86_64__)
   SerialHold h = SerialAcquire();
+  ScreenCharsHeld(st, n);
   for (uint64_t i = 0; i < n; ++i) SerialPutc(st[i]);
   SerialRelease(h);
+#else
+  ScreenCharsHeld(st, n);
 #endif
 }
 
 void ScreenChars(const char* st, uint64_t n) {
+#if defined(__x86_64__)
+  SerialHold h = SerialAcquire();
+  ScreenCharsHeld(st, n);
+  SerialRelease(h);
+#else
+  ScreenCharsHeld(st, n);
+#endif
+}
+
+/* The glyphs, at the cursor (gCursorX, gCursorY): on x64 under the console
+   hold, which orders the cursor's updates between CPUs. */
+static void ScreenCharsHeld(const char* st, uint64_t n) {
   const char* end = st + n;
   while (st < end) {
     char c = st[0];
@@ -460,6 +510,19 @@ void Panic(const char* msg) {
   // First, so that no interrupt handler runs (and draws, or re-arms the
   // timer) while the message is written or afterwards.
   disable_interrupts();
+#if defined(__x86_64__)
+  // Then the console, kept for good: the banner and the message are two
+  // DisplayString calls, and another CPU that printed between them (each
+  // call takes and gives back the hold) would split the PANIC from its
+  // message on the screen and the port. Holding it, this CPU's two calls
+  // take it again as its owner (taken false), so their SerialRelease gives
+  // nothing back, and its IrqRestore keeps interrupts masked (they were off
+  // when it was taken). Every other CPU's print, frame or PANIC then spins
+  // in SerialAcquire, interrupts masked, for ever: nothing follows the PANIC
+  // on the console, not even a unit's exit frame, and a second PANIC is
+  // silent (as before, it never returned).
+  (void)SerialAcquire();
+#endif
   DisplayString("*** *** *** PANIC *** *** *** ");
   DisplayString(msg);
   for(;;) cpu_relax();

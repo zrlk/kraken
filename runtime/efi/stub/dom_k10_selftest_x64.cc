@@ -249,7 +249,7 @@ DomKRes g7Res = {7, 7};
 
 // ---- K10b-1: build (t6) ----
 using AllocFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t, uint64_t);
-uint64_t Alloc0(const DomRecord* r) { return Load(&r->alloc[0]) + Load(&r->alloc[1]); }
+uint64_t Alloc0(const DomRecord* r) { return Load(&r->alloc[0]) + Load(&r->alloc[1]) + Load(&r->held); }
 uint32_t Depth(SccTcb* t) { return DomBuildDepth(t); }
 // A plain spawn (no stand-in: the spawner's own HOME and chain decide).
 SccTcb* PlainSpawn(KRAKEN_SCC_ABI void (*f)(uint64_t), uint64_t arg) {

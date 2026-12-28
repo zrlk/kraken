@@ -11,7 +11,7 @@
 #include "windows_x64.h"  // kSlotWindowBase, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"
 #include "ord_x64.h"  // SpinAcquire32, SpinRelease32: the defer lock; IrqSaveCli, IrqRestore; OrdLoad64
-#include "ord_cpu_x64.h"  // IrqDisable, IdleStiHltCli, IrqWindow
+#include "ord_cpu_x64.h"  // IrqDisable, IdleStiHltCli, IrqWindow, TlbGateSelf
 #include "smp_ord_x64.h"  // Xadd64, Xchg64, Cas64, OrdStore64; the counted defer lock
 #include "stat_x64.h"  // the per-CPU statistics
 #include "rseq_x64.h"  // gRseqTab: the drive skips windows; KRAKEN_RSEQ_TEST_PREEMPTED
@@ -424,11 +424,11 @@ bool DrainApply(Cpu& c, SccTcb* t) {
   ArmSlice(c);
   t->state = kThreadRunning;
   SavedContext how = t->saved; KRAKEN_DRIVE_DISPATCH(c, t, how);
-  t->saved = kSavedNone;
+  t->saved = kSavedNone; KRAKEN_WAIT_RESUME(c, t, how)
   if (how == kSavedAtCall || how == kSavedAtYield) {
     // A thread that blocked in park takes its permit now, the rest of
     // park's work; a yield at a routine's return takes nothing.
-    if (how == kSavedAtCall) ParkTake(c, t);
+    if (how == kSavedAtCall) ParkTake(c, t); KRAKEN_WAIT_PERMIT(t)
 #if KRAKEN_THREAD_NEG == 1
     ThreadResumeAtCallSkipR12();
 #else
@@ -670,8 +670,15 @@ KRAKEN_SCC_ABI int64_t SccRtSpawnFlags(uint64_t tcb, uint64_t flags, uint64_t co
    preempted, not even one that runs on the thread's stack: slot 4's and
    the leaf entries). Elsewhere: inside a routine on the kernel stack, the
    reschedule flag makes its return yield; kernel code on the thread's
-   stack is short, and the timer tries again kRetryUs later. */
+   stack is short, and the timer tries again kRetryUs later. First, before
+   any return, rule L's gate (TlbGateSelf): every interrupt's end is a flush
+   point, so a laggard's wake (TlbLaggards, x64.h) bounds a tag's wait on a
+   CPU whose one thread runs with no tick. tlb_seen's bit 63 is clear here:
+   an interrupt that woke the idle wait ran the idle exit at its entry. */
 extern "C" void ThreadPreemptCheck(const uint64_t* frame, uint64_t work KRAKEN_DRIVE_RBP_PARAM) {
+#ifndef KRAKEN_TLB_NEG_no_tlb_bound  // TLB_NEG=no_tlb_bound (build.sh; TLB_SELFTEST=3 only): no gate here
+  TlbGateSelf();
+#endif
   Cpu& c = ThisCpu();
   SccTcb* t = c.current;
   if (t == nullptr || t->state != kThreadRunning) return; KRAKEN_STOP_POINT_A(c, t, frame) KRAKEN_PHASE_RF_NOCHARGE(c)  // idle, or no thread yet
@@ -817,7 +824,7 @@ KRAKEN_SCC_ABI uint64_t SccRtAllocTcb(uint64_t h, uint64_t k) {
   uint64_t ret = UnitReturnAddress();
   uint64_t n = (h >> kHeaderNShift) & ((uint64_t{1} << kHeaderNBits) - 1);
   uint64_t m = (h >> kHeaderMShift) & ((uint64_t{1} << kHeaderMBits) - 1);
-  // C5, test-only (BACKLOG 18 h1, the no-hedge rule; kUnitChecks, runtime_x64.h):
+  // Test-only (the no-hedge rule; kUnitChecks, runtime_x64.h):
   // scc passes k = 1 and tcbLayout's header, whose fit it checks at compile time.
   if (kUnitChecks && k != 1) UnitFault(kSccRtAllocTcb, ret, "a TCB is one object (k = 1)");
   if (kUnitChecks && (8 * n > offsetof(SccTcb, acting) || 8 * (m + 1) > kTcbPrefix ||
@@ -847,7 +854,7 @@ KRAKEN_SCC_ABI uint64_t SccRtThreadInit(uint64_t tcb) {
   uint64_t ret = UnitReturnAddress(); KRAKEN_KABI_SEEN(kSccRtThreadInit, tcb)
   uint64_t a = tcb & ~kColourMask;
   auto* t = reinterpret_cast<SccTcb*>(a);
-  // C3, test-only (BACKLOG 18 h1): tcb is alloc_tcb's fresh result in the same spawn.
+  // Test-only: tcb is alloc_tcb's fresh result in the same spawn.
   if (kUnitChecks && (!IsSlotTcb(a) || t->state != kThreadAllocated)) {
     UnitFault(kSccRtThreadInit, ret, "not a fresh TCB");
   }
@@ -874,14 +881,14 @@ KRAKEN_SCC_ABI uint64_t SccRtThreadInit(uint64_t tcb) {
    return address word of 0; rbp 0, the end of the frame chain) with rdi =
    arg and rsi, rdx, rcx, r8, r9 = w1 .. w5, its parent's MXCSR and bad
    mask, when it first runs. Returns the child's slot index (> 0: slot 0 is
-   main's). Under UNIT_CHECKS (a test build; C4) also -1, which takes
+   main's). Under UNIT_CHECKS (a test build) also -1, which takes
    scc's `threads` branch, when tcb is not an initialised TCB or top is not
    its stack top. */
 KRAKEN_SCC_ABI int64_t SccRtSpawn(uint64_t tcb, uint64_t top, uint64_t entry, uint64_t arg,
                                   uint64_t w1, uint64_t w2) {
   uint64_t a = tcb & ~kColourMask; KRAKEN_KABI_SEEN(kSccRtSpawn, tcb)
   auto* t = reinterpret_cast<SccTcb*>(a);
-  // C4, test-only (BACKLOG 18 h1): tcb and top come from the same spawn's alloc_tcb and thread_init.
+  // Test-only: tcb and top come from the same spawn's alloc_tcb and thread_init.
   if (kUnitChecks && (!IsSlotTcb(a) || t->state != kThreadInit || top != t->stack_top)) return -1;
   SccTcb* self = CurrentTcb();
   // The stack words; one past the caller's stack (fewer than nine
@@ -3293,7 +3300,7 @@ void DomHandOffVictim(SccTcb* t) {
     Reap(c.index != home ? c : gCpus[(home + 1) % gCpuCount], t);
   }
 #endif
-#if !defined(KRAKEN_K5_HANDOFF) || KRAKEN_K5_HANDOFF != 2
+#if (!defined(KRAKEN_K5_HANDOFF) || KRAKEN_K5_HANDOFF != 2) && !(defined(KRAKEN_MARKER_DOM_HOLD) && KRAKEN_MARKER_DOM_HOLD)
   Xadd64(&gK5HandOff[StatCpu()].n, 1);
   SccRtUnpark(t);
 #endif
@@ -3358,4 +3365,334 @@ void ThreadRfStop(Cpu& c) {
 #if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
 // reclaim_x64.cc: the unit's spawns so far (its oracle walks the collecting thread only).
 uint64_t ReclaimUnitSpawns() { return StSum(&ThreadStats::spawns); }
+#endif
+
+#if defined(KRAKEN_WAIT_CYCLE) && KRAKEN_WAIT_CYCLE
+/* WAIT_CYCLE=1 (build.sh, with GC_RECLAIM_TEST and PARK_BOUND_US): a unit thread's refused allocation
+   (Place's heap refusal: the budget, or no group for the next block or run) waits for a completed
+   cycle instead of ending the unit at once.
+   - WaitRefused (SccRtAlloc, its interrupts back) blocks the thread as park does, left at its call
+     (kSavedAtCall), with its arguments h, k, u in its register block's rdi, rsi and r8: words no walk
+     of a thread left at a call reads (MarkRegsOf reads the callee-saved registers and rsp), and none
+     a heap reference (a header and two counts). Its wait word (kernel_spare2[4]: kWaitArmed | g0) and
+     deadline ([5]) are DOMAINS' words, which a GC_MARKER_TEST=2 image never has. Its only wake is the
+     park bound; a permit, pending or new, is kept for its next park.
+   - Its resume (Resume, or Schedule running it on) re-enters slot 0 from the unit's call:
+     WaitRetryCall is stored as a return address in the word below the unit's rsp (the routine's own
+     frame area), so ThreadResumeAtCall's `ret` reaches it with the unit's rsp; it loads the arguments
+     and jumps to slot 0's entry. The routine then runs again whole from its entry: the collection
+     first (which releases any armed list), then the place. The registers are reloaded from the
+     TCB after the wait (a collection's heal may have rewritten its roots there).
+   - A retry refused again waits again until generation g0 + 2 is settled (ReclaimSettled), g0 the
+     generation read at the first refusal: the block retired before it is in the snapshot of
+     g0 + 1 or of g0 + 2. Then, or past the deadline, the heap abort, as without the knob.
+   Kernel-code threads never wait. Per CPU: a unit thread stays on its CPU and is not preempted in
+   kernel code, so SccRtAlloc's entry, its refusal and a resume's words are one thread's. */
+bool ReclaimSettled(uint64_t g);  // reclaim_x64.cc
+uint64_t PhaseGenLoad();          // phase_x64.cc
+
+namespace {
+constexpr unsigned kWaitWord = 4;  // kernel_spare2[4], [5]: the wait word and the deadline
+constexpr uint64_t kWaitArmed = uint64_t{1} << 63;
+constexpr uint64_t kWaitDeadlineS = 30;
+static_assert(offsetof(SccTcb, gprs.rsi) == 192 && offsetof(SccTcb, gprs.rdi) == 200 && offsetof(SccTcb, gprs.r8) == 224,
+              "WaitRetryCall's %fs offsets");
+
+struct alignas(64) WaitCpu {
+  uint64_t take;          // the last refusal was the group's (WaitTakeRefused): 1 a block's, 2 a run's; 0 the budget's
+  uint64_t pend, pend_dl;  // kWaitArmed | g0 and the deadline of the retry being re-entered (WaitResume)
+  uint64_t act, act_dl;    // the same for the SccRtAlloc call now running (WaitEntry)
+  uint64_t permit;        // 1 + the permit a waiter's resume keeps; 0: none
+  const SccTcb* pend_t;   // the thread whose retry pend is (WaitResume)
+  const SccTcb* act_t;    // and act's (WaitEntry): a hand-off to another thread's call PANICs
+};
+WaitCpu gWait[kMaxCpus];
+
+struct WaitCounts {
+  uint64_t refused_take, refused_budget, waits, rewaits, retries, settled_aborts, deadline_aborts, bound_wakes,
+      permit_wakes, refused_run, block_take_refusals;
+};
+WaitCounts gWaitN;  // Xadd64 only
+void WaitCount(uint64_t WaitCounts::*f) { Xadd64(&(gWaitN.*f), 1); }
+
+[[noreturn]] void WaitBlock(SccTcb* self, uint64_t h, uint64_t k, uint64_t u, uint64_t w, uint64_t dl) {
+  IrqOff off;
+  Cpu& c = ThisCpu();
+  DrainRemote(c);
+  self->gprs.rdi = h;
+  self->gprs.rsi = k;
+  self->gprs.r8 = u;
+  self->kernel_spare2[kWaitWord] = w;
+  self->kernel_spare2[kWaitWord + 1] = dl;
+  SaveControl(self);
+  self->gprs.rax = self->gprs.rdx = self->gprs.rcx = 0;
+  self->saved = kSavedAtCall; KRAKEN_DRIVE_SAVED_AT_CALL(self); KRAKEN_PHASE_SWITCH_OUT(c, self)
+  self->state = kThreadBlocked;
+  StatAdd(&St().blocks, 1);
+  BoundAppend(c, self);
+  TimerRearm(c);
+  Schedule(c, self);  // returns only if self runs on, its frames intact: the retry from here
+  WaitResume(c, self);
+  ParkTake(c, self);
+  WaitPermitBack(self);
+  ThreadResumeAtCall();  // the kernel stack's frames are dropped
+  __builtin_unreachable();
+}
+}  // namespace
+
+extern "C" void SccKabiEntry0();
+extern "C" void WaitRetryCall();
+__asm__(".globl WaitRetryCall\nWaitRetryCall:\n"
+        "  movq %fs:200, %rdi\n  movq %fs:192, %rsi\n  movq %fs:224, %rdx\n"
+        "  jmp SccKabiEntry0\n");
+
+// A block's refused take is also counted whoever the caller (the retire-then-refused-take path: a row's tripwire).
+void WaitTakeRefused(bool block) {
+  gWait[ThisCpuIndex()].take = block ? 1 : 2;
+  if (block) WaitCount(&WaitCounts::block_take_refusals);
+}
+
+void WaitEntry() {
+  WaitCpu& w = gWait[ThisCpuIndex()];
+  if ((w.pend & kWaitArmed) != 0 && w.pend_t != CurrentTcb()) PANIC("wait: a retry's words met another thread's call");
+  w.act = w.pend;
+  w.act_dl = w.pend_dl;
+  w.act_t = w.pend_t;
+  w.pend = 0;
+  w.take = 0;
+  if ((w.act & kWaitArmed) != 0) WaitCount(&WaitCounts::retries); KRAKEN_WAIT_E2E_ENTRY(w.act)
+}
+
+void WaitRefused(bool place_refused, uint64_t h, uint64_t k, uint64_t u) {
+  SccTcb* self = CurrentTcb();
+  if (!place_refused || self->kernel_code != 0) return;
+  if ((readrflags() & kRflagsIf) == 0) PANIC("wait: a refused allocation with interrupts off");
+  WaitCpu& w = gWait[ThisCpuIndex()];
+  const uint64_t take = w.take;
+  w.take = 0;
+  uint64_t g0 = 0, dl = 0;
+  if ((w.act & kWaitArmed) != 0) {  // a retry, refused again
+    if (w.act_t != self) PANIC("wait: a retry's words met another thread's refusal");
+    g0 = w.act & ~kWaitArmed;
+    dl = w.act_dl;
+    w.act = 0;
+    if (ReclaimSettled(g0 + 2)) {
+      WaitCount(&WaitCounts::settled_aborts);
+      return;
+    }
+    if (rdtsc() >= dl) {
+      WaitCount(&WaitCounts::deadline_aborts);
+      return;
+    }
+    WaitCount(&WaitCounts::rewaits);
+  } else {
+    WaitCount(take == 1 ? &WaitCounts::refused_take : take == 2 ? &WaitCounts::refused_run : &WaitCounts::refused_budget);
+    g0 = PhaseGenLoad();
+    dl = rdtsc() + gTicksPerSecond * kWaitDeadlineS;
+  }
+  WaitCount(&WaitCounts::waits);
+  WaitBlock(self, h, k, u, kWaitArmed | g0, dl);
+}
+
+void WaitResume(Cpu& c, SccTcb* t) {
+  (void)c;
+  uint64_t* const wv = &t->kernel_spare2[kWaitWord];
+  if ((wv[0] & kWaitArmed) == 0) return;  // a park's resume
+  WaitCpu& w = gWait[ThisCpuIndex()];
+  w.pend = wv[0];
+  w.pend_dl = wv[1];
+  w.pend_t = t;
+  wv[0] = wv[1] = 0;
+  WaitCount((BoundFlags(t) & kBoundExpired) != 0 ? &WaitCounts::bound_wakes : &WaitCounts::permit_wakes);
+  w.permit = 1 + t->permit;
+  if (t->gprs.rsp - 8 < t->stack_base) PANIC("wait: no room below the unit's rsp for the retry's return word");
+  t->gprs.rsp -= 8;
+  *reinterpret_cast<uint64_t*>(t->gprs.rsp) = reinterpret_cast<uint64_t>(&WaitRetryCall);
+}
+
+void WaitPermitBack(SccTcb* t) {
+  WaitCpu& w = gWait[ThisCpuIndex()];
+  if (w.permit == 0) return;
+  t->permit = w.permit - 1;
+  w.permit = 0;
+}
+
+void WaitReport() {
+  const uint64_t* src = reinterpret_cast<const uint64_t*>(&gWaitN);
+  uint64_t v[sizeof(WaitCounts) / 8];
+  for (uint64_t i = 0; i < sizeof(WaitCounts) / 8; ++i) v[i] = OrdLoad64(src + i);
+  DisplayString("reclaim: waits ");
+  DisplayUint64(v[2]);
+  DisplayString(" (refused take: block ");
+  DisplayUint64(v[0]);
+  DisplayString(", run ");
+  DisplayUint64(v[9]);
+  DisplayString("; budget ");
+  DisplayUint64(v[1]);
+  DisplayString("), retries ");
+  DisplayUint64(v[4]);
+  DisplayString(" (ok ");
+  DisplayUint64(v[4] - v[3] - v[5] - v[6]);
+  DisplayString(", waited again ");
+  DisplayUint64(v[3]);
+  DisplayString(", settled aborts ");
+  DisplayUint64(v[5]);
+  DisplayString(", deadline aborts ");
+  DisplayUint64(v[6]);
+  DisplayString("), bound wakes ");
+  DisplayUint64(v[7]);
+  DisplayString(", permit wakes ");
+  DisplayUint64(v[8]);
+  DisplayString("; block take refusals ");
+  DisplayUint64(v[10]);
+  DisplayString("\n"); KRAKEN_WAIT_E2E_REPORT()
+}
+
+#if defined(KRAKEN_WAIT_TAKE_REFUSE) && KRAKEN_WAIT_TAKE_REFUSE
+/* WAIT_TAKE_REFUSE=1 (build.sh, with WAIT_CYCLE and the heal's mark mode; the burstdrop unit, whose every
+   filled block dies whole): the row of a retired, released and retaken group.
+   - Once the heal's cycles run (generation >= kE2eFromGen), the first unit refill that retires a block skips
+     its take, as a refused take leaves it: the block G retired, nothing taken, this CPU's heal record still G
+     (the take's hook, HealMarkTake, never ran). The block take refusal is counted as any other.
+   - The thread waits; each retry whose collection has not yet released G, or that runs while the published
+     set's TAMS records are not armed, has that thread's next block take
+     refused again, so it waits again (counted as any refused take); a retry whose place takes no block
+     (budget, run, or room left) clears the mark unused (counted). At the first retry whose collection has released G (free-dirty), helper B, a round job
+     on CPU 1 (CpuRound: every CPU runs it masked; only CPU 1 acts), takes groups until it holds G, giving each
+     other one back (HeapRetire, HeapReleaseGroup), capped; B records the heal generation its take of G
+     stamped. B's takes bypass the budget and overwrite CPU 1's heal record: no unit allocation runs on CPU 1
+     here (GC_VERIFY units run on the BSP).
+   - Then A's Place runs, and A checks that G reads young from its start in B's generation (HealMarkIsYoung,
+     the trusted table read only) and that the generation did not move (A stays in kernel code from the
+     release to the check, so the BSP's flipper does not run). */
+#include "heal_x64.h"       // heal_mark_x64.h: HealMarkIsYoung, HealMarkSetOfColour (read only)
+#include "mark_x64.h"       // KRAKEN_MARK_NEW_GROUP: the marker's stamp of B's take of G, as a refill's
+#include "heap_x64.h"       // HeapTakeBlock, HeapRetire, HeapReleaseGroup, HeapRegionState
+
+namespace {
+constexpr uint64_t kE2eFromGen = 6;
+struct E2e {
+  uint64_t forced;          // forced block take refusals (one)
+  uint64_t g;               // G, the block it retired
+  uint64_t b_state;         // 0: not run; 1: B holds G; 2: B gave up (the row is VOID)
+  uint64_t b_takes, b_gen;  // B's takes; the heal generation of its take of G
+  uint64_t b_ticks;         // B's masked time on CPU 1
+  uint64_t pending;         // B ran in this retry: A checks after its Place
+  uint64_t checked, young, gen_a;
+  uint64_t f_gen, y0, y1;   // the heal generation at the forced refusal; G's ythr word then and after B's take
+  SccTcb* again_t;          // a retry before G's release: that thread's next block take is refused again
+  uint64_t rerefused;       // takes refused so (the thread waits again)
+  uint64_t unconsumed;      // retries whose place took no block (budget, run or block room): again_t cleared unused
+};
+E2e gE2e;
+
+uint64_t E2eHealGen() {
+  const HealMarkSet* const s = HealMarkSetOfColour(HealLoad64(&gGcPhase) & kColourMask);
+  return s == nullptr ? 0 : HealLoad64(&s->tams);
+}
+
+uint64_t E2eYthr(uint64_t g) { return HealLoad64(&gHealMark.ythr[(g - gHealMark.sbase) / kBlockBytes]); }
+
+void E2eB(void*) {
+  if (ThisCpuIndex() != 1) return;
+  const uint64_t t0 = rdtsc();
+  const uint64_t cap = 2 * (HeapMappedBytes() / kBlockBytes) + 4;
+  for (uint64_t i = 0; i < cap; ++i) {
+    const uint64_t g = HeapTakeBlock(1);
+    ++gE2e.b_takes;
+    if (g == 0) break;
+    if (g == gE2e.g) {
+      KRAKEN_MARK_NEW_GROUP(g, kBlockBytes)  // as HeapCpuNewBlock: the marker's young group, which TW's group clause compares
+      gE2e.b_gen = E2eHealGen();
+      gE2e.y1 = E2eYthr(g);
+      gE2e.b_state = 1;
+      break;
+    }
+    HeapRetire(1, g, g, g + kBlockBytes, kBlockBytes + 1);  // need past the block: not counted as an early retire
+    if (HeapReleaseGroup(1, g) != 1) PANIC("wait e2e: helper B's group was not given back");
+  }
+  if (gE2e.b_state == 0) gE2e.b_state = 2;
+  gE2e.b_ticks = rdtsc() - t0;
+}
+}  // namespace
+
+uint64_t WaitTakeBlock(uint32_t cpu, uint64_t start) {
+  if (gE2e.again_t != nullptr && gE2e.again_t == CurrentTcb()) {
+    gE2e.again_t = nullptr;
+    ++gE2e.rerefused;
+    return 0;
+  }
+  if (gE2e.forced == 0 && start != 0 && CurrentTcb()->kernel_code == 0 && PhaseGenLoad() >= kE2eFromGen) {
+    gE2e.forced = 1;
+    gE2e.g = start;
+    gE2e.f_gen = E2eHealGen();
+    gE2e.y0 = E2eYthr(start);
+    return 0;
+  }
+  return HeapTakeBlock(cpu);
+}
+
+void WaitE2eEntry() {
+  if (gE2e.forced == 0 || gE2e.b_state != 0) return;
+  // Not yet released (this retry's collection ran before this entry), or the published set's TAMS records not
+  // armed (a take then stamps nothing young, so the row could not judge): this thread waits again.
+  if (HeapRegionState(gE2e.g) != kRegFreeDirty || E2eHealGen() == 0) {
+    gE2e.again_t = CurrentTcb();
+    return;
+  }
+  CpuRound(&E2eB, nullptr);
+  gE2e.pending = 1;
+}
+
+void WaitE2eCheck() {
+  if (gE2e.again_t != nullptr && gE2e.again_t == CurrentTcb()) {  // the retry's place took no block
+    gE2e.again_t = nullptr;
+    ++gE2e.unconsumed;
+  }
+  if (gE2e.pending == 0) return;
+  gE2e.pending = 0;
+  if (gE2e.b_state != 1) return;  // VOID, reported
+  gE2e.gen_a = E2eHealGen();
+  gE2e.young = HealMarkIsYoung(gE2e.g + 16, gE2e.b_gen) ? 1 : 0;
+  gE2e.checked = 1;
+}
+
+void WaitE2eReport() {
+  DisplayString("reclaim: wait e2e: forced block take refusals ");
+  DisplayUint64(gE2e.forced);
+  DisplayString(", re-refused ");
+  DisplayUint64(gE2e.rerefused);
+  DisplayString(" (unconsumed ");
+  DisplayUint64(gE2e.unconsumed);
+  DisplayString(")");
+  DisplayString(", helper ");
+  DisplayString(gE2e.b_state == 1 ? "took G" : gE2e.b_state == 2 ? "gave up" : "not run");
+  DisplayString(" (takes ");
+  DisplayUint64(gE2e.b_takes);
+  DisplayString(", masked ticks ");
+  DisplayUint64(gE2e.b_ticks);
+  DisplayString("), checked ");
+  DisplayUint64(gE2e.checked);
+  DisplayString(", young ");
+  DisplayUint64(gE2e.young);
+  DisplayString(", generations ");
+  DisplayUint64(gE2e.b_gen);
+  DisplayString(" ");
+  DisplayUint64(gE2e.gen_a);
+  DisplayString(", forced generation ");
+  DisplayUint64(gE2e.f_gen);
+  DisplayString(", tags G ");
+  DisplayUint64(gE2e.y0 >> 48);
+  DisplayString(" ");
+  DisplayUint64(gE2e.y1 >> 48);
+  DisplayString(" B ");
+  DisplayUint64(gE2e.b_gen == 0 ? 0 : HealMarkTag(gE2e.b_gen));
+  DisplayString("\n");
+}
+#endif
+#endif
+
+#if defined(KRAKEN_DOM_PUB_SELFTEST) && KRAKEN_DOM_PUB_SELFTEST
+// DOM_PUB_SELFTEST (dom_pub_selftest_x64.cc): this CPU's dispatch switches.
+uint64_t DomPubTestSwitches() { return StatLoad(&St().switches); }
 #endif

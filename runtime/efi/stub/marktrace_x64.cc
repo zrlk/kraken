@@ -8,8 +8,11 @@
 #include "heap_x64.h"     // HeapSBase, HeapMappedBytes
 #include "mark_x64.h"     // KRAKEN_MARK_HEAL_FIELD
 #include "marker_x64.h"   // MarkBit, MarkCharge, MarkTest
-#include "ord_x64.h"      // SpinAcquireIrq32, SpinReleaseIrq32, OrdLoad64, OrdStore32, Xadd64, CasTry32
+#include "ord_x64.h"      // SpinAcquireIrq32, SpinReleaseIrq32, OrdLoad64, OrdStore32, Xadd64, CasTry32, IrqSaveCli
 #include "windows_x64.h"  // kColourMask
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#include "marker_dom_x64.h"  // MarkDomTraceWord, MarkDomCharge: pairs classified before they are followed
+#endif
 
 namespace {
 
@@ -21,7 +24,16 @@ constexpr uint64_t kNicheTop = 256;  // below: 0 or a niche, never a reference
 
 bool IsHeader(uint64_t w) { return (w & kHeaderTag) == kHeaderTag && w >= kHeaderFloor; }
 
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+// An entry {b, rec}: rec is the record (a name word, 0 for none) b was charged to; its scan charges
+// its ordinary trace words' objects to rec too (marker_dom_x64.h).
+struct QueueEntry {
+  uint64_t b, rec;
+};
+QueueEntry gQueue[kMarkQueueEntries];
+#else
 uint64_t gQueue[kMarkQueueEntries];
+#endif
 uint64_t gQueueTop = 0;    // entries in gQueue, under gQueueLock
 bool gOverflow = false;    // under gQueueLock
 bool gClosed = false;      // under gQueueLock: the cycle's mark terminated (MarkTryTerminate); MarkQueueOpen clears it
@@ -36,7 +48,11 @@ uint64_t gLateMarked;  // marked after the term: not pushed (nobody drains), cou
 // False when the cycle is closed: the term is tested under the same lock as
 // MarkTryTerminate decides it, so a push either precedes the term (the queue
 // is non-empty there, or Pushes() moved: another round) or sees it.
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+bool Push(uint64_t b, uint64_t rec) {
+#else
 bool Push(uint64_t b) {
+#endif
   const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
   if (gClosed) {
     SpinReleaseIrq32(&gQueueLock, fl);
@@ -47,7 +63,11 @@ bool Push(uint64_t b) {
     gOverflow = true;
     Xadd64(&gOverflows, 1);
   } else {
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    gQueue[gQueueTop++] = QueueEntry{b, rec};
+#else
     gQueue[gQueueTop++] = b;
+#endif
   }
   SpinReleaseIrq32(&gQueueLock, fl);
   return true;
@@ -55,9 +75,17 @@ bool Push(uint64_t b) {
 
 // 0: empty; then *overflow := whether a push was lost, and the flag is cleared
 // (the caller rescans). Same lock as Push.
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+uint64_t Pop(bool* overflow, uint64_t* rec) {
+  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
+  const QueueEntry e = gQueueTop != 0 ? gQueue[--gQueueTop] : QueueEntry{0, 0};
+  const uint64_t b = e.b;
+  *rec = e.rec;
+#else
 uint64_t Pop(bool* overflow) {
   const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
   const uint64_t b = gQueueTop != 0 ? gQueue[--gQueueTop] : 0;
+#endif
   *overflow = gOverflow;
   if (b == 0) gOverflow = false;  // the caller rescans now
   SpinReleaseIrq32(&gQueueLock, fl);
@@ -65,7 +93,11 @@ uint64_t Pop(bool* overflow) {
 }
 
 // b is marked and its header checked (MarkObject); reads its trace words.
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+void Scan(uint64_t b, uint64_t rec) {  // rec: b's record, its ordinary edges' charge record
+#else
 void Scan(uint64_t b) {
+#endif
   const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(b - 8));
   const uint64_t m = (h >> kHeaderMShift) & kHeaderField14, len = (h >> kHeaderLenShift) & kHeaderField28;
   const uint64_t trace = len * m;
@@ -74,7 +106,15 @@ void Scan(uint64_t b) {
   for (uint64_t j = 0; j < trace; ++j) {
     uint64_t* const p = reinterpret_cast<uint64_t*>(b - 16 - 8 * j);
     const uint64_t v = OrdLoad64(p);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    if (const uint64_t k = MarkDomTraceWord(b, j, trace, v); k != 0) {  // a pair's name (and its target)
+      j += k - 1;
+      continue;
+    }
+    [[maybe_unused]] const TraceResult r = MarkObjectUnder(v, rec);
+#else
     [[maybe_unused]] const TraceResult r = MarkObject(v);
+#endif
     KRAKEN_MARK_HEAL_FIELD(p, v, r)  // (a): the field to the generation's colour (marker_heal_x64.cc)
   }
 }
@@ -84,7 +124,11 @@ void Rescan() {
   Xadd64(&gRescans, 1);
   const uint64_t s = HeapSBase(), bytes = HeapMappedBytes();
   for (uint64_t hdr = s; hdr < s + bytes; hdr += 8) {
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    if (MarkTest(hdr)) Scan(hdr + 8, 0);  // its record is unknown: what it marks is charged to none
+#else
     if (MarkTest(hdr)) Scan(hdr + 8);
+#endif
   }
 }
 
@@ -125,7 +169,26 @@ TraceResult Check(uint64_t v, uint64_t* bp, uint64_t* lo, uint64_t* hi) {
 }
 }  // namespace
 
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+namespace {
+// b (spanning [lo, hi)) queued under rec and its size charged to rec, both or neither: the charge only
+// when the push precedes the term, and with interrupts masked from the push to the charge, so this
+// CPU runs the publication's flush (MarkDomPublish's round, after the term) only after the charge.
+bool PushCharged(uint64_t b, uint64_t lo, uint64_t hi, uint64_t rec) {
+  const uint64_t fl = IrqSaveCli();
+  const bool ok = Push(b, rec);
+  if (ok) MarkDomCharge(rec, (hi - lo + 15) & ~uint64_t{15});  // 16-rounded: the bytes SccRtAlloc placed and charged
+  IrqRestore(fl);
+  return ok;
+}
+}  // namespace
+
+TraceResult MarkObject(uint64_t v) { return MarkObjectUnder(v, 0); }
+
+TraceResult MarkObjectUnder(uint64_t v, uint64_t rec) {
+#else
 TraceResult MarkObject(uint64_t v) {
+#endif
   uint64_t b = 0, lo = 0, hi = 0;
   if (const TraceResult r = Check(v, &b, &lo, &hi); r != kTraceQueued) return r;
   switch (MarkBit(b - 8, lo, hi)) {
@@ -133,7 +196,11 @@ TraceResult MarkObject(uint64_t v) {
       // Order required: the count before Push's lock, so a
       // MarkTryTerminate between the two already sees Pushes() moved.
       Xadd64(&gQueued, 1);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+      return PushCharged(b, lo, hi, rec) ? kTraceQueued : kTraceLate;
+#else
       return Push(b) ? kTraceQueued : kTraceLate;
+#endif
     case kMarkOld:
       Xadd64(&gOld, 1);
       return kTraceOld;
@@ -151,7 +218,11 @@ TraceResult MarkPeek(uint64_t v) {
 
 bool MarkEnqueueMarked(uint64_t b) {
   Xadd64(&gQueued, 1);  // the same order as MarkObject's
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  return Push(b, 0);
+#else
   return Push(b);
+#endif
 }
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // the heal's mark mode only
 bool MarkAdoptHealed(uint64_t a) {
@@ -161,6 +232,16 @@ bool MarkAdoptHealed(uint64_t a) {
   MarkEnqueueMarked(b);  // a closed queue counts it late (the post-term push check PANICs first)
   return true;
 }
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+bool MarkAdoptHealedUnder(uint64_t a, uint64_t rec) {
+  uint64_t b = 0, lo = 0, hi = 0;
+  if (Check(a, &b, &lo, &hi) != kTraceQueued) return false;
+  if (MarkCharge(b - 8, lo, hi) != kMarkOld) return false;  // the heal's bit: the charge, once
+  Xadd64(&gQueued, 1);  // MarkEnqueueMarked's order
+  PushCharged(b, lo, hi, rec);  // a closed queue counts it late, uncharged (the post-term push check PANICs first)
+  return true;
+}
+#endif
 #endif
 bool MarkTryTerminate(uint64_t s, uint64_t heal_pushes, bool frontiers_open) {
   const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
@@ -190,11 +271,20 @@ bool MarkDrain() {
   if (CasTry32(&gDrainOwner, 1) != 0) return false;  // another drainer (CasTry32 returns the old word)
   for (;;) {
     bool overflow = false;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    uint64_t rec = 0;
+    const uint64_t b = Pop(&overflow, &rec);
+    if (b != 0) {
+      Scan(b, rec);
+      continue;
+    }
+#else
     const uint64_t b = Pop(&overflow);
     if (b != 0) {
       Scan(b);
       continue;
     }
+#endif
     if (!overflow) break;
     Rescan();
   }

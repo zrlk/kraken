@@ -411,4 +411,28 @@ void MarkHealDispatch(SccTcb* t, uint64_t gen);
 #define KRAKEN_PHASE_COLOUR_DISPATCH(t, gen) MarkHealDispatch(t, gen);
 #endif
 
+// GC_DRIVER=1 (build.sh, -gcdrv; with PHASE_SELFTEST=1, a DEV image): the self-test flipper's thread
+// runs the driver loop instead of its period (phase_x64.cc, at the end). A cycle runs only on a request:
+// pressure, a refill (HeapCpuNewBlock, masked) that finds the heap budget's room below HEAP_MB/4, sets the
+// request word (W-b: polled by the driver, no new wake path). After a requested cycle at most two
+// held cycles follow while a dead list is built but not armed (armed at g + 2's snapshot). PHASE_FLIPS
+// caps the cycles. GC_DRIVER_NEG=no_t1 (-gcdrvneg1): the pressure raise is compiled out, so no cycle runs.
+// The driver line prints at the unit's exit and at an abort. Empty otherwise.
+#if defined(KRAKEN_GC_DRIVER) && KRAKEN_GC_DRIVER
+[[noreturn]] void GcDriverLoop();
+void GcDriverPressure();
+void GcDriverReport();
+#define KRAKEN_GC_DRIVER_LOOP() GcDriverLoop();
+#if defined(KRAKEN_GC_DRIVER_NEG) && KRAKEN_GC_DRIVER_NEG == 1
+#define KRAKEN_GC_DRIVER_PRESSURE()
+#else
+#define KRAKEN_GC_DRIVER_PRESSURE() GcDriverPressure();
+#endif
+#define KRAKEN_GC_DRIVER_REPORT() GcDriverReport();
+#else
+#define KRAKEN_GC_DRIVER_LOOP()
+#define KRAKEN_GC_DRIVER_PRESSURE()
+#define KRAKEN_GC_DRIVER_REPORT()
+#endif
+
 #endif  // KRAKEN_EFI_PHASE_X64_H_

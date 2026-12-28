@@ -517,7 +517,7 @@ IpiPendingClearThenTake:
 ; the caller's return address (and, in thread context after a push onto
 ; the wake list, one word below it: ThreadUnparkTcb). t's colour is
 ; stripped, then ThreadUnparkTcb.
-; The slot test (C1) is test-only (BACKLOG 18 h1, the no-hedge rule): the
+; The slot test is test-only (the no-hedge rule): the
 ; argument is a ThreadId, which certified code holds only as spawn, current
 ; or main's argument produced it, so it is a handed-out slot's TCB and the
 ; test never refuses. Without the mark load, ThreadUnparkTcb's first access

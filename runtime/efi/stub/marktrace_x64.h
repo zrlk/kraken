@@ -96,6 +96,13 @@ enum TraceResult : uint8_t {
 
 // A root or trace word v (any CPU; interrupts as the caller has them).
 TraceResult MarkObject(uint64_t v);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+// MarkObject charging to rec (a record's name word; 0: none, which makes the generation's charges
+// INEXACT, marker_dom_x64.h): when this call marks v's object and queues it before the term, the
+// object's size goes to rec and its entry carries rec (its scan charges its ordinary edges to rec).
+// MarkObject(v) is MarkObjectUnder(v, 0).
+TraceResult MarkObjectUnder(uint64_t v, uint64_t rec);
+#endif
 // Thread context, interrupts enabled only. Scans queued objects until the
 // queue is empty with no overflow (true), or returns false at once if another
 // thread is draining (retry, or rely on it).
@@ -122,6 +129,9 @@ struct TraceCounts {
 TraceCounts TraceCountsOf();
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // a heal push's object a (its bit already set by the heal): charged and queued
 bool MarkAdoptHealed(uint64_t a);  // for its scan, never re-marked. False if a is no object's base in S, or its bit is clear
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+bool MarkAdoptHealedUnder(uint64_t a, uint64_t rec);  // the same, a's size charged to rec (the log entry's record; 0: none)
+#endif
 #endif
 
 #endif  // KRAKEN_EFI_MARKTRACE_X64_H_

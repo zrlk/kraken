@@ -2232,13 +2232,13 @@ static void GiveBackHeldFrames() {
 AllocBlock gAllocBlocks[kMaxCpus];
 
 // The heap: S, L and the region table (heap_x64.h), once the MADT walk has
-// counted the CPUs (SetupApLapics) and before WakeupAPs (G-O9b).
+// counted the CPUs (SetupApLapics) and before WakeupAPs.
 static void SetupHeap() {
   constexpr uint64_t kHeapBytes = uint64_t{KRAKEN_HEAP_MB} << 20;
 #if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
   HoldFramesForBump(HeapMappedFor(kHeapBytes, gCpuCount));
 #endif
-  KRAKEN_HEAPZ_BEGIN(); HeapSetup(kHeapBytes, gCpuCount); KRAKEN_HEAPZ_END(); HeapBudgetWarn(kHeapBytes, gCpuCount); KRAKEN_MARK_INIT(); KRAKEN_HEAL_MARK_INIT(gCpuCount);
+  KRAKEN_SIDEMAP_INIT(kHeapBytes, gCpuCount); KRAKEN_HEAPZ_BEGIN(); HeapSetup(kHeapBytes, gCpuCount); KRAKEN_SIDEMAP_CHECK(); KRAKEN_HEAPZ_END(); HeapLimitLine(kHeapBytes); HeapBudgetWarn(kHeapBytes, gCpuCount); KRAKEN_MARK_INIT(); KRAKEN_HEAL_MARK_INIT(gCpuCount);
 #if defined(KRAKEN_FRAME_PERM_NEG) && KRAKEN_FRAME_PERM_NEG == 3
   GiveBackHeldFrames();
 #endif
@@ -2848,7 +2848,7 @@ void Handoff() {
   _wbinvd();
   ConfigureBspLapic();
   SetupCommonTables();
-  SetupApLapics(); SetupHeap(); KRAKEN_LINE_CPUS_SETUP() BootCarveReport();
+  SetupApLapics(); KRAKEN_BUMP_CPU_CHECK() SetupHeap(); KRAKEN_LINE_CPUS_SETUP() BootCarveReport();
   MirrorSelfTest(HeapSBase());
   LowerBumpSelfTest();
   FinishCommonTables();
@@ -3098,7 +3098,7 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     // TIMER_SELFTEST=1 (build.sh): the deadline queue's self-test.
     auto* tcb = AllocThread(reinterpret_cast<const void*>(&TimerSelfTestMain), gStartBlock);
 #else
-    auto* tcb = AllocThread(KRAKEN_RSEQ_MAIN_ENTRY(KRAKEN_TLB_MAIN_ENTRY(KRAKEN_ALARM_MAIN_ENTRY(KRAKEN_PARK_RACE_ENTRY(KRAKEN_COLOUR_MAIN_ENTRY(KRAKEN_DOM_MAIN_ENTRY(gRawUnitEntry)))))), gStartBlock);
+    auto* tcb = AllocThread(KRAKEN_LOS_MAIN_ENTRY(KRAKEN_RSEQ_MAIN_ENTRY(KRAKEN_TLB_MAIN_ENTRY(KRAKEN_ALARM_MAIN_ENTRY(KRAKEN_PARK_RACE_ENTRY(KRAKEN_COLOUR_MAIN_ENTRY(KRAKEN_DOM_MAIN_ENTRY(gRawUnitEntry))))))), gStartBlock);
 #endif
     // The device table and its lend modes are fixed before the unit's
     // first instruction (devmem_x64.h).
@@ -3651,7 +3651,7 @@ bool KmsiFunction(PciFunctionId* f, uint64_t* dev, LineSlot** line, DmarMsiMessa
 #endif
 
 #if defined(KRAKEN_LINE_STOP_TEST) && KRAKEN_LINE_STOP_TEST
-// LINE_STOP_TEST (line_x64.h): at the file's end, so that no line moves.
+// LINE_STOP_TEST (line_x64.h).
 #include "ord_x64.h"  // OrdLoad32, OrdStore32, SpinTry64, SpinRelease64
 namespace {
 uint32_t gLineStopGo = 0, gLineStopHeld = 0, gLineStopDone = 0;

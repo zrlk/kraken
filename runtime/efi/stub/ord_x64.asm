@@ -409,7 +409,9 @@ IrqEnable:
 ; global pages, and every paging-structure cache entry (SDM §5.10.4.1); the
 ; runtime maps no global page. A CPU whose tlb_seen is at least a retire's
 ; tag, or which is idle, holds no translation the retire's clears removed
-; (smp_x64.cc, TlbAllFlushedSince).
+; (smp_x64.cc, TlbAllFlushedSince). No retire sends a shoot-down interrupt;
+; the only interrupt rule L sends is a wake (smp_x64.cc, TlbLaggards) to the
+; CPUs holding back a tag that a large-object allocation waits on.
         extern gTlbGen
 %ifndef KRAKEN_TLB_NEG_OFF8
 TLB_SEEN        equ 776
@@ -477,8 +479,10 @@ TlbGateNow:
 ; from tlb_seen, CR3 := CR3 and tlb_seen := the generation loaded before
 ; it. A taker calls it, IF = 0, before TlbAllFlushedSince (stack_x64.cc,
 ; TakeTrimmed), so its own CPU is never what holds a reuse back, and any
-; old translation it held for the range is gone before the re-bind. Bit 63
-; is clear: the caller runs a thread. Like every gate here it relies on the
+; old translation it held for the range is gone before the re-bind; and
+; every interrupt's end calls it (thread_x64.cc, ThreadPreemptCheck). Bit 63
+; is clear: the caller runs a thread, or is an interrupt's end, after the
+; idle exit at its entry (entry.asm). Like every gate here it relies on the
 ; stack window's leaves never setting G (x64_mmu.cc, Map4kPage): MOV to CR3
 ; does not flush global entries while CR4.PGE is set. Changes rax and rcx.
 TlbGateSelf:

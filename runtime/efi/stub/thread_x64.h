@@ -407,6 +407,12 @@ KRAKEN_SCC_ABI void DomK10SelfTestMain(SccTcb* me, const SccStartBlock* start);
 KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&HealSelfTestMain)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
+#elif defined(KRAKEN_DOM_PUB_SELFTEST) && KRAKEN_DOM_PUB_SELFTEST
+/* DOM_PUB_SELFTEST=1 (the DOMAINS marker image, DOM_SELFTEST=0): the domain publication self-test's main thread
+   (dom_pub_selftest_x64.cc). */
+KRAKEN_SCC_ABI void DomPubSelfTestMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&DomPubSelfTestMain)
+#define KRAKEN_DOM_AP_HOOK() ((void)0)
 #elif defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST
 /* LEAF_RACE_TEST=1 (build.sh; DOM_SELFTEST=0): the I-TB C3 leaf-race test's
    main thread (leafrace_selftest_x64.cc). */
@@ -920,7 +926,7 @@ void DtrReport();
    KRAKEN_STOP_FORCED: the preemption (ThreadPreempted -> DomPickOrSelf) or, inside a routine,
    the reschedule flag's yield at its return. Status 0, as
    the last live thread's exit (ExitThreadIrqOff); interrupts masked, as there, and
-   SccRtExitProcess moves to the kernel stack itself. At the header's end, so no line moves.
+   SccRtExitProcess moves to the kernel stack itself.
    GLIVE_NEG=reap_untested (1, build.sh; test-only): Reap never sets end_due (the old bare
    decrement), so GLIVE_ROW=b must hang again. GLIVE_NEG=end_unforced (2; test-only): end_due is
    not forced, so GLIVE_ROW=s (V's reap at a bound expiry under a detached spinner) must hang (3, no_kill_handoff: domain_x64.h, the kill's walk). */

@@ -481,6 +481,10 @@ void StepPermanent() {
                                         c1.free_frames + 1 == c0.free_frames);
 }
 
+#if KRAKEN_SIDEMAP
+void StepRunPermanent();  // (b3), after FrameAllocRunPermanent below
+#endif
+
 // (c) multi-CPU race: the BSP hands the APs kRaceFrames frames; every AP
 // tries to free each (each accepted exactly once over all APs); then every
 // CPU takes and frees frames in a loop, tagging each, so a frame handed to
@@ -699,6 +703,9 @@ void FrameSelfTest(uint32_t aps) {
   StepAllocFree();
   StepRefusals();
   StepPermanent();
+#if KRAKEN_SIDEMAP
+  StepRunPermanent();
+#endif
   StepRace(aps);
   if (gTestFailures == 0) {
     StepEdge(aps);
@@ -715,6 +722,115 @@ void FrameSelfTest(uint32_t aps) {
     DisplayString("frames: self-test FAILED\n");
   }
 }
+#endif
+
+#if KRAKEN_SIDEMAP
+// The side maps' run (sidemap_x64.h): n frames, contiguous inside one block, taken as a kernel take
+// (the reserve may be used), highest first, each marked permanent before the address is returned.
+// The same contract as Take: n are reserved in gFree first, then claimed bit by bit; a bit another
+// CPU claimed first releases this call's bits and the search goes on below it. No run: the n go back
+// to gFree, nothing else changed.
+namespace {
+uint64_t gRuns = 0, gRunFrames = 0, gRunRefused = 0;
+
+bool Handed(uint64_t f) { return (OrdLoad64(&gHanded[f / 64]) & (uint64_t{1} << (f % 64))) != 0; }
+}  // namespace
+
+uint64_t FrameAllocRunPermanent(uint64_t n) {
+  if (gHanded == nullptr) PANIC("FrameAllocRunPermanent: before FrameAllocInit");
+  if (n == 0) return 0;
+  uint64_t c = OrdLoad64(&gFree);
+  for (;;) {
+    if (c < n) {
+      Xadd64(&gRunRefused, 1);
+      return 0;
+    }
+    const uint64_t seen = Cas64(&gFree, c, c - n);
+    if (seen == c) break;
+    c = seen;
+  }
+  for (uint32_t b = gBlockCount; b-- > 0;) {
+    const uint64_t first = gBlocks[b].first, count = (gBlocks[b].hi - gBlocks[b].lo) / kFrameBytes;
+    if (count < n) continue;
+    uint64_t s = first + count - n;  // the window [s, s + n), from the block's top down
+    for (;;) {
+      uint64_t k = n;  // the highest handed-out frame in the window, as an offset; n: none
+      for (uint64_t j = n; j-- > 0;) {
+        if (Handed(s + j)) {
+          k = j;
+          break;
+        }
+      }
+      if (k == n) {
+        uint64_t got = 0;
+        while (got < n && !TestAndSet(gHanded, s + got, true)) ++got;
+        if (got == n) {
+          for (uint64_t j = 0; j < n; ++j) OrdFetchOr64(&gPermanent[(s + j) / 64], uint64_t{1} << ((s + j) % 64));
+          Xadd64(&gRuns, 1);
+          Xadd64(&gRunFrames, n);
+          return AddressOf(s);
+        }
+        for (uint64_t j = 0; j < got; ++j) TestAndSet(gHanded, s + j, false);  // lost frame s + got to another CPU
+        k = got;
+      }
+      if (s + k < first + n) break;  // no window of n left below the handed-out frame
+      s = s + k - n;
+    }
+  }
+  Xadd64(&gFree, n);
+  Xadd64(&gRunRefused, 1);
+  return 0;
+}
+
+#if defined(KRAKEN_FRAME_SELFTEST) && KRAKEN_FRAME_SELFTEST
+namespace {
+// (b3) the side maps' run (FrameAllocRunPermanent): 3 frames, contiguous inside one block, none of
+// them the frame taken just before; each refused by FrameFreeChecked and counted. A run longer than
+// any block, and one past the free count, are refused with the free count unchanged.
+void StepRunPermanent() {
+  const uint64_t top = FrameAlloc();
+  FrameAllocCounts c0 = FrameAllocGetCounts();
+  const uint64_t runs0 = OrdLoad64(&gRuns), frames0 = OrdLoad64(&gRunFrames), refused0 = OrdLoad64(&gRunRefused);
+  const uint64_t p = FrameAllocRunPermanent(3);
+  uint64_t f0 = 0, f2 = 0;
+  bool ok = top != 0 && p != 0 && p % kFrameBytes == 0 && FrameIndexOf(p, &f0) &&
+            FrameIndexOf(p + 2 * kFrameBytes, &f2) && f2 == f0 + 2 && AddressOf(f2) == p + 2 * kFrameBytes;
+  uint64_t longest = 0;
+  bool one = false;  // some block holds the whole run
+  for (uint32_t b = 0; b < gBlockCount; ++b) {
+    const uint64_t c = (gBlocks[b].hi - gBlocks[b].lo) / kFrameBytes;
+    longest = c > longest ? c : longest;
+    one = one || (gBlocks[b].lo <= p && p + 3 * kFrameBytes <= gBlocks[b].hi);
+  }
+  DisplayString("frames: run: frame taken before ");
+  DisplayUint64(top);
+  DisplayString(", run of 3 at ");
+  DisplayUint64(p);
+  DisplayString(", longest block ");
+  DisplayUint64(longest);
+  DisplayString(" frames, free ");
+  DisplayUint64(c0.free_frames);
+  DisplayString("\n");
+  Line("run: 3 frames, contiguous inside one block, not the frame taken before",
+       ok && one && (top < p || top >= p + 3 * kFrameBytes));
+  bool perm = ok;
+  for (uint64_t j = 0; perm && j < 3; ++j) perm = Handed(f0 + j) && !FrameFreeChecked(p + j * kFrameBytes);
+  FrameAllocCounts c1 = FrameAllocGetCounts();
+  Line("run: each frame permanent (refused by a free), counted",
+       perm && c1.free_frames + 3 == c0.free_frames && c1.refused - c0.refused >= 3 &&
+           OrdLoad64(&gRuns) == runs0 + 1 && OrdLoad64(&gRunFrames) == frames0 + 3);
+  const uint64_t q = FrameAllocRunPermanent(longest + 1);
+  Line("run: one longer than any block refused, the free count unchanged",
+       q == 0 && FramesFree() == c1.free_frames && OrdLoad64(&gRunRefused) == refused0 + 1 &&
+           OrdLoad64(&gRuns) == runs0 + 1);
+  const uint64_t r = FrameAllocRunPermanent(FramesFree() + 1);
+  Line("run: one past the free count refused, the free count unchanged",
+       r == 0 && FramesFree() == c1.free_frames && OrdLoad64(&gRunRefused) == refused0 + 2 &&
+           OrdLoad64(&gRuns) == runs0 + 1);
+  Line("run: the frame taken before freed", top != 0 && FrameFreeChecked(top) && FramesFree() == c1.free_frames + 1);
+}
+}  // namespace
+#endif
 #endif
 
 #if defined(KRAKEN_GB_FORCE_DSM) && KRAKEN_GB_FORCE_DSM

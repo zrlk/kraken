@@ -45,7 +45,6 @@ void HealDrillBegin() {
   d.start = 0;
   d.good = PhaseGood();
   d.push = kHealPushCount;
-  d.cap = 0;
   d.logs = gNoLogs;
   HealRoundWitness();  // no cycle has run: no heal of an ended one can be running
   if (!HealCycleBegin(d)) PANIC("heal drill: HealCycleBegin refused the count cycle");

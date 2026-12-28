@@ -35,6 +35,12 @@
  *    neither; self's state becomes Running only after PhaseDispatch, so the
  *    walker's re-read after the walk cannot see it running.
  *
+ *    With DOMAINS, a thread whose HOME is dead_at_start is not walked at
+ *    all, in A or B (marker_dom_x64.h: the lazy reap; phase 2 takes its
+ *    names), unless it is inside its kill. The masked-walk check holds
+ *    for every walk: a thread's roots walked with interrupts enabled
+ *    PANICs (its record is per CPU), and no row may hit it.
+ *
  * B. Stopped threads that may not run again this generation: MarkStoppedWalk
  *    (call 2's second caller), from MarkFlipDone, on the flipper's thread
  *    after every CPU acknowledged gen. It reads the slot window up to its
@@ -99,6 +105,9 @@
  *      are never reused, windows_x64.h), so a thread spawned during the
  *      flip is below gen and reaches call 2 by B or by its first dispatch.
  *    - Box words: none in the kernel; a later one adds itself here.
+ *    - Unit statics and the start package's data: no source here, as in
+ *      gcmark (both root thread words and line envs only). Pending
+ *      finalizers: no writer yet (domain_x64.h, kDomRecovery), so none.
  *    Each root word goes through MarkObject (it strips the colour itself).
  *
  * Root kinds from the walk (gcroots_x64.h): kSccGcRootSlot and

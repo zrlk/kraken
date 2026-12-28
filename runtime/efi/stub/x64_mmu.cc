@@ -122,21 +122,21 @@ EFI_STATUS InitMMU(EFI_MEMORY_DESCRIPTOR* map, UINTN memory_map_size, UINTN desc
   // printed below). What the bump still holds is what must exist before the
   // frames, or be low, and none of it grows with the CPU count: the heap's S and
   // each CPU's stacks and tables come from frames (heap_x64.h, HeapSetup;
-  // stub_x64.cc, BootCarvePages). The need: the device-memory pool
-  // (DEVMEM_POOL_MB; below 2^39, so low memory serves), the collector's two mark
-  // bitmaps (HEAP_MB / 32), and kBumpFixedBytes for page tables, descriptor
-  // tables, DMAR tables, the frame and page allocators' bitmaps, the heap's region
-  // table, the raw unit's writable pages and the start block (measured: 4.1 MiB
-  // used in all at 4 and at 16 CPUs with 256 MiB of RAM, HEAP_MB 64 and
-  // DEVMEM_POOL_MB 4; 8.1 MiB in the HEAP_SELFTEST image). The cap is the need
-  // plus kBumpFixedBytes again; a low block smaller than the cap but at least the
-  // need is used whole (said); one smaller than the need refuses to boot with the
-  // numbers.
+  // stub_x64.cc, BootCarvePages), and so do the collector's side maps in an image
+  // that has them (sidemap_x64.h). The need: the device-memory pool (DEVMEM_POOL_MB;
+  // below 2^39, so low memory serves), HEAP_MB / 32 in an image without side maps
+  // (KRAKEN_BUMP_HEAP_TERM; none with them), and kBumpFixedBytes for page tables,
+  // descriptor tables, DMAR tables, the frame and page allocators' bitmaps, the
+  // heap's region table, the raw unit's writable pages and the start block (measured:
+  // 4.1 MiB used in all at 4 and at 16 CPUs with 256 MiB of RAM, HEAP_MB 64 and
+  // DEVMEM_POOL_MB 4; 8.1 MiB in the HEAP_SELFTEST image). The cap is the need plus
+  // kBumpFixedBytes again; a low block smaller than the cap but at least the need is
+  // used whole (said); one smaller than the need refuses to boot with the numbers.
   constexpr uint64_t kMiB = uint64_t{1} << 20;
   constexpr uint64_t kBumpFixedBytes = 8 * kMiB;
-  constexpr uint64_t kBumpNeedBytes = uint64_t{KRAKEN_DEVMEM_POOL_MB} * kMiB +
-                                      uint64_t{KRAKEN_HEAP_MB} * kMiB / 32 + kBumpFixedBytes;
-  constexpr uint64_t kBumpCapBytes = kBumpNeedBytes + kBumpFixedBytes;
+  KRAKEN_BUMP_CONST uint64_t kBumpNeedBytes = uint64_t{KRAKEN_DEVMEM_POOL_MB} * kMiB +  // the heap term: sidemap_x64.h
+                                      KRAKEN_BUMP_HEAP_TERM(kMiB) + kBumpFixedBytes KRAKEN_BUMP_COLLECTOR_ADD;
+  KRAKEN_BUMP_CONST uint64_t kBumpCapBytes = kBumpNeedBytes + kBumpFixedBytes;
   uint64_t low_bytes = largest_low_block_size * 4096;
   if (largest_low_block_start + low_bytes > 0x100000000ULL) {
     low_bytes = 0x100000000ULL - largest_low_block_start;
@@ -406,7 +406,7 @@ void LowerBumpSelfTest() {
  * lives in which half.
  *
  * The invariant: after MirrorLowerHalf, PML4 entries 0..255 are written
- * only through SetLowerPml4e (from Pdpt, for Map2MPage and Map4kPage), and
+ * only through SetLowerPml4e (from Pdpt: Map2MPage, Map4kPage, PrebuildLowerTables), and
  * nothing maps a lower-half address at or above 2^44 (Pdpt refuses one).
  *
  * TLBs: the processor caches translations per page number of the linear
@@ -435,6 +435,10 @@ static uint64_t Pml4Index(uint64_t virtual_address) {
 
 static bool IsLowerHalf(uint64_t virtual_address) {
   return (virtual_address >> 47) == 0;
+}
+
+bool Pml4EntryEmpty(uint64_t virtual_address) {
+  return GetRootPageTable()[Pml4Index(virtual_address)].raw == 0;
 }
 
 // The one writer of lower-half PML4 entries: entry i (i < 32) and its 7
@@ -843,8 +847,8 @@ void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
   auto pt3_ofs = (virtual_address >> (uint64_t)(12 + 9 * 2)) & 0x1FFULL;
   if (pt3[pt3_ofs].raw == 0) {
     if (no_alloc) {
-      // PrintString("would allocate");
-      for (;;);
+      // A missing page directory: refused, as Pdpt refuses a missing PDPT.
+      PANIC("would allocate");
     }
     PteStore(&pt3[pt3_ofs].raw, AllocatePages(1) | 3);
   }
@@ -1198,3 +1202,55 @@ uint64_t BumpPageForUnit() { return 0; }  // DOMGC_BUMP_NEG=refuse (build.sh, te
 #else
 uint64_t BumpPageForUnit() { return BumpTablePageForUnit(0); }
 #endif
+
+// PrebuildLowerTables and Unmap2MPage (x64_mmu.h): the lower-half range a
+// caller reserved in whole 1 GiB slots gets its PDPT entries and page
+// directories once, at setup, so that later 2 MiB leaves need no table and
+// clearing one frees none. The range is recorded, and Unmap2MPage clears
+// leaves inside it only: no other lower-half 2 MiB page (S, an identity-
+// mapped device window) can be unmapped through it.
+namespace {
+uint64_t gPrebuiltLo = 0, gPrebuiltHi = 0;  // [lo, hi): PrebuildLowerTables's one range; written before the APs run
+}  // namespace
+
+void PrebuildLowerTables(uint64_t virtual_address, uint64_t bytes) {
+  if (SmpApsReleased()) PANIC("PrebuildLowerTables: after the APs run (setup only)");
+  if (gPrebuiltHi != 0) PANIC("PrebuildLowerTables: a second range");
+  if (virtual_address >= (1ULL << 44) || virtual_address % k1G != 0 || bytes == 0 || bytes % k1G != 0 ||
+      bytes > (1ULL << 44) - virtual_address) {
+    PANIC("PrebuildLowerTables: not whole 1 GiB slots below 2^44");
+  }
+  MmuLock lock;
+  auto pt4 = GetRootPageTable();
+  DisableWriteProtection dwp;
+  for (uint64_t va = virtual_address; va != virtual_address + bytes; va += k1G) {
+    auto pt3 = Pdpt(pt4, va, false);
+    auto pt3_ofs = (va >> (uint64_t)(12 + 9 * 2)) & 0x1FFULL;
+    if (pt3[pt3_ofs].raw != 0) PANIC("PrebuildLowerTables: a slot already has a table");
+    // A zeroed page (AllocatePages) before the entry names it: every leaf
+    // below starts not present.
+    PteStore(&pt3[pt3_ofs].raw, AllocatePages(1) | 3);
+  }
+  gPrebuiltLo = virtual_address;
+  gPrebuiltHi = virtual_address + bytes;
+}
+
+uint64_t Unmap2MPage(uint64_t virtual_address) {
+  if (virtual_address % k2M != 0 || virtual_address < gPrebuiltLo || virtual_address >= gPrebuiltHi) {
+    PANIC("Unmap2MPage: not a 2 MiB page of the prebuilt range");
+  }
+  MmuLock lock;
+  auto* e = reinterpret_cast<uint64_t*>(GetRootPageTable()) + Pml4Index(virtual_address);
+  if ((*e & kPresentBit) == 0) return 0;
+  e = reinterpret_cast<uint64_t*>(*e & kAddressMask) + ((virtual_address >> 30) & 0x1FF);
+  if ((*e & kPresentBit) == 0 || (*e & kPageSizeBit) != 0) return 0;  // no directory, or a 1 GiB page
+  e = reinterpret_cast<uint64_t*>(*e & kAddressMask) + ((virtual_address >> 21) & 0x1FF);
+  if ((*e & kPresentBit) == 0 || (*e & kPageSizeBit) == 0) return 0;  // not a 2 MiB leaf
+  const uint64_t pa = *e & kAddressMask & ~(k2M - 1);
+  {
+    DisableWriteProtection dwp;
+    dwp.StoreAndRestore(e, 0);  // the scope's only table write; the directory stays
+  }
+  FlushPage(virtual_address);
+  return pa;
+}

@@ -857,6 +857,9 @@ void UnitStopRound() {
 #endif
 }
 
+// SmpApsReleased (x64.h).
+bool SmpApsReleased() { return OrdLoad64(&gSmpGo) != 0; }
+
 // Rule L (ord_x64.asm, "Rule L"): the retire generation, a line of its own;
 // only TlbRetire (LOCK XADD) changes it.
 extern "C" {
@@ -879,4 +882,17 @@ bool TlbAllFlushedSince(uint64_t g) {
     if ((seen >> 63) == 0 && seen < g) return false;
   }
   return true;
+}
+
+/* TlbLaggards (x64.h). The same walk as TlbAllFlushedSince. A CPU that
+   idles or gates after its load gets a wake it does not need: harmless (with
+   no wake work its interrupt end only gates and checks for a switch). */
+uint32_t TlbLaggards(uint64_t g) {
+  uint32_t sent = 0;
+  for (uint32_t j = 0; j < gCpuCount; ++j) {
+    if (OrdLoad64(&gCpus[j].smp_joined) == 0) continue;
+    const uint64_t seen = OrdLoad64(&gCpus[j].tlb_seen);
+    if ((seen >> 63) == 0 && seen < g && SendIpi(j, 0)) ++sent;
+  }
+  return sent;
 }

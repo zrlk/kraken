@@ -591,7 +591,7 @@ uint64_t gPhaseFlips;  // flips done by the flipping thread
 // KRAKEN_PHASE_FLIPS flips (PhaseFlip), KRAKEN_PHASE_FLIP_US apart. Then it
 // spins.
 [[noreturn]] KRAKEN_SCC_ABI void PhaseFlipper(uint64_t) {
-  const uint64_t gap = gTicksPerSecond / 1000000 * KRAKEN_PHASE_FLIP_US; KRAKEN_PHASE_COLOUR_WAIT_OPEN()
+  const uint64_t gap = gTicksPerSecond / 1000000 * KRAKEN_PHASE_FLIP_US; KRAKEN_PHASE_COLOUR_WAIT_OPEN() KRAKEN_GC_DRIVER_LOOP()
   for (uint64_t i = 0; i < KRAKEN_PHASE_FLIPS; ++i) {
     const uint64_t until = rdtsc() + gap;
     while (rdtsc() < until) __asm__ volatile("pause");
@@ -623,7 +623,7 @@ void PhaseSelfTestStart() {
 }
 
 void PhaseReport() {
-  const uint64_t gen = OrdLoad64(&gPhaseGen); KRAKEN_PHASE_COLOUR_REPORT() KRAKEN_PHASE_SCALE_REPORT() KRAKEN_MARK_REPORT() KRAKEN_RECLAIM_REPORT()
+  const uint64_t gen = OrdLoad64(&gPhaseGen); KRAKEN_PHASE_COLOUR_REPORT() KRAKEN_PHASE_SCALE_REPORT() KRAKEN_MARK_REPORT() KRAKEN_RECLAIM_REPORT() KRAKEN_ALLOC_REPORT() KRAKEN_ALLOC_PLACE_REPORT() KRAKEN_MARK_CLAMP_REPORT()
   uint64_t at = 0;
   for (uint32_t j = 0; j < gCpuCount; ++j) at += OrdLoad64(&gCpus[j].phase_ack) == gen ? 1 : 0;
   DisplayString("phase: flips ");
@@ -1366,3 +1366,76 @@ uint64_t PhaseGenLoad() { return OrdLoad64(&gPhaseGen); }
 uint64_t PhaseGenNow() { return OrdLoad64(&gPhaseGen); }  // colours_x64.cc's c4 (B2r-6b P2b)
 #endif
 #endif  // KRAKEN_PHASE_HS
+
+#if defined(KRAKEN_GC_DRIVER) && KRAKEN_GC_DRIVER
+#if !(defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS && defined(KRAKEN_PHASE_SELFTEST) && KRAKEN_PHASE_SELFTEST)
+#error "GC_DRIVER needs PHASE_HS and PHASE_SELFTEST"
+#endif
+/* GC_DRIVER=1 (phase_x64.h): the driver loop on the flipper's thread (kernel code, the boot CPU, not
+   counted live), the pressure raise and the driver line. The request word is set by the raise (any CPU,
+   masked) and cleared only by the driver, so every store of 1 the raise makes is taken by exactly one cycle:
+   taken == pressure requests - coalesced - pending, and cycles (started) == taken + held. The driver counts
+   ahead of the work it counts (started, then taken or held, then the clear), so a unit end that stops it
+   between two of those stores leaves each identity exact or one over, never under (the end's stop round
+   freezes every CPU before the report, smp_x64.cc). */
+uint64_t HeapBudgetSum();  // heap_budget_x64.h: every CPU's charge word, plain loads; a refill-time cost (every CPU's word on each masked refill)
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
+uint64_t ReclaimUnarmedLists();  // reclaim_x64.cc, at the end
+#else
+static uint64_t ReclaimUnarmedLists() { return 0; }
+#endif
+namespace {
+constexpr uint64_t kDrvBudget = uint64_t{KRAKEN_HEAP_MB} << 20;
+constexpr uint64_t kDrvPressureSum = kDrvBudget - kDrvBudget / 4;  // room below HEAP_MB/4
+constexpr uint64_t kDrvHeldMax = 2;  // a list made at g arms at g + 2's snapshot
+uint64_t gDrvReq;  // 1: a cycle is requested (the raise stores it, the driver takes it)
+uint64_t gDrvPressure, gDrvCoalesced, gDrvTaken, gDrvHeld, gDrvStarted;
+}  // namespace
+
+void GcDriverPressure() {
+  if (HeapBudgetSum() < kDrvPressureSum) return;
+  Xadd64(&gDrvPressure, 1);
+  if (OrdLoad64(&gDrvReq) != 0 || Xchg64(&gDrvReq, 1) != 0) Xadd64(&gDrvCoalesced, 1);
+}
+
+[[noreturn]] void GcDriverLoop() {
+  uint64_t n = 0, tail = 0;
+  for (;;) {
+    bool held = false;
+    if (n >= KRAKEN_PHASE_FLIPS) {  // the cap: no more cycles, the request left pending
+      __asm__ volatile("pause");
+      continue;
+    }
+    if (OrdLoad64(&gDrvReq) != 0) {  // only the driver clears it: still 1 at the clear below
+      tail = kDrvHeldMax;
+    } else if (tail != 0 && ReclaimUnarmedLists() != 0) {
+      --tail;
+      held = true;
+    } else {
+      __asm__ volatile("pause");
+      continue;
+    }
+    // Counted ahead and before the flip: an end between these stores leaves cycles - (taken + held)
+    // and taken + coalesced + pending - pressure requests at 0 or 1, and the phase line's flips are
+    // cycles or one fewer.
+    OrdStore64(&gDrvStarted, ++n);
+    Xadd64(held ? &gDrvHeld : &gDrvTaken, 1);
+    if (!held) Xchg64(&gDrvReq, 0);
+    PhaseFlip();
+    OrdStore64(&gPhaseFlips, n);
+  }
+}
+
+void GcDriverReport() {
+  const uint64_t v[] = {OrdLoad64(&gDrvPressure), OrdLoad64(&gDrvCoalesced), OrdLoad64(&gDrvReq), OrdLoad64(&gDrvTaken),
+                        OrdLoad64(&gDrvHeld), OrdLoad64(&gDrvStarted), uint64_t{KRAKEN_PHASE_FLIPS}};
+  const char* const name[] = {"driver: pressure requests ", ", refusal requests 0, coalesced ", ", pending ", ", taken ", ", held ",
+                              ", cycles ", " (cap "};
+  static_assert(sizeof(v) / sizeof(v[0]) == sizeof(name) / sizeof(name[0]), "a name per value");
+  for (uint32_t i = 0; i < sizeof(v) / sizeof(v[0]); ++i) {
+    DisplayString(name[i]);
+    DisplayUint64(v[i]);
+  }
+  DisplayString(")\n");
+}
+#endif

@@ -38,9 +38,9 @@ void MarkBitmapInit() {
   gMarkWords = gMarkBytes / 8 / 64;  // S is whole 2 MiB pages, so this is exact
   gMarkGroupCount = gMarkBytes / kBlockBytes;
 #if !(defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK)  // else the heal's, bound at each MarkFlip
-  gMarkBits = reinterpret_cast<uint64_t*>(AllocatePages((gMarkWords * 8 + kPage - 1) / kPage));
+  gMarkBits = reinterpret_cast<uint64_t*>(SideMapSlot(kSmMarkBits, (gMarkWords * 8 + kPage - 1) / kPage));
 #endif
-  gMarkLive = reinterpret_cast<uint64_t*>(AllocatePages((gMarkGroupCount * 8 + kPage - 1) / kPage));
+  gMarkLive = reinterpret_cast<uint64_t*>(SideMapSlot(kSmMarkLive, (gMarkGroupCount * 8 + kPage - 1) / kPage));
   DisplayString("marker: bitmap ");
   DisplayUint64(gMarkWords * 8);
   DisplayString(" bytes over S ");
@@ -132,3 +132,8 @@ MarkCounts MarkCountsOf() {
                     OrdLoad64(&gRefRegion), OrdLoad64(&gLiveTotal), OrdLoad64(&gCharged),
                     OrdLoad64(&gChargeUnmarked)};
 }
+
+#if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS == 2
+// GC_VERIFY_ALLTHREADS=2 (reclaim_x64.cc, the audit's copy at a term): bitmap word i, 0 outside it.
+uint64_t MarkAuditWord(uint64_t i) { return gMarkBits != nullptr && i < gMarkWords ? OrdLoad64(&gMarkBits[i]) : 0; }
+#endif

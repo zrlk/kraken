@@ -9,8 +9,11 @@
  *   at setup, with 2 MiB pages from one call site (HeapSetup, before
  *   WakeupAPs), and never again (the entries stay as written). The rest
  *   of its last slot stays unmapped and belongs to nothing.
- * - L, the large-object space: reserved here (addresses only, nothing
- *   mapped); its map/unmap site and rule L's reuse come later.
+ * - L, the large-object space: reserved here. Without LOS (build.sh) only
+ *   its addresses, nothing mapped. With LOS=1 its classes of slots (below,
+ *   HeapLosAlloc): a slot's 2 MiB pages are mapped when it is taken and
+ *   unmapped when it is released, and the slot and its frames are reused
+ *   only after rule L's tag (TlbRetire, TlbAllFlushedSince).
  *
  * Every CPU allocates from a block (the per-CPU blocks): one group of S, a
  * run of kBlockRegions aligned regions, that the CPU holds (state
@@ -95,7 +98,8 @@ enum HeapRegion : uint8_t {
    WakeupAPs (G-O9b), after MirrorLowerHalf and FrameAllocInit (Handoff):
    refuses a mapped part the free frames cannot cover (a PANIC with the numbers), then reserves S (enough whole
    slots for HeapMappedFor(heap_bytes, cpus): 2 x HEAP_MB and the blocks) and L (the same number of
-   slots), takes S's 2 MiB pages from the frame allocator (FrameAllocPermanent,
+   slots; with LOS=1 kLosLBytes, its page directories prebuilt and its tables taken from the side-map
+   slot kSmLos), takes S's 2 MiB pages from the frame allocator (FrameAllocPermanent,
    any RAM; the bump, 2 MiB-aligned, only if no frame is free), zeroes and
    maps them, builds the table, marks the mapped part kRegFreeZeroed, seeds
    each CPU's hint, and prints the boot line "heap: ...". Returns S's base;
@@ -139,8 +143,9 @@ constexpr uint64_t HeapMappedFor(uint64_t heap_bytes, uint64_t cpus) {
    kRegAllocated (the tail [cur, end) stays zero). A retire with room for
    `need` is counted (HeapCountsOf: early_retires), never refused.
    HeapAllocRun: an object above kRunThreshold: the base of whole zero groups
-   (RunHead, then RunTail) holding `bytes`, the highest such window in S (two
-   passes, the second for a window another CPU's claim held), or 0.
+   (RunHead, then RunTail) holding `bytes`, the highest such window in S, or
+   0 (searched again while another CPU's Release overlapped the search, at
+   most 2 + kMaxCpus times: heap_x64.cc, gRel.begun and gRel.ended).
    HeapBlockOk: the block's words against its kernel bounds: start <= cur <=
    lim <= end (lim is the end of the CPU's allowance, at most the block's end),
    cur 16-aligned (the words are unit-writable later: read once). */
@@ -156,6 +161,9 @@ struct HeapCounts {
   // The split (the dirty path): dirty_zeroed = dirty_block (HeapTakeBlock) + dirty_run (HeapAllocRun, per group);
   // cas_lost = take_cas_lost (Take's lost CAS) + run_refused (a run window refused); a run window's rollback, per group.
   uint64_t dirty_block, dirty_run, take_cas_lost, run_refused, rollback_zeroed, rollback_dirty;
+  // A search for a free group (HeapTakeBlock) or window (HeapAllocRun) run again because a Release
+  // overlapped it; a refusal after the last such search while Releases still overlapped (no_group counts it too).
+  uint64_t rescans, rescan_capped;
 };
 HeapCounts HeapCountsOf(uint32_t cpu);
 
@@ -177,6 +185,146 @@ bool IsHeap(uint64_t a);
    hang: x64_mmu.cc; a refusal is counted, never a PANIC): both addresses 2 MiB-aligned, the page inside S's
    mapped part. Exposed for the self-test's refusal row. */
 bool HeapMapArgsOk(uint64_t va, uint64_t pa);
+
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+/* The large-object space (LOS=1, build.sh). L is kLosClasses regions of
+   kLosRegionBytes each, right after S: region j holds slots of 2^j 2 MiB
+   pages (2^(21 + j) bytes, aligned), so an address's class and slot are
+   shifts. The budget is n pages (HEAP_MB rounded up to 2 MiB); classes run
+   to the first 2^j >= n; each region is the power of two at least 4 x the
+   budget and at least 1 GiB, so every class has at least two slots. These
+   constexprs are L's geometry: sidemap_x64.h's LosTablePagesFor and
+   LosPdBytesFor only size its side-map slot and the bump's share, and
+   HeapSetup refuses (a PANIC with both numbers) either sized otherwise.
+
+   A slot's state is one byte (LosSlotState), changed only by CAS on the
+   aligned word that holds it (as RegionCas does the region table's):
+   Free -> Taking (HeapLosAlloc) -> Live (HeapLosPublish) -> Held
+   (HeapLosRelease) -> Retired (its pages unmapped, TlbRetire's tag kept)
+   -> Reaping -> Free (HeapLosReap, once TlbAllFlushedSince(tag)). A taker
+   short of frames retires the slot as a release does (Taking -> Retired),
+   so a frame once mapped there is reused only after its tag. A slot's
+   frames stay its own, recorded in a shadow beside the tables (never in
+   the frames themselves), until its reap gives them back. */
+constexpr unsigned LosLog2Up(uint64_t v) { return v <= 1 ? 0 : 64 - static_cast<unsigned>(__builtin_clzll(v - 1)); }
+constexpr uint64_t kLosBudgetBytes = uint64_t{KRAKEN_HEAP_MB} << 20;
+constexpr unsigned kLosClasses = LosLog2Up((kLosBudgetBytes + kHeapPageBytes - 1) / kHeapPageBytes) + 1;
+constexpr unsigned kLosRegionShift = LosLog2Up(4 * kLosBudgetBytes > kHeapSlotBytes ? 4 * kLosBudgetBytes : kHeapSlotBytes);
+constexpr uint64_t kLosRegionBytes = uint64_t{1} << kLosRegionShift;
+constexpr uint64_t kLosLBytes = kLosClasses * kLosRegionBytes;
+constexpr uint64_t LosClassSlots(unsigned j) { return kLosRegionBytes >> (21 + j); }
+constexpr uint64_t LosSlotsBelow(unsigned j) { return j == 0 ? 0 : LosSlotsBelow(j - 1) + LosClassSlots(j - 1); }
+constexpr uint64_t kLosSlots = LosSlotsBelow(kLosClasses);
+constexpr uint64_t kLosFrames = kLosLBytes / kHeapPageBytes;  // shadow entries: one per 2 MiB page of L
+// The tables: per slot a 32-byte record, a free-stack entry, a retired-queue entry (4 bytes each) and
+// a state byte (rounded to whole words); per 2 MiB page of L its frame (8 bytes).
+constexpr uint64_t kLosTablePages = (kLosSlots * (32 + 4 + 4) + kLosFrames * 8 + (kLosSlots + 7) / 8 * 8 + 4095) / 4096;
+constexpr uint64_t kLosPdBytes = kLosLBytes / kHeapSlotBytes * 4096;  // PrebuildLowerTables: a directory per 1 GiB
+static_assert(kLosRegionBytes >= kHeapSlotBytes && kLosLBytes % kHeapSlotBytes == 0, "L: whole 1 GiB slots");
+static_assert(kLosClasses <= 16 && kLosSlots < (uint64_t{1} << 32), "L: HEAP_MB at most 32768 (build.sh)");
+
+enum LosSlotState : uint8_t {
+  kLosFree = 0,     // nobody's, nothing mapped (a zeroed table says Free)
+  kLosTaking = 1,   // a taker's: frames being taken, mapped and zeroed
+  kLosLive = 2,     // published: an object, its header at the record's hdr
+  kLosHeld = 3,     // being released: unmapping
+  kLosRetired = 4,  // unmapped, frames held, waiting for its tag
+  kLosReaping = 5,  // its tag passed: frames going back
+};
+
+/* A slot's record, one per slot in L's tables (heap_x64.cc); the heal's leaf reads hdr and pages
+   (heal_x64.cc, its copy of the table's address from HealLosSetup). */
+struct LosRecord {
+  uint64_t hdr;    // the object's header address, 0 unless Live
+  uint64_t tag;    // TlbRetire's tag, while Retired
+  uint64_t bytes;  // charged: pages x 2 MiB
+  uint64_t pages;  // the slot's pages taken for it (its shadow entries to give back)
+};
+static_assert(sizeof(LosRecord) == 32, "the record's size is the table's");
+
+/* Any CPU, after setup, interrupts as the caller has them (each class's lock
+   masks them itself).
+   HeapLosAlloc: a zeroed slot of the smallest class holding `bytes`, mapped
+   page by page from FrameAllocForUnit, its base; the caller writes the
+   object's header there and then publishes it (HeapLosPublish). 0 when no
+   slot of the class is free (after one reap) or frames run short; then
+   *tag_wait is HeapLosPendingTag(class) (0: none pending). A request above
+   the largest class is refused (0, *tag_wait 0).
+   HeapLosPublish: Taking -> Live, hdr recorded first (a PANIC unless base is
+   a Taking slot's).
+   HeapLosRelease: Live -> Held (else refused and counted: 0), its pages
+   unmapped (each checked against the shadow, a PANIC otherwise), one
+   TlbRetire, Retired with that tag, its frames kept; then HeapLosReap. The
+   bytes charged at the allocation (pages x 2 MiB).
+   HeapLosReap: every class's retired slots whose tags have passed
+   (TlbAllFlushedSince, after this CPU's own gate), oldest first: frames
+   given back (FrameFreeChecked, a PANIC on a refusal), the slot Free.
+   HeapLosPendingTag: class j's oldest retired tag, else any class's oldest,
+   else 0.
+   HeapLosHeaderOf: the recorded header of the Live slot whose mapped pages
+   hold a (colour stripped), else 0. */
+uint64_t HeapLosAlloc(uint64_t bytes, uint64_t* tag_wait);
+void HeapLosPublish(uint64_t base, uint64_t hdr);
+uint64_t HeapLosRelease(uint64_t base);
+void HeapLosReap();
+uint64_t HeapLosPendingTag(uint32_t j);
+uint64_t HeapLosHeaderOf(uint64_t a);
+
+/* The counters (any CPU, locked adds; read with OrdLoad64). frames_held: frames
+   of retired slots not yet given back. */
+struct HeapLosCounts {
+  uint64_t allocs, releases, release_refused, undo_retired, reaps, frames_held, va_short, frames_short;
+};
+HeapLosCounts HeapLosCountsOf();
+
+#if defined(KRAKEN_LOS_SELFTEST) && KRAKEN_LOS_SELFTEST
+/* LOS_SELFTEST=1 (los_selftest_x64.cc): HeapLosShortAfter(k), k > 0: the next
+   HeapLosAlloc's frame take after its first k frames returns 0 (once).
+   HeapLosLastTag: the tag of the last retire. HeapLosStateOf: the state of
+   the slot whose first byte is base (0xFF if none). HeapLosFrameOf: the
+   frame the shadow holds for the 2 MiB page at va in L (0 if none). */
+void HeapLosShortAfter(uint64_t frames);
+uint64_t HeapLosLastTag();
+uint8_t HeapLosStateOf(uint64_t base);
+uint64_t HeapLosFrameOf(uint64_t va);
+constexpr bool kLosSelfTestBuild = true;
+#else
+constexpr bool kLosSelfTestBuild = false;
+#endif
+// LOS_NEG (with LOS_SELFTEST=1): each breaks one step for the self-test to catch.
+// reuse_before_tag: a reap without the tag test; free_at_unmap: a release's frames
+// given back at its unmap; skip_zero: an allocation not zeroed; release_twice:
+// Live -> Held a plain store; undo_free: a short taker's frames given back and its
+// slot Free, with no retire.
+#if defined(KRAKEN_LOS_NEG_reuse_before_tag)
+constexpr bool kHeapNegLosReuseBeforeTag = true;
+#else
+constexpr bool kHeapNegLosReuseBeforeTag = false;
+#endif
+#if defined(KRAKEN_LOS_NEG_free_at_unmap)
+constexpr bool kHeapNegLosFreeAtUnmap = true;
+#else
+constexpr bool kHeapNegLosFreeAtUnmap = false;
+#endif
+#if defined(KRAKEN_LOS_NEG_skip_zero)
+constexpr bool kHeapNegLosSkipZero = true;
+#else
+constexpr bool kHeapNegLosSkipZero = false;
+#endif
+#if defined(KRAKEN_LOS_NEG_release_twice)
+constexpr bool kHeapNegLosReleaseTwice = true;
+#else
+constexpr bool kHeapNegLosReleaseTwice = false;
+#endif
+#if defined(KRAKEN_LOS_NEG_undo_free)
+constexpr bool kHeapNegLosUndoFree = true;
+#else
+constexpr bool kHeapNegLosUndoFree = false;
+#endif
+static_assert(kLosSelfTestBuild || !(kHeapNegLosReuseBeforeTag || kHeapNegLosFreeAtUnmap || kHeapNegLosSkipZero ||
+                                     kHeapNegLosReleaseTwice || kHeapNegLosUndoFree),
+              "LOS_NEG only in LOS_SELFTEST builds");
+#endif  // KRAKEN_LOS
 
 #if defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST
 /* HEAP_SELFTEST=1 (heap_selftest_x64.cc): the hooks. */
@@ -202,6 +350,28 @@ void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups, bool is_block);
 #define KRAKEN_HEAL_MARK_TAKE(cpu, base, groups, is_block)
 #endif
 
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+/* L's words for the heal (COLOURS=1: heal_x64 is linked; LOS=1 refuses DOMAINS): LosSetupTables
+   hands the heal its own copy of L's base, size, state bytes and records once, before the APs run
+   (HealLosSetup stores them and calls nothing; false if already set or an argument is 0, and the
+   caller PANICs). Every other image: nothing to hand over. */
+#if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
+bool HealLosSetup(uint64_t lbase, uint64_t lbytes, const uint8_t* state, const LosRecord* rec);
+#define KRAKEN_HEAL_LOS_SETUP(lbase, lbytes, state, rec) HealLosSetup(lbase, lbytes, state, rec)
+#else
+#define KRAKEN_HEAL_LOS_SETUP(lbase, lbytes, state, rec) true
+#endif
+/* The heal's mark mode: HeapLosPublish's hook, on its own line after the slot is Live, stamping
+   the slot young for the published set's generation once its TAMS records are armed
+   (HealMarkLosPublish, trusted). Empty in every other image. */
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+void HealMarkLosPublish(uint64_t s);
+#define KRAKEN_HEAL_MARK_LOS_PUBLISH(s) HealMarkLosPublish(s)
+#else
+#define KRAKEN_HEAL_MARK_LOS_PUBLISH(s) ((void)(s))
+#endif
+#endif
+
 /* A retired block's group, or a whole run, by its base, back to free
    (kRegFreeDirty), from any CPU, interrupts masked, cpu == ThisCpuIndex()
    (a PANIC otherwise), for groups the caller knows nothing refers to and
@@ -212,14 +382,15 @@ void HealMarkTake(uint32_t cpu, uint64_t base, uint64_t groups, bool is_block);
    its next taker zeroes it (HeapTakeBlock, HeapAllocRun), so nothing may
    scan a free-dirty group as objects. Defined at the end of heap_x64.cc.
    Interrupts on is a PANIC too (the counters are this CPU's plain
-   increments). A release racing a take on the region table is
-   not modelled yet (above), and no self-test row runs one. */
+   increments). A release racing a take on the region table has no formal
+   model (above); a search that finds nothing while a release overlaps it
+   runs again (heap_x64.cc, gRel.begun and gRel.ended), and the self-test's
+   release race row runs one. */
 uint64_t HeapReleaseGroup(uint32_t cpu, uint64_t base);
 
 // Test builds only (HEAP_SELFTEST=1; build.sh refuses each knob otherwise):
-// heap_x64.cc's test switches, as constants, so each sits on a line of the
-// code it changes (no line of heap_x64.cc moves) and every image without
-// the knob compiles it away. HEAP_TAKE_WAIT=1: a wait between Take's state
+// heap_x64.cc's test switches, as constants, so every image without the
+// knob compiles it away. HEAP_TAKE_WAIT=1: a wait between Take's state
 // read and its CAS; HEAP_SAME_HINT=1: every CPU's search starts at group 0
 // (both widen Take's race). The HEAP_NEG ones each break one step, for the
 // self-test to catch: skip_zero_block, skip_zero_run (a dirty group handed
@@ -261,13 +432,34 @@ constexpr bool kHeapNegTakeStoreNotCas = true;
 #else
 constexpr bool kHeapNegTakeStoreNotCas = false;
 #endif
+#if defined(KRAKEN_HEAP_NEG_release_count_after_cas)
+constexpr bool kHeapNegReleaseCountAfterCas = true;
+#else
+constexpr bool kHeapNegReleaseCountAfterCas = false;
+#endif
+// HEAP_RACE=1 (the release race row, heap_selftest_x64.cc RaceRow): Take, in
+// a search for a dirty group, after a group it reads held (site 0), and
+// HeapAllocRun after a window it refuses (site 1) call the row's hook, which
+// takes the one free group and has another CPU release a group the search has
+// passed. HEAP_NEG=release_count_after_cas (with it): Release counts itself
+// only after its first byte is free, and waits there (HeapRaceReleaseWait)
+// until the search it races has returned. Both are defined only in the row's
+// image; the calls compile away in every other image.
+#if defined(KRAKEN_HEAP_RACE)
+constexpr bool kHeapRace = true;
+#else
+constexpr bool kHeapRace = false;
+#endif
+void HeapRaceHook(int site);
+void HeapRaceReleaseWait();
 #if defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST
 constexpr bool kHeapSelfTestBuild = true;
 #else
 constexpr bool kHeapSelfTestBuild = false;
 #endif
 static_assert(kHeapSelfTestBuild || !(kHeapTakeWait || kHeapSameHint || kHeapNegSkipZeroBlock || kHeapNegSkipZeroRun ||
-                                      kHeapNegZeroFirstPage || kHeapNegDirtyAsZeroed || kHeapNegTakeStoreNotCas),
+                                      kHeapNegZeroFirstPage || kHeapNegDirtyAsZeroed || kHeapNegTakeStoreNotCas ||
+                                      kHeapNegReleaseCountAfterCas || kHeapRace),
               "heap test switches only in HEAP_SELFTEST builds");
 
 #endif  // KRAKEN_EFI_HEAP_X64_H_
