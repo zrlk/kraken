@@ -591,7 +591,7 @@ uint64_t gPhaseFlips;  // flips done by the flipping thread
 // KRAKEN_PHASE_FLIPS flips (PhaseFlip), KRAKEN_PHASE_FLIP_US apart. Then it
 // spins.
 [[noreturn]] KRAKEN_SCC_ABI void PhaseFlipper(uint64_t) {
-  const uint64_t gap = gTicksPerSecond / 1000000 * KRAKEN_PHASE_FLIP_US; KRAKEN_PHASE_COLOUR_WAIT_OPEN() KRAKEN_GC_DRIVER_LOOP()
+  const uint64_t gap = gTicksPerSecond / 1000000 * KRAKEN_PHASE_FLIP_US; KRAKEN_PHASE_COLOUR_WAIT_OPEN() KRAKEN_MARK_TW_TIME_CHECK() KRAKEN_GC_DRIVER_LOOP()
   for (uint64_t i = 0; i < KRAKEN_PHASE_FLIPS; ++i) {
     const uint64_t until = rdtsc() + gap;
     while (rdtsc() < until) __asm__ volatile("pause");

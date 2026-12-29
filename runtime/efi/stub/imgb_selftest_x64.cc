@@ -151,6 +151,9 @@ void ImgbSelfTest(bool have_nic, const VirtioNetFn* nic) {
     DisplayString(same ? "imgb selftest: T1 rehash: equal\n" : "imgb selftest: T1 rehash: DIFFERENT\n");
     uint64_t e = Leaf4kRaw(reinterpret_cast<uint64_t>(p));
     DisplayString((e & kPteWritable) == 0 ? "imgb selftest: T1 page: read-only\n" : "imgb selftest: T1 page: WRITABLE\n");
+    DisplayString(!gHaveNx              ? "imgb selftest: T1 page: no NX on this CPU\n"
+                  : (e & kPteXd) != 0 ? "imgb selftest: T1 page: execute-disable\n"
+                                      : "imgb selftest: T1 page: EXECUTABLE\n");
   }
   Row("T2 match", ImgbBlob("IMGBT2.TXT", kImgbT2Hash, kImgbT2Bytes) != nullptr);
   uint8_t h[32];

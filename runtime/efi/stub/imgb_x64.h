@@ -22,17 +22,20 @@
  *   fatal: one screen line, and the files not captured are "missing".
  * - ImgbSeal (Handoff, after MirrorLowerHalf and SetWriteProtect, before
  *   MapRuntimeStartImage and WakeupAPs): every captured page and the index
- *   mapped by a 4 KB leaf at its own address and made read-only (CR0.WP is
- *   set, so CPL 0 code cannot write it). Then the check: every leaf present,
- *   read-only and mapping its page, the same through all eight colour
- *   aliases, no page in the device-memory pool, every page EfiLoaderData in
- *   the memory map. If all pass, the post-seal re-hash: every captured
- *   file hashed again through its now read-only identity address and
- *   compared with its capture digest ("imgb: seal refused: <NAME> changed
- *   since capture, ..." for each that differs; one totals line with the tsc
- *   ticks). Only if that passes too is the sealed flag set; until then, or
- *   if any fails (one line, "imgb: seal refused: <page> <why>"), ImgbBlob
- *   refuses everything as "unsealed".
+ *   made read-only at its own address, and execute-disable on a CPU with NX
+ *   (SetPageReadOnlyNoExecute: a 4 KB leaf, a firmware large page around it
+ *   split with its flags kept, the translation and the memory type left as
+ *   the firmware's). CR0.WP is set, so CPL 0 code cannot write it. If any of
+ *   these pages is not mapped, no leaf changes and the check refuses it.
+ *   Then the check: every leaf present, read-only and mapping its page, the
+ *   same through all eight colour aliases, no page in the device-memory
+ *   pool, every page EfiLoaderData in the memory map. If all pass, the
+ *   post-seal re-hash: every captured file hashed again through its now
+ *   read-only identity address and compared with its capture digest ("imgb:
+ *   seal refused: <NAME> changed since capture, ..." for each that differs;
+ *   one totals line with the tsc ticks). Only if that passes too is the
+ *   sealed flag set; until then, or if any fails (one line, "imgb: seal
+ *   refused: <page> <why>"), ImgbBlob refuses everything as "unsealed".
  * - ImgbApCheck (every AP, at start-up): CR0.WP set and CR3 the root the
  *   boot CPU sealed under. The APs share that root, so its leaves are the
  *   ones the seal checked; the first AP to get here walks them once more.

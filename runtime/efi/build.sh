@@ -80,7 +80,9 @@
 #         .lake/efi/x64-mtrrrefuse/ (after TRAP_IST1's suffix); the default,
 #         0, only reports: a CPU that would refuse prints one line ending
 #         "would refuse (report only)" and the boot goes on (report-only
-#         on a board's first boots, then refuse). MTRR_NEG=force|uc_ram|pat_ram (x64 only; negative
+#         on a board's first boots, then refuse); at the unit's end (HaltUnit)
+#         one line sums every CPU's check: "mtrr ram check: at the end: cpus
+#         N/M, mtrr checked C, refusals R". MTRR_NEG=force|uc_ram|pat_ram (x64 only; negative
 #         controls; suffix -mtrrforce/-mtrrucram/-mtrrpatram, before
 #         -mtrrrefuse): force evaluates the MTRRs under a hypervisor too (QEMU:
 #         the BSP's pass, an AP's, left at zero, would refuse "MTRRs
@@ -1404,22 +1406,25 @@ GC_VERIFY=${GC_VERIFY:-0}
 #         executable, as earlier builds did, into .lake/efi/x64-nouperms/ (for
 #         comparisons only), except that under either value a read-only,
 #         non-executable segment's pages are read-only at the unit window and
-#         read-only and execute-disable at their identity address (the GC
-#         tables' check, gctab_x64.cc).
-#         UNIT_PERM_SELFTEST=1|2|3|4|5|6 with UNIT_PERMS=1:
+#         read-only and execute-disable at their identity address, and the
+#         text's pages are read-only and execute-disable at their identity
+#         address (the GC tables' check, gctab_x64.cc, which so refuses a
+#         writable and executable segment under UNIT_PERMS=0 too).
+#         UNIT_PERM_SELFTEST=1|2|3|4|5|6|7|8 with UNIT_PERMS=1:
 #         the boot CPU stores to the unit's read-only data, calls into it,
 #         stores to its text, stores to and then calls into its writable
-#         data (a unit whose writable segment is more than one page), or
+#         data (a unit whose writable segment is more than one page),
 #         stores to the read-only data through its identity mapping (5) or
-#         calls into it there (6, on a CPU with NX), and must page-fault
-#         (-upermtest1..6);
+#         calls into it there (6, on a CPU with NX), or stores to the text's
+#         first page through its identity mapping (7) or calls into it there
+#         (8, on a CPU with NX), and must page-fault (-upermtest1..8);
 #         UNIT_PERMS_NEG=text_rw (-upneg1: the text stays writable, the boot
 #         check must PANIC) or no_ap_nxe (-upneg2: the APs leave EFER.NXE
 #         clear, their check must PANIC; on a CPU with NX).
 UNIT_PERMS=${UNIT_PERMS:-1}
 case "$UNIT_PERMS" in 0|1) ;; *) echo "UNIT_PERMS: 0 or 1, not $UNIT_PERMS" >&2; exit 2 ;; esac
 UNIT_PERM_SELFTEST=${UNIT_PERM_SELFTEST:-0}
-case "$UNIT_PERM_SELFTEST" in 0|1|2|3|4|5|6) ;; *) echo "UNIT_PERM_SELFTEST: 0 to 6, not $UNIT_PERM_SELFTEST" >&2; exit 2 ;; esac
+case "$UNIT_PERM_SELFTEST" in 0|1|2|3|4|5|6|7|8) ;; *) echo "UNIT_PERM_SELFTEST: 0 to 8, not $UNIT_PERM_SELFTEST" >&2; exit 2 ;; esac
 UNIT_PERMS_NEG=${UNIT_PERMS_NEG:-none}
 case "$UNIT_PERMS_NEG" in
   none) UNIT_PERMS_NEG_N=0 ;; text_rw) UNIT_PERMS_NEG_N=1 ;; no_ap_nxe) UNIT_PERMS_NEG_N=2 ;;
@@ -2061,13 +2066,16 @@ fi
 #   so the unit is refused ("the boot bump cannot hold its writable pages and their page tables")
 #   before it maps anything: the refusal a too-large unit gets instead of AllocatePages' PANIC.
 #   LOAD_BUMP_NEG=identity (-loadbumpidneg): the check is given one page fewer than its need, so
-#   the window's need alone fits and only the tables of the read-only data's identity splits
-#   refuse the unit (the same text).
+#   the window's need alone fits and only the tables of the read-only data's and the text's
+#   identity splits refuse the unit (the same text).
 # UNIT_RO_NEG=identity (RAW_UNIT under runtime/efi/units/; -uroneg): LoadRawUnit leaves its
-#   read-only, non-executable segments' pages writable at their identity address, so the GC tables'
-#   load pass (gctab_x64.cc, SccGcLoadMaps) must refuse the unit. UNIT_RO_NEG=window (with
-#   UNIT_PERMS=0, whose window leaves are writable; -uronegw): the same pages stay writable at the
-#   unit window instead, and the load pass must refuse the unit all the same.
+#   read-only, non-executable segments' pages writable at their identity address (the text's are
+#   still made read-only there), so the GC tables' load pass (gctab_x64.cc, SccGcLoadMaps) must
+#   refuse the unit. UNIT_RO_NEG=window (with UNIT_PERMS=0, whose window leaves are writable;
+#   -uronegw): the same pages stay writable at the unit window instead, and the load pass must
+#   refuse the unit all the same. UNIT_RO_NEG=text (-uronegt): the text's pages stay writable at
+#   their identity address (the read-only data's are made read-only there), and the load pass must
+#   refuse the unit ("its text is not read-only and execute-disable at its identity address").
 # DOMGC_BUMP_NEG=refuse (DOM_SELFTEST=6; -domgcbumpneg): BumpPageForUnit refuses every take, so the
 #   collector's mark stack gets no packet page: the cycles FAIL closed ("the packet pool is at its
 #   cap (fail closed)"), never AllocatePages' PANIC.
@@ -2344,7 +2352,7 @@ if [ "$LOAD_BUMP_NEG" != none ] && [ -z "$RAW_UNIT" ]; then
   echo "LOAD_BUMP_NEG needs RAW_UNIT" >&2; exit 2
 fi
 UNIT_RO_NEG=${UNIT_RO_NEG:-none}
-case "$UNIT_RO_NEG" in none|identity|window) ;; *) echo "UNIT_RO_NEG: none, identity or window, not $UNIT_RO_NEG" >&2; exit 2 ;; esac
+case "$UNIT_RO_NEG" in none|identity|window|text) ;; *) echo "UNIT_RO_NEG: none, identity, window or text, not $UNIT_RO_NEG" >&2; exit 2 ;; esac
 if [ "$UNIT_RO_NEG" = window ] && [ "$UNIT_PERMS" != 0 ]; then
   echo "UNIT_RO_NEG=window needs UNIT_PERMS=0 (with UNIT_PERMS=1 the window leaf is read-only already)" >&2; exit 2
 fi
@@ -4724,6 +4732,10 @@ isa_config() {
     if [ "$UNIT_RO_NEG" = window ]; then
       d=$d-uronegw
       cflags+=(-DKRAKEN_UNIT_RO_NEG=2)
+    fi
+    if [ "$UNIT_RO_NEG" = text ]; then
+      d=$d-uronegt
+      cflags+=(-DKRAKEN_UNIT_RO_NEG=3)
     fi
     if [ "$DOMGC_BUMP_NEG" = refuse ]; then
       d=$d-domgcbumpneg

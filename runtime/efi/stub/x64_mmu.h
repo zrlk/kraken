@@ -359,7 +359,7 @@ uint64_t BumpPagesForUnit();
    as BumpTablesForUnit's. Any CPU. */
 uint64_t BumpPageForUnit();
 /* The bump pages LoadRawUnit's check compares its need with: the window's pages and tables, and the
-   tables the identity splits of its read-only data may take. LOAD_BUMP_NEG=identity (build.sh,
+   tables the identity splits of its read-only data and text may take. LOAD_BUMP_NEG=identity (build.sh,
    test only): one page fewer than both, so the window's need alone fits and only the identity
    term refuses the unit. */
 #if defined(KRAKEN_LOAD_BUMP_IDENTITY_NEG) && KRAKEN_LOAD_BUMP_IDENTITY_NEG
@@ -384,6 +384,12 @@ void BumpFloorArmForTest();  // THREAD_NEG=bump_floor_stack (x64_mmu.cc)
 // built with KRAKEN_MTRR_REFUSE=1. The BSP calls it once the maps are final
 // (after MapWriteCombining, before FrameAllocInit); each AP before it joins.
 void CheckRamTypes(uint32_t cpu, bool bsp);
+// The RAM type check's summary at the unit's end (HaltUnit, runtime_x64.cc):
+// one line, "mtrr ram check: at the end: cpus N/M, mtrr checked C, refusals
+// R", N the CPUs that ran CheckRamTypes of the M started, C those whose MTRRs
+// were evaluated (0 under a hypervisor), R the refusal lines printed. Each CPU
+// counts before the unit starts (an AP before it joins), so nothing waits.
+void ReportRamTypes();
 
 // The collector's S-sized tables are no longer in the bump: they are the side maps (sidemap_x64.h),
 // taken from frames and sized after SetupApLapics from the CPUs it took, so the bump's need has no

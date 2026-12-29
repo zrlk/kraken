@@ -659,23 +659,72 @@ void MarkHealTagReport() {
 // each once, after the run.
 #include "smp_ord_x64.h"  // LfenceRdtsc
 extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
+extern uint64_t gTicksPerSecond;  // stub_x64.cc (CalibrateTicks)
+SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg);  // thread_x64.cc
 namespace {
 constexpr uint64_t kTwCap = uint64_t{1} << 17;  // samples kept per series; past it only n, sum, least, worst
 const char* const kTwName[kTwSeries] = {
     "tw", "rollover (Round + tag sweep + 2 bitmaps)", "sweep twin (loads only)", "round A", "greydone",
     "drain grey scan (per round)", "census marks scan", "generation", "term rounds (count)",
-    "drained grey (count)", "live bytes (count)"};
+    "drained grey (count)", "live bytes (count)", "rollover run", "greydone run", "drain grey scan run",
+    "census marks scan run", "generation run"};
 struct TwSeries {
   uint64_t n, sum, least, worst, nonzero;
   uint64_t s[kTwCap];
 };
 TwSeries gTw[kTwSeries];
+// The report's view: each series' summary as of the last completed flip. The flipper fills the buffer
+// the report is not reading and then publishes it (TwCommit), so a report taken mid-flip reads the last
+// complete one. A series' samples s[0 .. n) of a published n never change after the commit: an Add
+// writes only s[n] with n increasing, and nothing resets n or s.
+struct TwSum {
+  uint64_t n, sum, least, worst, nonzero;
+};
+struct TwPub {
+  uint64_t committed;  // the commits, this one included
+  uint64_t flips;      // MarkTwTimeFlip's count at this commit
+  TwSum series[kTwSeries];
+};
+TwPub gTwPub[2];
+uint64_t gTwPublished;  // the buffer the report reads
+uint64_t gTwFlips;      // MarkTwTimeFlip's count
 uint64_t gTwTwinMatches;  // the twin's tag matches: 0 when the sweep ran (not under HEAL_TAG_NEG=no_sweep)
 uint64_t gTwLastFlip;     // the TSC at the last MarkHealFlip's entry, 0 before the first
 uint64_t gTwThisFlip;     // the TSC at this MarkHealFlip's entry (MarkTwTimeFlip), recorded once its rollover returns
-// The term's samples (its drain scans, one per round, the census scan and the live bytes), staged by the
-// term's single drainer and added only when the term completes (MarkTwTimeTermDone), with its rounds.
-constexpr uint64_t kTwStageCap = 66;  // the rounds' drain scans (at most 64: marker_roots' kMarkTermRounds) + census + live
+uint64_t gTwLastFlipOff, gTwThisFlipOff;  // the flipper's switched-out total at those two entries
+// The flipper's time off its CPU. Only the boot CPU ever runs it (a kernel thread never migrates), so
+// only that CPU's Resume writes these, and only while the flipper is not running; the flipper reads them.
+uint64_t gTwOwner;   // the flipper's SccTcb (its address), from the check on; 0 before
+uint64_t gTwOff;     // its ticks switched out, summed
+uint64_t gTwOffAt;   // the TSC at its last switch-out
+uint64_t gTwOuts;    // its switch-outs
+uint64_t gTwOpen;    // its timers open now
+uint64_t gTwBlocks, gTwBlocksTimed;  // its Schedule entries (it never parks), and those with a timer open
+uint64_t gTwForeign;  // timers started by another thread: their wall time only
+// The check (MarkTwTimeCheck): one fixed work timed alone and beside a spinning thread on the same CPU.
+// Alone runs rounds until its own run time reaches 20 ms (or the cap); shared runs as many rounds.
+struct TwCheck {
+  uint64_t wall, run, off, outs, gaps, isr, rounds, base;
+  uint64_t lone_gaps, lone;  // gaps across which the flipper was never switched out: their count and ticks
+  uint64_t off_gap, off_other;  // the switched-out ticks within gap steps, and within every other step
+  // The gap steps, and those whose switched-out ticks exceed the step's gap by over 2 microseconds.
+  uint64_t gap_steps, off_over;
+  int64_t off_less_gap;  // over the gap steps, the largest switched-out ticks less the step's gap (signed)
+};
+TwCheck gTwCheckAlone, gTwCheckShared;
+// The check's progress, for the report: 0 not run, 1 alone, 2 shared, 3 stopping the spinner, 4 done.
+enum : uint64_t { kTwCheckNone, kTwCheckAlone, kTwCheckShared, kTwCheckStopping, kTwCheckDone };
+uint64_t gTwCheckState;
+uint64_t gTwSpinOn, gTwSpinDone, gTwSpinLeaving;  // the spinner's own on-CPU ticks; the stop and its answer
+constexpr uint64_t kTwCheckBytes = uint64_t{1} << 20, kTwCheckChunk = 4096, kTwCheckRoundCap = 4096;
+constexpr uint64_t kTwCheckRoundSteps = kTwCheckBytes / kTwCheckChunk;
+alignas(4096) uint8_t gTwCheckBuf[kTwCheckBytes];
+uint64_t gTwCheckStep[kTwCheckRoundSteps];  // the first round's steps, which set the base
+uint64_t gTwCheckOff[kTwCheckRoundSteps];  // and the flipper's switched-out ticks across each
+// The term's samples (its drain scans, one per round, the census scan, each with its run time, and the
+// live bytes), staged by the term's single drainer and added only when the term completes
+// (MarkTwTimeTermDone), with its rounds.
+constexpr uint64_t kTwStageCap = 131;  // the rounds' drain scans (at most 64: marker_roots' kMarkTermRounds) + census, twice, + live
 uint32_t gTwStageSeries[kTwStageCap];
 uint64_t gTwStageValue[kTwStageCap];
 uint64_t gTwStaged, gTwStageLost;
@@ -703,12 +752,11 @@ void TwSort(uint64_t* a, uint64_t n) {
   }
 }
 
-// The q/d quantile of the kept samples (sorted), the nearest rank at or below.
-uint64_t TwQuantile(const TwSeries& m, uint64_t q, uint64_t d) {
-  const uint64_t k = m.n < kTwCap ? m.n : kTwCap;
+// The q/d quantile of the first k samples (sorted), the nearest rank at or below.
+uint64_t TwQuantile(const uint64_t* s, uint64_t k, uint64_t q, uint64_t d) {
   if (k == 0) return 0;
   const uint64_t i = k * q / d;
-  return m.s[i < k ? i : k - 1];
+  return s[i < k ? i : k - 1];
 }
 
 void TwShow(const char* label, uint64_t v) {
@@ -723,7 +771,177 @@ void TwShowDiff(const char* label, uint64_t a, uint64_t b, uint64_t c) {
 }
 }  // namespace
 
-uint64_t MarkTwTimeStart() { return LfenceRdtsc(); }
+namespace {
+// The run time's counterpart of a pass's series, or kTwSeries.
+uint32_t TwRunOf(uint32_t series) {
+  switch (series) {
+    case kTwRollover: return kTwRolloverRun;
+    case kTwGreyDone: return kTwGreyDoneRun;
+    case kTwDrainGrey: return kTwDrainGreyRun;
+    case kTwCensus: return kTwCensusRun;
+    default: return kTwSeries;
+  }
+}
+
+uint64_t TwSelf() { return readgsqword(offsetof(Cpu, current)); }
+
+// The TSC and the switched-out total as one pair: the total changes only across a switch-out and its
+// switch-in, so a second read that still finds it equal brackets no switch.
+void TwNow(uint64_t* tsc, uint64_t* off) {
+  for (;;) {
+    const uint64_t o = OrdLoad64(&gTwOff);
+    const uint64_t t = LfenceRdtsc();
+    if (OrdLoad64(&gTwOff) == o) {
+      *tsc = t;
+      *off = o;
+      return;
+    }
+  }
+}
+
+// A step past the base: a gap (over 50 microseconds: the CPU was away) or an interrupt (over 2). A gap
+// with no switch-out across it is time the flipper lost without leaving its CPU (a long interrupt, or
+// under QEMU the host running something else).
+void TwClassify(TwCheck* r, uint64_t step, uint64_t base, uint64_t off) {
+  const uint64_t x = step > base ? step - base : 0;
+  if (x > gTicksPerSecond / 20000) {
+    r->gaps += x;
+    r->off_gap += off;
+    ++r->gap_steps;
+    if (off > x + gTicksPerSecond / 500000) ++r->off_over;
+    const int64_t e = static_cast<int64_t>(off) - static_cast<int64_t>(x);
+    if (r->gap_steps == 1 || e > r->off_less_gap) r->off_less_gap = e;
+    if (off == 0) {
+      ++r->lone_gaps;
+      r->lone += x;
+    }
+  } else {
+    r->off_other += off;
+    if (x > gTicksPerSecond / 500000) r->isr += x;
+  }
+}
+
+// The check's work on one 4 KiB chunk of gTwCheckBuf.
+void TwCheckStore(uint64_t k, uint64_t v) {
+  uint64_t* const q = reinterpret_cast<uint64_t*>(&gTwCheckBuf[k * kTwCheckChunk]);
+  for (uint64_t w = 0; w < kTwCheckChunk / 8; ++w) OrdStore64(&q[w], v);
+}
+
+// One untimed round of the work, so the timed rounds start on a buffer already written once.
+void TwCheckWarm() {
+  for (uint64_t k = 0; k < kTwCheckRoundSteps; ++k) TwCheckStore(k, ~uint64_t{0});
+}
+
+// One timed work: rounds of stores over gTwCheckBuf, one TSC step per chunk. With rounds 0, the rounds
+// run until their own run time reaches 20 ms or kTwCheckRoundCap (the count is the result's rounds);
+// otherwise exactly rounds. The base is the first round's least step.
+TwCheck TwCheckWork(uint64_t rounds) {
+  TwCheck r = {};
+  const MarkTwClock t0 = MarkTwTimeStart();
+  const uint64_t outs0 = OrdLoad64(&gTwOuts), want = gTicksPerSecond / 50;
+  uint64_t last, last_off, base = ~uint64_t{0}, round = 0;
+  TwNow(&last, &last_off);
+  for (;; ++round) {
+    if (round == (rounds != 0 ? rounds : kTwCheckRoundCap)) break;
+    if (rounds == 0 && round != 0) {
+      uint64_t t, o;
+      TwNow(&t, &o);
+      if ((t - t0.tsc) - (o - t0.off) >= want) break;
+    }
+    for (uint64_t k = 0; k < kTwCheckRoundSteps; ++k) {
+      TwCheckStore(k, round);
+      uint64_t now, off;
+      TwNow(&now, &off);
+      if (round == 0) {
+        gTwCheckStep[k] = now - last;
+        gTwCheckOff[k] = off - last_off;
+      } else {
+        TwClassify(&r, now - last, base, off - last_off);
+      }
+      last = now;
+      last_off = off;
+    }
+    if (round == 0) {
+      for (uint64_t k = 0; k < kTwCheckRoundSteps; ++k) base = gTwCheckStep[k] < base ? gTwCheckStep[k] : base;
+      for (uint64_t k = 0; k < kTwCheckRoundSteps; ++k) TwClassify(&r, gTwCheckStep[k], base, gTwCheckOff[k]);
+    }
+  }
+  uint64_t t1, o1;
+  TwNow(&t1, &o1);
+  --gTwOpen;
+  r.wall = t1 - t0.tsc;
+  r.off = o1 - t0.off;
+  r.run = r.wall - r.off;
+  r.outs = OrdLoad64(&gTwOuts) - outs0;
+  r.rounds = round;
+  r.base = base;
+  return r;
+}
+
+using TwParkFn = KRAKEN_SCC_ABI void (*)();
+
+// The check's other thread, on the flipper's CPU: its own on-CPU ticks (steps under 2 microseconds),
+// until the flipper stops it; then parked for good (a detached kernel thread never exits).
+[[noreturn]] KRAKEN_SCC_ABI void TwSpinner(uint64_t) {
+  const uint64_t near = gTicksPerSecond / 500000;
+  uint64_t last = LfenceRdtsc();
+  while (OrdLoad64(&gTwSpinDone) == 0) {
+    const uint64_t now = LfenceRdtsc();
+    if (now - last < near) OrdStore64(&gTwSpinOn, OrdLoad64(&gTwSpinOn) + (now - last));
+    last = now;
+  }
+  OrdStore64(&gTwSpinLeaving, 1);
+  for (;;) reinterpret_cast<TwParkFn>(const_cast<void*>(gKabi.routine[kSccRtPark]))();
+}
+}  // namespace
+
+MarkTwClock MarkTwTimeStart() {
+  MarkTwClock c = {};
+  TwNow(&c.tsc, &c.off);
+  c.owned = gTwOwner != 0 && TwSelf() == gTwOwner;
+  if (c.owned) ++gTwOpen; else ++gTwForeign;
+  return c;
+}
+
+// Resume's hook (interrupts masked): the flipper leaving its CPU, or coming back to it.
+void MarkTwTimeSwitch(const void* from, const void* to) {
+  const uint64_t o = OrdLoad64(&gTwOwner);
+  if (o == 0) return;
+  const uint64_t f = reinterpret_cast<uint64_t>(from), t = reinterpret_cast<uint64_t>(to);
+  if (f == o && t != o) {
+    OrdStore64(&gTwOffAt, LfenceRdtsc());
+    OrdStore64(&gTwOuts, OrdLoad64(&gTwOuts) + 1);
+  } else if (t == o && f != o) {
+    OrdStore64(&gTwOff, OrdLoad64(&gTwOff) + (LfenceRdtsc() - OrdLoad64(&gTwOffAt)));
+  }
+}
+
+// Schedule's hook: the flipper entering Schedule (it never parks, so this is expected never to happen
+// while one of its timers is open).
+void MarkTwTimeBlock(const void* self) {
+  const uint64_t o = OrdLoad64(&gTwOwner);
+  if (o == 0 || reinterpret_cast<uint64_t>(self) != o) return;
+  ++gTwBlocks;
+  if (gTwOpen != 0) ++gTwBlocksTimed;
+}
+
+// On the flipper, before its first flip: the owner set, one untimed round, then the work alone (its
+// rounds calibrated), then as many rounds beside the spinner, which is stopped and seen parked before
+// the flipper goes on.
+void MarkTwTimeCheck() {
+  OrdStore64(&gTwOwner, TwSelf());
+  OrdStore64(&gTwCheckState, kTwCheckAlone);
+  TwCheckWarm();
+  gTwCheckAlone = TwCheckWork(0);
+  SccTcb* const spinner = KernelSpawnDetached(reinterpret_cast<const void*>(&TwSpinner), 0);
+  if (spinner == nullptr) PANIC("marker tw time: the check's thread was not spawned");
+  OrdStore64(&gTwCheckState, kTwCheckShared);
+  gTwCheckShared = TwCheckWork(gTwCheckAlone.rounds);
+  OrdStore64(&gTwCheckState, kTwCheckStopping);
+  OrdStore64(&gTwSpinDone, 1);
+  while (OrdLoad64(reinterpret_cast<const uint64_t*>(&spinner->state)) != kThreadBlocked) __asm__ volatile("pause");
+  OrdStore64(&gTwCheckState, kTwCheckDone);
+}
 
 void MarkTwTimeAdd(uint32_t series, uint64_t v) {
   TwSeries& m = gTw[series];
@@ -735,7 +953,15 @@ void MarkTwTimeAdd(uint32_t series, uint64_t v) {
   ++m.n;
 }
 
-void MarkTwTimeEnd(uint32_t series, uint64_t t0) { MarkTwTimeAdd(series, LfenceRdtsc() - t0); }
+void MarkTwTimeEnd(uint32_t series, const MarkTwClock& t0) {
+  uint64_t t1, o1;
+  TwNow(&t1, &o1);
+  MarkTwTimeAdd(series, t1 - t0.tsc);
+  if (!t0.owned) return;
+  --gTwOpen;
+  const uint32_t run = TwRunOf(series);
+  if (run != kTwSeries) MarkTwTimeAdd(run, (t1 - t0.tsc) - (o1 - t0.off));
+}
 
 void MarkTwTimeStageValue(uint32_t series, uint64_t v) {
   if (gTwStaged == kTwStageCap) {
@@ -747,7 +973,15 @@ void MarkTwTimeStageValue(uint32_t series, uint64_t v) {
   ++gTwStaged;
 }
 
-void MarkTwTimeStage(uint32_t series, uint64_t t0) { MarkTwTimeStageValue(series, LfenceRdtsc() - t0); }
+void MarkTwTimeStage(uint32_t series, const MarkTwClock& t0) {
+  uint64_t t1, o1;
+  TwNow(&t1, &o1);
+  MarkTwTimeStageValue(series, t1 - t0.tsc);
+  if (!t0.owned) return;
+  --gTwOpen;
+  const uint32_t run = TwRunOf(series);
+  if (run != kTwSeries) MarkTwTimeStageValue(run, (t1 - t0.tsc) - (o1 - t0.off));
+}
 
 // At the term's end (marker_roots, with its rounds): every staged sample of the term, then the rounds. A
 // term the report interrupts (its census running when the unit ends) adds to no series.
@@ -757,14 +991,31 @@ void MarkTwTimeTermDone(uint64_t rounds) {
   MarkTwTimeAdd(kTwRounds, rounds);
 }
 
+namespace {
+// The flip's last TW sample is tw's, so its commit follows it: every series' summary into the buffer the
+// report is not reading, then that buffer published. The flipper is the only writer.
+void TwCommit() {
+  const uint64_t b = 1 - OrdLoad64(&gTwPublished);
+  TwPub& p = gTwPub[b];
+  for (uint32_t i = 0; i < kTwSeries; ++i) {
+    const TwSeries& m = gTw[i];
+    p.series[i] = {m.n, m.sum, m.least, m.worst, m.nonzero};
+  }
+  p.committed = gTwPub[1 - b].committed + 1;
+  p.flips = gTwFlips;
+  OrdStore64(&gTwPublished, b);
+}
+}  // namespace
+
 void MarkHealTwTimed(uint64_t gen) {
-  const uint64_t t0 = MarkTwTimeStart();
+  const MarkTwClock t0 = MarkTwTimeStart();
   MarkHealTw(gen);
   MarkTwTimeEnd(kTwTripwire, t0);
+  TwCommit();
 }
 
 void MarkTwTimeSweepTwin(uint64_t gen) {
-  const uint64_t t0 = MarkTwTimeStart();
+  const MarkTwClock t0 = MarkTwTimeStart();
   const uint64_t tag = HealMarkTag(gen), groups = gHealMark.groups;
   uint64_t matches = 0;
   for (uint64_t g = 0; g < groups; ++g) {
@@ -777,7 +1028,10 @@ void MarkTwTimeSweepTwin(uint64_t gen) {
 // At MarkHealFlip's entry: the time the generation just ended (flip to flip). Nothing is recorded here, so
 // a flip that never completes its rollover (the report taken while the flipper waits in its round) adds no
 // sample to any series.
-void MarkTwTimeFlip() { gTwThisFlip = LfenceRdtsc(); }
+void MarkTwTimeFlip() {
+  TwNow(&gTwThisFlip, &gTwThisFlipOff);
+  ++gTwFlips;
+}
 
 // Once HealMarkRollover has returned, before the rollover's own sample: the generation's length and its
 // drained grey bits (MarkHealFlip resets them after this). The first flip ends no generation (gHgen is
@@ -786,37 +1040,129 @@ void MarkTwTimeFlip() { gTwThisFlip = LfenceRdtsc(); }
 void MarkTwTimeFlipDone() {
   if (gTwLastFlip != 0) {
     MarkTwTimeAdd(kTwGeneration, gTwThisFlip - gTwLastFlip);
+    MarkTwTimeAdd(kTwGenerationRun, (gTwThisFlip - gTwLastFlip) - (gTwThisFlipOff - gTwLastFlipOff));
     MarkTwTimeAdd(kTwGrey, gDrainedGrey);
   }
   gTwLastFlip = gTwThisFlip;
+  gTwLastFlipOff = gTwThisFlipOff;
 }
 
 void MarkTwTimeTerm() { MarkTwTimeStageValue(kTwLive, MarkCountsOf().live_bytes); }
 
 void MarkTwTimeReport() {
   uint64_t median[kTwSeries] = {};
+  const TwPub& c = gTwPub[OrdLoad64(&gTwPublished)];
   DisplayString("\nmarker tw time (ticks unless a count; median and p99.9 of the first 131072 samples): groups ");
   DisplayUint64(gHealMark.groups);
   TwShow(", cpus ", gCpuCount);
+  // Every series as of the last commit; only its committed prefix is sorted, so the samples past it keep
+  // their order for the beyond-commit list below.
   for (uint32_t i = 0; i < kTwSeries; ++i) {
     TwSeries& m = gTw[i];
-    TwSort(m.s, m.n < kTwCap ? m.n : kTwCap);
-    median[i] = TwQuantile(m, 1, 2);
+    const TwSum& p = c.series[i];
+    const uint64_t kept = p.n < kTwCap ? p.n : kTwCap;
+    TwSort(m.s, kept);
+    median[i] = TwQuantile(m.s, kept, 1, 2);
     DisplayString("; ");
     DisplayString(kTwName[i]);
-    TwShow(" n ", m.n);
-    TwShow(" least ", m.least);
+    TwShow(" n ", p.n);
+    TwShow(" least ", p.least);
     TwShow(" median ", median[i]);
-    TwShow(" p99.9 ", TwQuantile(m, 999, 1000));
-    TwShow(" worst ", m.worst);
-    TwShow(" sum ", m.sum);
-    TwShow(" nonzero ", m.nonzero);
-    TwShow(" dropped ", m.n > kTwCap ? m.n - kTwCap : 0);  // median and p99.9: the first kTwCap samples only
+    TwShow(" p99.9 ", TwQuantile(m.s, kept, 999, 1000));
+    TwShow(" worst ", p.worst);
+    TwShow(" sum ", p.sum);
+    TwShow(" nonzero ", p.nonzero);
+    TwShow(" dropped ", p.n > kTwCap ? p.n - kTwCap : 0);  // median and p99.9: the first kTwCap samples only
+  }
+  TwShow("; committed ", c.committed);
+  DisplayString(c.flips == gTwFlips ? " cut mid-flip no" : " cut mid-flip yes");
+  // The samples a flip the report cut had added (not judged): those past the commit, in the kept range.
+  for (uint32_t i = 0; i < kTwSeries; ++i) {
+    const TwSeries& m = gTw[i];
+    const uint64_t n = c.series[i].n;
+    if (m.n <= n) continue;
+    DisplayString("; beyond commit: ");
+    DisplayString(kTwName[i]);
+    for (uint64_t j = n; j < m.n && j < kTwCap; ++j) TwShow(" ", m.s[j]);
+    if (m.n > kTwCap) TwShow(" beyond dropped ", m.n - (n > kTwCap ? n : kTwCap));
+  }
+  // A term the report cut: its staged samples, never added to a series (not judged).
+  for (uint64_t i = 0; i < gTwStaged; ++i) {
+    DisplayString(i == 0 ? "; staged: " : ", ");
+    DisplayString(kTwName[gTwStageSeries[i]]);
+    TwShow(" ", gTwStageValue[i]);
   }
   TwShow("; twin matches ", gTwTwinMatches);
   TwShow(", staged lost ", gTwStageLost);
   // Medians only: the rollover is the bound; less its twin and round A, an estimate of its zeroing loop.
   TwShow("; rollover bound ", median[kTwRollover]);
   TwShowDiff(", est. zeroing (rollover - twin - round A) ", median[kTwRollover], median[kTwSweepTwin], median[kTwRoundA]);
+  TwShow("; switched out ", OrdLoad64(&gTwOff));
+  TwShow(" in ", OrdLoad64(&gTwOuts));
+  TwShow(" switch-outs; flipper blocks ", gTwBlocks);
+  TwShow(", timed ", gTwBlocksTimed);
+  TwShow("; foreign ", gTwForeign);
+  const TwCheck* const ck[2] = {&gTwCheckAlone, &gTwCheckShared};
+  const char* const ckName[2] = {"; check alone", "; check shared"};
+  const uint64_t state = OrdLoad64(&gTwCheckState);
+  if (state == kTwCheckNone) DisplayString("; check not run");
+  if (state != kTwCheckNone && state != kTwCheckDone) {
+    TwShow("; check cut by unit end (state ", state);
+    DisplayString(")");
+  }
+  if (state >= kTwCheckShared) {
+    TwShow("; check rounds ", gTwCheckAlone.rounds);
+    DisplayString(gTwCheckAlone.rounds == kTwCheckRoundCap ? " capped yes" : " capped no");
+  }
+  for (uint32_t i = 0; i < 2; ++i) {
+    if (state == kTwCheckNone) break;
+    DisplayString(ckName[i]);
+    // A phase the unit's end cut prints no numbers: alone is complete from state 2, shared from 3.
+    if (state < (i == 0 ? kTwCheckShared : kTwCheckStopping)) {
+      DisplayString(" incomplete");
+      continue;
+    }
+    TwShow(" run ", ck[i]->run);
+    TwShow(" wall ", ck[i]->wall);
+    TwShow(" off ", ck[i]->off);
+    TwShow(" outs ", ck[i]->outs);
+    TwShow(" gaps ", ck[i]->gaps);
+    TwShow(" isr ", ck[i]->isr);
+    TwShow(" base ", ck[i]->base);
+    TwShow(" gaps without switch-out ", ck[i]->lone_gaps);
+    TwShow(" ticks ", ck[i]->lone);
+    TwShow(" off in gap steps ", ck[i]->off_gap);
+    TwShow(" off elsewhere ", ck[i]->off_other);
+    TwShow(" off outside steps ", ck[i]->off - ck[i]->off_gap - ck[i]->off_other);
+    TwShow(" gap steps ", ck[i]->gap_steps);
+    TwShow(" off over gap + 2 us (", gTicksPerSecond / 500000);
+    TwShow(" ticks) ", ck[i]->off_over);
+    if (ck[i]->off_less_gap >= 0) {
+      TwShow(" largest off less gap ", static_cast<uint64_t>(ck[i]->off_less_gap));
+    } else {
+      TwShow(" largest off less gap -", static_cast<uint64_t>(-ck[i]->off_less_gap));
+    }
+    // Per switch-out, the gaps the switched-out total does not cover (the switch path either side of
+    // Resume's stamp, which stays in run), or the reverse, signed.
+    const uint64_t outs = ck[i]->outs == 0 ? 1 : ck[i]->outs;
+    if (ck[i]->gaps >= ck[i]->off) {
+      TwShow(" (gaps - off)/outs ", (ck[i]->gaps - ck[i]->off) / outs);
+    } else {
+      TwShow(" (gaps - off)/outs -", (ck[i]->off - ck[i]->gaps) / outs);
+    }
+  }
+  if (state == kTwCheckDone && gTwCheckAlone.run != 0 && gTwCheckAlone.outs + gTwCheckShared.outs != 0) {
+    // The shared phase's run less the alone phase's, less the switch path's residue (r = gaps - off per
+    // switch-out, over both phases): |run_s - run_a - (outs_s - outs_a) r| / run_a, in thousandths.
+    const TwCheck& a = gTwCheckAlone;
+    const TwCheck& h = gTwCheckShared;
+    const int64_t r = (static_cast<int64_t>(a.gaps - a.off) + static_cast<int64_t>(h.gaps - h.off)) /
+                      static_cast<int64_t>(a.outs + h.outs);
+    int64_t d = static_cast<int64_t>(h.run - a.run) - (static_cast<int64_t>(h.outs) - static_cast<int64_t>(a.outs)) * r;
+    if (d < 0) d = -d;
+    TwShow("; shared less alone, less the residue (thousandths) ", static_cast<uint64_t>(d) * 1000 / a.run);
+  }
+  TwShow("; the other thread on the CPU ", OrdLoad64(&gTwSpinOn));
+  TwShow(", left ", OrdLoad64(&gTwSpinLeaving));
 }
 #endif

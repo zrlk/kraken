@@ -413,7 +413,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
    was preempted at (kSavedPreempted: its save area goes back to the pool
    first; RuntimeEnterThread restores from it before anything can take it).
    Never returns: the kernel stack's frames are dropped. */
-[[noreturn]] void Resume(Cpu& c, SccTcb* t) { HeapBudgetGiveBack(); KRAKEN_PHASE_DISPATCH(c, t) KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c, t) KRAKEN_GC_ONE_CPU(c, t)
+[[noreturn]] void Resume(Cpu& c, SccTcb* t) { HeapBudgetGiveBack(); KRAKEN_PHASE_DISPATCH(c, t) KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c, t) KRAKEN_GC_ONE_CPU(c, t) KRAKEN_MARK_TW_TIME_SWITCH(c, t)
   StatAdd(&St().switches, 1); KRAKEN_DRIVE_IDLE(c, "Resume"); KRAKEN_SMP_SWITCH_CHECK(c)
   wrmsr(kFsBaseMSR, reinterpret_cast<uint64_t>(t));
   c.current = t;
@@ -452,7 +452,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
    drained, or, with none, the CPU waits for an interrupt (the idle loop)
    and looks again. Returns only if self is the one to run (it blocked and
    was woken while no other thread ran: its kernel frames are intact). */
-void Schedule(Cpu& c, SccTcb* self) { KRAKEN_DRIVE_SWITCH_OUT(c);
+void Schedule(Cpu& c, SccTcb* self) { KRAKEN_DRIVE_SWITCH_OUT(c); KRAKEN_MARK_TW_TIME_BLOCK(self)
   RqCharge(&c.rq, rdtsc());
   KRAKEN_DOM_LEAVE_CURR(c, self);
   bool waited = false;

@@ -3,8 +3,8 @@
  * build.sh IMGB=1). Test-only branches: IMGB_NEG (KRAKEN_IMGB_NEG) 1 short
  * (Read asks one byte less), 2 selftest (one SHA-256 self-test vector
  * corrupted), 3 nofs (no file system found), 4 noseal (ImgbSeal does
- * nothing), 5 nordonly (pages left writable), 6 memtype (the files in
- * EfiBootServicesData pages); 7-10 are the self-test's stores
+ * nothing), 5 nordonly (pages left as the firmware mapped them), 6 memtype
+ * (the files in EfiBootServicesData pages); 7-10 are the self-test's stores
  * (imgb_selftest_x64.cc); 11 apcheck (the last AP sees another root);
  * 12 postseal (one byte of the first file changed before it is made
  * read-only, which the post-seal re-hash must catch).
@@ -416,15 +416,24 @@ void ImgbSeal() {
     return;
   }
   uint64_t t0 = rdtsc(), pages = 0;
+  // No leaf changes unless every page is mapped: SetPageReadOnlyNoExecute
+  // PANICs on one that is not. An unmapped page is left so, and the check
+  // below refuses it ("missing").
+  bool mapped = true;
   EachPage([&](uint64_t pa) {
-    Map4kPage(pa, pa, PageType::kWriteBack, /*remap_ok=*/true);
-    if (KRAKEN_IMGB_NEG == 12 && gIndex->count != 0 && pa == gIndex->e[0].pa) {  // 12: IMGB_NEG=postseal
-      OrdStore64(reinterpret_cast<uint64_t*>(pa), OrdLoad64(reinterpret_cast<uint64_t*>(pa)) ^ 1);  // byte 0, bit 0
-      DisplayString("imgb: IMGB_NEG=postseal: one byte of the first file changed before the seal\n");
-    }
-    if (KRAKEN_IMGB_NEG != 5) Set4kPageReadOnly(pa);  // 5: IMGB_NEG=nordonly
+    uint64_t bytes;
+    if (LeafRaw(pa, &bytes) == 0) mapped = false;
     ++pages;
   });
+  if (mapped) {
+    EachPage([&](uint64_t pa) {
+      if (KRAKEN_IMGB_NEG == 12 && gIndex->count != 0 && pa == gIndex->e[0].pa) {  // 12: IMGB_NEG=postseal
+        OrdStore64(reinterpret_cast<uint64_t*>(pa), OrdLoad64(reinterpret_cast<uint64_t*>(pa)) ^ 1);  // byte 0, bit 0
+        DisplayString("imgb: IMGB_NEG=postseal: one byte of the first file changed before the seal\n");
+      }
+      if (KRAKEN_IMGB_NEG != 5) SetPageReadOnlyNoExecute(pa);  // 5: IMGB_NEG=nordonly
+    });
+  }
   uint64_t bad = SealCheck();
   if (bad == 0) bad = RehashCheck();  // the pages are read-only now: what is hashed is what is served
   gSealCr3 = readcr3() & ~0xFFFull;

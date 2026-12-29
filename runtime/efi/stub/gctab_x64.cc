@@ -9,7 +9,7 @@
 #include "heap_x64.h"     // HeapSBase, HeapMappedBytes
 #include "rseq_x64.h"     // RseqDescVersionOk
 #include "runtime_x64.h"  // SccTcb
-#include "x64.h"          // Cpu, readgsqword
+#include "x64.h"          // Cpu, readgsqword; rdmsr, kMsrEfer, kEferNxe: PageIdentityReadOnlyWhy
 #include "windows_x64.h"  // kColours, kColourShift: PageReadOnlyWhy
 #include "x64_mmu.h"      // Leaf4kRaw: PageReadOnlyWhy
 #if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST
@@ -350,9 +350,12 @@ static bool InMsBody(const SccGcUnit* u, uint64_t pc) {
    morestack only at ms_start (scc emits no branch into it; it has no label
    inside) and no code writes a body address into a frame record. Neither is
    checked at load, as the tables' roots are not. It also needs the unit's
-   text to stay as checked: not writable (UNIT_PERMS=1, the default; with
-   UNIT_PERMS=0, a comparison build, a unit could rewrite morestack after
-   the check). The old test (c) did not protect against a crafted unit
+   text to stay as checked: not writable at the unit window (UNIT_PERMS=1,
+   the default; with UNIT_PERMS=0, a comparison build, a unit could rewrite
+   morestack after the check) and read-only and execute-disable at its
+   identity address (the load pass checks it, and refuses a writable text
+   segment under either value), so no kernel store through that alias
+   changes it either. The old test (c) did not protect against a crafted unit
    either: it walked a unit-controlled rbp chain. MSTEST (build.sh, a test
    build) runs (c) as well and PANICs if it ever finds one. */
 static int InMorestackAB(const SccGcUnit* u, uint64_t pc, uint64_t sp) {
@@ -1229,16 +1232,50 @@ static int PageReadOnlyWhy(uint64_t va) {
   return 0;
 }
 
-const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t ro_lo, uint64_t ro_hi, uint64_t* maps_version,
-                          uint64_t* flags) {
+/* Whether the text page at va is read-only at the identity address of its physical page: va present
+   (its own leaf's write and execute bits are not read: the unit window's are UNIT_PERMS's, and the
+   unit runs only there); CR0.WP set; the identity leaf present, mapping that page, not writable and,
+   when EFER.NXE is set, execute-disable, each colour alias of the identity address giving the same
+   leaf. 0 if so; 1 if a mapping is missing, the identity leaf is writable or (with NXE) executable,
+   or WP is clear; 2 if a colour alias differs. */
+static int PageIdentityReadOnlyWhy(uint64_t va) {
+  const uint64_t w = Leaf4kRaw(va);
+  if ((w & 1) == 0) return 1;
+  const uint64_t pa = w & 0x000FFFFFFFFFF000ull;
+  const uint64_t id = Leaf4kRaw(pa);
+  const bool nxe = (rdmsr(kMsrEfer) & kEferNxe) != 0;
+  if ((readcr0() & kCr0Wp) == 0 || (id & 1) == 0 || (id & 0x000FFFFFFFFFF000ull) != pa ||
+      (id & kPteWritable) != 0 || (nxe && (id & kPteXd) == 0)) {
+    return 1;
+  }
+  for (uint64_t c = 1; c < kColours; ++c) {
+    if (Leaf4kRaw(pa | (c << kColourShift)) != id) return 2;
+  }
+  return 0;
+}
+
+const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t ro_lo, uint64_t ro_hi, uint64_t code_lo, uint64_t code_hi,
+                          uint64_t* maps_version, uint64_t* flags) {
   if (gGcMapsAccepted != nullptr) return "a unit's GC tables were accepted already (one unit per boot)";
   if (const char* why = TablesIn(desc, ro_lo, ro_hi)) return why;
+  // The tables' text inside the executable segment, whose every page the text loop below checks.
+  const uint64_t ts = Rel(&desc->text_start), te = Rel(&desc->text_end);
+  if (ts < code_lo || ts >= te || te > code_hi) return "its GC tables' text is not inside its executable segment";
   // The extent rule bounds the tables only while their segment cannot change: every page of it
   // read-only at every mapping the kernel keeps, from here on (the loader made it so).
   for (uint64_t va = ro_lo & ~uint64_t{4095}; va < ro_hi; va += 4096) {
     if (const int k = PageReadOnlyWhy(va); k != 0) {
       return k == 1 ? "its GC tables' segment is not read-only at every mapping (unit window, identity)"
                     : "its GC tables' segment has a colour alias that differs";
+    }
+  }
+  // The text stays as checked only while no kernel store reaches it through the identity address of
+  // its physical pages: every page of the executable segment read-only there, and execute-disable
+  // with NXE, from here on (the loader made it so).
+  for (uint64_t va = code_lo & ~uint64_t{4095}; va < code_hi; va += 4096) {
+    if (const int k = PageIdentityReadOnlyWhy(va); k != 0) {
+      return k == 1 ? "its text is not read-only and execute-disable at its identity address"
+                    : "its text's identity address has a colour alias that differs";
     }
   }
   SccGcUnit u;

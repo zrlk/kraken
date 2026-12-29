@@ -435,4 +435,13 @@ void GcDriverReport();
 #define KRAKEN_GC_DRIVER_REPORT()
 #endif
 
+// MARK_TW_TIME=1 (mark_x64.h): the run-time check, on the flipper before its first flip
+// (marker_heal_x64.cc).
+#if defined(KRAKEN_MARK_TW_TIME) && KRAKEN_MARK_TW_TIME
+void MarkTwTimeCheck();
+#define KRAKEN_MARK_TW_TIME_CHECK() MarkTwTimeCheck();
+#else
+#define KRAKEN_MARK_TW_TIME_CHECK()
+#endif
+
 #endif  // KRAKEN_EFI_PHASE_X64_H_

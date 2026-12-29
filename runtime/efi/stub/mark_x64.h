@@ -302,38 +302,53 @@ void MarkClampLostReport();
 // idle set's two bitmaps), an untrusted load-only twin of the tag sweep, round A (MarkColourClamp: the twin
 // of the rollover's Round), MarkHealFlip's gGreyDone zeroing, MarkHealDrain's grey scan per termination
 // round, the census's marks scan and the generation (flip to flip), and records per generation the
-// termination rounds, the drained grey bits and the live bytes at the term. One "marker tw time" line
-// follows the marker heal line (marker_heal_x64.cc). Every hook sits on an existing line and is empty (or
-// the plain statement) otherwise, so every other image is unchanged.
+// termination rounds, the drained grey bits and the live bytes at the term. The rollover, the grey-done
+// zeroing, the grey scan, the census scan and the generation also get their run time: the flipper's
+// wall time less its time switched out (Resume's hook), so a pass that shares its CPU is not charged
+// for the other thread's slices. A check at the flipper's start times one fixed work alone and beside a
+// spinning thread on the same CPU, and compares the switched-out time with the gaps the work itself saw.
+// One "marker tw time" line follows the marker heal line (marker_heal_x64.cc). Every hook sits on an
+// existing line and is empty (or the plain statement) otherwise, so every other image is unchanged.
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && defined(KRAKEN_MARK_TW_TIME) && KRAKEN_MARK_TW_TIME
 enum MarkTwSeries : uint32_t {
   kTwTripwire, kTwRollover, kTwSweepTwin, kTwRoundA, kTwGreyDone, kTwDrainGrey, kTwCensus, kTwGeneration,
-  kTwRounds, kTwGrey, kTwLive, kTwSeries
+  kTwRounds, kTwGrey, kTwLive, kTwRolloverRun, kTwGreyDoneRun, kTwDrainGreyRun, kTwCensusRun,
+  kTwGenerationRun, kTwSeries
+};
+// A timer's start: the TSC and the flipper's switched-out total then; owned is false when the caller is
+// not the flipper (its run time is not taken).
+struct MarkTwClock {
+  uint64_t tsc, off;
+  bool owned;
 };
 void MarkHealTwTimed(uint64_t gen);
-uint64_t MarkTwTimeStart();
-void MarkTwTimeEnd(uint32_t series, uint64_t t0);
+MarkTwClock MarkTwTimeStart();
+void MarkTwTimeEnd(uint32_t series, const MarkTwClock& t0);
 void MarkTwTimeAdd(uint32_t series, uint64_t v);
 void MarkTwTimeSweepTwin(uint64_t gen);
 void MarkTwTimeFlip();
 void MarkTwTimeFlipDone();
 void MarkTwTimeTerm();
 void MarkTwTimeTermDone(uint64_t rounds);
-void MarkTwTimeStage(uint32_t series, uint64_t t0);
+void MarkTwTimeStage(uint32_t series, const MarkTwClock& t0);
 void MarkTwTimeReport();
+void MarkTwTimeSwitch(const void* from, const void* to);
+void MarkTwTimeBlock(const void* self);
 #undef KRAKEN_MARK_HEAL_TW
 #define KRAKEN_MARK_HEAL_TW(gen) MarkHealTwTimed(gen);
-#define KRAKEN_MARK_TW_TIME_CALL(series, ...) { const uint64_t tw_t0_ = MarkTwTimeStart(); __VA_ARGS__; MarkTwTimeEnd(series, tw_t0_); }
-#define KRAKEN_MARK_TW_TIME_ROLLOVER(...) { const uint64_t tw_t0_ = MarkTwTimeStart(); __VA_ARGS__; MarkTwTimeFlipDone(); MarkTwTimeEnd(kTwRollover, tw_t0_); }
+#define KRAKEN_MARK_TW_TIME_CALL(series, ...) { const MarkTwClock tw_t0_ = MarkTwTimeStart(); __VA_ARGS__; MarkTwTimeEnd(series, tw_t0_); }
+#define KRAKEN_MARK_TW_TIME_ROLLOVER(...) { const MarkTwClock tw_t0_ = MarkTwTimeStart(); __VA_ARGS__; MarkTwTimeFlipDone(); MarkTwTimeEnd(kTwRollover, tw_t0_); }
 #define KRAKEN_MARK_TW_TIME_ROUND_A(...) KRAKEN_MARK_TW_TIME_CALL(kTwRoundA, __VA_ARGS__)
 #define KRAKEN_MARK_TW_TIME_GREYDONE(...) KRAKEN_MARK_TW_TIME_CALL(kTwGreyDone, __VA_ARGS__)
 #define KRAKEN_MARK_TW_TIME_TWIN(gen) MarkTwTimeSweepTwin(gen);
-#define KRAKEN_MARK_TW_TIME_BEGIN() const uint64_t tw_t0_ = MarkTwTimeStart();
+#define KRAKEN_MARK_TW_TIME_BEGIN() const MarkTwClock tw_t0_ = MarkTwTimeStart();
 #define KRAKEN_MARK_TW_TIME_END(series) MarkTwTimeStage(series, tw_t0_);
 #define KRAKEN_MARK_TW_TIME_FLIP() MarkTwTimeFlip();
 #define KRAKEN_MARK_TW_TIME_TERM() MarkTwTimeTerm();
 #define KRAKEN_MARK_TW_TIME_ROUNDS(n) MarkTwTimeTermDone(n);
 #define KRAKEN_MARK_TW_TIME_REPORT() MarkTwTimeReport();
+#define KRAKEN_MARK_TW_TIME_SWITCH(c, t) MarkTwTimeSwitch(c.current, t);
+#define KRAKEN_MARK_TW_TIME_BLOCK(self) MarkTwTimeBlock(self);
 #else
 #define KRAKEN_MARK_TW_TIME_ROLLOVER(...) __VA_ARGS__;
 #define KRAKEN_MARK_TW_TIME_ROUND_A(...) __VA_ARGS__;
@@ -345,6 +360,8 @@ void MarkTwTimeReport();
 #define KRAKEN_MARK_TW_TIME_TERM()
 #define KRAKEN_MARK_TW_TIME_ROUNDS(n)
 #define KRAKEN_MARK_TW_TIME_REPORT()
+#define KRAKEN_MARK_TW_TIME_SWITCH(c, t)
+#define KRAKEN_MARK_TW_TIME_BLOCK(self)
 #endif
 
 #endif  // KRAKEN_EFI_MARK_X64_H_

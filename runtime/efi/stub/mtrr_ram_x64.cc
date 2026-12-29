@@ -6,8 +6,11 @@
 #include "debug.h"
 #include "mtrr_ram_core.h"
 #include "stub.h"  // memset
+#include "ord_x64.h"  // Xadd64, OrdLoad64: the end summary's counts
 #include "x64.h"   // rdmsr, __cpuid, kPatMsr
 #include "x64_mmu.h"
+
+extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
 
 // Scope: the memory map's descriptors MemoryMapMayHandOut accepts.
 // (a) MTRRs: every CPU reads its own MSRs and walks the read-only gMemoryMap;
@@ -23,6 +26,9 @@
 // KRAKEN_MTRR_REFUSE=0 (the default) reports only: a CPU that would refuse
 // prints one line ending "would refuse (report only)" and boots on
 // (report-only on a board's first boots, then refuse);
+// at the unit's end ReportRamTypes prints one line with every CPU's result
+// (an AP prints nothing when it is fine), so that a screen's last page
+// carries the APs' result too;
 // KRAKEN_MTRR_REFUSE=1 PANICs instead (refuse, don't trim: nothing is removed
 // from any allocator). KRAKEN_MTRR_NEG (build.sh MTRR_NEG, test only): 1 force
 // (evaluate under a hypervisor too), 2 uc_ram (force, and this CPU's copy of
@@ -37,6 +43,14 @@
 #endif
 
 namespace {
+
+// The end summary's counts (ReportRamTypes). Each CPU adds to them while it
+// checks, with a locked add: the BSP before the unit starts, an AP before it
+// joins (SmpApJoin), so at the unit's end every started CPU's check is in
+// them.
+uint64_t gRamCpus = 0;         // CPUs that ran CheckRamTypes
+uint64_t gRamMtrrChecked = 0;  // of them, those whose MTRRs were evaluated
+uint64_t gRamRefusals = 0;     // refusal lines printed, MTRR and PAT
 
 // One line, built whole and written with one DisplayChars, so that two CPUs'
 // lines do not interleave.
@@ -107,6 +121,7 @@ void MtrrRamVerdict(RamLine& l) {
   l.Out();
   PANIC("mtrr ram check: RAM the stub hands out is not WB or WT on this CPU");
 #else
+  Xadd64(&gRamRefusals, 1);
   l.S(": would refuse (report only)").Out();
 #endif
 }
@@ -116,6 +131,7 @@ void PatRamVerdict(RamLine& l) {
   l.Out();
   PANIC("pat ram check: a leaf over RAM the stub hands out is not identity WB");
 #else
+  Xadd64(&gRamRefusals, 1);
   l.S(": would refuse (report only)").Out();
 #endif
 }
@@ -213,10 +229,25 @@ void CheckRamTypes(uint32_t cpu, bool bsp) {
   uint32_t eax, ebx, ecx, edx;
   __cpuid(1, eax, ebx, ecx, edx);
   bool hypervisor = ((ecx >> 31) & 1) != 0;
+  Xadd64(&gRamCpus, 1);
   if (hypervisor && KRAKEN_MTRR_NEG != 1 && KRAKEN_MTRR_NEG != 2) {
     if (bsp) RamLine().S("mtrr ram check: skipped (hypervisor)").Out();
   } else {
+    Xadd64(&gRamMtrrChecked, 1);
     MtrrRamCheck(cpu, bsp);
   }
   if (bsp) PatRamCheck();
+}
+
+void ReportRamTypes() {
+  RamLine()
+      .S("mtrr ram check: at the end: cpus ")
+      .H(OrdLoad64(&gRamCpus))
+      .S("/")
+      .H(gCpuCount)
+      .S(", mtrr checked ")
+      .H(OrdLoad64(&gRamMtrrChecked))
+      .S(", refusals ")
+      .H(OrdLoad64(&gRamRefusals))
+      .Out();
 }

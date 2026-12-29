@@ -89,6 +89,7 @@ static TeardownStep gTeardown = TeardownStep::kRunning;
   (void)TeardownAdvance(&gTeardown, TeardownStep::kBusMasteringOff);
   DevMemReportAtEnd();
   PollDmarFaults("at the unit's end");
+  ReportRamTypes();  // x64_mmu.h: every CPU's RAM type check, on the last page
   KRAKEN_SIDEMAP_REPORT() BumpReport();  // sidemap_x64.h: each slot; x64_mmu.h: the bump's use, the evidence for its cap, last
   DebugSetIdleStatus();
   halt_forever();
