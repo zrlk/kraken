@@ -9,10 +9,12 @@
  * mismatches are all 0 and the routine-table page is read-only and, with NX,
  * execute-disable. Without NX every page is executable by hardware: the
  * pages are classed by their segment's PF_X, and only the write bits can
- * disagree. UNIT_PERM_SELFTEST=1..4: UnitPermsTest, at the boot
+ * disagree. UNIT_PERM_SELFTEST=1..6: UnitPermsTest, at the boot
  * CPU's entry (the stub's IDT is live; at load the firmware's still is),
  * stores to the unit's read-only data (1), calls into it (2), stores to its
- * text (3) or stores to, then calls into, writable data (4): error 3/0x11/3/0x11.
+ * text (3), stores to, then calls into, writable data (4), or stores to the
+ * read-only data through its identity mapping (5) or calls into it there (6):
+ * error 3/0x11/3/0x11/3/0x11.
  * UnitPermsApCheck: each AP at start-up, CR0.WP set and EFER.NXE set exactly
  * when the CPU has NX (ApEferOr in ap_entry.asm; UNIT_PERMS_NEG=no_ap_nxe
  * leaves NXE clear and, on a CPU with NX, must PANIC here).
@@ -105,6 +107,9 @@ void UnitPermsApCheck() {
 void UnitPermsTest() {
 #if defined(KRAKEN_UNIT_PERM_SELFTEST) && KRAKEN_UNIT_PERM_SELFTEST
   uint64_t a = KRAKEN_UNIT_PERM_SELFTEST == 3 ? gTestText : gTestRo;
+#if KRAKEN_UNIT_PERM_SELFTEST == 5 || KRAKEN_UNIT_PERM_SELFTEST == 6
+  a = Leaf4kRaw(gTestRo) & 0x000FFFFFFFFFF000ull;  // the page's identity address: its physical page
+#endif
 #if KRAKEN_UNIT_PERM_SELFTEST == 4
   // The first page above the text that is writable and execute-disable:
   // a writable segment's page past the routine table (a unit whose writable
@@ -118,11 +123,13 @@ void UnitPermsTest() {
   DisplayString(KRAKEN_UNIT_PERM_SELFTEST == 1   ? "unit perms: test 1: store to read-only data at "
                 : KRAKEN_UNIT_PERM_SELFTEST == 2 ? "unit perms: test 2: call into read-only data at "
                 : KRAKEN_UNIT_PERM_SELFTEST == 3 ? "unit perms: test 3: store to text at "
-                                                 : "unit perms: test 4: store to then call into writable data at ");
+                : KRAKEN_UNIT_PERM_SELFTEST == 4 ? "unit perms: test 4: store to then call into writable data at "
+                : KRAKEN_UNIT_PERM_SELFTEST == 5 ? "unit perms: test 5: store to read-only data through its identity mapping at "
+                                                 : "unit perms: test 6: call into read-only data through its identity mapping at ");
   DisplayUint64(a);
   DisplayString("\n");
   if (a != 0) {
-    if (KRAKEN_UNIT_PERM_SELFTEST == 2) {
+    if (KRAKEN_UNIT_PERM_SELFTEST == 2 || KRAKEN_UNIT_PERM_SELFTEST == 6) {
       reinterpret_cast<void (*)()>(a)();
     } else {
       auto* q = reinterpret_cast<volatile uint8_t*>(a);

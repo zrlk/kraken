@@ -15,6 +15,7 @@ DOM=$D/src/store_only_v2.x64.s  # scc-dom --host raw, a .scc_dom unit: the maps-
 HEAL=$R/runtime/efi/units/e11/f24h.s               # the E11 bridge's unit: one heal call through slot 38
 DTQ=$R/runtime/efi/units/dtime/dtime_q.s          # the dtime unit (scc r20; units/dtime/README.md): parks, a driven loop
 # unit  source  mkv3 arguments (- : none, the unit stays maps version 2)  [mkcall arguments, applied first]
+# [mkext arguments, applied last]
 UNITS=(
   "v3_f0|$HELLO|--flags 0|"
   "v3_f1|$DOM|--flags 1|"
@@ -37,13 +38,19 @@ UNITS=(
   "v3_n4f|$DOM|--flags 1 --entry-last --pairs 1 --extra-roots 1,124|"
   "v2_s27s26|$DOM|-|--block 27-26"
   "dtime_q3|$DTQ|--flags 0|"
+  "v3_x1|$HELLO|--flags 0||--move maps"
+  "v3_x2|$HELLO|--flags 0||--move succs"
+  "v3_x3|$HELLO|--flags 0||--move stackmap"
+  "v3_x4|$HELLO|--flags 0||--roots-plus 1048576"
+  "v3_x5|$HELLO|--flags 0||--ms-ret-out"
 )
 # The object is always named <unit>.o in the output directory: ld records its path in the symbol table.
-build() { local out=$1 u src args cargs; shift
-  for x in "${UNITS[@]}"; do IFS='|' read -r u src args cargs <<< "$x"
+build() { local out=$1 u src args cargs xargs; shift
+  for x in "${UNITS[@]}"; do IFS='|' read -r u src args cargs xargs <<< "$x"
     if [ -n "$cargs" ]; then python3 "$D/mkcall.py" $cargs "$src" "$out/$u.c.s" > /dev/null; src=$out/$u.c.s; fi
     if [ "$args" = - ]; then cp "$src" "$out/$u.s"; else python3 "$D/mkv3.py" $args "$src" "$out/$u.s" > /dev/null; fi
     rm -f "$out/$u.c.s"
+    if [ -n "$xargs" ]; then python3 "$D/mkext.py" $xargs "$out/$u.s" "$out/$u.x.s" && mv "$out/$u.x.s" "$out/$u.s"; fi
     (cd "$out" && as --64 -o "$u.o" "$u.s" && ld -static -T "$LD_SCRIPT" -z max-page-size=65536 -z noexecstack -o "$u" "$u.o" && rm -f "$u.o")
   done; }
 if [ "${1:-}" = --check ]; then

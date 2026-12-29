@@ -1396,9 +1396,7 @@ const void* KabiNoDomRoutine(uint64_t i) {
 }
 
 void KabiTableIdentityReadOnly(uint64_t table_virtual_address) {
-  const uint64_t pa = PhysicalAddressForVirtualAddress(table_virtual_address);
-  Map4kPage(pa, pa, PageType::kWriteBack, /*remap_ok=*/true);  // the same translation, at 4 KiB
-  Set4kPageReadOnly(pa);
+  SetPageReadOnlyNoExecute(PhysicalAddressForVirtualAddress(table_virtual_address));
 }
 #endif  // KRAKEN_DOMAINS
 

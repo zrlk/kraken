@@ -1402,18 +1402,24 @@ GC_VERIFY=${GC_VERIFY:-0}
 #         PT_LOAD flags, no page writable and executable (stub/x64_mmu.h,
 #         unit_perms_x64.cc); UNIT_PERMS=0 maps them all writable and
 #         executable, as earlier builds did, into .lake/efi/x64-nouperms/ (for
-#         comparisons only). UNIT_PERM_SELFTEST=1|2|3|4 with UNIT_PERMS=1:
+#         comparisons only), except that under either value a read-only,
+#         non-executable segment's pages are read-only at the unit window and
+#         read-only and execute-disable at their identity address (the GC
+#         tables' check, gctab_x64.cc).
+#         UNIT_PERM_SELFTEST=1|2|3|4|5|6 with UNIT_PERMS=1:
 #         the boot CPU stores to the unit's read-only data, calls into it,
-#         stores to its text, or stores to and then calls into its writable
-#         data (a unit whose writable segment is more than one page), and
-#         must page-fault (-upermtest1..4);
+#         stores to its text, stores to and then calls into its writable
+#         data (a unit whose writable segment is more than one page), or
+#         stores to the read-only data through its identity mapping (5) or
+#         calls into it there (6, on a CPU with NX), and must page-fault
+#         (-upermtest1..6);
 #         UNIT_PERMS_NEG=text_rw (-upneg1: the text stays writable, the boot
 #         check must PANIC) or no_ap_nxe (-upneg2: the APs leave EFER.NXE
 #         clear, their check must PANIC; on a CPU with NX).
 UNIT_PERMS=${UNIT_PERMS:-1}
 case "$UNIT_PERMS" in 0|1) ;; *) echo "UNIT_PERMS: 0 or 1, not $UNIT_PERMS" >&2; exit 2 ;; esac
 UNIT_PERM_SELFTEST=${UNIT_PERM_SELFTEST:-0}
-case "$UNIT_PERM_SELFTEST" in 0|1|2|3|4) ;; *) echo "UNIT_PERM_SELFTEST: 0 to 4, not $UNIT_PERM_SELFTEST" >&2; exit 2 ;; esac
+case "$UNIT_PERM_SELFTEST" in 0|1|2|3|4|5|6) ;; *) echo "UNIT_PERM_SELFTEST: 0 to 6, not $UNIT_PERM_SELFTEST" >&2; exit 2 ;; esac
 UNIT_PERMS_NEG=${UNIT_PERMS_NEG:-none}
 case "$UNIT_PERMS_NEG" in
   none) UNIT_PERMS_NEG_N=0 ;; text_rw) UNIT_PERMS_NEG_N=1 ;; no_ap_nxe) UNIT_PERMS_NEG_N=2 ;;
@@ -2054,6 +2060,14 @@ fi
 # LOAD_BUMP_NEG=refuse (RAW_UNIT; -loadbumpneg): LoadRawUnit's bump check counts 2^40 pages more,
 #   so the unit is refused ("the boot bump cannot hold its writable pages and their page tables")
 #   before it maps anything: the refusal a too-large unit gets instead of AllocatePages' PANIC.
+#   LOAD_BUMP_NEG=identity (-loadbumpidneg): the check is given one page fewer than its need, so
+#   the window's need alone fits and only the tables of the read-only data's identity splits
+#   refuse the unit (the same text).
+# UNIT_RO_NEG=identity (RAW_UNIT under runtime/efi/units/; -uroneg): LoadRawUnit leaves its
+#   read-only, non-executable segments' pages writable at their identity address, so the GC tables'
+#   load pass (gctab_x64.cc, SccGcLoadMaps) must refuse the unit. UNIT_RO_NEG=window (with
+#   UNIT_PERMS=0, whose window leaves are writable; -uronegw): the same pages stay writable at the
+#   unit window instead, and the load pass must refuse the unit all the same.
 # DOMGC_BUMP_NEG=refuse (DOM_SELFTEST=6; -domgcbumpneg): BumpPageForUnit refuses every take, so the
 #   collector's mark stack gets no packet page: the cycles FAIL closed ("the packet pool is at its
 #   cap (fail closed)"), never AllocatePages' PANIC.
@@ -2325,9 +2339,14 @@ if [ "$DOMGC_BUMP_NEG" != none ] && [ "${DOM_SELFTEST:-0}" != 6 ]; then
   echo "DOMGC_BUMP_NEG goes with DOM_SELFTEST=6" >&2; exit 2
 fi
 LOAD_BUMP_NEG=${LOAD_BUMP_NEG:-none}
-case "$LOAD_BUMP_NEG" in none|refuse) ;; *) echo "LOAD_BUMP_NEG: none or refuse, not $LOAD_BUMP_NEG" >&2; exit 2 ;; esac
+case "$LOAD_BUMP_NEG" in none|refuse|identity) ;; *) echo "LOAD_BUMP_NEG: none, refuse or identity, not $LOAD_BUMP_NEG" >&2; exit 2 ;; esac
 if [ "$LOAD_BUMP_NEG" != none ] && [ -z "$RAW_UNIT" ]; then
   echo "LOAD_BUMP_NEG needs RAW_UNIT" >&2; exit 2
+fi
+UNIT_RO_NEG=${UNIT_RO_NEG:-none}
+case "$UNIT_RO_NEG" in none|identity|window) ;; *) echo "UNIT_RO_NEG: none, identity or window, not $UNIT_RO_NEG" >&2; exit 2 ;; esac
+if [ "$UNIT_RO_NEG" = window ] && [ "$UNIT_PERMS" != 0 ]; then
+  echo "UNIT_RO_NEG=window needs UNIT_PERMS=0 (with UNIT_PERMS=1 the window leaf is read-only already)" >&2; exit 2
 fi
 KABI_NODOM_NEG=${KABI_NODOM_NEG:-none}
 case "$KABI_NODOM_NEG" in none|leave26) ;; *) echo "KABI_NODOM_NEG: none or leave26, not $KABI_NODOM_NEG" >&2; exit 2 ;; esac
@@ -2370,6 +2389,13 @@ if [ "$KABI_NODOM_NEG" != none ]; then
     [ "$DOM_SELFTEST" = 5 ] || { echo "KABI_NODOM_NEG: a test build only, with RAW_UNIT=runtime/efi/units/<unit> or DOM_SELFTEST=5" >&2; exit 2; } ;; esac
   if [ "$COLOURS" = 1 ] || [ "$GC_MARKER_TEST" != 0 ] || board_knob_set; then
     echo "KABI_NODOM_NEG: a test build only, not with COLOURS, GC_MARKER_TEST or a BOARD_* knob" >&2; exit 2
+  fi
+fi
+if [ "$UNIT_RO_NEG" != none ]; then
+  case "$RAW_UNIT" in "$ROOT"/runtime/efi/units/*) ;; *)
+    echo "UNIT_RO_NEG: a test build only, with RAW_UNIT=runtime/efi/units/<unit>" >&2; exit 2 ;; esac
+  if board_knob_set; then
+    echo "UNIT_RO_NEG: a test build only, not with a BOARD_* knob" >&2; exit 2
   fi
 fi
 if [ "$GC_PAIRS_USE_TEST" = 1 ]; then
@@ -4686,6 +4712,18 @@ isa_config() {
     if [ "$LOAD_BUMP_NEG" = refuse ]; then
       d=$d-loadbumpneg
       cflags+=(-DKRAKEN_LOAD_BUMP_NEG=0x10000000000ULL)
+    fi
+    if [ "$LOAD_BUMP_NEG" = identity ]; then
+      d=$d-loadbumpidneg
+      cflags+=(-DKRAKEN_LOAD_BUMP_IDENTITY_NEG=1)
+    fi
+    if [ "$UNIT_RO_NEG" = identity ]; then
+      d=$d-uroneg
+      cflags+=(-DKRAKEN_UNIT_RO_NEG=1)
+    fi
+    if [ "$UNIT_RO_NEG" = window ]; then
+      d=$d-uronegw
+      cflags+=(-DKRAKEN_UNIT_RO_NEG=2)
     fi
     if [ "$DOMGC_BUMP_NEG" = refuse ]; then
       d=$d-domgcbumpneg

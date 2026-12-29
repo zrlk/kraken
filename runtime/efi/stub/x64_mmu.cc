@@ -1043,6 +1043,16 @@ void Set4kPageReadOnly(uint64_t virtual_address) {
   FlushPage(virtual_address);
 }
 
+void SetPageReadOnlyNoExecute(uint64_t virtual_address) {
+  MmuLock lock;
+  DisableWriteProtection dwp;
+  uint64_t* e = Leaf4kEntry(virtual_address);  // a large page split first, its flags kept
+  if ((*e & kPresentBit) == 0) PANIC("SetPageReadOnlyNoExecute: not mapped");
+  dwp.StoreAndRestore(e, (*e & ~kPteWritable) | kPteXdIfNx());  // the leaf whole, then WP back
+  // Else a colour alias of the page could stay writable or executable in the TLB.
+  FlushPage(virtual_address);
+}
+
 #if defined(KRAKEN_UNIT_PERMS) && KRAKEN_UNIT_PERMS
 // UNIT_PERMS (x64_mmu.h): a new entry, so no TLB holds it; the flush is for the
 // aliases' paging-structure caches, and costs eight INVLPGs per unit page

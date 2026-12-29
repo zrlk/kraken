@@ -1091,8 +1091,9 @@ const void* KabiNoDomRoutine(uint64_t i);
    is not one such a unit may not reach. */
 const void* KabiNoDomEntry(uint64_t i);
 /* LoadRawUnit, right after the table's window page is made read-only: the identity mapping of the
-   table's physical page (the loader filled it through that mapping) made read-only as well, the
-   firmware's large page around it split first. The reach check (gctab_x64.cc) requires it. */
+   table's physical page (the loader filled it through that mapping) made read-only and
+   execute-disable as well (SetPageReadOnlyNoExecute: the firmware's large page around it split
+   first, the rest of the leaf kept). The reach check (gctab_x64.cc) requires it read-only. */
 void KabiTableIdentityReadOnly(uint64_t table_virtual_address);
 #define KRAKEN_KABI_RO_IDENTITY(va) KabiTableIdentityReadOnly(va);
 #else

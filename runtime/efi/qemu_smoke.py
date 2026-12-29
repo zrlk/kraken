@@ -1953,7 +1953,7 @@ def image_dir(isa, nic):
                         ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") + ("-phcol" if PHASE_COLOURS else "") +
                         ("-phcolneg-" + PHASE_COLOURS_NEG if PHASE_COLOURS_NEG else "") +
                         {0: "", 1: "-gcmarker", 2: "-gcmarkert"}[GC_MARKER_TEST] + ("-mkdomneg%d" % MARKER_DOM_NEG if MARKER_DOM_NEG else "") + ("-mdhold" if MARKER_DOM_HOLD else "") + ("-dcycneg%d" % DOM_CYCLE_NEG if DOM_CYCLE_NEG else "") + ("-rcl" if RECLAIM else "") + ("-frag" if FRAG_TRACE else "") + {0: "", 1: "-at", 2: "-at2"}[ALLTHREADS] + ("-atneg1" if ALLTHREADS_NEG else "") + ("-wcy" if WAIT_CYCLE else "") + ("-wtr" if WAIT_TAKE_REFUSE else "") + ("-mkneg%d" % MARKER_NEG if MARKER_NEG else "") + ("g%d" % MARKER_NEG18_GEN if MARKER_NEG18_GEN else "") + ("-mkcen" if MARKER_CENSUS else "") + ("-tamsgap%d" % MARKER_TAMS_GAP if MARKER_TAMS_GAP else "") + ("-tagp%d" % HEAL_TAG_PERIOD if HEAL_TAG_PERIOD else "") + ("-tagpneg1" if HEAL_TAG_NEG else "") + ("-twt" if MARK_TW_TIME else "") + ("-ccheck" if CLOSURE_CHECK else "") + ("-ccheckneg1" if CLOSURE_CHECK_NEG else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
-                        ("-gclmneg" if GC_LOADMAPS_NEG else "") + ("-loadbumpneg" if LOAD_BUMP_NEG else "") + ("-domgcbumpneg" if DOMGC_BUMP_NEG else "") + ("-nodomneg26" if KABI_NODOM_NEG else "") +
+                        ("-gclmneg" if GC_LOADMAPS_NEG else "") + ("-loadbumpneg" if LOAD_BUMP_NEG else "") + ("-loadbumpidneg" if LOAD_BUMP_ID_NEG else "") + {None: "", "identity": "-uroneg", "window": "-uronegw"}[UNIT_RO_NEG] + ("-domgcbumpneg" if DOMGC_BUMP_NEG else "") + ("-nodomneg26" if KABI_NODOM_NEG else "") +
                         ("-pairsuse" if GC_PAIRS_USE_TEST else "") +
                         ("-msneg%d" % MS_NEG if MS_NEG else "") + ("-mstest%d" % MS_TEST if MS_TEST else "") +
                         ({"short": "-smneg1", "norun": "-smneg2"}.get(SIDEMAP_NEG, "")) + ("-trapist1" if TRAP_IST1 else "") +
@@ -2022,7 +2022,8 @@ def await_test(wait):
 # (--unit-perms is accepted and changes nothing; --no-unit-perms boots the UNIT_PERMS=0
 # -nouperms image and checks no line); --unit-perm-test N (1: store to read-only data, 2: call
 # into it, 3: store to text, 4: store to writable data, which must work, "store done", then call
-# into it) needs that line, the test's line and then a page fault (vector e) with error code
+# into it, 5: store to read-only data through its identity mapping, 6: call into it there) needs
+# that line, the test's line and then a page fault (vector e) with error code
 # UNIT_PERM_FAULT[N] and cr2 the address the test named, before any banner of the unit;
 # --unit-perms-neg N (1: text_rw, 2: no_ap_nxe) needs the boot check's (1) or an AP's (2) PANIC;
 # 3 (a unit with a PT_LOAD both PF_W and PF_X) needs LoadRawUnit's refusal and no boot line.
@@ -2180,6 +2181,8 @@ ALLOC_FAST_COLOURS_NEG = False
 GC_LOADPASS_NEG = False
 GC_LOADMAPS_NEG = False
 LOAD_BUMP_NEG = False  # --load-bump-neg (LOAD_BUMP_NEG=refuse): the -loadbumpneg image, with --unit-refused
+LOAD_BUMP_ID_NEG = False  # --load-bump-id-neg (LOAD_BUMP_NEG=identity): the -loadbumpidneg image, with --unit-refused
+UNIT_RO_NEG = None  # --unit-ro-neg identity|window (UNIT_RO_NEG): the -uroneg/-uronegw image, with --unit-refused
 DOMGC_BUMP_NEG = False  # --domgc-bump-neg (DOMGC_BUMP_NEG=refuse, with --dom-test 6): the K7a cycles FAIL closed, no PANIC
 KABI_NODOM_NEG = False
 GC_PAIRS_USE_TEST = False
@@ -2231,7 +2234,7 @@ UNIT_PERM_TEST = 0
 UNIT_PERMS_NEG = 0
 UNIT_PERMS_LINE = (r"^unit perms: rx ([0-9a-f]+), r ([0-9a-f]+), rw ([0-9a-f]+), kabi ro 1, wx 0, "
                    r"mismatches 0, alias mismatches 0, nx %d$" % (0 if NO_NX else 1))
-UNIT_PERM_FAULT = {1: 0x3, 2: 0x11, 3: 0x3, 4: 0x11}
+UNIT_PERM_FAULT = {1: 0x3, 2: 0x11, 3: 0x3, 4: 0x11, 5: 0x3, 6: 0x11}
 UNIT_PERMS_PANIC = {1: "unit perms: a unit page is writable and executable",
                     2: "unit perms: an AP's EFER.NXE is clear",
                     3: "raw unit refused: a PT_LOAD segment is writable and executable"}
@@ -6860,10 +6863,10 @@ def main():
                 UNIT_PERM_TEST = n
             else:
                 UNIT_PERMS_NEG = n
-    # Without NX nothing is execute-disable: tests 2 and 4 (calls into data) and UNIT_PERMS_NEG=no_ap_nxe (2)
+    # Without NX nothing is execute-disable: tests 2, 4 and 6 (calls into data) and UNIT_PERMS_NEG=no_ap_nxe (2)
     # test an execute-disable or NXE fault that cannot happen, so they mean nothing on --no-nx.
-    if NO_NX and (UNIT_PERM_TEST in (2, 4) or UNIT_PERMS_NEG == 2):
-        sys.exit("qemu_smoke: --unit-perm-test 2/4 and --unit-perms-neg 2 need NX; not with --no-nx")
+    if NO_NX and (UNIT_PERM_TEST in (2, 4, 6) or UNIT_PERMS_NEG == 2):
+        sys.exit("qemu_smoke: --unit-perm-test 2/4/6 and --unit-perms-neg 2 need NX; not with --no-nx")
     if UNIT_PERM_TEST or UNIT_PERMS_NEG:
         wait = 40.0
         if "--wait" in args:
@@ -8021,6 +8024,16 @@ def main():
     if "--load-bump-neg" in args:
         args.remove("--load-bump-neg")
         LOAD_BUMP_NEG = True
+    global LOAD_BUMP_ID_NEG, UNIT_RO_NEG
+    if "--load-bump-id-neg" in args:
+        args.remove("--load-bump-id-neg")
+        LOAD_BUMP_ID_NEG = True
+    if "--unit-ro-neg" in args:
+        k = args.index("--unit-ro-neg")
+        if k + 1 >= len(args) or args[k + 1] not in ("identity", "window"):
+            sys.exit("qemu_smoke: --unit-ro-neg identity|window")
+        UNIT_RO_NEG = args[k + 1]
+        del args[k:k + 2]
     global DOMGC_BUMP_NEG
     if "--domgc-bump-neg" in args:
         args.remove("--domgc-bump-neg")

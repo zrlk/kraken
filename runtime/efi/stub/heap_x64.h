@@ -40,7 +40,7 @@
  * - an object above kRunThreshold takes whole groups of its own (a run),
  *   placed from S's high end down, so the free groups start as one stretch
  *   between the blocks and the runs (released groups later leave holes);
- * - nothing else goes back to free (rule L comes later).
+ * - nothing else frees an S group (L's slots: below, HeapLosAlloc).
  * Not modelled (Binman CRBlk has one block per CPU): CPUs race by CAS on free
  * first bytes (above), and a release's CAS on an Allocated/RunHead one races Take.
  *
@@ -95,7 +95,7 @@ enum HeapRegion : uint8_t {
 };
 
 /* Once, on the BSP, after the MADT walk has counted the CPUs and before
-   WakeupAPs (G-O9b), after MirrorLowerHalf and FrameAllocInit (Handoff):
+   WakeupAPs, after MirrorLowerHalf and FrameAllocInit (Handoff):
    refuses a mapped part the free frames cannot cover (a PANIC with the numbers), then reserves S (enough whole
    slots for HeapMappedFor(heap_bytes, cpus): 2 x HEAP_MB and the blocks) and L (the same number of
    slots; with LOS=1 kLosLBytes, its page directories prebuilt and its tables taken from the side-map
@@ -202,10 +202,10 @@ bool HeapMapArgsOk(uint64_t va, uint64_t pa);
    Free -> Taking (HeapLosAlloc) -> Live (HeapLosPublish) -> Held
    (HeapLosRelease) -> Retired (its pages unmapped, TlbRetire's tag kept)
    -> Reaping -> Free (HeapLosReap, once TlbAllFlushedSince(tag)). A taker
-   short of frames retires the slot as a release does (Taking -> Retired),
-   so a frame once mapped there is reused only after its tag. A slot's
-   frames stay its own, recorded in a shadow beside the tables (never in
-   the frames themselves), until its reap gives them back. */
+   short of its first frame frees the slot (Taking -> Free); short later, it
+   retires it as a release does (Taking -> Retired), so a mapped frame waits
+   for its tag. A slot's frames stay its own, recorded in a shadow beside the
+   tables (never in the frames themselves), until its reap gives them back. */
 constexpr unsigned LosLog2Up(uint64_t v) { return v <= 1 ? 0 : 64 - static_cast<unsigned>(__builtin_clzll(v - 1)); }
 constexpr uint64_t kLosBudgetBytes = uint64_t{KRAKEN_HEAP_MB} << 20;
 constexpr unsigned kLosClasses = LosLog2Up((kLosBudgetBytes + kHeapPageBytes - 1) / kHeapPageBytes) + 1;

@@ -141,10 +141,14 @@ static const uint8_t* RefuseRawUnit(const char* why) {
 // header, each PT_LOAD's page alignment and bounds, the table's segment
 // (4 KiB aligned, at least 4 KiB in the file) and the table (CheckUnitKabi).
 // The table is then filled through the new mapping and its page made
-// read-only; it holds nothing else (the section is padded to 4 KiB). The
-// fresh page's identity mapping stays writable, as all the kernel's memory
-// does, and every other page of the unit is mapped writable and executable
-// (Map4kPage has no other permissions yet).
+// read-only; it holds nothing else (the section is padded to 4 KiB). Its
+// identity mapping is made read-only and execute-disable too under DOMAINS
+// (KRAKEN_KABI_RO_IDENTITY). The pages of a read-only, non-executable
+// segment (where the GC tables lie) are made read-only at the unit window,
+// and read-only and execute-disable at their identity address, whatever
+// UNIT_PERMS is (SccGcLoadMaps,
+// gctab_x64.cc, checks both); every other page is mapped as
+// KRAKEN_UNIT_MAP gives it (x64_mmu.h).
 static bool gRawUnitLoaded = false;  // the unit window is taken
 static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   if (gRawUnitLoaded) return RefuseRawUnit("one unit window; a unit is loaded already");
@@ -175,12 +179,17 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   bool have_kabi = false, have_entry = false;
   // The one executable segment (the GC reader records one code range).
   uint64_t code_vaddr = 0, code_filesz = 0, n_code = 0, wpages = 0;  // wpages: the bump's writable pages
+  uint64_t idtables = 0;  // the tables the identity splits of the read-only data may take (below)
   for (uint16_t i = 0; i < phnum; ++i) {
     if (u32(ph(i)) != kPtLoad) continue;
     uint32_t flags = u32(ph(i) + 4);
     uint64_t offset = u64(ph(i) + 8), vaddr = u64(ph(i) + 16);
     uint64_t filesz = u64(ph(i) + 32), memsz = u64(ph(i) + 40);
     uint64_t p_align = u64(ph(i) + 48); if ((flags & kPfW) != 0) wpages += (memsz + kPage - 1) / kPage;
+    // A read-only, non-executable segment's pages are made read-only at their identity address:
+    // its bytes touch at most memsz/2M + 2 firmware 2 MiB pages and memsz/1G + 2 1 GiB pages, and
+    // splitting each takes one table.
+    if ((flags & (kPfW | kPfX)) == 0) idtables += memsz / 0x200000 + memsz / 0x40000000 + 4;
     if (offset % kPage != 0 || vaddr % kPage != 0 || vaddr < hi) {
       return RefuseRawUnit("a PT_LOAD segment is not page aligned or overlaps another");
     }
@@ -230,7 +239,11 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   if (kUnitWindowBase % align != 0) {
     return RefuseRawUnit("its alignment is larger than the unit window's");
   }
-  uint64_t base = kUnitWindowBase - lo; if (wpages + (hi - lo) / 0x200000 + (hi - lo) / 0x40000000 + 4 + KRAKEN_LOAD_BUMP_NEG > BumpPagesForUnit()) return RefuseRawUnit("the boot bump cannot hold its writable pages and their page tables");
+  uint64_t base = kUnitWindowBase - lo;
+  const uint64_t window_need = wpages + (hi - lo) / 0x200000 + (hi - lo) / 0x40000000 + 4;
+  if (window_need + idtables + KRAKEN_LOAD_BUMP_NEG > KRAKEN_LOAD_BUMP_PAGES(window_need, idtables)) {
+    return RefuseRawUnit("the boot bump cannot hold its writable pages and their page tables");
+  }
   gRawUnitLoaded = true;
   DisplayString("raw unit mapped at ");
   DisplayUint64(kUnitWindowBase);
@@ -255,6 +268,19 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
             reinterpret_cast<uint64_t>(b + offset + p));
       }
       KRAKEN_UNIT_MAP(base + vaddr + p, phys, u32(ph(i) + 4));
+      // Read-only data: read-only at the unit window, and read-only and execute-disable at its
+      // identity address (a firmware large page split first, the rest of the leaf kept), as
+      // KabiTableIdentityReadOnly does for the routine table. UNIT_RO_NEG (build.sh, test only)
+      // leaves the identity step (1) or the window step (2, with UNIT_PERMS=0) out, so the GC
+      // tables' check must refuse the unit.
+      if ((u32(ph(i) + 4) & (kPfW | kPfX)) == 0) {
+#if !(defined(KRAKEN_UNIT_RO_NEG) && KRAKEN_UNIT_RO_NEG == 2)
+        Set4kPageReadOnly(base + vaddr + p);
+#endif
+#if !(defined(KRAKEN_UNIT_RO_NEG) && KRAKEN_UNIT_RO_NEG == 1)
+        SetPageReadOnlyNoExecute(phys);
+#endif
+      }
     }
   }
   // The GC tables (gctab_x64.h): the executable range and the descriptor,
@@ -315,7 +341,7 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   }
   // The restartable sequences' table (rseq_x64.h), checked and installed
   // before the unit's first instruction and before the APs start.
-  if (const char* why = RseqLoad(desc, text_start, text_end, ro_lo, ro_hi)) return RefuseRawUnit(why); uint64_t gc_mv = 0, gc_f = 0; if (const char* why = KRAKEN_GC_LOADMAPS(desc, &gc_mv, &gc_f)) return RefuseRawUnit(why); KRAKEN_DOM_UNIT_KABIV(gc_mv, gc_f)
+  if (const char* why = RseqLoad(desc, text_start, text_end, ro_lo, ro_hi)) return RefuseRawUnit(why); uint64_t gc_mv = 0, gc_f = 0; if (const char* why = KRAKEN_GC_LOADMAPS(desc, ro_lo, ro_hi, &gc_mv, &gc_f)) return RefuseRawUnit(why); KRAKEN_DOM_UNIT_KABIV(gc_mv, gc_f)
   KRAKEN_DOM_UNIT_DESC(b, size, d - base, base) gRawUnitCode = {code_lo, code_hi, desc, base + entry, base + kabi_vaddr};
   FillUnitKabiFor(reinterpret_cast<SccUnitKabi*>(base + kabi_vaddr), gc_mv == 3 && (gc_f & 1) != 0);
   Set4kPageReadOnly(base + kabi_vaddr); KRAKEN_KABI_RO_IDENTITY(base + kabi_vaddr) if (const char* why = SccGcReachCheck()) return RefuseRawUnit(why); KRAKEN_TSC_HOOK(TscNoteUnit(b, base)); KRAKEN_UNIT_PERMS_HOOK(b, base);  // TSC=1; UNIT_PERMS=1

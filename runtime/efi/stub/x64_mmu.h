@@ -238,6 +238,12 @@ bool IdentityMappedWriteBack(uint64_t lo, uint64_t hi);
    (SetWriteProtect, stub_x64.cc) and the other CPUs at start-up
    (ap_entry.asm). */
 void Set4kPageReadOnly(uint64_t virtual_address);
+/* Makes a page that is already mapped (the firmware's identity map, say) read-only and, on a CPU
+   with NX, execute-disable, keeping the rest of its leaf: the translation, the memory type and the
+   other bits stay as they were. A 1 GB or 2 MB page around it is split first, the other pages
+   keeping their entries; PANICs if the page is not mapped. Writes through it then fault while
+   CR0.WP is set, and fetches while EFER.NXE is (which every CPU sets on a CPU with NX). */
+void SetPageReadOnlyNoExecute(uint64_t virtual_address);
 
 /* The mirrored lower half (x64_mmu.cc): makes PML4 entry i + 32c equal to
    entry i for i < 32 and c = 0..7, so that the colour bits 46:44 of a
@@ -352,6 +358,15 @@ uint64_t BumpPagesForUnit();
    collector's mark packets), or 0: the same compare-and-swap take and floor
    as BumpTablesForUnit's. Any CPU. */
 uint64_t BumpPageForUnit();
+/* The bump pages LoadRawUnit's check compares its need with: the window's pages and tables, and the
+   tables the identity splits of its read-only data may take. LOAD_BUMP_NEG=identity (build.sh,
+   test only): one page fewer than both, so the window's need alone fits and only the identity
+   term refuses the unit. */
+#if defined(KRAKEN_LOAD_BUMP_IDENTITY_NEG) && KRAKEN_LOAD_BUMP_IDENTITY_NEG
+#define KRAKEN_LOAD_BUMP_PAGES(window, identity) ((window) + (identity) - 1)
+#else
+#define KRAKEN_LOAD_BUMP_PAGES(window, identity) BumpPagesForUnit()
+#endif
 #ifndef KRAKEN_LOAD_BUMP_NEG
 #define KRAKEN_LOAD_BUMP_NEG 0  // LOAD_BUMP_NEG=refuse (build.sh): LoadRawUnit's bump check refuses
 #endif

@@ -200,7 +200,15 @@ constexpr int kSccGcOldTables = -5;
 int SccGcFindUnit(uint64_t pc, SccGcUnit* u);
 
 /* The load pass (LoadRawUnit, after RseqLoad and before the unit's routine
-   table is filled): reads desc's maps header as SccGcFindUnit does, then
+   table is filled): first the extent rule, every table desc names inside
+   the read-only segment [ro_lo, ro_hi) that holds desc (the loader's, as
+   RseqLoad's): the maps (header, entries, root words), the successor
+   table, the stack map if named, and morestack's labels inside the text;
+   then every page of [ro_lo, ro_hi) read-only at every mapping the kernel
+   keeps (CR0.WP set; present and not writable at the unit window and at
+   the identity address of its physical page, every colour alias of each
+   giving the same leaf: LoadRawUnit makes it so), so that the bound holds
+   after load; then reads desc's maps header as SccGcFindUnit does, then
    checks every entry once (the checks SccGcChooseEntry makes lazily, plus
    version 3's: F bit 0 clear means no pair record, n_handles 0, the pair
    records inside the root words, each target word heap-tagged). nullptr
@@ -209,7 +217,8 @@ int SccGcFindUnit(uint64_t pc, SccGcUnit* u);
    Otherwise the refusal's text; nothing is recorded, so a unit loaded
    without the pass has no GC tables. In a marking image (KRAKEN_GC_MARKER)
    a version-2 unit is refused. */
-const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t* maps_version, uint64_t* flags);
+const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t ro_lo, uint64_t ro_hi, uint64_t* maps_version,
+                          uint64_t* flags);
 /* The reach check (LoadRawUnit, after the unit's routine table is filled and made read-only). For
    the descriptor SccGcLoadMaps accepted, in a DOMAINS image, when its maps are version 3 with F
    bit 0 clear (not a domain unit): CR0.WP set; the table's page mapped present and read-only at the
@@ -224,9 +233,10 @@ const char* SccGcReachCheck();
    as a loader that skips it would: the unit's descriptor is then never accepted, so the
    self-check refuses it and every lookup over it is refused. */
 #if defined(KRAKEN_GC_LOADMAPS_NEG) && KRAKEN_GC_LOADMAPS_NEG
-#define KRAKEN_GC_LOADMAPS(desc, mv, f) ((void)(desc), *(mv) = 0, *(f) = 0, static_cast<const char*>(nullptr))
+#define KRAKEN_GC_LOADMAPS(desc, lo, hi, mv, f) \
+  ((void)(desc), (void)(lo), (void)(hi), *(mv) = 0, *(f) = 0, static_cast<const char*>(nullptr))
 #else
-#define KRAKEN_GC_LOADMAPS(desc, mv, f) SccGcLoadMaps(desc, mv, f)
+#define KRAKEN_GC_LOADMAPS(desc, lo, hi, mv, f) SccGcLoadMaps(desc, lo, hi, mv, f)
 #endif
 
 /* Entry x's pair records (version 3): *n records of 2 words from *words;

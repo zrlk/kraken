@@ -33,6 +33,14 @@ that form.
 | `v3_n4e` | src/store_only_v2.x64.s | `--flags 1 --entry-last --pairs 1 --extra-roots 65,0` | NEG at use: like v3_f1p, but the name word names register 16. The load pass admits it (a general register, 0-31) and the unit runs; the consumer's reader (SccGcEntryPairs) refuses the entry: x64 has 16 general registers (GC_PAIRS_USE_TEST rows) |
 | `v3_n4f` | src/store_only_v2.x64.s | `--flags 1 --entry-last --pairs 1 --extra-roots 1,124` | NEG at use: like v3_f1p, but the target word names register 31; as v3_n4e |
 | `v2_s27s26` | src/store_only_v2.x64.s, `mkcall --block 27-26` | none (stays maps version 2) | NEG: a version-2 domain unit (with `.scc_dom`) calling 27 then 26 in a DOMAINS image gets the table of a unit that is not a domain unit: it ends at slot 27's fault, `slot 27 is not provided to a unit that is not a domain unit` (run with `--unit-out '' --unit-end fault:27`) |
+| `v3_x1` | hello1.s, `mkext --move maps` | `--flags 0` | NEG: the maps in the writable segment, outside the descriptor's read-only segment, refused at load ("its GC maps are not in its GC descriptor's read-only segment") |
+| `v3_x2` | hello1.s, `mkext --move succs` | `--flags 0` | NEG: the successor table in the writable segment, refused at load ("its successor table is not in …") |
+| `v3_x3` | hello1.s, `mkext --move stackmap` | `--flags 0` | NEG: the stack map in the writable segment, refused at load ("its stack map is not in …") |
+| `v3_x4` | hello1.s, `mkext --roots-plus 1048576` | `--flags 0` | NEG: R grown by 2^20, so the root words run past the segment's end while every entry still indexes inside R (EntryWhy's bound passes), refused at load as v3_x1 |
+| `v3_x5` | hello1.s, `mkext --ms-ret-out` | `--flags 0` | NEG: the descriptor's ms_ret names scc_gc_rseq, outside the text, refused at load ("its morestack labels are not inside its GC tables' text") |
+
+`mkext.py` runs after mkv3.py for the extent rule's units (v3_x*): it moves one table into `.data` or edits
+one header or descriptor word, and changes nothing else.
 
 `mkcall.py` runs before mkv3.py for the units that call domain slots. It sets the `.scc_kabi` count to 55 and
 adds routine words 24-54 as `.quad 0`. It replaces scc_rt_main's exit-status load with a call block, and makes

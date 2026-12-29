@@ -10,8 +10,8 @@
 #include "rseq_x64.h"     // RseqDescVersionOk
 #include "runtime_x64.h"  // SccTcb
 #include "x64.h"          // Cpu, readgsqword
-#include "windows_x64.h"  // kColours, kColourShift: SccGcReachCheck
-#include "x64_mmu.h"      // Leaf4kRaw: SccGcReachCheck
+#include "windows_x64.h"  // kColours, kColourShift: PageReadOnlyWhy
+#include "x64_mmu.h"      // Leaf4kRaw: PageReadOnlyWhy
 #if defined(KRAKEN_MSTEST) && KRAKEN_MSTEST
 #include "ord_x64.h"  // OrdLoad64: MSTEST's counts
 #endif
@@ -1147,8 +1147,100 @@ int SccGcInMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp,
 
 const int64_t* SccGcRootWords(const SccGcUnit* u) { return Roots(u); }
 
-const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t* maps_version, uint64_t* flags) {
+/* Whether n words from address a lie inside [lo, hi), with a 8-aligned (no overflow: n is compared
+   with the words left). */
+static bool WordsIn(uint64_t a, uint64_t n, uint64_t lo, uint64_t hi) {
+  return a % 8 == 0 && a >= lo && a < hi && n <= (hi - a) / 8;
+}
+
+/* The load pass's extent rule: every table the descriptor names lies inside the read-only segment
+   [lo, hi) that holds the descriptor (the loader's, as for RseqLoad's window table), so that no
+   rel aims a read of this reader, of the walk or of the grow routine outside the unit's read-only
+   data. In order, each bound before the words it covers are read: the descriptor; the maps, by
+   its version's layout (header, N entries, R root words; for any other version only the 3-word
+   header, and UnitFromDesc then refuses the version); the successor table (header, M entries, K
+   successor words); the stack map if named (header, its entries, and each entry's first + nStack +
+   nHeap offset words); morestack's two labels if named, inside the descriptor's text. nullptr, or
+   the refusal's text. */
+static const char* TablesIn(const SccGcDesc* d, uint64_t lo, uint64_t hi) {
+  static const char* const kMapsOut = "its GC maps are not in its GC descriptor's read-only segment";
+  static const char* const kSuccsOut = "its successor table is not in its GC descriptor's read-only segment";
+  static const char* const kStackOut = "its stack map is not in its GC descriptor's read-only segment";
+  if (!WordsIn(reinterpret_cast<uint64_t>(d), sizeof(SccGcDesc) / 8, lo, hi)) {
+    return "its GC table descriptor is not in its read-only segment";
+  }
+  uint64_t n;
+  const uint64_t m = Rel(&d->maps);
+  if (!WordsIn(m, kMapsV2HeaderWords, lo, hi)) return kMapsOut;
+  const uint64_t* mw = reinterpret_cast<const uint64_t*>(m);
+  if (mw[0] == kMapsV2 || mw[0] == kMapsV3) {
+    const uint64_t hw = mw[0] == kMapsV3 ? kMapsV3HeaderWords : kMapsV2HeaderWords;
+    const uint64_t ew = mw[0] == kMapsV3 ? kEntryWordsV3 : kEntryWordsV2;
+    if (!WordsIn(m, hw, lo, hi) || __builtin_mul_overflow(mw[1], ew, &n) || __builtin_add_overflow(n, hw, &n) ||
+        __builtin_add_overflow(n, mw[2], &n) || !WordsIn(m, n, lo, hi)) {
+      return kMapsOut;
+    }
+  }
+  const uint64_t s = Rel(&d->succs);
+  if (!WordsIn(s, 2, lo, hi)) return kSuccsOut;
+  const uint64_t* sw = reinterpret_cast<const uint64_t*>(s);
+  if (__builtin_mul_overflow(sw[0], uint64_t{3}, &n) || __builtin_add_overflow(n, uint64_t{2}, &n) ||
+      __builtin_add_overflow(n, sw[1], &n) || !WordsIn(s, n, lo, hi)) {
+    return kSuccsOut;
+  }
+  if (d->stackmap != 0) {
+    const uint64_t t = Rel(&d->stackmap);
+    if (!WordsIn(t, 1, lo, hi)) return kStackOut;
+    const uint64_t* tw = reinterpret_cast<const uint64_t*>(t);
+    if (__builtin_mul_overflow(tw[0], uint64_t{4}, &n) || __builtin_add_overflow(n, uint64_t{1}, &n) ||
+        !WordsIn(t, n, lo, hi)) {
+      return kStackOut;
+    }
+    const uint64_t offs = (hi - (t + 8 * n)) / 8;  // the words after the entries
+    for (uint64_t i = 0; i < tw[0]; ++i) {
+      const uint64_t* e = tw + 1 + 4 * i;  // ret, nStack, nHeap, first
+      uint64_t k;
+      if (__builtin_add_overflow(e[3], e[1], &k) || __builtin_add_overflow(k, e[2], &k) || k > offs) return kStackOut;
+    }
+  }
+  const uint64_t ts = Rel(&d->text_start), te = Rel(&d->text_end);
+  const int64_t* const ms[2] = {&d->ms_start, &d->ms_ret};
+  for (const int64_t* w : ms) {
+    if (*w != 0 && (Rel(w) < ts || Rel(w) >= te)) return "its morestack labels are not inside its GC tables' text";
+  }
+  return nullptr;
+}
+
+/* Whether the page at va is read-only at every mapping of it the kernel keeps: CR0.WP set; the page
+   present and not writable at va and at the identity address of its physical page, each colour
+   alias of each giving the same leaf (MirrorLowerHalf: they share the leaf tables). 0 if so; 1 if a
+   mapping is missing or writable, or WP is clear; 2 if a colour alias differs. */
+static int PageReadOnlyWhy(uint64_t va) {
+  const uint64_t w = Leaf4kRaw(va);
+  const uint64_t pa = w & 0x000FFFFFFFFFF000ull;
+  const uint64_t id = Leaf4kRaw(pa);
+  if ((readcr0() & kCr0Wp) == 0 || (w & 1) == 0 || (w & kPteWritable) != 0 || (id & 1) == 0 ||
+      (id & 0x000FFFFFFFFFF000ull) != pa || (id & kPteWritable) != 0) {
+    return 1;
+  }
+  for (uint64_t c = 1; c < kColours; ++c) {
+    if (Leaf4kRaw(va | (c << kColourShift)) != w || Leaf4kRaw(pa | (c << kColourShift)) != id) return 2;
+  }
+  return 0;
+}
+
+const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t ro_lo, uint64_t ro_hi, uint64_t* maps_version,
+                          uint64_t* flags) {
   if (gGcMapsAccepted != nullptr) return "a unit's GC tables were accepted already (one unit per boot)";
+  if (const char* why = TablesIn(desc, ro_lo, ro_hi)) return why;
+  // The extent rule bounds the tables only while their segment cannot change: every page of it
+  // read-only at every mapping the kernel keeps, from here on (the loader made it so).
+  for (uint64_t va = ro_lo & ~uint64_t{4095}; va < ro_hi; va += 4096) {
+    if (const int k = PageReadOnlyWhy(va); k != 0) {
+      return k == 1 ? "its GC tables' segment is not read-only at every mapping (unit window, identity)"
+                    : "its GC tables' segment has a colour alias that differs";
+    }
+  }
   SccGcUnit u;
   int code;
   if (const char* why = UnitFromDesc(desc, &u, &code)) return why;
@@ -1274,20 +1366,11 @@ const char* SccGcReachCheck() {
   if (const char* why = UnitFromDesc(d, &u, &code)) return why;
   if (u.entry_words == kEntryWordsV3 && (u.flags & kMapsFlagDomain) == 0) {
     // Read-only at every mapping of the table's page the kernel keeps: the unit window (t) and the
-    // identity map of its physical page (pa), each with its colour aliases (MirrorLowerHalf: they
-    // share the leaf tables, so each alias must give the same leaf).
+    // identity map of its physical page, each with its colour aliases (PageReadOnlyWhy).
     const uint64_t t = gRawUnitCode.kabi;
-    const uint64_t w = Leaf4kRaw(t);
-    const uint64_t pa = w & 0x000FFFFFFFFFF000ull;
-    const uint64_t id = Leaf4kRaw(pa);
-    if ((readcr0() & kCr0Wp) == 0 || (w & 1) == 0 || (w & kPteWritable) != 0 || (id & 1) == 0 ||
-        (id & 0x000FFFFFFFFFF000ull) != pa || (id & kPteWritable) != 0) {
-      return "a non-domain unit's routine table is not read-only when its slots are checked";
-    }
-    for (uint64_t c = 1; c < kColours; ++c) {
-      if (Leaf4kRaw(t | (c << kColourShift)) != w || Leaf4kRaw(pa | (c << kColourShift)) != id) {
-        return "a non-domain unit's routine table has a colour alias that differs when its slots are checked";
-      }
+    if (const int k = PageReadOnlyWhy(t); k != 0) {
+      return k == 1 ? "a non-domain unit's routine table is not read-only when its slots are checked"
+                    : "a non-domain unit's routine table has a colour alias that differs when its slots are checked";
     }
     const SccUnitKabi* table = reinterpret_cast<const SccUnitKabi*>(t);
     if (table->slot_count > kSccKabiSlotCount) return "a non-domain unit's routine table has too many slots";
