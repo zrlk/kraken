@@ -27,11 +27,25 @@
  *   that will back out never causes a refusal. A give-back racing the read
  *   can (early, never late); that is argued, not tested.
  * - a = max(room / cpus, 4 KiB), at most room and cap (the block's bytes
- *   left), at least need. Back-outs: kBudgetRounds rounds, with a backoff
- *   that grows with the round and the CPU's index. After them, a = need
- *   until an add sticks or a clean sum refuses. That loop is lock-free, not
- *   bounded: its progress rests on x86 lock fairness (argued). The rounds past
- *   kBudgetRounds are counted (contended), and so are the most rounds.
+ *   left), at least need, for kBudgetRounds optimistic rounds, with a
+ *   backoff that grows with the round and the CPU's index. Each round
+ *   first reads the queue's two words: a take queued or being served
+ *   (ticket != serving) sends this one to the queue too, so no optimistic
+ *   add starts ahead of the queue.
+ * - The queue, after the rounds: a ticket (LOCK XADD), a wait for its turn,
+ *   then rounds of a = need until an add sticks or a clean sum refuses,
+ *   then serving + 1. While the queue is not empty no optimistic add
+ *   starts, so the adds that can still back out a served take are the
+ *   optimistic ones already past their read: at most one per other CPU over
+ *   the whole time the queue stays non-empty. A queued take so waits for at
+ *   most cpus - 1 takes and cpus - 1 extra rounds, each a clean and a raw
+ *   sum: about 4 cpus^2 word reads, interrupts masked, and CpuCall, wakes
+ *   and the unit's stop wait that long for this CPU. The bound needs no
+ *   lock fairness: tickets are served in order and LOCK XADD completes.
+ *   A take joins the queue only with its sequence word even (no add of its
+ *   own undecided; a PANIC otherwise), so a served take's clean sum never
+ *   waits on a queued CPU. The takes served from the queue are counted
+ *   (contended), and so are the most rounds and the longest queue wait.
  * - Give-back (HeapBudgetGiveBack): allowance end - cur back to the word,
  *   and lim := cur. Done at a retire or refill, at a switch to another
  *   thread (Resume) and before the idle wait, only where no bump is in
@@ -51,15 +65,20 @@
  *   about HEAP_MB/2 made plus S's float (HeapMappedFor).
  * HEAP_NEG=budget_no_backout (HEAP_SELFTEST): no room test, no back-out. The
  * self-test's storm must then fail its never-late line.
+ * HEAP_NEG=budget_no_fifo (HEAP_SELFTEST): the odd CPUs queue at once, and the
+ * even CPUs' optimistic rounds go ahead of a non-empty queue (counted,
+ * overtakes); the storm must then fail its no-overtake line.
+ * HEAP_NEG=budget_odd_queue (HEAP_SELFTEST, HEAP_BUDGET_ROUNDS=0): a take joins
+ * the queue with its sequence word odd; the queue's PANIC must end the run.
  */
 #ifndef KRAKEN_EFI_HEAP_BUDGET_X64_H_
 #define KRAKEN_EFI_HEAP_BUDGET_X64_H_
 
 #include <stdint.h>  // clang's own header
 
-/* This CPU, interrupts masked: an allowance of at least need and at most cap
-   (cap >= need) charged to its word, or 0 (the heap abort: room < need on a
-   clean sum). */
+/* This CPU, interrupts masked (a PANIC otherwise): an allowance of at least
+   need and at most cap (cap >= need) charged to its word, or 0 (the heap
+   abort: room < need on a clean sum). */
 uint64_t HeapBudgetTake(uint64_t need, uint64_t cap);
 /* This CPU: bytes charged by HeapBudgetTake and not used (a run with no
    group, a block not taken) back to its word. */
@@ -75,6 +94,8 @@ void HeapBudgetSetEnd(uint64_t end);
 /* The self-test's view. */
 struct HeapBudgetCounts {
   uint64_t takes, refusals, backouts, contended, max_rounds, cycles, max_cycles, gives, given;
+  uint64_t max_wait;   // the longest queue wait, in TSC ticks
+  uint64_t overtakes;  // HEAP_NEG=budget_no_fifo: optimistic rounds ahead of a non-empty queue (0 otherwise)
   uint64_t refusal_rounds;  // the most rounds in a take that ended in a refusal
   uint64_t credits, credited;  // groups this CPU credited back (any owner's), and the bytes
 };
@@ -97,5 +118,26 @@ void HeapBudgetNoteGroup(uint64_t base, uint64_t bytes);
    record (once: a second credit, or one with no record, is a PANIC) and
    credits the bytes back to the owner's word (LOCK XADD). The bytes. */
 uint64_t HeapBudgetCreditGroup(uint64_t base);
+
+/* HEAP_BUDGET_MIX=1 (HEAP_SELFTEST, a test build): the odd CPUs join the queue
+   at once, while the even CPUs keep their optimistic rounds and still stop
+   behind a non-empty queue. raced counts an even CPU's optimistic add that
+   completed with the queue busy (Queued() true right after it); the
+   self-test's budget line shows it as "mixed: raced N". Every hook sits on a
+   line heap_budget_x64.cc and heap_selftest_x64.cc already had. */
+#if defined(KRAKEN_HEAP_BUDGET_MIX) && KRAKEN_HEAP_BUDGET_MIX
+void HeapBudgetNoteRaced(uint32_t me);  // this CPU's raced count, +1
+uint64_t HeapBudgetRaced();             // every CPU's raced count, summed
+#define KRAKEN_HEAP_BUDGET_MIX_ROUNDS(me) ((me) & 1) != 0 ? 0u :
+#define KRAKEN_HEAP_BUDGET_RACED(me, r) \
+  if ((r) == 2 && Queued()) HeapBudgetNoteRaced(me);
+#define KRAKEN_HEAP_BUDGET_MIX_REPORT() \
+  DisplayString(", mixed: raced ");     \
+  DisplayUint64(HeapBudgetRaced());
+#else
+#define KRAKEN_HEAP_BUDGET_MIX_ROUNDS(me)
+#define KRAKEN_HEAP_BUDGET_RACED(me, r)
+#define KRAKEN_HEAP_BUDGET_MIX_REPORT()
+#endif
 
 #endif  // KRAKEN_EFI_HEAP_BUDGET_X64_H_

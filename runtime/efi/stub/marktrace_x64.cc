@@ -44,6 +44,11 @@ uint32_t gDrainOwner = 0;  // 0 free, 1 a drainer runs (CasTry32)
 uint64_t gSkipped, gNotHeap, gRefAlign, gRefHeader, gRefExtent, gRefMark;
 uint64_t gQueued, gOld, gOverflows, gRescans, gScanned, gTraceWords;
 uint64_t gLateMarked;  // marked after the term: not pushed (nobody drains), counted
+// A lost push's repair: an empty Pop that clears gOverflow owes one Rescan (gRescanOwed), the Rescan pays it,
+// and the term adds what is still owed, and an overflow still set, to gOverflowUnrepaired (the reclaim gate's
+// word 4). Only the drainer's thread moves gRescanOwed: Pop and Rescan are MarkDrain's, and MarkDrain is
+// DrainAll's, on the flipper before its MarkTryTerminate.
+uint64_t gRescanOwed, gOverflowUnrepaired;
 
 // False when the cycle is closed: the term is tested under the same lock as
 // MarkTryTerminate decides it, so a push either precedes the term (the queue
@@ -87,7 +92,10 @@ uint64_t Pop(bool* overflow) {
   const uint64_t b = gQueueTop != 0 ? gQueue[--gQueueTop] : 0;
 #endif
   *overflow = gOverflow;
-  if (b == 0) gOverflow = false;  // the caller rescans now
+  if (b == 0 && gOverflow) {
+    Xadd64(&gRescanOwed, 1);
+    gOverflow = false;  // the caller rescans now
+  }
   SpinReleaseIrq32(&gQueueLock, fl);
   return b;
 }
@@ -130,38 +138,41 @@ void Rescan() {
     if (MarkTest(hdr)) Scan(hdr + 8);
 #endif
   }
+  if (OrdLoad64(&gRescanOwed) != 0) Xadd64(&gRescanOwed, ~uint64_t{0});
 }
 
 }  // namespace
 
 namespace {
 // MarkObject's tests before the bit: kTraceQueued here means "an object's
-// base b with [*lo, *hi)"; any other result is final (counted).
+// base b with [*lo, *hi)"; any other result is final (counted, unless kCounted
+// is false: MarkPeekQuiet's callers must move no counter the reclaim gate reads).
+template <bool kCounted = true>
 TraceResult Check(uint64_t v, uint64_t* bp, uint64_t* lo, uint64_t* hi) {
   const uint64_t b = (v >> 47) == 0 ? v & ~kColourMask : v;
   if (b < kNicheTop) {
-    Xadd64(&gSkipped, 1);
+    if (kCounted) Xadd64(&gSkipped, 1);
     return kTraceSkip;
   }
   const uint64_t s = HeapSBase(), bytes = HeapMappedBytes();
   if (b < s || b - s > bytes) {  // b == S's end: an object with no scalar words may end there
-    Xadd64(&gNotHeap, 1);
+    if (kCounted) Xadd64(&gNotHeap, 1);
     return kTraceNotHeap;
   }
   if (b % 8 != 0 || b < s + 8) {
-    Xadd64(&gRefAlign, 1);
+    if (kCounted) Xadd64(&gRefAlign, 1);
     return kTraceRefused;
   }
   const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(b - 8));
   if (!IsHeader(h)) {
-    Xadd64(&gRefHeader, 1);
+    if (kCounted) Xadd64(&gRefHeader, 1);
     return kTraceRefused;
   }
   const uint64_t n = (h >> kHeaderNShift) & kHeaderField14, m = (h >> kHeaderMShift) & kHeaderField14;
   const uint64_t len = (h >> kHeaderLenShift) & kHeaderField28;
   const uint64_t below = 8 + 8 * len * m, above = 8 * len * n;  // < 2^46 each: no wrap
   if (below > b - s || above > s + bytes - b) {
-    Xadd64(&gRefExtent, 1);
+    if (kCounted) Xadd64(&gRefExtent, 1);
     return kTraceRefused;
   }
   *bp = b, *lo = b - below, *hi = b + above;
@@ -216,6 +227,12 @@ TraceResult MarkPeek(uint64_t v) {
   return MarkTest(b - 8) ? kTraceOld : kTraceUnmarked;
 }
 
+TraceResult MarkPeekQuiet(uint64_t v) {
+  uint64_t b = 0, lo = 0, hi = 0;
+  if (const TraceResult r = Check<false>(v, &b, &lo, &hi); r != kTraceQueued) return r;
+  return MarkTest(b - 8) ? kTraceOld : kTraceUnmarked;
+}
+
 bool MarkEnqueueMarked(uint64_t b) {
   Xadd64(&gQueued, 1);  // the same order as MarkObject's
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
@@ -246,6 +263,10 @@ bool MarkAdoptHealedUnder(uint64_t a, uint64_t rec) {
 bool MarkTryTerminate(uint64_t s, uint64_t heal_pushes, bool frontiers_open) {
   const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
   const bool done = !frontiers_open && gQueueTop == 0 && !gOverflow && OrdLoad64(&gQueued) + heal_pushes == s;
+  if (done) {  // the lost pushes this term closes over unrepaired (0 unless a Rescan was skipped)
+    Xadd64(&gOverflowUnrepaired, OrdLoad64(&gRescanOwed) + (gOverflow ? 1 : 0));
+    OrdStore64(&gRescanOwed, 0);
+  }
 #if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 8  // MARKER_NEG=term_flag_late: closed after the unlock
   SpinReleaseIrq32(&gQueueLock, fl);
   if (done) {
@@ -296,5 +317,5 @@ TraceCounts TraceCountsOf() {
   return TraceCounts{OrdLoad64(&gSkipped),   OrdLoad64(&gNotHeap),   OrdLoad64(&gRefAlign), OrdLoad64(&gRefHeader),
                      OrdLoad64(&gRefExtent), OrdLoad64(&gRefMark),   OrdLoad64(&gQueued),   OrdLoad64(&gOld),
                      OrdLoad64(&gOverflows), OrdLoad64(&gRescans),   OrdLoad64(&gScanned),  OrdLoad64(&gTraceWords),
-                     OrdLoad64(&gLateMarked)};
+                     OrdLoad64(&gLateMarked), OrdLoad64(&gOverflowUnrepaired)};
 }

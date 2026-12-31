@@ -12,6 +12,7 @@ echo "40b9cd3c8dae028936045b94bd8f8a19  $LD_SCRIPT" | md5sum -c --quiet - ||
   { echo "$0: $LD_SCRIPT is not the pinned link script" >&2; exit 1; }  # .scc_kabi first in the writable segment
 HELLO=$R/Scc/Test/elf/hello1rawx64/hello1.s      # scc --host raw hello1 (no slot calls)
 DOM=$D/src/store_only_v2.x64.s  # scc-dom --host raw, a .scc_dom unit: the maps-v2 text frozen from test/dom_unit (test/dom_unit/README)
+P2=store_only_p2.x64.s; DOMP2=$D/src/$P2  # the same text with an SCCDOMP2 descriptor (mkp2.py, made from $DOM first)
 HEAL=$R/runtime/efi/units/e11/f24h.s               # the E11 bridge's unit: one heal call through slot 38
 DTQ=$R/runtime/efi/units/dtime/dtime_q.s          # the dtime unit (scc r20; units/dtime/README.md): parks, a driven loop
 # unit  source  mkv3 arguments (- : none, the unit stays maps version 2)  [mkcall arguments, applied first]
@@ -43,9 +44,13 @@ UNITS=(
   "v3_x3|$HELLO|--flags 0||--move stackmap"
   "v3_x4|$HELLO|--flags 0||--roots-plus 1048576"
   "v3_x5|$HELLO|--flags 0||--ms-ret-out"
+  "v3_n8|$DOM|--flags 0|"
+  "v3_f1_p2|$DOMP2|--flags 1|"
 )
 # The object is always named <unit>.o in the output directory: ld records its path in the symbol table.
-build() { local out=$1 u src args cargs xargs; shift
+build() { local out=$1 u src args cargs xargs p2=$1/$P2; shift
+  if [ "$out" = "$D" ]; then p2=$DOMP2; fi
+  python3 "$D/mkp2.py" "$DOM" "$p2" > /dev/null
   for x in "${UNITS[@]}"; do IFS='|' read -r u src args cargs xargs <<< "$x"
     if [ -n "$cargs" ]; then python3 "$D/mkcall.py" $cargs "$src" "$out/$u.c.s" > /dev/null; src=$out/$u.c.s; fi
     if [ "$args" = - ]; then cp "$src" "$out/$u.s"; else python3 "$D/mkv3.py" $args "$src" "$out/$u.s" > /dev/null; fi
@@ -56,6 +61,8 @@ build() { local out=$1 u src args cargs xargs; shift
 if [ "${1:-}" = --check ]; then
   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
   build "$T"; bad=0
+  cmp -s "$T/$P2" "$DOMP2" && echo "same     src/store_only_p2.x64.s" ||
+    { echo "differs  src/store_only_p2.x64.s"; bad=1; }
   for x in "${UNITS[@]}"; do u=${x%%|*}
     for f in "$u.s" "$u"; do cmp -s "$T/$f" "$D/$f" && echo "same     $f" || { echo "differs  $f"; bad=1; }; done
   done
@@ -64,4 +71,4 @@ if [ "${1:-}" = --check ]; then
   exit 0
 fi
 build "$D"
-(cd "$D" && for x in "${UNITS[@]}"; do u=${x%%|*}; sha256sum "$u.s" "$u"; done)
+(cd "$D" && sha256sum src/store_only_p2.x64.s && for x in "${UNITS[@]}"; do u=${x%%|*}; sha256sum "$u.s" "$u"; done)

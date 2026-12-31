@@ -20,6 +20,7 @@
 #include "ord_x64.h"  // SpinAcquireIrq32, SpinReleaseIrq32: the slot lock
 #include "heap_x64.h"  // KRAKEN_HEAP_END
 #include "heap_budget_x64.h"  // the heap budget: per-CPU allowances
+#include "gc_driver_x64.h"  // GC_RECLAIM: the collection driver's raise and the end's stop
 #if KRAKEN_GC_DUMP
 #include "gctab_x64.h"
 #endif
@@ -46,7 +47,7 @@ static_assert(KRAKEN_HEAP_MB >= 1 && KRAKEN_HEAP_MB < (1 << 22));
 static_assert(offsetof(Cpu, alloc_block) == 0x30 && offsetof(AllocBlock, cur) == 0 && offsetof(AllocBlock, lim) == 8,
               "SccRtAllocFast's gs offset and block words");
 static_assert(kHeaderNShift == 8 && kHeaderNBits == 14 && kHeaderMShift == 22 && kHeaderMBits == 14 && kHeaderLenShift == 36 && kHeaderLenBits == 28, "SccRtAllocFast's header fields");
-static_assert((uint64_t{KRAKEN_HEAP_MB} << 20 >> 4) < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 never fits a slab");
+static_assert((uint64_t{KRAKEN_HEAP_MB} << 20 >> 4) < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 never fits a slab"); static_assert(offsetof(Cpu, index) == 36, "SccRtAllocFast's CPU index (gs:36, DOMAINS)");
 
 /* Calls fn(a0, a1, a2) on this CPU's kernel stack and never returns
    (runtime.asm). */
@@ -143,13 +144,13 @@ static const char* AbortMessage(uint64_t k) {
                        reinterpret_cast<uint64_t>("the abort code is none of 1 to 6"));
   }
   disable_interrupts(); KRAKEN_UNIT_STOP()
-  StackReport(); KRAKEN_GC_DRIVER_REPORT()
+  StackReport();
   SerialFrame(kSerialFrameAbort, &k, sizeof k);
   DisplayString("scc_rt_abort: code ");
   DisplayUint64(k);
   DisplayString(": ");
   DisplayString(message);
-  DisplayString("\n"); KRAKEN_WAIT_ABORT_REPORT() KRAKEN_FRAG_REPORT()
+  DisplayString("\n"); KRAKEN_RECLAIM_ABORT_REPORT() KRAKEN_FRAG_REPORT()
   HaltUnit();
 }
 
@@ -177,16 +178,18 @@ static uint64_t Place(uint64_t need) {
     return 2;
   }
   KRAKEN_HEAL_MARK_PLACE(); if (need <= lim - cur) return 0;  // the mark-mode heal: this CPU's TAMS record (heal_mark_x64.h)
+  // A refusal is 1; with GC_RECLAIM, 3 if this CPU's search was refused at the rescan cap.
+  KRAKEN_ALLOC_WAIT_MARK()
   if (need > kRunThreshold) {
     const uint64_t run = HeapCpuRun(need);
-    return run != 0 ? run : 1;
+    return run != 0 ? run : KRAKEN_ALLOC_WAIT_REFUSAL();
   }
-  return HeapCpuNewBlock(need) ? 0 : 1;
+  return HeapCpuNewBlock(need) ? 0 : KRAKEN_ALLOC_WAIT_REFUSAL();
 }
 
 bool HeapCpuNewBlock(uint64_t need) {
   if (need == 0 || need > kBlockBytes) return false;  // a block never holds it
-  const uint64_t fl = IrqSaveCli(); KRAKEN_GC_DRIVER_PRESSURE()
+  const uint64_t fl = IrqSaveCli();
   AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   const uint32_t cpu = ThisCpuIndex();
   const uint64_t start = readgsqword(offsetof(Cpu, block_start)), end = readgsqword(offsetof(Cpu, block_end));
@@ -203,8 +206,8 @@ bool HeapCpuNewBlock(uint64_t need) {
     }
   } else if (const uint64_t a = HeapBudgetTake(need, kBlockBytes)) {
     // The budget first, so that a refusal keeps the block; then the next group.
-    if (start != 0) { HeapBudgetNoteGroup(start, cur - start); KRAKEN_ALLOC_COUNT_RETIRE(cur - start) HeapRetire(cpu, start, cur, end, need); }  // cur - start: the block's charge (every allowance given back above)
-    const uint64_t g = KRAKEN_WAIT_TAKE_BLOCK(cpu, start);
+    if (start != 0) { HeapBudgetNoteGroup(start, cur - start); KRAKEN_ALLOC_COUNT_RETIRE(cur - start) HeapRetire(cpu, start, cur, end, need); KRAKEN_RETAKE_RETIRE(start, cpu) }  // cur - start: the block's charge (every allowance given back above)
+    const uint64_t g = HeapTakeBlock(cpu); KRAKEN_RETAKE_TAKE(g, cpu)  // GC_RECLAIM: a released group's retake
     KRAKEN_DOM_BLOCK_NEW(cur, g);
     // Bounds first, then the words (only this CPU reads either).
     writegsqword(offsetof(Cpu, block_start), g);
@@ -212,7 +215,7 @@ bool HeapCpuNewBlock(uint64_t need) {
     HeapBudgetSetEnd(g == 0 ? 0 : g + a);
     OrdStore64(&b->cur, g);
     OrdStore64(&b->lim, g == 0 ? 0 : g + a); KRAKEN_MARK_RECLAMP(b) KRAKEN_MARK_NEW_GROUP(g, kBlockBytes)
-    if (g == 0) HeapBudgetRefund(a); KRAKEN_WAIT_TAKE(g)
+    if (g == 0) HeapBudgetRefund(a);
     ok = g != 0;
   }
   IrqRestore(fl);
@@ -224,7 +227,7 @@ uint64_t HeapCpuRun(uint64_t need) {
   uint64_t run = 0;
   if (HeapBudgetTake(need, need) != 0) {  // exactly need: a run keeps no allowance
     run = HeapAllocRun(ThisCpuIndex(), need); KRAKEN_MARK_NEW_GROUP(run, need) if (run != 0) HeapBudgetNoteGroup(run, need);  // exactly need was charged
-    if (run == 0) HeapBudgetRefund(need); KRAKEN_WAIT_TAKE_RUN(run) KRAKEN_FRAG_RUN_S(run, need)
+    if (run == 0) HeapBudgetRefund(need); KRAKEN_FRAG_RUN_S(run, need)
   } KRAKEN_FRAG_RUN_ELSE(need)
   IrqRestore(fl);
   return run;
@@ -260,7 +263,7 @@ void HeapPreemptGuard(uint64_t kernel_code, uint64_t rip) {
    image's domain charge, so a refused charge may leave a taken group or run
    behind; the unit ends there. */
 extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
-  uint64_t ret = UnitReturnAddress(); KRAKEN_WAIT_ENTRY()
+  uint64_t ret = UnitReturnAddress();
   // u >= 2^59: 16u does not fit, and no block or run holds it.
   if (k >= (uint64_t{1} << kHeaderLenBits) || u >= (uint64_t{1} << 59)) UnitAbort(kAbortHeap, ret);
   uint64_t n = (h >> kHeaderNShift) & ((uint64_t{1} << kHeaderNBits) - 1);
@@ -280,13 +283,14 @@ extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u
   // may be preempted anywhere, then has no bump in flight at a switch (the
   // give-back there, heap_budget_x64.h). The object's bytes are its own after.
   const uint64_t fl = IrqSaveCli();
-  const uint64_t run = Place(take); KRAKEN_WAIT_E2E_CHECK()
+  const uint64_t run = Place(take);
   if (run == 2) {
     IrqRestore(fl);
     UnitFault(kSccRtAlloc, ret, "the allocation block is not within its bounds");
   }
-  if (run == 1 || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {
-    IrqRestore(fl); KRAKEN_WAIT_REFUSED(run == 1, h, k, u)
+  if (KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run) || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {
+    KRAKEN_GC_REFUSED_RAISE(KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run))  // the collector asked for, before the wait
+    IrqRestore(fl); KRAKEN_ALLOC_WAIT_REFUSED(run, take, h, k, u)
     UnitAbort(kAbortHeap, ret);
   }
   uint64_t* words;
@@ -367,7 +371,7 @@ uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
   QuiesceHandedOutInterrupts(); ReportHeldMessages(); StopHandedOutInterrupts(); KRAKEN_UNIT_STOP_ROUND()  // irq_x64.h; pci_x64.h: masked, taken, held, then off
   StackReport();
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
-  ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DT_REPORT() KRAKEN_PHASE_REPORT() KRAKEN_GC_DRIVER_REPORT() KRAKEN_DOM_THREAD_REPORT(); KRAKEN_HEAL_DRILL_REPORT()
+  ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DT_REPORT() KRAKEN_PHASE_REPORT() KRAKEN_DOM_THREAD_REPORT(); KRAKEN_HEAL_DRILL_REPORT()
   if (readgsqword(offsetof(Cpu, park_calls)) != 0) {
     DisplayString("park: calls ");
     DisplayUint64(readgsqword(offsetof(Cpu, park_calls)));
@@ -383,6 +387,7 @@ uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
 }
 
 [[noreturn]] KRAKEN_SCC_ABI void SccRtExitProcess(uint64_t status) {
+  KRAKEN_GC_DRIVER_END(status)  // GC_RECLAIM: the collection driver stopped first (gc_driver_x64.h)
 #if defined(KRAKEN_END_HOLD_TEST) && KRAKEN_END_HOLD_TEST
   DevMemEndHoldTest();  // devmem_x64.h: the unit ends in an abort at interrupt time instead
 #endif
@@ -720,10 +725,10 @@ static void CallEntry4(uint64_t id) {
    gUnparkProbe is set. */
 [[noreturn]] void UnparkSelfTest(SccTcb* t) {
   uint64_t a = reinterpret_cast<uint64_t>(t), fails = 0;
-  // The birth stamp: t's ThreadId (main's rdi) has t's good colour, 0 with
-  // no collector; each two-colour bad mask gives the third colour.
+  // The birth stamp: t's ThreadId (main's rdi) is t's address, colour-free
+  // (ThreadIdOf); each two-colour bad mask gives the third colour as the good one.
   constexpr uint64_t kC = uint64_t{1} << kColourShift;
-  bool stamp = t->gprs.rdi == (a | GoodColourOf(t->bad_mask)) && GoodColourOf(0) == 0 &&
+  bool stamp = t->gprs.rdi == a && GoodColourOf(0) == 0 &&
                GoodColourOf(2 * kC | 4 * kC) == kC && GoodColourOf(kC | 4 * kC) == 2 * kC &&
                GoodColourOf(kC | 2 * kC) == 4 * kC;
   fails += !stamp;
@@ -844,7 +849,7 @@ __asm__(".text\n" KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_ENTRY) KRAKEN_ABSENT_PASS(KRAK
 
 bool CheckUnitKabi(const SccUnitKabi* table) { KRAKEN_KABI_RECLAIM_REFUSE(table)
   if (!KRAKEN_KABI_MAGIC_OK(table)) {
-    DisplayString("raw unit refused: no routine table (magic SCCKABI1) at the "
+    DisplayString("raw unit refused: no routine table (magic " KRAKEN_KABI_MAGICS ") at the "
                   "start of its writable segment\n");
     return false;
   }
@@ -917,25 +922,32 @@ void InitThreadXstate(SccTcb* t) {
   t->fcw = kX87ControlDefault;
 }
 
-/* The colour every ThreadId the kernel hands a unit carries (bits 46:44,
-   start.h): the good colour of the thread that receives it, so that the new
-   ThreadId passes that thread's load barrier like any healed reference and
-   compares equal to the ids it has healed. It comes from that thread's bad
-   mask (SccTcb::bad_mask, %fs:48), never from a global phase: in the window
-   in which the threads flip one by one, a thread not yet flipped still holds
-   ids healed under its old mask. A bad mask is two of the three colour bits
-   and the good colour the third; a bad mask of 0 (no collector, as now)
-   makes every colour pass, and the good colour is then 0. A spawn's ThreadId
-   (SccRtAllocTcb, once provided) takes the spawning thread's mask, %fs:48.
-   The TCB's own address (self, %fs:0) never carries a colour. */
+/* A thread's good colour (bits 46:44, start.h), from its bad mask
+   (SccTcb::bad_mask, %fs:48), never from a global phase: in the window in
+   which the threads flip one by one, a thread not yet flipped still holds
+   references healed under its old mask. A bad mask is two of the three
+   colour bits and the good colour the third; a bad mask of 0 (no collector)
+   makes every colour pass, and the good colour is then 0. A new heap
+   reference takes it (ColourAtBirth, runtime_x64.h); a ThreadId does not. */
 uint64_t GoodColourOf(uint64_t bad_mask) {
   return bad_mask == 0 ? 0 : ~bad_mask & kColourMask;
 }
 
-// The ThreadId of the thread whose TCB is at t (colour-free), for a thread
-// whose bad mask is bad_mask: t with that thread's good colour.
+/* The ThreadId of the thread whose TCB is at t: the TCB's address, with no
+   colour, the same word as the TCB's self (%fs:0), which `current` reads.
+   Colour 0 passes every bad mask (the barrier tests v & mask), so a ThreadId
+   is never healed and the marker never recolours it (ColourOfRef: not in S);
+   every copy of an id, held across any number of flips or stored and
+   reloaded, is one word, and raw equality and cas on ThreadIds are exact.
+   bad_mask is the receiving thread's, read only by TID_NEG=coloured (a test
+   build), which stamps the id with that thread's good colour instead. */
 uint64_t ThreadIdOf(const SccTcb* t, uint64_t bad_mask) {
+#if defined(KRAKEN_TID_NEG) && KRAKEN_TID_NEG == 1
   return reinterpret_cast<uint64_t>(t) | GoodColourOf(bad_mask);
+#else
+  (void)bad_mask;
+  return reinterpret_cast<uint64_t>(t);
+#endif
 }
 
 /* scc's header (length 0) for an object of kind `kind` with n scalar and m
@@ -1082,7 +1094,12 @@ SccTcb* AllocSlot(uint64_t header, bool unit) {
     // Map `want` slots from gSlotsHandedOut on and raise the mark past them:
     // the number mapped (a page race may stop it early). The pages came
     // zeroed. A slot page is never freed (slots are not reused), so its
-    // identity mapping is never handed out again.
+    // identity mapping is never handed out again. scc's coverage check
+    // assumes this (LvbCoverX64, the spawn contract): a new thread's
+    // checkpoint word (SccTcb::ckpt) is 0, below every flipped generation, so
+    // the thread is checkpointed before its first instruction: its spawn
+    // words are recoloured and its bad mask set. A slot handed out again
+    // must reset that word.
     auto map_chunk = [&](uint64_t want, bool reserve) -> uint64_t {
       const uint64_t first = gSlotsHandedOut;
       if (want > kSlotCount - first) want = kSlotCount - first;
@@ -1183,14 +1200,14 @@ SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
   new_thread->gprs.rsp = new_thread->stack_top - 8;
   *reinterpret_cast<uint64_t*>(new_thread->stack_top - 8) = 0;
   // The initial bad mask (windows_x64.h): 0, every colour passing, without
-  // COLOURS. Once phases flip, this must be the current phase's, set before
-  // the stamp below reads it, or main's ThreadId carries a stale colour.
+  // COLOURS. Once phases flip, this must be the current phase's, or main's
+  // first heap references carry a stale colour.
   new_thread->bad_mask = kInitialBadMask;
   new_thread->index = 0;
   new_thread->kabi = nullptr;  // reserved (SccUnitKabi)
   new_thread->rip = reinterpret_cast<uint64_t>(entry);
   // scc_rt_main's arguments (start.h, Entry).
-  // main's ThreadId; main receives it, so its own mask gives the colour.
+  // main's ThreadId, colour-free (ThreadIdOf).
   new_thread->gprs.rdi = ThreadIdOf(new_thread, new_thread->bad_mask);
   new_thread->gprs.rsi = reinterpret_cast<uint64_t>(start);
   InitThreadXstate(new_thread);

@@ -1133,13 +1133,29 @@ static void DisplayMessageKind(const DmarMsiMessage& m, uint32_t vector, uint8_t
 static DmarMsiMessage gFnMessage;
 static uint32_t gFnVector = 0;
 
+// A setup DmarRemapInterrupt refused (the unit's remapping table full):
+// says so, turns f's bus mastering off (no message, no DMA from it), and
+// drops the function's line, which no one is handed. The caller leaves f
+// un-handed: no package, no device record.
+static void RefuseFunction(const char* name, const PciFunctionId& id) {
+  DisplayString(name);
+  DisplayString(": function refused: no interrupt remapping entry left\n");
+  StopBusMastering(id);
+  gFnLine = nullptr;
+}
+
 // RTL_IRQ=msix: the MSI-X counterpart of StartRtl8168Msi, through table
-// entry 0 (EnableMsix); the other entries stay masked.
-static void StartRtl8168Msix(const PciFunctionId& id) {
+// entry 0 (EnableMsix); the other entries stay masked. False if the
+// function was refused (RefuseFunction).
+static bool StartRtl8168Msix(const PciFunctionId& id) {
   const uint32_t bsp_apic_id = ThisApicId();  // the whole id (x2APIC: 32 bits)
   uint32_t vector = FnVector("rtl8168 MSI-X");
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI-X");
   DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id); KRAKEN_LINE_ROUTE(gFnLine, id, m)
+  if (m.refused) {
+    RefuseFunction("rtl8168", id);
+    return false;
+  }
   gFnMessage = m;
   gFnVector = vector;
   const MsixTable& t = gFnMsix;
@@ -1176,6 +1192,7 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
   DisplayHex(s.command, 4);
   DisplayString((s.command & kPCICommandInterruptDisable) ? " (INTx off)" : " (INTx ON)");
   DisplayString(s.msi_was_on ? ", MSI was on: turned off\n" : ", MSI off\n");
+  return true;
 }
 
 // Turns the RTL8168's MSI on, once its bus mastering is (an MSI is a memory
@@ -1183,12 +1200,17 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
 // remapping entry for it, or the compatibility-format message when
 // remapping is off (DmarRemapInterrupt), and its MSI pointed at the BSP
 // (EnableMsi), which takes every interrupt of the function. Says what the
-// capability reads afterwards.
-static void StartRtl8168Msi(const PciFunctionId& id) {
+// capability reads afterwards. False if the function was refused
+// (RefuseFunction).
+static bool StartRtl8168Msi(const PciFunctionId& id) {
   const uint32_t bsp_apic_id = ThisApicId();  // the whole id (x2APIC: 32 bits)
   uint32_t vector = FnVector("rtl8168 MSI");
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI");
   DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id); KRAKEN_LINE_ROUTE(gFnLine, id, m)
+  if (m.refused) {
+    RefuseFunction("rtl8168", id);
+    return false;
+  }
   gFnMessage = m;
   gFnVector = vector;
   MsiState s = EnableMsi(id, m.address, static_cast<uint16_t>(m.data));
@@ -1209,6 +1231,7 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
   DisplayHex(s.command, 4);
   DisplayString((s.command & kPCICommandInterruptDisable) ? " (INTx off)" : " (INTx ON)");
   DisplayString(s.msix_was_on ? ", MSI-X was on: turned off\n" : ", MSI-X off\n");
+  return true;
 }
 
 // How long QuiesceHandedOutInterrupts keeps interrupts unmasked after the
@@ -1324,11 +1347,8 @@ static void SetupPciFunctions() {
     if (KRAKEN_RTL_MSIX && gHaveFnPkg) gHaveFnPkg = FindMsixTable(id, "fnpkg", &gFnMsix);
     gHaveFnPkg = HandOutFunction(gHaveFnPkg, id, "fnpkg", &domain);
     GFXFLIP_SETUP(); if (!gHaveFnPkg) return;  // the cursor image beside the unit (BOARD_GFX_CURSOR_SRC=1)
-    if (KRAKEN_RTL_MSIX) {
-      StartRtl8168Msix(id);
-    } else {
-      KRAKEN_FN_START_MSI(id);
-    }
+    gHaveFnPkg = KRAKEN_RTL_MSIX ? StartRtl8168Msix(id) : KRAKEN_FN_START_MSI(id);
+    if (!gHaveFnPkg) return;
     BuildFnPkg();
     DevMemAddDevice(reinterpret_cast<uint64_t>(&gFnPkgObject), domain, kLendMode); KRAKEN_K6_REGISTER(&gFnPkgObject, id, KRAKEN_RTL_MSIX ? &gFnMsix : nullptr, gFnLine)
     return;
@@ -1340,11 +1360,8 @@ static void SetupPciFunctions() {
     if (KRAKEN_RTL_MSIX && gHaveRtl8168) gHaveRtl8168 = CheckRtl8168MsixTable(id, fn);
     gHaveRtl8168 = HandOutFunction(gHaveRtl8168, id, "rtl8168", &domain);
     if (!gHaveRtl8168) return;
-    if (KRAKEN_RTL_MSIX) {
-      StartRtl8168Msix(id);
-    } else {
-      StartRtl8168Msi(id);
-    }
+    gHaveRtl8168 = KRAKEN_RTL_MSIX ? StartRtl8168Msix(id) : StartRtl8168Msi(id);
+    if (!gHaveRtl8168) return;
 #if KRAKEN_IR_SELFTEST == 2
     IrForgeSetup(id, gFnMessage, gFnVector);
 #endif
@@ -2376,9 +2393,9 @@ void SetupApLapics() {
         if (bsp_seen) PANIC("the MADT lists the BSP's APIC id twice");
         bsp_seen = true;
         index = 0;
-      } else if ((!gX2apic && apic_id > 254) || gCpuCount == kMaxCpus) {
+      } else if ((!gX2apic && apic_id > 254) || gCpuCount == KRAKEN_CPU_LIMIT) {
         DisplayString(!gX2apic && apic_id > 254 ? "cpu: x2APIC id above 254 skipped (xAPIC mode): "
-                                    : "cpu: more than kMaxCpus CPUs; skipped: ");
+                                    : KRAKEN_CPU_LIMIT_SKIPPED);
         DisplayUint64(apic_id);
         DisplayString("\n");
         continue;
@@ -3290,11 +3307,8 @@ static void D2SetupFunctions() {
   if (KRAKEN_RTL_MSIX && gHaveFnPkg) gHaveFnPkg = FindMsixTable(id, "fnpkg", &gFnMsix);
   gHaveFnPkg = HandOutFunction(gHaveFnPkg, id, "fnpkg", &domain);
   if (!gHaveFnPkg) return;
-  if (KRAKEN_RTL_MSIX) {
-    StartRtl8168Msix(id);
-  } else {
-    StartRtl8168Msi(id);
-  }
+  gHaveFnPkg = KRAKEN_RTL_MSIX ? StartRtl8168Msix(id) : StartRtl8168Msi(id);
+  if (!gHaveFnPkg) return;
   BuildFnPkg();
   D2Save(0, domain);
   // The second: the same steps in the same globals, in its own domain.
@@ -3309,12 +3323,8 @@ static void D2SetupFunctions() {
   // FindFnPkgFunction2's PCI walk turned bus mastering off on every function, the first
   // included: without this, A's MSI writes and DMA are silently dropped (found by D2_FORGE).
   StartBusMastering(id.segment, id.bus, id.dev, id.fn);
+  ok = ok && (KRAKEN_RTL_MSIX ? StartRtl8168Msix(id2) : StartRtl8168Msi(id2));
   if (ok) {
-    if (KRAKEN_RTL_MSIX) {
-      StartRtl8168Msix(id2);
-    } else {
-      StartRtl8168Msi(id2);
-    }
     BuildFnPkg();
     D2Save(1, domain2);
   }
@@ -3639,11 +3649,16 @@ void SmpApTimer(volatile uint32_t* lapic) {
 // MSI pointed at the BSP (EnableMsi), and what the capability reads
 // afterwards. With LINE_STORM_LIMIT the line's deliveries are counted
 // (LineStormAttach); with IR_SELFTEST=2 the forger aims at this function.
-void StartFnMsi(const PciFunctionId& id) {
+// False if the function was refused (RefuseFunction).
+bool StartFnMsi(const PciFunctionId& id) {
   const uint32_t bsp_apic_id = ThisApicId();  // the whole id (x2APIC: 32 bits)
   uint32_t vector = FnVector("fn MSI");
   if (vector == 0) PANIC("fn: no device vector left for its MSI");
   DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id); KRAKEN_LINE_ROUTE(gFnLine, id, m)
+  if (m.refused) {
+    RefuseFunction("fn", id);
+    return false;
+  }
   gFnMessage = m;
   gFnVector = vector;
   MsiState s = EnableMsi(id, m.address, static_cast<uint16_t>(m.data));
@@ -3670,6 +3685,7 @@ void StartFnMsi(const PciFunctionId& id) {
 #if KRAKEN_IR_SELFTEST == 2
   IrForgeSetup(id, gFnMessage, gFnVector);
 #endif
+  return true;
 }
 #endif
 

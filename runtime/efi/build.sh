@@ -73,24 +73,33 @@
 #         an exception inside an interrupt handler then restarts over the
 #         handler's frames, which TrapStub's handler line shows
 #         (qemu_smoke.py --trap-ist1). Never in a default or board build.
-# MTRR_REFUSE=1 (x64 only) builds the RAM type check (mtrr_ram_x64.cc
+# MTRR_REFUSE=1 (x64; the default) builds the RAM type check (mtrr_ram_x64.cc
 #         CheckRamTypes: every CPU's MTRR type of the RAM the stub hands out
 #         is WB or WT, skipped under a hypervisor; on the BSP every leaf over
-#         it is identity WB by the PAT) as a refusal (PANIC) into
-#         .lake/efi/x64-mtrrrefuse/ (after TRAP_IST1's suffix); the default,
-#         0, only reports: a CPU that would refuse prints one line ending
-#         "would refuse (report only)" and the boot goes on (report-only
-#         on a board's first boots, then refuse); at the unit's end (HaltUnit)
+#         it is identity WB by the PAT) as a refusal (PANIC), no suffix;
+#         MTRR_REFUSE=0 (x64 only; -mtrrreport, after TRAP_IST1's suffix)
+#         only reports: a CPU that would refuse prints one line ending
+#         "would refuse (report only)" and the boot goes on (a new board's
+#         first boots, then the default); at the unit's end (HaltUnit)
 #         one line sums every CPU's check: "mtrr ram check: at the end: cpus
 #         N/M, mtrr checked C, refusals R". MTRR_NEG=force|uc_ram|pat_ram (x64 only; negative
 #         controls; suffix -mtrrforce/-mtrrucram/-mtrrpatram, before
-#         -mtrrrefuse): force evaluates the MTRRs under a hypervisor too (QEMU:
+#         -mtrrreport): force evaluates the MTRRs under a hypervisor too (QEMU:
 #         the BSP's pass, an AP's, left at zero, would refuse "MTRRs
 #         disabled"); uc_ram is force plus one UC range over the first
 #         in-scope map range at or above 1 MiB in the BSP's and each AP's copy
 #         of its ranges (no MSR write); pat_ram reads PAT entry 0 as not WB, so the BSP's PAT
 #         check would refuse the first in-scope range (qemu_smoke.py
-#         --mtrr-neg, --mtrr-refuse). MTRR_NEG never in a default or board build.
+#         --mtrr-neg, --mtrr-report). MTRR_NEG never in a default or board build.
+# PANIC_LINE0=1 (x64; a build-only test image, suffix -panicl0, before -secgc): every PANIC names line 0 of
+#         its file (stub/debug.h KRAKEN_PANIC_LINE), so that two trees whose code is the same but
+#         whose lines moved build byte-identical images (the line-neutral equivalence build). Never
+#         booted for a verdict, never in a default, board or production (GC_MARKER) build.
+# SECTION_GC=1 (x64; a build-only test image, suffix -secgc, after -panicl0): every function and
+#         global in its own section (-ffunction-sections -fdata-sections) and the link drops the
+#         unreferenced ones (/opt:ref, /opt:noicf), so that a commit deleting only code nothing
+#         calls builds, with PANIC_LINE0=1, the image of its parent. Never booted for a verdict,
+#         never in a default, board or production (GC_MARKER) build.
 # IR_SELFTEST=1 (x64 only) builds the interrupt remapping self-test image,
 #         into .lake/efi/x64-irremap/: KRAKEN_IR_SELFTEST, which makes the
 #         stub forge interrupts from a QEMU edu device before the unit runs
@@ -107,6 +116,15 @@
 #         it then re-targets that entry to the BSP and
 #         back. IR_TO_AP_NEG=keep_dst (-irapneg): the negative control, the
 #         re-target keeps the old destination, must FAIL.
+#         IR_TABLE_TEST=1 (with IR_SELFTEST=1, not with IR_TO_AP; -irtable):
+#         the self-test also runs the remapping table's rows
+#         (stub/ir_selftest_x64.h): 300 entries taken and returned, the
+#         table filled to one refusal, and an entry returned and taken
+#         again by another function, for qemu_smoke.py --ir-table-test.
+#         IR_TABLE_NEG=no_reuse|halt|no_sid (with IR_TABLE_TEST=1;
+#         -irtableneg-<name>): the negative controls, each must FAIL:
+#         returned entries never taken again, a full table stops the stub,
+#         the source-id checks dropped.
 #         IR_SELFTEST=3, only with DMAR_ALL_UNITS=1, into
 #         .lake/efi/x64-irblock-allunits/: the same self-test with no
 #         function handed out, edu under a blocking unit (no context
@@ -264,14 +282,19 @@
 #         slot's colour at its entry. IRM_NEG=gcmark_scan (-irmneg1; with
 #         GC_VERIFY) leaves the colour on in GC_VERIFY's conservative scan,
 #         whose base test must PANIC (KRAKEN_IRM_CHECK).
+#         TID_TEST=1 (-tidt; with PHASE_HS=1) prints "tid test: generation G
+#         good C" at each scc_rt_alloc_tcb (stub/thread_x64.cc), for
+#         qemu_smoke.py --tid-test. TID_NEG=coloured (-tidneg1; a test build)
+#         stamps every ThreadId with its thread's good colour (runtime_x64.cc,
+#         ThreadIdOf), as before ThreadIds were colour-free.
 #         Every COLOURS=1 image without DOMAINS also has slot 38's heal leaf
 #         (stub/heal_x64.cc, its non-DOMAINS branch), reached only by
 #         HEAL_SELFTEST=1 (-healtest; HEAL_FAULT and HEAL_NEG below).
 # LVB_RAW_TEST=1 (x64 only, a test build; default 0) adds -lvbrawtest: the kernel also accepts a
 #         raw unit whose routine table carries the test magic "SCCKABT1" (scc --gc lvb --host raw
-#         --lvb-raw-test: the loaded-value barrier's uncertified IR form, with the unit's own
-#         identity heal; stub/runtime_x64.h, KRAKEN_LVB_RAW_TEST). Every other kernel refuses such a
-#         unit as one with no routine table. Without it every image is the same as before.
+#         --lvb-raw-test, a test unit; stub/runtime_x64.h, KRAKEN_LVB_RAW_TEST). Every other kernel
+#         refuses such a unit as one with no routine table. Every kernel accepts a product unit's
+#         "SCCKABV1" (scc --gc lvb --host raw; runtime_x64.h at the end).
 # FRAME_SELFTEST=1 (x64 only, a test build) adds -frametest: the 2 MiB
 #         frame allocator's self-test (frame_alloc_x64.h, KRAKEN_FRAME_SELFTEST:
 #         alloc/free, refusals, a multi-CPU race, the reserve edge, coverage
@@ -289,9 +312,17 @@
 #         HEAP_NEG=budget_no_backout (-heapneg-budget_no_backout): the heap
 #         budget's refill (heap_budget_x64.cc) neither tests the room nor backs
 #         out: the self-test's storm must FAIL exactly its never-late line.
-#         HEAP_BUDGET_ROUNDS=0 (-hbr0): no proportional rounds, every refill
-#         asks for exactly need, so each back-out is in the a=need loop
-#         (counted contended): that loop's row.
+#         HEAP_BUDGET_ROUNDS=0 (-hbr0): no optimistic rounds, every refill
+#         is served from the budget's queue and asks for exactly need
+#         (counted contended): the queue's row.
+#         HEAP_NEG=budget_no_fifo (-heapneg-budget_no_fifo): an optimistic
+#         refill goes ahead of a non-empty queue: the storm must FAIL exactly
+#         its no-overtake line. HEAP_NEG=budget_odd_queue (with
+#         HEAP_BUDGET_ROUNDS=0): a refill queues with its sequence word odd:
+#         the queue's PANIC must end the run.
+#         HEAP_BUDGET_MIX=1 (-hbmix; a test build): the odd CPUs queue at
+#         once while the even CPUs keep their optimistic rounds behind the
+#         queue; the budget line adds "mixed: raced N" (heap_budget_x64.h).
 #         HEAP_RUN_STORM=1 (-hrs): the storm also makes every 8th object a
 #         run of two or three groups (run claims that meet a held group roll
 #         back, heap_x64.cc Release): the run-storm row (with BLOCK_KB=512).
@@ -552,7 +583,7 @@
 #         a compute thread that loops on routine calls forever, runnable
 #         beside the raw unit (KRAKEN_THREAD_COMPUTE), so that a driver
 #         unit's interrupts must reach its thread through the wake list.
-# PHASE_HS=1 (x64 only, a test build; with DRIVE_POLICY=always or in-cycle, COLOURS=0
+# PHASE_HS=1 (x64 only, a test build; with DRIVE_POLICY=always, COLOURS=0
 #         and DOMAINS=0) adds -phase: the phase handshake's first slice
 #         (stub/phase_x64.h, KRAKEN_PHASE_HS): a generation word, each CPU's
 #         acknowledgement of it and each thread's (the ckpt word), and the
@@ -563,85 +594,23 @@
 #         resolved at its switch-out: checkpointed at a safe point (a drive's
 #         stop, a yield, a park), or counted mid-block or exited; then the
 #         generation is complete. The checkpoint is the word alone (colourless,
-#         no root walk); default off, a test build. Under DRIVE_POLICY=in-cycle
-#         (PHASE_QUEUED=lazy only) the round arms the CPU's drive in place of
-#         in-cycle's test hook (off), and a CPU with mid-block residue (queued
-#         threads switched out in the middle of a block) or an armed running
-#         thread acknowledges late, once each is driven to a stop; PhaseFlip
-#         waits for that too. The self-test flipper ends a cycle every 4 flips.
+#         no root walk); default off, a test build.
 #         PHASE_SELFTEST=1 adds -phasetest: a kernel thread beside the unit flips
 #         PHASE_FLIPS times (default 64; -phfN otherwise) PHASE_FLIP_US apart
 #         (default 1000; -phusN otherwise) and the unit's end prints "phase:"
-#         lines, for qemu_smoke.py --phase. PHASE_SCALE=1 (with PHASE_SELFTEST=1;
-#         adds -phscale and stub/phase_scale_x64.cc) adds "phase scale:" lines,
-#         the handshake under load: each flip's length (publish to complete, split into the round and
-#         the wait), the round's function per CPU (runs, ticks, the queue's
-#         members), and each thread's delay from its target's publish to its flip
-#         (by site, with log2 histograms); hooks only, for qemu_smoke.py
-#         --phase-scale, with a load such as RAW_UNIT=runtime/efi/units/phscale/phscale_e4
-#         (units/phscale/README.md). PHASE_NEG (with PHASE_SELFTEST=1; adds
-#         -phaseneg-NAME), each a negative control that must PANIC: no_lazy (no
-#         flip at dispatch), ack_skip (the thread flipped before its CPU
-#         acknowledges), frontier_open (the first unflipped dispatch sees an
-#         open frontier), o3_midblock (with DRIVE_POLICY=never in place of
-#         always: a thread preempted in the middle of a block reaches the
-#         flip), no_ack (the round's function does not acknowledge: PhaseFlip's
-#         check after the round), eager_skip (with PHASE_QUEUED=eager: the walk
-#         checkpoints nothing, so its check after the walk finds a queued thread
-#         left behind), eager_miss (with PHASE_QUEUED=eager: the walk skips every
-#         right subtree of the run queue, so its check against the queue's own
-#         count fails), skip_running (the round arms no running thread: a
-#         unit thread switched out behind a complete generation), no_resolve
-#         (the switch-out never clears its CPU's arm: the wait's bound),
-#         two_flippers (a second flipping thread: PhaseFlip's one-writer check),
-#         no_wait (PhaseFlip does not wait: a switch-out finds its flip
-#         complete while it was pending); and with DRIVE_POLICY=in-cycle:
-#         arm_skip (the round arms no drive: the residue is never driven, the
-#         wait's bound), residue_ack_early (a CPU acknowledges despite its
-#         residue: a mid-block thread reaches the lazy path), residue_skip (the
-#         flipper does not wait for the residue: a residue thread switched out
-#         behind a complete generation), handoff_mid (the round hands a residue
-#         thread over: the hand-over check), late_ack_skip (a CPU never gives
-#         its put-off acknowledgement: the wait's bound), round_ack_skip (the
-#         round neither acknowledges nor puts off: PhaseFlip's check after the
-#         round), pending_target (a pending CPU dispatches at the target, not
-#         at its acknowledgement: a residue thread reaches the lazy path),
-#         c3a_skip (with PHASE_C3A_TEST=1: an armed thread switched out
-#         mid-block is not added to the residue: it reaches the lazy path),
-#         dispatch_ack (the dispatch's target and acknowledgement before fix
-#         (A), stub/phase_x64.h: a mid-block thread reaches the lazy path; the
-#         self-test's checks of (A) off), dispatch_ack_trip (the same with
-#         those checks on: one of them, or the lazy path, PANICs first),
-#         residue_starve (in-cycle: the pick never runs a counted residue
-#         thread, which leaves the queue: the wait's progress bound, the
-#         residue line), arm_no_switch (either policy: an armed CPU's preemption
-#         check adds progress but never switches: the bound, the running line).
+#         lines, for qemu_smoke.py --phase.
+#         PHASE_FLIPPER_CPU=N (1-15, with PHASE_SELFTEST=1; adds -phfcpuN; a test
+#         build): a test thread on CPU N queues the flipper there (SmpTestJobsStart),
+#         so a unit thread on the boot CPU takes each round by IPI. The report adds
+#         "phase: flipper on CPU N, flips made on CPUs mask M, the unit's end on CPU
+#         K", for qemu_smoke.py --phase-flipper-cpu N. --smp must exceed N.
 #         PhaseFlip's wait has no clock bound: a CPU armed or pending may take
 #         k = 8 slices of progress per thread queued at the round, plus joins,
 #         plus E-2's 50 (stub/phase_x64.cc, PhaseProgressOver); the report adds
-#         a "phase: progress bound" line. PHASE_SPIN_TEST=1 (with
-#         PHASE_SELFTEST=1; adds -phspin): park's entry spins one second once
-#         on a CPU other than the flipper's (time in a routine is no progress:
-#         the bound must not fire); the report adds a "phase: spin test" line.
-#         PHASE_ROUND_DELAY_US=N (with PHASE_SELFTEST=1 and DRIVE_POLICY=in-cycle;
-#         0 to 100000, default 0; adds -phrdN): PhaseFlip waits N us between
-#         storing the generation and its round, so that CPUs dispatch before
-#         their round lands; the report adds a "phase: shapes:" line.
-#         ack_skip skips the round's acknowledgement too; it and no_ack go
-#         with DRIVE_POLICY=always only (the in-cycle round acknowledges
-#         elsewhere; round_ack_skip and pending_target stand for them).
-#         PHASE_C3A_TEST=1 (with PHASE_SELFTEST=1 and DRIVE_POLICY=in-cycle; adds
-#         -phc3a): the drive declines each CPU's armed running thread once per
-#         generation, so that it is switched out mid-block on its pending CPU
-#         and joins the residue; the report adds a line counting them.
-#         PHASE_QUEUED=lazy|eager (default lazy; eager adds -pheager): queued
-#         threads flip at their dispatch (lazy), or, eager, each CPU also
-#         checkpoints its own queued threads asleep in the round's function,
-#         after it acknowledges (a thread switched out in the middle of a block
-#         is skipped, counted, and flips at its dispatch). PHASE_SELFTEST with
-#         eager adds a spinning companion thread beside the flipper, so that
-#         the flipping CPU's queue is never empty.
-#         PHASE_COLOURS=1 (with PHASE_SELFTEST=1, DRIVE_POLICY=always, PHASE_QUEUED=lazy,
+#         a "phase: progress bound" line. The handshake's test arms that are gone (in-cycle,
+#         PHASE_QUEUED=eager, PHASE_SCALE, PHASE_SPIN_TEST, PHASE_C3A_TEST, PHASE_ROUND_DELAY_US,
+#         PHASE_RESIDUE_FIRST and PHASE_RF_*, PHASE_NEG) are refused by name.
+#         PHASE_COLOURS=1 (with PHASE_SELFTEST=1, DRIVE_POLICY=always,
 #         COLOURS=1 and HEAL_DRILL=1; no DOMAINS; adds -phcol and stub/phase_colour_x64.cc):
 #         the colour drill. Each flip first gives the phase word the new
 #         generation's colour (PhasePublish, the heal cycle HEAL_DRILL opened stays
@@ -716,6 +685,9 @@
 #         -charge4x / -charge2x: the run queue charges one worker of check
 #         (2) four / two times its service (KRAKEN_RQ_MUTANT=9 / 10), so
 #         check (2) must fail.
+#         THREAD_NEG=spawn_no_slice (with THREAD_SELFTEST=5) adds
+#         -spawnnoslice: KernelSpawn arms no slice (KRAKEN_THREAD_NEG=27), so
+#         check (0), and only it, must fail (--thread-neg spawn_no_slice).
 #         THREAD_NEG=lag_kept (with THREAD_SELFTEST=6) adds -lagkept: a
 #         thread joins the run queue with the virtual time it left with
 #         (KRAKEN_THREAD_NEG=4, KRAKEN_RQ_MUTANT=2: Strategy 1 with no clamp),
@@ -740,6 +712,18 @@
 #         -timertest3: bounded parks (needs PARK_BOUND_US): sleepers nobody
 #         unparks return when the bound expires and park again, and a permit
 #         set by a handler at the bound is taken once (--timer-test 3).
+#         TIMER_TEST_SLACK=S (2 to 100; default 0, with TIMER_SELFTEST=3)
+#         adds -tslackS: its two upper bounds on a park's length become S
+#         bounds (0: the shortest park within 1.25 bounds, a re-park on a
+#         left permit within half of one), for hosts whose stalls stretch
+#         a park as measured (QEMU under TCG, loaded); the lower bounds and
+#         the counts are unchanged (--timer-test 3 --timer-slack S).
+#         PARK_TEST_NEG=w_doubled|block_with_permit (with TIMER_SELFTEST=3)
+#         adds -ptnegwd / -ptnegbp: its negative controls, each of which
+#         must fail at any host load: the test's bound twice the runtime's
+#         (every park reads early), or park blocking although the self-test's
+#         main thread holds its permit (the left re-park's block count is
+#         not 0) (--timer-test 3 --park-test-neg NAME).
 # ALARM_SELFTEST=1 (x64 only, a test build) adds -alarmtest: the per-thread
 #         alarm's self-test (TIMER K1/K2, stub/alarm_selftest_x64.cc) runs
 #         as the unit's main thread instead of the raw unit: never early,
@@ -780,14 +764,22 @@
 # TIMER_LAPIC=1 (x64) adds -lapic: the timer uses the LAPIC one-shot even
 #         where the CPU has TSC-deadline mode (KRAKEN_TIMER_LAPIC), the
 #         board's control for the slices' and the tick's timer.
+# CPU_CAP=N (x64; 1 to 256; default unset) adds -cpucapN: at most N CPUs
+#         are brought up, the boot CPU included (stub/x64.h KRAKEN_CPU_LIMIT;
+#         SetupApLapics skips the rest of the MADT as it skips a CPU beyond
+#         kMaxCpus, printing "cpu: above CPU_CAP; skipped: <apic id>"), the
+#         image's own CPU count (qemu_smoke.py --cpu-cap N). Unset: no flag,
+#         the image as before. CPU_CAP_NEG=ignore (with CPU_CAP; -cpucapneg;
+#         a test build): the cap is not applied, so a --cpu-cap row must FAIL.
 # HELD_STACK_CAP=B (x64; bytes, a multiple of 4096, more than 0) is the
 #         held-stack cap (stack_x64.h): the tier-2 stack pages mapped fresh in
 #         the stack window, at most B bytes, reserved in the root domain's
 #         budget at boot (domain_x64.h). Required with DOMAINS=1, refused
 #         otherwise; there is no default. Boards pass 268435456; QEMU rows
-#         pass 16777216, and 131072 where the cap is to be reached: a grow3
-#         unit's fresh tier-2 pages peak at 8 reservations x 64 pages, exactly
-#         2 MiB, and the cap refuses only past B.
+#         pass 16777216, and 131072 where the cap is to be reached; the cap
+#         refuses only past B. A grow3 unit can need 4 MiB or more of fresh
+#         tier-2 pages: with GC_VERIFY at --smp 1 it reached a 4 MiB cap
+#         with 16 reservations x 64 pages live. No peak is known.
 # Every x64 image is SMP: the APs join the scheduler (smp_x64.cc): the wake and call IPIs (vectors 0x30, 0x31),
 #         CpuCall and CpuRound, and the boot waits for every AP to join
 #         before the first thread ("smp: N CPUs in the scheduler").
@@ -850,30 +842,26 @@
 #         LINE_PLACE_TEST=no_moving (-lplaceneg): the negative control, a
 #         move that does not mark the line moving, must FAIL the race's
 #         closure count.
-# DRIVE_POLICY=always|never (x64 only; default unset: no drive code at all,
+# DRIVE_POLICY=always (x64 only; default unset: no drive code at all,
 #         the objects as before it) builds the drive (thread_x64.cc,
-#         "The drive"; KRAKEN_DRIVE_POLICY 2 or 1), into -drive or
-#         -drivenever: a preemption in unit code runs the thread on to its
-#         next safe points (DR0/DR1 execute breakpoints) and preempts it at
-#         the #DB there. `never` builds all of it and never drives (the cost
-#         baseline). DRIVE_REDRIVE_US=P (default 20, in-cycle 2; 1 to 100000) is the
+#         "The drive"; KRAKEN_DRIVE_POLICY 2), into -drive: a preemption in
+#         unit code runs the thread on to its next safe points (DR0/DR1
+#         execute breakpoints) and preempts it at the #DB there. `never` and
+#         `in-cycle` are gone and refused by name. DRIVE_REDRIVE_US=P (default 20; 1 to 100000) is the
 #         re-drive period. THREAD_NEG=drive_no_end (with DRIVE_POLICY=always)
 #         adds -noend: a full routine's entry does not end a live drive (it
 #         only asks for the yield at its return), so that switch out must
-#         end it (counted as a "switch end"; the drive's negative control). The default stays never until it is decided by measurement.
-#         DRIVE_POLICY=in-cycle (KRAKEN_DRIVE_POLICY 3, -drivecycle) drives
-#         only inside a "cycle"; with no collector yet a test hook turns the
-#         cycle on and off every DRIVE_CYCLE_US / 2 (default 4000, 2 to
-#         1000000; a measurement aid). A thread preempted mid-block is dispatched
+#         end it (counted as a "switch end"; the drive's negative control).
+#         DRIVE_CYCLE_US is gone with the in-cycle policy and refused by name. A thread preempted mid-block is dispatched
 #         with the drive armed from its saved registers whenever the policy
 #         drives (the mid-block dispatch), and SccTcb::drive_flags bit 0
 #         (at_safe_point) says whether a switched-out thread was left at a
 #         listed safe point. Negative controls: THREAD_NEG=drive_no_mid
-#         (-nomid; in-cycle or always) skips the mid-block dispatch;
+#         (-nomid; with DRIVE_POLICY=always) skips the mid-block dispatch;
 #         THREAD_NEG=drive_sp_lie (-splie; any DRIVE_POLICY) sets
 #         at_safe_point at every preemption, so its check must find bad ones.
-#         DRIVE_STEP=on|all|refuse (with DRIVE_POLICY=always or
-#         in-cycle; KRAKEN_DRIVE_STEP 1-3, KRAKEN_DRIVE_C3; -step, -stepall or
+#         DRIVE_STEP=on|all|refuse (with DRIVE_POLICY=always;
+#         KRAKEN_DRIVE_STEP 1-3, KRAKEN_DRIVE_C3; -step, -stepall or
 #         -steprefuse, after the negative controls' suffix): where a drive
 #         finds no successor the thread is TF single-stepped to its next
 #         listed safe point (preempted there without at_safe_point), at most
@@ -966,6 +954,14 @@
 #         spawns placed by spawn order (dtime's odd spawns, the cold threads,
 #         on CPU 1; the warm ones over CPUs 2 and 3), with 4 CPUs or more;
 #         "dtime: place ..." (qemu_smoke.py --dtime-place).
+# DTIME_CAUSE=1 (x64; with DRIVE_TIMING=1, not with DTIME_WAKE; -dcause, after
+#         -dredrive's suffixes): each drive classed by what made the preemption
+#         check switch (queue, forced by the phase round's arm, other), per CPU,
+#         with the drive and re-drive-save totals per cause ("dtime: drive total
+#         <cause>: ...", "dtime: cause cpu N: ...", "dtime: cause: ...";
+#         qemu_smoke.py --dtime-cause). DTIME_CAUSE_NEG=no_forced (-dcauseneg1)
+#         counts every drive as queue, so a row with --dtime-cause-min-forced
+#         must FAIL (qemu_smoke.py --dtime-cause-neg).
 # DTIME_WAKE=1 (x64; with DRIVE_TIMING=1 and PARK_TEST_TICKS; -dwake, after
 #         -ddepth): per measured wake, the interrupts from the waking one to
 #         main's run ("dtime: wake interrupts: ...") and "dtime: wake switch at
@@ -1545,6 +1541,7 @@ BOARD_IOMMU_DEVICE=${BOARD_IOMMU_DEVICE:-10ec:8168}
 BOARD_READOUTS=${BOARD_READOUTS:-1}
 case "$BOARD_READOUTS" in 0|1) ;; *) echo "BOARD_READOUTS: 0 or 1, not $BOARD_READOUTS" >&2; exit 2 ;; esac
 BOARD_DMA_TEST=${BOARD_DMA_TEST:-1}
+BOARD_INV_TIME=${BOARD_INV_TIME:-0}
 BOARD_GFX_READOUT=${BOARD_GFX_READOUT:-0}
 case "$BOARD_GFX_READOUT" in 0|1|2|3) ;; *) echo "BOARD_GFX_READOUT: 0 to 3, not $BOARD_GFX_READOUT" >&2; exit 2 ;; esac
 GFXRO_HOLD_S=${GFXRO_HOLD_S:-30}
@@ -1810,8 +1807,14 @@ case "$GROW_REPORT" in 0|1) ;; *) echo "GROW_REPORT: 0 or 1, not $GROW_REPORT" >
 case "$DMAR_AWAIT_TEST" in 0|1) ;; *) echo "DMAR_AWAIT_TEST: 0 or 1, not $DMAR_AWAIT_TEST" >&2; exit 2 ;; esac
 TRAP_IST1=${TRAP_IST1:-0}
 case "$TRAP_IST1" in 0|1) ;; *) echo "TRAP_IST1: 0 or 1, not $TRAP_IST1" >&2; exit 2 ;; esac
-MTRR_REFUSE=${MTRR_REFUSE:-0}
+MTRR_REFUSE=${MTRR_REFUSE:-1}
 case "$MTRR_REFUSE" in 0|1) ;; *) echo "MTRR_REFUSE: 0 or 1, not $MTRR_REFUSE" >&2; exit 2 ;; esac
+PANIC_LINE0=${PANIC_LINE0:-0}
+case "$PANIC_LINE0" in 0|1) ;; *) echo "PANIC_LINE0: 0 or 1, not $PANIC_LINE0" >&2; exit 2 ;; esac
+if [ "$PANIC_LINE0" = 1 ] && [ "${GC_MARKER:-0}" != 0 ]; then echo "PANIC_LINE0=1: not with GC_MARKER (a test build)" >&2; exit 2; fi
+SECTION_GC=${SECTION_GC:-0}
+case "$SECTION_GC" in 0|1) ;; *) echo "SECTION_GC: 0 or 1, not $SECTION_GC" >&2; exit 2 ;; esac
+if [ "$SECTION_GC" = 1 ] && [ "${GC_MARKER:-0}" != 0 ]; then echo "SECTION_GC=1: not with GC_MARKER (a test build)" >&2; exit 2; fi
 MTRR_NEG=${MTRR_NEG:-none}
 case "$MTRR_NEG" in
   none) MTRR_NEG_N=0 ;;
@@ -1842,6 +1845,18 @@ esac
 if [ "$IR_SELFTEST" = 3 ] && [ "$DMAR_ALL_UNITS" != 1 ]; then
   echo "IR_SELFTEST=3: only with DMAR_ALL_UNITS=1 (the unit must block)" >&2; exit 2
 fi
+IR_TABLE_TEST=${IR_TABLE_TEST:-0}
+case "$IR_TABLE_TEST" in
+  0|1) ;; *) echo "IR_TABLE_TEST: 0 or 1, not $IR_TABLE_TEST" >&2; exit 2 ;;
+esac
+if [ "$IR_TABLE_TEST" = 1 ] && { [ "$IR_SELFTEST" != 1 ] || [ "${IR_TO_AP:-0}" = 1 ]; }; then
+  echo "IR_TABLE_TEST=1: only with IR_SELFTEST=1, and not with IR_TO_AP=1 (its entry 2 is fixed)" >&2; exit 2
+fi
+IR_TABLE_NEG=${IR_TABLE_NEG:-none}
+case "$IR_TABLE_NEG$IR_TABLE_TEST" in
+  none?|no_reuse1|halt1|no_sid1) ;;
+  *) echo "IR_TABLE_NEG: none, or no_reuse, halt or no_sid with IR_TABLE_TEST=1" >&2; exit 2 ;;
+esac
 DMAR_RMRR_WRITABLE=${DMAR_RMRR_WRITABLE:-0}
 case "$DMAR_RMRR_WRITABLE" in
   0|1) ;; *) echo "DMAR_RMRR_WRITABLE: 0 or 1, not $DMAR_RMRR_WRITABLE" >&2; exit 2 ;;
@@ -1910,6 +1925,16 @@ KABI_COLOUR_SELFTEST=${KABI_COLOUR_SELFTEST:-0}
 case "$KABI_COLOUR_SELFTEST" in 0|1|2) ;; *) echo "KABI_COLOUR_SELFTEST: 0, 1 or 2, not $KABI_COLOUR_SELFTEST" >&2; exit 2 ;; esac
 KABI_COLOUR_NEG=${KABI_COLOUR_NEG:-0}
 case "$KABI_COLOUR_NEG" in 0|2|12|13) ;; *) echo "KABI_COLOUR_NEG: 0, 2, 12 or 13, not $KABI_COLOUR_NEG" >&2; exit 2 ;; esac
+TID_TEST=${TID_TEST:-0}
+case "$TID_TEST" in 0|1) ;; *) echo "TID_TEST: 0 or 1, not $TID_TEST" >&2; exit 2 ;; esac
+TID_NEG=${TID_NEG:-none}
+case "$TID_NEG" in none) TID_NEG_N=0 ;; coloured) TID_NEG_N=1 ;; *) echo "TID_NEG: none or coloured, not $TID_NEG" >&2; exit 2 ;; esac
+if { [ "$TID_TEST" = 1 ] || [ "$TID_NEG_N" != 0 ]; } && [ "$COLOURS" != 1 ]; then
+  echo "TID_TEST and TID_NEG need COLOURS=1 (without it every good colour is 0)" >&2; exit 2
+fi
+if [ "$TID_TEST" = 1 ] && [ "${PHASE_HS:-0}" != 1 ]; then
+  echo "TID_TEST=1 needs PHASE_HS=1 (it prints the phase's generation)" >&2; exit 2
+fi
 BD5_NEG=${BD5_NEG:-none}
 case "$BD5_NEG" in none) BD5_NEG_N=0 ;; stale) BD5_NEG_N=1 ;; *) echo "BD5_NEG: none or stale, not $BD5_NEG" >&2; exit 2 ;; esac
 IDLE_NEG=${IDLE_NEG:-none}
@@ -1957,7 +1982,12 @@ HEAP_SELFTEST=${HEAP_SELFTEST:-0}
 HEAP_NEG=${HEAP_NEG:-none}
 HEAP_BUDGET_ROUNDS=${HEAP_BUDGET_ROUNDS:-}
 case "$HEAP_SELFTEST:$HEAP_BUDGET_ROUNDS" in *:|1:0) ;; *) echo "HEAP_BUDGET_ROUNDS: 0, with HEAP_SELFTEST=1" >&2; exit 2 ;; esac
-case "$HEAP_SELFTEST:$HEAP_NEG" in 0:none|1:none|1:heap_remap|1:budget_no_backout|1:release_head_first|1:credit_twice|1:skip_zero_block|1:skip_zero_run|1:zero_first_page|1:dirty_as_zeroed|1:take_store_not_cas|1:cpu_oob|1:cpu_other|1:release_count_after_cas) ;; *) echo "HEAP_SELFTEST: 0 or 1; HEAP_NEG (with 1): heap_remap, budget_no_backout, release_head_first, credit_twice, skip_zero_block, skip_zero_run, zero_first_page, dirty_as_zeroed, take_store_not_cas, cpu_oob, cpu_other or release_count_after_cas" >&2; exit 2 ;; esac
+case "$HEAP_SELFTEST:$HEAP_NEG" in 0:none|1:none|1:heap_remap|1:budget_no_backout|1:release_head_first|1:credit_twice|1:skip_zero_block|1:skip_zero_run|1:zero_first_page|1:dirty_as_zeroed|1:take_store_not_cas|1:cpu_oob|1:cpu_other|1:release_count_after_cas|1:budget_no_fifo|1:budget_odd_queue) ;; *) echo "HEAP_SELFTEST: 0 or 1; HEAP_NEG (with 1): heap_remap, budget_no_backout, release_head_first, credit_twice, skip_zero_block, skip_zero_run, zero_first_page, dirty_as_zeroed, take_store_not_cas, cpu_oob, cpu_other, release_count_after_cas, budget_no_fifo or budget_odd_queue" >&2; exit 2 ;; esac
+if [ "$HEAP_NEG" = budget_odd_queue ] && [ "$HEAP_BUDGET_ROUNDS" != 0 ]; then
+  echo "HEAP_NEG=budget_odd_queue: needs HEAP_BUDGET_ROUNDS=0 (every refill queues)" >&2; exit 2
+fi
+HEAP_BUDGET_MIX=${HEAP_BUDGET_MIX:-0}
+case "$HEAP_SELFTEST:$HEAP_BUDGET_MIX:$HEAP_NEG:$HEAP_BUDGET_ROUNDS" in *:0:*:*|1:1:none:) ;; *) echo "HEAP_BUDGET_MIX: 0, or 1 with HEAP_SELFTEST=1 (no HEAP_NEG, no HEAP_BUDGET_ROUNDS)" >&2; exit 2 ;; esac
 HEAP_RUN_STORM=${HEAP_RUN_STORM:-0}
 case "$HEAP_SELFTEST:$HEAP_RUN_STORM" in *:0|1:1) ;; *) echo "HEAP_RUN_STORM: 0, or 1 with HEAP_SELFTEST=1" >&2; exit 2 ;; esac
 HEAP_RELEASE_WAIT=${HEAP_RELEASE_WAIT:-0}
@@ -2048,12 +2078,11 @@ fi
 #   stays refused; a test build only, with no BOARD_* knob. With DOMAINS only with COLOURS=1 (the
 #   heal's mark mode, heal_mark_x64): each marker generation is then one domain cycle and the marker
 #   is the image's only cycle driver (marker_dom_x64.h), so no DOM_SELFTEST (each drives its own
-#   cycles), and GC_RECLAIM_TEST only with GC_VERIFY_ALLTHREADS (the oracle classifies domain pairs,
-#   gcmark_x64.h). No slot-reuse knob combined with it is
-#   supported, and rows under combinations the production marker's refusals will forbid (the
-#   in-cycle drive policy, slot reuse) are measurement only: those refusals come with GC_MARKER.
-#   Under the in-cycle policy the image is also outside the marker model's theorem (which covers
-#   the drive policy always only), so there the GC_VERIFY oracle is its only correctness check.
+#   cycles), and GC_RECLAIM_TEST only with GC_VERIFY_ALLTHREADS (the oracle classifies domain pairs
+#   and reads a dom unit's frame pairs, gcmark_x64.h). No slot-reuse knob combined with it is
+#   supported, and rows under combinations the production marker's refusals will forbid (slot
+#   reuse) are measurement only: those refusals come with GC_MARKER. The marker model's theorem
+#   covers the drive policy always, the only one left.
 #   Neither GC_MARKER nor GC_MARKER_TEST=1 may be built with the E11 bridge (COLOURS=1 without
 #   DOMAINS: slot38_bridge_x64.h, valid only while no heal-consuming marker can run in the image).
 #   GC_MARKER_TEST=2 may: with COLOURS=1 the heal's mark mode is heal_mark_x64's
@@ -2098,7 +2127,7 @@ fi
 if [ "$GC_MARKER_TEST" = 2 ] && [ "$DOMAINS" = 1 ]; then
   [ "$COLOURS" = 1 ] || { echo "GC_MARKER_TEST=2 with DOMAINS: needs COLOURS=1 (the heal's mark mode; a domain's threads can be killed and reaped mid-walk otherwise)" >&2; exit 2; }
   [ "${DOM_SELFTEST:-0}" = 0 ] || { echo "GC_MARKER_TEST=2 with DOMAINS: not with DOM_SELFTEST (it drives domain cycles itself; the marker is the only cycle driver)" >&2; exit 2; }
-  [ "${GC_RECLAIM_TEST:-0}" = 0 ] || [ "${GC_VERIFY_ALLTHREADS:-0}" != 0 ] || { echo "GC_MARKER_TEST=2 with DOMAINS: GC_RECLAIM_TEST only with GC_VERIFY_ALLTHREADS (the oracle that classifies domain pairs and refuses a cycle with a dom unit's frame pairs unread)" >&2; exit 2; }
+  [ "${GC_RECLAIM_TEST:-0}" = 0 ] || [ "${GC_VERIFY_ALLTHREADS:-0}" != 0 ] || { echo "GC_MARKER_TEST=2 with DOMAINS: GC_RECLAIM_TEST only with GC_VERIFY_ALLTHREADS (the oracle that classifies domain pairs and reads a dom unit's frame pairs)" >&2; exit 2; }
 fi
 # -hrel gives groups back as free-dirty (HeapReleaseGroup): fail closed, no heap reader beside it.
 if [ "$HEAP_RELEASE_SELFTEST" = 1 ]; then
@@ -2120,18 +2149,60 @@ if [ "$GC_RECLAIM_TEST" = 1 ]; then
   # The readers of S beside a release (reclaim_x64.h): the heal drill's and the colour self-tests' walks are refused.
   [ "$HEAL_DRILL" = 0 ] && [ "$HEAL_SELFTEST" = 0 ] && [ "$KABI_COLOUR_SELFTEST" = 0 ] || { echo "GC_RECLAIM_TEST=1: not with HEAL_DRILL, HEAL_SELFTEST or KABI_COLOUR_SELFTEST (their walks over S would meet free-dirty groups)" >&2; exit 2; }
 fi
+# GC_RECLAIM=1 (-rclp; reclaim_x64.h): the product release. The marker's dead groups, fixed at the flip as
+# with GC_RECLAIM_TEST and armed by its snapshot, are released by the flipper in MarkFlipDone right after
+# the heal's TAMS, with no oracle and no GC_VERIFY. The release is HeapReclaimGroup per listed group, concurrent with the
+# other CPUs' takes (heap_x64.cc: a search that a release overlapped runs again). It carries every
+# GC_RECLAIM_TEST precondition but GC_VERIFY, and COLOURS=1 (the heal's mark mode, which the cycle gate
+# reads). With DOMAINS every armed list is refused and counted (the marker reads a dom unit's frame
+# pairs, but no check in this image covers a release that depends on them), and so with MARKER_DOM_HOLD
+# (a held victim's objects are unmarked). A unit thread's refused place (the budget, or no free group for
+# a block or run) waits for its generation to settle and retries (stub/thread_x64.cc, at its end): a refusal
+# after a settle's wake is final, the heap abort, unless its search was refused at the rescan cap.
+#   An image with UNIT_LVB_ONLY (below).
+GC_RECLAIM=${GC_RECLAIM:-0}
+case "$GC_RECLAIM" in 0|1) ;; *) echo "GC_RECLAIM: 0 or 1, not $GC_RECLAIM" >&2; exit 2 ;; esac
+if [ "$GC_RECLAIM" = 1 ]; then
+  [ "$GC_RECLAIM_TEST" = 0 ] || { echo "GC_RECLAIM=1: not with GC_RECLAIM_TEST (one consumer of the dead lists per image)" >&2; exit 2; }
+  [ "$GC_VERIFY" = 0 ] || { echo "GC_RECLAIM=1: not with GC_VERIFY (the oracle's release is GC_RECLAIM_TEST's)" >&2; exit 2; }
+  [ "$GC_MARKER_TEST" = 2 ] && [ "$COLOURS" = 1 ] || { echo "GC_RECLAIM=1: only with GC_MARKER_TEST=2 and COLOURS=1 (the marker's live bytes and the heal's mark mode)" >&2; exit 2; }
+  [ "${PHASE_HS:-0}" = 1 ] || { echo "GC_RECLAIM=1: needs PHASE_HS=1 (MarkFlip and the mark end run only in PhaseFlip)" >&2; exit 2; }
+  [ "$HEAP_SELFTEST" = 0 ] || { echo "GC_RECLAIM=1: not with HEAP_SELFTEST (its rows release too)" >&2; exit 2; }
+  [ "$HEAL_DRILL" = 0 ] && [ "$HEAL_SELFTEST" = 0 ] && [ "$KABI_COLOUR_SELFTEST" = 0 ] || { echo "GC_RECLAIM=1: not with HEAL_DRILL, HEAL_SELFTEST or KABI_COLOUR_SELFTEST (their walks over S would meet free-dirty groups)" >&2; exit 2; }
+fi
+# ALLOC_WAIT_FORCE_CAPPED=1 (-awfc; with GC_RECLAIM; a test build): the first retry's refusal of each allocation
+# reads as refused at the rescan cap (stub/thread_x64.cc), so the capped re-wait runs.
+ALLOC_WAIT_FORCE_CAPPED=${ALLOC_WAIT_FORCE_CAPPED:-0}
+case "$ALLOC_WAIT_FORCE_CAPPED" in 0|1) ;; *) echo "ALLOC_WAIT_FORCE_CAPPED: 0 or 1, not $ALLOC_WAIT_FORCE_CAPPED" >&2; exit 2 ;; esac
+if [ "$ALLOC_WAIT_FORCE_CAPPED" = 1 ] && [ "$GC_RECLAIM" != 1 ]; then
+  echo "ALLOC_WAIT_FORCE_CAPPED=1: only with GC_RECLAIM=1 (the wait it forces)" >&2; exit 2
+fi
+# ALLOC_WAIT_SETTLE_CHECK=1 (-awsc; with GC_RECLAIM; a test build): every settle wake re-tests the waiter's generation
+# under reclaim's lock (stub/reclaim_x64.cc, ReclaimSettledLocked) and PANICs if it is not settled there.
+ALLOC_WAIT_SETTLE_CHECK=${ALLOC_WAIT_SETTLE_CHECK:-0}
+case "$ALLOC_WAIT_SETTLE_CHECK" in 0|1) ;; *) echo "ALLOC_WAIT_SETTLE_CHECK: 0 or 1, not $ALLOC_WAIT_SETTLE_CHECK" >&2; exit 2 ;; esac
+if [ "$ALLOC_WAIT_SETTLE_CHECK" = 1 ] && [ "$GC_RECLAIM" != 1 ]; then
+  echo "ALLOC_WAIT_SETTLE_CHECK=1: only with GC_RECLAIM=1 (the wait it checks)" >&2; exit 2
+fi
+# ALLOC_WAIT_EARLY_WAKE=1 (-awew; with GC_RECLAIM; a test build): a waiter that links itself is unparked at once
+# (stub/thread_x64.cc), as a unit's unpark would wake it before its generation settles, so its retry waits again.
+ALLOC_WAIT_EARLY_WAKE=${ALLOC_WAIT_EARLY_WAKE:-0}
+case "$ALLOC_WAIT_EARLY_WAKE" in 0|1) ;; *) echo "ALLOC_WAIT_EARLY_WAKE: 0 or 1, not $ALLOC_WAIT_EARLY_WAKE" >&2; exit 2 ;; esac
+if [ "$ALLOC_WAIT_EARLY_WAKE" = 1 ] && [ "$GC_RECLAIM" != 1 ]; then
+  echo "ALLOC_WAIT_EARLY_WAKE=1: only with GC_RECLAIM=1 (the wait it wakes)" >&2; exit 2
+fi
 # UNIT_LVB_ONLY (derived, not a knob; -DKRAKEN_UNIT_LVB_ONLY=1, stub/runtime_x64.h at the end): an image that
-#   releases unit memory (GC_RECLAIM_TEST=1) or whose marker recolours it (HEAL_MARK: GC_MARKER_TEST=2 with
-#   COLOURS=1, with or without DOMAINS) runs only units with the loaded-value barrier: it needs LVB_RAW_TEST=1,
-#   and its kernel refuses a unit whose routine table has the magic SCCKABI1. Not set where a kernel self-test
+#   releases unit memory (GC_RECLAIM=1 or GC_RECLAIM_TEST=1) or whose marker recolours it (HEAL_MARK: GC_MARKER_TEST=2 with
+#   COLOURS=1, with or without DOMAINS) runs only units with the loaded-value barrier: product units (SCCKABV1),
+#   and test units (SCCKABT1) only with LVB_RAW_TEST=1; its kernel refuses a unit whose routine table has the
+#   magic SCCKABI1. Not set where a kernel self-test
 #   replaces the unit's main, so that the unit's code never runs (HEAL_SELFTEST, KABI_COLOUR_SELFTEST:
 #   KRAKEN_COLOUR_MAIN_ENTRY); refused with DEVMEM_SELFTEST (its routine tables carry SCCKABI1).
 UNIT_LVB_ONLY=0
-if [ "$GC_RECLAIM_TEST" = 1 ]; then UNIT_LVB_ONLY=1; fi
+if [ "$GC_RECLAIM_TEST" = 1 ] || [ "$GC_RECLAIM" = 1 ]; then UNIT_LVB_ONLY=1; fi
 if [ "$GC_MARKER_TEST" = 2 ] && [ "$COLOURS" = 1 ] && [ "$HEAL_SELFTEST" = 0 ] && [ "$KABI_COLOUR_SELFTEST" = 0 ]; then UNIT_LVB_ONLY=1; fi
 if [ "$UNIT_LVB_ONLY" = 1 ]; then
-  [ "$LVB_RAW_TEST" = 1 ] || { echo "GC_RECLAIM_TEST=1, or GC_MARKER_TEST=2 with COLOURS=1: needs LVB_RAW_TEST=1 (an image that releases or recolours unit memory runs only units with the loaded-value barrier; the kernel refuses an SCCKABI1 unit)" >&2; exit 2; }
-  [ "$DEVMEM_SELFTEST" = 0 ] || { echo "GC_RECLAIM_TEST=1, or GC_MARKER_TEST=2 with COLOURS=1: not with DEVMEM_SELFTEST (its routine tables carry the magic SCCKABI1, which such a kernel refuses)" >&2; exit 2; }
+  [ "$DEVMEM_SELFTEST" = 0 ] || { echo "GC_RECLAIM=1 or GC_RECLAIM_TEST=1, or GC_MARKER_TEST=2 with COLOURS=1: not with DEVMEM_SELFTEST (its routine tables carry the magic SCCKABI1, which such a kernel refuses)" >&2; exit 2; }
 fi
 # GC_VERIFY_ALLTHREADS=1 (-at; with GC_RECLAIM_TEST=1; gcmark_x64.cc, at the end): the oracle walks every
 # unit thread, so a release after a spawn is judged (or the cycle refused, by cause). ALLTHREADS_NEG=self_only
@@ -2157,30 +2228,6 @@ if [ "$GC_VERIFY_ALLTHREADS" != 0 ]; then
 elif [ "$ALLTHREADS_NEG" != none ]; then
   echo "ALLTHREADS_NEG: only with GC_VERIFY_ALLTHREADS=1" >&2; exit 2
 fi
-# WAIT_CYCLE=1 (-wcy; stub/thread_x64.cc, at its end): a unit thread's refused allocation blocks at its
-# call and re-enters slot 0 (the collection, which releases any armed list, then the place) until a
-# completed cycle, then the heap abort. A test image only: the release exists only with GC_RECLAIM_TEST,
-# and the wait's only wake is the park bound. With GC_VERIFY every take and release is the BSP's, so a
-# block's take is never refused while the budget grants (heap_x64.h, HeapMappedFor). An image that lets a
-# thread continue after a refused block take (the wait without GC_VERIFY, at more than one CPU) must first
-# carry the row that a retired, released and retaken group still reads young from its start.
-WAIT_CYCLE=${WAIT_CYCLE:-0}
-case "$WAIT_CYCLE" in 0|1) ;; *) echo "WAIT_CYCLE: 0 or 1, not $WAIT_CYCLE" >&2; exit 2 ;; esac
-if [ "$WAIT_CYCLE" = 1 ]; then
-  [ "$GC_RECLAIM_TEST" = 1 ] || { echo "WAIT_CYCLE=1: only with GC_RECLAIM_TEST=1 (the release a wait waits for)" >&2; exit 2; }
-  [ "$DOMAINS" = 0 ] || { echo "WAIT_CYCLE=1: not with DOMAINS (the wait's words are DOMAINS' TCB words kernel_spare2[4], [5])" >&2; exit 2; }
-  case "${PARK_BOUND_US:-0}" in ''|*[!0-9]*|0|00*) echo "WAIT_CYCLE=1: needs PARK_BOUND_US > 0 (the bound is the wait's only wake)" >&2; exit 2 ;; esac
-fi
-# WAIT_TAKE_REFUSE=1 (-wtr; stub/thread_x64.cc): the row of a retired, released and retaken group. One unit
-# refill's take is refused (the block retired, nothing taken), the thread waits, and when the block is
-# released a helper on CPU 1 retakes it; the unit then checks that it reads young from its start in the
-# heal's table. Needs WAIT_CYCLE and the heal's mark mode (COLOURS=1); for the burstdrop unit.
-WAIT_TAKE_REFUSE=${WAIT_TAKE_REFUSE:-0}
-case "$WAIT_TAKE_REFUSE" in 0|1) ;; *) echo "WAIT_TAKE_REFUSE: 0 or 1, not $WAIT_TAKE_REFUSE" >&2; exit 2 ;; esac
-if [ "$WAIT_TAKE_REFUSE" = 1 ]; then
-  [ "$WAIT_CYCLE" = 1 ] || { echo "WAIT_TAKE_REFUSE=1: only with WAIT_CYCLE=1" >&2; exit 2; }
-  [ "$COLOURS" = 1 ] || { echo "WAIT_TAKE_REFUSE=1: needs COLOURS=1 (the heal's young table it checks)" >&2; exit 2; }
-fi
 # FRAG_TRACE=1 (-frag; stub/reclaim_x64.cc, at its end): report-only lines on S's free groups for runs (the
 # largest free stretch against all free groups) at each released list, at a refused run (by S's groups or by
 # the budget) and at the unit's exit or abort. Needs GC_RECLAIM_TEST=1 (the release it samples after).
@@ -2205,7 +2252,11 @@ if [ "$GC_MARKER_TEST" = 2 ] && [ "$COLOURS" = 1 ]; then HEAL_MARK=1; fi
 # usual, so the release's own dead test must refuse each one: refused counts them, nulled stays as without
 # it, and nothing else changes (marker_dom_x64.cc, the "marker dom null_live:" line); start_ahead (6): the
 # drain's start is one past the generation's, so a record killed this cycle reads dead to the drain and live to
-# the release, which refuses it; the drain must trace it ("traced", which qemu_smoke requires to be 0).
+# the release, which refuses it; the drain must trace it ("traced", which qemu_smoke requires to be 0);
+# no_frame_pairs (7): the marker's walk reads no frame's pairs, so their targets go unmarked and the
+# all-thread oracle must fail the collection (needs GC_VERIFY_ALLTHREADS); plain_begin (8): the marker's
+# walk fills its iterator with 0xff bytes and begins without the opt-in, so a frame with pairs must refuse
+# the walk (mark_x64.h, both).
 # DOM_CYCLE_NEG (with GC_VERIFY_ALLTHREADS in the marker's image with DOMAINS; -dcycnegN): the oracle
 # also drives a domain cycle around each collection (gcmark_x64.h): overlap (1) without the one-driver
 # check (domain_x64.cc), drive (2) with it (the collection inside a marker generation must PANIC).
@@ -2217,19 +2268,24 @@ if [ "$DOM_CYCLE_NEG_N" != 0 ] && { [ "$HEAL_MARK" != 1 ] || [ "$DOMAINS" != 1 ]
 fi
 MARKER_DOM_NEG=${MARKER_DOM_NEG:-none}
 case "$MARKER_DOM_NEG" in none) MARKER_DOM_NEG_N=0 ;; stale_start) MARKER_DOM_NEG_N=1 ;; interior) MARKER_DOM_NEG_N=2 ;; no_zero) MARKER_DOM_NEG_N=3 ;; skip_live) MARKER_DOM_NEG_N=4 ;; null_live) MARKER_DOM_NEG_N=5 ;; start_ahead) MARKER_DOM_NEG_N=6 ;;
-  *) echo "MARKER_DOM_NEG: none, stale_start, interior, no_zero, skip_live, null_live or start_ahead, not $MARKER_DOM_NEG" >&2; exit 2 ;; esac
+  no_frame_pairs) MARKER_DOM_NEG_N=7 ;; plain_begin) MARKER_DOM_NEG_N=8 ;;
+  *) echo "MARKER_DOM_NEG: none, stale_start, interior, no_zero, skip_live, null_live, start_ahead, no_frame_pairs or plain_begin, not $MARKER_DOM_NEG" >&2; exit 2 ;; esac
 if [ "$MARKER_DOM_NEG_N" != 0 ] && { [ "$HEAL_MARK" != 1 ] || [ "$DOMAINS" != 1 ]; }; then
   echo "MARKER_DOM_NEG: only with GC_MARKER_TEST=2, DOMAINS=1 and COLOURS=1" >&2; exit 2
+fi
+if [ "$MARKER_DOM_NEG_N" = 7 ] && [ "$GC_VERIFY_ALLTHREADS" = 0 ]; then
+  echo "MARKER_DOM_NEG=no_frame_pairs: only with GC_VERIFY_ALLTHREADS (the oracle must fail the collection)" >&2; exit 2
 fi
 # MARKER_DOM_HOLD=1 (GC_MARKER_TEST=2 with DOMAINS and COLOURS; -mdhold; a test build): the kill's
 # hand-off wakes no victim, so a parked victim stays blocked with its HOME dead and is never reaped
 # (its stack, TCB and gLive count stay): the marker's victim skip and phase 2 see it every generation
 # (debug.h, KRAKEN_MARKER_DOM_HOLD_RELEASE). Not with GC_VERIFY_ALLTHREADS=2: the audit's oracle walks
-# a blocked victim and would count the marker's correct skip unmarked. A release under it PANICs.
+# a blocked victim and would count the marker's correct skip unmarked. Not with GC_RECLAIM_TEST: a
+# release would free a held victim's objects (a release under it PANICs).
 MARKER_DOM_HOLD=${MARKER_DOM_HOLD:-0}
 case "$MARKER_DOM_HOLD" in 0|1) ;; *) echo "MARKER_DOM_HOLD: 0 or 1, not $MARKER_DOM_HOLD" >&2; exit 2 ;; esac
-if [ "$MARKER_DOM_HOLD" = 1 ] && { [ "$HEAL_MARK" != 1 ] || [ "$DOMAINS" != 1 ] || [ "${GC_VERIFY_ALLTHREADS:-0}" = 2 ]; }; then
-  echo "MARKER_DOM_HOLD: only with GC_MARKER_TEST=2, DOMAINS=1 and COLOURS=1, and not with GC_VERIFY_ALLTHREADS=2" >&2; exit 2
+if [ "$MARKER_DOM_HOLD" = 1 ] && { [ "$HEAL_MARK" != 1 ] || [ "$DOMAINS" != 1 ] || [ "${GC_VERIFY_ALLTHREADS:-0}" = 2 ] || [ "$GC_RECLAIM_TEST" != 0 ]; }; then
+  echo "MARKER_DOM_HOLD: only with GC_MARKER_TEST=2, DOMAINS=1 and COLOURS=1, and not with GC_VERIFY_ALLTHREADS=2 or GC_RECLAIM_TEST" >&2; exit 2
 fi
 HEAL_MARK_DOM7=0
 if [ "${DOM_SELFTEST:-0}" = 7 ] && [ "$COLOURS" = 1 ]; then HEAL_MARK_DOM7=1; fi
@@ -2735,7 +2791,8 @@ case "$THREAD_NEG" in
   reserve_cap) THREAD_NEG_N=24 ;;
   bump_floor) THREAD_NEG_N=25 ;;
   bump_floor_stack) THREAD_NEG_N=26 ;;
-  *) echo "THREAD_NEG: none, skip_r12, no_commit, no_preempt, lag_kept, no_charge, drive_no_end, drive_no_mid, drive_sp_lie, drive_tf_leak, drive_no_redrive, leak_stack, lose_range, lose_res, no_end_wait, slow_exit, keep_no_zero, keep_unmap, keep_miscount, charge_4x, charge_2x, cap_no_check, cap_fail_keep, cap_count_tier1, reserve_cap, bump_floor or bump_floor_stack, not $THREAD_NEG" >&2; exit 2 ;;
+  spawn_no_slice) THREAD_NEG_N=27 ;;
+  *) echo "THREAD_NEG: none, skip_r12, no_commit, no_preempt, lag_kept, no_charge, drive_no_end, drive_no_mid, drive_sp_lie, drive_tf_leak, drive_no_redrive, leak_stack, lose_range, lose_res, no_end_wait, slow_exit, keep_no_zero, keep_unmap, keep_miscount, charge_4x, charge_2x, cap_no_check, cap_fail_keep, cap_count_tier1, reserve_cap, bump_floor, bump_floor_stack or spawn_no_slice, not $THREAD_NEG" >&2; exit 2 ;;
 esac
 SCHED_DRIVE=${SCHED_DRIVE:-0}
 case "$SCHED_DRIVE" in
@@ -2772,32 +2829,17 @@ fi
 DRIVE_POLICY=${DRIVE_POLICY:-}
 case "$DRIVE_POLICY" in
   "") DRIVE_POLICY_N=0 ;;
-  never) DRIVE_POLICY_N=1 ;;
+  never|in-cycle) echo "DRIVE_POLICY=$DRIVE_POLICY: removed (the product-dead phase arms' move-out); always or unset" >&2; exit 2 ;;
   always) DRIVE_POLICY_N=2 ;;
-  in-cycle) DRIVE_POLICY_N=3 ;;
-  *) echo "DRIVE_POLICY: always, in-cycle or never (or unset), not $DRIVE_POLICY" >&2; exit 2 ;;
+  *) echo "DRIVE_POLICY: always (or unset), not $DRIVE_POLICY" >&2; exit 2 ;;
 esac
 PHASE_HS=${PHASE_HS:-0}
 case "$PHASE_HS" in 0|1) ;; *) echo "PHASE_HS: 0 or 1, not $PHASE_HS" >&2; exit 2 ;; esac
 PHASE_SELFTEST=${PHASE_SELFTEST:-0}
 case "$PHASE_SELFTEST" in 0|1) ;; *) echo "PHASE_SELFTEST: 0 or 1, not $PHASE_SELFTEST" >&2; exit 2 ;; esac
-PHASE_NEG=${PHASE_NEG:-none}
-case "$PHASE_NEG" in
-  none) PHASE_NEG_N=0 ;; no_lazy) PHASE_NEG_N=1 ;; ack_skip) PHASE_NEG_N=2 ;; frontier_open) PHASE_NEG_N=3 ;; o3_midblock) PHASE_NEG_N=4 ;;
-  no_ack) PHASE_NEG_N=5 ;; eager_skip) PHASE_NEG_N=6 ;; eager_miss) PHASE_NEG_N=7 ;;
-  skip_running) PHASE_NEG_N=8 ;; no_resolve) PHASE_NEG_N=9 ;; no_wait) PHASE_NEG_N=10 ;; two_flippers) PHASE_NEG_N=19 ;;
-  arm_skip) PHASE_NEG_N=11 ;; residue_ack_early) PHASE_NEG_N=12 ;; residue_skip) PHASE_NEG_N=13 ;; handoff_mid) PHASE_NEG_N=14 ;;
-  late_ack_skip) PHASE_NEG_N=15 ;; round_ack_skip) PHASE_NEG_N=16 ;; pending_target) PHASE_NEG_N=17 ;; c3a_skip) PHASE_NEG_N=18 ;;
-  dispatch_ack) PHASE_NEG_N=20 ;; dispatch_ack_trip) PHASE_NEG_N=21 ;; residue_starve) PHASE_NEG_N=22 ;; arm_no_switch) PHASE_NEG_N=23 ;;
-  *) echo "PHASE_NEG: none, no_lazy, ack_skip, frontier_open, o3_midblock, no_ack, eager_skip, eager_miss, skip_running, no_resolve, no_wait, arm_skip, residue_ack_early, residue_skip, handoff_mid, late_ack_skip, round_ack_skip, pending_target, c3a_skip, dispatch_ack, dispatch_ack_trip, residue_starve, arm_no_switch or two_flippers, not $PHASE_NEG" >&2; exit 2 ;;
-esac
-PHASE_SPIN_TEST=${PHASE_SPIN_TEST:-0}
-case "$PHASE_SPIN_TEST" in 0|1) ;; *) echo "PHASE_SPIN_TEST: 0 or 1, not $PHASE_SPIN_TEST" >&2; exit 2 ;; esac
-if [ "$PHASE_SPIN_TEST" = 1 ] && { [ "$PHASE_HS" != 1 ] || [ "$PHASE_SELFTEST" != 1 ]; }; then
-  echo "PHASE_SPIN_TEST=1 needs PHASE_HS=1 and PHASE_SELFTEST=1" >&2; exit 2
-fi
-PHASE_C3A_TEST=${PHASE_C3A_TEST:-0}
-case "$PHASE_C3A_TEST" in 0|1) ;; *) echo "PHASE_C3A_TEST: 0 or 1, not $PHASE_C3A_TEST" >&2; exit 2 ;; esac
+for k in PHASE_NEG PHASE_SPIN_TEST PHASE_C3A_TEST PHASE_SCALE PHASE_ROUND_DELAY_US PHASE_RESIDUE_FIRST PHASE_RF_FRAC PHASE_RF_BURST_US PHASE_RF_NEG; do
+  case "${!k:-}" in ""|0|none) ;; *) echo "$k: removed (the product-dead phase arms' move-out), not ${!k}" >&2; exit 2 ;; esac
+done
 PHASE_COLOURS=${PHASE_COLOURS:-0}
 case "$PHASE_COLOURS" in 0|1) ;; *) echo "PHASE_COLOURS: 0 or 1, not $PHASE_COLOURS" >&2; exit 2 ;; esac
 PHASE_COLOURS_NEG=${PHASE_COLOURS_NEG:-none}
@@ -2805,9 +2847,9 @@ case "$PHASE_COLOURS_NEG" in
   none) PHASE_COLOURS_NEG_N=0 ;; colour_end) PHASE_COLOURS_NEG_N=1 ;; no_mask_flip) PHASE_COLOURS_NEG_N=2 ;; narrow_range) PHASE_COLOURS_NEG_N=3 ;; skip_running) PHASE_COLOURS_NEG_N=4 ;; ack_late) PHASE_COLOURS_NEG_N=5 ;; mask_gen) PHASE_COLOURS_NEG_N=6 ;;
   *) echo "PHASE_COLOURS_NEG: none, colour_end, no_mask_flip, narrow_range, skip_running, ack_late or mask_gen (the last three with GC_VERIFY), not $PHASE_COLOURS_NEG" >&2; exit 2 ;;
 esac
-if [ "$PHASE_COLOURS" = 1 ] && { [ "$PHASE_SELFTEST" != 1 ] || [ "$DRIVE_POLICY" != always ] || [ "${PHASE_QUEUED:-lazy}" != lazy ] ||
-                                 [ "$COLOURS" != 1 ] || [ "$HEAL_DRILL" != 1 ] || [ "${DOMAINS:-0}" = 1 ] || [ "$PHASE_NEG_N" != 0 ]; }; then
-  echo "PHASE_COLOURS=1 needs PHASE_HS=1, PHASE_SELFTEST=1, DRIVE_POLICY=always, PHASE_QUEUED=lazy, COLOURS=1 and HEAL_DRILL=1, without DOMAINS or PHASE_NEG" >&2; exit 2
+if [ "$PHASE_COLOURS" = 1 ] && { [ "$PHASE_SELFTEST" != 1 ] || [ "$DRIVE_POLICY" != always ] ||
+                                 [ "$COLOURS" != 1 ] || [ "$HEAL_DRILL" != 1 ] || [ "${DOMAINS:-0}" = 1 ]; }; then
+  echo "PHASE_COLOURS=1 needs PHASE_HS=1, PHASE_SELFTEST=1, DRIVE_POLICY=always, COLOURS=1 and HEAL_DRILL=1, without DOMAINS" >&2; exit 2
 fi
 if [ "$PHASE_COLOURS_NEG_N" != 0 ] && [ "$PHASE_COLOURS" != 1 ]; then
   echo "PHASE_COLOURS_NEG needs PHASE_COLOURS=1" >&2; exit 2
@@ -2819,11 +2861,6 @@ if [ "$PHASE_COLOURS" = 1 ] && { [ -n "$HEAL_FAULT" ] || { [ "$HEAL_NEG_N" != 0 
                                  { [ "$HEAL_NEG_N" = 2 ] && [ "$PHASE_COLOURS_NEG_N" != 0 ]; }; }; then
   echo "PHASE_COLOURS=1 takes HEAL_NEG=fs_colour alone (no HEAL_FAULT, no other HEAL_NEG, not with PHASE_COLOURS_NEG)" >&2; exit 2
 fi
-PHASE_SCALE=${PHASE_SCALE:-0}
-case "$PHASE_SCALE" in 0|1) ;; *) echo "PHASE_SCALE: 0 or 1, not $PHASE_SCALE" >&2; exit 2 ;; esac
-if [ "$PHASE_SCALE" = 1 ] && [ "$PHASE_SELFTEST" != 1 ]; then
-  echo "PHASE_SCALE=1 needs PHASE_HS=1 and PHASE_SELFTEST=1" >&2; exit 2
-fi
 PHASE_FLIPS=${PHASE_FLIPS:-64}
 if ! [[ "$PHASE_FLIPS" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$PHASE_FLIPS))" -lt 1 ] || [ "$((10#$PHASE_FLIPS))" -gt 1000000 ]; then
   echo "PHASE_FLIPS: 1 to 1000000, not $PHASE_FLIPS" >&2; exit 2
@@ -2832,116 +2869,94 @@ PHASE_FLIP_US=${PHASE_FLIP_US:-1000}
 if ! [[ "$PHASE_FLIP_US" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$PHASE_FLIP_US))" -lt 10 ] || [ "$((10#$PHASE_FLIP_US))" -gt 1000000 ]; then
   echo "PHASE_FLIP_US: 10 to 1000000, not $PHASE_FLIP_US" >&2; exit 2
 fi
-# GC_DRIVER=1 (-gcdrv; stub/phase_x64.h, a DEV image): the flipper's thread runs the driver loop, which
-# flips only on a request (pressure: a refill finds the heap budget's room below HEAP_MB/4), not every
-# PHASE_FLIP_US; PHASE_FLIPS caps the cycles. GC_DRIVER_NEG=no_t1 (-gcdrvneg1): the pressure raise compiled out.
-GC_DRIVER=${GC_DRIVER:-0}
-case "$GC_DRIVER" in 0|1) ;; *) echo "GC_DRIVER: 0 or 1, not $GC_DRIVER" >&2; exit 2 ;; esac
+PHASE_FLIPPER_CPU=${PHASE_FLIPPER_CPU:-0}
+if ! [[ "$PHASE_FLIPPER_CPU" =~ ^[0-9]{1,2}$ ]] || [ "$((10#$PHASE_FLIPPER_CPU))" -gt 15 ]; then
+  echo "PHASE_FLIPPER_CPU: 1 to 15, not $PHASE_FLIPPER_CPU" >&2; exit 2
+fi
+PHASE_FLIPPER_CPU=$((10#$PHASE_FLIPPER_CPU))
+if [ "$PHASE_FLIPPER_CPU" != 0 ] && [ "$PHASE_SELFTEST" != 1 ]; then
+  echo "PHASE_FLIPPER_CPU=$PHASE_FLIPPER_CPU: only with PHASE_SELFTEST=1 (the test flipper; a test build)" >&2; exit 2
+fi
+# GC_RECLAIM's flipper is the collection driver (stub/gc_driver_x64.cc): a kernel thread that runs a cycle
+# when a heap budget take reaches its paced threshold or an allocation is refused, never on a period. So
+# GC_RECLAIM refuses PHASE_SELFTEST (the test flipper) and PHASE_FLIPS / PHASE_FLIP_US (which only that
+# flipper reads); PhaseReport prints the phase, reclaim, wait and driver lines.
+#   GC_PACE_S (1/16ths, 1-256; default 32), GC_PACE_DELTA_US (1-1000000; 1000), GC_PACE_QMIN_DIV (1-4096; 64),
+#   GC_PACE_HALF_LIFE (1-1024; 8), GC_PACE_X (2-16; 3), GC_PACE_CEIL (0-16; 0, off): the rule's constants
+#   (gc_driver_x64.cc); a value other than the default adds -gcp<name><value>.
+#   GC_DRIVER_NEG=no_pace (-gcdrvneg-no_pace; a test build): the pace raise compiled out. GC_DRIVER_NEG=refuse
+#   (-gcdrvneg-refuse): the driver makes one refused take on itself, which must PANIC.
+#   GC_DRIVER_TEST=end_masked (-gcdrvt-endmasked; a test build): the end takes its interrupts-off path.
+#   GC_DRIVER_TEST=permit_held (-gcdrvt-permitheld; a test build): the allocation wait's block and the end's block
+#   are entered holding a permit (gc_driver_x64.h). GC_DRIVER_TEST=empty_list (-gcdrvt-emptylist; a test build): every
+#   mark end that lists no group keeps an empty list pending at its generation, which a waiter's settle then needs
+#   released (reclaim_x64.cc). GC_DRIVER (the test flipper's driver) is retired and refused.
+#   GC_DRIVER_NEG=unrun_child (-gcdrvneg-unrun_child; a test build): each mark end with a dead candidate group tests
+#   one more word as a never-run child's, the base of an unmarked old object in it, so that cycle lists nothing
+#   (reclaim_x64.cc). GC_DRIVER_TEST=unrun_interior (-gcdrvt-unruninterior; a test build): that object's header
+#   address instead, a word in S that is no base, which the test ignores, moving no gate word.
+#   GC_DRIVER_TEST=unrun_real (-gcdrvt-unrunreal; a test build): the unit's first spawned child is held off every
+#   queue until a cycle has refused for it, and its r9 names an unmarked old object meanwhile (reclaim_x64.cc);
+#   no list holding that object's group may be released while it is held. Not with DOMAINS or MARKER_DOM_HOLD
+#   (every armed list is refused there, so the test could not fail).
+if [ "$GC_RECLAIM" = 1 ] && [ "$PHASE_SELFTEST" != 0 ]; then
+  echo "GC_RECLAIM=1: not with PHASE_SELFTEST (the collection driver is the image's flipper)" >&2; exit 2
+fi
+if [ "$GC_RECLAIM" = 1 ] && { [ "$((10#$PHASE_FLIPS))" != 64 ] || [ "$((10#$PHASE_FLIP_US))" != 1000 ]; }; then
+  echo "GC_RECLAIM=1: not with PHASE_FLIPS or PHASE_FLIP_US (only the test flipper reads them)" >&2; exit 2
+fi
 GC_DRIVER_NEG=${GC_DRIVER_NEG:-none}
-case "$GC_DRIVER_NEG" in none|no_t1) ;; *) echo "GC_DRIVER_NEG: none or no_t1, not $GC_DRIVER_NEG" >&2; exit 2 ;; esac
-if [ "$GC_DRIVER_NEG" != none ] && [ "$GC_DRIVER" != 1 ]; then
-  echo "GC_DRIVER_NEG goes with GC_DRIVER=1" >&2; exit 2
+case "$GC_DRIVER_NEG" in none) GC_DRIVER_NEG_N=0 ;; no_pace) GC_DRIVER_NEG_N=1 ;; refuse) GC_DRIVER_NEG_N=2 ;; unrun_child) GC_DRIVER_NEG_N=3 ;;
+  *) echo "GC_DRIVER_NEG: none, no_pace, refuse or unrun_child, not $GC_DRIVER_NEG" >&2; exit 2 ;; esac
+GC_DRIVER_TEST=${GC_DRIVER_TEST:-none}
+case "$GC_DRIVER_TEST" in none) GC_DRIVER_TEST_N=0 ;; end_masked) GC_DRIVER_TEST_N=1 ;; permit_held) GC_DRIVER_TEST_N=2 ;;
+  empty_list) GC_DRIVER_TEST_N=3 ;; unrun_interior) GC_DRIVER_TEST_N=4 ;; unrun_real) GC_DRIVER_TEST_N=5 ;;
+  *) echo "GC_DRIVER_TEST: none, end_masked, permit_held, empty_list, unrun_interior or unrun_real, not $GC_DRIVER_TEST" >&2; exit 2 ;; esac
+if [ "$GC_DRIVER_TEST" = unrun_real ] && { [ "$DOMAINS" != 0 ] || [ "$MARKER_DOM_HOLD" != 0 ]; }; then
+  echo "GC_DRIVER_TEST=unrun_real: not with DOMAINS or MARKER_DOM_HOLD (every armed list is refused there)" >&2; exit 2
 fi
-if [ "$GC_DRIVER" = 1 ]; then
-  if [ "$PHASE_HS" != 1 ] || [ "$PHASE_SELFTEST" != 1 ] || [ "$DRIVE_POLICY" != always ] || [ "${GC_MARKER_TEST:-0}" != 2 ] ||
-     [ "$PHASE_NEG_N" != 0 ] || [ "$PHASE_COLOURS" = 1 ] || [ "$PHASE_SCALE" = 1 ] || [ "${PHASE_QUEUED:-lazy}" != lazy ]; then
-    echo "GC_DRIVER=1 needs PHASE_HS=1, PHASE_SELFTEST=1, DRIVE_POLICY=always and GC_MARKER_TEST=2, without PHASE_NEG, PHASE_COLOURS, PHASE_SCALE or PHASE_QUEUED=eager" >&2; exit 2
+if [ -n "${GC_DRIVER:-}" ]; then echo "GC_DRIVER: retired (GC_RECLAIM=1 runs the collection driver)" >&2; exit 2; fi
+if { [ "$GC_DRIVER_NEG" != none ] || [ "$GC_DRIVER_TEST" != none ]; } && [ "$GC_RECLAIM" != 1 ]; then
+  echo "GC_DRIVER_NEG and GC_DRIVER_TEST: only with GC_RECLAIM=1 (the collection driver)" >&2; exit 2
+fi
+GC_PACE_FLAGS=()
+GC_PACE_SUFFIX=
+for spec in S:32:1:256 DELTA_US:1000:1:1000000 QMIN_DIV:64:1:4096 HALF_LIFE:8:1:1024 X:3:2:16 CEIL:0:0:16; do
+  IFS=: read -r name def lo hi <<< "$spec"
+  var=GC_PACE_$name
+  val=${!var:-$def}
+  if ! [[ "$val" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$val))" -lt "$lo" ] || [ "$((10#$val))" -gt "$hi" ]; then
+    echo "$var: $lo to $hi, not $val" >&2; exit 2
   fi
+  if [ "$((10#$val))" != "$def" ]; then
+    [ "$GC_RECLAIM" = 1 ] || { echo "$var: only with GC_RECLAIM=1 (the collection driver's rule)" >&2; exit 2; }
+    GC_PACE_FLAGS+=("-DKRAKEN_$var=$((10#$val))")
+    low=${name,,}
+    GC_PACE_SUFFIX=$GC_PACE_SUFFIX-gcp${low//_/}$((10#$val))
+  fi
+done
+if [ "$PHASE_HS" != 1 ] && [ "$PHASE_SELFTEST" != 0 ]; then
+  echo "PHASE_SELFTEST needs PHASE_HS=1" >&2; exit 2
 fi
-PHASE_ROUND_DELAY_US=${PHASE_ROUND_DELAY_US:-0}
-if ! [[ "$PHASE_ROUND_DELAY_US" =~ ^[0-9]{1,6}$ ]] || [ "$((10#$PHASE_ROUND_DELAY_US))" -gt 100000 ]; then
-  echo "PHASE_ROUND_DELAY_US: 0 to 100000, not $PHASE_ROUND_DELAY_US" >&2; exit 2
-fi
-if [ "$((10#$PHASE_ROUND_DELAY_US))" != 0 ] && { [ "$PHASE_HS" != 1 ] || [ "$PHASE_SELFTEST" != 1 ] || [ "$DRIVE_POLICY" != in-cycle ]; }; then
-  echo "PHASE_ROUND_DELAY_US needs PHASE_HS=1, PHASE_SELFTEST=1 and DRIVE_POLICY=in-cycle" >&2; exit 2
-fi
-if [ "$PHASE_HS" != 1 ] && { [ "$PHASE_SELFTEST" != 0 ] || [ "$PHASE_NEG_N" != 0 ]; }; then
-  echo "PHASE_SELFTEST and PHASE_NEG need PHASE_HS=1" >&2; exit 2
-fi
-PHASE_QUEUED=${PHASE_QUEUED:-lazy}
-case "$PHASE_QUEUED" in lazy|eager) ;; *) echo "PHASE_QUEUED: lazy or eager, not $PHASE_QUEUED" >&2; exit 2 ;; esac
-if [ "$PHASE_HS" != 1 ] && [ "$PHASE_QUEUED" != lazy ]; then
-  echo "PHASE_QUEUED=eager needs PHASE_HS=1" >&2; exit 2
-fi
-if { [ "$PHASE_NEG_N" = 6 ] || [ "$PHASE_NEG_N" = 7 ]; } && [ "$PHASE_QUEUED" != eager ]; then
-  echo "PHASE_NEG=eager_skip and eager_miss go with PHASE_QUEUED=eager" >&2; exit 2
-fi
-if [ "$PHASE_QUEUED" = eager ] && [ "$PHASE_NEG_N" = 3 ]; then
-  echo "PHASE_NEG=frontier_open goes with PHASE_QUEUED=lazy" >&2; exit 2
-fi
-if [ "$PHASE_NEG_N" != 0 ] && [ "$PHASE_SELFTEST" != 1 ]; then
-  echo "PHASE_NEG needs PHASE_SELFTEST=1" >&2; exit 2
-fi
+case "${PHASE_QUEUED:-lazy}" in lazy) ;; *) echo "PHASE_QUEUED=$PHASE_QUEUED: removed (the product-dead phase arms' move-out); lazy only" >&2; exit 2 ;; esac
 if [ "$PHASE_HS" = 1 ]; then
   # Colourless (phase_x64.h), and only with the drive, under which no thread is switched
-  # out in the middle of a block (PHASE_NEG=o3_midblock alone takes DRIVE_POLICY=never, to show the check).
+  # out in the middle of a block.
   # COLOURS=1 also with GC_MARKER_TEST=2 (HEAL_MARK): the marker's image with the live barrier (marker_heal_x64.cc).
   if [ "${1:-all}" != x64 ] || { [ "$COLOURS" = 1 ] && [ "$PHASE_COLOURS" != 1 ] && [ "$HEAL_MARK" != 1 ]; } || { [ "${DOMAINS:-0}" = 1 ] && [ "$HEAL_MARK" != 1 ]; }; then
     echo "PHASE_HS=1: x64 only (build.sh x64), with COLOURS=0 (COLOURS=1 only with PHASE_COLOURS=1 or GC_MARKER_TEST=2) and DOMAINS=0 (DOMAINS=1 only with GC_MARKER_TEST=2 and COLOURS=1)" >&2; exit 2
   fi
-  if [ "$PHASE_NEG_N" = 4 ]; then
-    [ "$DRIVE_POLICY" = never ] || { echo "PHASE_NEG=o3_midblock goes with DRIVE_POLICY=never" >&2; exit 2; }
-  elif [ "$DRIVE_POLICY" != always ] && [ "$DRIVE_POLICY" != in-cycle ]; then
-    echo "PHASE_HS=1 needs DRIVE_POLICY=always or in-cycle, not ${DRIVE_POLICY:-unset}" >&2; exit 2
-  fi
-  # Under in-cycle the round arms the drive and the CPU acknowledges only once its
-  # mid-block residue is driven to a stop (stub/phase_x64.h); the eager walk is not built for it yet.
-  if [ "$DRIVE_POLICY" = in-cycle ] && [ "$PHASE_QUEUED" = eager ]; then
-    echo "PHASE_HS=1 with DRIVE_POLICY=in-cycle: PHASE_QUEUED=lazy only" >&2; exit 2
-  fi
-  if [ "$PHASE_NEG_N" -ge 11 ] && [ "$PHASE_NEG_N" != 19 ] && [ "$PHASE_NEG_N" != 23 ] && [ "$DRIVE_POLICY" != in-cycle ]; then  # two_flippers, arm_no_switch: either policy
-    echo "PHASE_NEG=$PHASE_NEG goes with DRIVE_POLICY=in-cycle" >&2; exit 2
-  fi
-  if { [ "$PHASE_NEG_N" = 2 ] || [ "$PHASE_NEG_N" = 5 ]; } && [ "$DRIVE_POLICY" = in-cycle ]; then
-    echo "PHASE_NEG=$PHASE_NEG goes with DRIVE_POLICY=always" >&2; exit 2
+  if [ "$DRIVE_POLICY" != always ]; then
+    echo "PHASE_HS=1 needs DRIVE_POLICY=always, not ${DRIVE_POLICY:-unset}" >&2; exit 2
   fi
 fi
-if [ "$PHASE_C3A_TEST" = 1 ] && { [ "$PHASE_SELFTEST" != 1 ] || [ "$DRIVE_POLICY" != in-cycle ]; }; then
-  echo "PHASE_C3A_TEST=1 needs PHASE_HS=1, PHASE_SELFTEST=1 and DRIVE_POLICY=in-cycle" >&2; exit 2
-fi
-if [ "$PHASE_NEG_N" = 18 ] && [ "$PHASE_C3A_TEST" != 1 ]; then
-  echo "PHASE_NEG=c3a_skip goes with PHASE_C3A_TEST=1" >&2; exit 2
-fi
-# PHASE_RESIDUE_FIRST=1 (a test build; stub/phase_x64.h): residue-first dispatch with a token
-# bucket: rate f = 1/PHASE_RF_FRAC (default 8; -phrff<N> otherwise), burst B = PHASE_RF_BURST_US
-# (default PHASE_FLIP_US; -phrfb<N> otherwise), and its mutants PHASE_RF_NEG (-phrfneg-<name>).
-PHASE_RESIDUE_FIRST=${PHASE_RESIDUE_FIRST:-0}
-case "$PHASE_RESIDUE_FIRST" in 0|1) ;; *) echo "PHASE_RESIDUE_FIRST: 0 or 1, not $PHASE_RESIDUE_FIRST" >&2; exit 2 ;; esac
-PHASE_RF_FRAC=${PHASE_RF_FRAC:-8}
-if ! [[ "$PHASE_RF_FRAC" =~ ^[0-9]{1,4}$ ]] || [ "$((10#$PHASE_RF_FRAC))" -lt 1 ] || [ "$((10#$PHASE_RF_FRAC))" -gt 1024 ]; then
-  echo "PHASE_RF_FRAC: 1 to 1024, not $PHASE_RF_FRAC" >&2; exit 2
-fi
-PHASE_RF_BURST_US=${PHASE_RF_BURST_US:-$PHASE_FLIP_US}
-if ! [[ "$PHASE_RF_BURST_US" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$PHASE_RF_BURST_US))" -lt 8 ] || [ "$((10#$PHASE_RF_BURST_US))" -gt 1000000 ]; then
-  echo "PHASE_RF_BURST_US: 8 to 1000000, not $PHASE_RF_BURST_US" >&2; exit 2
-fi
-PHASE_RF_NEG=${PHASE_RF_NEG:-none}
-case "$PHASE_RF_NEG" in
-  none) PHASE_RF_NEG_N=0 ;; no_budget) PHASE_RF_NEG_N=1 ;; no_charge) PHASE_RF_NEG_N=2 ;; double_push) PHASE_RF_NEG_N=3 ;;
-  stale_list) PHASE_RF_NEG_N=4 ;; no_drive) PHASE_RF_NEG_N=5 ;;
-  # m6: the out-of-turn resume never arms the drive; flood = admission (a) and hard stop (b) both
-  # off, admit = only (b) off, stop = only (a) off.
-  drive_refused_flood) PHASE_RF_NEG_N=6 ;; drive_refused_admit) PHASE_RF_NEG_N=7 ;; drive_refused_stop) PHASE_RF_NEG_N=8 ;;
-  # m7: an overrun's debt is forgiven (the tokens clamped at 0); m8: no forced switch.
-  debt_forgiven) PHASE_RF_NEG_N=9 ;; no_force) PHASE_RF_NEG_N=10 ;;
-  *) echo "PHASE_RF_NEG: none, no_budget, no_charge, double_push, stale_list, no_drive, drive_refused_{flood,admit,stop}, debt_forgiven or no_force, not $PHASE_RF_NEG" >&2; exit 2 ;;
-esac
-if [ "$PHASE_RESIDUE_FIRST" = 1 ] && { [ "$PHASE_SELFTEST" != 1 ] || [ "$DRIVE_POLICY" != in-cycle ] || [ "$PHASE_NEG_N" != 0 ]; }; then
-  echo "PHASE_RESIDUE_FIRST=1 needs PHASE_HS=1, PHASE_SELFTEST=1 and DRIVE_POLICY=in-cycle, without PHASE_NEG" >&2; exit 2
-fi
-if [ "$PHASE_RESIDUE_FIRST" != 1 ] && { [ "$((10#$PHASE_RF_FRAC))" != 8 ] || [ "$PHASE_RF_NEG_N" != 0 ] ||
-      [ "$((10#$PHASE_RF_BURST_US))" != "$((10#$PHASE_FLIP_US))" ]; }; then
-  echo "PHASE_RF_FRAC, PHASE_RF_BURST_US and PHASE_RF_NEG need PHASE_RESIDUE_FIRST=1" >&2; exit 2
-fi
-if [ "$DRIVE_POLICY" = in-cycle ]; then DRIVE_REDRIVE_US=${DRIVE_REDRIVE_US:-2}; else DRIVE_REDRIVE_US=${DRIVE_REDRIVE_US:-20}; fi
+DRIVE_REDRIVE_US=${DRIVE_REDRIVE_US:-20}
 if ! [[ "$DRIVE_REDRIVE_US" =~ ^[0-9]{1,6}$ ]] || [ "$((10#$DRIVE_REDRIVE_US))" -lt 1 ] ||
     [ "$((10#$DRIVE_REDRIVE_US))" -gt 100000 ]; then
   echo "DRIVE_REDRIVE_US: 1 to 100000, not $DRIVE_REDRIVE_US" >&2; exit 2
 fi
-DRIVE_CYCLE_US=${DRIVE_CYCLE_US:-4000}
-if ! [[ "$DRIVE_CYCLE_US" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$DRIVE_CYCLE_US))" -lt 2 ] ||
-    [ "$((10#$DRIVE_CYCLE_US))" -gt 1000000 ]; then
-  echo "DRIVE_CYCLE_US: 2 to 1000000, not $DRIVE_CYCLE_US" >&2; exit 2
+if [ -n "${DRIVE_CYCLE_US:-}" ]; then
+  echo "DRIVE_CYCLE_US: removed (the in-cycle drive policy's period), not $DRIVE_CYCLE_US" >&2; exit 2
 fi
 DRIVE_STEP=${DRIVE_STEP:-}
 case "$DRIVE_STEP" in
@@ -2955,18 +2970,33 @@ esac
 #   colour at birth in the asm (runtime.asm); without it COLOURS=1 images keep SccRtAlloc (dom_alloc_x64.h).
 #   A unit thread is never switched inside the asm: the non-C3 drive is the one argued for, so DRIVE_STEP
 #   and SCHED_DRIVE are refused. ALLOC_FAST_COLOURS_NEG=slow (-afcslow, a test build): the asm sends every
-#   object to SccRtAlloc.
+#   object to SccRtAlloc. With DOMAINS the asm also takes DomAllocCharge's no-refill case: an object below
+#   kDomLargeBytes within this CPU's allowance (already charged to its domain), interrupts masked from the
+#   allowance's load to the bump; anything else goes to SccRtAlloc, which charges. ALLOC_FAST_COLOURS_NEG=dom_wide
+#   (-afcdw, a test build, DOMAINS): a pause loop widens that window; =dom_unmasked (-afcdu, the same without the
+#   mask): its NEG, where the publication's refund round can meet a bump. =dom_noallow (-afcdn, a test build,
+#   DOMAINS): the asm bumps within the block without testing the allowance, so DOM_ALLOC_AUDIT's NEG.
+# DOM_ALLOC_AUDIT=1 (-domaudit, DOMAINS, a test build): every refill and allowance drop counts a cursor past
+#   its admitted end (soft_end, plus the bytes a refill admitted as a run: an object charged to no word);
+#   DomAllocReport's line reports `over-bumps N`.
 ALLOC_FAST_COLOURS=${ALLOC_FAST_COLOURS:-0}
 case "$ALLOC_FAST_COLOURS" in 0|1) ;; *) echo "ALLOC_FAST_COLOURS: 0 or 1, not $ALLOC_FAST_COLOURS" >&2; exit 2 ;; esac
 ALLOC_FAST_COLOURS_NEG=${ALLOC_FAST_COLOURS_NEG:-none}
-case "$ALLOC_FAST_COLOURS_NEG" in none|slow) ;; *) echo "ALLOC_FAST_COLOURS_NEG: none or slow, not $ALLOC_FAST_COLOURS_NEG" >&2; exit 2 ;; esac
+case "$ALLOC_FAST_COLOURS_NEG" in none|slow|dom_wide|dom_unmasked|dom_noallow) ;; *) echo "ALLOC_FAST_COLOURS_NEG: none, slow, dom_wide, dom_unmasked or dom_noallow, not $ALLOC_FAST_COLOURS_NEG" >&2; exit 2 ;; esac
 if [ "$ALLOC_FAST_COLOURS_NEG" != none ] && [ "$ALLOC_FAST_COLOURS" != 1 ]; then
   echo "ALLOC_FAST_COLOURS_NEG goes with ALLOC_FAST_COLOURS=1" >&2; exit 2
+fi
+case "$ALLOC_FAST_COLOURS_NEG" in dom_wide|dom_unmasked|dom_noallow)
+  [ "$DOMAINS" = 1 ] || { echo "ALLOC_FAST_COLOURS_NEG=$ALLOC_FAST_COLOURS_NEG: only with DOMAINS=1 (the allowance test it widens)" >&2; exit 2; } ;;
+esac
+DOM_ALLOC_AUDIT=${DOM_ALLOC_AUDIT:-0}
+case "$DOM_ALLOC_AUDIT" in 0|1) ;; *) echo "DOM_ALLOC_AUDIT: 0 or 1, not $DOM_ALLOC_AUDIT" >&2; exit 2 ;; esac
+if [ "$DOM_ALLOC_AUDIT" = 1 ] && [ "$DOMAINS" != 1 ]; then
+  echo "DOM_ALLOC_AUDIT=1: only with DOMAINS=1 (the allowances it audits)" >&2; exit 2
 fi
 if [ "$ALLOC_FAST_COLOURS" = 1 ]; then
   [ "$COLOURS" = 1 ] || { echo "ALLOC_FAST_COLOURS=1: only with COLOURS=1 (without it slot 0 is SccRtAllocFast already)" >&2; exit 2; }
   [ "$GC_VERIFY" = 0 ] || { echo "ALLOC_FAST_COLOURS=1: not with GC_VERIFY (slot 0 is the verifier's wrapper there)" >&2; exit 2; }
-  [ "$DOMAINS" != 1 ] || { echo "ALLOC_FAST_COLOURS=1: not with DOMAINS (the domain admission is C++)" >&2; exit 2; }
   [ "$DRIVE_STEP_N" = 0 ] && [ "$SCHED_DRIVE" = 0 ] || { echo "ALLOC_FAST_COLOURS=1: not with DRIVE_STEP or SCHED_DRIVE" >&2; exit 2; }
   [ "$ALLOC_SELFTEST" = 0 ] || { echo "ALLOC_FAST_COLOURS=1: not with ALLOC_SELFTEST (its slow path differs)" >&2; exit 2; }
 fi
@@ -2975,8 +3005,8 @@ if ! [[ "$DRIVE_STEP_MAX" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$DRIVE_STEP_MAX))" -lt 
     [ "$((10#$DRIVE_STEP_MAX))" -gt 1000000 ]; then
   echo "DRIVE_STEP_MAX: 1 to 1000000, not $DRIVE_STEP_MAX" >&2; exit 2
 fi
-if [ "$DRIVE_STEP_N" != 0 ] && [ "$DRIVE_POLICY_N" != 2 ] && [ "$DRIVE_POLICY_N" != 3 ]; then
-  echo "DRIVE_STEP goes with DRIVE_POLICY=always or in-cycle" >&2; exit 2
+if [ "$DRIVE_STEP_N" != 0 ] && [ "$DRIVE_POLICY_N" != 2 ]; then
+  echo "DRIVE_STEP goes with DRIVE_POLICY=always" >&2; exit 2
 fi
 DRIVE_STEP_PROBE=${DRIVE_STEP_PROBE:-}
 case "$DRIVE_STEP_PROBE" in
@@ -2994,8 +3024,8 @@ fi
 if [ "$THREAD_NEG_N" = 9 ] && [ "$DRIVE_STEP_N" = 0 ]; then
   echo "THREAD_NEG=drive_tf_leak goes with DRIVE_STEP" >&2; exit 2
 fi
-if [ "$THREAD_NEG_N" = 7 ] && [ "$DRIVE_POLICY_N" != 2 ] && [ "$DRIVE_POLICY_N" != 3 ]; then
-  echo "THREAD_NEG=drive_no_mid goes with DRIVE_POLICY=in-cycle or always" >&2; exit 2
+if [ "$THREAD_NEG_N" = 7 ] && [ "$DRIVE_POLICY_N" != 2 ]; then
+  echo "THREAD_NEG=drive_no_mid goes with DRIVE_POLICY=always" >&2; exit 2
 fi
 if [ "$THREAD_NEG_N" = 8 ] && [ "$DRIVE_POLICY_N" = 0 ]; then
   echo "THREAD_NEG=drive_sp_lie goes with a DRIVE_POLICY" >&2; exit 2
@@ -3074,6 +3104,17 @@ case "$DTIME_PLACE" in 0|1) ;; *) echo "DTIME_PLACE: 0 or 1, not $DTIME_PLACE" >
 if [ "$DTIME_PLACE" = 1 ] && [ "$DTIME_REDRIVE" != 1 ]; then
   echo "DTIME_PLACE=1 goes with DTIME_REDRIVE=1" >&2; exit 2
 fi
+DTIME_CAUSE=${DTIME_CAUSE:-0}
+case "$DTIME_CAUSE" in 0|1) ;; *) echo "DTIME_CAUSE: 0 or 1, not $DTIME_CAUSE" >&2; exit 2 ;; esac
+DTIME_CAUSE_NEG=${DTIME_CAUSE_NEG:-none}
+case "$DTIME_CAUSE_NEG" in none) DTIME_CAUSE_NEG_N=0 ;; no_forced) DTIME_CAUSE_NEG_N=1 ;;
+  *) echo "DTIME_CAUSE_NEG: none or no_forced, not $DTIME_CAUSE_NEG" >&2; exit 2 ;; esac
+if [ "$DTIME_CAUSE" = 1 ] && { [ "$DRIVE_TIMING" != 1 ] || [ "${DTIME_WAKE:-0}" = 1 ] || [ "${DTIME_DRIVER:-0}" = 1 ]; }; then
+  echo "DTIME_CAUSE=1 goes with DRIVE_TIMING=1, without DTIME_WAKE or DTIME_DRIVER" >&2; exit 2
+fi
+if [ "$DTIME_CAUSE_NEG_N" != 0 ] && [ "$DTIME_CAUSE" != 1 ]; then
+  echo "DTIME_CAUSE_NEG goes with DTIME_CAUSE=1" >&2; exit 2
+fi
 DTIME_DRIVER=${DTIME_DRIVER:-0}
 case "$DTIME_DRIVER" in 0|1) ;; *) echo "DTIME_DRIVER: 0 or 1, not $DTIME_DRIVER" >&2; exit 2 ;; esac
 DTIME_DRIVER_NEG=${DTIME_DRIVER_NEG:-none}
@@ -3107,8 +3148,8 @@ if { [ "$THREAD_NEG_N" = 16 ] || [ "$THREAD_NEG_N" = 17 ] || [ "$THREAD_NEG_N" =
    [ "$THREAD_SELFTEST" != 4 ]; then
   echo "THREAD_NEG=keep_no_zero, keep_unmap and keep_miscount go with THREAD_SELFTEST=4" >&2; exit 2
 fi
-if { [ "$THREAD_NEG_N" = 19 ] || [ "$THREAD_NEG_N" = 20 ]; } && [ "$THREAD_SELFTEST" != 5 ]; then
-  echo "THREAD_NEG=charge_4x and charge_2x go with THREAD_SELFTEST=5" >&2; exit 2
+if { [ "$THREAD_NEG_N" = 19 ] || [ "$THREAD_NEG_N" = 20 ] || [ "$THREAD_NEG_N" = 27 ]; } && [ "$THREAD_SELFTEST" != 5 ]; then
+  echo "THREAD_NEG=charge_4x, charge_2x and spawn_no_slice go with THREAD_SELFTEST=5" >&2; exit 2
 fi
 if [ "$THREAD_NEG_N" = 3 ] && [ "$THREAD_SELFTEST" != 5 ]; then
   echo "THREAD_NEG=no_preempt goes with THREAD_SELFTEST=5" >&2; exit 2
@@ -3172,9 +3213,30 @@ fi
 if [ "$TIMER_SELFTEST" = 3 ] && [ "$((10#$PARK_BOUND_US))" = 0 ]; then
   echo "TIMER_SELFTEST=3 needs PARK_BOUND_US" >&2; exit 2
 fi
+TIMER_TEST_SLACK=${TIMER_TEST_SLACK:-0}
+case "$TIMER_TEST_SLACK" in
+  0) ;;
+  [2-9]|[1-9][0-9]|100) [ "$TIMER_SELFTEST" = 3 ] || { echo "TIMER_TEST_SLACK goes with TIMER_SELFTEST=3" >&2; exit 2; } ;;
+  *) echo "TIMER_TEST_SLACK: 0, or 2 to 100, not $TIMER_TEST_SLACK" >&2; exit 2 ;;
+esac
+PARK_TEST_NEG=${PARK_TEST_NEG:-none}
+case "$PARK_TEST_NEG" in
+  none) ;;
+  w_doubled|block_with_permit) [ "$TIMER_SELFTEST" = 3 ] || { echo "PARK_TEST_NEG goes with TIMER_SELFTEST=3" >&2; exit 2; } ;;
+  *) echo "PARK_TEST_NEG: none, w_doubled or block_with_permit, not $PARK_TEST_NEG" >&2; exit 2 ;;
+esac
 TIMER_LAPIC=${TIMER_LAPIC:-0}
 if [ "$TIMER_LAPIC" != 0 ] && [ "$TIMER_LAPIC" != 1 ]; then
   echo "TIMER_LAPIC: 0 or 1, not $TIMER_LAPIC" >&2; exit 2
+fi
+CPU_CAP=${CPU_CAP:-}
+if [ -n "$CPU_CAP" ] && { ! [[ "$CPU_CAP" =~ ^[0-9]{1,3}$ ]] || [ "$((10#$CPU_CAP))" -lt 1 ] || [ "$((10#$CPU_CAP))" -gt 256 ]; }; then
+  echo "CPU_CAP: 1 to 256, not $CPU_CAP" >&2; exit 2
+fi
+CPU_CAP_NEG=${CPU_CAP_NEG:-none}
+case "$CPU_CAP_NEG" in none|ignore) ;; *) echo "CPU_CAP_NEG: none or ignore, not $CPU_CAP_NEG" >&2; exit 2 ;; esac
+if [ "$CPU_CAP_NEG" != none ] && [ -z "$CPU_CAP" ]; then
+  echo "CPU_CAP_NEG goes with CPU_CAP" >&2; exit 2
 fi
 # Every x64 image is SMP (the APs join the scheduler). THREADS_SMP is gone; a command line that
 # still sets it, to any value, is refused rather than ignored.
@@ -3292,6 +3354,10 @@ case "$DEVMEM_POOL_MB" in
   *) echo "DEVMEM_POOL_MB: 1 to 1024, not $DEVMEM_POOL_MB" >&2; exit 2 ;;
 esac
 case "$BOARD_DMA_TEST" in 0|1) ;; *) echo "BOARD_DMA_TEST: 0 or 1, not $BOARD_DMA_TEST" >&2; exit 2 ;; esac
+case "$BOARD_INV_TIME" in 0|1) ;; *) echo "BOARD_INV_TIME: 0 or 1, not $BOARD_INV_TIME" >&2; exit 2 ;; esac
+if [ "$BOARD_INV_TIME" = 1 ] && [ "$BOARD_IOMMU_CHECK" != 1 ]; then
+  echo "BOARD_INV_TIME=1 times the board check's invalidations: it needs BOARD_IOMMU_CHECK=1" >&2; exit 2
+fi
 BOARD_COUNTDOWN_S=${BOARD_COUNTDOWN_S:-60}
 if ! [[ "$BOARD_COUNTDOWN_S" =~ ^[0-9]{1,2}$ ]]; then
   echo "BOARD_COUNTDOWN_S: 0 to 99 seconds, not $BOARD_COUNTDOWN_S" >&2; exit 2
@@ -3626,9 +3692,10 @@ isa_config() {
     # DOMAINS image.
     if [ "$DOMAINS" = 1 ]; then
       d=$d-dom
-      srcs+=(domain_x64 dom_alloc_x64 dom_k10_x64 dom_unit_x64 kabi_nodom_x64)  # dom_unit_x64: K7b, the loader's .scc_dom carrier (trusted); kabi_nodom_x64: a non-domain unit's fault entries (trusted)
+      srcs+=(domain_x64 dom_alloc_x64 dom_k10_x64 dom_unit_x64 kabi_nodom_x64)  # dom_unit_x64: the loader's .scc_dom carrier (trusted); kabi_nodom_x64: a non-domain unit's fault entries (trusted)
       srcs+=(heal_x64)  # slot 38's heal leaf (trusted); its stack and call checks follow the compile
       cflags+=(-DKRAKEN_DOMAINS=1)
+      if [ "$DOM_ALLOC_AUDIT" = 1 ]; then d=$d-domaudit; cflags+=(-DKRAKEN_DOM_ALLOC_AUDIT=1); fi
       if [ "$DOM_SELFTEST" != 0 ]; then
         case "$DOM_SELFTEST" in 2) d=$d-domtest2 ;; 3) d=$d-domtest3 ;; 4) d=$d-domtest4 ;; 5) d=$d-domtest5 ;; 6) d=$d-domtest6 ;; 7) d=$d-domtest7 ;; *) d=$d-domtest ;; esac
         cflags+=("-DKRAKEN_DOM_SELFTEST=$DOM_SELFTEST")
@@ -3850,6 +3917,12 @@ isa_config() {
       if [ "$IR_SELFTEST" = 1 ]; then d=$d-irremap; else d=$d-irblock; fi
       if [ "${IR_TO_AP:-0}" = 1 ] && [ "$IR_SELFTEST" = 1 ]; then d=$d-irap; cflags+=("-DKRAKEN_IR_TO_AP=1"); fi
       if [ "${IR_TO_AP_NEG:-}" = keep_dst ] && [ "${IR_TO_AP:-0}" = 1 ]; then d=$d-irapneg; cflags+=("-DKRAKEN_IR_RETARGET_NEG=1"); fi
+      if [ "$IR_TABLE_TEST" = 1 ]; then d=$d-irtable; cflags+=("-DKRAKEN_IR_TABLE_TEST=1"); fi
+      case "$IR_TABLE_NEG" in
+        no_reuse) d=$d-irtableneg-no_reuse; cflags+=("-DKRAKEN_IR_TABLE_NEG=1") ;;
+        halt) d=$d-irtableneg-halt; cflags+=("-DKRAKEN_IR_TABLE_NEG=2") ;;
+        no_sid) d=$d-irtableneg-no_sid; cflags+=("-DKRAKEN_IR_TABLE_NEG=3") ;;
+      esac
       srcs+=(ir_selftest_x64)
       case "$DMAR_NEG" in
         ir_other) d=$d-dmarneg-ir_other; cflags+=("-DKRAKEN_DMAR_NEG=1") ;;
@@ -3976,6 +4049,7 @@ isa_config() {
       d=$d-heaptest; srcs+=(heap_selftest_x64); cflags+=(-DKRAKEN_HEAP_SELFTEST=1)
       if [ "$HEAP_NEG" != none ]; then d=$d-heapneg-$HEAP_NEG; cflags+=("-DKRAKEN_HEAP_NEG_$HEAP_NEG=1"); fi
       if [ -n "$HEAP_BUDGET_ROUNDS" ]; then d=$d-hbr$HEAP_BUDGET_ROUNDS; cflags+=("-DKRAKEN_HEAP_BUDGET_ROUNDS=$HEAP_BUDGET_ROUNDS"); fi
+      if [ "$HEAP_BUDGET_MIX" = 1 ]; then d=$d-hbmix; cflags+=(-DKRAKEN_HEAP_BUDGET_MIX=1); fi
       if [ "$HEAP_RUN_STORM" = 1 ]; then d=$d-hrs; cflags+=(-DKRAKEN_HEAP_RUN_STORM=1); fi
       if [ "$HEAP_RELEASE_WAIT" = 1 ]; then d=$d-hrw; cflags+=(-DKRAKEN_HEAP_RELEASE_WAIT=1); fi
       if [ "$HEAP_TAKE_WAIT" = 1 ]; then d=$d-htw; cflags+=(-DKRAKEN_HEAP_TAKE_WAIT=1); fi
@@ -4149,6 +4223,8 @@ isa_config() {
     elif [ "$THREAD_NEG_N" = 20 ]; then
       d=$d-charge2x
       cflags+=("-DKRAKEN_RQ_MUTANT=10")
+    elif [ "$THREAD_NEG_N" = 27 ]; then
+      d=$d-spawnnoslice
     fi
     if [ "$TIMER_SELFTEST" != 0 ]; then
       d=$d-timertest${TIMER_SELFTEST#1}
@@ -4164,6 +4240,14 @@ isa_config() {
       fi
     fi
     cflags+=("-DKRAKEN_TIMER_SELFTEST=$TIMER_SELFTEST")
+    if [ "$TIMER_TEST_SLACK" != 0 ]; then
+      d=$d-tslack$TIMER_TEST_SLACK
+      cflags+=("-DKRAKEN_TIMER_TEST_SLACK=$TIMER_TEST_SLACK")
+    fi
+    case "$PARK_TEST_NEG" in
+      w_doubled) d=$d-ptnegwd; cflags+=("-DKRAKEN_PARK_TEST_NEG_W_DOUBLED=1") ;;
+      block_with_permit) d=$d-ptnegbp; cflags+=("-DKRAKEN_PARK_TEST_NEG_BLOCK=1") ;;
+    esac
     if [ "$ALARM_SELFTEST" = 1 ]; then
       d=$d-alarmtest
       srcs+=(alarm_selftest_x64)
@@ -4181,6 +4265,10 @@ isa_config() {
     cflags+=("-DKRAKEN_LINE_SLOTS=$((10#$LINE_SLOTS))")
     if [ "$TIMER_LAPIC" = 1 ]; then
       d=$d-lapic
+    fi
+    if [ -n "$CPU_CAP" ]; then
+      d=$d-cpucap$((10#$CPU_CAP)); cflags+=("-DKRAKEN_CPU_CAP=$((10#$CPU_CAP))")
+      if [ "$CPU_CAP_NEG" = ignore ]; then d=$d-cpucapneg; cflags+=("-DKRAKEN_CPU_CAP_NEG=1"); fi
     fi
     srcs+=(smp_x64)  # the APs in the scheduler (every image)
     cflags+=("-DKRAKEN_SMP_BOUND_MS=$((10#$SMP_BOUND_MS))")
@@ -4257,10 +4345,6 @@ isa_config() {
     fi
     if [ "$DRIVE_POLICY_N" = 2 ]; then
       d=$d-drive
-    elif [ "$DRIVE_POLICY_N" = 1 ]; then
-      d=$d-drivenever
-    elif [ "$DRIVE_POLICY_N" = 3 ]; then
-      d=$d-drivecycle
     fi
     if [ "$THREAD_NEG_N" = 6 ]; then
       d=$d-noend
@@ -4351,6 +4435,14 @@ isa_config() {
           done <<< "$dtr_sym"
         fi
       fi
+      if [ "$DTIME_CAUSE" = 1 ]; then
+        d=$d-dcause
+        cflags+=("-DKRAKEN_DTIME_CAUSE=1")
+        if [ "$DTIME_CAUSE_NEG_N" != 0 ]; then
+          d=$d-dcauseneg$DTIME_CAUSE_NEG_N
+          cflags+=("-DKRAKEN_DTIME_CAUSE_NEG=$DTIME_CAUSE_NEG_N")
+        fi
+      fi
       if [ "$DTIME_WAKE" = 1 ]; then
         [ "$DTIME_DRIVER" = 1 ] && d=$d-ddriver || d=$d-dwake
         cflags+=("-DKRAKEN_DTIME_WAKE=1")
@@ -4364,8 +4456,7 @@ isa_config() {
       fi
     fi
     if [ "$DRIVE_POLICY_N" != 0 ]; then
-      cflags+=("-DKRAKEN_DRIVE_POLICY=$DRIVE_POLICY_N" "-DKRAKEN_DRIVE_REDRIVE_US=$((10#$DRIVE_REDRIVE_US))"
-               "-DKRAKEN_DRIVE_CYCLE_US=$((10#$DRIVE_CYCLE_US))")
+      cflags+=("-DKRAKEN_DRIVE_POLICY=$DRIVE_POLICY_N" "-DKRAKEN_DRIVE_REDRIVE_US=$((10#$DRIVE_REDRIVE_US))")
       entry_nasm_defs=("-dKRAKEN_DRIVE_POLICY=$DRIVE_POLICY_N")
       if [ "$DRIVE_STEP_N" != 0 ] || [ "$SCHED_DRIVE" = 1 ]; then
         cflags+=("-DKRAKEN_DRIVE_C3=1" "-DKRAKEN_DRIVE_STEP=$DRIVE_STEP_N"
@@ -4525,6 +4616,9 @@ isa_config() {
           d=$d-afcslow
           cflags+=(-DKRAKEN_ALLOC_FAST_COLOURS_NEG=1)
         fi
+        if [ "$ALLOC_FAST_COLOURS_NEG" = dom_wide ]; then d=$d-afcdw; fi
+        if [ "$ALLOC_FAST_COLOURS_NEG" = dom_unmasked ]; then d=$d-afcdu; fi
+        if [ "$ALLOC_FAST_COLOURS_NEG" = dom_noallow ]; then d=$d-afcdn; fi
       fi
       # slot 38's heal leaf without DOMAINS (trusted; with DOMAINS it is in already): the E11
       # bridge gives it to every unit as slot 38 (runtime_x64.cc, KRAKEN_SLOT38_BRIDGE; count mode
@@ -4563,6 +4657,14 @@ isa_config() {
         d=$d-kcolourneg$KABI_COLOUR_NEG
         cflags+=("-DKRAKEN_KABI_COLOUR_NEG=$KABI_COLOUR_NEG")
       fi
+      if [ "$TID_TEST" = 1 ]; then
+        d=$d-tidt
+        cflags+=(-DKRAKEN_TID_TEST=1)
+      fi
+      if [ "$TID_NEG_N" != 0 ]; then
+        d=$d-tidneg$TID_NEG_N
+        cflags+=("-DKRAKEN_TID_NEG=$TID_NEG_N")
+      fi
       if [ "$IRM_NEG_N" != 0 ]; then
         d=$d-irmneg$IRM_NEG_N
         cflags+=("-DKRAKEN_IRM_NEG=$IRM_NEG_N")
@@ -4588,45 +4690,8 @@ isa_config() {
         d=$d-phasetest
         if [ "$((10#$PHASE_FLIPS))" != 64 ]; then d=$d-phf$((10#$PHASE_FLIPS)); fi
         if [ "$((10#$PHASE_FLIP_US))" != 1000 ]; then d=$d-phus$((10#$PHASE_FLIP_US)); fi
+        if [ "$PHASE_FLIPPER_CPU" != 0 ]; then d=$d-phfcpu$PHASE_FLIPPER_CPU; cflags+=("-DKRAKEN_PHASE_FLIPPER_CPU=$PHASE_FLIPPER_CPU"); fi
         cflags+=(-DKRAKEN_PHASE_SELFTEST=1 "-DKRAKEN_PHASE_FLIPS=$((10#$PHASE_FLIPS))" "-DKRAKEN_PHASE_FLIP_US=$((10#$PHASE_FLIP_US))")
-        if [ "$GC_DRIVER" = 1 ]; then d=$d-gcdrv; cflags+=(-DKRAKEN_GC_DRIVER=1); fi  # the driver loop (phase_x64.h)
-        if [ "$GC_DRIVER_NEG" = no_t1 ]; then d=$d-gcdrvneg1; cflags+=(-DKRAKEN_GC_DRIVER_NEG=1); fi
-        if [ "$PHASE_SCALE" = 1 ]; then
-          d=$d-phscale
-          srcs+=(phase_scale_x64)
-          cflags+=(-DKRAKEN_PHASE_SCALE=1)
-        fi
-        if [ "$((10#$PHASE_ROUND_DELAY_US))" != 0 ]; then
-          d=$d-phrd$((10#$PHASE_ROUND_DELAY_US))
-          cflags+=("-DKRAKEN_PHASE_ROUND_DELAY_US=$((10#$PHASE_ROUND_DELAY_US))")
-        fi
-      fi
-      if [ "$PHASE_QUEUED" = eager ]; then
-        d=$d-pheager
-        cflags+=(-DKRAKEN_PHASE_EAGER=1)
-      fi
-      if [ "$PHASE_C3A_TEST" = 1 ]; then
-        d=$d-phc3a
-        cflags+=(-DKRAKEN_PHASE_C3A_TEST=1)
-      fi
-      if [ "$PHASE_SPIN_TEST" = 1 ]; then
-        d=$d-phspin
-        cflags+=(-DKRAKEN_PHASE_SPIN_TEST=1)
-      fi
-      if [ "$PHASE_RESIDUE_FIRST" = 1 ]; then
-        d=$d-phrf
-        cflags+=(-DKRAKEN_PHASE_RESIDUE_FIRST=1 "-DKRAKEN_PHASE_RF_FRAC=$((10#$PHASE_RF_FRAC))"
-                 "-DKRAKEN_PHASE_RF_BURST_US=$((10#$PHASE_RF_BURST_US))")
-        if [ "$((10#$PHASE_RF_FRAC))" != 8 ]; then d=$d-phrff$((10#$PHASE_RF_FRAC)); fi
-        if [ "$((10#$PHASE_RF_BURST_US))" != "$((10#$PHASE_FLIP_US))" ]; then d=$d-phrfb$((10#$PHASE_RF_BURST_US)); fi
-        if [ "$PHASE_RF_NEG_N" != 0 ]; then
-          d=$d-phrfneg-$PHASE_RF_NEG
-          cflags+=("-DKRAKEN_PHASE_RF_NEG=$PHASE_RF_NEG_N")
-        fi
-      fi
-      if [ "$PHASE_NEG_N" != 0 ]; then
-        d=$d-phaseneg-$PHASE_NEG
-        cflags+=("-DKRAKEN_PHASE_NEG=$PHASE_NEG_N")
       fi
       if [ "$PHASE_COLOURS" = 1 ]; then
         d=$d-phcol
@@ -4669,14 +4734,18 @@ isa_config() {
           cflags+=(-DKRAKEN_GC_VERIFY_ALLTHREADS=$GC_VERIFY_ALLTHREADS)
           if [ "$ALLTHREADS_NEG" = self_only ]; then d=$d-atneg1; cflags+=(-DKRAKEN_GC_ALLTHREADS_NEG=1); fi
         fi
-        if [ "$WAIT_CYCLE" = 1 ]; then
-          d=$d-wcy
-          cflags+=(-DKRAKEN_WAIT_CYCLE=1)  # a refused allocation waits for a completed cycle (thread_x64.cc)
-          if [ "$WAIT_TAKE_REFUSE" = 1 ]; then
-            d=$d-wtr
-            cflags+=(-DKRAKEN_WAIT_TAKE_REFUSE=1)  # one refused block take, the retake row (thread_x64.cc)
-          fi
-        fi
+      fi
+      if [ "$GC_RECLAIM" = 1 ]; then
+        d=$d-rclp
+        srcs+=(reclaim_x64)  # the marker's dead groups, released by the flipper (reclaim_x64.h)
+        srcs+=(gc_driver_x64)  # the collection driver, the image's flipper (gc_driver_x64.h)
+        cflags+=(-DKRAKEN_GC_RECLAIM=1)
+        if [ "$GC_DRIVER_NEG" != none ]; then d=$d-gcdrvneg-$GC_DRIVER_NEG; cflags+=(-DKRAKEN_GC_DRIVER_NEG=$GC_DRIVER_NEG_N); fi
+        if [ "$GC_DRIVER_TEST" != none ]; then d=$d-gcdrvt-${GC_DRIVER_TEST/_/}; cflags+=(-DKRAKEN_GC_DRIVER_TEST=$GC_DRIVER_TEST_N); fi
+        if [ -n "$GC_PACE_SUFFIX" ]; then d=$d$GC_PACE_SUFFIX; cflags+=("${GC_PACE_FLAGS[@]}"); fi
+        if [ "$ALLOC_WAIT_FORCE_CAPPED" = 1 ]; then d=$d-awfc; cflags+=(-DKRAKEN_ALLOC_WAIT_FORCE_CAPPED=1); fi  # a retry's refusal read as capped (thread_x64.cc)
+        if [ "$ALLOC_WAIT_SETTLE_CHECK" = 1 ]; then d=$d-awsc; cflags+=(-DKRAKEN_ALLOC_WAIT_SETTLE_CHECK=1); fi  # each settle wake re-tested under reclaim's lock
+        if [ "$ALLOC_WAIT_EARLY_WAKE" = 1 ]; then d=$d-awew; cflags+=(-DKRAKEN_ALLOC_WAIT_EARLY_WAKE=1); fi  # each wait woken once before its settle
       fi
       case "$MARKER_NEG" in
         none) ;;
@@ -4768,10 +4837,21 @@ isa_config() {
       uc_ram) d=$d-mtrrucram; cflags+=("-DKRAKEN_MTRR_NEG=2") ;;
       pat_ram) d=$d-mtrrpatram; cflags+=("-DKRAKEN_MTRR_NEG=3") ;;
     esac
-    if [ "$MTRR_REFUSE" = 1 ]; then
-      d=$d-mtrrrefuse
-      cflags+=("-DKRAKEN_MTRR_REFUSE=1")
+    if [ "$MTRR_REFUSE" = 0 ]; then
+      d=$d-mtrrreport
     fi
+    if [ "$PANIC_LINE0" = 1 ]; then
+      d=$d-panicl0
+      cflags+=(-DKRAKEN_PANIC_LINE=0)
+    fi
+    if [ "$SECTION_GC" = 1 ]; then
+      d=$d-secgc
+      cflags+=(-ffunction-sections -fdata-sections)
+    fi
+    # The board check's knobs, last of all (qemu_smoke.py --board-no-dma, --board-inv-time).
+    if [ "$BOARD_IOMMU_CHECK" = 1 ] && [ "$BOARD_DMA_TEST" = 0 ]; then d=$d-bnodma; fi
+    if [ "$BOARD_INV_TIME" = 1 ]; then d=$d-binv; fi
+    cflags+=("-DKRAKEN_MTRR_REFUSE=$MTRR_REFUSE")
     cflags+=("-DKRAKEN_TRAP_IST1=$TRAP_IST1")
     cflags+=("-DKRAKEN_TIMER_LAPIC=$TIMER_LAPIC")
     cflags+=("-DKRAKEN_THREAD_SELFTEST=$THREAD_SELFTEST")
@@ -4814,6 +4894,7 @@ isa_config() {
     cflags+=("-DKRAKEN_BOARD_READOUTS=$BOARD_READOUTS")
     cflags+=("-DKRAKEN_BOARD_COUNTDOWN_S=$BOARD_COUNTDOWN_S")
     cflags+=("-DKRAKEN_BOARD_DMA_TEST=$BOARD_DMA_TEST")
+    cflags+=("-DKRAKEN_BOARD_INV_TIME=$BOARD_INV_TIME")
     cflags+=("-DKRAKEN_TSC_CHECK_TEST=$TSC_CHECK_TEST")
     cflags+=("-DKRAKEN_TSC_CHECK_SKEW=${TSC_CHECK_SKEW}LL")
   fi
@@ -4929,6 +5010,8 @@ build_isa() {
   # x64: 16 KiB section alignment, so that the firmware loads the image, and
   # with it RawUnit (stub_x64.cc), on a 16 KiB boundary.
   if [ "$isa" = x64 ]; then ldflags+=(/align:16384); fi
+  # SECTION_GC=1: the unreferenced sections dropped, none folded.
+  if [ "$isa" = x64 ] && [ "$SECTION_GC" = 1 ]; then ldflags+=(/opt:ref /opt:noicf); fi
   mkdir -p "$d"
   # GB-6's pixel shaders (BOARD_GFX_RCS=1): assembled and checked against
   # their pins into the output directory (gfx_kernels/gb6_kernels.py).
@@ -4947,6 +5030,12 @@ build_isa() {
       runtime_nasm_defs+=(-dKRAKEN_ALLOC_FAST_COLOURS)
       if [ "$COLOUR_NEG_N" = 3 ]; then runtime_nasm_defs+=(-dKRAKEN_COLOUR_NEG3); fi
       if [ "$ALLOC_FAST_COLOURS_NEG" = slow ]; then runtime_nasm_defs+=(-dKRAKEN_ALLOC_FAST_COLOURS_NEG); fi
+      if [ "$DOMAINS" = 1 ]; then runtime_nasm_defs+=(-dKRAKEN_DOMAINS); fi  # the allowance test (dom_alloc_x64.cc)
+      case "$ALLOC_FAST_COLOURS_NEG" in
+        dom_wide) runtime_nasm_defs+=(-dKRAKEN_ALLOC_FAST_DOM_WIDE) ;;
+        dom_unmasked) runtime_nasm_defs+=(-dKRAKEN_ALLOC_FAST_DOM_WIDE -dKRAKEN_ALLOC_FAST_DOM_UNMASKED) ;;
+        dom_noallow) runtime_nasm_defs+=(-dKRAKEN_ALLOC_FAST_DOM_NOALLOW) ;;
+      esac
     fi
     "$NASM" --reproducible -f win64 "${runtime_nasm_defs[@]}" "${TLB_NASM_DEFS[@]}" -o "$d/runtime.obj" "$ROOT/runtime/efi/stub/runtime.asm"
     objs+=("$d/runtime.obj")
@@ -5101,6 +5190,16 @@ build_isa() {
     fi
   fi
   python3 "$ROOT/runtime/efi/mkesp.py" "$d/esp.img" "$boot" "$d/stub.efi" ${esp_args[@]+"${esp_args[@]}"}
+  # knobs.txt: this image's board check knobs, written as it is built, one
+  # -DKRAKEN_BOARD_* flag per line ("none" if it has none, as every a64
+  # image); qemu_smoke.py --board-check reads it from the directory it boots.
+  # Not in the image.
+  local knobs=knobs.txt
+  if [ "$isa" = x64 ] && [ "$BOARD_IOMMU_CHECK" = 1 ]; then
+    printf '%s\n' "${cflags[@]}" | sed -n 's/^-DKRAKEN_\(BOARD_[A-Z_]*=.*\)$/KRAKEN_\1/p' >"$d/$knobs"
+  else
+    echo none >"$d/$knobs"
+  fi
   # confined (x64): DMAR_ALL_UNITS=1 or DOMAINS=1, the images in which a
   # unit that cannot remap interrupts or translate stops the boot
   # (stub/dmar_x64.cc kConfined); the stub prints the same line.
@@ -5139,7 +5238,7 @@ if [ "$TRAP_IST1" != 0 ] && [ "${1:-all}" != x64 ]; then
   echo "TRAP_IST1=$TRAP_IST1: x64 only (build.sh x64)" >&2
   exit 2
 fi
-if { [ "$MTRR_REFUSE" != 0 ] || [ "$MTRR_NEG" != none ]; } && [ "${1:-all}" != x64 ]; then
+if { [ "$MTRR_REFUSE" != 1 ] || [ "$MTRR_NEG" != none ]; } && [ "${1:-all}" != x64 ]; then
   echo "MTRR_REFUSE=$MTRR_REFUSE MTRR_NEG=$MTRR_NEG: x64 only (build.sh x64)" >&2
   exit 2
 fi

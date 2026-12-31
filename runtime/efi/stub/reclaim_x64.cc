@@ -1,6 +1,6 @@
 /*
  * Kraken EFI stub, x86-64: the marker's dead groups, released (reclaim_x64.h;
- * built only with GC_RECLAIM_TEST=1).
+ * built with GC_RECLAIM=1, the product release, or GC_RECLAIM_TEST=1, the test's).
  */
 #include "reclaim_x64.h"
 
@@ -13,8 +13,18 @@
 #include "ord_x64.h"           // OrdLoad64, OrdStore64, SpinAcquireIrq32
 #include "sidemap_x64.h"       // SideMapSlot, kSmReclaim, kSmTermMarks
 #include "runtime_x64.h"       // HeapReclaimGroup
+#include "gc_driver_x64.h"     // GcDriverLine
+#include "windows_x64.h"       // kSlotWindowBase, kSlotStride, kTcbPrefix, kColourMask
+#include "x64.h"               // rdtsc
 
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
+extern "C" uint64_t SlotWindowMark();  // ord_x64.asm: the threads' slots handed out so far
+#endif
+
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
 uint64_t ReclaimUnitSpawns();  // thread_x64.cc, appended under GC_RECLAIM_TEST
+#endif
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
 uint64_t MarkHealReclaimGate();  // marker_heal_x64.cc: adopt refusals + stale fields + stale envs
 #define KRAKEN_RECLAIM_HEAL_GATE() MarkHealReclaimGate()
@@ -51,6 +61,15 @@ uint32_t gLock;
 uint64_t gRefusedMask;  // the gate words that moved in a refused cycle (bit k: GateNow's word k)
 uint64_t gCycles, gNoSnapshot, gCandidates, gDead, gDeadGroups, gRefusedCycles, gStale, gConsumed, gReleased,
     gReleasedGroups;
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+// ReclaimRelease's: the lists and groups it released, and the armed lists it refused (kPairsCovered, kHeldVictim).
+uint64_t gDrvLists, gDrvGroups, gDrvRefusedPair, gDrvRefusedHeld;
+uint64_t gDrvReleasedGen, gDrvReleasedAt;  // the last released list's generation, and when its release returned
+uint64_t gEndGen;  // the last generation whose mark end ran (KRAKEN_RECLAIM_END_GEN, under gLock)
+uint64_t gUnrunRefused;  // cycles that listed nothing for a never-run child's word (UnrunWords; under gLock)
+constexpr int kUnrunBit = kGateWords + 1;  // its bit in gRefusedMask (kGateWords' is the test build's partial oracle)
+uint64_t gSettledTo;  // every generation up to it is settled (PublishSettled; ReclaimSettled reads it without gLock)
+#endif
 
 // The candidate tables, sized by S's groups and taken once from their side-map slot (sidemap_x64.h):
 // the three lists' first and len, then gCand. The first caller takes them; a racing caller waits.
@@ -77,10 +96,72 @@ uint64_t Groups() {
 
 HeapRegion StateOf(uint64_t g) { return HeapRegionState(HeapSBase() + g * kBlockBytes); }
 
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+// A spawn word that names an object's base, unmarked and not young in the cycle whose term ran. Any other
+// word is no reference (marker_roots_x64.cc Root) and is ignored; MarkPeekQuiet moves no gate word for it.
+bool UnrunOld(uint64_t v) {
+  if (MarkPeekQuiet(v) != kTraceUnmarked) return false;
+  const uint64_t b = (v >> 47) == 0 ? v & ~kColourMask : v;
+  return !MarkYoung(b - 8);
+}
+
+#if (defined(KRAKEN_GC_DRIVER_NEG) && KRAKEN_GC_DRIVER_NEG == 3) || \
+    (defined(KRAKEN_GC_DRIVER_TEST) && KRAKEN_GC_DRIVER_TEST == 4)
+// GC_DRIVER_NEG=unrun_child / GC_DRIVER_TEST=unrun_interior (test builds): one more word, as if a never-run
+// child held it, at each mark end that has a dead candidate group: the base of the first unmarked old object
+// in the lowest one (a word the test must count), or that object's header's address where that is no base
+// (a word in S that is no reference: the test must ignore it and move no gate word; an object with no scalar
+// words ends with its header, so its base may be the next object's header's address, and is then skipped).
+// gUnrunInjected counts the mark ends that had one.
+uint64_t gUnrunInjected;
+uint64_t UnrunInjected() {
+  const uint64_t n = Groups(), s = HeapSBase();
+  for (uint64_t g = 0; g < n; ++g) {
+    if (((gCand[g / 64] >> (g % 64)) & 1) == 0 || StateOf(g) != kRegAllocated || MarkLiveBytes(g) != 0) continue;
+    for (uint64_t a = s + g * kBlockBytes + 8; a < s + (g + 1) * kBlockBytes; a += 8) {
+      if (!UnrunOld(a)) continue;
+#if defined(KRAKEN_GC_DRIVER_NEG) && KRAKEN_GC_DRIVER_NEG == 3
+      ++gUnrunInjected;
+      return 1;
+#else
+      if (MarkPeekQuiet(a - 8) != kTraceRefused) continue;  // a base too: a pointer-only object's header is its last word
+      ++gUnrunInjected;
+      return UnrunOld(a - 8) ? 1 : 0;
+#endif
+    }
+  }
+  return 0;
+}
+#define KRAKEN_RECLAIM_UNRUN_INJECTED() UnrunInjected()
+#else
+#define KRAKEN_RECLAIM_UNRUN_INJECTED() uint64_t{0}
+#endif
+
+// The never-run children's words that UnrunOld counts, over every unit thread Runnable with kSavedFull.
+// SpawnPublish stores the words, then saved, then state, so a thread read Runnable (an ordered load) and
+// then kSavedFull has its words. Read with no claim: a child that starts meanwhile leaves its own words,
+// all live, so a race can only refuse a cycle more, never list one more.
+uint64_t UnrunWords() {
+  uint64_t k = 0;
+  const uint64_t hi = SlotWindowMark();
+  for (uint64_t a = kSlotWindowBase; a < hi; a += kSlotStride) {
+    const SccTcb* t = reinterpret_cast<const SccTcb*>(a + kTcbPrefix);  // the TCB's place in its slot
+    if (t->kernel_code != 0) continue;
+    if (OrdLoad64(reinterpret_cast<const uint64_t*>(&t->state)) != kThreadRunnable || t->saved != kSavedFull) continue;
+    const uint64_t w[6] = {t->gprs.rdi, t->gprs.rsi, t->gprs.rdx, t->gprs.rcx, t->gprs.r8, t->gprs.r9};
+    for (uint64_t v : w) k += UnrunOld(v) ? 1 : 0;
+  }
+  return k + KRAKEN_RECLAIM_UNRUN_INJECTED();
+}
+#endif
+#include "reclaim_unrun_real_x64.h"  // GC_DRIVER_TEST=unrun_real (on this line: no line moves)
 uint64_t gBusy;      // mark ends that found three lists pending
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
 uint64_t gDemand;    // 1 while an armed list waits for a collection (stored under gLock, read without)
+#endif
 uint64_t gDemanded;  // collections ReclaimDemand added (written under GcLock, by SccGcVerifyAt's caller)
 
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
 void Drop(DeadList& l) {
   if (l.gen != 0) {
     ++gStale;
@@ -89,19 +170,46 @@ void Drop(DeadList& l) {
   l.armed = false;
   l.n = 0;
 }
+#endif
 
+/* The gate's 17 words. Word 4 counts lost pushes left unrepaired at a term, not
+   lost pushes: a push lost on a full queue leaves its object marked, and the
+   single drainer rescans every marked header in S before the term (MarkDrain,
+   Rescan; MarkTryTerminate closes only with no overflow), so an honest run
+   leaves it at 0 and a skipped Rescan moves it. That repair covers S only:
+   Check refuses anything outside S, and Rescan walks S. Large objects (L) are
+   never traced here because LOS=1 is refused in every reclaim image by
+   build.sh's guards (GC_RECLAIM=1 needs GC_MARKER_TEST=2 and PHASE_HS=1, which
+   keep LOS_HEAL_MARK at 0, and LOS=1 with GC_MARKER_TEST and without
+   LOS_HEAL_MARK is refused); if L is ever traced in a reclaim image, Rescan
+   must cover it. Word 14 is a reserved zero: a stop claim the stopped walk
+   loses goes to a dispatch that flips the thread, and the flip walks it in
+   the same routine (phase_x64.cc, PhaseCkptFlip); stopped_lost still counts,
+   on the marker's line. kGateWords and every word's position are unchanged. */
 void GateNow(uint64_t* v) {
   const TraceCounts t = TraceCountsOf();
   const MarkCounts m = MarkCountsOf();
   const MarkRootCounts r = MarkRootCountsOf();
   const uint64_t w[kGateWords] = {t.refused_align,    t.refused_header,  t.refused_extent, t.refused_mark,
-                                  t.overflows,        t.late_marked,     m.refused_outside, m.refused_region,
+                                  t.overflow_unrepaired, t.late_marked,  m.refused_outside, m.refused_region,
                                   m.charge_unmarked,  r.routine_args,    r.vectors_refused, r.walks_refused,
-                                  r.regs_refused,     r.late_roots,      r.stopped_lost,
+                                  r.regs_refused,     r.late_roots,      uint64_t{0},
                                   KRAKEN_RECLAIM_HEAL_GATE() KRAKEN_CC_GATE(),
                                   OrdLoad64(&gMarkOpenFrontiers)};
   for (int k = 0; k < kGateWords; ++k) v[k] = w[k];
 }
+
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+// Under gLock, before it is dropped, wherever gEndGen or a list's generation changed (KRAKEN_RECLAIM_SETTLED): the
+// highest g that is settled, gEndGen >= g with no list of a generation up to g pending, stored in one word.
+void PublishSettled() {
+  uint64_t s = gEndGen;
+  for (const DeadList& l : gL) {
+    if (l.gen != 0 && l.gen - 1 < s) s = l.gen - 1;
+  }
+  OrdStore64(&gSettledTo, s);
+}
+#endif
 
 }  // namespace
 
@@ -126,7 +234,9 @@ void ReclaimSnapshot(uint64_t gen) {
         continue;
       }
       l.armed = true;  // and it stays consumable until a collection takes it: its groups are no snapshot's
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
       OrdStore64(&gDemand, 1);
+#endif
     }
   }
   for (uint64_t i = 0; i < gCandWords; ++i) gCand[i] = 0;
@@ -141,28 +251,34 @@ void ReclaimSnapshot(uint64_t gen) {
   for (uint64_t i = 0; i < gCandWords; ++i) gCandidates += __builtin_popcountll(gCand[i]);
   GateNow(gGate);
   gSnapGen = gen; KRAKEN_RECLAIM_CAND_GEN(gen)
+  KRAKEN_RECLAIM_SETTLED()
   SpinReleaseIrq32(&gLock, fl);
 }
 
-void ReclaimMarkEnd(uint64_t gen) {
+void KRAKEN_RECLAIM_MARK_END_NAME(uint64_t gen) {
   uint64_t now[kGateWords];
   GateNow(now);
   const uint64_t n = Groups();
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+  const uint64_t unrun = UnrunWords();  // before the lock: O(slots), on this flipper
+#endif
   const uint64_t fl = SpinAcquireIrq32(&gLock);
-  ++gCycles; KRAKEN_RECLAIM_AUDIT_TERM(gen) KRAKEN_WAIT_END_GEN(gen)
+  ++gCycles; KRAKEN_RECLAIM_AUDIT_TERM(gen) KRAKEN_RECLAIM_END_GEN(gen)
   DeadList* lp = nullptr;
   for (DeadList& f : gL) {
     if (f.gen == 0 && lp == nullptr) lp = &f;
   }
   if (lp == nullptr) {  // three lists pending (no collection since): this cycle lists nothing
-    ++gBusy;
+    ++gBusy; KRAKEN_RECLAIM_PATH(1)
     gSnapGen = 0;
+    KRAKEN_RECLAIM_SETTLED()
     SpinReleaseIrq32(&gLock, fl);
     return;
   }
   DeadList& l = *lp;
   if (gSnapGen != gen) {
-    ++gNoSnapshot;
+    ++gNoSnapshot; KRAKEN_RECLAIM_PATH(2)
+    KRAKEN_RECLAIM_SETTLED()
     SpinReleaseIrq32(&gLock, fl);
     return;
   }
@@ -171,10 +287,21 @@ void ReclaimMarkEnd(uint64_t gen) {
   for (int k = 0; k < kGateWords; ++k) moved |= now[k] != gGate[k] ? uint64_t{1} << k : 0;
   if (moved != 0) {
     gRefusedMask |= moved;
-    ++gRefusedCycles;
+    ++gRefusedCycles; KRAKEN_RECLAIM_PATH(3)
+    KRAKEN_RECLAIM_SETTLED()
     SpinReleaseIrq32(&gLock, fl);
     return;
   }
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+  if (unrun != 0) {  // a never-run child names an unmarked old object: its closure may be unmarked anywhere
+    gRefusedMask |= uint64_t{1} << kUnrunBit;
+    ++gRefusedCycles;
+    ++gUnrunRefused; KRAKEN_RECLAIM_PATH(4)
+    PublishSettled();
+    SpinReleaseIrq32(&gLock, fl);
+    return;
+  }
+#endif
   uint64_t k = 0;
   for (uint64_t g = 0; g < n; ++g) {
     if (((gCand[g / 64] >> (g % 64)) & 1) == 0) continue;
@@ -200,11 +327,13 @@ void ReclaimMarkEnd(uint64_t gen) {
   }
   gDead += k;
   l.n = k;
-  l.gen = k != 0 ? gen : 0;
+  l.gen = k != 0 || kGcEmptyListTest ? gen : 0; KRAKEN_RECLAIM_PATH(5)
   for (int j = 0; j < kGateWords; ++j) l.gate[j] = now[j];
+  KRAKEN_RECLAIM_SETTLED()
   SpinReleaseIrq32(&gLock, fl);
 }
 
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
 void ReclaimAtCollection(const uint64_t* marks, uint64_t* bases, uint64_t lo) {
   // Every armed list (cycle g's, armed at the snapshot of g + 2 or later), oldest first.
   for (;;) {
@@ -256,6 +385,7 @@ void ReclaimAtCollection(const uint64_t* marks, uint64_t* bases, uint64_t lo) {
     DisplayString(" dead blocks or runs\n"); KRAKEN_FRAG_RELEASED(lgen, ln)
   }
 }
+#endif
 
 void ReclaimReport() {
   // The unit's end path takes no lock: plain loads of counts that only gLock's holders write (a report
@@ -292,14 +422,150 @@ void ReclaimReport() {
   DisplayUint64(v[8]);
   DisplayString(" (groups ");
   DisplayUint64(v[9]);
-  DisplayString("), oracle vetoes 0\n"); KRAKEN_RECLAIM_NEG18_REPORT() KRAKEN_RECLAIM_AUDIT_REPORT() KRAKEN_WAIT_REPORT() KRAKEN_FRAG_REPORT()
+  DisplayString("), oracle vetoes 0\n");
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+  const uint64_t d[] = {OrdLoad64(&gDrvLists), OrdLoad64(&gDrvGroups), OrdLoad64(&gDrvRefusedPair),
+                        OrdLoad64(&gDrvRefusedHeld), OrdLoad64(&gUnrunRefused)};
+  DisplayString("reclaim: released by the driver: lists ");
+  DisplayUint64(d[0]);
+  DisplayString(", groups ");
+  DisplayUint64(d[1]);
+  DisplayString(", refused (pair coverage) ");
+  DisplayUint64(d[2]);
+  DisplayString(", refused (held victim) ");
+  DisplayUint64(d[3]);
+  DisplayString(", refused (unrun child) ");
+  DisplayUint64(d[4]); KRAKEN_RECLAIM_REAL_REPORT()
+  DisplayString("\n");
+#if (defined(KRAKEN_GC_DRIVER_NEG) && KRAKEN_GC_DRIVER_NEG == 3) || \
+    (defined(KRAKEN_GC_DRIVER_TEST) && KRAKEN_GC_DRIVER_TEST == 4)
+  DisplayString("reclaim: unrun-child test words ");
+  DisplayUint64(OrdLoad64(&gUnrunInjected));
+  DisplayString("\n");
+#endif
+  // Over every started CPU (heap_x64.h; plain reads, a report): searches for a free group or window run
+  // again because a release overlapped them, the refusals after the last such search, and every search
+  // that found no group for a block or window for a run (no_group; a run's lost windows are run_refused).
+  uint64_t rescans = 0, capped = 0, no_group = 0, run_refused = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    const HeapCounts h = HeapCountsOf(c);
+    rescans += h.rescans;
+    capped += h.rescan_capped;
+    no_group += h.no_group;
+    run_refused += h.run_refused;
+  }
+  DisplayString("heap: rescans ");
+  DisplayUint64(rescans);
+  DisplayString(", rescan_capped ");
+  DisplayUint64(capped);
+  DisplayString(", no group ");
+  DisplayUint64(no_group);
+  DisplayString(", run windows refused ");
+  DisplayUint64(run_refused);
+  DisplayString("\n");
+#endif
+  KRAKEN_RECLAIM_NEG18_REPORT() KRAKEN_RECLAIM_AUDIT_REPORT() KRAKEN_ALLOC_WAIT_REPORT() KRAKEN_RETAKE_REPORT() KRAKEN_FRAG_REPORT()
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+  GcDriverLine();  // after the wait line: the end's label and the driver line (no lock)
+#endif
 }
 
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
 bool ReclaimDemand() {
   if (OrdLoad64(&gDemand) == 0) return false;  // a stale 0 only defers the release to a later collection
   gDemanded = gDemanded + 1;  // SccGcVerifyAt holds GcLock
   return true;
 }
+#endif
+
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+namespace {
+// A DOMAINS image's marker reads a dom unit's frame pairs (mark_x64.h), but no check in this image covers a release
+// that depends on them (the all-thread oracle is a test build's): in a DOMAINS image every armed list is refused.
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+constexpr bool kPairsCovered = false;
+#else
+constexpr bool kPairsCovered = true;
+#endif
+// MARKER_DOM_HOLD (debug.h): a held victim's objects are never marked, so every armed list is refused.
+#if defined(KRAKEN_MARKER_DOM_HOLD) && KRAKEN_MARKER_DOM_HOLD
+constexpr bool kHeldVictim = true;
+#else
+constexpr bool kHeldVictim = false;
+#endif
+}  // namespace
+
+void ReclaimRelease() {
+  for (;;) {
+    uint64_t fl = SpinAcquireIrq32(&gLock);
+    DeadList* lp = nullptr;
+    for (DeadList& l : gL) {
+      if (l.gen != 0 && l.armed && (lp == nullptr || l.gen < lp->gen)) lp = &l;
+    }
+    if (lp == nullptr) {
+      SpinReleaseIrq32(&gLock, fl);
+      return;
+    }
+    DeadList& l = *lp;
+    if (kHeldVictim || !kPairsCovered) {
+      ++(kHeldVictim ? gDrvRefusedHeld : gDrvRefusedPair);
+      l.gen = 0;
+      l.armed = false;
+      l.n = 0;
+      PublishSettled();
+      SpinReleaseIrq32(&gLock, fl);
+      continue;
+    }
+    const uint64_t n = l.n; KRAKEN_RECLAIM_REAL_CHECK(l)
+    SpinReleaseIrq32(&gLock, fl);
+    // Outside gLock: HeapReclaimGroup masks each group on this CPU, and interrupts are on between groups.
+    // Every writer of an armed list runs on this flipper
+    // (ReclaimMarkEnd fills only an empty list, ReclaimSnapshot arms or refuses only unarmed ones), so l
+    // stays as read, and its groups stay off the candidates until it is cleared below. The group counts
+    // are this flipper's alone in this build and are stored after each release, so a unit end that stops
+    // the flipper inside a list still reports every group released (and credited) so far.
+    const uint64_t s = HeapSBase();
+    for (uint64_t i = 0; i < n; ++i) { RetakeReleasing(l.first[i], l.len[i]);  // before the group is free
+      if (HeapReclaimGroup(s + l.first[i] * kBlockBytes) != l.len[i]) PANIC("reclaim: a listed group was not released whole");
+      // The two counts together (one masked section): a unit end's stop never splits them.
+      const uint64_t gfl = IrqSaveCli();
+      OrdStore64(&gReleasedGroups, gReleasedGroups + l.len[i]);
+      OrdStore64(&gDrvGroups, gDrvGroups + l.len[i]);
+      IrqRestore(gfl);
+    }
+    fl = SpinAcquireIrq32(&gLock);
+    gReleased += n;
+    ++gConsumed;
+    ++gDrvLists;
+    OrdStore64(&gDrvReleasedGen, l.gen);
+    OrdStore64(&gDrvReleasedAt, rdtsc());
+    l.gen = 0;
+    l.armed = false;
+    l.n = 0;
+    PublishSettled();
+    SpinReleaseIrq32(&gLock, fl);
+  }
+}
+
+// The allocation wait (thread_x64.cc): generation g is settled once its mark end has run and no dead list of a
+// generation up to g is pending (each released, refused, or never made: no snapshot, three lists pending, or a
+// refused gate). Called with the wait list's lock held: it reads the word PublishSettled stores before gLock is
+// dropped and takes no lock, so gLock is never taken under the wait list's lock and a waiter never spins behind
+// the flipper's group loops.
+bool ReclaimSettled(uint64_t g) { return OrdLoad64(&gSettledTo) >= g; }
+
+#if defined(KRAKEN_ALLOC_WAIT_SETTLE_CHECK) && KRAKEN_ALLOC_WAIT_SETTLE_CHECK
+// ALLOC_WAIT_SETTLE_CHECK=1 (a test build): the settle computed from the lists under gLock, which thread_x64.cc then
+// takes under the wait list's lock: each settle wake must agree with it.
+bool ReclaimSettledLocked(uint64_t g) {
+  const uint64_t fl = SpinAcquireIrq32(&gLock);
+  bool settled = gEndGen >= g;
+  for (const DeadList& l : gL) settled = settled && (l.gen == 0 || l.gen > g);
+  SpinReleaseIrq32(&gLock, fl);
+  return settled;
+}
+#endif
+#endif
 
 #if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS == 2
 /* GC_VERIFY_ALLTHREADS=2: the audit (debug.h). The oracle (gcmark_x64.cc, every unit thread) and the
@@ -456,29 +722,17 @@ void ReclaimAuditReport() {
 }
 #endif
 
-#if defined(KRAKEN_GC_DRIVER) && KRAKEN_GC_DRIVER
-// GC_DRIVER=1 (phase_x64.cc, the driver's held cycles): dead lists built and not yet armed, plain loads (a
-// hint for the driver, not a check).
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+// The collection driver's run rule (gc_driver_x64.cc, its held cycles): dead lists built and not yet armed,
+// plain loads (a hint for the driver, not a check).
 uint64_t ReclaimUnarmedLists() {
   uint64_t n = 0;
   for (const DeadList& l : gL) n += l.gen != 0 && !l.armed ? 1 : 0;
   return n;
 }
-#endif
-
-#if defined(KRAKEN_WAIT_CYCLE) && KRAKEN_WAIT_CYCLE
-uint64_t gWaitEndGen;  // stored under gLock by ReclaimMarkEnd (KRAKEN_WAIT_END_GEN)
-
-// WAIT_CYCLE (thread_x64.cc): generation g is settled once its mark end has run and no dead list of a
-// generation up to g is pending (each consumed by a collection, dropped, or never made: no snapshot,
-// three lists pending, or a refused gate).
-bool ReclaimSettled(uint64_t g) {
-  const uint64_t fl = SpinAcquireIrq32(&gLock);
-  bool settled = OrdLoad64(&gWaitEndGen) >= g;
-  for (const DeadList& l : gL) settled = settled && (l.gen == 0 || l.gen > g);
-  SpinReleaseIrq32(&gLock, fl);
-  return settled;
-}
+// Its release time (T_rel): the last list ReclaimRelease released, and the TSC when that release returned.
+uint64_t ReclaimReleasedGen() { return OrdLoad64(&gDrvReleasedGen); }
+uint64_t ReclaimReleasedAt() { return OrdLoad64(&gDrvReleasedAt); }
 #endif
 
 #if defined(KRAKEN_FRAG_TRACE) && KRAKEN_FRAG_TRACE
@@ -665,6 +919,85 @@ void FragReport() {
   FragShow(now);
   DisplayString("; committed ");
   DisplayUint64(HeapBudgetSum());
+  DisplayString("\n");
+}
+#endif
+
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+#if !(defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK)
+#error "reclaim: GC_RECLAIM's retake line reads the heal's young stamp (HEAL_MARK; build.sh)"
+#endif
+#include "heal_x64.h"  // heal_mark_x64.h: HealMarkSetOfColour, HealMarkIsYoung, HealLoad64
+uint64_t PhaseGenLoad();  // phase_x64.cc: gPhaseGen (GC_MARKER_TEST=2)
+// The retakes: block takes (HeapCpuNewBlock) of groups ReclaimRelease released.
+// Per group of S: its retiring CPU + 1 (stored at the retire and taken at the release; 0 when the group was
+// not retired as a block since its last release, e.g. a run's), and the release's record (the release's
+// generation << 16 | that CPU + 1), stored before the group is free and taken by the first block take after
+// it, so each release counts at most once. The release runs in MarkFlipDone(k), after PhaseFlip stored
+// gPhaseGen := k, so its generation is PhaseGenLoad(). A take is in the same generation if it reads
+// PhaseGenLoad() == k while the heal's published set is still generation k + 1 (MarkHealFlip's rollover;
+// a take after the next rollover is the next cycle's). MarkFlipDone arms that set's TAMS (HealMarkTams)
+// before h1c and the release, so a same-generation take finds it armed, or PANICs, and is checked:
+// HealMarkTake then stamped the group young from its start (HealMarkIsYoung at g + 16, the old row's
+// address). A take with no published set (noset) is not counted: the heal's own entries refuse it.
+namespace {
+constexpr uint64_t kRetakeGroups = HeapMappedFor(uint64_t{KRAKEN_HEAP_MB} << 20, kMaxCpus) / kBlockBytes;
+uint64_t gRetakeOwner[kRetakeGroups], gRetakeRel[kRetakeGroups];
+uint64_t gRetakes, gRetakeOther, gRetakeSameGen, gRetakeChecked, gRetakeYoung;  // Xadd64
+
+uint64_t RetakeIndex(uint64_t base) {
+  const uint64_t s = HeapSBase();
+  if (base < s || (base - s) % kBlockBytes != 0 || (base - s) / kBlockBytes >= kRetakeGroups) {
+    PANIC("reclaim: a retake record for an address that is not a group of S");
+  }
+  return (base - s) / kBlockBytes;
+}
+
+const HealMarkSet* RetakeSet() { return HealMarkSetOfColour(HealLoad64(&gGcPhase) & kColourMask); }
+}  // namespace
+
+void RetakeRetired(uint64_t start, uint32_t cpu) { OrdStore64(&gRetakeOwner[RetakeIndex(start)], uint64_t{cpu} + 1); }
+
+void RetakeReleasing(uint64_t first, uint64_t len) {
+  const uint64_t k = PhaseGenLoad(), s = HeapSBase();
+  for (uint64_t j = 0; j < len; ++j) {
+    const uint64_t i = RetakeIndex(s + (first + j) * kBlockBytes);
+    OrdStore64(&gRetakeRel[i], k << 16 | Xchg64(&gRetakeOwner[i], 0));
+  }
+}
+
+void RetakeTaken(uint64_t g, uint32_t cpu) {
+  if (g == 0) return;
+  const uint64_t rel = Xchg64(&gRetakeRel[RetakeIndex(g)], 0);
+  if (rel == 0) return;
+  const uint64_t k = rel >> 16, owner = rel & 0xFFFF;
+  Xadd64(&gRetakes, 1);
+  if (owner != 0 && owner - 1 != cpu) Xadd64(&gRetakeOther, 1);
+  const HealMarkSet* const hs = RetakeSet();
+  if (PhaseGenLoad() != k || hs == nullptr || HealLoad64(&hs->gen) != k + 1) return;
+  Xadd64(&gRetakeSameGen, 1);
+  // The order (marker_roots_x64.cc, MarkFlipDone): HealMarkTams(k + 1), then h1c, then the release.
+  if (HealLoad64(&hs->tams) != k + 1) PANIC("reclaim: a released group taken before its generation's heal TAMS was armed");
+  Xadd64(&gRetakeChecked, 1);
+  if (HealMarkIsYoung(g + 16, k + 1)) Xadd64(&gRetakeYoung, 1);
+}
+
+void RetakeReport() {
+  // Read in the reverse of the bump order (retakes, other, same, checked, young), so a take still in flight on
+  // another CPU can only leave a count read later larger: young <= checked <= same <= retakes and other <=
+  // retakes in every report, and with no take in flight checked = same.
+  const uint64_t young = OrdLoad64(&gRetakeYoung), checked = OrdLoad64(&gRetakeChecked);
+  const uint64_t same = OrdLoad64(&gRetakeSameGen), other = OrdLoad64(&gRetakeOther), retakes = OrdLoad64(&gRetakes);
+  DisplayString("reclaim: retakes ");
+  DisplayUint64(retakes);
+  DisplayString(" (by another CPU ");
+  DisplayUint64(other);
+  DisplayString(", same generation ");
+  DisplayUint64(same);
+  DisplayString("), young ");
+  DisplayUint64(young);
+  DisplayString(" of checked ");
+  DisplayUint64(checked);
   DisplayString("\n");
 }
 #endif

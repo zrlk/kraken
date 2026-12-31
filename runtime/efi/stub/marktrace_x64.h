@@ -91,7 +91,7 @@ enum TraceResult : uint8_t {
   kTraceOld = 3,      // already marked
   kTraceQueued = 4,   // this call marked it and queued it (or overflowed)
   kTraceLate = 5,     // this call marked it after the cycle's term: not queued (counted late_marked)
-  kTraceUnmarked = 6, // MarkPeek only: an object's base, not marked
+  kTraceUnmarked = 6, // MarkPeek and MarkPeekQuiet only: an object's base, not marked
 };
 
 // A root or trace word v (any CPU; interrupts as the caller has them).
@@ -110,6 +110,10 @@ bool MarkDrain();
 // MarkObject's tests without marking: kTraceOld (marked), kTraceUnmarked, or
 // MarkObject's refusals (each counted as there).
 TraceResult MarkPeek(uint64_t v);
+// MarkPeek's tests and results with no counter moved: for a word that need not be a
+// reference at all (reclaim_x64.cc's never-run children), whose refusals must move no
+// word of the reclaim gate.
+TraceResult MarkPeekQuiet(uint64_t v);
 // A base whose bit another writer set (the heal's log): queued without
 // MarkBit, counted as a push (false: the cycle is closed).
 bool MarkEnqueueMarked(uint64_t b);
@@ -125,6 +129,7 @@ struct TraceCounts {
   uint64_t skipped, not_heap, refused_align, refused_header, refused_extent, refused_mark;
   uint64_t queued, old, overflows, rescans, scanned, trace_words;
   uint64_t late_marked;
+  uint64_t overflow_unrepaired;  // lost pushes a term closed over without their Rescan (marktrace_x64.cc)
 };
 TraceCounts TraceCountsOf();
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // a heal push's object a (its bit already set by the heal): charged and queued

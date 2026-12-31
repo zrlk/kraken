@@ -59,6 +59,14 @@
  * page short; that check, and only it, must FAIL.
  *
  * THREAD_SELFTEST=5, in place of the raw unit: preemption (thread_x64.h).
+ * (0) A kernel spawn (KernelSpawn) onto main's CPU while main is alone on it
+ * with no slice armed (tickless), with interrupts masked from before the
+ * spawn to after the read, so that no interrupt can arm one: the CPU's queue
+ * then holds the new thread and its slice is armed (a CPU whose queue holds
+ * another thread has a slice armed), and the new thread runs within 100 ms
+ * while main spins without a routine call. THREAD_NEG=spawn_no_slice
+ * (KRAKEN_THREAD_NEG=27: the spawn arms no slice) is its negative control:
+ * (0), and only it, must fail.
  * (1) A spinner that never calls a routine, a thread that parks, and main,
  * which wakes the parker 20 times and spins until each wake is taken: all
  * progress (without preemption the spinner keeps the CPU from its spawn
@@ -78,7 +86,8 @@
  * ends counted; every save area back in the pool. Lines
  * "threads: selftest5: ...", exit status 0 when all pass.
  * THREAD_NEG=no_preempt (KRAKEN_THREAD_NEG=3) is its negative control: the
- * check never preempts, so the spinner keeps the CPU and no pass line comes.
+ * check never preempts, so (0) fails first (main's spin makes no routine
+ * call), then the spinner keeps the CPU and no pass line comes.
  *
  * THREAD_SELFTEST=6: the EEVDF run queue (thread_x64.h,
  * "Scheduling"). Main parks while the measured threads run, woken by a
@@ -780,6 +789,7 @@ uint64_t gStop5 = 0;                  // the current phase's stop (atomic)
 uint64_t gGo5 = 0;                    // the share phase's start (atomic)
 uint64_t gDone5 = 0;                  // threads of the phase that are done (atomic)
 uint64_t gSpinLoops = 0, gParkRuns = 0;
+uint64_t gSliceRan = 0;               // (0)'s kernel thread ran (atomic)
 uint64_t gShare[8] = {};
 [[maybe_unused]] constexpr uint64_t kWorkerRequestUs = 1000;  // an ordinary thread's request (kSliceUs)
 uint64_t gDirtyRounds = 0;
@@ -798,6 +808,14 @@ uint64_t Ms(uint64_t ms) { return gTicksPerSecond / 1000 * ms; }
   reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
   for (;;) {
   }
+}
+
+// (0)'s kernel thread: marks that it ran, then parks for good (a kernel
+// thread that is not counted live never exits).
+[[noreturn]] KRAKEN_SCC_ABI void SliceSpawned(uint64_t) {
+  OrdStore64(W(&gSliceRan), 1);
+  auto park = reinterpret_cast<ParkFn>(const_cast<void*>(Routine(kSccRtPark)));
+  for (;;) park();
 }
 
 // Spins without a routine call until the phase stops.
@@ -903,6 +921,30 @@ KRAKEN_SCC_ABI void ThreadSelfTest5Main(SccTcb* me, const SccStartBlock*) {
   DisplayString("threads: selftest5: timer ");
   DisplayString(gTimerMode == 1 ? "TSC-deadline" : gTimerMode == 2 ? "LAPIC one-shot" : "tick");
   DisplayString("\n");
+
+  // 0. A kernel spawn onto main's CPU while main is alone on it with no slice
+  // armed, masked from before the spawn to after the read. Main first spins
+  // (interrupts on) until it is alone with no slice: a slice armed while
+  // another thread was queued stops at its end once none is. The spawn's slot
+  // refill and stack take run masked too, a latency this test accepts.
+  constexpr uint64_t kSliceAt = offsetof(Cpu, slice_entry) + offsetof(TimerEntry, queued);
+  constexpr uint64_t kQueueAt = offsetof(Cpu, rq) + offsetof(RqQueue, root);
+  const uint64_t alone_by = Now() + Ms(100);
+  uint64_t fl = IrqSaveCli();
+  while ((readgsqword(kQueueAt) != 0 || readgsqword(kSliceAt) != 0) && Now() < alone_by) {
+    IrqRestore(fl);
+    __asm__ volatile("pause");
+    fl = IrqSaveCli();
+  }
+  const bool alone = readgsqword(kQueueAt) == 0 && readgsqword(kSliceAt) == 0;
+  KernelSpawn(reinterpret_cast<const void*>(&SliceSpawned), 0, false);
+  const bool queued = readgsqword(kQueueAt) != 0, armed = readgsqword(kSliceAt) != 0;
+  IrqRestore(fl);
+  const bool ran = SpinUntil(&gSliceRan, 1, 100);
+  uint64_t c0[4] = {alone, queued, armed, ran};
+  DisplayCounts("kernel spawn: alone with no slice before it, queued after it, slice armed after it, ran", c0, 4);
+  Check(alone && queued && armed && ran,
+        "a kernel spawn onto a CPU with no slice arms one, and its thread runs while main spins");
 
   // 1. A spinner that never calls a routine, a thread that parks, and main,
   // which wakes it kSpinnerWakes times and spins until each wake is taken:

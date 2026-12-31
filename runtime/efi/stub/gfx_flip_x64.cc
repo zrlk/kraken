@@ -569,10 +569,13 @@ bool BuildBuffer() {
   return true;
 }
 
-void Bind() {
+// False, nothing turned on, if DmarRemapInterrupt refused the GPU an
+// entry (its unit's remapping table full).
+bool Bind() {
   uint32_t eax, ebx, ecx, edx;
   __cpuid(1, eax, ebx, ecx, edx);
   DmarMsiMessage m = DmarRemapInterrupt(kGpu, static_cast<uint8_t>(gFlip.vector), static_cast<uint8_t>(ebx >> 24));
+  if (m.refused) return false;
   StartBusMastering(kGpu.segment, kGpu.bus, kGpu.dev, kGpu.fn);  // an MSI is a memory write
   EnableMsi(kGpu, m.address, static_cast<uint16_t>(m.data));
   W(kPipeIir, R(kPipeIir));  // stale bits
@@ -580,6 +583,7 @@ void Bind() {
   W(kPipeIer, gFlip.ier0 | kVblank | kFlipDone);
   W(kDisplayIntCtl, kEnable);
   W(kMasterIntr, kEnable);
+  return true;
 }
 
 // The buffer's GGTT entries back to the firmware's values (from every exit
@@ -909,7 +913,10 @@ void GfxFlipRun() {
     End(all ? "p2p probe: every target PASS; the run stops" : "p2p probe: REFUSE; the run stops");
   }
   if (!BuildBuffer()) End("no buffer: the run stops");
-  Bind();
+  if (!Bind()) {
+    RestoreEntries();
+    End("no interrupt remapping entry: the run stops");
+  }
   // The hook runs with interrupts masked; the vblank and flip interrupts
   // need them on (ord_x64.asm IrqSaveCli/IrqRestore), until Restore.
   uint64_t rflags = IrqSaveCli();

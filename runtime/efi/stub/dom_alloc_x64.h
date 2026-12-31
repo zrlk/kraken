@@ -132,7 +132,11 @@ void DomK7bChargeWords(void (*f)(uint64_t name));
    the new block (from new_start, 0 if none) starts with none. */
 void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start);
 #define KRAKEN_DOM_BLOCK_NEW(old_cur, new_start) DomAllocBlockNew(old_cur, new_start);
+#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
+#define KRAKEN_KABI_ALLOC_TARGET SccRtAllocFast  // runtime.asm: DomAllocCharge's no-refill case in the asm, else SccRtAlloc
+#else
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAlloc  // the admission is C++ (runtime_x64.h)
+#endif
 /* The hooks below go at the ends of existing lines; each charge
    declares dom_rec_, which the TAKEN hook after the take reads. */
 #define KRAKEN_DOM_SPAWN_SLOT(ret)                                 \

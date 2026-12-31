@@ -307,6 +307,24 @@ static inline void ApicWrite(volatile uint32_t* lapic, uint32_t reg, uint32_t va
 /// by dense index (Cpu::index).
 constexpr uint32_t kMaxCpus = 256;
 
+/* CPU_CAP=N (build.sh; 1 to kMaxCpus): at most N CPUs are brought up, the boot CPU included.
+   SetupApLapics (stub_x64.cc) skips the rest of the MADT's processors exactly as it skips one beyond
+   kMaxCpus (no index, never started), printing KRAKEN_CPU_LIMIT_SKIPPED. Unset: the limit is kMaxCpus
+   and the text the old one, so the image is unchanged. CPU_CAP_NEG=ignore (a test build): the cap is
+   built but not applied, so a --cpu-cap row must FAIL. */
+#if defined(KRAKEN_CPU_CAP)
+static_assert(KRAKEN_CPU_CAP >= 1 && KRAKEN_CPU_CAP <= kMaxCpus, "CPU_CAP: 1 to kMaxCpus");
+#if defined(KRAKEN_CPU_CAP_NEG) && KRAKEN_CPU_CAP_NEG
+#define KRAKEN_CPU_LIMIT kMaxCpus
+#else
+#define KRAKEN_CPU_LIMIT KRAKEN_CPU_CAP
+#endif
+#define KRAKEN_CPU_LIMIT_SKIPPED "cpu: above CPU_CAP; skipped: "
+#else
+#define KRAKEN_CPU_LIMIT kMaxCpus
+#define KRAKEN_CPU_LIMIT_SKIPPED "cpu: more than kMaxCpus CPUs; skipped: "
+#endif
+
 /* A CPU's allocation block (Cpu::alloc_block): cur, the next free byte, and
    lim, one past the last; [cur, lim) is zero. One cache line each, so that
    no other CPU's writes share it. */
@@ -512,13 +530,12 @@ struct Cpu {
   /// in-cycle. drive_sp_pending: the preemption under way leaves the thread
   /// at a listed safe point (ThreadPreempted copies it to at_safe_point).
   /// drive_mid: the live drive began at a mid-block dispatch (Resume).
-  /// drive_cycle_armed: in-cycle's "inside a cycle", turned on and off by
-  /// drive_cycle (the test hook).
+  /// drive_cycle_armed, drive_cycle: unused since the in-cycle policy went (0).
   uint64_t drive_sp_pending, drive_mid, drive_cycle_armed;
   TimerEntry drive_cycle;
   /// Counts: mid-block dispatches driven and their stops; preemptions saved
   /// with at_safe_point and those the check found not at one; preemptions
-  /// in unit code outside a cycle (in-cycle); cycle windows; re-drives
+  /// outside a cycle and cycle windows (unused, 0); re-drives
   /// queued again from kernel code.
   uint64_t drive_mid_starts, drive_mid_stops, drive_sp_saves, drive_sp_bad;
   uint64_t drive_off_cycle, drive_cycle_windows, drive_relinks;
@@ -582,7 +599,7 @@ struct Cpu {
   /// checkpointed (0: none). Set in the round's function, cleared at the switch-out, on this
   /// CPU, interrupts masked (OrdStore64); read by the flipper's wait (OrdLoad64).
   uint64_t ckpt_pending;
-  /// DRIVE_POLICY=in-cycle (phase_x64.cc): the latest generation this CPU put off
+  /// No longer written (0, null) since the in-cycle policy went: the latest generation this CPU put off
   /// acknowledging (the CPU is pending while it exceeds phase_ack), its mid-block
   /// residue still to drive to a stop, and the residue thread it runs now (or
   /// null). All written only by this CPU, interrupts masked; phase_defer_gen is
@@ -596,23 +613,6 @@ struct Cpu {
   /// interrupts masked; all but wd_last and wd_tick also read by the flipper (OrdLoad64).
   uint64_t wd_p, wd_last, wd_q0, wd_j0, wd_disp0, wd_disp;
   TimerEntry wd_tick;
-#endif
-#if defined(KRAKEN_PHASE_RESIDUE_FIRST) && KRAKEN_PHASE_RESIDUE_FIRST
-  /// PHASE_RESIDUE_FIRST (phase_x64.cc, at its end): the CPU's
-  /// list of residue threads to pick out of turn (SccTcb*, head and tail, linked through
-  /// kernel_spare2) and its length; the thread it runs out of turn now (or null), the run's
-  /// start, its armed hard stop (TSC) and whether that stop fired, and preempt_wake at its pick;
-  /// the token bucket (TSC ticks; negative: an overrun's debt) and its last refill; the
-  /// independent check's total out-of-turn ticks S and least X = FRAC*S - now over the
-  /// switch-ins (rf_m_set once taken); the pending period (phase_defer_gen) the run count
-  /// rf_pp_n belongs to; the start of the residue thread's run (its D); picks refused in a row.
-  /// All written and read only by this CPU, interrupts masked.
-  void* rf_head;
-  void* rf_tail;
-  const void* rf_cur;
-  int64_t rf_tokens, rf_m;
-  uint64_t rf_n, rf_start, rf_stop_at, rf_expired, rf_wake0, rf_last, rf_s, rf_m_set;
-  uint64_t rf_pp_gen, rf_pp_n, rf_rstart, rf_refused_row;
 #endif
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   /// DOMAINS (thread_x64.cc, Reap): set when a reap on this CPU took the live-thread count to 0

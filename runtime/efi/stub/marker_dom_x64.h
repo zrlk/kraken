@@ -135,4 +135,19 @@ void MarkDomNeg5Report();
 #define KRAKEN_MARKER_DOM_NEG6_AHEAD
 #endif
 
+/* A frame pair (gcroots_x64.h, frame pairs; the walk's hook, mark_x64.h KRAKEN_MARK_FRAME_EVENT),
+   classified BEFORE its target word is read, as domgc_x64.cc's Pair for a frame pair (b == 0):
+   - a name of 0 (a null pointer), or a word outside record space, or no record's name: counted, and
+     the target is a root of the frame under walk_rec (an over-mark, never an under-mark; the
+     oracle Fails on the last two, gcmark_x64.cc);
+   - else a name edge (the record lives), then the dead test against the generation's start:
+     live, or dead and SCOPED: the target is followed, charged to the name's record (a dead record
+     is charged as domgc's Mark(t, r, true) charges it); dead and not SCOPED: kMarkDomNoFollow, the
+     frame word is not read (nothing is released: release is for heap cells).
+   Returns the record name to charge the target to, walk_rec, or kMarkDomNoFollow. Late (after the
+   term, MarkDomWalk's rule): the same classification, but no name edge and nothing counted, so
+   nothing is reached or charged after the generation closed (Root's late path only peeks). */
+constexpr uint64_t kMarkDomNoFollow = ~uint64_t{0};
+uint64_t MarkDomFramePair(uint64_t name, bool scoped, uint64_t walk_rec, bool late);
+
 #endif  // KRAKEN_EFI_MARKER_DOM_X64_H_

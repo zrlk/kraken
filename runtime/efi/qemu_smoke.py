@@ -3,7 +3,7 @@
 
 Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--nic | --nic-page-per-vq | --nic-root-port]
-                                 [--gc-dump] [--board-check] [--devmem [--acs-topo rp|sw|rp0|rcmf]]
+                                 [--gc-dump] [--board-check [--board-no-dma] [--board-inv-time]] [--devmem [--acs-topo rp|sw|rp0|rcmf]]
                                  [--unit-out REGEX] [--unit-end KIND:N | exit:failed]
                                  [--reload-test] [--irq-test | --irq-test-pf]
                                  [--park-calls N] [--kernel-exits N|+] [--reg-inval]
@@ -136,10 +136,11 @@ pat_ram (implies --mtrr-check): the MTRR_NEG=NAME image; force: the BSP's
 "cpu 0: ok" line and, with --smp 2 or more, an AP's "MTRRs disabled (all UC)"
 refusal; uc_ram: the BSP's refusal of the first in-scope map range at or above 1 MiB,
 "UC";
-pat_ram: the BSP's PAT refusal ("its PAT entry is not WB"). Without
---mtrr-refuse each refusal line ends ": would refuse (report only)" and the
-run must PASS as usual; --mtrr-refuse (the MTRR_REFUSE=1 image): the refusal
-line is followed by the check's PANIC, and the row is judged by that alone.
+pat_ram: the BSP's PAT refusal ("its PAT entry is not WB"). The default
+image refuses: the refusal line is followed by the check's PANIC, and the row
+is judged by that alone; --mtrr-report (the
+MTRR_REFUSE=0 image, -mtrrreport): each refusal line ends ": would refuse
+(report only)" and the run must PASS as usual.
 
 x64 only, --snoop-control: intel-iommu with snoop-control=on, so the unit
 reports ECAP.SC 1 and the stub sets SNP in every device-memory leaf entry
@@ -173,6 +174,19 @@ virtio-net function's entry, 22h through a not-present entry, 21h beyond
 the table, 20h for a reserved data bit), edu's entry delivered again; the
 fault lines with those reasons and indexes; the --nic lines; and hello1's
 run as usual.
+
+x64 only, --ir-table-test (with --ir-test): for the image IR_SELFTEST=1
+IR_TABLE_TEST=1 build.sh x64 builds (-irtable). After the self-test's rows,
+between "irq remap table test: start" and its done line, the remapping
+table's rows (stub/ir_selftest_x64.h) must all be ok: churn, 300 (12c)
+entries taken, delivered and returned, none refused; full, 256 less the
+entries present before it given, then exactly one "dmar: refused: ... is
+full (256 entries present)" line; stale, the returned entry taken again by
+the handed-out function, edu's re-target refused and the entry unchanged;
+the table test's done line "failures 0". The table region, and the IRTE,
+GSTS and full-table refusal lines its takes print, are left out of the
+other checks. --ir-table-neg no_reuse|halt|no_sid: the negative controls'
+images (-irtableneg-<name>), which must FAIL (halt: by the missing lines).
 
 x64 only, --ir-test-blocking: for the image IR_SELFTEST=3 DMAR_ALL_UNITS=1
 build.sh x64 builds (.lake/efi/x64-irblock-allunits/), with QEMU's edu
@@ -350,8 +364,24 @@ if "--smp" in sys.argv:
     if not 1 <= X64_CPUS <= 288:
         sys.exit("qemu_smoke: --smp 1 to 288")
     del sys.argv[_k:_k + 2]
-# The CPUs the stub brings up: at most kMaxCpus (stub/x64.h).
-X64_UP = min(X64_CPUS, 256)
+# --cpu-cap N: CPU_CAP=N's image (-cpucapN; build.sh, stub/x64.h): at most N CPUs come up, and each CPU the
+# cap skips prints "cpu: above CPU_CAP; skipped: <apic id>" (an xAPIC id above 254 prints its own skip line
+# instead; the two together are the CPUs QEMU offers that the stub did not bring up). --cpu-cap-neg:
+# CPU_CAP_NEG=ignore's image (-cpucapneg), whose cap is not applied, so the row must FAIL.
+CPU_CAP = None
+CPU_CAP_NEG = "--cpu-cap-neg" in sys.argv
+if "--cpu-cap" in sys.argv:
+    _k = sys.argv.index("--cpu-cap")
+    CPU_CAP = int(sys.argv[_k + 1])
+    if not 1 <= CPU_CAP <= 256:
+        sys.exit("qemu_smoke: --cpu-cap 1 to 256")
+    del sys.argv[_k:_k + 2]
+if CPU_CAP_NEG:
+    if CPU_CAP is None:
+        sys.exit("qemu_smoke: --cpu-cap-neg goes with --cpu-cap")
+    sys.argv.remove("--cpu-cap-neg")
+# The CPUs the stub brings up: at most kMaxCpus (stub/x64.h), and at most CPU_CAP.
+X64_UP = min(X64_CPUS, 256, CPU_CAP or 256)
 # --no-nx: x64 on a CPU without NX (see the docstring).
 NO_NX = "--no-nx" in sys.argv
 if NO_NX:
@@ -838,6 +868,16 @@ DTIME_REDRIVE_THREADS = False
 # --dtime-place (with --dtime-redrive): DTIME_PLACE=1's image (-dplace): "dtime: place spawns S, cpu 1 A, cpu 2 B,
 # cpu 3 C" with A + B + C = S, A = S // 2, and CPU 1's line has no warm thread and CPU 2's and 3's no cold one.
 DTIME_PLACE = False
+# --dtime-cause (with --drive-timing): DTIME_CAUSE=1's image (-dcause, after -dredrive's suffixes): "dtime: drive
+# total <cause>: ..." and "dtime: re-drive-save total <cause>: ..." for queue, forced and other, one "dtime: cause
+# cpu N: ..." per recorded CPU and "dtime: cause: queue Q, forced F, other O". Checked: Q + F + O are the drives,
+# each cause's totals' n sum to the drive and re-drive-save totals' n, its re-driven are at most its completions, and
+# the CPU lines sum to the totals; --dtime-cause-min-forced N: F >= N. --dtime-cause-neg (with --dtime-cause):
+# DTIME_CAUSE_NEG=no_forced's image (-dcauseneg1): every drive counts as queue, so a row asking a forced minimum
+# must FAIL.
+DTIME_CAUSE = False
+DTIME_CAUSE_NEG = False
+DTIME_CAUSE_MIN_FORCED = 0
 # --dtime-wake: DTIME_WAKE=1's image (-dwake, after -dsplit): one more part, "dtime: wake interrupts: ...", whose
 # count is the wakes run, and "dtime: wake switch at once S of tests T, main driver yes|no, weight W, request Q,
 # marks M" with S <= T <= the wakes. --dtime-driver: DTIME_DRIVER=1's (-ddriver instead of -dwake): the same, and
@@ -916,6 +956,46 @@ def dtime_redrive_check(serial, cpus, rec, c):
     return ok, ["dtime redrive: drives %d, re-driven %d, call-ret stops %d, threads cold %d warm %d, self-check pcs %d "
                 "call-ret %d, fn %s%s" % (drives, redriven, call_ret, cold, warm, sck[0], sck[1], first.group(10),
                                           "" if ok else " WRONG")]
+
+
+def dtime_cause_check(serial, rec, c, parts):
+    """--dtime-cause: DTIME_CAUSE's lines against DRIVE_TIMING's counts c and parts. (ok, lines)."""
+    h = r"([0-9a-f]+)"
+    causes = ("queue", "forced", "other")
+    tot = {}
+    for s in ("drive total", "re-drive-save total"):
+        for k in causes:
+            m = re.search(r"^dtime: %s %s: n %s, least %s, mean %s, median %s, p99\.9 %s, worst %s$"
+                          % (s, k, h, h, h, h, h, h), serial, re.M)
+            if m:
+                tot[(s, k)] = [int(m.group(i), 16) for i in range(1, 7)]
+    per = re.findall(r"^dtime: cause cpu %s: queue drives %s re-driven %s, forced drives %s re-driven %s, "
+                     r"other drives %s re-driven %s$" % ((h,) * 7), serial, re.M)
+    allc = re.search(r"^dtime: cause: queue %s, forced %s, other %s(, neg no_forced)?$" % ((h,) * 3), serial, re.M)
+    if not DTIME_CAUSE:
+        none = not tot and not per and allc is None
+        return none, [] if none else ["dtime cause: lines in an image without DTIME_CAUSE"]
+    if len(tot) != 6 or len(per) != rec or allc is None:
+        return False, ["dtime cause: lines missing"]
+    q, f, o = (int(allc.group(i), 16) for i in range(1, 4))
+    pc = [[int(x, 16) for x in row] for row in per]
+    ok = q + f + o == c[0] and (allc.group(4) is not None) == DTIME_CAUSE_NEG
+    ok = ok and [r[0] for r in pc] == list(range(rec))
+    ok = ok and [sum(r[1 + 2 * k] for r in pc) for k in range(3)] == [q, f, o]
+    ok = ok and sum(tot[("drive total", k)][0] for k in causes) == parts["drive total"][0]
+    ok = ok and sum(tot[("re-drive-save total", k)][0] for k in causes) == parts["re-drive-save total"][0]
+    for i, k in enumerate(causes):
+        done = tot[("drive total", k)][0] + tot[("re-drive-save total", k)][0]
+        ok = ok and done <= [q, f, o][i] and sum(r[2 + 2 * i] for r in pc) <= done
+    for (n, least, mean, med, p999, worst) in tot.values():
+        ok = ok and (n == 0 or least <= med <= p999 <= worst and least <= mean <= worst)
+    ok = ok and f >= DTIME_CAUSE_MIN_FORCED
+    lines = ["dtime cause: queue %d, forced %d, other %d (forced floor %d)%s%s" % (
+        q, f, o, DTIME_CAUSE_MIN_FORCED, ", neg no_forced" if allc.group(4) else "", "" if ok else " WRONG")]
+    lines += ["dtime cause cpu %d: queue %d/%d, forced %d/%d, other %d/%d (drives/re-driven)" % tuple(r) for r in pc]
+    lines += ["dtime: %s %s: n %d median %d p99.9 %d worst %d ticks" % (s, k, v[0], v[3], v[4], v[5])
+              for (s, k), v in tot.items() if v[0]]
+    return ok, lines
 
 
 def dtime_check(serial):
@@ -1010,6 +1090,9 @@ def dtime_check(serial):
         ok = ok and dw is None and ds is None
     rd_ok, rd_lines = dtime_redrive_check(serial, cpus, rec, c)
     ok = ok and rd_ok
+    dc_ok, dc_lines = dtime_cause_check(serial, rec, c, parts)
+    ok = ok and dc_ok
+    rd_lines = rd_lines + dc_lines
     ws = re.search(r"^dtime: wake switch at once ([0-9a-f]+) of tests ([0-9a-f]+), main driver (yes|no), "
                    r"weight ([0-9a-f]+), request ([0-9a-f]+), marks ([0-9a-f]+)$", serial, re.M)
     if DTIME_WAKE:
@@ -1092,14 +1175,33 @@ PHASE_MIN_FLIPS = 1
 # --phase-flips N / --phase-flip-us N: the PHASE_FLIPS / PHASE_FLIP_US image (-phfN / -phusN; defaults 64 and 1000).
 PHASE_FLIPS = 64
 PHASE_FLIP_US = 1000
-# --gc-driver (with --phase and --gc-marker-image): the GC_DRIVER=1 image (-gcdrv; stub/phase_x64.h): the driver
-# line follows the phase lines; checked: refusal requests 0, cycles (started) - (taken + held) 0 or 1, phase flips == cycles or one
-# fewer (a cycle cut by the unit's end), taken + coalesced + pending - pressure requests 0 or 1 (the driver counts ahead: an end
-# between its stores leaves one over). --gc-driver-neg (-gcdrvneg1, the pressure raise compiled out): the line only, the row reads the end.
-GC_DRIVER = False
-GC_DRIVER_NEG = False
-DRIVER_LINE = (r"^driver: pressure requests ([0-9a-f]+), refusal requests 0, coalesced ([0-9a-f]+), pending ([0-9a-f]+), taken ([0-9a-f]+), "
-               r"held ([0-9a-f]+), cycles ([0-9a-f]+) \(cap ([0-9a-f]+)\)$")
+# --phase-flipper-cpu N: the PHASE_FLIPPER_CPU=N image (-phfcpuN; build.sh): the flipper queued on CPU N. PASS also
+# needs "phase: flipper on CPU N" with every flip made on N (mask 1 << N) and the unit's end on another CPU. There
+# the phase lines' "some thread flipped at its dispatch" may read 0: a running thread resolved instead counts.
+PHASE_FLIPPER_CPU = 0
+PHASE_FLIPPER_LINE = r"^phase: flipper on CPU ([0-9a-f]+), flips made on CPUs mask ([0-9a-f]+), the unit's end on CPU ([0-9a-f]+)$"
+
+
+def phase_report_rows():
+    """PhaseReport's lines in order, for the after-banner pattern. Under --phase-flipper-cpu the placement line
+    comes first (PhaseFlipperReport, before the flips line); without it that line is refused."""
+    return ((r"phase: flipper on CPU [^\n]*\s+" if PHASE_FLIPPER_CPU else "") +
+            r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+phase: running [^\n]*\s+"
+            r"phase: residue [^\n]*\s+phase: queued [^\n]*\s+" +
+            (r"phase: shapes: [^\n]*\s+" if DRIVE == "in-cycle" else "") +
+            (r"phase: rf: [^\n]*\s+" if PHASE_RF else "") +
+            (r"phase: armed running threads left undriven [^\n]*\s+" if PHASE_C3A else "") +
+            r"phase: progress bound [^\n]*\s+" + (r"phase: spin test [^\n]*\s+" if PHASE_SPIN else ""))
+
+
+def phase_flipper_check(serial):
+    """--phase-flipper-cpu N: the placement line. (ok, lines)."""
+    m = re.search(PHASE_FLIPPER_LINE, serial, re.M)
+    if m is None:
+        return False, ["phase: the flipper's placement line is missing"]
+    cpu, mask, end = (int(m.group(k), 16) for k in (1, 2, 3))
+    ok = cpu == PHASE_FLIPPER_CPU and mask == 1 << cpu and end != cpu
+    return ok, [m.group(0) + ("" if ok else " (wanted CPU %d alone, the end elsewhere)" % PHASE_FLIPPER_CPU)]
 # --phase-eager: the PHASE_QUEUED=eager image (-pheager).
 PHASE_EAGER = False
 # --phase-scale: the PHASE_SCALE=1 image (-phscale; the handshake's timings under load, stub/phase_scale_x64.cc). PASS also needs its lines:
@@ -1271,6 +1373,46 @@ def phase_colours_check(serial):
     return ok, [m1.group(0), m2.group(0)] + panics[:2]
 
 
+def gc_driver_check(serial):
+    """--gc-driver-product: the end label and the driver line (gc_driver_x64.cc, GcDriverLine), each exactly once, the
+    label right before the line, and the identities; under --gc-driver-neg-refuse the control's PANIC instead (ok on
+    exactly one PANIC, the driver's refusal, judged by panic_row_check: with the thread line, and no end line).
+    (ok, lines)."""
+    panics = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
+    if GC_DRIVER_NEG == "refuse":
+        exact, panics = panic_row_check(serial, r"^thread: TCB [0-9a-f]+, stack ", DRIVER_REFUSE_PANIC, [],
+                                        r"^(driver: raises pace |scc_rt_exit_process: |scc_rt_abort: )")
+        shape = exact and len(panics) == 1
+        return shape, ["driver negative control refuse: %s" % ("failed as required" if shape else "NOT as required")] + panics[:2]
+    lines = re.findall(DRIVER_LINE, serial, re.M)
+    labels = re.findall(DRIVER_LABEL, serial, re.M)
+    m1 = re.search(PHASE_LINE1, serial, re.M)
+    if len(lines) != 1 or len(labels) != 1 or m1 is None:
+        return False, ["driver: %d driver lines, %d end labels, phase flips line %s (wanted one each)" %
+                       (len(lines), len(labels), "present" if m1 else "MISSING")] + panics[:2]
+    pace, heap, dom, frame, coal, pend, taken, held, cyc, remote = (int(x, 16) for x in lines[0][:10])
+    label = "driver: " + labels[0]
+    adjacent = re.search(r"^" + re.escape(label) + r"\ndriver: raises ", serial, re.M) is not None
+    flips, of_k = int(m1.group(1), 16), int(m1.group(2), 16)
+    aborted = re.search(r"^scc_rt_abort: code ", serial, re.M) is not None
+    want_label = ("driver: no ack (abort path)" if aborted else
+                  "driver: no ack (end masked)" if GC_DRIVER_END_MASKED else "driver: ack")
+    ok = (not panics and adjacent and label == want_label and cyc == taken + held and taken + coal + pend == pace + heap + dom + frame and
+          remote <= taken + pend and of_k == cyc and (flips == cyc if label == "driver: ack" else flips in (cyc - 1, cyc)))
+    want = ("one label (%s) right before the line, cycles = taken + held, taken + coalesced + pending = raises, wakes remote <= "
+            "taken + pending, of K = cycles, flips %s" % (want_label, "= cycles" if want_label == "driver: ack" else "cycles or one fewer"))
+    if GC_DRIVER_REMOTE_WAKES:
+        ok = ok and remote >= 1
+        want += ", wakes remote >= 1"
+    if GC_DRIVER_NEG == "no_pace":
+        mw = re.search(r"^wait: waits ([0-9a-f]+) ", serial, re.M)
+        ok = ok and pace == 0 and heap >= 1 and mw is not None and int(mw.group(1), 16) >= 1
+        want += ", raises pace 0, heap >= 1, waits >= 1"
+    return ok, [label, "driver: raises pace %d, heap %d, domain %d, frame %d; coalesced %d, pending %d, taken %d, held %d, cycles %d, "
+                "wakes remote %d; phase flips %d of %d" % (pace, heap, dom, frame, coal, pend, taken, held, cyc, remote, flips, of_k),
+                want + ": " + ("ok" if ok else "FAILED")]
+
+
 def phase_check(serial):
     """--phase: the two lines, or with --phase-neg the control's PANIC. (ok, lines); a negative control is never ok."""
     panics = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
@@ -1287,12 +1429,19 @@ def phase_check(serial):
         return False, ["phase negative control %s: %s" % (PHASE_NEG, "failed as required" if shape else "NOT as required")] + panics[:2]
     m1, m2, m3 = (re.search(PHASE_LINE1, serial, re.M), re.search(PHASE_LINE2, serial, re.M),
                   re.search(PHASE_LINE3, serial, re.M))
+    if GC_DRIVER_PRODUCT and UNIT["end"][0] == "abort":
+        # The abort's end prints the flips line and no other phase line (runtime_x64.cc's abort report); its
+        # relation to the driver line is gc_driver_check's. A normal end's line here means the serial is not one.
+        if m1 is None or m2 is not None or m3 is not None:
+            return False, ["phase: abort end: wanted the flips line alone (flips %s, dispatch %s, rounds %s)" % tuple(
+                "absent" if m is None else "present" for m in (m1, m2, m3))] + panics[:2]
+        return not panics, [m1.group(0) + " (abort end: the flips line alone)"] + panics[:2]
     if m1 is None or m2 is None or m3 is None:
         return False, ["phase: no flips line, dispatch line or rounds line"] + panics[:2]
     flips, gen, cpus, flipped, lost = (int(m1.group(1), 16), int(m1.group(3), 16), int(m1.group(5), 16),
                                        int(m2.group(1), 16), int(m2.group(3), 16))
     rounds, racks, past, cpus3 = (int(m3.group(k), 16) for k in (1, 2, 3, 4))
-    ok = (not panics and flips >= PHASE_MIN_FLIPS and flips <= rounds <= gen <= flips + 1 and flipped > 0 and
+    ok = (not panics and flips >= PHASE_MIN_FLIPS and flips <= rounds <= gen <= flips + 1 and (flipped > 0 or PHASE_FLIPPER_CPU != 0) and
           racks > 0 and past == cpus == cpus3 and lost == 0)
     mr = re.search(PHASE_LINE_RUN, serial, re.M)
     if mr is None:
@@ -1300,6 +1449,10 @@ def phase_check(serial):
     armed, at_stop, at_call, mid, exited, pending, complete = (int(mr.group(k), 16) for k in range(1, 8))
     ok = (ok and armed == at_stop + at_call + mid + exited + pending and pending <= cpus and armed >= PHASE_MIN_ARMED and
           complete <= gen and (rounds == 0 or complete > 0) and mid >= PHASE_MIN_MID)
+    if PHASE_FLIPPER_CPU and flipped == 0:
+        # The flipper on another CPU: a one-thread unit runs through every flip and is resolved as a running
+        # thread (armed), never flipped at a dispatch. Some thread must still have been brought to a flip.
+        ok = ok and at_stop + at_call + mid + exited > 0
     mres = re.search(PHASE_LINE_RES, serial, re.M)
     if mres is None:
         return False, [m1.group(0), m2.group(0), m3.group(0), mr.group(0), "phase: no residue line"] + panics[:2]
@@ -1358,6 +1511,10 @@ def drive_check(serial):
     pol = re.search(r"^drive: policy (always|never|in-cycle)$", serial, re.M)
     m = re.search(DRIVE_LINE, serial, re.M)
     m2 = re.search(DRIVE_LINE2, serial, re.M)
+    if GC_DRIVER_PRODUCT and UNIT["end"][0] == "abort":
+        # The abort's end prints no drive report: absent as declared, and a policy or counts line is refused.
+        absent = pol is None and m is None and m2 is None
+        return absent, ["drive: abort end: no drive report (%s)" % ("absent, as declared" if absent else "a line present: FAILED")]
     if pol is None or pol.group(1) != DRIVE or m is None or m2 is None:
         return False, ["drive: no policy line for %s or no counts lines" % DRIVE]
     starts, stops, switch_ends = int(m.group(1), 16), int(m.group(2), 16), int(m.group(11), 16)
@@ -1422,11 +1579,18 @@ def drive_check(serial):
 # IST 1, a negative control).
 TRAP_IST1 = False
 
-# --mtrr-check, --mtrr-neg NAME, --mtrr-refuse: the RAM type check (see the docstring; build.sh
-# MTRR_NEG, MTRR_REFUSE).
+# --board-no-dma, --board-inv-time (with --board-check): the board check image built with
+# BOARD_DMA_TEST=0 (-bnodma: no DMA test screen) or BOARD_INV_TIME=1 (-binv: the four
+# invalidation timing lines after RESULT). Each run checks them against the knobs.txt
+# build.sh wrote into the image's directory.
+BOARD_NO_DMA = False
+BOARD_INV_TIME = False
+
+# --mtrr-check, --mtrr-neg NAME, --mtrr-report: the RAM type check (see the
+# docstring; build.sh MTRR_NEG, MTRR_REFUSE).
 MTRR_CHECK = False
 MTRR_NEG = None
-MTRR_REFUSE = False
+MTRR_REFUSE = True
 # --sidemap-neg short|norun (SIDEMAP_NEG): the -smneg1/-smneg2 image; its row is read from the serial (sidemap_x64.h).
 SIDEMAP_NEG = None
 MTRR_REPORT = ": would refuse (report only)"
@@ -1642,6 +1806,26 @@ def self_test():
             got, _ = unit_check(frames, errors, UNIT)
         print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
         ok = ok and got == want
+    # --phase-flipper-cpu: the placement line is taken in PhaseReport's sequence only with the knob, and the
+    # knob's own judge refuses a serial without it.
+    global PHASE_FLIPPER_CPU
+    was = PHASE_FLIPPER_CPU
+    place = "phase: flipper on CPU 1, flips made on CPUs mask 2, the unit's end on CPU 0\n"
+    rest = ("phase: flips 3 of 3, generation 3, CPUs at it 4 of 4\nphase: threads flipped at dispatch 0\n"
+            "phase: rounds ended 3\nphase: running armed 3\nphase: residue 0\nphase: queued lazy\n"
+            "phase: progress bound k 8\nEND")
+    for name, knob, line, want in (("placement line with the knob", 1, True, True),
+                                   ("no placement line with the knob", 1, False, False),
+                                   ("a placement line without the knob", 0, True, False),
+                                   ("no placement line, no knob", 0, False, True)):
+        PHASE_FLIPPER_CPU = knob
+        text = "marker clamp: lost 0\n" + (place if line else "") + rest
+        got = re.search(r"marker clamp: [^\n]*\s+" + phase_report_rows() + "END$", text) is not None
+        if knob:
+            got = got and phase_flipper_check(text)[0]
+        print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
+        ok = ok and got == want
+    PHASE_FLIPPER_CPU = was
     # --page-test 3: an AP's page fault inside the mapping range is left out
     # of the frames; one outside it still ends the run.
     lo, hi = 0xffff800040000000, 0xffff8000c0000000
@@ -1842,13 +2026,44 @@ def self_test():
         got = kvm_refusal(*a) is None
         print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
         ok = ok and got == want
+    global PHASE_COLOURS, MARKER_NEG
+    saved = (PHASE_COLOURS, MARKER_NEG)
+    tid_cases = [  # (name, marker image or PHASE_COLOURS drill, MARKER_NEG, the two (G, C), wanted)
+        ("tid: G+4, its colour", False, 0, ((0, 1), (4, 2)), True),
+        ("tid: G+3, the same colour (period 3)", False, 0, ((0, 1), (3, 1)), True),
+        ("tid: G+9, the same colour (period 3)", False, 0, ((0, 1), (9, 1)), True),
+        ("tid: G+1, its colour", False, 0, ((0, 1), (1, 2)), True),
+        ("tid: G+1, the next generation's colour (read across a flip)", False, 0, ((0, 1), (1, 4)), True),
+        ("tid: G+1, the wrong colour (G-1's)", False, 0, ((0, 1), (1, 1)), False),
+        ("tid: G+4, the wrong colour", False, 0, ((0, 1), (4, 1)), False),
+        ("tid: first line, the wrong colour", False, 0, ((0, 4), (4, 2)), False),
+        ("tid: G2 = G1", False, 0, ((4, 2), (4, 2)), False),
+        ("tid: G2 < G1", False, 0, ((4, 2), (3, 1)), False),
+        ("tid: two colours, G+2, the same colour", False, 12, ((0, 1), (2, 1)), True),
+        ("tid: two colours, G+3, colour 4", False, 12, ((0, 1), (3, 4)), False),
+        ("tid: PHASE_COLOURS drill, G+3, bit 46", True, 0, ((0, 1), (3, 4)), True),
+        ("tid: PHASE_COLOURS drill, G+4, bit 44 + 3 mod 2", True, 0, ((0, 1), (4, 2)), True),
+        ("tid: PHASE_COLOURS drill, G+3, the marker's colour", True, 0, ((0, 1), (3, 1)), False),
+    ]
+    for name, pc, mneg, gc, want in tid_cases:
+        PHASE_COLOURS, MARKER_NEG = pc, mneg
+        got = tid_test_check("".join("tid test: generation %x good %x\n" % x for x in gc))[0]
+        print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
+        ok = ok and got == want
+    for name, text in (("tid: one line", "tid test: generation 0 good 1\n"),
+                       ("tid: a malformed line", "tid test: generation 0 good 1\ntid test: generation 4\n")):
+        PHASE_COLOURS, MARKER_NEG = False, 0
+        got = tid_test_check(text)[0]
+        print("self-test: %s: %s" % (name, "ok" if not got else "WRONG"))
+        ok = ok and not got
+    PHASE_COLOURS, MARKER_NEG = saved
     print("self-test: %s" % ("PASS" if ok else "FAIL"))
     return ok
 
 
 def image_dir(isa, nic):
     """The directory of the image a run boots: --devmem's own, else the ISA's."""
-    return os.path.join(EFI, isa + ("-dom" if DOMAINS_ON else "") +
+    return os.path.join(EFI, isa + ("-dom" if DOMAINS_ON else "") + ("-domaudit" if DOM_ALLOC_AUDIT else "") +
                         ({0: "", 1: "-domtest", 2: "-domtest2", 3: "-domtest3", 4: "-domtest4", 5: "-domtest5", 6: "-domtest6", 7: "-domtest7"}[DOM_TEST]) +
                         ("-pairneg" if PAIR_NEG else "") + ("-frneg" if FR_NEG else "") +
                         ("-k7neg%d" % K7_NEG if K7_NEG else "") +
@@ -1872,6 +2087,8 @@ def image_dir(isa, nic):
                         {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST] +
                         ("-irblock" if IR_BLOCKING else "-irremap" if IR_TEST else "") +
                         ("-irap" if IR_TO_AP else "") + ("-irapneg" if IR_TO_AP_NEG else "") +
+                        ("-irtable" if IR_TABLE_TEST else "") +
+                        ("-irtableneg-" + IR_TABLE_NEG if IR_TABLE_NEG else "") +
                         ("-dmarneg-" + DMAR_NEG if DMAR_NEG else "") +
                         ("-allunits" if ALL_UNITS else "") +
                         ("-reginval" if REG_INVAL else "") +
@@ -1887,7 +2104,7 @@ def image_dir(isa, nic):
                         ({0: "", 1: "-pagetest", 2: "-pagetest2", 3: "-pagetest3"}[PAGE_TEST]) +
                         ({0: "", 1: "-frametest", 2: "-frametest2", 3: "-frametest3"}[FRAME_TEST]) +
                         ("-los" if LOS else "") + ("-lostest" if LOS_TEST else "") + ("-losneg-" + LOS_NEG if LOS_NEG else "") +
-                        ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") + ("-hbr0" if HEAP_ROUNDS0 else "") +
+                        ("-heaptest" if HEAP_TEST else "") + ("-heapneg-" + HEAP_NEG if HEAP_NEG else "") + ("-hbr0" if HEAP_ROUNDS0 else "") + ("-hbmix" if HEAP_BUDGET_MIX else "") +
                         ("-hrs" if HEAP_RUN_STORM else "") + ("-hrw" if HEAP_RELEASE_WAIT else "") + ("-htw" if HEAP_TAKE_WAIT else "") + ("-hsh" if HEAP_SAME_HINT else "") + {0: "", 1: "-hmr", 2: "-hmf"}[HEAP_MAXRUN] + ("-hrel" if HEAP_RELEASE else "") + ("-hdz" if HEAP_DIRTY_CHECK else "") + ("-hrace" if HEAP_RACE else "") + ("-bk%d" % BLOCK_KB if BLOCK_KB != 256 else "") +
                         K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
                         ("-statneg" if STAT_NEG else "") + ("-carveneg" if CARVE_NEG else "") + ({0: "", 1: "-permneg", 2: "-permneg2", 3: "-permneg3"}[FRAME_PERM_NEG]) + ("-heaptime" if HEAP_TIME else "") + ("-nozero" if STACK_NEG and not STACK_CACHE_NEG else "") + ("-nomem" if STACK_NEG_NOMEM else "") + ("-tablerefuse" if TABLE_REFUSE else "") + {"": "", "no_cas": "-nocas", "no_zero_cached": "-nozerocached"}[STACK_CACHE_NEG] +
@@ -1898,17 +2115,21 @@ def image_dir(isa, nic):
                         ({4: {"leak_stack": "-leakstack", "lose_range": "-loserange", "lose_res": "-loseres", "no_end_wait": "-noendwait", "slow_exit": "-slowexit",
                               "keep_no_zero": "-keepnozero", "keep_unmap": "-keepunmap", "keep_miscount": "-keepmiscount",
                               "cap_fail_keep": "-capfailkeep", "cap_count_tier1": "-capcounttier1", "reserve_cap": "-reservecap", "bump_floor": "-bumpfloor", "bump_floor_stack": "-bumpfloorstack"}.get(THREAD_NEG, "-nocommit"),
-                          5: {"charge_4x": "-charge4x", "charge_2x": "-charge2x"}.get(THREAD_NEG, "-nopreempt"),
+                          5: {"charge_4x": "-charge4x", "charge_2x": "-charge2x",
+                              "spawn_no_slice": "-spawnnoslice"}.get(THREAD_NEG, "-nopreempt"),
                           6: "-nocharge" if THREAD_NEG == "no_charge" else "-lagkept"}.get(THREAD_TEST, "-negr12")
                          if THREAD_NEG else "") +
                         ("-capnocheck" if HELD_CAP_NEG else "") +
                         ("-capcounttier1" if HELD_CAP_COUNT_NEG else "") +
                         {0: "", 1: "-timertest", 2: "-timertest2", 3: "-timertest3", 4: "-timertest4"}[TIMER_TEST] +
                         ("-tlneg" + TIMER_NEG.replace("_", "") if TIMER_NEG else "") +
+                        ("-tslack%d" % TIMER_SLACK if TIMER_SLACK else "") +
+                        {"": "", "w_doubled": "-ptnegwd", "block_with_permit": "-ptnegbp"}[PARK_TEST_NEG] +
                         ("-alarmtest" if ALARM_TEST else "") +
                         ("-alarmneg%d" % ALARM_NEG_N[ALARM_NEG] if ALARM_NEG else "") +
                         ("-alarmcap" if ALARM_CAP else "") +
                         ("-lapic" if TIMER_LAPIC else "") +
+                        ("-cpucap%d" % CPU_CAP if CPU_CAP else "") + ("-cpucapneg" if CPU_CAP_NEG else "") +
                         ("-smptest" if SMP_TEST else "") +
                         ("-smpparkrace" if SMP_PARK_RACE else "") +
                         ("-ustoptest%d" % UNIT_STOP_TEST if UNIT_STOP_TEST else "") +
@@ -1937,6 +2158,7 @@ def image_dir(isa, nic):
                         ("-dsplit" if DTIME_SPLIT else "") + ("-dsplitneg1" if DTIME_SPLIT_NEG else "") +
                         ("-ddepth" if DTIME_DEPTH else "") +
                         ("-dredrive" if DTIME_REDRIVE else "") + ("-dredriveneg1" if DTIME_REDRIVE_NEG else "") + ("-dplace" if DTIME_PLACE else "") +
+                        ("-dcause" if DTIME_CAUSE else "") + ("-dcauseneg1" if DTIME_CAUSE_NEG else "") +
                         ("-ddriver" if DTIME_DRIVER else "-dwake" if DTIME_WAKE else "") +
                         ("-ddriverneg1" if DTIME_DRIVER_NEG else "") +
                         ("-nouperms" if isa == "x64" and not UNIT_PERMS else "") +
@@ -1948,30 +2170,34 @@ def image_dir(isa, nic):
                         ("-rseqtest" if RSEQ_TEST else "") + {0: "", 1: "-rseqstorm", 2: "-rseqmech"}[RSEQ_STORM] + ("-rseqboard" if RSEQ_BOARD else "") +
                         ("-rseqneg-" + RSEQ_NEG if RSEQ_NEG else "") +
                         ("-colours" if COLOURS else "") + ("-colourneg%d" % COLOUR_NEG if COLOUR_NEG else "") + ("-afc" if ALLOC_FAST_COLOURS else "") + ("-afcslow" if ALLOC_FAST_COLOURS_NEG else "") +
+                        {"": "", "dom_wide": "-afcdw", "dom_unmasked": "-afcdu", "dom_noallow": "-afcdn"}[ALLOC_FAST_DOM_NEG] +
                         ("-healtest" if HEAL_TEST else "") + ("-healdrill" if HEAL_DRILL else "") +
                         ("-healfault%d" % HEAL_FAULT if HEAL_FAULT and HEAL_TEST else "") +
                         ("-healneg%d" % HEAL_NEG_RAW if HEAL_NEG_RAW else "") +
                         ("-kcolourtest%d" % KABI_COLOUR_TEST if KABI_COLOUR_TEST else "") +
                         ("-kcolourneg%d" % KABI_COLOUR_NEG if KABI_COLOUR_NEG else "") +
+                        ("-tidt" if TID_TEST else "") + ("-tidneg1" if TID_NEG else "") +
                         ("-irmneg1" if IRM_NEG else "") +
                         ("-bd5neg1" if BD5_NEG else "") + ("-idleneg1" if IDLE_NEG else "") +
                         ("-lvbrawtest" if LVB_RAW_TEST else "") +
-                        ("-phase-phasetest" if PHASE else "") + ("-phf%d" % PHASE_FLIPS if PHASE_FLIPS != 64 else "") +
-                        ("-phus%d" % PHASE_FLIP_US if PHASE_FLIP_US != 1000 else "") + ("-gcdrv" if GC_DRIVER else "") +
-                        ("-gcdrvneg1" if GC_DRIVER_NEG else "") + ("-phscale" if PHASE_SCALE else "") +
+                        (("-phase" if GC_DRIVER_PRODUCT else "-phase-phasetest") if PHASE else "") + ("-phf%d" % PHASE_FLIPS if PHASE_FLIPS != 64 else "") +
+                        ("-phus%d" % PHASE_FLIP_US if PHASE_FLIP_US != 1000 else "") +
+                        ("-phfcpu%d" % PHASE_FLIPPER_CPU if PHASE_FLIPPER_CPU else "") +
+                        ("-phscale" if PHASE_SCALE else "") +
                         ("-phrd%d" % PHASE_ROUND_DELAY_US if PHASE_ROUND_DELAY_US else "") + ("-pheager" if PHASE_EAGER else "") + ("-phc3a" if PHASE_C3A else "") + ("-phspin" if PHASE_SPIN else "") +
                         ("-phrf" if PHASE_RF else "") + ("-phrff%d" % PHASE_RF_FRAC if PHASE_RF and PHASE_RF_FRAC != 8 else "") +
                         ("-phrfb%d" % PHASE_RF_BURST_US if PHASE_RF_BURST_US and PHASE_RF_BURST_US != PHASE_FLIP_US else "") +
                         ("-phrfneg-" + PHASE_RF_NEG if PHASE_RF_NEG else "") +
                         ("-phaseneg-" + PHASE_NEG if PHASE_NEG else "") + ("-phcol" if PHASE_COLOURS else "") +
                         ("-phcolneg-" + PHASE_COLOURS_NEG if PHASE_COLOURS_NEG else "") +
-                        {0: "", 1: "-gcmarker", 2: "-gcmarkert"}[GC_MARKER_TEST] + ("-mkdomneg%d" % MARKER_DOM_NEG if MARKER_DOM_NEG else "") + ("-mdhold" if MARKER_DOM_HOLD else "") + ("-dcycneg%d" % DOM_CYCLE_NEG if DOM_CYCLE_NEG else "") + ("-rcl" if RECLAIM else "") + ("-frag" if FRAG_TRACE else "") + {0: "", 1: "-at", 2: "-at2"}[ALLTHREADS] + ("-atneg1" if ALLTHREADS_NEG else "") + ("-wcy" if WAIT_CYCLE else "") + ("-wtr" if WAIT_TAKE_REFUSE else "") + ("-mkneg%d" % MARKER_NEG if MARKER_NEG else "") + ("g%d" % MARKER_NEG18_GEN if MARKER_NEG18_GEN else "") + ("-mkcen" if MARKER_CENSUS else "") + ("-tamsgap%d" % MARKER_TAMS_GAP if MARKER_TAMS_GAP else "") + ("-tagp%d" % HEAL_TAG_PERIOD if HEAL_TAG_PERIOD else "") + ("-tagpneg1" if HEAL_TAG_NEG else "") + ("-twt" if MARK_TW_TIME else "") + ("-ccheck" if CLOSURE_CHECK else "") + ("-ccheckneg1" if CLOSURE_CHECK_NEG else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
+                        {0: "", 1: "-gcmarker", 2: "-gcmarkert"}[GC_MARKER_TEST] + ("-mkdomneg%d" % MARKER_DOM_NEG if MARKER_DOM_NEG else "") + ("-mdhold" if MARKER_DOM_HOLD else "") + ("-dcycneg%d" % DOM_CYCLE_NEG if DOM_CYCLE_NEG else "") + ("-rcl" if RECLAIM else "") + ("-frag" if FRAG_TRACE else "") + {0: "", 1: "-at", 2: "-at2"}[ALLTHREADS] + ("-atneg1" if ALLTHREADS_NEG else "") + ("-rclp" if RECLAIM_PRODUCT else "") + ("-gcdrvneg-" + GC_DRIVER_NEG if GC_DRIVER_NEG else "") + ("-gcdrvt-endmasked" if GC_DRIVER_END_MASKED else "") + ("-gcdrvt-permitheld" if GC_DRIVER_PERMIT_HELD else "") + ("-gcdrvt-emptylist" if GC_DRIVER_EMPTY_LIST else "") + ("-gcdrvt-unruninterior" if GC_DRIVER_UNRUN_INTERIOR else "") + ("-gcdrvt-unrunreal" if GC_DRIVER_UNRUN_REAL else "") + ("-awfc" if ALLOC_WAIT_FORCE_CAPPED else "") + ("-awsc" if ALLOC_WAIT_SETTLE_CHECK else "") + ("-awew" if ALLOC_WAIT_EARLY_WAKE else "") + ("-mkneg%d" % MARKER_NEG if MARKER_NEG else "") + ("g%d" % MARKER_NEG18_GEN if MARKER_NEG18_GEN else "") + ("-mkcen" if MARKER_CENSUS else "") + ("-tamsgap%d" % MARKER_TAMS_GAP if MARKER_TAMS_GAP else "") + ("-tagp%d" % HEAL_TAG_PERIOD if HEAL_TAG_PERIOD else "") + ("-tagpneg1" if HEAL_TAG_NEG else "") + ("-twt" if MARK_TW_TIME else "") + ("-ccheck" if CLOSURE_CHECK else "") + ("-ccheckneg1" if CLOSURE_CHECK_NEG else "") + ("-gclpneg" if GC_LOADPASS_NEG else "") +
                         ("-gclmneg" if GC_LOADMAPS_NEG else "") + ("-loadbumpneg" if LOAD_BUMP_NEG else "") + ("-loadbumpidneg" if LOAD_BUMP_ID_NEG else "") + {None: "", "identity": "-uroneg", "window": "-uronegw", "text": "-uronegt"}[UNIT_RO_NEG] + ("-domgcbumpneg" if DOMGC_BUMP_NEG else "") + ("-nodomneg26" if KABI_NODOM_NEG else "") +
                         ("-pairsuse" if GC_PAIRS_USE_TEST else "") +
                         ("-msneg%d" % MS_NEG if MS_NEG else "") + ("-mstest%d" % MS_TEST if MS_TEST else "") +
                         ({"short": "-smneg1", "norun": "-smneg2"}.get(SIDEMAP_NEG, "")) + ("-trapist1" if TRAP_IST1 else "") +
                         {None: "", "force": "-mtrrforce", "uc_ram": "-mtrrucram", "pat_ram": "-mtrrpatram"}[MTRR_NEG] +
-                        ("-mtrrrefuse" if MTRR_REFUSE else ""))  # last, as in build.sh
+                        ("" if MTRR_REFUSE else "-mtrrreport") +  # last but the board's, as in build.sh
+                        ("-bnodma" if BOARD_NO_DMA else "") + ("-binv" if BOARD_INV_TIME else ""))
 
 
 # --snoop-control: intel-iommu reports Snoop Control (ECAP.SC), so the stub sets
@@ -2145,7 +2371,8 @@ GC_MARKER_TEST = 0  # 1 --gc-marker-test, 2 --gc-marker-image
 # reads its PANIC line, if any.
 MARKER_NEG = 0
 # --marker-dom-neg N (with --gc-marker-image, --domains and --colours; -mkdomnegN): the marker's
-# domain-side negative controls (build.sh MARKER_DOM_NEG: 1 stale_start, 2 interior, 3 no_zero, 4 skip_live, 5 null_live, 6 start_ahead).
+# domain-side negative controls (build.sh MARKER_DOM_NEG: 1 stale_start, 2 interior, 3 no_zero, 4 skip_live, 5 null_live, 6 start_ahead,
+# 7 no_frame_pairs, 8 plain_begin).
 MARKER_DOM_NEG = 0
 # --marker-dom-hold (with --gc-marker-image, --domains and --colours; -mdhold): build.sh MARKER_DOM_HOLD=1.
 MARKER_DOM_HOLD = 0
@@ -2180,18 +2407,84 @@ ALLTHREADS_NEG = False
 # --reclaim (with --gc-marker-image and --gc-verify): GC_RECLAIM_TEST=1's image (-rcl; build.sh,
 # stub/reclaim_x64.h): its "reclaim:" report line must show released groups > 0 and no oracle veto.
 RECLAIM = False
+# --reclaim-product (with --phase, --gc-marker-image and --colours, not --gc-verify or --reclaim): GC_RECLAIM=1's
+# image (-rclp; build.sh, stub/reclaim_x64.h): the flipper releases the armed lists. Its lines follow
+# "reclaim: cycles": "reclaim: released by the driver:" and "heap: rescans". Without DOMAINS the driver
+# must release (lists and groups > 0, the groups equal to the end line's, nothing refused) and no search
+# may be refused at the rescan cap; with DOMAINS it must release nothing and count each armed list
+# refused (pair coverage, or held victim under --marker-dom-hold). No "release: rounds" line may appear.
+# --reclaim-product-quiet (with --reclaim-product): a unit whose live set is constant (lvbloop): also no refused
+# cycle, no search that found no group or window, and no refused run window.
+RECLAIM_PRODUCT = False
+RECLAIM_PRODUCT_QUIET = False
+# --alloc-waits (with --reclaim-product): a unit whose allocations are refused: its "wait:" line must show waits > 0,
+# every wake by a settle, and no thread still waiting.
+ALLOC_WAITS = False
+# --alloc-wait-force-capped (with --reclaim-product): ALLOC_WAIT_FORCE_CAPPED=1's image (-awfc; build.sh): the first retry's
+# refusal reads as refused at the rescan cap.
+ALLOC_WAIT_FORCE_CAPPED = False
+# --alloc-wait-settle-check (with --reclaim-product): ALLOC_WAIT_SETTLE_CHECK=1's image (-awsc; build.sh): a settle wake whose
+# generation is not settled under reclaim's lock PANICs, so the row fails on that PANIC.
+ALLOC_WAIT_SETTLE_CHECK = False
+# --alloc-wait-early-wake (with --reclaim-product): ALLOC_WAIT_EARLY_WAKE=1's image (-awew; build.sh): each wait is woken
+# once before its generation settles, so its "wait:" line must show waits > 0 and more wakes than settle wakes.
+ALLOC_WAIT_EARLY_WAKE = False
+# --alloc-retakes (with --reclaim-product): a unit in which another CPU's block take gets a group the flipper released:
+# its "reclaim: retakes" line must show retakes and retakes by another CPU each >= 1, and every take in the release's
+# generation checked (the heal's TAMS armed, as the release follows it) and young from the group's start. Whether a
+# same-generation take happened at all (same generation >= 1) is printed, not judged.
+ALLOC_RETAKES = False
+# --gc-driver-product (with --reclaim-product, which needs it): GC_RECLAIM's collection driver (stub/gc_driver_x64.cc), the
+# image's one flipper, so the image has no -phasetest. After the wait line, ReclaimReport prints exactly one end label
+# ("driver: ack" at an exit, "driver: no ack (abort path)" at an abort; "driver: no ack (end masked)" under
+# --gc-driver-end-masked) and right after it the driver line. Checked on every end: cycles == taken + held, taken + coalesced +
+# pending == the raises (pace + heap + domain + frame), wakes remote <= taken + pending (the request's 0 -> 1 edges), the phase
+# line's "of K" == cycles, and its flips == cycles after the ack, cycles or one fewer otherwise (a cycle counted before its flip).
+# --gc-driver-remote-wakes adds wakes remote >= 1. --gc-driver-neg-no-pace: GC_DRIVER_NEG=no_pace's image (-gcdrvneg-no_pace):
+# raises pace 0, raises heap >= 1 and waits >= 1 (the backstop alone carried the unit). --gc-driver-neg-refuse:
+# GC_DRIVER_NEG=refuse's image (-gcdrvneg-refuse): exactly one PANIC, the driver's refusal. The row never reaches the unit's
+# end, so it is judged by that PANIC alone, and PASSes on exactly it.
+# --gc-driver-end-masked: GC_DRIVER_TEST=end_masked's image (-gcdrvt-endmasked). --gc-driver-permit-held:
+# GC_DRIVER_TEST=permit_held's image (-gcdrvt-permitheld; the blocks entered holding a permit), judged as the image P.
+# --gc-driver-empty-list: GC_DRIVER_TEST=empty_list's image (-gcdrvt-emptylist; every mark end keeps a list pending),
+# judged as the image P, except that without DOMAINS the released groups may be 0 (empty lists can fill every slot).
+# --gc-driver-neg-unrun-child: GC_DRIVER_NEG=unrun_child's image (-gcdrvneg-unrun_child; each mark end with a dead candidate
+# group tests one more word, an unmarked old object's base, as a never-run child's): no list released, refused (unrun child)
+# >= 1, and its "reclaim: unrun-child test words" line >= 1. --gc-driver-unrun-interior: GC_DRIVER_TEST=unrun_interior's
+# image (-gcdrvt-unruninterior; that object's header address instead, a word in S that is no base): judged as the image P,
+# plus refused (unrun child) 0 and test words >= 1 (with --reclaim-product-quiet, refused cycles 0: no gate word moved).
+# --gc-driver-unrun-real: GC_DRIVER_TEST=unrun_real's image (-gcdrvt-unrunreal; the first program spawn is held unqueued, a
+# never-run child, its saved r9 an unmarked old object's base at each mark end until one decides): judged as the image P
+# (groups may be 0), plus refused (unrun child) >= 1, test words >= 1, a decided cycle on path 4 (refused for the child)
+# and the hold released at least two generations later; no decided cycle is a FAIL marked VOID. --unrun-data: refused
+# (unrun child) is data on this row. Otherwise every row FAILs on refused (unrun child) > 0.
+GC_DRIVER_PRODUCT = False
+GC_DRIVER_REMOTE_WAKES = False
+GC_DRIVER_NEG = None
+GC_DRIVER_END_MASKED = False
+GC_DRIVER_PERMIT_HELD = False
+GC_DRIVER_EMPTY_LIST = False
+GC_DRIVER_UNRUN_INTERIOR = False
+GC_DRIVER_UNRUN_REAL = False
+UNRUN_DATA = False
+DRIVER_LINE = (r"^driver: raises pace ([0-9a-f]+), heap ([0-9a-f]+), domain ([0-9a-f]+), frame ([0-9a-f]+); coalesced ([0-9a-f]+), "
+               r"pending ([0-9a-f]+), taken ([0-9a-f]+), held ([0-9a-f]+), cycles ([0-9a-f]+), wakes remote ([0-9a-f]+); "
+               r"rate ([0-9a-f]+) B/ms, release ([0-9a-f]+) ms, live ([0-9a-f]+), room min ([0-9a-f]+), waiters dropped ([0-9a-f]+)$")
+DRIVER_LABEL = r"^driver: (ack|no ack \(end masked\)|no ack \(abort path\))$"
+DRIVER_REFUSE_PANIC = "driver: a refusal on the driver thread (it never waits)"
 # --frag-trace (with --reclaim): FRAG_TRACE=1's image (-frag; build.sh, stub/reclaim_x64.cc): report-only "frag:"
 # lines on S's free groups for runs.
 FRAG_TRACE = False
-# --wait-cycle (with --reclaim and --park-bound): WAIT_CYCLE=1's image (-wcy; build.sh, stub/thread_x64.cc):
-# a refused allocation waits for a completed cycle; its "reclaim: waits" line follows the reclaim report.
-WAIT_CYCLE = False
-# --wait-take-refuse (with --wait-cycle): WAIT_TAKE_REFUSE=1's image (-wtr): one refused block take, the retake row.
-WAIT_TAKE_REFUSE = False
 # --alloc-fast-colours (with --colours, not with --gc-verify*): the ALLOC_FAST_COLOURS=1 image (-afc, build.sh);
-# --alloc-fast-colours-neg slow (with it): ALLOC_FAST_COLOURS_NEG=slow (-afcslow).
+# --alloc-fast-colours-neg slow (with it): ALLOC_FAST_COLOURS_NEG=slow (-afcslow); dom_wide / dom_unmasked (with
+# --domains): the DOMAINS allowance test's widened window, masked (-afcdw) or not (-afcdu, its NEG); dom_noallow
+# (-afcdn): no allowance test at all.
+# --dom-alloc-audit (with --domains): DOM_ALLOC_AUDIT=1 (-domaudit): DomAllocReport's `over-bumps N`, judged 0,
+# or > 0 under --alloc-fast-colours-neg dom_unmasked or dom_noallow.
 ALLOC_FAST_COLOURS = False
 ALLOC_FAST_COLOURS_NEG = False
+ALLOC_FAST_DOM_NEG = ""
+DOM_ALLOC_AUDIT = False
 GC_LOADPASS_NEG = False
 GC_LOADMAPS_NEG = False
 LOAD_BUMP_NEG = False  # --load-bump-neg (LOAD_BUMP_NEG=refuse): the -loadbumpneg image, with --unit-refused
@@ -3187,6 +3480,7 @@ def nic_check(serial, nic, cm):
         # start and done lines, are ir_test_check's; none may come elsewhere.
         serial = re.sub(r"^irq remap selftest: start$.*?^irq remap selftest: done, [^\n]*$", "",
                         serial, flags=re.M | re.S)
+        serial = ir_table_strip(serial)
         if IR_TO_AP:
             # Entry 2's lines (its own rows, after the banner); ir_test_check's.
             serial = re.sub(r"^dmar: GSTS [^\n]*\ndmar: IRTE 2: [^\n]*\n", "", serial, flags=re.M)
@@ -3376,7 +3670,52 @@ def package_ok(text):
             [int(i, 16) for i, _, _ in words] == list(range(9)))
 
 
-def board_check(serial, nic):
+def board_knobs(img_dir):
+    """The image's board check knobs (build.sh writes knobs.txt as it builds the image):
+    {"KRAKEN_BOARD_DMA_TEST": "0", ...}, or None if the file is missing, says none, or
+    lacks BOARD_DMA_TEST or BOARD_INV_TIME."""
+    try:
+        lines = open(os.path.join(img_dir, "knobs.txt")).read().split()
+    except OSError:
+        return None
+    knobs = dict(l.split("=", 1) for l in lines if "=" in l)
+    if "KRAKEN_BOARD_DMA_TEST" not in knobs or "KRAKEN_BOARD_INV_TIME" not in knobs:
+        return None
+    return knobs
+
+
+def board_smp_verdict(serial, smp_ok):
+    """The smp verdict of a board check run: the check halts on the boot CPU before
+    the others join, so no join line is wanted, but only if the summary reached its
+    RESULT line (exactly once); a run that never got there still FAILs."""
+    return smp_ok or len(re.findall(r"^I18 RESULT: ", serial, re.M)) == 1
+
+
+def inv_time_check(serial, nic):
+    """BOARD_INV_TIME=1's lines (board_check_x64.cc, TimeInvalidations): (ok, lines).
+    After a PASS, T1-T4 once each, in order, the medians above 0 and the report
+    deltas those of 2 x 1024 invalidations (the queue counts what was asked for: 1024
+    each; the registers count what the unit did: 2048 in all, at least 1024 coarser);
+    after the refusal (board-shared), only "T0 not run: RESULT not PASS"."""
+    lines = [l.rstrip() for l in re.findall(r"^T\d+ .*$", serial, re.M)]
+    if nic == "board-shared":
+        return lines == ["T0  not run: RESULT not PASS"], lines
+    if [l.split()[0] for l in lines] != ["T1", "T2", "T3", "T4"]:
+        return False, lines
+    m1 = re.match(r"^T1  unit / path / CAP\.PSI / MAMV / invariant TSC: [0-9a-f]{8} / (QI|register) / [01] / \d+ / [01]$",
+                  lines[0])
+    meds = [re.match(r"^T[23]  [PD] n=1024 ticks med/p99/max: (\d+) / (\d+) / (\d+)  ns: \d+ / \d+ / \d+$", l)
+            for l in lines[1:3]]
+    m4 = re.match(r"^T4  report deltas page / coarser: (\d+) / (\d+)$", lines[3])
+    if m1 is None or None in meds or m4 is None:
+        return False, lines
+    dp, dc = int(m4.group(1)), int(m4.group(2))
+    arm = (dp, dc) == (1024, 1024) if m1.group(1) == "QI" else (dp + dc == 2048 and dc >= 1024)
+    ordered = all(0 < int(m.group(1)) <= int(m.group(2)) <= int(m.group(3)) for m in meds)
+    return arm and ordered, lines
+
+
+def board_check(serial, nic, knobs=None):
     """The board check's summary (stub/board_check_x64.cc): (ok, its lines).
     Every line I1-I18 once, in order; then for "board-shared" the refusal
     at I6 with translation off, for "board-separate" PASS with translation
@@ -3403,23 +3742,35 @@ def board_check(serial, nic):
                     text, re.M) is not None and
           re.search(r"^A14 phase A: done, nothing written$", text, re.M) is not None and
           re.search(r"^KRAKEN BOARD IOMMU CHECK  firmware IA32_PAT [0-9a-f]{16}$", text, re.M) is not None and
-          re.search(r"next screen in 01 s", serial) is not None and dma == list(range(1, 18)))
+          re.search(r"next screen in 01 s", serial) is not None and
+          (dma == list(range(1, 18)) if knobs is None or knobs["KRAKEN_BOARD_DMA_TEST"] == "1" else
+           # BOARD_DMA_TEST=0: no DMA test screen, and no countdown before it (the
+           # read-outs' countdown, A14, is the only one).
+           dma == [] and serial.count("next screen in 01 s") == 1))
+    # The DMA test screen's lines are wanted only if the image runs it.
+    dma_on = knobs is None or knobs["KRAKEN_BOARD_DMA_TEST"] == "1"
+    if knobs is not None and knobs["KRAKEN_BOARD_INV_TIME"] == "1":
+        inv_ok, inv_lines = inv_time_check(serial, nic)
+        ok = ok and inv_ok
+        lines = lines + inv_lines
+    elif re.search(r"^T\d+ ", serial, re.M):
+        ok = False  # T lines from an image whose knobs say BOARD_INV_TIME=0
     if nic == "board-shared":
         ok = ok and "SAME AS DISPLAY: not enabled" in text and \
             re.search(r"^I12 .* translation off$", text, re.M) is not None and \
             re.search(r"^I18 RESULT: FAIL at I6: the function shares the display's unit$",
-                      text, re.M) is not None and \
+                      text, re.M) is not None and (not dma_on or \
             re.search(r"^C10 C-RESULT: NOT RUN at C2: the IOMMU check set up no unit$",
                       text, re.M) is not None and \
             re.search(r"^C14 M-RESULT: NOT RUN: the first part did not run$", text, re.M) is not None and \
-            re.search(r"^C17 R-RESULT: NOT RUN: the parts before did not run$", text, re.M) is not None
+            re.search(r"^C17 R-RESULT: NOT RUN: the parts before did not run$", text, re.M) is not None)
     else:
         # C12's numbers are decimal: type 33, a Command Completion Event
         # (xHCI 6.4.2.2), code 1 success.
         ok = ok and re.search(r"^I12 .* translation ON$", text, re.M) is not None and \
             re.search(r"^I13 .*: 0007 / 1$", text, re.M) is not None and \
             re.search(r"^I16 faults / first \(hi lo\): 0$", text, re.M) is not None and \
-            re.search(r"^I18 RESULT: PASS$", text, re.M) is not None and \
+            re.search(r"^I18 RESULT: PASS$", text, re.M) is not None and (not dma_on or \
             re.search(r"^C2  context entry \(domain 2, empty\): made$", text, re.M) is not None and \
             re.search(r"^C9  first xHCI fault: [0-9a-f]{12} read reason [0-9a-f]{2} \((?:segment table|"
                       r"command ring|context array|event ring)\)$", text, re.M) is not None and \
@@ -3437,7 +3788,7 @@ def board_check(serial, nic):
             re.search(r"^C16 event ring read-only: first xHCI fault / event: [0-9a-f]{12} write "
                       r"reason 05 \(event ring\) / not written$", text, re.M) is not None and \
             re.search(r"^C17 R-RESULT: PASS: read-only DMA worked, and a write to it was blocked$",
-                      text, re.M) is not None
+                      text, re.M) is not None)
     return ok, lines
 
 
@@ -3684,6 +4035,65 @@ IR_TEST_CHECKS = [
     "edu through entry 1 again: delivered, no fault",
 ]
 IR_TEST_FAULTS = [(0x26, 0), (0x22, 0xFF), (0x21, 0x100), (0x20, 0)]
+# --ir-table-test (with --ir-test): the IR_TABLE_TEST=1 image (-irtable), the
+# remapping table's rows after the self-test's (stub/ir_selftest_x64.h).
+IR_TABLE_TEST = False
+# --ir-table-neg no_reuse|halt|no_sid (with --ir-table-test): IR_TABLE_NEG's
+# image (-irtableneg-<name>), a negative control that must FAIL.
+IR_TABLE_NEG = None
+IR_TABLE_NEGS = ("no_reuse", "halt", "no_sid")
+IR_TABLE_CHECKS = ["churn: every cycle given, delivered, no fault",
+                   "full: every free entry given once, then one refusal",
+                   "stale: entry taken again, edu's re-target refused, the entry unchanged"]
+# The table rows' region, and the lines their takes print (DmarRemapInterrupt's
+# GSTS and IRTE lines, and the full table's refusal): ir_table_check's.
+IR_TABLE_REGION = r"^irq remap table test: start$.*?^irq remap table test: done, [^\n]*$"
+IR_TABLE_FULL = (r"^dmar: refused: the interrupt remapping table of the unit covering "
+                 r"[0-9a-f]+:[0-9a-f]+\.[0-7] is full \(256 entries present\): no interrupt given$")
+
+
+def ir_table_strip(serial):
+    """The serial without the table rows' region (IR_TABLE_TEST)."""
+    return re.sub(IR_TABLE_REGION, "", serial, flags=re.M | re.S) if IR_TABLE_TEST else serial
+
+
+def ir_table_check(serial):
+    """The IR_TABLE_TEST rows: (ok, the lines). Counts are hex (DisplayUint64)."""
+    m = re.search(IR_TABLE_REGION, serial, re.M | re.S)
+    region = m.group(0) if m else ""
+    lines = re.findall(r"^irq remap table test: [^\n]*$", region, re.M)
+    tests = [l[len("irq remap table test: "):] for l in lines if l.endswith((": ok", ": BAD"))]
+    pre = [int(x, 16) for x in re.findall(r"^irq remap table test: (?:churn|full|stale): entries present "
+                                          r"before: ([0-9a-f]+)$", region, re.M)]
+    churn = re.findall(r"^irq remap table test: churn ([0-9a-f]+): given ([0-9a-f]+), delivered "
+                       r"([0-9a-f]+), refused ([0-9a-f]+)$", region, re.M)
+    full = re.findall(r"^irq remap table test: full: given ([0-9a-f]+), refused ([0-9a-f]+)$", region, re.M)
+    refusals = re.findall(IR_TABLE_FULL, region, re.M)
+    stale = re.findall(r"^irq remap table test: stale: edu's entry ([0-9a-f]+)$", region, re.M)
+    taken = re.findall(r"^irq remap table test: stale: the handed-out function's entry ([0-9a-f]+)$",
+                       region, re.M)
+    bad = []
+    if not m:
+        bad.append("no table region (start and done lines)")
+    if tests != [c + ": ok" for c in IR_TABLE_CHECKS]:
+        bad.append("rows not all ok, in order")
+    if len(pre) != 3 or pre[:2] != [2, 1]:
+        bad.append("entries present before the rows %s, expected 2 (churn), 1 (full), then stale's" % pre)
+    if churn != [("12c", "12c", "12c", "0")]:
+        bad.append("churn line %s" % churn)
+    if len(pre) >= 2 and [(int(g, 16), int(r, 16)) for g, r in full] != [(256 - pre[1], 1)]:
+        bad.append("full line %s, expected given %x, refused 1" % (full, 256 - pre[1]))
+    if len(refusals) != 1:
+        bad.append("full-table refusal lines %d, expected 1" % len(refusals))
+    if len(stale) != 1 or stale != taken:
+        bad.append("stale: edu's entry %s, the handed-out function's %s" % (stale, taken))
+    if "irq remap table test: done, failures 0" not in lines:
+        bad.append("table test done line not failures 0")
+    out = lines + refusals + ["WRONG: " + b for b in bad]
+    if IR_TABLE_NEG:
+        out.append("table negative control %s: %s" % (IR_TABLE_NEG, "failed as required" if bad else
+                                                       "NOT as required"))
+    return not bad, out
 # Set by --ir-test-blocking: the IR_SELFTEST=3 image (with DMAR_ALL_UNITS=1).
 IR_BLOCKING = False
 # Its checks, in order, and its interrupt faults; its DMA faults (one or
@@ -3820,6 +4230,7 @@ def quiesce_check(serial, required=0):
 
 def ir_test_check(serial):
     """The IR_SELFTEST image's lines: (ok, the lines)."""
+    serial = ir_table_strip(serial)
     lines = re.findall(r"^(?:irq remap selftest: [^\n]*|dmar: fault: [^\n]*|"
                        r"dmar: IRTE [^\n]*)$", serial, re.M)
     tests = [l[len("irq remap selftest: "):] for l in lines
@@ -3940,6 +4351,16 @@ COLOUR_NEG = 0  # 1: alloc0, 2: handle, 3: alloc_bad
 IRM_NEG = False
 KABI_COLOUR_TEST = 0
 KABI_COLOUR_NEG = 0
+# --tid-test (with --colours and --phase: TID_TEST=1, -tidt): exactly two "tid test: generation G good C"
+# lines (one per scc_rt_alloc_tcb; runtime/efi/units/lvb/tideq spawns once before its rounds and once after), the
+# second at a later generation, so a flip lies between them, each at its generation's good colour (tid_colour_of;
+# or the next generation's, read across a flip). --tid-neg (with
+# --colours: TID_NEG=coloured, -tidneg1): ThreadIds take their thread's good colour; with
+# --kabi-colour-test 1 exactly KABI_TID_CHECKS must FAIL.
+TID_TEST = False
+TID_NEG = False
+KABI_TID_CHECKS = ("main's ThreadId carries no colour", "main's ThreadId is its TCB's self word",
+                   "slot 1 (alloc_tcb) returns a ThreadId with no colour")
 # --colour1-floor N: the least colour1 count a run must reach (default 1).
 COLOUR1_FLOOR = 1
 # --bd5-neg (BD5_NEG=stale, -bd5neg1) and --idle-neg (IDLE_NEG=fs, -idleneg1):
@@ -3965,6 +4386,12 @@ def kabi_colour_check(serial):
     if KABI_COLOUR_NEG:
         ok = (len(done) == 1 and not done[0].endswith(" 0") and failed != [] and
               all(("slot %d " % KABI_COLOUR_NEG) in l for l in failed))
+    elif TID_NEG:
+        def tid(l):
+            return any(l.startswith("kabi colour selftest: " + c) for c in KABI_TID_CHECKS)
+        ok = (len(done) == 1 and done[0] == "kabi colour selftest: done, failures %x" % len(failed) and
+              all(tid(l) for l in failed) and
+              all(any(l.startswith("kabi colour selftest: " + c) for l in failed) for c in KABI_TID_CHECKS))
     else:
         ok = len(done) == 1 and done[0].endswith(" 0") and failed == [] and len(lines) >= 13
     if KABI_COLOUR_TEST == 2:
@@ -3989,6 +4416,96 @@ def hedge_test_check(serial):
         HEDGE_TEST_END[HEDGE_TEST][1], re.escape(HEDGE_TEST_FAULT[HEDGE_TEST])), serial, re.M)
     ok = lines == ["hedge selftest: " + HEDGE_TEST_SAY[HEDGE_TEST]] and fault is not None
     return ok, lines + [fault.group(0) if fault else "fault line MISSING"]
+
+
+def tid_colour_of(gen):
+    """Generation gen's good colour as the tid line prints it (the colour bit >> 44). The marker's image
+    (GC_MARKER_TEST=2): bit 44 + gen mod 3 (marker_heal_x64.cc, MarkHealColourOf; mod 2 under
+    MARKER_NEG=two_colours); the PHASE_COLOURS drill: bit 46 at gen mod 4 = 3, else bit 44 + (gen - gen / 4)
+    mod 2 (phase_colour_x64.cc, PhaseColourOf). Generation 0's is the boot colour, bit 44, in both."""
+    if PHASE_COLOURS:
+        return 1 << (2 if gen % 4 == 3 else (gen - gen // 4) % 2)
+    return 1 << (gen % (2 if MARKER_NEG == 12 else 3))
+
+
+def tid_test_check(serial):
+    """The TID_TEST image's lines (stub/thread_x64.cc, SccRtAllocTcb): exactly two, the second at a
+    later generation than the first, and each line's good colour its generation's (tid_colour_of) or,
+    since the line reads the generation before the colour and a flip publishes the next colour before
+    it stores the next generation, the next generation's. The colours have period 3 (or 4, 2), so two
+    lines a multiple of it apart carry one colour: equal colours are not a failure. (ok, the lines)."""
+    lines = re.findall(r"^tid test: [^\n]*$", serial, re.M)
+    m = [re.match(r"^tid test: generation ([0-9a-f]+) good ([0-9a-f]+)$", l) for l in lines]
+    if len(m) != 2 or None in m:
+        return False, lines
+    gc = [(int(x.group(1), 16), int(x.group(2), 16)) for x in m]
+    ok = gc[1][0] > gc[0][0] and all(c in (tid_colour_of(g), tid_colour_of(g + 1)) for g, c in gc)
+    return ok, lines + ["tid test: generation %x good %x, %s (wanted %x or %x)" % (
+        g, c, "ok" if c in (tid_colour_of(g), tid_colour_of(g + 1)) else "WRONG", tid_colour_of(g),
+        tid_colour_of(g + 1)) for g, c in gc]
+
+
+# --cas-unit casx2|casflip (x64, with --phase; the units in units/lvb, README.md): the unit's own rows, judged from the
+# serial. casx2 (with --unit-end exit:7): FAILED on status 4, 5 or 6 (a cas failed) or any PANIC; VOID (exit 3, to be
+# run again) on a status below 4 (no worker ran), on fewer than 0x10 flips, on "CPUs at it K of K" other than --smp, or
+# on other than one exit line; else ok. casflip (with --marker-neg 10, --tid-test and --unit-end exit:3): VOID unless
+# its preconditions hold: flips, raises and cycles >= 1 ("flips"); two tid lines, the first at generation 0 and the
+# second at the phase line's ("tid lines"); that generation not a multiple of 3, else the second spawn's colour is the
+# first's ("generation"); recoloured fields 0 ("recoloured"); heal calls >= 1 ("heal"). Then ok on one exit line with
+# status 3 and no PANIC, else FAILED. A VOID run is never
+# a PASS: its other checks are printed, and the run exits 3 whatever they say.
+CAS_UNIT = None
+CAS_UNIT_VOID = False
+
+
+def cas_unit_check(serial):
+    """--cas-unit's verdict: (state "ok", "VOID" or "FAILED", the lines)."""
+    def last(rx, grp=1):
+        v = None
+        for m in re.finditer(rx, serial, re.M):
+            v = int(m.group(grp), 16)
+        return v
+    st = [int(x, 16) for x in re.findall(r"^scc_rt_exit_process: status ([0-9a-f]+)$", serial, re.M)]
+    panic = len(re.findall(r"PANIC", serial))
+    flips = last(PHASE_LINE1)
+    gen = last(PHASE_LINE1, 3)
+    if CAS_UNIT == "casx2":
+        cpus = [(int(m.group(4), 16), int(m.group(5), 16)) for m in re.finditer(PHASE_LINE1, serial, re.M)][-1:]
+        status = st[-1] if st else None
+        if (status is not None and 4 <= status <= 6) or panic:
+            state = "FAILED"
+        elif (status is None or status < 4 or len(st) != 1 or flips is None or flips < 0x10 or
+              cpus != [(X64_CPUS, X64_CPUS)]):
+            state = "VOID"
+        else:
+            state = "ok"
+        return state, ["casx2: status %s (7: no cas failed; 4-6: a cas failed; below 4: no worker ran), exits %d, "
+                       "PANICs %d, flips %s (floor 10), CPUs at it %s (--smp %d)"
+                       % ("-" if status is None else "%x" % status, len(st), panic, "-" if flips is None else "%x" % flips,
+                          " of ".join("%x" % c for c in cpus[0]) if cpus else "-", X64_CPUS)]
+    raises = last(r"^driver: raises pace ([0-9a-f]+),")
+    cycles = last(r"^reclaim: cycles ([0-9a-f]+) ")
+    tid = [(int(a, 16), int(b, 16)) for a, b in
+           re.findall(r"^tid test: generation ([0-9a-f]+) good ([0-9a-f]+)$", serial, re.M)]
+    heal = last(r"^marker heal:.*\bheal calls ([0-9a-f]+)")
+    recol = last(r"^marker heal:.*\brecoloured fields ([0-9a-f]+)")
+    pre = {"flips": all(v is not None and v >= 1 for v in (flips, raises, cycles)),
+           "tid lines": len(tid) == 2 and tid[0][0] == 0 and gen is not None and tid[1][0] == gen,
+           "generation": gen is not None and gen % 3 != 0,
+           "recoloured": recol == 0,
+           "heal": heal is not None and heal >= 1}
+    missed = [k for k, v in pre.items() if not v]
+    if missed:
+        state = "VOID"
+    elif len(st) == 1 and st[0] == 3 and panic == 0:
+        state = "ok"
+    else:
+        state = "FAILED"
+    h = lambda v: "-" if v is None else "%x" % v
+    return state, ["casflip: status %s (3: both cas succeeded), exits %d, PANICs %d; flips %s, raises %s, cycles %s, "
+                   "generation %s, tid [%s], heal calls %s, recoloured fields %s; preconditions missed: %s"
+                   % (",".join("%x" % v for v in st) or "-", len(st), panic, h(flips), h(raises), h(cycles), h(gen),
+                      "; ".join("%x %x" % t for t in tid), h(heal), h(recol), ", ".join(missed) or "none")]
 
 
 def unpark_test_check(serial):
@@ -4969,7 +5486,7 @@ def domains_check(serial):
 # --thread-neg: its THREAD_NEG variant (2: skip_r12, which must fail; 4: no_commit,
 # which must end in the trap line THREAD_NEG4_LINES and so passes, or 4 leak_stack /
 # lose_range / lose_res / no_end_wait, which must FAIL exactly the stack check; 5: no_preempt, which must fail:
-# the spinner keeps the CPU).
+# the spinner keeps the CPU; or 5 charge_4x / charge_2x / spawn_no_slice, which must FAIL exactly check (2), or (0)).
 THREAD_TEST = 0
 THREAD_NEG = False
 # Set by --timer-lapic: the TIMER_LAPIC=1 image (the LAPIC one-shot forced).
@@ -5125,6 +5642,12 @@ TIMER_TEST = 0
 # (build.sh's -tline / -pbound). --timer-test 2 and 3 imply them.
 TIMER_LINE = False
 PARK_BOUND = False
+# Set by --timer-slack S (with --timer-test 3): the TIMER_TEST_SLACK=S image (-tslackS), whose
+# shortest-park check names S bounds instead of 1.25. --park-test-neg NAME (with --timer-test 3):
+# the PARK_TEST_NEG=NAME image (-ptnegwd, -ptnegbp), a negative control: its self-test must FAIL
+# (the run then passes only as the control's FAIL, never as the self-test's ok).
+TIMER_SLACK = 0
+PARK_TEST_NEG = ""
 # The checks of each, in order (stub/timer_selftest_x64.cc).
 TIMER_TEST_CHECKS_2 = [
     "the timer line made; unbound, nothing queued, the timer disarmed",
@@ -5205,9 +5728,23 @@ def timer_test_check(serial):
                       if X64_CPUS == 1 else [])
         return results == want and skips == want_skips, lines
     lines = re.findall(r"^timer: selftest[^\n]*$", serial, re.M)
-    checks = {1: TIMER_TEST_CHECKS, 2: TIMER_TEST_CHECKS_2, 3: TIMER_TEST_CHECKS_3}[TIMER_TEST]
+    checks = list({1: TIMER_TEST_CHECKS, 2: TIMER_TEST_CHECKS_2, 3: TIMER_TEST_CHECKS_3}[TIMER_TEST])
+    if TIMER_TEST == 3 and TIMER_SLACK:
+        checks[1] = checks[1].replace(" within 1.25 bounds ", " within %d bounds " % TIMER_SLACK)
     want = ["timer: selftest: %s: ok" % c for c in checks] + ["timer: selftest ok"]
     results = [l for l in lines if l.endswith((" ok", " FAILED"))]
+    if PARK_TEST_NEG:
+        # The control's own check must be the one that failed: w_doubled, the first "none early" check (each of
+        # three parks read early); block_with_permit, the race's check with its left re-parks' block count not 0.
+        if PARK_TEST_NEG == "w_doubled":
+            failed = "timer: selftest: %s: FAILED" % checks[0] in lines
+        else:
+            blocked = [l for l in lines if l.startswith("timer: selftest: race: FAILED part: left parks that blocked ")]
+            failed = ("timer: selftest: %s: FAILED" % checks[3] in lines and len(blocked) == 1 and
+                      blocked[0].rsplit(" ", 1)[1] not in ("0", "0000000000000000"))
+        failed = failed and "timer: selftest FAILED" in lines
+        return False, lines + ["park test negative control %s: %s" % (PARK_TEST_NEG, "failed as required" if failed
+                                                                       else "NOT as required")]
     return results == want, lines
 # Set by --alarm-test: the ALARM_SELFTEST=1 image (build.sh), the per-thread alarm's
 # self-test (stub/alarm_selftest_x64.cc); --alarm-neg NAME: built with ALARM_NEG=NAME too
@@ -5333,9 +5870,12 @@ HEAP_NEG = None
 # refusal line (runtime_x64.cc) must come right before the terminal line (the heap abort, code 2).
 REGION4G = False
 REGION4G_LINE = r"scc_rt_alloc: an object region of 4 GiB or more is refused\s+"
-# --heap-rounds0 (with --heap-test): HEAP_BUDGET_ROUNDS=0, every refill in the
-# a=need loop; the budget line must then show contended > 0 (that loop ran).
+# --heap-rounds0 (with --heap-test): HEAP_BUDGET_ROUNDS=0, every refill served
+# from the budget's queue; the budget line must then show contended > 0 (the queue ran).
 HEAP_ROUNDS0 = False
+# --heap-budget-mix (with --heap-test): HEAP_BUDGET_MIX=1 (-hbmix), the odd CPUs queue at once and the even CPUs keep
+# their optimistic rounds; the budget line must carry "mixed: raced N" (its value is the row's, not judged here).
+HEAP_BUDGET_MIX = False
 # --heap-run-storm (with --heap-test): HEAP_RUN_STORM=1 (-hrs), the storm also makes runs of two or three groups, so
 # run claims meet held groups and roll back (heap_x64.cc Release). The budget line's "released" is recorded as evidence,
 # not gated: how many claims roll back depends on how the CPUs' claims interleave (0 is possible; 2 .. 0x17 in the f5
@@ -5385,7 +5925,8 @@ HEAP_MAXRUN_CHECKS = {1: HEAP_PLACED_CHECKS + ["a run of the budget's whole room
 # --block-kb N (512, 1024 or 2048): the BLOCK_KB=N image (-bkN); 256 is the default image.
 BLOCK_KB = 256
 HEAP_NEGS = ("heap_remap", "budget_no_backout", "release_head_first", "credit_twice", "skip_zero_block", "skip_zero_run",
-             "zero_first_page", "dirty_as_zeroed", "take_store_not_cas", "cpu_oob", "cpu_other", "release_count_after_cas")
+             "zero_first_page", "dirty_as_zeroed", "take_store_not_cas", "cpu_oob", "cpu_other", "release_count_after_cas",
+             "budget_no_fifo", "budget_odd_queue")
 # The dirty-path NEGs (with --heap-dirty-check): each must FAIL the whole-object zero check with nonzero words
 # (a PANIC is NOT as required); VOID when the path it breaks never ran (its counter 0).
 HEAP_DIRTY_NEGS = ("skip_zero_block", "skip_zero_run", "zero_first_page", "dirty_as_zeroed")
@@ -5402,7 +5943,8 @@ HEAP_STORE_NEG_LINES = ("every CPU's objects zero, disjoint, in blocks or runs",
 HEAP_NEG_PANIC = {"release_head_first": "heap: a group's later region was not in its first region's state",
                   "credit_twice": "heap budget: a credit for a group with no record (credited twice?)",
                   "cpu_oob": "heap: a block or run call names another CPU",
-                  "cpu_other": "heap: a block or run call names another CPU"}
+                  "cpu_other": "heap: a block or run call names another CPU",
+                  "budget_odd_queue": "heap budget: a queued take holds an undecided add"}
 # A negative control that may end in a PANIC instead of its FAILED lines, and the PANICs it may end in (any other
 # PANIC is NOT as required): --heap-neg take_store_not_cas, two CPUs holding one group (the holder's SetGroup or the
 # second taker's SetTail refuses).
@@ -5418,9 +5960,11 @@ HEAP_CHECKS = ["S's PDPT entries 0 before setup", "no page refused at setup", "S
                "every CPU's objects zero, disjoint, in blocks or runs",
                "each CPU's block one group of its own, allocating, its words within its bounds",
                "map checks refuse misaligned, below S and past the mapped part",
-               "bytes made never pass HEAP_MB (one CPU storms to half, then every CPU to the heap abort)"]
+               "bytes made never pass HEAP_MB (one CPU storms to half, then every CPU to the heap abort)",
+               "no optimistic refill went ahead of a queued one"]
 # Each negative control's FAILED lines, exactly (the others must stay ok).
-HEAP_NEG_FAILS = {"budget_no_backout": {"bytes made never pass HEAP_MB (one CPU storms to half, then every CPU to the heap abort)"}}
+HEAP_NEG_FAILS = {"budget_no_backout": {"bytes made never pass HEAP_MB (one CPU storms to half, then every CPU to the heap abort)"},
+                  "budget_no_fifo": {"no optimistic refill went ahead of a queued one"}}
 TLB_NEGS = ("off8", "trim_count", "trim_partial", "no_unpark")
 TLB_NEGS2 = ("no_flush", "idle_no_exit", "no_check", "no_dgate")
 TLB_NEGS3 = ("no_tlb_bound",)
@@ -5486,6 +6030,10 @@ def heap_test_check(serial):
         m = [re.search(r", contended ([0-9a-f]+),", l) for l in lines if l.startswith("heap test: budget ")]
         if len(m) != 1 or m[0] is None or int(m[0].group(1), 16) == 0:
             return False, lines + ["heap test: (qemu_smoke) --heap-rounds0: no budget line with contended > 0"]
+    if HEAP_BUDGET_MIX:
+        m = [re.search(r", mixed: raced ([0-9a-f]+),", l) for l in lines if l.startswith("heap test: budget ")]
+        if len(m) != 1 or m[0] is None:
+            return False, lines + ["heap test: (qemu_smoke) --heap-budget-mix: not exactly one budget line with mixed: raced"]
     if HEAP_RUN_STORM:
         # Exactly one budget line with its released count (a verdict); the count itself is evidence only (above).
         m = [re.search(r", released ([0-9a-f]+)$", l) for l in lines if l.startswith("heap test: budget ")]
@@ -5778,6 +6326,7 @@ THREAD_TEST3_CHECKS = [
 
 # THREAD_SELFTEST=5's checks, in order (stub/thread_selftest_x64.cc).
 THREAD_TEST5_CHECKS = [
+    "a kernel spawn onto a CPU with no slice arms one, and its thread runs while main spins",
     "a spinner and a parked thread both progress beside main",
     "2, 4 and 8 CPU-bound threads: each one's charged service within 1/10 (2), 1/4 (4) of the mean, none under 1/2 (8)",
     "ymm0-15, rbx, rbp, r8-r15 and MXCSR kept across preemptions",
@@ -5856,9 +6405,11 @@ def thread_test_check(serial):
         if n == 7 and SLOT_NEG == "no_steal":
             want = ["threads: selftest7: %s: %s" % (c, "FAILED" if i == 1 else "ok")
                     for i, c in enumerate(checks)] + ["threads: selftest7 FAILED"]
-        if n == 5 and THREAD_NEG in ("charge_4x", "charge_2x"):
-            # Check (2) FAILs (worker 0 charged four or two times), every other check ok.
-            want = ["threads: selftest5: %s: %s" % (c, "FAILED" if i == 1 else "ok")
+        if n == 5 and THREAD_NEG in ("charge_4x", "charge_2x", "spawn_no_slice"):
+            # One check FAILs, every other check ok: (2) for charge_4x / charge_2x (worker 0 charged
+            # four or two times), (0) for spawn_no_slice (the kernel spawn arms no slice).
+            failed = 0 if THREAD_NEG == "spawn_no_slice" else 2
+            want = ["threads: selftest5: %s: %s" % (c, "FAILED" if i == failed else "ok")
                     for i, c in enumerate(checks)] + ["threads: selftest5 FAILED"]
         elif n == 4 and THREAD_NEG == "lose_res":
             # The lost reservation is caught twice: its held pages are counted but not on a free
@@ -6024,6 +6575,11 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith(
             ("irq remap selftest: ", "dmar: fault: ", "dmar: faults irq remap selftest: ",
              "pci: MSI to be set up for ")))  # EnableMsi's start line (pci_x64.cc), once per edu message
+    if IR_TABLE_TEST:
+        # The table rows run inside the self-test (ir_table_check's), and so do their takes' lines.
+        after = ir_table_strip(after)
+        after = "\n".join(l for l in after.splitlines() if not l.startswith(("dmar: GSTS ", "dmar: IRTE ")) and
+                           not re.match(IR_TABLE_FULL, l))
     if IR_TO_AP:
         # Entry 2 is made after the banner (DmarRemapInterrupt's lines).
         after = re.sub(r"^dmar: GSTS [^\n]*\ndmar: IRTE 2: [^\n]*(?:\n|$)", "", after, flags=re.M)
@@ -6040,6 +6596,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("end hold test: "))
     if KABI_COLOUR_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("kabi colour selftest"))
+    if TID_TEST:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("tid test: "))
     if HEAL_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("heal raw"))
     if HEAL_DRILL:
@@ -6140,7 +6698,10 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     board = nic is not None and nic.startswith("board-")
     unit_ok, unit_lines = True, []
     if board:
-        expected = r"\nC17 R-RESULT: [^\n]*$"
+        # The last screen's last line: the DMA test's, else the timing's (the report
+        # line after a PASS, the not-run line after the refusal), else the summary's RESULT.
+        expected = (r"\nC17 R-RESULT: [^\n]*$" if not BOARD_NO_DMA else
+                    r"\nT[04] [^\n]*$" if BOARD_INV_TIME else r"\nI18 RESULT: [^\n]*$")
     elif isa == "x64":
         kind, value = UNIT["end"]
         if value == "failed":  # --unit-end exit:failed: the negative control's own FAILED count
@@ -6194,7 +6755,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if DRIVE_TIMING:
             drive_rows += r"(?:dtime: [^\n]*\s+){%d}" % ((17 if DTIME_LINE else 16) + (11 if DTIME_SPLIT else 0) +
                                                         (2 if DTIME_WAKE else 0) + (3 if DTIME_DEPTH else 0) +
-                                                        (5 + dtime_recorded(serial) + (1 if DTIME_PLACE else 0) if DTIME_REDRIVE else 0))
+                                                        (5 + dtime_recorded(serial) + (1 if DTIME_PLACE else 0) if DTIME_REDRIVE else 0) +
+                                                        (7 + dtime_recorded(serial) if DTIME_CAUSE else 0))
             if DTIME_DEPTH:
                 drive_rows += r"KRAKEN DTIME DEPTH SUMMARY: [^\n]*\s+"
             if DTIME_SPLIT:
@@ -6202,18 +6764,20 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         if PHASE and GC_MARKER_TEST == 2:
             # The marker's report lines (marker_roots_x64.cc, MarkReport), first in PhaseReport:
             # the roots/trace line, then the allocation colour and termination line.
-            drive_rows += r"marker: flips [^\n]*\s+marker colour: [^\n]*\s+" + (r"marker dom: [^\n]*\s+" if COLOURS and DOMAINS_ON else "") + (r"marker dom null_live: [^\n]*\s+" if MARKER_DOM_NEG == 5 else "") + (r"marker heal: [^\n]*\s+" if COLOURS else "") + (r"marker tw time [^\n]*\s+" if MARK_TW_TIME else "") + (r"closure: terms [^\n]*\s+" if CLOSURE_CHECK else "") + (r"reclaim: cycles [^\n]*\s+" if RECLAIM else "") + (r"reclaim: audit: [^\n]*\s+" if ALLTHREADS == 2 else "") + (r"alloc: [^\n]*\s+" if ALLOC_FAST_COLOURS else "") + (r"alloc place: [^\n]*\s+" if ALLOC_PLACE_COUNT else "") + (r"marker clamp: [^\n]*\s+" if ALLOC_FAST_COLOURS else "")  # PhaseReport: KRAKEN_RECLAIM_REPORT after MARK_REPORT, then ALLOC_REPORT, ALLOC_PLACE_REPORT and MARK_CLAMP_REPORT
+            drive_rows += r"marker: flips [^\n]*\s+marker colour: [^\n]*\s+" + (r"marker dom: [^\n]*\s+" if COLOURS and DOMAINS_ON else "") + (r"marker dom null_live: [^\n]*\s+" if MARKER_DOM_NEG == 5 else "") + (r"marker heal: [^\n]*\s+" if COLOURS else "") + (r"marker tw time [^\n]*\s+" if MARK_TW_TIME else "") + (r"closure: terms [^\n]*\s+" if CLOSURE_CHECK else "") + (r"reclaim: cycles [^\n]*\s+" if RECLAIM else "") + (r"reclaim: cycles [^\n]*\s+reclaim: released by the driver: [^\n]*\s+(?:reclaim: unrun-child test words [^\n]*\s+)?heap: rescans [^\n]*\s+wait: waits [^\n]*\s+reclaim: retakes [^\n]*\s+driver: (?:ack|no ack \([^)\n]*\))\s+driver: raises [^\n]*\s+(?:driver: warning: [^\n]*\s+)?" if RECLAIM_PRODUCT else "") + (r"reclaim: audit: [^\n]*\s+" if ALLTHREADS == 2 else "") + (r"alloc: [^\n]*\s+" if ALLOC_FAST_COLOURS else "") + (r"alloc place: [^\n]*\s+" if ALLOC_PLACE_COUNT else "") + (r"marker clamp: [^\n]*\s+" if ALLOC_FAST_COLOURS else "")  # PhaseReport: KRAKEN_RECLAIM_REPORT after MARK_REPORT, then ALLOC_REPORT, ALLOC_PLACE_REPORT and MARK_CLAMP_REPORT
         if PHASE and ALLOC_PLACE_COUNT and GC_MARKER_TEST != 2:
             drive_rows += r"alloc place: [^\n]*\s+"  # PhaseReport's ALLOC_PLACE_REPORT, before the phase lines
         if PHASE:
-            drive_rows += (r"phase: flips [^\n]*\s+phase: threads [^\n]*\s+phase: rounds [^\n]*\s+phase: running [^\n]*\s+"
-                           r"phase: residue [^\n]*\s+phase: queued [^\n]*\s+" +
-                           (r"phase: shapes: [^\n]*\s+" if DRIVE == "in-cycle" else "") +
-                           (r"phase: rf: [^\n]*\s+" if PHASE_RF else "") +
-                           (r"phase: armed running threads left undriven [^\n]*\s+" if PHASE_C3A else "") +
-                           r"phase: progress bound [^\n]*\s+" + (r"phase: spin test [^\n]*\s+" if PHASE_SPIN else ""))
-        if GC_DRIVER:
-            drive_rows += r"driver: pressure requests [^\n]*\s+"  # runtime_x64.cc: KRAKEN_GC_DRIVER_REPORT after KRAKEN_PHASE_REPORT
+            drive_rows += phase_report_rows()
+        # --gc-driver-product at an abort: the abort's end (runtime_x64.cc's abort report) prints no drive, marker or
+        # phase report before the abort line; right after it, the reclaim report and the flips line, then the halt's.
+        abort_tail = ""
+        if GC_DRIVER_PRODUCT and kind == "abort":
+            drive_rows = ""
+            abort_tail = (r"\s+reclaim: cycles [^\n]*\s+reclaim: released by the driver: [^\n]*"
+                          r"(?:\s+reclaim: unrun-child test words [^\n]*)?\s+heap: rescans [^\n]*"
+                          r"\s+wait: waits [^\n]*\s+reclaim: retakes [^\n]*\s+driver: no ack \(abort path\)\s+driver: raises [^\n]*"
+                          r"(?:\s+driver: warning: [^\n]*)?\s+phase: flips [^\n]*")
         # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
         # per function bus mastering was turned on for, MSI and MSI-X off (or
         # absent), and Bus Master Enable read back clear. At an exit it comes
@@ -6232,7 +6796,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         before = "".join(s + r"\s+" for s in stops) if kind == "exit" else ""
         after_terminal = "".join(r"\s+" + s for s in stops) if kind != "exit" else ""
         expected = (AFTER_BANNER[isa].replace("DRIVE_ROWS", drive_rows).replace("STOP_ROWS", before) +
-                    (REGION4G_LINE if REGION4G else "") + TERMINAL_LINE[kind](value) + after_terminal + bm_off +
+                    (REGION4G_LINE if REGION4G else "") + TERMINAL_LINE[kind](value) + abort_tail + after_terminal + bm_off +
                     lent + end_poll + sidemap + bump + "$")
         unit_ok, unit_lines = unit_check(frames, frame_errors, UNIT)
         if DRIVE:
@@ -6246,20 +6810,14 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     ok = i >= 0 and re.search(expected, after) is not None and cpu_ok and unit_ok
     if PHASE:
         phase_ok, phase_lines = phase_check(serial)
+        if PHASE_FLIPPER_CPU:
+            pf_ok, pf_lines = phase_flipper_check(serial)
+            phase_ok, phase_lines = phase_ok and pf_ok, phase_lines + pf_lines
         ok = ok and phase_ok
         for line in phase_lines:
             print(line)
-    if GC_DRIVER:
-        md = re.search(DRIVER_LINE, serial, re.M)
-        m1 = re.search(PHASE_LINE1, serial, re.M)
-        if md is None or m1 is None:
-            drv_ok, drv_lines = False, ["driver: line MISSING or malformed"]
-        else:
-            t1, co, pend, taken, held, cyc = (int(md.group(k), 16) for k in range(1, 7))
-            flips = int(m1.group(1), 16)
-            drv_ok = cyc - (taken + held) in (0, 1) and flips in (cyc, cyc - 1) and taken + co + pend - t1 in (0, 1)
-            drv_lines = [md.group(0) + " (wanted: cycles - (taken + held) 0 or 1, phase flips cycles or one fewer, taken + coalesced + pending - pressure requests 0 or 1): " +
-                         ("ok" if drv_ok else "FAILED")]
+    if GC_DRIVER_PRODUCT:
+        drv_ok, drv_lines = gc_driver_check(serial)
         ok = ok and drv_ok
         for line in drv_lines:
             print(line)
@@ -6369,7 +6927,15 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
             len(k6_owners), "" if len(k6_owners) == 1 else " WRONG"))
     nic_lines = []
     if board:
-        nic_ok, nic_lines = board_check(serial, nic)
+        # knobs.txt (build.sh) must agree with --board-no-dma / --board-inv-time.
+        knobs = board_knobs(image_dir(isa, nic))
+        if knobs is None or (knobs["KRAKEN_BOARD_DMA_TEST"] == "0") != BOARD_NO_DMA or \
+                (knobs["KRAKEN_BOARD_INV_TIME"] == "1") != BOARD_INV_TIME:
+            nic_ok, nic_lines = False, ["knobs.txt in %s: %s, which does not match --board-no-dma %s, "
+                                        "--board-inv-time %s: REFUSED" %
+                                        (image_dir(isa, nic), knobs, BOARD_NO_DMA, BOARD_INV_TIME)]
+        else:
+            nic_ok, nic_lines = board_check(serial, nic, knobs)
         ok = ok and nic_ok
     elif nic == "devmem":
         nic_ok, nic_lines = (acs_check(serial) if ACS_TOPO in ("rp", "sw") else
@@ -6399,6 +6965,12 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         cpu_line = ((am.group(0) if am else "cpu: AVX line MISSING") + "\n" +
                     (nm.group(0) if nm else "cpu: NX %s line MISSING" % ("no" if NO_NX else "yes")))
         ok = ok and ((am is not None and nm is not None) or board)
+        # --cpu-cap: every CPU QEMU offers that the stub did not bring up has its skip line (SetupApLapics).
+        if CPU_CAP is not None and not board:
+            skips = re.findall(r"^cpu: (?:above CPU_CAP; skipped|x2APIC id above 254 skipped \(xAPIC mode\)): "
+                               r"[0-9a-f]+$", serial, re.M)
+            cpu_line += "\ncpu cap %d: %d skip lines, want %d" % (CPU_CAP, len(skips), X64_CPUS - X64_UP)
+            ok = ok and len(skips) == X64_CPUS - X64_UP
         # The I/O APIC line (stub_x64.cc, MaskIoApics), every register read
         # through IoApicRead: QEMU's q35 has one I/O APIC, with 18h entries,
         # so a select that never reached the chip shows here as a different
@@ -6491,6 +7063,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
             verify_lines = list(verify_lines) + [rm.group(0) if rm else "reclaim: line MISSING or malformed",
                                                  "reclaim: groups released > 0: " + ("ok" if rcl_ok else "FAILED")]
         ok = ok and rcl_ok
+    if RECLAIM_PRODUCT:
+        rclp_ok, rclp_lines = reclaim_product_check(serial)
+        ok = ok and rclp_ok
     if GC_VERIFY and GC_MARKER_TEST == 2 and COLOURS and DOMAINS_ON:
         # The drain traced a dead pair the release refused: the drain's start and the leaf's differed.
         # An unaligned dead pair (traced, never offered): a cell off its 16-byte granule.
@@ -6511,6 +7086,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IR_TEST:
         ir_ok, ir_lines = ir_test_check(serial)
         ok = ok and ir_ok
+    if IR_TABLE_TEST:
+        irt_ok, irt_lines = ir_table_check(serial)
+        ok = ok and irt_ok
     # Every image: the quiesce's lines (masked, then held), if any, are well formed; the
     # IR_SELFTEST image leaves edu's MSI on, so it must have one.
     quiesce_ok, quiesce_lines = quiesce_check(serial, 1 if IR_TEST else 0)
@@ -6535,6 +7113,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if KABI_COLOUR_TEST:
         kabi_colour_ok, kabi_colour_lines = kabi_colour_check(serial)
         ok = ok and kabi_colour_ok
+    if TID_TEST:
+        tid_ok, tid_lines = tid_test_check(serial)
+        ok = ok and tid_ok
     if HEAL_TEST:
         heal_raw_ok, heal_raw_lines = heal_raw_check(serial)
         ok = ok and heal_raw_ok
@@ -6618,6 +7199,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         ok = ok and rseq_ok
     if isa == "x64":
         smp_ok, smp_lines = smp_check(serial)
+        if board:
+            smp_ok = board_smp_verdict(serial, smp_ok)
         # The refusal must end the run: after it, only HaltUnit's last lines (the RAM type
         # check's summary, the side-map slots, the bump allocator's line).
         tail = [l for l in serial.splitlines()
@@ -6631,8 +7214,10 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         ok = ok and stop_ok
     if MTRR_CHECK and isa == "x64":
         mtrr_ok, mtrr_lines = mtrr_check(serial)
-        # A refusing image (--mtrr-refuse with a refusal) stops at the PANIC: judged by the check alone.
-        ok = mtrr_ok if MTRR_REFUSE and (MTRR_NEG not in (None, "force") or X64_UP > 1) else ok and mtrr_ok
+        # A refusing image (the default) with a refusal (mtrr_check's: uc_ram, pat_ram, force with an AP)
+        # stops at the PANIC: judged by the check alone.
+        refused = MTRR_NEG in ("uc_ram", "pat_ram") or (MTRR_NEG == "force" and X64_UP > 1)
+        ok = mtrr_ok if MTRR_REFUSE and refused else ok and mtrr_ok
         print("--- RAM type check (%s) ---\n" % ("ok" if mtrr_ok else "FAILED") + "\n".join(mtrr_lines))
     # Every unit the stub sets up says whether it sets SNP (dmar_x64.cc EnableUnit), as QEMU was
     # told (--snoop-control); with none set up (no function handed out) there is nothing to check.
@@ -6684,9 +7269,21 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         # A domain publication row that ends in its PANIC never reaches the unit's end either: it is judged by
         # dom_pub_test_check alone, whose ok already means as required.
         ok = pub_ok
+    if GC_DRIVER_PRODUCT and GC_DRIVER_NEG == "refuse":
+        # The driver's refusal ends in its PANIC, short of the unit's end (its exit, the CPUs' halt, the SMP join, and
+        # the checks above that need them): the row is judged by gc_driver_check's shape alone.
+        ok = drv_ok
+    cas_void = False
+    if CAS_UNIT:
+        cas_state, cas_lines = cas_unit_check(serial)
+        cas_void = cas_state == "VOID"
+        ok = ok and cas_state == "ok"
+        global CAS_UNIT_VOID
+        CAS_UNIT_VOID = CAS_UNIT_VOID or cas_void
+        print("--- cas unit %s (%s) ---\n" % (CAS_UNIT, cas_state) + "\n".join(cas_lines))
     print("%s%s%s: %s (banner %s; output after banner ends %r; pc samples %s; %s)" % (
         isa, " " + nic if board else "", "" if cm is None else " caching-mode=" + cm,
-        "PASS" if ok else "FAIL", "seen" if i >= 0 else "MISSING", after[-60:],
+        "VOID" if cas_void else "PASS" if ok else "FAIL", "seen" if i >= 0 else "MISSING", after[-60:],
         ",".join("?" if p is None else hex(p) for p in pcs), state))
     if units_up or SNOOP_CONTROL:
         print("snoop control: %d of %d units set up say %r%s" % (
@@ -6713,6 +7310,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if GC_VERIFY:
         print("--- gc verify, %s (%s) ---\n" % (GC_VERIFY, "ok" if verify_ok else "FAILED") +
               "\n".join(verify_lines))
+    if RECLAIM_PRODUCT:
+        print("--- reclaim, product (%s) ---\n" % ("ok" if rclp_ok else "FAILED") + "\n".join(rclp_lines))
     if ALLOC_FAST_COLOURS:
         print("--- alloc fast colours (%s) ---\n" % ("ok" if afc_ok else "FAILED") + "\n".join(afc_lines))
     if IRQ_TEST:
@@ -6721,6 +7320,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IR_TEST:
         print("--- interrupt remapping self-test (%s) ---\n" % ("ok" if ir_ok else "FAILED") +
               "\n".join(ir_lines))
+    if IR_TABLE_TEST:
+        print("--- interrupt remapping table (%s) ---\n" % ("ok" if irt_ok else "FAILED") +
+              "\n".join(irt_lines))
     print("--- unit-end quiesce (%s) ---\n" % ("ok" if quiesce_ok else "FAILED") +
           "\n".join(quiesce_lines))
     if NO_INTREMAP:
@@ -6763,6 +7365,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         print("--- kabi colour self-test %d (%s) ---\n" % (KABI_COLOUR_TEST,
                                                        "ok" if kabi_colour_ok else "FAILED") +
               "\n".join(kabi_colour_lines))
+    if TID_TEST:
+        print("--- tid test, a flip between the two spawns (%s) ---\n" % ("ok" if tid_ok else "FAILED") +
+              "\n".join(tid_lines))
     if PAGE_TEST:
         print("--- page allocator self-test (%s) ---\n" % ("ok" if page_ok else "FAILED") +
               "\n".join(page_lines))
@@ -6822,6 +7427,137 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
 
 
 
+def reclaim_product_check(serial):
+    """--reclaim-product: the end line, the driver's line and the heap's line (reclaim_x64.cc, ReclaimReport),
+    each exactly once, and no "release: rounds" line. Without DOMAINS: lists and groups released > 0, the
+    groups equal to the end line's released groups, nothing refused, rescan_capped 0. With DOMAINS: nothing
+    released, every armed list refused for its cause (pair coverage; held victim under MARKER_DOM_HOLD).
+    --gc-driver-empty-list: without DOMAINS the groups may be 0 (lists still > 0).
+    --reclaim-product-quiet adds: refused cycles 0, no group 0 and run windows refused 0. refused (unrun child) is 0, except
+    under --gc-driver-neg-unrun-child (nothing released, refused (unrun child) >= 1, test words >= 1),
+    --gc-driver-unrun-real (groups may be 0; refused (unrun child) >= 1, test words >= 1, decided on path 4, released
+    two or more generations after it; no decided cycle FAILs as VOID) and --unrun-data (data). --gc-driver-unrun-interior:
+    refused (unrun child) 0, test words >= 1. The wait line, exactly once: its
+    waits are its block, run and capped re-waits; --alloc-waits adds waits > 0, every wake by a settle and none waiting;
+    --alloc-wait-force-capped adds capped re-waits >= 1; --alloc-wait-early-wake takes wakes > wakes by a settle in the place
+    of every wake by a settle. The retake line, exactly once: checked = same generation (at an
+    abort, where another CPU's take may be in flight, checked <= same generation), young <= checked, same generation <=
+    retakes, by another CPU <= retakes; --alloc-retakes adds retakes and by another CPU >= 1 and young = checked = same
+    generation. A PANIC "a released group taken before its generation's heal TAMS was armed" FAILs by name."""
+    early = "reclaim: a released group taken before its generation's heal TAMS was armed"
+    if early in serial:
+        return False, ["reclaim: PANIC \"%s\"" % early]
+    h = r"([0-9a-f]+)"
+    end = re.findall(r"^reclaim: cycles [0-9a-f]+ \(no snapshot [0-9a-f]+\), candidates [0-9a-f]+, dead [0-9a-f]+ "
+                     r"\(groups [0-9a-f]+\), refused cycles " + h + r" \(mask [0-9a-f]+\), stale lists [0-9a-f]+, not listed "
+                     r"[0-9a-f]+, demand collections 0, lists released " + h + r", released [0-9a-f]+ \(groups " + h +
+                     r"\), oracle vetoes 0$", serial, re.M)
+    drv = re.findall(r"^reclaim: released by the driver: lists " + h + r", groups " + h + r", refused \(pair coverage\) " +
+                     h + r", refused \(held victim\) " + h + r", refused \(unrun child\) " + h + r"$", serial, re.M)
+    tw = re.findall(r"^reclaim: unrun-child test words " + h + r"$", serial, re.M)
+    real = re.findall(r"^reclaim: unrun-child test words " + h + r"; decided at " + h + r" \(path " + h + r", listed " + h +
+                      r"\), released at " + h + r", object " + h + r" group " + h + r", skipped " + h +
+                      r"(?:: [0-9a-f]+/[0-9a-f]+(?:, [0-9a-f]+/[0-9a-f]+)*)?$", serial, re.M)
+    if GC_DRIVER_UNRUN_REAL:
+        tw = [r[0] for r in real] + tw
+    elif real:
+        tw = tw + [r[0] for r in real]
+    unrun_test = GC_DRIVER_NEG == "unrun_child" or GC_DRIVER_UNRUN_INTERIOR or GC_DRIVER_UNRUN_REAL
+    hp = re.findall(r"^heap: rescans " + h + r", rescan_capped " + h + r", no group " + h + r", run windows refused " + h + r"$",
+                    serial, re.M)
+    wt = re.findall(r"^wait: waits " + h + r" \(block " + h + r", run " + h + r", capped re-waits " + h + r"\), wakes " + h +
+                    r" \(by a settle " + h + r"\), refused after a wait " + h + r", reaped while waiting " + h +
+                    r", waiting at the report " + h + r"$", serial, re.M)
+    rt = re.findall(r"^reclaim: retakes " + h + r" \(by another CPU " + h + r", same generation " + h + r"\), young " + h +
+                    r" of checked " + h + r"$", serial, re.M)
+    rounds = len(re.findall(r"^release: rounds", serial, re.M))
+    if (len(end) != 1 or len(drv) != 1 or len(hp) != 1 or len(wt) != 1 or len(rt) != 1 or len(tw) != (1 if unrun_test else 0)
+            or len(real) != (1 if GC_DRIVER_UNRUN_REAL else 0)):
+        return False, ["reclaim: lines MISSING, malformed or repeated (end %d, driver %d, heap %d, wait %d, retakes %d, unrun-child"
+                       " test words %d, of them with the decided cycle %d)" % (len(end), len(drv), len(hp), len(wt), len(rt), len(tw),
+                                                                               len(real))]
+    refused_cycles, consumed, released = (int(x, 16) for x in end[0])
+    lists, groups, pair, held, unrun = (int(x, 16) for x in drv[0])
+    test_words = int(tw[0], 16) if tw else 0
+    capped, no_group, run_refused = (int(x, 16) for x in hp[0][1:])
+    if DOMAINS_ON:
+        refused = held if MARKER_DOM_HOLD else pair
+        other = pair if MARKER_DOM_HOLD else held
+        ok = lists == 0 and groups == 0 and consumed == 0 and refused > 0 and other == 0
+        want = "released 0, refused (%s) > 0" % ("held victim" if MARKER_DOM_HOLD else "pair coverage")
+        if not UNRUN_DATA:
+            ok = ok and unrun == 0
+            want += ", refused (unrun child) 0"
+    elif MARKER_NEG == 10:
+        # MARKER_NEG=no_field_recolour leaves scanned fields on their old colour, which the heal's gate word counts
+        # (stale fields; marker_heal_x64.cc, MarkHealReclaimGate): every list is refused by that word alone.
+        mask = re.findall(r"^reclaim: cycles [^\n]*, refused cycles [0-9a-f]+ \(mask ([0-9a-f]+)\)", serial, re.M)
+        ok = (lists == 0 and groups == 0 and consumed == 0 and pair == 0 and held == 0 and refused_cycles >= 1 and
+              mask == ["8000"])
+        want = "released 0, refused cycles >= 1, mask 8000 (the heal's gate word alone)"
+        if not UNRUN_DATA:
+            ok = ok and unrun == 0
+            want += ", refused (unrun child) 0"
+    elif GC_DRIVER_NEG == "unrun_child":
+        ok = lists == 0 and groups == 0 and consumed == 0 and pair == 0 and held == 0 and unrun >= 1 and test_words >= 1
+        want = "released 0, refused (unrun child) >= 1, test words >= 1"
+    else:
+        ok = (lists > 0 and (groups > 0 or GC_DRIVER_EMPTY_LIST or GC_DRIVER_UNRUN_REAL) and lists == consumed and groups == released and pair == 0
+              and held == 0 and capped == 0)
+        want = (("lists > 0" if GC_DRIVER_EMPTY_LIST or GC_DRIVER_UNRUN_REAL else "lists and groups > 0") +
+                ", equal to the end line's, refused 0, rescan_capped 0")
+        if GC_DRIVER_UNRUN_INTERIOR:
+            ok = ok and unrun == 0 and test_words >= 1
+            want += ", refused (unrun child) 0, test words >= 1"
+        elif GC_DRIVER_UNRUN_REAL:
+            words, decided, path, listed, released_at, obj, group, skips = (int(x, 16) for x in real[0])
+            ok = (ok and unrun >= 1 and words >= 1 and decided != 0 and path == 4 and released_at >= decided + 2)
+            want += (", refused (unrun child) >= 1, test words >= 1, decided on path 4, released at >= decided + 2"
+                     " (decided %d, path %d, listed %d, released at %d, object %x, group %x, skipped %d)"
+                     % (decided, path, listed, released_at, obj, group, skips))
+            if decided == 0:
+                want += " VOID: no decided cycle"
+        elif not UNRUN_DATA:
+            ok = ok and unrun == 0
+            want += ", refused (unrun child) 0"
+    ok = ok and rounds == 0
+    want += ", no release: rounds line"
+    if RECLAIM_PRODUCT_QUIET:
+        ok = ok and refused_cycles == 0 and no_group == 0 and run_refused == 0
+        want += ", refused cycles 0, no group 0, run windows refused 0"
+    waits, wblock, wrun, capped_rewaits, wakes, settle_wakes, after, reaped, waiting = (int(x, 16) for x in wt[0])
+    ok = ok and waits == wblock + wrun + capped_rewaits
+    want += ", waits = block + run + capped re-waits"
+    if ALLOC_WAITS and not ALLOC_WAIT_EARLY_WAKE:
+        ok = ok and waits > 0 and wakes == settle_wakes and waiting == 0
+        want += ", waits > 0, every wake by a settle, none waiting"
+    if ALLOC_WAIT_EARLY_WAKE:
+        ok = ok and waits > 0 and wakes > settle_wakes and (waiting == 0 or not ALLOC_WAITS)
+        want += ", waits > 0, wakes > wakes by a settle" + (", none waiting" if ALLOC_WAITS else "")
+    if ALLOC_WAIT_FORCE_CAPPED:
+        ok = ok and capped_rewaits >= 1
+        want += ", capped re-waits >= 1"
+    retakes, other, same, young, checked = (int(x, 16) for x in rt[0])
+    aborted = re.search(r"^scc_rt_abort: code ", serial, re.M) is not None
+    ok = (ok and (checked <= same if aborted else checked == same) and young <= checked and same <= retakes
+          and other <= retakes)
+    want += ((", checked <= same generation (abort)" if aborted else ", checked = same generation") +
+             ", young <= checked, same generation and by another CPU <= retakes")
+    if ALLOC_RETAKES:
+        ok = ok and retakes >= 1 and other >= 1 and young == checked == same
+        want += ", retakes and by another CPU >= 1, young = checked = same generation (same generation %d)" % same
+    counts = ("lists %d, groups %d, refused (pair coverage) %d, refused (held victim) %d, refused (unrun child) %d; refused cycles %d; "
+              "rescan_capped %d, no group %d, run windows refused %d; release: rounds lines %d%s"
+              % (lists, groups, pair, held, unrun, refused_cycles, capped, no_group, run_refused, rounds,
+                 "; unrun-child test words %d" % test_words if unrun_test else ""))
+    waited = ("wait: waits %d (block %d, run %d, capped re-waits %d), wakes %d (by a settle %d), refused after a wait %d, "
+              "reaped %d, waiting %d" % (waits, wblock, wrun, capped_rewaits, wakes, settle_wakes, after, reaped, waiting))
+    retaken = ("reclaim: retakes %d (by another CPU %d, same generation %d), young %d of checked %d"
+               % (retakes, other, same, young, checked))
+    return ok, [counts, waited, retaken, want + ": " + ("ok" if ok else "FAILED")]
+
+
+
 def alloc_fast_colours_check(serial):
     """--alloc-fast-colours: the alloc line, its block bytes past the slow path's (the fast path's: > 0, or 0 under
     --alloc-fast-colours-neg slow), and `marker clamp: lost 0`. (ok, lines)."""
@@ -6837,6 +7573,14 @@ def alloc_fast_colours_check(serial):
         want = "fast bytes 0 (slow NEG)" if ALLOC_FAST_COLOURS_NEG else "fast bytes > 0"
         good = fast == 0 if ALLOC_FAST_COLOURS_NEG else fast > 0
         lines.append("alloc: fast bytes %x, %s: %s" % (fast, want, "ok" if good else "FAILED"))
+        ok = ok and good
+    if DOM_ALLOC_AUDIT:  # dom_alloc_x64.cc, DomAllocReport: a bump outside the allowance
+        om = re.search(r"^domains: .*; over-bumps ([0-9a-f]+)$", serial, re.M)
+        neg = ALLOC_FAST_DOM_NEG in ("dom_unmasked", "dom_noallow")
+        n = int(om.group(1), 16) if om else None
+        good = om is not None and ((n > 0) if neg else (n == 0))
+        lines.append((om.group(0) if om else "domains: allocation line with over-bumps MISSING") + ", want " +
+                     ("> 0 (%s NEG)" % ALLOC_FAST_DOM_NEG[4:] if neg else "0") + ": " + ("ok" if good else "FAILED"))
         ok = ok and good
     return ok, lines
 
@@ -7034,6 +7778,17 @@ def main():
     board = "--board-check" in args
     if board:
         args.remove("--board-check")
+    global BOARD_NO_DMA, BOARD_INV_TIME
+    for flag in ("--board-no-dma", "--board-inv-time"):
+        if flag in args:
+            args.remove(flag)
+            if not board:
+                sys.exit("qemu_smoke: %s only with --board-check" % flag)
+            if flag == "--board-no-dma":
+                BOARD_NO_DMA = True
+            else:
+                BOARD_INV_TIME = True
+    if board:
         if nic is not None or gc_dump:
             sys.exit("qemu_smoke: --board-check brings its own devices; no --nic* or --gc-dump")
     global D2
@@ -7215,6 +7970,19 @@ def main():
         k = args.index("--timer-neg")
         args.pop(k)
         TIMER_NEG = args.pop(k)
+    global TIMER_SLACK, PARK_TEST_NEG
+    if "--timer-slack" in args:
+        k = args.index("--timer-slack")
+        args.pop(k)
+        TIMER_SLACK = int(args.pop(k)) if k < len(args) and args[k].isdigit() else -1
+        if not 2 <= TIMER_SLACK <= 100 or TIMER_TEST != 3:
+            sys.exit("qemu_smoke: --timer-slack S (2 to 100) goes with --timer-test 3")
+    if "--park-test-neg" in args:
+        k = args.index("--park-test-neg")
+        args.pop(k)
+        PARK_TEST_NEG = args.pop(k) if k < len(args) else ""
+        if PARK_TEST_NEG not in ("w_doubled", "block_with_permit") or TIMER_TEST != 3:
+            sys.exit("qemu_smoke: --park-test-neg w_doubled or block_with_permit goes with --timer-test 3")
     global TIMER_LINE, PARK_BOUND
     if "--timer-line" in args:
         args.remove("--timer-line")
@@ -7237,10 +8005,10 @@ def main():
         # --thread-test 6's two controls: lag_kept (the default) and no_charge.
         if THREAD_TEST == 6 and k < len(args) and args[k] in ("lag_kept", "no_charge"):
             THREAD_NEG = args.pop(k)
-        # --thread-test 5's controls: no_preempt (the default), charge_4x and charge_2x.
-        if THREAD_TEST == 5 and k < len(args) and args[k] in ("charge_4x", "charge_2x"):
+        # --thread-test 5's controls: no_preempt (the default), charge_4x, charge_2x and spawn_no_slice.
+        if THREAD_TEST == 5 and k < len(args) and args[k] in ("charge_4x", "charge_2x", "spawn_no_slice"):
             THREAD_NEG = args.pop(k)
-            UNIT["out"], UNIT["end"] = b"", ("exit", 1)  # check (2)'s one failure
+            UNIT["out"], UNIT["end"] = b"", ("exit", 1)  # check (2)'s or check (0)'s one failure
         # --thread-test 4's stack controls: leak_stack, lose_range, lose_res and no_end_wait (no_commit is the default);
         # slow_exit, the end wait's positive control, keeps the unit's normal end.
         if THREAD_TEST == 4 and k < len(args) and args[k] in ("leak_stack", "lose_range", "lose_res", "no_end_wait",
@@ -7478,6 +8246,18 @@ def main():
         IR_TO_AP_NEG = args.pop(k) if k < len(args) else ""
         if IR_TO_AP_NEG != "keep_dst" or not IR_TO_AP:
             sys.exit("qemu_smoke: --ir-to-ap-neg keep_dst goes with --ir-to-ap")
+    global IR_TABLE_TEST, IR_TABLE_NEG
+    if "--ir-table-test" in args:
+        args.remove("--ir-table-test")
+        if not IR_TEST or IR_TO_AP or IR_BLOCKING:
+            sys.exit("qemu_smoke: --ir-table-test goes with --ir-test, not --ir-to-ap")
+        IR_TABLE_TEST = True
+    if "--ir-table-neg" in args:
+        k = args.index("--ir-table-neg")
+        args.pop(k)
+        IR_TABLE_NEG = args.pop(k) if k < len(args) else ""
+        if IR_TABLE_NEG not in IR_TABLE_NEGS or not IR_TABLE_TEST:
+            sys.exit("qemu_smoke: --ir-table-neg no_reuse, halt or no_sid, with --ir-table-test")
     if "--ir-test-blocking" in args:
         args.remove("--ir-test-blocking")
         if nic is not None or gc_dump or board or ALL_UNITS:
@@ -7616,6 +8396,18 @@ def main():
     if "--dtime-place" in args:
         args.remove("--dtime-place")
         globals()["DTIME_PLACE"] = True
+    for flag, name in (("--dtime-cause-neg", "DTIME_CAUSE_NEG"), ("--dtime-cause", "DTIME_CAUSE")):
+        if flag in args:
+            args.remove(flag)
+            globals()[name] = True
+    if "--dtime-cause-min-forced" in args:
+        k = args.index("--dtime-cause-min-forced")
+        globals()["DTIME_CAUSE_MIN_FORCED"] = int(args[k + 1])
+        del args[k:k + 2]
+    if DTIME_CAUSE_NEG and not DTIME_CAUSE:
+        sys.exit("qemu_smoke: --dtime-cause-neg goes with --dtime-cause")
+    if DTIME_CAUSE and DTIME_WAKE:
+        sys.exit("qemu_smoke: --dtime-cause goes without --dtime-wake or --dtime-driver")
     if "--dtime-redrive-threads" in args:
         args.remove("--dtime-redrive-threads")
         globals()["DTIME_REDRIVE_THREADS"] = True
@@ -7664,7 +8456,7 @@ def main():
     if "--phase-shapes" in args:
         args.remove("--phase-shapes")
         globals()["PHASE_SHAPES"] = True
-    for flag, name in (("--phase-flips", "PHASE_FLIPS"), ("--phase-flip-us", "PHASE_FLIP_US")):
+    for flag, name in (("--phase-flips", "PHASE_FLIPS"), ("--phase-flip-us", "PHASE_FLIP_US"), ("--phase-flipper-cpu", "PHASE_FLIPPER_CPU")):
         if flag in args:
             k = args.index(flag)
             globals()[name] = int(args[k + 1])
@@ -7672,13 +8464,6 @@ def main():
     if "--phase" in args:
         args.remove("--phase")
         PHASE = True
-    given = {flag: flag in args for flag in ("--gc-driver", "--gc-driver-neg")}  # before either is removed
-    for flag, name in (("--gc-driver", "GC_DRIVER"), ("--gc-driver-neg", "GC_DRIVER_NEG")):
-        if given[flag]:
-            if not PHASE or "--gc-marker-image" not in args or (name == "GC_DRIVER_NEG" and not given["--gc-driver"]):
-                sys.exit("qemu_smoke: --gc-driver goes with --phase and --gc-marker-image; --gc-driver-neg with --gc-driver")
-            args.remove(flag)
-            globals()[name] = True
     if "--phase-colours" in args:
         args.remove("--phase-colours")
         globals()["PHASE_COLOURS"] = True
@@ -7706,9 +8491,11 @@ def main():
         k = args.index("--phase-min-residue")
         globals()["PHASE_MIN_RESIDUE"] = int(args[k + 1])
         del args[k:k + 2]
+    if not 0 <= PHASE_FLIPPER_CPU <= 15:
+        sys.exit("qemu_smoke: --phase-flipper-cpu 1 to 15")
     if (PHASE_NEG or PHASE_MIN_FLIPS != 1 or PHASE_MIN_ARMED != 0 or PHASE_FLIPS != 64 or PHASE_FLIP_US != 1000 or
-            PHASE_EAGER or PHASE_SCALE) and not PHASE:
-        sys.exit("qemu_smoke: --phase-neg, --phase-min-flips, --phase-min-armed, --phase-flips, --phase-flip-us, "
+            PHASE_EAGER or PHASE_SCALE or PHASE_FLIPPER_CPU) and not PHASE:
+        sys.exit("qemu_smoke: --phase-neg, --phase-min-flips, --phase-min-armed, --phase-flips, --phase-flip-us, --phase-flipper-cpu, "
                  "--phase-eager and --phase-scale need --phase")
     if PHASE_NEG in ("eager_skip", "eager_miss") and not PHASE_EAGER:
         sys.exit("qemu_smoke: --phase-neg eager_skip and eager_miss go with --phase-eager")
@@ -7776,7 +8563,7 @@ def main():
         args.remove("--drive-sp-lie")
         if DRIVE is None or DRIVE_NO_END or DRIVE_NO_MID:
             sys.exit("qemu_smoke: --drive-sp-lie needs a --drive* image, alone")
-    global TLB_TEST, TLB_NEG, HEAP_TEST, HEAP_NEG, HEAP_ROUNDS0, HEAP_RUN_STORM, HEAP_RELEASE_WAIT, BLOCK_KB, HEAP_MAXRUN, REGION4G
+    global TLB_TEST, TLB_NEG, HEAP_TEST, HEAP_NEG, HEAP_ROUNDS0, HEAP_BUDGET_MIX, HEAP_RUN_STORM, HEAP_RELEASE_WAIT, BLOCK_KB, HEAP_MAXRUN, REGION4G
     global HEAP_RELEASE, HEAP_DIRTY_CHECK, HEAP_TAKE_WAIT, HEAP_SAME_HINT, HEAP_RACE
     if "--heap-dirty-check" in args:
         args.remove("--heap-dirty-check")
@@ -7836,6 +8623,11 @@ def main():
         HEAP_ROUNDS0 = True
         if "--heap-test" not in args:
             sys.exit("qemu_smoke: --heap-rounds0 (with --heap-test)")
+    if "--heap-budget-mix" in args:
+        args.remove("--heap-budget-mix")
+        HEAP_BUDGET_MIX = True
+        if "--heap-test" not in args or HEAP_ROUNDS0 or "--heap-neg" in args:
+            sys.exit("qemu_smoke: --heap-budget-mix (with --heap-test, no --heap-rounds0 or --heap-neg)")
     if "--heap-test" in args:
         args.remove("--heap-test")
         HEAP_TEST = True
@@ -7948,9 +8740,9 @@ def main():
         if MTRR_NEG not in ("force", "uc_ram", "pat_ram"):
             sys.exit("qemu_smoke: --mtrr-neg force, uc_ram or pat_ram")
         MTRR_CHECK = True
-    if "--mtrr-refuse" in args:
-        args.remove("--mtrr-refuse")
-        MTRR_REFUSE = True
+    if "--mtrr-report" in args:
+        args.remove("--mtrr-report")
+        MTRR_REFUSE = False
         MTRR_CHECK = True
     if "--sidemap-neg" in args:
         i = args.index("--sidemap-neg")
@@ -7959,6 +8751,7 @@ def main():
         SIDEMAP_NEG = args[i + 1]
         del args[i:i + 2]
     global COLOURS, COLOUR_NEG, IRM_NEG, KABI_COLOUR_TEST, KABI_COLOUR_NEG, BD5_NEG, IDLE_NEG, COLOUR1_FLOOR, LVB_RAW_TEST
+    global TID_TEST, TID_NEG
     if "--lvb-raw-test" in args:
         args.remove("--lvb-raw-test")
         LVB_RAW_TEST = True
@@ -8019,6 +8812,17 @@ def main():
         sys.exit("qemu_smoke: --colour-neg-handle needs --domains")
     if KABI_COLOUR_NEG and not KABI_COLOUR_TEST:
         sys.exit("qemu_smoke: --kabi-colour-neg needs --kabi-colour-test")
+    for flag in ("--tid-test", "--tid-neg"):
+        if flag in args:
+            args.remove(flag)
+            if flag == "--tid-test":
+                TID_TEST = True
+            else:
+                TID_NEG = True
+    if (TID_TEST and not (COLOURS and PHASE)) or (TID_NEG and not COLOURS):
+        sys.exit("qemu_smoke: --tid-test needs --colours and --phase; --tid-neg needs --colours")
+    if TID_NEG and KABI_COLOUR_NEG:
+        sys.exit("qemu_smoke: --tid-neg and --kabi-colour-neg are separate rows")
     for flag, mode in (("--irq-test", "plain"), ("--irq-test-pf", "pf")):
         if flag in args:
             IRQ_TEST = mode
@@ -8067,8 +8871,8 @@ def main():
     global MARKER_DOM_NEG
     if "--marker-dom-neg" in args:
         i = args.index("--marker-dom-neg")
-        if i + 1 >= len(args) or args[i + 1] not in ("1", "2", "3", "4", "5", "6") or "--gc-marker-image" not in args or not COLOURS:
-            sys.exit("qemu_smoke: --marker-dom-neg 1-6 goes with --gc-marker-image, --domains and --colours")
+        if i + 1 >= len(args) or args[i + 1] not in ("1", "2", "3", "4", "5", "6", "7", "8") or "--gc-marker-image" not in args or not COLOURS:
+            sys.exit("qemu_smoke: --marker-dom-neg 1-8 goes with --gc-marker-image, --domains and --colours")
         MARKER_DOM_NEG = int(args[i + 1])
         del args[i:i + 2]
     global MARKER_DOM_HOLD
@@ -8097,6 +8901,18 @@ def main():
             sys.exit("qemu_smoke: --marker-neg18-gen 1-99999 goes with --marker-neg 18")
         MARKER_NEG18_GEN = int(args[i + 1])
         del args[i:i + 2]
+    global CAS_UNIT
+    if "--cas-unit" in args:
+        i = args.index("--cas-unit")
+        if i + 1 >= len(args) or args[i + 1] not in ("casx2", "casflip"):
+            sys.exit("qemu_smoke: --cas-unit casx2 or casflip")
+        CAS_UNIT = args[i + 1]
+        del args[i:i + 2]
+        if not PHASE or UNIT["end"] != ("exit", 7 if CAS_UNIT == "casx2" else 3):
+            sys.exit("qemu_smoke: --cas-unit casx2 goes with --phase and --unit-end exit:7, casflip with --phase and "
+                     "--unit-end exit:3")
+        if CAS_UNIT == "casflip" and (MARKER_NEG != 10 or not TID_TEST):
+            sys.exit("qemu_smoke: --cas-unit casflip goes with --marker-neg 10 and --tid-test")
     global MARKER_TAMS_GAP
     if "--marker-tams-gap" in args:
         i = args.index("--marker-tams-gap")
@@ -8141,6 +8957,70 @@ def main():
             sys.exit("qemu_smoke: --reclaim goes with --gc-marker-image and --gc-verify")
         args.remove("--reclaim")
         RECLAIM = True
+    global RECLAIM_PRODUCT
+    if "--reclaim-product" in args:
+        if not PHASE or "--gc-marker-image" not in args or not COLOURS or GC_VERIFY or RECLAIM:  # PHASE, COLOURS: parsed above
+            sys.exit("qemu_smoke: --reclaim-product goes with --phase, --gc-marker-image and --colours, not with --gc-verify or --reclaim")
+        if "--gc-driver-product" not in args:
+            sys.exit("qemu_smoke: --reclaim-product goes with --gc-driver-product (GC_RECLAIM's flipper is the collection driver)")
+        args.remove("--reclaim-product")
+        RECLAIM_PRODUCT = True
+    global GC_DRIVER_PRODUCT, GC_DRIVER_REMOTE_WAKES, GC_DRIVER_NEG, GC_DRIVER_END_MASKED, GC_DRIVER_PERMIT_HELD, GC_DRIVER_EMPTY_LIST, GC_DRIVER_UNRUN_INTERIOR
+    global GC_DRIVER_UNRUN_REAL, UNRUN_DATA
+    if "--gc-driver-product" in args:
+        if not RECLAIM_PRODUCT or PHASE_FLIPS != 64 or PHASE_FLIP_US != 1000:
+            sys.exit("qemu_smoke: --gc-driver-product goes with --reclaim-product, not with --phase-flips or --phase-flip-us")
+        args.remove("--gc-driver-product")
+        GC_DRIVER_PRODUCT = True
+    for flag, name, value in (("--gc-driver-remote-wakes", "GC_DRIVER_REMOTE_WAKES", True), ("--gc-driver-neg-no-pace", "GC_DRIVER_NEG", "no_pace"),
+                              ("--gc-driver-neg-refuse", "GC_DRIVER_NEG", "refuse"), ("--gc-driver-end-masked", "GC_DRIVER_END_MASKED", True),
+                              ("--gc-driver-permit-held", "GC_DRIVER_PERMIT_HELD", True),
+                              ("--gc-driver-empty-list", "GC_DRIVER_EMPTY_LIST", True),
+                              ("--gc-driver-neg-unrun-child", "GC_DRIVER_NEG", "unrun_child"),
+                              ("--gc-driver-unrun-interior", "GC_DRIVER_UNRUN_INTERIOR", True),
+                              ("--gc-driver-unrun-real", "GC_DRIVER_UNRUN_REAL", True),
+                              ("--unrun-data", "UNRUN_DATA", True)):
+        if flag in args:
+            if not GC_DRIVER_PRODUCT or (name == "GC_DRIVER_NEG" and GC_DRIVER_NEG):
+                sys.exit("qemu_smoke: %s goes with --gc-driver-product (one --gc-driver-neg-*)" % flag)
+            args.remove(flag)
+            globals()[name] = value
+    global RECLAIM_PRODUCT_QUIET
+    if "--reclaim-product-quiet" in args:
+        if not RECLAIM_PRODUCT:
+            sys.exit("qemu_smoke: --reclaim-product-quiet goes with --reclaim-product")
+        args.remove("--reclaim-product-quiet")
+        RECLAIM_PRODUCT_QUIET = True
+    global ALLOC_WAITS
+    if "--alloc-waits" in args:
+        if not RECLAIM_PRODUCT:
+            sys.exit("qemu_smoke: --alloc-waits goes with --reclaim-product")
+        args.remove("--alloc-waits")
+        ALLOC_WAITS = True
+    global ALLOC_WAIT_FORCE_CAPPED
+    if "--alloc-wait-force-capped" in args:
+        if not RECLAIM_PRODUCT:
+            sys.exit("qemu_smoke: --alloc-wait-force-capped goes with --reclaim-product")
+        args.remove("--alloc-wait-force-capped")
+        ALLOC_WAIT_FORCE_CAPPED = True
+    global ALLOC_WAIT_SETTLE_CHECK
+    if "--alloc-wait-settle-check" in args:
+        if not RECLAIM_PRODUCT:
+            sys.exit("qemu_smoke: --alloc-wait-settle-check goes with --reclaim-product")
+        args.remove("--alloc-wait-settle-check")
+        ALLOC_WAIT_SETTLE_CHECK = True
+    global ALLOC_WAIT_EARLY_WAKE
+    if "--alloc-wait-early-wake" in args:
+        if not RECLAIM_PRODUCT:
+            sys.exit("qemu_smoke: --alloc-wait-early-wake goes with --reclaim-product")
+        args.remove("--alloc-wait-early-wake")
+        ALLOC_WAIT_EARLY_WAKE = True
+    global ALLOC_RETAKES
+    if "--alloc-retakes" in args:
+        if not RECLAIM_PRODUCT:
+            sys.exit("qemu_smoke: --alloc-retakes goes with --reclaim-product")
+        args.remove("--alloc-retakes")
+        ALLOC_RETAKES = True
     global FRAG_TRACE
     if "--frag-trace" in args:
         if not RECLAIM:
@@ -8153,12 +9033,24 @@ def main():
             sys.exit("qemu_smoke: --alloc-fast-colours goes with --colours, not with --gc-verify")
         args.remove("--alloc-fast-colours")
         ALLOC_FAST_COLOURS = True
+    global ALLOC_FAST_DOM_NEG, DOM_ALLOC_AUDIT
     if "--alloc-fast-colours-neg" in args:
         i = args.index("--alloc-fast-colours-neg")
-        if i + 1 >= len(args) or args[i + 1] != "slow" or not ALLOC_FAST_COLOURS:
-            sys.exit("qemu_smoke: --alloc-fast-colours-neg slow goes with --alloc-fast-colours")
+        v = args[i + 1] if i + 1 < len(args) else ""
+        if v not in ("slow", "dom_wide", "dom_unmasked", "dom_noallow") or not ALLOC_FAST_COLOURS:
+            sys.exit("qemu_smoke: --alloc-fast-colours-neg slow|dom_wide|dom_unmasked|dom_noallow goes with --alloc-fast-colours")
+        if v != "slow" and not DOMAINS_ON:
+            sys.exit("qemu_smoke: --alloc-fast-colours-neg %s goes with --domains" % v)
         del args[i:i + 2]
-        ALLOC_FAST_COLOURS_NEG = True
+        if v == "slow":
+            ALLOC_FAST_COLOURS_NEG = True
+        else:
+            ALLOC_FAST_DOM_NEG = v
+    if "--dom-alloc-audit" in args:
+        if not DOMAINS_ON:
+            sys.exit("qemu_smoke: --dom-alloc-audit goes with --domains")
+        args.remove("--dom-alloc-audit")
+        DOM_ALLOC_AUDIT = True
     global ALLTHREADS, ALLTHREADS_NEG
     if "--allthreads" in args:
         i = args.index("--allthreads")
@@ -8171,18 +9063,6 @@ def main():
             sys.exit("qemu_smoke: --allthreads-neg goes with --allthreads")
         args.remove("--allthreads-neg")
         ALLTHREADS_NEG = True
-    global WAIT_CYCLE
-    if "--wait-cycle" in args:
-        if not RECLAIM or not PARK_BOUND:
-            sys.exit("qemu_smoke: --wait-cycle goes with --reclaim and --park-bound")
-        args.remove("--wait-cycle")
-        WAIT_CYCLE = True
-    global WAIT_TAKE_REFUSE
-    if "--wait-take-refuse" in args:
-        if not WAIT_CYCLE:
-            sys.exit("qemu_smoke: --wait-take-refuse goes with --wait-cycle")
-        args.remove("--wait-take-refuse")
-        WAIT_TAKE_REFUSE = True
     for flag in ("--gc-marker-test", "--gc-marker-image", "--gc-loadpass-neg", "--gc-loadmaps-neg", "--kabi-nodom-neg",
                  "--gc-pairs-use-test"):
         if flag in args:
@@ -8230,7 +9110,7 @@ def main():
     if board:
         runs = [("board-shared", None), ("board-separate", "on"), ("board-separate", "off")]
     ok = all([run(i, wait, n, gc_dump, cm, reload_test) for i in isas for n, cm in runs])
-    sys.exit(0 if ok else 1)
+    sys.exit(0 if ok else 3 if CAS_UNIT_VOID else 1)
 
 
 if __name__ == "__main__":

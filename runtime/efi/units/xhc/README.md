@@ -3,13 +3,15 @@
 Raw units for the xHCI QEMU rows: an xHCI driver written as an Scc unit (no xHCI knowledge in the runtime),
 run with `RAW_UNIT_START=fnpkg` on one qemu-xhci function under intel-iommu with enforced lending.
 
-- **xhc_q3** is the scc output for the compiler repository's xHCI test unit xhc_q3.u (its test tree's xhc
-  directory, q3; commit 45f9a6ba, the FAT32-only change on ab5c9145; source md5
-  `7105c9d004297aa20f384f5deb7fe175`), compiled by scc a2fd3366 (d7a84f33 plus tool pins) with `--host raw
-  --start fnpkg --arch x64`, the include directories ping, rtl and the xhc q2 directory of the same test tree,
-  and `-o xhc_q3.s` (324 s, 191 MB). The text is committed as xhc_q3.s (md5 `929ab9c4acb9019cab039462080ebb4f`),
-  so the rows and `mk.sh --check` never need the compiler. The same compiler and argv reproduce the previous
-  text (ab5c9145's source, md5 `f645a0370d0b79a445c00de3275fe38e`) byte for byte.
+- **xhc_q3** is the scc output for the compiler repository's xHCI test unit Scc/Test/xhc/q3/xhc_q3.u (source md5
+  `7105c9d004297aa20f384f5deb7fe175`), in the compiler tree since commit bd2619c5 (on 6942dae6e; the directory as
+  it is at 45f9a6ba, the FAT32-only change on ab5c9145). The scc of that tree, run in its root with
+  `--host raw --start fnpkg --arch x64 -I Scc/Test/ping -I Scc/Test/rtl -I Scc/Test/xhc/q2 -o xhc_q3.s
+  Scc/Test/xhc/q3/xhc_q3.u`, gives the committed text byte for byte (405 s, 184 MB). The text is committed as
+  xhc_q3.s (md5 `929ab9c4acb9019cab039462080ebb4f`), so the rows and `mk.sh --check` never need the compiler.
+  It was first compiled by scc a2fd3366 (d7a84f33 plus tool pins; 324 s, 191 MB) with the same argv, which also
+  reproduced the previous text (ab5c9145's source, md5 `f645a0370d0b79a445c00de3275fe38e`) byte for byte; no
+  tree here holds a2fd3366 now.
   - Its kabi calls: devmem_create (slot 14) x5, devmem_map (15) x5, devmem_unmap (16) x1, rebind (17) x2,
     ln_new (19) x3, ln_try x3, lend x3, take_back x7, park x5 (unchanged by the change).
   - The previous text's .text (ab5c9145) was byte-equal to the unit of the first passing QEMU run of this unit

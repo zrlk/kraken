@@ -702,6 +702,8 @@ void HeapSelfTestEnd() {
     bt.takes += n.takes; bt.refusals += n.refusals; bt.backouts += n.backouts; bt.contended += n.contended;
     bt.cycles += n.cycles; bt.gives += n.gives; bt.given += n.given;
     if (n.max_rounds > bt.max_rounds) bt.max_rounds = n.max_rounds;
+    if (n.max_wait > bt.max_wait) bt.max_wait = n.max_wait;
+    bt.overtakes += n.overtakes;
     if (n.max_cycles > bt.max_cycles) bt.max_cycles = n.max_cycles;
     if (n.refusal_rounds > bt.refusal_rounds) bt.refusal_rounds = n.refusal_rounds;
     refusing += n.refusals != 0;
@@ -732,6 +734,10 @@ void HeapSelfTestEnd() {
   DisplayUint64(bt.contended);
   DisplayString(", max rounds ");
   DisplayUint64(bt.max_rounds);
+  DisplayString(", longest queue wait ");
+  DisplayUint64(bt.max_wait);
+  DisplayString(", overtakes ");
+  DisplayUint64(bt.overtakes); KRAKEN_HEAP_BUDGET_MIX_REPORT()
   DisplayString(", refusing CPUs ");
   DisplayUint64(refusing);
   DisplayString(" (most rounds before a refusal ");
@@ -764,6 +770,7 @@ void HeapSelfTestEnd() {
            !HeapMapArgsOk(s + m, kHeapPageBytes));
   Line("bytes made never pass HEAP_MB (one CPU storms to half, then every CPU to the heap abort)",
        storm_done && storm_objs != 0 && stress_bytes + storm <= used);
+  Line("no optimistic refill went ahead of a queued one", bt.overtakes == 0);
 #if defined(KRAKEN_HEAP_TAKE_WAIT)
   // HEAP_TAKE_WAIT: Take's CAS retry seen (the stress's and the storm's takes).
   uint64_t tcl = 0;

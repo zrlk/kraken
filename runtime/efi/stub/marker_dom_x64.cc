@@ -408,6 +408,8 @@ uint64_t MarkDomPublished(uint64_t name) {
   return 0;
 }
 
+void MarkDomFramePairReport();  // below, with the frame pairs
+
 void MarkDomReport() {
   DisplayString("marker dom: start ");
   DisplayUint64(OrdLoad64(&gStartNow));
@@ -486,6 +488,7 @@ void MarkDomReport() {
   DisplayUint64(pub[4]);
   DisplayString(" undone ");
   DisplayUint64(pub[5]);
+  MarkDomFramePairReport();
   DisplayString("\n"); KRAKEN_MARKER_DOM_NEG5_REPORT()
 }
 
@@ -537,3 +540,56 @@ void MarkDomNeg5Report() {
   DisplayString("\n");
 }
 #endif
+
+// Frame pairs (marker_dom_x64.h, MarkDomFramePair).
+namespace {
+struct FramePairCounts {
+  uint64_t live, dead_scoped, dead, null_name, no_record;
+};
+FramePairCounts gFp;  // Xadd64 only
+void CountFp(uint64_t FramePairCounts::*f) { Xadd64(&(gFp.*f), 1); }
+}  // namespace
+
+uint64_t MarkDomFramePair(uint64_t name, bool scoped, uint64_t walk_rec, bool late) {
+  // Late: classified the same way, but nothing reached, charged or counted (MarkDomWalk's rule).
+  const auto count = [late](uint64_t FramePairCounts::*f) {
+    if (!late) CountFp(f);
+  };
+  if (name == 0) {  // a null pointer: its target word read as an ordinary root (0 or an over-mark)
+    count(&FramePairCounts::null_name);
+    return walk_rec;
+  }
+  if (!IsName(name)) {  // not in record space: an ordinary root's target (an over-mark)
+    count(&FramePairCounts::no_record);
+    return walk_rec;
+  }
+  const DomRecord* r = DomRecordOfName(name);  // strips the niche and colour bits, as IsName does
+  if (r == nullptr) {  // in record space but no record's name: the same over-mark
+    count(&FramePairCounts::no_record);
+    return walk_rec;
+  }
+  if (!late) NameEdge(name);  // the record lives, whatever the dead test says
+  if (!DomDeadAtStart(r, MarkDomStart())) {  // the dead test BEFORE the target is read
+    count(&FramePairCounts::live);
+    return DomNameOf(r);
+  }
+  if (scoped) {  // dead, inside an access scope: the target stays reachable under the dead record
+    count(&FramePairCounts::dead_scoped);
+    return DomNameOf(r);
+  }
+  count(&FramePairCounts::dead);
+  return kMarkDomNoFollow;
+}
+
+void MarkDomFramePairReport() {
+  DisplayString("; frame pairs live ");
+  DisplayUint64(OrdLoad64(&gFp.live));
+  DisplayString(" dead scoped ");
+  DisplayUint64(OrdLoad64(&gFp.dead_scoped));
+  DisplayString(" dead ");
+  DisplayUint64(OrdLoad64(&gFp.dead));
+  DisplayString(", null ");
+  DisplayUint64(OrdLoad64(&gFp.null_name));
+  DisplayString(" no record ");
+  DisplayUint64(OrdLoad64(&gFp.no_record));
+}

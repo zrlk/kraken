@@ -169,6 +169,14 @@ struct SccGcRootIter {
   const char* error;
   int64_t n_frames;
   SccGcFrame cur;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  // The frame's pair records (maps version 3; SccGcEntryPairs), checked when its frame event is
+  // returned, and whether this walk reads them: SccGcRootsBegin(At) clears reads_pairs and only
+  // SccGcRootsBeginPairs sets it (below).
+  bool reads_pairs;
+  uint64_t n_frame_pairs;
+  const int64_t* frame_pair_words;
+#endif
 };
 
 constexpr int kSccGcWalkRefused = -10;
@@ -208,5 +216,40 @@ void SccGcRootsResumePoint(const SccGcRootIter* it, SccGcResume* out);
    register the format does not define, a derived pair in a register the walk
    does not read), or kSccGcRootsPaused. */
 int SccGcRootsNext(SccGcRootIter* it, SccGcRootLoc* loc);
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* Frame pairs (DOMAINS): a domain pointer's (name, target) words in a frame, from the entry's pair
+   records (maps version 3), which the gate recomputes. They are not root locations (no
+   SccGcRootKind: the safe-point dump's switch in the trusted gctab_x64.cc lists every kind), but a
+   per-frame list beside them.
+   - The walk checks a frame's records when it returns the frame's event (kSccGcRootsFrame), before
+     any of its roots: SccGcEntryPairs refusing (a version-2 unit in a DOMAINS image, a register
+     outside the sixteen), a word Resolve refuses, a pair with one word in a register the walk does
+     not read (a call entry's caller-saved register), a vector word, or a word whose register was
+     dealt with already: the walk is refused. A pair with both words in registers the walk does
+     not read is skipped, as a call entry's ordinary result roots are.
+   - A frame with pairs in a walk that does not read them is refused ("frame pairs, and this walk
+     does not read them"): a consumer that does not begin with SccGcRootsBeginPairs fails closed,
+     never under-marks. SccGcRootsBegin and SccGcRootsBeginAt clear reads_pairs themselves (an
+     iterator on the stack may hold anything), so the only way to read pairs is
+     SccGcRootsBeginPairs. A partial walk (BeginAt) never reads them.
+   - SccGcRootsFramePair resolves record i of the frame being listed, again (the same Resolve on the
+     same state, so the same answer): only between the frame's event and its first root, before the
+     frame's save words move reg_loc. Read every pair then; asked anywhere else it refuses the walk.
+   - A pair name's bit 0 is SCOPED (the root word's tag bit; a pair record never carries a stack
+     address). A target's bit 0 is clear (gctab_x64.cc's load pass). */
+struct SccGcPairLoc {
+  uint64_t* name_where;    // the name word (a slot, or the word a register's value lives in)
+  uint64_t* target_where;  // the target word
+  bool scoped;             // the name word's bit 0 in the record
+  bool skipped;            // both words in registers a call entry does not read: nothing to read
+  int64_t name_reg, name_off, target_reg, target_off;  // as SccGcRootLoc's reg and off
+};
+int SccGcRootsBeginPairs(SccGcRootIter* it, const SccTcb* tcb, SccGcThreadRegs* regs);
+/* The frame being listed's pair records (0 between frames). */
+uint64_t SccGcRootsFramePairCount(const SccGcRootIter* it);
+/* Record i of the frame being listed: 1 with *out set, or kSccGcWalkRefused. */
+int SccGcRootsFramePair(SccGcRootIter* it, uint64_t i, SccGcPairLoc* out);
+#endif
 
 #endif  // KRAKEN_EFI_GCROOTS_X64_H_

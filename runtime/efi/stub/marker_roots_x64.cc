@@ -80,7 +80,7 @@ int WalkThread(SccTcb* t, bool late) {
     return kSccGcWalkRefused;
   }
   SccGcRootIter it = {}; KRAKEN_MARK_HEAL_SRCMAP(t, regs)  // the register source map (marker_heal_x64.cc)
-  int r = SccGcRootsBegin(&it, t, &regs);
+  int r = KRAKEN_MARK_ROOTS_BEGIN(&it, t, &regs);  // DOMAINS: it reads frame pairs (mark_x64.h)
   if (r != 0) {
     Count(&MarkRootCounts::walks_refused);
     NoteRefused(t, regs, it.error);
@@ -90,7 +90,7 @@ int WalkThread(SccTcb* t, bool late) {
   for (;;) {
     r = SccGcRootsNext(&it, &loc);
     if (r == 0) break;
-    if (r == kSccGcRootsFrame) continue;
+    KRAKEN_MARK_FRAME_EVENT(r, &it, t, regs, late)  // DOMAINS: the frame's pairs (mark_x64.h)
     if (r < 0) {
       Count(&MarkRootCounts::walks_refused);
       NoteRefused(t, regs, it.error);
@@ -356,6 +356,7 @@ void MarkCheckpoint(Cpu& c, SccTcb* t) {
 void MarkFlipDone(uint64_t gen) {
   KRAKEN_MARK_HEAL_TAMS(gen) KRAKEN_MARK_TAMS_GAP()  // first: a Place after `h1c` finds the heal's TAMS armed, so it never un-clamps unrecorded
   MarkColourDone(gen);  // `h1c`: Place colours black from here
+  KRAKEN_RECLAIM_RELEASE()  // GC_RECLAIM: the lists MarkFlip's snapshot armed, released here on the flipper, after the TAMS
   MarkKernelRoots();
   uint64_t r = 0, pending = 0;
   for (;; ++r) {

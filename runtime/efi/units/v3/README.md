@@ -38,6 +38,8 @@ that form.
 | `v3_x3` | hello1.s, `mkext --move stackmap` | `--flags 0` | NEG: the stack map in the writable segment, refused at load ("its stack map is not in …") |
 | `v3_x4` | hello1.s, `mkext --roots-plus 1048576` | `--flags 0` | NEG: R grown by 2^20, so the root words run past the segment's end while every entry still indexes inside R (EntryWhy's bound passes), refused at load as v3_x1 |
 | `v3_x5` | hello1.s, `mkext --ms-ret-out` | `--flags 0` | NEG: the descriptor's ms_ret names scc_gc_rseq, outside the text, refused at load ("its morestack labels are not inside its GC tables' text") |
+| `v3_n8` | src/store_only_v2.x64.s | `--flags 0` | NEG: a unit with `.scc_dom` whose maps are version 3 with F bit 0 clear is refused at load, "DOMAINS: .scc_dom in a unit whose GC maps are version 2 or have F bit 0 clear"; that check runs before the descriptor is read |
+| `v3_f1_p2` | src/store_only_p2.x64.s (mkp2.py) | `--flags 1` | POS: v3_f1 with an SCCDOMP2 descriptor, a domain v3 unit, loads in a DOMAINS image |
 
 `mkext.py` runs after mkv3.py for the extent rule's units (v3_x*): it moves one table into `.data` or edits
 one header or descriptor word, and changes nothing else.
@@ -57,5 +59,22 @@ and now ends at slot 27's fault, since a version-2 unit gets the table of a unit
   so mk.sh always names it `<unit>.o` in the output directory.
 - The relink of hello1.s reproduces `.text` but not the committed hello1's symbol table, because that object
   had another path. So these units are compared with their own rebuild, not with hello1.
+- `mkp2.py` rewrites a text's SCCDOMP1 descriptor (magic, version 1, and rels to the side tables
+  scc_dom_pairs_sm and scc_dom_pairs_gc) to SCCDOMP2 (magic and version 1, 16 bytes; the pair records are in the
+  maps) and deletes both tables. mk.sh makes src/store_only_p2.x64.s with it first, and `--check` compares it too.
 - `--entry-last` (mkv3.py) picks the last entry whose words end at R, so its pair records are exactly the
   `--extra-roots` words. A pair record is 2 root words (name, target), as in the compiler's pair tables.
+
+## SCCDOMP1 texts
+
+The runtime refuses an SCCDOMP1 descriptor at load. The units made from src/store_only_v2.x64.s keep it, and are
+kept as they were made; the rows above say what each was made for. At this runtime:
+- v3_f1, v3_f1p, v3_f1_s27s26, v3_n4e and v3_n4f are refused at load with "DOMAINS: scc_dom_desc is SCCDOMP1, the
+  side-table descriptor from before the pair records: recompile the unit";
+- v2_s27s26 and v3_n8 are refused before the descriptor is read, with "DOMAINS: .scc_dom in a unit whose GC maps
+  are version 2 or have F bit 0 clear";
+- v3_n10 (its `.scc_dom` stripped) is refused with "DOMAINS: GC maps with the domain flag (version 3, F bit 0) in a
+  unit without .scc_dom".
+
+In runtime/efi/test/dom_unit, store_only, inline_cells and store_only_v2 carry it too. dom_unit_test checks the
+first two as committed (refused) and with the magic patched to SCCDOMP2 (accepted).

@@ -71,7 +71,26 @@ struct alignas(64) DomCpu {
   uint64_t spare[2];
 };
 static_assert(sizeof(DomCpu) == 128, "two lines per CPU");
+static_assert(offsetof(DomCpu, soft_end) == 8, "SccRtAllocFast's allowance word (runtime.asm, DOMAINS)");
 DomCpu gDomCpu[kMaxCpus];  // by dense index (Cpu::index)
+#if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
+/* DOM_ALLOC_AUDIT=1 (a test build): a CPU's cursor found past its admitted end at a refill or a
+   drop, which only a bump outside the allowance makes (an object charged to no word). The admitted
+   end is soft_end plus the bytes a refill admitted as a run: under the marker's clamp Refill reads
+   the clamped lim and admits exactly the object as a run (soft_end stays at the slab), while Place,
+   which reads the held allowance, puts it in the block. */
+uint64_t gDomOverbump[kMaxCpus];
+uint64_t gDomRunCredit[kMaxCpus];
+void Audit(const DomCpu& d, uint64_t slab) {
+  const uint64_t i = static_cast<uint64_t>(&d - gDomCpu);
+  if (d.soft_end != 0 && slab > d.soft_end + gDomRunCredit[i]) Xadd64(&gDomOverbump[i], 1);
+}
+#define KRAKEN_DOM_AUDIT(d, slab) Audit(d, slab);
+#define KRAKEN_DOM_AUDIT_CREDIT(d, bytes) gDomRunCredit[&(d) - gDomCpu] = (bytes);
+#else
+#define KRAKEN_DOM_AUDIT(d, slab)
+#define KRAKEN_DOM_AUDIT_CREDIT(d, bytes)
+#endif
 // Field f summed over the CPUs' records, as stat_x64.h's StatSum (STAT_NEG=1: CPU 0's only).
 uint64_t DomCpuSum(uint64_t DomCpu::*f) { return StatSum(gDomCpu, f); }
 
@@ -225,11 +244,13 @@ void Unheld(DomRecord* r, uint64_t n) {
 }
 // The CPU's allowance back: its unbumped bytes to the word and half they were charged under.
 void Drop(DomCpu& d, uint64_t slab) {
+  KRAKEN_DOM_AUDIT(d, slab)
   if (d.soft_end > slab) {
     Unadmit(d.rec, d.parity, d.aep, d.soft_end - slab);
     ++d.refunds;
   }
   d.soft_end = slab;
+  KRAKEN_DOM_AUDIT_CREDIT(d, 0)
 }
 
 /* *w (one of r's alloc words, or held) += add - out, admitted only if brake sum + reserved <= budget
@@ -280,6 +301,7 @@ uint32_t Refill(uint64_t bytes) {
   const AllocBlock* b = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   uint64_t slab = b->cur;
   uint64_t limit = b->lim;
+  KRAKEN_DOM_AUDIT(d, slab)
   SccTcb* self = Self();
   if (DomDoomedRunnable(self)) DomParkKilled(self);
   // SccRtAlloc placed the object first (its Place): either the block holds
@@ -329,6 +351,7 @@ uint32_t Refill(uint64_t bytes) {
         if (GroupDebit(r, a) != kDomAdmitOk) {
           Unadmit(r, e, aep, a);
           d.soft_end = slab;
+          KRAKEN_DOM_AUDIT_CREDIT(d, 0)
           break;
         }
       }
@@ -339,6 +362,7 @@ uint32_t Refill(uint64_t bytes) {
       if (Over(r)) Xadd64(&gDomViolations, 1);
 #endif
       d.soft_end = run ? slab : slab + a;  // a run's bytes are spent at once
+      KRAKEN_DOM_AUDIT_CREDIT(d, run ? a : 0)
       d.parity = e;
       d.aep = aep;
       ++d.refills;
@@ -356,6 +380,15 @@ uint32_t Refill(uint64_t bytes) {
   return res;
 }
 }  // namespace
+
+/* SccRtAllocFast's allowance test (runtime.asm, DOMAINS with ALLOC_FAST_COLOURS): CPU 0's allowance
+   end; CPU i's is 128 * i bytes on (Cpu::index, two lines per CPU, the static_asserts above). */
+#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
+extern "C" {
+extern uint64_t* const gDomSoftEnd0;
+uint64_t* const gDomSoftEnd0 = &gDomCpu[0].soft_end;
+}
+#endif
 
 /* The traced bytes of the last EXACT publication (the slot tagged gDomExact; 0 when the record
    has none, which under an EXACT generation means none of its objects was live) + alloc[0] +
@@ -446,6 +479,7 @@ void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start) {
   DomCpu& d = Here();
   Drop(d, old_cur);
   d.soft_end = new_start;
+  KRAKEN_DOM_AUDIT_CREDIT(d, 0)
   IrqRestore(fl);
 }
 
@@ -675,6 +709,12 @@ void DomAllocReport() {
   DisplayUint64(DomCpuSum(&DomCpu::t_brakes));
   DisplayString(", retries out ");
   DisplayUint64(retries_out);
+#if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
+  uint64_t over = 0;
+  for (const uint64_t& v : gDomOverbump) over += OrdLoad64(&v);
+  DisplayString("; over-bumps ");
+  DisplayUint64(over);
+#endif
   DisplayString("\n");
 }
 

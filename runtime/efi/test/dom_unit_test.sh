@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Host test of stub/dom_unit_x64.cc (DOMAINS K7b c1, the loader's .scc_dom carrier). Builds the
-# test and its mutants (the name scan unbounded; 7a's DomUnitKabi refusing nothing), runs them: the
-# test must pass and each mutant must fail (the 7a one exactly its 4 refusal checks). Needs clang++ (or CXX).
+# Host test of stub/dom_unit_x64.cc (DOMAINS, the loader's .scc_dom carrier). Builds the
+# test and its mutants (the name scan unbounded; the agreement check's DomUnitKabi refusing nothing), runs them: the
+# test must pass and each mutant must fail (the agreement one exactly its 4 refusal checks). Needs clang++ (or CXX).
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$HERE/../../../.lake/dom_unit_test}
@@ -22,8 +22,8 @@ sed -e 's/while (e < ss \&\& b\[so + e\] != 0) ++e;/while (b[so + e] != 0) ++e;/
 F="-std=c++20 -O1 -Wall -Wextra -Werror -DKRAKEN_DOMAINS=1 -fsanitize=alignment -fno-sanitize-recover=alignment -I$OUT"
 "$CXX" $F -o "$OUT/t" "$HERE/dom_unit_test.cc" "$OUT/dom_unit_x64.cc" || exit 2
 "$CXX" $F -DDOM_UNIT_MUTANT -o "$OUT/m" "$HERE/dom_unit_test.cc" "$OUT/dom_unit_x64_mutant.cc" || exit 2
-# 7a mutant: DomUnitKabi refuses nothing (the four non-dom > 24 checks must fail).
-if ! grep -q 'return slot_count > 24 && dom_off == 0 ? kDomUnitKabiNoDom : kDomUnitOk;' "$OUT/dom_unit_x64.cc"; then echo "7a mutant anchor missing"; exit 2; fi
+# agreement mutant: DomUnitKabi refuses nothing (the four non-dom > 24 checks must fail).
+if ! grep -q 'return slot_count > 24 && dom_off == 0 ? kDomUnitKabiNoDom : kDomUnitOk;' "$OUT/dom_unit_x64.cc"; then echo "agreement mutant anchor missing"; exit 2; fi
 sed -e 's/return slot_count > 24 \&\& dom_off == 0 ? kDomUnitKabiNoDom : kDomUnitOk;/(void)slot_count; (void)dom_off; return kDomUnitOk;/' \
   "$OUT/dom_unit_x64.cc" > "$OUT/dom_unit_x64_mutant7a.cc"
 "$CXX" $F -o "$OUT/m7a" "$HERE/dom_unit_test.cc" "$OUT/dom_unit_x64_mutant7a.cc" || exit 2
@@ -34,6 +34,6 @@ nf=$(grep -c '^FAIL' "$OUT/m.out")
 echo "mutant (name scan unbounded): exit $rm_, $nf failing checks"
 timeout 20 "$OUT/m7a" "$U/store_only.x64" "$U/inline_cells.x64" "$H1" > "$OUT/m7a.out"; r7=$?
 n7=$(grep -c '^FAIL' "$OUT/m7a.out")
-echo "7a mutant (DomUnitKabi refuses nothing): exit $r7, $n7 failing checks"
+echo "agreement mutant (DomUnitKabi refuses nothing): exit $r7, $n7 failing checks"
 if [ $rt -eq 0 ] && [ $rm_ -ne 0 ] && [ $r7 -ne 0 ] && [ "$n7" -eq 4 ]; then echo "dom_unit_test: PASS"; exit 0; fi
 echo "dom_unit_test: FAIL"; exit 1

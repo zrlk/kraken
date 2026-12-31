@@ -1,6 +1,9 @@
-/* Host test of the DOMAINS K7b c1 loader carrier (stub/dom_unit_x64.cc; checks 7b, 7c):
-   DomUnitShdrs and DomUnitDesc on real units and on one mutation per refusal. The dom units
-   are scc-dom --host raw output (copies in test/dom_unit/);
+/* Host test of the DOMAINS loader carrier (stub/dom_unit_x64.cc; the section-header, descriptor and agreement checks):
+   DomUnitShdrs, DomUnitDesc and DomUnitKabiV on real units and on one mutation per refusal. The
+   dom units are scc-dom --host raw output (copies in test/dom_unit/), committed with the old
+   side-table descriptor (SCCDOMP1), which is now refused: each is checked as committed (refused)
+   and with its descriptor's magic set to SCCDOMP2 (the 16-byte descriptor's two words; the old
+   one's table words after them are not read), which is accepted;
    the non-dom unit is the default hello1. Build and run: runtime/efi/test/dom_unit_test.sh.
    With -DDOM_UNIT_MUTANT the bounded name scan is dropped (a name is taken as ending at the
    first NUL anywhere, as unit_check's b.index does), and the unterminated-name check must fail. */
@@ -83,16 +86,23 @@ static void Expect(const Buf& b, uint32_t want, const char* what) {
 int main(int argc, char** argv) {
   if (argc != 4) { printf("usage: dom_unit_test DOMUNIT1 DOMUNIT2 NONDOM\n"); return 2; }
   for (int u = 1; u <= 2; ++u) {
-    Buf b = Read(argv[u]);
+    const Buf orig = Read(argv[u]);
     printf("-- %s\n", argv[u]);
+    Expect(orig, kDomUnitOldDesc, "the dom unit as committed (SCCDOMP1, the side-table descriptor)");
+    Buf b = orig;
+    {
+      const uint64_t d0 = GcDesc(b) + static_cast<uint64_t>(Get<int64_t>(b, Get<uint64_t>(b, Sh(b, DomIdx(b)) + 24) + 16));
+      Check(Get<uint64_t>(b, Off(b, d0)) == 0x31504d4f44434353ull, "(set-up: the committed descriptor's magic is SCCDOMP1)");
+      Put<uint64_t>(b, Off(b, d0), 0x32504d4f44434353ull);  // SCCDOMP2
+    }
     DomUnitTables t;
-    Check(Run(b, &t) == kDomUnitOk && t.desc != 0, "the dom unit is accepted, its descriptor found");
+    Check(Run(b, &t) == kDomUnitOk && t.desc != 0, "the dom unit with SCCDOMP2 is accepted, its descriptor found");
     Check(t.desc == GcDesc(b) + static_cast<uint64_t>(Get<int64_t>(b, Get<uint64_t>(b, Sh(b, DomIdx(b)) + 24) + 16)),
           "scc_dom_desc = scc_gc_desc + .scc_dom's offset");
     uint16_t di = DomIdx(b), sx = Get<uint16_t>(b, 0x3e), sn = Get<uint16_t>(b, 0x3c);
     uint64_t dsh = Sh(b, di), doff = Get<uint64_t>(b, dsh + 24), ssh = Sh(b, sx);
     uint64_t so = Get<uint64_t>(b, ssh + 24), ss = Get<uint64_t>(b, ssh + 32);
-    // 7c
+    // the section-header check
     { Buf m = b; Put<uint16_t>(m, 0x3c, 0); Expect(m, kDomUnitNoShdrs, "e_shnum 0 (stripped)"); }
     { Buf m = b; Put<uint16_t>(m, 0x3c, 0xff00); Expect(m, kDomUnitShnum, "e_shnum 0xff00"); }
     { Buf m = b; Put<uint16_t>(m, 0x3a, 56); Expect(m, kDomUnitShentsize, "e_shentsize 56"); }
@@ -121,7 +131,7 @@ int main(int argc, char** argv) {
     { Buf m = b; Put<uint64_t>(m, dsh + 24, b.size() - 16); Expect(m, kDomUnitDomOut, ".scc_dom 8 bytes past the file"); }
     { Buf m = b; Put<uint64_t>(m, doff, 0); Expect(m, kDomUnitDomMagic, ".scc_dom magic 0"); }
     { Buf m = b; Put<uint64_t>(m, doff + 8, 2); Expect(m, kDomUnitDomMagic, ".scc_dom version 2"); }
-    // 7b: the offset (unit_check's negatives)
+    // the descriptor check: the offset (unit_check's negatives)
     const int64_t bad[] = {-67376, int64_t{1} << 40, 0xb38, INT64_MIN};
     for (int64_t v : bad) {
       Buf m = b; Put<int64_t>(m, doff + 16, v);
@@ -131,9 +141,6 @@ int main(int argc, char** argv) {
     { Buf m = b; Put<int64_t>(m, doff + 16, INT64_MAX); Expect(m, kDomUnitNotRo, ".scc_dom offset INT64_MAX"); }
     { Buf m = b; Put<int64_t>(m, doff + 16, -8); Expect(m, kDomUnitDescMagic, ".scc_dom offset -8"); }
     { Buf m = b; Put<int64_t>(m, doff + 16, Get<int64_t>(b, doff + 16) + 4); Expect(m, kDomUnitNotRo, "scc_dom_desc misaligned"); }
-    // scc_gc_desc's table rels (words 4 and 7): 0 names the descriptor itself
-    { uint64_t g = Off(b, GcDesc(b)); Buf m = b; Put<int64_t>(m, g + 32, 0); Expect(m, kDomUnitNoMaps, "scc_gc_desc maps rel 0"); }
-    { uint64_t g = Off(b, GcDesc(b)); Buf m = b; Put<int64_t>(m, g + 56, 0); Expect(m, kDomUnitNoMaps, "scc_gc_desc stackmap rel 0"); }
     {
       // the file at an odd address: every field read is a byte copy
       std::vector<uint8_t> raw(b.size() + 1);
@@ -142,58 +149,30 @@ int main(int argc, char** argv) {
       uint64_t o2;
       DomUnitTables t2;
       bool ok = DomUnitShdrs(ub, b.size(), &o2) == kDomUnitOk &&
-                DomUnitDesc(ub, b.size(), GcDesc(b), o2, &t2) == kDomUnitOk && t2.desc == t.desc &&
-                t2.sm == t.sm && t2.gc == t.gc;
-      Check(ok, "the unit read from an odd address: the same tables");
+                DomUnitDesc(ub, b.size(), GcDesc(b), o2, &t2) == kDomUnitOk && t2.desc == t.desc;
+      Check(ok, "the unit read from an odd address: the same descriptor");
     }
-    uint64_t dd = t.desc, dfo = Off(b, dd), smo = Off(b, t.sm), gco = Off(b, t.gc);
+    const uint64_t dfo = Off(b, t.desc);
     { Buf m = b; Put<uint64_t>(m, dfo + 8, 2); Expect(m, kDomUnitDescMagic, "scc_dom_desc version 2"); }
+    { Buf m = b; Put<uint64_t>(m, dfo + 8, 0); Expect(m, kDomUnitDescMagic, "scc_dom_desc version 0"); }
+    { Buf m = b; Put<uint64_t>(m, dfo, 0); Expect(m, kDomUnitDescMagic, "scc_dom_desc magic 0"); }
+    { Buf m = b; Put<uint64_t>(m, dfo, 0x33504d4f44434353ull); Expect(m, kDomUnitDescMagic, "scc_dom_desc magic SCCDOMP3"); }
+    { Buf m = b; Put<uint64_t>(m, dfo, 0x31504d4f44434353ull); Expect(m, kDomUnitOldDesc, "scc_dom_desc magic SCCDOMP1"); }
     {
-      // a pair-free dom unit: both tables keep scc's counts and keys, every entry has no pairs, W 0 (accepted;
-      // a count of 0 against scc's nonzero count is refused, the count checks below)
-      Buf m = b;
-      for (uint64_t at : {smo, gco}) {
-        uint64_t k = at == smo ? 3 : 4;
-        Put<uint64_t>(m, at + 8, 0);
-        for (uint64_t i = 0; i < Get<uint64_t>(b, at); ++i) {
-          uint64_t e = at + 16 + 8 * k * i;
-          Put<uint64_t>(m, e + 8 * (k - 2), 0);
-          Put<uint64_t>(m, e + 8 * (k - 1), 0);
-        }
-      }
-      Expect(m, kDomUnitOk, "every entry with no pairs, W 0 (a pair-free dom unit)");
-      Buf z = m; Put<uint64_t>(z, smo, 0); Expect(z, Get<uint64_t>(b, smo) ? kDomUnitSmCount : kDomUnitOk, "the pair-free sm table with count 0");
-      DomUnitTables tz; uint64_t oz = 0;
-      Check(DomUnitShdrs(m.data(), m.size(), &oz) == kDomUnitOk && DomUnitKabi(39, oz) == kDomUnitOk &&
-                DomUnitDesc(m.data(), m.size(), GcDesc(m), oz, &tz) == kDomUnitOk,
-            "7a: a pair-free dom unit with 39 slots passes 7a and the descriptor check");
-    }
-    { Buf m = b; Put<int64_t>(m, dfo + 16, INT64_MAX); Expect(m, kDomUnitTableOut, "the sm table word INT64_MAX"); }
-    { Buf m = b; Put<int64_t>(m, dfo + 24, -0x20000); Expect(m, kDomUnitTableOut, "the gc table before the segment"); }
-    { Buf m = b; Put<uint64_t>(m, smo, Get<uint64_t>(b, smo) + 1); Expect(m, kDomUnitSmCount, "scc_dom_pairs_sm count + 1"); }
-    { Buf m = b; Put<uint64_t>(m, gco, Get<uint64_t>(b, gco) - 1); Expect(m, kDomUnitGcCount, "scc_dom_pairs_gc count - 1"); }
-    { Buf m = b; Put<uint64_t>(m, gco + 8, uint64_t{1} << 61); Expect(m, kDomUnitTableOut, "gc pair words 2^61 (8 * words overflows)"); }
-    {
-      // the gc table ending exactly one word past the descriptor's segment
-      uint64_t phoff = Get<uint64_t>(b, 0x20), segend = 0;
+      // the descriptor's 16 bytes ending exactly at its segment's end, then one word past it
+      uint64_t phoff = Get<uint64_t>(b, 0x20), segend = 0, segoff = 0, segva = 0;
       for (uint16_t i = 0; i < Get<uint16_t>(b, 0x38); ++i) {
         uint64_t p = phoff + 56ull * i, v = Get<uint64_t>(b, p + 16), fs = Get<uint64_t>(b, p + 32);
-        if (Get<uint32_t>(b, p) == 1 && dd >= v && dd < v + fs) segend = v + fs;
+        if (Get<uint32_t>(b, p) == 1 && t.desc >= v && t.desc < v + fs) { segend = v + fs; segoff = Get<uint64_t>(b, p + 8); segva = v; }
       }
-      uint64_t n = Get<uint64_t>(b, gco), w = (segend + 8 - t.gc - 16) / 8 - 4 * n;
-      Buf m = b; Put<uint64_t>(m, gco + 8, w);
-      Check(t.gc + 16 + 8 * (4 * n + w) == segend + 8, "(set-up: the gc table's end is the segment end + 8)");
-      Expect(m, kDomUnitTableOut, "the gc table one word past the segment");
-      Put<uint64_t>(m, gco + 8, w - 1);
-      Check(Run(m) != kDomUnitTableOut, "(control: one word less is inside)");
-    }
-    if (Get<uint64_t>(b, smo) > 0) { Buf m = b; Put<uint64_t>(m, smo + 16, Get<uint64_t>(b, smo + 16) + 1); Expect(m, kDomUnitSmKeys, "an sm key + 1"); }
-    if (Get<uint64_t>(b, gco) > 0) {
-      { Buf m = b; Put<uint64_t>(m, gco + 24, Get<uint64_t>(b, gco + 24) ^ 1); Expect(m, kDomUnitGcKeys, "a gc kind word changed"); }
-      { Buf m = b; Put<uint64_t>(m, gco + 8, Get<uint64_t>(b, gco + 8) - 1); Expect(m, kDomUnitPairs, "gc pair words odd (one fewer: the table stays inside)"); }
-      uint64_t n = Get<uint64_t>(b, gco), e = gco + 16 + 32 * (n - 1);
-      { Buf m = b; Put<uint64_t>(m, e + 24, Get<uint64_t>(b, gco + 8)); Expect(m, kDomUnitPairs, "the last gc entry's first past the pairs"); }
-      { Buf m = b; Put<uint64_t>(m, e + 24, ~0ull); Expect(m, kDomUnitPairs, "first 2^64-1 (first + n wraps)"); }
+      const uint64_t g = GcDesc(b), at = segend - 16;
+      Buf m = b;
+      Put<int64_t>(m, doff + 16, static_cast<int64_t>(at - g));
+      Put<uint64_t>(m, segoff + (at - segva), 0x32504d4f44434353ull);
+      Put<uint64_t>(m, segoff + (at - segva) + 8, 1);
+      Expect(m, kDomUnitOk, "a descriptor whose 16 bytes end at its segment's end");
+      Put<int64_t>(m, doff + 16, static_cast<int64_t>(at + 8 - g));
+      Expect(m, kDomUnitNotRo, "a descriptor 8 bytes past its segment's end");
     }
   }
   Buf h = Read(argv[3]);
@@ -201,20 +180,28 @@ int main(int argc, char** argv) {
   DomUnitTables t;
   Check(Run(h, &t) == kDomUnitOk && t.desc == 0, "the non-dom unit is accepted as non-dom");
   { Buf m = h; Put<uint16_t>(m, 0x3c, 0); Expect(m, kDomUnitNoShdrs, "the non-dom unit stripped (refused under DOMAINS)"); }
-  // 7a: DomUnitKabi on the dom_off DomUnitShdrs gives each real unit.
+  // the agreement check: DomUnitKabi on the dom_off DomUnitShdrs gives each real unit.
   {
     uint64_t dso = 0, dsh = 0;
     Buf s = Read(argv[1]);
-    Check(DomUnitShdrs(s.data(), s.size(), &dso) == kDomUnitOk && dso != 0, "(7a set-up: the dom unit's .scc_dom found)");
-    Check(DomUnitShdrs(h.data(), h.size(), &dsh) == kDomUnitOk && dsh == 0, "(7a set-up: the non-dom unit has none)");
-    Check(DomUnitKabi(17, dsh) == kDomUnitOk, "7a: non-dom unit, 17 slots, accepted");
-    Check(DomUnitKabi(24, dsh) == kDomUnitOk, "7a: non-dom unit, 24 slots, accepted");
-    Check(DomUnitKabi(25, dsh) == kDomUnitKabiNoDom, "7a: non-dom unit, 25 slots, refused");
-    Check(DomUnitKabi(39, dsh) == kDomUnitKabiNoDom, "7a: non-dom unit, 39 slots, refused");
-    Check(DomUnitKabi(44, dsh) == kDomUnitKabiNoDom, "7a: non-dom unit, 44 slots, refused");
-    Check(DomUnitKabi(~0ull, dsh) == kDomUnitKabiNoDom, "7a: non-dom unit, 2^64-1 slots, refused");
-    Check(DomUnitKabi(39, dso) == kDomUnitOk, "7a: dom unit, 39 slots, passes 7a (CheckUnitKabi decides the count)");
-    Check(DomUnitKabi(24, dso) == kDomUnitOk, "7a: dom unit, 24 slots, passes 7a");
+    Check(DomUnitShdrs(s.data(), s.size(), &dso) == kDomUnitOk && dso != 0, "(agreement set-up: the dom unit's .scc_dom found)");
+    Check(DomUnitShdrs(h.data(), h.size(), &dsh) == kDomUnitOk && dsh == 0, "(agreement set-up: the non-dom unit has none)");
+    Check(DomUnitKabi(17, dsh) == kDomUnitOk, "agreement: non-dom unit, 17 slots, accepted");
+    Check(DomUnitKabi(24, dsh) == kDomUnitOk, "agreement: non-dom unit, 24 slots, accepted");
+    Check(DomUnitKabi(25, dsh) == kDomUnitKabiNoDom, "agreement: non-dom unit, 25 slots, refused");
+    Check(DomUnitKabi(39, dsh) == kDomUnitKabiNoDom, "agreement: non-dom unit, 39 slots, refused");
+    Check(DomUnitKabi(44, dsh) == kDomUnitKabiNoDom, "agreement: non-dom unit, 44 slots, refused");
+    Check(DomUnitKabi(~0ull, dsh) == kDomUnitKabiNoDom, "agreement: non-dom unit, 2^64-1 slots, refused");
+    Check(DomUnitKabi(39, dso) == kDomUnitOk, "agreement: dom unit, 39 slots, passes the check (CheckUnitKabi decides the count)");
+    Check(DomUnitKabi(24, dso) == kDomUnitOk, "agreement: dom unit, 24 slots, passes the check");
+    // the agreement check as loaded (DomUnitKabiV): the domain flag (maps version 3, F bit 0) and .scc_dom must agree.
+    Check(DomUnitKabiV(39, dso, 3, 1) == kDomUnitOk, "agreement: .scc_dom and F bit 0, accepted");
+    Check(DomUnitKabiV(17, dsh, 3, 0) == kDomUnitOk, "agreement: no .scc_dom and F bit 0 clear, accepted");
+    Check(DomUnitKabiV(55, dsh, 3, 0) == kDomUnitOk, "agreement: no .scc_dom, F clear, 55 slots: absent entries, accepted");
+    Check(DomUnitKabiV(17, dsh, 3, 1) == kDomUnitFlagNoDom, "agreement: F bit 0 without .scc_dom, refused");
+    Check(DomUnitKabiV(39, dso, 3, 0) == kDomUnitDomNoFlag, "agreement: .scc_dom with F bit 0 clear, refused");
+    Check(DomUnitKabiV(39, dso, 2, 0) == kDomUnitDomNoFlag, "agreement: .scc_dom with maps version 2, refused");
+    Check(DomUnitKabiV(17, dsh, 2, 0) == kDomUnitOk, "agreement: a version-2 unit without .scc_dom, 17 slots, accepted");
   }
   printf("dom_unit_test: %s (%d failing)\n", failures == 0 ? "ok" : "FAILED", failures);
   return failures == 0 ? 0 : 1;

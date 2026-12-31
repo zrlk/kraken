@@ -38,6 +38,14 @@ extern uint64_t gTicksPerSecond;  // stub_x64.cc (CalibrateTicks)
 #ifndef KRAKEN_DMAR_NEG
 #define KRAKEN_DMAR_NEG 0
 #endif
+// IR_TABLE_NEG (build.sh, with IR_TABLE_TEST=1; ir_selftest_x64.h): 1
+// (no_reuse): DmarRemapInterrupt takes only entries above every one taken
+// before, as if none were returned; 2 (halt): a full table stops the stub;
+// 3 (no_sid): DmarRetargetInterrupt and DmarIrtePresent do not check that
+// the entry is still the function's.
+#ifndef KRAKEN_IR_TABLE_NEG
+#define KRAKEN_IR_TABLE_NEG 0
+#endif
 // A confined image, DMAR_ALL_UNITS=1 or DOMAINS=1 (build.sh says which:
 // "confined: yes"): every function handed out has its interrupts confined,
 // or the boot stops. A unit that cannot remap interrupts, or cannot
@@ -220,8 +228,9 @@ uint64_t gQueuesUsed = 0;
 
 struct Unit {
   uint64_t base = 0;  // the registers, mapped uncached at their address
-  // Its interrupt remapping table once remapping is on, else null; the
-  // next free entry.
+  // Its interrupt remapping table once remapping is on, else null; one
+  // past the highest entry ever taken (every entry at or above it is not
+  // present).
   uint64_t* irt = nullptr;
   uint64_t irt_next = 0;
   // Its invalidation queue once on (EnableQueue), else null: register-based
@@ -1772,6 +1781,10 @@ void DmarFlushDomain(DmarDomain* d) {
 #endif
 
 DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32_t apic_id) {
+  // The table and its allocator are under gDmarLock, or the boot before
+  // the APs are released, which touch no IOMMU state until then.
+  if (SmpApsReleased() && !DmarLockHeldHere())
+    PANIC("dmar: an interrupt remapping entry taken without the IOMMU's lock");
   Unit* unit = UnitFor(f);
   if (unit == nullptr) {
     DisplayString("dmar: no remapping unit set up: no interrupt can be given\n");
@@ -1820,13 +1833,31 @@ DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32
     // Compatibility format (5.1.2.1; SDM Vol. 3A 13.11.1): 0xFEE in bits
     // 31:20, the destination APIC id in 19:12, RH = DM = 0; data: the
     // vector, fixed, edge.
-    return {0xFEE00000u | (uint32_t{apic_id} << 12), vector, false, 0};
+    return {0xFEE00000u | (uint32_t{apic_id} << 12), vector, false, 0, false};
   }
-  if (u.irt_next == kIrteEntries) {
+  // The lowest entry not present: one a teardown cleared (DmarClearIrtes)
+  // is taken again. With none cleared, the handles are 0, 1, 2, ...
+#if KRAKEN_IR_TABLE_NEG == 1
+  uint64_t free = u.irt_next;
+#else
+  uint64_t free = 0;
+  while (free < kIrteEntries && (LoadEntry(&u.irt[2 * free]) & kIrtePresent) != 0) ++free;
+#endif
+  if (free == kIrteEntries) {
+#if KRAKEN_IR_TABLE_NEG == 2
     DisplayString("dmar: the interrupt remapping table is full\n");
     halt_forever();
+#endif
+    // A refusal of this setup only: the caller leaves the function without
+    // the interrupt.
+    DisplayString("dmar: refused: the interrupt remapping table of the unit covering ");
+    DisplayFunction(f);
+    static_assert(kIrteEntries == 256, "the refusal's count");
+    DisplayString(" is full (256 entries present): no interrupt given\n");
+    return {0, 0, false, 0, true};
   }
-  uint32_t handle = static_cast<uint32_t>(u.irt_next++);
+  if (free >= u.irt_next) u.irt_next = free + 1;
+  uint32_t handle = static_cast<uint32_t>(free);
   uint64_t sid = uint64_t{f.bus} << 8 | uint64_t{f.dev} << 3 | f.fn;
   volatile uint64_t* e = u.irt + 2 * handle;
   // The entry is not present yet. SubmitEntry writes it whole, with P, in
@@ -1858,7 +1889,7 @@ DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32
   // (bit 4), SHV (bit 3), handle[15] in bit 2; data 0, the subhandle, so
   // the interrupt index is the handle (5.1.3).
   uint32_t address = 0xFEE00000u | (handle & 0x7FFF) << 5 | 1u << 4 | 1u << 3 | (handle >> 15) << 2;
-  return {address, 0, true, handle};
+  return {address, 0, true, handle, false};
 }
 
 #if KRAKEN_D2
@@ -2019,10 +2050,13 @@ uint64_t DmarClearIrtes(const PciFunctionId& f) {
   return cleared;
 }
 
-#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+#if (defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6) || (defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST)
 bool DmarIrtePresent(const PciFunctionId& f, uint32_t handle) {
   const Unit* u = UnitForQuiet(f);
-  return u != nullptr && u->irt != nullptr && handle < u->irt_next && (LoadEntry(&u->irt[2 * handle]) & kIrtePresent) != 0;
+  if (u == nullptr || u->irt == nullptr || handle >= u->irt_next) return false;
+  const uint64_t sid = uint64_t{f.bus} << 8 | uint64_t{f.dev} << 3 | f.fn;
+  const bool own = KRAKEN_IR_TABLE_NEG == 3 || (LoadEntry(&u->irt[2 * handle + 1]) & 0xFFFF) == sid;
+  return own && (LoadEntry(&u->irt[2 * handle]) & kIrtePresent) != 0;
 }
 #endif
 
@@ -2236,7 +2270,10 @@ bool DmarRetargetInterrupt(const PciFunctionId& f, uint32_t handle, uint32_t api
   Unit& u = *unit;
   volatile uint64_t* e = u.irt + 2 * handle;
   const uint64_t lo = LoadEntry(&e[0]), hi = LoadEntry(&e[1]);
-  if ((lo & kIrtePresent) == 0) return false;  // cleared by a teardown: it stays clear
+  if ((lo & kIrtePresent) == 0) return false;  // cleared by a teardown
+  // Cleared and taken again by another function: not f's any more.
+  const uint64_t sid = uint64_t{f.bus} << 8 | uint64_t{f.dev} << 3 | f.fn;
+  if (KRAKEN_IR_TABLE_NEG != 3 && (hi & 0xFFFF) != sid) return false;
   // The destination as DmarRemapInterrupt writes it (9.9), repeated here:
   // EIME 1 (gX2apic), the
   // 32-bit id in 63:32; EIME 0, the 8-bit id in 47:40, the rest of 63:32
@@ -2290,5 +2327,64 @@ bool DmarReservedContains(const PciFunctionId& f, uint64_t lo, uint64_t hi, uint
     }
   }
   return false;
+}
+#endif
+
+#if defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST
+// IR_TABLE_TEST=1 only (a test image): at the end of the file, so that no
+// line number above it moves.
+uint64_t DmarIrtesPresent(const PciFunctionId& f) {
+  const Unit* u = UnitForQuiet(f);
+  if (u == nullptr || u->irt == nullptr) return 0;
+  uint64_t n = 0;
+  for (uint64_t h = 0; h < u->irt_next; ++h) n += (LoadEntry(&u->irt[2 * h]) & kIrtePresent) != 0 ? 1 : 0;
+  return n;
+}
+
+bool DmarIrteRead(const PciFunctionId& f, uint32_t handle, uint64_t* lo, uint64_t* hi) {
+  const Unit* u = UnitForQuiet(f);
+  if (u == nullptr || u->irt == nullptr || handle >= kIrteEntries) return false;
+  *lo = LoadEntry(&u->irt[2 * handle]);
+  *hi = LoadEntry(&u->irt[2 * handle + 1]);
+  return true;
+}
+#endif
+
+// BOARD_INV_TIME=1 only (a board check image): at the end of the file, so
+// that no line number above it, which PANIC prints, moves in an image built
+// without it. The board check runs alone on the boot CPU before the others
+// start, as SubmitEntry's callers may. Each sample is the whole of
+// InvalidateIotlb: through the queue, the descriptors' writes and their
+// flush when the unit does not snoop (ECAP.C 0), the tail write and the wait
+// for the status write; through the registers, the command write and the
+// wait for IVT to clear.
+#if defined(KRAKEN_BOARD_INV_TIME) && KRAKEN_BOARD_INV_TIME
+#include "smp_ord_x64.h"  // LfenceRdtsc
+
+bool DmarTimeInvalidate(const PciFunctionId& f, bool page, uint64_t n, uint64_t* ticks, DmarInvUnit* unit) {
+  DmarDomain* d = DmarDomainOf(f);
+  if (d == nullptr || d->unit == nullptr) return false;
+  const Unit& u = *d->unit;
+  uint32_t a, b, c, dx;
+  __cpuid(0x80000000, a, b, c, dx);
+  bool invariant = false;
+  if (a >= 0x80000007) {
+    __cpuid(0x80000007, a, b, c, dx);
+    invariant = (dx >> 8) & 1;
+  }
+  *unit = {u.base, u.cap, u.ecap, d->did, u.iq != nullptr, invariant};
+  // page: the first page of the domain's prepared range, else page 0. Not
+  // page: the block of 2^(MAMV + 1) pages at 0, whose mask is above MAMV, so
+  // InvalidateIotlb asks for the domain (the descriptor carries no address).
+  uint64_t am = CapMamv(u.cap) + 1;
+  if (!page && am > 51) return false;
+  uint64_t lo = page && d->hi > d->lo ? d->lo : 0;
+  uint64_t hi = page ? lo + 4096 : uint64_t{4096} << am;
+  for (uint64_t i = 0; i < n; ++i) {
+    uint64_t t0 = LfenceRdtsc();
+    InvalidateIotlb(u, d->did, lo, hi);
+    ticks[i] = LfenceRdtsc() - t0;
+  }
+  return true;
 }
 #endif

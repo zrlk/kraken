@@ -2505,3 +2505,12 @@ bool DevMemRetargetIrte(const PciFunctionId& f, uint32_t handle, uint32_t apic_i
   DmarHold dmar;
   return DmarRetargetInterrupt(f, handle, apic_id);
 }
+
+// At the file's end too (dmar_x64.h): an entry taken under the IOMMU lock,
+// which orders it with the teardowns' DmarClearIrtes and the re-targets.
+DmarMsiMessage DevMemRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32_t apic_id) {
+  DmarHold dmar;
+  return DmarRemapInterrupt(f, vector, apic_id);
+}
+
+bool DmarLockHeldHere() { return OrdLoad32(&gDmarLock) == ThisCpuIndex() + 1; }

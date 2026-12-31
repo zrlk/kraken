@@ -32,6 +32,9 @@
 %ifdef KRAKEN_ALLOC_PLACE_COUNT
         extern gAllocPlace        ; runtime_x64.cc: objects, bytes placed, source units
 %endif
+%ifdef KRAKEN_DOMAINS
+        extern gDomSoftEnd0       ; dom_alloc_x64.cc: CPU 0's allowance end (DomCpu::soft_end)
+%endif
         global ThreadPreemptTail
         extern ThreadPreempted
         extern GrowOnKernelStack
@@ -298,7 +301,8 @@ SccRtGrow:
   ret
 
 ; SccRtAllocFast(h: rdi, k: rsi, u: rdx) -> rax, System V: scc_rt_alloc
-; (slot 0) in images without DOMAINS (runtime_x64.h). The same object as the
+; (slot 0) in images without DOMAINS, and with DOMAINS under ALLOC_FAST_COLOURS=1 (runtime_x64.h,
+; dom_alloc_x64.h). The same object as the
 ; C++ SccRtAlloc (runtime_x64.cc), in its usual case, with no call: k below
 ; 2^kHeaderLenBits, u below 2^59 (so 16u fits), bytes = (8 (1 + k (n + m))
 ; + 15) & ~15 at most 16u (u is the contract's check only), and bytes within
@@ -348,9 +352,43 @@ SccRtAllocFast:
   jb .slow
   cmp rax, r11              ; bytes past the block's end: SccRtAlloc (the next block, or the heap abort)
   ja .slow
+%ifdef KRAKEN_DOMAINS
+  ; DOMAINS: DomAllocCharge's no-refill case (dom_alloc_x64.cc): bytes below kDomLargeBytes and
+  ; within this CPU's allowance [cur, soft_end), which is already charged to its domain; else
+  ; SccRtAlloc charges (Refill) as it does. Interrupts masked from the soft_end load to the cur
+  ; store: the publication's round (marker_dom_x64.cc, DropFn) gives the allowance back from an
+  ; interrupt, and a bump between its refund and this test would be charged to no word. A round
+  ; before the load sets soft_end to cur, and this test then goes to SccRtAlloc. rcx is free here.
+  cmp rax, 10000h           ; kDomLargeBytes (dom_alloc_x64.h): check-and-add, no allowance
+  jae .slow
+  pushfq
+%ifndef KRAKEN_ALLOC_FAST_DOM_UNMASKED
+  cli
+%endif
+  mov ecx, [gs:36]          ; Cpu::index (static_assert in runtime_x64.cc)
+  shl rcx, 7                ; sizeof(DomCpu)
+  add rcx, [gDomSoftEnd0]
+  mov rcx, [rcx]            ; soft_end
+%ifdef KRAKEN_ALLOC_FAST_DOM_WIDE
+  mov r11d, 4000            ; ALLOC_FAST_COLOURS_NEG=dom_wide/dom_unmasked (test builds): a wider window
+.wide:
+  pause
+  dec r11d
+  jnz .wide
+%endif
+%ifndef KRAKEN_ALLOC_FAST_DOM_NOALLOW  ; ALLOC_FAST_COLOURS_NEG=dom_noallow (a test build): no allowance test
+  sub rcx, r10              ; room in the allowance; borrow: cur past soft_end
+  jb .slow_popf
+  cmp rax, rcx
+  ja .slow_popf
+%endif
+%endif
   mov r11, rax              ; bytes
   add rax, r10              ; cur bumped by bytes: from here on no branch to .slow
   mov [r8], rax
+%ifdef KRAKEN_DOMAINS
+  popfq                     ; interrupts as they were
+%endif
 %ifdef KRAKEN_ALLOC_PLACE_COUNT
   lock add qword [gAllocPlace], 1        ; ALLOC_PLACE_COUNT (a report build): the object,
   lock add qword [gAllocPlace + 8], r11  ; the bytes placed
@@ -387,6 +425,10 @@ SccRtAllocFast:
 %endif
 %endif
   ret
+%ifdef KRAKEN_DOMAINS
+.slow_popf:
+  popfq                     ; interrupts as they were, before SccRtAlloc masks them itself
+%endif
 .slow:
 %ifdef KRAKEN_ALLOC_SELFTEST
   jmp AllocSelfTestSlow     ; the self-test's record, then SccRtAlloc

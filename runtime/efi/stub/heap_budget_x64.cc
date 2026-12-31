@@ -5,6 +5,7 @@
 #include "heap_x64.h"  // HeapMappedFor, kBlockBytes, HeapSBase, HeapMappedBytes: the groups' records
 
 #include "debug.h"    // cpu_relax, DisplayString, DisplayUint64
+#include "gc_driver_x64.h"  // GC_RECLAIM: the pace raise and the credited bytes
 #include "ord_x64.h"  // OrdLoad64, OrdStore64, Xadd64, Xchg64, Cas64
 #include "x64.h"      // kMaxCpus, ThisCpuIndex, rdtsc, Cpu, AllocBlock, readgsqword
 
@@ -27,6 +28,15 @@ struct alignas(64) Word {
 };
 static_assert(sizeof(Word) == 64, "one line per word");
 Word gWord[kMaxCpus];
+
+// The queue a take joins after its optimistic rounds (heap_budget_x64.h): the
+// next ticket and the ticket being served, on a line of their own.
+struct alignas(64) Fifo {
+  uint64_t ticket, serving;
+  uint64_t spare[6];
+};
+static_assert(sizeof(Fifo) == 64, "one line for the queue");
+Fifo gFifo;
 
 // The CPU's own state, which no other CPU reads on the refill path.
 struct alignas(64) Own {
@@ -71,56 +81,100 @@ void Backoff(uint32_t me, unsigned round) {
   for (uint64_t i = 0; i < spins; ++i) cpu_relax();
 }
 
+// Whether a take is queued or being served (an optimistic add then queues too).
+bool Queued() { return OrdLoad64(&gFifo.ticket) != OrdLoad64(&gFifo.serving); }
+
+// One round of a take: 1 when a clean sum refuses (room < need), 2 when the
+// add of a sticks (*got = a), 0 when it was backed out. a is need, or with
+// `share` the proportional allowance, at most room and cap, at least need.
+int TakeRound(uint32_t me, uint64_t need, uint64_t cap, bool share, uint64_t* got, uint64_t* sum_after) {
+  Word& w = gWord[me];
+#if !defined(KRAKEN_HEAP_NEG_budget_no_backout)
+  const uint64_t sum = CleanSum(me);
+  const uint64_t room = kBudget > sum ? kBudget - sum : 0;
+  if (room < need) return 1;
+#else
+  const uint64_t room = kBudget;  // HEAP_NEG=budget_no_backout: no room test
+#endif
+  uint64_t a = need;
+  if (share) {
+    a = room / gCpuCount;
+    if (a < kFloor) a = kFloor;
+    if (a > room) a = room;
+    if (a > cap) a = cap;
+    if (a < need) a = need;
+  }
+  const uint64_t s = w.seq;
+  OrdStore64(&w.seq, s + 1);  // odd: an add of this CPU undecided
+  Xadd64(&w.charge, a);
+  *sum_after = RawSum();  // after the locked add: every earlier add is in it
+  const bool over = *sum_after > kBudget;
+#if !defined(KRAKEN_HEAP_NEG_budget_no_backout)
+  if (over) {
+    Xadd64(&w.charge, 0 - a);
+    OrdStore64(&w.seq, s + 2);
+    ++gOwn[me].n.backouts;
+    return 0;
+  }
+#else
+  (void)over;
+#endif
+  OrdStore64(&w.seq, s + 2);
+  *got = a;
+  return 2;
+}
+
 }  // namespace
 
 uint64_t HeapBudgetTake(uint64_t need, uint64_t cap) {
+  if ((readrflags() & kRflagsIf) != 0) PANIC("heap budget: a take with interrupts enabled");
   const uint64_t t0 = rdtsc();
   const uint32_t me = ThisCpuIndex();
-  Word& w = gWord[me];
   Own& o = gOwn[me];
-  const uint64_t cpus = gCpuCount;
-  uint64_t got = 0;
+  uint64_t got = 0, sum_after = 0;
   unsigned round = 0;
-  for (;; ++round) {
-#if !defined(KRAKEN_HEAP_NEG_budget_no_backout)
-    const uint64_t sum = CleanSum(me);
-    const uint64_t room = kBudget > sum ? kBudget - sum : 0;
-    if (room < need) {
-      ++o.n.refusals;
-      if (round > o.n.refusal_rounds) o.n.refusal_rounds = round;
-      break;
-    }
+  int r = 0;
+#if defined(KRAKEN_HEAP_NEG_budget_no_fifo)
+  // HEAP_NEG=budget_no_fifo: the odd CPUs queue at once, so that the queue is busy while the
+  // even CPUs' optimistic rounds run without looking at it.
+  const unsigned rounds = (me & 1) != 0 ? 0 : kBudgetRounds;
 #else
-    const uint64_t room = kBudget;  // HEAP_NEG=budget_no_backout: no room test
+  const unsigned rounds = KRAKEN_HEAP_BUDGET_MIX_ROUNDS(me) kBudgetRounds;
 #endif
-    uint64_t a = need;
-    if (round < kBudgetRounds) {
-      a = room / cpus;
-      if (a < kFloor) a = kFloor;
-      if (a > room) a = room;
-      if (a > cap) a = cap;
-      if (a < need) a = need;
-    }
-    const uint64_t s = w.seq;
-    OrdStore64(&w.seq, s + 1);  // odd: an add of this CPU undecided
-    Xadd64(&w.charge, a);
-    const bool over = RawSum() > kBudget;  // after the locked add: every earlier add is in it
-#if !defined(KRAKEN_HEAP_NEG_budget_no_backout)
-    if (over) {
-      Xadd64(&w.charge, 0 - a);
-      OrdStore64(&w.seq, s + 2);
-      ++o.n.backouts;
-      if (round >= kBudgetRounds) ++o.n.contended;
-      Backoff(me, round);
-      continue;
-    }
+  for (; round < rounds; ++round) {
+    if (Queued()) {
+#if defined(KRAKEN_HEAP_NEG_budget_no_fifo)
+      ++o.n.overtakes;  // HEAP_NEG=budget_no_fifo: an optimistic add ahead of the queue
 #else
-    (void)over;
+      break;  // behind the queue, never ahead of it
 #endif
-    OrdStore64(&w.seq, s + 2);
-    got = a;
-    break;
+    }
+    r = TakeRound(me, need, cap, true, &got, &sum_after); KRAKEN_HEAP_BUDGET_RACED(me, r)
+    if (r != 0) break;
+    if (round + 1 < rounds) Backoff(me, round);  // none before the queue
   }
+  if (r == 0) {
+#if defined(KRAKEN_HEAP_NEG_budget_odd_queue)
+    OrdStore64(&gWord[me].seq, gWord[me].seq + 1);  // HEAP_NEG=budget_odd_queue: queued with an add undecided
+#endif
+    if ((OrdLoad64(&gWord[me].seq) & 1) != 0) PANIC("heap budget: a queued take holds an undecided add");
+    const uint64_t q0 = rdtsc();
+    const uint64_t ticket = Xadd64(&gFifo.ticket, 1);
+    while (OrdLoad64(&gFifo.serving) != ticket) cpu_relax();
+    const uint64_t waited = rdtsc() - q0;
+    if (waited > o.n.max_wait) o.n.max_wait = waited;
+    ++o.n.contended;
+    for (;; ++round) {
+      r = TakeRound(me, need, cap, false, &got, &sum_after);
+      if (r != 0) break;
+    }
+    Xadd64(&gFifo.serving, 1);
+  }
+  if (r == 1) {
+    ++o.n.refusals;
+    if (round > o.n.refusal_rounds) o.n.refusal_rounds = round;
+  }
+  KRAKEN_GC_PACE_CHECK(got, sum_after)  // after the seq store: no other CPU's clean sum waits on this one
   ++o.n.takes;
   if (round > o.n.max_rounds) o.n.max_rounds = round;
   const uint64_t dt = rdtsc() - t0;
@@ -205,8 +259,23 @@ uint64_t HeapBudgetCreditGroup(uint64_t base) {
   if (rec == 0) PANIC("heap budget: a credit for a group with no record (credited twice?)");
   const uint64_t bytes = rec >> 16, owner = (rec & 0xFFFF) - 1;
   Xadd64(&gWord[owner].charge, 0 - bytes);
+  KRAKEN_GC_CREDIT(bytes)
   Own& o = gOwn[ThisCpuIndex()];
   ++o.n.credits;
   o.n.credited += bytes;
   return bytes;
 }
+
+#if defined(KRAKEN_HEAP_BUDGET_MIX) && KRAKEN_HEAP_BUDGET_MIX
+namespace {
+uint64_t gRaced[kMaxCpus];  // HEAP_BUDGET_MIX: each CPU's own count, written by its CPU only
+}  // namespace
+
+void HeapBudgetNoteRaced(uint32_t me) { ++gRaced[me]; }
+
+uint64_t HeapBudgetRaced() {
+  uint64_t s = 0;
+  for (uint32_t c = 0; c < kMaxCpus; ++c) s += OrdLoad64(&gRaced[c]);
+  return s;
+}
+#endif

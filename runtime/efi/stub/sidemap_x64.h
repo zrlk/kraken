@@ -54,7 +54,7 @@ enum SideMapId : uint32_t {
   kSmMarkLive,    // marker_x64.cc gMarkLive (GC_MARKER_TEST=2)
   kSmGroupGen,    // marker_colour_x64.cc gGroupGen (GC_MARKER_TEST=2)
   kSmTermMarks,   // reclaim_x64.cc gTermMarks (GC_RECLAIM_TEST with GC_VERIFY_ALLTHREADS=2)
-  kSmReclaim,     // reclaim_x64.cc: three dead lists' first and len, and gCand (GC_RECLAIM_TEST)
+  kSmReclaim,     // reclaim_x64.cc: three dead lists' first and len, and gCand (GC_RECLAIM or GC_RECLAIM_TEST)
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
   kSmLos,         // heap_x64.cc: the large-object space's slot tables (LOS)
 #endif

@@ -1254,6 +1254,65 @@ static int PageIdentityReadOnlyWhy(uint64_t va) {
   return 0;
 }
 
+/* The stack map's rules, for the grow routine (stack_x64.cc, GrowOnKernelStack), which bisects the
+   entries by return point and rewrites the slots an entry lists (Scc/IR/StackMap.lean, "Table
+   format"): nullptr, or the rule the unit fails. The extent rule (TablesIn) has bounded the table.
+   - The return points strictly ascending (the bisection finds every entry).
+   - The return points exactly the unit's call points: each is the pt of a call entry (kind 1) of
+     the maps, and each call entry's pt is one of them (the bisection finds every frame a call
+     suspended; morestack's ret label is a ret entry, kind 2, and is not one). Each side is looked
+     up in the other's order, so a maps table out of order fails here rather than passing.
+   - Every offset word an entry lists (stack and heap lists) 8-aligned and in its frame: below the
+     frame record, -8 down to the stack's cap, or, at a prologue check's entry (its return point
+     follows `call scc_rt_morestack`, E8 rel32), in the stub's six-word save area or a stack
+     parameter's word 16 + 8j above the record, j < kMaxStackParams. */
+static const char* StackMapWhy(const SccGcUnit* u) {
+  // scc's limits: 32 arguments (Scc/IR/Core.lean, maxArgs), 6 of them in registers; the save area
+  // is the 6 argument registers (Emit/X64Func.lean, the check stub); the cap is the stack's
+  // (stack_x64.h, kSccStackCapBytes).
+  constexpr int64_t kMaxStackParams = 32 - 6, kSaveWords = 6, kStackCap = int64_t{64} << 20;
+  const uint64_t* tw = reinterpret_cast<const uint64_t*>(Rel(&u->desc->stackmap));
+  const uint64_t n = tw[0];
+  const uint64_t* e = tw + 1;  // n entries of 4 words: ret, nStack, nHeap, first
+  const int64_t* offs = reinterpret_cast<const int64_t*>(tw + 1 + 4 * n);
+  const uint64_t text = u->text_end - u->text_start;
+  for (uint64_t i = 1; i < n; ++i) {
+    if (e[4 * i] <= e[4 * (i - 1)]) return "its stack map's return points are not strictly sorted";
+  }
+  for (uint64_t i = 0; i < n; ++i) {
+    const uint64_t r = e[4 * i];
+    if (r >= text) return "its stack map's return points are not its call points";
+    uint64_t lo, hi;
+    Lookup(u, u->text_start + r, &lo, &hi);
+    bool call = false;
+    for (uint64_t k = lo; k < hi; ++k) call = call || (Entry(u, k)->kind & kSccGcKindMask) == kSccGcCall;
+    if (!call) return "its stack map's return points are not its call points";
+  }
+  for (uint64_t k = 0; k < u->maps->n_entries; ++k) {
+    const SccGcMapEntry* x = Entry(u, k);
+    if ((x->kind & kSccGcKindMask) != kSccGcCall) continue;
+    uint64_t a = 0, b = n;
+    while (a < b) {
+      const uint64_t mid = a + (b - a) / 2;
+      if (e[4 * mid] < x->pt) a = mid + 1; else b = mid;
+    }
+    if (a == n || e[4 * a] != x->pt) return "its stack map's return points are not its call points";
+  }
+  for (uint64_t i = 0; i < n; ++i) {
+    const uint64_t r = e[4 * i], c = u->text_start + r - 5;
+    const bool check = u->ms_start != 0 && r >= 5 && reinterpret_cast<const uint8_t*>(c)[0] == 0xE8 &&
+                       CallTarget(c) == u->ms_start;
+    for (uint64_t j = 0; j < e[4 * i + 1] + e[4 * i + 2]; ++j) {
+      const int64_t o = offs[e[4 * i + 3] + j];
+      const bool below = o <= -8 && o >= -kStackCap;
+      const bool saved = o <= -8 && o >= -8 * kSaveWords;
+      const bool param = o >= 16 && o < 16 + 8 * kMaxStackParams;
+      if (o % 8 != 0 || !(check ? saved || param : below)) return "its stack map has an offset outside its frame";
+    }
+  }
+  return nullptr;
+}
+
 const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t ro_lo, uint64_t ro_hi, uint64_t code_lo, uint64_t code_hi,
                           uint64_t* maps_version, uint64_t* flags) {
   if (gGcMapsAccepted != nullptr) return "a unit's GC tables were accepted already (one unit per boot)";
@@ -1288,6 +1347,9 @@ const char* SccGcLoadMaps(const SccGcDesc* desc, uint64_t ro_lo, uint64_t ro_hi,
     if (const char* why = EntryWhy(&u, Entry(&u, i))) return why;
   }
 #endif
+  if (desc->stackmap != 0) {
+    if (const char* why = StackMapWhy(&u)) return why;
+  }
   gGcMapsAccepted = desc;
   *maps_version = u.maps->version;
   *flags = u.flags;

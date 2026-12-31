@@ -348,7 +348,7 @@ bool DtDriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
   if (taken && c.drive_active != 0) {
     d->kind = kDrive;
     d->redrive0 = c.drive_redrives;
-    ++d->drives;
+    ++d->drives; KRAKEN_DTC_DRIVE(c)
   } else if (taken) {
     d->kind = kTramp;  // a trampoline: its routine's return yields
     ++d->tramp;
@@ -447,7 +447,7 @@ void DtSwitch(Cpu& c, SccTcb* t) {
     Add(d->h[kArm], d->t2 - d->t1f);
     Add(d->h[kRunToStop], d->t3 - d->t2);
     Add(d->h[kStopSwitch], t4 - d->t3);
-    Add(d->h[kDriveTotal], t4 - d->t0);
+    Add(d->h[kDriveTotal], t4 - d->t0); KRAKEN_DTC_DONE(c, c.drive_redrives != d->redrive0, false, t4 - d->t0)
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
     Add(d->h[d->deep != 0 ? kTotalDeep : kTotalShallow], t4 - d->t0);
     Add(d->h[c.drive_redrives != d->redrive0 ? kRunStopRe : kRunStop0], d->t3 - d->t2);
@@ -455,7 +455,7 @@ void DtSwitch(Cpu& c, SccTcb* t) {
   } else if (kind == kDrive && out == 1) {
     ++d->redrive_save; KRAKEN_DTR_CHAIN(c, c.drive_redrives - d->redrive0, true)
     if (d->t0 > t4) { ++d->order_bad; return; }
-    Add(d->h[kRedriveSave], t4 - d->t0);
+    Add(d->h[kRedriveSave], t4 - d->t0); KRAKEN_DTC_DONE(c, true, true, t4 - d->t0)
   } else if ((kind == kDrive || kind == kTramp) && out == 2) {
     ++d->routine_end;
     if (d->t0 > t4) { ++d->order_bad; return; }
@@ -611,7 +611,7 @@ void DtReport() {
     DisplayString("\n");
   }
 #endif
-KRAKEN_DT_NIC_REPORT() }
+KRAKEN_DT_NIC_REPORT() KRAKEN_DTC_REPORT() }
 
 #if defined(KRAKEN_DTIME_LINE_TEST) && KRAKEN_DTIME_LINE_TEST
 // line_selftest.asm: the handler in the unit's convention, and its code range.
@@ -748,4 +748,101 @@ void DtNicReport() {
   DisplayString("\n");
 }
 #endif  // KRAKEN_DTIME_NICWAKE
+
+#if defined(KRAKEN_DTIME_CAUSE) && KRAKEN_DTIME_CAUSE
+// DTIME_CAUSE (thread_x64.h): the switch test's result, kept per CPU, classes the
+// drive DtDriveStart counts (ThreadPreemptCheck tests, then starts the drive, in
+// one call with interrupts masked). Every record is its CPU's (Dt's rule).
+// Here, after the file's one PANIC (DtLineSetup), so that its line stays.
+#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+#error "DTIME_CAUSE goes without DTIME_WAKE (build.sh): one DtWouldSwitch"
+#endif
+namespace {
+enum Cause : uint32_t { kQueue, kForced, kOtherCause, kCauses };
+const char* const kCauseName[kCauses] = {"queue", "forced", "other"};
+struct DtCause {
+  uint32_t sw, cur;
+  uint64_t drives[kCauses], redriven[kCauses];
+  Hist total[kCauses], save[kCauses];
+};
+DtCause gDc[kDtCpus];
+}  // namespace
+
+bool DtWouldSwitch(Cpu& c) {
+  const bool sw = RqWouldSwitch(&c.rq);
+  if (c.index < kDtCpus) gDc[c.index].sw = sw ? 1 : 0;
+  return sw;
+}
+
+// DtDriveStart, at its drive count: queue takes precedence over forced.
+void DtCauseNote(Cpu& c) {
+  if (c.index >= kDtCpus) return;
+  DtCause& e = gDc[c.index];
+#if defined(KRAKEN_DTIME_CAUSE_NEG) && KRAKEN_DTIME_CAUSE_NEG == 1  // DTIME_CAUSE_NEG=no_forced: all queue
+  e.cur = kQueue;
+#elif defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS
+  e.cur = e.sw != 0 ? kQueue : c.ckpt_pending != 0 ? kForced : kOtherCause;
+#else
+  e.cur = e.sw != 0 ? kQueue : kOtherCause;
+#endif
+  ++e.drives[e.cur];
+}
+
+// DtSwitch, at a drive's stop (save false) or its re-drive's save (save true).
+void DtCauseDone(Cpu& c, bool redriven, bool save, uint64_t v) {
+  if (c.index >= kDtCpus) return;
+  DtCause& e = gDc[c.index];
+  if (redriven) ++e.redriven[e.cur];
+  Add(save ? e.save[e.cur] : e.total[e.cur], v);
+}
+
+void DtCauseReport() {
+  const uint32_t ncpu = gCpuCount, rec = ncpu < kDtCpus ? ncpu : kDtCpus;
+  uint64_t all[kCauses] = {};
+  for (int s = 0; s < 2; ++s) {
+    for (uint32_t k = 0; k < kCauses; ++k) {
+      Hist& m = gMerged;
+      m.n = m.sum = m.least = m.worst = 0;
+      for (uint32_t i = 0; i < kBuckets; ++i) m.b[i] = 0;
+      for (uint32_t j = 0; j < rec; ++j) {
+        const Hist& h = s == 0 ? gDc[j].total[k] : gDc[j].save[k];
+        if (h.n == 0) continue;
+        if (m.n == 0 || h.least < m.least) m.least = h.least;
+        if (h.worst > m.worst) m.worst = h.worst;
+        m.n += h.n;
+        m.sum += h.sum;
+        for (uint32_t i = 0; i < kBuckets; ++i) m.b[i] += h.b[i];
+      }
+      DisplayString(s == 0 ? "dtime: drive total " : "dtime: re-drive-save total ");
+      DisplayString(kCauseName[k]);
+      Show(": n ", m.n);
+      Show(", least ", m.least);
+      Show(", mean ", m.n != 0 ? m.sum / m.n : 0);
+      Show(", median ", m.n != 0 ? Quantile(m, 1, 2) : 0);
+      Show(", p99.9 ", m.n != 0 ? Quantile(m, 999, 1000) : 0);
+      Show(", worst ", m.worst);
+      DisplayString("\n");
+    }
+  }
+  for (uint32_t j = 0; j < rec; ++j) {
+    const DtCause& e = gDc[j];
+    Show("dtime: cause cpu ", j);
+    for (uint32_t k = 0; k < kCauses; ++k) {
+      DisplayString(k == 0 ? ": " : ", ");
+      DisplayString(kCauseName[k]);
+      Show(" drives ", e.drives[k]);
+      Show(" re-driven ", e.redriven[k]);
+      all[k] += e.drives[k];
+    }
+    DisplayString("\n");
+  }
+  Show("dtime: cause: queue ", all[kQueue]);
+  Show(", forced ", all[kForced]);
+  Show(", other ", all[kOtherCause]);
+#if defined(KRAKEN_DTIME_CAUSE_NEG) && KRAKEN_DTIME_CAUSE_NEG == 1
+  DisplayString(", neg no_forced");
+#endif
+  DisplayString("\n");
+}
+#endif  // KRAKEN_DTIME_CAUSE
 #endif  // KRAKEN_DRIVE_TIMING

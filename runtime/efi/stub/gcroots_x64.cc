@@ -35,16 +35,24 @@ static void Enter(SccGcRootIter* it, uint64_t pc, uint64_t fp,
   it->frame_told = false;
   it->next_root = 0;
   it->next_pair = 0;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  it->n_frame_pairs = 0;
+  it->frame_pair_words = nullptr;
+#endif
 }
 
 /* The caller of the frame whose record is at fp: up_fp = [fp],
    and up_ra = [fp + 8] unless up_fp is 0 (the outermost frame, whose
    record may be just below the stack's top word: AllocThread starts a
-   thread at rsp = stack_top - 8, at a return address word of 0). */
+   thread at rsp = stack_top - 8, at a return address word of 0). A
+   caller's record lies above its callee's: an up_fp at or below fp, or
+   not 8-aligned, is refused, so the walk ends in at most
+   (stack_top - fp) / 8 frames whatever the unit wrote there. */
 static int Up(SccGcRootIter* it, uint64_t fp) {
   if (!InStack(it->tcb, fp, 8)) return Refuse(it, "fp outside this thread's stack");
   it->up_fp = reinterpret_cast<const uint64_t*>(fp)[0];
   if (it->up_fp == 0) return 0;
+  if (it->up_fp <= fp || it->up_fp % 8 != 0) return Refuse(it, "the frame chain does not rise");
   if (!InStack(it->tcb, fp, 16)) {
     return Refuse(it, "the return address above fp is outside this thread's stack");
   }
@@ -65,6 +73,11 @@ int SccGcRootsBegin(SccGcRootIter* it, const SccTcb* tcb,
   it->piece_frames = 0;
   it->blocked_next = false;
   it->cache_ra = 0;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  it->reads_pairs = false;  // SccGcRootsBeginPairs sets it, after this
+  it->n_frame_pairs = 0;
+  it->frame_pair_words = nullptr;
+#endif
   for (int r = 0; r < 16; ++r) it->reg_loc[r] = &regs->gpr[r];
   uint64_t pc = regs->pc, fp = regs->gpr[5], sp = regs->gpr[4];
   int f = SccGcFindUnit(pc, &it->unit);
@@ -129,6 +142,11 @@ int SccGcRootsBeginAt(SccGcRootIter* it, const SccTcb* tcb,
   it->piece_frames = 0;
   it->blocked_next = false;  // a piece never stops before frame 0
   it->cache_ra = 0;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  it->reads_pairs = false;  // a partial walk never reads frame pairs
+  it->n_frame_pairs = 0;
+  it->frame_pair_words = nullptr;
+#endif
   for (int r = 0; r < 16; ++r) it->reg_loc[r] = at->rl[r];
   int f = SccGcFindUnit(at->ra, &it->unit);
   if (f == kSccGcOldTables) {
@@ -195,6 +213,52 @@ static int Resolve(SccGcRootIter* it, int64_t w, uint64_t** where,
   return 1;
 }
 
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* Record w = (name, target) of the frame being listed (gcroots_x64.h, frame pairs). */
+static int ResolvePair(SccGcRootIter* it, const int64_t* w, SccGcPairLoc* p) {
+  *p = {};
+  SccGcRootKind nk, tk;
+  SccGcRootWord n, t;
+  int cn = Resolve(it, w[0], &p->name_where, &nk, &n);
+  if (cn < 0) return cn;
+  int ct = Resolve(it, w[1], &p->target_where, &tk, &t);
+  if (ct < 0) return ct;
+  if (cn == 0 && ct == 0) {  // both in registers a call entry does not read, as its result roots
+    p->skipped = true;
+    return 1;
+  }
+  if (cn == 0 || ct == 0) return Refuse(it, "a pair with one word in a register the walk does not read");
+  if (nk == kSccGcRootVector || tk == kSccGcRootVector) return Refuse(it, "a pair word in a vector register");
+  if (p->name_where == kSccGcRlDone || p->target_where == kSccGcRlDone) {
+    return Refuse(it, "a pair word whose register was dealt with already");
+  }
+  p->scoped = n.tag != 0;
+  p->name_reg = n.reg;
+  p->name_off = n.off;
+  p->target_reg = t.reg;
+  p->target_off = t.off;
+  return 1;
+}
+
+/* The frame's pair records, checked when its frame event is returned (gcroots_x64.h). */
+static int FramePairsCheck(SccGcRootIter* it) {
+  uint64_t n = 0;
+  const int64_t* w = nullptr;
+  if (SccGcEntryPairs(&it->unit, it->entry, &n, &w) != 0) {
+    return Refuse(it, "a frame's pair records the walk cannot use (gctab_x64.h, SccGcEntryPairs)");
+  }
+  it->n_frame_pairs = n;
+  it->frame_pair_words = w;
+  if (n == 0) return 0;
+  if (!it->reads_pairs) return Refuse(it, "frame pairs, and this walk does not read them");
+  for (uint64_t i = 0; i < n; ++i) {
+    SccGcPairLoc p;
+    if (int c = ResolvePair(it, w + 2 * i, &p); c < 0) return c;
+  }
+  return 0;
+}
+#endif
+
 int SccGcRootsNext(SccGcRootIter* it, SccGcRootLoc* loc) {
   for (;;) {
     if (it->done) return it->error != nullptr ? kSccGcWalkRefused : 0;
@@ -215,6 +279,9 @@ int SccGcRootsNext(SccGcRootIter* it, SccGcRootLoc* loc) {
     if (e != nullptr) {
       if (!it->frame_told) {
         it->frame_told = true;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+        if (FramePairsCheck(it) < 0) return kSccGcWalkRefused;
+#endif
         return kSccGcRootsFrame;
       }
       const SccGcFrame& fr = it->cur;
@@ -313,3 +380,25 @@ int SccGcRootsNext(SccGcRootIter* it, SccGcRootLoc* loc) {
     if (Up(it, fp) < 0) return kSccGcWalkRefused;
   }
 }
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+int SccGcRootsBeginPairs(SccGcRootIter* it, const SccTcb* tcb, SccGcThreadRegs* regs) {
+  const int r = SccGcRootsBegin(it, tcb, regs);
+  it->reads_pairs = true;
+  return r;
+}
+
+uint64_t SccGcRootsFramePairCount(const SccGcRootIter* it) {
+  return it->entry != nullptr && it->frame_told ? it->n_frame_pairs : 0;
+}
+
+int SccGcRootsFramePair(SccGcRootIter* it, uint64_t i, SccGcPairLoc* out) {
+  *out = {};
+  if (it->done) return kSccGcWalkRefused;
+  if (it->entry == nullptr || !it->frame_told || it->next_root != 0 || it->next_pair != 0 ||
+      i >= it->n_frame_pairs) {
+    return Refuse(it, "a frame pair read out of place (after the frame's first root, or past its last)");
+  }
+  return ResolvePair(it, it->frame_pair_words + 2 * i, out) < 0 ? kSccGcWalkRefused : 1;
+}
+#endif

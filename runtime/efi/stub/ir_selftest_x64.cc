@@ -40,6 +40,7 @@ constexpr uint32_t kPagePattern = 0x5AA5C33Cu;
 struct State {
   bool ready;
   PciFunctionId edu;
+  PciFunctionId owner;        // mode 1: the function handed out
   uint64_t bar;               // edu's BAR 0, mapped uncached
   uint64_t page;              // mode 1: mapped read-only for edu, the 20h case's data;
                               // mode 3: mapped for no one, kPagePattern
@@ -162,7 +163,8 @@ void BlockingSetup() {
   gState.edu_vector = IrqAllocate(&Counted, 0);
   gState.edu_msg = DmarRemapInterrupt(e, gState.edu_vector, apic);
   if (!gState.edu_msg.remapped || gState.edu_msg.handle != 0) {
-    DisplayString("irq remap selftest: entry 0 not given (remapping off?)\n");
+    DisplayString(gState.edu_msg.refused ? "irq remap selftest: entry 0 not given (refused: the table is full)\n"
+                                         : "irq remap selftest: entry 0 not given (remapping off?)\n");
     return;
   }
   SayEdu(", no context entry, entry 0 for edu under a blocking unit\n");
@@ -202,10 +204,163 @@ void BlockingRun() {
        "edu through its entry again: delivered, no fault");
 }
 
+#if defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST
+}  // namespace
+#include "line_x64.h"  // DevMemRetargetIrte
+namespace {
+// IR_TABLE_TEST (ir_selftest_x64.h): the table's rows. Every take is
+// DevMemRemapInterrupt and every clear DmarClearIrtesAtEnd, each under
+// the IOMMU's lock.
+uint64_t gTableFailures = 0;
+
+void TableLine(bool ok, const char* what) {
+  DisplayString("irq remap table test: ");
+  DisplayString(what);
+  DisplayString(ok ? ": ok\n" : ": BAD\n");
+  if (!ok) ++gTableFailures;
+}
+
+void TableSay(const char* what, uint64_t v, const char* rest) {
+  DisplayString("irq remap table test: ");
+  DisplayString(what);
+  DisplayUint64(v);
+  DisplayString(rest);
+}
+
+DmarMsiMessage TableTake(const PciFunctionId& f, uint32_t vector, uint8_t apic) {
+  return DevMemRemapInterrupt(f, static_cast<uint8_t>(vector), apic);
+}
+
+uint64_t TableClear(const PciFunctionId& f) {
+  uint64_t cleared = 0;
+  if (!DmarClearIrtesAtEnd(f, &cleared)) TableLine(false, "a clear found the IOMMU's lock held by this CPU");
+  return cleared;
+}
+
+// Churn: kChurn cycles of take, aim edu's MSI at the entry, raise, see the
+// delivery, clear. 300 = 0x12c: more than the table holds.
+constexpr uint64_t kChurn = 300;
+
+void TableChurn(uint8_t apic) {
+  const PciFunctionId& e = gState.edu;
+  TableSay("churn: entries present before: ", DmarIrtesPresent(e), "\n");
+  uint64_t given = 0, delivered = 0, refused = 0, faulted = 0, high = 0, first_refusal = 0;
+  for (uint64_t i = 0; i < kChurn; ++i) {
+    DmarMsiMessage m = TableTake(e, gState.edu_vector, apic);
+    if (m.refused || !m.remapped) {
+      if (refused++ == 0) first_refusal = i;
+      continue;
+    }
+    ++given;
+    if (m.handle >= 256) ++high;
+    const uint64_t before = Count(gState.edu_vector);
+    EnableMsi(e, m.address, static_cast<uint16_t>(m.data));
+    RaiseAndWait();
+    if (Count(gState.edu_vector) == before + 1) ++delivered;
+    if (PollDmarFaults("irq remap table test") != 0) ++faulted;
+    TableClear(e);
+  }
+  if (refused != 0) TableSay("churn: first refusal at cycle ", first_refusal, "\n");
+  TableSay("churn ", kChurn, ": given ");
+  DisplayUint64(given);
+  DisplayString(", delivered ");
+  DisplayUint64(delivered);
+  DisplayString(", refused ");
+  DisplayUint64(refused);
+  DisplayString("\n");
+  TableLine(given == kChurn && delivered == kChurn && refused == 0 && faulted == 0 && high == 0,
+            "churn: every cycle given, delivered, no fault");
+}
+
+// Full: edu takes entries without clearing until one is refused.
+void TableFull(uint8_t apic) {
+  const PciFunctionId& e = gState.edu;
+  const uint64_t pre = DmarIrtesPresent(e);
+  TableSay("full: entries present before: ", pre, "\n");
+  uint64_t seen[4] = {};
+  uint64_t given = 0, refused = 0, bad = 0;
+  for (uint64_t i = 0; i <= 256 && refused == 0; ++i) {
+    DmarMsiMessage m = TableTake(e, gState.edu_vector, apic);
+    if (m.refused) {
+      ++refused;
+    } else if (!m.remapped || m.handle >= 256 || (seen[m.handle / 64] >> (m.handle % 64) & 1) != 0) {
+      ++bad;
+      break;
+    } else {
+      seen[m.handle / 64] |= 1ull << (m.handle % 64);
+      ++given;
+    }
+  }
+  TableClear(e);
+  TableSay("full: given ", given, ", refused ");
+  DisplayUint64(refused);
+  DisplayString("\n");
+  TableLine(pre <= 256 && given == 256 - pre && refused == 1 && bad == 0,
+            "full: every free entry given once, then one refusal");
+}
+
+// Stale: an entry edu returned and the handed-out function took again is
+// not edu's: its re-target is refused, the entry unchanged, and it is not
+// present for edu.
+void TableStale(uint8_t apic) {
+  const PciFunctionId& e = gState.edu;
+  const PciFunctionId& o = gState.owner;
+  TableSay("stale: entries present before: ", DmarIrtesPresent(e), "\n");
+  DmarMsiMessage m = TableTake(e, gState.edu_vector, apic);
+  if (m.refused || !m.remapped) {
+    TableLine(false, "stale: edu given an entry");
+    return;
+  }
+  const uint32_t h = m.handle;
+  TableSay("stale: edu's entry ", h, "\n");
+  TableClear(e);
+  DmarMsiMessage n = TableTake(o, gState.owner_vector, apic);
+  if (n.refused || !n.remapped) {
+    TableLine(false, "stale: the handed-out function given an entry");
+    return;
+  }
+  TableSay("stale: the handed-out function's entry ", n.handle, "\n");
+  uint64_t lo0 = 0, hi0 = 0, lo1 = 0, hi1 = 0;
+  const bool read0 = DmarIrteRead(o, n.handle, &lo0, &hi0);
+  const uint8_t other = apic == 0 ? 1 : 0;
+  const bool moved = DevMemRetargetIrte(e, h, other);
+  const bool read1 = DmarIrteRead(o, n.handle, &lo1, &hi1);
+  const bool present = DmarIrtePresent(e, h);
+  TableLine(n.handle == h && read0 && read1 && !moved && lo0 == lo1 && hi0 == hi1 && !present,
+            "stale: entry taken again, edu's re-target refused, the entry unchanged");
+  // Report only: edu raised through the entry, now another function's.
+  EnableMsi(e, Remappable(h), 0);
+  RaiseAndWait();
+  TableSay("stale: edu through it: faults ", PollDmarFaults("irq remap table test"), "\n");
+}
+
+void TableTest() {
+  DisplayString("irq remap table test: start\n");
+  uint32_t eax, ebx, ecx, edx;
+  __cpuid(1, eax, ebx, ecx, edx);
+  const uint8_t apic = ebx >> 24;
+  TableChurn(apic);
+  TableFull(apic);
+  TableStale(apic);
+  // edu gets an entry again and its MSI back, as the self-test leaves it.
+  gState.edu_msg = TableTake(gState.edu, gState.edu_vector, apic);
+  if (gState.edu_msg.remapped) {
+    EnableMsi(gState.edu, gState.edu_msg.address, static_cast<uint16_t>(gState.edu_msg.data));
+  } else {
+    TableLine(false, "edu given an entry again");
+  }
+  DisplayString("irq remap table test: done, failures ");
+  DisplayUint64(gTableFailures);
+  DisplayString("\n");
+  gFailures += gTableFailures;
+}
+#endif
+
 }  // namespace
 
 void IrRemapSelfTestSetup(bool have, const PciFunctionId& owner) {
   gState = {};
+  gState.owner = owner;
   DisplayString("irq remap selftest: setup\n");
   if (!have && !kBlocking) {
     DisplayString("irq remap selftest: no function handed out\n");
@@ -255,7 +410,9 @@ void IrRemapSelfTestSetup(bool have, const PciFunctionId& owner) {
   gState.edu_msg = DmarRemapInterrupt(e, gState.edu_vector, apic);
   if (!gState.owner_msg.remapped || !gState.edu_msg.remapped || gState.owner_msg.handle != 0 ||
       gState.edu_msg.handle != 1) {
-    DisplayString("irq remap selftest: entries 0 and 1 not given (remapping off?)\n");
+    DisplayString(gState.owner_msg.refused || gState.edu_msg.refused
+                      ? "irq remap selftest: entries 0 and 1 not given (refused: the table is full)\n"
+                      : "irq remap selftest: entries 0 and 1 not given (remapping off?)\n");
     return;
   }
   SayEdu(", entry 0 for the handed-out function, entry 1 for edu\n");
@@ -320,6 +477,9 @@ void IrRemapSelfTestRun() {
   RaiseAndWait();
   Line(counts_ok(0, 2) && PollDmarFaults("irq remap selftest") == 0,
        "edu through entry 1 again: delivered, no fault");
+#if defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST
+  TableTest();
+#endif
   DisplayString("irq remap selftest: done, failures ");
   DisplayUint64(gFailures);
   DisplayString("\n");
@@ -363,7 +523,7 @@ static void IrToApJob() {
   const PciFunctionId e = gState.edu;
   const uint32_t ap = gCpuCount - 1, here = ThisCpuIndex();
   const uint32_t vector = IrqAllocate(&ToApTaken, 0);
-  DmarMsiMessage m = DmarRemapInterrupt(e, static_cast<uint8_t>(vector), gCpus[ap].lapic_id);
+  DmarMsiMessage m = DevMemRemapInterrupt(e, static_cast<uint8_t>(vector), gCpus[ap].lapic_id);
   EnableMsi(e, m.address, static_cast<uint16_t>(m.data));
   OrdStore32(&gToApWhere, 0);
   IrToApRaise(vector, ap, 1, m.remapped && m.handle == 2 && ap > here,

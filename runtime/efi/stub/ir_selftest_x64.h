@@ -27,6 +27,24 @@
  * taken on that CPU, once, with no fault: the entry's destination field
  * (9.9: 47:40 with EIME 0, 63:32 with EIME 1) reaches it.
  *
+ * IR_TABLE_TEST=1 (with IR_SELFTEST=1, not IR_TO_AP): after those rows,
+ * between "irq remap table test: start" and "irq remap table test: done,
+ * failures N", the remapping table's rows on edu, each printing the
+ * entries present in edu's unit before it; every take and clear under the
+ * IOMMU's lock (DevMemRemapInterrupt, DmarClearIrtesAtEnd):
+ *   - churn: 300 cycles of an entry taken, edu's MSI aimed at it, raised,
+ *     delivered, and the entry returned: all given and delivered, none
+ *     refused, no fault ("churn 300: given 300, delivered 300, refused 0");
+ *   - full: entries taken without returning until one is refused: each
+ *     free one given once, then exactly one refusal ("full: given <n>,
+ *     refused 1"), and the boot goes on;
+ *   - stale: edu's entry h returned and taken again by the handed-out
+ *     function, which must get h; edu's re-target of h is refused, the
+ *     entry reads back unchanged, and h is not present for edu. Then edu
+ *     raised through h: the fault count is printed, not checked.
+ * Then edu gets an entry again and its MSI back. The rows' failures count
+ * in the done line's too.
+ *
  * IR_SELFTEST=3 (with DMAR_ALL_UNITS=1): no function is handed out, so
  * the unit covering edu is a blocking unit, which lists no function and
  * has its own remapping table. edu gets no context entry, only entry 0 of

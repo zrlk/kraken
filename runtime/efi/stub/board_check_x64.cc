@@ -885,6 +885,78 @@ void DmaTest(const PciWalk& w, bool unit_ready) {
   DisplayString("\n");
 }
 
+#if defined(KRAKEN_BOARD_INV_TIME) && KRAKEN_BOARD_INV_TIME
+// BOARD_INV_TIME=1: after the summary's RESULT, and only if it is PASS, the
+// time the unit takes to complete an IOTLB invalidation of the handed-out
+// function's domain (the timing lines): kInvRuns page-selective ones, then kInvRuns
+// domain-selective ones, each from before the request to after its
+// completion (dmar_x64.cc, DmarTimeInvalidate). The samples are static, not
+// on the boot CPU's stack. Ticks are the TSC's; ns use the rate the header
+// prints, comparable across boots when the TSC is invariant (the first line says).
+constexpr uint64_t kInvRuns = 1024;
+uint64_t gInvTicks[2][kInvRuns];
+
+void SortTicks(uint64_t* t, uint64_t n) {
+  for (uint64_t i = 1; i < n; ++i) {
+    uint64_t v = t[i], j = i;
+    for (; j > 0 && t[j - 1] > v; --j) t[j] = t[j - 1];
+    t[j] = v;
+  }
+}
+
+void TicksAndNs(const uint64_t* t) {
+  const uint64_t pick[3] = {t[kInvRuns / 2], t[kInvRuns * 99 / 100], t[kInvRuns - 1]};
+  DisplayString("ticks med/p99/max: ");
+  for (int k = 0; k < 3; ++k) {
+    if (k) DisplayString(" / ");
+    Dec(pick[k]);
+  }
+  DisplayString("  ns: ");
+  for (int k = 0; k < 3; ++k) {
+    if (k) DisplayString(" / ");
+    Dec(gTicksPerSecond ? pick[k] * 1000000000ull / gTicksPerSecond : 0);
+  }
+}
+
+void TimeInvalidations(const PciFunctionId& f, bool passed) {
+  if (!passed) {
+    Line(0, "not run: RESULT not PASS", "T");
+    DisplayString("\n");
+    return;
+  }
+  DmarInvUnit u = {};
+  const DmarReport& r = DmarResults();
+  uint64_t page0 = r.iotlb_page_selective, coarse0 = r.iotlb_coarser;
+  bool ok = DmarTimeInvalidate(f, true, kInvRuns, gInvTicks[0], &u) &&
+            DmarTimeInvalidate(f, false, kInvRuns, gInvTicks[1], &u);
+  if (!ok) {
+    Line(0, "not run: the function has no domain", "T");
+    DisplayString("\n");
+    return;
+  }
+  uint64_t dp = r.iotlb_page_selective - page0, dc = r.iotlb_coarser - coarse0;
+  Line(1, "unit / path / CAP.PSI / MAMV / invariant TSC:", "T");
+  Hex(u.base, 8);
+  DisplayString(u.queue ? " / QI / " : " / register / ");
+  Dec((u.cap >> 39) & 1);
+  DisplayString(" / ");
+  Dec((u.cap >> 48) & 0x3F);
+  DisplayString(" / ");
+  Dec(u.invariant_tsc ? 1 : 0);
+  SortTicks(gInvTicks[0], kInvRuns);
+  SortTicks(gInvTicks[1], kInvRuns);
+  Line(2, "P n=1024", "T");
+  TicksAndNs(gInvTicks[0]);
+  Line(3, "D n=1024", "T");
+  TicksAndNs(gInvTicks[1]);
+  Line(4, "report deltas page / coarser:", "T");
+  Dec(dp);
+  DisplayString(" / ");
+  Dec(dc);
+  DisplayString("\n");
+}
+#endif
+
 }  // namespace
 
 void BoardIommuCheck() {
@@ -1050,6 +1122,9 @@ void BoardIommuCheck() {
     DisplayString(why);
   }
   DisplayString("\n");
+#if defined(KRAKEN_BOARD_INV_TIME) && KRAKEN_BOARD_INV_TIME
+  TimeInvalidations(w.target, failed == 0);
+#endif
   if (KRAKEN_BOARD_DMA_TEST) {
     Countdown(KRAKEN_BOARD_COUNTDOWN_S);
     DmaTest(w, r.installed);

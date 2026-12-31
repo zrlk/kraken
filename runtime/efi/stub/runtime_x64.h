@@ -738,7 +738,8 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, ui
    - Colour at birth: a routine that hands a thread a new heap
      reference ORs in that thread's good colour (GoodColourOf of its bad
      mask, %fs:48). scc_rt_alloc's result is the only such reference (the
-     domain allocator only charges; spawn's ThreadIds take ThreadIdOf).
+     domain allocator only charges). A ThreadId is not a heap reference and
+     carries no colour (runtime_x64.cc, ThreadIdOf).
      COLOUR_NEG=alloc0 (a test build) leaves it uncoloured.
    - Strip at entry: a full slot entry, on the kernel stack, strips the
      colour of each argument register its slot lists as a heap reference
@@ -1126,9 +1127,9 @@ void SpawnLatSpin();
 #endif
 
 /* LVB_RAW_TEST=1 (build.sh, a test kernel, -lvbrawtest): CheckUnitKabi also accepts a test unit's
-   routine table, whose magic is "SCCKABT1" (scc --gc lvb --host raw --lvb-raw-test: the loaded-value
-   barrier's uncertified IR form, with the unit's own identity heal). Every other kernel refuses such a
-   unit as one with no routine table, so a test unit runs only on a kernel built for tests. */
+   routine table, whose magic is "SCCKABT1" (scc --gc lvb --host raw --lvb-raw-test, held to the gate's
+   test-unit rule; a product unit's is "SCCKABV1", at the end of this file). Every other kernel refuses
+   such a unit as one with no routine table, so a test unit runs only on a kernel built for tests. */
 #if defined(KRAKEN_LVB_RAW_TEST) && KRAKEN_LVB_RAW_TEST
 constexpr uint64_t kSccUnitKabiMagicTest = 0x315442414b434353ull;  // "SCCKABT1"
 #define KRAKEN_KABI_MAGIC_OK(t) ((t)->magic == kSccUnitKabiMagic || (t)->magic == kSccUnitKabiMagicTest)
@@ -1187,36 +1188,58 @@ void AllocPlaceReport();
 #define KRAKEN_ALLOC_PLACE_REPORT()
 #endif
 
-/* UNIT_LVB_ONLY (build.sh, derived: GC_RECLAIM_TEST=1, or HEAL_MARK; it requires LVB_RAW_TEST=1; at the end,
-   a hook on an existing line of runtime_x64.cc, so that no line above moves): the image releases unit memory
-   or its marker recolours it, so every heap load of the unit must go through the loaded-value barrier. Such
-   a kernel accepts ONLY the test magic SCCKABT1: CheckUnitKabi refuses a unit without the barrier (magic
+/* UNIT_LVB_ONLY (build.sh, derived: GC_RECLAIM=1 or GC_RECLAIM_TEST=1, or HEAL_MARK; at the end, a hook on
+   an existing line of runtime_x64.cc, so that no line above moves): the image releases unit memory or its
+   marker recolours it, so every heap load of the unit must go through the loaded-value barrier. Such a
+   kernel accepts only units with the barrier: the product magic SCCKABV1, and the test magic SCCKABT1 only
+   when it is also built for tests (LVB_RAW_TEST=1). CheckUnitKabi refuses a unit without the barrier (magic
    SCCKABI1) with its own line, since nothing else keeps such an image from running one. The kernel
    self-tests that replace the unit's main (HEAL_SELFTEST, KABI_COLOUR_SELFTEST) are the only marker images
    with HEAL_MARK and without it (DOM_SELFTEST=7's HEAL_MARK image has no marker); the self-tests that load
    SCCKABI1 tables (DOM_SELFTEST, DEVMEM_SELFTEST) never meet it. */
-#if (defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST) && !(defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY)
-#error "KRAKEN_GC_RECLAIM_TEST needs KRAKEN_UNIT_LVB_ONLY (build.sh derives it)"
+#if ((defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST) || (defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM)) && \
+    !(defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY)
+#error "KRAKEN_GC_RECLAIM and KRAKEN_GC_RECLAIM_TEST need KRAKEN_UNIT_LVB_ONLY (build.sh derives it)"
 #endif
 #if (defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK) && (defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2) && \
     !(defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY) && \
     !(defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST) && !(defined(KRAKEN_KABI_COLOUR_SELFTEST) && KRAKEN_KABI_COLOUR_SELFTEST)
 #error "the marker's HEAL_MARK image needs KRAKEN_UNIT_LVB_ONLY unless a kernel self-test replaces the unit's main"
 #endif
-#if defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY
-#if !(defined(KRAKEN_LVB_RAW_TEST) && KRAKEN_LVB_RAW_TEST)
-#error "KRAKEN_UNIT_LVB_ONLY needs KRAKEN_LVB_RAW_TEST (build.sh: LVB_RAW_TEST=1)"
-#endif
-#if (defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST) || (defined(KRAKEN_KABI_COLOUR_SELFTEST) && KRAKEN_KABI_COLOUR_SELFTEST) || \
-    (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST) || (defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST)
+#if defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY && \
+    ((defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST) || (defined(KRAKEN_KABI_COLOUR_SELFTEST) && KRAKEN_KABI_COLOUR_SELFTEST) || \
+     (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST) || (defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST))
 #error "KRAKEN_UNIT_LVB_ONLY: not with HEAL_SELFTEST, KABI_COLOUR_SELFTEST, DOM_SELFTEST or DEVMEM_SELFTEST"
 #endif
+
+/* The product unit's routine-table magic "SCCKABV1" (scc --gc lvb --host raw, without --lvb-raw-test): a
+   collector-on unit with the loaded-value barrier, which scc's gate holds to the product rule (no reference
+   to scc_lvb_heal or scc_lvb_check_cas). Gate-checked, not certified, and the kernel compares only the word:
+   the magic is the producer's claim. Which magics CheckUnitKabi accepts (KRAKEN_KABI_MAGIC_OK, replacing
+   the definitions above; KRAKEN_KABI_MAGICS names them in its refusal lines):
+     default kernel: SCCKABI1 or SCCKABV1;  LVB_RAW_TEST: also SCCKABT1;
+     UNIT_LVB_ONLY: SCCKABV1, and SCCKABT1 under LVB_RAW_TEST; it refuses SCCKABI1 with its own line. */
+constexpr uint64_t kSccUnitKabiMagicProduct = 0x315642414b434353ull;  // "SCCKABV1"
 #undef KRAKEN_KABI_MAGIC_OK
-#define KRAKEN_KABI_MAGIC_OK(t) ((t)->magic == kSccUnitKabiMagicTest)
+#if defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY && defined(KRAKEN_LVB_RAW_TEST) && KRAKEN_LVB_RAW_TEST
+#define KRAKEN_KABI_MAGIC_OK(t) ((t)->magic == kSccUnitKabiMagicProduct || (t)->magic == kSccUnitKabiMagicTest)
+#define KRAKEN_KABI_MAGICS "SCCKABV1 or SCCKABT1"
+#elif defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY
+#define KRAKEN_KABI_MAGIC_OK(t) ((t)->magic == kSccUnitKabiMagicProduct)
+#define KRAKEN_KABI_MAGICS "SCCKABV1"
+#elif defined(KRAKEN_LVB_RAW_TEST) && KRAKEN_LVB_RAW_TEST
+#define KRAKEN_KABI_MAGIC_OK(t) \
+  ((t)->magic == kSccUnitKabiMagic || (t)->magic == kSccUnitKabiMagicProduct || (t)->magic == kSccUnitKabiMagicTest)
+#define KRAKEN_KABI_MAGICS "SCCKABI1, SCCKABV1 or SCCKABT1"
+#else
+#define KRAKEN_KABI_MAGIC_OK(t) ((t)->magic == kSccUnitKabiMagic || (t)->magic == kSccUnitKabiMagicProduct)
+#define KRAKEN_KABI_MAGICS "SCCKABI1 or SCCKABV1"
+#endif
+#if defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY
 #define KRAKEN_KABI_RECLAIM_REFUSE(t)                                                                        \
   if ((t)->magic == kSccUnitKabiMagic) {                                                                     \
     DisplayString("raw unit refused: an image that releases or recolours unit memory runs only units with "  \
-                  "the loaded-value barrier (magic SCCKABT1), not SCCKABI1\n");                              \
+                  "the loaded-value barrier (magic " KRAKEN_KABI_MAGICS "), not SCCKABI1\n");               \
     return false;                                                                                            \
   }
 #else

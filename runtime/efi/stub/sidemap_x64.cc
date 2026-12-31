@@ -62,7 +62,7 @@ void Size(uint64_t s, uint32_t cpus) {
 #endif
   gPagesOf[kSmMarkLive] = grp;  // marker_x64.cc MarkBitmapInit
   gPagesOf[kSmGroupGen] = grp;  // marker_colour_x64.cc MarkColourInit
-#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
+#if (defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST) || (defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM)
 #if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS == 2
   gPagesOf[kSmTermMarks] = map;  // reclaim_x64.cc ReclaimAuditTerm: groups x (kBlockBytes / 512) words
 #endif

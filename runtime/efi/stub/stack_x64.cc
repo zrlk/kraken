@@ -613,6 +613,16 @@ static SccTcb* CurrentTcb() {
  *  11  p = s, back to step 8                       516-518
  *  12  the TCB: stack base, top, limit             519-524
  *
+ * Where it is stricter than growF: the unit's tables and stack are not the
+ * kernel's to trust, so a move that growF would make wrongly, or that would
+ * read outside the stack, is a fault (UnitFault, slot 10) instead: fp not
+ * in [base, top - 16]; at step 8 a frame record s in the old range that
+ * does not rise (s <= p, not 8-aligned, or s > top - 16: a self-pointing
+ * record would loop the walk); at step 9 no entry (growF goes on, leaving
+ * that frame's stack addresses in the old range, which morestack then
+ * releases); at step 10 a slot s + o outside [fp, top) or not 8-aligned,
+ * tested before it is read.
+ *
  * Reads go to the old range and writes to the new one, as in growF, so the
  * old range stays as it was until step 12, the one switch point: until then
  * the thread's TCB names the old range and the old range is whole. Between
@@ -645,6 +655,9 @@ struct StackMapEntry {
   uint64_t first;
 };
 static_assert(sizeof(StackMapEntry) == 32);
+// The loader bounds a stack map's offsets by the cap (gctab_x64.cc, StackMapWhy, which keeps its own copy
+// so that the trusted reader reads no untrusted header): the two must agree.
+static_assert(kSccStackCapBytes == uint64_t{64} << 20, "gctab_x64.cc StackMapWhy's kStackCap");
 
 // A descriptor word relative to its own address (gctab_x64.h).
 uint64_t RelWord(const int64_t* w) {
@@ -719,7 +732,7 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
   // 1-2
   uint64_t base = tcb->stack_base, top = tcb->stack_top;
   uint64_t size = top - base;
-  if (fp < base || fp >= top || fp % 8 != 0) UnitFault(kSccRtGrow, ret, "fp is not on the thread's stack");
+  if (fp < base || fp > top - 16 || fp % 8 != 0) UnitFault(kSccRtGrow, ret, "fp is not on the thread's stack");
   out[0] = out[1] = out[2] = 0;
   if (ts->reserve_lo != 0) {
     // Tier 2: commit, never move; (0, 0, 0) tells morestack nothing moved.
@@ -778,10 +791,17 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
   uint64_t n = tab[0];
   const StackMapEntry* entries = reinterpret_cast<const StackMapEntry*>(tab + 1);
   const uint64_t* offs = tab + 1 + 4 * n;
-  uint64_t frames = 0, unknown = 0, rewritten = 0;
+  // Every word the walk uses is checked as it is loaded, and the value checked is the value used:
+  // the unit's other threads share its address space and may write this stack meanwhile, so no
+  // check may stand for a later load. Each refusal is a UnitFault, which does not return; a
+  // returning fault must release the new range first.
+  uint64_t frames = 0, rewritten = 0;
   for (uint64_t p = fp;;) {
     uint64_t s = Load(p);
     if (s < base || s >= top) break;
+    if (s <= p || s % 8 != 0 || s > top - 16) {
+      UnitFault(kSccRtGrow, ret, "the frame chain does not rise inside the stack");
+    }
     Store(p + delta, s + delta);
     ++frames;
     uint64_t ra = Load(p + 8) - text_start;
@@ -799,16 +819,16 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
         hi = mid;
       }
     }
-    if (e == nullptr) {
-      ++unknown;
-    } else {
-      for (uint64_t i = 0; i < e->n_stack; ++i) {
-        uint64_t addr = s + offs[e->first + i];  // offsets are signed: mod 2^64
-        uint64_t v = Load(addr);
-        if (v >= base && v < top) {
-          Store(addr + delta, v + delta);
-          ++rewritten;
-        }
+    if (e == nullptr) UnitFault(kSccRtGrow, ret, "a frame's return point has no stack map entry");
+    for (uint64_t i = 0; i < e->n_stack; ++i) {
+      uint64_t addr = s + offs[e->first + i];  // offsets are signed: mod 2^64
+      if (addr < fp || addr >= top || addr % 8 != 0) {
+        UnitFault(kSccRtGrow, ret, "a stack map slot is outside the stack");
+      }
+      uint64_t v = Load(addr);
+      if (v >= base && v < top) {
+        Store(addr + delta, v + delta);
+        ++rewritten;
       }
     }
     p = s;
@@ -829,7 +849,6 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
   if (top - fp > ts->max_live) ts->max_live = top - fp;
   if (frames > ts->max_frames) ts->max_frames = frames;
   if (cycles > ts->max_cycles) ts->max_cycles = cycles;
-  ts->unlisted += unknown;
   (void)rewritten;  // printed only with GROW_REPORT
 #if KRAKEN_GROW_REPORT
   DisplayString(tier2 ? "stack grow (tier 2): " : "stack grow: ");
@@ -842,8 +861,6 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
   DisplayUint64(frames);
   DisplayString(", slots ");
   DisplayUint64(rewritten);
-  DisplayString(", unlisted ");
-  DisplayUint64(unknown);
   DisplayString(", tsc ");
   DisplayUint64(cycles);
   if (gTicksPerUsec != 0) {
@@ -1013,8 +1030,6 @@ void StackTlbSelfTestReport(); void StackReport() {  // the first: rule L's test
   DisplayUint64(ts->max_live);
   DisplayString(" bytes, frames ");
   DisplayUint64(ts->max_frames);
-  DisplayString(", unlisted ");
-  DisplayUint64(ts->unlisted);
   DisplayString(", slowest move tsc ");
   DisplayUint64(ts->max_cycles);
   if (gTicksPerUsec != 0) {

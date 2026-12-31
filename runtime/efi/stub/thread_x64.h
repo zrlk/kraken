@@ -588,7 +588,7 @@ uint64_t KickMarkedCount(uint32_t cpu);
     (defined(KRAKEN_UNIT_STOP_TEST) && KRAKEN_UNIT_STOP_TEST) || \
     (defined(KRAKEN_ALARM_SELFTEST) && KRAKEN_ALARM_SELFTEST) || (defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20) || (defined(KRAKEN_HEAL_T24) && KRAKEN_HEAL_T24) || \
     (defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST) || (defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST) || (defined(KRAKEN_GC_VERIFY_ALLCPU) && KRAKEN_GC_VERIFY_ALLCPU) || (defined(KRAKEN_HEAL_DRILL) && KRAKEN_HEAL_DRILL) || \
-    (defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST) || (defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST)
+    (defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST) || (defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST) || (defined(KRAKEN_PHASE_FLIPPER_CPU) && KRAKEN_PHASE_FLIPPER_CPU)
 #define KRAKEN_SMP_TEST_JOBS 1
 // Asks CPU cpu (in the scheduler) to run job() on a test thread homed there,
 // interrupts masked while job runs; the thread then parks for good and
@@ -706,6 +706,27 @@ KRAKEN_SCC_ABI void SmpParkRaceMain(SccTcb* me, const void* start);
 #define KRAKEN_PARK_RACE_ENTRY(e) (e)
 #endif
 
+/* TIMER_SELFTEST=3 (timer_selftest_x64.cc), in park's block path: the
+   self-test's main thread's blocks, counted by a locked add on whichever CPU
+   it blocks on, so the test reads its own count across one park exactly
+   (a migration or another thread's block cannot move it). With
+   PARK_TEST_NEG=block_with_permit (the count's negative control) park's
+   permit fast path is refused to that thread, which then blocks with its
+   permit set. Elsewhere: no count, and the fast path as always. */
+#if defined(KRAKEN_TIMER_SELFTEST) && KRAKEN_TIMER_SELFTEST == 3
+extern SccTcb* gTimerTestMain;
+extern uint64_t gTimerTestMainBlocks;
+#define KRAKEN_TIMER_TEST_BLOCK(t) \
+  if ((t) == gTimerTestMain) Xadd64(&gTimerTestMainBlocks, 1);
+#else
+#define KRAKEN_TIMER_TEST_BLOCK(t)
+#endif
+#if defined(KRAKEN_PARK_TEST_NEG_BLOCK) && KRAKEN_PARK_TEST_NEG_BLOCK
+#define KRAKEN_TIMER_TEST_FAST_OK(t) ((t) != gTimerTestMain)
+#else
+#define KRAKEN_TIMER_TEST_FAST_OK(t) true
+#endif
+
 // SPAWN_NEG=drop_wake (build.sh; the spawn storm's negative control), in
 // ThreadUnparkRemote after the claim: once the storm self-test arms it, one
 // wake to another CPU's home is dropped, so its thread stays parked and the
@@ -811,7 +832,7 @@ void DtSite(Cpu& c, uint32_t site);
 // waking interrupt's end (ThreadPreemptCheck's test, KRAKEN_DT_WOULD_SWITCH;
 // without it, the test itself). DTIME_DRIVER=1 also marks main a driver at
 // its first switch in (ThreadMarkDriverTcb, thread_x64.cc).
-#if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
+#if (defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE) || (defined(KRAKEN_DTIME_CAUSE) && KRAKEN_DTIME_CAUSE)
 struct Cpu;  // x64.h
 bool DtWouldSwitch(Cpu& c);
 #define KRAKEN_DT_WOULD_SWITCH(c) DtWouldSwitch(c)
@@ -821,6 +842,24 @@ bool DtWouldSwitch(Cpu& c);
 #if defined(KRAKEN_DTIME_DRIVER) && KRAKEN_DTIME_DRIVER
 struct Cpu;  // x64.h
 bool ThreadMarkDriverTcb(Cpu& c, SccTcb* t);
+#endif
+// DTIME_CAUSE=1 (build.sh; with DRIVE_TIMING=1, not with DTIME_WAKE): each drive
+// classed by what made ThreadPreemptCheck switch, kept from its switch test
+// (DtWouldSwitch, above): queue (the queue would switch), forced (the phase
+// round armed the CPU: ckpt_pending), other (any other forced term). Per cause
+// and CPU: drives, re-driven, and the drive and re-drive-save totals
+// (drive_timing_x64.cc, at its end). Empty otherwise.
+#if defined(KRAKEN_DTIME_CAUSE) && KRAKEN_DTIME_CAUSE
+void DtCauseNote(Cpu& c);
+void DtCauseDone(Cpu& c, bool redriven, bool save, uint64_t v);
+void DtCauseReport();
+#define KRAKEN_DTC_DRIVE(c) DtCauseNote(c);
+#define KRAKEN_DTC_DONE(c, redriven, save, v) DtCauseDone(c, redriven, save, v);
+#define KRAKEN_DTC_REPORT() DtCauseReport();
+#else
+#define KRAKEN_DTC_DRIVE(c)
+#define KRAKEN_DTC_DONE(c, redriven, save, v)
+#define KRAKEN_DTC_REPORT()
 #endif
 
 // The phase handshake (phase_x64.h): KRAKEN_PHASE_DISPATCH, _START, _REPORT; empty without PHASE_HS=1 (build.sh). Last, so that

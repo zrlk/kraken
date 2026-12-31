@@ -144,6 +144,11 @@ bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable);
 // return the device can no longer reach the range. Halts the stub if the
 // unit does not invalidate.
 void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi);
+#if (defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6) || (defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST)
+/* Whether IRTE `handle` of f's unit is present and f's (its source id f's
+   requester id); false without remapping there. */
+bool DmarIrtePresent(const PciFunctionId& f, uint32_t handle);
+#endif
 #if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
 // DOMAINS K6a teardown: invalidates the IOTLB over d's whole prepared range
 // and waits for it (InvalidateIotlb waits, or PANICs); nothing if d has no
@@ -159,8 +164,6 @@ bool DmarAtcRefused(const PciFunctionId& f);
 /* The translation type (bits 3:2) of f's present context entry, or 4 if it
    has none. */
 uint64_t DmarContextTT(const PciFunctionId& f);
-/* Whether IRTE `handle` of f's unit is present (false without remapping there). */
-bool DmarIrtePresent(const PciFunctionId& f, uint32_t handle);
 #define KRAKEN_K6_TT_ASSERT(lo) \
   (((lo) >> 2 & 3) != 0 ? PANIC("dmar: a context entry with translation type != 00b (F1)") : (void)0)
 #define KRAKEN_K6_ATC_REFUSED(f) DmarAtcRefused(f)
@@ -215,12 +218,14 @@ struct DmarMsiMessage {
   uint32_t data;
   bool remapped;     // remappable format, through entry `handle`
   uint32_t handle;
+  bool refused;      // no entry was free: no message, the setup refused
 };
 
 // Before f sends message interrupts (f a function handed out, in its unit):
 // with interrupt remapping on, gives f's interrupt `vector`, fixed and
-// edge, for the local APIC `apic_id` in physical destination mode, the next
-// free interrupt remapping table entry (9.9), present, with source-id
+// edge, for the local APIC `apic_id` in physical destination mode, the
+// lowest interrupt remapping table entry not present (one a teardown
+// cleared is taken again; 9.9), present, with source-id
 // verification of f's own requester id (SVT 01b, SQ 00b); invalidates the
 // interrupt entry cache for it and waits; returns the remappable-format
 // message for it (5.1.5.2: address 0xFEE00000 with the handle, IF and SHV,
@@ -231,19 +236,39 @@ struct DmarMsiMessage {
 // edge, to apic_id), and if the firmware left remapping on, turns it off
 // (interrupt requests are then not remapped, 5.1.4) and says so. Either
 // way first prints the unit's global status: interrupt remapping (IRES)
-// and compatibility-format interrupts (CFIS) (11.4.4.2). Stops the stub if
-// no unit set up covers f, the table is full, or remapping is off in f's
+// and compatibility-format interrupts (CFIS) (11.4.4.2). With every entry
+// present, refuses the setup: "dmar: refused: the interrupt remapping
+// table of the unit covering <bb:dd.f> is full (256 entries present): no
+// interrupt given", and returns `refused` set, with no entry written; the
+// caller leaves f without the interrupt. Stops the stub if no unit set up
+// covers f, or remapping is off in f's
 // unit when that unit is not the first or is one of several handed units
 // ("dmar: refused: interrupt remapping is off in the unit covering ..."),
 // or when it is off in x2APIC mode (the compatibility format's destination
-// is 8 bits).
+// is 8 bits). Under gDmarLock (devmem_x64.cc, DevMemRemapInterrupt), or at
+// boot before the APs are released (SmpApsReleased, x64.h); else a PANIC.
 DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32_t apic_id);
+// DmarRemapInterrupt under gDmarLock (devmem_x64.cc, at its end): for a
+// caller that may run after the APs are released. The caller holds no
+// lock of devmem_x64.cc (gDmarLock is the innermost).
+DmarMsiMessage DevMemRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32_t apic_id);
+// Whether this CPU holds gDmarLock (devmem_x64.cc, at its end: the word is
+// its holder's CPU index + 1).
+bool DmarLockHeldHere();
 // A line's move (line_x64.h): f's present remapping entry
 // `handle` gets the destination apic_id, as DmarRemapInterrupt would write
 // it, with its interrupt entry cache invalidation and wait. False, nothing
-// written, if the entry is not present (cleared by a teardown) or not
+// written, if the entry is not present (cleared by a teardown), not f's
+// (its source id another function's: cleared and taken again), or not
 // there. Under the caller's gDmarLock (devmem_x64.cc, DevMemRetargetIrte).
 bool DmarRetargetInterrupt(const PciFunctionId& f, uint32_t handle, uint32_t apic_id);
+#if defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST
+/* IR_TABLE_TEST (ir_selftest_x64.h): how many entries of f's unit's table
+   are present (0 without remapping there); entry `handle` of it as it
+   reads, false if there is no table or handle >= 256. */
+uint64_t DmarIrtesPresent(const PciFunctionId& f);
+bool DmarIrteRead(const PciFunctionId& f, uint32_t handle, uint64_t* lo, uint64_t* hi);
+#endif
 
 // Prints the faults the unit SetupDMAR set up has recorded since the last
 // call, with `where` (a short phrase: when the check is made), and clears
@@ -316,6 +341,23 @@ uint64_t PollDmarFaultsIfAny(const char* where);
 // with no unit. The teardown's kernel assertion.
 struct DmarDomain;
 bool DmarIrBlocking(const DmarDomain* d);
+#endif
+
+// BOARD_INV_TIME=1 only (the board check's timing of IOTLB invalidations,
+// board_check_x64.cc): n invalidations of the domain of f, each timed from
+// before the request to after the unit has completed it. page: one page
+// (page-selective where the unit can), else a block wider than CAP.MAMV
+// allows (domain-selective). Fills ticks[0..n) and *unit; false if f has
+// no domain. Takes no gDmarLock: BoardIommuCheck, its only caller, runs alone
+// on the boot CPU, called from stub_x64.cc before the APs start (the
+// kBoardIommuCheck line); a call after the APs start would need the lock.
+#if defined(KRAKEN_BOARD_INV_TIME) && KRAKEN_BOARD_INV_TIME
+struct DmarInvUnit {
+  uint64_t base, cap, ecap, did;
+  bool queue;          // through the invalidation queue, else the registers
+  bool invariant_tsc;  // CPUID 80000007h EDX bit 8
+};
+bool DmarTimeInvalidate(const PciFunctionId& f, bool page, uint64_t n, uint64_t* ticks, DmarInvUnit* unit);
 #endif
 
 #endif  // KRAKEN_EFI_DMAR_X64_H_

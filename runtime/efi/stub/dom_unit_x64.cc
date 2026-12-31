@@ -1,6 +1,6 @@
 /*
- * Kraken EFI stub, x86-64: memory domains, K7b c1: the dom unit's carrier
- * at load (dom_unit_x64.h; checks 7b and 7c). TRUSTED SURFACE.
+ * Kraken EFI stub, x86-64: memory domains: the dom unit's carrier
+ * at load (dom_unit_x64.h; the section-header and descriptor checks). TRUSTED SURFACE.
  * Everything here reads the unit FILE b[0 .. size) with checked arithmetic;
  * nothing is mapped or written but gDomUnit.
  */
@@ -8,12 +8,13 @@
 
 #include "debug.h"  // DisplayString, DisplayUint64
 
-DomUnitTables gDomUnit = {0, 0, 0};
+DomUnitTables gDomUnit = {0};
 
 namespace {
 
 constexpr uint64_t kMagicU = 0x31554d4f44434353ull;  // "SCCDOMU1" (.scc_dom)
-constexpr uint64_t kMagicP = 0x31504d4f44434353ull;  // "SCCDOMP1" (scc_dom_desc)
+constexpr uint64_t kMagicP = 0x32504d4f44434353ull;  // "SCCDOMP2" (scc_dom_desc, 16 bytes)
+constexpr uint64_t kMagicP1 = 0x31504d4f44434353ull;  // "SCCDOMP1": the side-table descriptor, refused
 constexpr uint32_t kShtProgbits = 1, kShtStrtab = 3;
 constexpr uint64_t kShfAlloc = 2;
 constexpr uint32_t kPtLoad = 1, kPfX = 1, kPfW = 2;
@@ -63,18 +64,6 @@ int64_t RoSegOf(const uint8_t* b, uint64_t size, uint64_t va, uint64_t n, Seg* s
 // Reads the word at unit vaddr va inside segment s (the caller bounded it).
 uint64_t SegWord(const uint8_t* b, const Seg& s, uint64_t va) { return U64(b, s.off + (va - s.vaddr)); }
 
-// The extent check for a table of `bytes` from va, inside segment s, by checked arithmetic.
-bool InSeg(const Seg& s, uint64_t va, uint64_t bytes) {
-  return va >= s.vaddr && bytes <= s.filesz && va - s.vaddr <= s.filesz - bytes;
-}
-
-// 16 + 8 * (k * n + w) without overflow.
-bool TableBytes(uint64_t k, uint64_t n, uint64_t w, uint64_t* out) {
-  uint64_t x;
-  return !__builtin_mul_overflow(k, n, &x) && !__builtin_add_overflow(x, w, &x) &&
-         !__builtin_mul_overflow(x, uint64_t{8}, &x) && !__builtin_add_overflow(x, uint64_t{16}, out);
-}
-
 }  // namespace
 
 const char* DomUnitWhyText(uint32_t why) {
@@ -93,17 +82,14 @@ const char* DomUnitWhyText(uint32_t why) {
     case kDomUnitDomMagic: return "DOMAINS: .scc_dom: bad magic or version";
     case kDomUnitNotRo: return "DOMAINS: scc_dom_desc is not inside a read-only, non-executable segment";
     case kDomUnitDescMagic: return "DOMAINS: scc_dom_desc: bad magic or version";
-    case kDomUnitTableOut: return "DOMAINS: a dom table is not inside the descriptor's read-only segment";
-    case kDomUnitNoMaps: return "DOMAINS: scc_gc_desc names no scc_stackmap or scc_gc_maps in read-only data";
-    case kDomUnitSmCount: return "DOMAINS: scc_dom_pairs_sm's count differs from scc_stackmap's";
-    case kDomUnitGcCount: return "DOMAINS: scc_dom_pairs_gc's count differs from scc_gc_maps's";
-    case kDomUnitSmKeys: return "DOMAINS: scc_dom_pairs_sm's keys differ from scc_stackmap's";
-    case kDomUnitGcKeys: return "DOMAINS: scc_dom_pairs_gc's keys or kinds differ from scc_gc_maps's";
-    case kDomUnitPairs: return "DOMAINS: a dom table's pair words are odd or an entry's pairs leave them";
+    case kDomUnitOldDesc:
+      return "DOMAINS: scc_dom_desc is SCCDOMP1, the side-table descriptor from before the pair records: recompile the unit";
     case kDomUnitKabiNoDom:
       return "DOMAINS: a routine table of more than 24 slots (the domain slots) in a unit without .scc_dom";
     case kDomUnitFlagNoDom:
       return "DOMAINS: GC maps with the domain flag (version 3, F bit 0) in a unit without .scc_dom";
+    case kDomUnitDomNoFlag:
+      return "DOMAINS: .scc_dom in a unit whose GC maps are version 2 or have F bit 0 clear";
     default: return "DOMAINS: refused";
   }
 }
@@ -149,69 +135,19 @@ uint32_t DomUnitShdrs(const uint8_t* b, uint64_t size, uint64_t* dom_off) {
 
 uint32_t DomUnitDesc(const uint8_t* b, uint64_t size, uint64_t gcd, uint64_t dom_off,
                      DomUnitTables* out) {
-  *out = {0, 0, 0};
+  *out = {0};
   if (dom_off == 0) return kDomUnitOk;
-  // scc_gc_desc (LoadRawUnit checked it is 80 bytes in an R-only segment): words 4 and 7.
-  Seg g;
-  if (RoSegOf(b, size, gcd, 80, &g) < 0) return kDomUnitNoMaps;
-  uint64_t maps, stk;
-  // A zero rel would name the descriptor's own word, never a table: refused.
-  int64_t rs = static_cast<int64_t>(SegWord(b, g, gcd + 56));
-  int64_t rm = static_cast<int64_t>(SegWord(b, g, gcd + 32));
-  if (rs == 0 || rm == 0 || !AddRel(gcd + 56, rs, &stk) || !AddRel(gcd + 32, rm, &maps)) {
-    return kDomUnitNoMaps;
-  }
-  Seg ms, ks;
-  if (RoSegOf(b, size, stk, 8, &ks) < 0 || RoSegOf(b, size, maps, 24, &ms) < 0) return kDomUnitNoMaps;
-  // The maps' layout by its version (gctab_x64.h): version 3 has a 4-word header and 8-word
-  // entries; the load pass (SccGcLoadMaps) has refused any version but 2 and 3.
-  const bool v3 = SegWord(b, ms, maps) == 3;
-  const uint64_t mh = v3 ? 32 : 24, me = v3 ? 64 : 48;
-  uint64_t ns = SegWord(b, ks, stk), nm = SegWord(b, ms, maps + 8), x;
-  if (__builtin_mul_overflow(ns, uint64_t{32}, &x) || __builtin_add_overflow(x, uint64_t{8}, &x) ||
-      !InSeg(ks, stk, x)) {
-    return kDomUnitNoMaps;
-  }
-  if (__builtin_mul_overflow(nm, me, &x) || __builtin_add_overflow(x, mh, &x) ||
-      !InSeg(ms, maps, x)) {
-    return kDomUnitNoMaps;
-  }
-  // The descriptor: dd = gc_desc + off, checked; 32 bytes in ONE R-only segment.
+  // The descriptor: dd = gc_desc + off, checked; 16 bytes in ONE R-only segment.
   uint64_t dd;
   Seg s;
   if (!AddRel(gcd, static_cast<int64_t>(U64(b, dom_off + 16)), &dd) || dd % 8 != 0 ||
-      RoSegOf(b, size, dd, 32, &s) < 0) {
+      RoSegOf(b, size, dd, 16, &s) < 0) {
     return kDomUnitNotRo;
   }
-  if (SegWord(b, s, dd) != kMagicP || SegWord(b, s, dd + 8) != 1) return kDomUnitDescMagic;
-  uint64_t sm, gc;
-  if (!AddRel(dd + 16, static_cast<int64_t>(SegWord(b, s, dd + 16)), &sm) ||
-      !AddRel(dd + 24, static_cast<int64_t>(SegWord(b, s, dd + 24)), &gc) || sm % 8 != 0 ||
-      gc % 8 != 0 || !InSeg(s, sm, 16) || !InSeg(s, gc, 16)) {
-    return kDomUnitTableOut;
-  }
-  // Each table: its count against scc's BEFORE its end is computed.
-  struct T {
-    uint64_t at, k, n_scc;
-    uint32_t count_why, key_why;
-  } ts[2] = {{sm, 3, ns, kDomUnitSmCount, kDomUnitSmKeys}, {gc, 4, nm, kDomUnitGcCount, kDomUnitGcKeys}};
-  for (const T& t : ts) {
-    uint64_t n = SegWord(b, s, t.at), w = SegWord(b, s, t.at + 8), bytes;
-    if (n != t.n_scc) return t.count_why;
-    if (!TableBytes(t.k, n, w, &bytes) || !InSeg(s, t.at, bytes)) return kDomUnitTableOut;
-    if (w % 2 != 0) return kDomUnitPairs;
-    for (uint64_t i = 0; i < n; ++i) {
-      uint64_t e = t.at + 16 + 8 * t.k * i;  // inside: bytes covers it
-      uint64_t key = SegWord(b, s, e);
-      bool same = t.k == 3 ? key == SegWord(b, ks, stk + 8 + 32 * i)
-                           : key == SegWord(b, ms, maps + mh + me * i) &&
-                                 SegWord(b, s, e + 8) == SegWord(b, ms, maps + mh + me * i + 8);
-      if (!same) return t.key_why;
-      uint64_t np = SegWord(b, s, e + 8 * (t.k - 2)), first = SegWord(b, s, e + 8 * (t.k - 1)), end;
-      if (__builtin_add_overflow(first, np, &end) || end > w / 2) return kDomUnitPairs;
-    }
-  }
-  *out = {dd, sm, gc};
+  const uint64_t magic = SegWord(b, s, dd);
+  if (magic == kMagicP1) return kDomUnitOldDesc;
+  if (magic != kMagicP || SegWord(b, s, dd + 8) != 1) return kDomUnitDescMagic;
+  *out = {dd};
   return kDomUnitOk;
 }
 
@@ -220,8 +156,10 @@ uint32_t DomUnitKabi(uint64_t slot_count, uint64_t dom_off) {
 }
 
 uint32_t DomUnitKabiV(uint64_t slot_count, uint64_t dom_off, uint64_t maps_version, uint64_t flags) {
-  if (maps_version == 3 && (flags & 1) == 0) return kDomUnitOk;
-  if (maps_version == 3 && dom_off == 0) return kDomUnitFlagNoDom;
+  const bool flag = maps_version == 3 && (flags & 1) != 0;
+  if (flag && dom_off == 0) return kDomUnitFlagNoDom;
+  if (!flag && dom_off != 0) return kDomUnitDomNoFlag;
+  if (maps_version == 3 && !flag) return kDomUnitOk;
   return DomUnitKabi(slot_count, dom_off);
 }
 
@@ -229,13 +167,9 @@ uint32_t DomUnitLoad(const uint8_t* b, uint64_t size, uint64_t gcd, uint64_t dom
   DomUnitTables t;
   if (uint32_t why = DomUnitDesc(b, size, gcd, dom_off, &t)) return why;
   if (t.desc == 0) return kDomUnitOk;  // non-dom: nothing said (default units' output unchanged)
-  gDomUnit = {base + t.desc, base + t.sm, base + t.gc};
+  gDomUnit = {base + t.desc};
   DisplayString("dom unit: scc_dom_desc ");
   DisplayUint64(gDomUnit.desc);
-  DisplayString(", pairs sm ");
-  DisplayUint64(gDomUnit.sm);
-  DisplayString(", gc ");
-  DisplayUint64(gDomUnit.gc);
-  DisplayString("\n");
+  DisplayString(" (its pair records are in the GC maps)\n");
   return kDomUnitOk;
 }

@@ -424,7 +424,7 @@ void CcTerm(uint64_t gen) {
     const uint64_t slot = (a - kSlotWindowBase) / kSlotStride;
     if (slot >= kMaxSlots) continue;  // counted at its walk
     // A dispatch or switch-out that flipped ckpt to gen after the term records its late walk just after its CAS
-    // (phase :213/:491/:533, interrupts masked): a miss is waited for, 100 ms, before it is cause C.
+    // (phase_x64.cc PhaseCkptFlip, interrupts masked): a miss is waited for, 100 ms, before it is cause C.
     const uint64_t until = rdtsc() + gTicksPerSecond / 10;  // 100 ms: a descheduled vCPU under TCG
     while (OrdLoad64(&gRec[slot]) != gen && rdtsc() < until) __asm__ volatile("pause");
     if (OrdLoad64(&gRec[slot]) != gen) Violation('C', reinterpret_cast<uint64_t>(t), st, OrdLoad64(&t->ckpt), gen);

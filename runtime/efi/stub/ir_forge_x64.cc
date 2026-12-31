@@ -237,6 +237,10 @@ void IrForgeSetup(const PciFunctionId& victim, const DmarMsiMessage& message, ui
     return;
   }
   gState.own_msg = DmarRemapInterrupt(f, static_cast<uint8_t>(gState.own_vector), gState.apic);
+  if (gState.own_msg.refused) {
+    DisplayString("irq forge: no interrupt remapping entry left\n");
+    return;
+  }
   DisplayString("irq forge: forger ");
   DisplayString(gState.rtl ? "rtl8168 " : "edu ");
   DisplayBdf(f);

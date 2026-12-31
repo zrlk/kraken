@@ -346,7 +346,7 @@ void MarkHealReport() {
   DisplayString("marker heal: generation ");
   DisplayUint64(gHgen);
   DisplayString(", flips ");
-  DisplayUint64(OrdLoad64(&n.flips));
+  DisplayUint64(OrdLoad64(&n.flips)); DisplayString(", heal calls "); DisplayUint64(HealCountsNow().calls);
   DisplayString(", drained log ");
   DisplayUint64(OrdLoad64(&n.drained_log));
   DisplayString(" grey ");
@@ -457,7 +457,7 @@ bool MarkHealThreadOk(const SccTcb* t) {
 }
 #endif
 
-#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
+#if (defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST) || (defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM)
 // reclaim_x64.cc's cycle gate: a refused adopt (a heal-marked object never charged or scanned) or a
 // stale field or env (a reference the heal did not recolour) refuses the cycle's release.
 uint64_t MarkHealReclaimGate() {
@@ -716,6 +716,9 @@ TwCheck gTwCheckAlone, gTwCheckShared;
 enum : uint64_t { kTwCheckNone, kTwCheckAlone, kTwCheckShared, kTwCheckStopping, kTwCheckDone };
 uint64_t gTwCheckState;
 uint64_t gTwSpinOn, gTwSpinDone, gTwSpinLeaving;  // the spinner's own on-CPU ticks; the stop and its answer
+uint64_t gTwCpu;         // the flipper's CPU, from the check on
+uint64_t gTwSpawnArmed;  // that CPU's slice right after the spinner's spawn: 0 not read, 1 armed, 2 not armed
+uint64_t gTwSharedIrqs;  // interrupt ends on that CPU while the shared phase was open (ThreadPreemptCheck's hook)
 constexpr uint64_t kTwCheckBytes = uint64_t{1} << 20, kTwCheckChunk = 4096, kTwCheckRoundCap = 4096;
 constexpr uint64_t kTwCheckRoundSteps = kTwCheckBytes / kTwCheckChunk;
 alignas(4096) uint8_t gTwCheckBuf[kTwCheckBytes];
@@ -925,15 +928,29 @@ void MarkTwTimeBlock(const void* self) {
   if (gTwOpen != 0) ++gTwBlocksTimed;
 }
 
+// ThreadPreemptCheck's hook (an interrupt's end, interrupts masked): counted on the flipper's CPU while the
+// check's shared phase is open. Only that CPU writes the count.
+void MarkTwTimeInterrupt() {
+  if (OrdLoad64(&gTwCheckState) != kTwCheckShared || ThisCpuIndex() != OrdLoad64(&gTwCpu)) return;
+  OrdStore64(&gTwSharedIrqs, OrdLoad64(&gTwSharedIrqs) + 1);
+}
+
 // On the flipper, before its first flip: the owner set, one untimed round, then the work alone (its
 // rounds calibrated), then as many rounds beside the spinner, which is stopped and seen parked before
 // the flipper goes on.
 void MarkTwTimeCheck() {
+  OrdStore64(&gTwCpu, ThisCpuIndex());
   OrdStore64(&gTwOwner, TwSelf());
   OrdStore64(&gTwCheckState, kTwCheckAlone);
   TwCheckWarm();
   gTwCheckAlone = TwCheckWork(0);
+  // The spawn and the read of this CPU's slice with no interrupt between them: with no slice armed, the
+  // spinner runs only after some unrelated interrupt (KernelSpawn arms one). The spawn's slot refill and
+  // stack take run masked too, a latency this check accepts.
+  const uint64_t fl = IrqSaveCli();
   SccTcb* const spinner = KernelSpawnDetached(reinterpret_cast<const void*>(&TwSpinner), 0);
+  OrdStore64(&gTwSpawnArmed, readgsqword(offsetof(Cpu, slice_entry) + offsetof(TimerEntry, queued)) != 0 ? 1 : 2);
+  IrqRestore(fl);
   if (spinner == nullptr) PANIC("marker tw time: the check's thread was not spawned");
   OrdStore64(&gTwCheckState, kTwCheckShared);
   gTwCheckShared = TwCheckWork(gTwCheckAlone.rounds);
@@ -1164,5 +1181,9 @@ void MarkTwTimeReport() {
   }
   TwShow("; the other thread on the CPU ", OrdLoad64(&gTwSpinOn));
   TwShow(", left ", OrdLoad64(&gTwSpinLeaving));
+  const uint64_t armed = OrdLoad64(&gTwSpawnArmed);
+  DisplayString(armed == 0 ? "; slice armed at spawn not read" : armed == 1 ? "; slice armed at spawn yes"
+                                                                             : "; slice armed at spawn no");
+  TwShow("; shared interrupts ", OrdLoad64(&gTwSharedIrqs));
 }
 #endif

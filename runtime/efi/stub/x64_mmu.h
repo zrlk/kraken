@@ -380,8 +380,8 @@ void BumpFloorArmForTest();  // THREAD_NEG=bump_floor_stack (x64_mmu.cc)
 // The memory type of the RAM the stub hands out (mtrr_ram_x64.cc):
 // this CPU's MTRR type of every in-scope memory-map range is WB or WT
 // (skipped under a hypervisor), and, on the BSP (bsp true), every leaf over
-// those ranges is present, identity and WB by the PAT. Report-only unless
-// built with KRAKEN_MTRR_REFUSE=1. The BSP calls it once the maps are final
+// those ranges is present, identity and WB by the PAT. Refuses (PANIC) unless
+// built with KRAKEN_MTRR_REFUSE=0. The BSP calls it once the maps are final
 // (after MapWriteCombining, before FrameAllocInit); each AP before it joins.
 void CheckRamTypes(uint32_t cpu, bool bsp);
 // The RAM type check's summary at the unit's end (HaltUnit, runtime_x64.cc):

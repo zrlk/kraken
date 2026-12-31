@@ -23,20 +23,20 @@ extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
 //     this CPU's IA32_PAT. Writability is not required (loader code may be
 //     read-only), so FrameAllocInit's drop of a block that is not identity WB
 //     and writable stays, and can fire only for a read-only leaf.
-// KRAKEN_MTRR_REFUSE=0 (the default) reports only: a CPU that would refuse
-// prints one line ending "would refuse (report only)" and boots on
-// (report-only on a board's first boots, then refuse);
+// KRAKEN_MTRR_REFUSE=0 (build.sh MTRR_REFUSE=0) reports only: a CPU that would
+// refuse prints one line ending "would refuse (report only)" and boots on
+// (report-only on a new board's first boots, then the default);
 // at the unit's end ReportRamTypes prints one line with every CPU's result
 // (an AP prints nothing when it is fine), so that a screen's last page
 // carries the APs' result too;
-// KRAKEN_MTRR_REFUSE=1 PANICs instead (refuse, don't trim: nothing is removed
+// KRAKEN_MTRR_REFUSE=1, the default, PANICs (refuse, don't trim: nothing is removed
 // from any allocator). KRAKEN_MTRR_NEG (build.sh MTRR_NEG, test only): 1 force
 // (evaluate under a hypervisor too), 2 uc_ram (force, and this CPU's copy of
 // its ranges gains one UC range over the first page of the first in-scope map
 // range at or above 1 MiB, where the variable ranges decide; no MSR write),
 // 3 pat_ram (the PAT check reads entry 0 as not WB).
 #ifndef KRAKEN_MTRR_REFUSE
-#define KRAKEN_MTRR_REFUSE 0
+#define KRAKEN_MTRR_REFUSE 1
 #endif
 #ifndef KRAKEN_MTRR_NEG
 #define KRAKEN_MTRR_NEG 0

@@ -240,11 +240,9 @@ struct SccThreadStack {
   // Growth statistics, printed by StackReport rather than at each move (a
   // line on the serial console costs about 87 us per character, which no
   // routine may spend under its time bound): the moves that went to tier 2, the most
-  // live bytes, frames and TSC ticks of one move, and the total unlisted
-  // slots (frame words no map covers).
+  // live bytes, frames and TSC ticks of one move.
   uint64_t tier2_moves;
   uint64_t max_live, max_frames, max_cycles;
-  uint64_t unlisted;
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   DomBuildChain build;  // K10b-1; appended, so no offset above moves
   DomChargeRec slot_charge;  // the TCB slot's charge (the record word stays TCB 504)
@@ -273,6 +271,17 @@ struct SccThreadStack {
   // accesses. Slot pages are fresh, so both start 0.
   uint64_t alarm_t0;
   uint64_t alarm_s;
+#endif
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+  // The allocation wait (thread_x64.cc, at its end), appended, so no offset above moves; zeroed with the
+  // rest. wait_next links the wait list and wait_gen is its listed and armed bits and the generation
+  // waited for (both under the list's lock, or the thread's own while it is not listed); wait_retry marks
+  // the wait's retry, counts its capped re-waits and marks a wake before the settle; wait_permit is 1 + the
+  // permit held at the block or set by the wake, kept for the next park. Only the wait reads or writes them.
+  SccTcb* wait_next;
+  uint64_t wait_gen;
+  uint64_t wait_retry;
+  uint64_t wait_permit;
 #endif
 };
 #if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS

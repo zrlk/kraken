@@ -10,6 +10,14 @@
  * 2: the timer line (TIMER_LINE_US, line_x64.h), bound to a kernel handler.
  * 3: bounded parks (PARK_BOUND_US, thread_x64.h), with spawned sleepers
  * nobody unparks and an unpark from the timer interrupt at the bound.
+ * TIMER_TEST_SLACK=S (2 to 100) widens its two upper bounds on time to S
+ * bounds, for hosts whose stalls stretch a park's measured length (QEMU
+ * under TCG on a loaded host); 0 keeps the tight bounds. The lower bounds
+ * ("none early"), the counts and the block count are the same either way.
+ * PARK_TEST_NEG names a negative control that must fail at any host load:
+ * w_doubled (the test's bound twice the runtime's, so every park reads
+ * early) or block_with_permit (park blocks although its permit is set; only
+ * the left re-park's block count sees it, thread_x64.h).
  */
 #include "timer_selftest_x64.h"
 
@@ -279,6 +287,19 @@ void LineTest() {
 
 #if KRAKEN_TIMER_SELFTEST == 3
 constexpr uint64_t kSleepers = 1000, kSleeps = 3, kRaces = 200;
+#if defined(KRAKEN_TIMER_TEST_SLACK) && KRAKEN_TIMER_TEST_SLACK
+// The upper bounds in bounds: S of them, and the check's text names S.
+constexpr uint64_t kSlack = KRAKEN_TIMER_TEST_SLACK;
+#define KRAKEN_SHORTEST_BOUND_TEXT KRAKEN_STR(KRAKEN_TIMER_TEST_SLACK)
+#else
+constexpr uint64_t kSlack = 0;
+#define KRAKEN_SHORTEST_BOUND_TEXT "1.25"
+#endif
+#if defined(KRAKEN_PARK_TEST_NEG_W_DOUBLED) && KRAKEN_PARK_TEST_NEG_W_DOUBLED
+constexpr uint64_t kTestBoundTimes = 2;  // the negative control: the test's bound twice the runtime's
+#else
+constexpr uint64_t kTestBoundTimes = 1;
+#endif
 volatile uint64_t gSleeps = 0, gSleepersDone = 0, gShortest = ~0ULL;
 
 /* Bound returns (KRAKEN_BOUND_RETURN_COUNT): the test's threads' on every
@@ -364,8 +385,9 @@ bool SpawnSleepers() {
 }
 
 void BoundTest(SccTcb* me) {
-  const uint64_t w = Us(KRAKEN_PARK_BOUND_US);
+  const uint64_t w = Us(KRAKEN_PARK_BOUND_US) * kTestBoundTimes;
   gMain = me;
+  gTimerTestMain = me;  // thread_x64.h: park counts this thread's blocks
 
   // 1. Alone, nobody unparks: each park returns at its bound, not before.
   uint64_t r0 = TestReturns(), t0 = TrimReturns();
@@ -385,7 +407,8 @@ void BoundTest(SccTcb* me) {
   // one late park alone (an interrupt held off once) is not this.
   Show("alone: the shortest park, in percent of the bound", shortest * 100 / w);
   Show("alone: the longest park, in percent of the bound", longest * 100 / w);
-  Check(shortest <= w + w / 4, "alone: the shortest park returns within 1.25 bounds (else: the timer's calibration)");
+  Check(shortest <= (kSlack != 0 ? kSlack * w : w + w / 4),
+        "alone: the shortest park returns within " KRAKEN_SHORTEST_BOUND_TEXT " bounds (else: the timer's calibration)");
 
   // 2. kSleepers spawned threads park kSleeps times each; main parks until
   // they are done. Every return is a bound's, none early.
@@ -409,10 +432,14 @@ void BoundTest(SccTcb* me) {
   // fire late, and both may expire in one interrupt, so the spread is
   // wide enough for each side to win some rounds). Each permit is taken
   // once: by the park it ends, or, when the bound won, by the next park,
-  // at once. Both outcomes must occur.
+  // at once: that park does not block (main's block count, a count that
+  // host load cannot move) and returns well inside the bound (a time bound,
+  // the slack's under TIMER_TEST_SLACK). A permit lost on the way would end
+  // that park at its bound with none, a bound return beyond `left`. Both
+  // outcomes must occur.
   TimerEntry race{};
   race.fire = &RaceFire;
-  uint64_t left = 0, taken = 0;
+  uint64_t left = 0, taken = 0, left_blocks = 0;
   ok = true;
   r0 = TestReturns();
   for (uint64_t i = 0; i < kRaces; ++i) {
@@ -421,7 +448,9 @@ void BoundTest(SccTcb* me) {
     while (gRaceUnparks < i + 1) __asm__ volatile("pause" ::: "memory");
     if (OrdLoad64(&me->permit) != 0) {
       ++left;
-      ok = TimedPark() < w / 2 && ok;
+      const uint64_t b0 = OrdLoad64(&gTimerTestMainBlocks);
+      ok = TimedPark() < (kSlack != 0 ? kSlack * w : w / 2) && ok;
+      left_blocks += OrdLoad64(&gTimerTestMainBlocks) - b0;
     } else {
       ++taken;
     }
@@ -430,11 +459,12 @@ void BoundTest(SccTcb* me) {
   Show("race: permits left for the next park", left);
   const uint64_t race_returns = TestReturns() - r0, race_permit = me->permit;
   const bool race_idle = TimerIdleButTrimmer();
-  const bool race_ok = ok && left + taken == kRaces && left != 0 && taken != 0 && race_returns == left &&
-                       race_permit == 0 && race_idle;
+  const bool race_ok = ok && left_blocks == 0 && left + taken == kRaces && left != 0 && taken != 0 &&
+                       race_returns == left && race_permit == 0 && race_idle;
   if (!race_ok) {
     // Which part failed (the verdict below is one line for all of them).
     Show("race: FAILED part: left parks fast (1 = ok)", ok ? 1 : 0);
+    Show("race: FAILED part: left parks that blocked (want 0)", left_blocks);
     Show("race: FAILED part: bound returns (want = left)", race_returns);
     Show("race: FAILED part: permit at the end (want 0)", race_permit);
     Show("race: FAILED part: timer idle but the trimmer (1 = ok)", race_idle ? 1 : 0);
@@ -450,6 +480,11 @@ void BoundTest(SccTcb* me) {
 #endif
 
 }  // namespace
+
+#if KRAKEN_TIMER_SELFTEST == 3
+SccTcb* gTimerTestMain = nullptr;    // thread_x64.h, KRAKEN_TIMER_TEST_BLOCK
+uint64_t gTimerTestMainBlocks = 0;
+#endif
 
 KRAKEN_SCC_ABI void TimerSelfTestMain([[maybe_unused]] SccTcb* me, const SccStartBlock*) {
 #if KRAKEN_TIMER_SELFTEST == 1

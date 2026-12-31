@@ -700,11 +700,11 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
     it->n_frames = 0;
     DisplayString("gcverify:   NOTE kernel-code caller, no unit frames: walk skipped\n");
   }
-  int r = kernel_caller ? 0 : SccGcRootsBegin(it, tcb, regs);
+  int r = kernel_caller ? 0 : KRAKEN_GC_ROOTS_BEGIN(it, tcb, regs);  // DOMAINS: frame pairs too
   c.text_start = kernel_caller ? 0 : it->unit.text_start;
   SccGcRootLoc l;
   while (!kernel_caller && r >= 0 && (r = SccGcRootsNext(it, &l)) > 0) {
-    if (r == kSccGcRootsFrame) continue;  // a frame begins
+    KRAKEN_GC_FRAME_EVENT(r, &c, it)  // a frame begins; DOMAINS: its pairs first (gcmark_x64.h)
     if (KRAKEN_GC_VERIFY == 2 && l.frame == 0) {  // the negative control
       ++c.dropped;
       continue;
@@ -1161,9 +1161,10 @@ __asm__(".text\n"
 #if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
 /* The colour1 check (runtime_x64.h, KRAKEN_GC_COLOUR1), for every root and
    trace word the walk finds: a heap base (a recorded one, once its colour
-   is stripped) and a ThreadId (a TCB of the slot window) carry exactly one
-   colour bit; anything else (null, device memory, the start block, record
-   words, code) none. An upper-half word has no colour bits. A routine's
+   is stripped) carries exactly one colour bit; a ThreadId (a TCB of the slot
+   window) and anything else (null, device memory, the start block, record
+   words, code) none (runtime_x64.cc, ThreadIdOf). Every ThreadId counts in
+   tid; a coloured one also counts bad. An upper-half word has no colour bits. A routine's
    argument is not checked: the walk sees the kernel's copy, which the slot
    entry has already stripped (runtime_x64.h, KRAKEN_KABI_REFS_<n>). Each word
    of the unit's own stack that the conservative scan finds to be a base is
@@ -1191,14 +1192,15 @@ void SccGcColour1(uint64_t raw) {
   uint64_t a = (raw >> 47) == 0 ? raw & ~kColourMask : raw;
   bool tcb = a >= kSlotWindowBase && a < kSlotWindowBase + kSlotWindowBytes &&
              (a - kSlotWindowBase) % kSlotStride == kTcbPrefix;
-  bool want_one = ((raw >> 47) == 0 && IsBase(a)) || tcb;
+  bool want_one = (raw >> 47) == 0 && IsBase(a);
   bool one = c != 0 && (c & (c - 1)) == 0;
   ++gColour1Checked;
   if (tcb) ++gColour1Tid; else if (want_one) ++gColour1Heap;
-  if (want_one == one && (want_one || c == 0)) return;
+  if (tcb ? c == 0 : want_one == one && (want_one || c == 0)) return;
   if (++gColour1Bad <= 8) {
-    DisplayString(want_one ? "gcverify: colour1 FAIL: a heap reference or ThreadId without exactly one colour bit: "
-                           : "gcverify: colour1 FAIL: a word that is not a heap reference with a colour: ");
+    DisplayString(tcb        ? "gcverify: colour1 FAIL: a ThreadId with a colour: "
+                  : want_one ? "gcverify: colour1 FAIL: a heap reference without exactly one colour bit: "
+                             : "gcverify: colour1 FAIL: a word that is not a heap reference with a colour: ");
     Hex(raw);
     DisplayString("\n");
   }
@@ -1450,10 +1452,10 @@ static void AtWalk(Collection* c, const SccTcb* t, SccGcThreadRegs* regs) {
   it->ignore_saves = false;
   it->pc_cache = false;
   ++gAt.peer_walks;
-  int r = SccGcRootsBegin(it, t, regs);
+  int r = KRAKEN_GC_ROOTS_BEGIN(it, t, regs);  // DOMAINS: it reads frame pairs (gcmark_x64.h)
   SccGcRootLoc l;
   while (r >= 0 && (r = SccGcRootsNext(it, &l)) > 0) {
-    if (r == kSccGcRootsFrame) continue;
+    KRAKEN_GC_FRAME_EVENT(r, c, it)  // DOMAINS: the frame's pairs, then on (gcmark_x64.h)
     if (l.kind == kSccGcRootVector) {
       Fail(c, &l, "peer: vector-register root (no vector registers are saved):", 0);
       continue;
@@ -1590,7 +1592,7 @@ void SccGcPeerRoots(Collection* c, const SccTcb* self, bool kernel_caller) {
   if (OrdLoad64(&gKAllocFull) != 0) gAtIncomplete |= kAtKernelAlloc;
   // A refused walk or a failed root (the collector's, a peer's or a line env's) may have left roots
   // unmarked: fail closed, nothing is released after it.
-  if (c->errors != 0) gAtIncomplete |= kAtErrors; KRAKEN_GC_DOM_INCOMPLETE()
+  if (c->errors != 0) gAtIncomplete |= kAtErrors;
 #if defined(KRAKEN_GC_ALLTHREADS_NEG) && KRAKEN_GC_ALLTHREADS_NEG == 1
   gAtIncomplete = 0;  // self_only: the refusal is lifted though the peers were not walked
 #endif
@@ -1642,12 +1644,12 @@ void SccGcPeerRoots(Collection* c, const SccTcb* self, bool kernel_caller) {
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 /* The oracle's pair classification (gcmark_x64.h), its own copy of the barrier's order. */
 #include "domain_x64.h"  // DomInRecordSpace, DomRecordOfName, DomDeadAtStart, DomCycleStarts, kDomNicheMask
-#include "dom_unit_x64.h"  // gDomUnit: a dom unit is loaded
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
 #include "heal_x64.h"  // heal_mark_x64.h: HealMarkSetOfColour, HealMarkSet::cstart
 #include "runtime_x64.h"  // gGcPhase
 #endif
-static uint64_t gDomLive, gDomDead, gDomLast, gDomPairsIncomplete;
+static uint64_t gDomLive, gDomDead, gDomLast;
+static uint64_t gDomFpLive, gDomFpDeadScoped, gDomFpDead, gDomFpNull;  // the oracle's frame pairs
 static uint64_t gDomStart;  // this collection's start (GcLock's holder writes it)
 /* Once per collection, under GcLock: the start of the heal set whose colour is the phase colour (one
    load of the phase word), the leaf's start for every heal the published colour serves. No unit
@@ -1690,16 +1692,6 @@ uint64_t SccGcDomPair(Collection* c, uint64_t b, uint64_t j, uint64_t trace, uin
   Mark(t);
   return 2;
 }
-#if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS
-constexpr uint64_t kAtDomPairs = 8;  // reclaim's mask bit kGateWords + 4: a dom unit's frame pairs unread
-uint64_t SccGcDomIncomplete() {
-  if (gDomUnit.desc == 0) return 0;
-  ++gDomPairsIncomplete;
-  return kAtDomPairs;
-}
-#else
-uint64_t SccGcDomIncomplete() { return 0; }
-#endif
 void SccGcDomReport() {
   DisplayString("; dom pairs live ");
   Dec(gDomLive);
@@ -1707,7 +1699,62 @@ void SccGcDomReport() {
   Dec(gDomDead);
   DisplayString(" no target ");
   Dec(gDomLast);
-  DisplayString(", frame pairs unread (incomplete) ");
-  Dec(gDomPairsIncomplete);
+  DisplayString("; frame pairs live ");
+  Dec(gDomFpLive);
+  DisplayString(" dead scoped ");
+  Dec(gDomFpDeadScoped);
+  DisplayString(" dead ");
+  Dec(gDomFpDead);
+  DisplayString(", null ");
+  Dec(gDomFpNull);
+}
+/* The oracle's frame pairs (gcmark_x64.h, KRAKEN_GC_FRAME_EVENT; the collector's own walk and the
+   all-thread peer walk): its own copy of the order, as
+   SccGcDomPair has for a heap pair. A null pair (name 0): its target word read as a plain root word
+   (an over-mark if it is a base, conservative). Otherwise the name must be an allocated record's
+   (a Fail if not); its dead test comes before the target is read; live, or dead and SCOPED: the
+   target is marked, and must be 0 or a recorded base (a Fail if not); dead and not SCOPED: the
+   target is not read. */
+int SccGcDomFramePairs(Collection* c, SccGcRootIter* it) {
+  const uint64_t n = SccGcRootsFramePairCount(it);
+  for (uint64_t i = 0; i < n; ++i) {
+    SccGcPairLoc p;
+    if (SccGcRootsFramePair(it, i, &p) < 0) return kSccGcWalkRefused;
+    if (p.skipped) continue;
+    const uint64_t name = *p.name_where;
+    if (name == 0) {
+      ++gDomFpNull;
+      const uint64_t v = KRAKEN_IRM(*p.target_where);
+      if (v != 0 && IsBase(v)) Mark(v);
+      continue;
+    }
+    if ((name >> 47) != 0 || !DomInRecordSpace(name & ~kDomNicheMask & ~kColourMask)) {
+      Fail(c, nullptr, "a frame pair's name word is not in record space: name", name);
+      continue;
+    }
+    const DomRecord* r = DomRecordOfName(name & ~kColourMask);
+    if (r == nullptr) {
+      Fail(c, nullptr, "a frame pair's name is no record's name: name", name);
+      continue;
+    }
+    if (DomDeadAtStart(r, GcDomStart())) {  // the dead test before the target is read
+      if (!p.scoped) {
+        ++gDomFpDead;
+        continue;
+      }
+      ++gDomFpDeadScoped;
+    } else {
+      ++gDomFpLive;
+    }
+    const uint64_t t1 = *p.target_where, t = KRAKEN_IRM(t1);
+    if (t == 0) continue;
+    KRAKEN_GC_COLOUR1(t1)
+    if (!IsBase(t)) {
+      Fail(c, nullptr, "a followed frame pair's target is not a recorded base: target", t);
+      continue;
+    }
+    Mark(t);
+  }
+  return kSccGcRootsFrame;
 }
 #endif

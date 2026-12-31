@@ -306,7 +306,9 @@ void MarkClampLostReport();
 // zeroing, the grey scan, the census scan and the generation also get their run time: the flipper's
 // wall time less its time switched out (Resume's hook), so a pass that shares its CPU is not charged
 // for the other thread's slices. A check at the flipper's start times one fixed work alone and beside a
-// spinning thread on the same CPU, and compares the switched-out time with the gaps the work itself saw.
+// spinning thread on the same CPU, and compares the switched-out time with the gaps the work itself saw;
+// it reports whether the spinner's spawn armed the CPU's slice, and the interrupts that ended on that CPU
+// while the shared phase was open (ThreadPreemptCheck's hook).
 // One "marker tw time" line follows the marker heal line (marker_heal_x64.cc). Every hook sits on an
 // existing line and is empty (or the plain statement) otherwise, so every other image is unchanged.
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && defined(KRAKEN_MARK_TW_TIME) && KRAKEN_MARK_TW_TIME
@@ -334,6 +336,7 @@ void MarkTwTimeStage(uint32_t series, const MarkTwClock& t0);
 void MarkTwTimeReport();
 void MarkTwTimeSwitch(const void* from, const void* to);
 void MarkTwTimeBlock(const void* self);
+void MarkTwTimeInterrupt();
 #undef KRAKEN_MARK_HEAL_TW
 #define KRAKEN_MARK_HEAL_TW(gen) MarkHealTwTimed(gen);
 #define KRAKEN_MARK_TW_TIME_CALL(series, ...) { const MarkTwClock tw_t0_ = MarkTwTimeStart(); __VA_ARGS__; MarkTwTimeEnd(series, tw_t0_); }
@@ -349,6 +352,7 @@ void MarkTwTimeBlock(const void* self);
 #define KRAKEN_MARK_TW_TIME_REPORT() MarkTwTimeReport();
 #define KRAKEN_MARK_TW_TIME_SWITCH(c, t) MarkTwTimeSwitch(c.current, t);
 #define KRAKEN_MARK_TW_TIME_BLOCK(self) MarkTwTimeBlock(self);
+#define KRAKEN_MARK_TW_TIME_INTERRUPT() MarkTwTimeInterrupt();
 #else
 #define KRAKEN_MARK_TW_TIME_ROLLOVER(...) __VA_ARGS__;
 #define KRAKEN_MARK_TW_TIME_ROUND_A(...) __VA_ARGS__;
@@ -362,6 +366,56 @@ void MarkTwTimeBlock(const void* self);
 #define KRAKEN_MARK_TW_TIME_REPORT()
 #define KRAKEN_MARK_TW_TIME_SWITCH(c, t)
 #define KRAKEN_MARK_TW_TIME_BLOCK(self)
+#define KRAKEN_MARK_TW_TIME_INTERRUPT()
+#endif
+
+// The marker's thread walk (marker_roots_x64.cc WalkThread): how it begins, and what it does at a
+// frame's event. With DOMAINS it reads the frame's pair records (gcroots_x64.h, frame pairs; the
+// classification is marker_dom_x64.cc's MarkDomFramePair): each pair's name is classified before
+// its target is read; a followed target is a root of the frame, charged to the record the
+// classification returns (gWalkRec swapped around the Root call: the walk runs masked on one CPU)
+// and recoloured as any root. A refused pair read ends the walk as refused (r). Without DOMAINS the
+// walk is unchanged.
+// Two test builds (build.sh MARKER_DOM_NEG) change it. no_frame_pairs (7): the walk opts in but reads
+// no frame's pairs, so their targets go unmarked and the all-thread oracle must fail the collection.
+// plain_begin (8): the walk fills its iterator with 0xff bytes and begins with SccGcRootsBegin, which
+// must clear the opt-in, so a frame with pairs refuses the walk ("frame pairs, and this walk does not
+// read them").
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_MARKER_DOM_NEG) && KRAKEN_MARKER_DOM_NEG == 7
+#define KRAKEN_MARK_ROOTS_BEGIN(it, t, regs) SccGcRootsBeginPairs(it, t, regs)
+#define KRAKEN_MARK_FRAME_EVENT(r, it, t, regs, late) if (r == kSccGcRootsFrame) continue;
+#elif defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_MARKER_DOM_NEG) && KRAKEN_MARKER_DOM_NEG == 8
+inline void MarkDomNeg8Fill(void* p, uint64_t n) {
+  volatile unsigned char* const b = static_cast<volatile unsigned char*>(p);
+  for (uint64_t i = 0; i < n; ++i) b[i] = 0xff;
+}
+#define KRAKEN_MARK_ROOTS_BEGIN(it, t, regs) (MarkDomNeg8Fill(it, sizeof(*(it))), SccGcRootsBegin(it, t, regs))
+#define KRAKEN_MARK_FRAME_EVENT(r, it, t, regs, late) if (r == kSccGcRootsFrame) continue;
+#elif defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#define KRAKEN_MARK_ROOTS_BEGIN(it, t, regs) SccGcRootsBeginPairs(it, t, regs)
+#define KRAKEN_MARK_FRAME_EVENT(r, it, t, regs, late)                                                   \
+  if (r == kSccGcRootsFrame) {                                                                          \
+    for (uint64_t fp_i = 0, fp_n = SccGcRootsFramePairCount(it); fp_i < fp_n; ++fp_i) {               \
+      SccGcPairLoc fp_p;                                                                                \
+      if (SccGcRootsFramePair(it, fp_i, &fp_p) < 0) {                                                  \
+        r = kSccGcWalkRefused;                                                                          \
+        break;                                                                                          \
+      }                                                                                                 \
+      if (fp_p.skipped) continue;                                                                       \
+      uint64_t* const fp_w = &gWalkRec[ThisCpuIndex()];                                                 \
+      const uint64_t fp_rec = MarkDomFramePair(OrdLoad64(fp_p.name_where), fp_p.scoped, *fp_w, late); \
+      if (fp_rec == kMarkDomNoFollow) continue;                                                         \
+      const uint64_t fp_save = *fp_w;                                                                   \
+      *fp_w = fp_rec;                                                                                   \
+      Root(*fp_p.target_where, late);                                                                   \
+      *fp_w = fp_save;                                                                                  \
+      KRAKEN_MARK_HEAL_ROOT(t, regs, fp_p.target_where)                                                \
+    }                                                                                                   \
+    if (r == kSccGcRootsFrame) continue;                                                                \
+  }
+#else
+#define KRAKEN_MARK_ROOTS_BEGIN(it, t, regs) SccGcRootsBegin(it, t, regs)
+#define KRAKEN_MARK_FRAME_EVENT(r, it, t, regs, late) if (r == kSccGcRootsFrame) continue;
 #endif
 
 #endif  // KRAKEN_EFI_MARK_X64_H_

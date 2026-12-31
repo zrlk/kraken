@@ -383,8 +383,9 @@ bool FindFnPkgFunctionAt(const PciFunctionId* select, FnPkgFn* out);
 const PciFunctionId* FnPkgFunctionSelector();
 #define KRAKEN_FNPKG_FIND(out) FindFnPkgFunctionAt(FnPkgFunctionSelector(), (out))
 // stub_x64.cc: the function's MSI, as for the Realtek function, under the
-// device-neutral name "fn MSI".
-void StartFnMsi(const PciFunctionId& id);
+// device-neutral name "fn MSI"; false if the function was refused (no
+// interrupt remapping entry left).
+bool StartFnMsi(const PciFunctionId& id);
 #define KRAKEN_FN_START_MSI(id) StartFnMsi(id)
 #else
 #define KRAKEN_FNPKG_FIND(out) FindFnPkgFunction(RtlFunctionSelector(), (out))

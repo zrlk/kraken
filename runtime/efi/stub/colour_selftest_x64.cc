@@ -2,8 +2,10 @@
  * Kraken EFI stub, x86-64: the reference-colour entry self-test (build.sh
  * COLOURS=1 KABI_COLOUR_SELFTEST=1 or 2; qemu_smoke.py --colours
  * --kabi-colour-test N), in place of the raw unit's main thread.
- * - Birth: main's ThreadId and a new heap object (slot 0) carry the good
- *   colour of the initial bad mask (windows_x64.h, kInitialBadMask).
+ * - Birth: a new heap object (slot 0) carries the good colour of the
+ *   initial bad mask (windows_x64.h, kInitialBadMask); main's ThreadId and
+ *   alloc_tcb's (1) carry none, and main's is its TCB's self word (%fs:0,
+ *   what `current` reads). TID_NEG=coloured must FAIL exactly those checks.
  * - Strip at entry: each slot whose entry lists an argument as a heap
  *   reference (runtime_x64.h, KRAKEN_KABI_REFS_<n>) is called with that
  *   argument in colour 0 and in colour 7 (all three bits: a colour no
@@ -79,7 +81,8 @@ KRAKEN_SCC_ABI void Child(uint64_t) {
 KRAKEN_SCC_ABI void KabiColourSelfTestMain(uint64_t id, const SccStartBlock*) {
   const uint64_t good = GoodColourOf(kInitialBadMask);
   Check("the initial good colour is colour 1 (bit 44)", kNone, good == uint64_t{1} << kColourShift);
-  Check("main's ThreadId carries the good colour", kNone, (id & kColourMask) == good);
+  Check("main's ThreadId carries no colour", kNone, (id & kColourMask) == 0);
+  Check("main's ThreadId is its TCB's self word", kNone, id == reinterpret_cast<uint64_t>(Self()));
   // Slot 0: four scalar words, three source units (48 bytes <= 16 * 3).
   uint64_t p = Routine<AllocFn>(kSccRtAlloc)(uint64_t{4} << kHdrNShift, 1, 3);
   Check("a new heap object carries the good colour", kNone, (p & kColourMask) == good);
@@ -101,7 +104,7 @@ KRAKEN_SCC_ABI void KabiColourSelfTestMain(uint64_t id, const SccStartBlock*) {
   for (uint64_t c : kTried) {
     Routine<ReserveFn>(kSccRtThreadReserve)();
     uint64_t t = Routine<AllocTcbFn>(kSccRtAllocTcb)(kTcbHeader, 1);
-    Check("slot 1 (alloc_tcb) returns a ThreadId with the good colour", c, (t & kColourMask) == good);
+    Check("slot 1 (alloc_tcb) returns a ThreadId with no colour", c, (t & kColourMask) == 0);
     gKabiSeen[kSccRtThreadInit] = kNone;
     uint64_t top = Routine<InitFn>(kSccRtThreadInit)(Colour(t, c));
     Check("slot 12 (thread_init) receives the ThreadId colour-free", c,

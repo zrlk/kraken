@@ -134,19 +134,18 @@ void SccGcKAllocNote();
    code (not the marker's): a word in record space is a domain-pointer pair's name, its target the next
    trace word, followed only if the name is not dead_at_start. The start is the published heal set's
    cycle-start in the marker's image (the set whose colour is the phase colour, read once per
-   collection under GcLock: the leaf's for that colour), else DomCycleStarts(). A dom
-   unit's frame pairs travel in tables the oracle does not read yet, so with one loaded every
-   collection is incomplete (no release). A name that is the object's last trace word is a Fail (no
-   scc-dom layout makes one). A null pair (name 0) is skipped as any 0 word, and its target word is
-   then read as a plain trace word (an over-mark if nonzero, conservative). gcmark_x64.cc, at the end. */
+   collection under GcLock: the leaf's for that colour), else DomCycleStarts(). A dom unit's frame
+   pairs are read by every walk that marks for the oracle (below); a frame whose pairs a walk cannot
+   read refuses it (an ERROR: the collection is incomplete, no release). A name that is the object's
+   last trace word is a Fail (no scc-dom layout makes one). A null pair (name 0) is skipped as any 0
+   word, and its target word is then read as a plain trace word (an over-mark if nonzero,
+   conservative). gcmark_x64.cc, at the end. */
 struct Collection;
 uint64_t SccGcDomPair(Collection* c, uint64_t b, uint64_t j, uint64_t trace, uint64_t t0);
-uint64_t SccGcDomIncomplete();
 void SccGcDomReport();
 void SccGcDomStartNow();
 #define KRAKEN_GC_DOM_PAIR(c, b, j, trace, t0) \
   if (const uint64_t dom_k_ = SccGcDomPair(c, b, j, trace, t0); dom_k_ != 0) { j += dom_k_ - 1; continue; }
-#define KRAKEN_GC_DOM_INCOMPLETE() gAtIncomplete |= SccGcDomIncomplete();
 #define KRAKEN_GC_DOM_REPORT() SccGcDomReport();
 #define KRAKEN_GC_DOM_START() SccGcDomStartNow();
 #if defined(KRAKEN_DOM_CYCLE_NEG) && KRAKEN_DOM_CYCLE_NEG
@@ -166,8 +165,25 @@ void DomCycleEnd();
 #define KRAKEN_GC_DOM_CYCLE_BEGIN()
 #define KRAKEN_GC_DOM_CYCLE_END()
 #define KRAKEN_GC_DOM_PAIR(c, b, j, trace, t0)
-#define KRAKEN_GC_DOM_INCOMPLETE()
 #define KRAKEN_GC_DOM_REPORT()
 #define KRAKEN_GC_DOM_START()
+#endif
+
+/* The collector's own walk and the all-thread oracle's peer walk (gcmark_x64.cc Collect, AtWalk):
+   how they begin, and what they do at a frame's event. With DOMAINS each reads the frame's pair
+   records itself (gcroots_x64.h, frame pairs), with its own copy of the classification
+   (SccGcDomFramePairs, gcmark_x64.cc, at the end): the name's dead test before the target is read;
+   a name in record space that is no record's, or a followed target that is no recorded base, is a
+   Fail; a pair the walk cannot read refuses the walk, which then ends (no root of that frame is
+   read). Without DOMAINS the walks are unchanged. */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+struct SccGcRootIter;
+int SccGcDomFramePairs(Collection* c, SccGcRootIter* it);
+#define KRAKEN_GC_ROOTS_BEGIN(it, t, regs) SccGcRootsBeginPairs(it, t, regs)
+#define KRAKEN_GC_FRAME_EVENT(r, c, it) \
+  if (r == kSccGcRootsFrame) { if ((r = SccGcDomFramePairs(c, it)) < 0) break; continue; }
+#else
+#define KRAKEN_GC_ROOTS_BEGIN(it, t, regs) SccGcRootsBegin(it, t, regs)
+#define KRAKEN_GC_FRAME_EVENT(r, c, it) if (r == kSccGcRootsFrame) continue;
 #endif
 #endif  // KRAKEN_EFI_GCMARK_X64_H_

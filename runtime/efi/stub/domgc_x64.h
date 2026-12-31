@@ -70,7 +70,7 @@ enum DomGcRootKind : uint32_t {
   kDomGcStatic = 6,     // unit statics and start-package data -> the root domain
   kDomGcLent = 7,       // r6 lent records, r7 the device-owner table: keep records alive only
   kDomGcHandle = 8,     // r1: a handle -> its record lives; no heap charge
-  kDomGcFramePair = 9,  // a frame dptr pair (K7b: from scc_dom_pairs_gc); SCOPED read only when
+  kDomGcFramePair = 9,  // a frame dptr pair (the GC maps' pair records); SCOPED read only when
                         // the name is dead_at_start: scoped -> target under it, else name only
   kDomGcLineOwner = 10, // r4 (STRONG): a bound line's owner record (`rec`; K6b c2a's
                         // DevMemLineOwner(slot), the binder's HOME) lives; no heap charge, no trace.

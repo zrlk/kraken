@@ -125,6 +125,9 @@ bool MarkTest(uint64_t hdr) {
 }
 
 uint64_t MarkLiveBytes(uint64_t g) { return g < gMarkGroupCount ? OrdLoad64(&gMarkLive[g]) : 0; }
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+uint64_t MarkLiveTotal() { return OrdLoad64(&gLiveTotal); }  // the collection driver: live bytes at the last term
+#endif
 uint64_t MarkGroups() { return gMarkGroupCount; }
 
 MarkCounts MarkCountsOf() {

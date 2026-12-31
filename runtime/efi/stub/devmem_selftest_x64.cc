@@ -1442,7 +1442,7 @@ void DevMemK6SelfTest(const VirtioNetFn& fn, uint64_t dev) {
                              : "devmem k6: B's MSI-X table not mapped: the Function Mask only\n");
     K6Check(DevMemOwner(devb) == root && DevMemSetFunction(devb, fb, have_table ? &tb : nullptr),
             "t1: B owned by the root, its function set");
-    DmarMsiMessage irte = DmarRemapInterrupt(fb, 0x61, 0);
+    DmarMsiMessage irte = DevMemRemapInterrupt(fb, 0x61, 0);
     K6Check(irte.remapped && DmarIrtePresent(fb, irte.handle) && !MsixMasked(fb, have_table ? &tb : nullptr),
             "t1: before teardown: B's IRTE present, B's MSI-X not masked");
     Nic nb;

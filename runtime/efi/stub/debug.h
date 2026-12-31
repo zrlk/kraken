@@ -17,7 +17,10 @@ void EFIConOut(EFI_SYSTEM_TABLE* st, const void* s);
 void Panic(const char* msg);
 #define KRAKEN_STR_(x) #x
 #define KRAKEN_STR(x) KRAKEN_STR_(x) /* expands x first: the line number */
-#define PANIC(msg) Panic(__FILE__ ":" KRAKEN_STR(__LINE__) ": " msg "\n")
+#ifndef KRAKEN_PANIC_LINE  /* build.sh PANIC_LINE0=1 (a build-only test image): 0, for a line-neutral equivalence build */
+#define KRAKEN_PANIC_LINE __LINE__
+#endif
+#define PANIC(msg) Panic(__FILE__ ":" KRAKEN_STR(KRAKEN_PANIC_LINE) ": " msg "\n")
 EFI_STATUS InitVideo(EFI_SYSTEM_TABLE* system_table);
 /* The firmware framebuffer InitVideo found: video_size bytes from
    video_base (physical, identity-mapped). */
@@ -310,8 +313,56 @@ uint64_t MarkHealColourOf(uint64_t gen);
 #endif
 
 // GC_RECLAIM_TEST=1 (build.sh; reclaim_x64.h): the marker's dead groups, released at the unit's
-// next GC_VERIFY collection with the oracle first; otherwise every hook is empty.
-#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
+// next GC_VERIFY collection with the oracle first. GC_RECLAIM=1: armed by the snapshot in MarkFlip and
+// released by the flipper in MarkFlipDone, right after the heal's TAMS and h1c (KRAKEN_RECLAIM_RELEASE);
+// a refused place waits for the collector (KRAKEN_ALLOC_WAIT_*). Otherwise every hook is empty.
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+void ReclaimSnapshot(uint64_t gen);
+void ReclaimMarkEnd(uint64_t gen);
+void ReclaimReport();
+void ReclaimRelease();
+#define KRAKEN_RECLAIM_SNAPSHOT(gen) ReclaimSnapshot(gen);
+#define KRAKEN_RECLAIM_MARK_END(gen) ReclaimMarkEnd(gen); WaitWakeSettled();
+#define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo)
+#define KRAKEN_RECLAIM_REPORT() ReclaimReport();
+#define KRAKEN_RECLAIM_DEMAND() false
+#define KRAKEN_RECLAIM_RELEASE() ReclaimRelease(); WaitWakeSettled();  // the snapshot's arm and the release settle
+#define KRAKEN_RECLAIM_END_GEN(gen) gEndGen = gen;
+#define KRAKEN_RECLAIM_SETTLED() PublishSettled();  // the settle word, before gLock is dropped
+#define KRAKEN_RECLAIM_CAND_GEN(gen)
+#define KRAKEN_RECLAIM_AUDIT_TERM(gen)
+#define KRAKEN_RECLAIM_AUDIT_REPORT()
+// The allocation wait (thread_x64.cc, at its end): a refused place waits for a settled generation.
+struct Cpu;
+struct SccTcb;
+void WaitRefused(bool capped, bool run, uint64_t h, uint64_t k, uint64_t u);  // returns only to the abort
+void WaitResume(Cpu& c, SccTcb* t);  // Resume of a thread left at a call, before its permit is taken
+void WaitPermitBack(SccTcb* t);      // after it: the permit a waiter held stays for its next park
+void WaitWakeSettled();              // after each settle site, reclaim's lock dropped
+void WaitDrop(SccTcb* t);            // Reap: off the wait list
+void WaitReport();                   // ReclaimReport's last line
+#define KRAKEN_ALLOC_WAIT_MARK() const uint64_t wait_capped0 = HeapCountsOf(ThisCpuIndex()).rescan_capped;
+#define KRAKEN_ALLOC_WAIT_REFUSAL() (HeapCountsOf(ThisCpuIndex()).rescan_capped != wait_capped0 ? uint64_t{3} : uint64_t{1})
+#define KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run) ((run) == 1 || (run) == 3)
+#define KRAKEN_ALLOC_WAIT_REFUSED(run, take, h, k, u) \
+  if (KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run)) WaitRefused((run) == 3, (take) > kRunThreshold, h, k, u);
+#define KRAKEN_ALLOC_WAIT_RESUME(c, t, how) if ((how) == kSavedAtCall) WaitResume(c, t);
+#define KRAKEN_ALLOC_WAIT_PERMIT(t) WaitPermitBack(t);
+#define KRAKEN_ALLOC_WAIT_DROP(t) WaitDrop(t);
+#define KRAKEN_ALLOC_WAIT_REPORT() WaitReport();
+// The retakes (reclaim_x64.cc; ReclaimReport's line after the wait line): block takes of groups the flipper
+// released, by which CPU and in which generation, and whether a take in the release's generation reads the
+// group young from its start (the release follows the heal's TAMS, so such a take never precedes it).
+void RetakeRetired(uint64_t start, uint32_t cpu);    // HeapCpuNewBlock, at the retire
+void RetakeTaken(uint64_t g, uint32_t cpu);          // HeapCpuNewBlock, after the take (g 0: none)
+void RetakeReleasing(uint64_t first, uint64_t len);  // ReclaimRelease, before a listed group is released
+void RetakeReport();                                 // ReclaimReport, after the wait line
+#define KRAKEN_RETAKE_RETIRE(start, cpu) RetakeRetired(start, cpu);
+#define KRAKEN_RETAKE_TAKE(g, cpu) RetakeTaken(g, cpu);
+#define KRAKEN_RETAKE_REPORT() RetakeReport();
+void PhaseFlipsLine();  // phase_x64.cc
+#define KRAKEN_RECLAIM_ABORT_REPORT() ReclaimReport(); PhaseFlipsLine();  // the abort's end: the lines as they stand
+#elif defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
 void ReclaimSnapshot(uint64_t gen);
 void ReclaimMarkEnd(uint64_t gen);
 void ReclaimAtCollection(const uint64_t* marks, uint64_t* bases, uint64_t lo);
@@ -322,6 +373,7 @@ bool ReclaimDemand();
 #define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo) if (walked) ReclaimAtCollection(marks, bases, lo);
 #define KRAKEN_RECLAIM_REPORT() ReclaimReport();
 #define KRAKEN_RECLAIM_DEMAND() ReclaimDemand()  // an armed list waits: the unit's next call collects
+#define KRAKEN_RECLAIM_RELEASE()
 #if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS
 // The oracle walked every unit thread (gcmark_x64.cc): a list is refused only when this collection's
 // walk was incomplete, its causes in the mask bits above kGateWords; a veto says whether a strict
@@ -381,65 +433,31 @@ void ReclaimAuditReport();
 #define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo)
 #define KRAKEN_RECLAIM_REPORT()
 #define KRAKEN_RECLAIM_DEMAND() false
+#define KRAKEN_RECLAIM_RELEASE()
 #endif
-
-/* WAIT_CYCLE=1 (build.sh; thread_x64.cc, at its end): a unit thread's refused allocation waits for a
-   completed cycle before the heap abort. Same-line hooks, empty without the knob. */
-#if defined(KRAKEN_WAIT_CYCLE) && KRAKEN_WAIT_CYCLE
-#include <stdint.h>  // clang's own header
-struct Cpu;
-struct SccTcb;
-extern uint64_t gWaitEndGen;  // reclaim_x64.cc: the last generation whose mark end ran
-void WaitTakeRefused(bool block);  // HeapCpuNewBlock (block), HeapCpuRun: no group for the next block or run (masked)
-void WaitEntry();             // SccRtAlloc's entry: a retry's words become the call's
-void WaitRefused(bool place_refused, uint64_t h, uint64_t k, uint64_t u);  // returns only to the abort
-void WaitResume(Cpu& c, SccTcb* t);  // Resume of a thread left at a call, before its permit is taken
-void WaitPermitBack(SccTcb* t);      // after it: a waiter's permit stays for its next park
-void WaitReport();                   // ReclaimReport's last line
-#define KRAKEN_WAIT_TAKE(g) if ((g) == 0) WaitTakeRefused(true);
-#define KRAKEN_WAIT_TAKE_RUN(g) if ((g) == 0) WaitTakeRefused(false);
-#define KRAKEN_WAIT_ENTRY() WaitEntry();
-#define KRAKEN_WAIT_REFUSED(place_refused, h, k, u) WaitRefused(place_refused, h, k, u);
-#define KRAKEN_WAIT_RESUME(c, t, how) if ((how) == kSavedAtCall) WaitResume(c, t);
-#define KRAKEN_WAIT_PERMIT(t) WaitPermitBack(t);
-#define KRAKEN_WAIT_END_GEN(gen) OrdStore64(&gWaitEndGen, gen);
-#define KRAKEN_WAIT_REPORT() WaitReport();
-#define KRAKEN_WAIT_ABORT_REPORT() WaitReport();  // the abort's end: the wait line (a settled or deadline abort's counts)
-#if defined(KRAKEN_WAIT_TAKE_REFUSE) && KRAKEN_WAIT_TAKE_REFUSE
-uint64_t WaitTakeBlock(uint32_t cpu, uint64_t start);  // HeapCpuNewBlock's take: refused once (the end-to-end row)
-void WaitE2eCheck();                                    // SccRtAlloc, after its Place
-#define KRAKEN_WAIT_TAKE_BLOCK(cpu, start) WaitTakeBlock(cpu, start)
-#define KRAKEN_WAIT_E2E_CHECK() WaitE2eCheck();
-void WaitE2eEntry();                                    // WaitEntry, at a retry: helper B's round, once
-void WaitE2eReport();                                   // WaitReport's last line
-#define KRAKEN_WAIT_E2E_ENTRY(act) if (((act) & kWaitArmed) != 0) WaitE2eEntry();
-#define KRAKEN_WAIT_E2E_REPORT() WaitE2eReport();
-#endif
-#else
-#define KRAKEN_WAIT_TAKE(g)
-#define KRAKEN_WAIT_TAKE_RUN(g)
-#define KRAKEN_WAIT_ENTRY()
-#define KRAKEN_WAIT_REFUSED(place_refused, h, k, u)
-#define KRAKEN_WAIT_RESUME(c, t, how)
-#define KRAKEN_WAIT_PERMIT(t)
-#define KRAKEN_WAIT_END_GEN(gen)
-#define KRAKEN_WAIT_REPORT()
-#define KRAKEN_WAIT_ABORT_REPORT()
-#endif
-#ifndef KRAKEN_WAIT_TAKE_BLOCK
-#define KRAKEN_WAIT_TAKE_BLOCK(cpu, start) HeapTakeBlock(cpu)
-#define KRAKEN_WAIT_E2E_CHECK()
-#define KRAKEN_WAIT_E2E_ENTRY(act)
-#define KRAKEN_WAIT_E2E_REPORT()
+#ifndef KRAKEN_RECLAIM_END_GEN  // no product release: no allocation wait
+#define KRAKEN_RECLAIM_END_GEN(gen)
+#define KRAKEN_RECLAIM_SETTLED()
+#define KRAKEN_ALLOC_WAIT_MARK()
+#define KRAKEN_ALLOC_WAIT_REFUSAL() 1
+#define KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run) ((run) == 1)
+#define KRAKEN_ALLOC_WAIT_REFUSED(run, take, h, k, u)
+#define KRAKEN_ALLOC_WAIT_RESUME(c, t, how)
+#define KRAKEN_ALLOC_WAIT_PERMIT(t)
+#define KRAKEN_ALLOC_WAIT_DROP(t)
+#define KRAKEN_ALLOC_WAIT_REPORT()
+#define KRAKEN_RECLAIM_ABORT_REPORT()
+#define KRAKEN_RETAKE_RETIRE(start, cpu)
+#define KRAKEN_RETAKE_TAKE(g, cpu)
+#define KRAKEN_RETAKE_REPORT()
 #endif
 
 /* MARKER_DOM_HOLD (build.sh; a test build): the kill's hand-off wakes no victim (thread_x64.cc,
    DomHandOffVictim), so a parked victim stays blocked with its HOME dead and is never reaped: the
    marker's victim skip and phase 2 then see it every generation. Its objects are never marked and
    never needed only because it never runs again; a release would free them under a blocked TCB, so
-   the first released group PANICs (reclaim_x64.cc). Today no list is released in these images (a
-   dom unit's unread frame pairs make every collection incomplete); a change that lets them release
-   must also refuse the hold. */
+   the first released group PANICs (reclaim_x64.cc). build.sh refuses the hold with GC_RECLAIM_TEST, and with
+   GC_RECLAIM every armed list is refused (reclaim_x64.cc, kHeldVictim): no list is released in these images. */
 #if defined(KRAKEN_MARKER_DOM_HOLD) && KRAKEN_MARKER_DOM_HOLD
 #define KRAKEN_MARKER_DOM_HOLD_RELEASE() PANIC("reclaim: a release under MARKER_DOM_HOLD (a held victim's objects are unmarked)");
 #else
