@@ -131,7 +131,9 @@ def load_qemu_smoke():
 
 
 def build(env_extra, extra, work):
-    env = dict(os.environ, IMGB="1", IMGB_SELFTEST="1", **env_extra)
+    # A test image that collects nothing (build.sh's NOCOLLECT_TEST recipe), so its unit is the print-only one.
+    env = dict(os.environ, IMGB="1", IMGB_SELFTEST="1", NOCOLLECT_TEST="1",
+               RAW_UNIT=os.path.join(ROOT, "runtime", "efi", "units", "lvb", "hellomin", "raw"), **env_extra)
     if extra:
         lines = []
         for name, n in extra:

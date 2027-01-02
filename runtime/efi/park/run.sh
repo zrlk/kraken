@@ -25,5 +25,6 @@ echo "40b9cd3c8dae028936045b94bd8f8a19  $RAW_LD" | md5sum -c --quiet - ||
   { echo "$0: $RAW_LD is not the pinned link script" >&2; exit 1; }
 ld -static -T "$RAW_LD" -z max-page-size=65536 -z noexecstack \
   -o "$OUT/park5" "$OUT/park5.o"
-RAW_UNIT=$OUT/park5 PARK_TEST_TICKS=${1:-50} bash "$ROOT/runtime/efi/build.sh" x64
-python3 "$ROOT/runtime/efi/qemu_smoke.py" x64 --unit-out '' --park-calls 6
+# A test unit on the image that collects nothing (build.sh's NOCOLLECT_TEST recipe; the default image collects).
+NOCOLLECT_TEST=1 RAW_UNIT=$OUT/park5 PARK_TEST_TICKS=${1:-50} bash "$ROOT/runtime/efi/build.sh" x64
+python3 "$ROOT/runtime/efi/qemu_smoke.py" x64 --nocollect-test --unit-out '' --park-calls 6

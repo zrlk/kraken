@@ -8,7 +8,6 @@
 #include "debug.h"
 #include "stat_x64.h"    // the K10 counts, per CPU
 #include "domain_x64.h"
-#include "dom_alloc_x64.h"  // DomAllocRepoint (K4's lazy switch)
 #include "runtime_x64.h"  // SccTcb, gKabi, the routine numbers
 #include "stack_x64.h"    // SccThreadStack, DomBuildChain
 #include "thread_x64.h"   // ThreadStackOf
@@ -224,8 +223,7 @@ DomBuildChain& ChainOf(SccTcb* t) { return ThreadStackOf(t)->build; }
 // ACTING's one writer is its own thread; other CPUs (K7's root scan) read it
 // with one MOV load (OrdLoad64); x86 keeps stores in order, so the chain stores before it are visible to them.
 void SetActing(SccTcb* self, uint64_t name) {
-  OrdStore64(&self->acting, name);
-  DomAllocRepoint();  // K4 item 3: refund to the saved parity, record := ACTING else HOME
+  OrdStore64(&self->acting, name);  // K4's next refill reads it (its charge domain)
 }
 // The reset: every chain entry dropped, ACTING := 0 (HOME).
 void Reset(SccTcb* self, DomBuildChain& ch) {
@@ -235,6 +233,7 @@ void Reset(SccTcb* self, DomBuildChain& ch) {
 }  // namespace
 
 uint32_t DomBuildDepth(SccTcb* t) { return OrdLoad32(&ChainOf(t).depth); }
+bool DomBuildNoBuild(SccTcb* t) { return (OrdLoad32(&ChainOf(t).flags) & kDomBuildNoBuild) != 0; }
 uint64_t DomBuildTop(SccTcb* t) {
   DomBuildChain& ch = ChainOf(t);
   uint32_t d = OrdLoad32(&ch.depth);
@@ -357,8 +356,9 @@ void DomBuildInherit(SccTcb* t, SccTcb* spawner) {
 void DomBuildThreadExit(SccTcb* t) {
   DomBuildChain& ch = ChainOf(t);
   if (OrdLoad32(&ch.depth) == 0) return;
-  // Thread exit inside f: the chain and ACTING reset; the
-  // switch-out that follows refunds the allowance to the record it charged.
+  // Thread exit inside f: the chain and ACTING reset; an allowance the CPU
+  // holds for the build's record goes back at the next round's drop, or is
+  // left counted there by the next refill (K4's Abandon).
   Cnt(kUnbalanced);
   OrdStore32(&ch.depth, 0);
   OrdStore64(&t->acting, 0);

@@ -35,13 +35,29 @@
 
 #include <stdint.h>  // clang's own header
 
-#if (defined(KRAKEN_GC_VERIFY) && KRAKEN_GC_VERIFY) || (defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2) || \
+#if (defined(KRAKEN_GC_VERIFY) && KRAKEN_GC_VERIFY) || (defined(KRAKEN_MARKER) && KRAKEN_MARKER) || \
     (defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK) || (defined(KRAKEN_LOS) && KRAKEN_LOS)
 #define KRAKEN_SIDEMAP 1
 #else
 #define KRAKEN_SIDEMAP 0
 #endif
 
+// Slots kSmMarkQ (markq_pool_x64.cc, the mark queue's chunk pool: kMarkReserveChunks (2) chunks of
+// kMarkChunkBytes (64 KiB) per CPU, markq_x64.h; MarkPoolReservePages asks the same) and kSmMarkQWork
+// (markq_x64.cc: each CPU's deque ring and the backstop's words, MarkqWorkPages), in every marker image.
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER
+uint64_t MarkqWorkPages(uint64_t s, uint32_t cpus);  // markq_x64.cc
+#define KRAKEN_SIDEMAP_MARKQ_ID kSmMarkQ, kSmMarkQWork,
+#define KRAKEN_SIDEMAP_MARKQ_NAME "markq", "markq work",
+#define KRAKEN_SIDEMAP_MARKQ_BYTES_PER_CPU (2 * 65536)  // markq_pool_x64.cc asserts it is the pool's reserve
+#define KRAKEN_SIDEMAP_MARKQ_PAGES(s, cpus)                                                  \
+  gPagesOf[kSmMarkQ] = (uint64_t{cpus} * KRAKEN_SIDEMAP_MARKQ_BYTES_PER_CPU + 4095) / 4096; \
+  gPagesOf[kSmMarkQWork] = MarkqWorkPages(s, cpus);
+#else
+#define KRAKEN_SIDEMAP_MARKQ_ID
+#define KRAKEN_SIDEMAP_MARKQ_NAME
+#define KRAKEN_SIDEMAP_MARKQ_PAGES(s, cpus)
+#endif
 #if KRAKEN_SIDEMAP
 // One slot per site; a slot the image does not compile has 0 pages.
 enum SideMapId : uint32_t {
@@ -50,14 +66,15 @@ enum SideMapId : uint32_t {
   kSmGcStrict,    // gcmark_x64.cc gStrict (GC_VERIFY_ALLTHREADS)
   kSmHeal,        // heal_mark_x64.cc: ythr, both sets' grey, logs and marks (HEAL_MARK, with or without the marker)
   kSmGreyDone,    // marker_heal_x64.cc gGreyDone (HEAL_MARK)
-  kSmMarkBits,    // marker_x64.cc gMarkBits (GC_MARKER_TEST=2 without HEAL_MARK)
-  kSmMarkLive,    // marker_x64.cc gMarkLive (GC_MARKER_TEST=2)
-  kSmGroupGen,    // marker_colour_x64.cc gGroupGen (GC_MARKER_TEST=2)
+  kSmMarkBits,    // marker_x64.cc gMarkBits (KRAKEN_MARKER without HEAL_MARK)
+  kSmMarkLive,    // marker_x64.cc gMarkLive (KRAKEN_MARKER)
+  kSmGroupGen,    // marker_colour_x64.cc gGroupGen (KRAKEN_MARKER)
   kSmTermMarks,   // reclaim_x64.cc gTermMarks (GC_RECLAIM_TEST with GC_VERIFY_ALLTHREADS=2)
   kSmReclaim,     // reclaim_x64.cc: three dead lists' first and len, and gCand (GC_RECLAIM or GC_RECLAIM_TEST)
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
   kSmLos,         // heap_x64.cc: the large-object space's slot tables (LOS)
 #endif
+  KRAKEN_SIDEMAP_MARKQ_ID  // markq_pool_x64.cc, markq_x64.cc: the pool's reserve, the deques and the backstop
   kSmCount
 };
 void SideMapInit(uint64_t heap_bytes, uint32_t cpus);

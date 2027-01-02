@@ -2382,6 +2382,14 @@ void DomReclaimSelfTest(DomRecord* p, DomRecord* g) {
   // below frees it first (StackFreeRec), so it runs as without it.
   K6Check(StackTestNameRes(gn), "record reclaim: a free tier-2 reservation's word names the holder, a page charged");
 #endif
+  // The holder's side entry, set before its reclaim: zero when the slot is taken again
+  // (DOM_WAIT_NEG=side_keep: FAILED).
+  DomSide* const gse = unl ? DomSideOf(g) : nullptr;
+  if (gse != nullptr) {
+    gse->waits = 3;
+    gse->held_cycles = 2;
+    gse->gate_kills = 1;
+  }
   if (unl) DomRecordReclaim(g);
   const bool given = unl && DomReclaimCount() == 1;
 #if KRAKEN_DOM_RECLAIM_END == 9
@@ -2392,6 +2400,8 @@ void DomReclaimSelfTest(DomRecord* p, DomRecord* g) {
   DomRecord* re = given ? DomRecordAlloc(p) : nullptr;
   K6Check(re == g && DomRecordOfHandle(gh) == g,
           "record reclaim: the slot is the next one its creator's page hands out");
+  K6Check(re == g && gse->waits == 0 && gse->held_cycles == 0 && gse->gate_kills == 0 && gse->zero == 0,
+          "side: a reclaimed record's entry reads 0 when its slot is taken again");
   // The new record dies (stamped by hand: it was never on a list) and goes back too.
   if (re == g) {
     OrdStore64(&g->epochs, uint64_t{1});

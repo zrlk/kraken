@@ -114,8 +114,6 @@ constexpr const char* kNeg = "fb_arm_through";
 constexpr const char* kNeg = "fb_kick_lost";
 #elif defined(KRAKEN_RSEQ_NEG_FB_WRONG_THREAD)
 constexpr const char* kNeg = "fb_wrong_thread";
-#elif defined(KRAKEN_RSEQ_NEG_DRIVE_STEP_WINDOW)
-constexpr const char* kNeg = "drive_step_window";
 #elif defined(KRAKEN_RSEQ_NEG_STORM_G)
 constexpr const char* kNeg = "storm_g";
 #elif defined(KRAKEN_RSEQ_NEG_STORM_LATE)

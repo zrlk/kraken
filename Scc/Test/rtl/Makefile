@@ -41,8 +41,9 @@
 #                                     script and checker of the compiler of the next release
 #                                     (17 routine slots on x86-64, GC tables version 2).
 #   make -C Scc/Test/rtl sums         SHA-256 of the unit and the two image files.
-#   make -C Scc/Test/rtl timing       builds .lake/efi/x64-timing-vouched/esp.img (and
-#                                     stub.efi): the lend routines' timing screen on the
+#   make -C Scc/Test/rtl timing       builds esp.img and stub.efi (the collecting image, in
+#                                     .lake/efi/x64-dom-timing-vouched-drive-colours-phase-marker-rclp/):
+#                                     the lend routines' timing screen on the
 #                                     board's RTL8168 (vouched mode); no unit runs. The
 #                                     screen shows one row per routine (least and median
 #                                     cycles, a check value (min + median) mod 97), a table
@@ -164,7 +165,7 @@ board: unit
 	  echo "board: DMAR_FORCE_REGISTER_INVAL is a QEMU test build, never for the board" >&2; exit 2; fi
 	$(if $(TSC_SIDE),t=$(ROOT)/.lake/efi/x64-tsc; rm -rf $$t.keep $(EFI); \
 	  if [ -d $$t ]; then mv $$t $$t.keep; fi;) \
-	RAW_UNIT=$(UNIT_ELF) RAW_UNIT_START=rtl8168 RTL_FUNCTION=$(RTL_FUNCTION) \
+	NOCOLLECT_TEST=1 RAW_UNIT=$(UNIT_ELF) RAW_UNIT_START=rtl8168 RTL_FUNCTION=$(RTL_FUNCTION) \
 	  RTL_CHIP=$(RTL_CHIP) TSC=$(if $(TSC),1,0) bash $(ROOT)/runtime/efi/build.sh x64 \
 	$(if $(TSC_SIDE),; r=$$?; if [ $$r = 0 ]; then mv $$t $(EFI); else rm -rf $$t; fi; \
 	  if [ -d $$t.keep ]; then mv $$t.keep $$t; fi; exit $$r)
@@ -272,7 +273,7 @@ $(UNIT_ELF): $(OUT)/$(UNIT).s
 timing:
 	DEVMEM_TIMING=1 LEND_MODE=vouched RAW_UNIT_START=rtl8168 RTL_FUNCTION=$(RTL_FUNCTION) \
 	  TSC=0 bash $(ROOT)/runtime/efi/build.sh x64
-	@cd $(ROOT) && sha256sum .lake/efi/x64-timing-vouched/stub.efi .lake/efi/x64-timing-vouched/esp.img
+	@cd $(ROOT) && d=.lake/efi/x64-dom-timing-vouched-drive-colours-phase-marker-rclp && sha256sum $$d/stub.efi $$d/esp.img
 
 sums:
 	@cd $(ROOT) && sha256sum .lake/board-rtl/$(UNIT) $(if $(wildcard $(EFI)/stub.efi),$(EFI:$(ROOT)/%=%)/stub.efi $(EFI:$(ROOT)/%=%)/esp.img)

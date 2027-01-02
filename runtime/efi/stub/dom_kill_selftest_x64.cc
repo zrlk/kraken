@@ -469,10 +469,14 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
   SccTcb* ga = g ? SpawnIn(gGuardDom[0], &GuardAlloc, 6) : nullptr;
   SccTcb* gi = g ? SpawnIn(gGuardDom[1], &GuardInit, 7) : nullptr;
   OrdStore64(&gGo, 1);
-  end = rdtsc() + Ms(1000);
+  // The wait ends when both are killed; the ceiling only catches a hang. Under QEMU the TSC keeps host time, so a
+  // loaded host stretches the guest's work against it (an idle host takes well under 200 ms).
+  const uint64_t g0 = rdtsc();
+  end = g0 + Ms(10000);
   while (ga != nullptr && gi != nullptr && rdtsc() < end &&
          (ga->state != kThreadKilled || gi->state != kThreadKilled))
     BusyMs(5);
+  Info("k3: ms until both guard threads were killed, ceiling", (rdtsc() - g0) / Ms(1), 10000);
   uint64_t mark2 = PublishedSlots();
   uint64_t kk[6];
   DomK5ThreadCounts(kk);

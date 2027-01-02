@@ -934,7 +934,7 @@ KRAKEN_SCC_ABI uint64_t SccRtStackTake(uint64_t size) {
   uint64_t ret = UnitReturnAddress();
   if (ClassOf(size) < 0) UnitFault(kSccRtStackTake, ret, "not a tier-1 stack size class");
   uint64_t why = 0;
-  KRAKEN_DOM_GROW_CHARGE(size, ret) uint64_t base = StackPoolTake(size, &why);
+  KRAKEN_DOM_TAKE_CHARGE(size, ret) uint64_t base = StackPoolTake(size, &why);
   KRAKEN_DOM_SEG_TAKEN(base, size) if (base == 0) { RecordAbortCause(why); UnitAbort(kAbortStack, ret); }  // as scc's exhausted pool
   return base;
 }

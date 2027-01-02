@@ -11,7 +11,7 @@
  * holds more than 16 MiB, so free groups turn dirty all run long. L: the
  * raw unit zxl (runtime/efi/units/zxl; build.sh's RAW_UNIT under
  * ZERO_XDOM_TEST), unit code, so its allocations take slot 0's product
- * path and its zero waits are a unit thread's (D:3208: kernel code may not
+ * path and its zero waits are a unit thread's (kernel code may not
  * wait on the heap). This thread spawns zxl's main under L's HOME; main
  * spawns three workers, which inherit it (DomTcbHomeSpawn). Each of the
  * four makes kLightObjs objects of about 16 KiB, parking before each; its

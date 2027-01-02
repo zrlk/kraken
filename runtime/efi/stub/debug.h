@@ -72,8 +72,8 @@ enum SerialFrameKind : uint8_t {
   kSerialFrameFault = 4,  // a routine the kernel does not provide or a broken
                           // routine contract: the slot, then the unit's
                           // return address, 8 bytes each
-  kSerialFrameTrap = 5,   // a CPU exception: vector, error code, rip, cr2,
-                          // 8 bytes each
+  kSerialFrameTrap = 5,   // a CPU exception: vector, error code, rip, cr2, 8 bytes each
+  kSerialFrameUnitTrap = 6,  // the same four words, when the unit's own instruction raised it (UnitTrap)
 };
 constexpr uint8_t kSerialFrameStart = 0xF5;
 constexpr uint8_t kSerialFrameEnd = 0xF6;
@@ -243,16 +243,43 @@ void HeapzEnd();
 #define KRAKEN_HID_MBOX_EXIT()
 #endif
 
-// GC_MARKER_TEST=2 (build.sh, the marker's test image): the mark bitmap's setup
-// right after HeapSetup (stub_x64.cc SetupHeap; marker_x64.h); otherwise empty.
-#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+// KRAKEN_MARKER (build.sh, the marker's image): the mark bitmap's and the
+// mark queues' setup right after HeapSetup (stub_x64.cc SetupHeap; marker_x64.h,
+// markq_x64.h), and each CPU's mark worker beside its zeroer (smp_x64.cc,
+// stub_x64.cc); otherwise empty.
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER
 void MarkBitmapInit();
-#define KRAKEN_MARK_INIT() MarkBitmapInit()
+void MarkqInit();
+void MarkWorkersStart();
+#define KRAKEN_MARK_INIT() (MarkBitmapInit(), MarkqInit())
+#define KRAKEN_MARK_WORKERS_START() MarkWorkersStart();
 #else
 #define KRAKEN_MARK_INIT() ((void)0)
+#define KRAKEN_MARK_WORKERS_START()
 #endif
 
-// The heal's mark mode (build.sh KRAKEN_HEAL_MARK: GC_MARKER_TEST=2 with COLOURS=1, DOMAINS=0;
+// MARKQ_SELFTEST=1 (build.sh; the marker only): the mark queue's chunk-pool self-test
+// (markq_selftest_x64.cc; markq_pool_x64.h) on the BSP after the APs are up, and each AP's part;
+// otherwise empty.
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER && defined(KRAKEN_MARKQ_SELFTEST) && KRAKEN_MARKQ_SELFTEST == 1
+void MarkqSelfTest(uint32_t aps);
+void MarkqSelfTestAp();
+#define KRAKEN_MARKQ_SELFTEST_RUN(aps) MarkqSelfTest(aps)
+#define KRAKEN_MARKQ_SELFTEST_AP() MarkqSelfTestAp()
+#elif defined(KRAKEN_MARKER) && KRAKEN_MARKER && defined(KRAKEN_MARKQ_SELFTEST) && \
+    KRAKEN_MARKQ_SELFTEST == 2
+// MARKQ_SELFTEST=2: the deques' steal drill (markq_steal_selftest_x64.cc) in the same place: the BSP owns a
+// ring, CPU 1 steals from it.
+void MarkqStealSelfTest(uint32_t aps);
+void MarkqStealSelfTestAp();
+#define KRAKEN_MARKQ_SELFTEST_RUN(aps) MarkqStealSelfTest(aps)
+#define KRAKEN_MARKQ_SELFTEST_AP() MarkqStealSelfTestAp()
+#else
+#define KRAKEN_MARKQ_SELFTEST_RUN(aps) ((void)0)
+#define KRAKEN_MARKQ_SELFTEST_AP() ((void)0)
+#endif
+
+// The heal's mark mode (build.sh KRAKEN_HEAL_MARK: the marker with COLOURS=1;
 // heal_mark_x64.h): the mark-mode heal's setup right after HeapSetup (stub_x64.cc SetupHeap),
 // Place's TAMS record (runtime_x64.cc, Place, interrupts masked) and heal_raw_selftest's mark checks
 // (HEAL_SELFTEST=1); otherwise empty. heap_x64's take hook (KRAKEN_HEAL_MARK_TAKE) is heap_x64.h's: it
@@ -270,10 +297,10 @@ void HealMarkSelfTest(uint64_t good, uint64_t bad);
 #define KRAKEN_HEAL_MARK_SELFTEST(good, bad) ((void)0)
 #endif
 
-// GC_MARKER_TEST=2: the allocation colour's hooks in Place, HeapCpuNewBlock,
+// KRAKEN_MARKER: the allocation colour's hooks in Place, HeapCpuNewBlock,
 // HeapCpuRun and SccRtAlloc (runtime_x64.cc; marker_colour_x64.cc).
 // Each sits on an existing line; elsewhere each is today's expression or empty.
-#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER
 struct AllocBlock;  // x64.h
 uint64_t MarkPlaceLim(AllocBlock* b, uint64_t start, uint64_t end, uint64_t cur);
 void MarkReclamp(AllocBlock* b);
@@ -578,6 +605,84 @@ uint64_t DomPubTestUncharge(uint64_t rec);
 #define KRAKEN_DOM_PUB_SKIP_E2() true
 #else
 #define KRAKEN_DOM_PUB_SKIP_E2() false
+#endif
+
+/* DOM_RETURN_TEST=1 (build.sh; the DOMAINS marker image only): the carve return self-test's hooks
+   (dom_return_selftest_x64.cc), each a statement: a charge or refund reaching a record (TOUCH, counted when
+   the record was returned), each carve return walk's start (WALK, with the generation's EXACT) and end
+   (WALK_END), and each return (RETURNED), the test's charge
+   words (WORDS, in DomK7bChargeWords) and its device names (DEVICE, in DevMemNamesDomain). Without them
+   each is ((void)0). DOM_RETURN_NEG's arms (1 return_early, 2 no_reserved_check, 3 inexact_return,
+   4 alloc_open_ignored) are at the carve return itself (domain_x64.cc, marker_dom_x64.cc). */
+#if defined(KRAKEN_DOM_RETURN_TEST) && KRAKEN_DOM_RETURN_TEST
+struct DomRecord;
+void DomRetTestTouch(uint64_t name);
+void DomRetTestWalk(bool exact);
+void DomRetTestWalkEnd();
+void DomRetTestReturned(const DomRecord* r, uint64_t amt, uint64_t g);
+void DomRetTestWords(void (*f)(uint64_t name));
+bool DomRetTestDevice(uint64_t name);
+uint64_t DomRetTestCharged();
+#define KRAKEN_DOM_RET_TOUCH(name) DomRetTestTouch(name)
+#define KRAKEN_DOM_RET_WALK(exact) DomRetTestWalk(exact)
+#define KRAKEN_DOM_RET_WALK_END() DomRetTestWalkEnd()
+#define KRAKEN_DOM_RET_RETURNED(r, amt, g) DomRetTestReturned(r, amt, g)
+#define KRAKEN_DOM_RET_WORDS(f) DomRetTestWords(f)
+#define KRAKEN_DOM_RET_DEVICE(name) \
+  if (DomRetTestDevice(name)) return true
+#else
+#define KRAKEN_DOM_RET_TOUCH(name) ((void)0)
+#define KRAKEN_DOM_RET_WALK(exact) ((void)0)
+#define KRAKEN_DOM_RET_WALK_END() ((void)0)
+#define KRAKEN_DOM_RET_RETURNED(r, amt, g) ((void)0)
+#define KRAKEN_DOM_RET_WORDS(f) ((void)0)
+#define KRAKEN_DOM_RET_DEVICE(name) ((void)0)
+#endif
+
+/* DOM_FREE=1 (build.sh): the record free's hooks in the carve return (domain_x64.cc, DomReturnCarves,
+   DomCarveReport), each a statement; without it, nothing. */
+#if defined(KRAKEN_DOM_FREE) && KRAKEN_DOM_FREE
+struct DomRecord;
+struct DomSlabPage;
+void DomFreeOne(DomRecord* r, DomSlabPage* h, uint64_t k, uint64_t g);
+void DomFreeReport();
+#define KRAKEN_DOM_FREE_ONE(r, h, k, g) DomFreeOne(r, h, k, g);
+#define KRAKEN_DOM_FREE_REPORT() DomFreeReport();
+#else
+#define KRAKEN_DOM_FREE_ONE(r, h, k, g)
+#define KRAKEN_DOM_FREE_REPORT()
+#endif
+/* DOM_FREE_VETO=1 (build.sh; with DOM_FREE): after the carve return's walk, its listed frees scanned with every CPU
+   stopped, then freed (domain_x64.cc, DomFreeVetoAfterWalk; dom_free_veto_x64.cc), and its line after the free's
+   (DomCarveReport); without it, nothing. */
+#if defined(KRAKEN_DOM_FREE_VETO) && KRAKEN_DOM_FREE_VETO
+void DomFreeVetoAfterWalk(uint64_t g, uint64_t from);
+void DomFreeVetoReport();
+#define KRAKEN_DOM_FREE_VETO_AFTER(g, from) DomFreeVetoAfterWalk(g, from);
+#define KRAKEN_DOM_FREE_VETO_REPORT() DomFreeVetoReport();
+#else
+#define KRAKEN_DOM_FREE_VETO_AFTER(g, from)
+#define KRAKEN_DOM_FREE_VETO_REPORT()
+#endif
+/* DOM_FREE_TEST=1 (build.sh; with DOM_FREE=1): the record free self-test's hooks (dom_free_selftest_x64.cc), each
+   a statement: a free (the record's hdr before the zeroing and the walk's epoch), the test's root words for the
+   marker's phase 2, its overflow mark for the reach tag (true: the generation reads as overflowed), and its own
+   thread (null before it starts; the free veto reads that thread's TCB words, not its frame). */
+#if defined(KRAKEN_DOM_FREE_TEST) && KRAKEN_DOM_FREE_TEST
+void DomFreeTestFreed(uint64_t hdr, uint64_t g);
+void DomFreeTestWords(void (*f)(uint64_t name));
+bool DomFreeTestOverflow();
+struct SccTcb;
+const SccTcb* DomFreeTestSelf();
+#define KRAKEN_DOM_FREE_TEST_FREED(hdr, g) DomFreeTestFreed(hdr, g);
+#define KRAKEN_DOM_FREE_TEST_WORDS(f) DomFreeTestWords(f);
+#define KRAKEN_DOM_FREE_TEST_OVERFLOW() DomFreeTestOverflow()
+#define KRAKEN_DOM_FREE_TEST_SELF() DomFreeTestSelf()
+#else
+#define KRAKEN_DOM_FREE_TEST_FREED(hdr, g)
+#define KRAKEN_DOM_FREE_TEST_WORDS(f)
+#define KRAKEN_DOM_FREE_TEST_OVERFLOW() false
+#define KRAKEN_DOM_FREE_TEST_SELF() static_cast<const SccTcb*>(nullptr)
 #endif
 
 #endif  // KRAKEN_EFI_DEBUG_H_

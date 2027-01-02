@@ -1198,8 +1198,8 @@ void HeapBudgetWarn(uint64_t heap_bytes, uint32_t cpus);
    0 if refused. */
 uint64_t HeapReclaimGroup(uint64_t base);
 
-/* ALLOC_FAST_COLOURS (runtime_x64.cc, at the end): the allocation counts, hooks on existing lines. */
-#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
+/* SccRtAllocFast under COLOURS=1 (runtime_x64.cc, at the end): the allocation counts, hooks on existing lines. */
+#if defined(KRAKEN_COLOUR_ALLOC_FAST) && KRAKEN_COLOUR_ALLOC_FAST
 void AllocCountSlow(uint64_t take, bool run);
 void AllocCountRetire(uint64_t bytes);
 void AllocReport();
@@ -1240,7 +1240,7 @@ void AllocPlaceReport();
     !(defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY)
 #error "KRAKEN_GC_RECLAIM and KRAKEN_GC_RECLAIM_TEST need KRAKEN_UNIT_LVB_ONLY (build.sh derives it)"
 #endif
-#if (defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK) && (defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2) && \
+#if (defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK) && (defined(KRAKEN_MARKER) && KRAKEN_MARKER) && \
     !(defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY) && \
     !(defined(KRAKEN_HEAL_SELFTEST) && KRAKEN_HEAL_SELFTEST) && !(defined(KRAKEN_KABI_COLOUR_SELFTEST) && KRAKEN_KABI_COLOUR_SELFTEST)
 #error "the marker's HEAL_MARK image needs KRAKEN_UNIT_LVB_ONLY unless a kernel self-test replaces the unit's main"
@@ -1301,5 +1301,108 @@ constexpr uint64_t kSccUnitKabiMagicProduct = 0x315642414b434353ull;  // "SCCKAB
    and the per-object bound, one object's scalar and trace regions each below
    4 GiB (SccRtAlloc refuses a larger one with its line). */
 void HeapLimitLine(uint64_t heap_bytes);
+
+/* Unit traps: a CPU exception raised by the unit's own instruction ends the unit (UnitTrap, runtime_x64.cc), not the
+   CPU. TrapStub (stub_x64.cc), once its claim won (KRAKEN_TRAP_STOP_CLAIM), routes an exception whose rip is in the
+   unit's code (SccPcInUnitCode; rip - 1 for the trap-class #DB and #BP) and whose cs is the kernel's (0x08: units run
+   at CPL 0) to UnitTrap; everything else keeps TrapStub's path. cs is read from the CPU's frame on the exception IST
+   (TrapFrameCs: its top, recorded per CPU at setup, gExceptionIstTop; the frame's rip must be the rip TrapStub was
+   given, else 0, no route). DriveStop (thread_x64.cc) routes a #DB it did not arm the same way. UNIT_TRAP_NEG=no_route
+   (build.sh, a test knob) compiles both routes out; UNIT_TRAP_NEG=fs_tcb reads the trap line's context through %fs:0
+   instead of this CPU's current thread (the FS test's negative control). */
+extern "C" uint64_t gExceptionIstTop[];  // stub_x64.cc: each CPU's exception IST top (kExceptionIst)
+bool UnitTrapIs(uint64_t vector, uint64_t rip, uint64_t cs);  // stub_x64.cc
+uint64_t TrapFrameCs(uint64_t rip);  // stub_x64.cc: 0 when the frame is not the one TrapStub was given
+[[noreturn]] void UnitTrap(uint64_t vector, uint64_t error, uint64_t rip, uint64_t cr2, uint64_t rsp);
+uint64_t UnitTrapCr2();  // stub_x64.cc
+#if defined(KRAKEN_UNIT_TRAP_NEG) && KRAKEN_UNIT_TRAP_NEG == 1
+#define KRAKEN_UNIT_TRAP_ROUTE(vector, error, rip, cr2, rsp)
+#define KRAKEN_UNIT_TRAP_DB(frame, dr6)
+#else
+#define KRAKEN_UNIT_TRAP_ROUTE(vector, error, rip, cr2, rsp) \
+  if (trap_claimed_ && UnitTrapIs(vector, rip, TrapFrameCs(rip))) UnitTrap(vector, error, rip, cr2, rsp);
+/* DriveStop's refusal: neither drive breakpoint hit (dr6 bits 0-1) and no single step (BS, bit 14), so an
+   icebp or another #DB the drive did not arm; a unit rip and cs 0x08 end the unit as TrapStub would. */
+#define KRAKEN_UNIT_TRAP_DB(frame, dr6)                                                              \
+  if (((dr6) & 0x4003) == 0 && UnitTrapIs(1, (frame)[0], (frame)[1]) &&                              \
+      TrapStopClaim(1, 0, (frame)[0], UnitTrapCr2(), (frame)[3]))                                    \
+    UnitTrap(1, 0, (frame)[0], UnitTrapCr2(), (frame)[3]);
+#endif
+
+/* UNIT_TRAP_LATE (build.sh; UNIT_STOP_TEST=4 only): CPU 2's late trap is a `ud2` in the unit's text (UnitTrapUd2,
+   stub_x64.cc), reached by a jump from the test's kernel thread, so a unit-rip trap on a CPU that lost the end's
+   claim is shown to take the loser's path (TrapStopClaim acks it), never UnitTrap. */
+/* UNIT_TRAP_LINE (build.sh; LINE_SELFTEST=1 only): the self-test's first bind names that `ud2` as the line's handler,
+   so the handler's own instruction traps on IST 1 with this CPU's line record set (the trap line's context: `line
+   handler`). */
+uint64_t UnitTrapUd2();
+/* UNIT_TRAP_STK (build.sh; THREAD_SELFTEST=4 only): the tier-2 probe thread, first thing, moves rsp to 8 bytes above
+   its reservation's low end (the guard page; stack_base is a page higher) and jumps to a `push rbp` in the unit's text,
+   whose store hits the guard page (vector 14, cr2 on the guard page, context `other`). */
+uint64_t UnitTrapPushRbp();
+#if defined(KRAKEN_UNIT_TRAP_STK) && KRAKEN_UNIT_TRAP_STK
+#define KRAKEN_UNIT_TRAP_STK_JUMP(reserve_lo) \
+  if (const uint64_t ut_push_ = UnitTrapPushRbp()) \
+    __asm__ volatile("movq %0, %%rsp\n\tjmp *%1" : : "r"((reserve_lo) + 8), "r"(ut_push_) : "memory");
+#else
+#define KRAKEN_UNIT_TRAP_STK_JUMP(reserve_lo)
+#endif
+#if defined(KRAKEN_UNIT_TRAP_LATE) && KRAKEN_UNIT_TRAP_LATE
+#define KRAKEN_UNIT_TRAP_LATE_JUMP() \
+  if (const uint64_t ut_ud2_ = UnitTrapUd2()) __asm__ volatile("jmp *%0" : : "r"(ut_ud2_));
+#else
+#define KRAKEN_UNIT_TRAP_LATE_JUMP()
+#endif
+#if defined(KRAKEN_UNIT_TRAP_LINE) && KRAKEN_UNIT_TRAP_LINE
+#define KRAKEN_UNIT_TRAP_LINE_CODE(code) \
+  if (const uint64_t ut_ud2_ = UnitTrapUd2()) (code) = ut_ud2_;
+#else
+#define KRAKEN_UNIT_TRAP_LINE_CODE(code)
+#endif
+
+/* The gs form's magics: a unit whose line handlers read the CPU's mask word at %gs:992 (x64.h, Cpu::bad_mask)
+   instead of the thread's at %fs:48 carries "SCCKABV2" (product) or "SCCKABT2" (test, --lvb-raw-test), and only a
+   kernel that keeps that word runs one: the heal's mark mode with PHASE_HS=1, where PhaseAckLocal writes it and the
+   dispatch checks it (phase_x64.h, KRAKEN_PHASE_CPU_MASK), and not CPU_MASK_NEG, which never writes it. SCCKABT2
+   also needs LVB_RAW_TEST, as SCCKABT1 does. Such a kernel's KRAKEN_KABI_MAGIC_OK and KRAKEN_KABI_MAGICS (above) are replaced
+   here, arm for arm with the gs magics added. Every other kernel keeps the definitions above, so it refuses a gs
+   unit with the routine-table line, as every kernel before this rule does; a CPU_MASK_NEG image refuses one with
+   its own line (KRAKEN_KABI_GS_REFUSE, in CheckUnitKabi), so its row never runs gs code on an unwritten word. */
+constexpr uint64_t kSccUnitKabiMagicProductGs = 0x325642414b434353ull;  // "SCCKABV2"
+constexpr uint64_t kSccUnitKabiMagicTestGs = 0x325442414b434353ull;     // "SCCKABT2"
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS && \
+    !(defined(KRAKEN_CPU_MASK_NEG) && KRAKEN_CPU_MASK_NEG)
+#undef KRAKEN_KABI_MAGIC_OK
+#undef KRAKEN_KABI_MAGICS
+#if defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY && defined(KRAKEN_LVB_RAW_TEST) && KRAKEN_LVB_RAW_TEST
+#define KRAKEN_KABI_MAGIC_OK(t)                                                                                \
+  ((t)->magic == kSccUnitKabiMagicProduct || (t)->magic == kSccUnitKabiMagicTest ||                            \
+   (t)->magic == kSccUnitKabiMagicProductGs || (t)->magic == kSccUnitKabiMagicTestGs)
+#define KRAKEN_KABI_MAGICS "SCCKABV1, SCCKABT1, SCCKABV2 or SCCKABT2"
+#elif defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY
+#define KRAKEN_KABI_MAGIC_OK(t) ((t)->magic == kSccUnitKabiMagicProduct || (t)->magic == kSccUnitKabiMagicProductGs)
+#define KRAKEN_KABI_MAGICS "SCCKABV1 or SCCKABV2"
+#elif defined(KRAKEN_LVB_RAW_TEST) && KRAKEN_LVB_RAW_TEST
+#define KRAKEN_KABI_MAGIC_OK(t)                                                                                \
+  ((t)->magic == kSccUnitKabiMagic || (t)->magic == kSccUnitKabiMagicProduct ||                                \
+   (t)->magic == kSccUnitKabiMagicTest || (t)->magic == kSccUnitKabiMagicProductGs ||                          \
+   (t)->magic == kSccUnitKabiMagicTestGs)
+#define KRAKEN_KABI_MAGICS "SCCKABI1, SCCKABV1, SCCKABT1, SCCKABV2 or SCCKABT2"
+#else
+#define KRAKEN_KABI_MAGIC_OK(t) \
+  ((t)->magic == kSccUnitKabiMagic || (t)->magic == kSccUnitKabiMagicProduct || (t)->magic == kSccUnitKabiMagicProductGs)
+#define KRAKEN_KABI_MAGICS "SCCKABI1, SCCKABV1 or SCCKABV2"
+#endif
+#endif
+#if defined(KRAKEN_CPU_MASK_NEG) && KRAKEN_CPU_MASK_NEG
+#define KRAKEN_KABI_GS_REFUSE(t)                                                                               \
+  if ((t)->magic == kSccUnitKabiMagicProductGs || (t)->magic == kSccUnitKabiMagicTestGs) {                     \
+    DisplayString("raw unit refused: this image does not keep the CPU's mask word (CPU_MASK_NEG), which a "    \
+                  "unit with magic SCCKABV2 or SCCKABT2 reads\n");                                             \
+    return false;                                                                                              \
+  }
+#else
+#define KRAKEN_KABI_GS_REFUSE(t)
+#endif
 
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_

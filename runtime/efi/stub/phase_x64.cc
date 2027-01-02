@@ -13,6 +13,9 @@
  *   at a dispatch or in the round's handler), OrdStore64; read by OrdLoad64
  *   (PhaseFlip's check, the report). It only grows:
  *   each write is a later read of gPhaseGen on the same CPU.
+ * - Cpu::bad_mask (the heal's mark mode): written by its own CPU right after
+ *   each phase_ack write, interrupts masked (KRAKEN_PHASE_CPU_MASK); read by a
+ *   line handler (%gs:992) and the dispatch's check.
  * - gPhaseRoundGen, the generation of the last flip whose round has ended:
  *   raised by PhaseFlip after its round, by compare-exchange (Cas64) to the
  *   larger value, so it only grows (one flipper: kept as it was).
@@ -31,8 +34,7 @@
  *   resolved stays resolved. No word shared by the CPUs counts them.
  * - gPhaseCompleteGen, the last generation PhaseFlip found complete (no
  *   thread pending): a Cas64 max, read by OrdLoad64 at each switch-out.
- * - The residue counts (residue, residue_cpus, residue_max), the rounds ended and the eager
- *   walk's longest time: in PhaseStat (below), one block per CPU, raised on the CPU that
+ * - The rounds ended and the eager walk's longest time: in PhaseStat (below), one block per CPU, raised on the CPU that
  *   names them (Xadd64, or a Cas64 max on that CPU's own block); read only by the report,
  *   summed (PSum) or max-reduced (PMax).
  * - Cpu::phase_defer_gen, residue_n, residue_cur: no longer written (0, null); read by the
@@ -79,16 +81,10 @@ struct alignas(64) PhaseStat {
   uint64_t eager_at;       // queued threads the walk found at the generation already
   uint64_t eager_mid;      // queued threads switched out mid-block: skipped
   uint64_t eager_open;     // queued threads with an open frontier: skipped
-  uint64_t residue_done;   // always 0 (the field keeps the report layout)
-  uint64_t residue_under;  // always 0 (the field keeps the report layout)
-  uint64_t late_acks;      // always 0 (the field keeps the report layout)
   uint64_t c3a_declined;   // always 0 (its test knob moved out; the field keeps the report layout)
   uint64_t rounds;           // flips whose round has ended (PhaseFlip)
-  uint64_t residue;          // queued threads mid-block below the generation (the round's function, a switch-out)
-  uint64_t residue_cpus;     // rounds in which this CPU found any
-  uint64_t residue_max;      // the most this CPU found in one round (a Cas64 max)
   uint64_t eager_max_ticks;  // always 0 (eager queued flips moved out; the field keeps the report layout)
-  uint64_t spare[1];
+  uint64_t spare[7];
 };
 static_assert(sizeof(PhaseStat) == 192, "three lines per CPU");
 PhaseStat gPhaseStat[kMaxCpus];
@@ -101,11 +97,13 @@ uint64_t gPhaseCompleteGen;    // The last generation found complete
 uint64_t gPhaseMaxWaitTicks;   // the longest wait of one PhaseFlip for its running threads (TSC ticks)
 
 // The CPU's acknowledgement of generation gen, if it has not given it yet
-// (interrupts masked, on c). Under BD5 (c) a CPU keeps no mask of its own
-// and, colourless, owns no closure to heal: the acknowledgement is the word.
+// (interrupts masked, on c). The CPU owns no closure to heal: the
+// acknowledgement is the word, and in the heal's mark mode the CPU's mask
+// word follows it (KRAKEN_PHASE_CPU_MASK, phase_x64.h), so that a line
+// handler on c reads the acknowledged generation's mask.
 bool PhaseAckLocal(Cpu& c, uint64_t gen) {
   if (OrdLoad64(&c.phase_ack) >= gen) return false;
-  OrdStore64(&c.phase_ack, gen);
+  OrdStore64(&c.phase_ack, gen); KRAKEN_PHASE_CPU_MASK(c, gen)
   return true;
 }
 
@@ -139,31 +137,11 @@ void PhaseQueueEach(Cpu& c, F f) {
   }
 }
 
-// A thread switched out mid-block below the target may not change CPUs (R-C3): a PANIC.
+// A thread switched out mid-block below the target may not change CPUs: a PANIC.
 void PhaseHandOverCheck(const SccTcb* t) {
   if (!PhaseQueuedAtSafePoint(t) && OrdLoad64(&t->ckpt) < OrdLoad64(&gPhaseGen)) {
     PANIC("phase: a thread switched out mid-block below the target handed to another CPU");
   }
-}
-
-// The residue: c's queued unit threads below gen switched out in the middle
-// of a block, counted in the round's function (none under `always`); returns it.
-uint64_t PhaseResidueNote(Cpu& c, uint64_t gen) {
-  uint64_t n = 0;
-  PhaseQueueEach(c, [&](SccTcb* t) {
-    if (OrdLoad64(&t->ckpt) < gen && !PhaseQueuedAtSafePoint(t)) {
-      ++n;
-    }
-  });
-  if (n == 0) return 0;
-  Xadd64(&PSt().residue, n);
-  Xadd64(&PSt().residue_cpus, 1);
-  for (uint64_t m = OrdLoad64(&PSt().residue_max); m < n;) {
-    const uint64_t was = Cas64(&PSt().residue_max, m, n);
-    if (was == m) break;
-    m = was;
-  }
-  return n;
 }
 
 // The flip of t's ckpt word from seen to gen, the compare-exchange every flip
@@ -220,12 +198,33 @@ void PhaseRoundAck(void*) {
   // PHASE_NEG=no_ack: the round asks, no CPU answers; ack_skip: nor at a dispatch
   if (PhaseAckLocal(c, gen)) Xadd64(&PSt().round_acks, 1);
   PhaseArmRunning(c, OrdLoad64(&c.phase_ack));
-  PhaseResidueNote(c, gen);
   (void)c;
   (void)gen;
 }
 }  // namespace
 
+#if defined(KRAKEN_CPU_MASK_PROBE) && KRAKEN_CPU_MASK_PROBE
+// CPU_MASK_PROBE (phase_x64.h): this CPU's mask word against its acknowledged generation's mask.
+namespace {
+uint64_t gCpuMaskChecks[4];  // Xadd64; by site: the idle waits 0 to 2 (phase_x64.h), then the flipper
+}  // namespace
+void PhaseCpuMaskProbe(unsigned site) {
+  const uint64_t rflags = IrqSaveCli();  // one CPU's index, ack and word
+  const Cpu& c = gCpus[ThisCpuIndex()];
+  const uint64_t want = kColourMask & ~MarkHealColourOf(OrdLoad64(&c.phase_ack));
+  const uint64_t word = OrdLoad64(&c.bad_mask);
+  IrqRestore(rflags);
+  if (word != want) PANIC("cpu mask probe: a CPU's mask word is not mask(its ack)");
+  Xadd64(&gCpuMaskChecks[site], 1);
+}
+void PhaseCpuMaskReport() {  // the idle checks in all and by site, and the flipper's
+  const auto a = OrdLoad64(&gCpuMaskChecks[0]), b = OrdLoad64(&gCpuMaskChecks[1]), c = OrdLoad64(&gCpuMaskChecks[2]);
+  DisplayString("cpu mask: idle checks "); DisplayUint64(a + b + c);
+  DisplayString(", flipper checks "); DisplayUint64(OrdLoad64(&gCpuMaskChecks[3]));
+  DisplayString("; idle by site: Schedule "); DisplayUint64(a); DisplayString(", ThreadsApIdle "); DisplayUint64(b);
+  DisplayString(", ScheduleIdle "); DisplayUint64(c); DisplayString("\n");
+}
+#endif
 
 // Before the residue bound's PANIC: each CPU behind gen, its counts and its current thread.
 void PhaseBehindDump(uint64_t gen) {
@@ -259,10 +258,6 @@ void PhaseBehindDump(uint64_t gen) {
     DisplayUint64(o.drive_stops);
     DisplayString(" redrives ");
     DisplayUint64(o.drive_redrives);
-    DisplayString(" mid starts ");
-    DisplayUint64(o.drive_mid_starts);
-    DisplayString(" none ");
-    DisplayUint64(o.drive_none);
     DisplayString(" refused ");
     DisplayUint64(o.drive_refused);
     DisplayString(" retry queued ");
@@ -323,7 +318,7 @@ void PhaseFlip() {
     }
   }
   PhaseMax(&gPhaseMaxWaitTicks, rdtsc() - t0);
-  PhaseMax(&gPhaseCompleteGen, gen); KRAKEN_MARK_FLIP_DONE(gen) KRAKEN_RECLAIM_MARK_END(gen)
+  PhaseMax(&gPhaseCompleteGen, gen); KRAKEN_PHASE_CPU_MASK_PROBE_FLIP() KRAKEN_MARK_FLIP_DONE(gen) KRAKEN_RECLAIM_MARK_END(gen)
   Xadd64(&PSt().rounds, 1);
 }
 
@@ -376,7 +371,7 @@ void PhaseDispatch(Cpu& c, SccTcb* t) { PhaseProgressDispatch(c, t);
   if (now < gen) PANIC("phase: a thread dispatched with a generation older than the target");
   if (now < ack) PANIC("phase: a thread dispatched with a generation older than its CPU's");
   if (now > ack) PANIC("phase: a thread dispatched with a generation newer than its CPU's");
-  KRAKEN_PHASE_COLOUR_DISPATCH(t, now)
+  KRAKEN_PHASE_COLOUR_DISPATCH(t, now) KRAKEN_PHASE_CPU_MASK_CHECK(c, t)
 }
 
 void PhaseHandOver(const Cpu& c, const SccTcb* t) {
@@ -487,21 +482,8 @@ void PhaseReport() {
   DisplayString(", longest wait ticks ");
   DisplayUint64(OrdLoad64(&gPhaseMaxWaitTicks));
   DisplayString("\n");
-  DisplayString("phase: residue mid-block queued below the generation ");
-  DisplayUint64(PSum(&PhaseStat::residue));
-  DisplayString(", CPUs in a round with any ");
-  DisplayUint64(PSum(&PhaseStat::residue_cpus));
-  DisplayString(", most on one CPU ");
-  DisplayUint64(PMax(&PhaseStat::residue_max));
-  DisplayString(", resolved ");
-  DisplayUint64(PSum(&PhaseStat::residue_done));
-  DisplayString(", late acknowledgements ");
-  DisplayUint64(PSum(&PhaseStat::late_acks));
-  DisplayString(", count underflows ");
-  DisplayUint64(PSum(&PhaseStat::residue_under));
-  DisplayString("\n");
   DisplayString("phase: queued lazy: flipped at their dispatch\n");
- 
+  KRAKEN_PHASE_CPU_MASK_REPORT()
   PhaseProgressReport(); }
 #endif  // KRAKEN_PHASE_REPORTS
 
@@ -639,7 +621,7 @@ void PhaseProgressReport() {
 #endif  // KRAKEN_PHASE_HS
 
 #if defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS
-#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER
 // The marker's allocation colour (marker_colour_x64.cc): gPhaseGen, one load.
 uint64_t PhaseGenLoad() { return OrdLoad64(&gPhaseGen); }
 #endif

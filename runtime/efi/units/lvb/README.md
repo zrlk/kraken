@@ -2,10 +2,10 @@
 
 Raw units for the PHASE_COLOURS colour drill, its GC_VERIFY c4 checks (E2 / B2r-6b P2b), the compare-and-swap rows and
 the collector's release rows. Most are test units (`scc --host raw --gc lvb --lvb-raw-test`, which only a kernel built
-with LVB_RAW_TEST=1 runs); cas_ptr, tideq, casflip, casx2, tidcur, spawnalloc, spawn4, retake, the six lf* units and hello are product
-units (`scc --host raw --gc lvb`, magic SCCKABV1), which every kernel runs, a releasing one included (mk.sh's PRODUCT
-list): scc's gate refuses a reference compare-and-swap in a test unit. Each `<unit>/raw` is linked into the image with
-`RAW_UNIT=runtime/efi/units/lvb/<unit>/raw`.
+with LVB_RAW_TEST=1 runs); cas_ptr, tideq, casflip, casx2, tidcur, spawnalloc, spawn4, retake, the six lf* units, hello,
+hellomin, stackw, box and hbr are product units (`scc --host raw --gc lvb`, magic SCCKABV1), which every kernel runs, a
+releasing one included (mk.sh's PRODUCT list): scc's gate refuses a reference compare-and-swap in a test unit. Each
+`<unit>/raw` is linked into the image with `RAW_UNIT=runtime/efi/units/lvb/<unit>/raw`.
 
 | unit | source | what it does | exit (`--unit-end`) | md5 of raw |
 |---|---|---|---|---|
@@ -32,27 +32,34 @@ list): scc's gate refuses a reference compare-and-swap in a test unit. Each `<un
 | casflip | casflip/casflip.w | main publishes two cells, sets each by a cas from null, and loads each back (e1, e2), held across lvbloop's 400 000 allocating rounds while the phase flips; after them, `cas c1 e1` after a reload of c1, and `cas c2 e2` with no reload, must both succeed: a cmpxchg that meets a stale slot re-loads it through the barrier and retries. One worker is spawned before the rounds and one after, so with TID_TEST=1 (and PHASE_HS=1) a flip between them is shown. Its row (qemu_smoke --cas-unit casflip) runs it on a MARKER_NEG=no_field_recolour image, where scanned fields keep their colour, so a cell still holds the old colour when the cas meets it | exit:3 (0 if a set-up cas failed) | ed43293c09efba9b5a45805f0814db0c |
 | casx2 | casx2/casx2.w | one object X, published as p; cells s and c both hold p, and nothing stores into them but a copy of p. Three workers each run 200 000 rounds of: load s, store it into c, store the round count into w, allocate a short-lived 64-word buffer (so the driver flips). main loads e0 from s once, then runs 200 000 rounds of: allocate a buffer, `cas c e0 -> e0` (e0 held in main's frame across flips), load e from s, `cas c e -> e`. A worker that has flipped heals s and stores the new colour into c while main is unflipped, so each cas meets a slot whose colour differs from its expected value's; c always holds p, so every cas must succeed. Flags: 1 no held cas failed, 2 no reloaded cas failed, 4 a worker ran (qemu_smoke --cas-unit casx2) | exit:7 (4, 5 or 6: a cas failed; below 4: no worker ran) | 0acf0d59123d6967e9d618116ab3d5cb |
 | tidcur | tidcur/tidcur.w | main compares `current ()` with its own ThreadId `me` (main's argument) at entry and again after 200 000 rounds, each allocating a short-lived 64-word buffer (so the driver flips and the id word is recoloured), colour-blind as every id compare is. Flags: 1 equal at entry, 2 equal after the rounds; with TID_NEG=unwritten `current ()` reads 0 and the exit is 0 | exit:3 (0 under TID_NEG=unwritten) | 8f78312eaf013aa292a713e8623a9ed4 |
-| hello | hello/hello.w | Scc/Test/hello1.w (byte-equal): prints `Hello, world` and a newline from a setup block's heap bytes, on one thread; the default image's unit (build.sh RAW_UNIT) | exit:0 | ed0e21661941d582a1ffd4ccc6af3a27 |
+| hello | hello/hello.w | the default image's unit (build.sh RAW_UNIT), a collection diagnostic: prints `Hello, world` first, then main and 2 spawned workers each hold 4 buffers of 163712 Ints (a run of exactly 5 groups; 12 runs, 15 MiB) written with known values, churn 96 rounds each of a short-lived 4-group buffer and 200 Int cells (288 MiB in all, sized for released lists >= 2 at the default HEAP_MB 64; at a larger HEAP_MB a run may release nothing, which is expected), and re-read every value: `hello: checking` (after main's churn), `hello: live set ok` or `hello: live set FAILED`, then `hello: workers joined 2` after both joins (release store and unpark, acquire load and park). build.sh refuses it in an image that releases nothing (hellomin is that unit) | exit:0 (3: a value read back wrong) | cea68cdeef76f8ce4e0a6943ecb46cb0 |
 | stackw | stackw/stackw.w | T = 8256 threads hold a tier-2 stack reservation each, all at once: each worker recurses 2000 frames deep (about 188 KiB, past tier 1), adds 1 to a shared counter at the bottom and parks until main lets it go; main waits until the counter is T, prints `stackw: grown 2040` and a newline, lets each worker go (its cell, an unpark, its cell again, so no unpark reaches an exited thread), and waits for all T to return. The stack window rows (qemu_smoke --mem 4G --smp 4); in a window or ring cut short (STACK_NEG=window_one, res_table_refuse) a grow is refused first: abort 3 | exit:0 (abort:3 when the window or a ring page is refused) | ec53fbd25a4e5b5685eefaf8cffb3012 |
+| hellomin | hellomin/hellomin.w | the same program as hello1.w (byte-equal source; raw.s and raw equal to the earlier print-only hello's, ed0e2166): prints `Hello, world` and a newline and exits; the unit of every recipe that only prints and exits, on an image that releases nothing (`--unit-out 'Hello, world\n'`) | exit:0 | ed0e21661941d582a1ffd4ccc6af3a27 |
+| box | box/box.w | boxed sums with a mixed arm `(Ptr pub U64 * U64) + Unit`: 100 000 rounds, each allocating and publishing a cell holding k, boxing the pair (cell, k) and taking the box apart with a `case` that loads the cell's reference (behind the loaded-value barrier) and its value and compares both with k | exit:0 (k + 1 for the first box that reads back wrong) | 932dab7f25d6b86160216d32e7abf661 |
+| boxt | boxt/boxt.w | box.w as a test unit (byte-equal source) | exit:0 (as box) | 57d0be0bf7ed044189d1e5d5d64b6efd |
+| hbr | hbr/hbr.w | the heap's last bytes while other CPUs hold allowances: main spawns three workers, each allocating one Int cell (its CPU's first take, an allowance of up to a block) and returning, so that its CPU idles holding it; main then holds 8 KiB buffers (1023 Ints), one per frame, until the heap refuses one. In an image with rounds the refusal first runs a round that gives every CPU's allowance back (heap_budget_x64.h HeapBudgetRound), so the bytes bumped at the refusal reach HEAP_MB less 4 KiB per CPU (qemu_smoke --hbr, judged from the unit-end `heap budget:` line); R30_NEG=heap_no_round must FAIL it | abort:2 (the heap abort) | 67797e31f303f79c1618758054bb78f6 |
+| mqar | mqar/mqar.w | one reference array of 2^20 nullable pointers (2^20 trace words, 8 MiB) allocated first and live across lvbloop's 400000-round loop; its first, middle and last elements point at Int cells (7, 11, 13) held only through it, loaded after the loop. With a marker image it is scanned as slice tasks of 512 trace words (qemu_smoke --markq ar --markq-slices 2047) | exit:0x12a0622d5e (lvbloop's sum + 31; 1 to 3: a lost pointer) | c9407169624ea6156a01e2a206d2ad97 |
 
 The lf* units (one template, six constants) hold a fixed live set and churn above it: k buffers of g groups (n = 32768 g - 128 Ints, 262144 g - 1008 bytes of budget, a run of exactly g groups), each held by its frame until the exit, then r = 4 HEAP_MB rounds, each a 4-group buffer (130944 Ints, 1 MiB, in every unit) dropped on return plus 200 Int cells written and loaded back. The exit is r * 20100 + k (200 + ... + 1 per round, + 1 per held buffer, whose elements are zero). The third fraction is k = 42 (64) and 85 (1024) buffers, just under 2/3 of the budget (2/3 would be 42.67 and 85.33).
 
-spawni.w is the scc test source that unit was compiled from, and hello.w is Scc/Test/hello1.w; recompiled with the
+spawni.w is the scc test source that unit was compiled from, hellomin.w is Scc/Test/hello1.w and hello.w is this directory's own; recompiled with the
 scc that compiled each, they give the committed raw.s. cas_ptr.w (the scc test source with a churn loop added), tideq.w, casflip.w, casx2.w and tidcur.w are
-this directory's own sources. Four compilers made the committed texts:
+this directory's own sources, as are box.w and boxt.w (byte-equal). Five compilers made the committed texts:
 - the test units: scc md5 a2fd3366f365c3ec96df93522e24e828, scc-x64 md5 f239b63f51a72e17d81bcc0c73244342;
-- the product units cas_ptr, tideq, casflip, casx2 and tidcur: scc md5 884073af5a45a1dbaf63a515d61147c4, scc-x64 md5
+- the product units cas_ptr, tideq, casflip, casx2, tidcur, hbr and mqar: scc md5 884073af5a45a1dbaf63a515d61147c4, scc-x64 md5
   f8a76634ce4bb3f642a6b5008e1ac866, which compares ThreadIds, and references in a compare-and-swap's retry, without colour;
-- the product units spawnalloc, spawn4, retake, the six lf* units and hello: scc md5 b2aa6f36be87fbfcdb95a1f24affe0f8,
+- the product units spawnalloc, spawn4, retake, the six lf* units, hello and hellomin: scc md5 b2aa6f36be87fbfcdb95a1f24affe0f8,
   scc-x64 md5 d379c7ee032b7955f6937ea4384397c4.
 - the product unit stackw: scc md5 72389db457cbb18b605f9dc617ca61aa, scc-x64 md5 27e30b7a6f283e2d47cc2c7494961032
   (built at c69a47540; recompiling stackw.w gives the committed raw.s, as does scc-x64 md5
   895d6b92483c12a188e7670dafce3fe1).
+- the product unit box and the test unit boxt: scc md5 884073af5a45a1dbaf63a515d61147c4, scc-x64 md5
+  a727ed755344f9e8c007fad53f60b671, the first compiler that admits boxed sums (built at 9b9604162).
 
 The scc wrapper's md5 alone does not identify the compiler, since later trees share it. So a recompiling
-`mk.sh --check` names the units of one compiler: `SCC=... mk.sh --check cas_ptr tideq casflip casx2 tidcur` for the first
-product units, `SCC=... mk.sh --check spawnalloc spawn4 retake lf64q lf64h lf64t lf1kq lf1kh lf1kt hello` for the second, and
-the test units by name for theirs. `mk.sh --check` with no SCC (a relink) is the whole-directory check.
+`mk.sh --check` names the units of one compiler: `SCC=... mk.sh --check cas_ptr tideq casflip casx2 tidcur hbr` for the first
+product units, `SCC=... mk.sh --check spawnalloc spawn4 retake lf64q lf64h lf64t lf1kq lf1kh lf1kt hello hellomin` for the second, `SCC=... mk.sh --check box boxt` for
+the boxed-sum units, and the test units by name for theirs. `mk.sh --check` with no SCC (a relink) is the whole-directory check.
 
 ## Compiler and link
 The compilers are named above, per unit. Linking is `as`, then `ld -static -T Scc/Test/rtl/board/raw.ld

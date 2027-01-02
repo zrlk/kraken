@@ -125,7 +125,7 @@ struct alignas(64) ZeroLine {
   ZeroReq* run;        // the run request in service (null: none, an orphan, or its waiter was reaped)
   uint64_t run_on, run_base, run_groups, run_j;
   uint64_t run_zeroing;  // C12: the run in service's groups stepped while held kRegZeroing (its finish's count)
-  // Reaped waiters' pending runs, none yet stepped (the orphans): a list with no fixed size (D:413), linked
+  // Reaped waiters' pending runs, none yet stepped (the orphans): a list with no fixed size, linked
   // through each run's own first kRegZeroing group, which X holds and nothing has written (OrphanPush). The head
   // is here; each entry's link words are {the next entry's base, its groups, its link's address}.
   uint64_t orphan_base, orphan_groups, orphan_link, orphans;
@@ -478,7 +478,7 @@ bool TakeShort(SccTcb* t) {
 // A kernel-code direct caller's wait, interrupts on: queued, then parked until served.
 void WaitHere(SccTcb* self) {
   if (self->kernel_code == 0) PANIC("zero: a direct refill's wait on a unit thread");
-#if defined(KRAKEN_COLLECTING) && KRAKEN_COLLECTING  // D:3216: no kernel-code wait where the collector judges
+#if defined(KRAKEN_COLLECTING) && KRAKEN_COLLECTING  // no kernel-code wait where the collector judges
   PANIC("heap: kernel code waited on the heap in a collecting image (a direct refill's wait)");
 #endif
   ZeroWaitCheck(self);

@@ -16,8 +16,8 @@
  * - ReclaimMarkEnd(gen), right after MarkFlipDone(gen): the cycle gate, then
  *   the dead list. The gate refuses the whole cycle (nothing released) if any
  *   counter that means "a reference was not traced" moved since the snapshot:
- *   the trace's refusals (alignment, header, extent, mark), its overflows
- *   left unrepaired and late marks, MarkBit's refusals and unmarked charges,
+ *   the trace's refusals (alignment, header, extent, mark), its backstop
+ *   flags left set and late marks, MarkBit's refusals and unmarked charges,
  *   and the root walk's routine args, refused vectors, walks and registers
  *   and late roots; or if a frontier is open. A block is dead if its live
  *   bytes are 0; a run if the live bytes of its head and every following

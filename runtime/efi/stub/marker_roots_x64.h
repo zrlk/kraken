@@ -1,7 +1,7 @@
 /*
- * Kraken EFI stub, x86-64: the marker's roots (the marker's test image only,
- * GC_MARKER_TEST=2; nothing here is built in any other image). Untrusted,
- * test-image code. Built on marker_x64.h (the bitmap) and marktrace_x64.h
+ * Kraken EFI stub, x86-64: the marker's roots (the marker's image only,
+ * KRAKEN_MARKER; nothing here is built in any other image). Untrusted
+ * code. Built on marker_x64.h (the bitmap) and marktrace_x64.h
  * (MarkObject, MarkDrain). The phase layer reaches it only through
  * mark_x64.h's calls.
  *
@@ -100,8 +100,8 @@
  *    APFIRST jobs; gcmark's SccGcVerifyAlloc and thread_x64's WaitRetryAlloc
  *    wrap slot 0 for whichever thread called it (the reclaim wait refuses
  *    kernel code, WaitRefused).
- *    build.sh refuses GC_MARKER_TEST=2 with DOMAINS, so a claimed thread
- *    cannot be killed and reaped during its walk. After the walk the slot
+ *    With DOMAINS (GC_MARKER=1) victims are not walked (marker_dom_x64.h) and are reaped on
+ *    their home CPU (pick, wake drain, bound expiry) with the stack freed late. After the walk the slot
  *    window is read again and what is still below gen is counted, not
  *    PANICked: a queued, running or parked thread below the walk's mark
  *    (pending after walk: wanted 0), and a thread spawned during or after
@@ -183,10 +183,22 @@ void MarkReport();
 struct MarkRootCounts {
   uint64_t threads, stopped_claimed, stopped_lost, fresh_args, roots, routine_args, stack_addrs, derived_skipped,
       vectors_refused, walks_refused, regs_refused, line_envs, spawn_words, scan_waits, flips, max_masked_ticks,
-      rewalks, pending_after, pending_new, in_morestack, yield_results, drains_busy,
+      rewalks, pending_after, pending_new, in_morestack, yield_results,
       max_term_rounds, late_checkpoints, late_roots,
       line_env_first, line_env_root;  // DOMAINS: line envs first marked from the slots; charged to the root
 };
 MarkRootCounts MarkRootCountsOf();
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
+uint64_t MarkRootStatsCheck();  // MARKQ_STATS_CHECK=1: the root counts' sums against the shared words
+#endif
+
+// FLIP_LINES=1 (build.sh, a test image): MarkFlip prints "marker: flip to generation G", so a unit's own lines
+// on the same serial can be placed against the collector's cycles. On MarkFlip's existing line, so no other
+// line of marker_roots_x64.cc moves (its PANIC texts carry their line numbers).
+#if defined(KRAKEN_FLIP_LINES) && KRAKEN_FLIP_LINES
+#define KRAKEN_FLIP_LINE(gen) { DisplayString("marker: flip to generation "); DisplayUint64(gen); DisplayString("\n"); }
+#else
+#define KRAKEN_FLIP_LINE(gen)
+#endif
 
 #endif  // KRAKEN_EFI_MARKER_ROOTS_X64_H_

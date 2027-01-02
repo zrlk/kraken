@@ -23,7 +23,7 @@ const char* const kNames[kSmCount] = {"gc bases", "gc marks", "gc strict", "heal
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
                                       "los",
 #endif
-};
+                                      KRAKEN_SIDEMAP_MARKQ_NAME};
 uint64_t gBase[kSmCount], gPagesOf[kSmCount], gTaken[kSmCount];
 uint64_t gPool = 0, gPoolPages = 0, gFramesTaken = 0, gSizedS = 0, gZeroTicks = 0;
 uint64_t gHealUsed = 0;  // pages of the heal slot carved so far (BSP, HealMarkSetup only)
@@ -36,7 +36,7 @@ void Size(uint64_t s, uint32_t cpus) {
   const uint64_t grp = Pages(groups * 8);  // one word per group
   (void)map;
   (void)grp;
-  (void)cpus;
+  (void)cpus; KRAKEN_SIDEMAP_MARKQ_PAGES(s, cpus)
 #if defined(KRAKEN_GC_VERIFY) && KRAKEN_GC_VERIFY
   gPagesOf[kSmGcBases] = map;  // gcmark_x64.cc HeapInit: (gMapWords * 8 + 4095) / 4096
   gPagesOf[kSmGcMarks] = map;
@@ -54,7 +54,7 @@ void Size(uint64_t s, uint32_t cpus) {
   gPagesOf[kSmHeal] += Pages(kLosSlots * 8) + 2 * 2 * Pages((kLosSlots + 63) / 64 * 8);  // L: lyoung, then each set's lmarks and lgrey
 #endif
 #endif
-#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
   gPagesOf[kSmGreyDone] = map;  // marker_heal_x64.cc MarkHealInit
 #else

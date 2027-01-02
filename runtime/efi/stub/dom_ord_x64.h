@@ -47,11 +47,6 @@ KRAKEN_SCC_ABI void DomStore16(uint16_t* p, uint16_t v);
 // 1 if r's brake sum + reserved > budget, else 0 (dom_alloc_x64.cc: DomBrakeSum, the one brake sum);
 // DomReserveCommit and DomAdmitAdd call it after their locked write.
 KRAKEN_SCC_ABI uint32_t DomOverBudget(const DomRecord* r);
-#if (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 6) || (defined(KRAKEN_K7B) && KRAKEN_K7B)
-// LOCK CMPXCHG16B at p (16-aligned): 1 if the 16 bytes were (lo, hi) and are
-// now (nlo, nhi), else 0. Only in DOM_SELFTEST=6 and K7B images.
-KRAKEN_SCC_ABI uint32_t DomCas128(void* p, uint64_t lo, uint64_t hi, uint64_t nlo, uint64_t nhi);
-#endif
 }  // extern "C"
 
 // The words dom_ord_x64.asm reads by offset, and the state it compares.

@@ -1,10 +1,10 @@
 /*
  * Kraken EFI stub, x86-64: the marker's interface to the phase layer (the
- * marker's test image only: GC_MARKER_TEST=2; nothing here is built in any
+ * marker's image only: KRAKEN_MARKER (build.sh); nothing here is built in any
  * other image). Four calls, the only places where the phase layer
  * (phase_x64.cc, thread_x64.cc) reaches the marker, so that the marker
  * itself does not depend on the drive policy (`always` or in-cycle).
- * Untrusted, test-image code.
+ * Untrusted code.
  *
  * The calls, in a generation's order:
  *
@@ -29,25 +29,26 @@
  *    NOT been checkpointed yet and stay PENDING roots (phase_x64.h: "a
  *    collector must still treat those as unflipped until then"). It then
  *    walks the stopped ones (call 2's second caller, above).
- * 4. MarkRound(c): the second handshake's drain on c inside CpuRound: c's
- *    mark buffer is flushed into the marker's queue (the round compares c's
- *    pushed and drained counts at its start and end).
+ * 4. MarkRound(c): the second handshake's step on c inside CpuRound (empty:
+ *    every push goes straight into its CPU's deque, markq_x64.h).
  * The scan order. Compiled code has no write barrier: a reference is stored with a plain store. No
  * object's fields are read in a generation until every unit thread has been checkpointed in it (call
  * 2) or is switched out and will flip at its dispatch (tracing starts only once every thread is
  * checkpointed). Before that point an unflipped thread may move a reference from one object into
  * another and drop its own copy; nothing has been scanned yet, so the later scan finds it. What
- * keeps the order: Scan (marktrace_x64.cc) is reached only from MarkDrain, whose only caller outside
- * the test drivers is DrainAll, called only inside MarkFlipDone (call 3), which runs when PhaseFlip
- * returns with no running thread pending; each of its rounds runs the stopped walk before it drains,
- * and the term PANICs if a thread is still pending. A drain anywhere else can lose a live object.
+ * keeps the order: Scan (marktrace_x64.cc) is reached only from a mark task's scan, and the workers
+ * and the flipper scan only once MarkFlipDone (call 3) opens the scan (MarkqScanOpen), after its first
+ * stopped walk; MarkFlipDone runs when PhaseFlip returns with no running thread pending, each of its
+ * rounds runs the stopped walk before it works, and the term PANICs if a thread is still pending. The
+ * test drivers' forced drain (MarkDrainHere) is the one scan outside it. A scan anywhere else can lose
+ * a live object.
  * Allocation colour (marker_colour_x64.cc):
  * MarkFlip runs round A (every CPU's lim := cur, the clamp) before gen is
  * published; Place colours each object by its entry reads (grey from the
  * publish to MarkFlipDone: pushed after its header, interrupts masked to the
  * push; black after: TAMS recorded, clamp cleared, never pushed). MarkFlipDone
- * owns termination: rounds of MarkRound until no push crossed a whole round
- * (Z-1), decided under the queue's lock; then every joined CPU has its TAMS.
+ * owns termination: rounds of MarkRound until no push crossed a whole round,
+ * decided by the seal round (markq_x64.cc); then every joined CPU has its TAMS.
  * Two more reach the marker from the phase layer: MarkScanWait(t, ...), in
  * PhaseDispatch before it reads t's generation for its checks, waits while
  * the collector-side walk (call 2's second caller) holds t's claim
@@ -75,7 +76,7 @@
 struct Cpu;     // x64.h
 struct SccTcb;  // runtime_x64.h
 
-#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER
 void MarkFlip(uint64_t gen);
 void MarkCheckpoint(Cpu& c, SccTcb* t);
 void MarkFlipDone(uint64_t gen);
@@ -166,7 +167,7 @@ void HealMarkPlace();  // heal_mark_x64.h
 #define KRAKEN_MARK_HEAL_SRCMAP(t, regs)
 #endif
 #else
-// Empty outside the marker's test image, so every other image is unchanged
+// Empty outside the marker's image, so every other image is unchanged
 // and every hook sits on an existing line (no __LINE__ of a PANIC moves).
 #define KRAKEN_MARK_FLIP(gen)
 #define KRAKEN_MARK_CHECKPOINT(c, t)
@@ -204,7 +205,7 @@ void MarkHealTagReport();
 #define KRAKEN_MARK_HEAL_TAG_REPORT()
 #endif
 
-// MARKER_TAMS_GAP_US=N (build.sh, -tamsgapN; the marker's test image with the heal's mark mode): a
+// MARKER_TAMS_GAP_US=N (build.sh, -tamsgapN; a test build: the marker's image with the heal's mark mode): a
 // test knob. MarkFlipDone spins N us on the flipper between its first two statements (marker_roots_x64.cc),
 // and Place's black arm counts a Place that finds the published heal set's TAMS not yet armed; the marker
 // line reports both. Empty otherwise, so every other image is unchanged.
@@ -229,7 +230,7 @@ void MarkTamsGapReport();
 #define KRAKEN_MARK_TAMS_GAP_REPORT()
 #endif
 
-// MARKER_CENSUS=1 (build.sh, -mkcen; the marker's test image with the heal's mark mode and PHASE_HS): two
+// MARKER_CENSUS=1 (build.sh, -mkcen; a test build: the marker's image with the heal's mark mode and PHASE_HS): two
 // untrusted detectors for the trusted review's per-CPU young record and young-from-start window.
 // - The young window, at MarkNewGroup (marker_colour_x64.cc): a group taken while the heal's published set is armed
 //   (its tams != 0: the heal stamps the group young) by a CPU with no TAMS record of its own for the
@@ -290,13 +291,23 @@ uint64_t MarkNeg18Base();  // the skipped walk's allocated-group base (0: none y
 // to the skip by the serial, not by a control.
 #if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 18 && defined(KRAKEN_EFI_HEAP_X64_H_)
 inline uint64_t gNeg18Listed;  // reclaim_x64.cc only (gLock)
+inline uint64_t gNeg18ListedLen, gNeg18Released;  // the listed run's group count; 1 once ReclaimRelease freed it
 inline bool Neg18In(uint64_t g, uint64_t e) {
   const uint64_t b = MarkNeg18Base();
   if (b == 0) return false;
   const uint64_t x = (b - HeapSBase()) / kBlockBytes;  // heap_x64.h: the includer (reclaim_x64.cc)
   return x >= g && x < e;
 }
-#define KRAKEN_RECLAIM_NEG18_LISTED(g, e, gen) if (Neg18In(g, e)) gNeg18Listed = gen;
+#define KRAKEN_RECLAIM_NEG18_LISTED(g, e, gen) if (Neg18In(g, e)) { gNeg18Listed = gen; gNeg18ListedLen = (e) - (g); }
+// The product release (ReclaimRelease, no oracle): the hidden run's groups are zero-filled before
+// HeapReclaimGroup, as the next take would leave them, so a unit's check of the hidden object fails at once
+// whether or not the group is reused before it reads; then marked released.
+#define KRAKEN_RECLAIM_NEG18_ZERO(first, len) \
+  if (Neg18In(first, (first) + (len))) { \
+    volatile uint64_t* w = reinterpret_cast<volatile uint64_t*>(HeapSBase() + uint64_t{first} * kBlockBytes); \
+    for (uint64_t k = 0; k < uint64_t{len} * kBlockBytes / 8; ++k) w[k] = 0; \
+  }
+#define KRAKEN_RECLAIM_NEG18_RELEASED(first, len) if (Neg18In(first, (first) + (len))) OrdStore64(&gNeg18Released, 1);
 #define KRAKEN_RECLAIM_NEG18_RELEASE(g, e) \
   if (Neg18In(g, e)) PANIC("reclaim: neg18's hidden group released, the oracle passing it");
 #define KRAKEN_RECLAIM_NEG18_VETO(g, e, m) \
@@ -305,16 +316,20 @@ inline bool Neg18In(uint64_t g, uint64_t e) {
     DisplayString(Neg18In(g, e) ? " (the hidden group)\n" : " (not the hidden group)\n"); \
   }
 #define KRAKEN_RECLAIM_NEG18_REPORT() \
-  DisplayString("reclaim: neg18 listed "); DisplayUint64(OrdLoad64(&gNeg18Listed)); DisplayString("\n");
+  DisplayString("reclaim: neg18 listed "); DisplayUint64(OrdLoad64(&gNeg18Listed)); \
+  DisplayString(" len "); DisplayUint64(OrdLoad64(&gNeg18ListedLen)); \
+  DisplayString(" released "); DisplayUint64(OrdLoad64(&gNeg18Released)); DisplayString("\n");
 #else
 #define KRAKEN_RECLAIM_NEG18_VETO(g, e, m)
 #define KRAKEN_RECLAIM_NEG18_LISTED(g, e, gen)
+#define KRAKEN_RECLAIM_NEG18_ZERO(first, len)
+#define KRAKEN_RECLAIM_NEG18_RELEASED(first, len)
 #define KRAKEN_RECLAIM_NEG18_RELEASE(g, e)
 #define KRAKEN_RECLAIM_NEG18_REPORT()
 #endif
-// ALLOC_FAST_COLOURS on the marker's test image (marker_colour_x64.cc, at the end): the clamp check
+// SccRtAllocFast in the marker's test image (marker_colour_x64.cc, at the end): the clamp check
 // at a termination round, a hook on an existing line, and its report line.
-#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS && defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+#if defined(KRAKEN_COLOUR_ALLOC_FAST) && KRAKEN_COLOUR_ALLOC_FAST && defined(KRAKEN_MARKER) && KRAKEN_MARKER
 void MarkClampLost(bool clamped);
 void MarkClampLostReport();
 #define KRAKEN_MARK_CLAMP_LOST(clamped) MarkClampLost(clamped);

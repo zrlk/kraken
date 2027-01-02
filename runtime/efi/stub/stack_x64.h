@@ -308,6 +308,19 @@ struct SccThreadStack {
   // The thread's zero state (zero_x64.h, ZeroReq): its zero wait's request, a run it holds, a short refill
   // not yet waited for. Appended, so no offset above moves; zeroed with the rest.
   ZeroReq zero;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+  // The domain budget wait's block (dom_alloc_x64.cc, the wait), appended, so no offset above moves; zeroed with
+  // the rest. dw_e0: the epoch of the first refusal + 1 (0: not waiting), the clock, written only by the thread;
+  // dw_rec: the waited-on record's name word; dw_next: the FIFO of every domain's waiters (under the wait's lock);
+  // dw_seen: the last epoch + 1 the thread's claims looked at; dw_bits: the parities whose word a claim of an epoch
+  // after E0 reset (bits 0, 1); dw_slot: the routine the retry re-enters (kabi slot 0, 1, 8 or 12).
+  SccTcb* dw_next;
+  uint64_t dw_rec;
+  uint64_t dw_e0;
+  uint64_t dw_seen;
+  uint64_t dw_bits;
+  uint64_t dw_slot;
+#endif
 };
 #if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
 static_assert(offsetof(SccThreadStack, alarm) % 8 == 0, "SccThreadStack::alarm: word-aligned");

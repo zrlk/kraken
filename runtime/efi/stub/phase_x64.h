@@ -30,12 +30,10 @@
  * marks the generation complete. A unit thread switched out below the last
  * complete generation PANICs: it ran across a complete flip unchecked.
  *
- * Residue: the round's function also counts the CPU's queued unit threads
- * below the generation that were switched out in the middle of a block (the
- * report's residue line). Under the drive policy `always` there are none. A
- * thread handed to another CPU (ThreadDrainHand) must not be one of them
- * while it is below the target (a PANIC): such a thread is its own CPU's to
- * drive to a stop.
+ * A unit thread is switched out only at a safe point (the drive PANICs at any
+ * other save), so no queued thread is left mid-block. A thread handed to
+ * another CPU (ThreadDrainHand) switched out mid-block while below the target
+ * still PANICs: such a thread would be its own CPU's to drive to a stop.
  *
  * What it does not provide, by design of this slice:
  * - The checkpoint is the word alone: colourless, it walks no roots (the
@@ -118,11 +116,6 @@ inline bool PhaseRunsResidue(const Cpu& c) { return c.residue_cur != nullptr && 
 // trampoline, no save area) is followed by another even with no slice (ThreadPreemptCheck).
 #define KRAKEN_PHASE_RETRY(c) \
   if ((c).ckpt_pending != 0 || PhaseRunsResidue(c)) ThreadRetrySoon(c);
-// Resume of a thread switched out mid-block, after ArmSlice (which, with nothing else
-// queued, unlinks the retry): a residue thread's retry is linked here, so that it is
-// interrupted, driven to its stop and switched out even with no slice.
-#define KRAKEN_PHASE_RESUME_MID(c) \
-  if (PhaseRunsResidue(c)) ThreadRetrySoon(c);
 #if (defined(KRAKEN_PHASE_SELFTEST) && KRAKEN_PHASE_SELFTEST) || (defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM)
 // The phase lines: the self-test's flipper, or the collection driver (GC_RECLAIM, gc_driver_x64.h), one per image.
 #define KRAKEN_PHASE_REPORTS 1
@@ -159,7 +152,6 @@ void PhaseFlipsDone(uint64_t n);
 #define KRAKEN_PHASE_HAND_OVER(c, t)
 #define KRAKEN_PHASE_FORCED
 #define KRAKEN_PHASE_RETRY(c)
-#define KRAKEN_PHASE_RESUME_MID(c)
 #define KRAKEN_PHASE_START()
 #define KRAKEN_PHASE_REPORT()
 #define KRAKEN_PHASE_ACCRUE(c)
@@ -203,7 +195,7 @@ void PhaseColourRange(HealCycleDesc& d);
 #define KRAKEN_PHASE_COLOUR_RANGE(d)
 #endif
 
-// The marker's calls (empty outside GC_MARKER_TEST=2): phase_x64.cc's hooks.
+// The marker's calls (empty outside KRAKEN_MARKER): phase_x64.cc's hooks.
 #include "mark_x64.h"
 
 // The heal's mark mode (KRAKEN_HEAL_MARK; PHASE_COLOURS is refused with it): the dispatch's colour line
@@ -212,6 +204,38 @@ void PhaseColourRange(HealCycleDesc& d);
 void MarkHealDispatch(SccTcb* t, uint64_t gen);
 #undef KRAKEN_PHASE_COLOUR_DISPATCH
 #define KRAKEN_PHASE_COLOUR_DISPATCH(t, gen) MarkHealDispatch(t, gen);
+#endif
+
+// The CPU's mask word (x64.h, Cpu::bad_mask), in the heal's mark mode: PhaseAckLocal sets it to the acknowledged
+// generation's mask (MarkHealDispatch's expression; MarkHealColourOf from mark_x64.h above), and the dispatch checks
+// it against the thread's, which the line above has just set from the same generation. CPU_MASK_NEG=no_write (a
+// test build): the word is never written after Handoff, so the first dispatch after a flip must PANIC.
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS
+#if defined(KRAKEN_CPU_MASK_NEG) && KRAKEN_CPU_MASK_NEG == 1
+#define KRAKEN_PHASE_CPU_MASK(c, gen)
+#else
+#define KRAKEN_PHASE_CPU_MASK(c, gen) OrdStore64(&(c).bad_mask, kColourMask & ~MarkHealColourOf(gen));
+#endif
+#define KRAKEN_PHASE_CPU_MASK_CHECK(c, t)                                                                   \
+  if (OrdLoad64(&(c).bad_mask) != (t)->bad_mask) PANIC("phase: a CPU's mask word is not its acknowledged generation's");
+#else
+#define KRAKEN_PHASE_CPU_MASK(c, gen)
+#define KRAKEN_PHASE_CPU_MASK_CHECK(c, t)
+#endif
+// CPU_MASK_PROBE=1 (a test build, with the heal's mark mode): the word read back where no dispatch checks it: at
+// each of the three idle waits, before sti (thread_x64.cc; site 0 Schedule, 1 ThreadsApIdle, 2 ScheduleIdle), and on
+// the flipper after PhaseFlip's wait, before MarkFlipDone (every CPU's acknowledgement is gen there, and none moves
+// before the next flip), against its CPU's acknowledged generation's mask, interrupts masked; a difference PANICs.
+#if defined(KRAKEN_CPU_MASK_PROBE) && KRAKEN_CPU_MASK_PROBE
+void PhaseCpuMaskProbe(unsigned site);  // 0 to 2: the idle waits; 3: the flipper
+void PhaseCpuMaskReport();
+#define KRAKEN_PHASE_CPU_MASK_PROBE_IDLE(site) PhaseCpuMaskProbe(site);
+#define KRAKEN_PHASE_CPU_MASK_PROBE_FLIP() PhaseCpuMaskProbe(3);
+#define KRAKEN_PHASE_CPU_MASK_REPORT() PhaseCpuMaskReport();
+#else
+#define KRAKEN_PHASE_CPU_MASK_PROBE_IDLE(site)
+#define KRAKEN_PHASE_CPU_MASK_PROBE_FLIP()
+#define KRAKEN_PHASE_CPU_MASK_REPORT()
 #endif
 
 

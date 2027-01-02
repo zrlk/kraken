@@ -1,6 +1,6 @@
 /*
  * Kraken EFI stub, x86-64: the marker's mark bitmap and live totals
- * (marker_x64.h; built only in the marker's test image, GC_MARKER_TEST=2).
+ * (marker_x64.h; built only in the marker's image, KRAKEN_MARKER).
  */
 #include "marker_x64.h"
 

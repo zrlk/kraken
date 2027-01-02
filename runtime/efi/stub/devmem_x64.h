@@ -295,7 +295,7 @@ constexpr uint64_t kLendStateBelow = 16, kLendOwnerBelow = 24, kLendCellsBelow =
 
 // The current collector cycle's number, shifted by kLendCycleShift: what
 // each change of a lendable buffer's state writes into its state word's
-// high half. 0 while there is no collector.
+// high half. Always 0: no cycle writes it (device memory is never reclaimed).
 extern "C" uint64_t gLendCycle;
 
 KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k);

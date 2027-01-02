@@ -36,10 +36,12 @@ for m in 0 1 2; do
     -o "$OUT/unit/xhc$m" "$OUT/unit/xhc$m.o"
 done
 FN=(RAW_UNIT_START=fnpkg RAW_UNIT_LINES=1 FNPKG_FUNCTION=00:05.0)
+# The rows that name no collector-class knob name the image that collects nothing: the xhc units are --gc none.
+FNT=("${FN[@]}" NOCOLLECT_TEST=1)
 STORM_US=20000
 ST1=("${FN[@]}" RAW_UNIT="$OUT/unit/xhc0" LINE_STORM_LIMIT=64 LINE_STORM=enforce DOMAINS=1 DOMAINS_K6=1 KMSI_SELFTEST=1)
 ST=("${ST1[@]}" LINE_STORM_US=$STORM_US)
-ENF=("${FN[@]}" LINE_STORM_LIMIT=64 LINE_STORM=enforce LINE_STORM_US=$STORM_US)
+ENF=("${FNT[@]}" LINE_STORM_LIMIT=64 LINE_STORM=enforce LINE_STORM_US=$STORM_US)
 # name|case|expect (pass, fail or ref)|build.sh settings
 RUNS=(
   "selftest|selftest|pass|${ST[*]}"
@@ -47,12 +49,12 @@ RUNS=(
   "rearm_race|rearm_race|pass|${ST[*]} KMSI_END=rearm_race"
   "bind_race|bind_race|pass|${ST[*]} KMSI_END=bind_race"
   "torn_rearm|torn_rearm|pass|${ST[*]} KMSI_END=torn_rearm"
-  "noop|noop|pass|${FN[*]} RAW_UNIT=$OUT/unit/xhc0"
+  "noop|noop|pass|${FNT[*]} RAW_UNIT=$OUT/unit/xhc0"
   "storm|storm|pass|${ENF[*]} RAW_UNIT=$OUT/unit/xhc1"
-  "report|report|pass|${FN[*]} LINE_STORM_LIMIT=64 RAW_UNIT=$OUT/unit/xhc2"
-  "forge|forge|pass|${FN[*]} RAW_UNIT=$OUT/unit/xhc0 IR_SELFTEST=2"
-  "linestop|linestop|pass|${FN[*]} RAW_UNIT=$OUT/unit/xhc0 LINE_STOP_TEST=1"
-  "neg-linestop_bare|linestop|fail|${FN[*]} RAW_UNIT=$OUT/unit/xhc0 LINE_STOP_TEST=2"
+  "report|report|pass|${FNT[*]} LINE_STORM_LIMIT=64 RAW_UNIT=$OUT/unit/xhc2"
+  "forge|forge|pass|${FNT[*]} RAW_UNIT=$OUT/unit/xhc0 IR_SELFTEST=2"
+  "linestop|linestop|pass|${FNT[*]} RAW_UNIT=$OUT/unit/xhc0 LINE_STOP_TEST=1"
+  "neg-linestop_bare|linestop|fail|${FNT[*]} RAW_UNIT=$OUT/unit/xhc0 LINE_STOP_TEST=2"
   "neg-no_msi_off|selftest|fail|${ST[*]} KMSI_NEG=no_msi_off"
   "neg-no_step2b|selftest|fail|${ST[*]} KMSI_NEG=no_step2b"
   "neg-allow_raise|selftest|fail|${ST[*]} KMSI_NEG=allow_raise"
@@ -64,8 +66,8 @@ RUNS=(
   "neg-no_mask|storm|fail|${ENF[*]} RAW_UNIT=$OUT/unit/xhc1 KMSI_NEG=no_mask"
   "neg-maskbit_only|storm|fail|${ENF[*]} RAW_UNIT=$OUT/unit/xhc1 KMSI_NEG=maskbit_only"
   "neg-no_strip|storm|fail|${ENF[*]} RAW_UNIT=$OUT/unit/xhc1 KMSI_NEG=no_strip"
-  "neg-vendor_walk|noop|fail|${FN[*]} RAW_UNIT=$OUT/unit/xhc0 KMSI_NEG=vendor_walk"
-  "neg-stop_no_msi_off|noop|fail|${FN[*]} RAW_UNIT=$OUT/unit/xhc0 STOP_NEG=no_msi_off"
+  "neg-vendor_walk|noop|fail|${FNT[*]} RAW_UNIT=$OUT/unit/xhc0 KMSI_NEG=vendor_walk"
+  "neg-stop_no_msi_off|noop|fail|${FNT[*]} RAW_UNIT=$OUT/unit/xhc0 STOP_NEG=no_msi_off"
 )
 want=" $* "
 sel=()

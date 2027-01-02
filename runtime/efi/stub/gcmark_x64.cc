@@ -12,6 +12,7 @@
 #include "runtime_x64.h"  // SccTcb, KRAKEN_SCC_ABI
 #include "smp_ord_x64.h"  // LfenceRdtsc
 #include "stub.h"         // halt_forever
+#include "line_x64.h"     // LineSlotOf: RuntimeBlock
 #include "start.h"        // SccStartBlock
 #include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"          // Cpu, readgsqword
@@ -315,6 +316,8 @@ static const char* RuntimeBlock(const SccTcb* tcb, uint64_t v) {
   if (sb != nullptr && v >= sb->devobj_lo && v < sb->devobj_hi) {
     return "a device object";
   }
+  // A line slot (line_x64.h): a binding start's slot word, by rebind's own test.
+  if (LineSlotOf(v) != nullptr) return "a line slot";
   return nullptr;
 }
 

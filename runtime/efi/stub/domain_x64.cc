@@ -27,6 +27,9 @@ DomRecord* DomRecordAtAsm(uint64_t a, uint64_t k, uint64_t refuse_link);
 uint64_t gDomFrames[kDomMaxFrames];                     // frame bases, [0, gDomFrameCount)
 uint32_t gDomFrameCount = 0;                            // published by CAS (release)
 }  // extern "C"
+// The side frames (domain_x64.h, DomSide): side frame j holds record frames j x kDomSideFramesPer and up; 0 until
+// AddFrame maps it, then never changed.
+uint64_t gDomSide[kDomSideFrames];
 static_assert(__builtin_offsetof(SccTcb, home) == 448 && __builtin_offsetof(SccTcb, kernel_spare2) + 8 * kDomFlagsWord == 472 && kDomAlive == 1 && kDomInKill == 1, "dom_x64.asm's TCB_HOME, TCB_FLAGS, DOM_ALIVE, IN_KILL");
 static_assert(kDomDispatchVictim == 1 && kDomDispatchDeferred == 2, "dom_x64.asm's DISPATCH_VICTIM, DISPATCH_DEFERRED");
 static_assert(kFrameBytes == 0x200000 && kDomPageBytes == 4096 && kDomPageMagic == 0x3147415042534D44ull && kDomLink == 4 &&
@@ -63,12 +66,35 @@ uint32_t DomFrameCount() { return OrdLoad32(&gDomFrameCount); }
 // Frame i's base (i below DomFrameCount()).
 uint64_t DomFrameBase(uint32_t i) { return OrdLoad64(&gDomFrames[i]); }
 
+// The side frame record frame n's entries go in, mapped if it is not yet (a CPU that loses the CAS gives its
+// frame back); false if no frame is free. A side frame mapped for a record frame that is then not taken stays
+// mapped for the next AddFrame.
+bool SideFrameFor(uint32_t n) {
+  uint64_t* const w = &gDomSide[n / kDomSideFramesPer];
+  if (OrdLoad64(w) != 0) return true;
+#if defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 1
+  if (n / kDomSideFramesPer == 1) return false;  // DOM_WAIT_NEG=side_fail (a test build): the second side frame refused
+#endif
+  const uint64_t s = FrameAlloc();
+  if (s == 0) return false;
+#if defined(KRAKEN_DOM_SIDE_TEST) && KRAKEN_DOM_SIDE_TEST
+  memset(reinterpret_cast<void*>(s), 0xA5, kFrameBytes);  // DOM_SIDE_TEST=1: poisoned; only NewPage's zeroing reads 0
+#endif
+  uint64_t none = 0;
+  if (DomCas64(w, &none, s) == 0 && !FrameFreeChecked(s)) {
+    PANIC("domains: a side frame that lost its slot would not go back");
+  }
+  return true;
+}
+
 // Adds a frame to the record space; false if the list is full or no frame
-// is free. A CPU that loses the publication race gives its frame back.
+// is free (for the frame or for its side frame). A CPU that loses the
+// publication race gives its frame back.
 bool AddFrame() {
   for (;;) {
     uint32_t n = DomFrameCount();
     if (n >= kDomMaxFrames) return false;
+    if (!SideFrameFor(n)) return false;
     uint64_t f = FrameAlloc();
     if (f == 0) return false;
     // Record addresses carry no colour: every record frame lies below 2^44
@@ -106,6 +132,11 @@ DomRecord* NewPage(uint64_t creator) {
           if ((old >> b & 1) == 0) {
             uint64_t page = DomFrameBase(i) + (w * 64 + b) * kDomPageBytes;
             DomZero(reinterpret_cast<void*>(page), kDomPageBytes / 8);  // frames are not zeroed
+            // and the page's side entries with it (side frames are not zeroed either): 21 x 32 bytes, contiguous
+#if !(defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 16)  // DOM_WAIT_NEG=side_nozero (a test build): not zeroed
+            DomZero(DomSideOf(reinterpret_cast<const DomRecord*>(page + kDomPageHeaderBytes)),
+                    kDomSlots * sizeof(DomSide) / 8);
+#endif
             auto* h = reinterpret_cast<DomSlabPage*>(page);
             DomStore64(&h->magic, kDomPageMagic);
             DomStore64(&h->slots, 1);  // slot 0 is ours
@@ -175,6 +206,12 @@ uint32_t DomSlotNumber(const DomRecord* r) {
   }
   PANIC("DomSlotNumber: not in record space");
   return 0;
+}
+
+DomSide* DomSideOf(const DomRecord* r) {
+  const uint64_t num = DomSlotNumber(r), i = num / kDomSlotsPerFrame;
+  const uint64_t k = (i % kDomSideFramesPer) * kDomSlotsPerFrame + num % kDomSlotsPerFrame;
+  return reinterpret_cast<DomSide*>(OrdLoad64(&gDomSide[i / kDomSideFramesPer]) + k * sizeof(DomSide));
 }
 
 uint64_t DomSlotAddress(uint32_t num) {
@@ -249,9 +286,9 @@ void DomainInit() {
   if (r == nullptr) PANIC("DomainInit: no frame for the record space");
   r->hdr = kDomAlive | (uint64_t{1} << 8);  // ALIVE, strict (the root is strict)
   r->group = DomNameOf(r);
-  // The root's budget: with θ = 1/2, half of
-  // the frames free now; the T-K reserve and exempt reserves are later steps.
-  r->budget = FramesFree() * kFrameBytes / 2;
+  // The root's budget: the heap's budget (HEAP_MB) for heap bytes, plus half of the frames free
+  // now (θ = 1/2) for what comes from frames (stacks, TCB slots and record pages).
+  r->budget = (uint64_t{KRAKEN_HEAP_MB} << 20) + FramesFree() * kFrameBytes / 2;
   gDomRoot = r; KRAKEN_DOM_HEAL_ROOT(r) KRAKEN_ALLOC_FAST_WINDOW_INIT()
   DisplayString("domains: root record ");
   DisplayUint64(DomNameOf(r));
@@ -502,8 +539,8 @@ DomResult DomNew(DomRecord* p, bool strict, uint64_t budget, DomRecord** out) {
   // locked push (x86 keeps stores and locked ops in order) because the calls are made in this order.
   if ((DomPushChildTest(&p->children, DomNameOf(c), &c->sibling, &p->hdr) & 0xFF) != kDomAlive) {
     // Undo. c never ran and holds nothing: DEAD, its carve returned
-    // (not a zombie); it stays on p's list until collected (K7).
-    DomStore64(&c->hdr, kDomDead | (strict ? kDomStrictBit : 0));
+    // (zombie(c) = budget(c), so no carve return gives it again); it stays on p's list until collected (K7).
+    DomStore64(&c->zombie, budget); DomStore64(&c->hdr, DomDeadHdr(strict ? kDomStrictBit : 0));  // the stamp in 63:32
     Unreserve(p, budget);
     return kDomRDying;
   }
@@ -628,7 +665,7 @@ uint64_t gK5Epoch = 0;  // the count step 4 stamps, under the give mutex
 void DeadOne(DomRecord* r) {
   uint64_t h = OrdLoad64(&r->hdr);
   while ((h & 0xFF) == kDomDying) {
-    if (DomCas64(&r->hdr, &h, (h & ~uint64_t{0xFF}) | kDomDead) != 0) {
+    if (DomCas64(&r->hdr, &h, DomDeadHdr(h)) != 0) {  // DEAD, the epoch's stamp in 63:32
       Xadd64(&gK5KillStat[StatCpu()].dead, 1);
       return;
     }
@@ -688,6 +725,30 @@ void DomCycleEnd() {
 }
 bool DomCycleEndedSince(uint64_t starts) { return OrdLoad64(&gDomCycleEnds) >= starts; }
 
+uint32_t DomFrameCountNow() { return DomFrameCount(); }
+
+bool DomBudgetKill(DomRecord* d, SccTcb* self, void (*announce)(DomRecord*)) {
+  GiveLock();
+  uint64_t h = DomHdrLoad(&d->hdr);
+  bool won = false;
+  while ((h & 0xFF) == kDomAlive) {
+    if (DomStampCas(&d->hdr, &h, (h & ~uint64_t{0xFF}) | kDomDying) != 0) {
+      Xadd64(&gK5KillStat[StatCpu()].stamped, 1);
+      won = true;
+      break;
+    }
+  }
+  DomMfence();
+  GiveUnlock();
+#if defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 8
+  won = true;  // DOM_WAIT_NEG=winner_skip (a test build): every caller prints, counts and kills
+#endif
+  if (!won) return false;
+  announce(d);
+  DomKill(d, d, self);  // steps 1-4 (step 1 finds d DYING already and stamps its subtree); may not return
+  return true;
+}
+
 void LineKillSweep(const DomRecord* d);  // line_x64.cc
 DomResult DomKill(DomRecord* auth, DomRecord* d, SccTcb* self) {
   if (!Usable(auth) || !Usable(d)) return kDomRefused;
@@ -719,6 +780,13 @@ DomResult DomKill(DomRecord* auth, DomRecord* d, SccTcb* self) {
   WalkSubtree(d, EpochOne);
   GiveUnlock();
   Xadd64(&gK5KillStat[StatCpu()].kills, 1); KRAKEN_K6_KILL_RETURN(d)
+#if KRAKEN_DOM_WAIT
+  DomWaitKilled();  // the waits on the subtree's records ended (their blocks cleared, the counts lowered)
+#if !(defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 5)
+  // The domain waiters: d's re-enter and park killed, or go on charged to HOME (DOM_WAIT_NEG=no_wake: not woken).
+  WaitWakeDom();
+#endif
+#endif
   if (self != nullptr) DomFetchAnd64(&self->kernel_spare2[kDomFlagsWord], ~kDomInKill); DomKillHandOffWalk(self);  // unconditional
   // 5 is lazy (thread_x64.cc). Self-kill, or a killer inside the
   // subtree: the caller parks as a victim and never returns.
@@ -775,6 +843,9 @@ bool DomRecordFree(DomRecord* r) {
   if (RecordAt(a, 0) == nullptr) return false;
   uint64_t k = DomSlotDiv((a & (kDomPageBytes - 1)) - kDomPageHeaderBytes); KRAKEN_DOM_FREE_NAMED(a)
   if (OrdLoad64(&r->res_head) != 0) PANIC("a record freed while its stack reservations list is not empty");
+#if !(defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 2)
+  DomZero(DomSideOf(r), sizeof(DomSide) / 8);  // its side entry, before the slot goes back (side_keep: kept)
+#endif
   memset(r, 0, sizeof(*r));
   uint64_t old = DomFetchAnd64(&PageOf(a)->slots, ~(uint64_t{1} << k));
   return (old >> k & 1) != 0;
@@ -1165,6 +1236,15 @@ void DomSelfTest() {
     for (uint64_t i = 0; re != nullptr && i < kDomRecordBytes / 8; ++i)
       if (i != 0 && w[i] != 0) zero = false;
     Check("a reused slot: every word zero but hdr (ALIVE)", re == v && zero && v->hdr == kDomAlive);
+    // Its side entry: set, freed with the record, zero when the slot is taken again (DOM_WAIT_NEG=side_keep: FAILED).
+    DomSide* const se = DomSideOf(v);
+    se->waits = 3;
+    se->held_cycles = 2;
+    se->gate_kills = 1;
+    const bool fr2 = DomRecordFree(v);
+    DomRecord* const re2 = fr2 ? DomRecordAlloc(root) : nullptr;
+    Check("side: a freed record's entry reads 0 when its slot is taken again",
+          re2 == v && se->waits == 0 && se->held_cycles == 0 && se->gate_kills == 0 && se->zero == 0);
     // The slot number and its inverse: the first and last slot of the first 3 pages.
     bool sn = true;
     for (uint64_t pg = 0; pg < 3 && sn; ++pg) {
@@ -1181,6 +1261,9 @@ void DomSelfTest() {
   SelfTestK2(root);
   SelfTestK3(root);
   PrintRecordSpace();
+#if defined(KRAKEN_DOM_SIDE_TEST) && KRAKEN_DOM_SIDE_TEST
+  DomTestSideLine();  // DOM_SIDE_TEST=1: the record space filled, then the side table's row
+#endif
   if (gFailed == 0) {
     DisplayString("domains: self-test ok\n");
   } else {
@@ -1261,7 +1344,7 @@ void DomThreadReport() {
   DisplayString(", ACTING 0 at spawn ");
   DisplayUint64(K3Sum(&K3Stat::acting0));
   DisplayString("\n");
-  DomKillReport();  // K5 (none when nothing was killed)
+  DomKillReport(); DomCarveReport();  // K5 (none when nothing was killed); the carve return's line
   DomAllocReport();  // K4
   DomK10Report();   // K10 (none when no K10 routine ran)
 }
@@ -1368,8 +1451,12 @@ void DomRecordReclaim(DomRecord* r) {
   if (LinkTargets(a)) PANIC("reclaim: a give-link still targets the record");
   if (DevMemPassNames(DomRecordIndex(a))) PANIC("reclaim: a freed record still named by a pass");
   if (DomChargeNames(r)) PANIC("reclaim: a stack charge word still names the record");
+  if (OrdLoad64(&r->waiters) != 0) PANIC("reclaim: a domain waiter still names the record");
   if (DevMemNamesDomain(a)) KRAKEN_DOM_RECLAIM_R7(r);
   const uint64_t k = DomSlotDiv((a & (kDomPageBytes - 1)) - kDomPageHeaderBytes);
+#if !(defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 2)
+  DomZero(DomSideOf(r), sizeof(DomSide) / 8);  // its side entry, before the slot goes back (side_keep: kept)
+#endif
   DomRecordZero(r);
   const uint64_t old = DomFetchAnd64(&PageOf(a)->slots, ~(uint64_t{1} << k));
   if ((old >> k & 1) == 0) PANIC("reclaim: the slot was free already");
@@ -1410,6 +1497,34 @@ uint32_t DomTestFillFrames() {
   while (AddFrame()) {
   }
   return DomFrameCount();
+}
+
+void DomTestSideLine() {
+  const uint32_t frames = DomTestFillFrames();
+  uint32_t parts = 0;
+  uint64_t pages = 0, zero = 0;
+  for (uint32_t j = 0; j < kDomSideFrames; ++j) parts += OrdLoad64(&gDomSide[j]) != 0 ? 1 : 0;  // side frames mapped
+  for (uint32_t i = 0; i < frames; ++i) {
+    // Every handed-out page's side entries read 0 (the self-test's records have no waits).
+    for (uint64_t pg = 0; pg < kDomPagesPerFrame; ++pg) {
+      if ((OrdLoad64(&gDomPageMap[i][pg / 64]) >> (pg % 64) & 1) == 0) continue;
+      ++pages;
+      const auto* e = reinterpret_cast<const uint64_t*>(
+          DomSideOf(reinterpret_cast<const DomRecord*>(DomFrameBase(i) + pg * kDomPageBytes + kDomPageHeaderBytes)));
+      bool z = true;
+      for (uint64_t w = 0; w < kDomSlots * sizeof(DomSide) / 8 && z; ++w) z = e[w] == 0;
+      if (z) ++zero;
+    }
+  }
+  DisplayString("domains: side: frames ");
+  DisplayUint64(frames);
+  DisplayString(" parts ");
+  DisplayUint64(parts);
+  DisplayString(" pages ");
+  DisplayUint64(pages);
+  DisplayString(" zero ");
+  DisplayUint64(zero);
+  DisplayString("\n");
 }
 
 #if defined(KRAKEN_HEAL_TIMING) && KRAKEN_HEAL_TIMING
@@ -1489,5 +1604,318 @@ void DomKillWalkReport() {
   DisplayString(KRAKEN_DOM_WALK_HANDS ? ", handed off " : ", would hand off ");
   DisplayUint64(c[2]);
   DisplayString("\n");
+}
+#endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* Carve return (domain_x64.h, DomReturnCarves). At the file's end, so that no line above moves. */
+namespace {
+uint64_t gCarvesReturned = 0, gCarveBytes = 0;  // under the give mutex (DomXadd64)
+uint64_t gCarveWalks = 0, gCarvePages = 0;  // walks run and record-space pages read by them (the walk's cost)
+// Whether alloc[] half p of r holds no admission a generation has yet to cover: 0, or decided with
+// E_p + 2 <= g (mod 2^31; the half stores E_p + 1 in bits 30:0, decided in bit 31).
+bool AllocHalfClosed(const DomRecord* r, uint64_t p, uint64_t g) {
+  if (OrdLoad64(&r->alloc[p]) == 0) return true;
+  const uint32_t h = static_cast<uint32_t>(OrdLoad64(&r->alloc_ep) >> (32 * p));
+  if ((h & 0x80000000u) == 0) return false;  // a claim in flight
+  const uint32_t d = (static_cast<uint32_t>(g) - (h & 0x7FFFFFFFu)) & 0x7FFFFFFFu;  // g - (E_p + 1)
+  return d >= 1 && d < 0x40000000u;
+}
+#if defined(KRAKEN_DOM_FREE) && KRAKEN_DOM_FREE
+struct FreeCounts { uint64_t freed, carve, children, link, pass, epoch, steps; };
+FreeCounts gFree;  // under the give mutex (the walk's)
+#endif
+bool Returnable(const DomRecord* r, const DomSlabPage* h, uint64_t bit, uint64_t tag, uint64_t g) {
+#if defined(KRAKEN_DOM_RETURN_NEG) && KRAKEN_DOM_RETURN_NEG == 5  // DOM_RETURN_NEG=never_return: nothing returned
+  return false;
+#endif
+  if (StateOf(r) != kDomDead || ParentOf(r) == nullptr) return false;
+  if (!DomDeadAtStart(r, tag - 1)) return false;
+#if !(defined(KRAKEN_DOM_RETURN_NEG) && KRAKEN_DOM_RETURN_NEG == 1) && \
+    !(defined(KRAKEN_DOM_FREE_NEG) && KRAKEN_DOM_FREE_NEG == 3)  // return_early, free_reached: not tested
+  if (OrdLoad64(&h->reached_ep) == tag && (OrdLoad64(&h->reached) & bit) != 0) return false;
+#else
+  (void)h, (void)bit;
+#endif
+  if (OrdLoad64(&r->cepoch) == tag) return false;
+#if !(defined(KRAKEN_DOM_RETURN_NEG) && KRAKEN_DOM_RETURN_NEG == 1)
+  if (OrdLoad64(&r->held) != 0) return false;
+#endif
+  if (OrdLoad64(&r->pin) != 0) return false;
+#if !(defined(KRAKEN_DOM_RETURN_NEG) && KRAKEN_DOM_RETURN_NEG == 4)  // DOM_RETURN_NEG=alloc_open_ignored: not tested
+  if (!AllocHalfClosed(r, 0, g) || !AllocHalfClosed(r, 1, g)) return false;
+#else
+  (void)g;
+#endif
+  return !DevMemNamesDomain(DomNameOf(r));
+}
+}  // namespace
+void DomReturnCarves(uint64_t tag) {
+  if (tag == 0) {
+    KRAKEN_DOM_RET_WALK_END();
+    return;
+  }
+  uint64_t pc[6];
+  DomPubCounts(pc);  // pc[0]: the allocation epoch, after this generation's DomPublishEnd
+  const uint64_t g = pc[0];
+  GiveLock();
+  const uint32_t n = DomFrameCount();
+  for (uint32_t i = 0; i < n; ++i) {
+    for (uint64_t p = 0; p < kDomPagesPerFrame; ++p) {
+      if ((OrdLoad64(&gDomPageMap[i][p / 64]) >> (p % 64) & 1) == 0) continue;
+      auto* h = reinterpret_cast<DomSlabPage*>(DomFrameBase(i) + p * kDomPageBytes);
+      if (OrdLoad64(&h->creator) == 0) continue;
+      DomXadd64(&gCarvePages, 1);
+      const uint64_t s = OrdLoad64(&h->slots);
+      for (uint64_t k = 0; k < kDomSlots; ++k) {
+        if ((s >> k & 1) == 0) continue;
+        auto* r = reinterpret_cast<DomRecord*>(reinterpret_cast<uint64_t>(h) + kDomPageHeaderBytes + k * kDomRecordBytes);
+        if (!Returnable(r, h, uint64_t{1} << k, tag, g)) continue;
+        const uint64_t b = OrdLoad64(&r->budget), res = OrdLoad64(&r->reserved), z = OrdLoad64(&r->zombie);
+        if (res > b || z > b - res) PANIC("domains: a record's zombie and reserved exceed its budget");
+#if defined(KRAKEN_DOM_RETURN_NEG) && KRAKEN_DOM_RETURN_NEG == 2  // DOM_RETURN_NEG=no_reserved_check: reserved not subtracted
+        const uint64_t amt = b - z;
+#else
+        const uint64_t amt = b - res - z;
+#endif
+        if (amt != 0) {
+          Unreserve(ParentOf(r), amt);
+          DomXadd64(&r->zombie, amt);
+          DomXadd64(&gCarvesReturned, 1);
+          DomXadd64(&gCarveBytes, amt);
+          KRAKEN_DOM_RET_RETURNED(r, amt, g);
+        }
+        KRAKEN_DOM_FREE_ONE(r, h, k, g)
+      }
+    }
+  }
+  DomXadd64(&gCarveWalks, 1);
+  GiveUnlock();
+  KRAKEN_DOM_FREE_VETO_AFTER(g, reinterpret_cast<uint64_t>(__builtin_frame_address(0)) + 16)  // above this frame
+  KRAKEN_DOM_RET_WALK_END();
+}
+void DomCarveReport() {
+  DisplayString("domains: carves returned ");
+  DisplayUint64(OrdLoad64(&gCarvesReturned));
+  DisplayString(", bytes 0x");
+  DisplayHex(OrdLoad64(&gCarveBytes), 16);
+  DisplayString(", walks ");
+  DisplayUint64(OrdLoad64(&gCarveWalks));
+  DisplayString(", pages read ");
+  DisplayUint64(OrdLoad64(&gCarvePages));
+#if defined(KRAKEN_DOM_RETURN_TEST) && KRAKEN_DOM_RETURN_TEST
+  DisplayString(", returned charged ");
+  DisplayUint64(DomRetTestCharged());
+#endif
+  DisplayString("\n");
+  KRAKEN_DOM_FREE_REPORT()
+  KRAKEN_DOM_FREE_VETO_REPORT()
+}
+#endif
+
+#if defined(KRAKEN_DOM_FREE) && KRAKEN_DOM_FREE
+/* The record free (domain_x64.h, DOM_FREE), called in the carve return's walk under the give mutex. */
+namespace {
+// Whether a give-link in any taken slot targets name (a link keeps its target in its children word).
+// O(taken slots), run only for a record that passed every cheaper test.
+bool LinkTo(uint64_t name) {
+  const uint32_t n = DomFrameCount();
+  for (uint32_t i = 0; i < n; ++i) {
+    for (uint64_t p = 0; p < kDomPagesPerFrame; ++p) {
+      if ((OrdLoad64(&gDomPageMap[i][p / 64]) >> (p % 64) & 1) == 0) continue;
+      auto* h = reinterpret_cast<const DomSlabPage*>(DomFrameBase(i) + p * kDomPageBytes);
+      if (OrdLoad64(&h->creator) == 0) continue;
+      const uint64_t s = OrdLoad64(&h->slots);
+      for (uint64_t k = 0; k < kDomSlots; ++k) {
+        if ((s >> k & 1) == 0) continue;
+        auto* r = reinterpret_cast<const DomRecord*>(reinterpret_cast<uint64_t>(h) + kDomPageHeaderBytes +
+                                                     k * kDomRecordBytes);
+        if (StateOf(r) == kDomLink && OrdLoad64(&r->children) == name) return true;
+      }
+    }
+  }
+  return false;
+}
+// Whether r, just walked by the carve return, may be freed now; a failed test is counted by cause.
+bool Freeable(const DomRecord* r, uint64_t g) {
+  const uint64_t a = DomNameOf(r);
+  if (OrdLoad64(&r->reserved) != 0 || OrdLoad64(&r->zombie) != OrdLoad64(&r->budget)) return ++gFree.carve, false;
+  if (OrdLoad64(&r->children) != 0) return ++gFree.children, false;
+#if !(defined(KRAKEN_DOM_FREE_NEG) && KRAKEN_DOM_FREE_NEG == 2)  // DOM_FREE_NEG=no_epoch_check: not tested
+  if (!DomFreeEpochOk(g, OrdLoad64(&r->hdr))) return ++gFree.epoch, false;
+#else
+  static_cast<void>(g);
+#endif
+  if (LinkTo(a)) return ++gFree.link, false;
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+  if (DevMemPassNames(DomRecordIndex(a))) return ++gFree.pass, false;
+#endif
+  return true;
+}
+// r off its creator's children list: true if it was on it. The walker counts its steps.
+bool Unlink(DomRecord* r) {
+  const uint64_t a = DomNameOf(r);
+  DomRecord* c = At(CreatorOf(r));
+  const uint64_t next = OrdLoad64(&r->sibling);
+  uint64_t e = a;
+  if (DomCas64(&c->children, &e, next) != 0) return true;
+  for (uint64_t i = 0; e != 0; ++i) {
+    if (i > kWalkBound) PANIC("domains: a children list does not end");
+    ++gFree.steps;
+    DomRecord* x = At(e);
+    e = OrdLoad64(&x->sibling);
+    if (e == a) {
+      DomStore64(&x->sibling, next);
+      return true;
+    }
+  }
+  return false;
+}
+}  // namespace
+#if defined(KRAKEN_DOM_FREE_VETO) && KRAKEN_DOM_FREE_VETO
+/* DOM_FREE_VETO (dom_free_veto_x64.cc): the walk lists each record it would free (one word per taken slot at
+   most, on a frame of the kernel's taken once: the record space's slots, 16 frames x 512 pages x 21 slots x 8 B
+   = 1.3 MiB, fit one 2 MiB frame);
+   DomFreeVetoAfterWalk scans for them with every CPU stopped, then frees each one the scan saw that still passes. */
+void DomFreeVetoScan(const uint64_t* names, uint64_t n, uint64_t from);  // dom_free_veto_x64.cc
+constexpr uint64_t kVetoPerFrame = (uint64_t{1} << 21) / 8;
+uint64_t* gVetoFrame = nullptr;  // the walk's list, one frame taken at the first listing (it holds every slot)
+uint64_t gVetoN = 0;  // under the give mutex, then the flipper's alone after the walk
+uint64_t* VetoAt(uint64_t i) {
+  if (gVetoFrame == nullptr) {
+    const uint64_t a = FrameAlloc();
+    if (a == 0) PANIC("domains: no frame for the free veto's list");
+    gVetoFrame = reinterpret_cast<uint64_t*>(a);
+  }
+  return &gVetoFrame[i];
+}
+uint64_t* gVetoList = nullptr;  // the scan's copy, read with the mutex released (another frame, taken once)
+#endif
+void DomFreeOne(DomRecord* r, DomSlabPage* h, uint64_t k, uint64_t g) {
+  if (!Freeable(r, g)) return;
+#if defined(KRAKEN_DOM_FREE_VETO) && KRAKEN_DOM_FREE_VETO
+  (void)h, (void)k;
+  *VetoAt(gVetoN++) = DomNameOf(r);
+  return;
+#endif
+  if (!Unlink(r)) PANIC("domains: a freed record is not on its creator's children list");
+  KRAKEN_DOM_FREE_TEST_FREED(OrdLoad64(&r->hdr), g)
+  DomRecordZero(r);
+  const uint64_t old = DomFetchAnd64(&h->slots, ~(uint64_t{1} << k));
+  if ((old >> k & 1) == 0) PANIC("domains: a freed record's slot was free already");
+  ++gFree.freed;
+}
+#if defined(KRAKEN_DOM_FREE_VETO) && KRAKEN_DOM_FREE_VETO
+// After the walk's unlock: the listed names scanned with every CPU stopped, then, under the mutex again, each one
+// freed if it still passes (a record first passing after the walk waits for the next walk's scan).
+void DomFreeVetoAfterWalk(uint64_t g, uint64_t from) {
+  const uint64_t n = gVetoN;
+  if (n == 0) return;
+  if (gVetoList == nullptr) {
+    const uint64_t a = FrameAlloc();
+    if (a == 0) PANIC("domains: no frame for the free veto's scan list");
+    gVetoList = reinterpret_cast<uint64_t*>(a);
+  }
+  static_assert(kDomMaxFrames * kDomPagesPerFrame * kDomSlots <= kVetoPerFrame, "one walk's list fits one frame");
+  const uint64_t m = n;
+  for (uint64_t i = 0; i < n; ++i) gVetoList[i] = *VetoAt(i);
+  DomFreeVetoScan(gVetoList, m, from);
+  GiveLock();
+  for (uint64_t i = 0; i < m; ++i) {
+    DomRecord* r = reinterpret_cast<DomRecord*>(gVetoList[i]);
+    auto* h = reinterpret_cast<DomSlabPage*>(gVetoList[i] & ~(kDomPageBytes - 1));
+    const uint64_t k = ((gVetoList[i] & (kDomPageBytes - 1)) - kDomPageHeaderBytes) / kDomRecordBytes;
+    if ((OrdLoad64(&h->slots) >> k & 1) == 0 || StateOf(r) != kDomDead || !Freeable(r, g)) continue;
+    if (!Unlink(r)) PANIC("domains: a freed record is not on its creator's children list");
+    KRAKEN_DOM_FREE_TEST_FREED(OrdLoad64(&r->hdr), g)
+    DomRecordZero(r);
+    const uint64_t old = DomFetchAnd64(&h->slots, ~(uint64_t{1} << k));
+    if ((old >> k & 1) == 0) PANIC("domains: a freed record's slot was free already");
+    ++gFree.freed;
+  }
+  gVetoN = 0;
+  GiveUnlock();
+}
+#endif
+void DomFreeReport() {
+  const FreeCounts& f = gFree;
+  DisplayString("domains: records freed ");
+  DisplayUint64(f.freed);
+  DisplayString(", skips carve ");
+  DisplayUint64(f.carve);
+  DisplayString(", children ");
+  DisplayUint64(f.children);
+  DisplayString(", link ");
+  DisplayUint64(f.link);
+  DisplayString(", pass ");
+  DisplayUint64(f.pass);
+  DisplayString(", epoch ");
+  DisplayUint64(f.epoch);
+  DisplayString(", list steps ");
+  DisplayUint64(f.steps);
+  DisplayString("\n");
+}
+#endif
+
+#if defined(KRAKEN_DOM_FREE_TEST) && KRAKEN_DOM_FREE_TEST
+/* DOM_FREE_TEST's entry points (dom_free_selftest_x64.cc), each under the give mutex. */
+void DomFreeTestCounts(uint64_t out[7]) {
+  GiveLock();
+  const FreeCounts f = gFree;
+  GiveUnlock();
+  out[0] = f.freed, out[1] = f.carve, out[2] = f.children, out[3] = f.link, out[4] = f.pass, out[5] = f.epoch;
+  out[6] = f.steps;
+}
+uint64_t DomFreeTestWalks() {
+  GiveLock();
+  const uint64_t w = OrdLoad64(&gCarveWalks);
+  GiveUnlock();
+  return w;
+}
+// Taken record slots in every slab page (links included).
+uint64_t DomFreeTestTaken() {
+  GiveLock();
+  uint64_t n = 0;
+  for (uint32_t i = 0; i < DomFrameCount(); ++i)
+    for (uint64_t p = 0; p < kDomPagesPerFrame; ++p)
+      if ((OrdLoad64(&gDomPageMap[i][p / 64]) >> (p % 64) & 1) != 0)
+        n += static_cast<uint64_t>(
+            __builtin_popcountll(OrdLoad64(&reinterpret_cast<DomSlabPage*>(DomFrameBase(i) + p * kDomPageBytes)->slots)));
+  GiveUnlock();
+  return n;
+}
+#endif
+
+#if defined(KRAKEN_DOM_RETURN_TEST) && KRAKEN_DOM_RETURN_TEST
+/* DOM_RETURN_TEST's entry points (dom_return_selftest_x64.cc), each under the give mutex, so that no
+   carve return moves a word it reads. */
+// The slab pages whose creator is d.
+uint64_t DomRetTestPages(const DomRecord* d) {
+  GiveLock();
+  uint64_t n = 0;
+  const uint64_t dn = DomNameOf(d);
+  for (uint32_t i = 0; i < DomFrameCount(); ++i)
+    for (uint64_t p = 0; p < kDomPagesPerFrame; ++p)
+      if ((OrdLoad64(&gDomPageMap[i][p / 64]) >> (p % 64) & 1) != 0 &&
+          OrdLoad64(&reinterpret_cast<DomSlabPage*>(DomFrameBase(i) + p * kDomPageBytes)->creator) == dn)
+        ++n;
+  GiveUnlock();
+  return n;
+}
+namespace {
+void SumCarve(void* ctx, DomRecord* c) { *static_cast<uint64_t*>(ctx) += OrdLoad64(&c->budget) - OrdLoad64(&c->zombie); }
+}  // namespace
+// Both invariants of the carve return at d: reserved(d) = the sum over d's children c of
+// (budget(c) - zombie(c)) + 4 KiB x pages(d), reserved(d) <= budget(d), and zombie(d) + reserved(d)
+// <= budget(d). out: reserved(d), the sum, pages(d).
+bool DomRetTestK2(DomRecord* d, uint64_t out[3]) {
+  const uint64_t pages = DomRetTestPages(d);
+  GiveLock();
+  uint64_t sum = 0;
+  DomForEachChild(d, SumCarve, &sum);
+  const uint64_t res = OrdLoad64(&d->reserved), b = OrdLoad64(&d->budget), z = OrdLoad64(&d->zombie);
+  GiveUnlock();
+  out[0] = res, out[1] = sum, out[2] = pages;
+  return res == sum + kDomPageBytes * pages && res <= b && z <= b - res;
 }
 #endif

@@ -4,11 +4,13 @@
  * before, so no object changes.
  *
  * Admission is lazy charge-ahead, per CPU (dom_alloc_x64.cc): each CPU keeps the charge record (the
- * running thread's ACTING domain, else its HOME), the bump pointer at the last refill (base), the soft
- * end, the allowance and the parity the allowance was charged to. 1. Switch-in (the dispatch,
- * DomAllocSwitch) sets an EMPTY allowance
- *    (soft end = bump); switch-out refunds (allowance - used) to the saved parity: one atomic, none
- *    when nothing was charged ahead.
+ * record its allowance is charged to), the soft end, the allowance and the parity the allowance was
+ * charged to. 1. The charge record is read at each refill, never at a switch: the running thread's
+ *    charge domain (ACTING, else HOME; a dying ACTING's is HOME's). A switch, and a build's entry or
+ *    exit, moves no allowance and takes no atomic. A refill that finds the allowance charged to
+ *    another record abandons what is left of it there (an over-count on that record until that
+ *    parity's next EXACT reset, counted per CPU); each publication's round gives every allowance
+ *    back and clears the record.
  * 2. A bump past the soft end is the refill (irqs masked): ONE atomic on
  *    alloc[e], + (used - old allowance + new allowance), with the room test on the new value.
  *    Allowance = min(slab left, max(4 KiB, room / nc), room), room = budget - brake sum - reserved
@@ -38,6 +40,14 @@
 #define KRAKEN_EFI_DOM_ALLOC_X64_H_
 
 #include <stdint.h>  // clang's own header
+
+/* The domain budget wait (dom_alloc_x64.cc, DomWaitRefused): in images with domains and the collection driver
+   (GC_RECLAIM); without it a short budget is the site's abort, as before. */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+#define KRAKEN_DOM_WAIT 1
+#else
+#define KRAKEN_DOM_WAIT 0
+#endif
 
 /* devmem's PoolTake charge: none, with DOMAINS or without (device memory's
    budget is the pool, devmem_x64.h); K4_NEG=pool_charge (2), the negative
@@ -76,12 +86,6 @@ bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u);
 /* Device-pool memory (devmem's PoolTake) is never charged to a domain:
    pools count against their own static capacity, never a heap budget
    (fixed pools), and the marker never traces them. */
-/* The dispatch of t on this CPU (nullptr: idle), irqs masked: refunds the
-   allowance, then the charge record := t's ACTING, else HOME. */
-void DomAllocSwitch(Cpu& c, SccTcb* t);
-/* The same for the running thread after its ACTING changed (K10's build
-   entry and exit; the self-test). */
-void DomAllocRepoint();
 /* A check-and-add of bytes for a thread slot or stack, to the charge
    domain; *rec := the record to refund to (0: nothing charged). */
 uint32_t DomThreadCharge(uint64_t bytes, uint64_t* rec);  // a new thread's: its HOME
@@ -133,7 +137,8 @@ void DomResRefund(uint64_t rec, uint64_t bytes, const uint64_t* word);
 uint32_t DomSpawnStackCharge(uint64_t bytes, uint64_t* rec);
 uint64_t DomStackPoolBase();                  // stack_x64.cc
 void DomSpawnGuard(SccTcb* self);
-void DomAllocReport();
+void DomAllocReport();  // then DomRootReport: the root domain's charged, reserved and budget
+void DomRootReport();
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
 /* LOS=1 (runtime_x64.cc HeapCpuLos; heap_x64.h, L): a large object's charge, the exact check-and-add a
    stack takes (L objects are far above kDomLargeBytes), to the running thread's charge domain; *rec := the
@@ -146,13 +151,48 @@ uint32_t DomLosCharge(uint64_t bytes, uint64_t* rec);
 void DomLosTaken(uint64_t i, uint64_t rec);
 void DomLosRefund(uint64_t i, uint64_t bytes);
 #endif
-#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER
 /* The marker's phase 2 (marker_dom_x64.cc): f(name) for every nonzero stack-charge word that is not a
    TCB's (the tier-1 pool ranges' and each CPU's charge record, and LOS=1's large objects' words);
    dom_k7b_x64.h declares it for K7B. */
 void DomK7bChargeWords(void (*f)(uint64_t name));
 #endif
 #define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) DomAllocCharge(h, k, u)
+/* A short-budget refusal at a waiting site (the S and L allocations, slot 0; a spawn's slot, 1, and stack, 12;
+   SccRtStackTake, 8), interrupts on: a unit thread waits (never returns: its retry re-enters the routine from the
+   unit's call with a0-a2; bytes is the charge the gate re-tests); kernel code returns, and the site's abort
+   follows. Each routine's retry that returns admitted ends its wait (DomWaitAdmitted). */
+void DomChargeRefusedAt(uint32_t why, uint64_t abort_kind, uint64_t ret, uint64_t slot, uint64_t a0, uint64_t a1,
+                        uint64_t bytes);
+#if KRAKEN_DOM_WAIT
+void DomWaitRefused(uint64_t slot, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t bytes, uint64_t abort_kind,
+                    uint64_t ret);
+void DomWaitAdmitted();
+void DomWaitDrop(SccTcb* t);        // a reap (thread_x64.cc, WaitDrop): the block's end
+void DomWaitKilled();               // a kill's step 4 done (DomKill): every wait on a record not ALIVE ended
+uint64_t DomEpochNow();             // gDomEpoch (thread_x64.cc, WaitBlock's test for the domain wait)
+uint64_t DomWaitersNow();           // every domain's waiters (gc_driver_x64.cc, the run rule)
+void DomWaitHeldCycle();            // the driver runs a cycle for the waiters only (before its flip)
+void DomWaitReport();               // the unit's end (DomAllocReport)
+[[noreturn]] void WaitDom(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t epoch);  // thread_x64.cc
+void WaitWakeDom();                                                                // thread_x64.cc
+constexpr uint64_t kDomWaitSlotL = 100;  // L's charge (HeapCpuLos): slot 0's retry, and its own raise
+#define KRAKEN_DOM_WAIT_REFUSED(take, h, k, u, ret) DomWaitRefused(0, h, k, u, take, kAbortHeap, ret);
+#define KRAKEN_DOM_WAIT_ADMITTED() DomWaitAdmitted();
+/* A run Place took for an object the domain then refused (run: a run's base, not 0 or a refusal code): never born,
+   given back before the wait (HeapReclaimGroup: the release, then the budget's group record cleared and credited),
+   interrupts on. DOM_WAIT_NEG=run_keep (a test build): kept, so heapsum or the group record catches it. */
+#if defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 15
+#define KRAKEN_DOM_WAIT_RUN_BACK(run)
+#else
+#define KRAKEN_DOM_WAIT_RUN_BACK(run) \
+  if ((run) > 3) HeapReclaimGroup(run);
+#endif
+#else
+#define KRAKEN_DOM_WAIT_REFUSED(take, h, k, u, ret)
+#define KRAKEN_DOM_WAIT_ADMITTED()
+#define KRAKEN_DOM_WAIT_RUN_BACK(run)
+#endif
 /* SccRtAlloc's refill moves this CPU to a new block (heap_x64.h): the old
    block's allowance (above its cursor old_cur) goes back to its domain, and
    the new block (from new_start, 0 if none) starts with none. */
@@ -177,28 +217,34 @@ uint64_t HeapBudgetEnd();  // heap_budget_x64.h
 #else
 #define KRAKEN_ALLOC_LIM_NEG_RUN(d, b, slab, run)
 #endif
-#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
+#if defined(KRAKEN_COLOUR_ALLOC_FAST) && KRAKEN_COLOUR_ALLOC_FAST
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAllocFast  // alloc_fast_x64.asm: DomAllocCharge's no-refill case in the asm, else SccRtAlloc
 #else
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAlloc  // the admission is C++ (runtime_x64.h)
 #endif
 /* The hooks below go at the ends of existing lines; each charge
    declares dom_rec_, which the TAKEN hook after the take reads. */
-#define KRAKEN_DOM_SPAWN_SLOT(ret)                                 \
+#define KRAKEN_DOM_SPAWN_SLOT(ret, h, k)                           \
   DomSpawnGuard(CurrentTcb());                                     \
   uint64_t dom_rec_ = 0;                                           \
   if (uint32_t dom_why_ = DomThreadCharge(DomSlotChargeBytes(), &dom_rec_)) \
-    DomChargeRefused(dom_why_, kAbortThreads, ret);
+    DomChargeRefusedAt(dom_why_, kAbortThreads, ret, 1, h, k, DomSlotChargeBytes());
 #define KRAKEN_DOM_SLOT_TAKEN(t) DomSlotTaken(t, dom_rec_);
-#define KRAKEN_DOM_SPAWN_STACK(ret)                                   \
+#define KRAKEN_DOM_SPAWN_STACK(ret, tcb)                              \
   DomSpawnGuard(CurrentTcb());                                        \
   uint64_t dom_rec_ = 0;                                              \
   if (uint32_t dom_why_ = DomSpawnStackCharge(kSccStackBytes, &dom_rec_)) \
-    DomChargeRefused(dom_why_, kAbortStack, ret);
+    DomChargeRefusedAt(dom_why_, kAbortStack, ret, 12, tcb, 0, kSccStackBytes);
 #define KRAKEN_DOM_GROW_CHARGE(size, ret)                 \
   uint64_t dom_rec_ = 0;                                  \
   if (uint32_t dom_why_ = DomGrowCharge(size, &dom_rec_)) \
     DomChargeRefused(dom_why_, kAbortStack, ret);
+/* SccRtStackTake's charge: HOME's, as growth's, but a waiting site (FIFO and the wait). */
+uint32_t DomTakeCharge(uint64_t bytes, uint64_t* rec);
+#define KRAKEN_DOM_TAKE_CHARGE(size, ret)                 \
+  uint64_t dom_rec_ = 0;                                  \
+  if (uint32_t dom_why_ = DomTakeCharge(size, &dom_rec_)) \
+    DomChargeRefusedAt(dom_why_, kAbortStack, ret, 8, size, 0, size);
 #define KRAKEN_DOM_SEG_TAKEN(base, size) DomSegTaken(base, size, dom_rec_);
 #define KRAKEN_DOM_SEG_REFUND(base, size) DomSegRefund(base, size);
 #define KRAKEN_DOM_SEG_RESERVE(granules) DomSegReserve(granules);
@@ -242,15 +288,19 @@ uint64_t HeapBudgetEnd();  // heap_budget_x64.h
 #define AllocLimHeap(b) OrdLoad64(&(b)->lim)  // AllocLimHeapOf: another CPU's block, read plain
 #define AllocLimHeapOf(cpu, b) ((b)->lim)
 #define AllocLimTams(b, v) OrdStore64(&(b)->lim, v)
-#if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS && !(defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS)
+#if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS && !(defined(KRAKEN_COLOUR_ALLOC_FAST) && KRAKEN_COLOUR_ALLOC_FAST)
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAlloc  // COLOURS=1: the colour at birth is SccRtAlloc's (KRAKEN_COLOUR_BIRTH)
 #else
 #define KRAKEN_KABI_ALLOC_TARGET SccRtAllocFast  // alloc_fast_x64.asm (runtime_x64.h)
 #endif
-#define KRAKEN_DOM_SPAWN_SLOT(ret) KRAKEN_DOM_SPAWN_GUARD()
+#define KRAKEN_DOM_SPAWN_SLOT(ret, h, k) KRAKEN_DOM_SPAWN_GUARD()
 #define KRAKEN_DOM_SLOT_TAKEN(t)
-#define KRAKEN_DOM_SPAWN_STACK(ret) KRAKEN_DOM_SPAWN_GUARD()
+#define KRAKEN_DOM_SPAWN_STACK(ret, tcb) KRAKEN_DOM_SPAWN_GUARD()
 #define KRAKEN_DOM_GROW_CHARGE(size, ret)
+#define KRAKEN_DOM_TAKE_CHARGE(size, ret)
+#define KRAKEN_DOM_WAIT_REFUSED(take, h, k, u, ret)
+#define KRAKEN_DOM_WAIT_ADMITTED()
+#define KRAKEN_DOM_WAIT_RUN_BACK(run)
 #define KRAKEN_DOM_SEG_TAKEN(base, size)
 #define KRAKEN_DOM_SEG_REFUND(base, size)
 #define KRAKEN_DOM_SEG_RESERVE(granules)

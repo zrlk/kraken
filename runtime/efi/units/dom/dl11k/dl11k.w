@@ -1,7 +1,7 @@
 -- dl11k: a domain handle copied from cell to cell, under NE_STEP=rk (the step driver, runtime/efi/stub/ne_step_x64.cc).
 -- main makes a child domain D and spawns into it the one actor `act` (actor 1), then allocates ordinary garbage (the
 -- collections the script needs: 64 rounds of 200000 objects; Node objects only, no cell) and exits 0. A spawn's
--- words carry no reference (T-4), so the cells the row's roles share are the actor's own, and the actor plays T's
+-- words carry no reference, so the cells the row's roles share are the actor's own, and the actor plays T's
 -- role, then its second and third turns.
 -- An actor's gate is its call of dom_isdeadp: the driver parks it there until the row's step releases it. Every gate
 -- passes the same pair, a node built into the actor's child domain F, so the gate's name is F's.

@@ -90,6 +90,7 @@ static TeardownStep gTeardown = TeardownStep::kRunning;
   // it done already, which is not an error here.
   (void)TeardownAdvance(&gTeardown, TeardownStep::kBusMasteringOff);
   DevMemReportAtEnd(); RseqReport();  // the restart windows' counts (below), before the bump line
+  HeapBudgetReport();  // heap_budget_x64.h: the budget's counts, in images with rounds
   PollDmarFaults("at the unit's end");
   ReportRamTypes();  // x64_mmu.h: every CPU's RAM type check, on the last page
   KRAKEN_SIDEMAP_REPORT() BumpReport();  // sidemap_x64.h: each slot; x64_mmu.h: the bump's use, the evidence for its cap, last (qemu_smoke's early exit ends its wait on this line)
@@ -428,9 +429,16 @@ static uint64_t HeapCpuLos(uint64_t h, uint64_t k, uint64_t u, uint64_t bytes, u
   if (const uint64_t prev = Xchg64(&gLosParkPrev, 0); prev != 0) HeapCpuLosRelease(prev);  // before the take
 #endif
   uint64_t fl = IrqSaveCli();
-  const uint64_t got = HeapBudgetTake(charge, charge);
-  const uint32_t cpu = ThisCpuIndex();
+  uint64_t got = HeapBudgetTake(charge, charge);
   IrqRestore(fl);
+  if (got == 0 && HeapBudgetRound()) {  // the budget refused: every CPU's allowance back, then once more
+    fl = IrqSaveCli();
+    got = HeapBudgetTake(charge, charge);
+    IrqRestore(fl);
+  }
+  // The charging CPU, read after the take: a unit thread at a kernel rip does not move (thread_x64.h :51-59),
+  // the round's interrupts-on stretch included, so it is the CPU whose word the take charged.
+  const uint32_t cpu = ThisCpuIndex();
   if (got == 0) {
     RecordAbortCause(kCauseHeapBudget);  // before the wait: its settled retry adds kCauseAfterWait
     KRAKEN_GC_REFUSED_RAISE(true)  // the collector asked for, before the wait
@@ -446,6 +454,9 @@ static uint64_t HeapCpuLos(uint64_t h, uint64_t k, uint64_t u, uint64_t bytes, u
   uint64_t rec = 0;
   if (const uint32_t why = DomLosCharge(charge, &rec); why != kDomAdmitOk) {
     refund();
+#if KRAKEN_DOM_WAIT
+    if (why == kDomAdmitShortBudget) DomWaitRefused(kDomWaitSlotL, h, k, u, charge, kAbortHeap, ret);  // L's wait
+#endif
     DomChargeRefused(why, kAbortHeap, ret);
   }
 #endif
@@ -602,6 +613,19 @@ void HeapCpuLosReport() {
 #define KRAKEN_LOS_ROUTE(bytes, trace_bytes)
 #endif
 
+// R30_NEG (test builds; build.sh): round_any_refusal runs the round before a
+// domain refusal too; retry_place_only skips the retry's domain charge, so the
+// retried object is bumped uncharged (DOM_ALLOC_AUDIT must end the run).
+#if defined(KRAKEN_R30_NEG_round_any_refusal)
+#define KRAKEN_R30_ROUND_ON(heap_refused) true
+#else
+#define KRAKEN_R30_ROUND_ON(heap_refused) (heap_refused)
+#endif
+#if defined(KRAKEN_R30_NEG_retry_place_only)
+#define KRAKEN_R30_RETRY_CHARGE(h, k, u) true
+#else
+#define KRAKEN_R30_RETRY_CHARGE(h, k, u) KRAKEN_DOM_ALLOC_CHARGE(h, k, u)
+#endif
 extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
   uint64_t ret = UnitReturnAddress();
   // u >= 2^59: 16u does not fit, and no block or run holds it.
@@ -625,23 +649,48 @@ extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u
   KRAKEN_LOS_ROUTE(bytes, trace_bytes)  // LOS=1: 2 MiB and up is a large object (HeapCpuLos)
   const uint64_t take = bytes;  // the cursor's move: the object's 16-rounded size
   // Interrupts masked from the place to the bump: a kernel-code caller, which
-  // may be preempted anywhere, then has no bump in flight at a switch (the
-  // give-back there, heap_budget_x64.h). The object's bytes are its own after.
-  const uint64_t fl = IrqSaveCli();
+  // may be preempted anywhere, then has no bump in flight at a switch or at a
+  // round's give-back (heap_budget_x64.h). The object's bytes are its own after.
+  uint64_t fl = IrqSaveCli();
   uint64_t why = 0;  // the place's refusal cause (HeapCpuNewBlock, HeapCpuRun)
-  const uint64_t run = Place(take, fl, &why);
-  if (run == 2) {
+  // The place and its two exits: a block out of its bounds faults, and the
+  // zero wait blocks at this call (SccRtAlloc runs again when woken).
+  const auto place = [&]() {
+    why = 0;
+    const uint64_t r = Place(take, fl, &why);
+    if (r == 2) {
+      IrqRestore(fl);
+      UnitFault(kSccRtAlloc, ret, "the allocation block is not within its bounds");
+    }
+    if (r == 4 || r == 5) {
+      IrqRestore(fl);
+      ZeroWaitAlloc(h, k, u);
+    }
+    return r;
+  };
+  uint64_t run = place();
+  // A heap refusal first runs one round (every CPU's allowance back,
+  // HeapBudgetRound) and then the masked section once more, place and domain
+  // charge; a refusal after it is the refusal below. A domain refusal runs no
+  // round: the heap had room.
+  bool charged = !KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run) && KRAKEN_DOM_ALLOC_CHARGE(h, k, u);
+  if (!charged && KRAKEN_R30_ROUND_ON(KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run))) {
     IrqRestore(fl);
-    UnitFault(kSccRtAlloc, ret, "the allocation block is not within its bounds");
+    const bool round = HeapBudgetRound();
+    fl = IrqSaveCli();
+    if (round) {
+      run = place();
+      charged = !KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run) && KRAKEN_R30_RETRY_CHARGE(h, k, u);
+    }
   }
-  if (run == 4 || run == 5) {  // the zero wait: blocked at this call, SccRtAlloc runs again when woken
-    IrqRestore(fl);
-    ZeroWaitAlloc(h, k, u);
-  }
-  if (KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run) || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {  // a charge refusal stores its own cause (Refill)
+  if (!charged) {  // a charge refusal stores its own cause (Refill)
     if (KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run)) RecordAbortCause(run == 3 ? uint64_t{kCauseHeapRescanCapped} : why);  // before the wait: its retry stores again
     KRAKEN_GC_REFUSED_RAISE(KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run))  // the collector asked for, before the wait
     IrqRestore(fl); KRAKEN_ALLOC_WAIT_REFUSED(run, take, h, k, u)
+    if (!KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run)) {  // the domain refused: the wait, a run placed for it given back first
+      KRAKEN_DOM_WAIT_RUN_BACK(run)
+      KRAKEN_DOM_WAIT_REFUSED(take, h, k, u, ret)
+    }
     UnitAbort(kAbortHeap, ret);
   }
   uint64_t* words;
@@ -1203,7 +1252,7 @@ __asm__(".text\n" KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_ENTRY) KRAKEN_ABSENT_PASS(KRAK
 #undef KABI_ALLOC
 #undef KABI_PRINT
 
-bool CheckUnitKabi(const SccUnitKabi* table) { KRAKEN_KABI_RECLAIM_REFUSE(table)
+bool CheckUnitKabi(const SccUnitKabi* table) { KRAKEN_KABI_RECLAIM_REFUSE(table) KRAKEN_KABI_GS_REFUSE(table)
   if (!KRAKEN_KABI_MAGIC_OK(table)) {
     DisplayString("raw unit refused: no routine table (magic " KRAKEN_KABI_MAGICS ") at the "
                   "start of its writable segment\n");
@@ -1814,13 +1863,13 @@ uint64_t HeapReclaimGroup(uint64_t base) {
   return n;
 }
 
-#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
+#if defined(KRAKEN_COLOUR_ALLOC_FAST) && KRAKEN_COLOUR_ALLOC_FAST
 static_assert(offsetof(SccTcb, bad_mask) == 0x30 && kColourMask == 0x0000700000000000ULL,
-              "SccRtAllocFast's colour at birth (alloc_fast_x64.asm, ALLOC_FAST_COLOURS): %fs:30h and the mask");
+              "SccRtAllocFast's colour at birth (alloc_fast_x64.asm, COLOURS=1): %fs:30h and the mask");
 #endif
 
-#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
-/* ALLOC_FAST_COLOURS: where the bytes went, with no instruction added to the fast path. The slow
+#if defined(KRAKEN_COLOUR_ALLOC_FAST) && KRAKEN_COLOUR_ALLOC_FAST
+/* SccRtAllocFast under COLOURS=1: where the bytes went, with no instruction added to the fast path. The slow
    path counts its calls and bytes (block or run); a retired block's bytes (cur - start, every
    allowance given back) are summed at the retire, and the live blocks' at the report. Block bytes
    past the slow path's are the fast path's. */
@@ -1925,4 +1974,68 @@ void RseqReport() {
     DisplayUint64(OrdLoad64(&gAllocInflight));
   }
   DisplayString(" (hex)\n");
+}
+
+/* UnitTrap (runtime_x64.h): the unit's end for a CPU exception its own instruction raised. Called by TrapStub
+   on the exception IST (or DriveStop on IST 1) once this CPU holds the end's claim. The words go to this CPU's
+   record, then the work runs on the kernel stack (as UnitFault's), so a bad unit rsp is never used: a kind-6
+   frame (vector, error, rip, cr2), one scc_rt_trap line with the context (the running thread's stack, a line
+   handler on IST 1, or other: an overrun or a garbage rsp), for a page fault the address's stack description,
+   then HaltUnit. The context is read through gs (this CPU's current thread and its line record), never through
+   FS, which the unit may have changed. */
+namespace {
+uint64_t gUnitTrapWords[kMaxCpus][6];  // vector, error, rip, cr2, rsp, the context word's index
+const char* const kUnitTrapWhere[3] = {"thread", "line handler", "other"};
+uint64_t UnitTrapWhere(uint64_t rsp) {
+#if defined(KRAKEN_UNIT_TRAP_NEG) && KRAKEN_UNIT_TRAP_NEG == 2
+  const SccTcb* t;  // UNIT_TRAP_NEG=fs_tcb: the thread through FS (the FS test must then fail)
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(t));
+#else
+  const SccTcb* t = reinterpret_cast<const SccTcb*>(readgsqword(offsetof(Cpu, current)));
+#endif
+  if (t != nullptr && rsp >= t->stack_base && rsp < t->stack_top) return 0;
+  const uint64_t ist1_top = readgsqword(offsetof(Cpu, isr_stack_top));
+  const uint64_t idx = ThisCpuIndex();
+  if (rsp < ist1_top && rsp >= ist1_top - gIsrStackBytes && idx < kHealCpus &&
+      OrdLoad64(&gLineCpu[idx * (kLineCpuStride / 8) + kLineCpuSlot / 8]) != 0) {
+    return 1;
+  }
+  return 2;
+}
+[[noreturn]] KRAKEN_SCC_ABI void UnitTrapOnKernelStack(uint64_t idx, uint64_t, uint64_t) {
+  disable_interrupts(); KRAKEN_UNIT_STOP()
+  const uint64_t* w = gUnitTrapWords[idx];
+  SerialFrame(kSerialFrameUnitTrap, w, 4 * sizeof(uint64_t));
+  DisplayString("scc_rt_trap: vector ");
+  DisplayUint64(w[0]);
+  DisplayString(" error ");
+  DisplayUint64(w[1]);
+  DisplayString(" rip ");
+  DisplayUint64(w[2]);
+  DisplayString(" cr2 ");
+  DisplayUint64(w[3]);
+  DisplayString(" rsp ");
+  DisplayUint64(w[4]);
+  DisplayString(" (");
+  DisplayString(kUnitTrapWhere[w[5]]);
+  DisplayString("): the unit's instruction raised a CPU exception\n");
+  if (const char* where = w[0] == 14 ? StackFaultWhere(w[3]) : nullptr) {
+    DisplayString("scc_rt_trap: the address is ");
+    DisplayString(where);
+    DisplayString("\n");
+  }
+  HaltUnit();
+}
+}  // namespace
+
+[[noreturn]] void UnitTrap(uint64_t vector, uint64_t error, uint64_t rip, uint64_t cr2, uint64_t rsp) {
+  const uint64_t idx = ThisCpuIndex();
+  uint64_t* w = gUnitTrapWords[idx];
+  w[0] = vector;
+  w[1] = error;
+  w[2] = rip;
+  w[3] = cr2;
+  w[4] = rsp;
+  w[5] = UnitTrapWhere(rsp);
+  RuntimeOnKernelStack(idx, 0, 0, &UnitTrapOnKernelStack);
 }

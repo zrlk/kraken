@@ -17,7 +17,7 @@
  * HEAL_NEG=fs_colour: t18 and t19 FAIL (the thread's colour is neither the phase's nor the flip's). HEAL_NEG=open_ignored: with HEAL_FAULT=5 the slot returns.
  * LOS=1: after t21's End, hl1-hl2 on objects of the large-object space (HeapLosAlloc, HeapLosPublish), in a
  * count cycle of their own; HEAL_FAULT=15 a slot past the object's pages in its L slot, 16 a slot in a
- * Retired L slot (each slot 38's fault frame, as 6). With GC_MARKER_TEST=2, ml1-ml7 after r6 (and after
+ * Retired L slot (each slot 38's fault frame, as 6). With the marker (KRAKEN_MARKER), ml1-ml7 after r6 (and after
  * the mark probes), before m7. HEAL_NEG=heal_outside: hl1's heal faults. HEAL_NEG=no_hdr_test: ml3, ml4 FAIL.
  */
 #include "debug.h"
@@ -294,7 +294,7 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
   HealLosSelfTest(good, bad, cells);  // LOS=1: hl1-hl2
 #endif
-  KRAKEN_HEAL_MARK_SELFTEST(good, bad);  // the mark-mode heal's checks (GC_MARKER_TEST=2 with COLOURS=1)
+  KRAKEN_HEAL_MARK_SELFTEST(good, bad);  // the mark-mode heal's checks (the marker with COLOURS=1)
   Check("t0c after end the phase word is closed, its colour unchanged (rule C0)", !PhaseOpen() && PhaseGood() == good);
 
   if (gFailed == 0) {

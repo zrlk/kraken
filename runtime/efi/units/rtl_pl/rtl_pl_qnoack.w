@@ -5340,36 +5340,42 @@ restricted[fuel 8, stack 4] def wakeH(e : Ptr pub ThreadId) : Unit =
   let w = unpark t
   ret ()
 
-def setup(a : exists a. Dev[a] * Blk[a, 6, 32, rw, stride 4] * Blk[a, 2, 32, rw, stride 4] * Blk[a, 2, 8, rw, stride 1] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 8, ro] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 16, rw] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 32, rw] * Int) : (exists a. Dev[a] * Blk[a, 6, 32, rw, stride 4] * Blk[a, 2, 32, rw, stride 4] * Blk[a, 2, 8, rw, stride 1] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 8, ro] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 16, rw] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 32, rw] * Int) * Int =
+def setup(a : exists a. Dev[a] * Blk[a, 6, 32, rw, stride 4] * Blk[a, 2, 32, rw, stride 4] * Blk[a, 2, 8, rw, stride 1] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 8, ro] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 16, rw] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 32, rw] * Int) : ((exists a. Dev[a] * Blk[a, 6, 32, rw, stride 4] * Blk[a, 2, 32, rw, stride 4] * Blk[a, 2, 8, rw, stride 1] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 8, ro] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 16, rw] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 32, rw] * Int) + Unit) * Int =
+  let b = inl[Unit] a
   let z = 0
-  let «%0» = (a, z)
+  let «%0» = (b, z)
   ret «%0»
 
-def main(m : (exists a. Dev[a] * Blk[a, 6, 32, rw, stride 4] * Blk[a, 2, 32, rw, stride 4] * Blk[a, 2, 8, rw, stride 1] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 8, ro] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 16, rw] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 32, rw] * Int) * ThreadId * (exists a. (exists b. Ptr pub (Word[b, Mutex] * Ptr[b] (exists (α : {share, noOwn}). Code(Ptr pub α, Unit; restricted 8 4) * Ptr pub α) * Ptr pub ThreadId * Line[a])) * Line[a])) : Int =
-  let (pk0, dl) = m
+def main(m : ((exists a. Dev[a] * Blk[a, 6, 32, rw, stride 4] * Blk[a, 2, 32, rw, stride 4] * Blk[a, 2, 8, rw, stride 1] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 8, ro] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 16, rw] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 32, rw] * Int) + Unit) * ThreadId * (exists a. (exists b. Ptr pub (Word[b, Mutex] * Ptr[b] (exists (α : {share, noOwn}). Code(Ptr pub α, Unit; restricted 8 4) * Ptr pub α) * Ptr pub ThreadId * Line[a])) * Line[a])) : Int =
+  let (pb, dl) = m
   let (dz, lp) = dl
-  let t = current ()
-  let <l, g> = unpack lp
-  let (sp, ln) = g
-  let <r, s> = unpack sp
-  let c0 = new[ThreadId] t
-  let e = publish c0
-  let f = fnptr wakeH
-  let c = (f, e)
-  let hp = pack c at [ThreadId] : exists (α : {share, noOwn}). Code(Ptr pub α, Unit; restricted 8 4) * Ptr pub α
-  let sg = (s, ln)
-  let a2 = (sg, hp)
-  let res = rebind{r, l}(a2)
-  let zs = zero[Int]
-  let s0 = new[Int] zs
-  let stop = publish s0
-  let «%0» = nThr(())
-  let «%1» = («%0», 1)
-  let «%2» = (stop, t)
-  let «%3» = («%1», «%2»)
-  let «%4» = («%3», pk0)
-  let st = spawnAll(«%4»)
-  if st = 0 then
-    ret 0
-  else
-    tail fail(st)
+  case pb of
+  | inl pk0 =>
+    let t = current ()
+    let <l, g> = unpack lp
+    let (sp, ln) = g
+    let <r, s> = unpack sp
+    let c0 = new[ThreadId] t
+    let e = publish c0
+    let f = fnptr wakeH
+    let c = (f, e)
+    let hp = pack c at [ThreadId] : exists (α : {share, noOwn}). Code(Ptr pub α, Unit; restricted 8 4) * Ptr pub α
+    let sg = (s, ln)
+    let a2 = (sg, hp)
+    let res = rebind{r, l}(a2)
+    let zs = zero[Int]
+    let s0 = new[Int] zs
+    let stop = publish s0
+    let «%0» = nThr(())
+    let «%1» = («%0», 1)
+    let «%2» = (stop, t)
+    let «%3» = («%1», «%2»)
+    let «%4» = («%3», pk0)
+    let st = spawnAll(«%4»)
+    if st = 0 then
+      ret 0
+    else
+      tail fail(st)
+  | inr u =>
+    let c7 = 7
+    tail fail(c7)

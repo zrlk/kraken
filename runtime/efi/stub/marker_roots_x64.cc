@@ -1,9 +1,11 @@
 /*
  * Kraken EFI stub, x86-64: the marker's roots and its calls from the phase
- * layer (marker_roots_x64.h, mark_x64.h; built only in the marker's test
- * image, GC_MARKER_TEST=2).
+ * layer (marker_roots_x64.h, mark_x64.h; built only in the marker's
+ * image, KRAKEN_MARKER).
  */
 #include "marker_roots_x64.h"
+
+#include <stddef.h>  // offsetof
 
 #include "debug.h"         // PANIC, DisplayString, DisplayUint64
 #include "gcroots_x64.h"   // SccGcRootIter, SccGcRootsBegin, SccGcRootsNext
@@ -11,7 +13,9 @@
 #include "line_x64.h"      // LineSlot, LineSlotCount, LineSlotAt
 #include "mark_x64.h"      // MarkFlip, MarkCheckpoint, MarkFlipDone, MarkRound
 #include "marker_x64.h"    // MarkBitmapClear, MarkCountsOf
-#include "marktrace_x64.h" // MarkObject, MarkDrain, TraceCountsOf
+#include "markq_pool_x64.h" // MarkPoolChunks, MarkPoolGrownTotal
+#include "markq_x64.h"     // MarkAddLocal64, MarkqOpen, MarkqWorkHere, MarkqTryTerminate, MarkStatSum
+#include "marktrace_x64.h" // MarkObject, TraceCountsOf
 #include "ord_x64.h"       // OrdLoad64, OrdStore64, Xadd64, Cas64, IrqSaveCli, IrqRestore
 #include "runtime_x64.h"   // SccTcb, kSaved*, kThread*
 #include "windows_x64.h"   // kSlotWindowBase, kSlotStride, kTcbPrefix, kColourMask
@@ -23,17 +27,39 @@
 
 extern "C" uint64_t SlotWindowMark();  // ord_x64.asm (domain_x64.cc declares it the same way)
 extern uint64_t gTicksPerSecond;      // stub_x64.cc
+extern "C" uint32_t gCpuCount;        // stub_x64.cc: counted before WakeupAPs, then fixed
 
 namespace {
 
+// The root walks' counts: one line per CPU, written only by that CPU (MarkAddLocal64; a maximum by Cas64 on its
+// own line), summed on read (MarkRootCountsOf; the two maxima are the maximum over CPUs). MARKQ_STATS_CHECK=1
+// keeps the old shared words beside them, compared at the unit's end.
+struct alignas(64) RcLine {
+  MarkRootCounts c;
+};
+RcLine gRcCpu[kMaxCpus];
+MarkRootCounts& RcHere() { return gRcCpu[ThisCpuIndex()].c; }
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
 MarkRootCounts gRc;  // shared words, Xadd64 only
+#endif
 // The first refused walk, for the report (the first refuser to win gFirstRefusedTaken writes the rest).
 uint64_t gFirstRefusedTaken, gFirstRefusedSaved, gFirstRefusedPc, gFirstRefusedFlags;
 const char* gFirstRefusedWhy;
 uint64_t gMarkGen;   // the generation of the last MarkFlip (the flipper writes it; gPhaseGen's value once published)
 uint64_t gMarkTerm = 0;  // the generation whose term was reached (after MarkTryTerminate closed the queue)
 
-void Count(uint64_t MarkRootCounts::*f) { Xadd64(&(gRc.*f), 1); }
+void Count(uint64_t MarkRootCounts::*f) {
+  MarkAddLocal64(&(RcHere().*f), 1);
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
+  Xadd64(&(gRc.*f), 1);
+#endif
+}
+// The sum of one count over every started CPU, one load per word.
+uint64_t RcSum(uint64_t MarkRootCounts::*f) {
+  uint64_t t = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) t += OrdLoad64(&(gRcCpu[c].c.*f));
+  return t;
+}
 #if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 20  // MARKER_NEG=young_marked: an open term's rounds, shown
 // At every power-of-two count of failed rounds (1, 2, 4, ...) of an open term: a term that never closes still shows
 // how far it got, and how many young objects were skipped (0 here: the young test is off).
@@ -164,17 +190,6 @@ bool InMorestackCall(uint64_t pc) {
   return pc == u.ms_start + 15 || pc == u.ms_ret - 1;
 }
 
-// MarkDrain until it reports the queue empty; false = another drainer, which
-// never runs here (only MarkFlipDone drains): a 1 s bound, then PANIC.
-void DrainAll() {
-  const uint64_t bound = rdtsc() + gTicksPerSecond;
-  while (!MarkDrain()) {
-    Count(&MarkRootCounts::drains_busy);
-    if (rdtsc() > bound) PANIC("marker: another drainer held the queue for a second");
-    __asm__ volatile("pause");
-  }
-}
-
 // The heal's counted pushes since its cycle opened (HealCountsNow().pushes + .overflow, heal_x64.h):
 // monotone while the cycle stays open, so the termination loop compares two reads (s, e) of
 // the same sum: a delta, never an absolute count. 0 without the heal's mark mode.
@@ -289,7 +304,10 @@ void MarkStoppedWalk(uint64_t gen) {
     KRAKEN_MARK_NEG18_SKIP(t, gen) MarkThreadRoots(t); KRAKEN_NE_STEP_WALK(t, gen, 1)  // a refusal is counted; MarkReport PANICs on it
     if (!StoppedNow(t)) PANIC("marker: a claimed thread ran during its walk");
     OrdStore64(&t->ckpt, gen);  // release: a dispatch may run t now
-    Max(&gRc.max_masked_ticks, rdtsc() - t0);
+    Max(&RcHere().max_masked_ticks, rdtsc() - t0);
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
+    Max(&gRc.max_masked_ticks, RcHere().max_masked_ticks);
+#endif
 #if !defined(KRAKEN_MARKER_NEG) || KRAKEN_MARKER_NEG != 3
     IrqRestore(fl);
 #endif
@@ -347,7 +365,7 @@ void MarkKernelRoots() {
 #endif
     KRAKEN_MARK_HEAL_LINE_ENV(s->closure, code, env)  // marked, then recoloured
   }
-  KRAKEN_DOM_PUB_TEST_ROOTS();
+  KRAKEN_DOM_PUB_TEST_ROOTS(); KRAKEN_MARKQ_TEST_ROOTS()
   KRAKEN_LINE_ENV_WALKED()
 }
 
@@ -373,11 +391,11 @@ void MarkScanWait(const SccTcb* t, bool pending, uint64_t seen, uint64_t gen) {
 }
 
 void MarkFlip(uint64_t gen) {
-  MarkQueueOpen();  // PANICs if a push outlived the last term
+  MarkqOpen(gen);  // PANICs if a task outlived the last term
   OrdStore64(&gMarkGen, gen);
   MarkBitmapClear();
   KRAKEN_MARK_HEAL_FLIP(gen)  // the heal's rollover, the bitmap bound, PhasePublish (marker_heal_x64.cc)
-  Count(&MarkRootCounts::flips);
+  Count(&MarkRootCounts::flips); KRAKEN_FLIP_LINE(gen)
   KRAKEN_MARK_TW_TIME_ROUND_A(MarkColourClamp(gen)) KRAKEN_RECLAIM_SNAPSHOT(gen)  // round A, before PhaseFlip publishes gen; then the candidates
   MarkKernelRoots(); KRAKEN_NE_STEP_FLIP(gen)
 }
@@ -402,17 +420,18 @@ void MarkFlipDone(uint64_t gen) {
   MarkKernelRoots(); KRAKEN_NE_STEP_FLIP_DONE(gen)
   uint64_t r = 0, pending = 0;
   for (;; ++r) {
-    const uint64_t p0 = OrdLoad64(&gRc.pending_after);  // cumulative over flips: this walk's own count
+    const uint64_t p0 = RcSum(&MarkRootCounts::pending_after);  // cumulative over flips: this walk's own count
     MarkStoppedWalk(gen);  // re-run each round: claims threads spawned since the last walk
-    pending = OrdLoad64(&gRc.pending_after) - p0;
-    DrainAll();
+    pending = RcSum(&MarkRootCounts::pending_after) - p0;
+    MarkqScanOpen(gen);  // after the first stopped walk: the workers scan from here (mark_x64.h, the scan order)
+    MarkqWorkHere();
     const uint64_t s = TraceCountsOf().queued + HealPushes();
     MarkColourRound();  // every CPU: its TAMS if pending, and the flush barrier (O-a)
     KRAKEN_MARK_HEAL_LOG_DRAIN()  // every CPU's heal log and grey bits, via MarkEnqueueMarked; empty here
-    DrainAll();
+    MarkqWorkHere();
 #if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 6  // MARKER_NEG=term_one_round: stop after one round
     (void)s;
-    if (MarkTryTerminate(TraceCountsOf().queued + HealPushes(), HealPushes(), false)) break;
+    if (MarkqTryTerminate(gen, TraceCountsOf().queued + HealPushes(), HealPushes(), false)) break;
 #else
     // A thread still pending after this round's walk (preempted off a safe point, or running) holds roots
     // not yet walked: it is walked at its next dispatch (PhaseDispatch), so the term waits for it, as for
@@ -420,7 +439,7 @@ void MarkFlipDone(uint64_t gen) {
     // flipper running this loop is a kernel thread, preemptible here (thread_x64.cc :701 refuses a preempt
     // only for unit code in the kernel image, no save area or a held lock), so a pending thread on the
     // flipper's own CPU still gets its dispatch.
-    if (MarkTryTerminate(s, HealPushes(), pending != 0 || OrdLoad64(&gMarkOpenFrontiers) != 0)) break;
+    if (MarkqTryTerminate(gen, s, HealPushes(), pending != 0 || OrdLoad64(&gMarkOpenFrontiers) != 0)) break;
 #endif
     // No bound on the rounds: with young objects never marked (MarkObject's young test, marktrace_x64.h),
     // every push this loop counts is the first mark of an object that existed at `h1c`, or a heal push
@@ -428,9 +447,13 @@ void MarkFlipDone(uint64_t gen) {
     // thread holds a round open only until its next dispatch walks it.
     KRAKEN_MARK_TERM_ROUNDS_NOW(r + 1)
   }
-  OrdStore64(&gMarkTerm, gen);  // MarkCheckpoint's late test (the queue is closed already)
-  KRAKEN_MARK_HEAL_TERM(gen)
-  Max(&gRc.max_term_rounds, r + 1); KRAKEN_MARK_TW_TIME_ROUNDS(r + 1)
+  OrdStore64(&gMarkTerm, gen);  // MarkCheckpoint's late test (the close committed already)
+  MarkqTermEnd(gen);  // flags left, the spares back, the pool's line
+  KRAKEN_MARK_HEAL_TERM(gen) KRAKEN_MARKQ_TEST_TERM(gen)  // after the publication
+  Max(&RcHere().max_term_rounds, r + 1); KRAKEN_MARK_TW_TIME_ROUNDS(r + 1)
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
+  Max(&gRc.max_term_rounds, r + 1);
+#endif
   if (pending != 0) PANIC("marker: a thread was still pending after the last walk before the term");
   if (!MarkTamsAll(gen)) PANIC("marker: a joined CPU has no TAMS after the termination round"); KRAKEN_MARK_HEAL_TW(gen) KRAKEN_MARK_CENSUS(gen) KRAKEN_CC_TERM(gen) KRAKEN_NE_STEP_TERM(gen)
 }
@@ -438,6 +461,14 @@ void MarkFlipDone(uint64_t gen) {
 void MarkRound(Cpu& c) { (void)c; }
 
 void MarkReport() {
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
+  {  // the unit's end: nothing marks, heals or runs
+    const uint64_t k = MarkStatsCheck() + MarkRootStatsCheck();
+    DisplayString("markq stats: checked at unit end, equal (");
+    DisplayUint64(k);
+    DisplayString(" counters)\n");
+  }
+#endif
   const MarkRootCounts r = MarkRootCountsOf();
   const MarkCounts m = MarkCountsOf();
   const TraceCounts q = TraceCountsOf();
@@ -477,18 +508,36 @@ void MarkReport() {
   DisplayUint64(r.vectors_refused);
   DisplayString(", routine args ");
   DisplayUint64(r.routine_args);
-  DisplayString(", busy drains ");
-  DisplayUint64(r.drains_busy);
   DisplayString("; marked ");
   DisplayUint64(m.marked);
   DisplayString(", live bytes ");
   DisplayUint64(m.live_bytes);
+  DisplayString(", pushed ");
+  DisplayUint64(q.queued);
   DisplayString(", scanned ");
   DisplayUint64(q.scanned);
-  DisplayString(", overflows ");  // pushes lost on a full queue, and the Rescans that repaired them
-  DisplayUint64(q.overflows);
-  DisplayString(", rescans ");
-  DisplayUint64(q.rescans);
+  DisplayString(", steals ");  // taken / CAS lost
+  DisplayUint64(MarkStatSum(kMsSteals));
+  DisplayString("/");
+  DisplayUint64(MarkStatSum(kMsStealFails));
+  DisplayString(", spills ");
+  DisplayUint64(MarkStatSum(kMsSpills));
+  DisplayString(", refills ");
+  DisplayUint64(MarkStatSum(kMsRefills));
+  DisplayString(", pool chunks ");
+  DisplayUint64(MarkPoolChunks());
+  DisplayString(" (grown ");
+  DisplayUint64(MarkPoolGrownTotal());
+  DisplayString(" frames), slices ");
+  DisplayUint64(MarkStatSum(kMsSlices));
+  DisplayString(", max task words ");
+  DisplayUint64(MarkStatMaxOf(kMsMaxTaskWords));
+  DisplayString(", backstop objs ");
+  DisplayUint64(MarkStatSum(kMsBackstopObjs));
+  DisplayString(" groups ");
+  DisplayUint64(MarkStatSum(kMsBackstopGroups));
+  DisplayString(", buffer backstop ");
+  DisplayUint64(MarkStatSum(kMsBufBackstop));
   DisplayString("\n");
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   DisplayString("marker line envs: first marks ");
@@ -551,12 +600,36 @@ void MarkReport() {
 }
 
 MarkRootCounts MarkRootCountsOf() {
-  MarkRootCounts c;
-  const uint64_t* src = reinterpret_cast<const uint64_t*>(&gRc);
+  MarkRootCounts c = {};
   uint64_t* dst = reinterpret_cast<uint64_t*>(&c);
-  for (uint64_t i = 0; i < sizeof(c) / 8; ++i) dst[i] = OrdLoad64(src + i);
+  constexpr uint64_t kMaxMasked = offsetof(MarkRootCounts, max_masked_ticks) / 8;
+  constexpr uint64_t kMaxRounds = offsetof(MarkRootCounts, max_term_rounds) / 8;
+  for (uint32_t cpu = 0; cpu < gCpuCount; ++cpu) {
+    const uint64_t* src = reinterpret_cast<const uint64_t*>(&gRcCpu[cpu].c);
+    for (uint64_t i = 0; i < sizeof(c) / 8; ++i) {
+      const uint64_t v = OrdLoad64(src + i);
+      if (i == kMaxMasked || i == kMaxRounds) {
+        if (v > dst[i]) dst[i] = v;
+      } else {
+        dst[i] += v;
+      }
+    }
+  }
   return c;
 }
+
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
+// MARKQ_STATS_CHECK=1, at the unit's end: every root count's sum (the maxima's maximum) equals its shared word.
+uint64_t MarkRootStatsCheck() {
+  const MarkRootCounts c = MarkRootCountsOf();
+  const uint64_t* a = reinterpret_cast<const uint64_t*>(&c);
+  const uint64_t* g = reinterpret_cast<const uint64_t*>(&gRc);
+  for (uint64_t i = 0; i < sizeof(c) / 8; ++i) {
+    if (a[i] != OrdLoad64(g + i)) PANIC("markq: stats differ: a root count");
+  }
+  return sizeof(c) / 8;
+}
+#endif
 
 #if (defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS == 2) || \
     (defined(KRAKEN_LINE_ENV_SELFTEST) && KRAKEN_LINE_ENV_SELFTEST)
@@ -615,12 +688,17 @@ void MarkTamsGapReport() {
 #ifndef KRAKEN_MARKER_NEG18_GEN
 #define KRAKEN_MARKER_NEG18_GEN 0  // build.sh MARKER_NEG18_GEN: 0 = the run's first claim
 #endif
+#ifndef KRAKEN_MARKER_NEG18_RUN
+#define KRAKEN_MARKER_NEG18_RUN 0  // build.sh MARKER_NEG18_RUN=1: the highest run head, not the lowest block
+#endif
 namespace {
 uint64_t gNeg18Done, gNeg18Gen, gNeg18Tcb, gNeg18Roots, gNeg18Base, gNeg18Tested;
 
 // t's root words read only (nothing marked, recoloured or counted): the lowest base in a kRegAllocated
 // group (the longest-held, e.g. retain's chain from main), else 0; *n = the heap roots seen. A refused
-// walk reads as none (the real walk counts and reports it).
+// walk reads as none (the real walk counts and reports it). With MARKER_NEG18_RUN, the highest base in a
+// kRegRunHead group instead: runs are placed from S's high end down (heap_x64.h), so before any release it
+// is the first run t allocated (hello's first held buffer).
 uint64_t Neg18AllocatedRoot(const SccTcb* t, uint64_t* n) {
   *n = 0;
   SccGcThreadRegs regs = {};
@@ -637,7 +715,11 @@ uint64_t Neg18AllocatedRoot(const SccTcb* t, uint64_t* n) {
     const uint64_t v = *loc.where;
     const uint64_t b = (v >> 47) == 0 ? v & ~kColourMask : v;
     ++*n;
-    if (b >= lo && b < hi && (found == 0 || b < found) && HeapRegionState(b) == kRegAllocated) found = b;
+    if (KRAKEN_MARKER_NEG18_RUN) {
+      if (b >= lo && b < hi && b > found && HeapRegionState(b) == kRegRunHead) found = b;
+    } else if (b >= lo && b < hi && (found == 0 || b < found) && HeapRegionState(b) == kRegAllocated) {
+      found = b;
+    }
   }
   return found;
 }

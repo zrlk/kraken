@@ -5,7 +5,7 @@
 
 #include "debug.h"
 #include "devmem_x64.h"   // DevMemPoolRange
-#include "dom_ord_x64.h"  // DomCas128
+#include "ord_x64.h"  // Cas128
 #include "stub.h"         // memset
 #include "windows_x64.h"  // kColourMask
 #include "x64.h"          // Load16
@@ -229,7 +229,8 @@ DomRecord* NameEdge(uint64_t name) {
 // 4c: null the heap cell whose granule is g (target at [g], name at [g + 8]) if it still holds
 // the pair just read.
 void Release(uint64_t g, uint64_t name, uint64_t target) {
-  bool ok = DomCas128(reinterpret_cast<void*>(g), target, name, 0, 0) != 0;
+  const Cas128Old was = Cas128(reinterpret_cast<void*>(g), target, name, 0, 0);
+  bool ok = was.lo == target && was.hi == name;
   if (ok) {
     ++gSt.released;
   } else {

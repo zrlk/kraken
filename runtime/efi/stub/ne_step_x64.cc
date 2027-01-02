@@ -15,8 +15,8 @@
  *   (after its kernel roots; before the stopped sweep and the first drain), and after the term. At each it prints
  *   what the actor's gates and walks recorded since the last point, then runs the row's steps for that point and
  *   generation:
- *   - a scan of a cell: MarkObjectUnder under the actor's walk record, then MarkDrain until the queue is empty (no
- *     other drainer runs while the flipper is here: DrainAll is MarkFlipDone's only);
+ *   - a scan of a cell: MarkObjectUnder under the actor's walk record, then MarkDrainHere until no mark task is
+ *     outstanding (the flipper scans beside the workers, whether or not the cycle's scan is open);
  *   - a release of (1, k), then a bounded wait (NE_STEP_WAIT_MS) for gate k + 1, then the actor's roots and frame
  *     pairs there (the walk that follows reads that frame);
  *   - a registration of the actor's cells: a read-only walk of its roots (MarkRegsOf, SccGcRootsBeginPairs) keeping
@@ -59,7 +59,8 @@
 #include "mark_x64.h"          // MarkHealColourOf, MarkCycleGen
 #include "marker_dom_x64.h"    // MarkDomThreadRec
 #include "marker_roots_x64.h"  // MarkRegsOf
-#include "marktrace_x64.h"     // MarkObjectUnder, MarkDrain
+#include "markq_x64.h"         // MarkDrainHere
+#include "marktrace_x64.h"     // MarkObjectUnder
 #include "ord_x64.h"           // OrdLoad64, OrdStore64, Xadd64
 #include "runtime_x64.h"       // SccTcb, kSavedAtCall, SccRtPark
 #include "smp_ord_x64.h"       // ThreadUnparkTcb, SpawnInit
@@ -367,15 +368,8 @@ bool Wait(uint64_t k) {
 
 void Scan(uint64_t c, uint64_t gen) {
   const TraceResult r = MarkObjectUnder(c, MarkDomThreadRec(gActor));
-  const uint64_t bound = rdtsc() + gTicksPerSecond;
-  bool drained = true;
-  while (!MarkDrain()) {
-    if (rdtsc() > bound) {
-      drained = false;
-      break;
-    }
-    __asm__ volatile("pause");
-  }
+  MarkDrainHere();  // the flipper scans beside the workers until no task is outstanding
+  const bool drained = true;
   Str("ne step: scan ");
   Num(c);
   Str(" gen ");

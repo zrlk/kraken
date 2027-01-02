@@ -117,12 +117,12 @@ DomKPair DomKMine(SccTcb* self, uint64_t p);
    NO-BUILD (kDomRefused), n != 0 (reserve-at-entry, deferred: kDomRefused,
    the full 64-bit word), h is not a handle (kDomRefused), D is not ALIVE
    (kDomRDying) or the chain is full (kDomBuildMax deep: kDomNoSpace).
-   Otherwise: push D's name, then ACTING := D (release), then K4's repoint
-   (the allowance back to its record, the charge record := D).
+   Otherwise: push D's name, then ACTING := D (release); K4's next refill
+   charges D (it reads the charge domain there).
    exit(h, p): {D's name, p}, or {0, 0} for `else`. h must decode to the
    chain top; a mismatch, depth 0 or a refused word: `else`, and the chain
-   is reset (depth 0, ACTING := 0, repointed to HOME). Else pop, ACTING :=
-   the next entry or 0 (release), repoint, then ONE acquire load of D's
+   is reset (depth 0, ACTING := 0: HOME). Else pop, ACTING :=
+   the next entry or 0 (release), then ONE acquire load of D's
    state: not ALIVE, or p = 0 (f's failure, E8): {0, 0}. No allocation,
    park or safepoint in exit. */
 DomKRes DomKBuildEnter(SccTcb* self, uint64_t h, uint64_t n);
@@ -136,11 +136,12 @@ DomKRes DomKNoBuild(SccTcb* self);
    zeroed its chain); the chain reset at thread exit (counted as an
    unbalanced build when depth > 0). */
 uint32_t DomBuildDepth(SccTcb* t);
+bool DomBuildNoBuild(SccTcb* t);  // the NO-BUILD bit (the domain wait's class count)
 uint64_t DomBuildTop(SccTcb* t);
 void DomBuildInherit(SccTcb* t, SccTcb* spawner);
 void DomBuildThreadExit(SccTcb* t);
-/* K10b-2a: a refused refill of self (the heap
-   abort follows, interim until K10b-2b's wait and U-8). Inside a build it
+/* A refused refill of self (the heap
+   abort follows). Inside a build it
    is counted: ACTING ALIVE, D's own brake ("build brakes"); ACTING not
    ALIVE, the refill was HOME's ("HOME's"). Outside a build: nothing. */
 void DomBuildBrake(SccTcb* self);

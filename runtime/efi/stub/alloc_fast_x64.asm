@@ -40,8 +40,8 @@
 %endif
 
 ; SccRtAllocFast(h: rdi, k: rsi, u: rdx) -> rax, System V: scc_rt_alloc
-; (slot 0) in images without DOMAINS, and with DOMAINS under ALLOC_FAST_COLOURS=1 (runtime_x64.h,
-; dom_alloc_x64.h). The same object as the
+; (slot 0) with neither COLOURS nor DOMAINS, or with COLOURS=1 except in the test images that keep SccRtAlloc
+; (GC_VERIFY, SCHED_DRIVE, ALLOC_SELFTEST; build.sh, runtime_x64.h, dom_alloc_x64.h). The same object as the
 ; C++ SccRtAlloc (runtime_x64.cc), in its usual case, with no call: k below
 ; 2^kHeaderLenBits, u below 2^59 (so 16u fits), bytes = (8 (1 + k (n + m))
 ; + 15) & ~15 at most 16u (u is the contract's check only), and bytes within
@@ -62,8 +62,8 @@
 ; ALLOC_PLACE_COUNT's report adds, a test build). Changes only
 ; rax, rcx, rdi, rsi, r8-r11 (caller-saved).
 SccRtAllocFast:
-%ifdef KRAKEN_ALLOC_FAST_COLOURS_NEG
-  jmp .slow                 ; ALLOC_FAST_COLOURS_NEG=slow (a test build): every object goes to SccRtAlloc
+%ifdef KRAKEN_ALLOC_FAST_NEG_SLOW
+  jmp .slow                 ; ALLOC_FAST_NEG=slow (a test build): every object goes to SccRtAlloc
 %endif
   cmp rsi, 10000000h        ; k >= 2^28 (kHeaderLenBits)
   jae .slow
@@ -106,7 +106,7 @@ SccRtAllocFast:
   cmp rax, r11              ; bytes past the limit: SccRtAlloc (the next block, a refill, or the heap abort)
   ja .slow
 %ifdef KRAKEN_ALLOC_FAST_DOM_WIDE
-  mov ecx, 4000             ; ALLOC_FAST_COLOURS_NEG=dom_wide (a test build): a wide window (Q-POS/Q-NEG)
+  mov ecx, 4000             ; ALLOC_FAST_NEG=dom_wide (a test build): a wide window (Q-POS/Q-NEG)
 .wide:
   pause
   dec ecx
@@ -145,8 +145,8 @@ SccRtAllocFast:
   or rsi, rdi
   mov [r10 + r9], rsi
   lea rax, [r10 + r9 + 8]
-%ifdef KRAKEN_ALLOC_FAST_COLOURS
-  ; ALLOC_FAST_COLOURS=1 (COLOURS=1): the colour at birth, as SccRtAlloc's KRAKEN_COLOUR_BIRTH:
+%ifdef KRAKEN_COLOUR_ALLOC_FAST
+  ; COLOURS=1: the colour at birth, as SccRtAlloc's KRAKEN_COLOUR_BIRTH:
   ; GoodColourOf(%fs:30h, the running thread's bad mask) = mask ? ~mask & kColourMask : 0. The
   ; thread is not switched here (a kernel-image rip on the kernel stack), so the mask is the one
   ; SccRtAlloc would read. r8, r9 and rcx are free after the header store.

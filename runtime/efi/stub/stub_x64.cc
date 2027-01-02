@@ -1743,7 +1743,7 @@ uint64_t trips = 0;
 extern "C" const uint64_t gIsrStackBytes;  // below
 extern "C" [[noreturn]] void TrapStub(uint64_t vector, uint64_t error, uint64_t rip,
                                       uint64_t cr2, uint64_t rsp) {
-  disable_interrupts(); KRAKEN_TRAP_STOP_CLAIM(vector, error, rip, cr2, rsp)
+  disable_interrupts(); KRAKEN_TRAP_STOP_CLAIM(vector, error, rip, cr2, rsp) KRAKEN_UNIT_TRAP_ROUTE(vector, error, rip, cr2, rsp)
   uint64_t payload[4] = {vector, error, rip, cr2};
   SerialFrame(kSerialFrameTrap, payload, sizeof payload);
   DisplayString("cpu exception: vector ");
@@ -2334,7 +2334,7 @@ void SetupStacksAndTables(Cpu& cpu) {
   };
   cpu.isr_stack_top = interrupt_stack(kIsrStackPages);
   uint64_t small_isr_stack_tops[4];  // IST 2-5: NMI, #DF, #MC, the other exceptions
-  for (auto& top : small_isr_stack_tops) top = interrupt_stack(kIsrSmallStackPages);
+  for (auto& top : small_isr_stack_tops) top = interrupt_stack(kIsrSmallStackPages); gExceptionIstTop[cpu.index] = kExceptionIst == 1 ? cpu.isr_stack_top : small_isr_stack_tops[kExceptionIst - 2];  // TrapStub's frame read (below)
 
   auto table_page = AllocateVirtualAddress(1);
   auto table_phy = BootCarvePages(1);
@@ -2904,6 +2904,8 @@ static uint64_t DeviceLineCensus() {
 
 void Handoff() {
   memset(&gCpus, 0, sizeof(gCpus));
+  // Every CPU's mask word before any CPU runs a thread or takes an interrupt (x64.h, Cpu::bad_mask).
+  for (Cpu& c : gCpus) c.bad_mask = kInitialBadMask;
   // gs names the boot CPU's record from here (CpuEntryPoint sets it again):
   // the frame allocator's op counts are per CPU by gs (stat_x64.h), and the
   // boot carve (BootCarvePages) takes frames before CpuEntryPoint runs.
@@ -2958,7 +2960,7 @@ void Handoff() {
   _wbinvd();
   ConfigureBspLapic();
   SetupCommonTables();
-  SetupApLapics(); KRAKEN_BUMP_CPU_CHECK() SetupHeap(); KRAKEN_LINE_CPUS_SETUP() BootCarveReport();
+  SetupApLapics(); KRAKEN_BUMP_CPU_CHECK() SetupHeap(); LineSlotsHeapCheck(); KRAKEN_LINE_CPUS_SETUP() BootCarveReport();
   MirrorSelfTest(HeapSBase());
   LowerBumpSelfTest();
   FinishCommonTables();
@@ -3151,7 +3153,7 @@ extern "C" void CpuEntryPoint(Cpu* self) {
 #if defined(KRAKEN_END_HOLD_TEST) && KRAKEN_END_HOLD_TEST >= 3
     KRAKEN_END_HOLD_TEST_AP()  // END_HOLD_TEST=3/4: CPU 1 holds the IOMMU's lock across the unit's end
 #endif
-    KRAKEN_LINE_STOP_TEST_AP() CheckRamTypes(self->index, false); KRAKEN_SMP_AP_JOIN(self) } else {
+    KRAKEN_LINE_STOP_TEST_AP() KRAKEN_MARKQ_SELFTEST_AP(); CheckRamTypes(self->index, false); KRAKEN_SMP_AP_JOIN(self) } else {
     //SV(&self);
     //bfi::DisplayString(">>>>>>>> bsp entry point <<<<<<<<<");
     DisplayString("BSP entry point\n");
@@ -3216,7 +3218,7 @@ extern "C" void CpuEntryPoint(Cpu* self) {
 #endif
     // The device table and its lend modes are fixed before the unit's
     // first instruction (devmem_x64.h).
-    DevMemSeal(); D2ForgeRun(); KRAKEN_ALLOC_SELFTEST_RUN(); GFXFLIP_RUN(); ZeroersStartHere(); KRAKEN_PHASE_START()  // phase_x64.h: PHASE_SELFTEST's flipper
+    DevMemSeal(); D2ForgeRun(); KRAKEN_ALLOC_SELFTEST_RUN(); GFXFLIP_RUN(); ZeroersStartHere(); KRAKEN_MARK_WORKERS_START() KRAKEN_PHASE_START()  // phase_x64.h: PHASE_SELFTEST's flipper
 #if KRAKEN_PARK_TEST_TICKS
     gParkTestThread = tcb; KRAKEN_DT_LINE_SETUP(self->index, tcb)
 #endif
@@ -3249,7 +3251,7 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     void SccGcBpInstall();  // gcmark_x64.h (C linkage, as here): GC_VERIFY_BP
     SccGcBpInstall();
 #endif
-    KRAKEN_SMP_BARRIER() EnterThread(tcb);
+    KRAKEN_MARKQ_SELFTEST_RUN(static_cast<uint32_t>(gAwakeCpus) - 1); KRAKEN_SMP_BARRIER() EnterThread(tcb);
   }
 }
 
@@ -3865,4 +3867,39 @@ void HeapzEnd() {
   }
   WaitMsec(2000);
 }
+#endif
+
+// Unit traps (runtime_x64.h): the unit-trap test and the frame's cs.
+uint64_t gExceptionIstTop[kMaxCpus];
+bool UnitTrapIs(uint64_t vector, uint64_t rip, uint64_t cs) {
+  // NMI (2), #DF (8) and #MC (18) are never the unit's, whatever IST they arrive on.
+  if (vector >= 32 || vector == 2 || vector == 8 || vector == 18) return false;
+  const bool unit = SccPcInUnitCode(rip) || ((vector == 1 || vector == 3) && SccPcInUnitCode(rip - 1));
+  return unit && cs == 0x08;
+}
+uint64_t TrapFrameCs(uint64_t rip) {
+  // The CPU's frame at the exception IST's top: ss, rsp, rflags, cs, rip (isr_stub read rip at top - 40).
+  const uint64_t top = gExceptionIstTop[ThisCpuIndex()];
+  if (top == 0 || *reinterpret_cast<const uint64_t*>(top - 40) != rip) return 0;
+  return *reinterpret_cast<const uint64_t*>(top - 32);
+}
+uint64_t UnitTrapCr2() {
+  uint64_t v;
+  __asm__ volatile("movq %%cr2, %0" : "=r"(v));
+  return v;
+}
+
+#if (defined(KRAKEN_UNIT_TRAP_LATE) && KRAKEN_UNIT_TRAP_LATE) || \
+    (defined(KRAKEN_UNIT_TRAP_LINE) && KRAKEN_UNIT_TRAP_LINE) || (defined(KRAKEN_UNIT_TRAP_STK) && KRAKEN_UNIT_TRAP_STK)
+/* UNIT_TRAP_LATE, UNIT_TRAP_LINE and UNIT_TRAP_STK (build.sh, test knobs): the first `ud2` (0f 0b), or the first `push
+   rbp` (55), in the unit's text (runtime_x64.h: the late, line and stack unit traps). 0 if there is none. */
+static uint64_t UnitTrapFind(uint8_t b0, bool two, uint8_t b1) {
+  for (uint64_t p = gRawUnitCode.code_lo; p + 1 < gRawUnitCode.code_hi; ++p) {
+    const uint8_t* b = reinterpret_cast<const uint8_t*>(p);
+    if (b[0] == b0 && (!two || b[1] == b1)) return p;
+  }
+  return 0;
+}
+uint64_t UnitTrapUd2() { return UnitTrapFind(0x0f, true, 0x0b); }
+uint64_t UnitTrapPushRbp() { return UnitTrapFind(0x55, false, 0); }
 #endif

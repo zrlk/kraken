@@ -30,10 +30,10 @@ mkdir -p "$L"
 ALL=(K1 K2 N3 KL0 KL0s NL1 NL2)
 ROWS=("$@")
 [ ${#ROWS[@]} -gt 0 ] || ROWS=("${ALL[@]}")
-DAT="DOMAINS=1 HELD_STACK_CAP=131072 COLOURS=1 GC_MARKER_TEST=2 PHASE_HS=1 PHASE_SELFTEST=1 DRIVE_POLICY=always"
+DAT="DOMAINS=1 HELD_STACK_CAP=131072 COLOURS=1 GC_MARKER=1 PHASE_HS=1 PHASE_SELFTEST=1 DRIVE_POLICY=always"
 DAT+=" PHASE_FLIPS=2000 PHASE_FLIP_US=100 LVB_RAW_TEST=1 HEAP_MB=32 GC_VERIFY=1 GC_RECLAIM_TEST=1"
 DAT+=" GC_VERIFY_ALLTHREADS=2 GC_VERIFY_EVERY=1000"
-F="--domains --drive --phase --colours --lvb-raw-test --gc-marker-image --gc-verify --reclaim --phase-flips 2000"
+F="--domains --drive --phase --colours --lvb-raw-test --marker-image --gc-verify --reclaim --phase-flips 2000"
 F+=" --phase-flip-us 100 --smp 4 --unit-out '' --allthreads 2 --unit-end exit:3 --wait 1400"
 # row | unit | build knob | qemu_smoke.py flag | the row that must read MET first
 spec() {

@@ -211,7 +211,7 @@ const DomRecord* HealTestRecordOfName(uint64_t w);
 bool HealTestDeadAtStart(const DomRecord* r, uint64_t start);
 #endif
 
-/* The mark mode (KRAKEN_HEAL_MARK: GC_MARKER_TEST=2 with COLOURS=1, build.sh): the mark-mode push,
+/* The mark mode (KRAKEN_HEAL_MARK: the marker, GC_MARKER=1 or GC_MARKER_TEST=2, with COLOURS=1, build.sh): the push,
    with or without DOMAINS. Every other image: Push's count line and Begin's refusal as were (with
    DOMAINS: no set, so count mode only). */
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK

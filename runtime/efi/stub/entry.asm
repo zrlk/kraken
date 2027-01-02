@@ -344,7 +344,7 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
 ; an offset. Bisects on restart for i, the last entry with restart_i <= rip
 ; (the loader's order, commit_i <= restart_{i+1}, makes it the only entry
 ; that can hold the rip). A window (kind 0) or an allocation block (kind 1,
-; every interrupt entry) with start_i <= rip < commit_i is rewound: the
+; at every interrupt entry) with start_i <= rip < commit_i is rewound: the
 ; frame's rip := restart_i, unless the rip is restart_i itself (a kind-1
 ; block's restart may equal its start), which is at the restart point. A
 ; kind-1 rip in (restart_i, commit_i) past start_i is counted (rseq_k1). With

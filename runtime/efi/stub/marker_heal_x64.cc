@@ -1,7 +1,7 @@
 /*
- * Kraken EFI stub, x86-64: the marker's wiring to the heal's mark mode (mark_x64.h; built only in
- * the marker's test image with the E11 bridge: GC_MARKER_TEST=2, COLOURS=1, DOMAINS=0, build.sh
- * KRAKEN_HEAL_MARK). Untrusted, test-image code: it calls heal_mark_x64.h's entries, which check
+ * Kraken EFI stub, x86-64: the marker's wiring to the heal's mark mode (mark_x64.h; built in every marker
+ * image with COLOURS=1: GC_MARKER=1 with DOMAINS, or the test image GC_MARKER_TEST=2 with the E11 bridge;
+ * build.sh KRAKEN_HEAL_MARK). Untrusted code: it calls heal_mark_x64.h's entries, which check
  * their own preconditions, and writes no word heal_mark_x64.cc owns.
  *
  * Colours: generation g marks under MarkHealColourOf(g) = bit 44 + (g mod 3), so g = 0 is the boot
@@ -363,7 +363,7 @@ void MarkHealTerm(uint64_t gen) { KRAKEN_MARK_TW_TIME_TERM()
   Census(gen);
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   MarkDomPublish(gen);  // the generation's charges: flushed, copied and zeroed, published when EXACT
-  DomCycleEnd();  // gen's domain cycle: every walk and scan of it is done (the queue is closed)
+  DomReturnCarves(KRAKEN_MARK_DOM_WALK_TAG(gen)); DomCycleEnd();  // carves of dead records back; then gen's domain cycle: every walk and scan of it is done (the queue is closed)
 #endif
 }
 
@@ -527,7 +527,7 @@ void MarkHealReportStale() {
 }
 
 #if defined(KRAKEN_GC_VERIFY) && KRAKEN_GC_VERIFY && defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS
-uint64_t PhaseGenLoad();  // phase_x64.cc: gPhaseGen (GC_MARKER_TEST=2, PHASE_HS)
+uint64_t PhaseGenLoad();  // phase_x64.cc: gPhaseGen (KRAKEN_MARKER, PHASE_HS)
 // Rule BD5 at a dispatch under the lazy handshake (debug.h KRAKEN_BD5_BAD; colours_x64.cc), after
 // PhaseDispatch flipped t and MarkHealDispatch set its mask for its generation (thread_x64.cc Resume:
 // KRAKEN_PHASE_DISPATCH before KRAKEN_COLOUR_BD5): t's good colour is its own generation's, that

@@ -20,6 +20,16 @@
 void ZeroResume(SccTcb* t);      // the zero wait's resume, before park's take of the permit (below)
 void ZeroPermitBack(SccTcb* t);  // and after it
 
+// The heap allowance at a switch and before the idle wait (heap_budget_x64.h):
+// in an image with rounds nothing is given back here (HeapBudgetRound returns
+// every CPU's allowance before a heap refusal); without rounds this CPU's goes
+// back here, so that none is held by a CPU that stops allocating.
+#if KRAKEN_SMP_ROUNDS
+#define KRAKEN_HEAP_SWITCH_GIVE_BACK()
+#else
+#define KRAKEN_HEAP_SWITCH_GIVE_BACK() HeapBudgetGiveBack();
+#endif
+
 extern Cpu gCpus[kMaxCpus];                       // stub_x64.cc
 extern "C" void RuntimeEnterThread();            // runtime.asm
 [[noreturn]] KRAKEN_SCC_ABI void SccRtExitProcess(uint64_t status);  // runtime_x64.cc
@@ -121,7 +131,7 @@ SccTcb*& BoundLink(SccTcb* t, BoundWord w) { return *reinterpret_cast<SccTcb**>(
 uint64_t& BoundFlags(SccTcb* t) { return t->kernel_spare[kBoundFlags]; }
 
 static_assert(offsetof(Cpu, slice_end) == 136 && offsetof(Cpu, timer_armed) == 144 && offsetof(Cpu, wake_remote) == KRAKEN_ASM_CPU_WAKE_REMOTE &&
-                  offsetof(Cpu, preempt_pending) == 152 && offsetof(Cpu, preempt_area) == 160 && offsetof(Cpu, wake_head) == 96 && offsetof(Cpu, wake_head) == KRAKEN_ASM_CPU_WAKE_HEAD && offsetof(Cpu, rseq_fb_r) == KRAKEN_ASM_RSEQ_FB_R && offsetof(Cpu, rseq_fb_c) == KRAKEN_ASM_RSEQ_FB_C && offsetof(Cpu, rseq_fb_n) == KRAKEN_ASM_RSEQ_FB_N && offsetof(Cpu, rseq_fb_due) == KRAKEN_ASM_RSEQ_FB_DUE && offsetof(Cpu, rseq_fb_t) == KRAKEN_ASM_RSEQ_FB_T && offsetof(Cpu, rseq_fb_act) == KRAKEN_ASM_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_act) == KRAKEN_ORD_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_l) == KRAKEN_ASM_RSEQ_FB_L && offsetof(Cpu, rseq_rewinds) == KRAKEN_ASM_RSEQ_REWINDS && offsetof(Cpu, rseq_fb) == KRAKEN_ASM_RSEQ_FB && offsetof(Cpu, rseq_fb_overrun) == KRAKEN_ASM_RSEQ_FB_OVERRUN && offsetof(Cpu, rseq_fb_skipped) == KRAKEN_ASM_RSEQ_FB_SKIPPED && offsetof(Cpu, rseq_drive_hits) == KRAKEN_ASM_RSEQ_DRIVE_HITS && offsetof(Cpu, current) == KRAKEN_ASM_CPU_CURRENT && 8 * kRseqEStart == KRAKEN_ASM_RSEQ_E_START && 8 * kRseqECommit == KRAKEN_ASM_RSEQ_E_COMMIT && 8 * kRseqERestart == KRAKEN_ASM_RSEQ_E_RESTART && 8 * kRseqEFail == KRAKEN_ASM_RSEQ_E_FAIL && 8 * kRseqEKind == KRAKEN_ASM_RSEQ_E_KIND && offsetof(Cpu, cpu_word_992) == 992 && offsetof(Cpu, rseq_kwin) == KRAKEN_ASM_RSEQ_KWIN && offsetof(Cpu, rseq_k1) == KRAKEN_ASM_RSEQ_K1 && offsetof(Cpu, rseq_entries) == KRAKEN_ASM_RSEQ_ENTRIES,
+                  offsetof(Cpu, preempt_pending) == 152 && offsetof(Cpu, preempt_area) == 160 && offsetof(Cpu, wake_head) == 96 && offsetof(Cpu, wake_head) == KRAKEN_ASM_CPU_WAKE_HEAD && offsetof(Cpu, rseq_fb_r) == KRAKEN_ASM_RSEQ_FB_R && offsetof(Cpu, rseq_fb_c) == KRAKEN_ASM_RSEQ_FB_C && offsetof(Cpu, rseq_fb_n) == KRAKEN_ASM_RSEQ_FB_N && offsetof(Cpu, rseq_fb_due) == KRAKEN_ASM_RSEQ_FB_DUE && offsetof(Cpu, rseq_fb_t) == KRAKEN_ASM_RSEQ_FB_T && offsetof(Cpu, rseq_fb_act) == KRAKEN_ASM_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_act) == KRAKEN_ORD_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_l) == KRAKEN_ASM_RSEQ_FB_L && offsetof(Cpu, rseq_rewinds) == KRAKEN_ASM_RSEQ_REWINDS && offsetof(Cpu, rseq_fb) == KRAKEN_ASM_RSEQ_FB && offsetof(Cpu, rseq_fb_overrun) == KRAKEN_ASM_RSEQ_FB_OVERRUN && offsetof(Cpu, rseq_fb_skipped) == KRAKEN_ASM_RSEQ_FB_SKIPPED && offsetof(Cpu, rseq_drive_hits) == KRAKEN_ASM_RSEQ_DRIVE_HITS && offsetof(Cpu, current) == KRAKEN_ASM_CPU_CURRENT && 8 * kRseqEStart == KRAKEN_ASM_RSEQ_E_START && 8 * kRseqECommit == KRAKEN_ASM_RSEQ_E_COMMIT && 8 * kRseqERestart == KRAKEN_ASM_RSEQ_E_RESTART && 8 * kRseqEFail == KRAKEN_ASM_RSEQ_E_FAIL && 8 * kRseqEKind == KRAKEN_ASM_RSEQ_E_KIND && offsetof(Cpu, bad_mask) == 992 && offsetof(Cpu, rseq_kwin) == KRAKEN_ASM_RSEQ_KWIN && offsetof(Cpu, rseq_k1) == KRAKEN_ASM_RSEQ_K1 && offsetof(Cpu, rseq_entries) == KRAKEN_ASM_RSEQ_ENTRIES,
               "entry.asm, runtime.asm and stub_x64.cc (ThreadWakeKick) use these %gs offsets; entry.asm and ord_x64.asm the RSEQ_* ones, entry.asm CPU_CURRENT and the table entry words RSEQ_E_* and the window counts (build.sh reads their equ lines)");
 
 /* The save-area pool (thread_x64.h, "Preemption"): this CPU's free areas,
@@ -417,7 +427,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
    was preempted at (kSavedPreempted: its save area goes back to the pool
    first; RuntimeEnterThread restores from it before anything can take it).
    Never returns: the kernel stack's frames are dropped. */
-[[noreturn]] void Resume(Cpu& c, SccTcb* t) { HeapBudgetGiveBack(); KRAKEN_PHASE_DISPATCH(c, t) KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c, t) KRAKEN_GC_ONE_CPU(c, t) KRAKEN_MARK_TW_TIME_SWITCH(c, t)
+[[noreturn]] void Resume(Cpu& c, SccTcb* t) { KRAKEN_HEAP_SWITCH_GIVE_BACK() KRAKEN_PHASE_DISPATCH(c, t) KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c, t) KRAKEN_GC_ONE_CPU(c, t) KRAKEN_MARK_TW_TIME_SWITCH(c, t)
   StatAdd(&St().switches, 1); KRAKEN_DRIVE_IDLE(c, "Resume"); KRAKEN_SMP_SWITCH_CHECK(c)
   wrmsr(kFsBaseMSR, reinterpret_cast<uint64_t>(t)); t->alloc_blk = KRAKEN_N1_BLK(c);
   c.current = t;
@@ -443,7 +453,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
     RuntimeEnterThread();
   } else if (how == kSavedPreempted) {
     SaveAreaGive(c, const_cast<uint8_t*>(t->xstate));
-    --c.save_held; KRAKEN_DRIVE_RESUME_MID(c, t); KRAKEN_PHASE_RESUME_MID(c)
+    --c.save_held;
     RuntimeEnterThread();
   }
   PANIC("Resume: a runnable thread with no saved context");
@@ -471,13 +481,13 @@ void Schedule(Cpu& c, SccTcb* self) { KRAKEN_DRIVE_SWITCH_OUT(c); KRAKEN_MARK_TW
       ArmSlice(c);
       return;
     }
-    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) HeapBudgetGiveBack();
+    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) KRAKEN_HEAP_SWITCH_GIVE_BACK()
     // A wake that found nothing to run: an interrupt whose handler
     // unparked no blocked thread.
     if (waited) ++c.park_spurious;
     waited = true;
     StatAdd(&St().idle_waits, 1); KRAKEN_PARK_RACE_PARK(self, 5)
-    KRAKEN_SMP_IDLE_ENTER(c) KRAKEN_COLOUR_IDLE_BEFORE() IdleStiHltCli(); KRAKEN_COLOUR_IDLE_AFTER() KRAKEN_SMP_IDLE_LEAVE(c) KRAKEN_STOP_POINT_C(c)
+    KRAKEN_SMP_IDLE_ENTER(c) KRAKEN_COLOUR_IDLE_BEFORE() KRAKEN_PHASE_CPU_MASK_PROBE_IDLE(0) IdleStiHltCli(); KRAKEN_COLOUR_IDLE_AFTER() KRAKEN_SMP_IDLE_LEAVE(c) KRAKEN_STOP_POINT_C(c)
   }
 }
 
@@ -849,7 +859,7 @@ KRAKEN_SCC_ABI uint64_t SccRtAllocTcb(uint64_t h, uint64_t k) {
                       (h >> kHeaderLenShift) != 0)) {
     UnitFault(kSccRtAllocTcb, ret, "the TCB object does not fit its slot");
   }
-  KRAKEN_DOM_SPAWN_SLOT(ret)
+  KRAKEN_DOM_SPAWN_SLOT(ret, h, k)
   SccTcb* t = AllocSlot(h | k << kHeaderLenShift, true);
   KRAKEN_DOM_SLOT_TAKEN(t) if (t == nullptr) UnitAbort(kAbortThreads, ret);  // the reserve is not the unit's
   const uint64_t mask = CurrentTcb()->bad_mask;
@@ -883,7 +893,7 @@ KRAKEN_SCC_ABI uint64_t SccRtThreadInit(uint64_t tcb) {
   if (kUnitChecks && (!IsSlotTcb(a) || t->state != kThreadAllocated)) {
     UnitFault(kSccRtThreadInit, ret, "not a fresh TCB");
   }
-  KRAKEN_DOM_SPAWN_STACK(ret)
+  KRAKEN_DOM_SPAWN_STACK(ret, tcb)
   uint64_t why = 0;
   uint64_t base = StackPoolTake(kSccStackBytes, &why);
   KRAKEN_DOM_SEG_TAKEN(base, kSccStackBytes) if (base == 0) {
@@ -1096,12 +1106,9 @@ namespace {
    whether a switched-out thread was left at a listed safe point: set at a
    drive's stop and at a preemption that found the thread at one (both
    checked again on the saved registers: DriveSavedPreempted), and at a
-   routine's blocking or yield (left at the routine's return); clear for a
-   preemption mid-block. A mid-block thread (kSavedPreempted, bit clear) is
-   dispatched with the drive armed from its saved registers whenever the
-   policy drives (DriveResumeMid, the re-drive rule), so
-   it is switched out again at its first stop. A TF single-step stop (DRIVE_STEP)
-   will never set the bit: it may lie inside a fused test-and-access. */
+   routine's blocking or yield (left at the routine's return). A unit
+   thread is never saved mid-block: DriveSavedPreempted stops the system if
+   one is (the bit clear, or the lookup on the saved registers not {rip}). */
 constexpr uint64_t kDriveRedriveUs = KRAKEN_DRIVE_REDRIVE_US;  int DriveCtAdd(Cpu& c, uint64_t rip, uint64_t* out, int n); void DriveCtKeep(Cpu& c, const uint64_t* out, int n); void DriveCtStop(Cpu& c, uint64_t rip); void DriveCtReport();  // the call-target stop, at the file's end
 static_assert(KRAKEN_DRIVE_POLICY == 2, "DRIVE_POLICY: always is the one policy (build.sh)");
 
@@ -1136,7 +1143,6 @@ void DriveArm(Cpu& c, const uint64_t* out, int n) {
 
 void DriveEnd(Cpu& c) {
   c.drive_active = 0;
-  c.drive_mid = 0;
   c.drive_dr7 = 0;
   TimerUnlink(c, &c.drive_redrive);
   TimerRearm(c);
@@ -1184,13 +1190,15 @@ int RseqWindowAt(uint64_t a) {
 }
 
 /* Where the thread at frame (rip, rsp) with rbp goes from here: 1 or 2
-   stops in out (a drive), 0 to preempt it now (it is at a safe point, or a
-   block with no successor, or the lookup refused: counted), or -1 when it
-   is in a routine trampoline (not driven: its routine's entry ends it).
-   With 0, out[0] is rip exactly when the thread is at a safe point. */
+   stops in out (a drive), 0 to preempt it now (it is at a safe point, and
+   out[0] is rip), or -1 when it is in a routine trampoline (not driven:
+   its routine's entry ends it). A pc the tables refuse (gctab_x64.h's
+   codes), a block with no successor, or one whose every next stop lies
+   inside a restartable range stops the system, each with its own line:
+   the thread has nowhere to stop. */
 int DriveStops(Cpu& c, uint64_t rip, uint64_t rbp, uint64_t rsp, uint64_t* out) {
   out[0] = 0;
-  int n = KRAKEN_DT_LK(c, 0, SccNextSafePointsForThread(rip, rbp, rsp, out, 2)); KRAKEN_DT_LOOKUP(c) n = DriveCtAdd(c, rip, out, n);
+  int n = KRAKEN_DT_LK(c, 0, SccNextSafePointsForThread(rip, rbp, rsp, out, 2)); KRAKEN_DRIVE_LOOKUP_NEG(n) KRAKEN_DT_LOOKUP(c) n = DriveCtAdd(c, rip, out, n);
   if (n > 0) {  // no breakpoint inside a sequence (rseq_x64.h): dropped, counted
     // A stop at an allocation block's start is kept: it is a block entry with its own map, where nothing
     // of the block has run, and the block restarts there (restart == start, rseq_x64.h). Every other stop
@@ -1201,22 +1209,34 @@ int DriveStops(Cpu& c, uint64_t rip, uint64_t rbp, uint64_t rsp, uint64_t* out) 
       if (w < 0) out[k++] = out[i];
     }
     if (k < n) ++c.drive_rseq_drops;
-    if (k == 0) n = -1;  // refused, below
-    else n = k;
+    if (k == 0) {  // out[0] is still the first stop dropped; the rewinds are this CPU's so far
+      DisplayString("drive: every next stop inside a restartable range: rip ");
+      DisplayUint64(rip);
+      DisplayString(", first stop ");
+      DisplayUint64(out[0]);
+      DisplayString(", this CPU's table rewinds ");
+      DisplayUint64(OrdLoad64(&c.rseq_rewinds));
+      DisplayString(", kind-1 ");
+      DisplayUint64(OrdLoad64(&c.rseq_k1));
+      DisplayString(" (hex)\n");
+      PANIC("drive: every next stop inside a restartable range");
+    }
+    n = k;
   } DriveCtKeep(c, out, n);
   if (n == kSccGcNoBlock) {
     ++c.drive_tramp;
     return -1;
   }
-  if (n < 0) {
-    ++c.drive_refused;
-    out[0] = 0;
-    return 0;
+  if (n < 0) {  // counted, then the system stops: the lookup refused the pc (gctab_x64.h's code, negated)
+    ++c.drive_refused; DisplayString("drive: lookup refused: rip "); DisplayUint64(rip);
+    DisplayString(", code "); DisplayUint64(static_cast<uint64_t>(-static_cast<int64_t>(n))); DisplayString(" (hex)\n");
+    PANIC("drive: the tables refused a unit thread's pc");
   }
   if (n == 0) {
-    ++c.drive_none;
-    out[0] = 0;
-    return 0;
+    DisplayString("drive: no successor: rip ");
+    DisplayUint64(rip);
+    DisplayString("\n");
+    PANIC("drive: no successor at a loaded unit's pc");
   }
   if (n == 1 && out[0] == rip) return 0;
   return n;
@@ -1261,8 +1281,7 @@ void DriveContinue(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
    there). A drive still live here (a path to a switch that neither stopped nor
    entered a full routine; none exists today) ends: DR7 and
    DR6 cleared, the re-drive dropped, counted (drive_switch_end; qemu_smoke
-   wants 0 except in THREAD_NEG=drive_no_end's image). The thread is
-   preempted mid-block and re-driven from its pc when it runs again. */
+   wants 0 except in THREAD_NEG=drive_no_end's image). */
 void DriveEndAtSwitchOut(Cpu& c) {
   if (c.drive_active == 0) return;
   __asm__ volatile("movq %0, %%dr7" : : "r"(uint64_t{0}));
@@ -1292,7 +1311,6 @@ bool DriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
   if (n > 0) {  // counted at its stop (drive_stops), not as a preemption
     ++c.drive_starts;
     DriveArm(c, out, n);
-    c.drive_mid = 0;  // a routine entry's end (asm) leaves it as it was
     return true;
   }
   if (n < 0) {
@@ -1308,7 +1326,7 @@ bool DriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
     ++c.drive_at_sp;
     c.drive_sp_pending = 1;
   }
-  return false;  // or no successor, or refused (counted): preempted mid-block
+  return false;
 }
 
 /* The #DB of a drive's stop (entry.asm, DriveDbEntry; IST 1, interrupts
@@ -1328,7 +1346,7 @@ extern "C" void DriveStop(const uint64_t* frame, uint64_t rbp) {
   const uint64_t rip = frame[0], rsp = frame[3];
   const uint64_t ist1_top = c.isr_stack_top;
   if (c.drive_active == 0 || (dr6 & 3) == 0 || t == nullptr || !SccPcInUnitCode(rip) ||
-      rsp < t->stack_base || rsp >= t->stack_top || (rsp < ist1_top && rsp >= ist1_top - gIsrStackBytes)) {
+      rsp < t->stack_base || rsp >= t->stack_top || (rsp < ist1_top && rsp >= ist1_top - gIsrStackBytes)) { KRAKEN_UNIT_TRAP_DB(frame, dr6)
     DisplayString("drive: a #DB that is not a drive's stop: rip ");
     DisplayUint64(rip);
     DisplayString(", dr6 ");
@@ -1346,75 +1364,57 @@ extern "C" void DriveStop(const uint64_t* frame, uint64_t rbp) {
     DisplayString("\n");
     PANIC("drive: stop not at a safe point");
   }
-  if (c.drive_mid != 0) ++c.drive_mid_stops; DriveCtStop(c, rip);
+  DriveCtStop(c, rip);
   DriveEnd(c);
   ++c.drive_stops;
   PreemptNow(c, true);
 }
 
 /* ThreadPreempted, the thread t saved (kSavedPreempted): at_safe_point from
-   the preemption (PreemptNow), checked again on the saved registers when
-   set: the lookup must answer {rip} (counted; qemu_smoke wants none bad).
-   THREAD_NEG=drive_sp_lie, a negative control, sets it at every
-   preemption, so the check must find bad ones. */
+   the preemption (PreemptNow, DriveStart). A unit thread is saved only at a
+   listed safe point, so the bit is set (else the system stops), and the
+   lookup on the saved registers must answer {rip} (else the system stops).
+   Kernel-made threads are not driven: the bit stays clear. */
 void DriveSavedPreempted(Cpu& c, SccTcb* t) {
-#if KRAKEN_THREAD_NEG == 8
-  c.drive_sp_pending = t->kernel_code == 0 ? 1 : 0;
-#endif
   KRAKEN_AT_SP_WORD(t) = (KRAKEN_AT_SP_WORD(t) & ~uint64_t{1}) | (c.drive_sp_pending & 1);
   c.drive_sp_pending = 0;
-  if ((KRAKEN_AT_SP_WORD(t) & 1) == 0) return;
+  if (t->kernel_code != 0) return;
+  if ((KRAKEN_AT_SP_WORD(t) & 1) == 0) {
+    DisplayString("drive: a unit thread saved mid-block: rip ");
+    DisplayUint64(t->rip);
+    DisplayString("\n");
+    PANIC("drive: a unit thread preempted away from a safe point");
+  }
   ++c.drive_sp_saves;
   uint64_t here[2];
   if (KRAKEN_DT_LK(c, 3, SccNextSafePointsForThread(t->rip, t->gprs.rbp, t->gprs.rsp, here, 2)) != 1 || here[0] != t->rip) {
-    ++c.drive_sp_bad;
-    KRAKEN_AT_SP_WORD(t) &= ~uint64_t{1};
+    DisplayString("drive: a save at a place the tables do not list: rip ");
+    DisplayUint64(t->rip);
+    DisplayString("\n");
+    PANIC("drive: a safe-point save the tables do not list");
   }
-}
-
-/* Resume, for a kSavedPreempted thread t (its save area back in the pool,
-   interrupts masked): when the policy drives now and t was left mid-block
-   (at_safe_point clear), the stops from its saved registers are armed,
-   DR7 included (no handler runs before the iretq, and kernel code never
-   reaches a unit address), so it runs on to its first stop and is
-   switched out there (the mid-block dispatch). Kernel-made
-   threads are not driven. THREAD_NEG=drive_no_mid, a negative control,
-   skips it (mid-block dispatches 0). */
-void DriveResumeMid(Cpu& c, SccTcb* t) {
-#if KRAKEN_THREAD_NEG == 7
-  return;
-#endif
-  if (t->kernel_code != 0 || (KRAKEN_AT_SP_WORD(t) & 1) != 0) return;
-  uint64_t out[2]; KRAKEN_DT_MID0(c)
-  int n = DriveStops(c, t->rip, t->gprs.rbp, t->gprs.rsp, out);
-  if (n <= 0) { KRAKEN_DT_MID1(c, 0) return; }  // at a safe point after all, no successor, refused, or a trampoline
-  ++c.drive_mid_starts;
-  DriveArm(c, out, n);
-  c.drive_mid = 1;
-  WriteDr7(c.drive_dr7); KRAKEN_DT_MID1(c, n)
 }
 
 /* The drive's counts (DRIVE_POLICY), every CPU's summed, after ThreadReport at the unit's end. */
 void DriveReport() {
   // Each CPU counts its own drives; the report runs on one CPU, so it sums them (CpuSum).
   const uint64_t v[] = {CpuSum(&Cpu::drive_starts), CpuSum(&Cpu::drive_stops), CpuSum(&Cpu::drive_redrives), CpuSum(&Cpu::drive_redrive_at_sp),
-                        CpuSum(&Cpu::drive_routine_end), CpuSum(&Cpu::drive_at_sp), CpuSum(&Cpu::drive_none), CpuSum(&Cpu::drive_tramp),
+                        CpuSum(&Cpu::drive_routine_end), CpuSum(&Cpu::drive_at_sp), CpuSum(&Cpu::drive_tramp),
                         CpuSum(&Cpu::drive_refused), CpuSum(&Cpu::drive_no_area), CpuSum(&Cpu::drive_switch_end)};
   const char* const name[] = {"drive: starts ", ", stops ", ", re-drives ", " (at a safe point ",
-                              "), routine ends ", ", at a safe point ", ", no successor ",
+                              "), routine ends ", ", at a safe point ",
                               ", trampoline ", ", refused ", ", no save area ", ", switch ends "};
   DisplayString("drive: policy always\n");
-  for (int i = 0; i < 11; ++i) {
+  for (int i = 0; i < 10; ++i) {
     DisplayString(name[i]);
     DisplayUint64(v[i]);
   }
   DisplayString("\n");
-  const uint64_t w[] = {CpuSum(&Cpu::drive_mid_starts), CpuSum(&Cpu::drive_mid_stops), CpuSum(&Cpu::drive_sp_saves), CpuSum(&Cpu::drive_sp_bad),
-                        CpuSum(&Cpu::drive_off_cycle), CpuSum(&Cpu::drive_cycle_windows), CpuSum(&Cpu::drive_relinks)};
-  const char* const wname[] = {"drive: mid-block dispatches ", ", their stops ", ", safe-point saves ",
-                               " (not at one ", "), off-cycle preemptions ", ", cycle windows ",
+  const uint64_t w[] = {CpuSum(&Cpu::drive_sp_saves), CpuSum(&Cpu::drive_off_cycle), CpuSum(&Cpu::drive_cycle_windows),
+                        CpuSum(&Cpu::drive_relinks)};
+  const char* const wname[] = {"drive: safe-point saves ", ", off-cycle preemptions ", ", cycle windows ",
                                ", re-drive relinks "};
-  for (int i = 0; i < 7; ++i) {
+  for (int i = 0; i < 4; ++i) {
     DisplayString(wname[i]);
     DisplayUint64(w[i]);
   }
@@ -1578,10 +1578,9 @@ void DomDispatch(Cpu& c, SccTcb* t) {
   if (f & kDomDispatchVictim) StatAdd(&K5St().victim_dispatches, 1);
 #endif
   if (f & kDomDispatchDeferred) DeferPollSlow();
-  DomAllocSwitch(c, t);  // K4: the allowance back, the charge record := t's
 }
 
-void DomIdle(Cpu& c) { OrdStore64(reinterpret_cast<uint64_t*>(&gDomRun[CpuIndex(c)].t), 0); DomAllocSwitch(c, nullptr); }
+void DomIdle(Cpu& c) { OrdStore64(reinterpret_cast<uint64_t*>(&gDomRun[CpuIndex(c)].t), 0); }
 
 // The queue's pick with dead picks dropped (RunnableOrReap), at most
 // kDeadPerPick per call. When the cap is spent and the next pick is dead
@@ -1638,7 +1637,7 @@ SccTcb* DomPickOrSelf(Cpu& c, SccTcb* self) {
   return next;
 }
 
-void DomRunning(Cpu& c, SccTcb* t) { OrdStore64(reinterpret_cast<uint64_t*>(&gDomRun[CpuIndex(c)].t), reinterpret_cast<uint64_t>(t)); DomAllocSwitch(c, t); }
+void DomRunning(Cpu& c, SccTcb* t) { OrdStore64(reinterpret_cast<uint64_t*>(&gDomRun[CpuIndex(c)].t), reinterpret_cast<uint64_t>(t)); }
 void DomStopVictims(const SccTcb* self) {
   uint64_t give_up = rdtsc() + gTicksPerSecond; KRAKEN_KILL_KICKS_DECL
   for (;;) {
@@ -1724,64 +1723,26 @@ void DomThreadKillReport() {
 #endif
 
 #if KRAKEN_DRIVE_POLICY && KRAKEN_DRIVE_C3
-// The drive's TF single-step: after the in-cycle section, so that no line of it moves (a
-// build without DRIVE_STEP keeps the same objects, PANIC lines included).
+// SCHED_DRIVE's parts of the drive: after the in-cycle section, so that no line of it moves
+// (a build without SCHED_DRIVE keeps the same objects, PANIC lines included).
 namespace {
-/* The drive's TF single-step (DRIVE_STEP=on|all|refuse, build.sh), and
-   the checks that go with it.
-   - The TF single-step . Where a drive finds no
-     successor (a block with nNext 0, the lookup's 0 not at a safe point;
-     the drive alone preempts it mid-block), the thread is single-stepped: TF in
-     the frame it resumes from (the interrupt's, or the TCB's at a
-     mid-block dispatch). Each single-step #DB (DriveDb, DriveStep) asks
-     the lookup again: {pc} is a stop, and the thread is preempted there
-     WITHOUT at_safe_point (a step's stop may lie inside a fused
-     test-and-access, so no checkpoint may take it);
-     1 or 2 stops hand the thread to the breakpoints (the drive goes on as
-     a breakpoint drive's); no successor, or a trampoline (its jmp leads into the kernel),
-     steps on. A step into kernel code (a trampoline's jmp to a routine's
-     entry) ends it at once: TF is cleared at that #DB, so exactly one
-     kernel instruction ran under TF (any later kernel #DB would
-     find no step live and stop the system), and the routine's return
-     yields (a full routine; a leaf returns and the next check drives).
-     At most DRIVE_STEP_MAX steps; then the thread is preempted mid-block
-     (counted). On a CPU that runs a driver the step is refused and
-     the thread preempted mid-block (counted): nothing marks a driver yet, so
-     DRIVE_STEP=refuse makes every CPU one and tries a step at every
-     drive, the refusal's test.
-     DRIVE_STEP=all steps every drive (coverage: stepping reaches
-     safe points that the breakpoints would, and trampolines).
-   - TF hygiene: every exit from a step (a stop, a hand-off,
-     the bound, a refused lookup, a kernel entry) clears TF in the frame,
-     which is the live RFLAGS after the iretq or the saved one after
-     ThreadPreemptTail; a step still live at a switch out is ended there
-     (counted, want 0); and every switch out of a preempted thread checks
-     its saved RFLAGS.TF is clear (DriveSavedPreempted3). THREAD_NEG=
-     drive_tf_leak keeps TF at the exits that preempt, so that check must
-     stop the system.
-   - #DB: one entry for both causes. DR6.BS is a single-step,
-     a hit bit a breakpoint only when the drive's DR7 enables it (hit bits may be
-     set for breakpoints that are not enabled, SDM Vol. 3B 19.2.3: DR0/DR1
-     keep an ended drive's stops); both may come in one #DB, and then the
-     stop wins and the step ends. Each is counted.
+/* The checks that go with SCHED_DRIVE's drive (build.sh; KRAKEN_DRIVE_C3).
+   - #DB (DriveDb): a hit bit is a breakpoint only when the drive's DR7
+     enables it (hit bits may be set for breakpoints that are not enabled,
+     SDM Vol. 3B 19.2.3: DR0/DR1 keep an ended drive's stops). A single-step
+     (DR6.BS) is never the drive's, since the kernel sets no TF: in one #DB
+     with a breakpoint the stop wins, alone it stops the system. Each cause
+     is counted.
    - The spawn child: its entry (the child stub's first address,
      scc_rt_thr_F) must be a listed safe point; at_safe_point is set when
      it is (counted: want none bad).
    - ms_ret: stops at morestack's ret label are counted.
-   - RF: a thread resumed at an armed stop gets RF (counted, want 0: a
-     thread at a stop is preempted, never driven). Not at an interrupt's
-     return: an interrupt is taken before a code breakpoint's fault
-     on the same instruction (SDM Vol. 3A 7.9, priorities 6 and 7), so
-     the iretq must let the fault come.
-   The IST 1 argument at DriveDbEntry (entry.asm) still holds: TF is set
-   only in a unit thread's frame, every interrupt gate clears it for the
-   handler, and a step ends at the first kernel instruction, which runs on
-   the thread's stack (a routine's entry), never in an IST 1 frame. */
-constexpr int kDriveStepMode = KRAKEN_DRIVE_STEP;  // 0 none, 1 on, 2 all, 3 refuse
-constexpr uint64_t kDriveStepMax = KRAKEN_DRIVE_STEP_MAX;
-// all and refuse try a step at every drive (refuse: each one refused).
-constexpr bool kDriveStepEvery = kDriveStepMode == 2 || kDriveStepMode == 3;
-constexpr uint64_t kRflagsTf = uint64_t{1} << 8;
+   - RF: a thread resumed at an armed stop gets RF (counted), so that the
+     breakpoint at the address it resumes at does not fault before it runs.
+     Not at an interrupt's return: an interrupt is taken before a code
+     breakpoint's fault on the same instruction (SDM Vol. 3A 7.9, priorities
+     6 and 7), so the iretq must let the fault come.
+   The IST 1 argument at DriveDbEntry (entry.asm) is the in-cycle drive's. */
 constexpr uint64_t kRflagsRf = uint64_t{1} << 16;
 constexpr uint64_t kDr6Bs = uint64_t{1} << 14;
 
@@ -1796,24 +1757,6 @@ uint64_t ReadDr1() {
   return v;
 }
 
-// Whether this CPU runs a driver (none is marked yet; every CPU under
-// DRIVE_STEP=refuse).
-bool DriveCpuHasDriver(const Cpu&) { return kDriveStepMode == 3; }
-
-#if defined(KRAKEN_DRIVE_PROBE)
-/* DRIVE_STEP_PROBE (build.sh; tests only):
-   - force (1, with DRIVE_STEP=on): every 4th drive that found stops
-     begins a step instead of arming them, so the step's first #DB finds
-     successors and hands them to the breakpoints (the hand-off).
-   - both (2, with DRIVE_STEP=all): every step that finds successors also
-     arms them (TF kept), so a step that lands on an armed stop brings
-     DR6.BS and a hit bit in one #DB: the stop wins and the step ends.
-     A step that ends any other way ends the drive with it.
-   BSP-only counters (units run on the BSP), in their own line. */
-constexpr int kDriveProbe = KRAKEN_DRIVE_PROBE;
-uint64_t gProbeDrives, gProbeForced, gProbeArms, gProbeBothStops;
-#endif
-
 // morestack's ret label in the unit at pc, or 0.
 uint64_t DriveMsRet(uint64_t pc) {
   SccGcUnit u;
@@ -1827,137 +1770,6 @@ void DriveRfIfArmed(Cpu& c, uint64_t rip, uint64_t* rflags) {
     *rflags |= kRflagsRf;
     ++c.drive_rf;
   }
-}
-
-// Ends the live step: TF out of *rflags. THREAD_NEG=drive_tf_leak keeps it
-// at the exits that preempt (the switch out's check must catch it).
-void DriveStepEnd(Cpu& c, uint64_t* rflags, bool preempts) {
-#if KRAKEN_THREAD_NEG == 9
-  if (!preempts) *rflags &= ~kRflagsTf;
-#else
-  (void)preempts;
-  *rflags &= ~kRflagsTf;
-#endif
-  c.drive_step = 0;
-  c.drive_step_n = 0;
-}
-
-// A step for the thread whose RFLAGS word is *rflags; false (the caller
-// preempts mid-block) without DRIVE_STEP or on a driver's CPU.
-bool DriveStepBegin(Cpu& c, uint64_t* rflags) {
-  if (kDriveStepMode == 0) return false;
-  if (DriveCpuHasDriver(c)) {
-    ++c.drive_step_refuse;
-    return false;
-  }
-  *rflags |= kRflagsTf;
-  c.drive_step = 1;
-  c.drive_step_n = 0;
-  ++c.drive_step_starts;
-  return true;
-}
-
-// A step ends with the thread preempted where it is: at a stop (not
-// at_safe_point; DriveSavedPreempted3 checks) or mid-block.
-void DriveStepPreempt(Cpu& c, uint64_t* frame, bool stop) {
-  DriveStepEnd(c, &frame[2], true);
-  c.drive_step_stop = stop ? 1 : 0;
-  if (!PreemptNow(c, false)) c.drive_step_stop = 0;
-}
-
-/* One single-step #DB (DR6.BS, a step live; frame: the CPU's, rip first). */
-void DriveStep(Cpu& c, uint64_t* frame, uint64_t rbp) {
-  SccTcb* t = c.current;
-  const uint64_t rip = frame[0], rsp = frame[3];
-  ++c.drive_steps;
-  if (InKernelImage(rip)) {  // one kernel instruction ran under TF, and no other will
-    ++c.drive_step_kernel;
-#if defined(KRAKEN_DRIVE_PROBE) && KRAKEN_DRIVE_PROBE == 2
-    if (c.drive_active != 0) DriveEnd(c);
-#endif
-    DriveStepEnd(c, &frame[2], false);
-    c.resched = 1;
-    return;
-  }
-  if (t == nullptr || t->kernel_code != 0 || !SccPcInUnitCode(rip) || rsp < t->stack_base ||
-      rsp >= t->stack_top) {
-    DisplayString("drive: a single-step outside unit code on the thread's stack: rip ");
-    DisplayUint64(rip);
-    DisplayString("\n");
-    PANIC("drive: stray single-step");
-  }
-  uint64_t out[2];
-  int n = 0;
-  bool looked = false;
-#ifndef KRAKEN_RSEQ_NEG_DRIVE_STEP_WINDOW
-  // In a window (after DriveDbEntry's rewind): stepped, it would rewind at
-  // every step. The window runs at full speed instead, to its commit or its
-  // fail target, armed; the step resumes there (DriveDb, drive_rseq_over).
-  // RSEQ_NEG=drive_step_window: stepped on. An allocation block's start
-  // (DriveStops' exception) is the step's stop when it is one (its own
-  // lookup is {rip}: a map key, which it is only when another label shares
-  // it); otherwise the block runs at full speed too, since a step on from
-  // the start would enter it and be rewound to it at every step.
-  // drive_step_n kept: DRIVE_STEP_MAX bounds the whole step.
-  int w = RseqWindowAt(rip);
-  if (w >= 0 && KRAKEN_DRIVE_RSEQ_FILTER(w, rip) < 0) {
-    n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2);
-    looked = true;
-    if (n == 1 && out[0] == rip) w = -1;
-  }
-  if (w >= 0) {
-    frame[2] &= ~kRflagsTf;
-    c.drive_step = 0;
-    const uint64_t to[2] = {RseqCommit(w), RseqFail(w)};
-    DriveArm(c, to, 2);
-    c.drive_mid = 0;
-    c.drive_rseq_over = 1;
-    ++c.drive_rseq_overs;
-    WriteDr7(c.drive_dr7);  // nothing runs between this and the #DB's iretq
-    return;
-  }
-#endif
-  if (!looked) n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2);
-#if defined(KRAKEN_DRIVE_PROBE) && KRAKEN_DRIVE_PROBE == 2
-  // DRIVE_STEP_PROBE=both: a step that ends here without the armed stop's
-  // #DB ends the probe's drive with it (no drive reaches a switch).
-  const bool probe_go_on = n > 0 && !(n == 1 && out[0] == rip) && c.drive_step_n + 1 < kDriveStepMax;
-  if (!probe_go_on && c.drive_active != 0) DriveEnd(c);
-#endif
-  if (n == 1 && out[0] == rip) {  // a listed safe point: the step's stop
-    ++c.drive_step_stops;
-    if (rip == DriveMsRet(rip)) ++c.drive_ms_ret_stops;
-    DriveStepPreempt(c, frame, true);
-    return;
-  }
-  if (n > 0 && kDriveStepMode != 2) {  // the breakpoints take over
-    ++c.drive_step_handoffs;
-    DriveStepEnd(c, &frame[2], false);
-    DriveArm(c, out, n);
-    c.drive_mid = 0;
-    DriveRfIfArmed(c, rip, &frame[2]);
-    WriteDr7(c.drive_dr7);  // nothing runs between this and the #DB's iretq
-    return;
-  }
-  if (n < 0 && n != kSccGcNoBlock) {
-    ++c.drive_step_lookup_refused;
-    DriveStepPreempt(c, frame, false);
-    return;
-  }
-  // No successor, a trampoline, or DRIVE_STEP=all: one more step, bounded.
-  if (++c.drive_step_n >= kDriveStepMax) {
-    ++c.drive_step_max;
-    DriveStepPreempt(c, frame, false);
-    return;
-  }
-#if defined(KRAKEN_DRIVE_PROBE) && KRAKEN_DRIVE_PROBE == 2
-  if (probe_go_on) {  // arm the successors too, TF kept: the next #DBs may be both
-    ++gProbeArms;
-    DriveArm(c, out, n);
-    c.drive_mid = 0;
-    WriteDr7(c.drive_dr7);  // IF=0 (#DB's interrupt gate): nothing runs before the iretq
-  }
-#endif
 }
 
 #if KRAKEN_SCHED_DRIVE
@@ -1990,8 +1802,8 @@ constexpr uint64_t kSchedWatchdogUs = 100000;
 
 void SchedWatchdogFire(TimerEntry* e) {
   Cpu& c = ThisCpu();
-  const uint64_t progress = c.drive_stops + c.drive_step_stops + StatLoad(&St().switches);
-  if (progress == c.sched_wd_seen && (c.drive_active | c.drive_step) != 0) c.sched_wd_fired = 1;
+  const uint64_t progress = c.drive_stops + StatLoad(&St().switches);
+  if (progress == c.sched_wd_seen && c.drive_active != 0) c.sched_wd_fired = 1;
   c.sched_wd_seen = progress;
   ++c.sched_wd_checks;
   TimerLink(c, e, rdtsc() + UsTicks(kSchedWatchdogUs));
@@ -2024,7 +1836,6 @@ bool SchedArmAt(Cpu& c, uint64_t rip, uint64_t rbp, uint64_t rsp, uint64_t* rfla
     return false;
   }
   DriveArm(c, out, n);
-  c.drive_mid = 0;
   if (rflags != nullptr) DriveRfIfArmed(c, rip, rflags);
   return true;
 }
@@ -2046,7 +1857,6 @@ bool SchedGoOn(Cpu& c, uint64_t* frame, uint64_t rbp) {
     return false;  // DriveStop checks the stop, and it preempts
   }
   ClearDr6();
-  if (c.drive_mid != 0) ++c.drive_mid_stops;
   DriveEnd(c);
   ++c.drive_stops;
   ++c.sched_blocks;
@@ -2057,8 +1867,8 @@ bool SchedGoOn(Cpu& c, uint64_t* frame, uint64_t rbp) {
 #endif
 }  // namespace
 
-/* #DB under DRIVE_STEP (entry.asm, DriveDbEntry, in place of DriveStop;
-   IST 1, interrupts masked, DR7 already 0): a step, a stop, or both. */
+/* #DB under SCHED_DRIVE (entry.asm, DriveDbEntry, in place of DriveStop;
+   IST 1, interrupts masked, DR7 already 0): a drive's stop, or no drive's. */
 extern "C" void DriveDb(uint64_t* frame, uint64_t rbp) {
   Cpu& c = ThisCpu();
   const uint64_t dr6 = ReadDr6();
@@ -2068,28 +1878,7 @@ extern "C" void DriveDb(uint64_t* frame, uint64_t rbp) {
   if (bp) ++c.drive_db_bp;
   if (bs && bp) ++c.drive_db_both;
   if ((dr6 & 0xF & ~en) != 0) ++c.drive_db_stale;
-  if (bs && !bp && c.drive_step == 0) {
-    DisplayString("drive: a single-step with no step live: rip ");
-    DisplayUint64(frame[0]);
-    DisplayString(", dr6 ");
-    DisplayUint64(dr6);
-    DisplayString("\n");
-    PANIC("drive: TF leaked");
-  }
-  if (bp && c.drive_rseq_over != 0) {  // a window stepped over: the step resumes here
-    ClearDr6();
-    c.drive_rseq_over = 0;
-    DriveEnd(c);
-    frame[2] |= kRflagsTf;
-    c.drive_step = 1;
-    DriveStep(c, frame, rbp);
-    return;
-  }
-  if (bp) {  // the stop wins; a step live ends with it
-#if defined(KRAKEN_DRIVE_PROBE) && KRAKEN_DRIVE_PROBE == 2
-    if (bs && c.drive_step != 0) ++gProbeBothStops;
-#endif
-    if (c.drive_step != 0) DriveStepEnd(c, &frame[2], false);
+  if (bp) {  // the stop
     if (frame[0] == DriveMsRet(frame[0])) ++c.drive_ms_ret_stops;
 #if KRAKEN_SCHED_DRIVE
     if (SchedGoOn(c, frame, rbp)) return;
@@ -2098,133 +1887,15 @@ extern "C" void DriveDb(uint64_t* frame, uint64_t rbp) {
     return;
   }
   ClearDr6();
-  if (bs) {
-    DriveStep(c, frame, rbp);
-    return;
-  }
-  DriveStop(frame, rbp);  // neither: not a drive's #DB, stops the system
+  DriveStop(frame, rbp);  // not a drive's #DB: stops the system
 }
 
-/* KRAKEN_DRIVE_START under DRIVE_STEP: all (and refuse) step every drive;
-   otherwise the in-cycle drive, and a step where it found no successor. */
-bool DriveStart3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
-  uint64_t* f = const_cast<uint64_t*>(frame);  // the CPU's frame on IST 1
-  if (kDriveStepEvery && t->kernel_code == 0) {
-    {
-      uint64_t out[2];
-      const uint64_t none0 = c.drive_none;
-      int n = DriveStops(c, frame[0], rbp, frame[3], out);
-      if (n < 0) {  // a trampoline, as DriveStart
-        c.resched = 1;
-        return true;
-      }
-      if ((n > 0 || c.drive_none != none0) && DriveStepBegin(c, &f[2])) return true;
-      if (n == 0 && out[0] == frame[0]) {
-        ++c.drive_at_sp;
-        c.drive_sp_pending = 1;
-      }
-      return false;
-    }
-  }
-#if defined(KRAKEN_DRIVE_PROBE) && KRAKEN_DRIVE_PROBE == 1
-  // DRIVE_STEP_PROBE=force: every 4th drive with stops steps instead.
-  if (t->kernel_code == 0) {
-    uint64_t out[2];
-    const int n = SccNextSafePointsForThread(frame[0], rbp, frame[3], out, 2);
-    if (n > 0 && !(n == 1 && out[0] == frame[0]) && (++gProbeDrives & 3) == 0 && DriveStepBegin(c, &f[2])) {
-      ++gProbeForced;
-      return true;
-    }
-  }
-#endif
-  const uint64_t none0 = c.drive_none;
-  if (DriveStart(c, t, frame, rbp)) return true;
-  return c.drive_none != none0 && DriveStepBegin(c, &f[2]);
-}
-
-/* KRAKEN_DRIVE_CONTINUE under DRIVE_STEP: a live step runs on to its end
-   (its #DBs decide, DRIVE_STEP_MAX bounds it); a drive as without DRIVE_STEP. */
+/* A live drive under SCHED_DRIVE (DriveSchedCheck3): the in-cycle re-drive. */
 void DriveContinue3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
-  if (c.drive_step != 0 || c.drive_rseq_over != 0) return;  // a window stepped over: its #DB resumes the step
 #if KRAKEN_THREAD_NEG == 10
   return;  // THREAD_NEG=drive_no_redrive (SCHED_DRIVE): no re-drive
 #endif
   DriveContinue(c, t, frame, rbp);
-}
-
-/* KRAKEN_DRIVE_RESUME_MID under DRIVE_STEP: the mid-block dispatch, with
-   a step where the drive finds no successor (every one under all), TF in
-   the TCB's RFLAGS for RuntimeEnterThread's iretq; RF at an armed stop. */
-void DriveResumeMid3(Cpu& c, SccTcb* t) {
-#if KRAKEN_THREAD_NEG == 7
-  return;
-#endif
-#if KRAKEN_SCHED_DRIVE
-  if (t->kernel_code != 0) return;
-  SchedNewSlice(c);
-  if ((KRAKEN_AT_SP_WORD(t) & 1) != 0) {  // at a stop: on from its block
-    if (SchedArmAt(c, t->rip, t->gprs.rbp, t->gprs.rsp, &t->rflags)) {
-      ++c.sched_dispatch_arms;
-      WriteDr7(c.drive_dr7);
-    }
-    return;
-  }
-#endif
-  if (kDriveStepEvery) {
-    if (t->kernel_code != 0 || (KRAKEN_AT_SP_WORD(t) & 1) != 0) return;
-    uint64_t out[2];
-    const uint64_t none0 = c.drive_none;
-    int n = DriveStops(c, t->rip, t->gprs.rbp, t->gprs.rsp, out);
-    if ((n > 0 || c.drive_none != none0) && DriveStepBegin(c, &t->rflags)) ++c.drive_step_mid;
-    return;
-  }
-  const uint64_t none0 = c.drive_none;
-  DriveResumeMid(c, t);
-  if (c.drive_active != 0) {
-    DriveRfIfArmed(c, t->rip, &t->rflags);
-    return;
-  }
-  if (c.drive_none != none0 && DriveStepBegin(c, &t->rflags)) ++c.drive_step_mid;
-}
-
-/* KRAKEN_DRIVE_SAVED_PREEMPTED under DRIVE_STEP: the in-cycle at_safe_point check, then
-   a step's stop saved without it (counted if not) and no TF in
-   the saved RFLAGS: TF there would step the thread from its next
-   dispatch with no step live). */
-void DriveSavedPreempted3(Cpu& c, SccTcb* t) {
-  const bool stop = c.drive_step_stop != 0;
-  c.drive_step_stop = 0;
-  DriveSavedPreempted(c, t);
-  if (stop && (KRAKEN_AT_SP_WORD(t) & 1) != 0) ++c.drive_step_sp_set;
-  if ((t->rflags & kRflagsTf) != 0) {
-    DisplayString("drive: TF set in a switched-out thread's saved RFLAGS: rip ");
-    DisplayUint64(t->rip);
-    DisplayString("\n");
-    PANIC("drive: TF leaked");
-  }
-}
-
-/* KRAKEN_DRIVE_SWITCH_OUT under DRIVE_STEP: the in-cycle one, and a step still live
-   ends (TF out of the thread's saved RFLAGS; counted, want 0). */
-void DriveEndAtSwitchOut3(Cpu& c) {
-  DriveEndAtSwitchOut(c);
-  c.drive_rseq_over = 0;
-  if (c.drive_step == 0) return;
-  if (c.current != nullptr) c.current->rflags &= ~kRflagsTf;
-  c.drive_step = 0;
-  c.drive_step_n = 0;
-  ++c.drive_step_switch_end;
-}
-
-/* KRAKEN_DRIVE_IDLE under DRIVE_STEP: the in-cycle one, and no step live. */
-void DriveAssertIdle3(Cpu& c, const char* where) {
-  DriveAssertIdle(c, where);
-  if (c.drive_step != 0) {
-    DisplayString("drive: a step live across a switch at ");
-    DisplayString(where);
-    DisplayString("\n");
-    PANIC("drive: step live across a switch");
-  }
 }
 
 /* KRAKEN_DRIVE_CHILD (SccRtSpawn, interrupts masked): a unit thread's
@@ -2245,7 +1916,7 @@ void DriveChild3(SccTcb* t) { KRAKEN_AT_SP_WORD(t) = DriveChildFlags3(t->rip, t-
 
 #if KRAKEN_SCHED_DRIVE
 /* KRAKEN_DRIVE_CONTINUE under SCHED_DRIVE (ThreadPreemptCheck, after the queue's charge): the watchdog's mark (judged:
-   SchedWdJudge, at the file's end) stops the system with the pc; a live drive or step goes on; a unit thread in its code
+   SchedWdJudge, at the file's end) stops the system with the pc; a live drive goes on; a unit thread in its code
    with none live is driven from here; a unit thread is never preempted by the timer (true). Kernel-made threads: false.
    A mark found in kernel code is cleared and counted (kernel skips), not judged.
    SCHED_WD_KSPIN=1 is the test image for that (SchedWdKspin, at the file's end). */
@@ -2256,7 +1927,7 @@ bool DriveSchedCheck3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
     DisplayString("\n");
     PANIC("drive: SCHED_DRIVE watchdog");
   }
-  if ((c.drive_active | c.drive_step) != 0) {
+  if (c.drive_active != 0) {
     DriveContinue3(c, t, frame, rbp);
     return true;
   }
@@ -2270,17 +1941,19 @@ bool DriveSchedCheck3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
 }
 
 /* KRAKEN_DRIVE_DISPATCH (Resume, before its switch on how): a unit thread
-   resumed at its first instruction or at a routine's return gets a new
-   slice and the stops from there (both are safe points); kSavedPreempted
-   is DriveResumeMid3's. The routine's return address is at the saved
-   %rsp (thread_rsp, runtime.asm; ThreadResumeAtCall's ret). DR7 now:
+   resumed at its first instruction, at a routine's return or at a stop
+   (kSavedPreempted: every unit save is at one) gets a new slice and the
+   stops from there (all are safe points), with RF at an armed stop it
+   resumes at. The routine's return address is at the saved %rsp
+   (thread_rsp, runtime.asm; ThreadResumeAtCall's ret). DR7 now:
    interrupts are masked and kernel code never reaches a unit address. */
 void DriveDispatch3(Cpu& c, SccTcb* t, int how) {
-  if (t->kernel_code != 0 || how == kSavedPreempted || how == kSavedNone) return;
+  if (t->kernel_code != 0 || how == kSavedNone) return;
   SchedNewSlice(c);
   const uint64_t rsp = t->gprs.rsp;
-  const uint64_t rip = how == kSavedFull ? t->rip : *reinterpret_cast<const uint64_t*>(rsp);
-  if (SchedArmAt(c, rip, t->gprs.rbp, how == kSavedFull ? rsp : rsp + 8, nullptr)) {
+  const bool at_rip = how == kSavedFull || how == kSavedPreempted;
+  const uint64_t rip = at_rip ? t->rip : *reinterpret_cast<const uint64_t*>(rsp);
+  if (SchedArmAt(c, rip, t->gprs.rbp, at_rip ? rsp : rsp + 8, how == kSavedPreempted ? &t->rflags : nullptr)) {
     ++c.sched_dispatch_arms;
     WriteDr7(c.drive_dr7);
   }
@@ -2301,27 +1974,10 @@ void DriveYieldStays3(Cpu& c) {
 }
 #endif
 
-/* The drive's counts with the step's two lines (three with SCHED_DRIVE). */
+/* The drive's counts with SCHED_DRIVE's two lines. */
 void DriveReport3() {
   DriveReport();
   // Every CPU's counts, as DriveReport's (CpuSum).
-  DisplayString(kDriveStepMode == 1   ? "drive: step on"
-                : kDriveStepMode == 2 ? "drive: step all"
-                : kDriveStepMode == 3 ? "drive: step refuse"
-                                      : "drive: step none");
-  const uint64_t v[] = {CpuSum(&Cpu::drive_step_starts), CpuSum(&Cpu::drive_step_mid), CpuSum(&Cpu::drive_steps), CpuSum(&Cpu::drive_step_stops),
-                        CpuSum(&Cpu::drive_step_handoffs), CpuSum(&Cpu::drive_step_max), CpuSum(&Cpu::drive_step_lookup_refused),
-                        CpuSum(&Cpu::drive_step_refuse), CpuSum(&Cpu::drive_step_kernel), CpuSum(&Cpu::drive_step_switch_end),
-                        CpuSum(&Cpu::drive_step_sp_set)};
-  const char* const name[] = {", begun ", " (mid-block ", "), single-steps ", ", at a safe point ",
-                              ", to breakpoints ", ", at the bound ", ", refused lookups ",
-                              ", refused on a driver's CPU ", ", kernel steps ", ", switch ends ",
-                              ", stops with at_safe_point "};
-  for (int i = 0; i < 11; ++i) {
-    DisplayString(name[i]);
-    DisplayUint64(v[i]);
-  }
-  DisplayString("\n");
   const uint64_t w[] = {CpuSum(&Cpu::drive_db_bs), CpuSum(&Cpu::drive_db_bp), CpuSum(&Cpu::drive_db_both), CpuSum(&Cpu::drive_db_stale),
                         CpuSum(&Cpu::drive_child_ok), CpuSum(&Cpu::drive_child_bad), CpuSum(&Cpu::drive_ms_ret_stops), CpuSum(&Cpu::drive_rf)};
   const char* const wname[] = {"drive: #DB single-step ", ", breakpoint ", ", both ", ", stale bits ",
@@ -2331,17 +1987,6 @@ void DriveReport3() {
     DisplayUint64(w[i]);
   }
   DisplayString("\n");
-#if defined(KRAKEN_DRIVE_PROBE)
-  DisplayString(kDriveProbe == 1 ? "drive: probe force, drives with stops " : "drive: probe both, drives with stops ");
-  DisplayUint64(gProbeDrives);
-  DisplayString(", steps forced ");
-  DisplayUint64(gProbeForced);
-  DisplayString(", arms under a step ");
-  DisplayUint64(gProbeArms);
-  DisplayString(", stops in a both #DB ");
-  DisplayUint64(gProbeBothStops);
-  DisplayString("\n");
-#endif
 #if KRAKEN_SCHED_DRIVE
   // Kernel skips: every CPU's (each its own CPU's count), as are the other counts here (CpuSum).
   uint64_t skips = 0;
@@ -2408,8 +2053,8 @@ void ThreadsApInit() {
   for (;;) {
     KRAKEN_SMP_TEST_POLL() KRAKEN_PARK_RACE_AP_PRE() DrainWakes(c); KRAKEN_PARK_RACE_AP_POST() KRAKEN_DOM_CAPPED_DECL
     SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS); KRAKEN_DOM_END_DUE(c)
-    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) HeapBudgetGiveBack();
-    KRAKEN_SMP_IDLE_ENTER(c) IdleStiHltCli(); KRAKEN_SMP_IDLE_LEAVE(c) KRAKEN_STOP_POINT_C(c)
+    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) KRAKEN_HEAP_SWITCH_GIVE_BACK()
+    KRAKEN_SMP_IDLE_ENTER(c) KRAKEN_PHASE_CPU_MASK_PROBE_IDLE(1) IdleStiHltCli(); KRAKEN_SMP_IDLE_LEAVE(c) KRAKEN_STOP_POINT_C(c)
   }
 }
 
@@ -3201,11 +2846,11 @@ void KillKickTake(Cpu& c) {
   for (;;) {
     KRAKEN_SMP_TEST_POLL() KRAKEN_PARK_RACE_AP_PRE() DrainWakes(c); KRAKEN_PARK_RACE_AP_POST() KRAKEN_DOM_CAPPED_DECL
     SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS); KRAKEN_DOM_END_DUE(c)
-    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) HeapBudgetGiveBack();
+    if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) KRAKEN_HEAP_SWITCH_GIVE_BACK()
     if (waited) ++c.park_spurious;
     waited = true;
     StatAdd(&St().idle_waits, 1);
-    KRAKEN_SMP_IDLE_ENTER(c) IdleStiHltCli(); KRAKEN_SMP_IDLE_LEAVE(c) KRAKEN_STOP_POINT_C(c)
+    KRAKEN_SMP_IDLE_ENTER(c) KRAKEN_PHASE_CPU_MASK_PROBE_IDLE(2) IdleStiHltCli(); KRAKEN_SMP_IDLE_LEAVE(c) KRAKEN_STOP_POINT_C(c)
   }
 }
 
@@ -3260,7 +2905,7 @@ void SchedWdKspin() {
   static bool done = false;
   Cpu& c = ThisCpu();
   SccTcb* t = c.current;
-  if (done || t == nullptr || t->kernel_code != 0 || (c.drive_active | c.drive_step) == 0 ||
+  if (done || t == nullptr || t->kernel_code != 0 || c.drive_active == 0 ||
       c.sched_wd.fire == nullptr) {
     return;
   }
@@ -3461,6 +3106,17 @@ constexpr uint64_t kWaitGen = kWaitLos - 1;          // wait_gen: the generation
 #else
 constexpr uint64_t kWaitGen = kWaitArmed - 1;        // wait_gen: the generation it waits to settle
 #endif
+#if KRAKEN_DOM_WAIT
+// wait_gen: the domain budget wait (dom_alloc_x64.cc; low bits: the domain epoch it blocked in). It is linked on the
+// wait list as the other kinds are, but not counted in gWaitListed (the driver runs for it through its own count,
+// DomWaitersNow), and only WaitWakeDom wakes it: at every publication and at a kill.
+constexpr uint64_t kWaitDom = uint64_t{1} << 60;
+static_assert(kWaitDom < kWaitArmed, "the domain wait's bit lies below the listed and armed bits");
+constexpr uint64_t kWaitDomEpoch = kWaitDom - 1;
+bool WaitIsDom(uint64_t g) { return (g & kWaitDom) != 0; }
+#else
+constexpr bool WaitIsDom(uint64_t) { return false; }
+#endif
 constexpr uint64_t kWaitRetrying = 1;                // wait_retry: the wait's retry is running; above: its capped re-waits
 constexpr uint64_t kWaitEarly = uint64_t{1} << 63;   // wait_retry: the last wake came before the settle (still listed)
 // ALLOC_WAIT_FORCE_CAPPED=1 (build.sh, a test build): the first retry's refusal of each allocation reads as refused at
@@ -3528,7 +3184,7 @@ void WaitUnlinkAt(SccTcb** pp, SccThreadStack* ts) {
   *pp = ts->wait_next;
   ts->wait_next = nullptr;
   ts->wait_gen &= ~kWaitLinked;
-  OrdStore64(&gWaitListed, gWaitListed - 1);
+  if (!WaitIsDom(ts->wait_gen)) OrdStore64(&gWaitListed, gWaitListed - 1);
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
   if ((ts->wait_gen & kWaitLos) != 0) Xadd64(&gWaitLosWaiters, ~uint64_t{0});  // counted at its block
 #endif
@@ -3566,6 +3222,15 @@ void WaitUnlink(SccTcb* t) {
   StatAdd(&St().blocks, 1);
   const uint64_t fl = SpinAcquireIrq32(&gWaitLock);
   ts->wait_gen = kWaitArmed | g;
+#if KRAKEN_DOM_WAIT
+  if (WaitIsDom(g) && DomEpochNow() != (g & kWaitDomEpoch)) {
+    ThreadUnparkTcb(self);  // a publication since the refusal: woken at once, as WaitWakeDom would
+  } else if (WaitIsDom(g)) {
+    ts->wait_next = gWaitHead;
+    ts->wait_gen |= kWaitLinked;
+    gWaitHead = self;
+  } else
+#endif
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
   if ((g & kWaitLos) != 0) Xadd64(&gWaitLosWaiters, 1);  // before the epoch test: a raise after it sees the count
   if ((g & kWaitLos) != 0 ? OrdLoad64(&gWaitLosEpoch) != (g & kWaitGen) : KRAKEN_WAIT_SETTLED(g)) {
@@ -3616,13 +3281,86 @@ extern "C" KRAKEN_SCC_ABI uint64_t WaitRetryAlloc(uint64_t h, uint64_t k, uint64
   ts->wait_retry |= kWaitRetrying;
   const uint64_t r = SccRtAlloc(h, k, u);
   ts->wait_retry = 0;
+  KRAKEN_DOM_WAIT_ADMITTED()  // a domain wait's retry placed: its wait ends
   return r;
 }
+
+#if KRAKEN_DOM_WAIT
+/* The domain budget wait's retries (dom_alloc_x64.cc): its resume re-enters the routine the refusal came from, at the
+   unit's call, with the arguments WaitBlock kept in the register block (rdi, rsi, r8): slot 0, SccRtAlloc (S and L:
+   WaitRetryCall above), slot 1, SccRtAllocTcb (a spawn's slot), slot 12, SccRtThreadInit (a spawn's stack), slot 8,
+   SccRtStackTake. Each goes through its own slot's entry, as the unit's call did. */
+KRAKEN_SCC_ABI uint64_t SccRtStackTake(uint64_t size);  // stack_x64.cc
+extern "C" KRAKEN_SCC_ABI uint64_t DomWaitRetryTcb(uint64_t h, uint64_t k) {
+  const uint64_t r = SccRtAllocTcb(h, k);
+  DomWaitAdmitted();  // returned: admitted (a refusal waits again or ends the unit)
+  return r;
+}
+extern "C" KRAKEN_SCC_ABI uint64_t DomWaitRetryInit(uint64_t tcb) {
+  const uint64_t r = SccRtThreadInit(tcb);
+  DomWaitAdmitted();
+  return r;
+}
+extern "C" KRAKEN_SCC_ABI uint64_t DomWaitRetryTake(uint64_t size) {
+  const uint64_t r = SccRtStackTake(size);
+  DomWaitAdmitted();
+  return r;
+}
+extern "C" void DomWaitRetryCall1();
+extern "C" void DomWaitRetryCall12();
+extern "C" void DomWaitRetryCall8();
+__asm__(".text\n" KRAKEN_KABI_ENTRY_CALL("DomWaitKabiRetry1", 1, "DomWaitRetryTcb")
+            KRAKEN_KABI_ENTRY_CALL("DomWaitKabiRetry12", 12, "DomWaitRetryInit")
+                KRAKEN_KABI_ENTRY_CALL("DomWaitKabiRetry8", 8, "DomWaitRetryTake"));
+__asm__(".globl DomWaitRetryCall1\nDomWaitRetryCall1:\n"
+        "  movq %fs:200, %rdi\n  movq %fs:192, %rsi\n  jmp DomWaitKabiRetry1\n"
+        ".globl DomWaitRetryCall12\nDomWaitRetryCall12:\n  movq %fs:200, %rdi\n  jmp DomWaitKabiRetry12\n"
+        ".globl DomWaitRetryCall8\nDomWaitRetryCall8:\n  movq %fs:200, %rdi\n  jmp DomWaitKabiRetry8\n");
+namespace {
+const void* DomWaitRetryOf(const SccThreadStack* ts) {
+  switch (ts->dw_slot) {
+    case 1: return reinterpret_cast<const void*>(&DomWaitRetryCall1);
+    case 12: return reinterpret_cast<const void*>(&DomWaitRetryCall12);
+    case 8: return reinterpret_cast<const void*>(&DomWaitRetryCall8);
+    case 0:
+    case kDomWaitSlotL: return reinterpret_cast<const void*>(&WaitRetryCall);
+    default: PANIC("domain wait: a retry for no waiting routine");
+  }
+  return nullptr;
+}
+}  // namespace
+
+// The block (dom_alloc_x64.cc, DomWaitRefused): the arguments kept for the retry, woken by the next publication
+// after epoch (at once if one came already).
+[[noreturn]] void WaitDom(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t epoch) {
+  WaitBlock(CurrentTcb(), a0, a1, a2, kWaitDom | (epoch & kWaitDomEpoch));
+}
+
+// Every domain waiter woken (a publication, or a kill): one pass over the wait list under its lock, O(listed).
+void WaitWakeDom() {
+  const uint64_t fl = SpinAcquireIrq32(&gWaitLock);
+  for (SccTcb** pp = &gWaitHead; *pp != nullptr;) {
+    SccTcb* const t = *pp;
+    SccThreadStack* const ts = WaitListed(t);
+    if (!WaitIsDom(ts->wait_gen)) {
+      pp = &ts->wait_next;
+      continue;
+    }
+    WaitUnlinkAt(pp, ts);
+    ThreadUnparkTcb(t);
+  }
+  SpinReleaseIrq32(&gWaitLock, fl);
+}
+#else
+namespace {
+[[maybe_unused]] const void* DomWaitRetryOf(const SccThreadStack*) { return nullptr; }  // no domain wait in this image
+}  // namespace
+#endif
 
 #if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
 void WaitRefused(bool capped, bool run, uint64_t h, uint64_t k, uint64_t u) {
   SccTcb* const self = CurrentTcb();
-  if (self->kernel_code != 0) {  // kernel code never waits (D:3208 (2)); the driver and L's zeroer never allocate
+  if (self->kernel_code != 0) {  // kernel code never waits; the driver and L's zeroer never allocate
     if (self == GcDriverTcb()) PANIC("driver: a refusal on the driver thread (it never waits)"); KRAKEN_LOS_ZEROER_REFUSED(self)
     PANIC("heap: kernel code waited on the heap (a refused allocation's wait)");
   }
@@ -3660,7 +3398,7 @@ uint64_t WaitLosEpoch() { return OrdLoad64(&gWaitLosEpoch); }
 
 void WaitLos(uint64_t h, uint64_t k, uint64_t u, uint64_t epoch) {
   SccTcb* const self = CurrentTcb();
-  if (self->kernel_code != 0) {  // kernel code never waits (D:3208 (2), D:3216 (1)); L's zeroer never allocates
+  if (self->kernel_code != 0) {  // kernel code never waits; L's zeroer never allocates
     KRAKEN_LOS_ZEROER_REFUSED(self)
     PANIC("heap: kernel code waited on the heap (a large-object wait)");
   }
@@ -3755,6 +3493,8 @@ void WaitResume(Cpu& c, SccTcb* t) {
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
   if ((ts->wait_gen & kWaitLos) != 0) ts->wait_retry |= kWaitEarly;  // an L wake is no settle (above)
 #endif
+  const bool dom = WaitIsDom(ts->wait_gen);
+  if (dom) ts->wait_retry |= kWaitEarly;  // a publication's wake is no settle: a heap refusal of the retry waits anew
   WaitUnlink(t);
   ts->wait_gen = 0;
   SpinReleaseIrq32(&gWaitLock, fl);
@@ -3762,7 +3502,8 @@ void WaitResume(Cpu& c, SccTcb* t) {
   ts->wait_permit = 1 + ((ts->wait_permit - 1) | t->permit);  // the permit held at the block, or the one the wake set
   if (t->gprs.rsp - 8 < t->stack_base) PANIC("wait: no room below the unit's rsp for the retry's return word");
   t->gprs.rsp -= 8;
-  *reinterpret_cast<uint64_t*>(t->gprs.rsp) = reinterpret_cast<uint64_t>(&WaitRetryCall);
+  const void* const retry = dom ? DomWaitRetryOf(ts) : reinterpret_cast<const void*>(&WaitRetryCall);
+  *reinterpret_cast<uint64_t*>(t->gprs.rsp) = reinterpret_cast<uint64_t>(retry);
 }
 
 void WaitPermitBack(SccTcb* t) {
@@ -3779,9 +3520,10 @@ void WaitWakeSettled() {
     SccTcb* const t = *pp;
     SccThreadStack* const ts = WaitListed(t);
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
-    if ((ts->wait_gen & kWaitLos) != 0 || !ReclaimSettled(ts->wait_gen & kWaitGen)) {  // kWaitLos: the zeroer's
+    // kWaitDom: WaitWakeDom's; kWaitLos: the zeroer's
+    if (WaitIsDom(ts->wait_gen) || (ts->wait_gen & kWaitLos) != 0 || !ReclaimSettled(ts->wait_gen & kWaitGen)) {
 #else
-    if (!ReclaimSettled(ts->wait_gen & kWaitGen)) {
+    if (WaitIsDom(ts->wait_gen) || !ReclaimSettled(ts->wait_gen & kWaitGen)) {  // kWaitDom: WaitWakeDom's
 #endif
       pp = &ts->wait_next;
       continue;
@@ -3797,9 +3539,13 @@ void WaitWakeSettled() {
 
 void WaitDrop(SccTcb* t) {
   const uint64_t fl = SpinAcquireIrq32(&gWaitLock);
-  if ((ThreadStackOf(t)->wait_gen & kWaitLinked) != 0) WaitCount(&WaitCounts::reaped);
+  const uint64_t g = ThreadStackOf(t)->wait_gen;
+  if ((g & kWaitLinked) != 0 && !WaitIsDom(g)) WaitCount(&WaitCounts::reaped);
   WaitUnlink(t);
   SpinReleaseIrq32(&gWaitLock, fl);
+#if KRAKEN_DOM_WAIT
+  DomWaitDrop(t);  // a domain waiter reaped (a kill's victim): off its FIFO, its counts lowered
+#endif
 }
 
 // The unit's end path takes no lock: plain loads (a report).
@@ -3885,6 +3631,9 @@ bool GcEndResume(SccTcb* t) {
 // DOM_PUB_SELFTEST (dom_pub_selftest_x64.cc): this CPU's dispatch switches.
 uint64_t DomPubTestSwitches() { return StatLoad(&St().switches); }
 #endif
+
+// heap_budget_x64.cc (HeapBudgetTake): CPU cpu's switches (Resume), for its count of takes after a switch.
+uint64_t ThreadSwitchesOf(uint32_t cpu) { return StatLoad(&gThreadStats[cpu].switches); }
 
 #if KRAKEN_DRIVE_POLICY
 /* The call-target stop, here at the file's end so that no line above it
@@ -4185,7 +3934,7 @@ void ZeroPermitBack(SccTcb* t) {
 [[noreturn]] void ZeroWaitAlloc(uint64_t h, uint64_t k, uint64_t u) {
   SccTcb* const self = CurrentTcb();
   ZeroWaitCheck(self);
-  // D:3208: the retry runs SccRtAlloc again with the arguments saved here, which kernel code does not keep.
+  // The retry runs SccRtAlloc again with the arguments saved here, which kernel code does not keep.
   if (self->kernel_code != 0) PANIC("heap: kernel code waited on the heap (the zero wait)");
   const uint64_t sp = reinterpret_cast<uint64_t>(__builtin_frame_address(0));
   if (sp >= self->stack_base && sp < self->stack_top) PANIC("zero: a zero wait in SccRtAlloc called directly, not by slot 0's entry");

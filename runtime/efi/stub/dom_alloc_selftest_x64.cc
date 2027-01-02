@@ -41,6 +41,10 @@ extern uint64_t gDomTestNc;           // dom_alloc_x64.cc (test 4)
 extern uint64_t gDomViolations;
 extern void (*gDomBrakeHook)(uint32_t why);
 DomRecord* DomTestChargeRec();
+void DomTestDropAllowance();
+extern const DomRecord* gDomTestWatch[3];
+extern uint64_t gDomTestAbandoned[3];
+uint64_t DomTestHeldFor(const DomRecord* r);
 #if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
 void DomK7brProbeCounts(uint64_t out[6]);  // dom_alloc_x64.cc
 uint64_t StackProbeTier2(SccTcb* t);       // stack_x64.cc: the tier-2 driver's reservation
@@ -127,10 +131,10 @@ bool TestAlloc(uint64_t words, uint64_t k = 1, bool* slab_stop = nullptr, uint64
   if (slab_stop != nullptr) *slab_stop = !room;
   return ok;
 }
-// Main's charge record := d (its ACTING; nullptr: back to HOME), the allowance dropped.
+// Main's ACTING := d (nullptr: back to HOME), its allowance given back, so the next refill charges d.
 void Wear(DomRecord* d) {
   OrdStore64(&Self()->acting, d != nullptr ? DomNameOf(d) : 0);
-  DomAllocRepoint();
+  DomTestDropAllowance();
 }
 
 SccTcb* SpawnIn(DomRecord* d, KRAKEN_SCC_ABI void (*f)(uint64_t), uint64_t arg) {
@@ -247,7 +251,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   DisplayUint64(root->budget);
   DisplayString("\n");
   gDomBrakeHook = &BrakeHook;
-  Check("the charge record at main's dispatch is its HOME (the root)", DomTestChargeRec() == root);
+  Check("the charge domain of main (no build) is its HOME (the root)", DomTestChargeRec() == root);
 
   // 1. The storm.
   DomRecord* sd[3] = {nullptr, nullptr, nullptr};
@@ -272,6 +276,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
             spawned[2] == spawned[0] && segs1 - segs0 == kStorm);
   uint64_t c0[4];
   DomTestAllocCounts(c0);
+  for (uint32_t j = 0; mk && j < 3; ++j) gDomTestWatch[j] = sd[j];
   OrdStore64(&gGo, 1);
   uint64_t end = rdtsc() + Ms(20000);
   bool stopped = false;
@@ -296,9 +301,12 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   for (uint32_t i = 0; i < kStorm; ++i) slab_stops += gSlabStop[i];
   for (uint32_t j = 0; j < 3 && storm; ++j) {
     uint64_t used = gUsed[2 * j] + gUsed[2 * j + 1];
-    uint64_t a = Alloc0(sd[j]);
+    uint64_t a = Alloc0(sd[j]), gone = Load(&gDomTestAbandoned[j]), held = DomTestHeldFor(sd[j]);
     Info("domain: used, alloc", used, a);
-    exact = exact && a == used + 2 * slot;  // the stacks refunded at exit, the slots stay (never reused)
+    Info("domain: allowances abandoned to it, still held for it", gone, held);
+    // The stacks refunded at exit, the slots stay (never reused); a refill that found this domain's
+    // allowance on its CPU left it counted here (abandoned), and a CPU idle since holds its own.
+    exact = exact && a == used + 2 * slot + gone + held;
     // A domain with a slab-stopped thread need not reach its budget: the brake check leaves it out.
     if (gSlabStop[2 * j] || gSlabStop[2 * j + 1]) continue;
     ++checked;
@@ -326,8 +334,8 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Check("storm: every thread stopped by its domain's brake within one object of the budget, rc set on each "
         "domain, SHORT_BUDGET to the hook",
         refused && rc && checked >= 1 && c1[2] - c0[2] >= braked && gHookWhy == kDomAdmitShortBudget);
-  Check("storm: after the exits alloc = the bytes used + the slots exactly (allowances refunded at "
-        "switch-out, interleaved domains charged only their own, stacks refunded to their records)",
+  Check("storm: after the exits alloc = the bytes used + the slots + the allowances abandoned to it or still "
+        "held for it, exactly (interleaved domains charged only their own, stacks refunded to their records)",
         exact && DomTestSegRecords() == segs0);
 #if defined(KRAKEN_K4_SLAB_STRICT)
   Check("storm: no thread stopped by its CPU's slab (K4_SLAB_STRICT: per-CPU slabs)", storm && slab_stops == 0);
@@ -360,7 +368,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
     IrqRestore(fl);
   }
   Wear(e);
-  Check("scc_rt_alloc charges ACTING's domain: 10 objects of 64 B, alloc + 640 after the switch's refund",
+  Check("scc_rt_alloc charges ACTING's domain: 10 objects of 64 B, alloc + 640 once the allowance is given back",
         m2 && Alloc0(e) - r0 == 640);
 
   // 3. The brake at budget.

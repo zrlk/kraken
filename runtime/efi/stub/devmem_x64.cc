@@ -2486,17 +2486,22 @@ uint64_t DevMemReservedCount(uint64_t dev, uint64_t q) {
 #endif
 #endif  // KRAKEN_DOMAINS_OPASS
 
-#if defined(KRAKEN_DOM_RECLAIM) && KRAKEN_DOM_RECLAIM
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 bool DevMemNamesDomain(uint64_t name) {
+  KRAKEN_DOM_RET_DEVICE(name);  // the carve return self-test's device names
+#if !KRAKEN_DOMAINS_K6
+  (void)name;  // no device has an owner, grantor or tearer without K6
+#else
   for (uint64_t i = 0; i < gDeviceCount; ++i) {
     if (OrdLoad64(&gDevOwner[i]) == name ||
         OrdLoad64(&gDevK6[i].grantor) == name ||
         OrdLoad64(&gDevK6[i].tearer) == name)
       return true;
   }
+#endif
   return false;
 }
-#endif  // KRAKEN_DOM_RECLAIM
+#endif  // KRAKEN_DOMAINS
 
 // At the file's end: a line's move (line_x64.h, declared
 // there). The re-target under the IOMMU lock, which orders it with the

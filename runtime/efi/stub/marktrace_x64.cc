@@ -1,6 +1,6 @@
 /*
  * Kraken EFI stub, x86-64: the marker's tracing (marktrace_x64.h; built only
- * in the marker's test image, GC_MARKER_TEST=2).
+ * in the marker's image, KRAKEN_MARKER).
  */
 #include "marktrace_x64.h"
 
@@ -8,8 +8,10 @@
 #include "heap_x64.h"     // HeapSBase, HeapMappedBytes
 #include "mark_x64.h"     // KRAKEN_MARK_HEAL_FIELD, MarkYoung
 #include "marker_x64.h"   // MarkBit, MarkCharge, MarkTest
-#include "ord_x64.h"      // SpinAcquireIrq32, SpinReleaseIrq32, OrdLoad64, OrdStore32, Xadd64, CasTry32, IrqSaveCli
+#include "markq_x64.h"    // MarkStat, MarkStatAdd, MarkStatSum, MarkDequePush, MarkqFlagsLeft
+#include "ord_x64.h"      // OrdLoad64, Xadd64, Cas64, IrqSaveCli
 #include "windows_x64.h"  // kColourMask
+#include "x64.h"          // kMaxCpus, ThisCpuIndex
 #if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
 #include "los_geom_x64.h"  // LosHolds, LosSlotOfAddr, LosFirstOfSlot
 #endif
@@ -17,19 +19,7 @@
 #include "marker_dom_x64.h"  // MarkDomTraceWord, MarkDomCharge: pairs classified before they are followed
 #endif
 
-// LOS_NEG=rescan_skips_l and LOS_NEG=l_push_lost both lose the first push of an L object, as on a full queue;
-// rescan_skips_l also leaves L out of Rescan, l_push_lost keeps Rescan whole (the repair, shown on that loss).
-#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && \
-    ((defined(KRAKEN_LOS_NEG_rescan_skips_l) && KRAKEN_LOS_NEG_rescan_skips_l) || \
-     (defined(KRAKEN_LOS_NEG_l_push_lost) && KRAKEN_LOS_NEG_l_push_lost))
-#define KRAKEN_LOS_LOSE_L_PUSH 1
-uint64_t PhaseGenLoad();  // phase_x64.cc: gPhaseGen (GC_MARKER_TEST=2, PHASE_HS: GC_RECLAIM's image, which these need)
-#if defined(KRAKEN_LOS_NEG_rescan_skips_l) && KRAKEN_LOS_NEG_rescan_skips_l
-constexpr const char* kLostPushLine = "los: neg rescan_skips_l: lost push at ";
-#else
-constexpr const char* kLostPushLine = "los: neg l_push_lost: lost push at ";
-#endif
-#endif
+extern "C" uint32_t gCpuCount;  // stub_x64.cc: counted before WakeupAPs, then fixed
 
 namespace {
 
@@ -41,153 +31,139 @@ constexpr uint64_t kNicheTop = 256;  // below: 0 or a niche, never a reference
 
 bool IsHeader(uint64_t w) { return (w & kHeaderTag) == kHeaderTag && w >= kHeaderFloor; }
 
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-// An entry {b, rec}: rec is the record (a name word, 0 for none) b was charged to; its scan charges
-// its ordinary trace words' objects to rec too (marker_dom_x64.h).
-struct QueueEntry {
-  uint64_t b, rec;
-};
-QueueEntry gQueue[kMarkQueueEntries];
-#else
-uint64_t gQueue[kMarkQueueEntries];
-#endif
-uint64_t gQueueTop = 0;    // entries in gQueue, under gQueueLock
-bool gOverflow = false;    // under gQueueLock
-bool gClosed = false;      // under gQueueLock: the cycle's mark terminated (MarkTryTerminate); MarkQueueOpen clears it
-uint32_t gQueueLock = 0;
-uint32_t gDrainOwner = 0;  // 0 free, 1 a drainer runs (CasTry32)
-
-// Counters (Xadd64).
+// Statistics: per CPU (MarkStatAdd, markq_x64.h), summed on read. MARKQ_STATS_CHECK=1 keeps the old shared
+// words beside them (Xadd64), and the unit-end report compares each sum with its word (MarkStatsCheck).
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
 uint64_t gSkipped, gNotHeap, gRefAlign, gRefHeader, gRefExtent, gRefMark;
-uint64_t gQueued, gOld, gOverflows, gRescans, gScanned, gTraceWords;
+uint64_t gQueued, gOld, gScanned, gTraceWords;
 uint64_t gLateMarked;  // marked after the term: not pushed (nobody drains), counted
 uint64_t gYoung, gYoungBytes;  // kTraceYoung: young objects not marked, and their bytes
-// A lost push's repair: an empty Pop that clears gOverflow owes one Rescan (gRescanOwed), the Rescan pays it,
-// and the term adds what is still owed, and an overflow still set, to gOverflowUnrepaired (the reclaim gate's
-// word 4). Only the drainer's thread moves gRescanOwed: Pop and Rescan are MarkDrain's, and MarkDrain is
-// DrainAll's, on the flipper before its MarkTryTerminate.
-uint64_t gRescanOwed, gOverflowUnrepaired;
-
-// False when the cycle is closed: the term is tested under the same lock as
-// MarkTryTerminate decides it, so a push either precedes the term (the queue
-// is non-empty there, or Pushes() moved: another round) or sees it.
+#define MQ_STAT(s, g, n) (MarkStatAdd(s, n), Xadd64(&(g), n))
+#else
+#define MQ_STAT(s, g, n) MarkStatAdd(s, n)
+#endif
+// b's scan queued (markq_x64.h), its record with it; false when this CPU's close had committed: not queued,
+// counted late. The caller counts the push (kMsQueued) before it.
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 bool Push(uint64_t b, uint64_t rec) {
 #else
 bool Push(uint64_t b) {
 #endif
-  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
-  if (gClosed) {
-    SpinReleaseIrq32(&gQueueLock, fl);
-    Xadd64(&gLateMarked, 1);
-    return false;
-  }
-#if defined(KRAKEN_LOS_LOSE_L_PUSH)
-  static uint64_t lost_l = 0;  // the first push of an L object is lost, as on a full queue
-  const bool lose = LosHolds(b) && lost_l == 0;
-  if (lose) lost_l = 1;  // under gQueueLock
-#else
-  const bool lose = false;
-#endif
-  if (gQueueTop == kMarkQueueEntries || lose) {
-    gOverflow = true;
-    Xadd64(&gOverflows, 1);
-  } else {
+  MarkTask t{};
+  t.w0 = b | kMarkTaskObject;
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-    gQueue[gQueueTop++] = QueueEntry{b, rec};
-#else
-    gQueue[gQueueTop++] = b;
+  t.rec = rec;
 #endif
-  }
-  SpinReleaseIrq32(&gQueueLock, fl);
-#if defined(KRAKEN_LOS_LOSE_L_PUSH)
-  if (lose) {  // the loss named (after the lock), so a row tells "lost" from "never lost" and sees its generation
-    DisplayString(kLostPushLine);
-    DisplayUint64(b);
-    DisplayString(" gen ");
-    DisplayUint64(PhaseGenLoad());
-    DisplayString("\n");
-  }
-#endif
-  return true;
+  if (MarkDequePush(t) != kMarkPushLate) return true;
+  MQ_STAT(kMsLateMarked, gLateMarked, 1);
+  return false;
 }
 
-// 0: empty; then *overflow := whether a push was lost, and the flag is cleared
-// (the caller rescans). Same lock as Push.
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-uint64_t Pop(bool* overflow, uint64_t* rec) {
-  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
-  const QueueEntry e = gQueueTop != 0 ? gQueue[--gQueueTop] : QueueEntry{0, 0};
-  const uint64_t b = e.b;
-  *rec = e.rec;
+// The step of an object's slices: whole elements of its m trace words, about kMarkSliceWords of them and at least
+// one element. A domain-pointer pair lies within one element's trace words (the layout's element stride), so no
+// cut falls inside a pair. MARKQ_NEG=slice_fixed_512 (a test build) cuts every kMarkSliceWords words instead, so
+// the slice drill's array (m = 6) has a pair cut in two, which the drill must count.
+uint64_t SliceStep(uint64_t m) {
+#if defined(KRAKEN_MARKQ_NEG_slice_fixed_512) && KRAKEN_MARKQ_NEG_slice_fixed_512
+  (void)m;
+  return kMarkSliceWords;
 #else
-uint64_t Pop(bool* overflow) {
-  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
-  const uint64_t b = gQueueTop != 0 ? gQueue[--gQueueTop] : 0;
+  return m == 0 ? kMarkSliceWords : m * (m < kMarkSliceWords ? kMarkSliceWords / m : 1);
 #endif
-  *overflow = gOverflow;
-  if (b == 0 && gOverflow) {
-    Xadd64(&gRescanOwed, 1);
-    gOverflow = false;  // the caller rescans now
-  }
-  SpinReleaseIrq32(&gQueueLock, fl);
-  return b;
 }
 
-// b is marked and its header checked (MarkObject); reads its trace words.
+// Trace words [j0, j1) of b, whose trace words number `trace`. A pair's name is classified against the whole object
+// (MarkDomTraceWord reads its target at j + 1 even past j1). Returns the pairs whose name is in the range and whose
+// target is not: 0 unless a cut fell inside a pair. Such a pair's target word is also read again at the next range's
+// j0 as an ordinary edge, charged to the object's record instead of the pair's domain.
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-void Scan(uint64_t b, uint64_t rec) {  // rec: b's record, its ordinary edges' charge record
+uint64_t ScanRange(uint64_t b, uint64_t rec, uint64_t j0, uint64_t j1, uint64_t trace) {  // rec: as Scan's
 #else
-void Scan(uint64_t b) {
+uint64_t ScanRange(uint64_t b, uint64_t j0, uint64_t j1, uint64_t trace) {
 #endif
-  const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(b - 8));
-  const uint64_t m = (h >> kHeaderMShift) & kHeaderField14, len = (h >> kHeaderLenShift) & kHeaderField28;
-  const uint64_t trace = len * m;
-  Xadd64(&gScanned, 1);
-  Xadd64(&gTraceWords, trace);
-  for (uint64_t j = 0; j < trace; ++j) {
+  uint64_t split = 0;
+  MQ_STAT(kMsTraceWords, gTraceWords, j1 - j0);
+  MarkStatMax(kMsMaxTaskWords, j1 - j0);
+  for (uint64_t j = j0; j < j1; ++j) {
     uint64_t* const p = reinterpret_cast<uint64_t*>(b - 16 - 8 * j);
     const uint64_t v = OrdLoad64(p);
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
     if (const uint64_t k = MarkDomTraceWord(b, j, trace, v); k != 0) {  // a pair's name (and its target)
+      if (j + k > j1) ++split;
       j += k - 1;
       continue;
     }
     [[maybe_unused]] const TraceResult r = MarkObjectUnder(v, rec);
 #else
+    (void)trace;
     [[maybe_unused]] const TraceResult r = MarkObject(v);
 #endif
     KRAKEN_MARK_HEAL_FIELD(p, v, r)  // (a): the field to the generation's colour (marker_heal_x64.cc)
   }
+  return split;
 }
 
-// Every marked object scanned again (after a lost push): MarkTest over S, then (LOS=1) every marked L
-// slot's object, its header the slot's recorded one (HeapLosHeaderOf).
-void Rescan() {
-  Xadd64(&gRescans, 1);
-  const uint64_t s = HeapSBase(), bytes = HeapMappedBytes();
-  for (uint64_t hdr = s; hdr < s + bytes; hdr += 8) {
+// Trace words [j, T) of b from one task: the range [j, min(j + L, T)), L = SliceStep(m), after the slice {b, j + L}
+// is pushed when j + L < T, so another worker may take the rest while this one scans. If this CPU's close has
+// committed, the rest is scanned here, range by range, as the push would have left it to no one; a push into the
+// backstop leaves b grey, and its repair scans b whole.
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-    if (MarkTest(hdr)) Scan(hdr + 8, 0);  // its record is unknown: what it marks is charged to none
+void ScanFrom(uint64_t b, uint64_t rec, uint64_t j, uint64_t trace, uint64_t step) {  // rec: b's record
 #else
-    if (MarkTest(hdr)) Scan(hdr + 8);
+void ScanFrom(uint64_t b, uint64_t j, uint64_t trace, uint64_t step) {
 #endif
-  }
-#if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && \
-    !(defined(KRAKEN_LOS_NEG_rescan_skips_l) && KRAKEN_LOS_NEG_rescan_skips_l)  // LOS_NEG=rescan_skips_l: S only
-  for (uint64_t l = 0; l < kLosSlots; ++l) {
-    unsigned j = 0;
-    const uint64_t first = LosFirstOfSlot(l, &j);
-    const uint64_t hdr = HeapLosHeaderOf(first);
-    if (hdr == 0 || !MarkTest(hdr)) continue;
+  for (;;) {
+    const uint64_t j1 = trace - j > step ? j + step : trace;
+    bool here = false;  // the rest is this task's
+    if (j1 < trace) {
+      MarkTask t{};
+      t.w0 = b | kMarkTaskSlice;
+      t.w1 = j1;
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-    Scan(hdr + 8, 0);
+      t.rec = rec;
+#endif
+      const MarkPush r = MarkDequePush(t);
+      if (r == kMarkPushed) MarkStatAdd(kMsSlices, 1);
+      here = r == kMarkPushLate;
+    }
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    [[maybe_unused]] const uint64_t split = ScanRange(b, rec, j, j1, trace);
 #else
-    Scan(hdr + 8);
+    [[maybe_unused]] const uint64_t split = ScanRange(b, j, j1, trace);
 #endif
+    KRAKEN_MARKQ_SLICE_RANGE(b, j, j1, trace, split)
+    if (!here) return;
+    j = j1;
   }
+}
+
+// b's trace words: their number T and the slice step L, from its header (checked by MarkObject when b was marked).
+void TraceOf(uint64_t b, uint64_t* trace, uint64_t* step) {
+  const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(b - 8));
+  const uint64_t m = (h >> kHeaderMShift) & kHeaderField14, len = (h >> kHeaderLenShift) & kHeaderField28;
+  *trace = len * m;
+  *step = SliceStep(m);
+}
+
+// b is marked and its header checked (MarkObject); its scan from trace word 0, counted once as the object's.
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+void Scan(uint64_t b, uint64_t rec) {  // rec: b's record, its ordinary edges' charge record
+#else
+void Scan(uint64_t b) {
 #endif
-  if (OrdLoad64(&gRescanOwed) != 0) Xadd64(&gRescanOwed, ~uint64_t{0});
+  uint64_t trace = 0, step = 0;
+  TraceOf(b, &trace, &step);
+#if defined(KRAKEN_MARKQ_NEG_stats_skip_scanned) && KRAKEN_MARKQ_NEG_stats_skip_scanned
+  Xadd64(&gScanned, 1);  // MARKQ_NEG=stats_skip_scanned: the per-CPU word skipped (MarkStatsCheck must PANIC)
+#else
+  MQ_STAT(kMsScanned, gScanned, 1);
+#endif
+  if (trace == 0) return;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  ScanFrom(b, rec, 0, trace, step);
+#else
+  ScanFrom(b, 0, trace, step);
+#endif
 }
 
 }  // namespace
@@ -200,14 +176,14 @@ template <bool kCounted = true>
 TraceResult Check(uint64_t v, uint64_t* bp, uint64_t* lo, uint64_t* hi) {
   const uint64_t b = (v >> 47) == 0 ? v & ~kColourMask : v;
   if (b < kNicheTop) {
-    if (kCounted) Xadd64(&gSkipped, 1);
+    if (kCounted) MQ_STAT(kMsSkipped, gSkipped, 1);
     return kTraceSkip;
   }
 #if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
   if (LosHolds(b)) {  // a large object: its exact base only (a Live slot whose recorded header is b - 8)
     const uint64_t hl = b % 8 == 0 ? HeapLosHeaderOf(b - 8) : 0;
     if (hl != b - 8) {  // an interior word, a dead slot, or no slot: refused as an S word with no header is
-      if (kCounted) Xadd64(&gRefHeader, 1);
+      if (kCounted) MQ_STAT(kMsRefHeader, gRefHeader, 1);
       return kTraceRefused;
     }
     const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(b - 8));
@@ -218,7 +194,7 @@ TraceResult Check(uint64_t v, uint64_t* bp, uint64_t* lo, uint64_t* hi) {
     LosSlotOfAddr(b - 8, &j, &first);
     const uint64_t below = 8 + 8 * len * m, above = 8 * len * n;  // < 2^46 each: no wrap
     if (!IsHeader(h) || below > b - first || above > first + (uint64_t{1} << (21 + j)) - b) {
-      if (kCounted) Xadd64(&gRefExtent, 1);
+      if (kCounted) MQ_STAT(kMsRefExtent, gRefExtent, 1);
       return kTraceRefused;
     }
     *bp = b, *lo = b - below, *hi = b + above;
@@ -227,23 +203,23 @@ TraceResult Check(uint64_t v, uint64_t* bp, uint64_t* lo, uint64_t* hi) {
 #endif
   const uint64_t s = HeapSBase(), bytes = HeapMappedBytes();
   if (b < s || b - s > bytes) { KRAKEN_MARK_HANDLE_CHECK(v)  // b == S's end: an object with no scalar words may end there
-    if (kCounted) Xadd64(&gNotHeap, 1);
+    if (kCounted) MQ_STAT(kMsNotHeap, gNotHeap, 1);
     return kTraceNotHeap;
   }
   if (b % 8 != 0 || b < s + 8) {
-    if (kCounted) Xadd64(&gRefAlign, 1);
+    if (kCounted) MQ_STAT(kMsRefAlign, gRefAlign, 1);
     return kTraceRefused;
   }
   const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(b - 8));
   if (!IsHeader(h)) {
-    if (kCounted) Xadd64(&gRefHeader, 1);
+    if (kCounted) MQ_STAT(kMsRefHeader, gRefHeader, 1);
     return kTraceRefused;
   }
   const uint64_t n = (h >> kHeaderNShift) & kHeaderField14, m = (h >> kHeaderMShift) & kHeaderField14;
   const uint64_t len = (h >> kHeaderLenShift) & kHeaderField28;
   const uint64_t below = 8 + 8 * len * m, above = 8 * len * n;  // < 2^46 each: no wrap
   if (below > b - s || above > s + bytes - b) {
-    if (kCounted) Xadd64(&gRefExtent, 1);
+    if (kCounted) MQ_STAT(kMsRefExtent, gRefExtent, 1);
     return kTraceRefused;
   }
   *bp = b, *lo = b - below, *hi = b + above;
@@ -275,26 +251,26 @@ TraceResult MarkOne(uint64_t v, [[maybe_unused]] uint64_t rec) {
   if (const TraceResult r = Check(v, &b, &lo, &hi); r != kTraceQueued) { KRAKEN_MARK_HANDLE_EDGE(v, r) return r; }
 #if !(defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 20)  // MARKER_NEG=young_marked: no young test
   if (kYoungTest && MarkYoung(b - 8)) {  // before the bit: a young object is live by its TAMS (marktrace_x64.h)
-    Xadd64(&gYoung, 1);
-    Xadd64(&gYoungBytes, (hi - lo + 15) & ~uint64_t{15});
+    MQ_STAT(kMsYoung, gYoung, 1);
+    MQ_STAT(kMsYoungBytes, gYoungBytes, (hi - lo + 15) & ~uint64_t{15});
     return kTraceYoung;
   }
 #endif
   switch (MarkBit(b - 8, lo, hi)) {
     case kMarkNew:
-      // Order required: the count before Push's lock, so a
-      // MarkTryTerminate between the two already sees Pushes() moved.
-      Xadd64(&gQueued, 1);
+      // Order required: the count before the push, so a term test that reads
+      // the count between the two sees it moved (the count delta).
+      MQ_STAT(kMsQueued, gQueued, 1);
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
       return PushCharged(b, lo, hi, rec) ? kTraceQueued : kTraceLate;
 #else
       return Push(b) ? kTraceQueued : kTraceLate;
 #endif
     case kMarkOld:
-      Xadd64(&gOld, 1);
+      MQ_STAT(kMsOld, gOld, 1);
       return kTraceOld;
     default:
-      Xadd64(&gRefMark, 1);
+      MQ_STAT(kMsRefMark, gRefMark, 1);
       return kTraceRefused;
   }
 }
@@ -320,7 +296,7 @@ TraceResult MarkPeekQuiet(uint64_t v) {
 }
 
 bool MarkEnqueueMarked(uint64_t b) {
-  Xadd64(&gQueued, 1);  // the same order as MarkObject's
+  MQ_STAT(kMsQueued, gQueued, 1);  // the same order as MarkObject's
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   return Push(b, 0);
 #else
@@ -340,69 +316,102 @@ bool MarkAdoptHealedUnder(uint64_t a, uint64_t rec) {
   uint64_t b = 0, lo = 0, hi = 0;
   if (Check(a, &b, &lo, &hi) != kTraceQueued) return false;
   if (MarkCharge(b - 8, lo, hi) != kMarkOld) return false;  // the heal's bit: the charge, once
-  Xadd64(&gQueued, 1);  // MarkEnqueueMarked's order
+  MQ_STAT(kMsQueued, gQueued, 1);  // MarkEnqueueMarked's order
   PushCharged(b, lo, hi, rec);  // a closed queue counts it late, uncharged (the post-term push check PANICs first)
   return true;
 }
 #endif
 #endif
-bool MarkTryTerminate(uint64_t s, uint64_t heal_pushes, bool frontiers_open) {
-  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
-  const bool done = !frontiers_open && gQueueTop == 0 && !gOverflow && OrdLoad64(&gQueued) + heal_pushes == s;
-  if (done) {  // the lost pushes this term closes over unrepaired (0 unless a Rescan was skipped)
-    Xadd64(&gOverflowUnrepaired, OrdLoad64(&gRescanOwed) + (gOverflow ? 1 : 0));
-    OrdStore64(&gRescanOwed, 0);
-  }
-#if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 8  // MARKER_NEG=term_flag_late: closed after the unlock
-  SpinReleaseIrq32(&gQueueLock, fl);
-  if (done) {
-    for (int i = 0; i < 1000; ++i) __asm__ volatile("pause");  // widens the window a push may use
-    gClosed = true;
-  }
-#else
-  if (done) gClosed = true;  // before the unlock
-  SpinReleaseIrq32(&gQueueLock, fl);
-#endif
-  return done;
-}
-
-void MarkQueueOpen() {
-  const uint64_t fl = SpinAcquireIrq32(&gQueueLock);
-  const bool clean = gQueueTop == 0 && !gOverflow;
-  gClosed = false;
-  SpinReleaseIrq32(&gQueueLock, fl);
-  if (!clean) PANIC("marker: the queue is not empty at MarkFlip (a push after the term was kept)");
-}
-
-bool MarkDrain() {
-  if (CasTry32(&gDrainOwner, 1) != 0) return false;  // another drainer (CasTry32 returns the old word)
-  for (;;) {
-    bool overflow = false;
+// A task's scan (a worker's, or the flipper's working beside them): an object from its first trace word, or a
+// slice {b, j} of one from word j (markq_x64.h, slices).
+void MarkScanTask(const MarkTask& t) {
+  const uint64_t kind = t.w0 & kMarkTaskKindMask, b = t.w0 & ~kMarkTaskKindMask;
+  if (kind == kMarkTaskObject) {
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-    uint64_t rec = 0;
-    const uint64_t b = Pop(&overflow, &rec);
-    if (b != 0) {
-      Scan(b, rec);
-      continue;
-    }
+    Scan(b, t.rec);
 #else
-    const uint64_t b = Pop(&overflow);
-    if (b != 0) {
-      Scan(b);
-      continue;
-    }
+    Scan(b);
 #endif
-    if (!overflow) break;
-    Rescan();
+    return;
   }
-  OrdStore32(&gDrainOwner, 0);  // x86 TSO: the scans' stores are visible first
-  return true;
+  if (kind != kMarkTaskSlice) PANIC("marker: a task of an unknown kind");
+  uint64_t trace = 0, step = 0;
+  TraceOf(b, &trace, &step);
+  if (t.w1 == 0 || t.w1 >= trace) PANIC("marker: a slice task outside its object's trace words");
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  ScanFrom(b, t.rec, t.w1, trace, step);
+#else
+  ScanFrom(b, t.w1, trace, step);
+#endif
 }
 
 TraceCounts TraceCountsOf() {
-  return TraceCounts{OrdLoad64(&gSkipped),   OrdLoad64(&gNotHeap),   OrdLoad64(&gRefAlign), OrdLoad64(&gRefHeader),
-                     OrdLoad64(&gRefExtent), OrdLoad64(&gRefMark),   OrdLoad64(&gQueued),   OrdLoad64(&gOld),
-                     OrdLoad64(&gOverflows), OrdLoad64(&gRescans),   OrdLoad64(&gScanned),  OrdLoad64(&gTraceWords),
-                     OrdLoad64(&gLateMarked), OrdLoad64(&gOverflowUnrepaired), OrdLoad64(&gYoung),
-                     OrdLoad64(&gYoungBytes)};
+  return TraceCounts{MarkStatSum(kMsSkipped),    MarkStatSum(kMsNotHeap), MarkStatSum(kMsRefAlign),
+                     MarkStatSum(kMsRefHeader),  MarkStatSum(kMsRefExtent), MarkStatSum(kMsRefMark),
+                     MarkStatSum(kMsQueued),     MarkStatSum(kMsOld),     MarkStatSum(kMsScanned),
+                     MarkStatSum(kMsTraceWords), MarkStatSum(kMsLateMarked), MarkqFlagsLeft(), MarkStatSum(kMsYoung),
+                     MarkStatSum(kMsYoungBytes)};
 }
+
+// One line per CPU, written only by that CPU (MarkAddLocal64, markq_x64.h); read by sums, one load per word.
+struct alignas(64) MarkCpuStats {
+  uint64_t w[kMsCount];
+};
+MarkCpuStats gMs[kMaxCpus];
+
+void MarkStatAdd(MarkStat s, uint64_t n) { MarkAddLocal64(&gMs[ThisCpuIndex()].w[s], n); }
+
+uint64_t MarkStatOn(uint32_t c, MarkStat s) { return OrdLoad64(&gMs[c].w[s]); }
+
+uint64_t MarkStatSum(MarkStat s) {
+  uint64_t t = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) t += OrdLoad64(&gMs[c].w[s]);
+  return t;
+}
+
+void MarkStatMax(MarkStat s, uint64_t v) {
+  uint64_t* const p = &gMs[ThisCpuIndex()].w[s];
+  for (uint64_t m = OrdLoad64(p); m < v;) {
+    const uint64_t was = Cas64(p, m, v);
+    if (was == m) break;
+    m = was;
+  }
+}
+
+uint64_t MarkStatMaxOf(MarkStat s) {
+  uint64_t t = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    const uint64_t v = OrdLoad64(&gMs[c].w[s]);
+    if (v > t) t = v;
+  }
+  return t;
+}
+
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
+// MARKQ_STATS_CHECK=1: at the unit's end (nothing marks, heals or runs), every per-CPU sum equals its shared word.
+uint64_t MarkStatsCheck() {
+  struct Pair {
+    MarkStat s;
+    const uint64_t* g;
+    const char* name;
+  };
+  const Pair ps[] = {{kMsSkipped, &gSkipped, "skipped"},       {kMsNotHeap, &gNotHeap, "not_heap"},
+                     {kMsRefAlign, &gRefAlign, "ref_align"},    {kMsRefHeader, &gRefHeader, "ref_header"},
+                     {kMsRefExtent, &gRefExtent, "ref_extent"}, {kMsRefMark, &gRefMark, "ref_mark"},
+                     {kMsQueued, &gQueued, "queued"},           {kMsOld, &gOld, "old"},
+                     {kMsScanned, &gScanned, "scanned"},        {kMsTraceWords, &gTraceWords, "trace_words"},
+                     {kMsLateMarked, &gLateMarked, "late_marked"}, {kMsYoung, &gYoung, "young"},
+                     {kMsYoungBytes, &gYoungBytes, "young_bytes"}};
+  uint64_t k = 0;
+  for (const Pair& p : ps) {
+    if (MarkStatSum(p.s) != OrdLoad64(p.g)) {
+      DisplayString("markq: stats differ: ");
+      DisplayString(p.name);
+      DisplayString("\n");
+      PANIC("markq: stats differ");
+    }
+    ++k;
+  }
+  return k;
+}
+#endif

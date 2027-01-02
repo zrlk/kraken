@@ -4,7 +4,9 @@
 Usage: runtime/efi/qemu_fbtest.py [x64|a64|all] [--wait SECONDS]
                                   [--cohcheck PLUGIN.so [--pat VALUE]]
 
-Boots .lake/efi/<isa>-fbtest/esp.img (FB_SELFTEST=1 runtime/efi/build.sh),
+Boots .lake/efi/<isa>-fbtest/esp.img (NOCOLLECT_TEST=1 FB_SELFTEST=1
+RAW_UNIT=runtime/efi/units/lvb/hellomin/raw runtime/efi/build.sh: a test
+image that collects nothing, with the print-only unit),
 on the machine and under the policy of qemu_smoke.py, whose command line it
 reuses: TCG only, inside `unshare -rn`, `-nodefaults -nic none`. The image
 draws the self-test pattern (DrawSelfTestRows, stub/debug.cc) through its

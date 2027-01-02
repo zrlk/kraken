@@ -195,7 +195,6 @@ bool DriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp);
 void DriveAssertIdle(Cpu& c, const char* where);
 void DriveEndAtSwitchOut(Cpu& c);
 void DriveReport();
-void DriveResumeMid(Cpu& c, SccTcb* t);
 void DriveSavedPreempted(Cpu& c, SccTcb* t);
 extern "C" uint64_t DriveDbEntry;  // entry.asm: #DB, a drive's stop
 // at_safe_point's word (bit 0). Every read and write of the bit goes through
@@ -207,24 +206,18 @@ extern "C" uint64_t DriveDbEntry;  // entry.asm: #DB, a drive's stop
 // ThreadPreemptCheck's third argument: the interrupted rbp (entry.asm).
 #define KRAKEN_DRIVE_RBP_PARAM , uint64_t rbp
 #if KRAKEN_DRIVE_C3
-/* The TF single-step (DRIVE_STEP, build.sh; thread_x64.cc, at the
-   file's end): the TF single-step, the #DB that tells a step from a stop,
-   the spawn child's safe point, and the TF checks at every switch. Its
-   hooks replace the in-cycle ones (which each calls first). */
+/* SCHED_DRIVE (build.sh; thread_x64.cc, at the file's end): the #DB's causes,
+   the spawn child's safe point, and SCHED_DRIVE: every interrupt end in a
+   unit thread drives it (no preemption by the timer), every dispatch and
+   every full routine's return into unit code arms the next stops. Its
+   hooks replace the in-cycle ones where they differ. */
+#if !(defined(KRAKEN_SCHED_DRIVE) && KRAKEN_SCHED_DRIVE)
+#error "KRAKEN_DRIVE_C3 is SCHED_DRIVE's (build.sh)"
+#endif
 void DriveContinue3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp);
-bool DriveStart3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp);
-void DriveAssertIdle3(Cpu& c, const char* where);
-void DriveEndAtSwitchOut3(Cpu& c);
 void DriveReport3();
-void DriveResumeMid3(Cpu& c, SccTcb* t);
-void DriveSavedPreempted3(Cpu& c, SccTcb* t);
 void DriveChild3(SccTcb* t); uint64_t DriveChildFlags3(uint64_t rip, uint64_t rsp, uint64_t kernel_code, uint64_t flags);
 void DriveStopDiag3(const SccTcb* t, uint64_t rip, uint64_t rbp, uint64_t rsp);
-#if KRAKEN_SCHED_DRIVE
-/* SCHED_DRIVE (build.sh; thread_x64.cc, "SCHED_DRIVE=1"): every
-   interrupt end in a unit thread drives it (no preemption by the timer),
-   every dispatch and every full routine's return into unit code arms the
-   next stops. */
 bool DriveSchedCheck3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp); bool SchedWdJudge(Cpu& c, const SccTcb* t, const uint64_t* frame);
 void DriveDispatch3(Cpu& c, SccTcb* t, int how);
 void DriveYieldStays3(Cpu& c);
@@ -232,23 +225,12 @@ void DriveYieldStays3(Cpu& c);
   if (DriveSchedCheck3(c, t, frame, rbp)) return;
 #define KRAKEN_DRIVE_DISPATCH(c, t, how) DriveDispatch3(c, t, how)
 #define KRAKEN_DRIVE_YIELD_STAYS(c) DriveYieldStays3(c)
-#else
-// A live drive or step: the decision is taken, the drive runs on to its stop.
-#define KRAKEN_DRIVE_CONTINUE(c, t, frame)     \
-  if ((c).drive_active | (c).drive_step) {     \
-    DriveContinue3(c, t, frame, rbp);          \
-    return;                                    \
-  }
-#define KRAKEN_DRIVE_DISPATCH(c, t, how)
-#define KRAKEN_DRIVE_YIELD_STAYS(c)
-#endif
 #define KRAKEN_DRIVE_START(c, t, frame) \
-  if (DriveStart3(c, t, frame, rbp)) return;
-#define KRAKEN_DRIVE_IDLE(c, where) DriveAssertIdle3(c, where)
-#define KRAKEN_DRIVE_SWITCH_OUT(c) DriveEndAtSwitchOut3(c)
+  if (DriveStart(c, t, frame, rbp)) return;
+#define KRAKEN_DRIVE_IDLE(c, where) DriveAssertIdle(c, where)
+#define KRAKEN_DRIVE_SWITCH_OUT(c) DriveEndAtSwitchOut(c)
 #define KRAKEN_DRIVE_REPORT() DriveReport3()
-#define KRAKEN_DRIVE_RESUME_MID(c, t) DriveResumeMid3(c, t)
-#define KRAKEN_DRIVE_SAVED_PREEMPTED(c, t) DriveSavedPreempted3(c, t)
+#define KRAKEN_DRIVE_SAVED_PREEMPTED(c, t) DriveSavedPreempted(c, t)
 #define KRAKEN_DRIVE_CHILD(t) DriveChild3(t)
 #define KRAKEN_DRIVE_STOP_DIAG(t, rip, rbp, rsp) DriveStopDiag3(t, rip, rbp, rsp)
 #else
@@ -263,7 +245,6 @@ void DriveYieldStays3(Cpu& c);
 #define KRAKEN_DRIVE_IDLE(c, where) DriveAssertIdle(c, where)
 #define KRAKEN_DRIVE_SWITCH_OUT(c) DriveEndAtSwitchOut(c)
 #define KRAKEN_DRIVE_REPORT() DriveReport()
-#define KRAKEN_DRIVE_RESUME_MID(c, t) DriveResumeMid(c, t)
 #define KRAKEN_DRIVE_SAVED_PREEMPTED(c, t) DriveSavedPreempted(c, t)
 #define KRAKEN_DRIVE_CHILD(t)
 #define KRAKEN_DRIVE_STOP_DIAG(t, rip, rbp, rsp)
@@ -284,7 +265,6 @@ void DriveYieldStays3(Cpu& c);
 #define KRAKEN_DRIVE_IDLE(c, where)
 #define KRAKEN_DRIVE_SWITCH_OUT(c)
 #define KRAKEN_DRIVE_REPORT()
-#define KRAKEN_DRIVE_RESUME_MID(c, t)
 #define KRAKEN_DRIVE_SAVED_PREEMPTED(c, t)
 #define KRAKEN_DRIVE_SAVED_AT_CALL(t)
 #define KRAKEN_DRIVE_CHILD(t)
@@ -413,6 +393,18 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock* start);
 KRAKEN_SCC_ABI void DomPubSelfTestMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&DomPubSelfTestMain)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
+#elif defined(KRAKEN_DOM_FREE_TEST) && KRAKEN_DOM_FREE_TEST
+/* DOM_FREE_TEST=1 (the DOMAINS marker image with DOM_FREE, DOM_SELFTEST=0): the record free self-test's main
+   thread (dom_free_selftest_x64.cc). */
+KRAKEN_SCC_ABI void DomFreeSelfTestMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&DomFreeSelfTestMain)
+#define KRAKEN_DOM_AP_HOOK() ((void)0)
+#elif defined(KRAKEN_DOM_RETURN_TEST) && KRAKEN_DOM_RETURN_TEST
+/* DOM_RETURN_TEST=1 (the DOMAINS marker image, DOM_SELFTEST=0): the carve return self-test's main thread
+   (dom_return_selftest_x64.cc). */
+KRAKEN_SCC_ABI void DomReturnSelfTestMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&DomReturnSelfTestMain)
+#define KRAKEN_DOM_AP_HOOK() ((void)0)
 #elif defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST
 /* LEAF_RACE_TEST=1 (build.sh; DOM_SELFTEST=0): the I-TB C3 leaf-race test's
    main thread (leafrace_selftest_x64.cc). */
@@ -439,6 +431,18 @@ extern const void* gZeroXdomUnit;  // zxl's entry
    (zero_orphan_selftest_x64.cc). */
 KRAKEN_SCC_ABI void ZeroOrphanSelfTestMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&ZeroOrphanSelfTestMain)
+#define KRAKEN_DOM_AP_HOOK() ((void)0)
+#elif defined(KRAKEN_MARKQ_SELFTEST) && KRAKEN_MARKQ_SELFTEST == 5
+/* MARKQ_SELFTEST=5 (build.sh; the DOMAINS marker image): the slice drill's main thread
+   (markq_slice_selftest_x64.cc). */
+KRAKEN_SCC_ABI void MarkqSliceSelfTestMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&MarkqSliceSelfTestMain)
+#define KRAKEN_DOM_AP_HOOK() ((void)0)
+#elif defined(KRAKEN_MARKQ_SELFTEST) && (KRAKEN_MARKQ_SELFTEST == 3 || KRAKEN_MARKQ_SELFTEST == 4)
+/* MARKQ_SELFTEST=3/4 (build.sh; the DOMAINS marker image): the close drills' main thread
+   (markq_close_selftest_x64.cc). */
+KRAKEN_SCC_ABI void MarkqCloseSelfTestMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&MarkqCloseSelfTestMain)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
 #else
 #define KRAKEN_DOM_MAIN_ENTRY(e) (e)
@@ -489,6 +493,9 @@ using SmpFn = void (*)(void*);
 // Test images and PHASE_HS=1 (KRAKEN_SMP_ROUNDS).
 void CpuRound(SmpFn fn, void* arg);
 #endif
+// Whether CpuCall or CpuRound may be called here (CheckCaller's rules, which
+// PANIC instead): every CPU joined, interrupts enabled, no spin lock held.
+bool CallerOk();
 [[noreturn]] void SmpApJoin(struct Cpu* self);
 void SmpBspBarrier();
 void SmpApTimer(volatile uint32_t* lapic);  // stub_x64.cc
@@ -828,7 +835,7 @@ void DtLineKick(volatile uint32_t* lapic);
 // (site 1, set by DtDriveStart) and at a re-drive (4, DriveContinue),
 // DriveStop's re-check (2) and DriveSavedPreempted's (3). KRAKEN_DT_LK
 // wraps the lookup's call (site 0: the one its caller set, then cleared);
-// without DTIME_SPLIT it is the call itself. DriveResumeMid's has no site.
+// without DTIME_SPLIT it is the call itself.
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
 struct Cpu;  // x64.h
 void DtLkBegin(Cpu& c);
@@ -1081,11 +1088,8 @@ bool YieldHoldTake(SccTcb* t);
 void DtShOpen(Cpu& c);
 void DtShSuper(Cpu& c);
 void DtShClose(Cpu& c, uint64_t te, uint32_t how);
-bool DtShSwitch(Cpu& c, uint64_t t4, uint32_t out);
 void DtDc0(Cpu& c);
 void DtDc1(Cpu& c);
-void DtMid0(Cpu& c);
-void DtMid1(Cpu& c, int n);
 void DtYield(Cpu& c);
 void DtStale(Cpu& c, const TimerEntry* e);
 void DtStaleEnd(Cpu& c);
@@ -1096,16 +1100,12 @@ struct DtStaleGuard {  // ThreadPreemptCheck's every return: a stale re-drive fi
 };
 #define KRAKEN_DT_DC0(c) DtDc0(c);
 #define KRAKEN_DT_DC1(c) DtDc1(c);
-#define KRAKEN_DT_MID0(c) DtMid0(c);
-#define KRAKEN_DT_MID1(c, n) DtMid1(c, n);
 #define KRAKEN_DT_YIELD(c) DtYield(c);
 #define KRAKEN_DT_STALE(c, e) DtStale(c, e);
 #define KRAKEN_DT_STALE_GUARD(c) DtStaleGuard dt_stale_guard{c};
 #else
 #define KRAKEN_DT_DC0(c)
 #define KRAKEN_DT_DC1(c)
-#define KRAKEN_DT_MID0(c)
-#define KRAKEN_DT_MID1(c, n)
 #define KRAKEN_DT_YIELD(c)
 #define KRAKEN_DT_STALE(c, e)
 #define KRAKEN_DT_STALE_GUARD(c)
@@ -1116,5 +1116,13 @@ struct DtStaleGuard {  // ThreadPreemptCheck's every return: a stale re-drive fi
 #define KRAKEN_N1_BLK(c) uint64_t{0}
 #else
 #define KRAKEN_N1_BLK(c) reinterpret_cast<uint64_t>((c).alloc_block)
+#endif
+// THREAD_NEG=drive_lookup_refused (build.sh, -lkrefused; DRIVE_POLICY=always; a test image): DriveStops takes
+// every lookup as refused (kSccGcRefused), so the first drive start must stop the system with the lookup's own
+// line and PANIC. The real lookup still runs first (its timing hooks see the forced code). Empty otherwise.
+#if KRAKEN_THREAD_NEG == 30
+#define KRAKEN_DRIVE_LOOKUP_NEG(n) n = kSccGcRefused;
+#else
+#define KRAKEN_DRIVE_LOOKUP_NEG(n)
 #endif
 #endif  // KRAKEN_EFI_THREAD_X64_H_

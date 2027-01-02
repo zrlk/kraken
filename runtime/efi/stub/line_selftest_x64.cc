@@ -74,7 +74,7 @@ KRAKEN_SCC_ABI void LineSelfTestMain(SccTcb* self, const SccStartBlock*) {
       reinterpret_cast<ExitFn>(const_cast<void*>(gKabi.routine[kSccRtExitProcess]));
   LineSlot* s = gTestLine;
   uint64_t slot = reinterpret_cast<uint64_t>(s);
-  uint64_t code = reinterpret_cast<uint64_t>(&LineTestHandler);
+  uint64_t code = reinterpret_cast<uint64_t>(&LineTestHandler); KRAKEN_UNIT_TRAP_LINE_CODE(code)
   static LineTestEnv env1, env2;
   LineTestEnv* envs[] = {&env1, &env2};
   for (LineTestEnv* e : envs) {

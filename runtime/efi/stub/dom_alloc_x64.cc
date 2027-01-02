@@ -11,6 +11,7 @@
 #include "dom_k10_x64.h"  // DomNewThreadHome
 #include "domain_x64.h"
 #include "dom_ord_x64.h"  // DomAdmitAdd, DomXadd64, DomStore64, DomXchg64
+#include "gc_driver_x64.h"  // GcRaise: the domain wait's first refusal
 #include "heap_x64.h"     // kRunThreshold
 #include "ord_x64.h"      // IrqSaveCli, IrqRestore
 #include "runtime_x64.h"  // SccTcb, UnitAbort
@@ -36,6 +37,9 @@ static_assert(sizeof(SccTcb) == 512, "the K4 words are the TCB's last");
 uint64_t gDomTestNc = 0;
 uint64_t gDomViolations = 0;
 void (*gDomBrakeHook)(uint32_t why) = nullptr;
+const DomRecord* gDomTestWatch[3];  // the storm's domains: the allowances abandoned to each (Abandon)
+uint64_t gDomTestAbandoned[3];
+extern AllocBlock gAllocBlocks[kMaxCpus];  // stub_x64.cc: DomTestHeldFor reads each CPU's cursor
 #endif
 #if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
 /* K7BR_PROBE=1 (build.sh; test-only, DOMAINS=1 DOM_SELFTEST=4): the probe of K7b-R's order (refund FIRST,
@@ -51,13 +55,13 @@ uint64_t gK7brOk[2], gK7brBad[2], gK7brZero[2];  // [0] a pool range's (seg), [1
 namespace {
 constexpr unsigned kRetries = 4;               // store-fence-retest rounds lost to a racing admission
 
-/* A CPU's allocation words, two 64-byte lines per CPU, indexed by LAPIC id
+/* A CPU's allocation words, three 64-byte lines per CPU, indexed by LAPIC id
    (the xAPIC limit, as K5's running[]); touched by this CPU only, with
-   interrupts masked (the refill, the dispatch) or inside a routine (never
+   interrupts masked (the refill, a round's drop) or inside a routine (never
    preempted). The allowance is [bump, soft_end): charged ahead to
    rec's alloc[parity] and not yet bumped. */
 struct alignas(64) DomCpu {
-  DomRecord* rec;     // the charge record: the running thread's ACTING, else HOME; nullptr: none
+  DomRecord* rec;     // the record the allowance is charged to (Refill; a round's drop clears it); nullptr: none
   uint64_t soft_end;  // the allowance's end (soft end = bump: empty)
   uint64_t parity;    // the parity the allowance was charged to
   uint64_t refills, refunds, brakes, large;
@@ -69,8 +73,9 @@ struct alignas(64) DomCpu {
   // the add on another CPU; summed by DomAllocReport (stat_x64.h's readers, kStatCpus).
   uint64_t t_charges, t_bytes, t_refunds, t_brakes;
   uint64_t spare[1], lim_heap;  // spare[0]: DomTestRoom (DOM_SELFTEST=4); lim_heap: the heap side's lim (AllocLimSet)
+  uint64_t abandoned, abandons;  // the bytes and the allowances a refill left charged to another record (Abandon)
 };
-static_assert(sizeof(DomCpu) == 128, "two lines per CPU");
+static_assert(sizeof(DomCpu) == 192, "three lines per CPU");
 DomCpu gDomCpu[kMaxCpus];  // by dense index (Cpu::index)
 #if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
 /* DOM_ALLOC_AUDIT=1 (a test build): a CPU's cursor found past its admitted end at a refill or a
@@ -78,21 +83,83 @@ DomCpu gDomCpu[kMaxCpus];  // by dense index (Cpu::index)
    end is soft_end plus the bytes a refill admitted as a run: under the marker's clamp Refill reads
    the clamped lim and admits exactly the object as a run (soft_end stays at the slab), while Place,
    which reads the held allowance, puts it in the block. And lim <= soft_end at each audit point (AllocLimSet,
-   LimSoft), else a PANIC: the routine's room test (cur, lim) then never passes the allowance. */
+   LimSoft), else a PANIC: the routine's room test (cur, lim) then never passes the allowance.
+   And the allowance bytes are conserved, per CPU, at each round's drop (DomAllocH1Refund), else a PANIC:
+   admitted + unrecorded - refunded - dropped - abandoned - bumped - left == 0. admitted: the bytes a refill
+   added to a record's word; refunded: given back (a drop, or the leftover a refill folds into its add);
+   dropped: a give-back that the half's move kept counted (Unadmit); abandoned: DomCpu's (Abandon); bumped:
+   the cursor's moves, summed at each audit point (a run's bytes when the cursor did not move by more:
+   under the marker's clamp the run's object may be placed in the block instead); unrecorded: the bytes
+   a refill with no record let the cursor pass uncharged; left: the allowance still held. */
+struct alignas(64) DomAudit {
+  uint64_t admitted, refunded, dropped, bumped, unrecorded;
+  uint64_t mark;    // the cursor at the last audit point
+  uint64_t run;     // a run's bytes admitted at the last refill, not yet counted bumped
+  uint64_t checks;  // the identity's checks (DomAllocReport)
+};
 uint64_t gDomOverbump[kMaxCpus];
 uint64_t gDomRunCredit[kMaxCpus];
+DomAudit gDomAudit[kMaxCpus];
+DomAudit& AuditOf(const DomCpu& d) { return gDomAudit[&d - gDomCpu]; }
 void Audit(const DomCpu& d, uint64_t slab) {
   const uint64_t i = static_cast<uint64_t>(&d - gDomCpu);
   if (d.soft_end != 0 && slab > d.soft_end + gDomRunCredit[i]) Xadd64(&gDomOverbump[i], 1);
+  DomAudit& a = gDomAudit[i];
+  const uint64_t moved = slab - a.mark;
+  a.bumped += moved > a.run ? moved : a.run;  // nothing else moves the cursor after a run's refill
+  a.run = 0;
+  a.mark = slab;
   const AllocBlock* b = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   if (OrdLoad64(&b->lim) > d.soft_end) PANIC("dom alloc audit: lim above soft_end");
 }
 #define KRAKEN_DOM_AUDIT(d, slab) Audit(d, slab);
-#define KRAKEN_DOM_AUDIT_CREDIT(d, bytes) gDomRunCredit[&(d) - gDomCpu] = (bytes);
+#define KRAKEN_DOM_AUDIT_CREDIT(d, bytes) \
+  {                                        \
+    const uint64_t c_ = (bytes);           \
+    gDomRunCredit[&(d) - gDomCpu] = c_;    \
+    AuditOf(d).run = c_;                   \
+  }
 #else
 #define KRAKEN_DOM_AUDIT(d, slab)
 #define KRAKEN_DOM_AUDIT_CREDIT(d, bytes)
 #endif
+// The audit's counts at an admission, a refill with no record, a new block and a round's drop
+// (DOM_ALLOC_AUDIT=1; no code otherwise).
+void AuditAdmit(const DomCpu& d, uint64_t out, uint64_t a) {
+#if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
+  AuditOf(d).refunded += out;
+  AuditOf(d).admitted += a;
+#else
+  (void)d, (void)out, (void)a;
+#endif
+}
+void AuditUnrecorded(const DomCpu& d, uint64_t bytes) {
+#if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT && \
+    !(defined(KRAKEN_DOM_AUDIT_NEG) && KRAKEN_DOM_AUDIT_NEG == 2)  // DOM_AUDIT_NEG=unrecorded_uncounted
+  AuditOf(d).unrecorded += bytes;
+#else
+  (void)d, (void)bytes;
+#endif
+}
+void AuditMark(const DomCpu& d, uint64_t cur) {
+#if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
+  AuditOf(d).mark = cur;
+#else
+  (void)d, (void)cur;
+#endif
+}
+void AuditConserved(const DomCpu& d, uint64_t cur) {
+#if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
+  DomAudit& a = AuditOf(d);
+  const uint64_t left = d.soft_end > cur ? d.soft_end - cur : 0;
+  if (a.admitted + a.unrecorded - a.refunded - a.dropped - d.abandoned - a.bumped - left != 0) {
+    PANIC("dom alloc audit: allowance bytes not conserved");
+  }
+  ++a.checks;
+#else
+  (void)d, (void)cur;
+#endif
+}
 // Field f summed over the CPUs' records, as stat_x64.h's StatSum (STAT_NEG=1: CPU 0's only).
 uint64_t DomCpuSum(uint64_t DomCpu::*f) { return StatSum(gDomCpu, f); }
 
@@ -107,8 +174,8 @@ DomRecord* Rec(uint64_t word) { return reinterpret_cast<DomRecord*>(word & kDomR
 bool Alive(const DomRecord* r) { return (Ld(&r->hdr) & 0xFF) == kDomAlive; }
 bool Lax(const DomRecord* r) { return (Ld(&r->hdr) & kDomStrictBit) == 0; }
 
-/* The charge record of t at a switch: ACTING, else HOME (raw name words: no
-   record-space lookup on the dispatch path; both are set from records). */
+/* t's ACTING, else HOME (raw name words: no record-space lookup on the
+   refill path; both are set from records). */
 DomRecord* ChargeRecOf(const SccTcb* t) {
   if (t == nullptr) return nullptr;
   uint64_t a = Ld(&t->acting);
@@ -136,6 +203,11 @@ DomRecord* ChargeDomain(const SccTcb* t) {
   if (r != nullptr && !Alive(r)) r = HomeRec(t);
   return r;
 }
+#if KRAKEN_DOM_WAIT
+bool DomWaitTurn(const SccTcb* self, const DomRecord* r);  // the domain wait's FIFO (below)
+#else
+constexpr bool DomWaitTurn(const SccTcb*, const DomRecord*) { return true; }
+#endif
 
 /* The allocation epoch E and its parity. gDomEpoch is E (it starts at 0); the flipper ends an
    epoch in each generation's publication (DomPublishEnd), and the round that follows drops every
@@ -161,11 +233,29 @@ uint64_t gDomEpoch = 0;  // the flipper's (DomPublishEnd)
 uint64_t gDomExact = 0;  // the flipper's (DomPublishEnd)
 uint64_t gDomPubResets = 0, gDomPubKept = 0, gDomPubDrops = 0, gDomPubUndos = 0;  // Xadd64 only (DomPubCounts)
 uint32_t AepOf(uint64_t w, uint64_t p) { return static_cast<uint32_t>(w >> (32 * (p & 1))); }
+// Epoch e's claim of its parity's alloc_ep half, from the half's word w (one LOCK CMPXCHG; w := the
+// word found on a loss): true if this caller claimed it, the half then holding e + 1 undecided.
+bool ClaimHalf(DomRecord* r, uint64_t* w, uint64_t e) {
+  const uint64_t sh = 32 * (e & 1);
+  const uint32_t want = static_cast<uint32_t>(e + 1) & ~kAepDone;
+  return DomCas64(&r->alloc_ep, w, (*w & ~(uint64_t{0xFFFFFFFFu} << sh)) | (uint64_t{want} << sh)) != 0;
+}
+// The claimer's decision for epoch e, interrupts masked: the word reset iff the publication allows
+// it, then the half marked decided.
+void DecideHalf(DomRecord* r, uint64_t e) {
+  if (KRAKEN_DOM_PUB_RESET_OK(e, Ld(&gDomExact) >= e)) {
+    DomXchg64(DomAllocWord(r, e & 1), 0);
+    Xadd64(&gDomPubResets, 1);
+  } else {
+    Xadd64(&gDomPubKept, 1);
+  }
+  DomFetchOr64(&r->alloc_ep, uint64_t{kAepDone} << (32 * (e & 1)));
+}
 // The epoch an admission to r is made under, with alloc[E & 1] claimed and decided for it;
 // *aep := the half it is made under (decided).
 uint64_t Ready(DomRecord* r, uint32_t* aep) {
   for (;;) {
-    const uint64_t e = Ld(&gDomEpoch), p = e & 1, sh = 32 * p;
+    const uint64_t e = Ld(&gDomEpoch), p = e & 1;
     const uint32_t want = static_cast<uint32_t>(e + 1) & ~kAepDone;
     uint64_t w = Ld(&r->alloc_ep);
     const uint32_t h = AepOf(w, p);
@@ -179,14 +269,8 @@ uint64_t Ready(DomRecord* r, uint32_t* aep) {
     }
     if (Ld(&gDomEpoch) != e) continue;  // the epoch ended meanwhile (h may be a later epoch's)
     const uint64_t fl = IrqSaveCli();
-    if (DomCas64(&r->alloc_ep, &w, (w & ~(uint64_t{0xFFFFFFFFu} << sh)) | (uint64_t{want} << sh)) != 0) {
-      if (KRAKEN_DOM_PUB_RESET_OK(e, Ld(&gDomExact) >= e)) {
-        DomXchg64(DomAllocWord(r, p), 0);
-        Xadd64(&gDomPubResets, 1);
-      } else {
-        Xadd64(&gDomPubKept, 1);
-      }
-      DomFetchOr64(&r->alloc_ep, uint64_t{kAepDone} << sh);
+    if (ClaimHalf(r, &w, e)) {
+      DecideHalf(r, e);
       IrqRestore(fl);
       *aep = want | kAepDone;
       return e;
@@ -221,26 +305,39 @@ void Brake(DomRecord* r) { DomStore64(&r->rc, 1); }
    locked add): load the half, drop the refund if it moved, else LOCK XADD it, load the half again,
    and undo if it moved. A claim is a LOCK CMPXCHG of the half before its exchange of the word, so of
    a claim and this refund at least one sees the other: the bytes go back exactly, or stay counted
-   (an over-count until the word's next reset). */
-void Unadmit(DomRecord* r, uint64_t p, uint32_t aep, uint64_t n) {
-  if (r == nullptr || n == 0) return;
+   (an over-count until the word's next reset). True: the bytes went back (or there was nothing to
+   give back: no record, or none).*/
+bool Unadmit(DomRecord* r, uint64_t p, uint32_t aep, uint64_t n) {
+  if (r == nullptr || n == 0) return true;
+  KRAKEN_DOM_RET_TOUCH(DomNameOf(r));
   uint64_t* w = DomAllocWord(r, p);
   if (AepOf(Ld(&r->alloc_ep), p) != aep) {
     Xadd64(&gDomPubDrops, 1);
-    return;
+    return false;
   }
   DomXadd64(w, 0 - n);
   KRAKEN_DOM_PUB_UNDO_HOOK(r, p);
   if (KRAKEN_DOM_PUB_UNDO_CHECK(AepOf(Ld(&r->alloc_ep), p) != aep)) {
     DomXadd64(w, n);
     Xadd64(&gDomPubUndos, 1);
-    return;
+    return false;
   }
   if (Lax(r)) GroupRefund(r, n);
+  return true;
+}
+// Unadmit, counted by the audit: refunded, or dropped when the half moved.
+void Give(const DomCpu& d, DomRecord* r, uint64_t p, uint32_t aep, uint64_t n) {
+  const bool back = Unadmit(r, p, aep, n);
+#if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
+  (back ? AuditOf(d).refunded : AuditOf(d).dropped) += n;
+#else
+  (void)d, (void)back;
+#endif
 }
 // n bytes of thread memory back to held (exact: held is never reset).
 void Unheld(DomRecord* r, uint64_t n) {
   if (r == nullptr || n == 0) return;
+  KRAKEN_DOM_RET_TOUCH(DomNameOf(r));
   DomXadd64(&r->held, 0 - n);
   if (Lax(r)) GroupRefund(r, n);
 }
@@ -256,9 +353,30 @@ void LimSoft(const DomCpu& d) {
 void Drop(DomCpu& d, uint64_t slab) {
   KRAKEN_DOM_AUDIT(d, slab)
   if (d.soft_end > slab) {
-    Unadmit(d.rec, d.parity, d.aep, d.soft_end - slab);
+    Give(d, d.rec, d.parity, d.aep, d.soft_end - slab);
     ++d.refunds;
   }
+  d.soft_end = slab;
+  LimSoft(d);
+  KRAKEN_DOM_AUDIT_CREDIT(d, 0)
+}
+/* The allowance left charged to d.rec when a refill's charge domain is another record: abandoned, with
+   no locked op. Its bytes stay counted on d.rec, an over-count until that parity's next EXACT reset, and
+   d.abandoned counts them. Each abandon is at most one refill's allowance, but they add up: one per
+   record change on each CPU within a parity. */
+void Abandon(DomCpu& d, uint64_t slab) {
+  const uint64_t n = d.soft_end - slab;
+#if !(defined(KRAKEN_DOM_AUDIT_NEG) && KRAKEN_DOM_AUDIT_NEG == 1)  // DOM_AUDIT_NEG=abandon_uncounted
+  d.abandoned += n;
+#else
+  (void)n;
+#endif
+  ++d.abandons;
+#if KRAKEN_DOM_SELFTEST == 4
+  for (uint32_t k = 0; k < 3; ++k) {
+    if (gDomTestWatch[k] == d.rec) Xadd64(&gDomTestAbandoned[k], n);
+  }
+#endif
   d.soft_end = slab;
   LimSoft(d);
   KRAKEN_DOM_AUDIT_CREDIT(d, 0)
@@ -271,6 +389,7 @@ void Drop(DomCpu& d, uint64_t slab) {
    backs out). out is bytes of the same
    word this CPU gives back in the same atomic (its allowance left). */
 bool Admit(DomRecord* r, uint64_t* w, uint64_t out, uint64_t add) {
+  KRAKEN_DOM_RET_TOUCH(DomNameOf(r));
   uint32_t over = DomAdmitAdd(r, w, add - out);  // mod 2^64: add < out lowers it
 #if KRAKEN_K4_NEG != 1
   if (add > out && over != 0) {
@@ -312,6 +431,16 @@ bool CheckAndAdd(DomRecord* r, uint64_t n) {
    path (K5: DomParkKilled, never returns). */
 static_assert(kRunThreshold >= kDomLargeBytes, "a run is always admitted exactly (BLOCK_KB >= 256)");
 
+// No record (a kernel thread, or no domain yet): the object's bytes are its allowance, charged to no
+// word (a run's are spent at once); the audit counts them as unrecorded.
+void NoRecord(DomCpu& d, uint64_t slab, uint64_t bytes, bool run) {
+  Drop(d, slab);  // a leftover of the same kind: nothing was charged for it
+  d.soft_end = run ? slab : slab + bytes;
+  LimSoft(d);
+  KRAKEN_DOM_AUDIT_CREDIT(d, run ? bytes : 0)
+  AuditUnrecorded(d, bytes);
+}
+
 uint32_t Refill(uint64_t bytes) {
   uint32_t res = kDomAdmitOk;
   uint64_t fl = IrqSaveCli();
@@ -326,20 +455,34 @@ uint32_t Refill(uint64_t bytes) {
   // it, or it is a run of its own (above kRunThreshold, so kDomLargeBytes and
   // up), whose exact bytes are admitted while the block keeps no allowance
   // (what it had goes back first), so that no later object uses bytes
-  // admitted for the run. No record (no thread or no domain yet): nothing.
+  // admitted for the run.
   const bool run = bytes > limit - slab;
-  if (d.rec != nullptr) {
-#if KRAKEN_DOM_NEG != 7  // DOM_NEG=build_brake_home: the refill stays on the dying D (t7b must FAIL)
-    if (!Alive(d.rec)) {
-      // ACTING not ALIVE while HOME is (K10's build of a dying D): the
-      // refill is HOME's, through HOME's own budget (D [BUILD-EXIT] (b)).
-      Drop(d, slab);
-      d.rec = ChargeDomain(self);
-    }
+  // The charge domain is read here, at the refill; no switch and no build entry or exit moves an
+  // allowance. ACTING, else HOME; an ACTING not ALIVE while HOME is (K10's build of a dying D) is
+  // HOME's, through HOME's own budget (D [BUILD-EXIT] (b)). An allowance still charged to another
+  // record is abandoned to it.
+#if KRAKEN_DOM_NEG != 7
+  DomRecord* r = ChargeDomain(self);
+#else
+  DomRecord* r = ChargeRecOf(self);  // DOM_NEG=build_brake_home: the refill stays on the dying D (t7b must FAIL)
 #endif
-    DomRecord* r = d.rec;
+  if (!DomWaitTurn(self, r)) {  // r's waiters go first (the domain wait's FIFO): refused, with no brake
+    IrqRestore(fl);
+    return kDomAdmitShortBudget;
+  }
+  if (d.rec != r) {
+    if (d.rec == nullptr) {
+      Drop(d, slab);  // a no-record allowance: nothing was charged for it
+    } else if (d.soft_end > slab) {
+      Abandon(d, slab);
+    }
+    d.rec = r;
+  }
+  if (r == nullptr) {
+    NoRecord(d, slab, bytes, run);
+  } else {
     uint32_t aep = 0;
-    const uint64_t e = r != nullptr ? Ready(r, &aep) & 1 : 0;  // the epoch's word, claimed for it
+    uint64_t e = Ready(r, &aep) & 1;  // the epoch's word, claimed for it
     uint64_t out = d.soft_end > slab ? d.soft_end - slab : 0;
     if (out != 0 && (run || d.parity != e || d.aep != aep)) {  // charged to another word or half, or a run: back there
       Drop(d, slab);
@@ -365,10 +508,11 @@ uint32_t Refill(uint64_t bytes) {
       if (a > room) break;
 #endif
       if (!Admit(r, DomAllocWord(r, e), out, a)) continue;
+      AuditAdmit(d, out, a);  // the leftover folded into the add, and the new allowance
       if (Lax(r)) {
         GroupRefund(r, out);
         if (GroupDebit(r, a) != kDomAdmitOk) {
-          Unadmit(r, e, aep, a);
+          Give(d, r, e, aep, a);
           d.soft_end = slab;
           LimSoft(d);
           KRAKEN_DOM_AUDIT_CREDIT(d, 0)
@@ -376,6 +520,34 @@ uint32_t Refill(uint64_t bytes) {
           break;
         }
       }
+#if KRAKEN_DOM_NEG != 7 && KRAKEN_DOM_NEG != 12  // DOM_NEG=refill_no_recheck (12): no re-check after the add
+      if (!Alive(r)) {
+        // r left ALIVE after the charge domain was read (its kill's stamp, or a build's D killed):
+        // nothing is admitted to it. The add goes back under the half it was made under (the folded
+        // leftover with it), and the refill goes on with the charge domain read again. That read
+        // spends a round: ACTING's kill leaves HOME, and HOME's kill parks a doomed thread here, so
+        // at most two rounds go this way. No record left (a kernel thread's build): the no-record arm.
+        Give(d, r, e, aep, a);
+        d.soft_end = slab;
+        LimSoft(d);
+        KRAKEN_DOM_AUDIT_CREDIT(d, 0)
+        out = 0;
+        if (DomDoomedRunnable(self)) DomParkKilled(self);
+        r = ChargeDomain(self);
+        d.rec = r;
+        if (r == nullptr) {
+          NoRecord(d, slab, bytes, run);
+          res = kDomAdmitOk;
+          break;
+        }
+        if (!DomWaitTurn(self, r)) {  // the new charge domain's waiters go first, as above: no brake
+          IrqRestore(fl);
+          return kDomAdmitShortBudget;
+        }
+        e = Ready(r, &aep) & 1;
+        continue;
+      }
+#endif
 #if KRAKEN_DOM_SELFTEST == 4
       // Printed only (the K4 storm's Info line): racy by construction, since another CPU's
       // admission is visible between its add and its back-out (DomAdmitAdd). The storm checks
@@ -469,6 +641,7 @@ void DomPublishEnd(bool exact) {
   if (exact) OrdStore64(&gDomExact, e + 1);
   OrdStore64(&gDomEpoch, e + 1);
 }
+uint64_t DomEpochNow() { return Ld(&gDomEpoch); }
 
 void DomPubCounts(uint64_t out[6]) {
   out[0] = Ld(&gDomEpoch);
@@ -503,34 +676,27 @@ bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u) {
   return true;
 }
 
-void DomAllocSwitch(Cpu& c, SccTcb* t) {
-  DomCpu& d = gDomCpu[c.index];
-  Drop(d, c.alloc_block->cur);
-  d.rec = ChargeRecOf(t);
-}
-
 void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start) {
   uint64_t fl = IrqSaveCli();
   DomCpu& d = Here();
   Drop(d, old_cur);
+  AuditMark(d, new_start);
   d.soft_end = new_start;
   LimSoft(d);
   KRAKEN_DOM_AUDIT_CREDIT(d, 0)
   IrqRestore(fl);
 }
 
-void DomAllocRepoint() {
-  uint64_t fl = IrqSaveCli();
-  DomCpu& d = Here();
-  Drop(d, reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur);
-  d.rec = ChargeRecOf(Self());
-  IrqRestore(fl);
-}
-
 void DomAllocH1Refund() {
   KRAKEN_DOM_PUB_NO_ROUND_B();
   uint64_t fl = IrqSaveCli();
-  Drop(Here(), reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur);
+  DomCpu& d = Here();
+  const uint64_t cur = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur;
+  Drop(d, cur);
+#if !(defined(KRAKEN_DOM_NEG) && KRAKEN_DOM_NEG == 11)  // DOM_NEG=keep_rec: the record stays named past the round
+  d.rec = nullptr;  // no CPU keeps a record named past the round (DomChargeNames, DomK7bChargeWords)
+#endif
+  AuditConserved(d, cur);
   IrqRestore(fl);
 }
 
@@ -591,7 +757,9 @@ uint32_t DomThreadCharge(uint64_t bytes, uint64_t* rec) {
   SccTcb* self = Self();
   *rec = 0;
   if (DomDoomedRunnable(self)) return kDomAdmitDying;
-  return ChargeTo(ThreadChargeDomain(self), bytes, rec);
+  DomRecord* const r = ThreadChargeDomain(self);
+  if (!DomWaitTurn(self, r)) return kDomAdmitShortBudget;  // r's waiters first
+  return ChargeTo(r, bytes, rec);
 }
 
 /* A stack charge refused for a short budget (every stack charge: the spawn's stack, stack_take, grow,
@@ -619,7 +787,17 @@ uint32_t DomSpawnStackCharge(uint64_t bytes, uint64_t* rec) {
   *rec = 0;
   if (DomDoomedRunnable(self)) return kDomAdmitDying;
   DomRecord* r = ThreadChargeDomain(self);
+  if (!DomWaitTurn(self, r)) return kDomAdmitShortBudget;  // r's waiters first
   return StackChargeRetry(ChargeTo(r, bytes, rec), r, bytes, rec);
+}
+
+uint32_t DomTakeCharge(uint64_t bytes, uint64_t* rec) {
+  SccTcb* self = Self();
+  *rec = 0;
+  if (DomDoomedRunnable(self)) return kDomAdmitDying;
+  DomRecord* h = HomeRec(self);
+  if (!DomWaitTurn(self, h)) return kDomAdmitShortBudget;  // HOME's waiters first
+  return StackChargeRetry(ChargeTo(h, bytes, rec), h, bytes, rec);
 }
 
 uint64_t DomGrowHome() {
@@ -706,7 +884,9 @@ uint64_t gDomLos[kLosFrames];  // a large object's charge record, by its first 2
 uint32_t DomLosCharge(uint64_t bytes, uint64_t* rec) {
   *rec = 0;
   if (DomDoomedRunnable(Self())) return kDomAdmitDying;
-  return ChargeTo(ChargeDomain(Self()), bytes, rec);
+  DomRecord* const r = ChargeDomain(Self());
+  if (!DomWaitTurn(Self(), r)) return kDomAdmitShortBudget;  // r's waiters first
+  return ChargeTo(r, bytes, rec);
 }
 
 void DomLosTaken(uint64_t i, uint64_t rec) {
@@ -814,6 +994,310 @@ void DomRecordRefund(uint64_t rec, uint64_t bytes) {
   Xadd64(&Here().t_refunds, 1);
 }
 
+#if KRAKEN_DOM_WAIT
+/* The domain budget wait (dom_alloc_x64.h, DomWaitRefused). A unit thread whose charge at a waiting site was refused
+   for a short budget waits in its domain D instead of ending the unit: its block (stack_x64.h, dw_*) holds E0, the
+   epoch of the first refusal + 1, which only the thread writes; it is linked on the FIFO of every domain's waiters
+   (gDomWaitHead, in the order of the first refusals, under gDomWaitLock), D's waiter count (the record's `waiters`
+   word) and the global count (gDomWaiters) go up by one, D's side entry counts the wait, and the collection driver is
+   raised. It blocks (thread_x64.cc, WaitDom) until the next publication (WaitWakeDom, from the publication, after the
+   epoch's words and the allowances' drop) or a kill, and its retry re-enters the routine from the unit's call.
+   - FIFO: while D has a waiter, a unit thread's charge at a waiting site in D is refused unless the thread is D's
+     first waiter (DomWaitTurn: one load of D's `waiters`, on the line the refill reads for held; the FIFO's scan only
+     while it is nonzero). Kernel code never queues and never waits.
+   - The gate: each retry refused again claims D for the current epoch e (Ready), and notes, once per epoch, whether
+     that claim reset e's word: it did iff the publication that ended e - 1 was EXACT (gDomExact == e, read while the
+     epoch is e). With both parities reset at claims of epochs after E0, the retry's own inequality (bytes <= budget
+     - brake sum - reserved, read fresh) decides: it holds, the thread waits its turn (or retries at once if first);
+     it fails, the gate's kill (DomWaitGateKill). An INEXACT publication seen after E0 prints the stale line.
+   - The ends: the retry admitted (DomWaitAdmitted, from the retry's wrapper: thread_x64.cc), the gate's kill, a kill
+     of D (the retry then parks killed, or, for a thread whose HOME is outside D, is charged to HOME and waits there
+     afresh), a reap (DomWaitDrop). Each end unlinks the thread and lowers both counts.
+   Cost: nothing on the asm bump; per refill or waiting-site charge, one load of D's `waiters`; per first refusal, the
+   FIFO append (O(1)), two locked adds for the counts, one DomSlotNumber scan and one locked add for the side entry,
+   one GcRaise; per retry, one claim, about 10 loads for the gate, the FIFO scan to D's first waiter (O(waiters
+   ahead)); per end, the FIFO unlink (O(waiters ahead)) and two locked adds. No table, no fixed count, no maximum. */
+namespace {
+uint32_t gDomWaitLock;           // the FIFO's
+SccTcb* gDomWaitHead = nullptr;  // every domain's waiters, first refusal order (dw_next); under gDomWaitLock
+SccTcb* gDomWaitTail = nullptr;
+uint64_t gDomWaiters = 0;        // every domain's waiters, first refusal to end (Xadd64): the driver's run rule
+uint64_t gDomHeldEpoch = 0;      // the epoch a cycle the driver ran for the waiters alone begins (set before its flip)
+struct DomWaitN {
+  uint64_t waits, held_cycles, gate_kills;  // the three totals, added with the side entries (held: by the driver)
+  uint64_t stale, admits, moved;             // stale lines; retries admitted; waits left for HOME after D died
+  uint64_t unit, no_build, kernel;           // first refusals by class (the kernel's return at once)
+};
+DomWaitN gDomWaitN;  // Xadd64 only
+
+#if defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 3
+constexpr bool kDomWaitFifo = false;  // DOM_WAIT_NEG=fifo_off (a test build): no queue, every waiter may admit
+#else
+constexpr bool kDomWaitFifo = true;
+#endif
+
+// Whether self is the first waiter on the FIFO whose record is name (gDomWaitLock held).
+bool FirstOf(const SccTcb* self, uint64_t name) {
+  for (SccTcb* t = gDomWaitHead; t != nullptr; t = ThreadStackOf(t)->dw_next) {
+    if (ThreadStackOf(t)->dw_rec == name) return t == self;
+  }
+  return false;
+}
+// Whether self is D's first waiter (FIFO on), or may admit (FIFO off).
+bool DomWaitFirst(const SccTcb* self, const DomRecord* r) {
+  if (!kDomWaitFifo) return true;
+  const uint64_t fl = SpinAcquireIrq32(&gDomWaitLock);
+  const bool f = FirstOf(self, DomNameOf(r));
+  SpinReleaseIrq32(&gDomWaitLock, fl);
+  return f;
+}
+// Whether a charge of self's in r may go ahead of r's waiters: always for kernel code, or with no waiter in r.
+bool DomWaitTurn(const SccTcb* self, const DomRecord* r) {
+  if (r == nullptr || self == nullptr || self->kernel_code != 0 || Ld(&r->waiters) == 0) return true;
+  return DomWaitFirst(self, r);
+}
+
+/* The end of t's wait (any end: its admit, the gate's kill, a kill of its record, a reap): off the FIFO, both
+   counts lowered, the block cleared. Two ends can race for one waiter (its own admit or reap against a kill's
+   DomWaitKilled on another CPU): the one that unlinks t, under gDomWaitLock, is the end; another finds t off the
+   FIFO and does nothing. The block's words are read and cleared under the lock. */
+bool DomWaitEnd(SccTcb* t) {
+  SccThreadStack* const ts = ThreadStackOf(t);
+  const uint64_t fl = SpinAcquireIrq32(&gDomWaitLock);
+  SccTcb* prev = nullptr;
+  SccTcb* at = gDomWaitHead;
+  while (at != nullptr && at != t) {
+    prev = at;
+    at = ThreadStackOf(at)->dw_next;
+  }
+  if (at == nullptr) {  // not waiting, or another end unlinked it first
+    SpinReleaseIrq32(&gDomWaitLock, fl);
+    return false;
+  }
+  if (prev == nullptr) gDomWaitHead = ts->dw_next; else ThreadStackOf(prev)->dw_next = ts->dw_next;
+  if (gDomWaitTail == t) gDomWaitTail = prev;
+  DomRecord* const r = Rec(ts->dw_rec);
+  ts->dw_next = nullptr;
+  ts->dw_e0 = 0;
+  ts->dw_rec = 0;
+  ts->dw_bits = 0;
+  DomXadd64(&r->waiters, ~uint64_t{0});  // under the lock: only the unlinking end lowers the counts
+  Xadd64(&gDomWaiters, ~uint64_t{0});
+  SpinReleaseIrq32(&gDomWaitLock, fl);
+  return true;
+}
+
+// self's E0 + 1 if self waits on name (0: not waiting), read under gDomWaitLock, so a kill's end of the wait on
+// another CPU is seen whole. A wait on another record (its charge domain died under it and the kill's end has not
+// run yet) is ended here: the refusal is then a first refusal for name.
+uint64_t DomWaitE0(SccTcb* self, uint64_t name) {
+  SccThreadStack* const ts = ThreadStackOf(self);
+  const uint64_t fl = SpinAcquireIrq32(&gDomWaitLock);
+  const uint64_t e0 = ts->dw_e0, rec = ts->dw_rec;
+  SpinReleaseIrq32(&gDomWaitLock, fl);
+  if (e0 == 0 || rec == name) return e0;
+  if (DomWaitEnd(self)) Xadd64(&gDomWaitN.moved, 1);
+  return 0;
+}
+
+void PrintCounts(const DomRecord* r) {
+  const DomSide* const s = DomSideOf(r);
+  DisplayString(" waits ");
+  DisplayUint64(Ld(&s->waits));
+  DisplayString(" held ");
+  DisplayUint64(Ld(&s->held_cycles));
+  DisplayString(" gate kills ");
+  DisplayUint64(Ld(&s->gate_kills));
+}
+// The gate kill's cause line, by the one caller whose step-1 CAS moved d from ALIVE (DomBudgetKill).
+void Announce(DomRecord* d) {
+  Xadd64(&DomSideOf(d)->gate_kills, 1);
+  Xadd64(&gDomWaitN.gate_kills, 1);
+  DisplayString("domains: budget short, live set over budget: ");
+  DisplayHex(DomNameOf(d), 16);
+  PrintCounts(d);
+  DisplayString("\n");
+}
+
+/* The gate failed for self, waiting in r (interrupts on, no lock held, on self's kernel stack: as a unit's `kill h`).
+   Its block is cleared first, so nothing sees a dead waiter. The root: the backstop abort, its cause named. Else
+   DomBudgetKill(r): the winner prints the cause and runs steps 1-4; self in r's subtree parks killed there. A caller
+   that returns (HOME outside r, or the claim lost) re-enters its routine: charged to HOME (r is not ALIVE) or parked
+   killed (self doomed). */
+[[noreturn]] void DomWaitGateKill(SccTcb* self, DomRecord* r, uint64_t a0, uint64_t a1, uint64_t a2,
+                                   uint64_t abort_kind, uint64_t ret) {
+#if !(defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 12)
+  DomWaitEnd(self);  // DOM_WAIT_NEG=no_clear (a test build): the block kept, the counts not lowered
+#endif
+  if (Ld(&r->parent) == 0) {
+    DisplayString("domains: budget short, live set over budget: the root");
+    PrintCounts(r);
+    DisplayString("\n");
+    UnitAbort(abort_kind, ret);
+  }
+#if defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 7
+  UnitAbort(abort_kind, ret);  // DOM_WAIT_NEG=kill_skip (a test build): the site's abort instead of the kill
+#else
+  DomBudgetKill(r, self, &Announce);
+#endif
+  WaitDom(a0, a1, a2, Ld(&gDomEpoch) + 1);  // a retry at once (the epoch given is not the current one)
+}
+}  // namespace
+
+uint64_t DomWaitersNow() { return Ld(&gDomWaiters); }
+void DomWaitHeldCycle() {
+  Xadd64(&gDomWaitN.held_cycles, 1);
+  OrdStore64(&gDomHeldEpoch, Ld(&gDomEpoch) + 1);  // the epoch this cycle's publication begins (the driver flips alone)
+}
+
+void DomWaitRefused(uint64_t slot, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t bytes, uint64_t abort_kind,
+                    uint64_t ret) {
+  SccTcb* const self = Self();
+  if (self == nullptr || self->kernel_code != 0) {
+    Xadd64(&gDomWaitN.kernel, 1);
+    return;  // kernel code never waits: the site's abort
+  }
+#if defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 6
+  return;  // DOM_WAIT_NEG=wait_skip (a test build): the site's abort, as before the wait
+#endif
+  if ((readrflags() & kRflagsIf) == 0) PANIC("domain wait: a refused charge with interrupts off");
+  SccThreadStack* const ts = ThreadStackOf(self);
+  // The site's charge domain: HOME for SccRtStackTake, the new thread's for a spawn, else the running thread's.
+  DomRecord* const r = slot == 8                  ? HomeRec(self)
+                        : (slot == 1 || slot == 12) ? ThreadChargeDomain(self)
+                                                    : ChargeDomain(self);
+  if (r == nullptr) return;
+  const uint64_t w0 = DomWaitE0(self, DomNameOf(r));
+  uint64_t fl = IrqSaveCli();
+  if (w0 == 0) {  // the first refusal
+    uint32_t aep = 0;
+    const uint64_t e = Ready(r, &aep);
+    ts->dw_e0 = e + 1;
+    ts->dw_rec = DomNameOf(r);
+    ts->dw_seen = e + 1;
+    ts->dw_bits = 0;
+    ts->dw_slot = slot;
+    ts->dw_next = nullptr;
+    const uint64_t lf = SpinAcquireIrq32(&gDomWaitLock);
+    if (gDomWaitTail != nullptr) ThreadStackOf(gDomWaitTail)->dw_next = self; else gDomWaitHead = self;
+    gDomWaitTail = self;
+    SpinReleaseIrq32(&gDomWaitLock, lf);
+    DomXadd64(&r->waiters, 1);
+    Xadd64(&gDomWaiters, 1);
+    Xadd64(&DomSideOf(r)->waits, 1);
+    Xadd64(&gDomWaitN.waits, 1);
+    Xadd64(DomBuildNoBuild(self) ? &gDomWaitN.no_build : &gDomWaitN.unit, 1);
+    IrqRestore(fl);
+    if (slot != 0) GcRaise(kGcRaiseDomain);  // S raised at its refusal already (KRAKEN_GC_REFUSED_RAISE)
+    WaitDom(a0, a1, a2, e);
+  }
+  // A retry refused again: the claim, the epoch's note, the gate.
+  uint32_t aep = 0;
+#if defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 10
+  const uint64_t e = Ld(&gDomEpoch);  // DOM_WAIT_NEG=claim_skip (a test build): no claim at the wake
+  (void)aep;
+#else
+  const uint64_t e = Ready(r, &aep);
+#endif
+  const uint64_t x = Ld(&gDomExact);
+  const bool still = Ld(&gDomEpoch) == e;
+  const uint64_t e0 = w0 - 1;
+  bool stale = false;
+  if (still && ts->dw_seen != e + 1) {
+    ts->dw_seen = e + 1;
+    if (e > e0 && x == e) ts->dw_bits |= uint64_t{1} << (e & 1);
+    if (e > e0 && x < e) stale = true;  // the publication that ended e - 1 was INEXACT
+    if (Ld(&gDomHeldEpoch) == e && DomWaitFirst(self, r)) Xadd64(&DomSideOf(r)->held_cycles, 1);  // once per record
+  }
+#if defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 4
+  const bool ready = e > e0;  // DOM_WAIT_NEG=gate_stale (a test build): the gate at the first claim after E0
+#else
+  const bool ready = ts->dw_bits == 3;
+#endif
+  const bool pass = ready && bytes <= Slack(r);
+  IrqRestore(fl);
+#if !(defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 14)
+  if (stale) {  // DOM_WAIT_NEG=stale_off (a test build): not printed
+    Xadd64(&gDomWaitN.stale, 1);
+    DisplayString("domains: ");
+    DisplayHex(DomNameOf(r), 16);
+    DisplayString(" waiting, trace stale (no EXACT since E0 ");
+    DisplayUint64(e0);
+    DisplayString("), epoch ");
+    DisplayUint64(e);
+    DisplayString("\n");
+  }
+#else
+  (void)stale;
+#endif
+  if (ready && !pass) DomWaitGateKill(self, r, a0, a1, a2, abort_kind, ret);
+  // Not ready, or room for it but not first: the next publication. First with room: at once.
+  WaitDom(a0, a1, a2, pass && DomWaitFirst(self, r) ? e + 1 : e);
+}
+
+void DomWaitAdmitted() {
+  SccTcb* const self = Self();
+  if (self == nullptr || !DomWaitEnd(self)) return;  // not waiting (or a kill ended the wait first)
+  Xadd64(&gDomWaitN.admits, 1);
+  WaitWakeDom();  // the next waiter's turn, in this epoch
+}
+
+void DomWaitDrop(SccTcb* t) { DomWaitEnd(t); }
+
+void DomWaitKilled() {
+  // Every waiter whose record a kill left not ALIVE: its wait ended here, at the kill, so that no block names a
+  // record past its death (a DEAD record's reclaim finds `waiters` 0: DomRecordReclaim's check). O(waiters).
+  for (;;) {
+    SccTcb* hit = nullptr;
+    const uint64_t fl = SpinAcquireIrq32(&gDomWaitLock);
+    for (SccTcb* t = gDomWaitHead; t != nullptr && hit == nullptr; t = ThreadStackOf(t)->dw_next) {
+      if (!Alive(Rec(ThreadStackOf(t)->dw_rec))) hit = t;
+    }
+    SpinReleaseIrq32(&gDomWaitLock, fl);
+    if (hit == nullptr) return;
+    if (DomWaitEnd(hit)) Xadd64(&gDomWaitN.moved, 1);  // its retry (woken by the kill) parks killed or waits afresh
+  }
+}
+
+void DomWaitReport() {
+  uint64_t lines = 0;
+  const uint64_t n = uint64_t{DomFrameCountNow()} * kDomSlotsPerFrame;
+  for (uint64_t i = 0; i < n; ++i) {
+    const uint64_t a = DomSlotAddress(static_cast<uint32_t>(i));
+    const DomRecord* const r = a != 0 ? DomRecordOfName(a) : nullptr;
+    if (r == nullptr || Ld(&DomSideOf(r)->waits) == 0) continue;
+    DisplayString("domains: wait ");
+    DisplayHex(a, 16);
+    PrintCounts(r);
+    DisplayString("\n");
+    ++lines;
+  }
+  DisplayString("domains: wait totals: waits ");
+  DisplayUint64(Ld(&gDomWaitN.waits));
+  DisplayString(" held cycles ");
+  DisplayUint64(Ld(&gDomWaitN.held_cycles));
+  DisplayString(" gate kills ");
+  DisplayUint64(Ld(&gDomWaitN.gate_kills));
+  DisplayString(" stale ");
+  DisplayUint64(Ld(&gDomWaitN.stale));
+  DisplayString(" admits ");
+  DisplayUint64(Ld(&gDomWaitN.admits));
+  DisplayString(" moved ");
+  DisplayUint64(Ld(&gDomWaitN.moved));
+  DisplayString(", records ");
+  DisplayUint64(lines);
+  DisplayString(", waiting now ");
+  DisplayUint64(Ld(&gDomWaiters));
+  DisplayString("\nwait: domain by class unit ");
+  DisplayUint64(Ld(&gDomWaitN.unit));
+  DisplayString(" no-build ");
+  DisplayUint64(Ld(&gDomWaitN.no_build));
+  DisplayString(" kernel ");
+  DisplayUint64(Ld(&gDomWaitN.kernel));
+  DisplayString("\n");
+}
+#endif  // KRAKEN_DOM_WAIT
+
 void DomChargeRefused(uint32_t why, uint64_t abort_kind, uint64_t ret) {
   if (why == kDomAdmitDying) DomParkKilled(Self());
   // The refusing CheckAndAdd's class-free cause, classed: one store.
@@ -824,9 +1308,21 @@ void DomChargeRefused(uint32_t why, uint64_t abort_kind, uint64_t ret) {
   UnitAbort(abort_kind, ret);
 }
 
+void DomChargeRefusedAt(uint32_t why, uint64_t abort_kind, uint64_t ret, uint64_t slot, uint64_t a0, uint64_t a1,
+                        uint64_t bytes) {
+#if KRAKEN_DOM_WAIT
+  if (why == kDomAdmitShortBudget) DomWaitRefused(slot, a0, a1, 0, bytes, abort_kind, ret);
+#else
+  (void)slot, (void)a0, (void)a1, (void)bytes;
+#endif
+  DomChargeRefused(why, abort_kind, ret);
+}
+
 void DomAllocReport() {
-  uint64_t refills = 0, refunds = 0, brakes = 0, large = 0, retries_out = 0;
+  uint64_t refills = 0, refunds = 0, brakes = 0, large = 0, retries_out = 0, abandons = 0, abandoned = 0;
   for (const DomCpu& d : gDomCpu) {
+    abandons += d.abandons;
+    abandoned += d.abandoned;
     refills += d.refills;
     refunds += d.refunds;
     brakes += d.brakes;
@@ -851,9 +1347,23 @@ void DomAllocReport() {
   DisplayUint64(DomCpuSum(&DomCpu::t_brakes));
   DisplayString(", retries out ");
   DisplayUint64(retries_out);
+  DisplayString(", abandoned ");
+  DisplayUint64(abandons);
+  DisplayString(" (bytes ");
+  DisplayUint64(abandoned);
+  DisplayString(")");
 #if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
-  uint64_t over = 0;
+  uint64_t over = 0, unrecorded = 0, checks = 0;
   for (const uint64_t& v : gDomOverbump) over += OrdLoad64(&v);
+  for (const DomAudit& a : gDomAudit) {
+    unrecorded += OrdLoad64(&a.unrecorded);
+    checks += OrdLoad64(&a.checks);
+  }
+  DisplayString("; unrecorded bytes ");
+  DisplayUint64(unrecorded);
+  DisplayString(", conserved at ");
+  DisplayUint64(checks);
+  DisplayString(" drops");
 #if defined(KRAKEN_ALLOC_LIM_NEG) && KRAKEN_ALLOC_LIM_NEG
   uint64_t raw = 0;
   for (const uint64_t& v : gDomLimRaw) raw += OrdLoad64(&v);
@@ -863,7 +1373,10 @@ void DomAllocReport() {
   DisplayString("; over-bumps ");
   DisplayUint64(over);
 #endif
-  DisplayString("\n");
+  DisplayString("\n"); DomRootReport();
+#if KRAKEN_DOM_WAIT
+  DomWaitReport();
+#endif
 }
 
 #if KRAKEN_K4_NEG == 2
@@ -874,7 +1387,18 @@ bool DomNegPoolCharge(uint64_t bytes) {
 #endif
 
 #if KRAKEN_DOM_SELFTEST == 4
-DomRecord* DomTestChargeRec() { return Here().rec; }
+DomRecord* DomTestChargeRec() { return ChargeDomain(Self()); }
+// The allowances still held for r, over every CPU (the storm's check, once its threads joined). Every
+// slot up to kMaxCpus is read: a CPU never started has no record and adds 0.
+uint64_t DomTestHeldFor(const DomRecord* r) {
+  uint64_t n = 0;
+  for (uint32_t i = 0; i < kMaxCpus; ++i) {
+    const DomCpu& d = gDomCpu[i];
+    const uint64_t cur = OrdLoad64(&gAllocBlocks[i].cur), end = Ld(&d.soft_end);
+    if (Ld(reinterpret_cast<const uint64_t*>(&d.rec)) == reinterpret_cast<uint64_t>(r) && end > cur) n += end - cur;
+  }
+  return n;
+}
 // The room this CPU's last refill saw on its last round (spare[0], set in Refill);
 // DomTestRoomReset makes it ~0 first, so a refusal that reaches no refill round reads ~0.
 uint64_t DomTestRoom() { return Here().spare[0]; }
@@ -894,6 +1418,17 @@ uint64_t DomTestSegRecords() {
   uint64_t n = 0;
   for (uint64_t i = 0, e = Ld(&gDomSegGranules); i < e; ++i) n += gDomSeg[i] != 0 ? 1 : 0;
   return n;
+}
+#endif
+#if KRAKEN_DOM_SELFTEST == 4 || KRAKEN_DOM_SELFTEST == 5 || \
+    (defined(KRAKEN_DOM_PUB_SELFTEST) && KRAKEN_DOM_PUB_SELFTEST) || \
+    (defined(KRAKEN_DOM_RETURN_TEST) && KRAKEN_DOM_RETURN_TEST) || KRAKEN_MARKQ_SELFTEST >= 3
+// The self-tests' give-back, where a row reads a record's words exactly: this CPU's allowance back to
+// the record it is charged to, as a round's drop gives it (nothing else moves an allowance).
+void DomTestDropAllowance() {
+  const uint64_t fl = IrqSaveCli();
+  Drop(Here(), reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)))->cur);
+  IrqRestore(fl);
 }
 #endif
 
@@ -961,7 +1496,7 @@ void DomTestChargeNameT2(const DomRecord* r) {
 #endif
 #endif
 
-#if (defined(KRAKEN_K7B) && KRAKEN_K7B) || (defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2)
+#if (defined(KRAKEN_K7B) && KRAKEN_K7B) || (defined(KRAKEN_MARKER) && KRAKEN_MARKER)
 /* K7B (dom_k7b_x64.h) and the marker's phase 2 (marker_dom_x64.cc): every nonzero stack-charge word that is not a TCB's, as a record name:
    the tier-1 pool ranges' (gDomSeg), each CPU's charge record (DomCpu::rec) and the free tier-2 reservations' words. */
 void DomK7bChargeWords(void (*f)(uint64_t name)) {
@@ -980,6 +1515,8 @@ void DomK7bChargeWords(void (*f)(uint64_t name)) {
     if (v != 0) f(v & kDomRecordAddrMask);
   }
 #endif
+  KRAKEN_DOM_RET_WORDS(f);  // the carve return self-test's charge words
+  KRAKEN_DOM_FREE_TEST_WORDS(f)  // the record free self-test's root words
 }
 #endif
 
@@ -1064,7 +1601,7 @@ uint32_t DomPubOverNoTraced(const DomRecord* r) {
 #endif
 
 #if defined(KRAKEN_ALLOC_FAST_DOM_WIDE)
-/* ALLOC_FAST_COLOURS_NEG=dom_wide (a test build): SccRtAllocFast's window widened by 4000 pauses
+/* ALLOC_FAST_NEG=dom_wide (a test build): SccRtAllocFast's window widened by 4000 pauses
    (alloc_fast_x64.asm), their TSC length printed (Q-POS's premise: the window shorter than the interrupt spacing
    the rseq line reports). Once, at DomainInit, before any unit thread. */
 extern uint64_t gTicksPerUsec;  // stub_x64.cc
@@ -1088,3 +1625,53 @@ void DomAllocFastWindowInit() {
   }
 }
 #endif
+
+#if defined(KRAKEN_DOM_RETURN_TEST) && KRAKEN_DOM_RETURN_TEST
+/* DOM_RETURN_TEST's entry points (dom_return_selftest_x64.cc): admissions to a record made through the
+   admission writer itself (Ready, Admit; ClaimHalf and DecideHalf, which Ready runs). */
+// One admission of n bytes to r, as a refill's: the epoch it was made under.
+uint64_t DomRetTestAdmit(DomRecord* r, uint64_t n) {
+  uint32_t aep;
+  const uint64_t e = Ready(r, &aep);
+  const uint64_t fl = IrqSaveCli();
+  if (!Admit(r, DomAllocWord(r, e), 0, n)) PANIC("dom ret test: a test admission was refused");
+  IrqRestore(fl);
+  return e;
+}
+// Ready's claim alone, at the current epoch (retried until claimed): the epoch claimed, undecided.
+uint64_t DomRetTestClaim(DomRecord* r) {
+  for (;;) {
+    const uint64_t e = Ld(&gDomEpoch);
+    uint64_t w = Ld(&r->alloc_ep);
+    const uint64_t fl = IrqSaveCli();
+    const bool won = Ld(&gDomEpoch) == e && ClaimHalf(r, &w, e);
+    IrqRestore(fl);
+    if (won) return e;
+  }
+}
+// Ready's decision for the claim of epoch e.
+void DomRetTestDecide(DomRecord* r, uint64_t e) {
+  const uint64_t fl = IrqSaveCli();
+  DecideHalf(r, e);
+  IrqRestore(fl);
+}
+// alloc_ep's half p and alloc[p].
+void DomRetTestWord(const DomRecord* r, uint64_t p, uint64_t out[2]) {
+  out[0] = AepOf(Ld(&r->alloc_ep), p);
+  out[1] = Ld(&r->alloc[p & 1]);
+}
+#endif
+
+// The root domain at the report: what it is charged (its brake sum: the last exact publication's traced bytes,
+// its allowance words and held) and what its children's carves reserve, against its budget (DomainInit).
+void DomRootReport() {
+  const DomRecord* r = DomRoot();
+  if (r == nullptr) return;
+  DisplayString("domains: root at the report: charged ");
+  DisplayUint64(DomBrakeSum(r));
+  DisplayString(", reserved ");
+  DisplayUint64(OrdLoad64(&r->reserved));
+  DisplayString(", budget ");
+  DisplayUint64(OrdLoad64(&r->budget));
+  DisplayString("\n");
+}

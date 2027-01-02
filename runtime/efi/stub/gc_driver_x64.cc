@@ -206,6 +206,15 @@ void DriverPark() {
       cycle = true;
       if (held_left != 0) --held_left;
     }
+#if KRAKEN_DOM_WAIT && !(defined(KRAKEN_DOM_WAIT_NEG) && KRAKEN_DOM_WAIT_NEG == 11)
+    // A domain's waiter: only a publication ends its wait (DOM_WAIT_NEG=run_term_off: not run).
+    else if (DomWaitersNow() != 0) {
+      OrdStore64(&gDrvStarted, gDrvStarted + 1);
+      OrdStore64(&gDrvHeld, gDrvHeld + 1);
+      cycle = true;
+      DomWaitHeldCycle();
+    }
+#endif
     IrqRestore(fl);
     if (!cycle) {
       held_left = 0;

@@ -47,19 +47,28 @@
  *   waits on a queued CPU. The takes served from the queue are counted
  *   (contended), and so are the most rounds and the longest queue wait.
  * - Give-back (HeapBudgetGiveBack): allowance end - cur back to the word,
- *   and lim := cur. Done at a retire or refill, at a switch to another
- *   thread (Resume) and before the idle wait, only where no bump is in
- *   flight on the CPU:
+ *   and lim := cur. Done at a retire or refill, and, in images with rounds
+ *   (KRAKEN_SMP_ROUNDS), on every CPU by one round before a heap refusal
+ *   (HeapBudgetRound); in images without rounds, at a switch to another
+ *   thread (Resume) and before the idle wait instead. Only where no bump is
+ *   in flight on the CPU:
  *   - a unit thread is never preempted in kernel text (ThreadPreemptCheck);
  *   - SccRtAlloc and the self-tests mask interrupts around the place and the
  *     bump;
- *   - a kernel-code thread preempted inside SccRtAllocFast is a PANIC there.
+ *   - a kernel-code thread preempted inside SccRtAllocFast is a PANIC there;
+ *   - a round's interrupt inside SccRtAllocFast's window [.s, .c) sends the
+ *     thread to the window's exit (entry.asm, RSEQ_KWIN), so a bump decided
+ *     on the lim the round lowered never commits.
  *   Kernel-code threads sharing a CPU's block unmasked was already a hazard
  *   before the budget (two threads, one cursor).
  * - The early bound: the allowances held. Steady, at most cpus x 4 KiB plus
- *   an object each. Stranded (a CPU that took one and then stops allocating,
- *   with no switch), up to about 0.63 HEAP_MB at 256 CPUs: each refill takes
- *   room / cpus, so k stranded refills hold 1 - (1 - 1/cpus)^k of HEAP_MB.
+ *   an object each. In images with rounds a refusal comes only after a
+ *   round has given every allowance back (or none was taken since the last
+ *   round), so no stranded allowance refuses; a switch or an idle entry
+ *   costs the budget nothing. In images without rounds, a CPU that took one
+ *   and then stops allocating with no switch holds it: up to about
+ *   0.63 HEAP_MB at 256 CPUs (each refill takes room / cpus, so k stranded
+ *   refills hold 1 - (1 - 1/cpus)^k of HEAP_MB).
  *   And S's side: block tails and run rounding are not charged, so "no free
  *   group" (an early abort too) can come first, for adversarial sizes at
  *   about HEAP_MB/2 made plus S's float (HeapMappedFor).
@@ -90,6 +99,27 @@ void HeapBudgetGiveBack();
    block), and its setting at a refill. */
 uint64_t HeapBudgetEnd();
 void HeapBudgetSetEnd(uint64_t end);
+/* Before a heap refusal (SccRtAlloc, HeapCpuLos), interrupts enabled: one
+   round in which every CPU gives its allowance back (HeapBudgetGiveBack),
+   so that the retry's clean sum counts only bytes bumped. True when the
+   caller should retry: after the round, or with no round when no CPU's
+   sequence word moved since the read before the last completed round (no
+   take since, so nothing is held that that round did not return; the
+   caller's refusal may predate it). False, no round and no retry, in an
+   image without rounds, where the round's caller rules fail (CallerOk:
+   before every CPU joined, interrupts masked, a spin lock held), or on a
+   kernel-code thread. Cost: cpus plain loads, and when it runs one round
+   (an IPI to every other CPU, each running the give-back: one LOCK XADD and
+   the lim store). R30_NEG=heap_no_round (a test build): never runs a round
+   and never retries. */
+bool HeapBudgetRound();
+/* At the unit's end (HaltUnit, the other CPUs stopped), in images with rounds: one line,
+   "heap budget: takes T, refusals R, gives G, rounds N, round skips S, round retries Y, charged C, held H,
+   CPUs that took K, takes after a switch W (hex)", each summed over the CPUs (K counts the CPUs with a take;
+   W the takes, after a CPU's first, with a switch on their CPU since its previous take); C is every CPU's
+   word and H the allowances still held (allowance end - cur per CPU), so C - H is the bytes bumped and
+   not credited back. Nothing in an image without rounds. Cost: once per unit end, cpus x 3 loads. */
+void HeapBudgetReport();
 
 /* The self-test's view. */
 struct HeapBudgetCounts {
@@ -98,6 +128,10 @@ struct HeapBudgetCounts {
   uint64_t overtakes;  // HEAP_NEG=budget_no_fifo: optimistic rounds ahead of a non-empty queue (0 otherwise)
   uint64_t refusal_rounds;  // the most rounds in a take that ended in a refusal
   uint64_t credits, credited;  // groups this CPU credited back (any owner's), and the bytes
+  uint64_t rounds;         // HeapBudgetRound on this CPU: rounds run
+  uint64_t round_skips;    // calls that ran none and whose refusal stands (the caller rules, a kernel-code thread)
+  uint64_t round_retries;  // calls that ran none and retried once (no take since the last round's read)
+  uint64_t switch_takes;   // takes on this CPU with a switch (Resume) on it since its previous take (not its first)
 };
 HeapBudgetCounts HeapBudgetCountsOf(uint32_t cpu);
 uint64_t HeapBudgetSum();  // every CPU's word, plain loads
@@ -118,6 +152,7 @@ void HeapBudgetNoteGroup(uint64_t base, uint64_t bytes);
    record (once: a second credit, or one with no record, is a PANIC) and
    credits the bytes back to the owner's word (LOCK XADD). The bytes. */
 uint64_t HeapBudgetCreditGroup(uint64_t base);
+uint64_t HeapBudgetGroupsRecorded();  // the groups with a record now (a walk of every record: a test's, O(groups))
 /* Any CPU (LOS=1, a large object's release, after HeapLosRelease unmapped it): bytes credited back to
    CPU cpu's word, the one its HeapCpuLos charged (LOCK XADD), as a group's credit is after its release. */
 #if defined(KRAKEN_LOS) && KRAKEN_LOS

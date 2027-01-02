@@ -1,6 +1,6 @@
 /*
  * Kraken EFI stub, x86-64: the marker's mark bitmap and live totals (the
- * marker's test image only, GC_MARKER_TEST=2). Untrusted, test-image code.
+ * marker's image only, KRAKEN_MARKER). Untrusted code.
  *
  * The bitmap covers S's mapped part (heap_x64.h, HeapMappedBytes) with one
  * bit per 8-byte word: bit i stands for the object whose HEADER is the word

@@ -193,17 +193,16 @@ void Drop(DeadList& l) {
 }
 #endif
 
-/* The gate's 17 words. Word 4 counts lost pushes left unrepaired at a term, not
-   lost pushes: a push lost on a full queue leaves its object marked, and the
-   single drainer rescans every marked header in S before the term (MarkDrain,
-   Rescan; MarkTryTerminate closes only with no overflow), so an honest run
-   leaves it at 0 and a skipped Rescan moves it. That repair covers S only:
-   Check refuses anything outside S, and Rescan walks S. Large objects (L) are
-   never traced here because LOS=1 is refused in every reclaim image by
-   build.sh's guards (GC_RECLAIM=1 needs GC_MARKER_TEST=2 and PHASE_HS=1, which
-   keep LOS_HEAL_MARK at 0, and LOS=1 with GC_MARKER_TEST and without
-   LOS_HEAL_MARK is refused); if L is ever traced in a reclaim image, Rescan
-   must cover it. Word 14 is a reserved zero: a stop claim the stopped walk
+/* The gate's 17 words. Word 4 counts backstop flags found set at a term
+   (flags left set, MarkqFlagsLeft): a push that finds no chunk leaves its
+   object marked with its bit and its group's flag set in the backstop, and
+   the workers repair every flagged group before the term (MarkqTryTerminate
+   waits for the flags to clear), so an honest run leaves it at 0 and a
+   skipped repair moves it. Large objects (L) have one bit per slot, their own
+   flag, in the images that trace L (LOS=1 under the marker, which build.sh
+   allows only with the heal's mark mode), and the word counts those bits too
+   (LOS_NEG=backstop_skips_l takes them unrepaired, past this word: its row is
+   the released object's contents). Word 14 is a reserved zero: a stop claim the stopped walk
    loses goes to a dispatch that flips the thread, and the flip walks it in
    the same routine (phase_x64.cc, PhaseCkptFlip); stopped_lost still counts,
    on the marker's line. kGateWords and every word's position are unchanged. */
@@ -212,7 +211,7 @@ void GateNow(uint64_t* v) {
   const MarkCounts m = MarkCountsOf();
   const MarkRootCounts r = MarkRootCountsOf();
   const uint64_t w[kGateWords] = {t.refused_align,    t.refused_header,  t.refused_extent, t.refused_mark,
-                                  t.overflow_unrepaired, t.late_marked,  m.refused_outside, m.refused_region,
+                                  t.flags_left,       t.late_marked,  m.refused_outside, m.refused_region,
                                   m.charge_unmarked,  r.routine_args,    r.vectors_refused, r.walks_refused,
                                   r.regs_refused,     r.late_roots,      uint64_t{0},
                                   KRAKEN_RECLAIM_HEAL_GATE() KRAKEN_CC_GATE(),
@@ -620,10 +619,10 @@ void ReclaimRelease() {
     // are this flipper's alone in this build and are stored after each release, so a unit end that stops
     // the flipper inside a list still reports every group released (and credited) so far.
     const uint64_t s = HeapSBase();
-    for (uint64_t i = 0; i < n; ++i) { RetakeReleasing(l.first[i], l.len[i]);  // before the group is free
+    for (uint64_t i = 0; i < n; ++i) { RetakeReleasing(l.first[i], l.len[i]); KRAKEN_RECLAIM_NEG18_ZERO(l.first[i], l.len[i])  // before the group is free
       if (HeapReclaimGroup(s + l.first[i] * kBlockBytes) != l.len[i]) PANIC("reclaim: a listed group was not released whole");
       // The two counts together (one masked section): a unit end's stop never splits them.
-      const uint64_t gfl = IrqSaveCli();
+      const uint64_t gfl = IrqSaveCli(); KRAKEN_RECLAIM_NEG18_RELEASED(l.first[i], l.len[i])
       OrdStore64(&gReleasedGroups, gReleasedGroups + l.len[i]);
       OrdStore64(&gDrvGroups, gDrvGroups + l.len[i]);
       IrqRestore(gfl);
@@ -1034,7 +1033,7 @@ void FragReport() {
 #error "reclaim: GC_RECLAIM's retake line reads the heal's young stamp (HEAL_MARK; build.sh)"
 #endif
 #include "heal_x64.h"  // heal_mark_x64.h: HealMarkSetOfColour, HealMarkIsYoung, HealLoad64
-uint64_t PhaseGenLoad();  // phase_x64.cc: gPhaseGen (GC_MARKER_TEST=2)
+uint64_t PhaseGenLoad();  // phase_x64.cc: gPhaseGen (KRAKEN_MARKER)
 // The retakes: block takes (HeapCpuNewBlock) of groups ReclaimRelease released.
 // Per group of S: its retiring CPU + 1 (stored at the retire and taken at the release; 0 when the group was
 // not retired as a block since its last release, e.g. a run's), and the release's record (the release's

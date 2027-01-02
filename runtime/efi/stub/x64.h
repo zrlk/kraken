@@ -528,9 +528,8 @@ struct Cpu {
   /// a pass is live (CR8 raised, the LVT timer on 0xF0); rseq_fb_l: the
   /// pass length in microseconds (2, doubled at each overrun up to 8).
   /// Counts: rewinds at interrupt entry, passes, overruns, passes skipped
-  /// (no one-shot timer mode), rewinds at a drive's #DB (want 0). 992:
-  /// reserved for the CPU mask word (cpuword_r1's bad_mask, read by
-  /// restricted code at gs:992, IR.Cpu.badMask). Then: entries whose rip
+  /// (no one-shot timer mode), rewinds at a drive's #DB (want 0). Then, at
+  /// 992, bad_mask (below). Then: entries whose rip
   /// was in the allocation routine's window [.s, .c) (SccRtAllocFast,
   /// gAllocFastWin), each sent to the window's exit (no_kernel_window:
   /// none is); kind-1 entries rewound (allocation blocks; RSEQ_NEG=no_kind1:
@@ -541,7 +540,12 @@ struct Cpu {
   uint64_t rseq_rewinds;
   alignas(64) uint64_t rseq_fb;
   uint64_t rseq_fb_overrun, rseq_fb_skipped, rseq_drive_hits;
-  uint64_t cpu_word_992;                          // reserved (see above)
+  /// The bad-colour mask of this CPU's acknowledged generation: what restricted code (a line handler) reads at
+  /// %gs:992, whatever thread %fs names. kInitialBadMask from Handoff on; then written only by this CPU, with
+  /// interrupts masked, in PhaseAckLocal (phase_x64.cc), right after phase_ack; the dispatch checks that it equals
+  /// the dispatched thread's mask. Every build has it at 992 (the field before is at 984 and the next aligned
+  /// line is at 1024).
+  uint64_t bad_mask;
   uint64_t rseq_kwin, rseq_k1, rseq_entries;      // 1000-1016: the rest of the line
 #if KRAKEN_DRIVE_POLICY
   /// The drive (DRIVE_POLICY, build.sh; thread_x64.h, "The drive"), with
@@ -560,43 +564,24 @@ struct Cpu {
   TimerEntry drive_redrive;
   /// Counts: drives started, ended at a stop (#DB), re-drives, re-drives
   /// that found the thread at a safe point, preemptions at a safe point
-  /// with no drive, blocks with no successor (preempted mid-block), the
-  /// trampolines (not driven), refused lookups, stops with no save area;
-  /// and drives a switch out ended.
+  /// with no drive, the trampolines (not driven), refused lookups, stops
+  /// with no save area; and drives a switch out ended.
   uint64_t drive_starts, drive_stops, drive_redrives, drive_redrive_at_sp, drive_at_sp;
-  uint64_t drive_none, drive_tramp, drive_refused, drive_no_area;
+  uint64_t drive_tramp, drive_refused, drive_no_area;
   uint64_t drive_switch_end;  // drives a switch out ended (DriveEndAtSwitchOut)
   /// in-cycle. drive_sp_pending: the preemption under way leaves the thread
   /// at a listed safe point (ThreadPreempted copies it to at_safe_point).
-  /// drive_mid: the live drive began at a mid-block dispatch (Resume).
   /// drive_cycle_armed, drive_cycle: unused since the in-cycle policy went (0).
-  uint64_t drive_sp_pending, drive_mid, drive_cycle_armed;
+  uint64_t drive_sp_pending, drive_cycle_armed;
   TimerEntry drive_cycle;
-  /// Counts: mid-block dispatches driven and their stops; preemptions saved
-  /// with at_safe_point and those the check found not at one; preemptions
-  /// outside a cycle and cycle windows (unused, 0); re-drives
+  /// Counts: unit threads saved at a safe point (every unit save);
+  /// preemptions outside a cycle and cycle windows (unused, 0); re-drives
   /// queued again from kernel code.
-  uint64_t drive_mid_starts, drive_mid_stops, drive_sp_saves, drive_sp_bad;
+  uint64_t drive_sp_saves;
   uint64_t drive_off_cycle, drive_cycle_windows, drive_relinks;
   /// Drive stops dropped because they lie in a restartable window (rseq_x64.h).
   uint64_t drive_rseq_drops;
 #if KRAKEN_DRIVE_C3
-  /// DRIVE_STEP (thread_x64.cc, the TF single-step). drive_step: a
-  /// TF single-step is live on this CPU (the thread's RFLAGS.TF is set, in
-  /// the #DB or interrupt frame or, before its dispatch, in its TCB);
-  /// drive_step_n: its steps so far (bounded by DRIVE_STEP_MAX);
-  /// drive_step_stop: the preemption under way is a step's stop (it
-  /// must leave at_safe_point clear; checked at the save).
-  uint64_t drive_step, drive_step_n, drive_step_stop;
-  /// Counts: steps begun (at a drive's start, at a mid-block dispatch),
-  /// single-step #DBs, steps ended at a listed safe point, handed to the
-  /// breakpoints, ended at DRIVE_STEP_MAX, ended by a refused lookup;
-  /// refusals on a driver's CPU; kernel instructions stepped (the
-  /// first after a trampoline's jmp); steps a switch out ended; step
-  /// stops saved with at_safe_point set (want 0).
-  uint64_t drive_step_starts, drive_step_mid, drive_steps, drive_step_stops, drive_step_handoffs;
-  uint64_t drive_step_max, drive_step_lookup_refused, drive_step_refuse, drive_step_kernel;
-  uint64_t drive_step_switch_end, drive_step_sp_set;
   /// #DB causes (DR6): single-step (BS), an enabled breakpoint (its DR6.Bn
   /// with the drive's DR7 bit), both in one #DB, and DR6.Bn bits of
   /// breakpoints not enabled (SDM Vol. 3B 19.2.3: they may be set).
@@ -606,9 +591,6 @@ struct Cpu {
   /// morestack's ret label (ms_ret); resumptions at an armed address given
   /// RF (SDM Vol. 3B 19.3.1.1).
   uint64_t drive_child_ok, drive_child_bad, drive_ms_ret_stops, drive_rf;
-  /// A window's commit and fail target are armed in place of a step
-  /// (drive_rseq_over, until their #DB); windows stepped over so far.
-  uint64_t drive_rseq_over, drive_rseq_overs;
 #if KRAKEN_SCHED_DRIVE
   /// SCHED_DRIVE: the blocks left in the running thread's slice, the slice
   /// lengths' generator (xorshift64, from SCHED_DRIVE_SEED), the watchdog
@@ -665,6 +647,7 @@ static_assert(offsetof(Cpu, line_moves_full) / 64 == offsetof(Cpu, idle) / 64,
 static_assert(sizeof(Cpu) == 1024,
               "Cpu must stay 1024 bytes in product images: put a new word in a hole (-fdump-record-layouts)");
 #endif
+static_assert(offsetof(Cpu, bad_mask) == 992, "restricted code reads it at gs:992 (IR.Cpu.badMask)");
 
 // The current CPU's dense index (Cpu::index).
 static inline uint32_t ThisCpuIndex() { return readgsdword(offsetof(Cpu, index)); }

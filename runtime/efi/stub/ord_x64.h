@@ -13,6 +13,12 @@
 
 #include "runtime_x64.h"  // KRAKEN_SCC_ABI
 
+// A 16-byte word's two halves, as Cas128 returns them (rax:rdx: two uint64_t
+// members, so the System V ABI returns the struct in that register pair).
+struct Cas128Old {
+  uint64_t lo, hi;
+};
+
 extern "C" {
 // The word := 1, once it was 0 (XCHG); spins (PAUSE) while it is not.
 KRAKEN_SCC_ABI void SpinAcquire32(uint32_t* l);
@@ -28,6 +34,9 @@ KRAKEN_SCC_ABI uint64_t CasTry64(uint64_t* l, uint64_t token);
 // One MOV load (a lock's owner test; orders nothing).
 KRAKEN_SCC_ABI uint32_t OrdLoad32(const uint32_t* p);
 KRAKEN_SCC_ABI uint64_t OrdLoad64(const uint64_t* p);
+// p 16-aligned: the old 16 bytes; (nlo, nhi) if they were (lo, hi) (one LOCK
+// CMPXCHG16B). The heap budget's tents and the domain collector's release.
+KRAKEN_SCC_ABI Cas128Old Cas128(void* p, uint64_t lo, uint64_t hi, uint64_t nlo, uint64_t nhi);
 // *entry := value, one plain MOV: a paging-structure entry written whole
 // (x64_mmu.cc), so a page walk reads either the old entry or the new one.
 KRAKEN_SCC_ABI void PteStore(uint64_t* entry, uint64_t value);

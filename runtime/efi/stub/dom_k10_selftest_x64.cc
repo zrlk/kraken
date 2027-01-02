@@ -42,6 +42,7 @@
 
 extern uint64_t gTicksPerSecond;           // stub_x64.cc
 extern "C" uint64_t gSlotWindowBounds[2];  // runtime_x64.cc
+void DomTestDropAllowance();               // dom_alloc_x64.cc: this CPU's allowance back to its record
 
 namespace {
 constexpr unsigned kHeaderNShift = 8;
@@ -284,6 +285,7 @@ void T6c(SccTcb* self) {
   g6cD = DomKBuildEnter(self, H(gD6), 0);
   g6cActIn = Load(&self->acting);
   g6cDepthIn = Depth(self);
+  DomTestDropAllowance();  // the caller's allowance back, so the objects below refill from D
   uint64_t a0 = Alloc0(gD6);
   for (uint32_t i = 0; i < 10; ++i) {  // each made and dropped masked: this kernel-code thread holds none of them
     const uint64_t fl = IrqSaveCli();
@@ -291,8 +293,9 @@ void T6c(SccTcb* self) {
     IrqRestore(fl);
   }
   g6eMine = DomKMine(self, 0x6e);
+  DomTestDropAllowance();  // D's allowance back, so alloc(D) rises by the objects only
   g6cXd = DomKBuildExit(self, H(gD6), 0x6c1);
-  g6dDelta = Alloc0(gD6) - a0;  // exit's repoint gave the allowance back
+  g6dDelta = Alloc0(gD6) - a0;
   g6cActMid = Load(&self->acting);
   g6cXe = DomKBuildExit(self, H(gE6), 0x6c2);
   g6cActOut = Load(&self->acting);
@@ -423,6 +426,7 @@ DomKPair g7aExit = {9, 9}, g7bExit = {9, 9};
 uint64_t g7aN = 0, g7aHome[2], g7aBr[2], g7aHb[2];
 void T7a(SccTcb* self) {
   g7aEnter = DomKBuildEnter(self, H(gD7a), 0);
+  DomTestDropAllowance();  // HOME's allowance back, so every object below refills from D
   g7aHome[0] = Alloc0(gX);
   g7aBr[0] = DomK10BuildCounter(4);
   g7aHb[0] = DomK10BuildCounter(5);
@@ -437,6 +441,7 @@ uint64_t g7bD[2], g7bH[2], g7bBr[2], g7bHb[2];
 bool g7bOk = false;
 void T7b(SccTcb* self) {
   g7bEnter = DomKBuildEnter(self, H(gD7b), 0);
+  DomTestDropAllowance();  // HOME's allowance back: the refill's Drop then gives back nothing
   DomKill(gD7b, gD7b, self);  // a holder of h_D7b elsewhere: kill returns
   g7bD[0] = Alloc0(gD7b);
   g7bH[0] = Alloc0(gH7b);
@@ -733,7 +738,7 @@ KRAKEN_SCC_ABI void DomK10SelfTestMain(SccTcb* me, const SccStartBlock*) {
         r6c && g6cE.ok == 1 && g6cD.ok == 1 && g6cActIn == DomNameOf(gD6) && g6cDepthIn == 2 &&
             g6cXd.name == DomNameOf(gD6) && g6cActMid == DomNameOf(gE6) && g6cXe.name == DomNameOf(gE6) &&
             g6cActOut == 0);
-  Check("t6d new inside f is admitted to D: 10 objects of 64 B, alloc(D) + 640 after exit's repoint",
+  Check("t6d new inside f is admitted to D: 10 objects of 64 B, alloc(D) + 640 once the allowance is given back",
         r6c && g6dDelta == 640);
   Check("t6e mine inside f gives {D, p}", r6c && g6eMine.name == DomNameOf(gD6) && g6eMine.target == 0x6e);
   gF6 = mk ? Kid(gT, true, 1 << 20) : nullptr;

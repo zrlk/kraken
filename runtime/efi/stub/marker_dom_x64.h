@@ -1,6 +1,6 @@
 /*
- * Kraken EFI stub, x86-64: the marker's domain side (the marker's test image with DOMAINS:
- * GC_MARKER_TEST=2, COLOURS=1, DOMAINS=1; build.sh). Untrusted, test-image code.
+ * Kraken EFI stub, x86-64: the marker's domain side (the marker's image with DOMAINS:
+ * GC_MARKER=1, COLOURS=1, DOMAINS=1; build.sh). Untrusted code.
  *
  * Each marker generation is one domain cycle (marker_heal_x64.cc): MarkFlip begins it
  * (DomCycleBeginRead) before the heal rolls over to the generation's set, which reads the same
@@ -50,9 +50,9 @@
  * queue is closed, so no first-phase edge runs after it begins): the RECORD-ONLY roots, which keep records alive and
  * charge no heap object to them: every victim's (never-run victims too) HOME, ACTING and build-chain names,
  * every TCB's tier-2 stack-charge word and the other stack-charge words (the tier-1 pool ranges', each CPU's
- * charge record). A record one of them reaches first, or a parent its walk reaches first, is listed
- * victim-only (kMarkDomVictimOnlyCap; one more makes the generation INEXACT). The list's consumer, the
- * hand-off of blocked victims to their home CPUs (dom_k7b_x64.cc's), is not wired here.
+ * charge record). A record one of them reaches first, or a parent its walk reaches first, is counted
+ * victim-only (the report's count, per generation and its maximum); no list is kept and no count makes a
+ * generation INEXACT: the kill itself hands every victim to its home CPU (DomKillHandOffWalk).
  *
  * Publication (MarkDomPublish, at the generation's term, on the flipper, before DomCycleEnd): every
  * CPU flushes its cache (one CpuRound), then every touched record's charge_cur is copied and zeroed
@@ -158,6 +158,18 @@ void MarkDomNeg5Report();
    nothing is reached or charged after the generation closed (Root's late path only peeks). */
 constexpr uint64_t kMarkDomNoFollow = ~uint64_t{0};
 uint64_t MarkDomFramePair(uint64_t name, bool scoped, uint64_t walk_rec, bool late);
+/* At the term, after MarkDomPublish (the flipper): the start + 1 of generation gen when it is the one
+   just published and it was EXACT, else 0. DomReturnCarves's argument (domain_x64.h). */
+uint64_t MarkDomExactTag(uint64_t gen);
+/* DOM_FREE (domain_x64.h): the same walk's tag with the record free: the start + 1 of generation gen when
+   it is the one just published and its heal set lost no name to a full log (HealMarkNameOverflowOf),
+   EXACT or not; else 0. */
+uint64_t MarkDomReachTag(uint64_t gen);
+#if defined(KRAKEN_DOM_FREE) && KRAKEN_DOM_FREE
+#define KRAKEN_MARK_DOM_WALK_TAG(gen) MarkDomReachTag(gen)
+#else
+#define KRAKEN_MARK_DOM_WALK_TAG(gen) MarkDomExactTag(gen)
+#endif
 
 /* MARKER_DOM_NEG=fp_skip_dead (9; a test build): MarkDomFramePair skips the dead test, every name read as live
    (an over-mark, which the oracle cannot fail; the row judges the counters). fp_scoped_as_dead (10): a dead

@@ -455,7 +455,7 @@ bool GrowFor(uint64_t at) {
 /* The first thread, on a reservation with 32 KiB committed (margin, grow). */
 [[noreturn]] KRAKEN_SCC_ABI void Tier2Probe(uint64_t) {
   SccTcb* self = Self();
-  SccThreadStack* ts = ThreadStackOf(self);
+  SccThreadStack* ts = ThreadStackOf(self); KRAKEN_UNIT_TRAP_STK_JUMP(ts->reserve_lo)
   uint64_t top = self->stack_top, lo = ts->committed_lo, limit = self->stack_limit;
   gT2Spawned = ts->reserve_lo != 0 && top == ts->reserve_hi && top - lo == 2 * kSccStackBytes;
   gT2Committed[0] = top - lo;

@@ -10,6 +10,8 @@
 #include "pci.h"  // kPCIMSIXVectorMasked: a held line's entry
 #include "thread_x64.h"  // TimerInsert, TimerRemove
 #include "x64.h"
+#include "heap_x64.h"  // HeapSBase, HeapSBytes: LineSlotsHeapCheck
+#include "windows_x64.h"  // kColourMask: LineSlotsHeapCheck
 #include "ord_x64.h"  // SpinTryIrq64, SpinTry64, SpinRelease64, IrqRestore: the bind lock
 #include "smp_ord_x64.h"  // PreemptHoldEnter, PreemptHoldExit: the bind lock's count
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
@@ -315,6 +317,25 @@ void LineSlotsSize(uint64_t n) {
 
 uint64_t LineSlotCount() { return gLineSlotsSized; }
 
+LineSlot* LineSlotOf(uint64_t v) {
+  // A slot of the array, at a slot's start, among those made (gLineCount
+  // only grows; a slot's magic is stored last).
+  const uint64_t off = v - reinterpret_cast<uint64_t>(gLineSlots);
+  LineSlot* s = off % sizeof(LineSlot) == 0 && off / sizeof(LineSlot) < OrdLoad64(&gLineCount)
+                    ? &gLineSlots[off / sizeof(LineSlot)]
+                    : nullptr;
+  return s != nullptr && OrdLoad64(&s->magic) == kLineSlotMagic ? s : nullptr;
+}
+
+void LineSlotsHeapCheck() {
+  const uint64_t lo = reinterpret_cast<uint64_t>(gLineSlots);
+  const uint64_t pages = (gLineSlotsSized * sizeof(LineSlot) + 4095) / 4096;
+  const uint64_t hi = lo + (pages != 0 ? pages : 1) * 4096;  // the carve's end
+  if (hi - 1 >= (kColourMask & -kColourMask)) PANIC("line slots: the array reaches the colour bits");
+  const uint64_t s = HeapSBase();
+  if (lo < s + HeapSBytes() && s < hi) PANIC("line slots: the array overlaps the heap's S");
+}
+
 uint64_t LineSlotsMade() { return OrdLoad64(&gLineCount); }
 
 void LineAllowCode(uint64_t lo, uint64_t hi) {
@@ -329,15 +350,8 @@ void LineAllowCode(uint64_t lo, uint64_t hi) {
 
 KRAKEN_SCC_ABI LineClosure SccRtRebind(uint64_t slot, uint64_t line, uint64_t code,
                                        uint64_t env) {
-  // A slot of the array, at a slot's start, among those made (gLineCount
-  // only grows; a slot's magic is stored last).
-  const uint64_t off = slot - reinterpret_cast<uint64_t>(gLineSlots);
-  LineSlot* s = off % sizeof(LineSlot) == 0 && off / sizeof(LineSlot) < OrdLoad64(&gLineCount)
-                    ? &gLineSlots[off / sizeof(LineSlot)]
-                    : nullptr;
-  if (s == nullptr || OrdLoad64(&s->magic) != kLineSlotMagic) {
-    refuse("the slot is not a line slot");
-  }
+  LineSlot* s = LineSlotOf(slot);
+  if (s == nullptr) refuse("the slot is not a line slot");
   if (line != s->line) refuse("the line is not the slot's line"); KRAKEN_K6_LINE_GATE(s)
   KRAKEN_LINE_OWNER_CHECK(s) KRAKEN_LINE_STRIP63(code)
   bool in_unit = code >= gRawUnitCode.code_lo && code < gRawUnitCode.code_hi;
@@ -635,7 +649,7 @@ LineClosure LineRebindSmp(LineSlot* s, uint64_t code, uint64_t env, uint64_t rec
 void SmpRoundsNegCaller() { CpuRound(nullptr, nullptr); }
 #endif
 
-#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER
 // The marker's kernel roots (marker_roots_x64.cc): line i's slot, or null
 // past the lines made so far.
 LineSlot* LineSlotAt(uint64_t i) { return i < OrdLoad64(&gLineCount) ? &gLineSlots[i] : nullptr; }

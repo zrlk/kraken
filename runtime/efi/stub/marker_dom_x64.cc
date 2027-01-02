@@ -52,7 +52,7 @@ uint64_t gFlushed = 0;  // bytes added to charge_cur since the last publication 
 struct ChargeCounts {
   uint64_t uncharged, closed, claims, claim_lost, record_edges, pages_charged, home_dead;
   uint64_t gens_exact, gens_inexact, table_full;
-  uint64_t victims_skipped, victims, phase2_roots, victim_only, victim_only_full;
+  uint64_t victims_skipped, victims, phase2_roots, victim_only;
 };
 ChargeCounts gC;  // Xadd64 only
 void CountC(uint64_t ChargeCounts::*f, uint64_t d = 1) { Xadd64(&(gC.*f), d); }
@@ -68,20 +68,21 @@ uint64_t gTableGen[2] = {0, 0};
 uint64_t gPub = 2;  // the published table's index (2: none yet); written by the flipper only
 uint64_t gLastBytes = 0, gLastRecords = 0, gLastGen = 0, gLastExact = 0, gAllBytes = 0;  // gAllBytes: every generation's copied sum
 
-// Phase 2 (MarkDomPhase2): the records the last generation reached only through record-only roots, by name.
-// Written by the flipper alone, at the term; the hand-off of their blocked victims is not wired (a seam).
-constexpr uint64_t kMarkDomVictimOnlyCap = 64;
-uint64_t gVictimOnly[kMarkDomVictimOnlyCap];
-uint64_t gVictimOnlyN = 0;
+// Phase 2 (MarkDomPhase2): the records a generation reaches only through record-only roots are counted, not
+// listed: the kill hands every victim to its home CPU (DomKillHandOffWalk), so no reader of such a set remains.
+// gVictimOnlyGen is the count of the generation being published, gVictimOnlyMax the largest; the flipper's.
+uint64_t gVictimOnlyGen = 0, gVictimOnlyMax = 0;
+#if defined(KRAKEN_MARKER_DOM_NEG) && KRAKEN_MARKER_DOM_NEG == 12
+// MARKER_DOM_NEG=vo_cap64 (a test build): the 64-entry list's overflow, which made the generation INEXACT.
+constexpr uint64_t kMarkDomNegVictimOnlyCap = 64;
+#endif
 
-void ListVictimOnly(uint64_t name) {
-  if (gVictimOnlyN == kMarkDomVictimOnlyCap) {
-    CountC(&ChargeCounts::victim_only_full);
-    OrdStore64(&gInexact, 1);  // a record left off the list: the generation is INEXACT (fail-closed)
-    return;
-  }
-  gVictimOnly[gVictimOnlyN++] = name;
+void CountVictimOnly() {
   CountC(&ChargeCounts::victim_only);
+  ++gVictimOnlyGen;
+#if defined(KRAKEN_MARKER_DOM_NEG) && KRAKEN_MARKER_DOM_NEG == 12
+  if (gVictimOnlyGen > kMarkDomNegVictimOnlyCap) OrdStore64(&gInexact, 1);
+#endif
 }
 
 DomRecord* RecOfName(uint64_t name) { return reinterpret_cast<DomRecord*>(name & kDomRecordAddrMask); }
@@ -137,7 +138,7 @@ void NameEdge(uint64_t name, bool phase2 = false) {
       if (was.lo == lo && was.hi == hi) break;
       lo = was.lo, hi = was.hi;
     }
-    if (phase2) ListVictimOnly(DomNameOf(c));
+    if (phase2) CountVictimOnly();
     CountC(&ChargeCounts::record_edges);
     if (const uint64_t ce = OrdLoad64(&pg->charged_epoch); ce != tag && Cas64(&pg->charged_epoch, ce, tag) == ce) {
       CountC(&ChargeCounts::pages_charged);
@@ -253,7 +254,7 @@ uint64_t MarkDomTraceWord(uint64_t b, uint64_t j, uint64_t trace, uint64_t v) {
 }
 
 void MarkDomCharge(uint64_t rec, uint64_t bytes) {
-  KRAKEN_DOM_PUB_TEST_UNCHARGE(rec);
+  KRAKEN_DOM_PUB_TEST_UNCHARGE(rec); KRAKEN_DOM_RET_TOUCH(rec);
   if (bytes == 0) return;
   const uint64_t fl = IrqSaveCli();
   if (rec == 0 || OrdLoad64(&gOpen) == 0) {
@@ -331,7 +332,7 @@ bool MarkDomWalk(const SccTcb* t, bool late, uint64_t* rec) {
 namespace {
 // Phase 2 (marker_dom_x64.h), the publication's first step.
 void Phase2() {
-  gVictimOnlyN = 0;
+  gVictimOnlyGen = 0;
   const uint64_t start = OrdLoad64(&gStartNow);
   const uint64_t hi = SlotWindowMark();
   for (uint64_t s = kSlotWindowBase; s < hi; s += kSlotStride) {
@@ -352,6 +353,7 @@ void Phase2() {
   }
   DomK7bChargeWords(&Phase2Word); KRAKEN_MARK_DOM_TIMER_WORD(Phase2Word)  // the tier-1 pool ranges' and each CPU's charge record; the alarm grant's timer domain
   LinePhase2Words(start, &Phase2Word);  // each line slot's binder record: rooted while not dead_at_start, else cleared
+  if (gVictimOnlyGen > gVictimOnlyMax) gVictimOnlyMax = gVictimOnlyGen;
 }
 }  // namespace
 
@@ -404,6 +406,9 @@ void MarkDomPublish(uint64_t gen) {
   DomPublishEnd(KRAKEN_DOM_PUB_EXACT(!inexact));
 #if KRAKEN_SMP_ROUNDS
   CpuRound(&DropFn, nullptr);
+#endif
+#if KRAKEN_DOM_WAIT
+  WaitWakeDom();  // every domain waiter, after the epoch's words and the drop
 #endif
   const bool exact = !full && !inexact;
   gLastGen = gen, gLastBytes = sum, gLastRecords = n, gLastExact = exact ? 1 : 0;
@@ -501,9 +506,10 @@ void MarkDomReport() {
   DisplayString(", victim only ");
   DisplayUint64(OrdLoad64(&gC.victim_only));
   DisplayString(" (last gen ");
-  DisplayUint64(gVictimOnlyN);
-  DisplayString(") full ");
-  DisplayUint64(OrdLoad64(&gC.victim_only_full));
+  DisplayUint64(gVictimOnlyGen);
+  DisplayString(" max ");
+  DisplayUint64(gVictimOnlyMax);
+  DisplayString(")");
   uint64_t pub[6];
   DomPubCounts(pub);
   DisplayString("; publication: epoch ");
@@ -646,3 +652,28 @@ void MarkDomHandleEdge(uint64_t v) {
   const DomRecord* r = DomRecordOfHandle(v);
   if (r != nullptr) NameEdge(DomNameOf(r));
 }
+
+// The carve return's input (domain_x64.h, DomReturnCarves): the generation's start + 1 when gen is the
+// generation just published and it was EXACT; 0 otherwise (nothing is returned then).
+uint64_t MarkDomExactTag(uint64_t gen) {
+  KRAKEN_DOM_RET_WALK(gLastGen == gen && gLastExact != 0);
+#if defined(KRAKEN_DOM_RETURN_NEG) && KRAKEN_DOM_RETURN_NEG == 3  // DOM_RETURN_NEG=inexact_return: EXACT not tested
+  return gLastGen == gen ? OrdLoad64(&gStartNow) + 1 : 0;
+#else
+  return gLastGen == gen && gLastExact != 0 ? OrdLoad64(&gStartNow) + 1 : 0;
+#endif
+}
+
+#if defined(KRAKEN_DOM_FREE) && KRAKEN_DOM_FREE
+// DOM_FREE (domain_x64.h): the walk's tag is the generation's start + 1 when its heal set lost no name to a
+// full log (a lost name is an edge the reach bits miss), whether or not the generation was EXACT.
+uint64_t MarkDomReachTag(uint64_t gen) {
+#if defined(KRAKEN_DOM_FREE_NEG) && KRAKEN_DOM_FREE_NEG == 1  // DOM_FREE_NEG=overflow_ignored: the lost name not tested
+  const bool whole = gLastGen == gen;
+#else
+  const bool whole = gLastGen == gen && !HealMarkNameOverflowOf(gen + 1) && !KRAKEN_DOM_FREE_TEST_OVERFLOW();
+#endif
+  KRAKEN_DOM_RET_WALK(whole);
+  return whole ? OrdLoad64(&gStartNow) + 1 : 0;
+}
+#endif

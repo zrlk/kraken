@@ -240,23 +240,3 @@ DomLoad16:
 DomStore16:
   mov [rdi], si
   ret
-
-%ifdef KRAKEN_DOM_SELFTEST6
-; The K7a marker's release (DOM_SELFTEST=6 only; build.sh passes the
-; define): DomCas128(rdi: p, rsi: lo, rdx: hi, rcx: nlo, r8: nhi) -> 1 if
-; the 16 bytes at p (16-aligned) were (lo, hi) and are now (nlo, nhi), else
-; 0; one LOCK CMPXCHG16B (SDM Vol. 2A, CMPXCHG8B/CMPXCHG16B: rdx:rax
-; compared with m128, rcx:rbx stored if equal; a #GP if p is not 16-aligned).
-; rbx is callee-saved: pushed and restored here.
-        global DomCas128
-DomCas128:
-  push rbx
-  mov rax, rsi
-  mov rbx, rcx
-  mov rcx, r8
-  lock cmpxchg16b [rdi]
-  sete al
-  movzx eax, al
-  pop rbx
-  ret
-%endif

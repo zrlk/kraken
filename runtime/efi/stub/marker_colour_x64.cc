@@ -1,7 +1,7 @@
 /*
  * Kraken EFI stub, x86-64: the marker's allocation colour, TAMS and young
- * test (mark_x64.h, "Allocation colour"; built only in the marker's test
- * image, GC_MARKER_TEST=2). Untrusted, test-image code.
+ * test (mark_x64.h, "Allocation colour"; built only in the marker's
+ * image, KRAKEN_MARKER). Untrusted code.
  *
  * Words:
  * - gMarkClamp: the generation whose round A ran (the flipper, before the
@@ -39,7 +39,7 @@
 extern Cpu gCpus[kMaxCpus];     // stub_x64.cc
 extern "C" uint32_t gCpuCount;  // stub_x64.cc
 #if defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS
-uint64_t PhaseGenLoad();        // phase_x64.cc (GC_MARKER_TEST=2 only)
+uint64_t PhaseGenLoad();        // phase_x64.cc (KRAKEN_MARKER only)
 #else
 // Without the phase layer nothing flips: MarkFlip is never called and no CPU is clamped.
 static uint64_t PhaseGenLoad() { return 0; }
@@ -282,8 +282,8 @@ void MarkYoungWindowReport() {
 }
 #endif
 
-#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
-/* ALLOC_FAST_COLOURS: while this CPU is clamped every write of lim is followed by lim := cur (round A,
+#if defined(KRAKEN_COLOUR_ALLOC_FAST) && KRAKEN_COLOUR_ALLOC_FAST
+/* SccRtAllocFast under COLOURS=1: while this CPU is clamped every write of lim is followed by lim := cur (round A,
    MarkReclamp after a refill, MarkPlaceLim's re-clamp, the give-back), so at a termination round a
    clamped CPU has lim <= cur. A clamped CPU with lim > cur lets the asm bump past the clamp: counted
    (MARKER_NEG=no_reclamp's detector). */

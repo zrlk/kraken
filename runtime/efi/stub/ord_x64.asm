@@ -49,6 +49,7 @@ TCB_STATE_ORD   equ 304    ; SccTcb::state, IsSlotTcb's state test (smp_ord_x64.
         global LendDropZeroAcquire
         global LendStateSwap
         global OrdLoad64
+        global Cas128
         global IsSlotTcb
         global PteStore
         global ZeroPages
@@ -202,6 +203,23 @@ OrdLoad32:
 ; OrdLoad64(rdi: p) -> the quadword at p (one MOV load).
 OrdLoad64:
   mov rax, [rdi]
+  ret
+
+; Cas128(rdi: p, rsi: lo, rdx: hi, rcx: nlo, r8: nhi) -> the old 16 bytes at
+; p as {lo, hi} in rax:rdx; they become (nlo, nhi) if they were (lo, hi).
+; One LOCK CMPXCHG16B (SDM Vol. 2A, CMPXCHG8B/CMPXCHG16B: rdx:rax compared
+; with m128, rcx:rbx stored if equal, else m128 loaded into rdx:rax; a #GP
+; if p is not 16-aligned); locked, so in the one total order of locked
+; instructions (SDM §11.2.2). The caller tests old == (lo, hi). rbx is
+; callee-saved: pushed and restored here. The only 16-byte CAS outside the
+; trusted files (entry.asm, heal_ord_x64.asm).
+Cas128:
+  push rbx
+  mov rax, rsi
+  mov rbx, rcx
+  mov rcx, r8
+  lock cmpxchg16b [rdi]
+  pop rbx
   ret
 
 ; PteStore(rdi: entry, rsi: value): *entry := value (x64_mmu.cc): the whole

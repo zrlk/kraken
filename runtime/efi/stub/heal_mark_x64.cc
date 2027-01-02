@@ -2,7 +2,7 @@
  * Kraken EFI stub, x86-64: the mark-mode heal's non-leaf part (heal_mark_x64.h): the setup of the words the
  * mark-mode leaf reads, the cycle's begin, the rollover to the next generation, the TAMS records,
  * the late counter's arm and its sums.
- * Built only in the marker's test image (GC_MARKER_TEST=2, COLOURS=1, with or without DOMAINS;
+ * Built only in the marker's images with COLOURS=1 (GC_MARKER=1 with DOMAINS, GC_MARKER_TEST=2 without;
  * build.sh KRAKEN_HEAL_MARK). Trusted: every pointer and threshold the leaf uses is
  * written here, from heap_x64's words and this CPU's own block bounds, never from a caller; with
  * DOMAINS each set's cycle-start count from DomCycleStarts, read here, never from a caller.

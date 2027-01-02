@@ -1,7 +1,7 @@
 /*
- * Kraken EFI stub, x86-64: the marker's tracing (the marker's test image
- * only, GC_MARKER_TEST=2; nothing here is built in any other image).
- * Untrusted, test-image code. Built on marker_x64.h (MarkBit, MarkTest),
+ * Kraken EFI stub, x86-64: the marker's tracing (the marker's image
+ * only, KRAKEN_MARKER; nothing here is built in any other image).
+ * Untrusted code. Built on marker_x64.h (MarkBit, MarkTest),
  * which owns the bitmap and the live bytes.
  *
  * An object is named by its BASE b (scc_rt_alloc's result, the first scalar
@@ -44,35 +44,16 @@
  *   is then the first mark of an object that existed at `h1c`, which bounds
  *   the termination rounds (marker_roots_x64.cc MarkFlipDone). A grey birth
  *   (MarkBirth, before `h1c`) is pushed as before, without the young test.
- * Only the winner reads b's trace words, and only in MarkDrain.
+ * Only the winner reads b's trace words, and only in a task's scan.
  *
- * The queue: ONE work queue for all CPUs, kMarkQueueEntries
- * bases under one IRQ spinlock (SpinAcquireIrq32). A push that finds it full
- * sets the overflow flag instead (the object stays marked, unscanned), and
- * MarkDrain then rescans every marked object (MarkTest over S's words) until
- * no push was lost, as gcmark's Drain does. Pushers: any CPU (roots at
- * MarkCheckpoint; buffer flushes at MarkRound). Drainer: one thread
- * at a time (gDrainOwner, a try-lock): a second MarkDrain returns at once.
- *
- * MarkDrain: THREAD CONTEXT WITH INTERRUPTS ENABLED ONLY (it scans without
- * bound and may rescan all of S); never from MarkCheckpoint or any masked
- * path. A false return means another drainer runs: the caller retries later
- * or relies on that drainer; the termination round owns the final drain.
- * MarkDrain returns true when it saw, under the queue lock, the queue empty
- * and no overflow. That is NOT termination of the mark: a later root or a
- * mutator's buffer may still push. Termination is the second handshake's
- * (rounds in which every CPU's buffer is flushed and the pushed/drained
- * counts are equal at a round's start and end).
- *
- * Named, NOT built (the per-CPU form that replaces the one queue): per-CPU
- * Chase-Lev deques of bases (DOMAINS images, refused today with
- * GC_MARKER_TEST=2: of whole packets), owner push/pop at the bottom,
- * thieves steal at the top:
- *   void MarkQueuePushOn(uint32_t cpu, uint64_t b);     // owner only
- *   uint64_t MarkQueuePopOn(uint32_t cpu);              // owner only, 0 = empty
- *   uint64_t MarkQueueSteal(uint32_t thief, uint32_t victim);  // 0 = empty or lost race
- * with the same overflow fallback per deque. MarkObject/MarkDrain keep
- * their signatures.
+ * The queues (markq_x64.h): the winner pushes b as a task into its CPU's
+ * deque (MarkDequePush, any context), and the workers scan; an idle worker
+ * steals, a full deque spills into the chunk pool, and with no chunk left
+ * the object goes to the backstop bitmap, repaired before the term. The
+ * flipper works beside the workers (MarkqWorkHere) and decides the term
+ * (MarkqTryTerminate: no task outstanding, the count delta unchanged, then
+ * a seal round on every CPU). A push after a committed close is dropped
+ * and counted (kTraceLate).
  *
  * Reads while mutators run: a trace word is read with one plain aligned
  * 64-bit load (atomic on x86-64); under marking, a mutator's store is seen
@@ -87,17 +68,12 @@
 
 #include <stdint.h>  // clang's own header
 
-#ifndef KRAKEN_MARK_QUEUE_ENTRIES
-#define KRAKEN_MARK_QUEUE_ENTRIES 4096  // 32 KiB of bases; a host test sets it small
-#endif
-constexpr uint64_t kMarkQueueEntries = KRAKEN_MARK_QUEUE_ENTRIES;
-
 enum TraceResult : uint8_t {
   kTraceSkip = 0,     // 0 or a niche
   kTraceNotHeap = 1,  // outside S: pinned runtime memory, not traced
   kTraceRefused = 2,  // inside S but not an object's base (counted)
   kTraceOld = 3,      // already marked
-  kTraceQueued = 4,   // this call marked it and queued it (or overflowed)
+  kTraceQueued = 4,   // this call marked it and queued it (or put it in the backstop)
   kTraceLate = 5,     // this call marked it after the cycle's term: not queued (counted late_marked)
   kTraceUnmarked = 6, // MarkPeek and MarkPeekQuiet only: an object's base, not marked
   kTraceHandle = 7,   // DOMAINS: a domain handle, a name edge for its record (MarkObject), never traced
@@ -116,10 +92,6 @@ TraceResult MarkObjectUnder(uint64_t v, uint64_t rec);
 // MarkBirth's grey push (marker_colour_x64.cc): MarkObject(Under) without the young test (a grey birth is
 // placed before `h1c`; it is pushed as the colour rule requires). rec as MarkObjectUnder's (0 without DOMAINS).
 TraceResult MarkObjectBirth(uint64_t v, uint64_t rec);
-// Thread context, interrupts enabled only. Scans queued objects until the
-// queue is empty with no overflow (true), or returns false at once if another
-// thread is draining (retry, or rely on it).
-bool MarkDrain();
 // MarkObject's tests without marking: kTraceOld (marked), kTraceUnmarked, or
 // MarkObject's refusals (each counted as there).
 TraceResult MarkPeek(uint64_t v);
@@ -130,22 +102,19 @@ TraceResult MarkPeekQuiet(uint64_t v);
 // A base whose bit another writer set (the heal's log): queued without
 // MarkBit, counted as a push (false: the cycle is closed).
 bool MarkEnqueueMarked(uint64_t b);
-// The termination test, under the queue's lock: true,
-// and the cycle closed before the unlock, when no frontier is open, the queue
-// is empty with no overflow, and queued + heal_pushes == s. Every later push
-// sees the cycle closed and is dropped (kTraceLate).
-bool MarkTryTerminate(uint64_t s, uint64_t heal_pushes, bool frontiers_open);
-// MarkFlip: PANICs unless the queue is empty with no overflow; reopens it.
-void MarkQueueOpen();
-
 struct TraceCounts {
   uint64_t skipped, not_heap, refused_align, refused_header, refused_extent, refused_mark;
-  uint64_t queued, old, overflows, rescans, scanned, trace_words;
+  uint64_t queued, old, scanned, trace_words;
   uint64_t late_marked;
-  uint64_t overflow_unrepaired;  // lost pushes a term closed over without their Rescan (marktrace_x64.cc)
+  uint64_t flags_left;           // backstop flags found set at terms (MarkqFlagsLeft)
   uint64_t young, young_bytes;   // kTraceYoung results, and their objects' bytes ([lo, hi), 16-rounded)
 };
 TraceCounts TraceCountsOf();
+#if defined(KRAKEN_MARKQ_STATS_CHECK) && KRAKEN_MARKQ_STATS_CHECK
+// MARKQ_STATS_CHECK=1: at the unit's end, every per-CPU statistic's sum equals its shared word (a PANIC
+// otherwise); the number of statistics checked.
+uint64_t MarkStatsCheck();
+#endif
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // a heal push's object a (its bit already set by the heal): charged and queued
 bool MarkAdoptHealed(uint64_t a);  // for its scan, never re-marked. False if a is no object's base in S, or its bit is clear
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS

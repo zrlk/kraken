@@ -99,7 +99,7 @@ constexpr uint64_t kDomStrictBit = uint64_t{1} << 8;
    cepoch); a debug check asserts it (DomHdrCheck). */
 struct alignas(64) DomRecord {
   // Line 0 (read-mostly).
-  uint64_t hdr;           // state (bits 7:0), strict (bit 8), devices (31:16); 9 and 63:32 zero
+  uint64_t hdr;           // state (bits 7:0), strict (bit 8), devices (31:16); 9 zero; 63:32 zero or DEAD's epoch
   uint64_t epochs;        // death epoch (31:0), grow epoch (63:32)
   uint64_t parent;        // the parent's name word (0 for the root); untraced
   uint64_t group;         // acct: the nearest strict ancestor's name word (itself if strict)
@@ -113,7 +113,7 @@ struct alignas(64) DomRecord {
   uint64_t touched_link;  // the next record on the worker's touched list (a name word; 0 ends it)
   uint64_t zombie;        // K8
   uint64_t pin;           // K8
-  uint64_t pin_holder;    // K8
+  uint64_t waiters;       // the domain budget wait: this domain's threads waiting on its budget (dom_alloc_x64.cc)
   uint64_t group_ctr;     // K8 (a strict domain's group counter)
   uint64_t held;          // thread memory admitted (slots, stacks, tier-2), never reset
   // Line 2 (the mutators and publication).
@@ -132,9 +132,9 @@ static_assert(__builtin_offsetof(DomRecord, hdr) == 0 && __builtin_offsetof(DomR
               "line 0: hdr, epochs, parent, group, budget, children, sibling, res_head");
 static_assert(__builtin_offsetof(DomRecord, charge_cur) == 64 && __builtin_offsetof(DomRecord, cepoch) == 72 &&
                   __builtin_offsetof(DomRecord, touched_link) == 80 && __builtin_offsetof(DomRecord, zombie) == 88 &&
-                  __builtin_offsetof(DomRecord, pin) == 96 && __builtin_offsetof(DomRecord, pin_holder) == 104 &&
+                  __builtin_offsetof(DomRecord, pin) == 96 && __builtin_offsetof(DomRecord, waiters) == 104 &&
                   __builtin_offsetof(DomRecord, group_ctr) == 112 && __builtin_offsetof(DomRecord, held) == 120,
-              "line 1: charge_cur, cepoch, touched_link, zombie, pin, pin_holder, group_ctr, held");
+              "line 1: charge_cur, cepoch, touched_link, zombie, pin, waiters, group_ctr, held");
 static_assert(__builtin_offsetof(DomRecord, alloc) == 128 && __builtin_offsetof(DomRecord, reserved) == 144 &&
                   __builtin_offsetof(DomRecord, rc) == 152 && __builtin_offsetof(DomRecord, traced) == 160 &&
                   sizeof(DomRecord::traced) == 16 && __builtin_offsetof(DomRecord, pub_ep) == 176 &&
@@ -174,6 +174,35 @@ DomRecord* DomRecordOfName(uint64_t w);
    grows past that); and its inverse (0 if no such page yet). Any CPU. */
 uint32_t DomSlotNumber(const DomRecord* r);
 uint64_t DomSlotAddress(uint32_t num);
+uint32_t DomFrameCountNow();  // the record frames taken (slot numbers below it x kDomSlotsPerFrame exist)
+/* The domain budget wait's kill (dom_alloc_x64.cc, the gate): step 1's CAS on d's own hdr, ALIVE -> DYING, under the
+   give mutex, first; the one caller whose CAS moved d from ALIVE runs announce(d) and then DomKill(d, d, self), which
+   does not return when self is in d's subtree. false: another caller's kill claimed d (or d was not ALIVE). */
+bool DomBudgetKill(DomRecord* d, SccTcb* self, void (*announce)(DomRecord*));
+
+/* The side table: per record slot, the domain budget wait's three counts (dom_alloc_x64.cc), read and written
+   on the wait's slow path and by the report only, never on a refill. One entry per slot, by slot number: a
+   record frame's slots take kDomSidePartBytes, and one frame (FrameAlloc) holds the parts of
+   kDomSideFramesPer record frames. AddFrame maps a side frame before it takes the first record frame that
+   needs it (failing as a full record space does when it cannot); a new slab page's entries are zeroed with
+   the page (NewPage: 21 x 32 bytes beside its 4 KiB), and a record's free zeroes its entry before the slot is
+   given back. So an entry reads 0 when its record first exists. Reaching an entry: DomSlotNumber (a scan over
+   the frame bases) and one load of the side base. */
+struct DomSide {
+  uint64_t waits;        // first refusals in this domain that waited
+  uint64_t held_cycles;  // generations whose cycle the driver ran for the wait count, counted by the claiming waiter
+  uint64_t gate_kills;   // gate kills of this domain
+  uint64_t zero;         // zero
+};
+constexpr uint64_t kDomSlotsPerFrame = kDomPagesPerFrame * kDomSlots;             // 10,752
+constexpr uint64_t kDomSidePartBytes = kDomSlotsPerFrame * sizeof(DomSide);      // 344,064
+constexpr uint32_t kDomSideFramesPer = (uint64_t{1} << 21) / kDomSidePartBytes;  // 6
+constexpr uint32_t kDomSideFrames = (kDomMaxFrames + kDomSideFramesPer - 1) / kDomSideFramesPer;
+static_assert(sizeof(DomSide) == 32 && kDomSideFramesPer >= 1 &&
+                  kDomSideFramesPer * kDomSidePartBytes <= (uint64_t{1} << 21),
+              "side entries of 32 bytes; a side frame holds kDomSideFramesPer record frames' parts");
+/* r's side entry (r a record in record space). Any CPU. */
+DomSide* DomSideOf(const DomRecord* r);
 
 /* A new zeroed record (state ALIVE, parent and group 0) in one of the
    creator's slab pages (a new page when none has a free slot), or nullptr
@@ -303,7 +332,7 @@ inline bool DomDoomedRunnable(const SccTcb* t) { return DomDoomedRunnableAsm(t);
 constexpr uint64_t kDomDispatchVictim = 1, kDomDispatchDeferred = 2;
 extern "C" uint64_t DomDispatchAsm(void* run, const SccTcb* t, const void* defer_new, const void* defer_old);
 /* The cycle-start and cycle-end counts (the image's one cycle driver bumps them through
-   DomCycleBegin/End: the marker with GC_MARKER_TEST=2, else a self-test): step 4's epoch and the
+   DomCycleBegin/End: the marker (GC_MARKER=1), else a self-test): step 4's epoch and the
    deferred stack free's "end of any cycle in progress at discovery" (DomCycleEndedSince(starts at
    discovery)). One driver at a time: DomCycleBegin/BeginRead PANIC while a cycle is in progress
    (ends != starts), DomCycleEnd when none is (DOM_CYCLE_NEG=overlap, a test build, drops the
@@ -346,6 +375,10 @@ uint64_t DomTestCountState(DomRecord* d, uint8_t st);
 /* The heal self-test's worst case for the record test: frames added to the record space until
    its list is full (kDomMaxFrames) or no frame is free; the count. */
 uint32_t DomTestFillFrames();
+/* The side table's row: the record space filled as above, then `domains: side: frames F parts P pages N zero Z`: P side
+   frames mapped, N slab pages handed out, Z of them with every side entry 0 (DOM_SIDE_TEST poisons each new side frame,
+   so only NewPage's zeroing makes an entry 0). */
+void DomTestSideLine();
 #if defined(KRAKEN_HEAL_TIMING) && KRAKEN_HEAL_TIMING
 /* The heal timing row's worst record (HEAL_TIMING=1): the frames filled as above, then the
    slot-0 record of a fresh page in the record space's last frame (creator's making), or nullptr
@@ -573,4 +606,66 @@ void DomAllocFastWindowInit();  // dom_alloc_x64.cc: the widened window's line (
 #else
 #define KRAKEN_ALLOC_FAST_WINDOW_INIT()
 #endif
+/* DOMAINS (domain_x64.cc, at its end): carve return. At each generation's term, on the flipper, after
+   the publication and before DomCycleEnd (MarkHealTerm), with tag = MarkDomExactTag(gen): when tag is 0
+   (the generation was INEXACT, or another was published) nothing happens. Otherwise, under the give
+   mutex, every taken slot of every record-space page is read, and a record r gives the part of its
+   carve still held back to its parent iff all hold, with start = tag - 1:
+   - r is DEAD and dead at start (DomDeadAtStart), and has a parent (the root is never returned);
+   - the generation did not reach r (its page's reached bit is clear, or reached_ep != tag): no TCB's
+     stack-charge word, pool range or CPU charge record names it (phase 2 roots each);
+   - the generation charged r nothing (cepoch != tag);
+   - held(r) == 0: every byte of thread memory charged to r is back;
+   - each half p of alloc[] is 0, or decided with its epoch E_p + 2 <= G, G the allocation epoch now
+     (after this generation's DomPublishEnd), compared mod 2^31: the generation publishing in epoch
+     G - 1 covers every object of epochs <= G - 2, and r's own pairs are not followed (dead at start);
+   - no device names r (DevMemNamesDomain), and pin(r) == 0.
+   The amount is budget(r) - reserved(r) - zombie(r): reserved(parent) -= it, zombie(r) += it. zombie
+   is the bytes of r's carve already returned, so a residue (a dead child's return lowering
+   reserved(r)) goes back in a later generation, bottom up. The slab pages r created stay in
+   reserved(r). Invariants kept: zombie(r) + reserved(r) <= budget(r), and reserved(D) = the sum over
+   D's children c of (budget(c) - zombie(c)) + 4 KiB x pages(D). A domain that ran a thread holds its
+   TCB slot's charge (held > 0) until slot reuse refunds it. DomCarveReport: the line
+   "domains: carves returned <count>, bytes <hex>". */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+void DomReturnCarves(uint64_t tag);
+void DomCarveReport();
+bool DevMemNamesDomain(uint64_t name);
+#endif
+/* DOM_FREE=1 (build.sh; the DOMAINS marker image with SMP rounds): the record free, in the carve return's
+   walk, under the give mutex. The walk's tag is then MarkDomReachTag(gen): the generation's start + 1 when
+   its heal set lost no name to a full log (HealMarkNameOverflowOf), else 0; the generation need not be
+   EXACT, so the publication table's size caps nothing (the carve return's other tests make an INEXACT
+   generation's return safe: they read reach and the allocation epochs, not the published charges). A
+   record r is freed iff, after its carve's return in this walk:
+   - it passes every carve return test (DEAD and dead at start, a parent, not reached and not charged in
+     the generation, held 0, pin 0, both alloc[] halves closed, no device names it), and its carve is all
+     back: reserved(r) == 0 and zombie(r) == budget(r);
+   - its children list is empty (a dead subtree goes bottom up, a level per walk), no give-link targets
+     it (a link keeps its target in an untraced word) and no pass state or declaration names it
+     (DOMAINS_OPASS; pass holders are not marker roots). Every stack charge word (a TCB's, a pool range's,
+     a CPU's, a free tier-2 reservation's, a large object's) is a phase 2 root, so an unreached record has
+     none: reach covers them, and DomChargeNames (the test form's) is not read;
+   - the allocation epoch is its death's + 2 or later (DomFreeEpochOk on the stamp the DEAD store wrote in
+     hdr bits 63:32): an admission to r can still land in its death epoch + 1, before that epoch's
+     allowance round reaches its CPU; from + 2 none exists or starts.
+   A failed test is a skip, counted by cause; the next walk tests again. The free: r off its creator's
+   children list, every word zeroed, its slot bit cleared; the slot's next hand-out is a new record.
+   DomFreeReport: "domains: records freed N, skips carve C, children K, link L, pass P, epoch E, list
+   steps S" (hex; a record the carve return skips is not counted here). */
+#if defined(KRAKEN_DOM_FREE) && KRAKEN_DOM_FREE
+void DomFreeReport();
+#endif
+/* The DEAD stores' stamp: the allocation epoch at the store, its low 32 bits in hdr bits 63:32 (only in a
+   DEAD record, whose state byte says the word holds it). DomFreeEpochOk(e, hdr): e is at least the stamp
+   + 2, by a 32-bit difference, so a wrap never frees early (a true difference below 2 reads below 2) and
+   holds a record at most 2 epochs late once per 2^32. */
+uint64_t DomEpochNow();  // dom_alloc_x64.cc: the allocation epoch (gDomEpoch)
+inline uint64_t DomDeadHdr(uint64_t h) {
+  return (h & 0xFFFFFF00u) | kDomDead | uint64_t{static_cast<uint32_t>(DomEpochNow())} << 32;
+}
+inline bool DomFreeEpochOk(uint64_t e, uint64_t hdr) {
+  return static_cast<uint32_t>(static_cast<uint32_t>(e) - static_cast<uint32_t>(hdr >> 32)) >= 2;
+}
+
 #endif  // KRAKEN_EFI_DOMAIN_X64_H_

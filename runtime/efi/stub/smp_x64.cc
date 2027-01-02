@@ -442,6 +442,10 @@ void SelfTest() {
 #endif  // KRAKEN_SMP_SELFTEST
 
 }  // namespace
+
+bool CallerOk() {
+  return OrdLoad64(&gSmpReady) != 0 && (readrflags() & kRflagsIf) != 0 && ThisCpu().lock_depth == 0;
+}
 bool SendIpi(uint32_t j, uint32_t which) {
   if (j >= gCpuCount || which > 1) PANIC("smp: SendIpi to no CPU or on no vector");
   Cpu& self = ThisCpu();
@@ -520,6 +524,7 @@ void CpuRound(SmpFn fn, void* arg) { RoundBounded(fn, arg, true, nullptr); }
   SmpApTimer(self->lapic);
   ThreadsApInit();  // no flip yet
   ZeroersStartHere();  // this CPU's zeroer (zero_x64.h)
+  KRAKEN_MARK_WORKERS_START()  // this CPU's mark worker (debug.h)
   OrdStore64(&self->tlb_seen, 0); Xchg64(&self->smp_joined, 1); TlbGateNow();  // rule L FIX-1b (TlbAllFlushedSince)
   Xadd64(&gSmpJoined, 1);
   ThreadsApIdle();
@@ -643,7 +648,7 @@ void StopTrapJob() {
   OrdStore64(&gStopTrapReady, 1);
   while (OrdLoad64(&gUnitStop) == 0) cpu_relax();
 #endif
-  __builtin_trap();  // ud2
+  KRAKEN_UNIT_TRAP_LATE_JUMP() __builtin_trap();  // ud2
 }
 }  // namespace
 

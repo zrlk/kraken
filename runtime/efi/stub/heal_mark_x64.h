@@ -1,7 +1,7 @@
 /*
  * Kraken EFI stub, x86-64: slot 38's mark-mode push, the young table and the
- * late-mark counter (built only in the marker's test image, GC_MARKER_TEST=2 with
- * COLOURS=1, with or without DOMAINS). Included only at the end of heal_x64.h.
+ * late-mark counter (built only in the marker's images with COLOURS=1: GC_MARKER=1, with DOMAINS,
+ * or GC_MARKER_TEST=2, without). Included only at the end of heal_x64.h.
  *
  * Trusted, because the leaf LOCK-BTSes through the bitmaps named here: this file owns them.
  * HealMarkSetup (heal_mark_x64.cc, once after HeapSetup) allocates the mark and grey bitmaps, the

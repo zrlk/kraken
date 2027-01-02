@@ -443,7 +443,7 @@ void HeapSelfTestEnd();
 #define KRAKEN_HEAP_END()
 #endif
 
-/* The heal's mark mode (KRAKEN_HEAL_MARK, build.sh: GC_MARKER_TEST=2 with COLOURS=1, DOMAINS=0):
+/* The heal's mark mode (KRAKEN_HEAL_MARK, build.sh: the marker, GC_MARKER=1 or GC_MARKER_TEST=2, with COLOURS=1):
    HeapTakeBlock's (is_block) and HeapAllocRun's hook on their return lines, HealMarkTake (trusted)
    recording the CPU's block (HeapTakeBlock's only) and stamping the taken groups young. Defined
    here, in a trusted file, because it expands in trusted code; empty in every other image. */

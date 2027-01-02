@@ -40,6 +40,7 @@ uint64_t DomPubTestSwitches();           // thread_x64.cc: this CPU's dispatch s
 // dom_alloc_x64.cc's test entry points.
 void DomPubTestWord(const DomRecord* r, uint64_t p, uint64_t out[2]);
 uint64_t DomPubTestAllowance();
+void DomTestDropAllowance();
 uint64_t DomPubTestTraced(const DomRecord* r);
 void DomPubTestUnadmit(DomRecord* r, uint64_t p, uint32_t aep, uint64_t n);
 void DomPubTestArmUndo(const DomRecord* r);
@@ -123,10 +124,10 @@ bool WaitFlipPast(uint64_t s) {
   }
   return true;
 }
-// This thread's charge record := d (ACTING; nullptr: back to HOME), the allowance dropped.
+// This thread's ACTING := d (nullptr: back to HOME), its allowance given back, so the next refill charges d.
 void Wear(DomRecord* d) {
   OrdStore64(&Self()->acting, d != nullptr ? DomNameOf(d) : 0);
-  DomAllocRepoint();
+  DomTestDropAllowance();
 }
 uint64_t Room(const DomRecord* r) {
   const uint64_t b = Ld(&r->budget), s = DomBrakeSum(r), res = Ld(&r->reserved);
@@ -186,8 +187,10 @@ bool Garbage(const DomRecord* r, uint64_t bytes) {
 // The record's first admission of the epoch, classified: 1 its claim reset the word, 2 kept it,
 // 0 unclassified (an admission of this epoch came first, or a switch moved the allowance). The
 // thread is the record's only admitter; the admission and the reads are masked. *raced (when given) is
-// set iff the 0 is because the epoch ended between the masked section and its re-read (the test below).
-uint32_t ClaimOf(const DomRecord* r, uint64_t* epoch, bool* raced = nullptr) {
+// set iff the 0 is because the epoch ended between the masked section and its re-read (the test below);
+// *claimed (when given) iff an admission of this epoch had claimed the word before this one (the
+// previous step's garbage ran across the epoch's start), so this one saw no claim at all.
+uint32_t ClaimOf(const DomRecord* r, uint64_t* epoch, bool* raced = nullptr, bool* claimed = nullptr) {
   const uint64_t fl = IrqSaveCli();
   const uint64_t e = Epoch(), p = e & 1;
   uint64_t before[2], after[2];
@@ -201,6 +204,7 @@ uint32_t ClaimOf(const DomRecord* r, uint64_t* epoch, bool* raced = nullptr) {
   *epoch = e;
   const bool moved = Epoch() != e;
   if (raced != nullptr) *raced = moved && o != 0 && fresh;
+  if (claimed != nullptr) *claimed = !fresh;
   if (o == 0 || !fresh || (static_cast<uint32_t>(after[0]) & 0x7FFFFFFFu) != want || moved) return 0;
   if (after[1] == a) return 1;
   if (after[1] == before[1] + a) return 2;
@@ -248,9 +252,9 @@ void ReadOff() {
   BusyMs(5);
 }
 
-// inexact's diversion: in the generation whose start is gUnchargeStart, every charge to gUnchargeRec
-// goes to no record.
-uint64_t gUnchargeRec = 0, gUnchargeStart = 0;
+// inexact's diversion: while the epoch is gUnchargeEpoch, every charge to gUnchargeRec goes to no record,
+// so the generation that ends that epoch (its publication moves it) is INEXACT, and only that one.
+uint64_t gUnchargeRec = 0, gUnchargeEpoch = 0;
 
 // round_b, on CPU n - 1.
 uint64_t gRoundBDone = 0, gRoundBJudged = 0, gRoundBEmpty = 0, gRoundBTries = 0;
@@ -1361,7 +1365,7 @@ void StackbRows(DomRecord* root) {
    a retire's tag stays unflushed there until a wait's TlbLaggards wakes it. Stopped, it parks for good. */
 uint64_t gSbLagGo = 0, gSbLagOn = 0;
 #if defined(KRAKEN_STACKB_HOLD) && KRAKEN_STACKB_HOLD
-/* STACKB_HOLD=1 (build.sh, test only; gate predecl n5′): on gSbHold the laggard masks interrupts on CPU 1, so it
+/* STACKB_HOLD=1 (build.sh, test only): on gSbHold the laggard masks interrupts on CPU 1, so it
    takes no wake and never gates, and acks (gSbHeld 1); it unmasks once the driver's own drained take (its TCB in
    gSbHoldWaits) entered its flush wait, or the driver lets go (gSbHold 0), then acks again (gSbHeld 2). */
 uint64_t gSbHold = 0, gSbHeld = 0, gSbHoldWaits = 0, gSbHoldBroken = 0, gSbFlipGate = 0, gSbFlipParked = 0;
@@ -1898,7 +1902,7 @@ void DomPubTestRoots() {
 }
 
 uint64_t DomPubTestUncharge(uint64_t rec) {
-  return rec != 0 && rec == Ld(&gUnchargeRec) && MarkDomStart() == Ld(&gUnchargeStart) ? 0 : rec;
+  return rec != 0 && rec == Ld(&gUnchargeRec) && Epoch() == Ld(&gUnchargeEpoch) ? 0 : rec;
 }
 
 KRAKEN_SCC_ABI void DomPubSelfTestMain(SccTcb* me, const SccStartBlock*) {
@@ -1983,27 +1987,34 @@ KRAKEN_SCC_ABI void DomPubSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Info("window: reader min, samples", gReadMin, gReadSamples);
   Check("window: every brake sum sample of the window domain is at least 32 x O", window && gReadSamples != 0 && gReadMin >= 32 * kO);
 
-  // inexact: 32 live objects of O born after a flip in epoch e; the next generation is made INEXACT for the inexact domain.
+  // inexact: 32 live objects of O born after a flip in epoch e; the generation that ends e + 1 is made INEXACT for the
+  // inexact domain (named by the epoch it ends, armed while the epoch is still e: a generation start read after the
+  // flip can be one generation stale on a busy host).
   Wear(dInexact);
   const uint64_t start5 = MarkDomStart();
   bool inexact = WaitFlipPast(start5);
-  const uint64_t start5b = MarkDomStart(), ep5 = Epoch();
-  for (uint32_t i = 0; inexact && i < 32; ++i) inexact = Keep(dInexact, 128);
-  OrdStore64(&gUnchargeStart, start5b + 1);
+  const uint64_t ep5 = Epoch();
+  OrdStore64(&gUnchargeEpoch, ep5 + 1);
   OrdStore64(&gUnchargeRec, DomNameOf(dInexact));
+  const bool armed = Epoch() == ep5;  // else the generation that ends e + 1 may have charged before the arming
+  for (uint32_t i = 0; inexact && i < 32; ++i) inexact = Keep(dInexact, 128);
   ReadOn(dInexact);
   uint32_t claim_e2 = 0, claim_e4 = 0;
   uint64_t exact_at_e2 = 0, slot_e3 = 0;
   // Each sample is of the epoch its name says, or it is missing: an iteration across which two epochs end (a
-  // busy TCG host) skips one, and a missing sample makes the row VOID below, never a verdict on its zero.
+  // busy TCG host) skips one, and a claim an earlier step's garbage made first is not this step's to classify;
+  // a missing sample makes the row VOID below, never a verdict on its zero.
   bool saw_e2 = false, saw_e3 = false, saw_e4 = false;
+  uint64_t claimed_first = 0;  // bits 0, 1: the e + 2, e + 4 claim was made by the previous step's garbage
   uint64_t first_ce = 0;  // the first step's epoch: above ep5 + 2 means the skip came before the loop, not in it
   for (uint64_t i = 0; inexact && i < 6; ++i) {
     uint64_t ce = 0;
-    bool raced = false;  // ClaimOf's 0 only because its epoch ended right after the masked section
-    const uint32_t c = ClaimOf(dInexact, &ce, &raced);
+    bool raced = false;    // ClaimOf's 0 only because its epoch ended right after the masked section
+    bool claimed = false;  // the epoch's claim was made before this step's admission
+    const uint32_t c = ClaimOf(dInexact, &ce, &raced, &claimed);
     if (i == 0) first_ce = ce;
-    if (ce == ep5 + 2 && !raced && !KRAKEN_DOM_PUB_SKIP_E2()) {
+    if (claimed && (ce == ep5 + 2 || ce == ep5 + 4)) claimed_first |= ce == ep5 + 2 ? 1 : 2;
+    if (ce == ep5 + 2 && !raced && !claimed && !KRAKEN_DOM_PUB_SKIP_E2()) {
       claim_e2 = c;
       exact_at_e2 = LastExact();
       saw_e2 = true;
@@ -2012,7 +2023,7 @@ KRAKEN_SCC_ABI void DomPubSelfTestMain(SccTcb* me, const SccStartBlock*) {
       slot_e3 = DomPubTestTraced(dInexact);
       saw_e3 = true;
     }
-    if (ce == ep5 + 4 && !raced) {
+    if (ce == ep5 + 4 && !raced && !claimed) {
       claim_e4 = c;
       saw_e4 = true;
     }
@@ -2026,8 +2037,12 @@ KRAKEN_SCC_ABI void DomPubSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Info("inexact: reader min, samples", gReadMin, gReadSamples);
   const uint64_t seen = (saw_e2 ? 1 : 0) | (saw_e3 ? 2 : 0) | (saw_e4 ? 4 : 0);
   Info("inexact: sampled e+2, e+3, e+4 (bits 0-2), first step at e+", seen, first_ce - ep5);
-  if (inexact && !(saw_e2 && saw_e3 && saw_e4)) {
-    DisplayString("dom pub test: inexact: VOID, an epoch was not sampled (before the loop or within one step)\n");
+  Info("inexact: armed in epoch e, claims made first (e+2 bit 0, e+4 bit 1)", armed ? 1 : 0, claimed_first);
+  if (inexact && !armed) {
+    DisplayString("dom pub test: inexact: VOID, the epoch ended before the diversion was armed\n");
+  } else if (inexact && !(saw_e2 && saw_e3 && saw_e4)) {
+    DisplayString("dom pub test: inexact: VOID, an epoch was not sampled (before the loop, within one step, or its claim "
+                  "made by the step before)\n");
   } else {
     Check("inexact: gDomExact holds, the e+2 claim keeps, the next slot holds 32 x O, the e+4 claim resets, no sample low",
           inexact && exact_at_e2 == ep5 + 1 && claim_e2 == 2 && slot_e3 == 32 * kO && claim_e4 == 1 &&

@@ -29,8 +29,8 @@
  * an interrupt of the same vector during a run is taken after the EOI, and
  * the handler runs again.
  *
- * No collector scans the slots: when a collector runs, line slots must
- * become roots (their env words). None frees memory today.
+ * Line slots are collector roots: each root walk marks a bound slot's env
+ * (MarkKernelRoots, MarkHealLineEnv); each exchange heals it (HealLineEnv).
  *
  * The timer line (TIMER_LINE_US=P, build.sh):
  * a line with no device, made at boot when P != 0, owned by the BSP, and
@@ -130,6 +130,14 @@ constexpr uint64_t kLineHealTestSpares = 0;
 void LineSlotsSize(uint64_t n);
 // The slots sized (LineSlotsSize's n): every loop over the slots ends there.
 uint64_t LineSlotCount();
+// The slot whose address is v: a slot of the array, at its start, among those made, with its magic; else
+// nullptr. rebind's test of a unit's slot word, and the GC_VERIFY oracle's (gcmark_x64.cc, RuntimeBlock), so
+// both accept exactly the same words.
+LineSlot* LineSlotOf(uint64_t v);
+// Once, at boot, after the heap's setup: PANICs unless the slot array lies below the lowest colour bit
+// (kColourMask's) and outside the heap's S, so a slot word has no colour bits and is never a heap address (the
+// binding start's contract: every bad mask passes it, and no barrier loads it). Two compares.
+void LineSlotsHeapCheck();
 // The slots LineCreate made so far (at most LineSlotCount()).
 uint64_t LineSlotsMade();
 #if defined(KRAKEN_IR_LINE_MOVE) && KRAKEN_IR_LINE_MOVE
@@ -404,7 +412,7 @@ void LineStopTestCheck();
 #define KRAKEN_LINE_STOP_TEST_CHECK()
 #endif
 
-#if defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2
+#if defined(KRAKEN_MARKER) && KRAKEN_MARKER
 // Line i's slot, or null past the lines made so far (the marker's kernel
 // roots read each closure with one 16-byte load, never the bind lock).
 LineSlot* LineSlotAt(uint64_t i);
