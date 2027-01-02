@@ -632,6 +632,38 @@ uint64_t gArmed5 = 0;
 // Parked threads that never run (the targets of refused spawn_flags).
 [[noreturn]] KRAKEN_SCC_ABI void Idle(uint64_t) { ExitSelf(); }
 
+// n1: two threads pinned to each core that hand the core to each other (unpark the other, park), so each park
+// switches through Resume. Each compares %fs:72 (SccTcb::alloc_blk) with this CPU's AllocBlock (%gs:alloc_block) at
+// its first instruction and after each of kN1Rounds parks; a mismatch counts wrong. Each also counts whether its
+// first run is off the spawner's core (main's), so the cross-core case is shown run, not inferred from the spawn path.
+constexpr uint64_t kN1Rounds = 8;
+uint64_t gN1Checked = 0, gN1Wrong = 0, gN1Done = 0, gN1Spawner = 0, gN1OffCore = 0;
+uint64_t gN1Tcb[kMaxCpus][2];  // the pair's TCBs, by core
+void N1Check() {
+  uint64_t blk;
+  __asm__ volatile("movq %%fs:72, %0" : "=r"(blk));
+  Xadd64(&gN1Checked, 1);
+  if (blk != readgsqword(offsetof(Cpu, alloc_block))) Xadd64(&gN1Wrong, 1);
+}
+[[noreturn]] KRAKEN_SCC_ABI void N1Thread(uint64_t arg) {
+  const uint64_t c = arg >> 1, j = arg & 1;
+  if (ThisCpuIndex() != OrdLoad64(&gN1Spawner)) Xadd64(&gN1OffCore, 1);
+  StT(&gN1Tcb[c][j], Self());
+  const uint64_t end = rdtsc() + Ms(2000);
+  while (OrdLoad64(&gN1Tcb[c][j ^ 1]) == 0 && rdtsc() < end) Spin(1);
+  SccTcb* other = LdT(&gN1Tcb[c][j ^ 1]);
+  N1Check();
+  for (uint64_t i = 0; other != nullptr && i < kN1Rounds; ++i) {
+    Unpark(other);
+    Park();
+    N1Check();
+  }
+  if (other != nullptr) Unpark(other);  // the other's last park
+  Xadd64(&gN1Done, 1);
+  Unpark(LdT(&gK3Main));
+  ExitSelf();
+}
+
 bool WaitFor(uint64_t* p, uint64_t v, uint64_t ms) {
   uint64_t end = rdtsc() + Ms(ms);
   while (OrdLoad64(p) < v) {
@@ -902,6 +934,26 @@ KRAKEN_SCC_ABI void AlarmSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Check(OrdLoad64(&gK1CapMax) != 0 && OrdLoad64(&gK1CapMin) >= 2,
         "k1: every catch-up after a park went through at least 2 capped returns");
 #endif
+  // n1: the block pointer at every switch-in.
+  bool n1ok = true;
+  OrdStore64(&gN1Spawner, ThisCpuIndex());
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    for (uint32_t j = 0; j < 2; ++j) {
+      int64_t fn = -1;
+      SccTcb* t1 = Spawn(&N1Thread, uint64_t{c} << 1 | j, kSpawnCore, c, &fn, OrdLoad64(&gWear));
+      n1ok = t1 != nullptr && fn == 0 && n1ok;
+    }
+  }
+  n1ok = WaitFor(&gN1Done, 2 * gCpuCount, 5000) && n1ok;
+  DisplayString("thread: alloc_blk at switch-in: checked ");
+  DisplayUint64(OrdLoad64(&gN1Checked));
+  DisplayString(", wrong ");
+  DisplayUint64(OrdLoad64(&gN1Wrong));
+  DisplayString("\n");
+  Show("n1: first runs off the spawner's core", OrdLoad64(&gN1OffCore));
+  Check(n1ok && OrdLoad64(&gN1Checked) == 2 * gCpuCount * (kN1Rounds + 1) && OrdLoad64(&gN1Wrong) == 0,
+        "n1: %fs:72 is this CPU's AllocBlock at every switch-in");
+
   // k6: alone, nothing armed.
   Check(IdleHere(), "k6: idle: no expiry for 50 ms, the timer disarmed");
   Show("k6: drain us, the longest", OrdLoad64(&gK6DrainMax));

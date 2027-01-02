@@ -397,14 +397,26 @@ namespace {
 // The flipping thread (a kernel thread on the boot CPU, not counted live):
 // KRAKEN_PHASE_FLIPS flips (PhaseFlip), KRAKEN_PHASE_FLIP_US apart. Then it
 // spins.
+#if defined(KRAKEN_STACKB_HOLD) && KRAKEN_STACKB_HOLD
+}  // namespace
+void StackbFlipGate();    // dom_pub_selftest_x64.cc (STACKB_HOLD): parks the flipper between flips for X-drain's hold
+void StackbFlipsEnded();  // dom_pub_selftest_x64.cc (STACKB_HOLD): no flip follows
+namespace {
+#endif
 [[noreturn]] KRAKEN_SCC_ABI void PhaseFlipper(uint64_t) {
   const uint64_t gap = gTicksPerSecond / 1000000 * KRAKEN_PHASE_FLIP_US; KRAKEN_PHASE_COLOUR_WAIT_OPEN() KRAKEN_MARK_TW_TIME_CHECK()
   for (uint64_t i = 0; i < KRAKEN_PHASE_FLIPS; ++i) {
     const uint64_t until = rdtsc() + gap;
     while (rdtsc() < until) __asm__ volatile("pause");
+#if defined(KRAKEN_STACKB_HOLD) && KRAKEN_STACKB_HOLD
+    StackbFlipGate();
+#endif
     PhaseFlip();
     OrdStore64(&gPhaseFlips, i + 1);
   }
+#if defined(KRAKEN_STACKB_HOLD) && KRAKEN_STACKB_HOLD
+  StackbFlipsEnded();
+#endif
   for (;;) __asm__ volatile("pause");
 }
 
@@ -511,9 +523,9 @@ void PhaseReport() {
 // it reads is never older than the snapshots it judges it by.
 namespace {
 uint64_t gPhaseWdMaxPm;  // the largest P the wait saw, per mille of its budget (the flipper's)
-// PhaseProgressDispatch's checked dispatches per CPU (its own row, interrupts masked): a unit
-// thread of weight kRqW0, a kernel thread (kernel_code, weight kRqW0), a driver.
-uint64_t gPhaseWdClass[kMaxCpus][3];
+// PhaseProgressDispatch's checked dispatches per CPU (its own line, interrupts masked): a unit
+// thread of weight kRqW0, a kernel thread (kernel_code, weight kRqW0), a driver; one line each, no sharing.
+struct alignas(64) WdClass { uint64_t n[3]; }; WdClass gPhaseWdClass[kMaxCpus]; static_assert(sizeof(WdClass) == 64, "one line per CPU");
 uint64_t PhaseSliceTicksHere() { return gTicksPerSecond / (1000000 / KRAKEN_SLICE_US); }
 uint64_t PhaseArmedBudget(uint64_t s) { return kPhaseWaitK * s + 50 * s; }
 uint64_t PhasePendingBudget(const Cpu& o, uint64_t s) {
@@ -553,7 +565,7 @@ void PhaseProgressDispatch(Cpu& c, const SccTcb* t) {
   const uint64_t w = t->rq.weight;
   if (!(w >= kRqW0 && (w == kRqW0 || w == kPhaseDriverWeight))) PANIC("phase: a thread dispatched with a weight the progress bound does not cover");
   OrdStore64(&c.wd_disp, c.wd_disp + 1);
-  uint64_t* n = gPhaseWdClass[ThisCpuIndex()];
+  uint64_t* n = gPhaseWdClass[ThisCpuIndex()].n;
   ++n[w == kPhaseDriverWeight ? 2 : (t->kernel_code != 0 ? 1 : 0)];
   PhaseProgressAccrue(c);
 }
@@ -613,7 +625,7 @@ void PhaseProgressReport() {
   DisplayUint64(OrdLoad64(&gPhaseWdMaxPm));
   uint64_t n[3] = {0, 0, 0};
   for (uint32_t j = 0; j < kMaxCpus; ++j) {
-    for (uint32_t i = 0; i < 3; ++i) n[i] += gPhaseWdClass[j][i];
+    for (uint32_t i = 0; i < 3; ++i) n[i] += gPhaseWdClass[j].n[i];
   }
   DisplayString(", checked dispatches: unit ");
   DisplayUint64(n[0]);

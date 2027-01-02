@@ -8,13 +8,13 @@
 
 #include "debug.h"
 #include "devmem_x64.h"
+#include "frame_alloc_x64.h"  // BootCarvePages: the storm records
 #include "irq_x64.h"
 #include "pci.h"
 #include "pci_x64.h"
 #include "x64.h"
 
-extern "C" KRAKEN_SCC_ABI void LineSwapClosure(uint64_t* closure, uint64_t code, uint64_t env,
-                                               uint64_t* old);  // entry.asm
+extern "C" KRAKEN_SCC_ABI void LineEntry(uint64_t slot, uint64_t vector);  // entry.asm: a line's handler
 
 #if defined(KRAKEN_LINE_STORM_LIMIT) && KRAKEN_LINE_STORM_LIMIT
 #if !defined(KRAKEN_LINE_STORM_US) || !defined(KRAKEN_LINE_STORM_ENFORCE)
@@ -40,14 +40,12 @@ struct LineStorm {
   uint64_t limit;         // kLineStormLimit, or lower (LineLowerStormLimit)
 };
 
-LineStorm gLineStorm[kLines];
-LineStorm* gStormByVector[256];
+LineStorm* gLineStorm = nullptr;  // gLineStorm[i]: slot i's (LineStormSize)
 
+// s's storm record, or null when s has none attached.
 LineStorm* StormOf(const LineSlot* s) {
-  for (auto& st : gLineStorm) {
-    if (st.slot == s) return &st;
-  }
-  return nullptr;
+  LineStorm* st = &gLineStorm[LineIndex(s)];
+  return st->slot == s ? st : nullptr;
 }
 
 uint64_t WindowTicks() { return gTicksPerSecond / 1000000 * KRAKEN_LINE_STORM_US; }
@@ -59,17 +57,22 @@ void SayLine(const LineStorm& st) {
 
 }  // namespace
 
+void LineStormSize(uint64_t n) {
+  const uint64_t pages = (n * sizeof(LineStorm) + 4095) / 4096;
+  gLineStorm = reinterpret_cast<LineStorm*>(BootCarvePages(pages != 0 ? pages : 1));  // zeroed
+}
+
 void LineStormAttach(LineSlot* s, const PciFunctionId& f, uint8_t msi_cap) {
   if (s == nullptr || msi_cap == 0) return;
-  LineStorm* st = StormOf(nullptr);
-  if (st == nullptr) PANIC("line: LineStormAttach: no storm record left");
+  LineStorm* st = &gLineStorm[LineIndex(s)];
+  // A keyed line's function set up again (LineCreateFor) starts a new record.
+  if (st->slot != nullptr && !s->keyed) PANIC("line: LineStormAttach: the line has a storm record already");
   *st = {};
   st->f = f;
   st->cap = msi_cap;
   st->limit = kLineStormLimit;
   st->window_start = rdtsc();
   st->slot = s;
-  gStormByVector[s->vector & 0xFF] = st;
   SayLine(*st);
   DisplayString(": storm bound 0x");
   DisplayUint64(kLineStormLimit);
@@ -89,7 +92,10 @@ bool LineLowerStormLimit(LineSlot* s, uint64_t n) {
 }
 
 void LineStormCount(uint64_t vector) {
-  LineStorm* st = gStormByVector[vector & 0xFF];
+  // This CPU's entry for the vector (IrqDispatch's): a line's names its slot.
+  const IrqVector& v = reinterpret_cast<const IrqVector*>(readgsqword(offsetof(Cpu, irq_table)))[vector & 0xFF];
+  if (reinterpret_cast<uint64_t>(v.handler) != reinterpret_cast<uint64_t>(&LineEntry)) return;
+  LineStorm* st = StormOf(reinterpret_cast<const LineSlot*>(v.env));
   if (st == nullptr) return; KRAKEN_LINE_STORM_MOVING(st->slot)
   if (st->skip_one) {  // rebind's wake (LineWake), not the function's
     st->skip_one = false;
@@ -178,7 +184,7 @@ bool LineAfterSwap(LineSlot* s, uint64_t code, LineClosure* old) {
 #endif
 #if !(defined(KRAKEN_KMSI_NEG_KEEP_CLOSURE) && KRAKEN_KMSI_NEG_KEEP_CLOSURE)
   uint64_t was[2];
-  LineSwapClosure(s->closure, 0, 0, was);  // the line runs nothing (LineEntry skips code 0)
+  LineXchg(s->closure, 0, 0, was);  // the line runs nothing (LineEntry skips code 0)
 #endif
   DisplayString("line ");
   DisplayUint64(s->line);

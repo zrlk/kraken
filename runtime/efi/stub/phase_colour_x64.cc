@@ -62,6 +62,7 @@
 #include "thread_x64.h"    // SccRtPark, TestThreadOn
 #include "windows_x64.h"   // kColourMask, kColourShift
 #include "x64.h"           // Cpu, ThisCpuIndex
+#include "zero_x64.h"  // ZeroNewBlock, ZeroRun: the refills with the zero wait
 
 extern Cpu gCpus[kMaxCpus];     // stub_x64.cc
 extern "C" uint32_t gCpuCount;  // stub_x64.cc
@@ -99,7 +100,7 @@ uint64_t NewObj(uint64_t good, MutStat& s) {
   const uint64_t f = IrqSaveCli();
   AllocBlock* b = gCpus[ThisCpuIndex()].alloc_block;
   uint64_t obj = 0;
-  if (const uint64_t c0 = OrdLoad64(&b->cur), l0 = OrdLoad64(&b->lim); (c0 <= l0 && l0 - c0 >= kObjBytes) || HeapCpuNewBlock(kObjBytes)) {
+  if (const uint64_t c0 = OrdLoad64(&b->cur), l0 = OrdLoad64(&b->lim); (c0 <= l0 && l0 - c0 >= kObjBytes) || ZeroNewBlock(kObjBytes)) {
     const uint64_t cur = OrdLoad64(&b->cur);
     uint64_t* p = reinterpret_cast<uint64_t*>(cur);
     OrdStore64(&b->cur, cur + kObjBytes);
@@ -184,7 +185,7 @@ void PhaseColourFlip(uint64_t gen) {
 
 void PhaseColourDispatch(SccTcb* t, uint64_t gen) {
 #if !defined(KRAKEN_PHASE_COLOURS_NEG) || KRAKEN_PHASE_COLOURS_NEG != 2  // no_mask_flip: the mask stays
-  t->bad_mask = kColourMask & ~PhaseColourOf(gen);
+  ThreadMaskSet(t, kColourMask & ~PhaseColourOf(gen));
 #endif
   if (gen != 0 && GoodColourOf(t->bad_mask) != PhaseColourOf(gen)) {
     PANIC("phase colours: a thread dispatched with a mask other than its generation's");

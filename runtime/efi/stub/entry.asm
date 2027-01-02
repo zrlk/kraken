@@ -228,7 +228,7 @@ extern ThreadPreemptTail
 
 ; Cpu::wake_remote and Cpu::wake_head, %gs offsets (static_asserts in
 ; thread_x64.cc, next to preempt_pending's).
-CPU_WAKE_REMOTE equ 88
+CPU_WAKE_REMOTE equ 712
 CPU_WAKE_HEAD equ 96
 ; Cpu::hand_remote (static_assert in thread_x64.cc, at its end).
 CPU_HAND_REMOTE equ 704
@@ -240,26 +240,31 @@ TLB_SEEN equ 784
 %endif
         extern gTlbGen
 
-; Restartable sequences (rseq_x64.h, rseq_load_x64.cc). The table
-; gRseqTab (struct of arrays, kMaxRseq = 256 entries: restart, start,
-; commit, fail, kind at RSEQ_T_*), gRseqN, and the span [gRseqLo, gRseqHi)
-; = [restart_0, commit_last) (0, 0 with no window), all read-only after
-; the loader. The per-CPU words (Cpu, x64.h, at 896; RSEQ_SELFTEST's layout
-; line checks these offsets against offsetof): the streak's window R and C,
-; its count, a pass due and for which TCB, a pass live, the pass length
-; (us), and the counts.
-        extern gRseqTab
+; Restartable sequences (rseq_x64.h, rseq_load_x64.cc). The table, read
+; in place: gRseqWords (entry i at + 40 i: start, commit, restart, fail,
+; kind at RSEQ_E_*, offsets from gRseqBase), gRseqN, and the span
+; [gRseqLo, gRseqHi) = [restart_0, commit_last) as addresses (0, 0 with no
+; entry), all read-only after the loader. The allocation routine's window
+; (alloc_fast_x64.asm, gAllocFastWin: R, S, C), checked before the table's span.
+; The per-CPU words (Cpu, x64.h, at 896; RSEQ_SELFTEST's layout line and
+; thread_x64.cc's static_assert check these offsets against offsetof): the
+; streak's window R and C, its count, a pass due and for which TCB, a pass
+; live, the pass length (us), and the counts (992 left to the CPU mask
+; word).
+        extern gRseqWords
+        extern gRseqBase
+        extern gAllocFastWin
         extern gRseqN
         extern gRseqLo
         extern gRseqHi
         extern gTimerMode
         extern gTicksPerUsec
         extern ThreadTimerArm
-RSEQ_T_RESTART equ 0
-RSEQ_T_START equ 2048
-RSEQ_T_COMMIT equ 4096
-RSEQ_T_FAIL equ 6144
-RSEQ_T_KIND equ 8192
+RSEQ_E_START equ 0
+RSEQ_E_COMMIT equ 8
+RSEQ_E_RESTART equ 16
+RSEQ_E_FAIL equ 24
+RSEQ_E_KIND equ 32
 RSEQ_FB_R equ 896
 RSEQ_FB_C equ 904
 RSEQ_FB_N equ 912
@@ -272,6 +277,9 @@ RSEQ_FB equ 960
 RSEQ_FB_OVERRUN equ 968
 RSEQ_FB_SKIPPED equ 976
 RSEQ_DRIVE_HITS equ 984
+RSEQ_KWIN equ 1000         ; 992 is the CPU mask word's (Cpu::cpu_word_992)
+RSEQ_K1 equ 1008
+RSEQ_ENTRIES equ 1016
 %ifdef KRAKEN_RSEQ_SELFTEST
 CPU_INDEX equ 36           ; Cpu::index
 RSEQ_TEST_CPUS equ 8       ; the CPUs RSEQ_SELFTEST's log covers
@@ -283,13 +291,17 @@ RSEQ_L_MAX equ 8
 RSEQ_FB_VECTOR equ 0xF0    ; the timer's vector during a pass (irq_x64.h, kRseqFbVector)
 RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol. 3A 13.8.3.1)
 
-; RSEQ_REWIND slot, slow, back: at an interrupt entry, with rax and rcx
-; saved and the interrupted rip at [rsp + slot]. Clears the pass-due mark
-; (rseq_fb_due; set again only by this entry's slow block). Fast path: a
-; rip outside [gRseqLo, gRseqHi) ends the streak (rseq_fb_n := 0); one load
-; of the rip, two compares. Inside the span the out-of-line block `slow`
-; (RSEQ_SLOW) decides and comes back to `back`. RSEQ_NEG=no_rewind: empty.
-%macro RSEQ_REWIND 3
+; RSEQ_REWIND slot, slow, back, kslow: at an interrupt entry, with rax and
+; rcx saved and the interrupted rip at [rsp + slot]. Clears the pass-due
+; mark (rseq_fb_due; set again only by this entry's slow block). Fast path:
+; a rip in the allocation routine's [.r, .c) goes to `kslow` (RSEQ_KWIN); a
+; rip outside [gRseqLo, gRseqHi) ends the streak (rseq_fb_n := 0); four
+; loads of the window's and the span's words, four compares. Inside the
+; span the out-of-line block `slow` (RSEQ_SLOW) decides; both come back to
+; `back`. Test images (KRAKEN_RSEQ_ENTRIES, build.sh) count every entry
+; (rseq_entries: the rate the report prints); product images do not.
+; RSEQ_NEG=no_rewind: empty.
+%macro RSEQ_REWIND 4
 %ifndef KRAKEN_RSEQ_NEG_NO_REWIND
   mov qword [gs:RSEQ_FB_DUE], 0
   mov rax, [rsp + %1]
@@ -307,6 +319,14 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
   pop rdx
 %%test_landed:
 %endif
+%ifdef KRAKEN_RSEQ_ENTRIES
+  inc qword [gs:RSEQ_ENTRIES]
+%endif
+  cmp rax, [rel gAllocFastWin]
+  jb %%unit
+  cmp rax, [rel gAllocFastWin + 16]
+  jb %4
+%%unit:
   cmp rax, [rel gRseqLo]
   jb %%miss
   cmp rax, [rel gRseqHi]
@@ -319,25 +339,35 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
 
 ; RSEQ_SLOW slot, slow, back, streak: RSEQ_REWIND's out-of-line block, rax
 ; the rip, gRseqLo <= rax < gRseqHi (so N >= 1 and restart_0 <= rax).
-; Bisects on restart for i, the last entry with restart_i <= rip (the
-; loader's order, commit_i <= restart_{i+1}, makes it the only window that
-; can hold the rip). A window (kind 0) with start_i <= rip < commit_i is
-; rewound: the frame's rip := restart_i. With streak = 1 (an interrupt) it
-; is counted (rseq_rewinds) and the streak goes on: the same window (R) adds
-; one, another starts at 1; at RSEQ_K, with no pass live, the pass is due at
-; this entry's iretq for the running thread (rseq_fb_due, rseq_fb_t). A rip
-; in [restart_i, start_i) keeps the streak if it is the streak's window.
-; Anything else ends it. With streak = 0 (a drive's #DB) a rewind is
-; counted in rseq_drive_hits (the drive never stops in a window: want 0).
-; Saves rdx, r8, r9; the rip slot is 24 further. The NEGs: restart_at_start
-; (rip := start), commit_incl (a rip at commit rewinds), no_fallback (no
-; pass is ever due).
+; The table is read in place (rseq_x64.h): entry i at gRseqWords + 40 i,
+; its fields RSEQ_E_* as offsets from gRseqBase; r11 holds the rip as such
+; an offset. Bisects on restart for i, the last entry with restart_i <= rip
+; (the loader's order, commit_i <= restart_{i+1}, makes it the only entry
+; that can hold the rip). A window (kind 0) or an allocation block (kind 1,
+; every interrupt entry) with start_i <= rip < commit_i is rewound: the
+; frame's rip := restart_i, unless the rip is restart_i itself (a kind-1
+; block's restart may equal its start), which is at the restart point. A
+; kind-1 rip in (restart_i, commit_i) past start_i is counted (rseq_k1). With
+; streak = 1 (an interrupt) a rewind is counted (rseq_rewinds) and the
+; streak goes on: the same entry (R) adds one, another starts at 1; at
+; RSEQ_K, with no pass live, the pass is due at this entry's iretq for the
+; running thread (rseq_fb_due, rseq_fb_t). A rip in [restart_i, start_i]
+; keeps the streak if it is the streak's entry. Anything else ends it. With
+; streak = 0 (a drive's #DB) a rewind is counted in rseq_drive_hits (the
+; drive never stops in a window: want 0). Saves rdx, r8-r11; the rip slot is
+; 40 further. The NEGs: restart_at_start (rip := start), commit_incl (a rip
+; at commit rewinds), no_fallback (no pass is ever due), no_kind1 (a kind-1
+; rip is counted, not rewound).
 %macro RSEQ_SLOW 4
 %2:
   push rdx
   push r8
   push r9
-  lea r8, [rel gRseqTab]
+  push r10
+  push r11
+  mov r8, [rel gRseqWords]
+  mov r11, rax
+  sub r11, [rel gRseqBase]
   xor ecx, ecx
   mov rdx, [rel gRseqN]
 %%bisect:
@@ -346,7 +376,8 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
   jae %%found
   lea r9, [rcx + rdx]
   shr r9, 1
-  cmp [r8 + r9 * 8 + RSEQ_T_RESTART], rax
+  lea r10, [r9 + r9 * 4]
+  cmp [r8 + r10 * 8 + RSEQ_E_RESTART], r11
   ja %%upper
   mov rcx, r9
   jmp %%bisect
@@ -354,22 +385,35 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
   mov rdx, r9
   jmp %%bisect
 %%found:
-  cmp rax, [r8 + rcx * 8 + RSEQ_T_COMMIT]
+  lea r10, [rcx + rcx * 4]
+  lea r10, [r8 + r10 * 8]
+  cmp r11, [r10 + RSEQ_E_COMMIT]
 %ifdef KRAKEN_RSEQ_NEG_COMMIT_INCL
   ja %%out
 %else
   jae %%out
 %endif
-  cmp qword [r8 + rcx * 8 + RSEQ_T_KIND], 0
-  jne %%out
-  cmp rax, [r8 + rcx * 8 + RSEQ_T_START]
+  mov rdx, [r10 + RSEQ_E_KIND]
+  cmp rdx, 1
+  ja %%out
+  cmp r11, [r10 + RSEQ_E_START]
   jb %%at_restart
-%ifdef KRAKEN_RSEQ_NEG_RESTART_AT_START
-  mov rdx, [r8 + rcx * 8 + RSEQ_T_START]
-%else
-  mov rdx, [r8 + rcx * 8 + RSEQ_T_RESTART]
+  cmp r11, [r10 + RSEQ_E_RESTART]
+  je %%at_restart
+  test rdx, rdx
+  jz %%kind_ok
+  inc qword [gs:RSEQ_K1]
+%ifdef KRAKEN_RSEQ_NEG_NO_KIND1
+  jmp %%out
 %endif
-  mov [rsp + %1 + 24], rdx
+%%kind_ok:
+%ifdef KRAKEN_RSEQ_NEG_RESTART_AT_START
+  mov rdx, [r10 + RSEQ_E_START]
+%else
+  mov rdx, [r10 + RSEQ_E_RESTART]
+%endif
+  add rdx, [rel gRseqBase]
+  mov [rsp + %1 + 40], rdx
 %ifdef KRAKEN_RSEQ_SELFTEST
   ; RSEQ_SELFTEST's (d') log, every rewind (interrupt, pass, drive): per
   ; CPU (gRseqTestLog, 2048 bytes each, the first RSEQ_TEST_CPUS), the
@@ -383,12 +427,14 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
   lea rdx, [rel gRseqTestLog]
   add r9, rdx
   inc qword [r9]
-  mov rdx, [rsp + %1 + 24]
-  cmp rdx, [r8 + rcx * 8 + RSEQ_T_RESTART]
+  push rcx
+  mov rdx, [rsp + %1 + 48]
+  mov rcx, [r10 + RSEQ_E_RESTART]
+  add rcx, [rel gRseqBase]
+  cmp rdx, rcx
   je %%log_ring
   inc qword [r9 + 8]
 %%log_ring:
-  push rcx
   mov rcx, [r9 + 16]
   inc qword [r9 + 16]
   and ecx, 63
@@ -400,14 +446,16 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
 %endif
 %if %4
   inc qword [gs:RSEQ_REWINDS]
-  mov rdx, [r8 + rcx * 8 + RSEQ_T_RESTART]
+  mov rdx, [r10 + RSEQ_E_RESTART]
+  add rdx, [rel gRseqBase]
   cmp rdx, [gs:RSEQ_FB_R]
   jne %%new_streak
   inc qword [gs:RSEQ_FB_N]
   jmp %%count
 %%new_streak:
   mov [gs:RSEQ_FB_R], rdx
-  mov rdx, [r8 + rcx * 8 + RSEQ_T_COMMIT]
+  mov rdx, [r10 + RSEQ_E_COMMIT]
+  add rdx, [rel gRseqBase]
   mov [gs:RSEQ_FB_C], rdx
   mov qword [gs:RSEQ_FB_N], 1
 %%count:
@@ -433,9 +481,52 @@ RSEQ_TPR_PASS equ 14       ; CR8 during a pass: holds back classes 2-14 (SDM Vol
 %%out:
   mov qword [gs:RSEQ_FB_N], 0
 %%done:
+  pop r11
+  pop r10
   pop r9
   pop r8
   pop rdx
+  jmp %3
+%endmacro
+
+; RSEQ_KWIN slot, kslow, back, streak: RSEQ_REWIND's out-of-line block for
+; the allocation routine's window (alloc_fast_x64.asm, SccRtAllocFast; its .r, .s,
+; .c and exit in gAllocFastWin), rax the rip, .r <= rax < .c. A rip in
+; [.s, .c) is counted (rseq_kwin) and sent to the window's exit
+; (gAllocFastWin[3]), which goes to SccRtAlloc: nothing in the window has
+; been written, and SccRtAlloc makes every test again with interrupts
+; masked, so the allocation completes there. A rip in [.r, .s) is not
+; moved. Either way the rewind streak ends (rseq_fb_n := 0), as at any entry
+; outside a table's span: this window never joins the streak or a pass.
+; With streak = 0 (a drive's #DB) a hit is also counted in rseq_drive_hits
+; (want 0: the drive's stops exclude windows). Saves rdx; the rip slot is 8
+; further. RSEQ_NEG=no_kernel_window: a rip in [.s, .c) is counted, not
+; moved. RSEQ_KWIN_CLAMP (test only): lim := cur first, at every hit.
+%macro RSEQ_KWIN 4
+%2:
+  mov qword [gs:RSEQ_FB_N], 0
+  cmp rax, [rel gAllocFastWin + 8]
+  jb %3
+  inc qword [gs:RSEQ_KWIN]
+%ifdef KRAKEN_RSEQ_KWIN_CLAMP
+  ; RSEQ_KWIN_CLAMP=1 (build.sh, test only): lim := cur in this CPU's block, as ClampFn stores it, at every
+  ; hit, so the window's hazard happens each time (Q-POS, Q-NEG). lim stays there until the CPU's next
+  ; AllocLimSet (a refill), so its fast path goes to .slow until then. rax is not used again on this path.
+  push rdx
+  mov rdx, [gs:30h]
+  mov rax, [rdx]
+  mov [rdx + 8], rax
+  pop rdx
+%endif
+%if %4 == 0
+  inc qword [gs:RSEQ_DRIVE_HITS]
+%endif
+%ifndef KRAKEN_RSEQ_NEG_NO_KERNEL_WINDOW
+  push rdx
+  mov rdx, [rel gAllocFastWin + 24]
+  mov [rsp + %1 + 8], rdx
+  pop rdx
+%endif
   jmp %3
 %endmacro
 
@@ -449,17 +540,15 @@ isr_standard_stub:
   ; (IdleStiHltCli, ord_x64.asm, which set tlb_seen's bit 63) runs the idle
   ; exit before any handler: out of line, after the iretq. Every vector from
   ; 32 up enters here; vectors 0-31 go to isr_stub, which does not return.
-%ifndef KRAKEN_TLB_NEG_IDLE_NO_EXIT  ; TLB_NEG=idle_no_exit (build.sh): no idle exit at an interrupt
   bt qword [gs:TLB_SEEN], 63
   jc .tlb_idle_exit
-%endif
 .tlb_idle_back:
   ; The rewind, at an interrupt: before any handler and before the preemption
   ; check, so that no handler runs while this CPU's thread has a window
   ; open and a saved rip is never inside one. The rip is at [rsp + 0x20]
   ; (rcx, rax, the pad, the vector). RSEQ_NEG=late: after the EOI instead.
 %ifndef KRAKEN_RSEQ_NEG_LATE
-  RSEQ_REWIND 0x20, .rseq_slow, .rseq_back
+  RSEQ_REWIND 0x20, .rseq_slow, .rseq_back, .rseq_kslow
 %endif
   mov rcx, [rsp + 0x18] ; vector
   push rdx
@@ -514,7 +603,7 @@ isr_standard_stub:
   mov dword [r11 + 0xB0], 0
 .eoi_done:
 %ifdef KRAKEN_RSEQ_NEG_LATE
-  RSEQ_REWIND 200, .rseq_slow, .rseq_back
+  RSEQ_REWIND 200, .rseq_slow, .rseq_back, .rseq_kslow
 %endif
   ; The wake work: nonzero if this CPU's local wake stack (Cpu::wake_head) or
   ; its remote wake list (Cpu::wake_remote) is non-empty. Two MOV loads with
@@ -593,14 +682,18 @@ isr_standard_stub:
   je .tlb_idle_back
   mov rcx, cr3
 %ifndef KRAKEN_TLB_NEG_NO_FLUSH  ; TLB_NEG=no_flush (build.sh): the mark stored, no flush
+%ifndef KRAKEN_TLB_NEG_IDLE_NO_EXIT  ; TLB_NEG=idle_no_exit (build.sh): the idle exit's mark stored, no reload
   mov cr3, rcx
+%endif
 %endif
   mov [gs:TLB_SEEN], rax
   jmp .tlb_idle_back
 %ifdef KRAKEN_RSEQ_NEG_LATE
   RSEQ_SLOW 200, .rseq_slow, .rseq_back, 1
+  RSEQ_KWIN 200, .rseq_kslow, .rseq_back, 1
 %else
   RSEQ_SLOW 0x20, .rseq_slow, .rseq_back, 1
+  RSEQ_KWIN 0x20, .rseq_kslow, .rseq_back, 1
 %endif
 ; The fallback pass, on the iretq path only, every register the
 ; interrupted code's: due (the slow block above), for the thread still
@@ -818,7 +911,8 @@ RseqFbEntry:
 
 ; IrqDispatch(rcx: vector) -> al: 1 if a handler ran, 0 if none is
 ; registered (irq_x64.h), Microsoft convention; called by InterruptStub with
-; IF = 0. The entry is gIrqVectors[vector & 0xFF], 32 bytes: handler +0,
+; IF = 0. The entry is this CPU's registry's (Cpu::irq_table, gs:IRQ_TABLE;
+; irq_x64.h, IrqSpace) [vector & 0xFF], 32 bytes: handler +0,
 ; env +8, count +16 (static_assert in irq_x64.cc). One MOV reads the
 ; handler; env is read after it, so a registration published by
 ; IrqAllocate's handler store (written last) is seen whole: reads are not
@@ -836,12 +930,12 @@ RseqFbEntry:
 %else
 %define IRQ_DISPATCH_FRAME 0x28
 %endif
-        extern gIrqVectors
+IRQ_TABLE equ 792          ; Cpu::irq_table (static_assert in irq_x64.cc)
         global IrqDispatch
 IrqDispatch:
   movzx eax, cl
   shl eax, 5
-  lea rdx, [rel gIrqVectors]
+  mov rdx, [gs:IRQ_TABLE]
   add rdx, rax                     ; rdx = the entry
   mov rax, [rdx]                   ; handler
   test rax, rax
@@ -921,19 +1015,23 @@ IrqCallHandler:
 ; 16-byte aligned at the call and DF clear; its rsp is kept in
 ; gLineSavedRsp, since the handler may change rbp as well.
 ; Lines are taken on every CPU, so the area and the saved
-; rsp are this CPU's: the record gLineCpu + 16 * Cpu::index (gs:36), its
-; area's address at +0 and the saved rsp at +8 (line_x64.cc fills it,
-; LineCpusSetup). Handlers still do not nest on one CPU. The record's
-; address is computed again after the call: the handler may change r13
-; and r14.
+; rsp are this CPU's: the record gLineCpu + 64 * Cpu::index (gs:36), one
+; 64-byte line per CPU (no two CPUs write one line), its area's address
+; at +0 (line_x64.cc fills it, LineCpusSetup), the saved rsp at +8 and
+; the running slot at +16: set to the slot just before the call, 0 just
+; after it, never set when code is 0, so a heal on this CPU's interrupt
+; stack finds the line it runs for (heal_x64.h, kLineCpuSlot). Handlers
+; still do not nest on one CPU. The record's address is computed again
+; after the call: the handler may change r13 and r14.
 %macro LINE_CPU 0
   mov r13d, [gs:36]        ; Cpu::index
-  shl r13, 4
+  shl r13, 6               ; kLineCpuStride (heal_x64.h)
   lea r14, [gLineCpu]
   add r13, r14
 %endmacro
 %define LINE_XSAVE [r13]
 %define LINE_SAVED_RSP [r13 + 8]
+%define LINE_SLOT [r13 + 16]
         global LineEntry
 LineEntry:
   push rbx
@@ -955,11 +1053,13 @@ LineEntry:
   test rax, rax
   jz .restore
   inc qword [r12 + 56]     ; LineSlot::runs
+  mov LINE_SLOT, r12       ; the running slot, for a heal in the handler
   mov LINE_SAVED_RSP, rsp
   and rsp, -16
   cld
   call rax
   LINE_CPU
+  mov qword LINE_SLOT, 0
   mov rsp, LINE_SAVED_RSP
 .restore:
   mov rbx, LINE_XSAVE
@@ -974,19 +1074,63 @@ LineEntry:
   pop rbx
   ret
 
-; LineSwapClosure(rdi: closure, rsi: code, rdx: env, rcx: old), System V:
-; old[0..1] := closure[0..1] with one aligned 16-byte load, then
-; closure[0..1] := (code, env) with one aligned 16-byte store (atomic on
-; processors with AVX, SDM Vol. 3A 11.1.1; rebind calls it with
-; interrupts masked on the only CPU that takes the line either way).
-        global LineSwapClosure
-LineSwapClosure:
+; LineXchgClosure(rdi: closure, rsi: code, rdx: env, rcx: old) -> rax,
+; System V: one locked exchange of a line slot's closure, every writer's.
+; Interrupts are masked for the whole routine (pushfq; cli ... popfq), so
+; the loss bound holds whatever the caller's IF. The pair is read with one
+; aligned 16-byte load, then `lock cmpxchg16b` expecting it; a loss reloads
+; the current pair (cmpxchg16b's own load) and tries again. A loss means
+; the root walk recoloured the env (MarkKernelRoots), and at most one walk
+; overlaps a masked span: each walk is bracketed by rounds this CPU must ack,
+; so 3 attempts are enough. On a
+; win old[0..1] := the pair replaced and rax := the attempts taken (1-3); on
+; a third loss nothing is written and rax := 0 (line_x64.h's LineXchg turns
+; it into a PANIC). LINE_XCHG_DRILL=N (a test build): before each of the
+; first N attempts the routine itself recolours the env as the walk would
+; (one cmpxchg16b toggling bit 44), so that attempt loses.
+        global LineXchgClosure
+LineXchgClosure:
+  push rbx
+  pushfq
+  cli
+  mov r8, rcx
+  mov r9, rdx
+  mov r10d, 3
+%ifdef KRAKEN_LINE_XCHG_DRILL
+  mov r11d, KRAKEN_LINE_XCHG_DRILL
+%endif
   movdqa xmm0, [rdi]
-  movq xmm1, rsi
-  movq xmm2, rdx
-  punpcklqdq xmm1, xmm2
-  movdqa [rdi], xmm1
-  movdqu [rcx], xmm0
+  movq rax, xmm0
+  punpckhqdq xmm0, xmm0
+  movq rdx, xmm0
+.try:
+%ifdef KRAKEN_LINE_XCHG_DRILL
+  test r11d, r11d
+  jz .nodrill
+  dec r11d
+  mov rbx, rax
+  mov rcx, rdx
+  btc rcx, 44
+  lock cmpxchg16b [rdi]
+.nodrill:
+%endif
+  mov rbx, rsi
+  mov rcx, r9
+  lock cmpxchg16b [rdi]
+  je .won
+  dec r10d
+  jnz .try
+  popfq
+  pop rbx
+  xor eax, eax
+  ret
+.won:
+  mov [r8], rax
+  mov [r8 + 8], rdx
+  popfq
+  pop rbx
+  mov eax, 4
+  sub eax, r10d
   ret
 
 %ifdef KRAKEN_DRIVE_POLICY
@@ -1020,7 +1164,7 @@ DriveDbEntry:
   ; The rewind at a drive stop, as at an interrupt, so that the tail's save is
   ; never inside a window; a hit is counted (rseq_drive_hits), since the
   ; drive's stops exclude windows (thread_x64.cc).
-  RSEQ_REWIND 0x20, .rseq_slow, .rseq_back
+  RSEQ_REWIND 0x20, .rseq_slow, .rseq_back, .rseq_kslow
   push rdx
   push r8
   push r9
@@ -1064,6 +1208,7 @@ DriveDbEntry:
   jne ThreadPreemptTail
   iretq
   RSEQ_SLOW 0x20, .rseq_slow, .rseq_back, 0
+  RSEQ_KWIN 0x20, .rseq_kslow, .rseq_back, 0
 %endif
 
 %macro ISR_STANDARD 1
@@ -1354,19 +1499,26 @@ gLineXsaveAreaBytes: dq 16384
         global gLineXsaveArea
 gLineXsaveArea: resb 16384
 ; Each CPU's LineEntry record, by dense index (kMaxCpus, x64.h,
-; is 256): its XSAVE area's address, then the handler's saved rsp. The
-; BSP's (index 0) holds gLineXsaveArea from the start; LineCpusSetup
-; (line_x64.cc) fills the APs' before they start.
+; is 256), 64 bytes each: its XSAVE area's address, the handler's saved
+; rsp, the running slot, then padding to the line. The BSP's (index 0)
+; holds gLineXsaveArea from the start; LineCpusSetup (line_x64.cc) fills
+; the APs' before they start.
         section .data
-        align 8
+        align 64
         global gLineCpu
 gLineCpu: dq gLineXsaveArea, 0
-        times 2 * 255 dq 0
+        times 8 * 256 - 2 dq 0
+; The line slots' base and count, published once before the first line
+; (line_x64.cc) and read by the heal to bound a running slot it loads.
+        global gLineSlotsBase
+        global gLineSlotsCount
+gLineSlotsBase: dq 0
+gLineSlotsCount: dq 0
 
 %ifdef KRAKEN_RSEQ_SELFTEST
 ; RSEQ_SELFTEST=1 (build.sh): the offsets this file uses, for the layout
 ; row that compares them with offsetof (rseq_selftest_x64.cc): the Cpu
-; words RSEQ_*, the table's arrays RSEQ_T_*, CPU_CURRENT, CPU_INDEX, and
+; words RSEQ_*, an entry's fields RSEQ_E_*, CPU_CURRENT, CPU_INDEX, and
 ; DRIVE_ACTIVE, DRIVE_DR7 (0, 0 without DRIVE_POLICY). Then the (d') log
 ; (RSEQ_SLOW).
         section .data
@@ -1375,7 +1527,7 @@ gLineCpu: dq gLineXsaveArea, 0
 gRseqAsmOffsets:
   dq RSEQ_FB_R, RSEQ_FB_C, RSEQ_FB_N, RSEQ_FB_DUE, RSEQ_FB_T, RSEQ_FB_ACT, RSEQ_FB_L, RSEQ_REWINDS
   dq RSEQ_FB, RSEQ_FB_OVERRUN, RSEQ_FB_SKIPPED, RSEQ_DRIVE_HITS
-  dq RSEQ_T_RESTART, RSEQ_T_START, RSEQ_T_COMMIT, RSEQ_T_FAIL, RSEQ_T_KIND, CPU_CURRENT, CPU_INDEX
+  dq RSEQ_E_RESTART, RSEQ_E_START, RSEQ_E_COMMIT, RSEQ_E_FAIL, RSEQ_E_KIND, CPU_CURRENT, CPU_INDEX
 %ifdef KRAKEN_DRIVE_POLICY
   dq DRIVE_ACTIVE, DRIVE_DR7
 %else

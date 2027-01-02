@@ -330,7 +330,7 @@ bool DmarClearIrtesAtEnd(const PciFunctionId& f, uint64_t* cleared) {
 static KRAKEN_SCC_ABI void EndHoldHandler(uint64_t, uint64_t) { UnitAbort(1, 0); }
 
 void DevMemEndHoldTest() {
-  const uint32_t vector = IrqAllocate(&EndHoldHandler, 0, "end hold test");
+  const uint32_t vector = IrqAllocate(ThisCpuIndex(), &EndHoldHandler, 0, "end hold test");
   volatile uint32_t* lapic =
       reinterpret_cast<volatile uint32_t*>(readgsqword(offsetof(Cpu, lapic)));
   DisplayString("end hold test: the IOMMU's lock held, vector ");
@@ -2501,9 +2501,9 @@ bool DevMemNamesDomain(uint64_t name) {
 // At the file's end: a line's move (line_x64.h, declared
 // there). The re-target under the IOMMU lock, which orders it with the
 // teardowns' DmarClearIrtes.
-bool DevMemRetargetIrte(const PciFunctionId& f, uint32_t handle, uint32_t apic_id) {
+bool DevMemRetargetIrte(const PciFunctionId& f, uint32_t handle, uint32_t apic_id, uint8_t vector) {
   DmarHold dmar;
-  return DmarRetargetInterrupt(f, handle, apic_id);
+  return DmarRetargetInterrupt(f, handle, apic_id, vector);
 }
 
 // At the file's end too (dmar_x64.h): an entry taken under the IOMMU lock,

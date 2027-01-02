@@ -8,26 +8,39 @@
 #include "gctab_x64.h"  // SccGcDesc
 #include "ord_x64.h"    // OrdStore64
 
-RseqTable gRseqTab;
-uint64_t gRseqLo = 0, gRseqHi = 0, gRseqN = 0;
+const uint64_t* gRseqWords = nullptr;
+uint64_t gRseqBase = 0, gRseqLo = 0, gRseqHi = 0, gRseqN = 0;
 
 const char* RseqCheck(const uint64_t* w, uint64_t q, uint64_t base, uint64_t text_lo, uint64_t text_hi) {
-  if (q > kMaxRseq) return "its window table has more entries than the runtime holds (kMaxRseq)";
   const uint64_t span = text_hi - text_lo;
   uint64_t prev_commit = 0;
   for (uint64_t i = 0; i < q; ++i) {
     const uint64_t* e = w + i * kRseqEntryWords;
-    // Offsets first, so that no sum below wraps.
+    // Offsets first, so that no sum below wraps. Every address is below text_hi, commit included: the compiler
+    // places code after every commit (Scc/Emit/X64Func.lean, .Lscc_rc "after the commit store": a window's
+    // publish, an allocation's header store and the rest of its class), so an emitted table never has a commit
+    // at the text's end.
     for (int k = 0; k < 4; ++k) {
       if (e[k] >= ~uint64_t{0} - base || base + e[k] < text_lo || base + e[k] - text_lo >= span) {
         return "a window table entry lies outside its text";
       }
     }
     const uint64_t start = e[0], commit = e[1], restart = e[2], fail = e[3], kind = e[4];
-    if (kind == kRseqKindAlloc) return "an allocation block entry in its window table (not before RS-1)";
-    if (kind != kRseqKindWindow) return "a window table entry of an unknown kind";
-    if (!(restart < start && start < commit)) return "a window table entry without restart < start < commit";
-    if (fail >= restart && fail <= commit) return "a window table entry whose fail target is in [restart, commit]";
+    if (kind != kRseqKindWindow && kind != kRseqKindAlloc) return "a window table entry of an unknown kind";
+    if (kind == kRseqKindWindow && !(restart < start && start < commit)) {
+      return "a window table entry without restart < start < commit";
+    }
+    // An allocation block restarts at its start (Rseq.orderOk: restart == start), the one shape the compiler
+    // emits and the one its maps are checked against (keysOutside: a block entry's map at the start only).
+    if (kind == kRseqKindAlloc && !(restart == start && start < commit)) {
+      return "an allocation block entry without restart == start < commit";
+    }
+    // A window's fail target lies outside [restart, commit]. An allocation block has none: its fail word is its
+    // commit, as the compiler's format writes it (Scc/Cert/Maps.lean, Rseq.orderOk: fail == commit).
+    if (kind == kRseqKindWindow && fail >= restart && fail <= commit) {
+      return "a window table entry whose fail target is in [restart, commit]";
+    }
+    if (kind == kRseqKindAlloc && fail != commit) return "an allocation block entry whose fail word is not its commit";
     if (i > 0 && prev_commit > restart) return "its window table is not sorted, or two windows overlap (commit > next restart)";
     prev_commit = commit;
   }
@@ -35,17 +48,13 @@ const char* RseqCheck(const uint64_t* w, uint64_t q, uint64_t base, uint64_t tex
 }
 
 void RseqInstall(const uint64_t* w, uint64_t q, uint64_t base) {
-  for (uint64_t i = 0; i < q; ++i) {
-    const uint64_t* e = w + i * kRseqEntryWords;
-    gRseqTab.start[i] = base + e[0];
-    gRseqTab.commit[i] = base + e[1];
-    gRseqTab.restart[i] = base + e[2];
-    gRseqTab.fail[i] = base + e[3];
-    gRseqTab.kind[i] = e[4];
-  }
+  OrdStore64(&gRseqHi, 0);
+  OrdStore64(&gRseqLo, 0);
+  OrdStore64(reinterpret_cast<uint64_t*>(&gRseqWords), reinterpret_cast<uint64_t>(w));
+  OrdStore64(&gRseqBase, base);
   OrdStore64(&gRseqN, q);
-  OrdStore64(&gRseqHi, q == 0 ? 0 : gRseqTab.commit[q - 1]);
-  OrdStore64(&gRseqLo, q == 0 ? 0 : gRseqTab.restart[0]);
+  OrdStore64(&gRseqLo, q == 0 ? 0 : base + w[kRseqERestart]);
+  OrdStore64(&gRseqHi, q == 0 ? 0 : base + w[(q - 1) * kRseqEntryWords + kRseqECommit]);
 }
 
 const char* RseqLoad(const void* desc_v, uint64_t text_start, uint64_t text_end, uint64_t ro_lo, uint64_t ro_hi) {
@@ -59,7 +68,6 @@ const char* RseqLoad(const void* desc_v, uint64_t text_start, uint64_t text_end,
   }
   const uint64_t* words = reinterpret_cast<const uint64_t*>(t);
   const uint64_t q = words[0];
-  if (q > kMaxRseq) return "its window table has more entries than the runtime holds (kMaxRseq)";
   if ((ro_hi - t - 8) / (8 * kRseqEntryWords) < q) {
     return "its window table is not in its GC descriptor's read-only segment";
   }

@@ -171,4 +171,13 @@ uint64_t DomNewThreadHome(const SccTcb* spawner);
 /* DomTcbHomeSpawn's count of target spawns (HOME = target, ACTING 0). */
 void DomK10CountSpawn(bool ok);
 
+// The name-edge step driver's gate (build.sh NE_STEP; ne_step_x64.h), at SccRtDomIsdeadp's head: a statement, or
+// empty without NE_STEP.
+#if defined(KRAKEN_NE_STEP) && KRAKEN_NE_STEP
+#include "ne_step_x64.h"
+#define KRAKEN_NE_STEP_GATE(name, target) NeStepGate(name, target);
+#else
+#define KRAKEN_NE_STEP_GATE(name, target)
+#endif
+
 #endif  // KRAKEN_EFI_DOM_K10_X64_H_

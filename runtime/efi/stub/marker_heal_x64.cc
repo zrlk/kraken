@@ -19,7 +19,9 @@
  *       TCB field MarkRegsOf copied it from, never a register MarkRegsOf synthesized (a PANIC)
  *       (MarkHealRoot); a never-run thread's spawn words and a yield's results in the TCB
  *       (MarkHealTcb). The thread is stopped and claimed, or on its own CPU masked.
- *   Kernel line envs are not recoloured: the census PANICs on one outside the two colours.
+ *   (c) a bound line's env is CASed to the walk's colour in its slot (MarkHealLineEnv, each root
+ *       walk), and a rebind's install heals the new one (HealLineEnv); the census PANICs on one outside
+ *       the two colours.
  * The census (at each term): marked objects' trace words and line envs whose colour is neither
  * colour(g) nor colour(g - 1). Non-running threads' roots are not in it yet.
  */
@@ -29,7 +31,7 @@
 #include "gctab_x64.h"      // SccGcThreadRegs
 #include "heal_x64.h"       // HealCountsNow, HealLogEntry, kHealCpus; heal_mark_x64.h (KRAKEN_HEAL_MARK)
 #include "heap_x64.h"       // HeapSBase, HeapMappedBytes
-#include "line_x64.h"       // LineSlot, kLines, LineSlotAt
+#include "line_x64.h"       // LineSlot, LineSlotCount, LineSlotAt
 #include "marker_x64.h"     // MarkBitmapBind
 #include "marktrace_x64.h"  // MarkPeek, MarkAdoptHealed, TraceResult
 #include "ord_x64.h"        // OrdLoad64, OrdStore64, Xadd64, Cas64
@@ -37,6 +39,9 @@
 #include "windows_x64.h"    // kColourShift, kColourMask
 #include "x64.h"            // Load16
 #include "x64_mmu.h"        // AllocatePages
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+#include "los_geom_x64.h"   // LosHolds, LosFirstOfSlot: L's log entries, grey bits and census
+#endif
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 #include "domain_x64.h"      // DomCycleBegin, DomCycleBeginRead, DomCycleEnd
 #include "marker_dom_x64.h"  // MarkDomBind, MarkDomRecOf, MarkDomPublish, MarkDomReport
@@ -62,18 +67,27 @@ uint64_t gDrainedLog = 0, gDrainedGrey = 0;  // this generation's drained pushes
 uint64_t gDone[kHealCpus];                   // per CPU: the log entries drained this generation
 uint64_t* gGreyDone = nullptr;               // the grey bits drained this generation
 uint64_t gSBase = 0, gWords = 0;             // S's base and the bitmaps' words (MarkHealInit)
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+constexpr uint64_t kLGreyWords = (kLosSlots + 63) / 64;
+uint64_t gLGreyDone[kLGreyWords];  // the L grey bits drained this generation (fixed: one bit per slot of L)
+uint64_t gLAdopted = 0, gLAdoptedRec = 0, gLGreyAdopted = 0, gLCensus = 0;  // L log entries adopted (with a record),
+                                                                     // L grey bits adopted, L objects censused
+#endif
 
 void Count(uint64_t MarkHealCounts::*f, uint64_t d = 1) { Xadd64(&(gN.*f), d); }
 
 uint64_t HealPushesNow() {
   const HealCounts h = HealCountsNow();
-  return h.pushes + h.overflow;
+  return h.pushes + h.overflow KRAKEN_HEAL_NAMES_OF(h);
 }
 
-// A coloured reference into S: its colour bits (nonzero), else 0.
+// A coloured reference into S (or, LOS=1, into L): its colour bits (nonzero), else 0.
 uint64_t ColourOfRef(uint64_t v) {
   if ((v >> 47) != 0) return 0;
   const uint64_t c = v & kColourMask, b = v & ~kColourMask;
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if (c != 0 && LosHolds(b)) return c;
+#endif
   if (c == 0 || b < gSBase + 8 || b - gSBase >= gWords * 64 * 8) return 0;
   return c;
 }
@@ -85,12 +99,26 @@ bool Stale(uint64_t v, uint64_t c) {
 }
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-// rec: the log entry's record word (0 for a grey-bitmap adoption: no record, the generation INEXACT).
-void Adopt(uint64_t a, uint64_t rec = 0) {
-  if (!MarkAdoptHealedUnder(a, MarkDomRecOf(rec))) Count(&MarkHealCounts::adopt_refused);
+// rec: the log entry's record word (0 for a grey-bitmap adoption: no record, the generation INEXACT). log: a log
+// entry (LOS=1: an L log entry is counted, and whether it carries a record; a grey adoption is counted apart).
+void Adopt(uint64_t a, uint64_t rec = 0, bool log = false) { KRAKEN_MARK_HEAL_NAME_ADOPT(a, rec)
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if (log && LosHolds(a)) {  // an L log entry: counted, and whether it carries a record (the heal's DOMAINS L push)
+    Xadd64(&gLAdopted, 1);
+    if (rec != 0) Xadd64(&gLAdoptedRec, 1);
+  }
+#else
+  (void)log;
+#endif
+  if (!MarkAdoptHealedUnder(a, KRAKEN_NAME_EDGE_ADOPT(rec))) Count(&MarkHealCounts::adopt_refused);
 }
 #else
-void Adopt(uint64_t a) {
+void Adopt(uint64_t a, bool log = false) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if (log && LosHolds(a)) Xadd64(&gLAdopted, 1);
+#else
+  (void)log;
+#endif
   if (!MarkAdoptHealed(a)) Count(&MarkHealCounts::adopt_refused);
 }
 #endif
@@ -140,14 +168,52 @@ void Census(uint64_t gen) {
       }
     }
   } KRAKEN_MARK_TW_TIME_END(kTwCensus)
-  for (uint64_t i = 0; i < kLines; ++i) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  const uint64_t* const lbits = HealMarkLosBitsOf(gHgen);  // the marked L slots: their objects, as S's above
+  for (uint64_t w = 0; w < kLGreyWords; ++w) {
+    for (uint64_t x = OrdLoad64(&lbits[w]); x != 0; x &= x - 1) {
+      unsigned j = 0;
+      const uint64_t hdr = HeapLosHeaderOf(LosFirstOfSlot(w * 64 + __builtin_ctzll(x), &j));
+      if (hdr == 0) continue;
+      const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(hdr));
+      if ((h & 7) != 7 || h < 256) continue;
+      const uint64_t trace = ((h >> 36) & ((uint64_t{1} << 28) - 1)) * ((h >> 22) & ((uint64_t{1} << 14) - 1));
+      ++objects;
+      Xadd64(&gLCensus, 1);
+      for (uint64_t k = 0; k < trace; ++k) {
+        const uint64_t vc = ColourOfRef(OrdLoad64(reinterpret_cast<const uint64_t*>(hdr - 8 - 8 * k)));
+        if (vc != 0 && vc != c0 && vc != c1) ++stale;
+      }
+    }
+  }
+#endif
+  for (uint64_t i = 0, n = LineSlotCount(); i < n; ++i) {
     LineSlot* s = LineSlotAt(i);
     if (s == nullptr) break;
     uint64_t code = 0, env = 0;
     Load16(reinterpret_cast<uint64_t>(s->closure), &code, &env);
     if (code == 0) continue;
     const uint64_t vc = ColourOfRef(env);
-    if (vc != 0 && vc != c0 && vc != c1) ++envs;
+    if (vc != 0 && vc != c0 && vc != c1) {
+      ++envs;
+      // Before the PANIC below (never on a passing term): what the slot held and where the cycle was.
+      const uint64_t a = env & ~kColourMask;
+      DisplayString("marker: census: line slot ");
+      DisplayUint64(i);
+      DisplayString(", env colour ");
+      DisplayHex(vc >> kColourShift, 1);
+      DisplayString(", colours ");
+      DisplayHex(c0 >> kColourShift, 1);
+      DisplayString(" and ");
+      DisplayHex(c1 >> kColourShift, 1);
+      DisplayString(", generation ");
+      DisplayUint64(gen);
+      DisplayString(", young ");
+      DisplayUint64(a >= 8 && MarkHealYoung(a - 8) == 1 ? 1 : 0);
+      DisplayString(", marked ");
+      DisplayUint64(MarkPeek(env) == kTraceOld ? 1 : 0);
+      DisplayString("\n");
+    }
   }
   Count(&MarkHealCounts::census_objects, objects);
   Count(&MarkHealCounts::stale_fields, stale);
@@ -202,7 +268,7 @@ void MarkHealFlip(uint64_t gen) { KRAKEN_MARK_TW_TIME_FLIP()
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   // Generation gen is one domain cycle: begun here, before the rollover reads its count as the
   // new set's cycle-start; ended at gen's term (MarkHealTerm).
-  DomCycleBeginRead();
+  KRAKEN_MARK_HEAL_NAMES_FLIP(gen) KRAKEN_CC_START() DomCycleBeginRead();
 #endif
   KRAKEN_MARK_TW_TIME_ROLLOVER(HealMarkRollover(gen + 1, colour, gDrainedLog, gDrainedGrey)) KRAKEN_MARK_HEAL_TAG_ALIAS(gen + 1) KRAKEN_MARK_TW_TIME_TWIN(gen + 1)
   gHgen = gen + 1;
@@ -210,6 +276,10 @@ void MarkHealFlip(uint64_t gen) { KRAKEN_MARK_TW_TIME_FLIP()
   MarkDomBind(gHgen);  // the drain's dead tests: this set's start, before the colour is published
 #endif
   MarkBitmapBind(HealMarkBitsOf(gHgen));
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  MarkLosBitmapBind(HealMarkLosBitsOf(gHgen));
+  for (uint64_t w = 0; w < kLGreyWords; ++w) gLGreyDone[w] = 0;
+#endif
   gDrainedLog = 0;
   gDrainedGrey = 0;
   for (uint64_t c = 0; c < kHealCpus; ++c) gDone[c] = 0;
@@ -241,7 +311,7 @@ void MarkHealDrain() {
       // refuse the interior word (no header at a): counted, never scanned, never charged, and the
       // report then PANICs on the refusal (MarkHealReport: a heal push the marker could not adopt).
       static bool injected = false;
-      if (!injected) {
+      if (!injected && log[gDone[c]].a != 0) {  // a push: a name-only entry has no object
         injected = true;
         HealLogEntry* const e = const_cast<HealLogEntry*>(&log[gDone[c]]);
         const uint64_t a = e->a;
@@ -252,9 +322,9 @@ void MarkHealDrain() {
       }
 #endif
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-      Adopt(log[gDone[c]].a, log[gDone[c]].rec);
+      KRAKEN_MARK_HEAL_LAST_DRAIN(log[gDone[c]].a) Adopt(log[gDone[c]].a, log[gDone[c]].rec, true);
 #else
-      Adopt(log[gDone[c]].a);
+      Adopt(log[gDone[c]].a, true);
 #endif
       ++gDrainedLog;
       Count(&MarkHealCounts::drained_log);
@@ -265,15 +335,30 @@ void MarkHealDrain() {
     for (uint64_t x = OrdLoad64(&grey[w]) & ~gGreyDone[w]; x != 0; x &= x - 1) {
       const uint64_t b = __builtin_ctzll(x);
       gGreyDone[w] |= uint64_t{1} << b;
-      Adopt(gSBase + (w * 64 + b) * 8 + 8);
+      KRAKEN_MARK_HEAL_LAST_DRAIN(gSBase + (w * 64 + b) * 8 + 8) Adopt(gSBase + (w * 64 + b) * 8 + 8);
       ++gDrainedGrey;
       Count(&MarkHealCounts::drained_grey);
     }
   } KRAKEN_MARK_TW_TIME_END(kTwDrainGrey)
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  const uint64_t* const lgrey = HealMarkLosGreyOf(gHgen);  // the L grey bits: each slot's object, by its header
+  for (uint64_t w = 0; w < kLGreyWords; ++w) {
+    for (uint64_t x = OrdLoad64(&lgrey[w]) & ~gLGreyDone[w]; x != 0; x &= x - 1) {
+      const uint64_t b = __builtin_ctzll(x);
+      gLGreyDone[w] |= uint64_t{1} << b;
+      unsigned j = 0;
+      const uint64_t hdr = HeapLosHeaderOf(LosFirstOfSlot(w * 64 + b, &j));
+      Xadd64(&gLGreyAdopted, 1);
+      Adopt(hdr != 0 ? hdr + 8 : LosFirstOfSlot(w * 64 + b, &j));  // no header: Adopt refuses it (counted)
+      ++gDrainedGrey;
+      Count(&MarkHealCounts::drained_grey);
+    }
+  }
+#endif
 }
 
 void MarkHealTerm(uint64_t gen) { KRAKEN_MARK_TW_TIME_TERM()
-  gHterm = HealPushesNow();
+  KRAKEN_MARK_HEAL_NAMES_TERM(gen) gHterm = HealPushesNow();
   gHtermGen = gen;
   Census(gen);
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
@@ -286,8 +371,9 @@ void MarkHealField(uint64_t* p, uint64_t v, TraceResult r) {
 #if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 10  // MARKER_NEG=no_field_recolour
   (void)p, (void)v, (void)r;
 #else
-  if (r != kTraceQueued && r != kTraceOld && r != kTraceLate) return;
-  const uint64_t c = OrdLoad64(&gColour), vc = ColourOfRef(v);
+  // kTraceYoung too: a young referent is not marked, but the field still takes the generation's colour.
+  if (r != kTraceQueued && r != kTraceOld && r != kTraceLate && r != kTraceYoung && r != KRAKEN_HANDLE_FIELD_R) return;
+  const uint64_t c = OrdLoad64(&gColour), vc = KRAKEN_HANDLE_FIELD_VC(r, v);
   if (c == 0 || vc == 0 || vc == c) return;
   // A lost CAS: a mutator or the heal stored meanwhile, a value that obeys the colour rule.
   Count(Cas64(p, v, (v & ~kColourMask) | c) == v ? &MarkHealCounts::fields : &MarkHealCounts::fields_lost);
@@ -299,7 +385,7 @@ void MarkHealRoot(SccTcb* t, const SccGcThreadRegs& r, uint64_t* where) { MarkHe
   (void)t, (void)r, (void)where;
 #else
   const uint64_t c = OrdLoad64(&gColour), v = *where;
-  if (c == 0 || !Stale(v, c)) return;
+  if (c == 0 || !(Stale(v, c) || KRAKEN_STALE_HANDLE(v, c))) return;
   const uint64_t nv = (v & ~kColourMask) | c;
   if (where >= &r.gpr[0] && where < &r.gpr[16]) {  // WalkThread's copy: the source word is the TCB's
     uint64_t* const src = Source(t, r, static_cast<uint64_t>(where - &r.gpr[0]));
@@ -324,29 +410,33 @@ void MarkHealTcb(SccTcb* t) { MarkHealStaleTcb(t);
   uint64_t* const* w = t->saved == kSavedFull ? spawn : t->saved == kSavedAtYield ? results : nullptr;
   const uint64_t n = t->saved == kSavedFull ? 6 : t->saved == kSavedAtYield ? 3 : 0;
   for (uint64_t i = 0; i < n; ++i) {
-    if (!Stale(*w[i], c)) continue;
+    if (!(Stale(*w[i], c) || KRAKEN_STALE_HANDLE_TCB(*w[i], c))) continue;
     *w[i] = (*w[i] & ~kColourMask) | c;
     Count(&MarkHealCounts::tcb_words);
   }
 #endif
 }
 
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+bool MarkHealLosYoung(uint64_t s) { return gHgen != 0 && HealMarkLosYoung(gHgen, s); }
+#endif
+
 int MarkHealYoung(uint64_t hdr) {
   if (gHgen < 2) return -1;
   return HealMarkIsYoung(hdr, gHgen) ? 1 : 0;
 }
 
-void MarkHealDispatch(SccTcb* t, uint64_t gen) { t->bad_mask = kColourMask & ~MarkHealColourOf(gen); }
+void MarkHealDispatch(SccTcb* t, uint64_t gen) { ThreadMaskSet(t, kColourMask & ~MarkHealColourOf(gen)); }
 
 void MarkHealReport() {
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-  MarkDomReport();
+  MarkDomReport(); KRAKEN_HEAL_HANDLER_REPORT()
 #endif
-  const MarkHealCounts& n = gN;
+  KRAKEN_LINE_HEAL_REPORT() const MarkHealCounts& n = gN;
   DisplayString("marker heal: generation ");
   DisplayUint64(gHgen);
   DisplayString(", flips ");
-  DisplayUint64(OrdLoad64(&n.flips)); DisplayString(", heal calls "); DisplayUint64(HealCountsNow().calls);
+  DisplayUint64(OrdLoad64(&n.flips)); DisplayString(", heal calls "); DisplayUint64(HealCountsNow().calls); KRAKEN_MARK_HEAL_RECORD_EDGES()
   DisplayString(", drained log ");
   DisplayUint64(OrdLoad64(&n.drained_log));
   DisplayString(" grey ");
@@ -371,7 +461,17 @@ void MarkHealReport() {
   DisplayString(" stale fields ");
   DisplayUint64(OrdLoad64(&n.stale_fields));
   DisplayString(" envs ");
-  DisplayUint64(OrdLoad64(&n.stale_envs)); MarkHealReportStale();
+  DisplayUint64(OrdLoad64(&n.stale_envs)); MarkHealReportStale(); KRAKEN_MARK_HEAL_NAMES_REPORT()
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  DisplayString("; L adopted ");
+  DisplayUint64(OrdLoad64(&gLAdopted));
+  DisplayString(", with a record ");
+  DisplayUint64(OrdLoad64(&gLAdoptedRec));
+  DisplayString(", L grey adopted ");
+  DisplayUint64(OrdLoad64(&gLGreyAdopted));
+  DisplayString(", L objects ");
+  DisplayUint64(OrdLoad64(&gLCensus));
+#endif
   DisplayString("\n");
   if (OrdLoad64(&n.adopt_refused) != 0) PANIC("marker: a heal push the marker could not adopt");
   if (OrdLoad64(&n.stale_roots) != 0) PANIC("marker: a root kept the colour two generations old (not recoloured)");
@@ -440,16 +540,27 @@ bool MarkHealBd5Ok(const SccTcb* t) {
 }
 extern Cpu gCpus[kMaxCpus];     // stub_x64.cc
 extern "C" uint32_t gCpuCount;  // stub_x64.cc
-// The collection's per-thread rule (debug.h KRAKEN_PHASE_THREAD_BAD; colours_x64.cc PhaseThreadsCount),
-// C4Count's shape: a dispatched thread's mask is its own generation's; a running unit thread is at its
-// CPU's acknowledgement, or armed one behind it (the round acknowledged the CPU and armed the thread);
-// a queued or parked thread may lag any number of flips (lazy: flipped at its dispatch), and is not bad.
+// The collection's per-thread rule (debug.h KRAKEN_PHASE_THREAD_BAD; colours_x64.cc PhaseThreadsCount).
+// (1) A thread that is running on a CPU (state Running, saved None, that CPU's current) has its own
+// generation's mask, kernel code or not: Resume writes the mask at dispatch (thread_x64.cc,
+// KRAKEN_PHASE_DISPATCH: PhaseDispatch, then MarkHealDispatch) before it sets current, Running and None.
+// EnterThread's first thread is Running with no dispatch; its kInitialBadMask is generation 0's.
+// Any other thread's mask may lag its ckpt by any number of flips, and is not bad: a switch-out sets
+// saved before its flip (PhaseSwitchOut), and the stopped walk flips only stopped threads
+// (marker_roots_x64.cc, StoppedNow), both with no mask write; the mask follows at the next dispatch.
+// Only checks read a thread's mask while it is not running. (2) A running unit thread is at its CPU's
+// acknowledgement, or armed one behind it (the round acknowledged the CPU and armed the thread).
+// PHASE_THREAD_NEG=old_rule (a test build) judges (1) for every dispatched thread, the lagging ones too.
 bool MarkHealThreadOk(const SccTcb* t) {
   const uint64_t ck = OrdLoad64(&t->ckpt), g = GoodColourOf(OrdLoad64(&t->bad_mask));
+#if defined(KRAKEN_PHASE_THREAD_NEG) && KRAKEN_PHASE_THREAD_NEG == 2
   if (t->saved != kSavedFull && t->state != kThreadInit && g != MarkHealColourOf(ck)) return false;
-  if (t->state != kThreadRunning || t->kernel_code != 0) return true;
+#endif
+  if (t->state != kThreadRunning) return true;
   for (uint32_t j = 0; j < gCpuCount; ++j) {
     if (gCpus[j].current != t) continue;
+    if (t->saved == kSavedNone && g != MarkHealColourOf(ck)) return false;
+    if (t->kernel_code != 0) return true;
     const uint64_t ack = OrdLoad64(&gCpus[j].phase_ack);
     return ck == ack || (ck + 1 == ack && OrdLoad64(&gCpus[j].ckpt_pending) == ack);
   }
@@ -658,6 +769,7 @@ void MarkHealTagReport() {
 // interrupt's service. Each series has one writer (the flipper, or the term's drainer); the report sorts
 // each once, after the run.
 #include "smp_ord_x64.h"  // LfenceRdtsc
+#include "page_alloc_x64.h"  // PageAllocForUnit, PageFree: the term stage's pages
 extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
 extern uint64_t gTicksPerSecond;  // stub_x64.cc (CalibrateTicks)
 SccTcb* KernelSpawnDetached(const void* entry, uint64_t arg);  // thread_x64.cc
@@ -727,10 +839,21 @@ uint64_t gTwCheckOff[kTwCheckRoundSteps];  // and the flipper's switched-out tic
 // The term's samples (its drain scans, one per round, the census scan, each with its run time, and the
 // live bytes), staged by the term's single drainer and added only when the term completes
 // (MarkTwTimeTermDone), with its rounds.
-constexpr uint64_t kTwStageCap = 131;  // the rounds' drain scans (at most 64: marker_roots' kMarkTermRounds) + census, twice, + live
-uint32_t gTwStageSeries[kTwStageCap];
-uint64_t gTwStageValue[kTwStageCap];
-uint64_t gTwStaged, gTwStageLost;
+// A term has as many rounds as it needs (marker_roots_x64.cc MarkFlipDone), so the stage is a chain of pages
+// (PageAllocForUnit, which keeps the reserve), taken as the term's samples grow and given back when it ends.
+// A page refused is `staged lost` (its sample is dropped); nothing else bounds the stage.
+constexpr uint64_t kTwStagePairs = 255;
+struct TwStagePage {
+  TwStagePage* next;
+  uint64_t n;  // pairs used in this page
+  struct {
+    uint64_t series, value;
+  } p[kTwStagePairs];
+};
+static_assert(sizeof(TwStagePage) == 4096, "marker tw time: one stage page per page");
+TwStagePage* gTwStageHead = nullptr;
+TwStagePage* gTwStageTail = nullptr;
+uint64_t gTwStageLost;
 
 void TwSiftDown(uint64_t* a, uint64_t i, uint64_t n) {
   for (;;) {
@@ -981,13 +1104,19 @@ void MarkTwTimeEnd(uint32_t series, const MarkTwClock& t0) {
 }
 
 void MarkTwTimeStageValue(uint32_t series, uint64_t v) {
-  if (gTwStaged == kTwStageCap) {
-    ++gTwStageLost;
-    return;
+  TwStagePage* t = gTwStageTail;
+  if (t == nullptr || t->n == kTwStagePairs) {
+    TwStagePage* const g = reinterpret_cast<TwStagePage*>(PageAllocForUnit());  // zeroed
+    if (g == nullptr) {
+      ++gTwStageLost;  // no page: the sample is dropped, counted
+      return;
+    }
+    if (t == nullptr) gTwStageHead = g; else t->next = g;
+    gTwStageTail = t = g;
   }
-  gTwStageSeries[gTwStaged] = series;
-  gTwStageValue[gTwStaged] = v;
-  ++gTwStaged;
+  t->p[t->n].series = series;
+  t->p[t->n].value = v;
+  ++t->n;
 }
 
 void MarkTwTimeStage(uint32_t series, const MarkTwClock& t0) {
@@ -1003,8 +1132,13 @@ void MarkTwTimeStage(uint32_t series, const MarkTwClock& t0) {
 // At the term's end (marker_roots, with its rounds): every staged sample of the term, then the rounds. A
 // term the report interrupts (its census running when the unit ends) adds to no series.
 void MarkTwTimeTermDone(uint64_t rounds) {
-  for (uint64_t i = 0; i < gTwStaged; ++i) MarkTwTimeAdd(gTwStageSeries[i], gTwStageValue[i]);
-  gTwStaged = 0;
+  for (TwStagePage* g = gTwStageHead; g != nullptr;) {
+    for (uint64_t i = 0; i < g->n; ++i) MarkTwTimeAdd(static_cast<uint32_t>(g->p[i].series), g->p[i].value);
+    TwStagePage* const next = g->next;
+    PageFree(reinterpret_cast<uint64_t>(g));
+    g = next;
+  }
+  gTwStageHead = gTwStageTail = nullptr;
   MarkTwTimeAdd(kTwRounds, rounds);
 }
 
@@ -1104,10 +1238,14 @@ void MarkTwTimeReport() {
     if (m.n > kTwCap) TwShow(" beyond dropped ", m.n - (n > kTwCap ? n : kTwCap));
   }
   // A term the report cut: its staged samples, never added to a series (not judged).
-  for (uint64_t i = 0; i < gTwStaged; ++i) {
-    DisplayString(i == 0 ? "; staged: " : ", ");
-    DisplayString(kTwName[gTwStageSeries[i]]);
-    TwShow(" ", gTwStageValue[i]);
+  bool first = true;
+  for (const TwStagePage* g = gTwStageHead; g != nullptr; g = g->next) {
+    for (uint64_t i = 0; i < g->n; ++i) {
+      DisplayString(first ? "; staged: " : ", ");
+      first = false;
+      DisplayString(kTwName[g->p[i].series]);
+      TwShow(" ", g->p[i].value);
+    }
   }
   TwShow("; twin matches ", gTwTwinMatches);
   TwShow(", staged lost ", gTwStageLost);
@@ -1187,3 +1325,117 @@ void MarkTwTimeReport() {
   TwShow("; shared interrupts ", OrdLoad64(&gTwSharedIrqs));
 }
 #endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+// MarkHealTcb with DOMAINS (mark_x64.h, KRAKEN_MARK_HEAL_TCB_OF): MarkHealStaleTcb's check, then MarkHealTcb's
+// recolour, on the words MarkTcbWords takes as roots, so a dead pair's target, which the walk does not
+// follow, is neither checked nor recoloured, and a word the entry does not declare is not touched. Called
+// after MarkTcbRoots took the same words; a refused classification was counted there.
+namespace {
+void StaleTcbWord(void*, uint64_t* w, uint64_t) { MarkHealStaleCheck(OrdLoad64(w)); }
+void RecolourTcbWord(void* cx, uint64_t* w, uint64_t) {
+  const uint64_t c = *static_cast<const uint64_t*>(cx);
+  if (!(Stale(*w, c) || KRAKEN_STALE_HANDLE_TCB(*w, c))) return;
+  *w = (*w & ~kColourMask) | c;
+  Count(&MarkHealCounts::tcb_words);
+}
+}  // namespace
+
+void MarkHealTcbWords(SccTcb* t) {
+  if (!MarkTcbWords(t, 0, true, StaleTcbWord, nullptr)) return;
+#if !defined(KRAKEN_MARKER_NEG) || KRAKEN_MARKER_NEG != 11  // MARKER_NEG=no_root_recolour
+  uint64_t c = OrdLoad64(&gColour);
+  if (c != 0) MarkTcbWords(t, 0, true, RecolourTcbWord, &c);
+  if (c != 0) MarkHealDeadTcbWords(t, c);
+#endif
+}
+#endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+// A dead pair's name and colour (mark_x64.h).
+namespace {
+bool gLastDrain = false;  // inside MarkHealNamesTerm's last drain (the flipper's)
+uint64_t gNamesAdopted = 0, gNamesClosed = 0, gNameOverflowGens = 0, gDeadTargets = 0;  // Xadd64, or the flipper's
+
+// v moved to colour c, its address and the rest unchanged: a coloured reference into S with another colour.
+bool RecolourDead(uint64_t* w, uint64_t c) {
+  const uint64_t v = *w, vc = ColourOfRef(v);
+  if (c == 0 || vc == 0 || vc == c) return false;
+  *w = (v & ~kColourMask) | c;
+  Xadd64(&gDeadTargets, 1);
+  return true;
+}
+void RecolourDeadTcbWord(void* cx, uint64_t* w, uint64_t) { RecolourDead(w, *static_cast<const uint64_t*>(cx)); }
+}  // namespace
+
+void MarkHealNameAdopt(uint64_t rec) {
+  (void)KRAKEN_NAME_EDGE_ADOPT(rec);  // the record's NameEdge (idempotent per generation); no object to adopt
+  Xadd64(&gNamesAdopted, 1);
+}
+
+void MarkHealLastDrainCheck(uint64_t a) {
+  if (gLastDrain && a != 0) PANIC("marker: a heal pushed after the termination");
+}
+
+void MarkHealNamesTerm(uint64_t gen) {
+  if (gHgen != gen + 1) PANIC("marker: a termination of a generation the heal was not rolled over to");
+  // The window closed with a round: every name entry is written before it, so the last drain takes
+  // them all, and nothing is written in this set after it (heal_mark_x64.h, HealMarkNameIn).
+  HealMarkNamesClose(gHgen);
+  gLastDrain = true;
+  MarkHealDrain();
+  gLastDrain = false;
+  if (HealMarkNameOverflowOf(gHgen)) {  // a name lost to a full log: nothing is published from this generation
+    MarkDomCharge(0, 1);
+    ++gNameOverflowGens;
+  }
+}
+
+void MarkHealNamesFlip(uint64_t gen) {
+  // The set of generation gen - 1, which this rollover zeroes: its loads after its window closed.
+  if (gen >= 2) gNamesClosed += HealMarkNamesClosedOf(gen - 1);
+}
+
+void MarkHealNamesReport() {
+  uint64_t closed = gNamesClosed;
+  if (gHgen >= 2) closed += HealMarkNamesClosedOf(gHgen) + HealMarkNamesClosedOf(gHgen - 1);
+  DisplayString("; names drained ");
+  DisplayUint64(OrdLoad64(&gNamesAdopted));
+  DisplayString(", names after close ");
+  DisplayUint64(closed);
+  DisplayString(" overflow generations ");
+  DisplayUint64(gNameOverflowGens);
+  DisplayString(", dead targets recoloured ");
+  DisplayUint64(OrdLoad64(&gDeadTargets));
+}
+
+void MarkHealDeadTarget(SccTcb* t, const SccGcThreadRegs& r, uint64_t* where) {
+  const uint64_t v = *where;
+  if (!RecolourDead(where, OrdLoad64(&gColour))) return;
+  if (where >= &r.gpr[0] && where < &r.gpr[16]) {  // WalkThread's copy: the source word is the TCB's
+    uint64_t* const src = Source(t, r, static_cast<uint64_t>(where - &r.gpr[0]));
+    if (src == nullptr) PANIC("marker: a dead pair's target in a synthesized register");
+    if (*src != v) PANIC("marker: a dead pair's register target differs from its TCB source");
+    *src = *where;
+  }
+}
+
+void MarkHealDeadTcbWords(SccTcb* t, uint64_t colour) {
+#if defined(KRAKEN_MARKER_DOM_NEG) && KRAKEN_MARKER_DOM_NEG == 11  // MARKER_DOM_NEG=no_dead_recolour
+  (void)t, (void)colour;
+#else
+  MarkTcbDeadTargets(t, RecolourDeadTcbWord, &colour);
+#endif
+}
+#endif
+
+void MarkHealLineEnv(uint64_t* closure, uint64_t code, uint64_t env) {
+#if defined(KRAKEN_LINE_ENV_NEG) && KRAKEN_LINE_ENV_NEG == 1  // LINE_ENV_NEG=no_walk_recolour: the census must PANIC
+  (void)closure, (void)code, (void)env;
+#else
+  const uint64_t c = OrdLoad64(&gColour);
+  if (c == 0 || code == 0 || !Stale(env, c)) return;
+  const HealPair old = HealCas128(closure, code, env, code, (env & ~kColourMask) | c);
+  LineHealCount(old.lo == code && old.hi == env ? kLineHealWalkRecoloured : kLineHealWalkLost);
+#endif
+}

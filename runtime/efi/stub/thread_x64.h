@@ -255,7 +255,7 @@ void DriveYieldStays3(Cpu& c);
 // A live drive: the decision is taken, the drive runs on to its stop.
 #define KRAKEN_DRIVE_CONTINUE(c, t, frame) \
   if ((c).drive_active) {                  \
-    DriveContinue(c, t, frame, rbp);       \
+    KRAKEN_DT_DC0(c) DriveContinue(c, t, frame, rbp); KRAKEN_DT_DC1(c) \
     return;                                \
   }
 #define KRAKEN_DRIVE_START(c, t, frame) \
@@ -427,6 +427,19 @@ extern uint64_t gLeafRaceDev;       // the virtio-net function's device (stub_x6
   OrdStore64(&gLeafRaceStep3[0], rdtsc()); stop; OrdStore64(&gLeafRaceStep3[1], rdtsc())
 #define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&LeafRaceSelfTestMain)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
+#elif defined(KRAKEN_ZERO_XDOM_TEST) && KRAKEN_ZERO_XDOM_TEST
+/* ZERO_XDOM_TEST=1|2 (build.sh; DOMAINS=1, DOM_SELFTEST=0): the zeroers' cross-domain self-test's main thread
+   (zero_xdom_selftest_x64.cc). */
+KRAKEN_SCC_ABI void ZeroXdomSelfTestMain(SccTcb* me, const SccStartBlock* start);
+extern const void* gZeroXdomUnit;  // zxl's entry
+#define KRAKEN_DOM_MAIN_ENTRY(e) (gZeroXdomUnit = (e), reinterpret_cast<const void*>(&ZeroXdomSelfTestMain))
+#define KRAKEN_DOM_AP_HOOK() ((void)0)
+#elif defined(KRAKEN_ZERO_ORPHAN_TEST) && KRAKEN_ZERO_ORPHAN_TEST
+/* ZERO_ORPHAN_TEST=1 (build.sh; DOMAINS=1, DOM_SELFTEST=0): the zeroers' orphan self-test's main thread
+   (zero_orphan_selftest_x64.cc). */
+KRAKEN_SCC_ABI void ZeroOrphanSelfTestMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&ZeroOrphanSelfTestMain)
+#define KRAKEN_DOM_AP_HOOK() ((void)0)
 #else
 #define KRAKEN_DOM_MAIN_ENTRY(e) (e)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
@@ -578,17 +591,19 @@ uint64_t KickMarkedCount(uint32_t cpu);
 #define KRAKEN_KICK_IDLE(c, self)
 #endif
 /* The tests that use a CPU other than the boot CPU (DOM_SELFTEST=3,
-   END_HOLD_TEST=3/4, LINE_STOP_TEST, HEAL_T20): the AP
+   END_HOLD_TEST=3/4, LINE_STOP_TEST, HEAL_T20, ZERO_XDOM_TEST, ZERO_ORPHAN_TEST): the AP
    joins first and runs its CPU side on a test thread homed there
    (TestThreadOn, thread_x64.cc), interrupts masked as before. The boot CPU
    asks for them right after the join. */
 #if (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3) || \
     (defined(KRAKEN_END_HOLD_TEST) && KRAKEN_END_HOLD_TEST >= 3) || \
-    (defined(KRAKEN_LINE_STOP_TEST) && KRAKEN_LINE_STOP_TEST) || (defined(KRAKEN_LINE_PLACE_TEST) && KRAKEN_LINE_PLACE_TEST) || (defined(KRAKEN_IR_TO_AP) && KRAKEN_IR_TO_AP) || \
+    (defined(KRAKEN_LINE_STOP_TEST) && KRAKEN_LINE_STOP_TEST) || (defined(KRAKEN_LINE_PLACE_TEST) && KRAKEN_LINE_PLACE_TEST) || (defined(KRAKEN_LINE_CAP_TEST) && KRAKEN_LINE_CAP_TEST) || (defined(KRAKEN_IR_TO_AP) && KRAKEN_IR_TO_AP) || \
     (defined(KRAKEN_UNIT_STOP_TEST) && KRAKEN_UNIT_STOP_TEST) || \
     (defined(KRAKEN_ALARM_SELFTEST) && KRAKEN_ALARM_SELFTEST) || (defined(KRAKEN_HEAL_T20) && KRAKEN_HEAL_T20) || (defined(KRAKEN_HEAL_T24) && KRAKEN_HEAL_T24) || \
     (defined(KRAKEN_RSEQ_SELFTEST) && KRAKEN_RSEQ_SELFTEST) || (defined(KRAKEN_GC_VERIFY_APFIRST) && KRAKEN_GC_VERIFY_APFIRST) || (defined(KRAKEN_GC_VERIFY_ALLCPU) && KRAKEN_GC_VERIFY_ALLCPU) || (defined(KRAKEN_HEAL_DRILL) && KRAKEN_HEAL_DRILL) || \
-    (defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST) || (defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST) || (defined(KRAKEN_PHASE_FLIPPER_CPU) && KRAKEN_PHASE_FLIPPER_CPU)
+    (defined(KRAKEN_LEAF_RACE_TEST) && KRAKEN_LEAF_RACE_TEST) || (defined(KRAKEN_HEAP_SELFTEST) && KRAKEN_HEAP_SELFTEST) || (defined(KRAKEN_PHASE_FLIPPER_CPU) && KRAKEN_PHASE_FLIPPER_CPU) || \
+    (defined(KRAKEN_ZERO_XDOM_TEST) && KRAKEN_ZERO_XDOM_TEST) || \
+    (defined(KRAKEN_ZERO_ORPHAN_TEST) && KRAKEN_ZERO_ORPHAN_TEST)
 #define KRAKEN_SMP_TEST_JOBS 1
 // Asks CPU cpu (in the scheduler) to run job() on a test thread homed there,
 // interrupts masked while job runs; the thread then parks for good and
@@ -761,7 +776,7 @@ void DtOut(Cpu& c, uint32_t kind);
 void DtStays(Cpu& c);
 void DtSwitch(Cpu& c, SccTcb* t);
 void DtWake(SccTcb* t);
-void DtReport();
+void DtReport(); uint64_t DriveCtArms(const Cpu& c); uint64_t DriveCtDropped(const Cpu& c);  // thread_x64.cc: call-target arms so far, last guard-dropped callee
 #undef KRAKEN_DRIVE_START
 #define KRAKEN_DRIVE_START(c, t, frame) \
   if (DtDriveStart(c, t, frame, rbp)) return;
@@ -951,7 +966,7 @@ void DtrReport();
 #endif
 #if defined(KRAKEN_THREAD_NEG) && KRAKEN_THREAD_NEG == 24
 #define KRAKEN_RESERVE_CAP(i) \
-  if ((i) > 1023) UnitAbort(kAbortThreads, UnitReturnAddress());
+  if ((i) > 1023) RecordAbortCause(kCauseThreadsReserveCapTest), UnitAbort(kAbortThreads, UnitReturnAddress());
 #else
 #define KRAKEN_RESERVE_CAP(i)
 #endif
@@ -1031,5 +1046,75 @@ void DtNicReport();
 #define KRAKEN_DT_NIC_DISPATCH(v) IrqDispatch(v)
 #define KRAKEN_DT_NIC_BIND(s, code)
 #define KRAKEN_DT_NIC_REPORT()
+#endif
+/* GC_DRIVER_TEST=yield_hold (a test build; build.sh; thread_unrun_real_x64.h): the first unit thread whose
+   build_exit returns a name yields at that return (SccRtDomBuildExit marks it, its CPU's reschedule flag set) and
+   is held blocked there, its results in its TCB (kSavedAtYield), until reclaim's mark end unparks it; it takes that
+   unpark's permit when it runs again (Resume, or Schedule's return), as a park does. Each hook is written on an
+   existing line. */
+#if defined(KRAKEN_GC_DRIVER_TEST) && KRAKEN_GC_DRIVER_TEST == 7
+struct Cpu;
+void YieldHoldMark(uint64_t name);
+bool YieldHoldPark(Cpu& c);
+bool YieldHoldTake(SccTcb* t);
+#define KRAKEN_YIELD_HOLD_MARK(name) YieldHoldMark(name);
+#define KRAKEN_YIELD_HOLD_PARK(c) if (YieldHoldPark(c)) return;
+#define KRAKEN_YIELD_HOLD_TAKE(c, t, how) if ((how) == kSavedAtYield && YieldHoldTake(t)) ParkTake(c, t);
+#else
+#define KRAKEN_YIELD_HOLD_MARK(name)
+#define KRAKEN_YIELD_HOLD_PARK(c)
+#define KRAKEN_YIELD_HOLD_TAKE(c, t, how)
+#endif
+// The name-edge step driver (build.sh NE_STEP; ne_step_x64.h): SccRtSpawn's placement sends a unit spawn to the CPU
+// its actor index names (never CPU 0, the flipper's); a kernel-code child is placed as without it.
+#if defined(KRAKEN_NE_STEP) && KRAKEN_NE_STEP
+#include "ne_step_x64.h"
+#undef KRAKEN_SMP_SPAWN_PLACE
+#define KRAKEN_SMP_SPAWN_PLACE(c, t, in, ret)                                                    \
+  if (const uint32_t to_ = NeStepPlace(t, in, KRAKEN_SPAWN_TARGET(c, t)); to_ != (c).index) { \
+    SpawnHandOver(c, t, to_, in);                                                              \
+    return ret;                                                                                \
+  }
+#endif
+// The drive share (DRIVE_TIMING; drive_timing_x64.cc, after DtReport): probes on existing lines.
+#if defined(KRAKEN_DRIVE_TIMING) && KRAKEN_DRIVE_TIMING
+void DtShOpen(Cpu& c);
+void DtShSuper(Cpu& c);
+void DtShClose(Cpu& c, uint64_t te, uint32_t how);
+bool DtShSwitch(Cpu& c, uint64_t t4, uint32_t out);
+void DtDc0(Cpu& c);
+void DtDc1(Cpu& c);
+void DtMid0(Cpu& c);
+void DtMid1(Cpu& c, int n);
+void DtYield(Cpu& c);
+void DtStale(Cpu& c, const TimerEntry* e);
+void DtStaleEnd(Cpu& c);
+void DtShareReport();
+struct DtStaleGuard {  // ThreadPreemptCheck's every return: a stale re-drive fire's interrupt ends here
+  Cpu& c;
+  ~DtStaleGuard() { DtStaleEnd(c); }
+};
+#define KRAKEN_DT_DC0(c) DtDc0(c);
+#define KRAKEN_DT_DC1(c) DtDc1(c);
+#define KRAKEN_DT_MID0(c) DtMid0(c);
+#define KRAKEN_DT_MID1(c, n) DtMid1(c, n);
+#define KRAKEN_DT_YIELD(c) DtYield(c);
+#define KRAKEN_DT_STALE(c, e) DtStale(c, e);
+#define KRAKEN_DT_STALE_GUARD(c) DtStaleGuard dt_stale_guard{c};
+#else
+#define KRAKEN_DT_DC0(c)
+#define KRAKEN_DT_DC1(c)
+#define KRAKEN_DT_MID0(c)
+#define KRAKEN_DT_MID1(c, n)
+#define KRAKEN_DT_YIELD(c)
+#define KRAKEN_DT_STALE(c, e)
+#define KRAKEN_DT_STALE_GUARD(c)
+#endif
+/* SccTcb::alloc_blk at a switch-in (Resume, thread_x64.cc): the CPU's AllocBlock. THREAD_NEG=alloc_blk_skip (29, a
+   test build) stores 0 there, so the alarm self-test's n1 check must FAIL; EnterThread's store is not affected. */
+#if KRAKEN_THREAD_NEG == 29
+#define KRAKEN_N1_BLK(c) uint64_t{0}
+#else
+#define KRAKEN_N1_BLK(c) reinterpret_cast<uint64_t>((c).alloc_block)
 #endif
 #endif  // KRAKEN_EFI_THREAD_X64_H_

@@ -39,7 +39,7 @@ void (*gDomBrakeHook)(uint32_t why) = nullptr;
 #endif
 #if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
 /* K7BR_PROBE=1 (build.sh; test-only, DOMAINS=1 DOM_SELFTEST=4): the probe of K7b-R's order (refund FIRST,
-   then clear the charge word). DomSegRefund and DomT2Refund arm it with their word (by CPU, with the
+   then clear the charge word). DomSegRefund and DomResRefund (a tier-2 reservation word, at its trim) arm it with their word (by CPU, with the
    arming thread); DomRecordRefund, before Refund's XADD, reads that word: it must still name the record
    being refunded. A refund made with the word already cleared (the old order) counts as bad. The hook is
    in the refund, not between the two statements, so it holds whatever order they are written in. */
@@ -68,22 +68,24 @@ struct alignas(64) DomCpu {
   // with Xadd64 on this CPU's record, never with StatAdd, since a preempted thread may finish
   // the add on another CPU; summed by DomAllocReport (stat_x64.h's readers, kStatCpus).
   uint64_t t_charges, t_bytes, t_refunds, t_brakes;
-  uint64_t spare[2];
+  uint64_t spare[1], lim_heap;  // spare[0]: DomTestRoom (DOM_SELFTEST=4); lim_heap: the heap side's lim (AllocLimSet)
 };
 static_assert(sizeof(DomCpu) == 128, "two lines per CPU");
-static_assert(offsetof(DomCpu, soft_end) == 8, "SccRtAllocFast's allowance word (runtime.asm, DOMAINS)");
 DomCpu gDomCpu[kMaxCpus];  // by dense index (Cpu::index)
 #if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
 /* DOM_ALLOC_AUDIT=1 (a test build): a CPU's cursor found past its admitted end at a refill or a
    drop, which only a bump outside the allowance makes (an object charged to no word). The admitted
    end is soft_end plus the bytes a refill admitted as a run: under the marker's clamp Refill reads
    the clamped lim and admits exactly the object as a run (soft_end stays at the slab), while Place,
-   which reads the held allowance, puts it in the block. */
+   which reads the held allowance, puts it in the block. And lim <= soft_end at each audit point (AllocLimSet,
+   LimSoft), else a PANIC: the routine's room test (cur, lim) then never passes the allowance. */
 uint64_t gDomOverbump[kMaxCpus];
 uint64_t gDomRunCredit[kMaxCpus];
 void Audit(const DomCpu& d, uint64_t slab) {
   const uint64_t i = static_cast<uint64_t>(&d - gDomCpu);
   if (d.soft_end != 0 && slab > d.soft_end + gDomRunCredit[i]) Xadd64(&gDomOverbump[i], 1);
+  const AllocBlock* b = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  if (OrdLoad64(&b->lim) > d.soft_end) PANIC("dom alloc audit: lim above soft_end");
 }
 #define KRAKEN_DOM_AUDIT(d, slab) Audit(d, slab);
 #define KRAKEN_DOM_AUDIT_CREDIT(d, bytes) gDomRunCredit[&(d) - gDomCpu] = (bytes);
@@ -242,6 +244,14 @@ void Unheld(DomRecord* r, uint64_t n) {
   DomXadd64(&r->held, 0 - n);
   if (Lax(r)) GroupRefund(r, n);
 }
+/* After each soft_end store, on this CPU's block (every caller runs on d's CPU, masked or in a round's
+   handler): lim := min(the heap side's limit, soft_end). 3 loads (gs alloc_block, lim_heap, soft_end), 1 store.
+   lim_heap starts at 0 (gDomCpu is zeroed), as the block's words do: a CPU's first block is set through
+   AllocLimSet (HeapCpuNewBlock) before anything reads AllocLimHeap for a room test. */
+void LimSoft(const DomCpu& d) {
+  AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
+  OrdStore64(&b->lim, d.lim_heap < d.soft_end ? d.lim_heap : d.soft_end);
+}
 // The CPU's allowance back: its unbumped bytes to the word and half they were charged under.
 void Drop(DomCpu& d, uint64_t slab) {
   KRAKEN_DOM_AUDIT(d, slab)
@@ -250,6 +260,7 @@ void Drop(DomCpu& d, uint64_t slab) {
     ++d.refunds;
   }
   d.soft_end = slab;
+  LimSoft(d);
   KRAKEN_DOM_AUDIT_CREDIT(d, 0)
 }
 
@@ -272,20 +283,27 @@ bool Admit(DomRecord* r, uint64_t* w, uint64_t out, uint64_t add) {
   return true;
 }
 // held += n, as Admit (thread memory: slots, stacks, tier-2 commits).
+// A refusal records its class-free cause (stack_x64.h): every caller's refusal reaches DomChargeRefused, which
+// classes it, or is a self-test's.
 bool CheckAndAdd(DomRecord* r, uint64_t n) {
   for (unsigned i = 0; i < kRetries; ++i) {
 #if KRAKEN_K4_NEG != 1
-    if (n > Slack(r)) return false;
+    if (n > Slack(r)) {
+      RecordAbortCause(kCauseDomShortUnclassed);
+      return false;
+    }
 #endif
     if (Admit(r, &r->held, 0, n)) {
       if (Lax(r) && GroupDebit(r, n) != kDomAdmitOk) {
         Unheld(r, n);
+        RecordAbortCause(kCauseDomShortUnclassed);
         return false;
       }
       return true;
     }
   }
   Xadd64(&Here().retries_out, 1);  // every round lost to a race
+  RecordAbortCause(kCauseDomLostUnclassed);
   return false;
 }
 
@@ -300,7 +318,7 @@ uint32_t Refill(uint64_t bytes) {
   DomCpu& d = Here();
   const AllocBlock* b = reinterpret_cast<const AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   uint64_t slab = b->cur;
-  uint64_t limit = b->lim;
+  uint64_t limit = AllocLimHeap(b);  // the heap side's limit, not lim's clamp to soft_end
   KRAKEN_DOM_AUDIT(d, slab)
   SccTcb* self = Self();
   if (DomDoomedRunnable(self)) DomParkKilled(self);
@@ -328,6 +346,7 @@ uint32_t Refill(uint64_t bytes) {
       out = 0;
     }
     res = kDomAdmitShortBudget;
+    uint64_t cause = kCauseHeapDomShort;
     unsigned i = 0;
     for (; r != nullptr && i < kRetries; ++i) {
       uint64_t room = Slack(r) + out;  // this CPU's allowance left is inside the brake sum
@@ -351,7 +370,9 @@ uint32_t Refill(uint64_t bytes) {
         if (GroupDebit(r, a) != kDomAdmitOk) {
           Unadmit(r, e, aep, a);
           d.soft_end = slab;
+          LimSoft(d);
           KRAKEN_DOM_AUDIT_CREDIT(d, 0)
+          cause = kCauseHeapDomGroup;
           break;
         }
       }
@@ -362,7 +383,8 @@ uint32_t Refill(uint64_t bytes) {
       if (Over(r)) Xadd64(&gDomViolations, 1);
 #endif
       d.soft_end = run ? slab : slab + a;  // a run's bytes are spent at once
-      KRAKEN_DOM_AUDIT_CREDIT(d, run ? a : 0)
+      LimSoft(d);
+      KRAKEN_DOM_AUDIT_CREDIT(d, run ? a : 0) KRAKEN_ALLOC_LIM_NEG_RUN(d, b, slab, run)
       d.parity = e;
       d.aep = aep;
       ++d.refills;
@@ -370,6 +392,7 @@ uint32_t Refill(uint64_t bytes) {
       res = kDomAdmitOk;
       break;
     }
+    if (res != kDomAdmitOk) RecordAbortCause(i == kRetries ? uint64_t{kCauseHeapDomRetries} : cause);  // SccRtAlloc's heap abort
     if (res != kDomAdmitOk && r != nullptr) {
       if (i == kRetries) ++d.retries_out;  // every round lost to a racing admission
       Brake(r);
@@ -381,13 +404,25 @@ uint32_t Refill(uint64_t bytes) {
 }
 }  // namespace
 
-/* SccRtAllocFast's allowance test (runtime.asm, DOMAINS with ALLOC_FAST_COLOURS): CPU 0's allowance
-   end; CPU i's is 128 * i bytes on (Cpu::index, two lines per CPU, the static_asserts above). */
-#if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
-extern "C" {
-extern uint64_t* const gDomSoftEnd0;
-uint64_t* const gDomSoftEnd0 = &gDomCpu[0].soft_end;
+/* The block limit (dom_alloc_x64.h): the heap side's limit in lim_heap, lim := min(it, soft_end). This CPU's
+   own block, interrupts masked or in a round's handler, as every caller. */
+void AllocLimSet(AllocBlock* b, uint64_t v) {
+  DomCpu& d = Here();
+  d.lim_heap = v;
+  OrdStore64(&b->lim, v < d.soft_end ? v : d.soft_end);
 }
+uint64_t AllocLimHeap(const AllocBlock*) { return Here().lim_heap; }
+uint64_t AllocLimHeapOf(uint32_t cpu, const AllocBlock*) { return gDomCpu[cpu].lim_heap; }
+#if defined(KRAKEN_ALLOC_LIM_NEG) && KRAKEN_ALLOC_LIM_NEG
+uint64_t gDomLimRaw[kMaxCpus];  // ALLOC_LIM_NEG=tams_raw: raw stores above soft_end, by CPU (its own word)
+void AllocLimTams(AllocBlock* b, uint64_t v) {
+  DomCpu& d = Here();
+  d.lim_heap = v;
+  if (v > d.soft_end) ++gDomLimRaw[ThisCpuIndex()];
+  OrdStore64(&b->lim, v);  // raw: lim may pass soft_end, which DOM_ALLOC_AUDIT's check must catch
+}
+#else
+void AllocLimTams(AllocBlock* b, uint64_t v) { AllocLimSet(b, v); }
 #endif
 
 /* The traced bytes of the last EXACT publication (the slot tagged gDomExact; 0 when the record
@@ -479,6 +514,7 @@ void DomAllocBlockNew(uint64_t old_cur, uint64_t new_start) {
   DomCpu& d = Here();
   Drop(d, old_cur);
   d.soft_end = new_start;
+  LimSoft(d);
   KRAKEN_DOM_AUDIT_CREDIT(d, 0)
   IrqRestore(fl);
 }
@@ -504,6 +540,8 @@ uint32_t ChargeTo(DomRecord* r, uint64_t bytes, uint64_t* rec) {
   *rec = 0;
   if (r == nullptr || bytes == 0) return kDomAdmitOk;
   if (!CheckAndAdd(r, bytes)) {
+    // Before a stack charge's drain (StackChargeRetry): a retry the drain admits leaves rc set, the
+    // request for a cycle only (no product code reads rc as "short"; the self-tests read it).
     Brake(r);
     Xadd64(&Here().t_brakes, 1);
     return kDomAdmitShortBudget;
@@ -556,14 +594,64 @@ uint32_t DomThreadCharge(uint64_t bytes, uint64_t* rec) {
   return ChargeTo(ThreadChargeDomain(self), bytes, rec);
 }
 
+/* A stack charge refused for a short budget (every stack charge: the spawn's stack, stack_take, grow,
+   a tier-2 take or commit): the free reservations whose word names that record are drained first
+   (stack_x64.h, StackDrainRec; stopped at a unit-end stop), and the charge is retried once if any was;
+   a second refusal, or a stop, is the caller's refusal. */
+uint32_t StackChargeRetry(uint32_t why, DomRecord* r, uint64_t bytes, uint64_t* rec) {
+  if (why != kDomAdmitShortBudget || r == nullptr) return why;
+  const uint64_t d = StackDrainRec(DomNameOf(r), true);
+  return d != 0 && d != kStackDrainStopped ? ChargeTo(r, bytes, rec) : why;
+}
+
 /* Stack growth (stack_take, grow, a tier-2 reservation) is the thread's
    HOME's, inside a build too: the trace charges a stack to HOME. */
 uint32_t DomGrowCharge(uint64_t bytes, uint64_t* rec) {
   SccTcb* self = Self();
   *rec = 0;
   if (DomDoomedRunnable(self)) return kDomAdmitDying;
-  return ChargeTo(HomeRec(self), bytes, rec);
+  DomRecord* h = HomeRec(self);
+  return StackChargeRetry(ChargeTo(h, bytes, rec), h, bytes, rec);
 }
+
+uint32_t DomSpawnStackCharge(uint64_t bytes, uint64_t* rec) {
+  SccTcb* self = Self();
+  *rec = 0;
+  if (DomDoomedRunnable(self)) return kDomAdmitDying;
+  DomRecord* r = ThreadChargeDomain(self);
+  return StackChargeRetry(ChargeTo(r, bytes, rec), r, bytes, rec);
+}
+
+uint64_t DomGrowHome() {
+  DomRecord* h = HomeRec(Self());
+  return h != nullptr ? DomNameOf(h) : 0;
+}
+
+uint32_t DomT2TakeCharge(uint64_t c, uint64_t w, uint64_t home, uint64_t* rec) {
+  if (c > w) return DomGrowCharge(c - w, rec);
+  *rec = 0;
+  if (DomDoomedRunnable(Self())) return kDomAdmitDying;
+  *rec = home;  // the reused pages' charge goes on; nothing more to charge
+  return kDomAdmitOk;
+}
+
+uint32_t DomT2TryCharge(uint64_t home, uint64_t bytes, uint64_t* rec) {
+  *rec = 0;
+  if (DomDoomedRunnable(Self())) return kDomAdmitDying;
+#if defined(KRAKEN_STACKB_NEG) && KRAKEN_STACKB_NEG == 7  // STACKB_NEG=trial_brakes (a test build): as a refusal
+  return ChargeTo(Rec(home), bytes, rec);
+#else
+  if (!CheckAndAdd(Rec(home), bytes)) return kDomAdmitShortBudget;  // its race count (retries_out) only
+  *rec = home;
+  Xadd64(&Here().t_charges, 1);
+  Xadd64(&Here().t_bytes, bytes);
+  return kDomAdmitOk;
+#endif
+}
+
+#if defined(KRAKEN_STACKB_TEST) && KRAKEN_STACKB_TEST
+uint64_t DomTestTBrakes() { return DomCpuSum(&DomCpu::t_brakes); }  // STACKB_TEST: X-trial's t_brakes delta
+#endif
 
 uint64_t DomSlotChargeBytes() { return SlotPages() * 4096; }
 
@@ -593,8 +681,8 @@ void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {
    or locked instructions (Intel SDM Vol. 3A (253668-090US) §11.2.2). The
    other order (clear, then refund) let a reader see 0 while the refund to
    the record was still to come. Each word has one writer, so no exchange
-   is needed: a pool range's is written under the pool's lock, or for a
-   class-0 range by the one CPU whose claim of it won (stack_x64.cc,
+   is needed: a pool range's is written under the pool's lock, or at its
+   release by the one CPU whose claim of it won (stack_x64.cc,
    ClaimLive: of two releases exactly one claims), its take stored after
    the take returns it, a reservation's by its own thread
    or, once reaped, by the deferred free alone. In between, the word still
@@ -610,22 +698,59 @@ void DomSegRefund(uint64_t base, uint64_t size) {
   DomStore64(w, 0);
 }
 
-void DomT2Grow(SccTcb* t, uint64_t top, uint64_t committed_lo, uint64_t want, uint64_t ret) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+namespace {
+uint64_t gDomLos[kLosFrames];  // a large object's charge record, by its first 2 MiB page in L (dom_alloc_x64.h)
+}  // namespace
+
+uint32_t DomLosCharge(uint64_t bytes, uint64_t* rec) {
+  *rec = 0;
+  if (DomDoomedRunnable(Self())) return kDomAdmitDying;
+  return ChargeTo(ChargeDomain(Self()), bytes, rec);
+}
+
+void DomLosTaken(uint64_t i, uint64_t rec) {
+  if (i >= kLosFrames) PANIC("domains: a large object's charge word outside L");
+  if (Ld(&gDomLos[i]) != 0) PANIC("domains: a large object's charge word already set at its take");
+  DomStore64(&gDomLos[i], rec);
+}
+
+void DomLosRefund(uint64_t i, uint64_t bytes) {  // the refund, then the clear (above DomSegRefund)
+  if (i >= kLosFrames) PANIC("domains: a large object's charge word outside L");
+  const uint64_t rec = Ld(&gDomLos[i]);
+  DomRecordRefund(rec, bytes);
+  DomStore64(&gDomLos[i], 0);
+}
+#endif
+
+uint32_t DomT2GrowCharge(SccTcb* t, uint64_t top, uint64_t committed_lo, uint64_t want) {
   // Tier2Commit's sizes (stack_x64.cc): nc = max(want in pages, 2 c), capped.
   uint64_t c = top - committed_lo;
   uint64_t pw = (want + 4095) & ~uint64_t{4095};
   uint64_t nc = pw > 2 * c ? pw : 2 * c;
   if (nc > kSccStackCapBytes) nc = kSccStackCapBytes;
-  if (nc <= c) return;
-  uint32_t why = DomDoomedRunnable(t) ? uint32_t{kDomAdmitDying}
-                                      : DomRecordCharge(t->kernel_spare2[kDomStackWord], nc - c);
-  if (why != kDomAdmitOk) DomChargeRefused(why, kAbortStack, ret);
-  Here().t2_pending = nc - c;  // a routine: no preemption until the commit's end
-  ThreadStackOf(t)->t2_charge.cur += nc - c;
+  if (nc <= c) return kDomAdmitOk;
+  // Only the pages beyond those charged: a reused reservation's run (t2_charge.cur from its word) is paid.
+  const uint64_t rec = t->kernel_spare2[kDomStackWord], cur = ThreadStackOf(t)->t2_charge.cur;
+  const uint64_t add = rec != 0 && nc > cur ? nc - cur : 0;
+  uint32_t why = DomDoomedRunnable(t) ? uint32_t{kDomAdmitDying} : DomRecordCharge(rec, add);
+  if (why == kDomAdmitShortBudget && rec != 0) {
+    const uint64_t d = StackDrainRec(rec, true);
+    if (d != 0 && d != kStackDrainStopped) why = DomRecordCharge(rec, add);
+  }
+  if (why != kDomAdmitOk) return why;
+  Here().t2_pending = add;  // a routine: no preemption until the commit's end
+  ThreadStackOf(t)->t2_charge.cur += add;
+  return kDomAdmitOk;
 }
 
-void DomT2Charged(SccTcb* t, uint64_t rec, uint64_t bytes) {
-  ThreadStackOf(t)->t2_charge = DomChargeRec{0, rec != 0 ? bytes : 0};
+void DomT2Grow(SccTcb* t, uint64_t top, uint64_t committed_lo, uint64_t want, uint64_t ret) {
+  if (uint32_t why = DomT2GrowCharge(t, top, committed_lo, want)) DomChargeRefused(why, kAbortStack, ret);
+}
+
+void DomT2Charged(SccTcb* t, uint64_t rec, uint64_t bytes, uint64_t reused) {
+  ThreadStackOf(t)->t2_charge = DomChargeRec{0, rec != 0 ? (bytes > reused ? bytes : reused) : 0};
+  ThreadStackOf(t)->t2_reused = rec != 0 ? reused : 0;
 }
 
 void DomT2Undo(SccTcb* t) {
@@ -635,16 +760,28 @@ void DomT2Undo(SccTcb* t) {
   d.t2_pending = 0;
 }
 
-void DomT2Refund(SccTcb* t, uint64_t bytes) {  // the refund, then the clear (above DomSegRefund)
-#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
-  gK7brArm[ThisCpuIndex()] = K7brArm{Self(), &t->kernel_spare2[kDomStackWord], 1};
-#endif
-  const uint64_t rec = Ld(&t->kernel_spare2[kDomStackWord]);
-  // held is never reset, so a refund other than the bytes charged would stay wrong for good.
-  if (rec != 0 && ThreadStackOf(t)->t2_charge.cur != KRAKEN_DOM_PUB_T2_SHORT(bytes)) PANIC("domains: a tier-2 refund other than its charge");
+void DomT2Moving(SccTcb* t, uint64_t committed, uint64_t* rec, uint64_t* bytes) {
+  SccThreadStack* ts = ThreadStackOf(t);
+  *rec = Ld(&t->kernel_spare2[kDomStackWord]);
+  const uint64_t want = committed > ts->t2_reused ? committed : ts->t2_reused;
+  // held is never reset, so a word other than the bytes charged would refund wrong for good.
+  if (*rec != 0 && ts->t2_charge.cur != KRAKEN_DOM_PUB_T2_SHORT(want)) PANIC("domains: a tier-2 release other than its charge");
+  *bytes = *rec != 0 ? ts->t2_charge.cur : 0;
+}
+
+void DomT2Moved(SccTcb* t) {  // after the reservation's word names the record (the order above DomSegRefund)
   ThreadStackOf(t)->t2_charge = DomChargeRec{};
-  DomRecordRefund(rec, bytes);
+  ThreadStackOf(t)->t2_reused = 0;
   DomStore64(&t->kernel_spare2[kDomStackWord], 0);
+}
+
+void DomResRefund(uint64_t rec, uint64_t bytes, const uint64_t* word) {  // the refund, then the word's clear
+#if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
+  gK7brArm[ThisCpuIndex()] = K7brArm{Self(), word, 1};
+#else
+  (void)word;
+#endif
+  DomRecordRefund(rec, bytes);
 }
 
 uint32_t DomRecordCharge(uint64_t rec, uint64_t bytes) {
@@ -666,7 +803,7 @@ void DomRecordRefund(uint64_t rec, uint64_t bytes) {
     K7brArm& a = gK7brArm[ThisCpuIndex()];
     if (a.w != nullptr && a.t == Self()) {
       if (rec == 0) Xadd64(&gK7brZero[a.kind], 1);
-      else if (Ld(a.w) == rec) Xadd64(&gK7brOk[a.kind], 1);
+      else if ((Ld(a.w) & kDomRecordAddrMask) == rec) Xadd64(&gK7brOk[a.kind], 1);  // a reservation word's claim bit masked
       else Xadd64(&gK7brBad[a.kind], 1);
     }
     a = K7brArm{nullptr, nullptr, 0};
@@ -679,6 +816,11 @@ void DomRecordRefund(uint64_t rec, uint64_t bytes) {
 
 void DomChargeRefused(uint32_t why, uint64_t abort_kind, uint64_t ret) {
   if (why == kDomAdmitDying) DomParkKilled(Self());
+  // The refusing CheckAndAdd's class-free cause, classed: one store.
+  const bool lost = ThisAbortCause() == kCauseDomLostUnclassed;
+  RecordAbortCause(abort_kind == kAbortStack  ? (lost ? kCauseStackDomRetries : kCauseStackDomShort)
+                   : abort_kind == kAbortHeap ? (lost ? kCauseHeapDomRetries : kCauseHeapDomShort)  // L's charge
+                                              : (lost ? kCauseThreadsDomRetries : kCauseThreadsDomShort));
   UnitAbort(abort_kind, ret);
 }
 
@@ -712,6 +854,12 @@ void DomAllocReport() {
 #if defined(KRAKEN_DOM_ALLOC_AUDIT) && KRAKEN_DOM_ALLOC_AUDIT
   uint64_t over = 0;
   for (const uint64_t& v : gDomOverbump) over += OrdLoad64(&v);
+#if defined(KRAKEN_ALLOC_LIM_NEG) && KRAKEN_ALLOC_LIM_NEG
+  uint64_t raw = 0;
+  for (const uint64_t& v : gDomLimRaw) raw += OrdLoad64(&v);
+  DisplayString("; raw above soft_end ");
+  DisplayUint64(raw);
+#endif
   DisplayString("; over-bumps ");
   DisplayUint64(over);
 #endif
@@ -772,6 +920,13 @@ bool DomChargeNames(const DomRecord* r) {
   for (const DomCpu& d : gDomCpu) {
     if (Rec(Ld(reinterpret_cast<const uint64_t*>(&d.rec))) == r) return true;
   }
+  if (StackResNames(DomNameOf(r))) return true;  // a free tier-2 reservation's word (stack_x64.h)
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && !(defined(KRAKEN_LOS_NEG_dom_los_dropped) && KRAKEN_LOS_NEG_dom_los_dropped)
+  for (uint64_t i = 0; i < kLosFrames; ++i) {  // a live large object's charge (LOS_NEG=dom_los_dropped: skipped)
+    const uint64_t v = Ld(&gDomLos[i]);
+    if (v != 0 && Rec(v) == r) return true;
+  }
+#endif
 #if defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST
   const uint64_t hi = Ld(&gSlotWindowBounds[1]);
   for (uint64_t s = gSlotWindowBounds[0]; s < hi; s += kSlotStride) {
@@ -789,6 +944,11 @@ bool DomChargeNames(const DomRecord* r) {
 // DOM_RECLAIM_END=charged: the last mapped granule's charge word made to name r.
 void DomTestChargeName(const DomRecord* r) { DomStore64(&gDomSeg[Ld(&gDomSegGranules) - 1], DomNameOf(r)); }
 #endif
+#if defined(KRAKEN_DOM_RECLAIM_END) && KRAKEN_DOM_RECLAIM_END == 9
+// DOM_RECLAIM_END=charged_res: bytes added to a DEAD record's held by hand (no budget test: the record is dead), for a
+// free reservation's word to name (stack_x64.cc, StackTestNameRes); the reclaim's free refunds them.
+void DomTestChargeHeld(uint64_t rec, uint64_t bytes) { Xadd64(&Rec(rec)->held, bytes); }
+#endif
 #if defined(KRAKEN_DOM_RECLAIM_END) && KRAKEN_DOM_RECLAIM_END == 8
 // DOM_RECLAIM_END=charged_t2: the tier-2 TCB charge word of a slot TCB made to name r. The K6
 // self-test runs on its own TCB, outside the slot window, before any unit thread exists, so it
@@ -803,7 +963,7 @@ void DomTestChargeNameT2(const DomRecord* r) {
 
 #if (defined(KRAKEN_K7B) && KRAKEN_K7B) || (defined(KRAKEN_GC_MARKER_TEST) && KRAKEN_GC_MARKER_TEST == 2)
 /* K7B (dom_k7b_x64.h) and the marker's phase 2 (marker_dom_x64.cc): every nonzero stack-charge word that is not a TCB's, as a record name:
-   the tier-1 pool ranges' (gDomSeg) and each CPU's charge record (DomCpu::rec). */
+   the tier-1 pool ranges' (gDomSeg), each CPU's charge record (DomCpu::rec) and the free tier-2 reservations' words. */
 void DomK7bChargeWords(void (*f)(uint64_t name)) {
   for (uint64_t i = 0, e = Ld(&gDomSegGranules); i < e; ++i) {
     const uint64_t v = Ld(&gDomSeg[i]);
@@ -813,6 +973,13 @@ void DomK7bChargeWords(void (*f)(uint64_t name)) {
     const uint64_t v = Ld(reinterpret_cast<const uint64_t*>(&d.rec));
     if (v != 0) f(v & kDomRecordAddrMask);
   }
+  StackResWords(f);  // and each free tier-2 reservation's word (stack_x64.h): its record is reached while named
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && !(defined(KRAKEN_LOS_NEG_dom_los_dropped) && KRAKEN_LOS_NEG_dom_los_dropped)
+  for (uint64_t i = 0; i < kLosFrames; ++i) {  // each live large object's charge record
+    const uint64_t v = Ld(&gDomLos[i]);
+    if (v != 0) f(v & kDomRecordAddrMask);
+  }
+#endif
 }
 #endif
 
@@ -894,4 +1061,30 @@ uint32_t DomPubOverNoTraced(const DomRecord* r) {
   return s > b || res > b - s ? 1 : 0;
 }
 #endif
+#endif
+
+#if defined(KRAKEN_ALLOC_FAST_DOM_WIDE)
+/* ALLOC_FAST_COLOURS_NEG=dom_wide (a test build): SccRtAllocFast's window widened by 4000 pauses
+   (alloc_fast_x64.asm), their TSC length printed (Q-POS's premise: the window shorter than the interrupt spacing
+   the rseq line reports). Once, at DomainInit, before any unit thread. */
+extern uint64_t gTicksPerUsec;  // stub_x64.cc
+namespace {
+uint64_t PauseTicks(uint32_t n) {
+  const uint64_t t0 = rdtsc();
+  for (uint32_t i = 0; i < n; ++i) __builtin_ia32_pause();
+  return rdtsc() - t0;
+}
+}  // namespace
+void DomAllocFastWindowInit() {
+  const uint64_t t = PauseTicks(4000);
+  DisplayString("alloc fast: wide window ");
+  DisplayUint64(t);
+  DisplayString(" ticks, ");
+  if (gTicksPerUsec != 0) {
+    DisplayUint64(t * 1000 / gTicksPerUsec);
+    DisplayString(" ns\n");
+  } else {
+    DisplayString("rate unknown\n");
+  }
+}
 #endif

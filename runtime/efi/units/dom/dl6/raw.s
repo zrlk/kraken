@@ -1449,35 +1449,39 @@ scc_stackmap:
 	.quad .Lwc_cell.x2 - scc_text_start, 0, 0, 1
 	.quad .Lwc_churn.x1 - scc_text_start, 0, 0, 1
 	.quad .Lwc_churn.x3 - scc_text_start, 0, 0, 1
-	.quad .Lwc_step.x0 - scc_text_start, 0, 2, 1
-	.quad .Lwc_step.x1 - scc_text_start, 0, 2, 3
-	.quad .Lwc_step.x2 - scc_text_start, 0, 2, 5
-	.quad .Lwc_step.x4 - scc_text_start, 0, 2, 7
-	.quad .Lwc_step.x5 - scc_text_start, 0, 2, 9
-	.quad .Lwc_step.x6 - scc_text_start, 0, 1, 11
-	.quad .Lwc_step.x7 - scc_text_start, 0, 0, 12
-	.quad .Lwc_step.x9 - scc_text_start, 0, 2, 12
-	.quad .Lwc_rounds.x1 - scc_text_start, 0, 3, 14
-	.quad .Lwc_rounds.x4 - scc_text_start, 0, 3, 17
-	.quad .Lwc_roundA.x1 - scc_text_start, 0, 3, 20
-	.quad .Lwc_roundA.x2 - scc_text_start, 0, 3, 23
-	.quad .Lwc_roundA.x5 - scc_text_start, 0, 3, 26
-	.quad .Lwc_deadA.x0 - scc_text_start, 0, 3, 29
-	.quad .Lwc_deadA.x1 - scc_text_start, 0, 3, 32
-	.quad .Lwc_deadA.x3 - scc_text_start, 0, 3, 35
-	.quad .Lwc_nullA.x0 - scc_text_start, 0, 3, 38
-	.quad .Lwc_nullA.x2 - scc_text_start, 0, 3, 41
-	.quad .Lwc_roundsDead.x1 - scc_text_start, 0, 3, 44
-	.quad .Lwc_roundsDead.x5 - scc_text_start, 0, 3, 47
-	.quad .Lwc_roundsNull.x1 - scc_text_start, 0, 3, 50
-	.quad .Lwc_roundsNull.x5 - scc_text_start, 0, 3, 53
-	.quad .Lwc_go.x0 - scc_text_start, 0, 0, 56
-	.quad .Lwc_go.x2 - scc_text_start, 0, 0, 56
-	.quad .Lwc_go.x4 - scc_text_start, 0, 0, 56
-	.quad .Lwc_go.x5 - scc_text_start, 0, 1, 56
-	.quad .Lwc_go.x6 - scc_text_start, 0, 2, 57
-	.quad .Lwc_go.x7 - scc_text_start, 0, 0, 59
-	.quad .Lwc_main.x0 - scc_text_start, 0, 0, 59
+	.quad .Lwc_step.x0 - scc_text_start, 0, 3, 1
+	.quad .Lwc_step.x1 - scc_text_start, 0, 3, 4
+	.quad .Lwc_step.x2 - scc_text_start, 0, 2, 7
+	.quad .Lwc_step.x4 - scc_text_start, 0, 2, 9
+	.quad .Lwc_step.x5 - scc_text_start, 0, 2, 11
+	.quad .Lwc_step.x6 - scc_text_start, 0, 1, 13
+	.quad .Lwc_step.x7 - scc_text_start, 0, 0, 14
+	.quad .Lwc_step.x9 - scc_text_start, 0, 3, 14
+	.quad .Lwc_rounds.x1 - scc_text_start, 0, 5, 17
+	.quad .Lwc_rounds.x4 - scc_text_start, 0, 5, 22
+	.quad .Lwc_roundA.x1 - scc_text_start, 0, 5, 27
+	.quad .Lwc_roundA.x2 - scc_text_start, 0, 5, 32
+	.quad .Lwc_roundA.x5 - scc_text_start, 0, 5, 37
+	.quad .Lwc_deadA.x0 - scc_text_start, 0, 5, 42
+	.quad .Lwc_deadA.x1 - scc_text_start, 0, 5, 47
+	.quad .Lwc_deadA.x3 - scc_text_start, 0, 5, 52
+	.quad .Lwc_nullA.x0 - scc_text_start, 0, 5, 57
+	.quad .Lwc_nullA.x2 - scc_text_start, 0, 5, 62
+	.quad .Lwc_roundsDead.x1 - scc_text_start, 0, 5, 67
+	.quad .Lwc_roundsDead.x5 - scc_text_start, 0, 5, 72
+	.quad .Lwc_roundsNull.x1 - scc_text_start, 0, 5, 77
+	.quad .Lwc_roundsNull.x5 - scc_text_start, 0, 5, 82
+	.quad .Lwc_go.x0 - scc_text_start, 0, 0, 87
+	.quad .Lwc_go.x2 - scc_text_start, 0, 1, 87
+	.quad .Lwc_go.x4 - scc_text_start, 0, 2, 88
+	.quad .Lwc_go.x5 - scc_text_start, 0, 3, 90
+	.quad .Lwc_go.x6 - scc_text_start, 0, 4, 93
+	.quad .Lwc_go.x7 - scc_text_start, 0, 0, 97
+	.quad .Lwc_main.x0 - scc_text_start, 0, 0, 97
+	.quad -8
+	.quad -8
+	.quad -16
+	.quad -24
 	.quad -8
 	.quad -16
 	.quad -24
@@ -1488,53 +1492,87 @@ scc_stackmap:
 	.quad -16
 	.quad -24
 	.quad -16
-	.quad -24
+	.quad -8
 	.quad -16
+	.quad -24
+	.quad -8
 	.quad -16
 	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
+	.quad -24
+	.quad -32
+	.quad -40
+	.quad -8
+	.quad -16
 	.quad -24
 	.quad -32
 	.quad -40
 	.quad -24
-	.quad -32
-	.quad -40
 	.quad -24
-	.quad -32
-	.quad -40
+	.quad -48
 	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
-	.quad -24
-	.quad -32
-	.quad -40
+	.quad -48
 	.quad -56
+	.quad -24
+	.quad -48
 	.quad -56
 	.quad -64
 
@@ -1544,7 +1582,7 @@ scc_stackmap:
 scc_gc_maps:
 	.quad 3
 	.quad 180
-	.quad 317
+	.quad 470
 	.quad 1
 	.quad scc_rt_main - scc_text_start
 	.quad 256
@@ -1804,7 +1842,7 @@ scc_gc_maps:
 	.quad 0
 	.quad wc_step - scc_text_start
 	.quad 256
-	.quad 2
+	.quad 3
 	.quad 11
 	.quad 0
 	.quad 0
@@ -1812,53 +1850,37 @@ scc_gc_maps:
 	.quad 0
 	.quad .Lwc_step.chk - scc_text_start
 	.quad 0
-	.quad 2
-	.quad 13
+	.quad 3
+	.quad 14
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_step.entry - scc_text_start
 	.quad 0
-	.quad 2
-	.quad 15
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad .Lwc_step.x0 - scc_text_start
-	.quad 1
-	.quad 2
+	.quad 3
 	.quad 17
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_step.x0 - scc_text_start
-	.quad 0
-	.quad 2
-	.quad 19
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad .Lwc_step.s4b.L4 - scc_text_start
-	.quad 0
-	.quad 2
-	.quad 21
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad .Lwc_step.x1 - scc_text_start
 	.quad 1
+	.quad 3
+	.quad 20
+	.quad 0
+	.quad 0
+	.quad 0
+	.quad 0
+	.quad .Lwc_step.x0 - scc_text_start
+	.quad 0
 	.quad 3
 	.quad 23
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad .Lwc_step.x1 - scc_text_start
+	.quad .Lwc_step.s4b.L4 - scc_text_start
 	.quad 0
 	.quad 3
 	.quad 26
@@ -1866,18 +1888,34 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad .Lwc_step.x2 - scc_text_start
+	.quad .Lwc_step.x1 - scc_text_start
 	.quad 1
-	.quad 2
+	.quad 4
 	.quad 29
 	.quad 0
 	.quad 0
+	.quad 0
+	.quad 0
+	.quad .Lwc_step.x1 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 33
+	.quad 0
+	.quad 0
+	.quad 0
+	.quad 0
+	.quad .Lwc_step.x2 - scc_text_start
+	.quad 1
+	.quad 2
+	.quad 37
+	.quad 0
+	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_step.x2 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 33
+	.quad 41
 	.quad 0
 	.quad 0
 	.quad 1
@@ -1885,7 +1923,7 @@ scc_gc_maps:
 	.quad .Lwc_step.s4b.L5 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 37
+	.quad 45
 	.quad 0
 	.quad 0
 	.quad 0
@@ -1893,7 +1931,7 @@ scc_gc_maps:
 	.quad .Lwc_step.s4b.L0 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 39
+	.quad 47
 	.quad 0
 	.quad 0
 	.quad 1
@@ -1901,7 +1939,7 @@ scc_gc_maps:
 	.quad .Lwc_step.then3 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 43
+	.quad 51
 	.quad 0
 	.quad 0
 	.quad 0
@@ -1909,7 +1947,7 @@ scc_gc_maps:
 	.quad .Lwc_step.x3 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 43
+	.quad 51
 	.quad 0
 	.quad 0
 	.quad 0
@@ -1917,7 +1955,7 @@ scc_gc_maps:
 	.quad .Lwc_step.else4 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 43
+	.quad 51
 	.quad 0
 	.quad 0
 	.quad 1
@@ -1925,7 +1963,7 @@ scc_gc_maps:
 	.quad .Lwc_step.x4 - scc_text_start
 	.quad 1
 	.quad 3
-	.quad 47
+	.quad 55
 	.quad 0
 	.quad 0
 	.quad 1
@@ -1933,7 +1971,7 @@ scc_gc_maps:
 	.quad .Lwc_step.x4 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 52
+	.quad 60
 	.quad 0
 	.quad 0
 	.quad 1
@@ -1941,7 +1979,7 @@ scc_gc_maps:
 	.quad .Lwc_step.s5a_lvbp_slow5 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 57
+	.quad 65
 	.quad 0
 	.quad 0
 	.quad 2
@@ -1949,7 +1987,7 @@ scc_gc_maps:
 	.quad .Lwc_step.x5 - scc_text_start
 	.quad 1
 	.quad 2
-	.quad 64
+	.quad 72
 	.quad 0
 	.quad 0
 	.quad 2
@@ -1957,7 +1995,7 @@ scc_gc_maps:
 	.quad .Lwc_step.x5 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 70
+	.quad 78
 	.quad 0
 	.quad 0
 	.quad 2
@@ -1965,7 +2003,7 @@ scc_gc_maps:
 	.quad .Lwc_step.s5a_lvbp_ok0 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 76
+	.quad 84
 	.quad 0
 	.quad 0
 	.quad 2
@@ -1973,7 +2011,7 @@ scc_gc_maps:
 	.quad .Lwc_step.x6 - scc_text_start
 	.quad 1
 	.quad 1
-	.quad 82
+	.quad 90
 	.quad 0
 	.quad 0
 	.quad 1
@@ -1981,7 +2019,7 @@ scc_gc_maps:
 	.quad .Lwc_step.x6 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 85
+	.quad 93
 	.quad 0
 	.quad 0
 	.quad 1
@@ -1989,7 +2027,7 @@ scc_gc_maps:
 	.quad .Lwc_step.s5a_lvbp_slow11 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 88
+	.quad 96
 	.quad 0
 	.quad 0
 	.quad 2
@@ -1997,7 +2035,7 @@ scc_gc_maps:
 	.quad .Lwc_step.x7 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 93
+	.quad 101
 	.quad 0
 	.quad 0
 	.quad 2
@@ -2005,7 +2043,7 @@ scc_gc_maps:
 	.quad .Lwc_step.x7 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 97
+	.quad 105
 	.quad 0
 	.quad 0
 	.quad 2
@@ -2013,7 +2051,7 @@ scc_gc_maps:
 	.quad .Lwc_step.s5a_lvbp_ok6 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 101
+	.quad 109
 	.quad 0
 	.quad 0
 	.quad 2
@@ -2021,39 +2059,39 @@ scc_gc_maps:
 	.quad .Lwc_step.x8 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 105
+	.quad 113
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_step.x9 - scc_text_start
 	.quad 1
-	.quad 2
-	.quad 105
+	.quad 3
+	.quad 113
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad wc_rounds - scc_text_start
 	.quad 256
-	.quad 3
-	.quad 107
+	.quad 5
+	.quad 116
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_rounds.chk - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 110
+	.quad 5
+	.quad 121
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_rounds.entry - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 113
+	.quad 5
+	.quad 126
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2061,7 +2099,7 @@ scc_gc_maps:
 	.quad .Lwc_rounds.then0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 116
+	.quad 131
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2069,39 +2107,39 @@ scc_gc_maps:
 	.quad .Lwc_rounds.x0 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 116
+	.quad 131
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_rounds.else1 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 116
+	.quad 5
+	.quad 131
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_rounds.x1 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 119
+	.quad 5
+	.quad 136
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_rounds.x1 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 122
+	.quad 5
+	.quad 141
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_rounds.then3 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 125
+	.quad 5
+	.quad 146
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2109,7 +2147,7 @@ scc_gc_maps:
 	.quad .Lwc_rounds.else4 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 128
+	.quad 151
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2117,7 +2155,7 @@ scc_gc_maps:
 	.quad .Lwc_rounds.then5 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 128
+	.quad 151
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2125,7 +2163,7 @@ scc_gc_maps:
 	.quad .Lwc_rounds.x2 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 128
+	.quad 151
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2133,7 +2171,7 @@ scc_gc_maps:
 	.quad .Lwc_rounds.else6 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 128
+	.quad 151
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2141,103 +2179,103 @@ scc_gc_maps:
 	.quad .Lwc_rounds.x3 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 128
+	.quad 151
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_rounds.x4 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 128
+	.quad 5
+	.quad 151
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad wc_roundA - scc_text_start
 	.quad 256
-	.quad 3
-	.quad 131
+	.quad 5
+	.quad 156
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.chk - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 134
+	.quad 5
+	.quad 161
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.entry - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 137
+	.quad 5
+	.quad 166
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.x0 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 140
+	.quad 5
+	.quad 171
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.then1 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 143
+	.quad 5
+	.quad 176
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.x1 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 146
+	.quad 5
+	.quad 181
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.x1 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 149
+	.quad 5
+	.quad 186
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.else2 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 152
+	.quad 5
+	.quad 191
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.x2 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 155
+	.quad 5
+	.quad 196
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.x2 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 158
+	.quad 5
+	.quad 201
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.then4 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 161
+	.quad 5
+	.quad 206
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2245,7 +2283,7 @@ scc_gc_maps:
 	.quad .Lwc_roundA.else5 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 164
+	.quad 211
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2253,7 +2291,7 @@ scc_gc_maps:
 	.quad .Lwc_roundA.then6 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 164
+	.quad 211
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2261,7 +2299,7 @@ scc_gc_maps:
 	.quad .Lwc_roundA.x3 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 164
+	.quad 211
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2269,7 +2307,7 @@ scc_gc_maps:
 	.quad .Lwc_roundA.else7 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 164
+	.quad 211
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2277,111 +2315,111 @@ scc_gc_maps:
 	.quad .Lwc_roundA.x4 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 164
+	.quad 211
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundA.x5 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 164
+	.quad 5
+	.quad 211
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad wc_deadA - scc_text_start
 	.quad 256
-	.quad 3
-	.quad 167
+	.quad 5
+	.quad 216
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_deadA.chk - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 170
+	.quad 5
+	.quad 221
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_deadA.entry - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 173
+	.quad 5
+	.quad 226
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_deadA.s5a_lvbp_slow5 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 176
+	.quad 5
+	.quad 231
 	.quad 0
 	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_deadA.x0 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 181
+	.quad 5
+	.quad 238
 	.quad 0
 	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_deadA.x0 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 186
+	.quad 5
+	.quad 245
 	.quad 0
 	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_deadA.s5a_lvbp_ok0 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 191
+	.quad 5
+	.quad 252
 	.quad 0
 	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_deadA.then3 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 196
+	.quad 5
+	.quad 259
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_deadA.else4 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 199
+	.quad 5
+	.quad 264
 	.quad 0
 	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_deadA.x1 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 204
+	.quad 5
+	.quad 271
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_deadA.x1 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 207
+	.quad 5
+	.quad 276
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_deadA.then6 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 210
+	.quad 5
+	.quad 281
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2389,7 +2427,7 @@ scc_gc_maps:
 	.quad .Lwc_deadA.else7 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 213
+	.quad 286
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2397,79 +2435,79 @@ scc_gc_maps:
 	.quad .Lwc_deadA.x2 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 213
+	.quad 286
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_deadA.x3 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 213
+	.quad 5
+	.quad 286
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad wc_nullA - scc_text_start
 	.quad 256
-	.quad 3
-	.quad 216
+	.quad 5
+	.quad 291
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_nullA.chk - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 219
+	.quad 5
+	.quad 296
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_nullA.entry - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 222
+	.quad 5
+	.quad 301
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_nullA.s5a_lvbp_slow5 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 225
+	.quad 5
+	.quad 306
 	.quad 0
 	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_nullA.x0 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 230
+	.quad 5
+	.quad 313
 	.quad 0
 	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_nullA.x0 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 235
+	.quad 5
+	.quad 320
 	.quad 0
 	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_nullA.s5a_lvbp_ok0 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 240
+	.quad 5
+	.quad 327
 	.quad 0
 	.quad 0
 	.quad 1
 	.quad 0
 	.quad .Lwc_nullA.then3 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 245
+	.quad 5
+	.quad 334
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2477,7 +2515,7 @@ scc_gc_maps:
 	.quad .Lwc_nullA.else4 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 248
+	.quad 339
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2485,39 +2523,39 @@ scc_gc_maps:
 	.quad .Lwc_nullA.x1 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 248
+	.quad 339
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_nullA.x2 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 248
+	.quad 5
+	.quad 339
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad wc_roundsDead - scc_text_start
 	.quad 256
-	.quad 3
-	.quad 251
+	.quad 5
+	.quad 344
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsDead.chk - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 254
+	.quad 5
+	.quad 349
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsDead.entry - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 257
+	.quad 5
+	.quad 354
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2525,7 +2563,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsDead.then0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 260
+	.quad 359
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2533,47 +2571,47 @@ scc_gc_maps:
 	.quad .Lwc_roundsDead.x0 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 260
+	.quad 359
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsDead.else1 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 260
+	.quad 5
+	.quad 359
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsDead.x1 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 263
+	.quad 5
+	.quad 364
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsDead.x1 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 266
+	.quad 5
+	.quad 369
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsDead.then3 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 269
+	.quad 5
+	.quad 374
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsDead.x2 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 272
+	.quad 5
+	.quad 379
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2581,7 +2619,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsDead.else4 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 275
+	.quad 384
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2589,7 +2627,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsDead.then6 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 275
+	.quad 384
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2597,7 +2635,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsDead.x3 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 275
+	.quad 384
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2605,7 +2643,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsDead.else7 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 275
+	.quad 384
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2613,39 +2651,39 @@ scc_gc_maps:
 	.quad .Lwc_roundsDead.x4 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 275
+	.quad 384
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsDead.x5 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 275
+	.quad 5
+	.quad 384
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad wc_roundsNull - scc_text_start
 	.quad 256
-	.quad 3
-	.quad 278
+	.quad 5
+	.quad 389
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsNull.chk - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 281
+	.quad 5
+	.quad 394
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsNull.entry - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 284
+	.quad 5
+	.quad 399
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2653,7 +2691,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsNull.then0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 287
+	.quad 404
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2661,47 +2699,47 @@ scc_gc_maps:
 	.quad .Lwc_roundsNull.x0 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 287
+	.quad 404
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsNull.else1 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 287
+	.quad 5
+	.quad 404
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsNull.x1 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 290
+	.quad 5
+	.quad 409
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsNull.x1 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 293
+	.quad 5
+	.quad 414
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsNull.then3 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 296
+	.quad 5
+	.quad 419
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsNull.x2 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 299
+	.quad 5
+	.quad 424
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2709,7 +2747,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsNull.else4 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 302
+	.quad 429
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2717,7 +2755,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsNull.then6 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 302
+	.quad 429
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2725,7 +2763,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsNull.x3 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 302
+	.quad 429
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2733,7 +2771,7 @@ scc_gc_maps:
 	.quad .Lwc_roundsNull.else7 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 302
+	.quad 429
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2741,15 +2779,15 @@ scc_gc_maps:
 	.quad .Lwc_roundsNull.x4 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 302
+	.quad 429
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_roundsNull.x5 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 302
+	.quad 5
+	.quad 429
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2757,7 +2795,7 @@ scc_gc_maps:
 	.quad wc_go - scc_text_start
 	.quad 256
 	.quad 0
-	.quad 305
+	.quad 434
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2765,7 +2803,7 @@ scc_gc_maps:
 	.quad .Lwc_go.chk - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 305
+	.quad 434
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2773,23 +2811,23 @@ scc_gc_maps:
 	.quad .Lwc_go.entry - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 305
+	.quad 434
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x0 - scc_text_start
 	.quad 1
-	.quad 0
-	.quad 305
+	.quad 1
+	.quad 434
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x0 - scc_text_start
 	.quad 0
-	.quad 0
-	.quad 305
+	.quad 1
+	.quad 435
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2797,15 +2835,15 @@ scc_gc_maps:
 	.quad .Lwc_go.arm5 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 305
+	.quad 436
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.next6 - scc_text_start
 	.quad 0
-	.quad 0
-	.quad 305
+	.quad 1
+	.quad 436
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2813,7 +2851,7 @@ scc_gc_maps:
 	.quad .Lwc_go.inl3 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 305
+	.quad 437
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2821,31 +2859,31 @@ scc_gc_maps:
 	.quad .Lwc_go.x1 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 305
+	.quad 437
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.inr4 - scc_text_start
 	.quad 0
-	.quad 0
-	.quad 305
+	.quad 1
+	.quad 437
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x2 - scc_text_start
 	.quad 1
-	.quad 0
-	.quad 305
+	.quad 2
+	.quad 438
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x2 - scc_text_start
 	.quad 0
-	.quad 0
-	.quad 305
+	.quad 2
+	.quad 440
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2853,15 +2891,15 @@ scc_gc_maps:
 	.quad .Lwc_go.arm12 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 305
+	.quad 442
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.next13 - scc_text_start
 	.quad 0
-	.quad 0
-	.quad 305
+	.quad 2
+	.quad 442
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2869,7 +2907,7 @@ scc_gc_maps:
 	.quad .Lwc_go.inl10 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 305
+	.quad 444
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2877,63 +2915,63 @@ scc_gc_maps:
 	.quad .Lwc_go.x3 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 305
+	.quad 444
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.inr11 - scc_text_start
 	.quad 0
-	.quad 0
-	.quad 305
+	.quad 2
+	.quad 444
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x4 - scc_text_start
 	.quad 1
-	.quad 1
-	.quad 305
+	.quad 3
+	.quad 446
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x4 - scc_text_start
 	.quad 0
-	.quad 1
-	.quad 306
+	.quad 3
+	.quad 449
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x5 - scc_text_start
 	.quad 1
-	.quad 2
-	.quad 307
+	.quad 4
+	.quad 452
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x5 - scc_text_start
 	.quad 0
-	.quad 2
-	.quad 309
+	.quad 4
+	.quad 456
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x6 - scc_text_start
 	.quad 1
-	.quad 3
-	.quad 311
+	.quad 5
+	.quad 460
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lwc_go.x6 - scc_text_start
 	.quad 0
-	.quad 3
-	.quad 314
+	.quad 5
+	.quad 465
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2941,7 +2979,7 @@ scc_gc_maps:
 	.quad .Lwc_go.x7 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 317
+	.quad 470
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2949,7 +2987,7 @@ scc_gc_maps:
 	.quad wc_main - scc_text_start
 	.quad 256
 	.quad 0
-	.quad 317
+	.quad 470
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2957,7 +2995,7 @@ scc_gc_maps:
 	.quad .Lwc_main.chk - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 317
+	.quad 470
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2965,7 +3003,7 @@ scc_gc_maps:
 	.quad .Lwc_main.entry - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 317
+	.quad 470
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2973,7 +3011,7 @@ scc_gc_maps:
 	.quad .Lwc_main.x0 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 317
+	.quad 470
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2997,22 +3035,30 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
+	.quad 28
 	.quad 24
 	.quad 8
+	.quad 28
 	.quad 24
 	.quad 8
+	.quad -30
 	.quad -62
 	.quad -94
+	.quad -30
 	.quad -62
 	.quad -94
+	.quad -30
 	.quad -62
 	.quad -94
+	.quad -30
 	.quad -62
 	.quad -94
+	.quad -30
 	.quad -62
 	.quad -94
 	.quad 0
 	.quad 0
+	.quad -30
 	.quad -62
 	.quad -94
 	.quad -62
@@ -3091,216 +3137,361 @@ scc_gc_maps:
 	.quad -254
 	.quad -638
 	.quad -606
+	.quad -30
 	.quad -62
 	.quad -94
+	.quad 28
+	.quad 24
 	.quad 8
 	.quad 4
 	.quad 32
+	.quad 28
+	.quad 24
 	.quad 8
 	.quad 4
 	.quad 32
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad 28
+	.quad 24
 	.quad 8
 	.quad 4
 	.quad 32
+	.quad 28
+	.quad 24
 	.quad 8
 	.quad 4
 	.quad 32
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad 28
+	.quad 24
 	.quad 8
 	.quad 4
 	.quad 32
+	.quad 28
+	.quad 24
 	.quad 8
 	.quad 4
 	.quad 32
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
 	.quad -254
 	.quad -222
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
 	.quad 0
 	.quad 8
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
 	.quad 0
 	.quad 8
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
 	.quad -254
 	.quad -222
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -254
-	.quad -222
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad 8
-	.quad 4
-	.quad 32
-	.quad 8
-	.quad 4
-	.quad 32
-	.quad -94
-	.quad -126
-	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
 	.quad -254
 	.quad -222
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
-	.quad 0
-	.quad 8
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
-	.quad 0
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad 28
+	.quad 24
 	.quad 8
+	.quad 4
+	.quad 32
+	.quad 28
+	.quad 24
+	.quad 8
+	.quad 4
+	.quad 32
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
 	.quad -254
 	.quad -222
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad 8
-	.quad 4
-	.quad 32
-	.quad 8
-	.quad 4
-	.quad 32
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad 8
-	.quad 4
-	.quad 32
-	.quad 8
-	.quad 4
-	.quad 32
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
-	.quad -94
-	.quad -126
-	.quad -158
+	.quad -30
+	.quad -62
 	.quad -94
 	.quad -126
 	.quad -158
 	.quad 0
+	.quad 8
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
 	.quad 0
+	.quad 8
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -254
+	.quad -222
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad 28
+	.quad 24
+	.quad 8
+	.quad 4
+	.quad 32
+	.quad 28
+	.quad 24
+	.quad 8
+	.quad 4
+	.quad 32
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad 28
+	.quad 24
+	.quad 8
+	.quad 4
+	.quad 32
+	.quad 28
+	.quad 24
+	.quad 8
+	.quad 4
+	.quad 32
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad -30
+	.quad -62
+	.quad -94
+	.quad -126
+	.quad -158
+	.quad 8
+	.quad 8
+	.quad -62
+	.quad -94
+	.quad -94
+	.quad 8
+	.quad 8
+	.quad -94
+	.quad -94
+	.quad -158
+	.quad -94
+	.quad -190
+	.quad -94
+	.quad -190
+	.quad 0
+	.quad 0
+	.quad -94
+	.quad -190
+	.quad -94
+	.quad -190
 	.quad -222
 	.quad 0
 	.quad 0
+	.quad -94
+	.quad -190
 	.quad -222
+	.quad -94
+	.quad -190
 	.quad -222
 	.quad -254
 	.quad 0
 	.quad 0
+	.quad -94
+	.quad -190
 	.quad -222
 	.quad -254
 scc_gc_succs:

@@ -67,7 +67,8 @@ void ScreenChars(const char* st, uint64_t n);
 enum SerialFrameKind : uint8_t {
   kSerialFrameOut = 1,    // the bytes of one scc_rt_print call
   kSerialFrameExit = 2,   // scc_rt_exit_process: the status, 8 bytes
-  kSerialFrameAbort = 3,  // scc_rt_abort: the abort code, 8 bytes
+  kSerialFrameAbort = 3,  // scc_rt_abort: the abort code, then the refusal's cause
+                          // (stack_x64.h, AbortCause; 0: none), 8 bytes each
   kSerialFrameFault = 4,  // a routine the kernel does not provide or a broken
                           // routine contract: the slot, then the unit's
                           // return address, 8 bytes each
@@ -285,7 +286,7 @@ void MarkBirth(uint64_t base, uint64_t fl);
 #define KRAKEN_MARK_IRQ_RESTORE(fl) MarkIrqRestore(fl)
 #define KRAKEN_MARK_BIRTH(base, fl) MarkBirth(base, fl);
 #else
-#define KRAKEN_MARK_PLACE_LIM(b, start, end, cur) OrdLoad64(&(b)->lim)
+#define KRAKEN_MARK_PLACE_LIM(b, start, end, cur) AllocLimHeap(b)
 #define KRAKEN_MARK_RECLAMP(b)
 #define KRAKEN_MARK_NEW_GROUP(g, bytes)
 #define KRAKEN_MARK_IRQ_RESTORE(fl) IrqRestore(fl)
@@ -394,6 +395,10 @@ void ReclaimAuditTerm(uint64_t gen);
 void ReclaimCandGen(uint64_t gen);
 void ReclaimAuditKept();
 void ReclaimAuditReport();
+// The audit's compare report (reclaim_x64.cc): the oracle's frame-pair walk names the group of every target whose
+// record is dead at start, SCOPED or not, read from the pair word only; an audit whose snapshot holds one counts.
+void ReclaimDeadPairTarget(uint64_t t);
+#define KRAKEN_GC_DEAD_PAIR_TARGET(t) ReclaimDeadPairTarget(t);
 #undef KRAKEN_RECLAIM_AT_COLLECTION
 #define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo) \
   if (walked) {                                                  \
@@ -408,6 +413,7 @@ void ReclaimAuditReport();
     (l).gen = 0;                         \
     (l).armed = false;                   \
     (l).n = 0;                           \
+    KRAKEN_RECLAIM_LOS_CLEAR(l)          \
     SpinReleaseIrq32(&gLock, fl);        \
     continue;                            \
   }
@@ -417,6 +423,7 @@ void ReclaimAuditReport();
 #define KRAKEN_RECLAIM_AUDIT_TERM(gen)
 #define KRAKEN_RECLAIM_AUDIT_ONLY(l, fl)
 #define KRAKEN_RECLAIM_AUDIT_REPORT()
+#define KRAKEN_GC_DEAD_PAIR_TARGET(t)
 #endif
 #else
 #define KRAKEN_RECLAIM_ORACLE_PARTIAL() ReclaimUnitSpawns() != 0  // the oracle saw one thread of several
@@ -426,8 +433,10 @@ void ReclaimAuditReport();
 #define KRAKEN_RECLAIM_AUDIT_TERM(gen)
 #define KRAKEN_RECLAIM_AUDIT_ONLY(l, fl)
 #define KRAKEN_RECLAIM_AUDIT_REPORT()
+#define KRAKEN_GC_DEAD_PAIR_TARGET(t)
 #endif
 #else
+#define KRAKEN_GC_DEAD_PAIR_TARGET(t)
 #define KRAKEN_RECLAIM_SNAPSHOT(gen)
 #define KRAKEN_RECLAIM_MARK_END(gen)
 #define KRAKEN_RECLAIM_AT_COLLECTION(walked, marks, bases, lo)
@@ -450,6 +459,21 @@ void ReclaimAuditReport();
 #define KRAKEN_RETAKE_RETIRE(start, cpu)
 #define KRAKEN_RETAKE_TAKE(g, cpu)
 #define KRAKEN_RETAKE_REPORT()
+#endif
+/* LOS=1 without GC_RECLAIM (thread_x64.cc, the allocation wait's block): only the large-object wait
+   (kWaitLos) blocks, and its resume, permit and reap hooks are the wait's own. */
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && !(defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM)
+struct Cpu;
+struct SccTcb;
+void WaitResume(Cpu& c, SccTcb* t);
+void WaitPermitBack(SccTcb* t);
+void WaitDrop(SccTcb* t);
+#undef KRAKEN_ALLOC_WAIT_RESUME
+#undef KRAKEN_ALLOC_WAIT_PERMIT
+#undef KRAKEN_ALLOC_WAIT_DROP
+#define KRAKEN_ALLOC_WAIT_RESUME(c, t, how) if ((how) == kSavedAtCall) WaitResume(c, t);
+#define KRAKEN_ALLOC_WAIT_PERMIT(t) WaitPermitBack(t);
+#define KRAKEN_ALLOC_WAIT_DROP(t) WaitDrop(t);
 #endif
 
 /* MARKER_DOM_HOLD (build.sh; a test build): the kill's hand-off wakes no victim (thread_x64.cc,
@@ -487,7 +511,8 @@ void FragReport();                              // the unit's exit (ReclaimRepor
 /* DOM_PUB_SELFTEST=1 (build.sh; the DOMAINS marker image only): the domain publication self-test's hooks
    (dom_pub_selftest_x64.cc), each a statement on its own line, and DOM_PUB_NEG's arms (1 no_reset, 2
    reset_after_inexact, 3 late_alloc, 4 exact_always, 5 no_round_b, 6 t2_short, 7 seg_short, 8 no_undo,
-   9 retest_no_traced). Without them each statement hook is ((void)0) and each expression hook its operand. */
+   9 retest_no_traced, 10 skip_e2: the inexact row drops its e+2 sample and must read VOID). Without them each
+   statement hook is ((void)0) and each expression hook its operand. */
 #if defined(KRAKEN_DOM_PUB_SELFTEST) && KRAKEN_DOM_PUB_SELFTEST
 struct DomRecord;
 void DomPubTestRoots();
@@ -548,6 +573,11 @@ uint64_t DomPubTestUncharge(uint64_t rec);
 #define KRAKEN_DOM_PUB_RETEST(r) return DomPubOverNoTraced(r)
 #else
 #define KRAKEN_DOM_PUB_RETEST(r) ((void)0)
+#endif
+#if defined(KRAKEN_DOM_PUB_NEG) && KRAKEN_DOM_PUB_NEG == 10
+#define KRAKEN_DOM_PUB_SKIP_E2() true
+#else
+#define KRAKEN_DOM_PUB_SKIP_E2() false
 #endif
 
 #endif  // KRAKEN_EFI_DEBUG_H_

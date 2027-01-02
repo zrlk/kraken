@@ -3,7 +3,7 @@
 //
 // It runs at boot on the boot CPU, before the unit's thread runs, with
 // interrupts off and a TCB of its own in %fs (so that SccRtAlloc's
-// UnitReturnAddress has a word to read). In this image runtime.asm's
+// UnitReturnAddress has a word to read). In this image alloc_fast_x64.asm's
 // SccRtAllocFast goes to AllocSelfTestSlow below where it would go to
 // SccRtAlloc, so that the test sees the state at the moment of the
 // fallback; outside a probe it goes on to SccRtAlloc as before.
@@ -28,6 +28,7 @@
 #include "stub.h"  // memset
 #include "x64.h"
 #include "x64_mmu.h"  // AllocatePages
+#include "zero_x64.h"  // ZeroNewBlock, ZeroRun: the refills with the zero wait
 
 namespace {
 
@@ -54,7 +55,7 @@ AllocBlock* Blk() { return reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cp
 uint64_t Slab() { return OrdLoad64(&Blk()->cur); }
 uint64_t Limit() { return OrdLoad64(&Blk()->lim); }
 // A block with room for `bytes` (a new one if this one has less).
-bool Room(uint64_t bytes) { return bytes <= Limit() - Slab() || (HeapCpuNewBlock(bytes) && bytes <= Limit() - Slab()); }
+bool Room(uint64_t bytes) { return bytes <= Limit() - Slab() || (ZeroNewBlock(bytes) && bytes <= Limit() - Slab()); }
 
 constexpr uint64_t Header(uint64_t n, uint64_t m) { return 3 | n << 8 | m << 22; }
 constexpr uint64_t Bytes(uint64_t n, uint64_t m, uint64_t k) {
@@ -106,6 +107,10 @@ void AllocSelfTest() {
   tcb->gprs.rsp = reinterpret_cast<uint64_t>(&ret_word);
   wrmsr(kFsBaseMSR, reinterpret_cast<uint64_t>(tcb));
   DisplayString("alloc selftest: start\n");
+  // Interrupts are off for the whole test, so no interrupt entry finds a probe in the routine's window and
+  // sends it to the window's exit (entry.asm, RSEQ_KWIN): that would read as one of the fallbacks below.
+  // This CPU's window count (Cpu::rseq_kwin), the same before and after, shows it.
+  const uint64_t kwin0 = readgsqword(offsetof(Cpu, rseq_kwin));
 
   // (1) The differential.
   struct Case {
@@ -180,6 +185,7 @@ void AllocSelfTest() {
     Check(full, "fallback: the budget used up");
     Check(over, "fallback: the slab above its limit");
   }
+  Check(readgsqword(offsetof(Cpu, rseq_kwin)) == kwin0, "no probe sent to the window's exit by an interrupt");
 
   DisplayString("alloc selftest: done, failures ");
   DisplayUint64(gFailures);

@@ -114,6 +114,10 @@ enum Part : uint32_t {
   kWakeDrive,     // wake t0 to main's run, main took the CPU at a drive's stop
   kWakeImm,       // the same, at a preemption taken at the decision
   kWakeOther,     // the same, any other way (idle CPU, a yield, a park)
+  kRunStopCt0,    // run-to-stop, the drive's lookups armed no call-target stop (thread_x64.cc)
+  kRunStopCt,     // run-to-stop, a lookup armed one (even if the window filter then dropped it)
+  kTotalCt0,      // drive total, likewise
+  kTotalCt,
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
   kLkDecision,    // the decision's lookup (DriveStops from DriveStart)
   kLkStop,        // DriveStop's re-check
@@ -139,6 +143,7 @@ enum Part : uint32_t {
 const char* const kPartName[kParts] = {"drive entry-lookup", "drive arm", "drive run-to-stop", "drive stop-switch",
                                        "drive total", "immediate total", "routine-end total", "re-drive-save total",
                                        "wake via drive", "wake immediate", "wake other",
+                                       "run-to-stop ct0", "run-to-stop ct", "drive total ct0", "drive total ct",
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
                                        "lookup decision", "lookup stop re-check", "lookup save re-check",
                                        "lookup re-drive", "lookup pc-only control", "drive total shallow",
@@ -159,11 +164,18 @@ constexpr uint64_t kDepthCap = 65536, kDepthLookupCap = 4096;
 constexpr uint64_t kShallowBytes = 64 * 1024;
 #endif
 
-enum Kind : uint32_t { kNone, kDrive, kTramp, kImm };
+enum Kind : uint32_t { kNone, kDrive, kTramp, kImm, kMid };  // kMid: a mid-block dispatch's drive (the drive share)
 
 struct Hist {
   uint64_t n, sum, least, worst;
   uint32_t b[kBuckets];
+};
+
+// A drive with no call-target stop whose one stop followed a call the
+// guard dropped (a routine's trampoline, morestack): counted by callee.
+constexpr uint32_t kCtCallees = 16;
+struct CtCallee {
+  uint64_t pc, n, worst;  // the callee, its timed stops, their run-to-stop's worst
 };
 
 struct alignas(64) DtCpu {
@@ -177,6 +189,10 @@ struct alignas(64) DtCpu {
   SccTcb* wake_t;
   uint64_t wake_t0, wakes, wakes_not_blocked, wake_cycle_in, wakes_off_cpu;
   uint64_t first;  // the TSC at this CPU's first switch (DtSwitch, on this CPU): the unit time's start
+  uint64_t ct_arms0;            // DriveCtArms at the decision: the drive armed a call-target stop if it moved
+  uint64_t ct_dropped;          // the callee the decision's guard dropped (0: none)
+  CtCallee callee[kCtCallees];  // timed stops with no call-target stop, by that callee
+  uint64_t callee_over;         // such stops whose callee found no free entry
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
   uint64_t lk0;      // the running lookup's start (DtLkBegin)
   uint32_t site;     // DriveStops' caller (DtSite; 0: none timed)
@@ -235,6 +251,18 @@ void Add(Hist& h, uint64_t v) {
   ++h.n;
   h.sum += v;
   ++h.b[Bucket(v)];
+}
+
+void CalleeAdd(DtCpu& d, uint64_t pc, uint64_t run) {
+  for (uint32_t i = 0; i < kCtCallees; ++i) {
+    CtCallee& e = d.callee[i];
+    if (e.pc != pc && e.pc != 0) continue;
+    e.pc = pc;
+    ++e.n;
+    if (run > e.worst) e.worst = run;
+    return;
+  }
+  ++d.callee_over;
 }
 }  // namespace
 
@@ -306,7 +334,7 @@ bool DtDriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
     if (d == nullptr) ++gDtSkipped;
     return DriveStart(c, t, frame, rbp);
   }
-  if (d->kind != kNone) ++d->abandoned;
+  if (d->kind != kNone && d->kind != kMid) ++d->abandoned; DtShSuper(c);
   d->t0 = d->irq;
   d->t1 = 0;
   d->t3 = 0;
@@ -339,7 +367,9 @@ bool DtDriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
     Add(d->h[kDepthBytes], top > sp ? top - sp : 0);
   }
 #endif
+  d->ct_arms0 = DriveCtArms(c);
   const bool taken = DriveStart(c, t, frame, rbp);
+  d->ct_dropped = DriveCtDropped(c);
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
   d->site = 0;
 #endif
@@ -355,7 +385,7 @@ bool DtDriveStart(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp) {
   } else {
     d->kind = kImm;  // preempted at once (ThreadPreemptCheck goes on)
   }
-  return taken;
+  DtShOpen(c); return taken;
 }
 
 void DtStop(Cpu& c) {
@@ -369,7 +399,7 @@ void DtOut(Cpu& c, uint32_t kind) {
 void DtStays(Cpu& c) {
   DtCpu* d = Dt(c);
   if (d != nullptr && d->kind != kNone) {
-    ++d->abandoned;
+    if (d->kind != kMid) ++d->abandoned; DtShClose(c, rdtsc(), 3);
     d->kind = kNone;
   }
 }
@@ -422,7 +452,7 @@ void DtSwitch(Cpu& c, SccTcb* t) {
     }
   }
   if (d->kind == kNone) return;
-  const uint32_t kind = d->kind, out = d->out;
+  const uint32_t kind = d->kind, out = d->out; if (DtShSwitch(c, t4, out)) return;  // the drive share: a mid sample ends here
   d->kind = kNone;
   d->out = 0;
   if (d->t0 == 0) {
@@ -448,6 +478,12 @@ void DtSwitch(Cpu& c, SccTcb* t) {
     Add(d->h[kRunToStop], d->t3 - d->t2);
     Add(d->h[kStopSwitch], t4 - d->t3);
     Add(d->h[kDriveTotal], t4 - d->t0); KRAKEN_DTC_DONE(c, c.drive_redrives != d->redrive0, false, t4 - d->t0)
+    {
+      const bool ct = DriveCtArms(c) != d->ct_arms0;
+      Add(d->h[ct ? kRunStopCt : kRunStopCt0], d->t3 - d->t2);
+      Add(d->h[ct ? kTotalCt : kTotalCt0], t4 - d->t0);
+      if (!ct && d->ct_dropped != 0) CalleeAdd(*d, d->ct_dropped, d->t3 - d->t2);
+    }
 #if defined(KRAKEN_DTIME_SPLIT) && KRAKEN_DTIME_SPLIT
     Add(d->h[d->deep != 0 ? kTotalDeep : kTotalShallow], t4 - d->t0);
     Add(d->h[c.drive_redrives != d->redrive0 ? kRunStopRe : kRunStop0], d->t3 - d->t2);
@@ -544,6 +580,34 @@ void DtReport() {
                                 ", order bad ", ", no t0 ", ", decisions in a cycle "};
   for (int k = 0; k < 12; ++k) Show(name[k], cnt[k]);
   DisplayString("\n");
+  {
+    CtCallee all[2 * kCtCallees] = {};
+    uint64_t over = 0;
+    for (uint32_t j = 0; j < rec; ++j) {
+      over += gDt[j].callee_over;
+      for (uint32_t i = 0; i < kCtCallees; ++i) {
+        const CtCallee& e = gDt[j].callee[i];
+        if (e.pc == 0) continue;
+        uint32_t s = 0;
+        while (s < 2 * kCtCallees && all[s].pc != 0 && all[s].pc != e.pc) ++s;
+        if (s == 2 * kCtCallees) {
+          over += e.n;
+          continue;
+        }
+        all[s].pc = e.pc;
+        all[s].n += e.n;
+        if (e.worst > all[s].worst) all[s].worst = e.worst;
+      }
+    }
+    for (uint32_t s = 0; s < 2 * kCtCallees && all[s].pc != 0; ++s) {
+      Show("dtime: no call-target stop, callee ", all[s].pc);
+      Show(": stops ", all[s].n);
+      Show(", run-to-stop worst ", all[s].worst);
+      DisplayString("\n");
+    }
+    Show("dtime: no call-target stop, stops past the callee table ", over);
+    DisplayString("\n");
+  }
   Show("dtime: drive stops on every CPU ", stops_all);
   Show(", of them mid-block dispatches' (not timed) ", mid_all);
   DisplayString("\n");
@@ -556,7 +620,7 @@ void DtReport() {
   // The unit's run time, for the rate of preemptions: from the first switch on a recorded CPU to
   // this report (the lines printed before it at the unit's end are included; they take far less).
   Show("dtime: unit ticks ", start != 0 && start <= end ? end - start : 0);
-  DisplayString(" (first switch to report)\n"); KRAKEN_DTR_REPORT()
+  DisplayString(" (first switch to report)\n"); KRAKEN_DTR_REPORT() DtShareReport();
 #if defined(KRAKEN_DTIME_WAKE) && KRAKEN_DTIME_WAKE
   {
     uint64_t tests = 0, now = 0;
@@ -631,20 +695,21 @@ extern "C" KRAKEN_SCC_ABI void DtLineUnpark(uint64_t id) {
 
 // At boot, on the boot CPU, before main runs: the line, then its closure,
 // stored before any kick can reach it (the slot is not yet published:
-// LineSwapClosure's rule, line_x64.h).
+// LineXchgClosure's rule, line_x64.h).
 void DtLineSetup(uint32_t bsp_index, SccTcb* main) {
   gDtLine = LineCreate("dtime line", bsp_index);
   if (gDtLine == nullptr) PANIC("dtime: no line for the line-sourced wake");
   gDtLineEnv = DtLineEnv{0, main, reinterpret_cast<const void*>(&DtLineUnpark), 0, nullptr, 0};
   uint64_t old[2];
-  LineSwapClosure(gDtLine->closure, reinterpret_cast<uint64_t>(&LineTestHandler),
-                  reinterpret_cast<uint64_t>(&gDtLineEnv), old);
+  LineXchg(gDtLine->closure, reinterpret_cast<uint64_t>(&LineTestHandler),
+           reinterpret_cast<uint64_t>(&gDtLineEnv), old);
 }
 
 // The boot CPU's tick (interrupts masked): the self-IPI to the line, taken
 // after this interrupt's end.
 void DtLineKick(volatile uint32_t* lapic) {
   if (gDtLine == nullptr) return;
+  if (gDtLine->owner != ThisCpuIndex()) PANIC("dtime line: a kick off the line's CPU (its vector is its owner's)");
   Xadd64(&gDtLineKicks, 1);
   gApic.ipi(lapic, 0, static_cast<uint32_t>(gDtLine->vector) | (1u << 14) | (1u << 18));
 }
@@ -694,7 +759,7 @@ void DtNicBind(LineSlot* s, uint64_t code) {
 
 bool DtNicDispatch(uint64_t vector) {
   const LineSlot* s = reinterpret_cast<const LineSlot*>(OrdLoad64(&gDtNicSlot));
-  if (s == nullptr || vector != s->vector) return IrqDispatch(vector);
+  if (s == nullptr || ThisCpuIndex() != s->owner || vector != s->vector) return IrqDispatch(vector);  // the owner's vector
   SccTcb* t = reinterpret_cast<SccTcb*>(OrdLoad64(&gDtNicMain));
   const uint32_t i = ThisCpuIndex();
   if (i >= kDtCpus) {
@@ -845,4 +910,281 @@ void DtCauseReport() {
   DisplayString("\n");
 }
 #endif  // KRAKEN_DTIME_CAUSE
+
+// The drive share: per recorded CPU, the ticks the drive costs (N) against the unit's
+// charged run. Here, after the file's one PANIC, so that its line stays; hooks are on existing lines.
+#ifndef KRAKEN_SHARE_NEG
+#define KRAKEN_SHARE_NEG 0  // SHARE_NEG (build.sh): 1 double, 2 no_mid, 3 mid_stale; negative controls
+#endif
+namespace {
+constexpr int kShareNeg = KRAKEN_SHARE_NEG;
+enum ShPart : uint32_t { kShA, kShS, kShQ, kShY, kShM, kShI, kShK, kShT, kShR, kShParts };
+struct DtSh {
+  uint64_t sum[kShParts], n[kShParts];  // ticks and counts per part (A S Q Y M I K I_st R)
+  uint64_t d1, total, superseded;       // the charged run; T = sum of closed samples' spans
+  uint64_t open, mid, b, a, trs, qdc1, ty, m0, dc0, dck, st_mark;  // the open sample; probes
+  uint64_t mid_armed, mid_unarmed, mid_reached, mid_order_bad, mid_redrive_ends;
+  uint64_t live_ends, live_ended, other, unordered;
+};
+DtSh gSh[kDtCpus];
+
+bool Mono(const uint64_t* p, int n) {
+  for (int i = 1; i < n; ++i)
+    if (p[i] < p[i - 1]) return false;
+  return true;
+}
+}  // namespace
+
+// A new decision (DtDriveStart) closes an open sample as superseded at its interrupt; no stale fire here.
+void DtShSuper(Cpu& c) {
+  if (c.index >= kDtCpus) return;
+  DtSh& s = gSh[c.index];
+  s.st_mark = 0;
+  if (s.open != 0) DtShClose(c, gDt[c.index].irq, 4);
+}
+
+// DtDriveStart's end: a drive or a trampoline opens a sample [t0, t2) + its run.
+void DtShOpen(Cpu& c) {
+  if (c.index >= kDtCpus) return;
+  DtSh& s = gSh[c.index];
+  const DtCpu& d = gDt[c.index];
+  if ((d.kind != kDrive && d.kind != kTramp) || d.t0 == 0) return;
+  s.open = 1;
+  s.mid = 0;
+  s.b = d.t0;
+  s.a = d.t2;
+  s.trs = s.qdc1 = s.ty = 0;
+}
+
+// how: 1, 2 the switch-out path (DtSwitch, t4), 0 another switch, 3 a yield that stays (t_s), 4 superseded.
+void DtShClose(Cpu& c, uint64_t te, uint32_t how) {
+  if (c.index >= kDtCpus) return;
+  DtSh& s = gSh[c.index];
+  DtCpu& d = gDt[c.index];
+  if (s.open == 0) return;
+  s.open = 0;
+  if (how == 4) ++s.superseded;
+  if (s.mid != 0 && s.trs != 0) ++s.mid_redrive_ends;
+  const uint64_t b = s.b, a = s.a;
+  uint64_t add[kShParts] = {};
+  uint32_t tail = kShParts, tail2 = kShParts;
+  bool ok;
+  if (how == 1 && d.t3 != 0) {  // reached its stop: [t3, t4) stop-switch
+    const uint64_t p[] = {b, a, d.t3, te};
+    ok = Mono(p, 4);
+    if (ok) {
+      add[kShS] = te - d.t3;
+      add[kShR] = d.t3 - a;
+      tail = kShS;
+    }
+    if (s.mid != 0 && ok) ++s.mid_reached;
+    if (s.mid != 0 && !ok) {
+      ++s.mid_order_bad;
+      ++d.order_bad;
+    }
+  } else if (s.trs != 0 && how == 1) {  // ended in DriveContinue, n == 0: preempted at that interrupt
+    const uint64_t p[] = {b, a, s.trs, te};
+    ok = Mono(p, 4);
+    if (ok) {
+      add[kShQ] = te - s.trs;
+      add[kShR] = s.trs - a;
+      tail = kShQ;
+    }
+  } else if (s.trs != 0) {  // ended in DriveContinue, n < 0: [t_rs, dc1), then the yield's [t_y, end)
+    const bool y = (how == 2 || how == 3) && s.ty != 0;
+    const uint64_t ty = y ? s.ty : te;
+    const uint64_t p[] = {b, a, s.trs, s.qdc1, ty, te};
+    ok = Mono(p, 6);
+    if (ok) {
+      add[kShQ] = s.qdc1 - s.trs;
+      add[how == 2 ? kShQ : kShY] += te - ty;
+      add[kShR] = (s.trs - a) + (ty - s.qdc1);
+      tail = kShQ;
+      if (how == 3 && y) tail2 = kShY;
+    }
+  } else if ((how == 2 || how == 3) && s.ty != 0) {  // routine end (or its stay): [t_y, end)
+    const uint64_t p[] = {b, a, s.ty, te};
+    ok = Mono(p, 4);
+    if (ok) {
+      add[kShY] = te - s.ty;
+      add[kShR] = s.ty - a;
+      tail = kShY;
+    }
+  } else {  // superseded, or a switch with no tail: the rest is run
+    const uint64_t p[] = {b, a, te};
+    ok = Mono(p, 3);
+    if (ok) add[kShR] = te - a;
+    if (how != 4) ++s.other;
+  }
+  if (!ok) {
+    ++s.unordered;
+    return;
+  }
+  add[s.mid != 0 ? kShM : kShA] = a - b;
+  for (uint32_t k = 0; k < kShParts; ++k) s.sum[k] += add[k];
+  s.total += te - b;
+  ++s.n[s.mid != 0 ? kShM : kShA];
+  if (tail != kShParts) ++s.n[tail];
+  if (tail2 != kShParts) ++s.n[tail2];
+}
+
+// DtSwitch's switch-out: the open sample closes at t4; a mid sample (kMid) has no DtCpu part, so DtSwitch stops.
+bool DtShSwitch(Cpu& c, uint64_t t4, uint32_t out) {
+  DtShClose(c, t4, out);
+  if (c.index >= kDtCpus || gDt[c.index].kind != kMid) return false;
+  gDt[c.index].kind = kNone;
+  gDt[c.index].out = 0;
+  return true;
+}
+
+// KRAKEN_DRIVE_CONTINUE (an interrupt's end with a live drive): dc0 before DriveContinue, dc1 after it.
+void DtDc0(Cpu& c) {
+  if (c.index >= kDtCpus) return;
+  DtSh& s = gSh[c.index];
+  s.dc0 = rdtsc();
+  s.dck = c.drive_redrive.queued != 0 ? 1 : 0;
+}
+
+void DtDc1(Cpu& c) {
+  if (c.index >= kDtCpus) return;
+  DtSh& s = gSh[c.index];
+  const uint64_t t = rdtsc(), irq = gDt[c.index].irq;
+  ++s.live_ends;
+  if (c.drive_active == 0) {  // DriveContinue ended the drive (either arm): the sample's re-drive end, from irq
+    ++s.live_ended;
+    if (s.open != 0 && s.trs == 0) {
+      s.trs = irq;
+      s.qdc1 = t;
+    }
+    if (kShareNeg == 1 && irq <= t) {  // SHARE_NEG=double: also counted as a re-drive interrupt
+      s.sum[kShI] += t - irq;
+      ++s.n[kShI];
+    }
+  } else if (s.dck != 0) {  // the re-drive has not fired: DriveContinue's own segment
+    if (s.dc0 <= t) s.sum[kShK] += t - s.dc0;
+    ++s.n[kShK];
+  } else {  // fired, the drive goes on (relink or re-arm): the interrupt's whole C service
+    if (irq <= t) s.sum[kShI] += t - irq;
+    ++s.n[kShI];
+  }
+}
+
+// DriveResumeMid: m0 before its lookup (the sample state reset as DtDriveStart's), m1 at its return.
+void DtMid0(Cpu& c) {
+  if (kShareNeg == 2 || c.index >= kDtCpus) return;  // SHARE_NEG=no_mid: mid calls not recorded
+  DtSh& s = gSh[c.index];
+  DtCpu& d = gDt[c.index];
+  const uint64_t m0 = rdtsc();
+  if (s.open != 0) DtShClose(c, m0, 4);
+  if (d.kind != kNone) d.kind = kNone;
+  s.m0 = m0;
+  d.t1 = 0;
+  if (kShareNeg != 3) d.t3 = 0;  // SHARE_NEG=mid_stale: the reset skipped
+  d.out = 0;
+}
+
+void DtMid1(Cpu& c, int n) {
+  if (kShareNeg == 2 || c.index >= kDtCpus) return;
+  DtSh& s = gSh[c.index];
+  DtCpu& d = gDt[c.index];
+  const uint64_t m1 = rdtsc();
+  if (n > 0) {
+    d.kind = kMid;
+    d.t0 = d.t1f = s.m0;
+    d.t2 = m1;
+    s.open = 1;
+    s.mid = 1;
+    s.b = s.m0;
+    s.a = m1;
+    s.trs = s.qdc1 = s.ty = 0;
+    ++s.mid_armed;
+  } else {
+    ++s.mid_unarmed;
+    if (s.m0 > m1) {
+      ++s.unordered;
+      return;
+    }
+    s.sum[kShM] += m1 - s.m0;
+    s.total += m1 - s.m0;
+    ++s.n[kShM];
+  }
+}
+
+// ThreadYieldAtReturn's entry with a sample open: t_y.
+void DtYield(Cpu& c) {
+  if (c.index < kDtCpus && gSh[c.index].open != 0) gSh[c.index].ty = rdtsc();
+}
+
+// ThreadTimerExpire: the re-drive entry fired with no drive live (stale); PreemptCheck's exit adds [irq, exit).
+void DtStale(Cpu& c, const TimerEntry* e) {
+  if (c.index < kDtCpus && e == &c.drive_redrive && c.drive_active == 0) gSh[c.index].st_mark = gDt[c.index].irq | 1;
+}
+
+void DtStaleEnd(Cpu& c) {
+  if (c.index >= kDtCpus) return;
+  DtSh& s = gSh[c.index];
+  if (s.st_mark == 0) return;
+  const uint64_t irq = gDt[c.index].irq, t = rdtsc();
+  if (s.st_mark == (irq | 1) && irq <= t) {
+    s.sum[kShT] += t - irq;
+    ++s.n[kShT];
+  }
+  s.st_mark = 0;
+}
+
+// RqCharge: the charged run, the ticks charged to a unit thread as current, on this CPU.
+void DtCharge(const RqNode* n, uint64_t dt) {
+  const uint32_t i = ThisCpuIndex();
+  if (i >= kDtCpus) return;
+  const SccTcb* t = reinterpret_cast<const SccTcb*>(reinterpret_cast<const char*>(n) - offsetof(SccTcb, rq));
+  if (t->kernel_code == 0) gSh[i].d1 += dt;
+}
+
+void DtShareReport() {
+  const uint32_t ncpu = gCpuCount, rec = ncpu < kDtCpus ? ncpu : kDtCpus;
+  const uint64_t floor = gTicksPerSecond / 2 > 500000000u ? gTicksPerSecond / 2 : 500000000u;
+  for (uint32_t j = 0; j < rec; ++j) {
+    const DtSh& s = gSh[j];
+    const DtCpu& d = gDt[j];
+    const uint64_t* v = s.sum;
+    const uint64_t drive = v[kShA] + v[kShS] + v[kShQ] + v[kShY] + v[kShM] + v[kShI] + v[kShK] + v[kShT];
+    Show("dtime: share cpu ", j);
+    Show(": run ", s.d1);
+    Show(", drive ", drive);
+    const uint32_t order[] = {kShA, kShS, kShQ, kShY, kShM, kShI, kShT, kShK};
+    const char* const name[] = {"; decision+arm ", "), stop-switch ", "), re-drive end ", "), routine-end tail ",
+                                "), mid arm ", "), re-drive irqs ", "), stale re-drive fires ", "), continue "};
+    for (int k = 0; k < 8; ++k) {
+      Show(name[k], v[order[k]]);
+      Show(" (n ", s.n[order[k]]);
+    }
+    Show("), sample run ", v[kShR]);
+    Show(", superseded (n ", s.superseded);
+    Show("); judged ", s.d1 >= floor ? 1 : 0);
+    DisplayString("\n");
+    Show("dtime: share check cpu ", j);
+    Show(": totals ", s.total);
+    Show(", counted+excluded ", v[kShA] + v[kShS] + v[kShQ] + v[kShY] + v[kShM] + v[kShR]);
+    Show(", interrupts in runs ", v[kShI] + v[kShK]);
+    DisplayString("\n");
+    const uint64_t parts = d.h[kEntryLookup].sum + d.h[kArm].sum + d.h[kRunToStop].sum + d.h[kStopSwitch].sum;
+    Show("dtime: share counts cpu ", j);
+    Show(": parts sum ", parts);
+    Show(", drive total sum ", d.h[kDriveTotal].sum);
+    Show(", stops ", d.stops);
+    Show(", order bad ", d.order_bad);
+    Show(", drive stops ", gCpus[j].drive_stops);
+    Show(", mid starts ", gCpus[j].drive_mid_starts);
+    Show(", mid armed ", s.mid_armed);
+    Show(", unarmed ", s.mid_unarmed);
+    Show(", mid reached ", s.mid_reached);
+    Show(", mid order bad ", s.mid_order_bad);
+    Show(", mid re-drive ends ", s.mid_redrive_ends);
+    Show(", live interrupt ends ", s.live_ends);
+    Show(", ended in continue ", s.live_ended);
+    Show(", other closes ", s.other);
+    Show(", unordered ", s.unordered);
+    DisplayString("\n");
+  }
+}
 #endif  // KRAKEN_DRIVE_TIMING

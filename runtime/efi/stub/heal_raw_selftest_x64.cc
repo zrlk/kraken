@@ -28,6 +28,7 @@
 #include "x64.h"
 #include "x64_mmu.h"  // AllocatePages
 #include "ord_x64.h"  // IrqSaveCli, IrqRestore
+#include "zero_x64.h"  // ZeroNewBlock, ZeroRun: the refills with the zero wait
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
 #include "heap_x64.h"  // HeapLosAlloc, HeapLosPublish, HeapLosRelease, HeapLBase, kHeapPageBytes
 #endif
@@ -236,10 +237,10 @@ KRAKEN_SCC_ABI void HealRawSelfTestMain(uint64_t, const SccStartBlock*) {
   SccTcb* me = Self();
   uint64_t f18 = IrqSaveCli();
   const uint64_t mask = me->bad_mask;
-  me->bad_mask = kColourMask & ~other;  // this thread's good colour: other
+  ThreadMaskSet(me, kColourMask & ~other);  // this thread's good colour: other
   const uint64_t thread_good = GoodColourOf(me->bad_mask);
   SccRtPair r18b = Heal(0, s18, o18b | bad, 0);
-  me->bad_mask = mask;  // restored before interrupts are unmasked (no dispatch saw it)
+  ThreadMaskSet(me, mask);  // restored before interrupts are unmasked (no dispatch saw it)
   IrqRestore(f18);
   Check("t18 with the thread's good colour not the phase's the heal colours with PhaseGood()",
         thread_good != good && r18b.a == (o18b | good) && at(s18) == (o18b | good));
@@ -394,7 +395,7 @@ uint64_t Carve(uint64_t n) {
   const uint64_t fl = IrqSaveCli();
   AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   uint64_t cur = OrdLoad64(&b->cur);
-  const bool room = OrdLoad64(&b->lim) - cur >= n || (HeapCpuNewBlock(n) && (cur = OrdLoad64(&b->cur), true));
+  const bool room = OrdLoad64(&b->lim) - cur >= n || (ZeroNewBlock(n) && (cur = OrdLoad64(&b->cur), true));
   if (room) OrdStore64(&b->cur, cur + n);
   IrqRestore(fl);
   return room ? cur : 0;
@@ -428,7 +429,7 @@ uint64_t FreshGroup() {
   AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   const uint64_t cur = OrdLoad64(&b->cur);
   if (cur != 0 && OrdLoad64(&b->lim) - cur >= 16) OrdStore64(&b->cur, cur + 16);
-  const bool ok = HeapCpuNewBlock(kBlockBytes);
+  const bool ok = ZeroNewBlock(kBlockBytes);
   const uint64_t start = readgsqword(offsetof(Cpu, block_start));
   IrqRestore(fl);
   return ok ? start : 0;
@@ -493,7 +494,7 @@ void HealMarkSelfTest(uint64_t good, uint64_t bad) {
   Check("m6 a group taken after HealMarkTams (HeapTakeBlock's stamp) is young from its start",
         h8 && MarkBitOf(o8) == 0 && HealMarkYoungCount() == 2);
   const uint64_t f8 = IrqSaveCli();
-  const uint64_t run = HeapCpuRun(2 * kBlockBytes);  // two groups (HeapAllocRun's stamp)
+  const uint64_t run = ZeroRun(2 * kBlockBytes);  // two groups (HeapAllocRun's stamp)
   IrqRestore(f8);
   const uint64_t o10 = run + 16, o11 = run + kBlockBytes + 16;
   const bool h10 = run != 0 && heal(9, o10) && heal(10, o11);
@@ -515,7 +516,7 @@ void HealMarkSelfTest(uint64_t good, uint64_t bad) {
   // r5: a run of one group taken before HealMarkTams(rg1) is not this CPU's block (HealMarkTake's
   // is_block), so the TAMS record lands in the open block and an object bumped there after it is young.
   const uint64_t runs5 = HeapCountsOf(ThisCpuIndex()).runs;
-  const uint64_t run5 = HeapCpuRun(kRunThreshold + 16);  // one group (B/2 < bytes <= B), masked (fr)
+  const uint64_t run5 = ZeroRun(kRunThreshold + 16);  // one group (B/2 < bytes <= B), masked (fr)
   const uint64_t nrun5 = HeapCountsOf(ThisCpuIndex()).runs - runs5;
   const uint64_t blk5 = readgsqword(offsetof(Cpu, block_start));  // the open block, taken in kMarkGen
   HealMarkTams(rg1);

@@ -86,7 +86,8 @@ constexpr uint64_t LosTablePagesFor(uint64_t heap_bytes) {
   uint64_t slots = 0;
   for (uint64_t j = 0; j < LosSizeClassesFor(heap_bytes); ++j) slots += LosSizeRegionFor(heap_bytes) >> (21 + j);
   const uint64_t frames = LosSizeClassesFor(heap_bytes) * (LosSizeRegionFor(heap_bytes) >> 21);
-  return (slots * (32 + 4 + 4) + frames * 8 + (slots + 7) / 8 * 8 + 4095) / 4096;
+  const uint64_t promise = (heap_bytes + (uint64_t{1} << 21) - 1) >> 21;  // the ready and the dirty stacks
+  return (slots * (32 + 4 + 4) + frames * 8 + (slots + 7) / 8 * 8 + 2 * promise * 8 + 4095) / 4096;
 }
 // One page directory per 1 GiB of L, from the bump (x64_mmu.h, PrebuildLowerTables).
 constexpr uint64_t LosPdBytesFor(uint64_t heap_bytes) { return LosSizeClassesFor(heap_bytes) * LosSizeRegionFor(heap_bytes) / (uint64_t{1} << 30) * 4096; }

@@ -42,7 +42,7 @@ off; intx must then be refused for its missing MSI-X capability.
 With RAW_UNIT_LINES=1 (an image built with build.sh's RAW_UNIT_LINES=1) the
 only case is lines: the RTL8168's vector must be a line (its slot printed),
 the start block version 4 with 0x15 words (the package, 1, the slot, the
-line word = the vector), and the stage R-a unit, compiled for version 3,
+line word, 0x100 + the slot's index), and the stage R-a unit, compiled for version 3,
 must refuse it: abort code 6.
 With IR_SELFTEST=2 (build.sh's forge image, .lake/efi/x64-irforge/) the
 only case is forge: QEMU also gets an edu device, which the stub makes
@@ -118,7 +118,7 @@ IMAGE_DIR = ("x64" + ("-irforge" if FORGE else "") +
              ("-tline" if TIMER_LINE else "") +
              ("-stopneg-" + os.environ["STOP_NEG"]
               if os.environ.get("STOP_NEG", "none") != "none" else ""))
-TIMER_LINE_LINE = re.compile(r"^line: timer, vector ([0-9a-f]+), slot ([0-9a-f]+), CPU [0-9a-f]+$",
+TIMER_LINE_LINE = re.compile(r"^line: timer, vector [0-9a-f]+, slot ([0-9a-f]+), CPU [0-9a-f]+, line ([0-9a-f]+)$",
                              re.M)
 # The forge's case lines (stub/ir_forge_x64.cc), in order, and whether each
 # must be ok under QEMU: its intel-iommu does not model CFIS, so the
@@ -129,8 +129,8 @@ FORGE_LINES = [
     ("forger in compatibility format: blocked, fault 25h", False),
     ("control again: delivered, no fault", True),
 ]
-LINE_LINE = re.compile(r"^line: rtl8168 MSI(?:-X)?, vector ([0-9a-f]+), slot ([0-9a-f]+), CPU "
-                       r"[0-9a-f]+$", re.M)
+LINE_LINE = re.compile(r"^line: rtl8168 MSI(?:-X)?, vector [0-9a-f]+, slot ([0-9a-f]+), CPU "
+                       r"[0-9a-f]+, line ([0-9a-f]+)$", re.M)
 START4 = re.compile(r"^start block: lines %d: slot ([0-9a-f]+), line ([0-9a-f]+)%s\n"
                     r"start block at [0-9a-f]+: version 4, %x words$"
                     % ((2, r"; slot ([0-9a-f]+), line ([0-9a-f]+)", 0x17) if TIMER_LINE else
@@ -444,12 +444,12 @@ def lines_check(text):
              ab.group(0) if ab else "abort 6 MISSING"]
     if ln is None or sb is None:
         bad.append("no line, or no version 4 start block with it")
-    elif sb.group(1) != ln.group(2) or sb.group(2) != ln.group(1):
+    elif sb.group(1) != ln.group(1) or sb.group(2) != ln.group(2):
         bad.append("the start block's slot or line word is not the line's")
     elif TIMER_LINE:
         tl = TIMER_LINE_LINE.search(text)
         show.append(tl.group(0) if tl else "timer line line MISSING")
-        if tl is None or sb.group(3) != tl.group(2) or sb.group(4) != tl.group(1):
+        if tl is None or sb.group(3) != tl.group(1) or sb.group(4) != tl.group(2):
             bad.append("the start block's last pair is not the timer line's")
     if ab is None:
         bad.append("the version 3 unit did not refuse the version 4 block (abort 6)")

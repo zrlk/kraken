@@ -28,7 +28,7 @@
 ; layout (static_assert).
 CPU_INDEX       equ 36     ; Cpu::index
 CPU_LOCK_DEPTH  equ 80     ; Cpu::lock_depth (was run_reserved[0])
-CPU_WAKE_REMOTE equ 88     ; Cpu::wake_remote (was run_reserved[1])
+CPU_WAKE_REMOTE equ 712    ; Cpu::wake_remote (the remote line)
 TCB_PERMIT      equ 16     ; SccTcb::permit
 TCB_STATE       equ 304    ; SccTcb::state
 TCB_WAKE_NEXT   equ 384    ; SccTcb::wake_next

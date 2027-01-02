@@ -32,13 +32,13 @@
  * target; "already marked under a record of another domain" collisions are counted (should
  * read 0: the first reach charges).
  *
- * Mark-stack growth: packets come from AllocatePages one page at a time up to a cap
- * (kDomGcPacketCap pages = 64 MiB); past it the cycle FAILs closed, and that cycle's charges are
- * VOID (unmarked objects were not counted): a FAILed cycle publishes nothing.
+ * Mark-stack growth: packets come from the page allocator (PageAllocForUnit, unit room) one page
+ * at a time up to a cap (kDomGcPacketCap pages = 64 MiB); past it, or when the allocator refuses,
+ * the cycle FAILs closed, and that cycle's charges are VOID (unmarked objects were not counted): a
+ * FAILed cycle publishes nothing.
  * W = 1: the mark bitmap is written non-atomically and the lazy reset is three steps; both are
- * single-worker only; a concurrent marker is a later step. AllocatePages has no free, so
- * the pages stay in the marker's pool for the next cycle (they are not
- * returned at cycle end).
+ * single-worker only; a concurrent marker is a later step. The pages stay in the marker's pool
+ * for the next cycle (they are not returned at cycle end).
  */
 #ifndef KRAKEN_EFI_DOMGC_X64_H_
 #define KRAKEN_EFI_DOMGC_X64_H_
@@ -176,5 +176,13 @@ extern void (*gDomGcPairProbe)(uint64_t cell);
 bool DomGcTryBegin(DomGcHeap* heap, bool release);
 uint64_t DomGcBusy();
 #endif
+
+/* A domain handle (domain_x64.h, DomIsHandleWord) as a trace or root word (domgc_x64.cc Scan, RootWord): a name
+   edge for its record (NameEdge), never an object; the word is then done. */
+#define KRAKEN_DOMGC_HANDLE(w, out)                     \
+  if (DomIsHandleWord(w)) {                             \
+    NameEdge(DomNameOf(DomRecordOfHandle(w)));          \
+    out;                                                \
+  }
 
 #endif  // KRAKEN_EFI_DOMGC_X64_H_

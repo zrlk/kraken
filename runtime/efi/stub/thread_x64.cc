@@ -14,8 +14,11 @@
 #include "ord_cpu_x64.h"  // IrqDisable, IdleStiHltCli, IrqWindow, TlbGateSelf
 #include "smp_ord_x64.h"  // Xadd64, Xchg64, Cas64, OrdStore64; the counted defer lock
 #include "stat_x64.h"  // the per-CPU statistics
-#include "rseq_x64.h"  // gRseqTab: the drive skips windows; KRAKEN_RSEQ_TEST_PREEMPTED
+#include "rseq_x64.h"  // RseqRestart: the drive skips windows; KRAKEN_RSEQ_TEST_PREEMPTED
 #include "gc_driver_x64.h"  // GC_RECLAIM: the driver's TCB, the end's block
+#include "zero_x64.h"  // the zero wait: ZeroQueue, ZeroResumed, ZeroDrop
+void ZeroResume(SccTcb* t);      // the zero wait's resume, before park's take of the permit (below)
+void ZeroPermitBack(SccTcb* t);  // and after it
 
 extern Cpu gCpus[kMaxCpus];                       // stub_x64.cc
 extern "C" void RuntimeEnterThread();            // runtime.asm
@@ -117,9 +120,9 @@ static_assert(kBoundFlags == 3 && kWakeListed == 4, "smp_ord_x64.asm: TCB_BOUND_
 SccTcb*& BoundLink(SccTcb* t, BoundWord w) { return *reinterpret_cast<SccTcb**>(&t->kernel_spare[w]); }
 uint64_t& BoundFlags(SccTcb* t) { return t->kernel_spare[kBoundFlags]; }
 
-static_assert(offsetof(Cpu, slice_end) == 136 && offsetof(Cpu, timer_armed) == 144 && offsetof(Cpu, wake_remote) == 88 &&
-                  offsetof(Cpu, preempt_pending) == 152 && offsetof(Cpu, preempt_area) == 160 && offsetof(Cpu, wake_head) == 96 && offsetof(Cpu, rseq_fb_r) == KRAKEN_ASM_RSEQ_FB_R && offsetof(Cpu, rseq_fb_c) == KRAKEN_ASM_RSEQ_FB_C && offsetof(Cpu, rseq_fb_n) == KRAKEN_ASM_RSEQ_FB_N && offsetof(Cpu, rseq_fb_due) == KRAKEN_ASM_RSEQ_FB_DUE && offsetof(Cpu, rseq_fb_t) == KRAKEN_ASM_RSEQ_FB_T && offsetof(Cpu, rseq_fb_act) == KRAKEN_ASM_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_act) == KRAKEN_ORD_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_l) == KRAKEN_ASM_RSEQ_FB_L && offsetof(Cpu, rseq_rewinds) == KRAKEN_ASM_RSEQ_REWINDS && offsetof(Cpu, rseq_fb) == KRAKEN_ASM_RSEQ_FB && offsetof(Cpu, rseq_fb_overrun) == KRAKEN_ASM_RSEQ_FB_OVERRUN && offsetof(Cpu, rseq_fb_skipped) == KRAKEN_ASM_RSEQ_FB_SKIPPED && offsetof(Cpu, rseq_drive_hits) == KRAKEN_ASM_RSEQ_DRIVE_HITS && offsetof(Cpu, current) == KRAKEN_ASM_CPU_CURRENT && offsetof(RseqTable, restart) == KRAKEN_ASM_RSEQ_T_RESTART && offsetof(RseqTable, start) == KRAKEN_ASM_RSEQ_T_START && offsetof(RseqTable, commit) == KRAKEN_ASM_RSEQ_T_COMMIT && offsetof(RseqTable, fail) == KRAKEN_ASM_RSEQ_T_FAIL && offsetof(RseqTable, kind) == KRAKEN_ASM_RSEQ_T_KIND,
-              "entry.asm, runtime.asm and stub_x64.cc (ThreadWakeKick) use these %gs offsets; entry.asm and ord_x64.asm the RSEQ_* ones, entry.asm CPU_CURRENT and the RseqTable strides RSEQ_T_* (build.sh reads their equ lines)");
+static_assert(offsetof(Cpu, slice_end) == 136 && offsetof(Cpu, timer_armed) == 144 && offsetof(Cpu, wake_remote) == KRAKEN_ASM_CPU_WAKE_REMOTE &&
+                  offsetof(Cpu, preempt_pending) == 152 && offsetof(Cpu, preempt_area) == 160 && offsetof(Cpu, wake_head) == 96 && offsetof(Cpu, wake_head) == KRAKEN_ASM_CPU_WAKE_HEAD && offsetof(Cpu, rseq_fb_r) == KRAKEN_ASM_RSEQ_FB_R && offsetof(Cpu, rseq_fb_c) == KRAKEN_ASM_RSEQ_FB_C && offsetof(Cpu, rseq_fb_n) == KRAKEN_ASM_RSEQ_FB_N && offsetof(Cpu, rseq_fb_due) == KRAKEN_ASM_RSEQ_FB_DUE && offsetof(Cpu, rseq_fb_t) == KRAKEN_ASM_RSEQ_FB_T && offsetof(Cpu, rseq_fb_act) == KRAKEN_ASM_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_act) == KRAKEN_ORD_RSEQ_FB_ACT && offsetof(Cpu, rseq_fb_l) == KRAKEN_ASM_RSEQ_FB_L && offsetof(Cpu, rseq_rewinds) == KRAKEN_ASM_RSEQ_REWINDS && offsetof(Cpu, rseq_fb) == KRAKEN_ASM_RSEQ_FB && offsetof(Cpu, rseq_fb_overrun) == KRAKEN_ASM_RSEQ_FB_OVERRUN && offsetof(Cpu, rseq_fb_skipped) == KRAKEN_ASM_RSEQ_FB_SKIPPED && offsetof(Cpu, rseq_drive_hits) == KRAKEN_ASM_RSEQ_DRIVE_HITS && offsetof(Cpu, current) == KRAKEN_ASM_CPU_CURRENT && 8 * kRseqEStart == KRAKEN_ASM_RSEQ_E_START && 8 * kRseqECommit == KRAKEN_ASM_RSEQ_E_COMMIT && 8 * kRseqERestart == KRAKEN_ASM_RSEQ_E_RESTART && 8 * kRseqEFail == KRAKEN_ASM_RSEQ_E_FAIL && 8 * kRseqEKind == KRAKEN_ASM_RSEQ_E_KIND && offsetof(Cpu, cpu_word_992) == 992 && offsetof(Cpu, rseq_kwin) == KRAKEN_ASM_RSEQ_KWIN && offsetof(Cpu, rseq_k1) == KRAKEN_ASM_RSEQ_K1 && offsetof(Cpu, rseq_entries) == KRAKEN_ASM_RSEQ_ENTRIES,
+              "entry.asm, runtime.asm and stub_x64.cc (ThreadWakeKick) use these %gs offsets; entry.asm and ord_x64.asm the RSEQ_* ones, entry.asm CPU_CURRENT and the table entry words RSEQ_E_* and the window counts (build.sh reads their equ lines)");
 
 /* The save-area pool (thread_x64.h, "Preemption"): this CPU's free areas,
    each XsaveAreaBytes() rounded up to 64 bytes long and 64-byte aligned,
@@ -416,7 +419,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
    Never returns: the kernel stack's frames are dropped. */
 [[noreturn]] void Resume(Cpu& c, SccTcb* t) { HeapBudgetGiveBack(); KRAKEN_PHASE_DISPATCH(c, t) KRAKEN_DOM_DISPATCH(c, t) KRAKEN_COLOUR_BD5(t) KRAKEN_DT_SWITCH(c, t) KRAKEN_GC_ONE_CPU(c, t) KRAKEN_MARK_TW_TIME_SWITCH(c, t)
   StatAdd(&St().switches, 1); KRAKEN_DRIVE_IDLE(c, "Resume"); KRAKEN_SMP_SWITCH_CHECK(c)
-  wrmsr(kFsBaseMSR, reinterpret_cast<uint64_t>(t));
+  wrmsr(kFsBaseMSR, reinterpret_cast<uint64_t>(t)); t->alloc_blk = KRAKEN_N1_BLK(c);
   c.current = t;
   SaveAreaReserve(c);
   // Others queued: t's next routine return asks the queue whether to yield
@@ -429,7 +432,7 @@ bool DrainApply(Cpu& c, SccTcb* t) {
   if (how == kSavedAtCall || how == kSavedAtYield) {
     // A thread that blocked in park takes its permit now, the rest of
     // park's work; a yield at a routine's return takes nothing.
-    if (how == kSavedAtCall) ParkTake(c, t); KRAKEN_ALLOC_WAIT_PERMIT(t)
+    if (how == kSavedAtCall) { ZeroResume(t); ParkTake(c, t); ZeroPermitBack(t); } KRAKEN_ALLOC_WAIT_PERMIT(t) KRAKEN_YIELD_HOLD_TAKE(c, t, how)
 #if KRAKEN_THREAD_NEG == 1
     ThreadResumeAtCallSkipR12();
 #else
@@ -458,7 +461,9 @@ void Schedule(Cpu& c, SccTcb* self) { KRAKEN_DRIVE_SWITCH_OUT(c); KRAKEN_MARK_TW
   KRAKEN_DOM_LEAVE_CURR(c, self);
   bool waited = false;
   for (;;) {
-    DrainWakes(c); KRAKEN_DOM_CAPPED_DECL
+    // The idle loop's test hooks too: once a CPU's zeroer runs, a CPU with nothing to run idles here (or in
+    // ScheduleIdle), never again in ThreadsApIdle's loop. Empty outside their test images.
+    KRAKEN_SMP_TEST_POLL() KRAKEN_PARK_RACE_AP_PRE() DrainWakes(c); KRAKEN_PARK_RACE_AP_POST() KRAKEN_DOM_CAPPED_DECL
     SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS); KRAKEN_DOM_END_DUE(c)
     if (next == self) { KRAKEN_PHASE_DISPATCH(c, self) KRAKEN_DOM_DISPATCH(c, self) KRAKEN_COLOUR_BD5(self)
       self->state = kThreadRunning;
@@ -533,7 +538,7 @@ void ThreadTimerExpire() {
   uint64_t now = rdtsc();
   while (TimerEntry* e = TimerQueuePopExpired(&c.dl_head, now)) {
     ++c.dl_fired;
-    if (e->fire != nullptr) e->fire(e);
+    if (e->fire != nullptr) e->fire(e); KRAKEN_DT_STALE(c, e)
   }
   TimerRearm(c);
 }
@@ -680,7 +685,7 @@ extern "C" void ThreadPreemptCheck(const uint64_t* frame, uint64_t work KRAKEN_D
 #ifndef KRAKEN_TLB_NEG_no_tlb_bound  // TLB_NEG=no_tlb_bound (build.sh; TLB_SELFTEST=3 only): no gate here
   TlbGateSelf();
 #endif
-  Cpu& c = ThisCpu(); KRAKEN_MARK_TW_TIME_INTERRUPT()
+  Cpu& c = ThisCpu(); KRAKEN_MARK_TW_TIME_INTERRUPT() KRAKEN_DT_STALE_GUARD(c)
   SccTcb* t = c.current;
   if (t == nullptr || t->state != kThreadRunning) return; KRAKEN_STOP_POINT_A(c, t, frame)  // idle, or no thread yet
   bool wake = work != 0;  // wake_head | wake_remote, loaded by entry.asm (isr_standard_stub) after InterruptStub
@@ -746,7 +751,7 @@ uint64_t ThreadSaveAreasHeld() { return ThisCpu().save_held; }
    the routine's caller goes on. */
 extern "C" void ThreadYieldAtReturn() {
   IrqOff off; KRAKEN_STOP_POINT_B()
-  Cpu& c = ThisCpu();
+  Cpu& c = ThisCpu(); KRAKEN_YIELD_HOLD_PARK(c) KRAKEN_DT_YIELD(c)
   bool renewed = RqCharge(&c.rq, rdtsc());  // before any join: V counts its service
   DrainWakes(c);
   if (renewed || c.slice_entry.queued == 0) ArmSlice(c);
@@ -829,8 +834,9 @@ uint64_t PhaseGenNow();  // phase_x64.cc: gPhaseGen (TID_TEST needs PHASE_HS=1)
    pages all checked for first) holding one object of header h
    (allocF's layout: m trace words below the header at tcb - 8, then n
    scalar words, the TCB's first). No slot or too few pages outside the
-   reserve is scc's `threads` abort. Returns the ThreadId: the TCB's address,
-   colour-free (runtime_x64.cc, ThreadIdOf). TID_TEST=1 (a test build) first
+   reserve is scc's `threads` abort. Returns the ThreadId: the TCB's address
+   with the caller's good colour (runtime_x64.cc, ThreadIdOf), also the new
+   TCB's id word. TID_TEST=1 (a test build) first
    prints the phase's generation and good colour (qemu_smoke.py --tid-test). */
 KRAKEN_SCC_ABI uint64_t SccRtAllocTcb(uint64_t h, uint64_t k) {
   uint64_t ret = UnitReturnAddress();
@@ -846,8 +852,8 @@ KRAKEN_SCC_ABI uint64_t SccRtAllocTcb(uint64_t h, uint64_t k) {
   KRAKEN_DOM_SPAWN_SLOT(ret)
   SccTcb* t = AllocSlot(h | k << kHeaderLenShift, true);
   KRAKEN_DOM_SLOT_TAKEN(t) if (t == nullptr) UnitAbort(kAbortThreads, ret);  // the reserve is not the unit's
-  uint64_t mask = CurrentTcb()->bad_mask;
-  t->bad_mask = mask;
+  const uint64_t mask = CurrentTcb()->bad_mask;
+  ThreadMaskSet(t, mask);
 #if defined(KRAKEN_TID_TEST) && KRAKEN_TID_TEST
   DisplayString("tid test: generation ");
   DisplayUint64(PhaseGenNow());
@@ -855,7 +861,7 @@ KRAKEN_SCC_ABI uint64_t SccRtAllocTcb(uint64_t h, uint64_t k) {
   DisplayUint64(PhaseGood() >> kColourShift);
   DisplayString("\n");
 #endif
-  return ThreadIdOf(t, mask);
+  return ThreadIdOf(t, mask);  // t->tid (ThreadMaskSet); TID_NEG=unwritten leaves tid 0, not this
 }
 
 /* scc_rt_thread_reserve() (slot 11): bare metal has no thread maximum; a
@@ -878,8 +884,12 @@ KRAKEN_SCC_ABI uint64_t SccRtThreadInit(uint64_t tcb) {
     UnitFault(kSccRtThreadInit, ret, "not a fresh TCB");
   }
   KRAKEN_DOM_SPAWN_STACK(ret)
-  uint64_t base = StackPoolTake(kSccStackBytes);
-  KRAKEN_DOM_SEG_TAKEN(base, kSccStackBytes) if (base == 0) UnitAbort(kAbortStack, ret);
+  uint64_t why = 0;
+  uint64_t base = StackPoolTake(kSccStackBytes, &why);
+  KRAKEN_DOM_SEG_TAKEN(base, kSccStackBytes) if (base == 0) {
+    RecordAbortCause(why);
+    UnitAbort(kAbortStack, ret);
+  }
   t->self = a;
   t->stack_limit = base + kSccTcbHeadroom;
   t->permit = 0;
@@ -908,7 +918,10 @@ KRAKEN_SCC_ABI int64_t SccRtSpawn(uint64_t tcb, uint64_t top, uint64_t entry, ui
   uint64_t a = tcb & ~kColourMask; KRAKEN_KABI_SEEN(kSccRtSpawn, tcb)
   auto* t = reinterpret_cast<SccTcb*>(a);
   // Test-only: tcb and top come from the same spawn's alloc_tcb and thread_init.
-  if (kUnitChecks && (!IsSlotTcb(a) || t->state != kThreadInit || top != t->stack_top)) return -1;
+  if (kUnitChecks && (!IsSlotTcb(a) || t->state != kThreadInit || top != t->stack_top)) {
+    RecordAbortCause(kCauseThreadsSpawnCheck);  // scc's `threads` branch aborts next
+    return -1;
+  }
   SccTcb* self = CurrentTcb();
   // The stack words; one past the caller's stack (fewer than nine
   // arguments, at the very top) is read as 0.
@@ -928,6 +941,7 @@ KRAKEN_SCC_ABI int64_t SccRtSpawn(uint64_t tcb, uint64_t top, uint64_t entry, ui
   // The self-tests' children run kernel code (thread_x64.h, "Preemption").
   SpawnInit in{arg, w1, w2, w[0], w[1], w[2], top - 8, entry, self->bad_mask, InKernelImage(entry), nullptr};
   KRAKEN_DOM_HOME_SPAWN(t, self);
+  KRAKEN_ZERO_XDOM_SPAWNED(t, self, arg, w1, w2, w[1])
   IrqOff off;
 #if KRAKEN_DRIVE_C3  // the drive decision, counted; its bit is not published: a child's first dispatch (kSavedFull) reads none
   DriveChildFlags3(entry, top - 8, InKernelImage(entry), 0);
@@ -1088,7 +1102,7 @@ namespace {
    policy drives (DriveResumeMid, the re-drive rule), so
    it is switched out again at its first stop. A TF single-step stop (DRIVE_STEP)
    will never set the bit: it may lie inside a fused test-and-access. */
-constexpr uint64_t kDriveRedriveUs = KRAKEN_DRIVE_REDRIVE_US;
+constexpr uint64_t kDriveRedriveUs = KRAKEN_DRIVE_REDRIVE_US;  int DriveCtAdd(Cpu& c, uint64_t rip, uint64_t* out, int n); void DriveCtKeep(Cpu& c, const uint64_t* out, int n); void DriveCtStop(Cpu& c, uint64_t rip); void DriveCtReport();  // the call-target stop, at the file's end
 static_assert(KRAKEN_DRIVE_POLICY == 2, "DRIVE_POLICY: always is the one policy (build.sh)");
 
 void WriteDr0(uint64_t a) { __asm__ volatile("movq %0, %%dr0" : : "r"(a)); }
@@ -1143,6 +1157,18 @@ bool PreemptNow(Cpu& c, bool at_sp) {
   return true;
 }
 
+/* DriveStops' sequence filter: the entry holding stop a, unless a is an allocation block's start (then
+   -1: kept). RSEQ_NEG=drive_drop_restart (a test build): the old filter, every stop in [restart, commit)
+   dropped, a block's start included. */
+#if defined(KRAKEN_RSEQ_NEG_DRIVE_DROP_RESTART)
+#define KRAKEN_DRIVE_RSEQ_FILTER(w, a) (w)
+#else
+#define KRAKEN_DRIVE_RSEQ_FILTER(w, a) \
+  ((w) >= 0 && RseqKind(static_cast<uint64_t>(w)) == kRseqKindAlloc && (a) == RseqStart(static_cast<uint64_t>(w)) \
+       ? -1                                                                                                         \
+       : (w))
+#endif
+
 /* The window (rseq_x64.h) whose [restart, commit) holds a, or -1: a bisect
    on the sorted restarts. The table is read-only once a unit runs. */
 int RseqWindowAt(uint64_t a) {
@@ -1151,10 +1177,10 @@ int RseqWindowAt(uint64_t a) {
   uint64_t lo = 0, hi = n;  // the last restart <= a is in [lo, hi)
   while (hi - lo > 1) {
     const uint64_t mid = (lo + hi) / 2;
-    if (gRseqTab.restart[mid] <= a) lo = mid;
+    if (RseqRestart(mid) <= a) lo = mid;
     else hi = mid;
   }
-  return a < gRseqTab.commit[lo] ? static_cast<int>(lo) : -1;
+  return a < RseqCommit(lo) ? static_cast<int>(lo) : -1;
 }
 
 /* Where the thread at frame (rip, rsp) with rbp goes from here: 1 or 2
@@ -1164,16 +1190,20 @@ int RseqWindowAt(uint64_t a) {
    With 0, out[0] is rip exactly when the thread is at a safe point. */
 int DriveStops(Cpu& c, uint64_t rip, uint64_t rbp, uint64_t rsp, uint64_t* out) {
   out[0] = 0;
-  int n = KRAKEN_DT_LK(c, 0, SccNextSafePointsForThread(rip, rbp, rsp, out, 2)); KRAKEN_DT_LOOKUP(c)
-  if (n > 0) {  // no breakpoint in a window (rseq_x64.h): dropped, counted
+  int n = KRAKEN_DT_LK(c, 0, SccNextSafePointsForThread(rip, rbp, rsp, out, 2)); KRAKEN_DT_LOOKUP(c) n = DriveCtAdd(c, rip, out, n);
+  if (n > 0) {  // no breakpoint inside a sequence (rseq_x64.h): dropped, counted
+    // A stop at an allocation block's start is kept: it is a block entry with its own map, where nothing
+    // of the block has run, and the block restarts there (restart == start, rseq_x64.h). Every other stop
+    // in an entry's [restart, commit) is dropped, as before.
     int k = 0;
     for (int i = 0; i < n; ++i) {
-      if (RseqWindowAt(out[i]) < 0) out[k++] = out[i];
+      const int w = KRAKEN_DRIVE_RSEQ_FILTER(RseqWindowAt(out[i]), out[i]);
+      if (w < 0) out[k++] = out[i];
     }
     if (k < n) ++c.drive_rseq_drops;
     if (k == 0) n = -1;  // refused, below
     else n = k;
-  }
+  } DriveCtKeep(c, out, n);
   if (n == kSccGcNoBlock) {
     ++c.drive_tramp;
     return -1;
@@ -1316,7 +1346,7 @@ extern "C" void DriveStop(const uint64_t* frame, uint64_t rbp) {
     DisplayString("\n");
     PANIC("drive: stop not at a safe point");
   }
-  if (c.drive_mid != 0) ++c.drive_mid_stops;
+  if (c.drive_mid != 0) ++c.drive_mid_stops; DriveCtStop(c, rip);
   DriveEnd(c);
   ++c.drive_stops;
   PreemptNow(c, true);
@@ -1355,13 +1385,13 @@ void DriveResumeMid(Cpu& c, SccTcb* t) {
   return;
 #endif
   if (t->kernel_code != 0 || (KRAKEN_AT_SP_WORD(t) & 1) != 0) return;
-  uint64_t out[2];
+  uint64_t out[2]; KRAKEN_DT_MID0(c)
   int n = DriveStops(c, t->rip, t->gprs.rbp, t->gprs.rsp, out);
-  if (n <= 0) return;  // at a safe point after all, no successor, refused, or a trampoline
+  if (n <= 0) { KRAKEN_DT_MID1(c, 0) return; }  // at a safe point after all, no successor, refused, or a trampoline
   ++c.drive_mid_starts;
   DriveArm(c, out, n);
   c.drive_mid = 1;
-  WriteDr7(c.drive_dr7);
+  WriteDr7(c.drive_dr7); KRAKEN_DT_MID1(c, n)
 }
 
 /* The drive's counts (DRIVE_POLICY), every CPU's summed, after ThreadReport at the unit's end. */
@@ -1388,7 +1418,7 @@ void DriveReport() {
     DisplayString(wname[i]);
     DisplayUint64(w[i]);
   }
-  DisplayString("\n");
+  DisplayString("\n"); DriveCtReport();
 }
 #endif  // KRAKEN_DRIVE_POLICY
 
@@ -1422,7 +1452,7 @@ namespace {
    sites (KernelSpawn, SccRtSpawn) need none: the spawn guard
    refuses alloc_tcb/thread_init for a dying domain and a spawn that
    passed it before step 1 is reaped by PickNext. Any future migration or
-   steal site (SMP) must call RunnableOrReap too.
+   steal site (SMP) must call RunnableOrReap too, and store its CPU's alloc_block in SccTcb::alloc_blk, as Resume does.
    Deferred stack free (stacks outlive the reap): a reaped thread's stack is never freed at
    its discovery; it joins gDeferNew, which closes into gDeferOld with a
    snapshot of every CPU's dispatch count, and gDeferOld is freed
@@ -1476,6 +1506,7 @@ bool Reap(Cpu& c, SccTcb* t) {
   t->saved = kSavedNone;
   BoundRemove(c, t); KRAKEN_ALARM_DROP(c, t)
   KRAKEN_ALLOC_WAIT_DROP(t)  // a thread reaped while waiting leaves the wait list
+  ZeroDrop(t);  // and the zero wait's FIFO; a run it holds is given back
   DeferLock();
   DeferLink(t) = gDeferNew;
   gDeferNew = t;
@@ -1855,15 +1886,29 @@ void DriveStep(Cpu& c, uint64_t* frame, uint64_t rbp) {
     DisplayString("\n");
     PANIC("drive: stray single-step");
   }
+  uint64_t out[2];
+  int n = 0;
+  bool looked = false;
 #ifndef KRAKEN_RSEQ_NEG_DRIVE_STEP_WINDOW
   // In a window (after DriveDbEntry's rewind): stepped, it would rewind at
   // every step. The window runs at full speed instead, to its commit or its
   // fail target, armed; the step resumes there (DriveDb, drive_rseq_over).
-  // RSEQ_NEG=drive_step_window: stepped on.
-  if (const int w = RseqWindowAt(rip); w >= 0) {  // drive_step_n kept: DRIVE_STEP_MAX bounds the whole step
+  // RSEQ_NEG=drive_step_window: stepped on. An allocation block's start
+  // (DriveStops' exception) is the step's stop when it is one (its own
+  // lookup is {rip}: a map key, which it is only when another label shares
+  // it); otherwise the block runs at full speed too, since a step on from
+  // the start would enter it and be rewound to it at every step.
+  // drive_step_n kept: DRIVE_STEP_MAX bounds the whole step.
+  int w = RseqWindowAt(rip);
+  if (w >= 0 && KRAKEN_DRIVE_RSEQ_FILTER(w, rip) < 0) {
+    n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2);
+    looked = true;
+    if (n == 1 && out[0] == rip) w = -1;
+  }
+  if (w >= 0) {
     frame[2] &= ~kRflagsTf;
     c.drive_step = 0;
-    const uint64_t to[2] = {gRseqTab.commit[w], gRseqTab.fail[w]};
+    const uint64_t to[2] = {RseqCommit(w), RseqFail(w)};
     DriveArm(c, to, 2);
     c.drive_mid = 0;
     c.drive_rseq_over = 1;
@@ -1872,8 +1917,7 @@ void DriveStep(Cpu& c, uint64_t* frame, uint64_t rbp) {
     return;
   }
 #endif
-  uint64_t out[2];
-  int n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2);
+  if (!looked) n = SccNextSafePointsForThread(rip, rbp, rsp, out, 2);
 #if defined(KRAKEN_DRIVE_PROBE) && KRAKEN_DRIVE_PROBE == 2
   // DRIVE_STEP_PROBE=both: a step that ends here without the armed stop's
   // #DB ends the probe's drive with it (no drive reaches a switch).
@@ -2951,7 +2995,7 @@ uint64_t StopPointA(Cpu& c, SccTcb* t, const uint64_t* frame) {
   }
   const uint64_t rip = frame[0], cs = frame[1], rflags = frame[2], rsp = frame[3];
   if (cs == 0x08 && (rflags & 0x200) != 0 && rsp >= t->stack_base && rsp < t->stack_top &&
-      !(t->kernel_code == 0 && InKernelImage(rip)) && !KRAKEN_SMP_LOCKS_HELD(c)) {
+      !((t->kernel_code == 0 && InKernelImage(rip)) KRAKEN_STACKB_POINT_A_REFUSED(t)) && !KRAKEN_SMP_LOCKS_HELD(c)) {
     StopAckAndHalt(kStopAckThread);
   }
   TimerUnlink(c, &c.retry_entry);
@@ -3102,7 +3146,7 @@ void SpawnHandOver(Cpu& c, SccTcb* t, uint32_t to, const SpawnInit* in) {
   SendIpi(to, 0);
   ++c.spawns_remote;  // this CPU's, interrupts masked
 }
-static_assert(offsetof(Cpu, hand_remote) == 704, "entry.asm: CPU_HAND_REMOTE");
+static_assert(offsetof(Cpu, hand_remote) == 704 && offsetof(Cpu, hand_remote) == KRAKEN_ASM_CPU_HAND_REMOTE && offsetof(Cpu, wake_remote) == 712 && offsetof(Cpu, ipi_pending) == 720 && offsetof(Cpu, ipi_pending) + sizeof(Cpu::ipi_pending) <= 768 && offsetof(Cpu, idle) == 768, "entry.asm: CPU_HAND_REMOTE; the remote line holds hand_remote, wake_remote and ipi_pending alone");
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 /* The remote kill's kicks (thread_x64.h, KRAKEN_KILL_KICKS), from
@@ -3155,7 +3199,7 @@ void KillKickTake(Cpu& c) {
 [[noreturn]] void ScheduleIdle(Cpu& c) {
   bool waited = false;
   for (;;) {
-    DrainWakes(c); KRAKEN_DOM_CAPPED_DECL
+    KRAKEN_SMP_TEST_POLL() KRAKEN_PARK_RACE_AP_PRE() DrainWakes(c); KRAKEN_PARK_RACE_AP_POST() KRAKEN_DOM_CAPPED_DECL
     SccTcb* next = PickNext(c KRAKEN_DOM_SCHED_PICK_ARGS); KRAKEN_DOM_END_DUE(c)
     if (next != nullptr) Resume(c, next); KRAKEN_DOM_IDLE(c) HeapBudgetGiveBack();
     if (waited) ++c.park_spurious;
@@ -3336,7 +3380,7 @@ void PhaseTickLink(Cpu& c) {
 uint64_t ReclaimUnitSpawns() { return StSum(&ThreadStats::spawns); }
 #endif
 
-#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+#if (defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM) || (defined(KRAKEN_LOS) && KRAKEN_LOS)
 /* GC_RECLAIM=1 (build.sh; the product release, reclaim_x64.h): the allocation wait. A unit thread
    whose allocation the heap refused (Place: the budget, or no free group for the next block or run)
    waits for the collector instead of ending the unit at once.
@@ -3375,8 +3419,23 @@ uint64_t ReclaimUnitSpawns() { return StSum(&ThreadStats::spawns); }
      refused at the rescan cap (heap_x64.cc: a release overlapped every pass, Place's
      KRAKEN_ALLOC_WAIT_REFUSAL): then it waits again, at most kMaxCpus times per allocation.
    - A reap unlinks a listed thread (a domain kill's victim) before its slot is deferred.
-   - Kernel-code threads never wait: the driver would wait for a cycle only it can run. */
+   - Kernel-code threads never wait: the driver would wait for a cycle only it can run.
+   LOS=1 (heap_x64.h, L; runtime_x64.cc HeapCpuLos) adds a second kind, kWaitLos, with or without
+   GC_RECLAIM: a large-object take that L could not serve yet waits for L's zeroer or a reap. Its
+   word holds L's wait epoch, read before the take. A raiser (the zeroer after a pass that pushed
+   frames ready, and every Reaping -> Free, each after its lock is released) raises the epoch, then
+   reads the LOS waiter count, and only if it is nonzero wakes, under gWaitLock, every thread on
+   gWaitLosHead, which holds kWaitLos waiters only (WaitWakeLos). A waiter, under gWaitLock, counts
+   itself first and then tests the epoch; it links only if the epoch is still the one it read. Each
+   side is a locked add followed by a load, so either the waiter sees the raise or the raiser sees
+   the count and then finds the waiter listed: no wake is lost. With nobody waiting a raise costs
+   one locked add and one load, no lock and no interrupt mask. Its
+   resume retries SccRtAlloc whole, as a settle's does, and counts as a wake before the settle
+   (kWaitEarly), so a GC refusal of that retry waits as a first wait. The settle's waker never
+   meets a kWaitLos waiter (they are on their own list). */
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
 bool ReclaimSettled(uint64_t g);  // reclaim_x64.cc
+#define KRAKEN_WAIT_SETTLED(g) ReclaimSettled(g)
 // ALLOC_WAIT_SETTLE_CHECK=1 (build.sh, a test build): each settle wake re-tests the generation under reclaim's lock
 // (ReclaimSettledLocked, taken under gWaitLock in this build only) and PANICs if it is not settled there.
 #if defined(KRAKEN_ALLOC_WAIT_SETTLE_CHECK) && KRAKEN_ALLOC_WAIT_SETTLE_CHECK
@@ -3387,20 +3446,29 @@ bool ReclaimSettledLocked(uint64_t g);  // reclaim_x64.cc
 #define KRAKEN_WAIT_SETTLE_CHECK(g)
 #endif
 uint64_t PhaseGenLoad();          // phase_x64.cc
+#else
+#define KRAKEN_WAIT_SETTLE_CHECK(g)
+#define KRAKEN_WAIT_SETTLED(g) false  // LOS without GC_RECLAIM: only kWaitLos waits
+#endif
 extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u);  // runtime_x64.cc
 
 namespace {
 constexpr uint64_t kWaitLinked = uint64_t{1} << 63;  // wait_gen: on the wait list
 constexpr uint64_t kWaitArmed = uint64_t{1} << 62;   // wait_gen: blocked in the wait (its resume retries)
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+constexpr uint64_t kWaitLos = uint64_t{1} << 61;     // wait_gen: a large-object take's wait (low bits: L's epoch)
+constexpr uint64_t kWaitGen = kWaitLos - 1;          // wait_gen: the generation it waits to settle, or L's epoch
+#else
 constexpr uint64_t kWaitGen = kWaitArmed - 1;        // wait_gen: the generation it waits to settle
+#endif
 constexpr uint64_t kWaitRetrying = 1;                // wait_retry: the wait's retry is running; above: its capped re-waits
 constexpr uint64_t kWaitEarly = uint64_t{1} << 63;   // wait_retry: the last wake came before the settle (still listed)
 // ALLOC_WAIT_FORCE_CAPPED=1 (build.sh, a test build): the first retry's refusal of each allocation reads as refused at
 // the rescan cap, so the capped re-wait runs (no row makes a real cap during a retry).
 #if defined(KRAKEN_ALLOC_WAIT_FORCE_CAPPED) && KRAKEN_ALLOC_WAIT_FORCE_CAPPED
-constexpr bool kWaitForceCapped = true;
+[[maybe_unused]] constexpr bool kWaitForceCapped = true;
 #else
-constexpr bool kWaitForceCapped = false;
+[[maybe_unused]] constexpr bool kWaitForceCapped = false;  // LOS without GC_RECLAIM: no WaitRefused
 #endif
 // ALLOC_WAIT_EARLY_WAKE=1 (build.sh, a test build): a waiter that links itself is unparked at once, as a unit's unpark
 // would wake it, once per wait that follows a settle's wake (or the allocation's first).
@@ -3418,6 +3486,19 @@ static_assert(kTcbPrefix + ((sizeof(SccTcb) + 63) & ~uint64_t{63}) + sizeof(SccT
 uint32_t gWaitLock;
 SccTcb* gWaitHead;     // under gWaitLock
 uint64_t gWaitListed;  // the threads on the list: written under gWaitLock (OrdStore64), read by the report
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+uint64_t gWaitLosEpoch;    // L's wait epoch: raised (Xadd64) by WaitWakeLos before its count test
+SccTcb* gWaitLosHead;      // the kWaitLos waiters, and only they: under gWaitLock
+uint64_t gWaitLosWaiters;  // kWaitLos waiters counted before their epoch test, until unlinked or woken at once
+struct WaitLosN {
+  uint64_t waits, wakes;  // kWaitLos blocks; wakes at once (WaitBlock) and by WaitWakeLos (Xadd64)
+  uint64_t locked, most;  // raises that took gWaitLock, the most one woke (under gWaitLock, OrdStore64)
+};
+WaitLosN gWaitLosN;
+#if defined(KRAKEN_LOS_PARK_TEST) && KRAKEN_LOS_PARK_TEST
+uint64_t gWaitLosCovered;  // LOS_PARK_TEST: the largest epoch whose raiser finished (WaitLosCheck)
+#endif
+#endif
 
 struct WaitCounts {
   uint64_t waits, refused_block, refused_run, capped_rewaits, wakes, settle_wakes, refused_after_wait, reaped;
@@ -3433,19 +3514,31 @@ SccThreadStack* WaitListed(SccTcb* t) {
   return ts;
 }
 
-// The listed thread whose link *pp is, with words ts, off the wait list (gWaitLock held).
+// The list a waiter with word gen goes on: gWaitLosHead for kWaitLos, else gWaitHead.
+SccTcb** WaitHeadOf(uint64_t gen) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if ((gen & kWaitLos) != 0) return &gWaitLosHead;
+#endif
+  (void)gen;
+  return &gWaitHead;
+}
+
+// The listed thread whose link *pp is, with words ts, off its wait list (gWaitLock held).
 void WaitUnlinkAt(SccTcb** pp, SccThreadStack* ts) {
   *pp = ts->wait_next;
   ts->wait_next = nullptr;
   ts->wait_gen &= ~kWaitLinked;
   OrdStore64(&gWaitListed, gWaitListed - 1);
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if ((ts->wait_gen & kWaitLos) != 0) Xadd64(&gWaitLosWaiters, ~uint64_t{0});  // counted at its block
+#endif
 }
 
-// t off the wait list if it is on it (gWaitLock held).
+// t off its wait list if it is on one (gWaitLock held).
 void WaitUnlink(SccTcb* t) {
   SccThreadStack* const ts = ThreadStackOf(t);
   if ((ts->wait_gen & kWaitLinked) == 0) return;
-  SccTcb** pp = &gWaitHead;
+  SccTcb** pp = WaitHeadOf(ts->wait_gen);
   while (*pp != t) {
     if (*pp == nullptr) PANIC("wait: a thread marked listed is not on the wait list");
     pp = &WaitListed(*pp)->wait_next;
@@ -3473,14 +3566,30 @@ void WaitUnlink(SccTcb* t) {
   StatAdd(&St().blocks, 1);
   const uint64_t fl = SpinAcquireIrq32(&gWaitLock);
   ts->wait_gen = kWaitArmed | g;
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if ((g & kWaitLos) != 0) Xadd64(&gWaitLosWaiters, 1);  // before the epoch test: a raise after it sees the count
+  if ((g & kWaitLos) != 0 ? OrdLoad64(&gWaitLosEpoch) != (g & kWaitGen) : KRAKEN_WAIT_SETTLED(g)) {
+    // a raise since the take, or settled already: woken at once, as the waker would
+    if ((g & kWaitLos) != 0) {
+      Xadd64(&gWaitLosWaiters, ~uint64_t{0});
+      Xadd64(&gWaitLosN.wakes, 1);
+    } else {
+      KRAKEN_WAIT_SETTLE_CHECK(g)
+      WaitCount(&WaitCounts::settle_wakes);
+    }
+    ThreadUnparkTcb(self);
+  } else {
+#else
   if (ReclaimSettled(g)) {  // settled already: woken at once, as the waker would
     KRAKEN_WAIT_SETTLE_CHECK(g)
     WaitCount(&WaitCounts::settle_wakes);
     ThreadUnparkTcb(self);
   } else {
-    ts->wait_next = gWaitHead;
+#endif
+    SccTcb** const head = WaitHeadOf(g);
+    ts->wait_next = *head;
     ts->wait_gen |= kWaitLinked;
-    gWaitHead = self;
+    *head = self;
     OrdStore64(&gWaitListed, gWaitListed + 1);
     if (kWaitEarlyWake && (ts->wait_retry & kWaitEarly) == 0) ThreadUnparkTcb(self);
   }
@@ -3510,11 +3619,12 @@ extern "C" KRAKEN_SCC_ABI uint64_t WaitRetryAlloc(uint64_t h, uint64_t k, uint64
   return r;
 }
 
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
 void WaitRefused(bool capped, bool run, uint64_t h, uint64_t k, uint64_t u) {
   SccTcb* const self = CurrentTcb();
-  if (self->kernel_code != 0) {  // kernel code never waits; the driver never allocates
-    if (self == GcDriverTcb()) PANIC("driver: a refusal on the driver thread (it never waits)");
-    return;
+  if (self->kernel_code != 0) {  // kernel code never waits (D:3208 (2)); the driver and L's zeroer never allocate
+    if (self == GcDriverTcb()) PANIC("driver: a refusal on the driver thread (it never waits)"); KRAKEN_LOS_ZEROER_REFUSED(self)
+    PANIC("heap: kernel code waited on the heap (a refused allocation's wait)");
   }
   if ((readrflags() & kRflagsIf) == 0) PANIC("wait: a refused allocation with interrupts off");
   SccThreadStack* const ts = ThreadStackOf(self);
@@ -3526,6 +3636,7 @@ void WaitRefused(bool capped, bool run, uint64_t h, uint64_t k, uint64_t u) {
     capped = capped || (kWaitForceCapped && ts->wait_retry == 0);
     if (!capped || (ts->wait_retry >> 1) >= kMaxCpus) {
       WaitCount(&WaitCounts::refused_after_wait);
+      ts->abort_cause |= kCauseAfterWait;  // the retry's place stored its cause (SccRtAlloc)
       ts->wait_retry = 0;
       return;
     }
@@ -3542,10 +3653,96 @@ void WaitRefused(bool capped, bool run, uint64_t h, uint64_t k, uint64_t u) {
   IrqRestore(fl);
   WaitBlock(self, h, k, u, PhaseGenLoad() + 2);
 }
+#endif
+
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+uint64_t WaitLosEpoch() { return OrdLoad64(&gWaitLosEpoch); }
+
+void WaitLos(uint64_t h, uint64_t k, uint64_t u, uint64_t epoch) {
+  SccTcb* const self = CurrentTcb();
+  if (self->kernel_code != 0) {  // kernel code never waits (D:3208 (2), D:3216 (1)); L's zeroer never allocates
+    KRAKEN_LOS_ZEROER_REFUSED(self)
+    PANIC("heap: kernel code waited on the heap (a large-object wait)");
+  }
+  if ((readrflags() & kRflagsIf) == 0) PANIC("wait: a large-object wait with interrupts off");
+  ThreadStackOf(self)->wait_retry &= ~kWaitRetrying;  // a retry short again waits again: each wake follows a pass
+  Xadd64(&gWaitLosN.waits, 1);
+  WaitBlock(self, h, k, u, kWaitLos | (epoch & kWaitGen));
+}
+
+#if defined(KRAKEN_LOS_PARK_TEST) && KRAKEN_LOS_PARK_TEST
+/* LOS_PARK_TEST=1: the lost-wake watchdog, at the end of every raise. A raise that finished (its scan done, or its
+   count test read 0) covers its epoch e: gWaitLosCovered >= e. After a raise's add to e, a waiter links only if it
+   counted itself before that add (the raise's count test then reads it and its scan unlinks it) or its saved epoch
+   is >= e. So a listed waiter whose saved epoch is below the covered one was passed over: the PANIC. Several
+   raisers need no order: the covered epoch only grows. No clock, no hang; the walk is over L's waiters only. */
+void WaitLosCheck(uint64_t e) {
+  for (uint64_t c = OrdLoad64(&gWaitLosCovered); c < e && Cas64(&gWaitLosCovered, c, e) != c;) {
+    c = OrdLoad64(&gWaitLosCovered);
+  }
+  const uint64_t fl = SpinAcquireIrq32(&gWaitLock);
+  const uint64_t covered = OrdLoad64(&gWaitLosCovered) & kWaitGen;
+  for (SccTcb* t = gWaitLosHead; t != nullptr;) {
+    SccThreadStack* const ts = WaitListed(t);
+    if ((ts->wait_gen & kWaitGen) < covered) PANIC("los wait: a parked allocation not woken");
+    t = ts->wait_next;
+  }
+  SpinReleaseIrq32(&gWaitLock, fl);
+}
+#define KRAKEN_WAIT_LOS_CHECK(e) WaitLosCheck(e);
+#else
+#define KRAKEN_WAIT_LOS_CHECK(e) (void)(e);
+#endif
+
+void WaitWakeLos() {
+#if defined(KRAKEN_LOS_NEG_count_first) && KRAKEN_LOS_NEG_count_first
+  // LOS_NEG=count_first (with LOS_PARK_TEST): the count read before the raise, the window held open; a waiter that
+  // counts itself and links inside it is passed over, and the watchdog names it.
+  const bool none = OrdLoad64(&gWaitLosWaiters) == 0;
+  for (const uint64_t t0 = rdtsc(); rdtsc() - t0 < gTicksPerSecond / 1000;) cpu_relax();
+  const uint64_t e = Xadd64(&gWaitLosEpoch, 1) + 1;
+#else
+  const uint64_t e = Xadd64(&gWaitLosEpoch, 1) + 1;  // after the raiser's pushes, before the count test
+  const bool none = OrdLoad64(&gWaitLosWaiters) == 0;
+#endif
+#if defined(KRAKEN_LOS_NEG_no_wake) && KRAKEN_LOS_NEG_no_wake  // LOS_NEG=no_wake (with LOS_PARK_TEST): the epoch, no wake
+  KRAKEN_WAIT_LOS_CHECK(e)
+  return;
+#endif
+  if (none) {  // nobody counted: one locked add and one load
+    KRAKEN_WAIT_LOS_CHECK(e)
+    return;
+  }
+  const uint64_t fl = SpinAcquireIrq32(&gWaitLock);
+  uint64_t n = 0;
+  while (gWaitLosHead != nullptr) {  // L's waiters only: the hold is as long as the threads it wakes
+    SccTcb* const t = gWaitLosHead;
+    WaitUnlinkAt(&gWaitLosHead, WaitListed(t));
+    ++n;
+    ThreadUnparkTcb(t);
+  }
+  OrdStore64(&gWaitLosN.locked, gWaitLosN.locked + 1);
+  if (n > gWaitLosN.most) OrdStore64(&gWaitLosN.most, n);
+  SpinReleaseIrq32(&gWaitLock, fl);
+  Xadd64(&gWaitLosN.wakes, n);
+  KRAKEN_WAIT_LOS_CHECK(e)
+}
+
+// waits, wakes, bumps (the epoch), raises that took gWaitLock, the most one raise woke (a report: plain loads).
+void WaitLosCounts(uint64_t out[5]) {
+  out[0] = OrdLoad64(&gWaitLosN.waits);
+  out[1] = OrdLoad64(&gWaitLosN.wakes);
+  out[2] = OrdLoad64(&gWaitLosEpoch);
+  out[3] = OrdLoad64(&gWaitLosN.locked);
+  out[4] = OrdLoad64(&gWaitLosN.most);
+}
+#endif
 
 void WaitResume(Cpu& c, SccTcb* t) {
   (void)c;
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
   if (GcEndResume(t)) return;  // the end's thread: it re-enters the end
+#endif
   SccThreadStack* const ts = ThreadStackOf(t);
   if ((ts->wait_gen & kWaitArmed) == 0) return;  // a park's resume
   const uint64_t fl = SpinAcquireIrq32(&gWaitLock);
@@ -3555,6 +3752,9 @@ void WaitResume(Cpu& c, SccTcb* t) {
   } else {
     ts->wait_retry &= ~kWaitEarly;
   }
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if ((ts->wait_gen & kWaitLos) != 0) ts->wait_retry |= kWaitEarly;  // an L wake is no settle (above)
+#endif
   WaitUnlink(t);
   ts->wait_gen = 0;
   SpinReleaseIrq32(&gWaitLock, fl);
@@ -3572,12 +3772,17 @@ void WaitPermitBack(SccTcb* t) {
   ts->wait_permit = 0;
 }
 
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
 void WaitWakeSettled() {
   const uint64_t fl = SpinAcquireIrq32(&gWaitLock);
   for (SccTcb** pp = &gWaitHead; *pp != nullptr;) {
     SccTcb* const t = *pp;
     SccThreadStack* const ts = WaitListed(t);
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+    if ((ts->wait_gen & kWaitLos) != 0 || !ReclaimSettled(ts->wait_gen & kWaitGen)) {  // kWaitLos: the zeroer's
+#else
     if (!ReclaimSettled(ts->wait_gen & kWaitGen)) {
+#endif
       pp = &ts->wait_next;
       continue;
     }
@@ -3588,6 +3793,7 @@ void WaitWakeSettled() {
   }
   SpinReleaseIrq32(&gWaitLock, fl);
 }
+#endif
 
 void WaitDrop(SccTcb* t) {
   const uint64_t fl = SpinAcquireIrq32(&gWaitLock);
@@ -3623,6 +3829,7 @@ void WaitReport() {
   DisplayString("\n");
 }
 
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
 uint64_t WaitListedNow() { return OrdLoad64(&gWaitListed); }  // the driver's run rule and its acknowledgement
 
 /* The unit's end, waiting for the collection driver's acknowledgement (gc_driver_x64.cc, GcDriverEnd; interrupts
@@ -3671,9 +3878,344 @@ bool GcEndResume(SccTcb* t) {
   ThreadResumeAtCall();  // the kernel stack's frames are dropped
   __builtin_unreachable();
 }
-#endif
+#endif  // GC_RECLAIM: the driver's run rule and the end's block
+#endif  // GC_RECLAIM or LOS: the allocation wait
 
 #if defined(KRAKEN_DOM_PUB_SELFTEST) && KRAKEN_DOM_PUB_SELFTEST
 // DOM_PUB_SELFTEST (dom_pub_selftest_x64.cc): this CPU's dispatch switches.
 uint64_t DomPubTestSwitches() { return StatLoad(&St().switches); }
 #endif
+
+#if KRAKEN_DRIVE_POLICY
+/* The call-target stop, here at the file's end so that no line above it
+   moves (DriveStops, DriveStop and DriveReport call in on their own lines).
+   Its declarations (beside kDriveRedriveUs) and its calls are appended to
+   existing lines on purpose: splitting them onto lines of their own would
+   move every PANIC line below them in a DRIVE_POLICY image.
+   When a drive's one stop is the return address of a direct call to a unit
+   function whose entry is a safe point by itself, that entry is armed too
+   (DR1), so a thread descending a deep chain of such calls stops at the
+   next entry instead of after the whole chain returns. The trusted reader
+   is not changed: DriveStop asks it at every stop. A callee whose entry is
+   not a safe point by itself (a trampoline, morestack's start) is not
+   armed; such a call still runs to its return. Per CPU, written on its own
+   CPU with interrupts masked; summed by DriveReport. armed and dropped
+   describe the last DriveStops only. */
+namespace {
+struct alignas(64) DriveCt {
+  uint64_t arms;         // lookups that added a callee entry
+  uint64_t stops;        // drive stops at that entry
+  uint64_t guard_drops;  // calls whose callee entry is not a safe point by itself
+  uint64_t not_e8;       // call entries whose call is not E8 rel32 into unit code
+  uint64_t refused;      // call-entry lookups the reader refused
+  uint64_t armed;        // the callee entry the last DriveStops added, or 0
+  uint64_t dropped;      // the callee the last DriveStops' guard dropped, or 0
+  uint64_t noguard;      // THREAD_NEG=drive_ct_noguard: arms the guard would have dropped
+};
+DriveCt gDriveCt[kMaxCpus];
+
+/* ret is a drive's one stop. 1 with *target set when ret is a call's return
+   address (the map keys a call entry there), the call is E8 rel32 into unit
+   code, and the callee's entry is a safe point by itself (SccNextSafePoints
+   answers exactly it); 0 otherwise, with *target the decoded callee when the
+   guard dropped it (else 0). */
+int CallTarget(DriveCt& k, uint64_t ret, uint64_t* target) {
+  *target = 0;
+  SccGcUnit u;
+  if (SccGcFindUnit(ret, &u) < 0) return 0;
+  const SccGcMapEntry* e = nullptr;
+  bool slots_only = false;
+  const int r = SccGcChooseEntry(&u, ret, kSccGcCallerFrame, &e, &slots_only);
+  if (r == kSccGcRefused) {
+    ++k.refused;
+    return 0;
+  }
+  if (r != 1) return 0;  // not a call's return address
+  if (!SccPcInUnitCode(ret - 5)) {
+    ++k.not_e8;
+    return 0;
+  }
+  const uint8_t* p = reinterpret_cast<const uint8_t*>(ret - 5);
+  int32_t rel;
+  __builtin_memcpy(&rel, p + 1, 4);
+  const uint64_t callee = ret + static_cast<uint64_t>(static_cast<int64_t>(rel));
+  if (p[0] != 0xE8 || !SccPcInUnitCode(callee)) {
+    ++k.not_e8;
+    return 0;
+  }
+  uint64_t s[2];
+  if (SccNextSafePoints(callee, s, 2) == 1 && s[0] == callee) {
+    *target = callee;
+    return 1;
+  }
+  *target = callee;
+#if KRAKEN_THREAD_NEG == 28
+  ++k.noguard;  // the negative control arms it anyway: DriveStop's check must PANIC there
+  return 1;
+#else
+  ++k.guard_drops;
+  return 0;
+#endif
+}
+
+/* DriveStops, after its lookup (n stops in out): with one stop that is not
+   the thread's own pc (a thread at its stop is preempted there), the
+   callee's entry as a second stop when CallTarget admits it. */
+int DriveCtAdd(Cpu& c, uint64_t rip, uint64_t* out, int n) {
+  DriveCt& k = gDriveCt[c.index];
+  k.armed = 0;
+  k.dropped = 0;
+  if (n != 1 || out[0] == rip) return n;
+  uint64_t target;
+  if (CallTarget(k, out[0], &target) != 1) {
+    k.dropped = target;
+    return n;
+  }
+  out[1] = target;
+  ++k.arms;
+  k.armed = target;
+  return 2;
+}
+
+/* DriveStops, after the restartable-window filter: armed stays only if the
+   added entry is still among the n stops. */
+void DriveCtKeep(Cpu& c, const uint64_t* out, int n) {
+  DriveCt& k = gDriveCt[c.index];
+  if (k.armed == 0) return;
+  for (int i = 0; i < n; ++i) {
+    if (out[i] == k.armed) return;
+  }
+  k.armed = 0;
+}
+
+/* DriveStop, after the reader's check: a stop at the added entry. */
+void DriveCtStop(Cpu& c, uint64_t rip) {
+  DriveCt& k = gDriveCt[c.index];
+  if (k.armed != 0 && rip == k.armed) ++k.stops;
+}
+
+#if defined(KRAKEN_DRIVE_CT_GUARD_TEST) && KRAKEN_DRIVE_CT_GUARD_TEST
+/* DRIVE_CT_GUARD_TEST (a test image): CallTarget at every call's return
+   address in the loaded unit, with no preemption needed. For each callee:
+   its call sites, whether CallTarget would arm it, and what DriveStop's
+   judge answers at its entry (SccNextSafePointsForThread at the callee with
+   [sp] the return address, as a thread there has it): "admits" only for
+   exactly {callee}. The guard and the judge agree on every callee in the
+   product form; under THREAD_NEG=drive_ct_noguard the guard arms callees
+   the judge refuses. Callees are printed as their unit-window addresses.
+   A callee's line carries its first site's answers; "mixed" marks a callee
+   a later site answered differently (the guard reads only the callee, the
+   judge also [sp], i.e. the site). The summary counts per site. */
+void DriveCtGuardTest() {
+  constexpr uint32_t kCallees = 64;
+  struct Callee {
+    uint64_t pc, sites;
+    int armed, admits, mixed;
+  };
+  static Callee seen[kCallees];
+  uint32_t n = 0;
+  uint64_t sites = 0, armed = 0, judged_refused_armed = 0, over = 0, mixed = 0;
+  DriveCt scratch = {};
+  const uint64_t lo = gRawUnitCode.code_lo, hi = gRawUnitCode.code_hi;
+  SccGcUnit u;
+  if (lo == 0 || hi <= lo + 5 || SccGcFindUnit(lo, &u) < 0) {
+    DisplayString("drive: ct guard test: no unit\n");
+    return;
+  }
+  for (uint64_t ret = lo + 5; ret < hi; ++ret) {
+    const SccGcMapEntry* e = nullptr;
+    bool slots_only = false;
+    if (SccGcChooseEntry(&u, ret, kSccGcCallerFrame, &e, &slots_only) != 1) continue;
+    uint64_t target;
+    const int a = CallTarget(scratch, ret, &target);
+    if (target == 0) continue;  // not E8 rel32 into unit code (counted in scratch)
+    ++sites;
+    uint64_t frame[2] = {ret, 0};  // the callee's entry: [sp] is the return address
+    uint64_t s[2];
+    const int admits = SccNextSafePointsForThread(target, 0, reinterpret_cast<uint64_t>(frame), s, 2) == 1 && s[0] == target;
+    if (a == 1) {
+      ++armed;
+      if (!admits) ++judged_refused_armed;
+    }
+    uint32_t i = 0;
+    while (i < n && seen[i].pc != target) ++i;
+    if (i == n) {
+      if (n == kCallees) {
+        ++over;
+        continue;
+      }
+      seen[n++] = Callee{target, 0, a, admits, 0};
+    }
+    ++seen[i].sites;
+    if ((seen[i].armed != a || seen[i].admits != admits) && seen[i].mixed == 0) {
+      seen[i].mixed = 1;
+      ++mixed;
+    }
+  }
+  for (uint32_t i = 0; i < n; ++i) {
+    DisplayString("drive: ct guard callee ");
+    DisplayUint64(seen[i].pc);
+    DisplayString(": sites ");
+    DisplayUint64(seen[i].sites);
+    DisplayString(seen[i].armed == 1 ? ", armed yes" : ", armed no");
+    DisplayString(seen[i].admits ? ", judge admits" : ", judge refuses");
+    DisplayString(seen[i].mixed != 0 ? ", mixed\n" : "\n");
+  }
+  DisplayString("drive: ct guard test: call sites ");
+  DisplayUint64(sites);
+  DisplayString(", callees ");
+  DisplayUint64(n);
+  DisplayString(", armed ");
+  DisplayUint64(armed);
+  DisplayString(", guard drops ");
+  DisplayUint64(scratch.guard_drops);
+  DisplayString(", armed but judge refuses ");
+  DisplayUint64(judged_refused_armed);
+  DisplayString(", not-e8 ");
+  DisplayUint64(scratch.not_e8);
+  DisplayString(", callees past the table ");
+  DisplayUint64(over);
+  DisplayString(", mixed callees ");
+  DisplayUint64(mixed);
+  DisplayString("\n");
+}
+#endif
+
+/* DriveReport's last line, every CPU's counts summed. */
+void DriveCtReport() {
+  uint64_t v[6] = {};
+  for (uint32_t j = 0; j < gCpuCount; ++j) {
+    const DriveCt& k = gDriveCt[j];
+    v[0] += OrdLoad64(&k.arms);
+    v[1] += OrdLoad64(&k.stops);
+    v[2] += OrdLoad64(&k.guard_drops);
+    v[3] += OrdLoad64(&k.not_e8);
+    v[4] += OrdLoad64(&k.refused);
+    v[5] += OrdLoad64(&k.noguard);
+  }
+  const char* const name[] = {"drive: call-target arms ", ", stops ", ", guard drops ", ", not-e8 ", ", refused "};
+  for (int i = 0; i < 5; ++i) {
+    DisplayString(name[i]);
+    DisplayUint64(v[i]);
+  }
+  DisplayString("\n");
+#if KRAKEN_THREAD_NEG == 28
+  DisplayString("drive: noguard arms to non-safe-point targets ");
+  DisplayUint64(v[5]);
+  DisplayString("\n");
+#endif
+#if defined(KRAKEN_DRIVE_CT_GUARD_TEST) && KRAKEN_DRIVE_CT_GUARD_TEST
+  DriveCtGuardTest();
+#endif
+}
+}  // namespace
+
+#if defined(KRAKEN_DRIVE_TIMING) && KRAKEN_DRIVE_TIMING
+/* For drive_timing_x64.cc: this CPU's call-target arms so far, and the
+   callee its last DriveStops' guard dropped (0: none). */
+uint64_t DriveCtArms(const Cpu& c) { return gDriveCt[c.index].arms; }
+uint64_t DriveCtDropped(const Cpu& c) { return gDriveCt[c.index].dropped; }
+#endif
+#endif  // KRAKEN_DRIVE_POLICY
+
+/* The zero wait at SccRtAlloc's call (zero_x64.h): SccRtAlloc's place found
+   no zero group but a dirty one (code 4), or this thread holds a run still
+   being zeroed (5). Interrupts back on (ZeroWaitCheck's conditions). It
+   blocks as park does, left at its call (kSavedAtCall), with h, k and u in
+   its register block's rdi, rsi and r8 (no walk of a thread left at a call
+   reads them), its request queued on this CPU's zeroer, permit 0 (the one it
+   held kept in its request). Its resume (Resume, or Schedule running it on)
+   ends the wait (ZeroResumed), keeps the permit held at the block or one an
+   unpark set during the wait (the service's or a peer's), puts it back after
+   park's take (ZeroPermitBack), and stores
+   ZeroRetryCall below the caller's rsp, so ThreadResumeAtCall's `ret`
+   reaches it: it loads h, k, u and enters ZeroKabiRetry, slot 0's entry
+   with ZeroRetryAlloc as its target, which calls slot 0's own target again
+   (gSccKabiTarget[0]: SccRtAlloc, the fast path, or GC_VERIFY's
+   SccGcVerifyAlloc, which records the object), as the unit's call did. Only
+   a slot entry's call waits: the entry left the unit's rsp in the TCB and
+   runs on this CPU's kernel stack; a direct call on the thread's own stack
+   is a PANIC. */
+extern "C" const void* const gSccKabiTarget[];  // runtime_x64.cc: the routines the slot entries call
+extern "C" void ZeroKabiRetry();
+extern "C" void ZeroRetryCall();
+__asm__(".text\n" KRAKEN_KABI_ENTRY_CALL("ZeroKabiRetry", 0, "ZeroRetryAlloc"));
+__asm__(".globl ZeroRetryCall\nZeroRetryCall:\n"
+        "  movq %fs:200, %rdi\n  movq %fs:192, %rsi\n  movq %fs:224, %rdx\n"
+        "  jmp ZeroKabiRetry\n");
+static_assert(offsetof(SccTcb, gprs.rsi) == 192 && offsetof(SccTcb, gprs.rdi) == 200 && offsetof(SccTcb, gprs.r8) == 224,
+              "ZeroRetryCall's %fs offsets");
+
+extern "C" KRAKEN_SCC_ABI uint64_t ZeroRetryAlloc(uint64_t h, uint64_t k, uint64_t u) {
+  using AllocFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t, uint64_t);
+  const uint64_t r = reinterpret_cast<AllocFn>(const_cast<void*>(gSccKabiTarget[kSccRtAlloc]))(h, k, u);
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
+  ThreadStackOf(CurrentTcb())->wait_retry = 0;  // placed: an allocation wait's retry that met a zero wait is over too
+#endif
+  return r;
+}
+
+#if defined(KRAKEN_ZERO_NEG) && (KRAKEN_ZERO_NEG & 32)
+constexpr bool kZeroResumePermitLost = true;  // ZERO_NEG=resume_permit_lost: only the block's permit is kept
+#else
+constexpr bool kZeroResumePermitLost = false;
+#endif
+
+// Resume's, for a thread left at its call, before park's take of its permit (interrupts masked, t's home).
+void ZeroResume(SccTcb* t) {
+  ZeroReq& r = ThreadStackOf(t)->zero;
+  if (r.armed == 0) return;  // a park's resume
+  ZeroResumed(t);
+  // The permit held at the block, or the one an unpark set during the wait, for the next park: that park may
+  // return at once (spurious, as park allows), but an unpark is never lost.
+  if (!kZeroResumePermitLost) r.permit = 1 + ((r.permit - 1) | t->permit);
+  if (t->gprs.rsp - 8 < t->stack_base) PANIC("zero: no room below the caller's rsp for the retry's return word");
+  t->gprs.rsp -= 8;
+  *reinterpret_cast<uint64_t*>(t->gprs.rsp) = reinterpret_cast<uint64_t>(&ZeroRetryCall);
+}
+
+// Resume's, after park's take: the permit ZeroResume kept, back on t (interrupts masked, t's home).
+void ZeroPermitBack(SccTcb* t) {
+  ZeroReq& r = ThreadStackOf(t)->zero;
+  if (r.permit == 0) return;
+  t->permit = r.permit - 1;
+  r.permit = 0;
+}
+
+[[noreturn]] void ZeroWaitAlloc(uint64_t h, uint64_t k, uint64_t u) {
+  SccTcb* const self = CurrentTcb();
+  ZeroWaitCheck(self);
+  // D:3208: the retry runs SccRtAlloc again with the arguments saved here, which kernel code does not keep.
+  if (self->kernel_code != 0) PANIC("heap: kernel code waited on the heap (the zero wait)");
+  const uint64_t sp = reinterpret_cast<uint64_t>(__builtin_frame_address(0));
+  if (sp >= self->stack_base && sp < self->stack_top) PANIC("zero: a zero wait in SccRtAlloc called directly, not by slot 0's entry");
+  IrqOff off;
+  Cpu& c = ThisCpu();
+  DrainRemote(c);
+  self->gprs.rdi = h;
+  self->gprs.rsi = k;
+  self->gprs.r8 = u;
+  SaveControl(self);
+  self->gprs.rax = self->gprs.rdx = self->gprs.rcx = 0;
+  self->saved = kSavedAtCall; KRAKEN_DRIVE_SAVED_AT_CALL(self); KRAKEN_PHASE_SWITCH_OUT(c, self)
+  ZeroReq& r = ThreadStackOf(self)->zero;
+  r.permit = 1 + self->permit;
+  self->permit = 0;
+  r.armed = 1;
+  self->state = kThreadBlocked;
+  StatAdd(&St().blocks, 1);
+  ZeroQueue(self);
+  Schedule(c, self);  // returns only if self runs on, its frames intact: the retry from here
+  ZeroResume(self);
+  ParkTake(c, self);
+  ZeroPermitBack(self);
+  ThreadResumeAtCall();  // the kernel stack's frames are dropped
+  __builtin_unreachable();
+}
+
+// The zeroers' stalled-wait watchdog (zero_x64.cc): e on this CPU's deadline queue (interrupts masked).
+void ZeroTimerLink(TimerEntry* e, uint64_t deadline, bool rearm) {
+  Cpu& c = ThisCpu();
+  TimerLink(c, e, deadline);
+  if (rearm) TimerRearm(c);
+}

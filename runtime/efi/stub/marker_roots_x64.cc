@@ -8,7 +8,7 @@
 #include "debug.h"         // PANIC, DisplayString, DisplayUint64
 #include "gcroots_x64.h"   // SccGcRootIter, SccGcRootsBegin, SccGcRootsNext
 #include "heal_x64.h"      // HealCountsNow (KRAKEN_HEAL_MARK)
-#include "line_x64.h"      // LineSlot, kLines, LineSlotAt
+#include "line_x64.h"      // LineSlot, LineSlotCount, LineSlotAt
 #include "mark_x64.h"      // MarkFlip, MarkCheckpoint, MarkFlipDone, MarkRound
 #include "marker_x64.h"    // MarkBitmapClear, MarkCountsOf
 #include "marktrace_x64.h" // MarkObject, MarkDrain, TraceCountsOf
@@ -18,6 +18,7 @@
 #include "x64.h"           // Load16, rdtsc
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 #include "marker_dom_x64.h"  // MarkDomWalk: a walked thread's roots charged to its record, or a victim's not walked
+#include "domain_x64.h"      // DomRecordOfName, DomDeadAtStart, DomRoot, DomNameOf: the line envs' record
 #endif
 
 extern "C" uint64_t SlotWindowMark();  // ord_x64.asm (domain_x64.cc declares it the same way)
@@ -31,9 +32,23 @@ uint64_t gFirstRefusedTaken, gFirstRefusedSaved, gFirstRefusedPc, gFirstRefusedF
 const char* gFirstRefusedWhy;
 uint64_t gMarkGen;   // the generation of the last MarkFlip (the flipper writes it; gPhaseGen's value once published)
 uint64_t gMarkTerm = 0;  // the generation whose term was reached (after MarkTryTerminate closed the queue)
-constexpr uint64_t kMarkTermRounds = 64;  // a PANIC past it (a mutator that keeps pushing)
 
 void Count(uint64_t MarkRootCounts::*f) { Xadd64(&(gRc.*f), 1); }
+#if defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 20  // MARKER_NEG=young_marked: an open term's rounds, shown
+// At every power-of-two count of failed rounds (1, 2, 4, ...) of an open term: a term that never closes still shows
+// how far it got, and how many young objects were skipped (0 here: the young test is off).
+void TermRoundsNow(uint64_t n) {
+  if ((n & (n - 1)) != 0) return;
+  DisplayString("mterm: term rounds now ");
+  DisplayUint64(n);
+  DisplayString(", young skipped ");
+  DisplayUint64(TraceCountsOf().young);
+  DisplayString("\n");
+}
+#define KRAKEN_MARK_TERM_ROUNDS_NOW(n) TermRoundsNow(n);
+#else
+#define KRAKEN_MARK_TERM_ROUNDS_NOW(n)
+#endif
 
 void NoteRefused(const SccTcb* t, const SccGcThreadRegs& r, const char* why) {
   if (Cas64(&gFirstRefusedTaken, 0, 1) != 0) return;
@@ -113,7 +128,7 @@ int WalkThread(SccTcb* t, bool late) {
       continue;
     }
     Count(&MarkRootCounts::roots);
-    Root(*loc.where, late);
+    if (!KRAKEN_HANDLE_NEG_WALK_DROP(*loc.where)) Root(*loc.where, late);
     KRAKEN_MARK_HEAL_ROOT(t, regs, loc.where)  // (b): the root's source word to the generation's colour
   }
   Count(&MarkRootCounts::threads);
@@ -166,7 +181,7 @@ void DrainAll() {
 uint64_t HealPushes() {
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
   const HealCounts h = HealCountsNow();
-  return h.pushes + h.overflow;
+  return h.pushes + h.overflow KRAKEN_HEAL_NAMES_OF(h);
 #else
   return 0;
 #endif
@@ -228,11 +243,11 @@ int MarkThreadRoots(SccTcb* t, bool late) { KRAKEN_CC_ROOTS(t)
 #endif
   if (t->saved == kSavedFull) {  // the first dispatch of a never-run thread
     Count(&MarkRootCounts::fresh_args);
-    GreySpawnArgs(t, late);
+    KRAKEN_MARK_SPAWN_ROOTS(t, late)  // DOMAINS: the words its entry declares (mark_x64.h, MarkTcbWords)
     KRAKEN_MARK_HEAL_TCB(t)
     return 0;
   }
-#if !defined(KRAKEN_MARKER_NEG) || KRAKEN_MARKER_NEG != 9  // MARKER_NEG=no_yield_results: not greyed
+#if (!defined(KRAKEN_MARKER_NEG) || KRAKEN_MARKER_NEG != 9) && (!defined(KRAKEN_DOMAINS) || !KRAKEN_DOMAINS)  // MARKER_NEG=no_yield_results: not greyed
   if (t->saved == kSavedAtYield) {  // the routine had returned: its results (rax, rdx, rcx) are in the TCB
     const uint64_t w[3] = {t->gprs.rax, t->gprs.rdx, t->gprs.rcx};
     for (uint64_t v : w) {
@@ -241,7 +256,7 @@ int MarkThreadRoots(SccTcb* t, bool late) { KRAKEN_CC_ROOTS(t)
     }
   }
 #endif
-  KRAKEN_MARK_HEAL_TCB(t)
+  KRAKEN_MARK_YIELD_ROOTS(t, late) KRAKEN_MARK_HEAL_TCB(t)  // DOMAINS: the results by the call entry's pairs
   return WalkThread(t, late);
 }
 
@@ -271,7 +286,7 @@ void MarkStoppedWalk(uint64_t gen) {
     for (const uint64_t until = rdtsc() + gTicksPerSecond / 20; rdtsc() < until;) __asm__ volatile("pause");
 #endif
     Count(&MarkRootCounts::stopped_claimed);
-    KRAKEN_MARK_NEG18_SKIP(t, gen) MarkThreadRoots(t);  // a refusal is counted; MarkReport PANICs on it
+    KRAKEN_MARK_NEG18_SKIP(t, gen) MarkThreadRoots(t); KRAKEN_NE_STEP_WALK(t, gen, 1)  // a refusal is counted; MarkReport PANICs on it
     if (!StoppedNow(t)) PANIC("marker: a claimed thread ran during its walk");
     OrdStore64(&t->ckpt, gen);  // release: a dispatch may run t now
     Max(&gRc.max_masked_ticks, rdtsc() - t0);
@@ -296,7 +311,15 @@ void MarkStoppedWalk(uint64_t gen) {
 }
 
 void MarkKernelRoots() {
-  for (uint64_t i = 0; i < kLines; ++i) {
+  // The flipper's explicit order: PhasePublish's store of the new colour (MarkHealFlip, a
+  // release store) before this walk's first Load16 of a slot, whatever counters run between them. What
+  // closes a binder's masked span open at the publish is round A (MarkColourClamp's CpuRound, MarkFlip):
+  // no CPU answers it inside a masked section, so by walk 1 every exchange begun before the publish has
+  // ended and its HealLineEnv (which reads the colour first) has run; every later exchange reads the new
+  // colour. Moving round A off this path reopens that (every bound env is colour(k) or newer and marked
+  // in k from walk 1 on). One fence per walk.
+  __asm__ volatile("mfence" ::: "memory");
+  for (uint64_t i = 0, n = LineSlotCount(); i < n; ++i) {
     LineSlot* s = LineSlotAt(i);
     if (s == nullptr) break;
     // One 16-byte load, as LineEntry (never the bind lock: the header, C).
@@ -304,9 +327,28 @@ void MarkKernelRoots() {
     Load16(reinterpret_cast<uint64_t>(s->closure), &code, &env);
     if (code == 0) continue;
     Count(&MarkRootCounts::line_envs);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    // Under the binder's record (line_x64.h, LineSlot::rec), read after the
+    // closure: a skew bills one walk to a live record or to the root, never
+    // to 0 (an uncharged INEXACT). 0, no record or dead_at_start: the root.
+    const uint64_t rec = OrdLoad64(&s->rec);
+    const DomRecord* r = rec != 0 ? DomRecordOfName(rec) : nullptr;
+    uint64_t name = rec;
+    if (r == nullptr || DomDeadAtStart(r, MarkDomStart())) {
+      name = DomNameOf(DomRoot());
+      Count(&MarkRootCounts::line_env_root);
+    }
+#if defined(KRAKEN_LINE_REC_NEG) && KRAKEN_LINE_REC_NEG == 1  // LINE_REC_NEG=rec0: the walk charges no record (uncharged: the publication goes INEXACT)
+    name = 0;
+#endif
+    if (MarkObjectUnder(env, name) == kTraceQueued) Count(&MarkRootCounts::line_env_first);
+#else
     MarkObject(env);
+#endif
+    KRAKEN_MARK_HEAL_LINE_ENV(s->closure, code, env)  // marked, then recoloured
   }
   KRAKEN_DOM_PUB_TEST_ROOTS();
+  KRAKEN_LINE_ENV_WALKED()
 }
 
 void MarkScanWait(const SccTcb* t, bool pending, uint64_t seen, uint64_t gen) {
@@ -337,7 +379,7 @@ void MarkFlip(uint64_t gen) {
   KRAKEN_MARK_HEAL_FLIP(gen)  // the heal's rollover, the bitmap bound, PhasePublish (marker_heal_x64.cc)
   Count(&MarkRootCounts::flips);
   KRAKEN_MARK_TW_TIME_ROUND_A(MarkColourClamp(gen)) KRAKEN_RECLAIM_SNAPSHOT(gen)  // round A, before PhaseFlip publishes gen; then the candidates
-  MarkKernelRoots();
+  MarkKernelRoots(); KRAKEN_NE_STEP_FLIP(gen)
 }
 
 void MarkCheckpoint(Cpu& c, SccTcb* t) {
@@ -350,14 +392,14 @@ void MarkCheckpoint(Cpu& c, SccTcb* t) {
   const uint64_t term = OrdLoad64(&gMarkTerm);
   const bool late = term != 0 && term == MarkCycleGen();
   if (late) Count(&MarkRootCounts::late_checkpoints);
-  MarkThreadRoots(t, late);
+  MarkThreadRoots(t, late); KRAKEN_NE_STEP_WALK(t, OrdLoad64(&t->ckpt), 0)
 }
 
 void MarkFlipDone(uint64_t gen) {
   KRAKEN_MARK_HEAL_TAMS(gen) KRAKEN_MARK_TAMS_GAP()  // first: a Place after `h1c` finds the heal's TAMS armed, so it never un-clamps unrecorded
   MarkColourDone(gen);  // `h1c`: Place colours black from here
   KRAKEN_RECLAIM_RELEASE()  // GC_RECLAIM: the lists MarkFlip's snapshot armed, released here on the flipper, after the TAMS
-  MarkKernelRoots();
+  MarkKernelRoots(); KRAKEN_NE_STEP_FLIP_DONE(gen)
   uint64_t r = 0, pending = 0;
   for (;; ++r) {
     const uint64_t p0 = OrdLoad64(&gRc.pending_after);  // cumulative over flips: this walk's own count
@@ -372,15 +414,25 @@ void MarkFlipDone(uint64_t gen) {
     (void)s;
     if (MarkTryTerminate(TraceCountsOf().queued + HealPushes(), HealPushes(), false)) break;
 #else
-    if (MarkTryTerminate(s, HealPushes(), OrdLoad64(&gMarkOpenFrontiers) != 0)) break;
+    // A thread still pending after this round's walk (preempted off a safe point, or running) holds roots
+    // not yet walked: it is walked at its next dispatch (PhaseDispatch), so the term waits for it, as for
+    // an open frontier. Without this, a round with no push closes over its roots (the PANIC below). The
+    // flipper running this loop is a kernel thread, preemptible here (thread_x64.cc :701 refuses a preempt
+    // only for unit code in the kernel image, no save area or a held lock), so a pending thread on the
+    // flipper's own CPU still gets its dispatch.
+    if (MarkTryTerminate(s, HealPushes(), pending != 0 || OrdLoad64(&gMarkOpenFrontiers) != 0)) break;
 #endif
-    if (r + 1 >= kMarkTermRounds) PANIC("marker: termination did not converge");
+    // No bound on the rounds: with young objects never marked (MarkObject's young test, marktrace_x64.h),
+    // every push this loop counts is the first mark of an object that existed at `h1c`, or a heal push
+    // (once per object per cycle), so each failed round consumes one of a set fixed at `h1c`, and a pending
+    // thread holds a round open only until its next dispatch walks it.
+    KRAKEN_MARK_TERM_ROUNDS_NOW(r + 1)
   }
   OrdStore64(&gMarkTerm, gen);  // MarkCheckpoint's late test (the queue is closed already)
   KRAKEN_MARK_HEAL_TERM(gen)
   Max(&gRc.max_term_rounds, r + 1); KRAKEN_MARK_TW_TIME_ROUNDS(r + 1)
   if (pending != 0) PANIC("marker: a thread was still pending after the last walk before the term");
-  if (!MarkTamsAll(gen)) PANIC("marker: a joined CPU has no TAMS after the termination round"); KRAKEN_MARK_HEAL_TW(gen) KRAKEN_MARK_CENSUS(gen) KRAKEN_CC_TERM(gen)
+  if (!MarkTamsAll(gen)) PANIC("marker: a joined CPU has no TAMS after the termination round"); KRAKEN_MARK_HEAL_TW(gen) KRAKEN_MARK_CENSUS(gen) KRAKEN_CC_TERM(gen) KRAKEN_NE_STEP_TERM(gen)
 }
 
 void MarkRound(Cpu& c) { (void)c; }
@@ -412,7 +464,7 @@ void MarkReport() {
   DisplayString(", in morestack ");
   DisplayUint64(r.in_morestack);
   DisplayString(", yield results ");
-  DisplayUint64(r.yield_results);
+  DisplayUint64(r.yield_results); KRAKEN_MARK_TCB_REPORT()
   DisplayString(", scan waits ");
   DisplayUint64(r.scan_waits);
   DisplayString(", max masked ticks ");
@@ -433,7 +485,26 @@ void MarkReport() {
   DisplayUint64(m.live_bytes);
   DisplayString(", scanned ");
   DisplayUint64(q.scanned);
+  DisplayString(", overflows ");  // pushes lost on a full queue, and the Rescans that repaired them
+  DisplayUint64(q.overflows);
+  DisplayString(", rescans ");
+  DisplayUint64(q.rescans);
   DisplayString("\n");
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  DisplayString("marker line envs: first marks ");
+  DisplayUint64(r.line_env_first);
+  DisplayString(", root charged ");
+  DisplayUint64(r.line_env_root);
+  uint64_t lr[3];
+  LineRecCounts(lr);
+  DisplayString("; record words: phase 2 roots ");
+  DisplayUint64(lr[0]);
+  DisplayString(", phase 2 clears ");
+  DisplayUint64(lr[1]);
+  DisplayString(", kill sweep clears ");
+  DisplayUint64(lr[2]);
+  DisplayString("\n");
+#endif
   if (OrdLoad64(&gFirstRefusedTaken) != 0) {
     DisplayString("marker: first refused walk: ");
     DisplayString(gFirstRefusedWhy != nullptr ? gFirstRefusedWhy : "(no reason)");
@@ -467,7 +538,12 @@ void MarkReport() {
   DisplayString(" roots ");
   DisplayUint64(r.late_roots);
   DisplayString(", late marked ");
-  DisplayUint64(q.late_marked); KRAKEN_MARK_TAMS_GAP_REPORT() KRAKEN_MARK_YOUNG_WINDOW_REPORT() KRAKEN_MARK_NEG18_REPORT()
+  DisplayUint64(q.late_marked);
+  DisplayString(", young skipped ");
+  DisplayUint64(q.young);
+  DisplayString(", bytes ");
+  DisplayUint64(q.young_bytes);
+  KRAKEN_MARK_TAMS_GAP_REPORT() KRAKEN_MARK_YOUNG_WINDOW_REPORT() KRAKEN_MARK_NEG18_REPORT()
   DisplayString("\n");
   KRAKEN_MARK_HEAL_REPORT() KRAKEN_CC_REPORT()
   if (r.walks_refused != 0 || r.regs_refused != 0) PANIC("marker: a root walk was refused");
@@ -482,9 +558,10 @@ MarkRootCounts MarkRootCountsOf() {
   return c;
 }
 
-#if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS == 2
-// GC_VERIFY_ALLTHREADS=2 (reclaim_x64.cc, the audit): the last MarkFlip's generation (stored before its
-// bitmap clear) and the last term's.
+#if (defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS == 2) || \
+    (defined(KRAKEN_LINE_ENV_SELFTEST) && KRAKEN_LINE_ENV_SELFTEST)
+// GC_VERIFY_ALLTHREADS=2 (reclaim_x64.cc, the audit) and LINE_ENV_SELFTEST=1 (its window): the last
+// MarkFlip's generation (stored before its bitmap clear) and the last term's.
 uint64_t MarkAuditGen() { return OrdLoad64(&gMarkGen); }
 uint64_t MarkAuditTerm() { return OrdLoad64(&gMarkTerm); }
 #endif
@@ -612,4 +689,204 @@ bool MarkNeg18Skip(const SccTcb* t, uint64_t gen) {
   return true;
 }
 uint64_t MarkNeg18Base() { return OrdLoad64(&gNeg18Base); }
+#endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+// A stopped unit thread's TCB words by its entry's declared layout (mark_x64.h, MarkTcbWords). Below every
+// existing line, so no PANIC's line moves.
+#include "domain_x64.h"  // DomRecord, DomRecordOfName, DomDeadAtStart
+namespace {
+struct TcbCounts {
+  uint64_t spawn_live, spawn_dead, yield_live, yield_dead, dead_targets;
+};
+TcbCounts gTc;  // Xadd64 only
+
+// Root-word register n (SccGcRegsFromTcb's order) in t's TCB: the heal's recolour writes it in place.
+uint64_t* TcbReg(const SccTcb* t, int64_t n) {
+  GprBlock& g = const_cast<SccTcb*>(t)->gprs;
+  uint64_t* const m[16] = {&g.rax, &g.rcx, &g.rdx, &g.rbx, &g.rsp, &g.rbp, &g.rsi, &g.rdi,
+                           &g.r8,  &g.r9,  &g.r10, &g.r11, &g.r12, &g.r13, &g.r14, &g.r15};
+  return m[n];
+}
+
+// One classification of t's TCB words: the registers it reads (a bit per root-word register), those taken
+// so far (each register is one word of one root or pair), and the pair counts it adds to.
+struct TcbWalk {
+  const SccTcb* t;
+  uint64_t walk_rec;
+  bool late;
+  MarkTcbFn f;
+  void* cx;
+  uint32_t readable, taken;
+  uint64_t TcbCounts::*live;
+  uint64_t TcbCounts::*dead;
+  bool dead_only;  // MarkTcbDeadTargets: f gets only the targets of dead pairs that are not SCOPED
+};
+
+// Root word w as a register the walk reads: 1 with *reg and *tag (bit 0: a root's stack-address tag, a pair
+// name's SCOPED), 0 for a word elsewhere (a slot, or a register outside readable), -1 for a register taken
+// already or one the format does not define (a vector register).
+int TcbRegOf(const TcbWalk& k, int64_t w, int64_t* reg, int* tag) {
+  SccGcRootWord rw;
+  SccGcDecodeRoot(w, &rw);
+  *tag = rw.tag;
+  if (rw.is_slot) return 0;
+  if (!rw.reg_ok || rw.reg < 0 || rw.reg >= 16) return -1;
+  if (((k.readable >> rw.reg) & 1) == 0) return 0;
+  if (((k.taken >> rw.reg) & 1) != 0) return -1;
+  *reg = rw.reg;
+  return 1;
+}
+
+// Entry e's pair records. A pair with both words in readable registers is classified as a frame's pair
+// (MarkDomFramePair: the name's edge unless late, the dead test before the target is read); its target,
+// unless dead and not SCOPED, goes to f under the record it is charged to. strict: any other pair refuses
+// (false), as the frame walk refuses a pair it cannot read; else such a pair is left to the frame walk.
+bool TcbPairs(TcbWalk* k, const SccGcUnit& u, const SccGcMapEntry* e, bool strict) {
+  uint64_t n = 0;
+  const int64_t* w = nullptr;
+  if (SccGcEntryPairs(&u, e, &n, &w) != 0) return false;
+  for (uint64_t i = 0; i < n; ++i) {
+    int64_t nr = -1, tr = -1;
+    int scoped = 0, tag = 0;
+    const int cn = TcbRegOf(*k, w[2 * i], &nr, &scoped), ct = TcbRegOf(*k, w[2 * i + 1], &tr, &tag);
+    if (cn < 0 || ct < 0 || (cn == 1 && ct == 1 && nr == tr)) return false;
+    if (cn == 0 || ct == 0) {
+      if (strict) return false;
+      continue;
+    }
+    k->taken |= (1u << nr) | (1u << tr);
+    const uint64_t name = OrdLoad64(TcbReg(k->t, nr));
+    const uint64_t rec = MarkDomFramePair(name, scoped != 0, k->walk_rec, k->late);
+    if (rec == kMarkDomNoFollow) {
+      if (!k->late) {
+        Xadd64(&(gTc.*k->dead), 1);
+        Xadd64(&gTc.dead_targets, 1);
+      }
+      if (k->dead_only) k->f(k->cx, TcbReg(k->t, tr), k->walk_rec);
+      continue;
+    }
+    const DomRecord* r = DomRecordOfName(name);
+    if (!k->late && r != nullptr && !DomDeadAtStart(r, MarkDomStart())) Xadd64(&(gTc.*k->live), 1);
+    if (!k->dead_only) k->f(k->cx, TcbReg(k->t, tr), rec);
+  }
+  return true;
+}
+
+// kSavedFull, a unit thread: the frameless block entry (kind 256) at rip, the trampoline's or scc_rt_main's
+// first instruction, with rbp 0 (SpawnPublish and main's TCB: the end of the frame chain, so no caller frame
+// follows). Its pairs first, then its register roots; a slot word refuses.
+bool FullWords(TcbWalk* k) {
+  const SccTcb* t = k->t;
+  SccGcUnit u = {};
+  const SccGcMapEntry* e = nullptr;
+  bool so = false;
+  if (t->gprs.rbp != 0 || SccGcFindUnit(t->rip, &u) < 0) return false;
+  if (SccGcChooseEntry(&u, t->rip, kSccGcAtOwnPc, &e, &so) != 1 || (e->kind & kSccGcFramelessBit) == 0 ||
+      e->n_derived != 0) {
+    return false;  // no entry, or not the block entry a spawn or main starts at
+  }
+  if (!TcbPairs(k, u, e, true)) return false;
+  const int64_t* w = SccGcRootWords(&u) + e->first_root;
+  for (uint64_t i = 0; i < e->n_roots; ++i) {
+    int64_t reg = -1;
+    int tag = 0;
+    if (TcbRegOf(*k, w[i], &reg, &tag) != 1) return false;
+    k->taken |= 1u << reg;
+    if (tag == 1 || k->dead_only) continue;  // a stack address, not a heap root; or no dead pair's target
+    k->f(k->cx, TcbReg(t, reg), k->walk_rec);
+  }
+  return true;
+}
+
+// kSavedAtYield: the routine's results are in rax, rcx and rdx (root-word registers 0-2). The call entry at
+// the return address lists its result pairs there (registers the frame walk does not read at a call entry):
+// each is classified; every other result word is a plain root (nothing checks that a call entry lists every
+// reference result). A return into morestack (grow or release) lists none.
+bool YieldWords(TcbWalk* k) {
+  const SccTcb* t = k->t;
+  const uint64_t ra = *reinterpret_cast<const uint64_t*>(t->gprs.rsp);
+  SccGcUnit u = {};
+  const SccGcMapEntry* e = nullptr;
+  bool so = false;
+  if (!InMorestackCall(ra) && SccGcFindUnit(ra, &u) >= 0 &&
+      SccGcChooseEntry(&u, ra, kSccGcBlockedInRoutine, &e, &so) == 1 && !TcbPairs(k, u, e, false)) {
+    return false;
+  }
+  for (int64_t reg = 0; reg < 3 && !k->dead_only; ++reg) {
+    if (((k->taken >> reg) & 1) == 0) k->f(k->cx, TcbReg(t, reg), k->walk_rec);
+  }
+  return true;
+}
+
+// MarkThreadRoots' root for a TCB word: Root under the record it is charged to (the frame-pair arm's swap of
+// gWalkRec, mark_x64.h), counted as a spawn word or a yield result.
+struct TcbRootCx {
+  bool late;
+  uint64_t MarkRootCounts::*count;
+};
+void TcbRoot(void* cx, uint64_t* word, uint64_t rec) {
+  const TcbRootCx& c = *static_cast<const TcbRootCx*>(cx);
+  uint64_t* const wr = &gWalkRec[ThisCpuIndex()];
+  const uint64_t save = *wr;
+  *wr = rec;
+  Count(c.count);
+  if (!KRAKEN_HANDLE_NEG_TCB_DROP(OrdLoad64(word))) Root(OrdLoad64(word), c.late);
+  *wr = save;
+}
+}  // namespace
+
+bool MarkTcbDeadTargets(const SccTcb* t, MarkTcbFn f, void* cx) {
+  if (t->saved == kSavedFull && t->kernel_code != 0) return true;  // no maps, so no pairs
+  TcbWalk k = {t, 0, true, f, cx, 0xffff, 0, &TcbCounts::spawn_live, &TcbCounts::spawn_dead, true};
+  if (t->saved == kSavedFull) return FullWords(&k);
+  if (t->saved != kSavedAtYield) return true;
+  k.readable = 0x7;
+  k.live = &TcbCounts::yield_live;
+  k.dead = &TcbCounts::yield_dead;
+  return YieldWords(&k);
+}
+
+bool MarkTcbWords(const SccTcb* t, uint64_t walk_rec, bool late, MarkTcbFn f, void* cx) {
+  TcbWalk k = {t, walk_rec, late, f, cx, 0xffff, 0, &TcbCounts::spawn_live, &TcbCounts::spawn_dead, false};
+  if (t->saved == kSavedFull && t->kernel_code != 0) {  // kernel code has no maps: its six argument words
+    const int64_t args[6] = {7, 6, 2, 1, 8, 9};  // rdi, rsi, rdx, rcx, r8, r9
+    for (int64_t reg : args) f(cx, TcbReg(t, reg), walk_rec);
+    return true;
+  }
+  if (t->saved == kSavedFull) return FullWords(&k);
+  if (t->saved != kSavedAtYield) return true;
+  k.readable = 0x7;
+  k.live = &TcbCounts::yield_live;
+  k.dead = &TcbCounts::yield_dead;
+  return YieldWords(&k);
+}
+
+int MarkTcbRoots(SccTcb* t, bool late) {
+  if (t->saved == kSavedFull && t->kernel_code != 0) {
+    GreySpawnArgs(t, late);
+    return 0;
+  }
+  TcbRootCx cx = {late, t->saved == kSavedFull ? &MarkRootCounts::spawn_words : &MarkRootCounts::yield_results};
+  if (MarkTcbWords(t, gWalkRec[ThisCpuIndex()], late, TcbRoot, &cx)) return 0;
+  Count(&MarkRootCounts::walks_refused);
+  SccGcThreadRegs regs = {};
+  SccGcRegsFromTcb(t, &regs);
+  NoteRefused(t, regs, t->saved == kSavedFull ? "a never-run thread's rip has no usable kind-256 entry"
+                                              : "a yield's call entry lists a result pair the walk cannot read");
+  return kSccGcWalkRefused;
+}
+
+void MarkTcbReport() {
+  DisplayString(", spawn pairs live ");
+  DisplayUint64(OrdLoad64(&gTc.spawn_live));
+  DisplayString(" dead ");
+  DisplayUint64(OrdLoad64(&gTc.spawn_dead));
+  DisplayString(", yield pairs live ");
+  DisplayUint64(OrdLoad64(&gTc.yield_live));
+  DisplayString(" dead ");
+  DisplayUint64(OrdLoad64(&gTc.yield_dead));
+  DisplayString(", tcb dead targets ");
+  DisplayUint64(OrdLoad64(&gTc.dead_targets));
+}
 #endif

@@ -94,14 +94,14 @@ F Routine(uint64_t n, bool direct = false) {  // direct: the routine itself (ins
 }  // namespace
 
 DomKRes DomKNew(SccTcb* self, uint64_t h, uint64_t strict, uint64_t budget) {
-  (void)self;
+  (void)self;  // its bad mask colours the handle (DomHandleMint)
   Count(0);
   DomRecord* p = Decode(h);
   if (p == nullptr || strict > 1) return Else(kDomRefused);
   if (strict == 1 && budget == 0) return Else(kDomRefused);  // unsized is lax only
   DomRecord* c = nullptr;
   DomResult r = DomNew(p, strict == 1, budget, &c);  // placement: p's slab pages
-  return r == kDomOk ? Ok(DomHandleOf(c)) : Else(r);
+  return r == kDomOk ? Ok(DomHandleMint(c, self->bad_mask)) : Else(r);
 }
 
 DomKRes DomKNewHere(SccTcb* self, uint64_t strict, uint64_t budget) {
@@ -111,7 +111,7 @@ DomKRes DomKNewHere(SccTcb* self, uint64_t strict, uint64_t budget) {
   if (strict == 1 && budget == 0) return Else(kDomRefused);
   DomRecord* c = nullptr;
   DomResult r = DomNew(p, strict == 1, budget, &c);
-  return r == kDomOk ? Ok(DomHandleOf(c)) : Else(r);
+  return r == kDomOk ? Ok(DomHandleMint(c, self->bad_mask)) : Else(r);
 }
 
 DomKRes DomKKill(SccTcb* self, uint64_t h) {
@@ -489,7 +489,7 @@ KRAKEN_SCC_ABI uint64_t SccRtDomIsdead(uint64_t h) {
   if (r.ok != 1) NotProvided(kSccRtDomIsdead, "isdead: the word is not a domain handle");
   return r.word;
 }
-KRAKEN_SCC_ABI uint64_t SccRtDomIsdeadp(uint64_t name, uint64_t target) {
+KRAKEN_SCC_ABI uint64_t SccRtDomIsdeadp(uint64_t name, uint64_t target) { KRAKEN_NE_STEP_GATE(name, target)
   (void)target;
   if (name == 0) return 1;  // a null dptr names no domain
   DomKRes r = DomKIsDeadName(SlotSelf(), name);
@@ -509,7 +509,7 @@ KRAKEN_SCC_ABI uint64_t SccRtDomBuildEnter(uint64_t h, uint64_t n) {
   return Status(DomKBuildEnter(SlotSelf(), h, n));
 }
 KRAKEN_SCC_ABI SccRtPair SccRtDomBuildExit(uint64_t h, uint64_t p) {
-  DomKPair r = DomKBuildExit(SlotSelf(), h, p);
+  DomKPair r = DomKBuildExit(SlotSelf(), h, p); KRAKEN_YIELD_HOLD_MARK(r.name)
   return SccRtPair{r.name, r.target};
 }
 KRAKEN_SCC_ABI void SccRtDomRefillTry() {

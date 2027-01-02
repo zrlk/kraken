@@ -27,11 +27,13 @@
 #include "debug.h"
 #include "domain_x64.h"
 #include "heap_x64.h"  // kRunThreshold
+#include "ord_x64.h"  // IrqSaveCli, IrqRestore
 #include "runtime_x64.h"
 #include "stack_x64.h"
 #include "thread_x64.h"
 #include "windows_x64.h"  // kColourMask, kSlotStride (the slot charge's bound)
 #include "x64.h"
+#include "zero_x64.h"  // ZeroNewBlock, ZeroRun: the refills with the zero wait
 
 extern uint64_t gTicksPerSecond;      // stub_x64.cc
 extern volatile uint64_t gAwakeCpus;  // stub_x64.cc
@@ -115,7 +117,7 @@ bool TestAlloc(uint64_t words, uint64_t k = 1, bool* slab_stop = nullptr, uint64
   AllocBlock* blk = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   // As SccRtAlloc: a block too short for an object of at most kRunThreshold
   // is retired and the next group taken (a slab stop only if S has none).
-  bool room = bytes <= blk->lim - blk->cur || (bytes <= kRunThreshold && HeapCpuNewBlock(bytes));
+  bool room = bytes <= AllocLimHeap(blk) - blk->cur || (bytes <= kRunThreshold && ZeroNewBlock(bytes));
   uint64_t slab = blk->cur;
   DomTestRoomReset();  // a refusal with no refill round then reads ~0 and fails the brake check
   bool ok = room && DomAllocCharge(h, k, 1 + k * words);
@@ -352,7 +354,11 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   // Through the routine itself: 10 objects of 64 B (7 words and the header, 8 source units: 128 B at
   // 16u), then the allowance dropped.
   uint64_t r0 = Alloc0(e);
-  for (uint32_t i = 0; m2 && i < 10; ++i) Routine<AllocFn>(kSccRtAlloc)(1 | 7 << kHeaderNShift, 1, 8);
+  for (uint32_t i = 0; m2 && i < 10; ++i) {  // each made and dropped masked: this kernel-code thread holds none of them
+    const uint64_t fl = IrqSaveCli();
+    Routine<AllocFn>(kSccRtAlloc)(1 | 7 << kHeaderNShift, 1, 8);
+    IrqRestore(fl);
+  }
   Wear(e);
   Check("scc_rt_alloc charges ACTING's domain: 10 objects of 64 B, alloc + 640 after the switch's refund",
         m2 && Alloc0(e) - r0 == 640);
@@ -522,8 +528,8 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
 #if defined(KRAKEN_K7BR_PROBE) && KRAKEN_K7BR_PROBE
   {
     // The tier-2 driver: a thread of its own domain on a tier-2 reservation charged to that domain
-    // (StackProbeTier2), spawned; it exits at once, and its exit's ReleaseThreadStack refunds the
-    // reservation through DomT2Refund (the path K5's reap takes too).
+    // (StackProbeTier2), spawned; it exits at once, and its exit's ReleaseThreadStack moves the charge
+    // to the reservation's word (the path K5's reap takes too), which the trim then refunds (DomResRefund).
     uint64_t pc0[6], pc[6];
     DomK7brProbeCounts(pc0);
     DomRecord* t2d = nullptr;

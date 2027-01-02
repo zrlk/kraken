@@ -6,6 +6,7 @@
 #include "dom_k10_x64.h"    // K10: the spawn target word
 #include "runtime_x64.h"    // SccTcb (TCB v2: acting, home)
 #include "thread_x64.h"     // the K3 hooks
+#include "stack_x64.h"      // StackFreeRec: a reclaim's tier-2 reservations (KRAKEN_DOM_RECLAIM_STACK_FREE)
 #include "frame_alloc_x64.h"  // FrameAlloc, FrameFreeChecked, kFrameBytes
 #include "stub.h"             // memset
 #include "stat_x64.h"         // the K3 spawn counts, per CPU
@@ -42,9 +43,12 @@ constexpr uint64_t kAllSlots = (uint64_t{1} << kDomSlots) - 1;
 
 DomSlabPage* PageOf(uint64_t a) { return reinterpret_cast<DomSlabPage*>(a & ~(kDomPageBytes - 1)); }
 
-// Zeroes every word of r.
+// Zeroes every word of r. Its list of stack reservations must be empty: an entry still on it would keep a word
+// naming a record that is gone (stack_x64.cc, ResSetWord). A reclaim empties it first (StackFreeRec) and PANICs
+// if a word still names the record (DomChargeNames); a free slot was zeroed when it was freed.
 void DomRecordZero(DomRecord* r) {
   static_assert(sizeof(DomRecord) % 8 == 0, "quadword record words");
+  if (OrdLoad64(&r->res_head) != 0) PANIC("a record zeroed while its stack reservations list is not empty");
   DomZero(r, sizeof(DomRecord) / 8);
 }
 
@@ -248,7 +252,7 @@ void DomainInit() {
   // The root's budget: with θ = 1/2, half of
   // the frames free now; the T-K reserve and exempt reserves are later steps.
   r->budget = FramesFree() * kFrameBytes / 2;
-  gDomRoot = r;
+  gDomRoot = r; KRAKEN_DOM_HEAL_ROOT(r) KRAKEN_ALLOC_FAST_WINDOW_INIT()
   DisplayString("domains: root record ");
   DisplayUint64(DomNameOf(r));
   DisplayString(", handle ");
@@ -262,7 +266,7 @@ void DomainInit() {
   DisplayString("\n");
   DisplayString("domains: root budget ");
   DisplayUint64(r->budget);
-  DisplayString(" bytes\n"); KRAKEN_DOM_HELD_CAP_INIT(r)
+  DisplayString(" bytes\n");
   PrintRecordSpace();
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST
   DomSelfTest(); KRAKEN_DOM_K7A_HOOK();
@@ -684,6 +688,7 @@ void DomCycleEnd() {
 }
 bool DomCycleEndedSince(uint64_t starts) { return OrdLoad64(&gDomCycleEnds) >= starts; }
 
+void LineKillSweep(const DomRecord* d);  // line_x64.cc
 DomResult DomKill(DomRecord* auth, DomRecord* d, SccTcb* self) {
   if (!Usable(auth) || !Usable(d)) return kDomRefused;
   if (ParentOf(d) == nullptr) return kDomRefused;  // the root is never killed
@@ -698,6 +703,7 @@ DomResult DomKill(DomRecord* auth, DomRecord* d, SccTcb* self) {
   // step 2 and after, the pass sweep's included.
   DomMfence();
   KRAKEN_K6_KILL_TEARDOWN(d)  // 2. Devices: K6 (masks the subtree's lines, BME off, IOTLB wait, unbinds).
+  LineKillSweep(d);  // and every line slot's record word naming the subtree cleared (line_x64.h, LineSlot::rec)
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST
   if (gDomKillPreStep3Hook != nullptr) gDomKillPreStep3Hook(d);
 #endif
@@ -768,6 +774,7 @@ bool DomRecordFree(DomRecord* r) {
   uint64_t a = DomNameOf(r);
   if (RecordAt(a, 0) == nullptr) return false;
   uint64_t k = DomSlotDiv((a & (kDomPageBytes - 1)) - kDomPageHeaderBytes); KRAKEN_DOM_FREE_NAMED(a)
+  if (OrdLoad64(&r->res_head) != 0) PANIC("a record freed while its stack reservations list is not empty");
   memset(r, 0, sizeof(*r));
   uint64_t old = DomFetchAnd64(&PageOf(a)->slots, ~(uint64_t{1} << k));
   return (old >> k & 1) != 0;
@@ -1259,6 +1266,11 @@ void DomThreadReport() {
   DomK10Report();   // K10 (none when no K10 routine ran)
 }
 
+bool DomInSubtree(const DomRecord* d, uint64_t name) {
+  const DomRecord* x = DomRecordOfName(name);
+  return x != nullptr && AncestorOrSelf(d, x);
+}
+
 #if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
 /* The give mutex and tree queries for device memory (domain_x64.h). */
 void DomK6Lock() { GiveLock(); }
@@ -1346,6 +1358,7 @@ void DomRecordReclaim(DomRecord* r) {
   if (r == nullptr) PANIC("reclaim: no record");
   if (r == gDomRoot) PANIC("reclaim: the root");
   const uint64_t a = DomNameOf(r);
+  KRAKEN_DOM_RECLAIM_STACK_FREE(a)  // its free tier-2 reservations' pages and charge first (stack_x64.h, StackFreeRec)
   GiveLock();
   if (RecordAt(a, 0) != r) PANIC("reclaim: not a record in use");
   if (StateOf(r) != kDomDead) PANIC("reclaim: the record is not DEAD");
@@ -1389,13 +1402,6 @@ bool DomTestUnlink(DomRecord* r) {
 #endif  // KRAKEN_DOM_RECLAIM
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-// The held-stack cap's reservation in the root's budget (domain_x64.h, KRAKEN_DOM_HELD_CAP_INIT).
-void DomHeldCapInit(DomRecord* r) {
-  if (!Reserve(r, KRAKEN_HELD_STACK_CAP)) PANIC("DomainInit: root budget below HELD_STACK_CAP");
-  DisplayString("domains: held-stack cap ");
-  DisplayUint64(KRAKEN_HELD_STACK_CAP);
-  DisplayString(" bytes reserved\n");
-}
 #endif
 
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST >= 3

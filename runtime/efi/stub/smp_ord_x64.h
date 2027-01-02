@@ -13,9 +13,9 @@
 #include "x64.h"          // Cpu
 #include "ord_x64.h"      // Xchg64, Cas64, OrdStore64, Xadd64
 
-static_assert(offsetof(Cpu, index) == 36 && offsetof(Cpu, lock_depth) == 80 &&
-                  offsetof(Cpu, wake_remote) == 88,
-              "smp_ord_x64.asm: CPU_INDEX, CPU_LOCK_DEPTH, CPU_WAKE_REMOTE");
+static_assert(offsetof(Cpu, index) == KRAKEN_SORD_CPU_INDEX && offsetof(Cpu, lock_depth) == KRAKEN_SORD_CPU_LOCK_DEPTH &&
+                  offsetof(Cpu, wake_remote) == KRAKEN_SORD_CPU_WAKE_REMOTE && offsetof(Cpu, wake_head) == KRAKEN_SORD_CPU_WAKE_HEAD && offsetof(Cpu, resched) == KRAKEN_SORD_CPU_RESCHED && offsetof(Cpu, wake_pushes) == KRAKEN_SORD_CPU_WAKE_PUSHES && offsetof(Cpu, isr_stack_top) == KRAKEN_SORD_CPU_ISR_TOP,
+              "smp_ord_x64.asm: its CPU_* equ lines (build.sh reads them)");
 static_assert(offsetof(SccTcb, permit) == 16 && offsetof(SccTcb, state) == 304 && kThreadBlocked == 5 &&
                   offsetof(SccTcb, cpu_home) == 316 && sizeof(SccTcb::cpu_home) == 4 &&
                   offsetof(SccTcb, wake_next) == 384 && offsetof(SccTcb, remote_link) == 392 &&

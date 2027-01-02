@@ -16,6 +16,18 @@
 #include "gc_driver_x64.h"     // GcDriverLine
 #include "windows_x64.h"       // kSlotWindowBase, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"               // rdtsc
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+#include "los_geom_x64.h"  // LosFirstOfSlot: L's candidates and dead slots
+#define KRAKEN_RECLAIM_LOS 1
+#define KRAKEN_RECLAIM_LOS_CLEAR(l) (l).ln = 0;
+uint64_t HeapCpuLosRelease(uint64_t base);  // runtime_x64.cc: Hold, the charge words, Retire, the credit
+#if defined(KRAKEN_GC_RECLAIM_TEST) && KRAKEN_GC_RECLAIM_TEST
+bool SccGcOracleLMarked(uint64_t s);  // gcmark_x64.cc: the oracle's L marks, this collection
+void SccGcOracleLForget(uint64_t s);  // gcmark_x64.cc: slot s's recorded bit cleared before its release
+#endif
+#else
+#define KRAKEN_RECLAIM_LOS_CLEAR(l)
+#endif
 
 #if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
 extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
@@ -50,10 +62,18 @@ struct DeadList {
   uint64_t gate[kGateWords];  // the gate words at MarkEnd(gen): the arm refuses if any moved since
   uint32_t* first;  // Groups() entries each, from the side maps (Tables)
   uint32_t* len;
+#if defined(KRAKEN_RECLAIM_LOS)
+  uint64_t ln;                 // LOS=1: the dead large objects' slots listed (fixed: at most every slot of L)
+  uint64_t lslot[kLosSlots];
+#endif
 };
 DeadList gL[3];
 uint64_t* gCand = nullptr; uint64_t gCandWords = 0;  // the snapshot's candidates, one bit per group (Tables)
 uint64_t gSnapGen;
+#if defined(KRAKEN_RECLAIM_LOS)
+uint64_t gLCand[(kLosSlots + 63) / 64];  // the snapshot's L candidates: Live slots (a recorded header), one bit each
+uint64_t gLCandidates, gLDead, gLYoung, gLReleased;  // under gLock (gLReleased: ReclaimRelease's, stored after each)
+#endif
 uint64_t gGate[kGateWords];
 uint32_t gLock;
 
@@ -149,7 +169,7 @@ uint64_t UnrunWords() {
     if (t->kernel_code != 0) continue;
     if (OrdLoad64(reinterpret_cast<const uint64_t*>(&t->state)) != kThreadRunnable || t->saved != kSavedFull) continue;
     const uint64_t w[6] = {t->gprs.rdi, t->gprs.rsi, t->gprs.rdx, t->gprs.rcx, t->gprs.r8, t->gprs.r9};
-    for (uint64_t v : w) k += UnrunOld(v) ? 1 : 0;
+    KRAKEN_RECLAIM_UNRUN_COUNT(t, w, k)  // DOMAINS: the words its entry declares (reclaim_x64.h)
   }
   return k + KRAKEN_RECLAIM_UNRUN_INJECTED();
 }
@@ -169,6 +189,7 @@ void Drop(DeadList& l) {
   l.gen = 0;
   l.armed = false;
   l.n = 0;
+  KRAKEN_RECLAIM_LOS_CLEAR(l)
 }
 #endif
 
@@ -231,6 +252,7 @@ void ReclaimSnapshot(uint64_t gen) {
         ++gRefusedCycles;
         l.gen = 0;
         l.n = 0;
+        KRAKEN_RECLAIM_LOS_CLEAR(l)
         continue;
       }
       l.armed = true;  // and it stays consumable until a collection takes it: its groups are no snapshot's
@@ -249,6 +271,19 @@ void ReclaimSnapshot(uint64_t gen) {
     for (uint64_t i = 0; i < l.n; ++i) gCand[l.first[i] / 64] &= ~(uint64_t{1} << (l.first[i] % 64));
   }
   for (uint64_t i = 0; i < gCandWords; ++i) gCandidates += __builtin_popcountll(gCand[i]);
+#if defined(KRAKEN_RECLAIM_LOS)
+  // L: every slot with a recorded header (Live, or Taking inside its publish, which publishes before any mark end),
+  // and on no pending list.
+  for (uint64_t w = 0; w < (kLosSlots + 63) / 64; ++w) gLCand[w] = 0;
+  for (uint64_t s = 0; s < kLosSlots; ++s) {
+    unsigned j = 0;
+    if (HeapLosHeaderOf(LosFirstOfSlot(s, &j)) != 0) gLCand[s / 64] |= uint64_t{1} << (s % 64);
+  }
+  for (const DeadList& l : gL) {
+    for (uint64_t i = 0; i < l.ln; ++i) gLCand[l.lslot[i] / 64] &= ~(uint64_t{1} << (l.lslot[i] % 64));
+  }
+  for (uint64_t w = 0; w < (kLosSlots + 63) / 64; ++w) gLCandidates += __builtin_popcountll(gLCand[w]);
+#endif
   GateNow(gGate);
   gSnapGen = gen; KRAKEN_RECLAIM_CAND_GEN(gen)
   KRAKEN_RECLAIM_SETTLED()
@@ -327,7 +362,40 @@ void KRAKEN_RECLAIM_MARK_END_NAME(uint64_t gen) {
   }
   gDead += k;
   l.n = k;
+#if defined(KRAKEN_RECLAIM_LOS)
+  // L: a candidate slot whose object gen's mark left unmarked and that is not young for gen (published after
+  // gen's TAMS arm: no bit by design) is dead. Only this path releases a Live slot in a collecting image.
+  uint64_t kl = 0;
+#if !(defined(KRAKEN_LOS_NEG_reclaim_skips_l) && KRAKEN_LOS_NEG_reclaim_skips_l)  // LOS_NEG=reclaim_skips_l: none
+  for (uint64_t s = 0; s < kLosSlots; ++s) {
+    if (((gLCand[s / 64] >> (s % 64)) & 1) == 0) continue;
+    unsigned j = 0;
+    const uint64_t hdr = HeapLosHeaderOf(LosFirstOfSlot(s, &j));
+    if (hdr == 0) PANIC("reclaim: a large-object candidate left Live before the release");
+#if defined(KRAKEN_LOS_NEG_l_list_marked) && KRAKEN_LOS_NEG_l_list_marked
+    // LOS_NEG=l_list_marked (the oracle image): the first marked, non-young candidate is listed as dead too, so
+    // the oracle's veto must stop its list (one per boot).
+    static bool listed_marked = false;
+    if (!listed_marked && MarkTest(hdr) && !MarkHealLosYoung(s)) {
+      listed_marked = true;
+      l.lslot[kl++] = s;
+      continue;
+    }
+#endif
+    if (MarkTest(hdr)) continue;
+    if (MarkHealLosYoung(s)) {
+      ++gLYoung;
+      continue;
+    }
+    l.lslot[kl++] = s;
+  }
+#endif
+  gLDead += kl;
+  l.ln = kl;
+  l.gen = k != 0 || kl != 0 || kGcEmptyListTest ? gen : 0; KRAKEN_RECLAIM_PATH(5)
+#else
   l.gen = k != 0 || kGcEmptyListTest ? gen : 0; KRAKEN_RECLAIM_PATH(5)
+#endif
   for (int j = 0; j < kGateWords; ++j) l.gate[j] = now[j];
   KRAKEN_RECLAIM_SETTLED()
   SpinReleaseIrq32(&gLock, fl);
@@ -364,6 +432,11 @@ void ReclaimAtCollection(const uint64_t* marks, uint64_t* bases, uint64_t lo) {
         KRAKEN_RECLAIM_NEG18_VETO(l.first[i], l.first[i] + l.len[i], marks[w]) KRAKEN_RECLAIM_VETO_CLASS(marks, w) if (marks[w] != 0) PANIC("reclaim: release with the oracle disagreeing");
       }
     } KRAKEN_RECLAIM_AUDIT_ONLY(l, fl)
+#if defined(KRAKEN_RECLAIM_LOS)
+    for (uint64_t i = 0; i < l.ln; ++i) {  // and every listed L object: the oracle must not have marked it
+      if (SccGcOracleLMarked(l.lslot[i])) PANIC("reclaim: release with the oracle disagreeing");
+    }
+#endif
     for (uint64_t i = 0; i < l.n; ++i) {
       const uint64_t glo = s + l.first[i] * kBlockBytes, ghi = glo + l.len[i] * kBlockBytes;
       // Bases first: no CPU records into a retired block or a run it does not hold.
@@ -371,12 +444,21 @@ void ReclaimAtCollection(const uint64_t* marks, uint64_t* bases, uint64_t lo) {
       KRAKEN_RECLAIM_NEG18_RELEASE(l.first[i], l.first[i] + l.len[i]) if (HeapReclaimGroup(glo) != l.len[i]) PANIC("reclaim: a listed group was not released whole");
       gReleasedGroups += l.len[i]; KRAKEN_MARKER_DOM_HOLD_RELEASE()
     }
+#if defined(KRAKEN_RECLAIM_LOS)
+    for (uint64_t i = 0; i < l.ln; ++i) {  // the L objects: recorded bit first, then HeapCpuLosRelease (as ReclaimRelease)
+      unsigned j = 0;
+      SccGcOracleLForget(l.lslot[i]);
+      if (HeapCpuLosRelease(LosFirstOfSlot(l.lslot[i], &j)) == 0) PANIC("reclaim: a listed large object was not Live");
+      OrdStore64(&gLReleased, gLReleased + 1);
+    }
+#endif
     gReleased += l.n;
     ++gConsumed;
     const uint64_t lgen = l.gen, ln = l.n;
     l.gen = 0;
     l.armed = false;
     l.n = 0;
+    KRAKEN_RECLAIM_LOS_CLEAR(l)
     SpinReleaseIrq32(&gLock, fl);
     DisplayString("reclaim: released the list of generation ");
     DisplayUint64(lgen);
@@ -422,7 +504,19 @@ void ReclaimReport() {
   DisplayUint64(v[8]);
   DisplayString(" (groups ");
   DisplayUint64(v[9]);
+#if defined(KRAKEN_RECLAIM_LOS)
+  DisplayString("), oracle vetoes 0; L candidates ");
+  DisplayUint64(OrdLoad64(&gLCandidates));
+  DisplayString(", L dead ");
+  DisplayUint64(OrdLoad64(&gLDead));
+  DisplayString(" (young ");
+  DisplayUint64(OrdLoad64(&gLYoung));
+  DisplayString("), L released ");
+  DisplayUint64(OrdLoad64(&gLReleased));
+  DisplayString("\n");
+#else
   DisplayString("), oracle vetoes 0\n");
+#endif
 #if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
   const uint64_t d[] = {OrdLoad64(&gDrvLists), OrdLoad64(&gDrvGroups), OrdLoad64(&gDrvRefusedPair),
                         OrdLoad64(&gDrvRefusedHeld), OrdLoad64(&gUnrunRefused)};
@@ -480,13 +574,13 @@ bool ReclaimDemand() {
 
 #if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
 namespace {
-// A DOMAINS image's marker reads a dom unit's frame pairs (mark_x64.h), but no check in this image covers a release
-// that depends on them (the all-thread oracle is a test build's): in a DOMAINS image every armed list is refused.
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-constexpr bool kPairsCovered = false;
-#else
+// A DOMAINS image's marker reads a dom unit's frame pairs (mark_x64.h; a walk that cannot read a frame's pairs is
+// refused) and follows each target by MarkDomFramePair's rule. A release that depends on them is tested as one that
+// depends on any other root: by the closure-check lever in its test images (GC_CLOSURE_CHECK=1), whose walk reads
+// the same pair records and roots the targets by the same rule (closure_check_x64.h, with its stated limits), and by
+// the all-thread oracle in the test builds. This image has no check of its own. So a DOMAINS image releases as any
+// other. The constant stays so that the driver's line keeps its pair-coverage count (0) in every image.
 constexpr bool kPairsCovered = true;
-#endif
 // MARKER_DOM_HOLD (debug.h): a held victim's objects are never marked, so every armed list is refused.
 #if defined(KRAKEN_MARKER_DOM_HOLD) && KRAKEN_MARKER_DOM_HOLD
 constexpr bool kHeldVictim = true;
@@ -512,6 +606,7 @@ void ReclaimRelease() {
       l.gen = 0;
       l.armed = false;
       l.n = 0;
+      KRAKEN_RECLAIM_LOS_CLEAR(l)
       PublishSettled();
       SpinReleaseIrq32(&gLock, fl);
       continue;
@@ -533,6 +628,16 @@ void ReclaimRelease() {
       OrdStore64(&gDrvGroups, gDrvGroups + l.len[i]);
       IrqRestore(gfl);
     }
+#if defined(KRAKEN_RECLAIM_LOS)
+    // The dead large objects: each slot's object released through HeapCpuLosRelease (Hold, its charge words,
+    // Retire, the credit). The slot stayed Live since the mark end: nothing else releases a Live slot here.
+    for (uint64_t i = 0; i < l.ln; ++i) {
+      unsigned j = 0;
+      const uint64_t first = LosFirstOfSlot(l.lslot[i], &j);
+      if (HeapCpuLosRelease(first) == 0) PANIC("reclaim: a listed large object was not Live");
+      OrdStore64(&gLReleased, gLReleased + 1);
+    }
+#endif
     fl = SpinAcquireIrq32(&gLock);
     gReleased += n;
     ++gConsumed;
@@ -542,6 +647,7 @@ void ReclaimRelease() {
     l.gen = 0;
     l.armed = false;
     l.n = 0;
+    KRAKEN_RECLAIM_LOS_CLEAR(l)
     PublishSettled();
     SpinReleaseIrq32(&gLock, fl);
   }
@@ -597,7 +703,7 @@ namespace {
 uint64_t gCandGen;   // the generation whose snapshot filled gCand (under gLock)
 uint64_t gAuditGen;  // the last generation audited or skipped
 uint64_t gAudits, gAuditNoTerm, gAuditNoCand, gAuditRaced, gAuditObjects, gAuditCandObjects, gAuditWide, gAuditKept;
-uint64_t gAuditIncomplete, gAuditMissed, gAuditNoTermMarks, gAuditSetLate, gAuditCleared;
+uint64_t gAuditIncomplete, gAuditMissed, gAuditNoTermMarks, gAuditSetLate, gAuditCleared, gAuditPairDead, gPairDeadN, gPairDead[8];
 uint64_t* gTermMarks;  // the marker's words of gTermGen's candidate groups, copied at its term
 uint64_t gTermGen, gTermGroups;
 }  // namespace
@@ -619,7 +725,7 @@ void ReclaimAuditTerm(uint64_t gen) {  // ReclaimMarkEnd holds gLock
 }
 
 void ReclaimCandGen(uint64_t gen) { gCandGen = gen; }
-void ReclaimAuditKept() { ++gAuditKept; }
+void ReclaimAuditKept() { ++gAuditKept; }  void ReclaimDeadPairTarget(uint64_t t) { const uint64_t s = HeapSBase(), a = t & ~kColourMask; if (a < s || a - s >= Groups() * kBlockBytes) return; const uint64_t g = (a - s) / kBlockBytes; for (uint64_t i = 0; i < gPairDeadN; ++i) { if (gPairDead[i] == g) return; } if (gPairDeadN < 8) gPairDead[gPairDeadN++] = g; }  // no lock: the oracle's walk and ReclaimAudit run in one collection, on the BSP's one unit thread (gcmark_x64.cc)
 
 void ReclaimAudit(const uint64_t* marks, uint64_t lo) {
   const uint64_t g = MarkAuditGen();
@@ -678,7 +784,7 @@ void ReclaimAudit(const uint64_t* marks, uint64_t lo) {
     SpinReleaseIrq32(&gLock, fl);
     return;
   }
-  ++gAudits;
+  ++gAudits; for (uint64_t i = 0; i < gPairDeadN; ++i) { if (((gCand[gPairDead[i] / 64] >> (gPairDead[i] % 64)) & 1) != 0) { ++gAuditPairDead; break; } }
   if (SccGcOracleIncomplete() != 0) ++gAuditIncomplete;
   gAuditSetLate += set_late;
   gAuditCleared += cleared;
@@ -708,12 +814,12 @@ void ReclaimAuditReport() {
   const uint64_t v[] = {gAudits,       gAudits - gAuditIncomplete, gAuditIncomplete, gAuditMissed,
                         gAuditNoTerm,  gAuditNoCand,               gAuditNoTermMarks, gAuditRaced,
                         gAuditObjects, gAuditCandObjects,          gAuditSetLate,    gAuditCleared,
-                        gAuditWide,    gAuditKept};
+                        gAuditWide,    gAuditPairDead,             gAuditKept};
   static const char* const kLabels[] = {"reclaim: audit: audits ", " (complete ", ", incomplete ", "), missed generations ",
                                         ", no term yet ", ", no snapshot ", ", no term copy ", ", raced ",
                                         ", objects ", " (in candidate groups ", "; marker bits set after the term ",
                                         ", cleared ", "), unmarked candidate 0, wide (not independent) ",
-                                        ", lists dropped unreleased "};
+                                        ", pair-target groups compared ", ", lists dropped unreleased "};
   for (uint64_t i = 0; i < sizeof(v) / sizeof(v[0]); ++i) {
     DisplayString(kLabels[i]);
     DisplayUint64(v[i]);
@@ -999,5 +1105,25 @@ void RetakeReport() {
   DisplayString(" of checked ");
   DisplayUint64(checked);
   DisplayString("\n");
+}
+#endif
+
+#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM && defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+// UnrunWords' count of one never-run child (reclaim_x64.h, KRAKEN_RECLAIM_UNRUN_COUNT): UnrunOld over the
+// words MarkTcbWords takes as roots, its plain roots and its live pairs' targets. A dead pair's target is not
+// followed by the marker, so it is unmarked and old, and counting it would refuse every cycle while the child
+// stays unrun. Below every existing line, so no PANIC's line moves.
+namespace {
+void UnrunTcbWord(void* cx, uint64_t* w, uint64_t) { *static_cast<uint64_t*>(cx) += UnrunOld(OrdLoad64(w)) ? 1 : 0; }
+}  // namespace
+
+uint64_t ReclaimUnrunTcb(const SccTcb* t, const uint64_t (&w)[6]) {
+  uint64_t k = 0;
+  if (MarkTcbWords(t, 0, true, UnrunTcbWord, &k)) return k;
+  // Refused (a thread that started meanwhile, or an entry the marker's walk refuses too, which its report
+  // PANICs on): every argument word, the cautious side (a cycle more refused, never one more listed).
+  k = 0;
+  for (uint64_t v : w) k += UnrunOld(v) ? 1 : 0;
+  return k;
 }
 #endif

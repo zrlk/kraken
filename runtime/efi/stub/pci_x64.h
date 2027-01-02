@@ -360,9 +360,11 @@ struct MsixState {
 // `data` to `address`, as EnableMsi does for MSI. In order: MSI off (6.1.4.3), INTx off,
 // MSI-X on with Function Mask set (every vector masked, 6.1.4.5), every
 // other entry's Mask Bit set, entry 0 written and then unmasked, Function
-// Mask cleared. Call it once f's bus mastering is on.
+// Mask cleared. Call it once f's bus mastering is on. With hold, entry 0
+// is masked again before the Function Mask's clear, so the function sends
+// nothing until LineUnmaskHeld (line_x64.h): its events wait in the PBA.
 MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t address,
-                     uint32_t data);
+                     uint32_t data, bool hold = false);
 
 // Maps device registers [lo, hi) uncached at their own addresses, as
 // FindVirtioNet maps a BAR, and flushes the TLBs and caches.

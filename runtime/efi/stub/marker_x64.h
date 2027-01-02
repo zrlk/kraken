@@ -43,6 +43,13 @@ void MarkBitmapInit();
 void MarkBitmapClear();
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // the marker reads and sets generation g's trusted bitmap (HealMarkBitsOf),
 void MarkBitmapBind(uint64_t* bits);  // bound at each MarkFlip after the rollover; MarkBitmapClear clears only the live table
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+// LOS=1: generation g's L bitmap (HealMarkLosBitsOf: one bit per slot), bound with the S bitmap. MarkBit,
+// MarkCharge and MarkTest on a header in L test or set the bit of the slot holding it (los_geom_x64.h),
+// after the slot's own checks: [lo, hi) inside the slot's 2^(21 + j) bytes. No group's live bytes move.
+void MarkLosBitmapBind(uint64_t* bits);
+uint64_t MarkLosMarked();  // L bits this boot's MarkBit calls set
+#endif
 #endif
 
 enum MarkResult : uint8_t {

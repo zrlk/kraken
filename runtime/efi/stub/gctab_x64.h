@@ -306,10 +306,10 @@ bool SccGcIsMapKey(const SccGcUnit* u, uint64_t addr);
  *   (a known limit of that C); grow stubs return to their own
  *   call-only entry, the others never return.
  * - A call: from a block that calls, the next safe point is the call's
- *   return address, so the whole callee runs first; the drive rule then
- *   relies on re-driving from a pc inside the callee (a latency
- *   cost). The call instruction is not a stopping point (an open
- *   item).
+ *   return address, so the whole callee runs first. The call instruction
+ *   is not a stopping point. The drive (thread_x64.cc, the call-target
+ *   stop) also arms a direct callee's entry when that entry is a safe
+ *   point by itself; this reader is unchanged and judges every stop.
  * -------------------------------------------------------------------- */
 int SccNextSafePoints(uint64_t pc, uint64_t* out, int cap);
 

@@ -1335,7 +1335,7 @@ bool FindMsixTable(const PciFunctionId& f, const char* name, MsixTable* t) {
 }
 
 MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t address,
-                     uint32_t data) {
+                     uint32_t data, bool hold) {
   ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
   MsixState s = {};
   SaySettingUp(f, "MSI-X");  // the line: before the verified writes
@@ -1367,6 +1367,10 @@ MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t addres
   for (uint32_t i = 0; i < t.entries; ++i) MmioWrite32(entry(i, 3), MmioRead32(entry(i, 3)) | kPCIMSIXVectorMasked);
   MmioRead32Drain(entry(t.entries - 1, 3));
   MsixEntryProgram(entry(0, 0), address, 0, data);
+  if (hold) {  // still under the Function Mask: nothing was sent
+    MmioWrite32(entry(0, 3), MmioRead32(entry(0, 3)) | kPCIMSIXVectorMasked);
+    MmioRead32Drain(entry(0, 3));
+  }
   if (took) {
     c.w16v(t.cap + 2, (c.r16(t.cap + 2) | kPCIMSIXEnable) & ~kPCIMSIXFunctionMask, kPCIMSIXEnable | kPCIMSIXFunctionMask);
   } else {

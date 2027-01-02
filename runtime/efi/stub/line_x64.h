@@ -63,7 +63,14 @@ struct alignas(64) LineSlot {
   alignas(16) uint64_t closure[2];  // code, env: one 16-byte access
   uint64_t vector;  // the line's vector
   uint64_t owner;   // the dense index (Cpu::index) of the CPU that takes it
-  uint64_t line;    // the line word handed to the unit (= vector)
+  // DOMAINS: the binder's record name, 0 for none, in the closure's
+  // line. Rebind stores it under the bind lock BEFORE the closure (the
+  // thread path's record: ACTING if alive, else HOME; LineBinderRec); unbind
+  // and a move's step 1 clear it AFTER the closure's {0, 0}. The marker's
+  // root walk charges the env to it (the root's name when 0 or dead), a
+  // domain's kill clears the words naming its subtree (LineKillSweep) and
+  // Phase 2 roots the live ones and clears the dead (LinePhase2Words).
+  uint64_t rec;
   uint64_t runs;    // handler runs (code != 0)
   // Lines follow their binder (below): owner changes, and
   // moving is 1 while a move is under way; both are read and written under
@@ -72,27 +79,112 @@ struct alignas(64) LineSlot {
   // kLineIrte), set at boot before any unit runs and not changed after.
   uint64_t moving;
   uint64_t route;
-  PciFunctionId route_f;  // kLineIrte: the function
+  PciFunctionId route_f;  // kLineIrte or keyed: the function
+  // keyed (LineCreateFor): the slot is (route_f, route_index)'s, and a
+  // later set-up of the same pair takes it again.
+  uint8_t route_index;
+  bool keyed;
   uint32_t route_handle;  // and its interrupt remapping entry
+  uint64_t line;    // the line word handed to the unit: kLineWordBase + the slot's index
+  const char* name;  // its vector's name (IrqAllocate's), kept across moves
+  // An MSI-X line placed on a CPU not yet started: its table entry's Vector
+  // Control, masked until LineUnmaskHeld (after WakeupAPs); else null.
+  volatile uint32_t* held;
 };
 static_assert(offsetof(LineSlot, closure) == 16, "LineEntry loads it at 16");
 static_assert(alignof(LineSlot) % 16 == 0 && offsetof(LineSlot, closure) % 16 == 0,
               "the closure is 16-aligned: its MOVDQA loads (LineEntry, Load16, LineStopWaitLoad16)");
 static_assert(offsetof(LineSlot, runs) == 56, "LineEntry counts at 56");
+static_assert(offsetof(LineSlot, owner) == 40, "LinePlaceHandler reads it (line_selftest.asm)");
+static_assert(offsetof(LineSlot, rec) == 48, "rec shares the closure's and runs' 64-byte line");
+static_assert(sizeof(LineSlot) == 128, "gLineSlots' stride: two 64-byte lines");
 
-#if !defined(KRAKEN_LINE_SLOTS) || !defined(KRAKEN_TIMER_LINE_US)
-#error "build with runtime/efi/build.sh: it says how many lines (LINE_SLOTS) and the timer line's period"
+#if !defined(KRAKEN_TIMER_LINE_US)
+#error "build with runtime/efi/build.sh: it says the timer line's period"
 #endif
 
-// Lines the runtime can make (LINE_SLOTS, build.sh).
-constexpr uint64_t kLines = KRAKEN_LINE_SLOTS;
+// The line word of slot i is kLineWordBase + i: unique system-wide, never 0,
+// and above every vector, so a use of it as a vector fails visibly. A
+// line's vector means something only on its owner CPU (irq_x64.h, IrqSpace).
+constexpr uint64_t kLineWordBase = 0x100;
+
+// The index of slot s among the slots LineCreate made.
+uint64_t LineIndex(const LineSlot* s);
+
+// The lines this image's test code makes (each test's one line, by its
+// knob): LineSlotsSize's census adds them to the device lines.
+uint64_t LineTestLines();
+// LINE_HEAL_TEST's bs2 row (dom_pub_selftest_x64.cc) needs an unmade slot j
+// and slot j + 1, which its off-stride fake's upper half lies in: two slots
+// the census sizes and nothing makes (LineTestLines).
+#if defined(KRAKEN_LINE_HEAL_TEST) && KRAKEN_LINE_HEAL_TEST
+constexpr uint64_t kLineHealTestSpares = 2;
+#else
+constexpr uint64_t kLineHealTestSpares = 0;
+#endif
+// Once, at boot, on the BSP, after FrameAllocInit and before the first
+// LineCreate: n slots (and their storm records) from the boot carve, never
+// moved or grown, published for the heal's bound (KRAKEN_LINE_SLOTS_PUBLISH).
+// n is the census: the device lines the boot can set up, the timer line and
+// LineTestLines().
+void LineSlotsSize(uint64_t n);
+// The slots sized (LineSlotsSize's n): every loop over the slots ends there.
+uint64_t LineSlotCount();
+// The slots LineCreate made so far (at most LineSlotCount()).
+uint64_t LineSlotsMade();
+#if defined(KRAKEN_IR_LINE_MOVE) && KRAKEN_IR_LINE_MOVE
+// IR_LINE_MOVE (ir_selftest_x64.h): called in MoveOutFn on the old owner,
+// interrupts masked, after the closure is out; and the move's order: the
+// sequence numbers of its drain's answer and of its old vector's free.
+extern void (*gLineMoveOutHook)(LineSlot*);
+extern uint64_t gLineMoveSeq, gLineMoveDrainSeq, gLineMoveFreeSeq;
+// The move's retries (MoveOutFn answered kRetry) and the spins waiting
+// on another binder's move (moving; one per pause, not per bind), all
+// lines.
+extern uint64_t gLineMoveRetries, gLineMoveWaitSpins;
+// Called on the binder in a move's torn path (the entry gone at the
+// retarget), after its vector went back and before the unit ends.
+extern void (*gLineMoveTornHook)(LineSlot*, uint32_t cpu);
+// Called on the binder in LineRebindSmp's move, interrupts enabled and no
+// lock held: before its MoveOutFn call (kLineMoveStepCall), and after
+// MoveOutFn answered kDone, the line moving (kLineMoveStepOut). One load
+// and branch per move try, in IR_LINE_MOVE images only.
+enum : uint32_t { kLineMoveStepCall, kLineMoveStepOut };
+extern void (*gLineMoveStepHook)(LineSlot*, uint32_t step);
+#endif
 // The timer line's period in microseconds (TIMER_LINE_US); 0: no timer line.
 constexpr uint64_t kTimerLineUs = KRAKEN_TIMER_LINE_US;
 
+// LineCreate's owner for a device's line: the CPU with the most device
+// vectors free, ties to the lowest index, among the CPUs started
+// (kLineAnyCpu: the BSP before WakeupAPs), or among every CPU of the census
+// (kLineAnyCpuHeld: an MSI-X line whose entry stays masked until its owner
+// has started, LineHold and LineUnmaskHeld). The message's destination is
+// the owner's APIC id.
+constexpr uint32_t kLineAnyCpu = 0xFFFFFFFF, kLineAnyCpuHeld = 0xFFFFFFFE;
 // Makes a line on a new device vector (IrqAllocate, counted under `name`),
-// taken by the CPU with dense index `owner`, with the closure {0, 0}. Returns
-// the slot, or null when no slot or vector is left. At boot, on the BSP.
+// taken by the CPU with dense index `owner` (or as above), with the closure
+// {0, 0}. Returns
+// the slot, or null when no vector is left, or when the census counted
+// fewer lines (a census defect, said on a line). At boot, on the BSP.
 LineSlot* LineCreate(const char* name, uint32_t owner);
+// LineCreate for message `index` of function f: the first call for the
+// pair makes the slot; a later one (the function set up again, after a
+// teardown) returns the same slot, with its vector and owner, taking
+// nothing, and says "line: <name>: set up again, slot S". Null as
+// LineCreate, or if that slot is still bound (a teardown that left its
+// closure, said on a line). The first call as LineCreate's (at boot, on
+// the BSP); a later one on any CPU, as it only reads the slots.
+LineSlot* LineCreateFor(const char* name, uint32_t owner, const PciFunctionId& f, uint8_t index);
+// Whether s's owner has not started yet (an MSI-X line's entry must then be
+// held masked: EnableMsix's hold, then LineHold).
+bool LineOwnerWaits(const LineSlot* s);
+// At boot, on the BSP: s's MSI-X entry, whose Vector Control is at ctl, is
+// held masked until LineUnmaskHeld.
+void LineHold(LineSlot* s, volatile uint32_t* ctl);
+// After WakeupAPs (every CPU started): unmasks every held entry, and says
+// "line: unmasked N lines on joined CPUs" when N > 0.
+void LineUnmaskHeld();
 
 // The result of scc_rt_rebind: the old closure, in rax:rdx.
 struct LineClosure {
@@ -129,13 +221,18 @@ LineSlot* TimerLine(uint32_t owner);
    masked, IRTEs cleared). Before K7 frees a dying domain's memory, line
    slots must be roots or quiesced (line_x64.h's own collector note). */
 void LineUnbind(LineSlot* s);  // every image: the unit-end quiesce uses it too
-// entry.asm: old := closure in one aligned 16-byte load, then closure :=
-// (code, env) in one aligned 16-byte store. The two accesses are each
-// atomic but not one atomic swap, so a caller holds the slot's bind lock
-// (rebind, LineUnbind) or the slot is not yet published (LineCreate, a
-// self-test's own slot); LineEntry only loads.
-extern "C" __attribute__((sysv_abi)) void LineSwapClosure(uint64_t* closure, uint64_t code, uint64_t env,
-                                                          uint64_t* old);
+// entry.asm: one locked exchange of the closure, interrupts masked inside:
+// old := the pair replaced, closure := (code, env). It re-tries a loss to
+// the root walk's recolour (MarkKernelRoots) and gives up after 3 attempts,
+// which never happens: at most one walk overlaps a masked span (each walk is
+// bracketed by rounds this CPU must ack, CpuRound in PhaseFlip); a third
+// loss breaks that invariant and LineXchg PANICs. Returns the attempts taken (1-3). Every closure
+// writer uses it; a caller still holds the slot's bind lock (rebind,
+// LineUnbind) or the slot is not yet published, so the only other writer
+// it can meet is the walk. LineEntry only loads.
+extern "C" __attribute__((sysv_abi)) uint64_t LineXchgClosure(uint64_t* closure, uint64_t code, uint64_t env,
+                                                              uint64_t* old);
+uint64_t LineXchg(uint64_t* closure, uint64_t code, uint64_t env, uint64_t* old);  // line_x64.cc
 #if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
 uint64_t DevMemLineDevice(uint64_t slot);
 void DevMemOwnerGate(uint64_t slot, uint64_t dev);
@@ -186,6 +283,9 @@ void LineStormAttach(LineSlot* s, const PciFunctionId& f, uint8_t msi_cap);
    a raise or n = 0. On s's CPU with interrupts masked. The unit-facing way
    needs a kernel slot and is not here. */
 bool LineLowerStormLimit(LineSlot* s, uint64_t n);
+/* LineSlotsSize: n storm records from the boot carve, record i slot i's. */
+void LineStormSize(uint64_t n);
+#define KRAKEN_LINE_STORM_SIZE(n) LineStormSize(n);
 #if defined(KRAKEN_KMSI_NEG_NO_STRIP) && KRAKEN_KMSI_NEG_NO_STRIP
 #define KRAKEN_LINE_STRIP63(code)  // the negative control: bit 63 reaches the code check
 #else
@@ -193,6 +293,7 @@ bool LineLowerStormLimit(LineSlot* s, uint64_t n);
 #endif
 #else
 #define KRAKEN_LINE_STRIP63(code)
+#define KRAKEN_LINE_STORM_SIZE(n)
 #endif
 
 /* After rebind's swap, under its bind lock, interrupts masked (both the
@@ -211,12 +312,8 @@ bool LineLowerStormLimit(LineSlot* s, uint64_t n);
 #if (defined(KRAKEN_LINE_STORM_LIMIT) && KRAKEN_LINE_STORM_LIMIT) || \
     (defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6)
 bool LineAfterSwap(LineSlot* s, uint64_t code, LineClosure* old);
-#define KRAKEN_LINE_AFTER_SWAP(s, code, old) const bool line_torn_ = LineAfterSwap((s), (code), (old));
-#define KRAKEN_LINE_TORN_FAULT() if (line_torn_) refuse("the device was torn down during the rebind");
 #define KRAKEN_LINE_AFTER_SWAP_TORN(s, code, old) LineAfterSwap((s), (code), (old))
 #else
-#define KRAKEN_LINE_AFTER_SWAP(s, code, old)
-#define KRAKEN_LINE_TORN_FAULT()
 #define KRAKEN_LINE_AFTER_SWAP_TORN(s, code, old) false
 #endif
 
@@ -255,16 +352,32 @@ void LineSetNoDevice(LineSlot* s);
 // LineEntry's save area for each CPU (entry.asm, gLineCpu).
 void LineCpusSetup();
 // devmem_x64.cc: under the IOMMU lock, f's remapping entry `handle` gets the
-// destination apic_id, with its interrupt entry cache invalidation and wait;
-// false (nothing written) if the entry is not present (a teardown cleared it).
-bool DevMemRetargetIrte(const PciFunctionId& f, uint32_t handle, uint32_t apic_id);
-// SccRtRebind after its checks (line_x64.cc, at the file's end).
-LineClosure LineRebindSmp(LineSlot* s, uint64_t code, uint64_t env);
+// destination apic_id and the vector (one store), with its interrupt entry
+// cache invalidation and wait; false (nothing written) if the entry is not
+// present (a teardown cleared it).
+bool DevMemRetargetIrte(const PciFunctionId& f, uint32_t handle, uint32_t apic_id, uint8_t vector);
+// SccRtRebind after its checks (line_x64.cc, at the file's end); rec: the
+// binder's record name (LineBinderRec), stored with the closure.
+LineClosure LineRebindSmp(LineSlot* s, uint64_t code, uint64_t env, uint64_t rec);
+// The binder's record name for a rebind with `code` (line_x64.h, LineSlot::rec):
+// 0 for code 0 and in images without DOMAINS.
+uint64_t LineBinderRec(uint64_t code);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+struct DomRecord;
+// DomKill, after step 1's stamps: every slot whose rec names a record in d's
+// subtree gets rec 0 (one CAS each; no bind lock).
+void LineKillSweep(const DomRecord* d);
+// Phase 2 (marker_dom_x64.cc): each slot's rec, if its record is dead_at_start
+// at `start`, is cleared (one CAS) and not rooted; else given to root.
+void LinePhase2Words(uint64_t start, void (*root)(uint64_t));
+// The record words' counts: {Phase 2 roots, Phase 2 clears, kill sweep clears}.
+void LineRecCounts(uint64_t out[3]);
+#endif
 #define KRAKEN_LINE_ROUTE(s, f, m) \
   if ((s) != nullptr && (m).remapped) LineSetIrte((s), (f), (m).handle);
 #define KRAKEN_LINE_CPUS_SETUP() LineCpusSetup();
 #define KRAKEN_LINE_OWNER_CHECK(s)
-#define KRAKEN_LINE_REBIND_SMP(s, code, env) return LineRebindSmp((s), (code), (env));
+#define KRAKEN_LINE_REBIND_SMP(s, code, env) return LineRebindSmp((s), (code), (env), LineBinderRec(code));
 #define KRAKEN_LINE_TIMER_NO_DEVICE(s) if ((s) != nullptr) LineSetNoDevice(s);
 // LineStormCount: a delivery during a move is not counted, so only one CPU
 // (the old owner before the move, the new one after) changes the record.
@@ -295,6 +408,59 @@ void LineStopTestCheck();
 // Line i's slot, or null past the lines made so far (the marker's kernel
 // roots read each closure with one 16-byte load, never the bind lock).
 LineSlot* LineSlotAt(uint64_t i);
+#endif
+
+// A line handler's heal (heal_x64.cc) finds its slot through LineEntry's
+// per-CPU record and bounds it by the published base and count: the shared
+// constants (heal_x64.h) checked against the layout here and in entry.asm.
+#include "heal_x64.h"
+static_assert(kLineCpuStride == 64 && kLineCpuSlot == 16, "entry.asm's LINE_CPU (shl r13, 6) and LINE_SLOT");
+static_assert(kLineSlotBytes == sizeof(LineSlot) && kLineSlotRec == offsetof(LineSlot, rec),
+              "the heal's bound and its record load");
+static_assert(kLineSlotClosure == offsetof(LineSlot, closure) && offsetof(LineSlot, magic) == 0 &&
+                  kHealLineSlotMagic == kLineSlotMagic,
+              "HealLineEnv's slot check");
+// SwapHeld, after an install's exchange, in the heal's mark mode: the env's
+// heal (HealLineEnv), counted by its answer (LineHealCount; the report line
+// "line heal: recoloured R, lost L, no write N; walk recoloured W, lost X",
+// KRAKEN_LINE_HEAL_REPORT, before "marker heal:").
+// LINE_ENV_NEG=no_heal_entry (a test build): skipped, so a stale env installed
+// after a cycle's walks reaches its term (the census must PANIC).
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+constexpr uint64_t kLineHealWalkRecoloured = 3, kLineHealWalkLost = 4;  // MarkHealLineEnv's
+void LineHealCount(uint64_t r);  // HealLineEnv's answer (0-2) or the walk's (3-4)
+void LineHealReport();
+#define KRAKEN_LINE_HEAL_REPORT() LineHealReport();
+#if defined(KRAKEN_LINE_ENV_NEG) && KRAKEN_LINE_ENV_NEG == 2
+#define KRAKEN_LINE_HEAL_ENV(s)
+#else
+#define KRAKEN_LINE_HEAL_ENV(s) LineHealCount(HealLineEnv((s)->closure));
+#endif
+#else
+#define KRAKEN_LINE_HEAL_ENV(s)
+#define KRAKEN_LINE_HEAL_REPORT()
+#endif
+// LINE_ENV_SELFTEST=1 (a test build; line_env_selftest_x64.cc): its two lines
+// (at boot, on the BSP), its thread in place of the raw unit's, and the
+// end of each root walk (MarkKernelRoots, on the flipper), which it counts.
+#if defined(KRAKEN_LINE_ENV_SELFTEST) && KRAKEN_LINE_ENV_SELFTEST
+constexpr uint64_t kLineEnvTestLines = 2;  // LineTestLines counts them
+void LineEnvSelfTestSetup(uint32_t bsp_index);
+KRAKEN_SCC_ABI void LineEnvSelfTestMain(uint64_t id, const SccStartBlock* start);
+void LineEnvSelfTestWalked();
+#define KRAKEN_LINE_ENV_WALKED() LineEnvSelfTestWalked();
+#else
+#define KRAKEN_LINE_ENV_WALKED()
+#endif
+// LineSlotsSize, before any line: the heal's bound (one store each).
+#define KRAKEN_LINE_SLOTS_PUBLISH(base, n) \
+  OrdStore64(&gLineSlotsCount, (n)); OrdStore64(&gLineSlotsBase, reinterpret_cast<uint64_t>(base));
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+// The marker report's line for a line handler's heals (marker_heal_x64.cc).
+#define KRAKEN_HEAL_HANDLER_REPORT() { const HealCounts h_ = HealCountsNow(); \
+  DisplayString("marker heal handler: rec "); DisplayUint64(h_.handler_rec); \
+  DisplayString(", root "); DisplayUint64(h_.handler_root); DisplayString(" (dead "); DisplayUint64(h_.handler_dead); \
+  DisplayString(", bad slot "); DisplayUint64(h_.handler_badslot); DisplayString(")\n"); }
 #endif
 
 #endif  // KRAKEN_EFI_LINE_X64_H_

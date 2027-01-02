@@ -122,7 +122,44 @@ struct HealCycleDesc {
    by its own CPU inside the masked body). */
 struct HealCounts {
   uint64_t calls, pushes, dups, outside, overflow, writes, cas_lost, dead_no_write;
+  // DOMAINS, a heal in a line handler (kind 0, rec 0): under the binder's record (handler_rec), else
+  // under the root (handler_root), of which the word named a dead_at_start record (handler_dead) or
+  // the running slot failed the bound (handler_badslot).
+  uint64_t handler_rec, handler_root, handler_dead, handler_badslot;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  uint64_t names;  // a dead pair's name-only log entries, and each row's first full log for one (HealMarkNameIn)
+  uint64_t record_edges;  // the domain handles Push met (each its record's edge: its name's entry in mark mode)
+#endif
 };
+
+/* A line handler's heal finds its line through LineEntry's per-CPU record (entry.asm, gLineCpu):
+   kLineCpuStride bytes per dense CPU index, the running slot at kLineCpuSlot (the slot's address
+   while its handler runs, else 0). A slot is kLineSlotBytes long with the binder's record name at
+   kLineSlotRec (line_x64.h, LineSlot::rec, asserted there); gLineSlotsBase and gLineSlotsCount
+   (entry.asm, published once by line_x64.cc before the first line) bound the slot address. */
+constexpr uint64_t kLineCpuStride = 64, kLineCpuSlot = 16, kLineSlotBytes = 128, kLineSlotRec = 48;
+extern "C" uint64_t gLineCpu[];
+extern "C" uint64_t gLineSlotsBase, gLineSlotsCount;
+extern "C" uint64_t gHealRootName;  // heal_x64.cc: the root record's name, written once by DomainInit
+
+/* A bound line's env: HealLineEnv(closure) recolours the env of the line slot whose closure
+   word is `closure` to the phase's good colour c, after pushing it, so that a slot written in a cycle
+   holds an env the marker has (or will have) marked and that carries c at the cycle's term. Kernel
+   code only, interrupts masked (else PANIC), after the slot's exchange (line_x64.cc SwapHeld).
+   Before any access through it, `closure` must be a slot's closure: closure - kLineSlotClosure is
+   gLineSlotsBase + i * kLineSlotBytes with i < gLineSlotsCount, 16-aligned, and that slot's first word
+   is kHealLineSlotMagic (line_x64.h asserts the layout); anything else PANICs, so the one write below
+   can only land in a slot's closure. With no cycle open, code 0, an env with no colour bits, or an
+   env already of colour c: no write (kHealLineNoWrite), so a cleared slot never gets a colour. Else
+   the push (with DOMAINS under the slot's binder record, else the root's, as a handler's heal), then
+   one 16-byte CAS {code, env} -> {code, env with colour c}, never retried: a loss (kHealLineLost)
+   means a walk or a writer changed the slot, and its value stands. LINE_HEAL_DRILL (test builds): =1,
+   between the push and the CAS the routine itself makes that same write, so the CAS loses; =3, the
+   push is skipped and the CAS kept (the mark detector's negative control). */
+constexpr uint64_t kLineSlotClosure = 16;
+constexpr uint64_t kHealLineSlotMagic = 0x31454e494c434353ull;  // "SCCLINE1", line_x64.h's kLineSlotMagic
+constexpr uint64_t kHealLineNoWrite = 0, kHealLineRecoloured = 1, kHealLineLost = 2;
+extern "C" uint64_t HealLineEnv(uint64_t* closure);
 
 extern "C" void SccKabiLeaf38();  // the routine word of slot 38 (runtime_x64.cc's gKabi)
 
@@ -201,7 +238,45 @@ struct HealMarkSet;  // no mark mode in this image
     (void)(s);                                  \
     Bump(f);                                    \
   } while (0)
+#define KRAKEN_HEAL_MARK_NAME(name, s) \
+  do {                                 \
+    (void)(name);                      \
+    (void)(s);                         \
+  } while (0)
 #endif
+#endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* HealBody's dead pair path (heal_x64.cc), whose dead test comes before anything of tgt is read: the
+   pair it returns, the name and the target word in the phase colour good (a = tgt without its colour
+   bits; a null target stays 0). The slot is not written and the target is not read. A copy taken now
+   is bad in the next generation, so its first load there runs the leaf again (and logs the name, in
+   mark mode); a copy can never carry a colour three generations old, which would read good again. */
+#if defined(KRAKEN_HEAL_NEG) && KRAKEN_HEAL_NEG == 13  // HEAL_NEG=dead_stale_return: the word as it came
+#define KRAKEN_HEAL_DEAD_PAIR(name, tgt, a, good) (static_cast<void>(a), static_cast<void>(good), SccRtPair{name, tgt})
+#else
+#define KRAKEN_HEAL_DEAD_PAIR(name, tgt, a, good) (static_cast<void>(tgt), SccRtPair{name, (a) != 0 ? (a) | (good) : 0})
+#endif
+#endif
+
+/* heal_x64.cc Push's outside arm, with DOMAINS: a domain handle (its record's name with kDomHandleBit;
+   the caller stripped its colour) is never a heap base but its record's edge, as a pair's name is. It
+   gives the record the name-only entry in the set (KRAKEN_HEAL_MARK_NAME; none in count mode) and counts
+   record_edges, whatever the entry's fate; true for it, false for any other word (counted outside).
+   HEAL_NEG=heal_no_record_edge (KRAKEN_HEAL_NEG 14, a test build) leaves the arm out. */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && !(defined(KRAKEN_HEAL_NEG) && KRAKEN_HEAL_NEG == 14)
+#define KRAKEN_HEAL_RECORD_EDGE(a, set)                                                                \
+  ({                                                                                                   \
+    const bool heal_record_edge =                                                                      \
+        ((a) & kDomHandleBit) != 0 && RecordOfName((a) & ~kDomHandleBit) != nullptr;                   \
+    if (heal_record_edge) {                                                                            \
+      Bump(&HealCounts::record_edges);                                                                 \
+      KRAKEN_HEAL_MARK_NAME((a) & ~kDomHandleBit, set);                                                \
+    }                                                                                                  \
+    heal_record_edge;                                                                                  \
+  })
+#else
+#define KRAKEN_HEAL_RECORD_EDGE(a, set) false
 #endif
 
 #endif  // KRAKEN_EFI_HEAL_X64_H_

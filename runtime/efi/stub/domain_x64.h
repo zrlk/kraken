@@ -106,7 +106,7 @@ struct alignas(64) DomRecord {
   uint64_t budget;        // bytes
   uint64_t children;      // first child's name word (K2); untraced
   uint64_t sibling;       // next sibling's name word (K2); untraced
-  uint64_t spare0;        // zero
+  uint64_t res_head;      // stack: the first of its free tier-2 entries + 1 (stack_x64.cc, ResSetWord); 0: none
   // Line 1 (the marker).
   uint64_t charge_cur;    // marker's charge this cycle (K7)
   uint64_t cepoch;        // the cycle that claimed the record for the touched list, + 1 (0: never)
@@ -128,8 +128,8 @@ static_assert(sizeof(DomRecord) == kDomRecordBytes, "the record is one 192-byte 
 static_assert(__builtin_offsetof(DomRecord, hdr) == 0 && __builtin_offsetof(DomRecord, epochs) == 8 &&
                   __builtin_offsetof(DomRecord, parent) == 16 && __builtin_offsetof(DomRecord, group) == 24 &&
                   __builtin_offsetof(DomRecord, budget) == 32 && __builtin_offsetof(DomRecord, children) == 40 &&
-                  __builtin_offsetof(DomRecord, sibling) == 48 && __builtin_offsetof(DomRecord, spare0) == 56,
-              "line 0: hdr, epochs, parent, group, budget, children, sibling, spare0");
+                  __builtin_offsetof(DomRecord, sibling) == 48 && __builtin_offsetof(DomRecord, res_head) == 56,
+              "line 0: hdr, epochs, parent, group, budget, children, sibling, res_head");
 static_assert(__builtin_offsetof(DomRecord, charge_cur) == 64 && __builtin_offsetof(DomRecord, cepoch) == 72 &&
                   __builtin_offsetof(DomRecord, touched_link) == 80 && __builtin_offsetof(DomRecord, zombie) == 88 &&
                   __builtin_offsetof(DomRecord, pin) == 96 && __builtin_offsetof(DomRecord, pin_holder) == 104 &&
@@ -309,6 +309,8 @@ extern "C" uint64_t DomDispatchAsm(void* run, const SccTcb* t, const void* defer
    (ends != starts), DomCycleEnd when none is (DOM_CYCLE_NEG=overlap, a test build, drops the
    begin's check; gcmark_x64.h). */
 uint64_t DomCycleStarts();
+/* name's record is d or below it (false when name is no record): LineKillSweep's test. */
+bool DomInSubtree(const DomRecord* d, uint64_t name);
 void DomCycleBegin(); uint64_t DomCycleBeginRead();  // DomCycleBegin, then the count after it: one LOCK XADD
 void DomCycleEnd();
 bool DomCycleEndedSince(uint64_t starts);
@@ -397,6 +399,11 @@ inline bool DomDeadAtStart(const DomRecord* r, uint64_t start) {
   uint64_t s = OrdLoad64(&r->epochs) & 0xFFFFFFFFu;  // EpochOne's DomCas64 is the writer
   return s != 0 && s - 1 < (start & 0xFFFFFFFFu);
 }
+
+/* The root's name for a line handler's heal (heal_x64.h, gHealRootName), published once by DomainInit;
+   a macro on the line that sets gDomRoot, so no line of domain_x64.cc moves. */
+extern "C" uint64_t gHealRootName;
+#define KRAKEN_DOM_HEAL_ROOT(r) OrdStore64(&gHealRootName, DomNameOf(r));
 
 /* K7a (DOM_SELFTEST=6): the marker core's self-test (dom_gc_selftest_x64.cc), run by DomainInit
    after the K1 self-test; a macro on DomSelfTest's line, so no line of domain_x64.cc moves. */
@@ -499,14 +506,12 @@ void DomReclaimSelfTest(DomRecord* p, DomRecord* g);
 #ifndef KRAKEN_DOM_RECLAIM_TEST
 #define KRAKEN_DOM_RECLAIM_TEST(p, g)
 #endif
-/* DOMAINS=1: the held-stack cap (build.sh HELD_STACK_CAP; stack_x64.h), reserved in the
-   root's budget by DomainInit after its budget line ("domains: held-stack cap N bytes reserved");
-   a root budget below it is a PANIC. */
+/* DOMAINS=1: a record's reclaim (DomRecordReclaim) first frees the free tier-2 reservations whose
+   word names it, pages and charge (stack_x64.h, StackFreeRec), so no stack word names it after. */
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-void DomHeldCapInit(DomRecord* r);
-#define KRAKEN_DOM_HELD_CAP_INIT(r) DomHeldCapInit(r);
+#define KRAKEN_DOM_RECLAIM_STACK_FREE(name) StackFreeRec(name);
 #else
-#define KRAKEN_DOM_HELD_CAP_INIT(r)
+#define KRAKEN_DOM_RECLAIM_STACK_FREE(name)
 #endif
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS  // the kill's walk (domain_x64.cc), K5_HANDOFF, K7B
 /* DOMAINS (thread_x64.cc; the kill's walk, K5_HANDOFF, K7B): hand victim t (its HOME not ALIVE,
@@ -539,4 +544,33 @@ void DomKillWalkReport();
 void DomKillWalkCounts(uint64_t out[3]);  // walks, slots read, handed off (all CPUs)
 #endif
 
+/* A unit-visible domain handle is a coloured trace word (one word, bit 3 set): DomHandleOf(r) with the
+   minting thread's good colour (GoodColourOf of its bad mask, runtime_x64.cc). The marker, the walk, the
+   heal and the oracle treat it as they treat a heap reference, recoloured each generation, except that it is
+   a name edge for r and never followed. DomKNew and DomKNewHere (dom_k10_x64.cc) are its only minters;
+   every kernel-internal DomHandleOf stays bare, since it only prints or decodes (DomRecordOfHandle strips the
+   colour). HANDLE_NEG=mint_colour0 (1, a test build, build.sh): the mint is bare, which GC_VERIFY's colour1
+   must count bad. */
+uint64_t GoodColourOf(uint64_t bad_mask);
+inline uint64_t DomHandleMint(const DomRecord* r, uint64_t bad_mask) {
+#if defined(KRAKEN_HANDLE_NEG) && KRAKEN_HANDLE_NEG == 1
+  (void)bad_mask;
+  return DomHandleOf(r);
+#else
+  return DomHandleOf(r) | GoodColourOf(bad_mask);
+#endif
+}
+/* Whether w is a handle word of an allocated record (the program's half, bit 3 set, DomRecordOfHandle not
+   nullptr), colour or none: the record arm of the marker, the closure check, domgc and the oracle. A heap
+   base with bit 3 set is not one (it is outside record space). Any CPU. */
+inline bool DomIsHandleWord(uint64_t w) {
+  return (w >> 47) == 0 && (w & kDomHandleBit) != 0 && DomRecordOfHandle(w) != nullptr;
+}
+
+#if defined(KRAKEN_ALLOC_FAST_DOM_WIDE)
+void DomAllocFastWindowInit();  // dom_alloc_x64.cc: the widened window's line (a test build)
+#define KRAKEN_ALLOC_FAST_WINDOW_INIT() DomAllocFastWindowInit();
+#else
+#define KRAKEN_ALLOC_FAST_WINDOW_INIT()
+#endif
 #endif  // KRAKEN_EFI_DOMAIN_X64_H_

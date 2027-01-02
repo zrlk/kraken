@@ -1,12 +1,12 @@
--- ThreadId equality across flips (coloured-equality option 3: a ThreadId carries no colour).
+-- ThreadId equality across flips: an id carries its holder's good colour; ids compare without it.
 -- `main` stores its own `ThreadId` in a published cell, then runs 200 000 allocating rounds
 -- (lvbloop's shape plus one short-lived 64-word buffer, so that the driver flips and the thread
 -- reaches safe points while the phase flips) carrying the cell. Each round reloads the cell and
--- compares it with `me` (raw `=`), and `cas`es the cell from `me` to `me`; a round in which the
--- reload differs, or the cas fails, clears that check's flag for good. `main` spawns a worker
--- before the rounds and another after them (a TID_TEST kernel prints the phase generation at
--- each spawn's TCB); neither worker's `ThreadId` may equal `me` (the control). Exit status:
--- 1 (every reload equal) + 2 (every cas succeeded) + 4 (the control), 7.
+-- compares it with `me` (`=`, without colour), and `cas`es the cell from `me` to `me`; a round
+-- in which the reload differs, or the cas fails, clears that check's flag for good. `main`
+-- spawns a worker before the rounds and another after them (a TID_TEST kernel prints the phase
+-- generation at each spawn's TCB); neither worker's `ThreadId` may equal `me` (the control).
+-- Exit status: 1 (every reload equal) + 2 (every cas succeeded) + 4 (the control), 7.
 def worker(u : Int) : Unit =
   ret ()
 

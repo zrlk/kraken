@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The rtl_pl unit's texts from rtl_pl.w.in (README.md). Usage, from the repository root:
 #   SCC=<scc-x64 named in README.md> runtime/efi/units/rtl_pl/mk.sh
-#       writes rtl_pl_<v>.w for every variant below, compiles them with scc --host raw --start rtl8168,
+#       writes rtl_pl_<v>.w for every variant below, compiles them with scc --host raw --gc none --start rtl8168,
 #       assembles and links them (raw.ld);
 #   runtime/efi/units/rtl_pl/mk.sh --check
 #       relinks the committed rtl_pl_<v>.s and compares the results with the committed rtl_pl_<v>, byte
@@ -79,7 +79,7 @@ if [ "${1:-}" = --check ]; then
     link "$D/rtl_pl_$v.s" "$T/rtl_pl_$v"
     cmp -s "$T/rtl_pl_$v" "$D/rtl_pl_$v" && echo "same     rtl_pl_$v (relinked)" || { echo "differs  rtl_pl_$v (relinked; toolchain drift?)"; bad=1; }
     if [ -n "${SCC:-}" ]; then
-      "$SCC" --host raw --start rtl8168 -o "$T/rtl_pl_$v.s" "$D/rtl_pl_$v.w"
+      "$SCC" --host raw --gc none --start rtl8168 -o "$T/rtl_pl_$v.s" "$D/rtl_pl_$v.w"
       cmp -s "$T/rtl_pl_$v.s" "$D/rtl_pl_$v.s" && echo "same     rtl_pl_$v.s (recompiled)" || { echo "differs  rtl_pl_$v.s (recompiled)"; bad=1; }
     fi
   done
@@ -89,7 +89,7 @@ fi
 : "${SCC:?set SCC to the scc-x64 named in README.md}"
 for v in $VARIANTS; do
   c=CONSTS_$v; gen $v "${!c}" > "$D/rtl_pl_$v.w"
-  "$SCC" --host raw --start rtl8168 -o "$D/rtl_pl_$v.s" "$D/rtl_pl_$v.w"
+  "$SCC" --host raw --gc none --start rtl8168 -o "$D/rtl_pl_$v.s" "$D/rtl_pl_$v.w"
   link "$D/rtl_pl_$v.s" "$D/rtl_pl_$v"
 done
 (cd "$D" && sha256sum $(for v in $VARIANTS; do echo rtl_pl_$v; done))

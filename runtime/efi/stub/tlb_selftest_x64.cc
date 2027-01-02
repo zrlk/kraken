@@ -1,7 +1,8 @@
 /*
- * Kraken EFI stub, x86-64: rule L's test line (TLB_SELFTEST=1, build.sh), at
- * the stack report, for qemu_smoke.py --tlb-test; and its bound's test
- * (TLB_SELFTEST=3), for qemu_smoke.py --tlb-test 3.
+ * Kraken EFI stub, x86-64: rule L's test (TLB_SELFTEST=1, build.sh): the trim
+ * drill as the unit's main thread and the line at the stack report, for
+ * qemu_smoke.py --tlb-test; and its bound's test (TLB_SELFTEST=3), for
+ * qemu_smoke.py --tlb-test 3.
  */
 #include "stack_x64.h"
 
@@ -9,6 +10,8 @@
 #include "x64.h"  // Cpu: tlb_seen's offset; rdtsc, TlbAllFlushedSince, TlbLaggards
 
 #if KRAKEN_TLB_SELFTEST == 1
+#include "windows_x64.h"  // kColourMask
+
 extern "C" const uint64_t gTlbSeenAsm;  // ord_x64.asm: TLB_SEEN
 
 namespace {
@@ -41,6 +44,95 @@ void StackTlbSelfTestReport() {
     DisplayUint64(v[i]);
   }
   DisplayString("\n");
+}
+
+/* The trim drill, the unit's main thread (KRAKEN_TLB_MAIN_ENTRY): it makes the run the line above judges. Thread A
+   is put on a tier-2 reservation (StackSelfTestTier2: its top 32 KiB committed) and exits, which gives the
+   reservation back with its pages and asks for a pass (StackTrimKick); main waits for that exit, for the trim, and
+   until a take would reuse the trimmed reservation (StackTlbTrimmedReady). Thread B then takes it the same way
+   (a trimmed reuse), exits, and main waits for B's trim, so the report's own pass finds the trimmer out of its
+   pass. Under TLB_NEG=no_unpark no pass is ever asked for: main skips the trim and ready waits, B takes A's
+   reservation with its pages, and the line's trim and reuse checks must fail. Under TLB_NEG=off8 (TLB_SEEN 8 off in
+   the assembler, so no CPU's tlb_seen ever advances as read here) main skips the ready wait and B takes fresh
+   addresses. Each wait yields (main unparks
+   itself and parks, so a thread queued on its CPU runs) and has no bound of its own: its "wait" line names it,
+   its "ok" line ends it, and a boot that stops in between is ended by the smoke's own wait. */
+namespace {
+using ParkFn = KRAKEN_SCC_ABI void (*)();
+using UnparkFn = KRAKEN_SCC_ABI void (*)(uint64_t);
+using ReserveFn = KRAKEN_SCC_ABI uint64_t (*)();
+using AllocTcbFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t);
+using InitFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t);
+using SpawnFn = KRAKEN_SCC_ABI int64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+using ExitThreadFn = KRAKEN_SCC_ABI void (*)();
+using ExitFn = KRAKEN_SCC_ABI void (*)(uint64_t);
+template <typename F>
+F Routine(uint64_t n) {
+  return reinterpret_cast<F>(const_cast<void*>(gKabi.routine[n]));
+}
+uint64_t gDrillMain = 0;  // main's ThreadId: the drill threads wake it
+
+[[noreturn]] KRAKEN_SCC_ABI void DrillThread(uint64_t) {
+  Routine<UnparkFn>(kSccRtUnpark)(gDrillMain);
+  Routine<ExitThreadFn>(kSccRtExitThread)();
+  for (;;) {
+  }
+}
+template <typename Done>
+void DrillWait(const char* what, Done done) {
+  DisplayString("tlb drill: wait ");
+  DisplayString(what);
+  DisplayString("\n");
+  while (!done()) {
+    Routine<UnparkFn>(kSccRtUnpark)(gDrillMain);
+    Routine<ParkFn>(kSccRtPark)();
+  }
+  DisplayString("tlb drill: ");
+  DisplayString(what);
+  DisplayString(" ok\n");
+}
+// One drill thread: made, initialised, moved onto a tier-2 reservation (the line after the spawn says which kind
+// of reservation its take got, from the ring's reuse and made counts around it), spawned; then its exit waited for.
+void DrillOne(const char* name, const char* spawned, const char* exited, uint64_t live0) {
+  constexpr uint64_t kHeader = 3 | (kSccTcbFieldBytes / 8 + 1) << 8;  // scc's object header: n at bit 8
+  Routine<ReserveFn>(kSccRtThreadReserve)();
+  const uint64_t tcb = Routine<AllocTcbFn>(kSccRtAllocTcb)(kHeader, 1);
+  Routine<InitFn>(kSccRtThreadInit)(tcb);
+  const StackTlbRingState before = StackTlbRing();
+  const uint64_t top = StackSelfTestTier2(reinterpret_cast<SccTcb*>(tcb & ~kColourMask));
+  const StackTlbRingState after = StackTlbRing();
+  const bool ok = Routine<SpawnFn>(kSccRtSpawn)(tcb, top, reinterpret_cast<uint64_t>(&DrillThread), 0, 0, 0) > 0;
+  DisplayString("tlb drill: ");
+  DisplayString(spawned);
+  DisplayString(ok ? ": ok\n" : ": FAILED\n");
+  DisplayString("tlb drill: ");
+  DisplayString(name);
+  DisplayString(after.v[6] > before.v[6]   ? " took a trimmed reservation\n"   // trimmed reuses
+                : after.v[7] > before.v[7] ? " took fresh addresses\n"         // made
+                                           : " took a given-back reservation with its pages\n");
+  if (ok) DrillWait(exited, [live0] { return StackGetCounts().reservations_live == live0; });
+}
+}  // namespace
+
+KRAKEN_SCC_ABI void TlbTrimMain(SccTcb* me, const SccStartBlock*) {
+  gDrillMain = reinterpret_cast<uint64_t>(me);
+  const uint64_t live0 = StackGetCounts().reservations_live;
+  DrillOne("A", "A spawned on a tier-2 reservation", "A's exit counted", live0);
+#if KRAKEN_TLB_NEG_no_unpark
+  DisplayString("tlb drill: trim and ready waits skipped (no_unpark)\n");
+#else
+  DrillWait("A's reservation trimmed", [] { return StackTrims() >= 1; });
+#if defined(KRAKEN_TLB_NEG_off8) && KRAKEN_TLB_NEG_off8
+  DisplayString("tlb drill: ready wait skipped (off8)\n");
+#else
+  DrillWait("a take would reuse it", [] { return StackTlbTrimmedReady(); });
+#endif
+#endif
+  DrillOne("B", "B spawned on a tier-2 reservation", "B's exit counted", live0);
+#if !KRAKEN_TLB_NEG_no_unpark
+  DrillWait("B's reservation trimmed", [] { return StackTrims() >= 2; });
+#endif
+  Routine<ExitFn>(kSccRtExitProcess)(0);
 }
 
 #elif KRAKEN_TLB_SELFTEST == 3

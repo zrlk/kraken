@@ -16,9 +16,10 @@
 #include "thread_x64.h"  // the thread routines, ThreadsAddMain, ThreadReport
 #include "page_alloc_x64.h"  // PageAlloc, PageAllocForUnit, PagesAvailableForUnit
 #include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
-#include "x64_mmu.h"  // Map4kPage, BumpTablesForUnit
+#include "x64_mmu.h"  // Map4kPage, UnitTablesTake
 #include "ord_x64.h"  // SpinAcquireIrq32, SpinReleaseIrq32: the slot lock
 #include "heap_x64.h"  // KRAKEN_HEAP_END
+#include "zero_x64.h"  // the zero wait: ZeroRefillEnter/Exit, ZeroPlace*, ZeroWaitAlloc, ZeroReport
 #include "heap_budget_x64.h"  // the heap budget: per-CPU allowances
 #include "gc_driver_x64.h"  // GC_RECLAIM: the collection driver's raise and the end's stop
 #if KRAKEN_GC_DUMP
@@ -47,7 +48,7 @@ static_assert(KRAKEN_HEAP_MB >= 1 && KRAKEN_HEAP_MB < (1 << 22));
 static_assert(offsetof(Cpu, alloc_block) == 0x30 && offsetof(AllocBlock, cur) == 0 && offsetof(AllocBlock, lim) == 8,
               "SccRtAllocFast's gs offset and block words");
 static_assert(kHeaderNShift == 8 && kHeaderNBits == 14 && kHeaderMShift == 22 && kHeaderMBits == 14 && kHeaderLenShift == 36 && kHeaderLenBits == 28, "SccRtAllocFast's header fields");
-static_assert((uint64_t{KRAKEN_HEAP_MB} << 20 >> 4) < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 never fits a slab"); static_assert(offsetof(Cpu, index) == 36, "SccRtAllocFast's CPU index (gs:36, DOMAINS)");
+static_assert((uint64_t{KRAKEN_HEAP_MB} << 20 >> 4) < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 never fits a slab"); static_assert(offsetof(Cpu, index) == 36, "the CPU index the assembler reads at gs:36 (entry.asm, line_selftest)");
 
 /* Calls fn(a0, a1, a2) on this CPU's kernel stack and never returns
    (runtime.asm). */
@@ -88,10 +89,10 @@ static TeardownStep gTeardown = TeardownStep::kRunning;
   // Step 1 of the teardown order. A second end (a fault in the end) finds
   // it done already, which is not an error here.
   (void)TeardownAdvance(&gTeardown, TeardownStep::kBusMasteringOff);
-  DevMemReportAtEnd();
+  DevMemReportAtEnd(); RseqReport();  // the restart windows' counts (below), before the bump line
   PollDmarFaults("at the unit's end");
   ReportRamTypes();  // x64_mmu.h: every CPU's RAM type check, on the last page
-  KRAKEN_SIDEMAP_REPORT() BumpReport();  // sidemap_x64.h: each slot; x64_mmu.h: the bump's use, the evidence for its cap, last
+  KRAKEN_SIDEMAP_REPORT() BumpReport();  // sidemap_x64.h: each slot; x64_mmu.h: the bump's use, the evidence for its cap, last (qemu_smoke's early exit ends its wait on this line)
   DebugSetIdleStatus();
   halt_forever();
 }
@@ -136,8 +137,53 @@ static const char* AbortMessage(uint64_t k) {
   }
 }
 
-/* UnitAbort's work, on the kernel stack: k and the unit's return address. */
-[[noreturn]] KRAKEN_SCC_ABI static void AbortOnKernelStack(uint64_t k, uint64_t ret, uint64_t) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+void HeapCpuLosReport();  // below: the large-object report, at the abort's end as at the exit's
+#define KRAKEN_LOS_ABORT_REPORT() HeapCpuLosReport();
+#else
+#define KRAKEN_LOS_ABORT_REPORT()
+#endif
+
+/* A refusal's cause (stack_x64.h, AbortCause, without kCauseAfterWait): its
+   name and what refused, for the cause line. */
+static const char* AbortCauseName(uint64_t c, const char** text) {
+  switch (c) {
+    case kCauseHeapCount: *text = "an element count of 2^lenBits or more"; return "heap.count";
+    case kCauseHeapRegion4g: *text = "an object region of 4 GiB or more"; return "heap.region_4g";
+    case kCauseHeapBudget: *text = "the heap budget refused"; return "heap.budget";
+    case kCauseHeapNoGroup: *text = "S has no free group for a block"; return "heap.no_group";
+    case kCauseHeapNoRun: *text = "S has no run for the object"; return "heap.no_run";
+    case kCauseHeapRescanCapped: *text = "this CPU's search stopped at the rescan cap"; return "heap.rescan_capped";
+    case kCauseHeapDomShort: *text = "the domain's room is short"; return "heap.dom_short";
+    case kCauseHeapDomGroup: *text = "the domain's group refused"; return "heap.dom_group";
+    case kCauseHeapDomRetries: *text = "every admission round lost to a racing admission"; return "heap.dom_retries";
+    case kCauseHeapLTooBig: *text = "a large object of more pages than L's promise"; return "heap.l_too_big";
+    case kCauseStackCap: *text = "the stack would pass its cap"; return "stack.cap";
+    case kCauseStackPoolWindow: *text = "the stack pool's addresses are used up"; return "stack.pool_window";
+    case kCauseStackPoolTable: *text = "a stack pool table page refused"; return "stack.pool_table";
+    case kCauseStackPoolPages: *text = "a stack range's pages or page tables refused"; return "stack.pool_pages";
+    case kCauseStackWindowFull: *text = "the stack window is full"; return "stack.window_full";
+    case kCauseStackT2Pages: *text = "a stack commit's pages or page tables refused"; return "stack.t2_pages";
+    case kCauseStackDomShort: *text = "the domain refused the stack charge"; return "stack.dom_short";
+    case kCauseStackNoMemTest: *text = "STACK_NEG=no_mem refuses every take"; return "stack.no_mem_test";
+    case kCauseStackNoPool: *text = "the stack pool is not set up"; return "stack.no_pool";
+    case kCauseStackDomRetries: *text = "every admission round lost to a racing admission"; return "stack.dom_retries";
+    case kCauseStackResTable: *text = "a reservation table page refused"; return "stack.res_table";
+    case kCauseThreadsSlotWindow: *text = "the slot window is full"; return "threads.slot_window";
+    case kCauseThreadsSlotTables: *text = "a slot chunk's page tables refused"; return "threads.slot_tables";
+    case kCauseThreadsSlotPages: *text = "no pages outside the reserve for a slot"; return "threads.slot_pages";
+    case kCauseThreadsDomShort: *text = "the domain refused the slot charge"; return "threads.dom_short";
+    case kCauseThreadsReserveCapTest: *text = "THREAD_NEG=reserve_cap's 1024th reserve"; return "threads.reserve_cap_test";
+    case kCauseThreadsSpawnCheck: *text = "scc_rt_spawn refused the TCB or its stack top"; return "threads.spawn_check";
+    case kCauseThreadsDomRetries: *text = "every admission round lost to a racing admission"; return "threads.dom_retries";
+    default: *text = "raised by the unit"; return "none";
+  }
+}
+
+/* UnitAbort's work, on the kernel stack: k, the unit's return address and
+   the refusal's cause (0: none). The frame is k then the cause, 8 bytes each
+   (debug.h); the code line is scc's, then the cause line. */
+[[noreturn]] KRAKEN_SCC_ABI static void AbortOnKernelStack(uint64_t k, uint64_t ret, uint64_t cause) {
   const char* message = AbortMessage(k);
   if (message == nullptr) {
     FaultOnKernelStack(kSccRtAbort, ret,
@@ -145,20 +191,39 @@ static const char* AbortMessage(uint64_t k) {
   }
   disable_interrupts(); KRAKEN_UNIT_STOP()
   StackReport();
-  SerialFrame(kSerialFrameAbort, &k, sizeof k);
+  const uint64_t frame[2] = {k, cause};
+  SerialFrame(kSerialFrameAbort, frame, sizeof frame);
   DisplayString("scc_rt_abort: code ");
   DisplayUint64(k);
   DisplayString(": ");
   DisplayString(message);
-  DisplayString("\n"); KRAKEN_RECLAIM_ABORT_REPORT() KRAKEN_FRAG_REPORT()
+  DisplayString("\nscc_rt_abort: cause ");
+  const char* text = nullptr;
+  const char* name = AbortCauseName(cause & ~uint64_t{kCauseAfterWait}, &text);
+  DisplayUint64(cause);
+  DisplayString(" ");
+  DisplayString(name);
+  if ((cause & kCauseAfterWait) != 0) DisplayString("+wait");
+  DisplayString(": ");
+  DisplayString(text);
+  if ((cause & kCauseAfterWait) != 0) DisplayString(", after a settled wait");
+  DisplayString("\n"); KRAKEN_RECLAIM_ABORT_REPORT() KRAKEN_LOS_ABORT_REPORT() KRAKEN_FRAG_REPORT()
   HaltUnit();
 }
 
 /* The abort outcome with scc's abort code k, for a routine the unit called
-   from return address ret: an abort frame with k, the message in text, and
-   the unit ends (a code scc never passes is a fault); on the kernel stack. */
+   from return address ret: an abort frame with k and the cause, the message
+   and the cause in text, and the unit ends (a code scc never passes is a
+   fault); on the kernel stack. The cause is this thread's last refusal's
+   (stack_x64.h, AbortCause), read only for the kernel's classes and reported
+   only when its class is k: one load, on the abort path. */
 [[noreturn]] void UnitAbort(uint64_t k, uint64_t ret) {
-  RuntimeOnKernelStack(k, ret, 0, &AbortOnKernelStack);
+  uint64_t cause = 0;
+  if (k == kAbortHeap || k == kAbortStack || k == kAbortThreads) {
+    cause = ThisAbortCause();
+    if ((cause >> 8) != k) cause = 0;
+  }
+  RuntimeOnKernelStack(k, ret, cause, &AbortOnKernelStack);
 }
 
 /* Where an object whose cursor move is `need` bytes (its size) goes, on this
@@ -169,71 +234,99 @@ static const char* AbortMessage(uint64_t k) {
    block does not hold; 1 for the heap abort (the budget refused, room below
    need on a clean sum, or S has no free group); 2 when the block's words are
    not within its kernel bounds and the allowance end (the caller's
-   UnitFault, after its interrupts are back). */
-static uint64_t Place(uint64_t need) {
+   UnitFault, after its interrupts are back); 4 when the refill found no
+   zero group but a dirty one, and 5 when this thread holds a run still
+   being zeroed (both: the caller's zero wait, ZeroWaitAlloc, after its
+   interrupts are back; a held run, once finished, is this place's run).
+   fl is the caller's flags at its IrqSaveCli: in a collecting image
+   (KRAKEN_COLLECTING, build.sh) a refill by kernel code that had interrupts
+   on is a named PANIC (kernel-code threads): it may hold
+   unit objects the collector cannot see. */
+#if defined(KRAKEN_COLLECTING) && KRAKEN_COLLECTING
+#define KRAKEN_KC_REFILL_CHECK(fl) \
+  if (((fl) & kRflagsIf) != 0 && \
+      reinterpret_cast<const SccTcb*>(readgsqword(offsetof(Cpu, current)))->kernel_code != 0) \
+    PANIC("heap: kernel code allocated from the unit heap with interrupts on (a refill in a collecting image)");
+#else
+#define KRAKEN_KC_REFILL_CHECK(fl) (void)(fl);
+#endif
+static uint64_t Place(uint64_t need, uint64_t fl, uint64_t* why) {
   AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   const uint64_t start = readgsqword(offsetof(Cpu, block_start)), end = readgsqword(offsetof(Cpu, block_end));
   const uint64_t cur = OrdLoad64(&b->cur), lim = KRAKEN_MARK_PLACE_LIM(b, start, end, cur);  // each read once
   if (start == 0 ? (cur != 0 || lim != 0) : (!HeapBlockOk(start, cur, lim, end) || lim != HeapBudgetEnd())) {
     return 2;
   }
+  if (const uint64_t held = ZeroPlaceHeld(need)) return held;  // a run held from a zero wait, before any refill
   KRAKEN_HEAL_MARK_PLACE(); if (need <= lim - cur) return 0;  // the mark-mode heal: this CPU's TAMS record (heal_mark_x64.h)
+  KRAKEN_KC_REFILL_CHECK(fl)
   // A refusal is 1; with GC_RECLAIM, 3 if this CPU's search was refused at the rescan cap.
   KRAKEN_ALLOC_WAIT_MARK()
   if (need > kRunThreshold) {
-    const uint64_t run = HeapCpuRun(need);
-    return run != 0 ? run : KRAKEN_ALLOC_WAIT_REFUSAL();
+    const uint64_t run = HeapCpuRun(need, why);
+    return run != 0 ? ZeroPlaceRun(run) : ZeroPlaceShort() ? 4 : KRAKEN_ALLOC_WAIT_REFUSAL();
   }
-  return HeapCpuNewBlock(need) ? 0 : KRAKEN_ALLOC_WAIT_REFUSAL();
+  return HeapCpuNewBlock(need, why) ? 0 : ZeroPlaceShort() ? 4 : KRAKEN_ALLOC_WAIT_REFUSAL();
 }
 
-bool HeapCpuNewBlock(uint64_t need) {
+bool HeapCpuNewBlock(uint64_t need, uint64_t* why) {
   if (need == 0 || need > kBlockBytes) return false;  // a block never holds it
   const uint64_t fl = IrqSaveCli();
+  const ZeroMark zm = ZeroRefillEnter();
   AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   const uint32_t cpu = ThisCpuIndex();
   const uint64_t start = readgsqword(offsetof(Cpu, block_start)), end = readgsqword(offsetof(Cpu, block_end));
   HeapBudgetGiveBack();  // lim := cur, the allowance left back to this CPU's word
   const uint64_t cur = OrdLoad64(&b->cur);
   bool ok = false;
+  uint64_t cause = kCauseHeapBudget;
   if (start != 0 && cur >= start && cur <= end && need <= end - cur) {
     // The block holds it: a new allowance in the same block.
     const uint64_t a = HeapBudgetTake(need, end - cur);
     if (a != 0) {
       HeapBudgetSetEnd(cur + a);
-      OrdStore64(&b->lim, cur + a); KRAKEN_MARK_RECLAMP(b)
+      AllocLimSet(b, cur + a); KRAKEN_MARK_RECLAMP(b)
       ok = true;
     }
   } else if (const uint64_t a = HeapBudgetTake(need, kBlockBytes)) {
     // The budget first, so that a refusal keeps the block; then the next group.
     if (start != 0) { HeapBudgetNoteGroup(start, cur - start); KRAKEN_ALLOC_COUNT_RETIRE(cur - start) HeapRetire(cpu, start, cur, end, need); KRAKEN_RETAKE_RETIRE(start, cpu) }  // cur - start: the block's charge (every allowance given back above)
     const uint64_t g = HeapTakeBlock(cpu); KRAKEN_RETAKE_TAKE(g, cpu)  // GC_RECLAIM: a released group's retake
-    KRAKEN_DOM_BLOCK_NEW(cur, g);
+    KRAKEN_DOM_BLOCK_NEW(cur, g);  // DOMAINS: lim := min(old limit, g) here, maybe below cur until :216-217 (masked)
     // Bounds first, then the words (only this CPU reads either).
     writegsqword(offsetof(Cpu, block_start), g);
     writegsqword(offsetof(Cpu, block_end), g == 0 ? 0 : g + kBlockBytes);
     HeapBudgetSetEnd(g == 0 ? 0 : g + a);
     OrdStore64(&b->cur, g);
-    OrdStore64(&b->lim, g == 0 ? 0 : g + a); KRAKEN_MARK_RECLAMP(b) KRAKEN_MARK_NEW_GROUP(g, kBlockBytes)
-    if (g == 0) HeapBudgetRefund(a);
+    AllocLimSet(b, g == 0 ? 0 : g + a); KRAKEN_MARK_RECLAMP(b) KRAKEN_MARK_NEW_GROUP(g, kBlockBytes)
+    if (g == 0) {
+      HeapBudgetRefund(a);
+      cause = kCauseHeapNoGroup;
+    }
     ok = g != 0;
   }
+  ZeroRefillExit(zm, 0, need);
   IrqRestore(fl);
+  if (!ok && why != nullptr) *why = cause;
   return ok;
 }
 
-uint64_t HeapCpuRun(uint64_t need) {
+uint64_t HeapCpuRun(uint64_t need, uint64_t* why) {
   const uint64_t fl = IrqSaveCli();
+  const ZeroMark zm = ZeroRefillEnter();
   uint64_t run = 0;
-  if (HeapBudgetTake(need, need) != 0) {  // exactly need: a run keeps no allowance
+  const bool budget = HeapBudgetTake(need, need) != 0;
+  if (budget) {  // exactly need: a run keeps no allowance
     run = HeapAllocRun(ThisCpuIndex(), need); KRAKEN_MARK_NEW_GROUP(run, need) if (run != 0) HeapBudgetNoteGroup(run, need);  // exactly need was charged
     if (run == 0) HeapBudgetRefund(need); KRAKEN_FRAG_RUN_S(run, need)
   } KRAKEN_FRAG_RUN_ELSE(need)
+  ZeroRefillExit(zm, run, need);
   IrqRestore(fl);
+  if (run == 0 && why != nullptr) *why = budget ? kCauseHeapNoRun : kCauseHeapBudget;
   return run;
 }
 
-extern "C" char SccRtAllocFastEnd[];  // runtime.asm: one past SccRtAllocFast
+extern "C" char SccRtAllocFastEnd[];  // alloc_fast_x64.asm: one past SccRtAllocFast
 void HeapPreemptGuard(uint64_t kernel_code, uint64_t rip) {
   if (kernel_code != 0 && rip >= reinterpret_cast<uint64_t>(&SccRtAllocFast) &&
       rip < reinterpret_cast<uint64_t>(SccRtAllocFastEnd)) {
@@ -262,15 +355,266 @@ void HeapPreemptGuard(uint64_t kernel_code, uint64_t rip) {
    preempted, ThreadPreemptCheck). The place is found before a DOMAINS
    image's domain charge, so a refused charge may leave a taken group or run
    behind; the unit ends there. */
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+/* LOS=1 (heap_x64.h, L): an object of 2 MiB or more is a large object, SccRtAlloc's other
+   path, entered before its masked window. In order: the heap budget (p x 2 MiB, masked, refunded on
+   every later failure), the domain's charge in a DOMAINS image (DomLosCharge), the take (HeapLosAlloc,
+   interrupts on: the pop and the map of zeroed frames), then the header, the charge words (the charging
+   CPU in gLosCpu for the release's credit, the record in gDomLos; both 0 at a take, a PANIC otherwise),
+   the publication and the colour at birth. A take L cannot serve yet (no ready frame or free slot)
+   refunds both charges and waits for L's zeroer (thread_x64.cc, WaitLos; LosZeroerWaitFor raises it),
+   then retries the whole call; nothing is taken before the wait, so the routine blocks only at its
+   entry (thread_x64.h).
+   The budget refused raises the collector (GcRaise) and takes the allocation wait as a refused place
+   does; more than L can ever hold, or a refused domain charge, is the abort. Nothing switches between
+   the take and the publication: a unit thread at a kernel rip is not preempted (thread_x64.h). */
+namespace {
+constexpr uint64_t kLosThreshold = kHeapPageBytes;  // T_L
+uint32_t gLosCpu[kLosFrames];  // the charging CPU + 1, by a large object's first 2 MiB page in L (0: none)
+uint64_t gLosStallMax = 0, gLosStallClass = 0, gLosStallCpu = 0;  // the worst take-to-publish stretch
+uint64_t gLosCharged = 0, gLosCredited = 0;  // budget bytes charged at publications and credited at releases (Xadd64)
+uint64_t gLosParkedOnce = 0;  // 1 once a refused take printed the in-flight park line (Cas64; never a second line)
+#if defined(KRAKEN_LOS_PARK_TEST) && KRAKEN_LOS_PARK_TEST
+// LOS_PARK_TEST=1 (build.sh, a test build): the last large object published (its base, 0 once taken back), which the
+// next HeapCpuLos releases before its take. A plain LOS image has no collector, so this is the park rows' only supply of
+// released frames; sound only for a unit whose one allocating thread drops each large object before its next
+// (runtime/efi/units/los/lq). One word, never more: nothing grows with the work done.
+uint64_t gLosParkPrev = 0;
+#endif
+}  // namespace
+uint64_t HeapCpuLosRelease(uint64_t base);  // below
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+void DomRecordRefund(uint64_t rec, uint64_t bytes);  // domain_x64.h: a refused or parked take's charge back
+#endif
+uint64_t WaitLosEpoch();                                         // thread_x64.cc
+void WaitLos(uint64_t h, uint64_t k, uint64_t u, uint64_t epoch);  // thread_x64.cc: never returns; kernel code PANICs
+
+// A short take's numbers before its PANIC (interrupts on, no lock held): the class and the one hold's counts.
+static void LosShortNumbers(uint64_t p, const LosShortAt& at) {
+  DisplayString("los: short take: pages ");
+  DisplayUint64(p);
+  DisplayString(", class ");
+  DisplayUint64(LosLog2Up(p));
+  DisplayString("; retired ");
+  DisplayUint64(at.retired);
+  DisplayString(", reaping ");
+  DisplayUint64(at.reaping);
+  DisplayString(", free ");
+  DisplayUint64(at.free_top);
+  DisplayString(", unused from ");
+  DisplayUint64(at.unused_from);
+  DisplayString(" of ");
+  DisplayUint64(at.slots);
+  DisplayString("; ready ");
+  DisplayUint64(at.ready);
+  DisplayString(", mapped ");
+  DisplayUint64(at.mapped);
+  DisplayString(", held ");
+  DisplayUint64(at.held);
+  DisplayString(", dirty ");
+  DisplayUint64(at.dirty);
+  DisplayString(", zeroing ");
+  DisplayUint64(at.zeroing);
+  DisplayString("\n");
+}
+
+static uint64_t HeapCpuLos(uint64_t h, uint64_t k, uint64_t u, uint64_t bytes, uint64_t trace_bytes, uint64_t ret) {
+  const uint64_t p = (bytes + kHeapPageBytes - 1) / kHeapPageBytes, charge = p * kHeapPageBytes;
+  if (p > kLosPromise) {  // never coverable: before any charge
+    RecordAbortCause(kCauseHeapLTooBig);
+    UnitAbort(kAbortHeap, ret);
+  }
+#if defined(KRAKEN_LOS_PARK_TEST) && KRAKEN_LOS_PARK_TEST
+  if (const uint64_t prev = Xchg64(&gLosParkPrev, 0); prev != 0) HeapCpuLosRelease(prev);  // before the take
+#endif
+  uint64_t fl = IrqSaveCli();
+  const uint64_t got = HeapBudgetTake(charge, charge);
+  const uint32_t cpu = ThisCpuIndex();
+  IrqRestore(fl);
+  if (got == 0) {
+    RecordAbortCause(kCauseHeapBudget);  // before the wait: its settled retry adds kCauseAfterWait
+    KRAKEN_GC_REFUSED_RAISE(true)  // the collector asked for, before the wait
+    KRAKEN_ALLOC_WAIT_REFUSED(1, charge, h, k, u)
+    UnitAbort(kAbortHeap, ret);
+  }
+  auto refund = [&]() {
+    fl = IrqSaveCli();
+    HeapBudgetRefund(charge);  // this CPU's: a unit thread at a kernel rip does not move (thread_x64.h :51-59)
+    IrqRestore(fl);
+  };
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  uint64_t rec = 0;
+  if (const uint32_t why = DomLosCharge(charge, &rec); why != kDomAdmitOk) {
+    refund();
+    DomChargeRefused(why, kAbortHeap, ret);
+  }
+#endif
+  const uint64_t epoch = WaitLosEpoch();  // before the take: a pass after it wakes the wait below
+  const uint64_t t0 = rdtsc();
+  uint64_t tag = 0;
+  LosShort why = kLosTaken;
+  LosShortAt at;  // written by a short take only; read only then
+  const uint64_t base = HeapLosAlloc(bytes, &tag, &why, &at);
+  if (base == 0) {
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && !(defined(KRAKEN_LOS_NEG_park_charged) && KRAKEN_LOS_NEG_park_charged)
+    DomRecordRefund(rec, charge);  // a parked thread holds no charge (LOS_NEG=park_charged keeps it)
+#endif
+    refund();
+    // A short take never aborts (it waits, or PANICs below), so only kLosTooBig (0 bytes) names a cause here.
+    if (why == kLosTooBig) RecordAbortCause(kCauseHeapLTooBig);
+    // The in-flight park line, once a boot (the report lines print only at the unit's end, so a unit that
+    // hangs in its wait is judged by this one): interrupts on, no lock held.
+    if (why != kLosTooBig && Cas64(&gLosParkedOnce, 0, 1) == 0) {  // Cas64 returns the old word
+      DisplayString("los wait: parked (class ");
+      DisplayUint64(LosLog2Up(p));
+      DisplayString(", epoch ");
+      DisplayUint64(epoch);
+      DisplayString(")\n");
+    }
+    // A short take waits with no cap: the charge it passed leaves every class below half its slots and L's
+    // frames at least p short of P (the budget charges before the take and credits after the retire), so what
+    // it lacks is on its way. Each decision reads only the counts of the one hold where its pop failed
+    // (LosShortAt); the tag, read after, only chooses what the zeroer waits for. VA: a Retired slot (the zeroer
+    // reaps it once its tag passes) or a Reaping one (its reaper frees it and wakes L's waiters). Frames: held
+    // (the same reap), dirty or being zeroed (the zeroers' pass, then the wake). Nothing on its way means the
+    // budget's promise is broken: the numbers, then the PANIC.
+    if (why == kLosShortVa) {
+      if (at.retired + at.reaping == 0) {
+        LosShortNumbers(p, at);
+        PANIC("los: a class short with no retired or reaping slot");
+      }
+      LosZeroerWaitFor(tag);
+      WaitLos(h, k, u, epoch);
+    } else if (why == kLosShortReady) {
+      if (at.held + at.dirty + at.zeroing == 0) {
+        LosShortNumbers(p, at);
+        PANIC("los: ready frames short with none held, dirty or zeroing");
+      }
+      LosZeroerWaitFor(tag);
+      WaitLos(h, k, u, epoch);
+    }
+    UnitAbort(kAbortHeap, ret);  // only kLosTooBig: both short arms wait (WaitLos never returns) or PANIC
+  }
+  uint64_t* const words = reinterpret_cast<uint64_t*>(base);
+  const uint64_t hdr = base + trace_bytes;
+  words[trace_bytes / 8] = h | (k << kHeaderLenShift);  // the frames are zero: only the header is written
+  const uint64_t i = (base - HeapLBase()) / kHeapPageBytes;
+  // The charge words before the publication: a release wins Live -> Held only after it, so it reads them set.
+  if (OrdLoad32(&gLosCpu[i]) != 0) PANIC("los: a large object's charging CPU already set at its take");
+  OrdStore32(&gLosCpu[i], cpu + 1);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  DomLosTaken(i, rec);
+#endif
+  HeapLosPublish(base, hdr);
+  Xadd64(&gLosCharged, charge);
+  const uint64_t t1 = rdtsc();
+#if defined(KRAKEN_LOS_PARK_TEST) && KRAKEN_LOS_PARK_TEST
+  OrdStore64(&gLosParkPrev, base);  // after the publication: the release's Live -> Held needs it Live
+#endif
+  for (uint64_t m = OrdLoad64(&gLosStallMax); t1 - t0 > m; m = OrdLoad64(&gLosStallMax)) {
+    if (Cas64(&gLosStallMax, m, t1 - t0) == m) {  // this take's stall is now the max; else re-read and retry
+      OrdStore64(&gLosStallClass, LosLog2Up(p));
+      OrdStore64(&gLosStallCpu, cpu);
+      break;
+    }
+  }
+  KRAKEN_ALLOC_PLACE(charge, u)  // young to the heal by its publication (HeapLosPublish); the marker's L arm handles it
+  return KRAKEN_COLOUR_BIRTH(hdr + 8);
+}
+
+/* A large object's release (the collector's, after it found the object unreached). HeapLosHold wins
+   Live -> Held; while the slot is Held nobody else can take it, so its charge words are this release's
+   alone: the charging CPU read and cleared, then the domain's refund (refund, then clear). Only then
+   HeapLosRetire, from which the slot may be reaped and taken again on any CPU (its new owner sets the
+   words before its publication), and last the budget's credit to the CPU that charged it (release before
+   credit). A won release always finds the CPU set (HeapCpuLos sets it before the publication). */
+uint64_t HeapCpuLosRelease(uint64_t base) {
+  const uint64_t i = (base - HeapLBase()) / kHeapPageBytes;
+  const uint64_t bytes = HeapLosHold(base);
+  if (bytes == 0) return 0;
+#if defined(KRAKEN_LOS_NEG_words_late) && KRAKEN_LOS_NEG_words_late
+  // LOS_NEG=words_late (with LOS_PARK_TEST): the old order, the retire before the words, with its window
+  // forced: the slot reaped at once, so the next take (LIFO: this slot) meets the words still set. The reap
+  // wait has no bound: a tag that never passes ends the row at smoke's timeout with no PANIC, not as required.
+  HeapLosRetire(base);
+  for (HeapLosReap(); HeapLosReadyCounts().held != 0; HeapLosReap()) TlbLaggards(HeapLosPendingTag(kLosClasses));
+  return bytes;
+#endif
+  const uint32_t c = OrdLoad32(&gLosCpu[i]);
+  if (c == 0) PANIC("los: a large object's release with no charging CPU");
+  OrdStore32(&gLosCpu[i], 0);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  DomLosRefund(i, bytes);
+#endif
+#if !(defined(KRAKEN_LOS_NEG_held_leak) && KRAKEN_LOS_NEG_held_leak)  // LOS_NEG=held_leak: Held for good, credited
+  HeapLosRetire(base);
+#endif
+  const uint64_t fl = IrqSaveCli();  // the credit counts on this CPU's own words, as HeapReclaimGroup's
+  HeapBudgetCreditBytes(c - 1, bytes);
+  IrqRestore(fl);
+  Xadd64(&gLosCredited, bytes);
+  return bytes;
+}
+
+void WaitLosCounts(uint64_t out[5]);  // thread_x64.cc
+
+void HeapCpuLosReport() {
+  const HeapLosCounts n = HeapLosCountsOf();
+  DisplayString("los: allocs ");
+  DisplayUint64(n.allocs);
+  DisplayString(", releases ");
+  DisplayUint64(n.releases);
+  DisplayString(", worst per-CPU stall ");
+  DisplayUint64(OrdLoad64(&gLosStallMax));
+  DisplayString(" ticks (class ");
+  DisplayUint64(OrdLoad64(&gLosStallClass));
+  DisplayString(", cpu ");
+  DisplayUint64(OrdLoad64(&gLosStallCpu));
+  DisplayString("), budget charged ");
+  DisplayUint64(OrdLoad64(&gLosCharged));
+  DisplayString(", credited ");
+  DisplayUint64(OrdLoad64(&gLosCredited));
+  DisplayString("\n");
+  uint64_t zw = 0, zt = 0;
+  LosZeroerSpin(&zw, &zt);
+  DisplayString("los zeroer: tag waits ");
+  DisplayUint64(zw);
+  DisplayString(", worst spin ");
+  DisplayUint64(zt);
+  DisplayString(" ticks\n");
+  uint64_t w[5];
+  WaitLosCounts(w);
+  DisplayString("los wait: waits ");
+  DisplayUint64(w[0]);
+  DisplayString(", wakes ");
+  DisplayUint64(w[1]);
+  DisplayString(", bumps ");
+  DisplayUint64(w[2]);
+  DisplayString(", locked ");
+  DisplayUint64(w[3]);
+  DisplayString(", most woken ");
+  DisplayUint64(w[4]);
+  DisplayString("\n");
+}
+#define KRAKEN_LOS_ROUTE(bytes, trace_bytes) \
+  if ((bytes) >= kLosThreshold) return HeapCpuLos(h, k, u, bytes, trace_bytes, ret);
+#else
+#define KRAKEN_LOS_ROUTE(bytes, trace_bytes)
+#endif
+
 extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
   uint64_t ret = UnitReturnAddress();
   // u >= 2^59: 16u does not fit, and no block or run holds it.
-  if (k >= (uint64_t{1} << kHeaderLenBits) || u >= (uint64_t{1} << 59)) UnitAbort(kAbortHeap, ret);
+  if (k >= (uint64_t{1} << kHeaderLenBits) || u >= (uint64_t{1} << 59)) {
+    RecordAbortCause(kCauseHeapCount);
+    UnitAbort(kAbortHeap, ret);
+  }
   uint64_t n = (h >> kHeaderNShift) & ((uint64_t{1} << kHeaderNBits) - 1);
   uint64_t m = (h >> kHeaderMShift) & ((uint64_t{1} << kHeaderMBits) - 1);
   // k < 2^28 and n, m < 2^14, so 8kn and 8km are below 2^45; before the place and the budget.
   if (8 * k * n >= (uint64_t{1} << 32) || 8 * k * m >= (uint64_t{1} << 32)) {
     DisplayString("scc_rt_alloc: an object region of 4 GiB or more is refused\n");
+    RecordAbortCause(kCauseHeapRegion4g);
     UnitAbort(kAbortHeap, ret);
   }
   uint64_t trace_bytes = 8 * k * m;
@@ -278,17 +622,24 @@ extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u
   if (bytes > 16 * u) {  // u < 2^59, so 16 * u fits
     UnitFault(kSccRtAlloc, ret, "the object takes more than 16 bytes per source unit");
   }
+  KRAKEN_LOS_ROUTE(bytes, trace_bytes)  // LOS=1: 2 MiB and up is a large object (HeapCpuLos)
   const uint64_t take = bytes;  // the cursor's move: the object's 16-rounded size
   // Interrupts masked from the place to the bump: a kernel-code caller, which
   // may be preempted anywhere, then has no bump in flight at a switch (the
   // give-back there, heap_budget_x64.h). The object's bytes are its own after.
   const uint64_t fl = IrqSaveCli();
-  const uint64_t run = Place(take);
+  uint64_t why = 0;  // the place's refusal cause (HeapCpuNewBlock, HeapCpuRun)
+  const uint64_t run = Place(take, fl, &why);
   if (run == 2) {
     IrqRestore(fl);
     UnitFault(kSccRtAlloc, ret, "the allocation block is not within its bounds");
   }
-  if (KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run) || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {
+  if (run == 4 || run == 5) {  // the zero wait: blocked at this call, SccRtAlloc runs again when woken
+    IrqRestore(fl);
+    ZeroWaitAlloc(h, k, u);
+  }
+  if (KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run) || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {  // a charge refusal stores its own cause (Refill)
+    if (KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run)) RecordAbortCause(run == 3 ? uint64_t{kCauseHeapRescanCapped} : why);  // before the wait: its retry stores again
     KRAKEN_GC_REFUSED_RAISE(KRAKEN_ALLOC_WAIT_PLACE_REFUSED(run))  // the collector asked for, before the wait
     IrqRestore(fl); KRAKEN_ALLOC_WAIT_REFUSED(run, take, h, k, u)
     UnitAbort(kAbortHeap, ret);
@@ -367,11 +718,15 @@ uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
    text for whoever reads the port, and halt this CPU, with interrupts
    masked. On the kernel stack, as scc_rt_abort. */
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
-  disable_interrupts(); KRAKEN_UNIT_STOP_CLAIM() KRAKEN_HEAP_END()  // heap_x64.h: HEAP_SELFTEST's end hash
+  disable_interrupts(); KRAKEN_UNIT_STOP_CLAIM() KRAKEN_HEAP_END()  // heap_x64.h: HEAP_SELFTEST's end rows, whose fills wait for the zeroers too
   QuiesceHandedOutInterrupts(); ReportHeldMessages(); StopHandedOutInterrupts(); KRAKEN_UNIT_STOP_ROUND()  // irq_x64.h; pci_x64.h: masked, taken, held, then off
   StackReport();
+  ZeroReport();  // zero_x64.h: after the stop round, every zeroer stopped at a point
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
   ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DT_REPORT() KRAKEN_PHASE_REPORT() KRAKEN_DOM_THREAD_REPORT(); KRAKEN_HEAL_DRILL_REPORT()
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  HeapCpuLosReport();
+#endif
   if (readgsqword(offsetof(Cpu, park_calls)) != 0) {
     DisplayString("park: calls ");
     DisplayUint64(readgsqword(offsetof(Cpu, park_calls)));
@@ -725,10 +1080,11 @@ static void CallEntry4(uint64_t id) {
    gUnparkProbe is set. */
 [[noreturn]] void UnparkSelfTest(SccTcb* t) {
   uint64_t a = reinterpret_cast<uint64_t>(t), fails = 0;
-  // The birth stamp: t's ThreadId (main's rdi) is t's address, colour-free
-  // (ThreadIdOf); each two-colour bad mask gives the third colour as the good one.
+  // The birth stamp: t's ThreadId (main's rdi) is t's address with t's good
+  // colour (ThreadIdOf), and so is its id word; each two-colour bad mask gives
+  // the third colour as the good one.
   constexpr uint64_t kC = uint64_t{1} << kColourShift;
-  bool stamp = t->gprs.rdi == a && GoodColourOf(0) == 0 &&
+  bool stamp = t->gprs.rdi == (a | GoodColourOf(t->bad_mask)) && t->tid == t->gprs.rdi && GoodColourOf(0) == 0 &&
                GoodColourOf(2 * kC | 4 * kC) == kC && GoodColourOf(kC | 4 * kC) == 2 * kC &&
                GoodColourOf(kC | 2 * kC) == 4 * kC;
   fails += !stamp;
@@ -853,13 +1209,13 @@ bool CheckUnitKabi(const SccUnitKabi* table) { KRAKEN_KABI_RECLAIM_REFUSE(table)
                   "start of its writable segment\n");
     return false;
   }
-  if (table->slot_count != kSccKabiSlotCount && table->slot_count != kSccKabiSlotCountDevmem KRAKEN_KABI_ACCEPT_X64(table->slot_count)) {
+  if (KRAKEN_KABI_COUNT_REFUSED(table->slot_count)) {
     DisplayString("raw unit refused: its routine table uses 0x");
     DisplayUint64(table->slot_count);
     DisplayString(" slots; this kernel needs 0x");
     DisplayUint64(kSccKabiSlotCount);
-    DisplayString(" or 0x");
-    DisplayUint64(kSccKabiSlotCountDevmem);
+    if (KRAKEN_KABI_COUNT_DEVMEM) DisplayString(" or 0x");
+    if (KRAKEN_KABI_COUNT_DEVMEM) DisplayUint64(kSccKabiSlotCountDevmem);
     DisplayString(": recompile the unit\n");
     return false;
   }
@@ -928,26 +1284,22 @@ void InitThreadXstate(SccTcb* t) {
    references healed under its old mask. A bad mask is two of the three
    colour bits and the good colour the third; a bad mask of 0 (no collector)
    makes every colour pass, and the good colour is then 0. A new heap
-   reference takes it (ColourAtBirth, runtime_x64.h); a ThreadId does not. */
+   reference takes it (ColourAtBirth, runtime_x64.h), and so does a ThreadId
+   (ThreadIdOf). */
 uint64_t GoodColourOf(uint64_t bad_mask) {
   return bad_mask == 0 ? 0 : ~bad_mask & kColourMask;
 }
 
-/* The ThreadId of the thread whose TCB is at t: the TCB's address, with no
-   colour, the same word as the TCB's self (%fs:0), which `current` reads.
-   Colour 0 passes every bad mask (the barrier tests v & mask), so a ThreadId
-   is never healed and the marker never recolours it (ColourOfRef: not in S);
-   every copy of an id, held across any number of flips or stored and
-   reloaded, is one word, and raw equality and cas on ThreadIds are exact.
-   bad_mask is the receiving thread's, read only by TID_NEG=coloured (a test
-   build), which stamps the id with that thread's good colour instead. */
+/* The ThreadId of the thread whose TCB is at t, for a thread whose bad
+   mask is bad_mask: the TCB's address with that thread's good colour. A
+   ThreadId is a reference to its slot, traced like a heap reference: it
+   passes its holder's barrier, is healed and recoloured as one, and keeps
+   the slot from reuse while reachable. Copies of one id may differ in
+   colour, so the compiler compares ids without colour (ifeq, a cell's cas).
+   The TCB's own address (self, %fs:0) never carries a colour; `current`
+   reads the id word (tid, ThreadMaskSet). */
 uint64_t ThreadIdOf(const SccTcb* t, uint64_t bad_mask) {
-#if defined(KRAKEN_TID_NEG) && KRAKEN_TID_NEG == 1
   return reinterpret_cast<uint64_t>(t) | GoodColourOf(bad_mask);
-#else
-  (void)bad_mask;
-  return reinterpret_cast<uint64_t>(t);
-#endif
 }
 
 /* scc's header (length 0) for an object of kind `kind` with n scalar and m
@@ -973,9 +1325,9 @@ uint64_t gSlotsHandedOut = 0;
 uint32_t gSlotLock = 0;
 constexpr uint64_t kSlotCount = kSlotWindowBytes / kSlotStride;
 // Page-table pages one slot's mapping may need at most (a PDPT, a page
-// directory and a page table). They come from the bump, not the page pool:
-// a unit's request takes them first (BumpTablesForUnit) or is refused.
-constexpr uint64_t kSlotTablePages = 3;  // still kept free in the pool too
+// directory and a page table). They come from the page pool: a unit's
+// request takes them first (UnitTablesTake) or is refused.
+constexpr uint64_t kSlotTablePages = 3;
 // A refill's most slots (K), and the table pages a chunk of them may need
 // (it may cross one boundary of each table level).
 constexpr uint64_t kSlotChunk = 64;
@@ -1052,13 +1404,14 @@ uint64_t SlotRefillCount(uint64_t pages) {
 }
 
 /* The refill's slot count once its chunk's page tables are the unit's: k,
-   clamped to the window as map_chunk clamps it, if BumpTablesForUnit
-   (x64_mmu.h) found or took every table [first, first + k) needs; 0 if the
-   bump refused them (no refill: the request steals, or a unit's is
-   refused). Under gSlotLock, first being gSlotsHandedOut. */
+   clamped to the window as map_chunk clamps it, if UnitTablesTake
+   (x64_mmu.h) found or took every table [first, first + k) needs; 0 if they
+   were refused (no refill: the request steals, or a unit's is refused).
+   Under gSlotLock, first being gSlotsHandedOut (the slot pages' takes run
+   under it too, SlotPagesTake). */
 uint64_t SlotRefillTables(uint64_t first, uint64_t k) {
   if (k > kSlotCount - first) k = kSlotCount - first;
-  return k != 0 && BumpTablesForUnit(kSlotWindowBase + first * kSlotStride, k * kSlotStride) ? k : 0;
+  return k != 0 && UnitTablesTake(kSlotWindowBase + first * kSlotStride, k * kSlotStride, 0) ? k : 0;
 }
 
 // One slot's pages: unit pages, or, for `reserve`, the kernel's (which may
@@ -1116,13 +1469,18 @@ SccTcb* AllocSlot(uint64_t header, bool unit) {
       }
       return made;
     };
+    uint64_t refused = kCauseThreadsSlotWindow;  // why a unit request finds no slot (below)
     if (gSlotsHandedOut >= kSlotCount) {
       if (!unit) PANIC("AllocSlot: the slot window is full");
-    } else if (const uint64_t first = gSlotsHandedOut, made = map_chunk(SlotRefillTables(first, SlotRefillCount(pages)), false); made != 0) {
+    } else if (const uint64_t first = gSlotsHandedOut, want = SlotRefillCount(pages), tables = SlotRefillTables(first, want),
+               made = map_chunk(tables, false);
+               made != 0) {
       // This cache's new chunk, the first slot for this request.
       OrdStore64(&c.range, (first + made) << 32 | (first + 1));
       ++c.refills;
       i = first;
+    } else {
+      refused = want != 0 && tables == 0 ? kCauseThreadsSlotTables : kCauseThreadsSlotPages;
     }
     // No unit room for a refill: one slot from another CPU's cache. Under the
     // lock no refill completes meanwhile, so a refusal below means every cache
@@ -1137,10 +1495,14 @@ SccTcb* AllocSlot(uint64_t header, bool unit) {
       ++c.refusals;
       const uint64_t held = SlotCachedSum();
       if (held > c.cached_at_refusal) c.cached_at_refusal = held;
-      if (unit) return nullptr;
-      // A kernel request: one slot whose pages may come from the reserve, never cached.
+      if (unit) {
+        RecordAbortCause(refused);  // read only by the unit's abort that follows (thread_x64.cc, SccRtAllocTcb)
+        return nullptr;
+      }
+      // A kernel request: one slot whose pages, and page tables, may come from the reserve, never cached.
       const uint64_t first = gSlotsHandedOut;
       if (first >= kSlotCount) PANIC("AllocSlot: the slot window is full");
+      if (!KernelTablesTake(kSlotWindowBase + first * kSlotStride, kSlotStride)) PANIC("AllocSlot: no page tables");
       if (map_chunk(1, true) == 0) PANIC("AllocSlot: no page");
       i = first;
     }
@@ -1202,12 +1564,13 @@ SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
   // The initial bad mask (windows_x64.h): 0, every colour passing, without
   // COLOURS. Once phases flip, this must be the current phase's, or main's
   // first heap references carry a stale colour.
-  new_thread->bad_mask = kInitialBadMask;
+  ThreadMaskSet(new_thread, kInitialBadMask);
   new_thread->index = 0;
   new_thread->kabi = nullptr;  // reserved (SccUnitKabi)
   new_thread->rip = reinterpret_cast<uint64_t>(entry);
   // scc_rt_main's arguments (start.h, Entry).
-  // main's ThreadId, colour-free (ThreadIdOf).
+  // main's ThreadId at its own good colour: its id word (TID_NEG=unwritten
+  // leaves the word 0, not this).
   new_thread->gprs.rdi = ThreadIdOf(new_thread, new_thread->bad_mask);
   new_thread->gprs.rsi = reinterpret_cast<uint64_t>(start);
   InitThreadXstate(new_thread);
@@ -1217,7 +1580,7 @@ SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
   // Every register is in the TCB: RuntimeEnterThread starts it (EnterThread).
   new_thread->state = kThreadRunnable;
   new_thread->saved = kSavedFull;
-  ThreadsAddMain(new_thread); StackTrimmerStart();  // rule L's trimmer, homed here (the boot CPU)
+  ThreadsAddMain(new_thread); StackTrimmerStart(); KRAKEN_LOS_ZEROER_START()  // rule L's trimmer and L's zeroer, homed here (the boot CPU)
   DisplayString("thread: TCB ");
   DisplayUint64(reinterpret_cast<uint64_t>(new_thread));
   DisplayString(", stack ");
@@ -1230,7 +1593,7 @@ SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
 
 void EnterThread(SccTcb* tcb) {
   ThreadsStart();
-  wrmsr(kFsBaseMSR, (uint64_t)tcb);
+  wrmsr(kFsBaseMSR, (uint64_t)tcb); tcb->alloc_blk = readgsqword(offsetof(Cpu, alloc_block));
   tcb->rflags = 0x202;
   tcb->state = kThreadRunning;
   tcb->saved = kSavedNone;
@@ -1453,7 +1816,7 @@ uint64_t HeapReclaimGroup(uint64_t base) {
 
 #if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
 static_assert(offsetof(SccTcb, bad_mask) == 0x30 && kColourMask == 0x0000700000000000ULL,
-              "SccRtAllocFast's colour at birth (runtime.asm, ALLOC_FAST_COLOURS): %fs:30h and the mask");
+              "SccRtAllocFast's colour at birth (alloc_fast_x64.asm, ALLOC_FAST_COLOURS): %fs:30h and the mask");
 #endif
 
 #if defined(KRAKEN_ALLOC_FAST_COLOURS) && KRAKEN_ALLOC_FAST_COLOURS
@@ -1492,7 +1855,7 @@ void AllocReport() {
 #endif
 
 #if defined(KRAKEN_ALLOC_PLACE_COUNT) && KRAKEN_ALLOC_PLACE_COUNT
-uint64_t gAllocPlace[3] = {};  // C linkage from runtime_x64.h: runtime.asm adds to it
+uint64_t gAllocPlace[3] = {};  // C linkage from runtime_x64.h: alloc_fast_x64.asm adds to it
 void AllocPlaceReport() {  // a report, not a check: read without a lock
   DisplayString("alloc place: objects ");
   DisplayUint64(OrdLoad64(&gAllocPlace[0]));
@@ -1510,4 +1873,56 @@ void HeapLimitLine(uint64_t heap_bytes) {
   DisplayString("heap: HEAP_MB ");
   DisplayUint64(heap_bytes >> 20);
   DisplayString(" MiB; an object's scalar and trace regions below 4 GiB each\n");
+}
+
+/* The interrupt entries' window counts (entry.asm, RSEQ_REWIND/SLOW/KWIN; Cpu's rseq line), summed over the CPUs
+   at the unit's end, after the stop round: entries in the allocation routine's window [.s, .c) (each sent to its
+   exit, but none under RSEQ_NEG=no_kernel_window), kind-1 entries rewound (none rewound under no_kind1), the
+   table's rewinds (kind 0 and 1), the CR8 passes and their overruns (entry.asm's streak), and, in test images
+   (KRAKEN_RSEQ_ENTRIES, build.sh), the entries with the TSC span since the table's install, in microseconds when
+   the rate is known (else TSC ticks). One line, printed when the unit has a table or the image counts entries;
+   all numbers hex. */
+extern Cpu gCpus[kMaxCpus];        // stub_x64.cc
+extern "C" uint32_t gCpuCount;     // stub_x64.cc: the CPUs started
+extern uint64_t gTicksPerUsec;     // stub_x64.cc
+extern "C" uint64_t gRseqN;        // rseq_load_x64.cc (rseq_x64.h)
+uint64_t gRseqReportT0;  // stub_x64.cc: the TSC when the unit's table was installed
+/* The in-flight audit (alloc_fast_x64.asm, after SccRtAllocFast's commit; test images with KRAKEN_RSEQ_ENTRIES): commits
+   that left cur above lim, i.e. bumps decided on a lim an interrupt lowered inside the window. */
+extern "C" uint64_t gAllocInflight;
+uint64_t gAllocInflight = 0;
+void RseqReport() {
+#if defined(KRAKEN_RSEQ_ENTRIES) && KRAKEN_RSEQ_ENTRIES
+  constexpr bool kEntries = true;
+#else
+  constexpr bool kEntries = false;
+#endif
+  if (!kEntries && OrdLoad64(&gRseqN) == 0) return;
+  uint64_t kw = 0, k1 = 0, rw = 0, fb = 0, ov = 0, n = 0;
+  for (uint32_t i = 0; i < gCpuCount; ++i) {
+    kw += OrdLoad64(&gCpus[i].rseq_kwin), k1 += OrdLoad64(&gCpus[i].rseq_k1);
+    rw += OrdLoad64(&gCpus[i].rseq_rewinds), n += OrdLoad64(&gCpus[i].rseq_entries);
+    fb += OrdLoad64(&gCpus[i].rseq_fb), ov += OrdLoad64(&gCpus[i].rseq_fb_overrun);
+  }
+  const uint64_t t = rdtsc() - gRseqReportT0;
+  DisplayString("rseq: kernel window ");
+  DisplayUint64(kw);
+  DisplayString("; kind-1 ");
+  DisplayUint64(k1);
+  DisplayString("; table rewinds ");
+  DisplayUint64(rw);
+  DisplayString("; passes ");
+  DisplayUint64(fb);
+  DisplayString(", overruns ");
+  DisplayUint64(ov);
+  if (kEntries) {
+    DisplayString("; interrupt entries ");
+    DisplayUint64(n);
+    DisplayString(" in ");
+    DisplayUint64(gTicksPerUsec != 0 ? t / gTicksPerUsec : t);
+    DisplayString(gTicksPerUsec != 0 ? " us" : " ticks");
+    DisplayString("; in-flight bumps ");
+    DisplayUint64(OrdLoad64(&gAllocInflight));
+  }
+  DisplayString(" (hex)\n");
 }

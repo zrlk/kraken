@@ -8,9 +8,11 @@
 #include "dom_alloc_x64.h"  // kDomFlagsWord, kDomStackWord, DomK7bChargeWords
 #include "domain_x64.h"   // DomInRecordSpace, DomRecordOfName, DomDeadAtStart, kDomNicheMask
 #include "heal_x64.h"     // heal_mark_x64.h (KRAKEN_HEAL_MARK): HealMarkCycleStartOf, HealMarkNullDeadPair
+#include "heap_x64.h"     // HeapLBase, HeapLBytes (LOS: a dead pair's cell in L)
 #include "mark_x64.h"     // KRAKEN_MARK_HEAL_FIELD
 #include "marktrace_x64.h"  // MarkObject, TraceResult
 #include "heal_ord_x64.h"  // HealCas128
+#include "line_x64.h"      // LinePhase2Words: the line slots' record words
 #include "ord_x64.h"      // OrdLoad64, OrdStore64, Xadd64, Xchg64, Cas64, IrqSaveCli, IrqRestore
 #include "runtime_x64.h"  // SccTcb (acting, home, state), kThreadAllocated, kThreadBlocked
 #include "stack_x64.h"    // ThreadStackOf, DomBuildChain, kDomBuildMax
@@ -24,6 +26,9 @@ namespace {
 
 struct DomCounts {
   uint64_t pairs_live, pairs_dead, pair_last, pair_noname, null_done, null_lost, null_refused, unaligned, null_traced;
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  uint64_t pair_in_l;  // a dead pair whose cell is in L: never offered, traced as a refused one
+#endif
 };
 DomCounts gD;  // Xadd64 only
 uint64_t gStartNow = 0;  // the bound generation's cstart (the flipper writes it, before PhasePublish)
@@ -165,6 +170,9 @@ bool IsName(uint64_t v) {
 
 }  // namespace
 
+uint64_t MarkDomUncharged() { return OrdLoad64(&gC.uncharged); }
+uint64_t MarkDomClosed() { return OrdLoad64(&gC.closed); }
+
 uint64_t MarkDomStart() {
 #if defined(KRAKEN_MARKER_DOM_NEG) && KRAKEN_MARKER_DOM_NEG == 1
   return OrdLoad64(&gStartFirst);  // MARKER_DOM_NEG=stale_start (a test build): the drain's start never moves
@@ -183,7 +191,7 @@ void MarkDomBind(uint64_t hgen) {
 }
 
 uint64_t MarkDomTraceWord(uint64_t b, uint64_t j, uint64_t trace, uint64_t v) {
-  if (!IsName(v)) return 0;
+  if (!IsName(v) || (v & kDomHandleBit) != 0) return 0;  // a handle: one trace word (MarkObjectUnder's record arm)
   if (j + 1 >= trace) {  // a name with no target word after it: the name alone (record space is never traced)
     Count(&DomCounts::pair_last);
     return 1;
@@ -205,8 +213,21 @@ uint64_t MarkDomTraceWord(uint64_t b, uint64_t j, uint64_t trace, uint64_t v) {
   Count(&DomCounts::pairs_dead);
   const uint64_t cell = reinterpret_cast<uint64_t>(tp), t = OrdLoad64(tp);
   uint64_t got = kHealNullRefused;
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  bool in_l = false;
+#endif
   if ((cell & 15) != 0) {
     Count(&DomCounts::unaligned);  // no release can be asked: traced below, as a refused one
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  } else if (cell - HeapLBase() < HeapLBytes()) {
+    // A pair inside a large object. No compiled unit makes one (the checker's heap and cell rules keep
+    // every pair in a small DCell object); a unit that forges one must not PANIC the kernel, and the
+    // release takes only S's granules (a cell off them is its defect fail-stop). So it is not offered:
+    // traced below as a refused one, and counted. Cost per dead pair: two calls (a load each), a
+    // subtract and a compare.
+    in_l = true;
+    Count(&DomCounts::pair_in_l);
+#endif
   } else {
     got = HealMarkNullDeadPair(cell, v, t);
     if (got == kHealNullDone) Count(&DomCounts::null_done);
@@ -219,7 +240,11 @@ uint64_t MarkDomTraceWord(uint64_t b, uint64_t j, uint64_t trace, uint64_t v) {
     // nothing). So no pair the leaf takes as live is left untraced, whatever the two starts are; in a
     // correct run they are the same and both counts stay 0 (the report prints them, qemu_smoke checks
     // them: a refused one is the two starts differing, an unaligned one a cell off its granule).
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+    if ((cell & 15) == 0 && !in_l) Count(&DomCounts::null_traced);  // an unaligned or an L one: counted above
+#else
     if ((cell & 15) == 0) Count(&DomCounts::null_traced);  // an unaligned one is counted above, once
+#endif
     NameEdge(v);
     [[maybe_unused]] const TraceResult tr = MarkObjectUnder(t, DomNameOf(r));
     KRAKEN_MARK_HEAL_FIELD(tp, t, tr)
@@ -323,9 +348,10 @@ void Phase2() {
       }
     }
     // Every TCB's tier-2 stack-charge word, whatever its state (a reaped thread keeps it until its refund).
-    Phase2Word(OrdLoad64(&t->kernel_spare2[kDomStackWord]) & kDomRecordAddrMask);
+    Phase2Word(OrdLoad64(&t->kernel_spare2[kDomStackWord]) & kDomRecordAddrMask); Phase2Word(OrdLoad64(&t->kernel_spare2[kDomSlotWord]) & kDomRecordAddrMask);  // and its slot's charge record (K4)
   }
-  DomK7bChargeWords(&Phase2Word);  // the tier-1 pool ranges' and each CPU's charge record
+  DomK7bChargeWords(&Phase2Word); KRAKEN_MARK_DOM_TIMER_WORD(Phase2Word)  // the tier-1 pool ranges' and each CPU's charge record; the alarm grant's timer domain
+  LinePhase2Words(start, &Phase2Word);  // each line slot's binder record: rooted while not dead_at_start, else cleared
 }
 }  // namespace
 
@@ -427,6 +453,10 @@ void MarkDomReport() {
   DisplayUint64(OrdLoad64(&gD.null_lost));
   DisplayString(" refused ");
   DisplayUint64(OrdLoad64(&gD.null_refused));
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  DisplayString(" in L ");
+  DisplayUint64(OrdLoad64(&gD.pair_in_l));
+#endif
   DisplayString(" unaligned ");
   DisplayUint64(OrdLoad64(&gD.unaligned));
   DisplayString(" traced ");
@@ -569,11 +599,11 @@ uint64_t MarkDomFramePair(uint64_t name, bool scoped, uint64_t walk_rec, bool la
     return walk_rec;
   }
   if (!late) NameEdge(name);  // the record lives, whatever the dead test says
-  if (!DomDeadAtStart(r, MarkDomStart())) {  // the dead test BEFORE the target is read
+  if (KRAKEN_MARKER_DOM_NEG9_LIVE(!DomDeadAtStart(r, MarkDomStart()))) {  // the dead test BEFORE the target is read
     count(&FramePairCounts::live);
     return DomNameOf(r);
   }
-  if (scoped) {  // dead, inside an access scope: the target stays reachable under the dead record
+  if (scoped KRAKEN_MARKER_DOM_NEG10_SCOPED) {  // dead, inside an access scope: the target stays reachable under the dead record
     count(&FramePairCounts::dead_scoped);
     return DomNameOf(r);
   }
@@ -592,4 +622,27 @@ void MarkDomFramePairReport() {
   DisplayUint64(OrdLoad64(&gFp.null_name));
   DisplayString(" no record ");
   DisplayUint64(OrdLoad64(&gFp.no_record));
+}
+
+#if defined(KRAKEN_LINE_REC_TEST) && KRAKEN_LINE_REC_TEST
+bool MarkDomReached(uint64_t name) {
+  const DomRecord* const c = DomRecordOfName(name);
+  if (c == nullptr) return false;
+  const auto* const pg = reinterpret_cast<const DomSlabPage*>(DomNameOf(c) & ~(kDomPageBytes - 1));
+  const uint64_t bit = uint64_t{1} << ((DomNameOf(c) & (kDomPageBytes - 1)) - kDomPageHeaderBytes) / kDomRecordBytes;
+  return OrdLoad64(&pg->reached_ep) == Tag() && (OrdLoad64(&pg->reached) & bit) != 0;
+}
+#endif
+
+uint64_t MarkDomNameEdge(uint64_t w) {
+  const uint64_t r = MarkDomRecOf(w);
+  if (r != 0) NameEdge(r);
+  return r;
+}
+
+bool MarkDomIsHandle(uint64_t v) { return DomIsHandleWord(v); }
+
+void MarkDomHandleEdge(uint64_t v) {
+  const DomRecord* r = DomRecordOfHandle(v);
+  if (r != nullptr) NameEdge(DomNameOf(r));
 }

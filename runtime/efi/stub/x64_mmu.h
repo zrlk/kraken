@@ -344,20 +344,30 @@ void UnitPermsTest();                                    // unit_perms_x64.cc (U
 
 /* A unit request's page tables for [virtual_address, +bytes) (lower half
    below 2^44, or upper half; as Map4kPage would make them): every missing
-   PML4 entry's PDPT, page directory and page table on the way, each
-   a zeroed bump page taken by compare-and-swap, never the bump's last pages
-   (x64_mmu.cc, kBumpKernelFloor). True: Map4kPage there then takes nothing
-   from the bump (tables are never freed). False: the bump refused (tables
-   made before the refusal stay, empty, for a later request) or the range
-   holds a large page. Any CPU; takes the page-table lock. */
-bool BumpTablesForUnit(uint64_t virtual_address, uint64_t bytes);
-/* Bump pages a unit request may still take (BumpPagesLeft() less the
-   floor, 0 below it): for a refusal's "not early" check. Any CPU. */
+   PML4 entry's PDPT, page directory and page table on the way, each a zeroed
+   page from the page allocator (PageAllocForUnit). The tables missing are
+   counted first, then PagesAvailableForUnit(data_pages + tables) is checked
+   once (data_pages: the caller's own pages for the range, which it takes
+   after), then the table pages are taken outside the page-table lock, all
+   or none, and linked; any left over (another CPU's request linked some
+   meanwhile) go back. True: Map4kPage there then takes nothing (tables are
+   never freed). False: refused, nothing linked or taken (the check is not a
+   reservation, so a later take of the caller's own may still be refused), or
+   the range holds a large page. Cost: none when every table is there (one
+   walk under the lock); else one page-allocator take per table missing, one
+   per 2 MiB step first touched. Any CPU; takes the page-table lock, never
+   while it holds the page allocator's. */
+bool UnitTablesTake(uint64_t virtual_address, uint64_t bytes, uint64_t data_pages);
+/* The kernel's form of UnitTablesTake, for a kernel request after boot that
+   maps where no unit request linked the tables (AllocSlot's kernel slot):
+   the same walk, count and link, its pages from PageAlloc, which may use the
+   reserve and PANICs when memory is exhausted, so never the boot bump. False
+   only where UnitTablesTake's walk is (a large page or a colour alias, or
+   before the lower half is mirrored). Same locks as UnitTablesTake. */
+bool KernelTablesTake(uint64_t virtual_address, uint64_t bytes);
+/* Bump pages the raw unit's load may still take (BumpPagesLeft() less the
+   kernel's floor, 0 below it): LoadRawUnit's check, at boot. Any CPU. */
 uint64_t BumpPagesForUnit();
-/* One zeroed bump page for a unit-driven use that is not a page table (the
-   collector's mark packets), or 0: the same compare-and-swap take and floor
-   as BumpTablesForUnit's. Any CPU. */
-uint64_t BumpPageForUnit();
 /* The bump pages LoadRawUnit's check compares its need with: the window's pages and tables, and the
    tables the identity splits of its read-only data and text may take. LOAD_BUMP_NEG=identity (build.sh,
    test only): one page fewer than both, so the window's need alone fits and only the identity
@@ -371,10 +381,10 @@ uint64_t BumpPageForUnit();
 #define KRAKEN_LOAD_BUMP_NEG 0  // LOAD_BUMP_NEG=refuse (build.sh): LoadRawUnit's bump check refuses
 #endif
 #if defined(KRAKEN_THREAD_NEG) && KRAKEN_THREAD_NEG == 26
-void BumpFloorArmForTest();  // THREAD_NEG=bump_floor_stack (x64_mmu.cc)
-#define KRAKEN_BUMP_NEG_ARM() BumpFloorArmForTest();
+void TablesNegArmForTest();  // THREAD_NEG=bump_floor_stack (x64_mmu.cc)
+#define KRAKEN_TABLES_NEG_ARM() TablesNegArmForTest();
 #else
-#define KRAKEN_BUMP_NEG_ARM()
+#define KRAKEN_TABLES_NEG_ARM()
 #endif
 
 // The memory type of the RAM the stub hands out (mtrr_ram_x64.cc):

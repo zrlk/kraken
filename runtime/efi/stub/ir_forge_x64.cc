@@ -65,7 +65,7 @@ uint64_t Poll() {
 KRAKEN_SCC_ABI void Counted(uint64_t, uint64_t) {}  // IrqDispatch counts
 
 uint64_t Count(uint32_t vector) {
-  return OrdLoad64(&gIrqVectors[vector].count);
+  return OrdLoad64(&IrqEntry(ThisCpuIndex(), vector).count);  // the forger aims at this CPU (the BSP)
 }
 
 // The forger's register at offset r: one MmioReadAt / MmioWriteAt (ord_x64.h)
@@ -230,8 +230,8 @@ void IrForgeSetup(const PciFunctionId& victim, const DmarMsiMessage& message, ui
   uint32_t eax, ebx, ecx, edx;
   __cpuid(1, eax, ebx, ecx, edx);
   gState.apic = static_cast<uint8_t>(ebx >> 24);
-  gState.own_vector = IrqAllocate(&Counted, 0);
-  gState.compat_vector = IrqAllocate(&Counted, 1);
+  gState.own_vector = IrqAllocate(ThisCpuIndex(), &Counted, 0);
+  gState.compat_vector = IrqAllocate(ThisCpuIndex(), &Counted, 1);
   if (gState.own_vector == 0 || gState.compat_vector == 0) {
     DisplayString("irq forge: no device vector left\n");
     return;

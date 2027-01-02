@@ -164,7 +164,7 @@ bool HealMarkBegin(uint64_t gen) {
   // The generation's cycle-start count: the marker's DomCycleBegin for it came first.
   const uint64_t cstart = DomCycleStarts();
   if (cstart == 0) PANIC("heal mark: HealMarkBegin before any domain cycle began");
-  s.cstart = cstart;
+  s.cstart = cstart, s.names_open = 1;  // the set's name window open (HealMarkNamesClose)
 #endif
   s.gen = gen;
   s.tams = 0;
@@ -254,7 +254,7 @@ void HealMarkRollover(uint64_t gen, uint64_t colour, uint64_t drained_logn, uint
   idle.tams = 0;
   idle.arm = 0;
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-  idle.cstart = cstart;
+  idle.cstart = cstart, idle.names_open = 1;  // the set's name window open (HealMarkNamesClose)
 #endif
   idle.gen = gen;
   HealStore64(&idle.colour, colour);  // last: a body that loads the published colour finds the set prepared
@@ -353,6 +353,11 @@ void HealMarkLosPublish(uint64_t s) {
   const uint64_t tams = HealLoad64(&set->tams);
   if (tams != 0) HealStore64(&gHealMark.lyoung[s], HealMarkTag(tams) << 48);
 }
+
+bool HealMarkLosYoung(uint64_t gen, uint64_t s) {
+  if (s >= kLosSlots) PANIC("heal mark: an L young test of no slot");
+  return (HealLoad64(&gHealMark.lyoung[s]) >> 48) == HealMarkTag(gen);
+}
 #endif
 
 void HealMarkTagCounts(uint64_t* sweeps, uint64_t* cleared) {
@@ -363,7 +368,12 @@ void HealMarkTagCounts(uint64_t* sweeps, uint64_t* cleared) {
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 uint64_t HealMarkNullDeadPair(uint64_t cell, uint64_t name, uint64_t tgt) {
   if ((cell & 15) != 0 || cell < gHealMark.sbase || cell - gHealMark.sbase > gHealMark.mapped - 16) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+    // The marker scans L objects too, but no scc unit puts a pair in one: a cell off S's granules is a fail-stop.
+    PANIC("heal mark: a dead pair's cell that is not a 16-byte granule of S (no scc unit puts a pair in L)");
+#else
     PANIC("heal mark: a dead pair's cell that is not a 16-byte granule of S");
+#endif
   }
   const uint64_t start = HealLoad64(&Published().cstart);
   const DomRecord* r = HealTestRecordOfName(name);
@@ -371,4 +381,18 @@ uint64_t HealMarkNullDeadPair(uint64_t cell, uint64_t name, uint64_t tgt) {
   const HealPair old = HealCas128(reinterpret_cast<void*>(cell), tgt, name, 0, 0);
   return old.lo == tgt && old.hi == name ? kHealNullDone : kHealNullLost;
 }
+#endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+void HealMarkNamesClose(uint64_t gen) {
+  HealMarkSet& s = Published();
+  if (gen == 0 || gen != HealLoad64(&s.gen)) PANIC("heal mark: HealMarkNamesClose for a generation that is not the published colour's set's");
+  HealStore64(&s.names_open, 0);
+  // Bodies run with interrupts masked: after the round none that read the open word as 1 runs.
+  if (!Round()) PANIC("heal mark: HealMarkNamesClose with more than one CPU and no rounds (KRAKEN_SMP_ROUNDS)");
+}
+
+uint64_t HealMarkNamesClosedOf(uint64_t gen) { return SumRows(OfGen(gen), &HealMarkRow::names_closed); }
+
+bool HealMarkNameOverflowOf(uint64_t gen) { return SumRows(OfGen(gen), &HealMarkRow::name_overflow) != 0; }
 #endif

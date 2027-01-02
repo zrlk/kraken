@@ -32,6 +32,15 @@
  * 4. MarkRound(c): the second handshake's drain on c inside CpuRound: c's
  *    mark buffer is flushed into the marker's queue (the round compares c's
  *    pushed and drained counts at its start and end).
+ * The scan order. Compiled code has no write barrier: a reference is stored with a plain store. No
+ * object's fields are read in a generation until every unit thread has been checkpointed in it (call
+ * 2) or is switched out and will flip at its dispatch (tracing starts only once every thread is
+ * checkpointed). Before that point an unflipped thread may move a reference from one object into
+ * another and drop its own copy; nothing has been scanned yet, so the later scan finds it. What
+ * keeps the order: Scan (marktrace_x64.cc) is reached only from MarkDrain, whose only caller outside
+ * the test drivers is DrainAll, called only inside MarkFlipDone (call 3), which runs when PhaseFlip
+ * returns with no running thread pending; each of its rounds runs the stopped walk before it drains,
+ * and the term PANICs if a thread is still pending. A drain anywhere else can lose a live object.
  * Allocation colour (marker_colour_x64.cc):
  * MarkFlip runs round A (every CPU's lim := cur, the clamp) before gen is
  * published; Place colours each object by its entry reads (grey from the
@@ -111,7 +120,15 @@ void MarkHealTerm(uint64_t gen);          // at the term: the heal's push total 
 void MarkHealField(uint64_t* p, uint64_t v, TraceResult r);           // Scan: (a), the field CAS
 void MarkHealRoot(SccTcb* t, const SccGcThreadRegs& r, uint64_t* where);  // a walked root: (b)
 void MarkHealTcb(SccTcb* t);              // a never-run thread's spawn words, a yield's results: (b)
+// A bound line's env, after the walk marked it: one 16-byte CAS {code, env} -> {code, env
+// with the marking colour}, only if code != 0 and env is a coloured heap reference to a marked object
+// with another colour (Stale); never retried (a loss: an exchange or HealLineEnv wrote, and its value
+// stands). A cleared slot never gets a colour. LINE_ENV_NEG=no_walk_recolour (a test build): nothing.
+void MarkHealLineEnv(uint64_t* closure, uint64_t code, uint64_t env);
 int MarkHealYoung(uint64_t hdr);          // the heal's young test: 1, 0, or -1 before the first rollover
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+bool MarkHealLosYoung(uint64_t s);        // LOS=1: L slot s young for the bound heal generation (HealMarkLosYoung)
+#endif
 void MarkHealReport();
 void MarkHealStaleCheck(uint64_t v);  // (b) at the walk: a root with neither colour(g) nor colour(g - 1)
 void MarkHealStaleTcb(SccTcb* t);     // the same, for MarkHealTcb's words
@@ -126,7 +143,8 @@ void HealMarkPlace();  // heal_mark_x64.h
 #define KRAKEN_MARK_HEAL_TERM(gen) MarkHealTerm(gen);
 #define KRAKEN_MARK_HEAL_FIELD(p, v, r) MarkHealField(p, v, r);
 #define KRAKEN_MARK_HEAL_ROOT(t, regs, where) MarkHealRoot(t, regs, where);
-#define KRAKEN_MARK_HEAL_TCB(t) MarkHealTcb(t);
+#define KRAKEN_MARK_HEAL_TCB(t) KRAKEN_MARK_HEAL_TCB_OF(t);  // DOMAINS: MarkHealTcbWords (below)
+#define KRAKEN_MARK_HEAL_LINE_ENV(closure, code, env) MarkHealLineEnv(closure, code, env);
 #define KRAKEN_MARK_HEAL_YOUNG(hdr) { const int heal_young = MarkHealYoung(hdr); if (heal_young >= 0) return heal_young != 0; }
 #define KRAKEN_MARK_HEAL_REPORT() MarkHealReport();
 #define KRAKEN_MARK_BITS_GUARD gMarkLive  // MarkBitmapInit's twice-guard: gMarkBits is the heal's, bound later
@@ -141,6 +159,7 @@ void HealMarkPlace();  // heal_mark_x64.h
 #define KRAKEN_MARK_HEAL_FIELD(p, v, r)
 #define KRAKEN_MARK_HEAL_ROOT(t, regs, where)
 #define KRAKEN_MARK_HEAL_TCB(t)
+#define KRAKEN_MARK_HEAL_LINE_ENV(closure, code, env)
 #define KRAKEN_MARK_HEAL_YOUNG(hdr)
 #define KRAKEN_MARK_HEAL_REPORT()
 #define KRAKEN_MARK_BITS_GUARD gMarkBits
@@ -189,6 +208,14 @@ void MarkHealTagReport();
 // test knob. MarkFlipDone spins N us on the flipper between its first two statements (marker_roots_x64.cc),
 // and Place's black arm counts a Place that finds the published heal set's TAMS not yet armed; the marker
 // line reports both. Empty otherwise, so every other image is unchanged.
+// LINE_HEAL_CHAIN_NEG=1 (build.sh, a test build with LINE_HEAL_TEST=1): the termination round's handler makes the
+// domain self-test's one delayed chain store (dom_pub_selftest_x64.cc, LhChainNegRound); empty elsewhere.
+#if defined(KRAKEN_LINE_HEAL_CHAIN_NEG) && KRAKEN_LINE_HEAL_CHAIN_NEG
+void LhChainNegRound();
+#define KRAKEN_LINE_HEAL_CHAIN_NEG_ROUND() LhChainNegRound();
+#else
+#define KRAKEN_LINE_HEAL_CHAIN_NEG_ROUND()
+#endif
 #if defined(KRAKEN_MARKER_TAMS_GAP_US) && KRAKEN_MARKER_TAMS_GAP_US
 void MarkTamsGap();
 void MarkTamsGapCount();
@@ -404,7 +431,10 @@ inline void MarkDomNeg8Fill(void* p, uint64_t n) {
       if (fp_p.skipped) continue;                                                                       \
       uint64_t* const fp_w = &gWalkRec[ThisCpuIndex()];                                                 \
       const uint64_t fp_rec = MarkDomFramePair(OrdLoad64(fp_p.name_where), fp_p.scoped, *fp_w, late); \
-      if (fp_rec == kMarkDomNoFollow) continue;                                                         \
+      if (fp_rec == kMarkDomNoFollow) {                                                                 \
+        KRAKEN_MARK_HEAL_DEAD_TARGET(t, regs, fp_p.target_where)                                        \
+        continue;                                                                                       \
+      }                                                                                                 \
       const uint64_t fp_save = *fp_w;                                                                   \
       *fp_w = fp_rec;                                                                                   \
       Root(*fp_p.target_where, late);                                                                   \
@@ -416,6 +446,128 @@ inline void MarkDomNeg8Fill(void* p, uint64_t n) {
 #else
 #define KRAKEN_MARK_ROOTS_BEGIN(it, t, regs) SccGcRootsBegin(it, t, regs)
 #define KRAKEN_MARK_FRAME_EVENT(r, it, t, regs, late) if (r == kSccGcRootsFrame) continue;
+#endif
+
+// A stopped unit thread's TCB words by its entry's declared layout (DOMAINS; marker_roots_x64.cc, at the
+// end): the one classifier of a never-run thread's spawn words and of a yield's results, for the marker's walk
+// (MarkThreadRoots), the heal's stale check and recolour (MarkHealTcbWords) and the reclaim gate's count of
+// a never-run child's words (UnrunWords). Classification comes from the declared layout, never from a scan
+// of values, so a word that merely equals a record's name is no pair name.
+// - kSavedFull, a unit thread: the kind-256 entry at rip (a frameless block entry at the trampoline's or
+//   scc_rt_main's first instruction, rbp 0). Its register roots are plain roots; its pair records are
+//   classified as a frame's pairs are (MarkDomFramePair). Words it does not declare are not taken. No such
+//   entry, a refused entry, a slot word or a register taken twice: false (the walk is refused, never an
+//   under-mark). A kernel-code thread has no maps: its six argument words are plain roots.
+// - kSavedAtYield: the call entry at the return address lists the routine's result pairs in rax, rcx and
+//   rdx (caller-saved registers, which the frame walk does not read at a call entry): a pair with both
+//   words there is classified; every other result word stays a plain root. A result pair the walk cannot
+//   read (a register taken twice, a vector register): false.
+// - Any other saved state: true, nothing taken.
+// f(cx, word, rec) gets each word to take as a root, in place in the TCB, and the record its target is
+// charged to (walk_rec for a plain root). A pair's target dead at start and not SCOPED is not passed
+// (NoFollow) and is counted as a tcb dead target. late: MarkDomFramePair's (no name edge, nothing counted);
+// the heal and the gate pass true. The thread is stopped (the gate: as UnrunWords reads it).
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+struct SccTcb;
+using MarkTcbFn = void (*)(void* cx, uint64_t* word, uint64_t rec);
+bool MarkTcbWords(const SccTcb* t, uint64_t walk_rec, bool late, MarkTcbFn f, void* cx);
+// MarkThreadRoots' spawn words or yield results: MarkTcbWords' words as roots, each charged to its record
+// (0, or kSccGcWalkRefused, counted and noted as a refused walk).
+int MarkTcbRoots(SccTcb* t, bool late);
+void MarkTcbReport();  // the marker line's spawn and yield pair counts and tcb dead targets
+void MarkHealTcbWords(SccTcb* t);  // marker_heal_x64.cc: MarkHealTcb's check and recolour on MarkTcbWords' words
+#if defined(KRAKEN_NAME_EDGE_NEG) && KRAKEN_NAME_EDGE_NEG == 1  // NAME_EDGE_NEG=spawn_plain: the six words, no pairs
+#define KRAKEN_MARK_SPAWN_ROOTS(t, late) GreySpawnArgs(t, late);
+#else
+#define KRAKEN_MARK_SPAWN_ROOTS(t, late) \
+  if (const int tw_r = MarkTcbRoots(t, late); tw_r != 0) return tw_r;
+#endif
+#if defined(KRAKEN_NAME_EDGE_NEG) && KRAKEN_NAME_EDGE_NEG == 2  // NAME_EDGE_NEG=yield_plain: the results, no pairs
+#define KRAKEN_MARK_YIELD_ROOTS(t, late)                                       \
+  if (t->saved == kSavedAtYield) {                                             \
+    const uint64_t yw[3] = {t->gprs.rax, t->gprs.rdx, t->gprs.rcx};            \
+    for (uint64_t v : yw) {                                                    \
+      Count(&MarkRootCounts::yield_results);                                   \
+      Root(v, late);                                                           \
+    }                                                                          \
+  }
+#elif !defined(KRAKEN_MARKER_NEG) || KRAKEN_MARKER_NEG != 9  // MARKER_NEG=no_yield_results: not greyed
+#define KRAKEN_MARK_YIELD_ROOTS(t, late) \
+  if (t->saved == kSavedAtYield) {       \
+    if (const int tw_r = MarkTcbRoots(t, late); tw_r != 0) return tw_r; \
+  }
+#else
+#define KRAKEN_MARK_YIELD_ROOTS(t, late)
+#endif
+#define KRAKEN_MARK_TCB_REPORT() MarkTcbReport();
+#define KRAKEN_MARK_HEAL_TCB_OF(t) MarkHealTcbWords(t)
+#else
+#define KRAKEN_MARK_SPAWN_ROOTS(t, late) GreySpawnArgs(t, late);
+#define KRAKEN_MARK_YIELD_ROOTS(t, late)
+#define KRAKEN_MARK_TCB_REPORT()
+#define KRAKEN_MARK_HEAL_TCB_OF(t) MarkHealTcb(t)
+#endif
+
+// A dead pair's name and colour with DOMAINS and the heal's mark mode (marker_heal_x64.cc and
+// marker_roots_x64.cc, at the end; heal_mark_x64.h HealMarkNameIn, HealMarkNamesClose).
+// - A name-only log entry {0, rec} is the record's edge alone (MarkDomNameEdge), nothing adopted.
+// - At the term: the published set's name window closed (a round), then one last drain, in which a
+//   drained push (a != 0, or a grey bit) PANICs "a heal pushed after the termination"; a name lost to a
+//   full log makes the generation INEXACT (MarkDomCharge(0, ...)).
+// - A dead pair's target not followed by the walk (frame or TCB, not SCOPED) gets the walk's colour in
+//   its colour bits, the name untouched and the target not read, so no copy a thread holds is three
+//   generations old (period 3: such a colour would read good again).
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+struct SccGcThreadRegs;  // gctab_x64.h (DOM_SELFTEST=7 links the heal's mark mode without the marker)
+void MarkHealNameAdopt(uint64_t rec);
+void MarkHealLastDrainCheck(uint64_t a);
+void MarkHealNamesTerm(uint64_t gen);  // MarkHealTerm(gen), first
+void MarkHealNamesFlip(uint64_t gen);  // MarkHealFlip(gen), before the rollover: the retired set's counts
+void MarkHealNamesReport();
+void MarkHealDeadTarget(SccTcb* t, const SccGcThreadRegs& r, uint64_t* where);
+void MarkHealDeadTcbWords(SccTcb* t, uint64_t colour);
+// MarkTcbWords' classification, passing only the targets of dead pairs that are not SCOPED (late: nothing
+// counted, no name edge). False where MarkTcbWords is false.
+bool MarkTcbDeadTargets(const SccTcb* t, MarkTcbFn f, void* cx);
+#define KRAKEN_HEAL_NAMES_OF(h) +(h).names
+#define KRAKEN_MARK_HEAL_NAME_ADOPT(a, rec) \
+  if ((a) == 0) {                           \
+    MarkHealNameAdopt(rec);                 \
+    return;                                 \
+  }
+#define KRAKEN_MARK_HEAL_LAST_DRAIN(a) MarkHealLastDrainCheck(a);
+#define KRAKEN_MARK_HEAL_NAMES_TERM(gen) MarkHealNamesTerm(gen);
+#define KRAKEN_MARK_HEAL_NAMES_FLIP(gen) MarkHealNamesFlip(gen);
+#define KRAKEN_MARK_HEAL_NAMES_REPORT() MarkHealNamesReport();
+#if defined(KRAKEN_MARKER_DOM_NEG) && KRAKEN_MARKER_DOM_NEG == 11  // MARKER_DOM_NEG=no_dead_recolour
+#define KRAKEN_MARK_HEAL_DEAD_TARGET(t, regs, where)
+#else
+#define KRAKEN_MARK_HEAL_DEAD_TARGET(t, regs, where) MarkHealDeadTarget(t, regs, where);
+#endif
+#else
+#define KRAKEN_HEAL_NAMES_OF(h)
+#define KRAKEN_MARK_HEAL_NAME_ADOPT(a, rec)
+#define KRAKEN_MARK_HEAL_LAST_DRAIN(a)
+#define KRAKEN_MARK_HEAL_NAMES_TERM(gen)
+#define KRAKEN_MARK_HEAL_NAMES_FLIP(gen)
+#define KRAKEN_MARK_HEAL_NAMES_REPORT()
+#define KRAKEN_MARK_HEAL_DEAD_TARGET(t, regs, where)
+#endif
+
+// The name-edge step driver (build.sh NE_STEP, the DOMAINS marker image; ne_step_x64.h): marker_roots_x64.cc's hooks,
+// each on an existing line, a statement or empty. The walk log after MarkThreadRoots (path 0: the checkpoint; 1: the
+// stopped sweep); the flipper's points at MarkFlip's end, before MarkFlipDone's loop and after the term.
+#if defined(KRAKEN_NE_STEP) && KRAKEN_NE_STEP
+#include "ne_step_x64.h"
+#define KRAKEN_NE_STEP_WALK(t, gen, path) NeStepWalk(t, gen, path);
+#define KRAKEN_NE_STEP_FLIP(gen) NeStepFlip(gen);
+#define KRAKEN_NE_STEP_FLIP_DONE(gen) NeStepFlipDone(gen);
+#define KRAKEN_NE_STEP_TERM(gen) NeStepTerm(gen);
+#else
+#define KRAKEN_NE_STEP_WALK(t, gen, path)
+#define KRAKEN_NE_STEP_FLIP(gen)
+#define KRAKEN_NE_STEP_FLIP_DONE(gen)
+#define KRAKEN_NE_STEP_TERM(gen)
 #endif
 
 #endif  // KRAKEN_EFI_MARK_X64_H_

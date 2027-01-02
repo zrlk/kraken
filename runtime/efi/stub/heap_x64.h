@@ -40,7 +40,13 @@
  * - an object above kRunThreshold takes whole groups of its own (a run),
  *   placed from S's high end down, so the free groups start as one stretch
  *   between the blocks and the runs (released groups later leave holes);
- * - nothing else frees an S group (L's slots: below, HeapLosAlloc).
+ * - nothing else frees an S group (L's slots: below, HeapLosAlloc);
+ * - a block or a run's group is free-zeroed when taken: a refill never
+ *   zeroes. A released group is free-dirty until a zeroer (one kernel
+ *   thread per CPU, zero_x64.cc) takes it (kRegZeroing), zeroes it with
+ *   interrupts on and finishes it: as its CPU's reserve when that is empty
+ *   (the hand-off to a refill waiting there), else free-zeroed. Each CPU's
+ *   share of the free-zeroed groups (HeapZeroStock) is what wakes its zeroer.
  * Not modelled (Binman CRBlk has one block per CPU): CPUs race by CAS on free
  * first bytes (above), and a release's CAS on an Allocated/RunHead one races Take.
  *
@@ -82,7 +88,7 @@ enum HeapRegion : uint8_t {
   kRegUnmapped = 0,    // S: past the mapped part (no translation)
   kRegFreeZeroed = 1,  // S: mapped, zero, nobody's
   kRegFreeDirty = 2,   // S: mapped, not known zero (for a zeroer)
-  kRegZeroing = 3,     // S: held privately while zeroed (by a refill)
+  kRegZeroing = 3,     // S: held privately while its CPU's zeroer zeroes it (alone, or in a pending run)
   kRegAllocating = 4,  // S: a CPU allocates in it (that CPU's open block)
   kRegAllocated = 5,   // S: full of objects
   kRegRunHead = 6,     // S: medium object, first region
@@ -134,18 +140,24 @@ constexpr uint64_t HeapMappedFor(uint64_t heap_bytes, uint64_t cpus) {
    has them (each touches only `cpu`'s hint and reserve, so `cpu` must be the
    calling CPU (HeapTakeBlock, HeapRetire, HeapAllocRun: PANIC otherwise) and the call not reentered from a handler on it).
    HeapTakeBlock: a zero group for cpu's next block, its base (the reserve
-   first; else a free-zeroed group by CAS from the hint; else a free-dirty
-   one, held kRegZeroing while it is zeroed in 4 KiB steps), its bytes all
-   kRegAllocating; 0 when S has no free group left. Then refills the reserve
-   (best effort).
+   first; else a free-zeroed group by CAS from the hint), its bytes all
+   kRegAllocating; 0 when it found none: counted zero_short if the search
+   passed a free-dirty group (the caller waits for cpu's zeroer and calls
+   again), else no_group (S has no free group left). Then refills the
+   reserve (best effort, free-zeroed only). Never zeroes.
    HeapRetire: closes the block [start, end) whose cursor is cur, for an
    object of `need` bytes that does not fit: its group's bytes become
    kRegAllocated (the tail [cur, end) stays zero). A retire with room for
    `need` is counted (HeapCountsOf: early_retires), never refused.
-   HeapAllocRun: an object above kRunThreshold: the base of whole zero groups
-   (RunHead, then RunTail) holding `bytes`, the highest such window in S, or
-   0 (searched again while another CPU's Release overlapped the search, at
-   most 2 + kMaxCpus times: heap_x64.cc, gRel.begun and gRel.ended).
+   HeapAllocRun: an object above kRunThreshold: the base of whole groups
+   holding `bytes`, the highest such window in S, or 0 (searched again while
+   another CPU's Release overlapped the search, at most 2 + kMaxCpus times:
+   heap_x64.cc, gRel.begun and gRel.ended). A window of free-zeroed groups
+   first: the run is done (RunHead, then RunTail). Only if there is none, a
+   window of free groups of either kind: its dirty groups are held kRegZeroing
+   and the run is pending (counted run_pending); the caller must not touch it
+   until cpu's zeroer has zeroed them (HeapRunZeroStep) and finished it
+   (HeapRunFinish). Never zeroes.
    HeapBlockOk: the block's words against its kernel bounds: start <= cur <=
    lim <= end (lim is the end of the CPU's allowance, at most the block's end),
    cur 16-aligned (the words are unit-writable later: read once). */
@@ -164,8 +176,39 @@ struct HeapCounts {
   // A search for a free group (HeapTakeBlock) or window (HeapAllocRun) run again because a Release
   // overlapped it; a refusal after the last such search while Releases still overlapped (no_group counts it too).
   uint64_t rescans, rescan_capped;
+  // The zeroers: groups HeapTakeBlock's searches looked at (scanned); its refusals that passed a free-dirty
+  // group (zero_short, not in no_group); runs returned pending (run_pending). dirty_zeroed/dirty_block/
+  // dirty_run above now count cpu's zeroer's finishes (HeapZeroFinish; HeapRunFinish, per group).
+  uint64_t scanned, zero_short, run_pending;
 };
 HeapCounts HeapCountsOf(uint32_t cpu);
+
+/* The zeroer's calls (zero_x64.cc; cpu its own CPU, a PANIC otherwise):
+   HeapZeroTake: a free-dirty group, held kRegZeroing, by CAS from cpu's zero
+   hint; its index + 1, or 0 if none (interrupts as the caller has them).
+   HeapZeroStep: zeroes that held group in 4 KiB steps (interrupts on: the
+   zeroer is preemptible throughout); a PANIC unless it is kRegZeroing.
+   HeapZeroFinish: interrupts masked: the group to cpu's reserve if that is
+   empty (kRegReserved: true, the hand-off), else free-zeroed and cpu's share
+   + 1 (false).
+   HeapRunZeroStep: zeroes group j of the pending run at base if it is held
+   kRegZeroing (true), else nothing (false); interrupts on.
+   HeapRunFinish: interrupts masked, after every held group was zeroed: each
+   kRegZeroing group -> RunTail, then the head RunHead: the run is done.
+   HeapZeroStock: cpu's share of the free-zeroed groups (signed: a CPU may take
+   more than its zeroer made). HeapDirtyEpoch: groups made free-dirty so far.
+   HeapZeroCountsOf: cpu's zeroer's counts. */
+struct ZeroCounts {
+  uint64_t takes, scanned, cas_lost, ahead, handed, run_groups, runs_finished;
+};
+uint64_t HeapZeroTake(uint32_t cpu);
+void HeapZeroStep(uint64_t g1);
+bool HeapZeroFinish(uint32_t cpu, uint64_t g1);
+bool HeapRunZeroStep(uint64_t base, uint64_t j);
+void HeapRunFinish(uint32_t cpu, uint64_t base);
+int64_t HeapZeroStock(uint32_t cpu);
+uint64_t HeapDirtyEpoch();
+ZeroCounts HeapZeroCountsOf(uint32_t cpu);
 
 uint64_t HeapSBase();
 uint64_t HeapSBytes();       // whole slots
@@ -201,11 +244,21 @@ bool HeapMapArgsOk(uint64_t va, uint64_t pa);
    aligned word that holds it (as RegionCas does the region table's):
    Free -> Taking (HeapLosAlloc) -> Live (HeapLosPublish) -> Held
    (HeapLosRelease) -> Retired (its pages unmapped, TlbRetire's tag kept)
-   -> Reaping -> Free (HeapLosReap, once TlbAllFlushedSince(tag)). A taker
-   short of its first frame frees the slot (Taking -> Free); short later, it
-   retires it as a release does (Taking -> Retired), so a mapped frame waits
-   for its tag. A slot's frames stay its own, recorded in a shadow beside the
-   tables (never in the frames themselves), until its reap gives them back. */
+   -> Reaping -> Free (HeapLosReap, once TlbAllFlushedSince(tag)). A slot's
+   frames stay its own, recorded in a shadow beside the tables (never in the
+   frames themselves), from its take until its reap.
+
+   L's frames are a promise made at setup: P = kLosPromise frames (the budget
+   in 2 MiB pages), taken for good (FrameAllocPermanent) after S's, zeroed and
+   pushed on the ready stack; a promise that does not fit is a PANIC there.
+   They never go back to the frame allocator. Each is in exactly one place,
+   under gLosFrameLock: ready (zeroed), mapped (popped by a taker, until its
+   release unmaps it), held (a retired slot's, until its reap), dirty (reaped,
+   not zeroed yet) or zeroing (HeapLosZeroOne's), and ready + mapped + held +
+   dirty + zeroing == P. A take pops all its frames or none; a reap pushes its
+   slot's frames on the dirty stack and kicks the zeroer, which zeroes them by
+   their identity map and pushes them back on the ready stack. Every push
+   checks the count first (a PANIC if it would exceed P). */
 constexpr unsigned LosLog2Up(uint64_t v) { return v <= 1 ? 0 : 64 - static_cast<unsigned>(__builtin_clzll(v - 1)); }
 constexpr uint64_t kLosBudgetBytes = uint64_t{KRAKEN_HEAP_MB} << 20;
 constexpr unsigned kLosClasses = LosLog2Up((kLosBudgetBytes + kHeapPageBytes - 1) / kHeapPageBytes) + 1;
@@ -216,16 +269,19 @@ constexpr uint64_t LosClassSlots(unsigned j) { return kLosRegionBytes >> (21 + j
 constexpr uint64_t LosSlotsBelow(unsigned j) { return j == 0 ? 0 : LosSlotsBelow(j - 1) + LosClassSlots(j - 1); }
 constexpr uint64_t kLosSlots = LosSlotsBelow(kLosClasses);
 constexpr uint64_t kLosFrames = kLosLBytes / kHeapPageBytes;  // shadow entries: one per 2 MiB page of L
+constexpr uint64_t kLosPromise = (kLosBudgetBytes + kHeapPageBytes - 1) / kHeapPageBytes;  // P: L's frames
 // The tables: per slot a 32-byte record, a free-stack entry, a retired-queue entry (4 bytes each) and
-// a state byte (rounded to whole words); per 2 MiB page of L its frame (8 bytes).
-constexpr uint64_t kLosTablePages = (kLosSlots * (32 + 4 + 4) + kLosFrames * 8 + (kLosSlots + 7) / 8 * 8 + 4095) / 4096;
+// a state byte (rounded to whole words); per 2 MiB page of L its frame (8 bytes); the ready and the
+// dirty stacks (P entries of 8 bytes each).
+constexpr uint64_t kLosTablePages =
+    (kLosSlots * (32 + 4 + 4) + kLosFrames * 8 + (kLosSlots + 7) / 8 * 8 + 2 * kLosPromise * 8 + 4095) / 4096;
 constexpr uint64_t kLosPdBytes = kLosLBytes / kHeapSlotBytes * 4096;  // PrebuildLowerTables: a directory per 1 GiB
 static_assert(kLosRegionBytes >= kHeapSlotBytes && kLosLBytes % kHeapSlotBytes == 0, "L: whole 1 GiB slots");
 static_assert(kLosClasses <= 16 && kLosSlots < (uint64_t{1} << 32), "L: HEAP_MB at most 32768 (build.sh)");
 
 enum LosSlotState : uint8_t {
   kLosFree = 0,     // nobody's, nothing mapped (a zeroed table says Free)
-  kLosTaking = 1,   // a taker's: frames being taken, mapped and zeroed
+  kLosTaking = 1,   // a taker's: its frames popped, being mapped
   kLosLive = 2,     // published: an object, its header at the record's hdr
   kLosHeld = 3,     // being released: unmapping
   kLosRetired = 4,  // unmapped, frames held, waiting for its tag
@@ -242,60 +298,108 @@ struct LosRecord {
 };
 static_assert(sizeof(LosRecord) == 32, "the record's size is the table's");
 
-/* Any CPU, after setup, interrupts as the caller has them (each class's lock
-   masks them itself).
-   HeapLosAlloc: a zeroed slot of the smallest class holding `bytes`, mapped
-   page by page from FrameAllocForUnit, its base; the caller writes the
-   object's header there and then publishes it (HeapLosPublish). 0 when no
-   slot of the class is free (after one reap) or frames run short; then
-   *tag_wait is HeapLosPendingTag(class) (0: none pending). A request above
-   the largest class is refused (0, *tag_wait 0).
+// Why HeapLosAlloc returned 0.
+enum LosShort : uint32_t {
+  kLosTaken = 0,       // not short: a slot was taken
+  kLosShortReady = 1,  // fewer ready frames than its pages (<= P): a zeroer pass, a reap or a release covers it
+  kLosShortVa = 2,     // no free slot of its class, after one reap
+  kLosTooBig = 3,      // more pages than P (or 0 bytes): never coverable
+};
+// A short take's counts, each read in the one hold where its pop failed: the class's
+// lock for kLosShortVa (retired, reaping, free_top, unused_from, slots), L's frame
+// lock for kLosShortReady (ready as the pop saw it, mapped, held, dirty, zeroing).
+// The fields of the other kind are 0.
+struct LosShortAt {
+  uint64_t retired, reaping, free_top, unused_from, slots;
+  uint64_t ready, mapped, held, dirty, zeroing;
+};
+
+/* Any CPU, after setup, interrupts as the caller has them (each lock masks
+   them itself).
+   HeapLosAlloc: a zeroed slot of the smallest class holding `bytes`, its
+   pages mapped from ready frames popped all at once, its base; the caller
+   writes the object's header there and then publishes it (HeapLosPublish).
+   0 when no slot of the class is free (after one reap), when fewer frames
+   are ready than its pages (the slot stays Free, nothing popped) or when it
+   needs more than P; then *why says which (if why is not null), *at holds
+   the counts of the failed hold for kLosShortVa and kLosShortReady (if at
+   is not null; LosShortAt; untouched otherwise), and
+   *tag_wait is HeapLosPendingTag(class) (0: none pending; 0 for kLosTooBig),
+   read after that hold: it chooses what to wait for, never whether.
    HeapLosPublish: Taking -> Live, hdr recorded first (a PANIC unless base is
    a Taking slot's).
-   HeapLosRelease: Live -> Held (else refused and counted: 0), its pages
+   HeapLosRelease: HeapLosHold, then (if it won) HeapLosRetire; the bytes.
+   HeapLosHold: Live -> Held (else refused and counted: 0), the header
+   cleared; the bytes charged at the allocation (pages x 2 MiB). While the
+   slot is Held nobody else can take it, so its owner's words (the caller's,
+   by the slot) are the winner's alone until HeapLosRetire.
+   HeapLosRetire (a PANIC unless the slot is Held): the Held slot's pages
    unmapped (each checked against the shadow, a PANIC otherwise), one
-   TlbRetire, Retired with that tag, its frames kept; then HeapLosReap. The
-   bytes charged at the allocation (pages x 2 MiB).
+   TlbRetire, Retired with that tag, its frames kept; then HeapLosReap. From
+   here the slot may be reaped and taken again by any CPU.
    HeapLosReap: every class's retired slots whose tags have passed
    (TlbAllFlushedSince, after this CPU's own gate), oldest first: frames
-   given back (FrameFreeChecked, a PANIC on a refusal), the slot Free.
+   pushed on the dirty stack (the zeroer kicked), the slot Free, then the
+   free wake (no lock held).
    HeapLosPendingTag: class j's oldest retired tag, else any class's oldest,
    else 0.
    HeapLosHeaderOf: the recorded header of the Live slot whose mapped pages
-   hold a (colour stripped), else 0. */
-uint64_t HeapLosAlloc(uint64_t bytes, uint64_t* tag_wait);
+   hold a (colour stripped), else 0.
+   HeapLosZeroOne: one dirty frame zeroed and pushed ready; false if none
+   was dirty. The zeroer's (los_zero_x64.cc), on any CPU.
+   HeapLosSetZeroKick: the zeroer's wake, called (no lock held) after every
+   push on the dirty stack; set once, before the unit's threads run.
+   HeapLosSetFreeWake: L's waiters' wake, called (no lock held, interrupts
+   as the reaper has them) after every Reaping -> Free; set once, before the
+   unit's threads run. */
+uint64_t HeapLosAlloc(uint64_t bytes, uint64_t* tag_wait, LosShort* why = nullptr, LosShortAt* at = nullptr);
 void HeapLosPublish(uint64_t base, uint64_t hdr);
 uint64_t HeapLosRelease(uint64_t base);
+uint64_t HeapLosHold(uint64_t base);
+void HeapLosRetire(uint64_t base);
 void HeapLosReap();
 uint64_t HeapLosPendingTag(uint32_t j);
 uint64_t HeapLosHeaderOf(uint64_t a);
+bool HeapLosZeroOne();
+void HeapLosSetZeroKick(void (*kick)());
+void HeapLosSetFreeWake(void (*wake)());
 
 /* The counters (any CPU, locked adds; read with OrdLoad64). frames_held: frames
-   of retired slots not yet given back. */
+   of retired slots not yet reaped (HeapLosReadyCounts' held). */
 struct HeapLosCounts {
-  uint64_t allocs, releases, release_refused, undo_retired, reaps, frames_held, va_short, frames_short;
+  uint64_t allocs, releases, release_refused, reaps, frames_held, va_short, ready_short, too_big;
 };
 HeapLosCounts HeapLosCountsOf();
+/* The promise's frames by place, read under gLosFrameLock (so they sum to promise),
+   with the frames HeapLosZeroOne zeroed so far and the boot zeroing's TSC ticks. */
+struct HeapLosFrames {
+  uint64_t promise, ready, mapped, held, dirty, zeroing, zeroed, boot_ticks;
+};
+HeapLosFrames HeapLosReadyCounts();
 
 #if defined(KRAKEN_LOS_SELFTEST) && KRAKEN_LOS_SELFTEST
-/* LOS_SELFTEST=1 (los_selftest_x64.cc): HeapLosShortAfter(k), k > 0: the next
-   HeapLosAlloc's frame take after its first k frames returns 0 (once).
+/* LOS_SELFTEST=1 (los_selftest_x64.cc): HeapLosShortAfter(k): the next
+   HeapLosAlloc's ready pop finds at most k frames ready (once), so a take of
+   more than k pages is kLosShortReady.
    HeapLosLastTag: the tag of the last retire. HeapLosStateOf: the state of
    the slot whose first byte is base (0xFF if none). HeapLosFrameOf: the
-   frame the shadow holds for the 2 MiB page at va in L (0 if none). */
+   frame the shadow holds for the 2 MiB page at va in L (0 if none).
+   HeapLosReadyAt(i): the i-th frame of the ready stack from the bottom (0 if
+   i is not below the ready count), read under gLosFrameLock. */
 void HeapLosShortAfter(uint64_t frames);
 uint64_t HeapLosLastTag();
 uint8_t HeapLosStateOf(uint64_t base);
 uint64_t HeapLosFrameOf(uint64_t va);
+uint64_t HeapLosReadyAt(uint64_t i);
 constexpr bool kLosSelfTestBuild = true;
 #else
 constexpr bool kLosSelfTestBuild = false;
 #endif
 // LOS_NEG (with LOS_SELFTEST=1): each breaks one step for the self-test to catch.
 // reuse_before_tag: a reap without the tag test; free_at_unmap: a release's frames
-// given back at its unmap; skip_zero: an allocation not zeroed; release_twice:
-// Live -> Held a plain store; undo_free: a short taker's frames given back and its
-// slot Free, with no retire.
+// pushed dirty at its unmap; skip_zero: HeapLosZeroOne pushes a frame ready without
+// zeroing it; release_twice: Live -> Held a plain store; ready_twice: a reap pushes
+// its first frame twice (the push's count check's PANIC).
 #if defined(KRAKEN_LOS_NEG_reuse_before_tag)
 constexpr bool kHeapNegLosReuseBeforeTag = true;
 #else
@@ -316,13 +420,13 @@ constexpr bool kHeapNegLosReleaseTwice = true;
 #else
 constexpr bool kHeapNegLosReleaseTwice = false;
 #endif
-#if defined(KRAKEN_LOS_NEG_undo_free)
-constexpr bool kHeapNegLosUndoFree = true;
+#if defined(KRAKEN_LOS_NEG_ready_twice)
+constexpr bool kHeapNegLosReadyTwice = true;
 #else
-constexpr bool kHeapNegLosUndoFree = false;
+constexpr bool kHeapNegLosReadyTwice = false;
 #endif
 static_assert(kLosSelfTestBuild || !(kHeapNegLosReuseBeforeTag || kHeapNegLosFreeAtUnmap || kHeapNegLosSkipZero ||
-                                     kHeapNegLosReleaseTwice || kHeapNegLosUndoFree),
+                                     kHeapNegLosReleaseTwice || kHeapNegLosReadyTwice),
               "LOS_NEG only in LOS_SELFTEST builds");
 #endif  // KRAKEN_LOS
 
@@ -393,10 +497,11 @@ uint64_t HeapReleaseGroup(uint32_t cpu, uint64_t base);
 // knob compiles it away. HEAP_TAKE_WAIT=1: a wait between Take's state
 // read and its CAS; HEAP_SAME_HINT=1: every CPU's search starts at group 0
 // (both widen Take's race). The HEAP_NEG ones each break one step, for the
-// self-test to catch: skip_zero_block, skip_zero_run (a dirty group handed
-// out unzeroed by a block, by a run), zero_first_page (only a group's first
-// 4 KiB zeroed), dirty_as_zeroed (a dirty group taken straight to
-// allocating) and take_store_not_cas (Take's CAS a plain store).
+// self-test to catch: skip_zero_block, skip_zero_run (a zeroer finishes a
+// group, a pending run's group, unzeroed), zero_first_page (only a group's
+// first 4 KiB zeroed), dirty_as_zeroed (a block's search takes a dirty group
+// as if zeroed) and take_store_not_cas (Take's CAS a plain store). The first
+// four are also admitted in ZERO_CHECK=1 images (the zero check's rows).
 #if defined(KRAKEN_HEAP_TAKE_WAIT)
 constexpr bool kHeapTakeWait = true;
 #else
@@ -438,7 +543,7 @@ constexpr bool kHeapNegReleaseCountAfterCas = true;
 constexpr bool kHeapNegReleaseCountAfterCas = false;
 #endif
 // HEAP_RACE=1 (the release race row, heap_selftest_x64.cc RaceRow): Take, in
-// a search for a dirty group, after a group it reads held (site 0), and
+// a block's search for a zero group, after a group it reads held (site 0), and
 // HeapAllocRun after a window it refuses (site 1) call the row's hook, which
 // takes the one free group and has another CPU release a group the search has
 // passed. HEAP_NEG=release_count_after_cas (with it): Release counts itself
@@ -457,9 +562,16 @@ constexpr bool kHeapSelfTestBuild = true;
 #else
 constexpr bool kHeapSelfTestBuild = false;
 #endif
-static_assert(kHeapSelfTestBuild || !(kHeapTakeWait || kHeapSameHint || kHeapNegSkipZeroBlock || kHeapNegSkipZeroRun ||
-                                      kHeapNegZeroFirstPage || kHeapNegDirtyAsZeroed || kHeapNegTakeStoreNotCas ||
+#if defined(KRAKEN_ZERO_CHECK) && KRAKEN_ZERO_CHECK
+constexpr bool kZeroCheckBuild = true;
+#else
+constexpr bool kZeroCheckBuild = false;
+#endif
+static_assert(kHeapSelfTestBuild || !(kHeapTakeWait || kHeapSameHint || kHeapNegTakeStoreNotCas ||
                                       kHeapNegReleaseCountAfterCas || kHeapRace),
               "heap test switches only in HEAP_SELFTEST builds");
+static_assert(kHeapSelfTestBuild || kZeroCheckBuild ||
+                  !(kHeapNegSkipZeroBlock || kHeapNegSkipZeroRun || kHeapNegZeroFirstPage || kHeapNegDirtyAsZeroed),
+              "the zero NEGs only in HEAP_SELFTEST or ZERO_CHECK builds");
 
 #endif  // KRAKEN_EFI_HEAP_X64_H_

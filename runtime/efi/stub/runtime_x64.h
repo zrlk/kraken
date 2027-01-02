@@ -50,8 +50,9 @@ enum SccKabiSlot : uint32_t {
                              // memory's address, 0 on failure
   kSccRtDevmemMap = 15,      // (device handle, address) -> bus word, 0 on
                              // failure
-  kSccRtDevmemUnmap = 16,    // (device handle, bus word); a pair that names
-                             // no live mapping changes nothing
+  kSccRtDevmemUnmap = 16,    // (device handle, the buffer's reference: its
+                             // base, which is its bus word); a pair that
+                             // names no live mapping changes nothing
   // Interrupt-line binding: one slot.
   kSccRtRebind = 17,         // (slot, line, code, env) -> the old (code, env)
   // Lendable device buffers (WeakCore's lend routines). k is a cell count
@@ -303,8 +304,8 @@ void FillUnitKabi(SccUnitKabi* table);
    the next group and publishes it in Cpu's bounds and the AllocBlock. False
    (no block now) when S has no free group. SccRtAlloc's refill; the
    self-tests. */
-bool HeapCpuNewBlock(uint64_t need);
-/* scc_rt_alloc (slot 0) in images without DOMAINS: runtime.asm's
+bool HeapCpuNewBlock(uint64_t need, uint64_t* why = nullptr);  // why: the AbortCause of a refusal
+/* scc_rt_alloc (slot 0) in images without DOMAINS: alloc_fast_x64.asm's
    SccRtAllocFast, scc_rt_alloc's usual case with no call (the checks, the
    bump, the zeroing and the header), which goes on to the C++ SccRtAlloc
    (runtime_x64.cc) for every other case before it writes anything. With DOMAINS the slot is SccRtAlloc itself (the domain's
@@ -317,8 +318,9 @@ extern "C" KRAKEN_SCC_ABI uint64_t SccRtAllocFast(uint64_t h, uint64_t k, uint64
 constexpr uint64_t kAbortHeap = 2;
 constexpr uint64_t kAbortStack = 3;
 /* The abort outcome with scc's abort code k, for a routine the unit called
-   from return address ret: an abort frame, scc's message, and the unit ends
-   (on the kernel stack). */
+   from return address ret: an abort frame (k, then the refusal's cause:
+   stack_x64.h, AbortCause), scc's message, the cause's line, and the unit
+   ends (on the kernel stack). */
 [[noreturn]] void UnitAbort(uint64_t k, uint64_t ret);
 /* A broken routine contract or a routine this kernel does not provide, at
    `slot`, called from the unit's return address ret: a fault frame, a line
@@ -449,8 +451,9 @@ struct alignas(64) SccTcb {
   uint64_t stack_top;    // one past the highest address of that range
   uint64_t bad_mask;     // reserved for the loaded-value barrier; 0
   uint64_t index;        // 0 for the main thread
-  uint64_t depth;        // unused; 0
-  uint64_t alloc_blk;    // platform-owned; not used by any code yet (0)
+  uint64_t tid;          // the thread's ThreadId at its good colour, which
+                         // `current` reads (%fs:64): ThreadMaskSet keeps it
+  uint64_t alloc_blk;    // this CPU's AllocBlock (%fs:72), set at every switch-in
   uint64_t rseq_desc;    // platform-owned; not used by any code yet (0)
   uint64_t ckpt;         // kernel-owned; PHASE_HS (phase_x64.h): the generation the
                          // thread was last flipped to; else unused (0)
@@ -513,7 +516,7 @@ static_assert(offsetof(SccTcb, stack_base) == 32);
 static_assert(offsetof(SccTcb, stack_top) == 40);
 static_assert(offsetof(SccTcb, bad_mask) == 48);
 static_assert(offsetof(SccTcb, index) == 56);
-static_assert(offsetof(SccTcb, depth) == 64);
+static_assert(offsetof(SccTcb, tid) == 64);
 static_assert(offsetof(SccTcb, alloc_blk) == 72);
 static_assert(offsetof(SccTcb, rseq_desc) == 80);
 static_assert(offsetof(SccTcb, ckpt) == 88);
@@ -570,6 +573,20 @@ void InitThreadXstate(struct SccTcb* t);
    and the ThreadId of the thread whose TCB is t for it (runtime_x64.cc). */
 uint64_t GoodColourOf(uint64_t bad_mask);
 uint64_t ThreadIdOf(const SccTcb* t, uint64_t bad_mask);
+/* Sets t's bad mask and, with it, t's id word (SccTcb::tid) to the
+   ThreadId at the mask's good colour, so that `current` (a load of tid)
+   passes t's own barrier. Every write of a thread's bad mask goes through
+   here but SpawnPublish's, which copies the mask alloc_tcb set (and the
+   child, its checkpoint word 0, is checkpointed here before it runs).
+   TID_NEG=unwritten (a test build) sets the mask only: the id word stays
+   0, while main's rdi and alloc_tcb's result are still the ThreadId, so
+   `current` alone is wrong. */
+inline void ThreadMaskSet(SccTcb* t, uint64_t mask) {
+  t->bad_mask = mask;
+#if !(defined(KRAKEN_TID_NEG) && KRAKEN_TID_NEG == 1)
+  t->tid = ThreadIdOf(t, mask);
+#endif
+}
 
 struct SccStartBlock;  // start.h
 
@@ -738,8 +755,8 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, ui
    - Colour at birth: a routine that hands a thread a new heap
      reference ORs in that thread's good colour (GoodColourOf of its bad
      mask, %fs:48). scc_rt_alloc's result is the only such reference (the
-     domain allocator only charges). A ThreadId is not a heap reference and
-     carries no colour (runtime_x64.cc, ThreadIdOf).
+     domain allocator only charges). A ThreadId is traced like one: it
+     carries the receiving thread's good colour (runtime_x64.cc, ThreadIdOf).
      COLOUR_NEG=alloc0 (a test build) leaves it uncoloured.
    - Strip at entry: a full slot entry, on the kernel stack, strips the
      colour of each argument register its slot lists as a heap reference
@@ -755,7 +772,10 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, ui
      leaf entries of slots 16, 20, 22 and 23 never take a coloured word:
      the lend pool lies below 2^44, so a coloured q, bus or token fails
      their pool test, and a coloured dev fails their compare with the word
-     the buffer was made for, and both go on to the full entry. */
+     the buffer was made for, and both go on to the full entry. Slot 16's
+     second argument is the buffer's reference (its base, which the identity
+     mapping makes its bus word too): its full entry strips the colour, and
+     a colourless word passes unchanged. */
 #define KRAKEN_KABI_REFS_0 0
 #define KRAKEN_KABI_REFS_1 0
 #define KRAKEN_KABI_REFS_2 1   /* print(p, n): p */
@@ -772,7 +792,7 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, ui
 #define KRAKEN_KABI_REFS_13 1  /* spawn(tcb, ...): the ThreadId; arg and the words are stored */
 #define KRAKEN_KABI_REFS_14 0
 #define KRAKEN_KABI_REFS_15 0
-#define KRAKEN_KABI_REFS_16 0
+#define KRAKEN_KABI_REFS_16 2  /* devmem_unmap(dev, ref): the buffer's reference, stripped */
 #define KRAKEN_KABI_REFS_17 0  /* rebind: the environment is stored as a root */
 #define KRAKEN_KABI_REFS_18 0
 #define KRAKEN_KABI_REFS_19 0
@@ -782,20 +802,32 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, ui
 #define KRAKEN_KABI_REFS_23 0
 #define KRAKEN_KABI_REFS_24 0
 #define KRAKEN_KABI_REFS_25 0
-#define KRAKEN_KABI_REFS_26 0  /* 26-36: handles and names are record words, never coloured */
+/* 26-36: bit k: argument k is a handle (coloured; stripped here); a name
+   never is. Without DOMAINS these slots fault and their rows strip nothing.
+   The handles of 39 (dom_pass_n), 43 (kdecl) and 52 (alarm_register) are
+   not listed: they arrive coloured and decode through DomRecordOfHandle,
+   which strips the colour itself (domain_x64.cc). */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#define KRAKEN_KABI_H1 1
+#define KRAKEN_KABI_H3 3
+#else
+#define KRAKEN_KABI_H1 0
+#define KRAKEN_KABI_H3 0
+#endif
+#define KRAKEN_KABI_REFS_26 KRAKEN_KABI_H1
 #define KRAKEN_KABI_REFS_27 0
-#define KRAKEN_KABI_REFS_28 0
-#define KRAKEN_KABI_REFS_29 0
-#define KRAKEN_KABI_REFS_30 0
-#define KRAKEN_KABI_REFS_31 0
+#define KRAKEN_KABI_REFS_28 KRAKEN_KABI_H1
+#define KRAKEN_KABI_REFS_29 KRAKEN_KABI_H1
+#define KRAKEN_KABI_REFS_30 KRAKEN_KABI_H3
+#define KRAKEN_KABI_REFS_31 KRAKEN_KABI_H1
 #define KRAKEN_KABI_REFS_32 0
 #define KRAKEN_KABI_REFS_33 0  /* mine(p): p is handed back as it came */
-#define KRAKEN_KABI_REFS_34 0  /* dom spawn: the words are stored */
-#define KRAKEN_KABI_REFS_35 0
-#define KRAKEN_KABI_REFS_36 0
+#define KRAKEN_KABI_REFS_34 KRAKEN_KABI_H1  /* dom spawn: h stripped; the words are stored as they came */
+#define KRAKEN_KABI_REFS_35 KRAKEN_KABI_H1
+#define KRAKEN_KABI_REFS_36 KRAKEN_KABI_H1  /* build_exit: h stripped; p keeps its colour */
 #define KRAKEN_KABI_REFS_37 0
 #define KRAKEN_KABI_REFS_38 0
-#define KRAKEN_KABI_REFS_39 0  /* 39-48 (DOMAINS_OPASS): no heap reference or ThreadId argument */
+#define KRAKEN_KABI_REFS_39 0  /* 39-48 (DOMAINS_OPASS): no heap reference or ThreadId argument; 39, 43: a handle, see 26-36 */
 #define KRAKEN_KABI_REFS_40 0
 #define KRAKEN_KABI_REFS_41 0
 #define KRAKEN_KABI_REFS_42 0
@@ -808,7 +840,7 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, ui
 #define KRAKEN_KABI_REFS_49 0  /* 49, 50: no routine */
 #define KRAKEN_KABI_REFS_50 0
 #define KRAKEN_KABI_REFS_51 0
-#define KRAKEN_KABI_REFS_52 0  /* alarm_register(h_T): a handle, a record word */
+#define KRAKEN_KABI_REFS_52 0  /* alarm_register(h_T): a handle, decoded stripped (see 26-36) */
 #define KRAKEN_KABI_REFS_53 1  /* spawn_flags(tcb, flags, core): the ThreadId */
 #define KRAKEN_KABI_REFS_54 0
 #define KRAKEN_KABI_DC_0 0
@@ -827,7 +859,7 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, ui
 #define KRAKEN_KABI_DC_13 0
 #define KRAKEN_KABI_DC_14 1    /* devmem_create(dev, bytes, align) */
 #define KRAKEN_KABI_DC_15 3    /* devmem_map(dev, base) */
-#define KRAKEN_KABI_DC_16 3    /* devmem_unmap(dev, bus) */
+#define KRAKEN_KABI_DC_16 1    /* devmem_unmap(dev, ref): ref is in REFS_16 */
 #define KRAKEN_KABI_DC_17 0
 #define KRAKEN_KABI_DC_18 1    /* ln_try(dev, k) */
 #define KRAKEN_KABI_DC_19 1    /* ln_new(dev, k) */
@@ -877,6 +909,9 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, ui
 #elif defined(KRAKEN_KABI_COLOUR_NEG) && KRAKEN_KABI_COLOUR_NEG == 13
 #undef KRAKEN_KABI_REFS_13
 #define KRAKEN_KABI_REFS_13 0
+#elif defined(KRAKEN_KABI_COLOUR_NEG) && KRAKEN_KABI_COLOUR_NEG == 16
+#undef KRAKEN_KABI_REFS_16
+#define KRAKEN_KABI_REFS_16 0
 #endif
 #define KRAKEN_KABI_REFS_LIST                                                  \
   KRAKEN_KABI_REFS_0, KRAKEN_KABI_REFS_1, KRAKEN_KABI_REFS_2, KRAKEN_KABI_REFS_3, \
@@ -1145,8 +1180,12 @@ constexpr uint64_t kSccUnitKabiMagicTest = 0x315442414b434353ull;  // "SCCKABT1"
    SccRtAllocFast has a bump in flight, which the give-back at the switch
    would race: a PANIC. HeapBudgetGiveBack: heap_budget_x64.h (the switch and
    the idle sites call it). */
-uint64_t HeapCpuRun(uint64_t need);
+uint64_t HeapCpuRun(uint64_t need, uint64_t* why = nullptr);  // why: the AbortCause of a refusal
 void HeapPreemptGuard(uint64_t kernel_code, uint64_t rip);
+/* The interrupt entries' restart counts at the unit's end (runtime_x64.cc), and the TSC they are timed from
+   (stub_x64.cc, set when the unit's table is installed). */
+void RseqReport();
+extern uint64_t gRseqReportT0;
 void HeapBudgetGiveBack();
 /* At setup (stub_x64.cc, SetupHeap; untrusted): a warning line when HEAP_MB is
    below 4 blocks per CPU. The heap still runs: the budget is the allowances,
@@ -1174,7 +1213,7 @@ void AllocReport();
 #endif
 
 /* ALLOC_PLACE_COUNT (runtime_x64.cc, at the end; a report build): every object counted where it is
-   placed, SccRtAllocFast's hit (runtime.asm) and SccRtAlloc: the objects, the bytes charged for them
+   placed, SccRtAllocFast's hit (alloc_fast_x64.asm) and SccRtAlloc: the objects, the bytes charged for them
    (the block cursor's move; for a run its charge, not the run's extent) and their source units, as
    locked adds to one array; PhaseReport prints them. Objects that scc's --inline-alloc places in the
    unit's own code are not counted. Hooks on existing lines. */
@@ -1244,6 +1283,18 @@ constexpr uint64_t kSccUnitKabiMagicProduct = 0x315642414b434353ull;  // "SCCKAB
   }
 #else
 #define KRAKEN_KABI_RECLAIM_REFUSE(t)
+#endif
+/* Which routine-table slot counts CheckUnitKabi accepts (KRAKEN_KABI_COUNT_REFUSED; KRAKEN_KABI_COUNT_DEVMEM
+   says whether its refusal line names kSccKabiSlotCountDevmem too). The collecting release image (UNIT_LVB_ONLY
+   without LVB_RAW_TEST) accepts exactly kSccKabiSlotCount (55), the product form scc emits: any other count, 17,
+   24 or 39 among them, is refused with the count line. Every other kernel, LVB_RAW_TEST's test images included
+   (their test units: scc-dom's are 39), also accepts the older counts (kSccKabiSlotCountDevmem, ACCEPT_X64). */
+#if defined(KRAKEN_UNIT_LVB_ONLY) && KRAKEN_UNIT_LVB_ONLY && !(defined(KRAKEN_LVB_RAW_TEST) && KRAKEN_LVB_RAW_TEST)
+#define KRAKEN_KABI_COUNT_REFUSED(c) ((c) != kSccKabiSlotCount)
+#define KRAKEN_KABI_COUNT_DEVMEM 0
+#else
+#define KRAKEN_KABI_COUNT_REFUSED(c) ((c) != kSccKabiSlotCount && (c) != kSccKabiSlotCountDevmem KRAKEN_KABI_ACCEPT_X64(c))
+#define KRAKEN_KABI_COUNT_DEVMEM 1
 #endif
 
 /* The heap's boot line (runtime_x64.cc; SetupHeap, stub_x64.cc): HEAP_MB in MiB

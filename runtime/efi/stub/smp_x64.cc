@@ -56,6 +56,7 @@
 #include "stub.h"         // halt_forever (TrapStopClaim)
 #include "thread_x64.h"  // the declarations
 #include "x64.h"
+#include "zero_x64.h"  // ZeroersStartHere
 
 #ifndef KRAKEN_SMP_SELFTEST
 #define KRAKEN_SMP_SELFTEST 0
@@ -114,6 +115,11 @@ struct IrqOff {
 // round_seen the last it ran; fn, arg: gRoundCall (RoundPublish, RoundTake).
 uint32_t gRoundLock = 0;
 uint64_t gRoundGen = 0, gRoundCall[2] = {0, 0};
+#if defined(KRAKEN_STACKB_HOLD) && KRAKEN_STACKB_HOLD
+}  // namespace
+uint64_t SmpRoundGenForTest() { return OrdLoad64(&gRoundGen); }  // STACKB_HOLD: X-drain's hold ends on a new round
+namespace {
+#endif
 #define KRAKEN_SMP_SERVE_ROUND(c) ServeRound(c);
 #else
 #define KRAKEN_SMP_SERVE_ROUND(c)
@@ -513,6 +519,7 @@ void CpuRound(SmpFn fn, void* arg) { RoundBounded(fn, arg, true, nullptr); }
   while (OrdLoad64(&gSmpGo) == 0) cpu_relax();
   SmpApTimer(self->lapic);
   ThreadsApInit();  // no flip yet
+  ZeroersStartHere();  // this CPU's zeroer (zero_x64.h)
   OrdStore64(&self->tlb_seen, 0); Xchg64(&self->smp_joined, 1); TlbGateNow();  // rule L FIX-1b (TlbAllFlushedSince)
   Xadd64(&gSmpJoined, 1);
   ThreadsApIdle();
@@ -883,6 +890,49 @@ bool TlbAllFlushedSince(uint64_t g) {
   }
   return true;
 }
+
+#ifndef KRAKEN_TLB_NEG_flushed_max
+#define KRAKEN_TLB_NEG_flushed_max 0
+#endif
+/* The flushed-through word (x64.h, TlbFlushedRaise): F holds for every tag at or below it, at every later time,
+   where F(T) is TlbAllFlushedSince(T)'s answer: every joined CPU is idle or has flushed for T or later. Only
+   AtomicMax raises it; a line of its own, since every raiser writes it. */
+struct alignas(64) FlushedLine {
+  uint64_t through;
+  uint64_t pad[7];
+};
+FlushedLine gTlbFlushed = {0, {}};
+static_assert(sizeof(FlushedLine) == 64, "a line of its own");
+
+/* TlbFlushedRaise (x64.h). g0 is loaded first, so no tag retired after it is claimed (every such tag is above
+   g0). Then the walk of TlbAllFlushedSince: each non-idle joined CPU's seen bounds m from above, and the word is
+   raised to m. Why F(m) holds after the walk, and stays true: a non-idle CPU read with seen >= m gated (reloaded
+   CR3) after the generation reached seen, so after every retire up to m, and its seen only grows outside the
+   idle bit; an idle one (bit 63) runs no thread and, at its idle exit, clears the bit, then compares gTlbGen
+   (>= g0 >= m) with its seen and reloads CR3 if they differ (IdleStiHltCli), before running anything; one read
+   between that exchange and the compare shows its old seen with bit 63 clear, which only lowers m; a CPU not
+   joined at the walk joins with a locked exchange and gates before running anything (SmpApJoin). Any context,
+   interrupts either way; takes no lock. TLB_NEG=flushed_max (build.sh, a test build): the walk's minimum is
+   dropped, so the word reaches g0 while a CPU that runs a thread has not flushed (the TLB_SELFTEST=2 probe's "T3"
+   blocked take must then reuse, and its line FAIL). */
+uint64_t TlbFlushedRaise() {
+  const uint64_t g0 = OrdLoad64(&gTlbGen);
+  uint64_t m = g0;
+  for (uint32_t j = 0; j < gCpuCount && !KRAKEN_TLB_NEG_flushed_max; ++j) {
+    if (OrdLoad64(&gCpus[j].smp_joined) == 0) continue;
+    const uint64_t seen = OrdLoad64(&gCpus[j].tlb_seen);
+    if ((seen >> 63) == 0 && seen < m) m = seen;
+  }
+  for (uint64_t w = OrdLoad64(&gTlbFlushed.through); w < m;) {
+    const uint64_t was = Cas64(&gTlbFlushed.through, w, m);
+    if (was == w) return m;
+    w = was;
+  }
+  return OrdLoad64(&gTlbFlushed.through);
+}
+
+// TlbFlushedThrough (x64.h).
+uint64_t TlbFlushedThrough() { return OrdLoad64(&gTlbFlushed.through); }
 
 /* TlbLaggards (x64.h). The same walk as TlbAllFlushedSince. A CPU that
    idles or gates after its load gets a wake it does not need: harmless (with

@@ -10,6 +10,7 @@
 #include "windows_x64.h"  // AllocateStackWindow
 #include "ord_x64.h"  // CasTry64, OrdLoad64, SpinRelease64, IrqSaveCli, IrqRestore: the MMU lock; PteStore, ZeroPages, PteFillLink
 #include "smp_ord_x64.h"  // Cas64, Xadd64: the bump cursor and the busy count
+#include "page_alloc_x64.h"  // PageAllocForUnit, PagesAvailableForUnit, PageFree: the unit windows' tables
 
 namespace {
 uint64_t gFreeVirtualAddress = 0;
@@ -341,17 +342,25 @@ namespace {
 // The lower-half bump allocator only grows up from here, so it never hands
 // out an address of the unit window.
 static_assert(kUnitWindowBase + kUnitWindowBytes <= kLowerBumpStart);
-uint64_t gFreeStackWindow = kStackWindowBase;
+uint64_t gFreeStackWindow = 0;  // bytes of the stack window handed out
 // The upper-half bump allocator's range (PML4 entry 256) must not reach
 // the windows.
-static_assert(kUpperHalfStart + (1ULL << 39) <= kStackWindowBase);
+static_assert(kUpperHalfStart + (1ULL << 39) <= kPoolWindowBase);
 }  // anonymous namespace
 
+uint64_t gStackWindowBase = 0, gStackWindowBytes = 0;  // windows_x64.h
+
+void SetStackWindow(uint64_t base, uint64_t bytes) {
+  if (gStackWindowBase != 0) PANIC("SetStackWindow: twice");
+  gStackWindowBase = base;
+  gStackWindowBytes = bytes;
+}
+
 uint64_t AllocateStackWindow(uint64_t pages) {
-  uint64_t base = gFreeStackWindow;
-  if (pages > (kStackWindowLimit - base) / 0x1000) {
+  if (gStackWindowBase == 0 || pages > (gStackWindowBytes - gFreeStackWindow) / 0x1000) {
     PANIC("AllocateStackWindow: the stack window is full");
   }
+  const uint64_t base = gStackWindowBase + gFreeStackWindow;
   gFreeStackWindow += pages * 0x1000;
   return base;
 }
@@ -509,16 +518,16 @@ void MirrorLowerHalf() {
       halt_forever();
     }
   }
-  // The unit, slot and stack windows (windows_x64.h) get every table below
-  // their PML4 entries from Map4kPage, some after the other CPUs have
-  // started; a firmware translation there would be split and then refused
-  // by Map4kPage with those CPUs running. So the firmware must leave the
-  // windows' PML4 entries empty: then no large page and no stale entry for
-  // a window can exist on any CPU.
+  // The unit and slot windows (windows_x64.h) get every table below their
+  // PML4 entries from Map4kPage, some after the other CPUs have started; a
+  // firmware translation there would be split and then refused by Map4kPage
+  // with those CPUs running. So the firmware must leave the windows' PML4
+  // entries empty: then no large page and no stale entry for a window can
+  // exist on any CPU. (The stack pool's and the stack window's entries are
+  // sized at boot and checked by StackPoolInit.)
   static_assert(kUnitWindowBase >> 39 == (kUnitWindowBase + kUnitWindowBytes - 1) >> 39);
   static_assert(kSlotWindowBase >> 39 == (kSlotWindowBase + kSlotWindowBytes - 1) >> 39);
-  static_assert(kStackWindowBase >> 39 == (kStackWindowLimit - 1) >> 39);
-  const uint64_t windows[] = {kUnitWindowBase, kSlotWindowBase, kStackWindowBase};
+  const uint64_t windows[] = {kUnitWindowBase, kSlotWindowBase};
   for (uint64_t w : windows) {
     uint64_t e = pt4[Pml4Index(w)].raw;
 #if defined(KRAKEN_WINDOW_NEG) && KRAKEN_WINDOW_NEG
@@ -1095,123 +1104,194 @@ uint64_t Leaf4kForTest(uint64_t va) {
 }
 #endif
 
-/* BumpTablesForUnit (x64_mmu.h). A unit's request takes its page tables
-   here, before it maps: a refusal instead of AllocatePages' PANIC. */
+/* UnitTablesTake (x64_mmu.h). A unit's request takes its page tables here,
+   before it maps, from the page allocator: a refusal instead of AllocatePages'
+   PANIC, and no bound but the unit room. */
 namespace {
-// Bump pages a unit's request never takes: they stay for the kernel's own
-// AllocatePages users (the stack window's tables, the collector's packets,
-// the IOMMU's tables), which PANIC when the bump is out.
+// Bump pages the raw unit's load (LoadRawUnit's check, BumpPagesForUnit) never
+// counts as its own: they stay for the kernel's boot-time AllocatePages users,
+// which PANIC when the bump is out.
 constexpr uint64_t kBumpKernelFloor = 512;  // 2 MiB
 #if defined(KRAKEN_THREAD_NEG) && KRAKEN_THREAD_NEG == 25
 // THREAD_NEG=bump_floor (build.sh, test only): for the lower half (the slot
-// window) only, the floor is set at the first request there to what is left
-// then minus 4, so a spawn storm reaches the refusal; the stack window keeps
-// the real floor (its self-tests PANIC on a refusal by design). Only a take
-// arms it (BumpUnitFloor); a read (BumpUnitFloorPeek: BumpPagesForUnit, e.g.
-// LoadRawUnit's boot check) sees the floor as it stands and arms nothing.
-uint64_t gBumpUnitFloor = 0;
-uint64_t BumpUnitFloorPeek(uint64_t va) { return (va >> 47) == 0 && gBumpUnitFloor != 0 ? gBumpUnitFloor : kBumpKernelFloor; }
-uint64_t BumpUnitFloor(uint64_t va) {
-  if ((va >> 47) != 0) return kBumpKernelFloor;
-  if (gBumpUnitFloor == 0) gBumpUnitFloor = BumpPagesLeft() > kBumpKernelFloor + 4 ? BumpPagesLeft() - 4 : kBumpKernelFloor;
-  return gBumpUnitFloor;
+// window) only, the requests from the first one there on may take 4 table
+// pages in all, and a request needing more is refused, so a spawn storm
+// reaches the refusal; the stack window's requests are not limited (its
+// self-tests PANIC on a refusal by design).
+uint64_t gTablesNegLeft = ~uint64_t{0};
+bool TablesNegRefuses(uint64_t va, uint64_t n) {
+  if ((va >> 47) != 0) return false;
+  if (gTablesNegLeft == ~uint64_t{0}) gTablesNegLeft = 4;
+  if (n > gTablesNegLeft) return true;
+  gTablesNegLeft -= n;
+  return false;
 }
 #elif defined(KRAKEN_THREAD_NEG) && KRAKEN_THREAD_NEG == 26
-// THREAD_NEG=bump_floor_stack (build.sh, test only): the second tier-2 commit
-// (stack_x64.cc, KRAKEN_BUMP_NEG_ARM; the first is the self-test's setup,
-// which PANICs on a refusal) sets the floor to what is left then, for the
-// upper half (the stack window) only: the next stack page table a unit
-// request needs is refused, while the slot window's tables are not.
-uint64_t gBumpUnitFloor = 0;
-uint64_t BumpUnitFloor(uint64_t va) {
-  return gBumpUnitFloor != 0 && (va >> 47) != 0 ? gBumpUnitFloor : kBumpKernelFloor;
-}
+// THREAD_NEG=bump_floor_stack (build.sh, test only): from the second tier-2
+// commit on (stack_x64.cc, KRAKEN_TABLES_NEG_ARM; the first is the self-test's
+// setup, which PANICs on a refusal), an upper-half (stack window) request that
+// needs a table page is refused, while the slot window's tables are not.
+uint64_t gTablesNegArmed = 0;
+bool TablesNegRefuses(uint64_t va, uint64_t n) { return n != 0 && (va >> 47) != 0 && gTablesNegArmed != 0; }
 }  // namespace
-uint64_t gBumpArmCalls = 0;
-void BumpFloorArmForTest() {
-  if (++gBumpArmCalls != 2 || gBumpUnitFloor != 0) return;
-  gBumpUnitFloor = BumpPagesLeft() > kBumpKernelFloor ? BumpPagesLeft() : kBumpKernelFloor;
+uint64_t gTablesArmCalls = 0;
+void TablesNegArmForTest() {
+  if (++gTablesArmCalls == 2) gTablesNegArmed = 1;
 }
 namespace {
 #else
-uint64_t BumpUnitFloor(uint64_t) { return kBumpKernelFloor; }
+bool TablesNegRefuses(uint64_t, uint64_t) { return false; }
 #endif
-#if !defined(KRAKEN_THREAD_NEG) || KRAKEN_THREAD_NEG != 25
-uint64_t BumpUnitFloorPeek(uint64_t va) { return BumpUnitFloor(va); }  // arms nothing: only NEG 25's floor is lazy
-#endif
-
-// One zeroed bump page for a unit's page table, or 0: AllocatePages'
-// compare-and-swap, with a refusal where AllocatePages would PANIC and
-// never below the floor. The take itself is the check, so another CPU's
-// AllocatePages between two takes cannot make one PANIC.
-uint64_t BumpTablePageForUnit(uint64_t va) {
-  // (no busy count: removed, above)
-  const uint64_t floor = BumpUnitFloor(va);
+#if defined(KRAKEN_STACK_BUMP_TABLES) && KRAKEN_STACK_BUMP_TABLES
+// STACK_NEG=bump_tables (build.sh, test only): an upper-half (stack window)
+// request takes its table pages from the boot bump, as before the page
+// allocator served them, refused where the bump would go below
+// kBumpKernelFloor. The bump has no free, so a refused or surplus take's pages
+// stay taken, in this image only.
+constexpr bool kStackBumpTables = true;
+uint64_t BumpTablePage() {
   uint64_t base = OrdLoad64(&gAllocBase);
   for (;;) {
-    if ((gAllocLimit - base) / 0x1000 <= floor) return 0;
-    uint64_t seen = Cas64(&gAllocBase, base, base + 0x1000);
+    if ((gAllocLimit - base) / 0x1000 <= kBumpKernelFloor) return 0;
+    const uint64_t seen = Cas64(&gAllocBase, base, base + 0x1000);
     if (seen == base) break;
     base = seen;
   }
   ZeroPages(reinterpret_cast<char*>(base), 1);  // before any entry names it
   return base;
 }
-}  // namespace
+#else
+constexpr bool kStackBumpTables = false;
+uint64_t BumpTablePage() { return 0; }
+#endif
 
-bool BumpTablesForUnit(uint64_t virtual_address, uint64_t bytes) {
-  if (bytes == 0 || bytes > ~virtual_address) return false;
-  // (no busy count: removed, above)
-  MmuLock lock;
+/* Under MmuLock: the walk over each 2 MiB step of [va, end) through the PML4,
+   PDPT and page-directory entries, as Pdpt and Map4kPage would make them.
+   With chain == nullptr it counts the tables missing (*n) and links nothing;
+   with a chain it links each missing one, a page popped from the chain (its
+   first word the next page's address, cleared before the page is linked).
+   False: the range holds a colour alias or a large page (nothing a unit
+   window has), or the lower half is not mirrored yet. */
+bool UnitTablesWalk(uint64_t va, uint64_t end, uint64_t* chain, uint64_t* n) {
   auto pt4 = GetRootPageTable();
   DisableWriteProtection dwp;
   if (!gLowerHalfMirrored) return false;
-  const uint64_t end = virtual_address + bytes;
-  // Each 2 MiB step's PML4, PDPT and page-directory entries, as Pdpt and
-  // Map4kPage would make them; a large page on the way is not a unit window.
-  for (uint64_t a = virtual_address & ~0x1FFFFFULL; a < end; a += 0x200000) {
+  uint64_t counted4 = ~uint64_t{0}, counted3 = ~uint64_t{0};  // counting: the PML4 slot and 1 GiB step last counted
+  auto pop = [&]() -> uint64_t {
+    const uint64_t t = *chain;
+    if (t == 0) PANIC("unit tables: the pages taken for a range ran short");
+    *chain = *reinterpret_cast<uint64_t*>(t);
+    *reinterpret_cast<uint64_t*>(t) = 0;
+    return t;
+  };
+  *n = 0;
+  for (uint64_t a = va & ~0x1FFFFFULL; a < end; a += 0x200000) {
     const uint64_t i = Pml4Index(a);
     if (i >= kMirrorPeriod && i < kLowerPml4Entries) return false;  // the colour aliases (as Pdpt)
+    bool need3 = false, need2 = false;
     if (pt4[i].raw == 0) {
-      const uint64_t t = BumpTablePageForUnit(a);
-      if (t == 0) return false;
-      if (i < kMirrorPeriod) {
-        SetLowerPml4e(pt4, i, t | 3);
+      if (chain == nullptr) {
+        if (counted4 != i) ++*n, counted4 = i;
+        need3 = true;
       } else {
-        PteStore(&pt4[i].raw, t | 3);
+        const uint64_t t = pop();
+        if (i < kMirrorPeriod) {
+          SetLowerPml4e(pt4, i, t | 3);
+        } else {
+          PteStore(&pt4[i].raw, t | 3);
+        }
       }
     }
-    auto pt3 = (pt3e*)(pt4[i].ptr_shr_12 << 12);
     const uint64_t pt3_ofs = (a >> 30) & 0x1FFULL;
-    if (pt3[pt3_ofs].raw == 0) {
-      const uint64_t t = BumpTablePageForUnit(a);
-      if (t == 0) return false;
-      PteStore(&pt3[pt3_ofs].raw, t | 3);
+    if (!need3) {
+      auto pt3 = (pt3e*)(pt4[i].ptr_shr_12 << 12);
+      if (pt3[pt3_ofs].raw == 0) {
+        if (chain == nullptr) {
+          need3 = true;
+        } else {
+          PteStore(&pt3[pt3_ofs].raw, pop() | 3);
+        }
+      } else if (pt3[pt3_ofs].raw & kPageSizeBit) {
+        return false;
+      }
+      if (!need3) {
+        auto pt2 = (pt2e*)(pt3[pt3_ofs].ptr_shr_12 << 12);
+        const uint64_t pt2_ofs = (a >> 21) & 0x1FFULL;
+        if (pt2[pt2_ofs].raw == 0) {
+          if (chain == nullptr) {
+            need2 = true;
+          } else {
+            PteStore(&pt2[pt2_ofs].raw, pop() | 3);
+          }
+        } else if (pt2[pt2_ofs].is_2mb_pt2e) {
+          return false;
+        }
+      }
     }
-    if (pt3[pt3_ofs].raw & kPageSizeBit) return false;
-    auto pt2 = (pt2e*)(pt3[pt3_ofs].ptr_shr_12 << 12);
-    const uint64_t pt2_ofs = (a >> 21) & 0x1FFULL;
-    if (pt2[pt2_ofs].raw == 0) {
-      const uint64_t t = BumpTablePageForUnit(a);
-      if (t == 0) return false;
-      PteStore(&pt2[pt2_ofs].raw, t | 3);
-    } else if (pt2[pt2_ofs].is_2mb_pt2e) {
-      return false;
+    if (need3) {  // counting only: this step's page directory, once per 1 GiB step, and its page table
+      if (counted3 != (a >> 30)) ++*n, counted3 = a >> 30;
+      need2 = true;
     }
+    if (need2) ++*n;
   }
   return true;
 }
+void UnitTablesGive(uint64_t chain) {
+  while (chain != 0) {
+    const uint64_t next = *reinterpret_cast<uint64_t*>(chain);
+    *reinterpret_cast<uint64_t*>(chain) = 0;
+    PageFree(chain);
+    chain = next;
+  }
+}
+// UnitTablesTake and KernelTablesTake: `kernel` takes the pages with PageAlloc
+// (the reserve allowed, a PANIC when exhausted) and checks no unit room.
+bool TablesTake(uint64_t virtual_address, uint64_t bytes, uint64_t data_pages, bool kernel) {
+  if (bytes == 0 || bytes > ~virtual_address) return false;
+  const uint64_t end = virtual_address + bytes;
+  uint64_t n = 0;
+  {
+    MmuLock lock;
+    if (!UnitTablesWalk(virtual_address, end, nullptr, &n)) return false;
+  }
+  if (n == 0) return kernel || PagesAvailableForUnit(data_pages);
+  if (!kernel && (TablesNegRefuses(virtual_address, n) || !PagesAvailableForUnit(data_pages + n))) return false;
+  // The table pages, outside MmuLock (the page allocator's lock is never taken under it), all or none.
+  const bool bump = kStackBumpTables && !kernel && (virtual_address >> 47) != 0;  // STACK_NEG=bump_tables only
+  uint64_t chain = 0;
+  for (uint64_t k = 0; k < n; ++k) {
+    const uint64_t t = bump ? BumpTablePage() : kernel ? PageAlloc() : PageAllocForUnit();
+    if (t == 0) {
+      if (!bump) UnitTablesGive(chain);
+      return false;
+    }
+    *reinterpret_cast<uint64_t*>(t) = chain;
+    chain = t;
+  }
+  // No unit table is ever unlinked, so the tables missing now are among those counted: the n pages suffice.
+  bool ok;
+  {
+    MmuLock lock;
+    uint64_t linked = 0;
+    ok = UnitTablesWalk(virtual_address, end, &chain, &linked);
+  }
+  if (!bump) UnitTablesGive(chain);  // what another CPU's request linked meanwhile left over
+  return ok;
+}
+}  // namespace
 
-uint64_t BumpPagesForUnit() {
-  const uint64_t left = BumpPagesLeft(), floor = BumpUnitFloorPeek(0);  // a read: it must not arm NEG 25's floor
-  return left > floor ? left - floor : 0;
+bool UnitTablesTake(uint64_t virtual_address, uint64_t bytes, uint64_t data_pages) {
+  return TablesTake(virtual_address, bytes, data_pages, false);
 }
 
-#if defined(KRAKEN_DOMGC_BUMP_NEG) && KRAKEN_DOMGC_BUMP_NEG
-uint64_t BumpPageForUnit() { return 0; }  // DOMGC_BUMP_NEG=refuse (build.sh, test only): every take refused
-#else
-uint64_t BumpPageForUnit() { return BumpTablePageForUnit(0); }
-#endif
+bool KernelTablesTake(uint64_t virtual_address, uint64_t bytes) {
+  return TablesTake(virtual_address, bytes, 0, true);
+}
+
+uint64_t BumpPagesForUnit() {
+  const uint64_t left = BumpPagesLeft();
+  return left > kBumpKernelFloor ? left - kBumpKernelFloor : 0;
+}
 
 // PrebuildLowerTables and Unmap2MPage (x64_mmu.h): the lower-half range a
 // caller reserved in whole 1 GiB slots gets its PDPT entries and page

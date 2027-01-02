@@ -22625,41 +22625,41 @@ wc_main:
 	movq 128(%rbp), %rax
 	movq %rax, -168(%rbp)
 .Lwc_main.entry:
-	movq %fs:0, %rax
-	movq %rax, -176(%rbp)
+	movq %fs:64, %rax
+	movq %rax, -184(%rbp)
 	movq $4194311, %rdi
 	movq $1, %rsi
 	movq $2, %rdx
 	call scc_rt_alloc
 .Lwc_main.x0:
-	movq %rax, -184(%rbp)
-	movq -184(%rbp), %rcx
-	movq -176(%rbp), %rax
+	movq %rax, -192(%rbp)
+	movq -192(%rbp), %rcx
+	movq -184(%rbp), %rax
 	movq %rax, -16(%rcx)
 	# fence st: no code under TSO
 	leaq wc_wakeH(%rip), %rax
-	movq %rax, -192(%rbp)
+	movq %rax, -200(%rbp)
 	movq -160(%rbp), %rdi
 	movq -168(%rbp), %rsi
-	movq -192(%rbp), %rdx
-	movq -184(%rbp), %rcx
+	movq -200(%rbp), %rdx
+	movq -192(%rbp), %rcx
 	call scc_rt_rebind
 .Lwc_main.x1:
-	movq %rax, -200(%rbp)
-	movq %rdx, -208(%rbp)
+	movq %rax, -208(%rbp)
+	movq %rdx, -216(%rbp)
 	movq $263, %rdi
 	movq $1, %rsi
 	movq $2, %rdx
 	call scc_rt_alloc
 .Lwc_main.x2:
-	movq %rax, -216(%rbp)
-	movq -216(%rbp), %rcx
+	movq %rax, -224(%rbp)
+	movq -224(%rbp), %rcx
 	movq $0, %rax
 	movq %rax, (%rcx)
 	# fence st: no code under TSO
 	call wc_nThr
 .Lwc_main.x3:
-	movq %rax, -224(%rbp)
+	movq %rax, -232(%rbp)
 	movq -24(%rbp), %rax
 	movq %rax, (%rsp)
 	movq -32(%rbp), %rax
@@ -22692,16 +22692,16 @@ wc_main:
 	movq %rax, 112(%rsp)
 	movq -144(%rbp), %rax
 	movq %rax, 120(%rsp)
-	movq -224(%rbp), %rdi
+	movq -232(%rbp), %rdi
 	movq $1, %rsi
-	movq -216(%rbp), %rdx
-	movq -176(%rbp), %rcx
+	movq -224(%rbp), %rdx
+	movq -184(%rbp), %rcx
 	movq -8(%rbp), %r8
 	movq -16(%rbp), %r9
 	call wc_spawnAll
 .Lwc_main.x4:
-	movq %rax, -232(%rbp)
-	movq -232(%rbp), %rax
+	movq %rax, -240(%rbp)
+	movq -240(%rbp), %rax
 	movq $0, %rcx
 	cmpq %rcx, %rax
 	je .Lwc_main.then8
@@ -22713,7 +22713,7 @@ wc_main:
 .Lwc_main.x5:
 	ret
 .Lwc_main.else9:
-	movq -232(%rbp), %rdi
+	movq -240(%rbp), %rdi
 	movq %rbp, %rsp
 	popq %rbp
 	jmp wc_fail
@@ -24310,11 +24310,11 @@ scc_stackmap:
 	.quad -24
 	.quad -32
 	.quad -160
-	.quad -176
-	.quad -176
-	.quad -176
-	.quad -176
-	.quad -216
+	.quad -184
+	.quad -184
+	.quad -184
+	.quad -184
+	.quad -224
 	.quad 112
 	.quad 120
 
@@ -43609,23 +43609,23 @@ scc_gc_maps:
 	.quad 482
 	.quad -638
 	.quad -638
-	.quad -702
+	.quad -734
 	.quad 0
 	.quad 0
 	.quad -638
-	.quad -702
-	.quad -702
+	.quad -734
+	.quad -734
 	.quad 8
 	.quad 8
-	.quad -702
-	.quad -702
+	.quad -734
+	.quad -734
 	.quad 0
 	.quad 0
-	.quad -702
-	.quad -702
-	.quad -862
-	.quad -702
-	.quad -862
+	.quad -734
+	.quad -734
+	.quad -894
+	.quad -734
+	.quad -894
 	.quad 450
 	.quad 482
 scc_gc_succs:

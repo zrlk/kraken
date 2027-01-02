@@ -1168,7 +1168,7 @@ void GfxGucRun() {
   gW.lrc = Staging(2);
   gW.ring = Staging(1);
   gW.ppgtt = Staging(gfxguc::PpgttPages(gFlip.b_pages));
-  gFlip.vector = IrqAllocate(&GucHandler, 0, "gfx guc");
+  gFlip.vector = IrqAllocate(0, &GucHandler, 0, "gfx guc");
   if (gFlip.vector == 0) {
     ClearWindow();
     RestoreEntries();

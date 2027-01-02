@@ -129,4 +129,13 @@ void RqTestServed(const RqNode* c, uint64_t dt);  // thread_selftest_x64.cc
 #define KRAKEN_RQ_TEST_SERVED(c, dt)
 #endif
 
+/* DRIVE_TIMING (test only): each charge's ticks, when the node is a unit
+   thread's, added to the charging CPU's charged run (the drive share). */
+#if defined(KRAKEN_DRIVE_TIMING) && KRAKEN_DRIVE_TIMING
+void DtCharge(const RqNode* c, uint64_t dt);  // drive_timing_x64.cc
+#define KRAKEN_RQ_DT_CHARGE(c, dt) DtCharge(c, dt);
+#else
+#define KRAKEN_RQ_DT_CHARGE(c, dt)
+#endif
+
 #endif  // KRAKEN_EFI_SCHED_EEVDF_H_

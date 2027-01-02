@@ -57,7 +57,7 @@ PAIR = re.compile(r"slot ([0-9a-f]+), line ([0-9a-f]+)")
 # TIMER_LINE_US != 0 (build.sh): a timer line, the block's last (slot, line) pair.
 TIMER_LINE = RIT.TIMER_LINE
 TIMER_LINE_LINE = RIT.TIMER_LINE_LINE
-LINE_LINE = re.compile(r"^line: rtl8168 MSI(?:-X)?, vector %s, slot %s, CPU [0-9a-f]+$" % (H, H),
+LINE_LINE = re.compile(r"^line: rtl8168 MSI(?:-X)?, vector [0-9a-f]+, slot %s, CPU [0-9a-f]+, line %s$" % (H, H),
                        re.M)
 
 
@@ -130,12 +130,12 @@ def fnpkg_check(text):
         if LINES:
             ln = LINE_LINE.search(text)
             show.append(ln.group(0) if ln else "line line MISSING")
-            if ln is None or pairs[0] != (ln.group(2), ln.group(1)):
+            if ln is None or pairs[0] != (ln.group(1), ln.group(2)):
                 bad.append("the start block's slot or line word is not the line's")
         if TIMER_LINE:
             tl = TIMER_LINE_LINE.search(text)
             show.append(tl.group(0) if tl else "timer line line MISSING")
-            if tl is None or pairs[-1] != (tl.group(2), tl.group(1)):
+            if tl is None or pairs[-1] != (tl.group(1), tl.group(2)):
                 bad.append("the start block's last pair is not the timer line's")
     ab = re.search(r"^scc_rt_abort: code 6: [^\n]*$", text, re.M)
     show.append(ab.group(0) if ab else "abort 6 MISSING")

@@ -14,7 +14,7 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiColouredDevice(uint64_t slot)
   UnitFault(slot, UnitReturnAddress(), "coloured device address");
 }
 // KernelSpawn's thread, before anything can see it (runtime_x64.h, KRAKEN_COLOUR_INIT_MASK).
-void ColourInitMask(SccTcb* t) { t->bad_mask = kInitialBadMask; }
+void ColourInitMask(SccTcb* t) { ThreadMaskSet(t, kInitialBadMask); }
 #endif
 
 #if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
@@ -23,6 +23,9 @@ void ColourInitMask(SccTcb* t) { t->bad_mask = kInitialBadMask; }
 #include "x64.h"          // rdmsr, kFsBaseMSR
 
 uint64_t gGcPhase = kPhaseBoot;
+#if defined(KRAKEN_PHASE_THREAD_NEG) && KRAKEN_PHASE_THREAD_NEG == 1
+#include "ord_x64.h"  // OrdLoad64, IrqSaveCli, IrqRestore
+#endif
 
 #if defined(KRAKEN_GC_VERIFY) && KRAKEN_GC_VERIFY
 extern "C" uint64_t gSlotWindowBounds[2];  // runtime_x64.cc
@@ -47,11 +50,11 @@ static void C4Dispatch(SccTcb* t) {
     ack_late_done = true;
     const uint64_t back = PhaseGenNow() - 2;
     OrdStore64(&t->ckpt, back);
-    t->bad_mask = kColourMask & ~PhaseColourOf(back);
+    ThreadMaskSet(t, kColourMask & ~PhaseColourOf(back));
   }
 #elif defined(KRAKEN_PHASE_COLOURS_NEG) && KRAKEN_PHASE_COLOURS_NEG == 6
   // PHASE_COLOURS_NEG=mask_gen (a test build): a flipped thread gets its next generation's mask: (i) must PANIC.
-  if (OrdLoad64(&t->ckpt) >= 1) t->bad_mask = kColourMask & ~PhaseColourOf(OrdLoad64(&t->ckpt) + 1);
+  if (OrdLoad64(&t->ckpt) >= 1) ThreadMaskSet(t, kColourMask & ~PhaseColourOf(OrdLoad64(&t->ckpt) + 1));
 #endif
   const uint64_t ck = OrdLoad64(&t->ckpt), g = GoodColourOf(t->bad_mask);
   if (g != PhaseColourOf(ck)) PANIC("phase colours: c4: a thread's colour is not its generation's");
@@ -107,7 +110,7 @@ static uint64_t gBd5Checked;
 // colour, neither the current nor the previous one: the check must PANIC.
 void PhaseCheckDispatch(SccTcb* t) {
 #if defined(KRAKEN_BD5_NEG) && KRAKEN_BD5_NEG == 1
-  if (gBd5Checked == 0) t->bad_mask = KRAKEN_BD5_NEG_MASK(t);  // good colour 4 (under the heal's mark mode: the third colour, debug.h)
+  if (gBd5Checked == 0) ThreadMaskSet(t, KRAKEN_BD5_NEG_MASK(t));  // good colour 4 (under the heal's mark mode: the third colour, debug.h)
 #endif
   ++gBd5Checked;
 #if defined(KRAKEN_PHASE_COLOURS) && KRAKEN_PHASE_COLOURS
@@ -126,6 +129,15 @@ void PhaseThreadsCount(uint64_t* checked_out, uint64_t* bad_out, uint64_t* dispa
   return;
 #endif
   uint64_t checked = 0, bad = 0, good = PhaseGood();
+#if defined(KRAKEN_PHASE_THREAD_NEG) && KRAKEN_PHASE_THREAD_NEG == 1
+  // PHASE_THREAD_NEG=running_mask (a test build): at the second count, the collecting thread (running
+  // on this CPU) carries another generation's mask while the count runs, masked, then its own again.
+  static uint64_t neg_counts;
+  SccTcb* self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self: the thread running this count
+  const uint64_t neg_fl = IrqSaveCli(), neg_keep = self->bad_mask;
+  if (++neg_counts == 2) ThreadMaskSet(self, kColourMask & ~MarkHealColourOf(OrdLoad64(&self->ckpt) + 1));
+#endif
   uint64_t hi = HealLoad64(&gSlotWindowBounds[1]);
   for (uint64_t s = gSlotWindowBounds[0]; s < hi; s += kSlotStride) {
     const SccTcb* t = reinterpret_cast<const SccTcb*>(s + kTcbPrefix);
@@ -133,6 +145,10 @@ void PhaseThreadsCount(uint64_t* checked_out, uint64_t* bad_out, uint64_t* dispa
     ++checked;
     if (KRAKEN_PHASE_THREAD_BAD(t, good)) ++bad;  // debug.h: the heal's mark mode has its own rule
   }
+#if defined(KRAKEN_PHASE_THREAD_NEG) && KRAKEN_PHASE_THREAD_NEG == 1
+  ThreadMaskSet(self, neg_keep);
+  IrqRestore(neg_fl);
+#endif
   *checked_out = checked;
   *bad_out = bad;
   *dispatches_out = gBd5Checked;

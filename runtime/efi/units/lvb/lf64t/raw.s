@@ -562,23 +562,6 @@ wc_main:
 	jmp .Lwc_main.chk
 	.size wc_main, .-wc_main
 
-	.globl scc_lvb_heal
-	.type scc_lvb_heal, @function
-scc_lvb_heal:
-	pushq %rbp
-	movq %rsp, %rbp
-	subq $32, %rsp
-	movq %rdi, -8(%rbp)
-	movq %rsi, -16(%rbp)
-	movq %rdx, -24(%rbp)
-.Lscc_lvb_heal.entry:
-	movq -24(%rbp), %rax
-	movq %rbp, %rsp
-	popq %rbp
-.Lscc_lvb_heal.x0:
-	ret
-	.size scc_lvb_heal, .-scc_lvb_heal
-
 	.type scc_rt_morestack, @function
 scc_rt_morestack:
 	pushq %rbp
@@ -595,7 +578,7 @@ scc_rt_morestack:
 .Lscc_rt_morestack.ret:
 	ret
 	.size scc_rt_morestack, .-scc_rt_morestack
-	.zero 64211
+	.zero 64240
 .Lgw0:
 	.quad scc_gc_desc - .
 scc_text_end:
@@ -607,7 +590,7 @@ scc_text_end:
 	.balign 4096
 	.globl scc_kabi
 scc_kabi:
-	.quad 3554538854105170771
+	.quad 3555101804058592083
 	.quad 55
 scc_kabi_0:
 	.quad 0
@@ -750,8 +733,8 @@ scc_stackmap:
 	.balign 8
 scc_gc_maps:
 	.quad 3
-	.quad 54
-	.quad 15
+	.quad 51
+	.quad 11
 	.quad 0
 	.quad scc_rt_main - scc_text_start
 	.quad 256
@@ -1153,30 +1136,6 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad scc_lvb_heal - scc_text_start
-	.quad 256
-	.quad 2
-	.quad 11
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad .Lscc_lvb_heal.entry - scc_text_start
-	.quad 0
-	.quad 1
-	.quad 13
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad .Lscc_lvb_heal.x0 - scc_text_start
-	.quad 258
-	.quad 1
-	.quad 14
-	.quad 0
-	.quad 0
-	.quad 0
-	.quad 0
 	.quad .Lscc_rt_morestack.ret - scc_text_start
 	.quad 258
 	.quad 0
@@ -1196,13 +1155,9 @@ scc_gc_maps:
 	.quad 0
 	.quad -126
 	.quad -126
-	.quad 28
-	.quad 8
-	.quad -94
-	.quad 0
 scc_gc_succs:
-	.quad 40
-	.quad 47
+	.quad 38
+	.quad 45
 	.quad scc_rt_main - scc_text_start
 	.quad 1
 	.quad 0
@@ -1317,12 +1272,6 @@ scc_gc_succs:
 	.quad .Lwc_main.x0 - scc_text_start
 	.quad 1
 	.quad 44
-	.quad scc_lvb_heal - scc_text_start
-	.quad 1
-	.quad 45
-	.quad .Lscc_lvb_heal.entry - scc_text_start
-	.quad 1
-	.quad 46
 	.quad .Lscc_rt_main.chk - scc_text_start
 	.quad .Lscc_rt_main.x2 - scc_text_start
 	.quad .Lscc_rt_main.entry - scc_text_start
@@ -1368,8 +1317,6 @@ scc_gc_succs:
 	.quad .Lwc_main.entry - scc_text_start
 	.quad wc_hold - scc_text_start
 	.quad .Lwc_main.chk - scc_text_start
-	.quad .Lscc_lvb_heal.entry - scc_text_start
-	.quad .Lscc_lvb_heal.x0 - scc_text_start
 scc_gc_rseq:
 	.quad 0
 scc_gc_desc:

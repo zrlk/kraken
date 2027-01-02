@@ -67,7 +67,7 @@ KRAKEN_SCC_ABI void TscDeadlineWrite(uint64_t v);
 KRAKEN_SCC_ABI void SccRtExitThreadEntry();
 KRAKEN_SCC_ABI void ThreadWakeKick();  // jumped to by ThreadUnparkTcb; no C++ caller
 struct SccTcb;
-KRAKEN_SCC_ABI void DomParkKilled(SccTcb* self);
+[[noreturn]] KRAKEN_SCC_ABI void DomParkKilled(SccTcb* self);  // ord_x64.asm: jumps to DomParkKilledIrqOff
 }  // extern "C"
 
 #endif  // KRAKEN_EFI_ORD_CPU_X64_H_

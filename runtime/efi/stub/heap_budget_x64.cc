@@ -198,7 +198,7 @@ void HeapBudgetGiveBack() {
   if (cur < start || cur > end) {
     // Words a unit broke: nothing goes back (early, never late), and the
     // next Place faults on them (HeapBlockOk against this lim).
-    OrdStore64(&b->lim, end);
+    AllocLimSet(b, end);
     return;
   }
   if (end > cur) {
@@ -207,7 +207,7 @@ void HeapBudgetGiveBack() {
     o.n.given += end - cur;
   }
   o.end = cur;
-  OrdStore64(&b->lim, cur);
+  AllocLimSet(b, cur);
 }
 
 void HeapBudgetWarn(uint64_t heap_bytes, uint32_t cpus) {
@@ -265,6 +265,17 @@ uint64_t HeapBudgetCreditGroup(uint64_t base) {
   o.n.credited += bytes;
   return bytes;
 }
+
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+void HeapBudgetCreditBytes(uint32_t cpu, uint64_t bytes) {
+  if (cpu >= gCpuCount || bytes == 0) PANIC("heap budget: a large object's credit with no charging CPU");
+  Xadd64(&gWord[cpu].charge, 0 - bytes);
+  KRAKEN_GC_CREDIT(bytes)
+  Own& o = gOwn[ThisCpuIndex()];
+  ++o.n.credits;
+  o.n.credited += bytes;
+}
+#endif
 
 #if defined(KRAKEN_HEAP_BUDGET_MIX) && KRAKEN_HEAP_BUDGET_MIX
 namespace {

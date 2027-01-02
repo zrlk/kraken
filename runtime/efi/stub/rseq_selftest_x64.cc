@@ -10,9 +10,12 @@
  *   included (1024, DRIVE_POLICY images), and the rseq lines sit at 896;
  * - the loader's refusals (RseqCheck on tables built here): unsorted,
  *   overlapping, restart not before start, fail inside [R, C], an address
- *   outside the text, more than kMaxRseq entries, an allocation block (not
- *   before RS-1), an unknown kind; the version rule (2, or 3 in this
- *   image only);
+ *   outside the text, an allocation block with its restart past its start,
+ *   an allocation block with its restart before its start, an allocation
+ *   block whose fail word is not its commit, an unknown kind;
+ *   a table of 300 entries accepted (no bound on N); an allocation block in
+ *   the compiler's shape (restart == start, fail == commit) accepted; the
+ *   version rule (2 or 3);
  * - the install: the test's table (67 windows: 64 in RseqWinLoop, then
  *   RseqIntRow's Y and X, RseqPassRow's) passes RseqCheck and RseqInstall sets gRseqN,
  *   gRseqLo, gRseqHi;
@@ -42,10 +45,10 @@
 #include <stddef.h>  // offsetof
 
 #include "debug.h"
-#include "irq_x64.h"      // gIrqVectors
+#include "irq_x64.h"      // IrqEntry
 #include "ord_x64.h"      // OrdLoad64, OrdStore64, Xadd64, IrqSaveCli, IrqRestore
 #include "ord_cpu_x64.h"  // X2apicIpiSend (RSEQ_STORM)
-#include "rseq_x64.h"     // RseqCheck, RseqInstall, gRseqTab
+#include "rseq_x64.h"     // RseqCheck, RseqInstall, RseqRestart
 #include "smp_ord_x64.h"  // XapicIpiSend, ThreadUnparkTcb (RSEQ_STORM)
 #include "runtime_x64.h"  // KRAKEN_DRIVE_ACTIVE_OFF, gKabi
 #include "thread_x64.h"   // TestThreadOn, SendIpi, KernelSpawn
@@ -175,11 +178,11 @@ bool Contains(const char* s, const char* key) {
 // file's own bisect, not entry.asm's), or -1.
 int64_t Floor(uint64_t rip) {
   const uint64_t n = OrdLoad64(&gRseqN);
-  if (n == 0 || rip < gRseqTab.restart[0]) return -1;
+  if (n == 0 || rip < RseqRestart(0)) return -1;
   uint64_t lo = 0, hi = n;
   while (hi - lo > 1) {
     const uint64_t mid = (lo + hi) / 2;
-    if (gRseqTab.restart[mid] <= rip) {
+    if (RseqRestart(mid) <= rip) {
       lo = mid;
     } else {
       hi = mid;
@@ -191,7 +194,7 @@ int64_t Floor(uint64_t rip) {
 // The window whose [start, commit) holds rip, or -1.
 int64_t OpenAt(uint64_t rip) {
   const int64_t i = Floor(rip);
-  if (i < 0 || rip < gRseqTab.start[i] || rip >= gRseqTab.commit[i]) return -1;
+  if (i < 0 || rip < RseqStart(i) || rip >= RseqCommit(i)) return -1;
   return i;
 }
 
@@ -204,8 +207,8 @@ void LayoutRow() {
       offsetof(Cpu, rseq_fb_l), offsetof(Cpu, rseq_rewinds),
       offsetof(Cpu, rseq_fb), offsetof(Cpu, rseq_fb_overrun), offsetof(Cpu, rseq_fb_skipped),
       offsetof(Cpu, rseq_drive_hits),
-      offsetof(RseqTable, restart), offsetof(RseqTable, start), offsetof(RseqTable, commit),
-      offsetof(RseqTable, fail), offsetof(RseqTable, kind), offsetof(Cpu, current), offsetof(Cpu, index),
+      8 * kRseqERestart, 8 * kRseqEStart, 8 * kRseqECommit,
+      8 * kRseqEFail, 8 * kRseqEKind, offsetof(Cpu, current), offsetof(Cpu, index),
 #if KRAKEN_DRIVE_POLICY
       offsetof(Cpu, drive_active), offsetof(Cpu, drive_dr7),
 #else
@@ -282,15 +285,33 @@ void RefusalRows() {
   Entry(1, 28, span + 8, 24, 48, kRseqKindWindow);
   Refuse("outside its text", 2, "loader: refuses an address outside the text");
   Good();
-  Refuse("kMaxRseq", kMaxRseq + 1, "loader: refuses more than kMaxRseq entries");
+  Entry(1, 28, 36, 30, 36, kRseqKindAlloc);
+  Refuse("allocation block entry without", 2, "loader: refuses an allocation block whose restart is past its start");
   Good();
-  Entry(1, 28, 36, 24, 48, kRseqKindAlloc);
-  Refuse("allocation block", 2, "loader: refuses an allocation block (not before RS-1)");
+  Entry(1, 28, 36, 24, 36, kRseqKindAlloc);
+  Refuse("restart == start", 2, "loader: refuses an allocation block whose restart is before its start");
+  Good();
+  Entry(1, 28, 36, 28, 48, kRseqKindAlloc);
+  Refuse("fail word is not its commit", 2, "loader: refuses an allocation block whose fail word is not its commit");
+  Good();
+  Entry(1, 28, 36, 28, 36, kRseqKindAlloc);
+  Refuse(nullptr, 2, "loader: accepts an allocation block in the compiler's shape (restart == start, fail == commit)");
+  {
+    // No bound on N: 300 one-byte windows (restart 1 + 3i, start 2 + 3i, commit 3 + 3i, fail 0) in a text of 4096.
+    static uint64_t big[300 * kRseqEntryWords];
+    for (uint64_t i = 0; i < 300; ++i) {
+      uint64_t* e = big + i * kRseqEntryWords;
+      e[kRseqEStart] = 2 + 3 * i, e[kRseqECommit] = 3 + 3 * i, e[kRseqERestart] = 1 + 3 * i, e[kRseqEFail] = 0;
+      e[kRseqEKind] = kRseqKindWindow;
+    }
+    const uint64_t base = reinterpret_cast<uint64_t>(gRseqTestBlk);
+    Check(RseqCheck(big, 300, base, base, base + 4096) == nullptr, "loader: accepts a table of 300 entries (no bound)");
+  }
   Good();
   Entry(1, 28, 36, 24, 48, 2);
   Refuse("unknown kind", 2, "loader: refuses an unknown kind");
   Check(RseqDescVersionOk(2) && RseqDescVersionOk(kSccGcDescVersionRseq) && !RseqDescVersionOk(4),
-        "loader: descriptor versions 2 and 3 (this image only) accepted, 4 not");
+        "loader: descriptor versions 2 and 3 accepted, 4 not");
 }
 
 bool InstallRow() {
@@ -309,7 +330,7 @@ bool InstallRow() {
                   OrdLoad64(&gRseqLo) == base + gRseqTestTab[1 + 2] && OrdLoad64(&gRseqHi) == base + last[1];
   Show("install: windows", q);
   Check(ok, "install: the test's 67 windows pass the loader's check; gRseqN, gRseqLo, gRseqHi set");
-  Check(gIrqVectors[kRseqTestIntVector].handler == nullptr, "install: the test vector is not a device's");
+  Check(IrqEntry(ThisCpuIndex(), kRseqTestIntVector).handler == nullptr, "install: the test vector is not a device's");
   return ok;
 }
 
@@ -447,7 +468,7 @@ void LogRows() {
       const uint64_t before = OrdLoad64(&l[4 + 2 * k]), after = OrdLoad64(&l[5 + 2 * k]);
       const int64_t i = OpenAt(before);
       ++pairs;
-      if (i < 0 || after != gRseqTab.restart[i]) ++pairs_bad;
+      if (i < 0 || after != RseqRestart(i)) ++pairs_bad;
     }
   }
   Show("(d'): rewinds logged", count);
@@ -912,7 +933,7 @@ bool StormSetup() {
     Check(false, "storm: needs 2 CPUs and a one-shot timer mode");
     return false;
   }
-  gS.vector = IrqAllocate(&StormRun, 0);
+  gS.vector = IrqAllocate(ThisCpuIndex(), &StormRun, 0);
   TestThreadOn(1, &ProbeJob);
   return true;
 }
@@ -1290,7 +1311,7 @@ void RseqTestPreempted(uint64_t rip) {
     ++h.saves_open;
   } else {
     const int64_t i = Floor(rip);
-    if (i >= 0 && gRseqTab.restart[i] == rip) ++h.saves_at_r;
+    if (i >= 0 && RseqRestart(i) == rip) ++h.saves_at_r;
   }
 }
 

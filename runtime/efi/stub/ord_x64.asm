@@ -413,6 +413,9 @@ IrqEnable:
 ; the only interrupt rule L sends is a wake (smp_x64.cc, TlbLaggards) to the
 ; CPUs holding back a tag that a large-object allocation waits on.
         extern gTlbGen
+%ifdef KRAKEN_TLB_KICK_TEST
+        extern gTlbKickGates      ; stack_x64.cc (TLB_KICK_TEST=1): per CPU
+%endif
 %ifndef KRAKEN_TLB_NEG_OFF8
 TLB_SEEN        equ 776
 %else  ; TLB_NEG=off8 (build.sh): 8 off, still in idle's padding; the TLB_SELFTEST row must FAIL
@@ -432,6 +435,11 @@ TLB_SEEN        equ 784
 ; reloaded (serializing, SDM §11.3) and tlb_seen := the loaded generation.
 ; Changes rax and rcx.
 IdleStiHltCli:
+%ifdef KRAKEN_TLB_KICK_TEST  ; TLB_KICK_TEST=1 (build.sh): the idle exits count with TlbGateSelf's gates
+  mov eax, [gs:36]
+  lea rcx, [rel gTlbKickGates]
+  inc qword [rcx + rax*8]
+%endif
   bts qword [gs:TLB_SEEN], 63
   sti
   hlt
@@ -486,6 +494,11 @@ TlbGateNow:
 ; stack window's leaves never setting G (x64_mmu.cc, Map4kPage): MOV to CR3
 ; does not flush global entries while CR4.PGE is set. Changes rax and rcx.
 TlbGateSelf:
+%ifdef KRAKEN_TLB_KICK_TEST  ; TLB_KICK_TEST=1 (build.sh): this CPU's count of the gates outside a dispatch
+  mov eax, [gs:36]
+  lea rcx, [rel gTlbKickGates]
+  inc qword [rcx + rax*8]
+%endif
   mov rax, [gTlbGen]
   cmp rax, [gs:TLB_SEEN]
   jne .flush
@@ -740,6 +753,9 @@ ThreadWakeKick:
   cmp rsp, r11
   jae .done
 .thread:
+%ifdef KRAKEN_TLB_KICK_TEST  ; TLB_KICK_TEST=1 (build.sh): no kick from thread context (the staleness probe's "T2")
+  jmp .done
+%endif
   mov eax, [rel gTimerMode]
   test eax, eax
   jz .done

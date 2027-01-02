@@ -22,6 +22,7 @@
 #include "ord_x64.h"   // t20: OrdLoad64, OrdStore64, IrqSaveCli, IrqRestore
 #include "thread_x64.h"  // t20: TestThreadOn
 #include "smp_ord_x64.h"  // t21: LfenceRdtsc
+#include "zero_x64.h"  // ZeroNewBlock, ZeroRun: the refills with the zero wait
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
 #include "heap_x64.h"  // the mark mode: HeapSBase, HeapMappedBytes, HeapCpuNewBlock
 #endif
@@ -104,7 +105,7 @@ uint64_t Carve(uint64_t n) {
   const uint64_t fl = IrqSaveCli();
   AllocBlock* b = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
   uint64_t cur = OrdLoad64(&b->cur);
-  const bool room = OrdLoad64(&b->lim) - cur >= n || (HeapCpuNewBlock(n) && (cur = OrdLoad64(&b->cur), true));
+  const bool room = AllocLimHeap(b) - cur >= n || (ZeroNewBlock(n) && (cur = OrdLoad64(&b->cur), true));
   if (room) OrdStore64(&b->cur, cur + n);
   IrqRestore(fl);
   return room ? cur : 0;
@@ -276,15 +277,23 @@ KRAKEN_SCC_ABI void HealSelfTestMain(SccTcb* me, const SccStartBlock*) {
   HealStore64(&me->acting, 0);
   Check("t4 kind 0 rec 0 with ACTING dead_at_start: pushed under HOME, written",
         r4.a == (o4 | kGood) && at(s4) == (o4 | kGood) && Logged(3, o4, nR));
-  // t5: a dead pair is byte-identical, nothing pushed.
+  // t5: a dead pair: the cell byte-identical, nothing pushed; the target word returned in the phase colour
+  // and, in mark mode, the name logged once ({0, name}, no mark bit), a second load of it logging nothing.
   uint64_t o5 = Obj(5), s5 = cell(5);
   put(s5, o5 | kBad, 0);
   put(s5, nC, 1);
   uint64_t n5 = LogCount();
   SccRtPair r5 = Heal(2, s5, nC, o5 | kBad);
-  Check("t5 kind 2 with a dead name: {name, tgt} unchanged, the cell byte-identical, nothing pushed",
-        r5.a == nC && r5.b == (o5 | kBad) && at(s5, 0) == (o5 | kBad) && at(s5, 1) == nC &&
-            LogCount() == n5 && !Bit(gMarks, o5));
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+  const bool named5 = LogCount() == n5 + 1 && Logged(n5, 0, nC);
+  SccRtPair r5b = Heal(2, s5, nC, o5 | kBad);
+  const bool once5 = LogCount() == n5 + 1 && r5b.a == nC && r5b.b == (o5 | kGood);
+#else
+  const bool named5 = LogCount() == n5, once5 = true;
+#endif
+  Check("t5 kind 2 with a dead name: {name, tgt in the phase colour}, the cell byte-identical, no push, the name logged once",
+        r5.a == nC && r5.b == (o5 | kGood) && at(s5, 0) == (o5 | kBad) && at(s5, 1) == nC && named5 && once5 &&
+            !Bit(gMarks, o5));
   // t5b: a live pair: the target healed by cmpxchg16b, the name kept.
   uint64_t o6 = Obj(6), s6 = cell(6);
   put(s6, o6 | kBad, 0);

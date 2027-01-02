@@ -2,10 +2,10 @@
  * Kraken EFI stub, x86-64: the reference-colour entry self-test (build.sh
  * COLOURS=1 KABI_COLOUR_SELFTEST=1 or 2; qemu_smoke.py --colours
  * --kabi-colour-test N), in place of the raw unit's main thread.
- * - Birth: a new heap object (slot 0) carries the good colour of the
- *   initial bad mask (windows_x64.h, kInitialBadMask); main's ThreadId and
- *   alloc_tcb's (1) carry none, and main's is its TCB's self word (%fs:0,
- *   what `current` reads). TID_NEG=coloured must FAIL exactly those checks.
+ * - Birth: a new heap object (slot 0), main's ThreadId and alloc_tcb's (1)
+ *   carry the good colour of the initial bad mask (windows_x64.h,
+ *   kInitialBadMask), and main's is its TCB's id word (%fs:64, what
+ *   `current` reads).
  * - Strip at entry: each slot whose entry lists an argument as a heap
  *   reference (runtime_x64.h, KRAKEN_KABI_REFS_<n>) is called with that
  *   argument in colour 0 and in colour 7 (all three bits: a colour no
@@ -19,11 +19,23 @@
  * failures as its status. 2 then lends a device address with
  * colour 1, which must end the unit with slot 20's fault, "coloured device
  * address"; the line after the lend is printed only if it returned.
- * KABI_COLOUR_NEG=n (2, 12 or 13) keeps slot n's colour at its entry: that
- * slot's checks must FAIL.
+ * 3 (with RAW_UNIT_START=virtio-net: the handed-out function is the device,
+ * its handle the start package's first word) first creates a page for the
+ * device (slot 14) and maps it (slot 15; the bus word is the page's base),
+ * then unmaps it through slot 16 with the base in colour 7: the entry must
+ * strip it, so the unmap is not refused (the refused-unmap count, printed
+ * before and after, does not move) and the page maps again; then it exits
+ * with the failures as its status (2 already shows a coloured device handle
+ * faulting).
+ * KABI_COLOUR_NEG=n (2, 12, 13 or 16) keeps slot n's colour at its entry:
+ * that slot's checks must FAIL.
  */
 #include "debug.h"
 #include "runtime_x64.h"
+#if KRAKEN_KABI_COLOUR_SELFTEST == 3
+#include "devmem_x64.h"   // DevMemRefusedUnmaps
+#include "start.h"        // SccStartBlock, kSccStartVersionVirtioNet
+#endif
 #include "windows_x64.h"  // kColourMask, kColourShift, kInitialBadMask
 
 #if defined(KRAKEN_KABI_COLOUR_SELFTEST) && KRAKEN_KABI_COLOUR_SELFTEST
@@ -44,6 +56,9 @@ using AllocTcbFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t);
 using InitFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t);
 using SpawnFn = KRAKEN_SCC_ABI int64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 using LendFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t);
+using CreateFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t, uint64_t);
+using MapFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t);
+using UnmapFn = KRAKEN_SCC_ABI void (*)(uint64_t, uint64_t);
 using ExitThreadFn = KRAKEN_SCC_ABI void (*)();
 using ExitFn = KRAKEN_SCC_ABI void (*)(uint64_t);
 template <typename F>
@@ -78,11 +93,12 @@ KRAKEN_SCC_ABI void Child(uint64_t) {
 }
 }  // namespace
 
-KRAKEN_SCC_ABI void KabiColourSelfTestMain(uint64_t id, const SccStartBlock*) {
+KRAKEN_SCC_ABI void KabiColourSelfTestMain(uint64_t id, const SccStartBlock* start) {
+  (void)start;
   const uint64_t good = GoodColourOf(kInitialBadMask);
   Check("the initial good colour is colour 1 (bit 44)", kNone, good == uint64_t{1} << kColourShift);
-  Check("main's ThreadId carries no colour", kNone, (id & kColourMask) == 0);
-  Check("main's ThreadId is its TCB's self word", kNone, id == reinterpret_cast<uint64_t>(Self()));
+  Check("main's ThreadId carries the good colour", kNone, (id & kColourMask) == good);
+  Check("main's ThreadId is its TCB's id word", kNone, id == Self()->tid);
   // Slot 0: four scalar words, three source units (48 bytes <= 16 * 3).
   uint64_t p = Routine<AllocFn>(kSccRtAlloc)(uint64_t{4} << kHdrNShift, 1, 3);
   Check("a new heap object carries the good colour", kNone, (p & kColourMask) == good);
@@ -104,7 +120,7 @@ KRAKEN_SCC_ABI void KabiColourSelfTestMain(uint64_t id, const SccStartBlock*) {
   for (uint64_t c : kTried) {
     Routine<ReserveFn>(kSccRtThreadReserve)();
     uint64_t t = Routine<AllocTcbFn>(kSccRtAllocTcb)(kTcbHeader, 1);
-    Check("slot 1 (alloc_tcb) returns a ThreadId with no colour", c, (t & kColourMask) == 0);
+    Check("slot 1 (alloc_tcb) returns a ThreadId with the good colour", c, (t & kColourMask) == good);
     gKabiSeen[kSccRtThreadInit] = kNone;
     uint64_t top = Routine<InitFn>(kSccRtThreadInit)(Colour(t, c));
     Check("slot 12 (thread_init) receives the ThreadId colour-free", c,
@@ -113,6 +129,29 @@ KRAKEN_SCC_ABI void KabiColourSelfTestMain(uint64_t id, const SccStartBlock*) {
     int64_t r = Routine<SpawnFn>(kSccRtSpawn)(Colour(t, c), top, reinterpret_cast<uint64_t>(&Child), 0, 0, 0);
     Check("slot 13 (spawn) receives the ThreadId colour-free", c, gKabiSeen[kSccRtSpawn] == Strip(t) && r > 0);
   }
+#if KRAKEN_KABI_COLOUR_SELFTEST == 3
+  const bool have = start != nullptr && start->version == kSccStartVersionVirtioNet && start->n_words != 0;
+  Check("colour3: the start package names a device", kNone, have);
+  const uint64_t dev = have ? start->words[0] : 0;
+  const uint64_t page = have ? Routine<CreateFn>(kSccRtDevmemCreate)(dev, 4096, 4096) : 0;
+  Check("colour3: devmem_create gives a page", kNone, page != 0);
+  const bool mapped = page != 0 && Routine<MapFn>(kSccRtDevmemMap)(dev, page) == page;
+  Check("colour3: the page is mapped, its bus word its base", kNone, mapped);
+  if (mapped) {
+    const uint64_t before = DevMemRefusedUnmaps();
+    Routine<UnmapFn>(kSccRtDevmemUnmap)(dev, Colour(page, 7));
+    const uint64_t after = DevMemRefusedUnmaps();
+    DisplayString("kabi colour selftest: colour3: refused unmaps ");
+    DisplayUint64(before);
+    DisplayString(" -> ");
+    DisplayUint64(after);
+    DisplayString("\n");
+    const bool again = Routine<MapFn>(kSccRtDevmemMap)(dev, page) == page;
+    Check("slot 16 (unmap) takes the base colour-free: not refused, and the page maps again", 7,
+          after == before && again);
+    Routine<UnmapFn>(kSccRtDevmemUnmap)(dev, page);
+  }
+#endif
   DisplayString("kabi colour selftest: done, failures ");
   DisplayUint64(gFailed);
   DisplayString("\n");

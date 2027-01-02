@@ -1214,6 +1214,7 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
 /* ----------------------------------------------------------------------
  * The DOMAINS K6a self-test (DevMemK6SelfTest)
  * -------------------------------------------------------------------- */
+#include "stack_x64.h"  // StackTestNameRes, StackResNames: DOM_RECLAIM_END=charged_res
 #include "domain_x64.h"  // DomRoot, DomNew, DomNameOf
 #include "line_x64.h"    // K6b: LineCreate, SccRtRebind
 #include "dom_ord_x64.h"  // DomXchg64, DomCas64: the sweep race's handshake words
@@ -1515,8 +1516,8 @@ void DevMemK6SelfTest(const VirtioNetFn& fn, uint64_t dev) {
       gK6KillDevs[gK6KillN] = dev;
       gK6KillFns[gK6KillN++] = f;
       if (ls != nullptr) {
-        uint64_t was[2];  // as if a handler were bound (interrupts are off: it never runs); one 16-byte store
-        LineSwapClosure(ls->closure, 0x1111, 0x2222, was);
+        uint64_t was[2];  // as if a handler were bound (interrupts are off: it never runs)
+        LineXchg(ls->closure, 0x1111, 0x2222, was);
 #if defined(KRAKEN_K6_NEG_FORCED_HOLDER) && KRAKEN_K6_NEG_FORCED_HOLDER
         // The negative control: the bind lock left held (a rebind
         // that never released it), so the kill's LineUnbind must PANIC at 1 s.
@@ -2376,9 +2377,16 @@ void DomReclaimSelfTest(DomRecord* p, DomRecord* g) {
   void DomTestChargeNameT2(const DomRecord* r);  // dom_alloc_x64.cc: a slot TCB's stack-charge word names r
   DomTestChargeNameT2(g);
   ReclaimEnd(g);
+#elif KRAKEN_DOM_RECLAIM_END == 9
+  // charged_res: a free tier-2 reservation's word names the holder, with a page charged to it; the reclaim
+  // below frees it first (StackFreeRec), so it runs as without it.
+  K6Check(StackTestNameRes(gn), "record reclaim: a free tier-2 reservation's word names the holder, a page charged");
 #endif
   if (unl) DomRecordReclaim(g);
   const bool given = unl && DomReclaimCount() == 1;
+#if KRAKEN_DOM_RECLAIM_END == 9
+  K6Check(given && !StackResNames(gn), "record reclaim: the holder's reservation word freed before its reclaim");
+#endif
   K6Check(given && AllZero(g) && DomRecordOfHandle(gh) == nullptr && DomRecordOfName(gn) == nullptr,
           "record reclaim: the holder's slot given back: every word zero, its handle and name refused");
   DomRecord* re = given ? DomRecordAlloc(p) : nullptr;

@@ -19,7 +19,9 @@
 #     run_arm, run_x64      Scc/Test/run.sh per ISA (.lake/scc-test/<ISA>/)
 #     static                sorry/native_decide file set equal to $BASE's (skipped
 #                           without BASE); tools/trusted_check.sh HEAD against
-#                           tools/trusted_paths.md5; regen --check of every generated
+#                           tools/trusted_paths.md5, or with TRUSTED_BASE
+#                           `--since TRUSTED_BASE HEAD` checked against
+#                           APPROVED; regen --check of every generated
 #                           instance; Spike/Gen/drift.sh
 #     quick                 blocks.sh --check, textalign.sh, elf.sh, elf.sh
 #                           --relink-check (every fixture `same`), elf.sh --raw-check
@@ -41,6 +43,13 @@
 #   QG_GROUPS (default: all, in the order above; a subset for a partial run),
 #   LOGDIR (.lake/quick-gate), A64_TOOLS (a directory prepended to PATH for the
 #   AArch64 assembler tests, optional), AUDIT_CMD/SEG_CMD/FREEZE_CMD/GUARD_CMD,
+#   TRUSTED_BASE (unset: the static group compares HEAD with trusted_paths.md5;
+#   set: `trusted_check.sh --since TRUSTED_BASE HEAD`, and every ADDED/CHANGED
+#   `path blob` it prints must be a row of APPROVED for APPROVED_REPO, a
+#   REMOVED path a row with blob `-`; an edge line, or any other line but the
+#   summary, fails), APPROVED (the approved-content file, one
+#   `repo<TAB>path<TAB>blob<TAB>decision` per line, `#` comments; without it,
+#   or with no row for APPROVED_REPO, any difference fails), APPROVED_REPO (rt),
 #   CERT_BUILD (optional: a command that builds one certificate module, given as
 #   its argument, with CERT_CAP_MB from tools/memory_caps.tsv in the environment;
 #   used for the `cert` rows in phase 0 instead of a plain lake build).
@@ -58,6 +67,9 @@ export KRAKEN_ENV_MAX=${KRAKEN_ENV_MAX:-6G}
 PAR=${PAR:-4}
 MINAVAIL_GB=${MINAVAIL_GB:-20}
 BASE=${BASE:-}
+TRUSTED_BASE=${TRUSTED_BASE:-}
+APPROVED=${APPROVED:-}
+APPROVED_REPO=${APPROVED_REPO:-rt}
 DIFF=${DIFF:-0}
 DPLACE_TIMEOUT=${DPLACE_TIMEOUT:-7200}
 DIFF_TIMEOUT=${DIFF_TIMEOUT:-3600}
@@ -115,6 +127,16 @@ for path, sha in blobs:
 print("\n".join(sorted(hits)))
 EOF
 }
+approved_check() {  # APPROVED REPO LOG: every line of LOG is the summary or approved content
+  awk -F'\t' -v repo="$2" '
+    FILENAME == ARGV[1] { if ($0 !~ /^#/ && NF >= 3 && $1 == repo) { ok[$2 "\t" $3] = 1; n++ }; next }
+    /^trusted_check: / || /^  / { next }
+    { split($0, f, " ") }
+    f[1] == "ADDED" || f[1] == "CHANGED" { if (!((f[2] "\t" f[length(f)]) in ok)) { print "UNAPPROVED " $0; bad = 1 }; next }
+    f[1] == "REMOVED" { if (!((f[2] "\t-") in ok)) { print "UNAPPROVED " $0; bad = 1 }; next }
+    { print "UNAPPROVED " $0; bad = 1 }
+    END { if (n == 0) { print "UNAPPROVED (no " repo " row in " ARGV[1] ")"; bad = 1 }; exit bad }' "$1" "$3"
+}
 g_static() {
   local st=0 rc
   echo "== sorry/native_decide file set"
@@ -124,10 +146,21 @@ g_static() {
     if cmp -s "$LOGDIR/sorry_head.txt" "$LOGDIR/sorry_base.txt"; then echo "SORRY_SET_SAME ($(wc -l < "$LOGDIR/sorry_head.txt") files)"
     else echo "SORRY_SET_DIFF"; diff "$LOGDIR/sorry_base.txt" "$LOGDIR/sorry_head.txt" | head -20; st=1; fi
   else echo "SORRY_SET_SKIP (BASE unset; $(wc -l < "$LOGDIR/sorry_head.txt") files at HEAD)"; fi
+  if [ -n "$TRUSTED_BASE" ]; then
+  echo "== trusted content since $TRUSTED_BASE (tools/trusted_check.sh --since)"
+  bash tools/trusted_check.sh --since "$TRUSTED_BASE" HEAD > "$LOGDIR/trusted.log" 2>&1; rc=$?
+  awk '/^(ADDED|REMOVED|CHANGED) /' "$LOGDIR/trusted.log" | head -60; awk '/^trusted_check:/' "$LOGDIR/trusted.log"
+  if [ $rc = 0 ]; then echo TRUSTED_SAME
+  elif [ $rc = 1 ] && [ -n "$APPROVED" ] && [ -f "$APPROVED" ]; then
+    if approved_check "$APPROVED" "$APPROVED_REPO" "$LOGDIR/trusted.log"; then echo "TRUSTED_APPROVED (every difference is a row of $APPROVED)"
+    else echo "TRUSTED_UNAPPROVED (rc=$rc; the UNAPPROVED lines above are not in $APPROVED)"; st=1; fi
+  else echo "TRUSTED_DIFF (rc=$rc; APPROVED ${APPROVED:-unset})"; st=1; fi
+  else
   echo "== trusted files (tools/trusted_paths.md5)"
   bash tools/trusted_check.sh HEAD > "$LOGDIR/trusted.log" 2>&1; rc=$?
   awk '/^(ADDED|REMOVED|CHANGED) /' "$LOGDIR/trusted.log" | head -60; awk '/^trusted_check:/' "$LOGDIR/trusted.log"
   [ $rc = 0 ] && echo TRUSTED_SAME || { echo "TRUSTED_DIFF (rc=$rc; review, then regenerate with --write)"; st=1; }
+  fi
   echo "== generated files (regen --check)"
   local spec isa name mod
   for spec in a64:ret0:A64Ret0 x64:ret0:X64Ret0 x64:hello1:X64Hello1 a64:hello1:A64Hello1 \

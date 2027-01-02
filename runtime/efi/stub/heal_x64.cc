@@ -78,9 +78,6 @@ __attribute__((always_inline)) inline void Bump(uint64_t HealCounts::*f) {
 }
 
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-#error "heal: LOS=1 with DOMAINS (build.sh refuses it)"
-#endif
 // L's words, the heal's own copy (HealLosSetup's, once, before the APs run; 0 until then): L's base
 // and size, its state bytes and its records (heap_x64.cc's tables, only read here, each by HealLoad64).
 uint64_t gLBase, gLBytes;
@@ -119,13 +116,27 @@ __attribute__((always_inline)) inline bool LosSlotOk(uint64_t slot, uint64_t wid
 }
 // The push of an L base a (8-aligned, gLBase < a <= gLBase + gLBytes): h = a - 8 is the header of the
 // Live slot holding it only if the slot's recorded header is h. Count mode: pushes if so, else outside.
-// Mark mode: heal_mark_x64.h's L push (KRAKEN_HEAL_MARK_PUSH_L), given the slot and both tests.
+// Mark mode: heal_mark_x64.h's L push (KRAKEN_HEAL_MARK_PUSH_L), given the slot and both tests; with
+// DOMAINS, into the set HealBody chose, its log entry {a, rec} (KRAKEN_HEAL_MARK_PUSH_L_SET), as S's Push.
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+__attribute__((always_inline)) inline void PushL(uint64_t a, uint64_t rec, HealMarkSet* set) {
+#else
 __attribute__((always_inline)) inline void PushL(uint64_t a) {
+#endif
   const uint64_t h = a - 8;
   uint64_t first = 0;
   const uint64_t s = LosSlotHolding(h, &first);
   const bool live = s != kLosSlots && LosStateOf(s) == kLosLive;
   const bool is_hdr = live && HealLoad64(&gLRec[s].hdr) == h;  // read only for a Live slot
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+  if (gPush == kHealPushMark) {
+    KRAKEN_HEAL_MARK_PUSH_L_SET(a, s, live, is_hdr, rec, set);
+    return;
+  }
+#elif defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  (void)rec;
+  (void)set;
+#endif
   KRAKEN_HEAL_MARK_PUSH_L(a, s, live, is_hdr, gPush, &HealCounts::pushes);
 }
 #endif  // KRAKEN_LOS
@@ -173,12 +184,16 @@ __attribute__((always_inline)) inline void Push(uint64_t a, uint64_t rec) {
 #endif
 #if defined(KRAKEN_LOS) && KRAKEN_LOS
   if ((a & 7) == 0 && gLBase != 0 && a > gLBase && a - gLBase <= gLBytes) {  // an L base: before S's range test
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    PushL(a, rec, set);
+#else
     PushL(a);
+#endif
     return;
   }
 #endif
   if ((a & 7) != 0 || !(a > gLo && a <= gHi)) {  // a base is 8-aligned: a misaligned word is no base
-    Bump(&HealCounts::outside);
+    if (!KRAKEN_HEAL_RECORD_EDGE(a, set)) Bump(&HealCounts::outside);  // a domain handle: its record's edge (heal_x64.h)
     return;
   }
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
@@ -290,8 +305,8 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
     Push(a, name, set);  // HEAL_NEG=pair_push_before_dead_test: the push before the dead test
 #endif
     if (DeadAtStart(r, start)) {  // the dead test before anything of tgt
-      Bump(&HealCounts::dead_no_write);
-      return SccRtPair{name, tgt};
+      Bump(&HealCounts::dead_no_write); KRAKEN_HEAL_MARK_NAME(name, set);  // the name logged (heal_mark_x64.h)
+      return KRAKEN_HEAL_DEAD_PAIR(name, tgt, a, good);  // the target in the phase colour, nothing written (heal_x64.h)
     }
 #if !defined(KRAKEN_HEAL_NEG) || KRAKEN_HEAL_NEG != 1
     Push(a, name, set);
@@ -319,24 +334,49 @@ __attribute__((always_inline)) static inline SccRtPair HealBody(uint64_t kind, u
     dead = DeadAtStart(r, start);
   } else {
     if (kind == 1) UnitFault(kSlot, ret, "heal: scoped heal without a record");
-    if (handler) UnitFault(kSlot, ret, "heal: rec=0 in handler");  // scc refuses it there
-    const SccTcb* t;
-    __asm__ volatile("movq %%fs:0, %0" : "=r"(t));  // read only (thread context)
-    uint64_t home = HealLoad64(&t->home);
-    uint64_t acting = HealLoad64(&t->acting);
-    const DomRecord* h = RecordOfName(home);
-    if (h == nullptr) UnitFault(kSlot, ret, "heal: the thread has no HOME");
-    const DomRecord* ar = acting != 0 ? RecordOfName(acting) : h;
-    if (ar == nullptr) UnitFault(kSlot, ret, "heal: the thread's ACTING is no record");
-    if (!DeadAtStart(ar, start)) {
-      r_name = DomNameOf(ar);
+    if (handler) {  // a line handler: the binder's record, through this CPU's running slot (entry.asm)
+      // The slot address and its record word are untrusted (line_x64.cc): the address is bounded by
+      // the published base and count before any load through it, the word is checked as a record;
+      // anything else, and a record dead_at_start, is the root's (never a return without a push).
+      const uint64_t idx = readgsdword(offsetof(Cpu, index));
+      const uint64_t sp =  // an index at or past kHealCpus (none, as Bump) has no slot: the root's
+          idx < kHealCpus ? HealLoad64(&gLineCpu[idx * (kLineCpuStride / 8) + kLineCpuSlot / 8]) : 0;
+      const uint64_t base = HealLoad64(&gLineSlotsBase), off = sp - base;
+      const bool ok = sp != 0 && base != 0 && off % kLineSlotBytes == 0 &&
+                      off / kLineSlotBytes < HealLoad64(&gLineSlotsCount);
+      if (sp != 0 && !ok) Bump(&HealCounts::handler_badslot);
+      const uint64_t bn = ok ? HealLoad64(reinterpret_cast<const uint64_t*>(sp + kLineSlotRec)) : 0;
+      const DomRecord* br = bn != 0 ? RecordOfName(bn) : nullptr;
+      const bool brdead = br != nullptr && DeadAtStart(br, start);
+      if (br != nullptr && !brdead) {
+        r_name = DomNameOf(br);
+        Bump(&HealCounts::handler_rec);
+      } else {
+        if (brdead) Bump(&HealCounts::handler_dead);
+        r_name = HealLoad64(&gHealRootName);
+        if (RecordOfName(r_name) == nullptr) UnitFault(kSlot, ret, "heal: no root record");
+        Bump(&HealCounts::handler_root);
+      }
       dead = false;
-    } else {  // ACTING dead_at_start: HOME; never a push under a dead record
-      r_name = home;
-      dead = DeadAtStart(h, start);
-      if (dead) {
-        Bump(&HealCounts::dead_no_write);
-        return SccRtPair{healed, 0};
+    } else {
+      const SccTcb* t;
+      __asm__ volatile("movq %%fs:0, %0" : "=r"(t));  // read only (thread context)
+      uint64_t home = HealLoad64(&t->home);
+      uint64_t acting = HealLoad64(&t->acting);
+      const DomRecord* h = RecordOfName(home);
+      if (h == nullptr) UnitFault(kSlot, ret, "heal: the thread has no HOME");
+      const DomRecord* ar = acting != 0 ? RecordOfName(acting) : h;
+      if (ar == nullptr) UnitFault(kSlot, ret, "heal: the thread's ACTING is no record");
+      if (!DeadAtStart(ar, start)) {
+        r_name = DomNameOf(ar);
+        dead = false;
+      } else {  // ACTING dead_at_start: HOME; never a push under a dead record
+        r_name = home;
+        dead = DeadAtStart(h, start);
+        if (dead) {
+          Bump(&HealCounts::dead_no_write);
+          return SccRtPair{healed, 0};
+        }
       }
     }
   }
@@ -371,6 +411,46 @@ extern "C" KRAKEN_SCC_ABI SccRtPair HealLeaf(uint64_t kind, uint64_t base, uint6
   const SccRtPair r = HealBody(kind, base, disp, w0, w1, ret);
   HealIrqRestore(flags);
   return r;
+}
+
+extern "C" uint64_t HealLineEnv(uint64_t* closure) {
+  const uint64_t fl = HealIrqSave();  // the caller's flags (masking again changes nothing when IF was 0)
+  HealIrqRestore(fl);
+  if ((fl & 0x200) != 0) PANIC("heal: line env heal with interrupts enabled");
+  const uint64_t p = reinterpret_cast<uint64_t>(closure);
+  const uint64_t base = HealLoad64(&gLineSlotsBase);
+  const uint64_t off = p - kLineSlotClosure - base;  // wraps (and so fails the count) below base
+  if (base == 0 || (p & 15) != 0 || off % kLineSlotBytes != 0 || off / kLineSlotBytes >= HealLoad64(&gLineSlotsCount) ||
+      HealLoad64(reinterpret_cast<const uint64_t*>(p - kLineSlotClosure)) != kHealLineSlotMagic) {
+    PANIC("heal: line env heal of a word that is no line slot's closure");
+  }
+  const uint64_t phase = HealLoad64(&gGcPhase);
+  const uint64_t c = phase & kColourMask;
+  if ((phase & kPhaseOpen) == 0 || c == 0) return kHealLineNoWrite;
+  const HealPair cur = HealCas128(closure, 0, 0, 0, 0);  // one atomic read: writes {0, 0} only over {0, 0}
+  const uint64_t code = cur.lo, env = cur.hi, a = env & ~kColourMask, vc = env & kColourMask;
+  if (code == 0 || a == 0 || vc == 0 || vc == c) return kHealLineNoWrite;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  HealMarkSet* const set = gPush == kHealPushCount ? nullptr : KRAKEN_HEAL_MARK_SET_NOW();
+  if (gPush != kHealPushCount && set == nullptr) PANIC("heal: line env heal with no mark set for the phase colour");
+  const uint64_t start = set != nullptr ? KRAKEN_HEAL_MARK_CSTART(set) : gStart;
+  const uint64_t bn = HealLoad64(reinterpret_cast<const uint64_t*>(p - kLineSlotClosure + kLineSlotRec));
+  const DomRecord* br = bn != 0 ? RecordOfName(bn) : nullptr;
+  uint64_t r_name = br != nullptr && !DeadAtStart(br, start) ? DomNameOf(br) : HealLoad64(&gHealRootName);
+  if (RecordOfName(r_name) == nullptr) PANIC("heal: line env heal with no root record");
+#if !(defined(KRAKEN_LINE_HEAL_DRILL) && KRAKEN_LINE_HEAL_DRILL == 3)  // LINE_HEAL_DRILL=3: the push skipped (the mark check's negative control)
+  Push(a, r_name, set);
+#endif
+#else
+#if !(defined(KRAKEN_LINE_HEAL_DRILL) && KRAKEN_LINE_HEAL_DRILL == 3)
+  Push(a, 0);
+#endif
+#endif
+#if defined(KRAKEN_LINE_HEAL_DRILL) && KRAKEN_LINE_HEAL_DRILL == 1
+  (void)HealCas128(closure, code, env, code, a | c);  // the drill: the walk's write, first
+#endif
+  const HealPair old = HealCas128(closure, code, env, code, a | c);
+  return old.lo == code && old.hi == env ? kHealLineRecoloured : kHealLineLost;
 }
 
 // Slot 38's routine word: the return address into the unit, then the body on the unit's stack.
@@ -457,6 +537,14 @@ __attribute__((always_inline)) inline void AddRow(HealCounts* c, const HealCount
   c->writes += HealLoad64(&r.writes);
   c->cas_lost += HealLoad64(&r.cas_lost);
   c->dead_no_write += HealLoad64(&r.dead_no_write);
+  c->handler_rec += HealLoad64(&r.handler_rec);
+  c->handler_root += HealLoad64(&r.handler_root);
+  c->handler_dead += HealLoad64(&r.handler_dead);
+  c->handler_badslot += HealLoad64(&r.handler_badslot);
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  c->names += HealLoad64(&r.names);
+  c->record_edges += HealLoad64(&r.record_edges);
+#endif
 }
 }  // namespace
 
@@ -476,4 +564,10 @@ HealCounts HealCountsCpu(uint64_t c) {
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 const DomRecord* HealTestRecordOfName(uint64_t w) { return RecordOfName(w); }
 bool HealTestDeadAtStart(const DomRecord* r, uint64_t start) { return DeadAtStart(r, start); }
+#endif
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+// The root record's name, a line handler's fallback (heal_x64.h): written once by DomainInit
+// (domain_x64.cc) before any unit runs, checked as a record at each use.
+extern "C" uint64_t gHealRootName = 0;
 #endif

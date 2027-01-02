@@ -46,10 +46,12 @@
  * - Tier 2, the reservation (commit-by-check): when a
  *   thread first needs kStackTier2Bytes or more, it moves once into a
  *   reservation of its own in the stack window: a guard page, never
- *   mapped, then kSccStackCapBytes of addresses. The window holds
- *   2^39 / (4 KiB + 64 MiB), rounded down: 8191 reservations, so at most
- *   8191 tier-2 threads are live at once, a limit of addresses, not of
- *   memory (a reservation the window cannot give is scc's stack abort).
+ *   mapped, then kSccStackCapBytes of addresses. The window is every
+ *   upper-half PML4 entry the pool does not take (StackPoolInit, at least
+ *   one, 254 on a machine of at most 512 GiB), so it holds its bytes /
+ *   (4 KiB + 64 MiB) reservations, rounded down (8191 per entry), a limit of
+ *   addresses only, sized at boot (a reservation the window cannot give, or
+ *   whose table page cannot be had, is scc's stack abort).
  *   Its range is then the
  *   whole reservation above the guard page; only the top part is
  *   committed, and stack_limit = committed_lo + kRawStackMargin (the margin), so a
@@ -100,6 +102,7 @@
 #include <stdint.h>  // clang's own header
 
 #include "runtime_x64.h"  // KRAKEN_SCC_ABI, SccTcb
+#include "zero_x64.h"     // ZeroReq
 #if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
 #include "x64.h"  // TimerEntry
 #endif
@@ -108,24 +111,34 @@
 constexpr uint64_t kSccStackBytes = 16 * 1024;
 /* scc's Layout.stackCapBytes: no range is larger. */
 constexpr uint64_t kSccStackCapBytes = 64 * 1024 * 1024;
-/* The per-CPU class-0 cache (stack_x64.cc): a thread's first stack is taken
-   from, and given back to, its CPU's own cache of at most kStackCacheMax
-   free class-0 ranges, so a spawn and an exit on one CPU take no lock; an
-   empty cache takes up to kStackCacheBatch ranges under the pool's lock
-   (one commit for the fresh ones), a full one gives the older half back.
-   Cached ranges are committed and free, counted in "pool free bytes" and
-   "cached ranges": at most kStackCacheMax x 16 KiB per CPU (128 KiB; 32 MiB
-   at 256 CPUs). A CPU never refuses a take while its own cache holds a
-   range, but at the pool's real exhaustion the other CPUs' cached ranges,
-   at most kStackCacheMax x 16 KiB each, are memory this take cannot use: a
-   stated bound, not a count. Classes 1 to 3 and tier 2 do not use it.
-   A refill runs with interrupts masked (CacheTake): its batch commit maps
-   at most kStackCacheBatch ranges' pages (16 pages through StackMapKeep,
-   which zeroes any held page it takes) in one masked window, where a take
-   without the cache mapped one range's 4 pages under the lock. */
-constexpr uint64_t kStackCacheMax = 8;
-constexpr uint64_t kStackCacheBatch = 4;
-static_assert(kStackCacheBatch <= kStackCacheMax && kStackCacheMax % 2 == 0);
+/* The per-CPU caches (stack_x64.cc), one per tier-1 class k: a range of
+   class k is taken from, and given back to, its CPU's own cache of at most
+   kStackCacheMaxOf[k] free ranges (8, 4, 2, 2), so a take and a release on
+   one CPU take no lock; an empty cache takes up to kStackCacheBatchOf[k]
+   ranges under the pool's lock (4, 2, 1, 1; one commit for the fresh ones),
+   a full one gives the older half back (4, 2, 1, 1). Cached ranges are
+   committed and free, counted in "pool free bytes" and "cached ranges": at
+   most 8 x 16 + 4 x 32 + 2 x 64 + 2 x 128 KiB = 640 KiB per CPU (160 MiB at
+   256 CPUs). A CPU never refuses a take while its own cache of that class
+   holds a range, but at the pool's real exhaustion the other CPUs' cached
+   ranges, at most 640 KiB each, are memory this take cannot use: a stated
+   bound, not a count. Tier 2 does not use them. A refill runs with
+   interrupts masked (CacheTake): its batch commit maps at most one batch's
+   pages (16 for classes 0-2 and 32 for class 3, through StackMapKeep, which
+   zeroes any held page it takes) in one masked window, where a take without the cache
+   mapped one range's pages under the lock. kStackCacheMax is class 0's, the
+   largest. */
+constexpr uint64_t kStackCacheMaxOf[4] = {8, 4, 2, 2};
+constexpr uint64_t kStackCacheBatchOf[4] = {4, 2, 1, 1};
+constexpr uint64_t kStackCacheMax = kStackCacheMaxOf[0];
+constexpr uint64_t kStackCacheBatch = kStackCacheBatchOf[0];
+constexpr uint64_t kStackCacheBoundBytes = 640 * 1024;
+static_assert(kStackCacheMaxOf[0] * 16 + kStackCacheMaxOf[1] * 32 + kStackCacheMaxOf[2] * 64 +
+                  kStackCacheMaxOf[3] * 128 == kStackCacheBoundBytes / 1024);
+static_assert(kStackCacheBatchOf[1] <= kStackCacheMaxOf[1] && kStackCacheBatchOf[2] <= kStackCacheMaxOf[2] &&
+              kStackCacheBatchOf[3] <= kStackCacheMaxOf[3] && kStackCacheBatch <= kStackCacheMax &&
+              kStackCacheMaxOf[1] % 2 == 0 && kStackCacheMaxOf[2] % 2 == 0 && kStackCacheMaxOf[3] % 2 == 0 &&
+              kStackCacheMax % 2 == 0);
 /* The first size that is not tier 1 (the tier threshold). One constant,
    to be measured again as programs grow. */
 constexpr uint64_t kStackTier2Bytes = 256 * 1024;
@@ -174,7 +187,7 @@ bool StackPoolSelfTest();
    zeroed (a range given back is zeroed when it is handed out again), or 0 if
    the pool has none left or its pages are not there outside the reserve
    (nothing changed). Any CPU. */
-uint64_t StackPoolTake(uint64_t size);
+uint64_t StackPoolTake(uint64_t size, uint64_t* why = nullptr);  // why: the AbortCause of a refusal (0 changes nothing)
 /* Gives back a range StackPoolTake handed out with the same size; returns
    false (and changes nothing) for anything else. Any CPU. */
 bool StackPoolRelease(uint64_t base, uint64_t size);
@@ -272,8 +285,8 @@ struct SccThreadStack {
   uint64_t alarm_t0;
   uint64_t alarm_s;
 #endif
-#if defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM
-  // The allocation wait (thread_x64.cc, at its end), appended, so no offset above moves; zeroed with the
+#if (defined(KRAKEN_GC_RECLAIM) && KRAKEN_GC_RECLAIM) || (defined(KRAKEN_LOS) && KRAKEN_LOS)
+  // The allocation wait (thread_x64.cc, at its end; LOS=1's large-object wait too), appended, so no offset above moves; zeroed with the
   // rest. wait_next links the wait list and wait_gen is its listed and armed bits and the generation
   // waited for (both under the list's lock, or the thread's own while it is not listed); wait_retry marks
   // the wait's retry, counts its capped re-waits and marks a wake before the settle; wait_permit is 1 + the
@@ -283,6 +296,18 @@ struct SccThreadStack {
   uint64_t wait_retry;
   uint64_t wait_permit;
 #endif
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  // The charged bytes of the reservation's reuse (TakeReservation: its word's bytes; 0 for a fresh or
+  // trimmed one), appended, so no offset above moves: the release's check (ReleaseThreadStack) wants
+  // t2_charge.cur = max(the committed bytes, this).
+  uint64_t t2_reused;
+#endif
+  // This thread's last kernel refusal (AbortCause, below), stored on the refusal path only; a stale one (a served
+  // retry's) is never read: each class-k abort stores before it. Read by UnitAbort; appended (no offset above moves).
+  uint64_t abort_cause;
+  // The thread's zero state (zero_x64.h, ZeroReq): its zero wait's request, a run it holds, a short refill
+  // not yet waited for. Appended, so no offset above moves; zeroed with the rest.
+  ZeroReq zero;
 };
 #if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
 static_assert(offsetof(SccThreadStack, alarm) % 8 == 0, "SccThreadStack::alarm: word-aligned");
@@ -291,6 +316,50 @@ static_assert(offsetof(SccThreadStack, alarm) % 8 == 0, "SccThreadStack::alarm: 
    them in the TCB's slot): sizeof(SccTcb), rounded up to 64. */
 uint64_t ThreadStackOffset();
 SccThreadStack* ThreadStackOf(SccTcb* tcb);
+/* Why a kernel routine refused a unit thread, for the abort that follows (runtime_x64.cc, UnitAbort and
+   AbortOnKernelStack: frame word 1 and the cause line): the abort class (scc's code: 2 heap, 3 stack, 5 threads)
+   << 8 | a number within it; kCauseAfterWait marks a heap refusal of the allocation wait's final retry. A refusal
+   stores its cause once, at the point where the routine as a whole refuses (after every fallback), on the
+   refusal path only; UnitAbort reports it only when its class is the abort's code. 0: none (raised by the unit).
+   0x307 (the held-stack cap's) is not used: that cap is gone (tier-2 pages are charged to their domain). */
+enum AbortCause : uint64_t {
+  kCauseNone = 0,
+  kCauseHeapCount = 0x201,         // k >= 2^lenBits, or u >= 2^59
+  kCauseHeapRegion4g = 0x202,      // a scalar or trace region of 4 GiB or more
+  kCauseHeapBudget = 0x203,        // the heap budget refused (HeapBudgetTake)
+  kCauseHeapNoGroup = 0x204,       // S has no free group for the next block
+  kCauseHeapNoRun = 0x205,         // S has no run for a large object
+  kCauseHeapRescanCapped = 0x206,  // GC_RECLAIM: this CPU's search stopped at the rescan cap
+  kCauseHeapDomShort = 0x207,      // DOMAINS: the domain's room is short
+  kCauseHeapDomGroup = 0x208,      // DOMAINS: the group debit refused
+  kCauseHeapDomRetries = 0x209,    // DOMAINS: every admission round lost to a racing admission
+  kCauseHeapLTooBig = 0x20a,       // LOS: a large object of more pages than L's promise (never coverable)
+  kCauseStackCap = 0x301,          // the stack would pass kSccStackCapBytes
+  kCauseStackPoolWindow = 0x302,   // the tier-1 pool's addresses are used up
+  kCauseStackPoolTable = 0x303,    // a pool table page (or DOMAINS charge-table page) refused
+  kCauseStackPoolPages = 0x304,    // a pool range's pages or their page tables refused (one check: UnitTablesTake)
+  kCauseStackWindowFull = 0x305,   // the tier-2 stack window is full
+  kCauseStackT2Pages = 0x306,      // a tier-2 commit's pages or their page tables refused (one check: UnitTablesTake)
+  kCauseStackDomShort = 0x308,     // DOMAINS: a stack charge refused
+  kCauseStackNoMemTest = 0x309,    // STACK_NEG=no_mem (a test build): every take refused
+  kCauseStackNoPool = 0x30a,       // the pool is not set up
+  kCauseStackDomRetries = 0x30b,   // DOMAINS: a stack charge lost every round to racing admissions
+  kCauseStackResTable = 0x30c,     // a page of the stack window's reservation tables refused (ResGrow)
+  kCauseThreadsSlotWindow = 0x501,     // the slot window is full
+  kCauseThreadsSlotTables = 0x502,     // a slot chunk's page tables refused
+  kCauseThreadsSlotPages = 0x503,      // no unit pages for a slot
+  kCauseThreadsDomShort = 0x504,       // DOMAINS: the slot charge refused
+  kCauseThreadsReserveCapTest = 0x505, // THREAD_NEG=reserve_cap (a test build)
+  kCauseThreadsSpawnCheck = 0x506,     // UNIT_CHECKS: scc_rt_spawn refused its TCB or stack top
+  kCauseThreadsDomRetries = 0x507,     // DOMAINS: the slot charge lost every round to racing admissions
+  kCauseAfterWait = 0x80,              // flag: the refusal of the allocation wait's final retry
+  // A domain thread charge's refusal (CheckAndAdd), before DomChargeRefused knows the class: class 0.
+  kCauseDomShortUnclassed = 0x01,
+  kCauseDomLostUnclassed = 0x02,
+};
+/* This thread's SccThreadStack::abort_cause := cause (%fs:0's TCB: every caller runs on a thread). */
+void RecordAbortCause(uint64_t cause);
+uint64_t ThisAbortCause();
 #if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
 /* ThreadStackOffset's value as a constant, for the paths that may not call
    (the reap and the exit test the alarm inline: thread_x64.cc). */
@@ -345,7 +414,9 @@ struct StackCounts {
   uint64_t pool_cursor;               // pool bytes the bump cursor handed out
   uint64_t pool_committed;            // pool bytes committed (only grows)
   uint64_t pool_free_bytes;           // the free ranges' bytes (committed: the free lists and the caches)
-  uint64_t cached_ranges;             // class-0 ranges in the per-CPU caches (also in free_ranges)
+  uint64_t cached_ranges;             // ranges in the per-CPU caches, every class (also in free_ranges)
+  uint64_t cached_bytes_cpu_max;      // the most bytes one CPU's caches hold (at most kStackCacheBoundBytes)
+  uint64_t lock_entries, lock_contended, lock_spin_ticks, lock_spin_max;  // the pool lock's (every CPU's)
   uint64_t reservations_live;         // tier-2 reservations held by threads
   uint64_t reservations_made;         // reservations' addresses taken from the window
 #if KRAKEN_THREAD_SELFTEST == 4
@@ -355,9 +426,6 @@ struct StackCounts {
   uint64_t reservation_pages;         // pages committed in live reservations
   uint64_t held_pages;    // stack-window pages mapped and committed by nothing (StackMapKeep)
   uint64_t reused_pages;  // held pages a commit zeroed and took (StackMapKeep)
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-  uint64_t t2_cap_pages;  // tier-2 pages under the held-stack cap (StackMapKeepTier2)
-#endif
   uint64_t moves, tier2_moves, commits, commit_pages;
   // Self-test builds: Lock entries from a thread's own stack with interrupts
   // on (stack_x64.cc, gPoolLock's invariant); 0 otherwise.
@@ -365,8 +433,9 @@ struct StackCounts {
 };
 StackCounts StackGetCounts();
 
-#if KRAKEN_THREAD_SELFTEST == 4
-/* THREAD_SELFTEST=4 (thread_selftest_x64.cc). Whether the 4 KiB page at va
+#if KRAKEN_THREAD_SELFTEST == 4 || KRAKEN_TLB_SELFTEST == 1
+/* THREAD_SELFTEST=4 (thread_selftest_x64.cc) and TLB_SELFTEST=1's drill (tlb_selftest_x64.cc, StackSelfTestTier2
+   only). Whether the 4 KiB page at va
    is mapped (a walk that never faults; x64_mmu.cc, IsMapped4k). */
 bool StackPageMapped(uint64_t va);
 /* Gives t, initialised by scc_rt_thread_init and not yet spawned, a tier-2
@@ -432,14 +501,24 @@ void StackTrimmerStart();
 #ifndef KRAKEN_TLB_NEG_no_check
 #define KRAKEN_TLB_NEG_no_check 0
 #endif
-// TLB_SELFTEST=2: the probe (stack_x64.cc, end) is the unit's main thread; 3: the bound's
-// test (tlb_selftest_x64.cc) is.
-#if KRAKEN_TLB_SELFTEST == 2
+#ifndef KRAKEN_TLB_NEG_no_take_wake
+#define KRAKEN_TLB_NEG_no_take_wake 0
+#endif
+// TLB_SELFTEST=1: the trim drill (tlb_selftest_x64.cc) is the unit's main thread; 2: the probe
+// (stack_x64.cc, end) is; 3: the bound's test (tlb_selftest_x64.cc) is; STACK_LOCK_TEST=2 (without
+// any of them): the pool lock's twin is.
+#if KRAKEN_TLB_SELFTEST == 1
+KRAKEN_SCC_ABI void TlbTrimMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_TLB_MAIN_ENTRY(e) reinterpret_cast<const void*>(&TlbTrimMain)
+#elif KRAKEN_TLB_SELFTEST == 2
 KRAKEN_SCC_ABI void StackTlbProbeMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_TLB_MAIN_ENTRY(e) reinterpret_cast<const void*>(&StackTlbProbeMain)
 #elif KRAKEN_TLB_SELFTEST == 3
 KRAKEN_SCC_ABI void TlbBoundMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_TLB_MAIN_ENTRY(e) reinterpret_cast<const void*>(&TlbBoundMain)
+#elif defined(KRAKEN_STACK_LOCK_TEST) && KRAKEN_STACK_LOCK_TEST == 2
+KRAKEN_SCC_ABI void StackLockTwinMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_TLB_MAIN_ENTRY(e) reinterpret_cast<const void*>(&StackLockTwinMain)
 #else
 #define KRAKEN_TLB_MAIN_ENTRY(e) (e)
 #endif
@@ -447,6 +526,11 @@ KRAKEN_SCC_ABI void TlbBoundMain(SccTcb* me, const SccStartBlock* start);
 #if defined(KRAKEN_LOS_SELFTEST) && KRAKEN_LOS_SELFTEST
 KRAKEN_SCC_ABI void LosSelfTestMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_LOS_MAIN_ENTRY(e) reinterpret_cast<const void*>(&LosSelfTestMain)
+#elif defined(KRAKEN_IR_LINE_TORN) && KRAKEN_IR_LINE_TORN
+// IR_LINE_TORN: the irq remapping self-test's IrTornMain (ir_selftest_x64.h).
+#include "runtime_x64.h"  // KRAKEN_SCC_ABI, SccTcb, SccStartBlock
+KRAKEN_SCC_ABI void IrTornMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_LOS_MAIN_ENTRY(e) reinterpret_cast<const void*>(&IrTornMain)
 #else
 #define KRAKEN_LOS_MAIN_ENTRY(e) (e)
 #endif
@@ -460,6 +544,8 @@ struct StackTlbRingState {
 };
 bool StackTlbTrimOne();
 StackTlbRingState StackTlbRing();
+// The drill's wait before its second thread: whether a take would reuse a trimmed reservation now (stack_x64.cc).
+bool StackTlbTrimmedReady();
 // The state taken on the unit's thread, before the exit's switch to the kernel stack (SccRtExitProcess), so
 // that the end path only prints it (StackTlbSelfTestReport takes no lock).
 void StackTlbPreExit();
@@ -471,47 +557,74 @@ void StackTlbPreExit();
 uint64_t StackSelfTestHeldScan();  // THREAD_SELFTEST=4: the free reservations' mapped pages
 bool StackSelfTestKeepUndo();      // THREAD_SELFTEST=4: StackMapKeep's undo keeps what it mapped
 #endif
-/* DOMAINS=1 (stack_x64.cc, end): the held-stack cap, HELD_STACK_CAP bytes
-   (build.sh; required there, and reserved in the root's budget, domain_x64.cc). A tier-2 commit
-   maps through StackMapKeepTier2, which takes the pages it maps fresh under the cap and refuses
-   the commit past it ("stack: held-stack cap ... reached"; the caller's UnitAbort(kAbortStack)).
-   Tier-1 pool commits are not counted. THREAD_SELFTEST=4's undo test maps through it too, and its
-   kept-reservation check also asks t2 cap pages = reservation pages + held pages, and t2 cap
-   pages within the cap. THREAD_NEG=cap_count_tier1 (KRAKEN_THREAD_NEG=23): the pool commit is
-   counted too, and that check must FAIL (in a unit's run, qemu_smoke's --held-cap-equal).
-   Otherwise the macros are the plain code. */
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-bool StackMapKeepTier2(uint64_t lo, uint64_t hi);
-void StackT2CapCounts(StackCounts* c);
-void StackT2CapPrint(const StackCounts& c);
-#define KRAKEN_T2_MAP_RANGE(lo, hi) StackMapKeepTier2(lo, hi)
-#define KRAKEN_T2_UNDO_MAP(lo, hi) StackMapKeepTier2(lo, hi)
-#define KRAKEN_T2_CAP_COUNTS(c) StackT2CapCounts(c);
-#define KRAKEN_T2_CAP_CHECK(e) \
-  &&(e).t2_cap_pages == (e).reservation_pages + (e).held_pages && (e).t2_cap_pages * 4096 <= KRAKEN_HELD_STACK_CAP
-#define KRAKEN_T2_CAP_PRINT(e) StackT2CapPrint(e);
-// Rule L's trim (stack_x64.cc, TrimOne): each page it unmaps leaves the count as it leaves held_pages
-// (held), with interrupts masked between the two, so no unit-end stop acks between them (thread_x64.h).
-#define KRAKEN_TRIM_CAP_GIVE(held)          \
-  {                                         \
-    const uint64_t trim_if = IrqSaveCli();  \
-    held;                                   \
-    Xadd64(&gT2CapPages, 0 - uint64_t{1});  \
-    IrqRestore(trim_if);                    \
-  }
-#if KRAKEN_THREAD_NEG == 23
-#define KRAKEN_POOL_MAP_RANGE(lo, hi) StackMapKeepTier2(lo, hi)
+/* DOMAINS=1 (stack_x64.cc, end): a tier-2 page stays charged to the record that paid for it until
+   its frame is freed. A released reservation keeps its thread's charge in a word of its own, {the
+   record's name, the bytes charged} (gResRec, gResBytes), until rule L's trim or a drain frees its
+   pages and refunds that record those bytes; a take reuses it, pages and charge, only for a thread
+   of the same HOME (TakeReservation). Bit 0 of the name word is the claim of whatever trims the
+   entry (record names are 32-aligned, kDomRecordAddrMask). Words are written under the pool's lock.
+   StackDrainRec: a stack charge refused for a short budget first trims the free reservations whose
+   word names that record (with stop_test, it stops at a unit-end stop: kStackDrainStopped, the
+   entry it was on keeps its word); returns the entries drained. StackFreeRec: the record's free
+   before its reclaim (domain_x64.cc, DomRecordReclaim): the same, every entry of that record, waiting
+   on one that another trim holds. Each claim takes the head of the record's list of entries (ClaimRec, O(1)), so
+   a drain or free of a record with k free entries costs O(k) under the lock, k bounded by what
+   the record's budget can hold charged. StackResWords: each nonzero word's name (Phase 2, K7B: a record
+   named only by a free reservation is reached); StackResNames: whether a word names the record. */
+constexpr uint64_t kStackDrainStopped = ~uint64_t{0};
+uint64_t StackDrainRec(uint64_t name, bool stop_test);
+void StackFreeRec(uint64_t name);
+void StackResWords(void (*f)(uint64_t name));
+bool StackResNames(uint64_t name);
+void StackResPrint(const StackCounts& c);  // the stack line's tail: held pages, reuses, drains
 #endif
+#if defined(KRAKEN_DOM_RECLAIM_END) && KRAKEN_DOM_RECLAIM_END == 9
+/* DOM_RECLAIM_END=charged_res (devmem_selftest_x64.cc): a fresh reservation, its top page mapped, given back with
+   its word {name, 4096} after a page is charged to name; false if the charge or the page is refused. */
+bool StackTestNameRes(uint64_t name);
+#endif
+#if defined(KRAKEN_STACKB_TEST) && KRAKEN_STACKB_TEST
+/* STACKB_TEST (dom_pub_selftest_x64.cc, StackbRows; stack_x64.cc, at the end): the rows' hooks. */
+uint64_t StackTestTake(SccTcb* t, uint64_t c, uint64_t* res, uint32_t* why = nullptr);
+void StackTestWord(uint64_t res, uint64_t out[2]);
+void StackTestTrimHold(uint64_t hold);
+uint64_t StackTestDrains();
+void StackTestFailAt(uint64_t va);
+void StackTestStopAt(uint64_t pages);
+uint32_t StackTestGrow(SccTcb* t, uint64_t want);
+void StackTestClaim(uint64_t res, bool on);
+#if KRAKEN_STACKB_TEST == 1
+constexpr uint64_t kStackTestIdxMax = 4096;  // the idx row's free entries of the other record
+bool StackTestIdx(uint64_t name, uint64_t other, uint64_t f, uint64_t* visits);
+#endif
+uint64_t StackTestDrainNow();  // the pages the drain under way has unmapped
+// The move rows (STACKB_TEST=2, 3): the stack line's move counts and the rows' own, read in one lock section.
+struct StackTestMoveCounts {
+  uint64_t moves, moved_bytes, unmapped, drained_takes, moved_claimed, waits, waits_stopped, trial_refusals;
+  uint64_t reuses, made, live, live_peak, moving_n, unflushed, busy, free;
+  uint64_t plain_cle_w, plain_cgt_w, u_moves;  // moves by kind: plain with c <= w, plain with c > w, the u path
+  uint64_t ring;  // every free entry, trimmed or not (tail - head): made == live + ring at every lock release
+};
+void StackTestMoves(StackTestMoveCounts* m);
+void StackTestPeakFrom();  // live_peak restarts at the live count: a row's own peak from here on
+uint64_t StackTestFreeBytes(uint64_t name, const uint64_t* held, uint64_t* h);
+bool StackTestMovingNames(uint64_t name);
+void StackTestMoveHold();        // the next move waits after its pop for a busy StackFreeRec pass, or the next line
+void StackTestReclReturned();    // the reclaimer's StackFreeRec has returned
+uint64_t StackTestMovePopped();  // the reservation the last move popped
+#if defined(KRAKEN_STACKB_HOLD) && KRAKEN_STACKB_HOLD
+uint64_t StackTestTrimTag();    // STACKB_HOLD: gResTrimTag, the tag a drained take waits for
+uint64_t StackTestDrainedWaiter();  // STACKB_HOLD: the TCB of the last drained take that entered its flush wait
+void StackTestDrainedWaiterClear();  // STACKB_HOLD: forget it (X-drain, before its hold)
+uint64_t StackTestDrainedTakes();     // STACKB_HOLD: drained takes so far (gResDrainedTakes)
+#endif
+// The stop row's drainer: StopPointA refuses it, as a unit thread in a routine (thread_x64.cc).
+void StackTestUnitLike(const SccTcb* t);
+bool StackTestPointARefused(const SccTcb* t);
+#define KRAKEN_STACKB_POINT_A_REFUSED(t) || StackTestPointARefused(t)
 #else
-#define KRAKEN_T2_MAP_RANGE(lo, hi) MapUnitRange(lo, hi)
-#define KRAKEN_T2_UNDO_MAP(lo, hi) StackMapKeep(lo, hi)
-#define KRAKEN_T2_CAP_COUNTS(c)
-#define KRAKEN_T2_CAP_CHECK(e)
-#define KRAKEN_T2_CAP_PRINT(e)
-#define KRAKEN_TRIM_CAP_GIVE(held) held;
-#endif
-#ifndef KRAKEN_POOL_MAP_RANGE
-#define KRAKEN_POOL_MAP_RANGE(lo, hi) MapUnitRange(lo, hi)
+#define KRAKEN_STACKB_POINT_A_REFUSED(t)
 #endif
 /* THREAD_NEG=lose_res (KRAKEN_THREAD_NEG=13), build.sh: one reservation, the 50th given back,
    never reaches the free list and stays counted live (GiveBackReservation, under the pool's lock,
@@ -521,7 +634,7 @@ void StackT2CapPrint(const StackCounts& c);
   {                                               \
     static uint64_t neg_n = 0;                    \
     if (++neg_n == 50) {                          \
-      Unlock();                                   \
+      Unlock(lf);                                 \
       return;                                     \
     }                                             \
   }
@@ -559,6 +672,26 @@ inline uint64_t gNoCasHold = 0;
 #define KRAKEN_NO_CAS_HOLD(r) OrdStore64(&gNoCasHold, (r));
 #else
 #define KRAKEN_NO_CAS_HOLD(r)
+#endif
+
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+/* LOS=1: the large-object space's zeroer (los_zero_x64.cc; heap_x64.h, L's frames). LosZeroerStart: spawned
+   beside the trimmer (runtime_x64.cc), on the boot CPU, before the unit's threads run, and its kick handed to
+   the heap. LosZeroerTcb: its TCB (null before, or if never spawned). LosZeroerPushes: frames it pushed ready.
+   LosZeroerWaitFor: a short taker's wait for tag (rule L), raising it. It never allocates, so a refusal on it
+   is a PANIC (WaitRefused's kernel-code arm). */
+void LosZeroerStart();
+const SccTcb* LosZeroerTcb();
+uint64_t LosZeroerPushes();
+// LOS=1: the zeroer's tag spins run, and the longest one's TSC ticks (los_zero_x64.cc; the report's `los zeroer:`).
+void LosZeroerSpin(uint64_t* waits, uint64_t* max_ticks);
+void LosZeroerWaitFor(uint64_t tag);
+#define KRAKEN_LOS_ZEROER_START() LosZeroerStart();
+#define KRAKEN_LOS_ZEROER_REFUSED(self) \
+  if ((self) == LosZeroerTcb()) PANIC("los: a refusal on the zeroer thread (it never allocates)");
+#else
+#define KRAKEN_LOS_ZEROER_START()
+#define KRAKEN_LOS_ZEROER_REFUSED(self)
 #endif
 
 #endif  // KRAKEN_EFI_STACK_X64_H_

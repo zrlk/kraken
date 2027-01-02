@@ -603,7 +603,7 @@ KRAKEN_SCC_ABI void ThreadSelfTest4Main(SccTcb* me, const SccStartBlock*) {
   // commit failed), counted once each.
   uint64_t held_scan = StackSelfTestHeldScan();
   uint64_t dirty = OrdLoad64(&gKeepDirty);
-  Check(dirty == 0 && reused > 0 && kept_mapped && undo && end.held_pages == held_scan KRAKEN_T2_CAP_CHECK(end),
+  Check(dirty == 0 && reused > 0 && kept_mapped && undo && end.held_pages == held_scan,
         "kept reservations: released pages stay mapped and are counted held, reused pages read zero, "
         "a failed commit keeps what it mapped");
   // After the end sample, so a release accepted twice (STACK_NEG=no_cas) moves no count the stack
@@ -686,7 +686,7 @@ KRAKEN_SCC_ABI void ThreadSelfTest4Main(SccTcb* me, const SccStartBlock*) {
   DisplayString(", last released pages mapped ");
   DisplayString(kept_mapped ? "yes" : "NO");
   DisplayString(", undo ");
-  DisplayString(undo ? "ok" : "BAD"); KRAKEN_T2_CAP_PRINT(end)
+  DisplayString(undo ? "ok" : "BAD");
   DisplayString(", commits ");
   DisplayUint64(end.commits);
   DisplayString(" (");
@@ -2309,7 +2309,6 @@ bool LatAll(const char* phase, uint64_t per, LatTotals& tot, bool& idle, uint64_
  * cached. */
 }  // namespace
 #include "page_alloc_x64.h"  // PagesAvailableForUnit
-#include "x64_mmu.h"         // BumpPagesForUnit
 namespace {
 constexpr uint64_t kSlotxStallMs = 20000;
 uint64_t gSlotxOn[kMaxCpus];
@@ -2327,8 +2326,8 @@ uint64_t gSlotxGo = 0, gSlotxHolding = 0, gSlotxDone = 0, gSlotxTaken = 0, gSlot
   uint64_t taken = 0;
   while (AllocSlot(kHeader | uint64_t{1} << kHeaderLenShift, true) != nullptr) ++taken;
   // The refusal: one more slot's pages and a chunk's tables (2 x 3, runtime_x64.cc) must not be unit room
-  // (the pool's, and the bump's above its floor: BumpTablesForUnit, x64_mmu.h).
-  if (PagesAvailableForUnit(SlotPages() + 6) && BumpPagesForUnit() >= 6) Xadd64(&gSlotxEarly, 1);
+  // (the page pool's: UnitTablesTake, x64_mmu.h).
+  if (PagesAvailableForUnit(SlotPages() + 6)) Xadd64(&gSlotxEarly, 1);
   Xadd64(&gSlotxRefused, 1);
   Xadd64(&gSlotxTaken, taken);
   Xadd64(&gSlotxDone, 1);

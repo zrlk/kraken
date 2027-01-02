@@ -19,7 +19,8 @@
  *    the 16-byte cell (target at the lower address) is released by heal_mark's
  *    HealMarkNullDeadPair, which re-tests the name itself (Done, Lost or Refused, counted). A Refused
  *    pair is then traced as a live one and counted "traced" (an unaligned cell, never offered, is
- *    traced too and counted only "unaligned"):
+ *    traced too and counted only "unaligned"; with LOS, so is a cell in L, counted only "in L": only
+ *    a forged unit puts a pair there, and the release's PANIC on a cell off S stays a defect's):
  *    the leaf's verdict decides, so no pair it takes as live goes untraced, whatever the two starts.
  *    A Lost one needs no trace: the store that replaced it wrote a reference its thread held, which
  *    the thread's roots or the load barrier's heal already gave the marker;
@@ -73,6 +74,14 @@
 
 /* The generation's cycle-start count (the bound heal set's cstart); 0 before the first flip. */
 uint64_t MarkDomStart();
+// The charges to no record and while closed, so far (each makes the next publication INEXACT).
+uint64_t MarkDomUncharged();
+uint64_t MarkDomClosed();
+#if defined(KRAKEN_LINE_REC_TEST) && KRAKEN_LINE_REC_TEST
+// LINE_REC_TEST (a test build): name's record was reached this generation (NameEdge's mark, its slab
+// page's reached bit under this generation's tag).
+bool MarkDomReached(uint64_t name);
+#endif
 /* marker_heal_x64.cc: the heal generation now bound (after each rollover). */
 void MarkDomBind(uint64_t hgen);
 /* Scan's trace word v at index j of the object at b (trace words in all): 0 if v is no pair name
@@ -149,5 +158,51 @@ void MarkDomNeg5Report();
    nothing is reached or charged after the generation closed (Root's late path only peeks). */
 constexpr uint64_t kMarkDomNoFollow = ~uint64_t{0};
 uint64_t MarkDomFramePair(uint64_t name, bool scoped, uint64_t walk_rec, bool late);
+
+/* MARKER_DOM_NEG=fp_skip_dead (9; a test build): MarkDomFramePair skips the dead test, every name read as live
+   (an over-mark, which the oracle cannot fail; the row judges the counters). fp_scoped_as_dead (10): a dead
+   SCOPED frame pair is read as dead unscoped, its target not followed (an under-mark, which the audit must
+   PANIC on). Hooks on existing lines, so no line of marker_dom_x64.cc moves. */
+#if defined(KRAKEN_MARKER_DOM_NEG) && KRAKEN_MARKER_DOM_NEG == 9
+#define KRAKEN_MARKER_DOM_NEG9_LIVE(live) true
+#else
+#define KRAKEN_MARKER_DOM_NEG9_LIVE(live) (live)
+#endif
+#if defined(KRAKEN_MARKER_DOM_NEG) && KRAKEN_MARKER_DOM_NEG == 10
+#define KRAKEN_MARKER_DOM_NEG10_SCOPED && false
+#else
+#define KRAKEN_MARKER_DOM_NEG10_SCOPED
+#endif
+
+/* Phase 2's kernel-held name words beside each TCB's stack-charge word: its slot's charge record (kDomSlotWord,
+   K4) and, with the alarm slots, the timer domain's name (gTimerDomain, dom_k10_x64.cc), which DomTimerFlagsOk
+   compares but nothing dereferences. Rooted so that no reachability free can re-issue either record while a
+   kernel word still names it (an ABA on the slot charge or the alarm grant). */
+#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
+extern uint64_t gTimerDomain;
+#define KRAKEN_MARK_DOM_TIMER_WORD(f) f(OrdLoad64(&gTimerDomain) & kDomRecordAddrMask);
+#else
+#define KRAKEN_MARK_DOM_TIMER_WORD(f)
+#endif
+
+/* A heal log entry's record word, before its target is adopted (marker_heal_x64.cc's Adopt): a NAME EDGE for the
+   record it names (NameEdge: the record lives this generation, idempotent per generation), so a name whose only
+   copy the mutator moved through a healed load still reaches its record. Returns MarkDomRecOf(w); 0 (no record,
+   or a grey-bitmap adoption's 0) makes no edge. Its one caller is the drain (MarkHealDrain), which runs in the
+   marker's termination rounds (marker_roots_x64.cc), so every edge lands before the term's census and DomCycleEnd
+   (MarkHealTerm). */
+uint64_t MarkDomNameEdge(uint64_t w);
+#if defined(KRAKEN_NAME_EDGE_NEG) && KRAKEN_NAME_EDGE_NEG == 3  // NAME_EDGE_NEG=adopt_no_edge: the record word only
+#define KRAKEN_NAME_EDGE_ADOPT(w) MarkDomRecOf(w)
+#else
+#define KRAKEN_NAME_EDGE_ADOPT(w) MarkDomNameEdge(w)
+#endif
+
+/* A domain handle as a trace word (domain_x64.h, DomIsHandleWord): MarkDomIsHandle tests it (marktrace_x64.cc
+   Check, before the outside-S refusal), MarkDomHandleEdge makes the NAME EDGE for its record (NameEdge:
+   idempotent per generation), never a trace. Called only before the term (MarkObjectUnder; a late root
+   only peeks), so every edge lands before the term's census and DomCycleEnd. */
+bool MarkDomIsHandle(uint64_t v);
+void MarkDomHandleEdge(uint64_t v);
 
 #endif  // KRAKEN_EFI_MARKER_DOM_X64_H_

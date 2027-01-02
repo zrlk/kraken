@@ -197,7 +197,8 @@ bool DmarClearIrtesAtEnd(const PciFunctionId& f, uint64_t* cleared);
 
 // Interrupt remapping (VT-d chapter 5). SetupDMAR turns it on in the unit
 // it sets up, and says so in one line, "irq remap: on: ..." (an interrupt
-// remapping table of 256 entries, none present; compatibility-format
+// remapping table of N entries, N in hex as DmarIrtSize chose, none
+// present; compatibility-format
 // interrupts blocked, GSTS.CFIS 0; xAPIC destinations, IRTA.EIME 0, or
 // in x2APIC mode x2APIC destinations, IRTA.EIME 1), or
 // "irq remap: OFF (<reason>): interrupts NOT confined" when it cannot: the
@@ -238,7 +239,7 @@ struct DmarMsiMessage {
 // way first prints the unit's global status: interrupt remapping (IRES)
 // and compatibility-format interrupts (CFIS) (11.4.4.2). With every entry
 // present, refuses the setup: "dmar: refused: the interrupt remapping
-// table of the unit covering <bb:dd.f> is full (256 entries present): no
+// table of the unit covering <bb:dd.f> is full (N entries present): no
 // interrupt given", and returns `refused` set, with no entry written; the
 // caller leaves f without the interrupt. Stops the stub if no unit set up
 // covers f, or remapping is off in f's
@@ -248,6 +249,21 @@ struct DmarMsiMessage {
 // is 8 bits). Under gDmarLock (devmem_x64.cc, DevMemRemapInterrupt), or at
 // boot before the APs are released (SmpApsReleased, x64.h); else a PANIC.
 DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32_t apic_id);
+// At boot, once, before SetupDMAR: each unit's interrupt remapping table
+// is sized for `need` entries, the census of what the boot can remap (a
+// device's lines, each test's entries in its image): 2^(S+1) entries, the
+// smallest with S in 7..15 (256 to 65,536; VT-d 11.4.10), contiguous and
+// never grown. A need above 65,536 refuses remapping on every unit, named
+// on the "irq remap: OFF" line (a confined image then stops).
+void DmarIrtSize(uint64_t need);
+// The size of f's unit's table once remapping is on there, else 0.
+uint64_t DmarIrtEntries(const PciFunctionId& f);
+// The entries this image's test code takes at most at once (each test's
+// constants, by its knob), for DmarIrtSize's census.
+uint64_t DmarTestIrtes();
+// IR_TABLE_TEST=2 (build.sh): the entries DmarTestIrtes adds, above 256,
+// so the table is sized at 512 (IRTA.S 8).
+constexpr uint64_t kIrTableBigNeed = 300;
 // DmarRemapInterrupt under gDmarLock (devmem_x64.cc, at its end): for a
 // caller that may run after the APs are released. The caller holds no
 // lock of devmem_x64.cc (gDmarLock is the innermost).
@@ -256,14 +272,15 @@ DmarMsiMessage DevMemRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint
 // its holder's CPU index + 1).
 bool DmarLockHeldHere();
 // A line's move (line_x64.h): f's present remapping entry
-// `handle` gets the destination apic_id, as DmarRemapInterrupt would write
-// it, with its interrupt entry cache invalidation and wait. False, nothing
-// written, if the entry is not present (cleared by a teardown), not f's
-// (its source id another function's: cleared and taken again), or not
-// there. Under the caller's gDmarLock (devmem_x64.cc, DevMemRetargetIrte).
-bool DmarRetargetInterrupt(const PciFunctionId& f, uint32_t handle, uint32_t apic_id);
-#if defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST
-/* IR_TABLE_TEST (ir_selftest_x64.h): how many entries of f's unit's table
+// `handle` gets the destination apic_id and the vector, as
+// DmarRemapInterrupt would write them, in one store, with its interrupt
+// entry cache invalidation and wait. False, nothing written, if the entry
+// is not present (cleared by a teardown), not f's (its source id another
+// function's: cleared and taken again), or not there. Under the caller's
+// gDmarLock (devmem_x64.cc, DevMemRetargetIrte).
+bool DmarRetargetInterrupt(const PciFunctionId& f, uint32_t handle, uint32_t apic_id, uint8_t vector);
+#if (defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST) || (defined(KRAKEN_IR_LINE_MOVE) && KRAKEN_IR_LINE_MOVE)
+/* IR_TABLE_TEST and IR_LINE_MOVE (ir_selftest_x64.h): how many entries of f's unit's table
    are present (0 without remapping there); entry `handle` of it as it
    reads, false if there is no table or handle >= 256. */
 uint64_t DmarIrtesPresent(const PciFunctionId& f);

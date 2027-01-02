@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The dtime unit's two texts from dtime.w.in (README.md). Usage, from the repository root:
 #   SCC=<scc-x64 of the compiler release named in README.md> runtime/efi/units/dtime/mk.sh
-#       writes dtime_q.w/dtime_b.w/dtime_s.w, compiles them with scc --host raw, assembles and links them (raw.ld);
+#       writes dtime_q.w/dtime_b.w/dtime_s.w, compiles them with scc --host raw --gc none, assembles and links
+#       them (raw.ld);
 #   runtime/efi/units/dtime/mk.sh --check
 #       relinks the committed dtime_{q,b,s}.s and compares the results with the committed dtime_{q,b,s},
 #       byte for byte, and regenerates dtime_{q,b,s}.w from dtime.w.in and compares them (no compiler needed);
@@ -24,7 +25,7 @@ if [ "${1:-}" = --check ]; then
     link "$D/dtime_$v.s" "$T/dtime_$v"
     cmp -s "$T/dtime_$v" "$D/dtime_$v" && echo "same     dtime_$v (relinked)" || { echo "differs  dtime_$v (relinked; toolchain drift?)"; bad=1; }
     if [ -n "${SCC:-}" ]; then
-      "$SCC" --host raw -o "$T/dtime_$v.s" "$D/dtime_$v.w"
+      "$SCC" --host raw --gc none -o "$T/dtime_$v.s" "$D/dtime_$v.w"
       cmp -s "$T/dtime_$v.s" "$D/dtime_$v.s" && echo "same     dtime_$v.s (recompiled)" || { echo "differs  dtime_$v.s (recompiled)"; bad=1; }
     fi
   done
@@ -34,7 +35,7 @@ fi
 : "${SCC:?set SCC to the scc-x64 named in README.md}"
 for v in q b s; do
   c=CONSTS_$v; gen $v "${!c}" > "$D/dtime_$v.w"
-  "$SCC" --host raw -o "$D/dtime_$v.s" "$D/dtime_$v.w"
+  "$SCC" --host raw --gc none -o "$D/dtime_$v.s" "$D/dtime_$v.w"
   link "$D/dtime_$v.s" "$D/dtime_$v"
 done
 sha256sum "$D/dtime_q" "$D/dtime_b" "$D/dtime_s" | sed "s#$D/##"

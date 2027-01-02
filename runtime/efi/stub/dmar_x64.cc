@@ -161,15 +161,17 @@ constexpr uint64_t kQiWaitStatus = 1ull << 5, kQiWaitFence = 1ull << 6;
 // The queue: one page of 128-bit descriptors (IQA.QS = 0, DW = 0, 11.4.9.3).
 constexpr uint64_t kIqEntries = 4096 / 16;
 
-// The interrupt remapping table: one page of 128-bit entries, 2^(S+1) of
-// them with IRTA.S = 7 (11.4.10); IRTA.EIME (bit 11) 1 in x2APIC mode
+// The interrupt remapping table: 2^(S+1) 128-bit entries, contiguous, with
+// IRTA.S in 7..15 (256 to 65,536 entries, 11.4.10), sized once at boot from
+// the census (DmarIrtSize); IRTA.EIME (bit 11) 1 in x2APIC mode
 // (gX2apic, x64.h), else 0. An entry for a remapped
 // interrupt (9.9), low quadword: P (bit 0), FPD (1) 0: faults recorded, DM
 // (2) 0: physical, RH (3) 0, TM (4) 0: edge, DLM (7:5) 000b: fixed, IM (15)
 // 0: remapped, the vector in 23:16, the destination APIC id in 47:40
 // (EIME 0: 8 bits) or 63:32 (EIME 1: 32 bits) (9.9). High quadword: SID (15:0), SQ (17:16) and SVT (19:18), 01b:
 // the request's requester id must equal SID in all 16 bits.
-constexpr uint64_t kIrteEntries = 256, kIrtaSize = 7, kIrtaEime = 1ull << 11;
+constexpr uint64_t kIrtaSizeMin = 7, kIrtaSizeMax = 15, kIrtaEime = 1ull << 11;
+constexpr uint64_t kIrteEntriesMax = uint64_t{2} << kIrtaSizeMax;  // 65,536
 constexpr uint64_t kIrtePresent = 1;
 constexpr uint64_t kIrteSvtExact = 1ull << 18;
 // Interrupt-remapping fault reasons (Table 13, 5.1.4.1): 20h-28h. For them
@@ -233,6 +235,7 @@ struct Unit {
   // present).
   uint64_t* irt = nullptr;
   uint64_t irt_next = 0;
+  uint64_t irt_entries = 0;  // its size once on: 2^(IRTA.S + 1)
   // Its invalidation queue once on (EnableQueue), else null: register-based
   // invalidation.
   InvalidationQueue* iq = nullptr;
@@ -739,6 +742,14 @@ uint64_t HandedUnits() {
   return n;
 }
 
+// The entries the boot asked for (DmarIrtSize), and IRTA.S for them.
+uint64_t gIrtNeed = 0;
+uint64_t IrtaSize() {
+  uint64_t s = kIrtaSizeMin;
+  while ((uint64_t{2} << s) < gIrtNeed) ++s;
+  return s;
+}
+
 // Why interrupt remapping cannot be turned on in u for f, or null if it
 // can (dmar_x64.h).
 const char* IrqRemapRefusal(const Unit& u, const PciFunctionId* f) {
@@ -759,6 +770,7 @@ const char* IrqRemapRefusal(const Unit& u, const PciFunctionId* f) {
   if (f != nullptr && BehindConventionalBridge(*f)) {
     return "the function is behind a conventional or PCI Express-to-PCI bridge";
   }
+  if (gIrtNeed > kIrteEntriesMax) return "the boot needs more interrupt remapping entries than 65536 (IRTA.S 15)";
   return nullptr;
 }
 
@@ -776,9 +788,12 @@ void EnableInterruptRemapping(Unit& u) {
   // EIME follows gX2apic, which ApicModeInit (stub_x64.cc) must have set
   // from EXTD before this runs.
   if (gX2apic != ((rdmsr(kApicBaseMsr) & kApicExtd) != 0)) PANIC("dmar: the APIC mode is not known yet");
-  u.irt = reinterpret_cast<uint64_t*>(AllocatePages(1));
+  // IrqRemapRefusal refused a need above kIrteEntriesMax.
+  const uint64_t size = IrtaSize();
+  u.irt_entries = uint64_t{2} << size;
+  u.irt = reinterpret_cast<uint64_t*>(AllocatePages(u.irt_entries * 16 / 4096));  // zeroed: none present
   Publish(u, reinterpret_cast<uint64_t>(u.irt));
-  Write64(u, kIrtaReg, reinterpret_cast<uint64_t>(u.irt) | (gX2apic ? kIrtaEime : 0) | kIrtaSize);
+  Write64(u, kIrtaReg, reinterpret_cast<uint64_t>(u.irt) | (gX2apic ? kIrtaEime : 0) | size);
   Command(u, kSetIrtp, true, "set interrupt remap table pointer");
   const uint64_t d[1][2] = {{kQiIec, 0}};
   Submit(u, d, "global interrupt entry cache invalidation");
@@ -786,7 +801,9 @@ void EnableInterruptRemapping(Unit& u) {
   Command(u, kInterruptRemapping, true, "interrupt remapping on");
   DisplayString("irq remap: on: table at ");
   DisplayUint64(reinterpret_cast<uint64_t>(u.irt));
-  DisplayString(", 256 entries, none present; compatibility format blocked (CFIS 0); ");
+  DisplayString(", ");
+  DisplayUint64(u.irt_entries);
+  DisplayString(" entries, none present; compatibility format blocked (CFIS 0); ");
   DisplayString(gX2apic ? "x2APIC destinations (EIME 1)\n" : "xAPIC destinations (EIME 0)\n");
 }
 
@@ -1841,9 +1858,9 @@ DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32
   uint64_t free = u.irt_next;
 #else
   uint64_t free = 0;
-  while (free < kIrteEntries && (LoadEntry(&u.irt[2 * free]) & kIrtePresent) != 0) ++free;
+  while (free < u.irt_entries && (LoadEntry(&u.irt[2 * free]) & kIrtePresent) != 0) ++free;
 #endif
-  if (free == kIrteEntries) {
+  if (free == u.irt_entries) {
 #if KRAKEN_IR_TABLE_NEG == 2
     DisplayString("dmar: the interrupt remapping table is full\n");
     halt_forever();
@@ -1852,8 +1869,9 @@ DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32
     // the interrupt.
     DisplayString("dmar: refused: the interrupt remapping table of the unit covering ");
     DisplayFunction(f);
-    static_assert(kIrteEntries == 256, "the refusal's count");
-    DisplayString(" is full (256 entries present): no interrupt given\n");
+    DisplayString(" is full (");
+    DisplayUint64(u.irt_entries);
+    DisplayString(" entries present): no interrupt given\n");
     return {0, 0, false, 0, true};
   }
   if (free >= u.irt_next) u.irt_next = free + 1;
@@ -2264,7 +2282,7 @@ uint64_t PollDmarFaultsIfAny(const char* where) {
 #endif
 
 // At the file's end (dmar_x64.h).
-bool DmarRetargetInterrupt(const PciFunctionId& f, uint32_t handle, uint32_t apic_id) {
+bool DmarRetargetInterrupt(const PciFunctionId& f, uint32_t handle, uint32_t apic_id, uint8_t vector) {
   Unit* unit = UnitForQuiet(f);
   if (unit == nullptr || unit->irt == nullptr || handle >= unit->irt_next) return false;
   Unit& u = *unit;
@@ -2284,11 +2302,13 @@ bool DmarRetargetInterrupt(const PciFunctionId& f, uint32_t handle, uint32_t api
 #else
   const uint64_t dst = gX2apic ? uint64_t{apic_id} << 32 : uint64_t{apic_id} << 40;
 #endif
+  // The vector in 23:16: the new CPU's (a vector space per CPU, irq_x64.h).
   // The present entry rewritten whole in one aligned 16-byte store, then its
   // interrupt entry cache copy invalidated and the wait, after which every
   // interrupt the old entry sent is at least in its CPU's IRR (6.5.5).
   const uint64_t d[1][2] = {{kQiIec | kQiIecIndex | uint64_t{handle} << 32, 0}};
-  SubmitEntry(u, e, (lo & 0xFFFFFFFFull) | dst, hi, d, "interrupt entry cache invalidation (re-target)");
+  SubmitEntry(u, e, (lo & 0xFF00FFFFull) | uint64_t{vector} << 16 | dst, hi, d,
+              "interrupt entry cache invalidation (re-target)");
   return true;
 }
 
@@ -2330,8 +2350,8 @@ bool DmarReservedContains(const PciFunctionId& f, uint64_t lo, uint64_t hi, uint
 }
 #endif
 
-#if defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST
-// IR_TABLE_TEST=1 only (a test image): at the end of the file, so that no
+#if (defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST) || (defined(KRAKEN_IR_LINE_MOVE) && KRAKEN_IR_LINE_MOVE)
+// IR_TABLE_TEST and IR_LINE_MOVE only (test images): at the end of the file, so that no
 // line number above it moves.
 uint64_t DmarIrtesPresent(const PciFunctionId& f) {
   const Unit* u = UnitForQuiet(f);
@@ -2343,12 +2363,52 @@ uint64_t DmarIrtesPresent(const PciFunctionId& f) {
 
 bool DmarIrteRead(const PciFunctionId& f, uint32_t handle, uint64_t* lo, uint64_t* hi) {
   const Unit* u = UnitForQuiet(f);
-  if (u == nullptr || u->irt == nullptr || handle >= kIrteEntries) return false;
+  if (u == nullptr || u->irt == nullptr || handle >= u->irt_entries) return false;
   *lo = LoadEntry(&u->irt[2 * handle]);
   *hi = LoadEntry(&u->irt[2 * handle + 1]);
   return true;
 }
 #endif
+
+void DmarIrtSize(uint64_t need) {
+  if (gIrtNeed != 0) PANIC("dmar: DmarIrtSize: sized already");
+  gIrtNeed = need != 0 ? need : 1;
+}
+
+uint64_t DmarIrtEntries(const PciFunctionId& f) {
+  const Unit* u = UnitForQuiet(f);
+  return u != nullptr && u->irt != nullptr ? u->irt_entries : 0;
+}
+
+uint64_t DmarTestIrtes() {
+  uint64_t n = 0;
+#if defined(KRAKEN_IR_SELFTEST) && KRAKEN_IR_SELFTEST == 1
+  n += 2;  // ir_selftest_x64.cc: entries 0 and 1 (the handed-out function's and edu's)
+#elif defined(KRAKEN_IR_SELFTEST) && KRAKEN_IR_SELFTEST == 2
+  n += 1;  // ir_forge_x64.cc: the forger's own entry
+#elif defined(KRAKEN_IR_SELFTEST) && KRAKEN_IR_SELFTEST == 3
+  n += 1;  // ir_selftest_x64.cc: edu's entry under a blocking unit
+#endif
+#if defined(KRAKEN_IR_TO_AP) && KRAKEN_IR_TO_AP
+  n += 1;  // ir_selftest_x64.cc: entry 2
+#endif
+#if defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST
+  n += 1;  // ir_selftest_x64.cc: churn's one at a time (full fills the table to its refusal)
+#endif
+#if defined(KRAKEN_IR_LINE_MOVE) && KRAKEN_IR_LINE_MOVE
+  n += 1;  // ir_selftest_x64.cc: the line move row's entry
+#endif
+#if defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST == 2
+  n += kIrTableBigNeed;  // IR_TABLE_TEST=2: a need above 256, so the table is sized past one IRTA.S step
+#endif
+#if defined(KRAKEN_BOARD_GFX_FLIP) && KRAKEN_BOARD_GFX_FLIP
+  n += 1;  // gfx_flip_x64.cc: the GPU's entry
+#endif
+#if defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST && defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+  n += 1;  // devmem_selftest_x64.cc: B's entry
+#endif
+  return n;
+}
 
 // BOARD_INV_TIME=1 only (a board check image): at the end of the file, so
 // that no line number above it, which PANIC prints, moves in an image built

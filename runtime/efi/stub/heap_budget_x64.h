@@ -118,6 +118,11 @@ void HeapBudgetNoteGroup(uint64_t base, uint64_t bytes);
    record (once: a second credit, or one with no record, is a PANIC) and
    credits the bytes back to the owner's word (LOCK XADD). The bytes. */
 uint64_t HeapBudgetCreditGroup(uint64_t base);
+/* Any CPU (LOS=1, a large object's release, after HeapLosRelease unmapped it): bytes credited back to
+   CPU cpu's word, the one its HeapCpuLos charged (LOCK XADD), as a group's credit is after its release. */
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+void HeapBudgetCreditBytes(uint32_t cpu, uint64_t bytes);
+#endif
 
 /* HEAP_BUDGET_MIX=1 (HEAP_SELFTEST, a test build): the odd CPUs join the queue
    at once, while the even CPUs keep their optimistic rounds and still stop

@@ -13,14 +13,14 @@ set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); LD_SCRIPT=$D/../../../../Scc/Test/rtl/board/raw.ld
 echo "40b9cd3c8dae028936045b94bd8f8a19  $LD_SCRIPT" | md5sum -c --quiet - ||
   { echo "$0: $LD_SCRIPT is not the pinned link script" >&2; exit 1; }
-UNITS="lvbloop2k lvbloop cas_ptr spawni spawnalloc spawn4 retake retain big4g neg4g neg4gt lvbbig lvbbigt lf64q lf64h lf64t lf1kq lf1kh lf1kt tideq casflip casx2"
+UNITS="lvbloop2k lvbloop cas_ptr spawni spawnalloc spawn4 retake retain big4g neg4g neg4gt lvbbig lvbbigt lf64q lf64h lf64t lf1kq lf1kh lf1kt tideq casflip casx2 tidcur hello stackw"
 # Product units (SCCKABV1, `--host raw --gc lvb`): every kernel runs them. The others are test units (SCCKABT1,
 # `--lvb-raw-test`), which only a kernel built with LVB_RAW_TEST=1 runs.
-PRODUCT=" cas_ptr tideq casflip casx2 "
+PRODUCT=" cas_ptr tideq casflip casx2 tidcur spawnalloc spawn4 retake lf64q lf64h lf64t lf1kq lf1kh lf1kt hello stackw "
 SRC_lvbloop2k=lvbloop2k.w; SRC_lvbloop=lvbloop.w; SRC_cas_ptr=cas_ptr.w; SRC_spawni=spawni.w; SRC_spawnalloc=spawnalloc.w; SRC_spawn4=spawn4.w; SRC_retake=retake.w; SRC_retain=retain.w
 SRC_big4g=big4g.w; SRC_neg4g=neg4g.w; SRC_neg4gt=neg4gt.w; SRC_lvbbig=lvbbig.w; SRC_lvbbigt=lvbbigt.w
 SRC_lf64q=lf64q.w; SRC_lf64h=lf64h.w; SRC_lf64t=lf64t.w; SRC_lf1kq=lf1kq.w; SRC_lf1kh=lf1kh.w; SRC_lf1kt=lf1kt.w
-SRC_tideq=tideq.w; SRC_casflip=casflip.w; SRC_casx2=casx2.w
+SRC_tideq=tideq.w; SRC_casflip=casflip.w; SRC_casx2=casx2.w; SRC_tidcur=tidcur.w; SRC_hello=hello.w; SRC_stackw=stackw.w
 form() { case "$PRODUCT" in *" $1 "*) echo "--host raw --gc lvb" ;; *) echo "--host raw --gc lvb --lvb-raw-test" ;; esac; }
 link() { (cd "$1" && as -o raw.o raw.s && ld -static -T "$LD_SCRIPT" -z max-page-size=65536 -z noexecstack -o raw raw.o && rm -f raw.o); }
 CHECK=0; if [ "${1:-}" = --check ]; then CHECK=1; shift; fi
@@ -36,7 +36,7 @@ if [ $CHECK = 1 ]; then
     cmp -s "$W"/raw "$C"/raw && echo "same     $u raw (relinked)" || { echo "differs  $u raw (relinked; toolchain drift?)"; bad=1; }
     s=SRC_$u
     if [ -n "${SCC:-}" ] && [ -n "${!s:-}" ]; then
-      (cd "$W" && "$SCC" $(form "$u") -o recompiled.s "$C/${!s}" && cmp -s recompiled.s raw.s) && echo "same     $u raw.s (recompiled)" || { echo "differs  $u raw.s (recompiled)"; bad=1; }
+      (cd "$W" && "$SCC" $(form "$u") -o recompiled.s "$C/${!s}" && cmp -s recompiled.s "$C/"raw.s) && echo "same     $u raw.s (recompiled)" || { echo "differs  $u raw.s (recompiled)"; bad=1; }
     fi
   done
   [ $bad = 0 ] && echo "mk.sh: check ok" || { echo "mk.sh: check FAILED"; exit 1; }

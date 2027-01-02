@@ -3,6 +3,7 @@
 #include "line_selftest_x64.h"
 
 #include "debug.h"
+#include "line_cap_selftest_x64.h"
 #include "x64.h"
 
 #if !defined(KRAKEN_LINE_SELFTEST)
@@ -41,6 +42,7 @@ void LineSelfTestSetup(uint32_t bsp_index) {
 void LineSelfTestTick(volatile uint32_t* lapic) {
   uint64_t left = OrdLoad64(&gKickTicks);
   if (left != 0 && Xadd64(&gKickTicks, ~0ULL) == 1) {
+    if (gTestLine->owner != ThisCpuIndex()) PANIC("line selftest: a kick off the line's CPU");
     gApic.ipi(lapic, 0, static_cast<uint32_t>(gTestLine->vector) | (1u << 14) | (1u << 18));
   }
 }
@@ -104,6 +106,7 @@ KRAKEN_SCC_ABI void LineSelfTestMain(SccTcb* self, const SccStartBlock*) {
 
   // The handler interrupting thread code.
   auto lapic = reinterpret_cast<volatile uint32_t*>(readgsqword(offsetof(Cpu, lapic)));
+  if (s->owner != ThisCpuIndex()) PANIC("line selftest: a self-IPI off the line's CPU");
   uint64_t mask = LineTestBusy(&env1, &lapic[kLapicInterruptCommand0],
                                static_cast<uint32_t>(s->vector) | (1u << 14) | (1u << 18),
                                gX2apic ? 1u : 0u);
@@ -128,7 +131,7 @@ KRAKEN_SCC_ABI void LineSelfTestMain(SccTcb* self, const SccStartBlock*) {
   Check(old.code == code && old.env == reinterpret_cast<uint64_t>(&env1),
         "rebind 2 returns the closure rebind 1 bound");
   Check(env2.runs == 1 && env1.runs == 3, "rebind 2 ran the new closure once");
-  park(); KRAKEN_LINE_PLACE_RUN(s, &env2)
+  park(); KRAKEN_LINE_PLACE_RUN(s, &env2) KRAKEN_LINE_CAP_RUN()
 
   DisplayString("line selftest: done, failures ");
   DisplayUint64(gFailures);
@@ -213,6 +216,7 @@ void PlaceAp() {
   (void)SccRtRebind(reinterpret_cast<uint64_t>(gPlaceSlot), gPlaceSlot->line,
                     reinterpret_cast<uint64_t>(&LineTestHandler), reinterpret_cast<uint64_t>(&gBusyEnv));
   volatile uint32_t* const lapic = gCpus[ThisCpuIndex()].lapic;  // this CPU's record's field, typed
+  if (gPlaceSlot->owner != ThisCpuIndex()) PANIC("line selftest: a self-IPI off the line's CPU");
   const uint64_t mask = LineTestBusy(&gBusyEnv, &lapic[kLapicInterruptCommand0],
                                      static_cast<uint32_t>(gPlaceSlot->vector) | (1u << 14) | (1u << 18),
                                      gX2apic ? 1u : 0u);

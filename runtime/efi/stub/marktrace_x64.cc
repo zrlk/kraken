@@ -6,12 +6,29 @@
 
 #include "debug.h"        // PANIC
 #include "heap_x64.h"     // HeapSBase, HeapMappedBytes
-#include "mark_x64.h"     // KRAKEN_MARK_HEAL_FIELD
+#include "mark_x64.h"     // KRAKEN_MARK_HEAL_FIELD, MarkYoung
 #include "marker_x64.h"   // MarkBit, MarkCharge, MarkTest
 #include "ord_x64.h"      // SpinAcquireIrq32, SpinReleaseIrq32, OrdLoad64, OrdStore32, Xadd64, CasTry32, IrqSaveCli
 #include "windows_x64.h"  // kColourMask
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+#include "los_geom_x64.h"  // LosHolds, LosSlotOfAddr, LosFirstOfSlot
+#endif
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 #include "marker_dom_x64.h"  // MarkDomTraceWord, MarkDomCharge: pairs classified before they are followed
+#endif
+
+// LOS_NEG=rescan_skips_l and LOS_NEG=l_push_lost both lose the first push of an L object, as on a full queue;
+// rescan_skips_l also leaves L out of Rescan, l_push_lost keeps Rescan whole (the repair, shown on that loss).
+#if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && \
+    ((defined(KRAKEN_LOS_NEG_rescan_skips_l) && KRAKEN_LOS_NEG_rescan_skips_l) || \
+     (defined(KRAKEN_LOS_NEG_l_push_lost) && KRAKEN_LOS_NEG_l_push_lost))
+#define KRAKEN_LOS_LOSE_L_PUSH 1
+uint64_t PhaseGenLoad();  // phase_x64.cc: gPhaseGen (GC_MARKER_TEST=2, PHASE_HS: GC_RECLAIM's image, which these need)
+#if defined(KRAKEN_LOS_NEG_rescan_skips_l) && KRAKEN_LOS_NEG_rescan_skips_l
+constexpr const char* kLostPushLine = "los: neg rescan_skips_l: lost push at ";
+#else
+constexpr const char* kLostPushLine = "los: neg l_push_lost: lost push at ";
+#endif
 #endif
 
 namespace {
@@ -44,6 +61,7 @@ uint32_t gDrainOwner = 0;  // 0 free, 1 a drainer runs (CasTry32)
 uint64_t gSkipped, gNotHeap, gRefAlign, gRefHeader, gRefExtent, gRefMark;
 uint64_t gQueued, gOld, gOverflows, gRescans, gScanned, gTraceWords;
 uint64_t gLateMarked;  // marked after the term: not pushed (nobody drains), counted
+uint64_t gYoung, gYoungBytes;  // kTraceYoung: young objects not marked, and their bytes
 // A lost push's repair: an empty Pop that clears gOverflow owes one Rescan (gRescanOwed), the Rescan pays it,
 // and the term adds what is still owed, and an overflow still set, to gOverflowUnrepaired (the reclaim gate's
 // word 4). Only the drainer's thread moves gRescanOwed: Pop and Rescan are MarkDrain's, and MarkDrain is
@@ -64,7 +82,14 @@ bool Push(uint64_t b) {
     Xadd64(&gLateMarked, 1);
     return false;
   }
-  if (gQueueTop == kMarkQueueEntries) {
+#if defined(KRAKEN_LOS_LOSE_L_PUSH)
+  static uint64_t lost_l = 0;  // the first push of an L object is lost, as on a full queue
+  const bool lose = LosHolds(b) && lost_l == 0;
+  if (lose) lost_l = 1;  // under gQueueLock
+#else
+  const bool lose = false;
+#endif
+  if (gQueueTop == kMarkQueueEntries || lose) {
     gOverflow = true;
     Xadd64(&gOverflows, 1);
   } else {
@@ -75,6 +100,15 @@ bool Push(uint64_t b) {
 #endif
   }
   SpinReleaseIrq32(&gQueueLock, fl);
+#if defined(KRAKEN_LOS_LOSE_L_PUSH)
+  if (lose) {  // the loss named (after the lock), so a row tells "lost" from "never lost" and sees its generation
+    DisplayString(kLostPushLine);
+    DisplayUint64(b);
+    DisplayString(" gen ");
+    DisplayUint64(PhaseGenLoad());
+    DisplayString("\n");
+  }
+#endif
   return true;
 }
 
@@ -127,7 +161,8 @@ void Scan(uint64_t b) {
   }
 }
 
-// Every marked object scanned again (after a lost push): MarkTest over S.
+// Every marked object scanned again (after a lost push): MarkTest over S, then (LOS=1) every marked L
+// slot's object, its header the slot's recorded one (HeapLosHeaderOf).
 void Rescan() {
   Xadd64(&gRescans, 1);
   const uint64_t s = HeapSBase(), bytes = HeapMappedBytes();
@@ -138,6 +173,20 @@ void Rescan() {
     if (MarkTest(hdr)) Scan(hdr + 8);
 #endif
   }
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK && \
+    !(defined(KRAKEN_LOS_NEG_rescan_skips_l) && KRAKEN_LOS_NEG_rescan_skips_l)  // LOS_NEG=rescan_skips_l: S only
+  for (uint64_t l = 0; l < kLosSlots; ++l) {
+    unsigned j = 0;
+    const uint64_t first = LosFirstOfSlot(l, &j);
+    const uint64_t hdr = HeapLosHeaderOf(first);
+    if (hdr == 0 || !MarkTest(hdr)) continue;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    Scan(hdr + 8, 0);
+#else
+    Scan(hdr + 8);
+#endif
+  }
+#endif
   if (OrdLoad64(&gRescanOwed) != 0) Xadd64(&gRescanOwed, ~uint64_t{0});
 }
 
@@ -154,8 +203,30 @@ TraceResult Check(uint64_t v, uint64_t* bp, uint64_t* lo, uint64_t* hi) {
     if (kCounted) Xadd64(&gSkipped, 1);
     return kTraceSkip;
   }
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+  if (LosHolds(b)) {  // a large object: its exact base only (a Live slot whose recorded header is b - 8)
+    const uint64_t hl = b % 8 == 0 ? HeapLosHeaderOf(b - 8) : 0;
+    if (hl != b - 8) {  // an interior word, a dead slot, or no slot: refused as an S word with no header is
+      if (kCounted) Xadd64(&gRefHeader, 1);
+      return kTraceRefused;
+    }
+    const uint64_t h = OrdLoad64(reinterpret_cast<const uint64_t*>(b - 8));
+    const uint64_t n = (h >> kHeaderNShift) & kHeaderField14, m = (h >> kHeaderMShift) & kHeaderField14;
+    const uint64_t len = (h >> kHeaderLenShift) & kHeaderField28;
+    unsigned j = 0;
+    uint64_t first = 0;
+    LosSlotOfAddr(b - 8, &j, &first);
+    const uint64_t below = 8 + 8 * len * m, above = 8 * len * n;  // < 2^46 each: no wrap
+    if (!IsHeader(h) || below > b - first || above > first + (uint64_t{1} << (21 + j)) - b) {
+      if (kCounted) Xadd64(&gRefExtent, 1);
+      return kTraceRefused;
+    }
+    *bp = b, *lo = b - below, *hi = b + above;
+    return kTraceQueued;
+  }
+#endif
   const uint64_t s = HeapSBase(), bytes = HeapMappedBytes();
-  if (b < s || b - s > bytes) {  // b == S's end: an object with no scalar words may end there
+  if (b < s || b - s > bytes) { KRAKEN_MARK_HANDLE_CHECK(v)  // b == S's end: an object with no scalar words may end there
     if (kCounted) Xadd64(&gNotHeap, 1);
     return kTraceNotHeap;
   }
@@ -193,15 +264,22 @@ bool PushCharged(uint64_t b, uint64_t lo, uint64_t hi, uint64_t rec) {
   return ok;
 }
 }  // namespace
-
-TraceResult MarkObject(uint64_t v) { return MarkObjectUnder(v, 0); }
-
-TraceResult MarkObjectUnder(uint64_t v, uint64_t rec) {
-#else
-TraceResult MarkObject(uint64_t v) {
 #endif
+
+namespace {
+// MarkObject(Under)'s body; kYoungTest false for MarkBirth's grey push only. MARKER_NEG=young_marked (20, a
+// test image) drops the young test everywhere: today's marking of young objects, the Y0 tooth.
+template <bool kYoungTest>
+TraceResult MarkOne(uint64_t v, [[maybe_unused]] uint64_t rec) {
   uint64_t b = 0, lo = 0, hi = 0;
-  if (const TraceResult r = Check(v, &b, &lo, &hi); r != kTraceQueued) return r;
+  if (const TraceResult r = Check(v, &b, &lo, &hi); r != kTraceQueued) { KRAKEN_MARK_HANDLE_EDGE(v, r) return r; }
+#if !(defined(KRAKEN_MARKER_NEG) && KRAKEN_MARKER_NEG == 20)  // MARKER_NEG=young_marked: no young test
+  if (kYoungTest && MarkYoung(b - 8)) {  // before the bit: a young object is live by its TAMS (marktrace_x64.h)
+    Xadd64(&gYoung, 1);
+    Xadd64(&gYoungBytes, (hi - lo + 15) & ~uint64_t{15});
+    return kTraceYoung;
+  }
+#endif
   switch (MarkBit(b - 8, lo, hi)) {
     case kMarkNew:
       // Order required: the count before Push's lock, so a
@@ -220,6 +298,14 @@ TraceResult MarkObject(uint64_t v) {
       return kTraceRefused;
   }
 }
+}  // namespace
+
+TraceResult MarkObject(uint64_t v) { return MarkOne<true>(v, 0); }
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+TraceResult MarkObjectUnder(uint64_t v, uint64_t rec) { return MarkOne<true>(v, rec); }
+#endif
+
+TraceResult MarkObjectBirth(uint64_t v, uint64_t rec) { return MarkOne<false>(v, rec); }
 
 TraceResult MarkPeek(uint64_t v) {
   uint64_t b = 0, lo = 0, hi = 0;
@@ -317,5 +403,6 @@ TraceCounts TraceCountsOf() {
   return TraceCounts{OrdLoad64(&gSkipped),   OrdLoad64(&gNotHeap),   OrdLoad64(&gRefAlign), OrdLoad64(&gRefHeader),
                      OrdLoad64(&gRefExtent), OrdLoad64(&gRefMark),   OrdLoad64(&gQueued),   OrdLoad64(&gOld),
                      OrdLoad64(&gOverflows), OrdLoad64(&gRescans),   OrdLoad64(&gScanned),  OrdLoad64(&gTraceWords),
-                     OrdLoad64(&gLateMarked), OrdLoad64(&gOverflowUnrepaired)};
+                     OrdLoad64(&gLateMarked), OrdLoad64(&gOverflowUnrepaired), OrdLoad64(&gYoung),
+                     OrdLoad64(&gYoungBytes)};
 }

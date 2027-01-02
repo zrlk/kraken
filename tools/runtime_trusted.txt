@@ -13,6 +13,9 @@ runtime/efi/stub/entry.asm
 runtime/efi/stub/rseq_load_x64.cc
 runtime/efi/stub/rseq_x64.h
 runtime/efi/stub/gctab_x64.cc
+# The allocation fast path and its window table, whose shape the interrupt entries' exit for an
+# interrupted allocation depends on (one store, the commit, last; no argument register written).
+runtime/efi/stub/alloc_fast_x64.asm
 # A non-domain unit's fault entries and the list of the slots they fill (the reach check in
 # gctab_x64.cc requires exactly these words there).
 runtime/efi/stub/kabi_nodom_x64.cc

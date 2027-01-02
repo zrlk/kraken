@@ -35,7 +35,15 @@
  *   len*m would wrap below S's base, and whatever MarkBit refuses
  *   (header region holding no objects);
  * - otherwise MarkBit(b - 8, lo, hi): the one caller that wins (kMarkNew)
- *   queues b (kTraceQueued); a loser does nothing (kTraceOld).
+ *   queues b (kTraceQueued); a loser does nothing (kTraceOld);
+ * - but first, a young object (MarkYoung: allocated black after `h1c` this
+ *   cycle) is neither marked nor queued (kTraceYoung, counted with its bytes
+ *   as `young skipped`): it is live by its TAMS, and every reference stored
+ *   into it after its birth is marked or young (the walk before run and the
+ *   load barrier's heal), so its fields need no trace. Every push of a term
+ *   is then the first mark of an object that existed at `h1c`, which bounds
+ *   the termination rounds (marker_roots_x64.cc MarkFlipDone). A grey birth
+ *   (MarkBirth, before `h1c`) is pushed as before, without the young test.
  * Only the winner reads b's trace words, and only in MarkDrain.
  *
  * The queue: ONE work queue for all CPUs, kMarkQueueEntries
@@ -92,6 +100,8 @@ enum TraceResult : uint8_t {
   kTraceQueued = 4,   // this call marked it and queued it (or overflowed)
   kTraceLate = 5,     // this call marked it after the cycle's term: not queued (counted late_marked)
   kTraceUnmarked = 6, // MarkPeek and MarkPeekQuiet only: an object's base, not marked
+  kTraceHandle = 7,   // DOMAINS: a domain handle, a name edge for its record (MarkObject), never traced
+  kTraceYoung = 8,    // MarkObject(Under) only: young (MarkYoung), live by its TAMS: not marked, not queued (counted)
 };
 
 // A root or trace word v (any CPU; interrupts as the caller has them).
@@ -103,6 +113,9 @@ TraceResult MarkObject(uint64_t v);
 // MarkObject(v) is MarkObjectUnder(v, 0).
 TraceResult MarkObjectUnder(uint64_t v, uint64_t rec);
 #endif
+// MarkBirth's grey push (marker_colour_x64.cc): MarkObject(Under) without the young test (a grey birth is
+// placed before `h1c`; it is pushed as the colour rule requires). rec as MarkObjectUnder's (0 without DOMAINS).
+TraceResult MarkObjectBirth(uint64_t v, uint64_t rec);
 // Thread context, interrupts enabled only. Scans queued objects until the
 // queue is empty with no overflow (true), or returns false at once if another
 // thread is draining (retry, or rely on it).
@@ -130,6 +143,7 @@ struct TraceCounts {
   uint64_t queued, old, overflows, rescans, scanned, trace_words;
   uint64_t late_marked;
   uint64_t overflow_unrepaired;  // lost pushes a term closed over without their Rescan (marktrace_x64.cc)
+  uint64_t young, young_bytes;   // kTraceYoung results, and their objects' bytes ([lo, hi), 16-rounded)
 };
 TraceCounts TraceCountsOf();
 #if defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK  // a heal push's object a (its bit already set by the heal): charged and queued
@@ -137,6 +151,57 @@ bool MarkAdoptHealed(uint64_t a);  // for its scan, never re-marked. False if a 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 bool MarkAdoptHealedUnder(uint64_t a, uint64_t rec);  // the same, a's size charged to rec (the log entry's record; 0: none)
 #endif
+#endif
+
+/* DOMAINS: a domain handle is a trace word (domain_x64.h, DomHandleMint). Check returns kTraceHandle for it
+   in the outside-S branch, before its refusal (counted nowhere): a record frame is identity-mapped RAM
+   (FrameAlloc, below kUnitWindowBase) and S is in the bump allocator (from kLowerBumpStart, windows_x64.h),
+   so a handle is never in S and a heap reference pays no handle test. MarkObject/MarkObjectUnder then make its record's name
+   edge (marker_dom_x64.h). The heal's field and root recolours take it as they take a heap reference
+   (KRAKEN_HANDLE_FIELD_R/_VC, KRAKEN_STALE_HANDLE[_TCB]: a colour bit, not the generation's, on a handle
+   word), so no handle keeps a colour across the period of three. HANDLE_NEG (a test build, build.sh) reverts
+   one arm: walk_no_record_arm (2) skips a walked handle root, field_no_record_recolour (3) leaves a scanned
+   handle field's colour, tcb_no_record_arm (4) neither greys nor recolours a TCB word's handle. Without
+   DOMAINS every token is the plain one. KRAKEN_MARK_HEAL_RECORD_EDGES (marker_heal_x64.cc MarkHealReport) prints
+   the heal's record_edges (heal_x64.h HealCounts, DOMAINS only): the handles its Push met, each its record's edge. */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#define KRAKEN_MARK_HEAL_RECORD_EDGES() \
+  DisplayString(", record edges ");    \
+  DisplayUint64(HealCountsNow().record_edges);
+bool MarkDomIsHandle(uint64_t v);
+void MarkDomHandleEdge(uint64_t v);
+#define KRAKEN_MARK_HANDLE_CHECK(v) if (MarkDomIsHandle(v)) return kTraceHandle;
+#define KRAKEN_MARK_HANDLE_EDGE(v, r) if ((r) == kTraceHandle) MarkDomHandleEdge(v);
+#define KRAKEN_HANDLE_FIELD_VC(r, v) ((r) == kTraceHandle ? (v) & kColourMask : ColourOfRef(v))
+#define KRAKEN_STALE_HANDLE(v, c) \
+  ((((v) >> 47) == 0 && ((v) & kColourMask) != 0 && ((v) & kColourMask) != (c)) && MarkDomIsHandle(v))
+#if defined(KRAKEN_HANDLE_NEG) && KRAKEN_HANDLE_NEG == 3  // field_no_record_recolour
+#define KRAKEN_HANDLE_FIELD_R kTraceQueued
+#else
+#define KRAKEN_HANDLE_FIELD_R kTraceHandle
+#endif
+#if defined(KRAKEN_HANDLE_NEG) && KRAKEN_HANDLE_NEG == 2  // walk_no_record_arm
+#define KRAKEN_HANDLE_NEG_WALK_DROP(v) MarkDomIsHandle(v)
+#else
+#define KRAKEN_HANDLE_NEG_WALK_DROP(v) false
+#endif
+#if defined(KRAKEN_HANDLE_NEG) && KRAKEN_HANDLE_NEG == 4  // tcb_no_record_arm
+#define KRAKEN_HANDLE_NEG_TCB_DROP(v) MarkDomIsHandle(v)
+#define KRAKEN_STALE_HANDLE_TCB(v, c) false
+#else
+#define KRAKEN_HANDLE_NEG_TCB_DROP(v) false
+#define KRAKEN_STALE_HANDLE_TCB(v, c) KRAKEN_STALE_HANDLE(v, c)
+#endif
+#else
+#define KRAKEN_MARK_HEAL_RECORD_EDGES()
+#define KRAKEN_MARK_HANDLE_CHECK(v)
+#define KRAKEN_MARK_HANDLE_EDGE(v, r)
+#define KRAKEN_HANDLE_FIELD_VC(r, v) ColourOfRef(v)
+#define KRAKEN_STALE_HANDLE(v, c) false
+#define KRAKEN_HANDLE_FIELD_R kTraceQueued
+#define KRAKEN_HANDLE_NEG_WALK_DROP(v) false
+#define KRAKEN_HANDLE_NEG_TCB_DROP(v) false
+#define KRAKEN_STALE_HANDLE_TCB(v, c) false
 #endif
 
 #endif  // KRAKEN_EFI_MARKTRACE_X64_H_

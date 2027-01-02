@@ -351,27 +351,35 @@ wc_eqBit:
 	pushq %rbp
 	movq %rsp, %rbp
 .Lwc_eqBit.chk:
-	leaq -32(%rsp), %rax
+	leaq -48(%rsp), %rax
 	movq %fs:8, %r11
 	cmpq %r11, %rax
 	jb .Lwc_eqBit.stk
-	subq $32, %rsp
+	subq $48, %rsp
 	movq %rdi, -8(%rbp)
 	movq %rsi, -16(%rbp)
 	movq %rdx, -24(%rbp)
 .Lwc_eqBit.entry:
 	movq -8(%rbp), %rax
-	movq -16(%rbp), %rcx
+	movabsq $18446620928407240703, %rcx
+	andq %rcx, %rax
+	movq %rax, -32(%rbp)
+	movq -16(%rbp), %rax
+	movabsq $18446620928407240703, %rcx
+	andq %rcx, %rax
+	movq %rax, -40(%rbp)
+	movq -32(%rbp), %rax
+	movq -40(%rbp), %rcx
 	cmpq %rcx, %rax
-	je .Lwc_eqBit.then0
-	jmp .Lwc_eqBit.else1
-.Lwc_eqBit.then0:
+	je .Lwc_eqBit.then2
+	jmp .Lwc_eqBit.else3
+.Lwc_eqBit.then2:
 	movq -24(%rbp), %rax
 	movq %rbp, %rsp
 	popq %rbp
 .Lwc_eqBit.x0:
 	ret
-.Lwc_eqBit.else1:
+.Lwc_eqBit.else3:
 	movq $0, %rax
 	movq %rbp, %rsp
 	popq %rbp
@@ -384,7 +392,7 @@ wc_eqBit:
 	pushq %rcx
 	pushq %r8
 	pushq %r9
-	movl $32, %edi
+	movl $48, %edi
 	call scc_rt_morestack
 .Lwc_eqBit.x2:
 	popq %r9
@@ -741,11 +749,11 @@ wc_main:
 	pushq %rbp
 	movq %rsp, %rbp
 .Lwc_main.chk:
-	leaq -128(%rsp), %rax
+	leaq -160(%rsp), %rax
 	movq %fs:8, %r11
 	cmpq %r11, %rax
 	jb .Lwc_main.stk
-	subq $128, %rsp
+	subq $160, %rsp
 	movq %rdi, -8(%rbp)
 .Lwc_main.entry:
 	movq $4194311, %rdi
@@ -860,19 +868,15 @@ wc_main:
 	ud2
 .Lwc_main.spawned15:
 	movq -32(%rbp), %rax
-	movq -8(%rbp), %rcx
-	cmpq %rcx, %rax
-	je .Lwc_main.then16
-	jmp .Lwc_main.else17
-.Lwc_main.then16:
-	movq -80(%rbp), %rax
-	movq %rbp, %rsp
-	popq %rbp
-.Lwc_main.x14:
-	ret
-.Lwc_main.else17:
-	movq -96(%rbp), %rax
-	movq -8(%rbp), %rcx
+	movabsq $18446620928407240703, %rcx
+	andq %rcx, %rax
+	movq %rax, -120(%rbp)
+	movq -8(%rbp), %rax
+	movabsq $18446620928407240703, %rcx
+	andq %rcx, %rax
+	movq %rax, -128(%rbp)
+	movq -120(%rbp), %rax
+	movq -128(%rbp), %rcx
 	cmpq %rcx, %rax
 	je .Lwc_main.then18
 	jmp .Lwc_main.else19
@@ -880,16 +884,36 @@ wc_main:
 	movq -80(%rbp), %rax
 	movq %rbp, %rsp
 	popq %rbp
-.Lwc_main.x15:
+.Lwc_main.x14:
 	ret
 .Lwc_main.else19:
+	movq -96(%rbp), %rax
+	movabsq $18446620928407240703, %rcx
+	andq %rcx, %rax
+	movq %rax, -136(%rbp)
+	movq -8(%rbp), %rax
+	movabsq $18446620928407240703, %rcx
+	andq %rcx, %rax
+	movq %rax, -144(%rbp)
+	movq -136(%rbp), %rax
+	movq -144(%rbp), %rcx
+	cmpq %rcx, %rax
+	je .Lwc_main.then22
+	jmp .Lwc_main.else23
+.Lwc_main.then22:
+	movq -80(%rbp), %rax
+	movq %rbp, %rsp
+	popq %rbp
+.Lwc_main.x15:
+	ret
+.Lwc_main.else23:
 	movq -80(%rbp), %rax
 	movq $4, %rcx
 	addq %rcx, %rax
 	jb .Lwc_main.ovf
 .Lwc_main.x16:
-	movq %rax, -120(%rbp)
-	movq -120(%rbp), %rax
+	movq %rax, -152(%rbp)
+	movq -152(%rbp), %rax
 	movq %rbp, %rsp
 	popq %rbp
 .Lwc_main.x17:
@@ -905,7 +929,7 @@ wc_main:
 	pushq %rcx
 	pushq %r8
 	pushq %r9
-	movl $128, %edi
+	movl $160, %edi
 	call scc_rt_morestack
 .Lwc_main.x18:
 	popq %r9
@@ -933,7 +957,7 @@ scc_rt_morestack:
 .Lscc_rt_morestack.ret:
 	ret
 	.size scc_rt_morestack, .-scc_rt_morestack
-	.zero 63190
+	.zero 63040
 .Lgw0:
 	.quad scc_gc_desc - .
 scc_text_end:
@@ -1353,7 +1377,7 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad .Lwc_eqBit.then0 - scc_text_start
+	.quad .Lwc_eqBit.then2 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 10
@@ -1369,7 +1393,7 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad .Lwc_eqBit.else1 - scc_text_start
+	.quad .Lwc_eqBit.else3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 10
@@ -1977,7 +2001,7 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad .Lwc_main.then16 - scc_text_start
+	.quad .Lwc_main.then18 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 182
@@ -1993,7 +2017,7 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad .Lwc_main.else17 - scc_text_start
+	.quad .Lwc_main.else19 - scc_text_start
 	.quad 0
 	.quad 2
 	.quad 182
@@ -2001,7 +2025,7 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad .Lwc_main.then18 - scc_text_start
+	.quad .Lwc_main.then22 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 184
@@ -2017,7 +2041,7 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad .Lwc_main.else19 - scc_text_start
+	.quad .Lwc_main.else23 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 184
@@ -2302,10 +2326,10 @@ scc_gc_succs:
 	.quad .Lwc_eqBit.entry - scc_text_start
 	.quad 2
 	.quad 20
-	.quad .Lwc_eqBit.then0 - scc_text_start
+	.quad .Lwc_eqBit.then2 - scc_text_start
 	.quad 1
 	.quad 22
-	.quad .Lwc_eqBit.else1 - scc_text_start
+	.quad .Lwc_eqBit.else3 - scc_text_start
 	.quad 1
 	.quad 23
 	.quad .Lwc_eqBit.x2 - scc_text_start
@@ -2464,16 +2488,16 @@ scc_gc_succs:
 	.quad .Lwc_main.spawned15 - scc_text_start
 	.quad 2
 	.quad 83
-	.quad .Lwc_main.then16 - scc_text_start
-	.quad 1
-	.quad 85
-	.quad .Lwc_main.else17 - scc_text_start
-	.quad 2
-	.quad 86
 	.quad .Lwc_main.then18 - scc_text_start
 	.quad 1
-	.quad 88
+	.quad 85
 	.quad .Lwc_main.else19 - scc_text_start
+	.quad 2
+	.quad 86
+	.quad .Lwc_main.then22 - scc_text_start
+	.quad 1
+	.quad 88
+	.quad .Lwc_main.else23 - scc_text_start
 	.quad 1
 	.quad 89
 	.quad .Lwc_main.x16 - scc_text_start
@@ -2502,8 +2526,8 @@ scc_gc_succs:
 	.quad .Lwc_eqBit.chk - scc_text_start
 	.quad .Lwc_eqBit.x2 - scc_text_start
 	.quad .Lwc_eqBit.entry - scc_text_start
-	.quad .Lwc_eqBit.then0 - scc_text_start
-	.quad .Lwc_eqBit.else1 - scc_text_start
+	.quad .Lwc_eqBit.then2 - scc_text_start
+	.quad .Lwc_eqBit.else3 - scc_text_start
 	.quad .Lwc_eqBit.x0 - scc_text_start
 	.quad .Lwc_eqBit.x1 - scc_text_start
 	.quad .Lwc_eqBit.chk - scc_text_start
@@ -2565,11 +2589,11 @@ scc_gc_succs:
 	.quad .Lwc_main.spawnfail14 - scc_text_start
 	.quad .Lwc_main.spawned15 - scc_text_start
 	.quad .Lwc_main.x13 - scc_text_start
-	.quad .Lwc_main.then16 - scc_text_start
-	.quad .Lwc_main.else17 - scc_text_start
-	.quad .Lwc_main.x14 - scc_text_start
 	.quad .Lwc_main.then18 - scc_text_start
 	.quad .Lwc_main.else19 - scc_text_start
+	.quad .Lwc_main.x14 - scc_text_start
+	.quad .Lwc_main.then22 - scc_text_start
+	.quad .Lwc_main.else23 - scc_text_start
 	.quad .Lwc_main.x15 - scc_text_start
 	.quad .Lwc_main.x16 - scc_text_start
 	.quad .Lwc_main.x17 - scc_text_start

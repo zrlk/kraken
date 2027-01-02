@@ -9,7 +9,7 @@
  * - per CPU c, written by c only with interrupts masked: tams, tams_block,
  *   tams_gen. c is CLAMPED while tams_gen < gMarkClamp: its block's lim is
  *   held at cur, so SccRtAllocFast's room test sends every object to
- *   SccRtAlloc's Place (runtime.asm unchanged). A CPU that joins late is
+ *   SccRtAlloc's Place (alloc_fast_x64.asm unchanged). A CPU that joins late is
  *   clamped by the same test (its first object goes to Place anyway).
  * - Colour, fixed by Place's entry reads (interrupts masked to the push):
  *   clamped and gMarkDone >= gMarkClamp: black (TAMS recorded, clamp
@@ -27,7 +27,7 @@
 #include "debug.h"             // PANIC, DisplayString, DisplayUint64
 #include "heap_budget_x64.h"   // HeapBudgetEnd
 #include "heap_x64.h"          // HeapSBase, HeapMappedBytes, kBlockBytes
-#include "marktrace_x64.h"     // MarkObject
+#include "marktrace_x64.h"     // MarkObjectBirth
 #include "ord_x64.h"           // OrdLoad64, OrdStore64, Xadd64, Cas64, IrqRestore
 #include "thread_x64.h"        // CpuRound (KRAKEN_SMP_ROUNDS: PHASE_HS=1 builds it)
 #include "x64.h"               // Cpu, AllocBlock, gCpus, ThisCpuIndex, readgsqword, rdtsc, kMaxCpus
@@ -87,7 +87,7 @@ void TamsIfPending(ColourCpu& c, uint64_t k, bool from_round) {
   KRAKEN_MARK_NEG19_SKIP(from_round) OrdStore64(&c.tams_gen, k);  // the young test (any CPU) reads it
   Count(from_round ? &MarkColourCounts::tams_round : &MarkColourCounts::tams_place);
   // Clamp cleared: only on words within their bounds (else Place faults on them, as today).
-  if (start != 0 && start <= cur && cur <= held && held <= end) OrdStore64(&b->lim, held);
+  if (start != 0 && start <= cur && cur <= held && held <= end) AllocLimTams(b, held);
 }
 
 void ClampFn(void*) {
@@ -96,7 +96,7 @@ void ClampFn(void*) {
   // A CPU that answered a termination round is past every earlier cycle.
   if (c.term_seen != 0 && c.tams_gen + 1 < k) PANIC("marker: a CPU still clamped from an earlier cycle at round A");
   AllocBlock* b = Block();
-  OrdStore64(&b->lim, OrdLoad64(&b->cur));  // lim := cur: this CPU's own word (one writer)
+  AllocLimSet(b, OrdLoad64(&b->cur));  // lim := cur: this CPU's own word (one writer)
   Count(&MarkColourCounts::clamps);
 }
 
@@ -106,6 +106,7 @@ void RoundFn(void*) {
   const uint64_t k = OrdLoad64(&gMarkClamp); KRAKEN_MARK_CLAMP_LOST(Clamped(c, k))
   if (Clamped(c, k) && OrdLoad64(&gMarkDone) >= k) TamsIfPending(c, k, true);
   KRAKEN_MARK_HEAL_PLACE()  // the heal's own TAMS record (HealMarkPlace); empty here
+  KRAKEN_LINE_HEAL_CHAIN_NEG_ROUND()  // LINE_HEAL_CHAIN_NEG=1 only (mark_x64.h); empty here
   Count(&MarkColourCounts::round_calls);
 }
 
@@ -148,7 +149,7 @@ void MarkColourRound() {
 
 uint64_t MarkPlaceLim(AllocBlock* b, uint64_t start, uint64_t end, uint64_t cur) {
   ColourCpu& c = gC[ThisCpuIndex()];
-  const uint64_t raw = OrdLoad64(&b->lim);
+  const uint64_t raw = AllocLimHeap(b);
   c.grey_held = 0;
   const uint64_t k = OrdLoad64(&gMarkClamp);
   if (!Clamped(c, k)) return raw;
@@ -156,7 +157,7 @@ uint64_t MarkPlaceLim(AllocBlock* b, uint64_t start, uint64_t end, uint64_t cur)
   const uint64_t d = OrdLoad64(&gMarkDone);
   if (d >= k) {  // black: `h1c` seen
     TamsIfPending(c, k, false); KRAKEN_MARK_TAMS_GAP_COUNT()
-    return OrdLoad64(&b->lim);  // the held allowance's end (or the raw words, which then fault)
+    return AllocLimHeap(b);  // the held allowance's end (or the raw words, which then fault)
   }
   if (p >= k) {
     c.grey_held = 1;
@@ -171,7 +172,7 @@ uint64_t MarkPlaceLim(AllocBlock* b, uint64_t start, uint64_t end, uint64_t cur)
   if (start != 0 && start <= cur && cur <= held && held <= end && raw <= cur) {
 #endif
     if (raw != cur) Count(&MarkColourCounts::tolerated);
-    OrdStore64(&b->lim, cur);  // re-clamped
+    AllocLimSet(b, cur);  // re-clamped
     return held;               // :175's checks pass; :178's room is the held allowance
   }
   return raw;  // no block yet (its refill re-clamps), or broken words (Place returns 2)
@@ -183,7 +184,7 @@ void MarkReclamp(AllocBlock* b) {
   return;
 #endif
   const ColourCpu& c = gC[ThisCpuIndex()];
-  if (Clamped(c, OrdLoad64(&gMarkClamp))) OrdStore64(&b->lim, OrdLoad64(&b->cur));
+  if (Clamped(c, OrdLoad64(&gMarkClamp))) AllocLimSet(b, OrdLoad64(&b->cur));
 }
 
 void MarkNewGroup(uint64_t g, uint64_t bytes) {
@@ -205,10 +206,12 @@ void MarkBirth(uint64_t base, uint64_t fl) {
   ColourCpu& c = gC[ThisCpuIndex()];
   if (c.grey_held == 0) return;
   c.grey_held = 0;
+  // The header is stored: MarkObjectBirth accepts it (counted push, O-a). No young test: the colour rule
+  // pushes a grey birth (its Place read the clamp before `h1c`) whatever a young table says of it.
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-  MarkObjectUnder(base, MarkDomSelfRec());  // charged to the allocating thread's record (marker_dom_x64.h)
+  MarkObjectBirth(base, MarkDomSelfRec());  // charged to the allocating thread's record (marker_dom_x64.h)
 #else
-  MarkObject(base);  // the header is stored: MarkObject accepts it (counted push, O-a)
+  MarkObjectBirth(base, 0);
 #endif
   Count(&MarkColourCounts::grey_pushes);
   Max(&gN.max_grey_masked_ticks, rdtsc() - c.place_t0);

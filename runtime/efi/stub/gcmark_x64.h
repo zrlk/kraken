@@ -186,4 +186,57 @@ int SccGcDomFramePairs(Collection* c, SccGcRootIter* it);
 #define KRAKEN_GC_ROOTS_BEGIN(it, t, regs) SccGcRootsBegin(it, t, regs)
 #define KRAKEN_GC_FRAME_EVENT(r, c, it) if (r == kSccGcRootsFrame) continue;
 #endif
+/* GC_VERIFY_DOM_NEG=fp_skip_dead (1; a test build, the marker's image): the oracle's pair rule (AtDomPair,
+   gcmark_x64.cc: frame pairs, a never-run thread's pairs and a yield's result pairs) counts a dead unscoped
+   pair dead as before, then follows it as a live one, so the oracle reaches what the marker rightly leaves and
+   the audit must PANIC. */
+#if defined(KRAKEN_GC_VERIFY_DOM_NEG) && KRAKEN_GC_VERIFY_DOM_NEG == 1
+#define KRAKEN_GC_VERIFY_DOM_NEG1_RETURN
+#define KRAKEN_GC_VERIFY_DOM_NEG1_IF_SCOPED if (scoped)
+#else
+#define KRAKEN_GC_VERIFY_DOM_NEG1_RETURN return;
+#define KRAKEN_GC_VERIFY_DOM_NEG1_IF_SCOPED
+#endif
+/* The all-thread oracle's never-run threads and yield results (gcmark_x64.cc SccGcPeerRoots), each hook on
+   an existing line. With DOMAINS a never-run unit thread is walked strictly from its saved registers (its
+   entry at rip; frame pairs by SccGcDomFramePairs), a yielded thread's result pairs, listed by the call entry
+   at its return address, are classified strictly by the same rule (SccGcAtResults), and only the result words
+   no such pair names stay conservative (SccGcAtConsDom). Without DOMAINS the six spawn words and the three
+   results are conservative words. */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+struct SccTcb;
+void SccGcAtResults(Collection* c, const SccTcb* t);
+bool SccGcAtConsDom(const SccTcb* t);
+#define KRAKEN_GC_AT_RESULTS(c, t) SccGcAtResults(c, t);
+#define KRAKEN_GC_AT_CONS(t) \
+  if (SccGcAtConsDom(t)) continue;
+#if !defined(KRAKEN_GC_ALLTHREADS_NEG) || KRAKEN_GC_ALLTHREADS_NEG != 1
+#define KRAKEN_GC_AT_FULL(c, t, regs, n) \
+  ++n.walked;                            \
+  SccGcRegsFromTcb(t, &regs);            \
+  AtWalk(c, t, &regs);
+#else
+#define KRAKEN_GC_AT_FULL(c, t, regs, n) ++n.walked;
+#endif
+#else
+#define KRAKEN_GC_AT_RESULTS(c, t)
+#define KRAKEN_GC_AT_CONS(t)
+#define KRAKEN_GC_AT_FULL(c, t, regs, n) ++n.cons;
+#endif
+/* With DOMAINS a domain handle (domain_x64.h, DomIsHandleWord) is a trace word: colour1 wants exactly one colour bit
+   on it, as on a heap reference, and counts it in the heap bucket ("gcverify: colour1 FAIL: a domain handle
+   without exactly one colour bit: " otherwise); a root or trace word that is one is then done (a name edge, no
+   object). gcmark_x64.cc, at the end. */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+bool SccGcHandleWord(uint64_t w);
+#define KRAKEN_GC_HANDLE_ROOT(w) if (SccGcHandleWord(w)) continue;
+#define KRAKEN_GC_HANDLE_OR(w) || SccGcHandleWord(w)
+#define KRAKEN_GC_HANDLE_FAIL_TEXT(w) \
+  SccGcHandleWord(w) ? "gcverify: colour1 FAIL: a domain handle without exactly one colour bit: " :
+#else
+#define KRAKEN_GC_HANDLE_ROOT(w)
+#define KRAKEN_GC_HANDLE_OR(w)
+#define KRAKEN_GC_HANDLE_FAIL_TEXT(w)
+#endif
+
 #endif  // KRAKEN_EFI_GCMARK_X64_H_

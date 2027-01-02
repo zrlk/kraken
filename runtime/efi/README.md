@@ -11,8 +11,8 @@ The starting point for Kraken's raw runtime as a UEFI application on x86-64
 and AArch64. On x86-64 the stub exits boot services, sets up paging, its
 descriptor tables and the local APICs, sets up a modern virtio-net PCI
 function if there is one (its registers mapped uncached, nothing else done
-with it yet), starts the other CPUs, and runs scc's
-raw-host `hello1` (`Scc/Test/elf/hello1rawx64/hello1`, embedded in the image;
+with it yet), starts the other CPUs, and runs the
+`hello` unit (`runtime/efi/units/lvb/hello/raw`, hello1.w as a product unit, embedded in the image;
 `RAW_UNIT=` for `build.sh` embeds another raw unit) on one thread on the boot
 CPU, which prints `Hello, world` and halts. On AArch64 it prints its banner,
 exits boot services and halts.
@@ -73,6 +73,7 @@ that path.
 | `stub/x64_mmu.h`, `stub/x64_mmu.cc` | x86-64 paging: the page-table entry types, `GetRootPageTable`, `DisableWriteProtection` (`x64_mmu.cc` is built into the x64 image) |
 | `stub/entry.asm` | x64, NASM syntax: `EnterRuntime` (each CPU's switch to the stub's own descriptor tables and stack, enabling SSE, AVX and XSAVE, then `CpuEntryPoint`), the idle loop, the interrupt entry stubs, and `kraken_halt` (`cli`, then `hlt` / `jmp` back forever). AArch64 keeps an inline `msr daifset; wfi` loop (NASM has no AArch64 target) |
 | `stub/runtime.asm` | the x64 runtime's assembler routines (NASM syntax), the host side of scc's raw ABI with `runtime_x64.h` and `runtime_x64.cc`; assembled with `nasm -f win64` and linked into the x64 image like `entry.asm`. Its header notes the two calling conventions in play (Microsoft for the stub's C++, System V for raw units and `KRAKEN_SCC_ABI`). It holds `RuntimeEnterThread`, which loads a thread's saved state from its TCB and enters it |
+| `stub/alloc_fast_x64.asm` | x64, NASM syntax, a trusted file (`tools/runtime_trusted.txt`): `SccRtAllocFast`, scc_rt_alloc's usual case with no call, and `gAllocFastWin`, its window [.r, .s, .c) and exit, which the interrupt entries in `entry.asm` read. Its header states the window's shape those entries depend on (one store, the commit, last; no argument register written). Assembled with `nasm -f win64` like `runtime.asm`. |
 | `stub/ap_entry.asm` | startup code for the other CPUs (APs): flat binary at 0x8000, real mode to protected mode to long mode, then a jump to a kernel entry address it is given. `build.sh` assembles it with NASM `-f bin` and `stub_x64.cc` embeds it (`.incbin`) as `ApBootstrap`..`ApBootstrapEnd`; `SetupBootstrap` copies it to the bootstrap page (`gApBootstrapAddress`) and `WakeupAPs` starts the APs there |
 | `build.sh` | builds `.lake/efi/{x64,a64}/stub.efi` with clang + lld-link (PE32+, subsystem EFI application) and a FAT16 `esp.img` per ISA; the same sources and settings give byte-identical images, in any directory (nasm `--reproducible`, lld-link `/Brepro`, clang `-ffile-prefix-map`, `mkfs.fat --invariant` in `mkesp.py`) |
 | `generate_font.cc` | host tool: reads a GNU Unifont `.hex` font on standard input and writes the font tables (`build.sh` pipes in the gunzipped `stub/unifont_all-17.0.05.hex.gz`, giving `.lake/efi/font/offsets.bin` and `bits.bin`); the format is in its header comment |

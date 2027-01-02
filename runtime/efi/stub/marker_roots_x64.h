@@ -82,6 +82,24 @@
  *    the walk (a wake may move it from Blocked to Runnable, never to
  *    Running): anything else PANICs. Kernel-code threads are outside the
  *    phase protocol (PhaseSwitchOut, PhaseDispatch) and are not walked here.
+ *    So a kernel-code thread holds no unit heap reference across a point
+ *    where it can be interrupted while a cycle can run, except through a
+ *    kernel root (a line slot, a self-test's root table) or with the
+ *    allocation and the store that publishes it in one section with
+ *    interrupts masked (no round is answered inside it, so the object is
+ *    reached from walk 1 on or born grey or black). No barrier is on its
+ *    stores; a reference held only in its registers across a flip and then
+ *    stored into a scanned object is a marked -> unmarked edge. Direct
+ *    kernel-code callers of slot 0 (SccRtAlloc) are self-tests only:
+ *    dom_pub_selftest (Obj, LhObj: masked with their store in Keep and
+ *    LhObjInto; unkept in Garbage; held to a bind, not masked, for the line
+ *    rec env and the line heal test's PB and E: scalar or not yet reached
+ *    from a scanned object, so no cause F, and a bind after the second walk
+ *    is the line env gap the install heal closes), dom_k10,
+ *    dom_alloc, colour, alloc selftests and gcmark's GC_VERIFY_ALLCPU and
+ *    APFIRST jobs; gcmark's SccGcVerifyAlloc and thread_x64's WaitRetryAlloc
+ *    wrap slot 0 for whichever thread called it (the reclaim wait refuses
+ *    kernel code, WaitRefused).
  *    build.sh refuses GC_MARKER_TEST=2 with DOMAINS, so a claimed thread
  *    cannot be killed and reaped during its walk. After the walk the slot
  *    window is read again and what is still below gen is counted, not
@@ -95,10 +113,12 @@
  *    context, interrupts enabled.
  *    - Line closures' env (line_x64.h LineSlot::closure[1]): one 16-byte
  *      load (Load16, x64.h), as LineEntry reads it, WITHOUT the bind lock:
- *      rebind (line_x64.cc) tries that lock once with interrupts masked and
- *      ends the unit if it is held, so a marker holding it would make a
- *      legal rebind fault. The load sees the old or the new closure whole
- *      (rebind's one 16-byte store).
+ *      the binders spin on it or retry, so a marker holding it would delay
+ *      them, and correctness does not need it (every writer's locked
+ *      exchange, LineXchgClosure, and HealLineEnv after it). The
+ *      load sees the old or the new closure whole. A marked env of another
+ *      colour is then recoloured by one 16-byte CAS, never retried
+ *      (MarkHealLineEnv).
  *    - A never-run thread's spawn argument registers: in B (claimed by the
  *      same compare-exchange) or, if its first dispatch wins, in A. A new
  *      slot's ckpt starts at 0 (slot pages are fresh zeroed pages and slots
@@ -164,7 +184,8 @@ struct MarkRootCounts {
   uint64_t threads, stopped_claimed, stopped_lost, fresh_args, roots, routine_args, stack_addrs, derived_skipped,
       vectors_refused, walks_refused, regs_refused, line_envs, spawn_words, scan_waits, flips, max_masked_ticks,
       rewalks, pending_after, pending_new, in_morestack, yield_results, drains_busy,
-      max_term_rounds, late_checkpoints, late_roots;
+      max_term_rounds, late_checkpoints, late_roots,
+      line_env_first, line_env_root;  // DOMAINS: line envs first marked from the slots; charged to the root
 };
 MarkRootCounts MarkRootCountsOf();
 

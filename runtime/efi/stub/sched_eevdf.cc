@@ -290,7 +290,7 @@ bool RqCharge(RqQueue* q, uint64_t now) {
   RqNode* c = q->curr;
   uint64_t dt = now > q->now ? now - q->now : 0;
   q->now = now;
-  if (c == nullptr || dt == 0) return false; KRAKEN_RQ_TEST_SERVED(c, dt)
+  if (c == nullptr || dt == 0) return false; KRAKEN_RQ_TEST_SERVED(c, dt) KRAKEN_RQ_DT_CHARGE(c, dt)
   if (q->root != nullptr && dt > q->max_quantum) {
     q->max_quantum = dt;
     q->max_quantum_end = now;

@@ -53,7 +53,7 @@ uint64_t gDev = 0, gSlot = 0, gLine = 0, gCode = 0;
 uint8_t gCap = 0;
 LineSlot* gS = nullptr;
 // Whether the line's closure is (code, env), read in one 16-byte load
-// (Load16, ord_x64.asm), the access LineEntry and LineSwapClosure use.
+// (Load16, ord_x64.asm), the access LineEntry uses.
 bool ClosureIs(uint64_t code, uint64_t env) {
   uint64_t c, e;
   Load16(reinterpret_cast<uint64_t>(gS->closure), &c, &e);

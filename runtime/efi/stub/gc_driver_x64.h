@@ -65,6 +65,7 @@ constexpr bool kGcEmptyListTest = false;
 #define KRAKEN_GC_REFUSED_RAISE(place_refused)
 #define KRAKEN_GC_DRIVER_END(status)
 constexpr bool kGcEmptyListTest = false;  // reclaim_x64.cc's mark end, in GC_RECLAIM_TEST images
+constexpr bool kGcPermitHeldTest = false;  // LOS=1's large-object wait, in an image with no driver
 #endif
 
 #endif  // KRAKEN_EFI_GC_DRIVER_X64_H_

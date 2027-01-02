@@ -151,8 +151,8 @@ bool DomGcThreadsCycle(DomK7bResult* o) {
     }
   }
   // Every TCB's tier-2 stack-charge word, whatever the thread's state (a reaped thread keeps its
-  // word until the deferred free refunds it, and the refund comes before the clear:
-  // DomT2Refund), read after the state.
+  // word until its release moves the charge to the reservation's word, which comes before the clear:
+  // DomT2Moved; the free reservations' words are DomK7bChargeWords'), read after the state.
 #if KRAKEN_K7B != 3  // K7B=skip_t2: no TCB word taken
   for (uint64_t s = base; s < hi; s += kSlotStride) {
     SccTcb* t = reinterpret_cast<SccTcb*>(s + kTcbPrefix);

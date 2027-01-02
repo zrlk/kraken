@@ -356,7 +356,7 @@ struct Cpu {
   uint32_t lapic_id;
   /// This cpu's allocation block (stub_x64.cc, gAllocBlocks: one cache
   /// line per CPU, lower-half shared memory): its cur and lim are the one
-  /// cursor every allocator bumps (runtime.asm's fast path, SccRtAlloc).
+  /// cursor every allocator bumps (alloc_fast_x64.asm's fast path, SccRtAlloc).
   /// Later unit code bumps it too, so the kernel checks it against the
   /// bounds below before it trusts it (HeapBlockOk).
   struct AllocBlock* alloc_block;
@@ -373,14 +373,13 @@ struct Cpu {
   struct SccTcb* current;
   /// The spin locks this CPU's running code holds that were taken with
   /// interrupts enabled (the counted routines, smp_ord_x64.asm, change it
-  /// through %gs inside the routine). These two words held the FIFO run
-  /// queue's head and tail; their offsets, 80 and 88, are fixed
-  /// (smp_ord_x64.asm, static_asserts in smp_ord_x64.h).
+  /// through %gs inside the routine). Its offset, 80, is fixed
+  /// (smp_ord_x64.asm, static_asserts in smp_ord_x64.h); the word at 88 after
+  /// it is a zero word.
   int64_t lock_depth;
-  /// Threads homed on this CPU that another CPU unparked: a lock-free
-  /// stack of claimed requests, linked through SccTcb::remote_link, that
-  /// only this CPU takes.
-  struct SccTcb* wake_remote;
+  /// Zero. Kept so that no offset after it moves: the remote wake list
+  /// that was here (wake_remote) is on the remote line, below hand_remote.
+  uint64_t reserved88;
   /// Threads homed on this CPU and unparked here while blocked: a stack
   /// (LIFO), linked through SccTcb::wake_next, which this CPU's unparks
   /// push onto and its scheduler takes whole, interrupts masked.
@@ -440,10 +439,11 @@ struct Cpu {
   /// code not preemptable: in a routine or with interrupts masked (the
   /// reschedule flag set), or kernel code on the thread's stack (retried).
   uint64_t rq_switch_resched, rq_switch_retry;
-  /// smp_x64.cc. Per vector (0 the wake, 1 the call): the
-  /// pending word senders set and this CPU's handler clears, and counts:
-  /// sent from here, not sent from here (found pending), taken here.
-  uint64_t ipi_pending[2], ipi_sent[2], ipi_suppressed[2], ipi_taken[2];
+  /// smp_x64.cc. Per vector (0 the wake, 1 the call), counts: sent from
+  /// here, not sent from here (found pending), taken here. reserved_ipi is
+  /// zero: the pending words that were here are on the remote line, so
+  /// that no offset after them moves.
+  uint64_t reserved_ipi[2], ipi_sent[2], ipi_suppressed[2], ipi_taken[2];
   /// The calls waiting for this CPU's handler (a lock-free stack).
   struct SmpCall* call_head;
   /// The last round this CPU ran; nonzero once it is in the scheduler.
@@ -465,9 +465,19 @@ struct Cpu {
   /// Runnable threads handed to this CPU from another (a spawn placed
   /// here): a lock-free stack linked through SccTcb::wake_next, pushed by
   /// any CPU (HandPushRemote), taken whole only by this CPU, after its wake
-  /// IPI's pending word is cleared (IpiPendingClearThenTake2). A line of
-  /// its own: other CPUs write it.
+  /// IPI's pending word is cleared (IpiPendingClearThenTake2).
+  /// The remote line: hand_remote, wake_remote and ipi_pending are the words
+  /// other CPUs write at event rate (a spawn's hand-over, an unpark's push,
+  /// an IPI's pending exchange); no word this CPU writes for itself shares
+  /// the line (static_asserts in thread_x64.cc).
   alignas(64) struct SccTcb* hand_remote;
+  /// Threads homed on this CPU that another CPU unparked: a lock-free
+  /// stack of claimed requests, linked through SccTcb::remote_link, that
+  /// only this CPU takes.
+  struct SccTcb* wake_remote;
+  /// smp_x64.cc. Per vector (0 the wake, 1 the call): the pending word
+  /// senders set (SendIpi's exchange) and this CPU's handler clears.
+  uint64_t ipi_pending[2];
   /// 1 while this CPU is in its idle wait (its own OrdStore32 before the
   /// wait), 0 once it leaves it (its own store) or once a spawner took it
   /// (Xchg32 returned 1). Placement only: no wake depends on it. A line of
@@ -477,10 +487,30 @@ struct Cpu {
   /// (gTlbGen) this CPU flushed its TLB for; bit 63 set while it is in its
   /// idle wait. Written only by this CPU (the gates, the idle entry's BTS and
   /// exit's XCHG, ord_x64.asm/entry.asm/runtime.asm, TLB_SEEN); read by
-  /// TlbAllFlushedSince (smp_x64.cc) on any CPU. In idle's line's padding,
+  /// TlbAllFlushedSince and TlbFlushedRaise (smp_x64.cc) on any CPU. In idle's line's padding,
   /// so that no offset after it moves; the TLB_SELFTEST row checks its
   /// offset against TLB_SEEN.
   uint64_t tlb_seen;
+  /// TLB_NEG=off8's word (entry.asm, TLB_SEEN at 784): kept free.
+  uint64_t tlb_seen_off8;
+  /// The registry IrqDispatch reads for this CPU and the vector space it
+  /// belongs to (irq_x64.h, IrqSpace). Written at boot, before the CPU runs
+  /// (IrqSpacesInit, then IrqSpacesSplit); read on every interrupt, in a line every interrupt reads already
+  /// (tlb_seen). entry.asm's IRQ_TABLE (static_assert in irq_x64.cc).
+  struct IrqVector* irq_table;
+  struct IrqSpace* irq_space;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  /// DOMAINS (thread_x64.cc, Reap): set when a reap on this CPU took the live-thread count to 0
+  /// (the unit's end is due); acted on at this CPU's next pick (DomEndDue: SccRtExitProcess(0)).
+  /// Written and read only by this CPU, interrupts masked. In idle's line's padding (read at every
+  /// pick, on a line this CPU's interrupts and idle wait already touch), so that Cpu stays 1024 bytes.
+  uint64_t end_due;
+#endif
+  /// Rebinds from this CPU whose line stayed on its owner because this CPU
+  /// had no device vector free (line_x64.cc, LineRebindSmp; reported by
+  /// IrqPrintCounts when not 0). Written only by this CPU's threads (a
+  /// thread runs only on its home CPU). In idle's line's padding, as end_due.
+  uint64_t line_moves_full;
   /// A remote kill's kick (DOMAINS; thread_x64.cc, KillKicks): set to 1 by
   /// a killer (Xchg64) before its call IPI when this CPU runs a victim; read
   /// by this CPU's call vector after the IPI's pending word is cleared
@@ -498,12 +528,21 @@ struct Cpu {
   /// a pass is live (CR8 raised, the LVT timer on 0xF0); rseq_fb_l: the
   /// pass length in microseconds (2, doubled at each overrun up to 8).
   /// Counts: rewinds at interrupt entry, passes, overruns, passes skipped
-  /// (no one-shot timer mode), rewinds at a drive's #DB (want 0).
+  /// (no one-shot timer mode), rewinds at a drive's #DB (want 0). 992:
+  /// reserved for the CPU mask word (cpuword_r1's bad_mask, read by
+  /// restricted code at gs:992, IR.Cpu.badMask). Then: entries whose rip
+  /// was in the allocation routine's window [.s, .c) (SccRtAllocFast,
+  /// gAllocFastWin), each sent to the window's exit (no_kernel_window:
+  /// none is); kind-1 entries rewound (allocation blocks; RSEQ_NEG=no_kind1:
+  /// counted, none is); and, in test images (KRAKEN_RSEQ_ENTRIES), every
+  /// interrupt entry through RSEQ_REWIND (the report's rate).
   alignas(64) uint64_t rseq_fb_r;
   uint64_t rseq_fb_c, rseq_fb_n, rseq_fb_due, rseq_fb_t, rseq_fb_act, rseq_fb_l;
   uint64_t rseq_rewinds;
   alignas(64) uint64_t rseq_fb;
   uint64_t rseq_fb_overrun, rseq_fb_skipped, rseq_drive_hits;
+  uint64_t cpu_word_992;                          // reserved (see above)
+  uint64_t rseq_kwin, rseq_k1, rseq_entries;      // 1000-1016: the rest of the line
 #if KRAKEN_DRIVE_POLICY
   /// The drive (DRIVE_POLICY, build.sh; thread_x64.h, "The drive"), with
   /// interrupts masked on this CPU. Last, so that no offset above moves.
@@ -614,14 +653,18 @@ struct Cpu {
   uint64_t wd_p, wd_last, wd_q0, wd_j0, wd_disp0, wd_disp;
   TimerEntry wd_tick;
 #endif
-#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-  /// DOMAINS (thread_x64.cc, Reap): set when a reap on this CPU took the live-thread count to 0
-  /// (the unit's end is due); acted on at this CPU's next pick (DomEndDue: SccRtExitProcess(0)).
-  /// Written and read only by this CPU, interrupts masked. Last, so that no offset above moves.
-  uint64_t end_due;
-#endif
 };
 static_assert(offsetof(Cpu, index) == 36 && offsetof(Cpu, lapic_id) == 40, "the fields keep their offsets");
+static_assert(offsetof(Cpu, line_moves_full) / 64 == offsetof(Cpu, idle) / 64,
+              "end_due and line_moves_full sit in idle's line's padding: a word added at Cpu's end re-strides gCpus");
+#if !KRAKEN_DRIVE_POLICY && !(defined(KRAKEN_PHASE_HS) && KRAKEN_PHASE_HS)
+// The product configurations (the default and DOMAINS images) keep Cpu at 1024 bytes, so gCpus[index] is a
+// shift (InterruptStub, ThreadPreemptCheck); a word past 1024 would make it an imul at every such site with no
+// other sign. The DRIVE_POLICY and PHASE_HS test tails are larger by design and are not checked. The holes
+// (padding before each alignas(64) line) are listed by clang's -Xclang -fdump-record-layouts on this header.
+static_assert(sizeof(Cpu) == 1024,
+              "Cpu must stay 1024 bytes in product images: put a new word in a hole (-fdump-record-layouts)");
+#endif
 
 // The current CPU's dense index (Cpu::index).
 static inline uint32_t ThisCpuIndex() { return readgsdword(offsetof(Cpu, index)); }
@@ -631,6 +674,15 @@ static inline uint32_t ThisCpuIndex() { return readgsdword(offsetof(Cpu, index))
 // (OrdLoad64), one per joined CPU, at most kMaxCpus; for an allocator
 // before it re-binds a range retired with tag g (TlbRetire).
 bool TlbAllFlushedSince(uint64_t g);
+// Rule L's flushed-through word (smp_x64.cc): TlbAllFlushedSince(T) holds for every
+// T <= TlbFlushedThrough(), now and at every later time (it only grows). TlbFlushedRaise
+// loads the generation first, then walks the joined CPUs as TlbAllFlushedSince does, and
+// raises the word to the least generation a non-idle one has flushed for (at most the
+// generation loaded); it returns the word after. No lock; at most kMaxCpus loads and a
+// compare-and-swap per raise. For an allocator that tests a tag under its own lock: a
+// load and a compare there, the walk outside it.
+uint64_t TlbFlushedRaise();
+uint64_t TlbFlushedThrough();
 // Rule L's bound (smp_x64.cc): the wake interrupt (SendIpi(j, 0)) once to
 // each joined CPU j that is not idle (tlb_seen bit 63 clear) and has not
 // flushed for generation g (bits 0-62 < g); that interrupt's end gates

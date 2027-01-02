@@ -9,6 +9,9 @@
 #include "heap_x64.h"  // HeapSBase, HeapMappedBytes, HeapRegionState, kBlockBytes
 #include "ord_x64.h"   // OrdFetchOr64, OrdLoad64, Xadd64
 #include "x64_mmu.h"   // AllocatePages
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+#include "los_geom_x64.h"  // LosSlotOfAddr: an L header's slot
+#endif
 
 namespace {
 
@@ -65,6 +68,30 @@ void MarkBitmapBind(uint64_t* bits) {
   if (bits == nullptr) PANIC("marker: no bitmap to bind");
   gMarkBits = bits;  // MarkFlip only, before marking is on
 }
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+namespace {
+uint64_t* gMarkLBits = nullptr;  // generation g's L bitmap (HealMarkLosBitsOf), bound at each MarkFlip
+uint64_t gMarkedL = 0;
+// The L slot holding hdr with [lo, hi) inside it, with the L bitmap bound; else kLosSlots, counted in
+// gRefOutside as S's Valid counts a refusal (the reclaim gate's word), so no L refusal is silent.
+uint64_t LosSlotOk(uint64_t hdr, uint64_t lo, uint64_t hi) {
+  unsigned j = 0;
+  uint64_t first = 0;
+  const uint64_t s = LosSlotOfAddr(hdr, &j, &first);
+  if (s == kLosSlots || gMarkLBits == nullptr || hdr % 8 != 0 || lo > hdr || hi <= hdr || lo < first ||
+      hi - first > (uint64_t{1} << (21 + j))) {
+    Xadd64(&gRefOutside, 1);
+    return kLosSlots;
+  }
+  return s;
+}
+}  // namespace
+void MarkLosBitmapBind(uint64_t* bits) {
+  if (bits == nullptr) PANIC("marker: no L bitmap to bind");
+  gMarkLBits = bits;  // MarkFlip only, before marking is on
+}
+uint64_t MarkLosMarked() { return OrdLoad64(&gMarkedL); }
+#endif
 #endif
 // MarkBit's and MarkCharge's refusals (each counted).
 static bool Valid(uint64_t hdr, uint64_t lo, uint64_t hi) {
@@ -94,6 +121,19 @@ static void Charge(uint64_t lo, uint64_t hi) {
 }
 
 MarkResult MarkBit(uint64_t hdr, uint64_t lo, uint64_t hi) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+  if (LosHolds(hdr)) {  // an L header: its slot's bit (Check admitted only a Live slot's exact header)
+    const uint64_t s = LosSlotOk(hdr, lo, hi);
+    if (s == kLosSlots) return kMarkRefused;
+    const uint64_t bit = uint64_t{1} << (s % 64);
+    if (OrdFetchOr64(&gMarkLBits[s / 64], bit) & bit) {
+      Xadd64(&gAlready, 1);
+      return kMarkOld;
+    }
+    Xadd64(&gMarkedL, 1);
+    return kMarkNew;
+  }
+#endif
   if (!Valid(hdr, lo, hi)) return kMarkRefused;
   const uint64_t i = (hdr - gMarkBase) / 8;
   const uint64_t bit = uint64_t{1} << (i % 64);
@@ -107,6 +147,18 @@ MarkResult MarkBit(uint64_t hdr, uint64_t lo, uint64_t hi) {
 }
 
 MarkResult MarkCharge(uint64_t hdr, uint64_t lo, uint64_t hi) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+  if (LosHolds(hdr)) {  // an L header whose bit the heal set: charged once, no group's bytes
+    const uint64_t s = LosSlotOk(hdr, lo, hi);
+    if (s == kLosSlots) return kMarkRefused;
+    if (((OrdLoad64(&gMarkLBits[s / 64]) >> (s % 64)) & 1) == 0) {
+      Xadd64(&gChargeUnmarked, 1);
+      return kMarkRefused;
+    }
+    Xadd64(&gCharged, 1);
+    return kMarkOld;
+  }
+#endif
   if (!Valid(hdr, lo, hi)) return kMarkRefused;
   const uint64_t i = (hdr - gMarkBase) / 8;
   if (((OrdLoad64(&gMarkBits[i / 64]) >> (i % 64)) & 1) == 0) {
@@ -119,6 +171,14 @@ MarkResult MarkCharge(uint64_t hdr, uint64_t lo, uint64_t hi) {
 }
 
 bool MarkTest(uint64_t hdr) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS && defined(KRAKEN_HEAL_MARK) && KRAKEN_HEAL_MARK
+  if (LosHolds(hdr)) {
+    unsigned j = 0;
+    uint64_t first = 0;
+    const uint64_t s = LosSlotOfAddr(hdr, &j, &first);
+    return s != kLosSlots && gMarkLBits != nullptr && ((OrdLoad64(&gMarkLBits[s / 64]) >> (s % 64)) & 1) != 0;
+  }
+#endif
   if (gMarkBits == nullptr || hdr % 8 != 0 || hdr < gMarkBase || hdr - gMarkBase >= gMarkBytes) return false;
   const uint64_t i = (hdr - gMarkBase) / 8;
   return (OrdLoad64(&gMarkBits[i / 64]) >> (i % 64)) & 1;

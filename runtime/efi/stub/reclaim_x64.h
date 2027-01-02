@@ -65,9 +65,9 @@
  *   bases (the oracle's table), and no line during the run; the end report
  *   adds the driver's line (lists and groups released, armed lists refused
  *   for pair coverage or a held victim) and the heap's rescan counts.
- *   - In a DOMAINS image every armed list is refused and counted: the
- *     marker reads a dom unit's frame pairs, but no check in this image
- *     covers a release that depends on them (reclaim_x64.cc).
+ *   - A DOMAINS image releases as any other: the marker reads a dom unit's
+ *     frame pairs, and the closure-check lever's walk reads them too
+ *     (reclaim_x64.cc, kPairsCovered; closure_check_x64.h).
  *   - Under MARKER_DOM_HOLD every armed list is refused and counted (a held
  *     victim's objects are never marked), where the test build PANICs.
  *   - A never-run child (a unit thread Runnable with kSavedFull) has its six
@@ -114,5 +114,16 @@ void ReclaimReport();
 bool ReclaimDemand();
 // GC_RECLAIM=1: MarkFlipDone, on the flipper, after the heal's TAMS and h1c: every armed list released (above).
 void ReclaimRelease();
+
+// UnrunWords' count of one never-run unit thread's words (reclaim_x64.cc). With DOMAINS: the words its entry
+// declares (mark_x64.h, MarkTcbWords), a dead pair's target skipped as the marker's walk skips it
+// (ReclaimUnrunTcb, at the end of reclaim_x64.cc); without: its six argument words.
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+struct SccTcb;
+uint64_t ReclaimUnrunTcb(const SccTcb* t, const uint64_t (&w)[6]);
+#define KRAKEN_RECLAIM_UNRUN_COUNT(t, w, k) k += ReclaimUnrunTcb(t, w);
+#else
+#define KRAKEN_RECLAIM_UNRUN_COUNT(t, w, k) for (uint64_t v : w) k += UnrunOld(v) ? 1 : 0;
+#endif
 
 #endif  // KRAKEN_EFI_RECLAIM_X64_H_

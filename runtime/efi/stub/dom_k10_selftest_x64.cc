@@ -31,12 +31,14 @@
 #include "dom_k10_x64.h"
 #include "domain_x64.h"
 #include "heap_x64.h"  // kRunThreshold
+#include "ord_x64.h"  // IrqSaveCli, IrqRestore
 #include "runtime_x64.h"
 #include "stack_x64.h"  // kDomBuildMax
 #include "thread_x64.h"
 #include "windows_x64.h"  // kColourMask
 #include "x64.h"
 #include "x64_mmu.h"  // AllocatePages
+#include "zero_x64.h"  // ZeroNewBlock, ZeroRun: the refills with the zero wait
 
 extern uint64_t gTicksPerSecond;           // stub_x64.cc
 extern "C" uint64_t gSlotWindowBounds[2];  // runtime_x64.cc
@@ -283,7 +285,11 @@ void T6c(SccTcb* self) {
   g6cActIn = Load(&self->acting);
   g6cDepthIn = Depth(self);
   uint64_t a0 = Alloc0(gD6);
-  for (uint32_t i = 0; i < 10; ++i) Routine<AllocFn>(kSccRtAlloc)(1 | 7 << kHeaderNShift, 1, 4);
+  for (uint32_t i = 0; i < 10; ++i) {  // each made and dropped masked: this kernel-code thread holds none of them
+    const uint64_t fl = IrqSaveCli();
+    Routine<AllocFn>(kSccRtAlloc)(1 | 7 << kHeaderNShift, 1, 4);
+    IrqRestore(fl);
+  }
   g6eMine = DomKMine(self, 0x6e);
   g6cXd = DomKBuildExit(self, H(gD6), 0x6c1);
   g6dDelta = Alloc0(gD6) - a0;  // exit's repoint gave the allowance back
@@ -403,7 +409,7 @@ bool TestAlloc(uint64_t words, uint64_t k = 1) {
   uint64_t f;
   __asm__ volatile("pushfq; popq %0; cli" : "=r"(f)::"memory");
   AllocBlock* blk = reinterpret_cast<AllocBlock*>(readgsqword(offsetof(Cpu, alloc_block)));
-  bool room = bytes <= blk->lim - blk->cur || HeapCpuNewBlock(bytes);  // as SccRtAlloc's refill
+  bool room = bytes <= AllocLimHeap(blk) - blk->cur || ZeroNewBlock(bytes);  // as SccRtAlloc's refill
   bool ok = room && DomAllocCharge(h, k, bytes / 16);
   if (ok) blk->cur += bytes;
   if (f & 0x200) __asm__ volatile("sti" ::: "memory");

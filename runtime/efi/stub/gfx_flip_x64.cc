@@ -747,7 +747,7 @@ void GfxFlipSetup() {
     return;
   }
   MapDeviceRegisters(gFlip.aperture + (gFlip.g << 12), gFlip.aperture + (gFlip.g << 12) + 4096);
-  gFlip.vector = IrqAllocate(&FlipHandler, 0, "gfx");
+  gFlip.vector = IrqAllocate(0, &FlipHandler, 0, "gfx");
   SayHex("gb2: 00:02.0 id ", id, "");
   SayHex(", registers ", gFlip.bar0, "");
   SayHex(", aperture ", gFlip.aperture, "");

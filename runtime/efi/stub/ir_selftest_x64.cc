@@ -56,16 +56,39 @@ KRAKEN_SCC_ABI void Counted(uint64_t, uint64_t) {}  // IrqDispatch counts
 }  // namespace
 extern Cpu gCpus[kMaxCpus];     // stub_x64.cc
 extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
+#if defined(KRAKEN_IR_LINE_MOVE) && KRAKEN_IR_LINE_MOVE
+#define KRAKEN_IR_LINE_MOVE_ON 1
+void IrLineMoveSetup();  // at the file's end
+#define KRAKEN_IR_LINE_MOVE_SETUP() IrLineMoveSetup();
+#else
+#define KRAKEN_IR_LINE_MOVE_ON 0
+#define KRAKEN_IR_LINE_MOVE_SETUP()
+#endif
 namespace {
 // IR_TO_AP: the dense index + 1 of the CPU that took entry 2's interrupt.
 uint32_t gToApWhere = 0;
 KRAKEN_SCC_ABI void ToApTaken(uint64_t, uint64_t) {
   OrdStore32(&gToApWhere, ThisCpuIndex() + 1);
 }
+// The job's vectors, taken at set-up, before the APs start (the BSP then
+// writes every CPU's space, irq_x64.h; later each space's writer is its own
+// CPU, and the boot CPU waits for the job masked, answering no call): one in
+// the last CPU's space and one in CPU 1's (a vector means something only in
+// its CPU's space).
+uint32_t gIrApVector = 0, gIrApVectorHere = 0;
+#define KRAKEN_IR_TO_AP_VECTORS() \
+  gIrApVector = IrqAllocate(gCpuCount - 1, &ToApTaken, 0); gIrApVectorHere = IrqAllocate(1, &ToApTaken, 0);
+#else
+#define KRAKEN_IR_TO_AP_VECTORS()
+#define KRAKEN_IR_LINE_MOVE_SETUP()
 #endif
 
-uint64_t Count(uint32_t vector) {
-  return OrdLoad64(&gIrqVectors[vector].count);
+// The CPU the BSP-aimed vectors were taken on (their APIC id is its).
+uint32_t gIrCpu = 0;
+
+// Deliveries on vector in CPU cpu's registry.
+uint64_t Count(uint32_t cpu, uint32_t vector) {
+  return OrdLoad64(&IrqEntry(cpu, vector).count);
 }
 
 // edu's registers, each access one ord_x64.asm routine (a MOV of the
@@ -125,8 +148,8 @@ void ExpectFault(const char* what, uint64_t reason, uint64_t source, uint64_t in
   uint64_t hi = recorded ? r.records[faults_before][0] : 0;
   uint64_t lo = recorded ? r.records[faults_before][1] : 0;
   bool ok = recorded && ((hi >> 32) & 0xFF) == reason && (hi & 0xFFFF) == source &&
-            (lo >> 48) == index && (kBlocking || Count(gState.owner_vector) == owner_before) &&
-            Count(gState.edu_vector) == edu_before;
+            (lo >> 48) == index && (kBlocking || Count(gIrCpu, gState.owner_vector) == owner_before) &&
+            Count(gIrCpu, gState.edu_vector) == edu_before;
   Line(ok, what);
 }
 
@@ -160,7 +183,8 @@ void BlockingSetup() {
   uint32_t eax, ebx, ecx, edx;
   __cpuid(1, eax, ebx, ecx, edx);
   uint8_t apic = ebx >> 24;
-  gState.edu_vector = IrqAllocate(&Counted, 0);
+  gIrCpu = ThisCpuIndex();
+  gState.edu_vector = IrqAllocate(gIrCpu, &Counted, 0);
   gState.edu_msg = DmarRemapInterrupt(e, gState.edu_vector, apic);
   if (!gState.edu_msg.remapped || gState.edu_msg.handle != 0) {
     DisplayString(gState.edu_msg.refused ? "irq remap selftest: entry 0 not given (refused: the table is full)\n"
@@ -175,7 +199,7 @@ void BlockingSetup() {
 void BlockingRun() {
   const PciFunctionId& e = gState.edu;
   uint64_t edu_sid = uint64_t{e.bus} << 8 | uint64_t{e.dev} << 3 | e.fn;
-  auto delivered = [](uint64_t n) { return Count(gState.edu_vector) == n; };
+  auto delivered = [](uint64_t n) { return Count(gIrCpu, gState.edu_vector) == n; };
   MsiState s = EnableMsi(e, gState.edu_msg.address, static_cast<uint16_t>(gState.edu_msg.data));
   RaiseAndWait();
   Line(s.cap != 0 && delivered(1) && PollDmarFaults("irq remap selftest") == 0,
@@ -253,10 +277,10 @@ void TableChurn(uint8_t apic) {
     }
     ++given;
     if (m.handle >= 256) ++high;
-    const uint64_t before = Count(gState.edu_vector);
+    const uint64_t before = Count(gIrCpu, gState.edu_vector);
     EnableMsi(e, m.address, static_cast<uint16_t>(m.data));
     RaiseAndWait();
-    if (Count(gState.edu_vector) == before + 1) ++delivered;
+    if (Count(gIrCpu, gState.edu_vector) == before + 1) ++delivered;
     if (PollDmarFaults("irq remap table test") != 0) ++faulted;
     TableClear(e);
   }
@@ -272,18 +296,22 @@ void TableChurn(uint8_t apic) {
             "churn: every cycle given, delivered, no fault");
 }
 
-// Full: edu takes entries without clearing until one is refused.
+// Full: edu takes entries without clearing until one is refused. The
+// table's size is the unit's (DmarIrtEntries): 256, or 512 under
+// IR_TABLE_TEST=2.
+constexpr uint64_t kTableMax = 512;
 void TableFull(uint8_t apic) {
   const PciFunctionId& e = gState.edu;
-  const uint64_t pre = DmarIrtesPresent(e);
+  const uint64_t pre = DmarIrtesPresent(e), size = DmarIrtEntries(e);
   TableSay("full: entries present before: ", pre, "\n");
-  uint64_t seen[4] = {};
+  TableSay("full: table entries ", size, "\n");
+  uint64_t seen[kTableMax / 64] = {};
   uint64_t given = 0, refused = 0, bad = 0;
-  for (uint64_t i = 0; i <= 256 && refused == 0; ++i) {
+  for (uint64_t i = 0; i <= size && size <= kTableMax && refused == 0; ++i) {
     DmarMsiMessage m = TableTake(e, gState.edu_vector, apic);
     if (m.refused) {
       ++refused;
-    } else if (!m.remapped || m.handle >= 256 || (seen[m.handle / 64] >> (m.handle % 64) & 1) != 0) {
+    } else if (!m.remapped || m.handle >= size || (seen[m.handle / 64] >> (m.handle % 64) & 1) != 0) {
       ++bad;
       break;
     } else {
@@ -295,7 +323,8 @@ void TableFull(uint8_t apic) {
   TableSay("full: given ", given, ", refused ");
   DisplayUint64(refused);
   DisplayString("\n");
-  TableLine(pre <= 256 && given == 256 - pre && refused == 1 && bad == 0,
+  const uint64_t want_size = KRAKEN_IR_TABLE_TEST == 2 ? 512 : 256;
+  TableLine(size == want_size && pre <= size && given == size - pre && refused == 1 && bad == 0,
             "full: every free entry given once, then one refusal");
 }
 
@@ -323,7 +352,7 @@ void TableStale(uint8_t apic) {
   uint64_t lo0 = 0, hi0 = 0, lo1 = 0, hi1 = 0;
   const bool read0 = DmarIrteRead(o, n.handle, &lo0, &hi0);
   const uint8_t other = apic == 0 ? 1 : 0;
-  const bool moved = DevMemRetargetIrte(e, h, other);
+  const bool moved = DevMemRetargetIrte(e, h, other, gState.edu_vector);
   const bool read1 = DmarIrteRead(o, n.handle, &lo1, &hi1);
   const bool present = DmarIrtePresent(e, h);
   TableLine(n.handle == h && read0 && read1 && !moved && lo0 == lo1 && hi0 == hi1 && !present,
@@ -404,8 +433,9 @@ void IrRemapSelfTestSetup(bool have, const PciFunctionId& owner) {
   uint32_t eax, ebx, ecx, edx;
   __cpuid(1, eax, ebx, ecx, edx);
   uint8_t apic = ebx >> 24;
-  gState.owner_vector = IrqAllocate(&Counted, 0);
-  gState.edu_vector = IrqAllocate(&Counted, 1);
+  gIrCpu = ThisCpuIndex();
+  gState.owner_vector = IrqAllocate(gIrCpu, &Counted, 0);
+  gState.edu_vector = IrqAllocate(gIrCpu, &Counted, 1);
   gState.owner_msg = DmarRemapInterrupt(owner, gState.owner_vector, apic);
   gState.edu_msg = DmarRemapInterrupt(e, gState.edu_vector, apic);
   if (!gState.owner_msg.remapped || !gState.edu_msg.remapped || gState.owner_msg.handle != 0 ||
@@ -415,7 +445,7 @@ void IrRemapSelfTestSetup(bool have, const PciFunctionId& owner) {
                       : "irq remap selftest: entries 0 and 1 not given (remapping off?)\n");
     return;
   }
-  SayEdu(", entry 0 for the handed-out function, entry 1 for edu\n");
+  SayEdu(", entry 0 for the handed-out function, entry 1 for edu\n"); KRAKEN_IR_TO_AP_VECTORS() KRAKEN_IR_LINE_MOVE_SETUP()
   gState.ready = true;
 }
 
@@ -435,7 +465,7 @@ void IrRemapSelfTestRun() {
   const PciFunctionId& e = gState.edu;
   uint64_t edu_sid = uint64_t{e.bus} << 8 | uint64_t{e.dev} << 3 | e.fn;
   auto counts_ok = [](uint64_t owner, uint64_t edu) {
-    return Count(gState.owner_vector) == owner && Count(gState.edu_vector) == edu;
+    return Count(gIrCpu, gState.owner_vector) == owner && Count(gIrCpu, gState.edu_vector) == edu;
   };
   // edu through its own entry: one interrupt on its vector, no fault.
   MsiState s = EnableMsi(e, gState.edu_msg.address, static_cast<uint16_t>(gState.edu_msg.data));
@@ -451,7 +481,11 @@ void IrRemapSelfTestRun() {
   const Forge forges[] = {
       {"edu through entry 0 (another function's): blocked, fault 26h", 0, kReasonSource},
       {"edu through entry 255 (not present): blocked, fault 22h", 255, kReasonPresent},
+#if defined(KRAKEN_IR_TABLE_TEST) && KRAKEN_IR_TABLE_TEST == 2
+      {"edu through entry 512 (beyond the table): blocked, fault 21h", 512, kReasonIndex},  // the table is 512
+#else
       {"edu through entry 256 (beyond the table): blocked, fault 21h", 256, kReasonIndex},
+#endif
   };
   for (const Forge& f : forges) {
     uint64_t faults = DmarResults().faults;
@@ -499,6 +533,358 @@ void IrRemapSelfTestRun() {
 
 static uint32_t gIrApDone = 0;  // 1 + the job's failures, once it ended
 
+#if defined(KRAKEN_IR_LINE_MOVE) && KRAKEN_IR_LINE_MOVE
+#include <stddef.h>  // clang's own header: offsetof
+
+extern uint64_t gStrayInterrupts;  // stub_x64.cc: interrupts on a vector with no handler
+
+// IR_LINE_MOVE (ir_selftest_x64.h): the line, made at set-up on the last
+// CPU (the boot CPU waits for the job masked, answering no call and taking
+// no interrupt: IrToApSmpWait), and the vector it had there.
+static LineSlot* gMv = nullptr;
+static uint32_t gMvHome = 0;
+static uint32_t gMvOld = 0;
+static uint64_t gMvPending = 0;  // 1: edu's interrupt seen pending on the line's CPU inside MoveOutFn
+static const char* const kFullRow =
+    "line full: the bind from a full CPU 1 kept on the last CPU, counted on CPU 1, the line taken there, the "
+    "fill returned";
+static const char* const kMoveRow =
+    "line move: moved from the last CPU to CPU 1 on its own vector, the entry re-aimed, taken on CPU 1, the old "
+    "vector freed after the drain, no stray interrupt";
+
+// At set-up (the BSP writes every space): the line on the last CPU, and
+// CPU 1's next free vector made different from the line's (a vector equal
+// to it held in CPU 1's space for good: test-only, at most 1, and in
+// IrqUsed(1)'s baselines).
+void IrLineMoveSetup() {
+  gMvHome = gCpuCount - 1;
+  gMv = LineCreate("ir move", gMvHome);
+  if (gMv == nullptr) return;
+  const uint32_t v = IrqAllocate(1, &Counted, 0);
+  if (v != 0 && v != static_cast<uint32_t>(gMv->vector)) IrqFree(1, v);
+}
+
+// In MoveOutFn on the line's CPU, interrupts masked: edu raised, so its
+// interrupt waits in that CPU's IRR on the old vector until the call
+// returns.
+static void MoveOutRaise(LineSlot* s) {
+  if (s != gMv) return;
+  EduWrite32(kEduRaise, 1);
+  EduWrite32(kEduLower, 1);
+  (void)EduRead32(kEduStatus);
+  auto lapic = reinterpret_cast<volatile uint32_t*>(readgsqword(offsetof(Cpu, lapic)));
+  const uint32_t v = static_cast<uint32_t>(s->vector);
+  for (int i = 0; i < 100000 && gMvPending == 0; ++i) {
+    if ((ApicRead(lapic, kLapicIrr0 + 4 * (v / 32)) >> (v % 32) & 1) != 0) gMvPending = 1;
+  }
+}
+
+static bool RaiseCounted(uint32_t cpu, uint32_t vector) {
+  const uint64_t before = Count(cpu, vector);
+  EduWrite32(kEduRaise, 1);
+  EduWrite32(kEduLower, 1);
+  (void)EduRead32(kEduStatus);
+  for (int i = 0; i < 1000 && Count(cpu, vector) == before; ++i) WaitMsec(1);
+  return Count(cpu, vector) == before + 1;
+}
+
+static uint64_t UsedAll() {
+  uint64_t n = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) n += IrqUsed(c);
+  return n;
+}
+
+// full, on CPU 1: its space filled, a bind of the line (on the last CPU)
+// from here is kept there (LineRebindSmp: no vector free here,
+// RebindThere, counted in this CPU's Cpu::line_moves_full); edu's next
+// interrupt is taken there; the fill goes back.
+static void IrLineFullRow() {
+  const uint64_t used1 = IrqUsed(1), all0 = UsedAll(), free1 = kIrqDeviceVectors - used1;
+  uint32_t fill[kIrqDeviceVectors];
+  uint64_t taken = 0;
+  while (taken < kIrqDeviceVectors) {
+    const uint32_t v = IrqAllocate(1, &Counted, 0);
+    if (v == 0) break;
+    fill[taken++] = v;
+  }
+  const uint64_t kept0 = OrdLoad64(&gCpus[1].line_moves_full);
+  (void)SccRtRebind(reinterpret_cast<uint64_t>(gMv), gMv->line, 0, 0);
+  const uint64_t kept = OrdLoad64(&gCpus[1].line_moves_full) - kept0;
+  const uint64_t owner = gMv->owner;
+  const bool on0 = RaiseCounted(gMvHome, gMvOld);
+  for (uint64_t i = 0; i < taken; ++i) IrqFree(1, fill[i]);
+  const uint64_t used1_after = IrqUsed(1), all1 = UsedAll();
+  DisplayString("irq remap selftest: line full: CPU 1's free vectors ");
+  DisplayUint64(free1);
+  DisplayString(", taken to fill it ");
+  DisplayUint64(taken);
+  DisplayString(", kept on the owner (target full) on CPU 1 ");
+  DisplayUint64(kept);
+  DisplayString(", owner after ");
+  DisplayUint64(owner);
+  DisplayString(", taken there after ");
+  DisplayUint64(on0 ? 1 : 0);
+  DisplayString("; CPU 1 used before ");
+  DisplayUint64(used1);
+  DisplayString(" after ");
+  DisplayUint64(used1_after);
+  DisplayString(", all CPUs before ");
+  DisplayUint64(all0);
+  DisplayString(" after ");
+  DisplayUint64(all1);
+  DisplayString("\n");
+  Line(taken == free1 && taken > 0 && kept == 1 && owner == gMvHome && on0 && used1_after == used1 && all1 == all0,
+       kFullRow);
+}
+
+// On CPU 1 (the job): the line gets a remapping entry for edu on the last
+// CPU and is taken there once; then the full row; then it is bound from CPU 1 with
+// a vector free here, which moves it here.
+static void IrLineMoveRows() {
+  const PciFunctionId e = gState.edu;
+  if (gMv == nullptr) {
+    DisplayString("irq remap selftest: line move: VOID, no line\n");
+    Line(false, kFullRow);
+    Line(false, kMoveRow);
+    return;
+  }
+  gMvOld = static_cast<uint32_t>(gMv->vector);
+  DmarMsiMessage m = DevMemRemapInterrupt(e, static_cast<uint8_t>(gMvOld), gCpus[gMvHome].lapic_id);
+  if (!m.remapped) {
+    DisplayString("irq remap selftest: line move: VOID, no remapping entry\n");
+    Line(false, kFullRow);
+    Line(false, kMoveRow);
+    return;
+  }
+  LineSetIrte(gMv, e, m.handle);
+  EnableMsi(e, m.address, static_cast<uint16_t>(m.data));
+  const bool before = RaiseCounted(gMvHome, gMvOld);
+  IrLineFullRow();
+  const uint64_t stray0 = OrdLoad64(&gStrayInterrupts);
+  gLineMoveOutHook = &MoveOutRaise;
+  (void)SccRtRebind(reinterpret_cast<uint64_t>(gMv), gMv->line, 0, 0);
+  gLineMoveOutHook = nullptr;
+  const uint32_t nv = static_cast<uint32_t>(gMv->vector);
+  const uint64_t owner = gMv->owner;
+  uint64_t lo = 0, hi = 0;
+  const bool read = DmarIrteRead(e, m.handle, &lo, &hi);
+  const uint64_t irte_v = (lo >> 16) & 0xFF, irte_d = gX2apic ? lo >> 32 : (lo >> 40) & 0xFF;
+  const bool after = RaiseCounted(1, nv);
+  WaitMsec(10);
+  const uint64_t stray = OrdLoad64(&gStrayInterrupts) - stray0;
+  const bool old_free = IrqEntry(gMvHome, gMvOld).handler == nullptr;
+  const uint64_t drain = OrdLoad64(&gLineMoveDrainSeq), freed = OrdLoad64(&gLineMoveFreeSeq);
+  DisplayString("irq remap selftest: line move: from CPU ");
+  DisplayUint64(gMvHome);
+  DisplayString(" vector ");
+  DisplayUint64(gMvOld);
+  DisplayString(", on CPU 1 ");
+  DisplayUint64(nv);
+  DisplayString(", owner ");
+  DisplayUint64(owner);
+  DisplayString("; pending there in the move-out ");
+  DisplayUint64(gMvPending);
+  DisplayString("; entry ");
+  DisplayUint64(m.handle);
+  DisplayString(" vector ");
+  DisplayUint64(irte_v);
+  DisplayString(" destination ");
+  DisplayUint64(irte_d);
+  DisplayString("; taken there before ");
+  DisplayUint64(before ? 1 : 0);
+  DisplayString(", on CPU 1 after ");
+  DisplayUint64(after ? 1 : 0);
+  DisplayString("; drain seq ");
+  DisplayUint64(drain);
+  DisplayString(", free seq ");
+  DisplayUint64(freed);
+  DisplayString("; old vector free ");
+  DisplayUint64(old_free ? 1 : 0);
+  DisplayString("; stray ");
+  DisplayUint64(stray);
+  DisplayString("\n");
+  if (gMvPending == 0) DisplayString("irq remap selftest: line move: VOID, no interrupt pending in the move-out\n");
+  if (nv == gMvOld) DisplayString("irq remap selftest: line move: VOID, the same vector on both CPUs\n");
+  Line(gMvPending == 1 && nv != gMvOld && before && owner == 1 && read && irte_v == nv &&
+           irte_d == gCpus[1].lapic_id && after && old_free && drain != 0 && freed > drain && stray == 0,
+       kMoveRow);
+}
+// race: two binders, test threads on CPU 2 and on the last CPU, each bind
+// the line (on CPU 1 after the move) kLineRaceBinds times at once; their
+// first moves race to take it from CPU 1 (the loser's MoveOutFn answers
+// kRetry), and later binds spin waiting on the other's move. The first
+// collision is forced (RaceStep), so the row does not depend on how the
+// host schedules the two binders. CPU 1's job
+// waits with interrupts enabled, answering their calls. At the end each
+// CPU's used count is its count before, less the line's vector on its
+// owner before, plus the line's vector on its owner after; no bind was
+// kept for want of a vector.
+constexpr uint64_t kLineRaceBinds = 1000;
+static uint64_t gRaceGo = 0, gRaceApDone = 0;
+static void RaceAp() {
+  IrqRestore(IrqSaveCli() | kRflagsIf);  // TestThreadEntry masked them
+  while (OrdLoad64(&gRaceGo) == 0) __asm__ volatile("pause");
+  for (uint64_t k = 0; k < kLineRaceBinds; ++k) (void)SccRtRebind(reinterpret_cast<uint64_t>(gMv), gMv->line, 0, 0);
+  Xadd64(&gRaceApDone, 1);
+}
+// The forced collision, through LineRebindSmp's step hook, once per
+// binder: the last CPU's binder, at its first MoveOutFn call, says so and
+// waits until CPU 2's binder has the line out (moving); CPU 2's, at its
+// first call, waits for that word, and after its move-out waits until the
+// race has counted a retry and a spin. So the last CPU's MoveOutFn finds
+// the line moving (kRetry), and its next try spins on CPU 2's move. A wait
+// that never ends leaves the binders not done: the row is BAD.
+static uint64_t gRaceAtCall = 0, gRaceOut = 0, gRaceR0 = 0, gRaceM0 = 0;
+static uint64_t gRaceArmCall2 = 0, gRaceArmCallLast = 0, gRaceArmOut = 0;
+static uint32_t gRaceLast = 0;
+static void RaceStep(LineSlot*, uint32_t step) {
+  const uint32_t self = ThisCpuIndex();
+  if (step == kLineMoveStepCall && self == gRaceLast && Xchg64(&gRaceArmCallLast, 0) != 0) {
+    OrdStore64(&gRaceAtCall, 1);
+    while (OrdLoad64(&gRaceOut) == 0) __asm__ volatile("pause");
+  } else if (step == kLineMoveStepCall && self == 2 && Xchg64(&gRaceArmCall2, 0) != 0) {
+    while (OrdLoad64(&gRaceAtCall) == 0) __asm__ volatile("pause");
+  } else if (step == kLineMoveStepOut && self == 2 && Xchg64(&gRaceArmOut, 0) != 0) {
+    OrdStore64(&gRaceOut, 1);
+    while (OrdLoad64(&gLineMoveRetries) == gRaceR0 || OrdLoad64(&gLineMoveWaitSpins) == gRaceM0)
+      __asm__ volatile("pause");
+  }
+}
+static const char* const kRaceRow =
+    "line race: two binders, retries and spins waiting on another binder's move, the used counts one vector for "
+    "the line, none kept";
+static void IrLineRaceRow() {
+  if (gMv == nullptr || gCpuCount < 4 || gMv->owner != 1) {
+    DisplayString("irq remap selftest: line race: VOID, no line on CPU 1 or fewer than 4 CPUs\n");
+    Line(false, kRaceRow);
+    return;
+  }
+  uint64_t before[kMaxCpus], kept0 = 0;
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    before[c] = IrqUsed(c);
+    kept0 += OrdLoad64(&gCpus[c].line_moves_full);
+  }
+  const uint64_t owner0 = gMv->owner, r0 = OrdLoad64(&gLineMoveRetries), m0 = OrdLoad64(&gLineMoveWaitSpins);
+  const uint32_t b2 = gCpuCount - 1;
+  gRaceLast = b2;
+  gRaceR0 = r0;
+  gRaceM0 = m0;
+  OrdStore64(&gRaceArmCall2, 1);
+  OrdStore64(&gRaceArmCallLast, 1);
+  OrdStore64(&gRaceArmOut, 1);
+  gLineMoveStepHook = &RaceStep;
+  TestThreadOn(2, &RaceAp);
+  TestThreadOn(b2, &RaceAp);
+  WaitMsec(10);  // most likely both threads at the go flag
+  OrdStore64(&gRaceGo, 1);
+  for (int i = 0; i < 40000 && OrdLoad64(&gRaceApDone) < 2; ++i) WaitMsec(1);
+  const bool done = OrdLoad64(&gRaceApDone) == 2;
+  gLineMoveStepHook = nullptr;
+  const uint64_t owner1 = gMv->owner, retries = OrdLoad64(&gLineMoveRetries) - r0,
+                 seen = OrdLoad64(&gLineMoveWaitSpins) - m0;
+  uint64_t kept1 = 0, wrong = 0;
+  DisplayString("irq remap selftest: line race: binds ");
+  DisplayUint64(kLineRaceBinds);
+  DisplayString(" on CPU 2 and ");
+  DisplayUint64(kLineRaceBinds);
+  DisplayString(" on CPU ");
+  DisplayUint64(b2);
+  DisplayString(", both done ");
+  DisplayUint64(done ? 1 : 0);
+  DisplayString(", retries ");
+  DisplayUint64(retries);
+  DisplayString(", spins waiting on another binder's move ");
+  DisplayUint64(seen);
+  DisplayString(", owner before ");
+  DisplayUint64(owner0);
+  DisplayString(" after ");
+  DisplayUint64(owner1);
+  DisplayString("; used per CPU before/after");
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    const uint64_t after = IrqUsed(c), want = before[c] - (c == owner0 ? 1 : 0) + (c == owner1 ? 1 : 0);
+    if (after != want) ++wrong;
+    kept1 += OrdLoad64(&gCpus[c].line_moves_full);
+    DisplayString(" ");
+    DisplayUint64(before[c]);
+    DisplayString("/");
+    DisplayUint64(after);
+  }
+  DisplayString("; kept (target full) ");
+  DisplayUint64(kept1 - kept0);
+  DisplayString("\n");
+  if (retries == 0 || seen == 0)
+    DisplayString("irq remap selftest: line race: VOID, no retry or no spin waiting on another binder's move\n");
+  Line(done && retries >= 1 && seen >= 1 && wrong == 0 && kept1 == kept0, kRaceRow);
+}
+#define KRAKEN_IR_LINE_MOVE_ROWS() IrLineMoveRows(); IrLineRaceRow();
+#if defined(KRAKEN_IR_LINE_TORN) && KRAKEN_IR_LINE_TORN
+// IR_LINE_TORN (ir_selftest_x64.h): the unit's main thread, on the boot
+// CPU after the job: a bind of the line (on a binder's CPU after the
+// race) from here, with edu's remapping entries cleared in its move-out,
+// so that the retarget finds no entry. The refusal ends the unit, so the
+// row is judged in the torn path's hook, before it.
+#include "runtime_x64.h"  // gKabi, kSccRtRebind, SccTcb
+
+static uint64_t gTornCleared = 0, gTornUsed0 = 0, gTornOwner0 = 0;
+static const char* const kTornRow =
+    "line torn: edu's entries cleared in the move-out, the bind refused as torn, the binder's vector returned, the "
+    "line kept on its owner";
+
+// In MoveOutFn on the line's CPU, interrupts masked (the IOMMU's lock is
+// not this CPU's: it holds none in a call).
+static void MoveOutTear(LineSlot* s) {
+  if (s != gMv) return;
+  uint64_t cleared = 0;
+  if (DmarClearIrtesAtEnd(gState.edu, &cleared)) gTornCleared = cleared;
+}
+
+// On the binder, its vector back and the line no longer moving.
+static void TornJudge(LineSlot* s, uint32_t cpu) {
+  if (s != gMv) return;
+  const uint64_t used = IrqUsed(cpu), owner = s->owner;
+  DisplayString("irq remap selftest: line torn: entries cleared ");
+  DisplayUint64(gTornCleared);
+  DisplayString(", CPU ");
+  DisplayUint64(cpu);
+  DisplayString(" used before ");
+  DisplayUint64(gTornUsed0);
+  DisplayString(" after ");
+  DisplayUint64(used);
+  DisplayString(", owner before ");
+  DisplayUint64(gTornOwner0);
+  DisplayString(" after ");
+  DisplayUint64(owner);
+  DisplayString(", moving ");
+  DisplayUint64(OrdLoad64(&s->moving));
+  DisplayString("\n");
+  Line(gTornCleared >= 1 && used == gTornUsed0 && owner == gTornOwner0 && OrdLoad64(&s->moving) == 0, kTornRow);
+}
+
+KRAKEN_SCC_ABI void IrTornMain(SccTcb*, const SccStartBlock*) {
+  using RebindFn = KRAKEN_SCC_ABI LineClosure (*)(uint64_t, uint64_t, uint64_t, uint64_t);
+  using ExitFn = KRAKEN_SCC_ABI void (*)(uint64_t);
+  auto rebind = reinterpret_cast<RebindFn>(const_cast<void*>(gKabi.routine[kSccRtRebind]));
+  auto exit_process = reinterpret_cast<ExitFn>(const_cast<void*>(gKabi.routine[kSccRtExitProcess]));
+  const uint32_t self = ThisCpuIndex();
+  if (gMv == nullptr || gMv->route != kLineIrte || gMv->owner == self) {
+    DisplayString("irq remap selftest: line torn: VOID, no remapped line on another CPU\n");
+    Line(false, kTornRow);
+    exit_process(1);
+  }
+  gTornOwner0 = gMv->owner;
+  gTornUsed0 = IrqUsed(self);
+  gLineMoveTornHook = &TornJudge;
+  gLineMoveOutHook = &MoveOutTear;
+  (void)rebind(reinterpret_cast<uint64_t>(gMv), gMv->line, 0, 0);  // ends the unit when torn
+  DisplayString("irq remap selftest: line torn: the bind returned\n");
+  Line(false, kTornRow);
+  exit_process(1);
+}
+#endif
+#else
+#define KRAKEN_IR_LINE_MOVE_ROWS()
+#endif
+
 static void IrToApRaise(uint32_t vector, uint32_t to, uint64_t count, bool rewritten, const char* what) {
   EduWrite32(kEduRaise, 1);
   EduWrite32(kEduLower, 1);
@@ -512,9 +898,9 @@ static void IrToApRaise(uint32_t vector, uint32_t to, uint64_t count, bool rewri
   DisplayString(", taken on CPU ");
   DisplayUint64(where == 0 ? ~0ull : where - 1);
   DisplayString(", count ");
-  DisplayUint64(Count(vector));
+  DisplayUint64(Count(to, vector));
   DisplayString("\n");
-  Line(rewritten && where == to + 1 && Count(vector) == count && PollDmarFaults("irq remap selftest") == 0, what);
+  Line(rewritten && where == to + 1 && Count(to, vector) == count && PollDmarFaults("irq remap selftest") == 0, what);
 }
 
 static void IrToApJob() {
@@ -522,18 +908,22 @@ static void IrToApJob() {
   const uint64_t failures_before = gFailures;
   const PciFunctionId e = gState.edu;
   const uint32_t ap = gCpuCount - 1, here = ThisCpuIndex();
-  const uint32_t vector = IrqAllocate(&ToApTaken, 0);
+  const uint32_t vector = gIrApVector, vector_here = gIrApVectorHere;
   DmarMsiMessage m = DevMemRemapInterrupt(e, static_cast<uint8_t>(vector), gCpus[ap].lapic_id);
   EnableMsi(e, m.address, static_cast<uint16_t>(m.data));
   OrdStore32(&gToApWhere, 0);
   IrToApRaise(vector, ap, 1, m.remapped && m.handle == 2 && ap > here,
               "edu through entry 2 to the last CPU: taken there once, no fault");
+  // The move to CPU 1 re-targets vector and destination together, as a
+  // line's move does; the move back takes the first vector again.
   OrdStore32(&gToApWhere, 0);
-  IrToApRaise(vector, here, 2, DevMemRetargetIrte(e, m.handle, gCpus[here].lapic_id),
+  IrToApRaise(vector_here, here, 1,
+              vector_here != 0 && DevMemRetargetIrte(e, m.handle, gCpus[here].lapic_id, static_cast<uint8_t>(vector_here)),
               "edu through entry 2 moved to CPU 1: taken there once, no fault");
   OrdStore32(&gToApWhere, 0);
-  IrToApRaise(vector, ap, 3, DevMemRetargetIrte(e, m.handle, gCpus[ap].lapic_id),
+  IrToApRaise(vector, ap, 2, DevMemRetargetIrte(e, m.handle, gCpus[ap].lapic_id, static_cast<uint8_t>(vector)),
               "edu through entry 2 moved back to the last CPU: taken there once, no fault");
+  KRAKEN_IR_LINE_MOVE_ROWS()
   const uint64_t failures = gFailures - failures_before;
   DisplayString("irq remap selftest: entry 2 rows done, failures ");
   DisplayUint64(failures);
@@ -547,7 +937,9 @@ void IrToApSmpStart() {
 }
 
 void IrToApSmpWait() {
-  for (int i = 0; i < 10000 && OrdLoad32(&gIrApDone) == 0; ++i) WaitMsec(1);
+  // IR_LINE_MOVE: the race row's 2,000 binds take longer under emulation.
+  const int bound = KRAKEN_IR_LINE_MOVE_ON ? 60000 : 10000;
+  for (int i = 0; i < bound && OrdLoad32(&gIrApDone) == 0; ++i) WaitMsec(1);
   if (OrdLoad32(&gIrApDone) == 0) DisplayString("irq remap selftest: entry 2 rows did not end\n");
 }
 #endif

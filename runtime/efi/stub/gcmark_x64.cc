@@ -16,6 +16,9 @@
 #include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"          // Cpu, readgsqword
 #include "x64_mmu.h"      // AllocatePages
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+#include "los_geom_x64.h"  // LosHolds, LosSlotOfAddr, LosFirstOfSlot: L's objects by slot
+#endif
 
 #if !KRAKEN_GC_VERIFY
 #error "gcmark_x64.cc is built only with GC_VERIFY=1 to 5 (build.sh)"
@@ -118,6 +121,32 @@ static uint64_t GcLock() {
 }
 static void GcUnlock(uint64_t rflags) { KRAKEN_GC_DOM_CYCLE_END() SpinReleaseIrq32(&gCollectLock, rflags); }
 
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+/* L (LOS=1): an L object is named by its slot, one bit per slot in each of two fixed bitmaps: gLBases (set:
+   scc_rt_alloc returned the object whose header is the slot's; every CPU records, a locked OR) and gLMarks
+   (marked in this collection). A word is an L base only at a recorded slot's exact base whose header is the
+   slot's recorded one (HeapLosHeaderOf(b - 8) == b - 8: a Live slot), so a word into a slot taken again
+   after a release is a base only of the new object. */
+constexpr uint64_t kLWords = (kLosSlots + 63) / 64;
+static uint64_t gLBases[kLWords];
+static uint64_t gLMarks[kLWords];
+static uint64_t gLMarked;  // L objects this collection marked
+// b's slot if b is an L object's exact base (its slot Live, its header the slot's), else kLosSlots.
+static uint64_t LosBaseSlot(uint64_t b) {
+  unsigned j = 0;
+  uint64_t first = 0;
+  const uint64_t s = b % 8 == 0 ? LosSlotOfAddr(b - 8, &j, &first) : kLosSlots;
+  return s != kLosSlots && HeapLosHeaderOf(b - 8) == b - 8 ? s : kLosSlots;
+}
+static bool LBit(const uint64_t* map, uint64_t s) { return (OrdLoad64(&map[s / 64]) >> (s % 64)) & 1; }
+// The reclaim's veto and release (reclaim_x64.cc ReclaimAtCollection): whether this collection marked slot s,
+// and its recorded bit cleared before the release (no CPU records into a slot it does not hold).
+bool SccGcOracleLMarked(uint64_t s) { return s < kLosSlots && LBit(gLMarks, s); }
+void SccGcOracleLForget(uint64_t s) {
+  if (s < kLosSlots) __atomic_fetch_and(&gLBases[s / 64], ~(uint64_t{1} << (s % 64)), __ATOMIC_SEQ_CST);
+}
+#endif
+
 static bool TestBit(const uint64_t* map, uint64_t base) {
   uint64_t i = (base - 8 - gHeapLo) / 8;
   return (map[i / 64] >> (i % 64)) & 1;
@@ -135,8 +164,14 @@ static bool TestBaseBit(uint64_t base) {
   return (OrdLoad64(&gBases[i / 64]) >> (i % 64)) & 1;
 }
 
-/* Whether v is a base that scc_rt_alloc returned. */
+/* Whether v is a base that scc_rt_alloc returned (LOS=1: in S, or an L object's, LosBaseSlot). */
 static bool IsBase(uint64_t v) { KRAKEN_IRM_CHECK(v);
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if (LosHolds(v)) {
+    const uint64_t s = LosBaseSlot(v);
+    return s != kLosSlots && LBit(gLBases, s);
+  }
+#endif
   return v % 8 == 0 && v >= gHeapLo + 8 && v <= HeapHi() && TestBaseBit(v);
 }
 
@@ -149,6 +184,15 @@ static void SetBitLocked(uint64_t* map, uint64_t base) {
 }
 
 static void NoteAlloc(uint64_t base) { KRAKEN_IRM_CHECK(base);
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if (LosHolds(base)) {  // an L object: its slot's bit
+    const uint64_t s = LosBaseSlot(base);
+    if (s == kLosSlots) PANIC("gcverify: scc_rt_alloc returned an L base that is no Live slot's exact base");
+    __atomic_fetch_or(&gLBases[s / 64], uint64_t{1} << (s % 64), __ATOMIC_SEQ_CST);
+    ++gRecorded[ThisCpuIndex()];
+    return;
+  }
+#endif
   if (base % 8 != 0 || base < gHeapLo + 8 || base > HeapHi()) {
     PANIC("gcverify: scc_rt_alloc returned a base outside S's mapped part");
   }
@@ -296,7 +340,29 @@ static uint64_t gMarkStack[kMarkStackEntries];
 static uint64_t gStackTop;  // entries in gMarkStack
 static bool gOverflow;
 
+/* Whether base b (IsBase) is marked in this collection. */
+static bool Marked(uint64_t b) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if (LosHolds(b)) return LBit(gLMarks, LosBaseSlot(b));
+#endif
+  return TestBit(gMarks, b);
+}
+
 static void Mark(uint64_t b) {
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  if (LosHolds(b)) {  // an L base (IsBase): its slot's bit
+    const uint64_t s = LosBaseSlot(b);
+    if (s == kLosSlots || LBit(gLMarks, s)) return;
+    gLMarks[s / 64] |= uint64_t{1} << (s % 64);
+    ++gLMarked;
+    if (gStackTop == kMarkStackEntries) {
+      gOverflow = true;
+      return;
+    }
+    gMarkStack[gStackTop++] = b;
+    return;
+  }
+#endif
   if (TestBit(gMarks, b)) return;
   SetBit(gMarks, b);
   if (gStackTop == kMarkStackEntries) {
@@ -321,7 +387,17 @@ static void Scan(Collection* c, uint64_t b) {
   uint64_t len = (h >> kHeaderLenShift) & kHeaderField28;
   uint64_t trace = len * m;
   uint64_t lo = b - 8 - 8 * trace, hi = b + 8 * len * n;
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  uint64_t floor = gHeapLo, ceil = HeapHi();
+  if (LosHolds(b)) {  // an L object lies in its slot
+    unsigned j = 0;
+    LosSlotOfAddr(b - 8, &j, &floor);
+    ceil = floor + (uint64_t{1} << (21 + j));
+  }
+  if (lo < floor || hi > ceil) {
+#else
   if (lo < gHeapLo || hi > HeapHi()) {
+#endif
     Fail(c, nullptr, "object extends outside the heap: base", b);
     return;
   }
@@ -360,6 +436,16 @@ static void Drain(Collection* c) {
         while (gStackTop != 0) Scan(c, gMarkStack[--gStackTop]);
       }
     }
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+    for (uint64_t w = 0; w < kLWords; ++w) {  // and every marked L object, by its slot's recorded header
+      for (uint64_t m = gLMarks[w]; m != 0; m &= m - 1) {
+        unsigned j = 0;
+        const uint64_t hdr = HeapLosHeaderOf(LosFirstOfSlot(64 * w + __builtin_ctzll(m), &j));
+        if (hdr != 0) Scan(c, hdr + 8);
+        while (gStackTop != 0) Scan(c, gMarkStack[--gStackTop]);
+      }
+    }
+#endif
     if (!gOverflow) return;
   }
 }
@@ -411,7 +497,7 @@ static void AllCpuCount(Collection* c) {
   if (gAllCollection != gCollections) return;
   for (uint32_t i = 0; i < kMaxCpus; ++i) {
     uint64_t v = KRAKEN_IRM(gAllHead[i]);
-    for (uint64_t n = 0; v != 0 && n < kAllCpuChain && IsBase(v) && TestBit(gMarks, v); ++n) {
+    for (uint64_t n = 0; v != 0 && n < kAllCpuChain && IsBase(v) && Marked(v); ++n) {
       ++gAllMarked;
       v = KRAKEN_IRM(reinterpret_cast<const uint64_t*>(v - 16)[0]);
     }
@@ -668,6 +754,10 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
   Collection c = {};
   c.sp = regs->gpr[4];
   for (uint64_t i = 0; i < gMapWords; ++i) gMarks[i] = 0;
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  for (uint64_t i = 0; i < kLWords; ++i) gLMarks[i] = 0;
+  gLMarked = 0;
+#endif
   gStackTop = 0;
   gOverflow = false;
   ++gCollections;
@@ -728,7 +818,7 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
       if (l.where < &regs->gpr[0] || l.where >= &regs->gpr[16]) ++c.saved_reg_roots;
     }
     ++c.roots;
-    uint64_t v = KRAKEN_IRM(*l.where); KRAKEN_GC_COLOUR1(l.kind == kSccGcRootRoutineArg ? 0 : *l.where)
+    uint64_t v = KRAKEN_IRM(*l.where); KRAKEN_GC_COLOUR1(l.kind == kSccGcRootRoutineArg ? 0 : *l.where) KRAKEN_GC_HANDLE_ROOT(*l.where)
     if (l.tag == 1) {
       ++c.stack_roots;
       if (v < tcb->stack_base || v >= tcb->stack_top) {
@@ -750,7 +840,11 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
       // Pinned runtime memory (main's ThreadId, for one): valid, not
       // traced; counted only.
       ++c.runtime_roots;
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+    } else if (l.kind == kSccGcRootRoutineArg && ((v >= gHeapLo && v < HeapHi()) || LosHolds(v))) {
+#else
     } else if (l.kind == kSccGcRootRoutineArg && v >= gHeapLo && v < HeapHi()) {
+#endif
       // A slice handed to a routine: an address inside an object. Format 1
       // cannot say which object; the routine holds it only for the call.
       ++c.interior_args;
@@ -787,13 +881,13 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
     ++c.words;
     if (!IsBase(v)) continue; KRAKEN_GC_COLOUR1(*reinterpret_cast<const uint64_t*>(a))
     ++c.hits;
-    if (!TestBit(gMarks, v)) Candidate(&c, it, a, -1, v);
+    if (!Marked(v)) Candidate(&c, it, a, -1, v);
   }
   for (int n = 0; !kernel_caller && n < 16; ++n) {  // the saved ones (SccGcVerifyAt)
     uint64_t v = KRAKEN_IRM(regs->gpr[n]);
     if (n == 4 || !IsBase(v)) continue;
     ++c.hits;
-    if (!TestBit(gMarks, v)) Candidate(&c, it, 0, n, v);
+    if (!Marked(v)) Candidate(&c, it, 0, n, v);
   }
   // 4. The record against the heap: every recorded base's header in a region
   // that holds objects (HeapRegionState via IsHeap: a CPU's allocating or
@@ -809,6 +903,19 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
       }
     }
   }
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  for (uint64_t w = 0; w < kLWords; ++w) {  // every recorded L slot Live (a release clears its bit first)
+    for (uint64_t m = OrdLoad64(&gLBases[w]); m != 0; m &= m - 1) {
+      unsigned j = 0;
+      const uint64_t first = LosFirstOfSlot(64 * w + __builtin_ctzll(m), &j);
+      ++recorded;
+      if (HeapLosHeaderOf(first) == 0) {
+        ++outside;
+        Fail(&c, nullptr, "recorded L slot that is not Live: its first byte", first);
+      }
+    }
+  }
+#endif
   KRAKEN_GC_ALLCPU_COUNT(&c)
   uint64_t t_end = Cycles();
   gTotalErrors += c.errors;
@@ -881,7 +988,13 @@ static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
   }
   DisplayString(" of S's ");
   Dec(HeapHi() - gHeapLo);  // S's mapped part: every CPU's blocks and runs (no counter says what is handed out)
+#if defined(KRAKEN_LOS) && KRAKEN_LOS
+  DisplayString(" bytes, L objects ");
+  Dec(gLMarked);
+  DisplayString("; scan ");
+#else
   DisplayString(" bytes; scan ");
+#endif
   Dec(c.words);
   DisplayString(" words, hits ");
   Dec(c.hits);
@@ -1161,10 +1274,10 @@ __asm__(".text\n"
 #if defined(KRAKEN_COLOURS) && KRAKEN_COLOURS
 /* The colour1 check (runtime_x64.h, KRAKEN_GC_COLOUR1), for every root and
    trace word the walk finds: a heap base (a recorded one, once its colour
-   is stripped) carries exactly one colour bit; a ThreadId (a TCB of the slot
-   window) and anything else (null, device memory, the start block, record
-   words, code) none (runtime_x64.cc, ThreadIdOf). Every ThreadId counts in
-   tid; a coloured one also counts bad. An upper-half word has no colour bits. A routine's
+   is stripped) and a ThreadId (a TCB of the slot window, runtime_x64.cc,
+   ThreadIdOf) carry exactly one colour bit; anything else (null, device
+   memory, the start block, record words, code) none. Every ThreadId counts
+   in tid. An upper-half word has no colour bits. A routine's
    argument is not checked: the walk sees the kernel's copy, which the slot
    entry has already stripped (runtime_x64.h, KRAKEN_KABI_REFS_<n>). Each word
    of the unit's own stack that the conservative scan finds to be a base is
@@ -1172,19 +1285,19 @@ __asm__(".text\n"
    The saved registers are not: they include the stripped arguments. The first
    eight failures are printed; the running counts follow each collection's
    line, on a line of their own. */
-#if defined(KRAKEN_COLOUR_NEG) && KRAKEN_COLOUR_NEG == 2
-#include "domain_x64.h"  // DomHandleOf, DomRoot (here, so no earlier line moves)
+#if (defined(KRAKEN_COLOUR_NEG) && KRAKEN_COLOUR_NEG == 2) || (defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS)
+#include "domain_x64.h"  // DomHandleOf, DomRoot, DomIsHandleWord (here, so no earlier line moves)
 #endif
 static uint64_t gColour1Checked, gColour1Bad, gColour1Heap, gColour1Tid;
 void SccGcColour1(uint64_t raw) {
 #if defined(KRAKEN_COLOUR_NEG) && KRAKEN_COLOUR_NEG == 2
-  /* COLOUR_NEG=handle (a test build): before the first word, once, a record
-     handle with a colour bit, which colour1 must count bad (a record word
-     carries none). Here, inside the walk, its line stands on its own. */
+  /* COLOUR_NEG=handle (a test build): before the first word, once, the root
+     domain's handle bare and with two colour bits, both of which colour1 must
+     count bad (a handle carries exactly one). Their lines stand on their own. */
   static bool handle_done;
   if (!handle_done) {
     handle_done = true;
-    SccGcColour1(DomHandleOf(DomRoot()) | (uint64_t{1} << kColourShift));
+    SccGcColour1(DomHandleOf(DomRoot())); SccGcColour1(DomHandleOf(DomRoot()) | (uint64_t{3} << kColourShift));
   }
 #endif
   if (raw == 0) return;
@@ -1192,15 +1305,14 @@ void SccGcColour1(uint64_t raw) {
   uint64_t a = (raw >> 47) == 0 ? raw & ~kColourMask : raw;
   bool tcb = a >= kSlotWindowBase && a < kSlotWindowBase + kSlotWindowBytes &&
              (a - kSlotWindowBase) % kSlotStride == kTcbPrefix;
-  bool want_one = (raw >> 47) == 0 && IsBase(a);
+  bool want_one = ((raw >> 47) == 0 && (IsBase(a) KRAKEN_GC_HANDLE_OR(raw))) || tcb;  // a handle: in the heap bucket
   bool one = c != 0 && (c & (c - 1)) == 0;
   ++gColour1Checked;
   if (tcb) ++gColour1Tid; else if (want_one) ++gColour1Heap;
-  if (tcb ? c == 0 : want_one == one && (want_one || c == 0)) return;
+  if (want_one == one && (want_one || c == 0)) return;
   if (++gColour1Bad <= 8) {
-    DisplayString(tcb        ? "gcverify: colour1 FAIL: a ThreadId with a colour: "
-                  : want_one ? "gcverify: colour1 FAIL: a heap reference without exactly one colour bit: "
-                             : "gcverify: colour1 FAIL: a word that is not a heap reference with a colour: ");
+    DisplayString(want_one ? KRAKEN_GC_HANDLE_FAIL_TEXT(raw) "gcverify: colour1 FAIL: a heap reference or ThreadId without exactly one colour bit: "
+                           : "gcverify: colour1 FAIL: a word that is not a heap reference with a colour: ");
     Hex(raw);
     DisplayString("\n");
   }
@@ -1354,7 +1466,7 @@ void SccGcApFirst() {
    ALLTHREADS_NEG=self_only (a test build): the peers and line closures are not walked, and the cycle
    is still complete: the control that shows the peer walk is what catches a marker that drops a
    peer's root. */
-#include "line_x64.h"  // LineSlotAt, kLines
+#include "line_x64.h"  // LineSlotAt, LineSlotCount
 extern "C" uint64_t SlotWindowMark();  // ord_x64.asm
 
 constexpr uint64_t kAtMidBlock = 1, kAtKernelAlloc = 2, kAtErrors = 4;  // causes: reclaim's mask bits kGateWords + 1, + 2, + 3
@@ -1544,7 +1656,7 @@ void SccGcPeerRoots(Collection* c, const SccTcb* self, bool kernel_caller) {
         ++n.walked;
 #if !defined(KRAKEN_GC_ALLTHREADS_NEG) || KRAKEN_GC_ALLTHREADS_NEG != 1
         AtCallRegs(t, &regs);
-        AtWalk(c, t, &regs);
+        AtWalk(c, t, &regs); KRAKEN_GC_AT_RESULTS(c, t)  // DOMAINS: a yield's result pairs (gcmark_x64.h)
 #endif
         break;
       case kSavedPreempted:
@@ -1561,7 +1673,7 @@ void SccGcPeerRoots(Collection* c, const SccTcb* self, bool kernel_caller) {
 #endif
         break;
       case kSavedFull:
-        ++n.cons;
+        KRAKEN_GC_AT_FULL(c, t, regs, n)  // DOMAINS: walked from its entry at rip (gcmark_x64.h)
         break;
       default:
         PANIC("gcverify: allthreads: a stopped unit thread with no saved context");
@@ -1572,7 +1684,7 @@ void SccGcPeerRoots(Collection* c, const SccTcb* self, bool kernel_caller) {
   }
 #if !defined(KRAKEN_GC_ALLTHREADS_NEG) || KRAKEN_GC_ALLTHREADS_NEG != 1
   // The line closures' env (one 16-byte load, as LineEntry reads it): strict.
-  for (uint64_t i = 0; i < kLines; ++i) {
+  for (uint64_t i = 0, n = LineSlotCount(); i < n; ++i) {
     LineSlot* s = LineSlotAt(i);
     if (s == nullptr) break;
     uint64_t code = 0, env = 0;
@@ -1605,7 +1717,7 @@ void SccGcPeerRoots(Collection* c, const SccTcb* self, bool kernel_caller) {
     if (t == self || t->kernel_code != 0) continue;
     const uint64_t st = OrdLoad64(reinterpret_cast<const uint64_t*>(&t->state));
     if (st != kThreadRunnable && st != kThreadBlocked) continue;
-    const GprBlock& g = t->gprs;
+    const GprBlock& g = t->gprs; KRAKEN_GC_AT_CONS(t)  // DOMAINS: what the strict walk did not take
     if (t->saved == kSavedFull) {
       const uint64_t w[6] = {g.rdi, g.rsi, g.rdx, g.rcx, g.r8, g.r9};
       for (uint64_t v : w) AtConsWord(v, &gAt.full_marked, &gAt.full_other);
@@ -1667,6 +1779,7 @@ void SccGcDomStartNow() {
 static uint64_t GcDomStart() { return gDomStart; }
 uint64_t SccGcDomPair(Collection* c, uint64_t b, uint64_t j, uint64_t trace, uint64_t t0) {
   if ((t0 >> 47) != 0 || !DomInRecordSpace(t0 & ~kDomNicheMask & ~kColourMask)) return 0;
+  if (DomIsHandleWord(t0)) return 1;  // a domain handle: one trace word, a name edge (colour1 judged it)
   if (j + 1 >= trace) {  // a name with no target word after it: no scc-dom layout makes one (malformed)
     ++gDomLast;
     Fail(c, nullptr, "a record-space trace word that is the object's last (a pair with no target): object", b);
@@ -1709,52 +1822,112 @@ void SccGcDomReport() {
   Dec(gDomFpNull);
 }
 /* The oracle's frame pairs (gcmark_x64.h, KRAKEN_GC_FRAME_EVENT; the collector's own walk and the
-   all-thread peer walk): its own copy of the order, as
+   all-thread peer walk) and a yield's result pairs (SccGcAtResults): its own copy of the order, as
    SccGcDomPair has for a heap pair. A null pair (name 0): its target word read as a plain root word
    (an over-mark if it is a base, conservative). Otherwise the name must be an allocated record's
    (a Fail if not); its dead test comes before the target is read; live, or dead and SCOPED: the
    target is marked, and must be 0 or a recorded base (a Fail if not); dead and not SCOPED: the
    target is not read. */
+static void AtDomPair(Collection* c, const uint64_t* name_where, const uint64_t* target_where, bool scoped) {
+  const uint64_t name = *name_where;
+  if (name == 0) {
+    ++gDomFpNull;
+    const uint64_t v = KRAKEN_IRM(*target_where);
+    if (v != 0 && IsBase(v)) Mark(v);
+    return;
+  }
+  if ((name >> 47) != 0 || !DomInRecordSpace(name & ~kDomNicheMask & ~kColourMask)) {
+    Fail(c, nullptr, "a frame pair's name word is not in record space: name", name);
+    return;
+  }
+  const DomRecord* r = DomRecordOfName(name & ~kColourMask);
+  if (r == nullptr) {
+    Fail(c, nullptr, "a frame pair's name is no record's name: name", name);
+    return;
+  }
+  if (DomDeadAtStart(r, GcDomStart())) {  // the dead test before the target is read
+    KRAKEN_GC_DEAD_PAIR_TARGET(*target_where) if (!scoped) {
+      ++gDomFpDead;
+      KRAKEN_GC_VERIFY_DOM_NEG1_RETURN
+    }
+    KRAKEN_GC_VERIFY_DOM_NEG1_IF_SCOPED ++gDomFpDeadScoped;
+  } else {
+    ++gDomFpLive;
+  }
+  const uint64_t t1 = *target_where, t = KRAKEN_IRM(t1);
+  if (t == 0) return;
+  KRAKEN_GC_COLOUR1(t1)
+  if (!IsBase(t)) {
+    Fail(c, nullptr, "a followed frame pair's target is not a recorded base: target", t);
+    return;
+  }
+  Mark(t);
+}
+
 int SccGcDomFramePairs(Collection* c, SccGcRootIter* it) {
   const uint64_t n = SccGcRootsFramePairCount(it);
   for (uint64_t i = 0; i < n; ++i) {
     SccGcPairLoc p;
     if (SccGcRootsFramePair(it, i, &p) < 0) return kSccGcWalkRefused;
     if (p.skipped) continue;
-    const uint64_t name = *p.name_where;
-    if (name == 0) {
-      ++gDomFpNull;
-      const uint64_t v = KRAKEN_IRM(*p.target_where);
-      if (v != 0 && IsBase(v)) Mark(v);
-      continue;
-    }
-    if ((name >> 47) != 0 || !DomInRecordSpace(name & ~kDomNicheMask & ~kColourMask)) {
-      Fail(c, nullptr, "a frame pair's name word is not in record space: name", name);
-      continue;
-    }
-    const DomRecord* r = DomRecordOfName(name & ~kColourMask);
-    if (r == nullptr) {
-      Fail(c, nullptr, "a frame pair's name is no record's name: name", name);
-      continue;
-    }
-    if (DomDeadAtStart(r, GcDomStart())) {  // the dead test before the target is read
-      if (!p.scoped) {
-        ++gDomFpDead;
-        continue;
-      }
-      ++gDomFpDeadScoped;
-    } else {
-      ++gDomFpLive;
-    }
-    const uint64_t t1 = *p.target_where, t = KRAKEN_IRM(t1);
-    if (t == 0) continue;
-    KRAKEN_GC_COLOUR1(t1)
-    if (!IsBase(t)) {
-      Fail(c, nullptr, "a followed frame pair's target is not a recorded base: target", t);
-      continue;
-    }
-    Mark(t);
+    AtDomPair(c, p.name_where, p.target_where, p.scoped);
   }
   return kSccGcRootsFrame;
 }
+
+#if defined(KRAKEN_GC_VERIFY_ALLTHREADS) && KRAKEN_GC_VERIFY_ALLTHREADS
+/* The all-thread peer walk's yield results (gcmark_x64.h KRAKEN_GC_AT_RESULTS/KRAKEN_GC_AT_CONS, used only in
+   GC_VERIFY_ALLTHREADS's walk above; their conservative words count in its gAt). */
+/* The call entry a thread yielded at a routine's return was called from (the return address at its saved
+   rsp), or nullptr: none, refused, or a return into morestack (grow and release return no pair). */
+static const SccGcMapEntry* AtYieldEntry(const SccTcb* t, SccGcUnit* u) {
+  const uint64_t ra = *reinterpret_cast<const uint64_t*>(t->gprs.rsp);
+  const SccGcMapEntry* e = nullptr;
+  bool so = false;
+  if (SccGcFindUnit(ra, u) < 0 || (u->ms_start != 0 && (ra == u->ms_start + 15 || ra == u->ms_ret - 1))) {
+    return nullptr;
+  }
+  return SccGcChooseEntry(u, ra, kSccGcBlockedInRoutine, &e, &so) == 1 ? e : nullptr;
+}
+
+/* A yielded thread's result pairs (rax, rcx, rdx: root-word registers 0-2): the registers that the call
+   entry's pairs with both words there name; with c, each such pair classified and its target marked as a
+   frame pair's (AtDomPair). An entry whose records are refused lists none here (its peer walk refuses). */
+static uint64_t AtResultPairs(Collection* c, const SccTcb* t) {
+  SccGcUnit u = {};
+  const SccGcMapEntry* e = AtYieldEntry(t, &u);
+  uint64_t n = 0;
+  const int64_t* w = nullptr;
+  if (e == nullptr || SccGcEntryPairs(&u, e, &n, &w) != 0) return 0;
+  const uint64_t* const res[3] = {&t->gprs.rax, &t->gprs.rcx, &t->gprs.rdx};
+  uint64_t taken = 0;
+  for (uint64_t i = 0; i < n; ++i) {
+    SccGcRootWord a, b;
+    SccGcDecodeRoot(w[2 * i], &a);
+    SccGcDecodeRoot(w[2 * i + 1], &b);
+    if (a.is_slot || b.is_slot || !a.reg_ok || !b.reg_ok || a.reg < 0 || a.reg > 2 || b.reg < 0 || b.reg > 2) continue;
+    taken |= (uint64_t{1} << a.reg) | (uint64_t{1} << b.reg);
+    if (c != nullptr) AtDomPair(c, res[a.reg], res[b.reg], a.tag != 0);
+  }
+  return taken;
+}
+
+void SccGcAtResults(Collection* c, const SccTcb* t) {
+  if (t->saved == kSavedAtYield) AtResultPairs(c, t);
+}
+
+bool SccGcAtConsDom(const SccTcb* t) {
+  if (t->saved == kSavedFull) return true;  // walked strictly from its entry (KRAKEN_GC_AT_FULL)
+  if (t->saved != kSavedAtYield) return false;
+  const uint64_t taken = AtResultPairs(nullptr, t);
+  const uint64_t w[3] = {t->gprs.rax, t->gprs.rcx, t->gprs.rdx};
+  for (uint64_t i = 0; i < 3; ++i) {
+    if (((taken >> i) & 1) == 0) AtConsWord(w[i], &gAt.yield_marked, &gAt.yield_other);
+  }
+  return true;
+}
+#endif  // KRAKEN_GC_VERIFY_ALLTHREADS
+#endif
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+bool SccGcHandleWord(uint64_t w) { return DomIsHandleWord(w); }
 #endif

@@ -3,10 +3,11 @@
  * memory, each with its named base and limit.
  *
  * Threads' stacks are in the upper half (bit 47 set: not mirrored, never
- * coloured; start.h, "Placement"), in two windows of their own: the stack
- * pool's (kPoolWindowBase, sized at boot: stack_x64.h), which holds the
- * pool's ranges and nothing else, and the stack window, which holds every
- * tier-2 stack reservation and nothing else, with its own bump allocator.
+ * coloured; start.h, "Placement"), in two windows of their own, both sized
+ * at boot (StackPoolInit, stack_x64.h): the stack pool's (kPoolWindowBase),
+ * which holds the pool's ranges and nothing else, and right after it the
+ * stack window, which holds every tier-2 stack reservation and nothing
+ * else, with its own bump allocator, and runs to the end of the upper half.
  * Both are apart from the kernel's upper-half allocations
  * (AllocateUpperVirtualAddress, PML4 entry 256: kernel stacks, device
  * windows, the pool's per-granule tables). So a stack range never lies
@@ -22,20 +23,23 @@
 
 #include <stdint.h>  // clang's own header
 
-/* The stack window: PML4 entry 260, 512 GiB (the whole entry): per thread
-   that grows past the tier-1 sizes, one reservation of the stack cap and a
-   guard page. */
-constexpr uint64_t kStackWindowBase = 0xFFFF820000000000ULL;
-constexpr uint64_t kStackWindowLimit = kStackWindowBase + (uint64_t{1} << 39);
+/* The stack pool's window: consecutive PML4 entries from 257 (the first
+   after the kernel's upper-half bump, entry 256), as many as StackPoolInit
+   sizes from memory (at least one), each kPoolWindowBytes; the pool is one
+   range from kPoolWindowBase. At most kPoolWindowsMax entries, so that the
+   stack window keeps at least one: the upper half ends at entry 511.
 
-/* The stack pool's window: consecutive PML4 entries from 261, right after
-   the stack window, as many as StackPoolInit sizes from memory (at least
-   one), each kPoolWindowBytes; the pool is one range from kPoolWindowBase.
-   At most kPoolWindowsMax entries: the upper half ends at entry 511. */
+   The stack window: every entry after the pool's to the end of the upper
+   half (gStackWindowBase, gStackWindowBytes; written once by StackPoolInit,
+   before any thread runs, and read-only after): per thread that grows past
+   the tier-1 sizes, one reservation of the stack cap and a guard page. It
+   ends at 2^64, so every test of an address against it is in offset form,
+   a - gStackWindowBase < gStackWindowBytes. */
 constexpr uint64_t kPoolWindowBytes = uint64_t{1} << 39;
-constexpr uint64_t kPoolWindowBase = kStackWindowLimit;
-constexpr uint64_t kPoolWindowsMax = 512 - ((kPoolWindowBase >> 39) & 511);
-static_assert(kPoolWindowBase == 0xFFFF828000000000ULL && kPoolWindowsMax == 251);
+constexpr uint64_t kPoolWindowBase = 0xFFFF808000000000ULL;
+constexpr uint64_t kPoolWindowsMax = 512 - ((kPoolWindowBase >> 39) & 511) - 1;
+static_assert((kPoolWindowBase >> 39 & 511) == 257 && kPoolWindowsMax == 254);
+extern uint64_t gStackWindowBase, gStackWindowBytes;
 
 /* The unit window, lower half: the raw unit's image (its code, read-only
    data, routine table and writable segment) is mapped from its base b0 =
@@ -123,8 +127,11 @@ static_assert(kSlotWindowBase + kSlotWindowBytes <= (uint64_t{1} << 44) - 4096);
 static_assert(kTcbPrefix % 64 == 0 && kTcbPrefix < kSlotStride);
 
 /* `pages` pages of fresh virtual addresses in the stack window, unmapped;
-   a window that is full is a PANIC. (The slot window has no bump allocator:
-   AllocSlot hands out its slots by index.) */
+   a window that is full is a PANIC (its one caller, TakeOther, never asks
+   past the reservations the window holds). (The slot window has no bump
+   allocator: AllocSlot hands out its slots by index.) SetStackWindow: the
+   window's base and bytes, once, from StackPoolInit. */
 uint64_t AllocateStackWindow(uint64_t pages);
+void SetStackWindow(uint64_t base, uint64_t bytes);
 
 #endif  // KRAKEN_EFI_WINDOWS_X64_H_

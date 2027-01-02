@@ -9,7 +9,7 @@
 #include "stub.h"         // memset
 #include "windows_x64.h"  // kColourMask
 #include "x64.h"          // Load16
-#include "x64_mmu.h"      // BumpPageForUnit
+#include "page_alloc_x64.h"  // PageAllocForUnit
 
 // The self-test's probe (domgc_x64.h): called with a pair's cell between
 // Scan's classifying read of the name and its 16-byte load of the pair.
@@ -126,13 +126,20 @@ void Count(DomRecord* r, uint64_t bytes) {
   gCount += bytes;
 }
 
+// A fresh packet's page: from the page allocator (unit room), 0 when it refuses. DOMGC_BUMP_NEG=refuse (build.sh,
+// test only): every take refused.
+#if defined(KRAKEN_DOMGC_BUMP_NEG) && KRAKEN_DOMGC_BUMP_NEG
+#define KRAKEN_DOMGC_PACKET_PAGE() uint64_t{0}
+#else
+#define KRAKEN_DOMGC_PACKET_PAGE() PageAllocForUnit()
+#endif
 Packet* NewPacket() {
   Packet* p = gFree;
   if (p != nullptr) {
     gFree = p->next;
   } else {
     if (gPages == kDomGcPacketCap) return nullptr;
-    p = reinterpret_cast<Packet*>(BumpPageForUnit());  // 0 when the bump refuses: the cap's refusal below
+    p = reinterpret_cast<Packet*>(KRAKEN_DOMGC_PACKET_PAGE());  // 0 when the unit room refuses: the cap's refusal below
     if (p == nullptr) return nullptr;
     ++gPages;
   }
@@ -283,7 +290,7 @@ void Scan(uint64_t b, DomRecord* r) {
     uint64_t t = reinterpret_cast<const uint64_t*>(b - 16)[-static_cast<int64_t>(j)];
     if (t == 0) continue;
     uint64_t a = t & ~kColourMask;
-    if (DomInRecordSpace(a)) {
+    KRAKEN_DOMGC_HANDLE(t, continue) if (DomInRecordSpace(a)) {
       if (j + 1 == trace) {
         Fail("a pair's name is the object's last trace word: object", b);
         continue;
@@ -315,7 +322,7 @@ void Scan(uint64_t b, DomRecord* r) {
 void RootWord(uint64_t w, DomRecord* r) {
   if (w == 0) return;
   uint64_t a = w & ~kColourMask;
-  if (DomInRecordSpace(a)) {
+  KRAKEN_DOMGC_HANDLE(w, return) if (DomInRecordSpace(a)) {
     Fail("a root word in record space outside a frame pair: word", w);
     return;
   }
